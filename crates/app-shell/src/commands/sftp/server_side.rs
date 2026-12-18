@@ -1,9 +1,11 @@
 //! Spec 0054, part 3: recursive delete, chmod and chown on the elevated channel run
 //! on the server as one sudo command (see
 //! `app_logic::sftp_ops::server_side`). When that is not possible (sudo does
-//! not allow the tool, the tool is missing, it fails), the caller continues
-//! with the checked SFTP steps (a probe or root-check exit changed nothing; what a tool that failed
-//! partway already did stays done, and the checked steps continue from there);
+//! not allow the tool, the tool is missing), the caller continues with the
+//! checked SFTP steps, but only when nothing ran (probe or root-check exit, the
+//! command could not be started). A command that failed after it may have
+//! started ends the operation with the tree-changed error: what it did stays
+//! done and no weaker path continues from there;
 //! a stop or a revocation closes the command's channel and ends the
 //! operation in the app. Closing the channel is only a request to the
 //! server: the tool runs without a terminal and is not `exec`'d, so it may
@@ -24,10 +26,15 @@ const STOP_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 pub(super) enum ServerRun {
     /// It ran and succeeded.
     Done,
-    /// It did not do the job (tools not known to be safe, the root is not
-    /// what the operation needs, sudo refuses, the command fails): the caller
-    /// continues with the checked steps.
+    /// Nothing ran (tools not known to be safe, the root is not what the
+    /// operation needs, no password to hand over, the command could not be
+    /// started): the caller continues with the checked steps.
     Fallback,
+    /// The command may have started and did not succeed (any other exit,
+    /// a lost connection): part of the tree may be changed, so there is no
+    /// continuation with the checked steps. The caller ends with
+    /// [`ServerRun::failed_error`].
+    Failed,
     /// The operation was stopped or the elevated channel revoked before or
     /// during the run; what the command already did stays done. The caller
     /// ends with [`ServerRun::stop_error`].
@@ -35,6 +42,12 @@ pub(super) enum ServerRun {
 }
 
 impl ServerRun {
+    /// The error that ends the operation after [`ServerRun::Failed`]: the
+    /// translated "partly done" error, code `SSH_SFTP_TREE_CHANGED`.
+    pub(super) fn failed_error(path: &str) -> CommandError {
+        CommandError::from(SshError::SftpTreeChanged(path.to_string()))
+    }
+
     /// The error that ends the operation after [`ServerRun::Stopped`]: the
     /// known message of an inactive elevated mode after a revocation, the
     /// quiet "stopped" otherwise.
@@ -117,37 +130,63 @@ pub(super) async fn run_on_server(
                 })
             }
             Ok(None) => return ServerRun::Fallback,
-            Err(err) => Err(err),
+            // The command never started: nothing changed.
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    path,
+                    "recursive change on the server could not start; continuing with checked steps"
+                );
+                return ServerRun::Fallback;
+            }
         }
     };
     match result {
         Ok(outcome) if outcome.output.exit_code == Some(0) && !outcome.cancelled => ServerRun::Done,
         Ok(outcome) if outcome.cancelled || stop_requested() => ServerRun::Stopped,
-        Ok(outcome) => {
-            let output = outcome.output;
-            let reason = match output.exit_code {
-                Some(EXIT_TOOLS_NOT_SAFE) => "tools on the server are not known to be safe",
-                Some(EXIT_ROOT_NOT_PLAIN) => "the selected entry is not a plain folder or missing",
-                _ => "the command did not succeed",
-            };
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            tracing::warn!(
-                exit_code = ?output.exit_code,
-                stderr = %stderr.lines().next().unwrap_or("").chars().take(200).collect::<String>(),
-                path,
-                reason,
-                "recursive change on the server not done; continuing with checked steps"
-            );
-            ServerRun::Fallback
-        }
+        Ok(outcome) => classify_failure(&outcome.output, path),
         Err(_) if stop_requested() => ServerRun::Stopped,
         Err(err) => {
             tracing::warn!(
                 error = %err,
                 path,
-                "recursive change on the server could not run; continuing with checked steps"
+                "recursive change on the server was lost after it started"
+            );
+            ServerRun::Failed
+        }
+    }
+}
+
+/// Sorts a finished, unsuccessful command: exits 70 and 71 come from the
+/// probe and the root check before the tool ran (the checked steps may
+/// continue); anything else may have come from the tool itself.
+fn classify_failure(output: &ssh_manager_core::ssh::CommandOutput, path: &str) -> ServerRun {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let first_line = stderr
+        .lines()
+        .next()
+        .unwrap_or("")
+        .chars()
+        .take(200)
+        .collect::<String>();
+    match output.exit_code {
+        Some(code @ (EXIT_TOOLS_NOT_SAFE | EXIT_ROOT_NOT_PLAIN)) => {
+            tracing::warn!(
+                exit_code = code,
+                stderr = %first_line,
+                path,
+                "recursive change on the server not done; continuing with checked steps"
             );
             ServerRun::Fallback
+        }
+        other => {
+            tracing::warn!(
+                exit_code = ?other,
+                stderr = %first_line,
+                path,
+                "recursive change on the server failed after it may have started"
+            );
+            ServerRun::Failed
         }
     }
 }
