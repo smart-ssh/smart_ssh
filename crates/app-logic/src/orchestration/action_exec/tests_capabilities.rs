@@ -439,3 +439,58 @@ async fn test_pending_request_is_reported_while_the_second_opinion_hangs() {
         1
     );
 }
+
+/// A second-opinion provider that answers with one fixed verdict.
+struct VerdictProvider(&'static str);
+impl ssh_manager_core::ai::AiProvider for VerdictProvider {
+    fn send(
+        &self,
+        _context: ssh_manager_core::ai::RedactedContext,
+    ) -> std::pin::Pin<Box<dyn futures::Stream<Item = AiEvent> + Send>> {
+        Box::pin(futures::stream::iter(vec![
+            AiEvent::TextDelta(self.0.to_string()),
+            AiEvent::Done,
+        ]))
+    }
+}
+
+/// An auto-executable command on a session whose second opinion answers
+/// `verdict`; returns how often the observer was told a confirmation waits.
+async fn pending_notices_after_second_opinion(verdict: &'static str) -> usize {
+    let mut session = test_session(
+        vec![AiEvent::Done],
+        MockSshTransport::default().with_response("ls -la", output("ok")),
+    );
+    allow_everything_as_local_server(&mut session);
+    session.set_risk_second_opinion_provider_for_tests(Some(Box::new(VerdictProvider(verdict))));
+    session.set_risk_second_opinion_budget_for_tests(Some(std::sync::Arc::new(
+        ai_providers::ProviderBudgetGuard::new(),
+    )));
+    let action = AiAction::SuggestCommand {
+        command: "ls -la".to_string(),
+    };
+    pending_notices_on(session, action, capabilities(true, true)).await
+}
+
+/// Issue #2174: an auto-execution that the second opinion raises to Red turns
+/// into a confirmation, and exactly that moment announces it as pending.
+#[tokio::test]
+async fn test_second_opinion_escalation_announces_the_pending_confirmation_once() {
+    assert_eq!(
+        Box::pin(pending_notices_after_second_opinion(
+            "red: reads credentials"
+        ))
+        .await,
+        1
+    );
+}
+
+/// Counterpart: without an escalation the command runs and nobody is told a
+/// confirmation is pending.
+#[tokio::test]
+async fn test_auto_execution_without_escalation_announces_no_pending_confirmation() {
+    assert_eq!(
+        Box::pin(pending_notices_after_second_opinion("VERDICT: none\nfine")).await,
+        0
+    );
+}
