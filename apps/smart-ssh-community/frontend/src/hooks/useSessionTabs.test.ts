@@ -79,6 +79,9 @@ async function openTab(
   await act(async () => {
     result.current.startConnect({ id: serverId, name: serverName });
   });
+  await waitFor(() =>
+    expect(result.current.tabs.find((t) => t.sessionId === sessionId)?.phase).toBe("connected"),
+  );
 }
 
 async function renderWithOneTab() {
