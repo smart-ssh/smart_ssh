@@ -1175,6 +1175,7 @@
     "transferCancelled": "{{name}}: annulleret",
     "transferStopped": "{{name}}: stoppet",
     "transferIncomplete": "Ufuldstændig fil efterladt på serveren: {{path}}",
+    "transferFailed": "Overførslen mislykkedes.",
     "transferFiles": "{{done}} af {{total}} filer",
     "transferDelete": "Sletter {{name}}",
     "transferChmod": "Ændrer rettigheder for {{name}}",

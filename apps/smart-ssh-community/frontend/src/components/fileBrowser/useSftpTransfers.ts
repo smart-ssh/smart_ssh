@@ -191,15 +191,16 @@ export function useSftpTransfers(
           );
         } else if (end.state === "failed") {
           setTransfers((prev) =>
-            prev.map((t) =>
-              t.id === event.transferId
+            prev.map((row) =>
+              row.id === event.transferId
                 ? {
-                    ...t,
-                    error: end.error,
+                    ...row,
+                    // An empty error text must still show as a failure.
+                    error: end.error.trim() === "" ? t("fileBrowser.transferFailed") : end.error,
                     errorCode: end.errorCode ?? undefined,
                     entriesDone: event.entriesDone ?? undefined,
                   }
-                : t,
+                : row,
             ),
           );
         } else {
@@ -225,7 +226,7 @@ export function useSftpTransfers(
       unlisten.forEach((p) => p.then((fn) => fn()));
     };
     // Spec 0067: reload after a transfer uses the current channel (via refs).
-  }, [sessionId, pathRef]);
+  }, [sessionId, pathRef, t]);
 
   // Spec 0020, Abschnitt 5.1: Upload per Drag-and-Drop aus dem Betriebssystem.
   // Nur aktiv, während dieser Tab UND die Dateien-Ansicht sichtbar sind (s.

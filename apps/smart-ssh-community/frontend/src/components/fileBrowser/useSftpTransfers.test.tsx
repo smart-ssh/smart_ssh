@@ -150,6 +150,21 @@ describe("useSftpTransfers", () => {
     expect(result.current.transfers[0].error).toBe("boom");
   });
 
+  it.each(["", "   "])("shows a generic error for a failed transfer with the empty error text %j", (error) => {
+    const { result } = setup();
+    start("s1", "a");
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "failed", error, errorCode: null }, entriesDone: null }));
+    expect(result.current.transfers[0].error).toBe(testI18n.t("fileBrowser.transferFailed"));
+  });
+
+  it("keeps the incomplete remote path of a cancelled transfer", () => {
+    const { result } = setup();
+    start("s1", "a");
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "cancelled", incompleteRemotePath: "/t/x" }, entriesDone: null }));
+    expect(result.current.transfers[0].stopped).toBe("cancelled");
+    expect(result.current.transfers[0].incompleteRemotePath).toBe("/t/x");
+  });
+
   it("unsubscribes the three events on unmount", async () => {
     const { unmount } = setup();
     unmount();

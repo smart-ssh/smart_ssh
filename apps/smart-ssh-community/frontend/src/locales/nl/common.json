@@ -1175,6 +1175,7 @@
     "transferCancelled": "{{name}}: geannuleerd",
     "transferStopped": "{{name}}: gestopt",
     "transferIncomplete": "Onvolledig bestand achtergelaten op de server: {{path}}",
+    "transferFailed": "De overdracht is mislukt.",
     "transferFiles": "{{done}} van {{total}} bestanden",
     "transferDelete": "{{name}} verwijderen",
     "transferChmod": "Rechten wijzigen van {{name}}",

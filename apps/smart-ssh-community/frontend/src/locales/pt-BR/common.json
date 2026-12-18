@@ -1183,6 +1183,7 @@
     "transferCancelled": "{{name}}: cancelado",
     "transferStopped": "{{name}}: interrompido",
     "transferIncomplete": "Arquivo incompleto deixado no servidor: {{path}}",
+    "transferFailed": "A transferência falhou.",
     "transferFiles": "{{done}} de {{total}} arquivos",
     "transferDelete": "Excluindo {{name}}",
     "transferChmod": "Alterando permissões de {{name}}",

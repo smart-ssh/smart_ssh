@@ -1175,6 +1175,7 @@
     "transferCancelled": "{{name}}: avbruten",
     "transferStopped": "{{name}}: stoppad",
     "transferIncomplete": "Ofullständig fil kvar på servern: {{path}}",
+    "transferFailed": "Överföringen misslyckades.",
     "transferFiles": "{{done}} av {{total}} filer",
     "transferDelete": "Tar bort {{name}}",
     "transferChmod": "Ändrar behörigheter för {{name}}",

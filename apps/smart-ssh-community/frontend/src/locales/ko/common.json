@@ -1167,6 +1167,7 @@
     "transferCancelled": "{{name}}: 취소됨",
     "transferStopped": "{{name}}: 중지됨",
     "transferIncomplete": "서버에 불완전한 파일이 남아 있습니다: {{path}}",
+    "transferFailed": "전송에 실패했습니다.",
     "transferFiles": "파일 {{total}}개 중 {{done}}개",
     "transferDelete": "{{name}} 삭제 중",
     "transferChmod": "{{name}} 권한 변경 중",

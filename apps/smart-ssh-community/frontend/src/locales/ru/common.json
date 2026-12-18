@@ -1191,6 +1191,7 @@
     "transferCancelled": "{{name}}: отменено",
     "transferStopped": "{{name}}: остановлено",
     "transferIncomplete": "Неполный файл остался на сервере: {{path}}",
+    "transferFailed": "Не удалось выполнить передачу.",
     "transferFiles": "{{done}} из {{total}} файлов",
     "transferDelete": "Удаление {{name}}",
     "transferChmod": "Изменение прав {{name}}",

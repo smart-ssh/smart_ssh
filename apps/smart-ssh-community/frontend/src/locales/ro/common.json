@@ -1183,6 +1183,7 @@
     "transferCancelled": "{{name}}: anulat",
     "transferStopped": "{{name}}: oprit",
     "transferIncomplete": "Fișier incomplet rămas pe server: {{path}}",
+    "transferFailed": "Transferul a eșuat.",
     "transferFiles": "{{done}} din {{total}} fișiere",
     "transferDelete": "Se șterge {{name}}",
     "transferChmod": "Se modifică permisiunile pentru {{name}}",
