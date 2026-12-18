@@ -44,6 +44,7 @@ pub enum BackupOpError {
     /// The stored backup key cannot be read.
     KeyUnreadable,
     Store(persistence_sqlite::BackupStoreError),
+    /// The trusted host keys could not be prepared (encoded/decoded) or written.
     HostKeys,
     /// The file could not be written.
     Write,
@@ -68,7 +69,7 @@ impl std::fmt::Display for BackupOpError {
             Self::Format(e) => write!(f, "{e}"),
             Self::KeyUnreadable => f.write_str("the stored backup key cannot be read"),
             Self::Store(e) => write!(f, "{e}"),
-            Self::HostKeys => f.write_str("the trusted host keys could not be read"),
+            Self::HostKeys => f.write_str("the trusted host keys could not be prepared or written"),
             Self::Write => f.write_str("the backup file could not be written"),
             Self::Read => f.write_str("the backup file could not be read"),
             Self::Invalid(what) => write!(f, "the backup content is not valid: {what}"),
@@ -93,5 +94,17 @@ impl From<FormatError> for BackupOpError {
 impl From<persistence_sqlite::BackupStoreError> for BackupOpError {
     fn from(e: persistence_sqlite::BackupStoreError) -> Self {
         Self::Store(e)
+    }
+}
+
+#[cfg(test)]
+mod host_keys_message_tests {
+    use super::BackupOpError;
+
+    #[test]
+    fn host_keys_message_does_not_claim_a_read_failure() {
+        let text = BackupOpError::HostKeys.to_string();
+        assert!(!text.contains("could not be read"), "{text}");
+        assert!(text.contains("prepared or written"), "{text}");
     }
 }
