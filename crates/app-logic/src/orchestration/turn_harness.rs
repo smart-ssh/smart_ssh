@@ -49,6 +49,12 @@ pub struct ChatTurnSetup {
     /// The user's decision for each confirmation, in the order they open.
     /// A confirmation without an entry fails the test.
     pub decisions: Vec<ConfirmationChoice>,
+    /// User messages queued while a confirmation is open, as
+    /// `(index of the confirmation, text)`; the index counts confirmations in
+    /// the order they open, like `decisions`. The messages are injected into
+    /// the next round of the same turn, exactly as in the app. An index that
+    /// no confirmation reaches is never queued.
+    pub queued_messages: Vec<(usize, String)>,
 }
 
 /// What a test checks after the turn.
@@ -109,6 +115,7 @@ pub async fn run_chat_turn_with(setup: ChatTurnSetup) -> ChatTurnOutcome {
     let responder = async {
         let mut decisions = setup.decisions.into_iter();
         let mut answered = HashSet::new();
+        let mut opened = 0usize;
         loop {
             let open: Vec<String> = lock_tolerating_poison(&emitter.events)
                 .iter()
@@ -123,6 +130,12 @@ pub async fn run_chat_turn_with(setup: ChatTurnSetup) -> ChatTurnOutcome {
                 let Ok(action_id) = id.parse::<ActionId>() else {
                     continue;
                 };
+                for (_, text) in setup.queued_messages.iter().filter(|(at, _)| *at == opened) {
+                    lock_tolerating_poison(&session.conn.chat_turn)
+                        .queued
+                        .push(text.clone());
+                }
+                opened += 1;
                 let choice = decisions
                     .next()
                     .unwrap_or_else(|| panic!("no decision left for confirmation {id}"));

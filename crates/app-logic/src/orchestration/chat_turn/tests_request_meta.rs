@@ -108,6 +108,177 @@ async fn test_chat_turn_first_and_follow_up_round_purposes() {
         .all(|m| m.chat_session_id.is_none()));
 }
 
+fn propose(command: &str) -> Vec<AiEvent> {
+    vec![
+        AiEvent::ActionProposed(AiAction::SuggestCommand {
+            command: command.to_string(),
+        }),
+        AiEvent::Done,
+    ]
+}
+
+/// Emitter that runs `hook` when an action result is reported, i.e. between
+/// two rounds of the turn.
+struct ResultHookEmitter<'a> {
+    inner: TestEmitter,
+    hook: &'a (dyn Fn() + Send + Sync),
+}
+
+impl EventEmitter for ResultHookEmitter<'_> {
+    fn emit_event(&self, event: &str, payload: serde_json::Value) {
+        if event == crate::event_names::CHAT_ACTION_RESULT {
+            (self.hook)();
+        }
+        self.inner.emit_event(event, payload);
+    }
+}
+
+async fn run_turn_with_hook(session: &Session, hook: &(dyn Fn() + Send + Sync)) {
+    run_chat_turn(
+        session,
+        Uuid::new_v4(),
+        &ResultHookEmitter {
+            inner: TestEmitter::default(),
+            hook,
+        },
+        &InMemoryProfileStore::default(),
+        &ConfirmationRegistry::new(),
+    )
+    .await;
+}
+
+/// Issue #2277: a message queued while the action runs makes the next round
+/// of the same turn `FollowUpWithUserMessages`; it carries the action result
+/// and the queued message.
+#[tokio::test]
+async fn test_queued_message_marks_the_next_round() {
+    let (provider, seen) = MetaRecorder::new(vec![propose("echo one"), vec![AiEvent::Done]]);
+    let session = session_with_ai_provider_allowing_everything(
+        provider,
+        MockSshTransport::default().with_response("echo one", output("one")),
+    );
+    session
+        .conn
+        .chat_turn
+        .lock()
+        .unwrap()
+        .queued
+        .push("bitte nur lesen".to_string());
+
+    run_turn(&session).await;
+
+    assert_eq!(
+        purposes(&seen),
+        vec![
+            AiRequestPurpose::ChatTurn(ChatRound::First),
+            AiRequestPurpose::ChatTurn(ChatRound::FollowUpWithUserMessages)
+        ]
+    );
+    let history = session.ai.context.lock().await.history.clone();
+    let result_at = history
+        .iter()
+        .position(|m| matches!(&m.content, MessageContent::CommandResult { .. }))
+        .expect("action result");
+    assert!(matches!(
+        &history[result_at + 1].content,
+        MessageContent::Text(t) if t == "bitte nur lesen"
+    ));
+}
+
+/// Issue #2277: a stop between rounds ends the turn; the queued message is
+/// then sent as a new turn, which is `First`.
+#[tokio::test]
+async fn test_new_turn_after_stop_between_rounds_is_first() {
+    let (provider, seen) = MetaRecorder::new(vec![propose("echo one"), vec![AiEvent::Done]]);
+    let session = session_with_ai_provider_allowing_everything(
+        provider,
+        MockSshTransport::default().with_response("echo one", output("one")),
+    );
+    session
+        .conn
+        .chat_turn
+        .lock()
+        .unwrap()
+        .queued
+        .push("bitte nur lesen".to_string());
+
+    run_turn_with_hook(&session, &|| session.request_auto_continue_stop()).await;
+    assert_eq!(
+        purposes(&seen),
+        vec![AiRequestPurpose::ChatTurn(ChatRound::First)],
+        "no round after the stop"
+    );
+    session
+        .conn
+        .auto_continue_stop
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    run_turn(&session).await;
+
+    assert_eq!(
+        purposes(&seen),
+        vec![
+            AiRequestPurpose::ChatTurn(ChatRound::First),
+            AiRequestPurpose::ChatTurn(ChatRound::First)
+        ]
+    );
+}
+
+/// Issue #2277: after a disconnect during the action the turn ends; a later
+/// turn is `First`.
+#[tokio::test]
+async fn test_new_turn_after_disconnect_is_first() {
+    let (provider, seen) = MetaRecorder::new(vec![propose("echo one"), vec![AiEvent::Done]]);
+    let session = session_with_ai_provider_allowing_everything(
+        provider,
+        MockSshTransport::default().with_response("echo one", output("one")),
+    );
+
+    run_turn_with_hook(&session, &|| session.transport.mark_closed()).await;
+    assert_eq!(
+        purposes(&seen),
+        vec![AiRequestPurpose::ChatTurn(ChatRound::First)],
+        "no round on a closed session"
+    );
+    run_turn(&session).await;
+
+    assert_eq!(
+        purposes(&seen),
+        vec![
+            AiRequestPurpose::ChatTurn(ChatRound::First),
+            AiRequestPurpose::ChatTurn(ChatRound::First)
+        ]
+    );
+}
+
+/// Issue #2277: when the round limit ends the turn, the next turn is `First`
+/// and the rounds before it were plain follow-ups.
+#[tokio::test(start_paused = true)]
+async fn test_new_turn_after_round_limit_is_first() {
+    let rounds = (0..=MAX_AUTO_FOLLOWUP_ROUNDS)
+        .map(|_| propose("echo again"))
+        .collect();
+    let (provider, seen) = MetaRecorder::new(rounds);
+    let session = session_with_ai_provider_allowing_everything(
+        provider,
+        MockSshTransport::default().with_response("echo again", output("again")),
+    );
+
+    run_turn(&session).await;
+    let first_turn = purposes(&seen);
+    assert_eq!(first_turn.len(), MAX_AUTO_FOLLOWUP_ROUNDS);
+    assert!(first_turn[1..]
+        .iter()
+        .all(|p| *p == AiRequestPurpose::ChatTurn(ChatRound::FollowUp)));
+    run_turn(&session).await;
+
+    let all = purposes(&seen);
+    assert!(all.len() > MAX_AUTO_FOLLOWUP_ROUNDS, "{all:?}");
+    assert_eq!(
+        all[MAX_AUTO_FOLLOWUP_ROUNDS],
+        AiRequestPurpose::ChatTurn(ChatRound::First)
+    );
+}
+
 #[tokio::test]
 async fn test_chat_session_id_changes_after_new_chat() {
     let (mut session, _store, old_id, _tmp) =
