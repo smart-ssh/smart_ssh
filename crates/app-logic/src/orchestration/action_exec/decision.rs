@@ -257,7 +257,7 @@ impl DecisionEnv<'_> {
         let mut evaluated = original;
         let effective_action = match &action {
             AiAction::SuggestCommand { .. } => match self
-                .reevaluate_edited(edited, evaluated.confirm_asked)
+                .reevaluate_edited(edited, evaluated.confirm_asked, evaluated.shell)
                 .await
             {
                 Some((edited_action, edited_evaluated)) => {
@@ -293,6 +293,7 @@ impl DecisionEnv<'_> {
         &self,
         edited: String,
         original_confirm_asked: bool,
+        decided_shell: Option<ssh_manager_core::ssh::CommandShell>,
     ) -> Option<(AiAction, EvaluatedOutgoing)> {
         let session = self.session;
         // Spec 0057, §1.1: the edited text is a proposal of its own, written
@@ -383,6 +384,8 @@ impl DecisionEnv<'_> {
                 confirm_asked: original_confirm_asked && edited_marked,
                 scope: transform_scope,
                 preview: preview.map(|p| p.text),
+                // The shell the user's confirmation card was made under.
+                shell: decided_shell,
             },
         ))
     }

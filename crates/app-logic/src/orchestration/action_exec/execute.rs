@@ -240,13 +240,16 @@ pub(super) fn uses_stored_sudo_password(session: &Session, action: &AiAction) ->
 /// the action runs — the notice in the confirmation dialog. For a command
 /// only one simple `sudo` call qualifies, and never when logged in as root
 /// (Abschnitt 5). Issue #1667: never without command execution.
-pub(super) fn feeds_stored_sudo_password(session: &Session, action: &AiAction) -> bool {
+pub(super) fn feeds_stored_sudo_password(
+    session: &Session,
+    action: &AiAction,
+    shell: CommandShell,
+) -> bool {
     session.safety.sudo_password.is_some()
         && session.capabilities().exec
         && match action {
             AiAction::SuggestCommand { command } => {
-                session.is_root() != Some(true)
-                    && feeds_on_shell(command, session.safety.command_shell())
+                session.is_root() != Some(true) && feeds_on_shell(command, shell)
             }
             AiAction::WriteRemoteFile { .. } => true,
             _ => false,
@@ -356,8 +359,11 @@ pub(super) struct PreparedCommand {
     sudo_password: Option<std::sync::Arc<secrecy::SecretString>>,
     /// The markers in `effective_command`/`wire_effective_command`.
     markers: SudoMarkers,
-    /// The session's shell (Abschnitt 5, 9).
+    /// The shell the decision was made under (Abschnitt 5, 9).
     shell: CommandShell,
+    /// The session's shell differs from the decided one: the password is not
+    /// fed and the refusal is reported as a non-POSIX shell.
+    shell_changed: bool,
 }
 
 impl PreparedCommand {
@@ -390,7 +396,19 @@ impl PreparedCommand {
             sudo_password,
             markers,
             shell,
+            shell_changed: false,
         }
+    }
+
+    /// The shell was probed differently since the decision: what the user
+    /// confirmed (the notice about the stored sudo password) no longer holds,
+    /// so nothing is rewritten and no password is fed. Only ever removes
+    /// feeding.
+    fn refuse_feed_after_shell_change(mut self) -> Self {
+        self.effective_command = None;
+        self.wire_effective_command = None;
+        self.shell_changed = true;
+        self
     }
 
     /// The text for the transport call.
@@ -447,12 +465,14 @@ impl SudoFeedFacts {
         Self {
             starts_with_sudo: detect_elevation_prefix(&prepared.command) == Some("sudo"),
             shell_refusal: (ssh_manager_core::filter::is_plain_sudo_invocation(&prepared.command)
-                && !feeds_on_shell(&prepared.command, prepared.shell))
-            .then_some(if prepared.shell == CommandShell::Other {
-                ShellRefusal::UnknownShell
-            } else {
-                ShellRefusal::ShellSyntax
-            }),
+                && (prepared.shell_changed || !feeds_on_shell(&prepared.command, prepared.shell)))
+            .then_some(
+                if prepared.shell == CommandShell::Other && !prepared.shell_changed {
+                    ShellRefusal::UnknownShell
+                } else {
+                    ShellRefusal::ShellSyntax
+                },
+            ),
             fed: prepared
                 .sudo_feed()
                 .map(|(markers, _)| (markers.prompt.clone(), markers.done.clone())),
@@ -525,7 +545,7 @@ fn append_note(stderr: &mut Vec<u8>, note: &str) {
 
 /// Applies the outgoing transform and the sudo stdin handling to the approved
 /// command. `Err` carries the message for `emit_action_error`.
-async fn prepare_command(
+pub(super) async fn prepare_command(
     session: &Session,
     profile_store: &dyn ProfileStore,
     command: String,
@@ -549,13 +569,23 @@ async fn prepare_command(
         .sudo_password
         .get()
         .filter(|_| session.is_root() != Some(true));
-    Ok(PreparedCommand::new(
+    // The feeding decision is bound to the shell the confirmation notice was
+    // made under; a shell probed differently since (a reconnect) only removes
+    // feeding.
+    let current_shell = session.safety.command_shell();
+    let decided_shell = evaluated.shell.unwrap_or(current_shell);
+    let prepared = PreparedCommand::new(
         command,
         wire_command,
         sudo_password,
         SudoMarkers::new(),
-        session.safety.command_shell(),
-    ))
+        decided_shell,
+    );
+    Ok(if decided_shell == current_shell {
+        prepared
+    } else {
+        prepared.refuse_feed_after_shell_change()
+    })
 }
 
 /// Starts the command, streams its live output and waits for the result.
