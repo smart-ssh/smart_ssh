@@ -1727,5 +1727,17 @@
     "summaryFailed_other": "{{count}} epäonnistui",
     "remaining": "{{time}} jäljellä",
     "mcpServerTitle": "MCP-palvelin"
+  },
+  "noteDiff": {
+    "added": "Lisätty rivi",
+    "removed": "Poistettu rivi",
+    "changed": "Muutettu rivi",
+    "moved": "siirretty",
+    "movedFromTo": "Siirretty riviltä {{from}} riville {{to}}",
+    "removedPart": "Poistettu",
+    "addedPart": "Lisätty",
+    "invisibleChar": "Näkymätön merkki {{label}}",
+    "invisibleCharRun": "Näkymätön merkki {{label}}, {{times}} kertaa",
+    "invisibleMore": "{{times}} muuta näkymätöntä merkkiä"
   }
 }

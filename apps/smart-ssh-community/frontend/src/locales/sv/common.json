@@ -1727,5 +1727,17 @@
     "summaryFailed_other": "{{count}} misslyckade",
     "remaining": "{{time}} kvar",
     "mcpServerTitle": "MCP-server"
+  },
+  "noteDiff": {
+    "added": "Tillagd rad",
+    "removed": "Borttagen rad",
+    "changed": "Ändrad rad",
+    "moved": "flyttad",
+    "movedFromTo": "Flyttad från rad {{from}} till rad {{to}}",
+    "removedPart": "Borttaget",
+    "addedPart": "Tillagt",
+    "invisibleChar": "Osynligt tecken {{label}}",
+    "invisibleCharRun": "Osynligt tecken {{label}}, {{times}} gånger",
+    "invisibleMore": "{{times}} fler osynliga tecken"
   }
 }

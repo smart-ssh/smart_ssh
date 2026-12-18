@@ -1712,5 +1712,17 @@
     "summaryFailed_other": "{{count}} 个失败",
     "remaining": "剩余 {{time}}",
     "mcpServerTitle": "MCP 服务器"
+  },
+  "noteDiff": {
+    "added": "新增的行",
+    "removed": "删除的行",
+    "changed": "更改的行",
+    "moved": "已移动",
+    "movedFromTo": "从第 {{from}} 行移至第 {{to}} 行",
+    "removedPart": "已删除",
+    "addedPart": "已添加",
+    "invisibleChar": "不可见字符 {{label}}",
+    "invisibleCharRun": "不可见字符 {{label}}，{{times}} 次",
+    "invisibleMore": "另有 {{times}} 个不可见字符"
   }
 }

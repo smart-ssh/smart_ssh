@@ -1727,5 +1727,17 @@
     "summaryFailed_other": "{{count}} sikertelen",
     "remaining": "{{time}} van hátra",
     "mcpServerTitle": "MCP-szerver"
+  },
+  "noteDiff": {
+    "added": "Hozzáadott sor",
+    "removed": "Eltávolított sor",
+    "changed": "Módosított sor",
+    "moved": "áthelyezve",
+    "movedFromTo": "Áthelyezve a(z) {{from}}. sorból a(z) {{to}}. sorba",
+    "removedPart": "Eltávolítva",
+    "addedPart": "Hozzáadva",
+    "invisibleChar": "Láthatatlan karakter {{label}}",
+    "invisibleCharRun": "Láthatatlan karakter {{label}}, {{times}}×",
+    "invisibleMore": "További láthatatlan karakterek: {{times}}"
   }
 }

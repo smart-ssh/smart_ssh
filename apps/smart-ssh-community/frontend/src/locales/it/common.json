@@ -1742,5 +1742,17 @@
     "summaryFailed_other": "{{count}} non riuscite",
     "remaining": "{{time}} rimanenti",
     "mcpServerTitle": "Server MCP"
+  },
+  "noteDiff": {
+    "added": "Riga aggiunta",
+    "removed": "Riga rimossa",
+    "changed": "Riga modificata",
+    "moved": "spostata",
+    "movedFromTo": "Spostata dalla riga {{from}} alla riga {{to}}",
+    "removedPart": "Rimosso",
+    "addedPart": "Aggiunto",
+    "invisibleChar": "Carattere invisibile {{label}}",
+    "invisibleCharRun": "Carattere invisibile {{label}}, {{times}} volte",
+    "invisibleMore": "Altri {{times}} caratteri invisibili"
   }
 }

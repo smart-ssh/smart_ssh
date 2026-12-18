@@ -1727,5 +1727,17 @@
     "summaryFailed_other": "{{count}} विफल",
     "remaining": "{{time}} शेष",
     "mcpServerTitle": "MCP सर्वर"
+  },
+  "noteDiff": {
+    "added": "जोड़ी गई पंक्ति",
+    "removed": "हटाई गई पंक्ति",
+    "changed": "बदली गई पंक्ति",
+    "moved": "स्थानांतरित",
+    "movedFromTo": "पंक्ति {{from}} से पंक्ति {{to}} पर स्थानांतरित",
+    "removedPart": "हटाया गया",
+    "addedPart": "जोड़ा गया",
+    "invisibleChar": "अदृश्य वर्ण {{label}}",
+    "invisibleCharRun": "अदृश्य वर्ण {{label}}, {{times}} बार",
+    "invisibleMore": "{{times}} और अदृश्य वर्ण"
   }
 }
