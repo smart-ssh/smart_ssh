@@ -10,7 +10,8 @@ use app_logic::ext::test_support::{
     run_chat_turn_with, ChatTurnOutcome, ChatTurnSetup, ConfirmationChoice,
 };
 use ssh_manager_core::ai::{
-    AiEvent, AiProvider, MessageContent, RedactedContext, RejectionReason, SessionContext,
+    AiEvent, AiProvider, AiRequestPurpose, ChatRound, MessageContent, RedactedContext,
+    RejectionReason, Role, SessionContext,
 };
 use ssh_manager_core::filter::{Pattern, Rule, RuleAction, RuleId, RuleOrigin, Scope};
 use ssh_manager_core::profiles::AiAction;
@@ -21,6 +22,7 @@ use ssh_manager_core::ssh::CommandOutput;
 struct ScriptedProvider {
     rounds: Mutex<VecDeque<Vec<AiEvent>>>,
     seen: Arc<Mutex<Vec<SessionContext>>>,
+    purposes: Arc<Mutex<Vec<AiRequestPurpose>>>,
 }
 
 impl ScriptedProvider {
@@ -29,6 +31,7 @@ impl ScriptedProvider {
         let provider = Self {
             rounds: Mutex::new(rounds.into()),
             seen: seen.clone(),
+            purposes: Arc::default(),
         };
         (provider, seen)
     }
@@ -39,6 +42,7 @@ impl AiProvider for ScriptedProvider {
         &self,
         context: RedactedContext,
     ) -> std::pin::Pin<Box<dyn futures::Stream<Item = AiEvent> + Send>> {
+        self.purposes.lock().unwrap().push(context.meta().purpose);
         self.seen.lock().unwrap().push(context.into_parts());
         let events = self
             .rounds
@@ -97,6 +101,7 @@ async fn run(
             command_responses: vec![("ls /tmp".to_string(), stdout("a.txt\n"))],
             filter_rules: rules,
             decisions,
+            queued_messages: Vec::new(),
         }),
     )
     .await
@@ -182,4 +187,73 @@ async fn stopping_the_chat_during_a_confirmation_ends_the_turn() {
 
     assert!(outcome.executed_commands.is_empty());
     assert_eq!(seen.lock().unwrap().len(), 1, "no further round");
+}
+
+/// Issue #2277: a message queued while a confirmation is open goes into the
+/// next round of the same turn, after the action result, and that request is
+/// marked as a follow-up that carries user messages.
+#[tokio::test]
+async fn queued_message_is_injected_into_the_next_round_and_marked() {
+    let (provider, seen) = ScriptedProvider::new(vec![suggest("ls /tmp"), answer("done")]);
+    let purposes = provider.purposes.clone();
+    let outcome = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        run_chat_turn_with(ChatTurnSetup {
+            provider: Box::new(provider),
+            user_message: "what is in /tmp?".to_string(),
+            command_responses: vec![("ls /tmp".to_string(), stdout("a.txt\n"))],
+            filter_rules: Vec::new(),
+            decisions: vec![ConfirmationChoice::Approve],
+            queued_messages: vec![(0, "only read, please".to_string())],
+        }),
+    )
+    .await
+    .expect("the turn must end");
+
+    let kinds: Vec<_> = outcome
+        .history
+        .iter()
+        .map(|m| match &m.content {
+            MessageContent::CommandResult { .. } => "result".to_string(),
+            MessageContent::Text(t) => format!("{:?}:{t}", m.role),
+            _ => format!("{:?}", m.role),
+        })
+        .collect();
+    let result_at = kinds.iter().position(|k| k == "result").unwrap();
+    assert_eq!(kinds[result_at + 1], "User:only read, please", "{kinds:?}");
+    assert_eq!(kinds[result_at + 2], "Assistant:done", "{kinds:?}");
+    assert!(has_event(&outcome, "chat-queued-messages-sent"));
+    assert_eq!(
+        *purposes.lock().unwrap(),
+        vec![
+            AiRequestPurpose::ChatTurn(ChatRound::First),
+            AiRequestPurpose::ChatTurn(ChatRound::FollowUpWithUserMessages)
+        ]
+    );
+    let seen = seen.lock().unwrap();
+    assert!(seen[1].history.iter().any(|m| m.role == Role::User
+        && matches!(&m.content, MessageContent::Text(t) if t == "only read, please")));
+}
+
+/// Without a queued message the second round stays a plain follow-up.
+#[tokio::test]
+async fn round_without_queued_messages_stays_a_plain_follow_up() {
+    let (provider, _seen) = ScriptedProvider::new(vec![suggest("ls /tmp"), answer("done")]);
+    let purposes = provider.purposes.clone();
+    run_chat_turn_with(ChatTurnSetup {
+        provider: Box::new(provider),
+        user_message: "what is in /tmp?".to_string(),
+        command_responses: vec![("ls /tmp".to_string(), stdout("a.txt\n"))],
+        filter_rules: Vec::new(),
+        decisions: vec![ConfirmationChoice::Approve],
+        queued_messages: Vec::new(),
+    })
+    .await;
+    assert_eq!(
+        *purposes.lock().unwrap(),
+        vec![
+            AiRequestPurpose::ChatTurn(ChatRound::First),
+            AiRequestPurpose::ChatTurn(ChatRound::FollowUp)
+        ]
+    );
 }

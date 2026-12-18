@@ -1131,7 +1131,7 @@ async fn test_stop_during_pre_send_wait_prevents_the_request() {
         &emitter,
         &profile_store,
         &confirmations,
-        true,
+        ChatRound::First,
     );
     let stopper = async {
         tokio::task::yield_now().await;
