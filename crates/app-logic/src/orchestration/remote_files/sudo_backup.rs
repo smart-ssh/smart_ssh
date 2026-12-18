@@ -45,8 +45,18 @@ fn privileged_copy_command(path: &str, tmp: &str, old_size: Option<u64>) -> Stri
 fn hit_file_size_limit(output: &CommandOutput) -> bool {
     let stderr = String::from_utf8_lossy(&output.stderr);
     output.exit_code == Some(EXIT_FILE_SIZE_LIMIT)
-        || stderr.contains("File too large")
+        || is_cp_write_error_too_large(&stderr)
         || stderr.contains("File size limit exceeded")
+}
+
+/// `true` for a `cp: error writing '…': File too large` line; the phrase
+/// alone (e.g. in a file name or another tool's message) does not count.
+fn is_cp_write_error_too_large(stderr: &str) -> bool {
+    stderr.lines().any(|line| {
+        line.trim_start()
+            .strip_prefix("cp: error writing ")
+            .is_some_and(|rest| rest.trim_end().ends_with(": File too large"))
+    })
 }
 
 /// Copies `path` to `backup` as root without ever overwriting or writing
@@ -226,6 +236,18 @@ mod tests {
     /// by `shell`, so the `ulimit`/`cp` script itself runs in that shell): the copy stops at the limit and is
     /// recognised as such by the exit status alone (stderr is empty or
     /// locale-dependent, and a shell that execs `cp` would lose the status).
+    /// The test runner may have inherited `SIGXFSZ` as ignored, and an ignored
+    /// signal stays ignored across `exec`; the script relies on the default
+    /// action, so restore it before spawning.
+    #[cfg(unix)]
+    #[expect(unsafe_code, reason = "libc::signal to restore SIGXFSZ to its default")]
+    fn reset_sigxfsz() {
+        // SAFETY: `signal` with `SIG_DFL` installs no handler code.
+        unsafe {
+            libc::signal(libc::SIGXFSZ, libc::SIG_DFL);
+        }
+    }
+
     #[cfg(unix)]
     fn run_endless_copy(shell: &[&str]) {
         let dir = std::env::temp_dir().join(format!("smartssh-1781-{}", Uuid::new_v4()));
@@ -233,11 +255,12 @@ mod tests {
         let dst = dir.join("copy");
         let cmd = privileged_copy_command("/dev/zero", dst.to_str().unwrap(), Some(0));
         let script = cmd.strip_prefix("sudo -S sh ").unwrap();
-        let output = std::process::Command::new("sh")
+        let command = &mut std::process::Command::new("sh");
+        command
             .arg("-c")
-            .arg(format!("exec {} {script}", shell.join(" ")))
-            .output()
-            .unwrap();
+            .arg(format!("exec {} {script}", shell.join(" ")));
+        reset_sigxfsz();
+        let output = command.output().unwrap();
         let size = std::fs::metadata(&dst).map(|m| m.len()).unwrap_or(0);
         std::fs::remove_dir_all(&dir).unwrap();
         let out = CommandOutput {
@@ -249,6 +272,29 @@ mod tests {
         assert_eq!(out.exit_code, Some(EXIT_FILE_SIZE_LIMIT), "{shell:?}");
         assert!(hit_file_size_limit(&out), "{out:?}");
         assert!(size <= 1024, "copy not bounded: {size}");
+    }
+
+    #[test]
+    fn test_hit_file_size_limit_detection() {
+        let out = |code, err: &str| CommandOutput {
+            stdout: Vec::new(),
+            stderr: err.as_bytes().to_vec(),
+            exit_code: code,
+            truncated: false,
+        };
+        assert!(hit_file_size_limit(&out(Some(153), "")));
+        assert!(hit_file_size_limit(&out(
+            Some(1),
+            "cp: error writing '/t/x': File too large\n"
+        )));
+        assert!(!hit_file_size_limit(&out(
+            Some(1),
+            "tar: File too large for archive\n"
+        )));
+        assert!(!hit_file_size_limit(&out(
+            Some(1),
+            "cp: cannot stat 'File too large'"
+        )));
     }
 
     #[cfg(unix)]
