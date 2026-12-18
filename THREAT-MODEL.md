@@ -106,7 +106,9 @@ the proposed command or path text as is**, without redaction
   random prompt marker, a second random marker follows on stdout without
   any redirection, and only then the command runs with `sudo -n`;
   afterwards `sudo -k` drops the cached credentials, but only on a login
-  shell that reads the ending as POSIX; on a login shell recognised as fish,
+  shell that reads the ending as POSIX, where the whole form runs under
+  `/bin/sh -c` so rc-file state of the login shell (a read-only variable,
+  `set -e`) cannot skip `sudo -k` or change the exit code; on a login shell recognised as fish,
   csh, tcsh or zsh the command has no `sudo -k` and the credentials stay cached until
   sudo's own timeout. On any other
   shell the password is not sent. On a recognised non-POSIX login shell

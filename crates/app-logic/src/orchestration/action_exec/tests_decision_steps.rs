@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::confirmation::{resolve_action_confirmation, ACTION_CONFIRMATION_UNKNOWN};
 use crate::events::TestEmitter;
 
+use super::super::remote_files::under_posix_sh;
 use super::super::test_support::*;
 use super::execute::{CommandReport, PreparedCommand, SudoFeedFacts, SudoMarkers};
 use super::*;
@@ -166,7 +167,9 @@ fn test_sudo_password_is_handed_over_only_with_the_stdin_flag() {
     let with_sudo = prepared("sudo ls", secret("pw"));
     assert_eq!(
         with_sudo.wire_text(),
-        format!("sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' && sudo -n ls; s=$?; sudo -k; exit $s")
+        under_posix_sh(&format!(
+            "sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' && sudo -n ls; s=$?; sudo -k; exit $s"
+        ))
     );
     let (feed_markers, password) = with_sudo.sudo_feed().expect("password handed over");
     assert_eq!(feed_markers.prompt, MARKER);
@@ -438,7 +441,7 @@ fn test_sudo_that_asked_or_passed_the_check_gets_no_note() {
 #[test]
 fn test_the_done_marker_is_printed_without_redirection() {
     let p = prepared("sudo -u www-data ls -la /var/www", secret("pw"));
-    let wire = p.wire_text();
+    let wire = under_posix_sh_inner(p.wire_text());
     assert!(
         wire.contains(&format!(
             "-v && printf '%s\\n' '{DONE}' && sudo -n -u www-data"

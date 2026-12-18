@@ -449,8 +449,9 @@ async fn test_sudo_insertion_composes_with_the_transform() {
     assert_eq!(calls[0].1, b"hunter2\n".to_vec());
     let events = without_sudo_marker(&all_event_text(&emitter));
     assert!(
-        events.contains("sudo -S -p '<marker>' -v && printf")
-            && events.contains("'<done>' && sudo -n systemctl restart X; s=$?; sudo -k; exit $s"),
+        events.contains("sudo -S -p '")
+            && events.contains("-v && printf")
+            && events.contains("sudo -n systemctl restart X; s=$?; sudo -k; exit $s'"),
         "{events}"
     );
     assert!(!events.contains("restart Y"), "{events}");
