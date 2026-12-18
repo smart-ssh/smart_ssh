@@ -1,5 +1,5 @@
 //! Listener limits (Spec 0028, §8): header read timeout, connection bound and
-//! a bounded shutdown. Short limits are injected via `serve_with_limits`.
+//! a bounded shutdown. Test-specific limits are injected via `serve_with_limits`.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -16,7 +16,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 const TOKEN: &str = "limits-token";
+/// Short header timeout, only for the tests that wait for it to expire.
 const HEADER_TIMEOUT: Duration = Duration::from_millis(400);
+/// Header timeout for tests whose requests must succeed: a runner stall
+/// between connect and write must not cut them.
+const SUCCESS_HEADER_TIMEOUT: Duration = Duration::from_secs(3);
 const PARTIAL_HEAD: &[u8] = b"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\n";
 /// Upper bound for "the peer must have been disconnected by now".
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -137,8 +141,13 @@ async fn test_connection_over_limit_is_closed_and_slots_free_after_timeout() {
     assert!(started.elapsed() < Duration::from_secs(5));
     handle.shutdown().await;
 
-    // Slots are freed once the stalled connections time out.
-    let (handle, addr) = start(limits(N)).await;
+    // Slots are freed once the stalled connections time out. The timeout is
+    // long enough for the final request to complete on a loaded runner.
+    let (handle, addr) = start(ListenerLimits {
+        header_read_timeout: SUCCESS_HEADER_TIMEOUT,
+        ..limits(N)
+    })
+    .await;
     let mut held = Vec::new();
     for _ in 0..N {
         held.push(stalled(addr).await);
@@ -152,7 +161,11 @@ async fn test_connection_over_limit_is_closed_and_slots_free_after_timeout() {
 
 #[tokio::test]
 async fn test_open_response_stream_survives_header_timeout() {
-    let (handle, addr) = start(limits(8)).await;
+    let (handle, addr) = start(ListenerLimits {
+        header_read_timeout: SUCCESS_HEADER_TIMEOUT,
+        ..limits(8)
+    })
+    .await;
     let http = reqwest::Client::new();
     let init = http
         .post(format!("http://{addr}/mcp"))
@@ -185,7 +198,7 @@ async fn test_open_response_stream_survives_header_timeout() {
     assert!(stream.status().is_success(), "{}", stream.status());
     // The stream connection itself must still be open after the header
     // timeout: a read either yields data or stays pending, never EOF/error.
-    let end = tokio::time::Instant::now() + HEADER_TIMEOUT * 4;
+    let end = tokio::time::Instant::now() + SUCCESS_HEADER_TIMEOUT * 2;
     while tokio::time::Instant::now() < end {
         match tokio::time::timeout(Duration::from_millis(100), stream.chunk()).await {
             Err(_) => {}
@@ -218,13 +231,32 @@ async fn test_shutdown_is_bounded_with_half_sent_request_and_frees_port() {
         )
         .await
         .expect("write request");
-    let _stalled = stalled(addr).await;
+    let stalled_head = stalled(addr).await;
+    // A completed round trip on a further connection: the accept loop has
+    // taken the stalled ones by now, so shutdown has to abort them.
+    let mut probe = TcpStream::connect(addr).await.expect("connect probe");
+    probe
+        .write_all(b"GET /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        .await
+        .expect("write probe");
+    let reply = read_until_closed(&mut probe).await;
+    assert!(String::from_utf8_lossy(&reply).contains("401"));
     tokio::time::timeout(Duration::from_secs(5), handle.shutdown())
         .await
         .expect("shutdown returns in bounded time");
-    tokio::net::TcpListener::bind(addr)
-        .await
-        .expect("port is free again");
+    // Client sockets still open can block a re-bind (Windows).
+    drop((in_flight, stalled_head, probe));
+    let mut attempts = 0;
+    loop {
+        match tokio::net::TcpListener::bind(addr).await {
+            Ok(_) => break,
+            Err(_) if attempts < 20 => {
+                attempts += 1;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Err(err) => panic!("port is free again: {err}"),
+        }
+    }
 }
 
 /// Sends one complete request with the given extra header on a raw connection
