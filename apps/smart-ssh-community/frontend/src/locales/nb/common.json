@@ -1483,6 +1483,10 @@
       "title": "Ingen shell tilgjengelig",
       "text": "Denne serveren tillater bare filoverføring. Administrer filer i filleseren."
     },
+    "noShellByChoice": {
+      "title": "Terminalen er slått av",
+      "text": "Denne serveren er satt til «{{setting}}». Slå av den innstillingen i serverinnstillingene for å bruke terminalen. Administrer filer i filleseren."
+    },
     "noSftp": {
       "title": "Filoverføring er ikke tilgjengelig",
       "text": "Denne serveren tilbyr ingen SFTP-tilgang. Bruk terminalen til å jobbe med filer."

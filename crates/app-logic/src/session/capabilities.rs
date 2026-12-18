@@ -36,6 +36,9 @@ pub struct SessionCapabilities {
     pub sftp: bool,
     /// `sftp` runs over an exec channel because the subsystem is not offered.
     pub sftp_via_exec: bool,
+    /// The server profile is set to "File transfer only": a missing shell is
+    /// the user's choice, not a property of the server. Fixed at connect.
+    pub file_transfer_only: bool,
 }
 
 impl SessionCapabilities {
@@ -47,6 +50,7 @@ impl SessionCapabilities {
         exec: true,
         sftp: false,
         sftp_via_exec: false,
+        file_transfer_only: false,
     };
 }
 
@@ -385,6 +389,7 @@ impl From<SessionCapabilities> for crate::dto::SessionCapabilitiesDto {
             exec: c.exec,
             sftp: c.sftp,
             sftp_via_exec: c.sftp_via_exec,
+            file_transfer_only: c.file_transfer_only,
         }
     }
 }

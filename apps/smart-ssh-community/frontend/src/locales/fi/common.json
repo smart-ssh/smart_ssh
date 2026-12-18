@@ -1483,6 +1483,10 @@
       "title": "Komentotulkki ei käytettävissä",
       "text": "Tämä palvelin sallii vain tiedostonsiirron. Hallitse tiedostoja tiedostoselaimessa."
     },
+    "noShellByChoice": {
+      "title": "Pääte on poistettu käytöstä",
+      "text": "Tämän palvelimen asetus on ”{{setting}}”. Poista asetus käytöstä palvelimen asetuksissa, jos haluat käyttää päätettä. Hallitse tiedostoja tiedostoselaimessa."
+    },
     "noSftp": {
       "title": "Tiedostonsiirto ei käytettävissä",
       "text": "Tämä palvelin ei tarjoa SFTP-yhteyttä. Käytä päätettä tiedostojen käsittelyyn."

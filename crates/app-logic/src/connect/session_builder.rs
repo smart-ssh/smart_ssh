@@ -329,6 +329,7 @@ pub async fn build_session(
         exec,
         sftp: connect_sftp.is_some(),
         sftp_via_exec: matches!(connect_sftp, Some((_, true))),
+        file_transfer_only,
     };
 
     // Spec 0018, Abschnitt 6: read once; a missing entry is `None`, no hard

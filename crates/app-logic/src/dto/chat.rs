@@ -143,6 +143,9 @@ pub struct SessionCapabilitiesDto {
     pub exec: bool,
     pub sftp: bool,
     pub sftp_via_exec: bool,
+    /// The profile is set to "File transfer only" (the missing shell is the
+    /// user's choice).
+    pub file_transfer_only: bool,
 }
 
 /// Spec 0104: Kennzeichnung einer MCP-Sitzung in [`SessionSummaryDto`].

@@ -1483,6 +1483,10 @@
       "title": "Ingen shell tilgængelig",
       "text": "Denne server tillader kun filoverførsel. Administrer filer i filbrowseren."
     },
+    "noShellByChoice": {
+      "title": "Terminal slået fra",
+      "text": "Denne server er indstillet til „{{setting}}“. Slå indstillingen fra i serverindstillingerne for at bruge terminalen. Administrer filer i filbrowseren."
+    },
     "noSftp": {
       "title": "Filoverførsel er ikke tilgængelig",
       "text": "Denne server tilbyder ingen SFTP-adgang. Brug terminalen til at arbejde med filer."

@@ -1471,6 +1471,10 @@
       "title": "Shell tidak tersedia",
       "text": "Server ini hanya mengizinkan transfer file. Kelola file di penjelajah file."
     },
+    "noShellByChoice": {
+      "title": "Terminal dimatikan",
+      "text": "Server ini diatur ke “{{setting}}”. Matikan pengaturan itu di pengaturan server untuk menggunakan terminal. Kelola file di penjelajah file."
+    },
     "noSftp": {
       "title": "Transfer file tidak tersedia",
       "text": "Server ini tidak menyediakan akses SFTP. Gunakan terminal untuk mengerjakan file."

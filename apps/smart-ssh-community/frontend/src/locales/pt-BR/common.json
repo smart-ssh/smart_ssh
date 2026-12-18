@@ -1495,6 +1495,10 @@
       "title": "Nenhum shell disponível",
       "text": "Este servidor só permite transferência de arquivos. Gerencie os arquivos no navegador de arquivos."
     },
+    "noShellByChoice": {
+      "title": "Terminal desativado",
+      "text": "Este servidor está definido como “{{setting}}”. Desative essa opção nas configurações do servidor para usar o terminal. Gerencie os arquivos no navegador de arquivos."
+    },
     "noSftp": {
       "title": "Transferência de arquivos indisponível",
       "text": "Este servidor não oferece acesso SFTP. Use o terminal para trabalhar com arquivos."

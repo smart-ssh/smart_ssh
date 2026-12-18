@@ -17,6 +17,7 @@ fn capabilities(exec: bool, sftp: bool) -> SessionCapabilities {
         exec,
         sftp,
         sftp_via_exec: false,
+        file_transfer_only: false,
     }
 }
 

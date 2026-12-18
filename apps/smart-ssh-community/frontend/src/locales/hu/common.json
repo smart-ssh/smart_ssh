@@ -1479,6 +1479,10 @@
       "title": "Nincs elérhető shell",
       "text": "Ez a szerver csak fájlátvitelt engedélyez. A fájlokat a fájlböngészőben kezelheti."
     },
+    "noShellByChoice": {
+      "title": "A terminál ki van kapcsolva",
+      "text": "Ez a szerver „{{setting}}” beállítású. A terminál használatához kapcsolja ki ezt a beállítást a szerver beállításaiban. A fájlokat a fájlböngészőben kezelheti."
+    },
     "noSftp": {
       "title": "A fájlátvitel nem érhető el",
       "text": "Ez a szerver nem kínál SFTP-hozzáférést. A fájlokkal a terminálban dolgozhat."
