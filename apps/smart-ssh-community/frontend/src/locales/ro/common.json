@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Dacă este dezactivat, browserul de fișiere nu oferă drepturi ridicate pentru acest server.",
     "fileTransferOnlyLabel": "Doar transfer de fișiere (fără terminal)",
     "fileTransferOnlyHint": "Omite terminalul și verificările de comenzi. Pentru servere care permit doar SFTP.",
+    "elevationUnavailableFileTransferOnly": "Indisponibil: cu „Doar transfer de fișiere”, o sesiune nu oferă niciodată drepturi ridicate.",
     "startDirectoryLabel": "Director de pornire (terminal și browser de fișiere)",
     "startDirectoryPlaceholder": "Directorul home",
     "startDirectoryHint": "Cale absolută (/…) sau o cale care începe cu ~/. Terminalul trece acolo printr-un cd vizibil, browserul de fișiere se deschide acolo. Comenzile IA rulează întotdeauna în directorul home. Gol = directorul home.",

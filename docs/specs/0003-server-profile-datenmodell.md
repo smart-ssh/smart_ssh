@@ -45,7 +45,10 @@ Ein Server hat:
   über das SFTP-Subsystem (ohne Rückfall über einen Exec-Kanal). Lehnt der
   Server SFTP ab, schlägt der Verbindungsaufbau mit einer Meldung fehl, die
   die Einstellung nennt. Erhöhte Rechte gibt es in einer solchen Sitzung
-  nicht. Der Schalter gehört zu Duplizieren, Backup und Wiederherstellen;
+  nicht; deshalb sind im Formular „Erhöhte Rechte im Dateibrowser erlauben“
+  und der Pfad zum sftp-server gesperrt, solange der Schalter an ist, mit
+  einem Hinweis auf den Grund. Ihre gespeicherten Werte bleiben unverändert
+  und gelten wieder, sobald der Schalter ausgeschaltet wird. Der Schalter gehört zu Duplizieren, Backup und Wiederherstellen;
   der Import aus einer SSH-Konfiguration setzt ihn aus. Ältere Profile und
   Backups lesen sich als „aus“.
 - optional ein Startverzeichnis (Spec 0102)

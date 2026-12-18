@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Als dit uit staat, biedt de bestandsbrowser geen verhoogde rechten aan voor deze server.",
     "fileTransferOnlyLabel": "Alleen bestandsoverdracht (geen terminal)",
     "fileTransferOnlyHint": "Slaat de terminal en de commandocontroles over. Voor servers die alleen SFTP toestaan.",
+    "elevationUnavailableFileTransferOnly": "Niet beschikbaar: met „Alleen bestandsoverdracht” biedt een sessie nooit verhoogde rechten aan.",
     "startDirectoryLabel": "Startmap (terminal en bestandsbeheer)",
     "startDirectoryPlaceholder": "Thuismap",
     "startDirectoryHint": "Absoluut pad (/…) of een pad dat met ~/ begint. De terminal gaat daarheen met een zichtbare cd, het bestandsbeheer opent daar. AI-opdrachten draaien altijd in de thuismap. Leeg laten = thuismap.",
