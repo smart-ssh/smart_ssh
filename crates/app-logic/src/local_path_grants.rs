@@ -572,4 +572,45 @@ mod tests {
 
         assert_eq!(granted, vec![file]);
     }
+
+    #[test]
+    fn test_grant_logs_one_warning_per_unresolvable_path() {
+        let grants = LocalPathGrants::new();
+        let session = SessionId::new_v4();
+        let dir = tempfile::tempdir().unwrap();
+        let file_a = dir.path().join("a.txt");
+        let file_b = dir.path().join("b.txt");
+        write(&file_a, b"a");
+        write(&file_b, b"b");
+        let gone_1 = dir.path().join("gone-1.txt");
+        let gone_2 = dir.path().join("gone-2.txt");
+
+        let mut granted = Vec::new();
+        let warnings = count_warnings(|| granted = grants.grant(session, vec![gone_1.clone()]));
+        assert_eq!((warnings, granted.clone()), (1, vec![]));
+        assert!(grants.check(session, &file_a, None).is_err());
+
+        let warnings = count_warnings(|| {
+            granted = grants.grant(session, vec![gone_1.clone(), gone_2.clone()])
+        });
+        assert_eq!((warnings, granted.clone()), (2, vec![]));
+        assert!(grants.check(session, &file_a, None).is_err());
+
+        let warnings = count_warnings(|| {
+            granted = grants.grant(session, vec![file_a.clone(), file_b.clone()])
+        });
+        assert_eq!(
+            (warnings, granted.clone()),
+            (0, vec![file_a.clone(), file_b.clone()])
+        );
+        assert!(grants.check(session, &file_a, None).is_ok());
+        assert!(grants.check(session, &file_b, None).is_ok());
+
+        let other = SessionId::new_v4();
+        let warnings =
+            count_warnings(|| granted = grants.grant(other, vec![gone_1, file_a.clone(), gone_2]));
+        assert_eq!((warnings, granted.clone()), (2, vec![file_a.clone()]));
+        assert!(grants.check(other, &file_a, None).is_ok());
+        assert!(grants.check(other, &file_b, None).is_err());
+    }
 }
