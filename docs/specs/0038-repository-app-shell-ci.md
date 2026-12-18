@@ -83,8 +83,12 @@ des lokalen Pseudo-Servers, Gruppenkette von der Wurzel her, Tags):
   diesen Fällen zeigt die Sitzung einmalig den Chat-Hinweis
   `REDACTION_INCOMPLETE` („Einige geheime Werte dieses Servers konnten nicht
   geladen werden; sie werden in dem, was an die KI geht, möglicherweise nicht
-  maskiert.“). „Server nicht gespeichert“ (etwa der lokale Pseudo-Server) ist
-  kein Fehler und löst den Hinweis nicht aus. Dieselbe Regel gilt für die
+  maskiert.“). Auch ein Server, dessen gespeicherte Zeile während der Sitzung
+  verschwunden ist (gelöscht), gilt als unvollständig: Seine Gruppen-Secrets
+  sind unbekannt, die bekannten Secrets und das Sudo-Passwort der Sitzung
+  bleiben maskiert, und der Hinweis erscheint. Nur der lokale Pseudo-Server
+  hat bauartbedingt keine gespeicherte Zeile; das ist kein Fehler und löst den
+  Hinweis nicht aus. Dieselbe Regel gilt für die
   Notiz-Zusammenfassung („Jetzt zusammenfassen“), die ohne Sitzung läuft:
   Ist der Bereich oder das Sudo-Passwort nicht lesbar, bleiben die
   Server-Secrets maskiert, und der Nutzer sieht einmalig dieselbe Meldung

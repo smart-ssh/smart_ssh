@@ -714,7 +714,7 @@ async fn test_failing_rebuild_marks_later_events_incomplete() {
 
 #[tokio::test]
 async fn test_complete_rebuild_clears_the_incomplete_flag_on_events() {
-    // Server not stored: no groups, a complete lookup.
+    // Local pseudo-server: it has no stored row by design, a complete lookup.
     let store = crate::test_support::InMemoryProfileStore::new();
     assert!(!flag_after_rebuild(true, &store).await);
 }
