@@ -54,31 +54,35 @@ pub trait DirLister: Send {
 /// safe, and uses these checks as its fallback.
 ///
 /// The root is taken as the user selected it: the callers `lstat` it right
-/// before (for recursive chmod/chown a link there stops the operation), and
-/// replacing it afterwards needs write access above it. [`InsideRoot::new`] keeps the
-/// canonical shortcut only when the server's canonical path equals the
-/// selected path, so the shortcut never accepts what the `lstat` chain
-/// rejects.
+/// before (for chmod/chown a link there stops the operation), and
+/// [`InsideRoot::new`] refuses a root whose canonical path is not the
+/// selected path (a link in or above it), so the folders above the root are
+/// pinned at the start. Replacing the root or a parent afterwards needs write
+/// access above it. The canonical shortcut is used only for that equal
+/// path, so it never accepts what the `lstat` chain rejects.
 struct InsideRoot {
     root: String,
     canonical_root: Option<String>,
 }
 
 impl InsideRoot {
-    async fn new(sftp: &mut dyn SftpSession, root: &str) -> Self {
-        // The shortcut is kept only when the server's canonical path is the
-        // selected path itself: then it cannot describe another object than
-        // the root, whatever the root is turned into afterwards. A root that
-        // is (or just was) a link, or lies below one, answers differently and
-        // gets no shortcut; the `lstat` chain decides then.
+    /// Pins the root and every folder above it: the server's canonical path
+    /// must be the selected path itself, so neither the root nor a parent
+    /// is (or just was) replaced by a link. A different answer is
+    /// [`SshError::SftpTreeChanged`] before anything is changed; a server
+    /// that does not answer leaves the `lstat` chain of [`InsideRoot::check`]
+    /// as the only check (it covers the root and everything below it, not
+    /// the folders above).
+    async fn new(sftp: &mut dyn SftpSession, root: &str) -> Result<Self, SshError> {
         let canonical_root = match sftp.real_path(root).await {
             Ok(canonical) if normalized(&canonical) == normalized(root) => Some(canonical),
-            _ => None,
+            Ok(_) => return Err(Self::changed(root)),
+            Err(_) => None,
         };
-        Self {
+        Ok(Self {
             root: root.to_string(),
             canonical_root,
-        }
+        })
     }
 
     /// `rel` (names below the root joined with `/`, empty for the root
@@ -245,7 +249,7 @@ pub async fn delete_recursive(
     }
 
     op.begin_entries();
-    let inside = InsideRoot::new(sftp, path).await;
+    let inside = InsideRoot::new(sftp, path).await?;
     // Folders as `(path, path relative to the root)`, a folder after its
     // parent; files are only counted here (the preview needs the counts)
     // and listed again per folder below.
@@ -329,18 +333,14 @@ pub async fn chmod_recursive(
     apply_special_bits: bool,
     op: &dyn OpProgress,
 ) -> Result<Option<u64>, SshError> {
-    if !recursive {
-        sftp.set_permissions(path, mode).await?;
-        return Ok(Some(1));
-    }
     // `lstat`: same symlink reasoning as in `delete_recursive`.
     let root_entry = sftp.lstat(path).await?;
-    // A recursive change was asked for a folder; one that is a link now was
-    // replaced meanwhile, and `SETSTAT` would change its target.
+    // `SETSTAT` follows a link, so the mode would land on its target; an
+    // entry that is a link now was replaced after it was selected.
     if root_entry.is_symlink {
         return Err(InsideRoot::changed(path));
     }
-    if !root_entry.is_dir {
+    if !recursive || !root_entry.is_dir {
         sftp.set_permissions(path, mode).await?;
         return Ok(Some(1));
     }
@@ -349,7 +349,7 @@ pub async fn chmod_recursive(
     // afterwards: a folder that already lost the owner's execute bit could
     // not be listed any more when its turn comes.
     op.begin_entries();
-    let inside = InsideRoot::new(sftp, path).await;
+    let inside = InsideRoot::new(sftp, path).await?;
     let mut all_paths = vec![(
         path.to_string(),
         String::new(),
@@ -483,8 +483,8 @@ pub async fn chown_recursive(
     }
     // `lstat`: same symlink reasoning as `delete_recursive`.
     let root_entry = sftp.lstat(path).await?;
-    // As in `chmod_recursive`: a root that is a link now was replaced.
-    if recursive && root_entry.is_symlink {
+    // As in `chmod_recursive`: an entry that is a link now was replaced.
+    if root_entry.is_symlink {
         return Err(InsideRoot::changed(path));
     }
     if !recursive || !root_entry.is_dir {
@@ -493,7 +493,7 @@ pub async fn chown_recursive(
         return Ok(Some(1));
     }
     op.begin_entries();
-    let inside = InsideRoot::new(sftp, path).await;
+    let inside = InsideRoot::new(sftp, path).await?;
     let mut targets = vec![(
         path.to_string(),
         String::new(),

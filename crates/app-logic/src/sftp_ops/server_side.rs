@@ -10,8 +10,11 @@
 //! - `rm`, `chown` (GNU, BSD/macOS): a folder below the root replaced by a
 //!   link while the command runs is not followed. The root of `rm` is looked
 //!   at before the command starts; replaced between that check and the
-//!   command's first step, `rm` removes the link itself. `chown` runs on the
-//!   entered root.
+//!   command's first step, `rm` removes the link itself. `rm` runs in the
+//!   entered parent of the selected entry and deletes it by name, so a folder
+//!   above the root replaced by a link before the entry is recognised by its
+//!   physical path; one replaced after the `cd` is not followed. `chown` runs
+//!   on the entered root.
 //! - `chmod` (GNU coreutils only): from 9.5 on no link is followed. Older
 //!   versions change each entry by its name and follow a link in the last
 //!   component: an entry below the root replaced by a link between the
@@ -78,8 +81,9 @@ impl ServerSideOp {
         }
     }
 
-    /// Shell test of the root `"$p"` and, for chmod/chown, the entry into
-    /// it. Delete needs something to delete (a link counts, `rm` removes the
+    /// Shell test of the root `"$p"` (delete: its parent `"$d"` and name
+    /// `"$n"`, see [`ENTER_PARENT`]) and the entry into the folder. Delete
+    /// needs something to delete (a link counts, `rm` removes the
     /// link itself). chmod/chown need a real folder, not a link (`chmod`
     /// follows a link given as operand); they enter it with `cd -P` and run on
     /// `.`, so a root replaced after the entry is no operand the tool could
@@ -96,7 +100,7 @@ impl ServerSideOp {
     /// works on the folder entered, which is the selected one).
     fn root_check(self) -> &'static str {
         match self {
-            ServerSideOp::Delete => r#"[ -e "$p" ] || [ -h "$p" ] || exit 71"#,
+            ServerSideOp::Delete => ENTER_PARENT,
             ServerSideOp::Chmod { .. } | ServerSideOp::Chown { .. } => ENTER_ROOT,
         }
     }
@@ -104,7 +108,7 @@ impl ServerSideOp {
     /// What the tool gets as its operand.
     fn operand(self) -> &'static str {
         match self {
-            ServerSideOp::Delete => r#""$p""#,
+            ServerSideOp::Delete => r#""$n""#,
             ServerSideOp::Chmod { .. } | ServerSideOp::Chown { .. } => ".",
         }
     }
@@ -112,6 +116,37 @@ impl ServerSideOp {
 
 /// Root check and entry of chmod/chown, see [`ServerSideOp::root_check`].
 const ENTER_ROOT: &str = r#"{ [ -d "$p" ] && [ ! -h "$p" ]; } || exit 71; cd -P -- "$p" 2>/dev/null || exit 71; w=$({ /bin/pwd -P || /usr/bin/pwd -P; } 2>/dev/null; echo x); [ "$w" = "$(printf '%s\nx' "$p")" ] || exit 71"#;
+
+/// Root check of delete: enter the parent of the selected entry (`$d`) with
+/// `cd -P`, require that its physical path is the selected one (a link at or
+/// above the parent leads elsewhere and exits with 71, same sentinel as
+/// [`ENTER_ROOT`]) and that the entry `$n` exists (a link counts). `rm` then
+/// removes `$n` by its name inside the entered parent, never by a path that
+/// could be re-resolved through a replaced folder. A relative `$d` (tests
+/// only; the selected paths are absolute) is entered but not compared.
+const ENTER_PARENT: &str = r#"cd -P -- "$d" 2>/dev/null || exit 71; case "$d" in /*) w=$({ /bin/pwd -P || /usr/bin/pwd -P; } 2>/dev/null; echo x); [ "$w" = "$(printf '%s\nx' "$d")" ] || exit 71;; esac; [ -e "$n" ] || [ -h "$n" ] || exit 71"#;
+
+/// The selected `path` (no trailing slash, not empty) as the folder that
+/// holds it and the entry's name in it. `None` for a name that is `.` or
+/// `..`, which would not name the selected entry once the parent is entered.
+fn split_parent(path: &str) -> Option<(String, &str)> {
+    let (dir, name) = path.rsplit_once('/').unwrap_or((".", path));
+    if matches!(name, "" | "." | "..") {
+        return None;
+    }
+    let dir = dir.trim_end_matches('/');
+    Some((
+        if dir.is_empty() && path.starts_with('/') {
+            "/"
+        } else if dir.is_empty() {
+            "."
+        } else {
+            dir
+        }
+        .to_string(),
+        name,
+    ))
+}
 
 /// The exec line of a server-side operation and, when the stored sudo
 /// password is to be fed, sudo's prompt marker in it.
@@ -167,9 +202,19 @@ pub fn server_side_command(
     // The probes, the root check and the tool run in one shell **under the
     // same sudo**, so they see the `PATH` the tool itself gets (sudo's
     // `secure_path` can differ from the login account's).
+    let vars = match op {
+        ServerSideOp::Delete => {
+            let (dir, name) = split_parent(path)?;
+            format!(
+                "d={}; n={}",
+                shell_single_quote(&dir),
+                shell_single_quote(name)
+            )
+        }
+        _ => format!("p={}", shell_single_quote(path)),
+    };
     let inner = format!(
-        "p={}; {}; {}; {tool} {}",
-        shell_single_quote(path),
+        "{vars}; {}; {}; {tool} {}",
         op.tool_probe(),
         op.root_check(),
         op.operand(),
@@ -370,9 +415,11 @@ mod tests {
                 .starts_with("/bin/sh -c 'sudo -n -u root -- /bin/sh -c "),
             "{delete:?}"
         );
-        assert!(delete.command.contains("rm -rf -- "), "{delete:?}");
-        assert!(delete.command.contains("/srv/www"), "{delete:?}");
-        assert!(!delete.command.contains("/srv/www/"), "{delete:?}");
+        // The parent is entered and the entry removed by its name there.
+        assert!(delete.command.contains("/srv"), "{delete:?}");
+        assert!(delete.command.contains("rm -rf -- \"$n\""), "{delete:?}");
+        assert!(delete.command.contains("cd -P -- \"$d\""), "{delete:?}");
+        assert!(!delete.command.contains("/srv/www"), "{delete:?}");
         let chown = server_side_command(
             ServerSideOp::Chown {
                 uid: Some(33),
@@ -696,6 +743,46 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
         );
         assert_eq!(run(ServerSideOp::Delete, &link).0, Some(0));
         assert_eq!(run(ServerSideOp::Delete, &real).0, Some(0));
+    }
+
+    /// A folder above the selected entry replaced by a link makes the delete
+    /// command exit before `rm` runs, whatever the link leads to; the entry
+    /// is removed by its name in the entered parent.
+    #[cfg(unix)]
+    #[test]
+    fn a_parent_replaced_by_a_link_stops_the_delete() {
+        let tree = tempfile::tempdir().unwrap();
+        let tree_path = tree.path().canonicalize().unwrap();
+        let real = tree_path.join("real");
+        std::fs::create_dir_all(real.join("t")).unwrap();
+        let other = tree_path.join("other");
+        std::fs::create_dir_all(other.join("t")).unwrap();
+        let link = tree_path.join("link");
+        std::os::unix::fs::symlink(&other, &link).unwrap();
+        let server = FakeServer::new("rm (GNU coreutils) 9.4", "Linux");
+        let run = |path: &std::path::Path| {
+            let line =
+                server_side_command(ServerSideOp::Delete, path.to_str().unwrap(), "root", false)
+                    .unwrap()
+                    .command;
+            server.run("sh", &line, tree.path())
+        };
+        let (code, ran) = run(&link.join("t"));
+        assert_eq!(code, Some(EXIT_ROOT_NOT_PLAIN));
+        assert!(ran.iter().all(|l| !l.starts_with("ran ")), "{ran:?}");
+        let (code, ran) = run(&real.join("t"));
+        assert_eq!(code, Some(0));
+        assert!(ran.iter().any(|l| l == "ran rm"), "{ran:?}");
+    }
+
+    #[test]
+    fn the_selected_entry_is_split_into_parent_and_name() {
+        assert_eq!(split_parent("/srv/www"), Some(("/srv".into(), "www")));
+        assert_eq!(split_parent("/srv//www"), Some(("/srv".into(), "www")));
+        assert_eq!(split_parent("/www"), Some(("/".into(), "www")));
+        assert_eq!(split_parent("www"), Some((".".into(), "www")));
+        assert_eq!(split_parent("/srv/.."), None);
+        assert_eq!(split_parent("/srv/."), None);
     }
 
     /// The path reaches the tool as exactly one argument in every installed

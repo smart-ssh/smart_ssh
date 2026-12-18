@@ -1108,10 +1108,92 @@ async fn test_a_root_that_became_a_link_stops_recursive_chmod_and_chown() {
     }
 }
 
-/// The canonical path of a swapped root is the link's target; it must not
-/// become the reference that the `lstat` chain would have rejected.
+/// A folder above the selected root replaced by a link before the operation
+/// starts: delete, chmod and chown (recursive) stop with the tree-changed
+/// error before anything is changed; the same tree untouched runs.
 #[tokio::test]
-async fn test_the_canonical_shortcut_never_accepts_a_swapped_root() {
+async fn test_a_parent_replaced_by_a_link_stops_delete_chmod_and_chown() {
+    let tree = |swapped: bool| {
+        let sftp = TreeSftp::default()
+            .dir("/p")
+            .dir("/p/t")
+            .file("/p/t/f")
+            .dir("/keep")
+            .dir("/keep/t")
+            .file("/keep/t/f");
+        sftp.real_path.store(true, Ordering::SeqCst);
+        if swapped {
+            sftp.swap_for_link("/p", "/keep");
+        }
+        sftp
+    };
+    let changes = |sftp: &TreeSftp| {
+        sftp.log()
+            .into_iter()
+            .filter(|c| c.starts_with("set_") || c.starts_with("remove"))
+            .collect::<Vec<_>>()
+    };
+    let p = Progress::default();
+    let mut sftp = tree(true);
+    let err = delete_recursive(&mut sftp, "/p/t", &p).await.unwrap_err();
+    assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "delete {err}");
+    assert!(changes(&sftp).is_empty(), "{:?}", sftp.log());
+    let mut sftp = tree(true);
+    let err = chmod_recursive(&mut sftp, "/p/t", 0o700, true, false, &p)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "chmod {err}");
+    assert!(changes(&sftp).is_empty(), "{:?}", sftp.log());
+    let mut sftp = tree(true);
+    let err = chown_recursive(&mut sftp, "/p/t", Some(0), None, true, &p)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "chown {err}");
+    assert!(changes(&sftp).is_empty(), "{:?}", sftp.log());
+    // Untouched: the operations run.
+    let mut sftp = tree(false);
+    assert!(delete_recursive(&mut sftp, "/p/t", &p).await.is_ok());
+    assert!(!changes(&sftp).is_empty());
+}
+
+/// A non-recursive chmod/chown on an entry that became a link stops (SETSTAT
+/// would change the link's target); a plain entry is changed.
+#[tokio::test]
+async fn test_an_entry_that_became_a_link_stops_non_recursive_chmod_and_chown() {
+    let tree = |swapped: bool| {
+        let sftp = TreeSftp::default().file("/t/f").file("/keep");
+        if swapped {
+            sftp.swap_for_link("/t/f", "/keep");
+        }
+        sftp
+    };
+    let sets = |sftp: &TreeSftp| sftp.log().into_iter().any(|c| c.starts_with("set_"));
+    let p = Progress::default();
+    let mut sftp = tree(true);
+    let err = chmod_recursive(&mut sftp, "/t/f", 0o600, false, false, &p)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{err}");
+    assert!(!sets(&sftp), "{:?}", sftp.log());
+    let mut sftp = tree(true);
+    let err = chown_recursive(&mut sftp, "/t/f", Some(0), None, false, &p)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{err}");
+    assert!(!sets(&sftp), "{:?}", sftp.log());
+    let mut sftp = tree(false);
+    chmod_recursive(&mut sftp, "/t/f", 0o600, false, false, &p)
+        .await
+        .unwrap();
+    assert!(sets(&sftp));
+}
+
+/// A root swapped for a link before the start (or a link above it): the
+/// canonical path differs from the selected one, so the operation is refused
+/// before anything runs (`SSH_SFTP_TREE_CHANGED`), instead of taking the
+/// link's target as the reference.
+#[tokio::test]
+async fn test_a_root_whose_canonical_path_differs_is_refused() {
     let mut sftp = TreeSftp::default()
         .dir("/t")
         .dir("/t/sub")
@@ -1119,19 +1201,29 @@ async fn test_the_canonical_shortcut_never_accepts_a_swapped_root() {
         .dir("/keep/sub");
     sftp.real_path.store(true, Ordering::SeqCst);
     sftp.swap_for_link("/t", "/keep");
-    let inside = InsideRoot::new(&mut sftp, "/t").await;
-    let err = inside
-        .check(&mut sftp, "/t/sub", "sub", true)
-        .await
-        .unwrap_err();
+    let err = InsideRoot::new(&mut sftp, "/t").await.err().unwrap();
     assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{err}");
+    // A folder above the root replaced by a link: same refusal.
+    let mut sftp = TreeSftp::default()
+        .dir("/keep")
+        .dir("/keep/t")
+        .dir("/p")
+        .dir("/p/t");
+    sftp.real_path.store(true, Ordering::SeqCst);
+    sftp.swap_for_link("/p", "/keep");
+    let err = InsideRoot::new(&mut sftp, "/p/t").await.err().unwrap();
+    assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{err}");
+    // An untouched tree is accepted.
+    let mut sftp = TreeSftp::default().dir("/t");
+    sftp.real_path.store(true, Ordering::SeqCst);
+    assert!(InsideRoot::new(&mut sftp, "/t").await.is_ok());
 }
 
 /// The root alternates between a link and a plain folder around the two
-/// requests of `InsideRoot::new`: a canonical path read while it was a link
-/// must not be stored, even though `lstat` then sees a folder.
+/// requests of `InsideRoot::new`: the canonical path read while it was a
+/// link refuses the operation.
 #[tokio::test]
-async fn test_the_canonical_shortcut_ignores_a_root_that_alternates() {
+async fn test_a_root_that_alternates_is_refused() {
     let mut sftp = TreeSftp::default()
         .dir("/keep")
         .dir("/keep/sub")
@@ -1149,36 +1241,11 @@ async fn test_the_canonical_shortcut_ignores_a_root_that_alternates() {
             }
         }
     };
-    let as_link = {
-        let tree = sftp.clone();
-        move || {
-            let mut nodes = tree.nodes.lock().unwrap();
-            nodes.remove("/t/sub");
-            let link = nodes.get_mut("/t").unwrap();
-            link.is_dir = false;
-            link.is_symlink = true;
-            tree.link_targets
-                .lock()
-                .unwrap()
-                .insert("/t".into(), "/keep".into());
-        }
-    };
-    {
-        let mut hooks = sftp.after_call.lock().unwrap();
-        hooks.push(("real_path", Box::new(as_folder)));
-        hooks.push(("lstat", Box::new(as_link)));
-    }
-    let inside = InsideRoot::new(&mut sftp, "/t").await;
-    // The root is a link again (the change that was not triggered yet
-    // happens now): `/t/sub` resolves into `/keep/sub`.
-    let pending: Vec<_> = sftp.after_call.lock().unwrap().drain(..).collect();
-    for (_, hook) in pending {
-        hook();
-    }
-    let err = inside
-        .check(&mut sftp, "/t/sub", "sub", true)
-        .await
-        .unwrap_err();
+    sftp.after_call
+        .lock()
+        .unwrap()
+        .push(("real_path", Box::new(as_folder)));
+    let err = InsideRoot::new(&mut sftp, "/t").await.err().unwrap();
     assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{err}");
 }
 
