@@ -878,7 +878,13 @@ Risks we know about and accept, with the reason.
   in the last component (an entry below the root replaced between the
   directory read and that entry's change; window: one entry's step); the per-step path keeps one
   request between check and change. Probes, root check and tool run in one
-  shell under the same sudo, so they see the same `PATH`. A chmod with
+  shell under the same sudo with a fixed `PATH`
+  (`/usr/sbin:/usr/bin:/sbin:/bin`), so neither the caller's nor sudo's search
+  path picks the binary; a BSD/macOS tool must also resolve into those
+  directories. A numeric owner reaches GNU `chown` as `+N` and BSD/macOS
+  `chown` only after `id` showed no user of that name (a group part stays with
+  the per-step path), so a number is never read as a name. sudo's prompt
+  counts only as the whole last line of stderr. A chmod with
   setuid, setgid or sticky bits and the fallback when the command is not
   allowed keep the per-step checks. The stored sudo password goes only to
   sudo's own prompt (the single-prompt form of Spec 0018, section 5). A stop

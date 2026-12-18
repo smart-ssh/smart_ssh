@@ -162,19 +162,32 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
 ## 8. Sicherheitszusagen
 
 - Das Passwort verlässt den Rechner nur über die Standardeingabe eines
-  Kommandos in der Form aus Abschnitt 5, Punkt 1, auf dem bereits
-  authentifizierten Kanal, und nur solange allein `sudo -v` läuft: Vor dem
-  Fertig-Marker startet die App nichts außer `sudo -v`, danach wird nichts
-  mehr gesendet: Das Senden endet mit dem ersten Byte auf der
-  Standardausgabe, und der Fertig-Marker ist dieses Byte. Ein Prompt-Marker,
-  den das gestartete Programm selbst ausgibt, kommt deshalb immer zu spät. Direkt nach dem Senden wird die
-  Standardeingabe geschlossen; erscheint der Prompt-Marker nicht, wird
-  nichts gesendet. Andere Teile einer Kommandozeile und das Programm, das
-  `sudo` startet, erhalten es nie.
-- Als `root` angemeldet wird das Passwort nie übergeben.
+  Kommandos auf dem bereits authentifizierten Kanal, in genau einer von zwei
+  Formen:
+  - **Einzel-Prompt-Form** (Abschnitt 5, Punkt 1; KI-Kommandos, rekursiver
+    Befehl des Dateibrowsers, erhöhter `sftp-server`): Das Passwort wird nur
+    gesendet, solange allein `sudo -v` läuft, und erst, wenn der Prompt-Marker
+    die ganze letzte Zeile der Fehlerausgabe ist. Vor dem Fertig-Marker startet
+    die App nichts außer `sudo -v`, danach wird nichts mehr gesendet: Das
+    Senden endet mit dem ersten Byte auf der Standardausgabe, und der
+    Fertig-Marker ist dieses Byte. Ein Prompt-Marker, den das gestartete
+    Programm selbst ausgibt, kommt deshalb immer zu spät. Direkt nach dem
+    Senden wird die Standardeingabe geschlossen; erscheint der Prompt-Marker
+    nicht, wird nichts gesendet. Andere Teile einer Kommandozeile und das
+    Programm, das `sudo` startet, erhalten es nie.
+  - **Schreib-Rückfall** (Spec 0020; `sudo -S cp` / `sudo -S install` für die
+    Schreib-Aktion von KI und MCP): Das Passwort wird vor dem Start des
+    Kommandos auf dessen Standardeingabe geschrieben, ohne Prompt-Marker, und
+    nur nach der Bestätigung im Dialog (Spec 0020, Abschnitt 4.3). Die
+    Prompt-Zusagen der Einzel-Prompt-Form gelten dafür nicht.
+- Auch als `root` angemeldet wird das Passwort in der Einzel-Prompt-Form nie
+  übergeben; der Schreib-Rückfall kennt keine Ausnahme für `root`.
 - Für den rekursiven Befehl des Dateibrowsers (Spec 0054, Teil 3) ist der
   Aktionsdialog des Browsers (Löschen, Rechte, Besitzer) die Bestätigung im
-  Sinn von Abschnitt 7; er läuft nur im erhöhten Modus, nie als `root`.
+  Sinn von Abschnitt 7; er läuft nur im erhöhten Modus, nie als `root`. Er
+  startet seine Werkzeuge (`rm`, `chmod`, `chown`) mit einem festen Suchpfad
+  (`/usr/sbin:/usr/bin:/sbin:/bin`) und erkennt BSD/macOS am Werkzeug selbst;
+  eine Zahl als Besitzer wird nie als Name gelesen.
 - Diese Zusagen gelten je Ausführung. Vertraut wird dem Konto auf dem
   Zielserver selbst: Was dort vor dem Kommando läuft (z. B. Startdateien
   der Login-Shell, der Suchpfad, laufende Prozesse des Kontos), gehört zum
