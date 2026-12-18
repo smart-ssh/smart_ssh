@@ -1,6 +1,7 @@
 //! End-to-end exec, PTY and SFTP edge cases against real sshd (issue #1180):
 //! exit codes and signals, binary output, `PermitTTY no`, `ForceCommand`, a
-//! disabled SFTP subsystem, a full disk, missing write permission, symlinks
+//! disabled SFTP subsystem, a full disk, missing write permission, exclusive
+//! file creation (issue #1897), symlinks
 //! and odd names in listings, and a Dropbear smoke test. Scenarios `io-*`.
 //! Run through `tests/sshd/run.sh`.
 
@@ -174,6 +175,132 @@ async fn upload_into_unwritable_directory_is_permission_denied() {
         "got {res:?}"
     );
     assert!(step("lstat", sftp.lstat(&path)).await.is_err());
+}
+
+/// Which creation call a case of the exclusive-creation tests exercises.
+#[derive(Clone, Copy, Debug)]
+enum Exclusive {
+    File,
+    Writer,
+}
+
+async fn create_exclusive(
+    sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
+    how: Exclusive,
+    path: &str,
+) -> Result<(), SshError> {
+    match how {
+        Exclusive::File => step("create_file_exclusive", sftp.create_file_exclusive(path)).await,
+        Exclusive::Writer => step(
+            "create_file_exclusive_writer",
+            sftp.create_file_exclusive_writer(path),
+        )
+        .await
+        .map(|_| ()),
+    }
+}
+
+/// Issue #1897: a new name is created empty, and an existing name of any kind
+/// (file, directory, symlink to a file, dangling symlink) is refused with
+/// `SftpAlreadyExists` by both calls, leaving content and link target alone.
+#[ignore = "needs sshd containers, see tests/sshd/README.md"]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn exclusive_creation_creates_empty_and_never_overwrites() {
+    let mut t = connect_scenario("io-basic").await;
+    let dir = format!("{HOME}/excl-{}", std::process::id());
+    let setup = format!(
+        "rm -rf {dir} && mkdir {dir} && mkdir {dir}/adir && printf keep > {dir}/file \
+         && ln -s {dir}/file {dir}/link && ln -s {dir}/nowhere {dir}/dangling"
+    );
+    let out = step("setup", t.execute(&setup)).await.unwrap();
+    assert_eq!(out.exit_code, Some(0), "setup failed: {out:?}");
+    let mut sftp = step("open_sftp", t.open_sftp()).await.unwrap();
+
+    let fresh = format!("{dir}/fresh-file");
+    create_exclusive(&mut *sftp, Exclusive::File, &fresh)
+        .await
+        .unwrap();
+    assert!(step("read", sftp.read_file(&fresh))
+        .await
+        .unwrap()
+        .is_empty());
+
+    for how in [Exclusive::File, Exclusive::Writer] {
+        for name in ["file", "adir", "link", "dangling"] {
+            let path = format!("{dir}/{name}");
+            let res = create_exclusive(&mut *sftp, how, &path).await;
+            assert!(
+                matches!(res, Err(SshError::SftpAlreadyExists(_))),
+                "{how:?} on {name}: {res:?}"
+            );
+        }
+    }
+    assert_eq!(
+        step("read", sftp.read_file(&format!("{dir}/file")))
+            .await
+            .unwrap(),
+        b"keep"
+    );
+    assert_eq!(
+        step("read_link", sftp.read_link(&format!("{dir}/link")))
+            .await
+            .unwrap(),
+        format!("{dir}/file")
+    );
+    assert_eq!(
+        step("read_link", sftp.read_link(&format!("{dir}/dangling")))
+            .await
+            .unwrap(),
+        format!("{dir}/nowhere")
+    );
+    assert!(
+        step("lstat", sftp.lstat(&format!("{dir}/adir")))
+            .await
+            .unwrap()
+            .is_dir
+    );
+    // A dangling link must not have been followed into creating its target.
+    assert!(step("lstat", sftp.lstat(&format!("{dir}/nowhere")))
+        .await
+        .is_err());
+}
+
+/// Issue #1897: the writer writes chunks at offsets 0, 5 and 3 through its
+/// handle (same data as the local-transport test), and an empty file made
+/// through the writer reads back empty.
+#[ignore = "needs sshd containers, see tests/sshd/README.md"]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn exclusive_writer_writes_at_offsets_and_empty_file_stays_empty() {
+    let mut t = connect_scenario("io-basic").await;
+    let dir = format!("{HOME}/excl-writer-{}", std::process::id());
+    let out = step("setup", t.execute(&format!("rm -rf {dir} && mkdir {dir}")))
+        .await
+        .unwrap();
+    assert_eq!(out.exit_code, Some(0), "setup failed: {out:?}");
+    let mut sftp = step("open_sftp", t.open_sftp()).await.unwrap();
+
+    let path = format!("{dir}/new.bin");
+    let mut writer = step("create writer", sftp.create_file_exclusive_writer(&path))
+        .await
+        .unwrap();
+    step("write 0", writer.write(0, b"abc")).await.unwrap();
+    step("write 5", writer.write(5, b"xyz")).await.unwrap();
+    step("write 3", writer.write(3, b"de")).await.unwrap();
+    step("finish", writer.finish()).await.unwrap();
+    assert_eq!(
+        step("read", sftp.read_file(&path)).await.unwrap(),
+        b"abcdexyz"
+    );
+
+    let empty = format!("{dir}/empty.bin");
+    let writer = step("create writer", sftp.create_file_exclusive_writer(&empty))
+        .await
+        .unwrap();
+    step("finish", writer.finish()).await.unwrap();
+    assert!(step("read", sftp.read_file(&empty))
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 #[ignore = "needs sshd containers, see tests/sshd/README.md"]
