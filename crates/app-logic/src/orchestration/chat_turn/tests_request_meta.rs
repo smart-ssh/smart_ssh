@@ -27,6 +27,8 @@ type Seen = Arc<Mutex<Vec<RequestMeta>>>;
 struct MetaRecorder {
     rounds: Mutex<VecDeque<Vec<AiEvent>>>,
     seen: Seen,
+    /// The history of every request, in order.
+    histories: Arc<Mutex<Vec<Vec<ChatMessage>>>>,
 }
 
 impl MetaRecorder {
@@ -36,6 +38,7 @@ impl MetaRecorder {
             Self {
                 rounds: Mutex::new(rounds.into()),
                 seen: seen.clone(),
+                histories: Arc::default(),
             },
             seen,
         )
@@ -48,6 +51,10 @@ impl AiProvider for MetaRecorder {
         context: RedactedContext,
     ) -> std::pin::Pin<Box<dyn futures::Stream<Item = AiEvent> + Send>> {
         self.seen.lock().unwrap().push(context.meta());
+        self.histories
+            .lock()
+            .unwrap()
+            .push(context.history().to_vec());
         let events = self
             .rounds
             .lock()
@@ -153,6 +160,7 @@ async fn run_turn_with_hook(session: &Session, hook: &(dyn Fn() + Send + Sync)) 
 #[tokio::test]
 async fn test_queued_message_marks_the_next_round() {
     let (provider, seen) = MetaRecorder::new(vec![propose("echo one"), vec![AiEvent::Done]]);
+    let histories = provider.histories.clone();
     let session = session_with_ai_provider_allowing_everything(
         provider,
         MockSshTransport::default().with_response("echo one", output("one")),
@@ -174,13 +182,14 @@ async fn test_queued_message_marks_the_next_round() {
             AiRequestPurpose::ChatTurn(ChatRound::FollowUpWithUserMessages)
         ]
     );
-    let history = session.ai.context.lock().await.history.clone();
-    let result_at = history
+    // The round-2 request itself carries the result, then the queued message.
+    let round_two = histories.lock().unwrap()[1].clone();
+    let result_at = round_two
         .iter()
         .position(|m| matches!(&m.content, MessageContent::CommandResult { .. }))
-        .expect("action result");
+        .expect("round-2 request carries the action result");
     assert!(matches!(
-        &history[result_at + 1].content,
+        &round_two[result_at + 1].content,
         MessageContent::Text(t) if t == "bitte nur lesen"
     ));
 }
