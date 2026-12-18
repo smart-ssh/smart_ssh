@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
 import { testI18n } from "../../testI18n";
@@ -44,5 +44,36 @@ describe("ProviderConfirmationCard focus after settling", () => {
     rerender(card(item("cancelled"), focusComposer));
     expect(focusComposer).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("provider-confirmation")).not.toHaveFocus();
+  });
+
+  it.each([
+    ["touch", false],
+    ["mouse", true],
+    ["pen", true],
+  ])("after a %s answer the composer takes focus: %s", (pointerType, composer) => {
+    const focusComposer = vi.fn(() => true);
+    const { rerender } = render(card(item("open"), focusComposer));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "No" }), { pointerType });
+    rerender(card(item("answered"), focusComposer));
+    expect(focusComposer).toHaveBeenCalledTimes(composer ? 1 : 0);
+    if (!composer) expect(screen.getByTestId("provider-confirmation")).toHaveFocus();
+  });
+
+  it("a key press after a touch answer goes back to the composer", () => {
+    const focusComposer = vi.fn(() => true);
+    const { rerender } = render(card(item("open"), focusComposer));
+    const button = screen.getByRole("button", { name: "No" });
+    fireEvent.pointerDown(button, { pointerType: "touch" });
+    fireEvent.keyDown(button, { key: "Enter" });
+    rerender(card(item("answered"), focusComposer));
+    expect(focusComposer).toHaveBeenCalledTimes(1);
+  });
+
+  it("a provider cancel after a touch press still goes to the composer", () => {
+    const focusComposer = vi.fn(() => true);
+    const { rerender } = render(card(item("open"), focusComposer));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "No" }), { pointerType: "touch" });
+    rerender(card(item("cancelled"), focusComposer));
+    expect(focusComposer).toHaveBeenCalledTimes(1);
   });
 });
