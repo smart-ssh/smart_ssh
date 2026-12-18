@@ -8,6 +8,15 @@
 //! stopped, stream ended, session closed or dropped) resolves it as
 //! `Cancelled`: unanswered means rejected. Nothing here executes anything or
 //! touches the filter engine; a confirmation is not an `ActionProposed`.
+//!
+//! A request that is never shown (malformed, or asked in a side call on the
+//! session's own provider) is refused through `refuse_unless_open`: resolved as
+//! `Cancelled`, unless its id is open, in which case the user's answer stays
+//! the one outcome. Every outcome (answer, cancel, cancel-all, refusal) is
+//! sent while the registry lock is held, so each id gets at most one outcome.
+//! Known limitation: between the provider emitting a question and the chat
+//! turn registering it, a side call on the session provider can get the same
+//! id, find it not open and cancel it (fails closed; see ADR 0171).
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
