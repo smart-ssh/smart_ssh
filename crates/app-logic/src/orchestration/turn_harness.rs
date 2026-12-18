@@ -52,7 +52,7 @@ pub struct ChatTurnSetup {
     /// User messages queued while a confirmation is open, as
     /// `(index of the confirmation, text)`; the index counts confirmations in
     /// the order they open, like `decisions`. The messages are injected into
-    /// the next round of the same turn, exactly as in the app. An index that
+    /// the next round of the same turn, through the same queue the app uses. An index that
     /// no confirmation reaches is never queued.
     pub queued_messages: Vec<(usize, String)>,
 }
