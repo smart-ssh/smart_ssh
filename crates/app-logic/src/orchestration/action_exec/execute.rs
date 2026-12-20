@@ -229,8 +229,35 @@ fn feeds_on_shell(command: &str, shell: CommandShell) -> bool {
 /// POSIX form runs under; applied to every shell), so the gate's reading of
 /// the command may differ from what the shell executes: no feed (fail
 /// closed).
-fn has_dollar_quoting(command: &str) -> bool {
-    command.contains("$'") || command.contains("$\"")
+///
+/// Only a real opener counts: a `$` that ends a single-quoted word
+/// (`'error$'`), sits inside double quotes or is backslash-escaped is plain
+/// text in both shells, so the scan tracks the quote state.
+pub(super) fn has_dollar_quoting(command: &str) -> bool {
+    #[derive(PartialEq)]
+    enum Q {
+        None,
+        Single,
+        Double,
+    }
+    let mut state = Q::None;
+    let mut chars = command.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (&state, c) {
+            (Q::Single, '\'') => state = Q::None,
+            (Q::Single, _) => {}
+            (_, '\\') => {
+                chars.next();
+            }
+            (Q::Double, '"') => state = Q::None,
+            (Q::Double, _) => {}
+            (Q::None, '\'') => state = Q::Single,
+            (Q::None, '"') => state = Q::Double,
+            (Q::None, '$') if matches!(chars.peek(), Some('\'' | '"')) => return true,
+            (Q::None, _) => {}
+        }
+    }
+    false
 }
 
 /// Spec 0018, Abschnitt 7 / Spec 0068, Teil 3: ob die Aktion das hinterlegte Sudo-Passwort nutzt bzw. nutzen KANN —

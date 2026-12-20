@@ -592,3 +592,23 @@ async fn test_sudo_with_dollar_quoting_on_a_posix_shell_says_why() {
     );
     assert!(!stderr.contains("not a POSIX shell"), "{stderr}");
 }
+
+/// Issue #2194: a `$` that only ends a single-quoted word is no `$'…'`
+/// opener, so the dollar-quoting note is not claimed for it.
+#[tokio::test]
+async fn test_sudo_with_a_dollar_ending_a_quoted_word_gets_no_dollar_note() {
+    let command = "sudo grep 'error$' f";
+    assert!(ssh_manager_core::filter::is_plain_sudo_invocation(command));
+    assert!(super::execute::command_with_stdin_password_flag(
+        command,
+        &markers(),
+        CommandShell::Posix
+    )
+    .is_some());
+    for plain in ["sudo grep \"a$\" f", "sudo grep \\$'x' f"] {
+        assert!(!super::execute::has_dollar_quoting(plain), "{plain}");
+    }
+    for real in ["sudo echo $'a'", "sudo echo x$\"a\"", "sudo echo 'a'$'b'"] {
+        assert!(super::execute::has_dollar_quoting(real), "{real}");
+    }
+}
