@@ -190,6 +190,7 @@ pub async fn request_note_shrink(
             &TauriEventEmitter(app.clone()),
             target.as_ref(),
             &state.pending_action_confirmations,
+            Some(&state.pending_request_notifier()),
             language,
         )
         .await;

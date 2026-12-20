@@ -14,9 +14,13 @@
 //! delete-child, delete, write-ACL or write-owner to any principal but `OWNER@`
 //! is refused (`GROUP@` and `EVERYONE@` count as others). An object without
 //! that attribute is judged by owner and mode alone; any other read failure and
-//! a value that cannot be parsed refuses (fail closed). Not evaluated: default
-//! ACLs (they only shape future files), macOS extended ACLs. Sticky ancestors
-//! are skipped by the caller. See ADR 0169.
+//! a value that cannot be parsed refuses (fail closed). The data directory
+//! itself (the leaf) also has its default ACL (`system.posix_acl_default`) read
+//! with the POSIX rule, because files and folders created inside it inherit
+//! that ACL; NFSv4 has no separate default ACL. Default ACLs of ancestors and
+//! of the pointer file are not evaluated (nothing is inherited from them into
+//! the app's data). Not evaluated: macOS extended ACLs. Sticky ancestors are
+//! skipped by the caller. See ADR 0169.
 
 #[cfg(target_os = "linux")]
 use std::path::Path;
@@ -32,7 +36,9 @@ pub(crate) const REASON_NFS4_ACL_WRITE: &str =
     "has an NFSv4 ACL entry that grants write access to another principal (ACL not allowed)";
 
 #[cfg(target_os = "linux")]
-const XATTR_NAME: &std::ffi::CStr = c"system.posix_acl_access";
+const XATTR_ACCESS: &std::ffi::CStr = c"system.posix_acl_access";
+#[cfg(target_os = "linux")]
+const XATTR_DEFAULT: &std::ffi::CStr = c"system.posix_acl_default";
 #[cfg(target_os = "linux")]
 const NFS4_XATTR_NAME: &std::ffi::CStr = c"system.nfs4_acl";
 #[cfg(target_os = "linux")]
@@ -184,18 +190,21 @@ pub(crate) fn nfs4_acl_verdict(value: &[u8]) -> Result<(), &'static str> {
 }
 
 /// Judges the ACL of one object. `read` is a `getxattr` flavour taking the
-/// attribute name. The POSIX ACL decides; only where the filesystem lacks
-/// POSIX ACLs (`ENOTSUP`) is the NFSv4 ACL read, where `ENODATA` and `ENOTSUP`
-/// mean no ACL.
+/// attribute name. The POSIX ACL `posix_name` decides; only where the
+/// filesystem lacks POSIX ACLs (`ENOTSUP`) and `nfs4_fallback` is set is the
+/// NFSv4 ACL read, where `ENODATA` and `ENOTSUP` mean no ACL.
 #[cfg(target_os = "linux")]
 pub(crate) fn check_acl_with(
     what: &str,
+    posix_name: &std::ffi::CStr,
+    nfs4_fallback: bool,
     read: impl Fn(&std::ffi::CStr, *mut libc::c_void, usize) -> std::io::Result<usize>,
 ) -> Result<(), String> {
     let fail = |why: &str| format!("{what} {why}");
-    match read_acl(what, |b, l| read(XATTR_NAME, b, l))? {
+    match read_acl(what, |b, l| read(posix_name, b, l))? {
         AclRead::Value(v) => acl_verdict(&v).map_err(fail),
         AclRead::Absent => Ok(()),
+        AclRead::Unsupported if !nfs4_fallback => Ok(()),
         AclRead::Unsupported => match read_acl(what, |b, l| read(NFS4_XATTR_NAME, b, l))? {
             AclRead::Value(v) => nfs4_acl_verdict(&v).map_err(fail),
             AclRead::Absent | AclRead::Unsupported => Ok(()),
@@ -214,13 +223,26 @@ fn xattr_result(n: isize) -> std::io::Result<usize> {
 /// a named write entry. `what` names it in the reason.
 #[cfg(target_os = "linux")]
 pub(crate) fn check_path_acl(path: &Path, what: &str) -> Result<(), String> {
+    check_path_xattr(path, XATTR_ACCESS, what)
+}
+
+/// Like [`check_path_acl`] for the default ACL of a directory, which files
+/// and folders created inside it inherit. Same verdict and error mapping; the
+/// reason says "default ACL".
+#[cfg(target_os = "linux")]
+pub(crate) fn check_path_default_acl(path: &Path, what: &str) -> Result<(), String> {
+    check_path_xattr(path, XATTR_DEFAULT, &format!("{what} (default ACL)"))
+}
+
+#[cfg(target_os = "linux")]
+fn check_path_xattr(path: &Path, name: &std::ffi::CStr, what: &str) -> Result<(), String> {
     use std::os::unix::ffi::OsStrExt;
     let c_path = std::ffi::CString::new(path.as_os_str().as_bytes())
         .map_err(|_| format!("cannot read the ACL of {what}: path contains a NUL byte"))?;
     // SAFETY: `c_path` and the attribute name are NUL-terminated and outlive
     // the call; the buffer pointer and length come from a live `Vec`.
     #[expect(unsafe_code, reason = "lgetxattr(2) has no safe wrapper in std")]
-    check_acl_with(what, |name, buf, len| {
+    check_acl_with(what, name, name == XATTR_ACCESS, |name, buf, len| {
         // SAFETY: see above; the closure is only called while `c_path` lives.
         let n = unsafe { libc::lgetxattr(c_path.as_ptr(), name.as_ptr(), buf, len) };
         xattr_result(n)
@@ -234,7 +256,7 @@ pub(crate) fn check_file_acl(file: &std::fs::File, what: &str) -> Result<(), Str
     let fd = file.as_raw_fd();
     // SAFETY: `fd` is open for the duration of the call; buffer as above.
     #[expect(unsafe_code, reason = "fgetxattr(2) has no safe wrapper in std")]
-    check_acl_with(what, |name, buf, len| {
+    check_acl_with(what, XATTR_ACCESS, true, |name, buf, len| {
         // SAFETY: see above; `fd` stays open while `file` is borrowed.
         let n = unsafe { libc::fgetxattr(fd, name.as_ptr(), buf, len) };
         xattr_result(n)
@@ -244,6 +266,12 @@ pub(crate) fn check_file_acl(file: &std::fs::File, what: &str) -> Result<(), Str
 /// macOS and other Unix: ACLs are not evaluated (Spec 0115).
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn check_path_acl(_path: &std::path::Path, _what: &str) -> Result<(), String> {
+    Ok(())
+}
+
+/// macOS and other Unix: ACLs are not evaluated (Spec 0115).
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn check_path_default_acl(_path: &std::path::Path, _what: &str) -> Result<(), String> {
     Ok(())
 }
 

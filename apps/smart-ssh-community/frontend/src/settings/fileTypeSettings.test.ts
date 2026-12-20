@@ -75,7 +75,17 @@ describe("appForFileName", () => {
     expect(appForFileName(apps, "Makefile")).toBeNull();
   });
 
-  it("returns null for a dotfile with no extension of its own (e.g. .bashrc)", () => {
+  it("uses the whole name of a dotfile as its key (.bashrc)", () => {
+    expect(appForFileName({ ".bashrc": "/usr/bin/code" }, ".bashrc")).toBe("/usr/bin/code");
+    expect(appForFileName({ ".bashrc": "/usr/bin/code" }, ".BashRC")).toBe("/usr/bin/code");
     expect(appForFileName(apps, ".bashrc")).toBeNull();
+  });
+
+  it("uses the last extension of a dotfile with a further one (.env.local → .local)", () => {
+    expect(appForFileName({ ".local": "/usr/bin/code", ".env": "/x" }, ".env.local")).toBe("/usr/bin/code");
+  });
+
+  it("returns null for a name with no dot (README)", () => {
+    expect(appForFileName({ ".readme": "/x", readme: "/y" }, "README")).toBeNull();
   });
 });

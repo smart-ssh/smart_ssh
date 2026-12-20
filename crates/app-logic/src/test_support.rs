@@ -72,6 +72,49 @@ pub fn session_with_transport_and_server_id(
     session_with_ai_transport_and_server_id(NoAi, transport, server_id)
 }
 
+/// A session of the local pseudo-server (so an empty profile store is
+/// normal, issue #1952) whose policy allows exactly the commands matching one
+/// of `allow_globs` and that has `transform` registered as its outgoing
+/// transform. For [`crate::ext::test_support::decide_proposed_command`].
+pub fn session_with_outgoing_transform_and_allow_rules(
+    transport: Box<dyn ssh_manager_core::ssh::SshTransport>,
+    transform: std::sync::Arc<dyn ssh_manager_core::outgoing::OutgoingTransform>,
+    allow_globs: &[&str],
+) -> crate::session::Session {
+    use ssh_manager_core::filter::{Pattern, Rule, RuleAction, RuleId, RuleOrigin, Scope};
+
+    struct Allow(Vec<Rule>);
+
+    #[async_trait::async_trait]
+    impl ssh_manager_core::filter::PolicyStore for Allow {
+        async fn rules_for(
+            &self,
+            _scope: &ssh_manager_core::filter::EffectiveScope,
+        ) -> ssh_manager_core::filter::PolicyRules {
+            ssh_manager_core::filter::PolicyRules::complete(self.0.clone())
+        }
+    }
+
+    let rules = allow_globs
+        .iter()
+        .enumerate()
+        .map(|(i, glob)| Rule {
+            id: RuleId(format!("test-allow-{i}")),
+            pattern: Pattern::Glob((*glob).to_string()),
+            action: RuleAction::Allow,
+            scope: Scope::Global,
+            priority: 0,
+            origin: RuleOrigin::User,
+        })
+        .collect();
+    let mut session = session_with_transport_and_server_id(transport, crate::dto::LOCAL_SERVER_ID);
+    session.set_filter_engine_for_tests(Box::new(ssh_manager_core::filter::FilterEngine::new(
+        Allow(rules),
+    )));
+    session.set_outgoing_transform_for_tests(Some(transform));
+    session
+}
+
 fn session_with_ai_transport_and_server_id(
     ai_provider: impl ssh_manager_core::ai::AiProvider + 'static,
     transport: Box<dyn ssh_manager_core::ssh::SshTransport>,
@@ -116,7 +159,9 @@ fn session_with_ai_transport_and_server_id(
             risk_second_opinion_budget: None,
             // Spec 0092, A1.2: standardmäßig „an", wie in der App.
             red_risk_always_confirm: true,
-            posix_shell: std::sync::atomic::AtomicBool::new(true),
+            shell: crate::session::CommandShellCell::new(
+                ssh_manager_core::ssh::CommandShell::Posix,
+            ),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),
