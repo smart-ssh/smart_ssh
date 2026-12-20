@@ -231,7 +231,7 @@ async fn test_shutdown_is_bounded_with_half_sent_request_and_frees_port() {
         )
         .await
         .expect("write request");
-    let stalled_head = stalled(addr).await;
+    let mut stalled_head = stalled(addr).await;
     // A completed round trip on a further connection: the accept loop has
     // taken the stalled ones by now, so shutdown has to abort them.
     let mut probe = TcpStream::connect(addr).await.expect("connect probe");
@@ -244,23 +244,37 @@ async fn test_shutdown_is_bounded_with_half_sent_request_and_frees_port() {
     tokio::time::timeout(Duration::from_secs(5), handle.shutdown())
         .await
         .expect("shutdown returns in bounded time");
-    // The abort after the grace period must have closed both stalled
-    // connections by the time shutdown returns (EOF or reset, not a hang).
-    let mut in_flight = in_flight;
-    let mut stalled_head = stalled_head;
-    read_until_closed(&mut in_flight).await;
-    read_until_closed(&mut stalled_head).await;
-    // Client sockets still open can block a re-bind (Windows).
-    drop((in_flight, stalled_head, probe));
+    // Windows can refuse a re-bind while client sockets are open, so there the
+    // sockets are checked and dropped first.
+    #[cfg(windows)]
+    let probe = {
+        assert_closed(&mut in_flight, &mut stalled_head).await;
+        drop((in_flight, stalled_head));
+        probe
+    };
+    // Spec 0028 §8: the port is free when shutdown() returns. Off Windows the
+    // first bind comes before anything else, so nothing here gives a
+    // late-ending server task time to finish.
+    let retries = if cfg!(windows) { 20 } else { 0 };
     let mut attempts = 0;
     loop {
         match tokio::net::TcpListener::bind(addr).await {
             Ok(_) => break,
-            Err(_) if attempts < 20 => {
+            Err(_) if attempts < retries => {
                 attempts += 1;
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
             Err(err) => panic!("port is free again: {err}"),
         }
     }
+    #[cfg(not(windows))]
+    assert_closed(&mut in_flight, &mut stalled_head).await;
+    drop(probe);
+}
+
+/// The abort after the grace period closed both stalled connections (EOF or
+/// reset, not a hang); the read deadline only bounds a failure.
+async fn assert_closed(in_flight: &mut TcpStream, stalled_head: &mut TcpStream) {
+    read_until_closed(in_flight).await;
+    read_until_closed(stalled_head).await;
 }
