@@ -355,6 +355,13 @@ impl Gate {
 }
 
 impl GatedSftp {
+    /// An entry, or a folder that holds one.
+    fn known(&self, path: &str) -> bool {
+        let prefix = format!("{}/", path.trim_end_matches('/'));
+        let entries = self.0.entries.lock().unwrap();
+        entries.contains_key(path) || entries.keys().any(|k| k.starts_with(&prefix))
+    }
+
     /// Protokolliert die Operation und bedient Haltepunkt bzw. Dauerhalt.
     async fn record(&self, op: String) {
         let index = {
@@ -601,53 +608,33 @@ impl SftpSession for GatedSftp {
     }
 
     /// The fake has no links but the ones marked by a test: a known path is
-    /// its own canonical path, one through a marked link is not. Not recorded, so the checks of an elevated run
-    /// do not move the pause points of the tests.
+    /// its own canonical path, one through a marked link is not. Not
+    /// recorded, so the checks of an elevated run do not move pause points.
     async fn real_path(&mut self, path: &str) -> Result<String, SshError> {
-        let prefix = format!("{}/", path.trim_end_matches('/'));
-        let known = self.entry(path).is_ok()
-            || self
-                .0
-                .entries
-                .lock()
-                .unwrap()
-                .keys()
-                .any(|k| k.starts_with(&prefix));
-        // A path through a marked link resolves elsewhere.
-        let through_link = {
-            let entries = self.0.entries.lock().unwrap();
-            let mut prefix = String::new();
-            path.split('/').filter(|n| !n.is_empty()).any(|name| {
-                prefix = format!("{prefix}/{name}");
-                entries.get(&prefix).is_some_and(|e| e.symlink)
-            })
-        };
-        if known && through_link {
-            Ok(format!("/link-target{path}"))
-        } else if known {
-            Ok(path.to_string())
-        } else {
-            Err(SshError::ChannelError(format!(
+        if !self.known(path) {
+            return Err(SshError::ChannelError(format!(
                 "Datei nicht gefunden: {path}"
-            )))
+            )));
         }
+        let entries = self.0.entries.lock().unwrap();
+        let mut prefix = String::new();
+        let through_link = path.split('/').filter(|n| !n.is_empty()).any(|name| {
+            prefix = format!("{prefix}/{name}");
+            entries.get(&prefix).is_some_and(|e| e.symlink)
+        });
+        Ok(if through_link {
+            format!("/link-target{path}")
+        } else {
+            path.to_string()
+        })
     }
 
     async fn lstat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
         self.record(format!("lstat {path}")).await;
         // A folder that holds an entry exists, as on a real server (the
         // elevated operations look at the folders above their root).
-        let holds_entries = {
-            let prefix = format!("{}/", path.trim_end_matches('/'));
-            self.0
-                .entries
-                .lock()
-                .unwrap()
-                .keys()
-                .any(|k| k.starts_with(&prefix))
-        };
         match self.entry(path) {
-            Err(_) if holds_entries => Ok(remote_entry(
+            Err(_) if self.known(path) => Ok(remote_entry(
                 path,
                 &Entry {
                     is_dir: true,
