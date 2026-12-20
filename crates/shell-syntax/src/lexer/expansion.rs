@@ -202,7 +202,7 @@ impl Lexer<'_> {
         if self.heredoc_depth > 0 {
             return Err(LexError::EscapedBackticks);
         }
-        let (text, map) = unescape_backticks(&self.input[from..to], from, self.in_double_quotes);
+        let (text, map) = unescape_backticks(&self.input[from..to], from, self.in_double_quotes)?;
         let mut child = self.child(&text);
         let result = child.list_tree(Closer::Backticks);
         self.work += child.work();
@@ -607,7 +607,7 @@ impl BacktickMap {
 /// Removes the backslash before `$`, `` ` `` and `\` (and `"` when the
 /// backticks stand inside double quotes), as the shell does before it reads
 /// the command; `base` is where `content` starts in the input.
-fn unescape_backticks(content: &str, base: usize, in_quotes: bool) -> (String, BacktickMap) {
+fn unescape_backticks(content: &str, base: usize, in_quotes: bool) -> Res<(String, BacktickMap)> {
     let bytes = content.as_bytes();
     let mut text = Vec::with_capacity(bytes.len());
     let mut starts = Vec::with_capacity(bytes.len() + 1);
@@ -630,7 +630,7 @@ fn unescape_backticks(content: &str, base: usize, in_quotes: bool) -> (String, B
     }
     starts.push(base + bytes.len());
     // Only whole characters are copied or replaced by an ASCII byte, so the
-    // text is valid UTF-8.
-    let text = String::from_utf8(text).unwrap_or_default();
-    (text, BacktickMap { starts, ends })
+    // text is valid UTF-8; if it is not, the text is not read.
+    let text = String::from_utf8(text).map_err(|_| LexError::AmbiguousConstruct)?;
+    Ok((text, BacktickMap { starts, ends }))
 }
