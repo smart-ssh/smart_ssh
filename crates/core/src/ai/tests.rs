@@ -1471,12 +1471,11 @@ fn test_redactor_keeps_quoted_query_parameter_values_fully_redacted() {
         redactor.redact_text(r#"https://x/?password="top secret 123""#),
         "https://x/?[REDACTED]"
     );
-    // Unbeendetes Anführungszeichen: heutiges Verhalten des
-    // Schlüsselwort-Musters, nicht Gegenstand von Spec 0078 — hier
-    // festgehalten, damit die neue Regel es nicht unbemerkt verändert.
+    // Unbeendetes Anführungszeichen: der Wert eines Kennworts reicht bis
+    // zum Zeilenende (Issue #1951), der Rest bleibt nicht stehen.
     assert_eq!(
         redactor.redact_text("https://x/?password='unterminated p@ss"),
-        "https://x/?[REDACTED] p@ss"
+        "https://x/?[REDACTED]"
     );
 }
 

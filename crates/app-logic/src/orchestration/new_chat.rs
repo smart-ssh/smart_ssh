@@ -120,6 +120,8 @@ pub async fn start_new_chat(
     if is_confirmation_open(session) {
         return Err(busy_error());
     }
+    // Issue #1709: an open AI question belongs to the chat that is replaced.
+    session.end_question_request();
 
     let new_id = if let Some((store, old_id)) = &persisted {
         let new_id = store

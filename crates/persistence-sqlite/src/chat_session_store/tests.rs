@@ -788,7 +788,7 @@ async fn test_migration_0023_deletes_attachments_rows_and_keeps_the_rest() {
 
 /// Migrations 0021 and 0022 must stay byte-identical (sqlx checks
 /// checksums of applied migrations); 0023 is the one that drops
-/// `attachments`. A fresh database runs 0001–0023.
+/// `attachments`. A fresh database runs every migration up to the latest.
 #[test]
 fn test_migrations_0021_0022_are_unchanged_and_0023_drops_attachments() {
     fn fnv1a(bytes: &[u8]) -> u64 {
@@ -815,7 +815,7 @@ fn test_migrations_0021_0022_are_unchanged_and_0023_drops_attachments() {
     let m0023 = include_str!("../../migrations/0023_chat_messages_drop_attachments.sql");
     assert!(m0023.contains("'extension'") && !m0023.contains("'attachments',"));
     let versions: Vec<i64> = sqlx::migrate!().iter().map(|m| m.version).collect();
-    assert_eq!(versions, (1..=35).collect::<Vec<i64>>());
+    assert_eq!(versions, (1..=37).collect::<Vec<i64>>());
 }
 
 /// Observer recording the removed ids.

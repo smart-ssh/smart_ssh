@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Se disattivato, il file browser non offre diritti elevati per questo server.",
     "fileTransferOnlyLabel": "Solo trasferimento file (nessun terminale)",
     "fileTransferOnlyHint": "Salta il terminale e i controlli dei comandi. Per i server che consentono solo SFTP.",
+    "elevationUnavailableFileTransferOnly": "Non disponibile: con «Solo trasferimento file» una sessione non offre mai diritti elevati.",
     "startDirectoryLabel": "Directory iniziale (terminale e file browser)",
     "startDirectoryPlaceholder": "Directory home",
     "startDirectoryHint": "Percorso assoluto (/…) o un percorso che inizia con ~/. Il terminale vi passa con un cd visibile, il file browser si apre lì. I comandi dell'IA vengono sempre eseguiti nella directory home. Vuoto = directory home.",
@@ -672,6 +673,7 @@
     "FILTER_RULE_CONFIRM": "La regola richiede conferma",
     "FILTER_NO_RULE_MATCHED": "Nessuna regola corrispondente trovata",
     "FILTER_RULE_PATTERN_INVALID": "Modello non valido in una regola di filtro. Corregga il modello.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Questo server non esiste più. Scelga un altro server o un altro ambito per la regola.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Il contenuto del server è già stato letto durante questa sessione: richiede conferma",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Rilevato possibile tentativo di iniettare istruzioni tramite il contenuto del server: richiede conferma",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Richiesto tramite MCP: richiede sempre conferma",
@@ -738,7 +740,8 @@
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "File della chiave non trovato su questo dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni.",
     "EDIT_COPY_PROGRAM_REFUSED": "Questo programma non può essere usato per un tipo di file: è una shell, un interprete, un terminale, un pianificatore o un launcher, è uno script eseguito da un interprete o non è un file di programma, si trova nelle cartelle dell'app o nella cartella dei download, oppure non è stato trovato. Scegli un'altra applicazione in Impostazioni → File.",
-    "EDIT_COPY_PROGRAM_TYPE": "Questo tipo di file può essere eseguito come programma, quindi non viene aperto con l’applicazione predefinita. Imposta un’app per questo tipo in Impostazioni → File."
+    "EDIT_COPY_PROGRAM_TYPE": "Questo tipo di file può essere eseguito come programma, quindi non viene aperto con l’applicazione predefinita. Imposta un’app per questo tipo in Impostazioni → File.",
+    "EDIT_COPY_NO_PROGRAM": "Nessun programma su questo computer apre questo tipo di file. Imposta un’app per questo tipo in Impostazioni → File."
   },
   "mcpServer": {
     "hint": "I client MCP esterni possono usarlo per proporre comandi, letture/scritture di file e aggiornamenti di note sui server in elenco consentito; ogni richiesta richiede sempre conferma nell'app, indipendentemente dalle regole di consenso esistenti.",
@@ -1494,6 +1497,10 @@
       "title": "Nessuna shell disponibile",
       "text": "Questo server consente solo il trasferimento di file. Gestisci i file nel browser file."
     },
+    "noShellByChoice": {
+      "title": "Terminale disattivato",
+      "text": "Questo server è impostato su «{{setting}}». Disattiva questa impostazione nelle impostazioni del server per usare il terminale. Gestisci i file nel browser file."
+    },
     "noSftp": {
       "title": "Trasferimento file non disponibile",
       "text": "Questo server non offre accesso SFTP. Usa il terminale per lavorare con i file."
@@ -1533,6 +1540,13 @@
     "seconds30": "30 secondi",
     "seconds60": "60 secondi",
     "minutes5": "5 minuti"
+  },
+  "pendingRequests": {
+    "label": "Richieste in attesa",
+    "notify": "Notifica le richieste in attesa",
+    "notifyHint": "Quando la finestra è in secondo piano e qualcosa attende te (approvazione, password, chiave host, domanda), compare una notifica di sistema.",
+    "attention": "Fai rimbalzare/lampeggiare l’icona dell’app per le richieste in attesa",
+    "attentionHint": "L’icona del Dock rimbalza, il pulsante nella barra delle applicazioni lampeggia o la finestra riceve un avviso di urgenza finché non torni."
   },
   "voice": {
     "start": "Avvia input vocale",

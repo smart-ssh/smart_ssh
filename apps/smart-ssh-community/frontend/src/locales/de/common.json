@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Wenn aus, bietet der Dateibrowser für diesen Server keine erhöhten Rechte an.",
     "fileTransferOnlyLabel": "Nur Dateiübertragung (kein Terminal)",
     "fileTransferOnlyHint": "Überspringt das Terminal und die Befehlsprüfungen. Für Server, die nur SFTP erlauben.",
+    "elevationUnavailableFileTransferOnly": "Nicht verfügbar: Bei „Nur Dateiübertragung“ bietet eine Sitzung nie erhöhte Rechte an.",
     "startDirectoryLabel": "Startverzeichnis (Terminal und Dateibrowser)",
     "startDirectoryPlaceholder": "Home-Verzeichnis",
     "startDirectoryHint": "Absoluter Pfad (/…) oder ein Pfad, der mit ~/ beginnt. Das Terminal wechselt mit einem sichtbaren cd dorthin, der Dateibrowser öffnet dort. KI-Befehle laufen immer im Home-Verzeichnis. Leer lassen = Home-Verzeichnis.",
@@ -670,6 +671,7 @@
     "FILTER_RULE_CONFIRM": "Regel erfordert Bestätigung",
     "FILTER_NO_RULE_MATCHED": "Keine passende Regel gefunden",
     "FILTER_RULE_PATTERN_INVALID": "Ungültiges Muster in einer Filterregel. Bitte das Muster korrigieren.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Dieser Server existiert nicht mehr. Wählen Sie einen anderen Server oder einen anderen Scope für die Regel.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Serverinhalt wurde in dieser Sitzung bereits eingelesen – erfordert Bestätigung",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Möglicher Versuch, Anweisungen über Serverinhalt einzuschleusen, erkannt – erfordert Bestätigung",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Über MCP angefragt – erfordert immer Bestätigung",
@@ -736,7 +738,8 @@
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Schlüsseldatei auf diesem Gerät nicht gefunden",
     "SSH_NO_COMMON_ALGORITHM": "Kein gemeinsamer SSH-Algorithmus mit dem Server. Dessen SSH-Software ist zu alt oder zu streng konfiguriert. Aktualisiere sie oder aktiviere moderne Algorithmen.",
     "EDIT_COPY_PROGRAM_REFUSED": "Dieses Programm kann nicht für einen Dateityp verwendet werden: Es ist eine Shell, ein Interpreter, ein Terminal, ein Planer oder Starter, ein von einem Interpreter ausgeführtes Skript oder keine Programmdatei, liegt in den eigenen Ordnern der App oder im Download-Ordner oder wurde nicht gefunden. Wähle unter Einstellungen → Dateien ein anderes Programm.",
-    "EDIT_COPY_PROGRAM_TYPE": "Dieser Dateityp kann als Programm laufen und wird nicht mit dem Standardprogramm geöffnet. Lege unter Einstellungen → Dateien ein Programm für diesen Dateityp fest."
+    "EDIT_COPY_PROGRAM_TYPE": "Dieser Dateityp kann als Programm laufen und wird nicht mit dem Standardprogramm geöffnet. Lege unter Einstellungen → Dateien ein Programm für diesen Dateityp fest.",
+    "EDIT_COPY_NO_PROGRAM": "Kein Programm auf diesem Computer öffnet diesen Dateityp. Lege unter Einstellungen → Dateien ein Programm für diesen Dateityp fest."
   },
   "mcpServer": {
     "hint": "Externe MCP-Clients können darüber Kommandos, Datei-Lese-/Schreibzugriffe und Notiz-Aktualisierungen auf freigegebenen Servern vorschlagen — jede Anfrage landet immer bei einer Bestätigung in der App, unabhängig von bestehenden Allow-Regeln.",
@@ -1482,6 +1485,10 @@
       "title": "Keine Shell verfügbar",
       "text": "Dieser Server erlaubt nur Dateiübertragung. Verwalte die Dateien im Dateibrowser."
     },
+    "noShellByChoice": {
+      "title": "Terminal ausgeschaltet",
+      "text": "Dieser Server ist auf „{{setting}}“ eingestellt. Schalte diese Einstellung in den Servereinstellungen aus, um das Terminal zu nutzen. Verwalte die Dateien im Dateibrowser."
+    },
     "noSftp": {
       "title": "Dateiübertragung nicht verfügbar",
       "text": "Dieser Server bietet keinen SFTP-Zugang. Nutze das Terminal, um mit Dateien zu arbeiten."
@@ -1521,6 +1528,13 @@
     "seconds30": "30 Sekunden",
     "seconds60": "60 Sekunden",
     "minutes5": "5 Minuten"
+  },
+  "pendingRequests": {
+    "label": "Wartende Anfragen",
+    "notify": "Bei wartenden Anfragen benachrichtigen",
+    "notifyHint": "Ist das Fenster im Hintergrund und wartet etwas auf dich (Freigabe, Passwort, Host-Key, Frage), erscheint eine Systembenachrichtigung.",
+    "attention": "App-Symbol bei wartenden Anfragen springen/blinken lassen",
+    "attentionHint": "Das Dock-Symbol springt, die Taskleistenschaltfläche blinkt oder das Fenster bekommt einen Dringlichkeitshinweis, bis du zurückkehrst."
   },
   "voice": {
     "start": "Spracheingabe starten",
