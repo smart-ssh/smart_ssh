@@ -2,12 +2,12 @@
 //! owner changes run on the server as one sudo command (`rm -rf`,
 //! `chmod -R`, `chown -R`), but only with tools that are known to walk the
 //! tree by open folder handles: GNU coreutils (`rm`, `chown`, `chmod`) and
-//! BSD/macOS (`rm` only, see [`ServerSideOp::owner_step`] for chown). BusyBox and every unknown tool walk by path;
+//! BSD/macOS (`rm` only). BusyBox and every unknown tool walk by path;
 //! there the command exits with [`EXIT_TOOLS_NOT_SAFE`] before touching
 //! anything and the caller continues with the checked per-step path.
 //!
 //! What stays open, per tool family (Spec 0054, THREAT-MODEL.md §6):
-//! - `rm`, `chown` (GNU, BSD/macOS): a folder below the root replaced by a
+//! - `rm` (GNU, BSD/macOS) and `chown` (GNU): a folder below the root replaced by a
 //!   link while the command runs is not followed. The root of `rm` is looked
 //!   at before the command starts; replaced between that check and the
 //!   command's first step, `rm` removes the link itself. `chown` runs on the
@@ -27,10 +27,10 @@
 //!
 //! The probes, the root check and the tool run in one `/bin/sh` under the same
 //! sudo with a fixed `PATH` (`/usr/sbin:/usr/bin:/sbin:/bin`), so the search
-//! path of the caller or of sudo never picks the binary. A BSD/macOS tool must
+//! path of the caller or of sudo never picks the binary. A BSD/macOS `rm` must
 //! also resolve into those base directories. A numeric owner is passed as
-//! `+N` (GNU); on BSD/macOS every chown with an owner takes the checked
-//! steps, so a number is never read as a user name.
+//! `+N` (GNU only); chown on BSD/macOS takes the checked steps, so a number
+//! is never read as a user name.
 //!
 //! The command goes through the login shell of the account like every exec
 //! command; it is built for `/bin/sh -c` with [`shell_single_quote`], which
@@ -66,54 +66,44 @@ pub enum ServerSideOp {
 
 impl ServerSideOp {
     /// Shell test: the tool is one that never follows a link below the root.
-    /// `rm` and `chown -h`: GNU coreutils or BSD/macOS; `chmod`: GNU only
-    /// (BSD/macOS `chmod` follows a link in the last component). BSD/macOS is
-    /// recognised by the tool itself, not by the operating system alone: the
-    /// tool the script resolves must live in one of `dirs.base`. Anything else
-    /// exits with [`EXIT_TOOLS_NOT_SAFE`]; for chown the probe sets `k` to
-    /// `gnu` or `bsd` for [`ServerSideOp::owner_step`].
+    /// `rm -rf`: GNU coreutils or BSD/macOS; `chmod` and `chown`: GNU only
+    /// (BSD/macOS `chmod` follows a link in the last component, and BSD/macOS
+    /// `chown` reads a number as a name first, which no shell-side check can
+    /// be bound to). BSD/macOS `rm` is recognised by the tool itself, not by
+    /// the operating system alone: the tool the script resolves must live in
+    /// one of `dirs.base`. Anything else exits with [`EXIT_TOOLS_NOT_SAFE`].
     fn tool_probe(self, dirs: &ToolDirs<'_>) -> String {
-        let tool = match self {
-            ServerSideOp::Delete => "rm",
-            ServerSideOp::Chown { .. } => "chown",
-            ServerSideOp::Chmod { .. } => "chmod",
+        let (tool, bsd_ok) = match self {
+            ServerSideOp::Delete => ("rm", true),
+            ServerSideOp::Chown { .. } => ("chown", false),
+            ServerSideOp::Chmod { .. } => ("chmod", false),
         };
-        let set_kind = |kind: &str| match self {
-            ServerSideOp::Chown { .. } => format!("k={kind}"),
-            _ => String::new(),
-        };
-        let gnu = format!(
-            r#"case "$({tool} --version 2>/dev/null)" in *'GNU coreutils'*) {};; *) "#,
-            set_kind("gnu")
-        );
+        let gnu =
+            format!(r#"case "$({tool} --version 2>/dev/null)" in *'GNU coreutils'*) :;; *) "#);
+        if !bsd_ok {
+            return format!("{gnu}exit 70;; esac");
+        }
         let bases = dirs
             .base
             .split(':')
             .map(|d| format!("{d}/*"))
             .collect::<Vec<_>>()
             .join("|");
-        let bsd = format!(
-            r#"case "$(uname -s 2>/dev/null)" in Darwin|FreeBSD|OpenBSD|NetBSD|DragonFly) case "$(command -v {tool} 2>/dev/null)" in {bases}) {};; *) exit 70;; esac;; *) exit 70;; esac;; esac"#,
-            set_kind("bsd")
-        );
-        match self {
-            ServerSideOp::Chmod { .. } => format!("{gnu}exit 70;; esac"),
-            _ => format!("{gnu}{bsd}"),
-        }
+        format!(
+            r#"{gnu}case "$(uname -s 2>/dev/null)" in Darwin|FreeBSD|OpenBSD|NetBSD|DragonFly) case "$(command -v {tool} 2>/dev/null)" in {bases}) :;; *) exit 70;; esac;; *) exit 70;; esac;; esac"#
+        )
     }
 
-    /// For chown: sets the owner operand `o` for the flavour `k` the probe
-    /// found. GNU chown reads `+N` as an id, never as a name. BSD/macOS read
-    /// a number as a name first, and no lookup on the shell side is bound to
-    /// the lookup `chown` does itself (a check could pass while `chown` still
-    /// reads the number as a name), so a BSD/macOS chown with an owner or a
-    /// group is left to the checked steps (exit with [`EXIT_TOOLS_NOT_SAFE`]).
+    /// For chown: sets the owner operand `o`. GNU chown reads `+N` as an id,
+    /// never as a name; the probe lets only GNU chown through.
     fn owner_step(self) -> Option<String> {
         let ServerSideOp::Chown { uid, gid } = self else {
             return None;
         };
-        let gnu = format!("o={}", shell_single_quote(&owner_operand(uid, gid, "+")));
-        Some(format!(r#"case "$k" in gnu) {gnu};; *) exit 70;; esac"#))
+        Some(format!(
+            "o={}",
+            shell_single_quote(&owner_operand(uid, gid))
+        ))
     }
 
     /// Shell test of the root `"$p"` and, for chmod/chown, the entry into
@@ -163,12 +153,13 @@ const SYSTEM_DIRS: ToolDirs<'static> = ToolDirs {
     base: "/usr/sbin:/usr/bin:/sbin:/bin",
 };
 
-/// `uid[:gid]` with `prefix` before each number; empty for no owner at all.
-fn owner_operand(uid: Option<u32>, gid: Option<u32>, prefix: &str) -> String {
+/// `+uid[:+gid]`: GNU `chown` reads `+N` as an id, never as a name; empty for
+/// no owner at all.
+fn owner_operand(uid: Option<u32>, gid: Option<u32>) -> String {
     match (uid, gid) {
-        (Some(u), Some(g)) => format!("{prefix}{u}:{prefix}{g}"),
-        (Some(u), None) => format!("{prefix}{u}"),
-        (None, Some(g)) => format!(":{prefix}{g}"),
+        (Some(u), Some(g)) => format!("+{u}:+{g}"),
+        (Some(u), None) => format!("+{u}"),
+        (None, Some(g)) => format!(":+{g}"),
         (None, None) => String::new(),
     }
 }
@@ -869,14 +860,13 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
             search: &search,
             base: SYSTEM_DIRS.base,
         };
-        for op in [ops()[0], ops()[2]] {
-            let line = command_with_tools(op, tree_path.to_str().unwrap(), "root", false, &outside)
-                .unwrap()
-                .command;
-            let (code, ran) = server.run("sh", &line, tree.path());
-            assert_eq!(code, Some(EXIT_TOOLS_NOT_SAFE), "{op:?}");
-            assert!(ran.iter().all(|l| !l.starts_with("ran ")), "{op:?}");
-        }
+        let op = ops()[0];
+        let line = command_with_tools(op, tree_path.to_str().unwrap(), "root", false, &outside)
+            .unwrap()
+            .command;
+        let (code, ran) = server.run("sh", &line, tree.path());
+        assert_eq!(code, Some(EXIT_TOOLS_NOT_SAFE), "{op:?}");
+        assert!(ran.iter().all(|l| !l.starts_with("ran ")), "{op:?}");
     }
 
     /// The owner reaches GNU `chown` as `+N` (an id, never a name); on BSD/macOS
@@ -899,14 +889,8 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
             assert_eq!(ran[ran.len() - 2], expected, "{op:?}: {ran:?}");
         }
         // BSD/macOS: every owner, with or without a group, takes the checked
-        // steps, whatever an `id` stand-in would answer.
+        // steps.
         let bsd = FakeServer::new("illegal option", "FreeBSD");
-        let id = bsd.dir.path().join("id");
-        std::fs::write(&id, "#!/bin/sh\necho 5\n").unwrap();
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&id, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
         for op in [
             chown(Some(5), None),
             chown(Some(5), Some(6)),

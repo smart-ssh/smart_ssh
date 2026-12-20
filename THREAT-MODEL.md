@@ -859,7 +859,7 @@ Risks we know about and accept, with the reason.
   recursive delete, chmod and chown run on the server as one sudo command
   (`rm -rf`, `chmod -R`, `chown -R -P -h`), but only when the command's own
   probe finds tools that walk the tree by open folder handles: GNU
-  coreutils (`rm`, `chown`, `chmod`) or BSD/macOS (`rm`, `chown`). BusyBox
+  coreutils (`rm`, `chown`, `chmod`) or BSD/macOS (`rm` only). BusyBox
   and unknown tools walk by path and would follow a replaced folder, so
   there, and for a root that is a link or missing, or a name that is not
   valid UTF-8, the checked per-step path runs. Remaining window per family:
@@ -880,9 +880,9 @@ Risks we know about and accept, with the reason.
   request between check and change. Probes, root check and tool run in one
   shell under the same sudo with a fixed `PATH`
   (`/usr/sbin:/usr/bin:/sbin:/bin`), so neither the caller's nor sudo's search
-  path picks the binary; a BSD/macOS tool must also resolve into those
+  path picks the binary; a BSD/macOS `rm` must also resolve into those
   directories. A numeric owner reaches GNU `chown` as `+N`; on BSD/macOS
-  every `chown` with an owner stays with the per-step path (no shell-side
+  every `chown` with an owner or a group stays with the per-step path (no shell-side
   lookup is bound to the one `chown` does), so a number is never read as a name. sudo's prompt
   counts only as the whole last line of stderr. A chmod with
   setuid, setgid or sticky bits and the fallback when the command is not

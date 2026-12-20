@@ -181,9 +181,10 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   `chmod -R -- <Modus> .` bzw. `chown -R -P -h -- <Besitzer> .` im
   betretenen Wurzelordner, unter `/bin/sh -c`, Pfad passend gequotet) – aber nur mit Werkzeugen, die
   den Baum über offene Ordner durchgehen und keinem Link folgen. Der Befehl
-  prüft das selbst, bevor er etwas ändert: `rm` und `chown` müssen GNU
-  coreutils oder BSD/macOS sein, `chmod` nur GNU coreutils (BSD/macOS-`chmod`
-  folgt einem Link als letzter Pfadteil). BusyBox und alles Unbekannte gehen
+  prüft das selbst, bevor er etwas ändert: `rm` muss GNU
+  coreutils oder BSD/macOS sein, `chmod` und `chown` nur GNU coreutils
+  (BSD/macOS-`chmod` folgt einem Link als letzter Pfadteil, BSD/macOS-`chown`
+  liest eine Zahl zuerst als Namen). BusyBox und alles Unbekannte gehen
   den Baum über Pfade durch und folgen einem während des Laufs ersetzten
   Ordner; dort läuft stets der geprüfte Einzelschritt-Weg, ebenso bei einem
   Pfad mit dem Ersatzzeichen U+FFFD (ein nicht-UTF-8-Name, der sich nicht
@@ -198,7 +199,7 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   liegt (dann ändert der Befehl nichts, und die Einzelschritte laufen); ein
   gewählter Pfad, der nicht kanonisch ist (Link oberhalb, `..`), nimmt
   deshalb die Einzelschritte.
-  Das **Restfenster** je Werkzeugfamilie: `rm` und `chown` (GNU, BSD/macOS)
+  Das **Restfenster** je Werkzeugfamilie: `rm` (GNU, BSD/macOS) und `chown` (GNU)
   folgen keinem Link unterhalb der Wurzel; wird die Wurzel von `rm` zwischen
   Prüfung und Start ersetzt, entfernt es den Link selbst, nicht dessen Ziel;
   die Wurzel von chmod/chown ist nach dem Betreten kein Operand mehr (offen
