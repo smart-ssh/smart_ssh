@@ -37,6 +37,9 @@ pub enum PolicyStoreError {
     /// Das Muster der Regel lässt sich nicht übersetzen; `create`/`update`
     /// haben nichts geschrieben (Spec 0077, 3.1.2, Schicht 2).
     InvalidPattern(PatternError),
+    /// A server-scoped rule names a server that does not exist (issue #2081);
+    /// nothing was written. The all-zero local pseudo-server id is exempt.
+    ServerNotFound(ServerId),
     /// A stored value cannot be read back (unknown type, bad UUID or timestamp).
     Backend(String),
     /// SQLite failure with its kind (issue #885).
@@ -49,6 +52,9 @@ impl std::fmt::Display for PolicyStoreError {
             PolicyStoreError::Database(d) => write!(f, "Datenbankfehler: {}", d.message),
             PolicyStoreError::NotFound(id) => write!(f, "Filter-Regel '{id}' nicht gefunden"),
             PolicyStoreError::InvalidPattern(err) => write!(f, "{err}"),
+            PolicyStoreError::ServerNotFound(id) => {
+                write!(f, "Server '{}' nicht gefunden", id.0)
+            }
             PolicyStoreError::Backend(msg) => write!(f, "Datenbankfehler: {msg}"),
         }
     }
@@ -168,12 +174,43 @@ impl StoredRule {
     }
 }
 
+/// Rejects a server scope whose server row does not exist, so a write cannot
+/// re-create an orphan after the server was deleted (issue #2081). Runs on the
+/// connection of the write's transaction. The nil id (local pseudo-server) has
+/// no row and stays allowed; this is the write boundary only, evaluation is
+/// untouched. Compares on the parsed id (`ServerId` is a `Uuid`), rendered the
+/// way `servers.id` is stored.
+pub(crate) async fn ensure_scope_target_exists(
+    conn: &mut sqlx::SqliteConnection,
+    scope: &Scope,
+) -> Result<(), PolicyStoreError> {
+    let Scope::Server(id) = scope else {
+        return Ok(());
+    };
+    if id.0.is_nil() {
+        return Ok(());
+    }
+    let exists = sqlx::query("SELECT 1 FROM servers WHERE id = ?")
+        .bind(id.0.to_string())
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(backend_err)?
+        .is_some();
+    if exists {
+        Ok(())
+    } else {
+        Err(PolicyStoreError::ServerNotFound(*id))
+    }
+}
+
 /// The one place that inserts a `filter_rules` row (plain `INSERT`, a
-/// conflicting id fails).
-async fn write_rule(
+/// conflicting id fails). Checks the scope's server first, on the same
+/// connection, so callers pass the connection of their transaction.
+pub(crate) async fn write_rule(
     conn: &mut sqlx::SqliteConnection,
     rule: &StoredRule,
 ) -> Result<(), PolicyStoreError> {
+    ensure_scope_target_exists(conn, &rule.scope).await?;
     let (pattern_type, pattern_value) = pattern_to_db(&rule.pattern);
     let (scope_type, scope_value) = scope_to_db(&rule.scope);
     sqlx::query(
@@ -194,6 +231,37 @@ async fn write_rule(
     .execute(&mut *conn)
     .await
     .map_err(backend_err)?;
+    Ok(())
+}
+
+/// The one place that updates a `filter_rules` row. Like [`write_rule`] it
+/// checks the scope's server first, on the caller's connection, so the check
+/// and the write share one transaction.
+pub(crate) async fn update_rule(
+    conn: &mut sqlx::SqliteConnection,
+    rule: &StoredRule,
+) -> Result<(), PolicyStoreError> {
+    ensure_scope_target_exists(conn, &rule.scope).await?;
+    let (pattern_type, pattern_value) = pattern_to_db(&rule.pattern);
+    let (scope_type, scope_value) = scope_to_db(&rule.scope);
+    let result = sqlx::query(
+        "UPDATE filter_rules SET pattern_type = ?, pattern_value = ?, action = ?, \
+         scope_type = ?, scope_value = ?, priority = ?, updated_at = ? WHERE id = ?",
+    )
+    .bind(pattern_type)
+    .bind(pattern_value)
+    .bind(action_to_db(&rule.action))
+    .bind(scope_type)
+    .bind(scope_value)
+    .bind(rule.priority)
+    .bind(rule.updated_at.to_rfc3339())
+    .bind(&rule.id.0)
+    .execute(&mut *conn)
+    .await
+    .map_err(backend_err)?;
+    if result.rows_affected() == 0 {
+        return Err(PolicyStoreError::NotFound(rule.id.clone()));
+    }
     Ok(())
 }
 
@@ -317,8 +385,9 @@ impl SqlitePolicyStore {
     }
 
     async fn insert_unchecked(&self, rule: &StoredRule) -> Result<(), PolicyStoreError> {
-        let mut conn = self.pool.acquire().await.map_err(backend_err)?;
-        write_rule(&mut conn, rule).await?;
+        let mut tx = self.pool.begin().await.map_err(backend_err)?;
+        write_rule(&mut tx, rule).await?;
+        tx.commit().await.map_err(backend_err)?;
         self.data_changes.notify(DataKind::Rules);
         Ok(())
     }
@@ -332,28 +401,9 @@ impl SqlitePolicyStore {
         rule.pattern
             .validate()
             .map_err(PolicyStoreError::InvalidPattern)?;
-        let (pattern_type, pattern_value) = pattern_to_db(&rule.pattern);
-        let (scope_type, scope_value) = scope_to_db(&rule.scope);
-
-        let result = sqlx::query(
-            "UPDATE filter_rules SET pattern_type = ?, pattern_value = ?, action = ?, \
-             scope_type = ?, scope_value = ?, priority = ?, updated_at = ? WHERE id = ?",
-        )
-        .bind(pattern_type)
-        .bind(pattern_value)
-        .bind(action_to_db(&rule.action))
-        .bind(scope_type)
-        .bind(scope_value)
-        .bind(rule.priority)
-        .bind(rule.updated_at.to_rfc3339())
-        .bind(&rule.id.0)
-        .execute(&self.pool)
-        .await
-        .map_err(backend_err)?;
-
-        if result.rows_affected() == 0 {
-            return Err(PolicyStoreError::NotFound(rule.id.clone()));
-        }
+        let mut tx = self.pool.begin().await.map_err(backend_err)?;
+        update_rule(&mut tx, rule).await?;
+        tx.commit().await.map_err(backend_err)?;
         self.data_changes.notify(DataKind::Rules);
         Ok(())
     }
@@ -491,6 +541,15 @@ mod tests {
 
     use super::*;
     use crate::SqliteProfileStore;
+
+    /// A server-scoped rule is only written for an existing server row (#2081).
+    async fn insert_server(store: &SqlitePolicyStore, id: ServerId) {
+        sqlx::query("INSERT INTO servers (id,name,host,port,username,auth_method,notes,created_at,updated_at) VALUES (?,'s','h',22,'u','{\"type\":\"agent\"}','','t','t')")
+            .bind(id.0.to_string())
+            .execute(&store.pool)
+            .await
+            .unwrap();
+    }
 
     async fn in_memory_policy_store() -> SqlitePolicyStore {
         let options = SqliteConnectOptions::new().filename(":memory:");
@@ -692,6 +751,9 @@ mod tests {
     async fn test_rules_for_filters_by_effective_scope() {
         let store = in_memory_policy_store().await;
         let server_id = ServerId::new();
+        let other_server_id = ServerId::new();
+        insert_server(&store, server_id).await;
+        insert_server(&store, other_server_id).await;
         store
             .create(&make_rule("global-rule", Scope::Global, 0))
             .await
@@ -703,7 +765,7 @@ mod tests {
         store
             .create(&make_rule(
                 "other-server-rule",
-                Scope::Server(ServerId::new()),
+                Scope::Server(other_server_id),
                 0,
             ))
             .await

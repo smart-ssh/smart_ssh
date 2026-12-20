@@ -33,6 +33,9 @@ mod adversarial_tests;
 mod property_tests;
 
 #[cfg(test)]
+mod shell_syntax_equivalence;
+
+#[cfg(test)]
 mod tests_ambiguous_overlong;
 
 pub use combined::CombinedPolicySource;
@@ -48,7 +51,7 @@ pub use policy_rules::PolicyRules;
 // beide Konsumenten (Filter-Engine hier, Risiko-Klassifizierer dort)
 // denselben Rekursions-Cap für verschachtelte Command-Substitution nutzen
 // — analog zu `DEFAULT_MAX_COMMAND_LENGTH` oben.
-pub use parser::{split_top_level_segments, MAX_SUBSTITUTION_DEPTH};
+pub use parser::{is_deceptive_unicode, split_top_level_segments, MAX_SUBSTITUTION_DEPTH};
 // Spec 0077, 3.1.1: Prüfung eines Musters beim Speichern und Melden.
 pub use pattern::{normalize_lexical_path, PatternError};
 pub use types::{

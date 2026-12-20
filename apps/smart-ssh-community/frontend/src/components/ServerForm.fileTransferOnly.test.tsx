@@ -145,4 +145,66 @@ describe("ServerForm file transfer only switch (issue #1669)", () => {
       true,
     );
   });
+
+  const ELEVATION = "Erhöhte Rechte im Dateibrowser erlauben";
+  const SFTP_PATH = /^Pfad zu sftp-server/;
+
+  it("disables both elevation controls while on, keeping stored values", async () => {
+    vi.mocked(getServer).mockResolvedValue(
+      serverDto({ elevationAllowed: true, sftpServerPath: "/x/sftp-server" }),
+    );
+    renderForm();
+    const sw = (await screen.findByLabelText(SWITCH)) as HTMLInputElement;
+    await waitFor(() =>
+      expect((screen.getByLabelText(/^Name/) as HTMLInputElement).value).toBe(
+        "web-01",
+      ),
+    );
+    const elevation = screen.getByLabelText(ELEVATION) as HTMLInputElement;
+    const path = screen.getByLabelText(SFTP_PATH) as HTMLInputElement;
+    expect(elevation.disabled).toBe(false);
+    expect(path.disabled).toBe(false);
+
+    fireEvent.click(sw);
+    await waitFor(() => expect(elevation.disabled).toBe(true));
+    expect(path.disabled).toBe(true);
+    expect(elevation.checked).toBe(true);
+    expect(path.value).toBe("/x/sftp-server");
+    for (const el of [elevation, path]) {
+      expect(el).toHaveAccessibleDescription(/Nicht verfügbar/);
+    }
+
+    // Saving keeps the stored values.
+    fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+    await waitFor(() => expect(updateServer).toHaveBeenCalledTimes(1));
+    const saved = vi.mocked(updateServer).mock.calls[0][1];
+    expect(saved.fileTransferOnly).toBe(true);
+    expect(saved.elevationAllowed).toBe(true);
+    expect(saved.sftpServerPath).toBe("/x/sftp-server");
+
+    // Off again: enabled, values unchanged.
+    fireEvent.click(sw);
+    await waitFor(() => expect(elevation.disabled).toBe(false));
+    expect(path.disabled).toBe(false);
+    expect(elevation.checked).toBe(true);
+    expect(path.value).toBe("/x/sftp-server");
+    expect(elevation).not.toHaveAccessibleDescription(/Nicht verfügbar/);
+  });
+
+  it("keeps the path field disabled by an unticked elevation box after switching off", async () => {
+    vi.mocked(getServer).mockResolvedValue(
+      serverDto({ elevationAllowed: false, fileTransferOnly: true }),
+    );
+    renderForm();
+    const sw = (await screen.findByLabelText(SWITCH)) as HTMLInputElement;
+    await waitFor(() => expect(sw.checked).toBe(true));
+    const elevation = screen.getByLabelText(ELEVATION) as HTMLInputElement;
+    const path = screen.getByLabelText(SFTP_PATH) as HTMLInputElement;
+    expect(elevation.disabled).toBe(true);
+    expect(elevation.checked).toBe(false);
+    fireEvent.click(sw);
+    await waitFor(() => expect(elevation.disabled).toBe(false));
+    expect(elevation.checked).toBe(false);
+    expect(path.disabled).toBe(true);
+  });
 });
