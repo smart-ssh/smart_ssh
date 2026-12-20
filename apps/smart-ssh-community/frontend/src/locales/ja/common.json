@@ -1168,6 +1168,7 @@
     "transferCancelled": "{{name}}：キャンセルしました",
     "transferStopped": "{{name}}：停止しました",
     "transferIncomplete": "不完全なファイルがサーバーに残っています：{{path}}",
+    "transferFailed": "転送に失敗しました。",
     "transferFiles": "{{total}} 件中 {{done}} 件",
     "transferDelete": "{{name}} を削除中",
     "transferChmod": "{{name}} の権限を変更中",

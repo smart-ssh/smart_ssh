@@ -1192,6 +1192,7 @@
     "transferCancelled": "{{name}}: zrušeno",
     "transferStopped": "{{name}}: zastaveno",
     "transferIncomplete": "Neúplný soubor zůstal na serveru: {{path}}",
+    "transferFailed": "Přenos selhal.",
     "transferFiles": "{{done}} z {{total}} souborů",
     "transferDelete": "Mazání {{name}}",
     "transferChmod": "Změna oprávnění {{name}}",

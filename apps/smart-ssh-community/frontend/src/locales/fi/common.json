@@ -1176,6 +1176,7 @@
     "transferCancelled": "{{name}}: peruttu",
     "transferStopped": "{{name}}: pysäytetty",
     "transferIncomplete": "Epätäydellinen tiedosto jäi palvelimelle: {{path}}",
+    "transferFailed": "Siirto epäonnistui.",
     "transferFiles": "{{done}} / {{total}} tiedostoa",
     "transferDelete": "Poistetaan {{name}}",
     "transferChmod": "Muutetaan kohteen {{name}} oikeuksia",

@@ -1176,6 +1176,7 @@
     "transferCancelled": "{{name}}: iptal edildi",
     "transferStopped": "{{name}}: durduruldu",
     "transferIncomplete": "Sunucuda eksik bir dosya kaldı: {{path}}",
+    "transferFailed": "Aktarım başarısız oldu.",
     "transferFiles": "{{total}} dosyadan {{done}}",
     "transferDelete": "{{name}} siliniyor",
     "transferChmod": "{{name}} izinleri değiştiriliyor",

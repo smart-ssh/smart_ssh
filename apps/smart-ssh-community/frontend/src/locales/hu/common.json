@@ -1176,6 +1176,7 @@
     "transferCancelled": "{{name}}: megszakítva",
     "transferStopped": "{{name}}: leállítva",
     "transferIncomplete": "Hiányos fájl maradt a kiszolgálón: {{path}}",
+    "transferFailed": "Az átvitel sikertelen volt.",
     "transferFiles": "{{done}} / {{total}} fájl",
     "transferDelete": "{{name}} törlése",
     "transferChmod": "{{name}} jogosultságainak módosítása",

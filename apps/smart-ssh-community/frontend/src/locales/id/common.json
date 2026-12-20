@@ -1168,6 +1168,7 @@
     "transferCancelled": "{{name}}: dibatalkan",
     "transferStopped": "{{name}}: dihentikan",
     "transferIncomplete": "File tidak lengkap tertinggal di server: {{path}}",
+    "transferFailed": "Transfer gagal.",
     "transferFiles": "{{done}} dari {{total}} file",
     "transferDelete": "Menghapus {{name}}",
     "transferChmod": "Mengubah izin {{name}}",
