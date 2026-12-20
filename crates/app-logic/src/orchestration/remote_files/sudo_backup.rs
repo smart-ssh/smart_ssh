@@ -42,10 +42,11 @@ fn privileged_copy_command(path: &str, tmp: &str, old_size: Option<u64>) -> Stri
 }
 
 /// `true` if the failed privileged copy hit the file-size limit.
-fn hit_file_size_limit(output: &CommandOutput) -> bool {
+fn hit_file_size_limit(output: &CommandOutput, tmp: &str) -> bool {
     let stderr = String::from_utf8_lossy(&output.stderr);
     output.exit_code == Some(EXIT_FILE_SIZE_LIMIT)
         || is_cp_write_error_too_large(&stderr)
+        || is_cp_copy_error_too_large(&stderr, tmp)
         || stderr.contains("File size limit exceeded")
 }
 
@@ -57,6 +58,18 @@ fn is_cp_write_error_too_large(stderr: &str) -> bool {
     stderr.lines().any(|line| {
         line.split_once("cp: error writing ")
             .is_some_and(|(_, rest)| rest.trim_end().ends_with(": File too large"))
+    })
+}
+
+/// `true` for the copy-failure wording of GNU coreutils 9.x, which names source
+/// and target (`cp: error copying '<src>' to '<tmp>': File too large`). It
+/// must name our own temporary target, so another tool's line or an unrelated
+/// path does not count; like the write form it may follow the sudo prompt.
+fn is_cp_copy_error_too_large(stderr: &str, tmp: &str) -> bool {
+    let target = format!(" to {}: File too large", shell_single_quote(tmp));
+    stderr.lines().any(|line| {
+        line.split_once("cp: error copying ")
+            .is_some_and(|(_, rest)| rest.trim_end().ends_with(&target))
     })
 }
 
@@ -88,7 +101,7 @@ pub(super) async fn copy_to_backup_via_sudo(
     let tmp = format!("{backup}.{}", Uuid::new_v4().simple());
     let cp_cmd = under_posix_sh(&privileged_copy_command(path, &tmp, old_size));
     let copied = match run_privileged(approval, session, &cp_cmd, password).await {
-        Ok(output) if output.exit_code != Some(0) && hit_file_size_limit(&output) => {
+        Ok(output) if output.exit_code != Some(0) && hit_file_size_limit(&output, &tmp) => {
             Err(backup_size_mismatch(path))
         }
         Ok(output) => privileged_exit_result(&output),
@@ -273,8 +286,12 @@ mod tests {
             truncated: false,
         };
         assert_eq!(out.exit_code, Some(EXIT_FILE_SIZE_LIMIT), "{shell:?}");
-        assert!(hit_file_size_limit(&out), "{out:?}");
+        assert!(hit_file_size_limit(&out, "/t/x"), "{out:?}");
         assert!(size <= 1024, "copy not bounded: {size}");
+    }
+
+    fn hit_file_size_limit_t(o: &CommandOutput) -> bool {
+        hit_file_size_limit(o, "/t/x.tmp")
     }
 
     #[test]
@@ -285,23 +302,32 @@ mod tests {
             exit_code: code,
             truncated: false,
         };
-        assert!(hit_file_size_limit(&out(Some(153), "")));
-        assert!(hit_file_size_limit(&out(
+        assert!(hit_file_size_limit_t(&out(Some(153), "")));
+        assert!(hit_file_size_limit_t(&out(
             Some(1),
             "cp: error writing '/t/x': File too large\n"
         )));
         // sudo's prompt has no newline, so the message follows it on one line.
-        assert!(hit_file_size_limit(&out(
+        assert!(hit_file_size_limit_t(&out(
             Some(1),
             "[sudo] password for u: cp: error writing '/t/x': File too large\n"
         )));
-        assert!(!hit_file_size_limit(&out(
+        assert!(!hit_file_size_limit_t(&out(
             Some(1),
             "tar: File too large for archive\n"
         )));
-        assert!(!hit_file_size_limit(&out(
+        assert!(!hit_file_size_limit_t(&out(
             Some(1),
             "cp: cannot stat 'File too large'"
+        )));
+        // GNU coreutils 9.x copy-failure wording, behind the sudo prompt.
+        assert!(hit_file_size_limit_t(&out(
+            Some(1),
+            "[sudo] password for u: cp: error copying '/t/src' to '/t/x.tmp': File too large\n"
+        )));
+        assert!(!hit_file_size_limit_t(&out(
+            Some(1),
+            "cp: error copying '/t/src' to '/other': File too large\n"
         )));
     }
 
