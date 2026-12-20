@@ -245,13 +245,12 @@ async fn test_shutdown_is_bounded_with_half_sent_request_and_frees_port() {
         .await
         .expect("shutdown returns in bounded time");
     // Windows can refuse a re-bind while client sockets are open, so there the
-    // sockets are checked and dropped first.
+    // sockets (including the probe) are checked and dropped first.
     #[cfg(windows)]
-    let probe = {
+    {
         assert_closed(&mut in_flight, &mut stalled_head).await;
-        drop((in_flight, stalled_head));
-        probe
-    };
+        drop((in_flight, stalled_head, probe));
+    }
     // Spec 0028 §8: the port is free when shutdown() returns. Off Windows the
     // first bind comes before anything else, so nothing here gives a
     // late-ending server task time to finish.
@@ -268,8 +267,10 @@ async fn test_shutdown_is_bounded_with_half_sent_request_and_frees_port() {
         }
     }
     #[cfg(not(windows))]
-    assert_closed(&mut in_flight, &mut stalled_head).await;
-    drop(probe);
+    {
+        assert_closed(&mut in_flight, &mut stalled_head).await;
+        drop(probe);
+    }
 }
 
 /// The abort after the grace period closed both stalled connections (EOF or
