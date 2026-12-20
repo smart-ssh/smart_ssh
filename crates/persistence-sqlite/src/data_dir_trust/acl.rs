@@ -4,16 +4,16 @@
 //! group write access (`setfacl -m u:other:rwx`). The access ACL is read from
 //! the `system.posix_acl_access` extended attribute; any named user or group
 //! entry with effective write permission is refused (also one naming the
-//! current user or root: the entry is not judged by who it names). Only additional refusals: an
-//! object without that attribute, or on a filesystem without extended
+//! current user or root: the entry is not judged by who it names). Only
+//! additional refusals: an object without that attribute, or on a filesystem without extended
 //! attributes, is judged by owner and mode alone, as before. Any other read
 //! failure, and an attribute that cannot be parsed, refuses (fail closed).
 //! The data directory itself (the leaf) also has its default ACL
 //! (`system.posix_acl_default`) read with the same rule, because files and
 //! folders created inside it inherit that ACL. Default ACLs of ancestors and
 //! of the pointer file are not evaluated (nothing is inherited from them into
-//! the app's data). Not evaluated: non-POSIX (NFSv4) ACLs, macOS extended ACLs. Sticky ancestors are skipped by the
-//! caller. See ADR 0169.
+//! the app's data). Not evaluated: non-POSIX (NFSv4) ACLs, macOS extended
+//! ACLs. Sticky ancestors are skipped by the caller. See ADR 0169.
 
 #[cfg(target_os = "linux")]
 use std::path::Path;
@@ -75,7 +75,7 @@ pub(crate) fn acl_verdict(value: &[u8]) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Reads the access ACL attribute through `read` (a `getxattr` flavour that
+/// Reads an ACL attribute (access or default) through `read` (a `getxattr` flavour that
 /// fills the buffer and returns its length or the OS error). `Ok(None)`: no
 /// ACL (`ENODATA`), or no extended attribute support (`ENOTSUP`). A buffer
 /// that is too small (`ERANGE`) is grown (x8) while it is below 1 MiB; once that is reached, and on any

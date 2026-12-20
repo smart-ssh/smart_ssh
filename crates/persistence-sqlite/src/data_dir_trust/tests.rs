@@ -908,13 +908,14 @@ mod unix {
     #[test]
     fn test_default_acl_read_failure_is_refused_naming_it() {
         // The kernel validates the value on set, so a malformed value cannot be
-        // planted; the read-failure path is checked with the same wrapper text.
+        // planted; a path that cannot be read (ENOENT) drives the same
+        // fail-closed branch through the default-ACL entry point.
+        let tmp = tempfile::tempdir().unwrap();
+        let missing = tmp.path().join("gone");
         let msg =
-            crate::data_dir_trust::acl::read_acl("the data directory /d (default ACL)", |_, _| {
-                Err(std::io::Error::from_raw_os_error(libc::EIO))
-            })
-            .unwrap_err();
-        assert!(msg.contains("default ACL"), "{msg}");
+            crate::data_dir_trust::acl::check_path_default_acl(&missing, "the data directory /d")
+                .unwrap_err();
+        assert!(msg.contains("the data directory /d (default ACL)"), "{msg}");
     }
 
     #[cfg(target_os = "linux")]
