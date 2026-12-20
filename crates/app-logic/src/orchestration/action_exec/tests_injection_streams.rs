@@ -1,10 +1,11 @@
 //! Issue #1884: the execution path hands stdout and stderr to the injection
 //! check as separate streams, so large stdout never hides stderr from it.
 //!
-//! `from_content(stdout + "\n" + stderr)` keeps only the tail of the
-//! combined text, so it still shows the end of a short stderr. The case that
-//! tells the two apart is a stderr longer than that tail, whose start only the
-//! per-stream share keeps.
+//! `from_content(stdout + "\n" + stderr)` keeps only the head and the tail of
+//! the combined text and drops the middle, so a long stdout pushes the start
+//! of stderr into the dropped part. The case that tells the two apart is a
+//! stderr longer than the kept tail, whose start only the per-stream share
+//! keeps.
 
 use std::sync::{Arc, Mutex};
 
