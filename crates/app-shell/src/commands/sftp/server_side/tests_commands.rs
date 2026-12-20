@@ -163,7 +163,9 @@ fn fixture(exit_code: i32, sudo_auth: SudoAuth) -> Fixture {
     };
     let mut session = app_logic::test_support::session_with_transport(Box::new(exec.clone()));
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
-    let elevated = MockSftpSession::new().with_file("/t", "x");
+    let elevated = MockSftpSession::new()
+        .with_file("/t", "x")
+        .with_real_path(".", "/home/u");
     let registry = ElevatedSftpRegistry::default();
     let session_id = SessionId::new_v4();
     registry.insert_for_tests(
@@ -222,6 +224,29 @@ async fn test_elevated_delete_and_chown_run_as_one_command_on_the_server() {
         "{:?}",
         f.elevated.calls()
     );
+}
+
+/// A relative selection (the home folder, `./name`, `name`) is made absolute
+/// once: the server command works on the absolute path for delete, chmod and
+/// chown, instead of the operation ending in the checked steps.
+#[tokio::test]
+async fn test_a_relative_selection_runs_on_the_server_as_an_absolute_path() {
+    let f = fixture(0, SudoAuth::Nopasswd);
+    let channel = f.channel();
+    delete_impl(&f.session, &channel, "./t").await.unwrap();
+    chmod_impl(&f.session, &channel, ".", 0o700, true, false)
+        .await
+        .unwrap();
+    chown_impl(&f.session, &channel, "t", Some("0"), None, true)
+        .await
+        .unwrap();
+    let commands: Vec<String> = f.commands().into_iter().map(|(c, _)| c).collect();
+    assert_eq!(commands.len(), 3, "{commands:?}");
+    // Delete enters the parent and removes the entry by its name there.
+    for command in &commands {
+        assert!(command.contains("/home/u"), "{command}");
+    }
+    assert!(commands[2].contains("/home/u/t"), "{}", commands[2]);
 }
 
 /// A split-start transport that finishes at once.

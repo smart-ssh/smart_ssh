@@ -82,6 +82,22 @@ pub(super) async fn chmod_impl_reporting(
     let mut sftp = guard.sftp().await?;
     let op = channel.register_op(Uuid::new_v4(), OpKind::Chmod, path);
     let mut rows = EntryRows::new(progress, SftpTransferKind::Chmod, op.handle(), path);
+    // Elevated, a relative selection (the home folder, `./name`) is made
+    // absolute once: the server command and the checked steps then work on
+    // the same path (Spec 0054, part 3).
+    let target = if recursive {
+        match absolute_selected(&mut sftp, path).await {
+            Ok(target) => target,
+            Err(err) => {
+                rows.finish(Err((err.code(), err.to_string())));
+                audit_elevated_change(elevated_user.as_ref(), "chmod", path, false);
+                return Err(err.into());
+            }
+        }
+    } else {
+        path.to_string()
+    };
+    let target = target.as_str();
     // Spec 0054, part 3: elevated, a recursive chmod without special bits
     // runs on the server in one command (no count: `0`); with special bits,
     // or when that is not possible, the checked steps below run.
@@ -92,7 +108,7 @@ pub(super) async fn chmod_impl_reporting(
             audit,
             op.handle(),
             ServerSideOp::Chmod { mode },
-            path,
+            target,
         );
         match rows.on_server(on_server).await {
             ServerRun::Done => {
@@ -117,7 +133,7 @@ pub(super) async fn chmod_impl_reporting(
     let result = rows
         .run(chmod_recursive(
             &mut sftp,
-            path,
+            target,
             mode,
             recursive,
             apply_special_bits,
@@ -209,6 +225,22 @@ pub(super) async fn chown_impl_reporting(
     let (uid, gid) = resolve_chown_ids(&mut sftp, owner, group).await?;
     let op = channel.register_op(Uuid::new_v4(), OpKind::Chown, path);
     let mut rows = EntryRows::new(progress, SftpTransferKind::Chown, op.handle(), path);
+    // Elevated, a relative selection (the home folder, `./name`) is made
+    // absolute once: the server command and the checked steps then work on
+    // the same path (Spec 0054, part 3).
+    let target = if recursive {
+        match absolute_selected(&mut sftp, path).await {
+            Ok(target) => target,
+            Err(err) => {
+                rows.finish(Err((err.code(), err.to_string())));
+                audit_elevated_change(elevated_user.as_ref(), "chown", path, false);
+                return Err(err.into());
+            }
+        }
+    } else {
+        path.to_string()
+    };
+    let target = target.as_str();
     // Spec 0054, part 3: elevated, a recursive chown runs on the server in
     // one command (it reports no count: `0`); the checked steps below only
     // run when that is not possible.
@@ -219,7 +251,7 @@ pub(super) async fn chown_impl_reporting(
             audit,
             op.handle(),
             ServerSideOp::Chown { uid, gid },
-            path,
+            target,
         );
         match rows.on_server(on_server).await {
             ServerRun::Done => {
@@ -244,7 +276,7 @@ pub(super) async fn chown_impl_reporting(
     let result = rows
         .run(chown_recursive(
             &mut sftp,
-            path,
+            target,
             uid,
             gid,
             recursive,

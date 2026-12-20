@@ -182,9 +182,11 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   per `lstat` unterhalb der Wurzel geprüft; hat der Server von Anfang an nicht
   geantwortet, geht jede Prüfung des Laufs die `lstat`-Kette erneut von `/` aus.
   Ein relativer gewählter Pfad (Home-Ordner `.`, `./name`, `name`) wird einmal
-  anhand des kanonischen Pfads von `.` in einen absoluten umgesetzt, bevor
-  geprüft wird; antwortet der Server darauf nicht, endet die Aktion ebenfalls
-  mit `SSH_SFTP_TREE_CHANGED`. Ebenso endet chmod und
+  anhand des Pfads von `.` in einen absoluten umgesetzt, bevor der Befehl auf
+  dem Server und die Prüfungen laufen (bei einem Server ohne die Erweiterung
+  zum Auflösen von Links genügt die einfache SFTP-Abfrage von `.`; die Ordner
+  darüber prüft dann die `lstat`-Kette ab `/`); antwortet der Server darauf
+  gar nicht, endet die Aktion mit `SSH_SFTP_TREE_CHANGED`. Ebenso endet chmod und
   chown auf einen einzelnen Eintrag, der inzwischen ein Link ist (die
   Änderung träfe das Ziel); Löschen eines einzelnen Eintrags entfernt nur
   diesen und folgt nichts. Im normalen Modus bleibt es bei den Prüfungen
@@ -219,14 +221,15 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   starten; bei den übrigen Prüfungen ändert er
   nichts und die Einzelschritte laufen (und melden z. B. „nicht gefunden“).
   chmod und chown betreten die Wurzel (`cd`) und arbeiten auf `.`; ein
-  Vergleich des physischen Arbeitsordners (`cd -P`, gelesen vom externen `pwd`-Programm statt vom Shell-Builtin; fehlt es, gilt die Prüfung als nicht bestanden) mit dem
+  Vergleich des physischen Arbeitsordners (`cd -P`, gelesen vom externen `pwd`-Programm statt vom Shell-Builtin; fehlt es, gilt die Prüfung als nicht bestanden und die Aktion endet mit `SSH_SFTP_TREE_CHANGED`) mit dem
   gewählten Pfad fängt eine dazwischen durch einen Link ersetzte Wurzel (oder
   einen ersetzten Ordner darüber) ab, gleich auf welchem Dateisystem das Ziel
   liegt (dann ändert der Befehl nichts, und die Aktion endet mit
-  `SSH_SFTP_TREE_CHANGED`, ohne Einzelschritte); ein gewählter Pfad, der nicht
-  absolut ist, wird nicht auf dem Server ausgeführt und nimmt die
-  Einzelschritte; ein Pfad mit `..` wird auf dem Server geprüft, der
-  physische Pfad weicht ab, und die Aktion endet mit `SSH_SFTP_TREE_CHANGED`.
+  `SSH_SFTP_TREE_CHANGED`, ohne Einzelschritte); ein relativer Pfad ist zu diesem Zeitpunkt schon absolut (s. oben); jeder
+  absolute Pfad, der nicht kanonisch ist (`..`, `/./`, `//`), wird auf dem
+  Server geprüft, der physische Pfad weicht ab, und die Aktion endet mit
+  `SSH_SFTP_TREE_CHANGED`. Das Löschen eines letzten Teils `.` oder `..`
+  nimmt die Einzelschritte und endet dort ebenso.
   Das **Restfenster** je Werkzeugfamilie: `rm` und `chown` (GNU, BSD/macOS)
   folgen keinem Link unterhalb der Wurzel; wird die Wurzel von `rm` zwischen
   Prüfung und Start ersetzt, entfernt es den Link selbst, nicht dessen Ziel,

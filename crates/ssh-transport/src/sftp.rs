@@ -638,6 +638,19 @@ impl SftpSession for RusshSftpSession {
             .ok_or_else(|| SshError::ChannelError("real_path is not supported".into()))
     }
 
+    /// The link-resolving form when the server has it, else plain `REALPATH`
+    /// of `.` (OpenSSH before 8.7 has no `expand-path@openssh.com`).
+    async fn home_path(&mut self) -> Result<String, SshError> {
+        match self.real_path(".").await {
+            Ok(home) => Ok(home),
+            Err(_) => self
+                .inner
+                .canonicalize(".")
+                .await
+                .map_err(|e| self.map_error(".", e)),
+        }
+    }
+
     async fn remove(&mut self, path: &str) -> Result<(), SshError> {
         self.inner
             .remove_file(path)

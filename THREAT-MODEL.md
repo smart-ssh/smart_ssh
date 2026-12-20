@@ -864,8 +864,11 @@ Risks we know about and accept, with the reason.
   differs later in a walk, or a canonical-path request that stops being
   answered, is a change, not a reason to ask `lstat` below the root; if the
   server never answered it, every check of the walk walks the `lstat` chain
-  from `/` again. A relative selected path is made absolute once by the
-  canonical path of `.` (without an answer: tree-changed). A
+  from `/` again. A relative selected path is made absolute once, before the server
+  command and the checks, by the canonical path of `.` (plain SFTP
+  `REALPATH` of `.` on a server without the link-resolving extension; the
+  folders above are then verified by the `lstat` chain from `/`); without
+  any answer: tree-changed. A
   chmod or chown on a single entry stops when the entry is a link now (the
   change would land on its target); a delete of a single entry only unlinks
   and follows nothing. The normal channel keeps its checks (the root's own
@@ -880,7 +883,7 @@ Risks we know about and accept, with the reason.
   probe finds tools that walk the tree by open folder handles: GNU
   coreutils (`rm`, `chown`, `chmod`) or BSD/macOS (`rm`, `chown`). BusyBox
   and unknown tools walk by path and would follow a replaced folder, so
-  there, and for a root that is a link or missing, a path that is not absolute (the checked steps pin it as above), or a name that is not
+  there, and for a root that is a link or missing, a path that is not absolute (relative selections are made absolute before, so this does not arise from the file browser), or a name that is not
   valid UTF-8, the checked per-step path runs; a folder at or above the
   entered one that is replaced by a link (the physical path differs) ends
   the operation with the tree-changed error instead. Remaining window per
@@ -893,12 +896,13 @@ Risks we know about and accept, with the reason.
   as the link itself; `chmod` and `chown` enter the root (`cd -P`), require that the
   physical working folder, read from the external kernel-backed `pwd`
   binary (not the shell built-in; a sentinel keeps trailing newlines; no
-  such binary means the check fails and the per-step path runs), is the
+  such binary means the check fails with exit 72 and the operation ends
+  with the tree-changed error), is the
   selected path and run on `.`, so
   a root (or a folder above it) replaced before the entry is rejected
   whatever its inode or filesystem, and one replaced after the `cd` is not
-  an operand (a selected path that is not canonical ends the operation with the
-  tree-changed error); GNU `chmod` from 9.5
+  an operand (a selected absolute path that is not canonical — `..`, `/./`
+  or `//` — ends the operation with the tree-changed error); GNU `chmod` from 9.5
   follows no link, older versions change each entry by name and follow a link
   in the last component (an entry below the root replaced between the
   directory read and that entry's change; window: one entry's step); the per-step path keeps one

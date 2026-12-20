@@ -1,7 +1,9 @@
 use super::*;
 
 use app_logic::sftp_ops::server_side::ServerSideOp;
-pub(super) use app_logic::sftp_ops::{delete_recursive, walk_dirs_and_count_files};
+pub(super) use app_logic::sftp_ops::{
+    absolute_selected, delete_recursive, walk_dirs_and_count_files,
+};
 
 use super::server_side::{run_on_server, ServerRun};
 
@@ -250,6 +252,22 @@ pub(super) async fn delete_impl_reporting(
     // Issue #622: als laufende Operation eingetragen (Bestätigungsdialog).
     let op = channel.register_op(Uuid::new_v4(), OpKind::Delete, path);
     let mut rows = EntryRows::new(progress, SftpTransferKind::Delete, op.handle(), path);
+    // Elevated, a relative selection (the home folder, `./name`) is made
+    // absolute once: the server command and the checked steps then work on
+    // the same path (Spec 0054, part 3).
+    let target = if true {
+        match absolute_selected(&mut sftp, path).await {
+            Ok(target) => target,
+            Err(err) => {
+                rows.finish(Err((err.code(), err.to_string())));
+                audit_elevated_change(elevated_user.as_ref(), "delete", path, false);
+                return Err(err.into());
+            }
+        }
+    } else {
+        path.to_string()
+    };
+    let target = target.as_str();
     // Spec 0054, part 3: elevated, the entry is deleted on the server in one
     // command; the checked steps below only run when that is not possible.
     if let Some(audit) = &elevated_user {
@@ -259,7 +277,7 @@ pub(super) async fn delete_impl_reporting(
             audit,
             op.handle(),
             ServerSideOp::Delete,
-            path,
+            target,
         );
         match rows.on_server(on_server).await {
             ServerRun::Done => {
@@ -282,7 +300,7 @@ pub(super) async fn delete_impl_reporting(
         }
     }
     let result = rows
-        .run(delete_recursive(&mut sftp, path, op.handle()))
+        .run(delete_recursive(&mut sftp, target, op.handle()))
         .await;
     rows.finish(
         result

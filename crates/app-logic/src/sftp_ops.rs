@@ -203,18 +203,19 @@ impl InsideRoot {
 
 /// The selected `path` as an absolute path. On the elevated channel a
 /// relative one (the home folder is `.`, entries are `./name` or `name`) is
-/// appended to the canonical path of `.` once, so the pin of the folders above
+/// appended to the absolute path of `.` (the home folder; plain `REALPATH` when
+/// the server lacks the link-resolving form) once, so the pin of the folders above
 /// it, the server command and the checks all work on the same absolute path.
 /// `..` parts are kept as they are (the pin then ends in tree-changed). A
 /// server that does not answer the canonical request cannot place the
 /// relative path: that is [`SshError::SftpTreeChanged`], nothing is changed.
 /// Absolute paths and the normal channel are returned unchanged.
-async fn absolute_selected(sftp: &mut dyn SftpSession, path: &str) -> Result<String, SshError> {
+pub async fn absolute_selected(sftp: &mut dyn SftpSession, path: &str) -> Result<String, SshError> {
     if !sftp.runs_elevated() || path.starts_with('/') {
         return Ok(path.to_string());
     }
     let base = sftp
-        .real_path(".")
+        .home_path()
         .await
         .map_err(|_| InsideRoot::changed(path))?;
     if !base.starts_with('/') {

@@ -422,6 +422,14 @@ pub trait SftpSession: Send {
     async fn real_path(&mut self, _path: &str) -> Result<String, SshError> {
         Err(SshError::ChannelError("real_path is not supported".into()))
     }
+    /// Absolute path of the folder a relative path starts in (the home
+    /// folder). The default asks [`SftpSession::real_path`]; an implementation
+    /// may fall back to plain SFTP `REALPATH` of `.`, which a server without
+    /// the link-resolving extension answers too and which is enough here: the
+    /// caller verifies the folders above the result itself.
+    async fn home_path(&mut self) -> Result<String, SshError> {
+        self.real_path(".").await
+    }
     /// `true` for the session of the elevated channel. Recursive operations
     /// pin the folders above their root there (Spec 0054, part 3); the
     /// default is the normal channel.
