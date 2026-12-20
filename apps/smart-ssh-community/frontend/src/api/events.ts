@@ -22,7 +22,7 @@ export const onConnectionStatusChanged =
 export const onChatSessionChanged =
   typedListener(EVENT.CHAT_SESSION_CHANGED);
 
-/** Issue #1666: what the server of a session offers changed. */
+/** Issue #1666: what a session offers changed. */
 export const onSessionCapabilitiesChanged = typedListener(
   EVENT.SESSION_CAPABILITIES_CHANGED,
 );
@@ -33,6 +33,11 @@ export const onAutoReconnectChanged =
 /** Issue #1325: one activity changed (also the final event with `dismissed`). */
 export const onActivityChanged = typedListener(EVENT.ACTIVITY_CHANGED);
 export const onQuitRequested = typedListener(EVENT.QUIT_REQUESTED);
+
+/** Issue #1709: a notification of a pending request was activated. */
+export const onPendingRequestActivated = typedListener(
+  EVENT.PENDING_REQUEST_ACTIVATED,
+);
 
 /** Issue #1292: committed backend changes (coalesced), `kinds` only. */
 export const onDataChanged = typedListener(EVENT.DATA_CHANGED);
