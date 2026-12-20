@@ -236,6 +236,7 @@ export function ConnectionTab({
                 <input
                   type="checkbox"
                   checked={elevationAllowed}
+                  disabled={fileTransferOnly}
                   aria-describedby={`${idBase}-elevation-allowed-hint`}
                   onChange={(e) => setElevationAllowed(e.target.checked)}
                   className="mt-1"
@@ -243,19 +244,25 @@ export function ConnectionTab({
                 <span>{t("serverForm.elevationAllowedLabel")}</span>
               </label>
               <p id={`${idBase}-elevation-allowed-hint`} className="mt-1 text-xs text-fg-subtle">
-                {t("serverForm.elevationAllowedHint")}
+                {fileTransferOnly
+                  ? t("serverForm.elevationUnavailableFileTransferOnly")
+                  : t("serverForm.elevationAllowedHint")}
               </p>
             </div>
             <Field
               label={t("serverForm.sftpServerPathLabel")}
-              help={t("serverForm.sftpServerPathHint")}
+              help={
+                fileTransferOnly
+                  ? t("serverForm.elevationUnavailableFileTransferOnly")
+                  : t("serverForm.sftpServerPathHint")
+              }
             >
               {(control) => (
                 <input
                   {...control}
                   {...TECHNICAL_INPUT_PROPS}
                   value={sftpServerPath}
-                  disabled={!elevationAllowed}
+                  disabled={fileTransferOnly || !elevationAllowed}
                   onChange={(e) => setSftpServerPath(e.target.value)}
                   placeholder={t("serverForm.sftpServerPathPlaceholder")}
                   className={`${FIELD_CONTROL_CLASS} ${MONO_INPUT}`}

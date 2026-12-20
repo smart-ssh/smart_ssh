@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Kikapcsolva a fájlböngésző nem kínál emelt jogosultságokat ehhez a szerverhez.",
     "fileTransferOnlyLabel": "Csak fájlátvitel (terminál nélkül)",
     "fileTransferOnlyHint": "Kihagyja a terminált és a parancsellenőrzéseket. Olyan szerverekhez, amelyek csak SFTP-t engedélyeznek.",
+    "elevationUnavailableFileTransferOnly": "Nem érhető el: a „Csak fájlátvitel” mellett a munkamenet sosem kínál emelt jogosultságot.",
     "startDirectoryLabel": "Kezdőkönyvtár (terminál és fájlböngésző)",
     "startDirectoryPlaceholder": "Saját könyvtár",
     "startDirectoryHint": "Abszolút útvonal (/…) vagy ~/-lel kezdődő útvonal. A terminál látható cd-vel vált oda, a fájlböngésző ott nyílik meg. Az AI-parancsok mindig a saját könyvtárban futnak. Üres = saját könyvtár.",
@@ -670,6 +671,7 @@
     "FILTER_RULE_CONFIRM": "A szabály megerősítést igényel",
     "FILTER_NO_RULE_MATCHED": "Nem található illeszkedő szabály",
     "FILTER_RULE_PATTERN_INVALID": "Érvénytelen minta egy szűrőszabályban. Javítsa a mintát.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Ez a szerver már nem létezik. Válasszon másik szervert vagy másik hatókört a szabályhoz.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Ebben a munkamenetben már beolvastak szervertartalmat – megerősítés szükséges",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Utasítások szervertartalomon keresztüli beinjektálásának lehetséges kísérlete észlelve – megerősítés szükséges",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "MCP-n keresztül kérve – mindig megerősítés szükséges",
@@ -736,7 +738,8 @@
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "A kulcsfájl nem található ezen az eszközön",
     "SSH_NO_COMMON_ALGORITHM": "Nincs közös SSH-algoritmus a szerverrel. Az SSH-szoftvere túl régi vagy túl szigorú. Frissítse, vagy engedélyezzen modern algoritmusokat.",
     "EDIT_COPY_PROGRAM_REFUSED": "Ez a program nem használható fájltípushoz: parancsértelmező, értelmező, terminál, ütemező vagy indító, értelmező által futtatott szkript vagy nem programfájl, az alkalmazás saját mappáiban vagy a letöltési mappában van, vagy nem található. Válasszon másik alkalmazást itt: Beállítások → Fájlok.",
-    "EDIT_COPY_PROGRAM_TYPE": "Ez a fájltípus programként futhat, ezért nem nyílik meg az alapértelmezett alkalmazással. Állítson be alkalmazást ehhez a típushoz itt: Beállítások → Fájlok."
+    "EDIT_COPY_PROGRAM_TYPE": "Ez a fájltípus programként futhat, ezért nem nyílik meg az alapértelmezett alkalmazással. Állítson be alkalmazást ehhez a típushoz itt: Beállítások → Fájlok.",
+    "EDIT_COPY_NO_PROGRAM": "Ezen a számítógépen nincs program, amely megnyitná ezt a fájltípust. Állítson be alkalmazást ehhez a típushoz itt: Beállítások → Fájlok."
   },
   "mcpServer": {
     "hint": "Külső MCP-kliensek ezzel parancsokat, fájlolvasást/-írást és jegyzetfrissítéseket javasolhatnak az engedélyezett szervereken – minden kérés az alkalmazásban mindig megerősítést igényel, a meglévő engedélyező szabályoktól függetlenül.",
@@ -1520,6 +1523,13 @@
     "seconds30": "30 másodperc",
     "seconds60": "60 másodperc",
     "minutes5": "5 perc"
+  },
+  "pendingRequests": {
+    "label": "Várakozó kérések",
+    "notify": "Értesítés a várakozó kérésekről",
+    "notifyHint": "Ha az ablak a háttérben van, és valami rád vár (jóváhagyás, jelszó, gazdakulcs, kérdés), rendszerértesítés jelenik meg.",
+    "attention": "Az alkalmazás ikonjának ugráltatása/villogtatása várakozó kéréseknél",
+    "attentionHint": "A Dock-ikon ugrál, a tálcagomb villog, vagy az ablak sürgősségi jelzést kap, amíg vissza nem térsz."
   },
   "voice": {
     "start": "Hangbevitel indítása",

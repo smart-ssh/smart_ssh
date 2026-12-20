@@ -109,7 +109,7 @@ pub(super) fn handle_confirmation(
         return;
     }
     let request = request.sanitized(session.redactor.as_ref());
-    if let Some(key) = session.register_provider_confirmation(&request) {
+    if let Some(key) = session.register_provider_confirmation(&request, session_id) {
         emit_chat_provider_confirmation(emitter, session_id, &key, &request);
     }
 }

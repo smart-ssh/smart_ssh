@@ -34,6 +34,11 @@ export const onAutoReconnectChanged =
 export const onActivityChanged = typedListener(EVENT.ACTIVITY_CHANGED);
 export const onQuitRequested = typedListener(EVENT.QUIT_REQUESTED);
 
+/** Issue #1709: a notification of a pending request was activated. */
+export const onPendingRequestActivated = typedListener(
+  EVENT.PENDING_REQUEST_ACTIVATED,
+);
+
 /** Issue #1292: committed backend changes (coalesced), `kinds` only. */
 export const onDataChanged = typedListener(EVENT.DATA_CHANGED);
 
