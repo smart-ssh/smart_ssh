@@ -757,7 +757,7 @@ impl OutgoingTransform for Marking {
 }
 
 /// Runs a turn until the first `chat-action-proposed` and returns its payload.
-async fn first_proposal(session: &Session, emitter: &TestEmitter) -> serde_json::Value {
+pub(super) async fn first_proposal(session: &Session, emitter: &TestEmitter) -> serde_json::Value {
     let profile_store = InMemoryProfileStore::default();
     let confirmations = ConfirmationRegistry::new();
     let turn = run_chat_turn(
@@ -1536,6 +1536,19 @@ mod scope_binding {
         );
     }
 
+    /// Issue #2247: the refusal is stored as an `ActionError`, not as text.
+    async fn assert_refused_as_action_error(session: &Session) {
+        let history = session.ai.context.lock().await.history.clone();
+        assert!(
+            history.iter().any(|m| matches!(
+                &m.content,
+                MessageContent::ActionError(t)
+                    if t.contains(crate::orchestration::outgoing::PREVIEW_CHANGED_MESSAGE)
+            )),
+            "{history:?}"
+        );
+    }
+
     async fn shown(session: &Session, emitter: &TestEmitter) -> String {
         format!(
             "{} {:?}",
@@ -1561,6 +1574,7 @@ mod scope_binding {
 
         assert!(executed.lock().unwrap().is_empty());
         assert_refused(&shown(&session, &emitter).await);
+        assert_refused_as_action_error(&session).await;
     }
 
     #[tokio::test]
@@ -1654,6 +1668,7 @@ mod scope_binding {
 
         assert_eq!(sftp.file_content("/tmp/f"), None);
         assert_refused(&shown(&session, &emitter).await);
+        assert_refused_as_action_error(&session).await;
     }
 
     #[tokio::test]
