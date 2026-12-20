@@ -791,7 +791,7 @@ fn unterminated_constructs_are_opaque_with_their_span() {
 
 #[test]
 fn what_the_tokenizer_refuses_is_opaque_not_a_gap() {
-    for input in ["echo $[1+1]", "echo ${ a; }", "echo a(b)", "echo $((1)"] {
+    for input in ["echo a(b)", "echo $((1)"] {
         let found = nodes(input);
         assert_eq!(found.len(), 1, "{input}: {found:?}");
         assert!(

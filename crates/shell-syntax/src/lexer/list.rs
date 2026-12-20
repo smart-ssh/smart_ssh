@@ -14,6 +14,7 @@
 
 use super::{Lexer, Mode, Position, Res};
 use crate::ast::Program;
+use crate::parser::NestedEnd;
 use crate::span::Span;
 use crate::token::{LexError, Operator, Token, TokenKind, Word};
 
@@ -24,6 +25,8 @@ pub(super) enum Closer {
     Paren,
     /// The end of the text between two backticks.
     Backticks,
+    /// `}` at the start of a command: `${ …; }`, `${| …; }` (parser only).
+    Brace,
 }
 
 /// Where a `case` statement is.
@@ -648,14 +651,21 @@ impl Lexer<'_> {
         if !self.enter_nesting() {
             return Err(LexError::NestingTooDeep);
         }
-        let result = crate::parser::nested_program(self, closer == Closer::Paren);
+        let result = crate::parser::nested_program(
+            self,
+            match closer {
+                Closer::Paren => NestedEnd::Paren,
+                Closer::Brace => NestedEnd::Brace,
+                Closer::Backticks => NestedEnd::Text,
+            },
+        );
         self.leave_nesting();
         result
     }
 
     fn read_list(&mut self, closer: Closer) -> Res<Vec<Token>> {
         let unterminated = match closer {
-            Closer::Paren => LexError::UnterminatedSubstitution,
+            Closer::Paren | Closer::Brace => LexError::UnterminatedSubstitution,
             Closer::Backticks => LexError::UnterminatedBackticks,
         };
         let mut state = State::new();

@@ -425,6 +425,7 @@ fn outside_expansions<'a>(word: &'a Word, input: &'a str) -> impl Iterator<Item 
                     | PartKind::CommandSubstitutionTree(_)
                     | PartKind::BackticksTree(_)
                     | PartKind::ProcessSubstitutionTree { .. }
+                    | PartKind::FunctionSubstitutionTree { .. }
             )
         })
         .peekable();

@@ -439,3 +439,57 @@ fn newline_in_a_substitution_while_a_here_document_waits_is_refused() {
     assert!(!has_opaque("cat <<E $(a)\nbody\nE\n"));
     assert!(!has_opaque("cat <<E `a`\nbody\nE\n"));
 }
+
+#[test]
+fn function_substitutions_hold_a_program() {
+    for (input, commands) in [
+        ("echo ${ a; }", vec!["echo ${ a; }", "a"]),
+        ("echo ${| a; b; }", vec!["echo ${| a; b; }", "a", "b"]),
+        ("echo ${\n a\n}", vec!["echo ${\n a\n}", "a"]),
+        (
+            "echo ${ echo ${ a; }; }",
+            vec!["echo ${ echo ${ a; }; }", "echo ${ a; }", "a"],
+        ),
+        (
+            "echo ${ if a; then b; fi; }",
+            vec!["echo ${ if a; then b; fi; }", "a", "b"],
+        ),
+    ] {
+        assert!(!has_opaque(input), "{input:?}");
+        assert_eq!(simple_texts(input), commands, "{input:?}");
+        assert!(nodes(input).iter().any(|n| n.starts_with("simple:")));
+    }
+    // The closing `}` is a word without a `;` before it: the list is not
+    // closed.
+    assert!(has_opaque("echo ${ a }"));
+    assert!(has_opaque("echo ${ a;"));
+    // The tokenizer alone still refuses the form.
+    let tokens = Lexer::tokenize("echo ${ a; }", DialectSet::BASH).tokens;
+    assert!(tokens.iter().any(|t| matches!(t.kind, TokenKind::Error(_))));
+}
+
+#[test]
+fn bracket_arithmetic_holds_nested_substitutions() {
+    for (input, commands) in [
+        ("echo $[1 + 2]", vec!["echo $[1 + 2]"]),
+        ("echo $[$(a) + `b`]", vec!["echo $[$(a) + `b`]", "a", "b"]),
+        ("echo $[x[1] + 2]", vec!["echo $[x[1] + 2]"]),
+        ("echo \"$[$(a)]\"", vec!["echo \"$[$(a)]\"", "a"]),
+    ] {
+        assert!(!has_opaque(input), "{input:?}");
+        assert_eq!(simple_texts(input), commands, "{input:?}");
+    }
+    // A character that ends a command or opens a group in the shells that do
+    // not read `$[` as arithmetic: `echo $[1;rm x]` runs `rm x` in dash.
+    for input in [
+        "echo $[1;rm x]",
+        "echo $[a|b]",
+        "echo $[(1)]",
+        "echo $[1\n2]",
+        "echo $[1",
+        "echo $['a']",
+        "echo $[a\\b]",
+    ] {
+        assert!(has_opaque(input), "{input:?}");
+    }
+}

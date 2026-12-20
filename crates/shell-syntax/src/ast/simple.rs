@@ -28,6 +28,8 @@ pub enum NodeKind {
     Backticks,
     /// `<(…)` or `>(…)`
     ProcessSubstitution,
+    /// `${ …; }` or `${| …; }`
+    FunctionSubstitution,
     /// The body of a here-document.
     HereDocBody,
 }
@@ -228,6 +230,9 @@ impl<'a> Collector<'a> {
                 }
                 PartKind::ProcessSubstitutionTree { program, .. } => {
                     self.within(NodeKind::ProcessSubstitution, |this| this.program(program));
+                }
+                PartKind::FunctionSubstitutionTree { program, .. } => {
+                    self.within(NodeKind::FunctionSubstitution, |this| this.program(program));
                 }
                 _ => {}
             }

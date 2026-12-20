@@ -85,7 +85,8 @@ pub enum PartKind {
     /// `` `…` `` without a backslash inside; the tokens inside. With a
     /// backslash the tokenizer reports [`LexError::EscapedBackticks`].
     Backticks(Vec<Token>),
-    /// `$((…))`; the parts of the expression.
+    /// `$((…))`; the parts of the expression. The parser also reads `$[…]`
+    /// this way (its span starts with `$[`).
     Arithmetic(Vec<WordPart>),
     /// `<(…)` (`input`) or `>(…)`; the tokens inside.
     ProcessSubstitution { input: bool, tokens: Vec<Token> },
@@ -98,6 +99,9 @@ pub enum PartKind {
     BackticksTree(Box<Program>),
     /// `<(…)` or `>(…)` read by the parser.
     ProcessSubstitutionTree { input: bool, program: Box<Program> },
+    /// `${ …; }` (the value is the output) or `${| …; }` (`reply`: the value
+    /// is `REPLY`), read by the parser only.
+    FunctionSubstitutionTree { reply: bool, program: Box<Program> },
     /// `~` or `~user` at the start of a word.
     Tilde,
     /// One of `*`, `?`, `[`.

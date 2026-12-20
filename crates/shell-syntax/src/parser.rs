@@ -85,22 +85,34 @@ pub fn parse_counting(input: &str, options: &ParseOptions) -> (Program, usize) {
     parse_with_work(input, options)
 }
 
+/// What ends a nested list that a substitution holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NestedEnd {
+    /// `)`.
+    Paren,
+    /// `}` at the start of a command.
+    Brace,
+    /// The end of the text (between backticks).
+    Text,
+}
+
 /// The commands of a nested list up to its end (a `)` that is consumed, or
 /// the end of the text for backticks), read by the tokenizer for a
 /// substitution. A form the tokenizer cannot read fails the whole word.
-pub(crate) fn nested_program(lexer: &mut Lexer<'_>, paren: bool) -> Result<Program, LexError> {
+pub(crate) fn nested_program(lexer: &mut Lexer<'_>, end: NestedEnd) -> Result<Program, LexError> {
     let start = lexer.pos();
     let mut parser = Parser::new(lexer);
-    let stop = if paren {
-        list::Stop::RPAREN
-    } else {
-        list::Stop::NONE
+    let stop = match end {
+        NestedEnd::Paren => list::Stop::RPAREN,
+        NestedEnd::Brace => list::Stop::RBRACE,
+        NestedEnd::Text => list::Stop::NONE,
     };
     let lists = parser.nested_lists(&stop)?;
-    let end = match (parser.look(false), paren) {
-        (Class::Op(Operator::RParen), true) => parser.bump().token.span.start,
-        (_, true) => return Err(LexError::UnterminatedSubstitution),
-        (_, false) => parser.lex.pos(),
+    let end = match (parser.look(false), end) {
+        (Class::Op(Operator::RParen), NestedEnd::Paren)
+        | (Class::Op(Operator::RBrace), NestedEnd::Brace) => parser.bump().token.span.start,
+        (_, NestedEnd::Paren | NestedEnd::Brace) => return Err(LexError::UnterminatedSubstitution),
+        (_, NestedEnd::Text) => parser.lex.pos(),
     };
     let mut program = Program {
         span: Span::new(start, end.max(start)),

@@ -47,7 +47,11 @@ impl Lexer<'_> {
             Some(b'{') => self.nested(|lexer| lexer.outside_quotes(|l| l.braced_expansion(ctx)))?,
             // DIALECT: only bash reads `$[…]` as arithmetic; dash, ksh93,
             // mksh, posh, ash and bash 3.2 in POSIX mode read other words, so
-            // the end of the expansion differs.
+            // the end of the expansion differs. The parser reads it when no
+            // character in it can end a command for those shells.
+            Some(b'[') if self.parse.is_some() => {
+                self.nested(|lexer| lexer.outside_quotes(Lexer::bracket_arithmetic))?
+            }
             Some(b'[') => return Err(LexError::AmbiguousConstruct),
             // DIALECT: only bash reads `$'…'` inside `"${…}"` (`extquote`);
             // elsewhere the shells disagree about where it ends.
@@ -296,6 +300,84 @@ impl Lexer<'_> {
         }
     }
 
+    /// `$[…]` (parser mode), the cursor on the `$`. The shells that do not
+    /// read it as arithmetic read the text as words, so a character that ends
+    /// a command or opens a redirection or group there is refused.
+    fn bracket_arithmetic(&mut self) -> Res<WordPart> {
+        let start = self.pos;
+        self.bump_n(2);
+        let mut parts = Vec::new();
+        let mut depth = 0usize;
+        loop {
+            let Some(byte) = self.peek() else {
+                return Err(LexError::AmbiguousConstruct);
+            };
+            let at = self.pos;
+            match byte {
+                b']' if depth == 0 => break,
+                b']' => {
+                    depth -= 1;
+                    self.bump();
+                    push_literal(&mut parts, at, self.pos);
+                }
+                b'[' => {
+                    depth += 1;
+                    self.bump();
+                    push_literal(&mut parts, at, self.pos);
+                }
+                b'"' => parts.push(self.double_quoted(false)?),
+                b'`' => parts.push(self.backticks()?),
+                b'$' => self.dollar(Ctx::Quoted, &mut parts)?,
+                b'\\' | b'\'' | b';' | b'&' | b'|' | b'\n' | b'(' | b')' | b'<' | b'>' => {
+                    return Err(LexError::AmbiguousConstruct);
+                }
+                _ => {
+                    self.bump();
+                    while self.peek().is_some_and(|b| {
+                        !matches!(
+                            b,
+                            b'\\'
+                                | b'"'
+                                | b'`'
+                                | b'$'
+                                | b'\''
+                                | b'['
+                                | b']'
+                                | b';'
+                                | b'&'
+                                | b'|'
+                                | b'\n'
+                                | b'('
+                                | b')'
+                                | b'<'
+                                | b'>'
+                        )
+                    }) {
+                        self.bump();
+                    }
+                    push_literal(&mut parts, at, self.pos);
+                }
+            }
+        }
+        self.bump();
+        Ok(part(PartKind::Arithmetic(parts), start, self.pos))
+    }
+
+    /// `${ …; }` and `${| …; }` (parser mode), the cursor on the blank or
+    /// the `|` after the brace. The body is a command list that a `}` at the
+    /// start of a command ends. A shell that does not know the form reads a
+    /// bad substitution and runs nothing, so every command read here is one
+    /// that some shell runs.
+    fn function_substitution(&mut self, start: usize) -> Res<WordPart> {
+        let reply = self.bump_if(b'|');
+        let program = self.list_tree(Closer::Brace)?;
+        let kind = PartKind::FunctionSubstitutionTree {
+            reply,
+            program: Box::new(program),
+        };
+        Ok(part(kind, start, self.pos))
+    }
+
     // ---- ${…} ----------------------------------------------------------------------
 
     /// `${…}`: a parameter expansion or, when a blank or `|` follows the
@@ -310,6 +392,9 @@ impl Lexer<'_> {
         // A continuation in between is removed by the shell first.
         self.refuse_continuation_before(|b| matches!(b, b' ' | b'\t' | b'\n' | b'|'))?;
         if matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'|')) {
+            if self.parse.is_some() {
+                return self.function_substitution(start);
+            }
             return Err(LexError::AmbiguousConstruct);
         }
         let mut prefix = ParamPrefix::None;

@@ -250,7 +250,8 @@ impl Walker<'_> {
                 }
                 PartKind::CommandSubstitutionTree(program)
                 | PartKind::BackticksTree(program)
-                | PartKind::ProcessSubstitutionTree { program, .. } => self.program(program),
+                | PartKind::ProcessSubstitutionTree { program, .. }
+                | PartKind::FunctionSubstitutionTree { program, .. } => self.program(program),
                 _ => {}
             }
         }
