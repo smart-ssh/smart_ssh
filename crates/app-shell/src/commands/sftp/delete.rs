@@ -255,17 +255,13 @@ pub(super) async fn delete_impl_reporting(
     // Elevated, a relative selection (the home folder, `./name`) is made
     // absolute once: the server command and the checked steps then work on
     // the same path (Spec 0054, part 3).
-    let target = if true {
-        match absolute_selected(&mut sftp, path).await {
-            Ok(target) => target,
-            Err(err) => {
-                rows.finish(Err((err.code(), err.to_string())));
-                audit_elevated_change(elevated_user.as_ref(), "delete", path, false);
-                return Err(err.into());
-            }
+    let target = match absolute_selected(&mut sftp, path).await {
+        Ok(target) => target,
+        Err(err) => {
+            rows.finish(Err((err.code(), err.to_string())));
+            audit_elevated_change(elevated_user.as_ref(), "delete", path, false);
+            return Err(err.into());
         }
-    } else {
-        path.to_string()
     };
     let target = target.as_str();
     // Spec 0054, part 3: elevated, the entry is deleted on the server in one
