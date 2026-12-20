@@ -901,8 +901,7 @@ Risks we know about and accept, with the reason.
   selected path and run on `.`, so
   a root (or a folder above it) replaced before the entry is rejected
   whatever its inode or filesystem, and one replaced after the `cd` is not
-  an operand (a selected absolute path that is not canonical — `..`, `/./`
-  or `//` — ends the operation with the tree-changed error); GNU `chmod` from 9.5
+  an operand (a selected path with a `..` part, a `.` part in an absolute path or an empty path is refused with the tree-changed error before any check; any other absolute path that is not canonical, e.g. with `//`, ends the operation with it too); GNU `chmod` from 9.5
   follows no link, older versions change each entry by name and follow a link
   in the last component (an entry below the root replaced between the
   directory read and that entry's change; window: one entry's step); the per-step path keeps one

@@ -226,7 +226,7 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   einen ersetzten Ordner darüber) ab, gleich auf welchem Dateisystem das Ziel
   liegt (dann ändert der Befehl nichts, und die Aktion endet mit
   `SSH_SFTP_TREE_CHANGED`, ohne Einzelschritte); ein relativer Pfad ist zu diesem Zeitpunkt schon absolut (s. oben); jeder
-  absolute Pfad, der nicht kanonisch ist (`..`, `/./`, `//`), wird auf dem
+  absolute Pfad, der nicht kanonisch ist (z. B. `//`; `..` und `.` werden schon vorher abgewiesen), wird auf dem
   Server geprüft, der physische Pfad weicht ab, und die Aktion endet mit
   `SSH_SFTP_TREE_CHANGED`; ein Pfad mit `..` (auch ein relativer) oder ein leerer Pfad endet im erhöhten Modus so, noch bevor etwas geprüft oder geändert wird, auch auf Servern ohne die Erweiterung. Das Löschen eines letzten Teils `.` oder `..`
   nimmt die Einzelschritte und endet dort ebenso.
