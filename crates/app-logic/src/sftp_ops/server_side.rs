@@ -398,6 +398,7 @@ mod tests {
             "{chown:?}"
         );
         assert!(chown.command.contains("sudo -k; exit \"$s\""), "{chown:?}");
+        assert!(chown.command.contains("'set +e; sudo -S -p "), "{chown:?}");
         assert!(!chown.command.contains("-S -k"), "{chown:?}");
     }
 

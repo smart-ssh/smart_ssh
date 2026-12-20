@@ -172,7 +172,8 @@ impl SudoMarkers {
 ///
 /// The POSIX form runs under `/bin/sh -c`, so the state of the login shell
 /// (a read-only `s`, `set -e`, an inherited `errexit` or `IFS`, …) cannot skip
-/// `sudo -k` or change the exit code (`set +e` first, `"$s"` quoted). Without a usable `/bin/sh` the wrapped command fails before sudo is
+/// `sudo -k` or change the exit code (`set +e` first, `"$s"` quoted).
+/// Without a usable `/bin/sh` the wrapped command fails before sudo is
 /// reached, so no password is ever written (the transport feeds only after
 /// sudo's own prompt marker).
 ///
@@ -214,7 +215,7 @@ pub(super) fn command_with_stdin_password_flag(
 /// shell is `shell`.
 fn feeds_on_shell(command: &str, shell: CommandShell) -> bool {
     // `$'…'` / `$"…"` quote differently in bash than in dash (the `/bin/sh`
-    // the POSIX form runs under), so the gate's reading of the command may
+    // the POSIX form runs under; applied to every shell), so the gate's reading of the command may
     // differ from what the shell executes: no feed (fail closed).
     ssh_manager_core::filter::is_plain_sudo_invocation(command)
         && !(command.contains("$'") || command.contains("$\""))

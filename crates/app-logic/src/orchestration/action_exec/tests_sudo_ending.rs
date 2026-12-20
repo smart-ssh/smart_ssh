@@ -4,6 +4,7 @@
 use ssh_manager_core::ssh::CommandShell;
 
 use super::*;
+use crate::orchestration::test_support::under_posix_sh_inner;
 
 fn markers() -> SudoMarkers {
     SudoMarkers {
@@ -17,6 +18,12 @@ fn markers() -> SudoMarkers {
 /// `-n`, runs the rest. Returns (exit code, sudo calls).
 #[cfg(unix)]
 fn run_fed_under_login_shell(rc: &str, line: &str, fake_cmd_status: i32) -> (i32, String) {
+    run_fed_in("/bin/sh", rc, line, fake_cmd_status)
+}
+
+/// [`run_fed_under_login_shell`] with `shell` as the outer shell.
+#[cfg(unix)]
+fn run_fed_in(shell: &str, rc: &str, line: &str, fake_cmd_status: i32) -> (i32, String) {
     let dir = std::env::temp_dir().join(format!("sudo-ending-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let log = dir.join("log");
@@ -39,7 +46,7 @@ fn run_fed_under_login_shell(rc: &str, line: &str, fake_cmd_status: i32) -> (i32
     }
     // `sh -c "<rc>; <line>"` stands for the login shell reading the line
     // after its rc files set their state.
-    let status = std::process::Command::new("/bin/sh")
+    let status = std::process::Command::new(shell)
         .arg("-c")
         .arg(format!("{rc}\n{line}"))
         .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
@@ -84,7 +91,7 @@ fn test_unwrapped_ending_is_broken_by_login_shell_state() {
 fn test_posix_form_keeps_quotes_dollar_and_spaces() {
     let cmd = "sudo printf %s 'it'\"'\"'s $HOME  x'";
     let line = command_with_stdin_password_flag(cmd, &markers(), CommandShell::Posix);
-    let Some(line) = line else { return };
+    let line = line.expect("fed");
     let inner = line.strip_prefix("/bin/sh -c ").expect("wrapped");
     let out = std::process::Command::new("/bin/sh")
         .arg("-c")
@@ -123,5 +130,25 @@ fn test_posix_form_is_not_fed_for_dollar_quoting() {
             None,
             "{cmd}"
         );
+    }
+}
+
+/// Issue #2194: the inner form, run by a shell that has `errexit` set or a
+/// hostile `IFS`, still runs `sudo -k` last and reports the command's code.
+#[cfg(unix)]
+#[test]
+fn test_inner_form_survives_inherited_errexit_and_ifs() {
+    if !std::path::Path::new("/bin/bash").exists()
+        && !std::path::Path::new("/usr/bin/bash").exists()
+    {
+        return;
+    }
+    let line = command_with_stdin_password_flag("sudo failing", &markers(), CommandShell::Posix)
+        .expect("fed");
+    let inner = under_posix_sh_inner(&line);
+    for rc in ["set -e", "IFS=7", "set -e; IFS=7"] {
+        let (code, calls) = run_fed_in("bash", rc, &inner, 7);
+        assert_eq!(code, 7, "{rc}: {calls}");
+        assert_eq!(calls.lines().last(), Some("-k"), "{rc}: {calls}");
     }
 }

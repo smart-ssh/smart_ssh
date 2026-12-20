@@ -76,7 +76,7 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    vererbtes `errexit`/`IFS`) weder `sudo -k` überspringen noch den Exit-Status verändern kann. Fehlt
    `/bin/sh`, scheitert der Aufruf, bevor `sudo` startet, und das Passwort
    wird nicht gesendet. Enthält das Kommando `$'…'` oder `$"…"` (Quoting, das
-   bash und dash verschieden lesen), wird das Passwort nicht gesendet.
+   bash und dash verschieden lesen), wird das Passwort nicht gesendet (auf jeder Shell).
 
    Beide Marker sind zufällig und für jede Ausführung neu. Der erste Schritt
    prüft nur die Anmeldedaten (`sudo -v`) und startet nichts; erst danach
