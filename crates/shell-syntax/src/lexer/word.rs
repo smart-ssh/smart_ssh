@@ -45,6 +45,11 @@ pub(super) fn push_literal(parts: &mut Vec<WordPart>, start: usize, end: usize) 
 impl Lexer<'_> {
     /// Reads a word at the cursor. The grammar position does not change how a
     /// word is read; the caller decides what `{` and `}` alone mean.
+    /// The word read so far (from `start`) is exactly `}`.
+    fn at_lone_brace(&self, start: usize) -> bool {
+        self.pos == start + 1 && self.input.as_bytes().get(start) == Some(&b'}')
+    }
+
     pub(super) fn word(&mut self) -> Res<Word> {
         let start = self.pos;
         let mut parts: Vec<WordPart> = Vec::new();
@@ -61,6 +66,8 @@ impl Lexer<'_> {
                 // Glued to word text: see the refusal list in ADR 0179.
                 b'(' => return Err(LexError::AmbiguousConstruct),
                 _ if ends_word(byte) => break,
+                // `"${ a; }"`: the `"` after the closing `}` ends the quotes.
+                b'"' if self.brace_in_quotes && self.at_lone_brace(start) => break,
                 b'\\' => parts.push(self.escape()?),
                 b'\'' => parts.push(self.single_quoted()?),
                 b'"' => parts.push(self.double_quoted(false)?),

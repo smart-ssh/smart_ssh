@@ -444,6 +444,7 @@ fn newline_in_a_substitution_while_a_here_document_waits_is_refused() {
 fn function_substitutions_hold_a_program() {
     for (input, commands) in [
         ("echo ${ a; }", vec!["echo ${ a; }", "a"]),
+        ("echo \"${ a; }\"", vec!["echo \"${ a; }\"", "a"]),
         ("echo ${| a; b; }", vec!["echo ${| a; b; }", "a", "b"]),
         ("echo ${\n a\n}", vec!["echo ${\n a\n}", "a"]),
         (

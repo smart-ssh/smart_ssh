@@ -226,6 +226,10 @@ pub struct Lexer<'a> {
     outer_heredocs: bool,
     /// Inside `"…"`: a backslash before `"` in backticks is removed too.
     in_double_quotes: bool,
+    /// The `${ …; }` being read began inside `"…"` (parser mode): a `"` right
+    /// after the `}` that closes its body ends the enclosing quotes, not a
+    /// word.
+    brace_in_quotes: bool,
     /// Subshells the parser is inside of (in parser mode this stands in for
     /// `paren_seen`).
     subshells: usize,
@@ -261,6 +265,7 @@ impl<'a> Lexer<'a> {
             parse: None,
             outer_heredocs: false,
             in_double_quotes: false,
+            brace_in_quotes: false,
             subshells: 0,
         }
     }

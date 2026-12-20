@@ -216,8 +216,10 @@ impl Lexer<'_> {
     /// double quotes, so a backslash before `"` in backticks stays.
     fn outside_quotes<T>(&mut self, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
         let saved = std::mem::replace(&mut self.in_double_quotes, false);
+        let saved_brace = std::mem::replace(&mut self.brace_in_quotes, saved);
         let result = read(self);
         self.in_double_quotes = saved;
+        self.brace_in_quotes = saved_brace;
         result
     }
 

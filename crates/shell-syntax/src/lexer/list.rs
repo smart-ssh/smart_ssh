@@ -611,7 +611,11 @@ impl Lexer<'_> {
         let saved_closer = self.closer.replace(closer);
         let saved_position = self.position;
         let saved_quotes = std::mem::replace(&mut self.in_double_quotes, false);
+        // Set by `outside_quotes` for a `${ …; }` that began inside `"…"`.
+        let saved_brace = self.brace_in_quotes;
+        self.brace_in_quotes = closer == Closer::Brace && saved_brace;
         let result = read(self);
+        self.brace_in_quotes = saved_brace;
         self.closer = saved_closer;
         self.position = saved_position;
         self.in_double_quotes = saved_quotes;
