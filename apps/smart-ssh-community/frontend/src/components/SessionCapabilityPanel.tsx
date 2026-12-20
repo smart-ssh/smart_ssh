@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Icon } from "./ui";
 
 interface SessionCapabilityPanelProps {
-  /** Which half of the session view the server cannot serve. */
+  /** Which half of the session view has no content (the server cannot serve it, or the profile turned the shell off). */
   kind: "noShell" | "noSftp";
   /** `noShell` only: the shell is off because the profile is set to "File
    * transfer only", not because the server refuses it. */
