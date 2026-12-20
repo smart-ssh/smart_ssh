@@ -106,7 +106,7 @@ describe("note history diff (Spec 0030)", () => {
     // "Zeile C neu" enthielte).
     // The <ins> starts with a screen-reader-only "Hinzugefügt: " label.
     expect(
-      screen.getByText((_, el) => el?.tagName === "INS" && el.textContent === "Hinzugefügt:  geändert"),
+      screen.getByText((_, el) => el?.tagName === "INS" && /^Hinzugefügt \(.*: 0\):  geändert$/.test(el.textContent ?? "")),
     ).toBeInTheDocument();
     expect(screen.queryByText("Zeile B", { selector: "del" })).toBeNull();
     expect(screen.queryByText("Zeile C neu")).toBeNull();

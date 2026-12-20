@@ -105,11 +105,12 @@ function countInvisible(text: string): number {
 }
 
 /** Hidden label of a row or part: its kind, then how many real invisible
- * characters it holds. The count comes before the content and is computed from
- * the characters, so content that spells out a box name cannot change it. */
+ * characters it holds, always including 0. The count comes before the content
+ * and is computed from the characters, so content that spells out a box name
+ * cannot change it, and a row without any is told apart from one with some. */
 function spokenLead(kind: string, text: string, t: TFn): string {
   const n = countInvisible(text);
-  return n > 0 ? `${kind} (${t("noteDiff.invisibleCount", { n })})` : kind;
+  return `${kind} (${t("noteDiff.invisibleCount", { n })})`;
 }
 
 type TFn = TFunction<"common">;
@@ -121,8 +122,9 @@ function invisibleLabel(ch: string): string {
 }
 
 /** One boxed escape. The visible text is hidden from assistive technology and
- * replaced by a spoken name that typed text cannot produce, so a real control
- * character never reads like the same escape text typed literally. A run of
+ * replaced by a spoken name. Typed text can spell that name, so the real count
+ * is spoken before the content (see `spokenLead`) and a real control character
+ * is told apart from the same escape text typed literally by it. A run of
  * the same character is one box with a count. */
 function InvisibleBox({
   label,

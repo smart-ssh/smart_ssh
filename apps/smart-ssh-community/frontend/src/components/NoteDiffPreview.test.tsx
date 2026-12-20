@@ -226,8 +226,25 @@ describe("NoteDiffPreview changed and moved lines (Spec 0019, Abschnitt 4)", () 
     const rows = container.querySelectorAll("div.flex");
     const del = rows[0].querySelector(".sr-only")!.textContent!;
     const ins = rows[1].querySelector(".sr-only")!.textContent!;
-    expect(del).toMatch(/\(.*1\)/);
-    expect(ins).not.toMatch(/\(.*\d\)/);
+    expect(del).toMatch(/\(.*: 1\)/);
+    expect(ins).toMatch(/\(.*: 0\)/);
+    // The full accessible text differs, not only the count.
+    const delFull = rows[0].textContent!.replace(/‹[^›]*›/g, "");
+    const insFull = rows[1].textContent!;
+    expect(delFull).toContain(": 1)");
+    expect(insFull).toContain(": 0)");
+    expect(insFull).toContain("Unsichtbares Zeichen U+200B");
+  });
+
+  it("always says the count for removed and added rows, including 0", () => {
+    const parts = renderPreview("keep\nhost: a", "keep\nhost: b").container;
+    const partLabels = Array.from(
+      parts.querySelectorAll("del .sr-only, ins .sr-only"),
+    ).map((e) => e.textContent!);
+    expect(partLabels.length).toBe(2);
+    for (const l of partLabels) expect(l).toMatch(/: 0\)/);
+    const rows = renderPreview("keep\ngone", "keep").container;
+    expect(rows.querySelector("div.flex")!.textContent).toMatch(/: 0\)/);
   });
 
   it("counts real invisible characters in an added part of a changed line", () => {
