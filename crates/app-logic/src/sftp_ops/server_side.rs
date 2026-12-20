@@ -2,7 +2,7 @@
 //! owner changes run on the server as one sudo command (`rm -rf`,
 //! `chmod -R`, `chown -R`), but only with tools that are known to walk the
 //! tree by open folder handles: GNU coreutils (`rm`, `chown`, `chmod`) and
-//! BSD/macOS (`rm`, `chown`). BusyBox and every unknown tool walk by path;
+//! BSD/macOS (`rm` only, see [`ServerSideOp::owner_step`] for chown). BusyBox and every unknown tool walk by path;
 //! there the command exits with [`EXIT_TOOLS_NOT_SAFE`] before touching
 //! anything and the caller continues with the checked per-step path.
 //!
@@ -29,8 +29,8 @@
 //! sudo with a fixed `PATH` (`/usr/sbin:/usr/bin:/sbin:/bin`), so the search
 //! path of the caller or of sudo never picks the binary. A BSD/macOS tool must
 //! also resolve into those base directories. A numeric owner is passed as
-//! `+N` (GNU) or checked with `id` (BSD/macOS), so a number is never read as
-//! a user name.
+//! `+N` (GNU); on BSD/macOS every chown with an owner takes the checked
+//! steps, so a number is never read as a user name.
 //!
 //! The command goes through the login shell of the account like every exec
 //! command; it is built for `/bin/sh -c` with [`shell_single_quote`], which
@@ -104,24 +104,16 @@ impl ServerSideOp {
 
     /// For chown: sets the owner operand `o` for the flavour `k` the probe
     /// found. GNU chown reads `+N` as an id, never as a name. BSD/macOS read
-    /// a number as a name first: a user named like the number is ruled out
-    /// by accepting only an `id -u -- N` that succeeds and prints exactly `N`
-    /// (any other answer, also none, exits with [`EXIT_TOOLS_NOT_SAFE`]). A
-    /// group has no such lookup that works everywhere, so a BSD/macOS chown
-    /// with a group is left to the checked steps.
+    /// a number as a name first, and no lookup on the shell side is bound to
+    /// the lookup `chown` does itself (a check could pass while `chown` still
+    /// reads the number as a name), so a BSD/macOS chown with an owner or a
+    /// group is left to the checked steps (exit with [`EXIT_TOOLS_NOT_SAFE`]).
     fn owner_step(self) -> Option<String> {
         let ServerSideOp::Chown { uid, gid } = self else {
             return None;
         };
         let gnu = format!("o={}", shell_single_quote(&owner_operand(uid, gid, "+")));
-        let bsd = match (uid, gid) {
-            (Some(u), None) => format!(
-                r#"[ "$(id -u -- {u} 2>/dev/null)" = {u} ] || exit 70; o={}"#,
-                shell_single_quote(&owner_operand(uid, gid, ""))
-            ),
-            _ => "exit 70".to_string(),
-        };
-        Some(format!(r#"case "$k" in gnu) {gnu};; *) {bsd};; esac"#))
+        Some(format!(r#"case "$k" in gnu) {gnu};; *) exit 70;; esac"#))
     }
 
     /// Shell test of the root `"$p"` and, for chmod/chown, the entry into
@@ -713,8 +705,9 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
         }
     }
 
-    /// GNU coreutils use the server path for all three; BSD/macOS for rm and
-    /// chown, but not for chmod (it follows a link in the last component).
+    /// GNU coreutils use the server path for all three; BSD/macOS only for rm
+    /// (chmod follows a link in the last component, chown reads a number as
+    /// a name).
     #[cfg(unix)]
     #[test]
     fn chmod_uses_the_server_path_only_with_gnu_coreutils() {
@@ -736,7 +729,7 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
             for op in ops() {
                 let line = bsd.line(op, path);
                 let (code, ran) = bsd.run("sh", &line, tree.path());
-                if matches!(op, ServerSideOp::Chmod { .. }) {
+                if !matches!(op, ServerSideOp::Delete) {
                     assert_eq!(code, Some(EXIT_TOOLS_NOT_SAFE), "{uname} {op:?}");
                     assert!(ran.iter().all(|l| !l.starts_with("ran ")));
                 } else {
@@ -843,6 +836,10 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
                 format!("#!/bin/sh\necho {name} >> '{}'\nexit 0\n", seen.display()),
             )
             .unwrap();
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
         }
         for op in ops() {
             let line = server_side_command(op, missing.to_str().unwrap(), "root", false)
@@ -882,9 +879,8 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
         }
     }
 
-    /// The owner reaches GNU `chown` as `+N` (an id, never a name); on BSD a
-    /// user named like the number rules the server path out, and a group
-    /// part is left to the checked steps.
+    /// The owner reaches GNU `chown` as `+N` (an id, never a name); on BSD/macOS
+    /// every owner is left to the checked steps.
     #[cfg(unix)]
     #[test]
     fn a_numeric_owner_is_never_read_as_a_name() {
@@ -902,7 +898,8 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
             assert_eq!(code, Some(0), "{op:?}");
             assert_eq!(ran[ran.len() - 2], expected, "{op:?}: {ran:?}");
         }
-        // BSD: `id` answers for a user named "1000" with another uid.
+        // BSD/macOS: every owner, with or without a group, takes the checked
+        // steps, whatever an `id` stand-in would answer.
         let bsd = FakeServer::new("illegal option", "FreeBSD");
         let id = bsd.dir.path().join("id");
         std::fs::write(&id, "#!/bin/sh\necho 5\n").unwrap();
@@ -910,23 +907,14 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&id, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let (code, ran) = bsd.run("sh", &bsd.line(chown(Some(1000), None), path), tree.path());
-        assert_eq!(code, Some(EXIT_TOOLS_NOT_SAFE));
-        assert!(ran.iter().all(|l| !l.starts_with("ran ")));
-        let (code, ran) = bsd.run("sh", &bsd.line(chown(Some(5), None), path), tree.path());
-        assert_eq!(code, Some(0), "{ran:?}");
-        assert_eq!(ran[ran.len() - 2], "5");
-        // `id` finds no such uid (fails, prints nothing): not accepted.
-        std::fs::write(&id, "#!/bin/sh\nexit 1\n").unwrap();
-        let (code, ran) = bsd.run("sh", &bsd.line(chown(Some(5), None), path), tree.path());
-        assert_eq!(code, Some(EXIT_TOOLS_NOT_SAFE), "{ran:?}");
-        assert!(ran.iter().all(|l| !l.starts_with("ran ")));
-        std::fs::write(&id, "#!/bin/sh\necho 5\n").unwrap();
-        let (code, _) = bsd.run("sh", &bsd.line(chown(Some(5), Some(6)), path), tree.path());
-        assert_eq!(
-            code,
-            Some(EXIT_TOOLS_NOT_SAFE),
-            "group left to the checked steps"
-        );
+        for op in [
+            chown(Some(5), None),
+            chown(Some(5), Some(6)),
+            chown(None, Some(6)),
+        ] {
+            let (code, ran) = bsd.run("sh", &bsd.line(op, path), tree.path());
+            assert_eq!(code, Some(EXIT_TOOLS_NOT_SAFE), "{op:?}: {ran:?}");
+            assert!(ran.iter().all(|l| !l.starts_with("ran ")), "{op:?}");
+        }
     }
 }

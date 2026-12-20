@@ -216,10 +216,8 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   `uname` ein BSD nennt **und** das aufgelöste Werkzeug in einem dieser
   Systemordner liegt; sonst nimmt der Befehl die Einzelschritte. Der Besitzer
   geht als Zahl an das Werkzeug (GNU mit `+`, damit sie nie als Name gelesen
-  wird). BSD/macOS liest eine Zahl zuerst als Namen: dort gilt der Befehl nur,
-  wenn `id -u -- <Zahl>` gelingt und genau diese Zahl ausgibt (ein Benutzer,
-  der wie die Zahl heißt, oder eine unbekannte Nummer nimmt die Einzelschritte),
-  und ein chown mit Gruppe nimmt dort immer die Einzelschritte. Das gespeicherte
+  wird). BSD/macOS liest eine Zahl zuerst als Namen: dort nimmt jedes chown
+  mit Besitzer oder Gruppe immer die Einzelschritte. Das gespeicherte
   Sudo-Passwort geht nur an die eigene Passwortabfrage von sudo (Spec 0018,
   Abschnitte 5 und 8; auch dieser Befehl gehört zu den Aufrufern des
   gespeicherten Passworts). Das Löschen einer einzelnen Datei läuft im

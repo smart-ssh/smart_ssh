@@ -12,8 +12,8 @@ The elevated recursive delete, mode and owner change run as one sudo command (Sp
 
 - The script sets its own `PATH` to `/usr/sbin:/usr/bin:/sbin:/bin`. The probes and the tool run in the same shell under the same sudo, so they see the same binaries. Cost: a tool installed elsewhere (for example a newer GNU build in `/usr/local/bin`) is not used and is not probed.
 - BSD/macOS is recognised by the tool: `uname` names a BSD **and** the resolved tool lives in one of those directories. Otherwise the command exits with 70 and the checked steps run.
-- A numeric owner is passed as `+N` to GNU chown. BSD/macOS accept the server-side run only when `id -u -- N` succeeds and prints exactly `N`; anything else (a user named like the number, an unknown uid, no answer) exits with 70.
-- **Scope reduction:** a BSD/macOS chown that changes a group always takes the checked steps. There is no lookup that tells a group named like the number from the id on every BSD, so the server-side run is not offered there. The result is the same; only the single-command speed-up is lost on those servers.
+- A numeric owner is passed as `+N` to GNU chown. A BSD/macOS chown with an owner or a group always exits with 70 and takes the checked steps.
+- **Scope reduction:** BSD/macOS reads a number as a name first. A shell-side check (`id -u -- N`) uses a different lookup than `chown` itself, so it can pass while `chown` still reads the number as a name (a check-to-use gap), and there is no lookup for a group that works on every BSD. The result is the same; only the single-command speed-up is lost on those servers.
 
 ## Consequences
 
