@@ -1552,6 +1552,110 @@ async fn test_a_relative_selected_path_without_the_canonical_extension() {
     }
 }
 
+/// Elevated, no canonical-path extension: a relative selection whose parent
+/// folder is replaced by a link right after the entry was looked at still
+/// ends as tree-changed, and nothing is removed or changed.
+#[tokio::test]
+async fn test_a_relative_selection_without_the_extension_stops_when_a_parent_was_replaced() {
+    let tree = || {
+        let sftp = TreeSftp::default()
+            .dir("/")
+            .dir("/h")
+            .dir("/h/u")
+            .dir("/h/u/d")
+            .file("/h/u/d/f")
+            .file("/h/u/g")
+            .dir("/keep")
+            .dir("/keep/u")
+            .file("/keep/u/g");
+        *sftp.home.lock().unwrap() = "/h/u".to_string();
+        sftp.real_path.store(false, Ordering::SeqCst);
+        sftp.elevated.store(true, Ordering::SeqCst);
+        let swapped = sftp.clone();
+        sftp.after_call.lock().unwrap().push((
+            "lstat",
+            Box::new(move || swapped.swap_for_link("/h", "/keep")),
+        ));
+        sftp
+    };
+    let p = Progress::default();
+    for path in ["./g", "g", "./d", "d"] {
+        let mut sftp = tree();
+        let err = delete_recursive(&mut sftp, path, &p).await.unwrap_err();
+        assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{path}: {err}");
+        let mut sftp2 = tree();
+        let err = chmod_recursive(&mut sftp2, path, 0o700, true, false, &p)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{path}: {err}");
+        let mut sftp3 = tree();
+        let err = chown_recursive(&mut sftp3, path, Some(0), None, true, &p)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{path}: {err}");
+        for s in [&sftp, &sftp2, &sftp3] {
+            assert!(
+                !s.log()
+                    .iter()
+                    .any(|c| c.starts_with("remove") || c.starts_with("set_")),
+                "{:?}",
+                s.log()
+            );
+        }
+    }
+}
+
+/// Elevated: a `..` part (relative or absolute, with or without the
+/// extension), a `.` part in an absolute path and an empty path end as
+/// tree-changed before any server call that changes something.
+#[tokio::test]
+async fn test_dot_dot_and_empty_selected_paths_are_refused_on_the_elevated_channel() {
+    let p = Progress::default();
+    for real_path in [true, false] {
+        for path in [
+            "..",
+            "../g",
+            "d/../g",
+            "./d/..",
+            "/h/u/../u/g",
+            "/h/u/d/..",
+            "/h/u/./g",
+            "",
+        ] {
+            let make = || {
+                let sftp = TreeSftp::default()
+                    .dir("/")
+                    .dir("/h")
+                    .dir("/h/u")
+                    .dir("/h/u/d")
+                    .file("/h/u/g");
+                *sftp.home.lock().unwrap() = "/h/u".to_string();
+                sftp.real_path.store(real_path, Ordering::SeqCst);
+                sftp.elevated.store(true, Ordering::SeqCst);
+                sftp
+            };
+            let mut sftp = make();
+            let err = delete_recursive(&mut sftp, path, &p).await.unwrap_err();
+            assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{path:?}: {err}");
+            let mut sftp = make();
+            let err = chmod_recursive(&mut sftp, path, 0o700, true, false, &p)
+                .await
+                .unwrap_err();
+            assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{path:?}: {err}");
+            let mut sftp = make();
+            let err = chown_recursive(&mut sftp, path, Some(0), None, true, &p)
+                .await
+                .unwrap_err();
+            assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{path:?}: {err}");
+            assert!(
+                !sftp.log().iter().any(|c| c.starts_with("remove")),
+                "{:?}",
+                sftp.log()
+            );
+        }
+    }
+}
+
 /// Elevated, canonical root known at the start: a canonical-path request
 /// that fails later in the run cannot be told from a replacement, so it is
 /// the tree-changed error, not a reason to ask `lstat` below the root only
