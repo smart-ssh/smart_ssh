@@ -129,7 +129,7 @@ bleibt bestätigungspflichtig.
   Zeilen. Screenreader
   lesen statt der Schreibweise einen Namen („Unsichtbares Zeichen U+200B"),
   entfernte und hinzugefügte Zeilen und Teile sind als solche benannt, und vor
-  dem Inhalt steht die Zahl der echten unsichtbaren Zeichen darin („Entfernt
+  dem Inhalt steht die Zahl der echten unsichtbaren Zeichen darin, auch 0 („Entfernt
   (Unsichtbare Zeichen: 1)"); sie hängt nicht vom Text ab, so klingt ein
   entferntes echtes Zeichen nie wie sein von Hand getippter Name. Derselbe Text, von
   Hand getippt, erscheint ohne Rahmen und wird als Text gelesen;
