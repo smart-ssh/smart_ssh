@@ -111,31 +111,6 @@ impl AppMcpBackend {
         )
         .await
     }
-
-    /// Spec 0028, Abschnitt 9a: native OS-Benachrichtigung für eine
-    /// wartende MCP-Bestätigung — aufdringlicher als der stille
-    /// Hintergrund-Tab-Indikator aus Spec 0017, absichtlich, da eine
-    /// externe Anfrage einen anderen Dringlichkeitsgrad hat als ein
-    /// Ergebnis aus dem eigenen, ohnehin aktiv verfolgten Chat. Rein
-    /// informativ/best-effort: schlägt das Zeigen fehl (z. B. Berechtigung
-    /// verweigert), wird das nur geloggt, nie ein Fehler an den MCP-Client
-    /// zurückgegeben — die eigentliche Aktion läuft unabhängig davon
-    /// normal weiter.
-    fn notify_pending_confirmation(app: &AppHandle, server_name: &str, client_name: Option<&str>) {
-        use tauri_plugin_notification::NotificationExt;
-
-        let requester = client_name.unwrap_or("Ein externes Tool (MCP)");
-        let body = format!("{requester} möchte eine Aktion auf '{server_name}' ausführen.");
-        if let Err(err) = app
-            .notification()
-            .builder()
-            .title("Smart SSH: Bestätigung erforderlich")
-            .body(body)
-            .show()
-        {
-            tracing::warn!(error = %err, "mcp notification could not be shown");
-        }
-    }
 }
 
 #[async_trait::async_trait]
@@ -172,16 +147,8 @@ impl McpBackend for AppMcpBackend {
             return Err(LookupError::UnknownServer);
         }
 
-        let state = self.state();
-        let server_name = state
-            .profile_store
-            .get_server(&server_id)
-            .await
-            .map(|s| s.name)
-            .unwrap_or_else(|_| server_id.0.to_string());
-
-        // Issue #68: gekürzter Name auch für Benachrichtigung und
-        // Bestätigungsdialog, nicht nur für Schlüssel und Tab.
+        // Issue #68: gekürzter Name auch für den Bestätigungsdialog und die
+        // Benachrichtigung, nicht nur für Schlüssel und Tab.
         let client_name = normalize_client_name(client_name.as_deref());
 
         let (session_id, session) =
@@ -203,6 +170,10 @@ impl McpBackend for AppMcpBackend {
                 }
             };
 
+        // Issue #2224: tell the tool call which opened session this is, so
+        // the extension hooks of this call all carry the same instance.
+        approved.session_acquired(mcp_server::McpSessionInstance::new(session_id.as_u128()));
+
         // Issue #881: the action runs as a task of the *session* scope, so
         // closing the session cancels it. Cancellation drops the future and
         // with it the registered confirmation (rejection, never execution);
@@ -217,19 +188,10 @@ impl McpBackend for AppMcpBackend {
             async move {
                 let state = app.state::<AppState>();
                 let app_emitter = TauriEventEmitter(app.clone());
-                // Issue #1845: the notice is sent by the propose path when
-                // a confirmation is really waiting, so an action refused up
-                // front (missing capability, filter block) never triggers it.
-                let notice_app = app.clone();
-                let capture = capture_with_pending_notice(
+                let capture = CaptureEmitter::new(
                     &app_emitter,
                     approved,
                     is_command.then(|| state.running_command_cancellations.clone()),
-                    server_name,
-                    client_name.clone(),
-                    move |server, client| {
-                        AppMcpBackend::notify_pending_confirmation(&notice_app, server, client);
-                    },
                 );
 
                 handle_mcp_action_proposed(
@@ -270,25 +232,6 @@ impl McpBackend for AppMcpBackend {
     }
 }
 
-/// Builds the per-call capture with the notice that the propose path fires
-/// when a confirmation is really waiting (issue #1845). Kept free of Tauri
-/// types so a test can prove the notice is attached and gets the server and
-/// client names.
-fn capture_with_pending_notice<'a>(
-    inner: &'a dyn EventEmitter,
-    approved: mcp_server::ApprovalSignal,
-    command_cancellations: Option<
-        Arc<app_logic::confirmation::ConfirmationRegistry<app_logic::state::ActionId, ()>>,
-    >,
-    server_name: String,
-    client_name: Option<String>,
-    notify: impl Fn(&str, Option<&str>) + Send + Sync + 'static,
-) -> CaptureEmitter<'a> {
-    CaptureEmitter::new(inner, approved, command_cancellations).with_pending_notice(Box::new(
-        move || notify(&server_name, client_name.as_deref()),
-    ))
-}
-
 /// Fängt genau die Events ein, die während **eines** `handle_action_proposed`
 /// -Aufrufs entstehen können, um daraus das `ActionOutcome` für die
 /// MCP-Antwort abzuleiten — und reicht dabei jedes Event unverändert an den
@@ -322,9 +265,6 @@ struct CaptureEmitter<'a> {
     /// Issue #1632: set for a shell command only — feeds the handle of the
     /// approved command (live output, cancel through the app's stop path).
     command: Option<CommandFeed>,
-    /// Shown when a confirmation is really waiting (issue #1845), see
-    /// `ApprovalObserver::confirmation_pending`.
-    pending_notice: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 struct CommandFeed {
@@ -375,13 +315,7 @@ impl<'a> CaptureEmitter<'a> {
             result: std::sync::Mutex::new(None),
             error: std::sync::Mutex::new(None),
             approved: std::sync::Mutex::new(Some(approved)),
-            pending_notice: None,
         }
-    }
-
-    fn with_pending_notice(mut self, notice: Box<dyn Fn() + Send + Sync>) -> Self {
-        self.pending_notice = Some(notice);
-        self
     }
 
     /// `session_closed`: die MCP-Sitzung wurde in der App geschlossen,
@@ -469,12 +403,6 @@ impl EventEmitter for CaptureEmitter<'_> {
 }
 
 impl ApprovalObserver for CaptureEmitter<'_> {
-    fn confirmation_pending(&self) {
-        if let Some(notice) = &self.pending_notice {
-            notice();
-        }
-    }
-
     fn action_approved(&self) {
         if let Some(signal) = lock_tolerating_poison(&self.approved).take() {
             // The receiver is gone after the tool call ended; nothing to do.
@@ -799,60 +727,6 @@ mod tests {
         assert_eq!(
             format_action_result(&result),
             "Notiz für Server web-01 aktualisiert."
-        );
-    }
-
-    /// Issue #2174: `confirmation_pending` reaches the closure given to
-    /// `with_pending_notice`, once per call; without one it does nothing.
-    #[test]
-    fn test_capture_emitter_forwards_confirmation_pending_to_the_notice() {
-        use app_logic::orchestration::ApprovalObserver;
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        let inner = TestEmitter::default();
-        let calls = Arc::new(AtomicUsize::new(0));
-        let counter = calls.clone();
-        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None)
-            .with_pending_notice(Box::new(move || {
-                counter.fetch_add(1, Ordering::SeqCst);
-            }));
-        assert_eq!(calls.load(Ordering::SeqCst), 0);
-        capture.confirmation_pending();
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        capture.confirmation_pending();
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
-
-        // No closure: nothing to call, and no panic.
-        let silent = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
-        silent.confirmation_pending();
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
-    }
-
-    /// Issue #2174: the helper the spawn path builds its capture with attaches
-    /// the notice, passing the server and client names on each pending event.
-    #[test]
-    fn test_capture_with_pending_notice_attaches_the_notice() {
-        use app_logic::orchestration::ApprovalObserver;
-
-        let inner = TestEmitter::default();
-        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let sink = seen.clone();
-        let capture = capture_with_pending_notice(
-            &inner,
-            mcp_server::ApprovalSignal::channel().0,
-            None,
-            "web-01".to_string(),
-            Some("client-x".to_string()),
-            move |server, client| {
-                sink.lock()
-                    .unwrap()
-                    .push((server.to_string(), client.map(str::to_string)));
-            },
-        );
-        capture.confirmation_pending();
-        assert_eq!(
-            *seen.lock().unwrap(),
-            vec![("web-01".to_string(), Some("client-x".to_string()))]
         );
     }
 

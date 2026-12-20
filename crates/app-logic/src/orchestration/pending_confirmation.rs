@@ -20,6 +20,7 @@ use tokio::sync::oneshot;
 
 use crate::confirmation::{ConfirmationRegistry, RegistrationGeneration};
 use crate::dto::ActionUserDecision;
+use crate::pending_request_notifier::PendingRequestGuard;
 use crate::session::Session;
 use crate::state::ActionId;
 use ssh_manager_core::sync::lock_tolerating_poison;
@@ -116,8 +117,13 @@ impl<'a> PendingConfirmation<'a> {
     pub(crate) async fn wait_for_decision(
         self,
         timeout: std::time::Duration,
+        notice: Option<PendingRequestGuard>,
     ) -> (ConfirmationWaitOutcome, ConfirmationCleanup<'a>) {
-        let Self { cleanup, receiver } = self;
+        let Self {
+            mut cleanup,
+            receiver,
+        } = self;
+        cleanup.registry.notice = notice;
         // A2.1: auch bei vergifteter Sperre setzen statt panicken.
         *lock_tolerating_poison(&cleanup.session.conn.pending_action) =
             Some(cleanup.registry.action_id);
@@ -205,6 +211,7 @@ impl<'a> RegisteredConfirmation<'a> {
                 registry,
                 action_id,
                 generation,
+                notice: None,
             },
             receiver,
         }
@@ -217,14 +224,20 @@ impl<'a> RegisteredConfirmation<'a> {
     pub(crate) async fn wait_for_decision(
         self,
         timeout: std::time::Duration,
+        notice: Option<PendingRequestGuard>,
     ) -> (ConfirmationWaitOutcome, RegistryCleanup<'a>) {
-        let Self { registry, receiver } = self;
+        let Self {
+            mut registry,
+            receiver,
+        } = self;
+        registry.notice = notice;
         let outcome = tokio::time::timeout(timeout, receiver).await;
         (outcome, registry)
     }
 }
 
-/// Räumt beim Fallen den Registry-Eintrag DIESER Registrierung ab. Die
+/// Räumt beim Fallen den Registry-Eintrag DIESER Registrierung ab und meldet
+/// (Issue #1709) das Ende der wartenden Anfrage. Die
 /// einzige Stelle, an der ein wartendes Bestätigen seinen Registry-Eintrag
 /// entfernt — genutzt von [`ConfirmationCleanup`] und
 /// [`RegisteredConfirmation`].
@@ -236,6 +249,10 @@ pub(crate) struct RegistryCleanup<'a> {
     /// Prüfung kostet nichts und macht den Guard unabhängig von dieser
     /// Zusage.
     generation: RegistrationGeneration,
+    /// Issue #1709: the request the user is being asked about. Declared
+    /// last, so it ends after the registry entry is gone and no registry
+    /// lock is held while the notifier runs.
+    notice: Option<PendingRequestGuard>,
 }
 
 impl Drop for RegistryCleanup<'_> {
@@ -273,7 +290,9 @@ mod task_cancellation_tests {
         scope.spawn("on-disconnect-suggestion", async move {
             let pending = RegisteredConfirmation::register(&task_registry, action_id);
             let _ = registered_tx.send(());
-            let _ = pending.wait_for_decision(Duration::from_secs(3600)).await;
+            let _ = pending
+                .wait_for_decision(Duration::from_secs(3600), None)
+                .await;
         });
         registered_rx.await.expect("task registered");
         assert!(registry.contains(&action_id));

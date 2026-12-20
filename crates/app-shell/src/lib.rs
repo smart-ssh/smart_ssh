@@ -43,6 +43,7 @@ mod mcp_backend;
 pub mod mcp_extension;
 mod mcp_settings;
 mod navigation_guard;
+mod pending_request_notifications;
 mod required_plugins;
 mod risk_second_opinion;
 /// Spec 0101, §2 Frage 2: gemessene Annahme über Tauris Async-Runtime (Secret-Speicher).
@@ -316,6 +317,7 @@ pub(crate) async fn open_and_assemble(
         pending_auth_prompts: Default::default(),
         connect_attempts: Default::default(),
         pending_action_confirmations: ConfirmationRegistry::new(),
+        pending_request_hub: Default::default(),
         running_command_cancellations: Arc::new(ConfirmationRegistry::new()),
         mcp: app_logic::state::McpState {
             plaintext_conversion_confirmed,
@@ -675,6 +677,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             );
 
             security_settings::migrate_in_setup(app.handle());
+            pending_request_notifications::install(app.handle());
             crate::elevated_sftp::install_idle_timer(app.handle());
 
             // Spec 0108: old whisper.cpp model files are obsolete.
@@ -732,7 +735,11 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
         // dialog, native drop, own edit copy). The drop paths come from the
         // window's native drag-and-drop event below, never from the webview.
         .manage(app_logic::local_path_grants::LocalPathGrants::new())
-        .on_window_event(commands::sftp::record_drag_drop)
+        .on_window_event(|window, event| {
+            commands::sftp::record_drag_drop(window, event);
+            #[cfg(not(target_os = "android"))]
+            pending_request_notifications::desktop::on_window_event(window, event);
+        })
         .manage(crate::speech_models::SpeechModels::default())
         .manage(crate::activities::Activities::default())
         .manage(crate::voice_input::VoiceRecorder::default())
@@ -1129,7 +1136,10 @@ pub(crate) fn register_unlocked_plugins(app: &tauri::AppHandle) {
             );
         }
     }
-    extension_plugins::register_pending(app); // Issue #894: after the core's own
+    // Issue #894: after the core's own.
+    extension_plugins::register_pending(app);
+    // Issue #1709: the state is managed and the notification plugin is there.
+    pending_request_notifications::install(app);
     tracing::info!(
         "registered the plugins that touch files, settings or the operating system after \
          unlocking (Spec 0101, A16)"

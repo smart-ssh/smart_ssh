@@ -162,6 +162,81 @@ event: message_stop\ndata: {{}}\n\n",
     );
 }
 
+/// Streams `text` as one answer of the fallback mode with the given
+/// `stop_reason` and returns the events.
+async fn fallback_events(text: &str, stop_reason: &str) -> Vec<AiEvent> {
+    let sse_body = format!(
+        "event: content_block_start\ndata: {{\"index\":0,\"content_block\":{{\"type\":\"text\",\"text\":\"\"}}}}\n\n\
+event: content_block_delta\ndata: {{\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":{}}}}}\n\n\
+event: content_block_stop\ndata: {{\"index\":0}}\n\n\
+event: message_delta\ndata: {{\"delta\":{{\"stop_reason\":\"{stop_reason}\"}}}}\n\n\
+event: message_stop\ndata: {{}}\n\n",
+        serde_json::json!(text)
+    );
+    let server = mock_server_with_sse_body(&sse_body).await;
+    let provider = AnthropicProvider::new(
+        server.uri(),
+        "claude-test",
+        "test-key",
+        false,
+        test_budget(),
+        None,
+    );
+    provider
+        .send(RedactedContext::for_tests(empty_context()))
+        .collect()
+        .await
+}
+
+#[tokio::test]
+async fn test_fallback_max_tokens_answer_cuts_unclosed_and_cut_off_marker() {
+    for (text, expected) in [
+        ("Sure.<!--ACTION-->{\"act", "Sure."),
+        ("Sure.<!--ACTI", "Sure."),
+        ("a <!-- note", "a <!-- note"),
+        (
+            "Hi <!--ACTION-->not json<!--/ACTION-->",
+            "Hi <!--ACTION-->not json<!--/ACTION-->",
+        ),
+    ] {
+        assert_eq!(
+            fallback_events(text, "max_tokens").await,
+            vec![
+                AiEvent::TextDelta(expected.to_string()),
+                AiEvent::TextTruncated
+            ],
+            "{text}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_fallback_max_tokens_closed_valid_block_is_not_proposed() {
+    let text = "Sure.<!--ACTION-->{\"action\": \"suggest_command\", \"parameters\": {\"command\": \"ls\"}}<!--/ACTION-->";
+    assert_eq!(
+        fallback_events(text, "max_tokens").await,
+        vec![AiEvent::Error(AiError::ResponseTruncated)]
+    );
+}
+
+#[tokio::test]
+async fn test_fallback_normal_finish_keeps_unclosed_block_as_text() {
+    let text = "Sure.<!--ACTION-->{\"act";
+    assert_eq!(
+        fallback_events(text, "end_turn").await,
+        vec![AiEvent::TextDelta(text.to_string()), AiEvent::Done]
+    );
+}
+
+#[tokio::test]
+async fn test_fallback_refusal_keeps_unclosed_block_as_text() {
+    let text = "Sure.<!--ACTION-->{\"act";
+    assert_eq!(
+        fallback_events(text, "refusal").await,
+        vec![AiEvent::TextDelta(text.to_string()), AiEvent::Refused]
+    );
+}
+
 #[tokio::test]
 async fn test_authentication_failure_maps_401_to_ai_error() {
     let server = MockServer::start().await;

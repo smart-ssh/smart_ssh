@@ -15,6 +15,7 @@ use ssh_manager_core::shared::ServerId;
 
 use crate::backup_store::ServerRow;
 use crate::error::{PersistenceError, PersistenceResult};
+use crate::group_cleanup::{self, delete_rows_of_targets};
 use crate::mapping::{
     auth_method_from_json, auth_method_to_json, parse_timestamp, parse_uuid,
     post_ingest_policy_from_text, post_ingest_policy_to_text,
@@ -444,6 +445,12 @@ impl SqliteProfileStore {
         crate::SqliteCredentialStore::new(self.pool.clone(), handle, self.data_changes.clone())
     }
 
+    /// Runs one statement on the pool, to plant a trigger or a fault.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn execute_for_tests(&self, sql: &'static str) -> Result<(), sqlx::Error> {
+        sqlx::query(sql).execute(&self.pool).await.map(|_| ())
+    }
+
     /// Spec 0101, A10: der festgehaltene Zustand des Secret-Umzugs —
     /// `(state, pending_refs)` aus `secret_migration_state`.
     ///
@@ -694,7 +701,7 @@ fn server_to_row(server: &Server) -> ProfileResult<ServerRow> {
     })
 }
 
-fn backend_err(e: sqlx::Error) -> ProfileError {
+pub(crate) fn backend_err(e: sqlx::Error) -> ProfileError {
     ProfileError::Store {
         kind: crate::error_kind::classify(&e),
         message: e.to_string(),
@@ -838,20 +845,22 @@ impl ProfileStore for SqliteProfileStore {
     }
 
     async fn delete_group(&self, id: &GroupId) -> ProfileResult<()> {
-        // `ON DELETE CASCADE` (Kind-Gruppen) und `ON DELETE SET NULL`
-        // (Server.group_id) übernimmt SQLite selbst, s. Migration.
+        // SQLite cascades child groups (servers in them move to the root);
+        // note revisions (text ids) go in the same transaction (issue #2080),
+        // rolled back if the group is missing.
+        let mut tx = self.pool.begin().await.map_err(backend_err)?;
+        group_cleanup::delete_note_revisions(&mut tx, id).await?;
         let result = sqlx::query("DELETE FROM groups WHERE id = ?")
             .bind(id.0.to_string())
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await
             .map_err(backend_err)?;
-
         if result.rows_affected() == 0 {
             return Err(ProfileError::GroupNotFound(*id));
         }
-        // Child groups cascade; servers of the group move to the root.
+        tx.commit().await.map_err(backend_err)?;
         self.data_changes
-            .notify_many(&[DataKind::Groups, DataKind::Servers]);
+            .notify_many(&[DataKind::Groups, DataKind::Servers, DataKind::Notes]);
         Ok(())
     }
 
@@ -955,8 +964,25 @@ impl ProfileStore for SqliteProfileStore {
         // Exactly this server's scope: global and tag rules never match. The
         // match is on the parsed id, as in the filter engine and backup
         // validation, so a row that spells the id differently goes too.
-        delete_rows_of_server(&mut tx, "filter_rules", "scope_value", "scope_type", id).await?;
-        delete_rows_of_server(&mut tx, "note_revisions", "target_id", "target_type", id).await?;
+        let ids = [id.0];
+        delete_rows_of_targets(
+            &mut tx,
+            "filter_rules",
+            "scope_value",
+            "scope_type",
+            "server",
+            &ids,
+        )
+        .await?;
+        delete_rows_of_targets(
+            &mut tx,
+            "note_revisions",
+            "target_id",
+            "target_type",
+            "server",
+            &ids,
+        )
+        .await?;
         tx.commit().await.map_err(backend_err)?;
 
         self.data_changes.notify_many(&[
@@ -1109,7 +1135,7 @@ fn row_to_note_revision(
 
 /// A server scope is stored in the canonical hyphenated lowercase form (one
 /// spelling for all rules; deleting a server matches on the parsed id instead,
-/// `delete_rows_of_server`). Anything else is kept as given.
+/// `group_cleanup::delete_rows_of_targets`). Anything else is kept as given.
 pub(crate) fn canonical_scope_value(scope_type: &str, scope_value: Option<&str>) -> Option<String> {
     if scope_type == "server" {
         if let Some(id) = scope_value.and_then(|v| uuid::Uuid::parse_str(v).ok()) {
@@ -1117,37 +1143,6 @@ pub(crate) fn canonical_scope_value(scope_type: &str, scope_value: Option<&str>)
         }
     }
     scope_value.map(str::to_string)
-}
-
-/// Deletes the rows of `table` whose `kind_col` is `'server'` and whose
-/// `id_col` parses to `server`'s id (any spelling `Uuid::parse_str` accepts).
-/// Table and column names are constants of this file, never input.
-async fn delete_rows_of_server(
-    tx: &mut sqlx::SqliteConnection,
-    table: &'static str,
-    id_col: &'static str,
-    kind_col: &'static str,
-    server: &ServerId,
-) -> ProfileResult<()> {
-    let spellings: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT DISTINCT {id_col} FROM {table} WHERE {kind_col} = 'server' AND {id_col} IS NOT NULL"
-    )))
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(backend_err)?;
-    for spelling in spellings
-        .into_iter()
-        .filter(|raw| uuid::Uuid::parse_str(raw).ok() == Some(server.0))
-    {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "DELETE FROM {table} WHERE {kind_col} = 'server' AND {id_col} = ?"
-        )))
-        .bind(spelling)
-        .execute(&mut *tx)
-        .await
-        .map_err(backend_err)?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

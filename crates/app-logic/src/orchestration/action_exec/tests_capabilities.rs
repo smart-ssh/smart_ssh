@@ -17,6 +17,7 @@ fn capabilities(exec: bool, sftp: bool) -> SessionCapabilities {
         exec,
         sftp,
         sftp_via_exec: false,
+        file_transfer_only: false,
     }
 }
 
@@ -261,6 +262,8 @@ async fn test_write_without_exec_does_not_try_sudo_after_permission_denied() {
     );
     let text = error.1.to_string();
     assert!(!text.contains("kein Sudo-Passwort"), "{text}");
+    // The server's own error text stays in the message.
+    assert!(text.contains("keine Schreibrechte"), "{text}");
     assert!(text.contains("Befehlsausführung"), "{text}");
     assert_eq!(
         sftp.file_content("/etc/nginx/nginx.conf"),
@@ -268,25 +271,64 @@ async fn test_write_without_exec_does_not_try_sudo_after_permission_denied() {
     );
 }
 
-/// Counts `confirmation_pending` calls and wakes a waiter on the first one.
-#[derive(Default)]
-struct PendingNotices {
-    count: std::sync::atomic::AtomicUsize,
-    first: tokio::sync::Notify,
+/// The other direction of the escalation: a refused file action makes an
+/// allow-rule command of the same reply wait for a confirmation. The
+/// responder denies the command, so no window of time is involved: without
+/// the escalation the command runs unconfirmed, the responder's `resolve()`
+/// finds no pending confirmation and panics; the 10 s bound only guards
+/// against a hang.
+#[tokio::test]
+async fn test_refused_file_action_escalates_a_later_allow_rule_command() {
+    let session =
+        test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+    session.set_capabilities_for_tests(capabilities(true, false));
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let flag = test_fresh_rejection_flag();
+    handle_action_proposed(
+        &session,
+        Uuid::new_v4(),
+        AiAction::ReadRemoteFile {
+            path: "/etc/hostname".to_string(),
+        },
+        &emitter,
+        &NoApprovalObserver,
+        empty_store(),
+        &confirmations,
+        ActionOrigin::Internal,
+        flag,
+    )
+    .await;
+    assert!(flag.load(std::sync::atomic::Ordering::SeqCst));
+    let command_turn = handle_action_proposed(
+        &session,
+        Uuid::new_v4(),
+        command(),
+        &emitter,
+        &NoApprovalObserver,
+        empty_store(),
+        &confirmations,
+        ActionOrigin::Internal,
+        flag,
+    );
+    let responder =
+        respond_to_first_proposed_action(&emitter, &confirmations, ActionUserDecision::Deny);
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(command_turn, responder)
+    })
+    .await
+    .expect("the command must ask for a confirmation");
+    let events = emitter.events.lock().unwrap().clone();
+    assert!(
+        !events.iter().any(|(n, _)| n == "chat-action-result"),
+        "{events:?}"
+    );
 }
 
-impl ApprovalObserver for PendingNotices {
-    fn action_approved(&self) {}
-
-    fn confirmation_pending(&self) {
-        self.count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.first.notify_one();
-    }
-}
-
-/// Runs the proposal on a session that would otherwise ask for a
-/// confirmation (no rules) and returns how often the observer was told one
-/// is pending. A proposal that really waits is stopped once it has said so.
+/// Runs the proposal (MCP origin) on a session that would otherwise ask for a
+/// confirmation (no rules) and returns how many pending requests were
+/// reported to the notifier. A proposal that really waits is stopped once it
+/// has reported.
 async fn pending_notices(action: AiAction, caps: SessionCapabilities) -> usize {
     let session = test_session(vec![AiEvent::Done], MockSshTransport::default());
     pending_notices_on(session, action, caps).await
@@ -297,36 +339,75 @@ async fn pending_notices_on(
     action: AiAction,
     caps: SessionCapabilities,
 ) -> usize {
+    use crate::pending_request_notifier::RequestSource;
+    let pending = pending_requests_on(
+        session,
+        action,
+        caps,
+        ActionOrigin::Mcp {
+            client_name: Some("agent".to_string()),
+        },
+    )
+    .await;
+    assert!(pending.iter().all(|r| matches!(
+        &r.source,
+        RequestSource::Mcp { client_name: Some(n) } if n == "agent"
+    )));
+    pending.len()
+}
+
+/// Like [`pending_notices_on`] for any origin; returns what was reported.
+async fn pending_requests_on(
+    session: Session,
+    action: AiAction,
+    caps: SessionCapabilities,
+    origin: ActionOrigin,
+) -> Vec<crate::pending_request_notifier::PendingRequest> {
+    use crate::pending_request_notifier::{
+        PendingRequestNotifier, PendingRequestReporting, RecordingPendingRequestNotifier,
+    };
+    let recorder = std::sync::Arc::new(RecordingPendingRequestNotifier::default());
+    let notifier: std::sync::Arc<dyn PendingRequestNotifier> = recorder.clone();
+    let session = session.with_pending_request_reporting(Some(PendingRequestReporting::new(
+        notifier,
+        "web-01".to_string(),
+    )));
     session.set_capabilities_for_tests(caps);
     let emitter = TestEmitter::default();
     let confirmations = ConfirmationRegistry::new();
-    let notices = PendingNotices::default();
     let proposal = handle_action_proposed(
         &session,
         Uuid::new_v4(),
         action,
         &emitter,
-        &notices,
+        &NoApprovalObserver,
         empty_store(),
         &confirmations,
-        ActionOrigin::Internal,
+        origin,
         test_fresh_rejection_flag(),
     );
+    tokio::pin!(proposal);
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        tokio::select! {
-            _ = proposal => {}
-            () = notices.first.notified() => {}
+        loop {
+            tokio::select! {
+                _ = &mut proposal => break,
+                () = tokio::task::yield_now() => {
+                    if !recorder.pending().is_empty() {
+                        break;
+                    }
+                }
+            }
         }
     })
     .await
-    .expect("the proposal neither ended nor announced a pending confirmation");
-    notices.count.load(std::sync::atomic::Ordering::SeqCst)
+    .expect("the proposal neither ended nor reported a pending request");
+    recorder.pending()
 }
 
 /// Issue #1845: an action refused for a missing capability never waits for a
-/// confirmation, so nobody is told one is pending.
+/// confirmation, so no pending request is reported.
 #[tokio::test]
-async fn test_refused_command_does_not_announce_a_pending_confirmation() {
+async fn test_refused_command_does_not_report_a_pending_request() {
     assert_eq!(
         pending_notices(command(), capabilities(false, true)).await,
         0
@@ -334,7 +415,7 @@ async fn test_refused_command_does_not_announce_a_pending_confirmation() {
 }
 
 #[tokio::test]
-async fn test_refused_file_action_does_not_announce_a_pending_confirmation() {
+async fn test_refused_file_action_does_not_report_a_pending_request() {
     let read = AiAction::ReadRemoteFile {
         path: "/etc/hostname".to_string(),
     };
@@ -342,7 +423,7 @@ async fn test_refused_file_action_does_not_announce_a_pending_confirmation() {
 }
 
 #[tokio::test]
-async fn test_supported_action_announces_its_pending_confirmation_once() {
+async fn test_supported_action_reports_its_pending_request_once() {
     assert_eq!(
         pending_notices(command(), capabilities(true, true)).await,
         1
@@ -362,9 +443,9 @@ impl ssh_manager_core::ai::AiProvider for HangingProvider {
 
 /// Issue #1845: the notice must not wait for the second opinion. With a
 /// provider that hangs, the proposal never reaches the wait for the user, yet
-/// the pending confirmation has already been announced.
+/// the pending request has already been reported.
 #[tokio::test]
-async fn test_pending_confirmation_is_announced_while_the_second_opinion_hangs() {
+async fn test_pending_request_is_reported_while_the_second_opinion_hangs() {
     let mut session = test_session(vec![AiEvent::Done], MockSshTransport::default());
     session.set_risk_second_opinion_provider_for_tests(Some(Box::new(HangingProvider)));
     session.set_risk_second_opinion_budget_for_tests(Some(std::sync::Arc::new(
@@ -390,9 +471,11 @@ impl ssh_manager_core::ai::AiProvider for VerdictProvider {
     }
 }
 
-/// An auto-executable command on a session whose second opinion answers
-/// `verdict`; returns how often the observer was told a confirmation waits.
-async fn pending_notices_after_second_opinion(verdict: &'static str) -> usize {
+/// An auto-executable command (chat origin) on a session whose second opinion
+/// answers `verdict`; returns the pending requests reported to the notifier.
+async fn pending_requests_after_second_opinion(
+    verdict: &'static str,
+) -> Vec<crate::pending_request_notifier::PendingRequest> {
     let mut session = test_session(
         vec![AiEvent::Done],
         MockSshTransport::default().with_response("ls -la", output("ok")),
@@ -405,28 +488,41 @@ async fn pending_notices_after_second_opinion(verdict: &'static str) -> usize {
     let action = AiAction::SuggestCommand {
         command: "ls -la".to_string(),
     };
-    pending_notices_on(session, action, capabilities(true, true)).await
+    pending_requests_on(
+        session,
+        action,
+        capabilities(true, true),
+        ActionOrigin::Internal,
+    )
+    .await
 }
 
 /// Issue #2174: an auto-execution that the second opinion raises to Red turns
-/// into a confirmation, and exactly that moment announces it as pending.
+/// into a confirmation, and exactly that moment reports one pending request of
+/// the escalation kind.
 #[tokio::test]
 async fn test_second_opinion_escalation_announces_the_pending_confirmation_once() {
-    assert_eq!(
-        Box::pin(pending_notices_after_second_opinion(
-            "red: reads credentials"
-        ))
-        .await,
-        1
+    use crate::pending_request_notifier::{PendingRequestKind, RequestSource};
+    let pending = Box::pin(pending_requests_after_second_opinion(
+        "red: reads credentials",
+    ))
+    .await;
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert!(
+        matches!(pending[0].kind, PendingRequestKind::Escalation(_)),
+        "{pending:?}"
     );
+    assert!(matches!(pending[0].source, RequestSource::AiChat));
 }
 
-/// Counterpart: without an escalation the command runs and nobody is told a
-/// confirmation is pending.
+/// Counterpart: a second opinion that only raises to yellow does not escalate
+/// (Spec 0092, T13), the command runs and nobody is told a confirmation is
+/// pending.
 #[tokio::test]
-async fn test_auto_execution_without_escalation_announces_no_pending_confirmation() {
-    assert_eq!(
-        Box::pin(pending_notices_after_second_opinion("VERDICT: none\nfine")).await,
-        0
-    );
+async fn test_yellow_second_opinion_announces_no_pending_confirmation() {
+    let pending = Box::pin(pending_requests_after_second_opinion(
+        "yellow: may list internal paths",
+    ))
+    .await;
+    assert!(pending.is_empty(), "{pending:?}");
 }
