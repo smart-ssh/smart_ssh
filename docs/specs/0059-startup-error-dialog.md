@@ -17,8 +17,9 @@ weiter.
   der Dialog ersetzt das Log nicht. Auch ein Panic wird mit seiner Ursache
   geloggt. Ausnahme: Solange das Datenverzeichnis nicht aufgelöst ist (es
   wurde abgelehnt oder ist unbrauchbar), gibt es noch kein Log; dann steht
-  der Fehler vor dem Dialog als eine Zeile auf stderr (Pfad bereinigt wie im
-  Dialog, keine Geheimnisse).
+  der Fehler vor dem Dialog als eine Zeile auf stderr, auf Englisch, mit Pfad,
+  Quelle (`--data-dir`, `SMART_SSH_DATA_DIR` oder Zeigerdatei mit ihrem Pfad)
+  und Grund, alle bereinigt wie im Dialog (keine Geheimnisse).
 - **Sprache.** Titel und Text folgen der Sprache der Systemumgebung, mit
   Deutsch als Vorgabe (Spec 0071, A11a/A11b). Die englischen Fassungen sagen
   dasselbe wie die deutschen. Die Ursache beim abgelehnten Datenverzeichnis

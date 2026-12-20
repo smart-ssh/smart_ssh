@@ -242,7 +242,10 @@ and before server notes are returned to an MCP client
 The redactor recognises a **finite list of known secret formats**:
 
 - private key blocks (`-----BEGIN … PRIVATE KEY-----`);
-- `password=`, `token=`, `api_key=`-style assignments;
+- `password=`, `token=`, `api_key=`-style assignments, also for longer key
+  names (`SECRET_KEY=`, `db_password=`, `"apiKey":`) and with the whole
+  value of a multi-word passphrase or YAML block scalar
+  ([Spec 0095](docs/specs/0095-redactor-command-line-passwords-and-tokens.md));
 - well-known token formats: AWS, GitHub, GitLab, Slack, Stripe, Google, npm,
   Anthropic, OpenAI, OpenRouter, Hugging Face, Twilio, SendGrid, JWTs,
   Azure `AccountKey=`;
@@ -260,6 +263,13 @@ The redactor recognises a **finite list of known secret formats**:
   ([Spec 0095](docs/specs/0095-redactor-command-line-passwords-and-tokens.md),
   [ADR 0087](docs/adr/0087-command-line-password-redaction-boundaries.md));
 - the stored sudo password of the current server, if one exists.
+
+Limits that stay for key names: a name without a credential keyword and
+without a secret stem in front of `key` (`credential_blob`) is not masked; for
+names that only the newer rules know (a keyword with a suffix, `…_KEY` stems)
+only a value on the line of the key is masked; in the live view a block scalar
+longer than the hold limit ends the live display of that stream
+([Spec 0095](docs/specs/0095-redactor-command-line-passwords-and-tokens.md) §5).
 
 New patterns were added in
 [Spec 0068](docs/specs/0068-security-hardening-prelaunch.md),
@@ -682,6 +692,36 @@ meant for the earlier question touch the later one; an answer with an unknown
 key is ignored. A provider can still phrase a question misleadingly;
 what the answer unlocks inside the provider is the provider's responsibility.
 
+### Notifications for waiting requests
+
+When the window is in the background and something waits for the user, the
+app shows an operating-system notification and asks for attention. The text
+carries only the kind of request, the server name and, for MCP, the client
+name — never a command, path, file content, note, question or prompt text, so
+nothing sensitive reaches the notification centre or its history. The text is
+built from fixed per-language templates plus those two names only. Names are
+untrusted (the MCP client chooses its own) and cleaned with an allow-list:
+only letters and digits of any script, the plain space and a few ASCII marks
+(`-_.:@#+,/`) stay, so no quotation mark, bracket, combining mark, control,
+invisible, bidi or noncharacter survives; letters that merely look like a quote
+or bracket can still pass, so the client name is always the last thing of the
+text (no closing quote or app text after it) and cannot imitate the end of its
+own quote (ADR 0177); the length is capped, and on Linux, where the notification service renders markup,
+`&`, `<` and `>` are escaped. A notification has no actions: it cannot approve,
+deny or answer anything. Today it is only shown: a delivered notification stays
+in the notification centre after the request is over, and a click is not yet
+routed to the app (when it is, it can only focus the window and show the
+request's tab). The text is never logged (Spec 0094). A notification that
+cannot be shown changes nothing about the request it observes: the reports are
+made by observers that run without registry locks and behind `catch_unwind`.
+Android shows no notification for waiting requests. Residual exposure: the
+existence of a request, its kind and the server name are visible (also in the
+notification history) on a locked screen; the user can switch notifications
+off in the settings. Also accepted: an MCP client name (cleaned, runs of
+spaces collapsed, always last) can still read like a short sentence of its
+own, since `.`, `,` and `:` stay; it cannot continue or close text of the app,
+and a notification can never approve anything.
+
 ---
 
 ## 6. Known residual risks
@@ -897,3 +937,8 @@ Risks we know about and accept, with the reason.
   client that connects meanwhile, and nothing warns about it. The full fix,
   an endpoint protected by the operating system (Unix socket or named pipe,
   reached through a stdio bridge), is planned for a later version.
+  The listener bounds connections (64) before it checks the token and
+  closes a connection after a 401, but a local process without the token
+  can still keep the slots occupied by reconnecting, so legitimate clients
+  may be refused. The token and the loopback bind protect command
+  execution, not availability.

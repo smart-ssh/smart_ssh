@@ -20,6 +20,7 @@ vi.mock("../api/events", () => ({
   onConnectionStatusChanged: vi.fn(() => Promise.resolve(() => {})),
   onMcpActionTabRequested: vi.fn(() => Promise.resolve(() => {})),
   onChatSessionChanged: vi.fn(() => Promise.resolve(() => {})),
+  onPendingRequestActivated: vi.fn(() => Promise.resolve(() => {})),
 }));
 
 function summary(status: string, hasPendingAction: boolean) {

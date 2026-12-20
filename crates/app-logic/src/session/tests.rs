@@ -78,7 +78,7 @@ impl SshTransport for UnusedTransport {
     }
 }
 
-fn dummy_session(server_id: ServerId) -> Session {
+pub(super) fn dummy_session(server_id: ServerId) -> Session {
     Session::new(SessionParts {
         transport: SessionTransport::new(Box::new(UnusedTransport)),
         server_id,
@@ -882,6 +882,7 @@ async fn test_ext_rebuild_redactors_for_open_sessions_touches_open_servers_only(
         pending_auth_prompts: Default::default(),
         connect_attempts: Default::default(),
         pending_action_confirmations: ConfirmationRegistry::new(),
+        pending_request_hub: Default::default(),
         running_command_cancellations: Arc::new(ConfirmationRegistry::new()),
         mcp: crate::state::McpState::default(),
         rate_limit_registry: ai_providers::RateLimitRegistry::new(),
@@ -1879,4 +1880,20 @@ mod reconnect_reopens_sftp {
     async fn test_reconnect_clears_sftp_flags_when_the_open_hangs() {
         assert_reconnect_loses_sftp(true).await;
     }
+}
+
+/// Issue #2247: a failure with fenced server text still marks the session as
+/// having read untrusted content; a plain failure does not.
+#[test]
+fn test_history_contains_untrusted_content_for_action_error() {
+    let msg = |text: &str| {
+        vec![ChatMessage {
+            role: Role::ActionResult,
+            content: MessageContent::ActionError(text.to_string()),
+        }]
+    };
+    assert!(history_contains_untrusted_content(&msg(
+        "failed:\n<stderr>\n<source>/a</source>\ndenied\n</stderr>"
+    )));
+    assert!(!history_contains_untrusted_content(&msg("failed")));
 }

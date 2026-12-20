@@ -163,18 +163,24 @@ describe("check-threat-model-note", () => {
     fs.mkdirSync(path.join(scriptTree, ".github"));
     fs.copyFileSync(script, path.join(scriptTree, "scripts/check-threat-model-note.mjs"));
     fs.copyFileSync(path.join(root, ".github/security-paths.txt"), path.join(scriptTree, ".github/security-paths.txt"));
-    const stepScript = step.replace("node scripts/check-threat-model-note.mjs", `node "${scriptTree}/scripts/check-threat-model-note.mjs"`);
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-wf-"));
+    // The workflow's `base/` checkout (untracked, so git ignores it for the diff).
+    fs.cpSync(scriptTree, path.join(repo, "base"), { recursive: true });
     const git = (...a: string[]) => {
       const r = spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
       expect(r.status, a.join(" ")).toBe(0);
     };
     const wfRun = (body: string) =>
-      spawnSync("bash", ["-eo", "pipefail", "-c", stepScript], {
+      spawnSync("bash", ["-eo", "pipefail", "-c", step], {
         cwd: repo,
         encoding: "utf8",
         env: { ...process.env, PR_BODY: body, BASE_REF: "main", RUNNER_TEMP: fs.mkdtempSync(path.join(os.tmpdir(), "tmn-rt-")) },
       });
+    // PR-side copies that would wave everything through: the step must not run them.
+    fs.mkdirSync(path.join(repo, "scripts"));
+    fs.mkdirSync(path.join(repo, ".github"));
+    fs.writeFileSync(path.join(repo, "scripts/check-threat-model-note.mjs"), "process.exit(0);\n");
+    fs.writeFileSync(path.join(repo, ".github/security-paths.txt"), "# emptied\n");
     git("init", "-q");
     git("config", "user.email", "t@example.com");
     git("config", "user.name", "t");
@@ -247,6 +253,24 @@ describe("check-threat-model-note", () => {
       expect(wfRun("x").status, `${kind} at the document's path`).toBe(1);
     }
   }, 60_000);
+  // On macOS the temp dir is reached through the /var -> /private/var symlink:
+  // node resolves import.meta.url but not argv[1], so main() used to be skipped.
+  it.skipIf(process.platform === "win32")("CLI: runs the check when started through a symlinked directory", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-link-"));
+    const real = path.join(dir, "real");
+    fs.mkdirSync(path.join(real, "scripts"), { recursive: true });
+    fs.mkdirSync(path.join(real, ".github"));
+    fs.copyFileSync(script, path.join(real, "scripts/check-threat-model-note.mjs"));
+    fs.copyFileSync(path.resolve(path.dirname(script), "../.github/security-paths.txt"), path.join(real, ".github/security-paths.txt"));
+    fs.symlinkSync(real, path.join(dir, "link"));
+    const files = path.join(dir, "files");
+    const body = path.join(dir, "body");
+    fs.writeFileSync(files, `${SEC}\0`);
+    fs.writeFileSync(body, "x");
+    const r = spawnSync("node", [path.join(dir, "link/scripts/check-threat-model-note.mjs"), "--changed-files", files, "--body-file", body], { encoding: "utf8" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(SEC);
+  });
   it("CLI reads NUL-separated file lists", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-"));
     const files = path.join(dir, "files");
@@ -271,5 +295,126 @@ describe("check-threat-model-note", () => {
         (fs.existsSync(dir) && fs.readdirSync(dir).some((f) => path.join(dir, f).startsWith(path.join(root, p))));
       expect(exists, p).toBe(true);
     }
+  });
+});
+
+describe("check-threat-model-note: rules come from the checked-out script's tree", () => {
+  it("a PR that drops a prefix is still judged by the base copy of the path list", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-"));
+    try {
+      const repo = path.resolve(__dirname, "../../../..");
+      for (const [src, dst] of [
+        ["scripts/check-threat-model-note.mjs", "base/scripts/check-threat-model-note.mjs"],
+        [".github/security-paths.txt", "base/.github/security-paths.txt"],
+        [".github/security-paths.txt", "pr/.github/security-paths.txt"],
+      ]) {
+        fs.mkdirSync(path.dirname(path.join(root, dst)), { recursive: true });
+        fs.copyFileSync(path.join(repo, src), path.join(root, dst));
+      }
+      // The PR head drops every prefix; the workflow runs base/scripts/…, which reads base/.github/….
+      fs.writeFileSync(path.join(root, "pr/.github/security-paths.txt"), "# emptied\n");
+      fs.writeFileSync(path.join(root, "changed.txt"), "crates/core/src/filter/engine.rs\0.github/security-paths.txt\0");
+      fs.writeFileSync(path.join(root, "body.txt"), "no note");
+      const r = spawnSync(
+        process.execPath,
+        [path.join(root, "base/scripts/check-threat-model-note.mjs"), "--changed-files", path.join(root, "changed.txt"), "--body-file", path.join(root, "body.txt")],
+        { encoding: "utf8" },
+      );
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("crates/core/src/filter/engine.rs");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it.skipIf(process.platform === "win32")("workflow step fails closed on an old base script and on symlinks in base/", () => {
+    const wf = fs.readFileSync(path.resolve(__dirname, "../../../../.github/workflows/threat-model-note.yml"), "utf8");
+    const step = wf.split("name: Check THREAT-MODEL.md note\n").pop()!.split("run: |\n").pop()!.replace(/^ {10}/gm, "");
+    const root = path.resolve(__dirname, "../../../../");
+    const mkRepo = () => {
+      const repo = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-fc-"));
+      const git = (...a: string[]) => expect(spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" }).status).toBe(0);
+      git("init", "-q");
+      git("config", "user.email", "t@example.com");
+      git("config", "user.name", "t");
+      fs.mkdirSync(path.join(repo, "crates/core/src/filter"), { recursive: true });
+      fs.writeFileSync(path.join(repo, "crates/core/src/filter/engine.rs"), "a\n");
+      git("add", ".");
+      git("commit", "-qm", "base");
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+      fs.writeFileSync(path.join(repo, "crates/core/src/filter/engine.rs"), "b\n");
+      git("commit", "-qam", "sec");
+      return repo;
+    };
+    const install = (dir: string, scriptText: string) => {
+      fs.mkdirSync(path.join(dir, "scripts"), { recursive: true });
+      fs.mkdirSync(path.join(dir, ".github"), { recursive: true });
+      fs.writeFileSync(path.join(dir, "scripts/check-threat-model-note.mjs"), scriptText);
+      fs.copyFileSync(path.join(root, ".github/security-paths.txt"), path.join(dir, ".github/security-paths.txt"));
+    };
+    const exec = (repo: string) =>
+      spawnSync("bash", ["-eo", "pipefail", "-c", step], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...process.env, PR_BODY: "x", BASE_REF: "main", RUNNER_TEMP: fs.mkdtempSync(path.join(os.tmpdir(), "tmn-rt-")) },
+      });
+    const current = fs.readFileSync(script, "utf8");
+    // Sanity: a current base script judges the security-path change (red, no note).
+    let repo = mkRepo();
+    install(path.join(repo, "base"), current);
+    let r = exec(repo);
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stdout + r.stderr).not.toContain("does not read");
+    // A base script from before the NUL list format (stand-in: splits on
+    // newlines, so the probe list is one non-security path) exits 0 on it.
+    // Must be refused, not trusted.
+    const oldScript = [
+      'import fs from "node:fs";',
+      'const i = process.argv.indexOf("--changed-files");',
+      'const files = fs.readFileSync(process.argv[i + 1], "utf8").split("\\n");',
+      'const hit = files.some((f) => f.startsWith("crates/core/src/filter/"));',
+      'if (hit) { console.error("This pull request touches security-critical paths:\\n  - " + files.join(",")); process.exit(1); }',
+      'console.log("threat-model note ok.");',
+      "",
+    ].join("\n");
+    repo = mkRepo();
+    install(path.join(repo, "base"), oldScript);
+    r = exec(repo);
+    expect(r.status).toBe(1);
+    expect(r.stdout + r.stderr).toContain("does not read the NUL-separated");
+    // A script that exits 0 without a verdict is refused too.
+    repo = mkRepo();
+    install(path.join(repo, "base"), 'console.log("threat-model note ok.");\n');
+    r = exec(repo);
+    expect(r.status).toBe(1);
+    expect(r.stdout + r.stderr).toContain("does not read the NUL-separated");
+    // base itself, the script, its folder and the path list as symlinks.
+    const target = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-target-"));
+    install(target, current);
+    repo = mkRepo();
+    fs.symlinkSync(target, path.join(repo, "base"));
+    r = exec(repo);
+    expect(r.status).toBe(1);
+    expect(r.stdout + r.stderr).toContain("is a symlink");
+    for (const [what, link] of [
+      ["script", "scripts/check-threat-model-note.mjs"],
+      ["scripts dir", "scripts"],
+      ["path list", ".github/security-paths.txt"],
+      [".github dir", ".github"],
+    ] as const) {
+      repo = mkRepo();
+      install(path.join(repo, "base"), current);
+      const p = path.join(repo, "base", link);
+      fs.rmSync(p, { recursive: true });
+      fs.symlinkSync(path.join(target, link), p);
+      r = exec(repo);
+      expect(r.status, what).toBe(1);
+      expect(r.stdout + r.stderr, what).toContain("is a symlink");
+    }
+  }, 60_000);
+  it("the workflow runs the script from the base checkout", () => {
+    const wf = fs.readFileSync(path.resolve(__dirname, "../../../../.github/workflows/threat-model-note.yml"), "utf8");
+    expect(wf).toContain("script=base/scripts/check-threat-model-note.mjs");
+    expect(wf).toContain('node "$script" \\');
+    expect(wf).toContain("ref: ${{ github.base_ref }}");
   });
 });

@@ -40,7 +40,9 @@ use crate::common::max_tokens_retry::{
 use crate::common::prompt_format::{history_entry_text, role_label};
 use crate::content::check_attachments;
 use crate::error::{error_stream, map_stream_error_object, provider_request_id};
-use crate::fallback::{fallback_system_prompt_addition, parse_fallback_response};
+use crate::fallback::{
+    fallback_system_prompt_addition, parse_fallback_response, parse_incomplete_fallback_response,
+};
 use crate::request_logging::{
     log_cache_usage, log_outgoing_context, log_provider_transport_error, log_stop_reason,
     log_text_delta_summary, log_tool_call_fragment,
@@ -888,7 +890,11 @@ impl AnthropicStreamState {
         let mut fallback_text_event: Option<AiEvent> = None;
         let mut fallback_action = None;
         if !self.native_tool_calling {
-            let result = parse_fallback_response(&self.fallback_text);
+            let mut result = parse_fallback_response(&self.fallback_text);
+            if stop_reason_is_max_tokens {
+                // A length-limited answer never shows a half-written block.
+                result.text = parse_incomplete_fallback_response(&self.fallback_text);
+            }
             if !result.text.is_empty() {
                 fallback_text_event = Some(AiEvent::TextDelta(result.text));
             }
