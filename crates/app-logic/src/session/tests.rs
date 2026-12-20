@@ -1149,6 +1149,33 @@ mod lookup_failures {
         assert!(!out.contains("sudo-pw-2105"), "{out}");
     }
 
+    /// Issue #2105: with the row gone, a stored sudo password that differs
+    /// from the session's current one does not replace it: both stay masked.
+    #[tokio::test]
+    async fn test_rebuild_with_missing_server_row_masks_stored_and_session_sudo() {
+        let store = InMemoryProfileStore::new();
+        let manager = SessionManager::new();
+        let id = Uuid::new_v4();
+        let mut dummy = dummy_session(ServerId::new());
+        dummy.set_sudo_password_for_tests(Some(secrecy::SecretString::from(
+            "session-sudo-2105".to_string(),
+        )));
+        let server_id = dummy.server_id;
+        let credentials = Arc::new(InMemoryCredentialStore::new().with_secret(
+            &crate::server_credentials::sudo_password_credential_ref(server_id),
+            "stored-sudo-2105",
+        ));
+        manager.insert(id, Arc::new(dummy));
+        let session = manager.get(id).unwrap();
+
+        rebuild_redactors_for_sessions(&manager, &store, credentials, None, server_id).await;
+        let out = session
+            .redactor
+            .redact_text("a=stored-sudo-2105 b=session-sudo-2105");
+        assert!(!out.contains("stored-sudo-2105"), "{out}");
+        assert!(!out.contains("session-sudo-2105"), "{out}");
+    }
+
     #[tokio::test]
     async fn test_rebuild_for_local_pseudo_server_stays_complete() {
         let g = group();

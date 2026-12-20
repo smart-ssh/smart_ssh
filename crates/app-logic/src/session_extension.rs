@@ -529,18 +529,30 @@ pub async fn rebuild_redactors_for_sessions(
             group_chain: group_chain.clone(),
             tags: session.tags.clone(),
         };
-        let secrets = known_secrets(extension, Some(&scope));
+        let mut secrets = known_secrets(extension, Some(&scope));
         // An extension that could not determine its secrets only adds to
         // the "incomplete" state (extend-only swap, flag raised).
         let lookup_complete = lookup_complete && !known_secrets_incomplete(extension, Some(&scope));
         // A failed sudo read, or a missing server row, must not drop the
         // session's known password.
+        let session_sudo = session.safety.sudo_password.get().map(|p| (*p).clone());
         let sudo_now = if sudo_complete && !keep_session_sudo {
             sudo.clone()
         } else {
-            sudo.clone()
-                .or_else(|| session.safety.sudo_password.get().map(|p| (*p).clone()))
+            sudo.clone().or_else(|| session_sudo.clone())
         };
+        // With the row gone, the stored value (if any) and the session's
+        // current password may differ: mask both.
+        if keep_session_sudo {
+            if let Some(current) = session_sudo {
+                if sudo_now
+                    .as_ref()
+                    .is_none_or(|s| s.expose_secret() != current.expose_secret())
+                {
+                    secrets.push(current);
+                }
+            }
+        }
         let (redactor, compiled) = redactor_with_secrets_checked(sudo_now.as_ref(), &secrets);
         apply_rebuilt_redactor(
             &session,
