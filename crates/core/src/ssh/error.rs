@@ -104,8 +104,8 @@ pub enum SshError {
     /// Issue #1666: also a refused PTY request (`PermitTTY no`).
     ShellUnavailable(String),
     /// Issue #1665: the server refused the exec request. Issue #2010: also an
-    /// exec channel that could not be opened or a request that could not be
-    /// queued (nothing ran).
+    /// exec channel the server refused to open (nothing ran). A request that
+    /// cannot be queued because the session is gone is a `SessionClosed`.
     ExecUnavailable(String),
     Timeout,
     JumpHostCycle,
