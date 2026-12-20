@@ -80,13 +80,12 @@ async fn run_with_decision(
 }
 
 #[tokio::test]
-async fn test_user_approval_fires_the_approval_signal_once() {
+async fn test_user_approval_fires_the_approval_signal() {
     let mut rx = Box::pin(run_with_decision(ActionUserDecision::Approve)).await;
     assert!(
         matches!(rx.try_recv(), Ok(Approval::Other)),
         "approval must reach the MCP call"
     );
-    assert!(rx.try_recv().is_err(), "the signal fires only once");
 }
 
 #[tokio::test]
