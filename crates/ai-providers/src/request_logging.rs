@@ -85,6 +85,9 @@ pub(crate) fn history_shapes(context: &SessionContext) -> Vec<String> {
             MessageContent::Text(t) => {
                 format!("[text] len={}", t.chars().count())
             }
+            MessageContent::ActionError(t) => {
+                format!("[action_error] len={}", t.chars().count())
+            }
             MessageContent::CommandResult {
                 command,
                 output,
@@ -148,6 +151,9 @@ pub(crate) fn history_contents(context: &SessionContext) -> Vec<String> {
         .iter()
         .map(|m| match &m.content {
             MessageContent::Text(t) => redactor.redact_text(t),
+            MessageContent::ActionError(t) => {
+                format!("[action_error] {}", redactor.redact_text(t))
+            }
             MessageContent::CommandResult { command, output, cancelled, .. } => format!(
                 "[command_result] {} (exit={:?}, stdout_len={}, stderr_len={}, cancelled={cancelled})",
                 redactor.redact_text(command),

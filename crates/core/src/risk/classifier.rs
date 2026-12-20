@@ -5,13 +5,17 @@ use crate::filter::{
     MAX_SUBSTITUTION_DEPTH,
 };
 
+use super::glob_pattern::{glob_has_secret_hint, glob_to_regex, split_at_redirects};
 use super::patterns::{
-    best_match, data_risk_patterns, secret_path_patterns, server_risk_patterns,
+    best_match, data_risk_patterns, secret_path_patterns, server_risk_patterns, DD_DEVICE_REASON,
     SECRET_FILE_CANDIDATES, SECRET_PATH_HINTS, SECRET_READ_COMMANDS, SECRET_RELATIVE_PREFIXES,
     SFTP_SERVER_INVOCATION, SSH_KEY_GLOB_CANDIDATES,
 };
+use super::secret_directory::{archives_secret_directory, WorkBudget};
 use super::sftp_word_check::{quoted_sftp_server_invocation, sftp_server_word_check, WordCheck};
+use super::sql_statement::{destructive_sql, SQL_DESTRUCTIVE_REASON};
 use super::types::{RiskAssessment, RiskLevel};
+use super::unquoted_forms::{cd_into_dev, dd_writes_relative_device, unquoted_server_risk};
 
 /// Regelbasierter Klassifikator (Spec 0026, Abschnitt 2) —
 /// zustandslos, hält keine eigenen Daten (die Musterlisten sind
@@ -82,6 +86,9 @@ pub(super) struct RiskAccumulator {
     server_risk_reason: Option<&'static str>,
     pub(super) data_risk: RiskLevel,
     data_risk_reason: Option<&'static str>,
+    /// An enclosing command (of nested `-c`/runner code) has a `cd` into a
+    /// `dev` directory, so a relative `dd of=` target there may be a device.
+    cd_into_dev: bool,
 }
 
 impl RiskAccumulator {
@@ -91,6 +98,7 @@ impl RiskAccumulator {
             server_risk_reason: None,
             data_risk: RiskLevel::None,
             data_risk_reason: None,
+            cd_into_dev: false,
         }
     }
 }
@@ -142,6 +150,12 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
     }
     let resolved = resolved_forms(command, &segments);
     let segments = rate_segments(segments, resolved, acc);
+    if acc.server_risk < RiskLevel::Red
+        && dd_writes_relative_device(command, &segments, acc.cd_into_dev)
+    {
+        acc.server_risk = RiskLevel::Red;
+        acc.server_risk_reason = Some(DD_DEVICE_REASON);
+    }
 
     // Issue #1232: the whitespace-based resolver above cannot see through
     // quoted wrapper arguments; the quote-aware walk can (escalation only).
@@ -189,9 +203,13 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
             codes.push(code);
         }
     }
+    // The nested code runs in the working directory of the enclosing command.
+    let outer_cd_into_dev = acc.cd_into_dev;
+    acc.cd_into_dev |= cd_into_dev(command);
     for code in &codes {
         classify_into(code, depth + 1, acc);
     }
+    acc.cd_into_dev = outer_cd_into_dev;
 }
 
 /// Rates `segments` plus `resolved` (their resolved forms) and the
@@ -227,6 +245,12 @@ fn rate_segments(
         .map(|segment| format!("{segment} "))
         .collect();
     segments.extend(padded);
+    if let Some((level, reason)) = unquoted_server_risk(&segments) {
+        if level > acc.server_risk {
+            acc.server_risk = level;
+            acc.server_risk_reason = Some(reason);
+        }
+    }
 
     for segment in &segments {
         // Wie die Hard-Blacklist der Filter-Engine (s.
@@ -246,6 +270,10 @@ fn rate_segments(
                 acc.data_risk = level;
                 acc.data_risk_reason = Some(reason);
             }
+        }
+        if acc.server_risk < RiskLevel::Red && destructive_sql(&lower) {
+            acc.server_risk = RiskLevel::Red;
+            acc.server_risk_reason = Some(SQL_DESTRUCTIVE_REASON);
         }
         if acc.data_risk < RiskLevel::Red && glob_reads_private_key(&lower) {
             acc.data_risk = RiskLevel::Red;
@@ -472,6 +500,8 @@ fn extended_secret_read_reason(command: &str) -> Option<CommandCheckFinding> {
 struct NestedBudget {
     checks: std::cell::Cell<usize>,
     seen: std::cell::RefCell<std::collections::HashSet<String>>,
+    /// Work of all archive/transfer checks of the command (not per segment).
+    work: WorkBudget,
 }
 
 /// Obergrenze für rekursive Prüfungen von Code-Strings je Kommando — darüber
@@ -519,7 +549,7 @@ pub(super) const RESHELL_COMMANDS: &[&str] = &[
 
 /// Archivierer/Kopierer, die ein ganzes Verzeichnis einpacken bzw.
 /// übertragen können (`tar cf - ~/.ssh | base64`).
-const ARCHIVE_COMMANDS: &[&str] = &["tar", "zip", "cpio", "7z", "rsync", "scp"];
+pub(super) const ARCHIVE_COMMANDS: &[&str] = &["tar", "zip", "cpio", "7z", "rsync", "scp"];
 
 /// Wie [`extended_secret_read_reason`], mit geerbten `cd`-Präfixen und
 /// Rekursionstiefe für Code-Strings einer weiteren Shell.
@@ -638,9 +668,11 @@ fn extended_secret_read_reason_in(
         }
         let reader_name = words[reader].text.rsplit('/').next().unwrap_or("");
         if ARCHIVE_COMMANDS.contains(&reader_name)
-            && words
-                .iter()
-                .any(|word| is_secret_directory(&normalize_path(&word.text)))
+            && archives_secret_directory(
+                &words,
+                cd_prefixes.as_deref().unwrap_or(&[]),
+                &budget.work,
+            )
         {
             return Some(CommandCheckFinding::Match(
                 "Packt oder überträgt ein Verzeichnis mit Zugangsdaten",
@@ -706,20 +738,31 @@ pub(super) struct ShellWord {
     pub(super) text: String,
     /// Ein Platzhalter außerhalb von Quotes — nur dann expandiert die Shell.
     unquoted_glob: bool,
-    /// `$` außerhalb einfacher Quotes — Variable/Substitution.
+    /// `$` außerhalb einfacher Quotes — Variable/Substitution (ein Backtick wird
+    /// getrennt über den Wortinhalt geprüft).
     expands: bool,
     /// Erstes Wort nach `|`, `;`, `&`, `(`, `)` bzw. am Anfang.
     pub(super) stage_start: bool,
+    /// Teil einer Umleitung: das Ziel hinter `<`/`>` oder die unmittelbar
+    /// davor geklebte Dateideskriptor-Zahl (`2>`). Die Shell entfernt diese
+    /// Wörter vor dem Aufruf, sie sind keine Argumente des Programms.
+    pub(super) redirection: bool,
+    /// Next to whitespace other than space, tab and newline (non-ASCII
+    /// blanks, `\r`, `\v`, `\f`), which the shell does not split at: it may
+    /// be one word with its neighbour.
+    split_unsure: bool,
 }
 
-/// Ein ganzes Verzeichnis mit Zugangsdaten (`~/.ssh`, `.gnupg`, `.aws`,
-/// `.kube`, `.docker`, `/etc/ssl/private`).
-fn is_secret_directory(word: &str) -> bool {
-    let trimmed = word.trim_end_matches('/');
-    [".ssh", ".gnupg", ".aws", ".kube", ".docker"]
-        .iter()
-        .any(|dir| trimmed == *dir || trimmed.ends_with(&format!("/{dir}")))
-        || trimmed.ends_with("/etc/ssl/private")
+impl ShellWord {
+    /// Reaches the program as an argument for sure: a plain literal word that
+    /// is not part of a redirection. Any unquoted glob (it vanishes under
+    /// `nullglob`, `{fd}` is a redirection part), any expansion (it can come
+    /// out empty) and any word next to an unusual blank is not certain.
+    /// Used by `secret_directory::plain_literal` to decide whether a word is a
+    /// plain literal.
+    pub(super) fn certainly_an_argument(&self) -> bool {
+        !(self.redirection || self.unquoted_glob || self.expands || self.split_unsure)
+    }
 }
 
 /// Beginnt ein neues Wort (erstes Zeichen nach einem Trenner): übernimmt,
@@ -740,9 +783,14 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
     let mut current = ShellWord::default();
     let mut in_word = false;
     let mut next_stage = true;
+    // Das nächste fertige Wort ist das Ziel einer Umleitung.
+    let mut redirect_next = false;
     let mut quote: Option<char> = None;
     let mut chars = segment.chars();
+    // The previous character was a `<`/`>` (so a glued `!` is part of it).
+    let mut after_operator = false;
     while let Some(c) = chars.next() {
+        let glued_to_operator = std::mem::take(&mut after_operator);
         match quote {
             Some('\'') => {
                 if c == '\'' {
@@ -777,14 +825,33 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                     }
                 }
                 c if c.is_whitespace() || matches!(c, '<' | '>' | '|' | ';' | '&' | '(' | ')') => {
+                    let operator = matches!(c, '<' | '>');
+                    let unsure_blank = c.is_whitespace() && !matches!(c, ' ' | '\t' | '\n');
+                    if unsure_blank {
+                        current.split_unsure = true;
+                    }
                     if in_word {
+                        let fd_number = operator
+                            && !current.text.is_empty()
+                            && current.text.bytes().all(|b| b.is_ascii_digit());
+                        current.redirection = redirect_next || fd_number;
+                        redirect_next = false;
                         words.push(std::mem::take(&mut current));
                         in_word = false;
+                        current.split_unsure = unsure_blank;
+                    }
+                    if operator {
+                        redirect_next = true;
+                        after_operator = true;
+                    } else if matches!(c, ';' | '(' | ')') {
+                        redirect_next = false;
                     }
                     if matches!(c, '|' | ';' | '&' | '(' | ')') {
                         next_stage = true;
                     }
                 }
+                // zsh `>! target` / `>>! target`: the `!` belongs to the operator.
+                '!' if glued_to_operator => continue,
                 _ => {
                     start_word(&mut current, &mut in_word, &mut next_stage);
                     if matches!(c, '*' | '?' | '[' | '{') {
@@ -799,6 +866,7 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
         }
     }
     if in_word {
+        current.redirection = redirect_next;
         words.push(current);
     }
     words
@@ -823,7 +891,7 @@ fn strip_quotes(text: &str) -> String {
 /// `//` → `/`, `/./` → `/`, `x/../` → `` (wiederholt, rein lexikalisch).
 /// Pfadteile enthalten keine Shell-Trenner (`credentials</../dev/null`
 /// darf `credentials` nicht wegkürzen — zweite Review-Runde).
-fn normalize_path(text: &str) -> String {
+pub(super) fn normalize_path(text: &str) -> String {
     static PARENT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let parent = PARENT.get_or_init(|| {
         regex::Regex::new(r"(?P<keep>^|/)(?P<name>[^/\s<>|&;()]+)/\.\.(?:/|$)")
@@ -1044,99 +1112,15 @@ fn glob_reads_private_key(segment: &str) -> bool {
     })
 }
 
-/// Issue #1593: splits a word at every unquoted redirect operator (`<`, `>`)
-/// and returns the non-empty parts, so `backup_id_*>/tmp/x` and
-/// `<~/.ssh/backup_id_*` each judge the path part on its own.
-fn split_at_redirects(word: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut quote: Option<char> = None;
-    let mut start = 0;
-    for (i, c) in word.char_indices() {
-        match (quote, c) {
-            (Some(q), _) if c == q => quote = None,
-            (None, '"' | '\'') => quote = Some(c),
-            (None, '<' | '>') => {
-                parts.push(&word[start..i]);
-                start = i + c.len_utf8();
-            }
-            _ => {}
-        }
-    }
-    parts.push(&word[start..]);
-    parts.retain(|p| !p.is_empty());
-    parts
-}
-
-/// Heuristik der ersten Fassung: Platzhalter in einem Wort, das auf eine
-/// Punktdatei, ein Home-Verzeichnis oder einen Secret-Hinweis zeigt.
-fn glob_has_secret_hint(word: &str) -> bool {
-    let last = word.rsplit('/').next().unwrap_or(word);
-    word.contains(['*', '?', '[', '{'])
-        && (last.starts_with('.')
-            || word.starts_with('~')
-            || word.starts_with("$home")
-            || word.starts_with("/root")
-            || SECRET_PATH_HINTS.iter().any(|hint| word.contains(hint)))
-}
-
-/// Shell-Glob eines Pfadteils als verankerte Regex (`*`, `?`, `[…]`,
-/// `{a,b}`); `None` bei nicht auswertbarer Syntax (→ Aufrufer eskaliert).
-fn glob_to_regex(glob: &str) -> Option<regex::Regex> {
-    let mut pattern = String::from("^");
-    let mut chars = glob.chars().peekable();
-    let mut brace_depth = 0usize;
-    while let Some(c) = chars.next() {
-        match c {
-            '*' => pattern.push_str("[^/]*"),
-            '?' => pattern.push_str("[^/]"),
-            '[' => {
-                pattern.push('[');
-                if matches!(chars.peek(), Some('!' | '^')) {
-                    chars.next();
-                    pattern.push('^');
-                }
-                let mut closed = false;
-                for inner in chars.by_ref() {
-                    if inner == ']' {
-                        closed = true;
-                        break;
-                    }
-                    if matches!(inner, '\\' | '[' | '&' | '~') {
-                        pattern.push('\\');
-                    }
-                    pattern.push(inner);
-                }
-                if !closed {
-                    return None;
-                }
-                pattern.push(']');
-            }
-            '{' => {
-                brace_depth += 1;
-                pattern.push_str("(?:");
-            }
-            ',' if brace_depth > 0 => pattern.push('|'),
-            '}' if brace_depth > 0 => {
-                brace_depth -= 1;
-                pattern.push(')');
-            }
-            other => pattern.push_str(&regex::escape(&other.to_string())),
-        }
-    }
-    if brace_depth > 0 {
-        return None;
-    }
-    pattern.push('$');
-    regex::Regex::new(&pattern).ok()
-}
-
 /// Ziele von `cd`/`pushd` als Präfixe (`"/etc/"`), je Teilkommando; ohne
 /// Ziel bzw. `~` das Home-Verzeichnis. `None`, wenn ein Ziel nicht prüfbar
 /// ist (Variable, Platzhalter, Kommando-Substitution).
-fn cd_prefixes(command: &str) -> Option<Vec<String>> {
+pub(super) fn cd_prefixes(command: &str) -> Option<Vec<String>> {
     let mut prefixes = Vec::new();
     for segment in segment_command(command) {
-        let words = shell_words(&segment.to_lowercase());
+        // Through the wrapper/assignment resolver, so `builtin cd x` and
+        // `FOO=1 cd x` count like `cd x`.
+        let words = shell_words(&resolve_effective_command(&segment.to_lowercase()));
         let Some(first) = words.first() else { continue };
         if !matches!(first.text.as_str(), "cd" | "pushd") {
             continue;

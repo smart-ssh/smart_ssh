@@ -673,6 +673,7 @@
     "FILTER_RULE_CONFIRM": "A regra exige confirmação",
     "FILTER_NO_RULE_MATCHED": "Nenhuma regra correspondente encontrada",
     "FILTER_RULE_PATTERN_INVALID": "Padrão inválido em uma regra de filtro. Corrija o padrão.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Este servidor não existe mais. Escolha outro servidor ou outro escopo para a regra.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Conteúdo do servidor já foi lido nesta sessão – exige confirmação",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Possível tentativa de injetar instruções por meio de conteúdo do servidor detectada – exige confirmação",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Solicitado via MCP – sempre exige confirmação",
@@ -739,7 +740,8 @@
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Arquivo de chave não encontrado neste dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nenhum algoritmo SSH em comum com o servidor. O software SSH dele é antigo ou restritivo demais. Atualize-o ou ative algoritmos modernos.",
     "EDIT_COPY_PROGRAM_REFUSED": "Este programa não pode ser usado para um tipo de arquivo: é um shell, interpretador, terminal, agendador ou inicializador, é um script executado por um interpretador ou não é um arquivo de programa, está nas pastas do próprio app ou na pasta de downloads, ou não foi encontrado. Escolha outro aplicativo em Configurações → Arquivos.",
-    "EDIT_COPY_PROGRAM_TYPE": "Este tipo de arquivo pode ser executado como programa, por isso não é aberto com o aplicativo padrão. Defina um aplicativo para este tipo em Configurações → Arquivos."
+    "EDIT_COPY_PROGRAM_TYPE": "Este tipo de arquivo pode ser executado como programa, por isso não é aberto com o aplicativo padrão. Defina um aplicativo para este tipo em Configurações → Arquivos.",
+    "EDIT_COPY_NO_PROGRAM": "Nenhum programa neste computador abre este tipo de arquivo. Defina um aplicativo para este tipo em Configurações → Arquivos."
   },
   "mcpServer": {
     "hint": "Clientes MCP externos podem usá-lo para propor comandos, leituras/gravações de arquivos e atualizações de anotações em servidores da lista de permitidos — toda solicitação sempre exige confirmação no app, independentemente das regras de permissão existentes.",
@@ -1533,6 +1535,13 @@
     "seconds30": "30 segundos",
     "seconds60": "60 segundos",
     "minutes5": "5 minutos"
+  },
+  "pendingRequests": {
+    "label": "Solicitações pendentes",
+    "notify": "Notificar sobre solicitações pendentes",
+    "notifyHint": "Quando a janela está em segundo plano e algo aguarda você (aprovação, senha, chave do host, pergunta), uma notificação do sistema aparece.",
+    "attention": "Saltar/piscar o ícone do app em solicitações pendentes",
+    "attentionHint": "O ícone do Dock pula, o botão da barra de tarefas pisca ou a janela recebe um aviso de urgência até você voltar."
   },
   "voice": {
     "start": "Iniciar entrada de voz",
