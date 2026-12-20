@@ -947,6 +947,67 @@ mod unix {
         assert!(run(libc::ENOTSUP, Ok(vec![1, 2])).is_err());
     }
 
+    /// Every access-ACL entry point (path and open file) falls back to the
+    /// NFSv4 ACL when the filesystem lacks POSIX ACLs; the default-ACL entry
+    /// point does not.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_entry_points_fall_back_to_nfs4_only_for_the_access_list() {
+        use crate::data_dir_trust::acl::{
+            check_file_acl_via, check_path_acl_via, check_path_default_acl_via,
+        };
+        use std::sync::Mutex;
+        static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        #[allow(unsafe_code)]
+        fn fake(name: &std::ffi::CStr, buf: *mut libc::c_void, len: usize) -> isize {
+            SEEN.lock().unwrap().push(name.to_str().unwrap().to_owned());
+            if name != c"system.nfs4_acl" {
+                // SAFETY: errno is thread-local and read right after.
+                unsafe { *libc::__errno_location() = libc::ENOTSUP };
+                return -1;
+            }
+            let v = nfs4_value(&[(0, 0x2, "alice@x")]);
+            assert!(len >= v.len());
+            // SAFETY: `buf` has `len >= v.len()` writable bytes.
+            unsafe { std::ptr::copy_nonoverlapping(v.as_ptr(), buf.cast::<u8>(), v.len()) };
+            v.len() as isize
+        }
+        fn by_path(
+            _: &std::ffi::CStr,
+            n: &std::ffi::CStr,
+            b: *mut libc::c_void,
+            l: usize,
+        ) -> isize {
+            fake(n, b, l)
+        }
+        fn by_fd(
+            _: std::os::fd::RawFd,
+            n: &std::ffi::CStr,
+            b: *mut libc::c_void,
+            l: usize,
+        ) -> isize {
+            fake(n, b, l)
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = std::fs::File::open(dir.path()).unwrap();
+        SEEN.lock().unwrap().clear();
+        let msg = check_path_acl_via(dir.path(), "the data directory /d", by_path).unwrap_err();
+        assert!(msg.contains("ACL"), "{msg}");
+        assert_eq!(
+            *SEEN.lock().unwrap(),
+            ["system.posix_acl_access", "system.nfs4_acl"]
+        );
+        SEEN.lock().unwrap().clear();
+        assert!(check_file_acl_via(&file, "the pointer file", by_fd).is_err());
+        assert_eq!(
+            *SEEN.lock().unwrap(),
+            ["system.posix_acl_access", "system.nfs4_acl"]
+        );
+        SEEN.lock().unwrap().clear();
+        assert!(check_path_default_acl_via(dir.path(), "the data directory /d", by_path).is_ok());
+        assert_eq!(*SEEN.lock().unwrap(), ["system.posix_acl_default"]);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn test_default_acl_does_not_fall_back_to_nfs4() {

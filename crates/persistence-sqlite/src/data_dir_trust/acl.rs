@@ -219,47 +219,115 @@ fn xattr_result(n: isize) -> std::io::Result<usize> {
     usize::try_from(n).map_err(|_| std::io::Error::last_os_error())
 }
 
-/// Refuses `path` (a link is not followed) when it carries an ACL that grants
-/// a named write entry. `what` names it in the reason.
+/// The raw `lgetxattr(2)` shape the path entry points read through; tests
+/// substitute a fake to see which attributes an entry point consults.
+#[cfg(target_os = "linux")]
+type PathGetXattr = fn(&std::ffi::CStr, &std::ffi::CStr, *mut libc::c_void, usize) -> isize;
+/// Same for `fgetxattr(2)` on an open file descriptor.
+#[cfg(target_os = "linux")]
+type FdGetXattr = fn(std::os::fd::RawFd, &std::ffi::CStr, *mut libc::c_void, usize) -> isize;
+
+#[cfg(target_os = "linux")]
+#[expect(unsafe_code, reason = "lgetxattr(2) has no safe wrapper in std")]
+fn sys_lgetxattr(
+    path: &std::ffi::CStr,
+    name: &std::ffi::CStr,
+    buf: *mut libc::c_void,
+    len: usize,
+) -> isize {
+    // SAFETY: both names are NUL-terminated and outlive the call; the buffer
+    // pointer and length come from a live `Vec` of the caller.
+    unsafe { libc::lgetxattr(path.as_ptr(), name.as_ptr(), buf, len) }
+}
+
+#[cfg(target_os = "linux")]
+#[expect(unsafe_code, reason = "fgetxattr(2) has no safe wrapper in std")]
+fn sys_fgetxattr(
+    fd: std::os::fd::RawFd,
+    name: &std::ffi::CStr,
+    buf: *mut libc::c_void,
+    len: usize,
+) -> isize {
+    // SAFETY: `fd` is open for the duration of the call (the caller borrows
+    // the file); the name is NUL-terminated; buffer as above.
+    unsafe { libc::fgetxattr(fd, name.as_ptr(), buf, len) }
+}
+
+/// Refuses `path` (a link is not followed) when its access ACL grants a
+/// named write entry. On a filesystem without POSIX ACLs (e.g. NFS) the
+/// NFSv4 ACL is judged instead, which also refuses a writing `GROUP@` or
+/// `EVERYONE@`. `what` names it in the reason.
 #[cfg(target_os = "linux")]
 pub(crate) fn check_path_acl(path: &Path, what: &str) -> Result<(), String> {
-    check_path_xattr(path, XATTR_ACCESS, what)
+    check_path_acl_via(path, what, sys_lgetxattr)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn check_path_acl_via(
+    path: &Path,
+    what: &str,
+    getxattr: PathGetXattr,
+) -> Result<(), String> {
+    check_path_xattr(path, XATTR_ACCESS, true, what, getxattr)
 }
 
 /// Like [`check_path_acl`] for the default ACL of a directory, which files
-/// and folders created inside it inherit. Same verdict and error mapping; the
-/// reason says "default ACL".
+/// and folders created inside it inherit. The POSIX verdict is the same and
+/// the reason says "default ACL"; there is no NFSv4 fallback, because the
+/// NFSv4 ACL of the object is the access list and is read by
+/// [`check_path_acl`].
 #[cfg(target_os = "linux")]
 pub(crate) fn check_path_default_acl(path: &Path, what: &str) -> Result<(), String> {
-    check_path_xattr(path, XATTR_DEFAULT, &format!("{what} (default ACL)"))
+    check_path_default_acl_via(path, what, sys_lgetxattr)
 }
 
 #[cfg(target_os = "linux")]
-fn check_path_xattr(path: &Path, name: &std::ffi::CStr, what: &str) -> Result<(), String> {
+pub(crate) fn check_path_default_acl_via(
+    path: &Path,
+    what: &str,
+    getxattr: PathGetXattr,
+) -> Result<(), String> {
+    check_path_xattr(
+        path,
+        XATTR_DEFAULT,
+        false,
+        &format!("{what} (default ACL)"),
+        getxattr,
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn check_path_xattr(
+    path: &Path,
+    posix_name: &std::ffi::CStr,
+    nfs4_fallback: bool,
+    what: &str,
+    getxattr: PathGetXattr,
+) -> Result<(), String> {
     use std::os::unix::ffi::OsStrExt;
     let c_path = std::ffi::CString::new(path.as_os_str().as_bytes())
         .map_err(|_| format!("cannot read the ACL of {what}: path contains a NUL byte"))?;
-    // SAFETY: `c_path` and the attribute name are NUL-terminated and outlive
-    // the call; the buffer pointer and length come from a live `Vec`.
-    #[expect(unsafe_code, reason = "lgetxattr(2) has no safe wrapper in std")]
-    check_acl_with(what, name, name == XATTR_ACCESS, |name, buf, len| {
-        // SAFETY: see above; the closure is only called while `c_path` lives.
-        let n = unsafe { libc::lgetxattr(c_path.as_ptr(), name.as_ptr(), buf, len) };
-        xattr_result(n)
+    check_acl_with(what, posix_name, nfs4_fallback, |attr, buf, len| {
+        xattr_result(getxattr(&c_path, attr, buf, len))
     })
 }
 
 /// Like [`check_path_acl`] for an open file (the object that was judged).
 #[cfg(target_os = "linux")]
 pub(crate) fn check_file_acl(file: &std::fs::File, what: &str) -> Result<(), String> {
+    check_file_acl_via(file, what, sys_fgetxattr)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn check_file_acl_via(
+    file: &std::fs::File,
+    what: &str,
+    getxattr: FdGetXattr,
+) -> Result<(), String> {
     use std::os::fd::AsRawFd;
     let fd = file.as_raw_fd();
-    // SAFETY: `fd` is open for the duration of the call; buffer as above.
-    #[expect(unsafe_code, reason = "fgetxattr(2) has no safe wrapper in std")]
-    check_acl_with(what, XATTR_ACCESS, true, |name, buf, len| {
-        // SAFETY: see above; `fd` stays open while `file` is borrowed.
-        let n = unsafe { libc::fgetxattr(fd, name.as_ptr(), buf, len) };
-        xattr_result(n)
+    check_acl_with(what, XATTR_ACCESS, true, |attr, buf, len| {
+        xattr_result(getxattr(fd, attr, buf, len))
     })
 }
 
