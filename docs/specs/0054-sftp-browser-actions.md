@@ -186,7 +186,7 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   chmod/chown.
   Nicht erkannt wird ein Ordner, den ein anderer Benutzer im selben
   Elternordner auf den gewählten Namen umbenennt (die Auflistung liefert
-  weder Gerät noch Inode, ADR 0182); die Aktion trifft dann diesen Ordner;
+  weder Gerät noch Inode, ADR 0183); die Aktion trifft dann diesen Ordner;
   schon Gelöschtes bzw. Geändertes bleibt. Die Prüfung engt das Fenster ein,
   schließt es aber nicht: Prüfung und Aktion sind getrennte Anfragen, es
   bleibt ein kurzes Restfenster (Threat Model, Abschnitt 6). Kosten: je

@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Jika nonaktif, penjelajah berkas tidak menawarkan hak akses tinggi untuk server ini.",
     "fileTransferOnlyLabel": "Hanya transfer file (tanpa terminal)",
     "fileTransferOnlyHint": "Melewati terminal dan pemeriksaan perintah. Untuk server yang hanya mengizinkan SFTP.",
+    "elevationUnavailableFileTransferOnly": "Tidak tersedia: dengan “Hanya transfer file”, sesi tidak pernah menawarkan hak istimewa tinggi.",
     "startDirectoryLabel": "Direktori awal (terminal dan penjelajah berkas)",
     "startDirectoryPlaceholder": "Direktori home",
     "startDirectoryHint": "Jalur absolut (/…) atau jalur yang diawali ~/. Terminal berpindah ke sana dengan cd yang terlihat, penjelajah berkas terbuka di sana. Perintah AI selalu berjalan di direktori home. Kosong = direktori home.",
@@ -668,6 +669,7 @@
     "FILTER_RULE_CONFIRM": "Aturan memerlukan konfirmasi",
     "FILTER_NO_RULE_MATCHED": "Tidak ada aturan yang cocok",
     "FILTER_RULE_PATTERN_INVALID": "Pola tidak valid pada aturan filter. Mohon perbaiki polanya.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Server ini sudah tidak ada. Pilih server lain atau cakupan lain untuk aturan ini.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Konten server sudah dibaca selama sesi ini – memerlukan konfirmasi",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Kemungkinan upaya menyisipkan instruksi melalui konten server terdeteksi – memerlukan konfirmasi",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Diminta melalui MCP – selalu memerlukan konfirmasi",
@@ -1470,6 +1472,10 @@
       "title": "Shell tidak tersedia",
       "text": "Server ini hanya mengizinkan transfer file. Kelola file di penjelajah file."
     },
+    "noShellByChoice": {
+      "title": "Terminal dimatikan",
+      "text": "Server ini diatur ke “{{setting}}”. Matikan pengaturan itu di pengaturan server untuk menggunakan terminal. Kelola file di penjelajah file."
+    },
     "noSftp": {
       "title": "Transfer file tidak tersedia",
       "text": "Server ini tidak menyediakan akses SFTP. Gunakan terminal untuk mengerjakan file."
@@ -1509,6 +1515,13 @@
     "seconds30": "30 detik",
     "seconds60": "60 detik",
     "minutes5": "5 menit"
+  },
+  "pendingRequests": {
+    "label": "Permintaan yang menunggu",
+    "notify": "Beri tahu saat ada permintaan yang menunggu",
+    "notifyHint": "Saat jendela berada di latar belakang dan ada yang menunggu Anda (persetujuan, kata sandi, kunci host, pertanyaan), notifikasi sistem muncul.",
+    "attention": "Lompatkan/kedipkan ikon aplikasi saat ada permintaan yang menunggu",
+    "attentionHint": "Ikon Dock melompat, tombol bilah tugas berkedip, atau jendela mendapat tanda mendesak sampai Anda kembali."
   },
   "voice": {
     "start": "Mulai input suara",

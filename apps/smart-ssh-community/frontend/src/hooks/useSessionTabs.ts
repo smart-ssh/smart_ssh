@@ -31,6 +31,7 @@ import {
   onActionDecisionEscalated,
   onChatActionProposed,
   onChatSessionChanged,
+  onPendingRequestActivated,
   onChatActionResult,
   onConnectProgress,
   onConnectWarnings,
@@ -306,6 +307,15 @@ export function useSessionTabs() {
       // Issue #611: not tied to a tab — the event for a new session comes
       // before its tab is connected.
       onChatSessionChanged((event) => setChatSessionId(event.sessionId, event.chatSessionId)),
+      // Issue #1709: a notification of a pending request was activated. The
+      // backend already focused the window; an app-wide request (no
+      // session) only focuses, a tab that is gone is ignored.
+      onPendingRequestActivated(({ sessionId }) => {
+        if (sessionId === null) return;
+        if (tabsRef.current.some((t) => t.sessionId === sessionId)) {
+          setActiveSessionId(sessionId);
+        }
+      }),
       onConnectProgress((event) => {
         setTabs((prev) =>
           prev.map((t) =>
@@ -378,7 +388,7 @@ export function useSessionTabs() {
         // Spec 0104, §3: kein Fokus-Wechsel — der Tab erscheint im
         // Hintergrund, der aktive Tab des Nutzers bleibt aktiv. Eine
         // wartende Bestätigung signalisieren der Tab-Indikator und die
-        // OS-Benachrichtigung (`mcp_backend::notify_pending_confirmation`).
+        // OS-Benachrichtigung (Spec 0119, `pending_request_notifications`).
         getServer(event.serverId)
           .then((server) => {
             setTabs((prev) =>

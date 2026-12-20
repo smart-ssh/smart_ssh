@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Kapalıyken dosya tarayıcısı bu sunucu için yükseltilmiş hak sunmaz.",
     "fileTransferOnlyLabel": "Yalnızca dosya aktarımı (terminal yok)",
     "fileTransferOnlyHint": "Terminali ve komut denetimlerini atlar. Yalnızca SFTP'ye izin veren sunucular için.",
+    "elevationUnavailableFileTransferOnly": "Kullanılamaz: “Yalnızca dosya aktarımı” açıkken oturum hiçbir zaman yükseltilmiş haklar sunmaz.",
     "startDirectoryLabel": "Başlangıç dizini (terminal ve dosya tarayıcısı)",
     "startDirectoryPlaceholder": "Ana dizin",
     "startDirectoryHint": "Mutlak yol (/…) veya ~/ ile başlayan yol. Terminal görünür bir cd ile oraya geçer, dosya tarayıcısı orada açılır. Yapay zeka komutları her zaman ana dizinde çalışır. Boş bırakın = ana dizin.",
@@ -670,6 +671,7 @@
     "FILTER_RULE_CONFIRM": "Kural onay gerektiriyor",
     "FILTER_NO_RULE_MATCHED": "Eşleşen kural bulunamadı",
     "FILTER_RULE_PATTERN_INVALID": "Bir filtre kuralında geçersiz desen. Lütfen deseni düzeltin.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Bu sunucu artık yok. Kural için başka bir sunucu veya başka bir kapsam seçin.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Sunucu içeriği bu oturumda zaten okundu – onay gerektirir",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Sunucu içeriği üzerinden talimat enjekte etme girişimi olasılığı algılandı – onay gerektirir",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "MCP üzerinden istendi – her zaman onay gerektirir",
@@ -1478,6 +1480,10 @@
       "title": "Kabuk kullanılamıyor",
       "text": "Bu sunucu yalnızca dosya aktarımına izin verir. Dosyaları dosya tarayıcısında yönetin."
     },
+    "noShellByChoice": {
+      "title": "Terminal kapalı",
+      "text": "Bu sunucu “{{setting}}” olarak ayarlanmış. Terminali kullanmak için sunucu ayarlarında bu ayarı kapatın. Dosyaları dosya tarayıcısında yönetin."
+    },
     "noSftp": {
       "title": "Dosya aktarımı kullanılamıyor",
       "text": "Bu sunucu SFTP erişimi sunmuyor. Dosyalarla çalışmak için terminali kullanın."
@@ -1521,6 +1527,13 @@
     "seconds30": "30 saniye",
     "seconds60": "60 saniye",
     "minutes5": "5 dakika"
+  },
+  "pendingRequests": {
+    "label": "Bekleyen istekler",
+    "notify": "Bekleyen isteklerde bildirim ver",
+    "notifyHint": "Pencere arka plandayken sizi bekleyen bir şey olduğunda (onay, parola, ana makine anahtarı, soru) bir sistem bildirimi görünür.",
+    "attention": "Bekleyen isteklerde uygulama simgesini zıplat/yanıp söndür",
+    "attentionHint": "Siz dönene kadar Dock simgesi zıplar, görev çubuğu düğmesi yanıp söner veya pencere bir aciliyet işareti alır."
   },
   "voice": {
     "start": "Sesli girişi başlat",

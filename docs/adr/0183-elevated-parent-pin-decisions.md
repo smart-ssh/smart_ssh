@@ -1,4 +1,4 @@
-# ADR 0182 — Elevated recursive operations: pinning the folders above the selected entry
+# ADR 0183 — Elevated recursive operations: pinning the folders above the selected entry
 
 ## Status
 

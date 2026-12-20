@@ -595,3 +595,17 @@ fn test_chat_history_provider_activity_entry_shape() {
     assert_eq!(json["activity"]["title"], "Reading");
     assert_eq!(json["activity"]["detail"], "file");
 }
+
+/// Issue #2247: a failed action is shown like the failure text before.
+#[test]
+fn test_action_error_maps_to_a_text_entry() {
+    let message = ssh_manager_core::ai::ChatMessage {
+        role: ssh_manager_core::ai::Role::ActionResult,
+        content: ssh_manager_core::ai::MessageContent::ActionError("failed".to_string()),
+    };
+    let ChatHistoryEntryDto::Text { role, text } = ChatHistoryEntryDto::from(message) else {
+        panic!("expected a text entry");
+    };
+    assert!(matches!(role, ChatHistoryRoleDto::ActionResult));
+    assert_eq!(text, "failed");
+}
