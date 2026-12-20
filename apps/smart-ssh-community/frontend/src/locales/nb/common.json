@@ -670,6 +670,7 @@
     "FILTER_RULE_CONFIRM": "Regelen krever bekreftelse",
     "FILTER_NO_RULE_MATCHED": "Ingen samsvarende regel funnet",
     "FILTER_RULE_PATTERN_INVALID": "Ugyldig mønster i en filterregel. Rett opp mønsteret.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Serveren finnes ikke lenger. Velg en annen server eller et annet omfang for regelen.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Serverinnhold ble allerede lest i denne økten – krever bekreftelse",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Mulig forsøk på å injisere instruksjoner via serverinnhold oppdaget – krever bekreftelse",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Forespurt via MCP – krever alltid bekreftelse",
@@ -736,7 +737,8 @@
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøkkelfilen ble ikke funnet på denne enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er felles med serveren. Dens SSH-programvare er for gammel eller for streng. Oppdater den, eller aktiver moderne algoritmer.",
     "EDIT_COPY_PROGRAM_REFUSED": "Dette programmet kan ikke brukes for en filtype: det er et skall, en tolk, en terminal, en planlegger eller en starter, et skript kjørt av en tolk eller ikke en programfil, ligger i appens egne mapper eller nedlastingsmappen eller ble ikke funnet. Velg et annet program under Innstillinger → Filer.",
-    "EDIT_COPY_PROGRAM_TYPE": "Denne filtypen kan kjøres som et program og åpnes derfor ikke med standardprogrammet. Velg et program for denne filtypen under Innstillinger → Filer."
+    "EDIT_COPY_PROGRAM_TYPE": "Denne filtypen kan kjøres som et program og åpnes derfor ikke med standardprogrammet. Velg et program for denne filtypen under Innstillinger → Filer.",
+    "EDIT_COPY_NO_PROGRAM": "Ingen programmer på denne datamaskinen åpner denne filtypen. Velg et program for denne filtypen under Innstillinger → Filer."
   },
   "mcpServer": {
     "hint": "Eksterne MCP-klienter kan bruke dette til å foreslå kommandoer, fillesing/-skriving og notatoppdateringer på tillatte servere – hver forespørsel krever alltid bekreftelse i appen, uavhengig av eksisterende tillat-regler.",
@@ -1520,6 +1522,13 @@
     "seconds30": "30 sekunder",
     "seconds60": "60 sekunder",
     "minutes5": "5 minutter"
+  },
+  "pendingRequests": {
+    "label": "Ventende forespørsler",
+    "notify": "Varsle om ventende forespørsler",
+    "notifyHint": "Når vinduet er i bakgrunnen og noe venter på deg (godkjenning, passord, vertsnøkkel, spørsmål), vises et systemvarsel.",
+    "attention": "La app-ikonet sprette/blinke ved ventende forespørsler",
+    "attentionHint": "Dock-ikonet spretter, oppgavelinjeknappen blinker, eller vinduet får et hastemerke til du kommer tilbake."
   },
   "voice": {
     "start": "Start taleinndata",
