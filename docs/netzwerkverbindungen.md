@@ -78,8 +78,8 @@ Rechner.
 - `crates/mcp-server` nutzt `reqwest` nur in seinen Tests.
 - `crates/mcp-server` nutzt hyper nur als Server: Ein Test scannt seine
   Quellen und schlägt bei `hyper::client`/`hyper_util::client`, bei
-  Umbenennungen oder Globs der hyper-Crates sowie bei `include!` und
-  `#[path]` fehl.
+  Umbenennungen oder Globs der hyper-Crates sowie bei jedem `include*`-Makro und
+  jedem `path = "…"` in einem Attribut fehl.
 
 Diese Tests stehen in `apps/smart-ssh-community/tests/network_boundary.rs`.
 Wer eine neue Verbindung einführt, trägt sie zuerst hier ein und erweitert

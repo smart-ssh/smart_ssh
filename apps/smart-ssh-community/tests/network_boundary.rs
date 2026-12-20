@@ -23,8 +23,8 @@
 //!    weist Umbenennungen, Globs, `include!` und `#[path]` ab, die das
 //!    verdecken könnten.
 //!
-//! Wer eine dieser Listen erweitert, trägt die neue Verbindung zuerst in
-//! `docs/netzwerkverbindungen.md` ein.
+//! Wer eine neue ausgehende Verbindung braucht, trägt sie zuerst in
+//! `docs/netzwerkverbindungen.md` und dann in die Ausnahmeliste ein.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -485,12 +485,6 @@ fn http_client_edges_catch_direct_and_transitive_additions() {
 /// workspace, so the client parts are compiled for `mcp-server` too.
 const HYPER_CRATES: &[&str] = &["hyper", "hyper_util"];
 
-/// Keywords that can precede a leading `::` (`use ::hyper::..`).
-const RUST_KEYWORDS: &[&str] = &[
-    "use", "pub", "as", "in", "return", "extern", "crate", "mod", "if", "else", "match", "let",
-    "in", "move", "async", "await", "unsafe", "where", "impl", "for", "dyn", "break", "yield",
-];
-
 /// Splits Rust source into tokens: comments (nested block comments too) are
 /// dropped, string, byte-string, raw-string and char literals become `"`,
 /// raw identifiers (`r#client`) lose their prefix, `::` is one token and
@@ -502,11 +496,12 @@ fn rust_tokens(source: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = 0;
     // Skips a quoted literal whose opening quote is at `i`; returns the
-    // index after the closing quote. `hashes` > 0 means a raw string.
-    let skip_quoted = |mut i: usize, hashes: usize| -> usize {
+    // index after the closing quote. A raw string (`raw`) has no escapes,
+    // with or without `#`.
+    let skip_quoted = |mut i: usize, hashes: usize, raw: bool| -> usize {
         i += 1;
         while i < c.len() {
-            if hashes == 0 && c[i] == '\\' {
+            if !raw && c[i] == '\\' {
                 i += 2;
                 continue;
             }
@@ -540,12 +535,13 @@ fn rust_tokens(source: &str) -> Vec<String> {
                 }
             }
         } else if ch == '"' {
-            i = skip_quoted(i, 0);
+            i = skip_quoted(i, 0, false);
             out.push("\"".to_owned());
         } else if ch == '\'' {
             // Char literal (`'a'`, `'\n'`) or lifetime (`'a`).
             if c.get(i + 1) == Some(&'\\') {
-                i += 2;
+                // Skip the escaped character too: `'\''` is a quote char.
+                i += 3;
                 while i < c.len() && c[i] != '\'' {
                     i += 1;
                 }
@@ -566,10 +562,10 @@ fn rust_tokens(source: &str) -> Vec<String> {
             let hashes = c[i..].iter().take_while(|&&h| h == '#').count();
             let raw_prefix = matches!(word.as_str(), "r" | "br" | "cr");
             if raw_prefix && c.get(i + hashes) == Some(&'"') {
-                i = skip_quoted(i + hashes, hashes);
+                i = skip_quoted(i + hashes, hashes, true);
                 out.push("\"".to_owned());
             } else if matches!(word.as_str(), "b" | "c") && c.get(i) == Some(&'"') {
-                i = skip_quoted(i, 0);
+                i = skip_quoted(i, 0, false);
                 out.push("\"".to_owned());
             } else if word == "b" && c.get(i) == Some(&'\'') {
                 i += 1;
@@ -618,27 +614,29 @@ fn hyper_client_references(source: &str) -> Vec<String> {
     let t = rust_tokens(source);
     let mut found = Vec::new();
     for (i, tok) in t.iter().enumerate() {
-        if matches!(tok.as_str(), "include" | "include_str" | "include_bytes")
-            && t.get(i + 1).is_some_and(|n| n == "!")
-        {
+        // Any mention, also through a `use` rename or a `std::` prefix.
+        if matches!(tok.as_str(), "include" | "include_str" | "include_bytes") {
             found.push(format!("{tok}!"));
         }
-        if tok == "path" && i >= 2 && t[i - 1] == "[" && t[i - 2] == "#" {
+        // `path = ".."` in any attribute: `#[path]`, `#![path]`,
+        // `#[cfg_attr(x, path = "..")]`.
+        if tok == "path"
+            && matches!(
+                i.checked_sub(1).map(|p| t[p].as_str()),
+                Some("[" | "," | "(")
+            )
+            && t.get(i + 1).is_some_and(|n| n == "=")
+            && t.get(i + 2).is_none_or(|n| n != "=")
+        {
             found.push("#[path]".to_owned());
         }
         if !HYPER_CRATES.contains(&tok.as_str()) {
             continue;
         }
-        // `my_hyper` is a different token. `x::hyper` and `x.hyper` are not
-        // the crate root; `::hyper`, `{hyper::..}` and a bare `hyper` are.
-        let nested = i >= 2
-            && t[i - 1] == "::"
-            && t[i - 2]
-                .chars()
-                .next()
-                .is_some_and(|ch| ch.is_alphanumeric() || ch == '_')
-            && !RUST_KEYWORDS.contains(&t[i - 2].as_str());
-        if nested || (i > 0 && t[i - 1] == ".") {
+        // `my_hyper` is a different token and `x.hyper` is a field. Every
+        // other `hyper` counts as the crate root, also behind `::`: telling
+        // `x::hyper` from `mut ::hyper` or `'a ::hyper` needs a parser.
+        if i > 0 && t[i - 1] == "." {
             continue;
         }
         match (t.get(i + 1).map(String::as_str), t.get(i + 2)) {
@@ -727,7 +725,7 @@ fn hyper_client_scan_catches_planted_references() {
         // hyper::client is only mentioned in a comment\n\
         /* use hyper::client::conn; */\n\
         let s = \"hyper::client\"; let r = r#\"hyper_util::client\"#;\n\
-        use my_hyper::client; use x::hyper::client; let c = obj.hyper;\n\
+        use my_hyper::client; let c = obj.hyper;\n\
         use hyper_util::{rt::{TokioIo}, service::{x, client}};\n";
     assert_eq!(hyper_client_references(server_only), Vec::<String>::new());
 
@@ -749,6 +747,10 @@ fn hyper_client_scan_catches_planted_references() {
         "use ::hyper::client::conn;",
         "use ::hyper_util::{client::legacy::Client};",
         "pub use ::hyper::client::conn;",
+        "let c: &mut ::hyper::client::Client = x;",
+        "const C: ::hyper::client::Client = x;",
+        "while ::hyper::client::conn::ok() {}",
+        "fn f<'a>(c: &'a ::hyper::client::Client) {}",
         // Raw identifiers.
         "use hyper::r#client::conn;",
         "use hyper_util::{r#client::legacy::Client};",
@@ -763,6 +765,15 @@ fn hyper_client_scan_catches_planted_references() {
         // Files the scan does not read.
         "include!(\"other.rs\");",
         "#[path = \"x.rs\"]\nmod x;",
+        "#![path = \"x.rs\"]",
+        "#[cfg_attr(unix, path = \"x.rs\")]\nmod x;",
+        "use std::include as inc; inc!(\"x.rs\");",
+        "std::include_str!(\"x.rs\");",
+        // Raw strings have no escapes, with or without `#`.
+        "let s = r\"a\\\"; use hyper::client::conn;",
+        "let s = br\"a\\\"; use hyper::client::conn;",
+        // An escaped quote in a char literal.
+        "let q = '\\''; use hyper::client::conn;",
         "mod x { include!(concat!(env!(\"OUT_DIR\"), \"/x.rs\")); }",
     ] {
         assert!(
