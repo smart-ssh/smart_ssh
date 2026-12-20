@@ -183,11 +183,11 @@ fn the_refusals_of_the_tokenizer_do_not_apply_to_the_parser() {
     assert_eq!(nodes("(a) > f")[0], "subshell:(a) > f");
 }
 
-/// Parses `input` on a thread with a 256 KB stack and returns the tree (it is
+/// Parses `input` on a thread with a 1 MiB stack (the smallest default stack, a Windows main thread; debug frames there are larger than on Linux) and returns the tree (it is
 /// inspected and dropped on the test's own stack).
 fn parse_on_small_stack(input: String) -> Program {
     std::thread::Builder::new()
-        .stack_size(256 * 1024)
+        .stack_size(1024 * 1024)
         .spawn(move || tree(&input))
         .unwrap()
         .join()
