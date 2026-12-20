@@ -249,4 +249,128 @@ mod shell_bound_feed {
             }
         }
     }
+
+    /// Runs one chat turn that proposes `proposed` on a session whose shell is
+    /// `decided`, switches the session to `after` while the confirmation card
+    /// is open, then answers with `decision`. Returns the stdin hand-overs and
+    /// the commands that reached the transport.
+    async fn run_with_shell_change(
+        decided: CommandShell,
+        after: CommandShell,
+        decision: ActionUserDecision,
+    ) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
+        let transport = MockSshTransport::default()
+            .with_response(SUDO, output("ok"))
+            .with_response("sudo ls -l", output("ok"));
+        let stdin_calls = transport.stdin_calls_handle();
+        let executed = transport.executed_handle();
+        let mut session = test_session_allowing_everything(
+            vec![
+                AiEvent::ActionProposed(AiAction::SuggestCommand {
+                    command: SUDO.to_string(),
+                }),
+                AiEvent::Done,
+            ],
+            transport,
+        );
+        session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
+        session.set_command_shell_for_tests(decided);
+        let emitter = TestEmitter::default();
+        let store = InMemoryProfileStore::default();
+        let confirmations = ConfirmationRegistry::new();
+        let session = &session;
+        let turn = crate::orchestration::run_chat_turn(
+            session,
+            Uuid::new_v4(),
+            &emitter,
+            &store,
+            &confirmations,
+        );
+        let responder = async {
+            loop {
+                let proposed = emitter
+                    .events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|(name, _)| name == "chat-action-proposed");
+                if proposed {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            // The shell is probed differently after the user saw the notice.
+            session.safety.store_command_shell(after);
+            respond_to_first_proposed_action(&emitter, &confirmations, decision).await;
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::join!(turn, responder)
+        })
+        .await
+        .expect("turn finishes");
+        let calls = stdin_calls.lock().unwrap().clone();
+        let ran = executed.lock().unwrap().clone();
+        (calls, ran)
+    }
+
+    #[tokio::test]
+    async fn test_an_approved_proposal_is_not_fed_after_the_shell_changed() {
+        // Control: unchanged shell, the password is handed over.
+        let (calls, _) = run_with_shell_change(
+            CommandShell::Posix,
+            CommandShell::Posix,
+            ActionUserDecision::Approve,
+        )
+        .await;
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        for (decided, after) in [
+            (CommandShell::Posix, CommandShell::Other),
+            (CommandShell::Other, CommandShell::Posix),
+            (CommandShell::Posix, CommandShell::Status),
+            (CommandShell::Status, CommandShell::Posix),
+        ] {
+            let (calls, ran) =
+                run_with_shell_change(decided, after, ActionUserDecision::Approve).await;
+            assert!(calls.is_empty(), "{decided:?} -> {after:?}: {calls:?}");
+            assert_eq!(ran, [SUDO.to_string()], "{decided:?} -> {after:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_an_edited_proposal_is_not_fed_after_the_shell_changed() {
+        let edit = || ActionUserDecision::EditThenApprove {
+            command: "sudo ls -l".to_string(),
+        };
+        let (calls, _) =
+            run_with_shell_change(CommandShell::Posix, CommandShell::Posix, edit()).await;
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        for (decided, after) in [
+            (CommandShell::Posix, CommandShell::Other),
+            (CommandShell::Other, CommandShell::Posix),
+            (CommandShell::Posix, CommandShell::Status),
+        ] {
+            let (calls, ran) = run_with_shell_change(decided, after, edit()).await;
+            assert!(calls.is_empty(), "{decided:?} -> {after:?}: {calls:?}");
+            assert_eq!(ran, ["sudo ls -l".to_string()], "{decided:?} -> {after:?}");
+        }
+    }
+
+    /// A binding without a decision shell (an automatic run builds its binding
+    /// from the proposal, so this is the fail-closed default) feeds nothing.
+    #[tokio::test]
+    async fn test_a_binding_without_a_decision_shell_feeds_nothing() {
+        let mut session = test_session_allowing_everything(vec![], MockSshTransport::default());
+        session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
+        session.set_command_shell_for_tests(CommandShell::Posix);
+        let store = InMemoryProfileStore::default();
+        let prepared = prepare_command(
+            &session,
+            &store,
+            SUDO.to_string(),
+            &EvaluatedOutgoing::default(),
+        )
+        .await
+        .expect("prepared");
+        assert!(prepared.sudo_feed().is_none());
+    }
 }
