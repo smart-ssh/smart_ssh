@@ -880,8 +880,10 @@ Risks we know about and accept, with the reason.
   request between check and change. Probes, root check and tool run in one
   shell under the same sudo, so they see the same `PATH`. A chmod with
   setuid, setgid or sticky bits keep the per-step checks, and so does the
-  fallback when nothing ran (probe or root-check exit 70/71, or the command
-  could not be started). Any other failure after the tool may have started
+  fallback when nothing ran (sudo refused before the shell under it
+  printed its start marker, probe or root-check exit 70/71 of the started
+  shell, or the server refused the exec request). Any other failure, or a
+  start error after the request was sent, when the tool may have started,
   ends the operation as partly done (`SSH_SFTP_TREE_CHANGED`) with no
   per-step continuation, so a failure cannot move the operation onto the
   path with the larger replacement window. The stored sudo password goes only to

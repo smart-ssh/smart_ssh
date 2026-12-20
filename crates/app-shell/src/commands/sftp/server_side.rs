@@ -2,9 +2,11 @@
 //! on the server as one sudo command (see
 //! `app_logic::sftp_ops::server_side`). When that is not possible (sudo does
 //! not allow the tool, the tool is missing), the caller continues with the
-//! checked SFTP steps, but only when nothing ran (probe or root-check exit, the
-//! command could not be started). A command that failed after it may have
-//! started ends the operation with the tree-changed error: what it did stays
+//! checked SFTP steps, but only when nothing ran: sudo refused (the shell under
+//! it never printed its start marker), the probe or the root check exited, or
+//! the server refused the exec request. A command that failed after it may
+//! have started, or whose start failed in a way that does not rule out that
+//! it ran, ends the operation with the tree-changed error: what it did stays
 //! done and no weaker path continues from there;
 //! a stop or a revocation closes the command's channel and ends the
 //! operation in the app. Closing the channel is only a request to the
@@ -27,11 +29,11 @@ pub(super) enum ServerRun {
     /// It ran and succeeded.
     Done,
     /// Nothing ran (tools not known to be safe, the root is not what the
-    /// operation needs, no password to hand over, the command could not be
-    /// started): the caller continues with the checked steps.
+    /// operation needs, no password to hand over, sudo refused, the server
+    /// refused the exec request): the caller continues with the checked steps.
     Fallback,
     /// The command may have started and did not succeed (any other exit,
-    /// a lost connection): part of the tree may be changed, so there is no
+    /// a lost connection, a start error after the request was sent): part of the tree may be changed, so there is no
     /// continuation with the checked steps. The caller ends with
     /// [`ServerRun::failed_error`].
     Failed,
@@ -130,21 +132,13 @@ pub(super) async fn run_on_server(
                 })
             }
             Ok(None) => return ServerRun::Fallback,
-            // The command never started: nothing changed.
-            Err(err) => {
-                tracing::warn!(
-                    error = %err,
-                    path,
-                    "recursive change on the server could not start; continuing with checked steps"
-                );
-                return ServerRun::Fallback;
-            }
+            Err(err) => return start_failed(&err, path, stop_requested()),
         }
     };
     match result {
         Ok(outcome) if outcome.output.exit_code == Some(0) && !outcome.cancelled => ServerRun::Done,
         Ok(outcome) if outcome.cancelled || stop_requested() => ServerRun::Stopped,
-        Ok(outcome) => classify_failure(&outcome.output, path),
+        Ok(outcome) => classify_failure(&outcome.output, &command.started, path),
         Err(_) if stop_requested() => ServerRun::Stopped,
         Err(err) => {
             tracing::warn!(
@@ -157,10 +151,50 @@ pub(super) async fn run_on_server(
     }
 }
 
-/// Sorts a finished, unsuccessful command: exits 70 and 71 come from the
-/// probe and the root check before the tool ran (the checked steps may
-/// continue); anything else may have come from the tool itself.
-fn classify_failure(output: &ssh_manager_core::ssh::CommandOutput, path: &str) -> ServerRun {
+/// The command could not be started. Only the server's explicit refusal of
+/// the exec request proves that nothing ran. Any other error may come after
+/// the request was sent (reply timeout, a closed connection, a failed write
+/// behind the accepted request), when the command may have run.
+fn start_failed(err: &SshError, path: &str, stop_requested: bool) -> ServerRun {
+    if matches!(err, SshError::ExecUnavailable(_)) {
+        tracing::warn!(
+            path,
+            "recursive change on the server was refused; continuing with checked steps"
+        );
+        return ServerRun::Fallback;
+    }
+    tracing::warn!(
+        error = %err,
+        path,
+        "recursive change on the server could not be started for certain"
+    );
+    if stop_requested {
+        ServerRun::Stopped
+    } else {
+        ServerRun::Failed
+    }
+}
+
+/// Sorts a finished, unsuccessful command. Without the `started` marker on
+/// stdout the shell under sudo never ran: sudo refused (not allowed, a
+/// password it did not get) and nothing changed. With it, exits 70 and 71
+/// come from the probe and the root check before the tool ran; anything else
+/// may have come from the tool itself. Only the first two let the checked
+/// steps continue. The marker, not the exit code or stderr text, tells sudo's
+/// own exit 1 from the tool's.
+fn classify_failure(
+    output: &ssh_manager_core::ssh::CommandOutput,
+    started: &str,
+    path: &str,
+) -> ServerRun {
+    if !String::from_utf8_lossy(&output.stdout).contains(started) {
+        tracing::warn!(
+            exit_code = ?output.exit_code,
+            path,
+            "recursive change on the server was refused by sudo; continuing with checked steps"
+        );
+        return ServerRun::Fallback;
+    }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let first_line = stderr
         .lines()
