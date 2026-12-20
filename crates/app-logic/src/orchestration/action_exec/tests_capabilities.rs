@@ -457,6 +457,19 @@ async fn test_pending_request_is_reported_while_the_second_opinion_hangs() {
     );
 }
 
+/// A second-opinion provider whose request fails.
+struct UnavailableProvider;
+impl ssh_manager_core::ai::AiProvider for UnavailableProvider {
+    fn send(
+        &self,
+        _context: ssh_manager_core::ai::RedactedContext,
+    ) -> std::pin::Pin<Box<dyn futures::Stream<Item = AiEvent> + Send>> {
+        Box::pin(futures::stream::iter(vec![AiEvent::Error(
+            ssh_manager_core::ai::AiError::ProviderUnavailable("down".to_string()),
+        )]))
+    }
+}
+
 /// A second-opinion provider that answers with one fixed verdict.
 struct VerdictProvider(&'static str);
 impl ssh_manager_core::ai::AiProvider for VerdictProvider {
@@ -525,4 +538,32 @@ async fn test_yellow_second_opinion_announces_no_pending_confirmation() {
     ))
     .await;
     assert!(pending.is_empty(), "{pending:?}");
+}
+
+/// An unavailable second opinion also turns the auto-execution into a
+/// confirmation (fail closed), reported once as an escalation.
+#[tokio::test]
+async fn test_unavailable_second_opinion_announces_the_pending_confirmation_once() {
+    use crate::pending_request_notifier::PendingRequestKind;
+    let mut session = test_session(
+        vec![AiEvent::Done],
+        MockSshTransport::default().with_response("ls -la", output("ok")),
+    );
+    allow_everything_as_local_server(&mut session);
+    session.set_risk_second_opinion_provider_for_tests(Some(Box::new(UnavailableProvider)));
+    session.set_risk_second_opinion_budget_for_tests(Some(std::sync::Arc::new(
+        ai_providers::ProviderBudgetGuard::new(),
+    )));
+    let action = AiAction::SuggestCommand {
+        command: "ls -la".to_string(),
+    };
+    let pending = pending_requests_on(
+        session,
+        action,
+        capabilities(true, true),
+        ActionOrigin::Internal,
+    )
+    .await;
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert!(matches!(pending[0].kind, PendingRequestKind::Escalation(_)));
 }
