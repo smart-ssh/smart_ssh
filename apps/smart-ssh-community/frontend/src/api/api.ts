@@ -357,7 +357,7 @@ export const cancelRunningCommand = (actionId: string) =>
  * `crate::commands::list_sessions`). */
 export const listSessions = () => invoke<SessionSummaryDto[]>("list_sessions");
 
-/** Issue #1666: what the server of a session offers (shell, exec, SFTP). */
+/** Issue #1666: what a session offers (shell, exec, SFTP) plus the profile choice "File transfer only". */
 export const sessionCapabilities = (sessionId: string) =>
   invoke<SessionCapabilitiesDto>("session_capabilities", { sessionId });
 

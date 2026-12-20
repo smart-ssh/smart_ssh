@@ -5,8 +5,8 @@
 use futures::StreamExt;
 
 use ssh_manager_core::ai::{
-    AiError, AiEvent, ChatMessage, InvalidToolCallReason, MessageContent, OutputRedactor,
-    RedactedContext, RejectionReason, Role, SessionContext,
+    AiError, AiEvent, ChatMessage, ChatRound, InvalidToolCallReason, MessageContent,
+    OutputRedactor, RedactedContext, RejectionReason, Role, SessionContext,
 };
 use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
@@ -383,6 +383,9 @@ pub async fn run_chat_turn(
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
 ) -> bool {
+    // Issue #1709: this turn answers the user's message, so an open AI
+    // question of this chat is over.
+    session.end_question_request();
     // Issue #102: Sitzungs-Hinweis, falls die Zweitmeinung aktiviert war,
     // aber beim Verbinden nicht eingerichtet werden konnte.
     super::action_exec::announce_second_opinion_setup_failure(session, session_id, emitter);
@@ -455,7 +458,13 @@ pub async fn run_chat_turn(
         // bereits die Antwort, und A1s eigener Retry (im Provider, je
         // Anfrage) deckt eine wegen des Längenlimits leere Folgerunde
         // bereits unabhängig davon ab.
-        let check_for_empty_response = round == 1 || injected_queued_messages;
+        let round_kind = if round == 1 {
+            ChatRound::First
+        } else if injected_queued_messages {
+            ChatRound::FollowUpWithUserMessages
+        } else {
+            ChatRound::FollowUp
+        };
 
         match run_one_round(
             session,
@@ -463,7 +472,7 @@ pub async fn run_chat_turn(
             emitter,
             profile_store,
             action_confirmations,
-            check_for_empty_response,
+            round_kind,
         )
         .await
         {
@@ -596,12 +605,14 @@ seal_wrapper!(seal_for_note, NoteSuggestion);
 
 /// Genau eine KI-Antwortrunde, s. [`RoundOutcome`].
 ///
-/// `check_for_empty_response` (Spec 0080, A2, Klarstellung Q-BL-0259-01):
-/// `true` nur für eine Runde, die eine Nutzer-Nachricht beantwortet — der
-/// Aufrufer [`run_chat_turn`] setzt das für Runde 1 eines Turns sowie für
-/// jede Runde, in die gerade eingereihte Nutzer-Nachrichten eingespeist
-/// wurden, `false` für jede automatische Folgerunde nach einer
-/// ausgeführten/geblockten Aktion.
+/// `round_kind` is also the metadata the request carries (issue #2277). The
+/// empty response check (Spec 0080, A2, Klarstellung Q-BL-0259-01) applies
+/// only to a round that answers a user message: Runde 1 eines Turns
+/// ([`ChatRound::First`]) und jede Runde, in die gerade eingereihte
+/// Nutzer-Nachrichten eingespeist wurden
+/// ([`ChatRound::FollowUpWithUserMessages`]); nicht für jede automatische
+/// Folgerunde nach einer ausgeführten/geblockten Aktion
+/// ([`ChatRound::FollowUp`]).
 #[expect(clippy::cognitive_complexity, reason = "split planned")]
 #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
 async fn run_one_round(
@@ -610,8 +621,12 @@ async fn run_one_round(
     emitter: &dyn EventEmitter,
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
-    check_for_empty_response: bool,
+    round_kind: ChatRound,
 ) -> RoundOutcome {
+    let check_for_empty_response = match round_kind {
+        ChatRound::First | ChatRound::FollowUpWithUserMessages => true,
+        ChatRound::FollowUp => false,
+    };
     let mut request_context = session.ai.context.lock().await.clone();
     // spec-reviewer-Fund (Review dieses Schritts, Etappe 3): geklont statt
     // den `MutexGuard` über den (jetzt potenziell lange laufenden,
@@ -640,12 +655,7 @@ async fn run_one_round(
     // `send()`-Aufruf, s. `reapply_redaction_for_send`-Doc-Kommentar.
     // Issue #505: extension parts are sealed here (limits, redaction,
     // fencing); a failure sends nothing.
-    let round = if check_for_empty_response {
-        ssh_manager_core::ai::ChatRound::First
-    } else {
-        ssh_manager_core::ai::ChatRound::FollowUp
-    };
-    let purpose = ssh_manager_core::ai::AiRequestPurpose::ChatTurn(round);
+    let purpose = ssh_manager_core::ai::AiRequestPurpose::ChatTurn(round_kind);
     let request_context =
         match seal_session_for_send(session, session_id, purpose, request_context).await {
             Ok(context) => context,
