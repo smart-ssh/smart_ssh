@@ -23,17 +23,26 @@ export function useSessionCapabilities(sessionId: string): SessionCapabilitiesDt
       eventSeen = true;
       setCapabilities(payload.capabilities);
     });
-    sessionCapabilities(sessionId)
-      .then((value) => {
-        if (!cancelled && !eventSeen) setCapabilities(value);
-      })
-      .catch((err) => {
-        console.warn("session_capabilities failed:", err);
-        if (!cancelled && !eventSeen) setCapabilities(ASSUMED);
-      });
+    // The query starts only once the listener exists, so no event can fall
+    // between the backend read and the registration.
+    const ready = unlisten.then(() => {
+      if (cancelled) return;
+      return sessionCapabilities(sessionId)
+        .then((value) => {
+          if (!cancelled && !eventSeen) setCapabilities(value);
+        })
+        .catch((err) => {
+          console.warn("session_capabilities failed:", err);
+          if (!cancelled && !eventSeen) setCapabilities(ASSUMED);
+        });
+    });
+    ready.catch((err) => {
+      console.warn("session-capabilities-changed listener failed:", err);
+      if (!cancelled) setCapabilities(ASSUMED);
+    });
     return () => {
       cancelled = true;
-      void unlisten.then((fn) => fn());
+      void unlisten.then((fn) => fn(), () => {});
     };
   }, [sessionId]);
   return capabilities;

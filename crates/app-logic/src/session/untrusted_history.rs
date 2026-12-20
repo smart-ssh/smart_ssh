@@ -15,8 +15,8 @@ use ssh_manager_core::ai::{ChatMessage, MessageContent};
 /// gepackt (`ai-providers::{anthropic,openai_compatible}::
 /// format_command_result`) — im in-memory `ChatMessage` selbst steht noch
 /// kein Fence-Text, ein reiner String-Scan würde solche Einträge sonst
-/// übersehen. `MessageContent::Text` (SFTP-Dateiinhalt, ggf. künftig
-/// weitere Fälle) wird dagegen bereits VOR dem Push in die Historie
+/// übersehen. `MessageContent::Text` und `MessageContent::ActionError` (SFTP-Dateiinhalt, Fehlertext, ggf. künftig
+/// weitere Fälle) werden dagegen bereits VOR dem Push in die Historie
 /// gefenced (s. `orchestration::execute_read_remote_file`), erkennbar am
 /// literalen Tag-Text.
 pub fn history_contains_untrusted_content(history: &[ChatMessage]) -> bool {
@@ -34,7 +34,10 @@ pub fn history_contains_untrusted_content(history: &[ChatMessage]) -> bool {
         .collect();
     history.iter().any(|message| match &message.content {
         MessageContent::CommandResult { .. } => true,
-        MessageContent::Text(text) => open_tags.iter().any(|tag| text.contains(tag.as_str())),
+        // Issue #2247: server text in a failure is fenced, so the same tag scan.
+        MessageContent::Text(text) | MessageContent::ActionError(text) => {
+            open_tags.iter().any(|tag| text.contains(tag.as_str()))
+        }
         // Kommando/Grund stammen von der KI selbst bzw. der lokalen
         // Filter-Engine, nie vom Remote-Server (s. `format_action_
         // rejected`-Doc-Kommentar in `ai-providers`) — keine untrusted

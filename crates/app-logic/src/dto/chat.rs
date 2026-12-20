@@ -478,7 +478,9 @@ impl From<ssh_manager_core::ai::ChatMessage> for ChatHistoryEntryDto {
     fn from(message: ssh_manager_core::ai::ChatMessage) -> Self {
         let role = ChatHistoryRoleDto::from(message.role);
         match message.content {
-            ssh_manager_core::ai::MessageContent::Text(text) => {
+            // Issue #2247: shown exactly like the failure text before.
+            ssh_manager_core::ai::MessageContent::Text(text)
+            | ssh_manager_core::ai::MessageContent::ActionError(text) => {
                 ChatHistoryEntryDto::Text { role, text }
             }
             ssh_manager_core::ai::MessageContent::CommandResult {

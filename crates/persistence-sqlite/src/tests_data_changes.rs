@@ -143,7 +143,10 @@ async fn groups_servers_and_notes_notify_after_create_update_delete() {
         ])
     );
     store.delete_group(&g.id).await.unwrap();
-    assert_eq!(got(&rx), kinds(&[DataKind::Groups, DataKind::Servers]));
+    assert_eq!(
+        got(&rx),
+        kinds(&[DataKind::Groups, DataKind::Servers, DataKind::Notes])
+    );
     silent(&rx);
 }
 
@@ -176,7 +179,7 @@ async fn ai_providers_notify_after_create_activate_delete() {
     let other = provider();
     providers.create(&other).await.unwrap();
     got(&rx);
-    providers.delete(&other.id).await.unwrap();
+    providers.delete(&other.id, None).await.unwrap();
     assert_eq!(got(&rx), kinds(&[DataKind::AiProviders]));
 }
 
