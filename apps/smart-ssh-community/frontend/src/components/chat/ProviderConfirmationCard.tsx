@@ -25,8 +25,7 @@ type CardItem = Extract<ChatItem, { type: "providerConfirmation" }>;
  * `focusComposer`, or to the card if that did not take (e.g. composer hidden);
  * it only moves if focus was on the card or nowhere. An answer given by a touch
  * pointer focuses the card instead, so the on-screen keyboard does not open
- * (issue #1955). Once answered or
- * cancelled the card is read-only. */
+ * (issue #1955). Once answered or cancelled the card is read-only. */
 export function ProviderConfirmationCard({
   item,
   onAnswer,
@@ -45,20 +44,24 @@ export function ProviderConfirmationCard({
   const wasOpen = useRef(false);
   const focusComposerRef = useRef(focusComposer);
   focusComposerRef.current = focusComposer;
-  // Pointer type of the last interaction with an answer button ("keyboard" for
-  // key presses); a provider cancellation leaves it null.
   const statusRef = useRef(item.status);
   statusRef.current = item.status;
+  // Pointer type of the last interaction with an answer button ("keyboard" for
+  // key presses). The settling effect consumes it and reopening clears it, so
+  // an earlier press never steers a later settle that had no press of its own.
   const answerPointer = useRef<string | null>(null);
   useEffect(() => {
     const section = sectionRef.current;
     if (open) {
+      answerPointer.current = null;
       const active = document.activeElement;
       if (active === null || !isTextField(active)) rejectRef.current?.focus();
     } else if (wasOpen.current && section !== null) {
+      const pointer = answerPointer.current;
+      answerPointer.current = null;
       const active = document.activeElement;
       if (active === null || active === document.body || section.contains(active)) {
-        const byTouch = statusRef.current === "answered" && answerPointer.current === "touch";
+        const byTouch = statusRef.current === "answered" && pointer === "touch";
         if (byTouch || !(focusComposerRef.current?.() ?? false)) section.focus();
       }
     }

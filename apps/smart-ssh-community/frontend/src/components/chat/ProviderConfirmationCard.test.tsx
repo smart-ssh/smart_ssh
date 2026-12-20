@@ -76,4 +76,16 @@ describe("ProviderConfirmationCard focus after settling", () => {
     rerender(card(item("cancelled"), focusComposer));
     expect(focusComposer).toHaveBeenCalledTimes(1);
   });
+
+  it("a touch press before a failed answer does not steer a later settle", () => {
+    const focusComposer = vi.fn(() => true);
+    const { rerender } = render(card(item("open"), focusComposer));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "No" }), { pointerType: "touch" });
+    rerender(card(item("answered"), focusComposer));
+    expect(focusComposer).not.toHaveBeenCalled();
+    // The answer failed: the card reopens, then is settled without any press.
+    rerender(card(item("open"), focusComposer));
+    rerender(card(item("answered"), focusComposer));
+    expect(focusComposer).toHaveBeenCalledTimes(1);
+  });
 });

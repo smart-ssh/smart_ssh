@@ -189,7 +189,7 @@ Regeln:
     Fokus in die Eingabe (oder, wenn sie nicht erreichbar ist, auf die Karte),
     sofern er auf der Karte oder nirgends war. Wurde die Antwort mit einem
     Touch-Zeiger gegeben, geht der Fokus stattdessen auf die Karte, damit sich
-    die Bildschirmtastatur nicht öffnet; Tastatur und Maus bleiben bei der
+    die Bildschirmtastatur nicht öffnet; Tastatur, Maus und Stift bleiben bei der
     Eingabe, und ein Abbruch durch den Anbieter verhält sich wie zuvor. Alle Schaltflächen sind per Tab
     erreichbar. Ein Klick sendet
     die Antwort an den Anbieter; danach zeigt die Karte die Wahl und ist nicht
