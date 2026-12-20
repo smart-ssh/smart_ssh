@@ -272,6 +272,12 @@ pub(super) async fn delete_impl_reporting(
                 audit_elevated_change(Some(audit), "delete", path, false);
                 return Err(ServerRun::stop_error(channel));
             }
+            ServerRun::TreeChanged => {
+                let err = ServerRun::tree_changed_error(path);
+                rows.finish(Err((err.code(), err.to_string())));
+                audit_elevated_change(Some(audit), "delete", path, false);
+                return Err(err.into());
+            }
             ServerRun::Fallback => {}
         }
     }

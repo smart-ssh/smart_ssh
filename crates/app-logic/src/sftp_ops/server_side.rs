@@ -8,28 +8,25 @@
 //!
 //! What stays open, per tool family (Spec 0054, THREAT-MODEL.md §6):
 //! - `rm`, `chown` (GNU, BSD/macOS): a folder below the root replaced by a
-//!   link while the command runs is not followed. The root of `rm` is looked
-//!   at before the command starts; replaced between that check and the
-//!   command's first step, `rm` removes the link itself. `rm` runs in the
-//!   entered parent of the selected entry and deletes it by name, so a folder
-//!   above the root replaced by a link before the entry is recognised by its
-//!   physical path; one replaced after the `cd` is not followed. `chown` runs
-//!   on the entered root.
+//!   link while the command runs is not followed.
 //! - `chmod` (GNU coreutils only): from 9.5 on no link is followed. Older
 //!   versions change each entry by its name and follow a link in the last
 //!   component: an entry below the root replaced by a link between the
 //!   tool's directory read and its change of that entry is followed. The
-//!   window is one entry's step, not a whole level. The root is entered first
-//!   and given as `.`, so it is never followed.
+//!   window is one entry's step, not a whole level.
+//! - The root and the folders above it: each operation enters a folder with
+//!   `cd -P` and runs the tool on a name inside it (see
+//!   [`ServerSideOp::target`]). A link at or above that folder before the
+//!   `cd` is recognised by its physical path and ends the operation
+//!   ([`EXIT_PATH_CHANGED`]); a replacement after the `cd` is not followed.
+//!   For `rm` the entry itself is looked at before the command starts;
+//!   replaced between that look and the tool's first step, `rm` removes the
+//!   link itself.
 //! - Everything else: the checked per-step path, whose window is one request
 //!   between the check of a folder and the change in it.
 //!
-//! chmod and chown enter the root and run on `.`, so a root replaced by a link
-//! after the check is not followed, and one replaced before the entry is
-//! recognised by its physical path (see [`ServerSideOp::root_check`]).
-//!
-//! The probes, the root check and the tool run in one `/bin/sh` under the same
-//! sudo, so they see the `PATH` the tool gets.
+//! The probes, the folder entry and the tool run in one `/bin/sh` under the
+//! same sudo, so they see the `PATH` the tool gets.
 //!
 //! The command goes through the login shell of the account like every exec
 //! command; it is built for `/bin/sh -c` with [`shell_single_quote`], which
@@ -47,6 +44,10 @@ pub const EXIT_TOOLS_NOT_SAFE: i32 = 70;
 /// Exit code when the root is not what the operation needs (a link, not a
 /// folder for chmod/chown, missing for delete). Nothing was changed.
 pub const EXIT_ROOT_NOT_PLAIN: i32 = 71;
+/// Exit code when the folder entered is not the selected one physically: a
+/// link at or above it replaced a folder. Nothing was changed; the caller
+/// ends the operation with the tree-changed error instead of continuing.
+pub const EXIT_PATH_CHANGED: i32 = 72;
 
 /// What runs on the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,71 +82,79 @@ impl ServerSideOp {
         }
     }
 
-    /// Shell test of the root `"$p"` (delete: its parent `"$d"` and name
-    /// `"$n"`, see [`ENTER_PARENT`]) and the entry into the folder. Delete
-    /// needs something to delete (a link counts, `rm` removes the
-    /// link itself). chmod/chown need a real folder, not a link (`chmod`
-    /// follows a link given as operand); they enter it with `cd -P` and run on
-    /// `.`, so a root replaced after the entry is no operand the tool could
-    /// follow. A root (or a folder above it) replaced by a link between the
-    /// check and the `cd` leads somewhere else: the physical working folder
-    /// is then not the selected path. It is read from the external, kernel-backed
-    /// `pwd` binary (`getcwd`), not the shell built-in, which on some `sh`
-    /// implementations reports the logical path; a sentinel keeps trailing
-    /// newlines of the path from being dropped. Without such a binary the
-    /// check fails closed. The command exits with
-    /// [`EXIT_ROOT_NOT_PLAIN`] before the tool starts. A selected path that is
-    /// not canonical (a link above the root, `..`) never equals it and takes
-    /// the checked path. Left open: a swap after the `cd` (the tool then
-    /// works on the folder entered, which is the selected one).
-    fn root_check(self) -> &'static str {
+    /// The script parts of this operation on the selected `path` (absolute,
+    /// no trailing slash; `None` for a delete of `.`/`..`, which would not
+    /// name the selected entry once its parent is entered).
+    ///
+    /// Every operation enters a folder with `cd -P` and requires that its
+    /// physical path is the selected one ([`pin_physical`]): a link at or
+    /// above it leads elsewhere, the command exits with
+    /// [`EXIT_PATH_CHANGED`] and changes nothing. The tool then gets an
+    /// operand relative to that folder, never a path that could be
+    /// resolved again through a folder replaced meanwhile:
+    /// - chmod/chown enter the root itself (it must be a real folder, not a
+    ///   link: `chmod` follows a link given as operand, [`EXIT_ROOT_NOT_PLAIN`]
+    ///   otherwise) and run on `.`.
+    /// - delete enters the parent of the entry and removes it by its name
+    ///   there. The entry must exist ([`EXIT_ROOT_NOT_PLAIN`] otherwise); a
+    ///   link counts, `rm` removes the link itself.
+    fn target(self, path: &str) -> Option<Target> {
         match self {
-            ServerSideOp::Delete => ENTER_PARENT,
-            ServerSideOp::Chmod { .. } | ServerSideOp::Chown { .. } => ENTER_ROOT,
-        }
-    }
-
-    /// What the tool gets as its operand.
-    fn operand(self) -> &'static str {
-        match self {
-            ServerSideOp::Delete => r#""$n""#,
-            ServerSideOp::Chmod { .. } | ServerSideOp::Chown { .. } => ".",
+            ServerSideOp::Delete => {
+                let (dir, name) = split_parent(path)?;
+                Some(Target {
+                    bindings: format!(
+                        "d={}; n={}",
+                        shell_single_quote(&dir),
+                        shell_single_quote(name)
+                    ),
+                    check: format!(
+                        r#"{}; [ -e "$n" ] || [ -h "$n" ] || exit {EXIT_ROOT_NOT_PLAIN}"#,
+                        pin_physical("d")
+                    ),
+                    operand: r#""$n""#,
+                })
+            }
+            ServerSideOp::Chmod { .. } | ServerSideOp::Chown { .. } => Some(Target {
+                bindings: format!("p={}", shell_single_quote(path)),
+                check: format!(
+                    r#"{{ [ -d "$p" ] && [ ! -h "$p" ]; }} || exit {EXIT_ROOT_NOT_PLAIN}; {}"#,
+                    pin_physical("p")
+                ),
+                operand: ".",
+            }),
         }
     }
 }
 
-/// Root check and entry of chmod/chown, see [`ServerSideOp::root_check`].
-const ENTER_ROOT: &str = r#"{ [ -d "$p" ] && [ ! -h "$p" ]; } || exit 71; cd -P -- "$p" 2>/dev/null || exit 71; w=$({ /bin/pwd -P || /usr/bin/pwd -P; } 2>/dev/null; echo x); [ "$w" = "$(printf '%s\nx' "$p")" ] || exit 71"#;
+/// The script parts of an operation, see [`ServerSideOp::target`].
+struct Target {
+    bindings: String,
+    check: String,
+    operand: &'static str,
+}
 
-/// Root check of delete: enter the parent of the selected entry (`$d`) with
-/// `cd -P`, require that its physical path is the selected one (a link at or
-/// above the parent leads elsewhere and exits with 71, same sentinel as
-/// [`ENTER_ROOT`]) and that the entry `$n` exists (a link counts). `rm` then
-/// removes `$n` by its name inside the entered parent, never by a path that
-/// could be re-resolved through a replaced folder. A relative `$d` (tests
-/// only; the selected paths are absolute) is entered but not compared.
-const ENTER_PARENT: &str = r#"cd -P -- "$d" 2>/dev/null || exit 71; case "$d" in /*) w=$({ /bin/pwd -P || /usr/bin/pwd -P; } 2>/dev/null; echo x); [ "$w" = "$(printf '%s\nx' "$d")" ] || exit 71;; esac; [ -e "$n" ] || [ -h "$n" ] || exit 71"#;
+/// Shell: enter the folder in `$var` without following links and require
+/// that the physical working directory is the selected path itself
+/// (`$(...)` drops trailing newlines, hence the sentinel `x`). A folder
+/// that cannot be entered is [`EXIT_ROOT_NOT_PLAIN`], a different physical
+/// path [`EXIT_PATH_CHANGED`].
+fn pin_physical(var: &str) -> String {
+    format!(
+        r#"cd -P -- "${var}" 2>/dev/null || exit {EXIT_ROOT_NOT_PLAIN}; w=$({{ /bin/pwd -P || /usr/bin/pwd -P; }} 2>/dev/null; echo x); [ "$w" = "$(printf '%s\nx' "${var}")" ] || exit {EXIT_PATH_CHANGED}"#
+    )
+}
 
-/// The selected `path` (no trailing slash, not empty) as the folder that
-/// holds it and the entry's name in it. `None` for a name that is `.` or
-/// `..`, which would not name the selected entry once the parent is entered.
+/// The selected `path` (absolute, no trailing slash, not empty) as the
+/// folder that holds it and the entry's name in it. `None` for a name that is
+/// `.` or `..`.
 fn split_parent(path: &str) -> Option<(String, &str)> {
-    let (dir, name) = path.rsplit_once('/').unwrap_or((".", path));
+    let (dir, name) = path.rsplit_once('/')?;
     if matches!(name, "" | "." | "..") {
         return None;
     }
     let dir = dir.trim_end_matches('/');
-    Some((
-        if dir.is_empty() && path.starts_with('/') {
-            "/"
-        } else if dir.is_empty() {
-            "."
-        } else {
-            dir
-        }
-        .to_string(),
-        name,
-    ))
+    Some((if dir.is_empty() { "/" } else { dir }.to_string(), name))
 }
 
 /// The exec line of a server-side operation and, when the stored sudo
@@ -161,13 +170,14 @@ pub struct ServerSideCommand {
 /// '<prompt>' -v && …`), and [`ServerSideCommand::prompt`] is the marker the
 /// transport waits for before it writes the stored password; without, sudo
 /// must not ask (`-n`). Before the operation the line probes the tools and
-/// the root (see the module docs) and exits with [`EXIT_TOOLS_NOT_SAFE`] or
-/// [`EXIT_ROOT_NOT_PLAIN`] without changing anything. `None` when the
-/// server-side path is not usable and the caller falls back to the checked
-/// SFTP steps: an invalid user, a path with control characters (csh/tcsh
-/// cannot quote them) or U+FFFD (a name that was not valid UTF-8 and cannot
-/// be addressed), an empty path or the root folder, a chmod with special
-/// bits, or a chown that changes nothing.
+/// the root (see the module docs) and exits with [`EXIT_TOOLS_NOT_SAFE`],
+/// [`EXIT_ROOT_NOT_PLAIN`] or [`EXIT_PATH_CHANGED`] without changing
+/// anything. `None` when the server-side path is not usable and the caller
+/// falls back to the checked SFTP steps: an invalid user, a path with
+/// control characters (csh/tcsh cannot quote them) or U+FFFD (a name that was
+/// not valid UTF-8 and cannot be addressed), a path that is not absolute,
+/// empty or the root folder, a delete of an entry named `.` or `..`, a chmod
+/// with special bits, or a chown that changes nothing.
 pub fn server_side_command(
     op: ServerSideOp,
     path: &str,
@@ -181,7 +191,7 @@ pub fn server_side_command(
     // `rm -rf dir/` on a link to a folder would empty the link's target; the
     // path is passed without trailing slashes, like the SFTP steps use it.
     let path = path.trim_end_matches('/');
-    if path.is_empty() {
+    if path.is_empty() || !path.starts_with('/') {
         return None;
     }
     let tool = match op {
@@ -199,25 +209,16 @@ pub fn server_side_command(
             format!("chown -R -P -h -- {owner}")
         }
     };
-    // The probes, the root check and the tool run in one shell **under the
+    // The probes, the folder entry and the tool run in one shell **under the
     // same sudo**, so they see the `PATH` the tool itself gets (sudo's
     // `secure_path` can differ from the login account's).
-    let vars = match op {
-        ServerSideOp::Delete => {
-            let (dir, name) = split_parent(path)?;
-            format!(
-                "d={}; n={}",
-                shell_single_quote(&dir),
-                shell_single_quote(name)
-            )
-        }
-        _ => format!("p={}", shell_single_quote(path)),
-    };
+    let target = op.target(path)?;
     let inner = format!(
-        "{vars}; {}; {}; {tool} {}",
+        "{}; {}; {}; {tool} {}",
+        target.bindings,
         op.tool_probe(),
-        op.root_check(),
-        op.operand(),
+        target.check,
+        target.operand,
     );
     let run = format!(
         "-u {target_user} -- /bin/sh -c {}",
@@ -452,9 +453,12 @@ mod tests {
     /// is shell text run right before `cd` (a swap of `$p` in the check-to-use window).
     #[cfg(unix)]
     fn enter_root_locally(root: &std::path::Path, before_cd: &str) -> (i32, String) {
+        let target = ServerSideOp::Chmod { mode: 0o700 }
+            .target(&root.to_string_lossy())
+            .unwrap();
         let script = format!(
-            "p={}; cd() {{ {before_cd}; command cd \"$@\"; }}; {ENTER_ROOT}; pwd -P",
-            shell_single_quote(&root.to_string_lossy())
+            "{}; cd() {{ {before_cd}; command cd \"$@\"; }}; {}; pwd -P",
+            target.bindings, target.check
         );
         let out = std::process::Command::new("/bin/sh")
             .args(["-c", &script])
@@ -485,7 +489,7 @@ mod tests {
             shell_single_quote(&outside.to_string_lossy())
         );
         let (code, cwd) = enter_root_locally(&root, &swap);
-        assert_eq!((code, cwd.as_str()), (71, ""));
+        assert_eq!((code, cwd.as_str()), (EXIT_PATH_CHANGED, ""));
         // The physical path comes from the external `pwd`: a shell whose
         // built-in reports the selected path anyway does not hide the swap.
         let root2 = base_path.join("second");
@@ -495,7 +499,7 @@ mod tests {
             shell_single_quote(&outside.to_string_lossy())
         );
         let (code, _) = enter_root_locally(&root2, &swap2);
-        assert_eq!(code, 71);
+        assert_eq!(code, EXIT_PATH_CHANGED);
         // A trailing newline in the folder name survives the comparison.
         let nl_root = base_path.join("trail\n");
         std::fs::create_dir(&nl_root).unwrap();
@@ -522,7 +526,16 @@ mod tests {
 
     #[test]
     fn unusable_inputs_fall_back_to_the_sftp_steps() {
-        for path in ["", "/", "//", "/srv/a\nb", "/srv/a\u{FFFD}b"] {
+        for path in [
+            "",
+            "/",
+            "//",
+            "/srv/a\nb",
+            "/srv/a\u{FFFD}b",
+            "srv/x",
+            "/srv/..",
+            "/srv/.",
+        ] {
             assert_eq!(
                 server_side_command(ServerSideOp::Delete, path, "root", false),
                 None,
@@ -731,7 +744,7 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
         // physical path differs, so nothing runs.
         for op in &ops()[1..] {
             let (code, ran) = run(*op, &link.join("sub"));
-            assert_eq!(code, Some(EXIT_ROOT_NOT_PLAIN), "{op:?} below a link");
+            assert_eq!(code, Some(EXIT_PATH_CHANGED), "{op:?} below a link");
             assert!(ran.iter().all(|l| !l.starts_with("ran ")));
             assert_eq!(run(*op, &real.join("sub")).0, Some(0), "{op:?} sub");
         }
@@ -768,7 +781,7 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
             server.run("sh", &line, tree.path())
         };
         let (code, ran) = run(&link.join("t"));
-        assert_eq!(code, Some(EXIT_ROOT_NOT_PLAIN));
+        assert_eq!(code, Some(EXIT_PATH_CHANGED));
         assert!(ran.iter().all(|l| !l.starts_with("ran ")), "{ran:?}");
         let (code, ran) = run(&real.join("t"));
         assert_eq!(code, Some(0));
@@ -780,7 +793,7 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
         assert_eq!(split_parent("/srv/www"), Some(("/srv".into(), "www")));
         assert_eq!(split_parent("/srv//www"), Some(("/srv".into(), "www")));
         assert_eq!(split_parent("/www"), Some(("/".into(), "www")));
-        assert_eq!(split_parent("www"), Some((".".into(), "www")));
+        assert_eq!(split_parent("www"), None);
         assert_eq!(split_parent("/srv/.."), None);
         assert_eq!(split_parent("/srv/."), None);
     }
@@ -802,12 +815,13 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
             })
             .collect();
         for path in [r"x\';id;echo '", "a!#b", "$(id) `id`", "-rf"] {
-            // Relative to `tree` (the command's working directory), so the
-            // root check finds the entry under exactly this name.
-            std::fs::write(tree.path().join(path), "x").unwrap();
-            let line = server_side_command(ServerSideOp::Delete, path, "root", false)
-                .unwrap()
-                .command;
+            // The tool gets the name inside the entered parent.
+            let full = tree.path().canonicalize().unwrap().join(path);
+            std::fs::write(&full, "x").unwrap();
+            let line =
+                server_side_command(ServerSideOp::Delete, full.to_str().unwrap(), "root", false)
+                    .unwrap()
+                    .command;
             for shell in &shells {
                 let (code, args) = server.run(shell, &line, tree.path());
                 assert_eq!(code, Some(0), "{shell} {path}");

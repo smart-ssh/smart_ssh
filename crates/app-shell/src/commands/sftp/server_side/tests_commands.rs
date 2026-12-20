@@ -328,6 +328,38 @@ async fn test_a_failing_server_command_falls_back_to_the_checked_steps() {
     assert!(f.elevated.file_content("/t").is_none(), "deleted over SFTP");
 }
 
+/// A folder above the selected entry is not the selected one physically
+/// (exit 72): delete, chmod and chown end with the tree-changed error; the
+/// checked steps do not run and nothing was changed over SFTP.
+#[tokio::test]
+async fn test_a_replaced_parent_ends_the_operation_instead_of_falling_back() {
+    use app_logic::sftp_ops::server_side::EXIT_PATH_CHANGED;
+    let f = fixture(EXIT_PATH_CHANGED, SudoAuth::Nopasswd);
+    let channel = f.channel();
+    let errors = [
+        delete_impl(&f.session, &channel, "/t").await.unwrap_err(),
+        chmod_impl(&f.session, &channel, "/t", 0o700, true, false)
+            .await
+            .unwrap_err(),
+        chown_impl(&f.session, &channel, "/t", Some("0"), None, true)
+            .await
+            .unwrap_err(),
+    ];
+    for err in errors {
+        assert_eq!(err.code, Some("SSH_SFTP_TREE_CHANGED"), "{err:?}");
+    }
+    assert_eq!(f.commands().len(), 3);
+    assert!(f.elevated.file_content("/t").is_some());
+    assert!(
+        !f.elevated
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("remove") || c.starts_with("set_")),
+        "{:?}",
+        f.elevated.calls()
+    );
+}
+
 #[tokio::test]
 async fn test_normal_channel_never_runs_a_server_command() {
     let f = fixture(0, SudoAuth::Nopasswd);

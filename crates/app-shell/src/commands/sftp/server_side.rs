@@ -13,7 +13,7 @@ use super::*;
 use crate::commands::elevation::ElevatedAudit;
 use crate::elevated_sftp::SudoAuth;
 use app_logic::sftp_ops::server_side::{
-    server_side_command, ServerSideOp, EXIT_ROOT_NOT_PLAIN, EXIT_TOOLS_NOT_SAFE,
+    server_side_command, ServerSideOp, EXIT_PATH_CHANGED, EXIT_ROOT_NOT_PLAIN, EXIT_TOOLS_NOT_SAFE,
 };
 
 /// How often a running server command looks at stop and revocation.
@@ -28,6 +28,11 @@ pub(super) enum ServerRun {
     /// what the operation needs, sudo refuses, the command fails): the caller
     /// continues with the checked steps.
     Fallback,
+    /// A folder at or above the selected entry is not the one that was
+    /// selected (replaced by a link): nothing was changed and the checked
+    /// steps would only find the same, so the operation ends with
+    /// [`ServerRun::tree_changed_error`].
+    TreeChanged,
     /// The operation was stopped or the elevated channel revoked before or
     /// during the run; what the command already did stays done. The caller
     /// ends with [`ServerRun::stop_error`].
@@ -35,6 +40,12 @@ pub(super) enum ServerRun {
 }
 
 impl ServerRun {
+    /// The error that ends the operation after [`ServerRun::TreeChanged`]
+    /// (`SSH_SFTP_TREE_CHANGED`, like the checked steps).
+    pub(super) fn tree_changed_error(path: &str) -> ssh_manager_core::ssh::SshError {
+        ssh_manager_core::ssh::SshError::SftpTreeChanged(path.to_string())
+    }
+
     /// The error that ends the operation after [`ServerRun::Stopped`]: the
     /// known message of an inactive elevated mode after a revocation, the
     /// quiet "stopped" otherwise.
@@ -123,6 +134,9 @@ pub(super) async fn run_on_server(
     match result {
         Ok(outcome) if outcome.output.exit_code == Some(0) && !outcome.cancelled => ServerRun::Done,
         Ok(outcome) if outcome.cancelled || stop_requested() => ServerRun::Stopped,
+        Ok(outcome) if outcome.output.exit_code == Some(EXIT_PATH_CHANGED) => {
+            ServerRun::TreeChanged
+        }
         Ok(outcome) => {
             let output = outcome.output;
             let reason = match output.exit_code {

@@ -602,7 +602,29 @@ impl SftpSession for GatedSftp {
 
     async fn lstat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
         self.record(format!("lstat {path}")).await;
-        self.entry(path)
+        // A folder that holds an entry exists, as on a real server (the
+        // elevated operations look at the folders above their root).
+        let holds_entries = {
+            let prefix = format!("{}/", path.trim_end_matches('/'));
+            self.0
+                .entries
+                .lock()
+                .unwrap()
+                .keys()
+                .any(|k| k.starts_with(&prefix))
+        };
+        match self.entry(path) {
+            Err(_) if holds_entries => Ok(remote_entry(
+                path,
+                &Entry {
+                    is_dir: true,
+                    permissions: 0o755,
+                    content: Vec::new(),
+                    symlink: false,
+                },
+            )),
+            answer => answer,
+        }
     }
 
     async fn remove(&mut self, path: &str) -> Result<(), SshError> {
@@ -907,7 +929,7 @@ fn test_capture_sees_a_line_whose_callsite_another_thread_reached_first() {
 /// über den widerrufenen Kanal weiter und der Befehl endet mit `Ok`.
 #[tokio::test]
 async fn test_t1_disabling_during_a_recursive_delete_stops_it_immediately() {
-    let elevated = GatedSftp::small_tree(10);
+    let elevated = GatedSftp::small_tree(12);
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
 

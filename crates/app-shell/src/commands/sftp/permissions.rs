@@ -105,6 +105,12 @@ pub(super) async fn chmod_impl_reporting(
                 audit_elevated_change(Some(audit), "chmod", path, false);
                 return Err(ServerRun::stop_error(channel));
             }
+            ServerRun::TreeChanged => {
+                let err = ServerRun::tree_changed_error(path);
+                rows.finish(Err((err.code(), err.to_string())));
+                audit_elevated_change(Some(audit), "chmod", path, false);
+                return Err(err.into());
+            }
             ServerRun::Fallback => {}
         }
     }
@@ -225,6 +231,12 @@ pub(super) async fn chown_impl_reporting(
                 rows.finish(Ok(false));
                 audit_elevated_change(Some(audit), "chown", path, false);
                 return Err(ServerRun::stop_error(channel));
+            }
+            ServerRun::TreeChanged => {
+                let err = ServerRun::tree_changed_error(path);
+                rows.finish(Err((err.code(), err.to_string())));
+                audit_elevated_change(Some(audit), "chown", path, false);
+                return Err(err.into());
             }
             ServerRun::Fallback => {}
         }

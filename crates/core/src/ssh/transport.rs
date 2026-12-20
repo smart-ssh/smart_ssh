@@ -422,6 +422,12 @@ pub trait SftpSession: Send {
     async fn real_path(&mut self, _path: &str) -> Result<String, SshError> {
         Err(SshError::ChannelError("real_path is not supported".into()))
     }
+    /// `true` for the session of the elevated channel. Recursive operations
+    /// pin the folders above their root there (Spec 0054, part 3); the
+    /// default is the normal channel.
+    fn runs_elevated(&self) -> bool {
+        false
+    }
     async fn remove(&mut self, path: &str) -> Result<(), SshError>;
     async fn rename(&mut self, from: &str, to: &str) -> Result<(), SshError>;
     /// Issue #625: benennt `from` atomar nach `to` um und **ersetzt** dabei

@@ -814,24 +814,33 @@ Risks we know about and accept, with the reason.
   ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).** Recursive delete,
   chmod and chown re-check before every listing and change that the path
   still leads to the same place below the chosen folder and that no folder
-  on the way has become a link; otherwise they stop. Before the first
-  request they refuse a root whose canonical path (read from the server) is
-  not the selected path, which also covers a folder above the root replaced
-  by a link (a server that does not answer the canonical-path request leaves
-  only the checks of the root and below). A chmod or chown on a single entry
-  stops when the entry is a link now (the change would land on its target);
-  a delete of a single entry only unlinks and follows nothing. Check and
-  action are separate requests, so a short window remains, and a folder
-  another user renames onto the selected name inside the same parent is not
-  detected (the selection records no device and inode: the listing does not
-  carry them), so the action then runs on that folder. With elevated rights,
+  on the way has become a link; otherwise they stop. Over the elevated
+  channel every operation also pins the folders above the selected entry
+  before it changes anything: the server's canonical path of the root (or,
+  for a single entry, of its parent) must be the selected path, otherwise
+  the operation ends with the tree-changed error; a server that does not
+  answer the canonical-path request is asked for each folder from `/` down
+  with `lstat`, which must be a folder and no link. A canonical path that
+  differs later in a walk is a change, not a reason to ask `lstat` again. A
+  chmod or chown on a single entry stops when the entry is a link now (the
+  change would land on its target); a delete of a single entry only unlinks
+  and follows nothing. The normal channel keeps its checks (the root's own
+  `lstat` for a recursive change, the checks below the root) and does not
+  pin the folders above. Check and action are separate requests, so a short
+  window remains, and a folder another user renames onto the selected name
+  inside the same parent is not detected (the listing carries no device and
+  inode, [ADR 0182](docs/adr/0182-elevated-parent-pin-decisions.md)), so the
+  action then runs on that folder. With elevated rights,
   recursive delete, chmod and chown run on the server as one sudo command
   (`rm -rf`, `chmod -R`, `chown -R -P -h`), but only when the command's own
   probe finds tools that walk the tree by open folder handles: GNU
   coreutils (`rm`, `chown`, `chmod`) or BSD/macOS (`rm`, `chown`). BusyBox
   and unknown tools walk by path and would follow a replaced folder, so
   there, and for a root that is a link or missing, or a name that is not
-  valid UTF-8, the checked per-step path runs. Remaining window per family:
+  valid UTF-8, the checked per-step path runs; a folder at or above the
+  entered one that is replaced by a link (the physical path differs) ends
+  the operation with the tree-changed error instead. Remaining window per
+  family:
   `rm` and `chown` never follow a link below the root; `rm` enters the
   parent of the selected entry (`cd -P`, same physical-path comparison as
   below, so a link at or above the parent is rejected) and removes the entry

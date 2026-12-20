@@ -170,16 +170,23 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   Link ist (eine Anfrage nach dem kanonischen Pfad, sonst ein `lstat` je
   Ebene). Ist das nicht mehr so, bricht die Aktion an dieser Stelle mit
   einer übersetzten Meldung ab, die sagt, dass sich der Ordner geändert hat,
-  und den nächsten Schritt nennt (Fehlercode `SSH_SFTP_TREE_CHANGED`). Ist die gewählte Wurzel selbst inzwischen ein Link
-  oder liegt sie hinter einem Link (ein Ordner darüber wurde ersetzt; der
-  kanonische Pfad des Servers ist dann nicht der gewählte Pfad),
-  endet die Aktion ebenso, bevor etwas geändert wird (antwortet der Server
-  nicht auf die Anfrage nach dem kanonischen Pfad, gilt das nur für die
-  Wurzel und alles darunter); ebenso chmod und chown auf einen einzelnen
-  Eintrag, der inzwischen ein Link ist (die Änderung träfe das Ziel).
+  und den nächsten Schritt nennt (Fehlercode `SSH_SFTP_TREE_CHANGED`). Im erhöhten Modus prüft die App außerdem vor der
+  ersten Änderung, dass die Ordner über dem gewählten Eintrag unverändert
+  sind, auch bei Dateien und bei chmod/chown ohne Rekursion: Der kanonische
+  Pfad des Servers für die Wurzel (bei einem einzelnen Eintrag für dessen
+  Elternordner) muss der gewählte Pfad sein; antwortet der Server darauf
+  nicht, muss jeder Ordner von `/` bis dorthin per `lstat` ein Ordner und
+  kein Link sein. Sonst endet die Aktion ebenso, bevor etwas geändert wird;
+  ein kanonischer Pfad, der sich später in einem Lauf ändert, gilt als
+  Änderung und wird nicht erneut per `lstat` geprüft. Ebenso endet chmod und
+  chown auf einen einzelnen Eintrag, der inzwischen ein Link ist (die
+  Änderung träfe das Ziel); Löschen eines einzelnen Eintrags entfernt nur
+  diesen und folgt nichts. Im normalen Modus bleibt es bei den Prüfungen
+  unterhalb der Wurzel und der `lstat`-Prüfung der Wurzel bei rekursivem
+  chmod/chown.
   Nicht erkannt wird ein Ordner, den ein anderer Benutzer im selben
-  Elternordner auf den gewählten Namen umbenennt (die Auswahl merkt sich
-  weder Gerät noch Inode); die Aktion trifft dann diesen Ordner;
+  Elternordner auf den gewählten Namen umbenennt (die Auflistung liefert
+  weder Gerät noch Inode, ADR 0182); die Aktion trifft dann diesen Ordner;
   schon Gelöschtes bzw. Geändertes bleibt. Die Prüfung engt das Fenster ein,
   schließt es aber nicht: Prüfung und Aktion sind getrennte Anfragen, es
   bleibt ein kurzes Restfenster (Threat Model, Abschnitt 6). Kosten: je
@@ -199,8 +206,11 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   und chown muss sie ein Ordner und kein Link sein, für Löschen muss sie
   existieren (ein Link zählt, er selbst wird entfernt) und ihr Elternordner
   wird betreten (`cd -P`) und mit dem gewählten Pfad verglichen wie bei chmod
-  und chown (ein ersetzter Ordner darüber stoppt den Befehl); `rm` löscht den
-  Eintrag dann über seinen Namen im Elternordner; sonst ändert er
+  und chown; `rm` löscht den Eintrag dann über seinen Namen im Elternordner.
+  Ist der physische Pfad des betretenen Ordners nicht der gewählte (ein Ordner
+  darüber wurde durch einen Link ersetzt), ändert der Befehl nichts und die
+  Aktion endet mit `SSH_SFTP_TREE_CHANGED`, ohne die Einzelschritte zu
+  starten; bei den übrigen Prüfungen ändert er
   nichts und die Einzelschritte laufen (und melden z. B. „nicht gefunden“).
   chmod und chown betreten die Wurzel (`cd`) und arbeiten auf `.`; ein
   Vergleich des physischen Arbeitsordners (`cd -P`, gelesen vom externen `pwd`-Programm statt vom Shell-Builtin; fehlt es, gilt die Prüfung als nicht bestanden) mit dem
