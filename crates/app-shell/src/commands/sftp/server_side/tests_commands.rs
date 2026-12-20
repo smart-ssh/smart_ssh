@@ -470,6 +470,20 @@ async fn test_a_refused_exec_request_falls_back_to_the_checked_steps() {
     assert!(f.elevated.file_content("/t").is_none(), "deleted over SFTP");
 }
 
+/// The server refused to open the channel (session limit): nothing ran either.
+#[tokio::test]
+async fn test_a_refused_channel_open_falls_back_to_the_checked_steps() {
+    let mut f = fixture(0, SudoAuth::Nopasswd);
+    f.exec.start_error = Some(|| SshError::ExecChannelRefused("refused".to_string()));
+    f.exec.split = Some(Split {
+        started: Arc::default(),
+        release: Arc::default(),
+    });
+    f.session = app_logic::test_support::session_with_transport(Box::new(f.exec.clone()));
+    delete_impl(&f.session, &f.channel(), "/t").await.unwrap();
+    assert!(f.elevated.file_content("/t").is_none(), "deleted over SFTP");
+}
+
 /// No start marker only proves a sudo refusal for a complete result. With no
 /// exit status or cut-off output the shell may have run: partly done, no SFTP
 /// call.

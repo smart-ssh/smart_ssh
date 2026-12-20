@@ -185,19 +185,14 @@ fn exec_refused_error() -> SshError {
 }
 
 /// An error from opening the channel or queueing the exec request. A refused
-/// channel open (e.g. `MaxSessions`) proves that no command ran, so it ends
-/// as `ExecUnavailable` like a refused request; callers may continue with
-/// other means. Every other error keeps its usual mapping; in particular a
-/// request that cannot be queued because the session is gone stays a closed
-/// session.
+/// channel open (e.g. `MaxSessions`) proves that no command ran; it keeps the
+/// text and code of a channel error but is its own variant
+/// ([`SshError::ExecChannelRefused`]). Every other error keeps its usual
+/// session mapping (a request that cannot be queued because the session is
+/// gone is a channel error, a lost connection a closed session).
 fn map_not_started_error(e: russh::Error) -> SshError {
     match e {
-        russh::Error::ChannelOpenFailure(_) => {
-            SshError::ExecUnavailable(
-                "Der Kanal für den Befehl konnte nicht geöffnet werden (The channel could not be opened)"
-                    .to_string(),
-            )
-        }
+        russh::Error::ChannelOpenFailure(_) => SshError::ExecChannelRefused(e.to_string()),
         other => map_session_russh_error(other),
     }
 }
@@ -476,7 +471,8 @@ impl RusshTransport {
     /// server sends before its reply are kept (within the early-output cap)
     /// and come first from the returned channel; `into_stream` (SFTP over a
     /// command) drops them. A
-    /// refusal or a refused channel open fails with `ExecUnavailable`; without stdin and with
+    /// refusal fails with `ExecUnavailable`, a refused channel open with
+    /// `ExecChannelRefused`; without stdin and with
     /// `eof_without_stdin` the channel gets EOF right after the request was
     /// accepted (like `ssh host cmd </dev/null`), so a command that reads
     /// stdin (`cat`, a forced `internal-sftp`) ends instead of waiting.
@@ -775,19 +771,20 @@ mod request_reply_tests {
     }
 
     #[test]
-    fn test_a_refused_channel_open_is_exec_unavailable_but_a_lost_session_is_not() {
-        assert!(matches!(
-            map_not_started_error(russh::Error::ChannelOpenFailure(
-                russh::ChannelOpenFailure::ResourceShortage
-            )),
-            SshError::ExecUnavailable(_)
+    fn test_a_refused_channel_open_is_its_own_variant_with_the_channel_error_code() {
+        let refused = map_not_started_error(russh::Error::ChannelOpenFailure(
+            russh::ChannelOpenFailure::ResourceShortage,
         ));
-        // A lost session must stay a closed session, not "exec unavailable".
-        for e in [russh::Error::Disconnect, russh::Error::SendError] {
-            assert!(!matches!(
-                map_not_started_error(e),
-                SshError::ExecUnavailable(_)
-            ));
-        }
+        assert!(matches!(refused, SshError::ExecChannelRefused(_)));
+        assert_eq!(refused.code(), SshError::ChannelError("x".into()).code());
+        // Other errors are not "nothing ran": they keep their usual mapping.
+        assert!(matches!(
+            map_not_started_error(russh::Error::SendError),
+            SshError::ChannelError(_)
+        ));
+        assert!(matches!(
+            map_not_started_error(russh::Error::Disconnect),
+            SshError::SessionClosed(_)
+        ));
     }
 }
