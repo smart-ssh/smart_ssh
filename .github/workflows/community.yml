@@ -378,8 +378,9 @@ jobs:
     # Drop the pin once Playwright supports the newer ubuntu-latest image.
     # Keep in sync with the image name in the Playwright cache key below.
     runs-on: ubuntu-24.04
-    # A run typically takes 20-28 minutes on shared runners; the margin keeps a
-    # slow runner from cancelling a green suite (#1891).
+    # The limit applies to each shard. A shard typically takes 11-16 minutes on
+    # shared runners (the unsharded suite took 20-28). The wide margin keeps a
+    # slow or contended runner from cancelling a green suite (#1891).
     timeout-minutes: 45
     # Two shards in parallel (#1642). Each shard keeps its own HTML report,
     # traces and flaky list (artifact names carry the shard number); the
