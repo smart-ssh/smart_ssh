@@ -103,7 +103,9 @@ pub enum SshError {
     /// `ForceCommand`/restricted account that allows no interactive shell).
     /// Issue #1666: also a refused PTY request (`PermitTTY no`).
     ShellUnavailable(String),
-    /// Issue #1665: the server refused the exec request.
+    /// Issue #1665: the server refused the exec request. Issue #2010: also an
+    /// exec channel that could not be opened or a request that could not be
+    /// queued (nothing ran).
     ExecUnavailable(String),
     Timeout,
     JumpHostCycle,
