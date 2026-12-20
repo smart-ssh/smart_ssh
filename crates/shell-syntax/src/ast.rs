@@ -1,1 +1,335 @@
-//! Syntax tree: the nodes the parser produces, each carrying a [`Span`](crate::Span).
+//! Syntax tree: the nodes the parser produces, each carrying a [`Span`].
+//!
+//! Every construct the shell can run a command from is a node. What the parser
+//! does not model is an explicit [`Opaque`] node, never a silent gap. Words
+//! are the tokenizer's [`Word`]s: their parts hold the substitutions as
+//! parsed trees ([`PartKind::CommandSubstitutionTree`] and friends).
+//!
+//! Spans are byte ranges into the parsed text and nest: a node's span lies
+//! inside its parent's. A [`List`] ends before its terminator, a [`Compound`]
+//! includes its trailing redirections.
+
+mod simple;
+pub(crate) mod walk;
+
+pub use simple::{NodeKind, SimpleCommandRef, SimpleCommands};
+
+use crate::span::Span;
+use crate::token::{LexError, RedirectFd, RedirectOp, Word, WordPart};
+
+/// A list of complete commands: the input, or the body of a compound command
+/// or a substitution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Program {
+    pub span: Span,
+    pub lists: Vec<List>,
+}
+
+impl Program {
+    /// Every simple command in document order, including those inside
+    /// compound bodies, function bodies, substitutions and here-document
+    /// bodies, each with the kinds of the nodes around it.
+    pub fn simple_commands(&self) -> SimpleCommands<'_> {
+        SimpleCommands::new(self)
+    }
+}
+
+/// Pipelines joined by `&&` and `||`, with the terminator that follows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct List {
+    /// From the first pipeline to the end of the last one (no terminator).
+    pub span: Span,
+    pub first: Pipeline,
+    pub rest: Vec<AndOrTail>,
+    pub terminator: Option<Terminator>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AndOrTail {
+    pub op: AndOrOp,
+    pub op_span: Span,
+    pub pipeline: Pipeline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AndOrOp {
+    /// `&&`
+    And,
+    /// `||`
+    Or,
+}
+
+/// `;`, `&` or an unquoted newline after a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Terminator {
+    pub kind: TerminatorKind,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TerminatorKind {
+    Semi,
+    /// `&`: the list runs in the background.
+    Amp,
+    Newline,
+}
+
+/// `[time [-p]] [!] command [| command]…`; `time` and `!` may come in either
+/// order and repeat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pipeline {
+    pub span: Span,
+    pub prefixes: Vec<PipelinePrefix>,
+    /// At least one, except for a lone `time`.
+    pub commands: Vec<Command>,
+    /// `pipes[i]` joins `commands[i]` and `commands[i + 1]`.
+    pub pipes: Vec<PipeOp>,
+}
+
+impl Pipeline {
+    /// Whether an odd number of `!` negates the status.
+    pub fn negated(&self) -> bool {
+        self.prefixes
+            .iter()
+            .filter(|prefix| prefix.kind == PrefixKind::Bang)
+            .count()
+            % 2
+            == 1
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PipelinePrefix {
+    pub kind: PrefixKind,
+    /// The word (for `time -p` it includes the option).
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrefixKind {
+    /// `!`
+    Bang,
+    /// `time`; `posix` with `-p`.
+    Time { posix: bool },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PipeOp {
+    /// `|&` also pipes standard error.
+    pub with_stderr: bool,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    Simple(SimpleCommand),
+    Compound(Compound),
+    FunctionDef(FunctionDef),
+    Coproc(Coproc),
+    Opaque(Opaque),
+}
+
+impl Command {
+    pub fn span(&self) -> Span {
+        match self {
+            Command::Simple(node) => node.span,
+            Command::Compound(node) => node.span,
+            Command::FunctionDef(node) => node.span,
+            Command::Coproc(node) => node.span,
+            Command::Opaque(node) => node.span,
+        }
+    }
+}
+
+/// A command the parser does not model: a syntax error or a form the
+/// tokenizer refuses. The span runs from where the construct starts to where
+/// the parser resumes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opaque {
+    pub reason: OpaqueReason,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpaqueReason {
+    /// A token that fits no position of the grammar (`)` or `fi` without its
+    /// opener, a word after the end of a compound command, a missing name).
+    UnexpectedToken,
+    /// The input ended inside a construct (`if` without `fi`).
+    UnexpectedEnd,
+    /// More nesting than [`ParseOptions::max_depth`](crate::ParseOptions)
+    /// allows.
+    TooDeep,
+    /// The tokenizer cannot read the text (an unterminated quote or
+    /// here-document, or a form it refuses, ADR 0179). Nothing after it is
+    /// read.
+    Unreadable(LexError),
+}
+
+/// `NAME=value… word… redirection…` in the order of the input; the
+/// redirections keep their place between and after the words (compare the
+/// spans).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SimpleCommand {
+    pub span: Span,
+    pub assignments: Vec<Assignment>,
+    pub words: Vec<Word>,
+    pub redirects: Vec<Redirect>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Assignment {
+    pub span: Span,
+    pub name: Span,
+    /// The parts of `[…]` after the name.
+    pub index: Option<Vec<WordPart>>,
+    /// `+=`
+    pub append: bool,
+    pub value: AssignValue,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AssignValue {
+    /// The word after `=` (empty for `a=`).
+    Word(Word),
+    /// `a=(x y)`: the elements (`[1]=x` stays one word).
+    Array { span: Span, elements: Vec<Word> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Redirect {
+    /// From the descriptor to the end of the target.
+    pub span: Span,
+    pub fd: Option<RedirectFd>,
+    pub op: RedirectOp,
+    pub target: RedirectTarget,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RedirectTarget {
+    Word(Word),
+    HereDoc(HereDoc),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HereDoc {
+    /// The delimiter without quotes.
+    pub delimiter: String,
+    pub quoted: bool,
+    pub strip_tabs: bool,
+    /// The lines of the body, without the delimiter line.
+    pub body_span: Span,
+    /// The parts of the body (text and expansions); `None` when the delimiter
+    /// is quoted, because the body is then taken literally.
+    pub body: Option<Vec<WordPart>>,
+    /// Which `<<` of the parsed text this is (its body is read later).
+    pub(crate) slot: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Compound {
+    pub span: Span,
+    pub kind: CompoundKind,
+    /// Redirections after the end of the command.
+    pub redirects: Vec<Redirect>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompoundKind {
+    /// `{ …; }`
+    BraceGroup(Program),
+    /// `( … )`
+    Subshell(Program),
+    /// `if` / `elif` branches and the optional `else`.
+    If {
+        branches: Vec<IfBranch>,
+        else_body: Option<Program>,
+    },
+    While {
+        condition: Program,
+        body: Program,
+    },
+    Until {
+        condition: Program,
+        body: Program,
+    },
+    /// `for name [in words]; do …; done`; `items` is `None` without `in`.
+    For {
+        name: Span,
+        items: Option<Vec<Word>>,
+        body: Program,
+    },
+    /// `for ((init; cond; step)); do …; done`; `header` is the text between
+    /// the parentheses with its nested substitutions.
+    ArithFor {
+        header: Word,
+        body: Program,
+    },
+    Select {
+        name: Span,
+        items: Option<Vec<Word>>,
+        body: Program,
+    },
+    Case {
+        subject: Word,
+        clauses: Vec<CaseClause>,
+    },
+    /// `[[ … ]]`: the words (and the operators between them as words); no
+    /// command runs inside except through the substitutions in them.
+    Test(Vec<Word>),
+    /// `(( … ))`: the expression with its nested substitutions.
+    Arithmetic(Word),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IfBranch {
+    /// From `if` or `elif` to the end of the body.
+    pub span: Span,
+    pub condition: Program,
+    pub body: Program,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaseClause {
+    /// From the first pattern to the end of the terminator.
+    pub span: Span,
+    pub patterns: Vec<Word>,
+    pub body: Program,
+    /// `None` for the last clause without one.
+    pub terminator: Option<CaseTerminator>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaseTerminator {
+    pub kind: CaseTerminatorKind,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaseTerminatorKind {
+    /// `;;`
+    Break,
+    /// `;&`: run the next body too.
+    FallThrough,
+    /// `;;&`: test the next patterns.
+    Continue,
+}
+
+/// `name() body` or `function name [()] body`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FunctionDef {
+    pub span: Span,
+    pub name: Word,
+    /// Written with the `function` keyword.
+    pub keyword: bool,
+    pub body: Box<Compound>,
+    /// Redirections after the body.
+    pub redirects: Vec<Redirect>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Coproc {
+    pub span: Span,
+    pub name: Option<Word>,
+    pub command: Box<Command>,
+}

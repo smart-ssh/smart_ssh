@@ -215,6 +215,19 @@ pub struct Lexer<'a> {
     /// because the shells disagree on `>#x` (a syntax error in most, a seek
     /// operator in ksh93) and none reads a comment there.
     redirect_end: Option<usize>,
+    /// Set when a parser drives the cursor: nested lists are read as trees.
+    parse: Option<ParseState>,
+    /// Inside `"…"`: a backslash before `"` in backticks is removed too.
+    in_double_quotes: bool,
+    /// Subshells the parser is inside of (it replaces `paren_seen`).
+    subshells: usize,
+}
+
+/// What the parser lets the cursor know: the nesting budget.
+#[derive(Debug, Clone, Copy)]
+struct ParseState {
+    max_depth: usize,
+    depth: usize,
 }
 
 impl<'a> Lexer<'a> {
@@ -237,6 +250,81 @@ impl<'a> Lexer<'a> {
             paren_seen: false,
             position: Position::default(),
             redirect_end: None,
+            parse: None,
+            in_double_quotes: false,
+            subshells: 0,
+        }
+    }
+
+    /// A cursor for the parser: substitutions are read as trees, a `(` glued
+    /// to the first word of a command is left to the parser (function names,
+    /// array assignments) and `&>` is a redirection. `depth` of `max_depth`
+    /// nested commands and substitutions are allowed.
+    pub(crate) fn for_parser(
+        input: &'a str,
+        dialects: DialectSet,
+        max_depth: usize,
+        depth: usize,
+    ) -> Self {
+        let mut lexer = Self::new(input, dialects);
+        lexer.parse = Some(ParseState { max_depth, depth });
+        lexer
+    }
+
+    /// Tells the cursor whether the next token starts a command.
+    pub(crate) fn set_command_start(&mut self, command_start: bool) {
+        self.position = Position { command_start };
+    }
+
+    /// The next byte without consuming it or skipping blanks.
+    pub(crate) fn peek_raw(&self) -> Option<u8> {
+        self.peek()
+    }
+
+    /// Consumes one byte (the parser reads `((` this way).
+    pub(crate) fn bump_raw(&mut self) {
+        self.bump();
+    }
+
+    /// Bytes consumed, re-reads counted again (also in the sub-cursors).
+    pub(crate) fn consumed(&self) -> usize {
+        self.work
+    }
+
+    /// The parser is inside a subshell `( … )` (or not any more).
+    pub(crate) fn set_subshells(&mut self, open: usize) {
+        self.subshells = open;
+    }
+
+    pub(crate) fn subshells(&self) -> usize {
+        self.subshells
+    }
+
+    /// Whether a subshell may be open: the parser knows; the tokenizer alone
+    /// assumes one once it read a `(`.
+    fn in_subshell(&self) -> bool {
+        if self.parse.is_some() {
+            self.subshells > 0
+        } else {
+            self.paren_seen
+        }
+    }
+
+    /// Enters one nesting level; false when the cap is exceeded.
+    pub(crate) fn enter_nesting(&mut self) -> bool {
+        match &mut self.parse {
+            Some(state) if state.depth >= state.max_depth => false,
+            Some(state) => {
+                state.depth += 1;
+                true
+            }
+            None => true,
+        }
+    }
+
+    pub(crate) fn leave_nesting(&mut self) {
+        if let Some(state) = &mut self.parse {
+            state.depth = state.depth.saturating_sub(1);
         }
     }
 
@@ -469,12 +557,16 @@ impl<'a> Lexer<'a> {
                     }
                     TokenKind::Comment
                 }
-                b'&' if self.peek_at(1) == Some(b'>') => {
+                b'&' if self.peek_at(1) == Some(b'>') && self.parse.is_none() => {
                     // DIALECT: `&>` and `&>>` redirect both outputs in bash,
                     // zsh, ksh93 and mksh; POSIX shells (dash, posh, ash,
                     // bash 3.2 in POSIX mode) read `&` and then `> file`, so
                     // the next word is a command there and an argument here.
+                    // The parser reads the bash form.
                     return Err(LexError::AmbiguousConstruct);
+                }
+                b'&' if self.peek_at(1) == Some(b'>') => {
+                    TokenKind::Redirect(self.redirect_both_outputs()?)
                 }
                 b'(' if !self.position.command_start => {
                     // A `(` where no command starts (an argument, after a
@@ -728,6 +820,19 @@ impl<'a> Lexer<'a> {
         };
         self.redirect_end = Some(self.pos);
         Ok(Redirect { op, fd })
+    }
+
+    /// `&>` and `&>>` (parser only), the cursor on the `&`.
+    fn redirect_both_outputs(&mut self) -> Res<Redirect> {
+        self.bump_n(2);
+        self.refuse_continuation_before(|b| b == b'>')?;
+        let op = if self.bump_if(b'>') {
+            RedirectOp::AppendErr
+        } else {
+            RedirectOp::OutErr
+        };
+        self.redirect_end = Some(self.pos);
+        Ok(Redirect { op, fd: None })
     }
 
     /// Digits or `{name}` directly before `<` or `>`: the descriptor and the

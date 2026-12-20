@@ -56,6 +56,8 @@ impl Lexer<'_> {
                     parts.push(self.process_substitution()?);
                 }
                 b'(' if parts.is_empty() => break,
+                // The parser reads `name()` and `name=(…)` at a command start.
+                b'(' if self.parse.is_some() && self.position.command_start => break,
                 // Glued to word text: see the refusal list in ADR 0179.
                 b'(' => return Err(LexError::AmbiguousConstruct),
                 _ if ends_word(byte) => break,
@@ -174,6 +176,13 @@ impl Lexer<'_> {
 
     /// `"…"` (`locale`: `$"…"`), the cursor on the opening quote (the `$`).
     pub(super) fn double_quoted(&mut self, locale: bool) -> Res<WordPart> {
+        let saved = std::mem::replace(&mut self.in_double_quotes, true);
+        let result = self.double_quoted_inner(locale);
+        self.in_double_quotes = saved;
+        result
+    }
+
+    fn double_quoted_inner(&mut self, locale: bool) -> Res<WordPart> {
         let start = self.pos;
         self.bump_n(if locale { 2 } else { 1 });
         let mut parts = Vec::new();

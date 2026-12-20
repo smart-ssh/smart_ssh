@@ -60,7 +60,10 @@ fn is_substitution(kind: &PartKind) -> bool {
     matches!(
         kind,
         PartKind::CommandSubstitution(_)
+            | PartKind::CommandSubstitutionTree(_)
             | PartKind::Backticks(_)
+            | PartKind::BackticksTree(_)
+            | PartKind::ProcessSubstitutionTree { .. }
             | PartKind::Arithmetic(_)
             | PartKind::ProcessSubstitution { .. }
             | PartKind::Parameter(_)
@@ -160,7 +163,7 @@ impl Lexer<'_> {
         // list is the innermost one; at the top level only a `)` counts, and
         // only once a `(` was read.
         let closers: &[char] = match self.closer {
-            None if self.paren_seen => &[')'],
+            None if self.in_subshell() => &[')'],
             None => return Ok(()),
             Some(_) => &[')', '}', '`'],
         };

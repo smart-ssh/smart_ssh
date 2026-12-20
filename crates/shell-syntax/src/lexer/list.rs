@@ -12,6 +12,7 @@
 //! given.
 
 use super::{Lexer, Mode, Position, Res};
+use crate::ast::Program;
 use crate::span::Span;
 use crate::token::{LexError, Operator, Token, TokenKind, Word};
 
@@ -587,14 +588,23 @@ impl Lexer<'_> {
         }
     }
 
-    /// The tokens of a nested list up to its end, which is consumed.
-    pub(super) fn list(&mut self, closer: Closer) -> Res<Vec<Token>> {
+    /// Reads a nested list with `read`, which starts at the cursor: the
+    /// here-documents of the line before it are not its own.
+    fn in_nested_list<T>(
+        &mut self,
+        closer: Closer,
+        read: impl FnOnce(&mut Self) -> Res<T>,
+    ) -> Res<T> {
         let saved_pending = std::mem::take(&mut self.pending);
         let saved_due = std::mem::replace(&mut self.heredoc_due, false);
         let saved_expect = self.expect_delimiter.take();
         let saved_closer = self.closer.replace(closer);
-        let result = self.read_list(closer);
+        let saved_position = self.position;
+        let saved_quotes = std::mem::replace(&mut self.in_double_quotes, false);
+        let result = read(self);
         self.closer = saved_closer;
+        self.position = saved_position;
+        self.in_double_quotes = saved_quotes;
         let leftover = !self.pending.is_empty();
         self.pending = saved_pending;
         self.heredoc_due = saved_due;
@@ -605,6 +615,28 @@ impl Lexer<'_> {
             Ok(_) if leftover => Err(LexError::UnterminatedHereDoc),
             other => other,
         }
+    }
+
+    /// The tokens of a nested list up to its end, which is consumed.
+    pub(super) fn list(&mut self, closer: Closer) -> Res<Vec<Token>> {
+        self.in_nested_list(closer, |lexer| lexer.read_list(closer))
+    }
+
+    /// The commands of a nested list up to its end, which is consumed, as a
+    /// tree (parser mode).
+    pub(super) fn list_tree(&mut self, closer: Closer) -> Res<Program> {
+        self.in_nested_list(closer, |lexer| lexer.nested_tree(closer))
+    }
+
+    /// Hands the cursor to the parser for one nested list, within the
+    /// nesting budget.
+    pub(super) fn nested_tree(&mut self, closer: Closer) -> Res<Program> {
+        if !self.enter_nesting() {
+            return Err(LexError::NestingTooDeep);
+        }
+        let result = crate::parser::nested_program(self, closer == Closer::Paren);
+        self.leave_nesting();
+        result
     }
 
     fn read_list(&mut self, closer: Closer) -> Res<Vec<Token>> {

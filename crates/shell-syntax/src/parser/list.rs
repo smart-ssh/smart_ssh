@@ -1,0 +1,289 @@
+//! Lists, and-or lists and pipelines.
+
+use super::{Class, Failure, Parse, Parser};
+use crate::ast::{
+    AndOrOp, AndOrTail, Command, List, Opaque, OpaqueReason, PipeOp, Pipeline, PipelinePrefix,
+    PrefixKind, Program, Terminator, TerminatorKind,
+};
+use crate::span::Span;
+use crate::token::{LexError, Operator};
+
+/// What ends a list without being part of it: the next token is a closing
+/// word at the start of a command, or one of the closing operators.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Stop {
+    pub(super) words: &'static [&'static str],
+    pub(super) rparen: bool,
+    pub(super) rbrace: bool,
+    /// `;;`, `;&` and `;;&`.
+    pub(super) case_end: bool,
+}
+
+impl Stop {
+    pub(super) const NONE: Stop = Stop::words(&[]);
+    pub(super) const RPAREN: Stop = Stop {
+        rparen: true,
+        ..Stop::NONE
+    };
+    pub(super) const RBRACE: Stop = Stop {
+        rbrace: true,
+        ..Stop::NONE
+    };
+    pub(super) const CASE_BODY: Stop = Stop {
+        case_end: true,
+        ..Stop::words(&["esac"])
+    };
+
+    pub(super) const fn words(words: &'static [&'static str]) -> Stop {
+        Stop {
+            words,
+            rparen: false,
+            rbrace: false,
+            case_end: false,
+        }
+    }
+
+    fn stops(&self, class: Class<'_>) -> bool {
+        match class {
+            Class::Eof => true,
+            Class::Word(Some(word)) => self.words.contains(&word),
+            Class::Op(Operator::RParen) => self.rparen,
+            Class::Op(Operator::RBrace) => self.rbrace,
+            Class::Op(Operator::DoubleSemi | Operator::SemiAmp | Operator::DoubleSemiAmp) => {
+                self.case_end
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Reserved words that end or continue a compound command; at the start of a
+/// command outside of one they are stray.
+pub(super) const CLOSING_WORDS: &[&str] = &["then", "elif", "else", "fi", "do", "done", "esac"];
+
+impl Parser<'_, '_> {
+    /// The commands of a body up to a stop token (not consumed). A failure is
+    /// the caller's: the body cannot be read.
+    pub(super) fn lists(&mut self, stop: &Stop) -> Parse<Vec<List>> {
+        let mut lists = Vec::new();
+        loop {
+            self.skip_newlines(true);
+            let class = self.look(true);
+            if stop.stops(class) {
+                return Ok(lists);
+            }
+            lists.push(self.list(stop)?);
+        }
+    }
+
+    /// The body of a compound command: at least one command.
+    pub(super) fn body(&mut self, stop: &Stop) -> Parse<Program> {
+        let lists = self.lists(stop)?;
+        if lists.is_empty() {
+            return Err(self.fail());
+        }
+        Ok(self.program_of(lists))
+    }
+
+    /// A body that may be empty (a `case` clause).
+    pub(super) fn program_of(&self, lists: Vec<List>) -> Program {
+        let span = match (lists.first(), lists.last()) {
+            (Some(first), Some(last)) => Span::new(
+                first.span.start,
+                last.terminator.map_or(last.span.end, |t| t.span.end),
+            ),
+            _ => Span::new(self.last_end, self.last_end),
+        };
+        Program { span, lists }
+    }
+
+    /// The commands of the whole input: what cannot be read becomes an
+    /// [`Opaque`] command and the next item is read after it.
+    pub(super) fn top_level(&mut self, stop: &Stop) -> Vec<List> {
+        let mut lists = Vec::new();
+        loop {
+            self.skip_newlines(true);
+            let class = self.look(true);
+            if class == Class::Eof {
+                return lists;
+            }
+            let start = self.next_span().start;
+            match self.list(stop) {
+                Ok(list) => lists.push(list),
+                Err(failure) => lists.push(self.recovered(start, failure)),
+            }
+        }
+    }
+
+    /// The opaque list for a failure; the `;` or `&` that ends the item it
+    /// broke is part of it, not another empty command.
+    fn recovered(&mut self, start: usize, failure: Failure) -> List {
+        if !failure.fatal && matches!(self.look(false), Class::Op(Operator::Semi | Operator::Amp)) {
+            self.bump();
+        }
+        self.opaque_list(start, failure)
+    }
+
+    /// Like [`Parser::top_level`] for a substitution: it ends at the stop
+    /// token, and what the tokenizer cannot read fails the enclosing word.
+    pub(super) fn nested_lists(&mut self, stop: &Stop) -> Result<Vec<List>, LexError> {
+        let mut lists = Vec::new();
+        loop {
+            self.skip_newlines(true);
+            if stop.stops(self.look(true)) {
+                return Ok(lists);
+            }
+            let start = self.next_span().start;
+            match self.list(stop) {
+                Ok(list) => lists.push(list),
+                Err(failure) => match failure.opaque.reason {
+                    OpaqueReason::Unreadable(error) if failure.fatal => return Err(error),
+                    OpaqueReason::TooDeep if failure.fatal => return Err(LexError::NestingTooDeep),
+                    _ => lists.push(self.recovered(start, failure)),
+                },
+            }
+        }
+    }
+
+    /// A list with one opaque command for what failed, from `start` to where
+    /// the parser resumes.
+    fn opaque_list(&self, start: usize, failure: Failure) -> List {
+        let end = failure
+            .opaque
+            .span
+            .end
+            .max(self.last_end)
+            .max(failure.opaque.span.start);
+        let span = Span::new(start.min(failure.opaque.span.start), end);
+        let opaque = Opaque {
+            reason: failure.opaque.reason,
+            span,
+        };
+        List {
+            span,
+            first: Pipeline {
+                span,
+                prefixes: Vec::new(),
+                commands: vec![Command::Opaque(opaque)],
+                pipes: Vec::new(),
+            },
+            rest: Vec::new(),
+            terminator: None,
+        }
+    }
+
+    /// `pipeline [(&& | ||) pipeline]… [; | & | newline]`.
+    fn list(&mut self, stop: &Stop) -> Parse<List> {
+        let first = self.pipeline()?;
+        let mut rest = Vec::new();
+        loop {
+            let op = match self.look(false) {
+                Class::Op(Operator::AndIf) => AndOrOp::And,
+                Class::Op(Operator::OrIf) => AndOrOp::Or,
+                _ => break,
+            };
+            let op_span = self.bump().token.span;
+            self.skip_newlines(true);
+            let pipeline = self.pipeline()?;
+            rest.push(AndOrTail {
+                op,
+                op_span,
+                pipeline,
+            });
+        }
+        let end = rest
+            .last()
+            .map_or(first.span.end, |tail| tail.pipeline.span.end);
+        let span = Span::new(first.span.start, end);
+        let kind = match self.look(false) {
+            Class::Op(Operator::Semi) => Some(TerminatorKind::Semi),
+            Class::Op(Operator::Amp) => Some(TerminatorKind::Amp),
+            Class::Newline => Some(TerminatorKind::Newline),
+            class if stop.stops(class) => None,
+            // A word, a `(` or a redirection after the end of a compound
+            // command, a stray closer, what the tokenizer cannot read.
+            _ => return Err(self.fail()),
+        };
+        let terminator = kind.map(|kind| Terminator {
+            kind,
+            span: self.bump().token.span,
+        });
+        Ok(List {
+            span,
+            first,
+            rest,
+            terminator,
+        })
+    }
+
+    /// `[time [-p]] [!] command [(| | |&) command]…`.
+    fn pipeline(&mut self) -> Parse<Pipeline> {
+        let start = self.next_span().start;
+        let mut prefixes = Vec::new();
+        loop {
+            match self.look(true) {
+                Class::Word(Some("!")) => {
+                    let span = self.bump().token.span;
+                    prefixes.push(PipelinePrefix {
+                        kind: PrefixKind::Bang,
+                        span,
+                    });
+                }
+                Class::Word(Some("time")) => {
+                    let mut span = self.bump().token.span;
+                    let mut posix = false;
+                    if self.look(false) == Class::Word(Some("-p")) {
+                        posix = true;
+                        span.end = self.bump().token.span.end;
+                        if self.look(false) == Class::Word(Some("--")) {
+                            span.end = self.bump().token.span.end;
+                        }
+                    }
+                    prefixes.push(PipelinePrefix {
+                        kind: PrefixKind::Time { posix },
+                        span,
+                    });
+                }
+                _ => break,
+            }
+        }
+        let mut commands = Vec::new();
+        let mut pipes = Vec::new();
+        let lone_time = !prefixes.is_empty()
+            && prefixes
+                .iter()
+                .all(|prefix| matches!(prefix.kind, PrefixKind::Time { .. }))
+            && matches!(
+                self.look(true),
+                Class::Newline
+                    | Class::Eof
+                    | Class::Op(
+                        Operator::Semi | Operator::Amp | Operator::RParen | Operator::RBrace
+                    )
+            );
+        if !lone_time {
+            loop {
+                commands.push(self.command()?);
+                let with_stderr = match self.look(false) {
+                    Class::Op(Operator::Pipe) => false,
+                    Class::Op(Operator::PipeAmp) => true,
+                    _ => break,
+                };
+                let span = self.bump().token.span;
+                pipes.push(PipeOp { with_stderr, span });
+                self.skip_newlines(true);
+            }
+        }
+        let end = commands
+            .last()
+            .map(Command::span)
+            .or_else(|| prefixes.last().map(|prefix| prefix.span))
+            .map_or(start, |span| span.end);
+        Ok(Pipeline {
+            span: Span::new(start, end),
+            prefixes,
+            commands,
+            pipes,
+        })
+    }
+}

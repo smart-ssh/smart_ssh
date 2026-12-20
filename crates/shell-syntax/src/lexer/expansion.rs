@@ -3,6 +3,7 @@
 use super::list::Closer;
 use super::word::{part, push_literal};
 use super::{Lexer, Res};
+use crate::ast::Program;
 use crate::span::Span;
 use crate::token::{LexError, ParamOp, ParamOpKind, ParamPrefix, Parameter, PartKind, WordPart};
 
@@ -110,6 +111,11 @@ impl Lexer<'_> {
         let start = self.pos;
         self.bump_n(2);
         self.refuse_continuation_before(|b| b == b'(')?;
+        if self.parse.is_some() {
+            let program = self.nested(|lexer| lexer.list_tree(Closer::Paren))?;
+            let kind = PartKind::CommandSubstitutionTree(Box::new(program));
+            return Ok(part(kind, start, self.pos));
+        }
         let tokens = self.nested(|lexer| lexer.list(Closer::Paren))?;
         Ok(part(PartKind::CommandSubstitution(tokens), start, self.pos))
     }
@@ -119,6 +125,14 @@ impl Lexer<'_> {
         let start = self.pos;
         let input = self.bump() == Some(b'<');
         self.bump();
+        if self.parse.is_some() {
+            let program = self.nested(|lexer| lexer.list_tree(Closer::Paren))?;
+            let kind = PartKind::ProcessSubstitutionTree {
+                input,
+                program: Box::new(program),
+            };
+            return Ok(part(kind, start, self.pos));
+        }
         let tokens = self.nested(|lexer| lexer.list(Closer::Paren))?;
         Ok(part(
             PartKind::ProcessSubstitution { input, tokens },
@@ -150,16 +164,42 @@ impl Lexer<'_> {
                 Some(_) => {}
             }
         }
+        let after = self.pos;
+        if self.parse.is_some() {
+            let program =
+                self.nested(|lexer| lexer.backticks_tree(inner_start, after - 1, has_escape))?;
+            let kind = PartKind::BackticksTree(Box::new(program));
+            return Ok(part(kind, start, self.pos));
+        }
         if has_escape {
             return Err(LexError::EscapedBackticks);
         }
-        let after = self.pos;
         let tokens = self.nested(|lexer| {
             lexer.reread(inner_start, after - 1, after, |lexer| {
                 lexer.list(Closer::Backticks)
             })
         })?;
         Ok(part(PartKind::Backticks(tokens), start, self.pos))
+    }
+
+    /// The commands between two backticks, `from..to` of the input, as a
+    /// tree. The shell removes the backslashes before `$`, `` ` ``, `\` (and
+    /// `"` inside double quotes) before it reads them, so a text with one is
+    /// parsed after that and its spans are mapped back into the input.
+    fn backticks_tree(&mut self, from: usize, to: usize, has_escape: bool) -> Res<Program> {
+        let after = to + 1;
+        if !has_escape {
+            return self.reread(from, to, after, |lexer| lexer.list_tree(Closer::Backticks));
+        }
+        let (text, map) = unescape_backticks(&self.input[from..to], from, self.in_double_quotes);
+        let depth = self.parse.map_or(0, |state| state.depth);
+        let max = self.parse.map_or(usize::MAX, |state| state.max_depth);
+        let mut inner = Lexer::for_parser(&text, self.dialects, max, depth);
+        let result = inner.nested_tree(Closer::Backticks);
+        self.work += inner.work;
+        let mut program = result?;
+        crate::ast::walk::map_spans(&mut program, &mut |span| map.map(span));
+        Ok(program)
     }
 
     // ---- arithmetic -------------------------------------------------------------
@@ -436,4 +476,57 @@ impl Lexer<'_> {
             }
         }
     }
+}
+
+/// Maps byte offsets of an unescaped backtick text to the input.
+pub(super) struct BacktickMap {
+    /// Offset in the input where each byte of the text starts, and one more
+    /// entry for the end of the text.
+    starts: Vec<usize>,
+    /// Offset in the input where each byte of the text ends; entry `i` is the
+    /// end of the first `i` bytes.
+    ends: Vec<usize>,
+}
+
+impl BacktickMap {
+    pub(super) fn map(&self, span: Span) -> Span {
+        let at =
+            |list: &[usize], index: usize| list.get(index).or(list.last()).copied().unwrap_or(0);
+        let start = at(&self.starts, span.start);
+        if span.end <= span.start {
+            return Span::new(start, start);
+        }
+        Span::new(start, at(&self.ends, span.end).max(start))
+    }
+}
+
+/// Removes the backslash before `$`, `` ` `` and `\` (and `"` when the
+/// backticks stand inside double quotes), as the shell does before it reads
+/// the command; `base` is where `content` starts in the input.
+fn unescape_backticks(content: &str, base: usize, in_quotes: bool) -> (String, BacktickMap) {
+    let bytes = content.as_bytes();
+    let mut text = Vec::with_capacity(bytes.len());
+    let mut starts = Vec::with_capacity(bytes.len() + 1);
+    let mut ends = vec![base];
+    let mut at = 0;
+    while at < bytes.len() {
+        let escapes = bytes[at] == b'\\'
+            && bytes
+                .get(at + 1)
+                .is_some_and(|b| matches!(b, b'$' | b'`' | b'\\') || (in_quotes && *b == b'"'));
+        let (byte, width) = if escapes {
+            (bytes[at + 1], 2)
+        } else {
+            (bytes[at], 1)
+        };
+        text.push(byte);
+        starts.push(base + at);
+        ends.push(base + at + width);
+        at += width;
+    }
+    starts.push(base + bytes.len());
+    // Only whole characters are copied or replaced by an ASCII byte, so the
+    // text is valid UTF-8.
+    let text = String::from_utf8(text).unwrap_or_default();
+    (text, BacktickMap { starts, ends })
 }

@@ -4,6 +4,7 @@
 //! boundaries. Tokens plus the blanks (space, tab) and line continuations
 //! between them cover the input exactly.
 
+use crate::ast::Program;
 use crate::Span;
 
 /// One token of the command text.
@@ -88,6 +89,15 @@ pub enum PartKind {
     Arithmetic(Vec<WordPart>),
     /// `<(…)` (`input`) or `>(…)`; the tokens inside.
     ProcessSubstitution { input: bool, tokens: Vec<Token> },
+    /// `$(…)` read by the parser: the commands inside, as a tree. The
+    /// tokenizer alone ([`Lexer::tokenize`](crate::Lexer::tokenize)) returns
+    /// [`PartKind::CommandSubstitution`] instead.
+    CommandSubstitutionTree(Box<Program>),
+    /// `` `…` `` read by the parser: the commands inside (after the shell
+    /// removed the backslashes), as a tree with spans into the input.
+    BackticksTree(Box<Program>),
+    /// `<(…)` or `>(…)` read by the parser.
+    ProcessSubstitutionTree { input: bool, program: Box<Program> },
     /// `~` or `~user` at the start of a word.
     Tilde,
     /// One of `*`, `?`, `[`.

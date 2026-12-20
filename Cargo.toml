@@ -126,3 +126,6 @@ large_futures = "warn"
 # the fix (upstream change: decode the banner via `String::from_utf8_lossy`).
 [patch.crates-io]
 russh = { path = "vendor/russh" }
+
+[profile.dev.package.shell-syntax]
+opt-level = 1
