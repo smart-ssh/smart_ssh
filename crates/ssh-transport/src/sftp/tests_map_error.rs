@@ -11,7 +11,7 @@ use ssh_manager_core::ssh::SshError;
 
 use super::{
     is_channel_gone, is_channel_gone_io, map_io_error_with_state, map_sftp_error,
-    map_sftp_init_error, SessionProbe,
+    map_sftp_init_error, map_sftp_subsystem_init_error, SessionProbe,
 };
 
 const PATH: &str = "/srv/data/report.txt";
@@ -178,7 +178,7 @@ fn test_io_error_wrapping_other_status_maps_by_status() {
 }
 
 #[test]
-fn test_io_error_without_wrapped_sftp_error_keeps_closed_or_channel() {
+fn test_io_error_without_wrapped_sftp_error_keeps_channel_gone_rule() {
     let io = || std::io::Error::new(std::io::ErrorKind::BrokenPipe, "write channel closed");
     assert_session_closed(
         &map_io_error_with_state("Schreibfehler", PATH, &io(), true),
@@ -220,6 +220,31 @@ fn test_handshake_on_closed_session_maps_to_session_closed() {
             );
             assert_eq!(mapped.code(), "SSH_SESSION_CLOSED", "{label}");
         }
+    }
+}
+
+/// Issue #1846: the subsystem channel ending before the version reply is
+/// definitive; a timeout, a lost session and other failures are not.
+#[test]
+fn test_subsystem_init_channel_end_is_definitive_but_timeout_is_not() {
+    let context = "SFTP-Init fehlgeschlagen";
+    for case in channel_gone_cases() {
+        let label = format!("{case:?}");
+        let timeout = matches!(case, RusshSftpError::Timeout);
+        let mapped = map_sftp_subsystem_init_error(context, case, false);
+        if timeout {
+            assert!(matches!(mapped, SshError::ChannelError(_)), "{label}");
+        } else {
+            assert!(matches!(mapped, SshError::SftpUnavailable(_)), "{label}");
+        }
+    }
+    for case in channel_gone_cases() {
+        let mapped = map_sftp_subsystem_init_error(context, case, true);
+        assert!(matches!(mapped, SshError::SessionClosed(_)), "{mapped:?}");
+    }
+    for case in other_cases() {
+        let mapped = map_sftp_subsystem_init_error(context, case, false);
+        assert!(matches!(mapped, SshError::ChannelError(_)), "{mapped:?}");
     }
 }
 

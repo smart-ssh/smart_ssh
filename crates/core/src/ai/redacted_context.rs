@@ -298,6 +298,10 @@ pub fn reapply_redaction_for_send(
                 MessageContent::Text(text) => {
                     MessageContent::Text(redact_text_preserving_fence_markers(&text, redactor))
                 }
+                // Issue #2247: like `Text`, redacted again on every send.
+                MessageContent::ActionError(text) => MessageContent::ActionError(
+                    redact_text_preserving_fence_markers(&text, redactor),
+                ),
                 MessageContent::CommandResult {
                     command,
                     output,
@@ -395,6 +399,17 @@ mod tests {
         ) -> Result<Vec<ChatMessage>, &'static str> {
             Err("nope")
         }
+    }
+
+    #[test]
+    fn test_action_error_is_redacted_again_on_send() {
+        let history = vec![ChatMessage {
+            role: Role::ActionResult,
+            content: MessageContent::ActionError("failed password=hunter2geheim".to_string()),
+        }];
+        let out = reapply_redaction_for_send(history, &DefaultOutputRedactor::new());
+        assert!(matches!(out[0].content, MessageContent::ActionError(_)));
+        assert!(!format!("{:?}", out[0]).contains("hunter2geheim"));
     }
 
     #[tokio::test]
