@@ -50,12 +50,13 @@ fn hit_file_size_limit(output: &CommandOutput) -> bool {
 }
 
 /// `true` for a `cp: error writing '…': File too large` line; the phrase
-/// alone (e.g. in a file name or another tool's message) does not count.
+/// alone (e.g. in a file name or another tool's message) does not count. The
+/// line is not anchored at its start: `sudo -S` writes its password prompt to
+/// stderr without a newline, so `cp`'s message can follow the prompt.
 fn is_cp_write_error_too_large(stderr: &str) -> bool {
     stderr.lines().any(|line| {
-        line.trim_start()
-            .strip_prefix("cp: error writing ")
-            .is_some_and(|rest| rest.trim_end().ends_with(": File too large"))
+        line.split_once("cp: error writing ")
+            .is_some_and(|(_, rest)| rest.trim_end().ends_with(": File too large"))
     })
 }
 
@@ -231,14 +232,9 @@ mod tests {
         );
     }
 
-    /// Issue #1781: run the real shell command against an endless source with
-    /// the inner `sh -c` script executed by `shell` (`sudo -S sh` is replaced
-    /// by `shell`, so the `ulimit`/`cp` script itself runs in that shell): the copy stops at the limit and is
-    /// recognised as such by the exit status alone (stderr is empty or
-    /// locale-dependent, and a shell that execs `cp` would lose the status).
-    /// The test runner may have inherited `SIGXFSZ` as ignored, and an ignored
-    /// signal stays ignored across `exec`; the script relies on the default
-    /// action, so restore it before spawning.
+    /// Restores `SIGXFSZ` to its default action: the test runner may have
+    /// inherited it as ignored, and an ignored signal stays ignored across
+    /// `exec`.
     #[cfg(unix)]
     #[expect(unsafe_code, reason = "libc::signal to restore SIGXFSZ to its default")]
     fn reset_sigxfsz() {
@@ -248,6 +244,13 @@ mod tests {
         }
     }
 
+    /// Issue #1781: run the real shell command against an endless source with
+    /// the inner `sh -c` script executed by `shell` (`sudo -S sh` is replaced
+    /// by `shell`, so the `ulimit`/`cp` script itself runs in that shell): the copy stops at the limit and is
+    /// recognised as such by the exit status alone (stderr is empty or
+    /// locale-dependent, and a shell that execs `cp` would lose the status).
+    /// The script relies on the default `SIGXFSZ` action, so `reset_sigxfsz`
+    /// runs before spawning.
     #[cfg(unix)]
     fn run_endless_copy(shell: &[&str]) {
         let dir = std::env::temp_dir().join(format!("smartssh-1781-{}", Uuid::new_v4()));
@@ -286,6 +289,11 @@ mod tests {
         assert!(hit_file_size_limit(&out(
             Some(1),
             "cp: error writing '/t/x': File too large\n"
+        )));
+        // sudo's prompt has no newline, so the message follows it on one line.
+        assert!(hit_file_size_limit(&out(
+            Some(1),
+            "[sudo] password for u: cp: error writing '/t/x': File too large\n"
         )));
         assert!(!hit_file_size_limit(&out(
             Some(1),
