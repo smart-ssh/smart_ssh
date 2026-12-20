@@ -597,10 +597,9 @@ pub fn resolve_auth_method(
 }
 
 /// Löscht alle Secret-Slots einer [`AuthMethod`] — für `delete_server`
-/// (Spec 0008, Abschnitt 4 folgt derselben "CredentialStore zuerst"-
-/// Konvention wie `delete_ai_provider` in Spec 0007). Best-effort: ein
-/// fehlender/schon gelöschter Eintrag soll `delete_server` nicht
-/// scheitern lassen.
+/// (Spec 0008, Abschnitt 4: CredentialStore zuerst; anders als
+/// `delete_ai_provider`, ADR 0178). Best-effort: ein fehlender/schon
+/// gelöschter Eintrag soll `delete_server` nicht scheitern lassen.
 ///
 /// Spec 0071, A17 (zweiter Punkt): Das Löschen **läuft durch**, auch wenn
 /// ein Secret nicht entfernt werden konnte — niemand soll auf einem
