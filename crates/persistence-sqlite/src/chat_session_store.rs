@@ -98,6 +98,8 @@ fn content_type_for(content: &MessageContent) -> &'static str {
         // Issue #545, Migration `0024_...sql`.
         MessageContent::Question { .. } => "question",
         MessageContent::ProviderActivity(_) => "provider_activity",
+        // Issue #2247, Migration `0037_...sql`.
+        MessageContent::ActionError(_) => "action_error",
     }
 }
 

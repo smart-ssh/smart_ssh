@@ -445,6 +445,12 @@ impl SqliteProfileStore {
         crate::SqliteCredentialStore::new(self.pool.clone(), handle, self.data_changes.clone())
     }
 
+    /// Runs one statement on the pool, to plant a trigger or a fault.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn execute_for_tests(&self, sql: &'static str) -> Result<(), sqlx::Error> {
+        sqlx::query(sql).execute(&self.pool).await.map(|_| ())
+    }
+
     /// Spec 0101, A10: der festgehaltene Zustand des Secret-Umzugs —
     /// `(state, pending_refs)` aus `secret_migration_state`.
     ///

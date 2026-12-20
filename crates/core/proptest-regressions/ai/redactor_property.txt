@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc abdc33e22681304259a16a42ee2969ee2ef2b5f2fc5089c6c3393a2725b8d23a # shrinks to (text, secrets) = ("; default\n\tlogin aaa\n\tpassword \"aaaaaaaa\"; a\r\nAuthorization: Bearer aaaaaaab\r\n", ["aaaaaaaa", "aaaaaaab"])
+cc 5d94fe57d21287d7aaf12b222dd3ddac7ceacdea7727d6f8faca6b33a6f3bdb6 # shrinks to (text, secrets) = (" password=aaaaaaaa  default\n\tlogin aaa\n\tpassword \"aaaaaaaa\" a\nx-api-key: aaaaaaaa\n", ["aaaaaaaa", "aaaaaaaa", "aaaaaaaa"])
