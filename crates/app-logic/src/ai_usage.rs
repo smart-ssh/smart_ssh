@@ -33,8 +33,9 @@ pub enum AiUsagePurpose {
 impl From<ssh_manager_core::ai::AiRequestPurpose> for AiUsagePurpose {
     fn from(purpose: ssh_manager_core::ai::AiRequestPurpose) -> Self {
         use ssh_manager_core::ai::AiRequestPurpose as P;
+        use ssh_manager_core::ai::ChatRound as R;
         match purpose {
-            P::ChatTurn(_) => Self::ChatTurn,
+            P::ChatTurn(R::First | R::FollowUp | R::FollowUpWithUserMessages) => Self::ChatTurn,
             P::SessionTitle => Self::SessionTitle,
             P::NoteSuggestion => Self::NoteSuggestion,
             P::RiskSecondOpinion => Self::RiskSecondOpinion,

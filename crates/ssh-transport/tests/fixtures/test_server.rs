@@ -58,6 +58,7 @@ impl ExecChannelWatch {
     /// `true`, wenn der Server das Schließen innerhalb von `within` sieht.
     /// `notified()` wird **vor** der Zählerprüfung angelegt, sonst ginge ein
     /// Signal zwischen Prüfung und `await` verloren.
+    #[allow(dead_code, reason = "used by tests/sftp_open_channel.rs only")]
     pub async fn closed_within(&self, within: std::time::Duration) -> bool {
         tokio::time::timeout(within, async {
             loop {
@@ -110,6 +111,74 @@ impl FirstLineSentWatch {
         .await
         .is_ok()
     }
+}
+
+/// Issue #1846: a one-shot event the server raises and a test waits for
+/// (e.g. "a subsystem request arrived", "the client closed that channel").
+#[derive(Default)]
+pub struct Signal {
+    notify: tokio::sync::Notify,
+    flag: std::sync::atomic::AtomicBool,
+}
+
+impl Signal {
+    fn raise(&self) {
+        self.flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.notify.notify_waiters();
+    }
+
+    /// `true` if the event happens within `within`.
+    #[allow(dead_code, reason = "used by tests/sftp_open_channel.rs only")]
+    pub async fn raised_within(&self, within: std::time::Duration) -> bool {
+        tokio::time::timeout(within, async {
+            loop {
+                let notified = self.notify.notified();
+                if self.flag.load(std::sync::atomic::Ordering::SeqCst) {
+                    return;
+                }
+                notified.await;
+            }
+        })
+        .await
+        .is_ok()
+    }
+}
+
+/// How the server answers channel-open and `sftp` subsystem requests (issue #1846); set by
+/// the exec `sftp-mode <mode>` of the same connection.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SftpMode {
+    Normal,
+    /// Closes the channel instead of replying.
+    CloseInsteadOfReply,
+    /// Accepts, then closes the channel before any SFTP byte.
+    CloseAfterAccept,
+    /// Replies only after this many seconds, then serves SFTP normally.
+    SlowReply(u64),
+    /// Confirms the channel-open request only after this many seconds.
+    SlowOpen(u64),
+    /// Accepts the subsystem, then never answers the client's INIT.
+    AcceptAndStall,
+}
+
+/// Issue #1846: signals of the cancellation tests (see [`Signal`]).
+#[derive(Default)]
+pub struct SftpOpenSignals {
+    /// A channel-open request arrived (before its delayed confirmation).
+    pub open_requested: Signal,
+    /// The delayed channel-open confirmation has been sent.
+    pub open_confirmed: Signal,
+    /// A `sftp` subsystem request arrived and is left unanswered.
+    pub subsystem_requested: Signal,
+    /// In `accept-and-stall` mode: the subsystem was accepted; the SFTP
+    /// handshake is under way and will never be answered.
+    pub subsystem_accepted: Signal,
+    /// In `accept-and-stall` mode: the first bytes of the client's SFTP
+    /// INIT arrived. With a one-byte window (which the server never
+    /// re-adjusts) the rest of it stays stuck in the client's write.
+    pub handshake_started: Signal,
+    /// The client closed a channel opened or requested by those tests.
+    pub channel_closed: Signal,
 }
 
 /// ADR 0122, R4: Hält fest, welchen `permissions`-Wert der Client zuletzt
@@ -270,6 +339,19 @@ pub const REFUSE_SHELL_COLS: u32 = 13;
 /// PTY width that makes the test server never answer the following shell
 /// request (issue #1767).
 pub const SILENT_SHELL_COLS: u32 = 17;
+/// PTY width that makes the test server refuse the PTY request itself; the
+/// server then reports the client's close of that channel through
+/// [`RunningTestServer::refused_pty_channel`].
+pub const REFUSE_PTY_COLS: u32 = 29;
+/// PTY width that makes the test server send output and `Eof` before it
+/// answers the following shell request (issue #1843).
+pub const EARLY_SHELL_COLS: u32 = 19;
+/// PTY width that makes the test server send [`CAP_HALF_BYTES`] of output
+/// before the reply to the PTY request and again before the reply to the
+/// shell request (issue #1843).
+pub const CAP_SHELL_COLS: u32 = 23;
+/// Output size that fits the client's early-output cap once, but not twice.
+pub const CAP_HALF_BYTES: usize = 600 * 1024;
 
 pub struct RunningTestServer {
     pub addr: SocketAddr,
@@ -288,6 +370,10 @@ pub struct RunningTestServer {
     pub sftp_root: TempDir,
     /// Spec 0085, A2.1/T14 — s. [`ExecChannelWatch`].
     pub exec_channel: Arc<ExecChannelWatch>,
+    /// Observes the client's close of a channel whose PTY request was refused
+    /// ([`REFUSE_PTY_COLS`]); same watch type, separate from `exec_channel`.
+    #[allow(dead_code)]
+    pub refused_pty_channel: Arc<ExecChannelWatch>,
     /// Issue #1191: every byte a simulated `sudo -S` received on stdin.
     #[allow(dead_code, reason = "read by tests/sudo_password.rs only")]
     pub sudo_stdin: Arc<std::sync::Mutex<Vec<u8>>>,
@@ -295,6 +381,9 @@ pub struct RunningTestServer {
     pub setstat_mode: Arc<SetstatModeWatch>,
     /// ADR 0122, R6 — s. [`FirstLineSentWatch`].
     pub first_line_sent: Arc<FirstLineSentWatch>,
+    /// Issue #1846 — s. [`SftpOpenSignals`].
+    #[allow(dead_code, reason = "read by tests/sftp_open_channel.rs only")]
+    pub sftp_open_signals: Arc<SftpOpenSignals>,
     /// Issue #632 — s. [`AuthAttemptLog`].
     pub auth_attempts: Arc<AuthAttemptLog>,
     shutdown: Option<oneshot::Sender<()>>,
@@ -326,7 +415,23 @@ impl RunningTestServer {
         Self::start_inner(AuthBehavior::default(), scenario).await
     }
 
+    /// Issue #1846: a server that grants its channels a one-byte
+    /// client-to-server window and never re-adjusts it: the first byte of the
+    /// client's first write, the SFTP INIT, arrives and the rest stays blocked.
+    #[allow(dead_code, reason = "used by tests/sftp_open_channel.rs only")]
+    pub async fn start_with_tiny_channel_window() -> Self {
+        Self::start_inner_with(AuthBehavior::default(), AuthScenario::Standard, 1).await
+    }
+
     async fn start_inner(auth_behavior: AuthBehavior, scenario: AuthScenario) -> Self {
+        Self::start_inner_with(auth_behavior, scenario, Config::default().window_size).await
+    }
+
+    async fn start_inner_with(
+        auth_behavior: AuthBehavior,
+        scenario: AuthScenario,
+        window_size: u32,
+    ) -> Self {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519)
             .expect("Ed25519-Testschlüssel sollte immer erzeugbar sein");
         let host_public_key = key
@@ -350,6 +455,7 @@ impl RunningTestServer {
                 std::time::Duration::from_millis(10)
             },
             keys: vec![key],
+            window_size,
             server_id: russh::SshId::Standard(format!("SSH-2.0-testfixture{instance_id}").into()),
             ..Default::default()
         });
@@ -367,12 +473,16 @@ impl RunningTestServer {
         let (shutdown_tx, mut shutdown_rx) = oneshot::channel();
         let exec_channel = Arc::new(ExecChannelWatch::default());
         let exec_channel_for_loop = exec_channel.clone();
+        let refused_pty_channel = Arc::new(ExecChannelWatch::default());
+        let refused_pty_for_loop = refused_pty_channel.clone();
         let sudo_stdin = Arc::new(std::sync::Mutex::new(Vec::new()));
         let sudo_stdin_for_loop = sudo_stdin.clone();
         let setstat_mode = Arc::new(SetstatModeWatch::default());
         let setstat_mode_for_loop = setstat_mode.clone();
         let first_line_sent = Arc::new(FirstLineSentWatch::default());
         let first_line_sent_for_loop = first_line_sent.clone();
+        let sftp_open_signals = Arc::new(SftpOpenSignals::default());
+        let sftp_open_signals_for_loop = sftp_open_signals.clone();
         let auth_attempts = Arc::new(AuthAttemptLog::default());
         let auth_attempts_for_loop = auth_attempts.clone();
 
@@ -390,19 +500,28 @@ impl RunningTestServer {
                         let config = config.clone();
                         let sftp_root = sftp_root_path.clone();
                         let exec_channel = exec_channel_for_loop.clone();
+                        let refused_pty_channel = refused_pty_for_loop.clone();
                         let sudo_stdin = sudo_stdin_for_loop.clone();
                         let setstat_mode = setstat_mode_for_loop.clone();
                         let first_line_sent = first_line_sent_for_loop.clone();
+                        let sftp_open_signals = sftp_open_signals_for_loop.clone();
                         let auth_attempts = auth_attempts_for_loop.clone();
                         tokio::spawn(async move {
                             let handler = TestHandler {
                                 channels: HashMap::new(),
                                 no_echo: HashSet::new(),
                 refuse_shell: HashSet::new(),
+                refused_pty: HashSet::new(),
                 silent_shell: HashSet::new(),
+                early_shell: HashSet::new(),
+                cap_shell: HashSet::new(),
                 silent_subsystem: false,
+                sftp_mode: SftpMode::Normal,
+                watched_channels: HashSet::new(),
+                sftp_open_signals,
                                 sftp_root,
                                 exec_channel,
+                                refused_pty_channel,
                                 sudo_stdin,
                                 setstat_mode,
                                 first_line_sent,
@@ -424,9 +543,11 @@ impl RunningTestServer {
             host_public_key,
             sftp_root,
             exec_channel,
+            refused_pty_channel,
             sudo_stdin,
             setstat_mode,
             first_line_sent,
+            sftp_open_signals,
             auth_attempts,
             shutdown: Some(shutdown_tx),
             accept_task,
@@ -461,14 +582,30 @@ struct TestHandler {
     refuse_shell: HashSet<ChannelId>,
     /// Issue #1767: channels whose shell request is never answered.
     silent_shell: HashSet<ChannelId>,
+    /// Channels whose PTY request was refused (PTY width
+    /// [`REFUSE_PTY_COLS`]); their close is reported to `refused_pty_channel`.
+    refused_pty: HashSet<ChannelId>,
+    /// Issue #1843: channels whose shell request is preceded by output and
+    /// `Eof` (PTY width [`EARLY_SHELL_COLS`]).
+    early_shell: HashSet<ChannelId>,
+    /// Issue #1843: channels that send output before each reply (PTY width
+    /// [`CAP_SHELL_COLS`]).
+    cap_shell: HashSet<ChannelId>,
     /// Issue #1767: set by the `silent-sftp` exec; the connection's later
     /// subsystem requests are never answered.
     silent_subsystem: bool,
+    /// Issue #1846: set by `sftp-mode <mode>`.
+    sftp_mode: SftpMode,
+    /// Issue #1846: channels the cancellation tests watch (subsystem request
+    /// left unanswered, or open confirmation delayed).
+    watched_channels: HashSet<ChannelId>,
+    sftp_open_signals: Arc<SftpOpenSignals>,
     sftp_root: PathBuf,
     /// Spec 0085, A2.1/T14: bekommt nur das SFTP-Subsystem des über `exec`
     /// geöffneten Kanals mit — das normale `sftp`-Subsystem soll den Zähler
     /// nicht mitbewegen.
     exec_channel: Arc<ExecChannelWatch>,
+    refused_pty_channel: Arc<ExecChannelWatch>,
     sudo_stdin: Arc<std::sync::Mutex<Vec<u8>>>,
     /// ADR 0122, R4 — beide SFTP-Subsysteme (normal und über `exec`)
     /// bewegen hier denselben Beobachter, s. `SftpTestHandler::setstat`.
@@ -485,6 +622,37 @@ struct TestHandler {
 }
 
 impl TestHandler {
+    /// Issue #1846: `sftp-mode <mode>` arms how later `sftp` channel-open and
+    /// subsystem requests of this connection are answered.
+    fn arm_sftp_mode(
+        &mut self,
+        channel: ChannelId,
+        mode: &str,
+        session: &mut Session,
+    ) -> Result<(), russh::Error> {
+        self.sftp_mode = match mode {
+            "close-instead-of-reply" => SftpMode::CloseInsteadOfReply,
+            "close-after-accept" => SftpMode::CloseAfterAccept,
+            "accept-and-stall" => SftpMode::AcceptAndStall,
+            other => match other
+                .split_once(' ')
+                .and_then(|(kind, secs)| Some((kind, secs.parse().ok()?)))
+            {
+                Some(("slow-reply", secs)) => SftpMode::SlowReply(secs),
+                Some(("slow-open", secs)) => SftpMode::SlowOpen(secs),
+                _ => {
+                    session.channel_failure(channel)?;
+                    return Ok(());
+                }
+            },
+        };
+        session.channel_success(channel)?;
+        session.exit_status_request(channel, 0)?;
+        session.eof(channel)?;
+        session.close(channel)?;
+        Ok(())
+    }
+
     /// Spec 0018: an AI command `sudo -S -p '<marker>' -v && printf '%s\n'
     /// '<done>' && sudo -n … <mode>; exit $?` (no sftp-server), played
     /// as `sudo -v` followed by the command:
@@ -585,6 +753,41 @@ impl TestHandler {
                 .collect::<Vec<_>>()
                 .into(),
         }
+    }
+}
+
+impl TestHandler {
+    /// Exec commands whose reply is scripted around exit status and `Eof`
+    /// (issues #1767, #1843). Returns whether `command` was one of them.
+    fn scripted_exec_before_reply(
+        &mut self,
+        channel: ChannelId,
+        command: &str,
+        session: &mut Session,
+    ) -> Result<bool, russh::Error> {
+        match command {
+            // Issue #1767: accepted, but this connection never answers a
+            // later subsystem request.
+            "silent-sftp" => {
+                self.silent_subsystem = true;
+                session.channel_success(channel)?;
+                session.exit_status_request(channel, 0)?;
+            }
+            // Issue #1843: output, exit status and `Eof` arrive before the
+            // reply.
+            "early-exec" => {
+                session.data(channel, b"early\n".to_vec())?;
+                session.exit_status_request(channel, 7)?;
+                session.eof(channel)?;
+                session.channel_success(channel)?;
+                session.close(channel)?;
+                return Ok(true);
+            }
+            _ => return Ok(false),
+        }
+        session.eof(channel)?;
+        session.close(channel)?;
+        Ok(true)
     }
 }
 
@@ -706,8 +909,17 @@ impl Handler for TestHandler {
         // `TestHandler::channels`-Doc-Kommentar) — Exec/PTY/Shell brauchen
         // den gespeicherten Channel selbst nicht (sie arbeiten über
         // `session`+`ChannelId`), das Vorhalten stört sie also nicht.
-        self.channels.insert(channel.id(), channel);
+        let id = channel.id();
+        self.channels.insert(id, channel);
+        if let SftpMode::SlowOpen(secs) = self.sftp_mode {
+            self.watched_channels.insert(id);
+            self.sftp_open_signals.open_requested.raise();
+            tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
+        }
         reply.accept().await;
+        if matches!(self.sftp_mode, SftpMode::SlowOpen(_)) {
+            self.sftp_open_signals.open_confirmed.raise();
+        }
         Ok(())
     }
 
@@ -826,15 +1038,11 @@ impl Handler for TestHandler {
         if command == "silent-exec" {
             return Ok(());
         }
-        // Issue #1767: accepted, but this connection never answers a later
-        // subsystem request.
-        if command == "silent-sftp" {
-            self.silent_subsystem = true;
-            session.channel_success(channel)?;
-            session.exit_status_request(channel, 0)?;
-            session.eof(channel)?;
-            session.close(channel)?;
+        if self.scripted_exec_before_reply(channel, &command, session)? {
             return Ok(());
+        }
+        if let Some(mode) = command.strip_prefix("sftp-mode ") {
+            return self.arm_sftp_mode(channel, mode, session);
         }
         // Issue #1665: a server that refuses the exec request.
         if command == "refused-exec" {
@@ -915,11 +1123,23 @@ impl Handler for TestHandler {
         _modes: &[(Pty, u32)],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if col_width == REFUSE_PTY_COLS {
+            self.refused_pty.insert(channel);
+            session.channel_failure(channel)?;
+            return Ok(());
+        }
         if col_width == REFUSE_SHELL_COLS {
             self.refuse_shell.insert(channel);
         }
         if col_width == SILENT_SHELL_COLS {
             self.silent_shell.insert(channel);
+        }
+        if col_width == EARLY_SHELL_COLS {
+            self.early_shell.insert(channel);
+        }
+        if col_width == CAP_SHELL_COLS {
+            self.cap_shell.insert(channel);
+            session.data(channel, vec![b'x'; CAP_HALF_BYTES])?;
         }
         session.channel_success(channel)?;
         Ok(())
@@ -936,6 +1156,14 @@ impl Handler for TestHandler {
         }
         if self.silent_shell.contains(&channel) {
             return Ok(());
+        }
+        if self.early_shell.contains(&channel) {
+            session.data(channel, b"one".to_vec())?;
+            session.data(channel, b"two".to_vec())?;
+            session.eof(channel)?;
+        }
+        if self.cap_shell.contains(&channel) {
+            session.data(channel, vec![b'y'; CAP_HALF_BYTES])?;
         }
         session.channel_success(channel)?;
         Ok(())
@@ -960,6 +1188,10 @@ impl Handler for TestHandler {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if self.watched_channels.contains(&channel) {
+            self.sftp_open_signals.handshake_started.raise();
+            return Ok(());
+        }
         if self.no_echo.contains(&channel) {
             return Ok(());
         }
@@ -1012,6 +1244,22 @@ impl Handler for TestHandler {
         Ok(())
     }
 
+    /// Issue #1846: tells the cancellation tests that the client closed a
+    /// watched channel.
+    async fn channel_close(
+        &mut self,
+        channel_id: ChannelId,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        if self.refused_pty.contains(&channel_id) {
+            self.refused_pty_channel.mark_closed();
+        }
+        if self.watched_channels.contains(&channel_id) {
+            self.sftp_open_signals.channel_closed.raise();
+        }
+        Ok(())
+    }
+
     /// Spec 0020, Abschnitt 3/6: `sftp`-Subsystem — bedient von
     /// [`SftpTestHandler`] gegen `self.sftp_root`. `russh_sftp::server::run`
     /// spawnt seine eigene Verarbeitungsschleife und kehrt sofort zurück
@@ -1025,11 +1273,34 @@ impl Handler for TestHandler {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         if self.silent_subsystem {
+            self.watched_channels.insert(channel_id);
+            self.sftp_open_signals.subsystem_requested.raise();
             return Ok(());
         }
         if name != "sftp" {
             session.channel_failure(channel_id)?;
             return Ok(());
+        }
+        match self.sftp_mode {
+            SftpMode::Normal | SftpMode::SlowOpen(_) => {}
+            SftpMode::AcceptAndStall => {
+                session.channel_success(channel_id)?;
+                self.watched_channels.insert(channel_id);
+                self.sftp_open_signals.subsystem_accepted.raise();
+                return Ok(());
+            }
+            SftpMode::CloseInsteadOfReply => {
+                session.close(channel_id)?;
+                return Ok(());
+            }
+            SftpMode::CloseAfterAccept => {
+                session.channel_success(channel_id)?;
+                session.close(channel_id)?;
+                return Ok(());
+            }
+            SftpMode::SlowReply(secs) => {
+                tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
+            }
         }
         let Some(channel) = self.channels.remove(&channel_id) else {
             session.channel_failure(channel_id)?;
