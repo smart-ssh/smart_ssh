@@ -221,19 +221,16 @@ impl McpBackend for AppMcpBackend {
                 // a confirmation is really waiting, so an action refused up
                 // front (missing capability, filter block) never triggers it.
                 let notice_app = app.clone();
-                let notice_client = client_name.clone();
-                let capture = CaptureEmitter::new(
+                let capture = capture_with_pending_notice(
                     &app_emitter,
                     approved,
                     is_command.then(|| state.running_command_cancellations.clone()),
-                )
-                .with_pending_notice(Box::new(move || {
-                    AppMcpBackend::notify_pending_confirmation(
-                        &notice_app,
-                        &server_name,
-                        notice_client.as_deref(),
-                    );
-                }));
+                    server_name,
+                    client_name.clone(),
+                    move |server, client| {
+                        AppMcpBackend::notify_pending_confirmation(&notice_app, server, client);
+                    },
+                );
 
                 handle_mcp_action_proposed(
                     &session,
@@ -271,6 +268,25 @@ impl McpBackend for AppMcpBackend {
             Err(_) => closed(),
         }
     }
+}
+
+/// Builds the per-call capture with the notice that the propose path fires
+/// when a confirmation is really waiting (issue #1845). Kept free of Tauri
+/// types so a test can prove the notice is attached and gets the server and
+/// client names.
+fn capture_with_pending_notice<'a>(
+    inner: &'a dyn EventEmitter,
+    approved: mcp_server::ApprovalSignal,
+    command_cancellations: Option<
+        Arc<app_logic::confirmation::ConfirmationRegistry<app_logic::state::ActionId, ()>>,
+    >,
+    server_name: String,
+    client_name: Option<String>,
+    notify: impl Fn(&str, Option<&str>) + Send + Sync + 'static,
+) -> CaptureEmitter<'a> {
+    CaptureEmitter::new(inner, approved, command_cancellations).with_pending_notice(Box::new(
+        move || notify(&server_name, client_name.as_deref()),
+    ))
 }
 
 /// Fängt genau die Events ein, die während **eines** `handle_action_proposed`
@@ -810,6 +826,34 @@ mod tests {
         let silent = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         silent.confirmation_pending();
         assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    /// Issue #2174: the helper the spawn path builds its capture with attaches
+    /// the notice, passing the server and client names on each pending event.
+    #[test]
+    fn test_capture_with_pending_notice_attaches_the_notice() {
+        use app_logic::orchestration::ApprovalObserver;
+
+        let inner = TestEmitter::default();
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        let capture = capture_with_pending_notice(
+            &inner,
+            mcp_server::ApprovalSignal::channel().0,
+            None,
+            "web-01".to_string(),
+            Some("client-x".to_string()),
+            move |server, client| {
+                sink.lock()
+                    .unwrap()
+                    .push((server.to_string(), client.map(str::to_string)));
+            },
+        );
+        capture.confirmation_pending();
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![("web-01".to_string(), Some("client-x".to_string()))]
+        );
     }
 
     #[test]
