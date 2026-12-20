@@ -151,7 +151,8 @@ impl Lexer<'_> {
     /// In tokenizer-only mode a backslash inside is refused
     /// ([`LexError::EscapedBackticks`]): the shell removes it before reading,
     /// which the spans cannot express. In parser mode the text is unescaped
-    /// and parsed by `backticks_tree`, and its spans are mapped back.
+    /// and parsed by `backticks_tree`, and its spans are mapped back; inside
+    /// a here-document body it is refused as well.
     pub(super) fn backticks(&mut self) -> Res<WordPart> {
         let start = self.pos;
         self.bump();

@@ -494,3 +494,27 @@ fn bracket_arithmetic_holds_nested_substitutions() {
         assert!(has_opaque(input), "{input:?}");
     }
 }
+
+#[test]
+fn backticks_inside_expansions_are_not_read_as_inside_the_quotes() {
+    // Inside `"${ …; }"` the body is read as outside the quotes, so `\"` in
+    // backticks is not unescaped; unescaped it would leave an open quote.
+    let input = "echo \"${ echo `a \\\"b`; }\"";
+    assert!(!has_opaque(input), "{input:?}");
+    assert_eq!(
+        simple_texts(input),
+        [input, "echo `a \\\"b`", "a \\\"b"],
+        "{input:?}"
+    );
+    // The same inside `"$((…))"`.
+    let input = "echo \"$((`a \\\"b` + 1))\"";
+    assert!(!has_opaque(input), "{input:?}");
+}
+
+#[test]
+fn escaped_backticks_in_a_here_document_body_are_not_read() {
+    // The shells unescape the body differently (DIALECT, #1988).
+    assert!(has_opaque("cat <<E\n`a \\$(b)`\nE\n"));
+    // Without a backslash the backticks are read.
+    assert!(!has_opaque("cat <<E\n`a $(b)`\nE\n"));
+}
