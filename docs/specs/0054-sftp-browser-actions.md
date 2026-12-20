@@ -216,9 +216,10 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   Vergleich des physischen Arbeitsordners (`cd -P`, gelesen vom externen `pwd`-Programm statt vom Shell-Builtin; fehlt es, gilt die Prüfung als nicht bestanden) mit dem
   gewählten Pfad fängt eine dazwischen durch einen Link ersetzte Wurzel (oder
   einen ersetzten Ordner darüber) ab, gleich auf welchem Dateisystem das Ziel
-  liegt (dann ändert der Befehl nichts, und die Einzelschritte laufen); ein
-  gewählter Pfad, der nicht kanonisch ist (Link oberhalb, `..`), nimmt
-  deshalb die Einzelschritte.
+  liegt (dann ändert der Befehl nichts, und die Aktion endet mit
+  `SSH_SFTP_TREE_CHANGED`, ohne Einzelschritte); ein gewählter Pfad, der nicht
+  absolut ist oder `..` enthält, wird nicht auf dem Server ausgeführt und
+  nimmt die Einzelschritte.
   Das **Restfenster** je Werkzeugfamilie: `rm` und `chown` (GNU, BSD/macOS)
   folgen keinem Link unterhalb der Wurzel; wird die Wurzel von `rm` zwischen
   Prüfung und Start ersetzt, entfernt es den Link selbst, nicht dessen Ziel,

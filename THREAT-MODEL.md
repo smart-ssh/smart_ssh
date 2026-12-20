@@ -836,7 +836,7 @@ Risks we know about and accept, with the reason.
   probe finds tools that walk the tree by open folder handles: GNU
   coreutils (`rm`, `chown`, `chmod`) or BSD/macOS (`rm`, `chown`). BusyBox
   and unknown tools walk by path and would follow a replaced folder, so
-  there, and for a root that is a link or missing, or a name that is not
+  there, and for a root that is a link or missing, a path that is not absolute, or a name that is not
   valid UTF-8, the checked per-step path runs; a folder at or above the
   entered one that is replaced by a link (the physical path differs) ends
   the operation with the tree-changed error instead. Remaining window per
@@ -853,8 +853,8 @@ Risks we know about and accept, with the reason.
   selected path and run on `.`, so
   a root (or a folder above it) replaced before the entry is rejected
   whatever its inode or filesystem, and one replaced after the `cd` is not
-  an operand (a selected path that is not canonical takes the per-step
-  path); GNU `chmod` from 9.5
+  an operand (a selected path that is not canonical ends the operation with the
+  tree-changed error); GNU `chmod` from 9.5
   follows no link, older versions change each entry by name and follow a link
   in the last component (an entry below the root replaced between the
   directory read and that entry's change; window: one entry's step); the per-step path keeps one
