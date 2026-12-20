@@ -451,7 +451,7 @@ async fn test_sudo_insertion_composes_with_the_transform() {
     assert!(
         events.contains("sudo -S -p '")
             && events.contains("-v && printf")
-            && events.contains("sudo -n systemctl restart X; s=$?; sudo -k; exit $s'"),
+            && events.contains("sudo -n systemctl restart X; s=$?; sudo -k; exit \\\"$s\\\"'"),
         "{events}"
     );
     assert!(!events.contains("restart Y"), "{events}");

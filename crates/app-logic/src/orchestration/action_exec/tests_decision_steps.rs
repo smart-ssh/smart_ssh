@@ -168,7 +168,7 @@ fn test_sudo_password_is_handed_over_only_with_the_stdin_flag() {
     assert_eq!(
         with_sudo.wire_text(),
         under_posix_sh(&format!(
-            "sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' && sudo -n ls; s=$?; sudo -k; exit $s"
+            "set +e; sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' && sudo -n ls; s=$?; sudo -k; exit \"$s\""
         ))
     );
     let (feed_markers, password) = with_sudo.sudo_feed().expect("password handed over");
@@ -437,7 +437,7 @@ fn test_sudo_that_asked_or_passed_the_check_gets_no_note() {
 
 /// Spec 0018, Abschnitt 5: the done marker goes to stdout without any
 /// redirection (a `>&2` reads differently in csh), and the only shell
-/// operators are the two `&&` and the trailing `; s=$?; sudo -k; exit $s`.
+/// operators are the two `&&` and the trailing `; s=$?; sudo -k; exit "$s"`.
 #[test]
 fn test_the_done_marker_is_printed_without_redirection() {
     let p = prepared("sudo -u www-data ls -la /var/www", secret("pw"));
@@ -453,7 +453,7 @@ fn test_the_done_marker_is_printed_without_redirection() {
         "{wire}"
     );
     assert_eq!(wire.matches("&&").count(), 2, "{wire}");
-    assert!(wire.ends_with("; s=$?; sudo -k; exit $s"), "{wire}");
+    assert!(wire.ends_with("; s=$?; sudo -k; exit \"$s\""), "{wire}");
 }
 
 /// Spec 0018, Abschnitt 5: the done marker line is taken out of stdout

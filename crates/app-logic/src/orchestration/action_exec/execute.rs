@@ -155,7 +155,7 @@ impl SudoMarkers {
 /// `command` is exactly one simple `sudo` call without its own password or
 /// prompt option (`ssh_manager_core::filter::is_plain_sudo_invocation`):
 ///
-/// `/bin/sh -c 'sudo -S -p '<prompt>' -v && printf '%s\n' '<done>' && sudo -n …; s=$?; sudo -k; exit $s'`
+/// `/bin/sh -c 'set +e; sudo -S -p '<prompt>' -v && printf '%s\n' '<done>' && sudo -n …; s=$?; sudo -k; exit "$s"'`
 /// (the inner form is quoted as one word, see [`under_posix_sh`])
 ///
 /// Only `sudo -v` runs before `<done>`, so a `<prompt>` before it is sudo's
@@ -171,8 +171,8 @@ impl SudoMarkers {
 /// they do not outlive the command.
 ///
 /// The POSIX form runs under `/bin/sh -c`, so the state of the login shell
-/// (a read-only `s`, `set -e`, …) cannot skip `sudo -k` or change the exit
-/// code. Without a usable `/bin/sh` the wrapped command fails before sudo is
+/// (a read-only `s`, `set -e`, an inherited `errexit` or `IFS`, …) cannot skip
+/// `sudo -k` or change the exit code (`set +e` first, `"$s"` quoted). Without a usable `/bin/sh` the wrapped command fails before sudo is
 /// reached, so no password is ever written (the transport feeds only after
 /// sudo's own prompt marker).
 ///
@@ -204,7 +204,7 @@ pub(super) fn command_with_stdin_password_flag(
     Some(if shell == CommandShell::Posix {
         // `/bin/sh -c`: the login shell's rc state (read-only `s`, `set -e`)
         // cannot touch the ending, and it reads one quoted word only.
-        under_posix_sh(&form("s=$?; sudo -k; exit $s"))
+        under_posix_sh(&format!("set +e; {}", form("s=$?; sudo -k; exit \"$s\"")))
     } else {
         form("exit $status")
     })
@@ -213,7 +213,11 @@ pub(super) fn command_with_stdin_password_flag(
 /// Whether the stored password may be fed to `command` on a session whose
 /// shell is `shell`.
 fn feeds_on_shell(command: &str, shell: CommandShell) -> bool {
+    // `$'…'` / `$"…"` quote differently in bash than in dash (the `/bin/sh`
+    // the POSIX form runs under), so the gate's reading of the command may
+    // differ from what the shell executes: no feed (fail closed).
     ssh_manager_core::filter::is_plain_sudo_invocation(command)
+        && !(command.contains("$'") || command.contains("$\""))
         && match shell {
             CommandShell::Posix => true,
             CommandShell::Status => {

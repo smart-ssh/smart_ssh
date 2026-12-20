@@ -97,3 +97,31 @@ fn test_posix_form_keeps_quotes_dollar_and_spaces() {
         "{echoed}"
     );
 }
+
+/// Issue #2194: the inner form starts with `set +e` and quotes the status,
+/// so an inherited `errexit` or `IFS` of a `/bin/sh` cannot end it early or
+/// change the code.
+#[test]
+fn test_posix_form_resets_errexit_and_quotes_status() {
+    let line =
+        command_with_stdin_password_flag("sudo ls", &markers(), CommandShell::Posix).expect("fed");
+    assert!(line.starts_with("/bin/sh -c 'set +e; sudo -S "), "{line}");
+    assert!(line.ends_with("exit \"$s\"'"), "{line}");
+}
+
+/// Issue #2194: a command with bash-only `$'…'` / `$"…"` quoting is read
+/// differently by dash than by the plain-sudo gate, so it is not fed.
+#[test]
+fn test_posix_form_is_not_fed_for_dollar_quoting() {
+    for cmd in [
+        "sudo echo $'a\\'; id; #'",
+        "sudo echo $\"a\"",
+        "sudo ls $'x'",
+    ] {
+        assert_eq!(
+            command_with_stdin_password_flag(cmd, &markers(), CommandShell::Posix),
+            None,
+            "{cmd}"
+        );
+    }
+}

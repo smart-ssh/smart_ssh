@@ -67,15 +67,16 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    `root` (Prüfung `id -u` beim Verbinden), wird es umgeschrieben zu
 
    ```sh
-   sudo -S -p '<Prompt-Marker>' -v && printf '%s\n' '<Fertig-Marker>' && sudo -n <Optionen und Kommando>; s=$?; sudo -k; exit $s
+   set +e; sudo -S -p '<Prompt-Marker>' -v && printf '%s\n' '<Fertig-Marker>' && sudo -n <Optionen und Kommando>; s=$?; sudo -k; exit "$s"
    ```
 
    Auf einer POSIX-Login-Shell läuft diese ganze Form unter `/bin/sh -c '…'`
    (einfach gequotet), sodass der Zustand der Login-Shell aus ihren
-   Startdateien (z. B. eine schreibgeschützte Variable `s` oder `set -e`)
-   weder `sudo -k` überspringen noch den Exit-Status verändern kann. Fehlt
+   Startdateien (z. B. eine schreibgeschützte Variable `s`, `set -e` oder ein
+   vererbtes `errexit`/`IFS`) weder `sudo -k` überspringen noch den Exit-Status verändern kann. Fehlt
    `/bin/sh`, scheitert der Aufruf, bevor `sudo` startet, und das Passwort
-   wird nicht gesendet.
+   wird nicht gesendet. Enthält das Kommando `$'…'` oder `$"…"` (Quoting, das
+   bash und dash verschieden lesen), wird das Passwort nicht gesendet.
 
    Beide Marker sind zufällig und für jede Ausführung neu. Der erste Schritt
    prüft nur die Anmeldedaten (`sudo -v`) und startet nichts; erst danach
@@ -86,7 +87,7 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    Anmeldedaten und ohne eigene Passwortabfrage. `-v` steht bewusst ohne
    `-k`, sonst speichert es die Anmeldedaten nicht. Danach verwirft
    `sudo -k` die gespeicherten Anmeldedaten, damit sie die Ausführung nicht
-   überdauern; `exit $s` gibt den Exit-Status des Kommandos zurück. Weil
+   überdauern; `exit "$s"` gibt den Exit-Status des Kommandos zurück. Weil
    nach dem zweiten `sudo` noch Befehle folgen, ersetzt die Shell sich
    nicht durch dieses: Ohne Terminal bindet `sudo` die gespeicherten
    Anmeldedaten an den Elternprozess, und alle `sudo`-Aufrufe brauchen
