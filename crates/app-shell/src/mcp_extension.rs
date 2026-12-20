@@ -7,6 +7,7 @@
 
 pub use mcp_server::{
     fence_server_content, Approval, ApprovalSignal, ApprovedCommand, CallToolResult, ContentBlock,
-    DetailedTask, LiveOutputChunk, McpCallContext, McpExtension, McpSessionKey, PendingCommand,
-    PendingDecision, ServerContentKind, Task, TaskAnswer, TaskPayload, TaskStatus, Tool,
+    DetailedTask, LiveOutputChunk, McpCallContext, McpExtension, McpSessionInstance, McpSessionKey,
+    PendingCommand, PendingDecision, ServerContentKind, Task, TaskAnswer, TaskPayload, TaskStatus,
+    Tool,
 };

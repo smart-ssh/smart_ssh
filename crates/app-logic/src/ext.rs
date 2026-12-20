@@ -12,7 +12,8 @@
 //!
 //! Backup import (`open_backup`, `ImportContext`, `PendingImport`, …) and the
 //! chat content registry (`ChatContentRegistry`, `seal_extension_parts`) are
-//! part of the surface; `SessionManager`/`Session` only under `test_support`.
+//! part of the surface; `SessionManager`/`Session` and the entries
+//! `run_chat_turn_with` and `decide_proposed_command` only under `test_support`.
 //!
 //! Closing a session is not part of this module: the one public way for an
 //! extension to close sessions is the session close path of `app-shell`.
@@ -142,6 +143,10 @@ pub async fn redact_for_server(state: &AppState, server_id: ServerId, text: &str
 /// Test doubles, for tests of extension crates.
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support {
+    pub use crate::orchestration::{decide_proposed_command, ProposedCommandDecision};
+    pub use crate::orchestration::{
+        run_chat_turn_with, ChatTurnOutcome, ChatTurnSetup, ConfirmationChoice,
+    };
     pub use crate::session::{Session, SessionManager};
     pub use crate::test_support::*;
 }
@@ -149,7 +154,9 @@ pub mod test_support {
 #[cfg(test)]
 mod tests {
     // Compile-level check: removing a re-export from the facade fails the build.
-    use super::test_support::{Session, SessionManager};
+    use super::test_support::{
+        decide_proposed_command, ProposedCommandDecision, Session, SessionManager,
+    };
     #[expect(unused_imports, reason = "reached by sibling tests via `use super::*`")]
     use super::{
         apply_changes, apply_changes_expecting, open_backup, seal_extension_parts,
@@ -164,6 +171,9 @@ mod tests {
         let _: Option<ChatContentRegistry> = None;
         let _: Option<crate::backup::BackupKey> = None::<BackupKey>;
         let _: Option<crate::session::Session> = None::<Session>;
+        let _: Option<crate::orchestration::ProposedCommandDecision> =
+            None::<ProposedCommandDecision>;
+        let _ = decide_proposed_command;
     }
 }
 
