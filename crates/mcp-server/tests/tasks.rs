@@ -12,8 +12,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use mcp_server::{
     ActionOutcome, Approval, ApprovalSignal, CallToolResult, ContentBlock, ExtensionSet,
-    LookupError, McpBackend, McpCallContext, McpExtension, McpServerConfig, PendingCommand,
-    PendingDecision, ServerSummary, SharedToken, TaskAnswer,
+    LookupError, McpBackend, McpCallContext, McpExtension, McpServerConfig, McpSessionInstance,
+    PendingCommand, PendingDecision, ServerSummary, SharedToken, TaskAnswer,
 };
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CancelTaskParams, ClientCapabilities, ClientConfig,
@@ -55,7 +55,18 @@ impl McpBackend for Backend {
         _client_name: Option<String>,
         approved: ApprovalSignal,
     ) -> Result<ActionOutcome, LookupError> {
+        // Like the app: the session is acquired before anything is decided
+        // (except for a call that never gets one).
+        if !matches!(&action, AiAction::SuggestCommand { command } if command == "no-session") {
+            approved.session_acquired(McpSessionInstance::new(7));
+        }
         match action {
+            AiAction::SuggestCommand { command } if command == "no-session" => {
+                // Held like a connect that does not end; `approved` stays alive.
+                self.finish.notified().await;
+                drop(approved);
+                Err(LookupError::UnknownServer)
+            }
             AiAction::SuggestCommand { command } if command == "reject" => {
                 Ok(ActionOutcome::Rejected {
                     reason: "no".into(),
@@ -488,6 +499,47 @@ async fn test_task_id_of_another_client_session_is_not_found() {
     finish.notify_waiters();
     owner.cancel().await.ok();
     other.cancel().await.ok();
+    handle.shutdown().await;
+}
+
+/// Issue #2224: while no session is acquired no task is offered, and the
+/// confirmation timeout still ends the call.
+#[tokio::test]
+async fn test_call_without_a_session_times_out_and_is_not_a_task() {
+    let (e, state) = ext(true);
+    let (handle, addr, finish, _gate) =
+        start_server_with(vec![e], Duration::from_millis(200)).await;
+    let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
+    let started = std::time::Instant::now();
+    let result = client.call_tool(propose("no-session")).await.unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(result.is_error.unwrap_or(false), "{}", text(&result));
+    assert_eq!(state.lock().unwrap().answered_calls, 0);
+    finish.notify_waiters();
+    client.cancel().await.ok();
+    handle.shutdown().await;
+}
+
+/// Issue #2224: the task answer and `tasks/get` carry the instance of the
+/// session the call ran in, also while the command is not decided yet.
+#[tokio::test]
+async fn test_task_hooks_carry_the_session_instance() {
+    let (e, state) = ext(true);
+    let (handle, addr, finish) = start_server(Some(e)).await;
+    let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
+    let task = task_of(&client, "run").await;
+    client
+        .get_task(GetTaskParams::new(&task.task_id))
+        .await
+        .unwrap();
+    {
+        let st = state.lock().unwrap();
+        let answered = st.answer_ctx.last().unwrap().session_instance();
+        assert_eq!(answered, Some(McpSessionInstance::new(7)));
+        assert_eq!(st.status_ctx.last().unwrap().session_instance(), answered);
+    }
+    finish.notify_waiters();
+    client.cancel().await.ok();
     handle.shutdown().await;
 }
 

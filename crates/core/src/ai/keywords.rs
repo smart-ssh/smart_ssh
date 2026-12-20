@@ -14,6 +14,9 @@
 //!
 //! Ein Leerzeichen in einem Eintrag steht für „Leerzeichen, `_` oder `-`“.
 //! Die Muster sind reine Alternationen ohne verschachtelte Quantoren.
+//!
+//! Whole key names (`SECRET_KEY`, `db_password`, `apiKey`) and the value of a
+//! multi-word passphrase: `redactor_key_names.rs`, issue #1951.
 
 use std::sync::LazyLock;
 
@@ -506,32 +509,184 @@ pub fn keyword_languages() -> Vec<&'static str> {
 /// Alternation (ohne Gruppe) über die Listen aller Sprachen, einmal gebaut.
 pub fn keyword_alternation() -> &'static str {
     static ALT: LazyLock<String> = LazyLock::new(|| {
-        let mut all: Vec<&str> = CREDENTIAL_KEYWORDS
-            .iter()
-            .flat_map(|(_, kws)| kws.iter().copied())
-            .collect();
-        all.sort_unstable();
-        all.dedup();
-        // Zusätzlich je Eintrag die NFD-Form (Grundbuchstabe + kombinierendes
-        // Zeichen, macOS, Zwischenablage) und, bei ASCII-Apostroph, die Form mit
-        // typografischem Apostroph (U+2019), jeweils auch kombiniert. Der
-        // Eingabetext wird nicht normalisiert, Offsets bleiben gleich.
-        let mut variants: Vec<String> = Vec::new();
-        for k in &all {
-            let curly = k.replace('\'', "\u{2019}");
-            let nfd = decompose_accents(k);
-            let curly_nfd = decompose_accents(&curly);
-            for v in [k.to_string(), curly, nfd, curly_nfd] {
-                variants.push(v);
-            }
+        alternation(
+            CREDENTIAL_KEYWORDS
+                .iter()
+                .flat_map(|(_, kws)| kws.iter().copied()),
+        )
+    });
+    &ALT
+}
+
+/// Builds the alternation (without a group) for `words`: each entry also in
+/// its NFD form (base letter + combining mark: macOS, clipboard) and, for an
+/// ASCII apostrophe, with the typographic apostrophe (U+2019), also combined.
+/// The input text is not normalised, so offsets stay the same.
+fn alternation<'a>(words: impl Iterator<Item = &'a str>) -> String {
+    let mut all: Vec<&str> = words.collect();
+    all.sort_unstable();
+    all.dedup();
+    let mut variants: Vec<String> = Vec::new();
+    for k in &all {
+        let curly = k.replace('\'', "\u{2019}");
+        let nfd = decompose_accents(k);
+        let curly_nfd = decompose_accents(&curly);
+        for v in [k.to_string(), curly, nfd, curly_nfd] {
+            variants.push(v);
         }
-        variants.sort_unstable();
-        variants.dedup();
-        variants
-            .iter()
-            .map(|k| regex::escape(k).replace(' ', "[ _-]"))
-            .collect::<Vec<_>>()
-            .join("|")
+    }
+    variants.sort_unstable();
+    variants.dedup();
+    variants
+        .iter()
+        .map(|k| regex::escape(k).replace(' ', "[ _-]"))
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+/// A character that may occur in a key name (`db_password`, `password-file`,
+/// `clientSecret`): letters of any script (with combining marks), digits, `_`
+/// and `-`.
+pub const KEY_NAME_CHAR: &str = r"[\p{L}\p{M}\p{N}_-]";
+
+/// Stems that make a key name a secret when they stand in front of `key`
+/// (`app_key`, `apiKey`, `SIGNING_KEY`), as an alternation.
+pub const SECRET_KEY_STEMS: &str = "app|api|secret|encryption|signing|master|private|access";
+
+/// Alternation (without a group) for the rest of a key name behind its prefix
+/// (`KEY_NAME_CHAR*`): a keyword with any suffix **or** a name that ends in
+/// `key` and has a typical secret stem (`app_key`, `ENCRYPTION_KEY`, `apiKey`,
+/// `signing-key`; issue #1951). A bare `key` and names such as
+/// `primary_key`/`sort_key`/`cache_key` do not belong to it; no suffix follows
+/// the stem (`SharedAccessKeyName` is a name, not a secret). Case is the
+/// `(?i)` of the pattern, so `apikey` covers the camelCase spelling too.
+pub fn key_name_alternation() -> &'static str {
+    static ALT: LazyLock<String> = LazyLock::new(|| {
+        format!(
+            "(?:{}){KEY_NAME_CHAR}*|(?:{SECRET_KEY_STEMS})[_-]?key",
+            keyword_alternation()
+        )
+    });
+    &ALT
+}
+
+/// The password and passphrase words per UI language (a subset of
+/// [`CREDENTIAL_KEYWORDS`], a test enforces it): the unquoted value behind
+/// them reaches to the end of the line, because passphrases consist of several
+/// words (issue #1951). Every language of [`CREDENTIAL_KEYWORDS`] has at least
+/// one entry here.
+pub const PASSWORD_KEYWORDS: &[(&str, &[&str])] = &[
+    ("en", &["password", "passwd", "passphrase"]),
+    ("de", &["passwort", "kennwort"]),
+    (
+        "fr",
+        &[
+            "mot de passe",
+            "mots de passe",
+            "phrase secrète",
+            "phrase secrete",
+            "phrase de passe",
+        ],
+    ),
+    (
+        "es",
+        &[
+            "contraseña",
+            "contrasena",
+            "frase de contraseña",
+            "frase de contrasena",
+        ],
+    ),
+    ("pt-BR", &["senha", "palavra-passe", "frase secreta"]),
+    (
+        "it",
+        &[
+            "parola d'ordine",
+            "parola chiave",
+            "frase di accesso",
+            "frase segreta",
+        ],
+    ),
+    (
+        "pl",
+        &[
+            "hasło",
+            "haslo",
+            "hasła",
+            "hasla",
+            "fraza hasła",
+            "fraza szyfrująca",
+        ],
+    ),
+    (
+        "cs",
+        &["heslo", "hesla", "přístupová fráze", "pristupova fraze"],
+    ),
+    ("uk", &["пароль", "парольна фраза"]),
+    ("ru", &["пароль", "парольная фраза", "кодовая фраза"]),
+    ("nl", &["wachtwoord", "wachtzin"]),
+    (
+        "ja",
+        &[
+            "パスワード",
+            "パスフレーズ",
+            "パスコード",
+            "暗証番号",
+            "合言葉",
+        ],
+    ),
+    ("zh-Hans", &["密码", "口令", "密码短语"]),
+    ("ko", &["비밀번호", "패스워드", "암호", "패스프레이즈"]),
+    ("sv", &["lösenord", "lösenordsfras", "nyckelfras"]),
+    ("da", &["adgangskode", "kodeord", "adgangsfrase"]),
+    ("nb", &["passord", "passfrase"]),
+    ("fi", &["salasana", "salasanalause"]),
+    ("id", &["kata sandi", "kata kunci", "sandi", "frasa sandi"]),
+    (
+        "vi",
+        &["mật khẩu", "mat khau", "cụm mật khẩu", "cum mat khau"],
+    ),
+    ("hi", &["पासवर्ड", "पासफ़्रेज़", "पासफ्रेज", "कूटशब्द"]),
+    (
+        "tr",
+        &[
+            "şifre",
+            "ŞİFRE",
+            "sifre",
+            "parola",
+            "parola ifadesi",
+            "PAROLA İFADESİ",
+        ],
+    ),
+    (
+        "el",
+        &[
+            "κωδικός πρόσβασης",
+            "κωδικος προσβασης",
+            "κωδικός",
+            "κωδικος",
+            "συνθηματικό",
+            "συνθηματικο",
+            "φράση πρόσβασης",
+            "φραση προσβασης",
+        ],
+    ),
+    ("hu", &["jelszó", "jelszo", "jelmondat"]),
+    (
+        "ro",
+        &["parolă", "parola", "frază secretă", "fraza secreta"],
+    ),
+];
+
+/// Alternation (without a group) over [`PASSWORD_KEYWORDS`], with the same
+/// spellings as [`keyword_alternation`] (NFD, typographic apostrophe).
+pub fn password_alternation() -> &'static str {
+    static ALT: LazyLock<String> = LazyLock::new(|| {
+        alternation(
+            PASSWORD_KEYWORDS
+                .iter()
+                .flat_map(|(_, kws)| kws.iter().copied()),
+        )
     });
     &ALT
 }
@@ -546,6 +701,12 @@ fn decompose_accents(k: &str) -> String {
         decompose_char(c, &mut out);
     }
     out
+}
+
+/// The NFD spelling of a keyword, for tests of the keyword rules.
+#[cfg(test)]
+pub(super) fn nfd_for_tests(k: &str) -> String {
+    decompose_accents(k)
 }
 
 /// Volle kanonische Zerlegung eines Zeichens (rekursiv, damit Buchstaben mit

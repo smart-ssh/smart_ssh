@@ -249,10 +249,11 @@ impl SqliteAiProviderStore {
         rows.iter().map(row_to_config).collect()
     }
 
-    /// Einzelabfrage (`NotFound`, wenn `id` fehlt) — genutzt von `app_logic::ai_provider_management::delete`,
-    /// um `is_active` **vor** dem (nicht rücknehmbaren) `CredentialStore::delete()`
-    /// zu prüfen, ohne die komplette Liste zu laden (s. Spec 0007 Abschnitt
-    /// 8.2 zur Lösch-Reihenfolge und zum Aktiv-Löschverbot).
+    /// Einzelabfrage (`NotFound`, wenn `id` fehlt) — genutzt von
+    /// `app_logic::ai_provider_management::delete`, um den `credential_ref`
+    /// der zu löschenden Konfiguration zu kennen, ohne die komplette Liste zu
+    /// laden. Das Aktiv-Löschverbot (Spec 0007 Abschnitt 8.2) prüft
+    /// [`Self::delete`] selbst, atomar.
     pub async fn get(&self, id: &ProviderId) -> Result<AiProviderConfig, AiProviderStoreError> {
         let row = sqlx::query(
             "SELECT id, provider_type, display_name, base_url, model, \
@@ -389,37 +390,66 @@ impl SqliteAiProviderStore {
         Ok(())
     }
 
-    /// Löscht `id` — schlägt mit
+    /// Löscht `id` samt seinem API-Schlüssel `credential` in **einer**
+    /// Transaktion (ADR 0178) — schlägt mit
     /// [`AiProviderStoreError::ActiveProviderDeletionForbidden`] fehl, wenn
     /// der Provider gerade aktiv ist (Spec 0007, Abschnitt 8.2: als
     /// verbindliche Entscheidung "verbieten" statt automatisch
     /// aufzulösen), und mit [`AiProviderStoreError::NotFound`], wenn er nicht
-    /// existiert. `SELECT` und `DELETE` laufen nicht in einer expliziten
-    /// Transaktion. Der Pool hat `max_connections(1)` (s.
-    /// `crate::store::SqliteProfileStore::connect_with_probe`), die einzelnen
-    /// Anweisungen laufen also seriell; zwischen beiden kann aber eine
-    /// andere Anfrage (z. B. [`Self::set_active`]) dazwischenkommen.
-    pub async fn delete(&self, id: &ProviderId) -> Result<(), AiProviderStoreError> {
+    /// existiert. Die Entscheidung "inaktiv" und das Löschen der Zeile sind
+    /// eine einzige Anweisung (`DELETE … WHERE is_active = FALSE`); ein
+    /// gleichzeitiges [`Self::set_active`] kann sich also nicht dazwischen
+    /// schieben. Nur wenn nichts gelöscht wurde, unterscheidet ein
+    /// anschließendes `SELECT` zwischen unbekannt und aktiv.
+    ///
+    /// Die Secrets-Zeile liegt in derselben Datenbank (s.
+    /// `crate::credential_store`) und wird in derselben Transaktion
+    /// entfernt: Schlägt eines von beidem fehl, bleibt beides stehen. Ein
+    /// fehlender Schlüssel ist kein Fehler (idempotent wie
+    /// `CredentialStore::delete`). Ein `CredentialStore` außerhalb der
+    /// Datenbank erreicht dieser Aufruf nicht; Provider-Schlüssel liegen in
+    /// der Datenbank (ADR 0178).
+    pub async fn delete(
+        &self,
+        id: &ProviderId,
+        credential: Option<&CredentialRef>,
+    ) -> Result<(), AiProviderStoreError> {
         let id_str = id.0.to_string();
-        let is_active: Option<bool> =
+        let mut tx = self.pool.begin().await.map_err(backend_err)?;
+        let deleted =
+            sqlx::query("DELETE FROM ai_provider_configs WHERE id = ? AND is_active = FALSE")
+                .bind(&id_str)
+                .execute(&mut *tx)
+                .await
+                .map_err(backend_err)?
+                .rows_affected();
+        if deleted > 0 {
+            let mut secret_removed = false;
+            if let Some(r) = credential {
+                secret_removed = sqlx::query("DELETE FROM secrets WHERE ref = ?")
+                    .bind(r.as_str())
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(backend_err)?
+                    .rows_affected()
+                    > 0;
+            }
+            tx.commit().await.map_err(backend_err)?;
+            self.data_changes.notify(DataKind::AiProviders);
+            if secret_removed {
+                self.data_changes.notify(DataKind::Secrets);
+            }
+            return Ok(());
+        }
+        let exists: Option<bool> =
             sqlx::query_scalar("SELECT is_active FROM ai_provider_configs WHERE id = ?")
                 .bind(&id_str)
-                .fetch_optional(&self.pool)
+                .fetch_optional(&mut *tx)
                 .await
                 .map_err(backend_err)?;
-
-        match is_active {
+        match exists {
             None => Err(AiProviderStoreError::NotFound(*id)),
-            Some(true) => Err(AiProviderStoreError::ActiveProviderDeletionForbidden(*id)),
-            Some(false) => {
-                sqlx::query("DELETE FROM ai_provider_configs WHERE id = ?")
-                    .bind(&id_str)
-                    .execute(&self.pool)
-                    .await
-                    .map_err(backend_err)?;
-                self.data_changes.notify(DataKind::AiProviders);
-                Ok(())
-            }
+            Some(_) => Err(AiProviderStoreError::ActiveProviderDeletionForbidden(*id)),
         }
     }
 }
@@ -694,7 +724,7 @@ mod tests {
         let config = make_config("Löschbar");
         store.create(&config).await.unwrap();
 
-        store.delete(&config.id).await.unwrap();
+        store.delete(&config.id, None).await.unwrap();
 
         assert!(store.list().await.unwrap().is_empty());
     }
@@ -706,7 +736,7 @@ mod tests {
         store.create(&config).await.unwrap();
         store.set_active(&config.id, Utc::now()).await.unwrap();
 
-        let result = store.delete(&config.id).await;
+        let result = store.delete(&config.id, None).await;
 
         assert_eq!(
             result,
@@ -722,10 +752,109 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_delete_of_provider_activated_after_listing_is_refused() {
+        let store = in_memory_ai_provider_store().await;
+        let config = make_config("Gerade aktiviert");
+        store.create(&config).await.unwrap();
+        let listed = store.list().await.unwrap();
+        assert!(!listed[0].is_active, "beim Auflisten noch inaktiv");
+        // The activation lands after the caller's listing, before the delete.
+        store.set_active(&config.id, Utc::now()).await.unwrap();
+
+        let result = store.delete(&config.id, None).await;
+
+        assert_eq!(
+            result,
+            Err(AiProviderStoreError::ActiveProviderDeletionForbidden(
+                config.id
+            ))
+        );
+        assert!(store.get(&config.id).await.unwrap().is_active);
+    }
+
+    // Race: a delete and an activation of the same provider run concurrently.
+    // Exactly one wins; an activation that succeeded must never be followed by
+    // the provider (or its key) disappearing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn test_concurrent_delete_and_activation_never_delete_an_active_provider() {
+        let store = std::sync::Arc::new(in_memory_ai_provider_store().await);
+        for i in 0..150 {
+            let config = make_config(&format!("Race {i}"));
+            let r = config.credential_ref.clone().unwrap();
+            store.create(&config).await.unwrap();
+            insert_secret(&store, &r).await;
+            let (s1, s2) = (store.clone(), store.clone());
+            let (id, r2) = (config.id, r.clone());
+            let del = tokio::spawn(async move { s1.delete(&id, Some(&r2)).await });
+            let act = tokio::spawn(async move { s2.set_active(&id, Utc::now()).await });
+            let (del, act) = (del.await.unwrap(), act.await.unwrap());
+
+            if act.is_ok() {
+                assert!(del.is_err(), "iteration {i}: active provider was deleted");
+                assert!(store.get(&config.id).await.unwrap().is_active);
+                assert_eq!(secret_count(&store, &r).await, 1, "iteration {i}");
+            } else {
+                assert!(del.is_ok(), "iteration {i}");
+                assert_eq!(secret_count(&store, &r).await, 0, "iteration {i}");
+            }
+        }
+    }
+
+    async fn insert_secret(store: &SqliteAiProviderStore, r: &CredentialRef) {
+        sqlx::query("INSERT INTO secrets (ref, value, updated_at) VALUES (?, 'v', 'now')")
+            .bind(r.as_str())
+            .execute(&store.pool)
+            .await
+            .unwrap();
+    }
+
+    async fn secret_count(store: &SqliteAiProviderStore, r: &CredentialRef) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM secrets WHERE ref = ?")
+            .bind(r.as_str())
+            .fetch_one(&store.pool)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_delete_removes_the_secret_of_an_inactive_provider() {
+        let store = in_memory_ai_provider_store().await;
+        let config = make_config("Mit Schluessel");
+        store.create(&config).await.unwrap();
+        let r = CredentialRef::new(format!("ai-provider:{}", config.id.0));
+        insert_secret(&store, &r).await;
+
+        store.delete(&config.id, Some(&r)).await.unwrap();
+
+        assert_eq!(secret_count(&store, &r).await, 0);
+        assert!(store.get(&config.id).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_refused_delete_of_active_provider_keeps_its_secret() {
+        let store = in_memory_ai_provider_store().await;
+        let config = make_config("Aktiv mit Schluessel");
+        store.create(&config).await.unwrap();
+        store.set_active(&config.id, Utc::now()).await.unwrap();
+        let r = CredentialRef::new(format!("ai-provider:{}", config.id.0));
+        insert_secret(&store, &r).await;
+
+        let result = store.delete(&config.id, Some(&r)).await;
+
+        assert_eq!(
+            result,
+            Err(AiProviderStoreError::ActiveProviderDeletionForbidden(
+                config.id
+            ))
+        );
+        assert_eq!(secret_count(&store, &r).await, 1);
+    }
+
+    #[tokio::test]
     async fn test_delete_unknown_id_yields_not_found() {
         let store = in_memory_ai_provider_store().await;
 
-        let result = store.delete(&ProviderId::new()).await;
+        let result = store.delete(&ProviderId::new(), None).await;
 
         assert!(matches!(result, Err(AiProviderStoreError::NotFound(_))));
     }
