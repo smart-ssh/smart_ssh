@@ -1472,6 +1472,10 @@
       "title": "Không có shell",
       "text": "Máy chủ này chỉ cho phép truyền tệp. Hãy quản lý tệp trong trình duyệt tệp."
     },
+    "noShellByChoice": {
+      "title": "Terminal đã tắt",
+      "text": "Máy chủ này được đặt thành “{{setting}}”. Hãy tắt cài đặt đó trong phần cài đặt máy chủ để dùng terminal. Hãy quản lý tệp trong trình duyệt tệp."
+    },
     "noSftp": {
       "title": "Không thể truyền tệp",
       "text": "Máy chủ này không cung cấp truy cập SFTP. Hãy dùng terminal để làm việc với tệp."

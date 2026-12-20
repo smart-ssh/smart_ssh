@@ -133,7 +133,8 @@ pub enum ShellCapabilityDto {
     Unknown,
 }
 
-/// Issue #1666: what the server of a session offers; see
+/// Issue #1666: what a session offers (server properties plus the profile
+/// choice "File transfer only"); see
 /// `SessionCapabilities` (the conversion lives next to it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -143,6 +144,9 @@ pub struct SessionCapabilitiesDto {
     pub exec: bool,
     pub sftp: bool,
     pub sftp_via_exec: bool,
+    /// The profile is set to "File transfer only" (the missing shell is the
+    /// user's choice).
+    pub file_transfer_only: bool,
 }
 
 /// Spec 0104: Kennzeichnung einer MCP-Sitzung in [`SessionSummaryDto`].

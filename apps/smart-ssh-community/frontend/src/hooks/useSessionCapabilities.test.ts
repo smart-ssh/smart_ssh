@@ -11,8 +11,8 @@ vi.mock("../api/events", () => ({ onSessionCapabilitiesChanged: listen }));
 
 import { useSessionCapabilities } from "./useSessionCapabilities";
 
-const OLD: SessionCapabilitiesDto = { shell: "available", exec: true, sftp: false, sftpViaExec: false };
-const NEW: SessionCapabilitiesDto = { shell: "available", exec: true, sftp: true, sftpViaExec: false };
+const OLD: SessionCapabilitiesDto = { shell: "available", exec: true, sftp: false, sftpViaExec: false, fileTransferOnly: false };
+const NEW: SessionCapabilitiesDto = { shell: "available", exec: true, sftp: true, sftpViaExec: false, fileTransferOnly: false };
 
 describe("useSessionCapabilities", () => {
   beforeEach(() => {
@@ -49,7 +49,7 @@ describe("useSessionCapabilities", () => {
     listen.mockRejectedValue(new Error("no listener"));
     const { result } = renderHook(() => useSessionCapabilities("s1"));
     await waitFor(() =>
-      expect(result.current).toEqual({ shell: "unknown", exec: true, sftp: true, sftpViaExec: false }),
+      expect(result.current).toEqual({ shell: "unknown", exec: true, sftp: true, sftpViaExec: false, fileTransferOnly: false }),
     );
     expect(query).not.toHaveBeenCalled();
   });

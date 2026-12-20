@@ -9,7 +9,7 @@ test.describe("session without a shell", () => {
     await app.launch({
       ...populated(),
       commands: {
-        session_capabilities: { result: { shell: "unavailable", exec: false, sftp: true, sftpViaExec: false } },
+        session_capabilities: { result: { shell: "unavailable", exec: false, sftp: true, sftpViaExec: false, fileTransferOnly: false } },
       },
     });
     await openSession(app, "web-1");
@@ -36,7 +36,7 @@ test.describe("session without a shell", () => {
     await app.launch({
       ...populated(),
       commands: {
-        session_capabilities: { result: { shell: "available", exec: true, sftp: false, sftpViaExec: false } },
+        session_capabilities: { result: { shell: "available", exec: true, sftp: false, sftpViaExec: false, fileTransferOnly: false } },
       },
     });
     await openSession(app, "web-1");

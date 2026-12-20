@@ -22,7 +22,7 @@ export const onConnectionStatusChanged =
 export const onChatSessionChanged =
   typedListener(EVENT.CHAT_SESSION_CHANGED);
 
-/** Issue #1666: what the server of a session offers changed. */
+/** Issue #1666: what a session offers changed. */
 export const onSessionCapabilitiesChanged = typedListener(
   EVENT.SESSION_CAPABILITIES_CHANGED,
 );

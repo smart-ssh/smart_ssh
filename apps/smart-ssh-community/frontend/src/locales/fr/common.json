@@ -1496,6 +1496,10 @@
       "title": "Aucun shell disponible",
       "text": "Ce serveur n’autorise que le transfert de fichiers. Gérez les fichiers dans l’explorateur de fichiers."
     },
+    "noShellByChoice": {
+      "title": "Terminal désactivé",
+      "text": "Ce serveur est réglé sur « {{setting}} ». Désactivez ce réglage dans les paramètres du serveur pour utiliser le terminal. Gérez les fichiers dans l’explorateur de fichiers."
+    },
     "noSftp": {
       "title": "Transfert de fichiers indisponible",
       "text": "Ce serveur n’offre aucun accès SFTP. Utilisez le terminal pour travailler avec les fichiers."

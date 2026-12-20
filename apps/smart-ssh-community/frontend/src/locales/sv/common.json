@@ -1484,6 +1484,10 @@
       "title": "Inget skal tillgängligt",
       "text": "Den här servern tillåter bara filöverföring. Hantera filer i filläsaren."
     },
+    "noShellByChoice": {
+      "title": "Terminalen är avstängd",
+      "text": "Den här servern är inställd på ”{{setting}}”. Stäng av den inställningen i serverinställningarna för att använda terminalen. Hantera filer i filläsaren."
+    },
     "noSftp": {
       "title": "Filöverföring är inte tillgänglig",
       "text": "Den här servern erbjuder ingen SFTP-åtkomst. Använd terminalen för att arbeta med filer."
