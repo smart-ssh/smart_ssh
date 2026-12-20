@@ -18,6 +18,8 @@ use ssh_manager_core::shared::ServerId;
 
 use crate::commands::connect_session;
 use crate::event_emitter::TauriEventEmitter;
+use app_logic::confirmation::ConfirmationRegistry;
+use app_logic::dto::ActionUserDecision;
 use app_logic::events::EventEmitter;
 use app_logic::mcp_lookup::McpLookup;
 use app_logic::mcp_sessions::{
@@ -26,7 +28,8 @@ use app_logic::mcp_sessions::{
 };
 use app_logic::orchestration::{handle_mcp_action_proposed, ApprovalObserver};
 use app_logic::session::Session;
-use app_logic::state::{AppState, SessionId};
+use app_logic::state::{ActionId, AppState, SessionId};
+use ssh_manager_core::profiles::ProfileStore;
 
 pub struct AppMcpBackend {
     app: AppHandle,
@@ -111,31 +114,6 @@ impl AppMcpBackend {
         )
         .await
     }
-
-    /// Spec 0028, Abschnitt 9a: native OS-Benachrichtigung für eine
-    /// wartende MCP-Bestätigung — aufdringlicher als der stille
-    /// Hintergrund-Tab-Indikator aus Spec 0017, absichtlich, da eine
-    /// externe Anfrage einen anderen Dringlichkeitsgrad hat als ein
-    /// Ergebnis aus dem eigenen, ohnehin aktiv verfolgten Chat. Rein
-    /// informativ/best-effort: schlägt das Zeigen fehl (z. B. Berechtigung
-    /// verweigert), wird das nur geloggt, nie ein Fehler an den MCP-Client
-    /// zurückgegeben — die eigentliche Aktion läuft unabhängig davon
-    /// normal weiter.
-    fn notify_pending_confirmation(app: &AppHandle, server_name: &str, client_name: Option<&str>) {
-        use tauri_plugin_notification::NotificationExt;
-
-        let requester = client_name.unwrap_or("Ein externes Tool (MCP)");
-        let body = format!("{requester} möchte eine Aktion auf '{server_name}' ausführen.");
-        if let Err(err) = app
-            .notification()
-            .builder()
-            .title("Smart SSH: Bestätigung erforderlich")
-            .body(body)
-            .show()
-        {
-            tracing::warn!(error = %err, "mcp notification could not be shown");
-        }
-    }
 }
 
 #[async_trait::async_trait]
@@ -172,16 +150,8 @@ impl McpBackend for AppMcpBackend {
             return Err(LookupError::UnknownServer);
         }
 
-        let state = self.state();
-        let server_name = state
-            .profile_store
-            .get_server(&server_id)
-            .await
-            .map(|s| s.name)
-            .unwrap_or_else(|_| server_id.0.to_string());
-
-        // Issue #68: gekürzter Name auch für Benachrichtigung und
-        // Bestätigungsdialog, nicht nur für Schlüssel und Tab.
+        // Issue #68: gekürzter Name auch für den Bestätigungsdialog und die
+        // Benachrichtigung, nicht nur für Schlüssel und Tab.
         let client_name = normalize_client_name(client_name.as_deref());
 
         let (session_id, session) =
@@ -203,6 +173,10 @@ impl McpBackend for AppMcpBackend {
                 }
             };
 
+        // Issue #2224: tell the tool call which opened session this is, so
+        // the extension hooks of this call all carry the same instance.
+        approved.session_acquired(mcp_server::McpSessionInstance::new(session_id.as_u128()));
+
         // Issue #881: the action runs as a task of the *session* scope, so
         // closing the session cancels it. Cancellation drops the future and
         // with it the registered confirmation (rejection, never execution);
@@ -217,29 +191,16 @@ impl McpBackend for AppMcpBackend {
             async move {
                 let state = app.state::<AppState>();
                 let app_emitter = TauriEventEmitter(app.clone());
-                // Issue #1845: the notice is sent by the propose path when
-                // a confirmation is really waiting, so an action refused up
-                // front (missing capability, filter block) never triggers it.
-                let notice_app = app.clone();
-                let notice_client = client_name.clone();
                 let capture = CaptureEmitter::new(
                     &app_emitter,
                     approved,
                     is_command.then(|| state.running_command_cancellations.clone()),
-                )
-                .with_pending_notice(Box::new(move || {
-                    AppMcpBackend::notify_pending_confirmation(
-                        &notice_app,
-                        &server_name,
-                        notice_client.as_deref(),
-                    );
-                }));
+                );
 
-                handle_mcp_action_proposed(
+                propose_through_capture(
                     &session,
                     session_id,
                     action,
-                    &capture,
                     &capture,
                     state.profile_store.as_ref(),
                     &state.pending_action_confirmations,
@@ -273,6 +234,32 @@ impl McpBackend for AppMcpBackend {
     }
 }
 
+/// Runs one MCP action through the propose path. The capture is passed as the
+/// event emitter *and* as the `ApprovalObserver`, so the two cannot differ:
+/// the observer is what ends the MCP tool-call timeout at the user's approval
+/// (Spec 0028, §7, issue #1630).
+async fn propose_through_capture(
+    session: &Session,
+    session_id: SessionId,
+    action: AiAction,
+    capture: &CaptureEmitter<'_>,
+    profile_store: &dyn ProfileStore,
+    action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
+    client_name: Option<String>,
+) -> bool {
+    handle_mcp_action_proposed(
+        session,
+        session_id,
+        action,
+        capture,
+        capture,
+        profile_store,
+        action_confirmations,
+        client_name,
+    )
+    .await
+}
+
 /// Fängt genau die Events ein, die während **eines** `handle_action_proposed`
 /// -Aufrufs entstehen können, um daraus das `ActionOutcome` für die
 /// MCP-Antwort abzuleiten — und reicht dabei jedes Event unverändert an den
@@ -292,6 +279,10 @@ impl McpBackend for AppMcpBackend {
 /// `chat-action-proposed`-Event → von der Filter-Engine blockiert, sonst
 /// (Entscheidung war `Confirm`, aber weder Ergebnis- noch Fehler-Event kam)
 /// → vom Nutzer abgelehnt.
+///
+/// Also the `ApprovalObserver` of the same call: it reports the user's approval
+/// through the `ApprovalSignal` to the MCP call (ending its timeout, issue
+/// #1630) and triggers the "confirmation pending" notice.
 struct CaptureEmitter<'a> {
     // `&dyn EventEmitter` statt konkret `&AppHandle` — lässt sich damit in
     // Tests gegen `TestEmitter` prüfen, ohne eine echte Tauri-`AppHandle`
@@ -306,9 +297,6 @@ struct CaptureEmitter<'a> {
     /// Issue #1632: set for a shell command only — feeds the handle of the
     /// approved command (live output, cancel through the app's stop path).
     command: Option<CommandFeed>,
-    /// Shown when a confirmation is really waiting (issue #1845), see
-    /// `ApprovalObserver::confirmation_pending`.
-    pending_notice: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 struct CommandFeed {
@@ -359,13 +347,7 @@ impl<'a> CaptureEmitter<'a> {
             result: std::sync::Mutex::new(None),
             error: std::sync::Mutex::new(None),
             approved: std::sync::Mutex::new(Some(approved)),
-            pending_notice: None,
         }
-    }
-
-    fn with_pending_notice(mut self, notice: Box<dyn Fn() + Send + Sync>) -> Self {
-        self.pending_notice = Some(notice);
-        self
     }
 
     /// `session_closed`: die MCP-Sitzung wurde in der App geschlossen,
@@ -453,12 +435,6 @@ impl EventEmitter for CaptureEmitter<'_> {
 }
 
 impl ApprovalObserver for CaptureEmitter<'_> {
-    fn confirmation_pending(&self) {
-        if let Some(notice) = &self.pending_notice {
-            notice();
-        }
-    }
-
     fn action_approved(&self) {
         if let Some(signal) = lock_tolerating_poison(&self.approved).take() {
             // The receiver is gone after the tool call ended; nothing to do.
@@ -551,6 +527,9 @@ fn format_action_result(result: &serde_json::Value) -> String {
         _ => result.to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests_approval_wiring;
 
 #[cfg(test)]
 mod tests_fenced_error;

@@ -44,9 +44,10 @@ The reasons carried by `DataDirError` are plain English text, not translation ke
 
 ### 5. Linux ACL check: what it covers (issue #1805)
 
-The Linux check reads only `system.posix_acl_access` and refuses any named user or group entry with effective write permission, including one that names the current user or root.
+The Linux check reads `system.posix_acl_access` (for every object on the chain) and, for the data directory itself, `system.posix_acl_default`; it refuses any named user or group entry with effective write permission, including one that names the current user or root.
 
-- Not evaluated: default ACLs (they only shape files created later), non-POSIX (NFSv4) ACLs, and sticky ancestors (accepted by mode regardless of who may write, so their ACL is skipped too). macOS extended ACLs are not evaluated either.
+- The default ACL (`system.posix_acl_default`) of the data directory itself is evaluated with the same verdict and error mapping as the access ACL, because files and folders created inside inherit it. Default ACLs of ancestors and of the pointer file are not evaluated: they only affect new entries in those folders, not the app's data.
+- Not evaluated: non-POSIX (NFSv4) ACLs, and sticky ancestors (accepted by mode regardless of who may write, so their ACL is skipped too). macOS extended ACLs are not evaluated either.
 - Fail closed: `ENODATA` and `ENOTSUP` mean "no ACL"; any other read error (`EIO`, `EACCES`, …) and an unparsable value refuse, naming the object.
 - Rejected: exempting entries that name the current user or root. It needs a name lookup that can fail, and the entry is easily replaced by a plain mode bit if it is wanted.
 

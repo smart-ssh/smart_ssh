@@ -3,9 +3,11 @@
 //! von `commands.rs`.
 
 mod progress;
+#[cfg(test)]
 mod system_context;
 mod transport;
 
+#[cfg(test)]
 pub(super) use system_context::build_session_system_context;
 
 use app_logic::error::ResultCodeExt;

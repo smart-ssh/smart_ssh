@@ -43,7 +43,16 @@ pub trait AiProvider: Send + Sync {
     /// Issue #1639 (Spec 0006): the answer to an
     /// [`AiEvent::ConfirmationRequested`] of this provider. `Cancelled` when
     /// the turn was stopped, the session closed, the stream ended or the
-    /// request id is unknown — unanswered means rejected. Called at most once
-    /// per request. Default: nothing (built-in providers never ask).
+    /// request id is unknown — unanswered means rejected. Use a fresh
+    /// request id for every request on one instance (never reuse one, not after
+    /// settlement, not across concurrent streams) and treat the first outcome
+    /// per id as final. A request refused before it was registered can get a
+    /// second outcome later (the user's answer, or a later cancel: turn
+    /// stopped or ended, session closed or dropped); ignore it.
+    ///
+    /// When the session resolves through its registry it calls this while the
+    /// registry lock is held, so an implementation must not block and must not
+    /// call back into the session (answer, cancel, register): that would
+    /// deadlock. Default: nothing (built-in providers never ask).
     fn resolve_confirmation(&self, _request_id: &str, _outcome: ConfirmationOutcome) {}
 }

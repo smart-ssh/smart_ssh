@@ -242,7 +242,10 @@ and before server notes are returned to an MCP client
 The redactor recognises a **finite list of known secret formats**:
 
 - private key blocks (`-----BEGIN … PRIVATE KEY-----`);
-- `password=`, `token=`, `api_key=`-style assignments;
+- `password=`, `token=`, `api_key=`-style assignments, also for longer key
+  names (`SECRET_KEY=`, `db_password=`, `"apiKey":`) and with the whole
+  value of a multi-word passphrase or YAML block scalar
+  ([Spec 0095](docs/specs/0095-redactor-command-line-passwords-and-tokens.md));
 - well-known token formats: AWS, GitHub, GitLab, Slack, Stripe, Google, npm,
   Anthropic, OpenAI, OpenRouter, Hugging Face, Twilio, SendGrid, JWTs,
   Azure `AccountKey=`;
@@ -260,6 +263,13 @@ The redactor recognises a **finite list of known secret formats**:
   ([Spec 0095](docs/specs/0095-redactor-command-line-passwords-and-tokens.md),
   [ADR 0087](docs/adr/0087-command-line-password-redaction-boundaries.md));
 - the stored sudo password of the current server, if one exists.
+
+Limits that stay for key names: a name without a credential keyword and
+without a secret stem in front of `key` (`credential_blob`) is not masked; for
+names that only the newer rules know (a keyword with a suffix, `…_KEY` stems)
+only a value on the line of the key is masked; in the live view a block scalar
+longer than the hold limit ends the live display of that stream
+([Spec 0095](docs/specs/0095-redactor-command-line-passwords-and-tokens.md) §5).
 
 New patterns were added in
 [Spec 0068](docs/specs/0068-security-hardening-prelaunch.md),
@@ -366,7 +376,7 @@ grant no write rights to Everyone, Authenticated Users, BUILTIN\\Users, Guests,
 Anonymous or INTERACTIVE, including conditional and object ACEs), and an existing data
 directory (any override source) must be owned by the current user and not
 world-writable (Windows: see above; group-writable is accepted with a
-logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); on Windows the chain is checked the same way (reparse points resolved, the folder holding one checked too, the resolved path used afterwards): every folder must be owned by the current user, Administrators, SYSTEM or TrustedInstaller and must not give Everyone, Authenticated Users, BUILTIN\Users, Guests, Anonymous or INTERACTIVE a delete, change-permissions, take-ownership or generic write right (creating entries, as Users may on `C:\`, and inherit-only entries do not count); an unreadable ACL is a refusal (ADR 0170). On Linux the access ACL (`system.posix_acl_access`) of the pointer file, the data directory and the checked ancestors other than sticky ones is read as well, and any named user or group entry with effective write permission is refused (an unreadable ACL is refused too); default ACLs and non-POSIX (NFSv4) ACLs are not evaluated; on macOS extended ACLs are not evaluated, so only owner and mode bits count there. A directory the app creates is owner-only (`0700`) on Linux and macOS (missing parents too, each created with mode `0700` and only after the existing part of the chain passed the ancestor check, so the umask cannot leave group-writable folders that the app would then refuse), is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
+logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); on Windows the chain is checked the same way (reparse points resolved, the folder holding one checked too, the resolved path used afterwards): every folder must be owned by the current user, Administrators, SYSTEM or TrustedInstaller and must not give Everyone, Authenticated Users, BUILTIN\Users, Guests, Anonymous or INTERACTIVE a delete, change-permissions, take-ownership or generic write right (creating entries, as Users may on `C:\`, and inherit-only entries do not count); an unreadable ACL is a refusal (ADR 0170). On Linux the access ACL (`system.posix_acl_access`) of the pointer file, the data directory and the checked ancestors other than sticky ones is read as well, and any named user or group entry with effective write permission is refused (an unreadable ACL is refused too); the data directory's default ACL (`system.posix_acl_default`, inherited by files created inside it) is judged the same way, while default ACLs of ancestors and of the pointer file are not read (nothing is inherited from them into the app's data); non-POSIX (NFSv4) ACLs are not evaluated; on macOS extended ACLs are not evaluated, so only owner and mode bits count there. A directory the app creates is owner-only (`0700`) on Linux and macOS (missing parents too, each created with mode `0700` and only after the existing part of the chain passed the ancestor check, so the umask cannot leave group-writable folders that the app would then refuse), is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
 the start stops with the data directory error dialog. An instance with such an override keeps its keychain entries under its own service `Smart SSH (<id>)` (id = first 12 hex characters of the SHA-256 of the canonical data-directory path, Spec 0101 A25), so it cannot read, replace or delete the secrets of the default instance.
 
 | Data | Location | Protection |
@@ -679,8 +689,41 @@ never reused): the card, the answer, the settled event and the re-sync list use
 the key, and the provider's own id is used only when resolving. A provider that
 reuses an id after settlement therefore cannot make an answer or settled event
 meant for the earlier question touch the later one; an answer with an unknown
-key is ignored. A provider can still phrase a question misleadingly;
+key is ignored. Providers must still use a fresh request id for every request
+on one instance and treat the first outcome per id as final; a provider that
+reuses ids can let an earlier outcome decide a later question inside the
+provider. A provider can still phrase a question misleadingly;
 what the answer unlocks inside the provider is the provider's responsibility.
+
+### Notifications for waiting requests
+
+When the window is in the background and something waits for the user, the
+app shows an operating-system notification and asks for attention. The text
+carries only the kind of request, the server name and, for MCP, the client
+name — never a command, path, file content, note, question or prompt text, so
+nothing sensitive reaches the notification centre or its history. The text is
+built from fixed per-language templates plus those two names only. Names are
+untrusted (the MCP client chooses its own) and cleaned with an allow-list:
+only letters and digits of any script, the plain space and a few ASCII marks
+(`-_.:@#+,/`) stay, so no quotation mark, bracket, combining mark, control,
+invisible, bidi or noncharacter survives; letters that merely look like a quote
+or bracket can still pass, so the client name is always the last thing of the
+text (no closing quote or app text after it) and cannot imitate the end of its
+own quote (ADR 0177); the length is capped, and on Linux, where the notification service renders markup,
+`&`, `<` and `>` are escaped. A notification has no actions: it cannot approve,
+deny or answer anything. Today it is only shown: a delivered notification stays
+in the notification centre after the request is over, and a click is not yet
+routed to the app (when it is, it can only focus the window and show the
+request's tab). The text is never logged (Spec 0094). A notification that
+cannot be shown changes nothing about the request it observes: the reports are
+made by observers that run without registry locks and behind `catch_unwind`.
+Android shows no notification for waiting requests. Residual exposure: the
+existence of a request, its kind and the server name are visible (also in the
+notification history) on a locked screen; the user can switch notifications
+off in the settings. Also accepted: an MCP client name (cleaned, runs of
+spaces collapsed, always last) can still read like a short sentence of its
+own, since `.`, `,` and `:` stay; it cannot continue or close text of the app,
+and a notification can never approve anything.
 
 ---
 
@@ -698,6 +741,13 @@ Risks we know about and accept, with the reason.
   legacy algorithm, and a missing strict key exchange (Terrapin), is shown
   to the user as a warning; the connection is not refused. Accepted so
   that legacy devices work; mitigation: update the server.
+- **Provider confirmation pre-registration window (issue #1921).** Between a
+  provider emitting a question and the chat turn registering it, a side call
+  on the session's own provider can get the same id and cancel it. The request
+  is still shown, so the provider later gets a second outcome for that id (the
+  user's answer, or a cancel). The first outcome is a refusal, so this fails
+  closed as long as the provider uses fresh ids and treats the first outcome
+  per id as final. No built-in provider asks questions.
 - **Opening server files locally relies on a list of file types
   ([Spec 0054](docs/specs/0054-sftp-browser-actions.md), part 4).** A file
   from a server is content to edit, never a program to start. "Open locally"
@@ -891,3 +941,8 @@ Risks we know about and accept, with the reason.
   client that connects meanwhile, and nothing warns about it. The full fix,
   an endpoint protected by the operating system (Unix socket or named pipe,
   reached through a stdio bridge), is planned for a later version.
+  The listener bounds connections (64) before it checks the token and
+  closes a connection after a 401, but a local process without the token
+  can still keep the slots occupied by reconnecting, so legitimate clients
+  may be refused. The token and the loopback bind protect command
+  execution, not availability.

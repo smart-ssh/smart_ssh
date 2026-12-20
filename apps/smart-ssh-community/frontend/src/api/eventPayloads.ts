@@ -13,4 +13,7 @@ export type EventPayloads = GeneratedEventPayloads & {
   "speech-partial-text": SpeechPartialEvent;
   "startup:prompt": StartupPromptRequest;
   "startup:unlocked": null;
+  /** Issue #1709: a pending-request notification was activated; `sessionId` is
+   * `null` for an app-wide request (then the window is only focused). */
+  "pending-request-activated": { sessionId: string | null };
 };
