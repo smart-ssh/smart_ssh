@@ -162,10 +162,10 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
 ## 8. Sicherheitszusagen
 
 - Das Passwort verlässt den Rechner nur über die Standardeingabe eines
-  Kommandos auf dem bereits authentifizierten Kanal, in genau einer von zwei
+  Kommandos auf dem bereits authentifizierten Kanal, in genau einer von drei
   Formen:
-  - **Einzel-Prompt-Form** (Abschnitt 5, Punkt 1; KI-Kommandos, rekursiver
-    Befehl des Dateibrowsers, erhöhter `sftp-server`): Das Passwort wird nur
+  - **Einzel-Prompt-Form** (Abschnitt 5, Punkt 1; KI-Kommandos und
+    rekursiver Befehl des Dateibrowsers): Das Passwort wird nur
     gesendet, solange allein `sudo -v` läuft, und erst, wenn der Prompt-Marker
     die ganze letzte Zeile der Fehlerausgabe ist. Vor dem Fertig-Marker startet
     die App nichts außer `sudo -v`, danach wird nichts mehr gesendet: Das
@@ -175,13 +175,20 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
     Senden wird die Standardeingabe geschlossen; erscheint der Prompt-Marker
     nicht, wird nichts gesendet. Andere Teile einer Kommandozeile und das
     Programm, das `sudo` startet, erhalten es nie.
+  - **Start des erhöhten `sftp-server`** (Spec 0067): ein eigener Ablauf
+    ohne `sudo -v` und ohne Fertig-Marker. Das Passwort wird einmal
+    geschrieben, und nur, wenn der Prompt-Marker die ganze letzte Zeile der
+    Fehlerausgabe ist; erscheint er nicht, wird der Kanal geschlossen, ohne
+    dass etwas geschrieben wurde. Die Standardeingabe bleibt danach offen,
+    weil sie das Protokoll des `sftp-server` trägt; das Passwort kommt nicht
+    in dessen Kommandozeile.
   - **Schreib-Rückfall** (Spec 0020; `sudo -S cp` / `sudo -S install` für die
     Schreib-Aktion von KI und MCP): Das Passwort wird vor dem Start des
     Kommandos auf dessen Standardeingabe geschrieben, ohne Prompt-Marker, und
     nur nach der Bestätigung im Dialog (Spec 0020, Abschnitt 4.3). Die
     Prompt-Zusagen der Einzel-Prompt-Form gelten dafür nicht.
-- Auch als `root` angemeldet wird das Passwort in der Einzel-Prompt-Form nie
-  übergeben; der Schreib-Rückfall kennt keine Ausnahme für `root`.
+- Auch als `root` angemeldet wird das Passwort in der Einzel-Prompt-Form und
+  beim Start des `sftp-server` nie übergeben; der Schreib-Rückfall kennt keine Ausnahme für `root`.
 - Für den rekursiven Befehl des Dateibrowsers (Spec 0054, Teil 3) ist der
   Aktionsdialog des Browsers (Löschen, Rechte, Besitzer) die Bestätigung im
   Sinn von Abschnitt 7; er läuft nur im erhöhten Modus, nie als `root`. Er

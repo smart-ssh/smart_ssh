@@ -69,33 +69,22 @@ impl ServerSideOp {
     /// `rm` and `chown -h`: GNU coreutils or BSD/macOS; `chmod`: GNU only
     /// (BSD/macOS `chmod` follows a link in the last component). BSD/macOS is
     /// recognised by the tool itself, not by the operating system alone: the
-    /// tool the script resolves must live in one of `dirs.base`. For `chown`
-    /// the probe also sets `o`, the owner operand (see [`ToolDirs`]).
+    /// tool the script resolves must live in one of `dirs.base`. Anything else
+    /// exits with [`EXIT_TOOLS_NOT_SAFE`]; for chown the probe sets `k` to
+    /// `gnu` or `bsd` for [`ServerSideOp::owner_step`].
     fn tool_probe(self, dirs: &ToolDirs<'_>) -> String {
         let tool = match self {
             ServerSideOp::Delete => "rm",
             ServerSideOp::Chown { .. } => "chown",
             ServerSideOp::Chmod { .. } => "chmod",
         };
-        let (gnu_owner, bsd_owner) = match self {
-            ServerSideOp::Chown { uid, gid } => (
-                // `+N`: GNU chown reads it as an id, never as a name.
-                owner_operand(uid, gid, "+"),
-                // BSD/macOS read a number as a name first. A user named like
-                // the number is ruled out with `id`; a group has no such
-                // lookup that works everywhere, so a group is left to the
-                // checked steps.
-                gid.is_none().then(|| owner_operand(uid, gid, "")),
-            ),
-            _ => (String::new(), None),
-        };
-        let on_gnu = if gnu_owner.is_empty() {
-            String::new()
-        } else {
-            format!("o={}", shell_single_quote(&gnu_owner))
+        let set_kind = |kind: &str| match self {
+            ServerSideOp::Chown { .. } => format!("k={kind}"),
+            _ => String::new(),
         };
         let gnu = format!(
-            r#"case "$({tool} --version 2>/dev/null)" in *'GNU coreutils'*) {on_gnu};; *) "#
+            r#"case "$({tool} --version 2>/dev/null)" in *'GNU coreutils'*) {};; *) "#,
+            set_kind("gnu")
         );
         let bases = dirs
             .base
@@ -103,24 +92,36 @@ impl ServerSideOp {
             .map(|d| format!("{d}/*"))
             .collect::<Vec<_>>()
             .join("|");
-        let mut on_bsd =
-            format!(r#"case "$(command -v {tool} 2>/dev/null)" in {bases}) ;; *) exit 70;; esac"#);
-        if let ServerSideOp::Chown { uid, .. } = self {
-            match (bsd_owner, uid) {
-                (Some(owner), Some(u)) => on_bsd.push_str(&format!(
-                    r#"; [ "$(id -u -- {u} 2>/dev/null || echo {u})" = {u} ] || exit 70; o={}"#,
-                    shell_single_quote(&owner)
-                )),
-                _ => on_bsd.push_str("; exit 70"),
-            }
-        }
         let bsd = format!(
-            r#"case "$(uname -s 2>/dev/null)" in Darwin|FreeBSD|OpenBSD|NetBSD|DragonFly) {on_bsd};; *) exit 70;; esac;; esac"#
+            r#"case "$(uname -s 2>/dev/null)" in Darwin|FreeBSD|OpenBSD|NetBSD|DragonFly) case "$(command -v {tool} 2>/dev/null)" in {bases}) {};; *) exit 70;; esac;; *) exit 70;; esac;; esac"#,
+            set_kind("bsd")
         );
         match self {
             ServerSideOp::Chmod { .. } => format!("{gnu}exit 70;; esac"),
             _ => format!("{gnu}{bsd}"),
         }
+    }
+
+    /// For chown: sets the owner operand `o` for the flavour `k` the probe
+    /// found. GNU chown reads `+N` as an id, never as a name. BSD/macOS read
+    /// a number as a name first: a user named like the number is ruled out
+    /// by accepting only an `id -u -- N` that succeeds and prints exactly `N`
+    /// (any other answer, also none, exits with [`EXIT_TOOLS_NOT_SAFE`]). A
+    /// group has no such lookup that works everywhere, so a BSD/macOS chown
+    /// with a group is left to the checked steps.
+    fn owner_step(self) -> Option<String> {
+        let ServerSideOp::Chown { uid, gid } = self else {
+            return None;
+        };
+        let gnu = format!("o={}", shell_single_quote(&owner_operand(uid, gid, "+")));
+        let bsd = match (uid, gid) {
+            (Some(u), None) => format!(
+                r#"[ "$(id -u -- {u} 2>/dev/null)" = {u} ] || exit 70; o={}"#,
+                shell_single_quote(&owner_operand(uid, gid, ""))
+            ),
+            _ => "exit 70".to_string(),
+        };
+        Some(format!(r#"case "$k" in gnu) {gnu};; *) {bsd};; esac"#))
     }
 
     /// Shell test of the root `"$p"` and, for chmod/chown, the entry into
@@ -234,7 +235,7 @@ fn command_with_tools(
         ServerSideOp::Chmod { mode } => format!("chmod -R -- {}", symbolic_mode(mode)?),
         // `-P`: no link is followed (also the default); `-h`: a link met
         // on the way gets the owner itself, never its target. The owner
-        // operand `$o` is set by the probe (numeric, see `tool_probe`).
+        // operand `$o` is set by `owner_step` (numeric).
         ServerSideOp::Chown { uid, gid } => {
             if uid.is_none() && gid.is_none() {
                 return None;
@@ -247,10 +248,13 @@ fn command_with_tools(
     // search path decides which binary runs, and the probes look at the
     // binaries the tool is started from.
     let inner = format!(
-        "PATH={}; export PATH; p={}; {}; {}; {tool} {}",
+        "PATH={}; export PATH; p={}; {}; {}{}; {tool} {}",
         shell_single_quote(dirs.search),
         shell_single_quote(path),
         op.tool_probe(dirs),
+        op.owner_step()
+            .map(|s| format!("{s}; "))
+            .unwrap_or_default(),
         op.root_check(),
         op.operand(),
     );
@@ -912,6 +916,12 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
         let (code, ran) = bsd.run("sh", &bsd.line(chown(Some(5), None), path), tree.path());
         assert_eq!(code, Some(0), "{ran:?}");
         assert_eq!(ran[ran.len() - 2], "5");
+        // `id` finds no such uid (fails, prints nothing): not accepted.
+        std::fs::write(&id, "#!/bin/sh\nexit 1\n").unwrap();
+        let (code, ran) = bsd.run("sh", &bsd.line(chown(Some(5), None), path), tree.path());
+        assert_eq!(code, Some(EXIT_TOOLS_NOT_SAFE), "{ran:?}");
+        assert!(ran.iter().all(|l| !l.starts_with("ran ")));
+        std::fs::write(&id, "#!/bin/sh\necho 5\n").unwrap();
         let (code, _) = bsd.run("sh", &bsd.line(chown(Some(5), Some(6)), path), tree.path());
         assert_eq!(
             code,

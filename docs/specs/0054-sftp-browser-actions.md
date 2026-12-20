@@ -2,7 +2,7 @@
 
 Status: umgesetzt
 Zweck: Welche Aktionen der Dateibrowser dem Nutzer anbietet, wie er sie bestätigt und welche Schutzmechanismen für manuelle, server-verändernde Aktionen gelten, darunter der Ablauf „Lokal öffnen, bearbeiten, Upload anbieten“.
-Bezüge: Spec 0020 (Dateibrowser, Freigabe lokaler Pfade), Spec 0053 (Layout), Spec 0058 (Meldungen), Spec 0067 (erhöhter Modus, Erfolgsmeldungen), Spec 0086 (Größengrenzen), ADR 0144 (Ordner-Upload).
+Bezüge: Spec 0020 (Dateibrowser, Freigabe lokaler Pfade), Spec 0053 (Layout), Spec 0058 (Meldungen), Spec 0067 (erhöhter Modus, Erfolgsmeldungen), Spec 0086 (Größengrenzen), ADR 0144 (Ordner-Upload), ADR 0182 (Werkzeugwahl des erhöhten rekursiven Befehls).
 
 ## Sicherheitsmodell
 
@@ -210,7 +210,16 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   ersetzt wird, wird verfolgt (Fenster: der Schritt eines Eintrags). Alle übrigen Fälle haben
   das Fenster der Einzelschritte (eine Anfrage zwischen Prüfung und
   Änderung). Werkzeugprüfung, Wurzelprüfung und Werkzeug laufen in einer
-  Shell unter demselben sudo und sehen so denselben `PATH`. Das gespeicherte
+  Shell unter demselben sudo; die Shell setzt ihren `PATH` selbst auf
+  `/usr/sbin:/usr/bin:/sbin:/bin`, sodass weder der Suchpfad des Aufrufers noch
+  der von sudo bestimmt, welches Programm läuft. BSD/macOS gilt nur, wenn
+  `uname` ein BSD nennt **und** das aufgelöste Werkzeug in einem dieser
+  Systemordner liegt; sonst nimmt der Befehl die Einzelschritte. Der Besitzer
+  geht als Zahl an das Werkzeug (GNU mit `+`, damit sie nie als Name gelesen
+  wird). BSD/macOS liest eine Zahl zuerst als Namen: dort gilt der Befehl nur,
+  wenn `id -u -- <Zahl>` gelingt und genau diese Zahl ausgibt (ein Benutzer,
+  der wie die Zahl heißt, oder eine unbekannte Nummer nimmt die Einzelschritte),
+  und ein chown mit Gruppe nimmt dort immer die Einzelschritte. Das gespeicherte
   Sudo-Passwort geht nur an die eigene Passwortabfrage von sudo (Spec 0018,
   Abschnitte 5 und 8; auch dieser Befehl gehört zu den Aufrufern des
   gespeicherten Passworts). Das Löschen einer einzelnen Datei läuft im
