@@ -33,9 +33,9 @@ pub(super) enum ServerRun {
     /// refused the exec request): the caller continues with the checked steps.
     Fallback,
     /// The command may have started and did not succeed (any other exit,
-    /// a lost connection, a start error after the request was sent): part of the tree may be changed, so there is no
-    /// continuation with the checked steps. The caller ends with
-    /// [`ServerRun::failed_error`].
+    /// a lost connection, a start error after the request was sent): part
+    /// of the tree may be changed, so there is no continuation with the
+    /// checked steps. The caller ends with [`ServerRun::failed_error`].
     Failed,
     /// The operation was stopped or the elevated channel revoked before or
     /// during the run; what the command already did stays done. The caller
