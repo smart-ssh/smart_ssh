@@ -365,3 +365,21 @@ async fn test_adv_glued_redirection_never_autoexec() {
         assert_confirm_parse_ambiguous(vec![allow_all()], &embedded).await;
     }
 }
+
+/// Digits glued to an `&`-started redirection are a word for bash, but zsh and
+/// mksh take them as a descriptor: they must not end the `printf` option scan.
+#[tokio::test]
+async fn test_adv_digits_before_ampersand_redirection_never_autoexec() {
+    for cmd in [
+        "printf 2&>/dev/null -v 'a[x]' %s 1",
+        "printf 2&>>/dev/null -v 'a[x]' %s 1",
+        "printf 12&>/dev/null -v 'a[x]' %s 1",
+        "printf -v 2&>/dev/null 'a[x]' %s 1",
+        "printf -v 2&>>/dev/null 'a[x]' %s 1",
+        "printf -v 'a[x]' 2&>/dev/null %s 1",
+    ] {
+        assert_never_autoexec(cmd).await;
+        let embedded = format!("watch {}", shell_words::quote(cmd));
+        assert_never_autoexec(&embedded).await;
+    }
+}

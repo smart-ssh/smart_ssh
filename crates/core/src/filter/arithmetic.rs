@@ -213,6 +213,12 @@ fn evaluates_arguments(form: &str) -> bool {
         // bash uses the last `-v`; check every one before the format, and
         // an expanding word up to the format may be a `-v` itself.
         "printf" => {
+            // Digits glued to an `&`-started redirection (`2&>file`) are a
+            // word for bash, but zsh/mksh take them as a descriptor: such a
+            // word neither ends the option scan nor counts as a `-v` value.
+            let glued_digits = |word: &PrefixWord| {
+                word.text.chars().all(|c| c.is_ascii_digit()) && form[word.end..].starts_with('&')
+            };
             let mut i = 0;
             while let Some(word) = args.get(i) {
                 let option = word.text.as_str();
@@ -223,8 +229,17 @@ fn evaluates_arguments(form: &str) -> bool {
                     Operand::QuotedName | Operand::Other => return true,
                 }
                 match option {
-                    "-v" if name_like(i + 1) => return true,
-                    "-v" => i += 2,
+                    _ if glued_digits(word) => i += 1,
+                    "-v" => {
+                        let mut value = i + 1;
+                        while args.get(value).is_some_and(glued_digits) {
+                            value += 1;
+                        }
+                        if name_like(value) {
+                            return true;
+                        }
+                        i = value + 1;
+                    }
                     _ if option.starts_with("-v") && name_like(i) => return true,
                     _ if option.starts_with("-v") => i += 1,
                     _ => break,
