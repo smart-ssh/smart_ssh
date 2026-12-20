@@ -402,7 +402,7 @@ async fn test_read_remote_file_not_found_reports_error_and_continues_turn() {
     );
     assert!(contexts[1].history.iter().any(|m| matches!(
         &m.content,
-        MessageContent::Text(text)
+        MessageContent::ActionError(text)
             if text.contains("/data/nginx/proxy_host/5.conf")
                 && text.to_lowercase().contains("fehlgeschlagen")
     )));

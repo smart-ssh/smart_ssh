@@ -787,3 +787,49 @@ fn test_red_risk_reason_escalates_even_without_a_pattern_reason() {
         Some("Server-Risiko rot: rot eingestuft")
     );
 }
+
+// --- Issue #1725: new destructive families / secret paths ---------------
+
+async fn decision_code_for(command: &str) -> (Decision, serde_json::Value) {
+    let session = red_risk_session(MockSshTransport::default().with_response(command, output("")));
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        proposed_decision_code(
+            &session,
+            AiAction::SuggestCommand {
+                command: command.to_string(),
+            },
+        ),
+    )
+    .await
+    .expect("Dialog muss enden")
+}
+
+/// Issue #1725: a newly red destructive command still asks despite an
+/// allow-everything rule.
+#[tokio::test]
+async fn test_new_destructive_family_requires_confirmation_despite_allow_rule() {
+    let command = "wipefs -a /dev/sdb";
+    let (decision, payload) = decision_code_for(command).await;
+    assert!(
+        matches!(&decision, Decision::Confirm { code, .. }
+            if code == "FILTER_RED_RISK_REQUIRES_CONFIRM"),
+        "{payload}"
+    );
+    assert!(
+        confirm_reason(&payload).contains("wipefs"),
+        "{}",
+        confirm_reason(&payload)
+    );
+}
+
+/// Issue #1725: a newly added secret path asks despite an allow rule.
+#[tokio::test]
+async fn test_new_secret_path_requires_confirmation_despite_allow_rule() {
+    let (decision, payload) = decision_code_for("cat infra/terraform.tfstate").await;
+    assert!(
+        matches!(&decision, Decision::Confirm { code, .. }
+            if code == "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM"),
+        "{payload}"
+    );
+}

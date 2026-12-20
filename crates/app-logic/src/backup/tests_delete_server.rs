@@ -118,3 +118,31 @@ async fn snapshot_validates_after_the_orphan_migration() {
     );
     assert_eq!(read.notes.len(), 1);
 }
+
+/// Issue #2080: deleting a group removes the notes of the group and of its
+/// child group, and the snapshot read afterwards validates. Fails on the code
+/// before #2080 ("a note refers to a missing group").
+#[tokio::test(flavor = "multi_thread")]
+async fn snapshot_validates_after_deleting_a_group_with_notes() {
+    let f = empty_fixture().await;
+    let mut snap = without_server_secrets(build("G", 2, 1, 2));
+    let (parent, child) = (snap.groups[0].id, snap.groups[1].id);
+    let kept = snap.notes.len();
+    for target in [parent, child] {
+        let mut note = snap.notes[0].clone();
+        note.id = Uuid::new_v4();
+        note.target_type = "group".into();
+        note.target_id = target;
+        snap.notes.push(note);
+    }
+    seed(&f, &snap).await;
+    use ssh_manager_core::profiles::ProfileStore;
+    f.db.delete_group(&ssh_manager_core::profiles::GroupId(parent))
+        .await
+        .unwrap();
+
+    let read = read_snapshot(&f.backup, &f.host_keys).await.unwrap();
+    validate(&read).expect("the snapshot after the delete validates");
+    assert!(read.groups.is_empty());
+    assert_eq!(read.notes.len(), kept, "server notes stay");
+}

@@ -20,9 +20,13 @@
 //! — dieselbe Konvention, keine zweite Mapping-Logik in diesem Modul.
 
 mod classifier;
+mod glob_pattern;
 mod patterns;
+mod secret_directory;
 mod sftp_word_check;
+mod sql_statement;
 mod types;
+mod unquoted_forms;
 mod wrapper_state;
 
 #[cfg(test)]
@@ -33,6 +37,8 @@ mod property_tests;
 
 #[cfg(test)]
 mod tests_chaining;
+#[cfg(test)]
+mod tests_destructive_families;
 #[cfg(test)]
 mod tests_sftp_server_args;
 #[cfg(test)]

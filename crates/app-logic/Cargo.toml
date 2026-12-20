@@ -19,7 +19,7 @@ path = "src/lib.rs"
 # `app-shell` aktiviert es nur unter `[dev-dependencies]` (Muster: die
 # Dev-Abhängigkeit auf `ssh-manager-core` in `app-shell/Cargo.toml`, dort
 # ebenfalls `test-support`). Kein Produktivbau aktiviert es.
-test-support = []
+test-support = ["ssh-manager-core/test-support", "persistence-sqlite/test-support", "ssh-transport/test-support"]
 
 # Issue #919: generates src/generated/ipc.ts; not compiled without the feature.
 ts-export = ["dep:ts-rs", "ssh-manager-core/ts-export"]
@@ -77,6 +77,11 @@ ssh-manager-core = { workspace = true, features = ["test-support"] }
 # Spec 0076, §6.2 (Muster wie app-shell/Cargo.toml).
 ssh-transport = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
+
+# Issue #2248: uses `ext::test_support`, which exists only with this feature.
+[[test]]
+name = "chat_turn_harness"
+required-features = ["test-support"]
 
 [lints]
 workspace = true

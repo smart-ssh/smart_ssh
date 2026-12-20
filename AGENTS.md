@@ -109,7 +109,7 @@ registered (issue #101). Then `npm run check-events` (`scripts/check-event-names
 upgrade that adds a rule, add it there. Finally `npm run check-conventions`
 (`scripts/check-conventions.mjs`, issue #858) fails on a new `*_tests.rs` file
 (see "Testing conventions"), on a stale entry in its list of the existing
-ones, and on `LOCAL_SERVER_ID` / `local_server` anywhere under
+ones, on any package other than `crates/shell-syntax` that provides or is linked as the `shell_syntax` library, or when `crates/shell-syntax` is not a workspace member (read from `cargo metadata`, issue #2064), and on `LOCAL_SERVER_ID` / `local_server` anywhere under
 `crates/core/src/filter/` or `crates/core/src/risk/` (see "No special-casing
 the local pseudo-server"). `npm run check-doc-paths` (`scripts/check-doc-paths.mjs`,
 issue #874) fails on a backticked path or a quoted section reference in these
@@ -287,7 +287,7 @@ irreversible happening on a real server. For changes here:
   `Threat model: no change – <reason>`. CI enforces this (job
   `threat-model-note`, `scripts/check-threat-model-note.mjs`); the
   authoritative list of security-critical path prefixes is
-  `.github/security-paths.txt` (test-only changes do not count).
+  `.github/security-paths.txt` (only files under `crates/<name>/tests/` and `*.test.ts(x)` are exempt; test modules named `tests*.rs` or `*_tests.rs` under `src/` count as production code).
 
 ## Spec workflow
 
