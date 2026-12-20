@@ -152,15 +152,23 @@ pub fn program_type_on(os: DesktopOs, file_name: &str) -> Option<String> {
 /// `file_name`, looked up in `apps` (the stored `fileTypeDefaultApps`
 /// object: extension with leading dot → program path). A program type is
 /// looked up under the extension [`program_type_on`] reports; any other
-/// file under its last extension, in lower case.
+/// file under its last extension, in lower case, or, when the leading dot
+/// is its only dot (`.bashrc`), under the whole name.
 pub fn configured_app_on(
     os: DesktopOs,
     apps: &serde_json::Value,
     file_name: &str,
 ) -> Option<String> {
     let key = program_type_on(os, file_name).or_else(|| {
-        let dot = file_name.rfind('.').filter(|&i| i > 0)?;
-        Some(file_name[dot..].to_lowercase())
+        // The last extension; a name whose only dot is the leading one
+        // (`.bashrc`) is its own key.
+        let dot = file_name.rfind('.')?;
+        let key = if dot == 0 {
+            file_name
+        } else {
+            &file_name[dot..]
+        };
+        (key.len() > 1).then(|| key.to_lowercase())
     })?;
     apps.as_object()?.iter().find_map(|(stored, program)| {
         let stored = stored.trim().to_lowercase();

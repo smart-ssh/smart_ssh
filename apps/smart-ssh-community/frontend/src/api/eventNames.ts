@@ -61,6 +61,7 @@ export const EVENT = {
   SPEECH_PARTIAL_TEXT: "speech-partial-text",
   ACTIVITY_CHANGED: "activity-changed",
   QUIT_REQUESTED: "quit-requested",
+  PENDING_REQUEST_ACTIVATED: "pending-request-activated",
   STARTUP_PROMPT: "startup:prompt",
   STARTUP_UNLOCKED: "startup:unlocked",
 } as const;

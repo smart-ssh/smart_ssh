@@ -154,6 +154,11 @@ pub struct AppState {
     /// Wartende `respond_to_action`-Aufrufe (Confirm-Pfad der Kernschleife,
     /// Spec 0007 Abschnitt 6).
     pub pending_action_confirmations: ConfirmationRegistry<ActionId, ActionUserDecision>,
+    /// Issue #1709: where requests that wait for the user are reported.
+    /// The platform side is installed once the window exists
+    /// ([`AppState::pending_request_notifier`] hands it out); until then
+    /// and on platforms without one it does nothing.
+    pub pending_request_hub: Arc<crate::pending_request_notifier::DeferredPendingRequestNotifier>,
     /// Spec 0027: ein Eintrag pro aktuell laufendem, abbrechbarem
     /// `SuggestCommand`-Aufruf (`execute_suggested_command` registriert vor
     /// `execute_cancellable`, `commands::cancel_running_command` löst auf).
@@ -212,6 +217,27 @@ pub struct AppState {
     /// Issue #1637 (Spec 0038 §2): AI provider kinds the embedding app
     /// registered, validated at startup; empty in Community.
     pub ai_provider_kinds: Arc<crate::ai_provider_kind::AiProviderKindRegistry>,
+}
+
+impl AppState {
+    /// Issue #1709: the notifier for requests that wait for the user, as a
+    /// trait object (the hub forwards to the installed platform side).
+    pub fn pending_request_notifier(
+        &self,
+    ) -> Arc<dyn crate::pending_request_notifier::PendingRequestNotifier> {
+        self.pending_request_hub.clone()
+    }
+
+    /// Issue #1709: reporting for requests of the server `server_name`.
+    pub fn pending_request_reporting(
+        &self,
+        server_name: &str,
+    ) -> crate::pending_request_notifier::PendingRequestReporting {
+        crate::pending_request_notifier::PendingRequestReporting::new(
+            self.pending_request_notifier(),
+            server_name.to_string(),
+        )
+    }
 }
 
 /// Spec 0028, §8a: why the last start of the MCP server failed.
