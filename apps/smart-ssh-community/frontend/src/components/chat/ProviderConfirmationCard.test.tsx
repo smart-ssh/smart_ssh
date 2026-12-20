@@ -53,7 +53,9 @@ describe("ProviderConfirmationCard focus after settling", () => {
   ])("after a %s answer the composer takes focus: %s", (pointerType, composer) => {
     const focusComposer = vi.fn(() => true);
     const { rerender } = render(card(item("open"), focusComposer));
-    fireEvent.pointerDown(screen.getByRole("button", { name: "No" }), { pointerType });
+    const button = screen.getByRole("button", { name: "No" });
+    fireEvent.pointerDown(button, { pointerType });
+    fireEvent.click(button);
     rerender(card(item("answered"), focusComposer));
     expect(focusComposer).toHaveBeenCalledTimes(composer ? 1 : 0);
     if (!composer) expect(screen.getByTestId("provider-confirmation")).toHaveFocus();
@@ -65,6 +67,7 @@ describe("ProviderConfirmationCard focus after settling", () => {
     const button = screen.getByRole("button", { name: "No" });
     fireEvent.pointerDown(button, { pointerType: "touch" });
     fireEvent.keyDown(button, { key: "Enter" });
+    fireEvent.click(button);
     rerender(card(item("answered"), focusComposer));
     expect(focusComposer).toHaveBeenCalledTimes(1);
   });
@@ -80,11 +83,32 @@ describe("ProviderConfirmationCard focus after settling", () => {
   it("a touch press before a failed answer does not steer a later settle", () => {
     const focusComposer = vi.fn(() => true);
     const { rerender } = render(card(item("open"), focusComposer));
-    fireEvent.pointerDown(screen.getByRole("button", { name: "No" }), { pointerType: "touch" });
+    const button = screen.getByRole("button", { name: "No" });
+    fireEvent.pointerDown(button, { pointerType: "touch" });
+    fireEvent.click(button);
     rerender(card(item("answered"), focusComposer));
     expect(focusComposer).not.toHaveBeenCalled();
     // The answer failed: the card reopens, then is settled without any press.
     rerender(card(item("open"), focusComposer));
+    rerender(card(item("answered"), focusComposer));
+    expect(focusComposer).toHaveBeenCalledTimes(1);
+  });
+
+  it("touch pointerDown, no click, settle answered → composer", () => {
+    const focusComposer = vi.fn(() => true);
+    const { rerender } = render(card(item("open"), focusComposer));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "No" }), { pointerType: "touch" });
+    rerender(card(item("answered"), focusComposer));
+    expect(focusComposer).toHaveBeenCalledTimes(1);
+  });
+
+  it("a cancelled touch press is forgotten before a later click", () => {
+    const focusComposer = vi.fn(() => true);
+    const { rerender } = render(card(item("open"), focusComposer));
+    const button = screen.getByRole("button", { name: "No" });
+    fireEvent.pointerDown(button, { pointerType: "touch" });
+    fireEvent.pointerCancel(button, { pointerType: "touch" });
+    fireEvent.click(button);
     rerender(card(item("answered"), focusComposer));
     expect(focusComposer).toHaveBeenCalledTimes(1);
   });
