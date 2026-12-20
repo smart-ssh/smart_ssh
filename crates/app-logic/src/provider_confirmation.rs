@@ -18,7 +18,8 @@
 //! below) is still registered afterwards and gets a second outcome later (the
 //! user's answer, or a cancel: turn stopped or ended, session closed or
 //! dropped). A provider must use a fresh request id for every request on one
-//! instance (never reuse one, not after settlement) and treat the first outcome
+//! instance (never reuse one, not after settlement, not across concurrent
+//! streams) and treat the first outcome
 //! per id as final.
 //! Known limitation: between the provider emitting a question and the chat
 //! turn registering it, a side call on the session provider can get the same

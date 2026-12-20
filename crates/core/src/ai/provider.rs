@@ -48,11 +48,11 @@ pub trait AiProvider: Send + Sync {
     /// settlement, not across concurrent streams) and treat the first outcome
     /// per id as final. A request refused before it was registered can get a
     /// second outcome later (the user's answer, or a later cancel: turn
-    /// stopped or ended, session closed or dropped); ignore it. Default: nothing (built-in providers never ask).
+    /// stopped or ended, session closed or dropped); ignore it.
     ///
     /// When the session resolves through its registry it calls this while the
-    /// registry lock is held, so
-    /// an implementation must not block and must not call back into the
-    /// session (answer, cancel, register): that would deadlock.
+    /// registry lock is held, so an implementation must not block and must not
+    /// call back into the session (answer, cancel, register): that would
+    /// deadlock. Default: nothing (built-in providers never ask).
     fn resolve_confirmation(&self, _request_id: &str, _outcome: ConfirmationOutcome) {}
 }
