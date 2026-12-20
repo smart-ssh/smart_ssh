@@ -9,7 +9,7 @@ interface SessionCapabilityPanelProps {
   fileTransferOnly?: boolean;
 }
 
-/** Placeholder for the terminal area (server without a shell) or the file
+/** Placeholder for the terminal area (server without a shell, or a profile set to "File transfer only") or the file
  * browser area (server without SFTP), issue #1668. The pane stays reachable
  * through its toggle/tab so the user sees why it is empty. */
 export function SessionCapabilityPanel({ kind, fileTransferOnly = false }: SessionCapabilityPanelProps) {

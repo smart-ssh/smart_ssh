@@ -133,7 +133,8 @@ pub enum ShellCapabilityDto {
     Unknown,
 }
 
-/// Issue #1666: what the server of a session offers; see
+/// Issue #1666: what a session offers (server properties plus the profile
+/// choice "File transfer only"); see
 /// `SessionCapabilities` (the conversion lives next to it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

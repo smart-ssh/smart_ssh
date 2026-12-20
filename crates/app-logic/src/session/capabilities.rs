@@ -1,5 +1,6 @@
-//! What the server of a session offers: interactive shell, command
-//! execution, SFTP (issue #1666). Set once at connect (`capability_probes`), refined while the session runs (the terminal opens or
+//! What a session offers: interactive shell, command execution, SFTP
+//! (issue #1666). Mostly properties of the server; the missing shell of a
+//! profile set to "File transfer only" is the user's choice. Set once at connect (`capability_probes`), refined while the session runs (the terminal opens or
 //! ends at once, SFTP is re-opened after a reconnect) and published through
 //! a watch channel so that a change is announced exactly once.
 
@@ -21,7 +22,8 @@ pub enum ShellCapability {
     Unknown,
 }
 
-/// The capabilities of a session. `exec == false` means that no shell is
+/// The capabilities of a session: server properties, plus the profile choice
+/// `file_transfer_only` (no shell by choice). `exec == false` means that no shell is
 /// expected either (`shell` stays `Unknown` only for a server that offers
 /// neither SFTP nor a refusal of the shell) and that elevated file access is
 /// off.
