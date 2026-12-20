@@ -20,7 +20,8 @@
 //!
 //! 3. Die Crate `mcp-server` nutzt hyper nur als Server: Ein Token-Scan ihrer
 //!    Quellen findet weder `hyper::client` noch `hyper_util::client` und
-//!    weist Umbenennungen, Globs, `include!` und `#[path]` ab, die das
+//!    weist Umbenennungen, Globs, jedes `include*`-Makro und jedes
+//!    `path = ".."` in einem Attribut ab, die das
 //!    verdecken könnten.
 //!
 //! Wer eine neue ausgehende Verbindung braucht, trägt sie zuerst in
@@ -609,7 +610,8 @@ fn rust_tokens(source: &str) -> Vec<String> {
 /// `hyper::{<module>, ..}` whose modules are not `client`. Anything that
 /// could hide a client use is rejected too: a rename (`use hyper as h`,
 /// `extern crate hyper as h`), a glob (`hyper::*`), `self` in a root group,
-/// and `include!` or `#[path]`, which pull in files the scan does not see.
+/// and any `include*` token or `path = ".."` in an attribute, which pull in
+/// files the scan does not see.
 fn hyper_client_references(source: &str) -> Vec<String> {
     let t = rust_tokens(source);
     let mut found = Vec::new();
@@ -774,6 +776,7 @@ fn hyper_client_scan_catches_planted_references() {
         "let s = br\"a\\\"; use hyper::client::conn;",
         // An escaped quote in a char literal.
         "let q = '\\''; use hyper::client::conn;",
+        "let q = ['\\'', '\"']; use hyper::client::conn;",
         "mod x { include!(concat!(env!(\"OUT_DIR\"), \"/x.rs\")); }",
     ] {
         assert!(
