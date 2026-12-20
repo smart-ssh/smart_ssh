@@ -161,9 +161,13 @@ pub enum OpaqueReason {
     /// allows.
     TooDeep,
     /// The tokenizer cannot read the text (an unterminated quote or
-    /// here-document, or a form it refuses, ADR 0179). Nothing after it is
-    /// read.
+    /// here-document, or a form it refuses, ADR 0179). It swallows the rest
+    /// of the input: nothing after it is read.
     Unreadable(LexError),
+    /// A form the shells read differently, or whose meaning depends on values
+    /// at run time (ADR 0181): the text is kept unread, and the input after
+    /// it is read on.
+    Ambiguous,
 }
 
 /// `NAME=value… word… redirection…` in the order of the input; the
@@ -274,10 +278,16 @@ pub enum CompoundKind {
         subject: Word,
         clauses: Vec<CaseClause>,
     },
-    /// `[[ … ]]`: the words (and the operators between them as words); no
-    /// command runs inside except through the substitutions in them.
+    /// `[[ … ]]`: the plain words between the brackets (an operator that
+    /// groups or combines, `&&`, `||`, `(`, `)`, `<` and `>`, makes the
+    /// command opaque, because the POSIX shells read it as a command
+    /// boundary). No command runs inside except through the substitutions in
+    /// them. Arithmetic operands that can run a command through a subscript
+    /// make the command opaque, too.
     Test(Vec<Word>),
-    /// `(( … ))`: the expression with its nested substitutions.
+    /// `(( … ))`: the expression with its nested substitutions. Only an
+    /// expression without letters or subscripts is read; the POSIX shells
+    /// read `((` as two subshells, and a subscript is evaluated by the shell.
     Arithmetic(Word),
 }
 

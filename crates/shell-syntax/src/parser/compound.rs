@@ -9,7 +9,7 @@ use crate::ast::{
 };
 use crate::lexer::Mode;
 use crate::span::Span;
-use crate::token::{Operator, RedirectOp, Token, TokenKind, Word};
+use crate::token::{Operator, PartKind, Token, TokenKind, Word};
 
 impl Parser<'_, '_> {
     /// A compound command with the redirections after it.
@@ -84,9 +84,15 @@ impl Parser<'_, '_> {
 
     /// After a `(`: `((expression))` or a subshell.
     fn paren_clause(&mut self) -> Parse<CompoundKind> {
-        if self.buf.is_empty() && self.lex.peek_raw() == Some(b'(') {
-            self.lex.bump_raw();
-            return Ok(CompoundKind::Arithmetic(self.arithmetic_expression()?));
+        if self.arithmetic_open() {
+            let expression = self.arithmetic_expression()?;
+            // The POSIX shells read `((` as two subshells (DIALECT, #1988),
+            // so only text that cannot be a command is read as arithmetic,
+            // and the shell evaluates a subscript, which can run a command.
+            if !is_plain_arithmetic(&expression, self.input) {
+                return Err(Self::ambiguous(expression.span));
+            }
+            return Ok(CompoundKind::Arithmetic(expression));
         }
         let open = self.lex.subshells();
         self.lex.set_subshells(open + 1);
@@ -95,6 +101,17 @@ impl Parser<'_, '_> {
         let body = body?;
         self.expect_op(Operator::RParen)?;
         Ok(CompoundKind::Subshell(body))
+    }
+
+    /// After the first `(` of `((` was consumed: consumes the second one if it
+    /// follows directly. The raw cursor stands right behind the first `(` only
+    /// while no token is buffered, so a non-empty buffer is no `((`.
+    fn arithmetic_open(&mut self) -> bool {
+        if self.buf.is_empty() && self.lex.peek_raw() == Some(b'(') {
+            self.lex.bump_raw();
+            return true;
+        }
+        false
     }
 
     /// The expression up to the `))` after `((`, which is consumed. It is
@@ -173,11 +190,13 @@ impl Parser<'_, '_> {
     fn for_clause(&mut self, select: bool) -> Parse<CompoundKind> {
         if !select && self.look(true) == Class::Op(Operator::LParen) {
             self.bump();
-            if self.lex.peek_raw() != Some(b'(') {
+            if !self.arithmetic_open() {
                 return Err(self.fail());
             }
-            self.lex.bump_raw();
             let header = self.arithmetic_expression()?;
+            if has_subscript(&header, self.input) {
+                return Err(Self::ambiguous(header.span));
+            }
             self.finish_loop_head();
             let body = self.loop_body()?;
             return Ok(CompoundKind::ArithFor { header, body });
@@ -307,52 +326,112 @@ impl Parser<'_, '_> {
     /// substitutions, which the words hold as trees.
     fn test_clause(&mut self) -> Parse<CompoundKind> {
         let mut words: Vec<Word> = Vec::new();
-        let mut newline_allowed = false;
         loop {
-            let class = self.look(true);
-            let allow = std::mem::take(&mut newline_allowed);
-            match class {
+            match self.look(true) {
                 Class::Word(Some("]]")) => {
                     self.bump();
+                    if self.evaluates_subscript(&words) {
+                        let span = Span::new(words[0].span.start, self.last_end);
+                        return Err(Self::ambiguous(span));
+                    }
                     return Ok(CompoundKind::Test(words));
                 }
-                Class::Word(_)
-                | Class::Op(Operator::RParen | Operator::LBrace | Operator::RBrace) => {
+                Class::Word(_) | Class::Op(Operator::LBrace | Operator::RBrace) => {
                     words.push(self.bump_word());
                 }
-                Class::Op(Operator::AndIf | Operator::OrIf) => {
-                    words.push(self.bump_word());
-                    newline_allowed = true;
-                }
-                // A `(` glued to the word before it is an extended glob.
-                Class::Op(Operator::LParen)
-                    if words
-                        .last()
-                        .is_some_and(|w| w.span.end == self.next_span().start) =>
-                {
-                    return Err(self.fail());
-                }
-                Class::Op(Operator::LParen) => {
-                    words.push(self.bump_word());
-                    newline_allowed = true;
-                }
-                // `<` and `>` compare strings here.
-                Class::Redirect if self.is_comparison() => words.push(self.bump_word()),
-                Class::Newline if allow => {
-                    self.bump();
-                    newline_allowed = true;
+                // Grouping, combining and comparison operators: bash reads
+                // them inside the brackets, the POSIX shells read a command
+                // boundary or a redirection (DIALECT, #1988). The text is
+                // kept unread.
+                Class::Op(
+                    Operator::AndIf | Operator::OrIf | Operator::LParen | Operator::RParen,
+                )
+                | Class::Redirect
+                | Class::Newline => {
+                    let span = self.bump().token.span;
+                    return Err(Self::ambiguous(span));
                 }
                 _ => return Err(self.fail()),
             }
         }
     }
 
-    /// Whether the next token is a `<` or `>` without descriptor.
-    fn is_comparison(&self) -> bool {
-        matches!(
-            self.buf.front().map(|t| &t.token.kind),
-            Some(TokenKind::Redirect(r)) if r.fd.is_none()
-                && matches!(r.op, RedirectOp::In | RedirectOp::Out)
-        )
+    /// Whether the words hold an operator that evaluates its operands as
+    /// arithmetic (`-eq`, …, `-v`) next to a word with a subscript: the shell
+    /// evaluates the subscript, which can run a command.
+    fn evaluates_subscript(&self, words: &[Word]) -> bool {
+        const OPERATORS: &[&str] = &["-eq", "-ne", "-lt", "-gt", "-le", "-ge", "-v"];
+        words.iter().any(|w| {
+            w.plain_text(self.input)
+                .is_some_and(|text| OPERATORS.contains(&text))
+        }) && words.iter().any(|w| has_subscript(w, self.input))
     }
+}
+
+/// Whether the text of `word` outside its expansions holds a `[`, the start
+/// of a subscript that the shell evaluates as arithmetic.
+fn has_subscript(word: &Word, input: &str) -> bool {
+    outside_expansions(word, input).any(|byte| byte == b'[')
+}
+
+/// An arithmetic expression the parser reads as such: digits, operators,
+/// blanks and parentheses, with expansions. Anything with a name in it could
+/// be a command in the POSIX shells' reading `( (name) )`.
+fn is_plain_arithmetic(word: &Word, input: &str) -> bool {
+    outside_expansions(word, input).all(|byte| {
+        byte.is_ascii_digit()
+            || matches!(
+                byte,
+                b' ' | b'\t'
+                    | b'\n'
+                    | b'+'
+                    | b'-'
+                    | b'*'
+                    | b'/'
+                    | b'%'
+                    | b'<'
+                    | b'>'
+                    | b'='
+                    | b'!'
+                    | b'&'
+                    | b'|'
+                    | b'^'
+                    | b'~'
+                    | b'?'
+                    | b':'
+                    | b','
+                    | b'('
+                    | b')'
+                    | b'.'
+            )
+    })
+}
+
+/// The bytes of `word` that are not inside an expansion.
+fn outside_expansions<'a>(word: &'a Word, input: &'a str) -> impl Iterator<Item = u8> + 'a {
+    let text = word.span.slice(input).unwrap_or("");
+    let base = word.span.start;
+    let mut expansions = word
+        .parts
+        .iter()
+        .filter(|part| {
+            matches!(
+                part.kind,
+                PartKind::Parameter(_)
+                    | PartKind::CommandSubstitution(_)
+                    | PartKind::Backticks(_)
+                    | PartKind::Arithmetic(_)
+                    | PartKind::ProcessSubstitution { .. }
+                    | PartKind::CommandSubstitutionTree(_)
+                    | PartKind::BackticksTree(_)
+                    | PartKind::ProcessSubstitutionTree { .. }
+            )
+        })
+        .peekable();
+    text.bytes().enumerate().filter_map(move |(at, byte)| {
+        let at = base + at;
+        while expansions.next_if(|part| part.span.end <= at).is_some() {}
+        let inside = expansions.peek().is_some_and(|part| part.span.start <= at);
+        (!inside).then_some(byte)
+    })
 }

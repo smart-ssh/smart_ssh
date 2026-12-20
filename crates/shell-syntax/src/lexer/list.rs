@@ -596,7 +596,13 @@ impl Lexer<'_> {
         closer: Closer,
         read: impl FnOnce(&mut Self) -> Res<T>,
     ) -> Res<T> {
+        let start = self.pos;
         let saved_pending = std::mem::take(&mut self.pending);
+        let saved_outer = self.outer_heredocs;
+        // DIALECT (#1988): the shells disagree whether the body of a
+        // here-document that waits on the line starts after a newline inside
+        // the substitution; the parser leaves that text unread.
+        self.outer_heredocs |= self.parse.is_some() && !saved_pending.is_empty();
         let saved_due = std::mem::replace(&mut self.heredoc_due, false);
         let saved_expect = self.expect_delimiter.take();
         let saved_closer = self.closer.replace(closer);
@@ -606,6 +612,12 @@ impl Lexer<'_> {
         self.closer = saved_closer;
         self.position = saved_position;
         self.in_double_quotes = saved_quotes;
+        let newline_inside = self.outer_heredocs
+            && self
+                .input
+                .get(start..self.pos)
+                .is_some_and(|text| text.contains('\n'));
+        self.outer_heredocs = saved_outer;
         let leftover = !self.pending.is_empty();
         self.pending = saved_pending;
         self.heredoc_due = saved_due;
@@ -614,6 +626,7 @@ impl Lexer<'_> {
             // A here-document body that starts after the end of the list is
             // not read here.
             Ok(_) if leftover => Err(LexError::UnterminatedHereDoc),
+            Ok(_) if newline_inside => Err(LexError::AmbiguousConstruct),
             other => other,
         }
     }

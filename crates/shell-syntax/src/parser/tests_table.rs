@@ -183,11 +183,12 @@ fn the_refusals_of_the_tokenizer_do_not_apply_to_the_parser() {
     assert_eq!(nodes("(a) > f")[0], "subshell:(a) > f");
 }
 
-/// Parses `input` on a thread with a 1 MiB stack (the smallest default stack, a Windows main thread; debug frames there are larger than on Linux) and returns the tree (it is
-/// inspected and dropped on the test's own stack).
+/// Parses `input` on a thread with a 256 KB stack (the smallest stack the filter
+/// can run on) and returns the tree (it is inspected and dropped on the test's
+/// own stack).
 fn parse_on_small_stack(input: String) -> Program {
     std::thread::Builder::new()
-        .stack_size(1024 * 1024)
+        .stack_size(256 * 1024)
         .spawn(move || tree(&input))
         .unwrap()
         .join()
@@ -225,6 +226,14 @@ fn depth_cap_holds_on_a_small_stack() {
             ")".repeat(deep)
         ),
     ];
+    let mut cases = cases.to_vec();
+    // Every level of escaped backticks starts a child cursor; the budget is
+    // one for all of them.
+    cases.push(nested_backticks_with_substitutions(10, 24));
+    cases.push(format!(
+        "echo \"{}\"",
+        nested_backticks_with_substitutions(10, 24)
+    ));
     for input in cases {
         let head = input[..input.len().min(24)].to_string();
         let program = parse_on_small_stack(input);
@@ -237,7 +246,26 @@ fn depth_cap_holds_on_a_small_stack() {
 
 /// `echo `…`` nested `levels` times, each level escaped as the shell wants.
 fn nested_backticks(levels: usize) -> String {
+    nested_backticks_around("x", levels)
+}
+
+/// `levels` levels of escaped backticks, each inside `inner` nested `$(…)`.
+fn nested_backticks_with_substitutions(levels: usize, inner: usize) -> String {
     let mut text = "x".to_string();
+    for _ in 0..levels {
+        let escaped = text.replace('\\', "\\\\").replace('`', "\\`");
+        text = format!(
+            "{}`{escaped}`{}",
+            "echo $(".repeat(inner),
+            ")".repeat(inner)
+        );
+    }
+    text
+}
+
+/// `x` inside `levels` levels of escaped backticks.
+fn nested_backticks_around(core: &str, levels: usize) -> String {
+    let mut text = core.to_string();
     for _ in 0..levels {
         let escaped = text.replace('\\', "\\\\").replace('`', "\\`");
         text = format!("echo `{escaped}`");
@@ -272,4 +300,142 @@ fn nesting_at_the_cap_is_read_and_one_more_is_not() {
     assert!(!opaque("echo $(echo $(echo $(echo $(a))))"));
     assert!(opaque("echo $(echo $(echo $(echo $(echo $(a)))))"));
     assert!(too_deep(&"{ ".repeat(40)));
+}
+
+/// `input` has an opaque node with the reason `Ambiguous`, and the commands
+/// are `commands`.
+fn assert_ambiguous(input: &str, commands: &[&str]) {
+    assert!(
+        format!("{:?}", tree(input)).contains("reason: Ambiguous"),
+        "{input:?}: not ambiguous"
+    );
+    assert_eq!(simple_texts(input), commands, "{input:?}");
+}
+
+#[test]
+fn time_options_and_compound_commands_after_it() {
+    for (input, commands) in [
+        ("time (a)", vec!["a"]),
+        ("time -p (a)", vec!["a"]),
+        ("! time (a)", vec!["a"]),
+        ("time { a; }", vec!["a"]),
+        ("time -p if a; then b; fi", vec!["a", "b"]),
+        ("time -- a", vec!["a"]),
+        ("time -p -- a", vec!["a"]),
+    ] {
+        assert!(!has_opaque(input), "{input:?}");
+        assert_eq!(simple_texts(input), commands, "{input:?}");
+    }
+    // A continuation inside the option: the shell removes it first.
+    assert_ambiguous("time -\\\np a", &["a"]);
+}
+
+#[test]
+fn function_keyword_with_glued_parentheses() {
+    for input in [
+        "function f() { a; }",
+        "function f () { a; }",
+        "function f { a; }",
+    ] {
+        assert!(!has_opaque(input), "{input:?}");
+        assert!(nodes(input)[0].starts_with("function:"), "{input:?}");
+    }
+}
+
+#[test]
+fn continuation_in_a_command_position_word_is_ambiguous() {
+    // bash reads `a=1 b`: `b` is the command.
+    assert_ambiguous("a\\\n=1 b", &["b"]);
+    assert_ambiguous("x=1 a\\\n=1 b", &["b"]);
+}
+
+#[test]
+fn assignment_subscripts_are_scanned_like_the_shell() {
+    let words = |input: &str| {
+        let program = tree(input);
+        let cmd = super::tests::simple(&program);
+        (
+            cmd.assignments.len(),
+            cmd.words
+                .iter()
+                .map(|w| super::tests::at(input, w.span).to_string())
+                .collect::<Vec<_>>(),
+        )
+    };
+    // A quoted `]`, an expansion with a `]` and a nested subscript do not end it.
+    for input in [
+        "a[\"]\"]=1 b",
+        "a[']']=1 b",
+        "a[${x:-]}]=1 b",
+        "a[$(echo ])]=1 b",
+        "a[b[1]]=1 b",
+    ] {
+        assert_eq!(words(input), (1, vec!["b".to_string()]), "{input:?}");
+    }
+    // A backslash in the subscript: where it ends depends on the shell.
+    assert_ambiguous("a[\\]]=1 b", &["b"]);
+    // No closing bracket: no assignment.
+    assert_eq!(words("a[1=1 b").0, 0);
+}
+
+#[test]
+fn arithmetic_that_the_shells_read_differently_is_ambiguous() {
+    // Read as arithmetic.
+    for input in [
+        "(( 1 + 2 ))",
+        "(( $(a) ))",
+        "(( $x < 3 ))",
+        "for ((;;)); do a; done",
+    ] {
+        assert!(!has_opaque(input), "{input:?}");
+    }
+    // dash reads `((a))` as a subshell in a subshell: a command runs.
+    assert_ambiguous("((rm x))", &[]);
+    assert_ambiguous("(( i < 10 )) && a", &["a"]);
+    // A subscript is evaluated by bash: it can run a command.
+    assert!(has_opaque("(( 'a[$(b)]' ))"));
+    assert_ambiguous("for ((i=0; i<a[1]; i++)); do c; done", &["c"]);
+    assert_ambiguous("[[ 1 -eq 'a[$(b)]' ]]", &[]);
+    assert_ambiguous("[[ -v 'a[$(b)]' ]]", &[]);
+    assert!(!has_opaque("[[ a == b[1] ]]"));
+}
+
+#[test]
+fn test_command_with_operators_is_ambiguous() {
+    // dash reads `[[` as a command name and `&&`, `(`, `<` as operators.
+    assert_ambiguous("[[ a && b ]]", &["b ]]"]);
+    assert_ambiguous("[[ a || b ]]", &["b ]]"]);
+    assert_ambiguous("[[ ( a ) ]]", &["]]"]);
+    assert_ambiguous("[[ a < b ]]", &["b ]]"]);
+    assert!(!has_opaque("[[ a == b ]] && c"));
+}
+
+#[test]
+fn bang_after_a_pipe_is_ambiguous() {
+    // mksh and zsh read `! b` as a negated command.
+    assert_ambiguous("a | ! b", &["b"]);
+    assert!(!has_opaque("a && ! b"));
+}
+
+#[test]
+fn both_outputs_redirection_is_refused_by_the_parser() {
+    // dash reads `&` and `> f`: the word before the redirection is a command.
+    assert!(format!("{:?}", tree("a &> f")).contains("Unreadable(AmbiguousConstruct)"));
+}
+
+#[test]
+fn newline_in_a_substitution_while_a_here_document_waits_is_refused() {
+    for input in [
+        "cat <<E $(a\nb)\nbody\nE\n",
+        "cat <<E `a\nb`\nbody\nE\n",
+        "cat <<E `a\\$(b\nc)`\nbody\nE\n",
+    ] {
+        assert!(
+            format!("{:?}", tree(input)).contains("AmbiguousConstruct"),
+            "{input:?}"
+        );
+    }
+    // The same line: read.
+    assert!(!has_opaque("cat <<E $(a)\nbody\nE\n"));
+    assert!(!has_opaque("cat <<E `a`\nbody\nE\n"));
 }

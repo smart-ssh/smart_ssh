@@ -76,7 +76,7 @@ pub(crate) fn parse_with_work(input: &str, options: &ParseOptions) -> (Program, 
         lists,
     };
     attach_here_documents(&mut program, &parser.bodies);
-    (program, lexer.consumed())
+    (program, lexer.work())
 }
 
 /// [`parse`] and the work counter of the tokenizer.
@@ -297,6 +297,33 @@ impl<'l, 'a> Parser<'l, 'a> {
                 },
                 fatal: false,
             },
+        }
+    }
+
+    /// A failure for a form kept unread: the parser goes on after `span`.
+    fn ambiguous(span: Span) -> Failure {
+        Failure {
+            opaque: Opaque {
+                reason: OpaqueReason::Ambiguous,
+                span,
+            },
+            fatal: false,
+        }
+    }
+
+    /// Whether the next token is a word that holds a line continuation. The
+    /// shells remove it before they decide what the word is, which the
+    /// structural decisions (assignment, `time` options) cannot follow.
+    fn next_word_has_continuation(&self) -> bool {
+        match self.buf.front().map(|tok| &tok.token) {
+            Some(Token {
+                kind: TokenKind::Word(word),
+                ..
+            }) => word
+                .span
+                .slice(self.input)
+                .is_some_and(|text| text.contains("\\\n")),
+            _ => false,
         }
     }
 

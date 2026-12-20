@@ -44,7 +44,7 @@ impl Lexer<'_> {
         let read = match next {
             Some(b'(') if self.peek_at(2) == Some(b'(') => self.arithmetic()?,
             Some(b'(') => self.command_substitution()?,
-            Some(b'{') => self.nested(|lexer| lexer.braced_expansion(ctx))?,
+            Some(b'{') => self.nested(|lexer| lexer.outside_quotes(|l| l.braced_expansion(ctx)))?,
             // DIALECT: only bash reads `$[…]` as arithmetic; dash, ksh93,
             // mksh, posh, ash and bash 3.2 in POSIX mode read other words, so
             // the end of the expansion differs.
@@ -106,7 +106,7 @@ impl Lexer<'_> {
 
     // ---- substitutions -------------------------------------------------------
 
-    /// `$(…)`: the tokens inside, in the same pass.
+    /// `$(…)`: the tokens inside (a `Program` in parser mode), in the same pass.
     fn command_substitution(&mut self) -> Res<WordPart> {
         let start = self.pos;
         self.bump_n(2);
@@ -120,7 +120,7 @@ impl Lexer<'_> {
         Ok(part(PartKind::CommandSubstitution(tokens), start, self.pos))
     }
 
-    /// `<(…)` and `>(…)`, the cursor on `<` or `>`.
+    /// `<(…)` and `>(…)` (a `Program` in parser mode), the cursor on `<` or `>`.
     pub(super) fn process_substitution(&mut self) -> Res<WordPart> {
         let start = self.pos;
         let input = self.bump() == Some(b'<');
@@ -144,8 +144,10 @@ impl Lexer<'_> {
     /// `` `…` ``. The shell finds the closing backtick first (a backslash
     /// escapes the next character), then reads the text inside as a command
     /// list; so the text is read a second time here, bounded to that range.
-    /// A backslash inside is refused ([`LexError::EscapedBackticks`]): the
-    /// shell removes it before reading, which the spans cannot express.
+    /// In tokenizer-only mode a backslash inside is refused
+    /// ([`LexError::EscapedBackticks`]): the shell removes it before reading,
+    /// which the spans cannot express. In parser mode the text is unescaped
+    /// and parsed by `backticks_tree`, and its spans are mapped back.
     pub(super) fn backticks(&mut self) -> Res<WordPart> {
         let start = self.pos;
         self.bump();
@@ -191,15 +193,28 @@ impl Lexer<'_> {
         if !has_escape {
             return self.reread(from, to, after, |lexer| lexer.list_tree(Closer::Backticks));
         }
+        // The shells read the backslashes in a here-document body differently
+        // (DIALECT, #1988): the text is not read at all.
+        if self.heredoc_depth > 0 {
+            return Err(LexError::EscapedBackticks);
+        }
         let (text, map) = unescape_backticks(&self.input[from..to], from, self.in_double_quotes);
-        let depth = self.parse.map_or(0, |state| state.depth);
-        let max = self.parse.map_or(usize::MAX, |state| state.max_depth);
-        let mut inner = Lexer::for_parser(&text, self.dialects, max, depth);
-        let result = inner.nested_tree(Closer::Backticks);
-        self.work += inner.work;
+        let mut child = self.child(&text);
+        let result = child.list_tree(Closer::Backticks);
+        self.work += child.work();
         let mut program = result?;
         crate::ast::walk::map_spans(&mut program, &mut |span| map.map(span));
         Ok(program)
+    }
+
+    /// Runs `read` as the shell reads the inside of a parameter expansion, a
+    /// subscript or an arithmetic expansion: not as part of the enclosing
+    /// double quotes, so a backslash before `"` in backticks stays.
+    fn outside_quotes<T>(&mut self, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+        let saved = std::mem::replace(&mut self.in_double_quotes, false);
+        let result = read(self);
+        self.in_double_quotes = saved;
+        result
     }
 
     // ---- arithmetic -------------------------------------------------------------
@@ -211,10 +226,12 @@ impl Lexer<'_> {
     fn arithmetic(&mut self) -> Res<WordPart> {
         let start = self.pos;
         let parts = self.nested(|lexer| {
-            lexer.bump_n(3);
-            let parts = lexer.arithmetic_body()?;
-            lexer.bump_n(2);
-            Ok(parts)
+            lexer.outside_quotes(|lexer| {
+                lexer.bump_n(3);
+                let parts = lexer.arithmetic_body()?;
+                lexer.bump_n(2);
+                Ok(parts)
+            })
         });
         match parts {
             Ok(parts) => Ok(part(PartKind::Arithmetic(parts), start, self.pos)),

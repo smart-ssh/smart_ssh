@@ -45,9 +45,13 @@ impl Parser<'_, '_> {
                 || (words.len() == 1 && assignments.is_empty() && redirects.is_empty());
             match self.look(command_start) {
                 Class::Word(_) | Class::Op(Operator::LBrace | Operator::RBrace) => {
+                    if words.is_empty() && self.next_word_has_continuation() {
+                        let span = self.bump().token.span;
+                        return Err(Self::ambiguous(span));
+                    }
                     let word = self.bump_word();
                     if words.is_empty() {
-                        if let Some(parts) = self.split_assignment(&word) {
+                        if let Some(parts) = self.split_assignment(&word)? {
                             assignments.push(self.assignment(word, parts)?);
                             continue;
                         }
@@ -125,14 +129,20 @@ impl Parser<'_, '_> {
 
     /// Splits `name=`, `name+=` or `name[index]=` off the start of a word:
     /// `(name, index, append, end of the operator)`, offsets in the input.
-    fn split_assignment(&self, word: &Word) -> Option<Prefix> {
-        let text = word.span.slice(self.input)?;
+    /// `Ok(None)` is no assignment. The `]` that ends a subscript is searched
+    /// in the unquoted text of the word, expansions and quotes being skipped
+    /// as units; an escape in the subscript makes the word unreadable,
+    /// because its end depends on the shell.
+    fn split_assignment(&self, word: &Word) -> Parse<Option<Prefix>> {
+        let Some(text) = word.span.slice(self.input) else {
+            return Ok(None);
+        };
         let name_len = text
             .bytes()
             .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
             .count();
         if name_len == 0 || text.as_bytes()[0].is_ascii_digit() {
-            return None;
+            return Ok(None);
         }
         let base = word.span.start;
         let bytes = text.as_bytes();
@@ -142,7 +152,27 @@ impl Parser<'_, '_> {
             let open = at;
             let mut depth = 0usize;
             loop {
-                match bytes.get(at)? {
+                if at >= bytes.len() {
+                    return Ok(None);
+                }
+                let part = word
+                    .parts
+                    .iter()
+                    .find(|p| p.span.start <= base + at && base + at < p.span.end);
+                match part {
+                    Some(part)
+                        if matches!(part.kind, PartKind::Escape | PartKind::LineContinuation) =>
+                    {
+                        return Err(Self::ambiguous(word.span));
+                    }
+                    Some(part) if !matches!(part.kind, PartKind::Literal | PartKind::Glob) => {
+                        at = part.span.end - base;
+                        continue;
+                    }
+                    None => return Ok(None),
+                    Some(_) => {}
+                }
+                match bytes[at] {
                     b'[' => depth += 1,
                     b']' => {
                         depth -= 1;
@@ -160,29 +190,38 @@ impl Parser<'_, '_> {
         let append = bytes.get(at) == Some(&b'+');
         let equals = at + usize::from(append);
         if bytes.get(equals) != Some(&b'=') {
-            return None;
+            return Ok(None);
         }
         // The `=` must be unquoted text of the word.
         let equals_at = base + equals;
-        let part = word
+        let Some(part) = word
             .parts
             .iter()
-            .find(|p| p.span.start <= equals_at && equals_at < p.span.end)?;
+            .find(|p| p.span.start <= equals_at && equals_at < p.span.end)
+        else {
+            return Ok(None);
+        };
         if part.kind != PartKind::Literal {
-            return None;
+            return Ok(None);
         }
         let index = match index {
-            Some(span) => Some(clip_parts(&word.parts, span)?),
+            Some(span) => match clip_parts(&word.parts, span) {
+                Some(parts) => Some(parts),
+                None => return Ok(None),
+            },
             None => None,
         };
         let value = Span::new(equals_at + 1, word.span.end);
-        Some(Prefix {
+        let Some(value_parts) = clip_parts(&word.parts, value) else {
+            return Ok(None);
+        };
+        Ok(Some(Prefix {
             name: Span::new(base, base + name_len),
             index,
             append,
-            value_parts: clip_parts(&word.parts, value)?,
+            value_parts,
             value,
-        })
+        }))
     }
 
     /// The assignment `word` starts; an array value is read from the tokens
@@ -242,7 +281,8 @@ impl Parser<'_, '_> {
     /// `function name [()] body`; the next token is `function`.
     fn function_keyword(&mut self) -> Parse<Command> {
         let start = self.bump().token.span.start;
-        if !matches!(self.look(false), Class::Word(_)) {
+        // In command position, so that a `(` glued to the name is read.
+        if !matches!(self.look(true), Class::Word(_)) {
             return Err(self.fail());
         }
         let name = self.bump_word();

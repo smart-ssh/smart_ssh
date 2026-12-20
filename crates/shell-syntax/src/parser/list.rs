@@ -232,12 +232,11 @@ impl Parser<'_, '_> {
                 Class::Word(Some("time")) => {
                     let mut span = self.bump().token.span;
                     let mut posix = false;
-                    if self.look(false) == Class::Word(Some("-p")) {
+                    // The options are read in command position, so that a
+                    // compound command after them is.
+                    if self.time_option(&mut span, &["-p", "--"])? == Some("-p") {
                         posix = true;
-                        span.end = self.bump().token.span.end;
-                        if self.look(false) == Class::Word(Some("--")) {
-                            span.end = self.bump().token.span.end;
-                        }
+                        self.time_option(&mut span, &["--"])?;
                     }
                     prefixes.push(PipelinePrefix {
                         kind: PrefixKind::Time { posix },
@@ -272,6 +271,12 @@ impl Parser<'_, '_> {
                 let span = self.bump().token.span;
                 pipes.push(PipeOp { with_stderr, span });
                 self.skip_newlines(true);
+                // Some shells read a `!` here as the negation, bash reads a
+                // command word (DIALECT, #1988).
+                if self.look(true) == Class::Word(Some("!")) {
+                    let span = self.bump().token.span;
+                    return Err(Self::ambiguous(span));
+                }
             }
         }
         let end = commands
@@ -285,5 +290,29 @@ impl Parser<'_, '_> {
             commands,
             pipes,
         })
+    }
+
+    /// Consumes the next word if it is one of `accepted` (extending `span` over
+    /// it) and returns it; the word after `time` is read in command position.
+    /// A word with a line continuation is unreadable: the shell removes it
+    /// before it looks for the options.
+    fn time_option(
+        &mut self,
+        span: &mut Span,
+        accepted: &[&'static str],
+    ) -> Parse<Option<&'static str>> {
+        let class = self.look(true);
+        if self.next_word_has_continuation() {
+            let at = self.bump().token.span;
+            return Err(Self::ambiguous(at));
+        }
+        let Class::Word(Some(word)) = class else {
+            return Ok(None);
+        };
+        let Some(option) = accepted.iter().find(|option| **option == word) else {
+            return Ok(None);
+        };
+        span.end = self.bump().token.span.end;
+        Ok(Some(*option))
     }
 }

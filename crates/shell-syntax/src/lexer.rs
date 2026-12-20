@@ -21,16 +21,18 @@
 //!
 //! Where the shell would read another command than the tokenizer (a line
 //! continuation inside an operator, constructs the list driver cannot follow)
-//! the tokenizer reports an `Error` token instead (ADR 0179 lists every
-//! refusal class, for the tokenizer alone: the parser reads `&>`, `f()`,
-//! `name=(…)` and `case (a)`; function substitutions `${ …; }`, `$[…]`, `&>`, a `(` glued
-//! to word text or outside a command position, and a `#` glued to a
-//! redirection operator are refused as whole classes).
+//! the tokenizer reports an `Error` token instead. ADR 0179 lists the refusal
+//! classes of the tokenizer alone. The parser lifts those for `f()`,
+//! `name=(…)` and `case (a)` and the compound commands in nested lists
+//! (ADR 0181); function substitutions `${ …; }` and `$[…]` are read as
+//! trees, too. `&>`, a `(` glued to word text or outside a command position,
+//! and a `#` glued to a redirection operator stay refused as whole classes.
 //!
 //! Nested substitutions are tokenized in the same pass: a word part holds the
-//! tokens inside `$(…)`, `<(…)` and `` `…` ``; a small list driver
-//! ([`list`]) tracks command position; when the tokenizer runs alone, compound commands
-//! in nested lists are refused (ADR 0179). The parser reads them (ADR 0181).
+//! tokens inside `$(…)`, `<(…)` and `` `…` `` (a `Program` in parser mode); a
+//! small list driver ([`list`]) tracks command position; when the tokenizer
+//! runs alone, compound commands in nested lists are refused (ADR 0179).
+//! The parser reads them (ADR 0181).
 //!
 //! Where the shell dialects diverge the code says `DIALECT` (sub-issue #1988);
 //! the list is not complete (see `dialect.rs`).
@@ -218,9 +220,14 @@ pub struct Lexer<'a> {
     redirect_end: Option<usize>,
     /// Set when a parser drives the cursor: nested lists are read as trees.
     parse: Option<ParseState>,
+    /// A here-document of an enclosing line waits for its body (parser mode):
+    /// a newline inside the nested list read now is refused, because the
+    /// shells disagree where the body starts.
+    outer_heredocs: bool,
     /// Inside `"…"`: a backslash before `"` in backticks is removed too.
     in_double_quotes: bool,
-    /// Subshells the parser is inside of (it replaces `paren_seen`).
+    /// Subshells the parser is inside of (in parser mode this stands in for
+    /// `paren_seen`).
     subshells: usize,
 }
 
@@ -252,6 +259,7 @@ impl<'a> Lexer<'a> {
             position: Position::default(),
             redirect_end: None,
             parse: None,
+            outer_heredocs: false,
             in_double_quotes: false,
             subshells: 0,
         }
@@ -272,6 +280,23 @@ impl<'a> Lexer<'a> {
         lexer
     }
 
+    /// A cursor over `text`, which the shell derives from this cursor's input
+    /// (the unescaped body of backticks). It carries the whole nesting state,
+    /// so a nesting level that goes through it counts against the same caps;
+    /// the caller adds its [`Lexer::work`] back.
+    pub(crate) fn child<'t>(&self, text: &'t str) -> Lexer<'t> {
+        Lexer {
+            depth: self.depth,
+            heredoc_depth: self.heredoc_depth,
+            parse: self.parse,
+            subshells: self.subshells,
+            closer: self.closer,
+            position: self.position,
+            outer_heredocs: self.outer_heredocs || !self.pending.is_empty(),
+            ..Lexer::new(text, self.dialects)
+        }
+    }
+
     /// Tells the cursor whether the next token starts a command.
     pub(crate) fn set_command_start(&mut self, command_start: bool) {
         self.position = Position { command_start };
@@ -285,11 +310,6 @@ impl<'a> Lexer<'a> {
     /// Consumes one byte (the parser reads `((` this way).
     pub(crate) fn bump_raw(&mut self) {
         self.bump();
-    }
-
-    /// Bytes consumed, re-reads counted again (also in the sub-cursors).
-    pub(crate) fn consumed(&self) -> usize {
-        self.work
     }
 
     /// The parser is inside a subshell `( … )` (or not any more).
@@ -350,9 +370,8 @@ impl<'a> Lexer<'a> {
         self.input
     }
 
-    /// Bytes consumed so far (re-reads count again).
-    #[cfg(any(test, feature = "work-counter"))]
-    pub fn work(&self) -> usize {
+    /// Bytes consumed so far (re-reads count again, also in child cursors).
+    pub(crate) fn work(&self) -> usize {
         self.work
     }
 
@@ -558,16 +577,14 @@ impl<'a> Lexer<'a> {
                     }
                     TokenKind::Comment
                 }
-                b'&' if self.peek_at(1) == Some(b'>') && self.parse.is_none() => {
+                b'&' if self.peek_at(1) == Some(b'>') => {
                     // DIALECT: `&>` and `&>>` redirect both outputs in bash,
                     // zsh, ksh93 and mksh; POSIX shells (dash, posh, ash,
                     // bash 3.2 in POSIX mode) read `&` and then `> file`, so
                     // the next word is a command there and an argument here.
-                    // The parser reads the bash form.
+                    // The parser refuses it, too, until #1988 reads it per
+                    // dialect.
                     return Err(LexError::AmbiguousConstruct);
-                }
-                b'&' if self.peek_at(1) == Some(b'>') => {
-                    TokenKind::Redirect(self.redirect_both_outputs()?)
                 }
                 b'(' if !self.position.command_start => {
                     // A `(` where no command starts (an argument, after a
@@ -821,19 +838,6 @@ impl<'a> Lexer<'a> {
         };
         self.redirect_end = Some(self.pos);
         Ok(Redirect { op, fd })
-    }
-
-    /// `&>` and `&>>` (parser only), the cursor on the `&`.
-    fn redirect_both_outputs(&mut self) -> Res<Redirect> {
-        self.bump_n(2);
-        self.refuse_continuation_before(|b| b == b'>')?;
-        let op = if self.bump_if(b'>') {
-            RedirectOp::AppendErr
-        } else {
-            RedirectOp::OutErr
-        };
-        self.redirect_end = Some(self.pos);
-        Ok(Redirect { op, fd: None })
     }
 
     /// Digits or `{name}` directly before `<` or `>`: the descriptor and the
