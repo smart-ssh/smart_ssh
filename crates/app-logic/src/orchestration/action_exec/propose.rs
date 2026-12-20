@@ -866,7 +866,7 @@ async fn await_confirmation(
 /// to `ActionOrigin::Mcp` (enforces the tightening of section 5) and no
 /// auto-continuation (an MCP call has no chat history to continue, Spec 0028,
 /// section 3). A narrow wrapper so that `origin` cannot be chosen freely from
-/// outside this module. `approvals` is told about the user's approval and the
+/// outside this crate. `approvals` is told about the user's approval and the
 /// pending confirmation (see [`ApprovalObserver`]).
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub async fn handle_mcp_action_proposed(

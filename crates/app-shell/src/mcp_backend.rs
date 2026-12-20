@@ -321,9 +321,9 @@ async fn propose_through_capture(
 /// (Entscheidung war `Confirm`, aber weder Ergebnis- noch Fehler-Event kam)
 /// → vom Nutzer abgelehnt.
 ///
-/// Zugleich der `ApprovalObserver` desselben Aufrufs: Er meldet die Zustimmung
-/// des Nutzers über das `ApprovalSignal` an den MCP-Aufruf (beendet dessen
-/// Timeout, Issue #1630) und löst die „Bestätigung wartet“-Benachrichtigung aus.
+/// Also the `ApprovalObserver` of the same call: it reports the user's approval
+/// through the `ApprovalSignal` to the MCP call (ending its timeout, issue
+/// #1630) and triggers the "confirmation pending" notice.
 struct CaptureEmitter<'a> {
     // `&dyn EventEmitter` statt konkret `&AppHandle` — lässt sich damit in
     // Tests gegen `TestEmitter` prüfen, ohne eine echte Tauri-`AppHandle`
