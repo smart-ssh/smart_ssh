@@ -34,6 +34,10 @@ struct Exec {
     /// The shell under sudo ran (its start marker is on stdout). `false`:
     /// sudo itself refused and exited before that.
     shell_ran: bool,
+    /// The run ended without an exit status (the session went away).
+    status_lost: bool,
+    /// The output was cut at the output cap.
+    truncated: bool,
 }
 
 #[derive(Clone)]
@@ -86,8 +90,8 @@ impl Exec {
             output: CommandOutput {
                 stdout: self.stdout(command),
                 stderr: b"sudo: a password is required".to_vec(),
-                exit_code: Some(self.exit_code),
-                truncated: false,
+                exit_code: (!self.status_lost).then_some(self.exit_code),
+                truncated: self.truncated,
             },
             cancelled: false,
         }
@@ -112,8 +116,8 @@ impl SshTransport for Exec {
         Ok(CommandOutput {
             stdout: self.stdout(command),
             stderr: b"sudo: a password is required".to_vec(),
-            exit_code: Some(self.exit_code),
-            truncated: false,
+            exit_code: (!self.status_lost).then_some(self.exit_code),
+            truncated: self.truncated,
         })
     }
     async fn start_exec(
@@ -189,6 +193,8 @@ fn fixture(exit_code: i32, sudo_auth: SudoAuth) -> Fixture {
         prompt_markers: Arc::default(),
         start_error: None,
         shell_ran: true,
+        status_lost: false,
+        truncated: false,
     };
     let mut session = app_logic::test_support::session_with_transport(Box::new(exec.clone()));
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
@@ -432,6 +438,25 @@ async fn test_a_refused_exec_request_falls_back_to_the_checked_steps() {
     f.session = app_logic::test_support::session_with_transport(Box::new(f.exec.clone()));
     delete_impl(&f.session, &f.channel(), "/t").await.unwrap();
     assert!(f.elevated.file_content("/t").is_none(), "deleted over SFTP");
+}
+
+/// No start marker only proves a sudo refusal for a complete result. With no
+/// exit status or cut-off output the shell may have run: partly done, no SFTP
+/// call.
+#[tokio::test]
+async fn test_a_missing_start_marker_without_a_complete_result_ends_as_partly_done() {
+    for (status_lost, truncated) in [(true, false), (false, true), (true, true)] {
+        let mut f = fixture(1, SudoAuth::Nopasswd);
+        f.exec.shell_ran = false;
+        f.exec.status_lost = status_lost;
+        f.exec.truncated = truncated;
+        f.session = app_logic::test_support::session_with_transport(Box::new(f.exec.clone()));
+        let err = delete_impl(&f.session, &f.channel(), "/t")
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, Some("SSH_SFTP_TREE_CHANGED"), "{}", err.message);
+        assert_no_sftp_change(&f);
+    }
 }
 
 /// Any other start error may come after the request went out (reply timeout,

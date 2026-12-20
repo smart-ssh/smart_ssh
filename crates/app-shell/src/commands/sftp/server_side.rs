@@ -152,7 +152,9 @@ pub(super) async fn run_on_server(
 }
 
 /// The command could not be started. Only the server's explicit refusal of
-/// the exec request proves that nothing ran. Any other error may come after
+/// the exec request, or a channel that could not be opened or a request that
+/// could not be queued (the transport reports both as `ExecUnavailable`),
+/// proves that nothing ran. Any other error may come after
 /// the request was sent (reply timeout, a closed connection, a failed write
 /// behind the accepted request), when the command may have run.
 fn start_failed(err: &SshError, path: &str, stop_requested: bool) -> ServerRun {
@@ -175,8 +177,9 @@ fn start_failed(err: &SshError, path: &str, stop_requested: bool) -> ServerRun {
     }
 }
 
-/// Sorts a finished, unsuccessful command. Without the `started` marker on
-/// stdout the shell under sudo never ran: sudo refused (not allowed, a
+/// Sorts a finished, unsuccessful command. With an exit status and complete
+/// output but without the `started` marker on stdout the shell under sudo
+/// never ran: sudo refused (not allowed, a
 /// password it did not get) and nothing changed. With it, exits 70 and 71
 /// come from the probe and the root check before the tool ran; anything else
 /// may have come from the tool itself. Only the first two let the checked
@@ -187,7 +190,13 @@ fn classify_failure(
     started: &str,
     path: &str,
 ) -> ServerRun {
-    if !String::from_utf8_lossy(&output.stdout).contains(started) {
+    // A missing marker proves a sudo refusal only for a complete result: with
+    // no exit status (the session ended) or cut-off output the shell may have
+    // run and its marker been lost.
+    if output.exit_code.is_some()
+        && !output.truncated
+        && !String::from_utf8_lossy(&output.stdout).contains(started)
+    {
         tracing::warn!(
             exit_code = ?output.exit_code,
             path,

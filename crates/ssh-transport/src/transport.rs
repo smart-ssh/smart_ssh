@@ -184,6 +184,23 @@ fn exec_refused_error() -> SshError {
     )
 }
 
+/// An error from opening the channel or queueing the exec request. A refused
+/// channel open (e.g. `MaxSessions`) and a request that could not be handed to
+/// the session task prove that no command ran, so they end as
+/// `ExecUnavailable` like a refused request; callers may continue with other
+/// means. Every other error keeps its usual mapping.
+fn map_not_started_error(e: russh::Error) -> SshError {
+    match e {
+        russh::Error::ChannelOpenFailure(_) | russh::Error::SendError => {
+            SshError::ExecUnavailable(
+                "Der Kanal für den Befehl konnte nicht geöffnet werden (The channel for the command could not be opened)"
+                    .to_string(),
+            )
+        }
+        other => map_session_russh_error(other),
+    }
+}
+
 /// Issue #328: an exec channel that outlives the transport lock.
 struct RunningRusshExec {
     channel: ReplayChannel,
@@ -472,11 +489,11 @@ impl RusshTransport {
             .handle
             .channel_open_session()
             .await
-            .map_err(map_session_russh_error)?;
+            .map_err(map_not_started_error)?;
         channel
             .exec(true, command)
             .await
-            .map_err(map_session_russh_error)?;
+            .map_err(map_not_started_error)?;
         let mut early = EarlyOutput::new();
         let reply =
             wait_for_request_reply(&mut channel, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
@@ -754,5 +771,22 @@ mod request_reply_tests {
             SshError::ShellUnavailable("x".into()).code(),
             "SSH_SHELL_UNAVAILABLE"
         );
+    }
+
+    #[test]
+    fn test_a_channel_that_was_never_opened_or_a_request_never_sent_is_exec_unavailable() {
+        for e in [
+            russh::Error::ChannelOpenFailure(russh::ChannelOpenFailure::ResourceShortage),
+            russh::Error::SendError,
+        ] {
+            assert!(matches!(
+                map_not_started_error(e),
+                SshError::ExecUnavailable(_)
+            ));
+        }
+        assert!(!matches!(
+            map_not_started_error(russh::Error::Disconnect),
+            SshError::ExecUnavailable(_)
+        ));
     }
 }
