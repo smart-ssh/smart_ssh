@@ -110,7 +110,7 @@ const DEFINITION_WORDS: &[&str] = &["function", "coproc"];
 /// ordinary command name and the next word as its argument. The list driver
 /// follows neither reading, so both the top level and a nested list refuse them
 /// at command start, after a leading redirection and after `time`, until the
-/// parser (#1987) reads them.
+/// parser reads them (ADR 0181; this list driver serves the tokenizer alone).
 const PRECOMMAND_WORDS: &[&str] = &["nocorrect", "noglob", "builtin", "command", "exec", "-"];
 
 struct State {
@@ -256,8 +256,8 @@ impl State {
     /// refused, whatever it spells, because the shells read the joined text;
     /// so is an assignment word at a command start or after `time` (DIALECT:
     /// zsh reads a precommand modifier after an assignment prefix as a command
-    /// word, the other shells as an argument), until the parser (#1987) reads
-    /// assignment prefixes.
+    /// word, the other shells as an argument), until the parser reads
+    /// assignment prefixes (ADR 0181).
     fn refuses_unreadable_token(&self, token: &Token, input: &str) -> bool {
         match &token.kind {
             TokenKind::Newline | TokenKind::Comment => false,
@@ -576,7 +576,7 @@ impl Lexer<'_> {
                 // the shells read differently, and unmatched closers,
                 // `case`-head operators and leading-redirection forms that are
                 // out of place or read differently (ADR 0179); the parser
-                // (#1987) reads these.
+                // reads these (ADR 0181).
                 tokens.push(Token {
                     kind: TokenKind::Error(LexError::AmbiguousConstruct),
                     span: Span::new(token.span.start, self.input.len()),

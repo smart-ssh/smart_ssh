@@ -28,8 +28,8 @@
 //!
 //! Nested substitutions are tokenized in the same pass: a word part holds the
 //! tokens inside `$(…)`, `<(…)` and `` `…` ``; a small list driver
-//! ([`list`]) tracks command position; compound commands in nested lists are
-//! refused (ADR 0179).
+//! ([`list`]) tracks command position; when the tokenizer runs alone, compound commands
+//! in nested lists are refused (ADR 0179). The parser reads them (ADR 0181).
 //!
 //! Where the shell dialects diverge the code says `DIALECT` (sub-issue #1988);
 //! the list is not complete (see `dialect.rs`).

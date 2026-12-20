@@ -27,9 +27,10 @@ pub use parser::parse_counting;
 pub use parser::{parse, ParseOptions, DEFAULT_MAX_DEPTH};
 pub use span::Span;
 
-/// Entry point of the fuzz target: tokenizes the input if it is text.
+/// Entry point of the fuzz target: tokenizes and parses the input if it is text.
 pub fn fuzz_entry(input: &[u8]) {
     if let Ok(text) = std::str::from_utf8(input) {
         let _ = Lexer::tokenize(text, DialectSet::BASH);
+        let _ = parse(text, &ParseOptions::default());
     }
 }
