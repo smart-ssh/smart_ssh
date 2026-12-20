@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Når det er slået fra, tilbyder filbrowseren ikke forhøjede rettigheder for denne server.",
     "fileTransferOnlyLabel": "Kun filoverførsel (ingen terminal)",
     "fileTransferOnlyHint": "Springer terminalen og kommandokontrollerne over. Til servere, der kun tillader SFTP.",
+    "elevationUnavailableFileTransferOnly": "Ikke tilgængelig: med „Kun filoverførsel“ tilbyder en session aldrig forhøjede rettigheder.",
     "startDirectoryLabel": "Startmappe (terminal og filbrowser)",
     "startDirectoryPlaceholder": "Hjemmemappe",
     "startDirectoryHint": "Absolut sti (/…) eller en sti, der starter med ~/. Terminalen skifter dertil med et synligt cd, filbrowseren åbner dér. AI-kommandoer kører altid i hjemmemappen. Tom = hjemmemappe.",

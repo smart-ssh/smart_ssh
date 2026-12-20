@@ -315,6 +315,7 @@
     "elevationAllowedHint": "オフの場合、このサーバーではファイルブラウザーが昇格した権限を提供しません。",
     "fileTransferOnlyLabel": "ファイル転送のみ(ターミナルなし)",
     "fileTransferOnlyHint": "ターミナルとコマンドの確認を省略します。SFTP のみを許可するサーバー向けです。",
+    "elevationUnavailableFileTransferOnly": "利用できません: 「ファイル転送のみ」がオンの間、セッションで昇格権限は提供されません。",
     "startDirectoryLabel": "開始ディレクトリ（ターミナルとファイルブラウザー）",
     "startDirectoryPlaceholder": "ホームディレクトリ",
     "startDirectoryHint": "絶対パス（/…）または ~/ で始まるパス。ターミナルでは表示される cd で移動し、ファイルブラウザーではそこを開きます。AIのコマンドは常にホームディレクトリで実行されます。空欄 = ホームディレクトリ。",

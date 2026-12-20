@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Gdy wyłączone, przeglądarka plików nie oferuje podwyższonych uprawnień dla tego serwera.",
     "fileTransferOnlyLabel": "Tylko transfer plików (bez terminala)",
     "fileTransferOnlyHint": "Pomija terminal i sprawdzanie poleceń. Dla serwerów, które zezwalają tylko na SFTP.",
+    "elevationUnavailableFileTransferOnly": "Niedostępne: przy „Tylko transfer plików” sesja nigdy nie oferuje podwyższonych uprawnień.",
     "startDirectoryLabel": "Katalog startowy (terminal i przeglądarka plików)",
     "startDirectoryPlaceholder": "Katalog domowy",
     "startDirectoryHint": "Ścieżka bezwzględna (/…) lub ścieżka zaczynająca się od ~/. Terminal przechodzi tam widocznym poleceniem cd, przeglądarka plików otwiera się tam. Polecenia AI zawsze działają w katalogu domowym. Puste = katalog domowy.",

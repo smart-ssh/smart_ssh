@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Khi tắt, trình duyệt tệp không cung cấp quyền nâng cao cho máy chủ này.",
     "fileTransferOnlyLabel": "Chỉ truyền tệp (không có terminal)",
     "fileTransferOnlyHint": "Bỏ qua terminal và việc kiểm tra lệnh. Dành cho máy chủ chỉ cho phép SFTP.",
+    "elevationUnavailableFileTransferOnly": "Không khả dụng: khi bật “Chỉ truyền tệp”, phiên không bao giờ đề xuất quyền nâng cao.",
     "startDirectoryLabel": "Thư mục khởi đầu (terminal và trình duyệt tệp)",
     "startDirectoryPlaceholder": "Thư mục home",
     "startDirectoryHint": "Đường dẫn tuyệt đối (/…) hoặc đường dẫn bắt đầu bằng ~/. Terminal chuyển đến đó bằng một lệnh cd hiển thị rõ, trình duyệt tệp mở tại đó. Lệnh của AI luôn chạy trong thư mục home. Để trống = thư mục home.",
