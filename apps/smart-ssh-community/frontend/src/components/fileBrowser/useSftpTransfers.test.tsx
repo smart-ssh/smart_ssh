@@ -60,13 +60,15 @@ function setup(channelUser: string | null = null) {
   return renderHook(() => useTransfers(channelUser), { wrapper });
 }
 
+const stablePathRef = { current: "/home/u" };
+
 function useTransfers(channelUser: string | null) {
   return useSftpTransfers("s1", {
     isVisible: false,
     panelRef: { current: null },
     channelUser,
     path: "/home/u",
-    pathRef: { current: "/home/u" },
+    pathRef: stablePathRef,
     load,
     entries: [],
     notifyOk,
@@ -155,6 +157,17 @@ describe("useSftpTransfers", () => {
     start("s1", "a");
     act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "failed", error, errorCode: null }, entriesDone: null }));
     expect(result.current.transfers[0].error).toBe(testI18n.t("fileBrowser.transferFailed"));
+  });
+
+  it("keeps the event listeners across a language change (Issue #621)", async () => {
+    setup();
+    await waitFor(() => expect(onSftpTransferFinished).toHaveBeenCalledTimes(1));
+    await act(() => testI18n.changeLanguage("en"));
+    await act(() => testI18n.changeLanguage("de"));
+    expect(onSftpTransferStarted).toHaveBeenCalledTimes(1);
+    expect(onSftpTransferProgress).toHaveBeenCalledTimes(1);
+    expect(onSftpTransferFinished).toHaveBeenCalledTimes(1);
+    expect(unlisten).not.toHaveBeenCalled();
   });
 
   it("keeps the incomplete remote path of a cancelled transfer", () => {
