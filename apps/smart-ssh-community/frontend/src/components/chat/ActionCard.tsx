@@ -77,7 +77,7 @@ export function ActionCard({
             <span className="text-label text-fg">{label}</span>
             {path !== undefined && (
               // The path in its own element: letter case and spaces stay as
-              // they are, hidden characters show as escapes, and an
+              // they are, hidden characters show as escapes, and a
               // right-to-left path cannot reorder the text around it.
               <bdi
                 dir="ltr"

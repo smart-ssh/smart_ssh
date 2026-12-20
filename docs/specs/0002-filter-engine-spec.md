@@ -177,7 +177,7 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    dieser Escapes mehr im Feld stehen. Bleibt das Feld unverändert, läuft das Original; ein
    bearbeitetes Kommando wird so gesendet, wie es im Feld steht.
    Den Pfad einer Lese- oder Schreibaktion für eine entfernte Datei zeigt die
-   Bestätigungskarte genauso mit sichtbaren Escapes, in einem eigenen Element
+   Bestätigungskarte genauso mit sichtbaren Escapes, getrennt vom Titel in Normalschreibung
    (Groß-/Kleinschreibung und Leerzeichen bleiben erhalten, Schreibrichtung
    links nach rechts); ausgeführt wird der ursprüngliche Pfad.
 5. Command-Substitution (`$(...)`, Backticks, `<(...)`/`>(...)` und die

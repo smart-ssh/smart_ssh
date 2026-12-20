@@ -1,6 +1,6 @@
 // Issue #1974: the path of a file action sits in its own element — escapes,
 // letter case and left-to-right isolation — not in the upper-cased label.
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
 import { testI18n } from "../../testI18n";
@@ -10,7 +10,7 @@ import { ActionCard } from "./ActionCard";
 
 vi.mock("../../api/api", async () => (await import("../../test/apiMock")).createApiMock({}));
 
-function renderCard(action: AiAction) {
+function renderCard(action: AiAction, onRespond = vi.fn()) {
   const item: Extract<ChatItem, { type: "action" }> = {
     type: "action",
     id: "item-1",
@@ -30,7 +30,7 @@ function renderCard(action: AiAction) {
   };
   return render(
     <I18nextProvider i18n={testI18n}>
-      <ActionCard item={item} onRespond={vi.fn()} serverId="srv-1" sessionId="session-1" />
+      <ActionCard item={item} onRespond={onRespond} serverId="srv-1" sessionId="session-1" />
     </I18nextProvider>,
   );
 }
@@ -49,6 +49,14 @@ describe("ActionCard file path (issue #1974)", () => {
   it("shows a write path the same way", () => {
     renderCard({ WriteRemoteFile: { path: "/a​B", content: "x" } });
     expect(screen.getByTestId("action-path").textContent).toBe("/a\\u200bB");
+  });
+
+  it("sends approval for the card's original action, not the escaped path", () => {
+    const onRespond = vi.fn();
+    renderCard({ WriteRemoteFile: { path: "/tmp/a\rb", content: "x" } }, onRespond);
+    fireEvent.click(screen.getByRole("button", { name: /execute|ausführen/i }));
+    expect(onRespond).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(onRespond.mock.calls[0])).not.toContain("\\r");
   });
 
   it("has no path element for a command", () => {
