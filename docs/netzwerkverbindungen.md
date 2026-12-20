@@ -76,8 +76,12 @@ Rechner.
   `reqwest` und `axum`/`mcp-server` → `hyper`/`hyper-util` (Server des
   lokalen MCP-Listeners, nur `127.0.0.1`).
 - `crates/mcp-server` nutzt `reqwest` nur in seinen Tests.
+- `crates/mcp-server` nutzt hyper nur als Server: Ein Test scannt seine
+  Quellen und schlägt bei `hyper::client`/`hyper_util::client`, bei
+  Umbenennungen oder Globs der hyper-Crates sowie bei `include!` und
+  `#[path]` fehl.
 
-Beide Tests stehen in `apps/smart-ssh-community/tests/network_boundary.rs`.
+Diese Tests stehen in `apps/smart-ssh-community/tests/network_boundary.rs`.
 Wer eine neue Verbindung einführt, trägt sie zuerst hier ein und erweitert
 dann die Erlaubnisliste im Test.
 

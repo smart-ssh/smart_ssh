@@ -18,8 +18,10 @@
 //!    Dev-Abhängigkeiten) für die Plattform, auf der der Test läuft. CI
 //!    deckt damit Linux, Windows und macOS ab.
 //!
-//! 3. Die Crate `mcp-server` nutzt hyper nur als Server: Ihre Quellen
-//!    verweisen nicht auf `hyper::client` oder `hyper_util::client`.
+//! 3. Die Crate `mcp-server` nutzt hyper nur als Server: Ein Token-Scan ihrer
+//!    Quellen findet weder `hyper::client` noch `hyper_util::client` und
+//!    weist Umbenennungen, Globs, `include!` und `#[path]` ab, die das
+//!    verdecken könnten.
 //!
 //! Wer eine dieser Listen erweitert, trägt die neue Verbindung zuerst in
 //! `docs/netzwerkverbindungen.md` ein.
@@ -478,73 +480,197 @@ fn http_client_edges_catch_direct_and_transitive_additions() {
 // hyper in mcp-server nur als Server
 // ---------------------------------------------------------------------------
 
-/// Client modules of hyper and hyper-util that `mcp-server` must not use.
-/// A source scan rather than a feature check: Cargo unifies features across
-/// the workspace, so the client parts are compiled for `mcp-server` too.
-const HYPER_CLIENT_PATHS: &[&str] = &["hyper::client", "hyper_util::client"];
+/// The hyper crates whose client parts `mcp-server` must not use. A source
+/// scan rather than a feature check: Cargo unifies features across the
+/// workspace, so the client parts are compiled for `mcp-server` too.
+const HYPER_CRATES: &[&str] = &["hyper", "hyper_util"];
 
-/// References to hyper's client parts in `source`: full paths, grouped
-/// imports (`use hyper_util::{client::legacy::Client, ..}`) and, since
-/// whitespace is ignored, paths split over several lines. Line comments are
-/// skipped.
-fn hyper_client_references(source: &str) -> Vec<String> {
-    let code: String = source
-        .lines()
-        .map(|l| l.split("//").next().unwrap_or(""))
-        .collect::<Vec<_>>()
-        .join("\n");
-    // Drop whitespace next to path and group punctuation, keep it between
-    // words so `use hyper` stays two tokens.
-    let words = code.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut compact = String::new();
-    for (i, c) in words.char_indices() {
-        let punct = |c: char| matches!(c, ':' | '{' | '}' | ',');
-        if c == ' '
-            && (words[..i].chars().next_back().is_some_and(punct)
-                || words[i + 1..].chars().next().is_some_and(punct))
-        {
-            continue;
-        }
-        compact.push(c);
-    }
-    let mut found = Vec::new();
-    for path in HYPER_CLIENT_PATHS {
-        if compact.contains(path) {
-            found.push((*path).to_owned());
-        }
-        // `hyper::{client::..}` / `hyper::{a, client}`: look at every
-        // top-level item of the brace group after the crate name.
-        let krate = path.split("::").next().unwrap_or(path);
-        let group_start = format!("{krate}::{{");
-        let mut rest = compact.as_str();
-        while let Some(i) = rest.find(&group_start) {
-            // Only whole crate names: `my_hyper::{` is not hyper.
-            let boundary_ok = rest[..i]
-                .chars()
-                .next_back()
-                .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
-            rest = &rest[i + group_start.len()..];
-            if !boundary_ok {
+/// Splits Rust source into tokens: comments (nested block comments too) are
+/// dropped, string, byte-string, raw-string and char literals become `"`,
+/// raw identifiers (`r#client`) lose their prefix, `::` is one token and
+/// lifetimes keep only their name.
+fn rust_tokens(source: &str) -> Vec<String> {
+    let c: Vec<char> = source.chars().collect();
+    let ident_start = |ch: char| ch.is_alphabetic() || ch == '_';
+    let ident_char = |ch: char| ch.is_alphanumeric() || ch == '_';
+    let mut out = Vec::new();
+    let mut i = 0;
+    // Skips a quoted literal whose opening quote is at `i`; returns the
+    // index after the closing quote. `hashes` > 0 means a raw string.
+    let skip_quoted = |mut i: usize, hashes: usize| -> usize {
+        i += 1;
+        while i < c.len() {
+            if hashes == 0 && c[i] == '\\' {
+                i += 2;
                 continue;
             }
-            let mut depth = 1;
-            let mut item_start = true;
-            for (j, c) in rest.char_indices() {
-                match c {
-                    '{' => depth += 1,
-                    '}' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
-                if depth == 1 && item_start && rest[j..].starts_with("client") {
-                    found.push(format!("{krate}::{{client"));
-                }
-                item_start = depth == 1 && c == ',';
+            if c[i] == '"' && (0..hashes).all(|k| c.get(i + 1 + k) == Some(&'#')) {
+                return i + 1 + hashes;
             }
+            i += 1;
+        }
+        c.len()
+    };
+    while i < c.len() {
+        let ch = c[i];
+        if ch.is_whitespace() {
+            i += 1;
+        } else if ch == '/' && c.get(i + 1) == Some(&'/') {
+            while i < c.len() && c[i] != '\n' {
+                i += 1;
+            }
+        } else if ch == '/' && c.get(i + 1) == Some(&'*') {
+            let mut depth = 1;
+            i += 2;
+            while i < c.len() && depth > 0 {
+                if c[i] == '/' && c.get(i + 1) == Some(&'*') {
+                    depth += 1;
+                    i += 2;
+                } else if c[i] == '*' && c.get(i + 1) == Some(&'/') {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+        } else if ch == '"' {
+            i = skip_quoted(i, 0);
+            out.push("\"".to_owned());
+        } else if ch == '\'' {
+            // Char literal (`'a'`, `'\n'`) or lifetime (`'a`).
+            if c.get(i + 1) == Some(&'\\') {
+                i += 2;
+                while i < c.len() && c[i] != '\'' {
+                    i += 1;
+                }
+                i += 1;
+                out.push("\"".to_owned());
+            } else if c.get(i + 2) == Some(&'\'') {
+                i += 3;
+                out.push("\"".to_owned());
+            } else {
+                i += 1;
+            }
+        } else if ident_start(ch) {
+            let start = i;
+            while i < c.len() && ident_char(c[i]) {
+                i += 1;
+            }
+            let word: String = c[start..i].iter().collect();
+            let hashes = c[i..].iter().take_while(|&&h| h == '#').count();
+            let raw_prefix = matches!(word.as_str(), "r" | "br" | "cr");
+            if raw_prefix && c.get(i + hashes) == Some(&'"') {
+                i = skip_quoted(i + hashes, hashes);
+                out.push("\"".to_owned());
+            } else if matches!(word.as_str(), "b" | "c") && c.get(i) == Some(&'"') {
+                i = skip_quoted(i, 0);
+                out.push("\"".to_owned());
+            } else if word == "b" && c.get(i) == Some(&'\'') {
+                i += 1;
+                while i < c.len() && c[i] != '\'' {
+                    i += if c[i] == '\\' { 2 } else { 1 };
+                }
+                i += 1;
+                out.push("\"".to_owned());
+            } else if word == "r" && hashes == 1 && c.get(i + 1).is_some_and(|&n| ident_start(n)) {
+                // Raw identifier: `r#client` is the identifier `client`.
+                i += 1;
+                let s = i;
+                while i < c.len() && ident_char(c[i]) {
+                    i += 1;
+                }
+                out.push(c[s..i].iter().collect());
+            } else {
+                out.push(word);
+            }
+        } else if ch.is_alphanumeric() {
+            // Number literal (`0x1f`, `1_000u8`): not an identifier.
+            while i < c.len() && ident_char(c[i]) {
+                i += 1;
+            }
+            out.push("0".to_owned());
+        } else if ch == ':' && c.get(i + 1) == Some(&':') {
+            out.push("::".to_owned());
+            i += 2;
+        } else {
+            out.push(ch.to_string());
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Ways `source` could reach hyper's client parts, or hide that it does.
+/// The scan works on tokens, so comments, whitespace, line breaks, raw
+/// identifiers and string contents do not matter. Every use of a hyper
+/// crate root must be a path `hyper::<module>` or a group
+/// `hyper::{<module>, ..}` whose modules are not `client`. Anything that
+/// could hide a client use is rejected too: a rename (`use hyper as h`,
+/// `extern crate hyper as h`), a glob (`hyper::*`), `self` in a root group,
+/// and `include!` or `#[path]`, which pull in files the scan does not see.
+fn hyper_client_references(source: &str) -> Vec<String> {
+    let t = rust_tokens(source);
+    let mut found = Vec::new();
+    for (i, tok) in t.iter().enumerate() {
+        if matches!(tok.as_str(), "include" | "include_str" | "include_bytes")
+            && t.get(i + 1).is_some_and(|n| n == "!")
+        {
+            found.push(format!("{tok}!"));
+        }
+        if tok == "path" && i >= 2 && t[i - 1] == "[" && t[i - 2] == "#" {
+            found.push("#[path]".to_owned());
+        }
+        if !HYPER_CRATES.contains(&tok.as_str()) {
+            continue;
+        }
+        // `my_hyper` is a different token. `x::hyper` and `x.hyper` are not
+        // the crate root; `::hyper`, `{hyper::..}` and a bare `hyper` are.
+        let nested = i >= 2
+            && t[i - 1] == "::"
+            && t[i - 2]
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_alphanumeric() || ch == '_');
+        if nested || (i > 0 && t[i - 1] == ".") {
+            continue;
+        }
+        match (t.get(i + 1).map(String::as_str), t.get(i + 2)) {
+            (Some("::"), Some(next)) if next == "client" => found.push(format!("{tok}::client")),
+            (Some("::"), Some(next)) if next == "*" || next == "self" => {
+                found.push(format!("{tok}::{next}"));
+            }
+            (Some("::"), Some(next)) if next == "{" => {
+                // Top-level items of the group: after `{` and after each
+                // `,` at depth 1.
+                let mut depth = 1;
+                let mut item_start = true;
+                for item in &t[i + 3..] {
+                    match item.as_str() {
+                        "{" if item_start && depth == 1 => {
+                            found.push(format!("{tok}::{{{{"));
+                            depth += 1;
+                        }
+                        "{" => depth += 1,
+                        "}" => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    if depth == 1 && item_start && matches!(item.as_str(), "client" | "self" | "*")
+                    {
+                        found.push(format!("{tok}::{{{item}"));
+                    }
+                    item_start = depth == 1 && item == ",";
+                }
+            }
+            (Some("::"), Some(_)) => {}
+            (Some("::"), None) => {}
+            // A bare crate name without a path below it: `use hyper as h;`,
+            // `use hyper;`, `extern crate hyper as h;`.
+            _ => found.push(format!("{tok} without module path")),
         }
     }
     found.sort();
@@ -571,6 +697,12 @@ fn mcp_server_uses_hyper_only_as_server() {
     let mut files = Vec::new();
     rust_files(&src, &mut files);
     assert!(!files.is_empty(), "keine Quellen unter {}", src.display());
+    // A build script is compiled into the build, not the crate, but can
+    // still make requests.
+    let build_rs = workspace_root().join("crates/mcp-server/build.rs");
+    if build_rs.exists() {
+        files.push(build_rs);
+    }
     let mut offenders = Vec::new();
     for file in files {
         let text = std::fs::read_to_string(&file)
@@ -591,8 +723,12 @@ fn mcp_server_uses_hyper_only_as_server() {
 fn hyper_client_scan_catches_planted_references() {
     let server_only = "use hyper::server::conn::http1::Builder;\n\
         use hyper_util::{rt::{TokioIo, TokioTimer}, service::TowerToHyperService};\n\
-        // hyper::client is only mentioned in a comment\n";
-    assert!(hyper_client_references(server_only).is_empty());
+        // hyper::client is only mentioned in a comment\n\
+        /* use hyper::client::conn; */\n\
+        let s = \"hyper::client\"; let r = r#\"hyper_util::client\"#;\n\
+        use my_hyper::client; use x::hyper::client; let c = obj.hyper;\n\
+        use hyper_util::{rt::{TokioIo}, service::{x, client}};\n";
+    assert_eq!(hyper_client_references(server_only), Vec::<String>::new());
 
     for planted in [
         "let c = hyper::client::conn::http1::handshake(io);",
@@ -601,14 +737,32 @@ fn hyper_client_scan_catches_planted_references() {
         "use hyper::{client::conn, server};",
         "use hyper_util::{\n    rt::TokioIo,\n    client::legacy::connect::HttpConnector,\n};",
         "use hyper_util::\n    client::legacy::Client;",
-        "use hyper_util::{rt::{TokioIo}, service::{x, client}};",
+        // `//` inside a string literal does not start a comment.
+        "let u = \"http://x\"; use hyper_util::client::legacy::Client;",
+        "let u = '\"'; let v = \"//\"; hyper::client::conn::http1::handshake(io);",
+        // Block comments are whitespace, also inside the path.
+        "use hyper::/* x */client::conn;",
+        "use hyper_util::{rt::TokioIo, /* x */ client::legacy::Client};",
+        "/* /* nested */ */ use hyper::client::conn;",
+        // Raw identifiers.
+        "use hyper::r#client::conn;",
+        "use hyper_util::{r#client::legacy::Client};",
+        "use r#hyper::client::conn;",
+        // Renames, globs, `self` and nested groups hide the client use.
+        "use hyper as h; h::client::conn::http1::handshake(io);",
+        "extern crate hyper_util as hu;",
+        "use hyper_util::*;",
+        "use hyper::{self as h};",
+        "use hyper::{{client}};",
+        "use {hyper_util as hu};",
+        // Files the scan does not read.
+        "include!(\"other.rs\");",
+        "#[path = \"x.rs\"]\nmod x;",
+        "mod x { include!(concat!(env!(\"OUT_DIR\"), \"/x.rs\")); }",
     ] {
-        let hits = hyper_client_references(planted);
-        // The nested `service::{x, client}` item is not a client module.
-        if planted.contains("service::{x, client}") {
-            assert!(hits.is_empty(), "false positive: {planted}");
-        } else {
-            assert!(!hits.is_empty(), "not caught: {planted}");
-        }
+        assert!(
+            !hyper_client_references(planted).is_empty(),
+            "not caught: {planted}"
+        );
     }
 }
