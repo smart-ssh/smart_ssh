@@ -666,18 +666,14 @@ pub async fn sftp_elevation_enable(
     confirmed_unsafe_sftp_server_auth: Option<String>,
 ) -> CommandResult<app_logic::dto::ElevationResultDto> {
     let session = app_logic::session::require_session(&state.sessions, session_id)?;
-    if let Some(refusal) = enable_refusal(&session, target_user.as_deref()) {
-        return Ok(refusal);
-    }
-    let server = state.profile_store.get_server(&session.server_id).await?;
-    crate::elevated_sftp::enable_for_server(
+    enable_elevation(
         &ElevationContext {
             sessions: &state.sessions,
             registry: elevated.inner(),
             session_id,
             session: &session,
         },
-        &server,
+        state.profile_store.as_ref(),
         target_user.as_deref(),
         confirm_stop.unwrap_or(false),
         // Both halves are needed; one alone is no consent.
@@ -685,6 +681,29 @@ pub async fn sftp_elevation_enable(
             .as_deref()
             .zip(confirmed_unsafe_sftp_server_auth.as_deref())
             .map(|(path, sudo_auth)| crate::elevated_sftp::UnsafeConsent { path, sudo_auth }),
+    )
+    .await
+}
+
+/// [`sftp_elevation_enable`] without the Tauri state. A session that cannot
+/// elevate is refused before the profile is read or a channel is opened.
+async fn enable_elevation(
+    ctx: &ElevationContext<'_>,
+    profiles: &dyn ssh_manager_core::profiles::ProfileStore,
+    target_user: Option<&str>,
+    confirm_stop: bool,
+    consent: Option<crate::elevated_sftp::UnsafeConsent<'_>>,
+) -> CommandResult<app_logic::dto::ElevationResultDto> {
+    if let Some(refusal) = enable_refusal(ctx.session, target_user) {
+        return Ok(refusal);
+    }
+    let server = profiles.get_server(&ctx.session.server_id).await?;
+    crate::elevated_sftp::enable_for_server(
+        ctx,
+        &server,
+        target_user,
+        confirm_stop,
+        consent,
         &BrowserAccess(()),
     )
     .await

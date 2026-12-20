@@ -820,27 +820,67 @@ async fn test_elevation_is_not_allowed_without_exec() {
     assert!(!elevation_allowed(&session, &store).await.unwrap());
 }
 
-/// Issue #1862: `sftp_elevation_enable` answers `Unsupported` (not an `Err`)
-/// for a session without command execution, before any profile read.
-#[test]
-fn test_enable_is_refused_without_exec() {
+/// Issue #1862: the enable command answers `Unsupported` (not an `Err`) for a
+/// session without command execution and for the local pseudo-server, reads
+/// no profile (the store is empty, so a read would be an `Err`) and opens no
+/// channel.
+#[tokio::test]
+async fn test_enable_is_refused_without_exec() {
     use app_logic::dto::ElevationFailureKind;
     use app_logic::session::SessionCapabilities;
+    use app_logic::test_support::InMemoryProfileStore;
+    let store = InMemoryProfileStore::new();
     let server = ssh_manager_core::testing::ServerBuilder::new().build();
-    let session = app_logic::test_support::session_with_transport_and_server_id(
+    let remote = app_logic::test_support::session_with_transport_and_server_id(
         Box::new(NoTransport),
         server.id,
     );
-    assert!(enable_refusal(&session, None).is_none());
-    session.set_capabilities_for_tests(SessionCapabilities {
+    remote.set_capabilities_for_tests(SessionCapabilities {
         exec: false,
         ..SessionCapabilities::ASSUMED
     });
-    let refusal = enable_refusal(&session, Some("deploy")).expect("refused");
-    assert!(!refusal.active);
-    assert_eq!(refusal.target_user, "deploy");
-    assert!(matches!(
-        refusal.failure.map(|f| f.kind),
-        Some(ElevationFailureKind::Unsupported)
-    ));
+    let local = app_logic::test_support::session_with_transport_and_server_id(
+        Box::new(NoTransport),
+        app_logic::dto::LOCAL_SERVER_ID,
+    );
+    for (session, user) in
+        [(remote, "deploy"), (local, "root")].map(|(s, u)| (std::sync::Arc::new(s), u))
+    {
+        let sessions = app_logic::session::SessionManager::new();
+        let session_id = SessionId::new_v4();
+        sessions.insert(session_id, session.clone());
+        let registry = ElevatedSftpRegistry::default();
+        let ctx = ElevationContext {
+            sessions: &sessions,
+            registry: &registry,
+            session_id,
+            session: &session,
+        };
+        let result = enable_elevation(&ctx, &store, Some(user), false, None)
+            .await
+            .expect("Unsupported answer, not an Err (no profile read)");
+        assert!(!result.active);
+        assert_eq!(result.target_user, user);
+        assert!(matches!(
+            result.failure.map(|f| f.kind),
+            Some(ElevationFailureKind::Unsupported)
+        ));
+        assert!(registry.slot(session_id, &BrowserAccess(())).is_none());
+    }
+    // Counter-case: an exec-capable remote session does reach the profile.
+    let ok = app_logic::test_support::session_with_transport_and_server_id(
+        Box::new(NoTransport),
+        server.id,
+    );
+    let sessions = app_logic::session::SessionManager::new();
+    let registry = ElevatedSftpRegistry::default();
+    let ctx = ElevationContext {
+        sessions: &sessions,
+        registry: &registry,
+        session_id: SessionId::new_v4(),
+        session: &ok,
+    };
+    assert!(enable_elevation(&ctx, &store, None, false, None)
+        .await
+        .is_err());
 }
