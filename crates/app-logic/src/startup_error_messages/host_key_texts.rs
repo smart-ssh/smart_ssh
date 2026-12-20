@@ -30,8 +30,9 @@ pub fn legacy_host_key_file_failure_text(path: &Path, language: Language) -> Dia
 /// Issue #1719 (Spec 0101, A12.1): the trusted host keys live in the encrypted
 /// database and reading or writing them failed. Unlike
 /// [`legacy_host_key_file_failure_text`] there is no file to check or delete, so
-/// the text names neither a file nor suggests deleting anything: the
-/// fingerprints are still in the database and are not lost.
+/// the text names neither a file nor suggests deleting anything. It is also
+/// shown when completing the host keys of an imported backup fails (Spec 0109,
+/// I5), so it names reading or saving, not only reading.
 pub fn host_key_database_failure_text(db_path: &Path, language: Language) -> DialogText {
     let path = sanitize_path_for_display(db_path);
     let message = render(language, "host_key.database", &[("path", &path)]);
