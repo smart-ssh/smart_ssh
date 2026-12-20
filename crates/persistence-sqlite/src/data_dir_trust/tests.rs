@@ -857,6 +857,21 @@ mod unix {
             verdict(&huge),
             Err("has an ACL that cannot be read (ACL not allowed)")
         );
+        // Name length just above the cap is refused although all bytes are
+        // present; exactly at the cap it is accepted.
+        let long = "a".repeat(1025);
+        assert_eq!(
+            verdict(&nfs4_value(&[(0, 0x1, &long)])),
+            Err("has an ACL that cannot be read (ACL not allowed)")
+        );
+        assert!(verdict(&nfs4_value(&[(0, 0x1, &long[..1024])])).is_ok());
+        // Same for the entry count.
+        let many = vec![(0, 0x1, "a@b"); 1025];
+        assert_eq!(
+            verdict(&nfs4_value(&many)),
+            Err("has an ACL that cannot be read (ACL not allowed)")
+        );
+        assert!(verdict(&nfs4_value(&many[..1024])).is_ok());
         // Not UTF-8.
         let mut bad = nfs4_value(&[(0, 0x1, "abcd")]);
         bad[20] = 0xff;

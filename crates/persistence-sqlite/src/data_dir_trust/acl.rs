@@ -5,18 +5,18 @@
 //! group write access (`setfacl -m u:other:rwx`). The access ACL is read from
 //! the `system.posix_acl_access` extended attribute; any named user or group
 //! entry with effective write permission is refused (also one naming the
-//! current user or root: the entry is not judged by who it names). Only additional refusals: an
-//! object without that attribute, or on a filesystem without extended
-//! attributes, is judged by owner and mode alone, as before. Any other read
-//! failure, and an attribute that cannot be parsed, refuses (fail closed).
-//! Where the filesystem has no POSIX ACLs (`ENOTSUP`, e.g. NFS), the NFSv4 ACL in `system.nfs4_acl` is read instead
-//! (issue #1926): an ALLOW entry that grants write, append, delete-child,
-//! delete, write-ACL or write-owner to any principal but `OWNER@` is refused
-//! (`GROUP@` and `EVERYONE@` count as others). An object without that
-//! attribute is judged by owner and mode alone; any other read failure and a
-//! value that cannot be parsed refuses (fail closed).
-//! Not evaluated: default ACLs (they only shape future files), macOS extended
-//! ACLs. Sticky ancestors are skipped by the caller. See ADR 0169.
+//! current user or root: the entry is not judged by who it names). An object
+//! without that attribute, or on a filesystem without extended attributes, is
+//! judged by owner and mode alone, as before. Any other read failure, and an
+//! attribute that cannot be parsed, refuses (fail closed). Where the filesystem
+//! has no POSIX ACLs (`ENOTSUP`, e.g. NFS), the NFSv4 ACL in `system.nfs4_acl`
+//! is read instead (issue #1926): an ALLOW entry that grants write, append,
+//! delete-child, delete, write-ACL or write-owner to any principal but `OWNER@`
+//! is refused (`GROUP@` and `EVERYONE@` count as others). An object without
+//! that attribute is judged by owner and mode alone; any other read failure and
+//! a value that cannot be parsed refuses (fail closed). Not evaluated: default
+//! ACLs (they only shape future files), macOS extended ACLs. Sticky ancestors
+//! are skipped by the caller. See ADR 0169.
 
 #[cfg(target_os = "linux")]
 use std::path::Path;
