@@ -152,9 +152,8 @@ pub(super) async fn run_on_server(
 }
 
 /// The command could not be started. Only the server's explicit refusal of
-/// the exec request, or a channel that could not be opened or a request that
-/// could not be queued (the transport reports both as `ExecUnavailable`),
-/// proves that nothing ran. Any other error may come after
+/// the exec request, or a channel open the server refused (the transport
+/// reports both as `ExecUnavailable`), proves that nothing ran. Any other error may come after
 /// the request was sent (reply timeout, a closed connection, a failed write
 /// behind the accepted request), when the command may have run.
 fn start_failed(err: &SshError, path: &str, stop_requested: bool) -> ServerRun {
