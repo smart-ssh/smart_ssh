@@ -201,7 +201,7 @@ export function describeAction(
   t: TranslateFn,
   action: AiAction,
   targetName: string | null,
-): { label: string; command?: string } {
+): { label: string; command?: string; path?: string } {
   if ("SuggestCommand" in action) {
     return { label: t("actionCard.suggestCommand"), command: action.SuggestCommand.command };
   }
@@ -209,10 +209,10 @@ export function describeAction(
     return { label: t("actionCard.generateDocument", { title: action.GenerateDocument.title }) };
   }
   if ("ReadRemoteFile" in action) {
-    return { label: t("actionCard.readFile", { path: escapeHiddenChars(action.ReadRemoteFile.path) }) };
+    return { label: t("actionCard.readFile"), path: escapeHiddenChars(action.ReadRemoteFile.path) };
   }
   if ("WriteRemoteFile" in action) {
-    return { label: t("actionCard.writeFile", { path: escapeHiddenChars(action.WriteRemoteFile.path) }) };
+    return { label: t("actionCard.writeFile"), path: escapeHiddenChars(action.WriteRemoteFile.path) };
   }
   if ("AskUser" in action) {
     // Questions travel as their own event and never reach the action card.
