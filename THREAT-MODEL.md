@@ -882,7 +882,7 @@ Risks we know about and accept, with the reason.
   (`/usr/sbin:/usr/bin:/sbin:/bin`), so neither the caller's nor sudo's search
   path picks the binary; a BSD/macOS tool must also resolve into those
   directories. A numeric owner reaches GNU `chown` as `+N` and BSD/macOS
-  `chown` only after `id` showed no user of that name (a group part stays with
+  `chown` only when `id -u -- N` succeeds and prints exactly `N` (a group part stays with
   the per-step path), so a number is never read as a name. sudo's prompt
   counts only as the whole last line of stderr. A chmod with
   setuid, setgid or sticky bits and the fallback when the command is not
