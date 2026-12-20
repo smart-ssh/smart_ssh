@@ -861,7 +861,11 @@ Risks we know about and accept, with the reason.
   the operation ends with the tree-changed error; a server that does not
   answer the canonical-path request is asked for each folder from `/` down
   with `lstat`, which must be a folder and no link. A canonical path that
-  differs later in a walk is a change, not a reason to ask `lstat` again. A
+  differs later in a walk, or a canonical-path request that stops being
+  answered, is a change, not a reason to ask `lstat` below the root; if the
+  server never answered it, every check of the walk walks the `lstat` chain
+  from `/` again. A relative selected path is made absolute once by the
+  canonical path of `.` (without an answer: tree-changed). A
   chmod or chown on a single entry stops when the entry is a link now (the
   change would land on its target); a delete of a single entry only unlinks
   and follows nothing. The normal channel keeps its checks (the root's own
@@ -876,7 +880,7 @@ Risks we know about and accept, with the reason.
   probe finds tools that walk the tree by open folder handles: GNU
   coreutils (`rm`, `chown`, `chmod`) or BSD/macOS (`rm`, `chown`). BusyBox
   and unknown tools walk by path and would follow a replaced folder, so
-  there, and for a root that is a link or missing, a path that is not absolute, or a name that is not
+  there, and for a root that is a link or missing, a path that is not absolute (the checked steps pin it as above), or a name that is not
   valid UTF-8, the checked per-step path runs; a folder at or above the
   entered one that is replaced by a link (the physical path differs) ends
   the operation with the tree-changed error instead. Remaining window per

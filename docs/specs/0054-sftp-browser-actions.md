@@ -177,8 +177,14 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   Elternordner) muss der gewählte Pfad sein; antwortet der Server darauf
   nicht, muss jeder Ordner von `/` bis dorthin per `lstat` ein Ordner und
   kein Link sein. Sonst endet die Aktion ebenso, bevor etwas geändert wird;
-  ein kanonischer Pfad, der sich später in einem Lauf ändert, gilt als
-  Änderung und wird nicht erneut per `lstat` geprüft. Ebenso endet chmod und
+  ein kanonischer Pfad, der sich später in einem Lauf ändert oder auf den der
+  Server später nicht mehr antwortet, gilt als Änderung und wird nicht erneut
+  per `lstat` unterhalb der Wurzel geprüft; hat der Server von Anfang an nicht
+  geantwortet, geht jede Prüfung des Laufs die `lstat`-Kette erneut von `/` aus.
+  Ein relativer gewählter Pfad (Home-Ordner `.`, `./name`, `name`) wird einmal
+  anhand des kanonischen Pfads von `.` in einen absoluten umgesetzt, bevor
+  geprüft wird; antwortet der Server darauf nicht, endet die Aktion ebenfalls
+  mit `SSH_SFTP_TREE_CHANGED`. Ebenso endet chmod und
   chown auf einen einzelnen Eintrag, der inzwischen ein Link ist (die
   Änderung träfe das Ziel); Löschen eines einzelnen Eintrags entfernt nur
   diesen und folgt nichts. Im normalen Modus bleibt es bei den Prüfungen
@@ -218,8 +224,9 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   einen ersetzten Ordner darüber) ab, gleich auf welchem Dateisystem das Ziel
   liegt (dann ändert der Befehl nichts, und die Aktion endet mit
   `SSH_SFTP_TREE_CHANGED`, ohne Einzelschritte); ein gewählter Pfad, der nicht
-  absolut ist oder `..` enthält, wird nicht auf dem Server ausgeführt und
-  nimmt die Einzelschritte.
+  absolut ist, wird nicht auf dem Server ausgeführt und nimmt die
+  Einzelschritte; ein Pfad mit `..` wird auf dem Server geprüft, der
+  physische Pfad weicht ab, und die Aktion endet mit `SSH_SFTP_TREE_CHANGED`.
   Das **Restfenster** je Werkzeugfamilie: `rm` und `chown` (GNU, BSD/macOS)
   folgen keinem Link unterhalb der Wurzel; wird die Wurzel von `rm` zwischen
   Prüfung und Start ersetzt, entfernt es den Link selbst, nicht dessen Ziel,

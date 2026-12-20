@@ -59,8 +59,11 @@ pub trait DirLister: Send {
 /// elevated channel the folders above the root are pinned as well: the
 /// server's canonical path of the root must be the selected path itself, or
 /// every folder from `/` down to the root must be an `lstat`ed non-link
-/// folder, and a canonical answer that differs later is a change, not a
-/// reason to ask `lstat` again ([`InsideRoot::new`], [`pin_parent`]). Replacing
+/// folder (every check walks that chain again when no canonical root was
+/// known), and a canonical answer that differs or is missing later is a
+/// change, not a reason to ask `lstat` below the root only
+/// ([`InsideRoot::new`], [`pin_parent`]); a relative selected path is made
+/// absolute first ([`absolute_selected`]). Replacing
 /// the root or a parent after that needs write access above it. The normal
 /// channel keeps the canonical shortcut only for the equal path, so it never
 /// accepts what the `lstat` chain rejects.
@@ -153,16 +156,23 @@ impl InsideRoot {
             (Self::join(&self.root, parent_rel), parent_rel)
         };
         if let Some(canonical_root) = &self.canonical_root {
-            if let Ok(real) = sftp.real_path(&checked_path).await {
-                if normalized(&real) == normalized(&Self::join(canonical_root, checked_rel)) {
+            match sftp.real_path(&checked_path).await {
+                Ok(real)
+                    if normalized(&real)
+                        == normalized(&Self::join(canonical_root, checked_rel)) =>
+                {
                     return Ok(());
                 }
-                // Elevated: the root was pinned at the start, so another
-                // canonical path now is a replacement, not a spelling.
-                if self.elevated {
-                    return Err(Self::changed(path));
-                }
+                // Elevated: the root and the folders above it were pinned at
+                // the start by the canonical path, so another answer, or no
+                // answer any more, cannot be told from a replacement.
+                _ if self.elevated => return Err(Self::changed(path)),
+                _ => {}
             }
+        } else if self.elevated {
+            // No canonical root: the folders above the root were pinned by
+            // the `lstat` chain from `/`, so it is walked again from there.
+            Self::lstat_chain(sftp, &self.root, path).await?;
         }
         // Without a matching canonical path (none, or written differently):
         // every component from the root down must still be a folder and no
@@ -189,6 +199,31 @@ impl InsideRoot {
     fn changed(path: &str) -> SshError {
         SshError::SftpTreeChanged(path.to_string())
     }
+}
+
+/// The selected `path` as an absolute path. On the elevated channel a
+/// relative one (the home folder is `.`, entries are `./name` or `name`) is
+/// appended to the canonical path of `.` once, so the pin of the folders above
+/// it, the server command and the checks all work on the same absolute path.
+/// A server that does not answer the canonical request cannot place the
+/// relative path: that is [`SshError::SftpTreeChanged`], nothing is changed.
+/// Absolute paths and the normal channel are returned unchanged.
+async fn absolute_selected(sftp: &mut dyn SftpSession, path: &str) -> Result<String, SshError> {
+    if !sftp.runs_elevated() || path.starts_with('/') {
+        return Ok(path.to_string());
+    }
+    let base = sftp
+        .real_path(".")
+        .await
+        .map_err(|_| InsideRoot::changed(path))?;
+    if !base.starts_with('/') {
+        return Err(InsideRoot::changed(path));
+    }
+    let rel: Vec<&str> = path
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    Ok(InsideRoot::join(&base, &rel.join("/")))
 }
 
 /// Elevated channel, entries that are no recursive folder walk (a file, or a
@@ -299,6 +334,7 @@ pub async fn delete_recursive(
     if op.is_user_stopped() {
         return Ok(None);
     }
+    let path = &absolute_selected(sftp, path).await?;
     let root_entry = sftp.lstat(path).await?;
     if !root_entry.is_dir {
         pin_parent(sftp, path).await?;
@@ -397,6 +433,7 @@ pub async fn chmod_recursive(
         sftp.set_permissions(path, mode).await?;
         return Ok(Some(1));
     }
+    let path = &absolute_selected(sftp, path).await?;
     // `lstat`: same symlink reasoning as in `delete_recursive`.
     let root_entry = sftp.lstat(path).await?;
     // `SETSTAT` follows a link, so the mode would land on its target; an
@@ -546,6 +583,7 @@ pub async fn chown_recursive(
     if op.is_user_stopped() {
         return Ok(None);
     }
+    let path = &absolute_selected(sftp, path).await?;
     // `lstat`: same symlink reasoning as `delete_recursive`.
     let root_entry = sftp.lstat(path).await?;
     // As in `chmod_recursive`: an entry that is a link now was replaced

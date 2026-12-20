@@ -86,6 +86,9 @@ struct TreeSftp {
     /// One-shot actions run after the next `real_path` / `lstat` answered:
     /// someone changing the tree between two requests.
     after_call: Arc<Mutex<Vec<AfterCall>>>,
+    /// The session's working folder: a path without a leading `/` is meant
+    /// below it (empty: such a path is read from `/`).
+    home: Arc<Mutex<String>>,
 }
 
 impl TreeSftp {
@@ -137,7 +140,16 @@ impl TreeSftp {
     /// with `follow_last`.
     fn resolve(&self, path: &str, follow_last: bool) -> String {
         let targets = self.link_targets.lock().unwrap();
-        let names: Vec<&str> = path.split('/').filter(|n| !n.is_empty()).collect();
+        let home = self.home.lock().unwrap().clone();
+        let path = if path.starts_with('/') || home.is_empty() {
+            path.to_string()
+        } else {
+            format!("{home}/{path}")
+        };
+        let names: Vec<&str> = path
+            .split('/')
+            .filter(|n| !n.is_empty() && *n != ".")
+            .collect();
         let mut current = String::new();
         for (i, name) in names.iter().enumerate() {
             current = format!("{current}/{name}");
@@ -1395,4 +1407,130 @@ fn test_normalized_drops_repeated_and_trailing_slashes() {
     assert_eq!(normalized("//t//sub/"), "/t/sub");
     assert_eq!(normalized("/"), "/");
     assert_eq!(normalized("/t/sub"), "/t/sub");
+}
+
+/// Elevated: the selected path is relative (the home folder is `.`, entries
+/// are `./name` or `name`). It is placed once by the canonical path of `.`,
+/// so the pin of the folders above holds on the absolute path: the plain tree
+/// runs, a home folder replaced by a link (or a parent of it) stops with the
+/// tree-changed error before anything is changed, and a server that cannot
+/// give the canonical path of `.` stops too.
+#[tokio::test]
+async fn test_a_relative_selected_path_is_pinned_on_its_absolute_form() {
+    let tree = |real_path: bool| {
+        let sftp = TreeSftp::default()
+            .dir("/")
+            .dir("/h")
+            .dir("/h/u")
+            .dir("/h/u/d")
+            .file("/h/u/d/f")
+            .file("/h/u/g")
+            .dir("/keep")
+            .dir("/keep/u")
+            .dir("/keep/u/d")
+            .file("/keep/u/d/f")
+            .file("/keep/u/g");
+        *sftp.home.lock().unwrap() = "/h/u".to_string();
+        sftp.real_path.store(real_path, Ordering::SeqCst);
+        sftp.elevated.store(true, Ordering::SeqCst);
+        sftp
+    };
+    let p = Progress::default();
+    for path in ["./g", "g", "./d", "d"] {
+        let mut sftp = tree(true);
+        assert!(
+            delete_recursive(&mut sftp, path, &p).await.is_ok(),
+            "{path}"
+        );
+        let mut sftp = tree(true);
+        assert!(
+            chmod_recursive(&mut sftp, path, 0o700, true, false, &p)
+                .await
+                .is_ok(),
+            "{path}"
+        );
+        let mut sftp = tree(true);
+        assert!(
+            chown_recursive(&mut sftp, path, Some(0), None, true, &p)
+                .await
+                .is_ok(),
+            "{path}"
+        );
+        // A home folder replaced by a link right after its canonical path was
+        // read (the pin then sees a different one), and a server without the
+        // canonical path.
+        for after_dot in [true, false] {
+            let real_path = after_dot;
+            let swap = |sftp: &TreeSftp| {
+                if after_dot {
+                    let tree = sftp.clone();
+                    sftp.after_call.lock().unwrap().push((
+                        "real_path",
+                        Box::new(move || tree.swap_for_link("/h", "/keep")),
+                    ));
+                }
+            };
+            let mut sftp = tree(real_path);
+            swap(&sftp);
+            let err = delete_recursive(&mut sftp, path, &p).await.unwrap_err();
+            assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{path}: {err}");
+            let mut sftp = tree(real_path);
+            swap(&sftp);
+            let err = chmod_recursive(&mut sftp, path, 0o700, true, false, &p)
+                .await
+                .unwrap_err();
+            assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{path}: {err}");
+            let mut sftp = tree(real_path);
+            swap(&sftp);
+            let err = chown_recursive(&mut sftp, path, Some(0), None, false, &p)
+                .await
+                .unwrap_err();
+            assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{path}: {err}");
+            let mutates = |sftp: &TreeSftp| {
+                sftp.log()
+                    .iter()
+                    .any(|c| c.starts_with("remove") || c.starts_with("set_"))
+            };
+            assert!(!mutates(&sftp), "{:?}", sftp.log());
+        }
+    }
+}
+
+/// Elevated, canonical root known at the start: a canonical-path request
+/// that fails later in the run cannot be told from a replacement, so it is
+/// the tree-changed error, not a reason to ask `lstat` below the root only
+/// (which would accept a folder above the root swapped for a link). The
+/// normal channel keeps the `lstat` fallback.
+#[tokio::test]
+async fn test_a_failing_canonical_path_request_mid_run_is_a_change_when_elevated() {
+    for elevated in [true, false] {
+        let mut sftp = parent_tree(false, true, elevated);
+        let inside = InsideRoot::new(&mut sftp, "/p/t").await.unwrap();
+        assert!(inside.canonical_root.is_some());
+        sftp.swap_for_link("/p", "/keep");
+        sftp.real_path.store(false, Ordering::SeqCst);
+        let result = inside.check(&mut sftp, "/p/t/f", "f", true).await;
+        match (elevated, result) {
+            (true, Err(err)) => assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{err}"),
+            (false, Ok(())) => {}
+            (elevated, other) => panic!("elevated {elevated}: {other:?}"),
+        }
+    }
+}
+
+/// Elevated, no canonical root (the server does not answer the request): the
+/// folders above the root were pinned by the `lstat` chain from `/`, so every
+/// check walks it again from there and finds a parent swapped for a link.
+#[tokio::test]
+async fn test_without_a_canonical_root_every_check_walks_the_chain_from_the_top() {
+    let mut sftp = parent_tree(false, false, true);
+    let inside = InsideRoot::new(&mut sftp, "/p/t").await.unwrap();
+    assert_eq!(inside.canonical_root, None);
+    inside.check(&mut sftp, "/p/t/f", "f", true).await.unwrap();
+    sftp.swap_for_link("/p", "/keep");
+    let err = inside
+        .check(&mut sftp, "/p/t/f", "f", true)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{err}");
 }

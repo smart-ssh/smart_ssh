@@ -600,6 +600,39 @@ impl SftpSession for GatedSftp {
         self.entry(path)
     }
 
+    /// The fake has no links but the ones marked by a test: a known path is
+    /// its own canonical path, one through a marked link is not. Not recorded, so the checks of an elevated run
+    /// do not move the pause points of the tests.
+    async fn real_path(&mut self, path: &str) -> Result<String, SshError> {
+        let prefix = format!("{}/", path.trim_end_matches('/'));
+        let known = self.entry(path).is_ok()
+            || self
+                .0
+                .entries
+                .lock()
+                .unwrap()
+                .keys()
+                .any(|k| k.starts_with(&prefix));
+        // A path through a marked link resolves elsewhere.
+        let through_link = {
+            let entries = self.0.entries.lock().unwrap();
+            let mut prefix = String::new();
+            path.split('/').filter(|n| !n.is_empty()).any(|name| {
+                prefix = format!("{prefix}/{name}");
+                entries.get(&prefix).is_some_and(|e| e.symlink)
+            })
+        };
+        if known && through_link {
+            Ok(format!("/link-target{path}"))
+        } else if known {
+            Ok(path.to_string())
+        } else {
+            Err(SshError::ChannelError(format!(
+                "Datei nicht gefunden: {path}"
+            )))
+        }
+    }
+
     async fn lstat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
         self.record(format!("lstat {path}")).await;
         // A folder that holds an entry exists, as on a real server (the
@@ -921,7 +954,7 @@ fn test_capture_sees_a_line_whose_callsite_another_thread_reached_first() {
 // --- T1–T5: Widerruf mitten in einer Rekursion ------------------------------
 
 /// Spec 0085, T1: Rekursives Löschen über den erhöhten Kanal, der Mock hält
-/// nach der 10. Operation an (die erste Datei ist da schon gelöscht). Genau
+/// nach der 5. Operation an (die erste Datei ist da schon gelöscht). Genau
 /// dort schaltet der Nutzer die erhöhten Rechte aus.
 ///
 /// Scheitert gegen den Stand vor diesem Schritt (Widerruf nur bei
@@ -929,7 +962,7 @@ fn test_capture_sees_a_line_whose_callsite_another_thread_reached_first() {
 /// über den widerrufenen Kanal weiter und der Befehl endet mit `Ok`.
 #[tokio::test]
 async fn test_t1_disabling_during_a_recursive_delete_stops_it_immediately() {
-    let elevated = GatedSftp::small_tree(12);
+    let elevated = GatedSftp::small_tree(5);
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
 
@@ -987,11 +1020,11 @@ async fn test_t1_disabling_during_a_recursive_delete_stops_it_immediately() {
     );
 }
 
-/// Spec 0085, T2: dasselbe für rekursives chmod. Der Mock hält nach der 13.
+/// Spec 0085, T2: dasselbe für rekursives chmod. Der Mock hält nach der 5.
 /// Operation an — da hat der erste Eintrag die neuen Rechte schon.
 #[tokio::test]
 async fn test_t2_disabling_during_a_recursive_chmod_stops_it_immediately() {
-    let elevated = GatedSftp::small_tree(13);
+    let elevated = GatedSftp::small_tree(5);
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
 
