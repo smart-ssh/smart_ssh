@@ -127,15 +127,21 @@ export function LocalServerForm({ loaded, model, tabs, error, setError, onSaved,
           {largeNote.isLarge && (
             <div className="mt-1 rounded border border-warning-border/50 bg-warning-subtle/30 px-3 py-2 text-xs text-warning-fg-soft">
               <p>{t("serverForm.largeNoteHint")}</p>
-              <Button variant="bare"
+              <Button
+                variant="ghost"
+                size="sm"
                 type="button"
                 onClick={largeNote.summarizeNow}
                 disabled={largeNote.requesting}
-                className="mt-1.5 underline hover:no-underline disabled:opacity-50"
+                className="mt-1.5 underline"
               >
                 {largeNote.requesting ? t("serverForm.summarizeRequesting") : t("serverForm.summarizeNow")}
               </Button>
-              {largeNote.error && <p className="mt-1 text-danger-fg">{largeNote.error}</p>}
+              {largeNote.error && (
+                <p role="alert" className="mt-1 text-danger-fg-soft">
+                  {largeNote.error}
+                </p>
+              )}
             </div>
           )}
           <textarea

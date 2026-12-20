@@ -29,11 +29,13 @@ export function MoveToDialog({ item, groups, servers, onMove, onKeepAsRegular, o
   const optionClass =
     "flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg hover:bg-surface-raised focus-ring-flush disabled:opacity-40 disabled:hover:bg-transparent";
   const disabledFor = (target: DropTarget) => classifyDrop(item, target, groups, servers) !== "valid";
-  // The item's present location: its server's group, or a group's parent.
-  const currentParentId =
+  // The item's present location: its server's group, or a group's parent. A
+  // parent that is not a known group counts as the top level (as in the list).
+  const rawParentId =
     item.kind === "server"
       ? (servers.find((s) => s.id === item.id)?.groupId ?? null)
       : (groups.find((g) => g.id === item.id)?.parentId ?? null);
+  const currentParentId = rawParentId !== null && groups.some((g) => g.id === rawParentId) ? rawParentId : null;
   const currentMarker = (groupId: string | null) =>
     groupId === currentParentId ? (
       <span className="ml-auto shrink-0 font-mono text-xs text-fg-subtle">{t("treeDrag.current")}</span>

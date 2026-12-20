@@ -84,10 +84,14 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    nicht durch dieses: Ohne Terminal bindet `sudo` die gespeicherten
    Anmeldedaten an den Elternprozess, und alle `sudo`-Aufrufe brauchen
    denselben. Auf einer Login-Shell, die die Sitzung nicht als POSIX-Shell
-   liest (Abschnitt 9), endet die Form stattdessen auf `; exit $status`, denn
-   `s=$?` ist in csh keine Zuweisung und `$?` in fish ein Syntaxfehler;
-   `$status` ist in fish, csh, tcsh und zsh eingebaut, und eine Shell ohne
-   `$status` liest es leer, sodass `exit` den letzten Status behält; dort bleiben die Anmeldedaten bis zum
+   liest, aber als fish, csh, tcsh oder zsh erkennt (Abschnitt 9), endet die
+   Form stattdessen auf `; exit $status`, denn `s=$?` ist in csh keine
+   Zuweisung und `$?` in fish ein Syntaxfehler; `$status` ist in diesen
+   Shells eingebaut. Auf jeder anderen Shell, auch einer unbekannten, die in
+   Wahrheit POSIX sein kann (dort liest `set -u` ein ungesetztes `$status` als
+   Fehler, und eine geerbte Variable `status` ergäbe einen falschen
+   Exit-Code), wird das Passwort nicht gesendet (Abschnitt 9). Auf den
+   erkannten Shells bleiben die Anmeldedaten bis zum
    Ablauf der `sudo`-eigenen Frist gespeichert.
 2. Das Passwort wird mit abschließendem Zeilenumbruch genau einmal über die
    Standardeingabe gesendet, und nur, wenn der Prompt-Marker als
@@ -218,19 +222,27 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   erst nach dem Fertig-Marker auf der Standardausgabe läuft und nichts
   davon gleichzeitig mit `sudo -v` die Standardeingabe liest.
 - Liest die Sitzung ihre Shell nicht als POSIX-Shell (dazu zählen hier auch
-  zsh und tcsh), braucht jedes Kommando ohnehin eine Bestätigung. Die
-  zweite Voraussetzung gilt dort nicht sicher: csh liest z. B. einen
+  zsh und tcsh), braucht jedes Kommando ohnehin eine Bestätigung. Das
+  Passwort geht dort nur dann an einen `sudo`-Aufruf, wenn die Shell als
+  fish, csh, tcsh oder zsh erkannt ist (Name aus der Prüfung beim Verbinden);
+  bei jeder anderen oder unbekannten Shell läuft das Kommando unverändert
+  ohne Passwort und das Ergebnis nennt den Grund (die Shell ist nicht
+  erkannt). fish hat kein `$0`; es wird deshalb nur dann erkannt, wenn die
+  Prüfung einen leeren Namen liefert und eine zweite Prüfung eine
+  Versionsnummer meldet. Eine Shell, die sich mit Namen meldet, gilt nie als
+  fish, auch wenn eine Versionsvariable aus der Umgebung vorhanden ist. Die zweite Voraussetzung gilt dort nicht sicher: csh liest z. B. einen
   Backslash in doppelten Quotes nicht als Escape, ein Anführungszeichen
   endet dann früher, und ein Operator dahinter macht aus dem Aufruf eine
   Kette, die im Hintergrund läuft. Das Passwort geht dort deshalb nur an
   einen `sudo`-Aufruf, in dem nach `sudo` keines der Zeichen
-  `& | ; \ # ( ) $ < > !`, kein Backtick, kein Zeilenumbruch und kein
-  Wagenrücklauf (Carriage Return) vorkommt,
-  auch nicht in Quotes. Jedes andere `sudo`-Kommando läuft unverändert
+  `& | ; \ # ( ) $ < > ! ^ % = ~`, kein Backtick, kein Zeilenumbruch und kein
+  Wagenrücklauf (Carriage Return) vorkommt, auch nicht in Quotes (`=` und
+  `~` expandieren am Wortanfang, den die Shells je nach Quote-Regel
+  verschieden bestimmen). Jedes andere `sudo`-Kommando läuft unverändert
   ohne Passwort, und das Ergebnis eines fehlgeschlagenen Aufrufs nennt den
-  Grund. Eine Login-Shell, die die umgeschriebene Form gar nicht versteht
-  (z. B. cmd), lässt das Kommando scheitern; fish ab Version 3.0 versteht
-  sie. Das Ende ohne Zuweisung und ohne `sudo -k` (Abschnitt 5, Punkt 1)
+  Grund (eine erkannte Shell mit solchen Zeichen, oder eine nicht erkannte
+  Shell: je ein eigener Hinweis). Auf einer nicht erkannten Login-Shell (z. B. cmd) wird die
+  Form gar nicht erst gebildet. Das Ende ohne Zuweisung und ohne `sudo -k` (Abschnitt 5, Punkt 1)
   heißt für diese Shells: Die gespeicherten Anmeldedaten bleiben bis zum
   Ablauf der `sudo`-eigenen Frist bestehen.
 - Das Sudo-Passwort hat kein Ablaufdatum und keine erneute Abfrage; es folgt

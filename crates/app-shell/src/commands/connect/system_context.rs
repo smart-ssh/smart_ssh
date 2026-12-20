@@ -1,6 +1,8 @@
-//! Test-side wrapper of the Tauri-free system-context builder, which lives in
-//! `app_logic::connect::session_builder` (issue #839). The production path
-//! resolves the prompt language itself and calls the builder directly.
+//! Test-only wrapper of the Tauri-free system-context builder, which lives in
+//! `app_logic::connect::session_builder` (issue #839). Production (connect and
+//! the chat turn) resolves its inputs itself and calls
+//! `build_session_prompt_context`; this wrapper only serves the prompt tests
+//! in `commands/servers.rs`.
 
 use tauri::AppHandle;
 

@@ -17,6 +17,7 @@ import {
   onChatSessionChanged,
   onConnectionStatusChanged,
   onMcpActionTabRequested,
+  onPendingRequestActivated,
 } from "../api/events";
 // Registriert die Test-i18n-Instanz global für `useTranslation()` im Hook.
 import "../testI18n";
@@ -44,6 +45,7 @@ vi.mock("../api/events", () => ({
   onConnectionStatusChanged: vi.fn(() => Promise.resolve(() => {})),
   onMcpActionTabRequested: vi.fn(() => Promise.resolve(() => {})),
   onChatSessionChanged: vi.fn(() => Promise.resolve(() => {})),
+  onPendingRequestActivated: vi.fn(() => Promise.resolve(() => {})),
 }));
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn() }));
@@ -59,7 +61,7 @@ beforeEach(() => {
       serverName: "prod-db",
       status: "connected",
       hasPendingAction: false,
-      capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false },
+      capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false, fileTransferOnly: false },
       mcp: null,
     },
   ]);
@@ -77,6 +79,9 @@ async function openTab(
   await act(async () => {
     result.current.startConnect({ id: serverId, name: serverName });
   });
+  await waitFor(() =>
+    expect(result.current.tabs.find((t) => t.sessionId === sessionId)?.phase).toBe("connected"),
+  );
 }
 
 async function renderWithOneTab() {
@@ -316,7 +321,7 @@ describe("useSessionTabs / MCP tabs (Spec 0104)", () => {
         serverName: "prod-db",
         status: "connected",
         hasPendingAction: true,
-        capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false },
+        capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false, fileTransferOnly: false },
         mcp: { clientName: "Claude Code" },
       },
       { chatSessionId: null,
@@ -325,7 +330,7 @@ describe("useSessionTabs / MCP tabs (Spec 0104)", () => {
         serverName: "prod-db",
         status: "connected",
         hasPendingAction: false,
-        capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false },
+        capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false, fileTransferOnly: false },
         mcp: null,
       },
     ]);
@@ -356,7 +361,7 @@ describe("useSessionTabs / closing the active tab (Spec 0104, §3)", () => {
       serverName: sessionId,
       status: "connected" as const,
       hasPendingAction: false,
-      capabilities: { shell: "unknown" as const, exec: true, sftp: true, sftpViaExec: false },
+      capabilities: { shell: "unknown" as const, exec: true, sftp: true, sftpViaExec: false, fileTransferOnly: false },
       mcp: null,
       chatSessionId: null,
     };
@@ -463,7 +468,7 @@ describe("useSessionTabs / chat session id (Issue #611)", () => {
         serverName: "prod-db",
         status: "connected",
         hasPendingAction: false,
-        capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false },
+        capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false, fileTransferOnly: false },
         chatSessionId: "chat-a",
         mcp: null,
       },
@@ -531,5 +536,32 @@ describe("useSessionTabs / local tab marker (#1409, #1465)", () => {
     }
     await waitFor(() => expect(result.current.tabs).toHaveLength(5));
     expect(vi.mocked(listServers).mock.calls.length).toBe(before + 1);
+  });
+});
+
+describe("useSessionTabs / pending-request-activated (issue #1709)", () => {
+  async function renderWithTwoTabsAndHandler() {
+    let handler: ((event: { sessionId: string | null }) => void) | null = null;
+    vi.mocked(onPendingRequestActivated).mockImplementation((h) => {
+      handler = h;
+      return Promise.resolve(() => {});
+    });
+    const { result } = await renderWithOneTab();
+    await openTab(result, "session-2", "server-2", "other");
+    await waitFor(() => expect(result.current.activeSessionId).toBe("session-2"));
+    return { result, fire: (sessionId: string | null) => act(() => handler?.({ sessionId })) };
+  }
+
+  it("switches to the tab of the request", async () => {
+    const { result, fire } = await renderWithTwoTabsAndHandler();
+    fire("session-1");
+    await waitFor(() => expect(result.current.activeSessionId).toBe("session-1"));
+  });
+
+  it("an app-wide request or a tab that is gone leaves the active tab alone", async () => {
+    const { result, fire } = await renderWithTwoTabsAndHandler();
+    fire(null);
+    fire("session-gone");
+    expect(result.current.activeSessionId).toBe("session-2");
   });
 });
