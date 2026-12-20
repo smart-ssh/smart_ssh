@@ -167,6 +167,26 @@ fn linux_keeps_everyday_scripts_as_content() {
 }
 
 #[test]
+fn a_dotfile_is_its_own_key_and_other_names_use_the_last_extension() {
+    let os = DesktopOs::Linux;
+    let apps = serde_json::json!({".bashrc": "/usr/bin/editor", ".local": "/usr/bin/local-editor"});
+    assert_eq!(
+        configured_app_on(os, &apps, ".bashrc").as_deref(),
+        Some("/usr/bin/editor")
+    );
+    assert_eq!(
+        configured_app_on(os, &apps, ".BashRC").as_deref(),
+        Some("/usr/bin/editor")
+    );
+    assert_eq!(
+        configured_app_on(os, &apps, ".env.local").as_deref(),
+        Some("/usr/bin/local-editor")
+    );
+    assert_eq!(configured_app_on(os, &apps, ".env"), None);
+    assert_eq!(configured_app_on(os, &apps, "README"), None);
+}
+
+#[test]
 fn configured_app_comes_from_the_stored_settings() {
     let apps = serde_json::json!({
         ".conf": "/usr/bin/editor",
@@ -186,7 +206,8 @@ fn configured_app_comes_from_the_stored_settings() {
     assert_eq!(configured_app_on(os, &apps, "run.bat"), None);
     assert_eq!(configured_app_on(os, &apps, "a.txt"), None);
     assert_eq!(configured_app_on(os, &apps, "Makefile"), None);
-    assert_eq!(configured_app_on(os, &apps, ".conf"), None);
+    assert_eq!(configured_app_on(os, &apps, ".txt"), None);
+    assert_eq!(configured_app_on(os, &apps, "."), None);
     assert_eq!(
         configured_app_on(
             DesktopOs::Windows,

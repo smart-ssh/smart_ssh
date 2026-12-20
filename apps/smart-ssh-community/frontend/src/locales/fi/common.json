@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Kun asetus on pois päältä, tiedostoselain ei tarjoa korotettuja oikeuksia tälle palvelimelle.",
     "fileTransferOnlyLabel": "Vain tiedostonsiirto (ei päätettä)",
     "fileTransferOnlyHint": "Ohittaa päätteen ja komentotarkistukset. Palvelimille, jotka sallivat vain SFTP:n.",
+    "elevationUnavailableFileTransferOnly": "Ei käytettävissä: kun ”Vain tiedostonsiirto” on päällä, istunto ei koskaan tarjoa korotettuja oikeuksia.",
     "startDirectoryLabel": "Aloitushakemisto (pääte ja tiedostoselain)",
     "startDirectoryPlaceholder": "Kotihakemisto",
     "startDirectoryHint": "Absoluuttinen polku (/…) tai ~/-alkuinen polku. Pääte siirtyy sinne näkyvällä cd-komennolla, tiedostoselain avautuu sinne. Tekoälyn komennot suoritetaan aina kotihakemistossa. Tyhjä = kotihakemisto.",
@@ -670,6 +671,7 @@
     "FILTER_RULE_CONFIRM": "Sääntö vaatii vahvistuksen",
     "FILTER_NO_RULE_MATCHED": "Täsmäävää sääntöä ei löytynyt",
     "FILTER_RULE_PATTERN_INVALID": "Suodatussäännössä on virheellinen kuvio. Korjaa kuvio.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Palvelinta ei enää ole. Valitse toinen palvelin tai säännölle toinen laajuus.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Palvelimen sisältöä on jo luettu tämän istunnon aikana – vaatii vahvistuksen",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Palvelimen sisällön kautta havaittiin mahdollinen ohjeiden syöttöyritys – vaatii vahvistuksen",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Pyydetty MCP:n kautta – vaatii aina vahvistuksen",
@@ -736,7 +738,8 @@
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Avaintiedostoa ei löytynyt tältä laitteelta",
     "SSH_NO_COMMON_ALGORITHM": "Palvelimen kanssa ei ole yhteistä SSH-algoritmia. Sen SSH-ohjelmisto on liian vanha tai liian tiukka. Päivitä se tai ota nykyaikaiset algoritmit käyttöön.",
     "EDIT_COPY_PROGRAM_REFUSED": "Tätä ohjelmaa ei voi käyttää tiedostotyypille: se on komentotulkki, tulkki, pääte, ajastin tai käynnistin, tulkin ajama skripti tai ei ohjelmatiedosto, sijaitsee sovelluksen omissa kansioissa tai latauskansiossa tai sitä ei löytynyt. Valitse toinen sovellus kohdassa Asetukset → Tiedostot.",
-    "EDIT_COPY_PROGRAM_TYPE": "Tämä tiedostotyyppi voi suorittaa ohjelmana, joten sitä ei avata oletussovelluksella. Määritä tälle tyypille sovellus kohdassa Asetukset → Tiedostot."
+    "EDIT_COPY_PROGRAM_TYPE": "Tämä tiedostotyyppi voi suorittaa ohjelmana, joten sitä ei avata oletussovelluksella. Määritä tälle tyypille sovellus kohdassa Asetukset → Tiedostot.",
+    "EDIT_COPY_NO_PROGRAM": "Mikään tämän tietokoneen ohjelma ei avaa tätä tiedostotyyppiä. Määritä tälle tyypille sovellus kohdassa Asetukset → Tiedostot."
   },
   "mcpServer": {
     "hint": "Ulkoiset MCP-asiakkaat voivat ehdottaa sen kautta komentoja, tiedostojen lukua ja kirjoitusta sekä muistiinpanojen päivityksiä sallituilla palvelimilla – jokainen pyyntö vaatii aina vahvistuksen sovelluksessa, voimassa olevista sallimissäännöistä riippumatta.",
@@ -1481,6 +1484,10 @@
       "title": "Komentotulkki ei käytettävissä",
       "text": "Tämä palvelin sallii vain tiedostonsiirron. Hallitse tiedostoja tiedostoselaimessa."
     },
+    "noShellByChoice": {
+      "title": "Pääte on poistettu käytöstä",
+      "text": "Tämän palvelimen asetus on ”{{setting}}”. Poista asetus käytöstä palvelimen asetuksissa, jos haluat käyttää päätettä. Hallitse tiedostoja tiedostoselaimessa."
+    },
     "noSftp": {
       "title": "Tiedostonsiirto ei käytettävissä",
       "text": "Tämä palvelin ei tarjoa SFTP-yhteyttä. Käytä päätettä tiedostojen käsittelyyn."
@@ -1520,6 +1527,13 @@
     "seconds30": "30 sekuntia",
     "seconds60": "60 sekuntia",
     "minutes5": "5 minuuttia"
+  },
+  "pendingRequests": {
+    "label": "Odottavat pyynnöt",
+    "notify": "Ilmoita odottavista pyynnöistä",
+    "notifyHint": "Kun ikkuna on taustalla ja jokin odottaa sinua (hyväksyntä, salasana, isäntäavain, kysymys), näytetään järjestelmäilmoitus.",
+    "attention": "Pomputa/vilkuta sovelluskuvaketta odottavista pyynnöistä",
+    "attentionHint": "Dock-kuvake pomppii, tehtäväpalkin painike vilkkuu tai ikkuna saa kiireellisyysmerkinnän, kunnes palaat."
   },
   "voice": {
     "start": "Aloita puhesyöte",

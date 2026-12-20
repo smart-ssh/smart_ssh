@@ -29,9 +29,10 @@ pub(crate) fn pattern_from_parts(
 /// Eigener Typ statt [`PolicyStoreError`], weil das Schreiben einer Regel
 /// aus zwei Gründen scheitern kann und das Frontend sie unterscheiden muss:
 /// ein Muster, das sich nicht übersetzen lässt (trägt den stabilen Code
-/// `FILTER_RULE_PATTERN_INVALID`), und ein Fehler des Speichers (trägt
-/// keinen Code). `PolicyStoreError` selbst
-/// kann keinen Code tragen.
+/// `FILTER_RULE_PATTERN_INVALID`), und ein Fehler des Speichers (trägt den
+/// Code, den `PolicyStoreError` selbst liefert, z. B.
+/// `FILTER_RULE_SERVER_NOT_FOUND` für einen nicht (mehr) vorhandenen Server
+/// oder `POLICY_RULE_NOT_FOUND`, sonst den allgemeinen `STORE_*`-Code).
 ///
 /// **Bewusst weder `Display` noch `Error`:** Die generische
 /// `From<E: Display>`-Umwandlung würde den Typ sonst ohne
@@ -196,6 +197,23 @@ mod tests {
                 "frische SQLite-Datenbank mit angewendeten Migrationen sollte immer aufbaubar sein",
             );
         (dir, store.policy_store())
+    }
+
+    /// A store holding one server row, for server-scoped rules (issue #2081).
+    async fn temp_store_with_server() -> (
+        tempfile::TempDir,
+        SqlitePolicyStore,
+        ssh_manager_core::shared::ServerId,
+    ) {
+        use ssh_manager_core::profiles::ProfileStore;
+        let dir = tempfile::tempdir().unwrap();
+        let profiles =
+            persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
+                .await
+                .unwrap();
+        let server = ssh_manager_core::testing::ServerBuilder::new().build();
+        profiles.create_server(&server).await.unwrap();
+        (dir, profiles.policy_store(), server.id)
     }
 
     fn allow_ls_input(scope: Scope) -> RuleInput {
@@ -575,10 +593,41 @@ mod tests {
         assert_eq!(fetched.action, RuleAction::Deny);
     }
 
+    /// Issue #2081: a rule for a missing server is refused with its own code
+    /// and nothing is stored; the local pseudo-server id stays allowed.
+    #[tokio::test]
+    async fn test_issue_2081_create_and_update_reject_a_missing_server() {
+        let (_dir, store, server_id) = temp_store_with_server().await;
+        let gone = Scope::Server(ssh_manager_core::shared::ServerId::new());
+        let err = create_rule(&store, allow_ls_input(gone.clone()))
+            .await
+            .unwrap_err();
+        let command = crate::error::CommandError::from(err);
+        assert_eq!(command.code, Some("FILTER_RULE_SERVER_NOT_FOUND"));
+        assert!(store.list_all().await.unwrap().is_empty());
+
+        let id = create_rule(&store, allow_ls_input(Scope::Server(server_id)))
+            .await
+            .unwrap();
+        let err = update_rule(&store, id.clone(), allow_ls_input(gone))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            crate::error::CommandError::from(err).code,
+            Some("FILTER_RULE_SERVER_NOT_FOUND")
+        );
+        assert_eq!(
+            store.get(&id).await.unwrap().scope,
+            Scope::Server(server_id)
+        );
+
+        let nil = Scope::Server(ssh_manager_core::shared::ServerId(uuid::Uuid::nil()));
+        create_rule(&store, allow_ls_input(nil)).await.unwrap();
+    }
+
     #[tokio::test]
     async fn test_list_rules_filters_by_exact_scope() {
-        let (_dir, store) = temp_store().await;
-        let server_id = ssh_manager_core::shared::ServerId::new();
+        let (_dir, store, server_id) = temp_store_with_server().await;
         create_rule(&store, allow_ls_input(Scope::Global))
             .await
             .unwrap();

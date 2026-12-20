@@ -9,7 +9,7 @@ test.describe("session without a shell", () => {
     await app.launch({
       ...populated(),
       commands: {
-        session_capabilities: { result: { shell: "unavailable", exec: false, sftp: true, sftpViaExec: false } },
+        session_capabilities: { result: { shell: "unavailable", exec: false, sftp: true, sftpViaExec: false, fileTransferOnly: false } },
       },
     });
     await openSession(app, "web-1");
@@ -19,8 +19,9 @@ test.describe("session without a shell", () => {
     const terminal = page.getByRole("button", { name: "Terminal", exact: true }).or(page.getByRole("tab", { name: "Terminal", exact: true }));
     await expect(files.locator("visible=true")).toBeVisible();
     if ((await page.getByRole("tab", { name: "Files", exact: true }).count()) > 0) await files.click();
-    await expect(page.getByTestId("session-capability-noShell")).toBeHidden();
     await expect.poll(async () => (await app.calls("sftp_list")).length).toBeGreaterThan(0);
+    // Only meaningful once the answer is in: before it nothing is rendered at all.
+    await expect(page.getByTestId("session-capability-noShell")).toBeHidden();
     expect(await app.calls("open_terminal")).toHaveLength(0);
     await terminal.click();
     await expect(page.getByTestId("session-capability-noShell").locator("visible=true")).toContainText("No shell available");
@@ -35,7 +36,7 @@ test.describe("session without a shell", () => {
     await app.launch({
       ...populated(),
       commands: {
-        session_capabilities: { result: { shell: "available", exec: true, sftp: false, sftpViaExec: false } },
+        session_capabilities: { result: { shell: "available", exec: true, sftp: false, sftpViaExec: false, fileTransferOnly: false } },
       },
     });
     await openSession(app, "web-1");

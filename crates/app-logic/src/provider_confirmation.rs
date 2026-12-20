@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use crate::pending_request_notifier::PendingRequestGuard;
 use ssh_manager_core::ai::{AiProvider, ConfirmationOutcome, ProviderConfirmation};
 use ssh_manager_core::sync::lock_tolerating_poison;
 
@@ -31,6 +32,9 @@ struct OpenRequest {
     /// The sanitized request as shown to the user (kept so a re-sync can show
     /// a question whose event the webview missed).
     request: ProviderConfirmation,
+    /// Issue #1709: the report that the user is being asked. It ends when the
+    /// entry is dropped, which happens after the registry lock is released.
+    _notice: Option<PendingRequestGuard>,
 }
 
 #[derive(Default)]
@@ -79,8 +83,14 @@ impl ProviderConfirmations {
 
     /// Registers an open request and returns its new key. `None` when the
     /// provider request id is already open (the provider reused it): the new
-    /// request is ignored, so the open one gets exactly one outcome.
-    pub fn register(&self, request: &ProviderConfirmation) -> Option<String> {
+    /// request is ignored, so the open one gets exactly one outcome. `notice`
+    /// is the pending-request guard of this request: kept while the request
+    /// is open, dropped once it is answered, cancelled or ignored here.
+    pub fn register(
+        &self,
+        request: &ProviderConfirmation,
+        notice: Option<PendingRequestGuard>,
+    ) -> Option<String> {
         let mut inner = lock_tolerating_poison(&self.inner);
         if inner
             .open
@@ -95,6 +105,7 @@ impl ProviderConfirmations {
             key,
             OpenRequest {
                 request: request.clone(),
+                _notice: notice,
             },
         );
         Some(key.to_string())
@@ -132,6 +143,8 @@ impl ProviderConfirmations {
             ConfirmationOutcome::Chosen(option_id.to_string()),
         );
         drop(inner);
+        // The report ends here, outside the registry lock.
+        drop(request);
         ProviderAnswerResult::Resolved
     }
 
@@ -162,6 +175,8 @@ impl ProviderConfirmations {
         };
         provider.resolve_confirmation(&request.request.request_id, ConfirmationOutcome::Cancelled);
         drop(inner);
+        // The report ends outside the registry lock.
+        drop(request);
         true
     }
 
@@ -171,12 +186,14 @@ impl ProviderConfirmations {
         let mut inner = lock_tolerating_poison(&self.inner);
         let open = std::mem::take(&mut inner.open);
         let mut keys = Vec::with_capacity(open.len());
-        for (key, request) in open {
+        for (key, request) in &open {
             provider
                 .resolve_confirmation(&request.request.request_id, ConfirmationOutcome::Cancelled);
             keys.push(key.to_string());
         }
         drop(inner);
+        // The reports end outside the registry lock.
+        drop(open);
         keys
     }
 }
@@ -202,15 +219,15 @@ mod tests {
     #[test]
     fn open_requests_lists_only_registrations_that_are_still_open() {
         let open = ProviderConfirmations::default();
-        let b = open.register(&request("b")).unwrap();
-        let a = open.register(&request("a")).unwrap();
+        let b = open.register(&request("b"), None).unwrap();
+        let a = open.register(&request("a"), None).unwrap();
         let keys = |open: &ProviderConfirmations| -> Vec<String> {
             open.open_requests().into_iter().map(|(k, _)| k).collect()
         };
         assert_eq!(keys(&open), vec![b.clone(), a.clone()]);
         assert_eq!(open.open_requests()[0].1.request_id, "b");
         assert!(
-            open.register(&request("a")).is_none(),
+            open.register(&request("a"), None).is_none(),
             "a reused open id is refused"
         );
         // The re-sync list must drop a registration once it is settled.
@@ -226,12 +243,12 @@ mod tests {
     fn reused_request_id_gets_a_new_key_and_a_stale_key_is_ignored() {
         let registry = ProviderConfirmations::default();
         let probe = LockProbe::new(&registry);
-        let first = registry.register(&request("x")).unwrap();
+        let first = registry.register(&request("x"), None).unwrap();
         assert_eq!(
             registry.answer(&probe, &first, "yes"),
             ProviderAnswerResult::Resolved
         );
-        let second = registry.register(&request("x")).unwrap();
+        let second = registry.register(&request("x"), None).unwrap();
         assert_ne!(first, second);
         assert_eq!(
             registry.answer(&probe, &first, "yes"),
@@ -261,7 +278,7 @@ mod tests {
     fn only_the_exact_issued_key_is_accepted() {
         let registry = ProviderConfirmations::default();
         let probe = LockProbe::new(&registry);
-        let key = registry.register(&request("a")).unwrap();
+        let key = registry.register(&request("a"), None).unwrap();
         assert_eq!(key, "0");
         for alias in ["+0", "00", " 0", "0 ", "-0", ""] {
             assert_eq!(
@@ -319,7 +336,7 @@ mod tests {
     fn refuse_unless_open_resolves_under_the_registry_lock() {
         let registry = ProviderConfirmations::default();
         let probe = LockProbe::new(&registry);
-        registry.register(&request("a")).unwrap();
+        registry.register(&request("a"), None).unwrap();
         assert!(
             !registry.refuse_unless_open(&probe, "a"),
             "open id: no outcome"
@@ -335,15 +352,53 @@ mod tests {
     fn answer_cancel_and_cancel_all_resolve_under_the_registry_lock() {
         let registry = ProviderConfirmations::default();
         let probe = LockProbe::new(&registry);
-        let a = registry.register(&request("a")).unwrap();
+        let a = registry.register(&request("a"), None).unwrap();
         assert_eq!(
             registry.answer(&probe, &a, "yes"),
             ProviderAnswerResult::Resolved
         );
-        let b = registry.register(&request("b")).unwrap();
+        let b = registry.register(&request("b"), None).unwrap();
         assert!(registry.cancel(&probe, &b));
-        let c = registry.register(&request("c")).unwrap();
+        let c = registry.register(&request("c"), None).unwrap();
         assert_eq!(registry.cancel_all(&probe), vec![c]);
         assert_eq!(*probe.lock_was_held.lock().unwrap(), vec![true, true, true]);
+    }
+
+    /// Issue #1709: an open request reports pending; answering and
+    /// cancelling each end the report exactly once.
+    #[test]
+    fn answered_and_cancelled_requests_end_their_report_once() {
+        use crate::pending_request_notifier::{
+            ActionCategory, PendingRequestKind, PendingRequestNotifier, PendingRequestReporting,
+            RecordingPendingRequestNotifier, RequestSource,
+        };
+        let recorder = std::sync::Arc::new(RecordingPendingRequestNotifier::default());
+        let notifier: std::sync::Arc<dyn PendingRequestNotifier> = recorder.clone();
+        let reporting = PendingRequestReporting::new(notifier, "web-01".into());
+        let registry = ProviderConfirmations::default();
+        let probe = LockProbe::new(&registry);
+        let mut keys = Vec::new();
+        for id in ["a", "b"] {
+            let guard = reporting.begin(
+                PendingRequestKind::ActionConfirmation(ActionCategory::Provider),
+                RequestSource::AiChat,
+                None,
+            );
+            keys.push(registry.register(&request(id), Some(guard)).unwrap());
+        }
+        assert_eq!(recorder.pending().len(), 2);
+        assert!(recorder.ended().is_empty());
+        assert_eq!(
+            registry.answer(&probe, &keys[0], "yes"),
+            ProviderAnswerResult::Resolved
+        );
+        assert_eq!(recorder.ended().len(), 1);
+        assert!(registry.cancel(&probe, &keys[1]));
+        assert!(!registry.cancel(&probe, &keys[1]), "already settled");
+        let mut ended = recorder.ended();
+        ended.sort();
+        let mut pending: Vec<_> = recorder.pending().iter().map(|p| p.id).collect();
+        pending.sort();
+        assert_eq!(ended, pending, "each request ended exactly once");
     }
 }
