@@ -72,8 +72,8 @@ Schritt, ohne Backup-Rat, wo ein Backup nichts hülfe):
   Server-Kennung **keinen** Schutz vor einem seither untergeschobenen Server
   bietet und gegen eine vertrauenswürdige Quelle zu prüfen ist. Diese
   Warnung steht in beiden Sprachen gleich deutlich.
-- **Host-Keys nicht aus der Datenbank lesbar** (seit Spec 0101, A12.1 liegen
-  die Host-Keys in der verschlüsselten Datenbank). Die Meldung nennt den
+- **Host-Keys nicht aus der Datenbank les- oder speicherbar** (seit Spec 0101, A12.1 liegen
+  die Host-Keys in der verschlüsselten Datenbank; der Fehler kann auch beim Abschließen eines Backup-Imports auftreten, Spec 0109, I5). Die Meldung nennt den
   Datenpfad, rät **nicht** zum Löschen einer Datei und sagt, dass nichts
   gelöscht oder verändert wurde. Den Dateitext oben bekommt nur eine noch
   vorhandene, unlesbare alte `host_keys.json` vor dem Umzug.

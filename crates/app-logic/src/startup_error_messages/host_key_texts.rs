@@ -71,15 +71,45 @@ mod tests {
     }
 
     /// Spec 0109, I5: the same dialog is shown when completing the pending host
-    /// keys of an import fails (decode or write), so it must not claim a pure
-    /// read failure.
+    /// keys of an import fails (decode or write), so its first sentence must name
+    /// reading **or** saving as the failed step in every language. The stems are
+    /// the words for "read" and "save/write" in each language.
     #[test]
-    fn host_key_database_failure_text_covers_reading_and_writing() {
+    fn host_key_database_failure_text_names_reading_or_saving_in_every_language() {
+        let stems: [(Language, &str, &str); 25] = [
+            (Language::De, "Lesen", "Speichern"),
+            (Language::En, "reading", "saving"),
+            (Language::Es, "leer", "guardar"),
+            (Language::Fr, "lecture", "enregistrement"),
+            (Language::It, "lettura", "salvataggio"),
+            (Language::Cs, "čtení", "ukládání"),
+            (Language::Pl, "odczytu", "zapisu"),
+            (Language::Ru, "чтении", "сохранении"),
+            (Language::Uk, "читання", "збереження"),
+            (Language::Nl, "lezen", "opslaan"),
+            (Language::PtBr, "ler", "salvar"),
+            (Language::Ja, "読み取り", "保存"),
+            (Language::Ko, "읽거나", "저장"),
+            (Language::ZhHans, "读取", "保存"),
+            (Language::Da, "læsning", "lagring"),
+            (Language::Fi, "lukiessaan", "tallentaessaan"),
+            (Language::Nb, "lesing", "lagring"),
+            (Language::Sv, "läsning", "sparande"),
+            (Language::Id, "membaca", "menyimpan"),
+            (Language::Vi, "đọc", "lưu"),
+            (Language::Hi, "पढ़ने", "सहेजने"),
+            (Language::Tr, "okurken", "kaydederken"),
+            (Language::El, "ανάγνωση", "αποθήκευση"),
+            (Language::Hu, "olvasásakor", "mentésekor"),
+            (Language::Ro, "citirea", "salvarea"),
+        ];
         let db = Path::new("/tmp/test/smart-ssh.db");
-        let en = host_key_database_failure_text(db, Language::En).message;
-        assert!(en.contains("read") && en.contains("write"), "{en}");
-        let de = host_key_database_failure_text(db, Language::De).message;
-        assert!(de.contains("gelesen") && de.contains("geschrieben"), "{de}");
+        for (language, read, save) in stems {
+            let message = host_key_database_failure_text(db, language).message;
+            let first = message.split("\n\n").next().unwrap();
+            assert!(first.contains(read), "{language:?}: {first}");
+            assert!(first.contains(save), "{language:?}: {first}");
+        }
     }
 
     /// spec-reviewer Lauf 4, Fund 9: Der Fehler zum Host-Key-Speicher nennt
