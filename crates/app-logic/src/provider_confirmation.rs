@@ -15,9 +15,11 @@
 //! the one outcome. Every outcome (answer, cancel, cancel-all, refusal) is
 //! sent while the registry lock is held, so each open registration gets at most
 //! one outcome. A request refused before it was registered (see the limitation
-//! below) is still registered afterwards and gets a second outcome from the
-//! user's answer or the round-end cancel, as does an id reused after
-//! settlement; providers treat the first outcome per id as final.
+//! below) is still registered afterwards and gets a second outcome later (the
+//! user's answer, or a cancel: turn stopped or ended, session closed or
+//! dropped). A provider must use a fresh request id for every request on one
+//! instance (never reuse one, not after settlement) and treat the first outcome
+//! per id as final.
 //! Known limitation: between the provider emitting a question and the chat
 //! turn registering it, a side call on the session provider can get the same
 //! id, find it not open and cancel it (fails closed; see ADR 0171).

@@ -676,7 +676,10 @@ never reused): the card, the answer, the settled event and the re-sync list use
 the key, and the provider's own id is used only when resolving. A provider that
 reuses an id after settlement therefore cannot make an answer or settled event
 meant for the earlier question touch the later one; an answer with an unknown
-key is ignored. A provider can still phrase a question misleadingly;
+key is ignored. Providers must still use a fresh request id for every request
+on one instance and treat the first outcome per id as final; a provider that
+reuses ids can let an earlier outcome decide a later question inside the
+provider. A provider can still phrase a question misleadingly;
 what the answer unlocks inside the provider is the provider's responsibility.
 
 ---
@@ -695,6 +698,13 @@ Risks we know about and accept, with the reason.
   legacy algorithm, and a missing strict key exchange (Terrapin), is shown
   to the user as a warning; the connection is not refused. Accepted so
   that legacy devices work; mitigation: update the server.
+- **Provider confirmation pre-registration window (issue #1921).** Between a
+  provider emitting a question and the chat turn registering it, a side call
+  on the session's own provider can get the same id and cancel it. The request
+  is still shown, so the provider later gets a second outcome for that id (the
+  user's answer, or a cancel). The first outcome is a refusal, so this fails
+  closed as long as the provider uses fresh ids and treats the first outcome
+  per id as final. No built-in provider asks questions.
 - **Opening server files locally relies on a list of file types
   ([Spec 0054](docs/specs/0054-sftp-browser-actions.md), part 4).** A file
   from a server is content to edit, never a program to start. "Open locally"

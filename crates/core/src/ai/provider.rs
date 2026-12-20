@@ -43,11 +43,12 @@ pub trait AiProvider: Send + Sync {
     /// Issue #1639 (Spec 0006): the answer to an
     /// [`AiEvent::ConfirmationRequested`] of this provider. `Cancelled` when
     /// the turn was stopped, the session closed, the stream ended or the
-    /// request id is unknown — unanswered means rejected. A request refused
-    /// before it was registered can get a second outcome later (the user's
-    /// answer or the round-end cancel), and an id reused after settlement
-    /// gets one per use, so treat the first outcome per id as final and ignore
-    /// later ones. Default: nothing (built-in providers never ask).
+    /// request id is unknown — unanswered means rejected. Use a fresh
+    /// request id for every request on one instance (never reuse one, not after
+    /// settlement, not across concurrent streams) and treat the first outcome
+    /// per id as final. A request refused before it was registered can get a
+    /// second outcome later (the user's answer, or a later cancel: turn
+    /// stopped or ended, session closed or dropped); ignore it. Default: nothing (built-in providers never ask).
     ///
     /// When the session resolves through its registry it calls this while the
     /// registry lock is held, so
