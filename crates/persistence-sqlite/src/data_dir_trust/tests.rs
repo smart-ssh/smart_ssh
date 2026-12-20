@@ -803,8 +803,8 @@ mod unix {
     #[test]
     fn test_nfs4_acl_verdict_refuses_other_principal_writers() {
         use crate::data_dir_trust::acl::nfs4_acl_verdict as verdict;
-        // WRITE_DATA, APPEND_DATA, DELETE_CHILD, WRITE_ACL, WRITE_OWNER.
-        for mask in [0x2, 0x4, 0x40, 0x4_0000, 0x8_0000, 0x7] {
+        // WRITE_DATA, APPEND_DATA, DELETE_CHILD, DELETE, WRITE_ACL, WRITE_OWNER.
+        for mask in [0x2, 0x4, 0x40, 0x1_0000, 0x4_0000, 0x8_0000, 0x7] {
             for who in ["alice@example.org", "GROUP@", "EVERYONE@", "1234"] {
                 let msg = verdict(&nfs4_value(&[(0, mask, who)])).unwrap_err();
                 assert!(msg.contains("ACL"), "{msg}");
@@ -852,12 +852,18 @@ mod unix {
         assert!(verdict(&u32::MAX.to_be_bytes()).is_err());
         // Oversized name length.
         let mut huge = good.clone();
-        huge[12..16].copy_from_slice(&u32::MAX.to_be_bytes());
-        assert!(verdict(&huge).is_err());
+        huge[16..20].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert_eq!(
+            verdict(&huge),
+            Err("has an ACL that cannot be read (ACL not allowed)")
+        );
         // Not UTF-8.
         let mut bad = nfs4_value(&[(0, 0x1, "abcd")]);
-        bad[16] = 0xff;
-        assert!(verdict(&bad).is_err());
+        bad[20] = 0xff;
+        assert_eq!(
+            verdict(&bad),
+            Err("has an ACL that cannot be read (ACL not allowed)")
+        );
     }
 
     #[cfg(target_os = "linux")]

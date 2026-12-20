@@ -1,4 +1,5 @@
-//! POSIX ACL check for the data directory chain (Linux only, issue #1805).
+//! POSIX and NFSv4 ACL check for the data directory chain (Linux only, issues
+//! #1805, #1926).
 //!
 //! Owner and mode bits do not show a POSIX ACL that grants a named user or
 //! group write access (`setfacl -m u:other:rwx`). The access ACL is read from
@@ -8,10 +9,9 @@
 //! object without that attribute, or on a filesystem without extended
 //! attributes, is judged by owner and mode alone, as before. Any other read
 //! failure, and an attribute that cannot be parsed, refuses (fail closed).
-//! Where the filesystem has no POSIX ACLs (`ENOTSUP`, e.g. NFS, ZFS with
-//! `acltype=nfsv4`), the NFSv4 ACL in `system.nfs4_acl` is read instead
+//! Where the filesystem has no POSIX ACLs (`ENOTSUP`, e.g. NFS), the NFSv4 ACL in `system.nfs4_acl` is read instead
 //! (issue #1926): an ALLOW entry that grants write, append, delete-child,
-//! write-ACL or write-owner to any principal but `OWNER@` is refused
+//! delete, write-ACL or write-owner to any principal but `OWNER@` is refused
 //! (`GROUP@` and `EVERYONE@` count as others). An object without that
 //! attribute is judged by owner and mode alone; any other read failure and a
 //! value that cannot be parsed refuses (fail closed).
@@ -129,6 +129,7 @@ const NFS4_ACE_ALLOW: u32 = 0;
 const NFS4_WRITE_MASK: u32 = 0x0000_0002 // WRITE_DATA / ADD_FILE
     | 0x0000_0004 // APPEND_DATA / ADD_SUBDIRECTORY
     | 0x0000_0040 // DELETE_CHILD
+    | 0x0001_0000 // DELETE (the object itself: rename-and-substitute, ADR 0170)
     | 0x0004_0000 // WRITE_ACL
     | 0x0008_0000; // WRITE_OWNER
 #[cfg(target_os = "linux")]
