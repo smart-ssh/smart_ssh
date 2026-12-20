@@ -67,7 +67,7 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    `root` (Prüfung `id -u` beim Verbinden), wird es umgeschrieben zu
 
    ```sh
-   set +e; sudo -S -p '<Prompt-Marker>' -v && printf '%s\n' '<Fertig-Marker>' && sudo -n <Optionen und Kommando>; s=$?; sudo -k; exit "$s"
+   set +eu; sudo -S -p '<Prompt-Marker>' -v && printf '%s\n' '<Fertig-Marker>' && sudo -n <Optionen und Kommando>; s=$?; sudo -k; exit "$s"
    ```
 
    Auf einer POSIX-Login-Shell läuft diese ganze Form unter `/bin/sh -c '…'`
@@ -76,7 +76,11 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    vererbtes `errexit`/`IFS`) weder `sudo -k` überspringen noch den Exit-Status verändern kann. Fehlt
    `/bin/sh`, scheitert der Aufruf, bevor `sudo` startet, und das Passwort
    wird nicht gesendet. Enthält das Kommando `$'…'` oder `$"…"` (Quoting, das
-   bash und dash verschieden lesen), wird das Passwort nicht gesendet (auf jeder Shell).
+   bash und dash verschieden lesen) oder eine Parameter-Expansion über ein
+   einfaches `$name` bzw. einen Spezialparameter hinaus (`${a:-b}`, `${a[1]}`,
+   `${!a}`, `${a@P}`, `$[…]`, die bash anders liest oder auswertet), wird das
+   Passwort nicht gesendet (auf jeder Shell). Bei `$'…'`/`$"…"` auf einer
+   POSIX-Shell nennt der Hinweis genau diesen Grund, nicht „keine POSIX-Shell“.
 
    Beide Marker sind zufällig und für jede Ausführung neu. Der erste Schritt
    prüft nur die Anmeldedaten (`sudo -v`) und startet nichts; erst danach

@@ -1010,7 +1010,7 @@ fn test_command_with_stdin_password_flag_inserts_prompt_options() {
     assert_eq!(
         command_with_stdin_password_flag("sudo systemctl restart nginx", &markers(), CommandShell::Posix),
         Some(under_posix_sh(
-            "set +e; sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit \"$s\""
+            "set +eu; sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit \"$s\""
         ))
     );
 }
@@ -1038,7 +1038,7 @@ fn test_command_with_stdin_password_flag_leaves_existing_dash_s_untouched() {
     assert_eq!(
         command_with_stdin_password_flag("sudo sort -S 1M f", &markers(), CommandShell::Posix),
         Some(under_posix_sh(
-            "set +e; sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n sort -S 1M f; s=$?; sudo -k; exit \"$s\""
+            "set +eu; sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n sort -S 1M f; s=$?; sudo -k; exit \"$s\""
         ))
     );
 }

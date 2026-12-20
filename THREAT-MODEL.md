@@ -105,10 +105,10 @@ the proposed command or path text as is**, without redaction
   The AI path's command is rewritten so that `sudo -v` first checks the credentials with a
   random prompt marker, a second random marker follows on stdout without
   any redirection, and only then the command runs with `sudo -n`;
-  a command containing `$'…'` or `$"…"` quoting (read differently by bash and dash) is never fed the password;
+  a command containing `$'…'` or `$"…"` quoting, or a parameter expansion beyond a plain `$name` or special parameter (`${a:-b}`, `${a[1]}`, `$[…]`; bash and dash read or evaluate these differently), is never fed the password;
   afterwards `sudo -k` drops the cached credentials, but only on a login
   shell that reads the ending as POSIX, where the whole form runs under
-  `/bin/sh -c` and starts with `set +e` (status quoted as `"$s"`), so rc-file state of the login shell (a read-only variable,
+  `/bin/sh -c` and starts with `set +eu` (status quoted as `"$s"`), so rc-file state of the login shell (a read-only variable,
   `set -e`, an inherited `errexit` or `IFS`) cannot skip `sudo -k` or change the exit code; on a login shell recognised as fish,
   csh, tcsh or zsh the command has no `sudo -k` and the credentials stay cached until
   sudo's own timeout. On any other

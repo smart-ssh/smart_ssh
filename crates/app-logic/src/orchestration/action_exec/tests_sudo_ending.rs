@@ -105,14 +105,14 @@ fn test_posix_form_keeps_quotes_dollar_and_spaces() {
     );
 }
 
-/// Issue #2194: the inner form starts with `set +e` and quotes the status,
+/// Issue #2194: the inner form starts with `set +eu` and quotes the status,
 /// so an inherited `errexit` or `IFS` of a `/bin/sh` cannot end it early or
 /// change the code.
 #[test]
 fn test_posix_form_resets_errexit_and_quotes_status() {
     let line =
         command_with_stdin_password_flag("sudo ls", &markers(), CommandShell::Posix).expect("fed");
-    assert!(line.starts_with("/bin/sh -c 'set +e; sudo -S "), "{line}");
+    assert!(line.starts_with("/bin/sh -c 'set +eu; sudo -S "), "{line}");
     assert!(line.ends_with("exit \"$s\"'"), "{line}");
 }
 
@@ -150,5 +150,45 @@ fn test_inner_form_survives_inherited_errexit_and_ifs() {
         let (code, calls) = run_fed_in("bash", rc, &inner, 7);
         assert_eq!(code, 7, "{rc}: {calls}");
         assert_eq!(calls.lines().last(), Some("-k"), "{rc}: {calls}");
+    }
+}
+
+/// Issue #2194: an inherited `nounset` (bash as `/bin/sh`) must not abort the
+/// ending at an unset variable in the command and skip `sudo -k`.
+#[cfg(unix)]
+#[test]
+fn test_inner_form_survives_inherited_nounset() {
+    if !std::path::Path::new("/bin/bash").exists()
+        && !std::path::Path::new("/usr/bin/bash").exists()
+    {
+        return;
+    }
+    let line =
+        command_with_stdin_password_flag("sudo failing $NOPE", &markers(), CommandShell::Posix)
+            .expect("fed");
+    let inner = under_posix_sh_inner(&line);
+    assert!(inner.starts_with("set +eu; "), "{inner}");
+    for rc in ["set -u", "set -eu"] {
+        let (code, calls) = run_fed_in("bash", rc, &inner, 7);
+        assert_eq!(code, 7, "{rc}: {calls}");
+        assert_eq!(calls.lines().last(), Some("-k"), "{rc}: {calls}");
+    }
+}
+
+/// Issue #2194: parameter expansions the gate cannot read the same in bash
+/// and dash are not fed on a POSIX shell.
+#[test]
+fn test_posix_form_is_not_fed_for_exotic_expansions() {
+    for cmd in [
+        "sudo echo ${a:-b}",
+        "sudo echo ${a[1]}",
+        "sudo echo ${!a}",
+        "sudo echo $[1+1]",
+    ] {
+        assert_eq!(
+            command_with_stdin_password_flag(cmd, &markers(), CommandShell::Posix),
+            None,
+            "{cmd}"
+        );
     }
 }

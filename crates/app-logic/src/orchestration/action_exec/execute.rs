@@ -155,7 +155,7 @@ impl SudoMarkers {
 /// `command` is exactly one simple `sudo` call without its own password or
 /// prompt option (`ssh_manager_core::filter::is_plain_sudo_invocation`):
 ///
-/// `/bin/sh -c 'set +e; sudo -S -p '<prompt>' -v && printf '%s\n' '<done>' && sudo -n …; s=$?; sudo -k; exit "$s"'`
+/// `/bin/sh -c 'set +eu; sudo -S -p '<prompt>' -v && printf '%s\n' '<done>' && sudo -n …; s=$?; sudo -k; exit "$s"'`
 /// (the inner form is quoted as one word, see [`under_posix_sh`])
 ///
 /// Only `sudo -v` runs before `<done>`, so a `<prompt>` before it is sudo's
@@ -171,8 +171,8 @@ impl SudoMarkers {
 /// they do not outlive the command.
 ///
 /// The POSIX form runs under `/bin/sh -c`, so the state of the login shell
-/// (a read-only `s`, `set -e`, an inherited `errexit` or `IFS`, …) cannot skip
-/// `sudo -k` or change the exit code (`set +e` first, `"$s"` quoted).
+/// (a read-only `s`, `set -e`, an inherited `errexit`, `nounset` or `IFS`, …) cannot skip
+/// `sudo -k` or change the exit code (`set +eu` first, `"$s"` quoted).
 /// Without a usable `/bin/sh` the wrapped command fails before sudo is
 /// reached, so no password is ever written (the transport feeds only after
 /// sudo's own prompt marker).
@@ -205,7 +205,7 @@ pub(super) fn command_with_stdin_password_flag(
     Some(if shell == CommandShell::Posix {
         // `/bin/sh -c`: the login shell's rc state (read-only `s`, `set -e`)
         // cannot touch the ending, and it reads one quoted word only.
-        under_posix_sh(&format!("set +e; {}", form("s=$?; sudo -k; exit \"$s\"")))
+        under_posix_sh(&format!("set +eu; {}", form("s=$?; sudo -k; exit \"$s\"")))
     } else {
         form("exit $status")
     })
@@ -214,11 +214,8 @@ pub(super) fn command_with_stdin_password_flag(
 /// Whether the stored password may be fed to `command` on a session whose
 /// shell is `shell`.
 fn feeds_on_shell(command: &str, shell: CommandShell) -> bool {
-    // `$'…'` / `$"…"` quote differently in bash than in dash (the `/bin/sh`
-    // the POSIX form runs under; applied to every shell), so the gate's reading of the command may
-    // differ from what the shell executes: no feed (fail closed).
     ssh_manager_core::filter::is_plain_sudo_invocation(command)
-        && !(command.contains("$'") || command.contains("$\""))
+        && !has_dollar_quoting(command)
         && match shell {
             CommandShell::Posix => true,
             CommandShell::Status => {
@@ -226,6 +223,14 @@ fn feeds_on_shell(command: &str, shell: CommandShell) -> bool {
             }
             CommandShell::Other => false,
         }
+}
+
+/// `$'…'` / `$"…"` quote differently in bash than in dash (the `/bin/sh` the
+/// POSIX form runs under; applied to every shell), so the gate's reading of
+/// the command may differ from what the shell executes: no feed (fail
+/// closed).
+fn has_dollar_quoting(command: &str) -> bool {
+    command.contains("$'") || command.contains("$\"")
 }
 
 /// Spec 0018, Abschnitt 7 / Spec 0068, Teil 3: ob die Aktion das hinterlegte Sudo-Passwort nutzt bzw. nutzen KANN —
@@ -457,6 +462,9 @@ enum ShellRefusal {
     /// A recognised non-POSIX shell, and the call has a character such a
     /// shell may read as syntax or a word it expands.
     ShellSyntax,
+    /// A POSIX shell, but the call has `$'…'` / `$"…"` quoting, which bash
+    /// and dash read differently.
+    DollarQuoting,
 }
 
 impl SudoFeedFacts {
@@ -467,6 +475,8 @@ impl SudoFeedFacts {
                 && !feeds_on_shell(&prepared.command, prepared.shell))
             .then_some(if prepared.shell == CommandShell::Other {
                 ShellRefusal::UnknownShell
+            } else if has_dollar_quoting(&prepared.command) {
+                ShellRefusal::DollarQuoting
             } else {
                 ShellRefusal::ShellSyntax
             }),
@@ -500,6 +510,7 @@ pub(super) fn sudo_password_note(
         None => match facts.shell_refusal {
             Some(ShellRefusal::UnknownShell) => Some(SUDO_NOTE_UNKNOWN_SHELL),
             Some(ShellRefusal::ShellSyntax) => Some(SUDO_NOTE_OTHER_SHELL),
+            Some(ShellRefusal::DollarQuoting) => Some(SUDO_NOTE_DOLLAR_QUOTING),
             None => Some(SUDO_NOTE_NOT_PLAIN),
         },
         Some((prompt, done)) => {
@@ -512,6 +523,7 @@ pub(super) fn sudo_password_note(
 
 pub(super) const SUDO_NOTE_NOT_PLAIN: &str = "smart-ssh: the stored sudo password is only handed to a command that is exactly one simple `sudo ...` call (no pipe, `;`, `&&`, `&`, redirection or substitution, and none of sudo's own -S, -A, -p or -n options). This command ran without it.";
 pub(super) const SUDO_NOTE_OTHER_SHELL: &str = "smart-ssh: the login shell of this server is not a POSIX shell, so the stored sudo password is only handed to a `sudo ...` call without any of & | ; \\ # ( ) $ < > ! ^ % = ~, a backtick or a line break after `sudo`, also inside quotes. This command ran without it.";
+pub(super) const SUDO_NOTE_DOLLAR_QUOTING: &str = "smart-ssh: the command uses `$'...'` or `$\"...\"` quoting, which bash and dash read differently, so the stored sudo password is not sent. Use plain single or double quotes. This command ran without it.";
 pub(super) const SUDO_NOTE_UNKNOWN_SHELL: &str = "smart-ssh: smart-ssh could not recognise the login shell of this server (it is not sh, bash, dash, ksh, ash, mksh, posh, fish, csh, tcsh or zsh), so the stored sudo password is not sent there. This command ran without it.";
 pub(super) const SUDO_NOTE_NO_PROMPT: &str = "smart-ssh: sudo did not show its usual password prompt in time, so the stored sudo password was not sent. For a redirection or several steps as root, use one plain call such as `sudo sh -c '...'`, or the file-write tool.";
 

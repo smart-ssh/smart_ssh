@@ -168,7 +168,7 @@ fn test_sudo_password_is_handed_over_only_with_the_stdin_flag() {
     assert_eq!(
         with_sudo.wire_text(),
         under_posix_sh(&format!(
-            "set +e; sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' && sudo -n ls; s=$?; sudo -k; exit \"$s\""
+            "set +eu; sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' && sudo -n ls; s=$?; sudo -k; exit \"$s\""
         ))
     );
     let (feed_markers, password) = with_sudo.sudo_feed().expect("password handed over");
@@ -571,4 +571,24 @@ async fn test_sudo_with_a_zsh_expansion_word_gets_no_password() {
         stderr.ends_with(&format!("{SUDO_NOTE_OTHER_SHELL}\n")),
         "{stderr}"
     );
+}
+
+/// Issue #2194: a POSIX session refused only for `$'…'` quoting is told so,
+/// not that its shell is not POSIX.
+#[tokio::test]
+async fn test_sudo_with_dollar_quoting_on_a_posix_shell_says_why() {
+    let command = "sudo echo $'a'";
+    assert!(ssh_manager_core::filter::is_plain_sudo_invocation(command));
+    let transport =
+        MockSshTransport::default().with_response(command, failed("sudo: a password is required"));
+    let (events, calls) =
+        run_with_stored_password_on(command, transport, Some(false), CommandShell::Posix).await;
+
+    assert!(calls.is_empty(), "{calls:?}");
+    let stderr = result_stderr(&events);
+    assert!(
+        stderr.ends_with(&format!("{SUDO_NOTE_DOLLAR_QUOTING}\n")),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("not a POSIX shell"), "{stderr}");
 }
