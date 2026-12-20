@@ -82,9 +82,7 @@ struct RusshExclusiveWriter {
 
 impl RusshExclusiveWriter {
     fn map_io_error(&self, e: &std::io::Error) -> SshError {
-        let message = format!("SFTP-Schreibfehler bei '{}': {e}", self.path);
-        self.session
-            .closed_or_channel(message, is_channel_gone_io(e))
+        map_io_error(&self.session, "Schreibfehler", &self.path, e)
     }
 }
 
@@ -141,11 +139,21 @@ impl SessionProbe {
 
     /// `SessionClosed` if the channel is gone and the session closed (#155).
     fn closed_or_channel(&self, message: String, channel_gone: bool) -> SshError {
-        if channel_gone && self.is_closed() {
-            SshError::SessionClosed(message)
-        } else {
-            SshError::ChannelError(message)
-        }
+        closed_or_channel_with_state(message, channel_gone, self.is_closed())
+    }
+}
+
+/// The single rule behind every "channel gone" mapping: `SessionClosed` only
+/// if the channel is gone and the session is closed, else `ChannelError`.
+fn closed_or_channel_with_state(
+    message: String,
+    channel_gone: bool,
+    session_closed: bool,
+) -> SshError {
+    if channel_gone && session_closed {
+        SshError::SessionClosed(message)
+    } else {
+        SshError::ChannelError(message)
     }
 }
 
@@ -274,9 +282,42 @@ pub(crate) fn map_sftp_subsystem_init_error(
     }
 }
 
+/// Maps the `io::Error` of a `russh-sftp` file handle (read, write, finish)
+/// with the current state of the SSH session; see [`map_io_error_with_state`].
 fn map_io_error(session: &SessionProbe, op: &str, path: &str, e: &std::io::Error) -> SshError {
-    let message = format!("SFTP-{op} bei '{path}': {e}");
-    session.closed_or_channel(message, is_channel_gone_io(e))
+    map_io_error_with_state(op, path, e, session.is_closed())
+}
+
+/// Decision behind [`map_io_error`]. If the `io::Error` wraps a
+/// `russh-sftp` client error, that error keeps its SFTP status through
+/// [`map_sftp_error`] (so `PermissionDenied` stays `SftpPermissionDenied`).
+/// Otherwise the text-based channel-gone check decides between
+/// `SessionClosed` (channel gone and session closed) and `ChannelError`.
+///
+/// With the pinned `russh-sftp` 2.4.0 the file handle flattens every client
+/// error to its text (`io::Error::other(e.to_string())`, `fs/file.rs`), so the
+/// wrapped error is not reachable there today and the second branch applies.
+/// The downcast takes effect as soon as a version keeps the error as the
+/// `io::Error` source. Status replies are flattened the same way
+/// (`io::Error::other(s.error_message)`), so a status from a write or finish
+/// also reaches the text-based branch.
+fn map_io_error_with_state(
+    op: &str,
+    path: &str,
+    e: &std::io::Error,
+    session_closed: bool,
+) -> SshError {
+    if let Some(wrapped) = e
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<RusshSftpError>())
+    {
+        return map_sftp_error(path, wrapped.clone(), session_closed);
+    }
+    closed_or_channel_with_state(
+        format!("SFTP-{op} bei '{path}': {e}"),
+        is_channel_gone_io(e),
+        session_closed,
+    )
 }
 
 /// Reads up to `len` bytes (at least one byte is requested) at `offset` from

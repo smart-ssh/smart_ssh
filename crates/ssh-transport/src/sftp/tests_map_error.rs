@@ -10,8 +10,8 @@ use russh_sftp::protocol::{Status, StatusCode};
 use ssh_manager_core::ssh::SshError;
 
 use super::{
-    is_channel_gone, is_channel_gone_io, map_sftp_error, map_sftp_init_error,
-    map_sftp_subsystem_init_error, SessionProbe,
+    is_channel_gone, is_channel_gone_io, map_io_error_with_state, map_sftp_error,
+    map_sftp_init_error, map_sftp_subsystem_init_error, SessionProbe,
 };
 
 const PATH: &str = "/srv/data/report.txt";
@@ -145,6 +145,54 @@ fn test_permission_denied_stays_sftp_permission_denied() {
             "session_closed={session_closed} -> {mapped:?}"
         );
     }
+}
+
+fn wrapped(e: RusshSftpError) -> std::io::Error {
+    std::io::Error::other(e)
+}
+
+#[test]
+fn test_io_error_wrapping_permission_denied_maps_to_sftp_permission_denied() {
+    for session_closed in [true, false] {
+        let io = wrapped(status(StatusCode::PermissionDenied));
+        let mapped = map_io_error_with_state("Schreibfehler", PATH, &io, session_closed);
+        assert!(
+            matches!(&mapped, SshError::SftpPermissionDenied(msg) if msg.contains(PATH)),
+            "session_closed={session_closed} -> {mapped:?}"
+        );
+    }
+}
+
+#[test]
+fn test_io_error_wrapping_other_status_maps_by_status() {
+    for session_closed in [true, false] {
+        let io = wrapped(status(StatusCode::Failure));
+        let mapped = map_io_error_with_state("Schreibfehler", PATH, &io, session_closed);
+        assert_channel_error(&mapped, "Failure");
+        for code in [StatusCode::NoConnection, StatusCode::ConnectionLost] {
+            let io = wrapped(status(code));
+            let mapped = map_io_error_with_state("Schreibfehler", PATH, &io, session_closed);
+            assert_session_closed(&mapped, &format!("{code:?}"));
+        }
+    }
+}
+
+#[test]
+fn test_io_error_without_wrapped_sftp_error_keeps_channel_gone_rule() {
+    let io = || std::io::Error::new(std::io::ErrorKind::BrokenPipe, "write channel closed");
+    assert_session_closed(
+        &map_io_error_with_state("Schreibfehler", PATH, &io(), true),
+        "BrokenPipe, closed",
+    );
+    assert_channel_error(
+        &map_io_error_with_state("Schreibfehler", PATH, &io(), false),
+        "BrokenPipe, open",
+    );
+    let other = std::io::Error::other("disk full");
+    assert_channel_error(
+        &map_io_error_with_state("Schreibfehler", PATH, &other, true),
+        "other, closed",
+    );
 }
 
 #[test]
