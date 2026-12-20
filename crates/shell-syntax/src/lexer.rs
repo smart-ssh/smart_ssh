@@ -22,7 +22,8 @@
 //! Where the shell would read another command than the tokenizer (a line
 //! continuation inside an operator, constructs the list driver cannot follow)
 //! the tokenizer reports an `Error` token instead (ADR 0179 lists every
-//! refusal class; function substitutions `${ …; }`, `$[…]`, `&>`, a `(` glued
+//! refusal class, for the tokenizer alone: the parser reads `&>`, `f()`,
+//! `name=(…)` and `case (a)`; function substitutions `${ …; }`, `$[…]`, `&>`, a `(` glued
 //! to word text or outside a command position, and a `#` glued to a
 //! redirection operator are refused as whole classes).
 //!

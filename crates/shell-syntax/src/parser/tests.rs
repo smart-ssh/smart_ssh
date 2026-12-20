@@ -708,6 +708,50 @@ fn compound_commands_inside_substitutions_and_after_ends() {
 }
 
 #[test]
+fn substitutions_in_the_redirects_of_every_compound_are_found() {
+    for input in [
+        "(x) > $(a)",
+        "{ x; } >$(a)",
+        "if x; then y; fi > $(a)",
+        "while x; do y; done > $(a)",
+        "for i in 1; do y; done > $(a)",
+        "case x in y) z;; esac > $(a)",
+        "f() { x; } > $(a)",
+        "(x) <<E\nbody $(a)\nE",
+    ] {
+        let texts = simple_texts(input);
+        assert!(texts.iter().any(|t| t == "a"), "{input}: {texts:?}");
+    }
+}
+
+#[test]
+fn the_path_names_every_enclosing_node() {
+    use NodeKind::*;
+    let paths = |input: &str| -> Vec<Vec<NodeKind>> {
+        tree(input).simple_commands().map(|c| c.path).collect()
+    };
+    assert_eq!(paths("if a; then b; fi"), [vec![If], vec![If]]);
+    assert_eq!(paths("while a; do b; done"), [vec![While], vec![While]]);
+    assert_eq!(paths("until a; do b; done"), [vec![Until], vec![Until]]);
+    assert_eq!(paths("case a in b) c;; esac"), [vec![Case]]);
+    assert_eq!(paths("f() { a; }"), [vec![FunctionDef, BraceGroup]]);
+    assert_eq!(paths("( { a; } )"), [vec![Subshell, BraceGroup]]);
+    assert_eq!(paths("a <(b)"), [vec![], vec![ProcessSubstitution]]);
+    assert_eq!(
+        paths("a $(if b; then c; fi)"),
+        [
+            vec![],
+            vec![CommandSubstitution, If],
+            vec![CommandSubstitution, If]
+        ]
+    );
+    assert_eq!(
+        paths("a <<E\n$(b)\nE"),
+        [vec![], vec![HereDocBody, CommandSubstitution]]
+    );
+}
+
+#[test]
 fn syntax_errors_are_opaque_and_the_rest_is_parsed() {
     use OpaqueReason::*;
     let cases: [(&str, &str, OpaqueReason, &[&str]); 7] = [

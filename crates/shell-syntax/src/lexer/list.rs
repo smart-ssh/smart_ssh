@@ -2,8 +2,9 @@
 //! `$(…)`, `<(…)` or `` `…` `` and to tokenize the top level: which words start
 //! a command, and which `)` ends a `case` pattern instead of the list.
 //!
-//! Nested lists hold no compound commands: they are refused (ADR 0179), so the
-//! `if`, loop, `case`, group and subshell tracking serves the top level, where
+//! When the tokenizer runs alone, nested lists hold no compound commands: they
+//! are refused (ADR 0179; the parser reads them, ADR 0181), so the `if`, loop,
+//! `case`, group and subshell tracking serves the top level, where
 //! only a separator, a pipe operator or a closing reserved word may follow the
 //! end of a compound command.
 //!
