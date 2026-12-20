@@ -62,6 +62,10 @@ pub struct CapabilityState {
     /// reported late can fake. Cleared by any other verdict and by a
     /// reconnect; changed only together with `shell`, under the watch lock.
     shell_verdict_from_early_end: AtomicBool,
+    /// The server gave a definitive "no" to the `sftp` subsystem
+    /// ([`SshError::SftpUnavailable`]); the per-message retry of the SFTP open
+    /// stops until a reconnect or an open that works.
+    sftp_subsystem_refused: AtomicBool,
 }
 
 impl CapabilityState {
@@ -70,6 +74,7 @@ impl CapabilityState {
             tx: watch::channel(initial).0,
             shell_input_seen: AtomicBool::new(false),
             shell_verdict_from_early_end: AtomicBool::new(false),
+            sftp_subsystem_refused: AtomicBool::new(false),
         }
     }
 
@@ -210,24 +215,24 @@ impl super::Session {
     /// install, update the flags"; lock order as in `docs/architecture.md`
     /// (SFTP channel first, transport second). `fallback` says whether the
     /// open may fall back to exec: the lazy open of a file action passes
-    /// `SubsystemOnly` so it never starts a process on the server.
+    /// `SubsystemOnly` so it never starts a process on the server. The open
+    /// itself is bounded by what `deadline` has left; waiting for the locks
+    /// is not (the caller bounds that if it needs to).
     pub(crate) async fn open_normal_sftp(
         &self,
         fallback: crate::sftp_open::Fallback,
+        deadline: crate::check_deadline::CheckDeadline,
     ) -> Result<(), SshError> {
         let mut locks = self.locks();
         let (mut guard, transport) = locks.sftp_then_transport_if_closed().await;
         let Some(mut transport) = transport else {
             return Ok(());
         };
-        match crate::sftp_open::open_sftp(
-            &mut *transport,
-            fallback,
-            crate::check_deadline::CheckDeadline::start(),
-        )
-        .await
-        {
+        match crate::sftp_open::open_sftp(&mut *transport, fallback, deadline).await {
             Ok((sftp, via_exec)) => {
+                self.capabilities
+                    .sftp_subsystem_refused
+                    .store(false, Ordering::SeqCst);
                 guard.install(sftp);
                 self.update_capabilities(|c| {
                     c.sftp = true;
@@ -236,6 +241,10 @@ impl super::Session {
                 Ok(())
             }
             Err(err) => {
+                self.capabilities.sftp_subsystem_refused.store(
+                    matches!(err, SshError::SftpUnavailable(_)),
+                    Ordering::SeqCst,
+                );
                 self.update_capabilities(|c| {
                     c.sftp = false;
                     c.sftp_via_exec = false;
@@ -243,6 +252,45 @@ impl super::Session {
                 Err(err)
             }
         }
+    }
+
+    /// Issue #1846: before the tools and prompt of a chat message are built,
+    /// gives a missing SFTP channel one more try (subsystem only: no command,
+    /// exec channel or shell is opened) — unless the server has already given a definitive "no"
+    /// (connect, an earlier retry). The time of the whole attempt, locks
+    /// included, is bounded by `PROBE_TIMEOUT`. Never an error: on any
+    /// failure `sftp` stays cleared and the file tools stay hidden.
+    pub async fn retry_sftp_open_for_tools(&self) {
+        if self.capabilities().sftp
+            || self
+                .capabilities
+                .sftp_subsystem_refused
+                .load(Ordering::SeqCst)
+        {
+            return;
+        }
+        let deadline = crate::check_deadline::CheckDeadline::start();
+        let Some(limit) = deadline.limit() else {
+            return;
+        };
+        let open = self.open_normal_sftp(crate::sftp_open::Fallback::SubsystemOnly, deadline);
+        match tokio::time::timeout(limit, open).await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => {
+                tracing::debug!(error = %err, "sftp retry before the chat turn failed");
+            }
+            Err(_) => tracing::debug!("sftp retry before the chat turn timed out"),
+        }
+    }
+
+    /// Issue #1846: the connect already got the server's definitive "no" to
+    /// the `sftp` subsystem; only at construction, like
+    /// [`Self::with_capabilities`].
+    pub fn with_sftp_subsystem_refused(self, refused: bool) -> Self {
+        self.capabilities
+            .sftp_subsystem_refused
+            .store(refused, Ordering::SeqCst);
+        self
     }
 
     /// Issue #1834: records the shell verdict of a refused shell/PTY request
@@ -275,8 +323,13 @@ impl super::Session {
     /// file actions and must not start a process on the server. A failure
     /// only clears the flags; the file browser reports it on use.
     pub(super) async fn reopen_sftp_after_reconnect(&self) {
+        self.capabilities
+            .sftp_subsystem_refused
+            .store(false, Ordering::SeqCst);
         let fallback = crate::sftp_open::Fallback::for_exec(self.capabilities().exec);
-        let _ = self.open_normal_sftp(fallback).await;
+        let _ = self
+            .open_normal_sftp(fallback, crate::check_deadline::CheckDeadline::start())
+            .await;
     }
 
     /// Issue #1666: opens an interactive shell on the transport and records
