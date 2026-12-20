@@ -54,7 +54,12 @@ Zusätzlich:
 Löschverhalten:
 
 - Wird eine Gruppe gelöscht, werden ihre Untergruppen mitgelöscht; die in ihr
-  liegenden Server bleiben erhalten und verlieren nur die Gruppenzuordnung.
+  liegenden Server bleiben erhalten und verlieren nur die Gruppenzuordnung. Die
+  Notizrevisionen der Gruppe und ihrer Untergruppen verschwinden mit ihnen;
+  Notizen anderer Gruppen, von Servern und globale Notizen bleiben. Alles
+  geschieht in einem Schritt: gelingt es nicht vollständig, bleibt die Gruppe
+  samt Notizen erhalten. Ein Datenbestand mit gelöschten Gruppen lässt sich
+  weiterhin sichern und wiederherstellen.
 - Wird ein Server gelöscht, verschwinden seine Tags, seine Chat-Sitzungen, seine
   Notizen mit allen Revisionen und seine serverbezogenen Filterregeln (Regeln,
   deren Geltungsbereich genau dieser Server ist; globale und Tag-Regeln bleiben);

@@ -151,6 +151,13 @@ auf TCP-Ebene schlecht verhält:
 - Höchstens 64 Verbindungen sind gleichzeitig offen; weitere werden sofort
   geschlossen, bestehende laufen weiter. Das geschieht vor der Prüfung des
   Tokens und verrät nichts über dessen Gültigkeit.
+- Eine Anfrage ohne oder mit falschem Token wird mit 401 beantwortet und die
+  Verbindung danach geschlossen; eine unauthentifizierte Verbindung lässt sich
+  nicht weiterverwenden. Authentifizierte Verbindungen bleiben offen.
+- Restrisiko: Ein lokaler Prozess ohne Token kann die Verbindungsgrenze
+  weiterhin belegen, indem er sich immer wieder neu verbindet; berechtigte
+  Clients werden dann abgewiesen. Token und Bindung an die Loopback-Adresse
+  schützen die Befehlsausführung, nicht die Verfügbarkeit des Listeners.
 - Das Ausschalten (oder Neustarten) des Servers wartet höchstens 2 Sekunden
   auf offene Verbindungen und bricht sie dann ab; danach ist der Port frei.
   Andere MCP-Einstellungen bleiben währenddessen bedienbar.
@@ -266,18 +273,24 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
   aktiven Tab. Solange der Hinweis beim ersten Start (Spec 0031) nicht
   bestätigt ist, scheitert der Verbindungsaufbau wie bei einem manuellen
   Verbindungsversuch.
-- **OS-Benachrichtigung.** Sobald die Sitzung steht, zeigt die App eine
-  native Benachrichtigung „Smart SSH: Bestätigung erforderlich" mit dem
-  Text „<Client> möchte eine Aktion auf '<Server>' ausführen." (ohne
-  Client-Namen „Ein externes Tool (MCP) …"). Kann die Benachrichtigung
-  nicht gezeigt werden (z. B. keine Berechtigung), läuft die Aktion trotzdem
-  normal weiter; der Client bekommt deswegen keinen Fehler.
+- **OS-Benachrichtigung.** Wartet die Aktion auf die Bestätigung und ist
+  das App-Fenster nicht im Vordergrund, meldet die App das nach Spec 0119
+  (Benachrichtigung und Aufmerksamkeitsanforderung, abschaltbar); der Text
+  nennt die Art, den Server und den Client-Namen („… – über MCP-Client: <Name>“, der Name steht zuletzt),
+  nie den Inhalt der Aktion. Kann die Benachrichtigung nicht gezeigt werden
+  (z. B. keine Berechtigung), läuft die Aktion trotzdem normal weiter; der
+  Client bekommt deswegen keinen Fehler. Die Benachrichtigung erscheint nur,
+  wenn tatsächlich eine Bestätigung auf den Nutzer wartet: eine Aktion, die
+  sofort abgewiesen wird (z. B. weil der Server keine Befehlsausführung
+  bzw. kein SFTP bietet), löst keine aus.
 - **Client-Name.** Übermittelt der Client beim Verbindungsaufbau einen
   Namen (`clientInfo.name`), nennen Abzeichen, Tab und Benachrichtigung ihn
   (gekürzt nach Spec 0104, §2); sonst steht dort die allgemeine
   Bezeichnung „externes Tool".
-- **Nur die vier aktionsauslösenden Tools** legen Sitzung und Tab an und
-  benachrichtigen. `list_servers` und `get_server_notes` bleiben still.
+- **Nur die vier aktionsauslösenden Tools** legen Sitzung und Tab an; eine
+  Benachrichtigung entsteht nur, wenn ihre Aktion auf eine Bestätigung wartet
+  (nicht bei einer Ablehnung durch den Filter oder einer Aktion ohne
+  Bestätigung). `list_servers` und `get_server_notes` bleiben still.
 
 ## 10a. Erweiterungspunkt für Editionen
 
@@ -346,8 +359,10 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   unterscheidbare Entscheidung; der Nutzer wurde nicht gefragt),
   fehlgeschlagen. Das eingebaute Tool meldet beide Fälle weiterhin als
   „Abgelehnt: …". Antwortet eine Erweiterung mit einer Aufgabe,
-  ist das sofort die Antwort des Tool-Aufrufs; das Timeout aus §7 gilt dafür
-  nicht, und die Aktionskarte bleibt bis zur Entscheidung oder bis die
+  ist das die Antwort des Tool-Aufrufs, sobald seine Sitzung geöffnet ist
+  (Spec 0104; die Frist aus §7 gilt für dieses Warten, ohne Sitzung läuft
+  der Aufruf wie ohne Aufgaben weiter); nach der Antwort gilt das
+  Timeout aus §7 nicht mehr, und die Aktionskarte bleibt bis zur Entscheidung oder bis die
   MCP-Sitzung schließt. Ohne Genehmigung läuft nichts, auch nicht als
   Aufgabe. Antwortet keine Erweiterung mit einer Aufgabe, verhält sich der
   Aufruf wie ohne Aufgaben (inkl. Haken für genehmigte Kommandos und
@@ -413,8 +428,9 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   das Endergebnis bleibt abrufbar; Abbrechen beendet das Kommando; die
   Schließen-Meldung trägt denselben Sitzungsschlüssel wie die Aufrufe.
 - Aufgaben (§10a): Der Server verhandelt Revision 2026-07-28 und weiterhin
-  die vorige. Mit angekündigten Aufgaben antwortet eine Erweiterung sofort
-  mit einer Aufgabe, bevor der Nutzer entschieden hat; `tasks/get` liefert
+  die vorige. Mit angekündigten Aufgaben antwortet eine Erweiterung, sobald die
+  Sitzung des Aufrufs geöffnet ist (Spec 0104), mit einer Aufgabe, bevor der
+  Nutzer entschieden hat; `tasks/get` liefert
   ihren Status, `tasks/cancel` erreicht sie. Ohne Ankündigung wird der Haken
   nicht aufgerufen. Abgelehnt und vom Filter gesperrt lösen die Entscheidung
   entsprechend auf. Die Aufgaben-ID eines anderen Clients, einer geschlossenen Sitzung oder mit
@@ -445,8 +461,11 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   Wildcard-Adresse mit demselben Port gelingt, umfasst dann aber alle
   Schnittstellen außer `127.0.0.1` und erhält keine Verbindung, die an den
   Endpunkt geht.
-- Ein Klick auf die OS-Benachrichtigung öffnet den MCP-Tab nicht gezielt;
-  welches Fenster in den Vordergrund kommt, bestimmt das Betriebssystem.
-- Während die Verbindung auf eine Host-Key-Entscheidung wartet, gibt es
-  noch keine OS-Benachrichtigung; sichtbar ist dann nur der Host-Key-Dialog
-  in der App.
+- Ein Klick auf die OS-Benachrichtigung zeigt den MCP-Tab noch nicht gezielt;
+  was er bewirkt, bestimmt das Betriebssystem (Spec 0119, §3).
+- Eine erledigte Benachrichtigung bleibt im Benachrichtigungscenter stehen
+  (Spec 0119, §2). Auf Android gibt es keine OS-Benachrichtigung für
+  wartende MCP-Aktionen.
+- Während die Verbindung auf eine Host-Key-Entscheidung wartet, meldet die
+  App den Host-Key nach Spec 0119 (Art „Host-Key“, mit dem Tab des
+  Verbindungsaufbaus).

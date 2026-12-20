@@ -1,9 +1,8 @@
 //! Gemeinsame Test-Hilfen (Fixtures, Mock-Aufbauten) für die Testmodule von
 //! `orchestration`s Untermodulen `chat_turn`, `action_exec`, `notes` und
-//! `remote_files` — gemeinsame Test-Hilfen liegen in einem
-//! `cfg(test)`-Modul, nicht dupliziert (ADR 0076). Reine
-//! Verschiebung aus dem bisherigen `orchestration::tests`-Modulkopf, keine
-//! Verhaltensänderung.
+//! `remote_files` — sie liegen in einem eigenen Modul, nicht dupliziert (ADR
+//! 0076). Es wird unter `cfg(test)` und, für `turn_harness` (Issue #2248),
+//! unter dem Feature `test-support` kompiliert.
 
 use ssh_manager_core::filter::PolicyRules;
 use std::collections::HashMap;
@@ -17,7 +16,10 @@ use ssh_manager_core::ai::{
     SessionContext,
 };
 use ssh_manager_core::filter::{Decision, EffectiveScope, FilterEngine, PolicyStore, Rule};
-use ssh_manager_core::profiles::{AiAction, ProfileStore, Server};
+use ssh_manager_core::profiles::AiAction;
+#[cfg(test)]
+use ssh_manager_core::profiles::{ProfileStore, Server};
+#[cfg(test)]
 use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::ssh::{CommandOutput, InteractiveShell, PtySize, SshError};
 
@@ -36,7 +38,6 @@ use uuid::Uuid;
 
 /// Tests, die `handle_action_proposed` direkt aufrufen: ein frisches,
 /// unabhängiges Ablehnungs-Flag pro Aufruf (Spec 0068, Teil 4).
-#[cfg(test)]
 pub(crate) fn test_fresh_rejection_flag() -> &'static std::sync::atomic::AtomicBool {
     Box::leak(Box::new(std::sync::atomic::AtomicBool::new(false)))
 }
@@ -475,7 +476,9 @@ pub(crate) fn session_with_ai_provider(
             // prüfen, setzen es ausdrücklich über
             // `set_red_risk_always_confirm_for_tests(false)`.
             red_risk_always_confirm: true,
-            posix_shell: std::sync::atomic::AtomicBool::new(true),
+            shell: crate::session::CommandShellCell::new(
+                ssh_manager_core::ssh::CommandShell::Posix,
+            ),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),
@@ -751,6 +754,7 @@ pub(crate) async fn respond_to_first_proposed_action(
 /// angelegten `chat_sessions`-Zeile — für Tests, die `push_history`s
 /// tatsächliche DB-Anbindung end-to-end prüfen wollen, nicht nur den
 /// In-Memory-`SessionContext`.
+#[cfg(test)]
 pub(crate) async fn session_with_real_chat_persistence(
     ai_events: Vec<AiEvent>,
     transport: MockSshTransport,

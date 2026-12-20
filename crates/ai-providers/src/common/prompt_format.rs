@@ -27,7 +27,9 @@ pub fn role_label(role: Role) -> &'static str {
 /// and its `security_notice` lose their meaning.
 pub fn history_entry_text(content: &MessageContent) -> String {
     match content {
-        MessageContent::Text(text) => text.clone(),
+        // Issue #2247: a failed action reads exactly like today's `Text` with
+        // `Role::ActionResult`, so the request bodies do not change.
+        MessageContent::Text(text) | MessageContent::ActionError(text) => text.clone(),
         MessageContent::CommandResult {
             command,
             output,
