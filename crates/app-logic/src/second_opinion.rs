@@ -10,7 +10,7 @@
 //! (Tauri-gebunden, in `app-shell`) — dieses Modul bekommt den fertigen
 //! `&dyn AiProvider` als Wert übergeben (Spec 0084, §4) und ist selbst
 //! Tauri-frei, damit `orchestration` (die einzigen Aufrufer,
-//! `action_exec::{escalate_data_risk, run_injection_check}`) es ohne
+//! `action_exec::{escalate_data_risk, check_for_injected_instructions}`) es ohne
 //! Rückgriff auf `app-shell` benutzen kann.
 
 use futures::StreamExt;

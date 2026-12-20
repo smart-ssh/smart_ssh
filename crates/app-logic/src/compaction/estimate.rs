@@ -62,7 +62,8 @@ const ACTION_REJECTED_WRAPPER_TOKEN_OVERHEAD: usize = 20;
 /// messen statt es nachzubilden/zu schätzen.
 pub(super) fn estimate_message_tokens(message: &ChatMessage) -> usize {
     match &message.content {
-        MessageContent::Text(text) => estimate_tokens(text),
+        // Issue #2247: a failed action's text is the form that is sent.
+        MessageContent::Text(text) | MessageContent::ActionError(text) => estimate_tokens(text),
         MessageContent::CommandResult {
             command, output, ..
         } => {

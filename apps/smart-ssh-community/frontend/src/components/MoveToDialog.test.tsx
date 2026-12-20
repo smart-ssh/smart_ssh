@@ -75,6 +75,19 @@ describe("MoveToDialog", () => {
     expect(self).not.toHaveTextContent("current");
   });
 
+  it("marks only the top-level row as current for a group whose parent is missing", () => {
+    const orphaned = [...groups, group("g-orph", "orphaned", "g-gone")];
+    const { dialog } = renderDialog({ kind: "group", id: "g-orph", label: "orphaned" }, [], orphaned);
+    expect(within(dialog).getByRole("button", { name: /top level \(no group\)/ })).toHaveTextContent("current");
+    expect(within(dialog).getAllByText("current")).toHaveLength(1);
+  });
+
+  it("marks only the top-level row as current for a server whose group is missing", () => {
+    const { dialog } = renderDialog({ kind: "server", id: "s9", label: "lost" }, [server("s9", "lost", "g-gone")]);
+    expect(within(dialog).getByRole("button", { name: /top level \(no group\)/ })).toHaveTextContent("current");
+    expect(within(dialog).getAllByText("current")).toHaveLength(1);
+  });
+
   it("lists a group whose parent is missing at depth 0 and lets it be chosen", () => {
     const orphaned = [...groups, group("g-orph", "orphaned", "g-gone")];
     const { dialog, onMove } = renderDialog({ kind: "server", id: "s1", label: "db-prod" }, [server("s1", "db-prod", "g-prod")], orphaned);

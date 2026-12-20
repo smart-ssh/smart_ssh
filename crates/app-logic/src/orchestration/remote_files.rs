@@ -75,7 +75,10 @@ pub async fn ensure_sftp_open(session: &Session) -> Result<(), SshError> {
     // connect and the reconnect, never from here (this runs for AI file
     // actions, which must not start a process on the server).
     session
-        .open_normal_sftp(crate::sftp_open::Fallback::SubsystemOnly)
+        .open_normal_sftp(
+            crate::sftp_open::Fallback::SubsystemOnly,
+            crate::check_deadline::CheckDeadline::start(),
+        )
         .await
 }
 
@@ -753,30 +756,47 @@ pub(crate) async fn execute_write_remote_file(
                         SshError::SftpPermissionDenied(String::new()).code(),
                     )
                     .await;
+                let code = Some(
+                    // Same underlying error case (`SftpPermissionDenied`) as the
+                    // Err arm above, caught here without a sudo attempt (no
+                    // password announced, or no command execution).
+                    SshError::SftpPermissionDenied(String::new()).code(),
+                );
                 // Without command execution sudo is impossible whatever is
                 // stored, so the message must not claim a missing password and
-                // keeps the original SFTP error.
-                let message = if session.capabilities().exec {
-                    format!(
-                        "Zugriff verweigert beim Schreiben von '{path}' — erhöhte Rechte nötig, \
-                         aber kein Sudo-Passwort für diesen Server hinterlegt."
-                    )
-                } else {
-                    format!(
-                        "Zugriff verweigert beim Schreiben von '{path}' ({original}) — erhöhte \
-                         Rechte würden Sudo und damit Befehlsausführung auf diesem Server \
-                         erfordern, die nicht verfügbar ist."
-                    )
-                };
+                // keeps the original SFTP error. That text is the server's:
+                // it goes through the fenced path (Spec 0039).
+                if !session.capabilities().exec {
+                    return Box::pin(emit_action_error_with_server_text(
+                        session,
+                        emitter,
+                        session_id,
+                        action_id,
+                        (
+                            &format!(
+                                "Zugriff verweigert beim Schreiben von '{path}' — erhöhte Rechte \
+                                 würden Sudo und damit Befehlsausführung auf diesem Server \
+                                 erfordern, die nicht verfügbar ist"
+                            ),
+                            "Zugriff verweigert beim Schreiben der Datei — erhöhte Rechte \
+                             würden Sudo und damit Befehlsausführung auf diesem Server \
+                             erfordern, die nicht verfügbar ist",
+                        ),
+                        (&path, &original),
+                        code,
+                        persist,
+                    ))
+                    .await;
+                }
                 return emit_action_error(
                     session,
                     emitter,
                     session_id,
-                    message,
-                    // Same underlying error case (`SftpPermissionDenied`) as the
-                    // Err arm above, caught here without a sudo attempt (no
-                    // password announced, or no command execution).
-                    Some(SshError::SftpPermissionDenied(String::new()).code()),
+                    format!(
+                        "Zugriff verweigert beim Schreiben von '{path}' — erhöhte Rechte nötig, \
+                         aber kein Sudo-Passwort für diesen Server hinterlegt."
+                    ),
+                    code,
                     persist,
                 )
                 .await;

@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Khi tắt, trình duyệt tệp không cung cấp quyền nâng cao cho máy chủ này.",
     "fileTransferOnlyLabel": "Chỉ truyền tệp (không có terminal)",
     "fileTransferOnlyHint": "Bỏ qua terminal và việc kiểm tra lệnh. Dành cho máy chủ chỉ cho phép SFTP.",
+    "elevationUnavailableFileTransferOnly": "Không khả dụng: khi bật “Chỉ truyền tệp”, phiên không bao giờ đề xuất quyền nâng cao.",
     "startDirectoryLabel": "Thư mục khởi đầu (terminal và trình duyệt tệp)",
     "startDirectoryPlaceholder": "Thư mục home",
     "startDirectoryHint": "Đường dẫn tuyệt đối (/…) hoặc đường dẫn bắt đầu bằng ~/. Terminal chuyển đến đó bằng một lệnh cd hiển thị rõ, trình duyệt tệp mở tại đó. Lệnh của AI luôn chạy trong thư mục home. Để trống = thư mục home.",
@@ -668,6 +669,7 @@
     "FILTER_RULE_CONFIRM": "Quy tắc yêu cầu xác nhận",
     "FILTER_NO_RULE_MATCHED": "Không tìm thấy quy tắc phù hợp",
     "FILTER_RULE_PATTERN_INVALID": "Mẫu không hợp lệ trong một quy tắc lọc. Vui lòng sửa lại mẫu.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Máy chủ này không còn tồn tại. Hãy chọn máy chủ khác hoặc phạm vi khác cho quy tắc.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Nội dung từ máy chủ đã được đọc trong phiên này – cần xác nhận",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Phát hiện khả năng có nỗ lực chèn chỉ thị qua nội dung máy chủ – cần xác nhận",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Được yêu cầu qua MCP – luôn cần xác nhận",
@@ -734,7 +736,8 @@
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Không tìm thấy tệp khóa trên thiết bị này",
     "SSH_NO_COMMON_ALGORITHM": "Không có thuật toán SSH chung với máy chủ. Phần mềm SSH của nó quá cũ hoặc quá hạn chế. Hãy cập nhật hoặc bật các thuật toán hiện đại.",
     "EDIT_COPY_PROGRAM_REFUSED": "Không thể dùng chương trình này cho một loại tệp: đó là shell, trình thông dịch, terminal, trình lập lịch hoặc trình khởi chạy, là tập lệnh do trình thông dịch chạy hoặc không phải tệp chương trình, nằm trong thư mục riêng của ứng dụng hoặc thư mục tải xuống, hoặc không tìm thấy. Hãy chọn ứng dụng khác trong Cài đặt → Tệp.",
-    "EDIT_COPY_PROGRAM_TYPE": "Loại tệp này có thể chạy như một chương trình nên không được mở bằng ứng dụng mặc định. Hãy đặt ứng dụng cho loại này trong Cài đặt → Tệp."
+    "EDIT_COPY_PROGRAM_TYPE": "Loại tệp này có thể chạy như một chương trình nên không được mở bằng ứng dụng mặc định. Hãy đặt ứng dụng cho loại này trong Cài đặt → Tệp.",
+    "EDIT_COPY_NO_PROGRAM": "Không có chương trình nào trên máy tính này mở loại tệp này. Hãy đặt ứng dụng cho loại này trong Cài đặt → Tệp."
   },
   "mcpServer": {
     "hint": "Các ứng dụng khách MCP bên ngoài có thể dùng mục này để đề xuất lệnh, đọc/ghi tệp và cập nhật ghi chú trên các máy chủ trong danh sách cho phép — mọi yêu cầu luôn cần xác nhận trong ứng dụng, bất kể các quy tắc cho phép hiện có.",
@@ -1469,6 +1472,10 @@
       "title": "Không có shell",
       "text": "Máy chủ này chỉ cho phép truyền tệp. Hãy quản lý tệp trong trình duyệt tệp."
     },
+    "noShellByChoice": {
+      "title": "Terminal đã tắt",
+      "text": "Máy chủ này được đặt thành “{{setting}}”. Hãy tắt cài đặt đó trong phần cài đặt máy chủ để dùng terminal. Hãy quản lý tệp trong trình duyệt tệp."
+    },
     "noSftp": {
       "title": "Không thể truyền tệp",
       "text": "Máy chủ này không cung cấp truy cập SFTP. Hãy dùng terminal để làm việc với tệp."
@@ -1508,6 +1515,13 @@
     "seconds30": "30 giây",
     "seconds60": "60 giây",
     "minutes5": "5 phút"
+  },
+  "pendingRequests": {
+    "label": "Yêu cầu đang chờ",
+    "notify": "Thông báo khi có yêu cầu đang chờ",
+    "notifyHint": "Khi cửa sổ ở nền và có việc đang chờ bạn (phê duyệt, mật khẩu, khóa máy chủ, câu hỏi), một thông báo hệ thống sẽ xuất hiện.",
+    "attention": "Nhảy/nhấp nháy biểu tượng ứng dụng khi có yêu cầu đang chờ",
+    "attentionHint": "Biểu tượng Dock nảy lên, nút thanh tác vụ nhấp nháy hoặc cửa sổ được đánh dấu khẩn cấp cho đến khi bạn quay lại."
   },
   "voice": {
     "start": "Bắt đầu nhập bằng giọng nói",
