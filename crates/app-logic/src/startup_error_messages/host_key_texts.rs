@@ -70,6 +70,18 @@ mod tests {
         }
     }
 
+    /// Spec 0109, I5: the same dialog is shown when completing the pending host
+    /// keys of an import fails (decode or write), so it must not claim a pure
+    /// read failure.
+    #[test]
+    fn host_key_database_failure_text_covers_reading_and_writing() {
+        let db = Path::new("/tmp/test/smart-ssh.db");
+        let en = host_key_database_failure_text(db, Language::En).message;
+        assert!(en.contains("read") && en.contains("write"), "{en}");
+        let de = host_key_database_failure_text(db, Language::De).message;
+        assert!(de.contains("gelesen") && de.contains("geschrieben"), "{de}");
+    }
+
     /// spec-reviewer Lauf 4, Fund 9: Der Fehler zum Host-Key-Speicher nennt
     /// **dessen** Pfad, nicht den der Datenbank.
     ///

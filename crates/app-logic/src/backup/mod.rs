@@ -96,15 +96,3 @@ impl From<persistence_sqlite::BackupStoreError> for BackupOpError {
         Self::Store(e)
     }
 }
-
-#[cfg(test)]
-mod host_keys_message_tests {
-    use super::BackupOpError;
-
-    #[test]
-    fn host_keys_message_does_not_claim_a_read_failure() {
-        let text = BackupOpError::HostKeys.to_string();
-        assert!(!text.contains("could not be read"), "{text}");
-        assert!(text.contains("prepared or written"), "{text}");
-    }
-}
