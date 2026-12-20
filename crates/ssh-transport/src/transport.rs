@@ -193,7 +193,7 @@ fn map_not_started_error(e: russh::Error) -> SshError {
     match e {
         russh::Error::ChannelOpenFailure(_) | russh::Error::SendError => {
             SshError::ExecUnavailable(
-                "Der Kanal für den Befehl konnte nicht geöffnet werden (The channel for the command could not be opened)"
+                "Der Kanal für den Befehl konnte nicht geöffnet oder die Anfrage nicht gesendet werden (The channel could not be opened or the request not sent)"
                     .to_string(),
             )
         }
@@ -475,7 +475,8 @@ impl RusshTransport {
     /// server sends before its reply are kept (within the early-output cap)
     /// and come first from the returned channel; `into_stream` (SFTP over a
     /// command) drops them. A
-    /// refusal fails with `ExecUnavailable`; without stdin and with
+    /// refusal, a refused channel open or a request that could not be queued
+    /// fails with `ExecUnavailable`; without stdin and with
     /// `eof_without_stdin` the channel gets EOF right after the request was
     /// accepted (like `ssh host cmd </dev/null`), so a command that reads
     /// stdin (`cat`, a forced `internal-sftp`) ends instead of waiting.

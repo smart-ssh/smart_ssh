@@ -202,7 +202,10 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   sudo ihn ablehnt, bevor die Shell darunter startet (Werkzeug nicht erlaubt,
   Passwort fehlt oder falsch), bei Ausstieg 70 (Werkzeuge nicht bekannt
   sicher) oder 71 (Wurzel nicht wie verlangt) der gestarteten Shell, oder
-  wenn der Server die Ausführungsanfrage ausdrücklich ablehnt. Scheitert er
+  wenn der Server die Ausführungsanfrage ausdrücklich ablehnt oder der
+  Kanal dafür nicht geöffnet werden kann. Eine fehlende Startmarke gilt nur
+  bei vollständigem Ergebnis (Ausstiegscode vorhanden, Ausgabe nicht
+  abgeschnitten) als Ablehnung von sudo. Scheitert er
   auf andere Weise, nachdem das Werkzeug begonnen haben kann (anderer Ausstieg
   ungleich 0 der gestarteten Shell, abgerissene Verbindung, ein Startfehler
   nach dem Senden der Anfrage), endet die Aktion mit der übersetzten
