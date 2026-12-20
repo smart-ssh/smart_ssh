@@ -244,6 +244,12 @@ async fn test_shutdown_is_bounded_with_half_sent_request_and_frees_port() {
     tokio::time::timeout(Duration::from_secs(5), handle.shutdown())
         .await
         .expect("shutdown returns in bounded time");
+    // The abort after the grace period must have closed both stalled
+    // connections by the time shutdown returns (EOF or reset, not a hang).
+    let mut in_flight = in_flight;
+    let mut stalled_head = stalled_head;
+    read_until_closed(&mut in_flight).await;
+    read_until_closed(&mut stalled_head).await;
     // Client sockets still open can block a re-bind (Windows).
     drop((in_flight, stalled_head, probe));
     let mut attempts = 0;
