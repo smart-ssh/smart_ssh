@@ -2,15 +2,17 @@
 //! subsystem) and replaying what arrived before it (issue #1767).
 
 use std::collections::VecDeque;
-use std::ops::{Deref, DerefMut};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use russh::client::Msg;
 use russh::{Channel, ChannelMsg};
+use ssh_manager_core::ssh::SshError;
 
 /// How long a server may take to answer a shell, exec or SFTP subsystem
-/// request before the call fails with `SshError::Timeout`.
+/// request before the call fails with `SshError::Timeout`. The limit applies
+/// per request (the PTY and the shell request of `open_shell` each get it)
+/// and also holds when the server sends output or `Eof` without replying.
 pub(crate) const REQUEST_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Most bytes of early output kept while waiting for a reply. russh refills
@@ -26,7 +28,8 @@ pub(crate) const EARLY_MAX_MESSAGES: usize = 1024;
 pub(crate) enum RequestReply {
     Accepted,
     Refused,
-    /// `Close`/`Eof` or the end of the channel came before any reply.
+    /// `Close` or the end of the channel came before any reply. (`Eof` alone
+    /// is not final: a server may send output and `Eof` and answer later.)
     Closed,
     /// No reply within the time limit.
     TimedOut,
@@ -35,11 +38,14 @@ pub(crate) enum RequestReply {
     Overflow,
 }
 
-/// Source of channel messages for [`wait_for_request_reply`]; a seam so the
-/// reply handling is testable without a server.
+/// Source of channel messages for [`wait_for_request_reply`] and the channel
+/// that [`require_accepted`] closes; a seam so the reply handling is testable
+/// without a server.
 #[async_trait]
 pub(crate) trait ReplySource: Send {
     async fn next_msg(&mut self) -> Option<ChannelMsg>;
+    /// Best effort: the channel is useless after a failed request either way.
+    async fn close_channel(&mut self);
 }
 
 #[async_trait]
@@ -47,9 +53,13 @@ impl ReplySource for Channel<Msg> {
     async fn next_msg(&mut self) -> Option<ChannelMsg> {
         self.wait().await
     }
+
+    async fn close_channel(&mut self) {
+        let _ = self.close().await;
+    }
 }
 
-/// Output and exit messages a server sent before its reply, in arrival
+/// Output, exit messages and `Eof` a server sent before its reply, in arrival
 /// order, with a cap on bytes and message count.
 #[derive(Debug)]
 pub(crate) struct EarlyOutput {
@@ -102,8 +112,11 @@ impl EarlyOutput {
 }
 
 /// Waits up to `timeout` for `Success`/`Failure` to a request sent with
-/// `want_reply` (`None` = channel gone). With `early`, output and exit
-/// messages that a server sends before its reply are collected in arrival
+/// `want_reply` (`None` = channel gone). `Eof` does not end the wait: the
+/// server may still answer, so only `Close`, the end of the channel or the
+/// timeout do (a server that sends `Eof` and then nothing is held no longer
+/// than `timeout`). With `early`, output, exit messages and `Eof` that a
+/// server sends before its reply are collected in arrival
 /// order, so the consumer can replay them once the request was accepted;
 /// more than the buffer holds ends the wait with `Overflow`. Without `early`
 /// (SFTP subsystem: the server speaks only after the client's INIT) they are
@@ -118,12 +131,13 @@ pub(crate) async fn wait_for_request_reply(
             match source.next_msg().await {
                 Some(ChannelMsg::Success) => return RequestReply::Accepted,
                 Some(ChannelMsg::Failure) => return RequestReply::Refused,
-                Some(ChannelMsg::Close | ChannelMsg::Eof) | None => return RequestReply::Closed,
+                Some(ChannelMsg::Close) | None => return RequestReply::Closed,
                 Some(
                     msg @ (ChannelMsg::Data { .. }
                     | ChannelMsg::ExtendedData { .. }
                     | ChannelMsg::ExitStatus { .. }
-                    | ChannelMsg::ExitSignal { .. }),
+                    | ChannelMsg::ExitSignal { .. }
+                    | ChannelMsg::Eof),
                 ) => {
                     if let Some(buf) = early.as_deref_mut() {
                         if !buf.push(msg) {
@@ -140,8 +154,60 @@ pub(crate) async fn wait_for_request_reply(
         .unwrap_or(RequestReply::TimedOut)
 }
 
+/// The server sent more output before answering a channel request than the
+/// early-output buffer holds (issue #1767).
+pub(crate) fn early_overflow_error() -> SshError {
+    SshError::ChannelError(
+        "Der Server hat vor seiner Antwort zu viel Ausgabe gesendet (The server sent too much output before answering the request)"
+            .to_string(),
+    )
+}
+
+/// Names of the requests for the "connection closed during the …" error of
+/// [`require_accepted`]; the PTY, shell and exec sites pass the one for their
+/// request. The SFTP open builds its own `Closed` error (see
+/// [`require_accepted_or`]).
+pub(crate) const REQUEST_PTY: &str = "Terminal-Anfrage (PTY)";
+pub(crate) const REQUEST_SHELL: &str = "Shell-Anfrage";
+pub(crate) const REQUEST_EXEC: &str = "Exec-Anfrage";
+
+/// Turns the outcome of [`wait_for_request_reply`] into a result and closes
+/// `channel` for every outcome except `Accepted` (the single place that
+/// decides this). `refused` is the error for a refusal; `request` names the
+/// request in the "connection closed during the …" error (e.g. "Shell-Anfrage").
+pub(crate) async fn require_accepted(
+    reply: RequestReply,
+    channel: &mut impl ReplySource,
+    refused: SshError,
+    request: &str,
+) -> Result<(), SshError> {
+    let closed = SshError::SessionClosed(format!("Verbindung während der {request} geschlossen"));
+    require_accepted_or(reply, channel, refused, closed).await
+}
+
+/// Like [`require_accepted`], with the error for `Closed` given directly, for
+/// a caller that tells the cases apart (the SFTP open: channel closed by the
+/// server vs. session gone).
+pub(crate) async fn require_accepted_or(
+    reply: RequestReply,
+    channel: &mut impl ReplySource,
+    refused: SshError,
+    closed: SshError,
+) -> Result<(), SshError> {
+    let err = match reply {
+        RequestReply::Accepted => return Ok(()),
+        RequestReply::Refused => refused,
+        RequestReply::Closed => closed,
+        RequestReply::TimedOut => SshError::Timeout,
+        RequestReply::Overflow => early_overflow_error(),
+    };
+    channel.close_channel().await;
+    Err(err)
+}
+
 /// A channel whose first messages are the ones that arrived before the
-/// request reply. Everything else is the plain channel (`Deref`).
+/// request reply. Only the methods its callers need are forwarded, so no
+/// caller can reach the inner `wait()` and skip the buffered messages.
 pub(crate) struct ReplayChannel {
     channel: Channel<Msg>,
     early: VecDeque<ChannelMsg>,
@@ -171,18 +237,36 @@ impl ReplayChannel {
     pub(crate) fn into_stream(self) -> russh::ChannelStream<Msg> {
         self.channel.into_stream()
     }
-}
 
-impl Deref for ReplayChannel {
-    type Target = Channel<Msg>;
-    fn deref(&self) -> &Self::Target {
-        &self.channel
+    pub(crate) async fn data_bytes(
+        &self,
+        data: impl Into<bytes::Bytes>,
+    ) -> Result<(), russh::Error> {
+        self.channel.data_bytes(data).await
     }
-}
 
-impl DerefMut for ReplayChannel {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.channel
+    pub(crate) async fn window_change(
+        &self,
+        col_width: u32,
+        row_height: u32,
+        pix_width: u32,
+        pix_height: u32,
+    ) -> Result<(), russh::Error> {
+        self.channel
+            .window_change(col_width, row_height, pix_width, pix_height)
+            .await
+    }
+
+    pub(crate) async fn signal(&self, signal: russh::Sig) -> Result<(), russh::Error> {
+        self.channel.signal(signal).await
+    }
+
+    pub(crate) async fn eof(&self) -> Result<(), russh::Error> {
+        self.channel.eof().await
+    }
+
+    pub(crate) async fn close(&self) -> Result<(), russh::Error> {
+        self.channel.close().await
     }
 }
 
@@ -196,6 +280,20 @@ mod tests {
         async fn next_msg(&mut self) -> Option<ChannelMsg> {
             self.0.pop_front().flatten()
         }
+        async fn close_channel(&mut self) {}
+    }
+
+    /// Counts how often the channel was closed.
+    #[derive(Default)]
+    struct CloseCounter(usize);
+    #[async_trait]
+    impl ReplySource for CloseCounter {
+        async fn next_msg(&mut self) -> Option<ChannelMsg> {
+            None
+        }
+        async fn close_channel(&mut self) {
+            self.0 += 1;
+        }
     }
 
     /// Never answers.
@@ -205,6 +303,20 @@ mod tests {
         async fn next_msg(&mut self) -> Option<ChannelMsg> {
             std::future::pending().await
         }
+        async fn close_channel(&mut self) {}
+    }
+
+    /// One `Eof`, then nothing.
+    struct EofThenSilent(bool);
+    #[async_trait]
+    impl ReplySource for EofThenSilent {
+        async fn next_msg(&mut self) -> Option<ChannelMsg> {
+            if std::mem::take(&mut self.0) {
+                return Some(ChannelMsg::Eof);
+            }
+            std::future::pending().await
+        }
+        async fn close_channel(&mut self) {}
     }
 
     async fn reply_to(msgs: Vec<Option<ChannelMsg>>) -> (RequestReply, VecDeque<ChannelMsg>) {
@@ -242,10 +354,41 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_close_eof_or_end_before_reply_is_closed() {
-        for m in [Some(ChannelMsg::Close), Some(ChannelMsg::Eof), None] {
-            assert_eq!(reply_to(vec![m]).await.0, RequestReply::Closed);
+    async fn test_close_or_end_before_reply_is_closed() {
+        for msgs in [
+            vec![Some(ChannelMsg::Close)],
+            vec![None],
+            vec![Some(ChannelMsg::Eof), Some(ChannelMsg::Close)],
+            vec![Some(ChannelMsg::Eof), None],
+        ] {
+            assert_eq!(reply_to(msgs).await.0, RequestReply::Closed);
         }
+    }
+
+    #[tokio::test]
+    async fn test_output_then_eof_then_success_is_replayed_and_accepted() {
+        let (r, early) = reply_to(vec![
+            Some(data(b"hi")),
+            Some(ChannelMsg::Eof),
+            Some(ChannelMsg::Success),
+        ])
+        .await;
+        assert_eq!(r, RequestReply::Accepted);
+        let early: Vec<_> = early.into_iter().collect();
+        assert_eq!(early.len(), 2);
+        assert!(matches!(&early[0], ChannelMsg::Data { data } if &data[..] == b"hi"));
+        assert!(matches!(early[1], ChannelMsg::Eof));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_eof_then_silence_times_out() {
+        let mut src = EofThenSilent(true);
+        let r = wait_for_request_reply(&mut src, REQUEST_REPLY_TIMEOUT, None).await;
+        assert_eq!(r, RequestReply::TimedOut);
+        let mut early = EarlyOutput::new();
+        let mut src = EofThenSilent(true);
+        let r = wait_for_request_reply(&mut src, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
+        assert_eq!(r, RequestReply::TimedOut);
     }
 
     #[tokio::test]
@@ -347,5 +490,102 @@ mod tests {
         let r =
             wait_for_request_reply(&mut Scripted(msgs.into()), REQUEST_REPLY_TIMEOUT, None).await;
         assert_eq!(r, RequestReply::Accepted);
+    }
+
+    #[tokio::test]
+    async fn test_require_accepted_keeps_channel_open_when_accepted() {
+        let mut ch = CloseCounter::default();
+        let r = require_accepted(RequestReply::Accepted, &mut ch, SshError::Timeout, "Shell").await;
+        assert!(r.is_ok());
+        assert_eq!(ch.0, 0);
+    }
+
+    #[tokio::test]
+    async fn test_closed_message_for_each_request_is_pinned() {
+        for (request, expected) in [
+            (
+                REQUEST_PTY,
+                "Verbindung während der Terminal-Anfrage (PTY) geschlossen",
+            ),
+            (
+                REQUEST_SHELL,
+                "Verbindung während der Shell-Anfrage geschlossen",
+            ),
+            (
+                REQUEST_EXEC,
+                "Verbindung während der Exec-Anfrage geschlossen",
+            ),
+        ] {
+            let err = require_accepted(
+                RequestReply::Closed,
+                &mut CloseCounter::default(),
+                SshError::Timeout,
+                request,
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                SshError::SessionClosed(expected.into()).to_string()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_require_accepted_closes_channel_and_maps_error_for_every_failure() {
+        let refused = || SshError::ShellUnavailable("refused".into());
+        let cases = [
+            (RequestReply::Refused, "SSH_SHELL_UNAVAILABLE"),
+            (RequestReply::Closed, "SSH_SESSION_CLOSED"),
+            (RequestReply::TimedOut, "SSH_TIMEOUT"),
+            (RequestReply::Overflow, "SSH_CHANNEL_ERROR"),
+        ];
+        for (reply, code) in cases {
+            let mut ch = CloseCounter::default();
+            let err = require_accepted(reply, &mut ch, refused(), "Terminal-Anfrage (PTY)")
+                .await
+                .unwrap_err();
+            assert_eq!(err.code(), code);
+            if let SshError::SessionClosed(m) = &err {
+                assert_eq!(
+                    m,
+                    "Verbindung während der Terminal-Anfrage (PTY) geschlossen"
+                );
+            }
+            assert_eq!(ch.0, 1, "channel not closed for {code}");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_require_accepted_or_uses_given_closed_error_and_closes_channel() {
+        let cases = [
+            (RequestReply::Refused, "SSH_CHANNEL_ERROR"),
+            (RequestReply::Closed, "SSH_SESSION_CLOSED"),
+            (RequestReply::TimedOut, "SSH_TIMEOUT"),
+            (RequestReply::Overflow, "SSH_CHANNEL_ERROR"),
+        ];
+        for (reply, code) in cases {
+            let mut ch = CloseCounter::default();
+            let err = require_accepted_or(
+                reply,
+                &mut ch,
+                SshError::SftpUnavailable("refused".into()),
+                SshError::SessionClosed("closed".into()),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(err.code(), code);
+            assert_eq!(ch.0, 1, "channel not closed for {code}");
+        }
+        let mut ch = CloseCounter::default();
+        require_accepted_or(
+            RequestReply::Accepted,
+            &mut ch,
+            SshError::Timeout,
+            SshError::Timeout,
+        )
+        .await
+        .unwrap();
+        assert_eq!(ch.0, 0);
     }
 }

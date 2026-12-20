@@ -4,7 +4,7 @@
 //! see the command they run as they see the bare command, and where it
 //! cannot be read for sure the call needs at least `Confirm`.
 
-use super::sudo_options::mismatches;
+use super::sudo_options::{filter_mismatches, mismatches};
 use super::*;
 use crate::risk::RuleBasedRiskClassifier;
 
@@ -258,10 +258,11 @@ async fn test_adv_nested_execution_wrappers_hit_deny_rule() {
     }
 }
 
-/// `find -delete` removes what it finds, like `rm -r`.
+/// `find -delete` removes what it finds, like `rm -r`. Only the filter
+/// decisions are compared: the risk classifier rates `find -delete` red (#1725).
 #[tokio::test]
 async fn test_adv_find_delete_is_checked_like_rm() {
-    let found = mismatches(&[
+    let found = filter_mismatches(&[
         ("find /srv -delete", "rm -r /srv"),
         ("find -name '*.log' -delete", "rm -r ."),
         ("find / -xdev -delete", "rm -r /"),

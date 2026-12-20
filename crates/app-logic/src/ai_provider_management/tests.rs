@@ -140,7 +140,7 @@ async fn test_add_list_update_activate_delete_extension_config() {
     assert!(store.get(&id).await.unwrap().is_active);
 
     // The active provider cannot be deleted; deactivate by activating another.
-    assert!(delete(&store, &creds, id).await.is_err());
+    assert!(delete(&store, id).await.is_err());
     let other = add(
         &store,
         &creds,
@@ -150,7 +150,7 @@ async fn test_add_list_update_activate_delete_extension_config() {
     .await
     .unwrap();
     store.set_active(&other, chrono::Utc::now()).await.unwrap();
-    delete(&store, &creds, id).await.unwrap();
+    delete(&store, id).await.unwrap();
     assert_eq!(list(&store, &kinds).await.unwrap().len(), 1);
 }
 
@@ -229,7 +229,7 @@ async fn test_unavailable_kind_is_listed_and_deletable() {
     let empty = AiProviderKindRegistry::default();
     let listed = list(&store, &empty).await.unwrap();
     assert!(!listed[0].available);
-    delete(&store, &creds, id).await.unwrap();
+    delete(&store, id).await.unwrap();
     assert!(list(&store, &empty).await.unwrap().is_empty());
 }
 
@@ -395,4 +395,127 @@ async fn test_decorators_run_for_extension_providers() {
     )
     .unwrap();
     assert_eq!(*log.lock().unwrap(), vec!["extension:acme".to_string()]);
+}
+
+async fn add_acme_with_key(
+    store: &SqliteAiProviderStore,
+    creds: &(dyn CredentialStore + Sync),
+) -> ProviderId {
+    let acme = Acme::arc(true);
+    add(
+        store,
+        creds,
+        &registry(&acme),
+        input("acme", serde_json::json!({"region": "eu"}), "key-1"),
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_delete_of_active_provider_keeps_its_credential() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = db.credential_store(tokio::runtime::Handle::current());
+    let id = add_acme_with_key(&store, &creds).await;
+    store.set_active(&id, chrono::Utc::now()).await.unwrap();
+
+    let err = delete(&store, id).await.unwrap_err();
+
+    assert_eq!(code(&err), "AI_PROVIDER_ACTIVE_DELETION_FORBIDDEN");
+    assert!(creds.get(&credential_ref_for(id)).is_ok());
+    assert!(store.get(&id).await.unwrap().is_active);
+}
+
+#[tokio::test]
+async fn test_delete_of_unknown_provider_is_not_found() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let err = delete(&store, ProviderId::new()).await.unwrap_err();
+    assert_eq!(code(&err), "AI_PROVIDER_NOT_FOUND");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_delete_removes_row_and_key_together() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = db.credential_store(tokio::runtime::Handle::current());
+    let id = add_acme_with_key(&store, &creds).await;
+
+    delete(&store, id).await.unwrap();
+
+    assert!(store.get(&id).await.is_err());
+    assert!(creds.get(&credential_ref_for(id)).is_err());
+}
+
+// A delete and an activation of the same provider run concurrently. Either
+// the activation wins (delete refused, row and key stay) or the delete wins
+// (row and key gone, activation fails); an activated provider never loses its
+// key.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_concurrent_delete_and_set_active_never_leave_an_active_provider_without_key() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = db.credential_store(tokio::runtime::Handle::current());
+    for i in 0..100 {
+        let id = add_acme_with_key(&store, &creds).await;
+        let (s1, s2) = (db.ai_provider_store(), db.ai_provider_store());
+        let del = tokio::spawn(async move { delete(&s1, id).await });
+        let act = tokio::spawn(async move { s2.set_active(&id, chrono::Utc::now()).await });
+        let (del, act) = (del.await.unwrap(), act.await.unwrap());
+
+        if act.is_ok() {
+            let err = del.unwrap_err();
+            assert_eq!(
+                code(&err),
+                "AI_PROVIDER_ACTIVE_DELETION_FORBIDDEN",
+                "iteration {i}"
+            );
+            assert!(store.get(&id).await.unwrap().is_active, "iteration {i}");
+            assert!(creds.get(&credential_ref_for(id)).is_ok(), "iteration {i}");
+            // Deactivate by activating another so the next iteration starts clean.
+            let other = add_acme_with_key(&store, &creds).await;
+            store.set_active(&other, chrono::Utc::now()).await.unwrap();
+        } else {
+            del.unwrap();
+            assert!(store.get(&id).await.is_err(), "iteration {i}");
+            assert!(creds.get(&credential_ref_for(id)).is_err(), "iteration {i}");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_failing_key_delete_keeps_provider_and_key_and_backup_validates() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = db.credential_store(tokio::runtime::Handle::current());
+    let id = add_acme_with_key(&store, &creds).await;
+    db.execute_for_tests(
+        "CREATE TRIGGER secrets_delete_fails BEFORE DELETE ON secrets \
+         BEGIN SELECT RAISE(ABORT, 'delete refused'); END",
+    )
+    .await
+    .unwrap();
+
+    assert!(delete(&store, id).await.is_err());
+
+    assert!(store.get(&id).await.is_ok(), "the provider is still there");
+    assert!(
+        creds.get(&credential_ref_for(id)).is_ok(),
+        "the key is still there"
+    );
+    // An empty change set validates the whole current state (the check that
+    // rejects a credential with an unknown owner).
+    let host_keys = crate::host_key_store::DatabaseHostKeyStore::load(
+        db.security_store(tokio::runtime::Handle::current()),
+    )
+    .await
+    .unwrap();
+    crate::backup::apply_changes(
+        &db.backup_store(),
+        &host_keys,
+        &crate::backup::ChangeSet::default(),
+    )
+    .await
+    .unwrap();
 }
