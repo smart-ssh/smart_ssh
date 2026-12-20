@@ -1723,6 +1723,7 @@
     "addedPart": "Ditambahkan",
     "invisibleChar": "Karakter tak terlihat {{label}}",
     "invisibleCharRun": "Karakter tak terlihat {{label}}, {{times}} kali",
-    "invisibleMore": "{{times}} karakter tak terlihat lainnya"
+    "invisibleMore": "{{times}} karakter tak terlihat lainnya",
+    "invisibleCount": "Karakter tak terlihat: {{n}}"
   }
 }

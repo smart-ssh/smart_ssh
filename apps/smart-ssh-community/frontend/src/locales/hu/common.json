@@ -1738,6 +1738,7 @@
     "addedPart": "Hozzáadva",
     "invisibleChar": "Láthatatlan karakter {{label}}",
     "invisibleCharRun": "Láthatatlan karakter {{label}}, {{times}}×",
-    "invisibleMore": "További láthatatlan karakterek: {{times}}"
+    "invisibleMore": "További láthatatlan karakterek: {{times}}",
+    "invisibleCount": "Láthatatlan karakterek: {{n}}"
   }
 }

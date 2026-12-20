@@ -63,9 +63,7 @@ export function NoteDiffPreview({
 
   return (
     <div className="space-y-0.5 border border-border bg-surface-sunken px-2 py-1.5 font-mono text-xs">
-      {lines.map((line, i) => (
-        <DiffRow key={i} line={line} />
-      ))}
+      {renderRows(lines, t)}
     </div>
   );
 }
@@ -91,10 +89,28 @@ const MARKER = {
 const INVISIBLE_RE =
   /[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
 
-/** At most this many boxes per piece; the rest is summarised in one box, so a
- * long alternating run within the size cap cannot create an element per
- * character. */
+/** At most this many boxes in the whole preview; the rest of each piece is
+ * summarised in one box per piece, so neither a long alternating run nor many
+ * lines of them can create an element per character. */
 const MAX_INVISIBLE_BOXES = 50;
+
+/** Boxes still allowed in the preview being rendered. */
+type BoxBudget = { left: number };
+
+/** Number of real invisible characters in a piece (a tab does not count). */
+function countInvisible(text: string): number {
+  let n = 0;
+  for (const m of text.matchAll(INVISIBLE_RE)) if (m[0] !== "\t") n++;
+  return n;
+}
+
+/** Hidden label of a row or part: its kind, then how many real invisible
+ * characters it holds. The count comes before the content and is computed from
+ * the characters, so content that spells out a box name cannot change it. */
+function spokenLead(kind: string, text: string, t: TFn): string {
+  const n = countInvisible(text);
+  return n > 0 ? `${kind} (${t("noteDiff.invisibleCount", { n })})` : kind;
+}
 
 type TFn = TFunction<"common">;
 
@@ -143,16 +159,15 @@ function InvisibleBox({
  * character is a single box with a count. A piece that starts with a combining
  * mark gets a leading `◌`, so the mark has a base to sit on. A tab stays as it
  * is; a line never contains `\n`. */
-function showInvisible(text: string, t: TFn): ReactNode {
+function showInvisible(text: string, t: TFn, budget: BoxBudget): ReactNode {
   // A combining mark with no base in the piece would render as an empty
   // highlight; the dotted circle gives it something to sit on.
   const base = /^\p{M}/u.test(text) ? "◌" : "";
   const out: ReactNode[] = [];
   let last = 0;
-  let boxes = 0;
   let more = 0;
   const matches = [...text.matchAll(INVISIBLE_RE)].filter((m) => m[0] !== "\t");
-  for (let i = 0; i < matches.length; ) {
+  for (let i = 0; i < matches.length;) {
     const ch = matches[i][0];
     const idx = matches[i].index!;
     let end = idx + ch.length;
@@ -166,12 +181,17 @@ function showInvisible(text: string, t: TFn): ReactNode {
       j++;
     }
     const times = j - i;
-    if (boxes < MAX_INVISIBLE_BOXES) {
+    if (budget.left > 0) {
       if (idx > last) out.push(text.slice(last, idx));
       out.push(
-        <InvisibleBox key={idx} label={invisibleLabel(ch)} times={times} t={t} />,
+        <InvisibleBox
+          key={idx}
+          label={invisibleLabel(ch)}
+          times={times}
+          t={t}
+        />,
       );
-      boxes++;
+      budget.left--;
     } else {
       // Over the cap: keep the visible text, count what is left out.
       if (idx > last) out.push(text.slice(last, idx));
@@ -200,16 +220,32 @@ const ISOLATE = "[unicode-bidi:isolate]";
  * through) and a hidden label for screen readers; moved lines also carry a
  * visible "moved" badge with both line numbers. Line text is rendered as React
  * text nodes, never as HTML. */
-function DiffRow({ line }: { line: DiffLine }) {
-  const { t } = useTranslation();
+function renderRows(lines: DiffLine[], t: TFn): ReactNode[] {
+  // One budget for the whole preview, spent in render order.
+  const budget: BoxBudget = { left: MAX_INVISIBLE_BOXES };
+  return lines.map((line, i) => renderRow(line, i, t, budget));
+}
+
+function renderRow(
+  line: DiffLine,
+  key: number,
+  t: TFn,
+  budget: BoxBudget,
+): ReactNode {
   const moved = line.moved === true;
-  const kindLabel = line.type === "unchanged" ? "" : t(`noteDiff.${line.type}`);
+  const kindLabel =
+    line.type === "unchanged"
+      ? ""
+      : line.type === "changed" && line.segments
+        ? // The parts carry their own counts.
+          t(`noteDiff.${line.type}`)
+        : spokenLead(t(`noteDiff.${line.type}`), line.text, t);
   const movedLabel = t("noteDiff.movedFromTo", {
     from: line.oldLineNumber,
     to: line.lineNumber,
   });
   return (
-    <div className={`flex ${ROW_COLOR[line.type]}`}>
+    <div key={key} className={`flex ${ROW_COLOR[line.type]}`}>
       <span className="mr-2 w-8 shrink-0 select-none text-right opacity-50">
         {line.lineNumber}
       </span>
@@ -231,22 +267,26 @@ function DiffRow({ line }: { line: DiffLine }) {
                 key={k}
                 className={`${ISOLATE} bg-danger-subtle text-danger-fg line-through decoration-danger-strong/60`}
               >
-                <span className="sr-only">{t("noteDiff.removedPart")}: </span>
-                {showInvisible(seg.text, t)}
+                <span className="sr-only">
+                  {spokenLead(t("noteDiff.removedPart"), seg.text, t)}:{" "}
+                </span>
+                {showInvisible(seg.text, t, budget)}
               </del>
             ) : (
               <ins
                 key={k}
                 className={`${ISOLATE} bg-success-subtle text-success-fg underline decoration-success-strong/60`}
               >
-                <span className="sr-only">{t("noteDiff.addedPart")}: </span>
-                {showInvisible(seg.text, t)}
+                <span className="sr-only">
+                  {spokenLead(t("noteDiff.addedPart"), seg.text, t)}:{" "}
+                </span>
+                {showInvisible(seg.text, t, budget)}
               </ins>
             ),
           )
         ) : (
           <span className={ISOLATE}>
-            {line.text === "" ? " " : showInvisible(line.text, t)}
+            {line.text === "" ? " " : showInvisible(line.text, t, budget)}
           </span>
         )}
       </span>

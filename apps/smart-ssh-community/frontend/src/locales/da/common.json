@@ -1738,6 +1738,7 @@
     "addedPart": "Tilføjet",
     "invisibleChar": "Usynligt tegn {{label}}",
     "invisibleCharRun": "Usynligt tegn {{label}}, {{times}} gange",
-    "invisibleMore": "{{times}} flere usynlige tegn"
+    "invisibleMore": "{{times}} flere usynlige tegn",
+    "invisibleCount": "Usynlige tegn: {{n}}"
   }
 }

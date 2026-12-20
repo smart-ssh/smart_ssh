@@ -1768,6 +1768,7 @@
     "addedPart": "Додано",
     "invisibleChar": "Невидимий символ {{label}}",
     "invisibleCharRun": "Невидимий символ {{label}}, разів: {{times}}",
-    "invisibleMore": "Ще невидимих символів: {{times}}"
+    "invisibleMore": "Ще невидимих символів: {{times}}",
+    "invisibleCount": "Невидимі символи: {{n}}"
   }
 }

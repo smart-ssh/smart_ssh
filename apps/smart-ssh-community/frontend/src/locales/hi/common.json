@@ -1738,6 +1738,7 @@
     "addedPart": "जोड़ा गया",
     "invisibleChar": "अदृश्य वर्ण {{label}}",
     "invisibleCharRun": "अदृश्य वर्ण {{label}}, {{times}} बार",
-    "invisibleMore": "{{times}} और अदृश्य वर्ण"
+    "invisibleMore": "{{times}} और अदृश्य वर्ण",
+    "invisibleCount": "अदृश्य वर्ण: {{n}}"
   }
 }

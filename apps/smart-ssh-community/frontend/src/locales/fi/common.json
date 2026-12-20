@@ -1738,6 +1738,7 @@
     "addedPart": "Lisätty",
     "invisibleChar": "Näkymätön merkki {{label}}",
     "invisibleCharRun": "Näkymätön merkki {{label}}, {{times}} kertaa",
-    "invisibleMore": "{{times}} muuta näkymätöntä merkkiä"
+    "invisibleMore": "{{times}} muuta näkymätöntä merkkiä",
+    "invisibleCount": "Näkymättömiä merkkejä: {{n}}"
   }
 }

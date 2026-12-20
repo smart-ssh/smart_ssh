@@ -1768,6 +1768,7 @@
     "addedPart": "Přidáno",
     "invisibleChar": "Neviditelný znak {{label}}",
     "invisibleCharRun": "Neviditelný znak {{label}}, {{times}}×",
-    "invisibleMore": "Další neviditelné znaky: {{times}}"
+    "invisibleMore": "Další neviditelné znaky: {{times}}",
+    "invisibleCount": "Neviditelné znaky: {{n}}"
   }
 }

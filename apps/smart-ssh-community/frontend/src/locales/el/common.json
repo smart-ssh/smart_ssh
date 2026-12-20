@@ -1738,6 +1738,7 @@
     "addedPart": "Προστέθηκε",
     "invisibleChar": "Αόρατος χαρακτήρας {{label}}",
     "invisibleCharRun": "Αόρατος χαρακτήρας {{label}}, {{times}} φορές",
-    "invisibleMore": "{{times}} ακόμη αόρατοι χαρακτήρες"
+    "invisibleMore": "{{times}} ακόμη αόρατοι χαρακτήρες",
+    "invisibleCount": "Αόρατοι χαρακτήρες: {{n}}"
   }
 }

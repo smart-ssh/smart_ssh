@@ -1723,6 +1723,7 @@
     "addedPart": "已添加",
     "invisibleChar": "不可见字符 {{label}}",
     "invisibleCharRun": "不可见字符 {{label}}，{{times}} 次",
-    "invisibleMore": "另有 {{times}} 个不可见字符"
+    "invisibleMore": "另有 {{times}} 个不可见字符",
+    "invisibleCount": "不可见字符：{{n}}"
   }
 }

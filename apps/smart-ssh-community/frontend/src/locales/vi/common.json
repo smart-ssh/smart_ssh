@@ -1723,6 +1723,7 @@
     "addedPart": "Đã thêm",
     "invisibleChar": "Ký tự vô hình {{label}}",
     "invisibleCharRun": "Ký tự vô hình {{label}}, {{times}} lần",
-    "invisibleMore": "Thêm {{times}} ký tự vô hình"
+    "invisibleMore": "Thêm {{times}} ký tự vô hình",
+    "invisibleCount": "Ký tự vô hình: {{n}}"
   }
 }

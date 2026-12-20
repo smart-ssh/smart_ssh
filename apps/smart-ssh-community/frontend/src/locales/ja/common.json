@@ -1723,6 +1723,7 @@
     "addedPart": "追加",
     "invisibleChar": "不可視文字 {{label}}",
     "invisibleCharRun": "不可視文字 {{label}}、{{times}} 回",
-    "invisibleMore": "ほか {{times}} 個の不可視文字"
+    "invisibleMore": "ほか {{times}} 個の不可視文字",
+    "invisibleCount": "不可視文字: {{n}}"
   }
 }

@@ -1768,6 +1768,7 @@
     "addedPart": "Dodano",
     "invisibleChar": "Niewidoczny znak {{label}}",
     "invisibleCharRun": "Niewidoczny znak {{label}}, {{times}} razy",
-    "invisibleMore": "Kolejne niewidoczne znaki: {{times}}"
+    "invisibleMore": "Kolejne niewidoczne znaki: {{times}}",
+    "invisibleCount": "Niewidoczne znaki: {{n}}"
   }
 }

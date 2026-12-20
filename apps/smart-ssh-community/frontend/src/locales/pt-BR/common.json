@@ -1753,6 +1753,7 @@
     "addedPart": "Adicionado",
     "invisibleChar": "Caractere invisível {{label}}",
     "invisibleCharRun": "Caractere invisível {{label}}, {{times}} vezes",
-    "invisibleMore": "Mais {{times}} caracteres invisíveis"
+    "invisibleMore": "Mais {{times}} caracteres invisíveis",
+    "invisibleCount": "Caracteres invisíveis: {{n}}"
   }
 }

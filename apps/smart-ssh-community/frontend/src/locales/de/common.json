@@ -1738,6 +1738,7 @@
     "addedPart": "Hinzugefügt",
     "invisibleChar": "Unsichtbares Zeichen {{label}}",
     "invisibleCharRun": "Unsichtbares Zeichen {{label}}, {{times}}-mal",
-    "invisibleMore": "{{times}} weitere unsichtbare Zeichen"
+    "invisibleMore": "{{times}} weitere unsichtbare Zeichen",
+    "invisibleCount": "Unsichtbare Zeichen: {{n}}"
   }
 }

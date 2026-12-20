@@ -1738,6 +1738,7 @@
     "addedPart": "Toegevoegd",
     "invisibleChar": "Onzichtbaar teken {{label}}",
     "invisibleCharRun": "Onzichtbaar teken {{label}}, {{times}} keer",
-    "invisibleMore": "{{times}} extra onzichtbare tekens"
+    "invisibleMore": "{{times}} extra onzichtbare tekens",
+    "invisibleCount": "Onzichtbare tekens: {{n}}"
   }
 }

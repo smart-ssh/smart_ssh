@@ -1738,6 +1738,7 @@
     "addedPart": "Eklendi",
     "invisibleChar": "Görünmez karakter {{label}}",
     "invisibleCharRun": "Görünmez karakter {{label}}, {{times}} kez",
-    "invisibleMore": "{{times}} görünmez karakter daha"
+    "invisibleMore": "{{times}} görünmez karakter daha",
+    "invisibleCount": "Görünmez karakterler: {{n}}"
   }
 }

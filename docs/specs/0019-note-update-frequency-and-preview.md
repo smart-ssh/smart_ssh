@@ -124,9 +124,14 @@ bleibt bestätigungspflichtig.
   Teilen (Zeilenende CR, Nullbreiten-, Richtungs-, Füll- und Zeilentrenn-
   zeichen, nicht zugewiesene Zeichen) erscheinen als sichtbare Schreibweise, z. B. `‹U+200B›`, in einem Rahmen; eine Folge
   desselben Zeichens ist ein Rahmen mit Anzahl (`‹U+200B›×40`), bei sehr vielen
-  verschiedenen Zeichen fasst ein letzter Rahmen den Rest zusammen. Screenreader
+  verschiedenen Zeichen fasst je Teil ein letzter Rahmen den Rest zusammen; die
+  Rahmen der ganzen Vorschau sind auf eine feste Zahl begrenzt, auch bei vielen
+  Zeilen. Screenreader
   lesen statt der Schreibweise einen Namen („Unsichtbares Zeichen U+200B"),
-  entfernte und hinzugefügte Teile sind als solche benannt; derselbe Text, von
+  entfernte und hinzugefügte Zeilen und Teile sind als solche benannt, und vor
+  dem Inhalt steht die Zahl der echten unsichtbaren Zeichen darin („Entfernt
+  (Unsichtbare Zeichen: 1)"); sie hängt nicht vom Text ab, so klingt ein
+  entferntes echtes Zeichen nie wie sein von Hand getippter Name. Derselbe Text, von
   Hand getippt, erscheint ohne Rahmen und wird als Text gelesen;
   ein Kombinationszeichen ohne Grundzeichen im hervorgehobenen Teil erscheint
   auf einem gepunkteten Kreis `◌`.

@@ -150,7 +150,8 @@ describe("NoteDiffPreview changed and moved lines (Spec 0019, Abschnitt 4)", () 
     const boxes = added.querySelectorAll("[data-invisible]");
     // Two real characters get a boxed element; the typed text stays plain.
     expect(boxes.length).toBe(2);
-    for (const b of boxes) expect(b.getAttribute("data-invisible")).toBe("U+200B");
+    for (const b of boxes)
+      expect(b.getAttribute("data-invisible")).toBe("U+200B");
     expect(shownText(added)).toContain("‹U+200B›‹U+200B›");
   });
 
@@ -174,12 +175,12 @@ describe("NoteDiffPreview changed and moved lines (Spec 0019, Abschnitt 4)", () 
 
   it("names the removed and added parts for screen readers", () => {
     const { container } = renderPreview("mode: cat", "mode: dog");
-    expect(
-      container.querySelector("del .sr-only")?.textContent,
-    ).toMatch(/^Entfernt/);
-    expect(
-      container.querySelector("ins .sr-only")?.textContent,
-    ).toMatch(/^Hinzugefügt/);
+    expect(container.querySelector("del .sr-only")?.textContent).toMatch(
+      /^Entfernt/,
+    );
+    expect(container.querySelector("ins .sr-only")?.textContent).toMatch(
+      /^Hinzugefügt/,
+    );
   });
 
   it("collapses a run of one invisible character into one box with a count", () => {
@@ -198,6 +199,50 @@ describe("NoteDiffPreview changed and moved lines (Spec 0019, Abschnitt 4)", () 
     expect(boxes.length).toBeLessThanOrEqual(51);
     expect(container.querySelector("[data-invisible='more']")).not.toBeNull();
     expect(container.textContent).toContain("b");
+  });
+
+  it("spends one box budget on the whole preview, not one per line", () => {
+    const old = Array.from({ length: 200 }, (_, i) => `k${i}: a`).join("\n");
+    const next = Array.from(
+      { length: 200 },
+      (_, i) => `k${i}: a${"\u200b\u200c".repeat(20)}`,
+    ).join("\n");
+    const { container } = renderPreview(old, next);
+    const boxes = container.querySelectorAll("[data-invisible]");
+    expect(boxes.length).toBeLessThanOrEqual(51 + 200);
+    expect(
+      container.querySelectorAll(
+        "[data-invisible]:not([data-invisible='more'])",
+      ).length,
+    ).toBe(50);
+  });
+
+  it("puts the real invisible-character count before the content, so a typed box name sounds different", () => {
+    // Removed part holds one real U+200B; the added part types the box name.
+    const { container } = renderPreview(
+      "mode: cat\u200b ok",
+      "mode: dog Unsichtbares Zeichen U+200B ok",
+    );
+    const rows = container.querySelectorAll("div.flex");
+    const del = rows[0].querySelector(".sr-only")!.textContent!;
+    const ins = rows[1].querySelector(".sr-only")!.textContent!;
+    expect(del).toMatch(/\(.*1\)/);
+    expect(ins).not.toMatch(/\(.*\d\)/);
+  });
+
+  it("counts real invisible characters in an added part of a changed line", () => {
+    const { container } = renderPreview("host: a", "host: a\u200b\u200c");
+    expect(container.querySelector("ins .sr-only")!.textContent).toMatch(
+      /\(.*2\)/,
+    );
+  });
+
+  it("counts real invisible characters in whole added and removed lines", () => {
+    const { container } = renderPreview("keep\ngone\u200b\u200c", "keep");
+    const label = container
+      .querySelectorAll("div.flex")[0]
+      .querySelector(".sr-only")!.textContent!;
+    expect(label).toMatch(/\(.*2\)/);
   });
 
   it("escapes default-ignorable characters and line separators too", () => {

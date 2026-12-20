@@ -1738,6 +1738,7 @@
     "addedPart": "Added",
     "invisibleChar": "Invisible character {{label}}",
     "invisibleCharRun": "Invisible character {{label}}, {{times}} times",
-    "invisibleMore": "{{times}} more invisible characters"
+    "invisibleMore": "{{times}} more invisible characters",
+    "invisibleCount": "Invisible characters: {{n}}"
   }
 }
