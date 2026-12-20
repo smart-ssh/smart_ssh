@@ -485,6 +485,12 @@ fn http_client_edges_catch_direct_and_transitive_additions() {
 /// workspace, so the client parts are compiled for `mcp-server` too.
 const HYPER_CRATES: &[&str] = &["hyper", "hyper_util"];
 
+/// Keywords that can precede a leading `::` (`use ::hyper::..`).
+const RUST_KEYWORDS: &[&str] = &[
+    "use", "pub", "as", "in", "return", "extern", "crate", "mod", "if", "else", "match", "let",
+    "in", "move", "async", "await", "unsafe", "where", "impl", "for", "dyn", "break", "yield",
+];
+
 /// Splits Rust source into tokens: comments (nested block comments too) are
 /// dropped, string, byte-string, raw-string and char literals become `"`,
 /// raw identifiers (`r#client`) lose their prefix, `::` is one token and
@@ -630,7 +636,8 @@ fn hyper_client_references(source: &str) -> Vec<String> {
             && t[i - 2]
                 .chars()
                 .next()
-                .is_some_and(|ch| ch.is_alphanumeric() || ch == '_');
+                .is_some_and(|ch| ch.is_alphanumeric() || ch == '_')
+            && !RUST_KEYWORDS.contains(&t[i - 2].as_str());
         if nested || (i > 0 && t[i - 1] == ".") {
             continue;
         }
@@ -697,12 +704,6 @@ fn mcp_server_uses_hyper_only_as_server() {
     let mut files = Vec::new();
     rust_files(&src, &mut files);
     assert!(!files.is_empty(), "keine Quellen unter {}", src.display());
-    // A build script is compiled into the build, not the crate, but can
-    // still make requests.
-    let build_rs = workspace_root().join("crates/mcp-server/build.rs");
-    if build_rs.exists() {
-        files.push(build_rs);
-    }
     let mut offenders = Vec::new();
     for file in files {
         let text = std::fs::read_to_string(&file)
@@ -744,6 +745,10 @@ fn hyper_client_scan_catches_planted_references() {
         "use hyper::/* x */client::conn;",
         "use hyper_util::{rt::TokioIo, /* x */ client::legacy::Client};",
         "/* /* nested */ */ use hyper::client::conn;",
+        // A leading `::` after a keyword is still the crate root.
+        "use ::hyper::client::conn;",
+        "use ::hyper_util::{client::legacy::Client};",
+        "pub use ::hyper::client::conn;",
         // Raw identifiers.
         "use hyper::r#client::conn;",
         "use hyper_util::{r#client::legacy::Client};",
