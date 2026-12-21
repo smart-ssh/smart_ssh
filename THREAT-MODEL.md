@@ -532,8 +532,8 @@ In short:
   and the same client name (other ids give not-found). The client name and
   server id a client supplies are logged only normalised (at most 64
   characters) or after they parsed; the MCP protocol library, which
-  logs the client's handshake data itself, is held to `warn` in the default
-  log filter. If the port cannot be bound
+  logs client-supplied strings itself (also in its `warn` events), is switched
+  off in the default log filter. If the port cannot be bound
   (another program holds it), the app renews the token at once, renews it again before the next successful
   start accepts a connection, shows the token only while the server runs,
   and does not start without a renewed token. A token counts as safe only

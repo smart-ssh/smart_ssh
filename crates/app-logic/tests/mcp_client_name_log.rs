@@ -148,4 +148,34 @@ async fn test_oversized_client_name_stays_out_of_the_default_log() {
         log.len()
     );
     assert!(log.len() < 10_000, "log line far larger than expected");
+
+    // The library's warn-level events must stay out as well: an oversized
+    // request id, an unknown method name, a protocol-version mismatch.
+    let big = "y".repeat(100_000);
+    let m2 = "ID-MARKER-1722";
+    let m3 = "METHOD-MARKER-1722";
+    let m4 = "VERSION-MARKER-1722";
+    let bodies = [
+        format!(r#"{{"jsonrpc":"2.0","id":"{m2}{big}","method":"ping"}}"#),
+        format!(r#"{{"jsonrpc":"2.0","id":7,"method":"{m3}{big}"}}"#),
+        format!(r#"{{"jsonrpc":"2.0","id":8,"method":"{m3}{big}","params":{{}}}}"#),
+    ];
+    for b in &bodies {
+        post(addr, session.as_deref(), b).await;
+    }
+    let init2 = serde_json::json!({
+        "jsonrpc": "2.0", "id": 2, "method": "initialize",
+        "params": {
+            "protocolVersion": format!("{m4}{big}"),
+            "capabilities": {},
+            "clientInfo": {"name": "c", "version": "1"}
+        }
+    })
+    .to_string();
+    post(addr, None, &init2).await;
+    let log = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+    for m in [m2, m3, m4] {
+        assert!(!log.contains(m), "{m} reached the default log");
+    }
+    assert!(log.len() < 10_000, "log far larger than expected");
 }
