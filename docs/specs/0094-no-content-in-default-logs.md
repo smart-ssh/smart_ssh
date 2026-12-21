@@ -86,7 +86,9 @@ Musterstand genutzt. Die Redaction für `debug` läuft nur, wenn `debug` für
 diese Stelle aktiv ist.
 
 **A3 — Standard bleibt `info`.** Ohne `RUST_LOG` ist `debug` für kein
-Modul der App aktiv.
+Modul der App aktiv. Die MCP-Protokollbibliothek, die Angaben des
+Clients (z. B. dessen Namen) selbst protokolliert, steht ohne `RUST_LOG` auf
+`warn`, damit solche Angaben nicht ungekürzt in die Datei gelangen.
 
 **A4 — Nachrichtentexte.** Die Nachricht einer geänderten Zeile bleibt
 gleich; die zugehörigen `debug`-Zeilen haben eine eigene Nachricht.

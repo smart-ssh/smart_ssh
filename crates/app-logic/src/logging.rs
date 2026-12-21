@@ -254,7 +254,7 @@ impl LogFlushOnDemand {
 ///
 /// Log-Level per `RUST_LOG`-Umgebungsvariable konfigurierbar
 /// (`tracing_subscriber::EnvFilter`); ohne `RUST_LOG` gilt
-/// [`default_filter`] (`info`, Spec 0094 A3): Inhalte wie Kommandotexte
+/// [`default_filter`] (`info`, `rmcp` auf `warn`, Spec 0094 A3): Inhalte wie Kommandotexte
 /// stehen erst auf `debug` und gelangen so nicht ungefragt in die Datei.
 pub fn init_logging() -> WorkerGuard {
     let dir = default_log_dir();
