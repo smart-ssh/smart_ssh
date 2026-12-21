@@ -1,7 +1,7 @@
 //! Property-based tests for the rule-based risk classifier (issue #255).
 //!
 //! Guarantees checked against generated input, at the `proptest` default
-//! case count:
+//! case count (1. and 2. at a reduced one, see `HEAVY_INPUT_CASES`):
 //!
 //! 1. `classify` never panics, also for deeply nested `$(` and for strings
 //!    up to twice the length limit.
@@ -172,7 +172,15 @@ fn assert_red_on_axis(
     Ok(())
 }
 
+/// Cases for the two tests that classify inputs up to twice the length limit.
+/// One such case takes about a second in a debug build, so the default 256
+/// ran 200-340 s and, on a slow runner, crossed nextest's 360 s termination
+/// limit (issue #2299). The other properties keep the default.
+const HEAVY_INPUT_CASES: u32 = 24;
+
 proptest! {
+    #![proptest_config(ProptestConfig::with_cases(HEAVY_INPUT_CASES))]
+
     #[test]
     fn classify_never_panics(command in arbitrary_command()) {
         let _ = classify(&command);
@@ -182,7 +190,9 @@ proptest! {
     fn classify_is_deterministic(command in arbitrary_command()) {
         prop_assert_eq!(classify(&command), classify(&command));
     }
+}
 
+proptest! {
     #[test]
     fn chaining_never_lowers_risk_for_known_commands(
         a in plain_command(), b in plain_command(), sep in joiner()
