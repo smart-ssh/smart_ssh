@@ -39,6 +39,8 @@ mod types;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_format_chars;
+#[cfg(test)]
 mod tests_issue270;
 #[cfg(test)]
 mod tests_key_names;
