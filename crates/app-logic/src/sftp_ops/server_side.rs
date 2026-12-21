@@ -174,7 +174,8 @@ const ENTER_ROOT: &str = r#"{ [ -d "$p" ] && [ ! -h "$p" ]; } || exit 71; cd -P 
 pub struct ServerSideCommand {
     pub command: String,
     pub prompt: Option<String>,
-    /// Printed on stdout as the very first thing the shell under sudo does.
+    /// Printed on stdout as the first output of the shell under sudo, right
+    /// after it fixes its tool `PATH` and before any probe.
     /// A failed command whose stdout lacks it never got that far (sudo
     /// refused: not allowed, `-n` needs a password, wrong stored password):
     /// nothing ran, the caller may continue with the checked steps.
