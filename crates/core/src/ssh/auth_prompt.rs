@@ -116,6 +116,7 @@ pub struct PromptCancelled;
 /// (exactly one for [`AuthPromptKind::Password`]).
 #[async_trait]
 pub trait AuthPrompter: Send + Sync {
+    /// Shows `request` to the user; returns one answer per prompt or [`PromptCancelled`].
     async fn prompt(
         &self,
         request: AuthPromptRequest,
