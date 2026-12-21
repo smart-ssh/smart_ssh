@@ -26,6 +26,11 @@ angehängt werden, bekommen immer verschiedene, fortlaufende Nummern. Älteren
 Datenbanken, in denen eine Sitzung doppelte Nummern hatte, nummeriert das
 Update diese Sitzung unter Beibehaltung der Reihenfolge ab 0 neu.
 Löscht man den Server, verschwinden seine Sitzungen und Nachrichten mit.
+Je Chat-Sitzung merkt sich die App außerdem die Backups, die sie auf dem
+Server vor dem Überschreiben angelegt hat (Spec 0020, §4.2 Punkt 4). Diese
+Einträge leben und sterben mit dem Chat: Sie überstehen Trennen, Neustart und
+Fortsetzen und verschwinden beim Löschen des Chats, bei der Bereinigung nach
+der Aufbewahrungsfrist und mit dem Server.
 
 Der Anbieter einer Sitzung ist rein informativ: Beim Fortsetzen ist
 **nicht** derselbe Anbieter nötig, der Textverlauf ist anbieterunabhängig

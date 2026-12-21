@@ -729,6 +729,10 @@ pub struct SystemContextParts {
     /// gekürzt/entfernt, der letzte (server-spezifische) bleibt am
     /// längsten erhalten.
     pub note_sections: Vec<(String, String)>,
+    /// Issue #1953: the section listing the backups of this chat (already
+    /// fenced, empty without entries). Appended after the notes so the stable
+    /// `base` stays as it is; the compaction never shortens it.
+    pub file_backups_section: String,
     /// Issue #90: Sprache von `base` — bestimmt auch die Überschrift über
     /// den Notiz-Sektionen und den Kürzungshinweis, damit der ganze
     /// System-Prompt in einer Sprache bleibt.
@@ -766,6 +770,7 @@ impl SystemContextParts {
                 .collect();
             context.push_str(&fenced_sections.join("\n\n"));
         }
+        context.push_str(&self.file_backups_section);
         context
     }
 }

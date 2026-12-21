@@ -90,6 +90,8 @@ pub struct McpCallContext {
 }
 
 impl McpCallContext {
+    /// A context without an opened-session identity and without tasks;
+    /// `client_name` is the normalized client name.
     pub fn new(session: McpSessionKey, client_name: Option<String>) -> Self {
         Self {
             session,
@@ -266,8 +268,8 @@ impl InstanceReceiver {
 }
 
 /// Handle of an approved command, created at the approval (the command may
-/// not have started yet, e.g. while a sudo prompt is pending). Cheap to clone; dropping all
-/// handles does **not** cancel the command.
+/// not have started yet, e.g. while a sudo prompt is pending). Cheap to
+/// clone; dropping all handles does **not** cancel the command.
 #[derive(Clone)]
 pub struct ApprovedCommand {
     inner: Arc<ApprovedInner>,
@@ -419,6 +421,8 @@ pub struct TaskAnswer {
 }
 
 impl TaskAnswer {
+    /// Answers with `task`, whose id the core replaces by its own before the
+    /// client sees it.
     pub fn new(task: Task) -> Self {
         Self { task }
     }
@@ -471,9 +475,10 @@ pub trait McpExtension: Send + Sync + 'static {
         CallToolResult::error(vec![ContentBlock::text(format!("unknown tool: {name}"))])
     }
 
-    /// Called once after a `propose_command` was approved, at the moment of approval (before the command necessarily runs). The
-    /// first extension returning `Some` answers the tool call; the handle may
-    /// be kept beyond the call. All `None`: the core waits for the outcome.
+    /// Called once after a `propose_command` was approved, at the moment of
+    /// approval (before the command necessarily runs). The first extension
+    /// returning `Some` answers the tool call; the handle may be kept beyond
+    /// the call. All `None`: the core waits for the outcome.
     async fn on_command_approved(
         &self,
         _ctx: McpCallContext,
@@ -552,9 +557,9 @@ pub struct ExtensionSet {
     tools: Vec<(Tool, Arc<dyn McpExtension>)>,
     /// Core-issued task id (UUID v4, the only id a client sees) → creator,
     /// the extension's own id and the owning MCP session (issues #1633,
-    /// #1722). Entries go
-    /// when their session closes or their `ttlMs` has elapsed (issue #1660;
-    /// checked lazily on lookup and on registration, no timer).
+    /// #1722). Entries go when their session closes or their `ttlMs` has
+    /// elapsed (issue #1660; checked lazily on lookup and on registration,
+    /// no timer).
     tasks: Mutex<HashMap<String, TaskOwner>>,
     /// The latest closed session instances (at most [`CLOSED_INSTANCES_KEPT`]),
     /// so a task answered after its session closed is dropped at once.
@@ -613,6 +618,7 @@ impl ExtensionSet {
         }
     }
 
+    /// `true` if no extension is registered.
     pub fn is_empty(&self) -> bool {
         self.extensions.is_empty()
     }
@@ -718,9 +724,9 @@ impl ExtensionSet {
     }
 
     /// The creator of the core-issued `task_id`, the context to call it with
-    /// and the extension's own id of it, only if the
-    /// task belongs to the caller's MCP session (the same client; the
-    /// 2026-07-28 revision has no transport session). Other ids give `None`.
+    /// and the extension's own id of it, only if the task belongs to the
+    /// caller's MCP session (the same client; the 2026-07-28 revision has no
+    /// transport session). Other ids, and expired tasks, give `None`.
     fn task_owner(
         &self,
         caller: &McpCallContext,

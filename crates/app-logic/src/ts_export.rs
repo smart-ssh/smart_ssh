@@ -81,6 +81,7 @@ fn generate() -> String {
         DataChangedPayload,
         ConnectionStatusChangedPayload,
         ChatSessionChangedPayload,
+        ChatBackupsChangedPayload,
         SessionCapabilitiesChangedPayload,
         HostKeyKind,
         HostKeyVerificationNeededPayload,
@@ -259,6 +260,7 @@ fn event_payloads() -> String {
             "ConnectionStatusChangedPayload",
         ),
         (names::CHAT_SESSION_CHANGED, "ChatSessionChangedPayload"),
+        (names::CHAT_BACKUPS_CHANGED, "ChatBackupsChangedPayload"),
         (
             names::SESSION_CAPABILITIES_CHANGED,
             "SessionCapabilitiesChangedPayload",
