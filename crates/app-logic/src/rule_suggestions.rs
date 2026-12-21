@@ -966,8 +966,9 @@ mod tests {
                             continue;
                         }
                         // Nur eine regelunabhängige Prüfung darf verhindern.
-                        // One store per case, created only when needed: opening a
-                        // database per suggestion dominated the run time (#2290).
+                        // The catch-all store is created at most once per case, and
+                        // only when a suggestion is not AutoExec; decision_with still
+                        // opens one store per suggestion.
                         if catch_all.is_none() {
                             let (dir, store) = new_store().await;
                             create_quick_rules(&store, vec![SuggestionPatternDto{pattern_type: PatternType::Glob, pattern_value: "*".into()}], Scope::Global, None).await.unwrap();
