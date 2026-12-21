@@ -328,7 +328,7 @@ async fn test_password_channel_feeds_the_password_only_through_sudos_prompt() {
     let (command, stdin) = f.commands().remove(0);
     assert!(command.contains("sudo -S -p "), "{command}");
     assert!(command.contains(" -v && printf "), "{command}");
-    assert!(command.contains("sudo -k; exit $s"), "{command}");
+    assert!(command.contains("sudo -k; exit \"$s\""), "{command}");
     assert!(!command.contains("hunter2"), "{command}");
     assert_eq!(stdin, b"hunter2\n");
     // Handed over through the prompt-waiting entry point, with the very
