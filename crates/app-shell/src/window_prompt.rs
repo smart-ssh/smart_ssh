@@ -59,8 +59,9 @@ pub const STARTUP_PROMPT_EVENT: &str = app_logic::event_names::STARTUP_PROMPT;
 /// abschneiden; sie ist gegen den Fall „niemand hat die Frage überhaupt
 /// gesehen" gerichtet, nicht gegen langsames Nachdenken. Ein kurzer Wert
 /// mit einer Rückmeldung aus der Oberfläche wäre genauer, bräuchte aber ein
-/// zusätzliches Kommando — und damit eine Zusage, die die Maske
-/// einlösen müsste. Scheitert sie daran, liefe jeder Dialog in die Grenze. Eine großzügige Grenze ohne neue Zusage ist der sichere
+/// zusätzliches Kommando — und damit eine Zusage, die die Maske aus
+/// Commit 11 erst einlösen müsste. Scheitert sie daran, liefe jeder Dialog
+/// in die Grenze. Eine großzügige Grenze ohne neue Zusage ist der sichere
 /// Zuschnitt.
 const PROMPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 

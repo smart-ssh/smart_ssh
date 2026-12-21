@@ -96,9 +96,10 @@ impl StartupPrompt for NativeStartupPrompt {
                 offers_password_setup,
             } => {
                 // **Der dritte Knopf** (A3, D1: „Master-Passwort
-                // einrichten"). Er braucht die Maske im Fenster, sonst stünde
-                // der Nutzer nach dem Druck vor einem Fenster ohne
-                // Eingabefeld. `open_or_prepare_database` antwortet auf diese
+                // einrichten"). Er war zurückgestellt, solange es die Maske
+                // im Fenster nicht gab — ohne sie stünde der Nutzer nach dem
+                // Druck vor einem Fenster ohne Eingabefeld. Mit Commit 11
+                // gibt es sie: `open_or_prepare_database` antwortet auf diese
                 // Wahl mit `StartupAbort::NeedsWindow`, die App startet ohne
                 // Zustand, und die Startmaske setzt den Ablauf im Fenster
                 // fort (`StartupScreen::SetUpMasterPassword`).

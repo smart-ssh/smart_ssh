@@ -548,7 +548,8 @@ pub async fn respond_to_action(
     // `app_logic::orchestration::suggest_note_update_on_disconnect`), when the
     // session is by design already removed from `state.sessions`, so the
     // confirmation does not depend on the session.
-    // `pending_action_confirmations.resolve()` checks `action_id` itself and fails for an unknown or already resolved id.
+    // `pending_action_confirmations.resolve()` checks `action_id` itself and
+    // fails for an unknown or already resolved id.
     app_logic::confirmation::resolve_action_confirmation(
         &state.pending_action_confirmations,
         &action_id,
