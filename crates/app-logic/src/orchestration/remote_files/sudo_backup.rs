@@ -345,7 +345,7 @@ mod tests {
         )));
         // Captured GNU cp 9.4 output (suffix replaced by a fixed one): plain,
         // `'` in the name (double-quoted), non-ASCII in a UTF-8 locale and in a
-        // C locale (`$'\\303\\251'` pieces).
+        // C locale (`$'\303\251'` pieces).
         for line in [
             "cp: error copying 'big' to 'a b.bak.0123456789abcdef0123456789abcdef': File too large\n",
             "cp: error copying 'big' to \"it's.bak.0123456789abcdef0123456789abcdef\": File too large\n",
