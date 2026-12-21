@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   commandErrorMessage,
@@ -48,6 +48,7 @@ const MASKED_TOKEN = "••••••••••••••••";
  */
 export function McpServerSettings() {
   const { t } = useTranslation();
+  const localhostHintId = useId();
   const [settings, setSettings] = useState<McpServerSettingsDto | null>(null);
   const [servers, setServers] = useState<ServerDto[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -237,12 +238,18 @@ export function McpServerSettings() {
                         type="checkbox"
                         checked={settings.allowedServerIds.includes(server.id)}
                         disabled={busy}
+                        aria-describedby={server.isLocal ? localhostHintId : undefined}
                         onChange={(e) => handleToggleAllowedServer(server.id, e.target.checked)}
                       />
                       <span className="min-w-0 truncate" title={server.name}>
                         {server.name}
                       </span>
                     </label>
+                    {server.isLocal && (
+                      <p id={localhostHintId} className="mt-0.5 pl-6 text-xs text-fg-subtle">
+                        {t("mcpServer.localhostHint")}
+                      </p>
+                    )}
                   </li>
                 ))}
               </ul>

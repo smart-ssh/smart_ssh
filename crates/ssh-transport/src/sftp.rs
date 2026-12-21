@@ -232,7 +232,8 @@ pub(crate) fn is_session_gone(e: &RusshSftpError, session_closed: bool) -> bool 
 /// es [`SshError::SessionClosed`] (`SSH_SESSION_CLOSED`, Spec 0069, Teil
 /// A3) — alles andere landet in `ChannelError` mit der Original-
 /// Fehlermeldung, analog zu `crate::error::map_russh_error`. Beide tragen
-/// den Pfad im Text.
+/// den Pfad im Text. `NoSuchFile` wird [`SshError::SftpNoSuchFile`]
+/// (Issue #1953).
 fn map_sftp_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshError {
     match &e {
         RusshSftpError::Status(status) if status.status_code == StatusCode::PermissionDenied => {
@@ -240,6 +241,9 @@ fn map_sftp_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshErr
         }
         _ if is_session_gone(&e, session_closed) => {
             SshError::SessionClosed(format!("SFTP-Fehler bei '{path}': {e}"))
+        }
+        RusshSftpError::Status(status) if status.status_code == StatusCode::NoSuchFile => {
+            SshError::SftpNoSuchFile(format!("SFTP-Fehler bei '{path}': {e}"))
         }
         _ => SshError::ChannelError(format!("SFTP-Fehler bei '{path}': {e}")),
     }

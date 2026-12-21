@@ -53,11 +53,13 @@ pub fn activities_list(app: AppHandle) -> Vec<Activity> {
     activities(&app).list()
 }
 
+/// Cancels a running, cancellable activity; unknown or not cancellable ⇒ error.
 #[tauri::command]
 pub fn activity_cancel(app: AppHandle, id: String) -> CommandResult<()> {
     activities(&app).cancel(&id)
 }
 
+/// Removes a finished activity from the list; a running one is refused.
 #[tauri::command]
 pub fn activity_dismiss(app: AppHandle, id: String) -> CommandResult<()> {
     activities(&app).dismiss(&id)
@@ -69,11 +71,13 @@ pub fn activity_start(app: AppHandle, spec: ActivitySpec) -> String {
     activities(&app).start_raw(spec)
 }
 
+/// Progress update for a frontend-run activity; ignored if it is not running.
 #[tauri::command]
 pub fn activity_update(app: AppHandle, id: String, update: ActivityUpdate) {
     activities(&app).update(&id, update.into());
 }
 
+/// Ends a frontend-run activity with its outcome.
 #[tauri::command]
 pub fn activity_finish(app: AppHandle, id: String, outcome: ActivityOutcome) {
     activities(&app).finish(&id, outcome);
@@ -92,7 +96,8 @@ pub(crate) struct ResumeHandlers {
 
 /// Registers the resume (and optional discard) handler of an activity kind.
 /// Public for extension crates; call it during start-up. The first
-/// registration of a kind wins.
+/// registration of a kind wins: returns `false` (and keeps the existing
+/// handler) when the kind is already taken.
 pub fn register_resume_handler<R: Runtime>(
     app: &AppHandle<R>,
     kind: &str,

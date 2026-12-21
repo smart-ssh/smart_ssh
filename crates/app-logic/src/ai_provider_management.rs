@@ -68,6 +68,7 @@ pub fn validate_input(
     Ok(kind.needs_credential())
 }
 
+/// All configs as DTOs, with whether their kind is available here.
 pub async fn list(
     store: &SqliteAiProviderStore,
     kinds: &AiProviderKindRegistry,
@@ -79,6 +80,8 @@ pub async fn list(
         .collect())
 }
 
+/// Validates and creates a config; its API key (if any) goes to the credential
+/// store first, and is removed again if the database insert fails.
 pub async fn add(
     store: &SqliteAiProviderStore,
     credentials: &(dyn CredentialStore + Sync),
@@ -118,6 +121,8 @@ pub async fn add(
     Ok(id)
 }
 
+/// Validates and updates a config. A non-empty API key replaces the stored
+/// one; an empty one keeps it.
 pub async fn update(
     store: &SqliteAiProviderStore,
     credentials: &(dyn CredentialStore + Sync),
@@ -155,15 +160,16 @@ pub async fn update(
     Ok(())
 }
 
-/// Also works for a config whose extension kind is not registered.
+/// Deletes a config. Also works for a config whose extension kind is not
+/// registered.
 ///
 /// The store deletes the row and, in the same transaction, its key from the
 /// application database (ADR 0178): the active-provider check, the row and the
 /// key succeed or fail together, so a failure leaves everything in place.
 /// There is deliberately no credential-store call afterwards: in production the
-/// key lives in the database store, and a second delete outside the transaction would reopen the
-/// window in which a concurrent activation can leave an active provider
-/// without its key.
+/// key lives in the database store, and a second delete outside the
+/// transaction would reopen the window in which a concurrent activation can
+/// leave an active provider without its key.
 pub async fn delete(store: &SqliteAiProviderStore, id: ProviderId) -> CommandResult<()> {
     let existing: AiProviderConfig = store.get(&id).await.store_err()?;
     store

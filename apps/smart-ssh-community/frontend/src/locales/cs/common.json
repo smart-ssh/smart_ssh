@@ -757,6 +757,7 @@
     "confirmTimeoutHint": "Jak dlouho čekající volání externího nástroje dostane odpověď, než aplikace rozhodne — samotný požadavek na potvrzení v aplikaci zůstává otevřený tak či tak. Platí při příštím (re)startu serveru; běžící server se při změně restartuje okamžitě.",
     "allowListLabel": "Seznam povolených serverů (dostupné přes MCP)",
     "noServers": "Zatím nejsou nastaveny žádné servery.",
+    "localhostHint": "Spouští příkazy na tomto počítači s vaším uživatelským účtem. Každý příkaz stále vyžaduje vaše potvrzení.",
     "exampleConfigHint": "Ukázková konfigurace pro Claude Code (.mcp.json / „claude mcp add --transport http“):",
     "copyConfig": "Kopírovat konfiguraci",
     "copyConfigCopied": "Konfigurace zkopírována.",

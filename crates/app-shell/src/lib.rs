@@ -15,10 +15,11 @@ mod android_debug_switch;
 mod android_service;
 mod auto_reconnect;
 mod background_tasks;
-/// Issue #462: extension-owned database tables.
+/// Issue #504: chat content extensions from `Wiring`.
 mod chat_content;
 mod chat_retention;
 mod commands;
+/// Issue #462: extension-owned database tables.
 mod db_extensions;
 /// Issue #93: Ort der „Lokal öffnen"-Kopien je Datenverzeichnis und das
 /// Aufräumen von Überbleibseln beim Start.
@@ -37,6 +38,8 @@ mod security_settings;
 pub use local_file::{platform_opener, Access, LocalFileHandle, NoUriOpener, UriOpener};
 /// Issue #1325: the activity center (Spec 0116).
 pub mod activities;
+/// Issue #1953: the extension API to remove a backup a chat remembers.
+pub mod chat_backups;
 mod local_server;
 mod mcp_backend;
 /// Issue #1632: the MCP extension API (Spec 0028, §11), registered in `Wiring::mcp_extensions`.
@@ -72,9 +75,10 @@ use startup_gate::gated;
 /// sitzt und der MCP-Server vor der Entsperrung nicht startet.
 #[cfg(test)]
 mod startup_gate_wiring;
+/// Spec 0071 A3, Spec 0101: what the startup reads from the environment once per run.
+mod startup_inputs;
 /// Spec 0101, A3/A5: die nativen Startdialoge zu den Fällen D1–D5 —
 /// Zuordnung von Fall zu Text und Knöpfen, ohne eigene Logik.
-mod startup_inputs;
 mod startup_prompt;
 #[cfg(test)]
 mod test_support;
@@ -106,7 +110,7 @@ pub(crate) use startup_inputs::StartupInputs;
 /// Spec 0101, §5 Schritte 4–9: ab dem Öffnen der Datenbank bis zum fertigen
 /// `AppState`.
 ///
-/// `async`, nicht synchron mit `block_on` (wie bis Etappe 2): Im
+/// `async`, nicht synchron mit `block_on`: Im
 /// Passwort-Modus läuft diese Hälfte **innerhalb** von Tauris Laufzeit, aus
 /// dem Entsperr-Kommando heraus — ein `tauri::async_runtime::block_on`
 /// würde dort panicken („cannot start a runtime from within a runtime“).
@@ -128,8 +132,8 @@ pub(crate) async fn open_and_assemble(
     let db_path = inputs.db_path.clone();
     let keychain = inputs.keychain;
 
-    // **Nur noch für K** (Spec 0101, E2/A9): Der Schlüsselbund des
-    // Betriebssystems trägt ab Etappe 2 ausschließlich den Wurzelschlüssel.
+    // **Nur für K** (Spec 0101, E2/A9): Der Schlüsselbund des
+    // Betriebssystems trägt ausschließlich den Wurzelschlüssel.
     // Die Secrets selbst liegen in der verschlüsselten Datenbank, hinter
     // `AppState.credential_store` (s. unten).
     let keyring_store = crate::keychain::process_keyring_store();
@@ -139,15 +143,11 @@ pub(crate) async fn open_and_assemble(
     // Dialogfall etwas an, solange der Nutzer nicht gewählt hat. Die
     // Entscheidung selbst liegt Tauri-frei in `app_logic::database_startup`
     // (dort auch die Begründung, warum); hier wird nur der native Dialog
-    // beigesteuert.
-    //
-    // **Ersetzt den vorherigen `connect` + `resolve_or_generate_key`.** Die
-    // alte Reihenfolge öffnete und migrierte die Datenbank zuerst und holte
-    // den Schlüssel danach — mit SQLCipher geht das nicht mehr, denn ohne
-    // Schlüssel ist schon das Öffnen nicht möglich (A4: nie „out of memory"
+    // beigesteuert. Der Schlüssel kommt vor dem Öffnen: Mit SQLCipher ist
+    // ohne Schlüssel schon das Öffnen nicht möglich (A4: nie „out of memory"
     // aus dem Migrationslauf für einen Schlüssel-Fall).
     tracing::info!(data_path = %db_path.display(), "opening the encrypted SQLite database");
-    // **Die Fehlerbehandlung liegt jetzt beim Aufrufer**, nicht hier: Im
+    // **Die Fehlerbehandlung liegt beim Aufrufer**, nicht hier: Im
     // Schlüsselbund-Modus endet ein fataler Startfehler in einem nativen
     // Dialog und `process::exit` (`run`), im Passwort-Modus als Meldung in
     // der Entsperrmaske (A16: „sichtbare Meldung"). Ein `process::exit` aus
@@ -162,7 +162,7 @@ pub(crate) async fn open_and_assemble(
     )
     .await?;
     tracing::info!("SQLite database connected");
-    // Issue #113: die früher feldweise verschlüsselten Spalten einmal auf
+    // Issue #113: die feldweise verschlüsselten Spalten einmal auf
     // Klartext in der verschlüsselten Datei umstellen — direkt nach dem
     // Öffnen und vor allem, was einen der betroffenen Stores benutzt. Ein
     // Fehler endet wie jeder andere Startfehler sichtbar (die Umstellung
@@ -184,8 +184,7 @@ pub(crate) async fn open_and_assemble(
     //
     // **Der Griff auf die Runtime** (Teil 0, Frage 2): Diese Funktion ist
     // `async`, läuft also immer **innerhalb** der Laufzeit — `Handle::
-    // current()` ist hier gültig (bis Etappe 2 stand hier ein eigenes
-    // `block_on`, weil der Aufbau synchron außerhalb der Laufzeit lief).
+    // current()` ist hier gültig.
     // Welchen Weg der Store mit dem Griff nimmt und warum, steht im
     // Modul-Kommentar von `persistence_sqlite::credential_store`.
     let runtime_handle = tokio::runtime::Handle::current();
@@ -209,9 +208,6 @@ pub(crate) async fn open_and_assemble(
     )
     .await?;
 
-    // Issue #113: Chat, Historie und Ledger liegen als Klartext in der
-    // verschlüsselten Datei (Spec 0101) — kein eigener Schlüssel, kein
-    // `Option` mehr. Ohne K wäre die Datenbank gar nicht offen.
     // Issue #462 (Spec 0038, 2a): extension migrations — after the core
     // migrations and the secret move, and only here, i.e. only once the
     // database is open (after the unlock in master-password mode). A failing
@@ -350,7 +346,7 @@ pub(crate) async fn open_and_assemble(
 #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
 pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
     // Spec 0016, Abschnitt 2/3: so früh wie möglich, damit auch Fehler beim
-    // App-Setup selbst (z. B. `build_app_state()`s DB-Verbindungsaufbau)
+    // App-Setup selbst (z. B. `open_and_assemble`s DB-Verbindungsaufbau)
     // bereits strukturiert geloggt würden. `_log_guard` muss über die
     // gesamte App-Laufzeit am Leben bleiben (s. `app_logic::logging::
     // init_logging`-Doc-Kommentar) — `run()` unten blockiert bis zum
@@ -367,13 +363,10 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
     // construct their own rustls config find a process-level provider.
     init_crypto_provider();
 
-    // Spec-Reviewer-Fund (Spec 0047, Review dieses Schritts): muss VOR dem
-    // ersten Aufruf installiert sein, der selbst panicken kann —
-    // `default_db_path()` unten hat ein `.expect(...)` (kein Home-/
-    // XDG-Verzeichnis auflösbar). Vorher stand der Hook erst nach diesem
-    // Aufruf, sodass genau dieser frühe Panic wieder spurlos nur nach
-    // stderr gegangen wäre — derselbe "spurlos verschwunden"-Fall, den
-    // dieser Hook eigentlich schließen soll. (Noch früher, vor
+    // Spec 0047: muss VOR dem ersten Aufruf installiert sein, der selbst
+    // panicken kann — `default_db_path()` unten hat ein `.expect(...)` (kein
+    // Home-/XDG-Verzeichnis auflösbar); sonst ginge dieser frühe Panic
+    // spurlos nur nach stderr. (Noch früher, vor
     // `init_logging()` selbst, brächte nichts: ohne registrierten
     // `tracing`-Subscriber ist `tracing::error!` ein stiller No-op — ein
     // Panic in der Log-Verzeichnis-Auflösung selbst lässt sich prinzipiell
@@ -427,11 +420,9 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
     let edition_data_paths =
         commands::EditionDataPaths(std::mem::take(&mut wiring.extra_data_paths));
     let ui_preference_registry = ui_preferences::startup_registry(&mut wiring);
-    // Issue #469: ebenso — `send_chat_message` liest die Resolver als `State`.
-    // Spec 0101, Etappe 3 (§2 Frage 3): Der Startablauf hat seit dem
-    // Master-Passwort zwei Formen.
+    // Spec 0101 (§2 Frage 3): Der Startablauf hat zwei Formen.
     //
-    // **Schlüsselbund-Modus** (Standard, E8): unverändert — der `AppState`
+    // **Schlüsselbund-Modus** (Standard, E8): der `AppState`
     // entsteht hier, vor dem Fenster, mit den nativen Dialogen.
     //
     // **Passwort-Modus** (Verpackungsdatei vorhanden, §5): Hier gibt es vor
@@ -442,9 +433,9 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
     // [`StartupGate`](crate::startup_gate::StartupGate) jedes Kommando auf
     // (A16).
     //
-    // `_log_guard` bleibt hier und wandert **nicht** mehr in den Aufbau:
-    // Der Aufbau meldet Fehler jetzt als Rückgabewert, und nur die beiden
-    // `process::exit`-Stellen unten brauchen den Guard zum Flushen.
+    // `_log_guard` bleibt in `run` und wandert nicht in den Aufbau: Der
+    // Aufbau meldet Fehler als Rückgabewert, und nur die `process::exit`-
+    // Stellen brauchen den Guard zum Flushen.
     // Issue #19: **Erster Schritt vor jedem Zugriff auf die Datenbank**
     // (Öffnen, Migrieren, Umwandeln) und vor der Verpackungsdatei: das
     // Datenverzeichnis exklusiv sperren. Gehalten wird die Sperre in
@@ -716,7 +707,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
         // wenn die Plugins aufgeschoben wurden — `register_unlocked_plugins`
         // hängt daran, ob es etwas nachzuholen gibt.
         .manage(extension_plugins::UnlockedPluginsPendingSlot(defer_plugins))
-        .manage(extension_plugins::pending(deferred_extension_plugins))
+        .manage(extension_plugins::PendingExtensionPlugins::new(deferred_extension_plugins))
         // Spec 0101, Klarstellung 9 (Fund 8): Ab hier gehört der
         // Flush-Wächter dem verwalteten Zustand, damit `quit_application`
         // den Puffer schreiben kann — `AppHandle::exit` führt keine
@@ -725,8 +716,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
         .manage(app_logic::logging::LogFlushOnDemand::new(_log_guard))
         // Spec 0084, A1: die Zuordnung Sitzung → erhöhter SFTP-Kanal ist
         // eigener, von Tauri verwalteter Zustand von `app-shell` — bewusst
-        // kein Feld von `AppState`, damit der Kanal auch dann hier bleibt,
-        // wenn die übrige Anwendungslogik in einen Tauri-freien Crate zieht.
+        // kein Feld von `AppState` (`app-logic`, Tauri-frei).
         .manage(crate::elevated_sftp::ElevatedSftpRegistry::default())
         .manage(crate::commands::CopyContentJobs::default())
         .manage(crate::commands::BackupImportSlot::default())
@@ -969,7 +959,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
 /// Spec 0101, A16: die Hintergrundaufgaben, die einen fertigen `AppState`
 /// brauchen.
 ///
-/// **Eigene Funktion und nicht mehr im `setup`-Block:** Im Passwort-Modus
+/// **Eigene Funktion, nicht im `setup`-Block:** Im Passwort-Modus
 /// gibt es den Zustand dort noch nicht. Jede dieser Aufgaben holte ihn mit
 /// `state::<AppState>()`, was ohne `manage` panickt — und der MCP-Server
 /// darf vor der Entsperrung ausdrücklich nicht laufen (A16). Nach der
@@ -1068,13 +1058,11 @@ fn register_unlocked_plugins_on(builder: tauri::Builder<tauri::Wry>) -> tauri::B
     builder
         // Für die Key-/Zertifikat-Datei-Auswahl im Server-Formular (Spec
         // 0008, Abschnitt 6): der native Dialog läuft im Backend
-        // (`commands::read_credential_file`, Spec 0013 SEC-06 — unabhängiger
-        // Review-Pass ersetzte hier den vorherigen `plugin-fs`-basierten
-        // Ansatz, bei dem das Webview die Datei clientseitig gelesen hätte),
-        // der Pfad selbst wird nie gespeichert (Spec 0008 Abschnitt 8). Kein
-        // `tauri_plugin_fs` mehr registriert — nichts nutzt es noch, und die
-        // `capabilities/default.json` gewährt ohnehin keine `fs:*`-Rechte;
-        // ein ungenutztes, geladenes Plugin ist unnötige Angriffsfläche.
+        // (`commands::read_credential_file`), das Webview liest die Datei nie
+        // selbst; der Pfad wird nie gespeichert (Spec 0008 Abschnitt 8). Auf
+        // Desktop ist `tauri_plugin_fs` nicht registriert — nichts nutzt es,
+        // und `capabilities/default.json` gewährt keine `fs:*`-Rechte; ein
+        // ungenutztes, geladenes Plugin ist unnötige Angriffsfläche.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         // Spec 0024, Abschnitt 4: Speicherort für die gewählte UI-Sprache
@@ -1091,7 +1079,7 @@ fn register_unlocked_plugins_on(builder: tauri::Builder<tauri::Wry>) -> tauri::B
         // Sprachermittlung beim ersten Start (`frontend/src/i18n.ts`).
         .plugin(tauri_plugin_os::init())
         // Spec 0028, Abschnitt 9a: native Toast-Benachrichtigung bei einer
-        // wartenden MCP-Bestätigung (s. `crate::mcp_backend`). Vor der
+        // wartenden Bestätigung (s. `crate::pending_request_notifications`). Vor der
         // Entsperrung gibt es nichts zu melden — der MCP-Server läuft dort
         // ohnehin nicht (A16).
         .plugin(tauri_plugin_notification::init())

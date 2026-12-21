@@ -49,11 +49,16 @@ impl RuleBasedRiskClassifier {
             if let Some(head) = parts.head {
                 classify_into(head, 0, &mut acc);
             }
+            // Identical and case-only-different pieces are rated once.
             let mut fragments = Vec::new();
+            let mut seen = std::collections::HashSet::new();
             for fragment in parts.pieces {
                 let lower = fragment.to_lowercase();
-                fragments.push(fragment);
-                fragments.push(lower);
+                for text in [fragment, lower] {
+                    if seen.insert(text.clone()) {
+                        fragments.push(text);
+                    }
+                }
             }
             let resolved = fragments
                 .iter()
@@ -237,6 +242,10 @@ fn rate_segments(
         .map(|segment| format!("{segment} "))
         .collect();
     segments.extend(padded);
+    // Identical texts rate identically; a long input with repeating pieces
+    // would otherwise be matched against every pattern once per copy.
+    let mut seen = std::collections::HashSet::new();
+    segments.retain(|segment| seen.insert(segment.clone()));
     if let Some((level, reason)) = unquoted_server_risk(&segments) {
         if level > acc.server_risk {
             acc.server_risk = level;
@@ -244,12 +253,18 @@ fn rate_segments(
         }
     }
 
+    // The patterns only see the lower-cased text, so segments that differ in
+    // case alone are rated once.
+    let mut rated = std::collections::HashSet::new();
     for segment in &segments {
         // Wie die Hard-Blacklist der Filter-Engine (s.
         // `filter::blacklist`-Modul-Kommentar) case-insensitiv über
         // Lowercasing statt eines `case_insensitive`-Glob-Builders —
         // dieselbe, bereits etablierte Konvention.
         let lower = segment.to_lowercase();
+        if !rated.insert(lower.clone()) {
+            continue;
+        }
 
         if let Some((level, reason)) = best_match(server_risk_patterns(), &lower) {
             if level > acc.server_risk {

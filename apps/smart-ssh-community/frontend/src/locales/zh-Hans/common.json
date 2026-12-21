@@ -751,6 +751,7 @@
     "confirmTimeoutHint": "等待中的外部工具调用会在多长时间后得到应用的答复——无论如何，确认请求本身都会继续保留在应用中。下次服务器（重新）启动时生效；更改此项时，正在运行的服务器会立即重启。",
     "allowListLabel": "服务器允许列表（可通过 MCP 访问）",
     "noServers": "尚未设置服务器。",
+    "localhostHint": "使用你的用户账户在这台电脑上运行命令。每条命令仍需你确认。",
     "exampleConfigHint": "Claude Code 的示例配置（.mcp.json / “claude mcp add --transport http”）：",
     "copyConfig": "复制配置",
     "copyConfigCopied": "配置已复制。",

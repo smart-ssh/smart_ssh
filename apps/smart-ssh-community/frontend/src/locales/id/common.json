@@ -751,6 +751,7 @@
     "confirmTimeoutHint": "Berapa lama panggilan alat eksternal yang menunggu mendapat respons sebelum aplikasi memutuskan — permintaan konfirmasi itu sendiri tetap terbuka di aplikasi dalam kedua kasus. Berlaku saat server dimulai (ulang) berikutnya; server yang berjalan dimulai ulang segera saat Anda mengubahnya.",
     "allowListLabel": "Daftar izin server (dapat dijangkau melalui MCP)",
     "noServers": "Belum ada server yang disiapkan.",
+    "localhostHint": "Menjalankan perintah di komputer ini dengan akun pengguna Anda. Setiap perintah tetap memerlukan konfirmasi Anda.",
     "exampleConfigHint": "Contoh konfigurasi untuk Claude Code (.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "Salin konfigurasi",
     "copyConfigCopied": "Konfigurasi disalin.",

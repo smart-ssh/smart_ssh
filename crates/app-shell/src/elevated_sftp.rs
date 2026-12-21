@@ -10,11 +10,10 @@
 //! Kanal damit nicht einmal ansprechen — ein Versuch scheitert schon beim
 //! Kompilieren.
 //!
-//! **Spec 0084, A1:** Der Kanal hängt seit diesem Schritt nicht mehr am
-//! `Session`-Wert, sondern an der [`ElevatedSftpRegistry`] — einem eigenen,
-//! von Tauri verwalteten Zustand von `app-shell` (s. `crate::lib::run`).
-//! Damit bleibt er in `app-shell`, wenn die übrige Anwendungslogik (und mit
-//! ihr `Session`) in einen Tauri-freien Crate zieht.
+//! **Spec 0084, A1:** Der Kanal hängt nicht am `Session`-Wert, sondern an der
+//! [`ElevatedSftpRegistry`] — einem eigenen, von Tauri verwalteten Zustand
+//! von `app-shell` (s. `crate::run`). `Session` lebt im Tauri-freien
+//! `app-logic`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex};
@@ -85,6 +84,8 @@ pub struct ElevatedSftpSlot {
     channel: Arc<AsyncMutex<Option<ElevatedSftp>>>,
     /// Copy of the channel's `sudo_auth`, readable without the channel lock.
     sudo_auth: SudoAuth,
+    /// Copy of the channel's `target_user`, readable without the channel lock.
+    target_user: String,
     /// Copy of the channel's `server_logging` (Issue #1192).
     server_logging: bool,
     /// Spec 0084, §9 (Klarstellung 2026-09-28): der **sofort** wirksame
@@ -95,7 +96,7 @@ pub struct ElevatedSftpSlot {
     /// wirkt erst, wenn er in der Warteschlange dieser Sperre an der Reihe
     /// ist — `tokio::sync::Mutex` ist fair, ein bereits wartender
     /// Browser-Befehl käme also noch **vor** dem Widerruf dran und liefe
-    /// mit den alten Rechten weiter (spec-reviewer, Runde 2). Der Merker
+    /// mit den alten Rechten weiter. Der Merker
     /// wird gesetzt, bevor irgendjemand die Sperre bekommen kann, und jeder
     /// Zugriff prüft ihn — damit endet die Nutzbarkeit im selben Moment, in
     /// dem der Nutzer ausschaltet, umschaltet oder trennt.
@@ -115,8 +116,7 @@ pub struct ElevatedSftpSlot {
     /// der Warteschlange der Sperre hängt, während widerrufen wird. Zwei Tests
     /// hängen daran — T6c (`sftp_exists` hat nur **eine** Operation, es gibt
     /// also keinen zweiten Zugriff, an dem ein Widerruf von selbst sichtbar
-    /// würde) und der Regressionstest zur maßgeblichen Prüfung
-    /// (spec-reviewer, Runde 1/2).
+    /// würde) und der Regressionstest zur maßgeblichen Prüfung.
     ///
     /// Vorbild und Begründung wie bei
     /// [`ElevatedSftpRegistry::interleave_hook`] (Spec 0084, T8b). Existiert
@@ -133,6 +133,7 @@ impl ElevatedSftpSlot {
     fn with_channel(channel: ElevatedSftp) -> Self {
         Self {
             sudo_auth: channel.sudo_auth,
+            target_user: channel.target_user.clone(),
             server_logging: channel.server_logging,
             channel: Arc::new(AsyncMutex::new(Some(channel))),
             revoked: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -164,6 +165,7 @@ impl ElevatedSftpSlot {
         }
     }
 
+    /// Locks the channel for a browser command (needs [`BrowserAccess`]).
     pub(crate) async fn lock_owned(
         &self,
         _access: &BrowserAccess,
@@ -171,18 +173,24 @@ impl ElevatedSftpSlot {
         self.channel.clone().lock_owned().await
     }
 
-    /// Ist dieser Kanal widerrufen? Jeder Zugriff prüft das (s.
-    /// `commands::elevation::BrowserSftpGuard::sftp`) — auch dann, wenn der
-    /// Kanalwert selbst noch dasteht, weil ein Halter die Sperre gerade
-    /// belegt.
+    /// How sudo authenticated for this channel (audit line of each change).
     pub(crate) fn sudo_auth(&self) -> SudoAuth {
         self.sudo_auth
     }
 
+    pub(crate) fn target_user(&self) -> &str {
+        &self.target_user
+    }
+
+    /// Whether `sftp-server` runs with logging (issue #1192).
     pub(crate) fn server_logging(&self) -> bool {
         self.server_logging
     }
 
+    /// Ist dieser Kanal widerrufen? Jeder Zugriff prüft das (s.
+    /// `commands::elevation::BrowserSftpGuard::sftp`) — auch dann, wenn der
+    /// Kanalwert selbst noch dasteht, weil ein Halter die Sperre gerade
+    /// belegt.
     pub(crate) fn is_revoked(&self) -> bool {
         self.revoked.load(std::sync::atomic::Ordering::SeqCst)
     }
@@ -230,12 +238,11 @@ impl ElevatedSftpSlot {
     /// fallengelassen wird statt bis zum Ende des Programms zu leben.
     ///
     /// Das Herausnehmen **wartet**, bis ein gerade laufender Vorgang auf
-    /// dem Kanal fertig ist — §9: „Deaktivieren wartet wie bisher". Für die
+    /// dem Kanal fertig ist — §9: „Deaktivieren wartet". Für die
     /// Sicherheit ist das nicht mehr nötig (der Merker wirkt schon), nur
     /// für das saubere Schließen. Deshalb ruft der Trennpfad (A2.1)
     /// bewusst nur [`Self::mark_revoked`] und wartet nicht: ein „Trennen"
-    /// darf nicht hinter einem hängenden Transfer stehenbleiben
-    /// (spec-reviewer, Runde 2).
+    /// darf nicht hinter einem hängenden Transfer stehenbleiben.
     ///
     /// Darf nie unter der Zuordnungs-Sperre und nie unter der
     /// Transport-Sperre einer Sitzung aufgerufen werden — sonst entsteht
@@ -334,6 +341,16 @@ impl ElevatedSftpRegistry {
             .cloned()
     }
 
+    /// The user the session's elevated channel runs as, if one is active and
+    /// not revoked. For extensions that must name the user they expect
+    /// ([`crate::chat_backups::remove_file_backup`]); it never opens a channel.
+    pub(crate) fn active_target_user(&self, session_id: SessionId) -> Option<String> {
+        let slot = lock_tolerating_poison(&self.slots)
+            .get(&session_id)
+            .cloned()?;
+        (!slot.is_revoked()).then(|| slot.target_user().to_string())
+    }
+
     /// Spec 0084, A2.2: trägt `channel` **nur** ein, wenn `session_id` zu
     /// diesem Zeitpunkt noch im `SessionManager` steht. Prüfung und Eintrag
     /// geschehen unter der `slots`-Sperre — derselben, unter der
@@ -363,8 +380,7 @@ impl ElevatedSftpRegistry {
         // Befehl den alten Kanal mehr benutzen — auch keiner, der schon auf
         // dessen Sperre wartet.
         if let Some(previous) = &previous {
-            previous.mark_revoked();
-            self.ops.stop_elevated(session_id, StopReason::Revoked);
+            self.revoke_now(session_id, previous);
         }
         Ok(previous)
     }
@@ -377,10 +393,17 @@ impl ElevatedSftpRegistry {
     fn take(&self, session_id: SessionId, _access: &BrowserAccess) -> Option<ElevatedSftpSlot> {
         let slot = lock_tolerating_poison(&self.slots).remove(&session_id);
         if let Some(slot) = &slot {
-            slot.mark_revoked();
-            self.ops.stop_elevated(session_id, StopReason::Revoked);
+            self.revoke_now(session_id, slot);
         }
         slot
+    }
+
+    /// The immediate part of every revocation: the flag, and a stop of the
+    /// elevated operations of the session (no waiting, see
+    /// [`ElevatedSftpSlot::mark_revoked`]).
+    fn revoke_now(&self, session_id: SessionId, slot: &ElevatedSftpSlot) {
+        slot.mark_revoked();
+        self.ops.stop_elevated(session_id, StopReason::Revoked);
     }
 
     /// Spec 0084, A2.1: **die eine** Funktion, die eine Sitzung samt ihrem
@@ -399,8 +422,8 @@ impl ElevatedSftpRegistry {
     /// Der Widerruf ist hier bewusst nur der sofort wirksame Merker, ohne
     /// auf die Kanal-Sperre zu warten: Diese Funktion steht im
     /// `disconnect`-Pfad, und „Trennen" darf nicht hinter einem hängenden
-    /// Transfer stehenbleiben (spec-reviewer, Runde 2 — sonst schließt sich
-    /// der Tab nach einem Klick auf „Trennen" sichtbar nicht mehr). Der
+    /// Transfer stehenbleiben (sonst schließt sich der Tab nach einem Klick
+    /// auf „Trennen" sichtbar nicht mehr). Der
     /// Kanalwert selbst verschwindet, sobald der letzte Halter ihn
     /// fallenlässt; nutzbar ist er ab sofort nicht mehr.
     pub(crate) fn remove_session(
@@ -418,8 +441,7 @@ impl ElevatedSftpRegistry {
         }
         let slot = lock_tolerating_poison(&self.slots).remove(&session_id);
         if let Some(slot) = slot {
-            slot.mark_revoked();
-            self.ops.stop_elevated(session_id, StopReason::Revoked);
+            self.revoke_now(session_id, &slot);
         }
         session
     }
@@ -432,8 +454,7 @@ impl ElevatedSftpRegistry {
     pub(crate) fn revoke_session(&self, session_id: SessionId) -> bool {
         let slot = lock_tolerating_poison(&self.slots).remove(&session_id);
         if let Some(slot) = slot {
-            slot.mark_revoked();
-            self.ops.stop_elevated(session_id, StopReason::Revoked);
+            self.revoke_now(session_id, &slot);
             true
         } else {
             false
@@ -485,6 +506,15 @@ pub(crate) struct ElevationContext<'a> {
     pub registry: &'a ElevatedSftpRegistry,
     pub session_id: SessionId,
     pub session: &'a Session,
+}
+
+/// The user to elevate to: the trimmed request, `root` ([`DEFAULT_ELEVATION_USER`])
+/// when none or an empty one was given.
+fn resolve_target_user(requested_user: Option<&str>) -> &str {
+    requested_user
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .unwrap_or(DEFAULT_ELEVATION_USER)
 }
 
 /// Liefert bewusst `Ok`: ein gescheiterter Aktivierungsversuch ist ein
@@ -555,10 +585,7 @@ pub(crate) async fn enable_for_server(
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
     if !server.elevation_allowed {
-        let target_user = requested_user
-            .map(str::trim)
-            .filter(|u| !u.is_empty())
-            .unwrap_or(DEFAULT_ELEVATION_USER);
+        let target_user = resolve_target_user(requested_user);
         return failure(
             target_user,
             None,
@@ -592,8 +619,7 @@ pub(crate) async fn enable_for_server(
 /// session"): Der Widerruf des verdrängten Vorgängers steht
 /// bewusst außerhalb des Blocks, der `session.transport` sperrt. Läge er
 /// darin, entstünde mit `commands::disconnect` (das die Kanal-Sperre
-/// freigibt und dann den Transport nimmt) ein Sperrzyklus
-/// (spec-reviewer, Runde 2).
+/// freigibt und dann den Transport nimmt) ein Sperrzyklus.
 pub(crate) async fn enable(
     ctx: &ElevationContext<'_>,
     login: &str,
@@ -603,11 +629,7 @@ pub(crate) async fn enable(
     confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
-    let target_user = requested_user
-        .map(str::trim)
-        .filter(|u| !u.is_empty())
-        .unwrap_or(DEFAULT_ELEVATION_USER)
-        .to_string();
+    let target_user = resolve_target_user(requested_user).to_string();
     // Issue #622: Ein Nutzerwechsel widerruft den bisherigen Kanal. Laufen
     // darüber noch Operationen, geschieht das nur nach Bestätigung — ohne sie
     // kommt die Liste zurück und nichts ändert sich.
@@ -653,11 +675,7 @@ pub(crate) async fn enable_after_confirmation(
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
     let session = ctx.session;
-    let target_user = requested_user
-        .map(str::trim)
-        .filter(|u| !u.is_empty())
-        .unwrap_or(DEFAULT_ELEVATION_USER)
-        .to_string();
+    let target_user = resolve_target_user(requested_user).to_string();
     if !is_valid_target_user(&target_user) {
         return failure(
             &target_user,
@@ -931,7 +949,9 @@ enum OpenFailure {
 
 /// Issue #1191: opens the channel with `sudo -S -k -p '<marker>'` and the
 /// stored sudo password. The transport writes the password only after the
-/// marker is the whole last line of stderr; the password is not part of any text here.
+/// marker is the whole last line of stderr; the password is not part of any
+/// text here.
+///
 /// Issue #1192: first with the logging arguments; when sudo says that command
 /// is not allowed, one retry without arguments (fresh marker). Returns the
 /// channel and whether it logs on the server.
@@ -978,7 +998,7 @@ async fn open_with_password(
 ///   fertig ist, und nimmt den Kanal dann heraus — ein Befehl, der ihn noch
 ///   festhält, scheitert danach beim Zugriff, statt weiter erhöht zu
 ///   arbeiten.
-/// * Eine **unbekannte** Sitzungskennung liefert wie bisher
+/// * Eine **unbekannte** Sitzungskennung liefert
 ///   `Err("session not found")`; „nicht aktiv“ (also `Ok`, ohne dass
 ///   etwas passiert) gilt nur für eine bekannte Sitzung ohne Kanal (T9).
 ///

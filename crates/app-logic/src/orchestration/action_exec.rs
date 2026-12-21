@@ -121,6 +121,8 @@ mod tests_decision_steps;
 mod tests_check_unavailable;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
+mod tests_chat_file_backups;
+#[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_files_and_ledger;
 #[cfg(test)]

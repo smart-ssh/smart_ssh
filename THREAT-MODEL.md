@@ -525,8 +525,15 @@ In short:
   (live output, final result) and the normalized client name. A client that
   announces MCP tasks may get a `propose_command` answered with a task by
   such an extension; the confirmation still decides, nothing runs without
-  approval, and `tasks/get` / `tasks/cancel` only reach tasks created for
-  the same client (other ids give not-found). If the port cannot be bound
+  approval. The client name is self-declared (`clientInfo.name`, all clients
+  share one token), so it separates but does not authorise: the core hands the
+  client its own random task id (UUID v4, never the extension's id), and
+  `tasks/get` / `tasks/cancel` reach a task only with that unguessable id
+  and the same client name (other ids give not-found). The client name and
+  server id a client supplies are logged only normalised (at most 64
+  characters) or after they parsed; the MCP protocol library, which
+  logs client-supplied strings itself (also in its `warn` events), is switched
+  off in the default log filter. If the port cannot be bound
   (another program holds it), the app renews the token at once, renews it again before the next successful
   start accepts a connection, shows the token only while the server runs,
   and does not start without a renewed token. A token counts as safe only
@@ -635,6 +642,27 @@ Commands you type yourself in the terminal, and actions you trigger by hand
 in the file browser, are yours and do not pass the filter
 ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).
 
+An extension of an embedding application has one more server-mutating path
+outside the filter, of the same class as a manual file-browser action: it can
+remove one backup file the chat made before an AI overwrite
+([`chat_backups.rs`](crates/app-shell/src/chat_backups.rs)). The caller passes
+only the session and the id of a stored entry; the path comes from the entry,
+which must belong to the session's current saved chat, so a caller cannot name
+a path. The entry is checked with `lstat` (symlinks are not followed) and
+removed with a single SFTP remove: never recursive, never a directory, a
+symlink or other type is left alone. It is not an AI action, not an app command
+and not reachable through MCP. With `elevated` it uses only an already active
+elevated channel (never enables it, never uses the sudo password) and leaves the
+same audit line as the file browser. The AI itself has no remove action; to
+delete a backup it proposes a normal command, which passes the filter engine,
+the hard blacklist and the confirmation. The list of the chat's backups in the
+AI context holds paths derived from the AI's file choice and the server,
+fenced as untrusted content (`file_backups`); a non-empty list sets the
+untrusted-content flag like notes (Spec 0039 §5), and entries the session's
+redactor would change are left out. A session only records, lists and removes
+entries of a chat of its own server, and a removal reports "already gone" only
+on the server's typed "no such file". The entries are in the chat tables, not in the encrypted backup export.
+
 The following cases require confirmation **even when an allow rule
 matches**. Escalation only goes one way: these checks can turn `AutoExec`
 into `Confirm`, never `Confirm` into `AutoExec`, and never lift a `Deny`
@@ -645,6 +673,7 @@ into `Confirm`, never `Confirm` into `AutoExec`, and never lift a `Deny`
 | **MCP / external tools**: every action an external MCP client requests (run command, read/write file, note update). MCP is the interface for external tools | Always; not configurable | [Spec 0028](docs/specs/0028-mcp-server-integration.md), [Spec 0104](docs/specs/0104-mcp-sessions.md), [Spec 0039](docs/specs/0039-untrusted-content-fencing.md) |
 | **File writes proposed by the AI** (SFTP write) | Always | [Spec 0020](docs/specs/0020-sftp-file-transfer.md), §4.2 |
 | **Overwrite or delete in the file browser** (your own action) | Always | [Spec 0054](docs/specs/0054-sftp-browser-actions.md) |
+| **Removing a backup the chat remembers** (extension API, same class as a manual file-browser action): not an AI action and not reachable through MCP or as an app command; the caller confirms | By the caller | [Spec 0020](docs/specs/0020-sftp-file-transfer.md), §7 |
 | **Reading typical secret paths** (SSH keys, `.env`, …) | Always | [`action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs) |
 | **Starting `sftp-server`** (elevated file browser) from an AI proposal | Always | [ADR 0058](docs/adr/0058-sftp-elevated-and-toasts-decisions.md), §8 |
 | **Commands that use a stored sudo password** | Always | [`action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs) |

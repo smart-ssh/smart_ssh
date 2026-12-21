@@ -113,7 +113,8 @@ pub use backup_store::{
     PENDING_HOST_KEYS_REF,
 };
 pub use chat_session_store::{
-    ChatSessionRemovalObserver, ChatSessionStoreError, ChatSessionSummary, SqliteChatSessionStore,
+    ChatFileBackup, ChatSessionRemovalObserver, ChatSessionStoreError, ChatSessionSummary,
+    SqliteChatSessionStore,
 };
 pub use credential_store::SqliteCredentialStore;
 pub use encryption::{

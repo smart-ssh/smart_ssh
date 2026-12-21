@@ -22,6 +22,9 @@ fn io_err(path: &str, err: std::io::Error) -> SshError {
         // "kein Fallback möglich"-Pfad aus, s. `write_via_sudo_fallback`),
         // kein separates Verhalten nötig.
         SshError::SftpPermissionDenied(format!("{path}: {err}"))
+    } else if err.kind() == std::io::ErrorKind::NotFound {
+        // Issue #1953: the same typed "nothing there" as the SFTP status.
+        SshError::SftpNoSuchFile(format!("{path}: {err}"))
     } else {
         SshError::ChannelError(format!("{path}: {err}"))
     }
@@ -523,6 +526,20 @@ mod tests {
         let dangling = format!("{base}/dangling");
         assert_eq!(session.read_link(&dangling).await.unwrap(), "nowhere");
         assert!(session.stat(&dangling).await.is_err());
+    }
+
+    /// Issue #1953: a missing path is the typed "no such file", like the SFTP
+    /// status; the code stays the one of a channel error.
+    #[tokio::test]
+    async fn test_lstat_of_a_missing_path_is_no_such_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing");
+        let mut session = LocalFileSession::new();
+
+        let err = session.lstat(path.to_str().unwrap()).await.unwrap_err();
+
+        assert!(matches!(err, SshError::SftpNoSuchFile(_)), "{err:?}");
+        assert_eq!(err.code(), "SSH_CHANNEL_ERROR");
     }
 
     #[tokio::test]

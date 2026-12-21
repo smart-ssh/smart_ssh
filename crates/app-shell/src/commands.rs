@@ -2,8 +2,9 @@
 //!
 //! Spec 0083: die ursprünglich einzelne Datei ist in thematisch geschnittene
 //! Module aufgeteilt (`ai_providers`, `servers`, `groups`, `connect`,
-//! `terminal`, `chat`, `notes`, `rules`, `diagnostics_export`, `app_meta`,
-//! `elevation`, `sftp` — reine Umstrukturierung, keine Verhaltensänderung).
+//! `terminal`, `chat`, `chat_resync`, `notes`, `rules`, `scope`, `backup`,
+//! `master_password`, `diagnostics_export`, `app_meta`, `elevation`, `sftp`;
+//! die Aufteilung war eine reine Umstrukturierung ohne Verhaltensänderung).
 //! Diese Wurzel re-exportiert jedes Modul als Glob, damit Tauris
 //! `generate_handler!` (das für jeden `#[tauri::command]` die im selben
 //! Modul erzeugten Hilfsmakros unter demselben Pfad wie die Funktion
@@ -15,7 +16,7 @@ mod app_meta;
 mod backup;
 mod chat;
 mod chat_resync;
-mod connect;
+pub(crate) mod connect;
 mod diagnostics_export;
 mod elevation;
 mod groups;

@@ -1845,6 +1845,21 @@ async fn test_sudo_fallback_unreadable_file_exceeding_the_copy_limit_fails() {
     assert_limit_abort(&commands, &kinds);
 }
 
+/// Issue #1959: exit status 153 alone (empty stderr, as after a mapped
+/// `SIGXFSZ`) is a limit hit; the partial copy is removed.
+#[tokio::test]
+async fn test_sudo_fallback_copy_limit_by_exit_code_alone_fails() {
+    let path = "/etc/shadow-like";
+    let sftp = MockSftpSession::new()
+        .with_file(path, b"old".to_vec())
+        .with_permission_denied(path)
+        .with_read_failure(path);
+    let mut output = limit_hit_output();
+    output.stderr.clear();
+    let (commands, kinds) = sudo_write_with_cp_output(&sftp, path, output).await;
+    assert_limit_abort(&commands, &kinds);
+}
+
 /// Issue #1781: a file that grows after the hash read is covered the same way.
 #[tokio::test]
 async fn test_sudo_fallback_file_growing_after_the_hash_read_fails_the_copy() {

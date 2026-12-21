@@ -488,7 +488,7 @@ impl MockSftpSession {
     }
 
     fn not_found(path: &str) -> SshError {
-        SshError::ChannelError(format!("Datei nicht gefunden: {path}"))
+        SshError::SftpNoSuchFile(format!("Datei nicht gefunden: {path}"))
     }
 }
 
@@ -944,6 +944,11 @@ impl SftpSession for MockSftpSession {
     async fn remove(&mut self, path: &str) -> Result<(), SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("remove {path}"));
+        if inner.permission_denied_paths.contains(path) {
+            return Err(SshError::SftpPermissionDenied(format!(
+                "keine Schreibrechte für {path}"
+            )));
+        }
         inner
             .files
             .remove(path)

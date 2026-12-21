@@ -753,6 +753,7 @@
     "confirmTimeoutHint": "Meddig kap választ a várakozó külső eszközhívás, mielőtt az alkalmazás dönt – maga a megerősítési kérés mindkét esetben nyitva marad az alkalmazásban. A szerver következő (újra)indításakor lép érvénybe; futó szerver a módosításkor azonnal újraindul.",
     "allowListLabel": "Szerver-engedélyezőlista (MCP-n elérhető)",
     "noServers": "Még nincs beállított szerver.",
+    "localhostHint": "Parancsokat futtat ezen a számítógépen a felhasználói fiókoddal. Minden parancshoz továbbra is szükség van a jóváhagyásodra.",
     "exampleConfigHint": "Példakonfiguráció a Claude Code-hoz (.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "Konfiguráció másolása",
     "copyConfigCopied": "Konfiguráció másolva.",
