@@ -277,5 +277,14 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   Form gar nicht erst gebildet. Das Ende ohne Zuweisung und ohne `sudo -k` (Abschnitt 5, Punkt 1)
   heißt für diese Shells: Die gespeicherten Anmeldedaten bleiben bis zum
   Ablauf der `sudo`-eigenen Frist bestehen.
+- Ob das Passwort übergeben wird, richtet sich nach der Login-Shell, auf die
+  sich die Bestätigung bezog (die Ankündigung im Dialog, Abschnitt 7). Hat die
+  Sitzung die Shell zwischen Bestätigung und Ausführung anders erkannt (etwa
+  nach einem Neuverbinden), wird das Passwort nicht übergeben, das Kommando
+  läuft unverändert, und ein fehlgeschlagener Aufruf trägt den Hinweis zur
+  nicht-POSIX-Shell. Das gilt für ein bestätigtes, ein bearbeitetes und ein
+  automatisch ausgeführtes Kommando; fehlt die Shell der Entscheidung, wird
+  ebenfalls nichts übergeben. Eine geänderte Shell nimmt das Passwort nur weg,
+  sie fügt es nie hinzu.
 - Das Sudo-Passwort hat kein Ablaufdatum und keine erneute Abfrage; es folgt
   damit dem Modell des Login-Passworts.

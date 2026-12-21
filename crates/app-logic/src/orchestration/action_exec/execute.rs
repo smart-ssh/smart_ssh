@@ -211,8 +211,8 @@ pub(super) fn command_with_stdin_password_flag(
     })
 }
 
-/// Whether the stored password may be fed to `command` on a session whose
-/// shell is `shell`.
+/// Whether the stored password may be fed to `command` on a shell of kind
+/// `shell`; callers pass the shell the decision was made under.
 fn feeds_on_shell(command: &str, shell: CommandShell) -> bool {
     ssh_manager_core::filter::is_plain_sudo_invocation(command)
         && !has_dollar_quoting(command)
@@ -286,16 +286,20 @@ pub(super) fn uses_stored_sudo_password(session: &Session, action: &AiAction) ->
 }
 
 /// Spec 0018, Abschnitt 7: whether the stored password is handed over when
-/// the action runs — the notice in the confirmation dialog. For a command
+/// the action runs on a shell of kind `shell` — the notice in the confirmation
+/// dialog, made under the shell read at proposal time. For a command
 /// only one simple `sudo` call qualifies, and never when logged in as root
 /// (Abschnitt 5). Issue #1667: never without command execution.
-pub(super) fn feeds_stored_sudo_password(session: &Session, action: &AiAction) -> bool {
+pub(super) fn feeds_stored_sudo_password(
+    session: &Session,
+    action: &AiAction,
+    shell: CommandShell,
+) -> bool {
     session.safety.sudo_password.is_some()
         && session.capabilities().exec
         && match action {
             AiAction::SuggestCommand { command } => {
-                session.is_root() != Some(true)
-                    && feeds_on_shell(command, session.safety.command_shell())
+                session.is_root() != Some(true) && feeds_on_shell(command, shell)
             }
             AiAction::WriteRemoteFile { .. } => true,
             _ => false,
@@ -405,32 +409,48 @@ pub(super) struct PreparedCommand {
     sudo_password: Option<std::sync::Arc<secrecy::SecretString>>,
     /// The markers in `effective_command`/`wire_effective_command`.
     markers: SudoMarkers,
-    /// The session's shell (Abschnitt 5, 9).
-    shell: CommandShell,
+    /// Why a plain `sudo` call was not rewritten when the shell is the reason
+    /// (Abschnitt 9); decided once in [`Self::new`].
+    shell_refusal: Option<ShellRefusal>,
 }
 
 impl PreparedCommand {
     /// Pure part of the preparation: derive the sudo-rewritten variants. The
     /// password is used only when both the shown and the sent command are one
-    /// simple `sudo` call.
+    /// simple `sudo` call, and only on the shell the decision (and with it the
+    /// confirmation notice) was made under: `decided` is that shell, `current`
+    /// the one the session reports now. If they differ, or no decision shell
+    /// is known, nothing is rewritten and the refusal is reported as a
+    /// non-POSIX shell (fail closed; this only ever removes feeding).
     pub(super) fn new(
         command: String,
         wire_command: Option<secrecy::SecretString>,
         sudo_password: Option<std::sync::Arc<secrecy::SecretString>>,
         markers: SudoMarkers,
-        shell: CommandShell,
+        decided: Option<CommandShell>,
+        current: CommandShell,
     ) -> Self {
         use secrecy::ExposeSecret;
-        let effective_command = sudo_password
-            .as_ref()
-            .and_then(|_| command_with_stdin_password_flag(&command, &markers, shell));
-        let wire_effective_command = match &wire_command {
-            Some(prepared) => effective_command.as_ref().and_then(|_| {
+        let bound = decided.filter(|decided| *decided == current);
+        let effective_command = bound
+            .zip(sudo_password.as_ref())
+            .and_then(|(shell, _)| command_with_stdin_password_flag(&command, &markers, shell));
+        let wire_effective_command = match (&wire_command, bound) {
+            (Some(prepared), Some(shell)) => effective_command.as_ref().and_then(|_| {
                 command_with_stdin_password_flag(prepared.expose_secret(), &markers, shell)
             }),
-            None => effective_command.clone(),
+            (Some(_), None) => None,
+            (None, _) => effective_command.clone(),
         };
         let effective_command = effective_command.filter(|_| wire_effective_command.is_some());
+        let shell_refusal = ssh_manager_core::filter::is_plain_sudo_invocation(&command)
+            .then(|| match bound {
+                Some(shell) if feeds_on_shell(&command, shell) => None,
+                Some(CommandShell::Other) => Some(ShellRefusal::UnknownShell),
+                Some(_) if has_dollar_quoting(&command) => Some(ShellRefusal::DollarQuoting),
+                _ => Some(ShellRefusal::ShellSyntax),
+            })
+            .flatten();
         Self {
             command,
             effective_command,
@@ -438,7 +458,7 @@ impl PreparedCommand {
             wire_effective_command,
             sudo_password,
             markers,
-            shell,
+            shell_refusal,
         }
     }
 
@@ -472,22 +492,22 @@ impl PreparedCommand {
 /// consumed.
 pub(super) struct SudoFeedFacts {
     starts_with_sudo: bool,
-    /// Why a plain `sudo` call was not fed, when the session's shell is the
-    /// reason.
+    /// Why a plain `sudo` call was not fed, when the shell is the reason:
+    /// the shell itself, or one probed differently since the decision.
     shell_refusal: Option<ShellRefusal>,
     /// The markers, when the password was offered to the command.
     fed: Option<(String, String)>,
 }
 
-/// Why the session's shell kept a stored sudo password from a plain `sudo`
-/// call.
+/// Why the shell kept a stored sudo password from a plain `sudo` call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ShellRefusal {
     /// The shell is [`CommandShell::Other`]: not recognised, so nothing is
     /// rewritten for it.
     UnknownShell,
-    /// A recognised non-POSIX shell, and the call has a character such a
-    /// shell may read as syntax or a word it expands.
+    /// A recognised non-POSIX shell and a call with a character such a shell
+    /// may read as syntax or a word it expands, or a shell that was probed
+    /// differently between the decision and the run (nothing is fed then).
     ShellSyntax,
     /// A POSIX shell, but the call has `$'…'` / `$"…"` quoting, which bash
     /// and dash read differently.
@@ -498,15 +518,7 @@ impl SudoFeedFacts {
     pub(super) fn of(prepared: &PreparedCommand) -> Self {
         Self {
             starts_with_sudo: detect_elevation_prefix(&prepared.command) == Some("sudo"),
-            shell_refusal: (ssh_manager_core::filter::is_plain_sudo_invocation(&prepared.command)
-                && !feeds_on_shell(&prepared.command, prepared.shell))
-            .then_some(if prepared.shell == CommandShell::Other {
-                ShellRefusal::UnknownShell
-            } else if has_dollar_quoting(&prepared.command) {
-                ShellRefusal::DollarQuoting
-            } else {
-                ShellRefusal::ShellSyntax
-            }),
+            shell_refusal: prepared.shell_refusal,
             fed: prepared
                 .sudo_feed()
                 .map(|(markers, _)| (markers.prompt.clone(), markers.done.clone())),
@@ -581,7 +593,7 @@ fn append_note(stderr: &mut Vec<u8>, note: &str) {
 
 /// Applies the outgoing transform and the sudo stdin handling to the approved
 /// command. `Err` carries the message for `emit_action_error`.
-async fn prepare_command(
+pub(super) async fn prepare_command(
     session: &Session,
     profile_store: &dyn ProfileStore,
     command: String,
@@ -605,11 +617,13 @@ async fn prepare_command(
         .sudo_password
         .get()
         .filter(|_| session.is_root() != Some(true));
+    // Bound to the shell of the decision; `None` (no decision shell) feeds nothing.
     Ok(PreparedCommand::new(
         command,
         wire_command,
         sudo_password,
         SudoMarkers::new(),
+        evaluated.shell,
         session.safety.command_shell(),
     ))
 }

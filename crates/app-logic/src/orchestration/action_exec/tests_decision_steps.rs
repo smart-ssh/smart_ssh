@@ -155,6 +155,7 @@ fn prepared(command: &str, password: Option<std::sync::Arc<SecretString>>) -> Pr
         None,
         password,
         markers(),
+        Some(CommandShell::Posix),
         CommandShell::Posix,
     )
 }
@@ -223,6 +224,7 @@ fn test_sudo_password_needs_the_shown_and_the_sent_command_to_qualify() {
         wire("sudo ls; cat"),
         secret("pw"),
         markers(),
+        Some(CommandShell::Posix),
         CommandShell::Posix,
     );
     assert_eq!(chained_wire.wire_text(), "sudo ls; cat");
@@ -234,6 +236,7 @@ fn test_sudo_password_needs_the_shown_and_the_sent_command_to_qualify() {
         wire("sudo ls"),
         secret("pw"),
         markers(),
+        Some(CommandShell::Posix),
         CommandShell::Posix,
     );
     assert_eq!(plain_shown.wire_text(), "sudo ls");

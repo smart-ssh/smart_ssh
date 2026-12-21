@@ -112,7 +112,9 @@ the proposed command or path text as is**, without redaction
   `set -e`, an inherited `errexit` or `IFS`) cannot skip `sudo -k` or change the exit code; on a login shell recognised as fish,
   csh, tcsh or zsh the command has no `sudo -k` and the credentials stay cached until
   sudo's own timeout. On any other
-  shell the password is not sent. On a recognised non-POSIX login shell
+  shell the password is not sent. The decision is bound to the shell kind the
+  confirmation notice was made under: if the login shell is probed differently
+  by the time the command runs (a reconnect), the password is not sent. On a recognised non-POSIX login shell
   (fish, csh, tcsh, zsh), only a call with none of the characters such a
   shell may read as syntax or expand after `sudo` (`& | ; \ # ( ) $ < > ! ^ %
   = ~`, a backtick, a line break), even inside quotes, gets the password.
