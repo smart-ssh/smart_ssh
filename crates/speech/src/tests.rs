@@ -251,6 +251,11 @@ async fn cancel_stops_transfer_and_removes_temp_file() {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    // `report_progress` writes the byte count into the slot, so `status()` sees it.
+    assert!(
+        matches!(m.status(SpeechModel::Base), ModelStatus::Downloading { done, .. } if done > 0),
+        "status never showed progress"
+    );
     assert!(part(dir.path()).exists());
     assert_eq!(
         m.start_download(SpeechModel::Base, recorder().0),

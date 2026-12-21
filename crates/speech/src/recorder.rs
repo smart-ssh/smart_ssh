@@ -158,7 +158,7 @@ struct Active {
     started: Instant,
     timer: JoinHandle<()>,
     live: JoinHandle<()>,
-    engine: RunnerSlot,
+    runner: RunnerSlot,
 }
 
 enum State {
@@ -285,12 +285,12 @@ impl Recorder {
             tokio::time::sleep(max).await;
             this.auto_stop(id).await;
         });
-        let engine: RunnerSlot = Arc::new(Mutex::new(None));
+        let runner: RunnerSlot = Arc::new(Mutex::new(None));
         let this = self.clone();
-        let (live_model, live_language, live_engine) =
-            (model.clone(), language.clone(), Arc::clone(&engine));
+        let (live_model, live_language, live_runner) =
+            (model.clone(), language.clone(), Arc::clone(&runner));
         let live = inner.runtime.spawn(async move {
-            this.live_loop(id, live_model, live_language, live_engine)
+            this.live_loop(id, live_model, live_language, live_runner)
                 .await;
         });
         *state = State::Recording(Active {
@@ -301,7 +301,7 @@ impl Recorder {
             started: Instant::now(),
             timer,
             live,
-            engine,
+            runner,
         });
         drop(state);
         (inner.on_state)(RecorderState::Recording);
@@ -479,12 +479,12 @@ impl Recorder {
             let res = tokio::task::spawn_blocking(move || {
                 let mut fixed = f_in;
                 let mut offset = o_in;
-                let engine = match runner_from(&sl, &transcriber, &m) {
+                let runner = match runner_from(&sl, &transcriber, &m) {
                     Ok(e) => e,
                     Err(_) => return Err((fixed, offset)),
                 };
                 while window > 0 && samples.len() - offset > window {
-                    match engine.run(&samples[offset..offset + chunk], l.as_deref()) {
+                    match runner.run(&samples[offset..offset + chunk], l.as_deref()) {
                         Ok(t) => {
                             fixed = join_text(&fixed, &t);
                             offset += chunk;
@@ -492,7 +492,7 @@ impl Recorder {
                         Err(_) => return Err((fixed, offset)),
                     }
                 }
-                match engine.run(&samples[offset..], l.as_deref()) {
+                match runner.run(&samples[offset..], l.as_deref()) {
                     Ok(t) => Ok((join_text(&fixed, &t), fixed, offset)),
                     Err(_) => Err((fixed, offset)),
                 }
@@ -540,7 +540,7 @@ impl Recorder {
             language,
             started,
             live,
-            engine,
+            runner,
             ..
         } = active;
         live.abort();
@@ -551,7 +551,7 @@ impl Recorder {
             if samples.len() < (TARGET_RATE / 10) as usize {
                 return (secs, Ok(String::new()));
             }
-            let text = runner_from(&engine, &transcriber, &model)
+            let text = runner_from(&runner, &transcriber, &model)
                 .and_then(|e| e.run(&samples, language.as_deref()))
                 .map_err(|_| RecordError::TranscriptionFailed);
             (secs, text)

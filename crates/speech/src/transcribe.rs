@@ -36,8 +36,9 @@ pub trait TranscribeSession: Send + Sync {
     ) -> Result<String, TranscribeError>;
 }
 
-/// Loading the model or recognition failed; the cause is logged, never
-/// carried (it could name content).
+/// Loading the model or recognition failed; the cause is never carried (it
+/// could name content). ONNX Runtime errors are logged by [`ort_err`]; other
+/// failures (reading or parsing model files) are not logged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TranscribeError;
 
