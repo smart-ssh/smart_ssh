@@ -208,7 +208,8 @@ impl InsideRoot {
 /// it, the server command and the checks all work on the same absolute path.
 /// A `..` part (also in an absolute path), a `.` part in an absolute path
 /// and an empty path end in [`SshError::SftpTreeChanged`]; `.` parts of a
-/// relative path are dropped (`.` itself is the home folder). A server that does not answer the canonical request cannot place the
+/// relative path are dropped, and a relative path with nothing left (`.`,
+/// `./`, `./.`: the home folder itself) is refused the same way. A server that does not answer the canonical request cannot place the
 /// relative path: that is [`SshError::SftpTreeChanged`], nothing is changed.
 /// Absolute paths and the normal channel are returned unchanged.
 pub async fn absolute_selected(sftp: &mut dyn SftpSession, path: &str) -> Result<String, SshError> {
@@ -241,6 +242,11 @@ pub async fn absolute_selected(sftp: &mut dyn SftpSession, path: &str) -> Result
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
         .collect();
+    // A selection made only of current-folder parts names the home folder
+    // itself, which no elevated action takes as its target.
+    if rel.is_empty() {
+        return Err(InsideRoot::changed(path));
+    }
     Ok(InsideRoot::join(&base, &rel.join("/")))
 }
 

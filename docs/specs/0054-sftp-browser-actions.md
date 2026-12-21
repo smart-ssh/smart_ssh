@@ -229,13 +229,15 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   jedem absoluten Pfad weicht der vom Server gelesene physische Pfad ab, wenn
   ein Ordner darüber ein Link ist oder anders geschrieben wurde, und die Aktion
   endet mit `SSH_SFTP_TREE_CHANGED` (bei chmod und chown endet auch ein
-  Pfad mit doppeltem Schrägstrich so, nur ein abschließender Schrägstrich
-  wird ignoriert; in den Einzelschritten gilt eine solche Schreibweise des
-  letzten Teils als dieselbe Stelle); ein Pfad mit `..`
-  (auch ein relativer), ein `.`-Teil in einem absoluten Pfad, und ein leerer Pfad
-  enden im erhöhten Modus so, noch bevor etwas geprüft oder geändert wird, auch
-  auf Servern ohne die Erweiterung; `.`-Teile eines relativen Pfads
-  werden verworfen.
+  Pfad mit doppeltem Schrägstrich so, beim Löschen nur einer, dessen
+  doppelter Schrägstrich nicht unmittelbar vor dem letzten Namen steht; ein
+  abschließender Schrägstrich wird ignoriert; in den Einzelschritten gilt
+  ein doppelter Schrägstrich an jeder Stelle als dieselbe Stelle); ein Pfad mit `..`
+  (auch ein relativer), ein `.`-Teil in einem absoluten Pfad, ein leerer Pfad
+  und ein relativer Pfad, der nur aus `.`-Teilen besteht (der Home-Ordner
+  selbst, auch für Löschen, chmod und chown), enden im erhöhten Modus so, noch
+  bevor etwas geprüft oder geändert wird, auch auf Servern ohne die
+  Erweiterung; sonst werden `.`-Teile eines relativen Pfads verworfen.
   Das **Restfenster** je Werkzeugfamilie: `rm` und `chown` (GNU, BSD/macOS)
   folgen keinem Link unterhalb der Wurzel; wird die Wurzel von `rm` zwischen
   Prüfung und Start ersetzt, entfernt es den Link selbst, nicht dessen Ziel,

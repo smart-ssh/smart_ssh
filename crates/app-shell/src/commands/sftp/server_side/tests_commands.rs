@@ -226,7 +226,7 @@ async fn test_elevated_delete_and_chown_run_as_one_command_on_the_server() {
     );
 }
 
-/// A relative selection (the home folder, `./name`, `name`) is made absolute
+/// A relative selection (`./name`, `name`) is made absolute
 /// once: the server command works on the absolute path for delete, chmod and
 /// chown, instead of the operation ending in the checked steps.
 #[tokio::test]
@@ -234,7 +234,7 @@ async fn test_a_relative_selection_runs_on_the_server_as_an_absolute_path() {
     let f = fixture(0, SudoAuth::Nopasswd);
     let channel = f.channel();
     delete_impl(&f.session, &channel, "./t").await.unwrap();
-    chmod_impl(&f.session, &channel, ".", 0o700, true, false)
+    chmod_impl(&f.session, &channel, "./t", 0o700, true, false)
         .await
         .unwrap();
     chown_impl(&f.session, &channel, "t", Some("0"), None, true)
