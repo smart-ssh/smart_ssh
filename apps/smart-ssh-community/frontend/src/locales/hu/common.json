@@ -455,7 +455,7 @@
       "exact": "Pontos: {{patterns}}",
       "exactPerSegment": "Pontos részenként: {{patterns}}",
       "pathScoped": "Ugyanaz a könyvtár: {{patterns}}",
-      "lastArgOpen": "Bármely utolsó argumentum: {{patterns}}",
+      "lastArgOpen": "Bármilyen további argumentum: {{patterns}}",
       "subcommand": "Az összes `{{names}}` hívás: {{patterns}}",
       "tool": "Az összes `{{names}}` hívás: {{patterns}}"
     },

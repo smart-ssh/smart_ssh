@@ -153,7 +153,15 @@ fn compiled_user_rule_patterns_match_like_the_uncompiled_reference() {
         for cmd in &commands {
             for action in [RuleAction::Allow, RuleAction::Confirm, RuleAction::Deny] {
                 let expected = reference_user_rule_match(pattern, cmd, &action);
-                if pattern.matches_for_user_rule(cmd, &action) != expected {
+                let actual = pattern.matches_for_user_rule(cmd, &action);
+                // Allow rules match more precisely since issue #1726: they
+                // may match less than the reference, never more. Deny and
+                // confirm rules are unchanged.
+                let differs = match action {
+                    RuleAction::Allow => actual && !expected,
+                    RuleAction::Deny | RuleAction::Confirm => actual != expected,
+                };
+                if differs {
                     mismatches.push(format!(
                         "{pattern:?} {action:?} {cmd:?}: expected {expected}"
                     ));

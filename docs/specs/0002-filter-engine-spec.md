@@ -25,6 +25,24 @@ und einer Priorität.
 
 - **Muster:** *Glob* (z. B. `ls *`, `cat /var/log/*`), *Regex* oder *Exakt*
   (das ganze Kommando, unverändert).
+- **Allow-Regeln gleichen genauer ab als Deny- und Confirm-Regeln:**
+  - Ein *Allow-Regex* muss den **ganzen** Kommando-Teil treffen (als stünde
+    `^(?:…)$` darum). `ls` trifft nur `ls`, nicht `ls -la` und nicht
+    `rm -r /srv/tools`; `ls( .*)?` trifft beides.
+  - In einem *Allow-Glob* steht ein `*`, das nicht das letzte Zeichen des
+    Musters ist, für genau **ein** Argument, und `?` für ein Zeichen, nie für
+    Leerraum. `systemctl * nginx` trifft `systemctl restart nginx`, aber nicht
+    `systemctl restart foo nginx`; `find . -name * -print` trifft nicht
+    `find . -name x -delete -print`. Ein `*` am Ende des Musters deckt alle
+    restlichen Argumente (`git log *` trifft `git log --oneline -5`). Für
+    pfadförmige Globs gilt das zusätzlich zur `/`-Regel (Spec 0060).
+  - *Deny-* und *Confirm-Regeln* treffen unverändert alles, was sie bisher
+    trafen (unverankerter Regex, `*` überquert Leerraum). Hard-Blacklist und
+    Risikoeinstufung sind unverändert.
+  - Gespeicherte Regeln werden nicht umgeschrieben: Ein Kommando, das eine
+    Allow-Regel nicht mehr trifft, wird zur Bestätigung vorgelegt (nie
+    verweigert oder automatisch ausgeführt). Wer mehr abdecken will, setzt ein
+    `*` ans Ende bzw. `.*` in den Regex.
 - **Aktion:**
   - *Allow* macht ein Kommando automatisch ausführbar.
   - *Confirm* erzwingt die Bestätigung, auch wenn eine Allow-Regel passt.

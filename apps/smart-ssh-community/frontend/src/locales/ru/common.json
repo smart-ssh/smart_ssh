@@ -457,7 +457,7 @@
       "exact": "Точно: {{patterns}}",
       "exactPerSegment": "Точно по частям: {{patterns}}",
       "pathScoped": "Тот же каталог: {{patterns}}",
-      "lastArgOpen": "Любой последний аргумент: {{patterns}}",
+      "lastArgOpen": "Любые дальнейшие аргументы: {{patterns}}",
       "subcommand": "Все вызовы `{{names}}`: {{patterns}}",
       "tool": "Все вызовы `{{names}}`: {{patterns}}"
     },

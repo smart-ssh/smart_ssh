@@ -455,7 +455,7 @@
       "exact": "Exakt: {{patterns}}",
       "exactPerSegment": "Exakt je Teilkommando: {{patterns}}",
       "pathScoped": "Gleiches Verzeichnis: {{patterns}}",
-      "lastArgOpen": "Beliebiges letztes Argument: {{patterns}}",
+      "lastArgOpen": "Beliebige weitere Argumente: {{patterns}}",
       "subcommand": "Alle `{{names}}`-Aufrufe: {{patterns}}",
       "tool": "Alle `{{names}}`-Aufrufe: {{patterns}}"
     },
