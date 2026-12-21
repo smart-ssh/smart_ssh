@@ -719,6 +719,30 @@ describe("FileBrowserPanel context menu + read-only actions (Spec 0054, Teil 1+2
     expect(vi.mocked(showToast).mock.calls.at(-1)?.[0].message).not.toContain("raw backend text");
   });
 
+  it("shows the translated text for a file name with a control character, not the backend text", async () => {
+    vi.mocked(sftpList).mockResolvedValue([fileEntry]);
+    vi.mocked(loadFileManagerColumnWidths).mockResolvedValue({});
+    vi.mocked(sftpCopyContent).mockRejectedValue({
+      code: "SFTP_FILE_NAME_CONTROL_CHAR",
+      message: "raw backend text: 'a\\x07b'",
+    });
+
+    renderPanel();
+    await screen.findByText(/a\.txt/);
+    fireEvent.click(screen.getByRole("button", { name: /^(Aktionen|Actions): / }));
+    fireEvent.click(screen.getByText("Dateiinhalt kopieren"));
+
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "error",
+          message: expect.stringContaining("a\\x07b"),
+        }),
+      ),
+    );
+    expect(vi.mocked(showToast).mock.calls.at(-1)?.[0].message).not.toContain("raw backend text");
+  });
+
   it("shows progress and a cancel action for a 6 MB file; cancelling copies nothing", async () => {
     const sixMb = 6 * 1024 * 1024;
     vi.mocked(sftpList).mockResolvedValue([{ ...fileEntry, size: sixMb }]);

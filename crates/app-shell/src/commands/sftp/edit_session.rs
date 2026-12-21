@@ -641,10 +641,11 @@ const FILE_TYPE_APPS_KEY: &str = "fileTypeDefaultApps";
 /// for its type in `apps` (`None`: the default application; otherwise the
 /// resolved path of the program, see `accepted_program`), or why not. Without
 /// a set program the default application only gets a copy that is no program
-/// type by its name, and on Linux and WSL, for a name without an extension or
-/// with an unknown one, by its first bytes (`program_type_of_copy`); a copy
-/// that cannot be read is refused. A name without an extension has no type to
-/// set a program for, so a copy of that kind never opens.
+/// type by its name, and on Linux and WSL, unless the name ends in an
+/// ordinary extension, by its first bytes (`program_type_of_copy`); a copy
+/// that cannot be read is refused. A name without an extension or leading dot
+/// has no type to set a program for, so a copy of that kind never opens (a
+/// dotfile such as `.bashrc` is its own type and can get a program).
 /// `refused_dirs` are folders a program may not lie in.
 pub(super) fn edit_copy_to_open(
     sessions: &SessionManager,

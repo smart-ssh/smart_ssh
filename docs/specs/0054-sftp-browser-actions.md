@@ -445,20 +445,26 @@ Wie „Edit with…“ in Transfer-Clients:
    Programm wählt. Ein Dateiname mit einem Steuerzeichen (Zeilenumbruch,
    Escape, NUL, DEL oder ein Zeichen des C1-Blocks) wird auf jedem System
    abgelehnt, für „Lokal öffnen“ wie für Downloads, mit einer eigenen
-   Meldung, die den Grund nennt. Die Meldung nennt den Grund, sagt, dass die Datei auf dem Server
+   Meldung. Sie nennt den Grund, sagt, dass die Datei auf dem Server
    umbenannt werden muss, und nennt bei einem Ordner-Download die betroffene
    Datei (Steuerzeichen ausgeschrieben). Unter Linux und WSL liest die App bei einem
-   Namen, der kein Programmtyp ist und keine oder eine unbekannte Endung hat
-   (nicht etwa `.txt`, `.csv` oder `.md`), zusätzlich die ersten Bytes der
-   Kopie. Ist der Inhalt ein Programm (ELF, Windows-, Mach-O- oder
-   Java-Klassendatei), ein Paket (Debian, RPM, Flatpak), eine Verknüpfung
+   Namen, der kein Programmtyp ist, zusätzlich die ersten Bytes der
+   Kopie, außer der Name endet auf eine Endung, die die gemeinsame
+   MIME-Datenbank nach dem Namen einem Typ ohne Programm zuordnet (z. B.
+   `.txt`, `.csv`, `.md`, `.pdf`, `.zip`, `.png`). Der Name zählt so, wie ihn
+   der Linux-Desktop liest: Ein Punkt, ein Leerzeichen oder ein Doppelpunkt-
+   Anhang am Ende (`a.csv.`, `a.csv:b`) macht ihn nicht zu `.csv`, und eine
+   Endung ohne Regel in der Datenbank (`.ini`, `.conf`, `.env`) gilt nicht
+   als gewöhnlich. Ist der Inhalt ein Programm (ELF, Windows-, Mach-O- oder
+   Java-Klassendatei, verschlüsseltes Windows-Skript), ein Paket (Debian, RPM, Flatpak), eine Verknüpfung
    oder ein Eintrag, den der Desktop folgt oder startet (Desktop-Eintrag,
    Internet-Verknüpfung, Java-Web-Start-Datei, Registry-Datei, Flatpak-
    Verweis), gilt die Datei als Programmtyp, mit derselben Meldung und
    derselben Regel für ein festgelegtes Programm; die Erkennung folgt den
    Signaturen der gemeinsamen MIME-Datenbank. Eine Datei ganz ohne Endung
-   kann kein festgelegtes Programm bekommen und öffnet daher bei solchem
-   Inhalt nie. Lässt sich der Inhalt nicht zuordnen (auch eine leere Datei,
+   und ohne führenden Punkt kann kein festgelegtes Programm bekommen und
+   öffnet daher bei solchem Inhalt nie; bei einem Namen wie `.bashrc` gilt der
+   ganze Name als Endung, dafür lässt sich ein Programm festlegen. Lässt sich der Inhalt nicht zuordnen (auch eine leere Datei,
    `README`, `Makefile`), öffnet die Datei wie bisher; ein Lesefehler lehnt
    das Öffnen ab. Unter Windows und macOS entscheidet nur der Name. Das Öffnen selbst übernimmt die App: Sie öffnet nur eine
    Kopie aus dem Bearbeitungsordner dieser Sitzung, leitet den Typ aus dem
