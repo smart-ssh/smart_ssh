@@ -314,8 +314,10 @@ pub(crate) fn log_stop_reason(request_id: Uuid, provider: &str, stop_reason: &st
 /// carries the final numbers (Anthropic's `output_tokens` only arrive with
 /// `message_delta`), which makes the prompt-cache hit rate and the cost of a
 /// session readable from the log. A field the provider did not send is
-/// omitted from the line (an `Option` that is `None` records nothing), never 0. Numbers and ids only: no prompt,
-/// response, command or note content.
+/// omitted from the line (an `Option` that is `None` records nothing), never
+/// 0. Refused turns report too; errors and cut-off streams emit no
+/// `RequestUsage` and so no line. Numbers and ids only: no prompt, response,
+/// command or note content.
 pub(crate) fn log_request_usage(request_id: Uuid, provider: &str, usage: &AiUsage) {
     tracing::info!(
         request_id = %request_id,

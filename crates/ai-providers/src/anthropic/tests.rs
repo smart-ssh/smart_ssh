@@ -324,10 +324,9 @@ fn frame(event: &str, data: &str) -> Result<SseFrame, reqwest::Error> {
     })
 }
 
-/// Spec 0064, Teil 5: der eigentliche Testfall aus der Spec — die
-/// `usage`-Cache-Felder aus `message_start` müssen geloggt werden, über
-/// den echten SSE-Parsing-Pfad (nicht nur den isolierten
-/// `log_cache_usage`-Aufruf).
+/// Spec 0064, Teil 5: die `usage`-Cache-Felder aus `message_start` stehen in
+/// der Usage-Zeile am Antwortende, über den echten SSE-Parsing-Pfad (nicht
+/// nur den isolierten `log_request_usage`-Aufruf).
 #[tokio::test]
 async fn test_message_start_cache_usage_fields_are_logged() {
     crate::test_support::install_test_subscriber_once();
@@ -1949,7 +1948,7 @@ async fn test_final_usage_is_logged_once_with_output_tokens() {
             "unexpected field {key}"
         );
     }
-    assert!(!crate::test_support::log_buffer_text().contains("message_start usage"));
+    assert!(!crate::test_support::log_buffer_text().contains("prompt cache visibility"));
     assert!(!format!("{f:?}").contains("SECRET-ANSWER-TEXT"));
 }
 
@@ -1972,6 +1971,56 @@ async fn test_cut_off_stream_logs_no_usage() {
             ),
         ]),
     );
+    let events: Vec<RawEvent> = frame_stream(frames, true, Uuid::new_v4(), String::new(), None)
+        .collect()
+        .await;
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, RawEvent::Public(AiEvent::RequestUsage(_)))));
+    assert!(crate::test_support::usage_log_fields().is_empty());
+}
+
+/// Issue #2048: a refused turn still reports its usage, once.
+#[tokio::test]
+async fn test_refused_turn_logs_usage_once() {
+    crate::test_support::install_test_subscriber_once();
+    crate::test_support::clear_log_buffer();
+    let frames: Pin<Box<dyn Stream<Item = Result<SseFrame, reqwest::Error>> + Send>> =
+        Box::pin(futures::stream::iter(vec![
+            frame(
+                "message_start",
+                r#"{"message":{"usage":{"input_tokens":9}}}"#,
+            ),
+            frame(
+                "message_delta",
+                r#"{"delta":{"stop_reason":"refusal"},"usage":{"output_tokens":3}}"#,
+            ),
+            frame("message_stop", "{}"),
+        ]));
+    let _: Vec<RawEvent> = frame_stream(frames, true, Uuid::new_v4(), String::new(), None)
+        .collect()
+        .await;
+    let lines = crate::test_support::usage_log_fields();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["output_tokens"], 3);
+}
+
+/// Issue #2048: an in-stream error after `message_start` logs no usage line.
+#[tokio::test]
+async fn test_in_stream_error_logs_no_usage() {
+    crate::test_support::install_test_subscriber_once();
+    crate::test_support::clear_log_buffer();
+    let frames: Pin<Box<dyn Stream<Item = Result<SseFrame, reqwest::Error>> + Send>> =
+        Box::pin(futures::stream::iter(vec![
+            frame(
+                "message_start",
+                r#"{"message":{"usage":{"input_tokens":9}}}"#,
+            ),
+            frame(
+                "error",
+                r#"{"error":{"type":"overloaded_error","message":"x"}}"#,
+            ),
+        ]));
     let events: Vec<RawEvent> = frame_stream(frames, true, Uuid::new_v4(), String::new(), None)
         .collect()
         .await;
