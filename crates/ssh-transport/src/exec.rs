@@ -179,6 +179,9 @@ fn signal_exit_code(sig: &russh::Sig) -> Option<i32> {
         Sig::PIPE => 13,
         Sig::ALRM => 14,
         Sig::TERM => 15,
+        // `SIGXFSZ` (file size limit, 25 on Linux and macOS) has no `Sig`
+        // variant; a server reports it as the custom name "XFSZ".
+        Sig::Custom(name) if name == "XFSZ" => 25,
         Sig::Custom(_) => return None,
     };
     Some(128 + n)
@@ -297,6 +300,13 @@ mod exit_signal_tests {
         let mut acc = ExecAccumulator::new();
         acc.push(signal(russh::Sig::Custom("X".into())));
         assert_eq!(acc.into_output().exit_code, None);
+    }
+
+    #[test]
+    fn xfsz_signal_reports_153() {
+        let mut acc = ExecAccumulator::new();
+        acc.push(signal(russh::Sig::Custom("XFSZ".into())));
+        assert_eq!(acc.into_output().exit_code, Some(153));
     }
 }
 

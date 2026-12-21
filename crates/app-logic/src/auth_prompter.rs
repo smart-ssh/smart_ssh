@@ -37,6 +37,7 @@ pub const AUTH_PROMPT_NOT_PENDING: &str = "AUTH_PROMPT_NOT_PENDING";
 pub struct AuthPromptAnswers(Vec<String>);
 
 impl AuthPromptAnswers {
+    /// Wraps the answers in prompt order.
     pub fn new(answers: Vec<String>) -> Self {
         Self(answers)
     }
@@ -48,9 +49,12 @@ impl fmt::Debug for AuthPromptAnswers {
     }
 }
 
+/// What the user did with a waiting prompt.
 #[derive(Debug)]
 pub enum AuthPromptResponse {
+    /// The answers, one per question.
     Answers(AuthPromptAnswers),
+    /// The user dismissed the prompt.
     Cancel,
 }
 
@@ -82,10 +86,12 @@ pub struct EventAuthPrompter {
 }
 
 impl EventAuthPrompter {
+    /// A prompter with the default [`AUTH_PROMPT_TIMEOUT`].
     pub fn new(registry: Arc<AuthPromptRegistry>, emitter: Arc<dyn EventEmitter>) -> Self {
         Self::with_timeout(registry, emitter, AUTH_PROMPT_TIMEOUT)
     }
 
+    /// A prompter that gives up on an unanswered prompt after `timeout`.
     pub fn with_timeout(
         registry: Arc<AuthPromptRegistry>,
         emitter: Arc<dyn EventEmitter>,

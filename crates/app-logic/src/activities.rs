@@ -28,6 +28,7 @@ pub const PROGRESS_THROTTLE_MS: u64 = 250;
 /// Error code of an activity whose handle was dropped without finishing.
 pub const ERR_DROPPED: &str = "activity_dropped";
 
+/// Lifecycle of an activity; everything but `Running` is final.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -195,6 +196,8 @@ struct Inner {
 /// starts or succeeds, so a stored interrupted entry for it is stale.
 pub type StaleHook = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
+/// All activities of the running app, in start order. Emits an
+/// `activity-changed` event on every visible change.
 pub struct ActivityRegistry {
     stale_hook: Mutex<Option<StaleHook>>,
     emitter: Arc<dyn EventEmitter>,
@@ -203,10 +206,12 @@ pub struct ActivityRegistry {
 }
 
 impl ActivityRegistry {
+    /// Creates a registry that emits through `emitter` and stamps events with the wall clock.
     pub fn new(emitter: Arc<dyn EventEmitter>) -> Arc<Self> {
         Self::with_clock(emitter, Arc::new(unix_ms))
     }
 
+    /// Like [`Self::new`] with an injected clock (milliseconds since the Unix epoch), for tests.
     pub fn with_clock(emitter: Arc<dyn EventEmitter>, clock: Clock) -> Arc<Self> {
         Arc::new(Self {
             stale_hook: Mutex::new(None),
@@ -513,6 +518,7 @@ impl ResumeRegistry {
         true
     }
 
+    /// Whether a handler is registered for `kind`.
     pub fn has(&self, kind: &str) -> bool {
         lock_tolerating_poison(&self.handlers).contains_key(kind)
     }
@@ -557,10 +563,12 @@ pub struct ActivityHandle {
 }
 
 impl ActivityHandle {
+    /// The id of the activity this handle reports on.
     pub fn id(&self) -> &str {
         &self.id
     }
 
+    /// Reports `done` of `total` units; `None` means the total is unknown.
     pub fn progress(&self, done: u64, total: Option<u64>) {
         self.registry.update(
             &self.id,
@@ -590,10 +598,12 @@ impl ActivityHandle {
             .set_cancel_callback(&self.id, Box::new(callback));
     }
 
+    /// Finishes the activity as succeeded.
     pub fn succeed(self) {
         self.registry.finish(&self.id, ActivityOutcome::Succeeded);
     }
 
+    /// Finishes the activity as failed with an error `code` and a `message`.
     pub fn fail(self, code: &str, message: &str) {
         self.registry.finish(
             &self.id,

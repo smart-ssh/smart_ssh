@@ -18,8 +18,14 @@
 //!    Dev-Abhängigkeiten) für die Plattform, auf der der Test läuft. CI
 //!    deckt damit Linux, Windows und macOS ab.
 //!
-//! Wer eine dieser Listen erweitert, trägt die neue Verbindung zuerst in
-//! `docs/netzwerkverbindungen.md` ein.
+//! 3. Die Crate `mcp-server` nutzt hyper nur als Server: Ein Token-Scan ihrer
+//!    Quellen findet weder `hyper::client` noch `hyper_util::client` und
+//!    weist Umbenennungen, Globs, jedes `include*`-Makro und jedes
+//!    `path = ".."` in einem Attribut ab, die das
+//!    verdecken könnten.
+//!
+//! Wer eine neue ausgehende Verbindung braucht, trägt sie zuerst in
+//! `docs/netzwerkverbindungen.md` und dann in die Ausnahmeliste ein.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -94,7 +100,10 @@ const ALLOWED_DEPENDENTS: &[(&str, &str)] = &[
     ("axum", "hyper"),
     ("axum", "hyper-util"),
     // The listener's own accept loop (header read timeout, connection bound)
-    // uses hyper as a server directly; still 127.0.0.1 only.
+    // uses hyper as a server directly; still 127.0.0.1 only. Only as a
+    // server: `mcp_server_uses_hyper_only_as_server` scans its sources for
+    // hyper's client parts (features are unified workspace-wide, so the
+    // edge alone cannot tell).
     ("mcp-server", "hyper"),
     ("mcp-server", "hyper-util"),
 ];
@@ -466,4 +475,316 @@ fn http_client_edges_catch_direct_and_transitive_additions() {
     // hyper direkt, z. B. als Client, braucht ebenfalls eine Ausnahme.
     let hyper = format!("{allowed_only}0core v0.5.2 (/ws/crates/core)\n1hyper v1.8.1\n");
     assert_eq!(disallowed(&http_client_edges(&hyper)), ["core -> hyper"]);
+}
+
+// ---------------------------------------------------------------------------
+// hyper in mcp-server nur als Server
+// ---------------------------------------------------------------------------
+
+/// The hyper crates whose client parts `mcp-server` must not use. A source
+/// scan rather than a feature check: Cargo unifies features across the
+/// workspace, so the client parts are compiled for `mcp-server` too.
+const HYPER_CRATES: &[&str] = &["hyper", "hyper_util"];
+
+/// Splits Rust source into tokens: comments (nested block comments too) are
+/// dropped, string, byte-string, raw-string and char literals become `"`,
+/// raw identifiers (`r#client`) lose their prefix, `::` is one token and
+/// lifetimes keep only their name.
+fn rust_tokens(source: &str) -> Vec<String> {
+    let c: Vec<char> = source.chars().collect();
+    let ident_start = |ch: char| ch.is_alphabetic() || ch == '_';
+    let ident_char = |ch: char| ch.is_alphanumeric() || ch == '_';
+    let mut out = Vec::new();
+    let mut i = 0;
+    // Skips a quoted literal whose opening quote is at `i`; returns the
+    // index after the closing quote. A raw string (`raw`) has no escapes,
+    // with or without `#`.
+    let skip_quoted = |mut i: usize, hashes: usize, raw: bool| -> usize {
+        i += 1;
+        while i < c.len() {
+            if !raw && c[i] == '\\' {
+                i += 2;
+                continue;
+            }
+            if c[i] == '"' && (0..hashes).all(|k| c.get(i + 1 + k) == Some(&'#')) {
+                return i + 1 + hashes;
+            }
+            i += 1;
+        }
+        c.len()
+    };
+    while i < c.len() {
+        let ch = c[i];
+        if ch.is_whitespace() {
+            i += 1;
+        } else if ch == '/' && c.get(i + 1) == Some(&'/') {
+            while i < c.len() && c[i] != '\n' {
+                i += 1;
+            }
+        } else if ch == '/' && c.get(i + 1) == Some(&'*') {
+            let mut depth = 1;
+            i += 2;
+            while i < c.len() && depth > 0 {
+                if c[i] == '/' && c.get(i + 1) == Some(&'*') {
+                    depth += 1;
+                    i += 2;
+                } else if c[i] == '*' && c.get(i + 1) == Some(&'/') {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+        } else if ch == '"' {
+            i = skip_quoted(i, 0, false);
+            out.push("\"".to_owned());
+        } else if ch == '\'' {
+            // Char literal (`'a'`, `'\n'`) or lifetime (`'a`).
+            if c.get(i + 1) == Some(&'\\') {
+                // Skip the escaped character too: `'\''` is a quote char.
+                i += 3;
+                while i < c.len() && c[i] != '\'' {
+                    i += 1;
+                }
+                i += 1;
+                out.push("\"".to_owned());
+            } else if c.get(i + 2) == Some(&'\'') {
+                i += 3;
+                out.push("\"".to_owned());
+            } else {
+                i += 1;
+            }
+        } else if ident_start(ch) {
+            let start = i;
+            while i < c.len() && ident_char(c[i]) {
+                i += 1;
+            }
+            let word: String = c[start..i].iter().collect();
+            let hashes = c[i..].iter().take_while(|&&h| h == '#').count();
+            let raw_prefix = matches!(word.as_str(), "r" | "br" | "cr");
+            if raw_prefix && c.get(i + hashes) == Some(&'"') {
+                i = skip_quoted(i + hashes, hashes, true);
+                out.push("\"".to_owned());
+            } else if matches!(word.as_str(), "b" | "c") && c.get(i) == Some(&'"') {
+                i = skip_quoted(i, 0, false);
+                out.push("\"".to_owned());
+            } else if word == "b" && c.get(i) == Some(&'\'') {
+                i += 1;
+                while i < c.len() && c[i] != '\'' {
+                    i += if c[i] == '\\' { 2 } else { 1 };
+                }
+                i += 1;
+                out.push("\"".to_owned());
+            } else if word == "r" && hashes == 1 && c.get(i + 1).is_some_and(|&n| ident_start(n)) {
+                // Raw identifier: `r#client` is the identifier `client`.
+                i += 1;
+                let s = i;
+                while i < c.len() && ident_char(c[i]) {
+                    i += 1;
+                }
+                out.push(c[s..i].iter().collect());
+            } else {
+                out.push(word);
+            }
+        } else if ch.is_alphanumeric() {
+            // Number literal (`0x1f`, `1_000u8`): not an identifier.
+            while i < c.len() && ident_char(c[i]) {
+                i += 1;
+            }
+            out.push("0".to_owned());
+        } else if ch == ':' && c.get(i + 1) == Some(&':') {
+            out.push("::".to_owned());
+            i += 2;
+        } else {
+            out.push(ch.to_string());
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Ways `source` could reach hyper's client parts, or hide that it does.
+/// The scan works on tokens, so comments, whitespace, line breaks, raw
+/// identifiers and string contents do not matter. Every use of a hyper
+/// crate root must be a path `hyper::<module>` or a group
+/// `hyper::{<module>, ..}` whose modules are not `client`. Anything that
+/// could hide a client use is rejected too: a rename (`use hyper as h`,
+/// `extern crate hyper as h`), a glob (`hyper::*`), `self` in a root group,
+/// and any `include*` token or `path = ".."` in an attribute, which pull in
+/// files the scan does not see.
+fn hyper_client_references(source: &str) -> Vec<String> {
+    let t = rust_tokens(source);
+    let mut found = Vec::new();
+    for (i, tok) in t.iter().enumerate() {
+        // Any mention, also through a `use` rename or a `std::` prefix.
+        if matches!(tok.as_str(), "include" | "include_str" | "include_bytes") {
+            found.push(format!("{tok}!"));
+        }
+        // `path = ".."` in any attribute: `#[path]`, `#![path]`,
+        // `#[cfg_attr(x, path = "..")]`.
+        if tok == "path"
+            && matches!(
+                i.checked_sub(1).map(|p| t[p].as_str()),
+                Some("[" | "," | "(")
+            )
+            && t.get(i + 1).is_some_and(|n| n == "=")
+            && t.get(i + 2).is_none_or(|n| n != "=")
+        {
+            found.push("#[path]".to_owned());
+        }
+        if !HYPER_CRATES.contains(&tok.as_str()) {
+            continue;
+        }
+        // `my_hyper` is a different token and `x.hyper` is a field. Every
+        // other `hyper` counts as the crate root, also behind `::`: telling
+        // `x::hyper` from `mut ::hyper` or `'a ::hyper` needs a parser.
+        if i > 0 && t[i - 1] == "." {
+            continue;
+        }
+        match (t.get(i + 1).map(String::as_str), t.get(i + 2)) {
+            (Some("::"), Some(next)) if next == "client" => found.push(format!("{tok}::client")),
+            (Some("::"), Some(next)) if next == "*" || next == "self" => {
+                found.push(format!("{tok}::{next}"));
+            }
+            (Some("::"), Some(next)) if next == "{" => {
+                // Top-level items of the group: after `{` and after each
+                // `,` at depth 1.
+                let mut depth = 1;
+                let mut item_start = true;
+                for item in &t[i + 3..] {
+                    match item.as_str() {
+                        "{" if item_start && depth == 1 => {
+                            found.push(format!("{tok}::{{{{"));
+                            depth += 1;
+                        }
+                        "{" => depth += 1,
+                        "}" => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    if depth == 1 && item_start && matches!(item.as_str(), "client" | "self" | "*")
+                    {
+                        found.push(format!("{tok}::{{{item}"));
+                    }
+                    item_start = depth == 1 && item == ",";
+                }
+            }
+            (Some("::"), Some(_)) => {}
+            (Some("::"), None) => {}
+            // A bare crate name without a path below it: `use hyper as h;`,
+            // `use hyper;`, `extern crate hyper as h;`.
+            _ => found.push(format!("{tok} without module path")),
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in
+        std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{} nicht lesbar: {e}", dir.display()))
+    {
+        let path = entry.expect("Verzeichniseintrag lesbar").path();
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn mcp_server_uses_hyper_only_as_server() {
+    let src = workspace_root().join("crates/mcp-server/src");
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    assert!(!files.is_empty(), "keine Quellen unter {}", src.display());
+    let mut offenders = Vec::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file)
+            .unwrap_or_else(|e| panic!("{} nicht lesbar: {e}", file.display()));
+        for r in hyper_client_references(&text) {
+            offenders.push(format!("{}: {r}", file.display()));
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "mcp-server darf hyper nur als Server nutzen, Client-Teile gefunden: \
+         {offenders:?}\nEine ausgehende Verbindung gehört erst in \
+         docs/netzwerkverbindungen.md."
+    );
+}
+
+#[test]
+fn hyper_client_scan_catches_planted_references() {
+    let server_only = "use hyper::server::conn::http1::Builder;\n\
+        use hyper_util::{rt::{TokioIo, TokioTimer}, service::TowerToHyperService};\n\
+        // hyper::client is only mentioned in a comment\n\
+        /* use hyper::client::conn; */\n\
+        let s = \"hyper::client\"; let r = r#\"hyper_util::client\"#;\n\
+        use my_hyper::client; let c = obj.hyper;\n\
+        use hyper_util::{rt::{TokioIo}, service::{x, client}};\n";
+    assert_eq!(hyper_client_references(server_only), Vec::<String>::new());
+
+    for planted in [
+        "let c = hyper::client::conn::http1::handshake(io);",
+        "use hyper_util::client::legacy::Client;",
+        "use hyper_util::{rt::TokioIo, client::legacy::Client};",
+        "use hyper::{client::conn, server};",
+        "use hyper_util::{\n    rt::TokioIo,\n    client::legacy::connect::HttpConnector,\n};",
+        "use hyper_util::\n    client::legacy::Client;",
+        // `//` inside a string literal does not start a comment.
+        "let u = \"http://x\"; use hyper_util::client::legacy::Client;",
+        "let u = '\"'; let v = \"//\"; hyper::client::conn::http1::handshake(io);",
+        // Block comments are whitespace, also inside the path.
+        "use hyper::/* x */client::conn;",
+        "use hyper_util::{rt::TokioIo, /* x */ client::legacy::Client};",
+        "/* /* nested */ */ use hyper::client::conn;",
+        // A leading `::` after a keyword is still the crate root.
+        "use ::hyper::client::conn;",
+        "use ::hyper_util::{client::legacy::Client};",
+        "pub use ::hyper::client::conn;",
+        "let c: &mut ::hyper::client::Client = x;",
+        "const C: ::hyper::client::Client = x;",
+        "while ::hyper::client::conn::ok() {}",
+        "fn f<'a>(c: &'a ::hyper::client::Client) {}",
+        // Raw identifiers.
+        "use hyper::r#client::conn;",
+        "use hyper_util::{r#client::legacy::Client};",
+        "use r#hyper::client::conn;",
+        // Renames, globs, `self` and nested groups hide the client use.
+        "use hyper as h; h::client::conn::http1::handshake(io);",
+        "extern crate hyper_util as hu;",
+        "use hyper_util::*;",
+        "use hyper::{self as h};",
+        "use hyper::{{client}};",
+        "use {hyper_util as hu};",
+        // Files the scan does not read.
+        "include!(\"other.rs\");",
+        "#[path = \"x.rs\"]\nmod x;",
+        "#![path = \"x.rs\"]",
+        "#[cfg_attr(unix, path = \"x.rs\")]\nmod x;",
+        "use std::include as inc; inc!(\"x.rs\");",
+        "std::include_str!(\"x.rs\");",
+        // Raw strings have no escapes, with or without `#`.
+        "let s = r\"a\\\"; use hyper::client::conn;",
+        "let s = br\"a\\\"; use hyper::client::conn;",
+        // An escaped quote in a char literal.
+        "let q = '\\''; use hyper::client::conn;",
+        "let q = ['\\'', '\"']; use hyper::client::conn;",
+        // No space after the comma: a scanner that stops one character early
+        // reads `','` as a char literal and the `"` as an unterminated string.
+        "let q = ['\\'','\"']; use hyper::client::conn;",
+        "mod x { include!(concat!(env!(\"OUT_DIR\"), \"/x.rs\")); }",
+    ] {
+        assert!(
+            !hyper_client_references(planted).is_empty(),
+            "not caught: {planted}"
+        );
+    }
 }

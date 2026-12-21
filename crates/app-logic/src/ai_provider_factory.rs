@@ -16,7 +16,9 @@ use secrecy::{ExposeSecret, SecretString};
 use ssh_manager_core::ai::{AiProvider, ProviderType};
 use ssh_manager_core::profiles::{CredentialError, CredentialStore};
 
+/// Base URL used for OpenAI-compatible providers when none is configured.
 pub const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
+/// Base URL used for Anthropic providers when none is configured.
 pub const DEFAULT_ANTHROPIC_BASE_URL: &str = "https://api.anthropic.com";
 
 /// Endpoint when no base URL is set: Anthropic's own, else official OpenAI (Spec 0072, B1).
@@ -36,6 +38,9 @@ pub fn is_official_openai(provider_type: ProviderType, base_url: Option<&str>) -
         && base_url.is_none_or(|url| url.trim().trim_end_matches('/') == DEFAULT_OPENAI_BASE_URL)
 }
 
+/// Builds a provider of a built-in type; `ProviderType::Extension` is not
+/// built here (see [`build_ai_provider_from_config`]).
+///
 /// `base_url` ist in der Persistenz nur für `generic_openai_compatible`/
 /// `ollama` als Pflichtfeld vorgesehen (Spec 0007, Abschnitt 8.3); für
 /// `openai`/`anthropic` fällt diese Funktion auf den offiziellen
@@ -146,8 +151,8 @@ impl AiProvider for RefusingProvider {
 
 /// Issue #1246: passes a built provider through the registered decorators
 /// (registration order). No decorator: the provider is returned unchanged.
-/// Only type, effective endpoint and model reach a decorator, never the key
-/// or extra headers.
+/// Only type, endpoint (`base_url`, or the per-type default when `None`) and
+/// model reach a decorator, never the key or extra headers.
 pub fn decorate_provider(
     decorators: &[Arc<dyn AiProviderDecorator>],
     provider_type: ProviderType,
@@ -301,6 +306,8 @@ fn decorator_endpoint(config: &AiProviderConfig) -> Option<String> {
         .or_else(|| config.base_url.clone())
 }
 
+/// Builds the provider of `config` from an already read `credential` (built-in
+/// type or extension kind) and passes it through the decorators.
 fn build_from_credential(
     registry: &RateLimitRegistry,
     kinds: &AiProviderKindRegistry,
@@ -341,7 +348,7 @@ fn build_from_credential(
 }
 
 /// Issue #249: der eine Pfad „API-Key aus dem `CredentialStore` lesen und
-/// den Provider bauen“ für `connect()` und die Notiz-Kürzung. Der Key wird
+/// den Provider bauen“ für `connect()`, die Notiz-Kürzung und die Zweitmeinung. Der Key wird
 /// hier genau einmal gelesen (Spec 0022, Abschnitt 3); der gebaute Provider
 /// hat strukturell keinen Zugriff auf den Store, `send()` liest also nie
 /// erneut. Die Anzahl der Store-Lesevorgänge ist damit eine Eigenschaft

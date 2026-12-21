@@ -125,6 +125,9 @@ pub async fn apply_changes_expecting(
     result
 }
 
+/// Shared body of the `apply_changes*` functions: computes the target
+/// content, validates it and writes it in one transaction, then completes the
+/// host keys.
 async fn run(
     store: &SqliteBackupStore,
     host_keys: &DatabaseHostKeyStore,
