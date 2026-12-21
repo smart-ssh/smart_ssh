@@ -770,6 +770,15 @@ impl SshTransport for NoTransport {
     async fn execute(&mut self, _command: &str) -> Result<CommandOutput, SshError> {
         Err(SshError::ChannelError("no exec in these tests".into()))
     }
+    /// The server refuses the exec request (nothing ran), so the checked steps
+    /// take over.
+    async fn start_exec(
+        &mut self,
+        _command: &str,
+        _stdin: Option<&[u8]>,
+    ) -> Result<Option<Box<dyn ssh_manager_core::ssh::RunningExec>>, SshError> {
+        Err(SshError::ExecUnavailable("no exec in these tests".into()))
+    }
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
         unreachable!()
     }

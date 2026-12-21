@@ -376,7 +376,7 @@ grant no write rights to Everyone, Authenticated Users, BUILTIN\\Users, Guests,
 Anonymous or INTERACTIVE, including conditional and object ACEs), and an existing data
 directory (any override source) must be owned by the current user and not
 world-writable (Windows: see above; group-writable is accepted with a
-logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); on Windows the chain is checked the same way (reparse points resolved, the folder holding one checked too, the resolved path used afterwards): every folder must be owned by the current user, Administrators, SYSTEM or TrustedInstaller and must not give Everyone, Authenticated Users, BUILTIN\Users, Guests, Anonymous or INTERACTIVE a delete, change-permissions, take-ownership or generic write right (creating entries, as Users may on `C:\`, and inherit-only entries do not count); an unreadable ACL is a refusal (ADR 0170). On Linux the access ACL (`system.posix_acl_access`) of the pointer file, the data directory and the checked ancestors other than sticky ones is read as well, and any named user or group entry with effective write permission is refused (an unreadable ACL is refused too); default ACLs and non-POSIX (NFSv4) ACLs are not evaluated; on macOS extended ACLs are not evaluated, so only owner and mode bits count there. A directory the app creates is owner-only (`0700`) on Linux and macOS (missing parents too, each created with mode `0700` and only after the existing part of the chain passed the ancestor check, so the umask cannot leave group-writable folders that the app would then refuse), is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
+logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); on Windows the chain is checked the same way (reparse points resolved, the folder holding one checked too, the resolved path used afterwards): every folder must be owned by the current user, Administrators, SYSTEM or TrustedInstaller and must not give Everyone, Authenticated Users, BUILTIN\Users, Guests, Anonymous or INTERACTIVE a delete, change-permissions, take-ownership or generic write right (creating entries, as Users may on `C:\`, and inherit-only entries do not count); an unreadable ACL is a refusal (ADR 0170). On Linux the access ACL (`system.posix_acl_access`) of the pointer file, the data directory and the checked ancestors other than sticky ones is read as well, and any named user or group entry with effective write permission is refused (an unreadable ACL is refused too); where the filesystem has no POSIX ACLs (`ENOTSUP`, e.g. NFS) the NFSv4 ACL (`system.nfs4_acl`) is read instead and an ALLOW entry granting write, append, delete-child, delete, write-ACL or write-owner to any principal other than `OWNER@` is refused (an unreadable or unparsable value is refused too); the data directory's default ACL (`system.posix_acl_default`, inherited by files created inside it) is judged by the POSIX rule, while default ACLs of ancestors and of the pointer file are not read (nothing is inherited from them into the app's data); on macOS extended ACLs are not evaluated, so only owner and mode bits count there. A directory the app creates is owner-only (`0700`) on Linux and macOS (missing parents too, each created with mode `0700` and only after the existing part of the chain passed the ancestor check, so the umask cannot leave group-writable folders that the app would then refuse), is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
 the start stops with the data directory error dialog. An instance with such an override keeps its keychain entries under its own service `Smart SSH (<id>)` (id = first 12 hex characters of the SHA-256 of the canonical data-directory path, Spec 0101 A25), so it cannot read, replace or delete the secrets of the default instance.
 
 | Data | Location | Protection |
@@ -689,7 +689,10 @@ never reused): the card, the answer, the settled event and the re-sync list use
 the key, and the provider's own id is used only when resolving. A provider that
 reuses an id after settlement therefore cannot make an answer or settled event
 meant for the earlier question touch the later one; an answer with an unknown
-key is ignored. A provider can still phrase a question misleadingly;
+key is ignored. Providers must still use a fresh request id for every request
+on one instance and treat the first outcome per id as final; a provider that
+reuses ids can let an earlier outcome decide a later question inside the
+provider. A provider can still phrase a question misleadingly;
 what the answer unlocks inside the provider is the provider's responsibility.
 
 ### Notifications for waiting requests
@@ -738,6 +741,13 @@ Risks we know about and accept, with the reason.
   legacy algorithm, and a missing strict key exchange (Terrapin), is shown
   to the user as a warning; the connection is not refused. Accepted so
   that legacy devices work; mitigation: update the server.
+- **Provider confirmation pre-registration window (issue #1921).** Between a
+  provider emitting a question and the chat turn registering it, a side call
+  on the session's own provider can get the same id and cancel it. The request
+  is still shown, so the provider later gets a second outcome for that id (the
+  user's answer, or a cancel). The first outcome is a refusal, so this fails
+  closed as long as the provider uses fresh ids and treats the first outcome
+  per id as final. No built-in provider asks questions.
 - **Opening server files locally relies on a list of file types
   ([Spec 0054](docs/specs/0054-sftp-browser-actions.md), part 4).** A file
   from a server is content to edit, never a program to start. "Open locally"
@@ -907,8 +917,16 @@ Risks we know about and accept, with the reason.
   directory read and that entry's change; window: one entry's step); the per-step path keeps one
   request between check and change. Probes, root check and tool run in one
   shell under the same sudo, so they see the same `PATH`. A chmod with
-  setuid, setgid or sticky bits and the fallback when the command is not
-  allowed keep the per-step checks. The stored sudo password goes only to
+  setuid, setgid or sticky bits keep the per-step checks, and so does the
+  fallback when nothing ran (sudo refused before the shell under it
+  printed its start marker, probe or root-check exit 70/71 of the started
+  shell, or the server refused the exec request or the exec channel could not be
+  opened; a missing marker counts as a sudo refusal only with an exit
+  status and untruncated output). Any other failure, or a
+  start error after the request was sent, when the tool may have started,
+  ends the operation as partly done (`SSH_SFTP_TREE_CHANGED`) with no
+  per-step continuation, so a failure cannot move the operation onto the
+  path with the larger replacement window. The stored sudo password goes only to
   sudo's own prompt (the single-prompt form of Spec 0018, section 5). A stop
   or a revocation of the elevated channel closes the command's channel and
   ends the operation in the app. That is a request only: the tool runs in a

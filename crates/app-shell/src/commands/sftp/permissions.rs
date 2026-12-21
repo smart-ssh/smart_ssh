@@ -121,11 +121,11 @@ pub(super) async fn chmod_impl_reporting(
                 audit_elevated_change(Some(audit), "chmod", path, false);
                 return Err(ServerRun::stop_error(channel));
             }
-            ServerRun::TreeChanged => {
-                let err = ServerRun::tree_changed_error(path);
-                rows.finish(Err((err.code(), err.to_string())));
+            ServerRun::Failed => {
+                let err = ServerRun::failed_error(path);
+                rows.finish(Err(("SSH_SFTP_TREE_CHANGED", err.message.clone())));
                 audit_elevated_change(Some(audit), "chmod", path, false);
-                return Err(err.into());
+                return Err(err);
             }
             ServerRun::Fallback => {}
         }
@@ -264,11 +264,11 @@ pub(super) async fn chown_impl_reporting(
                 audit_elevated_change(Some(audit), "chown", path, false);
                 return Err(ServerRun::stop_error(channel));
             }
-            ServerRun::TreeChanged => {
-                let err = ServerRun::tree_changed_error(path);
-                rows.finish(Err((err.code(), err.to_string())));
+            ServerRun::Failed => {
+                let err = ServerRun::failed_error(path);
+                rows.finish(Err(("SSH_SFTP_TREE_CHANGED", err.message.clone())));
                 audit_elevated_change(Some(audit), "chown", path, false);
-                return Err(err.into());
+                return Err(err);
             }
             ServerRun::Fallback => {}
         }

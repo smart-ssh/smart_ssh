@@ -238,6 +238,20 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   selbst, auch für Löschen, chmod und chown), enden im erhöhten Modus so, noch
   bevor etwas geprüft oder geändert wird, auch auf Servern ohne die
   Erweiterung; sonst werden `.`-Teile eines relativen Pfads verworfen.
+  Die Einzelschritte laufen nur, wenn der Befehl nichts geändert hat: wenn
+  sudo ihn ablehnt, bevor die Shell darunter startet (Werkzeug nicht erlaubt,
+  Passwort fehlt oder falsch), bei Ausstieg 70 (Werkzeuge nicht bekannt
+  sicher) oder 71 (Wurzel nicht wie verlangt) der gestarteten Shell, oder
+  wenn der Server die Ausführungsanfrage ausdrücklich ablehnt oder der
+  Kanal dafür nicht geöffnet werden kann. Eine fehlende Startmarke gilt nur
+  bei vollständigem Ergebnis (Ausstiegscode vorhanden, Ausgabe nicht
+  abgeschnitten) als Ablehnung von sudo. Scheitert er
+  auf andere Weise, nachdem das Werkzeug begonnen haben kann (anderer Ausstieg
+  ungleich 0 der gestarteten Shell, abgerissene Verbindung, ein Startfehler
+  nach dem Senden der Anfrage), endet die Aktion mit der übersetzten
+  Meldung „teilweise ausgeführt“ (Fehlercode `SSH_SFTP_TREE_CHANGED`: Ordner prüfen,
+  Aktion erneut ausführen); es folgen keine Einzelschritte. Ein Stopp oder der
+  Entzug des erhöhten Modus bleibt ein Stopp, keine Fehlermeldung.
   Das **Restfenster** je Werkzeugfamilie: `rm` und `chown` (GNU, BSD/macOS)
   folgen keinem Link unterhalb der Wurzel; wird die Wurzel von `rm` zwischen
   Prüfung und Start ersetzt, entfernt es den Link selbst, nicht dessen Ziel,
@@ -267,8 +281,10 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   verschwindet bei Erfolg, Fehler und Rückfall sofort; bei einem Fehler
   bleibt die Zeile mit der Meldung stehen. Der Befehl hält die Verbindung
   nicht für die ganze Dauer gesperrt: Terminal, andere Dateiaktionen und
-  Trennen bleiben möglich. Lässt sudo das Werkzeug nicht zu, fehlt es oder
-  scheitert es, läuft die Aktion mit den geprüften Einzelschritten weiter.
+  Trennen bleiben möglich. Lässt sudo das Werkzeug nicht zu oder ist es nicht
+  bekannt sicher, läuft die Aktion mit den geprüften Einzelschritten weiter;
+  scheitert es, nachdem es begonnen haben kann, endet die Aktion als
+  teilweise ausgeführt (siehe oben).
   Für chmod wird der gewählte Modus symbolisch übergeben: erst Ausführen für
   alle entziehen (`a-x`), dann Lesen und Schreiben wie gewählt, Ausführen wie
   gewählt plus `X` für jede Klasse mit Lesen (z. B. 640 →

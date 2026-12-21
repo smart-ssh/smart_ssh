@@ -288,14 +288,14 @@ describe("ServerForm tabs (issue #606)", () => {
   });
 
   it("shows the translated error of a failing 'summarise now' request on the local server's notes tab", async () => {
-    vi.mocked(getServer).mockResolvedValue(
+    vi.mocked(getServer).mockResolvedValueOnce(
       serverDto({ isLocal: true, notes: "x".repeat(200) }),
     );
-    vi.mocked(requestNoteShrink).mockRejectedValue({
+    vi.mocked(requestNoteShrink).mockRejectedValueOnce({
       code: "AI_TIMEOUT",
       message: "raw backend text",
     });
-    vi.mocked(largeNoteDialogThresholdChars).mockResolvedValue(10);
+    vi.mocked(largeNoteDialogThresholdChars).mockResolvedValueOnce(10);
     renderForm();
 
     openTab("Notizen");
@@ -303,11 +303,31 @@ describe("ServerForm tabs (issue #606)", () => {
       await screen.findByRole("button", { name: "Jetzt zusammenfassen" }),
     );
 
-    expect(
-      await screen.findByText(
-        "Der KI-Provider hat zu lange nicht geantwortet. Kurz warten und erneut senden; bei einem lokalen Modell: ist der Rechner ausgelastet oder das Modell zu groß?",
-      ),
-    ).toBeInTheDocument();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Der KI-Provider hat zu lange nicht geantwortet. Kurz warten und erneut senden; bei einem lokalen Modell: ist der Rechner ausgelastet oder das Modell zu groß?",
+    );
+    expect(alert).toHaveClass("text-danger-fg-soft");
     expect(screen.queryByText("raw backend text")).toBeNull();
+    expect(requestNoteShrink).toHaveBeenCalledWith(SERVER_ID);
+  });
+
+  it("shows the large-note hint once the local notes field gets longer than the threshold", async () => {
+    vi.mocked(getServer).mockResolvedValueOnce(
+      serverDto({ isLocal: true, notes: "short" }),
+    );
+    vi.mocked(largeNoteDialogThresholdChars).mockResolvedValueOnce(10);
+    renderForm();
+
+    openTab("Notizen");
+    const field = await screen.findByDisplayValue("short");
+    expect(
+      screen.queryByRole("button", { name: "Jetzt zusammenfassen" }),
+    ).toBeNull();
+    fireEvent.change(field, { target: { value: "x".repeat(50) } });
+
+    expect(
+      await screen.findByRole("button", { name: "Jetzt zusammenfassen" }),
+    ).toBeInTheDocument();
   });
 });

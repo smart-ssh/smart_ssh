@@ -1,7 +1,7 @@
 // Issue #548: the connecting tab — opens before `connect` resolves, follows
 // `connect-progress`, turns into the session tab in place, stays on failure,
 // retries in place and cancels on close.
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cancelConnect, connect, disconnect, resumeChatSession } from "../api/api";
 import { onConnectProgress } from "../api/events";
@@ -91,12 +91,15 @@ describe("connecting tab (issue #548)", () => {
     const { result } = renderHook(() => useSessionTabs());
     vi.mocked(connect).mockResolvedValueOnce("s-0");
     await act(async () => result.current.startConnect({ id: "srv-0", name: "other" }));
+    await waitFor(() => expect(result.current.tabs.find((t) => t.sessionId === "s-0")?.phase).toBe("connected"));
     const d = deferConnect();
     act(() => result.current.startConnect(server));
     vi.mocked(connect).mockResolvedValueOnce("s-2");
     await act(async () => result.current.startConnect({ id: "srv-2", name: "third" }));
+    await waitFor(() => expect(result.current.tabs.find((t) => t.sessionId === "s-2")?.phase).toBe("connected"));
     act(() => result.current.switchTo(result.current.tabs[1].sessionId));
     await act(async () => d.resolve("session-1"));
+    await waitFor(() => expect(result.current.tabs.find((t) => t.sessionId === "session-1")?.phase).toBe("connected"));
     expect(result.current.tabs.map((t) => t.sessionId)).toEqual(["s-0", "session-1", "s-2"]);
     expect(result.current.tabs[1]).toMatchObject({ phase: "connected", attemptId: null });
     expect(result.current.activeSessionId).toBe("session-1");
@@ -178,6 +181,7 @@ describe("resuming a saved chat session in the connecting tab (issue #568)", () 
     expect(resumeChatSession).toHaveBeenCalledWith("srv-1", "chat-1", result.current.tabs[0].attemptId);
     expect(connect).not.toHaveBeenCalled();
     await act(async () => resolve("session-r"));
+    await waitFor(() => expect(result.current.tabs.find((t) => t.sessionId === "session-r")?.phase).toBe("connected"));
     expect(result.current.tabs).toHaveLength(1);
     expect(result.current.tabs[0]).toMatchObject({ sessionId: "session-r", phase: "connected" });
   });
@@ -187,10 +191,12 @@ describe("resuming a saved chat session in the connecting tab (issue #568)", () 
     vi.mocked(resumeChatSession).mockRejectedValueOnce({ code: "SSH_AUTH_FAILED", message: "raw" });
     const { result } = renderHook(() => useSessionTabs());
     await act(async () => result.current.startConnect(server, "chat-1"));
+    await waitFor(() => expect(result.current.tabs[0]?.phase).toBe("failed"));
     const key = result.current.tabs[0].sessionId;
     expect(result.current.tabs[0].phase).toBe("failed");
     vi.mocked(resumeChatSession).mockResolvedValueOnce("session-r2");
     await act(async () => result.current.retryConnect(key));
+    await waitFor(() => expect(result.current.tabs[0]?.phase).toBe("connected"));
     expect(resumeChatSession).toHaveBeenCalledTimes(2);
     expect(vi.mocked(resumeChatSession).mock.calls[1].slice(0, 2)).toEqual(["srv-1", "chat-1"]);
     expect(connect).not.toHaveBeenCalled();
@@ -205,6 +211,7 @@ describe("resuming a saved chat session in the connecting tab (issue #568)", () 
     });
     const { result } = renderHook(() => useSessionTabs());
     await act(async () => result.current.startConnect(server, "chat-1"));
+    await waitFor(() => expect(result.current.tabs[0]?.phase).toBe("failed"));
     const key = result.current.tabs[0].sessionId;
     expect(result.current.tabs[0].phase).toBe("failed");
     const message = result.current.tabs[0].failure?.message ?? "";
@@ -214,6 +221,7 @@ describe("resuming a saved chat session in the connecting tab (issue #568)", () 
     expect(message).not.toContain("does not exist");
     vi.mocked(connect).mockResolvedValueOnce("session-n");
     await act(async () => result.current.retryConnect(key));
+    await waitFor(() => expect(result.current.tabs[0]?.phase).toBe("connected"));
     expect(resumeChatSession).toHaveBeenCalledTimes(1);
     expect(connect).toHaveBeenCalledTimes(1);
     expect(result.current.tabs[0]).toMatchObject({ sessionId: "session-n", phase: "connected" });
@@ -224,6 +232,7 @@ describe("several sessions to one server (issue #657)", () => {
   const open = async (id: string) => {
     vi.mocked(connect).mockResolvedValueOnce(id);
     await act(async () => result.current.startConnect(server));
+    await waitFor(() => expect(result.current.tabs.find((t) => t.sessionId === id)?.phase).toBe("connected"));
   };
   let result: ReturnType<typeof renderHook<ReturnType<typeof useSessionTabs>, unknown>>["result"];
 
