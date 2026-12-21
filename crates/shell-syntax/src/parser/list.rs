@@ -108,19 +108,59 @@ impl Parser<'_, '_> {
                 return lists;
             }
             let start = self.next_span().start;
+            let declared = self.declared;
             if let Err(failure) = self.list(stop, &mut lists) {
-                lists.push(self.recovered(start, failure));
+                lists.push(self.recovered(start, declared, failure));
             }
         }
     }
 
     /// The opaque list for a failure; the `;` or `&` that ends the item it
-    /// broke is part of it, not another empty command.
-    fn recovered(&mut self, start: usize, failure: Failure) -> List {
+    /// broke is part of it, not another empty command. `declared` is the
+    /// number of `<<` read before the item: the bodies of the ones the item
+    /// declared are part of it too (no tree holds them, and the commands in
+    /// them must not be read as if no shell ran them), so the text up to the
+    /// end of the last body is skipped.
+    fn recovered(&mut self, start: usize, declared: usize, failure: Failure) -> List {
         if !failure.fatal && matches!(self.look(false), Class::Op(Operator::Semi | Operator::Amp)) {
             self.bump();
         }
-        self.opaque_list(start, failure)
+        let fatal = failure.fatal;
+        let mut list = self.opaque_list(start, failure);
+        if !fatal && self.declared > declared {
+            let end = self.skip_here_documents(declared);
+            self.extend_opaque_list(&mut list, end);
+        }
+        list
+    }
+
+    /// Skips the tokens up to the bodies of the here-documents declared after
+    /// the first `declared` ones are read; the end of the last of them.
+    fn skip_here_documents(&mut self, declared: usize) -> usize {
+        // Looking at a token reads the body that precedes it, so the check
+        // comes after the look: that token is the first one after the bodies.
+        while self.bodies.len() < self.declared {
+            if matches!(self.look(false), Class::Eof | Class::Error)
+                || self.bodies.len() >= self.declared
+            {
+                break;
+            }
+            self.bump();
+        }
+        self.bodies
+            .iter()
+            .skip(declared)
+            .map(|(_, span)| span.end)
+            .fold(self.last_end, usize::max)
+    }
+
+    fn extend_opaque_list(&self, list: &mut List, end: usize) {
+        let end = end.max(list.span.end);
+        list.span.end = end;
+        list.first.span.end = end;
+        if let Some(Command::Opaque(opaque)) = list.first.commands.first_mut() {
+            opaque.span.end = end;
+        }
     }
 
     /// Like [`Parser::top_level`] for a substitution: it ends at the stop
@@ -133,11 +173,12 @@ impl Parser<'_, '_> {
                 return Ok(lists);
             }
             let start = self.next_span().start;
+            let declared = self.declared;
             if let Err(failure) = self.list(stop, &mut lists) {
                 match failure.opaque.reason {
                     OpaqueReason::Unreadable(error) if failure.fatal => return Err(error),
                     OpaqueReason::TooDeep if failure.fatal => return Err(LexError::NestingTooDeep),
-                    _ => lists.push(self.recovered(start, failure)),
+                    _ => lists.push(self.recovered(start, declared, failure)),
                 }
             }
         }

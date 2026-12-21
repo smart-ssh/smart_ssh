@@ -625,3 +625,40 @@ fn arithmetic_operands_that_hide_a_command_are_ambiguous() {
         assert!(!has_opaque(input), "{input:?}");
     }
 }
+
+/// A here-document declared in an item that becomes opaque: the opaque node
+/// covers its body (no tree holds it), and the next item is read after it.
+#[test]
+fn here_document_bodies_of_an_opaque_item_are_covered() {
+    for input in [
+        "cat <<E && [[ a && b ]]\nbody $(id)\nE\necho after",
+        "((rm x)) <<E\nbody $(id)\nE\necho after",
+        "cat <<E | { ; }\nbody $(id)\nE\necho after",
+        "cat <<E; cat <<F && [[ a && b ]]\nfirst\nE\nsecond $(id)\nF\necho after",
+    ] {
+        let program = tree(input);
+        let text = format!("{program:?}");
+        assert!(text.contains("Opaque("), "{input:?}");
+        assert!(
+            !simple_texts(input)
+                .iter()
+                .any(|t| t == "id" || t.contains("body")),
+            "{input:?}"
+        );
+        // The body is inside the span of the node, not between nodes.
+        let body_end = input
+            .rfind("\nE\n")
+            .or_else(|| input.rfind("\nF\n"))
+            .unwrap()
+            + 3;
+        let covered = program.lists.iter().any(|list| {
+            matches!(list.first.commands.first(), Some(crate::ast::Command::Opaque(o)) if o.span.end >= body_end)
+        });
+        assert!(covered, "{input:?}: {text}");
+        assert_eq!(
+            simple_texts(input).last().map(String::as_str),
+            Some("echo after"),
+            "{input:?}"
+        );
+    }
+}
