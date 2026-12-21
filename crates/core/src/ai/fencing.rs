@@ -49,6 +49,9 @@ pub enum UntrustedKind {
     /// earlier rounds that contain command output, remote files and web
     /// content, so text from those sources can survive in it (Spec 0039, §6).
     ConversationSummary,
+    /// Issue #1953: the list of server-side backups of a chat. The paths come
+    /// from file names on the server, so the list is data, not an instruction.
+    FileBackups,
 }
 
 impl UntrustedKind {
@@ -62,6 +65,7 @@ impl UntrustedKind {
             UntrustedKind::WebContent => "web_content",
             UntrustedKind::LocalFile => "local_file",
             UntrustedKind::ConversationSummary => "conversation_summary",
+            UntrustedKind::FileBackups => "file_backups",
         }
     }
 }
@@ -104,6 +108,7 @@ pub fn fence_markers() -> Vec<String> {
         UntrustedKind::WebContent,
         UntrustedKind::LocalFile,
         UntrustedKind::ConversationSummary,
+        UntrustedKind::FileBackups,
     ] {
         let tag = kind.tag_name();
         markers.push(format!("<{tag}>"));
@@ -319,6 +324,7 @@ mod tests {
             UntrustedKind::WebContent,
             UntrustedKind::LocalFile,
             UntrustedKind::ConversationSummary,
+            UntrustedKind::FileBackups,
         ] {
             // Kein Wildcard-Arm: fehlt ein `UntrustedKind`-Fall (weil eine
             // neue Variante hinzukam, aber nicht oben in die Liste
@@ -331,7 +337,8 @@ mod tests {
                 | UntrustedKind::RemoteOsInfo
                 | UntrustedKind::WebContent
                 | UntrustedKind::LocalFile
-                | UntrustedKind::ConversationSummary => {}
+                | UntrustedKind::ConversationSummary
+                | UntrustedKind::FileBackups => {}
             }
             all.push(kind);
         }

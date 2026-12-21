@@ -749,4 +749,4 @@ mod tests_chat_session;
 mod tests_map_result;
 
 #[cfg(test)]
-mod tests_flow;
+pub(crate) mod tests_flow;

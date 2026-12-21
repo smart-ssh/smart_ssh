@@ -753,6 +753,7 @@
     "confirmTimeoutHint": "Kuinka kauan odottava ulkoisen työkalun kutsu saa vastauksen ennen kuin sovellus päättää – vahvistuspyyntö itse pysyy auki sovelluksessa joka tapauksessa. Tulee voimaan palvelimen seuraavalla (uudelleen)käynnistyksellä; käynnissä oleva palvelin käynnistyy uudelleen heti, kun tätä muutat.",
     "allowListLabel": "Palvelinten sallittujen lista (tavoitettavissa MCP:n kautta)",
     "noServers": "Palvelimia ei ole vielä määritetty.",
+    "localhostHint": "Suorittaa komentoja tällä tietokoneella käyttäjätililläsi. Jokainen komento tarvitsee edelleen vahvistuksesi.",
     "exampleConfigHint": "Esimerkkimääritys Claude Codelle (.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "Kopioi määritys",
     "copyConfigCopied": "Määritys kopioitu.",

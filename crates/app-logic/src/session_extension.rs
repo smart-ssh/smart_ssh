@@ -726,6 +726,7 @@ mod tests {
 
     fn parts(language: PromptLanguage) -> SystemContextParts {
         SystemContextParts {
+            file_backups_section: String::new(),
             base: "BASE".to_string(),
             note_sections: Vec::new(),
             language,

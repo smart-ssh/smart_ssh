@@ -108,6 +108,9 @@ keine Verbindung auf und brauchen keine Bestätigung.
   mit `server_id` antwortet für einen Server außerhalb der Liste mit
   „unbekannter Server", genau wie für einen nicht existierenden — nie
   „Zugriff verweigert". So verrät die Antwort nicht, ob es den Server gibt.
+  Auch der lokale Pseudo-Server „Localhost" lässt sich freigeben und wird
+  dann wie jeder andere gelistet; die Liste weist darauf hin, dass dann
+  Befehle auf diesem Computer laufen (Spec 0032, Abschnitt 5).
 - **Herkunft sichtbar.** Eine Aktionskarte aus MCP trägt ein
   Herkunfts-Abzeichen „Externes Tool (MCP)" mit dem Namen des Clients
   (§9a) statt des Namens des KI-Anbieters. Der Nutzer erkennt immer, ob

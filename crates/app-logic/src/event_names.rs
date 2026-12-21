@@ -6,6 +6,7 @@ pub const DATA_CHANGED: &str = "data-changed";
 pub const CONNECTION_STATUS_CHANGED: &str = "connection-status-changed";
 pub const SESSION_CAPABILITIES_CHANGED: &str = "session-capabilities-changed";
 pub const CHAT_SESSION_CHANGED: &str = "chat-session-changed";
+pub const CHAT_BACKUPS_CHANGED: &str = "chat-backups-changed";
 pub const HOST_KEY_VERIFICATION_NEEDED: &str = "host-key-verification-needed";
 pub const HOST_KEY_VERIFICATION_ENDED: &str = "host-key-verification-ended";
 pub const AUTH_PROMPT_NEEDED: &str = "auth-prompt-needed";

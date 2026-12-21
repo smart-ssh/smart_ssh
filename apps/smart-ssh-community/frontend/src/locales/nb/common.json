@@ -753,6 +753,7 @@
     "confirmTimeoutHint": "Hvor lenge et ventende eksternt verktøykall får svar før appen bestemmer – selve bekreftelsesforespørselen forblir åpen i appen uansett. Gjelder neste gang serveren (re)startes; en server som kjører, starter på nytt umiddelbart når du endrer dette.",
     "allowListLabel": "Tillatliste for servere (nåbare via MCP)",
     "noServers": "Ingen servere er satt opp ennå.",
+    "localhostHint": "Kjører kommandoer på denne datamaskinen med brukerkontoen din. Hver kommando krever fortsatt bekreftelsen din.",
     "exampleConfigHint": "Eksempelkonfigurasjon for Claude Code (.mcp.json / “claude mcp add --transport http”):",
     "copyConfig": "Kopier konfigurasjon",
     "copyConfigCopied": "Konfigurasjon kopiert.",

@@ -751,6 +751,7 @@
     "confirmTimeoutHint": "대기 중인 외부 도구 호출이 앱의 결정 전까지 응답을 받을 수 있는 시간입니다. 확인 요청 자체는 어느 쪽이든 앱에서 계속 열려 있습니다. 서버가 다음에 (재)시작될 때 적용되며, 실행 중인 서버는 이 값을 변경하면 즉시 다시 시작됩니다.",
     "allowListLabel": "서버 허용 목록(MCP로 접근 가능)",
     "noServers": "아직 설정된 서버가 없습니다.",
+    "localhostHint": "사용자 계정으로 이 컴퓨터에서 명령을 실행합니다. 각 명령은 여전히 사용자의 확인이 필요합니다.",
     "exampleConfigHint": "Claude Code용 예시 설정(.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "설정 복사",
     "copyConfigCopied": "설정을 복사했습니다.",

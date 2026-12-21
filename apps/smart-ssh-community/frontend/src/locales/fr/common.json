@@ -755,6 +755,7 @@
     "confirmTimeoutHint": "Durée pendant laquelle un appel d’outil externe en attente reçoit une réponse avant que l’application ne tranche — la demande de confirmation elle-même reste ouverte dans l’application dans tous les cas. S’applique au prochain (re)démarrage du serveur ; un serveur en cours d’exécution redémarre immédiatement si vous modifiez ce réglage.",
     "allowListLabel": "Liste d’autorisation des serveurs (accessibles via MCP)",
     "noServers": "Aucun serveur configuré pour l’instant.",
+    "localhostHint": "Exécute des commandes sur cet ordinateur avec votre compte utilisateur. Chaque commande nécessite toujours votre confirmation.",
     "exampleConfigHint": "Exemple de configuration pour Claude Code (.mcp.json / « claude mcp add --transport http ») :",
     "copyConfig": "Copier la configuration",
     "copyConfigCopied": "Configuration copiée.",

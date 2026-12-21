@@ -753,6 +753,7 @@
     "confirmTimeoutHint": "Bekleyen bir harici araç çağrısının, uygulama karar vermeden önce ne kadar süre yanıt alacağı — onay isteği her iki durumda da uygulamada açık kalır. Sunucu bir sonraki (yeniden) başlatıldığında geçerli olur; çalışan sunucu bunu değiştirdiğinizde hemen yeniden başlar.",
     "allowListLabel": "Sunucu izin listesi (MCP ile erişilebilir)",
     "noServers": "Henüz sunucu kurulmadı.",
+    "localhostHint": "Komutları bu bilgisayarda kullanıcı hesabınızla çalıştırır. Her komut yine de onayınızı gerektirir.",
     "exampleConfigHint": "Claude Code için örnek yapılandırma (.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "Yapılandırmayı kopyala",
     "copyConfigCopied": "Yapılandırma kopyalandı.",

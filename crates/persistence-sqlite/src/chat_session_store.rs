@@ -28,7 +28,10 @@ use ssh_manager_core::ai::{ChatMessage, MessageContent, Role};
 use ssh_manager_core::shared::ServerId;
 use uuid::Uuid;
 
+mod file_backups;
 mod provider_activity;
+
+pub use file_backups::ChatFileBackup;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChatSessionStoreError {
@@ -139,6 +142,13 @@ impl SqliteChatSessionStore {
             pool,
             removal: RemovalHook::default(),
         }
+    }
+
+    /// Closes the shared pool so every later call fails: lets a test of a
+    /// caller prove it survives a failing store.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn close_for_tests(&self) {
+        self.pool.close().await;
     }
 
     pub(crate) fn with_removal_hook(pool: SqlitePool, removal: RemovalHook) -> Self {
@@ -277,6 +287,23 @@ impl SqliteChatSessionStore {
             .bind(session_id.to_string())
             .fetch_one(&self.pool)
             .await?;
+        Ok(count > 0)
+    }
+
+    /// Whether the chat `session_id` exists and belongs to `server_id`
+    /// (issue #1953: per-chat data is only used through a session of the
+    /// server its chat was held on).
+    pub async fn session_belongs_to_server(
+        &self,
+        session_id: Uuid,
+        server_id: &ServerId,
+    ) -> Result<bool, ChatSessionStoreError> {
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM chat_sessions WHERE id = ? AND server_id = ?")
+                .bind(session_id.to_string())
+                .bind(server_id.0.to_string())
+                .fetch_one(&self.pool)
+                .await?;
         Ok(count > 0)
     }
 
@@ -583,3 +610,5 @@ fn parse_timestamp(raw: &str) -> Result<chrono::DateTime<Utc>, ChatSessionStoreE
 mod tests;
 #[cfg(test)]
 mod tests_blob;
+#[cfg(test)]
+mod tests_file_backups;

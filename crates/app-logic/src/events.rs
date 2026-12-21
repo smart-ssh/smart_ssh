@@ -132,6 +132,34 @@ pub fn emit_chat_session_changed(
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub(crate) struct ChatBackupsChangedPayload {
+    session_id: SessionId,
+    chat_session_id: String,
+    count: u32,
+}
+
+/// Issue #1953: the number of recorded server-side backups of a chat changed
+/// (an entry was added or dropped). Ids and the new count only, no paths.
+pub fn emit_chat_backups_changed(
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    chat_session_id: Uuid,
+    count: usize,
+) {
+    emit(
+        emitter,
+        names::CHAT_BACKUPS_CHANGED,
+        &ChatBackupsChangedPayload {
+            session_id,
+            chat_session_id: chat_session_id.to_string(),
+            count: u32::try_from(count).unwrap_or(u32::MAX),
+        },
+    );
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub(crate) struct ConnectProgressPayload {
     attempt_id: String,
     server_id: ServerId,

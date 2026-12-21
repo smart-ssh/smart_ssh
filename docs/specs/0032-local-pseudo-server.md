@@ -97,6 +97,17 @@ Maschine verdient nicht weniger Kontrolle als ein entfernter Server, eher mehr
 - Ist sonst kein Server angelegt, verweist der Einstiegs-Block auf Localhost
   als Möglichkeit, ohne Server auszuprobieren (Spec 0069).
 - Ein Localhost-Eintrag zählt nie als „angelegter Server".
+- **MCP (Spec 0028).** Localhost lässt sich in der Server-Allow-Liste für
+  MCP-Clients auswählen, ohne zusätzlichen Bestätigungsdialog. Die Liste
+  zeigt unter seinem Namen den Hinweis „Führt Befehle auf diesem Computer mit
+  deinem Benutzerkonto aus. Jeder Befehl braucht weiterhin deine Bestätigung."
+  (kein anderer Eintrag zeigt einen Hinweis). Ist Localhost freigegeben, nennt
+  `list_servers` ihn wie jeden freigegebenen Server mit seinem Anzeigenamen
+  und `get_server_notes` liefert seine Notizen, geschwärzt und eingezäunt wie
+  bei jedem Server; ist er nicht freigegeben, ist er für den Client „unbekannter
+  Server". Jede Aktion aus MCP endet weiterhin in einer Bestätigung; Filter,
+  Risikoeinstufung und Deny gelten unverändert. Wo es Localhost nicht gibt
+  (Android), ändert sich nichts.
 
 ## 6. Ausschlüsse und Grenzen
 
