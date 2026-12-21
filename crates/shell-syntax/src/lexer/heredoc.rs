@@ -198,9 +198,9 @@ impl Lexer<'_> {
         while let Some(byte) = self.peek() {
             let at = self.pos;
             match byte {
-                b'\\' => parts.push(self.quoted_escape()?),
+                b'\\' => self.push_part(&mut parts, Self::quoted_escape)?,
                 b'$' => self.dollar(Ctx::HereDoc, &mut parts)?,
-                b'`' => parts.push(self.backticks()?),
+                b'`' => self.push_part(&mut parts, Self::backticks)?,
                 _ => {
                     self.bump();
                     while self

@@ -279,9 +279,9 @@ impl Lexer<'_> {
                     self.bump();
                     push_literal(&mut parts, at, self.pos);
                 }
-                b'\\' => parts.push(self.escape()?),
-                b'"' => parts.push(self.double_quoted(false)?),
-                b'`' => parts.push(self.backticks()?),
+                b'\\' => self.push_part(&mut parts, Self::escape)?,
+                b'"' => self.push_part(&mut parts, |lexer| lexer.double_quoted(false))?,
+                b'`' => self.push_part(&mut parts, Self::backticks)?,
                 b'$' => self.dollar(Ctx::Quoted, &mut parts)?,
                 // DIALECT: the shells pair single quotes in an expression to
                 // find its end, or reject them; the tokenizer does not tell
@@ -328,8 +328,8 @@ impl Lexer<'_> {
                     self.bump();
                     push_literal(&mut parts, at, self.pos);
                 }
-                b'"' => parts.push(self.double_quoted(false)?),
-                b'`' => parts.push(self.backticks()?),
+                b'"' => self.push_part(&mut parts, |lexer| lexer.double_quoted(false))?,
+                b'`' => self.push_part(&mut parts, Self::backticks)?,
                 b'$' => self.dollar(Ctx::Quoted, &mut parts)?,
                 b'\\' | b'\'' | b';' | b'&' | b'|' | b'\n' | b'(' | b')' | b'<' | b'>' => {
                     return Err(LexError::AmbiguousConstruct);
@@ -555,17 +555,19 @@ impl Lexer<'_> {
             let at = self.pos;
             match byte {
                 _ if byte == terminator => return Ok(parts),
-                b'\\' if ctx.quoted() => parts.push(self.quoted_escape()?),
-                b'\\' => parts.push(self.escape()?),
-                b'\'' if !ctx.quoted() => parts.push(self.single_quoted()?),
+                b'\\' if ctx.quoted() => self.push_part(&mut parts, Self::quoted_escape)?,
+                b'\\' => self.push_part(&mut parts, Self::escape)?,
+                b'\'' if !ctx.quoted() => self.push_part(&mut parts, Self::single_quoted)?,
                 // DIALECT: bash 3.2 and zsh run the substitution inside the
                 // single quotes; the other shells quote.
                 b'\'' => return Err(LexError::AmbiguousConstruct),
-                b'"' => parts.push(self.nested(|lexer| lexer.double_quoted(false))?),
-                b'`' => parts.push(self.backticks()?),
+                b'"' => self.push_part(&mut parts, |lexer| {
+                    lexer.nested(|lexer| lexer.double_quoted(false))
+                })?,
+                b'`' => self.push_part(&mut parts, Self::backticks)?,
                 b'$' => self.dollar(ctx, &mut parts)?,
                 b'<' | b'>' if !ctx.quoted() && self.peek_at(1) == Some(b'(') => {
-                    parts.push(self.process_substitution()?);
+                    self.push_part(&mut parts, Self::process_substitution)?;
                 }
                 _ => {
                     self.bump();

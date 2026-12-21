@@ -43,6 +43,20 @@ pub(super) fn push_literal(parts: &mut Vec<WordPart>, start: usize, end: usize) 
 }
 
 impl Lexer<'_> {
+    /// Pushes the part `read` returns. The part is a temporary of this small
+    /// frame, not of the caller's: a caller with one temporary per kind of
+    /// part has a frame several times larger, and nested expansions recurse
+    /// through it (the 256 KB stack test bounds the nesting cap times a
+    /// level's frames).
+    pub(super) fn push_part(
+        &mut self,
+        parts: &mut Vec<WordPart>,
+        read: impl FnOnce(&mut Self) -> Res<WordPart>,
+    ) -> Res<()> {
+        parts.push(read(self)?);
+        Ok(())
+    }
+
     /// Reads a word at the cursor. The grammar position does not change how a
     /// word is read; the caller decides what `{` and `}` alone mean.
     /// The word read so far (from `start`) is exactly `}`.
@@ -58,7 +72,7 @@ impl Lexer<'_> {
             let at = self.pos;
             match byte {
                 b'<' | b'>' if self.peek_at(1) == Some(b'(') => {
-                    parts.push(self.process_substitution()?);
+                    self.push_part(&mut parts, Self::process_substitution)?;
                 }
                 b'(' if parts.is_empty() => break,
                 // The parser reads `name()` and `name=(…)` at a command start.
@@ -68,10 +82,10 @@ impl Lexer<'_> {
                 _ if ends_word(byte) => break,
                 // `"${ a; }"`: the `"` after the closing `}` ends the quotes.
                 b'"' if self.brace_in_quotes && self.at_lone_brace(start) => break,
-                b'\\' => parts.push(self.escape()?),
-                b'\'' => parts.push(self.single_quoted()?),
-                b'"' => parts.push(self.double_quoted(false)?),
-                b'`' => parts.push(self.backticks()?),
+                b'\\' => self.push_part(&mut parts, Self::escape)?,
+                b'\'' => self.push_part(&mut parts, Self::single_quoted)?,
+                b'"' => self.push_part(&mut parts, |lexer| lexer.double_quoted(false))?,
+                b'`' => self.push_part(&mut parts, Self::backticks)?,
                 b'$' => self.dollar(Ctx::Unquoted, &mut parts)?,
                 b'~' if parts.is_empty() => parts.push(self.tilde()),
                 b'*' | b'?' | b'[' => {
@@ -208,9 +222,9 @@ impl Lexer<'_> {
                     };
                     return Ok(part(kind, start, self.pos));
                 }
-                b'\\' => parts.push(self.quoted_escape()?),
+                b'\\' => self.push_part(&mut parts, Self::quoted_escape)?,
                 b'$' => self.dollar(Ctx::Quoted, &mut parts)?,
-                b'`' => parts.push(self.backticks()?),
+                b'`' => self.push_part(&mut parts, Self::backticks)?,
                 _ => {
                     self.bump();
                     while self

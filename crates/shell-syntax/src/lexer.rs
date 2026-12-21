@@ -607,27 +607,10 @@ impl<'a> Lexer<'a> {
                     self.bump_n(len);
                     TokenKind::Redirect(self.redirect(Some(fd))?)
                 }
-                _ => {
-                    let word = self.word()?;
-                    if self.pos == start {
-                        // No byte consumed: refuse instead of looping.
-                        return Err(LexError::AmbiguousConstruct);
-                    }
-                    if word
-                        .parts
-                        .iter()
-                        .all(|p| matches!(p.kind, crate::token::PartKind::LineContinuation))
-                    {
-                        // `\<newline>` between words is blank space.
-                        continue;
-                    }
-                    self.refuse_hidden_reserved_word(&word)?;
-                    self.after_word(&word)?;
-                    match self.brace_operator(&word, mode) {
-                        Some(op) => TokenKind::Operator(op),
-                        None => TokenKind::Word(word),
-                    }
-                }
+                _ => match self.word_token(start, mode)? {
+                    Some(kind) => kind,
+                    None => continue,
+                },
             };
             if self.expect_delimiter.is_some() && !matches!(kind, TokenKind::Word(_)) {
                 // `<<` followed by an operator, a redirection or a newline:
@@ -645,6 +628,33 @@ impl<'a> Lexer<'a> {
             }
             return Ok(self.make(kind, start));
         }
+    }
+
+    /// The word (or the `{`/`}` operator) at the cursor; `None` when it was
+    /// only a line continuation between words. A function of its own so that
+    /// the word's temporaries are not part of the frame of `token`, which
+    /// every nested substitution passes through.
+    #[inline(never)]
+    fn word_token(&mut self, start: usize, mode: Mode<'_>) -> Res<Option<TokenKind>> {
+        let word = self.word()?;
+        if self.pos == start {
+            // No byte consumed: refuse instead of looping.
+            return Err(LexError::AmbiguousConstruct);
+        }
+        if word
+            .parts
+            .iter()
+            .all(|p| matches!(p.kind, crate::token::PartKind::LineContinuation))
+        {
+            // `\<newline>` between words is blank space.
+            return Ok(None);
+        }
+        self.refuse_hidden_reserved_word(&word)?;
+        self.after_word(&word)?;
+        Ok(Some(match self.brace_operator(&word, mode) {
+            Some(op) => TokenKind::Operator(op),
+            None => TokenKind::Word(word),
+        }))
     }
 
     fn make(&self, kind: TokenKind, start: usize) -> Token {

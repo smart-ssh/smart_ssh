@@ -108,6 +108,20 @@ pub(crate) fn nested_program(lexer: &mut Lexer<'_>, end: NestedEnd) -> Result<Pr
         NestedEnd::Text => list::Stop::NONE,
     };
     let lists = parser.nested_lists(&stop)?;
+    finish_nested(parser, lists, start, end)
+}
+
+/// The program of a nested list once its lists are read: the closer is
+/// consumed and the here-documents are attached. Not part of
+/// [`nested_program`] so that its frame, paid once per nesting level, holds
+/// only the recursion.
+#[inline(never)]
+fn finish_nested(
+    mut parser: Parser<'_, '_>,
+    lists: Vec<crate::ast::List>,
+    start: usize,
+    end: NestedEnd,
+) -> Result<Program, LexError> {
     let end = match (parser.look(false), end) {
         (Class::Op(Operator::RParen), NestedEnd::Paren)
         | (Class::Op(Operator::RBrace), NestedEnd::Brace) => parser.bump().token.span.start,
@@ -208,6 +222,7 @@ impl<'l, 'a> Parser<'l, 'a> {
 
     /// Makes sure the token `n` places ahead is read (in `mode`, with the
     /// command-start knowledge `command_start` for it).
+    #[inline(never)]
     fn fill(&mut self, n: usize, mode: Mode<'static>, command_start: bool) {
         while self.buf.len() <= n {
             let tok = self.read(mode, command_start);
@@ -230,6 +245,7 @@ impl<'l, 'a> Parser<'l, 'a> {
 
     /// The next token, in normal mode; `command_start` says whether a `(` is
     /// a command here.
+    #[inline(never)]
     fn look(&mut self, command_start: bool) -> Class<'a> {
         self.look_in(Mode::Normal, command_start)
     }
@@ -252,6 +268,7 @@ impl<'l, 'a> Parser<'l, 'a> {
     }
 
     /// Takes the token `look` showed.
+    #[inline(never)]
     fn bump(&mut self) -> Tok {
         let tok = self
             .buf
@@ -262,6 +279,7 @@ impl<'l, 'a> Parser<'l, 'a> {
     }
 
     /// The word the last `look` showed (a `{` or `}` alone counts as one).
+    #[inline(never)]
     fn bump_word(&mut self) -> Word {
         let tok = self.bump();
         word_of(tok.token)
@@ -276,6 +294,7 @@ impl<'l, 'a> Parser<'l, 'a> {
     /// Consumes the next token and fails because it does not fit: a stray
     /// closer, a word where the grammar wants none, the end of the input
     /// inside a construct, or what the tokenizer cannot read.
+    #[inline(never)]
     fn fail(&mut self) -> Failure {
         self.fill(0, Mode::Normal, false);
         let class = self.classify(&self.buf[0].token);
@@ -313,6 +332,7 @@ impl<'l, 'a> Parser<'l, 'a> {
     }
 
     /// A failure for a form kept unread: the parser goes on after `span`.
+    #[inline(never)]
     fn ambiguous(span: Span) -> Failure {
         Failure {
             opaque: Opaque {
@@ -326,6 +346,7 @@ impl<'l, 'a> Parser<'l, 'a> {
     /// Whether the next token is a word that holds a line continuation. The
     /// shells remove it before they decide what the word is, which the
     /// structural decisions (assignment, `time` options) cannot follow.
+    #[inline(never)]
     fn next_word_has_continuation(&self) -> bool {
         match self.buf.front().map(|tok| &tok.token) {
             Some(Token {

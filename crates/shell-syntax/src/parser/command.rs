@@ -10,22 +10,32 @@ use crate::ast::{
 use crate::span::Span;
 use crate::token::{Operator, PartKind, RedirectOp, TokenKind, Word, WordPart};
 
+/// What a simple command has read so far.
+#[derive(Default)]
+struct SimpleParts {
+    assignments: Vec<Assignment>,
+    words: Vec<Word>,
+    redirects: Vec<Redirect>,
+}
+
 /// Words that start a compound command.
 const COMPOUND_WORDS: &[&str] = &["if", "while", "until", "for", "select", "case", "[["];
 
 impl Parser<'_, '_> {
-    /// One command; the next token is its first.
+    /// One command; the next token is its first. Every arm hands its result
+    /// on without a `?`: each of those would add a command-sized temporary to
+    /// this frame, which every nesting level of the input pays.
     pub(super) fn command(&mut self) -> Parse<Command> {
         match self.look(true) {
             Class::Word(Some(word)) if COMPOUND_WORDS.contains(&word) => {
-                Ok(Command::Compound(self.compound()?))
+                self.compound().map(Command::Compound)
             }
             Class::Word(Some("function")) => self.function_keyword(),
             Class::Word(Some("coproc")) => self.coproc(),
             Class::Word(Some(word)) if CLOSING_WORDS.contains(&word) => Err(self.fail()),
             Class::Word(_) | Class::Redirect => self.simple_command(),
             Class::Op(Operator::LBrace | Operator::LParen) => {
-                Ok(Command::Compound(self.compound()?))
+                self.compound().map(Command::Compound)
             }
             _ => Err(self.fail()),
         }
@@ -33,53 +43,75 @@ impl Parser<'_, '_> {
 
     /// `[assignments] [words] [redirections]` in any order after the
     /// assignments; the first word may be a function name.
+    ///
+    /// The loop only looks at the next token; what is done with it is in
+    /// [`Self::simple_item`]. Reading a token can recurse into a nested
+    /// command, so this frame is paid once per nesting level: it holds no
+    /// temporary of the items.
     fn simple_command(&mut self) -> Parse<Command> {
         let start = self.next_span().start;
-        let mut assignments = Vec::new();
-        let mut words: Vec<Word> = Vec::new();
-        let mut redirects = Vec::new();
+        let mut parts = SimpleParts::default();
         loop {
             // Before the command word a `(` may follow (an array value, the
             // `()` of a function definition); the tokenizer refuses it later.
-            let command_start = words.is_empty()
-                || (words.len() == 1 && assignments.is_empty() && redirects.is_empty());
-            match self.look(command_start) {
-                Class::Word(_) | Class::Op(Operator::LBrace | Operator::RBrace) => {
-                    if words.is_empty() && self.next_word_has_continuation() {
-                        let span = self.bump().token.span;
-                        return Err(Self::ambiguous(span));
-                    }
-                    let word = self.bump_word();
-                    if words.is_empty() {
-                        if let Some(parts) = self.split_assignment(&word)? {
-                            assignments.push(self.assignment(word, parts)?);
-                            continue;
-                        }
-                    }
-                    words.push(word);
-                    if words.len() == 1
-                        && assignments.is_empty()
-                        && redirects.is_empty()
-                        && self.look(true) == Class::Op(Operator::LParen)
-                    {
-                        let name = words.remove(0);
-                        return self.function_definition(name, start, false);
-                    }
-                }
-                Class::Redirect => redirects.push(self.redirect()?),
-                _ => break,
+            let command_start = parts.words.is_empty()
+                || (parts.words.len() == 1
+                    && parts.assignments.is_empty()
+                    && parts.redirects.is_empty());
+            let class = self.look(command_start);
+            if parts.words.len() == 1
+                && parts.assignments.is_empty()
+                && parts.redirects.is_empty()
+                && class == Class::Op(Operator::LParen)
+            {
+                let name = parts.words.remove(0);
+                return self.function_definition(name, start, false);
+            }
+            if !self.simple_item(class, &mut parts)? {
+                break;
             }
         }
         Ok(Command::Simple(SimpleCommand {
             span: Span::new(start, self.last_end),
-            assignments,
-            words,
-            redirects,
+            assignments: parts.assignments,
+            words: parts.words,
+            redirects: parts.redirects,
         }))
+    }
+
+    /// The token `class` of a simple command: a word (an assignment or an
+    /// argument) or a redirection; `false` when it does not belong to the
+    /// command. Whether a word is the name of a function definition is decided
+    /// by the token after it, in the loop.
+    #[inline(never)]
+    fn simple_item(&mut self, class: Class<'_>, parts: &mut SimpleParts) -> Parse<bool> {
+        match class {
+            Class::Word(_) | Class::Op(Operator::LBrace | Operator::RBrace) => {
+                if parts.words.is_empty() && self.next_word_has_continuation() {
+                    let span = self.bump().token.span;
+                    return Err(Self::ambiguous(span));
+                }
+                let word = self.bump_word();
+                if parts.words.is_empty() {
+                    if let Some(prefix) = self.split_assignment(&word)? {
+                        parts.assignments.push(self.assignment(word, prefix)?);
+                        return Ok(true);
+                    }
+                }
+                parts.words.push(word);
+                Ok(true)
+            }
+            Class::Redirect => {
+                parts.redirects.push(self.redirect()?);
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
     }
 
     /// A redirection: the operator (with its descriptor) and the word after
     /// it, which for `<<` is the delimiter whose body is read later.
+    #[inline(never)]
     pub(super) fn redirect(&mut self) -> Parse<Redirect> {
         let tok = self.bump();
         let TokenKind::Redirect(redirect) = tok.token.kind else {
@@ -133,6 +165,7 @@ impl Parser<'_, '_> {
     /// in the unquoted text of the word, expansions and quotes being skipped
     /// as units; an escape in the subscript makes the word unreadable,
     /// because its end depends on the shell.
+    #[inline(never)]
     fn split_assignment(&self, word: &Word) -> Parse<Option<Prefix>> {
         let Some(text) = word.span.slice(self.input) else {
             return Ok(None);
@@ -226,6 +259,7 @@ impl Parser<'_, '_> {
 
     /// The assignment `word` starts; an array value is read from the tokens
     /// that follow.
+    #[inline(never)]
     fn assignment(&mut self, word: Word, prefix: Prefix) -> Parse<Assignment> {
         let start = word.span.start;
         let array = prefix.value.is_empty()
@@ -253,6 +287,7 @@ impl Parser<'_, '_> {
     }
 
     /// `( element… )`, the next token being the `(`.
+    #[inline(never)]
     fn array_value(&mut self) -> Parse<AssignValue> {
         let open = self.bump().token.span;
         let mut elements = Vec::new();
@@ -279,6 +314,7 @@ impl Parser<'_, '_> {
     // ---- functions and coprocesses ----------------------------------------
 
     /// `function name [()] body`; the next token is `function`.
+    #[inline(never)]
     fn function_keyword(&mut self) -> Parse<Command> {
         let start = self.bump().token.span.start;
         // In command position, so that a `(` glued to the name is read.
@@ -293,6 +329,7 @@ impl Parser<'_, '_> {
     }
 
     /// The `()` after the name, which is the next token, then the body.
+    #[inline(never)]
     fn function_definition(&mut self, name: Word, start: usize, keyword: bool) -> Parse<Command> {
         self.bump();
         if self.look(false) != Class::Op(Operator::RParen) {
@@ -302,6 +339,7 @@ impl Parser<'_, '_> {
         self.function_body(name, start, keyword)
     }
 
+    #[inline(never)]
     fn function_body(&mut self, name: Word, start: usize, keyword: bool) -> Parse<Command> {
         if name.plain_text(self.input).is_none() {
             return Err(self.fail());
@@ -320,6 +358,7 @@ impl Parser<'_, '_> {
 
     /// `coproc [name] command`; the next token is `coproc`. The word after it
     /// is the name only when a compound command follows it.
+    #[inline(never)]
     fn coproc(&mut self) -> Parse<Command> {
         let start = self.bump().token.span.start;
         let mut name = None;

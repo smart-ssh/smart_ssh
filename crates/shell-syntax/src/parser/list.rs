@@ -72,7 +72,7 @@ impl Parser<'_, '_> {
             if stop.stops(class) {
                 return Ok(lists);
             }
-            lists.push(self.list(stop)?);
+            self.list(stop, &mut lists)?;
         }
     }
 
@@ -108,9 +108,8 @@ impl Parser<'_, '_> {
                 return lists;
             }
             let start = self.next_span().start;
-            match self.list(stop) {
-                Ok(list) => lists.push(list),
-                Err(failure) => lists.push(self.recovered(start, failure)),
+            if let Err(failure) = self.list(stop, &mut lists) {
+                lists.push(self.recovered(start, failure));
             }
         }
     }
@@ -134,13 +133,12 @@ impl Parser<'_, '_> {
                 return Ok(lists);
             }
             let start = self.next_span().start;
-            match self.list(stop) {
-                Ok(list) => lists.push(list),
-                Err(failure) => match failure.opaque.reason {
+            if let Err(failure) = self.list(stop, &mut lists) {
+                match failure.opaque.reason {
                     OpaqueReason::Unreadable(error) if failure.fatal => return Err(error),
                     OpaqueReason::TooDeep if failure.fatal => return Err(LexError::NestingTooDeep),
                     _ => lists.push(self.recovered(start, failure)),
-                },
+                }
             }
         }
     }
@@ -172,8 +170,11 @@ impl Parser<'_, '_> {
         }
     }
 
-    /// `pipeline [(&& | ||) pipeline]… [; | & | newline]`.
-    fn list(&mut self, stop: &Stop) -> Parse<List> {
+    /// `pipeline [(&& | ||) pipeline]… [; | & | newline]`, pushed onto `out`
+    /// when it is read. The list does not come back as a return value: that
+    /// would add copies of it to the frame of every caller, and the frames of
+    /// one nesting level are what the 256 KB stack test bounds.
+    fn list(&mut self, stop: &Stop, out: &mut Vec<List>) -> Parse<()> {
         let first = self.pipeline()?;
         let mut rest = Vec::new();
         loop {
@@ -208,12 +209,13 @@ impl Parser<'_, '_> {
             kind,
             span: self.bump().token.span,
         });
-        Ok(List {
+        out.push(List {
             span,
             first,
             rest,
             terminator,
-        })
+        });
+        Ok(())
     }
 
     /// `[time [-p]] [!] command [(| | |&) command]…`.
