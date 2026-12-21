@@ -146,9 +146,9 @@ pub trait SshTransport: Send + Sync {
         None
     }
     /// The shell this transport runs commands with: [`Self::command_shell`],
-    /// else the result of the fixed
-    /// [`SHELL_PROBE`](super::SHELL_PROBE), which does not pass the filter, and
-    /// when that printed an empty name, [`FISH_PROBE`](super::FISH_PROBE) (fish
+    /// else the result of the fixed [`SHELL_PROBE`](super::SHELL_PROBE), which
+    /// does not pass the filter, and when that printed an empty name,
+    /// [`FISH_PROBE`](super::FISH_PROBE) (fish
     /// has no `$0`). A failed probe counts as a shell the filter does not
     /// follow.
     async fn probe_command_shell(&mut self) -> super::CommandShell {

@@ -8,7 +8,7 @@ use crate::profiles::AuthMethod;
 /// `Serialize`/`Deserialize`: Teil von `MessageContent::CommandResult`
 /// (Spec 0034, Abschnitt 2 — `persistence-sqlite` serialisiert die gesamte
 /// `MessageContent` als JSON in `chat_messages.content`); s. den Kommentar an
-/// `MessageContent`.
+/// `ChatMessage`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandOutput {
     pub stdout: Vec<u8>,
