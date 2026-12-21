@@ -62,14 +62,25 @@ fn is_cp_write_error_too_large(stderr: &str) -> bool {
 }
 
 /// `true` for the copy-failure wording of GNU coreutils 9.x, which names source
-/// and target (`cp: error copying '<src>' to '<tmp>': File too large`). It
-/// must name our own temporary target, so another tool's line or an unrelated
-/// path does not count; like the write form it may follow the sudo prompt.
+/// and target (`cp: error copying '<src>' to '<tmp>': File too large`). `cp`
+/// quotes names its own way (`'a b'`, `$'a\\303\\251'` in a C locale, curly quotes
+/// in UTF-8 locales), so the target is not rebuilt: the line must end with the
+/// random ASCII suffix of our temporary target, a closing quote and the error.
+/// The suffix cannot occur in another tool's line or an unrelated path. Like
+/// the write form it may follow the sudo prompt.
 fn is_cp_copy_error_too_large(stderr: &str, tmp: &str) -> bool {
-    let target = format!(" to {}: File too large", shell_single_quote(tmp));
-    stderr.lines().any(|line| {
-        line.split_once("cp: error copying ")
-            .is_some_and(|(_, rest)| rest.trim_end().ends_with(&target))
+    let Some((_, suffix)) = tmp.rsplit_once('.') else {
+        return false;
+    };
+    if suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return false;
+    }
+    ["'", "\u{2019}"].iter().any(|quote| {
+        let tail = format!("{suffix}{quote}: File too large");
+        stderr.lines().any(|line| {
+            line.split_once("cp: error copying ")
+                .is_some_and(|(_, rest)| rest.trim_end().ends_with(&tail))
+        })
     })
 }
 
@@ -290,8 +301,10 @@ mod tests {
         assert!(size <= 1024, "copy not bounded: {size}");
     }
 
+    const TMP: &str = "/t/x.bak.0123456789abcdef0123456789abcdef";
+
     fn hit_file_size_limit_t(o: &CommandOutput) -> bool {
-        hit_file_size_limit(o, "/t/x.tmp")
+        hit_file_size_limit(o, TMP)
     }
 
     #[test]
@@ -323,11 +336,36 @@ mod tests {
         // GNU coreutils 9.x copy-failure wording, behind the sudo prompt.
         assert!(hit_file_size_limit_t(&out(
             Some(1),
-            "[sudo] password for u: cp: error copying '/t/src' to '/t/x.tmp': File too large\n"
+            "[sudo] password for u: cp: error copying '/t/src' to '/t/x.bak.0123456789abcdef0123456789abcdef': File too large\n"
         )));
         assert!(!hit_file_size_limit_t(&out(
             Some(1),
             "cp: error copying '/t/src' to '/other': File too large\n"
+        )));
+        // GNU quotes some names differently from the app (special characters,
+        // non-ASCII on a C-locale server, curly quotes in a UTF-8 locale).
+        for target in [
+            "'/t/a b.bak.0123456789abcdef0123456789abcdef'",
+            "'/t/it'\\''s.bak.0123456789abcdef0123456789abcdef'",
+            "'/t/caf\\303\\251.bak.0123456789abcdef0123456789abcdef'",
+            "$'/t/a\\nb.bak.0123456789abcdef0123456789abcdef'",
+            "\u{2018}/t/café.bak.0123456789abcdef0123456789abcdef\u{2019}",
+        ] {
+            let line = format!("cp: error copying '/t/src' to {target}: File too large\n");
+            assert!(hit_file_size_limit_t(&out(Some(1), &line)), "{line}");
+        }
+        // Verbatim GNU cp 9.4 output for a name with a space, a quote, `$` and
+        // a non-ASCII letter, in a C locale and in a UTF-8 locale.
+        for line in [
+            "cp: error copying 'src '$'\\303\\251'\\''q' to 'sub/caf '$'\\303\\251'\\''x $y.bak.0123456789abcdef0123456789abcdef': File too large\n",
+            "cp: error copying \"src \u{e9}'q\" to 'sub/caf \u{e9}'\\''x $y.bak.0123456789abcdef0123456789abcdef': File too large\n",
+        ] {
+            assert!(hit_file_size_limit_t(&out(Some(1), line)), "{line}");
+        }
+        // A different suffix is another file.
+        assert!(!hit_file_size_limit_t(&out(
+            Some(1),
+            "cp: error copying '/t/src' to '/t/x.bak.ffffffffffffffffffffffffffffffff': File too large\n"
         )));
     }
 
