@@ -1,7 +1,7 @@
 //! Property-based tests for the rule-based risk classifier (issue #255).
 //!
 //! Guarantees checked against generated input, at the `proptest` default
-//! case count (16 cases for the oversize-input test, see its `proptest_config`):
+//! case count of 256 (the oversize-input test sets 16, see its `proptest_config`):
 //!
 //! 1. `classify` never panics, also for deeply nested `$(`, and for strings
 //!    between one and two times the length limit (a dedicated test).
