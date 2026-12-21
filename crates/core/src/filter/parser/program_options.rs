@@ -3,6 +3,7 @@
 //! program's own option syntax.
 
 use super::resolve_effective_command;
+use super::stdin_path::{is_stdin_path, rest_names_stdin};
 
 /// Where a shell, interpreter or `source` call takes the program it runs
 /// from — see [`program_source`].
@@ -11,6 +12,11 @@ pub(crate) enum ProgramSource {
     /// Code passed as an argument (`sh -c CODE`, `fish --command CODE`,
     /// `python3 -c CODE`, `perl -e CODE`, ...), in the order given.
     Code(Vec<String>),
+    /// Code passed as an argument and, in addition, the program reads stdin
+    /// (`python3 -i -c CODE`, `node -i -e CODE`): the code is checked like
+    /// [`ProgramSource::Code`], and what arrives on stdin is not part of
+    /// the command, like [`ProgramSource::Stdin`].
+    CodeAndStdin(Vec<String>),
     /// The program is read from stdin (`... | sh`, `bash -s`, `python3 -`,
     /// `source /dev/stdin`); its text never appears in the command.
     Stdin,
@@ -19,6 +25,24 @@ pub(crate) enum ProgramSource {
     /// The arguments could not be analysed with confidence (an unknown long
     /// option, untokenisable quoting, `-c` without its code argument).
     Opaque,
+}
+
+impl ProgramSource {
+    fn with_stdin(codes: Vec<String>, reads_stdin: bool) -> Self {
+        if reads_stdin {
+            ProgramSource::CodeAndStdin(codes)
+        } else {
+            ProgramSource::Code(codes)
+        }
+    }
+
+    /// The code arguments of the call, whether or not it also reads stdin.
+    pub(crate) fn codes(&self) -> &[String] {
+        match self {
+            ProgramSource::Code(codes) | ProgramSource::CodeAndStdin(codes) => codes,
+            _ => &[],
+        }
+    }
 }
 
 /// How a program parses its options, as far as [`program_source`] needs to
@@ -73,6 +97,8 @@ struct OptionSpec {
     long_script: &'static [&'static str],
     long_value: &'static [&'static str],
     long_flag: &'static [&'static str],
+    /// Long options that make the program read its code from stdin.
+    long_stdin: &'static [&'static str],
 }
 
 /// bash, dash and busybox ash: `-o`/`-O` always take the *next word* as
@@ -106,6 +132,7 @@ const BASH_LIKE_SHELL_OPTIONS: OptionSpec = OptionSpec {
         "version",
         "help",
     ],
+    long_stdin: &[],
 };
 
 /// zsh and the ksh family: `-o`/`-O` take the *rest of the cluster* as the
@@ -139,6 +166,7 @@ const KSH_LIKE_SHELL_OPTIONS: OptionSpec = OptionSpec {
         "version",
         "help",
     ],
+    long_stdin: &[],
 };
 
 const FISH_OPTIONS: OptionSpec = OptionSpec {
@@ -172,6 +200,7 @@ const FISH_OPTIONS: OptionSpec = OptionSpec {
         "version",
         "help",
     ],
+    long_stdin: &[],
 };
 
 const CSH_OPTIONS: OptionSpec = OptionSpec {
@@ -189,11 +218,14 @@ const CSH_OPTIONS: OptionSpec = OptionSpec {
     long_script: &[],
     long_value: &[],
     long_flag: &["version", "help"],
+    long_stdin: &[],
 };
 
+/// `-i` keeps the interpreter in interactive mode after the script or code,
+/// which reads further code from stdin.
 const PYTHON_OPTIONS: OptionSpec = OptionSpec {
     code_operand: "",
-    stdin_flag: "",
+    stdin_flag: "i",
     code_value: "c",
     script_value: "m",
     value: "WXQ",
@@ -206,6 +238,7 @@ const PYTHON_OPTIONS: OptionSpec = OptionSpec {
     long_script: &[],
     long_value: &["check-hash-based-pycs"],
     long_flag: &["version", "help", "help-env", "help-xoptions", "help-all"],
+    long_stdin: &[],
 };
 
 const PERL_OPTIONS: OptionSpec = OptionSpec {
@@ -223,6 +256,7 @@ const PERL_OPTIONS: OptionSpec = OptionSpec {
     long_script: &[],
     long_value: &[],
     long_flag: &["version", "help"],
+    long_stdin: &[],
 };
 
 const RUBY_OPTIONS: OptionSpec = OptionSpec {
@@ -250,11 +284,14 @@ const RUBY_OPTIONS: OptionSpec = OptionSpec {
         "parser",
     ],
     long_flag: &["version", "help", "verbose", "copyright", "yjit", "jit"],
+    long_stdin: &[],
 };
 
+/// `-i`/`--interactive` opens the REPL after the script or code, which reads
+/// further code from stdin.
 const NODE_OPTIONS: OptionSpec = OptionSpec {
     code_operand: "",
-    stdin_flag: "",
+    stdin_flag: "i",
     code_value: "ep",
     script_value: "",
     value: "Cr",
@@ -279,17 +316,18 @@ const NODE_OPTIONS: OptionSpec = OptionSpec {
         "version",
         "help",
         "check",
-        "interactive",
         "no-warnings",
         "no-deprecation",
         "trace-warnings",
         "enable-source-maps",
     ],
+    long_stdin: &["interactive"],
 };
 
+/// `-a` runs an interactive shell that reads code from stdin.
 const PHP_OPTIONS: OptionSpec = OptionSpec {
     code_operand: "",
-    stdin_flag: "",
+    stdin_flag: "a",
     code_value: "BERr",
     script_value: "Ff",
     value: "cdzSt",
@@ -302,6 +340,7 @@ const PHP_OPTIONS: OptionSpec = OptionSpec {
     long_script: &[],
     long_value: &[],
     long_flag: &["version", "help", "info", "ini"],
+    long_stdin: &[],
 };
 
 /// Shells with [`BASH_LIKE_SHELL_OPTIONS`]: `-c` makes the first operand
@@ -425,13 +464,6 @@ pub(super) fn is_shell_program(literal: &str) -> bool {
     )
 }
 
-/// An argument that names the process's own stdin.
-fn is_stdin_path(word: &str) -> bool {
-    matches!(word, "-" | "/dev/stdin")
-        || word.starts_with("/dev/fd/")
-        || (word.starts_with("/proc/") && word.contains("/fd/"))
-}
-
 /// [`program_source`] of a segment's `literal` text, with the code found in
 /// its further resolved forms (see
 /// [`resolved_segment_forms`](super::resolved_segment_forms)) added (Issue
@@ -441,18 +473,20 @@ fn is_stdin_path(word: &str) -> bool {
 pub(crate) fn program_source_in_forms(literal: &str, resolved: &[String]) -> Option<ProgramSource> {
     let mut extra: Vec<String> = Vec::new();
     for form in resolved.iter().skip(1) {
-        if let Some(ProgramSource::Code(codes)) = program_source(form) {
-            extra.extend(codes);
+        if let Some(source) = program_source(form) {
+            extra.extend(source.codes().iter().cloned());
         }
     }
     match program_source(literal) {
-        Some(ProgramSource::Code(mut codes)) => {
+        Some(source @ (ProgramSource::Code(_) | ProgramSource::CodeAndStdin(_))) => {
+            let reads_stdin = matches!(source, ProgramSource::CodeAndStdin(_));
+            let mut codes = source.codes().to_vec();
             for code in extra {
                 if !codes.contains(&code) {
                     codes.push(code);
                 }
             }
-            Some(ProgramSource::Code(codes))
+            Some(ProgramSource::with_stdin(codes, reads_stdin))
         }
         None | Some(ProgramSource::Operand) if !extra.is_empty() => {
             Some(ProgramSource::Code(extra))
@@ -483,7 +517,7 @@ pub(crate) fn program_source(literal: &str) -> Option<ProgramSource> {
     let args = words.get(1..).unwrap_or_default();
     Some(match kind {
         ProgramKind::Source => {
-            if args.iter().any(|arg| is_stdin_path(arg)) {
+            if rest_names_stdin(args) {
                 ProgramSource::Stdin
             } else {
                 ProgramSource::Operand
@@ -553,7 +587,9 @@ fn unclassified_shell_source(program: &str, resolved: &str) -> Option<ProgramSou
             analyse_options(&BASH_LIKE_SHELL_OPTIONS, true, args),
             analyse_options(&KSH_LIKE_SHELL_OPTIONS, true, args),
         ) {
-            source @ (ProgramSource::Code(_) | ProgramSource::Stdin) => source,
+            source @ (ProgramSource::Code(_)
+            | ProgramSource::CodeAndStdin(_)
+            | ProgramSource::Stdin) => source,
             ProgramSource::Operand | ProgramSource::Opaque => ProgramSource::Opaque,
         },
     )
@@ -565,20 +601,24 @@ fn unclassified_shell_source(program: &str, resolved: &str) -> Option<ProgramSou
 /// so a `Deny` behind either reading still applies), the common result if
 /// both agree, and [`ProgramSource::Opaque`] otherwise.
 fn merge_program_sources(a: ProgramSource, b: ProgramSource) -> ProgramSource {
-    match (a, b) {
-        (ProgramSource::Code(mut a), ProgramSource::Code(b)) => {
-            for code in b {
-                if !a.contains(&code) {
-                    a.push(code);
-                }
+    let has_code =
+        |s: &ProgramSource| matches!(s, ProgramSource::Code(_) | ProgramSource::CodeAndStdin(_));
+    if has_code(&a) || has_code(&b) {
+        let reads_stdin = [&a, &b]
+            .iter()
+            .any(|s| matches!(s, ProgramSource::CodeAndStdin(_)));
+        let mut codes = a.codes().to_vec();
+        for code in b.codes() {
+            if !codes.contains(code) {
+                codes.push(code.clone());
             }
-            ProgramSource::Code(a)
         }
-        (ProgramSource::Code(code), _) | (_, ProgramSource::Code(code)) => {
-            ProgramSource::Code(code)
-        }
-        (a, b) if a == b => a,
-        _ => ProgramSource::Opaque,
+        return ProgramSource::with_stdin(codes, reads_stdin);
+    }
+    if a == b {
+        a
+    } else {
+        ProgramSource::Opaque
     }
 }
 
@@ -916,7 +956,9 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Progra
                 None => (long, None),
             };
             let in_list = |list: &[&str]| list.contains(&name);
-            if in_list(spec.long_code) {
+            if in_list(spec.long_stdin) {
+                stdin = true;
+            } else if in_list(spec.long_code) {
                 match inline.or_else(|| take_value("", &mut i)) {
                     Some(code) => codes.push(code),
                     None => return ProgramSource::Opaque,
@@ -952,7 +994,7 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Progra
             let attached = &cluster[pos + c.len_utf8()..];
             if spec.code_operand.contains(c) {
                 code_operand = true;
-            } else if spec.stdin_flag.contains(c) && minus {
+            } else if spec.stdin_flag.contains(c) {
                 stdin = true;
             } else if spec.code_value.contains(c) {
                 match take_value(attached, &mut i) {
@@ -1001,6 +1043,18 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Progra
     }
 
     let rest = &args[i.min(args.len())..];
+    source_of_rest(codes, code_operand, stdin, script, rest)
+}
+
+/// The result of [`analyse_options`] once the options are read: `rest` are
+/// the words after them.
+fn source_of_rest(
+    mut codes: Vec<String>,
+    code_operand: bool,
+    stdin: bool,
+    script: bool,
+    rest: &[String],
+) -> ProgramSource {
     if code_operand {
         match rest.first() {
             Some(code) => codes.push(code.clone()),
@@ -1009,11 +1063,13 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Progra
         }
     }
     if !codes.is_empty() {
-        return ProgramSource::Code(codes);
+        // `stdin` only comes from options here: operands after the code are
+        // its arguments, which the program does not read as code.
+        return ProgramSource::with_stdin(codes, stdin);
     }
     // Conservative: any argument naming stdin counts, even one meant for
     // the script (`bash x.sh /dev/stdin`) — that only costs a confirmation.
-    if stdin || rest.iter().any(|arg| is_stdin_path(arg)) {
+    if stdin || rest_names_stdin(rest) {
         return ProgramSource::Stdin;
     }
     if script || !rest.is_empty() {

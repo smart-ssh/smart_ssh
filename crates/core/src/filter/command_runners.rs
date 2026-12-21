@@ -190,7 +190,10 @@ pub(crate) fn runs_given_commands(program: &str) -> bool {
         || !super::parser::eval_codes(&format!("{program} x")).is_empty()
         || matches!(
             super::parser::program_source(&format!("{program} -c x")),
-            Some(super::parser::ProgramSource::Code(_))
+            Some(
+                super::parser::ProgramSource::Code(_)
+                    | super::parser::ProgramSource::CodeAndStdin(_)
+            )
         )
 }
 
