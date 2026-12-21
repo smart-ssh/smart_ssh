@@ -19,8 +19,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// Name of the shared root below `<cache>/smart-ssh/`. Before issue #93 the
-/// session directories lay directly in it; those are left alone.
+/// Name of the shared root below `<cache>/smart-ssh/`. Session directories
+/// that lie directly in it (earlier versions) are left alone.
 const ROOT_DIR_NAME: &str = "edit-sessions";
 
 /// Prefix of every scope directory. Session directories of earlier versions
@@ -80,7 +80,7 @@ fn platform_cache_dir() -> Option<PathBuf> {
 }
 
 /// The edit-copy root of this process; `None` if the OS reports no cache
-/// directory (the caller turns that into its error, as before issue #93).
+/// directory (the caller turns that into its error).
 pub(crate) fn instance_root() -> Option<PathBuf> {
     INSTANCE_ROOT
         .get_or_init(|| {
@@ -115,25 +115,27 @@ pub(crate) fn refused_program_dirs() -> Vec<PathBuf> {
     data.into_iter().chain(cache).chain(downloads).collect()
 }
 
-/// Issue #358: root of the "Copy file" clipboard staging area of this
-/// process: `<cache>/smart-ssh/clipboard-files/<scope>`, a sibling of the
-/// edit-copy root with the same scope (and so the same single-process
-/// guarantee through the data-directory lock).
-pub(crate) fn clipboard_root() -> Option<PathBuf> {
+/// Staging area `<cache>/smart-ssh/<dir_name>/<scope>`: a sibling of the
+/// edit-copy root with the same scope, so it has the same single-process
+/// guarantee through the data-directory lock.
+fn sibling_root(dir_name: &str) -> Option<PathBuf> {
     let root = instance_root()?;
     let scope = root.file_name()?.to_owned();
     let cache_smart_ssh = root.parent()?.parent()?;
-    Some(cache_smart_ssh.join("clipboard-files").join(scope))
+    Some(cache_smart_ssh.join(dir_name).join(scope))
+}
+
+/// Issue #358: root of the "Copy file" clipboard staging area of this
+/// process (`<cache>/smart-ssh/clipboard-files/<scope>`).
+pub(crate) fn clipboard_root() -> Option<PathBuf> {
+    sibling_root("clipboard-files")
 }
 
 /// Issue #679: root of the staging area for files picked through the Android
-/// system picker (`<cache>/smart-ssh/picked-files/<scope>`), a sibling of the
-/// edit-copy root with the same scope. Swept at startup with the edit copies.
+/// system picker (`<cache>/smart-ssh/picked-files/<scope>`). Swept at startup
+/// with the edit copies.
 pub(crate) fn picked_root() -> Option<PathBuf> {
-    let root = instance_root()?;
-    let scope = root.file_name()?.to_owned();
-    let cache_smart_ssh = root.parent()?.parent()?;
-    Some(cache_smart_ssh.join("picked-files").join(scope))
+    sibling_root("picked-files")
 }
 
 /// Issue #679: removes the staging copy of a picked upload (and its now empty
@@ -186,8 +188,7 @@ fn remove_entry(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Removes every entry directly in `dir`. Best
-/// effort: each failure is logged (path and error, never file content) and
+/// Removes every entry directly in `dir`. Best effort: each failure is logged (path and error, never file content) and
 /// the sweep continues. A link or file in place of `dir` itself is removed
 /// as such, never followed.
 #[expect(clippy::cognitive_complexity, reason = "split planned")]
@@ -235,7 +236,7 @@ pub(crate) fn sweep_dir(dir: &Path) -> SweepReport {
         match remove_entry(&path) {
             Ok(()) => report.removed += 1,
             Err(err) => {
-                tracing::warn!(path = %path.display(), error = %err, "edit-copy sweep: could not remove leftover edit copy");
+                tracing::warn!(path = %path.display(), error = %err, "edit-copy sweep: could not remove leftover entry");
                 report.failed += 1;
             }
         }
@@ -243,16 +244,16 @@ pub(crate) fn sweep_dir(dir: &Path) -> SweepReport {
     report
 }
 
-/// Removes every leftover in the scope of `data_dir` — and nothing else:
-/// this is all the startup sweep removes. Must only run while this process
+/// Removes every leftover edit copy in the scope of `data_dir` — and nothing
+/// else in the shared root. Must only run while this process
 /// holds the lock of `data_dir` and before any session exists.
 pub(crate) fn sweep_instance(cache_dir: &Path, data_dir: &Path) -> SweepReport {
     sweep_dir(&instance_root_for(cache_dir, data_dir))
 }
 
 /// Startup step (issue #93): fixes this process's edit-copy root from the
-/// locked data directory and removes everything a previous process of this
-/// instance left behind. Never fails — a problem is logged and the start
+/// locked data directory and removes the edit copies and picked-file staging
+/// copies a previous process of this instance left behind. Never fails — a problem is logged and the start
 /// goes on.
 pub(crate) fn sweep_at_startup(locked_data_dir: &Path) {
     let Some(cache) = platform_cache_dir() else {
@@ -269,6 +270,8 @@ pub(crate) fn sweep_at_startup(locked_data_dir: &Path) {
     }
     let report = sweep_instance(cache, locked_data_dir);
     if let Some(picked) = picked_root() {
+        // Failures are logged by `sweep_dir`; they are not part of the count
+        // reported below.
         let _ = sweep_dir(&picked);
     }
     tracing::info!(

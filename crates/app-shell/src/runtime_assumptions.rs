@@ -8,11 +8,11 @@
 //! **panickt** auf einer `current_thread`-Runtime („can call blocking only
 //! when running on the multi-threaded runtime", gemessen).
 //!
-//! Der Store fängt das ab und gibt einen sichtbaren Fehler zurück, statt
-//! vor dem ersten Fenster abzustürzen — aber dann funktionierte kein
-//! einziges gespeichertes Passwort mehr. Dieser Test sorgt dafür, dass ein
-//! Wechsel der Runtime-Konfiguration **hier** auffällt und nicht erst beim
-//! Nutzer.
+//! Die Brücke (`persistence_sqlite::runtime_bridge`) weicht auf einer
+//! `current_thread`-Runtime auf einen Hilfsthread aus und paniciert dort nicht;
+//! die Multi-Thread-Annahme ist trotzdem der vorgesehene Weg. Dieser Test
+//! sorgt dafür, dass ein Wechsel der Runtime-Konfiguration **hier** auffällt
+//! und nicht erst beim Nutzer.
 
 /// Tauris Async-Runtime ist eine Multi-Thread-Runtime. Ändert sich das,
 /// scheitert dieser Test — und der Secret-Speicher braucht einen anderen
@@ -36,13 +36,13 @@ fn test_spec_0101_the_tauri_async_runtime_is_multi_threaded() {
 
 /// Und die Gegenprobe zur zweiten Hälfte der Annahme: Beim Aufbau des
 /// `AppState` läuft **keine** Runtime, `Handle::current()` wäre dort ein
-/// Panic. Genau deshalb holt `build_app_state` den Griff innerhalb eines
+/// Panic. Genau deshalb holt `open_and_assemble` den Griff innerhalb eines
 /// `block_on` und reicht ihn dem Store hinein, statt ihn dort zu suchen.
 #[test]
 fn test_spec_0101_app_state_is_built_outside_the_runtime() {
     assert!(
         tokio::runtime::Handle::try_current().is_err(),
-        "ein Test läuft wie `build_app_state` außerhalb der Runtime — \
+        "ein Test läuft wie `run` vor dem `block_on` außerhalb der Runtime — \
          wäre hier eine Runtime aktiv, prüfte der Test nichts"
     );
 }

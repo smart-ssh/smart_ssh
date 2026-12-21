@@ -1,14 +1,15 @@
-//! Auflösung des konfigurierten KI-Zweitmeinungs-Providers für die
-//! Daten-Risiko-Achse (Spec 0026, Abschnitt 3) — bewusst nur diese eine
-//! Achse, s. Spec-Begründung ("semantisches Einordnen ... passt besser zu
+//! Die Sicherheitsschalter der Risiko-Einstufung: „Bei rotem Risiko immer
+//! nachfragen“ (Spec 0092) und die Auflösung des konfigurierten
+//! KI-Zweitmeinungs-Providers für die Daten-Risiko-Achse (Spec 0026,
+//! Abschnitt 3) — bewusst nur diese eine Achse, s. Spec-Begründung ("semantisches Einordnen ... passt besser zu
 //! einer KI-Einschätzung als Server-Schaden, der sich gut musterbasiert
 //! erfassen lässt").
 //!
 //! Spec 0084, §4 (Schnitt): Der eigentliche Abruf (`fetch_second_opinion`/
 //! `fetch_injection_check`, Prompts, Parser) liegt in `app_logic::second_opinion`
 //! (Tauri-frei, zieht nach `app-logic`) — dieses Modul liest nur die
-//! Einstellungen (verschlüsselte Datenbank, `crate::security_settings`) und baut daraus den konfigurierten
-//! `AiProvider`, den `commands::connect` einmalig bei `connect()` auflöst
+//! Einstellungen (verschlüsselte Datenbank, `crate::security_settings`) und
+//! baut daraus den konfigurierten `AiProvider`, den `commands::connect` einmalig bei `connect()` auflöst
 //! und als Wert im `Session` ablegt (s. `Session::risk_second_opinion_
 //! provider`-Doc-Kommentar). `orchestration` (`action_exec`) bekommt diesen
 //! Provider als Parameter und ruft `second_opinion::fetch_*` selbst auf —
@@ -37,7 +38,7 @@ const RED_RISK_ALWAYS_CONFIRM_KEY: &str = "redRiskAlwaysConfirm";
 /// **Fail-safe in Richtung „an"**, anders als bei der Zweitmeinung direkt
 /// darunter: Dort ist „im Zweifel aus" die sichere Richtung (keine
 /// halbkonfigurierte KI-Anfrage), hier ist es „im Zweifel an" (im Zweifel
-/// eine Rückfrage zu viel statt eines unbestätigten roten Kommandos). Ein
+/// eine Rückfrage zu viel statt eines unbestätigten roten Kommandos). Eine
 /// nicht lesbare Datenbank, ein fehlender Schlüssel und ein nicht-boolescher
 /// Wert führen deshalb alle auf `true`.
 pub(crate) fn red_risk_always_confirm<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
@@ -184,8 +185,7 @@ pub async fn set_risk_second_opinion_settings(
 /// "ausgeschaltet" und "eingeschaltet, aber nicht einrichtbar" sind getrennt,
 /// damit Letzteres dem Nutzer gemeldet werden kann statt still zu enden.
 pub enum SecondOpinionSetup {
-    /// Zweitmeinung in den Einstellungen aus (oder nie gesetzt): bleibt still
-    /// wie bisher.
+    /// Zweitmeinung in den Einstellungen aus (oder nie gesetzt): bleibt still.
     Disabled,
     /// Eingeschaltet und aufgelöst.
     Ready(
@@ -206,7 +206,7 @@ type ResolvedProvider = Option<(
 )>;
 
 impl SecondOpinionSetup {
-    /// Zerlegt in den bisherigen Provider/Budget-Paarwert und das Flag
+    /// Zerlegt in den aufgelösten Provider (mit Budget und Nutzungsquelle) und das Flag
     /// "eingeschaltet, aber nicht einrichtbar".
     pub fn into_parts(self) -> (ResolvedProvider, bool) {
         match self {
