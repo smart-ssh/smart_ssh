@@ -67,10 +67,10 @@ impl ModelRunner {
     }
 }
 
-type EngineSlot = Arc<Mutex<Option<Arc<ModelRunner>>>>;
+type RunnerSlot = Arc<Mutex<Option<Arc<ModelRunner>>>>;
 
-fn engine_from(
-    slot: &EngineSlot,
+fn runner_from(
+    slot: &RunnerSlot,
     transcriber: &Arc<dyn Transcriber>,
     model: &Path,
 ) -> Result<Arc<ModelRunner>, TranscribeError> {
@@ -158,7 +158,7 @@ struct Active {
     started: Instant,
     timer: JoinHandle<()>,
     live: JoinHandle<()>,
-    engine: EngineSlot,
+    engine: RunnerSlot,
 }
 
 enum State {
@@ -237,8 +237,8 @@ impl Recorder {
     }
 
     /// Opens the device and starts capturing. `model` is the directory of the
-    /// verified model, or `None` when no model is ready: then the device stays closed.
-    /// `language` is `None` for auto-detection.
+    /// verified model, or `None` when no model is ready: then the device
+    /// stays closed. `language` is `None` for auto-detection.
     pub fn start(
         &self,
         model: Option<PathBuf>,
@@ -285,7 +285,7 @@ impl Recorder {
             tokio::time::sleep(max).await;
             this.auto_stop(id).await;
         });
-        let engine: EngineSlot = Arc::new(Mutex::new(None));
+        let engine: RunnerSlot = Arc::new(Mutex::new(None));
         let this = self.clone();
         let (live_model, live_language, live_engine) =
             (model.clone(), language.clone(), Arc::clone(&engine));
@@ -452,7 +452,7 @@ impl Recorder {
     /// provisional text. At most one pass is in flight: the next one starts
     /// after the previous finished. Audio older than the window is
     /// recognised once in chunks and kept as fixed text.
-    async fn live_loop(&self, id: u64, model: PathBuf, language: Option<String>, slot: EngineSlot) {
+    async fn live_loop(&self, id: u64, model: PathBuf, language: Option<String>, slot: RunnerSlot) {
         let inner = &self.0;
         let window = (inner.live.window.as_secs_f64() * TARGET_RATE as f64) as usize;
         let chunk = window / 5 * 4;
@@ -479,7 +479,7 @@ impl Recorder {
             let res = tokio::task::spawn_blocking(move || {
                 let mut fixed = f_in;
                 let mut offset = o_in;
-                let engine = match engine_from(&sl, &transcriber, &m) {
+                let engine = match runner_from(&sl, &transcriber, &m) {
                     Ok(e) => e,
                     Err(_) => return Err((fixed, offset)),
                 };
@@ -551,7 +551,7 @@ impl Recorder {
             if samples.len() < (TARGET_RATE / 10) as usize {
                 return (secs, Ok(String::new()));
             }
-            let text = engine_from(&engine, &transcriber, &model)
+            let text = runner_from(&engine, &transcriber, &model)
                 .and_then(|e| e.run(&samples, language.as_deref()))
                 .map_err(|_| RecordError::TranscriptionFailed);
             (secs, text)
