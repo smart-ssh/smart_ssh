@@ -57,19 +57,21 @@ Regeln dafür:
   unverändert (auch Zeichen aus dem privaten Unicode-Bereich, etwa
   Icon-Fonts), Zeilenumbrüche bleiben erhalten. Das gilt auch für die
   Live-Ausgabe.
-- **Unsichtbare Unicode-Formatzeichen verstecken kein Geheimnis.** Ein
-  Zeichen der Kategorie „Format“ (Soft-Hyphen U+00AD, U+180E, Zero-Width-
-  Zeichen und Richtungsmarken U+200B–U+200F, Bidi-Steuerzeichen
-  U+202A–U+202E und U+2066–U+2069, U+2060–U+2064, BOM U+FEFF) innerhalb eines
-  Geheimnisses oder zwischen Schlüssel und Wert (aus Webseiten, PDFs oder
-  Wikis kopierter Text) verhindert die Maskierung nicht. Wie bei den
-  Escape-Sequenzen gilt die Vereinigung der Muster auf dem Text und auf dem
-  Text ohne diese Zeichen; der Platzhalter deckt die ganze ursprüngliche
-  Spanne samt der Zeichen darin ab. Das gilt für jeden Weg des Redactors
+- **Unsichtbare Unicode-Formatzeichen verstecken kein Geheimnis.** Jedes
+  Zeichen der Unicode-Kategorie „Format“ (Cf; u. a. Soft-Hyphen U+00AD,
+  U+061C, U+180E, Zero-Width-Zeichen und Richtungsmarken U+200B–U+200F,
+  Bidi-Steuerzeichen U+202A–U+202E und U+2066–U+2069, U+2060–U+2064, BOM
+  U+FEFF, Tag-Zeichen) innerhalb eines Geheimnisses oder zwischen Schlüssel
+  und Wert (aus Webseiten, PDFs oder Wikis kopierter Text) verhindert die
+  Maskierung nicht. Wie bei den Escape-Sequenzen gilt die Vereinigung der
+  Muster auf dem Text und auf dem Text ohne diese Zeichen; der Platzhalter
+  deckt die ganze ursprüngliche Spanne samt der Zeichen darin ab, und der
+  Rest eines Tokens hinter dem Platzhalter wird auch dann mitmaskiert, wenn
+  ein solches Zeichen darin steht. Das gilt für jeden Weg des Redactors
   (Befehlsausgabe, Chat, Aktivitäts- und Bestätigungstexte, Live-Ausgabe)
-  und für Sitzungs-Geheimnisse. Außerhalb einer maskierten Spanne bleiben die
-  Zeichen erhalten; Text ohne Geheimnis bleibt unverändert (z. B. arabischer
-  Text mit Bidi-Marken).
+  und für Sitzungs-Geheimnisse. Zeichen innerhalb oder unmittelbar neben einer
+  maskierten Spanne entfallen; außerhalb bleiben sie erhalten. Text ohne
+  Geheimnis bleibt unverändert (z. B. arabischer Text mit Bidi-Marken).
 - **Nie weniger maskiert als ohne Escape-Behandlung.** Enthält die Ausgabe
   eine Escape-Einleitung, gilt die Vereinigung zweier Sichten: die Muster auf
   dem Rohtext (wie ohne Escape-Behandlung) und auf dem bereinigten Text. Was

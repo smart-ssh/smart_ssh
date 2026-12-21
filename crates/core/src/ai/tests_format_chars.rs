@@ -10,7 +10,10 @@ const FORMAT: [char; 7] = [
 ];
 
 fn redact(text: &str) -> String {
-    DefaultOutputRedactor::new().redact_text(text)
+    static REDACTOR: std::sync::OnceLock<DefaultOutputRedactor> = std::sync::OnceLock::new();
+    REDACTOR
+        .get_or_init(DefaultOutputRedactor::new)
+        .redact_text(text)
 }
 
 #[test]
@@ -101,4 +104,143 @@ fn test_live_redactor_masks_a_split_secret_arriving_in_two_chunks() {
         "{shown}"
     );
     assert!(shown.contains("[REDACTED]"), "{shown}");
+}
+
+fn without_format_chars(text: &str) -> String {
+    text.chars()
+        .filter(|c| !super::terminal_escapes::is_format_char(*c))
+        .collect()
+}
+
+/// Inserts `marks` (position as a fraction of the text, character) into
+/// `text` at char boundaries.
+fn with_marks(text: &str, marks: &[(usize, char)]) -> String {
+    let mut out: Vec<char> = text.chars().collect();
+    for (at, c) in marks {
+        out.insert(at % (out.len() + 1), *c);
+    }
+    out.into_iter().collect()
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(200))]
+
+    /// A secret stays masked wherever format characters are put in the text,
+    /// also around and at the end of it (issue #1956).
+    #[test]
+    fn format_characters_at_random_positions_never_unmask(
+        template in 0usize..4,
+        marks in proptest::collection::vec(
+            (0usize..80, proptest::sample::select(
+                vec!['\u{200B}', '\u{AD}', '\u{202E}', '\u{FEFF}', '\u{61C}', '\u{2066}', '\u{E0041}'])),
+            1..4),
+    ) {
+        let (text, secret) = [
+            ("key AKIAABCDEFGHIJKLMNOP end", "EFGHIJKLMNOP"),
+            ("password=hunter2value rest", "hunter2value"),
+            ("Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789 ok", "abcdefghijklmnopqrstuvwxyz0123456789"),
+            ("x ghp_abcdefghijklmnopqrstuvwxyz0123456789ABCD tail", "abcdefghijklmnopqrstuvwxyz0123456789ABCD"),
+        ][template];
+        let input = with_marks(text, &marks);
+        let shown = without_format_chars(&redact(&input));
+        proptest::prop_assert!(!shown.contains(secret), "{input:?} -> {shown:?}");
+        proptest::prop_assert!(shown.contains("[REDACTED]"), "{input:?} -> {shown:?}");
+    }
+}
+
+#[test]
+fn test_format_character_next_to_a_placeholder_does_not_leave_a_tail() {
+    // Behind the secret: the rest of the token must not stay readable.
+    for c in FORMAT {
+        let out = redact(&format!("key AKIAABCDEFGHIJKLMNOP{c}tailtailtail end"));
+        assert!(!out.contains("tailtail"), "{c:?}: {out}");
+        let out = redact(&format!("key AKIAABCDEFGHIJKLMNOPab{c}cdtailtail end"));
+        assert!(
+            !out.contains("tailtail") && !out.contains("cd"),
+            "{c:?}: {out}"
+        );
+        // A rule's own placeholder (rule-written text) as well.
+        let out = redact(&format!("password=hunter2value{c}"));
+        assert_eq!(out, redact("password=hunter2value"), "{c:?}");
+    }
+}
+
+#[test]
+fn test_every_format_category_character_is_covered() {
+    // U+061C (Arabic letter mark), U+06DD, U+110BD, tag characters.
+    for c in [
+        '\u{61C}',
+        '\u{6DD}',
+        '\u{600}',
+        '\u{110BD}',
+        '\u{E0041}',
+        '\u{206F}',
+    ] {
+        let out = redact(&format!("key AKIAABCD{c}EFGHIJKLMNOP"));
+        assert!(!out.contains("EFGHIJKLMNOP"), "{c:?}: {out}");
+    }
+    // The regex class used to absorb token tails is the same set.
+    let class =
+        regex::Regex::new(&format!("^[{}]$", super::terminal_escapes::FORMAT_CLASS)).unwrap();
+    for cp in 0..=0x10FFFFu32 {
+        if let Some(c) = char::from_u32(cp) {
+            assert_eq!(
+                class.is_match(c.encode_utf8(&mut [0; 4])),
+                super::terminal_escapes::is_format_char(c),
+                "{cp:X}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_format_character_beside_a_masked_run_is_dropped_not_moved() {
+    // The stripped view finds the secret; the characters touching its ends
+    // do not reappear around the placeholder.
+    let out = redact("key \u{200B}AKIAABCD\u{200B}EFGHIJKLMNOP\u{200B} end");
+    assert!(!out.contains('\u{200B}'), "{out:?}");
+    assert!(
+        out.contains("[REDACTED]") && out.ends_with(" end"),
+        "{out:?}"
+    );
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(150))]
+
+    /// Whatever the plain redactor masks in a generated document stays masked
+    /// when format characters are put at random places (issue #1956).
+    #[test]
+    fn documents_with_random_format_characters_mask_what_they_did_before(
+        (text, secrets) in super::redactor_generators::document(),
+        marks in proptest::collection::vec(
+            (0usize..2000, proptest::sample::select(vec!['\u{200B}', '\u{AD}', '\u{202E}', '\u{FEFF}'])),
+            1..6),
+    ) {
+        let plain = redact(&text);
+        let marked = without_format_chars(&redact(&with_marks(&text, &marks)));
+        for secret in &secrets {
+            if !plain.contains(secret.as_str()) {
+                proptest::prop_assert!(
+                    !marked.contains(secret.as_str()),
+                    "{secret:?} shown\ninput: {text:?} {marks:?}\noutput: {marked:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A byte that a rule copies back in the stripped view (`${head}`) is masked
+/// when a raw-view rule replaced it: `\btok\d+` matches behind the format
+/// character in the raw text, not in the stripped one.
+#[test]
+fn test_copied_byte_that_a_raw_view_rule_replaced_is_masked() {
+    let raw_rule = regex::Regex::new(r"\btok\d+").unwrap();
+    let head_rule = regex::Regex::new(r"(?P<head>tok)\d+").unwrap();
+    let rules = [(&raw_rule, "[REDACTED]"), (&head_rule, "${head}[REDACTED]")];
+    let none = |_: &str| Vec::new();
+    let out =
+        super::terminal_escapes::redact_escaped("A\u{200B}tok99", &rules, &none, "[REDACTED]");
+    assert!(!out.contains("tok"), "{out:?}");
+    assert!(out.contains("[REDACTED]"), "{out:?}");
 }

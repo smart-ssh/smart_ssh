@@ -260,7 +260,8 @@ The redactor recognises a **finite list of known secret formats**:
   ([Spec 0078](docs/specs/0078-redactor-at-in-url-password.md),
   [ADR 0069](docs/adr/0069-redactor-at-in-url-credentials-decisions.md));
 - the same formats when terminal escape sequences or invisible Unicode format
-  characters (zero-width characters, soft hyphen, bidi marks, BOM) sit inside
+  characters (every Unicode `Cf` character: zero-width characters, soft hyphen,
+  bidi marks, BOM, tag characters) sit inside
   the value or between a key and its value: the redactor masks the union of
   the patterns on the text and on a copy without them, and a placeholder
   covers the whole original span ([Spec 0068](docs/specs/0068-security-hardening-prelaunch.md));

@@ -42,8 +42,50 @@ pub struct SwappableRedactor {
     inner: std::sync::RwLock<Arc<dyn OutputRedactor>>,
     /// Issue #464: literal secret values inserted by an outgoing transform.
     /// They survive a reconnect (the swap only replaces `inner`) and are
-    /// masked before the pattern-based redactor runs.
+    /// masked before the pattern-based redactor runs. Stored without Unicode
+    /// format characters, which the match skips in the text as well
+    /// (issue #1956).
     literal_secrets: std::sync::RwLock<Vec<Vec<u8>>>,
+}
+
+/// `value` without its Unicode format characters (invisible; issue #1956).
+fn without_format_chars(value: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(value.len());
+    let mut i = 0;
+    while i < value.len() {
+        let skip = ssh_manager_core::ai::format_char_len(&value[i..]);
+        if skip == 0 {
+            out.push(value[i]);
+            i += 1;
+        } else {
+            i += skip;
+        }
+    }
+    out
+}
+
+/// Length of the prefix of `text` that spells `secret` (stored without format
+/// characters), if there is one: format characters between its bytes are part
+/// of the match, so one inside a secret does not hide it (issue #1956). None
+/// of them is taken in front of the first or behind the last byte.
+fn match_len(text: &[u8], secret: &[u8]) -> Option<usize> {
+    let mut at = 0;
+    for (n, byte) in secret.iter().enumerate() {
+        if n > 0 {
+            loop {
+                let skip = ssh_manager_core::ai::format_char_len(text.get(at..)?);
+                if skip == 0 {
+                    break;
+                }
+                at += skip;
+            }
+        }
+        if text.get(at) != Some(byte) {
+            return None;
+        }
+        at += 1;
+    }
+    Some(at)
 }
 
 impl SwappableRedactor {
@@ -79,9 +121,9 @@ impl SwappableRedactor {
         // the old or the new set, never an empty one (no fail-open window).
         let mut fresh: Vec<Vec<u8>> = Vec::new();
         for secret in secrets {
-            let value = secret.expose_secret().as_bytes();
-            if !value.is_empty() && !fresh.iter().any(|k| k == value) {
-                fresh.push(value.to_vec());
+            let value = without_format_chars(secret.expose_secret().as_bytes());
+            if !value.is_empty() && !fresh.contains(&value) {
+                fresh.push(value);
             }
         }
         // Longest first, so a secret that contains another is masked whole.
@@ -100,9 +142,9 @@ impl SwappableRedactor {
         use secrecy::ExposeSecret;
         let mut known = write_tolerating_poison(&self.literal_secrets);
         for secret in secrets {
-            let value = secret.expose_secret().as_bytes();
-            if !value.is_empty() && !known.iter().any(|k| k == value) {
-                known.push(value.to_vec());
+            let value = without_format_chars(secret.expose_secret().as_bytes());
+            if !value.is_empty() && !known.contains(&value) {
+                known.push(value);
             }
         }
         // Longest first, so a secret that contains another is masked whole.
@@ -118,9 +160,9 @@ impl SwappableRedactor {
             let mut next = Vec::with_capacity(out.len());
             let mut i = 0;
             while i < out.len() {
-                if out[i..].starts_with(secret) {
+                if let Some(len) = match_len(&out[i..], secret) {
                     next.extend_from_slice(placeholder);
-                    i += secret.len();
+                    i += len;
                 } else {
                     next.push(out[i]);
                     i += 1;
@@ -155,5 +197,61 @@ impl OutputRedactor for SwappableRedactor {
 impl AsRef<dyn OutputRedactor> for SwappableRedactor {
     fn as_ref(&self) -> &(dyn OutputRedactor + 'static) {
         self
+    }
+}
+
+#[cfg(test)]
+mod format_char_tests {
+    use super::*;
+    use secrecy::SecretString;
+    use ssh_manager_core::ai::DefaultOutputRedactor;
+
+    fn swappable(secret: &str) -> SwappableRedactor {
+        let r = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()));
+        r.add_secret_values(&[SecretString::from(secret.to_string())]);
+        r
+    }
+
+    /// Issue #1956: a format character inside a session secret does not hide
+    /// it, in the output and in plain text; neighbours stay readable.
+    #[test]
+    fn test_session_secret_split_by_format_characters_is_masked() {
+        let r = swappable("zq-session-secret-42");
+        for c in ['\u{200B}', '\u{AD}', '\u{202E}', '\u{FEFF}', '\u{61C}'] {
+            let text = format!("a=zq-{c}session-secret{c}-42 b=keep");
+            assert_eq!(r.redact_text(&text), "a=[REDACTED] b=keep", "{c:?}");
+            let out = ssh_manager_core::ssh::CommandOutput {
+                stdout: text.clone().into_bytes(),
+                stderr: text.into_bytes(),
+                exit_code: Some(0),
+                truncated: false,
+            };
+            let red = r.redact(&out);
+            assert_eq!(red.stdout, b"a=[REDACTED] b=keep", "{c:?}");
+            assert_eq!(red.stderr, b"a=[REDACTED] b=keep", "{c:?}");
+        }
+    }
+
+    #[test]
+    fn test_session_secret_with_format_characters_matches_plain_text() {
+        let r = swappable("zq-\u{200B}session-secret");
+        assert_eq!(r.redact_text("a=zq-session-secret b"), "a=[REDACTED] b");
+        assert_eq!(
+            r.redact_text("a=zq-session-secre b"),
+            "a=zq-session-secre b"
+        );
+    }
+
+    #[test]
+    fn test_format_characters_next_to_a_session_secret_are_dropped() {
+        let r = swappable("zq-session-secret-42");
+        assert_eq!(
+            r.redact_text("\u{200B}zq-session-secret-42\u{200B}"),
+            "[REDACTED]"
+        );
+        assert_eq!(
+            r.redact_text("a\u{200B}b zq-session-secret-42"),
+            "a\u{200B}b [REDACTED]"
+        );
     }
 }

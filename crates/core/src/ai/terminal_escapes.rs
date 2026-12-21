@@ -16,8 +16,8 @@
 //!
 //! Unicode format characters ([`is_format_char`], issue #1956) take the same
 //! route: they are removed from the stripped view without a trace, but unlike
-//! an escape sequence they are written back to the output wherever nothing
-//! around them is masked.
+//! an escape sequence they are written back to the output between two bytes
+//! that stay. Inside a masked span and next to a placeholder they are dropped.
 
 /// Decodes `data` as UTF-8 (invalid bytes become U+FFFD, as before) and
 /// removes terminal escape sequences and format characters. Text without an
@@ -57,22 +57,52 @@ pub(crate) fn has_introducer(text: &str) -> bool {
     text.contains(['\u{1B}', '\u{9B}'])
 }
 
-/// Invisible Unicode format characters (issue #1956): soft hyphen, Mongolian
-/// vowel separator, zero-width space/joiners and direction marks, bidi
-/// embeddings/overrides/isolates, word joiner and invisible operators, BOM.
-/// They are removed from the view that the patterns also run on, so they
-/// cannot cut a secret apart; outside a masked span they stay in the output.
+/// Every character of the Unicode general category Format (`Cf`, Unicode
+/// 16; issue #1956): soft hyphen, Arabic number signs and letter mark,
+/// Mongolian vowel separator, zero-width and direction marks, bidi controls,
+/// word joiner and invisible operators, BOM, interlinear annotation marks,
+/// shorthand and musical format controls, tag characters. They are removed
+/// from the view that the patterns also run on, so they cannot cut a secret
+/// apart; outside a masked span they stay in the output.
 pub(crate) fn is_format_char(c: char) -> bool {
     matches!(
         c,
         '\u{AD}'
+            | '\u{600}'..='\u{605}'
+            | '\u{61C}'
+            | '\u{6DD}'
+            | '\u{70F}'
+            | '\u{890}'..='\u{891}'
+            | '\u{8E2}'
             | '\u{180E}'
             | '\u{200B}'..='\u{200F}'
             | '\u{202A}'..='\u{202E}'
             | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{2069}'
+            | '\u{2066}'..='\u{206F}'
             | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{110BD}'
+            | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0001}'
+            | '\u{E0020}'..='\u{E007F}'
     )
+}
+
+/// [`is_format_char`] as the inside of a regex character class.
+pub(crate) const FORMAT_CLASS: &str = r"\x{AD}\x{600}-\x{605}\x{61C}\x{6DD}\x{70F}\x{890}-\x{891}\x{8E2}\x{180E}\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{206F}\x{FEFF}\x{FFF9}-\x{FFFB}\x{110BD}\x{110CD}\x{13430}-\x{1343F}\x{1BCA0}-\x{1BCA3}\x{1D173}-\x{1D17A}\x{E0001}\x{E0020}-\x{E007F}";
+
+/// Byte length of the format character at the start of `bytes`, 0 if the
+/// bytes do not start with one. Literal secret matching outside the redactor
+/// skips these characters as well.
+pub fn format_char_len(bytes: &[u8]) -> usize {
+    (2..=4.min(bytes.len()))
+        .find_map(|n| std::str::from_utf8(&bytes[..n]).ok())
+        .and_then(|s| s.chars().next())
+        .filter(|c| is_format_char(*c))
+        .map_or(0, char::len_utf8)
 }
 
 /// True if `text` needs the stripped view as well: an escape introducer or a
@@ -81,9 +111,6 @@ pub(crate) fn needs_strip(text: &str) -> bool {
     has_introducer(text) || text.chars().any(is_format_char)
 }
 
-/// Key of [`Stripped::lead`] for the format characters at the end of the text.
-const TRAILING: usize = usize::MAX;
-
 use super::redactor_key_names::{Span, SpanFinder};
 
 /// Redaction rules: pattern and replacement (as for `Regex::replace_all`).
@@ -91,8 +118,8 @@ pub(crate) type Rules<'a> = [(&'a regex::Regex, &'a str)];
 
 /// Decodes `data` and applies the rules in order, then masks the ranges that
 /// `extra` finds on the original text as well (the union of both). Without
-/// an escape introducer or format character and without such a range that is exactly the plain
-/// patterns, byte for byte; otherwise see [`redact_escaped`].
+/// an escape introducer or format character and without such a range that is
+/// exactly the plain patterns, byte for byte; otherwise see [`redact_escaped`].
 pub(crate) fn redact_decoded<'a>(
     data: &[u8],
     rules: impl Iterator<Item = (&'a regex::Regex, &'a str)>,
@@ -116,7 +143,7 @@ pub(crate) fn redact_decoded<'a>(
     let pass = track(&text, &rules);
     let kept = pass.kept(text.len());
     let masked = byte_mask(text.len(), &spans, |guard| kept[guard]);
-    union_text(&pass, &masked, &masked, None, placeholder)
+    union_text(&pass, &masked, &masked, &[], placeholder)
 }
 
 /// One flag per byte: covered by one of `spans` (a guarded span only if
@@ -136,38 +163,58 @@ fn byte_mask(len: usize, spans: &[Span], readable: impl Fn(usize) -> bool) -> Ve
 /// group (`${head}[REDACTED]`, the head stays readable) is masked only where
 /// `masked_copied` is set (what the second pass finds); everything else also
 /// where `masked` is set. A run of masked bytes becomes one placeholder, none
-/// next to a placeholder that a rule wrote. Format characters (`lead`, keyed
-/// by the input byte they precede) are written back in front of every byte
-/// that stays; those inside a masked run vanish with it.
+/// next to a placeholder that a rule wrote.
+///
+/// `format_chars` (sorted; the input byte each one precedes, and the
+/// character) are written back in front of a byte that stays, but only if the
+/// byte before it stays too: next to a placeholder, inside a masked run or in
+/// front of an input byte that a rule removed, a format character vanishes.
+/// One at the end of the text (`before` is `masked.len()`) follows the last
+/// byte if that stays.
 fn union_text(
     pass: &Tracked,
     masked_copied: &[bool],
     masked: &[bool],
-    lead: Option<&std::collections::HashMap<usize, String>>,
+    format_chars: &[(usize, char)],
     placeholder: &str,
 ) -> String {
     let mut out = String::with_capacity(pass.text.len());
     let mut in_run = false;
+    let mut prev_gone = false;
+    let mut next_fmt = 0;
     for (b, c) in pass.text.char_indices() {
+        if pass.replaced[b] {
+            out.push(c);
+            in_run = false;
+            prev_gone = true;
+            continue;
+        }
         let o = pass.own[b];
-        if !pass.replaced[b] && (masked_copied[o] || (!pass.copied[b] && masked[o])) {
+        // Entries in front of an input byte that is gone or masked.
+        while format_chars.get(next_fmt).is_some_and(|f| f.0 < o) {
+            next_fmt += 1;
+        }
+        if masked_copied[o] || (!pass.copied[b] && masked[o]) {
             if !in_run && !out.ends_with(placeholder) {
                 out.push_str(placeholder);
             }
             in_run = true;
+            prev_gone = true;
         } else {
-            if let (Some(lead), false) = (lead, pass.replaced[b]) {
-                if let Some(f) = lead.get(&o) {
-                    out.push_str(f);
+            while let Some(&(_, f)) = format_chars.get(next_fmt).filter(|f| f.0 == o) {
+                if !prev_gone {
+                    out.push(f);
                 }
+                next_fmt += 1;
             }
             out.push(c);
             in_run = false;
+            prev_gone = false;
         }
     }
-    if let (Some(lead), false) = (lead, in_run) {
-        if let Some(f) = lead.get(&TRAILING) {
-            out.push_str(f);
+    if !prev_gone {
+        for &(_, f) in format_chars.iter().filter(|f| f.0 >= masked.len()) {
+            out.push(f);
         }
     }
     out
@@ -338,7 +385,8 @@ fn track(input: &str, rules: &Rules<'_>) -> Tracked {
 /// as well, so a range it finds is masked whichever view shows it. Matches of (a) are mapped onto the stripped
 /// text by offsets; a match that touches part of a removed sequence masks
 /// the whole stripped span it touches. The output carries no escape
-/// sequence; format characters stay outside masked spans.
+/// sequence, and no format character inside or next to a masked span; those
+/// elsewhere are written back.
 pub(crate) fn redact_escaped(
     raw: &str,
     rules: &Rules<'_>,
@@ -363,6 +411,14 @@ pub(crate) fn redact_escaped(
     let rule_ranges = merge_ranges(rule_spans.iter().chain(&extra_spans));
     let extra_ranges = merge_ranges(extra_spans.iter());
 
+    // Prefix counts of the raw bytes that the raw-view rules removed: a byte
+    // copied back in the stripped pass whose raw bytes include one of them
+    // is masked too, so the raw view never shows less than before.
+    let mut raw_gone = vec![0usize; raw.len() + 1];
+    for (i, kept) in raw_kept.iter().enumerate() {
+        raw_gone[i + 1] = raw_gone[i] + usize::from(!kept);
+    }
+
     let stripped = strip_tracked(raw);
     let pass = track(&stripped.text, rules);
     let kept = pass.kept(stripped.text.len());
@@ -371,20 +427,21 @@ pub(crate) fn redact_escaped(
         .raw
         .iter()
         .zip(&own)
-        .map(|(r, own)| *own || touches(&extra_ranges, *r))
+        .map(|(r, own)| *own || touches(&extra_ranges, *r) || raw_gone[r.1] > raw_gone[r.0])
         .collect();
     let masked: Vec<bool> = stripped
         .raw
         .iter()
         .map(|r| touches(&rule_ranges, *r))
         .collect();
-    union_text(
-        &pass,
-        &masked_copied,
-        &masked,
-        Some(&stripped.lead),
-        placeholder,
-    )
+    // A format character inside a range that a raw-view rule masked goes too.
+    let format_chars: Vec<(usize, char)> = stripped
+        .format_chars
+        .iter()
+        .filter(|f| !touches(&rule_ranges, f.raw))
+        .map(|f| (f.before, f.c))
+        .collect();
+    union_text(&pass, &masked_copied, &masked, &format_chars, placeholder)
 }
 
 /// The union of byte ranges, sorted and without overlaps.
@@ -411,22 +468,17 @@ fn touches(ranges: &[(usize, usize)], (lo, hi): (usize, usize)) -> bool {
 struct Stripped {
     text: String,
     raw: Vec<(usize, usize)>,
-    /// Format characters removed in front of the output byte at the key
-    /// ([`TRAILING`]: at the end of the text), so the output can keep them
-    /// where nothing is masked.
-    lead: std::collections::HashMap<usize, String>,
-    /// Format characters seen since the last output byte.
-    pending: String,
+    /// The format characters removed, in text order.
+    format_chars: Vec<FormatChar>,
 }
 
-impl Stripped {
-    /// Called before output is written: the format characters seen so far
-    /// precede it.
-    fn attach(&mut self, key: usize) {
-        if !self.pending.is_empty() {
-            self.lead.insert(key, std::mem::take(&mut self.pending));
-        }
-    }
+/// A format character removed from the stripped view.
+struct FormatChar {
+    /// Byte of the stripped text it precedes (its length: at the end).
+    before: usize,
+    /// Its byte range in the raw text.
+    raw: (usize, usize),
+    c: char,
 }
 
 type Cs = [(usize, char)];
@@ -437,12 +489,10 @@ fn strip_tracked(text: &str) -> Stripped {
     let mut out = Stripped {
         text: String::with_capacity(text.len()),
         raw: Vec::with_capacity(text.len()),
-        lead: std::collections::HashMap::new(),
-        pending: String::new(),
+        format_chars: Vec::new(),
     };
     // A removed sequence becomes one space carrying its whole raw range.
     let sep = |out: &mut Stripped, start: usize, end: usize| {
-        out.attach(out.text.len());
         out.text.push(' ');
         out.raw.push((start, end));
     };
@@ -494,16 +544,18 @@ fn strip_tracked(text: &str) -> Stripped {
                 // which may be the first character of a secret.
                 _ => sep(&mut out, start, end_of(i)),
             },
-            c if is_format_char(c) => out.pending.push(c),
+            c if is_format_char(c) => out.format_chars.push(FormatChar {
+                before: out.text.len(),
+                raw: (start, end_of(i)),
+                c,
+            }),
             _ => {
-                out.attach(out.text.len());
                 out.text.push(c);
                 let end = end_of(i);
                 out.raw.extend((start..end).map(|b| (b, b + 1)));
             }
         }
     }
-    out.attach(TRAILING);
     out
 }
 
