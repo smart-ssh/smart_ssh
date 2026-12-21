@@ -790,7 +790,7 @@ Risks we know about and accept, with the reason.
   too. On Linux, `.js`, `.py` and `.sh` stay ordinary text on purpose.
   A server-supplied file name with a control character is refused on every
   system. A name that is no program type is also judged by the first bytes
-  of the copy (ELF, PE, Mach-O, Debian and RPM packages, Windows shortcuts,
+  of the copy (ELF, PE, Mach-O and Java class files, Debian and RPM packages, Windows shortcuts,
   desktop entries and internet shortcuts); only the signatures listed are
   recognised, so a program format outside them still opens with the default
   application, and a read error refuses the open.

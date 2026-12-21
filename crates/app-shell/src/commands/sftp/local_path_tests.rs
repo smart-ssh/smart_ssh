@@ -1082,6 +1082,10 @@ async fn open_edit_copy_judges_names_without_a_program_extension_by_content() {
     ] {
         assert!(open(&write(name, bytes), none.clone()).is_ok(), "{name}");
     }
+    // A copy whose content cannot be read is refused, not opened.
+    let unreadable = dir.join("unreadable");
+    std::fs::create_dir_all(&unreadable).unwrap();
+    assert!(open(&unreadable, none.clone()).is_err());
     // A program the user set for the (unknown) type still opens the file.
     let editor_dir = tempfile::tempdir().unwrap();
     let editor = fake_editor_program(editor_dir.path());

@@ -447,8 +447,8 @@ Wie „Edit with…“ in Transfer-Clients:
    abgelehnt, für „Lokal öffnen“ wie für Downloads, mit einer eigenen
    Meldung, die den Grund nennt. Bei einem Namen, der kein Programmtyp ist
    (auch ohne Endung oder mit einer unbekannten), liest die App zusätzlich
-   die ersten Bytes der Kopie: Ist der Inhalt ein Programm (ELF, Windows-
-   oder Mach-O-Programm), ein Paket (Debian, RPM), eine Verknüpfung oder ein
+   die ersten Bytes der Kopie: Ist der Inhalt ein Programm (ELF, Windows-,
+   Mach-O- oder Java-Klassendatei), ein Paket (Debian, RPM), eine Verknüpfung oder ein
    Desktop-Eintrag, gilt die Datei als Programmtyp, mit derselben Meldung und
    derselben Regel für ein festgelegtes Programm. Lässt sich der Inhalt nicht
    zuordnen (auch eine leere Datei, `README`, `Makefile`), öffnet die Datei
