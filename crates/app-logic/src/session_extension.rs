@@ -542,16 +542,12 @@ pub async fn rebuild_redactors_for_sessions(
             sudo.clone().or_else(|| session_sudo.clone())
         };
         // With the row gone, the stored value (if any) and the session's
-        // current password may differ: mask both.
+        // current password may differ, and one may contain the other: both
+        // go into the literal set (longest first), so the longer one is
+        // masked whole instead of being split by the shorter one's match.
         if keep_session_sudo {
-            if let Some(current) = session_sudo {
-                if sudo_now
-                    .as_ref()
-                    .is_none_or(|s| s.expose_secret() != current.expose_secret())
-                {
-                    secrets.push(current);
-                }
-            }
+            secrets.extend(sudo.clone());
+            secrets.extend(session_sudo);
         }
         let (redactor, compiled) = redactor_with_secrets_checked(sudo_now.as_ref(), &secrets);
         apply_rebuilt_redactor(

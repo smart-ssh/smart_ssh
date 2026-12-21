@@ -1176,6 +1176,31 @@ mod lookup_failures {
         assert!(!out.contains("session-sudo-2105"), "{out}");
     }
 
+    /// Issue #2105: a stored sudo password that contains the session's
+    /// (shorter) one is still masked whole, not split by the shorter match.
+    #[tokio::test]
+    async fn test_rebuild_with_missing_server_row_masks_stored_sudo_containing_session_sudo() {
+        let store = InMemoryProfileStore::new();
+        let manager = SessionManager::new();
+        let id = Uuid::new_v4();
+        let mut dummy = dummy_session(ServerId::new());
+        dummy.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw2105".to_string())));
+        let server_id = dummy.server_id;
+        let credentials = Arc::new(InMemoryCredentialStore::new().with_secret(
+            &crate::server_credentials::sudo_password_credential_ref(server_id),
+            "lead gh pw2105 ef tail",
+        ));
+        manager.insert(id, Arc::new(dummy));
+        let session = manager.get(id).unwrap();
+
+        rebuild_redactors_for_sessions(&manager, &store, credentials, None, server_id).await;
+        let out = session
+            .redactor
+            .redact_text("a=lead gh pw2105 ef tail b=pw2105");
+        assert!(!out.contains("ef tail"), "{out}");
+        assert!(!out.contains("pw2105"), "{out}");
+    }
+
     #[tokio::test]
     async fn test_rebuild_for_local_pseudo_server_stays_complete() {
         let g = group();
