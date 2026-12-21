@@ -291,6 +291,7 @@ fn parse_sse_response(
     frame_loop::event_stream_from_response(
         response,
         OpenAiStreamState::new(
+            "openai_compatible",
             native_tool_calling,
             request_id,
             api_key,
@@ -313,6 +314,7 @@ fn frame_stream(
     frame_loop::process_frame_stream(
         frames,
         OpenAiStreamState::new(
+            "openai_compatible",
             native_tool_calling,
             request_id,
             api_key,

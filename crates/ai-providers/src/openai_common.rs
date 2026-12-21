@@ -345,6 +345,8 @@ pub(crate) struct OpenAiStreamState {
     pub(crate) pending: VecDeque<RawEvent>,
     pub(crate) finished: bool,
     pub(crate) request_id: Uuid,
+    /// Provider label of the log lines (`openai_compatible`/`openai_responses`).
+    pub(crate) provider: &'static str,
     /// Issue #599: the provider's own request id (response header), for the
     /// in-stream error log line.
     pub(crate) provider_request_id: Option<String>,
@@ -397,7 +399,11 @@ impl OpenAiStreamState {
             || usage.cache_write_tokens.is_some()
             || usage.reasoning_tokens.is_some()
             || usage.provider_reported_cost_usd.is_some();
-        reported.then_some(RawEvent::Public(AiEvent::RequestUsage(usage)))
+        if !reported {
+            return None;
+        }
+        crate::request_logging::log_request_usage(self.request_id, self.provider, &usage);
+        Some(RawEvent::Public(AiEvent::RequestUsage(usage)))
     }
 
     pub(crate) fn handle_chunk(&mut self, chunk: &Value) {
@@ -438,7 +444,7 @@ impl OpenAiStreamState {
             .and_then(|c| c.get("finish_reason"))
             .and_then(Value::as_str)
         {
-            log_stop_reason(self.request_id, "openai_compatible", finish_reason);
+            log_stop_reason(self.request_id, self.provider, finish_reason);
             // Spec 0065, Teil 3: gespeichert, damit `finalize()` weiß, ob
             // akkumulierte Tool-Call-Fragmente freigegeben werden dürfen.
             self.finish_reason = Some(finish_reason.to_string());
@@ -646,6 +652,7 @@ impl OpenAiStreamState {
 impl OpenAiStreamState {
     /// Shared by Chat Completions and Responses: both stream into this state.
     pub(crate) fn new(
+        provider: &'static str,
         native_tool_calling: bool,
         request_id: Uuid,
         api_key: String,
@@ -665,6 +672,7 @@ impl OpenAiStreamState {
             pending: VecDeque::new(),
             finished: false,
             request_id,
+            provider,
             provider_request_id,
             finish_reason: None,
             usage: AiUsage::default(),

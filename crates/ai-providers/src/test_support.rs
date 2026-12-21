@@ -118,6 +118,33 @@ pub(crate) fn test_budget() -> std::sync::Arc<crate::rate_limit_budget::Provider
     std::sync::Arc::new(crate::rate_limit_budget::ProviderBudgetGuard::new())
 }
 
+/// Issue #2048: the parsed `fields` of every "AI request token usage" line
+/// logged on this thread since [`clear_log_buffer`].
+pub(crate) fn usage_log_fields() -> Vec<serde_json::Map<String, serde_json::Value>> {
+    log_buffer_text()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter_map(|v| v.get("fields").and_then(|f| f.as_object()).cloned())
+        .filter(|f| f.get("message").and_then(|m| m.as_str()) == Some("AI request token usage"))
+        .collect()
+}
+
+/// The field set of the usage line: ids and numbers only, no content.
+pub(crate) const USAGE_LOG_FIELD_NAMES: &[&str] = &[
+    "message",
+    "request_id",
+    "provider",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "reasoning_tokens",
+    "web_search_requests",
+    "response_model",
+    "service_tier",
+    "provider_reported_cost_usd",
+];
+
 #[cfg(test)]
 mod capture_self_check {
     use super::*;

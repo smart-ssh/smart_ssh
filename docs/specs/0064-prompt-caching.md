@@ -52,9 +52,20 @@ lokale Modelle (Ollama) bleiben unberührt und werden nicht gestört.
 
 ## Teil 5: Messung
 
-Die Nutzungsangaben jeder Anthropic-Antwort (gelesene und geschriebene
-Cache-Tokens, normale Input-Tokens) werden geloggt, ohne Inhalt. So ist die
-Trefferquote sichtbar und prüfbar, ob etwas das Präfix bricht.
+Von jeder abgeschlossenen KI-Anfrage (Haupt-Chat und alle Nebenaufrufe;
+Anthropic sowie OpenAI-kompatible Anbieter über Chat Completions und
+Responses) steht genau eine Info-Logzeile „AI request token usage“ im Log,
+unabhängig davon, ob Nutzungsbeobachter registriert sind. Sie trägt die
+endgültigen Zahlen, auch die Ausgabe-Tokens, die bei Anthropic erst am
+Antwortende eintreffen: `input_tokens`, `output_tokens`, `cache_read_tokens`,
+`cache_write_tokens`, `reasoning_tokens`, `web_search_requests`,
+`response_model`, `service_tier`, `provider_reported_cost_usd` sowie
+`request_id` und `provider`. Was der Anbieter nicht gesendet hat, fehlt in der
+Zeile (kein `0`). Eine Anfrage, die ohne Nutzungsangaben endet (Fehler,
+Abbruch, Stream ohne Usage), erzeugt keine Zeile. Die Zeile enthält nur Zahlen
+und Kennungen, keinen Prompt-, Antwort-, Kommando- oder Notiztext. So sind die
+Cache-Trefferquote und die Kosten einer Sitzung allein aus dem Log ablesbar
+und es lässt sich prüfen, ob etwas das Präfix bricht.
 
 ## Teil 6: Wechselwirkung mit der Kompaktierung
 
