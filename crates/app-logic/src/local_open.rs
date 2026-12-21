@@ -3,7 +3,7 @@
 //! from a server is content to edit, never a program to start: types the
 //! desktop would run, install or follow (scripts, executables, shortcuts)
 //! only open with an application the user set for that type. A name that is
-//! no program type is also judged by the first bytes of the copy on Linux.
+//! no program type is also judged by the first bytes of the copy on Linux and WSL.
 
 use std::path::Path;
 
