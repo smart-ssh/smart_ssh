@@ -355,7 +355,6 @@ impl Gate {
 }
 
 impl GatedSftp {
-    /// An entry, or a folder that holds one.
     fn known(&self, path: &str) -> bool {
         let prefix = format!("{}/", path.trim_end_matches('/'));
         let entries = self.0.entries.lock().unwrap();
@@ -607,9 +606,8 @@ impl SftpSession for GatedSftp {
         self.entry(path)
     }
 
-    /// The fake has no links but the ones marked by a test: a known path is
-    /// its own canonical path, one through a marked link is not. Not
-    /// recorded, so the checks of an elevated run do not move pause points.
+    /// A known path is its own canonical path, one through a link marked by a
+    /// test is not. Not recorded, so pause points stay where they are.
     async fn real_path(&mut self, path: &str) -> Result<String, SshError> {
         if !self.known(path) {
             return Err(SshError::ChannelError(format!(
@@ -631,8 +629,7 @@ impl SftpSession for GatedSftp {
 
     async fn lstat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
         self.record(format!("lstat {path}")).await;
-        // A folder that holds an entry exists, as on a real server (the
-        // elevated operations look at the folders above their root).
+        // A folder that holds an entry exists, as on a real server.
         match self.entry(path) {
             Err(_) if self.known(path) => Ok(remote_entry(
                 path,

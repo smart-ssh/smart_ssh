@@ -1718,5 +1718,18 @@
     "summaryFailed_other": "失敗 {{count}} 件",
     "remaining": "残り {{time}}",
     "mcpServerTitle": "MCP サーバー"
+  },
+  "noteDiff": {
+    "added": "追加された行",
+    "removed": "削除された行",
+    "changed": "変更された行",
+    "moved": "移動",
+    "movedFromTo": "{{from}} 行目から {{to}} 行目へ移動",
+    "removedPart": "削除",
+    "addedPart": "追加",
+    "invisibleChar": "不可視文字 {{label}}",
+    "invisibleCharRun": "不可視文字 {{label}}、{{times}} 回",
+    "invisibleMore": "ほか {{times}} 個の不可視文字",
+    "invisibleCount": "不可視文字: {{n}}"
   }
 }

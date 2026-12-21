@@ -1733,5 +1733,18 @@
     "summaryFailed_other": "{{count}} başarısız",
     "remaining": "{{time}} kaldı",
     "mcpServerTitle": "MCP sunucusu"
+  },
+  "noteDiff": {
+    "added": "Eklenen satır",
+    "removed": "Kaldırılan satır",
+    "changed": "Değiştirilen satır",
+    "moved": "taşındı",
+    "movedFromTo": "{{from}}. satırdan {{to}}. satıra taşındı",
+    "removedPart": "Kaldırıldı",
+    "addedPart": "Eklendi",
+    "invisibleChar": "Görünmez karakter {{label}}",
+    "invisibleCharRun": "Görünmez karakter {{label}}, {{times}} kez",
+    "invisibleMore": "{{times}} görünmez karakter daha",
+    "invisibleCount": "Görünmez karakterler: {{n}}"
   }
 }
