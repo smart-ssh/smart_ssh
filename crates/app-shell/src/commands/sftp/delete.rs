@@ -252,7 +252,7 @@ pub(super) async fn delete_impl_reporting(
     // Issue #622: als laufende Operation eingetragen (Bestätigungsdialog).
     let op = channel.register_op(Uuid::new_v4(), OpKind::Delete, path);
     let mut rows = EntryRows::new(progress, SftpTransferKind::Delete, op.handle(), path);
-    // Elevated, a relative selection (the home folder, `./name`) is made
+    // Elevated, a relative selection (`./name`, `name`) is made
     // absolute once: the server command and the checked steps then work on
     // the same path (Spec 0054, part 3).
     let target = match absolute_selected(&mut sftp, path).await {

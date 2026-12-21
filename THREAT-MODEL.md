@@ -864,7 +864,7 @@ Risks we know about and accept, with the reason.
   differs later in a walk, or a canonical-path request that stops being
   answered, is a change, not a reason to ask `lstat` below the root; if the
   server never answered it, every check of the walk walks the `lstat` chain
-  from `/` again. A relative selected path is made absolute once, before the server
+  from `/` again. A relative selected path (never the home folder itself, which is refused) is made absolute once, before the server
   command and the checks, by the canonical path of `.` (plain SFTP
   `REALPATH` of `.` on a server without the link-resolving extension; the
   folders above are then verified by the `lstat` chain from `/`); without

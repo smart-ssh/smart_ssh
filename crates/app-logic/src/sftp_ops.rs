@@ -202,7 +202,7 @@ impl InsideRoot {
 }
 
 /// The selected `path` as an absolute path. On the elevated channel a
-/// relative one (the home folder is `.`, entries are `./name` or `name`) is
+/// relative one (entries are `./name` or `name`) is
 /// appended to the absolute path of `.` (the home folder; plain `REALPATH` when
 /// the server lacks the link-resolving form) once, so the pin of the folders above
 /// it, the server command and the checks all work on the same absolute path.

@@ -82,7 +82,7 @@ pub(super) async fn chmod_impl_reporting(
     let mut sftp = guard.sftp().await?;
     let op = channel.register_op(Uuid::new_v4(), OpKind::Chmod, path);
     let mut rows = EntryRows::new(progress, SftpTransferKind::Chmod, op.handle(), path);
-    // Recursive, elevated: a relative selection (the home folder, `./name`)
+    // Recursive, elevated: a relative selection (`./name`, `name`)
     // is made absolute here, because the server command needs an absolute
     // path; the checked steps make it absolute themselves (Spec 0054, part 3).
     let target = if recursive {
@@ -225,7 +225,7 @@ pub(super) async fn chown_impl_reporting(
     let (uid, gid) = resolve_chown_ids(&mut sftp, owner, group).await?;
     let op = channel.register_op(Uuid::new_v4(), OpKind::Chown, path);
     let mut rows = EntryRows::new(progress, SftpTransferKind::Chown, op.handle(), path);
-    // Recursive, elevated: a relative selection (the home folder, `./name`)
+    // Recursive, elevated: a relative selection (`./name`, `name`)
     // is made absolute here, because the server command needs an absolute
     // path; the checked steps make it absolute themselves (Spec 0054, part 3).
     let target = if recursive {

@@ -181,7 +181,7 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   Server später nicht mehr antwortet, gilt als Änderung und wird nicht erneut
   per `lstat` unterhalb der Wurzel geprüft; hat der Server von Anfang an nicht
   geantwortet, geht jede Prüfung des Laufs die `lstat`-Kette erneut von `/` aus.
-  Ein relativer gewählter Pfad (Home-Ordner `.`, `./name`, `name`) wird einmal
+  Ein relativer gewählter Pfad (`./name`, `name`) wird einmal
   anhand des Pfads von `.` in einen absoluten umgesetzt, bevor der Befehl auf
   dem Server und die Prüfungen laufen (bei einem Server ohne die Erweiterung
   zum Auflösen von Links genügt die einfache SFTP-Abfrage von `.`; die Ordner
