@@ -240,6 +240,9 @@ fn depth_cap_holds_on_a_small_stack() {
         &format!("echo {}a{}", "${x:-$(".repeat(24), ")}".repeat(24)),
         10,
     ));
+    // Without `$(`: only `${x:-…}` levels around each escaped backtick level.
+    // Each cursor sees fewer levels than the cap; only the sum is too deep.
+    cases.push(nested_backticks_with_expansions(10, 10));
     for input in cases {
         let head = input[..input.len().min(24)].to_string();
         let program = parse_on_small_stack(input);
@@ -264,6 +267,20 @@ fn nested_backticks_with_substitutions(levels: usize, inner: usize) -> String {
             "{}`{escaped}`{}",
             "echo $(".repeat(inner),
             ")".repeat(inner)
+        );
+    }
+    text
+}
+
+/// `levels` levels of escaped backticks, each inside `inner` nested `${x:-…}`.
+fn nested_backticks_with_expansions(levels: usize, inner: usize) -> String {
+    let mut text = "x".to_string();
+    for _ in 0..levels {
+        let escaped = text.replace('\\', "\\\\").replace('`', "\\`");
+        text = format!(
+            "echo {}`{escaped}`{}",
+            "${x:-".repeat(inner),
+            "}".repeat(inner)
         );
     }
     text
