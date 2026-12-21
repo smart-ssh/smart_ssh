@@ -789,11 +789,16 @@ Risks we know about and accept, with the reason.
   counts as such a type on every system; under WSL the Windows list applies
   too. On Linux, `.js`, `.py` and `.sh` stay ordinary text on purpose.
   A server-supplied file name with a control character is refused on every
-  system. A name that is no program type is also judged by the first bytes
-  of the copy (ELF, PE, Mach-O and Java class files, Debian and RPM packages, Windows shortcuts,
-  desktop entries and internet shortcuts); only the signatures listed are
+  system. On Linux and WSL a name that is no program type and has no extension
+  or an unknown one (not `.txt`, `.csv`, `.md` and the like) is also judged by
+  the first bytes of the copy, with the signatures of the shared MIME database
+  for the Linux program types (ELF, PE, Mach-O and Java class files, Debian,
+  RPM and Flatpak packages, Windows shortcuts, desktop entries, internet
+  shortcuts, Java Web Start and registry files). Only the signatures listed are
   recognised, so a program format outside them still opens with the default
-  application, and a read error refuses the open.
+  application; a read error refuses the open; a file without any extension
+  cannot get a set program, so such content never opens. Windows and macOS
+  decide by the name only.
   The local copy is marked as downloaded (Windows
   `Zone.Identifier`, macOS quarantine), so the system treats it with the
   caution it applies to downloads. The list cannot cover every handler a user

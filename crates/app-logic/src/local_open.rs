@@ -3,12 +3,12 @@
 //! from a server is content to edit, never a program to start: types the
 //! desktop would run, install or follow (scripts, executables, shortcuts)
 //! only open with an application the user set for that type. A name that is
-//! no program type is also judged by the first bytes of the copy.
+//! no program type is also judged by the first bytes of the copy on Linux.
 
 use std::path::Path;
 
 mod content;
-pub use content::{program_type_by_content, program_type_of_file_content};
+pub use content::{program_type_of_copy, program_type_of_copy_on};
 
 /// Desktop system whose default-application rules apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -445,14 +445,22 @@ Wie „Edit with…“ in Transfer-Clients:
    Programm wählt. Ein Dateiname mit einem Steuerzeichen (Zeilenumbruch,
    Escape, NUL, DEL oder ein Zeichen des C1-Blocks) wird auf jedem System
    abgelehnt, für „Lokal öffnen“ wie für Downloads, mit einer eigenen
-   Meldung, die den Grund nennt. Bei einem Namen, der kein Programmtyp ist
-   (auch ohne Endung oder mit einer unbekannten), liest die App zusätzlich
-   die ersten Bytes der Kopie: Ist der Inhalt ein Programm (ELF, Windows-,
-   Mach-O- oder Java-Klassendatei), ein Paket (Debian, RPM), eine Verknüpfung oder ein
-   Desktop-Eintrag, gilt die Datei als Programmtyp, mit derselben Meldung und
-   derselben Regel für ein festgelegtes Programm. Lässt sich der Inhalt nicht
-   zuordnen (auch eine leere Datei, `README`, `Makefile`), öffnet die Datei
-   wie bisher; ein Lesefehler lehnt das Öffnen ab. Das Öffnen selbst übernimmt die App: Sie öffnet nur eine
+   Meldung, die den Grund nennt. Die Meldung nennt den Grund, sagt, dass die Datei auf dem Server
+   umbenannt werden muss, und nennt bei einem Ordner-Download die betroffene
+   Datei (Steuerzeichen ausgeschrieben). Unter Linux und WSL liest die App bei einem
+   Namen, der kein Programmtyp ist und keine oder eine unbekannte Endung hat
+   (nicht etwa `.txt`, `.csv` oder `.md`), zusätzlich die ersten Bytes der
+   Kopie. Ist der Inhalt ein Programm (ELF, Windows-, Mach-O- oder
+   Java-Klassendatei), ein Paket (Debian, RPM, Flatpak), eine Verknüpfung
+   oder ein Eintrag, den der Desktop folgt oder startet (Desktop-Eintrag,
+   Internet-Verknüpfung, Java-Web-Start-Datei, Registry-Datei, Flatpak-
+   Verweis), gilt die Datei als Programmtyp, mit derselben Meldung und
+   derselben Regel für ein festgelegtes Programm; die Erkennung folgt den
+   Signaturen der gemeinsamen MIME-Datenbank. Eine Datei ganz ohne Endung
+   kann kein festgelegtes Programm bekommen und öffnet daher bei solchem
+   Inhalt nie. Lässt sich der Inhalt nicht zuordnen (auch eine leere Datei,
+   `README`, `Makefile`), öffnet die Datei wie bisher; ein Lesefehler lehnt
+   das Öffnen ab. Unter Windows und macOS entscheidet nur der Name. Das Öffnen selbst übernimmt die App: Sie öffnet nur eine
    Kopie aus dem Bearbeitungsordner dieser Sitzung, leitet den Typ aus dem
    Namen auf der Platte erneut ab, liest das für die Endung festgelegte
    Programm selbst aus den Einstellungen und gibt einen Programmtyp nie an

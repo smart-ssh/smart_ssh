@@ -338,6 +338,13 @@ export function translateErrorCode(
   if (code === "SSH_NO_COMMON_ALGORITHM" && fallback) {
     return `${t(dynamicKey(`errors.${code}`), params)} (${fallback})`;
   }
+  // The backend message ends with the file name, control characters spelled
+  // out; a folder download needs it to say which file is meant.
+  if (code === "SFTP_FILE_NAME_CONTROL_CHAR") {
+    const name = fallback.slice(fallback.indexOf(": '") + 3, -1);
+    const text = t(dynamicKey(`errors.${code}`), params);
+    return name && fallback.includes(": '") ? `${text} (${name})` : text;
+  }
   // `code` is in KNOWN_ERROR_CODES, so `errors.<code>` exists in every locale.
   return t(dynamicKey(`errors.${code}`), params);
 }

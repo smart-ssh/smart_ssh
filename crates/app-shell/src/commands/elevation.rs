@@ -823,8 +823,21 @@ pub(super) fn file_name_of(path: &str) -> String {
 /// desktop shows it as typed.
 pub(super) fn safe_local_segment(name: &str) -> CommandResult<()> {
     if name.chars().any(char::is_control) {
+        // The name is shown with its control characters spelled out, so the
+        // user can tell which file of a folder is meant.
+        let shown: String = name
+            .chars()
+            .flat_map(|c| {
+                let text = if c.is_control() {
+                    c.escape_default().to_string()
+                } else {
+                    c.to_string()
+                };
+                text.chars().collect::<Vec<_>>()
+            })
+            .collect();
         return Err(CommandError::with_code(
-            "File name with a control character refused",
+            format!("File name with a control character refused: '{shown}'"),
             "SFTP_FILE_NAME_CONTROL_CHAR",
         ));
     }

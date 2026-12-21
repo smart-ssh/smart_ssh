@@ -1044,6 +1044,8 @@ async fn open_edit_copy_refuses_program_types_without_a_set_program() {
     }
 }
 
+// The content check applies on Linux and WSL only.
+#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn open_edit_copy_judges_names_without_a_program_extension_by_content() {
     let s = setup().await;
@@ -1082,10 +1084,22 @@ async fn open_edit_copy_judges_names_without_a_program_extension_by_content() {
     ] {
         assert!(open(&write(name, bytes), none.clone()).is_ok(), "{name}");
     }
-    // A copy whose content cannot be read is refused, not opened.
-    let unreadable = dir.join("unreadable");
-    std::fs::create_dir_all(&unreadable).unwrap();
-    assert!(open(&unreadable, none.clone()).is_err());
+    // Ordinary names are not judged by content.
+    for (name, bytes) in [
+        ("table.csv", &b"MZ,1,2\n"[..]),
+        ("notes.md", b"[Desktop Entry]\n"),
+    ] {
+        assert!(open(&write(name, bytes), none.clone()).is_ok(), "{name}");
+    }
+    // A regular file whose content cannot be read is refused, not opened.
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let unreadable = write("unreadable", b"text");
+        std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::File::open(&unreadable).is_err() {
+            assert!(open(&unreadable, none.clone()).is_err());
+        }
+    }
     // A program the user set for the (unknown) type still opens the file.
     let editor_dir = tempfile::tempdir().unwrap();
     let editor = fake_editor_program(editor_dir.path());

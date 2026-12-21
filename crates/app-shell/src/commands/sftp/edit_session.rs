@@ -639,7 +639,12 @@ const FILE_TYPE_APPS_KEY: &str = "fileTypeDefaultApps";
 
 /// The canonical edit copy [`open_edit_copy`] may open and the program set
 /// for its type in `apps` (`None`: the default application; otherwise the
-/// resolved path of the program, see `accepted_program`), or why not.
+/// resolved path of the program, see `accepted_program`), or why not. Without
+/// a set program the default application only gets a copy that is no program
+/// type by its name, and on Linux and WSL, for a name without an extension or
+/// with an unknown one, by its first bytes (`program_type_of_copy`); a copy
+/// that cannot be read is refused. A name without an extension has no type to
+/// set a program for, so a copy of that kind never opens.
 /// `refused_dirs` are folders a program may not lie in.
 pub(super) fn edit_copy_to_open(
     sessions: &SessionManager,
@@ -671,16 +676,13 @@ pub(super) fn edit_copy_to_open(
         None => None,
     };
     if open_with.is_none() {
-        // The name decides first; a name that is no program type is judged
-        // by the first bytes of the copy as well (fail closed on a read error).
-        let program_type = match app_logic::local_open::program_type(&name) {
-            Some(extension) => Some(extension),
-            None => app_logic::local_open::program_type_of_file_content(&path)
-                .map_err(CommandError::from)?,
-        };
-        if let Some(extension) = program_type {
+        // A refused type, by name or by the content of the copy; a copy
+        // that cannot be read is refused too.
+        let program_type = app_logic::local_open::program_type_of_copy(&name, &path)
+            .map_err(CommandError::from)?;
+        if let Some(program_type) = program_type {
             return Err(CommandError::with_code(
-                format!("{extension} files only open with a program set for that type"),
+                format!("{program_type} files only open with a program set for that type"),
                 "EDIT_COPY_PROGRAM_TYPE",
             ));
         }

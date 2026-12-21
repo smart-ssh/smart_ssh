@@ -739,7 +739,7 @@
     "SSH_NO_COMMON_ALGORITHM": "Palvelimen kanssa ei ole yhteistä SSH-algoritmia. Sen SSH-ohjelmisto on liian vanha tai liian tiukka. Päivitä se tai ota nykyaikaiset algoritmit käyttöön.",
     "EDIT_COPY_PROGRAM_REFUSED": "Tätä ohjelmaa ei voi käyttää tiedostotyypille: se on komentotulkki, tulkki, pääte, ajastin tai käynnistin, tulkin ajama skripti tai ei ohjelmatiedosto, sijaitsee sovelluksen omissa kansioissa tai latauskansiossa tai sitä ei löytynyt. Valitse toinen sovellus kohdassa Asetukset → Tiedostot.",
     "EDIT_COPY_PROGRAM_TYPE": "Tämä tiedostotyyppi voi suorittaa ohjelmana, joten sitä ei avata oletussovelluksella. Määritä tälle tyypille sovellus kohdassa Asetukset → Tiedostot.",
-    "SFTP_FILE_NAME_CONTROL_CHAR": "Tiedostonimi sisältää ohjausmerkin, joten tiedostoa ei avata eikä tallenneta.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Tiedostonimi sisältää ohjausmerkin (esimerkiksi rivinvaihdon), joten tiedostoa ei avata, kopioida eikä ladata. Nimeä tiedosto uudelleen palvelimella ja yritä uudelleen.",
     "EDIT_COPY_NO_PROGRAM": "Mikään tämän tietokoneen ohjelma ei avaa tätä tiedostotyyppiä. Määritä tälle tyypille sovellus kohdassa Asetukset → Tiedostot."
   },
   "mcpServer": {

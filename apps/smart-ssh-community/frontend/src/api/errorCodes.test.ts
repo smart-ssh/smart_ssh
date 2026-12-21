@@ -32,6 +32,19 @@ describe("translateErrorCode", () => {
     );
   });
 
+  it("names the file for SFTP_FILE_NAME_CONTROL_CHAR", () => {
+    expect(
+      translateErrorCode(
+        fakeT,
+        "SFTP_FILE_NAME_CONTROL_CHAR",
+        "File name with a control character refused: 'a\\nb.txt'",
+      ),
+    ).toBe("translated:errors.SFTP_FILE_NAME_CONTROL_CHAR (a\\nb.txt)");
+    expect(
+      translateErrorCode(fakeT, "SFTP_FILE_NAME_CONTROL_CHAR", ""),
+    ).toBe("translated:errors.SFTP_FILE_NAME_CONTROL_CHAR");
+  });
+
   it("übersetzt einen bekannten Code über den errors-Namespace", () => {
     expect(
       translateErrorCode(fakeT, "SSH_AUTH_FAILED", "Auth fehlgeschlagen"),
