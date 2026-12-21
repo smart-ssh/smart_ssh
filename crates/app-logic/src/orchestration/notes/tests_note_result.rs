@@ -201,3 +201,20 @@ async fn test_compaction_takes_over_the_announced_notes_into_the_system_text() {
         "NEU-TEXT"
     );
 }
+
+#[tokio::test]
+async fn test_removed_notes_are_announced_once_as_no_notes_any_more() {
+    let session = test_session(vec![AiEvent::Done], MockSshTransport::default());
+    *session.ai.announced_notes.lock().await =
+        vec![("Server \"web-1\"".to_string(), "ALT".to_string())];
+
+    assert!(announce_note_changes(&session, &[]).await);
+    assert!(!announce_note_changes(&session, &[]).await);
+
+    let ctx = session.ai.context.lock().await;
+    assert_eq!(ctx.history.len(), 1);
+    let MessageContent::Text(text) = &ctx.history[0].content else {
+        panic!("expected a text entry");
+    };
+    assert!(text.contains("no notes any more") || text.contains("keine Notizen mehr"));
+}

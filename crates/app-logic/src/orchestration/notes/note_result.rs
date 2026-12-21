@@ -61,7 +61,7 @@ async fn record_announced_notes(session: &Session, profile_store: &dyn ProfileSt
     let server = match profile_store.get_server(&session.server_id).await {
         Ok(server) => server,
         Err(err) => {
-            tracing::warn!(error = %err, "note refresh: get_server failed, the change is announced with the next message");
+            tracing::warn!(error = %err, "recording announced notes: get_server failed, the change is announced with the next message");
             return;
         }
     };
@@ -73,7 +73,7 @@ async fn record_announced_notes(session: &Session, profile_store: &dyn ProfileSt
     {
         Ok(sections) => sections,
         Err(err) => {
-            tracing::warn!(error = %err, "note refresh failed, the change is announced with the next message");
+            tracing::warn!(error = %err, "recording announced notes failed, the change is announced with the next message");
             return;
         }
     };
