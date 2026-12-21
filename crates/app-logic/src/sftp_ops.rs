@@ -206,22 +206,21 @@ impl InsideRoot {
 /// appended to the absolute path of `.` (the home folder; plain `REALPATH` when
 /// the server lacks the link-resolving form) once, so the pin of the folders above
 /// it, the server command and the checks all work on the same absolute path.
-/// A `..` part (also in an absolute path), a `.` part in an absolute path,
-/// an empty path and a relative path of `.` parts only (all of which name the
-/// home folder) end in [`SshError::SftpTreeChanged`]; `.` parts of any other
-/// relative path are dropped. A server that does not answer the canonical request cannot place the
+/// A `..` part (also in an absolute path), a `.` part in an absolute path
+/// and an empty path end in [`SshError::SftpTreeChanged`]; `.` parts of a
+/// relative path are dropped (`.` itself is the home folder). A server that does not answer the canonical request cannot place the
 /// relative path: that is [`SshError::SftpTreeChanged`], nothing is changed.
 /// Absolute paths and the normal channel are returned unchanged.
 pub async fn absolute_selected(sftp: &mut dyn SftpSession, path: &str) -> Result<String, SshError> {
     if !sftp.runs_elevated() {
         return Ok(path.to_string());
     }
-    // `..` (and an empty path or one of `.` parts only, which would name the home folder) is refused
+    // `..` (and an empty path) is refused
     // before any pin: a server without the canonical request would accept
     // the `lstat` chain of a path that walks out of the selection. A `.`
     // component stays valid in a relative path only.
     let absolute = path.starts_with('/');
-    if path.split('/').all(|part| part.is_empty() || part == ".") && !absolute
+    if path.is_empty()
         || path
             .split('/')
             .any(|part| part == ".." || (absolute && part == "."))

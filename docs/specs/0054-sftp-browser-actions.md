@@ -232,10 +232,9 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   Pfad mit doppeltem Schrägstrich so, nur ein abschließender Schrägstrich
   wird ignoriert; in den Einzelschritten gilt eine solche Schreibweise des
   letzten Teils als dieselbe Stelle); ein Pfad mit `..`
-  (auch ein relativer), ein `.`-Teil in einem absoluten Pfad, ein leerer Pfad
-  und ein relativer Pfad nur aus `.`-Teilen (er würde den Home-Ordner nennen)
+  (auch ein relativer), ein `.`-Teil in einem absoluten Pfad, und ein leerer Pfad
   enden im erhöhten Modus so, noch bevor etwas geprüft oder geändert wird, auch
-  auf Servern ohne die Erweiterung; `.`-Teile eines sonstigen relativen Pfads
+  auf Servern ohne die Erweiterung; `.`-Teile eines relativen Pfads
   werden verworfen.
   Das **Restfenster** je Werkzeugfamilie: `rm` und `chown` (GNU, BSD/macOS)
   folgen keinem Link unterhalb der Wurzel; wird die Wurzel von `rm` zwischen

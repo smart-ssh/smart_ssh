@@ -1606,7 +1606,7 @@ async fn test_a_relative_selection_without_the_extension_stops_when_a_parent_was
 }
 
 /// Elevated: a `..` part (relative or absolute, with or without the
-/// extension), a `.` part in an absolute path, an empty path and a relative path of `.` parts only end as
+/// extension), a `.` part in an absolute path, and an empty path end as
 /// tree-changed before any server call that changes something.
 #[tokio::test]
 async fn test_dot_dot_and_empty_selected_paths_are_refused_on_the_elevated_channel() {
@@ -1621,10 +1621,6 @@ async fn test_dot_dot_and_empty_selected_paths_are_refused_on_the_elevated_chann
             "/h/u/d/..",
             "/h/u/./g",
             "",
-            ".",
-            "./",
-            "./.",
-            ".//.",
         ] {
             let make = || {
                 let sftp = TreeSftp::default()
