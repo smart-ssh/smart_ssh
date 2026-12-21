@@ -753,6 +753,7 @@
     "confirmTimeoutHint": "Hoe lang een wachtende externe toolaanroep een antwoord krijgt voordat de app beslist — het bevestigingsverzoek zelf blijft in beide gevallen in de app openstaan. Geldt bij de volgende (her)start van de server; een draaiende server herstart direct als u dit wijzigt.",
     "allowListLabel": "Toelatingslijst servers (bereikbaar via MCP)",
     "noServers": "Nog geen servers ingesteld.",
+    "localhostHint": "Voert opdrachten uit op deze computer met je gebruikersaccount. Elke opdracht heeft nog steeds jouw bevestiging nodig.",
     "exampleConfigHint": "Voorbeeldconfiguratie voor Claude Code (.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "Configuratie kopiëren",
     "copyConfigCopied": "Configuratie gekopieerd.",

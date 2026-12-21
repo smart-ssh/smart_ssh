@@ -212,3 +212,22 @@ describe("McpServerSettings start failure (Spec 0028, §8a)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
+
+describe("McpServerSettings Localhost hint (issue #1723)", () => {
+  it("shows the hint under the Localhost entry and under no other entry", async () => {
+    vi.mocked(getMcpServerSettings).mockResolvedValue(settings);
+    const entry = (id: string, name: string, isLocal: boolean) =>
+      ({ id, name, isLocal }) as unknown as Awaited<ReturnType<typeof listServers>>[number];
+    vi.mocked(listServers).mockResolvedValue([
+      entry("00000000-0000-0000-0000-000000000000", "Localhost", true),
+      entry("11111111-1111-1111-1111-111111111111", "web-01", false),
+    ]);
+    renderIt();
+    const local = (await screen.findByRole("checkbox", { name: /Localhost/ })).closest("li");
+    const remote = screen.getByRole("checkbox", { name: /web-01/ }).closest("li");
+    const hint = testI18n.t("mcpServer.localhostHint");
+    expect(local).toHaveTextContent(hint);
+    expect(remote).not.toHaveTextContent(hint);
+    expect(screen.getAllByText(hint)).toHaveLength(1);
+  });
+});

@@ -243,6 +243,11 @@ export function McpServerSettings() {
                         {server.name}
                       </span>
                     </label>
+                    {server.isLocal && (
+                      <p className="mt-0.5 pl-6 text-xs text-fg-subtle">
+                        {t("mcpServer.localhostHint")}
+                      </p>
+                    )}
                   </li>
                 ))}
               </ul>

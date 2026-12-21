@@ -757,6 +757,7 @@
     "confirmTimeoutHint": "Jak długo oczekujące wywołanie narzędzia zewnętrznego czeka na odpowiedź, zanim aplikacja zdecyduje — samo żądanie potwierdzenia pozostaje w aplikacji otwarte tak czy inaczej. Obowiązuje od następnego (ponownego) uruchomienia serwera; działający serwer po zmianie restartuje się od razu.",
     "allowListLabel": "Lista dozwolonych serwerów (dostępnych przez MCP)",
     "noServers": "Nie skonfigurowano jeszcze serwerów.",
+    "localhostHint": "Uruchamia polecenia na tym komputerze z użyciem Twojego konta użytkownika. Każde polecenie nadal wymaga Twojego potwierdzenia.",
     "exampleConfigHint": "Przykładowa konfiguracja dla Claude Code (.mcp.json / „claude mcp add --transport http”):",
     "copyConfig": "Kopiuj konfigurację",
     "copyConfigCopied": "Skopiowano konfigurację.",

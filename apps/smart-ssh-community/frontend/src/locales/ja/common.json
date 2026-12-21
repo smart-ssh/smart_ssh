@@ -751,6 +751,7 @@
     "confirmTimeoutHint": "待機中の外部ツール呼び出しに、アプリが判断する前に応答を返すまでの時間です。いずれの場合も、確認リクエスト自体はアプリ内で開いたままになります。次回サーバーが（再）起動したときに適用されます。実行中のサーバーは、これを変更するとただちに再起動します。",
     "allowListLabel": "サーバーの許可リスト（MCP経由で到達可能）",
     "noServers": "サーバーがまだ設定されていません。",
+    "localhostHint": "お使いのユーザーアカウントでこのコンピューター上のコマンドを実行します。各コマンドには引き続きあなたの確認が必要です。",
     "exampleConfigHint": "Claude Code向けの設定例（.mcp.json／「claude mcp add --transport http」）:",
     "copyConfig": "設定をコピー",
     "copyConfigCopied": "設定をコピーしました。",

@@ -45,7 +45,7 @@ impl AppMcpBackend {
     }
 
     fn is_allowed(&self, server_id: &ServerId) -> bool {
-        McpLookup::from_state(&self.state()).is_allowed(server_id)
+        McpLookup::from_state(&self.state(), None).is_allowed(server_id)
     }
 
     /// Spec 0104 / Issue #50: liefert die eigene MCP-Sitzung dieses
@@ -120,7 +120,9 @@ impl AppMcpBackend {
 impl McpBackend for AppMcpBackend {
     async fn list_servers(&self) -> Vec<ServerSummary> {
         let state = self.state();
-        McpLookup::from_state(&state).list_servers().await
+        let local = crate::local_server::offered()
+            .then(|| crate::local_server::synthetic_server_for_listing(&self.app));
+        McpLookup::from_state(&state, local).list_servers().await
     }
 
     /// Allow-Liste, Lookup und Redaction → Fencing liegen Tauri-frei in
@@ -128,7 +130,16 @@ impl McpBackend for AppMcpBackend {
     /// getestet sind.
     async fn server_notes(&self, server_id: ServerId) -> Result<String, LookupError> {
         let state = self.state();
-        McpLookup::from_state(&state).server_notes(server_id).await
+        // Localhost has no profile-store row (Spec 0032); an unreadable tag
+        // value fails closed to `UnknownServer`.
+        let local = if crate::local_server::offered() && app_logic::dto::is_local(server_id) {
+            crate::local_server::synthetic_server(&self.app).ok()
+        } else {
+            None
+        };
+        McpLookup::from_state(&state, local)
+            .server_notes(server_id)
+            .await
     }
 
     fn normalize_client_name(&self, raw: Option<&str>) -> Option<String> {
