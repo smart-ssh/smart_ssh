@@ -154,8 +154,6 @@ interface ServerListProps {
    * Einstiegs-Block — wechselt zum Tab "Verwalten" mit geöffnetem
    * Neu-Formular (`App.tsx`s `handleCreateFirstServer`). */
   onCreateFirstServer: () => void;
-  /** Issue #49: „+" an einer Gruppenzeile — wechselt zu „Verwalten" mit
-   * geöffnetem Neu-Formular, diese Gruppe vorbelegt. */
 }
 
 /** Issue #667 / Spec 0109 C3: names the key file as missing on this device
