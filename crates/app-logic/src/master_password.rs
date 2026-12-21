@@ -504,7 +504,7 @@ pub fn switch_to_keychain(
 ) -> Result<(), MasterPasswordError> {
     let root_key = unlock(db_path, current)?;
 
-    // **Gelesen wird immer**, auch mit Bestätigung (spec-reviewer Runde 7):
+    // **Gelesen wird immer**, auch mit Bestätigung:
     // Das Ersetzen eines fremden Wurzelschlüssels ist der einzige
     // unumkehrbare Schritt dieses Vorgangs, und er darf im Log nicht wie
     // der Normalfall aussehen. Ohne die Lesung gäbe es keine Zeile, die ihn
@@ -539,8 +539,7 @@ pub fn switch_to_keychain(
         //
         // `{other:?}` und nicht `{reason:?}`: Die `Debug`-Ausgabe von
         // `RootKeyState` verbirgt den Bibliothekstext absichtlich; den
-        // ausgepackten Grund roh zu formatieren umgeht genau diesen Schutz
-        // (spec-reviewer Runde 7).
+        // ausgepackten Grund roh zu formatieren umgeht genau diesen Schutz.
         other @ crypto::RootKeyState::Unreachable(_) => {
             return Err(MasterPasswordError::KeychainFailed {
                 detail: format!("Schlüsselbund vor dem Wechsel nicht lesbar: {other:?}"),
@@ -614,9 +613,8 @@ fn write_and_verify_wrapping(
     let tmp = temporary_path(&path);
     let wrapped = crypto::wrap_root_key(root_key, password).map_err(classify_unwrap_error)?;
 
-    // **Alles Prüfbare auf der `.new`-Datei, bevor die alte weicht**
-    // (spec-reviewer Lauf 4, Fund 3). Vorher lief der Vergleich auf der
-    // **Zieldatei** — also erst, nachdem das `rename` die einzige andere
+    // **Alles Prüfbare auf der `.new`-Datei, bevor die alte weicht.**
+    // Ein Vergleich auf der **Zieldatei** käme erst, nachdem das `rename` die einzige andere
     // Kopie von K schon überschrieben hatte. Scheiterte er dann, war die
     // alte Verpackung fort und die neue gab K nicht her: Totalverlust. Der
     // Modulkommentar oben („neuen Zustand herstellen, zurücklesen und
@@ -624,7 +622,7 @@ fn write_and_verify_wrapping(
     // Reihenfolge auch für `change_master_password`.
     let verified = write_and_read_back(&tmp, &wrapped, root_key, password);
     if let Err(err) = verified {
-        // **Kein Rest** (Fund 4): Eine liegengebliebene `.new`-Datei ist
+        // **Kein Rest:** Eine liegengebliebene `.new`-Datei ist
         // eine vollständige, gültige Verpackung von K — nach einem
         // Passwortwechsel unter dem *anderen* der beiden Passwörter. Wer
         // das Dateisystem lesen kann, greift dann offline das schwächere
@@ -651,7 +649,7 @@ fn write_and_verify_wrapping(
         ssh_manager_core::fs_hardening::harden_permissions(&path, 0o600, "wrapping_file");
     }
 
-    // Fund 4, zweite Hälfte: Der Inhalt der neuen Datei ist durch
+    // Der Inhalt der neuen Datei ist durch
     // `sync_all` auf der Platte, der **Verzeichniseintrag** aber noch
     // nicht. Ein Stromausfall direkt danach könnte deshalb den alten Namen
     // auf die alte Datei zeigen lassen — die Folge wäre „das alte Passwort
@@ -888,7 +886,7 @@ fn check_loss_warning(warning: LossWarning) -> Result<(), MasterPasswordError> {
 
 /// Dieselben beiden Prüfungen wie am Anfang von [`set_up_master_password`],
 /// aber aufrufbar, **bevor** der Aufrufer selbst etwas anfasst
-/// (spec-reviewer Runde 2 zu Klarstellung 12).
+/// (Klarstellung 12).
 ///
 /// **Warum es das braucht:** Auf den Wegen über A5 und D4 liegt zwischen
 /// der Passworteingabe und dem Einrichten ein `rename` — die Datenbank und

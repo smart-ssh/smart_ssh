@@ -1,5 +1,3 @@
-//! Split out of `action_exec.rs` (issue #859, pure move).
-
 use super::*;
 
 use ssh_manager_core::filter::{
@@ -218,15 +216,13 @@ pub(super) fn risk_assessment_for_action(action: &AiAction) -> Option<RiskAssess
 /// Spec 0092, A2: der Grund, mit dem das neue Glied eskaliert — `None`, wenn
 /// es nicht greifen soll.
 ///
-/// **Fail-safe bei Überlänge** (spec-reviewer-Fund, Runde 1, adversarialer
-/// Fall 7): Der Klassifizierer zerlegt das Pseudokommando nicht mehr, sobald
+/// **Fail-safe bei Überlänge** (adversarialer Fall): Der Klassifizierer zerlegt das Pseudokommando nicht mehr, sobald
 /// es länger als [`DEFAULT_MAX_COMMAND_LENGTH`] Bytes ist, und bewertet dann
 /// nur naive Teilstücke — „kein Risiko erkannt" heißt dort „nicht
-/// vollständig geprüft". Früher
-/// zählte die Filter-Engine Zeichen statt Bytes, und ein Kommando mit
-/// Mehrbyte-Zeichen konnte unter ihrer Schranke liegen (mit Allow-Regel also
-/// `AutoExec` werden), während der Klassifizierer schon aufgegeben hatte.
-/// Seit Issue #110 messen beide über [`exceeds_command_length_limit`]
+/// vollständig geprüft". Würde die Filter-Engine Zeichen statt Bytes zählen,
+/// könnte ein Kommando mit Mehrbyte-Zeichen unter ihrer Schranke liegen (mit
+/// Allow-Regel also `AutoExec` werden), während der Klassifizierer schon
+/// aufgegeben hätte. Seit Issue #110 messen beide über [`exceeds_command_length_limit`]
 /// dasselbe, die Filter-Engine verlangt in diesem Fall also selbst schon
 /// `Confirm`. Der Zweig bleibt trotzdem als Tiefenverteidigung: Das
 /// Pseudokommando ist nicht immer das Kommando, das die Filter-Engine sieht,

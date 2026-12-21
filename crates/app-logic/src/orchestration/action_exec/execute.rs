@@ -1,5 +1,3 @@
-//! Split out of `action_exec.rs` (issue #859, pure move).
-
 use super::*;
 
 use ssh_manager_core::ai::{ChatMessage, MessageContent, OutputRedactor, Role};
@@ -31,15 +29,12 @@ pub(super) async fn execute_action(
     emitter: &dyn EventEmitter,
     profile_store: &dyn ProfileStore,
     persist: bool,
-    // spec-reviewer-Fund (Review dieses Schritts): vorher leitete
-    // `execute_suggested_command` die `LedgerSource` seines
-    // `CommandExecuted`-Eintrags aus `persist` ab (`persist == false` <=>
-    // MCP) — funktioniert nur zufällig, weil `persist` heute dieselbe
-    // Bedeutung trägt, UND schreibt ein vom Menschen *editiertes*
-    // Kommando (`EditThenApprove`) fälschlich `Ai` statt `User` zu. Explizit
-    // durchgereicht statt aus einem semantisch anderen Flag abgeleitet —
-    // nur der `SuggestCommand`-Zweig unten braucht ihn (Etappe-1-Scope,
-    // s. ADR 0047 Punkt 3), die anderen Aktionstypen ignorieren ihn.
+    // Quelle des `CommandExecuted`-Ledger-Eintrags. Explizit durchgereicht
+    // statt aus `persist` abgeleitet (`persist == false` <=> MCP): Das
+    // Flag trägt nur zufällig dieselbe Bedeutung und würde ein vom Menschen
+    // *editiertes* Kommando (`EditThenApprove`) fälschlich `Ai` statt `User`
+    // zuschreiben. Nur der `SuggestCommand`-Zweig unten braucht ihn
+    // (s. ADR 0047 Punkt 3), die anderen Aktionstypen ignorieren ihn.
     ledger_source: LedgerSource,
     // Spec 0068, Teil 3: s. `handle_user_decision`.
     sudo_fallback_announced: bool,

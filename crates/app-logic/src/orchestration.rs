@@ -62,7 +62,7 @@
 //! **Wer hier ein neues Modul anlegt:** Die Ausnahme gehört an die
 //! `#[cfg(test)] mod …`-Deklaration, nie als datei-weites `#![allow]` oben
 //! in einer Datei — das schaltete den Schutz stillschweigend auch für den
-//! Produktivcode derselben Datei ab (spec-reviewer-Fund, Runde 1).
+//! Produktivcode derselben Datei ab.
 //!
 //! Für `test_support`, das auch unter dem Feature `test-support` kompiliert
 //! wird (Issue #2248), steht die Deklaration unter

@@ -64,10 +64,9 @@ pub(super) fn log_command_execution(
     // die fällt nur an, wenn `debug` überhaupt aufgezeichnet wird.
     //
     // **Reihenfolge**: redigieren, dann kürzen — nie umgekehrt.
-    // spec-reviewer-Fund (Runde 1): hier stand `redact_text(&truncate_for_
-    // log(...))`. Genau die Reihenfolge, die die Spec unter
-    // „Angriffsrichtungen" als Fehler benennt: die Kürzung bei Zeichen 4096
-    // kann ein Secret-Muster entzweischneiden, sodass danach kein Muster
+    // `redact_text(&truncate_for_log(...))` wäre genau die Reihenfolge, die
+    // die Spec unter „Angriffsrichtungen" als Fehler benennt: die
+    // Kürzung bei Zeichen 4096 kann ein Secret-Muster entzweischneiden, sodass danach kein Muster
     // mehr greift und der Anfang des Geheimnisses im Klartext stehen bleibt.
     // Am heutigen Aufrufer folgenlos (der redigiert den vollen Text schon
     // vorher) — aber der zweite Durchlauf hier existiert gerade für den
@@ -99,10 +98,9 @@ pub(super) fn log_command_execution_failed(session_id: SessionId, command: &str,
         code = err.code(),
         "ssh command execution failed",
     );
-    // `default_log_redactor()` im Feldausdruck, nicht davor: so wird der
+    // Der Aufruf von `default_log_redactor()` steht im Feldausdruck, nicht davor: so wird der
     // `OnceLock` (und damit das Übersetzen aller eingebauten Muster) im
     // Standardbetrieb ohne `debug` gar nicht erst angefasst
-    // (spec-reviewer-Fund, Runde 1).
     tracing::debug!(
         session_id = %session_id,
         code = err.code(),

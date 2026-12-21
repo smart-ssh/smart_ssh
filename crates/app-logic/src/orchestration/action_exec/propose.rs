@@ -1,5 +1,3 @@
-//! Split out of `action_exec.rs` (issue #859, pure move).
-
 use super::*;
 use uuid::Uuid;
 
@@ -77,7 +75,7 @@ async fn refuse_missing_capability(ctx: &ProposeCtx<'_>, action: &AiAction) -> O
 
 /// Gibt zurück, ob die Aktion tatsächlich ausgeführt wurde.
 ///
-/// `earlier_rejection` (Spec 0068, Teil 4, Review-Fund): gemeinsam für alle
+/// `earlier_rejection` (Spec 0068, Teil 4): gemeinsam für alle
 /// Aktionen EINER KI-Antwort. Wird hier gesetzt, sobald eine Aktion
 /// blockiert (`Deny`), wegen fehlender Server-Fähigkeit (Capability)
 /// abgewiesen oder vom Nutzer abgelehnt wird; ist es gesetzt, wird

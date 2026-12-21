@@ -1,5 +1,3 @@
-//! Split out of `action_exec.rs` (issue #859, pure move).
-
 use uuid::Uuid;
 
 use ssh_manager_core::ai::OutputRedactor;
@@ -90,8 +88,7 @@ pub(crate) async fn check_for_injected_instructions(
         // Estimate on the content as it will ACTUALLY be sent: `input` is
         // already cut to the cap (`SecondOpinionInput`). Estimating on the
         // untruncated content for a large file read massively overshoots
-        // the real request size and made the gate wait near-constantly
-        // (spec-reviewer finding, Spec 0061 follow-up fix).
+        // the real request size and would make the gate wait near-constantly.
         wait_for_rate_limit_budget(
             budget,
             crate::compaction::estimate_tokens(input.text()),
@@ -171,7 +168,7 @@ pub(crate) async fn check_for_injected_instructions(
         crate::second_opinion::SideCallOutcome::Verdict(false, _) => {
             emit_chat_injection_check(emitter, session_id, item_id, InjectionCheckState::Clean);
         }
-        // Issue #102 (Maintainer-Entscheidung: fail closed, pro Aktion): Der
+        // Issue #102 (fail closed, pro Aktion): Der
         // Check konnte nicht laufen (Provider-Fehler) oder lieferte kein
         // erkennbares Urteil. `injection_suspected` bleibt unberührt, aber
         // die nächste vorgeschlagene Aktion braucht eine Bestätigung, und

@@ -318,7 +318,7 @@ pub(crate) async fn wait_for_rate_limit_budget(
 ) {
     if let Some(wait) = budget.wait_duration(estimated_input_tokens as u64) {
         // `as_secs_f64().ceil()`, nicht `as_secs()`: Letzteres würde eine
-        // Wartezeit unter 1s zu "in 0s…" abrunden (spec-reviewer Fund) —
+        // Wartezeit unter 1s zu "in 0s…" abrunden —
         // die UI soll nie "sofort" suggerieren, während die App tatsächlich
         // noch wartet.
         crate::events::emit_ai_budget_waiting(
@@ -391,7 +391,7 @@ pub async fn run_chat_turn(
     super::action_exec::announce_second_opinion_setup_failure(session, session_id, emitter);
     // Das Stopp-Flag wird NICHT hier zurückgesetzt, sondern in
     // `app_shell::commands::send_chat_message_impl` atomar mit dem Start des
-    // Turns (Spec 0066, spec-reviewer-Fund: ein Reset erst hier, nach
+    // Turns (Spec 0066: ein Reset erst hier, nach
     // mehreren DB-Zugriffen, verschluckte einen früh gedrückten Stopp).
     // Issue #604: consecutive responses with only invalid tool calls.
     let mut invalid_only_streak = 0u32;
@@ -507,7 +507,7 @@ pub async fn run_chat_turn(
                 }
                 return false;
             }
-            // spec-reviewer-Fund (Spec 0066): wurde in dieser Runde eine
+            // Spec 0066: wurde in dieser Runde eine
             // eingereihte Nachricht in den Verlauf gelegt, der Request aber
             // vor dem Versand gestoppt, hat die KI sie nie gesehen — der
             // Aufrufer muss sie mit einem Folge-Turn beantworten lassen.
@@ -628,8 +628,8 @@ async fn run_one_round(
         ChatRound::FollowUp => false,
     };
     let mut request_context = session.ai.context.lock().await.clone();
-    // spec-reviewer-Fund (Review dieses Schritts, Etappe 3): geklont statt
-    // den `MutexGuard` über den (jetzt potenziell lange laufenden,
+    // Geklont statt den
+    // `MutexGuard` über den (jetzt potenziell lange laufenden,
     // Zusammenfassungs-KI-Aufruf enthaltenden) `compact_for_send`-Aufruf
     // hinweg zu halten — ein Rust-Temporary in Argumentposition lebt sonst
     // bis zum Ende der GESAMTEN Anweisung, würde `system_context_parts`
@@ -701,7 +701,7 @@ async fn run_one_round(
         .iter()
         .map(|a| a.name.clone())
         .collect();
-    // Spec 0068, Teil 4 (Review-Fund): wurde eine Aktion DIESER Antwort
+    // Spec 0068, Teil 4: wurde eine Aktion DIESER Antwort
     // abgelehnt/blockiert, läuft keine weitere Aktion derselben Antwort mehr
     // ohne Rückfrage (s. `handle_action_proposed`).
     let response_had_rejection = std::sync::atomic::AtomicBool::new(false);
@@ -844,7 +844,7 @@ async fn run_one_round(
                 let Some(action) =
                     super::notes::redact_note_proposal(action, session.redactor.as_ref())
                 else {
-                    // spec-reviewer-Fund (Runde 1, Spec 0096): Dieser
+                    // Spec 0096: Dieser
                     // Frühausstieg umgeht `handle_action_proposed` und damit
                     // auch die Stelle, die sonst `earlier_rejection` setzt
                     // (Spec 0068, Teil 4). Ohne diese Zeile könnte auf einen
