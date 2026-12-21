@@ -43,11 +43,13 @@ mod android {
         Ok(())
     });
 
+    /// Keychain entry of the Android native store; same surface as the `keyring` crate.
     pub struct Entry {
         inner: keyring_core::Entry,
     }
 
     impl Entry {
+        /// Fails with `NoDefaultStore` when the native store could not be set up.
         pub fn new(service: &str, username: &str) -> Result<Self> {
             if STORE_RESULT.is_err() {
                 return Err(Error::NoDefaultStore);
@@ -57,18 +59,22 @@ mod android {
             })
         }
 
+        /// Result of setting up the native store.
         pub fn store_status() -> &'static Result<()> {
             &STORE_RESULT
         }
 
+        /// Stores the secret.
         pub fn set_password(&self, password: &str) -> Result<()> {
             self.inner.set_password(password)
         }
 
+        /// Reads the secret.
         pub fn get_password(&self) -> Result<String> {
             self.inner.get_password()
         }
 
+        /// Removes the entry.
         pub fn delete_credential(&self) -> Result<()> {
             self.inner.delete_credential()
         }

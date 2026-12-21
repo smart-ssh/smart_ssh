@@ -7,8 +7,8 @@ use crate::profiles::AuthMethod;
 ///
 /// `Serialize`/`Deserialize`: Teil von `MessageContent::CommandResult`
 /// (Spec 0034, Abschnitt 2 — `persistence-sqlite` serialisiert die gesamte
-/// `MessageContent` als JSON in `chat_messages.content`), s. dortiger
-/// Kommentar.
+/// `MessageContent` als JSON in `chat_messages.content`); s. den Kommentar an
+/// `ChatMessage`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandOutput {
     pub stdout: Vec<u8>,
@@ -24,14 +24,13 @@ pub struct CommandOutput {
     pub truncated: bool,
 }
 
-/// Ergebnis von [`SshTransport::execute_cancellable`](super::SshTransport::execute_cancellable)
-/// (Spec 0027) — trägt zusätzlich zum eigentlichen [`CommandOutput`] mit,
-/// ob ein Abbruch tatsächlich gegriffen hat, bevor das Kommando von selbst
-/// beendet war. Bewusst kein Feld auf `CommandOutput` selbst: der Typ wird
-/// an vielen Stellen (Terminal, Tests) unverändert für regulär beendete
-/// Kommandos verwendet, ein zusätzliches, dort immer `false`/irrelevantes
-/// Feld wäre unnötiger Ballast — `ExecOutcome` bleibt auf den einen
-/// Aufrufer beschränkt, der Abbruch überhaupt kennt.
+/// Result of the cancellable `SshTransport` exec methods
+/// (`execute_cancellable`, `execute_with_stdin_cancellable`,
+/// `execute_streaming`) and of `RunningExec::run` (Spec 0027): the
+/// [`CommandOutput`] plus whether a cancel took effect before the command
+/// ended on its own. Deliberately not a field on `CommandOutput`:
+/// that type is used unchanged for regularly finished commands in many places
+/// (terminal, tests), where such a field would always be `false`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExecOutcome {
     pub output: CommandOutput,
@@ -53,7 +52,8 @@ pub enum OutputStream {
 ///
 /// `Data` carries exactly the bytes the transport also kept for the final
 /// result (after the output cap, never the truncation notice itself).
-/// `Truncated` is sent once, when the output cap is reached; no further
+/// `Truncated` is sent once, either when the output cap is reached or when
+/// the consumer lags behind the bounded channel (issue #922); no further
 /// `Data` follows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExecOutputChunk {

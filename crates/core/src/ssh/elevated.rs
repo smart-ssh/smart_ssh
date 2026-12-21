@@ -386,6 +386,7 @@ pub enum SudoCheck {
     Failed(String),
 }
 
+/// Maps the output of the sudo probe command to a [`SudoCheck`] result.
 pub fn classify_sudo_check(output: &CommandOutput) -> SudoCheck {
     let stderr = String::from_utf8_lossy(&output.stderr).to_lowercase();
     if stderr.contains("must have a tty") || stderr.contains("requiretty") {

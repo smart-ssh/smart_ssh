@@ -259,6 +259,7 @@ impl Default for PromptPause {
 }
 
 impl PromptPause {
+    /// A pause that is not held.
     pub fn new() -> Self {
         Self::default()
     }
@@ -276,6 +277,7 @@ impl PromptPause {
     }
 }
 
+/// Holds a [`PromptPause`] until dropped.
 pub struct PauseGuard<'a>(&'a PromptPause);
 
 impl Drop for PauseGuard<'_> {
@@ -297,6 +299,7 @@ impl std::fmt::Debug for ConnectLog {
 }
 
 impl ConnectLog {
+    /// An empty log.
     pub fn new() -> Self {
         Self::default()
     }

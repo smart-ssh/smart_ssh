@@ -3,15 +3,15 @@
 //! feature = "test-support"))]` statt nur `#[cfg(test)]`: reine
 //! `#[cfg(test)]`-Module sind ausschließlich innerhalb dieser Crate
 //! sichtbar, aber die Kontroll-Logik für `ReadRemoteFile`/`WriteRemoteFile`
-//! (Spec 0020, Abschnitt 4) lebt in `crates/app-shell` — das
-//! `test-support`-Feature dieser Crate macht `MockSftpSession` für dessen
+//! (Spec 0020, Abschnitt 4) lebt in `crates/app-logic` und `crates/app-shell` — das
+//! `test-support`-Feature dieser Crate macht `MockSftpSession` für deren
 //! `[dev-dependencies]` nutzbar (dasselbe Muster wie andere Crates es für
 //! geteilte Test-Doubles verwenden).
 //!
 //! Zustand liegt hinter `Arc<StdMutex<..>>` statt als einfaches Feld:
 //! `MockSftpSession` wird typischerweise als `Box<dyn SftpSession>` in eine
-//! `Session` verschoben (s. `app_tauri::session::Session::sftp`), ein Test
-//! kann danach also nicht mehr direkt auf das ursprüngliche Objekt
+//! `Session` verschoben (s. `app_logic::session::Session::lock_sftp` und `NormalSftpGuard::sftp`), ein
+//! Test kann danach also nicht mehr direkt auf das ursprüngliche Objekt
 //! zugreifen. Ein vor dem Verschieben gezogener `.clone()` (billig — teilt
 //! sich denselben `Arc`) bleibt als Prüf-Handle nutzbar, um z. B. zu
 //! verifizieren, *ob* (und mit welchem Inhalt) eine Methode aufgerufen
@@ -31,6 +31,7 @@ use super::transport::{
 };
 use super::types::RemoteEntry;
 
+/// A file held by [`MockSftpSession`].
 #[derive(Debug, Clone)]
 pub struct MockFile {
     pub content: Vec<u8>,
@@ -184,16 +185,19 @@ enum Change {
     InPlace,
 }
 
+/// In-memory [`SftpSession`] for tests; clones share the same state.
 #[derive(Default, Clone)]
 pub struct MockSftpSession {
     inner: Arc<StdMutex<Inner>>,
 }
 
 impl MockSftpSession {
+    /// An empty file system.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Adds a file with mode 0644 and the current time as modification time.
     pub fn with_file(self, path: impl Into<String>, content: impl Into<Vec<u8>>) -> Self {
         lock_tolerating_poison(&self.inner).files.insert(
             path.into(),
@@ -215,6 +219,8 @@ impl MockSftpSession {
         self
     }
 
+    /// Makes writes to `path` (`write_file`, `write_file_chunked`, `write_range`,
+    /// `create_file_exclusive`) fail with `SshError::SftpPermissionDenied`.
     pub fn with_permission_denied(self, path: impl Into<String>) -> Self {
         lock_tolerating_poison(&self.inner)
             .permission_denied_paths
