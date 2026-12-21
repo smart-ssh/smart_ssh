@@ -1258,11 +1258,20 @@ async fn test_send_turn_builds_the_same_prompt_as_the_shared_builder() {
     .await;
 
     let ctx = session.ai.context.lock().await;
-    assert!(ctx
+    // Issue #2047: the note sections of the system text are the session's
+    // snapshot (empty in this test session); the note itself reaches the model
+    // as a history entry, so the cached history stays valid.
+    assert!(!ctx
         .system_context
         .contains("Docker Compose unter ~/services"));
+    assert!(ctx
+        .history
+        .iter()
+        .any(|m| format!("{m:?}").contains("Docker Compose unter ~/services")));
     assert!(!ctx.system_context.contains("offers no file access (SFTP)"));
-    assert_eq!(ctx.system_context, expected.parts.assemble());
+    let mut frozen_parts = expected.parts.clone();
+    frozen_parts.note_sections = Vec::new();
+    assert_eq!(ctx.system_context, frozen_parts.assemble());
     assert_eq!(ctx.available_actions, expected.available_actions);
     assert!(session
         .safety
