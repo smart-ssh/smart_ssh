@@ -543,16 +543,14 @@ pub async fn rebuild_redactors_for_sessions(
         };
         // With the row gone, the stored value (if any) and the session's
         // current password may differ, and one may contain the other. Both go
-        // through the pattern redactor (which also matches across terminal
-        // control sequences), the longer first so it is masked whole instead of
-        // being split by the shorter one's match. The raw-byte literal set only
+        // through the pattern redactor (which matches across terminal
+        // control sequences) and masks the longer of two overlapping values whole
+        // (tests cover either containing the other). The raw-byte literal set only
         // gets them when a pattern could not be compiled.
         let mut pattern_secrets = secrets.clone();
         let mut sudo_for_patterns = sudo_now.clone();
         if keep_session_sudo {
-            let mut pair: Vec<SecretString> =
-                sudo.clone().into_iter().chain(session_sudo).collect();
-            pair.sort_by_key(|p| std::cmp::Reverse(p.expose_secret().len()));
+            let pair: Vec<SecretString> = sudo.clone().into_iter().chain(session_sudo).collect();
             pattern_secrets = pair
                 .iter()
                 .cloned()
