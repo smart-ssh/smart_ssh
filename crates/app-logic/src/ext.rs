@@ -115,10 +115,10 @@ pub fn open_session_server_ids(state: &AppState) -> Vec<ServerId> {
     state.sessions.server_ids()
 }
 
-/// Rebuilds the redactor of every server that has an open session (and of
-/// no other), e.g. after the secrets an extension knows have changed. Goes
-/// through [`rebuild_server_redactors`]; literal secrets only extend the
-/// redactor.
+/// Rebuilds the redactor of every server that has an open session or a
+/// connection waiting on a host-key decision (and of no other), e.g. after
+/// the secrets an extension knows have changed. Goes through
+/// [`rebuild_server_redactors`]; literal secrets only extend the redactor.
 pub async fn rebuild_redactors_for_open_sessions(state: &AppState) {
     for server_id in open_session_server_ids(state) {
         rebuild_server_redactors(state, server_id).await;

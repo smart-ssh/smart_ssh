@@ -38,7 +38,8 @@
 //! (csh/tcsh cannot read a newline in quotes).
 
 use ssh_manager_core::ssh::elevated::{
-    is_valid_target_user, new_sudo_done_marker, new_sudo_prompt_marker, shell_single_quote,
+    is_valid_target_user, new_command_started_marker, new_sudo_done_marker, new_sudo_prompt_marker,
+    shell_single_quote,
 };
 
 /// Exit code of the command when the tools on the server are not known to be
@@ -173,6 +174,11 @@ const ENTER_ROOT: &str = r#"{ [ -d "$p" ] && [ ! -h "$p" ]; } || exit 71; cd -P 
 pub struct ServerSideCommand {
     pub command: String,
     pub prompt: Option<String>,
+    /// Printed on stdout as the very first thing the shell under sudo does.
+    /// A failed command whose stdout lacks it never got that far (sudo
+    /// refused: not allowed, `-n` needs a password, wrong stored password):
+    /// nothing ran, the caller may continue with the checked steps.
+    pub started: String,
 }
 
 /// The exec line for `op` on `path` as `target_user`. With `password`, the
@@ -230,8 +236,10 @@ fn command_with_tools(
     // same sudo** with a fixed `PATH`, so neither the caller's nor sudo's
     // search path decides which binary runs, and the probes look at the
     // binaries the tool is started from.
+    let started = new_command_started_marker();
     let inner = format!(
-        "PATH={}; export PATH; p={}; {}; {}{}; {tool} {}",
+        "printf '%s\\n' {}; PATH={}; export PATH; p={}; {}; {}{}; {tool} {}",
+        shell_single_quote(&started),
         shell_single_quote(dirs.search),
         shell_single_quote(path),
         op.tool_probe(dirs),
@@ -263,6 +271,7 @@ fn command_with_tools(
     Some(ServerSideCommand {
         command: format!("/bin/sh -c {}", shell_single_quote(&script)),
         prompt,
+        started,
     })
 }
 
@@ -469,6 +478,13 @@ mod tests {
         );
         assert!(chown.command.contains("sudo -k; exit $s"), "{chown:?}");
         assert!(!chown.command.contains("-S -k"), "{chown:?}");
+        // The shell under sudo prints its own marker first, before any probe,
+        // so a failure without it is sudo's refusal (nothing ran).
+        for command in [&delete, &chown] {
+            assert!(command.started.starts_with("smart-ssh-started-"));
+            let at = command.command.find(&command.started).unwrap();
+            assert!(at < command.command.find("p=").unwrap(), "{command:?}");
+        }
     }
 
     /// Runs the root entry of chmod/chown under the local `sh`; `before_cd`
@@ -649,7 +665,10 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
             let args = String::from_utf8(out.stdout)
                 .unwrap()
                 .lines()
-                .filter(|line| !line.starts_with("smart-ssh-sudo-done-"))
+                .filter(|line| {
+                    !line.starts_with("smart-ssh-sudo-done-")
+                        && !line.starts_with("smart-ssh-started-")
+                })
                 .map(str::to_string)
                 .collect();
             (out.status.code(), args)
