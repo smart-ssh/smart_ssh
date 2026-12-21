@@ -542,14 +542,32 @@ pub async fn rebuild_redactors_for_sessions(
             sudo.clone().or_else(|| session_sudo.clone())
         };
         // With the row gone, the stored value (if any) and the session's
-        // current password may differ, and one may contain the other: both
-        // go into the literal set (which masks the longest first), so the longer one is
-        // masked whole instead of being split by the shorter one's match.
+        // current password may differ, and one may contain the other. Both go
+        // through the pattern redactor (which also matches across terminal
+        // control sequences), the longer first so it is masked whole instead of
+        // being split by the shorter one's match. The raw-byte literal set only
+        // gets them when a pattern could not be compiled.
+        let mut pattern_secrets = secrets.clone();
+        let mut sudo_for_patterns = sudo_now.clone();
         if keep_session_sudo {
-            secrets.extend(sudo.clone());
-            secrets.extend(session_sudo);
+            let mut pair: Vec<SecretString> =
+                sudo.clone().into_iter().chain(session_sudo).collect();
+            pair.sort_by_key(|p| std::cmp::Reverse(p.expose_secret().len()));
+            pattern_secrets = pair
+                .iter()
+                .cloned()
+                .chain(secrets.iter().cloned())
+                .collect();
+            sudo_for_patterns = None;
         }
-        let (redactor, compiled) = redactor_with_secrets_checked(sudo_now.as_ref(), &secrets);
+        let (mut redactor, mut compiled) =
+            redactor_with_secrets_checked(sudo_for_patterns.as_ref(), &pattern_secrets);
+        if keep_session_sudo && !compiled {
+            // Fallback: the literal set (longest first) masks what the
+            // pattern could not.
+            secrets = pattern_secrets;
+            (redactor, compiled) = redactor_with_secrets_checked(sudo_now.as_ref(), &secrets);
+        }
         apply_rebuilt_redactor(
             &session,
             redactor,
