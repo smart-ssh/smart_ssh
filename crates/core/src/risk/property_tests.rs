@@ -1,11 +1,11 @@
 //! Property-based tests for the rule-based risk classifier (issue #255).
 //!
 //! Guarantees checked against generated input, at the `proptest` default
-//! case count (24 cases for the oversize-input test, see its `proptest_config`):
+//! case count (16 cases for the oversize-input test, see its `proptest_config`):
 //!
 //! 1. `classify` never panics, also for deeply nested `$(`, and for strings
 //!    between one and two times the length limit (a dedicated test).
-//! 2. `classify` is deterministic.
+//! 2. `classify` is deterministic, also past the length limit.
 //! 3. Chaining never lowers risk: `A <sep> B` is on each axis at least as
 //!    risky as `A` and `B` alone.
 //! 4. A red command stays red when wrapped in `sudo`, `$(…)` or `bash -c`.
@@ -31,12 +31,11 @@ fn shellish_string(max_len: usize) -> impl Strategy<Value = String> {
 
 /// Arbitrary text, biased towards shell syntax, up to twice `limit` bytes.
 ///
-/// The classifier costs roughly 0.1 ms per byte in a debug build, so inputs
-/// near twice the production length limit take up to ~1.5 s each. Properties
-/// that run `classify` more than once per case use a smaller `limit`
-/// (`classify_is_deterministic`), and the oversize shapes have a low weight
-/// so a run of the default 256 cases stays within the nextest timeout on a
-/// loaded runner (issue #2290).
+/// The classifier costs roughly 0.1 ms per byte in a debug build. Callers
+/// pass a `limit` far below the production length limit so that the default
+/// 256 cases stay within the nextest timeout on a loaded runner (issue
+/// #2290); inputs beyond the production limit are covered by
+/// `oversize_command` with fewer cases.
 fn arbitrary_command_up_to(limit: usize) -> impl Strategy<Value = String> {
     let alphabet: Vec<char> = SHELLISH.chars().collect();
     prop_oneof![
@@ -201,12 +200,13 @@ fn assert_red_on_axis(
 
 proptest! {
     // Inputs up to twice the production length limit: a few cases are enough
-    // for "no panic", and each one costs seconds (see `arbitrary_command_up_to`).
-    #![proptest_config(ProptestConfig::with_cases(24))]
+    // for "no panic" and determinism, and each one costs seconds (the
+    // classifier runs twice per case).
+    #![proptest_config(ProptestConfig::with_cases(16))]
     #[test]
-    fn classify_never_panics_past_the_length_limit(command in oversize_command()) {
+    fn classify_is_deterministic_and_never_panics_past_the_length_limit(command in oversize_command()) {
         prop_assert!(command.len() > DEFAULT_MAX_COMMAND_LENGTH);
-        let _ = classify(&command);
+        prop_assert_eq!(classify(&command), classify(&command));
     }
 }
 

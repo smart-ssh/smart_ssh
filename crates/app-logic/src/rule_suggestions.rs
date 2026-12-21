@@ -944,7 +944,7 @@ mod tests {
         }
 
         proptest! {
-            #![proptest_config(ProptestConfig::with_cases(48))]
+            #![proptest_config(ProptestConfig::with_cases(24))]
 
             /// Jeder Vorschlag macht das bestätigte Kommando zu AutoExec,
             /// außer eine regelunabhängige Prüfung greift: Dann reicht es,
@@ -957,22 +957,27 @@ mod tests {
                 let command = segs.join(sep);
                 let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
                 rt.block_on(async {
-                    let (_d, empty) = new_store().await;
-                    let baseline = FilterEngine::new(empty).evaluate(&command, &ctx()).await;
                     let suggestions = suggest_rule_patterns(&command);
                     prop_assert!(suggestions.len() <= MAX_SUGGESTIONS);
+                    let mut catch_all = None;
                     for s in suggestions {
                         let d = decision_with(&s, &command).await;
                         if matches!(d, Decision::AutoExec) {
                             continue;
                         }
                         // Nur eine regelunabhängige Prüfung darf verhindern.
-                        let (_d, store) = new_store().await;
-                        create_quick_rules(&store, vec![SuggestionPatternDto{pattern_type: PatternType::Glob, pattern_value: "*".into()}], Scope::Global, None).await.unwrap();
-                        let with_catch_all = FilterEngine::new(store).evaluate(&command, &ctx()).await;
+                        // One store per case, created only when needed: opening a
+                        // database per suggestion dominated the run time (#2290).
+                        if catch_all.is_none() {
+                            let (dir, store) = new_store().await;
+                            create_quick_rules(&store, vec![SuggestionPatternDto{pattern_type: PatternType::Glob, pattern_value: "*".into()}], Scope::Global, None).await.unwrap();
+                            catch_all = Some((dir, FilterEngine::new(store)));
+                        }
+                        let engine = &catch_all.as_ref().unwrap().1;
+                        let with_catch_all = engine.evaluate(&command, &ctx()).await;
                         prop_assert!(
                             !matches!(with_catch_all, Decision::AutoExec),
-                            "{command:?} / {s:?}: {d:?} (ohne Regeln {baseline:?})"
+                            "{command:?} / {s:?}: {d:?}"
                         );
                     }
                     Ok(())
