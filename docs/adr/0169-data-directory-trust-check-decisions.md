@@ -44,9 +44,10 @@ The reasons carried by `DataDirError` are plain English text, not translation ke
 
 ### 5. Linux ACL check: what it covers (issue #1805)
 
-The Linux check reads only `system.posix_acl_access` and refuses any named user or group entry with effective write permission, including one that names the current user or root.
+The Linux check reads `system.posix_acl_access` (for the data directory itself also `system.posix_acl_default`, which new files inherit; and, only where the access read returns `ENOTSUP`, `system.nfs4_acl`, see below) and refuses any named user or group entry with effective write permission, including one that names the current user or root.
 
-- Not evaluated: default ACLs (they only shape files created later), non-POSIX (NFSv4) ACLs, and sticky ancestors (accepted by mode regardless of who may write, so their ACL is skipped too). macOS extended ACLs are not evaluated either.
+- The default ACL of the data directory itself is judged with the same verdict and error mapping (no NFSv4 fallback: NFSv4 has no separate default ACL). Default ACLs of ancestors and of the pointer file are not evaluated: they only affect new entries in those folders, not the app's data.
+- Not evaluated: sticky ancestors (accepted by mode regardless of who may write, so their ACL is skipped too). macOS extended ACLs are not evaluated either. NFSv4 ACLs are evaluated (issue #1926) only where the POSIX ACL read returns `ENOTSUP`: `system.nfs4_acl` is parsed and an ALLOW entry with a write-class right (including DELETE of the object itself, as the Windows check refuses, ADR 0170) for a principal other than `OWNER@` is refused; `ENODATA`/`ENOTSUP` there mean no ACL, any other error or an unparsable value refuses. Refusing every ACL beyond the mode-equivalent was rejected, because NFS servers return an ACL for every object and most NFS home directories would be refused.
 - Fail closed: `ENODATA` and `ENOTSUP` mean "no ACL"; any other read error (`EIO`, `EACCES`, …) and an unparsable value refuse, naming the object.
 - Rejected: exempting entries that name the current user or root. It needs a name lookup that can fail, and the entry is easily replaced by a plain mode bit if it is wanted.
 

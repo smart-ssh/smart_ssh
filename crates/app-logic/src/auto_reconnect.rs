@@ -267,13 +267,15 @@ pub fn emit_auto_reconnect_changed(
     phase: AutoReconnectPhase,
     attempt: u32,
 ) {
-    if let Ok(value) = serde_json::to_value(AutoReconnectChangedPayload {
-        session_id,
-        phase,
-        attempt,
-    }) {
-        emitter.emit_event(crate::event_names::AUTO_RECONNECT_CHANGED, value);
-    }
+    crate::events::emit(
+        emitter,
+        crate::event_names::AUTO_RECONNECT_CHANGED,
+        &AutoReconnectChangedPayload {
+            session_id,
+            phase,
+            attempt,
+        },
+    );
 }
 
 impl From<AutoReconnectEnd> for AutoReconnectPhase {

@@ -1872,3 +1872,10 @@ async fn host_key_edit_before_apply_conflicts() {
     .unwrap_err();
     assert_eq!(err, BackupOpError::Conflict);
 }
+
+#[test]
+fn host_keys_message_does_not_claim_a_read_failure() {
+    let text = BackupOpError::HostKeys.to_string();
+    assert!(!text.contains("could not be read"), "{text}");
+    assert!(text.contains("prepared or written"), "{text}");
+}
