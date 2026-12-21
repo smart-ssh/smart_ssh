@@ -50,6 +50,7 @@ impl Default for ServerBuilder {
 }
 
 impl ServerBuilder {
+    /// A server with default values.
     pub fn new() -> Self {
         let now = chrono::Utc::now();
         Self {
@@ -76,81 +77,97 @@ impl ServerBuilder {
         }
     }
 
+    /// Sets the server id.
     pub fn id(mut self, id: ServerId) -> Self {
         self.server.id = id;
         self
     }
 
+    /// Sets the display name.
     pub fn name(mut self, name: &str) -> Self {
         self.server.name = name.to_string();
         self
     }
 
+    /// Sets the host name.
     pub fn host(mut self, host: &str) -> Self {
         self.server.host = host.to_string();
         self
     }
 
+    /// Sets the SSH port.
     pub fn port(mut self, port: u16) -> Self {
         self.server.port = port;
         self
     }
 
+    /// Sets the login user name.
     pub fn username(mut self, username: &str) -> Self {
         self.server.username = username.to_string();
         self
     }
 
+    /// Sets the group the server belongs to.
     pub fn group_id(mut self, group_id: Option<GroupId>) -> Self {
         self.server.group_id = group_id;
         self
     }
 
+    /// Sets the tags.
     pub fn tags(mut self, tags: Vec<String>) -> Self {
         self.server.tags = tags;
         self
     }
 
+    /// Sets the login method.
     pub fn auth(mut self, auth: AuthMethod) -> Self {
         self.server.auth = auth;
         self
     }
 
+    /// Sets the notes text.
     pub fn notes(mut self, notes: &str) -> Self {
         self.server.notes = notes.to_string();
         self
     }
 
+    /// Sets the jump host.
     pub fn jump_host(mut self, jump_host: Option<ServerId>) -> Self {
         self.server.jump_host = jump_host;
         self
     }
 
+    /// Sets the post-ingest policy.
     pub fn post_ingest_policy(mut self, policy: crate::profiles::PostIngestPolicy) -> Self {
         self.server.post_ingest_policy = policy;
         self
     }
 
+    /// Switches the AI injection check on or off.
     pub fn ai_injection_check_enabled(mut self, enabled: bool) -> Self {
         self.server.ai_injection_check_enabled = enabled;
         self
     }
 
+    /// Sets the configured SFTP server path.
     pub fn sftp_server_path(mut self, path: Option<&str>) -> Self {
         self.server.sftp_server_path = path.map(str::to_string);
         self
     }
 
+    /// Allows or forbids elevation for the server.
     pub fn elevation_allowed(mut self, allowed: bool) -> Self {
         self.server.elevation_allowed = allowed;
         self
     }
 
+    /// Marks the server as file-transfer-only.
     pub fn file_transfer_only(mut self, on: bool) -> Self {
         self.server.file_transfer_only = on;
         self
     }
 
+    /// Sets the start directory.
     pub fn start_directory(mut self, dir: Option<&str>) -> Self {
         self.server.start_directory = dir.map(str::to_string);
         self
@@ -163,11 +180,13 @@ impl ServerBuilder {
         self
     }
 
+    /// Returns the finished server.
     pub fn build(self) -> Server {
         self.server
     }
 }
 
+/// In-memory `ProfileStore` for tests, with switches to make writes fail.
 #[derive(Default)]
 pub struct InMemoryProfileStore {
     pub groups: Mutex<HashMap<GroupId, Group>>,
@@ -203,15 +222,18 @@ pub struct InMemoryProfileStore {
 }
 
 impl InMemoryProfileStore {
+    /// An empty store.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Adds a group.
     pub fn with_group(self, group: Group) -> Self {
         self.groups.lk().insert(group.id, group);
         self
     }
 
+    /// Adds a server.
     pub fn with_server(self, server: Server) -> Self {
         self.servers.lk().insert(server.id, server);
         self
@@ -223,11 +245,13 @@ impl InMemoryProfileStore {
         self
     }
 
+    /// Makes `create_server` fail.
     pub fn with_failing_create_server(mut self) -> Self {
         self.fail_create_server = true;
         self
     }
 
+    /// Makes `update_server` fail.
     pub fn with_failing_update_server(mut self) -> Self {
         self.fail_update_server = true;
         self
@@ -428,6 +452,7 @@ impl ProfileStore for InMemoryProfileStore {
     }
 }
 
+/// In-memory `CredentialStore` for tests.
 #[derive(Default)]
 pub struct InMemoryCredentialStore {
     pub secrets: Mutex<HashMap<String, SecretString>>,
@@ -480,10 +505,12 @@ pub struct InMemoryCredentialStore {
 }
 
 impl InMemoryCredentialStore {
+    /// An empty store.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Stores `value` under `r`.
     pub fn with_secret(self, r: &CredentialRef, value: &str) -> Self {
         self.secrets.lk().insert(
             r.as_str().to_string(),
@@ -544,6 +571,7 @@ impl InMemoryCredentialStore {
         self
     }
 
+    /// Number of `get()` calls so far.
     pub fn get_calls(&self) -> usize {
         *self.get_calls.lk()
     }
@@ -560,8 +588,7 @@ impl InMemoryCredentialStore {
 
     /// Spec 0098, T4: `true`, solange der eingeschaltete Fehler noch
     /// auftreten darf. Zählt dabei herunter — ohne
-    /// [`Self::failing_only_times`] (also `None`) gilt er unbegrenzt, wie
-    /// bisher.
+    /// [`Self::failing_only_times`] (also `None`) gilt er unbegrenzt.
     fn may_fail_now(&self) -> bool {
         let mut remaining = self.remaining_failures.lk();
         match remaining.as_mut() {

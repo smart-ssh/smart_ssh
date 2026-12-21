@@ -30,19 +30,16 @@ impl RuleBasedRiskClassifier {
     /// Teilkommando einzeln gegen beide Musterlisten und behält je Achse
     /// das höchste gefundene Level.
     pub fn classify(&self, command: &str) -> RiskAssessment {
-        // `segment_command` rekursiert pro `$(...)`-Verschachtelungsebene ohne jede Tiefen-/Längenschranke
-        // (anders als die Filter-Engine, die `DEFAULT_MAX_COMMAND_LENGTH`
-        // bereits VOR jedem Parsing prüft, `filter::engine`) — ein
-        // KI-vorgeschlagenes Kommando mit tausenden verschachtelten `$(`
-        // bringt sonst den GESAMTEN Prozess per Stack-Overflow zum Absturz
-        // (empirisch verifiziert), nicht nur die Session, noch bevor
-        // überhaupt ein Bestätigungsdialog erscheint — erreichbar über einen
-        // kompromittierten/prompt-injizierten KI-Provider oder MCP. Dieselbe
-        // Schranke wie die Filter-Engine reicht laut Messung sicher aus; die
-        // eigentliche Policy-Entscheidung für zu lange Kommandos trifft
-        // ohnehin bereits die Filter-Engine (`FILTER_COMMAND_TOO_LONG`) —
-        // hier zählt nur "nicht abstürzen", ein unklassifiziertes Ergebnis
-        // ist ein akzeptabler Fail-safe.
+        // `segment_command` recurses once per `$(...)` nesting level, bounded
+        // by `MAX_SUBSTITUTION_DEPTH`; the length is not bounded there (the
+        // filter engine checks `DEFAULT_MAX_COMMAND_LENGTH` before any
+        // parsing, `filter::engine`). Without a length cap a command with
+        // thousands of nested `$(` crashes the whole process by stack
+        // overflow before any confirmation dialog appears — reachable via a
+        // compromised or prompt-injected AI provider or MCP. The policy
+        // decision for too-long commands is the filter engine's
+        // (`FILTER_COMMAND_TOO_LONG`); here the point is not to crash, and
+        // over-limit input is still rated, via `overlong_parts`.
         //
         // Over the limit the same parts are rated as the filter engine checks
         // against its Deny rules (`overlong_parts`): the text without
@@ -219,17 +216,15 @@ fn rate_segments(
     resolved: Vec<String>,
     acc: &mut RiskAccumulator,
 ) -> Vec<String> {
-    // Ohne dieselbe Normalisierung, die die Filter-Engine für ihre eigene Hard-Blacklist anwendet
-    // (`resolve_effective_command` — wiederholtes Entfernen von
-    // `sudo`/`doas`/Wrapper-Präfixen und Variablen-Zuweisungen), sind
-    // fast alle Risiko-Muster durch ein vorangestelltes `sudo`/`env`/
-    // `bash -c` wirkungslos, weil sie am Anfang verankert sind (z. B.
-    // die Daten-Risiko-Regexes `^(?:cat|less|head|tail|...)`,
-    // Server-Risiko-Muster wie `shutdown*`/`kill *`) — empirisch
-    // verifiziert: `sudo cat /etc/shadow` klassifizierte zuvor als "kein
-    // Risiko" statt "Daten Rot", obwohl genau das die praktisch
-    // häufigere UND gefährlichere Form ist. Zusätzlich zum rohen Segment
-    // auch die aufgelöste Form prüfen — dasselbe Dual-Text-Muster wie
+    // Without the normalisation the filter engine applies for its own
+    // hard blacklist (`resolve_effective_command` — repeatedly stripping
+    // `sudo`/`doas`/wrapper prefixes and variable assignments), almost all
+    // risk patterns are defeated by a leading `sudo`/`env`/`bash -c`,
+    // because they are anchored at the start (e.g. the data-risk regexes
+    // `^(?:cat|less|head|tail|...)`, server-risk patterns such as
+    // `shutdown*`/`kill *`): `sudo cat /etc/shadow` would rate as "no risk"
+    // instead of "data red". So the resolved form is checked in addition to
+    // the raw segment — dasselbe Dual-Text-Muster wie
     // ADR 0002, hier für die Risiko-Einschätzung statt für Regeln.
     segments.extend(resolved);
     // Trailing-space form (issue #374): `segment_command` trims every
@@ -532,7 +527,7 @@ pub(super) const RESHELL_COMMANDS: &[&str] = &[
     "nsenter",
     "chroot",
     "systemd-run",
-    // Weitere Shells.
+    // Further programs that hand their arguments to another shell.
     "csh",
     "tcsh",
     "ash",

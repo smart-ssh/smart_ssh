@@ -10,7 +10,7 @@
 //!
 //! Zustand liegt hinter `Arc<StdMutex<..>>` statt als einfaches Feld:
 //! `MockSftpSession` wird typischerweise als `Box<dyn SftpSession>` in eine
-//! `Session` verschoben (s. `app_logic::session::Session::sftp`), ein Test
+//! `Session` verschoben (s. `app_logic::session::Session::lock_sftp` and `NormalSftpGuard::sftp`), ein Test
 //! kann danach also nicht mehr direkt auf das ursprüngliche Objekt
 //! zugreifen. Ein vor dem Verschieben gezogener `.clone()` (billig — teilt
 //! sich denselben `Arc`) bleibt als Prüf-Handle nutzbar, um z. B. zu
@@ -31,6 +31,7 @@ use super::transport::{
 };
 use super::types::RemoteEntry;
 
+/// A file held by [`MockSftpSession`].
 #[derive(Debug, Clone)]
 pub struct MockFile {
     pub content: Vec<u8>,
@@ -184,16 +185,19 @@ enum Change {
     InPlace,
 }
 
+/// In-memory [`SftpSession`] for tests; clones share the same state.
 #[derive(Default, Clone)]
 pub struct MockSftpSession {
     inner: Arc<StdMutex<Inner>>,
 }
 
 impl MockSftpSession {
+    /// An empty file system.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Adds a file with mode 0644 and the current time as modification time.
     pub fn with_file(self, path: impl Into<String>, content: impl Into<Vec<u8>>) -> Self {
         lock_tolerating_poison(&self.inner).files.insert(
             path.into(),
@@ -215,6 +219,7 @@ impl MockSftpSession {
         self
     }
 
+    /// Makes accesses to `path` fail with `SshError::SftpPermissionDenied`.
     pub fn with_permission_denied(self, path: impl Into<String>) -> Self {
         lock_tolerating_poison(&self.inner)
             .permission_denied_paths

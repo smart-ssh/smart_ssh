@@ -14,6 +14,7 @@ use crate::shared::ServerId;
 pub struct GroupId(pub Uuid);
 
 impl GroupId {
+    /// A fresh random id.
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
@@ -228,10 +229,12 @@ pub enum AuthMethod {
 pub struct CredentialRef(String);
 
 impl CredentialRef {
+    /// Wraps the key under which a secret is stored.
     pub fn new(key: impl Into<String>) -> Self {
         Self(key.into())
     }
 
+    /// The key as the credential store expects it.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -245,11 +248,9 @@ pub enum NoteTarget {
 }
 
 /// Wohin sich ein `ProposeNoteUpdate`-Vorschlag bezieht (Spec 0016,
-/// Abschnitt 6) — bewusst **kein** Freitext-/ID-Feld mehr: die KI wählte
-/// vorher `target_type`/`target_id` selbst (Spec 0003/0006-Skizze), musste
-/// dafür aber eine `ServerId`/`GroupId` als Text korrekt kennen/formatieren
-/// — genau das führte zum beobachteten `target_id ist keine gültige
-/// UUID`-Bugfall. Stattdessen wählt die KI nur noch zwischen zwei relativen
+/// Abschnitt 6) — bewusst **kein** Freitext-/ID-Feld: die KI müsste
+/// dafür eine `ServerId`/`GroupId` als Text korrekt kennen/formatieren
+/// — fehleranfällig (`target_id ist keine gültige UUID`). Stattdessen wählt die KI nur zwischen zwei relativen
 /// Optionen; das Backend löst daraus die tatsächliche `ServerId`/`GroupId`
 /// **selbst** aus dem Session-Kontext auf (nie eine von der KI gelieferte
 /// ID, s. `app-logic::orchestration::notes::resolve_note_target`).
@@ -324,10 +325,15 @@ pub struct AskUserOption {
     pub description: Option<String>,
 }
 
+/// Fewest options an `AskUser` question may offer.
 pub const ASK_USER_MIN_OPTIONS: usize = 2;
+/// Most options an `AskUser` question may offer.
 pub const ASK_USER_MAX_OPTIONS: usize = 4;
+/// Longest question text, in characters.
 pub const ASK_USER_QUESTION_MAX_CHARS: usize = 500;
+/// Longest option label, in characters.
 pub const ASK_USER_LABEL_MAX_CHARS: usize = 80;
+/// Longest option description, in characters.
 pub const ASK_USER_DESCRIPTION_MAX_CHARS: usize = 200;
 
 /// `true` when the question may be shown as a question card: non-empty

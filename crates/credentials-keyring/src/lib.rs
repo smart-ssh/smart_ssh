@@ -106,6 +106,7 @@ pub struct KeyringCredentialStore {
 }
 
 impl KeyringCredentialStore {
+    /// A store whose entries live under the keychain service `service`.
     pub fn with_service(service: impl Into<String>) -> Self {
         Self {
             service: service.into(),

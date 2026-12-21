@@ -29,6 +29,7 @@ pub struct AuthPromptItem {
     pub echo: bool,
 }
 
+/// What the server asked for: a keyboard-interactive exchange or a plain password.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthPromptKind {
     KeyboardInteractive {
@@ -49,6 +50,7 @@ pub struct AuthPromptRequest {
 }
 
 impl AuthPromptRequest {
+    /// Request for the password of `hop`.
     pub fn password(hop: impl Into<String>) -> Self {
         Self {
             hop: hop.into(),

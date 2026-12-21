@@ -122,7 +122,7 @@ pub enum SshError {
     SftpPermissionDenied(String),
     /// Spec 0069, Teil A3: der Server hat die TCP-Verbindung aktiv
     /// abgelehnt (`io::ErrorKind::ConnectionRefused`) — Port zu oder kein
-    /// SSH-Dienst dort. Bisher in `ConnectionFailed` verschmolzen.
+    /// SSH-Dienst dort.
     ConnectionRefused(String),
     /// Spec 0069, Teil A3: der Hostname ließ sich nicht auflösen (nur beim
     /// ersten Hop). Seit Issue #51 (ADR 0110) erkennt das `ssh_transport`

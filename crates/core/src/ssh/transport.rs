@@ -321,11 +321,12 @@ pub enum TransferEnd {
 /// aufrufen), aber das Geländer wäre weg. Wer hier eine Methode ergänzt,
 /// deklariert sie also ohne Rumpf und trägt sie beim Wrapper nach.
 ///
-/// Ausnahmen mit Default-Rumpf, alle bewusst: [`SftpSession::read_link`]
-/// (meldet „nicht unterstützt“), [`SftpSession::real_path`] und
-/// [`SftpSession::open_read`] (`Ok(None)`, Issue #1790). Keiner dieser Rümpfe
-/// erreicht den inneren Kanal. Der Wrapper delegiert `read_link` und
-/// `real_path` und behält `open_read` bewusst auf dem Standard, sodass
+/// Ausnahmen mit Default-Rumpf, alle bewusst: [`SftpSession::read_link`] und
+/// [`SftpSession::real_path`] (melden „nicht unterstützt“ als `Err`),
+/// [`SftpSession::home_path`] (fragt `real_path`), [`SftpSession::runs_elevated`]
+/// (`false`) und [`SftpSession::open_read`] (`Ok(None)`, Issue #1790). Keiner
+/// dieser Rümpfe erreicht den inneren Kanal. Der Wrapper delegiert `read_link`
+/// und `real_path` und behält `open_read` bewusst auf dem Standard, sodass
 /// Aufrufer auf geprüfte Lesezugriffe per Pfad zurückfallen (ADR 0175).
 #[async_trait]
 pub trait SftpSession: Send {
@@ -405,7 +406,7 @@ pub trait SftpSession: Send {
     /// false`, unabhängig davon, worauf er zeigt). Spec 0054, Teil 3: die
     /// Grundlage dafür, dass rekursives Löschen/chmod nie versehentlich in
     /// ein Symlink-Ziel außerhalb des sichtbaren Baums hinein traversiert
-    /// (s. `commands::delete_recursive`/`chmod_recursive`, die den
+    /// (s. `app_logic::sftp_ops`, `delete_recursive`/`chmod_recursive`, die den
     /// Wurzelpfad damit statt mit `stat` prüfen).
     async fn lstat(&mut self, path: &str) -> Result<RemoteEntry, SshError>;
     /// Issue #1291: target string of the symbolic link at `path` (SFTP

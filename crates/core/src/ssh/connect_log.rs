@@ -55,6 +55,7 @@ pub const TCP_TIMEOUT_CODE: &str = "SSH_TCP_TIMEOUT";
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
+/// One stage of connecting to a server, with the data shown for it.
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub enum ConnectStep {
     /// Namensauflösung des ersten Hops. `addresses` ist leer, solange sie
@@ -151,6 +152,7 @@ pub enum HostKeyCheckResult {
     derive(ts_rs::TS),
     ts(rename = "ConnectAuthMethodKind")
 )]
+/// Login method that one attempt used.
 pub enum AuthMethodKind {
     /// SSH-Methode `none` (Issue #632) — nur als erster Versuch einer
     /// Anmeldung ohne Passwort.
@@ -183,6 +185,7 @@ impl From<&AuthMethod> for AuthMethodKind {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
+/// Outcome of a connect step.
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub enum StepStatus {
     /// Läuft noch — nur in einer Momentaufnahme mitten im Versuch zu sehen.
@@ -259,6 +262,7 @@ impl Default for PromptPause {
 }
 
 impl PromptPause {
+    /// A pause that is not held.
     pub fn new() -> Self {
         Self::default()
     }
@@ -276,6 +280,7 @@ impl PromptPause {
     }
 }
 
+/// Holds a [`PromptPause`] until dropped.
 pub struct PauseGuard<'a>(&'a PromptPause);
 
 impl Drop for PauseGuard<'_> {
@@ -297,6 +302,7 @@ impl std::fmt::Debug for ConnectLog {
 }
 
 impl ConnectLog {
+    /// An empty log.
     pub fn new() -> Self {
         Self::default()
     }
@@ -547,6 +553,7 @@ impl ConnectLog {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
+/// Per-step detail of a [`ConnectStepSnapshot`], tagged by `code` in the serialised form.
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub enum StepDetail {
     /// DNS / TCP: `host:port` being contacted.
