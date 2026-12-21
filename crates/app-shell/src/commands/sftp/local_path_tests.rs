@@ -1096,8 +1096,11 @@ async fn open_edit_copy_judges_names_without_a_program_extension_by_content() {
         use std::os::unix::fs::PermissionsExt;
         let unreadable = write("unreadable", b"text");
         std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Mode 000 does not stop a superuser; nothing to prove there.
         if std::fs::File::open(&unreadable).is_err() {
             assert!(open(&unreadable, none.clone()).is_err());
+        } else {
+            eprintln!("skipped: the file stays readable for this user");
         }
     }
     // A program the user set for the (unknown) type still opens the file.
