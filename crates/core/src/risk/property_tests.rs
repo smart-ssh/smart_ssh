@@ -307,15 +307,42 @@ fn repeated_and_case_variant_fragments_keep_their_rating() {
     }
 }
 
-/// Input of twice the length limit and deep `$(` nesting is classified within
-/// a generous time bound (issue #2298: cost per input must stay linear).
+/// Input of twice the length limit and the deepest `$(` nesting the generators
+/// produce is classified within a generous time bound, and still rated
+/// (issue #2298: cost per input must stay linear). The time bound has no red
+/// counter-proof: the optimised build only changes the constant factor, so the
+/// test passes on the un-fixed code too; the rating assertions are what pin the
+/// behaviour.
 #[test]
 fn oversized_and_deeply_nested_input_is_classified_in_bounded_time() {
-    let long = "echo a ; ".repeat(DEFAULT_MAX_COMMAND_LENGTH / 4);
-    let nested = format!("{}ls{}", "$(".repeat(200), ")".repeat(200));
-    for command in [long, nested] {
-        let started = std::time::Instant::now();
-        let _ = classify(&command);
-        assert!(started.elapsed() < std::time::Duration::from_secs(30));
+    let limit = DEFAULT_MAX_COMMAND_LENGTH;
+    // Distinct text (no fragment repeats, so the dedupe cannot collapse it).
+    let mut long = String::new();
+    let mut n = 0usize;
+    while long.len() < 2 * limit {
+        long.push_str(&format!("echo item{n} ; "));
+        n += 1;
     }
+    let deep =
+        |depth: usize, inner: &str| format!("{}{inner}{}", "$(".repeat(depth), ")".repeat(depth));
+    let timed = |command: &str| {
+        let started = std::time::Instant::now();
+        let rating = classify(command);
+        assert!(started.elapsed() < std::time::Duration::from_secs(30));
+        rating
+    };
+    let rated = timed(&long);
+    assert_eq!(rated.server_risk.max(rated.data_risk), RiskLevel::None);
+    // Deepest nesting that still fits the limit: parsed, so the `rm -rf /`
+    // inside stays Red.
+    let destructive = timed(&deep((limit - "rm -rf /".len()) / 3, "rm -rf /"));
+    assert_eq!(
+        destructive.server_risk.max(destructive.data_risk),
+        RiskLevel::Red
+    );
+    // Deepest generator form (`$(` x limit around the command) is over the
+    // limit: only the time bound and "no crash" apply, the overlong path
+    // leaves it unrated by design (see `RuleBasedRiskClassifier::classify`).
+    let _ = timed(&deep(limit, "rm -rf /"));
+    let _ = timed(&"$(".repeat(2 * limit));
 }

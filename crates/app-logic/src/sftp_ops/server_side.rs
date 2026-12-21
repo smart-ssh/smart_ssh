@@ -936,6 +936,7 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
 
     /// The fixed `PATH` is the very first statement of the inner script, before
     /// the start marker's `printf`.
+    #[cfg(unix)]
     #[test]
     fn the_fixed_path_is_the_first_statement_of_the_inner_script() {
         for op in ops() {

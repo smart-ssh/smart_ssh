@@ -341,15 +341,19 @@ mod shell_bound_feed {
         let edit = || ActionUserDecision::EditThenApprove {
             command: "sudo ls -l".to_string(),
         };
-        let (calls, _) =
-            run_with_shell_change(CommandShell::Posix, CommandShell::Posix, edit()).await;
+        let (calls, _) = Box::pin(run_with_shell_change(
+            CommandShell::Posix,
+            CommandShell::Posix,
+            edit(),
+        ))
+        .await;
         assert_eq!(calls.len(), 1, "{calls:?}");
         for (decided, after) in [
             (CommandShell::Posix, CommandShell::Other),
             (CommandShell::Other, CommandShell::Posix),
             (CommandShell::Posix, CommandShell::Status),
         ] {
-            let (calls, ran) = run_with_shell_change(decided, after, edit()).await;
+            let (calls, ran) = Box::pin(run_with_shell_change(decided, after, edit())).await;
             assert!(calls.is_empty(), "{decided:?} -> {after:?}: {calls:?}");
             assert_eq!(ran, ["sudo ls -l".to_string()], "{decided:?} -> {after:?}");
         }
