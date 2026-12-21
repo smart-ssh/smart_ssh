@@ -322,7 +322,8 @@ fn repeated_and_case_variant_fragments_keep_their_rating() {
 fn distinct_fragments_of_equal_length_are_all_rated() {
     // The dedupe must key on the text: a risky fragment of the same length as
     // an earlier harmless one, or after many distinct harmless ones, is rated.
-    let risky = classify("echo aaaaaaaa ; rm -rf /");
+    // "echo aaa" and "rm -rf /" are both 8 bytes long.
+    let risky = classify("echo aaa ; rm -rf /");
     assert_eq!(risky.server_risk.max(risky.data_risk), RiskLevel::Red);
     let mut command = String::new();
     for n in 0..200 {
@@ -360,6 +361,16 @@ fn oversized_and_deeply_nested_input_is_classified_in_bounded_time() {
     };
     let rated = timed(&long);
     assert_eq!(rated.server_risk.max(rated.data_risk), RiskLevel::None);
+    // Over the limit a risky fragment after many distinct harmless ones (and
+    // one of the same length as an earlier one) is still rated.
+    for tail in ["rm -rf /", "RM -RF /"] {
+        let risky = timed(&format!("echo aaa ; {long}{tail}"));
+        assert_eq!(
+            risky.server_risk.max(risky.data_risk),
+            RiskLevel::Red,
+            "{tail}"
+        );
+    }
     // Deepest nesting that still fits the limit: parsed, so the `rm -rf /`
     // inside stays Red.
     let destructive = timed(&deep((limit - "rm -rf /".len()) / 3, "rm -rf /"));

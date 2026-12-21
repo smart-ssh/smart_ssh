@@ -54,6 +54,7 @@ impl RuleBasedRiskClassifier {
             if let Some(head) = parts.head {
                 classify_into(head, 0, &mut acc);
             }
+            // Identical and case-only-different pieces are rated once.
             let mut fragments = Vec::new();
             let mut seen = std::collections::HashSet::new();
             for fragment in parts.pieces {
