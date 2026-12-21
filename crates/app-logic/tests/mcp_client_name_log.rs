@@ -17,6 +17,8 @@ use ssh_manager_core::profiles::AiAction;
 use ssh_manager_core::shared::ServerId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::EnvFilter;
 
 const TOKEN: &str = "t";
 const MARKER: &str = "CLIENT-NAME-MARKER-1722";
@@ -66,7 +68,12 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Buf {
     }
 }
 
-async fn post(addr: std::net::SocketAddr, session: Option<&str>, body: &str) -> String {
+async fn post(
+    addr: std::net::SocketAddr,
+    session: Option<&str>,
+    body: &str,
+    extra_headers: &str,
+) -> String {
     let mut stream = TcpStream::connect(addr).await.unwrap();
     let session = session
         .map(|s| format!("mcp-session-id: {s}\r\n"))
@@ -74,7 +81,7 @@ async fn post(addr: std::net::SocketAddr, session: Option<&str>, body: &str) -> 
     let req = format!(
         "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {TOKEN}\r\n\
          Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\n\
-         {session}Connection: close\r\nContent-Length: {}\r\n\r\n{body}",
+         {session}{extra_headers}Connection: close\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     );
     stream.write_all(req.as_bytes()).await.unwrap();
@@ -96,10 +103,10 @@ async fn post(addr: std::net::SocketAddr, session: Option<&str>, body: &str) -> 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_oversized_client_name_stays_out_of_the_default_log() {
     let buf = Buf::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_env_filter(default_filter())
-        .with_writer(buf.clone())
-        .finish();
+    let (filter, reload) = tracing_subscriber::reload::Layer::new(default_filter());
+    let subscriber = tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer().with_writer(buf.clone()));
     tracing::subscriber::set_global_default(subscriber).unwrap();
 
     let handle = mcp_server::serve(
@@ -124,7 +131,7 @@ async fn test_oversized_client_name_stays_out_of_the_default_log() {
         }
     })
     .to_string();
-    let reply = post(addr, None, &init).await;
+    let reply = post(addr, None, &init, "").await;
     // The handshake really ran: the server answered with its own info.
     assert!(
         reply.contains("serverInfo"),
@@ -139,9 +146,9 @@ async fn test_oversized_client_name_stays_out_of_the_default_log() {
         })
         .map(|s| s.trim().to_string());
     let notified = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
-    post(addr, session.as_deref(), notified).await;
+    post(addr, session.as_deref(), notified, "").await;
 
-    let log = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+    let log = take(&buf);
     assert!(
         !log.contains(MARKER),
         "the client name reached the default log ({} bytes)",
@@ -150,19 +157,15 @@ async fn test_oversized_client_name_stays_out_of_the_default_log() {
     assert!(log.len() < 10_000, "log line far larger than expected");
 
     // The library's warn-level events must stay out as well: an oversized
-    // request id, an unknown method name, a protocol-version mismatch.
-    let big = "y".repeat(100_000);
+    // request id and method name on a failing request, and a protocol
+    // version header. First prove under a permissive filter that each
+    // marker does reach the log, so the default-filter check below can fail.
+    let big = "y".repeat(10_000);
     let m2 = "ID-MARKER-1722";
     let m3 = "METHOD-MARKER-1722";
     let m4 = "VERSION-MARKER-1722";
-    let bodies = [
-        format!(r#"{{"jsonrpc":"2.0","id":"{m2}{big}","method":"ping"}}"#),
-        format!(r#"{{"jsonrpc":"2.0","id":7,"method":"{m3}{big}"}}"#),
-        format!(r#"{{"jsonrpc":"2.0","id":8,"method":"{m3}{big}","params":{{}}}}"#),
-    ];
-    for b in &bodies {
-        post(addr, session.as_deref(), b).await;
-    }
+    let bad = format!(r#"{{"jsonrpc":"2.0","id":"{m2}{big}","method":"{m3}{big}"}}"#);
+    // The library warns when the header differs from the initialize body.
     let init2 = serde_json::json!({
         "jsonrpc": "2.0", "id": 2, "method": "initialize",
         "params": {
@@ -172,10 +175,33 @@ async fn test_oversized_client_name_stays_out_of_the_default_log() {
         }
     })
     .to_string();
-    post(addr, None, &init2).await;
-    let log = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+    let ver = "MCP-Protocol-Version: 2025-06-18\r\n";
+    let probe = |session: Option<String>| {
+        let (bad, init2) = (bad.clone(), init2.clone());
+        async move {
+            post(addr, session.as_deref(), &bad, "").await;
+            post(addr, None, &init2, ver).await;
+        }
+    };
+    reload.reload(EnvFilter::new("info,rmcp=warn")).unwrap();
+    take(&buf);
+    probe(session.clone()).await;
+    let loud = take(&buf);
+    for m in [m2, m3, m4] {
+        assert!(
+            loud.contains(m),
+            "{m} never reaches the log even at rmcp=warn"
+        );
+    }
+    reload.reload(default_filter()).unwrap();
+    probe(session.clone()).await;
+    let log = take(&buf);
     for m in [m2, m3, m4] {
         assert!(!log.contains(m), "{m} reached the default log");
     }
     assert!(log.len() < 10_000, "log far larger than expected");
+}
+
+fn take(buf: &Buf) -> String {
+    String::from_utf8(std::mem::take(&mut *buf.0.lock().unwrap())).unwrap()
 }
