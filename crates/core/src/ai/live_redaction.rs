@@ -9,7 +9,8 @@
 //! only in whole lines and only when the redaction of those lines is stable:
 //!
 //! - **Context before:** the lines are redacted together with up to
-//!   [`CONTEXT_BYTES`] of already released output, so a value whose key was
+//!   [`CONTEXT_BYTES`] of already released output (more for an open block
+//!   scalar, see below), so a value whose key was
 //!   on an earlier line is still recognised.
 //! - **Look-ahead after:** at least one further complete line must have
 //!   arrived, and the redaction of the released lines must be a prefix of
@@ -23,18 +24,27 @@
 //!   shown context, the released block is replaced by one placeholder
 //!   instead of its text.
 //!
+//! - **Block scalars:** the body of a YAML block scalar is masked together
+//!   with its key line, so the context is kept back to that line while the
+//!   released tail is such a body (the redactor's header rule, decided on the
+//!   decoded line, Spec 0095 A8). A body that would need more than
+//!   [`MAX_HELD_BYTES`] of context stalls the stream like any other hold.
+//!
 //! What is held back appears with the final result when the command ends.
 //! The last line of a stream therefore only appears live once the next line
-//! follows. Above [`MAX_HELD_BYTES`] held back without a stable cut, the live
-//! view of that stream stops (fail-safe) — the final result is unaffected.
+//! follows. Above [`MAX_HELD_BYTES`] held back without a stable cut (or kept as
+//! context for a block scalar), the live view of that stream stops (fail-safe)
+//! — the final result is unaffected.
 
 use super::redactor::{OutputRedactor, REDACTED_PLACEHOLDER};
+use super::redactor_key_names::{ends_in_block_header, indent_of};
 
 /// Already released raw output kept as left context for the next release.
 pub const CONTEXT_BYTES: usize = 4096;
 
 /// Upper bound for output held back without a stable cut (e.g. an open
-/// private key block that never ends). Beyond it the stream stops showing
+/// private key block that never ends) and for the context kept for an open
+/// block scalar. Beyond it the stream stops showing
 /// live output, so the redaction work per release stays bounded.
 pub const MAX_HELD_BYTES: usize = 256 * 1024;
 
@@ -100,15 +110,26 @@ impl LiveOutputRedactor {
                 };
                 let lines: Vec<u8> = self.pending.drain(..cut).collect();
                 self.context.extend_from_slice(&lines);
-                trim_context(&mut self.context);
+                if !trim_context(&mut self.context) {
+                    // An open block scalar is longer than the context may
+                    // grow: stop showing live output instead of showing its
+                    // body unmasked.
+                    self.stall();
+                }
                 return released;
             }
         }
         if self.pending.len() > MAX_HELD_BYTES {
-            self.stalled = true;
-            self.pending = Vec::new();
+            self.stall();
         }
         String::new()
+    }
+
+    /// Stops the live output of this stream and frees what it held.
+    fn stall(&mut self) {
+        self.stalled = true;
+        self.pending = Vec::new();
+        self.context = Vec::new();
     }
 }
 
@@ -143,10 +164,13 @@ fn line_ends(data: &[u8]) -> Vec<usize> {
 }
 
 /// Keeps at most [`CONTEXT_BYTES`] of the released tail, starting at a line
-/// start when the tail contains one.
-fn trim_context(context: &mut Vec<u8>) {
+/// start when the tail contains one. The cut moves further back, up to the
+/// key line, while the tail is the body of a YAML block scalar (Spec 0095,
+/// A8): the body is masked only together with its key line. Returns `false`
+/// when that would keep more than [`MAX_HELD_BYTES`].
+fn trim_context(context: &mut Vec<u8>) -> bool {
     if context.len() <= CONTEXT_BYTES {
-        return;
+        return true;
     }
     let mut start = context.len() - CONTEXT_BYTES;
     if let Some(pos) = context[start..context.len() - 1]
@@ -155,7 +179,88 @@ fn trim_context(context: &mut Vec<u8>) {
     {
         start += pos + 1;
     }
+    let start = block_scalar_start(context, start);
+    if context.len() - start > MAX_HELD_BYTES {
+        return false;
+    }
     context.drain(..start);
+    true
+}
+
+/// How one view of the redactor sees a line of the context: its indentation
+/// (`None` for a blank line) and whether it ends in a block scalar header.
+type LineView = fn(&[u8]) -> (Option<usize>, bool);
+
+/// The line as it is, escape sequences included.
+fn raw_view(line: &[u8]) -> (Option<usize>, bool) {
+    let text = super::terminal_escapes::decode(line);
+    (indent_of(&text), ends_in_block_header(&text))
+}
+
+/// The line with its escape sequences removed.
+fn stripped_view(line: &[u8]) -> (Option<usize>, bool) {
+    let text = super::terminal_escapes::strip(line);
+    (indent_of(&text), ends_in_block_header(&text))
+}
+
+/// The line start from which the context has to be kept: `start` itself, or
+/// the start of the outermost block scalar header line that the tail from
+/// `start` on may be the body of (a line that is less indented than the key
+/// line ends the block, so only deeper lines can belong to one). The redactor
+/// masks a block in the raw and in the stripped text and shows the union, so
+/// each of the two views is followed on its own and the earlier start wins.
+fn block_scalar_start(context: &[u8], start: usize) -> usize {
+    // A tail that begins inside a line is judged by the whole line.
+    let from = context[..start]
+        .iter()
+        .rposition(|b| *b == b'\n' || *b == b'\r')
+        .map_or(0, |p| p + 1);
+    [raw_view as LineView, stripped_view as LineView]
+        .into_iter()
+        .filter_map(|view| header_line(context, from, view))
+        .min()
+        .map_or(start, |header| header.min(start))
+}
+
+/// The start of the outermost block scalar header line behind which the lines
+/// from `from` on are indented deeper, as `view` sees them.
+fn header_line(context: &[u8], from: usize, view: LineView) -> Option<usize> {
+    // A blank-only tail has no limit yet: the next lines may still be the
+    // body of the header in front of it.
+    let mut limit = context[from..]
+        .split(|b| *b == b'\n' || *b == b'\r')
+        .filter_map(|line| view(line).0)
+        .min()
+        .unwrap_or(usize::MAX);
+    if limit == 0 {
+        return None;
+    }
+    // The first line of the tail is kept whole, so its own header counts.
+    let first = context[from..]
+        .split(|b| *b == b'\n' || *b == b'\r')
+        .next()
+        .unwrap_or_default();
+    let mut found = view(first).1.then_some(from);
+    // Lines before `from`, newest first.
+    let mut end = from;
+    while end > 0 {
+        let begin = context[..end - 1]
+            .iter()
+            .rposition(|b| *b == b'\n' || *b == b'\r')
+            .map_or(0, |p| p + 1);
+        let (indent, header) = view(&context[begin..end - 1]);
+        if let Some(indent) = indent.filter(|i| *i < limit) {
+            if header {
+                found = Some(begin);
+            }
+            if indent == 0 {
+                break;
+            }
+            limit = indent;
+        }
+        end = begin;
+    }
+    found
 }
 
 #[cfg(test)]
@@ -322,6 +427,194 @@ mod tests {
     }
 
     #[test]
+    fn test_block_scalar_longer_than_the_context_is_never_shown() {
+        // The body is longer than `CONTEXT_BYTES`: the key line leaves the
+        // plain context long before the body ends.
+        let mut raw = String::from("app:\n  password: |\n");
+        for i in 0..400 {
+            raw.push_str(&format!("    blockword{i} filler filler\n"));
+        }
+        raw.push_str("  next: visible\nend\n");
+        assert!(raw.len() > 3 * CONTEXT_BYTES);
+        assert!(!final_redaction(&raw).contains("blockword"));
+        for chunk in [7, 100, 1000, 100_000] {
+            let shown = live_view(&raw, chunk);
+            assert!(
+                !shown.contains("blockword"),
+                "chunk size {chunk}: live view showed the block body"
+            );
+            assert!(shown.contains("next: visible"), "chunk size {chunk}");
+        }
+    }
+
+    /// The header forms and colours of the redactor's header rule are decided
+    /// on the decoded line, so a long body is never shown for any of them.
+    #[test]
+    fn test_block_scalar_header_forms_and_colours_are_never_shown_live() {
+        for header in [
+            "  password: |2",
+            "  password: >+ # note",
+            "  db_password_file: |",
+            "  \x1b[1mpassword\x1b[0m: |",
+            "\x1b[32m  password:\x1b[m |-\x1b[K",
+            "  SECRET_KEY: >-",
+            "  \x1b]0;t\x07password: |",
+        ] {
+            let mut raw = format!("app:\n{header}\n");
+            for i in 0..400 {
+                raw.push_str(&format!("    blockword{i} filler filler\n"));
+            }
+            raw.push_str("  next: visible\nend\n");
+            assert!(!final_redaction(&raw).contains("blockword"), "{header:?}");
+            for chunk in [7, 100, 1000, 100_000] {
+                let shown = live_view(&raw, chunk);
+                assert!(
+                    !shown.contains("blockword"),
+                    "{header:?}, chunk size {chunk}: live view showed the block body"
+                );
+            }
+        }
+    }
+
+    /// The live view must not show `word`, which the final result masks, for
+    /// any of the chunk sizes.
+    fn assert_live_never_shows(raw: &str, word: &str) {
+        assert!(!final_redaction(raw).contains(word), "precondition");
+        for chunk in [97, 1000, 4000] {
+            let shown = live_view(raw, chunk);
+            assert!(
+                !shown.contains(word),
+                "chunk size {chunk}: live view showed {word:?}"
+            );
+        }
+    }
+
+    fn filler_lines(prefix: &str, count: usize) -> String {
+        (0..count)
+            .map(|i| format!("{prefix}blockword{i} filler filler filler\n"))
+            .collect()
+    }
+
+    /// Body lines that start with a colour code are a body in the stripped
+    /// view only; the raw view alone would end the block at the first one.
+    #[test]
+    fn test_block_scalar_body_lines_with_a_leading_escape_are_never_shown() {
+        let raw = format!(
+            "app:\n  password: |\n{}  next: visible\nend\n",
+            filler_lines("\x1b[0m    ", 300)
+        );
+        assert_live_never_shows(&raw, "blockword299");
+    }
+
+    /// The tail of the context starts inside one very long body line.
+    #[test]
+    fn test_block_scalar_after_a_very_long_body_line_is_never_shown() {
+        let raw = format!(
+            "password: |\n    {}\n{}  next: visible\nend\n",
+            "x".repeat(2 * CONTEXT_BYTES),
+            filler_lines("    ", 3)
+        );
+        assert_live_never_shows(&raw, "blockword2");
+    }
+
+    /// Only blank lines are left of the context, the body follows.
+    #[test]
+    fn test_block_scalar_after_a_blank_tail_is_never_shown() {
+        let raw = format!(
+            "password: |\n    first\n{}{}  next: visible\nend\n",
+            "\n".repeat(CONTEXT_BYTES + 100),
+            filler_lines("    ", 3)
+        );
+        assert_live_never_shows(&raw, "blockword2");
+    }
+
+    /// An inner header whose body ends with lines of the outer block.
+    #[test]
+    fn test_block_scalar_nested_in_another_one_is_never_shown() {
+        let raw = format!(
+            "password: |\n  secret: |\n{}  tailword\n  more\nnext: visible\nend\n",
+            filler_lines("    ", 300)
+        );
+        assert_live_never_shows(&raw, "tailword");
+    }
+
+    #[test]
+    fn test_block_scalar_beyond_the_hold_limit_stalls_the_live_view() {
+        let mut raw = String::from("password: |\n");
+        while raw.len() < 2 * MAX_HELD_BYTES {
+            raw.push_str("  blockword filler filler filler filler\n");
+        }
+        let shown = live_view(&raw, 10_000);
+        assert!(!shown.contains("blockword"));
+    }
+
+    /// Crafted output of repeated keys is masked in the live view as in the
+    /// final result: the budget of the nested-key search is counted per line,
+    /// so it does not depend on where the view starts, and past it the rest of
+    /// the line of the key is masked.
+    #[test]
+    fn test_live_view_of_repeated_keys_is_masked_like_the_final_result() {
+        let word = "apiKey=".repeat(580);
+        let raw = format!("{word}\n").repeat(40);
+        let shown = live_view(&raw, 4096);
+        assert!(!shown.contains("apiKey=apiKey"), "unmasked values");
+        // The last line appears only with the final result.
+        let last = final_redaction(&raw);
+        assert!(
+            last.starts_with(&shown),
+            "live view differs from the result"
+        );
+        assert!(shown.lines().count() >= 38, "{}", shown.lines().count());
+    }
+
+    /// The work of the live view on the reported shape (about 1 MB of lines of
+    /// repeated keys, chunks of 4096 bytes) is counted, not timed. Each release
+    /// redacts a few views of a few lines, and each line is charged at most
+    /// twice its own length plus one key, but at least 512 bytes (values searched again, plus a cost per key), so
+    /// the work is a small multiple of the text. With only a cap per line of
+    /// 32 KB the same shape counts about 50 million, and without a budget about
+    /// 1.8 billion. The per-line counting itself is proved by the tests of
+    /// `redactor_key_names` and the next test.
+    #[test]
+    fn test_live_view_work_on_crafted_repeated_keys_is_bounded() {
+        let raw = format!("{}\n", "apiKey=".repeat(580)).repeat(260);
+        assert!(raw.len() > 1_000_000);
+        super::super::redactor_key_names::work_count::take();
+        let shown = live_view(&raw, 4096);
+        let searched = super::super::redactor_key_names::work_count::take();
+        assert!(!shown.contains("apiKey=apiKey"), "unmasked values");
+        assert!(shown.lines().count() >= 258, "{}", shown.lines().count());
+        // The live view redacts each line a few times (window and context):
+        // about 6 times the text at this head, 8 or more times the text with
+        // a budget that only the cap of 32 KB bounds.
+        let bound = 8 * raw.len();
+        assert!(searched > 0 && searched <= bound, "{searched} > {bound}");
+    }
+
+    /// After many lines of nested keys the next line is redacted the same in
+    /// the live view and in the final result: the live view starts at a later
+    /// line than the final result, and what a line shows does not depend on the
+    /// lines in front of it.
+    #[test]
+    fn test_live_view_after_many_lines_of_nested_keys_matches_the_final_result() {
+        let busy = format!("{}z\n", "apiKey=".repeat(15)).repeat(200);
+        let raw = format!(
+            "{busy}apiKey={} visible words\nnext line\nlast line\n",
+            "z".repeat(300)
+        );
+        let result = final_redaction(&raw);
+        assert!(result.contains("visible words"), "{result:?}");
+        for chunk in [97, 1000, 4096] {
+            let shown = live_view(&raw, chunk);
+            assert!(shown.contains("visible words"), "chunk {chunk}");
+            assert!(
+                result.starts_with(&shown),
+                "chunk {chunk}: differs from the result"
+            );
+        }
+    }
+
+    #[test]
     fn test_released_text_equals_final_result_for_plain_output() {
         let raw: String = (0..200).map(|i| format!("line {i}\n")).collect();
         let shown = live_view(&raw, 13);
@@ -338,6 +631,33 @@ mod tests {
             assert!(!shown.contains('\u{1b}'), "chunk {chunk}: {shown:?}");
             assert!(!shown.contains("[01;31m"), "chunk {chunk}: {shown:?}");
             assert!(!shown.contains("[K"), "chunk {chunk}: {shown:?}");
+        }
+    }
+
+    /// Issue #1951 inputs the rule list already masks: a keyword glued to
+    /// the right of other text, and empty keys in front of the filled one.
+    /// Guards that the combined redactor keeps masking them in the final
+    /// result and, at every chunk size, in the live view.
+    #[test]
+    fn test_glued_keyword_and_empty_keys_never_show_the_value() {
+        let token = format!("{}_{}", "ghp", "Secret123");
+        for (raw, secret) in [
+            (
+                "foo=SECRETVALUEtoken=xyz\nnext\nmore\n".to_string(),
+                "xyz".to_string(),
+            ),
+            (
+                "X=abcPASSWORD=hunter2\nnext\nmore\n".to_string(),
+                "hunter2".to_string(),
+            ),
+            (
+                format!(
+                    "environment:\n  DB_PASSWORD:\n  TOKEN:\n  GITHUB_TOKEN: {token}\nnext\nmore\n"
+                ),
+                token,
+            ),
+        ] {
+            assert_never_shows(&raw, &secret);
         }
     }
 }

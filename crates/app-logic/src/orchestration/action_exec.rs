@@ -3,6 +3,8 @@
 //! vollständigen Kontext (Spec 0083: reine Verschiebung aus
 //! `orchestration.rs`, keine Verhaltensänderung).
 
+#[cfg(any(test, feature = "test-support"))]
+mod decide_proposed;
 mod decision;
 mod execute;
 mod injection;
@@ -12,6 +14,8 @@ mod propose;
 mod rejected_action;
 mod risk;
 
+#[cfg(any(test, feature = "test-support"))]
+pub use decide_proposed::{decide_proposed_command, ProposedCommandDecision};
 pub(crate) use execute::{emit_action_error, emit_action_error_with_server_text};
 pub(crate) use injection::{
     announce_second_opinion_setup_failure, check_for_injected_instructions, INJECTION_REASON_MARKER,
@@ -106,6 +110,9 @@ use super::remote_files::{
 mod tests_core;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
+mod tests_action_error;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_decision_steps;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
@@ -134,6 +141,7 @@ mod tests_activity_connection;
 mod tests_backup_reread;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
+mod tests_decide;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 mod tests_outgoing;
@@ -141,6 +149,10 @@ mod tests_outgoing;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_pending_confirmation;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_pending_requests;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
@@ -202,6 +214,11 @@ pub(super) enum PreparedDecision<'a> {
         reason: String,
         code: String,
         pending: PendingConfirmation<'a>,
+        /// The report that the user is asked (issue #1709), started where the
+        /// confirmation is shown and ended when the wait is cleaned up. Set
+        /// right after the announcement, so a slow second opinion cannot delay
+        /// it (issue #1845); `None` until then or when nobody listens.
+        notice: Option<crate::pending_request_notifier::PendingRequestGuard>,
     },
 }
 
@@ -216,6 +233,8 @@ fn empty_store() -> &'static crate::test_support::InMemoryProfileStore {
 mod tests_error_fencing;
 #[cfg(test)]
 mod tests_injection_reason;
+#[cfg(test)]
+mod tests_injection_streams;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
