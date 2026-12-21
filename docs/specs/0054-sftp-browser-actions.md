@@ -228,8 +228,10 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   `SSH_SFTP_TREE_CHANGED`, ohne Einzelschritte); ein relativer Pfad ist zu diesem Zeitpunkt schon absolut (s. oben); bei
   jedem absoluten Pfad weicht der vom Server gelesene physische Pfad ab, wenn
   ein Ordner darüber ein Link ist oder anders geschrieben wurde, und die Aktion
-  endet mit `SSH_SFTP_TREE_CHANGED` (eine doppelte oder abschließende
-  Schreibweise des Pfads selbst gilt als dieselbe Stelle); ein Pfad mit `..`
+  endet mit `SSH_SFTP_TREE_CHANGED` (bei chmod und chown endet auch ein
+  Pfad mit doppeltem Schrägstrich so, nur ein abschließender Schrägstrich
+  wird ignoriert; in den Einzelschritten gilt eine solche Schreibweise des
+  letzten Teils als dieselbe Stelle); ein Pfad mit `..`
   (auch ein relativer), ein `.`-Teil in einem absoluten Pfad, ein leerer Pfad
   und ein relativer Pfad nur aus `.`-Teilen (er würde den Home-Ordner nennen)
   enden im erhöhten Modus so, noch bevor etwas geprüft oder geändert wird, auch
