@@ -1,7 +1,7 @@
 //! Issue #1722: a client name sent in the MCP `initialize` handshake never
 //! reaches the default log unbounded. The MCP protocol library logs its peer
-//! info at `info`; the default filter holds it to `warn`. Its own test
-//! binary: the subscriber is process-wide state.
+//! info at `info` and warns about malformed requests; the default filter
+//! switches it off (`rmcp=off`). Its own test binary: the subscriber is process-wide state.
 #![expect(clippy::unwrap_used, reason = "integration test")]
 
 use std::io::Write;
