@@ -948,7 +948,7 @@ mod tests {
 
             /// Jeder Vorschlag macht das bestätigte Kommando zu AutoExec,
             /// außer eine regelunabhängige Prüfung greift: Dann reicht es,
-            /// dass die Engine ohne Regeln dasselbe nicht erlaubt.
+            /// dass die Engine mit einer Catch-all-Regel das Kommando ebenfalls nicht automatisch ausführt.
             #[test]
             fn every_suggestion_auto_accepts_the_confirmed_command(
                 segs in proptest::collection::vec(segment(), 1..4),
