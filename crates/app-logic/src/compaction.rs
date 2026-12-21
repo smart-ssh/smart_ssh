@@ -77,7 +77,7 @@ fn split_into_rounds(history: Vec<ChatMessage>) -> Vec<Vec<ChatMessage>> {
     rounds
 }
 
-/// Gruppiert `mcp_flags` (parallel zu `history`, s. `Session::mcp_origin_
+/// Gruppiert `mcp_flags` (parallel zu `history`, s. `SafetyState::mcp_origin_
 /// flags`-Doc-Kommentar — Index `i` sagt, ob `history[i]` MCP-originiert
 /// ist) nach DENSELBEN Rundengrenzen wie [`split_into_rounds`] — dieselbe
 /// Boundary-Logik bewusst separat dupliziert statt `split_into_rounds`
