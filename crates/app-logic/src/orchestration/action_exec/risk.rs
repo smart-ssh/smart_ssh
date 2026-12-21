@@ -60,7 +60,7 @@ pub(super) fn log_filter_escalation(
 }
 
 /// Test helper: the decision the secret-path / `sftp-server` step produces for
-/// `finding`, via the shared `escalate` (the former stand-alone function).
+/// `finding`, via the shared `escalate`.
 #[cfg(test)]
 pub(super) fn check_finding_confirm(
     finding: ssh_manager_core::risk::CommandCheckFinding,

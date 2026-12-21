@@ -57,7 +57,8 @@ fn is_confirmation_open(session: &Session) -> bool {
             .load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// Gibt `chat_turn.running` wieder frei, auch bei vorzeitigem Ende.
+/// Gibt `chat_turn.running` und `chat_turn.swapping` wieder frei, auch bei
+/// vorzeitigem Ende.
 struct TurnClaim<'a>(&'a Session);
 
 impl Drop for TurnClaim<'_> {
@@ -73,10 +74,13 @@ impl Drop for TurnClaim<'_> {
 /// Ablauf: (1) Leerlauf prüfen; (2) bei persistiertem Chat den Titel des
 /// alten Chats aus dem noch vollständigen Kontext erzeugen (derselbe Pfad wie
 /// beim Trennen); (3) den Turn-Slot belegen, damit kein Turn dazwischen
-/// startet; (4) neue Zeile anlegen, alte beenden; (5) Kontext leeren und auf
-/// die neue Zeile umschalten. Schlägt das Anlegen der neuen Zeile fehl, ist
-/// nichts verändert. Der `context`-Lock wird nie über Datenbankzugriffe
-/// gehalten.
+/// startet, und noch einmal auf eine offene Bestätigung prüfen; (4) eine
+/// offene KI-Rückfrage beenden, neue Zeile anlegen, alte beenden; (5) Verlauf
+/// (bis auf das OS-Banner), Zusammenfassung, Kontextgröße und Stopp-Flag
+/// zurücksetzen und auf die neue Zeile umschalten. Schlägt das Anlegen der
+/// neuen Zeile fehl, bleiben Verlauf und Chat-Zeile unverändert (der Titel des
+/// alten Chats und eine beendete KI-Rückfrage bleiben davon unberührt). Der
+/// `context`-Lock wird nie über Datenbankzugriffe gehalten.
 ///
 /// Gibt die neue `chat_sessions.id` zurück (`None` bei einem Tab ohne
 /// persistierten Chat).
@@ -107,7 +111,8 @@ pub async fn start_new_chat(
     }
 
     // Belegt den Turn-Slot atomar mit der Prüfung: eine währenddessen
-    // eintreffende Nutzer-Nachricht wird nur eingereiht, nicht ausgeführt.
+    // eintreffende Nutzer-Nachricht wird abgelehnt (`swapping`), weder
+    // eingereiht noch ausgeführt.
     {
         let mut turn = ssh_manager_core::sync::lock_tolerating_poison(&session.conn.chat_turn);
         if turn.running {

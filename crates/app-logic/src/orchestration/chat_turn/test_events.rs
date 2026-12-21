@@ -1,4 +1,4 @@
-//! Gemeinsame Warte-Helfer für die `chat_turn`-Tests (Issue #2): statt
+//! Gemeinsame Warte-Helfer für die `chat_turn`-Tests: statt
 //! eines nackten `tokio::time::timeout(5 s, …).expect("…")`, das im
 //! Fehlerfall nur sagt, *dass* etwas fehlt, scheitern diese Helfer mit
 //! einer Meldung, die das erwartete Ereignis nennt und alle bis dahin
@@ -85,7 +85,7 @@ pub(super) async fn expect_proposed_decision(
 /// Baut die Fehlermeldung: erwartetes Ereignis plus alle empfangenen
 /// Events in Sende-Reihenfolge.
 fn timeout_message(emitter: &TestEmitter, expected: &str) -> String {
-    // `unwrap_or_else(into_inner)`: ist der Mutex vergiftet (ein anderer
+    // `lock_tolerating_poison`: ist der Mutex vergiftet (ein anderer
     // Test-Task ist mit gehaltenem Lock gepanickt), soll trotzdem die
     // Liste erscheinen statt einer zweiten, nichtssagenden Panik.
     let events = lock_tolerating_poison(&emitter.events);
@@ -125,7 +125,7 @@ async fn test_wait_for_event_returns_payload_of_matching_event() {
     assert_eq!(payload["actionId"], "x");
 }
 
-/// Der Kern des Issues: die Meldung nennt das erwartete Ereignis und
+/// Die Meldung nennt das erwartete Ereignis und
 /// listet die tatsächlich empfangenen Events auf. `start_paused`, damit
 /// das Timeout ohne echte 5 s Wartezeit abläuft.
 #[tokio::test(start_paused = true)]

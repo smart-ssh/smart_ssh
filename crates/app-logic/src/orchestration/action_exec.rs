@@ -1,7 +1,6 @@
 //! Vorschlag → Bewertung → Ausführung einer `AiAction` (Spec 0007,
 //! Abschnitt 6 ff.) — s. Moduldoc in `orchestration.rs` für den
-//! vollständigen Kontext (Spec 0083: reine Verschiebung aus
-//! `orchestration.rs`, keine Verhaltensänderung).
+//! vollständigen Kontext.
 
 #[cfg(any(test, feature = "test-support"))]
 mod decide_proposed;

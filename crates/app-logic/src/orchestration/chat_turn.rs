@@ -98,10 +98,10 @@ mod tests_request_meta;
 /// Safety cap against an AI that proposes another action in every follow-up
 /// round, which is then executed/rejected/blocked again; without it
 /// `run_chat_turn` could run forever (Spec 0021, section 4: "default limit
-/// 10"). The cap is per user message: it only bounds the local `for` loop in
-/// [`run_chat_turn`], and every `send_chat_message` (= every new user
-/// message) calls `run_chat_turn` afresh, so no persistent counter is needed
-/// and it is reset by construction.
+/// 10"). It bounds the rounds since the last user involvement: the counter
+/// lives in the `loop` of [`run_chat_turn`], starts at zero with every call
+/// (= every new user message), and is reset by a confirmation decision of the
+/// user and by queued user messages injected before a round.
 ///
 /// Every one of the four outcomes counts as a round, not only executed
 /// actions (see the module doc). A rejected or blocked round ends almost

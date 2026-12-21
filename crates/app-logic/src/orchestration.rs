@@ -2,8 +2,7 @@
 //! reine, von Tauri unabhängige `async fn` gehalten (nimmt `&Session` +
 //! `&dyn EventEmitter` + `&dyn ProfileStore`, keinen `tauri::AppHandle`
 //! direkt), damit sie ohne laufende Tauri-Runtime gegen
-//! `MockAiProvider`/`MockSshTransport` testbar ist (Aufgabenstellung Teil
-//! 2, Punkt 5).
+//! `MockAiProvider`/`MockSshTransport` testbar ist.
 //!
 //! `run_chat_turn` besteht aus 1..n Runden gegen `AiProvider::send()`
 //! (`run_one_round`, je genau eine KI-Antwort: 0..n `TextDelta`s, 0..n
@@ -30,15 +29,18 @@
 //! ausgeführt werden (Spec 0021, Abschnitt 2). Begrenzt auf
 //! [`chat_turn::MAX_AUTO_FOLLOWUP_ROUNDS`] Runden (Spec 0021, Abschnitt 4)
 //! sowie jederzeit manuell abbrechbar über `Session::auto_continue_stop`
-//! (Spec 0021, Abschnitt 5, `app_shell::commands::stop_auto_continuation`). Seit
-//! Spec 0066 bricht der Stopp auch einen laufenden KI-Stream und die
+//! (Spec 0021, Abschnitt 5, `app_shell::commands::stop_auto_continuation`). Der
+//! Stopp bricht (Spec 0066) auch einen laufenden KI-Stream und die
 //! Wartezeit vor dem Send sofort ab (`run_one_round`); ein bereits offener
 //! Bestätigungsdialog und ein bereits laufendes Kommando bleiben
 //! unangetastet.
 //!
-//! Spec 0083: Der Modulbaum ist thematisch geschnitten (`chat_turn`,
-//! `action_exec`, `notes`, `remote_files`). Diese Wurzel re-exportiert, was
-//! andere Module von `app-shell` unter `orchestration::…` erreichen.
+//! Der Modulbaum ist thematisch geschnitten (Spec 0083): `chat_turn`,
+//! `action_exec`, `escalation`, `approval`, `pending_confirmation`,
+//! `new_chat`, `notes`, `remote_files`, `attachments`, `outgoing`,
+//! `provider_notices`, `web_activity`, `live_output` und `turn_harness`.
+//! Diese Wurzel re-exportiert, was andere Module von `app-shell` unter
+//! `orchestration::…` erreichen.
 
 //! **Kein `unwrap`/`expect` im Produktivcode dieses Modulbaums** (Spec
 //! 0088, A4.2). Das `#![deny]` unten gilt für alles, was hier lexikalisch
