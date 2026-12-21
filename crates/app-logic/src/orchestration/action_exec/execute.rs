@@ -324,7 +324,7 @@ pub(crate) async fn emit_action_error(
         session,
         ChatMessage {
             role: Role::ActionResult,
-            content: MessageContent::Text(message),
+            content: MessageContent::ActionError(message),
         },
         persist,
     )
@@ -370,7 +370,7 @@ pub(crate) async fn emit_action_error_with_server_text(
         session,
         ChatMessage {
             role: Role::ActionResult,
-            content: MessageContent::Text(ai_text),
+            content: MessageContent::ActionError(ai_text),
         },
         persist,
     )

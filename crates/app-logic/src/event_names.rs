@@ -62,3 +62,4 @@ pub const STARTUP_PROMPT: &str = "startup:prompt";
 pub const STARTUP_UNLOCKED: &str = "startup:unlocked";
 pub const ACTIVITY_CHANGED: &str = "activity-changed";
 pub const QUIT_REQUESTED: &str = "quit-requested";
+pub const PENDING_REQUEST_ACTIVATED: &str = "pending-request-activated";

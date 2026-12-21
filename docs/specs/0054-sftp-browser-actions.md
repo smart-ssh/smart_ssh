@@ -198,6 +198,20 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   liegt (dann ändert der Befehl nichts, und die Einzelschritte laufen); ein
   gewählter Pfad, der nicht kanonisch ist (Link oberhalb, `..`), nimmt
   deshalb die Einzelschritte.
+  Die Einzelschritte laufen nur, wenn der Befehl nichts geändert hat: wenn
+  sudo ihn ablehnt, bevor die Shell darunter startet (Werkzeug nicht erlaubt,
+  Passwort fehlt oder falsch), bei Ausstieg 70 (Werkzeuge nicht bekannt
+  sicher) oder 71 (Wurzel nicht wie verlangt) der gestarteten Shell, oder
+  wenn der Server die Ausführungsanfrage ausdrücklich ablehnt oder der
+  Kanal dafür nicht geöffnet werden kann. Eine fehlende Startmarke gilt nur
+  bei vollständigem Ergebnis (Ausstiegscode vorhanden, Ausgabe nicht
+  abgeschnitten) als Ablehnung von sudo. Scheitert er
+  auf andere Weise, nachdem das Werkzeug begonnen haben kann (anderer Ausstieg
+  ungleich 0 der gestarteten Shell, abgerissene Verbindung, ein Startfehler
+  nach dem Senden der Anfrage), endet die Aktion mit der übersetzten
+  Meldung „teilweise ausgeführt“ (Fehlercode `SSH_SFTP_TREE_CHANGED`: Ordner prüfen,
+  Aktion erneut ausführen); es folgen keine Einzelschritte. Ein Stopp oder der
+  Entzug des erhöhten Modus bleibt ein Stopp, keine Fehlermeldung.
   Das **Restfenster** je Werkzeugfamilie: `rm` und `chown` (GNU, BSD/macOS)
   folgen keinem Link unterhalb der Wurzel; wird die Wurzel von `rm` zwischen
   Prüfung und Start ersetzt, entfernt es den Link selbst, nicht dessen Ziel;
@@ -225,8 +239,10 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   verschwindet bei Erfolg, Fehler und Rückfall sofort; bei einem Fehler
   bleibt die Zeile mit der Meldung stehen. Der Befehl hält die Verbindung
   nicht für die ganze Dauer gesperrt: Terminal, andere Dateiaktionen und
-  Trennen bleiben möglich. Lässt sudo das Werkzeug nicht zu, fehlt es oder
-  scheitert es, läuft die Aktion mit den geprüften Einzelschritten weiter.
+  Trennen bleiben möglich. Lässt sudo das Werkzeug nicht zu oder ist es nicht
+  bekannt sicher, läuft die Aktion mit den geprüften Einzelschritten weiter;
+  scheitert es, nachdem es begonnen haben kann, endet die Aktion als
+  teilweise ausgeführt (siehe oben).
   Für chmod wird der gewählte Modus symbolisch übergeben: erst Ausführen für
   alle entziehen (`a-x`), dann Lesen und Schreiben wie gewählt, Ausführen wie
   gewählt plus `X` für jede Klasse mit Lesen (z. B. 640 →
@@ -465,6 +481,38 @@ Die Bearbeitungskopie behält den Originalnamen.
 - In den Einstellungen legt der Nutzer je Dateiendung ein Programm fest
   (z. B. `.conf` in einem Code-Editor). Ohne Eintrag gilt das
   Betriebssystem-Standardprogramm.
+- Maßgeblich ist die letzte Endung ohne Rücksicht auf Groß-/Kleinschreibung
+  (`.env.local` → `.local`). Ein Name, dessen einziger Punkt der führende
+  ist (`.bashrc`, `.env`, `.gitignore`), gilt als Ganzes als Endung
+  (`.bashrc` → `.bashrc`). Ein Name ohne Punkt hat keinen Eintrag.
+- **Texteditor-Ersatz:** Kann das Betriebssystem eine Datei, die weder ein
+  Programmtyp ist noch ein festgelegtes Programm hat, mit dem
+  Standardprogramm nicht öffnen (z. B. `.env.local` unter macOS: kein
+  Programm für den Typ), öffnet die App die Kopie in einem einfachen
+  Texteditor: unter macOS im Standard-Texteditor des Nutzers, unter Windows
+  in Notepad aus dem Systemordner. Unter Windows zeigt die Shell für einen
+  Typ ohne Zuordnung meist ihren eigenen „Öffnen mit“-Dialog und
+  meldet keinen Fehler; der Ersatz greift dort nur, wenn die Shell einen
+  Fehler meldet. Unter Linux gibt es keinen Ersatz, weil es keinen
+  portablen Standard-Texteditor gibt; dort gilt das Standardprogramm als
+  gescheitert, wenn sich kein Programm für den Typ findet (das Startprogramm
+  meldet einen Fehler), und die Meldung unten erscheint. Unter Linux startet die
+  App nacheinander `xdg-open`, `gio open`, `gnome-open` oder `kde-open` (das erste
+  vorhandene) und wartet nur kurz auf einen Fehler; läuft das Startprogramm
+  dann noch, gilt die Datei als geöffnet. Ist keines davon installiert,
+  öffnet die App die Datei wie sonst über die Systemfunktion; das gilt nicht
+  als fehlendes Programm. Unter WSL gilt das nicht: dort öffnet die App die
+  Datei über die Systemfunktion, die zuerst die Windows-Shell nutzt, sodass
+  ein für den Typ registriertes Windows-Programm sie öffnet. WSL hat keinen
+  Texteditor-Ersatz; die Meldung unten erscheint dort nur, wenn die
+  Systemfunktion einen Fehler meldet. Der Ersatz gilt
+  nie für einen Programmtyp und nie für ein festgelegtes Programm, das
+  scheitert; er startet nie eine Shell, einen Interpreter oder ein Programm,
+  das Datei oder Server benennen.
+- Scheitern Standardprogramm und Ersatz (oder gibt es keinen Ersatz), meldet
+  die Oberfläche in der Sprache des Nutzers, dass kein Programm auf diesem
+  Computer den Dateityp öffnet und dass er unter Einstellungen → Dateien ein
+  Programm festlegen kann; der Text des Startprogramms erscheint dort nicht.
 - Die Einstellung ist rein lokal, ohne Bezug zum Server.
 - Für ausführbare Dateitypen (Teil 4, Schritt 2) ist ein hier festgelegtes
   Programm die einzige Art, sie lokal zu öffnen.

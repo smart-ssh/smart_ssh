@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Když je vypnuto, prohlížeč souborů pro tento server nenabízí zvýšená oprávnění.",
     "fileTransferOnlyLabel": "Pouze přenos souborů (bez terminálu)",
     "fileTransferOnlyHint": "Přeskočí terminál a kontroly příkazů. Pro servery, které povolují jen SFTP.",
+    "elevationUnavailableFileTransferOnly": "Nedostupné: při „Pouze přenos souborů“ relace nikdy nenabízí zvýšená oprávnění.",
     "startDirectoryLabel": "Úvodní adresář (terminál a prohlížeč souborů)",
     "startDirectoryPlaceholder": "Domovský adresář",
     "startDirectoryHint": "Absolutní cesta (/…) nebo cesta začínající ~/. Terminál se tam přepne viditelným cd, prohlížeč souborů se tam otevře. Příkazy AI se vždy spouštějí v domovském adresáři. Prázdné = domovský adresář.",
@@ -391,8 +392,8 @@
     "aiBudgetWaiting": "Čekání na rozpočet AI — další pokus za {{seconds}} s…",
     "suggestCommand": "Navrhnout příkaz",
     "generateDocument": "Vytvořit dokument: {{title}}",
-    "readFile": "Číst soubor: {{path}}",
-    "writeFile": "Zapsat soubor: {{path}}",
+    "readFile": "Číst soubor:",
+    "writeFile": "Zapsat soubor:",
     "updateNoteServer": "Aktualizovat poznámku: server „{{name}}“",
     "updateNoteGroup": "Aktualizovat poznámku skupiny: „{{name}}“",
     "unknownTarget": "neznámý cíl",
@@ -674,6 +675,7 @@
     "FILTER_RULE_CONFIRM": "Pravidlo vyžaduje potvrzení",
     "FILTER_NO_RULE_MATCHED": "Nenalezeno žádné odpovídající pravidlo",
     "FILTER_RULE_PATTERN_INVALID": "Neplatný vzor v pravidlu filtru. Opravte prosím vzor.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Tento server již neexistuje. Zvolte jiný server nebo jiný rozsah pravidla.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Obsah serveru byl během této relace již přečten – vyžaduje potvrzení",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Zjištěn možný pokus o vložení pokynů přes obsah serveru – vyžaduje potvrzení",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Vyžádáno přes MCP – vždy vyžaduje potvrzení",
@@ -740,7 +742,8 @@
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Soubor s klíčem nebyl na tomto zařízení nalezen",
     "SSH_NO_COMMON_ALGORITHM": "Se serverem nemáte žádný společný algoritmus SSH. Jeho software SSH je příliš starý nebo příliš přísný. Aktualizujte jej nebo povolte moderní algoritmy.",
     "EDIT_COPY_PROGRAM_REFUSED": "Tento program nelze použít pro typ souboru: je to shell, interpret, terminál, plánovač nebo spouštěč, skript spouštěný interpretem nebo není programový soubor, leží ve vlastních složkách aplikace nebo ve složce stažených souborů, nebo nebyl nalezen. Vyberte jinou aplikaci v části Nastavení → Soubory.",
-    "EDIT_COPY_PROGRAM_TYPE": "Tento typ souboru může běžet jako program, proto se neotevře ve výchozí aplikaci. Nastavte pro tento typ aplikaci v části Nastavení → Soubory."
+    "EDIT_COPY_PROGRAM_TYPE": "Tento typ souboru může běžet jako program, proto se neotevře ve výchozí aplikaci. Nastavte pro tento typ aplikaci v části Nastavení → Soubory.",
+    "EDIT_COPY_NO_PROGRAM": "Žádný program v tomto počítači tento typ souboru neotevře. Nastavte pro tento typ aplikaci v části Nastavení → Soubory."
   },
   "mcpServer": {
     "hint": "Externí klienti MCP mohou prostřednictvím toho navrhovat příkazy, čtení/zápisy souborů a aktualizace poznámek na povolených serverech — každý požadavek vždy vyžaduje potvrzení v aplikaci, bez ohledu na stávající pravidla povolení.",
@@ -1189,6 +1192,7 @@
     "transferCancelled": "{{name}}: zrušeno",
     "transferStopped": "{{name}}: zastaveno",
     "transferIncomplete": "Neúplný soubor zůstal na serveru: {{path}}",
+    "transferFailed": "Přenos selhal.",
     "transferFiles": "{{done}} z {{total}} souborů",
     "transferDelete": "Mazání {{name}}",
     "transferChmod": "Změna oprávnění {{name}}",
@@ -1505,6 +1509,10 @@
       "title": "Shell není k dispozici",
       "text": "Tento server umožňuje pouze přenos souborů. Spravujte soubory v prohlížeči souborů."
     },
+    "noShellByChoice": {
+      "title": "Terminál je vypnutý",
+      "text": "Tento server je nastaven na „{{setting}}“. Chcete-li terminál používat, vypněte toto nastavení v nastavení serveru. Spravujte soubory v prohlížeči souborů."
+    },
     "noSftp": {
       "title": "Přenos souborů není k dispozici",
       "text": "Tento server nenabízí přístup přes SFTP. Se soubory pracujte v terminálu."
@@ -1544,6 +1552,13 @@
     "seconds30": "30 sekund",
     "seconds60": "60 sekund",
     "minutes5": "5 minut"
+  },
+  "pendingRequests": {
+    "label": "Čekající požadavky",
+    "notify": "Upozornit na čekající požadavky",
+    "notifyHint": "Když je okno na pozadí a něco čeká na vás (schválení, heslo, klíč hostitele, otázka), zobrazí se systémové oznámení.",
+    "attention": "Při čekajících požadavcích rozskákat/rozblikat ikonu aplikace",
+    "attentionHint": "Ikona v Docku poskakuje, tlačítko na hlavním panelu bliká nebo okno dostane příznak naléhavosti, dokud se nevrátíte."
   },
   "voice": {
     "start": "Spustit hlasový vstup",
@@ -1748,5 +1763,18 @@
     "summaryFailed_other": "selhalo: {{count}}",
     "remaining": "zbývá {{time}}",
     "mcpServerTitle": "MCP server"
+  },
+  "noteDiff": {
+    "added": "Přidaný řádek",
+    "removed": "Odebraný řádek",
+    "changed": "Změněný řádek",
+    "moved": "přesunuto",
+    "movedFromTo": "Přesunuto z řádku {{from}} na řádek {{to}}",
+    "removedPart": "Odebráno",
+    "addedPart": "Přidáno",
+    "invisibleChar": "Neviditelný znak {{label}}",
+    "invisibleCharRun": "Neviditelný znak {{label}}, {{times}}×",
+    "invisibleMore": "Další neviditelné znaky: {{times}}",
+    "invisibleCount": "Neviditelné znaky: {{n}}"
   }
 }

@@ -56,13 +56,15 @@ export async function saveFileTypeApps(apps: FileTypeAppSettings): Promise<void>
 
 /** Spec 0054, Teil 4: welches lokale Programm (falls eines festgelegt ist)
  * soll `fileName` öffnen? `null` bedeutet "kein Eintrag — OS-Standard
- * verwenden" (Spec: "Fallback: OS-Standard"). Eine Datei ohne Endung oder
- * eine reine Punktdatei ohne folgenden Namensteil (".bashrc" hat keine
- * "Endung" im üblichen Sinn, nur einen führenden Punkt) hat ebenfalls
- * keinen Eintrag. */
+ * verwenden" (Spec: "Fallback: OS-Standard"). Schlüssel ist die letzte
+ * Endung in Kleinbuchstaben (`.env.local` → `.local`); ein Name, dessen
+ * einziger Punkt der führende ist (`.bashrc`), ist selbst der Schlüssel.
+ * Ohne Punkt (`README`) gibt es keinen Eintrag. Dieselbe Regel wie
+ * `configured_app_on` im Backend. */
 export function appForFileName(apps: FileTypeAppSettings, fileName: string): string | null {
   const dotIndex = fileName.lastIndexOf(".");
-  if (dotIndex <= 0) return null;
-  const extension = fileName.slice(dotIndex).toLowerCase();
-  return apps[extension] ?? null;
+  if (dotIndex < 0) return null;
+  const key = (dotIndex === 0 ? fileName : fileName.slice(dotIndex)).toLowerCase();
+  if (key.length < 2) return null;
+  return apps[key] ?? null;
 }

@@ -37,7 +37,7 @@ async fn error_entry(session: &Session) -> String {
     history
         .iter()
         .find_map(|m| match &m.content {
-            MessageContent::Text(t) if t.contains("fehlgeschlagen") => Some(t.clone()),
+            MessageContent::ActionError(t) if t.contains("fehlgeschlagen") => Some(t.clone()),
             _ => None,
         })
         .expect("an error entry in the context")
@@ -98,7 +98,7 @@ async fn test_transport_error_of_a_command_is_fenced_and_marks_the_session() {
     let text = history
         .iter()
         .find_map(|m| match &m.content {
-            MessageContent::Text(t) if t.contains("konnte nicht ausgeführt werden") => {
+            MessageContent::ActionError(t) if t.contains("konnte nicht ausgeführt werden") => {
                 Some(t.clone())
             }
             _ => None,
@@ -251,7 +251,7 @@ async fn test_transport_error_text_cannot_close_the_fence() {
     let text = history
         .iter()
         .find_map(|m| match &m.content {
-            MessageContent::Text(t) if t.contains("<stderr>") => Some(t.clone()),
+            MessageContent::ActionError(t) if t.contains("<stderr>") => Some(t.clone()),
             _ => None,
         })
         .expect("an error entry in the context");
