@@ -63,7 +63,7 @@ fn is_cp_write_error_too_large(stderr: &str) -> bool {
 
 /// `true` for the copy-failure wording of GNU coreutils 9.x, which names source
 /// and target (`cp: error copying '<src>' to '<tmp>': File too large`). `cp`
-/// quotes names its own way (`'a b'`, `$'a\\303\\251'` in a C locale, curly quotes
+/// quotes names its own way (`'a b'`, `$'a\303\251'` in a C locale, curly quotes
 /// in UTF-8 locales), so the target is not rebuilt: the line must end with the
 /// random ASCII suffix of our temporary target, a closing quote and the error.
 /// The suffix cannot occur in another tool's line or an unrelated path. Like
