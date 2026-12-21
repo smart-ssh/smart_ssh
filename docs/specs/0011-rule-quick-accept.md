@@ -85,7 +85,9 @@ in der gewählten Sprache und zeigt die Muster dahinter.
 Das Speichern vorgemerkter Regeln (Abschnitt 4, Abschnitt 8) legt für **jedes**
 Muster jeder vorgemerkten Regel eine Regel mit der Aktion **Allow** an, je
 vorgemerkter Regel mit deren Geltungsbereich, **atomar**: Ist ein Muster
-ungültig oder scheitert das Speichern, wird keine der Regeln gespeichert. Die
+ungültig oder scheitert das Speichern, wird keine der Regeln gespeichert. Das gilt auch
+für eine Regel, deren Server nicht (mehr) existiert (Spec 0009, Abschnitt 2).
+Die
 Aktion ist fest, weil eine Confirm-Regel gegenüber dem Standardfall nichts
 bringt. Die Priorität ist 0. Die Anlage läuft über dieselbe Prüfung wie das
 Regel-Formular (Spec 0009, Spec 0077).

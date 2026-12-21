@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::confirmation::{resolve_action_confirmation, ACTION_CONFIRMATION_UNKNOWN};
 use crate::events::TestEmitter;
 
+use super::super::remote_files::under_posix_sh;
 use super::super::test_support::*;
 use super::execute::{CommandReport, PreparedCommand, SudoFeedFacts, SudoMarkers};
 use super::*;
@@ -167,7 +168,9 @@ fn test_sudo_password_is_handed_over_only_with_the_stdin_flag() {
     let with_sudo = prepared("sudo ls", secret("pw"));
     assert_eq!(
         with_sudo.wire_text(),
-        format!("sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' && sudo -n ls; s=$?; sudo -k; exit $s")
+        under_posix_sh(&format!(
+            "set +eu; sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' && sudo -n ls; s=$?; sudo -k; exit \"$s\""
+        ))
     );
     let (feed_markers, password) = with_sudo.sudo_feed().expect("password handed over");
     assert_eq!(feed_markers.prompt, MARKER);
@@ -437,11 +440,11 @@ fn test_sudo_that_asked_or_passed_the_check_gets_no_note() {
 
 /// Spec 0018, Abschnitt 5: the done marker goes to stdout without any
 /// redirection (a `>&2` reads differently in csh), and the only shell
-/// operators are the two `&&` and the trailing `; s=$?; sudo -k; exit $s`.
+/// operators are the two `&&` and the trailing `; s=$?; sudo -k; exit "$s"`.
 #[test]
 fn test_the_done_marker_is_printed_without_redirection() {
     let p = prepared("sudo -u www-data ls -la /var/www", secret("pw"));
-    let wire = p.wire_text();
+    let wire = under_posix_sh_inner(p.wire_text());
     assert!(
         wire.contains(&format!(
             "-v && printf '%s\\n' '{DONE}' && sudo -n -u www-data"
@@ -453,7 +456,7 @@ fn test_the_done_marker_is_printed_without_redirection() {
         "{wire}"
     );
     assert_eq!(wire.matches("&&").count(), 2, "{wire}");
-    assert!(wire.ends_with("; s=$?; sudo -k; exit $s"), "{wire}");
+    assert!(wire.ends_with("; s=$?; sudo -k; exit \"$s\""), "{wire}");
 }
 
 /// Spec 0018, Abschnitt 5: the done marker line is taken out of stdout
@@ -571,4 +574,44 @@ async fn test_sudo_with_a_zsh_expansion_word_gets_no_password() {
         stderr.ends_with(&format!("{SUDO_NOTE_OTHER_SHELL}\n")),
         "{stderr}"
     );
+}
+
+/// Issue #2194: a POSIX session refused only for `$'…'` quoting is told so,
+/// not that its shell is not POSIX.
+#[tokio::test]
+async fn test_sudo_with_dollar_quoting_on_a_posix_shell_says_why() {
+    let command = "sudo echo $'a'";
+    assert!(ssh_manager_core::filter::is_plain_sudo_invocation(command));
+    let transport =
+        MockSshTransport::default().with_response(command, failed("sudo: a password is required"));
+    let (events, calls) =
+        run_with_stored_password_on(command, transport, Some(false), CommandShell::Posix).await;
+
+    assert!(calls.is_empty(), "{calls:?}");
+    let stderr = result_stderr(&events);
+    assert!(
+        stderr.ends_with(&format!("{SUDO_NOTE_DOLLAR_QUOTING}\n")),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("not a POSIX shell"), "{stderr}");
+}
+
+/// Issue #2194: a `$` that only ends a single-quoted word is no `$'…'`
+/// opener, so the dollar-quoting note is not claimed for it.
+#[tokio::test]
+async fn test_sudo_with_a_dollar_ending_a_quoted_word_gets_no_dollar_note() {
+    let command = "sudo grep 'error$' f";
+    assert!(ssh_manager_core::filter::is_plain_sudo_invocation(command));
+    assert!(super::execute::command_with_stdin_password_flag(
+        command,
+        &markers(),
+        CommandShell::Posix
+    )
+    .is_some());
+    for plain in ["sudo grep \"a$\" f", "sudo grep \\$'x' f"] {
+        assert!(!super::execute::has_dollar_quoting(plain), "{plain}");
+    }
+    for real in ["sudo echo $'a'", "sudo echo x$\"a\"", "sudo echo 'a'$'b'"] {
+        assert!(super::execute::has_dollar_quoting(real), "{real}");
+    }
 }

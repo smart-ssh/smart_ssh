@@ -610,6 +610,47 @@ async fn browser_session(
     Ok(session)
 }
 
+/// `Unsupported` answer of [`sftp_elevation_enable`] for a session that cannot
+/// elevate at all: no command execution (issue #1862; `sudo` runs over an exec
+/// channel) or the local pseudo-server (no sudo/sftp-server). Decided before
+/// any profile read or channel open. `None` means the session may proceed.
+fn enable_refusal(
+    session: &app_logic::session::Session,
+    target_user: Option<&str>,
+) -> Option<app_logic::dto::ElevationResultDto> {
+    // Transport boundary instead of a special case in the logic: the local
+    // pseudo-server has no sudo/sftp-server (CLAUDE.md, "No special-casing
+    // ... in the core loop").
+    if session_has_exec(session) && !app_logic::dto::is_local(session.server_id) {
+        return None;
+    }
+    Some(app_logic::dto::ElevationResultDto {
+        active: false,
+        target_user: target_user.map_or_else(
+            || ssh_manager_core::ssh::elevated::DEFAULT_ELEVATION_USER.to_string(),
+            str::to_string,
+        ),
+        sftp_server_path: None,
+        failure: Some(app_logic::dto::ElevationFailureDto {
+            kind: app_logic::dto::ElevationFailureKind::Unsupported,
+            sudoers_line: None,
+            detail: None,
+        }),
+        warning: None,
+        running_operations: Vec::new(),
+        server_logging: false,
+        sudo_auth: None,
+        unsafe_sftp_server_confirmation: None,
+        unsafe_sftp_server_auth: None,
+    })
+}
+
+/// Elevation runs `sudo` over an exec channel (issue #1666); shared by
+/// [`elevation_allowed`] and [`enable_refusal`] so both stay in step.
+fn session_has_exec(session: &app_logic::session::Session) -> bool {
+    session.capabilities().exec
+}
+
 /// Spec 0067, A1–A3: schaltet den erhöhten Dateibrowser-Kanal ein (`sudo
 /// -n <sftp-server>` über einen Exec-Kanal). Nur passwortloses sudo; ein
 /// Fehlschlag kommt als strukturierte `failure` zurück (inkl. sudoers-Zeile),
@@ -625,38 +666,14 @@ pub async fn sftp_elevation_enable(
     confirmed_unsafe_sftp_server_auth: Option<String>,
 ) -> CommandResult<app_logic::dto::ElevationResultDto> {
     let session = app_logic::session::require_session(&state.sessions, session_id)?;
-    // Transport-Grenze statt Sonderfall in der Logik: der lokale
-    // Pseudo-Server hat kein sudo/sftp-server (CLAUDE.md, "No
-    // special-casing ... in the core loop").
-    if app_logic::dto::is_local(session.server_id) {
-        return Ok(app_logic::dto::ElevationResultDto {
-            active: false,
-            target_user: target_user.unwrap_or_else(|| {
-                ssh_manager_core::ssh::elevated::DEFAULT_ELEVATION_USER.to_string()
-            }),
-            sftp_server_path: None,
-            failure: Some(app_logic::dto::ElevationFailureDto {
-                kind: app_logic::dto::ElevationFailureKind::Unsupported,
-                sudoers_line: None,
-                detail: None,
-            }),
-            warning: None,
-            running_operations: Vec::new(),
-            server_logging: false,
-            sudo_auth: None,
-            unsafe_sftp_server_confirmation: None,
-            unsafe_sftp_server_auth: None,
-        });
-    }
-    let server = state.profile_store.get_server(&session.server_id).await?;
-    crate::elevated_sftp::enable_for_server(
+    enable_elevation(
         &ElevationContext {
             sessions: &state.sessions,
             registry: elevated.inner(),
             session_id,
             session: &session,
         },
-        &server,
+        state.profile_store.as_ref(),
         target_user.as_deref(),
         confirm_stop.unwrap_or(false),
         // Both halves are needed; one alone is no consent.
@@ -664,6 +681,29 @@ pub async fn sftp_elevation_enable(
             .as_deref()
             .zip(confirmed_unsafe_sftp_server_auth.as_deref())
             .map(|(path, sudo_auth)| crate::elevated_sftp::UnsafeConsent { path, sudo_auth }),
+    )
+    .await
+}
+
+/// [`sftp_elevation_enable`] without the Tauri state. A session that cannot
+/// elevate is refused before the profile is read or a channel is opened.
+async fn enable_elevation(
+    ctx: &ElevationContext<'_>,
+    profiles: &dyn ssh_manager_core::profiles::ProfileStore,
+    target_user: Option<&str>,
+    confirm_stop: bool,
+    consent: Option<crate::elevated_sftp::UnsafeConsent<'_>>,
+) -> CommandResult<app_logic::dto::ElevationResultDto> {
+    if let Some(refusal) = enable_refusal(ctx.session, target_user) {
+        return Ok(refusal);
+    }
+    let server = profiles.get_server(&ctx.session.server_id).await?;
+    crate::elevated_sftp::enable_for_server(
+        ctx,
+        &server,
+        target_user,
+        confirm_stop,
+        consent,
         &BrowserAccess(()),
     )
     .await
@@ -713,7 +753,7 @@ async fn elevation_allowed(
     profiles: &dyn ssh_manager_core::profiles::ProfileStore,
 ) -> CommandResult<bool> {
     // Issue #1666: elevation runs `sudo` over exec; without exec it cannot.
-    if !session.capabilities().exec {
+    if !session_has_exec(session) {
         return Ok(false);
     }
     // The local pseudo-server has no profile row; it is handled at the

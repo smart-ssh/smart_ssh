@@ -21,6 +21,7 @@ const TRANSLATED_CODES = new Set<string | null | undefined>([
   "SSH_SFTP_TREE_CHANGED",
   "EDIT_COPY_PROGRAM_REFUSED",
   "EDIT_COPY_PROGRAM_TYPE",
+  "EDIT_COPY_NO_PROGRAM",
 ]);
 
 /**

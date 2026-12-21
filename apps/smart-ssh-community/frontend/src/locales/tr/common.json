@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Kapalıyken dosya tarayıcısı bu sunucu için yükseltilmiş hak sunmaz.",
     "fileTransferOnlyLabel": "Yalnızca dosya aktarımı (terminal yok)",
     "fileTransferOnlyHint": "Terminali ve komut denetimlerini atlar. Yalnızca SFTP'ye izin veren sunucular için.",
+    "elevationUnavailableFileTransferOnly": "Kullanılamaz: “Yalnızca dosya aktarımı” açıkken oturum hiçbir zaman yükseltilmiş haklar sunmaz.",
     "startDirectoryLabel": "Başlangıç dizini (terminal ve dosya tarayıcısı)",
     "startDirectoryPlaceholder": "Ana dizin",
     "startDirectoryHint": "Mutlak yol (/…) veya ~/ ile başlayan yol. Terminal görünür bir cd ile oraya geçer, dosya tarayıcısı orada açılır. Yapay zeka komutları her zaman ana dizinde çalışır. Boş bırakın = ana dizin.",
@@ -389,8 +390,8 @@
     "aiBudgetWaiting": "Yapay zeka bütçesi bekleniyor — sonraki deneme {{seconds}} sn içinde…",
     "suggestCommand": "Komut öner",
     "generateDocument": "Belge oluştur: {{title}}",
-    "readFile": "Dosyayı oku: {{path}}",
-    "writeFile": "Dosyayı yaz: {{path}}",
+    "readFile": "Dosyayı oku:",
+    "writeFile": "Dosyayı yaz:",
     "updateNoteServer": "Notu güncelle: \"{{name}}\" sunucusu",
     "updateNoteGroup": "Grup notunu güncelle: \"{{name}}\"",
     "unknownTarget": "bilinmeyen hedef",
@@ -670,6 +671,7 @@
     "FILTER_RULE_CONFIRM": "Kural onay gerektiriyor",
     "FILTER_NO_RULE_MATCHED": "Eşleşen kural bulunamadı",
     "FILTER_RULE_PATTERN_INVALID": "Bir filtre kuralında geçersiz desen. Lütfen deseni düzeltin.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Bu sunucu artık yok. Kural için başka bir sunucu veya başka bir kapsam seçin.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Sunucu içeriği bu oturumda zaten okundu – onay gerektirir",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Sunucu içeriği üzerinden talimat enjekte etme girişimi olasılığı algılandı – onay gerektirir",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "MCP üzerinden istendi – her zaman onay gerektirir",
@@ -736,7 +738,8 @@
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Anahtar dosyası bu cihazda bulunamadı",
     "SSH_NO_COMMON_ALGORITHM": "Sunucuyla ortak bir SSH algoritması yok. SSH yazılımı çok eski veya çok kısıtlayıcı. Güncelleyin ya da modern algoritmaları etkinleştirin.",
     "EDIT_COPY_PROGRAM_REFUSED": "Bu program bir dosya türü için kullanılamaz: bir kabuk, yorumlayıcı, terminal, zamanlayıcı veya başlatıcıdır, bir yorumlayıcının çalıştırdığı betiktir ya da program dosyası değildir, uygulamanın kendi klasörlerinde veya indirme klasöründe bulunur ya da bulunamadı. Ayarlar → Dosyalar bölümünde başka bir uygulama seçin.",
-    "EDIT_COPY_PROGRAM_TYPE": "Bu dosya türü program olarak çalışabilir, bu yüzden varsayılan uygulamayla açılmaz. Ayarlar → Dosyalar bölümünde bu tür için bir uygulama belirleyin."
+    "EDIT_COPY_PROGRAM_TYPE": "Bu dosya türü program olarak çalışabilir, bu yüzden varsayılan uygulamayla açılmaz. Ayarlar → Dosyalar bölümünde bu tür için bir uygulama belirleyin.",
+    "EDIT_COPY_NO_PROGRAM": "Bu bilgisayardaki hiçbir program bu dosya türünü açmıyor. Ayarlar → Dosyalar bölümünde bu tür için bir uygulama belirleyin."
   },
   "mcpServer": {
     "hint": "Harici MCP istemcileri bununla izin listesindeki sunucularda komut, dosya okuma/yazma ve not güncellemesi önerebilir — mevcut izin kurallarından bağımsız olarak her istek uygulamada her zaman onay gerektirir.",
@@ -1173,6 +1176,7 @@
     "transferCancelled": "{{name}}: iptal edildi",
     "transferStopped": "{{name}}: durduruldu",
     "transferIncomplete": "Sunucuda eksik bir dosya kaldı: {{path}}",
+    "transferFailed": "Aktarım başarısız oldu.",
     "transferFiles": "{{total}} dosyadan {{done}}",
     "transferDelete": "{{name}} siliniyor",
     "transferChmod": "{{name}} izinleri değiştiriliyor",
@@ -1477,6 +1481,10 @@
       "title": "Kabuk kullanılamıyor",
       "text": "Bu sunucu yalnızca dosya aktarımına izin verir. Dosyaları dosya tarayıcısında yönetin."
     },
+    "noShellByChoice": {
+      "title": "Terminal kapalı",
+      "text": "Bu sunucu “{{setting}}” olarak ayarlanmış. Terminali kullanmak için sunucu ayarlarında bu ayarı kapatın. Dosyaları dosya tarayıcısında yönetin."
+    },
     "noSftp": {
       "title": "Dosya aktarımı kullanılamıyor",
       "text": "Bu sunucu SFTP erişimi sunmuyor. Dosyalarla çalışmak için terminali kullanın."
@@ -1520,6 +1528,13 @@
     "seconds30": "30 saniye",
     "seconds60": "60 saniye",
     "minutes5": "5 dakika"
+  },
+  "pendingRequests": {
+    "label": "Bekleyen istekler",
+    "notify": "Bekleyen isteklerde bildirim ver",
+    "notifyHint": "Pencere arka plandayken sizi bekleyen bir şey olduğunda (onay, parola, ana makine anahtarı, soru) bir sistem bildirimi görünür.",
+    "attention": "Bekleyen isteklerde uygulama simgesini zıplat/yanıp söndür",
+    "attentionHint": "Siz dönene kadar Dock simgesi zıplar, görev çubuğu düğmesi yanıp söner veya pencere bir aciliyet işareti alır."
   },
   "voice": {
     "start": "Sesli girişi başlat",
@@ -1718,5 +1733,18 @@
     "summaryFailed_other": "{{count}} başarısız",
     "remaining": "{{time}} kaldı",
     "mcpServerTitle": "MCP sunucusu"
+  },
+  "noteDiff": {
+    "added": "Eklenen satır",
+    "removed": "Kaldırılan satır",
+    "changed": "Değiştirilen satır",
+    "moved": "taşındı",
+    "movedFromTo": "{{from}}. satırdan {{to}}. satıra taşındı",
+    "removedPart": "Kaldırıldı",
+    "addedPart": "Eklendi",
+    "invisibleChar": "Görünmez karakter {{label}}",
+    "invisibleCharRun": "Görünmez karakter {{label}}, {{times}} kez",
+    "invisibleMore": "{{times}} görünmez karakter daha",
+    "invisibleCount": "Görünmez karakterler: {{n}}"
   }
 }
