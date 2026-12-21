@@ -8,7 +8,7 @@
 //! einer bestehenden Blockade. Nutzer-Erweiterbarkeit ist explizit nicht Teil
 //! dieser Spec (Abschnitt 5).
 //!
-//! **Seit Spec 0092 aber sicherheitsrelevant für die dortige Eskalation:**
+//! **Sicherheitsrelevant für die Eskalation aus Spec 0092:**
 //! Die Einstellung „Bei rotem Risiko immer nachfragen"
 //! (`app-logic::orchestration::action_exec`) verlangt eine Bestätigung nur
 //! für ein Kommando, das eine dieser Listen tatsächlich trifft und deshalb
@@ -77,7 +77,7 @@ macro_rules! ssh_host_key {
 /// `install`, `mv` — genau die Wege, die die Prompt-Regel aus Spec 0066
 /// empfiehlt, weil der Inhalt dabei nie in einer Ausgabe landet.
 ///
-/// spec-reviewer-Fund (Spec 0068, ERHÖHT): erweitert um weitere Programme,
+/// Spec 0068: umfasst auch weitere Programme,
 /// die Dateiinhalt ausgeben (jq, sort, diff, dd, zcat, Editoren, …), sowie
 /// um `curl`/`wget`/`scp`/`rsync` — die bringen einen Secret-Pfad zwar
 /// nicht in den Chat, aber vom Server weg (strenger ist die sichere
@@ -97,7 +97,7 @@ pub(super) const SSH_KEY_GLOB_CANDIDATES: &[&str] = &[
     "x_id_dsa",
 ];
 
-/// Spec 0068, Teil 2 (Review-Fund): Dateinamen, gegen die ein Platzhalter
+/// Spec 0068, Teil 2: Dateinamen, gegen die ein Platzhalter
 /// im letzten Pfadteil geprüft wird (`cat /etc/sha*` trifft `shadow`).
 /// Für Muster, die nur eine Endung verlangen, steht ein Stellvertreter
 /// (`x.pem`).
@@ -144,7 +144,7 @@ pub(super) const SECRET_FILE_CANDIDATES: &[&str] = &[
     "ssh_host_ecdsa_key",
 ];
 
-/// Spec 0068, Teil 2 (Review-Fund): Verzeichnisse, in denen ein relativer
+/// Spec 0068, Teil 2: Verzeichnisse, in denen ein relativer
 /// Pfad ohne bekanntes Arbeitsverzeichnis liegen könnte (`cat *`).
 pub(super) const SECRET_RELATIVE_PREFIXES: &[&str] = &[
     "",
@@ -187,7 +187,7 @@ pub(super) fn secret_path_patterns() -> &'static [(regex::Regex, &'static str)] 
                 "Liest einen privaten SSH-Schlüssel (id_*)",
             ),
             // Host-Private-Keys (`/etc/ssh/ssh_host_*_key`, nicht `.pub`) —
-            // Review-Fund, `\.key\b` trifft `_key` nicht.
+            // `\.key\b` trifft `_key` nicht.
             (ssh_host_key!(), "Liest einen privaten SSH-Host-Schlüssel"),
             (r"\.pem\b", "Liest eine Zertifikat-/Schlüsseldatei (.pem)"),
             (r"\.key\b", "Liest eine Schlüsseldatei (.key)"),
@@ -196,7 +196,7 @@ pub(super) fn secret_path_patterns() -> &'static [(regex::Regex, &'static str)] 
                 "Liest einen Schlüsselspeicher (.p12/.pfx/.jks)",
             ),
             // `.env`, `.envrc`, `.env.local`, `.env_local` — nicht
-            // `.environment` (Review-Fund: `\b` griff vor `rc`/`_` nicht).
+            // `.environment` (`\b` griffe vor `rc`/`_` nicht).
             (r"\.env(?:rc)?(?:$|[^a-z0-9])", "Liest eine .env-Datei"),
             // Wie die Anzeige (`data_risk`) als Teilwort, nicht nur unter
             // `/etc/` — sonst wäre die Eskalation enger als das Badge.

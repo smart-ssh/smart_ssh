@@ -454,6 +454,26 @@ Nach Themen:
   `BackupOpError`, `OpenSessions`, `NoSessions`, `BackupKey`, `ImportContext`,
   `ImportPreview`, `ImportStart`, `ImportSummary`, `PendingImport`,
   `SnapshotCounts`, `open_backup`, `FileHostKeyStore`.
+- **Backups eines Chats (Issue #1953, Spec 0020 §4.2):** Auflisten und Entfernen
+  der Backups, die ein Chat auf dem Server angelegt hat. `ext::list_chat_file_backups(state,
+  chat_session_id)` liefert die Einträge (`ChatFileBackup`: Id, Original-Pfad,
+  Backup-Pfad, Zeitpunkt, Sudo-Kennzeichen), neueste zuerst; eine unbekannte
+  Chat-Sitzung ergibt eine leere Liste. `app_shell::chat_backups::remove_file_backup(app,
+  session_id, entry_id, elevated)` entfernt einen Eintrag über eine offene
+  Sitzung: nur Einträge des aktuellen gespeicherten Chats dieser Sitzung
+  (sonst Fehlercode `CHAT_BACKUP_NOT_FOUND`, auf dem Server wird nichts
+  angefasst), der Pfad stammt aus dem Eintrag, nie vom Aufrufer. Die Funktion prüft den Eintrag mit
+  `lstat` (ohne Symlinks zu folgen) und entfernt ihn mit genau einem
+  SFTP-`REMOVE`, nie rekursiv und nie ein Verzeichnis. Ergebnis: `Removed`,
+  `AlreadyGone`, `NotARegularFile` (Symlink, Verzeichnis oder anderer Typ,
+  nichts entfernt), `PermissionDenied` oder `ElevationNotActive`
+  (`elevated = true` ohne aktiven erhöhten Kanal, Spec 0067; er wird nie
+  eingeschaltet, das Sudo-Passwort nie verwendet). Bei `Removed`, `AlreadyGone` und `NotARegularFile` wird der
+  Eintrag gelöscht, sonst bleibt er. Mit `elevated = true` läuft das Entfernen
+  über den erhöhten Dateibrowser-Kanal samt Audit-Zeile. Es ist kein Tauri-Befehl, keine KI-Aktion und nicht über MCP
+  erreichbar; die Bestätigung liegt wie beim manuellen Löschen (Spec 0054) beim
+  Aufrufer. Jede Änderung der Liste meldet das Ereignis `chat-backups-changed` (Sitzungs-Id,
+  Chat-Sitzungs-Id, Anzahl; keine Pfade).
 - **Hintergrundaufgaben:** `TaskSupervisor`, `TaskScope`, `ScopeKey`,
   `ShutdownReport`. Eine Erweiterung holt den App-Scope mit
   `app_shell::app_scope(&AppHandle)` und startet ihre Aufgaben dort; sie

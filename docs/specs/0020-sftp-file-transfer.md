@@ -152,6 +152,42 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    erkannt wird außerdem eine Änderung nach der letzten Prüfung und vor dem
    Schreiben. Das erneute Lesen verdoppelt die
    Lesezeit des Backups.
+
+   **Der Chat merkt sich das Backup.** Nach einem erfolgreichen Schreiben, das
+   ein Backup angelegt hat (regulär und über den Sudo-Rückfall, 4.3 Punkt 4),
+   speichert die App einen Eintrag zum gespeicherten Chat der Sitzung
+   (Spec 0034): Original-Pfad, Backup-Pfad, Zeitpunkt (UTC) und ob es mit Sudo
+   entstand. Ein fehlgeschlagenes Schreiben und das Anlegen einer neuen Datei
+   (kein Backup) speichern nichts; scheitert nur das Speichern des Eintrags,
+   gelingt das Schreiben trotzdem, und das Protokoll nennt keinen Pfad. Der
+   lokale Pseudo-Server, MCP-Sitzungen (Spec 0104) und Sitzungen ohne
+   gespeicherten Chat dieses Servers speichern nichts. Ändert die Schwärzung (Spec 0034 §3)
+   einen der beiden Pfade, wird für dieses Schreiben nichts gespeichert; das
+   Chat-Ergebnis zeigt den geschwärzten Pfad wie bisher. Die Einträge gehören
+   zum Chat: Sie überstehen Trennen, Wiederverbinden, Neustart und Fortsetzen
+   und verschwinden mit dem Chat (Löschen, Aufbewahrungsfrist, Löschen des
+   Servers). „Neuer Chat“ beginnt mit leerer Liste; der frühere Chat behält
+   seine Einträge. Chat-Ergebnis, Verlaufszeile und Aktivitätsereignis bleiben
+   unverändert.
+
+   **Die KI kennt die Backups.** Hat der aktuelle Chat mindestens einen
+   Eintrag, enthält jede Anfrage an die KI einen kurzen Abschnitt, der für
+   jede Nutzernachricht neu aufgebaut wird (wie die Fähigkeiten in 4.5): die
+   Backups, neueste zuerst, höchstens 50 (danach „und N ältere“), je mit
+   Backup-Pfad, Original-Pfad, Zeitpunkt und „mit Sudo angelegt“; ein Eintrag,
+   dessen Pfad die Schwärzung (Spec 0034 §3) der Sitzung verändern würde,
+   fehlt. Der Abschnitt
+   sagt, dass es Sicherungen sind, die die App in diesem Chat vor dem
+   Überschreiben angelegt hat, dass manche inzwischen entfernt sein können,
+   dass Entfernen über einen vorgeschlagenen normalen Befehl geschieht (etwa
+   `rm -- '<backup-pfad>'`, bei Sudo-Einträgen mit `sudo`), der die üblichen
+   Prüfungen und die Bestätigung durchläuft, und dass der Nutzer sie ohne
+   Befehlsausführung auf dem Server selbst entfernen muss. Die Pfade stehen
+   als nicht vertrauenswürdiger Inhalt gefencet (Spec 0039, Art
+   `file_backups`). Der Abschnitt steht hinter dem zwischengespeicherten,
+   stabilen Teil des Systemprompts (Spec 0064), wird nie von der Verdichtung
+   entfernt (Spec 0057) und existiert in jeder Prompt-Sprache. Ohne Einträge
+   gibt es keinen Abschnitt, der Prompt ist unverändert.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
    samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück.
 
@@ -190,7 +226,9 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    Freiheitsprüfung erscheint oder die Prüfung es nicht sehen kann. Die
    Prüfung erkennt das (kein Backup wird akzeptiert), die Aktion scheitert vor
    dem Schreiben mit einer Meldung, die den Grund nennt; die Zwischenkopie
-   und ein solcher Link werden nach Möglichkeit entfernt. Scheitert das Backup, scheitert der Schreibvorgang.
+   und ein solcher Link werden nach Möglichkeit entfernt. Scheitert das Backup, scheitert der Schreibvorgang. Ein erfolgreiches Schreiben
+   speichert das Backup im Chat wie in 4.2 Punkt 4, mit dem Vermerk „mit Sudo
+   angelegt“.
    Auch hier gilt die Größenbegrenzung: Liefert die Datei beim Lesen mehr
    Bytes, als ihre Größenabfrage meldet, scheitert die Aktion, bevor ein
    Sudo-Befehl läuft – kein Backup, die Zieldatei bleibt unverändert; die
@@ -438,7 +476,17 @@ Retina-Skalierung ein Ablegen über dem Dateibrowser nicht beim Chat landet.
     Link ersetzt, ist nicht festgelegt und hängt vom Server ab; das betrifft
     etwa Pfade unter `sites-enabled`.
 - **Backups** (`.smartssh-backup-*`) sammeln sich auf dem Server an; die App
-  räumt sie nicht auf und listet sie nicht gesondert.
+  räumt sie nicht von selbst auf. Der Chat merkt sich die Backups, die er
+  angelegt hat (4.2 Punkt 4); die KI kann einen Befehl zum Entfernen
+  vorschlagen (mit der üblichen Bestätigung), und eine Erweiterung kann sie
+  über die Erweiterungs-Schnittstelle (Spec 0038) auflisten und einzeln
+  entfernen. Die Oberfläche des Kerns listet sie nicht. Bekannte Grenze: Ein
+  Backup, das ein von der KI ausgeführter Befehl oder jemand außerhalb der App
+  entfernt hat, bleibt in der Liste, bis ein Entfernen über die
+  Erweiterungs-Schnittstelle „schon weg“ meldet. „Schon weg“ meldet sie nur,
+  wenn der Server ausdrücklich „keine solche Datei“ antwortet; jeder andere
+  Fehler lässt den Eintrag stehen. Ein Eintrag gilt nur in Sitzungen des
+  Servers, zu dem sein Chat gehört.
 - **Große Verzeichnisse** (mehrere tausend Einträge) werden vollständig
   geladen, ohne Seitenaufteilung.
 - Die 256-KB-Grenze für die KI wird beim Lesen selbst durchgesetzt (4.1);

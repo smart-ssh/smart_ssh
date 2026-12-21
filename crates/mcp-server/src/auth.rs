@@ -38,6 +38,7 @@ impl std::fmt::Debug for SharedToken {
 }
 
 impl SharedToken {
+    /// A shared token holding `initial`.
     pub fn new(initial: impl Into<String>) -> Self {
         Self(Arc::new(Mutex::new(SecretString::from(initial.into()))))
     }
@@ -77,6 +78,9 @@ fn unauthorized(version: Version) -> Response {
     response
 }
 
+/// Axum middleware: lets a request through only with
+/// `Authorization: Bearer <current token>`; everything else gets the 401 of
+/// [`unauthorized`]. Never grants access while the expected token is blank.
 pub async fn require_bearer_token(
     State(expected): State<SharedToken>,
     headers: HeaderMap,
