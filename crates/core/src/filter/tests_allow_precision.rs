@@ -23,8 +23,7 @@ fn regex(p: &str) -> Pattern {
 fn allow_glob_final_star_covers_all_remaining_arguments() {
     let p = glob("git log *");
     assert!(allow(&p, "git log --oneline -5"));
-    // Counter-probe: the permissive matching alone accepts the option that
-    // writes a file, a final `*` is meant to cover it by design.
+    // A final `*` deliberately covers option arguments as well.
     assert!(allow(&p, "git log --output=/root/x"));
 }
 
@@ -132,6 +131,8 @@ fn deny_confirm_never_match_less_than_before() {
         glob("?m -rf *"),
         glob("rm /data*"),
         glob("sudo * a/b"),
+        glob("rm /data/*"),
+        glob("cat a/b/*"),
         regex("rm"),
         regex("x$"),
         regex("^ls"),
@@ -140,16 +141,12 @@ fn deny_confirm_never_match_less_than_before() {
     for p in &patterns {
         for c in &commands {
             for action in [RuleAction::Deny, RuleAction::Confirm] {
-                if p.matches(c) && !is_path_shaped(p) {
+                if p.matches(c) {
                     assert!(p.matches_for_user_rule(c, &action), "{p:?} on {c:?}");
                 }
             }
         }
     }
-}
-
-fn is_path_shaped(p: &Pattern) -> bool {
-    matches!(p, Pattern::Glob(g) if super::pattern::is_path_shaped_pattern(g))
 }
 
 #[test]
