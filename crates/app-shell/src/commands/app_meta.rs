@@ -194,22 +194,14 @@ mod app_info_tests {
         assert_eq!(info.edition, "Official");
     }
 
-    /// Spec-Reviewer-Fund (Spec 0052, Review dieses Schritts): die beiden
-    /// Tests oben rufen `build_app_info` direkt auf und umgehen damit
-    /// vollständig die `tauri::State<Edition>`-Extraktion, über die
-    /// `get_app_info` tatsächlich aufgerufen wird — ein vergessenes
-    /// `.manage(edition)` in `lib::run()` (oder eine falsch typisierte
-    /// Registrierung) bliebe von ihnen unbemerkt und würde erst zur
-    /// Laufzeit beim ersten Öffnen des Über-Dialogs als Panic auffallen
-    /// ("state not managed for field"). Dieser Test baut stattdessen eine
-    /// echte (gemockte) Tauri-App, managed `Edition` genauso wie
-    /// `lib::run()` es tut, und ruft `get_app_info` mit einem daraus
-    /// extrahierten `State<Edition>` auf — schließt damit genau diese
-    /// Lücke, auch wenn er (anders als `lib::run()` selbst zu testen, was
-    /// einen vollen App-Bootstrap bräuchte) nicht beweist, dass die
-    /// *echte* Produktions-Wiring in `lib.rs` das `.manage()` tatsächlich
-    /// aufruft — nur, dass die Befehlsfunktion korrekt funktioniert, sobald
-    /// sie es tut.
+    /// `build_app_info` tests bypass the `tauri::State<Edition>` extraction
+    /// that `get_app_info` goes through; a missing `.manage(edition)` in
+    /// `lib::run()` would only show as a panic ("state not managed for field")
+    /// when the About dialog opens. This test builds a mocked Tauri app,
+    /// manages `Edition` like `lib::run()` and calls `get_app_info` with the
+    /// extracted `State<Edition>`. It does not prove that `lib.rs` really calls
+    /// `.manage()` (that needs a full app bootstrap), only that the command
+    /// works once it does.
     #[test]
     fn test_get_app_info_resolves_via_managed_edition_state() {
         let app = tauri::test::mock_builder()
@@ -256,17 +248,11 @@ pub(crate) fn emit_entitlements_changed(
 /// den Rückgabewert, um sein eigenes Layout (reservierter Platz für die
 /// Plugin-Controls) entsprechend umzuschalten (s. `AppHeader.tsx`).
 ///
-/// Spec 0049, Fund 3/4: vorher wurde das `Result` von
-/// `activate_decoration()` mit `let _ =` verworfen — schlug die Aktivierung
-/// fehl (z. B. auf Windows, wo die Symptome "nur ein Schließen-Button" und
-/// "Fenster-Ziehen greift nicht" beobachtet wurden), blieb das Fenster in
-/// einem nicht dokumentierten Zwischenzustand hängen: weder vollständig
-/// nativ noch vollständig durch das Plugin decoriert, und **spurlos** —
-/// nichts wurde geloggt. Jetzt: bei einem Fehler wird explizit
-/// `restore_decoration()` aufgerufen (bringt die native Titelleiste
-/// zuverlässig zurück, exakt das vom Plugin selbst dokumentierte
-/// Recovery-Muster) und der Fehler geloggt, statt beides stillschweigend
-/// zu ignorieren.
+/// Spec 0049, Fund 3/4: If `activate_decoration()` fails (seen on Windows as
+/// "only a close button" and "dragging does not work"), the window must not
+/// stay half native, half decorated by the plugin. The command then calls
+/// `restore_decoration()` (the plugin's documented recovery, which brings the
+/// native title bar back) and logs the error instead of ignoring it.
 #[tauri::command]
 pub async fn create_overlay_titlebar(window: tauri::WebviewWindow) -> CommandResult<&'static str> {
     // Android (Spec 0114): no overlay title bar; the command stays registered
@@ -296,17 +282,9 @@ async fn create_overlay_titlebar_desktop(
     {
         // Spec 0014 Abschnitt 3 & 6: Startwert für Ampel-Positionierung.
         //
-        // Spec-Reviewer-Fund (Spec 0049, Review dieses Schritts): an dieser
-        // Stelle NICHT `restore_native_decoration` aufrufen. Anders als
-        // beim `activate_decoration()`-Fehler oben ist die Overlay-
-        // Titelleiste hier bereits erfolgreich aktiv — ein fehlgeschlagener
-        // Inset-Aufruf ist rein kosmetisch (Ampel-Position leicht
-        // daneben), kein Grund, die gesamte funktionierende Custom-
-        // Titelleiste zurückzubauen. Das hätte außerdem exakt die einzige
-        // Plattform getroffen, die diese Spec ausdrücklich unverändert
-        // lassen soll (macOS) — der Fund 3/4-Fix ist für Windows/Linux
-        // gedacht, nicht dafür, ein bereits funktionierendes macOS-Setup
-        // bei einem harmlosen Kosmetik-Fehler zu degradieren.
+        // Do NOT call `restore_native_decoration` here: the overlay title bar
+        // is already active, a failed inset call is cosmetic (traffic lights
+        // slightly off), and macOS is the platform Spec 0049 leaves unchanged.
         if let Err(error) = window.set_traffic_lights_inset(12.0, 16.0).await {
             tracing::warn!(
                 error = %error,
@@ -323,8 +301,7 @@ async fn create_overlay_titlebar_desktop(
 /// native Titelleiste wiederhergestellt statt das Fenster in einem
 /// halb-decorierten Zustand zu belassen. `activation_error` wird geloggt
 /// (nicht verschluckt) — der Startpunkt, um ein künftiges Windows-/
-/// Linux-Problem tatsächlich diagnostizieren zu können, statt wie bisher
-/// zu raten.
+/// Linux-Problem diagnostizieren zu können.
 #[cfg(not(target_os = "android"))]
 async fn restore_native_decoration(
     window: &tauri::WebviewWindow,

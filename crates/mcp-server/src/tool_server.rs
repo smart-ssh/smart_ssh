@@ -304,12 +304,20 @@ impl SmartSshMcpServer {
     ) -> Result<CallToolResponse, McpError> {
         let server_id = parse_server_id(server_id_raw)?;
         let raw_client = client_name.clone();
+        // Log the normalised name only: the raw one is client-supplied and
+        // unbounded (issue #1722).
+        // (a backend's own normaliser may only trim, so the cap is applied
+        // here too).
+        let logged_client: Option<String> = self
+            .backend
+            .normalize_client_name(client_name.as_deref())
+            .map(|name| name.chars().take(LOGGED_CLIENT_NAME_MAX_CHARS).collect());
 
         tracing::info!(
             origin = "mcp",
             tool = tool_name,
             server_id = %server_id_raw,
-            client = ?client_name,
+            client = ?logged_client,
             "mcp tool call received"
         );
 
@@ -623,11 +631,23 @@ impl SmartSshMcpServer {
         &self,
         Parameters(GetServerNotesArgs { server_id }): Parameters<GetServerNotesArgs>,
     ) -> Result<CallToolResult, McpError> {
+        // The id is client-supplied: it is logged only once it parsed (#1722).
+        let id = match parse_server_id(&server_id) {
+            Ok(id) => id,
+            Err(err) => {
+                tracing::info!(
+                    origin = "mcp",
+                    tool = "get_server_notes",
+                    server_id = "invalid",
+                    "mcp tool call received"
+                );
+                return Err(err);
+            }
+        };
         tracing::info!(
-            origin = "mcp", tool = "get_server_notes", server_id = %server_id,
+            origin = "mcp", tool = "get_server_notes", server_id = %id.0,
             "mcp tool call received"
         );
-        let id = parse_server_id(&server_id)?;
         match self.backend.server_notes(id).await {
             Ok(notes) => Ok(CallToolResult::success(vec![ContentBlock::text(notes)])),
             Err(err) => Ok(lookup_error_to_tool_result(err)),
@@ -771,6 +791,9 @@ impl ServerHandler for SmartSshMcpServer {
         }
     }
 }
+
+/// Longest client name written to the log (same bound as the session key).
+const LOGGED_CLIENT_NAME_MAX_CHARS: usize = 64;
 
 fn task_not_found() -> McpError {
     McpError::resource_not_found("task not found", None)

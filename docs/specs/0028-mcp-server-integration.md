@@ -366,10 +366,15 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   MCP-Sitzung schließt. Ohne Genehmigung läuft nichts, auch nicht als
   Aufgabe. Antwortet keine Erweiterung mit einer Aufgabe, verhält sich der
   Aufruf wie ohne Aufgaben (inkl. Haken für genehmigte Kommandos und
-  Timeout). `tasks/get` und `tasks/cancel` gehen an die Erweiterung, die die
+  Timeout). Die Aufgaben-ID, die der Client sieht (in der Antwort auf den
+  Aufruf und in `tasks/get`), vergibt der Kern selbst: eine zufällige UUID v4,
+  nicht die ID der Erweiterung; die Erweiterung wird mit ihrer eigenen ID
+  gerufen. `tasks/get` und `tasks/cancel` gehen an die Erweiterung, die die
   Aufgabe angelegt hat, und nur für Aufgaben des Clients, der sie angelegt
-  hat (Revision 2026-07-28 hat keine Transport-Sitzung; maßgeblich ist der
-  Client-Name); eine unbekannte oder fremde ID und eine Aufgabe einer
+  hat (Revision 2026-07-28 hat keine Transport-Sitzung; der Client-Name ist
+  selbst angegeben und trennt nur, er autorisiert nicht – Zugriff hat, wer
+  die nicht erratbare ID kennt und denselben Namen angibt); die ID der
+  Erweiterung, eine unbekannte oder fremde ID und eine Aufgabe einer
   geschlossenen MCP-Sitzung (Spec 0104) ergeben den Not-found-Fehler des
   Protokolls, ohne dass die Erweiterung gefragt wird. Das gilt ebenso für
   eine Aufgabe, deren Lebensdauer (`ttlMs`, gemessen ab dem Anlegen)
@@ -433,7 +438,7 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   Nutzer entschieden hat; `tasks/get` liefert
   ihren Status, `tasks/cancel` erreicht sie. Ohne Ankündigung wird der Haken
   nicht aufgerufen. Abgelehnt und vom Filter gesperrt lösen die Entscheidung
-  entsprechend auf. Die Aufgaben-ID eines anderen Clients, einer geschlossenen Sitzung oder mit
+  entsprechend auf. Die vom Kern vergebene Aufgaben-ID wird je Aufgabe neu erzeugt. Die Aufgaben-ID eines anderen Clients, einer geschlossenen Sitzung oder mit
   abgelaufener Lebensdauer ergibt Not-found.
 
 ## 11. Grenzen

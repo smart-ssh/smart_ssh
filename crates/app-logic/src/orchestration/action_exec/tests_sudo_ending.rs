@@ -4,6 +4,7 @@
 use ssh_manager_core::ssh::CommandShell;
 
 use super::*;
+#[cfg(unix)]
 use crate::orchestration::test_support::under_posix_sh_inner;
 
 fn markers() -> SudoMarkers {

@@ -118,6 +118,25 @@ struct State {
     answer_ctx: Vec<McpCallContext>,
     status_ctx: Vec<McpCallContext>,
     answered_calls: usize,
+    /// The ids the extension chose, in answer order (issue #1722: the client
+    /// sees the core's id instead).
+    issued: Vec<String>,
+    /// The ids the hooks `task_status` / `cancel_task` were called with.
+    hook_ids: Vec<String>,
+}
+
+fn decided(state: &Mutex<State>, id: &str) -> bool {
+    state.lock().unwrap().decided.contains_key(id)
+}
+
+fn decided_label(state: &Mutex<State>) -> &'static str {
+    let id = own_id(state);
+    state.lock().unwrap().decided[&id]
+}
+
+/// The extension's own id of the latest task it answered.
+fn own_id(state: &Mutex<State>) -> String {
+    state.lock().unwrap().issued.last().unwrap().clone()
 }
 
 struct TaskExt {
@@ -148,6 +167,7 @@ impl McpExtension for TaskExt {
             return None;
         }
         let id = Uuid::new_v4().to_string();
+        self.state.lock().unwrap().issued.push(id.clone());
         let state = self.state.clone();
         let task_id = id.clone();
         tokio::spawn(async move {
@@ -177,6 +197,7 @@ impl McpExtension for TaskExt {
         }
         let mut st = self.state.lock().unwrap();
         st.status_ctx.push(ctx);
+        st.hook_ids.push(task_id.to_string());
         let task = Task::new(
             task_id,
             TaskStatus::Working,
@@ -197,11 +218,9 @@ impl McpExtension for TaskExt {
         if self.panic_cancel {
             panic!("secret-panic-payload");
         }
-        self.state
-            .lock()
-            .unwrap()
-            .cancelled
-            .push(task_id.to_string());
+        let mut st = self.state.lock().unwrap();
+        st.hook_ids.push(task_id.to_string());
+        st.cancelled.push(task_id.to_string());
         true
     }
 }
@@ -409,7 +428,7 @@ async fn test_rejected_and_failed_commands_resolve_the_pending_command() {
     ] {
         let task = task_of(&client, command).await;
         wait_status(&client, &task.task_id, TaskStatus::Failed).await;
-        assert_eq!(state.lock().unwrap().decided[&task.task_id], label);
+        assert_eq!(decided_label(&state), label);
     }
     client.cancel().await.ok();
     handle.shutdown().await;
@@ -420,15 +439,15 @@ async fn test_approval_resolves_the_pending_command_as_approved() {
     let (e, state) = ext(true);
     let (handle, addr, finish) = start_server(Some(e)).await;
     let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
-    let task = task_of(&client, "run").await;
+    task_of(&client, "run").await;
     tokio::time::timeout(Duration::from_secs(10), async {
-        while !state.lock().unwrap().decided.contains_key(&task.task_id) {
+        while !decided(&state, &own_id(&state)) {
             tokio::task::yield_now().await;
         }
     })
     .await
     .unwrap();
-    assert_eq!(state.lock().unwrap().decided[&task.task_id], "approved");
+    assert_eq!(decided_label(&state), "approved");
     finish.notify_waiters();
     client.cancel().await.ok();
     handle.shutdown().await;
@@ -606,20 +625,20 @@ async fn test_task_is_answered_before_the_decision_and_no_timeout_applies() {
     let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
     // The backend does not approve until the gate is released, so the task
     // must be returned before any decision exists.
-    let task = task_of(&client, "gated").await;
-    assert!(!state.lock().unwrap().decided.contains_key(&task.task_id));
+    task_of(&client, "gated").await;
+    assert!(!decided(&state, &own_id(&state)));
     // Stay past the confirmation timeout: still undecided, not a failure.
     tokio::time::sleep(Duration::from_millis(400)).await;
-    assert!(!state.lock().unwrap().decided.contains_key(&task.task_id));
+    assert!(!decided(&state, &own_id(&state)));
     gate.notify_one();
     tokio::time::timeout(Duration::from_secs(10), async {
-        while !state.lock().unwrap().decided.contains_key(&task.task_id) {
+        while !decided(&state, &own_id(&state)) {
             tokio::task::yield_now().await;
         }
     })
     .await
     .unwrap();
-    assert_eq!(state.lock().unwrap().decided[&task.task_id], "approved");
+    assert_eq!(decided_label(&state), "approved");
     finish.notify_waiters();
     client.cancel().await.ok();
     handle.shutdown().await;
@@ -708,6 +727,60 @@ async fn test_panicking_task_status_and_cancel_task_are_not_found_and_session_st
         .await
         .expect("built-in call hung");
     assert!(!second.task_id.is_empty());
+    client.cancel().await.ok();
+    handle.shutdown().await;
+}
+
+/// Issue #1722: the client gets the core's own UUID v4, never the id the
+/// extension chose; `tasks/get` and `tasks/cancel` reach the hooks with the
+/// extension's id, and the extension's id itself is not found.
+#[tokio::test]
+async fn test_client_gets_a_core_issued_task_id_and_the_hooks_get_the_extension_id() {
+    let (e, state) = ext(true);
+    let (handle, addr, finish) = start_server(Some(e)).await;
+    let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
+    let first = task_of(&client, "run").await;
+    let first_own = own_id(&state);
+    let second = task_of(&client, "run").await;
+    let second_own = own_id(&state);
+
+    assert_ne!(first.task_id, first_own);
+    assert_ne!(second.task_id, second_own);
+    assert_ne!(first.task_id, second.task_id);
+    for id in [&first.task_id, &second.task_id] {
+        let parsed = Uuid::parse_str(id).unwrap();
+        assert_eq!(parsed.get_version_num(), 4);
+    }
+
+    let got = client
+        .get_task(GetTaskParams::new(&first.task_id))
+        .await
+        .unwrap();
+    assert_eq!(
+        got.task.task.task_id, first.task_id,
+        "tasks/get carries the core id"
+    );
+    client
+        .cancel_task(CancelTaskParams::new(&first.task_id))
+        .await
+        .unwrap();
+    assert_eq!(
+        state.lock().unwrap().hook_ids,
+        vec![first_own.clone(), first_own.clone()]
+    );
+
+    // The extension's own id is not a handle for the client.
+    let hooks_before = state.lock().unwrap().hook_ids.len();
+    assert!(client
+        .get_task(GetTaskParams::new(&first_own))
+        .await
+        .is_err());
+    assert!(client
+        .cancel_task(CancelTaskParams::new(&second_own))
+        .await
+        .is_err());
+    assert_eq!(state.lock().unwrap().hook_ids.len(), hooks_before);
+    finish.notify_waiters();
     client.cancel().await.ok();
     handle.shutdown().await;
 }

@@ -11,8 +11,8 @@
 //! 0024-Muster) für die Notizen; die Tags liegen als Sicherheitseinstellung
 //! in der verschlüsselten Datenbank (Issue #1719) — bewusster
 //! Funktionsverzicht gegenüber einem echten Server: keine Notiz-**Historie**
-//! für den lokalen Pseudo-Server, nur der aktuelle Stand (Spec 0032 selbst verlangt nur "editierbar", keine
-//! Historie).
+//! für den lokalen Pseudo-Server, nur der aktuelle Stand (Spec 0032 selbst
+//! verlangt nur "editierbar", keine Historie).
 
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_store::StoreExt;
@@ -21,9 +21,9 @@ use ssh_manager_core::profiles::AuthMethod;
 use ssh_manager_core::profiles::PostIngestPolicy;
 use ssh_manager_core::profiles::Server;
 
-// Spec 0084, §4: `LOCAL_SERVER_ID`/`is_local` liegen jetzt in `app_logic::dto`
-// (s. dortiger Kommentar) — `dto` ist Tauri-frei und zieht nach `app-logic`,
-// dieses Modul bleibt wegen `AppHandle`/`tauri-plugin-store` in `app-shell`.
+// Spec 0084, §4: `LOCAL_SERVER_ID`/`is_local` liegen in `app_logic::dto`
+// (Tauri-frei); dieses Modul bleibt wegen `AppHandle`/`tauri-plugin-store`
+// in `app-shell`.
 use app_logic::dto::LOCAL_SERVER_ID;
 use app_logic::error::CommandResult;
 
@@ -40,8 +40,9 @@ const LOCAL_SERVER_NAME: &str = "Localhost";
 const NOTES_KEY: &str = "localServerNotes";
 const TAGS_KEY: &str = app_logic::security_settings::LOCAL_SERVER_TAGS_KEY;
 
+/// The stored notes of the local pseudo-server; empty if none are stored.
 pub(crate) fn load_notes<R: Runtime>(app: &AppHandle<R>) -> String {
-    app.store(crate::settings_store::settings_store_file())
+    app.store(settings_store::settings_store_file())
         .ok()
         .and_then(|store| store.get(NOTES_KEY))
         .and_then(|v| v.as_str().map(str::to_string))
@@ -62,6 +63,7 @@ fn load_tags<R: Runtime>(app: &AppHandle<R>) -> CommandResult<Vec<String>> {
         .unwrap_or_default())
 }
 
+/// Stores the notes (current state only, no history).
 pub fn save_notes<R: Runtime>(app: &AppHandle<R>, notes: &str) -> Result<(), String> {
     settings_store::update(app, |changes| {
         changes.set(NOTES_KEY, serde_json::json!(notes))
@@ -69,6 +71,8 @@ pub fn save_notes<R: Runtime>(app: &AppHandle<R>, notes: &str) -> Result<(), Str
     .map_err(|e| e.message)
 }
 
+/// Stores the tags in the encrypted database after the same validation as
+/// every other path that writes them.
 pub async fn save_tags<R: Runtime>(app: &AppHandle<R>, tags: &[String]) -> Result<(), String> {
     let value = serde_json::json!(tags);
     // The same limits as the move out of `settings.json` and the backup
@@ -116,8 +120,7 @@ fn build_server<R: Runtime>(app: &AppHandle<R>, tags: Vec<String>) -> Server {
         notes: load_notes(app),
         jump_host: None,
         // Der lokale Pseudo-Server hat kein Einstellungs-UI für diese Stufe
-        // (keine `servers`-Zeile, s. Moduldoc) — Default wie jeder neue
-        // Server.
+        // (keine `servers`-Zeile, s. Moduldoc) — der Standardwert.
         post_ingest_policy: PostIngestPolicy::default(),
         ai_injection_check_enabled: false,
         sftp_server_path: None,
@@ -134,10 +137,8 @@ fn build_server<R: Runtime>(app: &AppHandle<R>, tags: Vec<String>) -> Server {
 /// (`tauri-plugin-store`) statt `ProfileStore` (keine `servers`-Zeile, s.
 /// Moduldoc oben). Die Tags braucht der Vorschlag nicht: ein unlesbarer
 /// Tag-Wert nimmt ihm die Notizen nicht. Generisch über `R: Runtime` (wie
-/// `synthetic_server` selbst) statt auf die konkrete Produktions-Runtime festgelegt — sonst
-/// wäre dieser Typ nicht gegen `tauri::test::MockRuntime` testbar (s.
-/// `test_local_note_shrink_target_reads_and_writes_through_the_settings_
-/// store` unten). `R: 'static` (statt nur `R: Runtime`), weil eine
+/// `synthetic_server` selbst), damit der Typ gegen `tauri::test::MockRuntime`
+/// testbar ist. `R: 'static` (statt nur `R: Runtime`), weil eine
 /// Instanz den `tokio::spawn`-Hintergrund-Task in `commands::request_note_
 /// shrink` überleben muss.
 pub struct LocalNoteShrinkTarget<R: Runtime> {
@@ -155,6 +156,7 @@ impl<R: Runtime + 'static> app_logic::orchestration::NoteShrinkTarget for LocalN
     }
 }
 
+/// The login name of the current OS user, `local` if the environment has none.
 fn whoami_fallback() -> String {
     std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
@@ -178,7 +180,7 @@ mod tests {
     use ssh_manager_core::filter::PolicyRules;
 
     fn reset_local_store<R: Runtime>(app: &AppHandle<R>) {
-        if let Ok(store) = app.store(crate::settings_store::settings_store_file()) {
+        if let Ok(store) = app.store(settings_store::settings_store_file()) {
             store.delete(NOTES_KEY);
             let _ = store.save();
         }

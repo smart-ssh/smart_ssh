@@ -13,6 +13,7 @@ use app_logic::state::AppState;
 
 // --- Spec 0008: Gruppen --------------------------------------------------
 
+/// All groups, each flagged when it carries the copy marker (Spec 0103).
 #[tauri::command]
 pub async fn list_groups(state: State<'_, AppState>) -> CommandResult<Vec<GroupDto>> {
     let groups = state.profile_store.list_groups().await.store_err()?;
@@ -53,6 +54,7 @@ pub async fn keep_group_as_regular_entry(
     })
 }
 
+/// Creates a group; fails when `parent_id` would not be a valid parent.
 #[tauri::command]
 pub async fn create_group(
     state: State<'_, AppState>,
@@ -74,6 +76,7 @@ pub async fn create_group(
     Ok(group.id)
 }
 
+/// Renames a group and/or moves it; a move that would create a cycle fails.
 #[tauri::command]
 pub async fn update_group(
     state: State<'_, AppState>,

@@ -4,12 +4,12 @@
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_store::StoreExt;
 
-/// Spec 0024-Muster (s. `crate::risk_second_opinion`-Moduldoc): derselbe
-/// `tauri-plugin-store`-Ablageort wie die übrigen reinen UI-/App-
-/// Einstellungen, kein SQLite nötig für ein einzelnes Bool.
+/// Spec 0024-Muster: derselbe `tauri-plugin-store`-Ablageort
+/// (`crate::settings_store`) wie die übrigen reinen UI-/App-Einstellungen,
+/// kein SQLite nötig für ein einzelnes Bool.
 const ACKNOWLEDGED_KEY: &str = "first_run_notice_acknowledged";
 
-/// Spec 0031, Abschnitt 4, letzter Punkt: `connect_session` prüft dies
+/// Spec 0031, Abschnitt 4, letzter Punkt: `commands::connect` prüft dies
 /// **serverseitig** zusätzlich zur Frontend-Sperre in `ServerList.tsx` —
 /// eine reine Frontend-Sperre wäre umgehbar (z. B. ein direkter
 /// `invoke("connect", ...)`-Aufruf, der die UI-Sperre gar nicht durchläuft).
@@ -26,9 +26,8 @@ pub fn is_acknowledged<R: Runtime>(app: &AppHandle<R>) -> bool {
         .unwrap_or(false)
 }
 
-/// Test-Infrastruktur, auch von `crate::commands`s
-/// `connect_session_gate_tests` genutzt (daher `pub(crate)`, nicht nur
-/// `#[cfg(test)]` privat in diesem Modul).
+/// Test-Infrastruktur für alle Module, die den Einstellungs-Store anfassen
+/// (daher `pub(crate)`, nicht privat in diesem Modul).
 ///
 /// Wichtige Einschränkung von `tauri::test::mock_context`: Der
 /// `identifier` im gemockten `Config` ist ein fixer Default-Leerstring,

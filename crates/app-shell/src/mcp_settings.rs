@@ -33,11 +33,8 @@ const ALLOWED_SERVERS_KEY: &str = "mcpServerAllowedServerIds";
 /// Spec 0028, §8a: hash of the token a successful start served; absent while
 /// the token is not vouched for.
 const TOKEN_CLEAN_KEY: &str = "mcpServerTokenClean";
-/// Spec 0028, Abschnitt 7: "konfigurierbares Timeout (Default 5 Minuten)" —
-/// bislang nur als Konstante (`mcp_server::DEFAULT_CONFIRM_TIMEOUT`)
-/// vorhanden, aber `start_server_if_not_running` konstruierte den Server
-/// immer mit `McpServerConfig::default()`, sodass der Wert faktisch nicht
-/// änderbar war (unabhängiger Review-Pass, Spec-Audit-Fund).
+/// Spec 0028, Abschnitt 7: "konfigurierbares Timeout (Default 5 Minuten)";
+/// ohne gespeicherten Wert gilt `mcp_server::DEFAULT_CONFIRM_TIMEOUT`.
 const CONFIRM_TIMEOUT_SECS_KEY: &str = "mcpServerConfirmTimeoutSecs";
 
 #[derive(Clone, Serialize)]
@@ -128,7 +125,7 @@ impl<R: Runtime> app_logic::mcp_token::LegacyMcpTokenFile for SettingsJsonToken<
 
     fn remove_token(&self) -> CommandResult<()> {
         // `settings_store::update` puts the key back in memory when the save
-        // fails (spec-reviewer round 3): without that the token would stay in
+        // fails: without that the token would stay in
         // plaintext in the file while every later `read_token` returned
         // `None`, and the plaintext copy A12 removes would survive silently.
         settings_store::update(self.app, |changes| changes.delete(TOKEN_KEY))
@@ -184,13 +181,9 @@ fn load_or_init_token_from<R: Runtime>(
     credentials: &(dyn CredentialStore + Send + Sync),
     conversion_confirmed: bool,
 ) -> CommandResult<String> {
-    // **Die Härtung bleibt an diesem Weg** (spec-reviewer Runde 3): Vorher
-    // schrieb das erstmalige Öffnen des Einstellungsschirms das Token in
-    // die Datei und härtete sie dabei. Dieser Weg schreibt nicht mehr —
-    // ohne diesen Aufruf bliebe `settings.json` bei den Umask-Rechten
-    // stehen, mit denen ein anderes Modul sie angelegt hat. Das wäre
-    // gegenüber vorher ein Rückschritt, auch wenn das Geheimnis jetzt
-    // nicht mehr darin steht.
+    // **Die Härtung hängt an diesem Weg:** Dieser Weg schreibt das Token
+    // nicht in die Datei; ohne diesen Aufruf bliebe `settings.json` bei den
+    // Umask-Rechten stehen, mit denen ein anderes Modul sie angelegt hat.
     settings_store::harden_settings_store_permissions(app);
     let token = app_logic::mcp_token::load_or_init_token(
         credentials,
@@ -465,7 +458,8 @@ pub(crate) async fn reapply_after_restore(app: &AppHandle, state: &AppState) {
     apply_stored_settings(app, state).await;
 }
 
-/// Beim App-Start aufgerufen (s. `lib.rs::run`s `.setup(...)`): startet den
+/// Beim Start und nach dem Entsperren aufgerufen (s.
+/// `crate::spawn_post_startup_tasks`): startet den
 /// Server automatisch, falls er beim letzten Beenden aktiviert war — ein
 /// einmal aktivierter externer Zugriff soll nicht bei jedem Neustart
 /// erneut manuell angestoßen werden müssen. Fehler beim Start stehen dem
@@ -608,11 +602,6 @@ mod tests {
         stopper.await.unwrap();
     }
 
-    /// Spec 0028, Abschnitt 7: Regressionstest für den Audit-Fund, dass
-    /// `start_server_if_not_running` den Server bislang immer mit
-    /// `McpServerConfig::default()` (fest 5 Minuten) konstruierte, egal was
-    /// in den Einstellungen stand. Ohne persistierten Wert muss weiterhin
-    /// exakt der Backend-Default gelten.
     /// Spec 0028, §8a: every failure has its own code, and the frontend
     /// maps each code back to the same failure.
     #[test]
@@ -725,6 +714,8 @@ mod tests {
         }
     }
 
+    /// Spec 0028, Abschnitt 7: Ohne persistierten Wert gilt exakt der
+    /// Backend-Default.
     #[test]
     fn test_load_confirm_timeout_secs_defaults_to_backend_default_without_stored_value() {
         let app = test_app();
@@ -735,9 +726,7 @@ mod tests {
         assert_eq!(secs, mcp_server::DEFAULT_CONFIRM_TIMEOUT.as_secs());
     }
 
-    /// Der eigentliche Kern des Fixes: ein zuvor gespeicherter Wert wird
-    /// tatsächlich gelesen — das ist genau der Teil, der vorher nirgendwo
-    /// ankam, weil `start_server_if_not_running` ihn nie abfragte.
+    /// Ein gespeicherter Wert wird gelesen und ersetzt den Backend-Default.
     #[test]
     fn test_load_confirm_timeout_secs_returns_persisted_value() {
         let app = test_app();
