@@ -37,6 +37,8 @@ mod security_settings;
 pub use local_file::{platform_opener, Access, LocalFileHandle, NoUriOpener, UriOpener};
 /// Issue #1325: the activity center (Spec 0116).
 pub mod activities;
+/// Issue #1953: the extension API to remove a backup a chat remembers.
+pub mod chat_backups;
 mod local_server;
 mod mcp_backend;
 /// Issue #1632: the MCP extension API (Spec 0028, §11), registered in `Wiring::mcp_extensions`.

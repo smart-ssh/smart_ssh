@@ -85,6 +85,8 @@ pub struct ElevatedSftpSlot {
     channel: Arc<AsyncMutex<Option<ElevatedSftp>>>,
     /// Copy of the channel's `sudo_auth`, readable without the channel lock.
     sudo_auth: SudoAuth,
+    /// Copy of the channel's `target_user`, readable without the channel lock.
+    target_user: String,
     /// Copy of the channel's `server_logging` (Issue #1192).
     server_logging: bool,
     /// Spec 0084, §9 (Klarstellung 2026-09-28): der **sofort** wirksame
@@ -133,6 +135,7 @@ impl ElevatedSftpSlot {
     fn with_channel(channel: ElevatedSftp) -> Self {
         Self {
             sudo_auth: channel.sudo_auth,
+            target_user: channel.target_user.clone(),
             server_logging: channel.server_logging,
             channel: Arc::new(AsyncMutex::new(Some(channel))),
             revoked: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -177,6 +180,10 @@ impl ElevatedSftpSlot {
     /// belegt.
     pub(crate) fn sudo_auth(&self) -> SudoAuth {
         self.sudo_auth
+    }
+
+    pub(crate) fn target_user(&self) -> &str {
+        &self.target_user
     }
 
     pub(crate) fn server_logging(&self) -> bool {
@@ -332,6 +339,16 @@ impl ElevatedSftpRegistry {
         lock_tolerating_poison(&self.slots)
             .get(&session_id)
             .cloned()
+    }
+
+    /// The user the session's elevated channel runs as, if one is active and
+    /// not revoked. For extensions that must name the user they expect
+    /// ([`crate::chat_backups::remove_file_backup`]); it never opens a channel.
+    pub(crate) fn active_target_user(&self, session_id: SessionId) -> Option<String> {
+        let slot = lock_tolerating_poison(&self.slots)
+            .get(&session_id)
+            .cloned()?;
+        (!slot.is_revoked()).then(|| slot.target_user().to_string())
     }
 
     /// Spec 0084, A2.2: trägt `channel` **nur** ein, wenn `session_id` zu

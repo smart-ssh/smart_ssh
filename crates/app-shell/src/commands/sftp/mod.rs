@@ -41,7 +41,7 @@ use app_logic::state::{AppState, SessionId};
 
 use super::elevation::{
     audit_elevated_change, file_name_of, lock_browser_sftp, run_browser_command,
-    safe_local_segment, BrowserChannel,
+    run_browser_command_in, safe_local_segment, BrowserChannel, ELEVATED_CHANNEL_INACTIVE_CODE,
 };
 use crate::file_ops::{OpHandle, OpKind};
 
@@ -95,6 +95,8 @@ pub(crate) use download::*;
 mod upload_clipboard;
 pub(crate) use upload_clipboard::*;
 
+mod backup_remove;
+pub(crate) use backup_remove::remove_file_backup_in;
 mod delete;
 mod server_side;
 pub(crate) use delete::*;

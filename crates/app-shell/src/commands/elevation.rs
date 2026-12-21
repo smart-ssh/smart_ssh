@@ -13,7 +13,7 @@ use crate::elevated_sftp::{
     ElevatedSftp, ElevatedSftpRegistry, ElevatedSftpSlot, ElevationContext,
 };
 use app_logic::error::{CommandError, CommandResult};
-use app_logic::session::{NormalSftpGuard, Session};
+use app_logic::session::{NormalSftpGuard, Session, SessionManager};
 use app_logic::state::{AppState, SessionId};
 
 // --- Spec 0020, Abschnitt 5: Manueller Dateibrowser -------------------------
@@ -211,7 +211,7 @@ impl BrowserChannel {
     }
 }
 
-const ELEVATED_CHANNEL_INACTIVE_CODE: &str = "ELEVATED_CHANNEL_INACTIVE";
+pub(super) const ELEVATED_CHANNEL_INACTIVE_CODE: &str = "ELEVATED_CHANNEL_INACTIVE";
 
 fn elevated_inactive() -> CommandError {
     CommandError::with_code(ELEVATED_CHANNEL_INACTIVE, ELEVATED_CHANNEL_INACTIVE_CODE)
@@ -265,8 +265,24 @@ where
     F: FnOnce(Arc<Session>, BrowserChannel) -> Fut,
     Fut: std::future::Future<Output = CommandResult<T>>,
 {
+    run_browser_command_in(&state.sessions, registry, session_id, elevated_user, body).await
+}
+
+/// [`run_browser_command`] on a bare [`SessionManager`], for callers that have
+/// no `AppState` at hand (the extension API, tests).
+pub(super) async fn run_browser_command_in<T, F, Fut>(
+    sessions: &SessionManager,
+    registry: &ElevatedSftpRegistry,
+    session_id: SessionId,
+    elevated_user: Option<String>,
+    body: F,
+) -> CommandResult<T>
+where
+    F: FnOnce(Arc<Session>, BrowserChannel) -> Fut,
+    Fut: std::future::Future<Output = CommandResult<T>>,
+{
     let channel = BrowserChannel::from_request(registry, session_id, elevated_user);
-    let session = browser_session(state, session_id, &channel).await?;
+    let session = browser_session(sessions, session_id, &channel).await?;
     with_browser_channel(session, channel, body).await
 }
 
@@ -594,11 +610,11 @@ pub(super) async fn lock_browser_sftp<'a>(
 /// SFTP-Verbindung bei Bedarf (Spec 0020, Abschnitt 3). Erhöht: nur, wenn
 /// der erhöhte Kanal bereits aktiv ist; er wird hier nie implizit geöffnet.
 async fn browser_session(
-    state: &AppState,
+    sessions: &SessionManager,
     session_id: SessionId,
     channel: &BrowserChannel,
 ) -> CommandResult<Arc<Session>> {
-    let session = app_logic::session::require_session(&state.sessions, session_id)?;
+    let session = app_logic::session::require_session(sessions, session_id)?;
     match &channel.kind {
         BrowserChannelKind::Normal => app_logic::orchestration::ensure_sftp_open(&session).await?,
         BrowserChannelKind::Elevated { slot, .. } => {
