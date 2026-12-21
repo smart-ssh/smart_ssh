@@ -31,7 +31,10 @@ und einer Priorität.
     `rm -r /srv/tools`; `ls( .*)?` trifft beides.
   - In einem *Allow-Glob* steht ein `*`, das nicht das letzte Zeichen des
     Musters ist, für genau **ein** Argument, und `?` für ein Zeichen, nie für
-    Leerraum. `systemctl * nginx` trifft `systemctl restart nginx`, aber nicht
+    Leerraum und nie für Zeichen, die die Shell auslegt (Anführungszeichen,
+    `$`, Backtick, `\`, Klammern, Klammer-/Glob-Zeichen, `;`, `&`, `|`, `<`,
+    `>`, `~`, `#`, `!`): Ein solches Wort würde nach der Expansion für mehrere
+    oder andere Wörter stehen und führt zur Bestätigung. `systemctl * nginx` trifft `systemctl restart nginx`, aber nicht
     `systemctl restart foo nginx`; `find . -name * -print` trifft nicht
     `find . -name x -delete -print`. Ein `*` am Ende des Musters deckt alle
     restlichen Argumente (`git log *` trifft `git log --oneline -5`). Für

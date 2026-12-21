@@ -58,8 +58,81 @@ fn allow_glob_classes_and_alternatives() {
     assert!(!allow(&glob("ls [!a]* x"), "ls b y x"));
     assert!(allow(&glob("cat {a,b}.log"), "cat b.log"));
     assert!(!allow(&glob("cat {a,b}.log"), "cat c.log"));
+}
+
+/// globset reads a backslash as an escape except on Windows; the narrowed
+/// form follows the same default.
+#[test]
+fn allow_glob_escaped_star_is_a_literal_where_globset_escapes() {
+    if cfg!(windows) {
+        return;
+    }
     assert!(allow(&glob(r"echo \* x"), "echo * x"));
     assert!(!allow(&glob(r"echo \* x"), "echo y x"));
+}
+
+#[test]
+fn allow_glob_wildcard_never_covers_expansion_syntax() {
+    let p = glob("systemctl * nginx");
+    for cmd in [
+        "systemctl {restart,stop} nginx",
+        "systemctl $ACTION nginx",
+        "systemctl $(id) nginx",
+        "systemctl `id` nginx",
+        "systemctl re* nginx",
+        "systemctl rest?rt nginx",
+        "systemctl [r]estart nginx",
+        "systemctl ~root nginx",
+        "systemctl 're start' nginx",
+        "systemctl \"re start\" nginx",
+        "systemctl re\\ start nginx",
+        "systemctl a;b nginx",
+        "systemctl a|b nginx",
+        "systemctl a&b nginx",
+        "systemctl a>b nginx",
+        "systemctl (a) nginx",
+    ] {
+        assert!(!allow(&p, cmd), "{cmd}");
+    }
+    assert!(allow(&p, "systemctl restart nginx"));
+    assert!(allow(&p, "systemctl --now=x-y_z.1 nginx"));
+    // `?` and a negated class are narrowed the same way.
+    assert!(!allow(&glob("echo a?b"), "echo a$b"));
+    assert!(!allow(&glob("echo [!x]b"), "echo $b"));
+    assert!(!allow(&glob("echo [!x]b"), "echo  b"));
+    assert!(allow(&glob("echo [!x]b"), "echo ab"));
+}
+
+/// Finality comes from the glob as written, not from its normalised form.
+#[test]
+fn allow_glob_finality_is_decided_on_the_pattern_as_written() {
+    // Normalisation turns `/a/*/..` into `/a`, `/a/*/x/..` into `/a/*`.
+    let p = glob("cat /a/*/x/..");
+    assert!(!allow(&p, "cat /a/b c"));
+    assert!(!allow(&p, "cat /a/b --to-command=sh"));
+    let p = glob(r"echo a\*");
+    if !cfg!(windows) {
+        assert!(!allow(&p, "echo a* b"));
+    }
+}
+
+/// Globs that globset accepts (leading dash and `]` in a class, a backslash
+/// in a class, multi-byte characters) keep working as allow rules.
+#[test]
+fn allow_glob_translation_follows_globset() {
+    assert!(allow(&glob("ls [!-a]x"), "ls bx"));
+    assert!(!allow(&glob("ls [!-a]x"), "ls -x"));
+    assert!(allow(&glob("ls []a]x"), "ls ax"));
+    assert!(allow(&glob("ls [a-]x"), "ls -x"));
+    assert!(allow(&glob("echo é?"), "echo éx"));
+}
+
+#[test]
+fn allow_regex_extended_mode_with_trailing_comment_still_works() {
+    let p = regex("(?x) ls # all");
+    assert_eq!(p.validate(), Ok(()));
+    assert!(allow(&p, "ls"));
+    assert!(!allow(&p, "ls -la"));
 }
 
 #[test]
@@ -149,28 +222,57 @@ fn deny_confirm_never_match_less_than_before() {
     }
 }
 
+/// The narrowed forms add no compile path of their own: everything that is
+/// valid as a deny/confirm pattern stays valid, and its allow form compiles
+/// (so an allow rule is never silently dead).
 #[test]
-fn validate_and_compile_failure_reason_cover_the_new_compile_paths() {
-    // An anchored form that does not compile although the plain regex does:
-    // a `#` comment in extended mode swallows the closing `)$`.
-    let comment = regex("(?x) ls # all");
-    assert!(::regex::Regex::new("(?x) ls # all").is_ok());
-    assert!(comment.validate().is_err());
-    assert_eq!(
-        comment.compile_failure_reason(),
-        Some("regex does not compile")
-    );
-    // Whatever validate() accepts matches without panicking in every path.
-    for p in [
-        glob("a * b"),
-        glob("a [!x]* {b,c}? \\*"),
-        glob("/a/**/b *"),
-        regex("a|b"),
-        Pattern::Exact("x".into()),
+fn every_valid_pattern_stays_valid_and_has_an_allow_form() {
+    let globs = [
+        "a * b",
+        "a [!x]* {b,c}? *",
+        "/a/**/b *",
+        "ls [!-a]x",
+        "ls []a]x",
+        "ls [a-]x",
+        "ls [^a]",
+        "ls [a\\]b]",
+        "ls [[:alpha:]]*",
+        "x{a,{b,c}*}y",
+        "é?*",
+        "**",
+        "*",
+        "?",
+        "cat /a/*/..",
+        "cat /var/log/*",
+        "a/**",
+        "[a-c]*[!a-c]",
+    ];
+    for g in globs {
+        let p = glob(g);
+        let valid = p.validate().is_ok();
+        assert_eq!(
+            valid,
+            ::globset::Glob::new(g).is_ok() && p.compile_failure_reason().is_none()
+        );
+        if valid {
+            assert!(super::pattern::allow_glob_regex(g).is_some(), "{g}");
+        }
+    }
+    for r in [
+        "ls",
+        "a|b",
+        "(?x) a # c",
+        "(?i)ls",
+        "(?m)^a$",
+        "a#b",
+        "(?x)a\\ #",
+        "(?s).*",
     ] {
-        assert_eq!(p.validate(), Ok(()), "{p:?}");
-        assert_eq!(p.compile_failure_reason(), None);
-        let _ = allow(&p, "a x b");
+        let p = regex(r);
+        assert_eq!(p.validate().is_ok(), ::regex::Regex::new(r).is_ok());
+        if p.validate().is_ok() {
+            assert!(super::pattern::anchored_allow_regex(r).is_some(), "{r}");
+        }
     }
 }
 

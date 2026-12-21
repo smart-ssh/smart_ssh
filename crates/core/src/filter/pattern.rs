@@ -23,6 +23,10 @@ impl PatternError {
 impl Pattern {
     /// Prüft, ob sich das Muster übersetzen lässt (Spec 0077, 3.1.1).
     ///
+    /// Die engere Form einer Allow-Regel (Issue #1726) gehört nicht dazu: Sie
+    /// wird aus einem gültigen Muster abgeleitet und macht, wo sie nicht
+    /// kompiliert, nur die Allow-Regel wirkungslos, nie ein Muster ungültig.
+    ///
     /// Übersetzt **genau die Varianten, die die Auswertung übersetzt** —
     /// [`Pattern::matches`] (`Glob::new` bzw. `Regex::new`) und für ein
     /// pfadförmiges Glob zusätzlich den strengen Zweig aus
@@ -36,15 +40,11 @@ impl Pattern {
     pub fn validate(&self) -> Result<(), PatternError> {
         match self {
             Pattern::Exact(_) => Ok(()),
-            Pattern::Regex(pattern) => {
-                Regex::new(pattern).map_err(PatternError::from_library)?;
-                Regex::new(&anchored_regex_source(pattern)).map_err(PatternError::from_library)?;
-                Ok(())
-            }
+            Pattern::Regex(pattern) => Regex::new(pattern)
+                .map(|_| ())
+                .map_err(PatternError::from_library),
             Pattern::Glob(pattern) => {
                 Glob::new(pattern).map_err(PatternError::from_library)?;
-                Regex::new(&glob_single_argument_regex_source(pattern))
-                    .map_err(PatternError::from_library)?;
                 if is_path_shaped_pattern(pattern) {
                     GlobBuilder::new(&normalize_path_shaped_tokens(pattern))
                         .literal_separator(true)
@@ -73,18 +73,14 @@ impl Pattern {
         match self {
             Pattern::Exact(_) => None,
             Pattern::Regex(pattern) => {
-                if Regex::new(pattern).is_err()
-                    || Regex::new(&anchored_regex_source(pattern)).is_err()
-                {
+                if Regex::new(pattern).is_err() {
                     Some("regex does not compile")
                 } else {
                     None
                 }
             }
             Pattern::Glob(pattern) => {
-                if Glob::new(pattern).is_err()
-                    || Regex::new(&glob_single_argument_regex_source(pattern)).is_err()
-                {
+                if Glob::new(pattern).is_err() {
                     Some("glob does not compile")
                 } else if is_path_shaped_pattern(pattern)
                     && GlobBuilder::new(&normalize_path_shaped_tokens(pattern))
@@ -202,9 +198,10 @@ impl Pattern {
     ///
     /// **Allow rules match more precisely (issue #1726):** an allow regex must
     /// match the whole command part (`^(?:…)$`), and in an allow glob a `*`
-    /// that is not the last character, and every `?`, never matches
-    /// whitespace (one argument). This is an additional condition on top of
-    /// the matching above, so it only narrows; deny and confirm rules keep
+    /// that does not end the pattern as written, and every `?` and class,
+    /// covers only plain characters (no whitespace, no shell expansion or
+    /// quoting syntax, see [`ALLOW_WILDCARD_CHARS`]). This is an additional
+    /// condition on top of the matching above, so it only narrows; deny and confirm rules keep
     /// the permissive matching.
     ///
     /// Compiled once per pattern and thread ([`compiled_user_pattern`]),
@@ -647,97 +644,95 @@ mod compile_failure_parity_tests {
     }
 }
 
-/// Source of the regex that makes an allow regex match the whole command
-/// part (issue #1726).
-fn anchored_regex_source(pattern: &str) -> String {
-    format!("^(?:{pattern})$")
+/// Anchored form of an allow regex: it must match the whole command part
+/// (issue #1726). `None` if no anchored form compiles, which cannot happen for
+/// a regex that compiles on its own; an allow rule then never matches.
+///
+/// The second form handles an extended-mode (`(?x)`) pattern that ends in a
+/// `#` comment, which would swallow the closing `)$` of the first.
+pub(super) fn anchored_allow_regex(pattern: &str) -> Option<regex::bytes::Regex> {
+    [format!("^(?:{pattern})$"), format!("^(?:{pattern}\n)$")]
+        .iter()
+        .find_map(|source| regex::bytes::Regex::new(source).ok())
 }
 
-/// Translates a (valid) glob into a regex in which a `*` that is not the
-/// last character and every `?` stay within one argument (no whitespace),
-/// while a final `*` still covers all remaining arguments (issue #1726).
-/// Only used as an additional condition next to the glob matcher, so a
-/// translation that is too narrow can only lead to a confirmation.
-fn glob_single_argument_regex_source(glob: &str) -> String {
-    // A path-shaped glob is matched against the normalised command, so its
-    // own paths are normalised the same way (as for the strict matcher).
+/// Characters a wildcard of an allow glob may cover when it is not the final
+/// `*`: no whitespace (one argument) and no character the remote shell
+/// expands or interprets (quotes, `$`, backtick, braces, globs, separators,
+/// redirections, `~`, `#`, backslash), because such a word stands for several
+/// or different words after expansion.
+const ALLOW_WILDCARD_CHARS: &str = r"[^\s$`'\x22\\;&|<>(){}\[\]*?!~#]";
+
+/// Whether a glob as written ends in an unescaped `*`.
+fn glob_ends_in_star(glob: &str) -> bool {
+    let Some(head) = glob.strip_suffix('*') else {
+        return false;
+    };
+    // Same default as globset: backslash escapes, except on Windows.
+    cfg!(windows) || (head.len() - head.trim_end_matches('\\').len()) % 2 == 0
+}
+
+/// The regex of an allow glob: globset's own translation of the glob (so
+/// classes, braces and escapes are read exactly as for the matcher), with
+/// every `*`, `?` and class narrowed to [`ALLOW_WILDCARD_CHARS`]. Only a `*`
+/// that ends the glob **as written** keeps covering everything, so the
+/// remaining arguments (also if path normalisation moved a `*` to the end).
+/// Used as an additional condition next to the glob matcher, so it only
+/// narrows; `None` if the glob does not compile (an allow rule then never
+/// matches).
+pub(super) fn allow_glob_regex(written: &str) -> Option<regex::bytes::Regex> {
+    // A path-shaped glob is matched on the normalised command, so its own
+    // paths are normalised the same way (as for the strict matcher).
     let normalized;
-    let glob = if is_path_shaped_pattern(glob) {
-        normalized = normalize_path_shaped_tokens(glob);
+    let glob = if is_path_shaped_pattern(written) {
+        normalized = normalize_path_shaped_tokens(written);
         normalized.as_str()
     } else {
-        glob
+        written
     };
-    const ARG: &str = r"[^\s]";
-    let chars: Vec<char> = glob.chars().collect();
-    let mut out = String::from("(?s)^");
-    let mut i = 0;
-    let mut brace_depth = 0usize;
-    while i < chars.len() {
-        match chars[i] {
-            '\\' if i + 1 < chars.len() => {
-                out.push_str(&regex::escape(&chars[i + 1].to_string()));
-                i += 2;
-                continue;
+    let source = Glob::new(glob).ok()?.regex().to_string();
+    let final_star_covers_rest = glob_ends_in_star(written);
+    let mut out = String::with_capacity(source.len() * 2);
+    let mut rest = source.as_str();
+    while let Some(c) = rest.chars().next() {
+        let len = c.len_utf8();
+        match c {
+            // An escape sequence (`\.`, `\xc3`, `\-`): copy as is.
+            '\\' => {
+                let n = rest.chars().nth(1).map_or(1, |n| 1 + n.len_utf8());
+                out.push_str(&rest[..n]);
+                rest = &rest[n..];
             }
-            '*' => {
-                while i + 1 < chars.len() && chars[i + 1] == '*' {
-                    i += 1;
+            // A class: `[…]` up to the first unescaped `]`.
+            '[' => {
+                let bytes = rest.as_bytes();
+                let mut end = 1;
+                while end < bytes.len() && bytes[end] != b']' {
+                    end += if bytes[end] == b'\\' { 2 } else { 1 };
                 }
-                if i + 1 == chars.len() {
-                    out.push_str(".*");
-                } else {
-                    out.push_str(ARG);
+                let end = (end + 1).min(rest.len());
+                out.push_str(&format!("[{}&&{ALLOW_WILDCARD_CHARS}]", &rest[..end]));
+                rest = &rest[end..];
+            }
+            '.' if rest.starts_with(".*") => {
+                let is_final = rest == ".*$" && final_star_covers_rest;
+                out.push_str(if is_final { ".*" } else { ALLOW_WILDCARD_CHARS });
+                if !is_final {
                     out.push('*');
                 }
+                rest = &rest[2..];
             }
-            '?' => out.push_str(ARG),
-            '[' => {
-                // Character class: copy up to the closing `]` (a `]` right
-                // after `[`/`[!` is a member).
-                let mut j = i + 1;
-                let negated = matches!(chars.get(j), Some('!' | '^'));
-                if negated {
-                    j += 1;
-                }
-                let mut members = String::new();
-                let mut first = true;
-                while j < chars.len() && (chars[j] != ']' || first) {
-                    first = false;
-                    match chars[j] {
-                        '\\' if j + 1 < chars.len() => {
-                            members.push_str(&regex::escape(&chars[j + 1].to_string()));
-                            j += 1;
-                        }
-                        c @ ('[' | ']' | '^' | '&' | '~') => {
-                            members.push('\\');
-                            members.push(c);
-                        }
-                        c => members.push(c),
-                    }
-                    j += 1;
-                }
-                out.push_str(if negated { "[^\\s" } else { "[" });
-                out.push_str(&members);
-                out.push(']');
-                i = j + 1;
-                continue;
+            '.' => {
+                out.push_str(ALLOW_WILDCARD_CHARS);
+                rest = &rest[1..];
             }
-            '{' => {
-                brace_depth += 1;
-                out.push_str("(?:");
+            _ => {
+                out.push(c);
+                rest = &rest[len..];
             }
-            '}' if brace_depth > 0 => {
-                brace_depth -= 1;
-                out.push(')');
-            }
-            ',' if brace_depth > 0 => out.push('|'),
-            c => out.push_str(&regex::escape(&c.to_string())),
         }
-        i += 1;
     }
-    out.push('$');
-    out
+    regex::bytes::Regex::new(&out).ok()
 }
 
 /// A [`Pattern`] compiled once, with exactly the semantics of
@@ -783,10 +778,10 @@ struct CompiledUserPattern {
     /// not compile (then it never matches).
     strict: Option<Option<globset::GlobMatcher>>,
     /// Extra condition for allow rules only (issue #1726): the anchored
-    /// regex, or the glob translated so `*`/`?` stay within one argument.
-    /// `None` for an exact pattern; `Some(None)` if it does not compile
-    /// (then an allow rule never matches).
-    allow_only: Option<Option<Regex>>,
+    /// regex, or the glob narrowed so a non-final `*`/`?` stays within one
+    /// plain argument. `None` for an exact pattern; `Some(None)` if it does
+    /// not compile (then an allow rule never matches).
+    allow_only: Option<Option<regex::bytes::Regex>>,
 }
 
 impl CompiledUserPattern {
@@ -803,8 +798,8 @@ impl CompiledUserPattern {
         };
         let allow_only = match pattern {
             Pattern::Exact(_) => None,
-            Pattern::Regex(p) => Some(Regex::new(&anchored_regex_source(p)).ok()),
-            Pattern::Glob(p) => Some(Regex::new(&glob_single_argument_regex_source(p)).ok()),
+            Pattern::Regex(p) => Some(anchored_allow_regex(p)),
+            Pattern::Glob(p) => Some(allow_glob_regex(p)),
         };
         Self {
             plain: CompiledPattern::new(pattern),
@@ -814,32 +809,38 @@ impl CompiledUserPattern {
     }
 
     fn matches(&self, cmd: &str, action: &RuleAction) -> bool {
-        if matches!(action, RuleAction::Allow) {
-            if let Some(allow_only) = &self.allow_only {
-                // A path-shaped glob is also matched on the normalised
-                // tokens, like its strict matcher.
-                let normalized;
-                let text = if self.strict.is_some() {
-                    normalized = normalize_path_shaped_tokens(cmd);
-                    normalized.as_str()
-                } else {
-                    cmd
-                };
-                if !allow_only.as_ref().is_some_and(|re| re.is_match(text)) {
-                    return false;
-                }
+        // A path-shaped glob is matched on the normalised tokens (its strict
+        // matcher and, for allow rules, the narrowed regex).
+        let normalized = self
+            .strict
+            .as_ref()
+            .map(|_| normalize_path_shaped_tokens(cmd));
+        let strict_match = || match (&self.strict, &normalized) {
+            (Some(strict), Some(normalized)) => {
+                !path_shaped_tokens_contain_shell_metacharacters(cmd)
+                    && strict
+                        .as_ref()
+                        .is_some_and(|glob| glob.is_match(normalized))
             }
-        }
-        let Some(strict) = &self.strict else {
-            return self.plain.matches(cmd);
+            _ => false,
         };
-        let strict_match = !path_shaped_tokens_contain_shell_metacharacters(cmd)
-            && strict
-                .as_ref()
-                .is_some_and(|glob| glob.is_match(normalize_path_shaped_tokens(cmd)));
         match action {
-            RuleAction::Allow => strict_match,
-            RuleAction::Deny | RuleAction::Confirm => strict_match || self.plain.matches(cmd),
+            RuleAction::Allow => {
+                let narrowed = self.allow_only.as_ref().is_none_or(|re| {
+                    re.as_ref().is_some_and(|re| {
+                        re.is_match(normalized.as_deref().unwrap_or(cmd).as_bytes())
+                    })
+                });
+                narrowed
+                    && if self.strict.is_some() {
+                        strict_match()
+                    } else {
+                        self.plain.matches(cmd)
+                    }
+            }
+            RuleAction::Deny | RuleAction::Confirm => {
+                (self.strict.is_some() && strict_match()) || self.plain.matches(cmd)
+            }
         }
     }
 }
