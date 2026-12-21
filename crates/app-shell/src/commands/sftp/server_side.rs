@@ -35,9 +35,11 @@ pub(super) enum ServerRun {
     /// The command may have started and did not succeed (any other exit,
     /// a lost connection, a start error after the request was sent), or it
     /// found a folder at or above the selected entry replaced by a link
-    /// (exit 72, nothing changed, the checked steps would only
-    /// find the same): part of the tree may be changed, so there is no continuation with the
-    /// checked steps. The caller ends with [`ServerRun::failed_error`].
+    /// (exit 72, nothing changed, the checked steps would only find the
+    /// same). Otherwise part of the tree may be changed. Either way there is
+    /// no continuation with the checked steps, and the caller ends with
+    /// [`ServerRun::failed_error`], whose text says "partly done" also after
+    /// exit 72.
     Failed,
     /// The operation was stopped or the elevated channel revoked before or
     /// during the run; what the command already did stays done. The caller
@@ -187,8 +189,8 @@ fn start_failed(err: &SshError, path: &str, stop_requested: bool) -> ServerRun {
 /// password it did not get) and nothing changed. With it, exits 70 and 71
 /// come from the probe and the root check before the tool ran; anything else
 /// (also exit 72, a folder above the entry replaced by a link, which ends the
-/// operation without the checked steps) is not continued. Only the first two let the checked
-/// steps continue. The marker, not the exit code or stderr text, tells sudo's
+/// operation without the checked steps) is not continued. Only a sudo refusal
+/// (no marker) and exits 70 and 71 let the checked steps continue. The marker, not the exit code or stderr text, tells sudo's
 /// own exit 1 from the tool's.
 fn classify_failure(
     output: &ssh_manager_core::ssh::CommandOutput,
