@@ -307,13 +307,7 @@ fn repeated_and_case_variant_fragments_keep_their_rating() {
     }
 }
 
-/// Input of twice the length limit, the deepest `$(` nesting that fits the
-/// limit (rated) and the generators' deeper forms (time only) is classified
-/// within a generous time bound
-/// (issue #2298: cost per input must stay linear). The time bound has no red
-/// counter-proof: the optimised build only changes the constant factor, so the
-/// test passes on the un-fixed code too; the rating assertions are what pin the
-/// behaviour.
+/// A fragment's rating is not lost to the dedupe of already rated fragments.
 #[test]
 fn distinct_fragments_of_equal_length_are_all_rated() {
     // The dedupe must key on the text: a risky fragment of the same length as
@@ -329,6 +323,13 @@ fn distinct_fragments_of_equal_length_are_all_rated() {
     assert_eq!(late.server_risk.max(late.data_risk), RiskLevel::Red);
 }
 
+/// Input of twice the length limit, the deepest `$(` nesting that fits the
+/// limit (rated) and the generators' deeper forms (time only) is classified
+/// within a generous time bound
+/// (issue #2298: cost per input must stay linear). The time bound has no red
+/// counter-proof: the optimised build only changes the constant factor, so the
+/// test passes on the un-fixed code too; the rating assertions are what pin the
+/// behaviour.
 #[test]
 fn oversized_and_deeply_nested_input_is_classified_in_bounded_time() {
     let limit = DEFAULT_MAX_COMMAND_LENGTH;
