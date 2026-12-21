@@ -145,10 +145,9 @@ async fn test_disconnect_suggestion_skipped_when_compaction_shortens_the_note() 
     // Winziges Fenster + große Notiz erzwingt Schritt 3 (Notiz-Kürzung).
     session.set_model_context_window_tokens_for_tests(2_000);
     let parts = crate::compaction::SystemContextParts {
-        file_backups_section: String::new(),
         base: "Basis".to_string(),
         note_sections: vec![("Server \"web-01\"".to_string(), "n".repeat(50_000))],
-        language: crate::system_prompt::PromptLanguage::De,
+        ..Default::default()
     };
     {
         let mut ctx = session.ai.context.lock().await;
