@@ -29,7 +29,25 @@ use app_logic::mcp_sessions::{
 use app_logic::orchestration::{handle_mcp_action_proposed, ApprovalObserver};
 use app_logic::session::Session;
 use app_logic::state::{ActionId, AppState, SessionId};
-use ssh_manager_core::profiles::ProfileStore;
+use ssh_manager_core::profiles::{ProfileStore, Server};
+
+/// Localhost for `list_servers` (Spec 0032): `None` where it is not offered.
+fn local_for_listing<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Server> {
+    crate::local_server::offered().then(|| crate::local_server::synthetic_server_for_listing(app))
+}
+
+/// Localhost for `get_server_notes` of `server_id`: `None` for any other id,
+/// where it is not offered, or when its tags are unreadable (fail closed).
+fn local_for_notes<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    server_id: ServerId,
+) -> Option<Server> {
+    if crate::local_server::offered() && app_logic::dto::is_local(server_id) {
+        crate::local_server::synthetic_server(app).ok()
+    } else {
+        None
+    }
+}
 
 pub struct AppMcpBackend {
     app: AppHandle,
@@ -120,8 +138,7 @@ impl AppMcpBackend {
 impl McpBackend for AppMcpBackend {
     async fn list_servers(&self) -> Vec<ServerSummary> {
         let state = self.state();
-        let local = crate::local_server::offered()
-            .then(|| crate::local_server::synthetic_server_for_listing(&self.app));
+        let local = local_for_listing(&self.app);
         McpLookup::from_state(&state, local).list_servers().await
     }
 
@@ -132,11 +149,7 @@ impl McpBackend for AppMcpBackend {
         let state = self.state();
         // Localhost has no profile-store row (Spec 0032); an unreadable tag
         // value fails closed to `UnknownServer`.
-        let local = if crate::local_server::offered() && app_logic::dto::is_local(server_id) {
-            crate::local_server::synthetic_server(&self.app).ok()
-        } else {
-            None
-        };
+        let local = local_for_notes(&self.app, server_id);
         McpLookup::from_state(&state, local)
             .server_notes(server_id)
             .await
@@ -1070,5 +1083,29 @@ mod tests {
         let events = inner.events.lock().unwrap();
         let names: Vec<&str> = events.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, vec!["chat-action-proposed", "chat-action-result"]);
+    }
+}
+
+#[cfg(test)]
+mod local_server_wiring_tests {
+    use super::*;
+    use crate::first_run_notice::test_support::{lock, test_app};
+    use app_logic::dto::LOCAL_SERVER_ID;
+
+    /// Issue #1723: the backend hands Localhost to `McpLookup` for the nil id
+    /// (listing and notes) and for no other id; not on Android.
+    #[test]
+    fn test_local_server_is_handed_to_the_lookup_only_for_the_nil_id() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        let offered = crate::local_server::offered();
+
+        assert_eq!(local_for_listing(&handle).is_some(), offered);
+        assert_eq!(
+            local_for_notes(&handle, LOCAL_SERVER_ID).map(|s| s.id),
+            offered.then_some(LOCAL_SERVER_ID)
+        );
+        assert!(local_for_notes(&handle, ServerId::new()).is_none());
     }
 }

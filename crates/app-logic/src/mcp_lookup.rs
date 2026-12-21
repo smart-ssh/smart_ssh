@@ -39,7 +39,8 @@ pub struct McpLookup<'a> {
     credential_store: &'a (dyn CredentialStore + Send + Sync),
     session_extension: Option<&'a dyn SessionExtension>,
     /// The synthetic Localhost server (Spec 0032), which has no profile-store
-    /// row. `None` where it does not exist (Android) or could not be built.
+    /// row. `None` where it does not exist (Android) or, for the notes, when its
+    /// tags cannot be read.
     local_server: Option<Server>,
 }
 
@@ -69,8 +70,9 @@ impl<'a> McpLookup<'a> {
 
     /// Nur Server auf der Allow-Liste, die im Profil-Store (noch)
     /// existieren; Localhost (keine Store-Zeile) steht drin, wenn er
-    /// freigegeben ist und es ihn auf dieser Plattform gibt. Die Liste wird vor dem ersten `await` kopiert, damit der
-    /// Mutex nicht über einen Await-Punkt gehalten wird.
+    /// freigegeben ist und es ihn auf dieser Plattform gibt. Die Liste wird
+    /// vor dem ersten `await` kopiert, damit der Mutex nicht über einen
+    /// Await-Punkt gehalten wird.
     pub async fn list_servers(&self) -> Vec<ServerSummary> {
         let allowed: Vec<ServerId> = lock_tolerating_poison(self.allowed_servers)
             .iter()
