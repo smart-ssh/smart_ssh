@@ -406,6 +406,8 @@ async fn send_turn_impl<R: tauri::Runtime>(
         // wenn er das schon in einer früheren Nachricht tat), muss das Flag
         // spätestens jetzt gesetzt sein. Monoton: `store(true, ...)` nur bei
         // Bedarf, ein bereits gesetztes Flag wird nie zurückgesetzt.
+        // (Issue #2047: the note part of this prompt is replaced by the session's
+        // snapshot below; the flag stays correct either way.)
         if notes_present {
             session
                 .safety

@@ -903,6 +903,51 @@ async fn test_summary_round_trips_through_persistence() {
     );
 }
 
+/// Issue #2047: when the chat turn compacts, the system text takes over the
+/// notes the model was told about and the session's snapshot follows.
+#[tokio::test]
+async fn test_compacting_chat_turn_replaces_the_note_snapshot_with_the_announced_notes() {
+    let (mut session, _chat_store, _chat_session_id, _tmp_dir) =
+        session_with_real_chat_persistence(vec![AiEvent::Done], MockSshTransport::default()).await;
+    session.set_ai_provider_for_tests(Box::new(MockAiProvider::with_rounds(vec![
+        vec![
+            AiEvent::TextDelta("Zusammenfassung der alten Runden.".to_string()),
+            AiEvent::Done,
+        ],
+        vec![AiEvent::Done],
+    ])));
+    session.set_model_context_window_tokens_for_tests(2_000);
+    let label = "Server \"web-01\"".to_string();
+    let parts = crate::compaction::SystemContextParts {
+        base: "Basis".to_string(),
+        note_sections: vec![(label.clone(), "ALT-NOTIZ".to_string())],
+        language: crate::system_prompt::PromptLanguage::De,
+    };
+    session.ai.context.lock().await.system_context = parts.assemble();
+    session.set_system_context_parts_for_tests(AsyncMutex::new(parts));
+    push_synthetic_rounds(&session, 6, 5_000).await;
+    *session.ai.announced_notes.lock().await = vec![(label, "NEUE-NOTIZ".to_string())];
+
+    run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &TestEmitter::default(),
+        &InMemoryProfileStore::default(),
+        &ConfirmationRegistry::new(),
+    )
+    .await;
+
+    assert_eq!(
+        session.ai.system_context_parts.lock().await.note_sections[0].1,
+        "NEUE-NOTIZ"
+    );
+    let system = session.ai.context.lock().await.system_context.clone();
+    assert!(
+        system.contains("NEUE-NOTIZ") && !system.contains("ALT-NOTIZ"),
+        "{system}"
+    );
+}
+
 /// Spec 0057, §3.3/§6 (wie bereits in Etappe 1/2 verifiziert, hier für
 /// den Zusammenfassungs-Pfad wiederholt): das Ledger bekommt von der
 /// Kompaktierung — egal ob mit oder ohne Zusammenfassung — nichts zu
