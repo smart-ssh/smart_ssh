@@ -315,6 +315,7 @@
     "elevationAllowedHint": "När detta är av erbjuder filläsaren inga förhöjda rättigheter för den här servern.",
     "fileTransferOnlyLabel": "Endast filöverföring (ingen terminal)",
     "fileTransferOnlyHint": "Hoppar över terminalen och kommandokontrollerna. För servrar som bara tillåter SFTP.",
+    "elevationUnavailableFileTransferOnly": "Inte tillgängligt: med ”Endast filöverföring” erbjuder en session aldrig förhöjda rättigheter.",
     "startDirectoryLabel": "Startkatalog (terminal och filbläddrare)",
     "startDirectoryPlaceholder": "Hemkatalog",
     "startDirectoryHint": "Absolut sökväg (/…) eller en sökväg som börjar med ~/. Terminalen byter dit med ett synligt cd, filbläddraren öppnas där. AI-kommandon körs alltid i hemkatalogen. Tomt = hemkatalog.",
@@ -389,8 +390,8 @@
     "aiBudgetWaiting": "Väntar på AI-budget — nästa försök om {{seconds}} s…",
     "suggestCommand": "Föreslå kommando",
     "generateDocument": "Skapa dokument: {{title}}",
-    "readFile": "Läs fil: {{path}}",
-    "writeFile": "Skriv fil: {{path}}",
+    "readFile": "Läs fil:",
+    "writeFile": "Skriv fil:",
     "updateNoteServer": "Uppdatera anteckning: server \"{{name}}\"",
     "updateNoteGroup": "Uppdatera gruppanteckning: \"{{name}}\"",
     "unknownTarget": "okänt mål",
@@ -1175,6 +1176,7 @@
     "transferCancelled": "{{name}}: avbruten",
     "transferStopped": "{{name}}: stoppad",
     "transferIncomplete": "Ofullständig fil kvar på servern: {{path}}",
+    "transferFailed": "Överföringen misslyckades.",
     "transferFiles": "{{done}} av {{total}} filer",
     "transferDelete": "Tar bort {{name}}",
     "transferChmod": "Ändrar behörigheter för {{name}}",
@@ -1482,6 +1484,10 @@
     "noShell": {
       "title": "Inget skal tillgängligt",
       "text": "Den här servern tillåter bara filöverföring. Hantera filer i filläsaren."
+    },
+    "noShellByChoice": {
+      "title": "Terminalen är avstängd",
+      "text": "Den här servern är inställd på ”{{setting}}”. Stäng av den inställningen i serverinställningarna för att använda terminalen. Hantera filer i filläsaren."
     },
     "noSftp": {
       "title": "Filöverföring är inte tillgänglig",

@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Når dette er av, tilbyr filleseren ikke forhøyede rettigheter for denne serveren.",
     "fileTransferOnlyLabel": "Bare filoverføring (ingen terminal)",
     "fileTransferOnlyHint": "Hopper over terminalen og kommandokontrollene. For servere som bare tillater SFTP.",
+    "elevationUnavailableFileTransferOnly": "Ikke tilgjengelig: med «Bare filoverføring» tilbyr en økt aldri utvidede rettigheter.",
     "startDirectoryLabel": "Startkatalog (terminal og filutforsker)",
     "startDirectoryPlaceholder": "Hjemmekatalog",
     "startDirectoryHint": "Absolutt sti (/…) eller en sti som starter med ~/. Terminalen bytter dit med en synlig cd, filutforskeren åpnes der. AI-kommandoer kjøres alltid i hjemmekatalogen. Tomt = hjemmekatalog.",
@@ -389,8 +390,8 @@
     "aiBudgetWaiting": "Venter på AI-budsjett – neste forsøk om {{seconds}} s…",
     "suggestCommand": "Foreslå kommando",
     "generateDocument": "Lag dokument: {{title}}",
-    "readFile": "Les fil: {{path}}",
-    "writeFile": "Skriv fil: {{path}}",
+    "readFile": "Les fil:",
+    "writeFile": "Skriv fil:",
     "updateNoteServer": "Oppdater notat: server “{{name}}”",
     "updateNoteGroup": "Oppdater gruppenotat: “{{name}}”",
     "unknownTarget": "ukjent mål",
@@ -1175,6 +1176,7 @@
     "transferCancelled": "{{name}}: avbrutt",
     "transferStopped": "{{name}}: stoppet",
     "transferIncomplete": "Ufullstendig fil igjen på serveren: {{path}}",
+    "transferFailed": "Overføringen mislyktes.",
     "transferFiles": "{{done}} av {{total}} filer",
     "transferDelete": "Sletter {{name}}",
     "transferChmod": "Endrer rettigheter for {{name}}",
@@ -1482,6 +1484,10 @@
     "noShell": {
       "title": "Ingen shell tilgjengelig",
       "text": "Denne serveren tillater bare filoverføring. Administrer filer i filleseren."
+    },
+    "noShellByChoice": {
+      "title": "Terminalen er slått av",
+      "text": "Denne serveren er satt til «{{setting}}». Slå av den innstillingen i serverinnstillingene for å bruke terminalen. Administrer filer i filleseren."
     },
     "noSftp": {
       "title": "Filoverføring er ikke tilgjengelig",

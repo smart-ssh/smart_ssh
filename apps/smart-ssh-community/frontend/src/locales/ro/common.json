@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Dacă este dezactivat, browserul de fișiere nu oferă drepturi ridicate pentru acest server.",
     "fileTransferOnlyLabel": "Doar transfer de fișiere (fără terminal)",
     "fileTransferOnlyHint": "Omite terminalul și verificările de comenzi. Pentru servere care permit doar SFTP.",
+    "elevationUnavailableFileTransferOnly": "Indisponibil: cu „Doar transfer de fișiere”, o sesiune nu oferă niciodată drepturi ridicate.",
     "startDirectoryLabel": "Director de pornire (terminal și browser de fișiere)",
     "startDirectoryPlaceholder": "Directorul home",
     "startDirectoryHint": "Cale absolută (/…) sau o cale care începe cu ~/. Terminalul trece acolo printr-un cd vizibil, browserul de fișiere se deschide acolo. Comenzile IA rulează întotdeauna în directorul home. Gol = directorul home.",
@@ -390,8 +391,8 @@
     "aiBudgetWaiting": "Se așteaptă bugetul IA — următoarea încercare în {{seconds}}s…",
     "suggestCommand": "Sugerează comandă",
     "generateDocument": "Generează document: {{title}}",
-    "readFile": "Citește fișierul: {{path}}",
-    "writeFile": "Scrie fișierul: {{path}}",
+    "readFile": "Citește fișierul:",
+    "writeFile": "Scrie fișierul:",
     "updateNoteServer": "Actualizează notița: server „{{name}}”",
     "updateNoteGroup": "Actualizează notița grupului: „{{name}}”",
     "unknownTarget": "țintă necunoscută",
@@ -1183,6 +1184,7 @@
     "transferCancelled": "{{name}}: anulat",
     "transferStopped": "{{name}}: oprit",
     "transferIncomplete": "Fișier incomplet rămas pe server: {{path}}",
+    "transferFailed": "Transferul a eșuat.",
     "transferFiles": "{{done}} din {{total}} fișiere",
     "transferDelete": "Se șterge {{name}}",
     "transferChmod": "Se modifică permisiunile pentru {{name}}",
@@ -1490,6 +1492,10 @@
     "noShell": {
       "title": "Niciun shell disponibil",
       "text": "Acest server permite doar transferul de fișiere. Gestionați fișierele în browserul de fișiere."
+    },
+    "noShellByChoice": {
+      "title": "Terminal dezactivat",
+      "text": "Acest server este setat pe „{{setting}}”. Dezactivați această setare în setările serverului pentru a folosi terminalul. Gestionați fișierele în browserul de fișiere."
     },
     "noSftp": {
       "title": "Transferul de fișiere nu este disponibil",

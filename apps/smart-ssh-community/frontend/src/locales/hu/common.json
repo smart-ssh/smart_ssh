@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Kikapcsolva a fájlböngésző nem kínál emelt jogosultságokat ehhez a szerverhez.",
     "fileTransferOnlyLabel": "Csak fájlátvitel (terminál nélkül)",
     "fileTransferOnlyHint": "Kihagyja a terminált és a parancsellenőrzéseket. Olyan szerverekhez, amelyek csak SFTP-t engedélyeznek.",
+    "elevationUnavailableFileTransferOnly": "Nem érhető el: a „Csak fájlátvitel” mellett a munkamenet sosem kínál emelt jogosultságot.",
     "startDirectoryLabel": "Kezdőkönyvtár (terminál és fájlböngésző)",
     "startDirectoryPlaceholder": "Saját könyvtár",
     "startDirectoryHint": "Abszolút útvonal (/…) vagy ~/-lel kezdődő útvonal. A terminál látható cd-vel vált oda, a fájlböngésző ott nyílik meg. Az AI-parancsok mindig a saját könyvtárban futnak. Üres = saját könyvtár.",
@@ -389,8 +390,8 @@
     "aiBudgetWaiting": "Várakozás az AI-keretre – következő próbálkozás {{seconds}} mp múlva…",
     "suggestCommand": "Parancs javaslata",
     "generateDocument": "Dokumentum létrehozása: {{title}}",
-    "readFile": "Fájl olvasása: {{path}}",
-    "writeFile": "Fájl írása: {{path}}",
+    "readFile": "Fájl olvasása:",
+    "writeFile": "Fájl írása:",
     "updateNoteServer": "Jegyzet frissítése: \"{{name}}\" szerver",
     "updateNoteGroup": "Csoportjegyzet frissítése: \"{{name}}\"",
     "unknownTarget": "ismeretlen cél",
@@ -1175,6 +1176,7 @@
     "transferCancelled": "{{name}}: megszakítva",
     "transferStopped": "{{name}}: leállítva",
     "transferIncomplete": "Hiányos fájl maradt a kiszolgálón: {{path}}",
+    "transferFailed": "Az átvitel sikertelen volt.",
     "transferFiles": "{{done}} / {{total}} fájl",
     "transferDelete": "{{name}} törlése",
     "transferChmod": "{{name}} jogosultságainak módosítása",
@@ -1478,6 +1480,10 @@
     "noShell": {
       "title": "Nincs elérhető shell",
       "text": "Ez a szerver csak fájlátvitelt engedélyez. A fájlokat a fájlböngészőben kezelheti."
+    },
+    "noShellByChoice": {
+      "title": "A terminál ki van kapcsolva",
+      "text": "Ez a szerver „{{setting}}” beállítású. A terminál használatához kapcsolja ki ezt a beállítást a szerver beállításaiban. A fájlokat a fájlböngészőben kezelheti."
     },
     "noSftp": {
       "title": "A fájlátvitel nem érhető el",

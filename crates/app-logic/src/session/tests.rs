@@ -1881,3 +1881,19 @@ mod reconnect_reopens_sftp {
         assert_reconnect_loses_sftp(true).await;
     }
 }
+
+/// Issue #2247: a failure with fenced server text still marks the session as
+/// having read untrusted content; a plain failure does not.
+#[test]
+fn test_history_contains_untrusted_content_for_action_error() {
+    let msg = |text: &str| {
+        vec![ChatMessage {
+            role: Role::ActionResult,
+            content: MessageContent::ActionError(text.to_string()),
+        }]
+    };
+    assert!(history_contains_untrusted_content(&msg(
+        "failed:\n<stderr>\n<source>/a</source>\ndenied\n</stderr>"
+    )));
+    assert!(!history_contains_untrusted_content(&msg("failed")));
+}

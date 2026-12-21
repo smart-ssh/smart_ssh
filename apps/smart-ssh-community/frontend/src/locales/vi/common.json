@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Khi tắt, trình duyệt tệp không cung cấp quyền nâng cao cho máy chủ này.",
     "fileTransferOnlyLabel": "Chỉ truyền tệp (không có terminal)",
     "fileTransferOnlyHint": "Bỏ qua terminal và việc kiểm tra lệnh. Dành cho máy chủ chỉ cho phép SFTP.",
+    "elevationUnavailableFileTransferOnly": "Không khả dụng: khi bật “Chỉ truyền tệp”, phiên không bao giờ đề xuất quyền nâng cao.",
     "startDirectoryLabel": "Thư mục khởi đầu (terminal và trình duyệt tệp)",
     "startDirectoryPlaceholder": "Thư mục home",
     "startDirectoryHint": "Đường dẫn tuyệt đối (/…) hoặc đường dẫn bắt đầu bằng ~/. Terminal chuyển đến đó bằng một lệnh cd hiển thị rõ, trình duyệt tệp mở tại đó. Lệnh của AI luôn chạy trong thư mục home. Để trống = thư mục home.",
@@ -388,8 +389,8 @@
     "aiBudgetWaiting": "Đang chờ hạn mức AI — thử lại sau {{seconds}} giây…",
     "suggestCommand": "Đề xuất lệnh",
     "generateDocument": "Tạo tài liệu: {{title}}",
-    "readFile": "Đọc tệp: {{path}}",
-    "writeFile": "Ghi tệp: {{path}}",
+    "readFile": "Đọc tệp:",
+    "writeFile": "Ghi tệp:",
     "updateNoteServer": "Cập nhật ghi chú: máy chủ \"{{name}}\"",
     "updateNoteGroup": "Cập nhật ghi chú nhóm: \"{{name}}\"",
     "unknownTarget": "đích không xác định",
@@ -1167,6 +1168,7 @@
     "transferCancelled": "{{name}}: đã hủy",
     "transferStopped": "{{name}}: đã dừng",
     "transferIncomplete": "Tệp chưa hoàn chỉnh còn lại trên máy chủ: {{path}}",
+    "transferFailed": "Truyền tệp không thành công.",
     "transferFiles": "{{done}}/{{total}} tệp",
     "transferDelete": "Đang xóa {{name}}",
     "transferChmod": "Đang đổi quyền của {{name}}",
@@ -1470,6 +1472,10 @@
     "noShell": {
       "title": "Không có shell",
       "text": "Máy chủ này chỉ cho phép truyền tệp. Hãy quản lý tệp trong trình duyệt tệp."
+    },
+    "noShellByChoice": {
+      "title": "Terminal đã tắt",
+      "text": "Máy chủ này được đặt thành “{{setting}}”. Hãy tắt cài đặt đó trong phần cài đặt máy chủ để dùng terminal. Hãy quản lý tệp trong trình duyệt tệp."
     },
     "noSftp": {
       "title": "Không thể truyền tệp",

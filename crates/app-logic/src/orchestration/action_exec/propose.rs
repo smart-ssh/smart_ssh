@@ -261,7 +261,8 @@ pub(super) struct ProposeCtx<'a> {
     pub(super) origin: ActionOrigin,
     pub(super) earlier_rejection: &'a std::sync::atomic::AtomicBool,
     pub(super) action_id: ActionId,
-    /// `false` for MCP origin: nothing goes into the persisted history.
+    /// `false` for MCP origin: nothing goes into the persisted history; also
+    /// `false` in the `decide_proposed_command` test entry, which persists nothing.
     pub(super) persist: bool,
 }
 
@@ -296,7 +297,7 @@ pub(super) struct Escalated {
     /// an automatic run name.
     pub(super) evaluation: EvaluationTrace,
     /// Issue #1855: the evaluated preview of the outgoing transform, if any.
-    preview: Option<OutgoingPreview>,
+    pub(super) preview: Option<OutgoingPreview>,
     /// Issue #1855: the server scope the transform was asked under.
     transform_scope: Option<ssh_manager_core::outgoing::ServerScope>,
     /// Issue #1855: whether the transform marked the original or its preview
@@ -893,16 +894,13 @@ async fn await_confirmation(
     .await
 }
 
-/// Öffentlicher Einstiegspunkt für Spec 0028 (MCP), von
-/// `app_shell::mcp_backend` genutzt — dieselbe Orchestrierungs-Funktion wie der
-/// interne Chat-Flow oben, nur mit `origin` fest auf `ActionOrigin::Mcp`
-/// (erzwingt die Verschärfung aus Abschnitt 5) und `round` fest auf `1`
-/// (kein Auto-Continuation-Konzept für MCP-Aufrufe, s. Spec 0028,
-/// Abschnitt 3 — es gibt keinen Chatverlauf, der automatisch fortgesetzt
-/// werden müsste). Bewusst dieser schmale Wrapper statt
-/// `handle_action_proposed` selbst `pub(crate)` zu machen: die
-/// internen Parameter `round`/`origin` sollen von außerhalb dieses Moduls
-/// nicht frei wählbar sein.
+/// Public entry point for Spec 0028 (MCP), used by `app_shell::mcp_backend`:
+/// the same orchestration as the internal chat flow above, with `origin` fixed
+/// to `ActionOrigin::Mcp` (enforces the tightening of section 5) and no
+/// auto-continuation (an MCP call has no chat history to continue, Spec 0028,
+/// section 3). A narrow wrapper so that `origin` cannot be chosen freely from
+/// outside this crate. `approvals` is told about the user's approval and the
+/// pending confirmation (see [`ApprovalObserver`]).
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub async fn handle_mcp_action_proposed(
     session: &Session,

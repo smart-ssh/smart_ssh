@@ -213,6 +213,12 @@ fn evaluates_arguments(form: &str) -> bool {
         // bash uses the last `-v`; check every one before the format, and
         // an expanding word up to the format may be a `-v` itself.
         "printf" => {
+            // Digits glued to an `&`-started redirection (`2&>file`) are a
+            // word for bash, but zsh/mksh take them as a descriptor: such a
+            // word neither ends the option scan nor counts as a `-v` value.
+            let glued_digits = |word: &PrefixWord| {
+                word.text.chars().all(|c| c.is_ascii_digit()) && form[word.end..].starts_with('&')
+            };
             let mut i = 0;
             while let Some(word) = args.get(i) {
                 let option = word.text.as_str();
@@ -223,8 +229,17 @@ fn evaluates_arguments(form: &str) -> bool {
                     Operand::QuotedName | Operand::Other => return true,
                 }
                 match option {
-                    "-v" if name_like(i + 1) => return true,
-                    "-v" => i += 2,
+                    _ if glued_digits(word) => i += 1,
+                    "-v" => {
+                        let mut value = i + 1;
+                        while args.get(value).is_some_and(glued_digits) {
+                            value += 1;
+                        }
+                        if name_like(value) {
+                            return true;
+                        }
+                        i = value + 1;
+                    }
                     _ if option.starts_with("-v") && name_like(i) => return true,
                     _ if option.starts_with("-v") => i += 1,
                     _ => break,
@@ -256,7 +271,7 @@ fn without_redirections(form: &str, words: Vec<PrefixWord>) -> Vec<PrefixWord> {
             continue;
         };
         let (before, operator) = raw.split_at(at);
-        if !is_descriptor(before) {
+        if !is_descriptor(before, operator) {
             // Read the part before the operator as a word of its own.
             let own = prefix_words(before);
             kept.extend(own.into_iter().map(|part| PrefixWord {
@@ -270,12 +285,12 @@ fn without_redirections(form: &str, words: Vec<PrefixWord>) -> Vec<PrefixWord> {
     kept
 }
 
-/// Whether `text` in front of a redirection operator belongs to it: nothing,
-/// `&`, a file descriptor number or a `{name}` variable.
-fn is_descriptor(text: &str) -> bool {
+/// Whether `text` in front of the redirection `operator` belongs to it:
+/// nothing, a file descriptor number or a `{name}` variable. Digits stay a
+/// word in front of an operator that starts with `&` (`2&>file`), as in bash.
+fn is_descriptor(text: &str, operator: &str) -> bool {
     text.is_empty()
-        || text == "&"
-        || text.chars().all(|c| c.is_ascii_digit())
+        || (!operator.starts_with('&') && text.chars().all(|c| c.is_ascii_digit()))
         || text
             .strip_prefix('{')
             .and_then(|rest| rest.strip_suffix('}'))
@@ -409,4 +424,19 @@ fn followed_by_binary_operator(
     args.get(i + 1).is_some_and(|next| {
         kind(next) == Operand::Literal && TEST_BINARY_OPERATORS.contains(&next.text.as_str())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn digits_are_a_descriptor_only_before_an_operator_not_starting_with_ampersand() {
+        assert!(is_descriptor("2", ">file"));
+        assert!(is_descriptor("2", "<file"));
+        assert!(is_descriptor("", "&>file"));
+        assert!(!is_descriptor("2", "&>file"));
+        assert!(!is_descriptor("2", "&>>file"));
+        assert!(is_descriptor("{fd}", ">file"));
+    }
 }

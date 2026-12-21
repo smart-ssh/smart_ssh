@@ -315,6 +315,7 @@
     "elevationAllowedHint": "オフの場合、このサーバーではファイルブラウザーが昇格した権限を提供しません。",
     "fileTransferOnlyLabel": "ファイル転送のみ(ターミナルなし)",
     "fileTransferOnlyHint": "ターミナルとコマンドの確認を省略します。SFTP のみを許可するサーバー向けです。",
+    "elevationUnavailableFileTransferOnly": "利用できません: 「ファイル転送のみ」がオンの間、セッションで昇格権限は提供されません。",
     "startDirectoryLabel": "開始ディレクトリ（ターミナルとファイルブラウザー）",
     "startDirectoryPlaceholder": "ホームディレクトリ",
     "startDirectoryHint": "絶対パス（/…）または ~/ で始まるパス。ターミナルでは表示される cd で移動し、ファイルブラウザーではそこを開きます。AIのコマンドは常にホームディレクトリで実行されます。空欄 = ホームディレクトリ。",
@@ -388,8 +389,8 @@
     "aiBudgetWaiting": "AIの利用枠を待機中 — {{seconds}}秒後に再試行します…",
     "suggestCommand": "コマンドを提案",
     "generateDocument": "ドキュメントを生成: {{title}}",
-    "readFile": "ファイルを読み取り: {{path}}",
-    "writeFile": "ファイルに書き込み: {{path}}",
+    "readFile": "ファイルを読み取り:",
+    "writeFile": "ファイルに書き込み:",
     "updateNoteServer": "メモを更新: サーバー「{{name}}」",
     "updateNoteGroup": "グループのメモを更新: 「{{name}}」",
     "unknownTarget": "不明な対象",
@@ -1167,6 +1168,7 @@
     "transferCancelled": "{{name}}：キャンセルしました",
     "transferStopped": "{{name}}：停止しました",
     "transferIncomplete": "不完全なファイルがサーバーに残っています：{{path}}",
+    "transferFailed": "転送に失敗しました。",
     "transferFiles": "{{total}} 件中 {{done}} 件",
     "transferDelete": "{{name}} を削除中",
     "transferChmod": "{{name}} の権限を変更中",
@@ -1470,6 +1472,10 @@
     "noShell": {
       "title": "シェルは利用できません",
       "text": "このサーバーはファイル転送のみ許可しています。ファイルブラウザーでファイルを管理してください。"
+    },
+    "noShellByChoice": {
+      "title": "ターミナルはオフです",
+      "text": "このサーバーは「{{setting}}」に設定されています。ターミナルを使うには、サーバー設定でこの設定をオフにしてください。ファイルはファイルブラウザーで管理できます。"
     },
     "noSftp": {
       "title": "ファイル転送は利用できません",
