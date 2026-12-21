@@ -51,6 +51,14 @@ Abgelehnte Notiz-Änderungen folgen demselben Muster (Ergebnis-Eintrag und
 automatische Fortsetzung); für die KI ist das dieselbe Art Rückmeldung wie
 ein abgelehntes Kommando.
 
+Scheitert eine Aktion bei der Ausführung (kein SFTP, Schreib- oder
+Transportfehler, ausstehende Bestätigung), landet ihr Fehlertext als eigener
+Eintrag „Aktionsfehler“ im Verlauf und löst wie jedes Aktionsergebnis die
+automatische Fortsetzung aus. Erfolgreiche Ergebnisse tragen diese Art nie.
+Redaction, Fencing und das Zählen als unvertrauter Inhalt gelten für den
+Fehlertext wie bisher; Kompaktierung und Token-Schätzung behandeln ihn wie
+den bisherigen Fehlertext.
+
 ## 4. Sicherheits-Cap gegen Endlosschleifen
 
 Die App zählt die automatischen Fortsetzungsrunden **seit der letzten

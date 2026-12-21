@@ -626,7 +626,7 @@ export function SessionView({
         >
           <div {...panelAria("terminal")} className={showTerminal ? "min-h-0 flex-1" : "hidden"}>
             {noShell ? (
-              <SessionCapabilityPanel kind="noShell" />
+              <SessionCapabilityPanel kind="noShell" fileTransferOnly={capabilities?.fileTransferOnly === true} />
             ) : capabilities && (
               <TerminalView
                 sessionId={sessionId}

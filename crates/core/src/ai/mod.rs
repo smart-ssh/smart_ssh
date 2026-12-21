@@ -21,8 +21,10 @@ mod live_redaction;
 mod provider;
 mod redacted_context;
 mod redactor;
+mod redactor_apply;
 #[cfg(test)]
 mod redactor_generators;
+mod redactor_key_names;
 mod redactor_netrc;
 #[cfg(test)]
 mod redactor_property;
@@ -38,6 +40,8 @@ mod types;
 mod tests;
 #[cfg(test)]
 mod tests_issue270;
+#[cfg(test)]
+mod tests_key_names;
 #[cfg(test)]
 mod tests_netrc;
 #[cfg(test)]
