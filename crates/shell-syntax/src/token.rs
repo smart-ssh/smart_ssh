@@ -289,7 +289,9 @@ pub enum LexError {
     LineContinuation,
     /// A construct whose end the tokenizer cannot find with the shell's rules
     /// inside a nested list (`((…))`, `[[ … ]]`, extended glob groups,
-    /// `function` and `coproc`), or that bash reads depending on options.
+    /// `function` and `coproc`), that bash reads depending on options, or an
+    /// arithmetic operand of `${…}` (substring offset or length, subscript)
+    /// that hides a command in a computed or quoted value.
     AmbiguousConstruct,
     /// A here-document delimiter whose text the tokenizer cannot compute as
     /// the shell does (`$'\n'` escapes, expansions inside the word).

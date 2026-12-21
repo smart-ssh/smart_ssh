@@ -615,6 +615,8 @@ fn arithmetic_operands_that_hide_a_command_are_ambiguous() {
     ] {
         assert!(has_opaque(input), "{input:?}");
     }
+    // An assignment subscript fails the item only; the next command is read.
+    assert_ambiguous("a[$(b)]=1; echo after", &["echo after"]);
     // A bare name, a number and plain quoted text are read.
     for input in [
         "echo ${v:1:2} ${v: -1} ${v:$x:${y}}",
