@@ -1252,6 +1252,7 @@ async fn test_send_turn_builds_the_same_prompt_as_the_shared_builder() {
             redactor: &session.redactor,
             profile_store: &profile_store,
             policy_store: &policy_store,
+            file_backups: &[],
         },
     )
     .await;

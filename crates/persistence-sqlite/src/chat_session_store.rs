@@ -28,7 +28,10 @@ use ssh_manager_core::ai::{ChatMessage, MessageContent, Role};
 use ssh_manager_core::shared::ServerId;
 use uuid::Uuid;
 
+mod file_backups;
 mod provider_activity;
+
+pub use file_backups::ChatFileBackup;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChatSessionStoreError {
@@ -583,3 +586,5 @@ fn parse_timestamp(raw: &str) -> Result<chrono::DateTime<Utc>, ChatSessionStoreE
 mod tests;
 #[cfg(test)]
 mod tests_blob;
+#[cfg(test)]
+mod tests_file_backups;

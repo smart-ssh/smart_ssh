@@ -157,6 +157,7 @@ pub async fn build_session_system_context(
     let parts = crate::compaction::SystemContextParts {
         base: context,
         note_sections,
+        file_backups_section: String::new(),
         language,
     };
     let has_notes = parts.has_notes();
@@ -179,6 +180,10 @@ pub struct SessionPromptInput<'a> {
     pub redactor: &'a dyn ssh_manager_core::ai::OutputRedactor,
     pub profile_store: &'a dyn ProfileStore,
     pub policy_store: &'a persistence_sqlite::SqlitePolicyStore,
+    /// Issue #1953: the backups of the current chat, newest first (empty at
+    /// connect: the first chat message rebuilds the context with the stored
+    /// ones).
+    pub file_backups: &'a [persistence_sqlite::ChatFileBackup],
 }
 
 /// What the AI sees of a session: the prompt parts, whether any of it is
@@ -221,6 +226,8 @@ pub async fn build_session_prompt_context(input: SessionPromptInput<'_>) -> Sess
             parts.language,
             input.capabilities,
         ));
+    parts.file_backups_section =
+        crate::system_prompt::file_backups_section(parts.language, input.file_backups);
     let available_actions =
         crate::system_prompt::available_action_schemas(parts.language, input.capabilities);
     SessionPromptContext {
@@ -378,6 +385,7 @@ pub async fn build_session(
         redactor: redactor.as_ref(),
         profile_store: state.profile_store.as_ref(),
         policy_store: &state.policy_store,
+        file_backups: &[],
     })
     .await;
     let system_context = system_context_parts.assemble();

@@ -70,6 +70,8 @@ export type ChatAutoContinuationLimitReachedPayload = { sessionId: string, limit
 
 export type ChatAutoContinuationStartedPayload = { sessionId: string, round: number, };
 
+export type ChatBackupsChangedPayload = { sessionId: string, chatSessionId: string, count: number, };
+
 export type ChatContextUsagePayload = { sessionId: string, inputTokens: number, windowTokens: number, };
 
 export type ChatDocumentGeneratedPayload = { sessionId: string, actionId: string, title: string, contentMarkdown: string, };
@@ -373,6 +375,7 @@ export type EventPayloads = {
   "chat-ai-retrying": ChatAiRetryingPayload,
   "chat-auto-continuation-limit-reached": ChatAutoContinuationLimitReachedPayload,
   "chat-auto-continuation-started": ChatAutoContinuationStartedPayload,
+  "chat-backups-changed": ChatBackupsChangedPayload,
   "chat-context-compacted": SessionOnlyPayload,
   "chat-context-usage": ChatContextUsagePayload,
   "chat-document-generated": ChatDocumentGeneratedPayload,

@@ -1043,6 +1043,7 @@ async fn test_connect_and_send_turn_get_the_same_prompt_and_actions() {
         redactor: &session.redactor,
         profile_store: fx.state.profile_store.as_ref(),
         policy_store: &fx.state.policy_store,
+        file_backups: &[],
     })
     .await;
 

@@ -379,6 +379,9 @@ async fn send_turn_impl<R: tauri::Runtime>(
         // only, never an exec channel) unless the server already gave a
         // definitive "no", which the session remembers.
         session.retry_sftp_open_for_tools().await;
+        // Issue #1953: the backups of the current chat, read fresh with every
+        // message like the capabilities.
+        let file_backups = app_logic::chat_file_backups::current_file_backups(session).await;
         // Issue #1847: shared with connect; the capabilities are the live ones.
         let capabilities = session.capabilities();
         let app_logic::connect::session_builder::SessionPromptContext {
@@ -398,6 +401,7 @@ async fn send_turn_impl<R: tauri::Runtime>(
                 redactor: &session.redactor,
                 profile_store,
                 policy_store,
+                file_backups: &file_backups,
             },
         )
         .await;

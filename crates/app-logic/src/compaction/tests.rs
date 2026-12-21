@@ -325,6 +325,7 @@ fn test_compact_oversized_outputs_for_budget_stops_as_soon_as_it_fits() {
 #[test]
 fn test_compact_notes_for_budget_drops_general_scope_sections_first() {
     let parts = SystemContextParts {
+        file_backups_section: String::new(),
         base: "Basis".to_string(),
         note_sections: vec![
             ("Gruppe \"Global\"".to_string(), "g".repeat(3000)),
@@ -356,6 +357,7 @@ fn test_compact_notes_for_budget_drops_general_scope_sections_first() {
 #[test]
 fn test_compact_notes_for_budget_shrinks_last_section_instead_of_dropping_it() {
     let parts = SystemContextParts {
+        file_backups_section: String::new(),
         base: "Basis".to_string(),
         note_sections: vec![("Server \"db1\"".to_string(), "s".repeat(50_000))],
         language: crate::system_prompt::PromptLanguage::De,
@@ -389,6 +391,7 @@ fn test_compact_notes_for_budget_shrinks_last_section_instead_of_dropping_it() {
 #[test]
 fn test_english_parts_use_english_notes_heading_and_truncation_notice() {
     let parts = SystemContextParts {
+        file_backups_section: String::new(),
         base: "Base".to_string(),
         note_sections: vec![("Server \"db1\"".to_string(), "s".repeat(50_000))],
         language: crate::system_prompt::PromptLanguage::En,

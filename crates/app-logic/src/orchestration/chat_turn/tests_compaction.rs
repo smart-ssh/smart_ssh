@@ -284,6 +284,7 @@ async fn test_immich_case_large_note_and_long_history_stays_under_budget() {
     // Große, über drei Scopes verteilte Notiz (~200.000 Byte) — analog
     // zum Immich-Fall (Kontext-Hänger bei großer Notiz, Spec 0057, Zweck).
     let parts = crate::compaction::SystemContextParts {
+        file_backups_section: String::new(),
         base: "Du bist ein Assistent.".to_string(),
         note_sections: vec![
             ("Gruppe \"Global\"".to_string(), "g".repeat(150_000)),
@@ -934,6 +935,7 @@ async fn test_summarization_leaves_activity_events_and_stored_note_untouched() {
     allow_everything_as_local_server(&mut session);
     session.set_model_context_window_tokens_for_tests(2_000);
     let parts = crate::compaction::SystemContextParts {
+        file_backups_section: String::new(),
         base: "Basis".to_string(),
         note_sections: vec![(
             "Server \"web-01\"".to_string(),
@@ -2061,6 +2063,7 @@ async fn compact_with_prompt_language(
 ) -> SessionContext {
     let request_context = session.ai.context.lock().await.clone();
     let parts = crate::compaction::SystemContextParts {
+        file_backups_section: String::new(),
         language,
         ..session.ai.system_context_parts.lock().await.clone()
     };
@@ -2255,6 +2258,7 @@ async fn test_english_fallback_notice_fits_under_budget() {
     }
     let request_context = session.ai.context.lock().await.clone();
     let parts = crate::compaction::SystemContextParts {
+        file_backups_section: String::new(),
         language: PromptLanguage::En,
         ..Default::default()
     };

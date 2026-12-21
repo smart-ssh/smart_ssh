@@ -880,6 +880,17 @@ pub(crate) async fn execute_write_remote_file(
         Some(action_id),
     )
     .await;
+    if let Some(backup) = &backup_path {
+        crate::chat_file_backups::record_file_backup(
+            session,
+            emitter,
+            session_id,
+            persist,
+            (&path, backup),
+            used_sudo_password,
+        )
+        .await;
+    }
     let summary = match &backup_path {
         Some(backup) => format!("Datei '{path}' geschrieben (Backup: '{backup}')."),
         None => format!("Datei '{path}' neu angelegt."),
