@@ -22,7 +22,7 @@ pub enum RiskLevel {
 /// Filter-Engine (`core::filter`): `FilterEngine::evaluate` liest sie nicht,
 /// blockiert nichts, führt nichts aus.
 ///
-/// **Auf App-Ebene nicht mehr rein informativ (Spec 0092):**
+/// **Auf App-Ebene nicht rein informativ (Spec 0092):**
 /// `app-logic::orchestration::action_exec` liest dieses `RiskAssessment` nach
 /// der Filter-Engine-Auswertung und macht bei `Red` auf `server_risk` ODER
 /// `data_risk` — Einstellung „Bei rotem Risiko immer nachfragen" vorausgesetzt

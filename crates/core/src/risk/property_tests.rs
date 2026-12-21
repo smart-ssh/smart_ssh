@@ -8,7 +8,10 @@
 //! 2. `classify` is deterministic.
 //! 3. Chaining never lowers risk: `A <sep> B` is on each axis at least as
 //!    risky as `A` and `B` alone.
-//! 4. A red command stays red when wrapped in `sudo`, `$(…)` or `bash -c`.
+//! 4. A red command is red on its own axis, and stays red when wrapped in
+//!    `sudo`, `$(…)` or `bash -c`.
+//! 5. `sftp-server` behind random sudo/doas options (#1208) or wrapper
+//!    chains with quoted parts (#1230) stays red and is detected.
 
 use proptest::prelude::*;
 

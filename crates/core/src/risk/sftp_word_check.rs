@@ -1,5 +1,5 @@
 //! Quote-aware word check for `sftp-server` invocations (Issues #1208,
-//! #1230, #1232); split out of `classifier.rs`.
+//! #1230, #1232).
 
 use super::classifier::{shell_words, RESHELL_COMMANDS};
 use super::wrapper_state::{WrapperState, WrapperStep};
@@ -29,6 +29,9 @@ pub(super) fn quoted_sftp_server_invocation(command: &str) -> bool {
     sftp_server_word_check_mode(command, 0, true) == WordCheck::Found
 }
 
+/// Broad variant: also counts a bare `sftp-server` word anywhere after a
+/// re-shell. `depth` is the nesting level of code strings already entered;
+/// beyond 3 the result is [`WordCheck::TooDeep`].
 pub(super) fn sftp_server_word_check(command: &str, depth: usize) -> WordCheck {
     sftp_server_word_check_mode(command, depth, false)
 }

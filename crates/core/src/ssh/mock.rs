@@ -10,8 +10,8 @@
 //!
 //! Zustand liegt hinter `Arc<StdMutex<..>>` statt als einfaches Feld:
 //! `MockSftpSession` wird typischerweise als `Box<dyn SftpSession>` in eine
-//! `Session` verschoben (s. `app_logic::session::Session::lock_sftp` and `NormalSftpGuard::sftp`), ein Test
-//! kann danach also nicht mehr direkt auf das ursprüngliche Objekt
+//! `Session` verschoben (s. `app_logic::session::Session::lock_sftp` und `NormalSftpGuard::sftp`), ein
+//! Test kann danach also nicht mehr direkt auf das ursprüngliche Objekt
 //! zugreifen. Ein vor dem Verschieben gezogener `.clone()` (billig — teilt
 //! sich denselben `Arc`) bleibt als Prüf-Handle nutzbar, um z. B. zu
 //! verifizieren, *ob* (und mit welchem Inhalt) eine Methode aufgerufen

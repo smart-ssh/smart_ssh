@@ -180,7 +180,7 @@ pub enum SshError {
     ///    Fehlertext zu lesen — dasselbe Argument wie bei
     ///    [`Self::SftpPermissionDenied`]. Spec 0101 A9.1: `core` entscheidet
     ///    den Code endgültig
-    ///    ([`crate::profiles::SECRET_STORE_FAILED`]): Er hängt nicht mehr
+    ///    ([`crate::profiles::SECRET_STORE_FAILED`]): Er hängt nicht
     ///    am Zustand des Schlüsselbunds, weil der Speicher hinter dieser
     ///    Variante die verschlüsselte Datenbank ist.
     /// 2. **Die Variante trägt keinen freien Text** (A5). Die Nutzlast der
@@ -399,7 +399,7 @@ impl SshError {
     /// gemeint war.
     ///
     /// Angereichert werden **nur** [`Self::CredentialResolutionFailed`] und
-    /// (seit Spec 0098, A4) [`Self::CredentialStoreFailed`]: Jede andere
+    /// (Spec 0098, A4) [`Self::CredentialStoreFailed`]: Jede andere
     /// Variante entsteht entweder gar nicht je Hop oder trägt keine Stelle,
     /// in die etwas passte. Der stabile [`Self::code`] bleibt unverändert —
     /// das Frontend-Mapping hängt nicht am Text (Spec 0024, Abschnitt 5).
@@ -582,8 +582,8 @@ mod code_tests {
         );
 
         // Spec 0101, A9.1: und das Wort „Schlüsselbund" steht auf diesem
-        // Weg nicht mehr im Text — der Speicher hinter dieser Variante ist
-        // seit A9 die verschlüsselte Datenbank.
+        // Weg nicht im Text — der Speicher hinter dieser Variante ist die
+        // verschlüsselte Datenbank.
         for message in [named.to_string(), unnamed.to_string()] {
             let lower = message.to_lowercase();
             assert!(

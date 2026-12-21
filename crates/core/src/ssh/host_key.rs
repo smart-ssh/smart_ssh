@@ -1,20 +1,23 @@
 use super::error::SshError;
 use super::types::HostKeyDecision;
 
-/// Speicher bekannter Host-Keys, Trust-on-First-Use (Spec 0005, Abschnitt
-/// 6). Kein automatisches Akzeptieren unbekannter oder geänderter Keys —
-/// die Entscheidung, wie mit `Unknown`/`Mismatch` umgegangen wird, liegt
-/// beim Aufrufer (UI-Bestätigungsdialog), nicht bei diesem Trait.
+/// Store of known host keys, trust on first use (Spec 0005, section 6).
+/// Unknown or changed keys are never accepted automatically: how to handle
+/// `Unknown`/`Mismatch` is up to the caller (confirmation dialog), not this
+/// trait.
 ///
-/// Bewusst synchron (kein `async_trait`), wie in der Spec vorgegeben — die
-/// konkrete Speicherung (eigene Tabelle in `persistence-sqlite` oder
-/// `known_hosts`-Datei) ist explizit nicht Teil dieser Spec (Abschnitt 6),
-/// dieser Trait modelliert nur die reine Entscheidungslogik.
+/// Deliberately synchronous (no `async_trait`), as the spec prescribes. The
+/// concrete storage (own table in `persistence-sqlite` or a `known_hosts`
+/// file) is not part of the spec (section 6); the trait only offers the
+/// lookup (`check`), recording a key the user trusted (`trust`) and a
+/// read-only listing (`stored_keys`).
 pub trait HostKeyStore: Send + Sync {
     /// `Unknown` only when nothing at all is stored for `(host, port)`. A
     /// host with stored keys, none of them `key`, is a `Mismatch`, also when
     /// they have another algorithm than `key` (Spec 0005, 6.1).
     fn check(&self, host: &str, port: u16, key: &[u8]) -> HostKeyDecision;
+    /// Stores `key` as trusted for `(host, port)`; called only after the user
+    /// confirmed it (or for a first-use key the caller decided to accept).
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError>;
 
     /// Read-only listing of the stored keys for `(host, port)` (algorithm +
