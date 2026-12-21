@@ -17,7 +17,7 @@ pub trait HostKeyStore: Send + Sync {
     /// they have another algorithm than `key` (Spec 0005, 6.1).
     fn check(&self, host: &str, port: u16, key: &[u8]) -> HostKeyDecision;
     /// Stores `key` as trusted for `(host, port)`; called only after the user
-    /// confirmed it (or for a first-use key the caller decided to accept).
+    /// confirmed it.
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError>;
 
     /// Read-only listing of the stored keys for `(host, port)` (algorithm +

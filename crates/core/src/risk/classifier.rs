@@ -372,9 +372,9 @@ pub fn sftp_server_invocation_reason(command: &str) -> Option<CommandCheckFindin
 /// unberührt.
 ///
 /// **Nie schwächer als die erste Fassung:**
-/// die erste Fassung ([`first_version_secret_read_reason`]) läuft
+/// die erste Fassung (`first_version_secret_read_reason`) läuft
 /// unverändert weiter; die erweiterte Prüfung
-/// ([`extended_secret_read_reason`]) kommt nur hinzu. Eine Umstellung der
+/// (`extended_secret_read_reason`) kommt nur hinzu. Eine Umstellung der
 /// erweiterten Prüfung kann so nie etwas durchlassen, das vorher
 /// eskaliert wurde.
 pub fn secret_path_read_reason(command: &str) -> Option<CommandCheckFinding> {

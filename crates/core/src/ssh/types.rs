@@ -52,7 +52,8 @@ pub enum OutputStream {
 ///
 /// `Data` carries exactly the bytes the transport also kept for the final
 /// result (after the output cap, never the truncation notice itself).
-/// `Truncated` is sent once, when the output cap is reached; no further
+/// `Truncated` is sent once, either when the output cap is reached or when
+/// the consumer lags behind the bounded channel (issue #922); no further
 /// `Data` follows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExecOutputChunk {

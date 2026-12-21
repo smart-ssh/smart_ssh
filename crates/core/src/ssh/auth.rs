@@ -191,7 +191,7 @@ impl std::error::Error for KeyFileError {}
 /// Die äußere Grenze zum Dateisystem (Spec 0076, §4.2) — `core` liest
 /// keine Datei selbst, so wie es auch keine SSH-Verbindung selbst aufbaut.
 /// Die konkrete Umsetzung liegt in `app-logic` (`key_files::OsKeyFileReader`), in Tests steht eine
-/// Attrappe ([`super::mock::MockKeyFileReader`]).
+/// Attrappe (`MockKeyFileReader`).
 ///
 /// Kein `Send + Sync`-Bound am Trait selbst — dasselbe Vorgehen wie bei
 /// [`CredentialStore`]: der Bound wird erst am Objekttyp der Aufrufstelle

@@ -8,7 +8,7 @@
 //! einer bestehenden Blockade. Nutzer-Erweiterbarkeit ist explizit nicht Teil
 //! dieser Spec (Abschnitt 5).
 //!
-//! **Seit Spec 0092 aber sicherheitsrelevant für die dortige Eskalation:**
+//! **Sicherheitsrelevant für die Eskalation aus Spec 0092:**
 //! Die Einstellung „Bei rotem Risiko immer nachfragen"
 //! (`app-logic::orchestration::action_exec`) verlangt eine Bestätigung nur
 //! für ein Kommando, das eine dieser Listen tatsächlich trifft und deshalb

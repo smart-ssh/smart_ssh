@@ -4,7 +4,7 @@
 //! unabhängige Achsen (Server-Risiko/Daten-Risiko), s.
 //! `types::RiskAssessment`.
 //!
-//! **Seit Spec 0092 kein rein informativer Wert mehr auf App-Ebene:**
+//! **Auf App-Ebene (Spec 0092) mehr als ein informativer Wert:**
 //! `app-logic::orchestration::action_exec` liest die hier berechnete
 //! Einschätzung und macht bei `Red` auf einer der beiden Achsen (Einstellung
 //! „Bei rotem Risiko immer nachfragen" vorausgesetzt) aus einer sonst

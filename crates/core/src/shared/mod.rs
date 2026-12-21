@@ -1,6 +1,6 @@
 //! Typen, die von mehreren `core`-Modulen gemeinsam gebraucht werden.
 //!
-//! Aktuell nur [`ServerId`]: sowohl `profiles` (wo ein [`Server`] seine
+//! Aktuell nur [`ServerId`]: sowohl `profiles` (wo ein `Server` seine
 //! Identität besitzt, siehe `docs/specs/0003-server-profile-datenmodell.md`)
 //! als auch `filter` (das über `EvalContext`/`Scope::Server` auf Server
 //! verweist, siehe `docs/specs/0002-filter-engine-spec.md`) brauchen exakt
@@ -15,7 +15,6 @@
 //! zusammengeführt werden müsste, `Vec<String>`/`String` sind implizit schon
 //! "derselbe Typ". Ein eigener `Tag`-Newtype würde hier nur Umwandlungscode
 //! ohne zusätzlichen Nutzen erzeugen.
-//! [`Server`]: crate::profiles::Server
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

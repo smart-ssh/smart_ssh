@@ -125,9 +125,9 @@ pub enum SshError {
     /// SSH-Dienst dort.
     ConnectionRefused(String),
     /// Spec 0069, Teil A3: der Hostname ließ sich nicht auflösen (nur beim
-    /// ersten Hop). Seit Issue #51 (ADR 0110) erkennt das `ssh_transport`
-    /// direkt an seinem eigenen DNS-Schritt; die nachträgliche Diagnose
-    /// bleibt für `ConnectionFailed` danach bestehen.
+    /// ersten Hop). Gemäß Issue #51 (ADR 0110) erkennt das `ssh_transport`
+    /// das direkt an seinem eigenen DNS-Schritt; die nachträgliche Diagnose
+    /// bleibt für `ConnectionFailed` bestehen.
     HostNotFound(String),
     /// Spec 0069, Teil A3: `io::ErrorKind::HostUnreachable`/
     /// `NetworkUnreachable` — keine Route zum Ziel (z. B. fehlendes VPN).
@@ -170,7 +170,7 @@ pub enum SshError {
     /// variant with its own code, so that the chat card names the cause and
     /// the sudo fallback does not start; the file was not written.
     SftpBackupChanged(String),
-    /// Spec 0098, A4: Das Lesen eines Secrets aus dem [`CredentialStore`]
+    /// Spec 0098, A4: Das Lesen eines Secrets aus dem `CredentialStore`
     /// ist mit [`crate::profiles::CredentialError::Backend`] gescheitert —
     /// der Secret-Speicher hat nicht geantwortet oder abgelehnt. Eigene
     /// Variante statt in [`Self::CredentialResolutionFailed`] verpackt, aus
@@ -379,14 +379,12 @@ impl SshError {
             // konnten nicht aufgelöst werden".
             //
             // **Spec 0101, A9.1: `SECRET_STORE_FAILED` statt
-            // `KEYCHAIN_ACCESS_FAILED`.** Seit A9 liegen die Secrets in der
-            // verschlüsselten Datenbank, der Schlüsselbund trägt nur noch K.
-            // Damit entfällt auch die zweite Fassung: Es gibt kein
-            // `KEYCHAIN_UNAVAILABLE` mehr für diesen Fehler, weil der
-            // Zustand des Schlüsselbunds für ihn ohne Bedeutung ist — die
-            // Umdeutung in `app-logic` (Spec 0098, A2) ist ersatzlos
-            // entfallen. `core` vergibt den Code damit endgültig, und keine
-            // Schicht darüber kann ihn noch verändern.
+            // `KEYCHAIN_ACCESS_FAILED`.** Die Secrets liegen in der
+            // verschlüsselten Datenbank, der Schlüsselbund trägt nur K.
+            // Es gibt daher kein `KEYCHAIN_UNAVAILABLE` für diesen Fehler,
+            // weil der Zustand des Schlüsselbunds für ihn ohne Bedeutung ist;
+            // `app-logic` deutet ihn nicht um (Spec 0098, A2). `core` vergibt
+            // den Code endgültig, keine Schicht darüber verändert ihn.
             SshError::CredentialStoreFailed { .. } => SECRET_STORE_FAILED,
             SshError::KeyFileNotFound { .. } => "KEY_FILE_NOT_FOUND_ON_DEVICE",
             SshError::NoCommonAlgorithm { .. } => "SSH_NO_COMMON_ALGORITHM",
