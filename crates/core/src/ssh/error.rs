@@ -178,8 +178,8 @@ pub enum SshError {
     ///
     /// 1. **Der Aufrufer muss unterscheiden können** (A4), ohne den
     ///    Fehlertext zu lesen — dasselbe Argument wie bei
-    ///    [`Self::SftpPermissionDenied`]. Seit Spec 0101 A9.1 entscheidet
-    ///    `core` den Code allerdings endgültig
+    ///    [`Self::SftpPermissionDenied`]. Spec 0101 A9.1: `core` entscheidet
+    ///    den Code endgültig
     ///    ([`crate::profiles::SECRET_STORE_FAILED`]): Er hängt nicht mehr
     ///    am Zustand des Schlüsselbunds, weil der Speicher hinter dieser
     ///    Variante die verschlüsselte Datenbank ist.
@@ -271,10 +271,10 @@ impl fmt::Display for SshError {
             // einer dreigliedrigen Kette als Erstes sichtbar ist, welcher
             // Rechner gemeint war.
             //
-            // **Seit Spec 0101 A9.1 ohne das Wort „Schlüsselbund".** Die
+            // **Ohne das Wort „Schlüsselbund" (Spec 0101 A9.1).** Die
             // Secrets liegen in der verschlüsselten Datenbank; der
-            // Schlüsselbund trägt nur noch K. Der alte Text schickte einen
-            // Nutzer bei einem Datenbankfehler in die Systemeinstellungen.
+            // Schlüsselbund trägt nur noch K. Der Text darf einen Nutzer bei
+            // einem Datenbankfehler nicht in die Systemeinstellungen schicken.
             SshError::CredentialStoreFailed { secret, hop } => {
                 if let Some(hop) = hop {
                     write!(f, "{hop}: ")?;

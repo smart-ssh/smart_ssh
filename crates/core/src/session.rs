@@ -22,6 +22,7 @@ use crate::shared::ServerId;
 pub struct SessionId(pub Uuid);
 
 impl SessionId {
+    /// A fresh random session id.
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }

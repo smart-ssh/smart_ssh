@@ -186,7 +186,9 @@ impl ServerBuilder {
     }
 }
 
-/// In-memory `ProfileStore` for tests, with switches to make writes fail.
+/// In-memory `ProfileStore` for tests, with switches to make writes
+/// (`fail_create_server`, `fail_update_server`) and reads (`fail_get_server`,
+/// `fail_get_group`) fail.
 #[derive(Default)]
 pub struct InMemoryProfileStore {
     pub groups: Mutex<HashMap<GroupId, Group>>,

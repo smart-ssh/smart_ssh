@@ -51,7 +51,8 @@ pub trait SshTransport: Send + Sync {
     /// `cancelled: true` zurück, statt weiter zu warten. Default-
     /// Implementierung ignoriert `cancel` und delegiert unverändert an
     /// `execute` — bestehende Implementierungen/Mocks (Tests) bleiben ohne
-    /// Anpassung lauffähig; nur `RusshTransport` überschreibt sie echt.
+    /// Anpassung lauffähig; `RusshTransport` und `LocalTransport` überschreiben
+    /// sie (ebenso `execute_with_stdin_cancellable`).
     async fn execute_cancellable(
         &mut self,
         command: &str,

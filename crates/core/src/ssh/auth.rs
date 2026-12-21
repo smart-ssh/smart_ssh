@@ -16,8 +16,8 @@ use super::error::{SecretKind, SshError};
 /// [`SshError::CredentialStoreFailed`] hat dafür gar kein Feld.
 ///
 /// **`NotFound` bleibt eine eigene Meldung** (A4 letzter Satz, Spec 0071 A14/I4):
-/// dieselbe Variante, dieselbe Meldung Zeichen für Zeichen, derselbe Code
-/// `SSH_CREDENTIAL_RESOLUTION_FAILED`. „Kein Eintrag" ist eine fachliche
+/// eine eigene Variante ([`SshError::CredentialResolutionFailed`]) mit dem
+/// Code `SSH_CREDENTIAL_RESOLUTION_FAILED`. „Kein Eintrag" ist eine fachliche
 /// Aussage und keine Störung des Schlüsselbunds.
 fn credential_lookup_error(err: CredentialError, secret: SecretKind) -> SshError {
     match err {

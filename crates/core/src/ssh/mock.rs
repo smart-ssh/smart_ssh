@@ -219,7 +219,8 @@ impl MockSftpSession {
         self
     }
 
-    /// Makes accesses to `path` fail with `SshError::SftpPermissionDenied`.
+    /// Makes writes to `path` (`write_file`, `write_file_chunked`, `write_range`,
+    /// `create_file_exclusive`) fail with `SshError::SftpPermissionDenied`.
     pub fn with_permission_denied(self, path: impl Into<String>) -> Self {
         lock_tolerating_poison(&self.inner)
             .permission_denied_paths

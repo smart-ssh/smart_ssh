@@ -79,7 +79,7 @@ pub struct Server {
     /// Spec 0102: optionales Startverzeichnis für das interaktive Terminal
     /// und den SFTP-Dateibrowser (`/…` oder `~/…`, s.
     /// [`crate::profiles::normalize_start_directory`]). `None` = Home des
-    /// Login-Nutzers wie bisher. KI-Kommandos laufen unabhängig davon immer
+    /// Login-Nutzers. KI-Kommandos laufen unabhängig davon immer
     /// im Home.
     #[serde(default)]
     pub start_directory: Option<String>,
