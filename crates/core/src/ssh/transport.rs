@@ -444,7 +444,8 @@ pub trait SftpSession: Send {
     fn runs_elevated(&self) -> bool {
         false
     }
-    /// Removes `path`.
+    /// Removes the file (or symlink) at `path`; directories go through
+    /// [`remove_dir`](Self::remove_dir).
     async fn remove(&mut self, path: &str) -> Result<(), SshError>;
     /// Renames `from` to `to`.
     async fn rename(&mut self, from: &str, to: &str) -> Result<(), SshError>;
