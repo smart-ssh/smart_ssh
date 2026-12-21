@@ -777,6 +777,9 @@ fn hyper_client_scan_catches_planted_references() {
         // An escaped quote in a char literal.
         "let q = '\\''; use hyper::client::conn;",
         "let q = ['\\'', '\"']; use hyper::client::conn;",
+        // No space after the comma: a scanner that stops one character early
+        // reads `','` as a char literal and the `"` as an unterminated string.
+        "let q = ['\\'','\"']; use hyper::client::conn;",
         "mod x { include!(concat!(env!(\"OUT_DIR\"), \"/x.rs\")); }",
     ] {
         assert!(
