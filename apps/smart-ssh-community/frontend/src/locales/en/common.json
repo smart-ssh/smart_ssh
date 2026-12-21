@@ -315,6 +315,7 @@
     "elevationAllowedHint": "When off, the file browser does not offer elevated rights for this server.",
     "fileTransferOnlyLabel": "File transfer only (no terminal)",
     "fileTransferOnlyHint": "Skips the terminal and command checks. For servers that only allow SFTP.",
+    "elevationUnavailableFileTransferOnly": "Not available: with “File transfer only”, a session never offers elevated rights.",
     "startDirectoryLabel": "Start directory (terminal and file browser)",
     "startDirectoryPlaceholder": "Home directory",
     "startDirectoryHint": "Absolute path (/…) or a path starting with ~/. The terminal changes there with a visible cd, the file browser opens there. AI commands always run in the home directory. Leave empty = home directory.",
@@ -670,6 +671,7 @@
     "FILTER_RULE_CONFIRM": "Rule requires confirmation",
     "FILTER_NO_RULE_MATCHED": "No matching rule found",
     "FILTER_RULE_PATTERN_INVALID": "Invalid pattern in a filter rule. Please correct the pattern.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "This server no longer exists. Choose another server or a different scope for the rule.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Server content was already read during this session – requires confirmation",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Possible attempt to inject instructions via server content detected – requires confirmation",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Requested via MCP – always requires confirmation",
@@ -736,7 +738,8 @@
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Key file not found on this device",
     "SSH_NO_COMMON_ALGORITHM": "No SSH algorithm in common with the server. Its SSH software is too old or too restrictive. Update it or enable modern algorithms.",
     "EDIT_COPY_PROGRAM_REFUSED": "This program cannot be used for a file type: it is a shell, interpreter, terminal, scheduler or launcher, is a script run by an interpreter or not a program file, is in the app's own folders or the download folder, or was not found. Choose another application under Settings → Files.",
-    "EDIT_COPY_PROGRAM_TYPE": "This file type can run as a program, so it is not opened with the system default. Set an application for this type under Settings → Files."
+    "EDIT_COPY_PROGRAM_TYPE": "This file type can run as a program, so it is not opened with the system default. Set an application for this type under Settings → Files.",
+    "EDIT_COPY_NO_PROGRAM": "No program on this computer opens this file type. Set an application for this type under Settings → Files."
   },
   "mcpServer": {
     "hint": "External MCP clients can use this to propose commands, file reads/writes, and note updates on allow-listed servers — every request always requires confirmation in the app, regardless of existing allow rules.",
@@ -1173,6 +1176,7 @@
     "transferCancelled": "{{name}}: cancelled",
     "transferStopped": "{{name}}: stopped",
     "transferIncomplete": "Incomplete file left on the server: {{path}}",
+    "transferFailed": "The transfer failed.",
     "transferFiles": "{{done}} of {{total}} files",
     "transferDelete": "Deleting {{name}}",
     "transferChmod": "Changing permissions of {{name}}",
@@ -1481,6 +1485,10 @@
       "title": "No shell available",
       "text": "This server only allows file transfer. Manage files in the file browser."
     },
+    "noShellByChoice": {
+      "title": "Terminal turned off",
+      "text": "This server is set to “{{setting}}”. Turn that setting off in the server settings to use the terminal. Manage files in the file browser."
+    },
     "noSftp": {
       "title": "File transfer not available",
       "text": "This server offers no SFTP access. Use the terminal to work with files."
@@ -1520,6 +1528,13 @@
     "seconds30": "30 seconds",
     "seconds60": "60 seconds",
     "minutes5": "5 minutes"
+  },
+  "pendingRequests": {
+    "label": "Waiting requests",
+    "notify": "Notify on pending requests",
+    "notifyHint": "When the window is in the background and something waits for you (approval, password, host key, question), a system notification appears.",
+    "attention": "Bounce/flash the app icon on pending requests",
+    "attentionHint": "The Dock icon bounces, the taskbar button flashes or the window gets an urgency hint until you return."
   },
   "voice": {
     "start": "Start voice input",

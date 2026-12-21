@@ -470,7 +470,16 @@ Nach Themen:
   Redactor nur).
 - **Testhilfen:** `ext::test_support` (nur mit `test-support`); sie nennt auch
   `SessionManager` und `Session`, damit Tests einer Erweiterung die Menge
-  offener Sitzungen aufbauen können.
+  offener Sitzungen aufbauen können. Außerdem enthält sie einen Einstieg, der
+  einen vollständigen Chat-Turn ausführt (`run_chat_turn_with`): mit dem
+  `AiProvider` der Erweiterung, einer Nutzernachricht, den Antworten des
+  Test-Transports je Kommando, Filterregeln und der Entscheidung des Nutzers
+  je Bestätigung (genehmigen, ablehnen, Chat stoppen). Er ruft den echten
+  Chat-Turn auf; Filter, Risikoprüfung, Bestätigung und Schwärzung werden weder
+  ersetzt noch umgangen. Zurück kommen Verlauf, gesendete Ereignisse und die
+  Kommandos, die den Transport erreicht haben. Die Entscheidung „Chat stoppen“ des
+  Harness fordert den Stopp an und lehnt die offene Bestätigung ab; der Turn
+  endet ohne weitere Runde.
 
 Sitzungen schließt eine Erweiterung ausschließlich über den öffentlichen
 Schließweg von `app-shell` (Issue #816), nicht über `ext`.

@@ -64,6 +64,71 @@ ADO-Strings `Password=…;`, `glpat-`, `sk-ant-`, `sk-proj-`, `x-api-key:`,
 `Authorization: Basic`, Zugangsdaten in `https://`- und `ftp://`-URLs,
 `wget --password=`.
 
+## 3a. Schlüsselnamen und mehrwortige Werte (Issue #1951)
+
+**A7.** Ein Schlüsselname, der ein Schlüsselwort mit Präfix und/oder Suffix
+aus Buchstaben (jeder Schrift), Ziffern, `_` oder `-` enthält (`db_password=`, `clientSecret:`,
+`password-file=`, `token_größe:`) oder auf `key` endet und einen geheimnistypischen Stamm hat
+(`app`, `api`, `secret`, `encryption`, `signing`, `master`, `private`,
+`access`; `SECRET_KEY=`, `APP_KEY=`, `ENCRYPTION_KEY=`, `SIGNING_KEY=`,
+`apiKey`), gefolgt von einem optionalen schließenden Anführungszeichen und
+`:` oder `=`, wird im Wert geschwärzt. Bei Namen, die erst diese Regel
+erfasst (Schlüsselwort mit Suffix, `…_KEY`-Stämme), bleibt der Schlüsselname
+lesbar (`SECRET_KEY=[REDACTED]`, `{"apiKey": [REDACTED]}`); bei einem
+Schlüsselwort unmittelbar vor dem Trenner (`db_password=`, `clientSecret:`)
+bleibt die Ausgabe der bisherigen Regel, die auch einen Teil des Namens mit
+schwärzen kann. JSON-Schlüssel in
+Anführungszeichen zählen mit, ebenso die Query-Parameter-Form
+(`?apiKey=abc@def`). Ein bloßes `key=` und Namen ohne Geheimnis-Stamm
+(`primary_key`, `sort_key`, `cache_key`, `foreign_key`, `ssh_key_path`)
+bleiben unverändert.
+
+**A8.** Ein Wert in Anführungszeichen wird bis zum schließenden Anführungszeichen
+geschwärzt. Ein Wert ohne Anführungszeichen hinter einem Kennwort-Schlüssel
+und `:` oder `=` wird bis zum Zeilenende geschwärzt, so dass
+`passphrase: correct horse battery staple` keines der Wörter behält. Kennwort-
+Schlüssel sind `password`, `passwd`, `passphrase` und die Wörter für Kennwort
+und Passphrase in jeder Sprache der Schlüsselwortliste (A2), mit denselben
+Schreibweisen (Akzentformen, typografischer Apostroph), auch als Teil eines
+längeren Namens (`db_passphrase`). Beginnt der Wert mit einem Anführungszeichen,
+zu dem es auf der Zeile kein schließendes gibt, gilt er als Wert ohne
+Anführungszeichen und reicht bis zum Zeilenende. Steht der Wert erst auf der
+nächsten Zeile (`password:` ⏎ `hunter2`), wird er wie bisher geschwärzt, bei
+Wert ohne Anführungszeichen bis zum Ende seiner Zeile.
+
+Ist der Wert ein YAML-Blockskalar (`|`, `|-`, `|+`, `>`, `>-`, `>+`, auch mit
+Einrückungsziffer oder Kommentar), werden alle folgenden Zeilen geschwärzt, die
+tiefer eingerückt sind als die Schlüsselzeile (Leerzeichen und Tabulatoren
+zählen je als eine Einheit); leere Zeilen dazwischen gehören dazu, wenn danach
+noch eine tiefere Zeile folgt. Die erste Zeile, die nicht tiefer eingerückt ist,
+bleibt. Ein Wert reicht nie über den Zeilenumbruch oder das Ende des
+Blockskalars hinaus. Als Zeilenende gelten `\n`, `\r\n` und ein einzelnes `\r`.
+
+**A9 — Zwei Durchgänge.** Die bisherigen Regeln (A1 bis A6, Bearer/Basic,
+Docker-Authentifizierung, htpasswd, netrc, URL-Zugangsdaten, das
+Schlüsselwort-Muster) laufen unverändert als ein Durchgang über den Text. Die
+Regeln aus A7 und A8 und die Sitzungsgeheimnisse (das sudo-Passwort) laufen als
+zweiter Durchgang auf demselben Originaltext; geschwärzt wird die Vereinigung
+beider. Was der erste Durchgang schwärzt, bleibt deshalb geschwärzt, was auch
+immer der zweite findet: `password=a curl -u user:x http://h`,
+`db_token: Bearer …` und ein netrc-Eintrag hinter einem Kennwort bleiben
+wirksam, ein Text links neben einem Schlüsselwort (`xxpassword=`) ebenfalls.
+Der zweite Durchgang schwärzt nur Werte; der Wert eines Namens, den erst A7
+erfasst, steht auf der Zeile des Namens, ein Schlüssel auf der nächsten Zeile
+gilt nie als sein Wert. Ein Schlüssel im Wert eines anderen Schlüssels behält
+seinen eigenen Wert geschwärzt, auch mit mehreren Wörtern
+(`{"apiKey": {"clientSecret": "a b"}}`, `secret: {db_token: x}`). Text, den
+eine Regel des ersten Durchgangs unverändert zurückschreibt (Programmname und
+Schalter vor einem Kommandozeilen-Passwort), wird geschwärzt, wenn er einen
+solchen Wert enthält (`mysql SECRET_KEY=abc -pX db`). Der Rest einer Zeile hinter dem ersten Wort eines
+Kennwort-Werts (A8) und das Token hinter `Bearer`/`Basic`/`Digest` hinter einem
+beliebigen Schlüsselnamen werden ergänzt; das Token endet an `;`, `|`, `&`,
+`<`, `>`, so dass ein folgendes Kommando seine eigene Regel behält. Ein
+Schlüsselname, der ein Namensteil eines vom ersten Durchgang geschwärzten
+Tokens ist (`…0123SECRETTAIL:` mitten in einem Hash), gilt nicht als
+Schlüssel. Das Schwärzen von Terminal-Escape-Folgen (Spec 0068) gilt für beide
+Durchgänge.
+
 ## 4. Sicherheitszusagen
 
 - **A3 — Nichts wird schwächer.** Jede Eingabe, die vor dieser Spec
@@ -92,7 +157,8 @@ Bewusst nicht erkannt:
   IPv6, Zeitangaben).
 - `echo <pw> | sudo -S …`: das Geheimnis ist im Text nicht als solches
   erkennbar.
-- `mysql -p <wert>` und `--password <wert>` mit Leerzeichen sowie
+- `mysql -p <wert>` und `--password <wert>` mit Leerzeichen (auch
+  `mysql -u root --password mydb`) sowie
   `ssh -p <port>`.
 - Datenbank-Strings mit rohem `,`, `;` oder `"` im Passwort (bräuchte
   Prozent-Dekodierung oder URL-Parsing).
@@ -105,6 +171,43 @@ Bewusst nicht erkannt:
   Ausgang fest.
 - Solaris-Crypt-Formen (`$sha1$`, `$md5$`).
 - Ein generischer Hoch-Entropie-Fallback.
+- Schlüsselnamen (A7): Eine Zeile mit einem Namen, der kein Schlüsselwort
+  enthält und nicht auf `key` mit einem der genannten Stämme endet
+  (`token_value` ist erfasst, `credential_blob` nicht), bleibt unverändert.
+  Ein Name mit einem Schlüsselwort darin wird auch dann geschwärzt, wenn es
+  kein Geheimnis ist (`tokenizer=…`).
+- Mehrwortige Werte (A8): Der Wert endet am Zeilenende, nicht an einem
+  Trenner; `--password=x --host=h` schwärzt auch `--host=h`. Ein Wert in
+  Anführungszeichen, der über einen Zeilenumbruch reicht, wird nur bis zum
+  Zeilenende geschwärzt.
+- Blockskalare (A8): Die Schlüsselzeile muss `|`/`>` unmittelbar als Wert
+  tragen. Die Live-Ausgabe (Spec 0106) hält die
+  Schlüsselzeile eines offenen Blockskalars im Kontext; ist der Rumpf länger als
+  256 KB, endet die Live-Anzeige dieses Stroms, das Ergebnis im Chat bleibt
+  vollständig geschwärzt.
+- Arrays (A7): Bei einem Schlüssel mit einem Array als Wert
+  (`"apiKey": ["a", "b"]`) wird nur das erste Element geschwärzt; die weiteren
+  Elemente bleiben lesbar, wie bei der bisherigen Regelliste.
+- Verschachtelte Schlüssel (A7, A8): Ein weiterer Schlüssel im Wert eines
+  anderen wird nur gesucht, wenn dieser Wert höchstens 4 KB lang ist. Bei
+  minifiziertem JSON über 4 KB behalten die Werte späterer Schlüssel mit
+  mehreren Wörtern ihre hinteren Wörter im Klartext, wie bei der bisherigen
+  Regelliste. Je Zeile wird solcher Aufwand (die erneut durchsuchten Werte plus
+  ein fester Betrag je gefundenem Schlüssel) nur bis zu einer Grenze
+  betrieben, die mit der Länge der Zeile wächst (höchstens 32 KB), gezählt vom
+  Zeilenanfang (unabhängig von den Zeilen davor, in der Live-Anzeige wie im
+  Ergebnis); ist sie aufgebraucht, wird der Rest der Zeile des Schlüssels
+  vollständig ersetzt, auch weitere Schlüssel dahinter (lieber zu viel als zu
+  wenig). Eine sehr kurze Zeile mit mehreren Schlüsseln kann dadurch ab einem
+  späteren Schlüssel bis zum Zeilenende ersetzt werden.
+- Ein Schlüsselname mit Wortteil vor `key` (`apiKey`, `SECRET_KEY`), der
+  unmittelbar an einen schon ersetzten Schlüsselwort-Wert anschließt, verliert
+  seinen Präfix; sein Wert bleibt dann sichtbar. Ebenso bei einem
+  Namenspräfix von mehr als 64 Zeichen vor dem Schlüsselwort. Beides bleibt wie
+  bei der bisherigen Regelliste.
+- Ein Schlüsselwort-Name, dessen Wert die bisherige Regel schon schwärzt, behält
+  deren Ausgabe (`clientSecret: x` → `[REDACTED]`); nur ergänzende Teile
+  (Rest der Zeile, Token hinter einem Schema, Blockskalar-Rumpf) kommen aus A8/A9.
 
 ## 6. Abnahmefälle
 

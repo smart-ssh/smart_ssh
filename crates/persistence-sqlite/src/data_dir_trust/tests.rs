@@ -753,13 +753,13 @@ mod unix {
     #[cfg(target_os = "linux")]
     #[test]
     fn test_read_acl_maps_errors_fail_closed() {
-        use crate::data_dir_trust::acl::read_acl;
+        use crate::data_dir_trust::acl::{read_acl, AclRead};
         let fail = |errno: i32| {
             move |_: *mut libc::c_void, _: usize| Err(std::io::Error::from_raw_os_error(errno))
         };
         // No ACL / no xattr support: judged by owner and mode alone.
-        assert_eq!(read_acl("x", fail(libc::ENODATA)), Ok(None));
-        assert_eq!(read_acl("x", fail(libc::ENOTSUP)), Ok(None));
+        assert_eq!(read_acl("x", fail(libc::ENODATA)), Ok(AclRead::Absent));
+        assert_eq!(read_acl("x", fail(libc::ENOTSUP)), Ok(AclRead::Unsupported));
         // Any other failure refuses and names the object.
         for errno in [libc::EIO, libc::EACCES] {
             let msg = read_acl("the data directory /d", fail(errno)).unwrap_err();
@@ -779,9 +779,250 @@ mod unix {
             }
             Ok(value.len())
         });
-        assert_eq!(got, Ok(Some(value)));
+        assert_eq!(got, Ok(AclRead::Value(value)));
         // A permanently too-small buffer does not grow without bound.
         assert!(read_acl("x", fail(libc::ERANGE)).is_err());
+    }
+
+    /// `system.nfs4_acl` value: count, then (type, flag, mask, who) per ACE.
+    #[cfg(target_os = "linux")]
+    fn nfs4_value(aces: &[(u32, u32, &str)]) -> Vec<u8> {
+        let mut v = (aces.len() as u32).to_be_bytes().to_vec();
+        for (ty, mask, who) in aces {
+            v.extend(ty.to_be_bytes());
+            v.extend(0u32.to_be_bytes());
+            v.extend(mask.to_be_bytes());
+            v.extend((who.len() as u32).to_be_bytes());
+            v.extend(who.as_bytes());
+            v.resize(v.len() + (4 - who.len() % 4) % 4, 0);
+        }
+        v
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_nfs4_acl_verdict_refuses_other_principal_writers() {
+        use crate::data_dir_trust::acl::nfs4_acl_verdict as verdict;
+        // WRITE_DATA, APPEND_DATA, DELETE_CHILD, DELETE, WRITE_ACL, WRITE_OWNER.
+        for mask in [0x2, 0x4, 0x40, 0x1_0000, 0x4_0000, 0x8_0000, 0x7] {
+            for who in ["alice@example.org", "GROUP@", "EVERYONE@", "1234"] {
+                let msg = verdict(&nfs4_value(&[(0, mask, who)])).unwrap_err();
+                assert!(msg.contains("ACL"), "{msg}");
+            }
+        }
+        // A writer after harmless entries is still found.
+        let v = nfs4_value(&[(0, 0x1, "EVERYONE@"), (1, 0x2, "bob@x"), (0, 0x2, "bob@x")]);
+        assert!(verdict(&v).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_nfs4_acl_verdict_accepts_harmless_acls() {
+        use crate::data_dir_trust::acl::nfs4_acl_verdict as verdict;
+        assert!(verdict(&nfs4_value(&[])).is_ok());
+        // OWNER@ writes (judged by the mode check); read-only entries.
+        assert!(verdict(&nfs4_value(&[(0, 0x1f_01ff, "OWNER@")])).is_ok());
+        assert!(verdict(&nfs4_value(&[
+            (0, 0x1 | 0x20, "alice@x"),
+            (0, 0x1, "EVERYONE@")
+        ]))
+        .is_ok());
+        // DENY and audit ACEs grant nothing.
+        assert!(verdict(&nfs4_value(&[(1, 0x2, "EVERYONE@"), (2, 0x2, "bob@x")])).is_ok());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_nfs4_acl_verdict_refuses_malformed_value() {
+        use crate::data_dir_trust::acl::nfs4_acl_verdict as verdict;
+        let good = nfs4_value(&[(0, 0x1, "alice@x")]);
+        assert!(verdict(&good).is_ok());
+        assert!(verdict(&[]).is_err());
+        assert!(verdict(&good[..3]).is_err());
+        for cut in 4..good.len() {
+            assert!(verdict(&good[..cut]).is_err(), "cut at {cut}");
+        }
+        let mut trailing = good.clone();
+        trailing.push(0);
+        assert!(verdict(&trailing).is_err());
+        // More entries announced than present, or more than allowed.
+        let mut lying = good.clone();
+        lying[3] = 2;
+        assert!(verdict(&lying).is_err());
+        assert!(verdict(&u32::MAX.to_be_bytes()).is_err());
+        // Oversized name length.
+        let mut huge = good.clone();
+        huge[16..20].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert_eq!(
+            verdict(&huge),
+            Err("has an ACL that cannot be read (ACL not allowed)")
+        );
+        // Name length just above the cap is refused although all bytes are
+        // present; exactly at the cap it is accepted.
+        let long = "a".repeat(1025);
+        assert_eq!(
+            verdict(&nfs4_value(&[(0, 0x1, &long)])),
+            Err("has an ACL that cannot be read (ACL not allowed)")
+        );
+        assert!(verdict(&nfs4_value(&[(0, 0x1, &long[..1024])])).is_ok());
+        // Same for the entry count.
+        let many = vec![(0, 0x1, "a@b"); 1025];
+        assert_eq!(
+            verdict(&nfs4_value(&many)),
+            Err("has an ACL that cannot be read (ACL not allowed)")
+        );
+        assert!(verdict(&nfs4_value(&many[..1024])).is_ok());
+        // Not UTF-8.
+        let mut bad = nfs4_value(&[(0, 0x1, "abcd")]);
+        bad[20] = 0xff;
+        assert_eq!(
+            verdict(&bad),
+            Err("has an ACL that cannot be read (ACL not allowed)")
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_nfs4_acl_is_read_only_without_posix_acl_support() {
+        use std::cell::RefCell;
+        let calls = RefCell::new(Vec::new());
+        let run = |posix: i32, nfs4: Result<Vec<u8>, i32>| {
+            calls.borrow_mut().clear();
+            crate::data_dir_trust::acl::check_acl_with(
+                "the data directory /d",
+                c"system.posix_acl_access",
+                true,
+                |name, buf, len| {
+                    calls.borrow_mut().push(name.to_str().unwrap().to_owned());
+                    let result = if name == c"system.posix_acl_access" {
+                        Err(posix)
+                    } else {
+                        nfs4.clone()
+                    };
+                    match result {
+                        Err(errno) => Err(std::io::Error::from_raw_os_error(errno)),
+                        Ok(v) => {
+                            assert!(len >= v.len());
+                            // SAFETY: `buf` has `len >= v.len()` writable bytes.
+                            #[allow(unsafe_code)]
+                            unsafe {
+                                std::ptr::copy_nonoverlapping(
+                                    v.as_ptr(),
+                                    buf.cast::<u8>(),
+                                    v.len(),
+                                );
+                            }
+                            Ok(v.len())
+                        }
+                    }
+                },
+            )
+        };
+        let writer = nfs4_value(&[(0, 0x2, "alice@x")]);
+        // No POSIX ACL: the NFSv4 attribute is not consulted.
+        assert!(run(libc::ENODATA, Ok(writer.clone())).is_ok());
+        assert_eq!(*calls.borrow(), ["system.posix_acl_access"]);
+        // No POSIX ACL support: the NFSv4 ACL decides.
+        let msg = run(libc::ENOTSUP, Ok(writer)).unwrap_err();
+        assert!(
+            msg.contains("the data directory /d") && msg.contains("ACL"),
+            "{msg}"
+        );
+        assert_eq!(
+            *calls.borrow(),
+            ["system.posix_acl_access", "system.nfs4_acl"]
+        );
+        assert!(run(libc::ENOTSUP, Ok(nfs4_value(&[(0, 0x1, "EVERYONE@")]))).is_ok());
+        // No NFSv4 ACL either: mode only.
+        assert!(run(libc::ENOTSUP, Err(libc::ENODATA)).is_ok());
+        assert!(run(libc::ENOTSUP, Err(libc::ENOTSUP)).is_ok());
+        // Other read errors refuse, naming the object.
+        for errno in [libc::EIO, libc::EACCES] {
+            let msg = run(libc::ENOTSUP, Err(errno)).unwrap_err();
+            assert!(
+                msg.contains("the data directory /d") && msg.contains("ACL"),
+                "{msg}"
+            );
+        }
+        assert!(run(libc::ENOTSUP, Ok(vec![1, 2])).is_err());
+    }
+
+    /// Every access-ACL entry point (path and open file) falls back to the
+    /// NFSv4 ACL when the filesystem lacks POSIX ACLs; the default-ACL entry
+    /// point does not.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_entry_points_fall_back_to_nfs4_only_for_the_access_list() {
+        use crate::data_dir_trust::acl::{
+            check_file_acl_via, check_path_acl_via, check_path_default_acl_via,
+        };
+        use std::sync::Mutex;
+        static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        #[allow(unsafe_code)]
+        fn fake(name: &std::ffi::CStr, buf: *mut libc::c_void, len: usize) -> isize {
+            SEEN.lock().unwrap().push(name.to_str().unwrap().to_owned());
+            if name != c"system.nfs4_acl" {
+                // SAFETY: errno is thread-local and read right after.
+                unsafe { *libc::__errno_location() = libc::ENOTSUP };
+                return -1;
+            }
+            let v = nfs4_value(&[(0, 0x2, "alice@x")]);
+            assert!(len >= v.len());
+            // SAFETY: `buf` has `len >= v.len()` writable bytes.
+            unsafe { std::ptr::copy_nonoverlapping(v.as_ptr(), buf.cast::<u8>(), v.len()) };
+            v.len() as isize
+        }
+        fn by_path(
+            _: &std::ffi::CStr,
+            n: &std::ffi::CStr,
+            b: *mut libc::c_void,
+            l: usize,
+        ) -> isize {
+            fake(n, b, l)
+        }
+        fn by_fd(
+            _: std::os::fd::RawFd,
+            n: &std::ffi::CStr,
+            b: *mut libc::c_void,
+            l: usize,
+        ) -> isize {
+            fake(n, b, l)
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = std::fs::File::open(dir.path()).unwrap();
+        SEEN.lock().unwrap().clear();
+        let msg = check_path_acl_via(dir.path(), "the data directory /d", by_path).unwrap_err();
+        assert!(msg.contains("ACL"), "{msg}");
+        assert_eq!(
+            *SEEN.lock().unwrap(),
+            ["system.posix_acl_access", "system.nfs4_acl"]
+        );
+        SEEN.lock().unwrap().clear();
+        assert!(check_file_acl_via(&file, "the pointer file", by_fd).is_err());
+        assert_eq!(
+            *SEEN.lock().unwrap(),
+            ["system.posix_acl_access", "system.nfs4_acl"]
+        );
+        SEEN.lock().unwrap().clear();
+        assert!(check_path_default_acl_via(dir.path(), "the data directory /d", by_path).is_ok());
+        assert_eq!(*SEEN.lock().unwrap(), ["system.posix_acl_default"]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_default_acl_does_not_fall_back_to_nfs4() {
+        let calls = std::cell::RefCell::new(Vec::new());
+        let r = crate::data_dir_trust::acl::check_acl_with(
+            "the data directory /d (default ACL)",
+            c"system.posix_acl_default",
+            false,
+            |name, _buf, _len| {
+                calls.borrow_mut().push(name.to_str().unwrap().to_owned());
+                Err(std::io::Error::from_raw_os_error(libc::ENOTSUP))
+            },
+        );
+        assert!(r.is_ok());
+        assert_eq!(*calls.borrow(), ["system.posix_acl_default"]);
     }
 
     #[cfg(target_os = "linux")]
@@ -802,6 +1043,11 @@ mod unix {
     /// filesystem has no ACL support.
     #[cfg(target_os = "linux")]
     fn try_set_acl(dir: &Path, value: &[u8]) -> bool {
+        try_set_xattr(dir, c"system.posix_acl_access", value)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn try_set_xattr(dir: &Path, name: &std::ffi::CStr, value: &[u8]) -> bool {
         use std::os::unix::ffi::OsStrExt;
         let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).unwrap();
         // SAFETY: NUL-terminated strings and a live buffer for the call.
@@ -809,7 +1055,7 @@ mod unix {
         let rc = unsafe {
             libc::setxattr(
                 c.as_ptr(),
-                c"system.posix_acl_access".as_ptr(),
+                name.as_ptr(),
                 value.as_ptr().cast(),
                 value.len(),
                 0,
@@ -847,6 +1093,70 @@ mod unix {
             "{}",
             err.reason
         );
+    }
+
+    /// Data directory carrying `entries` as its default ACL (`None`: skipped).
+    #[cfg(target_os = "linux")]
+    fn resolve_with_default_acl(entries: &[(u16, u16, u32)]) -> Option<Result<(), String>> {
+        let tmp = tempfile::tempdir_in("/dev/shm")
+            .or_else(|_| tempfile::tempdir())
+            .unwrap();
+        let dir = tmp.path().join("data");
+        std::fs::create_dir(&dir).unwrap();
+        set_mode(&dir, 0o700);
+        if !try_set_xattr(&dir, c"system.posix_acl_default", &acl_value(entries)) {
+            return None;
+        }
+        let r = resolve_with(Some(dir.to_str().unwrap()), None, None, None);
+        Some(r.map(|_| ()).map_err(|e| {
+            let canonical = std::fs::canonicalize(&dir).unwrap();
+            assert!(
+                e.reason.contains(canonical.to_str().unwrap()),
+                "{}",
+                e.reason
+            );
+            e.reason
+        }))
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_default_acl_with_named_writer_is_refused_naming_it() {
+        let mut e = BASE_ACL.to_vec();
+        e.extend_from_slice(&[(0x02, 7, 12345), (0x10, 7, u32::MAX)]);
+        if let Some(r) = resolve_with_default_acl(&e) {
+            let reason = r.unwrap_err();
+            assert!(reason.contains("default ACL"), "{reason}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_default_acl_read_only_or_masked_is_accepted() {
+        let mut ro = BASE_ACL.to_vec();
+        ro.extend_from_slice(&[(0x02, 5, 12345), (0x10, 7, u32::MAX)]);
+        if let Some(r) = resolve_with_default_acl(&ro) {
+            assert!(r.is_ok(), "{r:?}");
+        }
+        let mut masked = BASE_ACL.to_vec();
+        masked.extend_from_slice(&[(0x02, 7, 12345), (0x10, 5, u32::MAX)]);
+        if let Some(r) = resolve_with_default_acl(&masked) {
+            assert!(r.is_ok(), "{r:?}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_default_acl_read_failure_is_refused_naming_it() {
+        // The kernel validates the value on set, so a malformed value cannot be
+        // planted; a path that cannot be read (ENOENT) drives the same
+        // fail-closed branch through the default-ACL entry point.
+        let tmp = tempfile::tempdir().unwrap();
+        let missing = tmp.path().join("gone");
+        let msg =
+            crate::data_dir_trust::acl::check_path_default_acl(&missing, "the data directory /d")
+                .unwrap_err();
+        assert!(msg.contains("the data directory /d (default ACL)"), "{msg}");
     }
 
     #[cfg(target_os = "linux")]

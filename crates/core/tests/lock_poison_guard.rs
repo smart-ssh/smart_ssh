@@ -1,5 +1,5 @@
 //! Guard for the poison rule (Spec 0088, A2.3): production code never locks a
-//! `std::sync` primitive with `.unwrap()`/`.expect(..)`; it uses
+//! `std::sync` primitive with `.unwrap()`/`.expect(..)`/`.map_err(..)`/`.ok()`/`?`; it uses
 //! `ssh_manager_core::sync` instead.
 //!
 //! Excluded: everything below a `#[cfg(test)] mod …`, `tests/` directories,
@@ -67,7 +67,7 @@ fn floor_boundary(s: &str, mut i: usize) -> usize {
 
 /// Finds `.lock()` / `.read()` / `.write()` directly followed (whitespace
 /// allowed) by `.unwrap(`, `.expect(` or an inline poison recovery
-/// (`.unwrap_or_else(… into_inner …)`); returns the 1-based line numbers.
+/// (`.unwrap_or_else(… into_inner …)`), `.map_err(`, `.ok()` or `?`; returns the 1-based line numbers.
 fn offenders(src: &str) -> Vec<usize> {
     let mut found = Vec::new();
     for call in [".lock()", ".read()", ".write()"] {
@@ -77,7 +77,15 @@ fn offenders(src: &str) -> Vec<usize> {
                 let end = rest.find(';').unwrap_or(rest.len()).min(200);
                 rest[..floor_boundary(rest, end)].contains("into_inner")
             };
-            if rest.starts_with(".unwrap(") || rest.starts_with(".expect(") || inline_recovery {
+            // `.map_err(..)`, `.ok()` and `?` turn a poisoned lock into an error or
+            // `None` instead of recovering; `.lock().await` (tokio) matches none.
+            let swallows =
+                rest.starts_with(".map_err(") || rest.starts_with(".ok()") || rest.starts_with('?');
+            if rest.starts_with(".unwrap(")
+                || rest.starts_with(".expect(")
+                || inline_recovery
+                || swallows
+            {
                 found.push(src[..at].matches('\n').count() + 1);
             }
         }
@@ -132,4 +140,10 @@ fn test_offender_detection_finds_split_and_plain_calls() {
         [1]
     );
     assert!(offenders("a.lock().unwrap_or_else(|e| fallback(e));").is_empty());
+    assert_eq!(offenders("a.lock().map_err(|_| Err)?;"), [1]);
+    assert_eq!(offenders("x\n    .lock()\n    .map_err(|_| Err)?;"), [2]);
+    assert_eq!(offenders("let g = a.lock().ok();"), [1]);
+    assert_eq!(offenders("let g = a.write()?;"), [1]);
+    assert_eq!(offenders("let g = a.read()\n    ?;"), [1]);
+    assert!(offenders("let g = a.lock().await;").is_empty());
 }
