@@ -1,6 +1,6 @@
 // Issue #1619: the "+" / right-click menu of the Manage tree. One component for
-// every row kind, so further entries (e.g. "Duplicate" on a server row) are
-// added here without touching the group entries.
+// every row kind (root, group, server), so an entry for one kind is added here
+// without touching the entries of the others.
 import { useTranslation } from "react-i18next";
 import type { MenuAnchor } from "../hooks/useMenuPlacement";
 import { Icon, Menu, MenuItem } from "./ui";
