@@ -109,10 +109,9 @@ pub async fn discover_models(
     let config = config.trimmed();
     // Issue #1637: an extension config has no models endpoint here — the
     // `model_discovery_supported` below answers "not supported" for it, before any request.
-    // `model_discovery_supported` lists all four HTTP provider types, so for
-    // today's types only `extension` is refused. It stays as defence in depth:
-    // a future provider type gets this clear error instead of a probably
-    // malformed request.
+    // This check is what refuses `extension` today; the match behind
+    // `model_discovery_supported` is exhaustive, so a new provider type
+    // must decide there whether it supports discovery.
     if !model_discovery_supported(config.provider_type) {
         return Err(CommandError::with_code(
             "Modell-Discovery wird für diesen Provider-Typ nicht unterstützt",

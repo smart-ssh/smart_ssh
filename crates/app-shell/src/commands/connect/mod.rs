@@ -164,7 +164,8 @@ pub(crate) async fn connect_session<R: tauri::Runtime>(
 
 /// [`connect_session`] with an optional progress/cancel handle (`None` for
 /// callers without a connect dialog). A failed attempt is reported to the
-/// activity observers, tagged with the step it failed in.
+/// activity observers, tagged with the step it failed in; a cancelled attempt
+/// and the local pseudo-server are not reported.
 pub(crate) async fn connect_session_with_progress<R: tauri::Runtime>(
     app: &AppHandle<R>,
     state: &AppState,
