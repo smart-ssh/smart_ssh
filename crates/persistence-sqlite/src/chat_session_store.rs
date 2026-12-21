@@ -144,6 +144,13 @@ impl SqliteChatSessionStore {
         }
     }
 
+    /// Closes the shared pool so every later call fails: lets a test of a
+    /// caller prove it survives a failing store.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn close_for_tests(&self) {
+        self.pool.close().await;
+    }
+
     pub(crate) fn with_removal_hook(pool: SqlitePool, removal: RemovalHook) -> Self {
         Self { pool, removal }
     }

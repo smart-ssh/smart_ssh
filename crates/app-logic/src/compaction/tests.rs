@@ -385,6 +385,34 @@ fn test_compact_notes_for_budget_shrinks_last_section_instead_of_dropping_it() {
     assert!(context.system_context.len() >= MIN_LAST_NOTE_SECTION_BYTES);
 }
 
+/// Issue #1953: the backups section of the chat is not a note — the
+/// compaction shortens the notes to the floor but keeps the section whole,
+/// at the end of the prompt.
+#[test]
+fn test_compact_notes_for_budget_keeps_the_file_backups_section() {
+    let section = "\n\n## Backups\n- backup: /a.smartssh-backup-1\n".to_string();
+    let parts = SystemContextParts {
+        file_backups_section: section.clone(),
+        base: "Basis".to_string(),
+        note_sections: vec![("Server \"db1\"".to_string(), "s".repeat(50_000))],
+        language: crate::system_prompt::PromptLanguage::De,
+    };
+    let mut context = context_with(parts.assemble(), Vec::new());
+
+    compact_notes_for_budget(&mut context, &parts, 100);
+
+    assert!(
+        context.system_context.contains("für diese Anfrage gekürzt"),
+        "the notes were shortened: {}",
+        context.system_context
+    );
+    assert!(
+        context.system_context.ends_with(&section),
+        "the section stays complete at the end: {}",
+        context.system_context
+    );
+}
+
 /// Issue #90: Mit englischem System-Prompt sind auch die Notiz-
 /// Überschrift und der Kürzungshinweis englisch — kein deutscher Rest
 /// im ganzen gesendeten System-Prompt.

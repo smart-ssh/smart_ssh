@@ -1054,6 +1054,91 @@ async fn test_connect_and_send_turn_get_the_same_prompt_and_actions() {
     assert!(ctx.system_context.contains("offers no file access (SFTP)"));
 }
 
+/// Issue #1953: with entries the prompt of a chat message gets the fenced
+/// backups section after everything else; without entries the assembled
+/// prompt is exactly what it was before (the stable base is untouched).
+#[tokio::test]
+async fn test_backups_section_is_appended_only_with_entries() {
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let server = fx.server.clone();
+    let built = build_session(
+        &fx.state,
+        Box::new(CapabilityTransport {
+            exec: Exec::Works,
+            subsystem: false,
+            sftp_over_exec: false,
+            shell: true,
+            never_answers: false,
+        }),
+        SessionBuildInput {
+            server_id: server.id,
+            session_id: uuid::Uuid::new_v4(),
+            server: server.clone(),
+            resume: None,
+            persist_chat_session: false,
+            active_config: fx.config.clone(),
+            ai_provider: Box::new(NoopAi),
+            ai_provider_budget: Arc::new(ProviderBudgetGuard::new()),
+            scope_lookup: ScopeLookup {
+                scope: None,
+                incomplete: false,
+            },
+            prompt_language: PromptLanguage::En,
+            second_opinion: None,
+            second_opinion_setup_failed: false,
+            injection_check: None,
+            red_risk_always_confirm: true,
+        },
+    )
+    .await
+    .unwrap();
+    let session = built.session;
+    let entry = |backup: &str, via_sudo: bool| persistence_sqlite::ChatFileBackup {
+        id: uuid::Uuid::new_v4(),
+        chat_session_id: uuid::Uuid::new_v4(),
+        original_path: "/etc/app.conf".to_string(),
+        backup_path: backup.to_string(),
+        created_at: chrono::Utc::now(),
+        via_sudo,
+    };
+    let entries = [
+        entry("/etc/app.conf.smartssh-backup-2", true),
+        entry("/etc/app.conf.smartssh-backup-1", false),
+    ];
+    let (server_name, server_id, tags) = (&server.name, &server.id, &server.tags);
+    let (session, fx) = (&session, &fx);
+    let build = |file_backups: Vec<persistence_sqlite::ChatFileBackup>| async move {
+        build_session_prompt_context(SessionPromptInput {
+            language: PromptLanguage::En,
+            server_name,
+            server_id,
+            tags,
+            local_notes: "",
+            capabilities: session.capabilities(),
+            extension: None,
+            extension_scope: None,
+            redactor: &session.redactor,
+            profile_store: fx.state.profile_store.as_ref(),
+            policy_store: &fx.state.policy_store,
+            file_backups: &file_backups,
+        })
+        .await
+    };
+    let without = build(Vec::new()).await;
+    let with = build(entries.to_vec()).await;
+
+    assert_eq!(with.parts.base, without.parts.base);
+    let without_prompt = without.parts.assemble();
+    assert!(!without_prompt.contains("smartssh-backup"));
+    let with_prompt = with.parts.assemble();
+    assert!(with_prompt.starts_with(&without_prompt));
+    let added = &with_prompt[without_prompt.len()..];
+    assert!(added.contains("<file_backups"), "{added}");
+    let newest = added.find("backup-2").expect("newest entry listed");
+    assert!(newest < added.find("backup-1").expect("older entry listed"));
+    assert!(added.contains("created with sudo"));
+}
+
 #[tokio::test]
 async fn test_exec_that_hangs_means_no_exec_and_no_shell() {
     let built = connect_capabilities(CapabilityTransport {
