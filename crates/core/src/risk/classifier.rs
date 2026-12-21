@@ -30,16 +30,15 @@ impl RuleBasedRiskClassifier {
     /// Teilkommando einzeln gegen beide Musterlisten und behält je Achse
     /// das höchste gefundene Level.
     pub fn classify(&self, command: &str) -> RiskAssessment {
-        // `segment_command` recurses once per `$(...)` nesting level, bounded
-        // by `MAX_SUBSTITUTION_DEPTH`; the length is not bounded there (the
-        // filter engine checks `DEFAULT_MAX_COMMAND_LENGTH` before any
-        // parsing, `filter::engine`). Without a length cap a command with
-        // thousands of nested `$(` crashes the whole process by stack
-        // overflow before any confirmation dialog appears — reachable via a
+        // Two separate protections: `segment_command` caps `$(...)` nesting
+        // at `MAX_SUBSTITUTION_DEPTH`, and the command length is capped here
+        // with `DEFAULT_MAX_COMMAND_LENGTH` (as the filter engine does before
+        // any parsing, `filter::engine`). Both guard against a crash of the
+        // whole process before any confirmation dialog appears, via a
         // compromised or prompt-injected AI provider or MCP. The policy
         // decision for too-long commands is the filter engine's
-        // (`FILTER_COMMAND_TOO_LONG`); here the point is not to crash, and
-        // over-limit input is still rated, via `overlong_parts`.
+        // (`FILTER_COMMAND_TOO_LONG`); here an over-long command is still
+        // rated, without being parsed as a whole.
         //
         // Over the limit the same parts are rated as the filter engine checks
         // against its Deny rules (`overlong_parts`): the text without
@@ -224,8 +223,8 @@ fn rate_segments(
     // `^(?:cat|less|head|tail|...)`, server-risk patterns such as
     // `shutdown*`/`kill *`): `sudo cat /etc/shadow` would rate as "no risk"
     // instead of "data red". So the resolved form is checked in addition to
-    // the raw segment — dasselbe Dual-Text-Muster wie
-    // ADR 0002, hier für die Risiko-Einschätzung statt für Regeln.
+    // the raw segment — the same dual-text pattern as ADR 0002, here for
+    // risk rating instead of rules.
     segments.extend(resolved);
     // Trailing-space form (issue #374): `segment_command` trims every
     // segment, so `rm  ` inside a chain reaches the patterns as `rm`,
