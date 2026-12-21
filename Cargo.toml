@@ -79,7 +79,8 @@ tls-config = { version = "0.8.1", path = "crates/tls-config" }
 # 90 ms — das trifft `cargo test` (die Tests zu T13/T15 verpacken und
 # entpacken mehrfach) und ebenso jedes Entsperren in einem Entwicklungsbau.
 # Diese zwei Pakete werden deshalb auch im Debug-Profil optimiert gebaut;
-# der eigene Code bleibt unoptimiert und damit debugbar.
+# der eigene Code bleibt unoptimiert und damit debugbar (Ausnahme: die
+# Kern-Crate, siehe unten).
 [profile.dev.package.argon2]
 opt-level = 3
 
@@ -89,8 +90,8 @@ opt-level = 3
 # Issue #253: The filter engine compiles its glob/regex patterns on every
 # match. Unoptimised, one evaluation costs tens of milliseconds, which makes
 # the property tests (hundreds of evaluations each) take half a minute. The
-# pattern libraries are built optimised in the dev/test profile; own code
-# stays unoptimised.
+# pattern libraries are built optimised in the dev/test profile; the core
+# crate is optimised too (below), the other own crates stay unoptimised.
 [profile.dev.package.regex]
 opt-level = 3
 
@@ -101,6 +102,13 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.globset]
+opt-level = 3
+
+# Issue #2298: the risk-classifier property tests (hundreds of generated inputs
+# through the shell parser and classifier) took 200+ s unoptimised and exceeded
+# the CI limit. The core crate is built optimised in the dev/test profile; the
+# cost per input is linear, so this is a constant-factor fix.
+[profile.dev.package.ssh-manager-core]
 opt-level = 3
 
 # Issue #890: one lint table for all crates (each crate has `[lints] workspace = true`).
