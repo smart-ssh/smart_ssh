@@ -6,7 +6,7 @@
 //! eine zyklische Abhängigkeit erzeugen, sobald `app-shell` seinerseits
 //! diese Crate einbindet, um den Server zu starten). Stattdessen definiert
 //! sie nur diesen schmalen Trait; `app-shell` implementiert ihn in einem
-//! eigenen Modul, das direkt `orchestration::handle_action_proposed`
+//! eigenen Modul, das direkt `orchestration::handle_mcp_action_proposed`
 //! aufruft — denselben Code-Pfad, den auch der interne Chat-Flow nutzt. Es
 //! gibt dadurch strukturell exakt eine Implementierung dieses Traits im
 //! Produktivbetrieb, keinen zweiten Ausführungspfad; die Trait-Grenze ist

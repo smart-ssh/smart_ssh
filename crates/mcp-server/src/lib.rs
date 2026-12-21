@@ -5,15 +5,14 @@
 //! Diese Crate enthält **keine** eigene Ausführungslogik — sie übersetzt
 //! MCP-Tool-Calls in `AiAction`-Werte und reicht sie über den [`McpBackend`]
 //! -Trait an eine externe Implementierung weiter (in der laufenden App:
-//! `crates/app-shell`, das direkt `orchestration::handle_action_proposed`
+//! `crates/app-shell`, das direkt `orchestration::handle_mcp_action_proposed`
 //! aufruft). Siehe [`backend`] für die Begründung der Abhängigkeitsrichtung.
 
 mod auth;
 mod backend;
 mod config;
 mod extension;
-/// Spec 0094, §7: Mitschnitt der `tracing`-Ereignisse für T7/T9. Bis dahin
-/// gab es in dieser Crate keine Aufzeichnung.
+/// Spec 0094, §7: Mitschnitt der `tracing`-Ereignisse für T7/T9.
 #[cfg(test)]
 mod test_support;
 mod tool_server;

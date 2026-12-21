@@ -4,12 +4,17 @@
 
 use std::f32::consts::PI;
 
+/// FFT size and window length, in samples (25 ms).
 pub const N_FFT: usize = 400;
+/// Distance between two frames, in samples (10 ms).
 pub const HOP: usize = 160;
-pub const WINDOW_SAMPLES: usize = 30 * 16_000;
+/// One 30 s window of 16 kHz audio.
+pub const WINDOW_SAMPLES: usize = 30 * crate::TARGET_RATE as usize;
+/// Frames per window.
 pub const N_FRAMES: usize = WINDOW_SAMPLES / HOP;
 const N_BINS: usize = N_FFT / 2 + 1;
 
+/// Feature extractor with the window, DFT tables and mel filters built once.
 pub struct MelFrontEnd {
     n_mels: usize,
     window: Vec<f32>,
@@ -19,6 +24,7 @@ pub struct MelFrontEnd {
     filters: Vec<f32>,
 }
 
+/// Slaney mel scale: linear below 1 kHz, logarithmic above.
 const F_SP: f64 = 200.0 / 3.0;
 const MIN_LOG_HZ: f64 = 1000.0;
 
@@ -43,6 +49,7 @@ fn mel_to_hz(mel: f64) -> f64 {
 }
 
 impl MelFrontEnd {
+    /// `n_mels` is the model's `num_mel_bins`.
     pub fn new(n_mels: usize) -> Self {
         let window = (0..N_FFT)
             .map(|i| 0.5 - 0.5 * (2.0 * PI * i as f32 / N_FFT as f32).cos())
