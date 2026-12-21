@@ -94,6 +94,9 @@ mod tests_redacted_send;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_request_meta;
+// Issue #2047: compaction keeps the note snapshot in step with the system text.
+#[cfg(test)]
+mod tests_note_snapshot;
 
 /// Sicherheitsgrenze gegen eine KI, die in jeder Folgerunde erneut eine
 /// Aktion vorschlägt, die wieder ausgeführt/abgelehnt/blockiert wird — ohne
