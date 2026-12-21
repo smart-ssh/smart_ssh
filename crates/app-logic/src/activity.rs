@@ -287,6 +287,7 @@ impl Default for ActivityHub {
 }
 
 impl ActivityHub {
+    /// Creates a hub that delivers events to `observers` through the default-sized queue.
     pub fn new(observers: Vec<Arc<dyn ActivityObserver>>) -> Self {
         Self::with_capacity(observers, QUEUE_CAPACITY)
     }

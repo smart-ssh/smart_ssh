@@ -206,10 +206,12 @@ pub struct ActivityRegistry {
 }
 
 impl ActivityRegistry {
+    /// Creates a registry that emits through `emitter` and stamps events with the wall clock.
     pub fn new(emitter: Arc<dyn EventEmitter>) -> Arc<Self> {
         Self::with_clock(emitter, Arc::new(unix_ms))
     }
 
+    /// Like [`Self::new`] with an injected clock (milliseconds since the Unix epoch), for tests.
     pub fn with_clock(emitter: Arc<dyn EventEmitter>, clock: Clock) -> Arc<Self> {
         Arc::new(Self {
             stale_hook: Mutex::new(None),
@@ -516,6 +518,7 @@ impl ResumeRegistry {
         true
     }
 
+    /// Whether a handler is registered for `kind`.
     pub fn has(&self, kind: &str) -> bool {
         lock_tolerating_poison(&self.handlers).contains_key(kind)
     }
@@ -560,10 +563,12 @@ pub struct ActivityHandle {
 }
 
 impl ActivityHandle {
+    /// The id of the activity this handle reports on.
     pub fn id(&self) -> &str {
         &self.id
     }
 
+    /// Reports `done` of `total` units; `None` means the total is unknown.
     pub fn progress(&self, done: u64, total: Option<u64>) {
         self.registry.update(
             &self.id,
@@ -593,10 +598,12 @@ impl ActivityHandle {
             .set_cancel_callback(&self.id, Box::new(callback));
     }
 
+    /// Finishes the activity as succeeded.
     pub fn succeed(self) {
         self.registry.finish(&self.id, ActivityOutcome::Succeeded);
     }
 
+    /// Finishes the activity as failed with an error `code` and a `message`.
     pub fn fail(self, code: &str, message: &str) {
         self.registry.finish(
             &self.id,

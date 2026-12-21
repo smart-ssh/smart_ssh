@@ -10,10 +10,11 @@
 //!
 //! Only the *copy* of the context handed to
 //! [`ssh_manager_core::ai::AiProvider::send`] is shortened: neither
-//! `Session::context` (the full history shown in the frontend), nor the
+//! `session.ai.context` (the full history shown in the frontend), nor the
 //! stored note, nor the ledger is ever changed (Spec 0057, §3.3/§6), see
-//! [`compact_for_send`]. The rolling summary is stored across sessions
-//! (Spec 0057, §2.3), independently of `session.context` and the ledger, see
+//! [`compact_for_send`]. The rolling summary is stored per chat session
+//! (reloaded on resume, cleared by New Chat; Spec 0057, §2.3), independently
+//! of `session.ai.context` and the ledger, see
 //! [`RollingSummary`].
 
 use ssh_manager_core::ai::{
@@ -304,11 +305,11 @@ async fn compact_rounds_with_summary(
 ) {
     let history = std::mem::take(&mut context.history);
     // Snapshot of the MCP flags kept in parallel to the history by
-    // `push_history_scoped` (see `Session::mcp_origin_flags`). Must be read
+    // `push_history_scoped` (see `SafetyState::mcp_origin_flags`). Must be read
     // BEFORE `split_into_rounds`, which consumes `history`.
-    // Spec 0088, A4.1: poison-tolerant — `history` was already taken out of
-    // the context above; a panic from here on would leave the session's
-    // history empty.
+    // Spec 0088, A4.1: poison-tolerant. `context` is always the request
+    // copy (never `session.ai.context`), so a panic here cannot empty the
+    // session's history.
     let mcp_flags =
         ssh_manager_core::sync::lock_tolerating_poison(&session.safety.mcp_origin_flags).clone();
     let mcp_flags_by_round = group_mcp_flags_by_round(&history, &mcp_flags);
@@ -420,7 +421,7 @@ async fn compact_rounds_with_summary(
                         summary_placeholder_message(language, &new_text)
                     }
                     // Spec 0057, §2.2: Fallback auf das reine Abschneiden
-                    // ohne Zusammenfassung — `session.summary` bleibt
+                    // ohne Zusammenfassung — `session.ai.summary` bleibt
                     // unverändert (der alte, noch gültige Stand geht
                     // nicht verloren).
                     None => round_truncation_placeholder(language, cut_count),
@@ -435,7 +436,7 @@ async fn compact_rounds_with_summary(
 /// Bester-effort-Persistenz der aktuellen [`RollingSummary`] (Spec 0057,
 /// §2.3) — analog zu `orchestration::emit_activity`/`push_history_
 /// scoped`: ein Fehlschlag hier bricht den laufenden Kompaktierungs-/
-/// Sende-Vorgang nicht ab, nur geloggt. `session.summary` (der In-Memory-
+/// Sende-Vorgang nicht ab, nur geloggt. `session.ai.summary` (der In-Memory-
 /// Stand) ist zu diesem Zeitpunkt bereits aktualisiert, unabhängig davon,
 /// ob die Persistenz gelingt — dieselbe "In-Memory zuerst, Persistenz
 /// best-effort"-Reihenfolge wie überall sonst in diesem Modul/`
@@ -633,10 +634,8 @@ fn round_truncation_placeholder(language: PromptLanguage, cut_rounds: usize) -> 
         // beide auf der Provider-Wire-Rolle "user" abgebildet, s.
         // `ai_providers::role_label`). Vermeidet außerdem, dass eine
         // Kompaktierung ausgerechnet die einzige verbleibende
-        // `Role::User`-Nachricht entfernt, auf die z. B.
-        // `orchestration::generate_session_title_on_disconnect`s
-        // `has_user_message`-Prüfung angewiesen ist (durch mindestens eine
-        // erhaltene Runde ohnehin unkritisch, hier zusätzlich robust).
+        // `Role::User`-Nachricht entfernt (durch mindestens eine erhaltene
+        // Runde ohnehin unkritisch, hier zusätzlich robust).
         role: Role::ActionResult,
         content: MessageContent::Text(crate::system_prompt::round_truncation_notice(
             language, cut_rounds,
@@ -901,7 +900,7 @@ impl ContextUsageTracker {
 /// jedem `AiProvider::send()`-Aufruf auf die geklonte Kontext-Kopie
 /// angewendet (s. `orchestration::run_one_round`/`generate_session_title_
 /// on_disconnect`/`suggest_note_update_on_disconnect`), NIE auf
-/// `session.context` selbst — die im Frontend angezeigte, vollständige
+/// `session.ai.context` selbst — die im Frontend angezeigte, vollständige
 /// Historie und die gespeicherte Notiz bleiben in jedem Fall unverändert
 /// (Spec 0057, §3.3/§4.1/§6). Das Ledger bekommt diese Kürzung
 /// nie zu Gesicht — es protokolliert an ganz anderer Stelle

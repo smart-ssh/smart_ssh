@@ -16,7 +16,9 @@ use secrecy::{ExposeSecret, SecretString};
 use ssh_manager_core::ai::{AiProvider, ProviderType};
 use ssh_manager_core::profiles::{CredentialError, CredentialStore};
 
+/// Base URL used for OpenAI-compatible providers when none is configured.
 pub const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
+/// Base URL used for Anthropic providers when none is configured.
 pub const DEFAULT_ANTHROPIC_BASE_URL: &str = "https://api.anthropic.com";
 
 /// Endpoint when no base URL is set: Anthropic's own, else official OpenAI (Spec 0072, B1).
