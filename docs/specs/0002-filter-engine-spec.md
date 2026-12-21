@@ -30,7 +30,9 @@ und einer Priorität.
   - *Confirm* erzwingt die Bestätigung, auch wenn eine Allow-Regel passt.
   - *Deny* blockiert das Kommando vollständig.
 - **Geltungsbereich:** *Global* (gilt immer), *Server* (ein bestimmter Server)
-  oder *Tag* (alle Server mit diesem Tag, z. B. `production`).
+  oder *Tag* (alle Server mit diesem Tag, z. B. `production`). Eine Regel für
+  einen nicht existierenden Server wird beim Speichern abgelehnt (Spec 0009,
+  Abschnitt 2).
 - **Priorität:** eine Zahl; höher wird zuerst geprüft.
 
 Jede Regel hat zusätzlich eine Herkunft (eingebaut, Organisation, Nutzer;
@@ -176,6 +178,10 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    bearbeitet gesendet wird, was im Feld steht; er verschwindet, sobald keine
    dieser Escapes mehr im Feld stehen. Bleibt das Feld unverändert, läuft das Original; ein
    bearbeitetes Kommando wird so gesendet, wie es im Feld steht.
+   Den Pfad einer Lese- oder Schreibaktion für eine entfernte Datei zeigt die
+   Bestätigungskarte genauso mit sichtbaren Escapes, getrennt vom Titel in Normalschreibung
+   (Groß-/Kleinschreibung und Leerzeichen bleiben erhalten, Schreibrichtung
+   links nach rechts); ausgeführt wird der ursprüngliche Pfad.
 5. Command-Substitution (`$(...)`, Backticks, `<(...)`/`>(...)` und die
    bash-5.3-Formen `${ ...; }` und `${| ...; }`) ist ein eigener
    Prüfbestandteil und erzwingt mindestens `Confirm`, weil sie zur Laufzeit

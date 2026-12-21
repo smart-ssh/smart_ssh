@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Gdy wyłączone, przeglądarka plików nie oferuje podwyższonych uprawnień dla tego serwera.",
     "fileTransferOnlyLabel": "Tylko transfer plików (bez terminala)",
     "fileTransferOnlyHint": "Pomija terminal i sprawdzanie poleceń. Dla serwerów, które zezwalają tylko na SFTP.",
+    "elevationUnavailableFileTransferOnly": "Niedostępne: przy „Tylko transfer plików” sesja nigdy nie oferuje podwyższonych uprawnień.",
     "startDirectoryLabel": "Katalog startowy (terminal i przeglądarka plików)",
     "startDirectoryPlaceholder": "Katalog domowy",
     "startDirectoryHint": "Ścieżka bezwzględna (/…) lub ścieżka zaczynająca się od ~/. Terminal przechodzi tam widocznym poleceniem cd, przeglądarka plików otwiera się tam. Polecenia AI zawsze działają w katalogu domowym. Puste = katalog domowy.",
@@ -391,8 +392,8 @@
     "aiBudgetWaiting": "Oczekiwanie na limit AI — następna próba za {{seconds}} s…",
     "suggestCommand": "Zaproponuj polecenie",
     "generateDocument": "Wygeneruj dokument: {{title}}",
-    "readFile": "Odczytaj plik: {{path}}",
-    "writeFile": "Zapisz plik: {{path}}",
+    "readFile": "Odczytaj plik:",
+    "writeFile": "Zapisz plik:",
     "updateNoteServer": "Zaktualizuj notatkę: serwer „{{name}}”",
     "updateNoteGroup": "Zaktualizuj notatkę grupy: „{{name}}”",
     "unknownTarget": "nieznany cel",
@@ -674,6 +675,7 @@
     "FILTER_RULE_CONFIRM": "Reguła wymaga potwierdzenia",
     "FILTER_NO_RULE_MATCHED": "Nie znaleziono pasującej reguły",
     "FILTER_RULE_PATTERN_INVALID": "Nieprawidłowy wzorzec w regule filtrowania. Popraw wzorzec.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Ten serwer już nie istnieje. Wybierz inny serwer lub inny zakres reguły.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Treść z serwera została już odczytana w tej sesji – wymaga potwierdzenia",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Wykryto możliwą próbę wstrzyknięcia instrukcji przez treść z serwera – wymaga potwierdzenia",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Zażądane przez MCP – zawsze wymaga potwierdzenia",
@@ -740,7 +742,8 @@
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nie znaleziono pliku klucza na tym urządzeniu",
     "SSH_NO_COMMON_ALGORITHM": "Brak wspólnego algorytmu SSH z serwerem. Jego oprogramowanie SSH jest zbyt stare lub zbyt restrykcyjne. Zaktualizuj je lub włącz nowoczesne algorytmy.",
     "EDIT_COPY_PROGRAM_REFUSED": "Tego programu nie można użyć dla typu pliku: to powłoka, interpreter, terminal, harmonogram zadań lub program uruchamiający, skrypt uruchamiany przez interpreter lub plik niebędący programem, leży w folderach aplikacji lub w folderze pobierania albo nie został znaleziony. Wybierz inną aplikację w Ustawienia → Pliki.",
-    "EDIT_COPY_PROGRAM_TYPE": "Ten typ pliku może działać jako program, więc nie jest otwierany w aplikacji domyślnej. Ustaw aplikację dla tego typu w Ustawienia → Pliki."
+    "EDIT_COPY_PROGRAM_TYPE": "Ten typ pliku może działać jako program, więc nie jest otwierany w aplikacji domyślnej. Ustaw aplikację dla tego typu w Ustawienia → Pliki.",
+    "EDIT_COPY_NO_PROGRAM": "Żaden program na tym komputerze nie otwiera tego typu pliku. Ustaw aplikację dla tego typu w Ustawienia → Pliki."
   },
   "mcpServer": {
     "hint": "Zewnętrzni klienci MCP mogą przez niego proponować polecenia, odczyty/zapisy plików i aktualizacje notatek na serwerach z listy dozwolonych — każde żądanie zawsze wymaga potwierdzenia w aplikacji, niezależnie od istniejących reguł zezwalających.",
@@ -1189,6 +1192,7 @@
     "transferCancelled": "{{name}}: anulowano",
     "transferStopped": "{{name}}: zatrzymano",
     "transferIncomplete": "Niekompletny plik pozostał na serwerze: {{path}}",
+    "transferFailed": "Transfer nie powiódł się.",
     "transferFiles": "{{done}} z {{total}} plików",
     "transferDelete": "Usuwanie {{name}}",
     "transferChmod": "Zmiana uprawnień {{name}}",
@@ -1505,6 +1509,10 @@
       "title": "Powłoka niedostępna",
       "text": "Ten serwer zezwala tylko na przesyłanie plików. Zarządzaj plikami w przeglądarce plików."
     },
+    "noShellByChoice": {
+      "title": "Terminal wyłączony",
+      "text": "Ten serwer jest ustawiony na „{{setting}}”. Wyłącz to ustawienie w ustawieniach serwera, aby używać terminala. Zarządzaj plikami w przeglądarce plików."
+    },
     "noSftp": {
       "title": "Przesyłanie plików niedostępne",
       "text": "Ten serwer nie oferuje dostępu SFTP. Użyj terminala do pracy z plikami."
@@ -1544,6 +1552,13 @@
     "seconds30": "30 sekund",
     "seconds60": "60 sekund",
     "minutes5": "5 minut"
+  },
+  "pendingRequests": {
+    "label": "Oczekujące prośby",
+    "notify": "Powiadamiaj o oczekujących prośbach",
+    "notifyHint": "Gdy okno jest w tle, a coś czeka na Ciebie (zatwierdzenie, hasło, klucz hosta, pytanie), pojawia się powiadomienie systemowe.",
+    "attention": "Podskakująca/migająca ikona aplikacji przy oczekujących prośbach",
+    "attentionHint": "Ikona w Docku podskakuje, przycisk na pasku zadań miga lub okno dostaje oznaczenie pilności, dopóki nie wrócisz."
   },
   "voice": {
     "start": "Rozpocznij wprowadzanie głosowe",
@@ -1748,5 +1763,18 @@
     "summaryFailed_other": "nieudane: {{count}}",
     "remaining": "pozostało {{time}}",
     "mcpServerTitle": "Serwer MCP"
+  },
+  "noteDiff": {
+    "added": "Dodany wiersz",
+    "removed": "Usunięty wiersz",
+    "changed": "Zmieniony wiersz",
+    "moved": "przeniesiony",
+    "movedFromTo": "Przeniesiony z wiersza {{from}} do wiersza {{to}}",
+    "removedPart": "Usunięto",
+    "addedPart": "Dodano",
+    "invisibleChar": "Niewidoczny znak {{label}}",
+    "invisibleCharRun": "Niewidoczny znak {{label}}, {{times}} razy",
+    "invisibleMore": "Kolejne niewidoczne znaki: {{times}}",
+    "invisibleCount": "Niewidoczne znaki: {{n}}"
   }
 }

@@ -14,7 +14,9 @@ use ai_providers::{
 };
 use futures::StreamExt;
 use serde_json::Value;
-use ssh_manager_core::ai::{AiProvider, RedactedContext};
+use ssh_manager_core::ai::{
+    AiProvider, ChatMessage, MessageContent, RedactedContext, Role, SessionContext,
+};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -37,10 +39,18 @@ async fn server(route: &str) -> MockServer {
 }
 
 async fn sent_body(provider: &dyn AiProvider, server: &MockServer) -> Value {
+    sent_body_for(provider, server, history_fixture::context()).await
+}
+
+async fn sent_body_for(
+    provider: &dyn AiProvider,
+    server: &MockServer,
+    context: SessionContext,
+) -> Value {
     let events = tokio::time::timeout(
         std::time::Duration::from_secs(10),
         provider
-            .send(RedactedContext::for_tests(history_fixture::context()))
+            .send(RedactedContext::for_tests(context))
             .collect::<Vec<_>>(),
     )
     .await
@@ -48,7 +58,8 @@ async fn sent_body(provider: &dyn AiProvider, server: &MockServer) -> Value {
     drop(events);
     let requests = server.received_requests().await.expect("recording is on");
     assert!(!requests.is_empty());
-    let body: Value = serde_json::from_slice(&requests[0].body).expect("request body is JSON");
+    let body: Value =
+        serde_json::from_slice(&requests[requests.len() - 1].body).expect("request body is JSON");
     body
 }
 
@@ -99,4 +110,81 @@ async fn test_openai_responses_history_body_is_pinned() {
         body["input"],
         expected(include_str!("fixtures/history_body_responses.json"))
     );
+}
+
+/// Issue #2247: a failed action is rendered exactly like the same text as
+/// `Text` with `Role::ActionResult` was before.
+fn failure_context(content: MessageContent) -> SessionContext {
+    SessionContext {
+        history: vec![
+            ChatMessage {
+                role: Role::User,
+                content: MessageContent::Text("read it".into()),
+            },
+            ChatMessage {
+                role: Role::ActionResult,
+                content,
+            },
+        ],
+        ..history_fixture::context()
+    }
+}
+
+async fn assert_action_error_renders_like_text(
+    provider: &dyn AiProvider,
+    server: &MockServer,
+    field: &str,
+) {
+    let text = "Reading /a failed: no such file";
+    let as_text = sent_body_for(
+        provider,
+        server,
+        failure_context(MessageContent::Text(text.into())),
+    )
+    .await;
+    let as_error = sent_body_for(
+        provider,
+        server,
+        failure_context(MessageContent::ActionError(text.into())),
+    )
+    .await;
+    assert!(as_error[field].to_string().contains(text));
+    assert_eq!(as_error, as_text);
+}
+
+#[tokio::test]
+async fn test_action_error_body_equals_text_anthropic() {
+    let server = server("/v1/messages").await;
+    let provider = AnthropicProvider::new(
+        server.uri(),
+        "claude-test",
+        "k",
+        true,
+        Arc::new(ProviderBudgetGuard::new()),
+        None,
+    );
+    assert_action_error_renders_like_text(&provider, &server, "messages").await;
+}
+
+#[tokio::test]
+async fn test_action_error_body_equals_text_openai_chat() {
+    let server = server("/chat/completions").await;
+    let provider = OpenAiCompatibleProvider::new(
+        server.uri(),
+        "gpt-test",
+        "k",
+        true,
+        Vec::new(),
+        StreamOptionsRejections::new(),
+        None,
+    );
+    assert_action_error_renders_like_text(&provider, &server, "messages").await;
+}
+
+#[tokio::test]
+async fn test_action_error_body_equals_text_openai_responses() {
+    let server = server("/responses").await;
+    let provider =
+        OpenAiResponsesProvider::new(server.uri(), "gpt-test", "k", true, Vec::new(), None);
+    assert_action_error_renders_like_text(&provider, &server, "input").await;
 }

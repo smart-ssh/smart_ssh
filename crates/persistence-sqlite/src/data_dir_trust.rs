@@ -543,10 +543,10 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<(std::path::PathBuf, DirTrus
             std::fs::symlink_metadata(&resolved).map_err(|e| format!("cannot read it: {e}"))?;
         let trust =
             data_dir_verdict(meta.uid(), meta.mode(), current_uid()).map_err(str::to_owned)?;
-        acl::check_path_acl(
-            &resolved,
-            &format!("the data directory {}", resolved.display()),
-        )?;
+        let described = format!("the data directory {}", resolved.display());
+        acl::check_path_acl(&resolved, &described)?;
+        // New files and folders inherit the default ACL of the data directory.
+        acl::check_path_default_acl(&resolved, &described)?;
         Ok((resolved, trust))
     }
     #[cfg(windows)]

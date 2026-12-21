@@ -8,7 +8,7 @@ use ssh_manager_core::audit::{LedgerDecisionOutcome, LedgerEntryContent};
 use ssh_manager_core::filter::{Decision, EvalContext, EvaluationTrace};
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
 use ssh_manager_core::risk::{RiskAssessment, RiskLevel};
-use ssh_manager_core::ssh::CommandOutput;
+use ssh_manager_core::ssh::{CommandOutput, CommandShell};
 
 use crate::confirmation::ConfirmationRegistry;
 use crate::confirmation_settled::emit_settled_for_rejection;
@@ -16,6 +16,9 @@ use crate::dto::{ActionOrigin, ActionUserDecision};
 use crate::events::{
     emit_action_decision_escalated, emit_chat_action_proposed, emit_chat_action_result,
     emit_risk_assessment_updated, ActionResultPayload, ChatActionProposedPayload, EventEmitter,
+};
+use crate::pending_request_notifier::{
+    ActionCategory, PendingRequestGuard, PendingRequestKind, RequestSource,
 };
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
@@ -136,11 +139,12 @@ pub(crate) async fn handle_action_proposed(
         scope: escalated.transform_scope.clone(),
         preview: preview.as_ref().map(|p| p.text.clone()),
         confirm_asked: escalated.transform_marks_text,
+        shell: Some(escalated.shell),
     };
 
     // Spec 0088, A1.2/A1.4: registration stays BEFORE the awaits for preview
     // and second opinion (a click in between must not be lost).
-    let Some(prepared) = prepare_decision(&ctx, escalated.decision.clone()) else {
+    let Some(mut prepared) = prepare_decision(&ctx, escalated.decision.clone()) else {
         return report_confirmation_conflict(&ctx).await;
     };
 
@@ -155,16 +159,16 @@ pub(crate) async fn handle_action_proposed(
     )
     .await;
 
-    // Issue #1845: tell the user as soon as a confirmation is registered and
-    // shown, before the second opinion can take its time.
-    if matches!(prepared, PreparedDecision::Confirm { .. }) {
-        ctx.approvals.confirmation_pending();
+    // Issues #1709, #1845: report the request as soon as the confirmation is
+    // registered and shown, before the second opinion can take its time.
+    if let PreparedDecision::Confirm { notice, .. } = &mut prepared {
+        *notice = begin_confirmation_request(&ctx, &action, false);
     }
 
     let second_opinion = run_second_opinion(&ctx, &action, risk_assessment).await;
 
     let Ok(prepared) =
-        escalate_after_second_opinion(&ctx, prepared, &second_opinion, proposed_payload)
+        escalate_after_second_opinion(&ctx, &action, prepared, &second_opinion, proposed_payload)
     else {
         return report_confirmation_conflict(&ctx).await;
     };
@@ -209,11 +213,13 @@ pub(crate) async fn handle_action_proposed(
             reason,
             code,
             pending,
+            notice,
         } => {
             await_confirmation(
                 &ctx,
                 action,
                 pending,
+                notice,
                 (reason, code),
                 (matched_rule, matched_rule_origin),
                 uses_password,
@@ -225,22 +231,13 @@ pub(crate) async fn handle_action_proposed(
 }
 
 /// Told once when the user has really approved an action, before it runs
-/// (`action_approved`), and once when a confirmation starts waiting for the
-/// user (`confirmation_pending`).
+/// (`action_approved`).
 /// Not an event for the UI: the MCP backend uses it to stop its confirmation
-/// timeout (issue #1630) and to notify the user (issue #1845).
+/// timeout (issue #1630).
 /// `action_approved` is called only after a user decision that is not a
 /// deny; never for a rejection, a filter block or an auto-execution.
 pub trait ApprovalObserver: Send + Sync {
     fn action_approved(&self);
-
-    /// Called once per action when a confirmation is registered and announced,
-    /// always before the wait for the user: before the second opinion for a
-    /// confirmation decided up front, right after the escalation event for an
-    /// auto-execution that is escalated (which happens after the second
-    /// opinion). Never called for actions that end earlier (missing
-    /// capability, filter block). Issue #1845.
-    fn confirmation_pending(&self) {}
 
     /// How long the confirmation wait itself lasted (without second opinion
     /// or command run). Called right before `action_approved` (issue #2044).
@@ -265,13 +262,24 @@ pub(super) struct ProposeCtx<'a> {
     pub(super) origin: ActionOrigin,
     pub(super) earlier_rejection: &'a std::sync::atomic::AtomicBool,
     pub(super) action_id: ActionId,
-    /// `false` for MCP origin: nothing goes into the persisted history.
+    /// `false` for MCP origin: nothing goes into the persisted history; also
+    /// `false` in the `decide_proposed_command` test entry, which persists nothing.
     pub(super) persist: bool,
 }
 
 impl ProposeCtx<'_> {
     fn is_mcp(&self) -> bool {
         matches!(self.origin, ActionOrigin::Mcp { .. })
+    }
+
+    /// Who proposed the action, for the pending-request report.
+    fn request_source(&self) -> RequestSource {
+        match &self.origin {
+            ActionOrigin::Internal => RequestSource::AiChat,
+            ActionOrigin::Mcp { client_name } => RequestSource::Mcp {
+                client_name: client_name.clone(),
+            },
+        }
     }
 }
 
@@ -290,12 +298,14 @@ pub(super) struct Escalated {
     /// an automatic run name.
     pub(super) evaluation: EvaluationTrace,
     /// Issue #1855: the evaluated preview of the outgoing transform, if any.
-    preview: Option<OutgoingPreview>,
+    pub(super) preview: Option<OutgoingPreview>,
     /// Issue #1855: the server scope the transform was asked under.
     transform_scope: Option<ssh_manager_core::outgoing::ServerScope>,
     /// Issue #1855: whether the transform marked the original or its preview
     /// (inserts a stored secret). The very value the escalation chain used.
     transform_marks_text: bool,
+    /// The shell kind `uses_password` was derived from; bound to the decision.
+    shell: CommandShell,
 }
 
 /// Outcome of the second-opinion step (Spec 0026, 0092 A3, issue #102).
@@ -383,7 +393,8 @@ pub(super) async fn apply_escalations(
     // The post-engine escalation chain lives once in `escalation::escalate`
     // (issue #826). Here: read the facts, escalate, then consume exactly the
     // one-shot flags the result names.
-    let uses_password = feeds_stored_sudo_password(session, action);
+    let shell = session.safety.command_shell();
+    let uses_password = feeds_stored_sudo_password(session, action, shell);
     let mut facts = escalation_facts(
         session,
         action,
@@ -423,6 +434,7 @@ pub(super) async fn apply_escalations(
         decision,
         risk_assessment,
         uses_password,
+        shell,
         evaluation,
         preview,
         transform_scope,
@@ -453,6 +465,7 @@ pub(super) fn prepare_decision<'a>(
                 reason,
                 code,
                 pending,
+                notice: None,
             })
         }
     }
@@ -643,6 +656,7 @@ fn auto_exec_stopped(ctx: &ProposeCtx<'_>) -> bool {
 /// `register` BEFORE the escalation event (A3.2).
 fn escalate_after_second_opinion<'a>(
     ctx: &ProposeCtx<'a>,
+    action: &AiAction,
     prepared: PreparedDecision<'a>,
     outcome: &SecondOpinionOutcome,
     proposed_payload: Option<serde_json::Value>,
@@ -671,12 +685,34 @@ fn escalate_after_second_opinion<'a>(
     );
     ctx.session
         .escalate_proposal(ctx.action_id, proposed_payload, &reason, &code);
-    ctx.approvals.confirmation_pending();
+    let notice = begin_confirmation_request(ctx, action, true);
     Ok(PreparedDecision::Confirm {
         reason,
         code,
         pending,
+        notice,
     })
+}
+
+/// Reports a confirmation that waits for the user (issue #1709). `escalated`:
+/// a check after the engine (second opinion) turned an automatic run into it.
+/// The guard travels with the decision into the wait and ends the report with
+/// the cleanup, on every path.
+fn begin_confirmation_request(
+    ctx: &ProposeCtx<'_>,
+    action: &AiAction,
+    escalated: bool,
+) -> Option<PendingRequestGuard> {
+    let category = ActionCategory::of(action);
+    ctx.session.begin_pending_request(
+        if escalated {
+            PendingRequestKind::Escalation(category)
+        } else {
+            PendingRequestKind::ActionConfirmation(category)
+        },
+        ctx.request_source(),
+        Some(ctx.session_id),
+    )
 }
 
 /// Step 7a — run an auto-approved action. Input: the action that survived all
@@ -796,10 +832,12 @@ pub(super) fn settle_confirmation(
 /// whether the action ran (via `handle_user_decision`). Safety property: the
 /// pending indicator and registry entry are cleaned up BEFORE the decision is
 /// executed (Spec 0088, A1.1); every non-approval marks `earlier_rejection`.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
 async fn await_confirmation(
     ctx: &ProposeCtx<'_>,
     action: AiAction,
     pending: PendingConfirmation<'_>,
+    notice: Option<PendingRequestGuard>,
     (confirm_reason, confirm_code): (String, String),
     (matched_rule, matched_rule_origin): MatchedRule,
     uses_password: bool,
@@ -807,7 +845,7 @@ async fn await_confirmation(
 ) -> bool {
     let wait_started = tokio::time::Instant::now();
     let (timeout_result, cleanup) = pending
-        .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT)
+        .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT, notice)
         .await;
     let waited = wait_started.elapsed();
     let (user_decision, deny_reason) = match settle_confirmation(ctx.action_id, timeout_result) {
@@ -861,16 +899,13 @@ async fn await_confirmation(
     .await
 }
 
-/// Öffentlicher Einstiegspunkt für Spec 0028 (MCP), von
-/// `app_shell::mcp_backend` genutzt — dieselbe Orchestrierungs-Funktion wie der
-/// interne Chat-Flow oben, nur mit `origin` fest auf `ActionOrigin::Mcp`
-/// (erzwingt die Verschärfung aus Abschnitt 5) und `round` fest auf `1`
-/// (kein Auto-Continuation-Konzept für MCP-Aufrufe, s. Spec 0028,
-/// Abschnitt 3 — es gibt keinen Chatverlauf, der automatisch fortgesetzt
-/// werden müsste). Bewusst dieser schmale Wrapper statt
-/// `handle_action_proposed` selbst `pub(crate)` zu machen: die
-/// internen Parameter `round`/`origin` sollen von außerhalb dieses Moduls
-/// nicht frei wählbar sein.
+/// Public entry point for Spec 0028 (MCP), used by `app_shell::mcp_backend`:
+/// the same orchestration as the internal chat flow above, with `origin` fixed
+/// to `ActionOrigin::Mcp` (enforces the tightening of section 5) and no
+/// auto-continuation (an MCP call has no chat history to continue, Spec 0028,
+/// section 3). A narrow wrapper so that `origin` cannot be chosen freely from
+/// outside this crate. `approvals` is told about the user's approval and the
+/// pending confirmation (see [`ApprovalObserver`]).
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub async fn handle_mcp_action_proposed(
     session: &Session,
@@ -986,36 +1021,6 @@ pub(super) async fn auto_exec_rules_for(
         evaluation,
     )
     .await
-}
-
-/// Spec 0020, Abschnitt 4.1/4.2: `ReadRemoteFile`/`WriteRemoteFile` werden
-/// für die Filter-Engine-Auswertung auf Pseudokommandos abgebildet
-/// (`sftp-read <pfad>`/`sftp-write <pfad>`) — dieselbe Präzedenz-Kette wie
-/// für Shell-Kommandos, kein zweites paralleles Regelkonzept.
-pub(super) fn sftp_read_pseudo_command(path: &str) -> String {
-    format!("sftp-read {path}")
-}
-
-pub(super) fn sftp_write_pseudo_command(path: &str) -> String {
-    format!("sftp-write {path}")
-}
-
-/// Spec 0026, Abschnitt 2, Punkt 5: synchron beim Erzeugen des
-/// `chat-action-proposed`-Events berechnet, für exakt dieselben drei
-/// Aktionstypen, die die Filter-Engine kennt (`evaluate_action`) —
-/// `ReadRemoteFile`/`WriteRemoteFile` nutzen dieselbe Pseudokommando-
-/// Abbildung wie dort (Spec 0020, Abschnitt 4.1), keine zweite
-/// Mapping-Logik. `None` für `ProposeNoteUpdate`/`GenerateDocument`, die
-/// Spec 0026 nicht abdeckt (kein ausführbares Kommando/kein Dateipfad).
-pub(super) fn pseudo_command_for_risk_classification(action: &AiAction) -> Option<String> {
-    match action {
-        AiAction::SuggestCommand { command } => Some(command.clone()),
-        AiAction::ReadRemoteFile { path } => Some(sftp_read_pseudo_command(path)),
-        AiAction::WriteRemoteFile { path, .. } => Some(sftp_write_pseudo_command(path)),
-        AiAction::ProposeNoteUpdate { .. }
-        | AiAction::GenerateDocument { .. }
-        | AiAction::AskUser { .. } => None,
-    }
 }
 
 /// Menschen-/KI-lesbare Kurzbeschreibung einer Aktion für
