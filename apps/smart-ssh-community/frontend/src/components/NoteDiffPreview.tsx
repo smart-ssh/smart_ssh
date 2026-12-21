@@ -14,9 +14,10 @@ import {
  * `ProposeNoteUpdate`-Vorschlag — nur die tatsächlich geänderten Zeilen
  * (hinzugefügt grün, entfernt rot/durchgestrichen, in einer geänderten
  * Zeile nur die geänderten Teile, verschobene Zeilen mit Marke), nicht der
- * volle bestehende Notiztext. Gemeinsam genutzt von `ChatPanel` (In-Chat-
- * Vorschlag) und `NoteSuggestionToast` (Disconnect-Vorschlag, Spec 0010) —
- * beide sollen dieselbe Darstellung zeigen.
+ * volle bestehende Notiztext. Gemeinsam genutzt von `ActionCard` (In-Chat-
+ * Vorschlag), `NoteSuggestionToast` (Disconnect-Vorschlag, Spec 0010),
+ * `NotesPanel` (Notiz-Revisionen) und den Datei-Dialogen
+ * `EditUploadDialog`/`UploadConflictDialog` — überall dieselbe Darstellung.
  */
 export function NoteDiffPreview({
   previousContent,

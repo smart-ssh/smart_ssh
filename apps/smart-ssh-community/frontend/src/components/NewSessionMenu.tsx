@@ -1,5 +1,6 @@
-// Issue #657: context menu with the single entry "New session", shared by
-// the server list and the session tabs.
+// Issue #657: context menu with the entry "New session", shared by the
+// server list and the session tabs. An entry with the copy marker also
+// offers "Keep as regular entry" (Spec 0103).
 import { useTranslation } from "react-i18next";
 import { Menu, MenuItem } from "./ui";
 
