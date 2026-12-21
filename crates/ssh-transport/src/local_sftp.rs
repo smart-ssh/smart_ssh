@@ -528,6 +528,20 @@ mod tests {
         assert!(session.stat(&dangling).await.is_err());
     }
 
+    /// Issue #1953: a missing path is the typed "no such file", like the SFTP
+    /// status; the code stays the one of a channel error.
+    #[tokio::test]
+    async fn test_lstat_of_a_missing_path_is_no_such_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing");
+        let mut session = LocalFileSession::new();
+
+        let err = session.lstat(path.to_str().unwrap()).await.unwrap_err();
+
+        assert!(matches!(err, SshError::SftpNoSuchFile(_)), "{err:?}");
+        assert_eq!(err.code(), "SSH_CHANNEL_ERROR");
+    }
+
     #[tokio::test]
     async fn test_write_then_read_file_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
