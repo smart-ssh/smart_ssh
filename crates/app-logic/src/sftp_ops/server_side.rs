@@ -235,12 +235,14 @@ fn command_with_tools(
     // The probes, the root check and the tool run in one shell **under the
     // same sudo** with a fixed `PATH`, so neither the caller's nor sudo's
     // search path decides which binary runs, and the probes look at the
-    // binaries the tool is started from.
+    // binaries the tool is started from. The `PATH` assignment comes first:
+    // the marker's `printf` may not be a built-in of the shell and would then
+    // be looked up on sudo's search path.
     let started = new_command_started_marker();
     let inner = format!(
-        "printf '%s\\n' {}; PATH={}; export PATH; p={}; {}; {}{}; {tool} {}",
-        shell_single_quote(&started),
+        "PATH={}; export PATH; printf '%s\\n' {}; p={}; {}; {}{}; {tool} {}",
         shell_single_quote(dirs.search),
+        shell_single_quote(&started),
         shell_single_quote(path),
         op.tool_probe(dirs),
         op.owner_step()
@@ -825,6 +827,26 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
                     "{shell} {path}"
                 );
             }
+        }
+    }
+
+    /// The fixed `PATH` is the very first statement of the inner script, before
+    /// the start marker's `printf`.
+    #[test]
+    fn the_fixed_path_is_the_first_statement_of_the_inner_script() {
+        for op in ops() {
+            let line = server_side_command(op, "/x", "root", false)
+                .unwrap()
+                .command;
+            let (path, printf) = (line.find("PATH="), line.find("printf"));
+            assert!(path.is_some(), "{op:?}: {line}");
+            assert!(path < printf, "{op:?}: {line}");
+            // Nothing runs before the assignment but the inner `sh -c`.
+            let head = &line[..path.unwrap()];
+            assert!(
+                !head.contains("printf") && !head.contains("; "),
+                "{op:?}: {line}"
+            );
         }
     }
 
