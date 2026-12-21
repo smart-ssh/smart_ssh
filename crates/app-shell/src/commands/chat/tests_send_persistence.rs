@@ -1239,6 +1239,33 @@ async fn test_send_turn_builds_the_same_prompt_as_the_shared_builder() {
     .await
     .unwrap();
 
+    let system_after_first = session.ai.context.lock().await.system_context.clone();
+    // Issue #2047: a second message with unchanged notes sends the same system
+    // text and announces nothing further.
+    let history_after_first = session.ai.context.lock().await.history.len();
+    send_chat_message_impl(
+        handle,
+        &emitter,
+        &session,
+        uuid::Uuid::new_v4(),
+        "nochmal".to_string(),
+        None,
+        &profile_store,
+        &policy_store,
+        &confirmations,
+    )
+    .await
+    .unwrap();
+    {
+        let ctx = session.ai.context.lock().await;
+        assert_eq!(ctx.system_context, system_after_first);
+        let announcements = ctx.history[history_after_first..]
+            .iter()
+            .filter(|m| format!("{m:?}").contains("Docker Compose unter ~/services"))
+            .count();
+        assert_eq!(announcements, 0);
+    }
+
     let local = crate::local_server::synthetic_server(handle).unwrap();
     let expected = app_logic::connect::session_builder::build_session_prompt_context(
         app_logic::connect::session_builder::SessionPromptInput {
