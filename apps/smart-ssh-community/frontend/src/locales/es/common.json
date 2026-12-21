@@ -1748,5 +1748,18 @@
     "summaryFailed_other": "{{count}} fallidas",
     "remaining": "quedan {{time}}",
     "mcpServerTitle": "Servidor MCP"
+  },
+  "noteDiff": {
+    "added": "Línea añadida",
+    "removed": "Línea eliminada",
+    "changed": "Línea modificada",
+    "moved": "movida",
+    "movedFromTo": "Movida de la línea {{from}} a la línea {{to}}",
+    "removedPart": "Eliminado",
+    "addedPart": "Añadido",
+    "invisibleChar": "Carácter invisible {{label}}",
+    "invisibleCharRun": "Carácter invisible {{label}}, {{times}} veces",
+    "invisibleMore": "{{times}} caracteres invisibles más",
+    "invisibleCount": "Caracteres invisibles: {{n}}"
   }
 }
