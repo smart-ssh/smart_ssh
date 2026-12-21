@@ -17,8 +17,9 @@ weiter.
   der Dialog ersetzt das Log nicht. Auch ein Panic wird mit seiner Ursache
   geloggt. Ausnahme: Solange das Datenverzeichnis nicht aufgelöst ist (es
   wurde abgelehnt oder ist unbrauchbar), gibt es noch kein Log; dann steht
-  der Fehler vor dem Dialog als eine Zeile auf stderr (Pfad bereinigt wie im
-  Dialog, keine Geheimnisse).
+  der Fehler vor dem Dialog als eine Zeile auf stderr, auf Englisch, mit Pfad,
+  Quelle (`--data-dir`, `SMART_SSH_DATA_DIR` oder Zeigerdatei mit ihrem Pfad)
+  und Grund, alle bereinigt wie im Dialog (keine Geheimnisse).
 - **Sprache.** Titel und Text folgen der Sprache der Systemumgebung, mit
   Deutsch als Vorgabe (Spec 0071, A11a/A11b). Die englischen Fassungen sagen
   dasselbe wie die deutschen. Die Ursache beim abgelehnten Datenverzeichnis
@@ -72,8 +73,8 @@ Schritt, ohne Backup-Rat, wo ein Backup nichts hülfe):
   Server-Kennung **keinen** Schutz vor einem seither untergeschobenen Server
   bietet und gegen eine vertrauenswürdige Quelle zu prüfen ist. Diese
   Warnung steht in beiden Sprachen gleich deutlich.
-- **Host-Keys nicht aus der Datenbank lesbar** (seit Spec 0101, A12.1 liegen
-  die Host-Keys in der verschlüsselten Datenbank). Die Meldung nennt den
+- **Host-Keys nicht aus der Datenbank les- oder speicherbar** (seit Spec 0101, A12.1 liegen
+  die Host-Keys in der verschlüsselten Datenbank; der Fehler kann auch beim Abschließen eines Backup-Imports auftreten, Spec 0109, I5). Die Meldung nennt den
   Datenpfad, rät **nicht** zum Löschen einer Datei und sagt, dass nichts
   gelöscht oder verändert wurde. Den Dateitext oben bekommt nur eine noch
   vorhandene, unlesbare alte `host_keys.json` vor dem Umzug.

@@ -92,12 +92,25 @@ pub enum SshError {
     },
     HostKeyRejected,
     ChannelError(String),
+    /// Issue #1846: the server gave a definitive "no" to the `sftp`
+    /// subsystem — it refused the request, or accepted it and ended the
+    /// channel before the SFTP version reply. Unlike a timeout or a lost
+    /// connection, asking again will not help. Same code and text as
+    /// [`SshError::ChannelError`]; own variant so the app layer can tell
+    /// without reading the text.
+    SftpUnavailable(String),
     /// Issue #1665: the server refused the shell request (e.g. a
     /// `ForceCommand`/restricted account that allows no interactive shell).
     /// Issue #1666: also a refused PTY request (`PermitTTY no`).
     ShellUnavailable(String),
     /// Issue #1665: the server refused the exec request.
     ExecUnavailable(String),
+    /// Issue #2010: the server refused to open the channel for an exec
+    /// request (e.g. its session limit), so no command ran. Same code and
+    /// text as [`SshError::ChannelError`], so every caller reports it as
+    /// before; own variant so the elevated recursive command can tell
+    /// "nothing ran" without reading the text.
+    ExecChannelRefused(String),
     Timeout,
     JumpHostCycle,
     CredentialResolutionFailed(String),
@@ -217,7 +230,11 @@ impl fmt::Display for SshError {
                 methods.join(" or ")
             ),
             SshError::HostKeyRejected => write!(f, "Host-Key abgelehnt"),
-            SshError::ChannelError(msg) => write!(f, "Channel-Fehler: {msg}"),
+            SshError::ChannelError(msg)
+            | SshError::SftpUnavailable(msg)
+            | SshError::ExecChannelRefused(msg) => {
+                write!(f, "Channel-Fehler: {msg}")
+            }
             SshError::ShellUnavailable(msg) => write!(f, "Shell nicht verfügbar: {msg}"),
             SshError::ExecUnavailable(msg) => {
                 write!(f, "Befehlsausführung nicht verfügbar: {msg}")
@@ -338,7 +355,9 @@ impl SshError {
                 "SSH_AUTH_FAILED"
             }
             SshError::HostKeyRejected => "SSH_HOST_KEY_REJECTED",
-            SshError::ChannelError(_) => "SSH_CHANNEL_ERROR",
+            SshError::ChannelError(_)
+            | SshError::SftpUnavailable(_)
+            | SshError::ExecChannelRefused(_) => "SSH_CHANNEL_ERROR",
             SshError::ShellUnavailable(_) => "SSH_SHELL_UNAVAILABLE",
             SshError::ExecUnavailable(_) => "SSH_EXEC_UNAVAILABLE",
             SshError::Timeout => "SSH_TIMEOUT",

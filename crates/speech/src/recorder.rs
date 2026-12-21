@@ -73,7 +73,9 @@ fn engine_from(
     transcriber: &Arc<dyn Transcriber>,
     model: &Path,
 ) -> Result<Arc<Engine>, TranscribeError> {
-    let mut g = slot.lock().map_err(|_| TranscribeError)?;
+    // The slot only ever holds `None` or a complete `Arc<Engine>`, so a value
+    // recovered from a poisoned lock is consistent.
+    let mut g = lock_tolerating_poison(slot);
     if let Some(e) = &*g {
         return Ok(Arc::clone(e));
     }
