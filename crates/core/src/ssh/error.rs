@@ -383,7 +383,7 @@ impl SshError {
             // verschlüsselten Datenbank, der Schlüsselbund trägt nur K.
             // Es gibt daher kein `KEYCHAIN_UNAVAILABLE` für diesen Fehler,
             // weil der Zustand des Schlüsselbunds für ihn ohne Bedeutung ist;
-            // `app-logic` deutet ihn nicht um (Spec 0098, A2). `core` vergibt
+            // `app-logic` deutet ihn nicht um (Spec 0101, A9.1). `core` vergibt
             // den Code endgültig, keine Schicht darüber verändert ihn.
             SshError::CredentialStoreFailed { .. } => SECRET_STORE_FAILED,
             SshError::KeyFileNotFound { .. } => "KEY_FILE_NOT_FOUND_ON_DEVICE",

@@ -30,14 +30,15 @@ pub(super) fn quoted_sftp_server_invocation(command: &str) -> bool {
 }
 
 /// Broad variant: also counts a bare `sftp-server` word anywhere in a
-/// command that also contains a re-shell word. `depth` is the nesting level of code strings already entered;
-/// beyond 3 the result is [`WordCheck::TooDeep`].
+/// command that also contains a re-shell word. `depth` is the nesting level
+/// of code strings already entered; beyond 3 the result is [`WordCheck::TooDeep`].
 pub(super) fn sftp_server_word_check(command: &str, depth: usize) -> WordCheck {
     sftp_server_word_check_mode(command, depth, false)
 }
 
 /// `strict`: only a hit the red pattern would also count (command position,
-/// or nested code of a re-shell), not the broad "anywhere in a command that also contains a re-shell word" hit.
+/// or nested code of a re-shell), not the broad "anywhere in a command that
+/// also contains a re-shell word" hit.
 fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> WordCheck {
     if depth > 3 {
         return WordCheck::TooDeep;

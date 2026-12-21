@@ -145,7 +145,8 @@ pub trait SshTransport: Send + Sync {
     fn command_shell(&self) -> Option<super::CommandShell> {
         None
     }
-    /// The shell this transport runs commands with: [`Self::command_shell`], else the result of the fixed
+    /// The shell this transport runs commands with: [`Self::command_shell`],
+    /// else the result of the fixed
     /// [`SHELL_PROBE`](super::SHELL_PROBE), which does not pass the filter, and
     /// when that printed an empty name, [`FISH_PROBE`](super::FISH_PROBE) (fish
     /// has no `$0`). A failed probe counts as a shell the filter does not
@@ -309,8 +310,8 @@ pub enum TransferEnd {
 /// (das als `Arc<Mutex<..>>` zwischen Kommando-Ausführung und Terminal-Aktor
 /// geteilt wird).
 ///
-/// **Keine Default-Rümpfe in diesem Trait** (Spec 0085, A1.1): Der erhöhte Dateibrowser-Kanal wird über einen Wrapper benutzt,
-/// der vor **jeder einzelnen** Operation prüft, ob der erhöhte Modus noch gilt
+/// **Keine Default-Rümpfe in diesem Trait** (Spec 0085, A1.1): Der erhöhte Dateibrowser-Kanal wird über einen
+/// Wrapper benutzt, der vor **jeder einzelnen** Operation prüft, ob der erhöhte Modus noch gilt
 /// (`app_shell::commands::elevation::BrowserSftp`). Dass jede Operation dort
 /// einzeln auftaucht und einzeln geprüft wird, erzwingt der Compiler — aber
 /// nur, solange jede Methode hier **ohne** Rumpf deklariert ist. Eine Methode
