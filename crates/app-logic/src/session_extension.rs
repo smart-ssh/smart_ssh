@@ -543,7 +543,7 @@ pub async fn rebuild_redactors_for_sessions(
         };
         // With the row gone, the stored value (if any) and the session's
         // current password may differ, and one may contain the other: both
-        // go into the literal set (longest first), so the longer one is
+        // go into the literal set (which masks the longest first), so the longer one is
         // masked whole instead of being split by the shorter one's match.
         if keep_session_sudo {
             secrets.extend(sudo.clone());
