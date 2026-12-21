@@ -109,6 +109,37 @@ impl SwappableRedactor {
         known.sort_by_key(|k| std::cmp::Reverse(k.len()));
     }
 
+    /// The literal secrets that are part of (or equal to) one of `values`.
+    pub fn literals_within(&self, values: &[secrecy::SecretString]) -> Vec<secrecy::SecretString> {
+        use secrecy::ExposeSecret;
+        let known = read_tolerating_poison(&self.literal_secrets);
+        known
+            .iter()
+            .filter(|k| {
+                values.iter().any(|v| {
+                    v.expose_secret()
+                        .as_bytes()
+                        .windows(k.len())
+                        .any(|w| w == k.as_slice())
+                })
+            })
+            .filter_map(|k| String::from_utf8(k.clone()).ok())
+            .map(secrecy::SecretString::from)
+            .collect()
+    }
+
+    /// Removes `secrets` from the literal set (the caller covers them by the
+    /// pattern redactor first).
+    pub fn remove_secret_values(&self, secrets: &[secrecy::SecretString]) {
+        use secrecy::ExposeSecret;
+        let mut known = write_tolerating_poison(&self.literal_secrets);
+        known.retain(|k| {
+            !secrets
+                .iter()
+                .any(|s| s.expose_secret().as_bytes() == k.as_slice())
+        });
+    }
+
     /// Replaces every literal secret in `bytes` with the redaction placeholder.
     fn mask_literals(&self, bytes: &[u8]) -> Vec<u8> {
         let known = read_tolerating_poison(&self.literal_secrets);

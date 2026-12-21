@@ -383,3 +383,77 @@ fn test_oversized_literal_is_flagged_masked_bytewise_and_not_logged() {
     let masked = swappable.redact_text(&format!("a {value} b"));
     assert!(!masked.contains("oversized-marker"), "not masked bytewise");
 }
+
+/// Issue #2105: a shorter value already in the literal set must not cut a
+/// stored sudo value (plain or across control sequences) in pieces, and the
+/// literal stays masked on its own.
+#[tokio::test]
+async fn test_rebuild_with_missing_server_row_preseeded_literal_does_not_split_sudo() {
+    let store = InMemoryProfileStore::new();
+    let manager = SessionManager::new();
+    let id = Uuid::new_v4();
+    let mut dummy = dummy_session(ServerId::new());
+    dummy.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw2105".to_string())));
+    let server_id = dummy.server_id;
+    let credentials = Arc::new(InMemoryCredentialStore::new().with_secret(
+        &crate::server_credentials::sudo_password_credential_ref(server_id),
+        "lead gh pw2105 ef tail",
+    ));
+    manager.insert(id, Arc::new(dummy));
+    let session = manager.get(id).unwrap();
+    session
+        .redactor
+        .add_secret_values(&[secrecy::SecretString::from("pw2105".to_string())]);
+
+    rebuild_redactors_for_sessions(&manager, &store, credentials, None, server_id).await;
+    for text in [
+        "a=lead gh pw2105 ef tail",
+        "a=lead gh pw2105\x1b[0m ef tail",
+    ] {
+        let out = session.redactor.redact_text(text);
+        assert!(!out.contains("lead gh"), "{out}");
+        assert!(!out.contains("ef tail"), "{out}");
+        assert!(!out.contains("pw2105"), "{out}");
+    }
+    let alone = session.redactor.redact_text("b=pw2105");
+    assert!(!alone.contains("pw2105"), "{alone}");
+}
+
+/// Issue #2105: an unrelated value that cannot be compiled (oversized
+/// extension secret) falls back to the byte set alone; the sudo values stay
+/// on the pattern path and are not split.
+#[tokio::test]
+async fn test_rebuild_with_missing_server_row_oversized_secret_does_not_split_sudo() {
+    struct BigExt(String);
+    impl SessionExtension for BigExt {
+        fn known_secrets(&self, _scope: &ServerScope) -> Vec<SecretString> {
+            vec![SecretString::from(self.0.clone())]
+        }
+    }
+    let big = format!("{}-oversized-marker", "x".repeat(1_100_000));
+    let ext = BigExt(big.clone());
+    let store = InMemoryProfileStore::new();
+    let manager = SessionManager::new();
+    let id = Uuid::new_v4();
+    let mut dummy = dummy_session(ServerId::new());
+    dummy.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw2105".to_string())));
+    let server_id = dummy.server_id;
+    let credentials = Arc::new(InMemoryCredentialStore::new().with_secret(
+        &crate::server_credentials::sudo_password_credential_ref(server_id),
+        "lead gh pw2105 ef tail",
+    ));
+    manager.insert(id, Arc::new(dummy));
+    let session = manager.get(id).unwrap();
+    session
+        .redactor
+        .add_secret_values(&[secrecy::SecretString::from("pw2105".to_string())]);
+
+    rebuild_redactors_for_sessions(&manager, &store, credentials, Some(&ext), server_id).await;
+    assert!(session.safety.redaction_incomplete.load(SeqCst));
+    let out = session
+        .redactor
+        .redact_text(&format!("a=lead gh pw2105\x1b[0m ef tail b={big}"));
+    assert!(!out.contains("lead gh"), "{out}");
+    assert!(!out.contains("ef tail"), "{out}");
+    assert!(!out.contains("oversized-marker"), "{out}");
+}
