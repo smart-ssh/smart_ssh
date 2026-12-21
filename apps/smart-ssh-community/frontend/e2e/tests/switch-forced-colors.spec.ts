@@ -24,7 +24,9 @@ const look = (sw: Locator) =>
 async function openSwitch(app: AppDriver) {
   await app.launch(populated());
   const dialog = await openSettings(app.page, "Sessions & Data");
-  return dialog.locator("input.switch");
+  // Other switches live in this category too; the retention one sits in the
+  // fieldset named "Keep chat history for" (its own label changes on toggle).
+  return dialog.getByRole("group", { name: "Keep chat history for" }).locator("input.switch");
 }
 
 test("forced colors: on and off differ in knob and track, knob contrasts with track", async ({ app }) => {

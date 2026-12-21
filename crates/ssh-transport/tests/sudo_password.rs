@@ -319,6 +319,32 @@ async fn test_refused_shell_request_is_shell_unavailable() {
     assert_eq!(err.code(), "SSH_SHELL_UNAVAILABLE", "{err:?}");
 }
 
+/// A refused PTY request fails `open_shell` with `SSH_SHELL_UNAVAILABLE` and
+/// closes the channel (seen by the server), instead of leaving it open.
+#[tokio::test]
+async fn test_refused_pty_request_closes_channel() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.open_shell(ssh_manager_core::ssh::PtySize {
+            cols: fixtures::test_server::REFUSE_PTY_COLS as u16,
+            rows: 24,
+        }),
+    )
+    .await
+    .expect("a refused PTY must not hang");
+    let err = res.err().expect("refused PTY must fail");
+    assert_eq!(err.code(), "SSH_SHELL_UNAVAILABLE", "{err:?}");
+    assert!(
+        server
+            .refused_pty_channel
+            .closed_within(std::time::Duration::from_secs(5))
+            .await,
+        "the channel of the refused PTY request must be closed"
+    );
+}
+
 /// Issue #1767: a server that never answers the exec, shell or SFTP
 /// subsystem request makes the call fail with a timeout instead of hanging.
 /// Time is paused after the connection stands, so the limit passes at once.
@@ -355,4 +381,69 @@ async fn test_unanswered_requests_time_out_instead_of_hanging() {
         .err()
         .expect("an unanswered sftp must fail");
     assert_eq!(err.code(), "SSH_TIMEOUT", "{err:?}");
+}
+
+/// Issue #1843: output, exit status and `Eof` that the server sends before
+/// it answers the exec request reach the exec drain, in order.
+#[tokio::test]
+async fn test_exec_output_before_the_reply_is_delivered() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let outcome = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.execute("early-exec"),
+    )
+    .await
+    .expect("the early output must not hang the exec")
+    .expect("an exec with early output succeeds");
+    assert_eq!(outcome.stdout, b"early\n");
+    assert_eq!(outcome.exit_code, Some(7));
+}
+
+/// Issue #1843: output and `Eof` that the server sends before it answers
+/// the shell request are delivered by `read`, in order, then the end.
+#[tokio::test]
+async fn test_shell_output_and_eof_before_the_reply_are_delivered() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let mut shell = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.open_shell(ssh_manager_core::ssh::PtySize {
+            cols: fixtures::test_server::EARLY_SHELL_COLS as u16,
+            rows: 24,
+        }),
+    )
+    .await
+    .expect("early output must not hang the shell")
+    .expect("a shell with early output opens");
+    async fn read(shell: &mut Box<dyn ssh_manager_core::ssh::InteractiveShell>) -> Vec<u8> {
+        tokio::time::timeout(std::time::Duration::from_secs(5), shell.read())
+            .await
+            .expect("the early output is replayed, not awaited")
+            .unwrap()
+    }
+    assert_eq!(read(&mut shell).await, b"one");
+    assert_eq!(read(&mut shell).await, b"two");
+    assert!(read(&mut shell).await.is_empty());
+}
+
+/// Issue #1843: the PTY request and the shell request share one early-output
+/// cap: each request alone stays below it, together they overflow.
+#[tokio::test]
+async fn test_early_output_over_pty_and_shell_requests_shares_one_cap() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        transport.open_shell(ssh_manager_core::ssh::PtySize {
+            cols: fixtures::test_server::CAP_SHELL_COLS as u16,
+            rows: 24,
+        }),
+    )
+    .await
+    .expect("an overflowing shell must not hang");
+    let err = res
+        .err()
+        .expect("output over the shared cap fails the open");
+    assert_eq!(err.code(), "SSH_CHANNEL_ERROR", "{err:?}");
 }

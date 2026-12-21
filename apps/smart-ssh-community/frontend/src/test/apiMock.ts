@@ -26,7 +26,7 @@ export type ApiModule = typeof import("../api/api");
 function defaultImplementations(): Partial<Record<keyof ApiModule, unknown>> {
   return {
     sessionCapabilities: vi.fn(() =>
-      Promise.resolve({ shell: "unknown", exec: true, sftp: true, sftpViaExec: false }),
+      Promise.resolve({ shell: "unknown", exec: true, sftp: true, sftpViaExec: false, fileTransferOnly: false }),
     ),
     getChatHistory: vi.fn(() => Promise.resolve([])),
     listServers: vi.fn(() => Promise.resolve([])),

@@ -31,6 +31,9 @@ export interface PlatformCapabilities {
   downloadWithoutPicker: boolean;
   /** Keeping the path of a key file instead of importing the key. */
   keyFilePath: boolean;
+  /** Asking the OS for attention (Dock bounce, taskbar flash, urgency hint)
+   * when a request waits for the user (issue #1709). */
+  windowAttention: boolean;
 }
 
 export function platformCapabilities(platform: Platform): PlatformCapabilities {
@@ -45,6 +48,7 @@ export function platformCapabilities(platform: Platform): PlatformCapabilities {
     externalEditor: !android,
     downloadWithoutPicker: !android,
     keyFilePath: !android,
+    windowAttention: !android,
   };
 }
 

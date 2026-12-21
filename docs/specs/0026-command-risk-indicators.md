@@ -77,7 +77,44 @@ werden.
 
 **Beispiele Server-Risiko.** Rot: `rm -rf *`, `dd if=* of=/dev/*`, `mkfs*`,
 Fork-Bomb, `shutdown*`/`reboot*`/`poweroff*`, `iptables -F*`,
-`chmod -R 777 /*`. Gelb: `rm *` (ohne `-rf`), `systemctl stop/restart *`,
+`chmod -R 777 /*`; ebenso `shred`, `wipefs`, `truncate -s`/`--size`,
+`find … -delete`, `blkdiscard`, `sgdisk --zap`/`--zap-all`/`-Z`, `mke2fs`,
+`mkswap`, `lvremove`/`vgremove`/`pvremove`, `zpool destroy`, `zfs destroy`,
+`dd` mit `of=/dev/…` in beliebiger Argument-Reihenfolge (jeder `of=`-Pfad mit
+einer `dev/`-Komponente, auch `of=//dev/…`, `of=/./dev/…`, `of=/../dev/…`;
+Anführungszeichen um das ganze Wort `"of=/dev/…"` oder um den ganzen Wert
+`of="/dev/…"` sind erlaubt, auch Anführungszeichen und Backslashes innerhalb des Worts; ein relativer `of=`-Pfad zählt, wenn ein einfaches `cd`/`pushd` des
+Kommandos in ein Verzeichnis mit einer `dev`-Komponente führt
+(`cd /dev && dd if=x of=sdb`), auch hinter `builtin`, einer Variablenzuweisung oder in `-c`-Code, der im Verzeichnis ausgeführt wird; `cd ~/dev/projekt` ist ein bewusster Fehlalarm) und die SQL-Anweisungen
+`drop database`/`drop schema`/`drop table`/`truncate table` an jeder Stelle eines
+Kommandos, auch mit unbekanntem SQL-Client, mit Backslash vor den Leerzeichen
+(`drop\ table t`) und auch, wenn SQL-Kommentare
+(`/* … */`, `-- …`, `# …` bis Zeilenende) die Leerzeichen ersetzen. Für diese
+Muster werden Anführungszeichen und Backslashes zusätzlich entfernt, bevor sie
+angewendet werden (`fi"nd" . -delete`, `zfs 'destroy' -r x`); eine Weiterleitung
+direkt hinter dem Kommando, der Option oder dem Unterkommando
+(`find . -delete>/dev/null`, `find . -delete&>/dev/null`) ändert die Bewertung nicht.
+Ausgenommen ist nur ein Kommando, das vollständig aus Such- oder Lesewerkzeugen
+besteht: Das Kommando wird grob an `;`, `&`, `|` und Zeilenumbruch zerlegt
+(auch innerhalb von Anführungszeichen), und jedes nichtleere Stück muss mit
+`grep`, `rg`, `ag`, `less`, `more`, `cat`, `head`, `tail`, `sed -n`, `awk` oder
+einem ähnlichen Lesewerkzeug beginnen: `grep -i "drop table" migrations.sql`
+bleibt unbewertet. Rot sind `grep x f | psql -c "drop table t"`,
+`echo "drop table t" | psql`, `cat <<< "drop table t" | psql` und jedes
+Kommando mit Prozess-Substitution (`> >(psql)`, `<(…)`, `=(…)`): Sie hebt die
+Ausnahme immer auf, auch ohne Client. Geprüft wird nur, ob die Zeichenfolge `>(`,
+`<(` oder `=(` irgendwo im Text vorkommt; Fehlalarme sind daher
+`grep 'drop table' <(zcat f)` und jedes Lesekommando, in dessen Argument (etwa
+einem awk-Programm) so eine Folge steht. Bewusste Fehlalarme (Bestätigung wird verlangt):
+`grep -i 'drop table' a.sql; ls`, `grep -E 'drop table|truncate table' x.sql`,
+`grep 'drop table' f | wc -l`, `grep … 2>&1`. Nicht erkannt werden Anweisungen,
+die erst zur Laufzeit entstehen (`sed`-Befehl `e`, `LESSOPEN`,
+Schreiben in eine Datei und danach `psql -f`); `awk` mit
+`system("…")` oder `print | "psql"`, wenn die Anweisung im Argument steht, ist
+dagegen rot; startet ein Lesewerkzeug einen Client, der die Anweisung nur über die
+Standardeingabe erbt, wird sie nicht erkannt. Kommandos, die eine solche
+Anweisung nur erwähnen (`git commit -m "drop table x"`), fragen ebenfalls nach
+Bestätigung. Gelb: `rm *` (ohne `-rf`), `systemctl stop/restart *`,
 `apt/yum remove *`, `git reset --hard*`, `kill *` (ohne PID 1).
 
 **Beispiele Daten-Risiko.** Rot: `cat`/`less`/`head`/`tail` auf jeden privaten SSH-Schlüssel
@@ -85,7 +122,8 @@ Fork-Bomb, `shutdown*`/`reboot*`/`poweroff*`, `iptables -F*`,
 nur exakt `.pub` ist ausgenommen und hat kein Daten-Risiko — gleiche Regel
 wie die Secret-Pfad-Prüfung aus Spec 0068; auch ein Platzhalter, der so einen Namen treffen kann, etwa
 `id_*`, `backup_id_*`, `*backup_id_*`, `*_id_*` — dafür muss `id_` oder ein Schlüsseltyp wörtlich im
-Muster stehen, `*`, `i*` oder `*id*` bleiben ohne Daten-Risiko), `*.pem`, `*.key`, `*.env`, `*credentials*`, `*shadow*`, `*.aws/credentials*`;
+Muster stehen, `*`, `i*` oder `*id*` bleiben ohne Daten-Risiko), `*.pem`, `*.key`, `*.env`, `*credentials*`, `*shadow*`, `*.aws/credentials*`, `*.tfstate*`, `*.kdbx`, `*.s3cfg`,
+`application_default_credentials.json`, `~/.azure/`;
 `env`/`printenv`; `mysqldump`/`pg_dump` ohne Ziel-Redaction; SQL mit
 `SELECT * FROM *user*`/`*password*`. Gelb: `find` mit `-name *.key`-artigen
 Mustern, `ls` in `~/.ssh` oder `/etc`, `grep` nach `password`/`secret`/`token`

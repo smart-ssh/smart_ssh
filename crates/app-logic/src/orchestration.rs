@@ -63,6 +63,12 @@
 //! `#[cfg(test)] mod …`-Deklaration, nie als datei-weites `#![allow]` oben
 //! in einer Datei — das schaltete den Schutz stillschweigend auch für den
 //! Produktivcode derselben Datei ab (spec-reviewer-Fund, Runde 1).
+//!
+//! Für `test_support`, das auch unter dem Feature `test-support` kompiliert
+//! wird (Issue #2248), steht die Deklaration unter
+//! `#[cfg(any(test, feature = "test-support"))]`; das `#[expect(…)]` für die
+//! Lints und das `#[cfg_attr(not(test), expect(dead_code, …))]` für die vom
+//! `turn_harness` ungenutzten Doubles hängen ebenfalls an ihr.
 
 // `unwrap_used` is denied workspace-wide; only `expect_used` is stricter here.
 #![deny(clippy::expect_used)]
@@ -85,9 +91,27 @@ mod remote_files;
 mod tests_exec_guard;
 mod web_activity;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
-#[cfg(test)]
-#[expect(clippy::expect_used, reason = "test code")]
+// Issue #2248: also behind `test-support`, so `turn_harness` can build on the
+// same doubles as the unit tests.
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only part of the doubles is used by `turn_harness`"
+    )
+)]
+#[expect(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code"
+)]
 pub(crate) mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+mod turn_harness;
+#[cfg(any(test, feature = "test-support"))]
+pub use turn_harness::{run_chat_turn_with, ChatTurnOutcome, ChatTurnSetup, ConfirmationChoice};
 
 pub use approval::{ApprovedCommand, ApprovedFileWrite};
 pub use attachments::{
@@ -107,6 +131,8 @@ pub(crate) use chat_turn::{
 
 // `app-shell::mcp_backend` ruft dies direkt auf.
 pub(crate) use action_exec::state_independent_escalation_code;
+#[cfg(any(test, feature = "test-support"))]
+pub use action_exec::{decide_proposed_command, ProposedCommandDecision};
 pub use action_exec::{handle_mcp_action_proposed, ApprovalObserver, NoApprovalObserver};
 pub(crate) use outgoing::outgoing_scope;
 
