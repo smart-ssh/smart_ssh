@@ -649,9 +649,12 @@ elevated channel (never enables it, never uses the sudo password) and leaves the
 same audit line as the file browser. The AI itself has no remove action; to
 delete a backup it proposes a normal command, which passes the filter engine,
 the hard blacklist and the confirmation. The list of the chat's backups in the
-AI context holds paths the app created itself, fenced as untrusted content
-(`file_backups`); stored paths pass the session's redactor unchanged or are not
-stored. The entries are in the chat tables, not in the encrypted backup export.
+AI context holds paths derived from the AI's file choice and the server,
+fenced as untrusted content (`file_backups`); a non-empty list sets the
+untrusted-content flag like notes (Spec 0039 §5), and entries the session's
+redactor would change are left out. A session only records, lists and removes
+entries of a chat of its own server, and a removal reports "already gone" only
+on the server's typed "no such file". The entries are in the chat tables, not in the encrypted backup export.
 
 The following cases require confirmation **even when an allow rule
 matches**. Escalation only goes one way: these checks can turn `AutoExec`
