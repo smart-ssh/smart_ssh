@@ -185,3 +185,4 @@
 | 0179 | Shell tokenizer: decisions where the issue is narrowed | Accepted | [0179-shell-tokenizer-decisions.md](0179-shell-tokenizer-decisions.md) |
 | 0180 | Redactor: secret key names, multi-word values and block scalars | Accepted | [0180-redactor-key-names-and-multi-word-values.md](0180-redactor-key-names-and-multi-word-values.md) |
 | 0181 | Diff preview: refine to characters only inside short words | Accepted | [0181-diff-preview-refine-only-short-words.md](0181-diff-preview-refine-only-short-words.md) |
+| 0182 | Tool selection of the elevated recursive command | Accepted | [0182-elevated-recursive-command-tool-selection.md](0182-elevated-recursive-command-tool-selection.md) |

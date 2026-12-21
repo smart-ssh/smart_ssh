@@ -2,7 +2,7 @@
 
 Status: umgesetzt
 Zweck: Welche Aktionen der Dateibrowser dem Nutzer anbietet, wie er sie bestätigt und welche Schutzmechanismen für manuelle, server-verändernde Aktionen gelten, darunter der Ablauf „Lokal öffnen, bearbeiten, Upload anbieten“.
-Bezüge: Spec 0020 (Dateibrowser, Freigabe lokaler Pfade), Spec 0053 (Layout), Spec 0058 (Meldungen), Spec 0067 (erhöhter Modus, Erfolgsmeldungen), Spec 0086 (Größengrenzen), ADR 0144 (Ordner-Upload).
+Bezüge: Spec 0020 (Dateibrowser, Freigabe lokaler Pfade), Spec 0053 (Layout), Spec 0058 (Meldungen), Spec 0067 (erhöhter Modus, Erfolgsmeldungen), Spec 0086 (Größengrenzen), ADR 0144 (Ordner-Upload), ADR 0182 (Werkzeugwahl des erhöhten rekursiven Befehls).
 
 ## Sicherheitsmodell
 
@@ -181,9 +181,10 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   `chmod -R -- <Modus> .` bzw. `chown -R -P -h -- <Besitzer> .` im
   betretenen Wurzelordner, unter `/bin/sh -c`, Pfad passend gequotet) – aber nur mit Werkzeugen, die
   den Baum über offene Ordner durchgehen und keinem Link folgen. Der Befehl
-  prüft das selbst, bevor er etwas ändert: `rm` und `chown` müssen GNU
-  coreutils oder BSD/macOS sein, `chmod` nur GNU coreutils (BSD/macOS-`chmod`
-  folgt einem Link als letzter Pfadteil). BusyBox und alles Unbekannte gehen
+  prüft das selbst, bevor er etwas ändert: `rm` muss GNU
+  coreutils oder BSD/macOS sein, `chmod` und `chown` nur GNU coreutils
+  (BSD/macOS-`chmod` folgt einem Link als letzter Pfadteil, BSD/macOS-`chown`
+  liest eine Zahl zuerst als Namen). BusyBox und alles Unbekannte gehen
   den Baum über Pfade durch und folgen einem während des Laufs ersetzten
   Ordner; dort läuft stets der geprüfte Einzelschritt-Weg, ebenso bei einem
   Pfad mit dem Ersatzzeichen U+FFFD (ein nicht-UTF-8-Name, der sich nicht
@@ -212,7 +213,7 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   Meldung „teilweise ausgeführt“ (Fehlercode `SSH_SFTP_TREE_CHANGED`: Ordner prüfen,
   Aktion erneut ausführen); es folgen keine Einzelschritte. Ein Stopp oder der
   Entzug des erhöhten Modus bleibt ein Stopp, keine Fehlermeldung.
-  Das **Restfenster** je Werkzeugfamilie: `rm` und `chown` (GNU, BSD/macOS)
+  Das **Restfenster** je Werkzeugfamilie: `rm` (GNU, BSD/macOS) und `chown` (GNU)
   folgen keinem Link unterhalb der Wurzel; wird die Wurzel von `rm` zwischen
   Prüfung und Start ersetzt, entfernt es den Link selbst, nicht dessen Ziel;
   die Wurzel von chmod/chown ist nach dem Betreten kein Operand mehr (offen
@@ -224,7 +225,14 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   ersetzt wird, wird verfolgt (Fenster: der Schritt eines Eintrags). Alle übrigen Fälle haben
   das Fenster der Einzelschritte (eine Anfrage zwischen Prüfung und
   Änderung). Werkzeugprüfung, Wurzelprüfung und Werkzeug laufen in einer
-  Shell unter demselben sudo und sehen so denselben `PATH`. Das gespeicherte
+  Shell unter demselben sudo; die Shell setzt ihren `PATH` selbst auf
+  `/usr/sbin:/usr/bin:/sbin:/bin`, sodass weder der Suchpfad des Aufrufers noch
+  der von sudo bestimmt, welches Programm läuft. BSD/macOS gilt nur, wenn
+  `uname` ein BSD nennt **und** das aufgelöste Werkzeug in einem dieser
+  Systemordner liegt; sonst nimmt der Befehl die Einzelschritte. Der Besitzer
+  geht als Zahl an das Werkzeug (GNU mit `+`, damit sie nie als Name gelesen
+  wird). BSD/macOS liest eine Zahl zuerst als Namen: dort nimmt jedes chown
+  mit Besitzer oder Gruppe immer die Einzelschritte. Das gespeicherte
   Sudo-Passwort geht nur an die eigene Passwortabfrage von sudo (Spec 0018,
   Abschnitte 5 und 8; auch dieser Befehl gehört zu den Aufrufern des
   gespeicherten Passworts). Das Löschen einer einzelnen Datei läuft im

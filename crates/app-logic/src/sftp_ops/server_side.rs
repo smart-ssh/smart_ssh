@@ -2,12 +2,12 @@
 //! owner changes run on the server as one sudo command (`rm -rf`,
 //! `chmod -R`, `chown -R`), but only with tools that are known to walk the
 //! tree by open folder handles: GNU coreutils (`rm`, `chown`, `chmod`) and
-//! BSD/macOS (`rm`, `chown`). BusyBox and every unknown tool walk by path;
+//! BSD/macOS (`rm` only). BusyBox and every unknown tool walk by path;
 //! there the command exits with [`EXIT_TOOLS_NOT_SAFE`] before touching
 //! anything and the caller continues with the checked per-step path.
 //!
 //! What stays open, per tool family (Spec 0054, THREAT-MODEL.md §6):
-//! - `rm`, `chown` (GNU, BSD/macOS): a folder below the root replaced by a
+//! - `rm` (GNU, BSD/macOS) and `chown` (GNU): a folder below the root replaced by a
 //!   link while the command runs is not followed. The root of `rm` is looked
 //!   at before the command starts; replaced between that check and the
 //!   command's first step, `rm` removes the link itself. `chown` runs on the
@@ -26,7 +26,11 @@
 //! recognised by its physical path (see [`ServerSideOp::root_check`]).
 //!
 //! The probes, the root check and the tool run in one `/bin/sh` under the same
-//! sudo, so they see the `PATH` the tool gets.
+//! sudo with a fixed `PATH` (`/usr/sbin:/usr/bin:/sbin:/bin`), so the search
+//! path of the caller or of sudo never picks the binary. A BSD/macOS `rm` must
+//! also resolve into those base directories. A numeric owner is passed as
+//! `+N` (GNU only); chown on BSD/macOS takes the checked steps, so a number
+//! is never read as a user name.
 //!
 //! The command goes through the login shell of the account like every exec
 //! command; it is built for `/bin/sh -c` with [`shell_single_quote`], which
@@ -63,20 +67,44 @@ pub enum ServerSideOp {
 
 impl ServerSideOp {
     /// Shell test: the tool is one that never follows a link below the root.
-    /// `rm` and `chown -h`: GNU coreutils or BSD/macOS; `chmod`: GNU only
-    /// (BSD/macOS `chmod` follows a link in the last component).
-    fn tool_probe(self) -> String {
-        let tool = match self {
-            ServerSideOp::Delete => "rm",
-            ServerSideOp::Chown { .. } => "chown",
-            ServerSideOp::Chmod { .. } => "chmod",
+    /// `rm -rf`: GNU coreutils or BSD/macOS; `chmod` and `chown`: GNU only
+    /// (BSD/macOS `chmod` follows a link in the last component, and BSD/macOS
+    /// `chown` reads a number as a name first, which no shell-side check can
+    /// be bound to). BSD/macOS `rm` is recognised by the tool itself, not by
+    /// the operating system alone: the tool the script resolves must live in
+    /// one of `dirs.base`. Anything else exits with [`EXIT_TOOLS_NOT_SAFE`].
+    fn tool_probe(self, dirs: &ToolDirs<'_>) -> String {
+        let (tool, bsd_ok) = match self {
+            ServerSideOp::Delete => ("rm", true),
+            ServerSideOp::Chown { .. } => ("chown", false),
+            ServerSideOp::Chmod { .. } => ("chmod", false),
         };
-        let gnu = format!(r#"case "$({tool} --version 2>/dev/null)" in *'GNU coreutils'*) ;; *) "#);
-        let bsd = r#"case "$(uname -s 2>/dev/null)" in Darwin|FreeBSD|OpenBSD|NetBSD|DragonFly) ;; *) exit 70;; esac;; esac"#;
-        match self {
-            ServerSideOp::Chmod { .. } => format!("{gnu}exit 70;; esac"),
-            _ => format!("{gnu}{bsd}"),
+        let gnu =
+            format!(r#"case "$({tool} --version 2>/dev/null)" in *'GNU coreutils'*) :;; *) "#);
+        if !bsd_ok {
+            return format!("{gnu}exit 70;; esac");
         }
+        let bases = dirs
+            .base
+            .split(':')
+            .map(|d| format!("{d}/*"))
+            .collect::<Vec<_>>()
+            .join("|");
+        format!(
+            r#"{gnu}case "$(uname -s 2>/dev/null)" in Darwin|FreeBSD|OpenBSD|NetBSD|DragonFly) case "$(command -v {tool} 2>/dev/null)" in {bases}) :;; *) exit 70;; esac;; *) exit 70;; esac;; esac"#
+        )
+    }
+
+    /// For chown: sets the owner operand `o`. GNU chown reads `+N` as an id,
+    /// never as a name; the probe lets only GNU chown through.
+    fn owner_step(self) -> Option<String> {
+        let ServerSideOp::Chown { uid, gid } = self else {
+            return None;
+        };
+        Some(format!(
+            "o={}",
+            shell_single_quote(&owner_operand(uid, gid))
+        ))
     }
 
     /// Shell test of the root `"$p"` and, for chmod/chown, the entry into
@@ -111,6 +139,32 @@ impl ServerSideOp {
     }
 }
 
+/// The directories the script's tools come from. `search` is the `PATH` the
+/// script sets for itself, so the caller's or sudo's search path never decides
+/// which binary runs; `base` are the base system directories a BSD/macOS tool
+/// must live in (a tool resolved elsewhere is not the system's).
+struct ToolDirs<'a> {
+    search: &'a str,
+    base: &'a str,
+}
+
+/// The fixed search path of the script and the base system directories.
+const SYSTEM_DIRS: ToolDirs<'static> = ToolDirs {
+    search: "/usr/sbin:/usr/bin:/sbin:/bin",
+    base: "/usr/sbin:/usr/bin:/sbin:/bin",
+};
+
+/// `+uid[:+gid]`: GNU `chown` reads `+N` as an id, never as a name; empty for
+/// no owner at all.
+fn owner_operand(uid: Option<u32>, gid: Option<u32>) -> String {
+    match (uid, gid) {
+        (Some(u), Some(g)) => format!("+{u}:+{g}"),
+        (Some(u), None) => format!("+{u}"),
+        (None, Some(g)) => format!(":+{g}"),
+        (None, None) => String::new(),
+    }
+}
+
 /// Root check and entry of chmod/chown, see [`ServerSideOp::root_check`].
 const ENTER_ROOT: &str = r#"{ [ -d "$p" ] && [ ! -h "$p" ]; } || exit 71; cd -P -- "$p" 2>/dev/null || exit 71; w=$({ /bin/pwd -P || /usr/bin/pwd -P; } 2>/dev/null; echo x); [ "$w" = "$(printf '%s\nx' "$p")" ] || exit 71"#;
 
@@ -120,7 +174,8 @@ const ENTER_ROOT: &str = r#"{ [ -d "$p" ] && [ ! -h "$p" ]; } || exit 71; cd -P 
 pub struct ServerSideCommand {
     pub command: String,
     pub prompt: Option<String>,
-    /// Printed on stdout as the very first thing the shell under sudo does.
+    /// Printed on stdout as the first output of the shell under sudo, right
+    /// after it fixes its tool `PATH` and before any probe.
     /// A failed command whose stdout lacks it never got that far (sudo
     /// refused: not allowed, `-n` needs a password, wrong stored password):
     /// nothing ran, the caller may continue with the checked steps.
@@ -145,6 +200,16 @@ pub fn server_side_command(
     target_user: &str,
     password: bool,
 ) -> Option<ServerSideCommand> {
+    command_with_tools(op, path, target_user, password, &SYSTEM_DIRS)
+}
+
+fn command_with_tools(
+    op: ServerSideOp,
+    path: &str,
+    target_user: &str,
+    password: bool,
+    dirs: &ToolDirs<'_>,
+) -> Option<ServerSideCommand> {
     if !is_valid_target_user(target_user) || path.chars().any(|c| c.is_control() || c == '\u{FFFD}')
     {
         return None;
@@ -159,26 +224,31 @@ pub fn server_side_command(
         ServerSideOp::Delete => "rm -rf --".to_string(),
         ServerSideOp::Chmod { mode } => format!("chmod -R -- {}", symbolic_mode(mode)?),
         // `-P`: no link is followed (also the default); `-h`: a link met
-        // on the way gets the owner itself, never its target.
+        // on the way gets the owner itself, never its target. The owner
+        // operand `$o` is set by `owner_step` (numeric).
         ServerSideOp::Chown { uid, gid } => {
-            let owner = match (uid, gid) {
-                (Some(u), Some(g)) => format!("{u}:{g}"),
-                (Some(u), None) => u.to_string(),
-                (None, Some(g)) => format!(":{g}"),
-                (None, None) => return None,
-            };
-            format!("chown -R -P -h -- {owner}")
+            if uid.is_none() && gid.is_none() {
+                return None;
+            }
+            r#"chown -R -P -h -- "$o""#.to_string()
         }
     };
     // The probes, the root check and the tool run in one shell **under the
-    // same sudo**, so they see the `PATH` the tool itself gets (sudo's
-    // `secure_path` can differ from the login account's).
+    // same sudo** with a fixed `PATH`, so neither the caller's nor sudo's
+    // search path decides which binary runs, and the probes look at the
+    // binaries the tool is started from. The `PATH` assignment comes first:
+    // the marker's `printf` may not be a built-in of the shell and would then
+    // be looked up on sudo's search path.
     let started = new_command_started_marker();
     let inner = format!(
-        "printf '%s\\n' {}; p={}; {}; {}; {tool} {}",
+        "PATH={}; export PATH; printf '%s\\n' {}; p={}; {}; {}{}; {tool} {}",
+        shell_single_quote(dirs.search),
         shell_single_quote(&started),
         shell_single_quote(path),
-        op.tool_probe(),
+        op.tool_probe(dirs),
+        op.owner_step()
+            .map(|s| format!("{s}; "))
+            .unwrap_or_default(),
         op.root_check(),
         op.operand(),
     );
@@ -396,7 +466,10 @@ mod tests {
             chown.command.contains("-u www-data -- /bin/sh -c "),
             "{chown:?}"
         );
-        assert!(chown.command.contains("chown -R -P -h -- 33 "), "{chown:?}");
+        assert!(
+            chown.command.contains(r#"chown -R -P -h -- "$o""#),
+            "{chown:?}"
+        );
         // Spec 0018, section 5: sudo asks once, in `-v`, with its own marker;
         // the operation runs on the cached credentials, never on stdin.
         let prompt = chown.prompt.as_deref().unwrap();
@@ -559,6 +632,21 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
             Self { dir }
         }
 
+        /// The command for `op` with this directory as the script's tool
+        /// directory (the real tools stay reachable behind it), which also
+        /// counts as the base system directory.
+        fn line(&self, op: ServerSideOp, path: &str) -> String {
+            let dir = self.dir.path().display().to_string();
+            let search = format!("{dir}:/usr/bin:/bin");
+            let dirs = ToolDirs {
+                search: &search,
+                base: &dir,
+            };
+            command_with_tools(op, path, "root", false, &dirs)
+                .unwrap()
+                .command
+        }
+
         /// Runs `line` under `shell`; returns the exit code and what the
         /// stand-ins printed (nothing when no tool was reached).
         fn run(
@@ -620,9 +708,7 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
         ] {
             let server = FakeServer::new(version, "Linux");
             for op in ops() {
-                let line = server_side_command(op, path, "root", false)
-                    .unwrap()
-                    .command;
+                let line = server.line(op, path);
                 let (code, ran) = server.run("sh", &line, tree.path());
                 assert_eq!(code, Some(EXIT_TOOLS_NOT_SAFE), "{version:?} {op:?}");
                 assert!(
@@ -633,8 +719,9 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
         }
     }
 
-    /// GNU coreutils use the server path for all three; BSD/macOS for rm and
-    /// chown, but not for chmod (it follows a link in the last component).
+    /// GNU coreutils use the server path for all three; BSD/macOS only for rm
+    /// (chmod follows a link in the last component, chown reads a number as
+    /// a name).
     #[cfg(unix)]
     #[test]
     fn chmod_uses_the_server_path_only_with_gnu_coreutils() {
@@ -645,9 +732,7 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
         let path = tree_path.to_str().unwrap();
         let gnu = FakeServer::new("tool (GNU coreutils) 9.4", "Linux");
         for op in ops() {
-            let line = server_side_command(op, path, "root", false)
-                .unwrap()
-                .command;
+            let line = gnu.line(op, path);
             let (code, ran) = gnu.run("sh", &line, tree.path());
             assert_eq!(code, Some(0), "{op:?}");
             assert_eq!(ran[0], "as root", "{op:?}");
@@ -656,11 +741,9 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
         for uname in ["Darwin", "FreeBSD", "OpenBSD"] {
             let bsd = FakeServer::new("illegal option", uname);
             for op in ops() {
-                let line = server_side_command(op, path, "root", false)
-                    .unwrap()
-                    .command;
+                let line = bsd.line(op, path);
                 let (code, ran) = bsd.run("sh", &line, tree.path());
-                if matches!(op, ServerSideOp::Chmod { .. }) {
+                if !matches!(op, ServerSideOp::Delete) {
                     assert_eq!(code, Some(EXIT_TOOLS_NOT_SAFE), "{uname} {op:?}");
                     assert!(ran.iter().all(|l| !l.starts_with("ran ")));
                 } else {
@@ -686,9 +769,7 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
         let missing = tree_path.join("missing");
         let server = FakeServer::new("tool (GNU coreutils) 9.4", "Linux");
         let run = |op, path: &std::path::Path| {
-            let line = server_side_command(op, path.to_str().unwrap(), "root", false)
-                .unwrap()
-                .command;
+            let line = server.line(op, path.to_str().unwrap());
             server.run("sh", &line, tree.path())
         };
         for op in &ops()[1..] {
@@ -738,9 +819,7 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
             // Relative to `tree` (the command's working directory), so the
             // root check finds the entry under exactly this name.
             std::fs::write(tree.path().join(path), "x").unwrap();
-            let line = server_side_command(ServerSideOp::Delete, path, "root", false)
-                .unwrap()
-                .command;
+            let line = server.line(ServerSideOp::Delete, path);
             for shell in &shells {
                 let (code, args) = server.run(shell, &line, tree.path());
                 assert_eq!(code, Some(0), "{shell} {path}");
@@ -750,6 +829,119 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
                     "{shell} {path}"
                 );
             }
+        }
+    }
+
+    /// The fixed `PATH` is the very first statement of the inner script, before
+    /// the start marker's `printf`.
+    #[test]
+    fn the_fixed_path_is_the_first_statement_of_the_inner_script() {
+        for op in ops() {
+            let line = server_side_command(op, "/x", "root", false)
+                .unwrap()
+                .command;
+            let (path, printf) = (line.find("PATH="), line.find("printf"));
+            assert!(path.is_some(), "{op:?}: {line}");
+            assert!(path < printf, "{op:?}: {line}");
+            // Nothing runs before the assignment but the inner `sh -c`.
+            let head = &line[..path.unwrap()];
+            assert!(
+                !head.contains("printf") && !head.contains("; "),
+                "{op:?}: {line}"
+            );
+        }
+    }
+
+    /// A tool earlier in the caller's `PATH` is never started: the script sets
+    /// its own search path, so the stand-ins here (marking every call in a
+    /// file) stay untouched while the system tools answer. The root does not
+    /// exist, so nothing is changed whatever the real tools are.
+    #[cfg(unix)]
+    #[test]
+    fn a_tool_first_in_the_callers_path_is_not_used() {
+        let tree = tempfile::tempdir().unwrap();
+        let missing = tree.path().join("missing");
+        let server = FakeServer::new("tool (GNU coreutils) 9.4", "Linux");
+        let seen = server.dir.path().join("called");
+        for name in ["rm", "chown", "chmod", "uname", "id"] {
+            let path = server.dir.path().join(name);
+            std::fs::write(
+                &path,
+                format!("#!/bin/sh\necho {name} >> '{}'\nexit 0\n", seen.display()),
+            )
+            .unwrap();
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        for op in ops() {
+            let line = server_side_command(op, missing.to_str().unwrap(), "root", false)
+                .unwrap()
+                .command;
+            let (code, ran) = server.run("sh", &line, tree.path());
+            assert!(
+                matches!(code, Some(EXIT_ROOT_NOT_PLAIN | EXIT_TOOLS_NOT_SAFE)),
+                "{op:?}: {code:?}"
+            );
+            assert!(ran.iter().all(|l| !l.starts_with("ran ")), "{op:?}");
+            assert!(!seen.exists(), "{op:?}: a stand-in from PATH was started");
+        }
+    }
+
+    /// BSD-like system, but the tool resolves outside the base system
+    /// directories: exits 70 although `uname` says Darwin.
+    #[cfg(unix)]
+    #[test]
+    fn a_bsd_tool_outside_the_base_directories_exits_70() {
+        let tree = tempfile::tempdir().unwrap();
+        let tree_path = tree.path().canonicalize().unwrap();
+        let server = FakeServer::new("illegal option", "Darwin");
+        let dir = server.dir.path().display().to_string();
+        let search = format!("{dir}:/usr/bin:/bin");
+        let outside = ToolDirs {
+            search: &search,
+            base: SYSTEM_DIRS.base,
+        };
+        let op = ops()[0];
+        let line = command_with_tools(op, tree_path.to_str().unwrap(), "root", false, &outside)
+            .unwrap()
+            .command;
+        let (code, ran) = server.run("sh", &line, tree.path());
+        assert_eq!(code, Some(EXIT_TOOLS_NOT_SAFE), "{op:?}");
+        assert!(ran.iter().all(|l| !l.starts_with("ran ")), "{op:?}");
+    }
+
+    /// The owner reaches GNU `chown` as `+N` (an id, never a name); on BSD/macOS
+    /// every owner is left to the checked steps.
+    #[cfg(unix)]
+    #[test]
+    fn a_numeric_owner_is_never_read_as_a_name() {
+        let tree = tempfile::tempdir().unwrap();
+        let tree_path = tree.path().canonicalize().unwrap();
+        let path = tree_path.to_str().unwrap();
+        let chown = |uid, gid| ServerSideOp::Chown { uid, gid };
+        let gnu = FakeServer::new("tool (GNU coreutils) 9.4", "Linux");
+        for (op, expected) in [
+            (chown(Some(1000), Some(7)), "+1000:+7"),
+            (chown(Some(1000), None), "+1000"),
+            (chown(None, Some(7)), ":+7"),
+        ] {
+            let (code, ran) = gnu.run("sh", &gnu.line(op, path), tree.path());
+            assert_eq!(code, Some(0), "{op:?}");
+            assert_eq!(ran[ran.len() - 2], expected, "{op:?}: {ran:?}");
+        }
+        // BSD/macOS: every owner, with or without a group, takes the checked
+        // steps.
+        let bsd = FakeServer::new("illegal option", "FreeBSD");
+        for op in [
+            chown(Some(5), None),
+            chown(Some(5), Some(6)),
+            chown(None, Some(6)),
+        ] {
+            let (code, ran) = bsd.run("sh", &bsd.line(op, path), tree.path());
+            assert_eq!(code, Some(EXIT_TOOLS_NOT_SAFE), "{op:?}: {ran:?}");
+            assert!(ran.iter().all(|l| !l.starts_with("ran ")), "{op:?}");
         }
     }
 }
