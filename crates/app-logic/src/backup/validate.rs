@@ -128,6 +128,9 @@ fn own_refs(auth: &AuthMethod, server: Uuid) -> bool {
     }
 }
 
+/// Validates the whole snapshot: size limits, unique ids, references between
+/// entries, per-type value shapes, credential ownership. The first violation
+/// rejects the file.
 #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
 pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
     ensure(s.servers.len() <= MAX_SERVERS, "too many servers")?;
@@ -312,7 +315,7 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
             ProviderType::from_db_str(&a.provider_type).is_some(),
             "a provider has an unknown type",
         )?;
-        // Issue #1637: an extension config carries its kind and settings; a
+        // An extension config carries its kind and settings; a
         // kind that needs no credential has none. The kind id may be unknown
         // to this installation (the row is kept, marked unavailable).
         let is_extension = a.provider_type == ProviderType::Extension.as_db_str();

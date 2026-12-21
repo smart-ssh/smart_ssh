@@ -8,14 +8,16 @@ use ssh_manager_core::ssh::{
 
 use super::BrowserSftp;
 
-// Jede Trait-Methode (außer `create_file_exclusive_writer`, das bewusst
-// abgelehnt wird, und `open_read`, das bewusst seinen Standard `Ok(None)`
-// behält: Aufrufer fallen dann auf geprüfte Lesezugriffe per Pfad zurück) ist derselbe Dreischritt: Zugang für diese Operation
-// holen (dabei Widerruf prüfen), delegieren, Sperre freigeben. Bewusst
+// Jede Trait-Methode ist derselbe Dreischritt: Zugang für diese Operation
+// holen (dabei Widerruf prüfen), delegieren, Sperre freigeben. Ausnahmen:
+// `runs_elevated` (reine Abfrage), `create_file_exclusive_writer` (wird
+// bewusst abgelehnt) und `open_read` (behält seinen Standard `Ok(None)`;
+// Aufrufer fallen dann auf geprüfte Lesezugriffe per Pfad zurück). Bewusst
 // ausgeschrieben statt per Makro erzeugt: `#[async_trait]` expandiert vor
 // `macro_rules!`, und an dieser Stelle soll ohnehin jede einzelne Operation
 // im Quelltext sichtbar sein. Eine neue Trait-Methode in `SftpSession`
-// ohne Standardimplementierung erzwingt hier einen Eintrag, sonst kompiliert die Kiste nicht.
+// ohne Standardimplementierung erzwingt hier einen Eintrag, sonst
+// kompiliert die Kiste nicht.
 #[async_trait]
 impl SftpSession for BrowserSftp<'_> {
     async fn list_dir(&mut self, path: &str) -> Result<Vec<RemoteEntry>, SshError> {

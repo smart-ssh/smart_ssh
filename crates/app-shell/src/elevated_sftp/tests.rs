@@ -1131,3 +1131,87 @@ async fn test_revoke_for_server_revokes_active_channel_and_blocks_further_use() 
         "a further elevated command on the held slot is refused"
     );
 }
+
+fn idle_channel() -> ElevatedSftp {
+    ElevatedSftp {
+        target_user: "root".to_string(),
+        sudo_auth: Default::default(),
+        server_logging: false,
+        sftp: Box::new(DropReportingSftp(Arc::new(
+            std::sync::atomic::AtomicBool::new(false),
+        ))),
+    }
+}
+
+/// Replacing a slot (switch of the target user) revokes the old one at once
+/// and stops its running elevated operations, not only the new slot's.
+/// Counter-proof: without `revoke_now` in `insert_if_session_alive` both
+/// assertions fail.
+#[tokio::test]
+async fn test_replacing_the_slot_revokes_the_old_one_and_stops_its_operations() {
+    let (probe, check) = working_probes();
+    let (t, _log) = transport(probe, check);
+    let f = fixture(Box::new(t));
+    f.registry.insert_for_tests(f.session_id, idle_channel());
+    let old = f.registry.slot(f.session_id, &access()).unwrap();
+    let guard = f.registry.ops().register(
+        f.session_id,
+        uuid::Uuid::new_v4(),
+        crate::file_ops::OpKind::Delete,
+        "/x",
+        true,
+    );
+
+    let previous = f
+        .registry
+        .insert_if_session_alive(&f.sessions, f.session_id, idle_channel(), &access())
+        .expect("session is alive");
+
+    assert!(previous.is_some(), "the old slot is handed back");
+    assert!(old.is_revoked(), "the old slot is revoked on replace");
+    assert!(
+        guard.handle().is_stopped(),
+        "elevated operations of the old slot are stopped"
+    );
+    assert!(!f
+        .registry
+        .slot(f.session_id, &access())
+        .unwrap()
+        .is_revoked());
+}
+
+/// Disabling revokes the slot and stops its elevated operations at once.
+/// Counter-proof: without `revoke_now` in `take` both assertions fail.
+#[tokio::test]
+async fn test_disabling_revokes_the_slot_and_stops_its_operations() {
+    let (probe, check) = working_probes();
+    let (t, _log) = transport(probe, check);
+    let f = fixture(Box::new(t));
+    f.registry.insert_for_tests(f.session_id, idle_channel());
+    let held = f.registry.slot(f.session_id, &access()).unwrap();
+    let guard = f.registry.ops().register(
+        f.session_id,
+        uuid::Uuid::new_v4(),
+        crate::file_ops::OpKind::Delete,
+        "/x",
+        true,
+    );
+
+    let taken = f.registry.take(f.session_id, &access());
+
+    assert!(taken.is_some());
+    assert!(held.is_revoked(), "the slot is revoked on take");
+    assert!(
+        guard.handle().is_stopped(),
+        "elevated operations are stopped on take"
+    );
+}
+
+/// The target user is trimmed; none, empty and blank mean `root`.
+#[test]
+fn test_resolve_target_user_trims_and_defaults_to_root() {
+    assert_eq!(resolve_target_user(None), "root");
+    assert_eq!(resolve_target_user(Some("")), "root");
+    assert_eq!(resolve_target_user(Some("  ")), "root");
+    assert_eq!(resolve_target_user(Some(" alice ")), "alice");
+}

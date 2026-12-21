@@ -296,3 +296,91 @@ proptest! {
         );
     }
 }
+
+/// Repeated and case-only-different fragments are rated once; the verdict is
+/// the same as for the single fragment (issue #2298).
+#[test]
+fn repeated_and_case_variant_fragments_keep_their_rating() {
+    for single in ["rm -rf /", "RM -RF /", "dd if=/dev/zero of=/dev/sda"] {
+        let repeated = vec![single; 50].join(" ; ");
+        let mixed = format!("{single} ; {} ; echo hi ; {single}", single.to_uppercase());
+        let expected = classify(single);
+        let repeated = classify(&repeated);
+        assert_eq!(repeated.server_risk, expected.server_risk);
+        assert_eq!(repeated.data_risk, expected.data_risk);
+        let mixed_rating = classify(&mixed);
+        assert_eq!(
+            mixed_rating.server_risk.max(mixed_rating.data_risk),
+            RiskLevel::Red,
+            "{mixed}"
+        );
+    }
+}
+
+/// A fragment's rating is not lost to the dedupe of already rated fragments.
+#[test]
+fn distinct_fragments_of_equal_length_are_all_rated() {
+    // The dedupe must key on the text: a risky fragment of the same length as
+    // an earlier harmless one, or after many distinct harmless ones, is rated.
+    // "echo aaa" and "rm -rf /" are both 8 bytes long.
+    let risky = classify("echo aaa ; rm -rf /");
+    assert_eq!(risky.server_risk.max(risky.data_risk), RiskLevel::Red);
+    let mut command = String::new();
+    for n in 0..200 {
+        command.push_str(&format!("echo item{n} ; "));
+    }
+    command.push_str("rm -rf /");
+    let late = classify(&command);
+    assert_eq!(late.server_risk.max(late.data_risk), RiskLevel::Red);
+}
+
+/// Input of twice the length limit, the deepest `$(` nesting that fits the
+/// limit (rated) and the generators' deeper forms (time only) is classified
+/// within a generous time bound
+/// (issue #2298: cost per input must stay linear). The time bound has no red
+/// counter-proof: the optimised build only changes the constant factor, so the
+/// test passes on the un-fixed code too; the rating assertions are what pin the
+/// behaviour.
+#[test]
+fn oversized_and_deeply_nested_input_is_classified_in_bounded_time() {
+    let limit = DEFAULT_MAX_COMMAND_LENGTH;
+    // Distinct text (no fragment repeats, so the dedupe cannot collapse it).
+    let mut long = String::new();
+    let mut n = 0usize;
+    while long.len() < 2 * limit {
+        long.push_str(&format!("echo item{n} ; "));
+        n += 1;
+    }
+    let deep =
+        |depth: usize, inner: &str| format!("{}{inner}{}", "$(".repeat(depth), ")".repeat(depth));
+    let timed = |command: &str| {
+        let started = std::time::Instant::now();
+        let rating = classify(command);
+        assert!(started.elapsed() < std::time::Duration::from_secs(30));
+        rating
+    };
+    let rated = timed(&long);
+    assert_eq!(rated.server_risk.max(rated.data_risk), RiskLevel::None);
+    // Over the limit a risky fragment after many distinct harmless ones (and
+    // one of the same length as an earlier one) is still rated.
+    for tail in ["rm -rf /", "RM -RF /"] {
+        let risky = timed(&format!("echo aaa ; {long}{tail}"));
+        assert_eq!(
+            risky.server_risk.max(risky.data_risk),
+            RiskLevel::Red,
+            "{tail}"
+        );
+    }
+    // Deepest nesting that still fits the limit: parsed, so the `rm -rf /`
+    // inside stays Red.
+    let destructive = timed(&deep((limit - "rm -rf /".len()) / 3, "rm -rf /"));
+    assert_eq!(
+        destructive.server_risk.max(destructive.data_risk),
+        RiskLevel::Red
+    );
+    // Deepest generator form (`$(` x limit around the command) is over the
+    // limit: only the time bound and "no crash" apply, the overlong path
+    // leaves it unrated by design (see `RuleBasedRiskClassifier::classify`).
+    let _ = timed(&deep(limit, "rm -rf /"));
+    let _ = timed(&"$(".repeat(2 * limit));
+}
