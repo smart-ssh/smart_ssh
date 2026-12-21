@@ -92,6 +92,7 @@ mod fixture {
             pending_auth_prompts: Default::default(),
             connect_attempts: Default::default(),
             pending_action_confirmations: ConfirmationRegistry::new(),
+            pending_request_hub: Default::default(),
             running_command_cancellations: Arc::new(ConfirmationRegistry::new()),
             mcp: app_logic::state::McpState::default(),
             rate_limit_registry: ai_providers::RateLimitRegistry::new(),

@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Kun asetus on pois päältä, tiedostoselain ei tarjoa korotettuja oikeuksia tälle palvelimelle.",
     "fileTransferOnlyLabel": "Vain tiedostonsiirto (ei päätettä)",
     "fileTransferOnlyHint": "Ohittaa päätteen ja komentotarkistukset. Palvelimille, jotka sallivat vain SFTP:n.",
+    "elevationUnavailableFileTransferOnly": "Ei käytettävissä: kun ”Vain tiedostonsiirto” on päällä, istunto ei koskaan tarjoa korotettuja oikeuksia.",
     "startDirectoryLabel": "Aloitushakemisto (pääte ja tiedostoselain)",
     "startDirectoryPlaceholder": "Kotihakemisto",
     "startDirectoryHint": "Absoluuttinen polku (/…) tai ~/-alkuinen polku. Pääte siirtyy sinne näkyvällä cd-komennolla, tiedostoselain avautuu sinne. Tekoälyn komennot suoritetaan aina kotihakemistossa. Tyhjä = kotihakemisto.",
@@ -389,8 +390,8 @@
     "aiBudgetWaiting": "Odotetaan tekoälyn kiintiötä – seuraava yritys {{seconds}} s kuluttua…",
     "suggestCommand": "Ehdota komentoa",
     "generateDocument": "Luo asiakirja: {{title}}",
-    "readFile": "Lue tiedosto: {{path}}",
-    "writeFile": "Kirjoita tiedosto: {{path}}",
+    "readFile": "Lue tiedosto:",
+    "writeFile": "Kirjoita tiedosto:",
     "updateNoteServer": "Päivitä muistiinpano: palvelin \"{{name}}\"",
     "updateNoteGroup": "Päivitä ryhmän muistiinpano: \"{{name}}\"",
     "unknownTarget": "tuntematon kohde",
@@ -670,6 +671,7 @@
     "FILTER_RULE_CONFIRM": "Sääntö vaatii vahvistuksen",
     "FILTER_NO_RULE_MATCHED": "Täsmäävää sääntöä ei löytynyt",
     "FILTER_RULE_PATTERN_INVALID": "Suodatussäännössä on virheellinen kuvio. Korjaa kuvio.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Palvelinta ei enää ole. Valitse toinen palvelin tai säännölle toinen laajuus.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Palvelimen sisältöä on jo luettu tämän istunnon aikana – vaatii vahvistuksen",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Palvelimen sisällön kautta havaittiin mahdollinen ohjeiden syöttöyritys – vaatii vahvistuksen",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Pyydetty MCP:n kautta – vaatii aina vahvistuksen",
@@ -1174,6 +1176,7 @@
     "transferCancelled": "{{name}}: peruttu",
     "transferStopped": "{{name}}: pysäytetty",
     "transferIncomplete": "Epätäydellinen tiedosto jäi palvelimelle: {{path}}",
+    "transferFailed": "Siirto epäonnistui.",
     "transferFiles": "{{done}} / {{total}} tiedostoa",
     "transferDelete": "Poistetaan {{name}}",
     "transferChmod": "Muutetaan kohteen {{name}} oikeuksia",
@@ -1482,6 +1485,10 @@
       "title": "Komentotulkki ei käytettävissä",
       "text": "Tämä palvelin sallii vain tiedostonsiirron. Hallitse tiedostoja tiedostoselaimessa."
     },
+    "noShellByChoice": {
+      "title": "Pääte on poistettu käytöstä",
+      "text": "Tämän palvelimen asetus on ”{{setting}}”. Poista asetus käytöstä palvelimen asetuksissa, jos haluat käyttää päätettä. Hallitse tiedostoja tiedostoselaimessa."
+    },
     "noSftp": {
       "title": "Tiedostonsiirto ei käytettävissä",
       "text": "Tämä palvelin ei tarjoa SFTP-yhteyttä. Käytä päätettä tiedostojen käsittelyyn."
@@ -1521,6 +1528,13 @@
     "seconds30": "30 sekuntia",
     "seconds60": "60 sekuntia",
     "minutes5": "5 minuuttia"
+  },
+  "pendingRequests": {
+    "label": "Odottavat pyynnöt",
+    "notify": "Ilmoita odottavista pyynnöistä",
+    "notifyHint": "Kun ikkuna on taustalla ja jokin odottaa sinua (hyväksyntä, salasana, isäntäavain, kysymys), näytetään järjestelmäilmoitus.",
+    "attention": "Pomputa/vilkuta sovelluskuvaketta odottavista pyynnöistä",
+    "attentionHint": "Dock-kuvake pomppii, tehtäväpalkin painike vilkkuu tai ikkuna saa kiireellisyysmerkinnän, kunnes palaat."
   },
   "voice": {
     "start": "Aloita puhesyöte",

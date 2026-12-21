@@ -315,6 +315,7 @@
     "elevationAllowedHint": "끄면 파일 브라우저가 이 서버에 대해 상승된 권한을 제공하지 않습니다.",
     "fileTransferOnlyLabel": "파일 전송 전용(터미널 없음)",
     "fileTransferOnlyHint": "터미널과 명령 확인을 건너뜁니다. SFTP만 허용하는 서버용입니다.",
+    "elevationUnavailableFileTransferOnly": "사용할 수 없음: “파일 전송 전용”이 켜져 있으면 세션에서 상승된 권한을 제공하지 않습니다.",
     "startDirectoryLabel": "시작 디렉터리(터미널 및 파일 브라우저)",
     "startDirectoryPlaceholder": "홈 디렉터리",
     "startDirectoryHint": "절대 경로(/…) 또는 ~/로 시작하는 경로입니다. 터미널은 눈에 보이는 cd로 해당 위치로 이동하고, 파일 브라우저는 해당 위치에서 열립니다. AI 명령은 항상 홈 디렉터리에서 실행됩니다. 비워 두면 홈 디렉터리입니다.",
@@ -388,8 +389,8 @@
     "aiBudgetWaiting": "AI 사용 한도를 기다리는 중 — {{seconds}}초 후 다시 시도합니다…",
     "suggestCommand": "명령 제안",
     "generateDocument": "문서 생성: {{title}}",
-    "readFile": "파일 읽기: {{path}}",
-    "writeFile": "파일 쓰기: {{path}}",
+    "readFile": "파일 읽기:",
+    "writeFile": "파일 쓰기:",
     "updateNoteServer": "메모 업데이트: 서버 \"{{name}}\"",
     "updateNoteGroup": "그룹 메모 업데이트: \"{{name}}\"",
     "unknownTarget": "알 수 없는 대상",
@@ -668,6 +669,7 @@
     "FILTER_RULE_CONFIRM": "규칙에 따라 확인이 필요합니다",
     "FILTER_NO_RULE_MATCHED": "일치하는 규칙이 없습니다",
     "FILTER_RULE_PATTERN_INVALID": "필터 규칙의 패턴이 올바르지 않습니다. 패턴을 수정하십시오.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "이 서버는 더 이상 존재하지 않습니다. 규칙에 다른 서버나 다른 적용 범위를 선택하세요.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "이 세션에서 서버 콘텐츠를 이미 읽었습니다 – 확인이 필요합니다",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "서버 콘텐츠를 통해 지시를 삽입하려는 시도가 의심됩니다 – 확인이 필요합니다",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "MCP를 통해 요청됨 – 항상 확인이 필요합니다",
@@ -1166,6 +1168,7 @@
     "transferCancelled": "{{name}}: 취소됨",
     "transferStopped": "{{name}}: 중지됨",
     "transferIncomplete": "서버에 불완전한 파일이 남아 있습니다: {{path}}",
+    "transferFailed": "전송에 실패했습니다.",
     "transferFiles": "파일 {{total}}개 중 {{done}}개",
     "transferDelete": "{{name}} 삭제 중",
     "transferChmod": "{{name}} 권한 변경 중",
@@ -1470,6 +1473,10 @@
       "title": "사용 가능한 셸 없음",
       "text": "이 서버는 파일 전송만 허용합니다. 파일 브라우저에서 파일을 관리하세요."
     },
+    "noShellByChoice": {
+      "title": "터미널이 꺼져 있음",
+      "text": "이 서버는 “{{setting}}”(으)로 설정되어 있습니다. 터미널을 사용하려면 서버 설정에서 이 설정을 끄세요. 파일은 파일 브라우저에서 관리하세요."
+    },
     "noSftp": {
       "title": "파일 전송을 사용할 수 없음",
       "text": "이 서버는 SFTP 접근을 제공하지 않습니다. 터미널에서 파일을 다루세요."
@@ -1509,6 +1516,13 @@
     "seconds30": "30초",
     "seconds60": "60초",
     "minutes5": "5분"
+  },
+  "pendingRequests": {
+    "label": "대기 중인 요청",
+    "notify": "대기 중인 요청 알림",
+    "notifyHint": "창이 백그라운드에 있고 승인, 비밀번호, 호스트 키, 질문 등 사용자를 기다리는 항목이 있으면 시스템 알림이 표시됩니다.",
+    "attention": "대기 중인 요청이 있으면 앱 아이콘을 튀게/깜박이게 하기",
+    "attentionHint": "돌아올 때까지 Dock 아이콘이 튀어 오르거나, 작업 표시줄 버튼이 깜박이거나, 창에 긴급 표시가 붙습니다."
   },
   "voice": {
     "start": "음성 입력 시작",

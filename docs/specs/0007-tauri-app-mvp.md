@@ -185,10 +185,12 @@ Konfiguration beschreiben die Specs 0025, 0050, 0065 und 0072.
   scheitert sauber), nur bei nicht leerem Key wird danach der Key
   überschrieben. Ein Key, der nach dem Trimmen leer ist, zählt als leer
   (Spec 0073).
-- **Löschen:** Der Key wird zuerst aus der Credential-Ablage entfernt, dann
-  die Konfiguration gelöscht.
+- **Löschen:** Konfiguration und Key werden gemeinsam entfernt: Beides
+  geschieht in einer Transaktion der App-Datenbank – scheitert eines, bleibt
+  beides bestehen.
 - **Der aktive Anbieter lässt sich nicht löschen.** Der Löschversuch scheitert
-  mit klarer Fehlermeldung, bevor am Key etwas verändert wird; zuerst muss ein
+  mit klarer Fehlermeldung, ohne dass Konfiguration oder Key verändert werden
+  – auch dann, wenn der Anbieter erst während des Löschens aktiv wird; zuerst muss ein
   anderer Anbieter aktiv gesetzt werden. So entsteht kein impliziter Zustand
   „kein Anbieter aktiv", der gesondert behandelt werden müsste.
 

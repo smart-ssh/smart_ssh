@@ -829,7 +829,7 @@ pub(super) fn non_writing_redirection_len(chars: &[char], i: usize) -> Option<us
 /// would judge a different command than the one that runs), and invisible
 /// format characters (zero-width characters, bidi embeddings/overrides/
 /// isolates, word joiner, BOM, soft hyphen, variation selectors, tags).
-fn is_deceptive_unicode(c: char) -> bool {
+pub fn is_deceptive_unicode(c: char) -> bool {
     if c.is_ascii() {
         return false;
     }

@@ -274,7 +274,7 @@ async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServer
         enabled,
         running,
         // `/mcp` — der tatsächliche Streamable-HTTP-Pfad, s.
-        // `mcp_server::config::serve_with_limits`s `nest_service("/mcp", ...)`. Ohne
+        // `mcp_server::serve_with_limits`'s `nest_service("/mcp", ...)`. Ohne
         // diesen Suffix wäre der angezeigte Wert nicht direkt in eine
         // externe Client-Konfiguration einsetzbar.
         endpoint: format!(
@@ -602,6 +602,9 @@ mod tests {
         })
         .await
         .expect("runtime lock is free while shutdown runs");
+        // The stalled request keeps the shutdown pending until the grace
+        // period ends; a finished stopper would make this test pass vacuously.
+        assert!(!stopper.is_finished(), "shutdown ended before the check");
         stopper.await.unwrap();
     }
 

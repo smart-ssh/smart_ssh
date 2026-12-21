@@ -205,6 +205,11 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    Zieldatei wird nicht geschrieben, und die Aktion endet mit demselben
    sichtbaren Fehler wie oben (Datei größer als ihre gemeldete Größe, Backup
    abgebrochen) und einem Eintrag „Datei-Schreiben fehlgeschlagen“ im Protokoll (Spec 0057).
+   Die Sudo-Kopie läuft über eine Shell, also muss sudo das Ausführen von `sh`
+   erlauben. Ist sudo auf bestimmte Befehle beschränkt (etwa `cp`, aber nicht
+   `sh`), scheitert die Sudo-Kopie, damit das Backup und somit der
+   Schreibvorgang; die Aktion endet mit einem sichtbaren Fehler, die Zieldatei
+   bleibt unverändert. Es gibt keinen Ersatzweg ohne Größenbegrenzung.
 5. Ist **kein** Sudo-Passwort hinterlegt (oder wurde es nicht angekündigt),
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.
@@ -252,7 +257,18 @@ Die KI bekommt nur die Werkzeuge, die der Server der Sitzung anbietet:
 Werkzeugliste und Abschnitt werden bei jeder Nutzer-Nachricht aus den aktuellen
 Fähigkeiten des Servers neu gebildet, nicht nur beim Verbinden; ändern sich die
 Fähigkeiten in der Sitzung (z. B. nach einer Wiederverbindung), gilt das ab der
-nächsten Nachricht.
+nächsten Nachricht. Fehlt der SFTP-Kanal (z. B. weil das Öffnen beim Verbinden
+kurz fehlschlug), versucht die App vor dieser Neubildung einmal, ihn zu öffnen
+(nur über das SFTP-Subsystem, nie über einen Exec-Kanal, zeitlich begrenzt
+einschließlich der Wartezeit auf andere Zugriffe auf die Sitzung); gelingt das,
+sind die Dateiwerkzeuge wieder da. Scheitert der Versuch, bleiben sie
+verborgen, ohne Fehlermeldung und ohne die Nachricht über die Zeitgrenze hinaus
+zu verzögern. Eine endgültige Absage des Servers – er lehnt das SFTP-Subsystem
+ab oder beendet den Kanal, bevor er sich meldet – wird für die Sitzung gemerkt
+(auch wenn sie schon beim Verbinden kam) und nicht bei jeder Nachricht neu
+versucht, bis zu einer Wiederverbindung oder einem später gelungenen Öffnen
+(etwa im Dateibrowser). Eine Zeitüberschreitung gilt nicht als endgültig; der
+nächste Versuch kommt mit der nächsten Nachricht.
 
 Schlägt die KI trotzdem eine Aktion einer entfallenen Art vor (und kommt ein
 MCP-Client mit einer solchen Aktion), endet sie sofort mit einem Fehler – ohne

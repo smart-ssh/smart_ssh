@@ -315,6 +315,7 @@
     "elevationAllowedHint": "オフの場合、このサーバーではファイルブラウザーが昇格した権限を提供しません。",
     "fileTransferOnlyLabel": "ファイル転送のみ(ターミナルなし)",
     "fileTransferOnlyHint": "ターミナルとコマンドの確認を省略します。SFTP のみを許可するサーバー向けです。",
+    "elevationUnavailableFileTransferOnly": "利用できません: 「ファイル転送のみ」がオンの間、セッションで昇格権限は提供されません。",
     "startDirectoryLabel": "開始ディレクトリ（ターミナルとファイルブラウザー）",
     "startDirectoryPlaceholder": "ホームディレクトリ",
     "startDirectoryHint": "絶対パス（/…）または ~/ で始まるパス。ターミナルでは表示される cd で移動し、ファイルブラウザーではそこを開きます。AIのコマンドは常にホームディレクトリで実行されます。空欄 = ホームディレクトリ。",
@@ -388,8 +389,8 @@
     "aiBudgetWaiting": "AIの利用枠を待機中 — {{seconds}}秒後に再試行します…",
     "suggestCommand": "コマンドを提案",
     "generateDocument": "ドキュメントを生成: {{title}}",
-    "readFile": "ファイルを読み取り: {{path}}",
-    "writeFile": "ファイルに書き込み: {{path}}",
+    "readFile": "ファイルを読み取り:",
+    "writeFile": "ファイルに書き込み:",
     "updateNoteServer": "メモを更新: サーバー「{{name}}」",
     "updateNoteGroup": "グループのメモを更新: 「{{name}}」",
     "unknownTarget": "不明な対象",
@@ -668,6 +669,7 @@
     "FILTER_RULE_CONFIRM": "ルールにより確認が必要です",
     "FILTER_NO_RULE_MATCHED": "一致するルールが見つかりません",
     "FILTER_RULE_PATTERN_INVALID": "フィルタールールのパターンが無効です。パターンを修正してください。",
+    "FILTER_RULE_SERVER_NOT_FOUND": "このサーバーは既に存在しません。ルールの対象に別のサーバーまたは別の適用範囲を選んでください。",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "このセッションですでにサーバーの内容を読み取っています – 確認が必要です",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "サーバーの内容を通じて指示をインジェクションしようとする試みの可能性を検出しました – 確認が必要です",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "MCP経由でリクエストされました – 常に確認が必要です",
@@ -1166,6 +1168,7 @@
     "transferCancelled": "{{name}}：キャンセルしました",
     "transferStopped": "{{name}}：停止しました",
     "transferIncomplete": "不完全なファイルがサーバーに残っています：{{path}}",
+    "transferFailed": "転送に失敗しました。",
     "transferFiles": "{{total}} 件中 {{done}} 件",
     "transferDelete": "{{name}} を削除中",
     "transferChmod": "{{name}} の権限を変更中",
@@ -1470,6 +1473,10 @@
       "title": "シェルは利用できません",
       "text": "このサーバーはファイル転送のみ許可しています。ファイルブラウザーでファイルを管理してください。"
     },
+    "noShellByChoice": {
+      "title": "ターミナルはオフです",
+      "text": "このサーバーは「{{setting}}」に設定されています。ターミナルを使うには、サーバー設定でこの設定をオフにしてください。ファイルはファイルブラウザーで管理できます。"
+    },
     "noSftp": {
       "title": "ファイル転送は利用できません",
       "text": "このサーバーはSFTPアクセスを提供していません。ファイルの操作にはターミナルを使用してください。"
@@ -1509,6 +1516,13 @@
     "seconds30": "30 秒",
     "seconds60": "60 秒",
     "minutes5": "5 分"
+  },
+  "pendingRequests": {
+    "label": "待機中のリクエスト",
+    "notify": "待機中のリクエストを通知する",
+    "notifyHint": "ウィンドウがバックグラウンドにあり、承認・パスワード・ホストキー・質問など、あなたの対応を待つものがあると、システム通知が表示されます。",
+    "attention": "待機中のリクエストでアプリのアイコンを跳ねさせる／点滅させる",
+    "attentionHint": "戻るまで、Dockアイコンが跳ねる、タスクバーのボタンが点滅する、またはウィンドウに緊急ヒントが付きます。"
   },
   "voice": {
     "start": "音声入力を開始",

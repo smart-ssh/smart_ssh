@@ -40,6 +40,11 @@ abweichenden Tool-Formats eine eigene.
   erlaubten Vorschlagsarten.
 - Verlaufsnachrichten haben eine Rolle (Nutzer, Assistent, Aktionsergebnis).
   Ein Aktionsergebnis trägt Kommando und Kommando-Ergebnis (Spec 0005).
+  Ein fehlgeschlagenes Aktionsergebnis ist ein eigener Verlaufseintrag
+  („Aktionsfehler“) mit dem Fehlertext, den auch das Modell sieht, sodass ein
+  Anbieter mit Fehlermarkierung im Protokoll ihn erkennen kann. Die
+  eingebauten Anbieter senden ihn exakt wie einen Text mit der Rolle
+  Aktionsergebnis; die Anfrage ans Modell ändert sich nicht.
 
 ## 4. Vorschläge: Tool-Calling und Fallback
 
@@ -56,7 +61,10 @@ abweichenden Tool-Formats eine eigene.
   ausgeführt wird. **Ausnahme unvollständige Antworten:** Endet die Antwort
   mit einem Fehler, an der Längengrenze oder ohne Abschlussereignis, wird ein
   nicht geschlossener Vorschlagsblock (Anfang ohne Ende) samt allem danach
-  abgeschnitten und nicht als Chat-Text gezeigt; ein geschlossener, aber
+  abgeschnitten und nicht als Chat-Text gezeigt (der Wrapper deckt alle drei
+  Fälle ab, die eingebauten Anbieter schneiden nur an der Längengrenze). Ein am Ende abgebrochener Anfangsmarker
+  (ein Präfix von `<!--ACTION-->` ab `<!--A`) wird ebenfalls abgeschnitten;
+  kürzere Präfixe wie `<!--` bleiben Text. Ein geschlossener, aber
   ungültiger Block bleibt Text. Aus einer unvollständigen Antwort wird nie ein
   Vorschlag.
 - Welche Kategorie gilt, stellt der Nutzer je Anbieter-Konfiguration ein
@@ -187,7 +195,11 @@ Regeln:
     Fokus – dann bleibt er dort; dieselbe Regel gilt, wenn die Karte nach einem
     fehlgeschlagenen Senden wieder bedienbar wird. Nach einer Antwort (oder wenn der Anbieter die Rückfrage abbricht) geht der
     Fokus in die Eingabe (oder, wenn sie nicht erreichbar ist, auf die Karte),
-    sofern er auf der Karte oder nirgends war. Alle Schaltflächen sind per Tab
+    sofern er auf der Karte oder nirgends war. Wurde die Antwort mit einem
+    Touch-Zeiger gegeben, geht der Fokus stattdessen auf die Karte, damit sich
+    die Bildschirmtastatur nicht öffnet; Tastatur, Maus und Stift bleiben bei der
+    Eingabe, und ein Abbruch durch den Anbieter verhält sich wie zuvor.
+    Alle Schaltflächen sind per Tab
     erreichbar. Ein Klick sendet
     die Antwort an den Anbieter; danach zeigt die Karte die Wahl und ist nicht
     mehr bedienbar. Eine abgebrochene Rückfrage zeigt „Abgebrochen“ ohne
@@ -305,7 +317,12 @@ Im Log stehen nur Zahlen, nie Nachrichteninhalt.
 - Fehlerhafter Fallback-JSON-Block wird zu Text statt zu einem Absturz.
 - Endet eine Fallback-Antwort unvollständig (Fehler, Längengrenze, kein
   Abschlussereignis) mitten in einem Vorschlagsblock, zeigt der Chat nur den
-  Text davor; der halbe Block erscheint nicht.
+  Text davor; der halbe Block erscheint nicht. Das gilt
+  für den Wrapper in allen drei Fällen, für die eingebauten Anbieter an der
+  Längengrenze.
+- Endet eine unvollständige Fallback-Antwort mit einem abgebrochenen
+  Anfangsmarker (`Sure.<!--ACTI`), zeigt der Chat `Sure.`; ein Text wie
+  `a <!-- note` bleibt unverändert.
 - Redaction maskiert bekannte Secret-Muster in Kommando-Ergebnissen und
   lässt den übrigen Output unverändert.
 - Ein ungültiger API-Key wird als Authentifizierungsfehler durchgereicht.
