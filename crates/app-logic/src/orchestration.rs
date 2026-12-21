@@ -160,11 +160,9 @@ pub fn parse_id_u_output(raw: &str) -> Option<bool> {
 }
 
 /// Spec 0084, §4 (Schnitt `orchestration` → `commands::sanitize_uname_output`):
-/// hierher verschoben, weil `orchestration` (Tauri-frei, zieht nach
-/// `app-logic`) diese Funktion in Tests braucht (Spec 0013, SEC-02, T5) und
-/// die Funktion selbst Tauri-frei ist — sie gehörte vorher zu
-/// `commands::diagnostics_export` (Tauri-gebunden, bleibt in `app-shell`),
-/// das `commands::connect` weiterhin über diesen Pfad aufruft.
+/// liegt hier, weil `orchestration` (Tauri-frei) die Funktion in Tests
+/// braucht (Spec 0013, SEC-02, T5) und sie selbst Tauri-frei ist;
+/// `commands::connect` ruft sie über diesen Pfad auf.
 ///
 /// Validiert und bereinigt `uname -a` Output vor der Aufnahme in den
 /// privilegierten System-Prompt: max 256 Zeichen, nur erlaubte Zeichen

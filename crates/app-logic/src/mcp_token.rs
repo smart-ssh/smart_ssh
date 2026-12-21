@@ -3,9 +3,9 @@
 //!
 //! **Warum das überhaupt ein Thema ist:** Das Bearer-Token schaltet die
 //! gesamte MCP-Angriffsfläche frei — wer es hat, ist ein vollwertiger
-//! MCP-Client. Bisher lag es im Klartext in `settings.json`; die Datei
-//! wurde best-effort auf 0600 gehärtet, aber Klartext auf der Platte blieb
-//! Klartext (s. `app_shell::mcp_settings::harden_settings_store_permissions`).
+//! MCP-Client. Altbestand liegt im Klartext in `settings.json` (best-effort auf 0600
+//! gehärtet, aber Klartext auf der Platte; s.
+//! `app_shell::mcp_settings::harden_settings_store_permissions`).
 //!
 //! **Der Umzug (A12):** Ein Token aus `settings.json` wird nur im bestätigten
 //! Start (Umwandlung einer Klartext-Datenbank bestätigt, Issue #1718)

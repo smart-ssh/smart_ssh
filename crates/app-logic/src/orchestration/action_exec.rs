@@ -204,11 +204,8 @@ mod tests_propose_steps;
 /// bereits registrierte Warten.
 ///
 /// Spiegelt [`Decision`] Variante für Variante, trägt im `Confirm`-Zweig aber
-/// zusätzlich den [`PendingConfirmation`]-Guard. Vorher lag der Empfänger
-/// daneben in einem `Option<oneshot::Receiver<…>>`, das der `Confirm`-Zweig
-/// per `expect("confirm_rx muss registriert sein")` auspackte — eine
-/// Invariante, die nur im Text stand. Jetzt trägt sie der Typ: Ein
-/// `Confirm`-Zweig ohne Empfänger lässt sich nicht konstruieren.
+/// zusätzlich den [`PendingConfirmation`]-Guard. Die Invariante trägt der
+/// Typ: Ein `Confirm`-Zweig ohne Empfänger lässt sich nicht konstruieren.
 pub(super) enum PreparedDecision<'a> {
     AutoExec,
     Deny {

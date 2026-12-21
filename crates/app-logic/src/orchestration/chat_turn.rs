@@ -128,10 +128,7 @@ const MAX_AUTO_FOLLOWUP_ROUNDS: usize = 10;
 /// modellabhängigen Haupt-Chat-Default erben (bis zu 128k bei aktuellen
 /// Claude-Modellen), obwohl dort Kürze gewollt ist (ein Modell, das statt
 /// "red"/eines kurzen Titels/einer gekürzten Notiz einen Aufsatz schreibt).
-/// Bewusst identisch zum bisherigen, unveränderten `DEFAULT_MAX_TOKENS` aus
-/// `ai_providers::anthropic` — der Status quo für alle fünf Nebenaufrufe
-/// bleibt exakt so, wie er heute schon ist, nur jetzt EXPLIZIT statt als
-/// zufälliger Nebeneffekt des (bisher einzigen) Providerweiten Defaults.
+/// Für alle Nebenaufrufe EXPLIZIT gesetzt statt vom Provider-Default geerbt.
 pub(crate) const SIDE_CALL_MAX_TOKENS: u32 = 4096;
 
 /// Spec 0046, Fund 4: Backend-seitige Grundsicherung gegen eine wartende

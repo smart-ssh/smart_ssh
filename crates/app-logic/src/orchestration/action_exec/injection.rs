@@ -201,7 +201,7 @@ pub(crate) async fn check_for_injected_instructions(
 /// Issue #102: einmaliger Sitzungs-Hinweis, wenn die Zweitmeinung in den
 /// Einstellungen aktiviert war, beim Verbinden aber nicht eingerichtet
 /// werden konnte (Provider gelöscht, ungültige ID, Zugangsdaten nicht
-/// auflösbar). Die Sitzung läuft wie bisher ohne Zweitmeinung und
+/// auflösbar). Die Sitzung läuft ohne Zweitmeinung und
 /// Injection-Check, aber nicht mehr stillschweigend. Wird beim Start eines
 /// Chat-Turns und bei jedem Aktionsvorschlag aufgerufen (auch MCP) und
 /// sendet nur beim ersten Mal.
