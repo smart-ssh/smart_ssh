@@ -25,7 +25,7 @@ pub async fn send_chat_message(
     session_id: SessionId,
     text: String,
     // Issue #469: opake Anhang-IDs einer Edition (nie Pfade aus dem
-    // Webview). `None`/leer verhält sich exakt wie bisher.
+    // Webview). `None`/leer: keine Anhänge.
     attachment_ids: Option<Vec<String>>,
 ) -> CommandResult<()> {
     // Spec 0104, §4: Der Nutzer-Chat kommt nie in eine MCP-Sitzung.
@@ -275,9 +275,9 @@ async fn send_turn_impl<R: tauri::Runtime>(
     // mit (s. `run_chat_turn`) bzw. nach Turn-Ende als neuer Turn (unten).
     //
     // Der Stopp-Reset passiert hier unter demselben Lock wie `running =
-    // true` und VOR jedem `.await` (spec-reviewer-Fund, Spec 0066): ein
-    // früh gedrückter Stopp für diesen Turn kann dadurch nicht mehr von
-    // einem späteren Reset verschluckt werden.
+    // true` und VOR jedem `.await` (Spec 0066): ein
+    // früh gedrückter Stopp für diesen Turn kann so nicht von einem späteren
+    // Reset verschluckt werden.
     let queued_only = {
         let mut turn = lock_tolerating_poison(&session.conn.chat_turn);
         // Issue #315: während „Neuer Chat" den Chat austauscht, nichts
@@ -543,17 +543,12 @@ pub async fn respond_to_action(
         session.note_user_input();
     }
 
-    // Spec 0010: dieser Command wird jetzt auch für die Bestätigung eines
-    // Notiz-Vorschlags nach `disconnect()` verwendet (s.
-    // `app_logic::orchestration::suggest_note_update_on_disconnect`) — zu
-    // diesem Zeitpunkt ist die Session per Design bereits aus
-    // `state.sessions` entfernt. Der frühere `state.sessions.get(session_id)`-
-    // Check hätte diesen (gültigen) Aufruf fälschlich mit "Session nicht
-    // gefunden" abgelehnt. `pending_action_confirmations.resolve()` prüft
-    // die Gültigkeit von `action_id` bereits selbst (liefert einen eigenen
-    // Fehler für eine unbekannte/bereits aufgelöste ID) — der zusätzliche
-    // Session-Check war ohnehin redundant dazu, nicht die einzige
-    // Absicherung.
+    // Spec 0010: this command also confirms a note suggestion after
+    // `disconnect()` (see
+    // `app_logic::orchestration::suggest_note_update_on_disconnect`), when the
+    // session is by design already removed from `state.sessions`, so there is
+    // no session lookup here. `pending_action_confirmations.resolve()` checks
+    // `action_id` itself and fails for an unknown or already resolved id.
     app_logic::confirmation::resolve_action_confirmation(
         &state.pending_action_confirmations,
         &action_id,
@@ -742,7 +737,7 @@ pub async fn disconnect(app: AppHandle, session_id: SessionId) -> CommandResult<
             &state.pending_action_confirmations,
         )
         .await;
-        // Spec 0057, §4.2 (Etappe 4): läuft nur, wenn der Update-Vorschlag
+        // Spec 0057, §4.2: läuft nur, wenn der Update-Vorschlag
         // oben KEINEN eigenen Vorschlag gemacht hat — s. `orchestration::
         // should_suggest_note_shrink`-Doc-Kommentar für das
         // Zusammenspiel-Design (nie zwei konkurrierende Notiz-Dialoge am

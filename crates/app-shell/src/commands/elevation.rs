@@ -24,13 +24,8 @@ use app_logic::state::{AppState, SessionId};
 // Dateibrowser-Panel, analog zum interaktiven Terminal (Spec 0005, Abschnitt
 // 1: auch dort läuft rohe Tastatureingabe ungefiltert durch).
 //
-// Historische Anmerkung (Spec 0020, Teil 1): `remove()` (SFTP `REMOVE`)
-// wirkt nur auf Dateien, `sftp_download`/`sftp_delete` waren deshalb lange
-// auf Dateien beschränkt. Spec 0054 hebt das auf: `sftp_download_default`/
-// `sftp_download_dir` (Teil 2) laden Ordner rekursiv herunter, `sftp_delete`
-// (Teil 3, unten) löscht sie rekursiv über die neuen Trait-Methoden
-// `remove_dir`/das Zusammenspiel mit `list_dir`. "Umbenennen" (SFTP
-// `RENAME`, für beide Eintragstypen) war davon nie betroffen.
+// Ordner werden rekursiv heruntergeladen und gelöscht (Spec 0054);
+// "Umbenennen" (SFTP `RENAME`) gilt für beide Eintragstypen.
 
 /// Spec 0067, Teil A: Zugangsnachweis für den erhöhten SFTP-Kanal
 /// (`crate::elevated_sftp::ElevatedSftpSlot::lock_owned` und jedes
@@ -55,9 +50,8 @@ impl BrowserAccess {
 /// pro Aufruf (`elevated_user`); ist der erhöhte Kanal inzwischen weg oder
 /// läuft er als ein anderer Nutzer als erwartet, schlägt die Aktion fehl —
 /// nie ein stiller Rückfall auf den normalen Kanal oder einen anderen
-/// Nutzer (Spec 0067, A5: "kein stiller Upload als normaler Nutzer";
-/// spec-reviewer-Fund: Edit-Flow darf nicht unter einem inzwischen
-/// umgeschalteten Nutzer hochladen).
+/// Nutzer (Spec 0067, A5: "kein stiller Upload als normaler Nutzer"; das
+/// gilt auch für den Edit-Flow bei einem inzwischen umgeschalteten Nutzer).
 ///
 /// Spec 0084, A1: Der erhöhte Kanal hängt nicht mehr an der `Session`,
 /// sondern an der [`ElevatedSftpRegistry`]. Er wird deshalb hier — beim
@@ -339,8 +333,7 @@ impl ElevatedOperation {
 /// dieser Sperre herausgenommen werden.
 ///
 /// Zwei Stellen prüfen **zusätzlich** früher, und keine von beiden ersetzt
-/// diese Prüfung — beide können einen Zugriff nur **ablehnen**, nie zulassen
-/// (spec-reviewer, Runde 1/2):
+/// diese Prüfung — beide können einen Zugriff nur **ablehnen**, nie zulassen:
 /// * der Schnellabbruch in [`elevated_operation`], damit ein schon
 ///   widerrufener Zugriff nicht erst auf die Sperre wartet;
 /// * [`BrowserSftpGuard::sftp`], das zu Befehlsbeginn einmal hier durchgeht
@@ -391,7 +384,7 @@ async fn elevated_operation(
     // (`read_file`/`write_file` überträgt eine ganze Datei in einem Aufruf):
     // ohne sie hinge der Rest einer abgebrochenen Rekursion hinter einem
     // laufenden Transfer, statt sofort mit `ELEVATED_CHANNEL_INACTIVE`
-    // zurückzukommen (spec-reviewer, Runde 2).
+    // zurückzukommen.
     if slot.is_revoked() {
         revoked_mid_command.store(true, Ordering::SeqCst);
         return Err(SshError::ChannelError(
@@ -441,9 +434,9 @@ pub(super) enum BrowserSftpGuard<'a> {
 impl BrowserSftpGuard<'_> {
     /// Der Kanal, über den dieser Befehl seine SFTP-Operationen ausführt.
     ///
-    /// Prüft beim **ersten** Zugriff genau das, was schon Spec 0084 §9 hier
-    /// prüfte (Widerruf, herausgenommener Kanalwert, umgeschalteter
-    /// Ziel-Nutzer) und scheitert wie bisher mit der jeweiligen Meldung. Die
+    /// Prüft beim **ersten** Zugriff Widerruf, herausgenommenen Kanalwert und
+    /// umgeschalteten Ziel-Nutzer (Spec 0084 §9) und scheitert mit der
+    /// jeweiligen Meldung. Die
     /// Prüfung bleibt danach nicht stehen: Der zurückgegebene Wert führt sie
     /// vor **jeder** einzelnen Operation erneut aus (Spec 0085, A1.1), auch
     /// in Befehlen, die es noch nicht gibt — ein Befehl kann keine Operation
@@ -461,8 +454,7 @@ impl BrowserSftpGuard<'_> {
                 expected_user,
                 revoked_mid_command,
             } => {
-                // Erstzugang: dieselben Prüfungen wie bisher, dieselben
-                // Meldungen. Die Sperre wird sofort wieder freigegeben —
+                // Erstzugang: Die Sperre wird sofort wieder freigegeben —
                 // gehalten wird sie nur um eine einzelne Operation herum.
                 match elevated_access(slot, expected_user).await {
                     Ok(_) => Ok(BrowserSftp::Elevated {
@@ -564,13 +556,9 @@ mod audit;
 mod sftp_impl;
 pub(super) use audit::{audit_elevated_change, ElevatedAudit};
 
-/// Spec 0067, A5 (baut auf der Audit-Erfassbarkeit aus 0054 auf): jede
-/// server-verändernde Browser-Aktion im erhöhten Modus hinterlässt eine
-/// strukturierte Log-Zeile mit Kennzeichnung "erhöht" + Ziel-Nutzer, Quelle
-/// "manuell". Nur Aktion und Pfade, nie Dateiinhalte.
-/// Auch bei einem Fehlschlag protokolliert (`ok = false`) — ein rekursives
-/// Löschen/chmod kann mittendrin scheitern, nachdem schon Einträge geändert
-/// wurden.
+/// Locks the channel chosen for a command: the normal channel for the whole
+/// command, the elevated one only wrapped (locked per operation later, see
+/// [`BrowserSftpGuard`]). No channel entry means `ElevatedInactive`.
 pub(super) async fn lock_browser_sftp<'a>(
     session: &'a Session,
     channel: &BrowserChannel,
@@ -713,10 +701,10 @@ async fn enable_elevation(
 /// auch beim Öffnen des Browsers auf, damit ein evtl. noch offener Kanal nie
 /// unbemerkt aktiv bleibt.
 ///
-/// Spec 0084, §9 (Klarstellung 2026-09-28): Der Kanal wird nicht nur
+/// Spec 0084, §9: Der Kanal wird nicht nur
 /// ausgehängt, sondern widerrufen — ein Befehl, der ihn gerade festhält,
 /// kann ihn danach nicht mehr benutzen; der Widerruf wartet auf einen
-/// laufenden Vorgang. Eine unbekannte Sitzungskennung liefert wie bisher
+/// laufenden Vorgang. Eine unbekannte Sitzungskennung liefert
 /// `Err("session not found")` (T9).
 #[tauri::command]
 pub async fn sftp_elevation_disable(
@@ -782,12 +770,10 @@ pub async fn sftp_elevation_status(
     Ok(guard.as_ref().map(|elevated| elevated.target_user.clone()))
 }
 
+/// The last path segment (`/srv/data/` → `data`); the whole input when there
+/// is no segment (`/`). Trailing slashes are trimmed first, otherwise
+/// `rsplit('/')` yields an empty string and the fallback returns the full path.
 pub(super) fn file_name_of(path: &str) -> String {
-    // Führender Trim gegen einen abschließenden `/` (z. B. `/srv/data/`) —
-    // ohne ihn liefert `rsplit('/').next()` einen leeren String, der
-    // Filter greift, und der `unwrap_or(path)`-Fallback gibt versehentlich
-    // den GESAMTEN Pfad statt nur seines letzten Segments zurück (Spec-
-    // Reviewer-Fund, Spec 0054, Review des Gesamtpakets).
     path.trim_end_matches('/')
         .rsplit('/')
         .next()
@@ -796,21 +782,15 @@ pub(super) fn file_name_of(path: &str) -> String {
         .to_string()
 }
 
-/// Spec-Reviewer-Fund (Spec 0054, Review des Gesamtpakets, ERHÖHTE
-/// Priorität): jeder Punkt, an dem ein vom SFTP-SERVER gelieferter Name
-/// (`RemoteEntry::name`, oder ein daraus über `file_name_of` abgeleiteter
-/// Name) als LOKALES Pfadsegment verwendet wird (rekursiver Ordner-
-/// Download, "Lokal öffnen"), ist ein klassisches Zip-Slip-Risiko: ein
-/// (kompromittierter oder fehlerhaft implementierter) Server könnte statt
-/// eines normalen Dateinamens `"../../.zshrc"` oder einen absoluten Pfad
-/// wie `"/Users/u/.ssh/authorized_keys"` liefern — `PathBuf::join(..)`
-/// verlässt bei `..`-Segmenten das Zielverzeichnis, und bei einem
-/// absoluten Pfad ERSETZT `join()` den kompletten bisherigen Präfix statt
-/// ihn anzuhängen. Lehnt jeden Namen ab, der nicht GENAU EIN normales
-/// Pfadsegment ist (kein `.`/`..`, kein eingebetteter Separator, keine
-/// führende Root/Präfix-Komponente) — funktioniert plattformunabhängig,
-/// da `Path::components()` die jeweils betriebssystemeigene
-/// Separator-/Präfix-Erkennung übernimmt.
+/// Zip-Slip guard (Spec 0054): every place that uses a name delivered by the
+/// SFTP server (`RemoteEntry::name`, or one derived via `file_name_of`) as a
+/// LOCAL path segment (recursive folder download, "open locally") must pass
+/// here. A compromised or faulty server could send `"../../.zshrc"` or an
+/// absolute path: `PathBuf::join(..)` leaves the target folder on `..` and
+/// REPLACES the whole prefix on an absolute path. Rejects every name that is
+/// not EXACTLY ONE normal path segment (no `.`/`..`, no embedded separator, no
+/// root/prefix component); `Path::components()` applies the separator and
+/// prefix rules of the host OS.
 ///
 /// Spec 0054, Teil 4: unter Windows zusätzlich kein `:` — dort wäre
 /// `a.txt:b.lnk:$DATA` kein Dateiname, sondern ein Datenstrom einer

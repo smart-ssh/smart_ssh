@@ -101,19 +101,12 @@ use app_logic::connect::session_builder::should_create_chat_session;
 #[cfg(test)]
 use app_logic::session::Session;
 
-/// Spec 0047, Fund D2: `SshError` trägt seit Spec 0024 einen stabilen
-/// `code()` fürs Frontend-Mapping — das frühere pauschale `?` auf
-/// `ssh_transport::connect(...)` (über die damalige Pauschal-Umwandlung)
-/// verwarf ihn bislang und lieferte
-/// `code: None`. Ein Tester mit nicht erreichbarem Server sah dadurch nur
-/// den rohen, hart-deutschen `Display`-Text inkl. OS-Fehlertext, auch im
-/// englischen UI. Eigene, kleine Funktion statt eines Inline-`.map_err`
-/// in `connect_session`, damit dieser eine Mapping-Schritt (anders als
-/// `connect_session` als Ganzes) isoliert testbar ist.
-/// Spec 0101, A9.1: Der Code kommt vollständig aus [`SshError::code`] —
-/// der Zustand des Schlüsselbunds spielt für ihn keine Rolle mehr (seit A9
-/// liegen die Secrets in der Datenbank, s.
-/// `app_logic::error::ssh_command_error`).
+/// Maps a transport error to a [`CommandError`] that keeps the stable
+/// [`SshError::code`] for the frontend (Spec 0024, Spec 0047 D2): without the
+/// code the UI would show the raw `Display` text, including the OS error, in
+/// every language. The code comes entirely from `SshError::code`, never from
+/// the keychain state (Spec 0101, A9.1; see `app_logic::error::ssh_command_error`).
+/// A function of its own so this one step can be tested in isolation.
 fn map_connect_result(
     result: Result<ssh_transport::ConnectOutcome, SshError>,
 ) -> CommandResult<ssh_transport::ConnectOutcome> {
@@ -143,9 +136,8 @@ fn map_connect_result(
 /// `persist_chat_session` (Spec 0040, Abschnitt 4, erster Fix-Punkt):
 /// `false` für MCP-ausgelöste Verbindungsaufbauten
 /// (`mcp_backend::AppMcpBackend::ensure_session`) — eine rein MCP-
-/// ausgelöste Sitzung erzeugt dann gar keine `chat_sessions`-Zeile, statt
-/// (wie vorher) eine inhaltsleere, aber existierende Zeile anzulegen, die
-/// dennoch im "Sitzungen fortsetzen"-Screen aufgetaucht wäre. Bewusst
+/// ausgelöste Sitzung erzeugt dann gar keine `chat_sessions`-Zeile, die
+/// sonst leer im "Sitzungen fortsetzen"-Screen auftauchen würde. Bewusst
 /// unabhängig von `resume` geprüft: `resume: Some(..)` lädt ohnehin nur
 /// eine bereits bestehende Zeile (legt nie eine neue an), MCP ruft
 /// `connect_session` aber nie mit `resume: Some(..)` auf (kein MCP-Tool
@@ -170,6 +162,9 @@ pub(crate) async fn connect_session<R: tauri::Runtime>(
     .await
 }
 
+/// [`connect_session`] with an optional progress/cancel handle (`None` for
+/// callers without a connect dialog). A failed attempt is reported to the
+/// activity observers, tagged with the step it failed in.
 pub(crate) async fn connect_session_with_progress<R: tauri::Runtime>(
     app: &AppHandle<R>,
     state: &AppState,
@@ -259,7 +254,7 @@ async fn connect_session_steps<R: tauri::Runtime>(
             .store_err()?
     };
     let active_config = active_ai_provider_config(state).await?;
-    // Issue #162: Einstellung des Providers (Default an).
+    // The provider's web-research setting (issue #162, default on).
     let (ai_provider, ai_provider_budget) = build_ai_provider_from_config_async(
         &state.rate_limit_registry,
         &state.ai_provider_kinds,
@@ -392,10 +387,6 @@ async fn connect_session_steps<R: tauri::Runtime>(
     Ok(session_id)
 }
 
-// --- Spec 0034, Abschnitt 8: persistente Chat-Sitzungen ------------------
-
-/// Spec 0034, Abschnitt 6/8: Liste vergangener Sitzungen für den
-/// Auswahl-Screen beim Verbinden, neueste zuerst.
 /// Issue #355, Spec 0105: reconnects a lost session in place. Tab, session
 /// id, chat history and AI context stay; the transport is replaced by a
 /// fresh connection that went through the same path as a first connect
@@ -543,6 +534,8 @@ pub(crate) async fn reconnect_session_inner<R: tauri::Runtime>(
     }
 }
 
+/// Spec 0034, Abschnitt 6/8: past chat sessions of a server for the picker
+/// shown when connecting, newest first.
 #[tauri::command]
 pub async fn list_chat_sessions(
     state: State<'_, AppState>,
@@ -697,20 +690,8 @@ fn ensure_first_run_notice_acknowledged<R: tauri::Runtime>(
     }
 }
 
-#[cfg(test)]
-mod tests_auth_prompt;
-
-#[cfg(test)]
-mod tests_session_gate;
-
-#[cfg(test)]
-mod tests_chat_session;
-
-#[cfg(test)]
-mod tests_map_result;
-
-#[cfg(test)]
-mod tests_flow;
+/// Spec 0007, Abschnitt 4: the user's decision on a pending host key
+/// (see `connect`); fails with `CONFIRMATION_NOT_PENDING` when none waits.
 #[tauri::command]
 pub async fn confirm_host_key(
     state: State<'_, AppState>,
@@ -753,3 +734,18 @@ pub async fn cancel_auth_prompt(state: State<'_, AppState>, id: String) -> Comma
     .or_code(app_logic::auth_prompter::AUTH_PROMPT_NOT_PENDING)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests_auth_prompt;
+
+#[cfg(test)]
+mod tests_session_gate;
+
+#[cfg(test)]
+mod tests_chat_session;
+
+#[cfg(test)]
+mod tests_map_result;
+
+#[cfg(test)]
+mod tests_flow;
