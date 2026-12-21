@@ -196,6 +196,8 @@ describe("SessionView header (Issue #1366)", () => {
 describe("SessionView AI/SSH split (Spec 0053, Teil 2)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    apiMocks.getServer.mockResolvedValue(SERVER);
+    apiMocks.listGroups.mockResolvedValue([{ id: "g1", name: "Production" }]);
   });
 
   it("uses the default width when nothing is persisted", async () => {
@@ -348,6 +350,8 @@ describe("SessionView AI/SSH split (Spec 0053, Teil 2)", () => {
 describe("SessionView MCP session (Spec 0104)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    apiMocks.getServer.mockResolvedValue(SERVER);
+    apiMocks.listGroups.mockResolvedValue([{ id: "g1", name: "Production" }]);
   });
 
   function renderMcpView(clientName: string | null) {
@@ -386,6 +390,12 @@ describe("SessionView MCP session (Spec 0104)", () => {
 });
 
 describe("SessionView header items (Issue #611)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiMocks.getServer.mockResolvedValue(SERVER);
+    apiMocks.listGroups.mockResolvedValue([{ id: "g1", name: "Production" }]);
+  });
+
   it("renders a registered item in a normal session but not in an MCP session", () => {
     registerSessionHeaderItem({
       id: "probe",
