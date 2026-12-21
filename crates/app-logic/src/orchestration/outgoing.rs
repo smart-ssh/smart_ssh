@@ -103,6 +103,11 @@ pub(crate) struct EvaluatedOutgoing {
     /// stored secret); carried out of that chain, not asked again. Checked against what the preparation
     /// actually inserts, see [`prepare_for_send`].
     pub(crate) confirm_asked: bool,
+    /// The session's login-shell kind the decision (and its confirmation
+    /// notice about the stored sudo password) was made under. The send is
+    /// bound to it: if the shell was probed differently since, or this is
+    /// `None` (a binding built without a decision), the password is not fed.
+    pub(crate) shell: Option<ssh_manager_core::ssh::CommandShell>,
 }
 
 /// `Ok(None)`: no transform registered, send the original text unchanged.
@@ -151,7 +156,10 @@ pub(crate) async fn current_binding(
     command: &str,
 ) -> EvaluatedOutgoing {
     if session.safety.outgoing_transform.is_none() {
-        return EvaluatedOutgoing::default();
+        return EvaluatedOutgoing {
+            shell: Some(session.safety.command_shell()),
+            ..EvaluatedOutgoing::default()
+        };
     }
     let scope = outgoing_scope(session, profile_store).await;
     let preview = preview_text(session, Some(&scope), command);
@@ -164,6 +172,7 @@ pub(crate) async fn current_binding(
         scope: Some(scope),
         preview,
         confirm_asked,
+        shell: Some(session.safety.command_shell()),
     }
 }
 
