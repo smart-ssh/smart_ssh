@@ -16,7 +16,8 @@ use ssh_manager_core::ai::{AiProvider, ProviderType};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiProviderInfo {
     pub provider_type: ProviderType,
-    /// The effective endpoint (the per-type default when none is configured).
+    /// The effective endpoint (the per-type default when none is configured;
+    /// `extension:<kind>` for an extension provider, which has no URL).
     pub base_url: String,
     pub model: String,
 }

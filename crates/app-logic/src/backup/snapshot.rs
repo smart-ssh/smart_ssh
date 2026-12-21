@@ -11,7 +11,8 @@ use ssh_manager_core::backup::Section;
 use super::BackupOpError;
 use crate::host_key_store::DatabaseHostKeyStore;
 
-/// Section types of format version 1 (F10); all are required and version 1.
+/// Section types of format version 1 (F10); all but the security settings
+/// (below) are required and version 1.
 const SECTION_SERVERS: u16 = 1;
 const SECTION_GROUPS: u16 = 2;
 const SECTION_TAGS: u16 = 3;
@@ -89,8 +90,8 @@ pub struct Snapshot {
 /// Opaque digest of a [`Snapshot`]'s content (SHA-256 over a canonical,
 /// order-independent encoding of every entry, including host keys). Secrets
 /// enter only as a per-entry digest. Nothing is stored; it is recomputed from
-/// the content. Its `Debug` output is the hex digest, which reveals nothing
-/// about the content.
+/// the content. Its `Debug` output shows only the first six bytes of the digest,
+/// which reveals nothing about the content.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SnapshotToken([u8; 32]);
 
@@ -179,6 +180,9 @@ impl Snapshot {
         Snapshot::from_parts(db, host_keys)
     }
 
+    /// Builds a snapshot from the database rows and the host keys. A damaged
+    /// security setting is an error; one of the wrong shape leaves the whole
+    /// security-settings section out (`None`).
     pub fn from_parts(
         db: DatabaseSnapshot,
         host_keys: Vec<HostKeyRow>,
@@ -224,6 +228,7 @@ impl Snapshot {
         })
     }
 
+    /// Row counts per section, safe to log.
     pub fn counts(&self) -> SnapshotCounts {
         SnapshotCounts {
             servers: self.servers.len(),

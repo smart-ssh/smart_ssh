@@ -23,13 +23,17 @@ pub trait ForegroundService: Send + Sync {
     fn set_wake_lock(&self, held: bool) -> Result<(), String>;
 }
 
+/// What the controller has told the platform so far.
 #[derive(Default)]
 struct State {
     sessions: usize,
+    /// Whether the foreground service is started.
     running: bool,
+    /// Number of live [`ActivityGuard`]s; the wake lock is held while > 0.
     activities: usize,
 }
 
+/// Decides when the foreground service runs and the wake lock is held.
 pub struct KeepAliveController {
     service: Arc<dyn ForegroundService>,
     state: Mutex<State>,
@@ -42,6 +46,7 @@ fn log(what: &str, result: Result<(), String>) {
 }
 
 impl KeepAliveController {
+    /// A controller driving `service`; nothing is started until a session opens.
     pub fn new(service: Arc<dyn ForegroundService>) -> Arc<Self> {
         Arc::new(Self {
             service,
@@ -144,6 +149,7 @@ impl IdleActivity {
         Self::with_controller(INSTALLED.get().cloned(), TERMINAL_IDLE_TIMEOUT)
     }
 
+    /// Like [`IdleActivity::new`] with an explicit controller and idle timeout.
     pub fn with_controller(
         controller: Option<Arc<KeepAliveController>>,
         timeout: Duration,
@@ -161,6 +167,7 @@ impl IdleActivity {
         self.touch_at(Instant::now());
     }
 
+    /// [`IdleActivity::touch`] at a given time.
     pub fn touch_at(&mut self, now: Instant) {
         let Some(c) = &self.controller else { return };
         if self.guard.is_none() {

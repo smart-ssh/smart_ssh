@@ -31,7 +31,8 @@ pub const DEFAULT_SECONDS: u64 = 60;
 /// Waits before attempt 1, 2, 3, 4; every later wait is the last value.
 const WAITS_SECS: [u64; 4] = [2, 4, 8, 15];
 
-/// The allowed values of the setting: Off, 30 s, 60 s, 5 min.
+/// The time budget of the stored setting: `None` for off (`0`), otherwise
+/// 30 s, 60 s or 5 min; a missing or any other value gives [`DEFAULT_SECONDS`].
 pub fn budget_from_stored(value: Option<&serde_json::Value>) -> Option<Duration> {
     let seconds = match value.and_then(serde_json::Value::as_u64) {
         Some(0) => return None,
@@ -71,6 +72,7 @@ pub fn is_retryable_code(code: Option<&str>) -> bool {
 /// Result of one automatic attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttemptResult {
+    /// The connection is back.
     Connected,
     /// Failed in a way waiting may fix.
     Retry,
@@ -82,6 +84,7 @@ pub enum AttemptResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AutoReconnectEnd {
+    /// An attempt connected.
     Reconnected,
     /// The configured time ran out.
     GaveUp,
@@ -99,15 +102,18 @@ pub struct StopHandle {
 }
 
 impl StopHandle {
+    /// Ends the attempts; wakes a loop that is waiting.
     pub fn stop(&self) {
         self.stopped.store(true, Ordering::SeqCst);
         self.notify.notify_waiters();
     }
 
+    /// Whether [`StopHandle::stop`] was called.
     pub fn is_stopped(&self) -> bool {
         self.stopped.load(Ordering::SeqCst)
     }
 
+    /// Resolves once the handle is stopped.
     async fn wait(&self) {
         loop {
             let notified = self.notify.notified();
@@ -184,10 +190,12 @@ pub struct AutoReconnectState {
 }
 
 impl AutoReconnectState {
+    /// Sets the loss hook; only the first call has an effect.
     pub fn set_hook(&self, hook: ConnectionLostHook) {
         let _ = self.hook.set(hook);
     }
 
+    /// Calls the hook, if one is set.
     pub(crate) fn fire_hook(&self, session_id: SessionId) {
         if let Some(hook) = self.hook.get() {
             hook(session_id);
@@ -224,6 +232,7 @@ impl AutoReconnectState {
         }
     }
 
+    /// Whether a run is registered and not stopped.
     pub fn is_running(&self) -> bool {
         ssh_manager_core::sync::lock_tolerating_poison(&self.stop)
             .as_ref()
@@ -246,12 +255,17 @@ impl AutoReconnectState {
 pub enum AutoReconnectPhase {
     /// Attempts run (the payload carries the number of the next/current one).
     Running,
+    /// The connection is back.
     Reconnected,
+    /// The time ran out.
     GaveUp,
+    /// Stopped by the user, a closing tab or a manual reconnect.
     Stopped,
+    /// An attempt needs the user.
     Blocked,
 }
 
+/// Payload of the `AUTO_RECONNECT_CHANGED` event.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -261,6 +275,7 @@ pub(crate) struct AutoReconnectChangedPayload {
     attempt: u32,
 }
 
+/// Tells the frontend the phase of the automatic reconnect of a session.
 pub fn emit_auto_reconnect_changed(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
