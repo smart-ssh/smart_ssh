@@ -25,8 +25,8 @@ interface SessionTabBarProps {
  * Spec 0017, Abschnitt 3: ein Tab pro offener Session (Servername,
  * bei MCP-Tabs "<Client> @ <Server>" samt MCP-Abzeichen, Spec 0104,
  * Statuspunkt, Schließen-Button), plus ein "+"-Button am Ende, der die
- * Verbinden-Ansicht öffnet. Die frühere "Übersicht"-Kachel gibt es nicht
- * mehr: "Verbinden" in der Titelleiste (`AppHeader`) führt zur Übersicht.
+ * Verbinden-Ansicht öffnet. Zur Übersicht führt "Verbinden" in der
+ * Titelleiste (`AppHeader`).
  *
  * **Kein `data-tauri-drag-region`** auf den Tabs/Buttons selbst (Spec 0014,
  * Abschnitt 5 / Spec 0017, Abschnitt 3) — die bleiben klickbar statt das

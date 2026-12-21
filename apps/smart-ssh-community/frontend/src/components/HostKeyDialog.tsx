@@ -45,20 +45,15 @@ export function HostKeyDialog({ event, onDecision }: HostKeyDialogProps) {
     onDecision({ decision });
   }
 
-  // Unabhängiger Review-Pass (Spec 0014/0017): dieser Dialog kann von
-  // `ServerList` ausgelöst werden, während gerade ein Session-Tab aktiv ist
-  // (z. B. ein MCP-initiierter `connect()` auf einen neuen Server) — der
-  // gesamte `MainScreen`-Zweig, in dem `ServerList` hängt, steht dann unter
-  // `App.tsx`s `className="hidden"` (`display:none`). `display:none` auf
-  // einem Vorfahren blendet auch `fixed`-positionierte Nachfahren aus, ein
-  // sicherheitskritischer Host-Key-Mismatch-Dialog wäre also unsichtbar,
-  // der Verbindungsaufbau bliebe unbestätigt hängen. Ein Portal nach
-  // `document.body` umgeht das, ohne `ServerList`s Zustand/Logik verschieben
-  // zu müssen.
-  // Den Verbindungs-Dialog rendert das stets gemountete `HostKeyPromptHost`
-  // an der `App`-Wurzel (Issue #12, ADR 0104); das Portal ist trotzdem
-  // nötig — `ServerForm` zeigt diesen Dialog für die Test-Verbindung aus
-  // seinem eigenen (ausblendbaren) Teilbaum heraus.
+  // Portal nach `document.body`: Der Dialog hat zwei Aufrufer.
+  // `HostKeyPromptHost` rendert ihn an der `App`-Wurzel (Issue #12, ADR 0104)
+  // für Verbindungen, `RemoteServerForm` für die Test-Verbindung aus seinem
+  // eigenen Teilbaum. Dieser Teilbaum steht unter `App.tsx`s
+  // `className="hidden"` (`display:none`), solange ein Session-Tab aktiv ist,
+  // und `display:none` auf einem Vorfahren blendet auch `fixed`-positionierte
+  // Nachfahren aus. Ohne Portal wäre ein sicherheitskritischer
+  // Host-Key-Mismatch-Dialog dann unsichtbar und der Verbindungsaufbau bliebe
+  // unbestätigt hängen.
   const rejectLabel = isMismatch ? t("hostKeyDialog.cancelConnection") : t("hostKeyDialog.reject");
   const trustLabel = isMismatch ? t("hostKeyDialog.trustAnyway") : t("hostKeyDialog.trust");
   const rowClass = "grid grid-cols-[6rem_1fr] gap-3 border-t border-border px-3 py-2 first:border-t-0 narrow:grid-cols-1 narrow:gap-1";

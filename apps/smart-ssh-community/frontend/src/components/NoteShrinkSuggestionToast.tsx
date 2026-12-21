@@ -63,7 +63,7 @@ export function NoteShrinkSuggestionToast() {
       // überhaupt State geändert wird.
       if (snoozedServerIds.has(event.serverId)) return;
       setSuggestions((prev) => [
-        // spec-reviewer-Fund (Review dieses Schritts): derselbe Server kann
+        // Derselbe Server kann
         // über mehrere Verbindungsenden hinweg erneut vorgeschlagen werden
         // (z. B. wenn die vorherige Karte nie beantwortet wurde) — ohne
         // Deduplizierung hätten zwei Karten denselben `key={serverId}`
@@ -143,7 +143,7 @@ export function NoteShrinkSuggestionToast() {
             {t("noteShrink.body")}
           </p>
           {/* Spec 0079, A2: dritter Knopf ("Später") zusätzlich zu den
-           * bisherigen zweien — bei `w-80` (320px, abzüglich `p-3` 296px
+           * beiden anderen — bei `w-80` (320px, abzüglich `p-3` 296px
            * nutzbar) reichen drei `text-xs`/`px-3`-Knöpfe in einer Zeile
            * rechnerisch nicht mehr aus. `flex-wrap` lässt sie sauber
            * umbrechen statt sich zu stauchen. */}

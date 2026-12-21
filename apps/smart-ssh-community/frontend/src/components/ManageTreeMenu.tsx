@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { MenuAnchor } from "../hooks/useMenuPlacement";
 import { Icon, Menu, MenuItem } from "./ui";
 
-/** Where the menu was opened: the top level of the tree or one group row. */
+/** Where the menu was opened: the top level of the tree, one group row or one saved server row. */
 export type TreeMenuTarget =
   | { kind: "root" }
   | { kind: "group"; id: string; name: string }

@@ -113,7 +113,7 @@ export function StartupGate({ initialState, children }: StartupGateProps) {
     // Aufräumfunktion, **bevor** `listen` zurückgekommen ist, muss sie
     // trotzdem abmelden können — sonst bleibt ein Zuhörer stehen, und beim
     // nächsten Mounten (React im Entwicklungsmodus) gibt es zwei, die
-    // dieselbe Frage doppelt verarbeiten (Review-Fund Runde 1).
+    // dieselbe Frage doppelt verarbeiten.
     const prompt = onStartupPrompt((request) => {
       if (cancelled) return;
       if (request.kind === "notice") {
@@ -125,7 +125,7 @@ export function StartupGate({ initialState, children }: StartupGateProps) {
     });
     const unlocked = onStartupUnlocked(() => {
       if (cancelled) return;
-      // A16: Erst jetzt sind `store` und `os` registriert — die
+      // A16: Erst nach dem Entsperren sind `store` und `os` registriert — die
       // gespeicherte Sprachwahl aus Spec 0024 wird nachgeholt (ADR 0095
       // §8). Ein Fehler dabei ist kein Grund, die App nicht zu zeigen.
       void applyStoredLanguage().catch((err: unknown) => console.error(err));
@@ -138,14 +138,14 @@ export function StartupGate({ initialState, children }: StartupGateProps) {
       // `Ok`, auch wenn niemand zuhört: Ginge die erste Frage verloren,
       // liefe sie dort in die Zeitgrenze von fünf Minuten, und der Start
       // bräche mit „keine Antwort erhalten" ab. Der Merker unten ist die
-      // Zusage, dass kein Kommando vorher läuft — vorher hing es allein an
-      // der Reihenfolge zweier IPC-Nachrichten (Review-Fund Runde 1).
+      // Zusage, dass kein Kommando vorher läuft — nicht die Reihenfolge
+      // zweier IPC-Nachrichten.
       await Promise.all([prompt, unlocked]);
       if (cancelled) return;
       setListening(true);
       if (!initialState) await refresh();
     })().catch((err: unknown) => {
-      // **Kein stiller Endzustand** (spec-reviewer Runde 2, Spec 0059/§6).
+      // **Kein stiller Endzustand** (Spec 0059/§6).
       // Scheitert das Anmelden der Zuhörer, bleibt `listening` falsch — und
       // damit kehrt der Effekt unten immer früh zurück, der Bildschirm
       // zeigt endlos „wird fortgesetzt" und der Knopf „Erneut versuchen"

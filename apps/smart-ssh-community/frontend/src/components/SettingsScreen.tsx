@@ -64,8 +64,7 @@ interface NavCategory {
 
 /**
  * Spec 0050, Teil 1: zweispaltige Settings-Struktur (Navigation links,
- * Inhalt rechts) statt der bisherigen ungegliederten langen Liste in
- * `AiProviderSettings`.
+ * Inhalt rechts)
  *
  * **Spec 0050, Abschnitt 1.2 — kritisch**: über `registerSettingsSection`
  * (Spec 0038) registrierte Sektionen (der einzige tatsächlich gerenderte
@@ -118,9 +117,9 @@ export function SettingsScreen({ nav: navProp, onNavChange: onNavChangeProp, onP
   // bestehende Registrierung ohne `label`, z. B. die private Lizenz-
   // Sektion vor einer Anpassung), fällt in dem Fall auf die `id` zurück.
   //
-  // Spec 0055, Teil 4: `label` kann jetzt ZUSÄTZLICH ein
+  // Spec 0055, Teil 4: `label` kann ZUSÄTZLICH ein
   // Übersetzungsschlüssel sein (s. `resolveSectionLabel`) — das eingebaute
-  // "chat-retention"/"mcp-server" nutzen das seit diesem Schritt, damit in
+  // "chat-retention"/"mcp-server" nutzen das, damit in
   // der englischen UI nicht die festen deutschen Strings aus
   // `registerBuiltinExtensions.ts` erscheinen.
   const registeredSections = useSyncExternalStore(

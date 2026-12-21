@@ -14,8 +14,8 @@ import { HostKeyDialog } from "./HostKeyDialog";
  * `App` neben `ToastHost` außerhalb aller Tab-/Session-Zweige gerendert,
  * damit eine Host-Key-Abfrage — auch für einen vom Backend ausgelösten
  * Verbindungsaufbau, z. B. über MCP — unabhängig davon erscheint, welcher
- * Tab gerade aktiv ist. Vorher lebte der Listener in `ServerList`, das bei
- * aktivem "Verwalten"-/"Filter-Regeln"-Tab nicht gemountet ist.
+ * Tab gerade aktiv ist (`ServerList` ist bei aktivem
+ * "Verwalten"-/"Filter-Regeln"-Tab nicht gemountet).
  *
  * Eine Abfrage zur Zeit: ein neueres Event ersetzt das angezeigte; das
  * ersetzte läuft im Backend in den Timeout und gilt dort als Ablehnung

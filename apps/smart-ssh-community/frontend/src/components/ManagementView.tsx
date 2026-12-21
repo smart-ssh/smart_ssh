@@ -28,8 +28,7 @@ interface ManagementViewProps {
    * Servers — übergeben von `App.tsx` über den `navigationBus`. `null`/
    * `undefined` im Normalfall (regulärer Aufruf über die Navigation). */
   initialSelection?: Selection | null;
-  /** spec-reviewer-Fund (Review dieses Schritts): ohne diesen Rückkanal
-   * bliebe `initialSelection` in `App.tsx` dauerhaft gesetzt — ein SPÄTERER
+  /** Ohne diesen Rückkanal bliebe `initialSelection` in `App.tsx` dauerhaft gesetzt — ein SPÄTERER
    * manueller Wechsel auf "Verwalten" (nach Verlassen und Zurückkommen,
    * `ManagementView` wird dabei unmounted) würde denselben Server erneut
    * aufspringen lassen, obwohl der Nutzer längst etwas anderes wollte.

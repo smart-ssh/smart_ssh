@@ -195,8 +195,8 @@ function KeyFileMissingNote({ path }: { path: string }) {
 
 /**
  * Spec 0007, Abschnitt 7 / Spec 0033: Klick auf einen Server löst
- * `connect()` aus. Server erscheinen jetzt nach Gruppen-Hierarchie
- * gegliedert (Spec 0033, Abschnitt 3) statt als flache Liste — der lokale
+ * `connect()` aus. Server erscheinen nach Gruppen-Hierarchie
+ * gegliedert (Spec 0033, Abschnitt 3) — der lokale
  * Pseudo-Server (Spec 0032) fix angeheftet oberhalb aller Gruppen.
  * Die Host-Key-Abfrage (`host-key-verification-needed`) zeigt nicht diese
  * Liste, sondern das stets gemountete `HostKeyPromptHost` an der
@@ -429,7 +429,7 @@ export function ServerList({
    * Screen beim App-Start zu sperren.
    *
    * Spec 0034, Abschnitt 6: "Hat ein Server noch keine gespeicherte
-   * Sitzung: kein Auswahl-Screen, direktes Verbinden wie bisher" — der
+   * Sitzung: kein Auswahl-Screen, direktes Verbinden" — der
    * lokale Pseudo-Server hat nie eine gespeicherte Sitzung (Spec 0032:
    * keine `servers`-Zeile, s. `commands::connect_session`s
    * `is_local`-Zweig), `listChatSessions` liefert für ihn also ohnehin
@@ -497,13 +497,11 @@ export function ServerList({
   };
 
   const handleFirstRunNoticeAcknowledged = async (afterStored: () => void) => {
-    // Unabhängiger Review-Pass (Spec 0031): `setFirstRunAcknowledged(true)`
-    // lief vorher VOR dem `await` unten — schlug das Speichern fehl, glaubte
-    // das Frontend fortan "bestätigt", während der Store weiter `false`
-    // sagt. Der Screen wäre dann bis zum Neustart nie wieder erschienen,
-    // jeder weitere Verbindungsversuch wäre am Backend-Gate gescheitert.
-    // Jetzt wird der lokale Zustand erst NACH erfolgreichem Speichern
-    // gesetzt.
+    // Spec 0031: Der lokale Zustand wird erst NACH erfolgreichem Speichern
+    // gesetzt. Schlüge das Speichern fehl und `setFirstRunAcknowledged(true)`
+    // liefe vorher, glaubte das Frontend fortan "bestätigt", während der
+    // Store weiter `false` sagt: Der Screen erschiene bis zum Neustart nie
+    // wieder, und jeder Verbindungsversuch scheiterte am Backend-Gate.
     const server = pendingConnectServer;
     const resumeId = pendingResumeId;
     setPendingConnectServer(null);
@@ -722,8 +720,8 @@ export function ServerList({
         </ul>
       )}
 
-      {/* Spec 0069, Teil C1 (BL-0082): ersetzt den früheren
-       * Entwicklertext ("s. profiles_demo-Beispiel..."). Existieren
+      {/* Spec 0069, Teil C1 (BL-0082): Hinweis, wenn noch kein echter
+       * Server angelegt ist. Existieren
        * Gruppen, wird der Gruppenbaum unten ZUSÄTZLICH gezeigt (nicht
        * ausschließend) — s. `hasGroupTreeContent`. */}
       {!hasRealServers && !error && (
