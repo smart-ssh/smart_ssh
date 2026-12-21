@@ -50,7 +50,7 @@ pub struct McpServerConfig {
 }
 
 /// Connection-level limits of the listener (Spec 0028, §8). The defaults are
-/// the production values; tests use shorter ones via [`serve_with_limits`].
+/// the production values; tests inject their own via [`serve_with_limits`].
 #[derive(Debug, Clone, Copy)]
 pub struct ListenerLimits {
     pub header_read_timeout: Duration,

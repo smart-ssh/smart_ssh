@@ -392,8 +392,8 @@
     "aiBudgetWaiting": "Oczekiwanie na limit AI — następna próba za {{seconds}} s…",
     "suggestCommand": "Zaproponuj polecenie",
     "generateDocument": "Wygeneruj dokument: {{title}}",
-    "readFile": "Odczytaj plik: {{path}}",
-    "writeFile": "Zapisz plik: {{path}}",
+    "readFile": "Odczytaj plik:",
+    "writeFile": "Zapisz plik:",
     "updateNoteServer": "Zaktualizuj notatkę: serwer „{{name}}”",
     "updateNoteGroup": "Zaktualizuj notatkę grupy: „{{name}}”",
     "unknownTarget": "nieznany cel",
@@ -1192,6 +1192,7 @@
     "transferCancelled": "{{name}}: anulowano",
     "transferStopped": "{{name}}: zatrzymano",
     "transferIncomplete": "Niekompletny plik pozostał na serwerze: {{path}}",
+    "transferFailed": "Transfer nie powiódł się.",
     "transferFiles": "{{done}} z {{total}} plików",
     "transferDelete": "Usuwanie {{name}}",
     "transferChmod": "Zmiana uprawnień {{name}}",
@@ -1762,5 +1763,18 @@
     "summaryFailed_other": "nieudane: {{count}}",
     "remaining": "pozostało {{time}}",
     "mcpServerTitle": "Serwer MCP"
+  },
+  "noteDiff": {
+    "added": "Dodany wiersz",
+    "removed": "Usunięty wiersz",
+    "changed": "Zmieniony wiersz",
+    "moved": "przeniesiony",
+    "movedFromTo": "Przeniesiony z wiersza {{from}} do wiersza {{to}}",
+    "removedPart": "Usunięto",
+    "addedPart": "Dodano",
+    "invisibleChar": "Niewidoczny znak {{label}}",
+    "invisibleCharRun": "Niewidoczny znak {{label}}, {{times}} razy",
+    "invisibleMore": "Kolejne niewidoczne znaki: {{times}}",
+    "invisibleCount": "Niewidoczne znaki: {{n}}"
   }
 }

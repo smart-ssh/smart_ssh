@@ -392,8 +392,8 @@
     "aiBudgetWaiting": "Ожидание бюджета ИИ — следующая попытка через {{seconds}} с…",
     "suggestCommand": "Предложить команду",
     "generateDocument": "Создать документ: {{title}}",
-    "readFile": "Прочитать файл: {{path}}",
-    "writeFile": "Записать файл: {{path}}",
+    "readFile": "Прочитать файл:",
+    "writeFile": "Записать файл:",
     "updateNoteServer": "Обновить заметку: сервер «{{name}}»",
     "updateNoteGroup": "Обновить заметку группы: «{{name}}»",
     "unknownTarget": "неизвестная цель",
@@ -1192,6 +1192,7 @@
     "transferCancelled": "{{name}}: отменено",
     "transferStopped": "{{name}}: остановлено",
     "transferIncomplete": "Неполный файл остался на сервере: {{path}}",
+    "transferFailed": "Не удалось выполнить передачу.",
     "transferFiles": "{{done}} из {{total}} файлов",
     "transferDelete": "Удаление {{name}}",
     "transferChmod": "Изменение прав {{name}}",
@@ -1762,5 +1763,18 @@
     "summaryFailed_other": "с ошибкой: {{count}}",
     "remaining": "осталось {{time}}",
     "mcpServerTitle": "MCP-сервер"
+  },
+  "noteDiff": {
+    "added": "Добавленная строка",
+    "removed": "Удалённая строка",
+    "changed": "Изменённая строка",
+    "moved": "перемещена",
+    "movedFromTo": "Перемещена со строки {{from}} на строку {{to}}",
+    "removedPart": "Удалено",
+    "addedPart": "Добавлено",
+    "invisibleChar": "Невидимый символ {{label}}",
+    "invisibleCharRun": "Невидимый символ {{label}}, раз: {{times}}",
+    "invisibleMore": "Ещё невидимых символов: {{times}}",
+    "invisibleCount": "Невидимые символы: {{n}}"
   }
 }

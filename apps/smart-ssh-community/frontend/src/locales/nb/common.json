@@ -390,8 +390,8 @@
     "aiBudgetWaiting": "Venter på AI-budsjett – neste forsøk om {{seconds}} s…",
     "suggestCommand": "Foreslå kommando",
     "generateDocument": "Lag dokument: {{title}}",
-    "readFile": "Les fil: {{path}}",
-    "writeFile": "Skriv fil: {{path}}",
+    "readFile": "Les fil:",
+    "writeFile": "Skriv fil:",
     "updateNoteServer": "Oppdater notat: server “{{name}}”",
     "updateNoteGroup": "Oppdater gruppenotat: “{{name}}”",
     "unknownTarget": "ukjent mål",
@@ -1176,6 +1176,7 @@
     "transferCancelled": "{{name}}: avbrutt",
     "transferStopped": "{{name}}: stoppet",
     "transferIncomplete": "Ufullstendig fil igjen på serveren: {{path}}",
+    "transferFailed": "Overføringen mislyktes.",
     "transferFiles": "{{done}} av {{total}} filer",
     "transferDelete": "Sletter {{name}}",
     "transferChmod": "Endrer rettigheter for {{name}}",
@@ -1732,5 +1733,18 @@
     "summaryFailed_other": "{{count}} mislyktes",
     "remaining": "{{time}} igjen",
     "mcpServerTitle": "MCP-server"
+  },
+  "noteDiff": {
+    "added": "Lagt til linje",
+    "removed": "Fjernet linje",
+    "changed": "Endret linje",
+    "moved": "flyttet",
+    "movedFromTo": "Flyttet fra linje {{from}} til linje {{to}}",
+    "removedPart": "Fjernet",
+    "addedPart": "Lagt til",
+    "invisibleChar": "Usynlig tegn {{label}}",
+    "invisibleCharRun": "Usynlig tegn {{label}}, {{times}} ganger",
+    "invisibleMore": "{{times}} flere usynlige tegn",
+    "invisibleCount": "Usynlige tegn: {{n}}"
   }
 }

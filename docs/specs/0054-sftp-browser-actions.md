@@ -2,7 +2,7 @@
 
 Status: umgesetzt
 Zweck: Welche Aktionen der Dateibrowser dem Nutzer anbietet, wie er sie bestätigt und welche Schutzmechanismen für manuelle, server-verändernde Aktionen gelten, darunter der Ablauf „Lokal öffnen, bearbeiten, Upload anbieten“.
-Bezüge: Spec 0020 (Dateibrowser, Freigabe lokaler Pfade), Spec 0053 (Layout), Spec 0058 (Meldungen), Spec 0067 (erhöhter Modus, Erfolgsmeldungen), Spec 0086 (Größengrenzen), ADR 0144 (Ordner-Upload).
+Bezüge: Spec 0020 (Dateibrowser, Freigabe lokaler Pfade), Spec 0053 (Layout), Spec 0058 (Meldungen), Spec 0067 (erhöhter Modus, Erfolgsmeldungen), Spec 0086 (Größengrenzen), ADR 0144 (Ordner-Upload), ADR 0182 (Werkzeugwahl des erhöhten rekursiven Befehls).
 
 ## Sicherheitsmodell
 
@@ -170,37 +170,94 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   Link ist (eine Anfrage nach dem kanonischen Pfad, sonst ein `lstat` je
   Ebene). Ist das nicht mehr so, bricht die Aktion an dieser Stelle mit
   einer übersetzten Meldung ab, die sagt, dass sich der Ordner geändert hat,
-  und den nächsten Schritt nennt (Fehlercode `SSH_SFTP_TREE_CHANGED`). Ist die gewählte Wurzel selbst inzwischen ein Link,
-  endet die Aktion ebenso, bevor etwas geändert wird;
+  und den nächsten Schritt nennt (Fehlercode `SSH_SFTP_TREE_CHANGED`). Im erhöhten Modus prüft die App außerdem vor der
+  ersten Änderung, dass die Ordner über dem gewählten Eintrag unverändert
+  sind, auch bei Dateien und bei chmod/chown ohne Rekursion: Der kanonische
+  Pfad des Servers für die Wurzel (bei einem einzelnen Eintrag für dessen
+  Elternordner) muss der gewählte Pfad sein; antwortet der Server darauf
+  nicht, muss jeder Ordner von `/` bis dorthin per `lstat` ein Ordner und
+  kein Link sein. Sonst endet die Aktion ebenso, bevor etwas geändert wird;
+  ein kanonischer Pfad, der sich später in einem Lauf ändert oder auf den der
+  Server später nicht mehr antwortet, gilt als Änderung und wird nicht erneut
+  per `lstat` unterhalb der Wurzel geprüft; hat der Server von Anfang an nicht
+  geantwortet, geht jede Prüfung des Laufs die `lstat`-Kette erneut von `/` aus.
+  Ein relativer gewählter Pfad (`./name`, `name`) wird einmal
+  anhand des Pfads von `.` in einen absoluten umgesetzt, bevor der Befehl auf
+  dem Server und die Prüfungen laufen (bei einem Server ohne die Erweiterung
+  zum Auflösen von Links genügt die einfache SFTP-Abfrage von `.`; die Ordner
+  darüber prüft dann die `lstat`-Kette ab `/`); antwortet der Server darauf
+  gar nicht, endet die Aktion mit `SSH_SFTP_TREE_CHANGED`. Ebenso endet chmod und
+  chown auf einen einzelnen Eintrag, der inzwischen ein Link ist (die
+  Änderung träfe das Ziel); Löschen eines einzelnen Eintrags entfernt nur
+  diesen und folgt nichts. Im normalen Modus bleibt es bei den Prüfungen
+  unterhalb der Wurzel und der `lstat`-Prüfung der Wurzel bei rekursivem
+  chmod/chown.
+  Nicht erkannt wird ein Ordner, den ein anderer Benutzer im selben
+  Elternordner auf den gewählten Namen umbenennt (die Auflistung liefert
+  weder Gerät noch Inode, ADR 0183); die Aktion trifft dann diesen Ordner;
   schon Gelöschtes bzw. Geändertes bleibt. Die Prüfung engt das Fenster ein,
   schließt es aber nicht: Prüfung und Aktion sind getrennte Anfragen, es
   bleibt ein kurzes Restfenster (Threat Model, Abschnitt 6). Kosten: je
   Eintrag eine zusätzliche Anfrage, ohne die Erweiterung eine je Ebene.
 - **Im erhöhten Modus auf dem Server:** Rekursives Löschen, chmod und chown
-  laufen dort als ein einziger sudo-Befehl (`rm -rf -- <Pfad>`,
+  laufen dort als ein einziger sudo-Befehl (`rm -rf -- <Name>` im betretenen Elternordner,
   `chmod -R -- <Modus> .` bzw. `chown -R -P -h -- <Besitzer> .` im
   betretenen Wurzelordner, unter `/bin/sh -c`, Pfad passend gequotet) – aber nur mit Werkzeugen, die
   den Baum über offene Ordner durchgehen und keinem Link folgen. Der Befehl
-  prüft das selbst, bevor er etwas ändert: `rm` und `chown` müssen GNU
-  coreutils oder BSD/macOS sein, `chmod` nur GNU coreutils (BSD/macOS-`chmod`
-  folgt einem Link als letzter Pfadteil). BusyBox und alles Unbekannte gehen
+  prüft das selbst, bevor er etwas ändert: `rm` muss GNU
+  coreutils oder BSD/macOS sein, `chmod` und `chown` nur GNU coreutils
+  (BSD/macOS-`chmod` folgt einem Link als letzter Pfadteil, BSD/macOS-`chown`
+  liest eine Zahl zuerst als Namen). BusyBox und alles Unbekannte gehen
   den Baum über Pfade durch und folgen einem während des Laufs ersetzten
   Ordner; dort läuft stets der geprüfte Einzelschritt-Weg, ebenso bei einem
   Pfad mit dem Ersatzzeichen U+FFFD (ein nicht-UTF-8-Name, der sich nicht
   ansprechen lässt). Vor dem Werkzeug prüft der Befehl die Wurzel: für chmod
   und chown muss sie ein Ordner und kein Link sein, für Löschen muss sie
-  existieren (ein Link zählt, er selbst wird entfernt); sonst ändert er
+  existieren (ein Link zählt, er selbst wird entfernt) und ihr Elternordner
+  wird betreten (`cd -P`) und mit dem gewählten Pfad verglichen wie bei chmod
+  und chown; `rm` löscht den Eintrag dann über seinen Namen im Elternordner.
+  Ist der physische Pfad des betretenen Ordners nicht der gewählte (ein Ordner
+  darüber wurde durch einen Link ersetzt), ändert der Befehl nichts und die
+  Aktion endet mit `SSH_SFTP_TREE_CHANGED`, ohne die Einzelschritte zu
+  starten; bei den übrigen Prüfungen ändert er
   nichts und die Einzelschritte laufen (und melden z. B. „nicht gefunden“).
   chmod und chown betreten die Wurzel (`cd`) und arbeiten auf `.`; ein
-  Vergleich des physischen Arbeitsordners (`cd -P`, gelesen vom externen `pwd`-Programm statt vom Shell-Builtin; fehlt es, gilt die Prüfung als nicht bestanden) mit dem
+  Vergleich des physischen Arbeitsordners (`cd -P`, gelesen vom externen `pwd`-Programm statt vom Shell-Builtin; fehlt es, gilt die Prüfung als nicht bestanden und die Aktion endet mit `SSH_SFTP_TREE_CHANGED`) mit dem
   gewählten Pfad fängt eine dazwischen durch einen Link ersetzte Wurzel (oder
   einen ersetzten Ordner darüber) ab, gleich auf welchem Dateisystem das Ziel
-  liegt (dann ändert der Befehl nichts, und die Einzelschritte laufen); ein
-  gewählter Pfad, der nicht kanonisch ist (Link oberhalb, `..`), nimmt
-  deshalb die Einzelschritte.
-  Das **Restfenster** je Werkzeugfamilie: `rm` und `chown` (GNU, BSD/macOS)
+  liegt (dann ändert der Befehl nichts, und die Aktion endet mit
+  `SSH_SFTP_TREE_CHANGED`, ohne Einzelschritte); ein relativer Pfad ist zu diesem Zeitpunkt schon absolut (s. oben); bei
+  jedem absoluten Pfad weicht der vom Server gelesene physische Pfad ab, wenn
+  ein Ordner darüber ein Link ist oder anders geschrieben wurde, und die Aktion
+  endet mit `SSH_SFTP_TREE_CHANGED` (bei chmod und chown endet auch ein
+  Pfad mit doppeltem Schrägstrich so, beim Löschen nur einer, dessen
+  doppelter Schrägstrich nicht unmittelbar vor dem letzten Namen steht; ein
+  abschließender Schrägstrich wird ignoriert; in den Einzelschritten gilt
+  ein doppelter Schrägstrich an jeder Stelle als dieselbe Stelle); ein Pfad mit `..`
+  (auch ein relativer), ein `.`-Teil in einem absoluten Pfad, ein leerer Pfad
+  und ein relativer Pfad, der nur aus `.`-Teilen besteht (der Home-Ordner
+  selbst, auch für Löschen, chmod und chown), enden im erhöhten Modus so, noch
+  bevor etwas geprüft oder geändert wird, auch auf Servern ohne die
+  Erweiterung; sonst werden `.`-Teile eines relativen Pfads verworfen.
+  Die Einzelschritte laufen nur, wenn der Befehl nichts geändert hat: wenn
+  sudo ihn ablehnt, bevor die Shell darunter startet (Werkzeug nicht erlaubt,
+  Passwort fehlt oder falsch), bei Ausstieg 70 (Werkzeuge nicht bekannt
+  sicher) oder 71 (Wurzel nicht wie verlangt) der gestarteten Shell, oder
+  wenn der Server die Ausführungsanfrage ausdrücklich ablehnt oder der
+  Kanal dafür nicht geöffnet werden kann. Eine fehlende Startmarke gilt nur
+  bei vollständigem Ergebnis (Ausstiegscode vorhanden, Ausgabe nicht
+  abgeschnitten) als Ablehnung von sudo. Scheitert er
+  auf andere Weise, nachdem das Werkzeug begonnen haben kann (anderer Ausstieg
+  ungleich 0 der gestarteten Shell, abgerissene Verbindung, ein Startfehler
+  nach dem Senden der Anfrage), endet die Aktion mit der übersetzten
+  Meldung „teilweise ausgeführt“ (Fehlercode `SSH_SFTP_TREE_CHANGED`: Ordner prüfen,
+  Aktion erneut ausführen); es folgen keine Einzelschritte. Ein Stopp oder der
+  Entzug des erhöhten Modus bleibt ein Stopp, keine Fehlermeldung.
+  Das **Restfenster** je Werkzeugfamilie: `rm` (GNU, BSD/macOS) und `chown` (GNU)
   folgen keinem Link unterhalb der Wurzel; wird die Wurzel von `rm` zwischen
-  Prüfung und Start ersetzt, entfernt es den Link selbst, nicht dessen Ziel;
+  Prüfung und Start ersetzt, entfernt es den Link selbst, nicht dessen Ziel,
+  und ein Elternordner, der nach dem Betreten ersetzt wird, wird nicht
+  verfolgt;
   die Wurzel von chmod/chown ist nach dem Betreten kein Operand mehr (offen
   bleibt nur ein Tausch nach dem `cd`; das Werkzeug arbeitet dann auf dem
   betretenen, also dem gewählten Ordner). GNU-`chmod` ab 9.5 folgt keinem Link; ältere
@@ -210,7 +267,14 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   ersetzt wird, wird verfolgt (Fenster: der Schritt eines Eintrags). Alle übrigen Fälle haben
   das Fenster der Einzelschritte (eine Anfrage zwischen Prüfung und
   Änderung). Werkzeugprüfung, Wurzelprüfung und Werkzeug laufen in einer
-  Shell unter demselben sudo und sehen so denselben `PATH`. Das gespeicherte
+  Shell unter demselben sudo; die Shell setzt ihren `PATH` selbst auf
+  `/usr/sbin:/usr/bin:/sbin:/bin`, sodass weder der Suchpfad des Aufrufers noch
+  der von sudo bestimmt, welches Programm läuft. BSD/macOS gilt nur, wenn
+  `uname` ein BSD nennt **und** das aufgelöste Werkzeug in einem dieser
+  Systemordner liegt; sonst nimmt der Befehl die Einzelschritte. Der Besitzer
+  geht als Zahl an das Werkzeug (GNU mit `+`, damit sie nie als Name gelesen
+  wird). BSD/macOS liest eine Zahl zuerst als Namen: dort nimmt jedes chown
+  mit Besitzer oder Gruppe immer die Einzelschritte. Das gespeicherte
   Sudo-Passwort geht nur an die eigene Passwortabfrage von sudo (Spec 0018,
   Abschnitte 5 und 8; auch dieser Befehl gehört zu den Aufrufern des
   gespeicherten Passworts). Das Löschen einer einzelnen Datei läuft im
@@ -225,8 +289,10 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   verschwindet bei Erfolg, Fehler und Rückfall sofort; bei einem Fehler
   bleibt die Zeile mit der Meldung stehen. Der Befehl hält die Verbindung
   nicht für die ganze Dauer gesperrt: Terminal, andere Dateiaktionen und
-  Trennen bleiben möglich. Lässt sudo das Werkzeug nicht zu, fehlt es oder
-  scheitert es, läuft die Aktion mit den geprüften Einzelschritten weiter.
+  Trennen bleiben möglich. Lässt sudo das Werkzeug nicht zu oder ist es nicht
+  bekannt sicher, läuft die Aktion mit den geprüften Einzelschritten weiter;
+  scheitert es, nachdem es begonnen haben kann, endet die Aktion als
+  teilweise ausgeführt (siehe oben).
   Für chmod wird der gewählte Modus symbolisch übergeben: erst Ausführen für
   alle entziehen (`a-x`), dann Lesen und Schreiben wie gewählt, Ausführen wie
   gewählt plus `X` für jede Klasse mit Lesen (z. B. 640 →

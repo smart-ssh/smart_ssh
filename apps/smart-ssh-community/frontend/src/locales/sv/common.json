@@ -390,8 +390,8 @@
     "aiBudgetWaiting": "Väntar på AI-budget — nästa försök om {{seconds}} s…",
     "suggestCommand": "Föreslå kommando",
     "generateDocument": "Skapa dokument: {{title}}",
-    "readFile": "Läs fil: {{path}}",
-    "writeFile": "Skriv fil: {{path}}",
+    "readFile": "Läs fil:",
+    "writeFile": "Skriv fil:",
     "updateNoteServer": "Uppdatera anteckning: server \"{{name}}\"",
     "updateNoteGroup": "Uppdatera gruppanteckning: \"{{name}}\"",
     "unknownTarget": "okänt mål",
@@ -1176,6 +1176,7 @@
     "transferCancelled": "{{name}}: avbruten",
     "transferStopped": "{{name}}: stoppad",
     "transferIncomplete": "Ofullständig fil kvar på servern: {{path}}",
+    "transferFailed": "Överföringen misslyckades.",
     "transferFiles": "{{done}} av {{total}} filer",
     "transferDelete": "Tar bort {{name}}",
     "transferChmod": "Ändrar behörigheter för {{name}}",
@@ -1732,5 +1733,18 @@
     "summaryFailed_other": "{{count}} misslyckade",
     "remaining": "{{time}} kvar",
     "mcpServerTitle": "MCP-server"
+  },
+  "noteDiff": {
+    "added": "Tillagd rad",
+    "removed": "Borttagen rad",
+    "changed": "Ändrad rad",
+    "moved": "flyttad",
+    "movedFromTo": "Flyttad från rad {{from}} till rad {{to}}",
+    "removedPart": "Borttaget",
+    "addedPart": "Tillagt",
+    "invisibleChar": "Osynligt tecken {{label}}",
+    "invisibleCharRun": "Osynligt tecken {{label}}, {{times}} gånger",
+    "invisibleMore": "{{times}} fler osynliga tecken",
+    "invisibleCount": "Osynliga tecken: {{n}}"
   }
 }

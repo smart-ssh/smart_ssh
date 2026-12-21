@@ -390,8 +390,8 @@
     "aiBudgetWaiting": "Odotetaan tekoälyn kiintiötä – seuraava yritys {{seconds}} s kuluttua…",
     "suggestCommand": "Ehdota komentoa",
     "generateDocument": "Luo asiakirja: {{title}}",
-    "readFile": "Lue tiedosto: {{path}}",
-    "writeFile": "Kirjoita tiedosto: {{path}}",
+    "readFile": "Lue tiedosto:",
+    "writeFile": "Kirjoita tiedosto:",
     "updateNoteServer": "Päivitä muistiinpano: palvelin \"{{name}}\"",
     "updateNoteGroup": "Päivitä ryhmän muistiinpano: \"{{name}}\"",
     "unknownTarget": "tuntematon kohde",
@@ -1176,6 +1176,7 @@
     "transferCancelled": "{{name}}: peruttu",
     "transferStopped": "{{name}}: pysäytetty",
     "transferIncomplete": "Epätäydellinen tiedosto jäi palvelimelle: {{path}}",
+    "transferFailed": "Siirto epäonnistui.",
     "transferFiles": "{{done}} / {{total}} tiedostoa",
     "transferDelete": "Poistetaan {{name}}",
     "transferChmod": "Muutetaan kohteen {{name}} oikeuksia",
@@ -1732,5 +1733,18 @@
     "summaryFailed_other": "{{count}} epäonnistui",
     "remaining": "{{time}} jäljellä",
     "mcpServerTitle": "MCP-palvelin"
+  },
+  "noteDiff": {
+    "added": "Lisätty rivi",
+    "removed": "Poistettu rivi",
+    "changed": "Muutettu rivi",
+    "moved": "siirretty",
+    "movedFromTo": "Siirretty riviltä {{from}} riville {{to}}",
+    "removedPart": "Poistettu",
+    "addedPart": "Lisätty",
+    "invisibleChar": "Näkymätön merkki {{label}}",
+    "invisibleCharRun": "Näkymätön merkki {{label}}, {{times}} kertaa",
+    "invisibleMore": "{{times}} muuta näkymätöntä merkkiä",
+    "invisibleCount": "Näkymättömiä merkkejä: {{n}}"
   }
 }

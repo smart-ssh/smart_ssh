@@ -390,8 +390,8 @@
     "aiBudgetWaiting": "Waiting for AI budget — next attempt in {{seconds}}s…",
     "suggestCommand": "Suggest command",
     "generateDocument": "Generate document: {{title}}",
-    "readFile": "Read file: {{path}}",
-    "writeFile": "Write file: {{path}}",
+    "readFile": "Read file:",
+    "writeFile": "Write file:",
     "updateNoteServer": "Update note: server \"{{name}}\"",
     "updateNoteGroup": "Update group note: \"{{name}}\"",
     "unknownTarget": "unknown target",
@@ -1176,6 +1176,7 @@
     "transferCancelled": "{{name}}: cancelled",
     "transferStopped": "{{name}}: stopped",
     "transferIncomplete": "Incomplete file left on the server: {{path}}",
+    "transferFailed": "The transfer failed.",
     "transferFiles": "{{done}} of {{total}} files",
     "transferDelete": "Deleting {{name}}",
     "transferChmod": "Changing permissions of {{name}}",
@@ -1732,5 +1733,18 @@
     "summaryFailed_other": "{{count}} failed",
     "remaining": "{{time}} left",
     "mcpServerTitle": "MCP server"
+  },
+  "noteDiff": {
+    "added": "Added line",
+    "removed": "Removed line",
+    "changed": "Changed line",
+    "moved": "moved",
+    "movedFromTo": "Moved from line {{from}} to line {{to}}",
+    "removedPart": "Removed",
+    "addedPart": "Added",
+    "invisibleChar": "Invisible character {{label}}",
+    "invisibleCharRun": "Invisible character {{label}}, {{times}} times",
+    "invisibleMore": "{{times}} more invisible characters",
+    "invisibleCount": "Invisible characters: {{n}}"
   }
 }

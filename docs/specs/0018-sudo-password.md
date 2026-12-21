@@ -67,8 +67,20 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    `root` (Prüfung `id -u` beim Verbinden), wird es umgeschrieben zu
 
    ```sh
-   sudo -S -p '<Prompt-Marker>' -v && printf '%s\n' '<Fertig-Marker>' && sudo -n <Optionen und Kommando>; s=$?; sudo -k; exit $s
+   set +eu; sudo -S -p '<Prompt-Marker>' -v && printf '%s\n' '<Fertig-Marker>' && sudo -n <Optionen und Kommando>; s=$?; sudo -k; exit "$s"
    ```
+
+   Auf einer POSIX-Login-Shell läuft diese ganze Form unter `/bin/sh -c '…'`
+   (einfach gequotet), sodass der Zustand der Login-Shell aus ihren
+   Startdateien (z. B. eine schreibgeschützte Variable `s`, `set -e` oder ein
+   vererbtes `errexit`/`IFS`) weder `sudo -k` überspringen noch den Exit-Status verändern kann. Fehlt
+   `/bin/sh`, scheitert der Aufruf, bevor `sudo` startet, und das Passwort
+   wird nicht gesendet. Enthält das Kommando `$'…'` oder `$"…"` (Quoting, das
+   bash und dash verschieden lesen) oder eine Parameter-Expansion über ein
+   einfaches `$name` bzw. einen Spezialparameter hinaus (`${a:-b}`, `${a[1]}`,
+   `${!a}`, `${a@P}`, `$[…]`, die bash anders liest oder auswertet), wird das
+   Passwort nicht gesendet (auf jeder Shell). Bei `$'…'`/`$"…"` auf einer
+   POSIX-Shell nennt der Hinweis genau diesen Grund, nicht „keine POSIX-Shell“.
 
    Beide Marker sind zufällig und für jede Ausführung neu. Der erste Schritt
    prüft nur die Anmeldedaten (`sudo -v`) und startet nichts; erst danach
@@ -79,7 +91,7 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    Anmeldedaten und ohne eigene Passwortabfrage. `-v` steht bewusst ohne
    `-k`, sonst speichert es die Anmeldedaten nicht. Danach verwirft
    `sudo -k` die gespeicherten Anmeldedaten, damit sie die Ausführung nicht
-   überdauern; `exit $s` gibt den Exit-Status des Kommandos zurück. Weil
+   überdauern; `exit "$s"` gibt den Exit-Status des Kommandos zurück. Weil
    nach dem zweiten `sudo` noch Befehle folgen, ersetzt die Shell sich
    nicht durch dieses: Ohne Terminal bindet `sudo` die gespeicherten
    Anmeldedaten an den Elternprozess, und alle `sudo`-Aufrufe brauchen
@@ -162,19 +174,39 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
 ## 8. Sicherheitszusagen
 
 - Das Passwort verlässt den Rechner nur über die Standardeingabe eines
-  Kommandos in der Form aus Abschnitt 5, Punkt 1, auf dem bereits
-  authentifizierten Kanal, und nur solange allein `sudo -v` läuft: Vor dem
-  Fertig-Marker startet die App nichts außer `sudo -v`, danach wird nichts
-  mehr gesendet: Das Senden endet mit dem ersten Byte auf der
-  Standardausgabe, und der Fertig-Marker ist dieses Byte. Ein Prompt-Marker,
-  den das gestartete Programm selbst ausgibt, kommt deshalb immer zu spät. Direkt nach dem Senden wird die
-  Standardeingabe geschlossen; erscheint der Prompt-Marker nicht, wird
-  nichts gesendet. Andere Teile einer Kommandozeile und das Programm, das
-  `sudo` startet, erhalten es nie.
-- Als `root` angemeldet wird das Passwort nie übergeben.
+  Kommandos auf dem bereits authentifizierten Kanal, in genau einer von drei
+  Formen:
+  - **Einzel-Prompt-Form** (Abschnitt 5, Punkt 1; KI-Kommandos und
+    rekursiver Befehl des Dateibrowsers): Das Passwort wird nur
+    gesendet, solange allein `sudo -v` läuft, und erst, wenn der Prompt-Marker
+    die ganze letzte Zeile der Fehlerausgabe ist. Vor dem Fertig-Marker startet
+    die App nichts außer `sudo -v`, danach wird nichts mehr gesendet: Das
+    Senden endet mit dem ersten Byte auf der Standardausgabe, und der
+    Fertig-Marker ist dieses Byte. Ein Prompt-Marker, den das gestartete
+    Programm selbst ausgibt, kommt deshalb immer zu spät. Direkt nach dem
+    Senden wird die Standardeingabe geschlossen; erscheint der Prompt-Marker
+    nicht, wird nichts gesendet. Andere Teile einer Kommandozeile und das
+    Programm, das `sudo` startet, erhalten es nie.
+  - **Start des erhöhten `sftp-server`** (Spec 0067): ein eigener Ablauf
+    ohne `sudo -v` und ohne Fertig-Marker. Das Passwort wird einmal
+    geschrieben, und nur, wenn der Prompt-Marker die ganze letzte Zeile der
+    Fehlerausgabe ist; erscheint er nicht, wird der Kanal geschlossen, ohne
+    dass etwas geschrieben wurde. Die Standardeingabe bleibt danach offen,
+    weil sie das Protokoll des `sftp-server` trägt; das Passwort kommt nicht
+    in dessen Kommandozeile.
+  - **Schreib-Rückfall** (Spec 0020; `sudo -S cp` / `sudo -S install` für die
+    Schreib-Aktion von KI und MCP): Das Passwort wird vor dem Start des
+    Kommandos auf dessen Standardeingabe geschrieben, ohne Prompt-Marker, und
+    nur nach der Bestätigung im Dialog (Spec 0020, Abschnitt 4.3). Die
+    Prompt-Zusagen der Einzel-Prompt-Form gelten dafür nicht.
+- Auch als `root` angemeldet wird das Passwort in der Einzel-Prompt-Form und
+  beim Start des `sftp-server` nie übergeben; der Schreib-Rückfall kennt keine Ausnahme für `root`.
 - Für den rekursiven Befehl des Dateibrowsers (Spec 0054, Teil 3) ist der
   Aktionsdialog des Browsers (Löschen, Rechte, Besitzer) die Bestätigung im
-  Sinn von Abschnitt 7; er läuft nur im erhöhten Modus, nie als `root`.
+  Sinn von Abschnitt 7; er läuft nur im erhöhten Modus, nie als `root`. Er
+  startet seine Werkzeuge (`rm`, `chmod`, `chown`) mit einem festen Suchpfad
+  (`/usr/sbin:/usr/bin:/sbin:/bin`) und erkennt BSD/macOS am Werkzeug selbst;
+  eine Zahl als Besitzer wird nie als Name gelesen.
 - Diese Zusagen gelten je Ausführung. Vertraut wird dem Konto auf dem
   Zielserver selbst: Was dort vor dem Kommando läuft (z. B. Startdateien
   der Login-Shell, der Suchpfad, laufende Prozesse des Kontos), gehört zum
@@ -245,5 +277,14 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   Form gar nicht erst gebildet. Das Ende ohne Zuweisung und ohne `sudo -k` (Abschnitt 5, Punkt 1)
   heißt für diese Shells: Die gespeicherten Anmeldedaten bleiben bis zum
   Ablauf der `sudo`-eigenen Frist bestehen.
+- Ob das Passwort übergeben wird, richtet sich nach der Login-Shell, auf die
+  sich die Bestätigung bezog (die Ankündigung im Dialog, Abschnitt 7). Hat die
+  Sitzung die Shell zwischen Bestätigung und Ausführung anders erkannt (etwa
+  nach einem Neuverbinden), wird das Passwort nicht übergeben, das Kommando
+  läuft unverändert, und ein fehlgeschlagener Aufruf trägt den Hinweis zur
+  nicht-POSIX-Shell. Das gilt für ein bestätigtes, ein bearbeitetes und ein
+  automatisch ausgeführtes Kommando; fehlt die Shell der Entscheidung, wird
+  ebenfalls nichts übergeben. Eine geänderte Shell nimmt das Passwort nur weg,
+  sie fügt es nie hinzu.
 - Das Sudo-Passwort hat kein Ablaufdatum und keine erneute Abfrage; es folgt
   damit dem Modell des Login-Passworts.

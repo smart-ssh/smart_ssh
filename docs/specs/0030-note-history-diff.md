@@ -28,8 +28,9 @@ Vorschau von Notiz-Vorschlägen (Spec 0019, Abschnitt 4).
   Diff-Hervorhebung.
 - Der Vergleich entsteht aus den Revisionen, die die Historie ohnehin
   geladen hat; dafür ist kein weiterer Abruf nötig.
-- Farben wie in Spec 0019: hinzugefügte Zeilen grün, entfernte rot und
-  durchgestrichen.
+- Darstellung wie in Spec 0019, Abschnitt 4: hinzugefügte Zeilen grün,
+  entfernte rot und durchgestrichen, leicht geänderte Zeilen einmal mit
+  hervorgehobenem geänderten Teil, verschobene Zeilen mit Marke.
 
 ## 4. Grenzen
 

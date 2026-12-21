@@ -390,8 +390,8 @@
     "aiBudgetWaiting": "AI बजट की प्रतीक्षा — अगला प्रयास {{seconds}} सेकंड में…",
     "suggestCommand": "कमांड सुझाएँ",
     "generateDocument": "दस्तावेज़ बनाएँ: {{title}}",
-    "readFile": "फ़ाइल पढ़ें: {{path}}",
-    "writeFile": "फ़ाइल लिखें: {{path}}",
+    "readFile": "फ़ाइल पढ़ें:",
+    "writeFile": "फ़ाइल लिखें:",
     "updateNoteServer": "नोट अपडेट करें: सर्वर \"{{name}}\"",
     "updateNoteGroup": "समूह नोट अपडेट करें: \"{{name}}\"",
     "unknownTarget": "अज्ञात लक्ष्य",
@@ -1176,6 +1176,7 @@
     "transferCancelled": "{{name}}: रद्द किया गया",
     "transferStopped": "{{name}}: रोका गया",
     "transferIncomplete": "सर्वर पर अधूरी फ़ाइल रह गई: {{path}}",
+    "transferFailed": "स्थानांतरण विफल रहा।",
     "transferFiles": "{{total}} में से {{done}} फ़ाइलें",
     "transferDelete": "{{name}} हटाया जा रहा है",
     "transferChmod": "{{name}} की अनुमतियाँ बदली जा रही हैं",
@@ -1732,5 +1733,18 @@
     "summaryFailed_other": "{{count}} विफल",
     "remaining": "{{time}} शेष",
     "mcpServerTitle": "MCP सर्वर"
+  },
+  "noteDiff": {
+    "added": "जोड़ी गई पंक्ति",
+    "removed": "हटाई गई पंक्ति",
+    "changed": "बदली गई पंक्ति",
+    "moved": "स्थानांतरित",
+    "movedFromTo": "पंक्ति {{from}} से पंक्ति {{to}} पर स्थानांतरित",
+    "removedPart": "हटाया गया",
+    "addedPart": "जोड़ा गया",
+    "invisibleChar": "अदृश्य वर्ण {{label}}",
+    "invisibleCharRun": "अदृश्य वर्ण {{label}}, {{times}} बार",
+    "invisibleMore": "{{times}} और अदृश्य वर्ण",
+    "invisibleCount": "अदृश्य वर्ण: {{n}}"
   }
 }

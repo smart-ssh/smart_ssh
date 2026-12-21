@@ -463,9 +463,10 @@ Nach Themen:
 - **Fehler und Helfer:** `CommandError`, `is_local`, `DocumentFormat`. Der Command-Fehlertyp `CommandError` (`{ message, code, feature_locked, connect_log }`) liegt in `ssh_manager_core::ipc_error` und ist der Typ, den Erweiterungs-Plugins zurückgeben; seine JSON-Form ist durch eine gemeinsame Fixture für Rust und Frontend festgelegt.
 - **Zugriffsfunktionen** (statt Feldzugriff auf `AppState`): `profile_store`,
   `backup_store`, `file_host_keys`, `open_session_server_ids` (jeder Server
-  mit offener Sitzung einmal, sortiert) und
-  `rebuild_redactors_for_open_sessions` (baut den Redactor jedes Servers mit
-  offener Sitzung neu, keines anderen; bekannte Geheimnisse erweitern den
+  mit offener Sitzung oder mit einer Verbindung, die auf eine
+  Host-Key-Entscheidung wartet, einmal, sortiert) und
+  `rebuild_redactors_for_open_sessions` (baut den Redactor jedes dieser
+  Server neu, keines anderen; bekannte Geheimnisse erweitern den
   Redactor nur).
 - **Testhilfen:** `ext::test_support` (nur mit `test-support`); sie nennt auch
   `SessionManager` und `Session`, damit Tests einer Erweiterung die Menge

@@ -151,7 +151,9 @@ pub(crate) mod elevation {
                 .any(|tool| command.contains(tool))
             {
                 // Spec 0054, part 3: the server-side recursive change is not
-                // allowed here, so the browser tests run the checked steps.
+                // allowed here (sudo refuses: exit 1 without the start marker, so
+                // nothing ran), so the browser
+                // tests run the checked steps.
                 Ok(CommandOutput {
                     stdout: Vec::new(),
                     stderr: b"not allowed".to_vec(),

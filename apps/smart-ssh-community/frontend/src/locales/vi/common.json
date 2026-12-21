@@ -389,8 +389,8 @@
     "aiBudgetWaiting": "Đang chờ hạn mức AI — thử lại sau {{seconds}} giây…",
     "suggestCommand": "Đề xuất lệnh",
     "generateDocument": "Tạo tài liệu: {{title}}",
-    "readFile": "Đọc tệp: {{path}}",
-    "writeFile": "Ghi tệp: {{path}}",
+    "readFile": "Đọc tệp:",
+    "writeFile": "Ghi tệp:",
     "updateNoteServer": "Cập nhật ghi chú: máy chủ \"{{name}}\"",
     "updateNoteGroup": "Cập nhật ghi chú nhóm: \"{{name}}\"",
     "unknownTarget": "đích không xác định",
@@ -1168,6 +1168,7 @@
     "transferCancelled": "{{name}}: đã hủy",
     "transferStopped": "{{name}}: đã dừng",
     "transferIncomplete": "Tệp chưa hoàn chỉnh còn lại trên máy chủ: {{path}}",
+    "transferFailed": "Truyền tệp không thành công.",
     "transferFiles": "{{done}}/{{total}} tệp",
     "transferDelete": "Đang xóa {{name}}",
     "transferChmod": "Đang đổi quyền của {{name}}",
@@ -1717,5 +1718,18 @@
     "summaryFailed_other": "{{count}} thất bại",
     "remaining": "còn {{time}}",
     "mcpServerTitle": "Máy chủ MCP"
+  },
+  "noteDiff": {
+    "added": "Dòng được thêm",
+    "removed": "Dòng bị xóa",
+    "changed": "Dòng đã thay đổi",
+    "moved": "đã chuyển",
+    "movedFromTo": "Đã chuyển từ dòng {{from}} đến dòng {{to}}",
+    "removedPart": "Đã xóa",
+    "addedPart": "Đã thêm",
+    "invisibleChar": "Ký tự vô hình {{label}}",
+    "invisibleCharRun": "Ký tự vô hình {{label}}, {{times}} lần",
+    "invisibleMore": "Thêm {{times}} ký tự vô hình",
+    "invisibleCount": "Ký tự vô hình: {{n}}"
   }
 }

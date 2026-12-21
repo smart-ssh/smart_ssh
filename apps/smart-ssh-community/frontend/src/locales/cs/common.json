@@ -392,8 +392,8 @@
     "aiBudgetWaiting": "Čekání na rozpočet AI — další pokus za {{seconds}} s…",
     "suggestCommand": "Navrhnout příkaz",
     "generateDocument": "Vytvořit dokument: {{title}}",
-    "readFile": "Číst soubor: {{path}}",
-    "writeFile": "Zapsat soubor: {{path}}",
+    "readFile": "Číst soubor:",
+    "writeFile": "Zapsat soubor:",
     "updateNoteServer": "Aktualizovat poznámku: server „{{name}}“",
     "updateNoteGroup": "Aktualizovat poznámku skupiny: „{{name}}“",
     "unknownTarget": "neznámý cíl",
@@ -1192,6 +1192,7 @@
     "transferCancelled": "{{name}}: zrušeno",
     "transferStopped": "{{name}}: zastaveno",
     "transferIncomplete": "Neúplný soubor zůstal na serveru: {{path}}",
+    "transferFailed": "Přenos selhal.",
     "transferFiles": "{{done}} z {{total}} souborů",
     "transferDelete": "Mazání {{name}}",
     "transferChmod": "Změna oprávnění {{name}}",
@@ -1762,5 +1763,18 @@
     "summaryFailed_other": "selhalo: {{count}}",
     "remaining": "zbývá {{time}}",
     "mcpServerTitle": "MCP server"
+  },
+  "noteDiff": {
+    "added": "Přidaný řádek",
+    "removed": "Odebraný řádek",
+    "changed": "Změněný řádek",
+    "moved": "přesunuto",
+    "movedFromTo": "Přesunuto z řádku {{from}} na řádek {{to}}",
+    "removedPart": "Odebráno",
+    "addedPart": "Přidáno",
+    "invisibleChar": "Neviditelný znak {{label}}",
+    "invisibleCharRun": "Neviditelný znak {{label}}, {{times}}×",
+    "invisibleMore": "Další neviditelné znaky: {{times}}",
+    "invisibleCount": "Neviditelné znaky: {{n}}"
   }
 }

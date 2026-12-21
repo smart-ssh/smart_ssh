@@ -105,6 +105,12 @@ pub enum SshError {
     ShellUnavailable(String),
     /// Issue #1665: the server refused the exec request.
     ExecUnavailable(String),
+    /// Issue #2010: the server refused to open the channel for an exec
+    /// request (e.g. its session limit), so no command ran. Same code and
+    /// text as [`SshError::ChannelError`], so every caller reports it as
+    /// before; own variant so the elevated recursive command can tell
+    /// "nothing ran" without reading the text.
+    ExecChannelRefused(String),
     Timeout,
     JumpHostCycle,
     CredentialResolutionFailed(String),
@@ -224,7 +230,9 @@ impl fmt::Display for SshError {
                 methods.join(" or ")
             ),
             SshError::HostKeyRejected => write!(f, "Host-Key abgelehnt"),
-            SshError::ChannelError(msg) | SshError::SftpUnavailable(msg) => {
+            SshError::ChannelError(msg)
+            | SshError::SftpUnavailable(msg)
+            | SshError::ExecChannelRefused(msg) => {
                 write!(f, "Channel-Fehler: {msg}")
             }
             SshError::ShellUnavailable(msg) => write!(f, "Shell nicht verfügbar: {msg}"),
@@ -347,7 +355,9 @@ impl SshError {
                 "SSH_AUTH_FAILED"
             }
             SshError::HostKeyRejected => "SSH_HOST_KEY_REJECTED",
-            SshError::ChannelError(_) | SshError::SftpUnavailable(_) => "SSH_CHANNEL_ERROR",
+            SshError::ChannelError(_)
+            | SshError::SftpUnavailable(_)
+            | SshError::ExecChannelRefused(_) => "SSH_CHANNEL_ERROR",
             SshError::ShellUnavailable(_) => "SSH_SHELL_UNAVAILABLE",
             SshError::ExecUnavailable(_) => "SSH_EXEC_UNAVAILABLE",
             SshError::Timeout => "SSH_TIMEOUT",

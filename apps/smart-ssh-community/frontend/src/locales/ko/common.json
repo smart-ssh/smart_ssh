@@ -389,8 +389,8 @@
     "aiBudgetWaiting": "AI 사용 한도를 기다리는 중 — {{seconds}}초 후 다시 시도합니다…",
     "suggestCommand": "명령 제안",
     "generateDocument": "문서 생성: {{title}}",
-    "readFile": "파일 읽기: {{path}}",
-    "writeFile": "파일 쓰기: {{path}}",
+    "readFile": "파일 읽기:",
+    "writeFile": "파일 쓰기:",
     "updateNoteServer": "메모 업데이트: 서버 \"{{name}}\"",
     "updateNoteGroup": "그룹 메모 업데이트: \"{{name}}\"",
     "unknownTarget": "알 수 없는 대상",
@@ -1168,6 +1168,7 @@
     "transferCancelled": "{{name}}: 취소됨",
     "transferStopped": "{{name}}: 중지됨",
     "transferIncomplete": "서버에 불완전한 파일이 남아 있습니다: {{path}}",
+    "transferFailed": "전송에 실패했습니다.",
     "transferFiles": "파일 {{total}}개 중 {{done}}개",
     "transferDelete": "{{name}} 삭제 중",
     "transferChmod": "{{name}} 권한 변경 중",
@@ -1717,5 +1718,18 @@
     "summaryFailed_other": "실패 {{count}}",
     "remaining": "{{time}} 남음",
     "mcpServerTitle": "MCP 서버"
+  },
+  "noteDiff": {
+    "added": "추가된 줄",
+    "removed": "삭제된 줄",
+    "changed": "변경된 줄",
+    "moved": "이동됨",
+    "movedFromTo": "{{from}}번째 줄에서 {{to}}번째 줄로 이동됨",
+    "removedPart": "삭제됨",
+    "addedPart": "추가됨",
+    "invisibleChar": "보이지 않는 문자 {{label}}",
+    "invisibleCharRun": "보이지 않는 문자 {{label}}, {{times}}회",
+    "invisibleMore": "보이지 않는 문자 {{times}}개 더",
+    "invisibleCount": "보이지 않는 문자: {{n}}"
   }
 }

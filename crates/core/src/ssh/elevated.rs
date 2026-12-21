@@ -315,6 +315,14 @@ pub fn new_sudo_done_marker() -> String {
     new_sudo_prompt_marker().replacen("smart-ssh-sudo-", "smart-ssh-sudo-done-", 1)
 }
 
+/// A fresh random marker that the shell started **under** sudo prints first
+/// on stdout. Its absence on a failed command means sudo itself refused (or
+/// asked for a password it did not get) and nothing of the command ran; it
+/// differs from both sudo markers so the three never match each other.
+pub fn new_command_started_marker() -> String {
+    new_sudo_prompt_marker().replacen("smart-ssh-sudo-", "smart-ssh-started-", 1)
+}
+
 /// A marker is safe for the unquoted `-p '<marker>'` argument: only letters,
 /// digits, `-` and a trailing `:` (no `%`, which sudo expands in prompts).
 pub fn is_valid_sudo_prompt_marker(marker: &str) -> bool {

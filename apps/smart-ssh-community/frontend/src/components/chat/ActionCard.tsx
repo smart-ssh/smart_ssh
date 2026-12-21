@@ -37,7 +37,7 @@ export function ActionCard({
   sessionId: string;
 }) {
   const { t } = useTranslation();
-  const { label, command } = describeAction(t, item.action, item.targetName);
+  const { label, command, path } = describeAction(t, item.action, item.targetName);
   // Spec 0021, Abschnitt 6: a rejected action stays visible. `item.decision`
   // stays the filter engine's `Confirm{reason}`, not the user's choice, so the
   // rejection is detected via `userDecision` and overlays its own badge
@@ -73,7 +73,21 @@ export function ActionCard({
         {autoExecHeader ? (
           <AutoExecRulesLine rules={item.autoExecRules ?? []} />
         ) : (
-          <span className="text-label text-fg">{label}</span>
+          <>
+            <span className="text-label text-fg">{label}</span>
+            {path !== undefined && (
+              // The path in its own element: letter case and spaces stay as
+              // they are, hidden characters show as escapes, and a
+              // right-to-left path cannot reorder the text around it.
+              <bdi
+                dir="ltr"
+                data-testid="action-path"
+                className="min-w-0 whitespace-pre-wrap break-all font-mono text-xs text-fg"
+              >
+                {path}
+              </bdi>
+            )}
+          </>
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
           {item.origin.kind === "mcp" && (

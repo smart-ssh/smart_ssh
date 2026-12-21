@@ -390,8 +390,8 @@
     "aiBudgetWaiting": "Αναμονή για όριο AI — επόμενη προσπάθεια σε {{seconds}}s…",
     "suggestCommand": "Πρόταση εντολής",
     "generateDocument": "Δημιουργία εγγράφου: {{title}}",
-    "readFile": "Ανάγνωση αρχείου: {{path}}",
-    "writeFile": "Εγγραφή αρχείου: {{path}}",
+    "readFile": "Ανάγνωση αρχείου:",
+    "writeFile": "Εγγραφή αρχείου:",
     "updateNoteServer": "Ενημέρωση σημείωσης: διακομιστής «{{name}}»",
     "updateNoteGroup": "Ενημέρωση σημείωσης ομάδας: «{{name}}»",
     "unknownTarget": "άγνωστος στόχος",
@@ -1176,6 +1176,7 @@
     "transferCancelled": "{{name}}: ακυρώθηκε",
     "transferStopped": "{{name}}: διακόπηκε",
     "transferIncomplete": "Ελλιπές αρχείο παρέμεινε στον διακομιστή: {{path}}",
+    "transferFailed": "Η μεταφορά απέτυχε.",
     "transferFiles": "{{done}} από {{total}} αρχεία",
     "transferDelete": "Διαγραφή του {{name}}",
     "transferChmod": "Αλλαγή δικαιωμάτων του {{name}}",
@@ -1732,5 +1733,18 @@
     "summaryFailed_other": "{{count}} απέτυχαν",
     "remaining": "απομένουν {{time}}",
     "mcpServerTitle": "Διακομιστής MCP"
+  },
+  "noteDiff": {
+    "added": "Γραμμή που προστέθηκε",
+    "removed": "Γραμμή που αφαιρέθηκε",
+    "changed": "Γραμμή που άλλαξε",
+    "moved": "μετακινήθηκε",
+    "movedFromTo": "Μετακινήθηκε από τη γραμμή {{from}} στη γραμμή {{to}}",
+    "removedPart": "Αφαιρέθηκε",
+    "addedPart": "Προστέθηκε",
+    "invisibleChar": "Αόρατος χαρακτήρας {{label}}",
+    "invisibleCharRun": "Αόρατος χαρακτήρας {{label}}, {{times}} φορές",
+    "invisibleMore": "{{times}} ακόμη αόρατοι χαρακτήρες",
+    "invisibleCount": "Αόρατοι χαρακτήρες: {{n}}"
   }
 }

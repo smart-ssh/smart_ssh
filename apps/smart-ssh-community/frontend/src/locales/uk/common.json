@@ -392,8 +392,8 @@
     "aiBudgetWaiting": "Очікування ліміту ШІ — наступна спроба через {{seconds}} с…",
     "suggestCommand": "Запропонувати команду",
     "generateDocument": "Створити документ: {{title}}",
-    "readFile": "Прочитати файл: {{path}}",
-    "writeFile": "Записати файл: {{path}}",
+    "readFile": "Прочитати файл:",
+    "writeFile": "Записати файл:",
     "updateNoteServer": "Оновити нотатку: сервер «{{name}}»",
     "updateNoteGroup": "Оновити нотатку групи: «{{name}}»",
     "unknownTarget": "невідома ціль",
@@ -1192,6 +1192,7 @@
     "transferCancelled": "{{name}}: скасовано",
     "transferStopped": "{{name}}: зупинено",
     "transferIncomplete": "Неповний файл залишився на сервері: {{path}}",
+    "transferFailed": "Не вдалося виконати передавання.",
     "transferFiles": "{{done}} із {{total}} файлів",
     "transferDelete": "Видалення {{name}}",
     "transferChmod": "Зміна прав {{name}}",
@@ -1762,5 +1763,18 @@
     "summaryFailed_other": "з помилкою: {{count}}",
     "remaining": "залишилось {{time}}",
     "mcpServerTitle": "MCP-сервер"
+  },
+  "noteDiff": {
+    "added": "Доданий рядок",
+    "removed": "Видалений рядок",
+    "changed": "Змінений рядок",
+    "moved": "переміщено",
+    "movedFromTo": "Переміщено з рядка {{from}} на рядок {{to}}",
+    "removedPart": "Видалено",
+    "addedPart": "Додано",
+    "invisibleChar": "Невидимий символ {{label}}",
+    "invisibleCharRun": "Невидимий символ {{label}}, разів: {{times}}",
+    "invisibleMore": "Ще невидимих символів: {{times}}",
+    "invisibleCount": "Невидимі символи: {{n}}"
   }
 }

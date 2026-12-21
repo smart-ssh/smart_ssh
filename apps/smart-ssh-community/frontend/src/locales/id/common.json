@@ -389,8 +389,8 @@
     "aiBudgetWaiting": "Menunggu anggaran AI — percobaan berikutnya dalam {{seconds}} dtk…",
     "suggestCommand": "Sarankan perintah",
     "generateDocument": "Buat dokumen: {{title}}",
-    "readFile": "Baca berkas: {{path}}",
-    "writeFile": "Tulis berkas: {{path}}",
+    "readFile": "Baca berkas:",
+    "writeFile": "Tulis berkas:",
     "updateNoteServer": "Perbarui catatan: server \"{{name}}\"",
     "updateNoteGroup": "Perbarui catatan grup: \"{{name}}\"",
     "unknownTarget": "target tidak dikenal",
@@ -1168,6 +1168,7 @@
     "transferCancelled": "{{name}}: dibatalkan",
     "transferStopped": "{{name}}: dihentikan",
     "transferIncomplete": "File tidak lengkap tertinggal di server: {{path}}",
+    "transferFailed": "Transfer gagal.",
     "transferFiles": "{{done}} dari {{total}} file",
     "transferDelete": "Menghapus {{name}}",
     "transferChmod": "Mengubah izin {{name}}",
@@ -1717,5 +1718,18 @@
     "summaryFailed_other": "{{count}} gagal",
     "remaining": "sisa {{time}}",
     "mcpServerTitle": "Server MCP"
+  },
+  "noteDiff": {
+    "added": "Baris ditambahkan",
+    "removed": "Baris dihapus",
+    "changed": "Baris diubah",
+    "moved": "dipindahkan",
+    "movedFromTo": "Dipindahkan dari baris {{from}} ke baris {{to}}",
+    "removedPart": "Dihapus",
+    "addedPart": "Ditambahkan",
+    "invisibleChar": "Karakter tak terlihat {{label}}",
+    "invisibleCharRun": "Karakter tak terlihat {{label}}, {{times}} kali",
+    "invisibleMore": "{{times}} karakter tak terlihat lainnya",
+    "invisibleCount": "Karakter tak terlihat: {{n}}"
   }
 }

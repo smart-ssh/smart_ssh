@@ -391,8 +391,8 @@
     "aiBudgetWaiting": "Esperando presupuesto de IA: próximo intento en {{seconds}} s…",
     "suggestCommand": "Sugerir comando",
     "generateDocument": "Generar documento: {{title}}",
-    "readFile": "Leer archivo: {{path}}",
-    "writeFile": "Escribir archivo: {{path}}",
+    "readFile": "Leer archivo:",
+    "writeFile": "Escribir archivo:",
     "updateNoteServer": "Actualizar nota: servidor “{{name}}”",
     "updateNoteGroup": "Actualizar nota de grupo: “{{name}}”",
     "unknownTarget": "destino desconocido",
@@ -1184,6 +1184,7 @@
     "transferCancelled": "{{name}}: cancelado",
     "transferStopped": "{{name}}: detenido",
     "transferIncomplete": "Archivo incompleto en el servidor: {{path}}",
+    "transferFailed": "La transferencia falló.",
     "transferFiles": "{{done}} de {{total}} archivos",
     "transferDelete": "Eliminando {{name}}",
     "transferChmod": "Cambiando permisos de {{name}}",
@@ -1747,5 +1748,18 @@
     "summaryFailed_other": "{{count}} fallidas",
     "remaining": "quedan {{time}}",
     "mcpServerTitle": "Servidor MCP"
+  },
+  "noteDiff": {
+    "added": "Línea añadida",
+    "removed": "Línea eliminada",
+    "changed": "Línea modificada",
+    "moved": "movida",
+    "movedFromTo": "Movida de la línea {{from}} a la línea {{to}}",
+    "removedPart": "Eliminado",
+    "addedPart": "Añadido",
+    "invisibleChar": "Carácter invisible {{label}}",
+    "invisibleCharRun": "Carácter invisible {{label}}, {{times}} veces",
+    "invisibleMore": "{{times}} caracteres invisibles más",
+    "invisibleCount": "Caracteres invisibles: {{n}}"
   }
 }

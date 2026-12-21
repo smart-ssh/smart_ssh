@@ -297,6 +297,17 @@ mod tests {
         );
     }
 
+    #[test]
+    fn marker_in_the_middle_of_a_line_is_not_the_prompt() {
+        let mut w = StderrWatch::new("smart-ssh-sudo-abc:");
+        assert!(!w.push(b"warning: smart-ssh-sudo-abc:"));
+        w.reset();
+        assert!(!w.push(b"ok\nnote smart-ssh-sudo-abc:"));
+        let mut f = feed();
+        assert_eq!(f.step(&stderr(b"x smart-ssh-sudo-abc:")), FeedStep::Wait);
+        assert_eq!(f.step(&stderr(b"\nsmart-ssh-sudo-abc:")), FeedStep::Write);
+    }
+
     fn stderr_chunk(c: &[u8]) -> ChannelMsg {
         ChannelMsg::ExtendedData {
             data: bytes::Bytes::copy_from_slice(c),
