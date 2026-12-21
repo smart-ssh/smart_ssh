@@ -286,3 +286,36 @@ proptest! {
         );
     }
 }
+
+/// Repeated and case-only-different fragments are rated once; the verdict is
+/// the same as for the single fragment (issue #2298).
+#[test]
+fn repeated_and_case_variant_fragments_keep_their_rating() {
+    for single in ["rm -rf /", "RM -RF /", "dd if=/dev/zero of=/dev/sda"] {
+        let repeated = vec![single; 50].join(" ; ");
+        let mixed = format!("{single} ; {} ; echo hi ; {single}", single.to_uppercase());
+        let expected = classify(single);
+        let repeated = classify(&repeated);
+        assert_eq!(repeated.server_risk, expected.server_risk);
+        assert_eq!(repeated.data_risk, expected.data_risk);
+        let mixed_rating = classify(&mixed);
+        assert_eq!(
+            mixed_rating.server_risk.max(mixed_rating.data_risk),
+            RiskLevel::Red,
+            "{mixed}"
+        );
+    }
+}
+
+/// Input of twice the length limit and deep `$(` nesting is classified within
+/// a generous time bound (issue #2298: cost per input must stay linear).
+#[test]
+fn oversized_and_deeply_nested_input_is_classified_in_bounded_time() {
+    let long = "echo a ; ".repeat(DEFAULT_MAX_COMMAND_LENGTH / 4);
+    let nested = format!("{}ls{}", "$(".repeat(200), ")".repeat(200));
+    for command in [long, nested] {
+        let started = std::time::Instant::now();
+        let _ = classify(&command);
+        assert!(started.elapsed() < std::time::Duration::from_secs(30));
+    }
+}
