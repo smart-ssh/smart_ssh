@@ -205,7 +205,18 @@ fn sanitized_checked_matches_sanitized_and_flags_a_secret() {
     let (c, hidden) =
         checked_input("t", Some(&format!("d {SECRET}")), "Allow").sanitized_checked(&redactor);
     assert!(hidden);
-    assert!(!c.detail.unwrap().contains(SECRET));
+    // Literal expectation (not derived from `sanitized`): the output is the
+    // pre-existing redacted text.
+    assert_eq!(c.title, "t");
+    assert_eq!(
+        c.detail.as_deref(),
+        Some(format!("d {REDACTED_PLACEHOLDER}").as_str())
+    );
+    assert_eq!(c.options[0].label, "Allow");
+    // The limits are importable from `ai`, not only from the private module.
+    assert_eq!(crate::ai::PROVIDER_TITLE_MAX_CHARS, 200);
+    assert_eq!(crate::ai::PROVIDER_DETAIL_MAX_CHARS, 4_000);
+    assert_eq!(crate::ai::PROVIDER_OPTION_LABEL_MAX_CHARS, 120);
 }
 
 #[test]
