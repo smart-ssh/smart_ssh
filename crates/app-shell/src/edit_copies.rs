@@ -188,9 +188,9 @@ fn remove_entry(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Removes every entry directly in `dir`. Best effort: each failure is logged (path and error, never file content) and
-/// the sweep continues. A link or file in place of `dir` itself is removed
-/// as such, never followed.
+/// Removes every entry directly in `dir`. Best effort: each failure is logged
+/// (path and error, never file content) and the sweep continues. A link or
+/// file in place of `dir` itself is removed as such, never followed.
 #[expect(clippy::cognitive_complexity, reason = "split planned")]
 pub(crate) fn sweep_dir(dir: &Path) -> SweepReport {
     let mut report = SweepReport::default();
@@ -253,8 +253,8 @@ pub(crate) fn sweep_instance(cache_dir: &Path, data_dir: &Path) -> SweepReport {
 
 /// Startup step (issue #93): fixes this process's edit-copy root from the
 /// locked data directory and removes the edit copies and picked-file staging
-/// copies a previous process of this instance left behind. Never fails — a problem is logged and the start
-/// goes on.
+/// copies a previous process of this instance left behind. Never fails — a
+/// problem is logged and the start goes on.
 pub(crate) fn sweep_at_startup(locked_data_dir: &Path) {
     let Some(cache) = platform_cache_dir() else {
         tracing::warn!("edit-copy sweep skipped: no cache directory");

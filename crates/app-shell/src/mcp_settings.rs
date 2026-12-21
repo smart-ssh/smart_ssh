@@ -602,11 +602,8 @@ mod tests {
         stopper.await.unwrap();
     }
 
-    /// Spec 0028, Abschnitt 7: Regressionstest für den Audit-Fund, dass
-    /// `start_server_if_not_running` den Server bislang immer mit
-    /// `McpServerConfig::default()` (fest 5 Minuten) konstruierte, egal was
-    /// in den Einstellungen stand. Ohne persistierten Wert muss weiterhin
-    /// exakt der Backend-Default gelten.
+    /// Spec 0028, Abschnitt 7: Ohne persistierten Wert gilt exakt der
+    /// Backend-Default.
     /// Spec 0028, §8a: every failure has its own code, and the frontend
     /// maps each code back to the same failure.
     #[test]
@@ -729,9 +726,7 @@ mod tests {
         assert_eq!(secs, mcp_server::DEFAULT_CONFIRM_TIMEOUT.as_secs());
     }
 
-    /// Der eigentliche Kern des Fixes: ein zuvor gespeicherter Wert wird
-    /// tatsächlich gelesen — das ist genau der Teil, der vorher nirgendwo
-    /// ankam, weil `start_server_if_not_running` ihn nie abfragte.
+    /// Ein gespeicherter Wert wird gelesen und ersetzt den Backend-Default.
     #[test]
     fn test_load_confirm_timeout_secs_returns_persisted_value() {
         let app = test_app();
