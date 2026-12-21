@@ -31,6 +31,31 @@ use app_logic::session::Session;
 use app_logic::state::{ActionId, AppState, SessionId};
 use ssh_manager_core::profiles::{ProfileStore, Server};
 
+/// `list_servers` with Localhost where it is offered (Spec 0032).
+async fn list_servers_with_local<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    state: &AppState,
+) -> Vec<ServerSummary> {
+    McpLookup::from_state(state)
+        .with_local_server(local_for_listing(app))
+        .list_servers()
+        .await
+}
+
+/// `get_server_notes` with Localhost for its own id. Localhost has no
+/// profile-store row (Spec 0032); an unreadable tag value fails closed to
+/// `UnknownServer`.
+async fn server_notes_with_local<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    state: &AppState,
+    server_id: ServerId,
+) -> Result<String, LookupError> {
+    McpLookup::from_state(state)
+        .with_local_server(local_for_notes(app, server_id))
+        .server_notes(server_id)
+        .await
+}
+
 /// Localhost for `list_servers` (Spec 0032): `None` where it is not offered.
 fn local_for_listing<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Server> {
     crate::local_server::offered().then(|| crate::local_server::synthetic_server_for_listing(app))
@@ -63,7 +88,7 @@ impl AppMcpBackend {
     }
 
     fn is_allowed(&self, server_id: &ServerId) -> bool {
-        McpLookup::from_state(&self.state(), None).is_allowed(server_id)
+        McpLookup::from_state(&self.state()).is_allowed(server_id)
     }
 
     /// Spec 0104 / Issue #50: liefert die eigene MCP-Sitzung dieses
@@ -138,8 +163,7 @@ impl AppMcpBackend {
 impl McpBackend for AppMcpBackend {
     async fn list_servers(&self) -> Vec<ServerSummary> {
         let state = self.state();
-        let local = local_for_listing(&self.app);
-        McpLookup::from_state(&state, local).list_servers().await
+        list_servers_with_local(&self.app, &state).await
     }
 
     /// Allow-Liste, Lookup und Redaction → Fencing liegen Tauri-frei in
@@ -147,12 +171,7 @@ impl McpBackend for AppMcpBackend {
     /// getestet sind.
     async fn server_notes(&self, server_id: ServerId) -> Result<String, LookupError> {
         let state = self.state();
-        // Localhost has no profile-store row (Spec 0032); an unreadable tag
-        // value fails closed to `UnknownServer`.
-        let local = local_for_notes(&self.app, server_id);
-        McpLookup::from_state(&state, local)
-            .server_notes(server_id)
-            .await
+        server_notes_with_local(&self.app, &state, server_id).await
     }
 
     fn normalize_client_name(&self, raw: Option<&str>) -> Option<String> {
@@ -562,6 +581,40 @@ mod tests_fenced_error;
 mod tests {
     use super::*;
     use app_logic::events::TestEmitter;
+
+    /// Issue #1723: the real backend functions list Localhost and serve its
+    /// notes when it is on the allow list; dropping the Localhost argument
+    /// makes this fail. Not offered on Android.
+    #[test]
+    fn test_backend_lists_localhost_and_serves_its_notes_when_allowed() {
+        use crate::first_run_notice::test_support::{lock, test_app};
+        use app_logic::dto::LOCAL_SERVER_ID;
+        let _guard = lock();
+        tauri::async_runtime::block_on(async {
+            let app = test_app();
+            let handle = app.handle().clone();
+            let (state, _dir, remote_id) =
+                crate::commands::connect::tests_flow::app_state_for_tests().await;
+            let offered = crate::local_server::offered();
+            state
+                .mcp
+                .allowed_servers
+                .lock()
+                .unwrap()
+                .extend([LOCAL_SERVER_ID, remote_id]);
+
+            let listed = list_servers_with_local(&handle, &state).await;
+            assert_eq!(listed.iter().any(|s| s.id == LOCAL_SERVER_ID), offered);
+            assert!(listed.iter().any(|s| s.id == remote_id));
+
+            let notes = server_notes_with_local(&handle, &state, LOCAL_SERVER_ID).await;
+            assert_eq!(notes.is_ok(), offered, "{notes:?}");
+            assert!(matches!(
+                server_notes_with_local(&handle, &state, ServerId::new()).await,
+                Err(LookupError::UnknownServer)
+            ));
+        });
+    }
 
     #[test]
     fn test_format_action_result_command_success() {
@@ -1083,29 +1136,5 @@ mod tests {
         let events = inner.events.lock().unwrap();
         let names: Vec<&str> = events.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, vec!["chat-action-proposed", "chat-action-result"]);
-    }
-}
-
-#[cfg(test)]
-mod local_server_wiring_tests {
-    use super::*;
-    use crate::first_run_notice::test_support::{lock, test_app};
-    use app_logic::dto::LOCAL_SERVER_ID;
-
-    /// Issue #1723: the backend hands Localhost to `McpLookup` for the nil id
-    /// (listing and notes) and for no other id; not on Android.
-    #[test]
-    fn test_local_server_is_handed_to_the_lookup_only_for_the_nil_id() {
-        let _guard = lock();
-        let app = test_app();
-        let handle = app.handle().clone();
-        let offered = crate::local_server::offered();
-
-        assert_eq!(local_for_listing(&handle).is_some(), offered);
-        assert_eq!(
-            local_for_notes(&handle, LOCAL_SERVER_ID).map(|s| s.id),
-            offered.then_some(LOCAL_SERVER_ID)
-        );
-        assert!(local_for_notes(&handle, ServerId::new()).is_none());
     }
 }

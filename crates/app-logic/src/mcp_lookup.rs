@@ -7,7 +7,8 @@
 //! Redaction → Fencing der Notizen (Spec 0039, ADR 0034, ADR 0103) —
 //! liegen deshalb hier und sind gegen die In-Memory-Stores aus
 //! `test_support` testbar. `AppMcpBackend` reicht nur noch die Teile aus
-//! `AppState` durch.
+//! `AppState` durch. The one input that does not come from `AppState` is the
+//! synthetic Localhost server (Spec 0032): see `McpLookup::with_local_server`.
 //!
 //! `propose_action`/`ensure_session` bleiben bewusst in `app-shell`: sie
 //! brauchen die Sitzungs- und Event-Maschinerie. Die Entscheidung in
@@ -31,7 +32,9 @@ use crate::state::AppState;
 /// Die Abhängigkeiten der lesenden MCP-Tools, einzeln statt als ganzer
 /// `AppState`, damit Tests nur die nötigen Doubles bauen müssen. Die Felder
 /// sind privat: `from_state` ist der einzige Produktiv-Einstieg, eine
-/// Allow-Liste lässt sich von außen nicht unterschieben. Die Tests unten
+/// Allow-Liste lässt sich von außen nicht unterschieben. Everything but the
+/// synthetic Localhost server comes from `AppState`; Localhost has no store row
+/// and is added by the caller through `with_local_server`. Die Tests unten
 /// bauen die Struktur als Kindmodul direkt.
 pub struct McpLookup<'a> {
     allowed_servers: &'a Mutex<HashSet<ServerId>>,
@@ -45,15 +48,25 @@ pub struct McpLookup<'a> {
 }
 
 impl<'a> McpLookup<'a> {
-    /// Die Sicht des MCP-Backends auf den App-Zustand.
-    pub fn from_state(state: &'a AppState, local_server: Option<Server>) -> Self {
+    /// Die Sicht des MCP-Backends auf den App-Zustand. Without
+    /// [`Self::with_local_server`] the lookup knows only the profile store.
+    pub fn from_state(state: &'a AppState) -> Self {
         Self {
-            local_server,
+            local_server: None,
             allowed_servers: &state.mcp.allowed_servers,
             profile_store: state.profile_store.as_ref(),
             credential_store: state.credential_store.as_ref(),
             session_extension: state.session_extension.as_deref(),
         }
+    }
+
+    /// Adds the synthetic Localhost server (Spec 0032). It is the one input
+    /// that does not come from `AppState`: the profile store has no row for
+    /// it, so the caller builds it and only the listing and notes paths hand
+    /// it in.
+    pub fn with_local_server(mut self, local_server: Option<Server>) -> Self {
+        self.local_server = local_server;
+        self
     }
 
     /// The Localhost server when `server_id` is its id and it exists here.

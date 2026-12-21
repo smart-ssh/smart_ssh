@@ -179,6 +179,16 @@ struct Fixture {
     server_id: ServerId,
 }
 
+/// A fully wired `AppState` for tests in other modules (one server, one
+/// active provider). The returned directory guard keeps the databases alive.
+pub(crate) async fn app_state_for_tests() -> (AppState, tempfile::TempDir, ServerId) {
+    let fx = fixture(ScriptedConnector::new(Err(SshError::ConnectionFailed(
+        "unused".into(),
+    ))))
+    .await;
+    (fx.state, fx._dir, fx.server_id)
+}
+
 async fn fixture(connector: Arc<dyn Connector>) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let main_db = SqliteProfileStore::connect_plaintext(&dir.path().join("main.db"))

@@ -229,5 +229,7 @@ describe("McpServerSettings Localhost hint (issue #1723)", () => {
     expect(local).toHaveTextContent(hint);
     expect(remote).not.toHaveTextContent(hint);
     expect(screen.getAllByText(hint)).toHaveLength(1);
+    expect(screen.getByRole("checkbox", { name: /Localhost/ })).toHaveAccessibleDescription(hint);
+    expect(screen.getByRole("checkbox", { name: /web-01/ })).not.toHaveAccessibleDescription(hint);
   });
 });
