@@ -1334,3 +1334,65 @@ fn test_note_update_result_tag_is_kept_apart_from_queued_user_text() {
     assert!(text.starts_with("<note_update_result target=\"current_server\" name=\"web-1\">"));
     assert!(text.ends_with("</note_update_result>\n\ntyped while pending"));
 }
+
+/// Issue #2048: a Chat Completions stream with usage logs one line with the
+/// final numbers; a stream without usage logs none.
+#[tokio::test]
+async fn test_usage_is_logged_once_and_only_when_reported() {
+    crate::test_support::install_test_subscriber_once();
+    crate::test_support::clear_log_buffer();
+    let run = |frames: Vec<Result<SseFrame, reqwest::Error>>, id: Uuid| async move {
+        let frames: Pin<Box<dyn Stream<Item = Result<SseFrame, reqwest::Error>> + Send>> =
+            Box::pin(futures::stream::iter(frames));
+        let _: Vec<RawEvent> = frame_stream(frames, true, id, String::new(), Vec::new(), None)
+            .collect()
+            .await;
+    };
+    let request_id = Uuid::new_v4();
+    run(
+        vec![
+            frame(r#"{"choices":[{"delta":{"content":"SECRET-ANSWER-TEXT"}}]}"#),
+            frame(r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#),
+            frame(
+                r#"{"model":"m-1","choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":64},"completion_tokens_details":{"reasoning_tokens":5},"cost":0.5}}"#,
+            ),
+            frame("[DONE]"),
+        ],
+        request_id,
+    )
+    .await;
+    let lines = crate::test_support::usage_log_fields();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let f = &lines[0];
+    assert_eq!(f["request_id"], request_id.to_string());
+    assert_eq!(f["provider"], "openai_compatible");
+    assert_eq!(f["input_tokens"], 100);
+    assert_eq!(f["output_tokens"], 20);
+    assert_eq!(f["cache_read_tokens"], 64);
+    assert_eq!(f["reasoning_tokens"], 5);
+    assert_eq!(f["provider_reported_cost_usd"], 0.5);
+    assert!(!f.contains_key("cache_write_tokens"), "absent, not 0");
+    assert!(!f.contains_key("service_tier"));
+    for key in f.keys() {
+        assert!(crate::test_support::USAGE_LOG_FIELD_NAMES.contains(&key.as_str()));
+    }
+    assert!(!format!("{f:?}").contains("SECRET-ANSWER-TEXT"));
+
+    // No usage at all → no line (also not for an aborted stream).
+    crate::test_support::clear_log_buffer();
+    run(
+        vec![
+            frame(r#"{"choices":[{"delta":{"content":"hi"}}]}"#),
+            frame(r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#),
+            frame("[DONE]"),
+        ],
+        Uuid::new_v4(),
+    )
+    .await;
+    run(
+        vec![frame(r#"{"choices":[{"delta":{"content":"hi"}}]}"#)],
+        Uuid::new_v4(),
+    )
+    .await;
+    assert!(crate::test_support::usage_log_fields().is_empty());
+}
