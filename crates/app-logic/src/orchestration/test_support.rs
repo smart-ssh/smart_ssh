@@ -1,10 +1,10 @@
 //! Gemeinsame Test-Hilfen (Fixtures, Mock-Aufbauten) für die Testmodule von
 //! `orchestration`s Untermodulen `chat_turn`, `action_exec`, `notes` und
-//! `remote_files` — gemeinsame Test-Hilfen liegen in einem
-//! `cfg(test)`-Modul, nicht dupliziert (ADR 0076). Reine
-//! Verschiebung aus dem bisherigen `orchestration::tests`-Modulkopf, keine
-//! Verhaltensänderung.
+//! `remote_files` — sie liegen in einem eigenen Modul, nicht dupliziert (ADR
+//! 0076). Es wird unter `cfg(test)` und, für `turn_harness` (Issue #2248),
+//! unter dem Feature `test-support` kompiliert.
 
+use super::remote_files::under_posix_sh;
 use ssh_manager_core::filter::PolicyRules;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex};
@@ -17,7 +17,10 @@ use ssh_manager_core::ai::{
     SessionContext,
 };
 use ssh_manager_core::filter::{Decision, EffectiveScope, FilterEngine, PolicyStore, Rule};
-use ssh_manager_core::profiles::{AiAction, ProfileStore, Server};
+use ssh_manager_core::profiles::AiAction;
+#[cfg(test)]
+use ssh_manager_core::profiles::{ProfileStore, Server};
+#[cfg(test)]
 use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::ssh::{CommandOutput, InteractiveShell, PtySize, SshError};
 
@@ -36,7 +39,6 @@ use uuid::Uuid;
 
 /// Tests, die `handle_action_proposed` direkt aufrufen: ein frisches,
 /// unabhängiges Ablehnungs-Flag pro Aufruf (Spec 0068, Teil 4).
-#[cfg(test)]
 pub(crate) fn test_fresh_rejection_flag() -> &'static std::sync::atomic::AtomicBool {
     Box::leak(Box::new(std::sync::atomic::AtomicBool::new(false)))
 }
@@ -335,13 +337,15 @@ pub(crate) fn without_sudo_marker(text: &str) -> String {
 }
 
 /// `sudo systemctl restart nginx` as the mock records it with the password.
-pub(crate) const SUDO_RESTART: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit $s";
-pub(crate) const SUDO_STATUS: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n systemctl status nginx; s=$?; sudo -k; exit $s";
+pub(crate) const SUDO_RESTART: &str = r#"/bin/sh -c 'set +eu; sudo -S -p '\''<marker>'\'' -v && printf '\''%s'\\'n'\'' '\''<done>'\'' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit "$s"'"#;
+pub(crate) const SUDO_STATUS: &str = r#"/bin/sh -c 'set +eu; sudo -S -p '\''<marker>'\'' -v && printf '\''%s'\\'n'\'' '\''<done>'\'' && sudo -n systemctl status nginx; s=$?; sudo -k; exit "$s"'"#;
 
 /// `command` (`sudo …`) as the mock records it with the password.
 pub(crate) fn sudo_fed(command: &str) -> String {
     let rest = command.strip_prefix("sudo").expect("a sudo command");
-    format!("sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n{rest}; s=$?; sudo -k; exit $s")
+    under_posix_sh(&format!(
+        "set +eu; sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n{rest}; s=$?; sudo -k; exit \"$s\""
+    ))
 }
 
 /// `command` (`sudo …`) as the mock records it with the password on a
@@ -753,6 +757,7 @@ pub(crate) async fn respond_to_first_proposed_action(
 /// angelegten `chat_sessions`-Zeile — für Tests, die `push_history`s
 /// tatsächliche DB-Anbindung end-to-end prüfen wollen, nicht nur den
 /// In-Memory-`SessionContext`.
+#[cfg(test)]
 pub(crate) async fn session_with_real_chat_persistence(
     ai_events: Vec<AiEvent>,
     transport: MockSshTransport,

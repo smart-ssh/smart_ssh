@@ -315,6 +315,7 @@
     "elevationAllowedHint": "När detta är av erbjuder filläsaren inga förhöjda rättigheter för den här servern.",
     "fileTransferOnlyLabel": "Endast filöverföring (ingen terminal)",
     "fileTransferOnlyHint": "Hoppar över terminalen och kommandokontrollerna. För servrar som bara tillåter SFTP.",
+    "elevationUnavailableFileTransferOnly": "Inte tillgängligt: med ”Endast filöverföring” erbjuder en session aldrig förhöjda rättigheter.",
     "startDirectoryLabel": "Startkatalog (terminal och filbläddrare)",
     "startDirectoryPlaceholder": "Hemkatalog",
     "startDirectoryHint": "Absolut sökväg (/…) eller en sökväg som börjar med ~/. Terminalen byter dit med ett synligt cd, filbläddraren öppnas där. AI-kommandon körs alltid i hemkatalogen. Tomt = hemkatalog.",
@@ -389,8 +390,8 @@
     "aiBudgetWaiting": "Väntar på AI-budget — nästa försök om {{seconds}} s…",
     "suggestCommand": "Föreslå kommando",
     "generateDocument": "Skapa dokument: {{title}}",
-    "readFile": "Läs fil: {{path}}",
-    "writeFile": "Skriv fil: {{path}}",
+    "readFile": "Läs fil:",
+    "writeFile": "Skriv fil:",
     "updateNoteServer": "Uppdatera anteckning: server \"{{name}}\"",
     "updateNoteGroup": "Uppdatera gruppanteckning: \"{{name}}\"",
     "unknownTarget": "okänt mål",
@@ -670,6 +671,7 @@
     "FILTER_RULE_CONFIRM": "Regeln kräver bekräftelse",
     "FILTER_NO_RULE_MATCHED": "Ingen matchande regel hittades",
     "FILTER_RULE_PATTERN_INVALID": "Ogiltigt mönster i en filterregel. Rätta mönstret.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Servern finns inte längre. Välj en annan server eller ett annan omfattning för regeln.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Serverinnehåll har redan lästs under den här sessionen – kräver bekräftelse",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Möjligt försök att injicera instruktioner via serverinnehåll upptäcktes – kräver bekräftelse",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Begärt via MCP – kräver alltid bekräftelse",
@@ -1174,6 +1176,7 @@
     "transferCancelled": "{{name}}: avbruten",
     "transferStopped": "{{name}}: stoppad",
     "transferIncomplete": "Ofullständig fil kvar på servern: {{path}}",
+    "transferFailed": "Överföringen misslyckades.",
     "transferFiles": "{{done}} av {{total}} filer",
     "transferDelete": "Tar bort {{name}}",
     "transferChmod": "Ändrar behörigheter för {{name}}",
@@ -1482,6 +1485,10 @@
       "title": "Inget skal tillgängligt",
       "text": "Den här servern tillåter bara filöverföring. Hantera filer i filläsaren."
     },
+    "noShellByChoice": {
+      "title": "Terminalen är avstängd",
+      "text": "Den här servern är inställd på ”{{setting}}”. Stäng av den inställningen i serverinställningarna för att använda terminalen. Hantera filer i filläsaren."
+    },
     "noSftp": {
       "title": "Filöverföring är inte tillgänglig",
       "text": "Den här servern erbjuder ingen SFTP-åtkomst. Använd terminalen för att arbeta med filer."
@@ -1521,6 +1528,13 @@
     "seconds30": "30 sekunder",
     "seconds60": "60 sekunder",
     "minutes5": "5 minuter"
+  },
+  "pendingRequests": {
+    "label": "Väntande förfrågningar",
+    "notify": "Avisera om väntande förfrågningar",
+    "notifyHint": "När fönstret är i bakgrunden och något väntar på dig (godkännande, lösenord, värdnyckel, fråga) visas en systemavisering.",
+    "attention": "Låt appikonen studsa/blinka vid väntande förfrågningar",
+    "attentionHint": "Dock-ikonen studsar, aktivitetsfältets knapp blinkar eller fönstret får en brådskande markering tills du kommer tillbaka."
   },
   "voice": {
     "start": "Starta röstinmatning",
@@ -1719,5 +1733,18 @@
     "summaryFailed_other": "{{count}} misslyckade",
     "remaining": "{{time}} kvar",
     "mcpServerTitle": "MCP-server"
+  },
+  "noteDiff": {
+    "added": "Tillagd rad",
+    "removed": "Borttagen rad",
+    "changed": "Ändrad rad",
+    "moved": "flyttad",
+    "movedFromTo": "Flyttad från rad {{from}} till rad {{to}}",
+    "removedPart": "Borttaget",
+    "addedPart": "Tillagt",
+    "invisibleChar": "Osynligt tecken {{label}}",
+    "invisibleCharRun": "Osynligt tecken {{label}}, {{times}} gånger",
+    "invisibleMore": "{{times}} fler osynliga tecken",
+    "invisibleCount": "Osynliga tecken: {{n}}"
   }
 }

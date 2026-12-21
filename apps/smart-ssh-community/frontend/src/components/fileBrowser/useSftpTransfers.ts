@@ -95,6 +95,9 @@ export function useSftpTransfers(
   channelUserRef.current = channelUser;
   const loadRef = useRef(load);
   loadRef.current = load;
+  // Read through a ref so a language change does not re-subscribe the listeners.
+  const tRef = useRef(t);
+  tRef.current = t;
   // Issue #655: file name of the edit upload in flight (matches the transfer
   // events of that upload) and the ids of its hidden transfers.
   const editUploadingNameRef = useRef<string | null>(null);
@@ -191,25 +194,26 @@ export function useSftpTransfers(
           );
         } else if (end.state === "failed") {
           setTransfers((prev) =>
-            prev.map((t) =>
-              t.id === event.transferId
+            prev.map((row) =>
+              row.id === event.transferId
                 ? {
-                    ...t,
-                    error: end.error,
+                    ...row,
+                    // An empty error text must still show as a failure.
+                    error: end.error.trim() === "" ? tRef.current("fileBrowser.transferFailed") : end.error,
                     errorCode: end.errorCode ?? undefined,
                     entriesDone: event.entriesDone ?? undefined,
                   }
-                : t,
+                : row,
             ),
           );
         } else {
           const elevationEnded = channelUserRef.current === null;
           setTransfers((prev) =>
-            prev.flatMap((t) => {
-              if (t.id !== event.transferId) return [t];
+            prev.flatMap((row) => {
+              if (row.id !== event.transferId) return [row];
               // Issue #621 / Spec 0085: completed although elevated mode was
               // switched off meanwhile — keep the row as done, with a note.
-              return t.startedElevated && elevationEnded ? [{ ...t, doneElevationEnded: true }] : [];
+              return row.startedElevated && elevationEnded ? [{ ...row, doneElevationEnded: true }] : [];
             }),
           );
           // Erfolgreicher Transfer kann den Inhalt des aktuell offenen

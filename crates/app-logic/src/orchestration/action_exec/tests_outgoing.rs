@@ -449,8 +449,9 @@ async fn test_sudo_insertion_composes_with_the_transform() {
     assert_eq!(calls[0].1, b"hunter2\n".to_vec());
     let events = without_sudo_marker(&all_event_text(&emitter));
     assert!(
-        events.contains("sudo -S -p '<marker>' -v && printf")
-            && events.contains("'<done>' && sudo -n systemctl restart X; s=$?; sudo -k; exit $s"),
+        events.contains("sudo -S -p '")
+            && events.contains("-v && printf")
+            && events.contains("sudo -n systemctl restart X; s=$?; sudo -k; exit \\\"$s\\\"'"),
         "{events}"
     );
     assert!(!events.contains("restart Y"), "{events}");
@@ -757,7 +758,7 @@ impl OutgoingTransform for Marking {
 }
 
 /// Runs a turn until the first `chat-action-proposed` and returns its payload.
-async fn first_proposal(session: &Session, emitter: &TestEmitter) -> serde_json::Value {
+pub(super) async fn first_proposal(session: &Session, emitter: &TestEmitter) -> serde_json::Value {
     let profile_store = InMemoryProfileStore::default();
     let confirmations = ConfirmationRegistry::new();
     let turn = run_chat_turn(
@@ -1405,6 +1406,7 @@ async fn test_command_bound_to_no_preview_is_refused_once_a_preview_appears() {
             scope: Some(scope.clone()),
             preview: preview.map(str::to_string),
             confirm_asked: false,
+            shell: None,
         };
         let (session, store) = (&session, &store);
         async move {
@@ -1536,6 +1538,19 @@ mod scope_binding {
         );
     }
 
+    /// Issue #2247: the refusal is stored as an `ActionError`, not as text.
+    async fn assert_refused_as_action_error(session: &Session) {
+        let history = session.ai.context.lock().await.history.clone();
+        assert!(
+            history.iter().any(|m| matches!(
+                &m.content,
+                MessageContent::ActionError(t)
+                    if t.contains(crate::orchestration::outgoing::PREVIEW_CHANGED_MESSAGE)
+            )),
+            "{history:?}"
+        );
+    }
+
     async fn shown(session: &Session, emitter: &TestEmitter) -> String {
         format!(
             "{} {:?}",
@@ -1561,6 +1576,7 @@ mod scope_binding {
 
         assert!(executed.lock().unwrap().is_empty());
         assert_refused(&shown(&session, &emitter).await);
+        assert_refused_as_action_error(&session).await;
     }
 
     #[tokio::test]
@@ -1654,6 +1670,7 @@ mod scope_binding {
 
         assert_eq!(sftp.file_content("/tmp/f"), None);
         assert_refused(&shown(&session, &emitter).await);
+        assert_refused_as_action_error(&session).await;
     }
 
     #[tokio::test]

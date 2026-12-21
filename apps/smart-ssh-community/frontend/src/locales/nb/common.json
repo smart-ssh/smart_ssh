@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Når dette er av, tilbyr filleseren ikke forhøyede rettigheter for denne serveren.",
     "fileTransferOnlyLabel": "Bare filoverføring (ingen terminal)",
     "fileTransferOnlyHint": "Hopper over terminalen og kommandokontrollene. For servere som bare tillater SFTP.",
+    "elevationUnavailableFileTransferOnly": "Ikke tilgjengelig: med «Bare filoverføring» tilbyr en økt aldri utvidede rettigheter.",
     "startDirectoryLabel": "Startkatalog (terminal og filutforsker)",
     "startDirectoryPlaceholder": "Hjemmekatalog",
     "startDirectoryHint": "Absolutt sti (/…) eller en sti som starter med ~/. Terminalen bytter dit med en synlig cd, filutforskeren åpnes der. AI-kommandoer kjøres alltid i hjemmekatalogen. Tomt = hjemmekatalog.",
@@ -389,8 +390,8 @@
     "aiBudgetWaiting": "Venter på AI-budsjett – neste forsøk om {{seconds}} s…",
     "suggestCommand": "Foreslå kommando",
     "generateDocument": "Lag dokument: {{title}}",
-    "readFile": "Les fil: {{path}}",
-    "writeFile": "Skriv fil: {{path}}",
+    "readFile": "Les fil:",
+    "writeFile": "Skriv fil:",
     "updateNoteServer": "Oppdater notat: server “{{name}}”",
     "updateNoteGroup": "Oppdater gruppenotat: “{{name}}”",
     "unknownTarget": "ukjent mål",
@@ -670,6 +671,7 @@
     "FILTER_RULE_CONFIRM": "Regelen krever bekreftelse",
     "FILTER_NO_RULE_MATCHED": "Ingen samsvarende regel funnet",
     "FILTER_RULE_PATTERN_INVALID": "Ugyldig mønster i en filterregel. Rett opp mønsteret.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Serveren finnes ikke lenger. Velg en annen server eller et annet omfang for regelen.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Serverinnhold ble allerede lest i denne økten – krever bekreftelse",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Mulig forsøk på å injisere instruksjoner via serverinnhold oppdaget – krever bekreftelse",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Forespurt via MCP – krever alltid bekreftelse",
@@ -1174,6 +1176,7 @@
     "transferCancelled": "{{name}}: avbrutt",
     "transferStopped": "{{name}}: stoppet",
     "transferIncomplete": "Ufullstendig fil igjen på serveren: {{path}}",
+    "transferFailed": "Overføringen mislyktes.",
     "transferFiles": "{{done}} av {{total}} filer",
     "transferDelete": "Sletter {{name}}",
     "transferChmod": "Endrer rettigheter for {{name}}",
@@ -1482,6 +1485,10 @@
       "title": "Ingen shell tilgjengelig",
       "text": "Denne serveren tillater bare filoverføring. Administrer filer i filleseren."
     },
+    "noShellByChoice": {
+      "title": "Terminalen er slått av",
+      "text": "Denne serveren er satt til «{{setting}}». Slå av den innstillingen i serverinnstillingene for å bruke terminalen. Administrer filer i filleseren."
+    },
     "noSftp": {
       "title": "Filoverføring er ikke tilgjengelig",
       "text": "Denne serveren tilbyr ingen SFTP-tilgang. Bruk terminalen til å jobbe med filer."
@@ -1521,6 +1528,13 @@
     "seconds30": "30 sekunder",
     "seconds60": "60 sekunder",
     "minutes5": "5 minutter"
+  },
+  "pendingRequests": {
+    "label": "Ventende forespørsler",
+    "notify": "Varsle om ventende forespørsler",
+    "notifyHint": "Når vinduet er i bakgrunnen og noe venter på deg (godkjenning, passord, vertsnøkkel, spørsmål), vises et systemvarsel.",
+    "attention": "La app-ikonet sprette/blinke ved ventende forespørsler",
+    "attentionHint": "Dock-ikonet spretter, oppgavelinjeknappen blinker, eller vinduet får et hastemerke til du kommer tilbake."
   },
   "voice": {
     "start": "Start taleinndata",
@@ -1719,5 +1733,18 @@
     "summaryFailed_other": "{{count}} mislyktes",
     "remaining": "{{time}} igjen",
     "mcpServerTitle": "MCP-server"
+  },
+  "noteDiff": {
+    "added": "Lagt til linje",
+    "removed": "Fjernet linje",
+    "changed": "Endret linje",
+    "moved": "flyttet",
+    "movedFromTo": "Flyttet fra linje {{from}} til linje {{to}}",
+    "removedPart": "Fjernet",
+    "addedPart": "Lagt til",
+    "invisibleChar": "Usynlig tegn {{label}}",
+    "invisibleCharRun": "Usynlig tegn {{label}}, {{times}} ganger",
+    "invisibleMore": "{{times}} flere usynlige tegn",
+    "invisibleCount": "Usynlige tegn: {{n}}"
   }
 }

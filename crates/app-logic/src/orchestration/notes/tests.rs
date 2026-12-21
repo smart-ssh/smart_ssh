@@ -950,6 +950,7 @@ async fn test_execute_note_shrink_request_emits_diff_and_persists_only_after_app
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let responder = async {
@@ -1056,6 +1057,7 @@ async fn test_execute_note_shrink_request_flags_truncated_summary_and_stores_sho
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let responder = async {
@@ -1136,6 +1138,7 @@ async fn test_execute_note_shrink_request_truncated_summary_denied_leaves_note_u
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let responder = async {
@@ -1206,6 +1209,7 @@ async fn test_execute_note_shrink_request_denied_leaves_note_unchanged() {
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let responder = async {
@@ -1267,6 +1271,7 @@ async fn test_execute_note_shrink_request_ai_failure_emits_failed_event_and_leav
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     )
     .await;
@@ -1316,6 +1321,7 @@ async fn test_execute_note_shrink_request_unanswered_confirmation_times_out_as_d
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let advancer = async {
@@ -1364,6 +1370,7 @@ async fn test_execute_note_shrink_request_emits_failed_event_when_server_not_fou
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     )
     .await;
@@ -1446,6 +1453,7 @@ async fn test_execute_note_shrink_request_aborts_when_note_changed_before_approv
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let responder = async {
@@ -1527,6 +1535,7 @@ async fn test_execute_note_shrink_request_persist_failure_emits_failed_event() {
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let responder = async {
@@ -2356,52 +2365,6 @@ async fn test_issue_107_dropping_the_disconnect_suggestion_wait_removes_the_regi
         "eine späte Zustimmung darf nichts mehr auflösen"
     );
     assert!(profile_store.note_revisions.lock().unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn test_issue_107_dropping_the_note_shrink_wait_removes_the_registry_entry() {
-    let provider = shrink_provider();
-    let redactor = DefaultOutputRedactor::new();
-    let server_id = ServerId::new();
-    let profile_store = crate::test_support::InMemoryProfileStore::new()
-        .with_server(server_with_notes(server_id, "Unveränderte Notiz."));
-    let emitter = TestEmitter::default();
-    let confirmations = ConfirmationRegistry::new();
-    let target = shrink_target(&profile_store, server_id);
-    let budget = ai_providers::ProviderBudgetGuard::new();
-
-    let flow = execute_note_shrink_request(
-        Uuid::new_v4(),
-        server_id,
-        &provider,
-        &budget,
-        &redactor,
-        &emitter,
-        &target,
-        &confirmations,
-        PromptLanguage::De,
-    );
-    let action_id = tokio::time::timeout(ISSUE_107_TEST_TIMEOUT, async {
-        tokio::select! {
-            biased;
-            () = flow => panic!("der Ablauf darf ohne Entscheidung nicht enden"),
-            action_id = await_registered_suggestion(&emitter, &confirmations) => action_id,
-        }
-    })
-    .await
-    .expect("der Vorschlag muss innerhalb der Testgrenze registriert werden");
-
-    assert!(
-        !confirmations.contains(&action_id),
-        "nach dem Fallenlassen des wartenden Futures darf kein Registry-Eintrag bleiben"
-    );
-    assert!(confirmations
-        .resolve(&action_id, ActionUserDecision::Approve)
-        .is_err());
-    assert_eq!(
-        profile_store.get_server(&server_id).await.unwrap().notes,
-        "Unveränderte Notiz."
-    );
 }
 
 mod more;

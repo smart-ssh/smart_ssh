@@ -315,6 +315,7 @@
     "elevationAllowedHint": "关闭后，文件浏览器不会为此服务器提供提升的权限。",
     "fileTransferOnlyLabel": "仅文件传输(无终端)",
     "fileTransferOnlyHint": "跳过终端和命令检查。适用于仅允许 SFTP 的服务器。",
+    "elevationUnavailableFileTransferOnly": "不可用：开启“仅文件传输”时，会话从不提供提升的权限。",
     "startDirectoryLabel": "起始目录（终端和文件浏览器）",
     "startDirectoryPlaceholder": "主目录",
     "startDirectoryHint": "绝对路径（/…）或以 ~/ 开头的路径。终端会通过可见的 cd 切换到该目录，文件浏览器会在此打开。AI 命令始终在主目录中运行。留空 = 主目录。",
@@ -388,8 +389,8 @@
     "aiBudgetWaiting": "正在等待 AI 额度——{{seconds}} 秒后再次尝试…",
     "suggestCommand": "建议命令",
     "generateDocument": "生成文档：{{title}}",
-    "readFile": "读取文件：{{path}}",
-    "writeFile": "写入文件：{{path}}",
+    "readFile": "读取文件：",
+    "writeFile": "写入文件：",
     "updateNoteServer": "更新备注：服务器“{{name}}”",
     "updateNoteGroup": "更新分组备注：“{{name}}”",
     "unknownTarget": "未知目标",
@@ -668,6 +669,7 @@
     "FILTER_RULE_CONFIRM": "规则要求确认",
     "FILTER_NO_RULE_MATCHED": "未找到匹配的规则",
     "FILTER_RULE_PATTERN_INVALID": "某条过滤规则中的模式无效。请更正该模式。",
+    "FILTER_RULE_SERVER_NOT_FOUND": "该服务器已不存在。请为规则选择其他服务器或其他范围。",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "本会话中已读取过服务器内容——需要确认",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "检测到可能通过服务器内容注入指令的企图——需要确认",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "经由 MCP 请求——始终需要确认",
@@ -1166,6 +1168,7 @@
     "transferCancelled": "{{name}}：已取消",
     "transferStopped": "{{name}}：已停止",
     "transferIncomplete": "服务器上遗留了不完整的文件：{{path}}",
+    "transferFailed": "传输失败。",
     "transferFiles": "{{done}} / {{total}} 个文件",
     "transferDelete": "正在删除 {{name}}",
     "transferChmod": "正在更改 {{name}} 的权限",
@@ -1470,6 +1473,10 @@
       "title": "没有可用的 Shell",
       "text": "此服务器仅允许文件传输。请在文件浏览器中管理文件。"
     },
+    "noShellByChoice": {
+      "title": "终端已关闭",
+      "text": "此服务器设置为“{{setting}}”。要使用终端,请在服务器设置中关闭该选项。请在文件浏览器中管理文件。"
+    },
     "noSftp": {
       "title": "文件传输不可用",
       "text": "此服务器不提供 SFTP 访问。请使用终端处理文件。"
@@ -1509,6 +1516,13 @@
     "seconds30": "30 秒",
     "seconds60": "60 秒",
     "minutes5": "5 分钟"
+  },
+  "pendingRequests": {
+    "label": "等待中的请求",
+    "notify": "有等待中的请求时通知",
+    "notifyHint": "当窗口在后台且有事项等待您处理（批准、密码、主机密钥、问题）时，会显示系统通知。",
+    "attention": "有等待中的请求时让应用图标跳动/闪烁",
+    "attentionHint": "在您返回之前，Dock 图标会跳动、任务栏按钮会闪烁，或窗口会获得紧急提示。"
   },
   "voice": {
     "start": "开始语音输入",
@@ -1704,5 +1718,18 @@
     "summaryFailed_other": "{{count}} 个失败",
     "remaining": "剩余 {{time}}",
     "mcpServerTitle": "MCP 服务器"
+  },
+  "noteDiff": {
+    "added": "新增的行",
+    "removed": "删除的行",
+    "changed": "更改的行",
+    "moved": "已移动",
+    "movedFromTo": "从第 {{from}} 行移至第 {{to}} 行",
+    "removedPart": "已删除",
+    "addedPart": "已添加",
+    "invisibleChar": "不可见字符 {{label}}",
+    "invisibleCharRun": "不可见字符 {{label}}，{{times}} 次",
+    "invisibleMore": "另有 {{times}} 个不可见字符",
+    "invisibleCount": "不可见字符：{{n}}"
   }
 }

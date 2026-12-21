@@ -301,3 +301,33 @@ pub(super) fn escalate_data_risk(
         _ => (rule_based_level, rule_based_reason),
     }
 }
+
+/// Spec 0020, Abschnitt 4.1/4.2: `ReadRemoteFile`/`WriteRemoteFile` werden
+/// für die Filter-Engine-Auswertung auf Pseudokommandos abgebildet
+/// (`sftp-read <pfad>`/`sftp-write <pfad>`) — dieselbe Präzedenz-Kette wie
+/// für Shell-Kommandos, kein zweites paralleles Regelkonzept.
+pub(super) fn sftp_read_pseudo_command(path: &str) -> String {
+    format!("sftp-read {path}")
+}
+
+pub(super) fn sftp_write_pseudo_command(path: &str) -> String {
+    format!("sftp-write {path}")
+}
+
+/// Spec 0026, Abschnitt 2, Punkt 5: synchron beim Erzeugen des
+/// `chat-action-proposed`-Events berechnet, für exakt dieselben drei
+/// Aktionstypen, die die Filter-Engine kennt (`evaluate_action`) —
+/// `ReadRemoteFile`/`WriteRemoteFile` nutzen dieselbe Pseudokommando-
+/// Abbildung wie dort (Spec 0020, Abschnitt 4.1), keine zweite
+/// Mapping-Logik. `None` für `ProposeNoteUpdate`/`GenerateDocument`, die
+/// Spec 0026 nicht abdeckt (kein ausführbares Kommando/kein Dateipfad).
+pub(super) fn pseudo_command_for_risk_classification(action: &AiAction) -> Option<String> {
+    match action {
+        AiAction::SuggestCommand { command } => Some(command.clone()),
+        AiAction::ReadRemoteFile { path } => Some(sftp_read_pseudo_command(path)),
+        AiAction::WriteRemoteFile { path, .. } => Some(sftp_write_pseudo_command(path)),
+        AiAction::ProposeNoteUpdate { .. }
+        | AiAction::GenerateDocument { .. }
+        | AiAction::AskUser { .. } => None,
+    }
+}

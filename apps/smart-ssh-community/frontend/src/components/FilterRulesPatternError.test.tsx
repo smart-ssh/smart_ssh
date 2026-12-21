@@ -158,6 +158,23 @@ describe("Regel-Formular bei ungültigem Muster (Spec 0077, T-6)", () => {
     expect(await screen.findByText("Datenbankfehler: disk full")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("ls *")).not.toHaveAttribute("aria-invalid");
   });
+
+  // Issue #2081: the backend text is German and names the raw server id; the
+  // form must show the translation. Fails if the error is set from `message`.
+  it("translates FILTER_RULE_SERVER_NOT_FOUND instead of showing the raw message", async () => {
+    const raw = "Server 99999999-9999-4999-8999-999999999999 nicht gefunden";
+    listRulesMock.mockResolvedValue([]);
+    createRuleMock.mockRejectedValue({ message: raw, code: "FILTER_RULE_SERVER_NOT_FOUND" });
+    renderView();
+
+    fireEvent.click(await screen.findByRole("button", { name: /\+ Regel|\+ Rule/ }));
+    fireEvent.change(screen.getByPlaceholderText("ls *"), { target: { value: "ls *" } });
+    fireEvent.click(screen.getByRole("button", { name: /^(Anlegen|Create)$/ }));
+
+    const expected = testI18n.getFixedT("de")("errors.FILTER_RULE_SERVER_NOT_FOUND");
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(raw)).not.toBeInTheDocument();
+  });
 });
 
 describe("Regelliste markiert ein ungültiges Muster (Spec 0077, T-6e)", () => {

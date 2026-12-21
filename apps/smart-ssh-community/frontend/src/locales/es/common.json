@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Si está desactivado, el explorador de archivos no ofrece derechos elevados para este servidor.",
     "fileTransferOnlyLabel": "Solo transferencia de archivos (sin terminal)",
     "fileTransferOnlyHint": "Omite el terminal y las comprobaciones de comandos. Para servidores que solo permiten SFTP.",
+    "elevationUnavailableFileTransferOnly": "No disponible: con «Solo transferencia de archivos» una sesión nunca ofrece permisos elevados.",
     "startDirectoryLabel": "Directorio de inicio (terminal y explorador de archivos)",
     "startDirectoryPlaceholder": "Directorio personal",
     "startDirectoryHint": "Ruta absoluta (/…) o una ruta que empiece por ~/. El terminal cambia allí con un cd visible y el explorador de archivos se abre allí. Los comandos de la IA siempre se ejecutan en el directorio personal. Vacío = directorio personal.",
@@ -390,8 +391,8 @@
     "aiBudgetWaiting": "Esperando presupuesto de IA: próximo intento en {{seconds}} s…",
     "suggestCommand": "Sugerir comando",
     "generateDocument": "Generar documento: {{title}}",
-    "readFile": "Leer archivo: {{path}}",
-    "writeFile": "Escribir archivo: {{path}}",
+    "readFile": "Leer archivo:",
+    "writeFile": "Escribir archivo:",
     "updateNoteServer": "Actualizar nota: servidor “{{name}}”",
     "updateNoteGroup": "Actualizar nota de grupo: “{{name}}”",
     "unknownTarget": "destino desconocido",
@@ -672,6 +673,7 @@
     "FILTER_RULE_CONFIRM": "La regla requiere confirmación",
     "FILTER_NO_RULE_MATCHED": "No se encontró ninguna regla coincidente",
     "FILTER_RULE_PATTERN_INVALID": "Patrón no válido en una regla de filtro. Corrija el patrón.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Este servidor ya no existe. Elija otro servidor u otro ámbito para la regla.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Ya se leyó contenido del servidor durante esta sesión: requiere confirmación",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Se detectó un posible intento de inyectar instrucciones mediante contenido del servidor: requiere confirmación",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Solicitado mediante MCP: siempre requiere confirmación",
@@ -1182,6 +1184,7 @@
     "transferCancelled": "{{name}}: cancelado",
     "transferStopped": "{{name}}: detenido",
     "transferIncomplete": "Archivo incompleto en el servidor: {{path}}",
+    "transferFailed": "La transferencia falló.",
     "transferFiles": "{{done}} de {{total}} archivos",
     "transferDelete": "Eliminando {{name}}",
     "transferChmod": "Cambiando permisos de {{name}}",
@@ -1494,6 +1497,10 @@
       "title": "Shell no disponible",
       "text": "Este servidor solo permite la transferencia de archivos. Gestiona los archivos en el explorador de archivos."
     },
+    "noShellByChoice": {
+      "title": "Terminal desactivado",
+      "text": "Este servidor está configurado como «{{setting}}». Desactiva esa opción en los ajustes del servidor para usar el terminal. Gestiona los archivos en el explorador de archivos."
+    },
     "noSftp": {
       "title": "Transferencia de archivos no disponible",
       "text": "Este servidor no ofrece acceso SFTP. Usa el terminal para trabajar con archivos."
@@ -1533,6 +1540,13 @@
     "seconds30": "30 segundos",
     "seconds60": "60 segundos",
     "minutes5": "5 minutos"
+  },
+  "pendingRequests": {
+    "label": "Solicitudes en espera",
+    "notify": "Notificar solicitudes en espera",
+    "notifyHint": "Cuando la ventana está en segundo plano y algo espera tu respuesta (aprobación, contraseña, clave del host, pregunta), aparece una notificación del sistema.",
+    "attention": "Hacer saltar/parpadear el icono de la app con solicitudes en espera",
+    "attentionHint": "El icono del Dock salta, el botón de la barra de tareas parpadea o la ventana recibe un aviso de urgencia hasta que vuelvas."
   },
   "voice": {
     "start": "Iniciar entrada de voz",
@@ -1734,5 +1748,18 @@
     "summaryFailed_other": "{{count}} fallidas",
     "remaining": "quedan {{time}}",
     "mcpServerTitle": "Servidor MCP"
+  },
+  "noteDiff": {
+    "added": "Línea añadida",
+    "removed": "Línea eliminada",
+    "changed": "Línea modificada",
+    "moved": "movida",
+    "movedFromTo": "Movida de la línea {{from}} a la línea {{to}}",
+    "removedPart": "Eliminado",
+    "addedPart": "Añadido",
+    "invisibleChar": "Carácter invisible {{label}}",
+    "invisibleCharRun": "Carácter invisible {{label}}, {{times}} veces",
+    "invisibleMore": "{{times}} caracteres invisibles más",
+    "invisibleCount": "Caracteres invisibles: {{n}}"
   }
 }

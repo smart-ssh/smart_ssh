@@ -105,11 +105,16 @@ the proposed command or path text as is**, without redaction
   The AI path's command is rewritten so that `sudo -v` first checks the credentials with a
   random prompt marker, a second random marker follows on stdout without
   any redirection, and only then the command runs with `sudo -n`;
+  a command containing `$'…'` or `$"…"` quoting, or a parameter expansion beyond a plain `$name` or special parameter (`${a:-b}`, `${a[1]}`, `$[…]`; bash and dash read or evaluate these differently), is never fed the password;
   afterwards `sudo -k` drops the cached credentials, but only on a login
-  shell that reads the ending as POSIX; on a login shell recognised as fish,
+  shell that reads the ending as POSIX, where the whole form runs under
+  `/bin/sh -c` and starts with `set +eu` (status quoted as `"$s"`), so rc-file state of the login shell (a read-only variable,
+  `set -e`, an inherited `errexit` or `IFS`) cannot skip `sudo -k` or change the exit code; on a login shell recognised as fish,
   csh, tcsh or zsh the command has no `sudo -k` and the credentials stay cached until
   sudo's own timeout. On any other
-  shell the password is not sent. On a recognised non-POSIX login shell
+  shell the password is not sent. The decision is bound to the shell kind the
+  confirmation notice was made under: if the login shell is probed differently
+  by the time the command runs (a reconnect), the password is not sent. On a recognised non-POSIX login shell
   (fish, csh, tcsh, zsh), only a call with none of the characters such a
   shell may read as syntax or expand after `sudo` (`& | ; \ # ( ) $ < > ! ^ %
   = ~`, a backtick, a line break), even inside quotes, gets the password.
@@ -242,7 +247,10 @@ and before server notes are returned to an MCP client
 The redactor recognises a **finite list of known secret formats**:
 
 - private key blocks (`-----BEGIN … PRIVATE KEY-----`);
-- `password=`, `token=`, `api_key=`-style assignments;
+- `password=`, `token=`, `api_key=`-style assignments, also for longer key
+  names (`SECRET_KEY=`, `db_password=`, `"apiKey":`) and with the whole
+  value of a multi-word passphrase or YAML block scalar
+  ([Spec 0095](docs/specs/0095-redactor-command-line-passwords-and-tokens.md));
 - well-known token formats: AWS, GitHub, GitLab, Slack, Stripe, Google, npm,
   Anthropic, OpenAI, OpenRouter, Hugging Face, Twilio, SendGrid, JWTs,
   Azure `AccountKey=`;
@@ -260,6 +268,13 @@ The redactor recognises a **finite list of known secret formats**:
   ([Spec 0095](docs/specs/0095-redactor-command-line-passwords-and-tokens.md),
   [ADR 0087](docs/adr/0087-command-line-password-redaction-boundaries.md));
 - the stored sudo password of the current server, if one exists.
+
+Limits that stay for key names: a name without a credential keyword and
+without a secret stem in front of `key` (`credential_blob`) is not masked; for
+names that only the newer rules know (a keyword with a suffix, `…_KEY` stems)
+only a value on the line of the key is masked; in the live view a block scalar
+longer than the hold limit ends the live display of that stream
+([Spec 0095](docs/specs/0095-redactor-command-line-passwords-and-tokens.md) §5).
 
 New patterns were added in
 [Spec 0068](docs/specs/0068-security-hardening-prelaunch.md),
@@ -366,7 +381,7 @@ grant no write rights to Everyone, Authenticated Users, BUILTIN\\Users, Guests,
 Anonymous or INTERACTIVE, including conditional and object ACEs), and an existing data
 directory (any override source) must be owned by the current user and not
 world-writable (Windows: see above; group-writable is accepted with a
-logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); on Windows the chain is checked the same way (reparse points resolved, the folder holding one checked too, the resolved path used afterwards): every folder must be owned by the current user, Administrators, SYSTEM or TrustedInstaller and must not give Everyone, Authenticated Users, BUILTIN\Users, Guests, Anonymous or INTERACTIVE a delete, change-permissions, take-ownership or generic write right (creating entries, as Users may on `C:\`, and inherit-only entries do not count); an unreadable ACL is a refusal (ADR 0170). On Linux the access ACL (`system.posix_acl_access`) of the pointer file, the data directory and the checked ancestors other than sticky ones is read as well, and any named user or group entry with effective write permission is refused (an unreadable ACL is refused too); default ACLs and non-POSIX (NFSv4) ACLs are not evaluated; on macOS extended ACLs are not evaluated, so only owner and mode bits count there. A directory the app creates is owner-only (`0700`) on Linux and macOS (missing parents too, each created with mode `0700` and only after the existing part of the chain passed the ancestor check, so the umask cannot leave group-writable folders that the app would then refuse), is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
+logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); on Windows the chain is checked the same way (reparse points resolved, the folder holding one checked too, the resolved path used afterwards): every folder must be owned by the current user, Administrators, SYSTEM or TrustedInstaller and must not give Everyone, Authenticated Users, BUILTIN\Users, Guests, Anonymous or INTERACTIVE a delete, change-permissions, take-ownership or generic write right (creating entries, as Users may on `C:\`, and inherit-only entries do not count); an unreadable ACL is a refusal (ADR 0170). On Linux the access ACL (`system.posix_acl_access`) of the pointer file, the data directory and the checked ancestors other than sticky ones is read as well, and any named user or group entry with effective write permission is refused (an unreadable ACL is refused too); where the filesystem has no POSIX ACLs (`ENOTSUP`, e.g. NFS) the NFSv4 ACL (`system.nfs4_acl`) is read instead and an ALLOW entry granting write, append, delete-child, delete, write-ACL or write-owner to any principal other than `OWNER@` is refused (an unreadable or unparsable value is refused too); the data directory's default ACL (`system.posix_acl_default`, inherited by files created inside it) is judged by the POSIX rule, while default ACLs of ancestors and of the pointer file are not read (nothing is inherited from them into the app's data); on macOS extended ACLs are not evaluated, so only owner and mode bits count there. A directory the app creates is owner-only (`0700`) on Linux and macOS (missing parents too, each created with mode `0700` and only after the existing part of the chain passed the ancestor check, so the umask cannot leave group-writable folders that the app would then refuse), is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
 the start stops with the data directory error dialog. An instance with such an override keeps its keychain entries under its own service `Smart SSH (<id>)` (id = first 12 hex characters of the SHA-256 of the canonical data-directory path, Spec 0101 A25), so it cannot read, replace or delete the secrets of the default instance.
 
 | Data | Location | Protection |
@@ -679,8 +694,41 @@ never reused): the card, the answer, the settled event and the re-sync list use
 the key, and the provider's own id is used only when resolving. A provider that
 reuses an id after settlement therefore cannot make an answer or settled event
 meant for the earlier question touch the later one; an answer with an unknown
-key is ignored. A provider can still phrase a question misleadingly;
+key is ignored. Providers must still use a fresh request id for every request
+on one instance and treat the first outcome per id as final; a provider that
+reuses ids can let an earlier outcome decide a later question inside the
+provider. A provider can still phrase a question misleadingly;
 what the answer unlocks inside the provider is the provider's responsibility.
+
+### Notifications for waiting requests
+
+When the window is in the background and something waits for the user, the
+app shows an operating-system notification and asks for attention. The text
+carries only the kind of request, the server name and, for MCP, the client
+name — never a command, path, file content, note, question or prompt text, so
+nothing sensitive reaches the notification centre or its history. The text is
+built from fixed per-language templates plus those two names only. Names are
+untrusted (the MCP client chooses its own) and cleaned with an allow-list:
+only letters and digits of any script, the plain space and a few ASCII marks
+(`-_.:@#+,/`) stay, so no quotation mark, bracket, combining mark, control,
+invisible, bidi or noncharacter survives; letters that merely look like a quote
+or bracket can still pass, so the client name is always the last thing of the
+text (no closing quote or app text after it) and cannot imitate the end of its
+own quote (ADR 0177); the length is capped, and on Linux, where the notification service renders markup,
+`&`, `<` and `>` are escaped. A notification has no actions: it cannot approve,
+deny or answer anything. Today it is only shown: a delivered notification stays
+in the notification centre after the request is over, and a click is not yet
+routed to the app (when it is, it can only focus the window and show the
+request's tab). The text is never logged (Spec 0094). A notification that
+cannot be shown changes nothing about the request it observes: the reports are
+made by observers that run without registry locks and behind `catch_unwind`.
+Android shows no notification for waiting requests. Residual exposure: the
+existence of a request, its kind and the server name are visible (also in the
+notification history) on a locked screen; the user can switch notifications
+off in the settings. Also accepted: an MCP client name (cleaned, runs of
+spaces collapsed, always last) can still read like a short sentence of its
+own, since `.`, `,` and `:` stay; it cannot continue or close text of the app,
+and a notification can never approve anything.
 
 ---
 
@@ -698,6 +746,13 @@ Risks we know about and accept, with the reason.
   legacy algorithm, and a missing strict key exchange (Terrapin), is shown
   to the user as a warning; the connection is not refused. Accepted so
   that legacy devices work; mitigation: update the server.
+- **Provider confirmation pre-registration window (issue #1921).** Between a
+  provider emitting a question and the chat turn registering it, a side call
+  on the session's own provider can get the same id and cancel it. The request
+  is still shown, so the provider later gets a second outcome for that id (the
+  user's answer, or a cancel). The first outcome is a refusal, so this fails
+  closed as long as the provider uses fresh ids and treats the first outcome
+  per id as final. No built-in provider asks questions.
 - **Opening server files locally relies on a list of file types
   ([Spec 0054](docs/specs/0054-sftp-browser-actions.md), part 4).** A file
   from a server is content to edit, never a program to start. "Open locally"
@@ -814,33 +869,75 @@ Risks we know about and accept, with the reason.
   ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).** Recursive delete,
   chmod and chown re-check before every listing and change that the path
   still leads to the same place below the chosen folder and that no folder
-  on the way has become a link; otherwise they stop. Check and action are
-  separate requests, so a short window remains. With elevated rights,
+  on the way has become a link; otherwise they stop. Over the elevated
+  channel every operation also pins the folders above the selected entry
+  before it changes anything: the server's canonical path of the root (or,
+  for a single entry, of its parent) must be the selected path, otherwise
+  the operation ends with the tree-changed error; a server that does not
+  answer the canonical-path request is asked for each folder from `/` down
+  with `lstat`, which must be a folder and no link. A canonical path that
+  differs later in a walk, or a canonical-path request that stops being
+  answered, is a change, not a reason to ask `lstat` below the root; if the
+  server never answered it, every check of the walk walks the `lstat` chain
+  from `/` again. A relative selected path (never the home folder itself, which is refused) is made absolute once, before the server
+  command and the checks, by the canonical path of `.` (plain SFTP
+  `REALPATH` of `.` on a server without the link-resolving extension; the
+  folders above are then verified by the `lstat` chain from `/`); without
+  any answer: tree-changed. A
+  chmod or chown on a single entry stops when the entry is a link now (the
+  change would land on its target); a delete of a single entry only unlinks
+  and follows nothing. The normal channel keeps its checks (the root's own
+  `lstat` for a recursive change, the checks below the root) and does not
+  pin the folders above. Check and action are separate requests, so a short
+  window remains, and a folder another user renames onto the selected name
+  inside the same parent is not detected (the listing carries no device and
+  inode, [ADR 0183](docs/adr/0183-elevated-parent-pin-decisions.md)), so the
+  action then runs on that folder. With elevated rights,
   recursive delete, chmod and chown run on the server as one sudo command
   (`rm -rf`, `chmod -R`, `chown -R -P -h`), but only when the command's own
   probe finds tools that walk the tree by open folder handles: GNU
-  coreutils (`rm`, `chown`, `chmod`) or BSD/macOS (`rm`, `chown`). BusyBox
+  coreutils (`rm`, `chown`, `chmod`) or BSD/macOS (`rm` only). BusyBox
   and unknown tools walk by path and would follow a replaced folder, so
-  there, and for a root that is a link or missing, or a name that is not
-  valid UTF-8, the checked per-step path runs. Remaining window per family:
-  `rm` and `chown` never follow a link below the root; `rm` checks the root
-  beforehand and, replaced between that check and the start, removes the link
-  itself; `chmod` and `chown` enter the root (`cd -P`), require that the
+  there, and for a root that is a link or missing, a path that is not absolute (relative selections are made absolute before, so this does not arise from the file browser), or a name that is not
+  valid UTF-8, the checked per-step path runs; a folder at or above the
+  entered one that is replaced by a link (the physical path differs) ends
+  the operation with the tree-changed error instead. Remaining window per
+  family:
+  `rm` and `chown` never follow a link below the root; `rm` enters the
+  parent of the selected entry (`cd -P`, same physical-path comparison as
+  below, so a link at or above the parent is rejected) and removes the entry
+  by its name there; a parent replaced after that `cd` is not followed, and
+  an entry replaced by a link between the existence check and `rm` is removed
+  as the link itself; `chmod` and `chown` enter the root (`cd -P`), require that the
   physical working folder, read from the external kernel-backed `pwd`
   binary (not the shell built-in; a sentinel keeps trailing newlines; no
-  such binary means the check fails and the per-step path runs), is the
+  such binary means the check fails with exit 72 and the operation ends
+  with the tree-changed error), is the
   selected path and run on `.`, so
   a root (or a folder above it) replaced before the entry is rejected
   whatever its inode or filesystem, and one replaced after the `cd` is not
-  an operand (a selected path that is not canonical takes the per-step
-  path); GNU `chmod` from 9.5
+  an operand (a selected path with a `..` part, a `.` part in an absolute path, an empty path or a relative path of `.` parts only (the home folder itself) is refused with the tree-changed error before any check; other `.` parts of a relative path are dropped; an absolute path whose physical path differs because a folder above it is a link, or a doubled slash inside it for the server command (for delete: unless it sits right before the last name; a trailing slash is ignored; the per-step path accepts a doubled slash anywhere), ends the operation with it too); GNU `chmod` from 9.5
   follows no link, older versions change each entry by name and follow a link
   in the last component (an entry below the root replaced between the
   directory read and that entry's change; window: one entry's step); the per-step path keeps one
   request between check and change. Probes, root check and tool run in one
-  shell under the same sudo, so they see the same `PATH`. A chmod with
-  setuid, setgid or sticky bits and the fallback when the command is not
-  allowed keep the per-step checks. The stored sudo password goes only to
+  shell under the same sudo with a fixed `PATH`
+  (`/usr/sbin:/usr/bin:/sbin:/bin`), so neither the caller's nor sudo's search
+  path picks the binary; a BSD/macOS `rm` must also resolve into those
+  directories. A numeric owner reaches GNU `chown` as `+N`; on BSD/macOS
+  every `chown` with an owner or a group stays with the per-step path (no shell-side
+  lookup is bound to the one `chown` does), so a number is never read as a name. sudo's prompt
+  counts only as the whole last line of stderr. A chmod with
+  setuid, setgid or sticky bits keep the per-step checks, and so does the
+  fallback when nothing ran (sudo refused before the shell under it
+  printed its start marker, probe or root-check exit 70/71 of the started
+  shell, or the server refused the exec request or the exec channel could not be
+  opened; a missing marker counts as a sudo refusal only with an exit
+  status and untruncated output). Any other failure, or a
+  start error after the request was sent, when the tool may have started,
+  ends the operation as partly done (`SSH_SFTP_TREE_CHANGED`) with no
+  per-step continuation, so a failure cannot move the operation onto the
+  path with the larger replacement window. The stored sudo password goes only to
   sudo's own prompt (the single-prompt form of Spec 0018, section 5). A stop
   or a revocation of the elevated channel closes the command's channel and
   ends the operation in the app. That is a request only: the tool runs in a
@@ -891,3 +988,8 @@ Risks we know about and accept, with the reason.
   client that connects meanwhile, and nothing warns about it. The full fix,
   an endpoint protected by the operating system (Unix socket or named pipe,
   reached through a stdio bridge), is planned for a later version.
+  The listener bounds connections (64) before it checks the token and
+  closes a connection after a 401, but a local process without the token
+  can still keep the slots occupied by reconnecting, so legitimate clients
+  may be refused. The token and the loopback bind protect command
+  execution, not availability.

@@ -16,6 +16,9 @@ use crate::events::{
     emit_host_key_verification_ended, emit_host_key_verification_needed, EventEmitter, HostKeyKind,
     HostKeyPromptEndReason,
 };
+use crate::pending_request_notifier::{
+    begin_request, PendingRequestKind, PendingRequestNotifier, RequestSource,
+};
 use crate::session::SessionManager;
 use crate::state::SessionId;
 
@@ -57,6 +60,8 @@ pub struct HostKeyFlowContext<'a> {
     pub interactive: bool,
     /// How long to wait for the user.
     pub timeout: std::time::Duration,
+    /// Issue #1709: where the waiting prompt is reported; `None` = nobody.
+    pub pending_requests: Option<&'a std::sync::Arc<dyn PendingRequestNotifier>>,
 }
 
 /// Handles `ConnectOutcome::PendingHostKeyConfirmation`. `Ok(())` means the
@@ -91,6 +96,18 @@ pub async fn resolve_pending_host_key(
     }
     let prompt = prompt_for(decision);
     let (generation, rx) = register_and_emit_prompt(&ctx, &host, port, &raw_key, prompt);
+    // Issue #1709: reported from the prompt until this function returns,
+    // on every path; the name falls back to the host if the key belongs to
+    // no saved entry.
+    let _notice = ctx.pending_requests.map(|notifier| {
+        begin_request(
+            notifier,
+            ctx.server_name.clone().unwrap_or_else(|| host.clone()),
+            PendingRequestKind::HostKey,
+            RequestSource::App,
+            Some(ctx.session_id),
+        )
+    });
     match await_decision(&ctx, generation, rx, &host, port, cancel).await? {
         HostKeyUserDecision::Trust => {
             tracing::info!(session_id = %ctx.session_id, host = %host, port, "host key trusted");
