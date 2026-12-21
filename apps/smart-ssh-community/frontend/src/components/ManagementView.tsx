@@ -22,14 +22,14 @@ import { UnusableServerPanel } from "./UnusableServerPanel";
 import { copyName } from "../lib/copyName";
 
 interface ManagementViewProps {
-  /** Spec 0057, §4.2 (Etappe 4): "Mache ich selbst" im Kürzungs-Vorschlags-
+  /** Spec 0057, §4.2: "Mache ich selbst" im Kürzungs-Vorschlags-
    * Dialog (`NoteShrinkSuggestionToast`, gemountet außerhalb dieser
    * Komponente) springt direkt zur Server-Bearbeitung eines bestimmten
    * Servers — übergeben von `App.tsx` über den `navigationBus`. `null`/
    * `undefined` im Normalfall (regulärer Aufruf über die Navigation). */
   initialSelection?: Selection | null;
-  /** Ohne diesen Rückkanal bliebe `initialSelection` in `App.tsx` dauerhaft gesetzt — ein SPÄTERER
-   * manueller Wechsel auf "Verwalten" (nach Verlassen und Zurückkommen,
+  /** Ohne diesen Rückkanal bliebe `initialSelection` in `App.tsx`
+   * dauerhaft gesetzt — ein SPÄTERER manueller Wechsel auf "Verwalten" (nach Verlassen und Zurückkommen,
    * `ManagementView` wird dabei unmounted) würde denselben Server erneut
    * aufspringen lassen, obwohl der Nutzer längst etwas anderes wollte.
    * Einmalig aufgerufen, sobald `initialSelection` tatsächlich übernommen

@@ -318,7 +318,7 @@ export function ServerList({
       : "";
 
   useEffect(() => {
-    // Unabhängiger Review-Pass (Spec 0031): ohne `.catch` bleibt
+    // Spec 0031: ohne `.catch` bleibt
     // `firstRunAcknowledged` bei einem Store-Ladefehler (z. B. defekte
     // `settings.json`) dauerhaft `null` — der Screen erscheint dann NIE
     // (nur bei explizit `false` wird er gezeigt, s. `handleConnect` unten),

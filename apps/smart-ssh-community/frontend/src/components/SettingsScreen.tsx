@@ -64,7 +64,7 @@ interface NavCategory {
 
 /**
  * Spec 0050, Teil 1: zweispaltige Settings-Struktur (Navigation links,
- * Inhalt rechts)
+ * Inhalt rechts).
  *
  * **Spec 0050, Abschnitt 1.2 — kritisch**: über `registerSettingsSection`
  * (Spec 0038) registrierte Sektionen (der einzige tatsächlich gerenderte

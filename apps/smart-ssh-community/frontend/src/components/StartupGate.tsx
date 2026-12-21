@@ -359,8 +359,8 @@ export function StartupGate({ initialState, children }: StartupGateProps) {
         ) : (
           <>
             <p className="mb-4 text-sm text-fg-muted">{t("startup.continuingInTheWindow")}</p>
-            {/* **Diese Maske braucht eigene Knöpfe** (Review-Fund Runde 1,
-              * A16/Spec 0059): Wählt der Nutzer im Dialog D1 „Beenden",
+            {/* **Diese Maske braucht eigene Knöpfe** (A16/Spec 0059):
+              * Wählt der Nutzer im Dialog D1 „Beenden",
               * kommt der Startablauf als Fehler zurück („Der Start wurde
               * abgebrochen") — und der Bildschirm bleibt dieser. Ohne
               * Knöpfe hätte „Beenden" dann nicht beendet, und es gäbe

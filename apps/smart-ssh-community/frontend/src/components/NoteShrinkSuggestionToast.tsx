@@ -35,7 +35,7 @@ export function resetSnoozedNoteShrinkServersForTests(): void {
 }
 
 /**
- * Spec 0057, §4.2 (Etappe 4): der ERSTE Dialog beim Verbindungsende, wenn
+ * Spec 0057, §4.2: der ERSTE Dialog beim Verbindungsende, wenn
  * die gespeicherte Notiz eines Servers groß ist — "Ja, zusammenfassen" /
  * "Mache ich selbst". App-weit gemountet (wie `NoteSuggestionToast`,
  * dieselbe Begründung: kann eintreffen, nachdem der Nutzer den
