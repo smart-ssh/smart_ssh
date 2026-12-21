@@ -1,11 +1,11 @@
 //! Property-based tests for the rule-based risk classifier (issue #255).
 //!
 //! Guarantees checked against generated input, at the `proptest` default
-//! case count of 256 (the oversize-input test sets 16, see its `proptest_config`):
+//! case count (1. and 2. at a reduced one, see `HEAVY_INPUT_CASES`):
 //!
-//! 1. `classify` never panics, also for deeply nested `$(`, and for strings
-//!    between one and two times the length limit (a dedicated test).
-//! 2. `classify` is deterministic, also past the length limit.
+//! 1. `classify` never panics, also for deeply nested `$(` and for strings
+//!    up to twice the length limit.
+//! 2. `classify` is deterministic.
 //! 3. Chaining never lowers risk: `A <sep> B` is on each axis at least as
 //!    risky as `A` and `B` alone.
 //! 4. A red command stays red when wrapped in `sudo`, `$(…)` or `bash -c`.
@@ -29,54 +29,28 @@ fn shellish_string(max_len: usize) -> impl Strategy<Value = String> {
         .prop_map(|chars| chars.into_iter().collect())
 }
 
-/// Arbitrary text, biased towards shell syntax, up to twice `limit` bytes.
-///
-/// The classifier costs roughly 0.1 ms per byte in a debug build. Callers
-/// pass a `limit` far below the production length limit so that the default
-/// 256 cases stay within the nextest timeout on a loaded runner (issue
-/// #2290); inputs beyond the production limit are covered by
-/// `oversize_command` with fewer cases.
-fn arbitrary_command_up_to(limit: usize) -> impl Strategy<Value = String> {
+/// Arbitrary text, biased towards shell syntax, up to twice the length
+/// limit.
+fn arbitrary_command() -> impl Strategy<Value = String> {
     let alphabet: Vec<char> = SHELLISH.chars().collect();
     prop_oneof![
-        3 => any::<String>(),
-        3 => shellish_string(200),
-        1 => proptest::collection::vec(any::<char>(), 0..=2 * limit)
+        any::<String>(),
+        shellish_string(200),
+        proptest::collection::vec(any::<char>(), 0..=2 * DEFAULT_MAX_COMMAND_LENGTH)
             .prop_map(|chars| chars.into_iter().collect::<String>()),
-        1 => proptest::collection::vec(
+        proptest::collection::vec(
             proptest::sample::select(alphabet),
-            limit..=2 * limit,
+            DEFAULT_MAX_COMMAND_LENGTH..=2 * DEFAULT_MAX_COMMAND_LENGTH,
         )
         .prop_map(|chars| chars.into_iter().collect::<String>()),
         // Deeply nested substitutions, also past the length limit.
-        1 => (1usize..limit).prop_map(|depth| {
+        (1usize..2 * DEFAULT_MAX_COMMAND_LENGTH / 2).prop_map(|depth| {
             let mut s = "$(".repeat(depth);
             s.push_str("rm -rf /");
             s.push_str(&")".repeat(depth));
             s
         }),
-        1 => (1usize..2 * limit).prop_map(|depth| "$(".repeat(depth)),
-    ]
-}
-
-/// Always longer than the production length limit, so the oversize branches
-/// of the classifier are hit in every case.
-fn oversize_command() -> impl Strategy<Value = String> {
-    let alphabet: Vec<char> = SHELLISH.chars().collect();
-    prop_oneof![
-        proptest::collection::vec(
-            proptest::sample::select(alphabet),
-            DEFAULT_MAX_COMMAND_LENGTH + 1..=2 * DEFAULT_MAX_COMMAND_LENGTH,
-        )
-        .prop_map(|chars| chars.into_iter().collect::<String>()),
-        (DEFAULT_MAX_COMMAND_LENGTH / 2 + 1..DEFAULT_MAX_COMMAND_LENGTH).prop_map(|depth| {
-            let mut s = "$(".repeat(depth);
-            s.push_str("rm -rf /");
-            s.push_str(&")".repeat(depth));
-            s
-        }),
-        (DEFAULT_MAX_COMMAND_LENGTH / 2 + 1..DEFAULT_MAX_COMMAND_LENGTH)
-            .prop_map(|depth| "$(".repeat(depth)),
+        (1usize..2 * DEFAULT_MAX_COMMAND_LENGTH).prop_map(|depth| "$(".repeat(depth)),
     ]
 }
 
@@ -198,29 +172,27 @@ fn assert_red_on_axis(
     Ok(())
 }
 
+/// Cases for the two tests that classify inputs up to twice the length limit.
+/// One such case takes about a second in a debug build, so the default 256
+/// ran 200-340 s and, on a slow runner, crossed nextest's 360 s termination
+/// limit (issue #2299). The other properties keep the default.
+const HEAVY_INPUT_CASES: u32 = 24;
+
 proptest! {
-    // Inputs up to twice the production length limit: a few cases are enough
-    // for "no panic" and determinism, and each one costs seconds (the
-    // classifier runs twice per case).
-    #![proptest_config(ProptestConfig::with_cases(16))]
+    #![proptest_config(ProptestConfig::with_cases(HEAVY_INPUT_CASES))]
+
     #[test]
-    fn classify_is_deterministic_and_never_panics_past_the_length_limit(command in oversize_command()) {
-        prop_assert!(command.len() > DEFAULT_MAX_COMMAND_LENGTH);
+    fn classify_never_panics(command in arbitrary_command()) {
+        let _ = classify(&command);
+    }
+
+    #[test]
+    fn classify_is_deterministic(command in arbitrary_command()) {
         prop_assert_eq!(classify(&command), classify(&command));
     }
 }
 
 proptest! {
-    #[test]
-    fn classify_never_panics(command in arbitrary_command_up_to(1024)) {
-        let _ = classify(&command);
-    }
-
-    #[test]
-    fn classify_is_deterministic(command in arbitrary_command_up_to(1024)) {
-        prop_assert_eq!(classify(&command), classify(&command));
-    }
-
     #[test]
     fn chaining_never_lowers_risk_for_known_commands(
         a in plain_command(), b in plain_command(), sep in joiner()
