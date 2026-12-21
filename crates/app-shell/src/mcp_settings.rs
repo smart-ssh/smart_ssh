@@ -602,8 +602,6 @@ mod tests {
         stopper.await.unwrap();
     }
 
-    /// Spec 0028, Abschnitt 7: Ohne persistierten Wert gilt exakt der
-    /// Backend-Default.
     /// Spec 0028, §8a: every failure has its own code, and the frontend
     /// maps each code back to the same failure.
     #[test]
@@ -716,6 +714,8 @@ mod tests {
         }
     }
 
+    /// Spec 0028, Abschnitt 7: Ohne persistierten Wert gilt exakt der
+    /// Backend-Default.
     #[test]
     fn test_load_confirm_timeout_secs_defaults_to_backend_default_without_stored_value() {
         let app = test_app();

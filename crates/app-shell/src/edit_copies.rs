@@ -342,6 +342,23 @@ mod tests {
         }
     }
 
+    /// The clipboard and picked-file staging areas are siblings of the
+    /// edit-copy root: `<cache>/smart-ssh/<dir>/<scope>`.
+    #[test]
+    fn test_clipboard_and_picked_roots_are_scoped_siblings_of_the_instance_root() {
+        let root = instance_root().expect("cache directory");
+        let scope = root.file_name().unwrap();
+        let cache_smart_ssh = root.parent().unwrap().parent().unwrap();
+        assert_eq!(
+            clipboard_root().unwrap(),
+            cache_smart_ssh.join("clipboard-files").join(scope)
+        );
+        assert_eq!(
+            picked_root().unwrap(),
+            cache_smart_ssh.join("picked-files").join(scope)
+        );
+    }
+
     fn plant_leftover(root: &Path) -> PathBuf {
         let dir = root.join(uuid::Uuid::new_v4().to_string());
         std::fs::create_dir_all(&dir).unwrap();
