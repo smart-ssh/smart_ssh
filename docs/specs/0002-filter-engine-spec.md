@@ -30,7 +30,7 @@ und einer Priorität.
     `^(?:…)$` darum). `ls` trifft nur `ls`, nicht `ls -la` und nicht
     `rm -r /srv/tools`; `ls( .*)?` trifft beides.
   - In einem *Allow-Glob* steht ein `*`, das nicht das letzte Zeichen des
-    Musters ist, für genau **ein** Argument, und `?` für ein Zeichen, nie für
+    Musters ist, für genau **ein** Argument, und `?` sowie jede Zeichenklasse für ein Zeichen, nie für
     Leerraum und nie für Zeichen, die die Shell auslegt (Anführungszeichen,
     `$`, Backtick, `\`, Klammern, Klammer-/Glob-Zeichen, `;`, `&`, `|`, `<`,
     `>`, `~`, `#`, `!`): Ein solches Wort würde nach der Expansion für mehrere
