@@ -51,3 +51,26 @@ fn test_rejects_a_colon_on_windows_only() {
     #[cfg(windows)]
     assert!(safe_local_segment("x.txt:y.lnk:$DATA").is_err());
 }
+
+#[test]
+fn test_rejects_every_ascii_control_character_with_its_own_code() {
+    for byte in (0u8..0x20).chain([0x7f]) {
+        let name = format!("a{}b.txt", byte as char);
+        let err = safe_local_segment(&name).unwrap_err();
+        assert_eq!(err.code, Some("SFTP_FILE_NAME_CONTROL_CHAR"), "{byte:#x}");
+    }
+    assert!(safe_local_segment("a\u{85}b").is_err());
+}
+
+#[test]
+fn test_accepts_ordinary_names() {
+    for name in [
+        "my file.txt",
+        "Größe.md",
+        "a.b.c.tar.gz",
+        ".bashrc",
+        "日本語.txt",
+    ] {
+        assert!(safe_local_segment(name).is_ok(), "{name}");
+    }
+}
