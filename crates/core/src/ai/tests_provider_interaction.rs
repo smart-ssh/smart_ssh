@@ -175,3 +175,89 @@ fn reapply_redaction_for_send_drops_provider_activity() {
     assert_eq!(sent.len(), 1);
     assert!(matches!(sent[0].content, MessageContent::Text(_)));
 }
+
+// Issue #2314: `sanitized_checked` reports whether text was hidden.
+
+fn checked_input(title: &str, detail: Option<&str>, label: &str) -> ProviderConfirmation {
+    let mut o = opt("o");
+    o.label = label.into();
+    ProviderConfirmation {
+        request_id: "r".into(),
+        title: title.into(),
+        detail: detail.map(Into::into),
+        options: vec![o],
+    }
+}
+
+#[test]
+fn sanitized_checked_matches_sanitized_and_flags_a_secret() {
+    let redactor = DefaultOutputRedactor::new();
+    let long = "x".repeat(PROVIDER_DETAIL_MAX_CHARS + 5);
+    let inputs = [
+        checked_input("t", None, "Allow"),
+        checked_input("t", Some(&format!("d {SECRET}")), "Allow"),
+        checked_input("t\u{7}", Some(&long), "Allow"),
+    ];
+    for input in inputs {
+        let (checked, _) = input.clone().sanitized_checked(&redactor);
+        assert_eq!(checked, input.sanitized(&redactor));
+    }
+    let (c, hidden) =
+        checked_input("t", Some(&format!("d {SECRET}")), "Allow").sanitized_checked(&redactor);
+    assert!(hidden);
+    // Literal expectation (not derived from `sanitized`): the output is the
+    // pre-existing redacted text.
+    assert_eq!(c.title, "t");
+    assert_eq!(
+        c.detail.as_deref(),
+        Some(format!("d {REDACTED_PLACEHOLDER}").as_str())
+    );
+    assert_eq!(c.options[0].label, "Allow");
+    // The limits are importable from `ai`, not only from the private module.
+    assert_eq!(crate::ai::PROVIDER_TITLE_MAX_CHARS, 200);
+    assert_eq!(crate::ai::PROVIDER_DETAIL_MAX_CHARS, 4_000);
+    assert_eq!(crate::ai::PROVIDER_OPTION_LABEL_MAX_CHARS, 120);
+}
+
+#[test]
+fn sanitized_checked_flags_each_field_over_its_limit() {
+    let redactor = DefaultOutputRedactor::new();
+    let over = |max: usize| "x".repeat(max + 1);
+    let at = |max: usize| "x".repeat(max);
+    let t = over(PROVIDER_TITLE_MAX_CHARS);
+    let d = over(PROVIDER_DETAIL_MAX_CHARS);
+    let l = over(PROVIDER_OPTION_LABEL_MAX_CHARS);
+    assert!(checked_input(&t, None, "A").sanitized_checked(&redactor).1);
+    assert!(
+        checked_input("t", Some(&d), "A")
+            .sanitized_checked(&redactor)
+            .1
+    );
+    assert!(checked_input("t", None, &l).sanitized_checked(&redactor).1);
+    // Exactly at the limit nothing is cut.
+    let (a_t, a_d, a_l) = (
+        at(PROVIDER_TITLE_MAX_CHARS),
+        at(PROVIDER_DETAIL_MAX_CHARS),
+        at(PROVIDER_OPTION_LABEL_MAX_CHARS),
+    );
+    assert!(
+        !checked_input(&a_t, Some(&a_d), &a_l)
+            .sanitized_checked(&redactor)
+            .1
+    );
+}
+
+#[test]
+fn sanitized_checked_ignores_control_characters_but_sees_a_split_secret() {
+    let redactor = DefaultOutputRedactor::new();
+    let (c, hidden) =
+        checked_input("t\u{7}x", Some("a\nb\tc\u{1}"), "Al\u{7f}low").sanitized_checked(&redactor);
+    assert!(!hidden);
+    assert_eq!(c.title, "tx");
+    assert_eq!(c.options[0].label, "Allow");
+    // A secret split by a control character is still redacted and flagged.
+    let (c, hidden) =
+        checked_input("t", Some("key AKIAABCD\u{7}EFGHIJKLMNOP"), "A").sanitized_checked(&redactor);
+    assert!(hidden);
+    assert!(!c.detail.unwrap().contains("AKIAABCD"));
+}

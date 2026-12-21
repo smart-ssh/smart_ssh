@@ -59,7 +59,8 @@ pub use live_redaction::LiveOutputRedactor;
 pub use provider::AiProvider;
 pub use provider_interaction::{
     ConfirmationOption, ConfirmationOptionKind, ConfirmationOutcome, ProviderActivity,
-    ProviderActivityKind, ProviderActivityStatus, ProviderConfirmation,
+    ProviderActivityKind, ProviderActivityStatus, ProviderConfirmation, PROVIDER_DETAIL_MAX_CHARS,
+    PROVIDER_OPTION_LABEL_MAX_CHARS, PROVIDER_TITLE_MAX_CHARS,
 };
 pub use redacted_context::{
     reapply_redaction_for_send, redact_web_activity, ExtensionSealer, NoExtensionSealer,
