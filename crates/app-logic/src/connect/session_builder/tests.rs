@@ -1139,6 +1139,35 @@ async fn test_backups_section_is_appended_only_with_entries() {
     assert!(added.contains("created with sudo"));
 }
 
+/// Issue #1953: the extension list returns the entries of a chat newest
+/// first; an unknown chat has none.
+#[tokio::test]
+async fn test_extension_lists_chat_file_backups_newest_first() {
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let store = &fx.state.chat_session_store;
+    let chat = store.create_session(&fx.server.id, None).await.unwrap();
+    store
+        .add_file_backup(chat, "/a", "/a.smartssh-backup-1", false)
+        .await
+        .unwrap();
+    store
+        .add_file_backup(chat, "/b", "/b.smartssh-backup-2", true)
+        .await
+        .unwrap();
+
+    let listed = crate::ext::list_chat_file_backups(&fx.state, chat)
+        .await
+        .unwrap();
+    let paths: Vec<_> = listed.iter().map(|e| e.backup_path.as_str()).collect();
+    assert_eq!(paths, ["/b.smartssh-backup-2", "/a.smartssh-backup-1"]);
+    assert!(listed[0].via_sudo);
+
+    let unknown = crate::ext::list_chat_file_backups(&fx.state, uuid::Uuid::new_v4())
+        .await
+        .unwrap();
+    assert!(unknown.is_empty());
+}
+
 #[tokio::test]
 async fn test_exec_that_hangs_means_no_exec_and_no_shell() {
     let built = connect_capabilities(CapabilityTransport {

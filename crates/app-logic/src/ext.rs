@@ -18,6 +18,7 @@
 //! Closing a session is not part of this module: the one public way for an
 //! extension to close sessions is the session close path of `app-shell`.
 
+use crate::error::StoreResultExt;
 use ssh_manager_core::profiles::ProfileStore;
 use ssh_manager_core::shared::ServerId;
 
@@ -86,6 +87,25 @@ pub use crate::tasks::{ScopeKey, ShutdownReport, TaskScope, TaskSupervisor};
 
 // --- Events --------------------------------------------------------------
 pub use crate::events::{emit_connection_status_changed, ConnectionStatus, EventEmitter};
+
+// --- Chat file backups (issue #1953) ---------------------------------------
+pub use persistence_sqlite::ChatFileBackup;
+
+/// The server-side backups the app made in the chat `chat_session_id` before
+/// overwriting files, newest first. An unknown chat has none.
+///
+/// # Errors
+/// The chat session store failed.
+pub async fn list_chat_file_backups(
+    state: &AppState,
+    chat_session_id: uuid::Uuid,
+) -> Result<Vec<ChatFileBackup>, CommandError> {
+    state
+        .chat_session_store
+        .list_file_backups(chat_session_id)
+        .await
+        .store_err()
+}
 
 // --- Redaction service ---------------------------------------------------
 pub use crate::redact_for_server::RedactedText;
@@ -159,10 +179,11 @@ mod tests {
     };
     #[expect(unused_imports, reason = "reached by sibling tests via `use super::*`")]
     use super::{
-        apply_changes, apply_changes_expecting, open_backup, seal_extension_parts,
-        start_import_snapshot, BackupKey, BackupOpError, Change, ChangeSet, ChatContentRegistry,
-        HostKeyRow, ImportContext, ImportPreview, ImportStart, ImportSummary, NoSessions,
-        OpenSessions, PendingImport, Snapshot, SnapshotCounts, SnapshotToken, KNOWN_SECTIONS,
+        apply_changes, apply_changes_expecting, list_chat_file_backups, open_backup,
+        seal_extension_parts, start_import_snapshot, BackupKey, BackupOpError, Change, ChangeSet,
+        ChatContentRegistry, ChatFileBackup, HostKeyRow, ImportContext, ImportPreview, ImportStart,
+        ImportSummary, NoSessions, OpenSessions, PendingImport, Snapshot, SnapshotCounts,
+        SnapshotToken, KNOWN_SECTIONS,
     };
 
     #[test]
@@ -174,6 +195,8 @@ mod tests {
         let _: Option<crate::orchestration::ProposedCommandDecision> =
             None::<ProposedCommandDecision>;
         let _ = decide_proposed_command;
+        let _ = list_chat_file_backups;
+        let _: Option<ChatFileBackup> = None;
     }
 }
 
