@@ -28,6 +28,7 @@ pub const PROGRESS_THROTTLE_MS: u64 = 250;
 /// Error code of an activity whose handle was dropped without finishing.
 pub const ERR_DROPPED: &str = "activity_dropped";
 
+/// Lifecycle of an activity; everything but `Running` is final.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -195,6 +196,8 @@ struct Inner {
 /// starts or succeeds, so a stored interrupted entry for it is stale.
 pub type StaleHook = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
+/// All activities of the running app, in start order. Emits an
+/// `activity-changed` event on every visible change.
 pub struct ActivityRegistry {
     stale_hook: Mutex<Option<StaleHook>>,
     emitter: Arc<dyn EventEmitter>,

@@ -61,36 +61,48 @@ impl OpenSessions for crate::session::SessionManager {
 
 /// Everything an import needs from the app.
 pub struct ImportContext<'a> {
+    /// The database the data is read from and replaced in.
     pub store: &'a SqliteBackupStore,
+    /// The trusted host keys.
     pub host_keys: &'a DatabaseHostKeyStore,
+    /// The sessions the replacement closes.
     pub sessions: &'a dyn OpenSessions,
     /// Default directory of the safety backup (shown to the user first).
     pub safety_dir: &'a Path,
     /// Localized "Previous data".
     pub folder_label: &'a str,
+    /// Version written into the safety backup.
     pub writer_version: &'a str,
 }
 
 /// I3: both sides' numbers, never taken from the file's header.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportPreview {
+    /// Counts of the local data that would be replaced.
     pub local: SnapshotCounts,
+    /// Counts of the validated file content.
     pub file: SnapshotCounts,
+    /// Sessions that would be closed.
     pub open_sessions: usize,
+    /// Where the safety backup goes by default.
     pub safety_backup_dir: PathBuf,
 }
 
 /// I8: what the user is told afterwards.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportSummary {
+    /// Counts of the imported content.
     pub counts: SnapshotCounts,
+    /// The safety backup file; `None` when local data was empty.
     pub safety_backup: Option<PathBuf>,
+    /// Name of the folder the previous data was moved into, if any.
     pub previous_data_folder: Option<String>,
     /// The host keys could not be stored right after the commit; the
     /// next start completes it (I5).
     pub host_keys_pending: bool,
 }
 
+/// Result of [`start_import`] / [`start_import_snapshot`].
 #[derive(Debug)]
 pub enum ImportStart {
     /// Local data was empty (I2): done.
@@ -136,6 +148,7 @@ pub async fn open_backup(path: &Path, secret: BackupSecret) -> Result<Snapshot, 
     Ok(snapshot)
 }
 
+/// Whether there is no server, group, rule, note or AI provider (I2).
 fn is_empty(c: &SnapshotCounts) -> bool {
     c.servers == 0 && c.groups == 0 && c.rules == 0 && c.notes == 0 && c.ai_providers == 0
 }
@@ -168,6 +181,7 @@ pub async fn start_import_snapshot(
     result
 }
 
+/// [`start_import`] without the logging.
 async fn start(
     ctx: &ImportContext<'_>,
     file: &Path,
@@ -177,6 +191,7 @@ async fn start(
     start_snapshot(ctx, snapshot).await
 }
 
+/// [`start_import_snapshot`] without the logging.
 async fn start_snapshot(
     ctx: &ImportContext<'_>,
     snapshot: Snapshot,
@@ -200,6 +215,7 @@ async fn start_snapshot(
 }
 
 impl PendingImport {
+    /// The numbers to show before the user confirms.
     pub fn preview(&self) -> &ImportPreview {
         &self.preview
     }
@@ -223,6 +239,8 @@ impl PendingImport {
         result
     }
 
+    /// Writes the import; `keep_previous` adds the safety backup and moves
+    /// the previous data into a folder (a confirmed import, not I2).
     async fn run(
         self,
         ctx: &ImportContext<'_>,

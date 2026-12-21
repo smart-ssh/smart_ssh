@@ -27,9 +27,9 @@ pub enum AiUsagePurpose {
     Other,
 }
 
-/// Issue #1638: the usage purpose is derived from the request purpose, so
-/// the two cannot disagree. Compaction has no purpose of its own in usage
-/// records and stays `Other`, as before.
+/// The usage purpose is derived from the request purpose, so the two cannot
+/// disagree. Compaction has no purpose of its own in usage records and is
+/// reported as `Other`.
 impl From<ssh_manager_core::ai::AiRequestPurpose> for AiUsagePurpose {
     fn from(purpose: ssh_manager_core::ai::AiRequestPurpose) -> Self {
         use ssh_manager_core::ai::AiRequestPurpose as P;
@@ -86,6 +86,9 @@ pub struct AiUsageReporting {
 }
 
 impl AiUsageReporting {
+    /// The provider that served a request of `purpose`: the side-call provider
+    /// for second opinion and injection check (`None` if none is set), else
+    /// the main one.
     pub(crate) fn source_for(&self, purpose: AiUsagePurpose) -> Option<&AiUsageSource> {
         match purpose {
             AiUsagePurpose::RiskSecondOpinion | AiUsagePurpose::InjectionCheck => {
@@ -103,7 +106,7 @@ const WORKER_POLL: std::time::Duration = std::time::Duration::from_millis(250);
 
 type UsageJob = (Arc<Vec<Arc<dyn AiUsageObserver>>>, AiUsageRecord);
 
-/// Issue #881: the one queue (and one worker) that delivers usage records to
+/// The one queue (and one worker) that delivers usage records to
 /// observers, instead of a blocking task or a thread per record.
 pub(crate) struct UsageQueue {
     tx: std::sync::mpsc::SyncSender<UsageJob>,
@@ -130,8 +133,8 @@ impl UsageQueue {
     }
 }
 
-/// Delivers jobs until the senders are gone or `scope` is cancelled. A
-/// panicking observer is logged (no content) and does not stop the others.
+/// Delivers jobs until the senders are gone or `scope` is cancelled (queued
+/// jobs are then dropped). A panicking observer is logged (no content) and does not stop the others.
 fn run_worker(rx: std::sync::mpsc::Receiver<UsageJob>, scope: Option<&TaskScope>) {
     use std::sync::mpsc::RecvTimeoutError;
     loop {
