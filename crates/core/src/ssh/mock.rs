@@ -891,6 +891,14 @@ impl SftpSession for MockSftpSession {
         if let Some(answer) = inner.lstat_rules.iter().find_map(|rule| rule(path)) {
             return answer;
         }
+        // A folder that holds a stored entry exists, as on a real server.
+        let prefix = format!("{}/", path.trim_end_matches('/'));
+        let holds_entries = inner
+            .files
+            .keys()
+            .chain(inner.dirs.iter())
+            .chain(inner.links.keys())
+            .any(|k| k.starts_with(&prefix));
         inner
             .files
             .get(path)
@@ -907,6 +915,22 @@ impl SftpSession for MockSftpSession {
                 group: None,
                 is_symlink: false,
                 is_regular_file: Some(true),
+            })
+            .or_else(|| {
+                holds_entries.then(|| RemoteEntry {
+                    name: path.rsplit('/').next().unwrap_or(path).to_string(),
+                    path: path.to_string(),
+                    is_dir: true,
+                    size: 0,
+                    permissions: 0o755,
+                    modified: None,
+                    uid: None,
+                    gid: None,
+                    owner: None,
+                    group: None,
+                    is_symlink: false,
+                    is_regular_file: Some(false),
+                })
             })
             .ok_or_else(|| Self::not_found(path))
     }

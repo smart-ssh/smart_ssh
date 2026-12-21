@@ -7,7 +7,7 @@
 //! pass: the tokenizer hands the cursor to a nested parser when it meets
 //! `$(`, `<(`, `>(` or a backtick, and the result is a tree in the word part.
 //! Compound commands inside them, and anything after the end of a compound
-//! command, are read like at the top level (ADR 0181 lifts the refusals of
+//! command, are read like at the top level (ADR 0184 lifts the refusals of
 //! ADR 0179 for them).
 //!
 //! The parser never fails. Where it cannot read the text it puts an

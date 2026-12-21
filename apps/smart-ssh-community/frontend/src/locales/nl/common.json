@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Als dit uit staat, biedt de bestandsbrowser geen verhoogde rechten aan voor deze server.",
     "fileTransferOnlyLabel": "Alleen bestandsoverdracht (geen terminal)",
     "fileTransferOnlyHint": "Slaat de terminal en de commandocontroles over. Voor servers die alleen SFTP toestaan.",
+    "elevationUnavailableFileTransferOnly": "Niet beschikbaar: met „Alleen bestandsoverdracht” biedt een sessie nooit verhoogde rechten aan.",
     "startDirectoryLabel": "Startmap (terminal en bestandsbeheer)",
     "startDirectoryPlaceholder": "Thuismap",
     "startDirectoryHint": "Absoluut pad (/…) of een pad dat met ~/ begint. De terminal gaat daarheen met een zichtbare cd, het bestandsbeheer opent daar. AI-opdrachten draaien altijd in de thuismap. Leeg laten = thuismap.",
@@ -389,8 +390,8 @@
     "aiBudgetWaiting": "Wachten op AI-budget — volgende poging over {{seconds}}s…",
     "suggestCommand": "Opdracht voorstellen",
     "generateDocument": "Document genereren: {{title}}",
-    "readFile": "Bestand lezen: {{path}}",
-    "writeFile": "Bestand schrijven: {{path}}",
+    "readFile": "Bestand lezen:",
+    "writeFile": "Bestand schrijven:",
     "updateNoteServer": "Notitie bijwerken: server \"{{name}}\"",
     "updateNoteGroup": "Groepsnotitie bijwerken: \"{{name}}\"",
     "unknownTarget": "onbekend doel",
@@ -1175,6 +1176,7 @@
     "transferCancelled": "{{name}}: geannuleerd",
     "transferStopped": "{{name}}: gestopt",
     "transferIncomplete": "Onvolledig bestand achtergelaten op de server: {{path}}",
+    "transferFailed": "De overdracht is mislukt.",
     "transferFiles": "{{done}} van {{total}} bestanden",
     "transferDelete": "{{name}} verwijderen",
     "transferChmod": "Rechten wijzigen van {{name}}",
@@ -1483,6 +1485,10 @@
       "title": "Geen shell beschikbaar",
       "text": "Deze server staat alleen bestandsoverdracht toe. Beheer bestanden in de bestandsbrowser."
     },
+    "noShellByChoice": {
+      "title": "Terminal uitgeschakeld",
+      "text": "Deze server is ingesteld op “{{setting}}”. Schakel die instelling uit in de serverinstellingen om de terminal te gebruiken. Beheer bestanden in de bestandsbrowser."
+    },
     "noSftp": {
       "title": "Bestandsoverdracht niet beschikbaar",
       "text": "Deze server biedt geen SFTP-toegang. Gebruik de terminal om met bestanden te werken."
@@ -1727,5 +1733,18 @@
     "summaryFailed_other": "{{count}} mislukt",
     "remaining": "nog {{time}}",
     "mcpServerTitle": "MCP-server"
+  },
+  "noteDiff": {
+    "added": "Toegevoegde regel",
+    "removed": "Verwijderde regel",
+    "changed": "Gewijzigde regel",
+    "moved": "verplaatst",
+    "movedFromTo": "Verplaatst van regel {{from}} naar regel {{to}}",
+    "removedPart": "Verwijderd",
+    "addedPart": "Toegevoegd",
+    "invisibleChar": "Onzichtbaar teken {{label}}",
+    "invisibleCharRun": "Onzichtbaar teken {{label}}, {{times}} keer",
+    "invisibleMore": "{{times}} extra onzichtbare tekens",
+    "invisibleCount": "Onzichtbare tekens: {{n}}"
   }
 }

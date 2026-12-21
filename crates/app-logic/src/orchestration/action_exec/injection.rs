@@ -3,6 +3,7 @@
 use uuid::Uuid;
 
 use ssh_manager_core::ai::OutputRedactor;
+use ssh_manager_core::sync::lock_tolerating_poison;
 
 use crate::events::{
     emit_chat_error, emit_chat_injection_check, EventEmitter, InjectionCheckState,
@@ -38,22 +39,12 @@ pub(crate) fn sanitize_injection_reason(session: &Session, raw: &str) -> String 
 
 /// Issue #693: current suspicion reason, without consuming it.
 pub(super) fn peek_injection_reason(session: &Session) -> Option<String> {
-    session
-        .safety
-        .injection_suspected_reason
-        .lock()
-        .ok()
-        .and_then(|g| g.clone())
+    lock_tolerating_poison(&session.safety.injection_suspected_reason).clone()
 }
 
 /// Issue #693: takes the suspicion reason out together with the flag.
 pub(super) fn take_injection_reason(session: &Session) -> Option<String> {
-    session
-        .safety
-        .injection_suspected_reason
-        .lock()
-        .ok()
-        .and_then(|mut g| g.take())
+    lock_tolerating_poison(&session.safety.injection_suspected_reason).take()
 }
 
 /// Spec 0039, Abschnitt 5.2: läuft die optionale KI-Prüfung auf

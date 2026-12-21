@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Kapalıyken dosya tarayıcısı bu sunucu için yükseltilmiş hak sunmaz.",
     "fileTransferOnlyLabel": "Yalnızca dosya aktarımı (terminal yok)",
     "fileTransferOnlyHint": "Terminali ve komut denetimlerini atlar. Yalnızca SFTP'ye izin veren sunucular için.",
+    "elevationUnavailableFileTransferOnly": "Kullanılamaz: “Yalnızca dosya aktarımı” açıkken oturum hiçbir zaman yükseltilmiş haklar sunmaz.",
     "startDirectoryLabel": "Başlangıç dizini (terminal ve dosya tarayıcısı)",
     "startDirectoryPlaceholder": "Ana dizin",
     "startDirectoryHint": "Mutlak yol (/…) veya ~/ ile başlayan yol. Terminal görünür bir cd ile oraya geçer, dosya tarayıcısı orada açılır. Yapay zeka komutları her zaman ana dizinde çalışır. Boş bırakın = ana dizin.",
@@ -389,8 +390,8 @@
     "aiBudgetWaiting": "Yapay zeka bütçesi bekleniyor — sonraki deneme {{seconds}} sn içinde…",
     "suggestCommand": "Komut öner",
     "generateDocument": "Belge oluştur: {{title}}",
-    "readFile": "Dosyayı oku: {{path}}",
-    "writeFile": "Dosyayı yaz: {{path}}",
+    "readFile": "Dosyayı oku:",
+    "writeFile": "Dosyayı yaz:",
     "updateNoteServer": "Notu güncelle: \"{{name}}\" sunucusu",
     "updateNoteGroup": "Grup notunu güncelle: \"{{name}}\"",
     "unknownTarget": "bilinmeyen hedef",
@@ -1175,6 +1176,7 @@
     "transferCancelled": "{{name}}: iptal edildi",
     "transferStopped": "{{name}}: durduruldu",
     "transferIncomplete": "Sunucuda eksik bir dosya kaldı: {{path}}",
+    "transferFailed": "Aktarım başarısız oldu.",
     "transferFiles": "{{total}} dosyadan {{done}}",
     "transferDelete": "{{name}} siliniyor",
     "transferChmod": "{{name}} izinleri değiştiriliyor",
@@ -1479,6 +1481,10 @@
       "title": "Kabuk kullanılamıyor",
       "text": "Bu sunucu yalnızca dosya aktarımına izin verir. Dosyaları dosya tarayıcısında yönetin."
     },
+    "noShellByChoice": {
+      "title": "Terminal kapalı",
+      "text": "Bu sunucu “{{setting}}” olarak ayarlanmış. Terminali kullanmak için sunucu ayarlarında bu ayarı kapatın. Dosyaları dosya tarayıcısında yönetin."
+    },
     "noSftp": {
       "title": "Dosya aktarımı kullanılamıyor",
       "text": "Bu sunucu SFTP erişimi sunmuyor. Dosyalarla çalışmak için terminali kullanın."
@@ -1727,5 +1733,18 @@
     "summaryFailed_other": "{{count}} başarısız",
     "remaining": "{{time}} kaldı",
     "mcpServerTitle": "MCP sunucusu"
+  },
+  "noteDiff": {
+    "added": "Eklenen satır",
+    "removed": "Kaldırılan satır",
+    "changed": "Değiştirilen satır",
+    "moved": "taşındı",
+    "movedFromTo": "{{from}}. satırdan {{to}}. satıra taşındı",
+    "removedPart": "Kaldırıldı",
+    "addedPart": "Eklendi",
+    "invisibleChar": "Görünmez karakter {{label}}",
+    "invisibleCharRun": "Görünmez karakter {{label}}, {{times}} kez",
+    "invisibleMore": "{{times}} görünmez karakter daha",
+    "invisibleCount": "Görünmez karakterler: {{n}}"
   }
 }

@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Kun asetus on pois päältä, tiedostoselain ei tarjoa korotettuja oikeuksia tälle palvelimelle.",
     "fileTransferOnlyLabel": "Vain tiedostonsiirto (ei päätettä)",
     "fileTransferOnlyHint": "Ohittaa päätteen ja komentotarkistukset. Palvelimille, jotka sallivat vain SFTP:n.",
+    "elevationUnavailableFileTransferOnly": "Ei käytettävissä: kun ”Vain tiedostonsiirto” on päällä, istunto ei koskaan tarjoa korotettuja oikeuksia.",
     "startDirectoryLabel": "Aloitushakemisto (pääte ja tiedostoselain)",
     "startDirectoryPlaceholder": "Kotihakemisto",
     "startDirectoryHint": "Absoluuttinen polku (/…) tai ~/-alkuinen polku. Pääte siirtyy sinne näkyvällä cd-komennolla, tiedostoselain avautuu sinne. Tekoälyn komennot suoritetaan aina kotihakemistossa. Tyhjä = kotihakemisto.",
@@ -389,8 +390,8 @@
     "aiBudgetWaiting": "Odotetaan tekoälyn kiintiötä – seuraava yritys {{seconds}} s kuluttua…",
     "suggestCommand": "Ehdota komentoa",
     "generateDocument": "Luo asiakirja: {{title}}",
-    "readFile": "Lue tiedosto: {{path}}",
-    "writeFile": "Kirjoita tiedosto: {{path}}",
+    "readFile": "Lue tiedosto:",
+    "writeFile": "Kirjoita tiedosto:",
     "updateNoteServer": "Päivitä muistiinpano: palvelin \"{{name}}\"",
     "updateNoteGroup": "Päivitä ryhmän muistiinpano: \"{{name}}\"",
     "unknownTarget": "tuntematon kohde",
@@ -1175,6 +1176,7 @@
     "transferCancelled": "{{name}}: peruttu",
     "transferStopped": "{{name}}: pysäytetty",
     "transferIncomplete": "Epätäydellinen tiedosto jäi palvelimelle: {{path}}",
+    "transferFailed": "Siirto epäonnistui.",
     "transferFiles": "{{done}} / {{total}} tiedostoa",
     "transferDelete": "Poistetaan {{name}}",
     "transferChmod": "Muutetaan kohteen {{name}} oikeuksia",
@@ -1483,6 +1485,10 @@
       "title": "Komentotulkki ei käytettävissä",
       "text": "Tämä palvelin sallii vain tiedostonsiirron. Hallitse tiedostoja tiedostoselaimessa."
     },
+    "noShellByChoice": {
+      "title": "Pääte on poistettu käytöstä",
+      "text": "Tämän palvelimen asetus on ”{{setting}}”. Poista asetus käytöstä palvelimen asetuksissa, jos haluat käyttää päätettä. Hallitse tiedostoja tiedostoselaimessa."
+    },
     "noSftp": {
       "title": "Tiedostonsiirto ei käytettävissä",
       "text": "Tämä palvelin ei tarjoa SFTP-yhteyttä. Käytä päätettä tiedostojen käsittelyyn."
@@ -1727,5 +1733,18 @@
     "summaryFailed_other": "{{count}} epäonnistui",
     "remaining": "{{time}} jäljellä",
     "mcpServerTitle": "MCP-palvelin"
+  },
+  "noteDiff": {
+    "added": "Lisätty rivi",
+    "removed": "Poistettu rivi",
+    "changed": "Muutettu rivi",
+    "moved": "siirretty",
+    "movedFromTo": "Siirretty riviltä {{from}} riville {{to}}",
+    "removedPart": "Poistettu",
+    "addedPart": "Lisätty",
+    "invisibleChar": "Näkymätön merkki {{label}}",
+    "invisibleCharRun": "Näkymätön merkki {{label}}, {{times}} kertaa",
+    "invisibleMore": "{{times}} muuta näkymätöntä merkkiä",
+    "invisibleCount": "Näkymättömiä merkkejä: {{n}}"
   }
 }

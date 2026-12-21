@@ -315,6 +315,7 @@
     "elevationAllowedHint": "关闭后，文件浏览器不会为此服务器提供提升的权限。",
     "fileTransferOnlyLabel": "仅文件传输(无终端)",
     "fileTransferOnlyHint": "跳过终端和命令检查。适用于仅允许 SFTP 的服务器。",
+    "elevationUnavailableFileTransferOnly": "不可用：开启“仅文件传输”时，会话从不提供提升的权限。",
     "startDirectoryLabel": "起始目录（终端和文件浏览器）",
     "startDirectoryPlaceholder": "主目录",
     "startDirectoryHint": "绝对路径（/…）或以 ~/ 开头的路径。终端会通过可见的 cd 切换到该目录，文件浏览器会在此打开。AI 命令始终在主目录中运行。留空 = 主目录。",
@@ -388,8 +389,8 @@
     "aiBudgetWaiting": "正在等待 AI 额度——{{seconds}} 秒后再次尝试…",
     "suggestCommand": "建议命令",
     "generateDocument": "生成文档：{{title}}",
-    "readFile": "读取文件：{{path}}",
-    "writeFile": "写入文件：{{path}}",
+    "readFile": "读取文件：",
+    "writeFile": "写入文件：",
     "updateNoteServer": "更新备注：服务器“{{name}}”",
     "updateNoteGroup": "更新分组备注：“{{name}}”",
     "unknownTarget": "未知目标",
@@ -1167,6 +1168,7 @@
     "transferCancelled": "{{name}}：已取消",
     "transferStopped": "{{name}}：已停止",
     "transferIncomplete": "服务器上遗留了不完整的文件：{{path}}",
+    "transferFailed": "传输失败。",
     "transferFiles": "{{done}} / {{total}} 个文件",
     "transferDelete": "正在删除 {{name}}",
     "transferChmod": "正在更改 {{name}} 的权限",
@@ -1471,6 +1473,10 @@
       "title": "没有可用的 Shell",
       "text": "此服务器仅允许文件传输。请在文件浏览器中管理文件。"
     },
+    "noShellByChoice": {
+      "title": "终端已关闭",
+      "text": "此服务器设置为“{{setting}}”。要使用终端,请在服务器设置中关闭该选项。请在文件浏览器中管理文件。"
+    },
     "noSftp": {
       "title": "文件传输不可用",
       "text": "此服务器不提供 SFTP 访问。请使用终端处理文件。"
@@ -1712,5 +1718,18 @@
     "summaryFailed_other": "{{count}} 个失败",
     "remaining": "剩余 {{time}}",
     "mcpServerTitle": "MCP 服务器"
+  },
+  "noteDiff": {
+    "added": "新增的行",
+    "removed": "删除的行",
+    "changed": "更改的行",
+    "moved": "已移动",
+    "movedFromTo": "从第 {{from}} 行移至第 {{to}} 行",
+    "removedPart": "已删除",
+    "addedPart": "已添加",
+    "invisibleChar": "不可见字符 {{label}}",
+    "invisibleCharRun": "不可见字符 {{label}}，{{times}} 次",
+    "invisibleMore": "另有 {{times}} 个不可见字符",
+    "invisibleCount": "不可见字符：{{n}}"
   }
 }

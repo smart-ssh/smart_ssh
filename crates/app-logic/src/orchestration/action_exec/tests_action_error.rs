@@ -197,6 +197,7 @@ async fn test_missing_capability_leaves_an_action_error() {
         exec: true,
         sftp: false,
         sftp_via_exec: false,
+        file_transfer_only: false,
     });
     let emitter = TestEmitter::default();
     handle_action_proposed(
@@ -299,6 +300,7 @@ async fn test_permission_denied_write_without_exec_fences_the_server_text() {
         exec: false,
         sftp: true,
         sftp_via_exec: false,
+        file_transfer_only: false,
     });
     let sftp = MockSftpSession::new()
         .with_file(path, b"old".to_vec())
@@ -351,6 +353,7 @@ async fn test_permission_denied_write_without_exec_redacts_the_server_text() {
         exec: false,
         sftp: true,
         sftp_via_exec: false,
+        file_transfer_only: false,
     });
     let sftp = MockSftpSession::new()
         .with_file(path, b"old".to_vec())

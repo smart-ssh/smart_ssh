@@ -24,7 +24,7 @@
 //! the tokenizer reports an `Error` token instead. ADR 0179 lists the refusal
 //! classes of the tokenizer alone. The parser lifts those for `f()`,
 //! `name=(…)` and `case (a)` and the compound commands in nested lists
-//! (ADR 0181); function substitutions `${ …; }` and `$[…]` are read as
+//! (ADR 0184); function substitutions `${ …; }` and `$[…]` are read as
 //! trees, too. `&>`, a `(` glued to word text or outside a command position,
 //! and a `#` glued to a redirection operator stay refused as whole classes.
 //!
@@ -32,7 +32,7 @@
 //! tokens inside `$(…)`, `<(…)` and `` `…` `` (a `Program` in parser mode); a
 //! small list driver ([`list`]) tracks command position; when the tokenizer
 //! runs alone, compound commands in nested lists are refused (ADR 0179).
-//! The parser reads them (ADR 0181).
+//! The parser reads them (ADR 0184).
 //!
 //! Where the shell dialects diverge the code says `DIALECT` (sub-issue #1988);
 //! the list is not complete (see `dialect.rs`).

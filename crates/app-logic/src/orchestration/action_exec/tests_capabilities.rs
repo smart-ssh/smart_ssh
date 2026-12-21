@@ -17,6 +17,7 @@ fn capabilities(exec: bool, sftp: bool) -> SessionCapabilities {
         exec,
         sftp,
         sftp_via_exec: false,
+        file_transfer_only: false,
     }
 }
 
@@ -338,9 +339,32 @@ async fn pending_notices_on(
     action: AiAction,
     caps: SessionCapabilities,
 ) -> usize {
+    use crate::pending_request_notifier::RequestSource;
+    let pending = pending_requests_on(
+        session,
+        action,
+        caps,
+        ActionOrigin::Mcp {
+            client_name: Some("agent".to_string()),
+        },
+    )
+    .await;
+    assert!(pending.iter().all(|r| matches!(
+        &r.source,
+        RequestSource::Mcp { client_name: Some(n) } if n == "agent"
+    )));
+    pending.len()
+}
+
+/// Like [`pending_notices_on`] for any origin; returns what was reported.
+async fn pending_requests_on(
+    session: Session,
+    action: AiAction,
+    caps: SessionCapabilities,
+    origin: ActionOrigin,
+) -> Vec<crate::pending_request_notifier::PendingRequest> {
     use crate::pending_request_notifier::{
         PendingRequestNotifier, PendingRequestReporting, RecordingPendingRequestNotifier,
-        RequestSource,
     };
     let recorder = std::sync::Arc::new(RecordingPendingRequestNotifier::default());
     let notifier: std::sync::Arc<dyn PendingRequestNotifier> = recorder.clone();
@@ -359,9 +383,7 @@ async fn pending_notices_on(
         &NoApprovalObserver,
         empty_store(),
         &confirmations,
-        ActionOrigin::Mcp {
-            client_name: Some("agent".to_string()),
-        },
+        origin,
         test_fresh_rejection_flag(),
     );
     tokio::pin!(proposal);
@@ -379,12 +401,7 @@ async fn pending_notices_on(
     })
     .await
     .expect("the proposal neither ended nor reported a pending request");
-    let pending = recorder.pending();
-    assert!(pending.iter().all(|r| matches!(
-        &r.source,
-        RequestSource::Mcp { client_name: Some(n) } if n == "agent"
-    )));
-    pending.len()
+    recorder.pending()
 }
 
 /// Issue #1845: an action refused for a missing capability never waits for a
@@ -438,4 +455,115 @@ async fn test_pending_request_is_reported_while_the_second_opinion_hangs() {
         pending_notices_on(session, command(), capabilities(true, true)).await,
         1
     );
+}
+
+/// A second-opinion provider whose request fails.
+struct UnavailableProvider;
+impl ssh_manager_core::ai::AiProvider for UnavailableProvider {
+    fn send(
+        &self,
+        _context: ssh_manager_core::ai::RedactedContext,
+    ) -> std::pin::Pin<Box<dyn futures::Stream<Item = AiEvent> + Send>> {
+        Box::pin(futures::stream::iter(vec![AiEvent::Error(
+            ssh_manager_core::ai::AiError::ProviderUnavailable("down".to_string()),
+        )]))
+    }
+}
+
+/// A second-opinion provider that answers with one fixed verdict.
+struct VerdictProvider(&'static str);
+impl ssh_manager_core::ai::AiProvider for VerdictProvider {
+    fn send(
+        &self,
+        _context: ssh_manager_core::ai::RedactedContext,
+    ) -> std::pin::Pin<Box<dyn futures::Stream<Item = AiEvent> + Send>> {
+        Box::pin(futures::stream::iter(vec![
+            AiEvent::TextDelta(self.0.to_string()),
+            AiEvent::Done,
+        ]))
+    }
+}
+
+/// An auto-executable command (chat origin) on a session whose second opinion
+/// answers `verdict`; returns the pending requests reported to the notifier.
+async fn pending_requests_after_second_opinion(
+    verdict: &'static str,
+) -> Vec<crate::pending_request_notifier::PendingRequest> {
+    let mut session = test_session(
+        vec![AiEvent::Done],
+        MockSshTransport::default().with_response("ls -la", output("ok")),
+    );
+    allow_everything_as_local_server(&mut session);
+    session.set_risk_second_opinion_provider_for_tests(Some(Box::new(VerdictProvider(verdict))));
+    session.set_risk_second_opinion_budget_for_tests(Some(std::sync::Arc::new(
+        ai_providers::ProviderBudgetGuard::new(),
+    )));
+    let action = AiAction::SuggestCommand {
+        command: "ls -la".to_string(),
+    };
+    pending_requests_on(
+        session,
+        action,
+        capabilities(true, true),
+        ActionOrigin::Internal,
+    )
+    .await
+}
+
+/// Issue #2174: an auto-execution that the second opinion raises to Red turns
+/// into a confirmation, and exactly that moment reports one pending request of
+/// the escalation kind.
+#[tokio::test]
+async fn test_second_opinion_escalation_announces_the_pending_confirmation_once() {
+    use crate::pending_request_notifier::{PendingRequestKind, RequestSource};
+    let pending = Box::pin(pending_requests_after_second_opinion(
+        "red: reads credentials",
+    ))
+    .await;
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert!(
+        matches!(pending[0].kind, PendingRequestKind::Escalation(_)),
+        "{pending:?}"
+    );
+    assert!(matches!(pending[0].source, RequestSource::AiChat));
+}
+
+/// Counterpart: a second opinion that only raises to yellow does not escalate
+/// (Spec 0092, T13), the command runs and nobody is told a confirmation is
+/// pending.
+#[tokio::test]
+async fn test_yellow_second_opinion_announces_no_pending_confirmation() {
+    let pending = Box::pin(pending_requests_after_second_opinion(
+        "yellow: may list internal paths",
+    ))
+    .await;
+    assert!(pending.is_empty(), "{pending:?}");
+}
+
+/// An unavailable second opinion also turns the auto-execution into a
+/// confirmation (fail closed), reported once as an escalation.
+#[tokio::test]
+async fn test_unavailable_second_opinion_announces_the_pending_confirmation_once() {
+    use crate::pending_request_notifier::PendingRequestKind;
+    let mut session = test_session(
+        vec![AiEvent::Done],
+        MockSshTransport::default().with_response("ls -la", output("ok")),
+    );
+    allow_everything_as_local_server(&mut session);
+    session.set_risk_second_opinion_provider_for_tests(Some(Box::new(UnavailableProvider)));
+    session.set_risk_second_opinion_budget_for_tests(Some(std::sync::Arc::new(
+        ai_providers::ProviderBudgetGuard::new(),
+    )));
+    let action = AiAction::SuggestCommand {
+        command: "ls -la".to_string(),
+    };
+    let pending = pending_requests_on(
+        session,
+        action,
+        capabilities(true, true),
+        ActionOrigin::Internal,
+    )
+    .await;
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert!(matches!(pending[0].kind, PendingRequestKind::Escalation(_)));
 }

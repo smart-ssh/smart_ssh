@@ -303,7 +303,7 @@ fn nesting_at_the_cap_is_read_and_one_more_is_not() {
 }
 
 /// A substitution nested deeper than the cap is fatal for the rest of the
-/// input (ADR 0181): the commands after it are not read one by one, they are
+/// input (ADR 0184): the commands after it are not read one by one, they are
 /// part of one `TooDeep` node. Compound commands recover instead.
 #[test]
 fn a_too_deep_substitution_swallows_the_rest_of_the_input() {

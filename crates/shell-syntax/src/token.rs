@@ -297,7 +297,7 @@ pub enum LexError {
     /// A backtick substitution with a backslash inside. The shell removes the
     /// backslashes before it reads the command, so the text has other byte
     /// offsets than the input. The tokenizer alone refuses it instead of
-    /// returning a part without tokens; the parser decodes it (ADR 0181).
+    /// returning a part without tokens; the parser decodes it (ADR 0184).
     EscapedBackticks,
 }
 

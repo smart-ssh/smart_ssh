@@ -315,6 +315,7 @@
     "elevationAllowedHint": "When off, the file browser does not offer elevated rights for this server.",
     "fileTransferOnlyLabel": "File transfer only (no terminal)",
     "fileTransferOnlyHint": "Skips the terminal and command checks. For servers that only allow SFTP.",
+    "elevationUnavailableFileTransferOnly": "Not available: with “File transfer only”, a session never offers elevated rights.",
     "startDirectoryLabel": "Start directory (terminal and file browser)",
     "startDirectoryPlaceholder": "Home directory",
     "startDirectoryHint": "Absolute path (/…) or a path starting with ~/. The terminal changes there with a visible cd, the file browser opens there. AI commands always run in the home directory. Leave empty = home directory.",
@@ -389,8 +390,8 @@
     "aiBudgetWaiting": "Waiting for AI budget — next attempt in {{seconds}}s…",
     "suggestCommand": "Suggest command",
     "generateDocument": "Generate document: {{title}}",
-    "readFile": "Read file: {{path}}",
-    "writeFile": "Write file: {{path}}",
+    "readFile": "Read file:",
+    "writeFile": "Write file:",
     "updateNoteServer": "Update note: server \"{{name}}\"",
     "updateNoteGroup": "Update group note: \"{{name}}\"",
     "unknownTarget": "unknown target",
@@ -1175,6 +1176,7 @@
     "transferCancelled": "{{name}}: cancelled",
     "transferStopped": "{{name}}: stopped",
     "transferIncomplete": "Incomplete file left on the server: {{path}}",
+    "transferFailed": "The transfer failed.",
     "transferFiles": "{{done}} of {{total}} files",
     "transferDelete": "Deleting {{name}}",
     "transferChmod": "Changing permissions of {{name}}",
@@ -1483,6 +1485,10 @@
       "title": "No shell available",
       "text": "This server only allows file transfer. Manage files in the file browser."
     },
+    "noShellByChoice": {
+      "title": "Terminal turned off",
+      "text": "This server is set to “{{setting}}”. Turn that setting off in the server settings to use the terminal. Manage files in the file browser."
+    },
     "noSftp": {
       "title": "File transfer not available",
       "text": "This server offers no SFTP access. Use the terminal to work with files."
@@ -1727,5 +1733,18 @@
     "summaryFailed_other": "{{count}} failed",
     "remaining": "{{time}} left",
     "mcpServerTitle": "MCP server"
+  },
+  "noteDiff": {
+    "added": "Added line",
+    "removed": "Removed line",
+    "changed": "Changed line",
+    "moved": "moved",
+    "movedFromTo": "Moved from line {{from}} to line {{to}}",
+    "removedPart": "Removed",
+    "addedPart": "Added",
+    "invisibleChar": "Invisible character {{label}}",
+    "invisibleCharRun": "Invisible character {{label}}, {{times}} times",
+    "invisibleMore": "{{times}} more invisible characters",
+    "invisibleCount": "Invisible characters: {{n}}"
   }
 }

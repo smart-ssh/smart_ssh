@@ -15,7 +15,8 @@ use crate::error::map_session_russh_error;
 use crate::exec::ExecAccumulator;
 use crate::handler::ClientHandler;
 use crate::request_reply::{
-    wait_for_request_reply, EarlyOutput, ReplayChannel, RequestReply, REQUEST_REPLY_TIMEOUT,
+    require_accepted, require_accepted_or, wait_for_request_reply, EarlyOutput, ReplayChannel,
+    REQUEST_EXEC, REQUEST_PTY, REQUEST_REPLY_TIMEOUT, REQUEST_SHELL,
 };
 use crate::sftp::{
     map_sftp_init_error, map_sftp_subsystem_init_error, RusshSftpSession, SessionProbe,
@@ -183,13 +184,17 @@ fn exec_refused_error() -> SshError {
     )
 }
 
-/// The server sent more output before answering a channel request than the
-/// early-output buffer holds (issue #1767).
-fn early_overflow_error() -> SshError {
-    SshError::ChannelError(
-        "Der Server hat vor seiner Antwort zu viel Ausgabe gesendet (The server sent too much output before answering the request)"
-            .to_string(),
-    )
+/// An error from opening the channel or queueing the exec request. A refused
+/// channel open (e.g. `MaxSessions`) proves that no command ran; it keeps the
+/// text and code of a channel error but is its own variant
+/// ([`SshError::ExecChannelRefused`]). Every other error keeps its usual
+/// session mapping (a request that cannot be queued because the session is
+/// gone is a channel error, a lost connection a closed session).
+fn map_not_started_error(e: russh::Error) -> SshError {
+    match e {
+        russh::Error::ChannelOpenFailure(_) => SshError::ExecChannelRefused(e.to_string()),
+        other => map_session_russh_error(other),
+    }
 }
 
 /// Issue #328: an exec channel that outlives the transport lock.
@@ -331,30 +336,18 @@ impl SshTransport for RusshTransport {
         let mut early = EarlyOutput::new();
         let reply =
             wait_for_request_reply(&mut channel, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
-        match reply {
-            RequestReply::Accepted => {}
-            RequestReply::Refused => {
-                // Same error as a refused shell request: without a
-                // terminal the session has no usable shell (issue #1666).
-                return Err(SshError::ShellUnavailable(
-                    "Der Server hat die Terminal-Anfrage (PTY) abgelehnt (z. B. PermitTTY no)"
-                        .to_string(),
-                ));
-            }
-            RequestReply::Closed => {
-                return Err(SshError::SessionClosed(
-                    "Verbindung während der Terminal-Anfrage (PTY) geschlossen".to_string(),
-                ));
-            }
-            RequestReply::TimedOut => {
-                let _ = channel.close().await;
-                return Err(SshError::Timeout);
-            }
-            RequestReply::Overflow => {
-                let _ = channel.close().await;
-                return Err(early_overflow_error());
-            }
-        }
+        require_accepted(
+            reply,
+            &mut channel,
+            // Same error as a refused shell request: without a terminal the
+            // session has no usable shell (issue #1666).
+            SshError::ShellUnavailable(
+                "Der Server hat die Terminal-Anfrage (PTY) abgelehnt (z. B. PermitTTY no)"
+                    .to_string(),
+            ),
+            REQUEST_PTY,
+        )
+        .await?;
         channel
             .request_shell(true)
             .await
@@ -364,29 +357,16 @@ impl SshTransport for RusshTransport {
         // terminal that never shows anything.
         let reply =
             wait_for_request_reply(&mut channel, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
-        match reply {
-            RequestReply::Accepted => {}
-            RequestReply::Refused => {
-                let _ = channel.close().await;
-                return Err(SshError::ShellUnavailable(
-                    "Der Server hat die Shell-Anfrage abgelehnt (The server refused the shell request)"
-                        .to_string(),
-                ));
-            }
-            RequestReply::Closed => {
-                return Err(SshError::SessionClosed(
-                    "Verbindung während der Shell-Anfrage geschlossen".to_string(),
-                ));
-            }
-            RequestReply::TimedOut => {
-                let _ = channel.close().await;
-                return Err(SshError::Timeout);
-            }
-            RequestReply::Overflow => {
-                let _ = channel.close().await;
-                return Err(early_overflow_error());
-            }
-        }
+        require_accepted(
+            reply,
+            &mut channel,
+            SshError::ShellUnavailable(
+                "Der Server hat die Shell-Anfrage abgelehnt (The server refused the shell request)"
+                    .to_string(),
+            ),
+            REQUEST_SHELL,
+        )
+        .await?;
         Ok(Box::new(RusshShell {
             channel: ReplayChannel::new(channel, early),
         }))
@@ -491,7 +471,8 @@ impl RusshTransport {
     /// server sends before its reply are kept (within the early-output cap)
     /// and come first from the returned channel; `into_stream` (SFTP over a
     /// command) drops them. A
-    /// refusal fails with `ExecUnavailable`; without stdin and with
+    /// refusal fails with `ExecUnavailable`, a refused channel open with
+    /// `ExecChannelRefused`; without stdin and with
     /// `eof_without_stdin` the channel gets EOF right after the request was
     /// accepted (like `ssh host cmd </dev/null`), so a command that reads
     /// stdin (`cat`, a forced `internal-sftp`) ends instead of waiting.
@@ -505,35 +486,15 @@ impl RusshTransport {
             .handle
             .channel_open_session()
             .await
-            .map_err(map_session_russh_error)?;
+            .map_err(map_not_started_error)?;
         channel
             .exec(true, command)
             .await
-            .map_err(map_session_russh_error)?;
+            .map_err(map_not_started_error)?;
         let mut early = EarlyOutput::new();
         let reply =
             wait_for_request_reply(&mut channel, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
-        match reply {
-            RequestReply::Accepted => {}
-            RequestReply::Refused => {
-                // Best effort: the channel is useless either way.
-                let _ = channel.close().await;
-                return Err(exec_refused_error());
-            }
-            RequestReply::Overflow => {
-                let _ = channel.close().await;
-                return Err(early_overflow_error());
-            }
-            RequestReply::TimedOut => {
-                let _ = channel.close().await;
-                return Err(SshError::Timeout);
-            }
-            RequestReply::Closed => {
-                return Err(SshError::SessionClosed(
-                    "Verbindung während der Exec-Anfrage geschlossen".to_string(),
-                ));
-            }
-        }
+        require_accepted(reply, &mut channel, exec_refused_error(), REQUEST_EXEC).await?;
         match stdin {
             Some(stdin) => {
                 if !stdin.is_empty() {
@@ -682,32 +643,22 @@ impl RusshTransport {
         // sftp subsystem fails right away instead of after the init timeout.
         // An SFTP server speaks only after the client's INIT, so anything it
         // sends before its reply is dropped rather than replayed.
-        match wait_for_request_reply(&mut *channel, SFTP_OPEN_BACKSTOP, None).await {
-            RequestReply::Accepted => {}
-            RequestReply::Refused => {
-                return Err(SshError::SftpUnavailable(
-                    "Der Server bietet das SFTP-Subsystem nicht an (SFTP subsystem not offered by the server)"
-                        .to_string(),
-                ));
-            }
-            RequestReply::Closed => {
-                // The channel ended before the reply. With the session alive
-                // the server closed just this channel: no SFTP there.
-                return Err(if self.handle.is_closed() {
-                    SshError::SessionClosed(
-                        "Verbindung während der SFTP-Anfrage geschlossen".to_string(),
-                    )
-                } else {
-                    SshError::SftpUnavailable(
-                        "Der Server hat den SFTP-Kanal geschlossen (SFTP channel closed by the server)"
-                            .to_string(),
-                    )
-                });
-            }
-            RequestReply::TimedOut => return Err(SshError::Timeout),
-            // Cannot happen without a buffer; still fail closed.
-            RequestReply::Overflow => return Err(early_overflow_error()),
-        }
+        let reply = wait_for_request_reply(&mut *channel, SFTP_OPEN_BACKSTOP, None).await;
+        // A channel that ended before the reply with the session alive means
+        // the server closed just this channel: no SFTP there.
+        let closed = if self.handle.is_closed() {
+            SshError::SessionClosed("Verbindung während der SFTP-Anfrage geschlossen".to_string())
+        } else {
+            SshError::SftpUnavailable(
+                "Der Server hat den SFTP-Kanal geschlossen (SFTP channel closed by the server)"
+                    .to_string(),
+            )
+        };
+        let refused = SshError::SftpUnavailable(
+            "Der Server bietet das SFTP-Subsystem nicht an (SFTP subsystem not offered by the server)"
+                .to_string(),
+        );
+        require_accepted_or(reply, &mut *channel, refused, closed).await?;
         // From here the stream owns the channel. Until the handshake
         // succeeds the guard ends the tap's pumps when this future returns or
         // is cancelled, which closes the channel even if a pump is stuck in a
@@ -817,5 +768,23 @@ mod request_reply_tests {
             SshError::ShellUnavailable("x".into()).code(),
             "SSH_SHELL_UNAVAILABLE"
         );
+    }
+
+    #[test]
+    fn test_a_refused_channel_open_is_its_own_variant_with_the_channel_error_code() {
+        let refused = map_not_started_error(russh::Error::ChannelOpenFailure(
+            russh::ChannelOpenFailure::ResourceShortage,
+        ));
+        assert!(matches!(refused, SshError::ExecChannelRefused(_)));
+        assert_eq!(refused.code(), SshError::ChannelError("x".into()).code());
+        // Other errors are not "nothing ran": they keep their usual mapping.
+        assert!(matches!(
+            map_not_started_error(russh::Error::SendError),
+            SshError::ChannelError(_)
+        ));
+        assert!(matches!(
+            map_not_started_error(russh::Error::Disconnect),
+            SshError::SessionClosed(_)
+        ));
     }
 }

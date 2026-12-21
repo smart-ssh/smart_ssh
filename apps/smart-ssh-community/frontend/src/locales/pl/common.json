@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Gdy wyłączone, przeglądarka plików nie oferuje podwyższonych uprawnień dla tego serwera.",
     "fileTransferOnlyLabel": "Tylko transfer plików (bez terminala)",
     "fileTransferOnlyHint": "Pomija terminal i sprawdzanie poleceń. Dla serwerów, które zezwalają tylko na SFTP.",
+    "elevationUnavailableFileTransferOnly": "Niedostępne: przy „Tylko transfer plików” sesja nigdy nie oferuje podwyższonych uprawnień.",
     "startDirectoryLabel": "Katalog startowy (terminal i przeglądarka plików)",
     "startDirectoryPlaceholder": "Katalog domowy",
     "startDirectoryHint": "Ścieżka bezwzględna (/…) lub ścieżka zaczynająca się od ~/. Terminal przechodzi tam widocznym poleceniem cd, przeglądarka plików otwiera się tam. Polecenia AI zawsze działają w katalogu domowym. Puste = katalog domowy.",
@@ -391,8 +392,8 @@
     "aiBudgetWaiting": "Oczekiwanie na limit AI — następna próba za {{seconds}} s…",
     "suggestCommand": "Zaproponuj polecenie",
     "generateDocument": "Wygeneruj dokument: {{title}}",
-    "readFile": "Odczytaj plik: {{path}}",
-    "writeFile": "Zapisz plik: {{path}}",
+    "readFile": "Odczytaj plik:",
+    "writeFile": "Zapisz plik:",
     "updateNoteServer": "Zaktualizuj notatkę: serwer „{{name}}”",
     "updateNoteGroup": "Zaktualizuj notatkę grupy: „{{name}}”",
     "unknownTarget": "nieznany cel",
@@ -1191,6 +1192,7 @@
     "transferCancelled": "{{name}}: anulowano",
     "transferStopped": "{{name}}: zatrzymano",
     "transferIncomplete": "Niekompletny plik pozostał na serwerze: {{path}}",
+    "transferFailed": "Transfer nie powiódł się.",
     "transferFiles": "{{done}} z {{total}} plików",
     "transferDelete": "Usuwanie {{name}}",
     "transferChmod": "Zmiana uprawnień {{name}}",
@@ -1507,6 +1509,10 @@
       "title": "Powłoka niedostępna",
       "text": "Ten serwer zezwala tylko na przesyłanie plików. Zarządzaj plikami w przeglądarce plików."
     },
+    "noShellByChoice": {
+      "title": "Terminal wyłączony",
+      "text": "Ten serwer jest ustawiony na „{{setting}}”. Wyłącz to ustawienie w ustawieniach serwera, aby używać terminala. Zarządzaj plikami w przeglądarce plików."
+    },
     "noSftp": {
       "title": "Przesyłanie plików niedostępne",
       "text": "Ten serwer nie oferuje dostępu SFTP. Użyj terminala do pracy z plikami."
@@ -1757,5 +1763,18 @@
     "summaryFailed_other": "nieudane: {{count}}",
     "remaining": "pozostało {{time}}",
     "mcpServerTitle": "Serwer MCP"
+  },
+  "noteDiff": {
+    "added": "Dodany wiersz",
+    "removed": "Usunięty wiersz",
+    "changed": "Zmieniony wiersz",
+    "moved": "przeniesiony",
+    "movedFromTo": "Przeniesiony z wiersza {{from}} do wiersza {{to}}",
+    "removedPart": "Usunięto",
+    "addedPart": "Dodano",
+    "invisibleChar": "Niewidoczny znak {{label}}",
+    "invisibleCharRun": "Niewidoczny znak {{label}}, {{times}} razy",
+    "invisibleMore": "Kolejne niewidoczne znaki: {{times}}",
+    "invisibleCount": "Niewidoczne znaki: {{n}}"
   }
 }

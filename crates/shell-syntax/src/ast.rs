@@ -166,7 +166,7 @@ pub enum OpaqueReason {
     /// of the input: nothing after it is read.
     Unreadable(LexError),
     /// A form the shells read differently, or whose meaning depends on values
-    /// at run time (ADR 0181): the text is kept unread, and the input after
+    /// at run time (ADR 0184): the text is kept unread, and the input after
     /// it is read on.
     Ambiguous,
 }

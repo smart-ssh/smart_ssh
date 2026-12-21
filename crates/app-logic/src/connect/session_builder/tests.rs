@@ -903,6 +903,7 @@ fn caps(shell: ShellCapability, exec: bool, sftp: bool, via_exec: bool) -> Sessi
         exec,
         sftp,
         sftp_via_exec: via_exec,
+        file_transfer_only: false,
     }
 }
 
@@ -1157,7 +1158,10 @@ async fn test_file_transfer_only_skips_exec_and_shell_and_keeps_sftp() {
     .expect("connect");
     assert_eq!(
         built.session.capabilities(),
-        caps(ShellCapability::Unavailable, false, true, false)
+        SessionCapabilities {
+            file_transfer_only: true,
+            ..caps(ShellCapability::Unavailable, false, true, false)
+        }
     );
 }
 
@@ -1432,4 +1436,41 @@ async fn test_refusal_at_connect_is_remembered_by_the_session() {
         .set_transport_for_tests(crate::session::SessionTransport::new(Box::new(OpensSftp)));
     built.session.retry_sftp_open_for_tools().await;
     assert!(!built.session.capabilities().sftp);
+}
+
+/// The builder wires the pending-request reporting of the session to the
+/// notifier installed in the app state (issue #2174): a request started on the
+/// built session reaches that notifier, once, with the server's name.
+#[tokio::test]
+async fn test_built_session_reports_pending_requests_to_the_installed_notifier() {
+    use crate::pending_request_notifier::{
+        PendingRequestKind, RecordingPendingRequestNotifier, RequestSource,
+    };
+
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let recorder = Arc::new(RecordingPendingRequestNotifier::default());
+    fx.state.pending_request_hub.install(recorder.clone());
+    let run = run(
+        &fx,
+        fx.server.id,
+        fx.server.clone(),
+        ok("Linux x 6.1"),
+        ok("1000"),
+        None,
+    )
+    .await;
+    let session = run.built.unwrap().session;
+    assert!(recorder.pending().is_empty(), "nothing is pending yet");
+
+    let guard = session
+        .begin_pending_request(PendingRequestKind::Question, RequestSource::AiChat, None)
+        .expect("the built session reports pending requests");
+    let pending = recorder.pending();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].kind, PendingRequestKind::Question);
+    assert_eq!(pending[0].server_name, fx.server.name);
+    assert!(recorder.ended().is_empty());
+    let id = guard.id();
+    drop(guard);
+    assert_eq!(recorder.ended(), vec![id]);
 }

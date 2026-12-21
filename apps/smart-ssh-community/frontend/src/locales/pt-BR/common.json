@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Se desativado, o navegador de arquivos não oferece direitos elevados para este servidor.",
     "fileTransferOnlyLabel": "Somente transferência de arquivos (sem terminal)",
     "fileTransferOnlyHint": "Ignora o terminal e as verificações de comandos. Para servidores que só permitem SFTP.",
+    "elevationUnavailableFileTransferOnly": "Indisponível: com “Somente transferência de arquivos”, uma sessão nunca oferece direitos elevados.",
     "startDirectoryLabel": "Diretório inicial (terminal e navegador de arquivos)",
     "startDirectoryPlaceholder": "Diretório pessoal",
     "startDirectoryHint": "Caminho absoluto (/…) ou um caminho iniciado por ~/. O terminal muda para lá com um cd visível, e o navegador de arquivos abre lá. Comandos da IA sempre são executados no diretório pessoal. Vazio = diretório pessoal.",
@@ -390,8 +391,8 @@
     "aiBudgetWaiting": "Aguardando o orçamento de IA — próxima tentativa em {{seconds}}s…",
     "suggestCommand": "Sugerir comando",
     "generateDocument": "Gerar documento: {{title}}",
-    "readFile": "Ler arquivo: {{path}}",
-    "writeFile": "Gravar arquivo: {{path}}",
+    "readFile": "Ler arquivo:",
+    "writeFile": "Gravar arquivo:",
     "updateNoteServer": "Atualizar anotação: servidor \"{{name}}\"",
     "updateNoteGroup": "Atualizar anotação do grupo: \"{{name}}\"",
     "unknownTarget": "destino desconhecido",
@@ -1183,6 +1184,7 @@
     "transferCancelled": "{{name}}: cancelado",
     "transferStopped": "{{name}}: interrompido",
     "transferIncomplete": "Arquivo incompleto deixado no servidor: {{path}}",
+    "transferFailed": "A transferência falhou.",
     "transferFiles": "{{done}} de {{total}} arquivos",
     "transferDelete": "Excluindo {{name}}",
     "transferChmod": "Alterando permissões de {{name}}",
@@ -1495,6 +1497,10 @@
       "title": "Nenhum shell disponível",
       "text": "Este servidor só permite transferência de arquivos. Gerencie os arquivos no navegador de arquivos."
     },
+    "noShellByChoice": {
+      "title": "Terminal desativado",
+      "text": "Este servidor está definido como “{{setting}}”. Desative essa opção nas configurações do servidor para usar o terminal. Gerencie os arquivos no navegador de arquivos."
+    },
     "noSftp": {
       "title": "Transferência de arquivos indisponível",
       "text": "Este servidor não oferece acesso SFTP. Use o terminal para trabalhar com arquivos."
@@ -1742,5 +1748,18 @@
     "summaryFailed_other": "{{count}} com falha",
     "remaining": "restam {{time}}",
     "mcpServerTitle": "Servidor MCP"
+  },
+  "noteDiff": {
+    "added": "Linha adicionada",
+    "removed": "Linha removida",
+    "changed": "Linha alterada",
+    "moved": "movida",
+    "movedFromTo": "Movida da linha {{from}} para a linha {{to}}",
+    "removedPart": "Removido",
+    "addedPart": "Adicionado",
+    "invisibleChar": "Caractere invisível {{label}}",
+    "invisibleCharRun": "Caractere invisível {{label}}, {{times}} vezes",
+    "invisibleMore": "Mais {{times}} caracteres invisíveis",
+    "invisibleCount": "Caracteres invisíveis: {{n}}"
   }
 }

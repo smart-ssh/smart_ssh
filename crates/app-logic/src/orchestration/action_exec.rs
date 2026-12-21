@@ -126,6 +126,9 @@ mod tests_files_and_ledger;
 #[cfg(test)]
 mod tests_sudo_backup;
 #[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_sudo_ending;
+#[cfg(test)]
 mod tests_sudo_fallback_quoting;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
@@ -233,6 +236,8 @@ fn empty_store() -> &'static crate::test_support::InMemoryProfileStore {
 mod tests_error_fencing;
 #[cfg(test)]
 mod tests_injection_reason;
+#[cfg(test)]
+mod tests_injection_streams;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]

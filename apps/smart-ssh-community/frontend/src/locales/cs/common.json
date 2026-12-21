@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Když je vypnuto, prohlížeč souborů pro tento server nenabízí zvýšená oprávnění.",
     "fileTransferOnlyLabel": "Pouze přenos souborů (bez terminálu)",
     "fileTransferOnlyHint": "Přeskočí terminál a kontroly příkazů. Pro servery, které povolují jen SFTP.",
+    "elevationUnavailableFileTransferOnly": "Nedostupné: při „Pouze přenos souborů“ relace nikdy nenabízí zvýšená oprávnění.",
     "startDirectoryLabel": "Úvodní adresář (terminál a prohlížeč souborů)",
     "startDirectoryPlaceholder": "Domovský adresář",
     "startDirectoryHint": "Absolutní cesta (/…) nebo cesta začínající ~/. Terminál se tam přepne viditelným cd, prohlížeč souborů se tam otevře. Příkazy AI se vždy spouštějí v domovském adresáři. Prázdné = domovský adresář.",
@@ -391,8 +392,8 @@
     "aiBudgetWaiting": "Čekání na rozpočet AI — další pokus za {{seconds}} s…",
     "suggestCommand": "Navrhnout příkaz",
     "generateDocument": "Vytvořit dokument: {{title}}",
-    "readFile": "Číst soubor: {{path}}",
-    "writeFile": "Zapsat soubor: {{path}}",
+    "readFile": "Číst soubor:",
+    "writeFile": "Zapsat soubor:",
     "updateNoteServer": "Aktualizovat poznámku: server „{{name}}“",
     "updateNoteGroup": "Aktualizovat poznámku skupiny: „{{name}}“",
     "unknownTarget": "neznámý cíl",
@@ -1191,6 +1192,7 @@
     "transferCancelled": "{{name}}: zrušeno",
     "transferStopped": "{{name}}: zastaveno",
     "transferIncomplete": "Neúplný soubor zůstal na serveru: {{path}}",
+    "transferFailed": "Přenos selhal.",
     "transferFiles": "{{done}} z {{total}} souborů",
     "transferDelete": "Mazání {{name}}",
     "transferChmod": "Změna oprávnění {{name}}",
@@ -1507,6 +1509,10 @@
       "title": "Shell není k dispozici",
       "text": "Tento server umožňuje pouze přenos souborů. Spravujte soubory v prohlížeči souborů."
     },
+    "noShellByChoice": {
+      "title": "Terminál je vypnutý",
+      "text": "Tento server je nastaven na „{{setting}}“. Chcete-li terminál používat, vypněte toto nastavení v nastavení serveru. Spravujte soubory v prohlížeči souborů."
+    },
     "noSftp": {
       "title": "Přenos souborů není k dispozici",
       "text": "Tento server nenabízí přístup přes SFTP. Se soubory pracujte v terminálu."
@@ -1757,5 +1763,18 @@
     "summaryFailed_other": "selhalo: {{count}}",
     "remaining": "zbývá {{time}}",
     "mcpServerTitle": "MCP server"
+  },
+  "noteDiff": {
+    "added": "Přidaný řádek",
+    "removed": "Odebraný řádek",
+    "changed": "Změněný řádek",
+    "moved": "přesunuto",
+    "movedFromTo": "Přesunuto z řádku {{from}} na řádek {{to}}",
+    "removedPart": "Odebráno",
+    "addedPart": "Přidáno",
+    "invisibleChar": "Neviditelný znak {{label}}",
+    "invisibleCharRun": "Neviditelný znak {{label}}, {{times}}×",
+    "invisibleMore": "Další neviditelné znaky: {{times}}",
+    "invisibleCount": "Neviditelné znaky: {{n}}"
   }
 }
