@@ -74,3 +74,12 @@ fn test_accepts_ordinary_names() {
         assert!(safe_local_segment(name).is_ok(), "{name}");
     }
 }
+
+#[test]
+fn test_control_character_message_names_the_file_with_the_character_spelled_out() {
+    let err = safe_local_segment("a\nb\u{1b}c.txt").unwrap_err();
+    assert_eq!(
+        err.message,
+        "File name with a control character refused: 'a\\nb\\u{1b}c.txt'"
+    );
+}
