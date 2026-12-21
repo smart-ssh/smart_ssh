@@ -13,9 +13,13 @@
 //! The parser never fails. Where it cannot read the text it puts an
 //! [`Opaque`] node with the reason and the span, and goes on after it: after a
 //! syntax error at the next token, after a form the tokenizer cannot read
-//! (which ends the input) at the end. Nothing is dropped silently.
+//! (which ends the input) at the end. A substitution nested too deep, or one
+//! the tokenizer cannot read, ends the input in one opaque node; a compound
+//! command nested too deep recovers. Nothing is dropped silently.
 //!
-//! Shell dialects: the bash reading only (sub-issue #1988 adds the others).
+//! Shell dialects: the bash reading only (sub-issue #1988 adds the others);
+//! forms that other dialects read differently are kept unread as
+//! [`OpaqueReason::Ambiguous`] until then.
 
 mod command;
 mod compound;

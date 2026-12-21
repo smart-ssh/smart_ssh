@@ -217,10 +217,11 @@ impl Lexer<'_> {
     /// double quotes, so a backslash before `"` in backticks stays.
     fn outside_quotes<T>(&mut self, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
         let saved = std::mem::replace(&mut self.in_double_quotes, false);
-        let saved_brace = std::mem::replace(&mut self.brace_in_quotes, saved);
+        let saved_nest = self.nest;
+        self.nest.brace_in_quotes = saved;
         let result = read(self);
         self.in_double_quotes = saved;
-        self.brace_in_quotes = saved_brace;
+        self.nest = saved_nest;
         result
     }
 
@@ -384,12 +385,13 @@ impl Lexer<'_> {
     // ---- ${…} ----------------------------------------------------------------------
 
     /// `${…}`: a parameter expansion or, when a blank or `|` follows the
-    /// brace, a function substitution (refused).
+    /// brace, a function substitution (a tree in parser mode, refused when the
+    /// tokenizer runs alone).
     fn braced_expansion(&mut self, ctx: Ctx) -> Res<WordPart> {
         let start = self.pos;
         self.bump_n(2);
-        // Function substitutions (`${ cmd; }`, `${| cmd; }`) are refused as a
-        // class: bash 5.3, mksh and ksh93 run them, other shells read a bad
+        // In tokenizer-only mode, function substitutions (`${ cmd; }`,
+        // `${| cmd; }`) are refused as a class: bash 5.3, mksh and ksh93 run them, other shells read a bad
         // substitution, and where the body ends differs (a `}` after a
         // compound command or as a word, the first `}` for shells without them).
         // A continuation in between is removed by the shell first.

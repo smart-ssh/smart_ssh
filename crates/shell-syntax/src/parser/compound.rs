@@ -9,7 +9,7 @@ use crate::ast::{
 };
 use crate::lexer::Mode;
 use crate::span::Span;
-use crate::token::{Operator, PartKind, Token, TokenKind, Word};
+use crate::token::{Operator, ParamPrefix, PartKind, Token, TokenKind, Word, WordPart};
 
 impl Parser<'_, '_> {
     /// A compound command with the redirections after it.
@@ -364,8 +364,36 @@ impl Parser<'_, '_> {
         words.iter().any(|w| {
             w.plain_text(self.input)
                 .is_some_and(|text| OPERATORS.contains(&text))
-        }) && words.iter().any(|w| has_subscript(w, self.input))
+        }) && words
+            .iter()
+            .any(|w| has_subscript(w, self.input) || has_computed_expansion(&w.parts))
     }
+}
+
+/// Whether `parts` hold an expansion other than a bare `$name` or `${name}`
+/// (also inside double quotes). Next to `-eq`, … and `-v` the shell evaluates
+/// the expanded value as arithmetic, and a subscript in it can run a command
+/// that no static text shows.
+fn has_computed_expansion(parts: &[WordPart]) -> bool {
+    parts.iter().any(|part| match &part.kind {
+        PartKind::Parameter(parameter) => {
+            parameter.subscript.is_some()
+                || parameter.op.is_some()
+                || parameter.prefix != ParamPrefix::None
+        }
+        PartKind::DoubleQuoted(inner) | PartKind::LocaleQuoted(inner) => {
+            has_computed_expansion(inner)
+        }
+        PartKind::Literal
+        | PartKind::SingleQuoted
+        | PartKind::AnsiCQuoted
+        | PartKind::Escape
+        | PartKind::LineContinuation
+        | PartKind::Tilde
+        | PartKind::Glob
+        | PartKind::BraceExpansion => false,
+        _ => true,
+    })
 }
 
 /// Whether the text of `word` outside its expansions holds a `[`, the start

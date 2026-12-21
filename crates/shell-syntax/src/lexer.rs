@@ -220,19 +220,28 @@ pub struct Lexer<'a> {
     redirect_end: Option<usize>,
     /// Set when a parser drives the cursor: nested lists are read as trees.
     parse: Option<ParseState>,
+    /// What the enclosing text tells the list or expansion read now; saved
+    /// and restored as one unit around each nesting level.
+    nest: Nesting,
+    /// Inside `"…"`: a backslash before `"` in backticks is removed too.
+    in_double_quotes: bool,
+    /// Subshells the parser is inside of (in parser mode this stands in for
+    /// `paren_seen`).
+    subshells: usize,
+}
+
+/// The facts about the enclosing text that a nested list or expansion needs.
+#[derive(Debug, Clone, Copy, Default)]
+struct Nesting {
     /// A here-document of an enclosing line waits for its body (parser mode):
     /// a newline inside the nested list read now is refused, because the
     /// shells disagree where the body starts.
     outer_heredocs: bool,
-    /// Inside `"…"`: a backslash before `"` in backticks is removed too.
-    in_double_quotes: bool,
-    /// The `${ …; }` being read began inside `"…"` (parser mode): a `"` right
-    /// after the `}` that closes its body ends the enclosing quotes, not a
-    /// word.
+    /// The text being read began inside `"…"` (set by `outside_quotes`, for
+    /// every expansion read there). A nested list keeps it only for a
+    /// `${ …; }` body: a `"` right after the `}` that closes that body ends
+    /// the enclosing quotes, not a word.
     brace_in_quotes: bool,
-    /// Subshells the parser is inside of (in parser mode this stands in for
-    /// `paren_seen`).
-    subshells: usize,
 }
 
 /// What the parser lets the cursor know: the nesting budget.
@@ -263,9 +272,8 @@ impl<'a> Lexer<'a> {
             position: Position::default(),
             redirect_end: None,
             parse: None,
-            outer_heredocs: false,
+            nest: Nesting::default(),
             in_double_quotes: false,
-            brace_in_quotes: false,
             subshells: 0,
         }
     }
@@ -297,7 +305,10 @@ impl<'a> Lexer<'a> {
             subshells: self.subshells,
             closer: self.closer,
             position: self.position,
-            outer_heredocs: self.outer_heredocs || !self.pending.is_empty(),
+            nest: Nesting {
+                outer_heredocs: self.nest.outer_heredocs || !self.pending.is_empty(),
+                brace_in_quotes: false,
+            },
             ..Lexer::new(text, self.dialects)
         }
     }

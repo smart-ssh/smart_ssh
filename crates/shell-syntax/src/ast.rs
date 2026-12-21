@@ -26,9 +26,11 @@ pub struct Program {
 }
 
 impl Program {
-    /// Every simple command in document order, including those inside
-    /// compound bodies, function bodies, substitutions and here-document
-    /// bodies, each with the kinds of the nodes around it.
+    /// Every simple command, including those inside compound bodies,
+    /// function bodies, substitutions and here-document bodies, each with the
+    /// kinds of the nodes around it. The order is that of the tree: the
+    /// commands of a here-document body come right after their command
+    /// (`cat <<E; x` with the body `$(b)` gives `cat`, `b`, `x`).
     pub fn simple_commands(&self) -> SimpleCommands<'_> {
         SimpleCommands::new(self)
     }
@@ -282,9 +284,10 @@ pub enum CompoundKind {
     /// `[[ … ]]`: the plain words between the brackets (an operator that
     /// groups or combines, `&&`, `||`, `(`, `)`, `<` and `>`, makes the
     /// command opaque, because the POSIX shells read it as a command
-    /// boundary). No command runs inside except through the substitutions in
-    /// them. Arithmetic operands that can run a command through a subscript
-    /// make the command opaque, too.
+    /// boundary; so does a newline). No command runs inside except through
+    /// the substitutions in them. Arithmetic operands that can run a command
+    /// through a subscript or a computed expansion make the command opaque,
+    /// too.
     Test(Vec<Word>),
     /// `(( … ))`: the expression with its nested substitutions. Only an
     /// expression without letters or subscripts is read; the POSIX shells

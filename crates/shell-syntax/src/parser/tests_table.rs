@@ -234,6 +234,12 @@ fn depth_cap_holds_on_a_small_stack() {
         "echo \"{}\"",
         nested_backticks_with_substitutions(10, 24)
     ));
+    // Parameter-expansion arguments nested inside escaped backticks: the
+    // child cursor must carry the depth into the `${…:-` levels.
+    cases.push(nested_backticks_around(
+        &format!("echo {}a{}", "${x:-$(".repeat(24), ")}".repeat(24)),
+        10,
+    ));
     for input in cases {
         let head = input[..input.len().min(24)].to_string();
         let program = parse_on_small_stack(input);
@@ -425,6 +431,18 @@ fn arithmetic_that_the_shells_read_differently_is_ambiguous() {
     assert_ambiguous("for ((i=0; i<a[1]; i++)); do c; done", &["c"]);
     assert_ambiguous("[[ 1 -eq 'a[$(b)]' ]]", &[]);
     assert_ambiguous("[[ -v 'a[$(b)]' ]]", &[]);
+    // The subscript is inside a parameter expansion: the operand is still
+    // evaluated as arithmetic.
+    assert_ambiguous("[[ ${a[1]} -eq 1 ]]", &[]);
+    assert_ambiguous("[[ 1 -lt \"${a[i]}\" ]]", &[]);
+    assert_ambiguous("[[ -v ${a[1]} ]]", &[]);
+    assert_ambiguous("[[ ${a:-b[$(c)]} -eq 1 ]]", &[]);
+    assert_ambiguous("[[ \"${a:-b}\" -ge 1 ]]", &[]);
+    assert_ambiguous("[[ $(a) -eq 1 ]]", &[]);
+    assert_ambiguous("[[ -v $((1)) ]]", &[]);
+    assert!(!has_opaque("[[ ${a[1]} == b ]]"));
+    assert!(!has_opaque("[[ $a -eq ${b} ]]"));
+    assert!(!has_opaque("[[ ${a} -eq 1 ]]"));
     assert!(!has_opaque("[[ a == b[1] ]]"));
 }
 

@@ -601,30 +601,29 @@ impl Lexer<'_> {
     ) -> Res<T> {
         let start = self.pos;
         let saved_pending = std::mem::take(&mut self.pending);
-        let saved_outer = self.outer_heredocs;
+        let saved_nest = self.nest;
         // DIALECT (#1988): the shells disagree whether the body of a
         // here-document that waits on the line starts after a newline inside
         // the substitution; the parser leaves that text unread.
-        self.outer_heredocs |= self.parse.is_some() && !saved_pending.is_empty();
+        self.nest.outer_heredocs |= self.parse.is_some() && !saved_pending.is_empty();
+        // `brace_in_quotes` is set by `outside_quotes` for a `${ …; }` that
+        // began inside `"…"`; only a brace body keeps it.
+        self.nest.brace_in_quotes &= closer == Closer::Brace;
         let saved_due = std::mem::replace(&mut self.heredoc_due, false);
         let saved_expect = self.expect_delimiter.take();
         let saved_closer = self.closer.replace(closer);
         let saved_position = self.position;
         let saved_quotes = std::mem::replace(&mut self.in_double_quotes, false);
-        // Set by `outside_quotes` for a `${ …; }` that began inside `"…"`.
-        let saved_brace = self.brace_in_quotes;
-        self.brace_in_quotes = closer == Closer::Brace && saved_brace;
         let result = read(self);
-        self.brace_in_quotes = saved_brace;
         self.closer = saved_closer;
         self.position = saved_position;
         self.in_double_quotes = saved_quotes;
-        let newline_inside = self.outer_heredocs
+        let newline_inside = self.nest.outer_heredocs
             && self
                 .input
                 .get(start..self.pos)
                 .is_some_and(|text| text.contains('\n'));
-        self.outer_heredocs = saved_outer;
+        self.nest = saved_nest;
         let leftover = !self.pending.is_empty();
         self.pending = saved_pending;
         self.heredoc_due = saved_due;
