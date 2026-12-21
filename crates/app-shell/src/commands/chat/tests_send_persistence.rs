@@ -1400,10 +1400,14 @@ async fn test_send_turn_builds_the_same_prompt_as_the_shared_builder() {
     assert!(!ctx
         .system_context
         .contains("Docker Compose unter ~/services"));
-    assert!(ctx
-        .history
-        .iter()
-        .any(|m| format!("{m:?}").contains("Docker Compose unter ~/services")));
+    assert_eq!(
+        ctx.history
+            .iter()
+            .filter(|m| format!("{m:?}").contains("Docker Compose unter ~/services"))
+            .count(),
+        1,
+        "exactly one note announcement is appended"
+    );
     assert!(!ctx.system_context.contains("offers no file access (SFTP)"));
     let mut frozen_parts = expected.parts.clone();
     frozen_parts.note_sections = Vec::new();
