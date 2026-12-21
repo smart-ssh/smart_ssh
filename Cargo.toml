@@ -103,6 +103,13 @@ opt-level = 3
 [profile.dev.package.globset]
 opt-level = 3
 
+# Issue #2298: the risk-classifier property tests (hundreds of generated inputs
+# through the shell parser and classifier) took 200+ s unoptimised and exceeded
+# the CI limit. The core crate is built optimised in the dev/test profile; the
+# cost per input is linear, so this is a constant-factor fix.
+[profile.dev.package.ssh-manager-core]
+opt-level = 3
+
 # Issue #890: one lint table for all crates (each crate has `[lints] workspace = true`).
 [workspace.lints.rust]
 unsafe_code = "deny"
