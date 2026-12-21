@@ -755,6 +755,7 @@
     "confirmTimeoutHint": "Cât timp așteaptă un apel de instrument extern un răspuns înainte ca aplicația să decidă — cererea de confirmare rămâne oricum deschisă în aplicație. Se aplică la următoarea (re)pornire a serverului; un server care rulează repornește imediat când modificați această valoare.",
     "allowListLabel": "Lista serverelor permise (accesibile prin MCP)",
     "noServers": "Niciun server configurat încă.",
+    "localhostHint": "Rulează comenzi pe acest computer cu contul tău de utilizator. Fiecare comandă necesită în continuare confirmarea ta.",
     "exampleConfigHint": "Exemplu de configurare pentru Claude Code (.mcp.json / „claude mcp add --transport http”):",
     "copyConfig": "Copiază configurația",
     "copyConfigCopied": "Configurația a fost copiată.",

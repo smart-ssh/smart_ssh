@@ -751,6 +751,7 @@
     "confirmTimeoutHint": "Thời gian một lệnh gọi công cụ bên ngoài đang chờ nhận phản hồi trước khi ứng dụng quyết định — dù thế nào yêu cầu xác nhận vẫn được giữ mở trong ứng dụng. Áp dụng ở lần (khởi động lại) máy chủ tiếp theo; máy chủ đang chạy sẽ khởi động lại ngay khi bạn thay đổi giá trị này.",
     "allowListLabel": "Danh sách máy chủ được phép (truy cập được qua MCP)",
     "noServers": "Chưa thiết lập máy chủ nào.",
+    "localhostHint": "Chạy lệnh trên máy tính này bằng tài khoản người dùng của bạn. Mỗi lệnh vẫn cần bạn xác nhận.",
     "exampleConfigHint": "Cấu hình ví dụ cho Claude Code (.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "Sao chép cấu hình",
     "copyConfigCopied": "Đã sao chép cấu hình.",
