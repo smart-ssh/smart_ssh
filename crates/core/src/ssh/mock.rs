@@ -482,7 +482,7 @@ impl MockSftpSession {
     }
 
     fn not_found(path: &str) -> SshError {
-        SshError::ChannelError(format!("Datei nicht gefunden: {path}"))
+        SshError::SftpNoSuchFile(format!("Datei nicht gefunden: {path}"))
     }
 }
 

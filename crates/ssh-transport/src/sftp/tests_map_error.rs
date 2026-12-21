@@ -72,7 +72,6 @@ fn channel_gone_cases() -> Vec<RusshSftpError> {
 /// `ChannelError`, s. `test_closed_channel_on_live_session_stays_channel_error`.)
 fn other_cases() -> Vec<RusshSftpError> {
     vec![
-        status(StatusCode::NoSuchFile),
         status(StatusCode::Failure),
         status(StatusCode::BadMessage),
         status(StatusCode::OpUnsupported),
@@ -145,6 +144,21 @@ fn test_permission_denied_stays_sftp_permission_denied() {
             "session_closed={session_closed} -> {mapped:?}"
         );
     }
+}
+
+/// Issue #1953: only `NoSuchFile` is typed as "nothing there"; `Failure`
+/// (what OpenSSH answers to an I/O error) stays a plain channel error, and the
+/// code is the one of a channel error.
+#[test]
+fn test_no_such_file_maps_to_sftp_no_such_file() {
+    let mapped = map_sftp_error(PATH, status(StatusCode::NoSuchFile), false);
+    assert!(
+        matches!(&mapped, SshError::SftpNoSuchFile(msg) if msg.contains(PATH)),
+        "{mapped:?}"
+    );
+    assert_eq!(mapped.code(), "SSH_CHANNEL_ERROR");
+    let failure = map_sftp_error(PATH, status(StatusCode::Failure), false);
+    assert!(matches!(failure, SshError::ChannelError(_)), "{failure:?}");
 }
 
 fn wrapped(e: RusshSftpError) -> std::io::Error {

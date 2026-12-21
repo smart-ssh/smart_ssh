@@ -290,6 +290,23 @@ impl SqliteChatSessionStore {
         Ok(count > 0)
     }
 
+    /// Whether the chat `session_id` exists and belongs to `server_id`
+    /// (issue #1953: per-chat data is only used through a session of the
+    /// server its chat was held on).
+    pub async fn session_belongs_to_server(
+        &self,
+        session_id: Uuid,
+        server_id: &ServerId,
+    ) -> Result<bool, ChatSessionStoreError> {
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM chat_sessions WHERE id = ? AND server_id = ?")
+                .bind(session_id.to_string())
+                .bind(server_id.0.to_string())
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(count > 0)
+    }
+
     /// Spec 0034, Abschnitt 4: "endet bei `disconnect()`".
     pub async fn mark_ended(&self, session_id: Uuid) -> Result<(), ChatSessionStoreError> {
         sqlx::query("UPDATE chat_sessions SET ended_at = ? WHERE id = ?")

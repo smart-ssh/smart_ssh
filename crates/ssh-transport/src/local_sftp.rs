@@ -22,6 +22,9 @@ fn io_err(path: &str, err: std::io::Error) -> SshError {
         // "kein Fallback möglich"-Pfad aus, s. `write_via_sudo_fallback`),
         // kein separates Verhalten nötig.
         SshError::SftpPermissionDenied(format!("{path}: {err}"))
+    } else if err.kind() == std::io::ErrorKind::NotFound {
+        // Issue #1953: the same typed "nothing there" as the SFTP status.
+        SshError::SftpNoSuchFile(format!("{path}: {err}"))
     } else {
         SshError::ChannelError(format!("{path}: {err}"))
     }

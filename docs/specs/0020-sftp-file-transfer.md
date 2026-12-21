@@ -161,7 +161,7 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    (kein Backup) speichern nichts; scheitert nur das Speichern des Eintrags,
    gelingt das Schreiben trotzdem, und das Protokoll nennt keinen Pfad. Der
    lokale Pseudo-Server, MCP-Sitzungen (Spec 0104) und Sitzungen ohne
-   gespeicherten Chat speichern nichts. Ändert die Schwärzung (Spec 0034 §3)
+   gespeicherten Chat dieses Servers speichern nichts. Ändert die Schwärzung (Spec 0034 §3)
    einen der beiden Pfade, wird für dieses Schreiben nichts gespeichert; das
    Chat-Ergebnis zeigt den geschwärzten Pfad wie bisher. Die Einträge gehören
    zum Chat: Sie überstehen Trennen, Wiederverbinden, Neustart und Fortsetzen
@@ -174,7 +174,9 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    Eintrag, enthält jede Anfrage an die KI einen kurzen Abschnitt, der für
    jede Nutzernachricht neu aufgebaut wird (wie die Fähigkeiten in 4.5): die
    Backups, neueste zuerst, höchstens 50 (danach „und N ältere“), je mit
-   Backup-Pfad, Original-Pfad, Zeitpunkt und „mit Sudo angelegt“. Der Abschnitt
+   Backup-Pfad, Original-Pfad, Zeitpunkt und „mit Sudo angelegt“; ein Eintrag,
+   dessen Pfad die Schwärzung (Spec 0034 §3) der Sitzung verändern würde,
+   fehlt. Der Abschnitt
    sagt, dass es Sicherungen sind, die die App in diesem Chat vor dem
    Überschreiben angelegt hat, dass manche inzwischen entfernt sein können,
    dass Entfernen über einen vorgeschlagenen normalen Befehl geschieht (etwa
@@ -481,7 +483,10 @@ Retina-Skalierung ein Ablegen über dem Dateibrowser nicht beim Chat landet.
   entfernen. Die Oberfläche des Kerns listet sie nicht. Bekannte Grenze: Ein
   Backup, das ein von der KI ausgeführter Befehl oder jemand außerhalb der App
   entfernt hat, bleibt in der Liste, bis ein Entfernen über die
-  Erweiterungs-Schnittstelle „schon weg“ meldet.
+  Erweiterungs-Schnittstelle „schon weg“ meldet. „Schon weg“ meldet sie nur,
+  wenn der Server ausdrücklich „keine solche Datei“ antwortet; jeder andere
+  Fehler lässt den Eintrag stehen. Ein Eintrag gilt nur in Sitzungen des
+  Servers, zu dem sein Chat gehört.
 - **Große Verzeichnisse** (mehrere tausend Einträge) werden vollständig
   geladen, ohne Seitenaufteilung.
 - Die 256-KB-Grenze für die KI wird beim Lesen selbst durchgesetzt (4.1);

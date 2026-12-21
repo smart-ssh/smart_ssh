@@ -1054,14 +1054,9 @@ async fn test_connect_and_send_turn_get_the_same_prompt_and_actions() {
     assert!(ctx.system_context.contains("offers no file access (SFTP)"));
 }
 
-/// Issue #1953: with entries the prompt of a chat message gets the fenced
-/// backups section after everything else; without entries the assembled
-/// prompt is exactly what it was before (the stable base is untouched).
-#[tokio::test]
-async fn test_backups_section_is_appended_only_with_entries() {
-    let fx = fixture(InMemoryCredentialStore::new(), None).await;
-    let server = fx.server.clone();
-    let built = build_session(
+/// A built session on a transport with a shell, for the prompt tests.
+async fn plain_built_session(fx: &Fixture) -> BuiltSession {
+    build_session(
         &fx.state,
         Box::new(CapabilityTransport {
             exec: Exec::Works,
@@ -1071,9 +1066,9 @@ async fn test_backups_section_is_appended_only_with_entries() {
             never_answers: false,
         }),
         SessionBuildInput {
-            server_id: server.id,
+            server_id: fx.server.id,
             session_id: uuid::Uuid::new_v4(),
-            server: server.clone(),
+            server: fx.server.clone(),
             resume: None,
             persist_chat_session: false,
             active_config: fx.config.clone(),
@@ -1091,7 +1086,17 @@ async fn test_backups_section_is_appended_only_with_entries() {
         },
     )
     .await
-    .unwrap();
+    .unwrap()
+}
+
+/// Issue #1953: with entries the prompt of a chat message gets the fenced
+/// backups section after everything else; without entries the assembled
+/// prompt is exactly what it was before (the stable base is untouched).
+#[tokio::test]
+async fn test_backups_section_is_appended_only_with_entries() {
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let server = fx.server.clone();
+    let built = plain_built_session(&fx).await;
     let session = built.session;
     let entry = |backup: &str, via_sudo: bool| persistence_sqlite::ChatFileBackup {
         id: uuid::Uuid::new_v4(),
@@ -1137,6 +1142,77 @@ async fn test_backups_section_is_appended_only_with_entries() {
     let newest = added.find("backup-2").expect("newest entry listed");
     assert!(newest < added.find("backup-1").expect("older entry listed"));
     assert!(added.contains("created with sudo"));
+}
+
+/// A redactor that masks one marker word, to plant a "secret" in a path.
+struct MaskWord(&'static str);
+
+impl ssh_manager_core::ai::OutputRedactor for MaskWord {
+    fn redact(&self, output: &CommandOutput) -> CommandOutput {
+        output.clone()
+    }
+    fn redact_text(&self, text: &str) -> String {
+        text.replace(self.0, "[REDACTED]")
+    }
+}
+
+fn backup_entry(original: &str, backup: &str) -> persistence_sqlite::ChatFileBackup {
+    persistence_sqlite::ChatFileBackup {
+        id: uuid::Uuid::new_v4(),
+        chat_session_id: uuid::Uuid::new_v4(),
+        original_path: original.to_string(),
+        backup_path: backup.to_string(),
+        created_at: chrono::Utc::now(),
+        via_sudo: false,
+    }
+}
+
+/// Issue #1953: the backups section holds paths the AI chose and the server
+/// derived, so a non-empty section is untrusted content (Spec 0039, section
+/// 5) and an entry the redactor would change is not listed.
+#[tokio::test]
+async fn test_backups_section_is_untrusted_and_leaves_out_redacted_paths() {
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let built = plain_built_session(&fx).await;
+    let session = &built.session;
+    let server = &fx.server;
+    let masking = MaskWord("hunter2");
+    let build = |file_backups: Vec<persistence_sqlite::ChatFileBackup>| {
+        let (fx, masking) = (&fx, &masking);
+        async move {
+            build_session_prompt_context(SessionPromptInput {
+                language: PromptLanguage::En,
+                server_name: &server.name,
+                server_id: &server.id,
+                tags: &server.tags,
+                local_notes: "",
+                capabilities: session.capabilities(),
+                extension: None,
+                extension_scope: None,
+                redactor: masking,
+                profile_store: fx.state.profile_store.as_ref(),
+                policy_store: &fx.state.policy_store,
+                file_backups: &file_backups,
+            })
+            .await
+        }
+    };
+
+    assert!(!build(Vec::new()).await.notes_present);
+
+    let kept = backup_entry("/etc/app.conf", "/etc/app.conf.smartssh-backup-1");
+    let secret_original = backup_entry("/srv/hunter2/app.conf", "/srv/x.smartssh-backup-2");
+    let secret_backup = backup_entry("/srv/y.conf", "/srv/hunter2.smartssh-backup-3");
+    let with = build(vec![secret_original, secret_backup, kept]).await;
+    assert!(with.notes_present, "the section escalates");
+    let prompt = with.parts.assemble();
+    assert!(prompt.contains("app.conf.smartssh-backup-1"));
+    assert!(!prompt.contains("hunter2") && !prompt.contains("smartssh-backup-2"));
+
+    // Only entries the redactor changes: no section, nothing to escalate.
+    let only_secret = build(vec![backup_entry("/hunter2", "/hunter2.bak")]).await;
+    assert!(!only_secret.notes_present);
+    assert!(!only_secret.parts.assemble().contains("hunter2"));
 }
 
 /// Issue #1953: the extension list returns the entries of a chat newest

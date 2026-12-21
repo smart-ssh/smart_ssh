@@ -1195,7 +1195,14 @@ async fn test_send_turn_puts_the_chats_file_backups_into_the_request() {
         )
         .await
         .unwrap();
+        let ingested = || {
+            session
+                .safety
+                .untrusted_content_ingested
+                .load(std::sync::atomic::Ordering::SeqCst)
+        };
         if message == "one" {
+            assert!(!ingested(), "no entries, nothing untrusted yet");
             before_entry = contexts.lock().unwrap().len();
             chat_store
                 .add_file_backup(
@@ -1217,6 +1224,14 @@ async fn test_send_turn_puts_the_chats_file_backups_into_the_request() {
     let last = &sent[sent.len() - 1].system_context;
     assert!(last.contains("<file_backups"), "{last}");
     assert!(last.contains("/etc/app.conf.smartssh-backup-20260101-000000"));
+    // Spec 0039, section 5: the section holds AI- and server-derived paths.
+    assert!(
+        session
+            .safety
+            .untrusted_content_ingested
+            .load(std::sync::atomic::Ordering::SeqCst),
+        "the backups section escalates"
+    );
 }
 
 /// Issue #1846: a transient SFTP failure at connect (`sftp` cleared, the

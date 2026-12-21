@@ -38,6 +38,7 @@ struct Setup {
     sessions: SessionManager,
     registry: ElevatedSftpRegistry,
     session_id: SessionId,
+    profiles: persistence_sqlite::SqliteProfileStore,
     store: persistence_sqlite::SqliteChatSessionStore,
     server_id: ssh_manager_core::shared::ServerId,
     chat_id: Uuid,
@@ -46,15 +47,10 @@ struct Setup {
     _tmp: tempfile::TempDir,
 }
 
-/// A session with a saved chat that remembers one backup at [`BACKUP`], whose
-/// normal SFTP channel is `normal`.
-async fn setup(normal: &MockSftpSession) -> Setup {
-    let tmp = tempfile::tempdir().unwrap();
-    let profile_store =
-        persistence_sqlite::SqliteProfileStore::connect_plaintext(&tmp.path().join("t.sqlite3"))
-            .await
-            .unwrap();
-    let server_id = ssh_manager_core::shared::ServerId::new();
+async fn create_server(
+    profile_store: &persistence_sqlite::SqliteProfileStore,
+    server_id: ssh_manager_core::shared::ServerId,
+) {
     let now = chrono::Utc::now();
     profile_store
         .create_server(&ssh_manager_core::profiles::Server {
@@ -79,6 +75,18 @@ async fn setup(normal: &MockSftpSession) -> Setup {
         })
         .await
         .unwrap();
+}
+
+/// A session with a saved chat that remembers one backup at [`BACKUP`], whose
+/// normal SFTP channel is `normal`.
+async fn setup(normal: &MockSftpSession) -> Setup {
+    let tmp = tempfile::tempdir().unwrap();
+    let profile_store =
+        persistence_sqlite::SqliteProfileStore::connect_plaintext(&tmp.path().join("t.sqlite3"))
+            .await
+            .unwrap();
+    let server_id = ssh_manager_core::shared::ServerId::new();
+    create_server(&profile_store, server_id).await;
     let store = profile_store.chat_session_store();
     let chat_id = store.create_session(&server_id, None).await.unwrap();
     let entry_id = store
@@ -88,7 +96,10 @@ async fn setup(normal: &MockSftpSession) -> Setup {
         .unwrap()
         .id;
 
-    let mut session = app_logic::test_support::session_with_transport(Box::new(NoTransport));
+    let mut session = app_logic::test_support::session_with_transport_and_server_id(
+        Box::new(NoTransport),
+        server_id,
+    );
     session.set_chat_session_store_for_tests(Some(store.clone()));
     session.set_chat_session_id_for_tests(tokio::sync::Mutex::new(Some(chat_id)));
     session.set_sftp_for_tests(Box::new(normal.clone())).await;
@@ -99,6 +110,7 @@ async fn setup(normal: &MockSftpSession) -> Setup {
         sessions,
         registry: ElevatedSftpRegistry::default(),
         session_id,
+        profiles: profile_store,
         store,
         server_id,
         chat_id,
@@ -174,13 +186,13 @@ async fn test_missing_file_is_already_gone_and_entry_dropped() {
     assert_eq!(s.entries().await, 0);
 }
 
-/// A failed `lstat` on an unreadable parent is no proof that the file is gone.
+/// Only the typed "no such file" means gone: any other failed `lstat` (what
+/// OpenSSH answers to an I/O error is a plain failure) keeps the entry, even
+/// when the parent folder does not list the name.
 #[tokio::test]
-async fn test_failed_lstat_while_the_parent_still_lists_the_name_is_an_error() {
+async fn test_failed_lstat_that_is_not_no_such_file_keeps_the_entry() {
     let sftp = MockSftpSession::new()
         .with_lstat_rule(|path| Some(Err(SshError::ChannelError(format!("broken: {path}")))));
-    // The parent still lists the name, so the failed `lstat` proves nothing.
-    let sftp = sftp.with_file(BACKUP, b"alt".to_vec());
     let s = setup(&sftp).await;
 
     let err = s.remove(s.entry_id, false).await.unwrap_err();
@@ -188,6 +200,58 @@ async fn test_failed_lstat_while_the_parent_still_lists_the_name_is_an_error() {
     assert!(err.message.contains("broken"), "{err:?}");
     assert!(removes(&sftp).is_empty());
     assert_eq!(s.entries().await, 1);
+}
+
+/// A missing parent folder is "no such file" as well: the backup is gone.
+#[tokio::test]
+async fn test_missing_parent_folder_is_already_gone() {
+    let sftp = MockSftpSession::new()
+        .with_lstat_rule(|path| Some(Err(SshError::SftpNoSuchFile(format!("{path}: no parent")))));
+    let s = setup(&sftp).await;
+
+    let outcome = s.remove(s.entry_id, false).await.unwrap();
+
+    assert_eq!(outcome, RemoveBackupOutcome::AlreadyGone);
+    assert_eq!(s.entries().await, 0);
+}
+
+/// The file vanishes between the `lstat` and the `REMOVE`.
+#[tokio::test]
+async fn test_file_gone_before_the_remove_is_already_gone() {
+    let sftp = MockSftpSession::new()
+        .with_lstat_rule(|p| (p == BACKUP).then(|| Ok(lstat_entry(p, false, false))));
+    let s = setup(&sftp).await;
+
+    let outcome = s.remove(s.entry_id, false).await.unwrap();
+
+    assert_eq!(outcome, RemoveBackupOutcome::AlreadyGone);
+    assert_eq!(s.entries().await, 0);
+}
+
+/// A session whose current chat belongs to another server cannot act on that
+/// chat's entries.
+#[tokio::test]
+async fn test_entry_of_a_chat_of_another_server_fails_without_touching_the_server() {
+    let sftp = MockSftpSession::new().with_file("/x/foreign-backup", b"alt".to_vec());
+    let s = setup(&sftp).await;
+    let other_server = ssh_manager_core::shared::ServerId::new();
+    create_server(&s.profiles, other_server).await;
+    let foreign_chat = s.store.create_session(&other_server, None).await.unwrap();
+    let foreign = s
+        .store
+        .add_file_backup(foreign_chat, ORIGINAL, "/x/foreign-backup", false)
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let session = app_logic::session::require_session(&s.sessions, s.session_id).unwrap();
+    *session.persistence.chat_session_id.lock().await = Some(foreign_chat);
+
+    let err = s.remove(foreign, false).await.unwrap_err();
+
+    assert_eq!(err.code, Some(CHAT_BACKUP_NOT_FOUND));
+    assert!(sftp.calls().is_empty(), "{:?}", sftp.calls());
+    assert_eq!(s.store.count_file_backups(foreign_chat).await.unwrap(), 1);
 }
 
 #[tokio::test]

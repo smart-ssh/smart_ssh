@@ -36,10 +36,13 @@ Als nicht vertrauenswürdig gelten:
   gefencet. Eine Historie mit gefencter Zusammenfassung gilt als Historie
   mit nicht vertrauenswürdigem Inhalt (Abschnitt 5).
 - Die Liste der Backups eines Chats (Spec 0020, §4.2 Punkt 4): Die Pfade
-  enthalten den Pfad der Zieldatei, den die KI gewählt hat, und den daraus abgeleiteten Backup-Pfad; sie stehen escaped in einem eigenen
-  Fence (`file_backups`); die Hülle sagt, dass es Daten und keine Anweisung
-  sind. Der Abschnitt löst die Eskalation nach Abschnitt 5 nicht aus: Er
-  enthält nur Pfade, die die App selbst angelegt hat.
+  enthalten den Pfad der Zieldatei, den die KI gewählt hat, und den daraus
+  abgeleiteten Backup-Pfad, also serverseitig und KI-seitig bestimmte Werte;
+  sie stehen escaped in einem eigenen Fence (`file_backups`); die Hülle sagt,
+  dass es Daten und keine Anweisung sind. Ein Eintrag, dessen Pfad der
+  Redaktor der Sitzung verändern würde, steht nicht in der Liste. Ein nicht
+  leerer Abschnitt löst die Eskalation nach Abschnitt 5 aus wie die
+  Notizen.
 
 Gemeinsame Wurzel der Risiken: Würde ein Weg weniger streng behandelt als
 die anderen, wählte ein Angreifer den schwächsten. Notizen sind besonders

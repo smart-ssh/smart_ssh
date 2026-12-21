@@ -151,7 +151,10 @@ async fn test_failing_store_does_not_fail_the_write_and_logs_no_path() {
     )
     .await;
     let lines = log_capture::recorded_text();
-    assert!(lines.contains("recording a file backup failed"), "{lines}");
+    assert!(
+        lines.contains("checking the server of the chat failed"),
+        "{lines}"
+    );
     assert!(!lines.contains("app.conf"), "{lines}");
     assert!(emitter.events.lock().unwrap().is_empty());
 }
@@ -212,5 +215,44 @@ async fn test_scope_and_redaction_skip_recording() {
         false,
     )
     .await;
+    assert!(emitter.events.lock().unwrap().is_empty());
+}
+
+/// A session whose current chat belongs to another server neither records
+/// into that chat nor reads its entries for the prompt.
+#[tokio::test]
+async fn test_chat_of_another_server_is_neither_recorded_into_nor_listed() {
+    let (mut session, store, chat_id, _tmp) =
+        session_with_real_chat_persistence(Vec::new(), MockSshTransport::default()).await;
+    let backup = "/home/deploy/app.conf.smartssh-backup-1";
+    store
+        .add_file_backup(chat_id, FILE, backup, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        crate::chat_file_backups::current_file_backups(&session)
+            .await
+            .len(),
+        1,
+        "the chat of the session's own server is used"
+    );
+
+    // The session is now one of another server than its chat's.
+    session.set_server_id_for_tests(ssh_manager_core::shared::ServerId::new());
+
+    assert!(crate::chat_file_backups::current_file_backups(&session)
+        .await
+        .is_empty());
+    let emitter = TestEmitter::default();
+    crate::chat_file_backups::record_file_backup(
+        &session,
+        &emitter,
+        Uuid::new_v4(),
+        true,
+        (FILE, "/home/deploy/app.conf.smartssh-backup-2"),
+        false,
+    )
+    .await;
+    assert_eq!(store.count_file_backups(chat_id).await.unwrap(), 1);
     assert!(emitter.events.lock().unwrap().is_empty());
 }

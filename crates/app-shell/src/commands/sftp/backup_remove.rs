@@ -28,10 +28,9 @@ pub(crate) async fn remove_file_backup_in(
     elevated: bool,
 ) -> CommandResult<RemoveBackupOutcome> {
     let session = app_logic::session::require_session(sessions, session_id)?;
-    let (Some(store), Some(chat_id)) = (
-        session.persistence.chat_session_store.clone(),
-        *session.persistence.chat_session_id.lock().await,
-    ) else {
+    let Some((store, chat_id)) =
+        app_logic::chat_file_backups::current_chat_of_server(&session).await
+    else {
         return Err(not_found());
     };
     let Some(entry) = store.get_file_backup(chat_id, entry_id).await? else {
@@ -105,13 +104,10 @@ async fn remove_checked(
     let entry = match sftp.lstat(path).await {
         Ok(entry) => entry,
         Err(SshError::SftpPermissionDenied(_)) => return Ok(RemoveBackupOutcome::PermissionDenied),
-        Err(err) => {
-            return if absent_from_parent(sftp, path).await {
-                Ok(RemoveBackupOutcome::AlreadyGone)
-            } else {
-                Err(err.into())
-            };
-        }
+        // Only the server's typed "no such file" proves it is gone; any other
+        // failure (an I/O error, a lost channel) keeps the entry.
+        Err(SshError::SftpNoSuchFile(_)) => return Ok(RemoveBackupOutcome::AlreadyGone),
+        Err(err) => return Err(err.into()),
     };
     if entry.is_dir || entry.is_symlink || entry.is_regular_file != Some(true) {
         return Ok(RemoveBackupOutcome::NotARegularFile);
@@ -119,21 +115,9 @@ async fn remove_checked(
     match sftp.remove(path).await {
         Ok(()) => Ok(RemoveBackupOutcome::Removed),
         Err(SshError::SftpPermissionDenied(_)) => Ok(RemoveBackupOutcome::PermissionDenied),
+        // Gone between the `lstat` and the `REMOVE`.
+        Err(SshError::SftpNoSuchFile(_)) => Ok(RemoveBackupOutcome::AlreadyGone),
         Err(err) => Err(err.into()),
-    }
-}
-
-/// The transport has no typed "not found" (SFTP `NoSuchFile` arrives as a
-/// channel error), so a failed `lstat` counts as "gone" only when the parent
-/// folder lists fine and does not hold the name.
-async fn absent_from_parent(sftp: &mut dyn SftpSession, path: &str) -> bool {
-    let Some((parent, name)) = path.rsplit_once('/') else {
-        return false;
-    };
-    let parent = if parent.is_empty() { "/" } else { parent };
-    match sftp.list_dir(parent).await {
-        Ok(entries) => !name.is_empty() && !entries.iter().any(|e| e.name == name),
-        Err(_) => false,
     }
 }
 
