@@ -193,7 +193,7 @@ pub fn server_side_command(
         // again, and the exit status stays the operation's.
         let (prompt, done) = (new_sudo_prompt_marker(), new_sudo_done_marker());
         let script = format!(
-            "sudo -S -p {} -v && printf '%s\\n' {} && sudo -n {run}; s=$?; sudo -k; exit $s",
+            "set +eu; sudo -S -p {} -v && printf '%s\\n' {} && sudo -n {run}; s=$?; sudo -k; exit \"$s\"",
             shell_single_quote(&prompt),
             shell_single_quote(&done),
         );
@@ -406,7 +406,8 @@ mod tests {
                 .contains(&format!("sudo -S -p '\\''{prompt}'\\'' -v && printf ")),
             "{chown:?}"
         );
-        assert!(chown.command.contains("sudo -k; exit $s"), "{chown:?}");
+        assert!(chown.command.contains("sudo -k; exit \"$s\""), "{chown:?}");
+        assert!(chown.command.contains("'set +eu; sudo -S -p "), "{chown:?}");
         assert!(!chown.command.contains("-S -k"), "{chown:?}");
         // The shell under sudo prints its own marker first, before any probe,
         // so a failure without it is sudo's refusal (nothing ran).
