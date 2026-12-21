@@ -936,6 +936,7 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
 
     /// The fixed `PATH` is the very first statement of the inner script, before
     /// the start marker's `printf`.
+    #[cfg(unix)]
     #[test]
     fn the_fixed_path_is_the_first_statement_of_the_inner_script() {
         for op in ops() {
@@ -962,7 +963,9 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
     #[test]
     fn a_tool_first_in_the_callers_path_is_not_used() {
         let tree = tempfile::tempdir().unwrap();
-        let missing = tree.path().join("missing");
+        // Canonical, so a symlinked temp dir (macOS `/var` -> `/private/var`)
+        // does not end in the "path changed" exit before the root check.
+        let missing = tree.path().canonicalize().unwrap().join("missing");
         let server = FakeServer::new("tool (GNU coreutils) 9.4", "Linux");
         let seen = server.dir.path().join("called");
         for name in ["rm", "chown", "chmod", "uname", "id"] {

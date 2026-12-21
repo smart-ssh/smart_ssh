@@ -636,3 +636,72 @@ async fn test_extension_tool_call_is_logged_without_content_and_collision_warns(
     assert!(!lines.iter().any(|l| l.contains("ARG-CONTENT-1632")));
     client.cancel().await.ok();
 }
+
+/// Issue #1722: a 1 MiB `clientInfo.name` reaches the log only in its
+/// normalised form (at most 64 characters).
+#[tokio::test(flavor = "multi_thread")]
+async fn test_oversized_client_name_is_logged_in_its_normalised_form() {
+    let _guard = crate::test_support::start_recording();
+
+    let backend = MockBackend::new(ActionOutcome::Approved {
+        summary: "ok".into(),
+    });
+    let (server, _) = server(backend, Duration::from_secs(5));
+    let id = some_id();
+    let long_name = format!("cap1722{}", "x".repeat(1 << 20));
+
+    server
+        .run_confirmable(
+            "propose_command",
+            &id,
+            AiAction::SuggestCommand {
+                command: "ls".into(),
+            },
+            Some(long_name),
+        )
+        .await
+        .unwrap();
+
+    let lines = crate::test_support::recorded_lines_at_info_or_above();
+    let line = lines
+        .iter()
+        .find(|l| l.contains("mcp tool call received") && l.contains(&id))
+        .expect("the call line is logged");
+    assert!(line.contains("cap1722"), "the prefix stays: {line}");
+    assert!(
+        line.len() < 1024,
+        "the log line must not carry the 1 MiB name: {} bytes",
+        line.len()
+    );
+    assert!(!line.contains(&"x".repeat(65)), "at most 64 characters");
+}
+
+/// Issue #1722: `get_server_notes` rejects a 1 MiB id as invalid and does
+/// not log its text.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_get_server_notes_with_an_oversized_id_logs_no_id_text() {
+    let _guard = crate::test_support::start_recording();
+
+    let backend = MockBackend::new(ActionOutcome::Approved {
+        summary: "ok".into(),
+    });
+    let (server, _) = server(backend, Duration::from_secs(5));
+    let bad_id = format!("bad1722{}", "y".repeat(1 << 20));
+
+    let err = server
+        .get_server_notes(Parameters(GetServerNotesArgs { server_id: bad_id }))
+        .await
+        .unwrap_err();
+    assert!(err.message.contains("UUID"));
+
+    let lines = crate::test_support::recorded_lines_at_info_or_above();
+    assert!(
+        !lines
+            .iter()
+            .any(|l| l.contains("bad1722") || l.contains("yyyyyyyy")),
+        "the invalid id text must not be logged"
+    );
+    assert!(lines
+        .iter()
+        .any(|l| l.contains("get_server_notes") && l.contains("\"server_id\":\"invalid\"")));
+}

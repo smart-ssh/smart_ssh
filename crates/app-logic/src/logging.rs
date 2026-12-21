@@ -182,7 +182,15 @@ pub fn read_last_log_lines(dir: &Path, max_lines: usize) -> Vec<String> {
 /// `<crate>=debug` —, wäre genau der Zustand wieder da, den diese Spec
 /// beseitigt: Kommandotexte, Chatverlauf und Prompts in der Logdatei, ohne
 /// dass jemand `RUST_LOG` gesetzt hätte.
-const DEFAULT_FILTER_DIRECTIVES: &str = "info";
+///
+/// `rmcp=off` (issue #1722): the MCP protocol library logs client-supplied
+/// strings (client name, request ids, method names, protocol versions, Host
+/// headers) unbounded, at `info` as well as at `warn` (JSON-RPC error
+/// responses, version mismatch, rejected Host headers) and `error`. Holding
+/// it to `warn` is not enough, so the library is silenced in the default
+/// log; the app's own capped MCP log lines are unaffected. `RUST_LOG` can
+/// still enable it for debugging. This only lowers verbosity.
+const DEFAULT_FILTER_DIRECTIVES: &str = "info,rmcp=off";
 
 /// Der Filter, der ohne `RUST_LOG` greift — als eigene Funktion, damit T10
 /// ihn prüfen kann, ohne [`init_logging`] aufzurufen (das setzt den
@@ -248,7 +256,7 @@ impl LogFlushOnDemand {
 ///
 /// Log-Level per `RUST_LOG`-Umgebungsvariable konfigurierbar
 /// (`tracing_subscriber::EnvFilter`); ohne `RUST_LOG` gilt
-/// [`default_filter`] (`info`, Spec 0094 A3): Inhalte wie Kommandotexte
+/// [`default_filter`] (`info`, `rmcp` aus, Spec 0094 A3): Inhalte wie Kommandotexte
 /// stehen erst auf `debug` und gelangen so nicht ungefragt in die Datei.
 pub fn init_logging() -> WorkerGuard {
     let dir = default_log_dir();

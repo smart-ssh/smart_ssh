@@ -142,6 +142,37 @@ async fn test_task_without_ttl_is_kept() {
     assert!(set.task_status(&ctx, &task.task_id).await.is_some());
 }
 
+/// Answers every call with the same extension-chosen task id.
+struct SameIdExt;
+
+#[async_trait]
+impl McpExtension for SameIdExt {
+    async fn answer_as_task(
+        &self,
+        _ctx: McpCallContext,
+        _pending: PendingCommand,
+    ) -> Option<TaskAnswer> {
+        let task = Task::new("same", rmcp::model::TaskStatus::Working, "x", "x");
+        Some(TaskAnswer::new(task))
+    }
+}
+
+/// Issue #1722: the duplicate check compares the extension's own id, not the
+/// core-issued map key (always unique). A second answer with an id that is
+/// still in use is ignored; the client only ever sees core-issued ids.
+#[tokio::test]
+async fn test_duplicate_extension_task_id_is_ignored() {
+    let set = ExtensionSet::new(vec![Arc::new(SameIdExt)]);
+    let ctx = McpCallContext::new(McpSessionKey::new(None, Some("c")), Some("c".into()))
+        .with_tasks_announced(true);
+    let (_tx, rx) = watch::channel(None);
+    let pending = PendingCommand::new(rx);
+    let first = set.answer_as_task(&ctx, &pending).await.unwrap();
+    assert_ne!(first.task_id, "same");
+    assert!(set.answer_as_task(&ctx, &pending).await.is_none());
+    assert_eq!(set.task_count(), 1);
+}
+
 /// Issue #1660: registering a new task drops the expired entries.
 #[tokio::test(start_paused = true)]
 async fn test_registering_a_task_drops_expired_entries() {
