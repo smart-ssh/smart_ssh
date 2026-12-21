@@ -413,6 +413,23 @@ async fn send_turn_impl<R: tauri::Runtime>(
                 .store(true, std::sync::atomic::Ordering::SeqCst);
         }
 
+        // Issue #2047 (Spec 0064, Part 8): the notes in the system text stay
+        // the snapshot of the session start (or of the last compaction), so
+        // the cached history behind them stays valid. A note that changed
+        // since is announced as one history entry before this message.
+        let mut updated_system_context_parts = updated_system_context_parts;
+        app_logic::orchestration::announce_note_changes(
+            session,
+            &updated_system_context_parts.note_sections,
+        )
+        .await;
+        updated_system_context_parts.note_sections = session
+            .ai
+            .system_context_parts
+            .lock()
+            .await
+            .note_sections
+            .clone();
         let updated_system_context = updated_system_context_parts.assemble();
         {
             let mut ctx = session.ai.context.lock().await;

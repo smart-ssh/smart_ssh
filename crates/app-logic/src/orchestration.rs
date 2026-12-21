@@ -143,7 +143,9 @@ pub use notes::{
     suggest_note_update_on_disconnect, NoteShrinkTarget, ProfileStoreNoteShrinkTarget,
 };
 // `app-shell::commands::{chat, notes}` brauchen beide direkt.
-pub use notes::{propose_note_from_chat_content, LARGE_NOTE_DIALOG_THRESHOLD_CHARS};
+pub use notes::{
+    announce_note_changes, propose_note_from_chat_content, LARGE_NOTE_DIALOG_THRESHOLD_CHARS,
+};
 
 // `app-shell::commands::elevation` ruft dies direkt auf.
 pub use remote_files::ensure_sftp_open;

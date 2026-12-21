@@ -146,6 +146,7 @@ fn session_with_ai_transport_and_server_id(
             model_context_window_tokens: usize::MAX / 1_000,
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
+            announced_notes: Default::default(),
             request_paced_at: AsyncMutex::new(None),
         },
         safety: crate::session::SafetyState {

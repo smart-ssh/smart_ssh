@@ -959,6 +959,37 @@ pub(crate) async fn compact_for_send(
     context
 }
 
+/// Issue #2047: replaces the frozen note snapshot of the system text by the
+/// notes the model has been told about (`announced_notes`), in the session and
+/// in `context`. Returns the parts to compact with. Without a difference
+/// nothing changes.
+async fn refresh_note_snapshot(
+    session: &Session,
+    context: &mut SessionContext,
+    parts: &SystemContextParts,
+) -> SystemContextParts {
+    let announced = session.ai.announced_notes.lock().await.clone();
+    if announced == parts.note_sections {
+        return parts.clone();
+    }
+    let mut refreshed = parts.clone();
+    refreshed.note_sections = announced;
+    let assembled = refreshed.assemble();
+    session.ai.system_context_parts.lock().await.note_sections = refreshed.note_sections.clone();
+    session.ai.context.lock().await.system_context = assembled.clone();
+    context.system_context = assembled;
+    refreshed
+}
+
+#[cfg(test)]
+pub(crate) async fn refresh_note_snapshot_for_tests(
+    session: &Session,
+    context: &mut SessionContext,
+    parts: &SystemContextParts,
+) -> SystemContextParts {
+    refresh_note_snapshot(session, context, parts).await
+}
+
 async fn compact_for_send_inner(
     session: &Session,
     session_id: SessionId,
@@ -992,6 +1023,11 @@ async fn compact_for_send_inner(
         model_context_window_tokens,
         "estimated request size exceeds the compaction trigger — compacting context for this send"
     );
+    // Issue #2047 (Spec 0064, Part 8): this send rewrites the history anyway,
+    // so the system text takes over the current notes here and the snapshot
+    // is replaced for the following requests too.
+    let refreshed_parts = refresh_note_snapshot(session, &mut context, system_context_parts).await;
+    let system_context_parts = &refreshed_parts;
 
     compact_rounds_with_summary(
         session,

@@ -1,5 +1,5 @@
-//! Issue #1018: model-facing result of an approved AI note update and the
-//! prompt refresh for the automatic follow-up round.
+//! Issue #1018: model-facing result of an approved AI note update, and
+//! (issue #2047) the history entry for other note changes.
 
 use ssh_manager_core::profiles::NoteTarget;
 
@@ -52,42 +52,94 @@ pub(super) fn note_update_result_text(
     )
 }
 
-/// Issue #1018: the automatic follow-up round after the decision reuses the
-/// system prompt of the last user message, so the stored note text is
-/// reloaded here and the prompt reassembled with it.
-async fn refresh_session_note_context(session: &Session, profile_store: &dyn ProfileStore) {
+/// Issue #2047: after an approved update the model already has the full new
+/// text in `<note_update_result>`, so the system prompt stays as it is (a
+/// change there would invalidate the cached history, Spec 0064 Part 8). Only
+/// the record of what the model knows moves on, so the next user message does
+/// not announce the same change a second time.
+async fn record_announced_notes(session: &Session, profile_store: &dyn ProfileStore) {
     let server = match profile_store.get_server(&session.server_id).await {
         Ok(server) => server,
         Err(err) => {
-            tracing::warn!(error = %err, "note refresh: get_server failed, prompt keeps the old note");
+            tracing::warn!(error = %err, "note refresh: get_server failed, the change is announced with the next message");
             return;
         }
     };
-    let sections =
-        match ssh_manager_core::profiles::effective_notes_sections(&server, profile_store).await {
-            Ok(sections) => sections,
-            Err(err) => {
-                tracing::warn!(error = %err, "note refresh failed, prompt keeps the old note");
-                return;
-            }
-        };
-    let assembled = {
-        let mut parts = session.ai.system_context_parts.lock().await;
-        parts.note_sections = sections;
-        if parts.has_notes() {
-            session
-                .safety
-                .untrusted_content_ingested
-                .store(true, std::sync::atomic::Ordering::SeqCst);
+    let sections = match ssh_manager_core::profiles::effective_notes_sections(
+        &server,
+        profile_store,
+    )
+    .await
+    {
+        Ok(sections) => sections,
+        Err(err) => {
+            tracing::warn!(error = %err, "note refresh failed, the change is announced with the next message");
+            return;
         }
-        parts.assemble()
     };
-    session.ai.context.lock().await.system_context = assembled;
+    if !sections.is_empty() {
+        session
+            .safety
+            .untrusted_content_ingested
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    *session.ai.announced_notes.lock().await = sections;
+}
+
+/// Issue #2047 (Spec 0064, Part 8): text of the history entry that tells the
+/// model the effective notes changed during the session. `fenced` is the
+/// redacted and fenced note text (Spec 0039, ADR 0034).
+pub(super) fn note_change_text(fenced: &str, language: PromptLanguage) -> String {
+    let (intro, empty) = match language {
+        PromptLanguage::De => (
+            "Die Notizen zu diesem Server haben sich während der Sitzung geändert und \
+             ersetzen die Notizen im System-Prompt. Aktuell:",
+            "(keine Notizen mehr)",
+        ),
+        _ => (
+            "The notes for this server changed during the session and replace the notes \
+             in the system prompt. They now read:",
+            "(no notes any more)",
+        ),
+    };
+    let body = if fenced.is_empty() { empty } else { fenced };
+    format!("<note_change>\n{intro}\n{body}\n</note_change>")
+}
+
+/// Issue #2047: compares the current effective notes with what the model has
+/// been told and, if they differ, appends one history entry with the new
+/// text (redacted first, then fenced, like the system prompt notes). Returns
+/// whether an entry was appended. The system text is not touched.
+pub async fn announce_note_changes(session: &Session, current: &[(String, String)]) -> bool {
+    let mut announced = session.ai.announced_notes.lock().await;
+    if announced.as_slice() == current {
+        return false;
+    }
+    let language = session.ai.system_context_parts.lock().await.language;
+    let fenced =
+        crate::server_redaction::redact_and_fence_note_sections(current, &session.redactor);
+    if !current.is_empty() {
+        session
+            .safety
+            .untrusted_content_ingested
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    push_history_scoped(
+        session,
+        ChatMessage {
+            role: Role::ActionResult,
+            content: MessageContent::Text(note_change_text(&fenced, language)),
+        },
+        true,
+    )
+    .await;
+    *announced = current.to_vec();
+    true
 }
 
 /// Pushes the tagged result as an `ActionResult` history entry (kind and
 /// display name instead of a bare UUID, stored redacted text) and then
-/// refreshes the session prompt (Issue #1018).
+/// records the new note as known to the model (Issue #1018, #2047).
 pub(super) async fn record_note_update_for_model(
     session: &Session,
     target: NoteTarget,
@@ -107,5 +159,5 @@ pub(super) async fn record_note_update_for_model(
         persist,
     )
     .await;
-    refresh_session_note_context(session, profile_store).await;
+    record_announced_notes(session, profile_store).await;
 }

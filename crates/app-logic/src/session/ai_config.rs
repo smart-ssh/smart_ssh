@@ -37,9 +37,17 @@ pub struct AiConfig {
     /// Gebaut beim Verbinden (`connect::session_builder`) und mit
     /// `context.system_context` zusammen neu zusammengesetzt: bei jeder
     /// Nachricht (`app_shell::commands::chat`, dort wird auch
-    /// `untrusted_content_ingested` gesetzt) und wenn sich die Notizen ändern
-    /// (`orchestration::notes::note_result`).
+    /// `untrusted_content_ingested` gesetzt). Issue #2047: Die Notiz-Abschnitte
+    /// darin bleiben der Snapshot vom Sitzungsbeginn bzw. der letzten
+    /// Kompaktierung; Änderungen laufen über `announced_notes` und den Verlauf.
     pub system_context_parts: AsyncMutex<crate::compaction::SystemContextParts>,
+    /// Issue #2047 (Spec 0064, Part 8): the note sections the model has been
+    /// told about — those in the system text plus every change announced in
+    /// the history since. `system_context_parts.note_sections` is the snapshot
+    /// inside the system text and stays frozen during a session so the cached
+    /// history behind it stays valid; this field is what the current notes
+    /// are compared with at send time. Compaction and connect set both equal.
+    pub announced_notes: AsyncMutex<Vec<(String, String)>>,
     /// Spec 0057, §3.1: geschätztes Kontextfenster (Token) des bei
     /// `connect()` aktiven KI-Providers/-Modells — einmalig aufgelöst über
     /// `crate::compaction::model_context_window_tokens`, analog zu

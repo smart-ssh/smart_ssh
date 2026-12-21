@@ -19,8 +19,9 @@ Selten Veränderliches steht vorn, häufig Veränderliches hinten:
 
 1. System-Prompt (ändert sich praktisch nie),
 2. Werkzeug-Definitionen (stabil, solange der Satz konstant bleibt),
-3. Server-Notiz bzw. Server-Kontext (ändert sich selten, ist aber groß —
-   der Hauptgewinn),
+3. Server-Notiz bzw. Server-Kontext (groß — der Hauptgewinn; sie ändert sich
+   im System-Prompt innerhalb einer Sitzung nicht, Änderungen laufen über den
+   Verlauf, siehe Teil 8),
 4. Gesprächsverlauf (wächst),
 5. neue Nachricht bzw. neues Kommando-Ergebnis.
 
@@ -91,6 +92,29 @@ neuen Teil als normale Input-Tokens zählt. Regeln:
 
 Entscheidung und Messung: ADR 0158.
 
+## Teil 8: Notiz-Änderungen während der Sitzung
+
+Eine Notiz kann sich im Chat oft ändern (bestätigte Notiz-Vorschläge der KI,
+Bearbeitung in der Oberfläche, Gruppennotiz, Erweiterung). Ändert sich der
+System-Text, ist der gesamte gecachte Verlauf dahinter ungültig. Deshalb:
+
+- Der Notiz-Text im System-Prompt bleibt innerhalb einer Sitzung der Stand der
+  ersten Anfrage (Snapshot). Ein Neuaufbau, der denselben Text ergibt, zählt
+  nicht als Änderung; unveränderter System-Text ist byte-identisch.
+- Nach einem bestätigten Notiz-Vorschlag kennt die KI den neuen Text aus dem
+  Ergebnis-Eintrag im Verlauf; der System-Prompt wird nicht neu gebaut.
+- Hat sich die wirksame Notiz anders geändert, hängt die App vor der nächsten
+  Anfrage genau einen Verlaufseintrag mit dem neuen wirksamen Notiz-Text an
+  (erst geschwärzt, dann gefenct wie im System-Prompt, Spec 0039); ein Eintrag
+  gilt auch für eine entfernte Notiz. Das Flag „nicht vertrauenswürdiger
+  Inhalt aufgenommen" wird wie bisher gesetzt.
+- Nur wo der Verlauf ohnehin umgeschrieben wird, übernimmt der System-Prompt die
+  aktuellen Notizen und ersetzt den Snapshot: bei der Kompaktierung (Spec 0057)
+  und bei Wiederverbinden bzw. neuer Sitzung. Dafür ist kein Verlaufseintrag
+  nötig.
+- Die Notiz-Kürzung der Kompaktierung (Spec 0057, §4.1) arbeitet auf dem
+  Snapshot. Andere Anbieter bekommen denselben eingefrorenen System-Text.
+
 ## Sicherheitszusagen
 
 - Fencing und Redaction bleiben unverändert; nur Reihenfolge und Struktur
@@ -109,3 +133,11 @@ Entscheidung und Messung: ADR 0158.
   Block des Verlaufs; nie mehr als 4, nie auf einem leeren Block.
 - Das Anhängen von Nachrichten verändert die früheren Nachrichten nicht.
 - Fencing und Redaction sind unverändert.
+- Nach einem bestätigten Notiz-Vorschlag ist der System-Text der nächsten
+  Anfrage byte-identisch zur vorigen; der Verlauf ist der alte plus die
+  angehängten Einträge.
+- Eine außerhalb des Chats geänderte Notiz führt zu genau einem
+  geschwärzten, gefencten Verlaufseintrag; zwei Nachrichten ohne
+  Notiz-Änderung senden identischen System-Text.
+- Nach Kompaktierung oder Wiederverbinden enthält der System-Prompt die
+  aktuellen Notizen.
