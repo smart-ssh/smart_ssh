@@ -134,7 +134,8 @@ impl UsageQueue {
 }
 
 /// Delivers jobs until the senders are gone or `scope` is cancelled (queued
-/// jobs are then dropped). A panicking observer is logged (no content) and does not stop the others.
+/// jobs are then dropped). A panicking observer is logged (no content) and
+/// does not stop the others.
 fn run_worker(rx: std::sync::mpsc::Receiver<UsageJob>, scope: Option<&TaskScope>) {
     use std::sync::mpsc::RecvTimeoutError;
     loop {

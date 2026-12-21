@@ -346,7 +346,7 @@ fn build_from_credential(
 }
 
 /// Issue #249: der eine Pfad „API-Key aus dem `CredentialStore` lesen und
-/// den Provider bauen“ für `connect()` und die Zweitmeinung. Der Key wird
+/// den Provider bauen“ für `connect()`, die Notiz-Kürzung und die Zweitmeinung. Der Key wird
 /// hier genau einmal gelesen (Spec 0022, Abschnitt 3); der gebaute Provider
 /// hat strukturell keinen Zugriff auf den Store, `send()` liest also nie
 /// erneut. Die Anzahl der Store-Lesevorgänge ist damit eine Eigenschaft
