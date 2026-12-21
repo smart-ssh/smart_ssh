@@ -7,11 +7,17 @@ use uuid::Uuid;
 /// Which round of a chat turn a request is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ChatRound {
-    /// The round that answers a user message (including queued messages
-    /// injected into a later round).
+    /// The round that starts a turn by answering a user message. A new turn
+    /// that follows action results of an earlier turn (the earlier one ended
+    /// after a stop, a disconnect or the round limit) is also `First`.
     First,
-    /// An automatic follow-up round after an action result.
+    /// An automatic follow-up round after an action result, without new user
+    /// messages.
     FollowUp,
+    /// A round of the running turn after an action result that also carries
+    /// user messages queued while the action ran. The turn continues; the
+    /// round answers those messages as well.
+    FollowUpWithUserMessages,
 }
 
 /// Why a provider request is made.

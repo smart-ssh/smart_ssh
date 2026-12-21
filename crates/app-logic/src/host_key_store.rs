@@ -767,6 +767,27 @@ mod data_change_tests {
         let got = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(got, std::collections::BTreeSet::from([DataKind::HostKeys]));
     }
+
+    /// A failed write of the trusted key sends no notification.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_failed_trust_does_not_notify() {
+        let dir = tempfile::tempdir().unwrap();
+        let notifier = DataChangeNotifier::with_window(Duration::from_millis(30));
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        notifier.subscribe(Arc::new(move |k| {
+            tx.lock().unwrap().send(k.clone()).unwrap()
+        }));
+        let db = crate::test_support::security_store(dir.path()).await;
+        let store = DatabaseHostKeyStore::load(db.clone())
+            .await
+            .unwrap()
+            .with_data_changes(notifier);
+        db.close().await;
+
+        assert!(store.trust("example.invalid", 22, b"k").is_err());
+        assert!(rx.recv_timeout(Duration::from_millis(250)).is_err());
+    }
 }
 
 /// Issue #1719 (Spec 0101, A12.1): the database-backed store and the one-time

@@ -148,12 +148,8 @@ impl CredentialStore for KeyringCredentialStore {
     fn delete(&self, r: &CredentialRef) -> CredentialResult<()> {
         let entry = self.entry(r)?;
         match entry.delete_credential() {
-            // Löschen eines bereits fehlenden Eintrags ist idempotent kein
-            // Fehler — passt zum Aufrufer-Verhalten in Spec 0007 Abschnitt
-            // 8.2 (`delete_ai_provider` löscht zuerst das Credential, dann
-            // die DB-Zeile; ein doppelter Löschversuch nach einem
-            // vorherigen Teilfehler darf nicht an einem bereits gelöschten
-            // Credential scheitern).
+            // Deleting an already missing entry is idempotent, not an error,
+            // so a repeated delete after a partial failure still succeeds.
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(CredentialError::Backend(e.to_string())),
         }
