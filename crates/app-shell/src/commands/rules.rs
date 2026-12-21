@@ -23,6 +23,7 @@ pub async fn list_rules(
         .map_err(Into::into)
 }
 
+/// Creates a rule; the error code comes from the rule write validation.
 #[tauri::command]
 pub async fn create_rule(state: State<'_, AppState>, input: RuleInput) -> CommandResult<RuleId> {
     // Spec 0077, 3.1.3: `From<RuleWriteError> for CommandError` setzt den Code.
@@ -31,6 +32,7 @@ pub async fn create_rule(state: State<'_, AppState>, input: RuleInput) -> Comman
         .map_err(Into::into)
 }
 
+/// Replaces the stored rule `id` with `input`.
 #[tauri::command]
 pub async fn update_rule(
     state: State<'_, AppState>,
@@ -55,6 +57,7 @@ pub async fn swap_rule_priorities(
         .map_err(Into::into)
 }
 
+/// Deletes a rule.
 #[tauri::command]
 pub async fn delete_rule(state: State<'_, AppState>, id: RuleId) -> CommandResult<()> {
     state.policy_store.delete(&id).await.map_err(Into::into)
@@ -70,6 +73,7 @@ pub async fn list_hard_blacklist() -> CommandResult<Vec<PatternDto>> {
         .collect())
 }
 
+/// Every server tag in use, for tag suggestions in the rule scope.
 #[tauri::command]
 pub async fn list_known_tags(state: State<'_, AppState>) -> CommandResult<Vec<String>> {
     state
@@ -79,6 +83,8 @@ pub async fn list_known_tags(state: State<'_, AppState>) -> CommandResult<Vec<St
         .map_err(Into::into)
 }
 
+/// Runs the filter engine on `command` in `ctx` and returns the full trace
+/// (which rules matched and why); nothing is executed.
 #[tauri::command]
 pub async fn evaluate_explained(
     state: State<'_, AppState>,

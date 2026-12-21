@@ -1,6 +1,6 @@
 //! Implementiert `mcp_server::McpBackend` (Spec 0028, Abschnitt 3) — die
 //! einzige Stelle, an der MCP-Tool-Calls auf echte App-Logik treffen.
-//! Übersetzt nichts selbst aus, sondern ruft für jede aktionsauslösende
+//! Entscheidet nichts selbst, sondern ruft für jede aktionsauslösende
 //! Anfrage direkt `orchestration::handle_mcp_action_proposed` auf, denselben
 //! Code-Pfad wie der interne Chat-Flow — s. `mcp_server::backend`-Moduldoc
 //! zur Begründung, warum diese Implementierung hier (statt in der
@@ -303,8 +303,8 @@ async fn propose_through_capture(
     .await
 }
 
-/// Fängt genau die Events ein, die während **eines** `handle_action_proposed`
-/// -Aufrufs entstehen können, um daraus das `ActionOutcome` für die
+/// Fängt genau die Events ein, die während **eines**
+/// `handle_mcp_action_proposed`-Aufrufs entstehen können, um daraus das `ActionOutcome` für die
 /// MCP-Antwort abzuleiten — und reicht dabei jedes Event unverändert an den
 /// echten `AppHandle` weiter, damit die UI wie gewohnt reagiert (derselbe
 /// Bestätigungsdialog-Mechanismus, Spec 0028, Abschnitt 3). Eine eigene
@@ -313,7 +313,7 @@ async fn propose_through_capture(
 /// `AppHandle` direkt, nicht durch diesen Wrapper).
 ///
 /// Warum event-basiert statt den Rückgabewert von
-/// `handle_action_proposed`/`handle_user_decision` (`bool`) zu nutzen: der
+/// `handle_mcp_action_proposed` (`bool`) zu nutzen: der
 /// gibt nur "Folgerunde nötig" zurück (Spec 0021), nicht das tatsächliche
 /// Ergebnis — und eine Ablehnung durch den Nutzer (`Confirm` → "Ablehnen")
 /// erzeugt überhaupt kein Event, nur einen Kontext-Eintrag. Die
@@ -459,7 +459,7 @@ impl EventEmitter for CaptureEmitter<'_> {
                 // the action's own error has it. It wins over every error
                 // without it, earlier (a once-per-session notice) or later
                 // (the injection check that could not run). Otherwise the
-                // last error counts, as before.
+                // last error counts.
                 let fenced = payload["aiText"].as_str();
                 let mut error = lock_tolerating_poison(&self.error);
                 let holds_fenced = error.as_ref().is_some_and(|(_, f)| *f);

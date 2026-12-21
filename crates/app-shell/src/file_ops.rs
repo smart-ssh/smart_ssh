@@ -36,6 +36,7 @@ pub(crate) const PROGRESS_MIN_INTERVAL: Duration = Duration::from_millis(250);
 /// trotzdem widerrufen wird.
 pub(crate) const STOP_WAIT: Duration = Duration::from_secs(10);
 
+/// Art einer Operation; bestimmt die `kind`-Zeichenkette der Übersicht.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OpKind {
     Download,
@@ -78,6 +79,7 @@ impl StopReason {
     }
 }
 
+/// Marker in den Zählern: Gesamtwert noch nicht bekannt.
 const UNKNOWN: u64 = u64::MAX;
 
 struct OpState {
@@ -97,6 +99,24 @@ struct OpState {
     /// Ordner-Transfers: die Zeile (Transfer-Kennung) der Datei, die gerade
     /// läuft — der Abbrechen-Knopf dieser Zeile stoppt den ganzen Ordner.
     current_transfer: StdMutex<Option<Uuid>>,
+}
+
+impl OpState {
+    fn new(id: Uuid, kind: OpKind, path: &str, elevated: bool) -> Self {
+        Self {
+            id,
+            kind,
+            path: path.to_string(),
+            elevated,
+            stop: AtomicU8::new(0),
+            bytes_done: AtomicU64::new(0),
+            bytes_total: AtomicU64::new(UNKNOWN),
+            files_done: AtomicU64::new(0),
+            files_total: AtomicU64::new(UNKNOWN),
+            entries_begun: AtomicBool::new(false),
+            current_transfer: StdMutex::new(None),
+        }
+    }
 }
 
 /// Geteilter Zustand **einer** Operation.
@@ -180,19 +200,12 @@ impl OpHandle {
     /// Aufrufer, die nicht abbrechbar sein müssen.
     #[cfg(test)]
     pub(crate) fn detached() -> Self {
-        Self(Arc::new(OpState {
-            id: Uuid::new_v4(),
-            kind: OpKind::Delete,
-            path: String::new(),
-            elevated: false,
-            stop: AtomicU8::new(0),
-            bytes_done: AtomicU64::new(0),
-            bytes_total: AtomicU64::new(UNKNOWN),
-            files_done: AtomicU64::new(0),
-            files_total: AtomicU64::new(UNKNOWN),
-            entries_begun: AtomicBool::new(false),
-            current_transfer: StdMutex::new(None),
-        }))
+        Self(Arc::new(OpState::new(
+            Uuid::new_v4(),
+            OpKind::Delete,
+            "",
+            false,
+        )))
     }
 
     /// Issue #658: the recursion has started (total still unknown).
@@ -258,6 +271,8 @@ impl OpHandle {
     }
 }
 
+/// Die laufenden Operationen je Sitzung; `ended` weckt Wartende, sobald eine
+/// Operation endet.
 #[derive(Default)]
 pub(crate) struct FileOps {
     ops: StdMutex<HashMap<SessionId, Vec<OpHandle>>>,
@@ -312,19 +327,7 @@ impl FileOps {
         path: &str,
         elevated: bool,
     ) -> OpGuard {
-        let handle = OpHandle(Arc::new(OpState {
-            id,
-            kind,
-            path: path.to_string(),
-            elevated,
-            stop: AtomicU8::new(0),
-            bytes_done: AtomicU64::new(0),
-            bytes_total: AtomicU64::new(UNKNOWN),
-            files_done: AtomicU64::new(0),
-            files_total: AtomicU64::new(UNKNOWN),
-            entries_begun: AtomicBool::new(false),
-            current_transfer: StdMutex::new(None),
-        }));
+        let handle = OpHandle(Arc::new(OpState::new(id, kind, path, elevated)));
         lock_tolerating_poison(&self.ops)
             .entry(session_id)
             .or_default()

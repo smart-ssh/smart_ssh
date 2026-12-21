@@ -287,6 +287,7 @@ impl Default for ActivityHub {
 }
 
 impl ActivityHub {
+    /// Creates a hub that delivers events to `observers` through the default-sized queue.
     pub fn new(observers: Vec<Arc<dyn ActivityObserver>>) -> Self {
         Self::with_capacity(observers, QUEUE_CAPACITY)
     }
@@ -404,8 +405,8 @@ impl ActivityHub {
 }
 
 /// Delivers events until the sender is gone or `scope` is cancelled (then the
-/// queue is drained once). A
-/// panicking observer is logged (no content) and does not stop the others.
+/// queue is drained once). A panicking observer is logged (no content) and
+/// does not stop the others.
 fn run_worker(
     rx: Receiver<ActivityEvent>,
     observers: &[Arc<dyn ActivityObserver>],
@@ -429,6 +430,7 @@ fn run_worker(
     }
 }
 
+/// Hands `event` to every observer; a panic in one is caught and logged.
 fn deliver(observers: &[Arc<dyn ActivityObserver>], event: &ActivityEvent) {
     for observer in observers {
         if catch_unwind(AssertUnwindSafe(|| observer.on_event(event))).is_err() {

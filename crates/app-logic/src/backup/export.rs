@@ -13,6 +13,7 @@ use crate::host_key_store::DatabaseHostKeyStore;
 /// What the export reports on success: counts, never content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExportSummary {
+    /// How many entries of each kind the file holds.
     pub counts: SnapshotCounts,
 }
 
@@ -57,6 +58,7 @@ pub async fn export_backup_with(
     result
 }
 
+/// The export itself; [`export_backup_with`] adds the logging.
 async fn run(
     store: &SqliteBackupStore,
     host_keys: &DatabaseHostKeyStore,
@@ -95,6 +97,8 @@ async fn run(
     })
 }
 
+/// Whether the file at `target` opens under every slot with exactly the
+/// `expected` sections.
 fn verify(
     target: &Path,
     slots: &[ssh_manager_core::backup::SlotMaterial],

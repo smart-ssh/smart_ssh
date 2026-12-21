@@ -76,11 +76,11 @@ Anmeldeart der Server). Bei fehlendem K wurde früher still ein neuer erzeugt.
 - **Frage 1 — Baut die Abhängigkeit auf Windows?** Ja, siehe Abschnitt 1.
 - **Frage 2 — Synchroner Secret-Speicher auf asynchroner Verbindung.** Der
   synchrone Credential-Speicher überbrückt zur asynchronen Datenbank über
-  einen blockierenden Arbeitsthread. Das setzt eine Multi-Thread-Runtime
-  voraus (auf einer Single-Thread-Runtime panickt es, gemessen); ein Wechsel
-  der Runtime-Konfiguration muss in einem Test auffallen. Beim Aufbau des
-  Anwendungszustands läuft noch keine Runtime; der Griff darauf wird dort
-  ausdrücklich beschafft.
+  einen blockierenden Arbeitsthread. Vorgesehen ist eine Multi-Thread-Runtime;
+  auf einer Single-Thread-Runtime weicht die Brücke auf einen Hilfsthread aus
+  und panickt nicht. Ein Wechsel der Runtime-Konfiguration muss in einem Test
+  auffallen. Der Zustand wird innerhalb der laufenden Runtime aufgebaut; den
+  Griff darauf holt er dort.
 - **Frage 3 — Startablauf im Passwort-Modus.** Im Passwort-Modus entsteht das
   Fenster, bevor der Zustand da ist; der Startablauf läuft deshalb aus einem
   Kommando heraus. Native Dialoge tragen das auf macOS nicht, und sie haben

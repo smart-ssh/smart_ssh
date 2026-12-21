@@ -47,6 +47,7 @@ pub struct AiProviderBuildInput<'a> {
     /// `ai_providers::TextActionFallback` to get the shared text-action
     /// fallback.
     pub supports_native_tool_calling: bool,
+    /// Overrides the provider's default output token limit, if set.
     pub max_tokens_override: Option<u32>,
 }
 
@@ -124,14 +125,17 @@ impl AiProviderKindRegistry {
         Ok(Self { kinds })
     }
 
+    /// The kind registered under `id`.
     pub fn get(&self, id: &str) -> Option<&Arc<dyn AiProviderKind>> {
         self.kinds.iter().find(|k| k.id() == id)
     }
 
+    /// `true` if no kind is registered (always the case in Community).
     pub fn is_empty(&self) -> bool {
         self.kinds.is_empty()
     }
 
+    /// Number of registered kinds.
     pub fn len(&self) -> usize {
         self.kinds.len()
     }
