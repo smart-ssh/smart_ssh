@@ -158,7 +158,8 @@ pub enum OpaqueReason {
     /// The input ended inside a construct (`if` without `fi`).
     UnexpectedEnd,
     /// More nesting than [`ParseOptions::max_depth`](crate::ParseOptions)
-    /// allows.
+    /// allows. For a compound command the parse resumes after it; for a
+    /// substitution it does not: this node then covers the rest of the input.
     TooDeep,
     /// The tokenizer cannot read the text (an unterminated quote or
     /// here-document, or a form it refuses, ADR 0179). It swallows the rest

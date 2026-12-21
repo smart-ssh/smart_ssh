@@ -302,6 +302,34 @@ fn nesting_at_the_cap_is_read_and_one_more_is_not() {
     assert!(too_deep(&"{ ".repeat(40)));
 }
 
+/// A substitution nested deeper than the cap is fatal for the rest of the
+/// input (ADR 0181): the commands after it are not read one by one, they are
+/// part of one `TooDeep` node. Compound commands recover instead.
+#[test]
+fn a_too_deep_substitution_swallows_the_rest_of_the_input() {
+    let options = ParseOptions {
+        max_depth: 2,
+        ..ParseOptions::default()
+    };
+    let deep = "echo $(echo $(echo $(a))); zzcmd; echo done";
+    let program = parse(deep, &options);
+    let text = format!("{program:?}");
+    assert_eq!(text.matches("reason: TooDeep").count(), 1, "{text}");
+    // One list, and its opaque node reaches the end of the input.
+    assert_eq!(program.lists.len(), 1, "{text}");
+    assert_eq!(program.lists[0].span.end, deep.len(), "{text}");
+    // The same shape one level shallower is read command by command.
+    let shallow = parse("echo $(echo $(a)); zzcmd; echo done", &options);
+    assert_eq!(shallow.lists.len(), 3);
+    // A compound command that is too deep recovers: the next command is read.
+    let compound = parse("{ { { a; }; }; }; zzcmd", &options);
+    let text = format!("{compound:?}");
+    assert!(text.contains("reason: TooDeep"), "{text}");
+    let last = compound.lists.last().unwrap();
+    assert_eq!(last.span.start, "{ { { a; }; }; }; ".len(), "{text}");
+    assert!(format!("{last:?}").contains("Simple("), "{text}");
+}
+
 /// `input` has an opaque node with the reason `Ambiguous`, and the commands
 /// are `commands`.
 fn assert_ambiguous(input: &str, commands: &[&str]) {
