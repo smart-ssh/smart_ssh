@@ -27,8 +27,9 @@ type CardItem = Extract<ChatItem, { type: "providerConfirmation" }>;
  * unless a text field has it. After an answer (or when the provider cancels the
  * question) focus moves to the composer via
  * `focusComposer`, or to the card if that did not take (e.g. composer hidden);
- * it only moves if focus was on the card or nowhere. Once answered or
- * cancelled the card is read-only. */
+ * it only moves if focus was on the card or nowhere. An answer given by a touch
+ * pointer focuses the card instead, so the on-screen keyboard does not open.
+ * Once answered or cancelled the card is read-only. */
 export function ProviderConfirmationCard({
   item,
   onAnswer,
@@ -47,15 +48,31 @@ export function ProviderConfirmationCard({
   const wasOpen = useRef(false);
   const focusComposerRef = useRef(focusComposer);
   focusComposerRef.current = focusComposer;
+  // Latest status for the effect below, which re-runs only when `open` flips.
+  const statusRef = useRef(item.status);
+  statusRef.current = item.status;
+  // Pointer type of a press that has not produced a click yet (a touch that
+  // turns into a scroll never does); `pointercancel` and reopening clear it.
+  const pendingPointer = useRef<string | null>(null);
+  // Pointer type of the click that answered ("keyboard" for key presses). The
+  // settling effect consumes it and reopening clears it, so an earlier answer
+  // never steers a later settle that had no click of its own.
+  const answerPointer = useRef<string | null>(null);
   useEffect(() => {
     const section = sectionRef.current;
     if (open) {
+      answerPointer.current = null;
+      pendingPointer.current = null;
       const active = document.activeElement;
       if (active === null || !isTextField(active)) rejectRef.current?.focus();
     } else if (wasOpen.current && section !== null) {
+      const pointer = answerPointer.current;
+      answerPointer.current = null;
+      pendingPointer.current = null;
       const active = document.activeElement;
       if (active === null || active === document.body || section.contains(active)) {
-        if (!(focusComposerRef.current?.() ?? false)) section.focus();
+        const byTouch = statusRef.current === "answered" && pointer === "touch";
+        if (byTouch || !(focusComposerRef.current?.() ?? false)) section.focus();
       }
     }
     wasOpen.current = open;
@@ -89,7 +106,20 @@ export function ProviderConfirmationCard({
                 variant={option.kind === "reject" ? "secondary" : "ghost"}
                 size="sm"
                 className="max-w-full !whitespace-normal break-words"
-                onClick={() => onAnswer(item.key, option.id)}
+                onPointerDown={(e) => {
+                  pendingPointer.current = e.pointerType;
+                }}
+                onPointerCancel={() => {
+                  pendingPointer.current = null;
+                }}
+                onKeyDown={() => {
+                  pendingPointer.current = "keyboard";
+                }}
+                onClick={() => {
+                  answerPointer.current = pendingPointer.current;
+                  pendingPointer.current = null;
+                  onAnswer(item.key, option.id);
+                }}
               >
                 <bdi>{option.label}</bdi>
               </Button>
