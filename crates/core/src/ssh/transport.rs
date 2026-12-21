@@ -146,16 +146,29 @@ pub trait SshTransport: Send + Sync {
     }
     /// The shell this transport runs commands with: [`command_shell`]
     /// (Self::command_shell), else the result of the fixed
-    /// [`SHELL_PROBE`](super::SHELL_PROBE), which does not pass the filter. A
-    /// failed probe counts as a shell the filter does not follow.
+    /// [`SHELL_PROBE`](super::SHELL_PROBE), which does not pass the filter, and
+    /// when that printed an empty name, [`FISH_PROBE`](super::FISH_PROBE) (fish
+    /// has no `$0`). A failed probe counts as a shell the filter does not
+    /// follow.
     async fn probe_command_shell(&mut self) -> super::CommandShell {
         if let Some(shell) = self.command_shell() {
             return shell;
         }
-        match self.execute(super::SHELL_PROBE).await {
-            Ok(output) => super::CommandShell::from_probe(&output),
+        let output = match self.execute(super::SHELL_PROBE).await {
+            Ok(output) => output,
             Err(err) => {
                 tracing::debug!(error = %err, "shell probe failed");
+                return super::CommandShell::Other;
+            }
+        };
+        let first = super::CommandShell::from_probe(&output);
+        if first != super::CommandShell::Other || !super::CommandShell::needs_fish_probe(&output) {
+            return first;
+        }
+        match self.execute(super::FISH_PROBE).await {
+            Ok(output) => super::CommandShell::from_fish_probe(&output),
+            Err(err) => {
+                tracing::debug!(error = %err, "fish probe failed");
                 super::CommandShell::Other
             }
         }
@@ -408,6 +421,20 @@ pub trait SftpSession: Send {
     /// "unsupported", and callers then check the path with `lstat` instead.
     async fn real_path(&mut self, _path: &str) -> Result<String, SshError> {
         Err(SshError::ChannelError("real_path is not supported".into()))
+    }
+    /// Absolute path of the folder a relative path starts in (the home
+    /// folder). The default asks [`SftpSession::real_path`]; an implementation
+    /// may fall back to plain SFTP `REALPATH` of `.`, which a server without
+    /// the link-resolving extension answers too and which is enough here: the
+    /// caller verifies the folders above the result itself.
+    async fn home_path(&mut self) -> Result<String, SshError> {
+        self.real_path(".").await
+    }
+    /// `true` for the session of the elevated channel. Recursive operations
+    /// pin the folders above their root there (Spec 0054, part 3); the
+    /// default is the normal channel.
+    fn runs_elevated(&self) -> bool {
+        false
     }
     async fn remove(&mut self, path: &str) -> Result<(), SshError>;
     async fn rename(&mut self, from: &str, to: &str) -> Result<(), SshError>;

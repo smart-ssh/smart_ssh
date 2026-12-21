@@ -25,6 +25,7 @@ mod extension_store;
 /// Issue #113: einmalige Umstellung der früher feldweise verschlüsselten
 /// Spalten auf Klartext in der verschlüsselten Datei.
 mod field_content_decryption;
+mod group_cleanup;
 /// Issue #19: exklusive Sperre auf das Datenverzeichnis.
 mod instance_lock;
 mod mapping;
@@ -48,6 +49,8 @@ mod time_zone;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_action_error;
+#[cfg(test)]
 mod tests_ai_provider_extension;
 #[cfg(test)]
 mod tests_backup_store;
@@ -59,6 +62,8 @@ mod tests_concurrent_writes;
 mod tests_credential_store;
 #[cfg(test)]
 mod tests_data_changes;
+#[cfg(test)]
+mod tests_delete_group_cleanup;
 #[cfg(test)]
 mod tests_delete_server_cleanup;
 /// Spec 0101 — eigene Datei: A4, A6–A8 und die Tests T1 (Teil),
@@ -78,6 +83,8 @@ mod tests_field_content_decryption;
 #[cfg(test)]
 mod tests_fixture_t0;
 #[cfg(test)]
+mod tests_get_server_snapshot;
+#[cfg(test)]
 mod tests_provider_activity;
 /// Spec 0096, A3/A4 — eigene Datei statt in `tests`: der Nachweis liest die
 /// Datenbankdateien roh, an SQLite vorbei, und teilt mit der
@@ -89,6 +96,8 @@ mod tests_raw_file;
 mod tests_release_chain;
 #[cfg(test)]
 mod tests_remove_activity_record;
+#[cfg(test)]
+mod tests_rule_server_scope;
 #[cfg(test)]
 mod tests_runtime_bridge_guard;
 #[cfg(test)]
@@ -113,7 +122,8 @@ pub use encryption::{
 };
 pub use error::{ConnectFailureKind, PersistenceError, PersistenceResult};
 pub use error_kind::{
-    classify, DbFailure, StoreErrorKind, FILTER_RULE_PATTERN_INVALID, STORE_ERROR_CODES,
+    classify, DbFailure, StoreErrorKind, FILTER_RULE_PATTERN_INVALID, FILTER_RULE_SERVER_NOT_FOUND,
+    STORE_ERROR_CODES,
 };
 pub use extension_db::{
     validate_prefix, ExtensionDb, ExtensionMigration, ExtensionMigrationError,

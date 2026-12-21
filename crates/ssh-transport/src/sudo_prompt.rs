@@ -185,7 +185,6 @@ impl PasswordFeed {
 struct BridgeState {
     wrong_password: bool,
     not_allowed: Option<String>,
-    last_line: String,
 }
 
 /// What the bridge saw on stderr after the password was written.
@@ -234,7 +233,6 @@ pub(crate) fn bridge(
                         if let Some(line) = watch.denial() {
                             st.not_allowed = Some(line);
                         }
-                        st.last_line = watch.first_line();
                         drop(st);
                         if again {
                             break;
@@ -297,6 +295,17 @@ mod tests {
             f.step(&stderr(b"err: -p 'smart-ssh-sudo-abc:' -v && printf\n")),
             FeedStep::Wait
         );
+    }
+
+    #[test]
+    fn marker_in_the_middle_of_a_line_is_not_the_prompt() {
+        let mut w = StderrWatch::new("smart-ssh-sudo-abc:");
+        assert!(!w.push(b"warning: smart-ssh-sudo-abc:"));
+        w.reset();
+        assert!(!w.push(b"ok\nnote smart-ssh-sudo-abc:"));
+        let mut f = feed();
+        assert_eq!(f.step(&stderr(b"x smart-ssh-sudo-abc:")), FeedStep::Wait);
+        assert_eq!(f.step(&stderr(b"\nsmart-ssh-sudo-abc:")), FeedStep::Write);
     }
 
     fn stderr_chunk(c: &[u8]) -> ChannelMsg {

@@ -16,7 +16,9 @@
 /// Spec 0050, Fund 3: fest verdrahteter Event-Stream, unabhängig vom
 /// übergebenen `SessionContext` — reicht für
 /// `commands::classify_credential_test_result`, das führende
-/// Bestätigungsanfragen abbricht (höchstens 8) und dann das erste andere
+/// Bestätigungsanfragen abbricht und `Retrying`, `ProviderActivity`,
+/// `RequestUsage`, `Usage`, `WebActivity` und `WebContentIngested`
+/// überspringt (zusammen höchstens 8) und dann das erste andere
 /// Event auswertet (s. dortiger Doc-Kommentar). `ssh_manager_core::ai`
 /// hat mit `MockAiProvider` (`crates/core/src/ai/tests.rs`) bereits ein
 /// Äquivalent, das aber modul-privat ist (nur für Cores eigene Tests
@@ -149,7 +151,9 @@ pub(crate) mod elevation {
                 .any(|tool| command.contains(tool))
             {
                 // Spec 0054, part 3: the server-side recursive change is not
-                // allowed here, so the browser tests run the checked steps.
+                // allowed here (sudo refuses: exit 1 without the start marker, so
+                // nothing ran), so the browser
+                // tests run the checked steps.
                 Ok(CommandOutput {
                     stdout: Vec::new(),
                     stderr: b"not allowed".to_vec(),

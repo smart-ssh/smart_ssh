@@ -275,32 +275,6 @@ async fn test_adv_runtime_assembled_forms_never_autoexec() {
         "complete -P -- -W q cmd",
         "compgen -P-- -W q x",
         "wait -p -- -p 'a[x]'",
-        // A redirection glued to a word does not hide the word.
-        "printf -v>/dev/null 'a[x]' %s 1",
-        "printf -v'a[x]'>/dev/null %s 1",
-        "printf -v 2>/dev/null 'a[x]' %s 1",
-        "printf -v<&3 'a[x]' %s 1",
-        "printf <&3 -v 'a[x]' %s 1",
-        "printf 0<&3 -v 'a[x]' %s 1",
-        "printf {fd}>/dev/null -v 'a[x]' %s 1",
-        // `{…}` that is not a descriptor name is a word (the option).
-        "printf {$x}>/dev/null -v 'a[x]' %s 1",
-        "printf {a,b}>/dev/null -v 'a[x]' %s 1",
-        // A glued `&>` is the operator, the `&` is not part of the option.
-        "printf -v&>/dev/null 'a[x]' %s 1",
-        "test -v&>/dev/null 'a[x]'",
-        "[ -v&>/dev/null 'a[x]' ]",
-        "wait -p&>/dev/null 'a[x]'",
-        "compgen -W&>/dev/null q x",
-        // The brace word itself expands to the option.
-        "printf {-v,}>/dev/null 'a[x]' %s 1",
-        "wait {-p,}>/dev/null 'a[x]'",
-        "compgen {-W,}>/dev/null q x",
-        "complete {-W,}>/dev/null q cmd",
-        "mapfile {-C,}>/dev/null id",
-        "compgen -P>/dev/null -- -W q x",
-        "mapfile -d>/dev/null -- -C id",
-        "compgen -P 2>/dev/null -- -W q x",
     ] {
         assert_never_autoexec(cmd).await;
         assert_confirm_parse_ambiguous(allow_printf_and_echo(), cmd).await;
@@ -340,5 +314,72 @@ async fn test_adv_runtime_assembled_forms_never_autoexec() {
     ] {
         assert_benign_autoexec(cmd).await;
         assert_benign_autoexec(&format!("watch {}", shell_words::quote(cmd))).await;
+    }
+}
+
+/// Redirections glued to option words: the redirection is the operator, the
+/// word around it still counts.
+#[tokio::test]
+async fn test_adv_glued_redirection_never_autoexec() {
+    for cmd in [
+        // A redirection glued to a word does not hide the word.
+        "printf -v>/dev/null 'a[x]' %s 1",
+        "printf -v'a[x]'>/dev/null %s 1",
+        "printf -v 2>/dev/null 'a[x]' %s 1",
+        "printf -v<&3 'a[x]' %s 1",
+        "printf <&3 -v 'a[x]' %s 1",
+        "printf 0<&3 -v 'a[x]' %s 1",
+        "printf {fd}>/dev/null -v 'a[x]' %s 1",
+        // `{…}` that is not a descriptor name is a word (the option).
+        "printf {$x}>/dev/null -v 'a[x]' %s 1",
+        "printf {a,b}>/dev/null -v 'a[x]' %s 1",
+        // A glued `&>` is the operator, the `&` is not part of the option.
+        "printf -v&>/dev/null 'a[x]' %s 1",
+        "test -v&>/dev/null 'a[x]'",
+        "[ -v&>/dev/null 'a[x]' ]",
+        "wait -p&>/dev/null 'a[x]'",
+        "compgen -W&>/dev/null q x",
+        // The brace word itself expands to the option.
+        "printf {-v,}>/dev/null 'a[x]' %s 1",
+        "wait {-p,}>/dev/null 'a[x]'",
+        "compgen {-W,}>/dev/null q x",
+        "complete {-W,}>/dev/null q cmd",
+        "mapfile {-C,}>/dev/null id",
+        "compgen -P>/dev/null -- -W q x",
+        "mapfile -d>/dev/null -- -C id",
+        "compgen -P 2>/dev/null -- -W q x",
+        // A well-formed redirection in front of a glued one.
+        "printf 2>/dev/null -v>/dev/null 'a[x]' %s 1",
+        "test >/dev/null -v&>/dev/null 'a[x]'",
+        "compgen 2>/dev/null -W>/dev/null q x",
+        // A value-taking option in front of a glued redirection.
+        "compgen -P -W>/dev/null q x",
+        "compgen -o -W&>/dev/null q x",
+        "compgen -P -v>/dev/null -W q x",
+    ] {
+        assert_never_autoexec(cmd).await;
+        assert_confirm_parse_ambiguous(allow_printf_and_echo(), cmd).await;
+        assert_confirm_parse_ambiguous(vec![allow_all()], cmd).await;
+        let embedded = format!("watch {}", shell_words::quote(cmd));
+        assert_never_autoexec(&embedded).await;
+        assert_confirm_parse_ambiguous(vec![allow_all()], &embedded).await;
+    }
+}
+
+/// Digits glued to an `&`-started redirection are a word for bash, but zsh and
+/// mksh take them as a descriptor: they must not end the `printf` option scan.
+#[tokio::test]
+async fn test_adv_digits_before_ampersand_redirection_never_autoexec() {
+    for cmd in [
+        "printf 2&>/dev/null -v 'a[x]' %s 1",
+        "printf 2&>>/dev/null -v 'a[x]' %s 1",
+        "printf 12&>/dev/null -v 'a[x]' %s 1",
+        "printf -v 2&>/dev/null 'a[x]' %s 1",
+        "printf -v 2&>>/dev/null 'a[x]' %s 1",
+        "printf -v 'a[x]' 2&>/dev/null %s 1",
+    ] {
+        assert_never_autoexec(cmd).await;
+        let embedded = format!("watch {}", shell_words::quote(cmd));
+        assert_never_autoexec(&embedded).await;
     }
 }

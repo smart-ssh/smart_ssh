@@ -67,8 +67,20 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    `root` (Prüfung `id -u` beim Verbinden), wird es umgeschrieben zu
 
    ```sh
-   sudo -S -p '<Prompt-Marker>' -v && printf '%s\n' '<Fertig-Marker>' && sudo -n <Optionen und Kommando>; s=$?; sudo -k; exit $s
+   set +eu; sudo -S -p '<Prompt-Marker>' -v && printf '%s\n' '<Fertig-Marker>' && sudo -n <Optionen und Kommando>; s=$?; sudo -k; exit "$s"
    ```
+
+   Auf einer POSIX-Login-Shell läuft diese ganze Form unter `/bin/sh -c '…'`
+   (einfach gequotet), sodass der Zustand der Login-Shell aus ihren
+   Startdateien (z. B. eine schreibgeschützte Variable `s`, `set -e` oder ein
+   vererbtes `errexit`/`IFS`) weder `sudo -k` überspringen noch den Exit-Status verändern kann. Fehlt
+   `/bin/sh`, scheitert der Aufruf, bevor `sudo` startet, und das Passwort
+   wird nicht gesendet. Enthält das Kommando `$'…'` oder `$"…"` (Quoting, das
+   bash und dash verschieden lesen) oder eine Parameter-Expansion über ein
+   einfaches `$name` bzw. einen Spezialparameter hinaus (`${a:-b}`, `${a[1]}`,
+   `${!a}`, `${a@P}`, `$[…]`, die bash anders liest oder auswertet), wird das
+   Passwort nicht gesendet (auf jeder Shell). Bei `$'…'`/`$"…"` auf einer
+   POSIX-Shell nennt der Hinweis genau diesen Grund, nicht „keine POSIX-Shell“.
 
    Beide Marker sind zufällig und für jede Ausführung neu. Der erste Schritt
    prüft nur die Anmeldedaten (`sudo -v`) und startet nichts; erst danach
@@ -79,15 +91,19 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    Anmeldedaten und ohne eigene Passwortabfrage. `-v` steht bewusst ohne
    `-k`, sonst speichert es die Anmeldedaten nicht. Danach verwirft
    `sudo -k` die gespeicherten Anmeldedaten, damit sie die Ausführung nicht
-   überdauern; `exit $s` gibt den Exit-Status des Kommandos zurück. Weil
+   überdauern; `exit "$s"` gibt den Exit-Status des Kommandos zurück. Weil
    nach dem zweiten `sudo` noch Befehle folgen, ersetzt die Shell sich
    nicht durch dieses: Ohne Terminal bindet `sudo` die gespeicherten
    Anmeldedaten an den Elternprozess, und alle `sudo`-Aufrufe brauchen
    denselben. Auf einer Login-Shell, die die Sitzung nicht als POSIX-Shell
-   liest (Abschnitt 9), endet die Form stattdessen auf `; exit $status`, denn
-   `s=$?` ist in csh keine Zuweisung und `$?` in fish ein Syntaxfehler;
-   `$status` ist in fish, csh, tcsh und zsh eingebaut, und eine Shell ohne
-   `$status` liest es leer, sodass `exit` den letzten Status behält; dort bleiben die Anmeldedaten bis zum
+   liest, aber als fish, csh, tcsh oder zsh erkennt (Abschnitt 9), endet die
+   Form stattdessen auf `; exit $status`, denn `s=$?` ist in csh keine
+   Zuweisung und `$?` in fish ein Syntaxfehler; `$status` ist in diesen
+   Shells eingebaut. Auf jeder anderen Shell, auch einer unbekannten, die in
+   Wahrheit POSIX sein kann (dort liest `set -u` ein ungesetztes `$status` als
+   Fehler, und eine geerbte Variable `status` ergäbe einen falschen
+   Exit-Code), wird das Passwort nicht gesendet (Abschnitt 9). Auf den
+   erkannten Shells bleiben die Anmeldedaten bis zum
    Ablauf der `sudo`-eigenen Frist gespeichert.
 2. Das Passwort wird mit abschließendem Zeilenumbruch genau einmal über die
    Standardeingabe gesendet, und nur, wenn der Prompt-Marker als
@@ -158,19 +174,39 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
 ## 8. Sicherheitszusagen
 
 - Das Passwort verlässt den Rechner nur über die Standardeingabe eines
-  Kommandos in der Form aus Abschnitt 5, Punkt 1, auf dem bereits
-  authentifizierten Kanal, und nur solange allein `sudo -v` läuft: Vor dem
-  Fertig-Marker startet die App nichts außer `sudo -v`, danach wird nichts
-  mehr gesendet: Das Senden endet mit dem ersten Byte auf der
-  Standardausgabe, und der Fertig-Marker ist dieses Byte. Ein Prompt-Marker,
-  den das gestartete Programm selbst ausgibt, kommt deshalb immer zu spät. Direkt nach dem Senden wird die
-  Standardeingabe geschlossen; erscheint der Prompt-Marker nicht, wird
-  nichts gesendet. Andere Teile einer Kommandozeile und das Programm, das
-  `sudo` startet, erhalten es nie.
-- Als `root` angemeldet wird das Passwort nie übergeben.
+  Kommandos auf dem bereits authentifizierten Kanal, in genau einer von drei
+  Formen:
+  - **Einzel-Prompt-Form** (Abschnitt 5, Punkt 1; KI-Kommandos und
+    rekursiver Befehl des Dateibrowsers): Das Passwort wird nur
+    gesendet, solange allein `sudo -v` läuft, und erst, wenn der Prompt-Marker
+    die ganze letzte Zeile der Fehlerausgabe ist. Vor dem Fertig-Marker startet
+    die App nichts außer `sudo -v`, danach wird nichts mehr gesendet: Das
+    Senden endet mit dem ersten Byte auf der Standardausgabe, und der
+    Fertig-Marker ist dieses Byte. Ein Prompt-Marker, den das gestartete
+    Programm selbst ausgibt, kommt deshalb immer zu spät. Direkt nach dem
+    Senden wird die Standardeingabe geschlossen; erscheint der Prompt-Marker
+    nicht, wird nichts gesendet. Andere Teile einer Kommandozeile und das
+    Programm, das `sudo` startet, erhalten es nie.
+  - **Start des erhöhten `sftp-server`** (Spec 0067): ein eigener Ablauf
+    ohne `sudo -v` und ohne Fertig-Marker. Das Passwort wird einmal
+    geschrieben, und nur, wenn der Prompt-Marker die ganze letzte Zeile der
+    Fehlerausgabe ist; erscheint er nicht, wird der Kanal geschlossen, ohne
+    dass etwas geschrieben wurde. Die Standardeingabe bleibt danach offen,
+    weil sie das Protokoll des `sftp-server` trägt; das Passwort kommt nicht
+    in dessen Kommandozeile.
+  - **Schreib-Rückfall** (Spec 0020; `sudo -S cp` / `sudo -S install` für die
+    Schreib-Aktion von KI und MCP): Das Passwort wird vor dem Start des
+    Kommandos auf dessen Standardeingabe geschrieben, ohne Prompt-Marker, und
+    nur nach der Bestätigung im Dialog (Spec 0020, Abschnitt 4.3). Die
+    Prompt-Zusagen der Einzel-Prompt-Form gelten dafür nicht.
+- Auch als `root` angemeldet wird das Passwort in der Einzel-Prompt-Form und
+  beim Start des `sftp-server` nie übergeben; der Schreib-Rückfall kennt keine Ausnahme für `root`.
 - Für den rekursiven Befehl des Dateibrowsers (Spec 0054, Teil 3) ist der
   Aktionsdialog des Browsers (Löschen, Rechte, Besitzer) die Bestätigung im
-  Sinn von Abschnitt 7; er läuft nur im erhöhten Modus, nie als `root`.
+  Sinn von Abschnitt 7; er läuft nur im erhöhten Modus, nie als `root`. Er
+  startet seine Werkzeuge (`rm`, `chmod`, `chown`) mit einem festen Suchpfad
+  (`/usr/sbin:/usr/bin:/sbin:/bin`) und erkennt BSD/macOS am Werkzeug selbst;
+  eine Zahl als Besitzer wird nie als Name gelesen.
 - Diese Zusagen gelten je Ausführung. Vertraut wird dem Konto auf dem
   Zielserver selbst: Was dort vor dem Kommando läuft (z. B. Startdateien
   der Login-Shell, der Suchpfad, laufende Prozesse des Kontos), gehört zum
@@ -218,20 +254,37 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   erst nach dem Fertig-Marker auf der Standardausgabe läuft und nichts
   davon gleichzeitig mit `sudo -v` die Standardeingabe liest.
 - Liest die Sitzung ihre Shell nicht als POSIX-Shell (dazu zählen hier auch
-  zsh und tcsh), braucht jedes Kommando ohnehin eine Bestätigung. Die
-  zweite Voraussetzung gilt dort nicht sicher: csh liest z. B. einen
+  zsh und tcsh), braucht jedes Kommando ohnehin eine Bestätigung. Das
+  Passwort geht dort nur dann an einen `sudo`-Aufruf, wenn die Shell als
+  fish, csh, tcsh oder zsh erkannt ist (Name aus der Prüfung beim Verbinden);
+  bei jeder anderen oder unbekannten Shell läuft das Kommando unverändert
+  ohne Passwort und das Ergebnis nennt den Grund (die Shell ist nicht
+  erkannt). fish hat kein `$0`; es wird deshalb nur dann erkannt, wenn die
+  Prüfung einen leeren Namen liefert und eine zweite Prüfung eine
+  Versionsnummer meldet. Eine Shell, die sich mit Namen meldet, gilt nie als
+  fish, auch wenn eine Versionsvariable aus der Umgebung vorhanden ist. Die zweite Voraussetzung gilt dort nicht sicher: csh liest z. B. einen
   Backslash in doppelten Quotes nicht als Escape, ein Anführungszeichen
   endet dann früher, und ein Operator dahinter macht aus dem Aufruf eine
   Kette, die im Hintergrund läuft. Das Passwort geht dort deshalb nur an
   einen `sudo`-Aufruf, in dem nach `sudo` keines der Zeichen
-  `& | ; \ # ( ) $ < > !`, kein Backtick, kein Zeilenumbruch und kein
-  Wagenrücklauf (Carriage Return) vorkommt,
-  auch nicht in Quotes. Jedes andere `sudo`-Kommando läuft unverändert
+  `& | ; \ # ( ) $ < > ! ^ % = ~`, kein Backtick, kein Zeilenumbruch und kein
+  Wagenrücklauf (Carriage Return) vorkommt, auch nicht in Quotes (`=` und
+  `~` expandieren am Wortanfang, den die Shells je nach Quote-Regel
+  verschieden bestimmen). Jedes andere `sudo`-Kommando läuft unverändert
   ohne Passwort, und das Ergebnis eines fehlgeschlagenen Aufrufs nennt den
-  Grund. Eine Login-Shell, die die umgeschriebene Form gar nicht versteht
-  (z. B. cmd), lässt das Kommando scheitern; fish ab Version 3.0 versteht
-  sie. Das Ende ohne Zuweisung und ohne `sudo -k` (Abschnitt 5, Punkt 1)
+  Grund (eine erkannte Shell mit solchen Zeichen, oder eine nicht erkannte
+  Shell: je ein eigener Hinweis). Auf einer nicht erkannten Login-Shell (z. B. cmd) wird die
+  Form gar nicht erst gebildet. Das Ende ohne Zuweisung und ohne `sudo -k` (Abschnitt 5, Punkt 1)
   heißt für diese Shells: Die gespeicherten Anmeldedaten bleiben bis zum
   Ablauf der `sudo`-eigenen Frist bestehen.
+- Ob das Passwort übergeben wird, richtet sich nach der Login-Shell, auf die
+  sich die Bestätigung bezog (die Ankündigung im Dialog, Abschnitt 7). Hat die
+  Sitzung die Shell zwischen Bestätigung und Ausführung anders erkannt (etwa
+  nach einem Neuverbinden), wird das Passwort nicht übergeben, das Kommando
+  läuft unverändert, und ein fehlgeschlagener Aufruf trägt den Hinweis zur
+  nicht-POSIX-Shell. Das gilt für ein bestätigtes, ein bearbeitetes und ein
+  automatisch ausgeführtes Kommando; fehlt die Shell der Entscheidung, wird
+  ebenfalls nichts übergeben. Eine geänderte Shell nimmt das Passwort nur weg,
+  sie fügt es nie hinzu.
 - Das Sudo-Passwort hat kein Ablaufdatum und keine erneute Abfrage; es folgt
   damit dem Modell des Login-Passworts.

@@ -85,6 +85,7 @@ impl<'a> CloseContext<'a> {
     /// ended, the MCP extensions learn that the MCP session is gone.
     async fn notify_mcp_session_closed(
         &self,
+        session_id: SessionId,
         info: Option<app_logic::mcp_sessions::McpSessionInfo>,
     ) {
         let (Some(ext), Some(info)) = (self.mcp_extensions, info) else {
@@ -92,8 +93,12 @@ impl<'a> CloseContext<'a> {
         };
         let client = info.client_name;
         let key = mcp_server::McpSessionKey::new(Some(info.server_id), client.as_deref());
-        ext.notify_session_closed(&mcp_server::McpCallContext::new(key, client))
-            .await;
+        ext.notify_session_closed(
+            &mcp_server::McpCallContext::new(key, client).with_session_instance(Some(
+                mcp_server::McpSessionInstance::new(session_id.as_u128()),
+            )),
+        )
+        .await;
     }
 
     async fn close_task_scope(&self, session_id: SessionId) {
@@ -129,7 +134,7 @@ impl<'a> CloseContext<'a> {
             // No `Session` (closed during the host-key dialog): nothing is
             // known to run, but the scope is closed all the same.
             self.close_task_scope(session_id).await;
-            self.notify_mcp_session_closed(mcp_info).await;
+            self.notify_mcp_session_closed(session_id, mcp_info).await;
             return None;
         };
 
@@ -147,7 +152,7 @@ impl<'a> CloseContext<'a> {
         // actor, connection watch, SFTP pumps, auto-reconnect, MCP action
         // task) are cancelled and awaited.
         self.close_task_scope(session_id).await;
-        self.notify_mcp_session_closed(mcp_info).await;
+        self.notify_mcp_session_closed(session_id, mcp_info).await;
         // Issue #1505: after the scope closed, so events of the cancelled action task
         // reach the observers before the end.
         // Issue #1507: a connection that was already lost reported that.
@@ -577,6 +582,11 @@ mod tests {
         assert_eq!(
             got[0].session_key(),
             &mcp_server::McpSessionKey::new(Some(server_id), Some("agent"))
+        );
+        // Issue #2224: the instance is the one the session's calls carry.
+        assert_eq!(
+            got[0].session_instance(),
+            Some(mcp_server::McpSessionInstance::new(mcp_session.as_u128()))
         );
     }
 

@@ -12,8 +12,10 @@ use crate::events::TestEmitter;
 use crate::orchestration::run_chat_turn;
 use crate::session::SessionManager;
 
+use super::super::remote_files::under_posix_sh;
 use super::super::test_support::*;
 use super::*;
+use ssh_manager_core::ssh::CommandShell;
 
 #[tokio::test]
 async fn test_autoexec_path_runs_command_and_records_result() {
@@ -946,21 +948,77 @@ fn markers() -> SudoMarkers {
     }
 }
 
+/// Runs the rewritten form of `sudo ls` in a real `shell` with a stand-in
+/// `sudo` that succeeds for `-v` and exits with 3 for the command itself.
+/// `None` when the shell is not installed.
+#[cfg(unix)]
+fn exit_code_of_rewritten_sudo(
+    shell: &str,
+    shell_kind: CommandShell,
+    prelude: &str,
+) -> Option<Option<i32>> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let fake = dir.path().join("sudo");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\n[ \"$3\" = -v ] || [ \"$1\" = -S ] && exit 0\nexit 3\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let rewritten = command_with_stdin_password_flag("sudo ls", &markers(), shell_kind)
+        .expect("the form is built");
+    let path = format!(
+        "{}:{}",
+        dir.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let status = std::process::Command::new(shell)
+        .arg("-c")
+        .arg(format!("{prelude}{rewritten}"))
+        .env("PATH", path)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .ok()?;
+    Some(status.code())
+}
+
+/// Issue #2024: on fish, csh/tcsh and zsh the ending `exit $status` reports
+/// the command's own exit code.
+#[cfg(unix)]
+#[test]
+fn test_non_posix_ending_reports_the_exit_code_in_real_shells() {
+    for shell in ["zsh", "tcsh", "fish"] {
+        if let Some(code) = exit_code_of_rewritten_sudo(shell, CommandShell::Status, "") {
+            assert_eq!(code, Some(3), "{shell}");
+        }
+    }
+}
+
+/// Issue #2024: the POSIX ending does not depend on `status` or `set -u`.
+#[cfg(unix)]
+#[test]
+fn test_posix_ending_ignores_nounset_and_an_inherited_status_variable() {
+    for prelude in ["set -u; ", "status=7; ", "set -u; status=7; "] {
+        let code = exit_code_of_rewritten_sudo("sh", CommandShell::Posix, prelude);
+        assert_eq!(code, Some(Some(3)), "{prelude}");
+    }
+}
+
 #[test]
 fn test_command_with_stdin_password_flag_inserts_prompt_options() {
     assert_eq!(
-        command_with_stdin_password_flag("sudo systemctl restart nginx", &markers(), true),
-        Some(
-            "sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit $s"
-                .to_string()
-        )
+        command_with_stdin_password_flag("sudo systemctl restart nginx", &markers(), CommandShell::Posix),
+        Some(under_posix_sh(
+            "set +eu; sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit \"$s\""
+        ))
     );
 }
 
 #[test]
 fn test_command_with_stdin_password_flag_none_for_non_elevated_command() {
     assert_eq!(
-        command_with_stdin_password_flag("ls -la", &markers(), true),
+        command_with_stdin_password_flag("ls -la", &markers(), CommandShell::Posix),
         None
     );
 }
@@ -970,19 +1028,18 @@ fn test_command_with_stdin_password_flag_leaves_existing_dash_s_untouched() {
     // KI/Nutzer hat die Passworteingabe bereits selbst vorgesehen —
     // nicht gegensteuern (s. Doc-Kommentar). Only sudo's own options count.
     assert_eq!(
-        command_with_stdin_password_flag("sudo -S apt update", &markers(), true),
+        command_with_stdin_password_flag("sudo -S apt update", &markers(), CommandShell::Posix),
         None
     );
     assert_eq!(
-        command_with_stdin_password_flag("sudo -A apt update", &markers(), true),
+        command_with_stdin_password_flag("sudo -A apt update", &markers(), CommandShell::Posix),
         None
     );
     assert_eq!(
-        command_with_stdin_password_flag("sudo sort -S 1M f", &markers(), true),
-        Some(
-            "sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n sort -S 1M f; s=$?; sudo -k; exit $s"
-                .to_string()
-        )
+        command_with_stdin_password_flag("sudo sort -S 1M f", &markers(), CommandShell::Posix),
+        Some(under_posix_sh(
+            "set +eu; sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n sort -S 1M f; s=$?; sudo -k; exit \"$s\""
+        ))
     );
 }
 

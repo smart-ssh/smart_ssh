@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use ssh_manager_core::ai::{ActionSchema, AiEvent, AiProvider, RedactedContext, SessionContext};
 
-use crate::action::parameters_json_schema;
+use crate::action::tool_parameters_json_schema;
 use crate::common::frame_loop;
 use crate::common::max_tokens_retry::{
     retry_stream_with_overload, ConnectFn, RawEvent, RetryParams,
@@ -192,13 +192,13 @@ fn chat_content(parts: Vec<crate::content::ContentPart>) -> Value {
     Value::Array(blocks)
 }
 
-fn openai_tool_definition(action: &ActionSchema) -> Value {
+pub(crate) fn openai_tool_definition(action: &ActionSchema) -> Value {
     json!({
         "type": "function",
         "function": {
             "name": action.name,
             "description": action.description,
-            "parameters": parameters_json_schema(action),
+            "parameters": tool_parameters_json_schema(action),
         }
     })
 }

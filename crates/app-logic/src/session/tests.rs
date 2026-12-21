@@ -78,7 +78,7 @@ impl SshTransport for UnusedTransport {
     }
 }
 
-fn dummy_session(server_id: ServerId) -> Session {
+pub(super) fn dummy_session(server_id: ServerId) -> Session {
     Session::new(SessionParts {
         transport: SessionTransport::new(Box::new(UnusedTransport)),
         server_id,
@@ -116,7 +116,9 @@ fn dummy_session(server_id: ServerId) -> Session {
             // Spec 0092, A1.2: in Test-Fixtures wie in der App standardmäßig
             // „an".
             red_risk_always_confirm: true,
-            posix_shell: std::sync::atomic::AtomicBool::new(true),
+            shell: crate::session::CommandShellCell::new(
+                ssh_manager_core::ssh::CommandShell::Posix,
+            ),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),
@@ -881,6 +883,7 @@ async fn test_ext_rebuild_redactors_for_open_sessions_touches_open_servers_only(
         pending_auth_prompts: Default::default(),
         connect_attempts: Default::default(),
         pending_action_confirmations: ConfirmationRegistry::new(),
+        pending_request_hub: Default::default(),
         running_command_cancellations: Arc::new(ConfirmationRegistry::new()),
         mcp: crate::state::McpState::default(),
         rate_limit_registry: ai_providers::RateLimitRegistry::new(),
@@ -1479,7 +1482,11 @@ mod shell_ends_at_once {
     use super::*;
     use std::time::Duration;
 
-    struct ChannelShell(tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>);
+    /// The second field is dropped with the shell, i.e. when the actor ends.
+    struct ChannelShell(
+        tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+        #[allow(dead_code)] Option<tokio::sync::oneshot::Sender<()>>,
+    );
     #[async_trait::async_trait]
     impl InteractiveShell for ChannelShell {
         async fn write(&mut self, _: &[u8]) -> Result<(), SshError> {
@@ -1498,6 +1505,8 @@ mod shell_ends_at_once {
         out: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
         input: mpsc::Sender<TerminalCommand>,
         emitter: Arc<crate::events::TestEmitter>,
+        /// Resolves once the actor has ended and dropped its shell.
+        ended: tokio::sync::oneshot::Receiver<()>,
     }
 
     fn rig(loss: Option<ssh_manager_core::ssh::ConnectionLossWatch>) -> Rig {
@@ -1506,11 +1515,12 @@ mod shell_ends_at_once {
         let (out, rx) = tokio::sync::mpsc::unbounded_channel();
         let (input, cmd_rx) = mpsc::channel(8);
         let emitter = Arc::new(crate::events::TestEmitter::default());
+        let (ended_tx, ended) = tokio::sync::oneshot::channel();
         *session.conn.terminal.lock().unwrap() = Some(input.clone());
         spawn_terminal_actor(
             Uuid::new_v4(),
             Arc::clone(&session),
-            Box::new(ChannelShell(rx)),
+            Box::new(ChannelShell(rx, Some(ended_tx))),
             cmd_rx,
             emitter.clone(),
             &test_scope(),
@@ -1520,6 +1530,7 @@ mod shell_ends_at_once {
             out,
             input,
             emitter,
+            ended,
         }
     }
 
@@ -1584,7 +1595,10 @@ mod shell_ends_at_once {
             _: ssh_manager_core::ssh::PtySize,
         ) -> Result<Box<dyn InteractiveShell>, SshError> {
             self.opened.store(true, std::sync::atomic::Ordering::SeqCst);
-            Ok(Box::new(ChannelShell(self.rx.take().expect("one shell"))))
+            Ok(Box::new(ChannelShell(
+                self.rx.take().expect("one shell"),
+                None,
+            )))
         }
         async fn open_sftp(
             &mut self,
@@ -1639,6 +1653,74 @@ mod shell_ends_at_once {
         assert!(rig.session.open_shell(size).await.is_ok());
         assert!(opened.load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!(rig.session.capabilities().shell, ShellCapability::Available);
+    }
+
+    /// Issue #2130: a shell that ends because a reconnect replaced its
+    /// connection is not "no shell on this server" for the new connection.
+    #[tokio::test(start_paused = true)]
+    async fn test_shell_ended_by_a_reconnect_does_not_mark_the_new_connection() {
+        let rig = rig(None);
+        let opened = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (out, rx) = tokio::sync::mpsc::unbounded_channel();
+        *rig.session.conn.status.lock().unwrap() = ConnectionStatus::Disconnected;
+        let claim = rig.session.begin_reconnect().expect("claim");
+        claim
+            .succeed(
+                Box::new(ShellTransport {
+                    opened: opened.clone(),
+                    _out: out,
+                    rx: Some(rx),
+                }),
+                Box::new(DefaultOutputRedactor::new()),
+                false,
+                None,
+            )
+            .await;
+        // The old shell is dropped by the reconnect and hits EOF.
+        drop(rig.out);
+        let _ = rig.ended.await;
+        // The healthy new connection stays up and silent.
+        assert_eq!(
+            *rig.session.conn.status.lock().unwrap(),
+            ConnectionStatus::Connected
+        );
+        assert_eq!(status_events(&rig.emitter), 0);
+        assert_eq!(rig.session.capabilities().shell, ShellCapability::Unknown);
+        let size = ssh_manager_core::ssh::PtySize { cols: 80, rows: 24 };
+        assert!(rig.session.open_shell(size).await.is_ok());
+        assert!(opened.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    /// Issue #2130: the reconnect lands while the actor waits for a loss
+    /// signal; the verdict must not hit the new connection.
+    #[tokio::test(start_paused = true)]
+    async fn test_shell_ended_while_a_reconnect_lands_in_the_grace_wait() {
+        // A watch that never signals, so the actor waits out the grace time.
+        let (_loss_tx, loss_rx) = tokio::sync::watch::channel(None);
+        let rig = rig(Some(loss_rx));
+        drop(rig.out);
+        // Let the actor reach its grace wait (timers are paused), then reconnect.
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        let (out, rx) = tokio::sync::mpsc::unbounded_channel();
+        *rig.session.conn.status.lock().unwrap() = ConnectionStatus::Disconnected;
+        let claim = rig.session.begin_reconnect().expect("claim");
+        claim
+            .succeed(
+                Box::new(ShellTransport {
+                    opened: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                    _out: out,
+                    rx: Some(rx),
+                }),
+                Box::new(DefaultOutputRedactor::new()),
+                false,
+                None,
+            )
+            .await;
+        let _ = rig.ended.await;
+        assert_eq!(rig.session.capabilities().shell, ShellCapability::Unknown);
+        assert_eq!(status_events(&rig.emitter), 0);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1917,4 +1999,20 @@ mod reconnect_reopens_sftp {
     async fn test_reconnect_clears_sftp_flags_when_the_open_hangs() {
         assert_reconnect_loses_sftp(true).await;
     }
+}
+
+/// Issue #2247: a failure with fenced server text still marks the session as
+/// having read untrusted content; a plain failure does not.
+#[test]
+fn test_history_contains_untrusted_content_for_action_error() {
+    let msg = |text: &str| {
+        vec![ChatMessage {
+            role: Role::ActionResult,
+            content: MessageContent::ActionError(text.to_string()),
+        }]
+    };
+    assert!(history_contains_untrusted_content(&msg(
+        "failed:\n<stderr>\n<source>/a</source>\ndenied\n</stderr>"
+    )));
+    assert!(!history_contains_untrusted_content(&msg("failed")));
 }
