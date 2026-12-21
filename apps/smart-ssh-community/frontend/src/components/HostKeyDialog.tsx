@@ -55,11 +55,10 @@ export function HostKeyDialog({ event, onDecision }: HostKeyDialogProps) {
   // der Verbindungsaufbau bliebe unbestätigt hängen. Ein Portal nach
   // `document.body` umgeht das, ohne `ServerList`s Zustand/Logik verschieben
   // zu müssen.
-  // Seit Issue #12 (ADR 0104) rendert das stets gemountete
-  // `HostKeyPromptHost` an der `App`-Wurzel den Verbindungs-Dialog statt
-  // `ServerList`; das Portal bleibt trotzdem nötig — `ServerForm` zeigt
-  // diesen Dialog für die Test-Verbindung aus seinem eigenen (ausblendbaren)
-  // Teilbaum heraus.
+  // Den Verbindungs-Dialog rendert das stets gemountete `HostKeyPromptHost`
+  // an der `App`-Wurzel (Issue #12, ADR 0104); das Portal ist trotzdem
+  // nötig — `ServerForm` zeigt diesen Dialog für die Test-Verbindung aus
+  // seinem eigenen (ausblendbaren) Teilbaum heraus.
   const rejectLabel = isMismatch ? t("hostKeyDialog.cancelConnection") : t("hostKeyDialog.reject");
   const trustLabel = isMismatch ? t("hostKeyDialog.trustAnyway") : t("hostKeyDialog.trust");
   const rowClass = "grid grid-cols-[6rem_1fr] gap-3 border-t border-border px-3 py-2 first:border-t-0 narrow:grid-cols-1 narrow:gap-1";

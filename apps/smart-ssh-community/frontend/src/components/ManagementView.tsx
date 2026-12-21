@@ -121,7 +121,7 @@ export function ManagementView({
   // Issue #63: neuer Ort des gerade geöffneten Elements nach einem
   // erfolgreichen Verschieben per Drag-and-drop. `ServerForm`/`GroupForm`
   // übernehmen daraus nur das Gruppen- bzw. Übergruppen-Feld, alle übrigen
-  // ungespeicherten Eingaben bleiben stehen (kein Remount mehr, s. Issue
+  // ungespeicherten Eingaben bleiben stehen (kein Remount, s. Issue
   // #48). Ohne diese Übernahme stünde im Formular noch die alte Gruppe,
   // und ein späteres Speichern würde das Verschieben still rückgängig
   // machen. Jedes Verschieben erzeugt ein neues Objekt, damit das Formular
