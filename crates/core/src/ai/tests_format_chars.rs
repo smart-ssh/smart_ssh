@@ -244,3 +244,22 @@ fn test_copied_byte_that_a_raw_view_rule_replaced_is_masked() {
     assert!(!out.contains("tok"), "{out:?}");
     assert!(out.contains("[REDACTED]"), "{out:?}");
 }
+
+/// Without the absorbing step of the redactor (rules only): a format
+/// character next to a placeholder that a rule wrote, or at the end of the
+/// text behind it, is not written back.
+#[test]
+fn test_union_drops_format_characters_next_to_a_rule_placeholder() {
+    let rule = regex::Regex::new(r"AKIA[A-Z]{12}").unwrap();
+    let rules = [(&rule, "[REDACTED]")];
+    let none = |_: &str| Vec::new();
+    let run =
+        |text: &str| super::terminal_escapes::redact_escaped(text, &rules, &none, "[REDACTED]");
+    assert_eq!(
+        run("a \u{200B}AKIAABCDEFGHIJKL\u{200B} b"),
+        "a [REDACTED] b"
+    );
+    assert_eq!(run("a AKIAABCDEFGHIJKL\u{200B}"), "a [REDACTED]");
+    // Between two bytes that stay: written back.
+    assert_eq!(run("a\u{200B}b AKIAABCDEFGHIJKL"), "a\u{200B}b [REDACTED]");
+}
