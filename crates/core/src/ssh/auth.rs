@@ -26,8 +26,8 @@ fn credential_lookup_error(err: CredentialError, secret: SecretKind) -> SshError
         CredentialError::Backend(payload) => {
             // Durch den Redactor, obwohl A7 Schlüsselbund-Fehlerwerte von
             // Spec 0094 ausnimmt und die vermessenen Stores (§1) ihre
-            // Nutzlast nicht aus dem abgelehnten Wert bilden
-            // (spec-reviewer Runde 1). Begründung: A5 erklärt genau diese
+            // Nutzlast nicht aus dem abgelehnten Wert bilden.
+            // Begründung: A5 erklärt genau diese
             // Nutzlast für unzustellbar, und ein Log ist eine Datensenke.
             // Spiegelt ein künftiger Store den Wert doch in seiner Meldung,
             // steht er sonst bei `RUST_LOG=debug` im Klartext in der Datei.
@@ -42,7 +42,7 @@ fn credential_lookup_error(err: CredentialError, secret: SecretKind) -> SshError
             );
             SshError::CredentialStoreFailed { secret, hop: None }
         }
-        // **Ausdrücklich `NotFound`, kein Catch-all** (spec-reviewer Runde 1):
+        // **Ausdrücklich `NotFound`, kein Catch-all**:
         // Käme eine dritte `CredentialError`-Variante hinzu, reichte ein
         // Catch-all ihre Nutzlast stillschweigend in die Meldung und damit
         // ans Frontend — genau der Zustand, den A5 abschafft. So scheitert
@@ -192,7 +192,7 @@ impl std::error::Error for KeyFileError {}
 
 /// Die äußere Grenze zum Dateisystem (Spec 0076, §4.2) — `core` liest
 /// keine Datei selbst, so wie es auch keine SSH-Verbindung selbst aufbaut.
-/// Die konkrete Umsetzung liegt in `app-shell`, in Tests steht eine
+/// Die konkrete Umsetzung liegt in `app-logic` (`key_files::OsKeyFileReader`), in Tests steht eine
 /// Attrappe ([`super::mock::MockKeyFileReader`]).
 ///
 /// Kein `Send + Sync`-Bound am Trait selbst — dasselbe Vorgehen wie bei

@@ -410,9 +410,8 @@ impl SshError {
     /// **Wohnt in `core`, obwohl nur `ssh-transport` sie produktiv aufruft**
     /// (`auth::name_hop`): Der Verbindungstest braucht dieselbe Benennung für
     /// Hops ab dem zweiten, die gegen einen echten Server nicht erreichbar
-    /// sind (ADR 0008, Spec 0098 §7 Ebene V1). Vorher war das dort
-    /// nachgebaut — und ein Nachbau prüft sich selbst, nicht die Produktion
-    /// (spec-reviewer Runde 1).
+    /// sind (ADR 0008, Spec 0098 §7 Ebene V1). Ein Nachbau im
+    /// Test würde sich selbst prüfen, nicht die Produktion.
     pub fn named_for_hop(self, username: &str, host: &str, port: u16) -> SshError {
         match self {
             SshError::CredentialResolutionFailed(message) => {

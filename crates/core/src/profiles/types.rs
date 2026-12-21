@@ -252,7 +252,7 @@ pub enum NoteTarget {
 /// UUID`-Bugfall. Stattdessen wählt die KI nur noch zwischen zwei relativen
 /// Optionen; das Backend löst daraus die tatsächliche `ServerId`/`GroupId`
 /// **selbst** aus dem Session-Kontext auf (nie eine von der KI gelieferte
-/// ID, s. `app-shell::orchestration::resolve_note_target`).
+/// ID, s. `app-logic::orchestration::notes::resolve_note_target`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub enum NoteTargetSelector {
@@ -272,7 +272,7 @@ pub enum NoteTargetSelector {
 /// Festplatte geschrieben (Spec 0012, Abschnitt 2). `ReadRemoteFile`/
 /// `WriteRemoteFile` laufen — wie `SuggestCommand` — durch die Filter-Engine
 /// (über die Pseudokommandos `sftp-read`/`sftp-write`, s.
-/// `app_tauri::orchestration::evaluate_action`), `WriteRemoteFile` bekommt
+/// `app-logic::orchestration::action_exec::evaluate_action`), `WriteRemoteFile` bekommt
 /// dabei aber nie `AutoExec` (Spec 0020, Abschnitt 4.2, Punkt 2). Bewusst
 /// **keine** `RemoveRemoteFile`/`RenameRemoteFile`/`CreateRemoteDir`-
 /// Varianten (Spec 0020, Abschnitt 4.4) — dafür bleibt `SuggestCommand`

@@ -3,14 +3,14 @@
 //! feature = "test-support"))]` statt nur `#[cfg(test)]`: reine
 //! `#[cfg(test)]`-Module sind ausschließlich innerhalb dieser Crate
 //! sichtbar, aber die Kontroll-Logik für `ReadRemoteFile`/`WriteRemoteFile`
-//! (Spec 0020, Abschnitt 4) lebt in `crates/app-shell` — das
-//! `test-support`-Feature dieser Crate macht `MockSftpSession` für dessen
+//! (Spec 0020, Abschnitt 4) lebt in `crates/app-logic` und `crates/app-shell` — das
+//! `test-support`-Feature dieser Crate macht `MockSftpSession` für deren
 //! `[dev-dependencies]` nutzbar (dasselbe Muster wie andere Crates es für
 //! geteilte Test-Doubles verwenden).
 //!
 //! Zustand liegt hinter `Arc<StdMutex<..>>` statt als einfaches Feld:
 //! `MockSftpSession` wird typischerweise als `Box<dyn SftpSession>` in eine
-//! `Session` verschoben (s. `app_tauri::session::Session::sftp`), ein Test
+//! `Session` verschoben (s. `app_logic::session::Session::sftp`), ein Test
 //! kann danach also nicht mehr direkt auf das ursprüngliche Objekt
 //! zugreifen. Ein vor dem Verschieben gezogener `.clone()` (billig — teilt
 //! sich denselben `Arc`) bleibt als Prüf-Handle nutzbar, um z. B. zu

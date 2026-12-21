@@ -30,8 +30,7 @@ impl RuleBasedRiskClassifier {
     /// Teilkommando einzeln gegen beide Musterlisten und behält je Achse
     /// das höchste gefundene Level.
     pub fn classify(&self, command: &str) -> RiskAssessment {
-        // Unabhängiger Review-Pass (Spec 0026): `segment_command` rekursiert
-        // pro `$(...)`-Verschachtelungsebene ohne jede Tiefen-/Längenschranke
+        // `segment_command` rekursiert pro `$(...)`-Verschachtelungsebene ohne jede Tiefen-/Längenschranke
         // (anders als die Filter-Engine, die `DEFAULT_MAX_COMMAND_LENGTH`
         // bereits VOR jedem Parsing prüft, `filter::engine`) — ein
         // KI-vorgeschlagenes Kommando mit tausenden verschachtelten `$(`
@@ -220,8 +219,7 @@ fn rate_segments(
     resolved: Vec<String>,
     acc: &mut RiskAccumulator,
 ) -> Vec<String> {
-    // Unabhängiger Review-Pass (Spec 0026): ohne dieselbe Normalisierung,
-    // die die Filter-Engine für ihre eigene Hard-Blacklist anwendet
+    // Ohne dieselbe Normalisierung, die die Filter-Engine für ihre eigene Hard-Blacklist anwendet
     // (`resolve_effective_command` — wiederholtes Entfernen von
     // `sudo`/`doas`/Wrapper-Präfixen und Variablen-Zuweisungen), sind
     // fast alle Risiko-Muster durch ein vorangestelltes `sudo`/`env`/
@@ -315,7 +313,7 @@ const SFTP_SERVER_RED_REASON: &str =
 
 /// ADR 0058 §8 (Entscheidung, 2026-09-21): liefert eine Begründung,
 /// wenn `command` `sftp-server` aufruft. Der Aufrufer
-/// (`app-shell::orchestration::handle_action_proposed`) macht aus
+/// (`app-logic::orchestration::action_exec::handle_action_proposed`) macht aus
 /// `AutoExec` dann immer `Confirm` — auch gegen eine Allow-Regel.
 ///
 /// Wie bei [`secret_path_read_reason`] als ODER aufgebaut: (a) das
@@ -374,12 +372,12 @@ pub fn sftp_server_invocation_reason(command: &str) -> Option<CommandCheckFindin
 
 /// Spec 0068, Teil 2: liefert eine Begründung, wenn `command` den Inhalt
 /// eines Secret-Pfads in die Ausgabe bringt (oder vom Server wegträgt). Der
-/// Aufrufer (`app-shell::orchestration::handle_action_proposed`) macht aus
+/// Aufrufer (`app-logic::orchestration::action_exec::handle_action_proposed`) macht aus
 /// `AutoExec` dann **immer** `Confirm` — auch wenn eine Allow-Regel greift
 /// —, reine Eskalation wie bei Spec 0039. Eine `Deny`-Entscheidung bleibt
 /// unberührt.
 ///
-/// **Nie schwächer als die erste Fassung** (zweite Review-Runde, ERHÖHT):
+/// **Nie schwächer als die erste Fassung:**
 /// die erste Fassung ([`first_version_secret_read_reason`]) läuft
 /// unverändert weiter; die erweiterte Prüfung
 /// ([`extended_secret_read_reason`]) kommt nur hinzu. Eine Umstellung der
@@ -460,7 +458,7 @@ fn first_version_secret_read_reason(command: &str) -> Option<CommandCheckFinding
     None
 }
 
-/// Erweiterte Prüfung (spec-reviewer-Funde, ERHÖHT). Pro Teilkommando
+/// Erweiterte Prüfung. Pro Teilkommando
 /// (dieselbe Zerlegung wie die erste Fassung), auf quote-bewusst zerlegten
 /// Wörtern mit lexikalisch normalisierten Pfaden (`//`, `/./`, `x/../`).
 /// Eskaliert, wenn:
@@ -509,8 +507,8 @@ struct NestedBudget {
 const MAX_NESTED_CHECKS: usize = 64;
 
 /// Programme, die ihre Argumente (auch gequotete) an eine weitere Shell
-/// geben — dort expandieren Platzhalter doch (dritte Review-Runde:
-/// `watch 'cat /etc/sha*'`, `ssh h cat '/etc/sha*'`).
+/// geben — dort expandieren Platzhalter doch (`watch 'cat /etc/sha*'`,
+/// `ssh h cat '/etc/sha*'`).
 pub(super) const RESHELL_COMMANDS: &[&str] = &[
     "sh",
     "bash",
@@ -534,7 +532,7 @@ pub(super) const RESHELL_COMMANDS: &[&str] = &[
     "nsenter",
     "chroot",
     "systemd-run",
-    // vierte Review-Runde
+    // Weitere Shells.
     "csh",
     "tcsh",
     "ash",
@@ -591,7 +589,7 @@ fn extended_secret_read_reason_in(
         let mut words = shell_words(&lower);
         // In einer weiteren Shell expandieren auch gequotete Platzhalter —
         // aber nur für die Wörter NACH dem weitergebenden Programm in
-        // derselben Pipeline-Stufe (vierte Review-Runde: `docker logs web |
+        // derselben Pipeline-Stufe (`docker logs web |
         // sed 's/.*x//'` ist kein Fall). Ein mehrwortiger Code-String ist
         // selbst ein Kommando; er wird im ganzen Teilkommando geprüft, damit
         // auch `echo '…' | sh` erfasst bleibt.
@@ -632,7 +630,7 @@ fn extended_secret_read_reason_in(
             }
         }
 
-        // Ohne bestimmbare `cd`-Präfixe trotzdem prüfen (vierte Runde): mit
+        // Ohne bestimmbare `cd`-Präfixe trotzdem prüfen: mit
         // den festen Stellvertreter-Verzeichnissen.
         let prefixes_for_globs = cd_prefixes.as_deref().unwrap_or(&[]);
         let globbed = words.iter().find_map(|word| {
@@ -890,7 +888,7 @@ fn strip_quotes(text: &str) -> String {
 ///
 /// `//` → `/`, `/./` → `/`, `x/../` → `` (wiederholt, rein lexikalisch).
 /// Pfadteile enthalten keine Shell-Trenner (`credentials</../dev/null`
-/// darf `credentials` nicht wegkürzen — zweite Review-Runde).
+/// darf `credentials` nicht wegkürzen).
 pub(super) fn normalize_path(text: &str) -> String {
     static PARENT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let parent = PARENT.get_or_init(|| {
@@ -1138,7 +1136,7 @@ pub(super) fn cd_prefixes(command: &str) -> Option<Vec<String>> {
             Some(word) => {
                 let target = normalize_path(word.text.trim_end_matches('/'));
                 // Mehrstufig: `cd /etc/ssl && cd private` → auch
-                // `/etc/ssl/private/` (dritte Review-Runde).
+                // `/etc/ssl/private/`.
                 if !target.starts_with(['/', '~']) {
                     let chained: Vec<String> = prefixes
                         .iter()

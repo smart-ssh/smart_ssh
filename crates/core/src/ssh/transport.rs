@@ -309,8 +309,7 @@ pub enum TransferEnd {
 /// (das als `Arc<Mutex<..>>` zwischen Kommando-Ausführung und Terminal-Aktor
 /// geteilt wird).
 ///
-/// **Keine Default-Rümpfe in diesem Trait** (Spec 0085, A1.1, spec-reviewer
-/// Runde 1/2): Der erhöhte Dateibrowser-Kanal wird über einen Wrapper benutzt,
+/// **Keine Default-Rümpfe in diesem Trait** (Spec 0085, A1.1): Der erhöhte Dateibrowser-Kanal wird über einen Wrapper benutzt,
 /// der vor **jeder einzelnen** Operation prüft, ob der erhöhte Modus noch gilt
 /// (`app_shell::commands::elevation::BrowserSftp`). Dass jede Operation dort
 /// einzeln auftaucht und einzeln geprüft wird, erzwingt der Compiler — aber

@@ -1,12 +1,10 @@
 //! Session-Modell — Zielbild für eine künftige, vereinheitlichte
 //! Sitzungs-Persistenz (Spec 0037, Abschnitt 7). **Reine Typdefinitionen**,
 //! bewusst ohne jede Implementierung: die bestehende Chat-Session-
-//! Persistenz (Spec 0034, ggf. Spec 0036) wird im Rahmen dieser Spec
-//! **nicht** zwangsweise auf dieses Modell migriert — das ist Gegenstand
-//! eines separaten Sitzungs-Abgleichs (Spec 0037, Abschnitt 8) und einer
-//! möglichen eigenen Folge-Spec. Diese Typen bleiben deshalb bewusst
-//! (noch) nirgends im Code verwendet — das ist beabsichtigt, kein
-//! übersehener Anschluss.
+//! Persistenz (Spec 0034) benutzt dieses Modell nicht zwingend und ist
+//! nicht darauf migriert. Diese Typen sind deshalb bewusst (noch)
+//! nirgends im Code verwendet — das ist beabsichtigt, kein übersehener
+//! Anschluss.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -17,8 +15,8 @@ use crate::filter::{Decision, RuleId, RuleOrigin};
 use crate::shared::ServerId;
 
 /// Eindeutige Kennung einer [`Session`] — eigener Typ statt Wiederverwendung
-/// einer der bestehenden `app-shell`-internen `SessionId`-Alias (Spec 0007),
-/// da `core` keine Abhängigkeit auf `app-shell` haben darf (umgekehrt schon,
+/// des `SessionId`-Alias in `app-logic` (Spec 0007),
+/// da `core` keine Abhängigkeit auf `app-logic` haben darf (umgekehrt schon,
 /// s. Moduldoc `lib.rs`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SessionId(pub Uuid);
@@ -37,7 +35,7 @@ impl Default for SessionId {
 
 /// Wer eine Sitzung ausgelöst hat — Spec 0037, Abschnitt 7 nennt
 /// `Human | McpAgent { agent_id }` (dasselbe Unterscheidungsprinzip wie
-/// das bestehende `app-shell::dto::ActionOrigin`, hier aber als Teil des
+/// das bestehende `app-logic::dto::ActionOrigin`, hier aber als Teil des
 /// Ziel-Session-Modells in `core`, nicht als Tauri-DTO).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SessionOrigin {
@@ -48,10 +46,8 @@ pub enum SessionOrigin {
 /// Eine Nachricht im kanonischen, providerneutralen Format (Spec 0037,
 /// Abschnitt 7: "kanonisches Format, redigiert") — bewusst schlanker als
 /// das bestehende `ai::ChatMessage`/`MessageContent` (Spec 0006/0034), das
-/// noch an den aktuellen Chat-Turn-Ablauf gebunden ist (`CommandResult`/
-/// `ActionRejected`-Varianten). Ob/wie beide Modelle zusammengeführt
-/// werden, ist Teil des in Abschnitt 8 beschriebenen Sitzungs-Abgleichs,
-/// nicht dieser Spec.
+/// an den aktuellen Chat-Turn-Ablauf gebunden ist (`CommandResult`/
+/// `ActionRejected`-Varianten). Beide Modelle sind nicht zusammengeführt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Message {
     pub role: Role,
