@@ -1733,5 +1733,18 @@
     "summaryFailed_other": "{{count}} fehlgeschlagen",
     "remaining": "noch {{time}}",
     "mcpServerTitle": "MCP-Server"
+  },
+  "noteDiff": {
+    "added": "Hinzugefügte Zeile",
+    "removed": "Entfernte Zeile",
+    "changed": "Geänderte Zeile",
+    "moved": "verschoben",
+    "movedFromTo": "Von Zeile {{from}} nach Zeile {{to}} verschoben",
+    "removedPart": "Entfernt",
+    "addedPart": "Hinzugefügt",
+    "invisibleChar": "Unsichtbares Zeichen {{label}}",
+    "invisibleCharRun": "Unsichtbares Zeichen {{label}}, {{times}}-mal",
+    "invisibleMore": "{{times}} weitere unsichtbare Zeichen",
+    "invisibleCount": "Unsichtbare Zeichen: {{n}}"
   }
 }
