@@ -245,7 +245,7 @@ export function SessionView({
       : clampRightPanelWidthForDisplay(preferredRightWidth, containerWidth);
 
   // Kein Seiteneffekt im State-Updater (StrictMode ruft ihn doppelt auf, wie in
-  // `FileBrowserPanel.tsx`) — `preferredRightWidthRef` hält den Wert
+  // `fileBrowser/useFileColumns.ts`) — `preferredRightWidthRef` hält den Wert
   // synchron nach, `handleSplitDragEnd` liest ihn direkt.
   const preferredRightWidthRef = useRef(preferredRightWidth);
   useEffect(() => {

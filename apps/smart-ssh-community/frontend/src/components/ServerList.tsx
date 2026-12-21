@@ -158,15 +158,6 @@ interface ServerListProps {
    * geöffnetem Neu-Formular, diese Gruppe vorbelegt. */
 }
 
-/** Spec 0047, Fund D2: bislang zeigte dieser Screen bei jedem Fehler nur
- * `commandErrorMessage(err)` — den rohen, immer deutschen `Display`-Text
- * des Backend-Fehlers, auch wenn ein `code` vorhanden und übersetzt wäre
- * (z. B. `SshError` beim eigentlichen Verbindungsaufbau, s.
- * `commands.rs::connect_session`). Nutzt stattdessen den bestehenden
- * Spec-0024-Mechanismus und fällt nur auf den rohen Text zurück, wenn
- * wirklich kein bekannter Code vorliegt. Als Modul-Funktion (statt einer
- * im Komponentenkörper geschlossenen Closure über `t`) definiert, damit
- * sie referenziell stabil ist und keine `useEffect`-Dependency wird. */
 /** Issue #667 / Spec 0109 C3: names the key file as missing on this device
  * (e.g. after a backup import). A failed pre-check shows nothing — the file
  * is checked again when connecting. */
@@ -201,8 +192,9 @@ function KeyFileMissingNote({ path }: { path: string }) {
  * Die Host-Key-Abfrage (`host-key-verification-needed`) zeigt nicht diese
  * Liste, sondern das stets gemountete `HostKeyPromptHost` an der
  * `App`-Wurzel (Issue #12 / ADR 0104) — diese Liste ist bei aktivem
- * "Verwalten"-/"Filter-Regeln"-Tab nicht gemountet. Endet ein `connect()`
- * hier, schließt `clearHostKeyPrompt()` eine evtl. noch offene Abfrage.
+ * "Verwalten"-/"Filter-Regeln"-Tab nicht gemountet. Endet ein `connect()`,
+ * schließt `useSessionTabs` eine evtl. noch offene Abfrage
+ * (`clearHostKeyPrompt()`).
  */
 export function ServerList({
   onStartConnect,

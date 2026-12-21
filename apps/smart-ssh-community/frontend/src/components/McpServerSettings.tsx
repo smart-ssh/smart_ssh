@@ -37,11 +37,12 @@ function exampleConfig(settings: McpServerSettingsDto, token: string = settings.
  * its text nor its length leaks while the token is hidden (Spec 0028). */
 const MASKED_TOKEN = "••••••••••••••••";
 
-/** Spec 0028, Abschnitt 9: eigener Abschnitt im Einstellungen-Screen
- * (`AiProviderSettings`) für den lokalen MCP-Server — standardmäßig
- * deaktiviert, Endpunkt/Token immer sichtbar (auch deaktiviert, damit sich
- * ein externer Client bereits vorkonfigurieren lässt), Server-Allow-Liste
- * per Mehrfachauswahl. Jede Änderung geht über einen Tauri-Command statt
+/** Spec 0028, Abschnitt 9: eigener Abschnitt im Einstellungen-Screen (als
+ * Settings-Section-Extension registriert) für den lokalen MCP-Server —
+ * standardmäßig deaktiviert, der Endpunkt immer sichtbar (auch deaktiviert,
+ * damit sich ein externer Client bereits vorkonfigurieren lässt), das Token
+ * nur solange der Server läuft (§8a), Server-Allow-Liste per
+ * Mehrfachauswahl. Jede Änderung geht über einen Tauri-Command statt
  * direkt in den `tauri-plugin-store` (s. `crate::mcp_settings`-Moduldoc):
  * Aktivieren/Token-Rotation/Allow-Liste haben eine sofortige Live-Wirkung
  * auf einen ggf. bereits laufenden Server.

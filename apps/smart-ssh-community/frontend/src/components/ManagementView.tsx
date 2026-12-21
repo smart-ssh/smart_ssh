@@ -346,9 +346,8 @@ export function ManagementView({
             ) : null;
           })()}
         {!selection && !narrow && (
-          // Spec 0072, Teil 3 (BL-0202): dieser Platzhaltertext stand fest
-          // deutsch da und erschien so auch in der englischen Oberfläche —
-          // lag außerhalb des Dateisatzes von Spec 0069.
+          // Translated like all other texts, so the empty state follows the
+          // UI language (Spec 0072).
           <p className="p-4 text-sm text-fg-subtle">
             {t("management.emptyState")}
           </p>
