@@ -1,5 +1,5 @@
-//! Removal of terminal escape sequences before redaction (issue #1605,
-//! Spec 0068 Part 1).
+//! Removal of terminal escape sequences and Unicode format characters before
+//! redaction (issues #1605 and #1956, Spec 0068 Part 1).
 //!
 //! Colour and cursor codes between a key and its value, inside a PEM header
 //! or in front of a token break every redaction pattern. The redactor masks
@@ -20,8 +20,8 @@
 //! around them is masked.
 
 /// Decodes `data` as UTF-8 (invalid bytes become U+FFFD, as before) and
-/// removes terminal escape sequences. Text without any escape introducer is
-/// returned unchanged.
+/// removes terminal escape sequences and format characters. Text without an
+/// escape introducer or format character is returned unchanged.
 pub(crate) fn strip(data: &[u8]) -> String {
     let text = decode(data);
     if !needs_strip(&text) {
@@ -91,7 +91,7 @@ pub(crate) type Rules<'a> = [(&'a regex::Regex, &'a str)];
 
 /// Decodes `data` and applies the rules in order, then masks the ranges that
 /// `extra` finds on the original text as well (the union of both). Without
-/// an escape introducer and without such a range that is exactly the plain
+/// an escape introducer or format character and without such a range that is exactly the plain
 /// patterns, byte for byte; otherwise see [`redact_escaped`].
 pub(crate) fn redact_decoded<'a>(
     data: &[u8],
@@ -338,7 +338,7 @@ fn track(input: &str, rules: &Rules<'_>) -> Tracked {
 /// as well, so a range it finds is masked whichever view shows it. Matches of (a) are mapped onto the stripped
 /// text by offsets; a match that touches part of a removed sequence masks
 /// the whole stripped span it touches. The output carries no escape
-/// sequence.
+/// sequence; format characters stay outside masked spans.
 pub(crate) fn redact_escaped(
     raw: &str,
     rules: &Rules<'_>,

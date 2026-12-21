@@ -197,7 +197,7 @@ fn raw_view(line: &[u8]) -> (Option<usize>, bool) {
     (indent_of(&text), ends_in_block_header(&text))
 }
 
-/// The line with its escape sequences removed.
+/// The line with its escape sequences and format characters removed.
 fn stripped_view(line: &[u8]) -> (Option<usize>, bool) {
     let text = super::terminal_escapes::strip(line);
     (indent_of(&text), ends_in_block_header(&text))
