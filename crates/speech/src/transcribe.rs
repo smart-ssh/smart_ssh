@@ -6,6 +6,8 @@ use std::path::Path;
 /// `None` = auto-detect, `Some(code)` = fixed language. Engines that always
 /// detect the language themselves (Parakeet) ignore it.
 pub trait Transcriber: Send + Sync {
+    /// Transcribes 16 kHz mono `samples` with the model in the directory
+    /// `model`; loads the model for this one call.
     fn transcribe(
         &self,
         model: &Path,
@@ -26,6 +28,7 @@ pub trait Transcriber: Send + Sync {
 
 /// A transcriber with the model already loaded. Dropping it frees the model.
 pub trait TranscribeSession: Send + Sync {
+    /// Like [`Transcriber::transcribe`], on the loaded model.
     fn transcribe(
         &self,
         samples: &[f32],
@@ -33,8 +36,56 @@ pub trait TranscribeSession: Send + Sync {
     ) -> Result<String, TranscribeError>;
 }
 
+/// Loading the model or recognition failed; the cause is logged, never
+/// carried (it could name content).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TranscribeError;
+
+/// Logs an ONNX Runtime error (never with content) and turns it into the
+/// opaque [`TranscribeError`].
+pub(crate) fn ort_err(e: ort::Error) -> TranscribeError {
+    tracing::error!(error = %e, "speech model inference failed");
+    TranscribeError
+}
+
+/// The ONNX Runtime environment of one loaded model, without telemetry. It
+/// must outlive the sessions built on it.
+pub(crate) fn new_environment() -> Result<ort::environment::Environment, TranscribeError> {
+    ort::environment::init()
+        .with_telemetry(false)
+        .build()
+        .map_err(ort_err)
+}
+
+/// Loads one ONNX model file on CPU, with at most 8 threads.
+pub(crate) fn load_session(
+    env: &ort::environment::Environment,
+    path: &Path,
+) -> Result<ort::session::Session, TranscribeError> {
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get().min(8))
+        .unwrap_or(4);
+    let build = || -> ort::Result<ort::session::Session> {
+        let mut builder = ort::session::Session::builder(env)?.with_intra_threads(threads)?;
+        builder.commit_from_file(path)
+    };
+    build().map_err(ort_err)
+}
+
+/// Index of the largest value (the first one on a tie).
+pub(crate) fn argmax(values: &[f32]) -> usize {
+    values
+        .iter()
+        .enumerate()
+        .fold((0, f32::NEG_INFINITY), |best, (i, &v)| {
+            if v > best.1 {
+                (i, v)
+            } else {
+                best
+            }
+        })
+        .0
+}
 
 /// Maps the language setting to Whisper's input: `auto` (or empty) is
 /// auto-detect, an ISO code Whisper knows is passed as is.
@@ -49,9 +100,12 @@ pub fn parse_language(setting: &str) -> Result<Option<String>, InvalidLanguage> 
         .ok_or(InvalidLanguage)
 }
 
+/// The language setting names neither `auto` nor a language Whisper knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidLanguage;
 
+/// Words (lowercase, several languages) that recognizers put in brackets for
+/// non-speech sounds; see [`is_marker_content`].
 const MARKER_WORDS: &[&str] = &[
     "blank",
     "audio",

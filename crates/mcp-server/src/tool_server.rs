@@ -152,6 +152,8 @@ const TIMEOUT_MESSAGE: &str = "Zeitüberschreitung beim Warten auf Bestätigung 
 
 /// A spawned backend call and the channels of its decision.
 struct RunningCall {
+    /// The final result of the backend call (dropped sender: it panicked or
+    /// was cancelled).
     join_handle: tokio::sync::oneshot::Receiver<Result<ActionOutcome, LookupError>>,
     approved_rx: tokio::sync::oneshot::Receiver<Approval>,
     live_sink: crate::extension::LiveOutputSink,
@@ -159,11 +161,14 @@ struct RunningCall {
     instance_rx: crate::extension::InstanceReceiver,
 }
 
+/// What ended the wait in [`SmartSshMcpServer::run_confirmable_response`].
 enum Step {
     Finished(CallToolResult),
     Approval(Option<Approval>),
 }
 
+/// The MCP server handler: the built-in tools plus those of the extensions,
+/// all routed to one [`McpBackend`].
 #[derive(Clone)]
 pub struct SmartSshMcpServer {
     backend: Arc<dyn McpBackend>,
@@ -174,6 +179,7 @@ pub struct SmartSshMcpServer {
 
 #[tool_router]
 impl SmartSshMcpServer {
+    /// A server with the built-in tools only.
     pub fn new(backend: Arc<dyn McpBackend>, confirm_timeout: Duration) -> Self {
         Self::with_extensions(backend, confirm_timeout, Arc::default())
     }
@@ -305,9 +311,8 @@ impl SmartSshMcpServer {
         let server_id = parse_server_id(server_id_raw)?;
         let raw_client = client_name.clone();
         // Log the normalised name only: the raw one is client-supplied and
-        // unbounded (issue #1722).
-        // (a backend's own normaliser may only trim, so the cap is applied
-        // here too).
+        // unbounded (issue #1722). A backend's own normaliser may only trim,
+        // so the cap is applied here too.
         let logged_client: Option<String> = self
             .backend
             .normalize_client_name(client_name.as_deref())
@@ -537,15 +542,13 @@ impl SmartSshMcpServer {
     ) -> CallToolResult {
         match joined {
             Ok(Ok(outcome)) => {
-                // Spec 0094, A1.6: `outcome = ?outcome` trug bei
-                // Erfolg die Kommando-Ausgabe bzw. den Dateiinhalt
-                // und im Fehlerfall die Chat-Meldung, die das
-                // Kommando **unredigiert** enthält
-                // („Kommando '{command}' konnte nicht ausgeführt
-                // werden …"). Ab `info` bleiben Art und Textlänge.
-                // Das `ActionOutcome` selbst und damit das, was der
-                // MCP-Client zurückbekommt, ändert sich nicht — nur
-                // die Log-Zeile.
+                // Spec 0094, A1.6: the `Debug` of the outcome carries the
+                // command output or file content on success and, on
+                // failure, the chat message, which contains the command
+                // **unredacted** („Kommando '{command}' konnte nicht
+                // ausgeführt werden …"). From `info` up only the kind and
+                // the text length are logged; the redacted `Debug` is
+                // `debug` only (Spec 0094, A2).
                 tracing::info!(
                     origin = "mcp", tool = tool_name, server_id = %server_id_raw,
                     outcome_kind = outcome.kind(),

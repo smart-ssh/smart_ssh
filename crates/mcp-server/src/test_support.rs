@@ -9,8 +9,7 @@
 //! gewinnen sonst nur beim ersten, und die übrigen Tests sähen nie ihre
 //! eigenen Zeilen.
 //!
-//! **Ein Unterschied zu den anderen drei, und er ist der Grund, warum es
-//! diese Datei bis Spec 0094 nicht gab:** Die Tests dieser Crate laufen auf
+//! **Ein Unterschied zu den anderen drei:** Die Tests dieser Crate laufen auf
 //! `#[tokio::test(flavor = "multi_thread")]`, und die geprüfte Log-Zeile
 //! entsteht in `tool_server.rs` innerhalb eines `tokio::spawn`, also auf
 //! einem Worker-Thread. Ein *thread-lokaler* Puffer wie dort würde diese

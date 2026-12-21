@@ -44,42 +44,43 @@ impl Default for LiveConfig {
 /// only grow, across recordings too.
 pub type PartialCallback = Arc<dyn Fn(u64, String) + Send + Sync>;
 
-/// One model instance for the passes of one recording.
-enum Engine {
+/// The model for the passes of one recording: loaded once when the
+/// transcriber keeps a session, else called with the model path every time.
+enum ModelRunner {
     Session(Box<dyn TranscribeSession>),
     PerCall(Arc<dyn Transcriber>, PathBuf),
 }
 
-impl Engine {
+impl ModelRunner {
     fn open(transcriber: &Arc<dyn Transcriber>, model: &Path) -> Result<Self, TranscribeError> {
         Ok(match transcriber.open_session(model)? {
-            Some(s) => Engine::Session(s),
-            None => Engine::PerCall(Arc::clone(transcriber), model.to_path_buf()),
+            Some(s) => ModelRunner::Session(s),
+            None => ModelRunner::PerCall(Arc::clone(transcriber), model.to_path_buf()),
         })
     }
 
     fn run(&self, samples: &[f32], language: Option<&str>) -> Result<String, TranscribeError> {
         match self {
-            Engine::Session(s) => s.transcribe(samples, language),
-            Engine::PerCall(t, m) => t.transcribe(m, samples, language),
+            ModelRunner::Session(s) => s.transcribe(samples, language),
+            ModelRunner::PerCall(t, m) => t.transcribe(m, samples, language),
         }
     }
 }
 
-type EngineSlot = Arc<Mutex<Option<Arc<Engine>>>>;
+type EngineSlot = Arc<Mutex<Option<Arc<ModelRunner>>>>;
 
 fn engine_from(
     slot: &EngineSlot,
     transcriber: &Arc<dyn Transcriber>,
     model: &Path,
-) -> Result<Arc<Engine>, TranscribeError> {
-    // The slot only ever holds `None` or a complete `Arc<Engine>`, so a value
+) -> Result<Arc<ModelRunner>, TranscribeError> {
+    // The slot only ever holds `None` or a complete `Arc<ModelRunner>`, so a value
     // recovered from a poisoned lock is consistent.
     let mut g = lock_tolerating_poison(slot);
     if let Some(e) = &*g {
         return Ok(Arc::clone(e));
     }
-    let e = Arc::new(Engine::open(transcriber, model)?);
+    let e = Arc::new(ModelRunner::open(transcriber, model)?);
     *g = Some(Arc::clone(&e));
     Ok(e)
 }
@@ -92,13 +93,20 @@ fn join_text(a: &str, b: &str) -> String {
     }
 }
 
+/// Why starting, stopping or transcribing a recording failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordError {
+    /// No model is ready, so the device stays closed.
     NoModel,
+    /// No input device, or one that could not be opened.
     NoDevice,
+    /// The system denied microphone access.
     PermissionDenied,
+    /// Loading the model or recognition failed.
     TranscriptionFailed,
+    /// A recording is starting, running or being transcribed.
     AlreadyRecording,
+    /// There is no recording to stop.
     NotRecording,
 }
 
@@ -137,6 +145,7 @@ pub enum RecorderState {
     Finished,
 }
 
+/// Called after every change of the [`RecorderState`].
 pub type StateCallback = Arc<dyn Fn(RecorderState) + Send + Sync>;
 
 type Outcome = Result<String, RecordError>;
@@ -178,10 +187,13 @@ struct Inner {
     next_id: Mutex<u64>,
 }
 
+/// Records one utterance at a time and transcribes it on `stop`. Cheap to
+/// clone; the clones share the state.
 #[derive(Clone)]
 pub struct Recorder(Arc<Inner>);
 
 impl Recorder {
+    /// A recorder without live provisional text.
     pub fn new(
         source: Arc<dyn AudioSource>,
         transcriber: Arc<dyn Transcriber>,
@@ -224,8 +236,8 @@ impl Recorder {
         }))
     }
 
-    /// Opens the device and starts capturing. `model` is the verified model
-    /// file, or `None` when no model is ready: then the device stays closed.
+    /// Opens the device and starts capturing. `model` is the directory of the
+    /// verified model, or `None` when no model is ready: then the device stays closed.
     /// `language` is `None` for auto-detection.
     pub fn start(
         &self,
@@ -387,7 +399,8 @@ impl Recorder {
         }
     }
 
-    /// Discards the recording; nothing is transcribed or returned.
+    /// Discards the recording (also one that is still starting or being
+    /// transcribed); nothing is transcribed or returned.
     pub fn cancel(&self) {
         let inner = &self.0;
         let old = std::mem::replace(&mut *lock_tolerating_poison(&inner.state), State::Idle);
@@ -400,6 +413,8 @@ impl Recorder {
         (inner.on_state)(RecorderState::Idle);
     }
 
+    /// Stops at the maximum length and keeps the result as `Finished` for
+    /// the next `stop`. Does nothing if recording `id` is no longer running.
     async fn auto_stop(&self, id: u64) {
         let inner = &self.0;
         let (tx, rx) = watch::channel(None);
@@ -516,6 +531,7 @@ impl Recorder {
         }
     }
 
+    /// Finishes the capture and recognises all of it on a blocking thread.
     async fn transcribe(&self, active: Active) -> Outcome {
         let transcriber = Arc::clone(&self.0.transcriber);
         let Active {
