@@ -1,7 +1,7 @@
 //! Property-based tests for the rule-based risk classifier (issue #255).
 //!
 //! Guarantees checked against generated input, at the `proptest` default
-//! case count:
+//! case count (fewer for the oversize-input test, see `arbitrary_command_up_to`):
 //!
 //! 1. `classify` never panics, also for deeply nested `$(` and for strings
 //!    up to twice the length limit.
@@ -29,29 +29,39 @@ fn shellish_string(max_len: usize) -> impl Strategy<Value = String> {
         .prop_map(|chars| chars.into_iter().collect())
 }
 
-/// Arbitrary text, biased towards shell syntax, up to twice the length
-/// limit.
-fn arbitrary_command() -> impl Strategy<Value = String> {
+/// Arbitrary text, biased towards shell syntax, up to twice `limit` bytes.
+///
+/// The classifier costs roughly 0.1 ms per byte in a debug build, so inputs
+/// near twice the production length limit take up to ~1.5 s each. Properties
+/// that run `classify` more than once per case use a smaller `limit`
+/// (`classify_is_deterministic`), and the oversize shapes have a low weight
+/// so a run of the default 256 cases stays within the nextest timeout on a
+/// loaded runner (issue #2290).
+fn arbitrary_command_up_to(limit: usize) -> impl Strategy<Value = String> {
     let alphabet: Vec<char> = SHELLISH.chars().collect();
     prop_oneof![
-        any::<String>(),
-        shellish_string(200),
-        proptest::collection::vec(any::<char>(), 0..=2 * DEFAULT_MAX_COMMAND_LENGTH)
+        3 => any::<String>(),
+        3 => shellish_string(200),
+        1 => proptest::collection::vec(any::<char>(), 0..=2 * limit)
             .prop_map(|chars| chars.into_iter().collect::<String>()),
-        proptest::collection::vec(
+        1 => proptest::collection::vec(
             proptest::sample::select(alphabet),
-            DEFAULT_MAX_COMMAND_LENGTH..=2 * DEFAULT_MAX_COMMAND_LENGTH,
+            limit..=2 * limit,
         )
         .prop_map(|chars| chars.into_iter().collect::<String>()),
         // Deeply nested substitutions, also past the length limit.
-        (1usize..2 * DEFAULT_MAX_COMMAND_LENGTH / 2).prop_map(|depth| {
+        1 => (1usize..limit).prop_map(|depth| {
             let mut s = "$(".repeat(depth);
             s.push_str("rm -rf /");
             s.push_str(&")".repeat(depth));
             s
         }),
-        (1usize..2 * DEFAULT_MAX_COMMAND_LENGTH).prop_map(|depth| "$(".repeat(depth)),
+        1 => (1usize..2 * limit).prop_map(|depth| "$(".repeat(depth)),
     ]
+}
+
+fn arbitrary_command() -> impl Strategy<Value = String> {
+    arbitrary_command_up_to(DEFAULT_MAX_COMMAND_LENGTH)
 }
 
 /// A single argument made of plain path/word characters.
@@ -173,13 +183,23 @@ fn assert_red_on_axis(
 }
 
 proptest! {
+    // Inputs up to twice the production length limit: a few cases are enough
+    // for "no panic", and each one costs seconds (see `arbitrary_command_up_to`).
+    #![proptest_config(ProptestConfig::with_cases(24))]
     #[test]
-    fn classify_never_panics(command in arbitrary_command()) {
+    fn classify_never_panics_past_the_length_limit(command in arbitrary_command()) {
+        let _ = classify(&command);
+    }
+}
+
+proptest! {
+    #[test]
+    fn classify_never_panics(command in arbitrary_command_up_to(1024)) {
         let _ = classify(&command);
     }
 
     #[test]
-    fn classify_is_deterministic(command in arbitrary_command()) {
+    fn classify_is_deterministic(command in arbitrary_command_up_to(1024)) {
         prop_assert_eq!(classify(&command), classify(&command));
     }
 
