@@ -184,6 +184,19 @@ fn exec_refused_error() -> SshError {
     )
 }
 
+/// An error from opening the channel or queueing the exec request. A refused
+/// channel open (e.g. `MaxSessions`) proves that no command ran; it keeps the
+/// text and code of a channel error but is its own variant
+/// ([`SshError::ExecChannelRefused`]). Every other error keeps its usual
+/// session mapping (a request that cannot be queued because the session is
+/// gone is a channel error, a lost connection a closed session).
+fn map_not_started_error(e: russh::Error) -> SshError {
+    match e {
+        russh::Error::ChannelOpenFailure(_) => SshError::ExecChannelRefused(e.to_string()),
+        other => map_session_russh_error(other),
+    }
+}
+
 /// Issue #328: an exec channel that outlives the transport lock.
 struct RunningRusshExec {
     channel: ReplayChannel,
@@ -458,7 +471,8 @@ impl RusshTransport {
     /// server sends before its reply are kept (within the early-output cap)
     /// and come first from the returned channel; `into_stream` (SFTP over a
     /// command) drops them. A
-    /// refusal fails with `ExecUnavailable`; without stdin and with
+    /// refusal fails with `ExecUnavailable`, a refused channel open with
+    /// `ExecChannelRefused`; without stdin and with
     /// `eof_without_stdin` the channel gets EOF right after the request was
     /// accepted (like `ssh host cmd </dev/null`), so a command that reads
     /// stdin (`cat`, a forced `internal-sftp`) ends instead of waiting.
@@ -472,11 +486,11 @@ impl RusshTransport {
             .handle
             .channel_open_session()
             .await
-            .map_err(map_session_russh_error)?;
+            .map_err(map_not_started_error)?;
         channel
             .exec(true, command)
             .await
-            .map_err(map_session_russh_error)?;
+            .map_err(map_not_started_error)?;
         let mut early = EarlyOutput::new();
         let reply =
             wait_for_request_reply(&mut channel, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
@@ -754,5 +768,23 @@ mod request_reply_tests {
             SshError::ShellUnavailable("x".into()).code(),
             "SSH_SHELL_UNAVAILABLE"
         );
+    }
+
+    #[test]
+    fn test_a_refused_channel_open_is_its_own_variant_with_the_channel_error_code() {
+        let refused = map_not_started_error(russh::Error::ChannelOpenFailure(
+            russh::ChannelOpenFailure::ResourceShortage,
+        ));
+        assert!(matches!(refused, SshError::ExecChannelRefused(_)));
+        assert_eq!(refused.code(), SshError::ChannelError("x".into()).code());
+        // Other errors are not "nothing ran": they keep their usual mapping.
+        assert!(matches!(
+            map_not_started_error(russh::Error::SendError),
+            SshError::ChannelError(_)
+        ));
+        assert!(matches!(
+            map_not_started_error(russh::Error::Disconnect),
+            SshError::SessionClosed(_)
+        ));
     }
 }

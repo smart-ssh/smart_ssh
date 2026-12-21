@@ -60,7 +60,7 @@ impl<'a> EntryRows<'a> {
     /// progress interval (a quick command never gets a row), the row shows
     /// that it runs, without counts and without a cancel button (a confirmed
     /// stop or a revocation still closes the command's channel). When it
-    /// did not do the job (fallback or stop), the row stops saying so at
+    /// did not do the job (fallback, failure or stop), the row stops saying so at
     /// once, not only with the first count.
     pub(super) async fn on_server(
         &mut self,
@@ -271,6 +271,12 @@ pub(super) async fn delete_impl_reporting(
                 rows.finish(Ok(false));
                 audit_elevated_change(Some(audit), "delete", path, false);
                 return Err(ServerRun::stop_error(channel));
+            }
+            ServerRun::Failed => {
+                let err = ServerRun::failed_error(path);
+                rows.finish(Err(("SSH_SFTP_TREE_CHANGED", err.message.clone())));
+                audit_elevated_change(Some(audit), "delete", path, false);
+                return Err(err);
             }
             ServerRun::Fallback => {}
         }
