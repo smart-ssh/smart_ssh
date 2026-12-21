@@ -151,7 +151,7 @@ fn program_type_of_reader(reader: impl Read) -> std::io::Result<Option<String>> 
 /// desktop reads it, ends in an extension of [`ORDINARY_EXTENSIONS`]. The
 /// Linux desktop matches the raw name (a trailing dot or space, or a stream
 /// colon, leaves the glob rules unmatched), not the Windows-style
-/// normalisation of [`extension`].
+/// normalisation of `super::extension`.
 fn content_decides(os: DesktopOs, file_name: &str) -> bool {
     if !matches!(os, DesktopOs::Linux | DesktopOs::Wsl) {
         return false;
