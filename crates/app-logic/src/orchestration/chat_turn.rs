@@ -106,25 +106,17 @@ mod tests_request_meta;
 /// Nachricht zurückgesetzt" (Spec 0021, Abschnitt 4) ergibt sich bereits
 /// aus dieser Struktur von selbst.
 ///
-/// War vor Spec 0021 auf 25 gesetzt (ursprünglich 8, dann erhöht — s.
-/// `docs/adr/0014-automatic-followup-round-after-executed-action.md`), weil
-/// mehrstufige, aber legitime Admin-Aufgaben mit vielen tatsächlich
-/// ausgeführten Schritten sonst zu früh abbrachen. Spec 0021 zählt jetzt
-/// aber **jeden** der vier Ausgänge als Runde, nicht nur ausgeführte
-/// Aktionen (s. Moduldoc) — eine abgelehnte/blockierte Runde beendet sich
-/// selbst quasi sofort (kein Warten auf einen entfernten Prozess), sodass
-/// dieselbe 25er-Großzügigkeit hier nicht mehr nötig ist, um legitime
-/// mehrstufige Aufgaben nicht vorzeitig abzuwürgen. Zusätzlich lässt sich
-/// eine Kette jetzt jederzeit manuell stoppen (Abschnitt 5) statt nur auf
-/// diesen Zähler angewiesen zu sein — das Erreichen des Caps ist ohnehin
-/// kein Fehler, nur ein weicher Stopp mit Fortsetzungsmöglichkeit per neuer
-/// Nachricht.
+/// Every one of the four outcomes counts as a round, not only executed
+/// actions (see the module doc). A rejected or blocked round ends almost
+/// immediately (no remote process to wait for), and a chain can be stopped
+/// manually at any time (section 5), so a small cap suffices. Reaching it is
+/// not an error, only a soft stop: a new message continues the work.
 const MAX_AUTO_FOLLOWUP_ROUNDS: usize = 10;
 
 /// Spec 0065, Teil 1: `max_tokens_hint` für jeden KI-Nebenaufruf, der
 /// `session.ai_provider` wiederverwendet (Zweitmeinung, Injection-Check,
 /// Auto-Titel, Notiz-Vorschlag/-Kürzung, Verlaufs-Zusammenfassung) — ohne
-/// diesen expliziten, kleinen Wert würden diese Aufrufe den NEUEN,
+/// diesen expliziten, kleinen Wert würden diese Aufrufe den
 /// modellabhängigen Haupt-Chat-Default erben (bis zu 128k bei aktuellen
 /// Claude-Modellen), obwohl dort Kürze gewollt ist (ein Modell, das statt
 /// "red"/eines kurzen Titels/einer gekürzten Notiz einen Aufsatz schreibt).
@@ -184,8 +176,7 @@ pub async fn push_history(session: &Session, message: ChatMessage) {
 /// proposed`/`handle_user_decision`/`execute_*`.
 pub(crate) async fn push_history_scoped(session: &Session, message: ChatMessage, persist: bool) {
     {
-        // MCP-Ausschluss aus der rollierenden Summary (Nachtrag zu Spec
-        // 0057 §2.1): `mcp_origin_flags` wird IM SELBEN `context`-Lock wie
+        // MCP exclusion from the rolling summary (Spec 0057 §2.1): `mcp_origin_flags` wird IM SELBEN `context`-Lock wie
         // der `history.push` selbst gepflegt (atomar — kein anderer
         // `push_history_scoped`-Aufruf kann sich zwischen beide Pushes
         // schieben, s. `Session::mcp_origin_flags`-Doc-Kommentar).
@@ -625,15 +616,12 @@ async fn run_one_round(
         ChatRound::FollowUp => false,
     };
     let mut request_context = session.ai.context.lock().await.clone();
-    // Geklont statt den
-    // `MutexGuard` über den (jetzt potenziell lange laufenden,
-    // Zusammenfassungs-KI-Aufruf enthaltenden) `compact_for_send`-Aufruf
-    // hinweg zu halten — ein Rust-Temporary in Argumentposition lebt sonst
-    // bis zum Ende der GESAMTEN Anweisung, würde `system_context_parts`
-    // also für die volle Dauer des `.await` sperren und jeden
-    // gleichzeitigen Lese-/Schreibzugriff (z. B. `send_chat_message_impl`
-    // bei einer neuen Nutzer-Nachricht in einem anderen Tab derselben
-    // Sitzung) bis zu `SUMMARY_CALL_TIMEOUT` blockieren.
+    // Cloned rather than holding the `MutexGuard` across `compact_for_send`,
+    // which may run the summary AI call for a long time: a temporary in
+    // argument position lives until the end of the whole statement, so the
+    // lock would block every concurrent reader/writer (e.g.
+    // `send_chat_message_impl` for a new message in another tab of the same
+    // session) for up to `SUMMARY_CALL_TIMEOUT`.
     let system_context_parts = session.ai.system_context_parts.lock().await.clone();
     // Spec 0057, §3: "vor jedem `AiProvider::send()`-Aufruf" — kompaktiert
     // nur die an den Provider gesendete Kopie, die gespeicherte Historie in

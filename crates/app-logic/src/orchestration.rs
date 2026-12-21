@@ -17,12 +17,8 @@
 //! Notiz-Zusammenfassung/`ActionRejected`) erweiterten Kontext. Ohne diesen
 //! Automatismus bekäme die KI nach einer Ablehnung nie mit, dass (und
 //! warum) nichts passiert ist, und der Nutzer bekäme nie eine Reaktion
-//! darauf (Spec 0021, Abschnitt 1 — das war der gemeldete Bug: "nach
-//! Ablehnen passiert nichts mehr"). Ursprünglich (vor Spec 0021) galt das
-//! nur für tatsächlich ausgeführte Aktionen — s.
-//! `docs/adr/0014-automatic-followup-round-after-executed-action.md` für die
-//! Historie dieses Mechanismus, den Spec 0021 auf alle vier Ausgänge
-//! erweitert, aber nicht grundlegend verändert.
+//! darauf (Spec 0021, Abschnitt 1). Der Mechanismus gilt für alle vier
+//! Ausgänge; s. `docs/adr/0014-automatic-followup-round-after-executed-action.md`.
 //!
 //! Das widerspricht nicht der im Projekt durchgehaltenen
 //! Transparenz-/Bestätigungs-Philosophie (Spec 0002, Spec 0007 Abschnitt 5:
@@ -40,12 +36,9 @@
 //! Bestätigungsdialog und ein bereits laufendes Kommando bleiben
 //! unangetastet.
 //!
-//! Spec 0083: die ursprünglich einzelne Datei ist in thematisch
-//! geschnittene Module aufgeteilt (`chat_turn`, `action_exec`, `notes`,
-//! `remote_files` — reine Umstrukturierung, keine Verhaltensänderung).
-//! Diese Wurzel re-exportiert, was andere Module von `app-shell` bisher
-//! unter `orchestration::…` erreicht haben, damit deren Aufrufstellen
-//! unverändert bleiben.
+//! Spec 0083: Der Modulbaum ist thematisch geschnitten (`chat_turn`,
+//! `action_exec`, `notes`, `remote_files`). Diese Wurzel re-exportiert, was
+//! andere Module von `app-shell` unter `orchestration::…` erreichen.
 
 //! **Kein `unwrap`/`expect` im Produktivcode dieses Modulbaums** (Spec
 //! 0088, A4.2). Das `#![deny]` unten gilt für alles, was hier lexikalisch
@@ -159,10 +152,8 @@ pub fn parse_id_u_output(raw: &str) -> Option<bool> {
     trimmed.parse::<u32>().ok().map(|uid| uid == 0)
 }
 
-/// Spec 0084, §4 (Schnitt `orchestration` → `commands::sanitize_uname_output`):
-/// liegt hier, weil `orchestration` (Tauri-frei) die Funktion in Tests
-/// braucht (Spec 0013, SEC-02, T5) und sie selbst Tauri-frei ist;
-/// `commands::connect` ruft sie über diesen Pfad auf.
+/// Tauri-free, so it lives here (Spec 0084, §4); the capability probes call it
+/// (`capability_probes.rs`) and the tests cover it (Spec 0013, SEC-02, T5).
 ///
 /// Validiert und bereinigt `uname -a` Output vor der Aufnahme in den
 /// privilegierten System-Prompt: max 256 Zeichen, nur erlaubte Zeichen

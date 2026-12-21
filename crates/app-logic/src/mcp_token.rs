@@ -5,7 +5,7 @@
 //! gesamte MCP-Angriffsfläche frei — wer es hat, ist ein vollwertiger
 //! MCP-Client. Altbestand liegt im Klartext in `settings.json` (best-effort auf 0600
 //! gehärtet, aber Klartext auf der Platte; s.
-//! `app_shell::mcp_settings::harden_settings_store_permissions`).
+//! `app_shell::settings_store::harden_settings_store_permissions`).
 //!
 //! **Der Umzug (A12):** Ein Token aus `settings.json` wird nur im bestätigten
 //! Start (Umwandlung einer Klartext-Datenbank bestätigt, Issue #1718)

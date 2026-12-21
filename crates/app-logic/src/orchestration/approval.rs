@@ -48,6 +48,8 @@ impl ApprovedCommand {
         Self::with_evaluated(command, EvaluatedOutgoing::default())
     }
 
+    /// A command together with what its decision evaluated about the
+    /// outgoing transform.
     pub(super) fn with_evaluated(command: String, evaluated: EvaluatedOutgoing) -> Self {
         Self { command, evaluated }
     }
@@ -74,6 +76,8 @@ pub struct ApprovedFileWrite {
 }
 
 impl ApprovedFileWrite {
+    /// An approved write of `content` to `path`, with what the decision
+    /// evaluated about the outgoing transform.
     pub(super) fn new(path: String, content: String, evaluated: EvaluatedOutgoing) -> Self {
         Self {
             path,
@@ -82,14 +86,17 @@ impl ApprovedFileWrite {
         }
     }
 
+    /// What the decision evaluated about the outgoing transform.
     pub(super) fn evaluated(&self) -> &EvaluatedOutgoing {
         &self.evaluated
     }
 
+    /// The approved target path.
     pub fn path(&self) -> &str {
         &self.path
     }
 
+    /// The approved file content.
     pub fn content(&self) -> &str {
         &self.content
     }

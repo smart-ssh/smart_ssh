@@ -222,7 +222,7 @@ pub(super) fn risk_assessment_for_action(action: &AiAction) -> Option<RiskAssess
 /// vollständig geprüft". Würde die Filter-Engine Zeichen statt Bytes zählen,
 /// könnte ein Kommando mit Mehrbyte-Zeichen unter ihrer Schranke liegen (mit
 /// Allow-Regel also `AutoExec` werden), während der Klassifizierer schon
-/// aufgegeben hätte. Seit Issue #110 messen beide über [`exceeds_command_length_limit`]
+/// aufgegeben hätte. Beide messen über [`exceeds_command_length_limit`]
 /// dasselbe, die Filter-Engine verlangt in diesem Fall also selbst schon
 /// `Confirm`. Der Zweig bleibt trotzdem als Tiefenverteidigung: Das
 /// Pseudokommando ist nicht immer das Kommando, das die Filter-Engine sieht,

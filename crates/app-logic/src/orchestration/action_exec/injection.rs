@@ -202,7 +202,7 @@ pub(crate) async fn check_for_injected_instructions(
 /// Einstellungen aktiviert war, beim Verbinden aber nicht eingerichtet
 /// werden konnte (Provider gelöscht, ungültige ID, Zugangsdaten nicht
 /// auflösbar). Die Sitzung läuft ohne Zweitmeinung und
-/// Injection-Check, aber nicht mehr stillschweigend. Wird beim Start eines
+/// Injection-Check, aber nicht stillschweigend. Wird beim Start eines
 /// Chat-Turns und bei jedem Aktionsvorschlag aufgerufen (auch MCP) und
 /// sendet nur beim ersten Mal.
 pub(crate) fn announce_second_opinion_setup_failure(

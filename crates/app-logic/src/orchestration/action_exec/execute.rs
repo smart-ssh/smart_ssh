@@ -29,12 +29,11 @@ pub(super) async fn execute_action(
     emitter: &dyn EventEmitter,
     profile_store: &dyn ProfileStore,
     persist: bool,
-    // Quelle des `CommandExecuted`-Ledger-Eintrags. Explizit durchgereicht
-    // statt aus `persist` abgeleitet (`persist == false` <=> MCP): Das
-    // Flag trägt nur zufällig dieselbe Bedeutung und würde ein vom Menschen
-    // *editiertes* Kommando (`EditThenApprove`) fälschlich `Ai` statt `User`
-    // zuschreiben. Nur der `SuggestCommand`-Zweig unten braucht ihn
-    // (s. ADR 0047 Punkt 3), die anderen Aktionstypen ignorieren ihn.
+    // Source of the ledger entries (`CommandExecuted`, file read/write).
+    // Passed explicitly rather than derived from `persist` (`persist == false`
+    // <=> MCP): the flag only happens to coincide, and would attribute a
+    // command the human *edited* (`EditThenApprove`) to `Ai` instead of
+    // `User` (ADR 0047, point 3).
     ledger_source: LedgerSource,
     // Spec 0068, Teil 3: s. `handle_user_decision`.
     sudo_fallback_announced: bool,
@@ -301,15 +300,12 @@ pub(super) fn feeds_stored_sudo_password(
         }
 }
 
-/// Meldet einen bei der Ausführung einer Aktion aufgetretenen Fehler sowohl
-/// als `chat-error`-Event (sofort sichtbare Meldung im UI) als auch als
-/// `ActionResult`-Eintrag im Kontext (Spec 0021, Abschnitt 3, analog zum
-/// `Decision::Deny`-Fall) — ohne Letzteres bekäme die KI den Fehlschlag nie
-/// zu sehen und der Turn bräche ohne Folgerunde ab, obwohl aus ihrer Sicht
-/// offen bliebe, was aus der Aktion geworden ist (das war der aus einem
-/// Nutzer-Bugreport bekannte "Chat hängt nach SFTP-Fehler"-Fall). Gibt immer
-/// `true` zurück, zur direkten Verwendung als `return`-Ausdruck an den
-/// bisherigen `false`-Rückgabestellen.
+/// Reports an error that occurred while executing an action, both as a
+/// `chat-error` event (immediately visible in the UI) and as an
+/// `ActionResult` entry in the context (Spec 0021, section 3, like the
+/// `Decision::Deny` case) — without the latter the AI would never see the
+/// failure and the turn would end without a follow-up round. Always returns
+/// `true`, for use directly as a `return` expression.
 pub(crate) async fn emit_action_error(
     session: &Session,
     emitter: &dyn EventEmitter,

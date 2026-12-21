@@ -19,16 +19,21 @@ use crate::chat_content_extension::{limit_error_code, ChatContentExtension, Chat
 
 use super::chat_turn::push_history;
 
-/// Stabile Fehlercodes (ein Anhang-Fehler sendet nie etwas).
+// Stable error codes; an attachment error never sends anything.
+/// No chat content extension is registered, so attachments are not available.
 pub const ATTACHMENTS_UNAVAILABLE: &str = "ATTACHMENTS_UNAVAILABLE";
+/// Too many parts or blocks in one message.
 pub const ATTACHMENTS_TOO_MANY: &str = "ATTACHMENTS_TOO_MANY";
+/// A single block exceeds the size limit.
 pub const ATTACHMENT_TOO_LARGE: &str = "ATTACHMENT_TOO_LARGE";
+/// The MIME type is not allowed or does not match the content.
 pub const ATTACHMENT_INVALID: &str = "ATTACHMENT_INVALID";
+/// The attachment id is unknown to the extension.
 pub const ATTACHMENT_UNRESOLVED: &str = "ATTACHMENT_UNRESOLVED";
-/// Anhänge lassen sich nicht an einen laufenden Turn anhängen (nur
-/// Textnachrichten werden eingereiht).
 /// More than 20 MiB of binary bytes in one request (Issue #505).
 pub const ATTACHMENTS_REQUEST_TOO_LARGE: &str = "ATTACHMENTS_REQUEST_TOO_LARGE";
+/// Attachments cannot be added to a running turn (only text messages are
+/// queued).
 pub const ATTACHMENTS_WHILE_BUSY: &str = "ATTACHMENTS_WHILE_BUSY";
 
 /// Extension content the core accepted (limits checked, text redacted) but
@@ -44,6 +49,7 @@ struct PreparedPart {
 }
 
 impl PreparedExtensionParts {
+    /// `true` when the message carries no extension content.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

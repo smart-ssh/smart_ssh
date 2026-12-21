@@ -533,7 +533,7 @@ pub fn switch_to_keychain(
         }
         // Nicht erreichbar: Dann ist **unbekannt**, ob dort etwas liegt —
         // und unbekannt ist kein Grund zu schreiben. Der Wechsel scheiterte
-        // ohnehin am Zurücklesen; jetzt scheitert er davor, also ohne `set`.
+        // ohnehin am Zurücklesen; er scheitert hier davor, also ohne `set`.
         // Auch mit Bestätigung: Bestätigt wurde das Ersetzen eines
         // *bekannten* Eintrags, nicht das Schreiben ins Ungewisse.
         //

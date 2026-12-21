@@ -68,10 +68,9 @@ pub(super) fn log_command_execution(
     // die Spec unter „Angriffsrichtungen" als Fehler benennt: die
     // Kürzung bei Zeichen 4096 kann ein Secret-Muster entzweischneiden, sodass danach kein Muster
     // mehr greift und der Anfang des Geheimnisses im Klartext stehen bleibt.
-    // Am heutigen Aufrufer folgenlos (der redigiert den vollen Text schon
-    // vorher) — aber der zweite Durchlauf hier existiert gerade für den
-    // Fall, dass ein künftiger Aufrufer das nicht tut, und für den war die
-    // alte Reihenfolge falsch.
+    // Beim heutigen Aufrufer folgenlos (der redigiert den vollen Text schon
+    // vorher) — der zweite Durchlauf hier gilt einem künftigen Aufrufer,
+    // der das nicht tut; für ihn ist nur diese Reihenfolge sicher.
     tracing::debug!(
         session_id = %session_id,
         exit_code = ?redacted_output.exit_code,

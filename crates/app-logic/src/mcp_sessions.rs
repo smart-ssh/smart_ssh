@@ -88,6 +88,8 @@ pub struct McpSessionKey {
 }
 
 impl McpSessionKey {
+    /// Builds the key from the server and the normalized client name; a
+    /// missing or empty name is the key of the unnamed client.
     pub fn new(server_id: ServerId, client_name: Option<&str>) -> Self {
         Self {
             server_id,
@@ -95,6 +97,7 @@ impl McpSessionKey {
         }
     }
 
+    /// The server this key belongs to.
     pub fn server_id(&self) -> ServerId {
         self.server_id
     }
@@ -109,7 +112,9 @@ impl McpSessionKey {
 /// ("<Client> @ <Server>") und die Sperre von Nutzer-Eingaben.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpSessionInfo {
+    /// The server the session is connected to.
     pub server_id: ServerId,
+    /// The client's normalized name; `None` for a client without one.
     pub client_name: Option<String>,
 }
 
@@ -155,6 +160,9 @@ struct CreationLockEntry {
     users: usize,
 }
 
+/// Registry of the open MCP sessions: which session serves which
+/// (server, client) key, and the per-key creation locks that keep two
+/// simultaneous requests from opening two connections.
 #[derive(Default)]
 pub struct McpSessionRegistry {
     inner: StdMutex<Inner>,
@@ -199,6 +207,7 @@ impl Drop for CreationLockUser<'_> {
 }
 
 impl McpSessionRegistry {
+    /// An empty registry.
     pub fn new() -> Self {
         Self::default()
     }
@@ -347,6 +356,7 @@ impl McpSessionRegistry {
         Some(info)
     }
 
+    /// What the app knows about the MCP session, or `None` if it is not one.
     pub fn info(&self, session_id: SessionId) -> Option<McpSessionInfo> {
         lock_tolerating_poison(&self.inner)
             .sessions
@@ -354,6 +364,7 @@ impl McpSessionRegistry {
             .cloned()
     }
 
+    /// Whether the session was opened for an MCP client.
     pub fn is_mcp_session(&self, session_id: SessionId) -> bool {
         lock_tolerating_poison(&self.inner)
             .sessions
@@ -407,7 +418,7 @@ pub enum EnsureMcpSessionError {
     /// Die MCP-Sitzung wurde in der App geschlossen, während die Anfrage
     /// lief (Spec 0104, §5).
     Closed,
-    /// Verbindungsaufbau gescheitert — `app-shell` meldet das wie bisher
+    /// Verbindungsaufbau gescheitert — `app-shell` meldet das
     /// als `UnknownServer` an den Client.
     Unavailable,
     /// Issue #68: Für den Server sind schon so viele MCP-Sitzungen offen
