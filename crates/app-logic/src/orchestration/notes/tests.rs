@@ -48,6 +48,7 @@ async fn test_disconnect_suggestion_skipped_without_executed_command() {
         &emitter,
         &profile_store,
         &confirmations,
+        CLOSE_WITH_SWITCH_ON,
     )
     .await;
 
@@ -76,7 +77,7 @@ async fn test_disconnect_suggestion_calls_ai_with_restricted_actions_when_comman
         .history
         .push(command_result_message());
     let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
+    let profile_store = profile_store_with_server(&session);
     let confirmations = ConfirmationRegistry::new();
 
     suggest_note_update_on_disconnect(
@@ -85,6 +86,7 @@ async fn test_disconnect_suggestion_calls_ai_with_restricted_actions_when_comman
         &emitter,
         &profile_store,
         &confirmations,
+        CLOSE_WITH_SWITCH_ON,
     )
     .await;
 
@@ -165,6 +167,7 @@ async fn test_disconnect_suggestion_skipped_when_compaction_shortens_the_note() 
         &emitter,
         &profile_store,
         &confirmations,
+        CLOSE_WITH_SWITCH_ON,
     )
     .await;
 
@@ -201,6 +204,7 @@ async fn test_disconnect_suggestion_no_event_when_ai_proposes_nothing() {
         &emitter,
         &profile_store,
         &confirmations,
+        CLOSE_WITH_SWITCH_ON,
     )
     .await;
 
@@ -243,6 +247,7 @@ async fn test_disconnect_suggestion_ignores_group_target_proposal() {
         &emitter,
         &profile_store,
         &confirmations,
+        CLOSE_WITH_SWITCH_ON,
     )
     .await;
 
@@ -289,6 +294,7 @@ async fn test_disconnect_suggestion_emits_event_and_accept_persists_revision() {
         &emitter,
         &profile_store,
         &confirmations,
+        CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         loop {
@@ -390,6 +396,7 @@ async fn test_disconnect_suggestion_note_update_suggested_includes_target_name()
         &emitter,
         &profile_store,
         &confirmations,
+        CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         loop {
@@ -489,23 +496,6 @@ impl ProfileStore for FailingRecordProfileStore {
     async fn list_note_revisions(&self, target: NoteTarget) -> ProfileResult<Vec<NoteRevision>> {
         self.inner.list_note_revisions(target).await
     }
-}
-
-/// Zusammenspiel-Design (Aufgabenstellung, Abschnitt 4): reine
-/// Prioritäts-Logik, direkt getestet, damit ihre Semantik nicht nur
-/// implizit über die (schwerer aufzusetzende) `commands::disconnect`-
-/// Verdrahtung geprüft wird.
-#[test]
-fn test_should_suggest_note_shrink_reflects_update_suggestion_priority() {
-    assert!(
-        should_suggest_note_shrink(false),
-        "kein Update-Vorschlag lief -> der Kürzungs-Vorschlag darf laufen"
-    );
-    assert!(
-        !should_suggest_note_shrink(true),
-        "der Update-Vorschlag hat bereits einen Dialog gezeigt -> der Kürzungs-Vorschlag \
-         muss für DIESES Verbindungsende ausfallen (nie zwei konkurrierende Notiz-Dialoge)"
-    );
 }
 
 #[test]
@@ -2062,6 +2052,7 @@ async fn test_t9_spec_0096_note_proposal_on_disconnect_is_redacted_in_event_and_
         &emitter,
         &profile_store,
         &confirmations,
+        CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         loop {
@@ -2332,7 +2323,7 @@ fn shrink_target(
 async fn test_issue_107_dropping_the_disconnect_suggestion_wait_removes_the_registry_entry() {
     let session = disconnect_session_with_note_proposal();
     let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
+    let profile_store = profile_store_with_server(&session);
     let confirmations = ConfirmationRegistry::new();
 
     let flow = suggest_note_update_on_disconnect(
@@ -2341,6 +2332,7 @@ async fn test_issue_107_dropping_the_disconnect_suggestion_wait_removes_the_regi
         &emitter,
         &profile_store,
         &confirmations,
+        CLOSE_WITH_SWITCH_ON,
     );
     // `select!` lässt den Ablauf fallen, sobald er wartet — genau der Weg,
     // den ein hand-geschriebenes Abräumen im Timeout-Zweig nicht nimmt.
@@ -2367,4 +2359,5 @@ async fn test_issue_107_dropping_the_disconnect_suggestion_wait_removes_the_regi
     assert!(profile_store.note_revisions.lock().unwrap().is_empty());
 }
 
+mod disconnect_gate;
 mod more;

@@ -1537,6 +1537,11 @@
     "attention": "Bounce/flash the app icon on pending requests",
     "attentionHint": "The Dock icon bounces, the taskbar button flashes or the window gets an urgency hint until you return."
   },
+  "noteSuggestionSetting": {
+    "label": "Note suggestions",
+    "onDisconnect": "Suggest note changes when a tab is closed",
+    "onDisconnectHint": "After commands ran in a tab, closing it asks the AI whether the server note should be updated. Takes effect on the next close."
+  },
   "voice": {
     "start": "Start voice input",
     "stop": "Stop recording and transcribe ({{time}})",

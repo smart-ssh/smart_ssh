@@ -583,6 +583,7 @@ pub async fn build_session(
             model_context_window_tokens,
             summary: tokio::sync::Mutex::new(initial_summary),
             context_usage: Default::default(),
+            commands_since_note_update: Default::default(),
             request_paced_at: tokio::sync::Mutex::new(None),
         },
         safety: SafetyState {

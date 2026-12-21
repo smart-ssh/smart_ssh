@@ -4,7 +4,7 @@ Status: umgesetzt
 Zweck: Beim Trennen einer Sitzung fragt die App die KI einmal, ob etwas aus
 der Sitzung in die Server-Notiz gehört, und zeigt einen Vorschlag zur
 Bestätigung an.
-Bezüge: Spec 0003 (Notizen, Bestätigungspflicht), Spec 0017 (Sitzungs-Tabs),
+Bezüge: Spec 0003 (Notizen, Bestätigungspflicht), Spec 0017 (Sitzungs-Tabs), Spec 0039 (Fencing), Spec 0104 (MCP-Sitzungen),
 Spec 0019 (Änderungs-Vorschau), Spec 0023 (Ziel-Kennzeichnung), Spec 0034
 (Sitzungstitel), Spec 0057 (Kontextaufbau, Kürzungs-Vorschlag), Spec 0096
 (Schwärzung von Notiz-Vorschlägen), ADR 0017.
@@ -58,10 +58,23 @@ Bestätigung übernommen.
 - Der Vorschlag betrifft **nur die Notiz des Servers selbst**, nicht die
   Notiz seiner Gruppe. Gruppen-Notizen ändern sich nur von Hand oder über
   einen ausdrücklichen Vorschlag im laufenden Chat.
-- Die Anfrage wird nur gestellt, wenn in der Sitzung **mindestens ein
-  Befehl ausgeführt wurde und ein Ergebnis geliefert hat**, unabhängig von
-  dessen Exit-Code. Eine Sitzung ganz ohne Befehlsausführung löst keine
-  KI-Anfrage aus.
+- Die Anfrage wird nur gestellt, wenn seit dem Start der Sitzung oder seit
+  der letzten in dieser Sitzung übernommenen Notiz-Aktualisierung (je
+  nachdem, was später war) **mindestens ein Befehl ausgeführt wurde**. Der
+  Exit-Code spielt keine Rolle; ein gestarteter und vom Nutzer gestoppter
+  Befehl zählt. Abgelehnte, blockierte und nie gestartete Befehle zählen
+  nicht. Eine abgelehnte Notiz-Aktualisierung setzt die Bedingung nicht
+  zurück. „Neuer Chat" setzt sie gemeinsam mit dem Verlauf zurück.
+- Schließt der Nutzer einen MCP-Tab (Spec 0104), wird keine Anfrage
+  gestellt und weder dieser Vorschlag noch der Kürzungs-Hinweis (Spec 0057,
+  §4.2) gezeigt: Der MCP-Client kann Notiz-Änderungen selbst vorschlagen,
+  und sein Verlauf geht nicht an den eingebauten KI-Anbieter.
+- Vor der Anfrage wird die gespeicherte Notiz neu geladen, damit die KI den
+  aktuellen Text sieht (geschwärzt und als nicht vertrauenswürdiger Inhalt
+  gekennzeichnet, Spec 0039). Lässt sie sich nicht laden, wird keine Anfrage
+  gestellt; das Schließen funktioniert wie sonst.
+- Ein Vorschlag, dessen Text der gespeicherten Notiz entspricht, wird nicht
+  gezeigt; er zählt wie „kein Vorschlag".
 - Müsste die App den Kontext für diese Anfrage so stark kürzen, dass die
   KI die gespeicherte Notiz nur gekürzt sähe, entfällt der Vorschlag: ein
   Vorschlag auf dieser Grundlage könnte Notizinhalt verlieren.
@@ -74,4 +87,10 @@ Bestätigung übernommen.
 
 ## 4. Grenzen
 
-- Es gibt keine Einstellung, die diese Nachfrage abschaltet.
+- Die Einstellung „Notiz-Änderungen vorschlagen, wenn ein Tab geschlossen
+  wird" (Einstellungen, „Sitzungen und Daten") schaltet diese Nachfrage
+  app-weit ab. Sie ist standardmäßig an; ein fehlender Wert gilt als an. Sie
+  wirkt ab dem nächsten Schließen, ohne Neustart. Sie betrifft nur diese
+  Anfrage: Vorschläge im laufenden Chat, Notiz-Vorschläge von MCP-Clients
+  und der Kürzungs-Hinweis für Nicht-MCP-Sitzungen bleiben unverändert.
+- Keine dieser Prüfungen verzögert das Schließen.

@@ -406,6 +406,23 @@ impl ssh_manager_core::ssh::RunningExec for NeverCompletingExec {
 
 pub(crate) use ssh_manager_core::testing::InMemoryProfileStore;
 
+/// Issue #2120: a profile store that holds the server row of `session`, as
+/// the note suggestion on disconnect reloads the stored note before asking.
+pub(crate) fn profile_store_with_server(session: &Session) -> InMemoryProfileStore {
+    InMemoryProfileStore::new().with_server(
+        ssh_manager_core::testing::ServerBuilder::new()
+            .id(session.server_id)
+            .build(),
+    )
+}
+
+/// Issue #2120: an ordinary (non-MCP) close with the switch on.
+pub(crate) const CLOSE_WITH_SWITCH_ON: crate::orchestration::DisconnectNoteSuggestion =
+    crate::orchestration::DisconnectNoteSuggestion {
+        mcp_session: false,
+        enabled: true,
+    };
+
 pub(crate) fn test_session(ai_events: Vec<AiEvent>, transport: MockSshTransport) -> Session {
     session_with_ai_provider(MockAiProvider::new(ai_events), transport)
 }
@@ -464,6 +481,9 @@ pub(crate) fn session_with_ai_provider(
             model_context_window_tokens: usize::MAX / 1_000,
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
+            // Issue #2120: armed, so a test of the note suggestion on disconnect
+            // starts from "a command ran"; tests of the gate set it themselves.
+            commands_since_note_update: std::sync::atomic::AtomicBool::new(true),
             request_paced_at: AsyncMutex::new(None),
         },
         safety: SafetyState {

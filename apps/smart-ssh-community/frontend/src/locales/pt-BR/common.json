@@ -1549,6 +1549,11 @@
     "attention": "Saltar/piscar o ícone do app em solicitações pendentes",
     "attentionHint": "O ícone do Dock pula, o botão da barra de tarefas pisca ou a janela recebe um aviso de urgência até você voltar."
   },
+  "noteSuggestionSetting": {
+    "label": "Sugestões de nota",
+    "onDisconnect": "Sugerir alterações na nota ao fechar uma aba",
+    "onDisconnectHint": "Se comandos foram executados em uma aba, fechá-la pergunta à IA se a nota do servidor deve ser atualizada. Vale a partir do próximo fechamento."
+  },
   "voice": {
     "start": "Iniciar entrada de voz",
     "stop": "Parar a gravação e transcrever ({{time}})",

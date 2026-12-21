@@ -56,19 +56,30 @@ pub(super) fn note_update_result_text(
 /// system prompt of the last user message, so the stored note text is
 /// reloaded here and the prompt reassembled with it.
 async fn refresh_session_note_context(session: &Session, profile_store: &dyn ProfileStore) {
+    if !reload_session_note_context(session, profile_store).await {
+        tracing::warn!("note refresh failed, prompt keeps the old note");
+    }
+}
+
+/// Reloads the stored note sections into the session prompt. `false` if they
+/// could not be loaded; the prompt then keeps the old note.
+pub(super) async fn reload_session_note_context(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+) -> bool {
     let server = match profile_store.get_server(&session.server_id).await {
         Ok(server) => server,
         Err(err) => {
-            tracing::warn!(error = %err, "note refresh: get_server failed, prompt keeps the old note");
-            return;
+            tracing::warn!(error = %err, "note refresh: get_server failed");
+            return false;
         }
     };
     let sections =
         match ssh_manager_core::profiles::effective_notes_sections(&server, profile_store).await {
             Ok(sections) => sections,
             Err(err) => {
-                tracing::warn!(error = %err, "note refresh failed, prompt keeps the old note");
-                return;
+                tracing::warn!(error = %err, "note sections could not be loaded");
+                return false;
             }
         };
     let assembled = {
@@ -83,6 +94,7 @@ async fn refresh_session_note_context(session: &Session, profile_store: &dyn Pro
         parts.assemble()
     };
     session.ai.context.lock().await.system_context = assembled;
+    true
 }
 
 /// Pushes the tagged result as an `ActionResult` history entry (kind and

@@ -50,6 +50,9 @@ mod tests;
 #[cfg(test)]
 mod tests_note_result;
 
+mod disconnect_gate;
+use disconnect_gate::disconnect_request_allowed;
+pub use disconnect_gate::DisconnectNoteSuggestion;
 mod note_result;
 use note_result::record_note_update_for_model;
 mod shrink;
@@ -232,6 +235,11 @@ pub(crate) async fn execute_note_update(
     .await
     {
         Ok(summary) => {
+            // Issue #2120: commands run before this update are covered by it.
+            session
+                .ai
+                .commands_since_note_update
+                .store(false, std::sync::atomic::Ordering::SeqCst);
             emit_chat_action_result(
                 emitter,
                 session_id,
@@ -768,27 +776,9 @@ pub async fn suggest_note_update_on_disconnect(
     emitter: &dyn EventEmitter,
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
+    options: DisconnectNoteSuggestion,
 ) -> bool {
-    // Spec 0010, Abschnitt 3: "mindestens ein erfolgreich ausgeführtes
-    // Kommando in der Session, sonst wird der KI-Aufruf gar nicht erst
-    // gemacht". Als "erfolgreich ausgeführt" zählt hier jedes Kommando, für
-    // das `SshTransport::execute()` tatsächlich ein Ergebnis geliefert hat
-    // (unabhängig vom Exit-Code des Kommandos selbst) — genau die
-    // Kommandos, die als `MessageContent::CommandResult` in der Historie
-    // stehen (s. `execute_suggested_command`). Auch ein *fehlgeschlagenes*
-    // Kommando (Exit-Code ≠ 0) ist potenziell notizwürdig ("Pfad X
-    // existiert nicht, Y verwenden"); nur eine Sitzung ganz ohne
-    // Ausführungsversuch hat garantiert nichts beizutragen — so die Spec ("ein
-    // Vorschlag, der ohnehin nichts liefern würde").
-    let has_executed_command = session
-        .ai
-        .context
-        .lock()
-        .await
-        .history
-        .iter()
-        .any(|m| matches!(m.content, MessageContent::CommandResult { .. }));
-    if !has_executed_command {
+    if !disconnect_request_allowed(session, profile_store, options).await {
         return false;
     }
 
@@ -952,6 +942,13 @@ pub async fn suggest_note_update_on_disconnect(
     // anderen Server/Tab offen hat.
     let (previous_note_content, target_name) =
         note_target_preview_for_action(&proposed_action, session, profile_store).await;
+    // Issue #2120: nothing to review if the proposal is the stored text.
+    if previous_note_content.as_deref() == Some(new_content.as_str()) {
+        tracing::info!(
+            "skipping note-update suggestion on disconnect: the proposal equals the stored note"
+        );
+        return false;
+    }
     emit_note_update_suggested(
         emitter,
         session_id,
@@ -1044,8 +1041,10 @@ pub async fn suggest_note_update_on_disconnect(
 /// Zusammenfassungs-Aufruf NUR nach einem eigenen, expliziten "Ja,
 /// zusammenfassen" läuft, nie automatisch — eine Verschmelzung mit dem
 /// (automatischen) Update-Vorschlag hätte genau das verletzt.
-pub fn should_suggest_note_shrink(note_update_was_suggested: bool) -> bool {
-    !note_update_was_suggested
+///
+/// Issue #2120: an MCP session never gets the hint either.
+pub fn should_suggest_note_shrink(note_update_was_suggested: bool, mcp_session: bool) -> bool {
+    !note_update_was_suggested && !mcp_session
 }
 
 /// Schwellwert für "die gespeicherte Notiz ist groß genug für den

@@ -1525,6 +1525,11 @@
     "attention": "有等待中的请求时让应用图标跳动/闪烁",
     "attentionHint": "在您返回之前，Dock 图标会跳动、任务栏按钮会闪烁，或窗口会获得紧急提示。"
   },
+  "noteSuggestionSetting": {
+    "label": "备注建议",
+    "onDisconnect": "关闭标签页时建议修改备注",
+    "onDisconnectHint": "如果标签页中执行过命令，关闭时会询问 AI 是否需要更新服务器备注。从下次关闭起生效。"
+  },
   "voice": {
     "start": "开始语音输入",
     "stop": "停止录音并转写 ({{time}})",

@@ -1537,6 +1537,11 @@
     "attention": "Låt appikonen studsa/blinka vid väntande förfrågningar",
     "attentionHint": "Dock-ikonen studsar, aktivitetsfältets knapp blinkar eller fönstret får en brådskande markering tills du kommer tillbaka."
   },
+  "noteSuggestionSetting": {
+    "label": "Anteckningsförslag",
+    "onDisconnect": "Föreslå anteckningsändringar när en flik stängs",
+    "onDisconnectHint": "Om kommandon har körts i en flik frågar stängningen AI:n om serveranteckningen ska uppdateras. Gäller från nästa stängning."
+  },
   "voice": {
     "start": "Starta röstinmatning",
     "stop": "Stoppa inspelningen och transkribera ({{time}})",

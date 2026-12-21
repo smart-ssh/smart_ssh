@@ -125,6 +125,8 @@ impl UiPreferenceRegistry {
             // Issue #1709: read by the pending-request notifier.
             ("notifyPendingRequests", Bool),
             ("attentionOnPendingRequests", Bool),
+            // Issue #2120: read at every tab close (`note_suggestion_setting`).
+            ("noteSuggestionOnDisconnect", Bool),
             (
                 "autoReconnectSeconds",
                 Integer {
@@ -298,7 +300,7 @@ mod tests {
     fn test_builtin_registry_has_no_security_key() {
         let registry = UiPreferenceRegistry::builtin();
         assert!(registry.entries.keys().all(|k| !is_security_key(k)));
-        assert_eq!(registry.entries.len(), 14);
+        assert_eq!(registry.entries.len(), 15);
     }
 
     #[test]

@@ -1,0 +1,199 @@
+//! Issue #2120: when closing a tab sends the note suggestion request.
+
+use super::*;
+
+#[test]
+fn test_mcp_session_never_gets_the_shrink_hint() {
+    assert!(!should_suggest_note_shrink(false, true));
+}
+
+#[tokio::test]
+async fn test_disconnect_suggestion_skipped_when_no_command_ran_since_start() {
+    let provider = MockAiProvider::new(vec![AiEvent::Done]);
+    let contexts = provider.received_contexts_handle();
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    // A denied or blocked command is a `CommandResult` in the history but
+    // never sets the flag.
+    session
+        .ai
+        .context
+        .lock()
+        .await
+        .history
+        .push(command_result_message());
+    session
+        .ai
+        .commands_since_note_update
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    let suggested = suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &TestEmitter::default(),
+        &profile_store_with_server(&session),
+        &ConfirmationRegistry::new(),
+        CLOSE_WITH_SWITCH_ON,
+    )
+    .await;
+    assert!(!suggested);
+    assert!(contexts.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn test_disconnect_suggestion_skipped_for_mcp_session_and_when_switched_off() {
+    for options in [
+        DisconnectNoteSuggestion {
+            mcp_session: true,
+            enabled: true,
+        },
+        DisconnectNoteSuggestion {
+            mcp_session: false,
+            enabled: false,
+        },
+    ] {
+        let provider = MockAiProvider::new(vec![AiEvent::Done]);
+        let contexts = provider.received_contexts_handle();
+        let session = session_with_ai_provider(provider, MockSshTransport::default());
+        let emitter = TestEmitter::default();
+        let suggested = suggest_note_update_on_disconnect(
+            &session,
+            Uuid::new_v4(),
+            &emitter,
+            &profile_store_with_server(&session),
+            &ConfirmationRegistry::new(),
+            options,
+        )
+        .await;
+        assert!(!suggested, "{options:?}");
+        assert!(contexts.lock().unwrap().is_empty(), "{options:?}");
+        assert!(emitter.events.lock().unwrap().is_empty(), "{options:?}");
+    }
+}
+
+#[tokio::test]
+async fn test_disconnect_suggestion_skipped_when_the_stored_note_cannot_be_loaded() {
+    let provider = MockAiProvider::new(vec![AiEvent::Done]);
+    let contexts = provider.received_contexts_handle();
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    // No server row in the store.
+    let suggested = suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &TestEmitter::default(),
+        &InMemoryProfileStore::default(),
+        &ConfirmationRegistry::new(),
+        CLOSE_WITH_SWITCH_ON,
+    )
+    .await;
+    assert!(!suggested);
+    assert!(contexts.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn test_disconnect_request_contains_the_current_stored_note() {
+    let provider = MockAiProvider::new(vec![AiEvent::Done]);
+    let contexts = provider.received_contexts_handle();
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    let store = InMemoryProfileStore::new().with_server(
+        ServerBuilder::new()
+            .id(session.server_id)
+            .notes("NEWER-NOTE-LINE")
+            .build(),
+    );
+    suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &TestEmitter::default(),
+        &store,
+        &ConfirmationRegistry::new(),
+        CLOSE_WITH_SWITCH_ON,
+    )
+    .await;
+    let recorded = contexts.lock().unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert!(
+        recorded[0].system_context.contains("NEWER-NOTE-LINE"),
+        "{}",
+        recorded[0].system_context
+    );
+}
+
+#[tokio::test]
+async fn test_disconnect_suggestion_identical_to_the_stored_note_is_not_shown() {
+    let session = session_with_ai_provider(
+        MockAiProvider::new(vec![note_proposal("same text")]),
+        MockSshTransport::default(),
+    );
+    let store = InMemoryProfileStore::new().with_server(
+        ServerBuilder::new()
+            .id(session.server_id)
+            .notes("same text")
+            .build(),
+    );
+    let emitter = TestEmitter::default();
+    let suggested = suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &store,
+        &ConfirmationRegistry::new(),
+        CLOSE_WITH_SWITCH_ON,
+    )
+    .await;
+    assert!(!suggested);
+    assert!(emitter.events.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn test_applied_note_update_resets_the_gate_and_a_rejected_one_does_not() {
+    let session = session_with_ai_provider(
+        MockAiProvider::new(vec![AiEvent::Done]),
+        MockSshTransport::default(),
+    );
+    let store = profile_store_with_server(&session);
+    let flag = &session.ai.commands_since_note_update;
+    let is_set = || flag.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(is_set());
+    // A failed update (unknown target row for a group) is not an applied one.
+    let emitter = TestEmitter::default();
+    execute_note_update(
+        &session,
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        NoteTargetSelector::CurrentServerGroup,
+        "x".to_string(),
+        &emitter,
+        &store,
+        false,
+    )
+    .await;
+    assert!(is_set(), "a failed update must not reset the gate");
+    execute_note_update(
+        &session,
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        NoteTargetSelector::CurrentServer,
+        "x".to_string(),
+        &emitter,
+        &store,
+        false,
+    )
+    .await;
+    assert!(!is_set(), "an applied update resets the gate");
+}
+
+/// Zusammenspiel-Design (Aufgabenstellung, Abschnitt 4): reine
+/// Prioritäts-Logik, direkt getestet, damit ihre Semantik nicht nur
+/// implizit über die (schwerer aufzusetzende) `commands::disconnect`-
+/// Verdrahtung geprüft wird.
+#[test]
+fn test_should_suggest_note_shrink_reflects_update_suggestion_priority() {
+    assert!(
+        should_suggest_note_shrink(false, false),
+        "kein Update-Vorschlag lief -> der Kürzungs-Vorschlag darf laufen"
+    );
+    assert!(
+        !should_suggest_note_shrink(true, false),
+        "der Update-Vorschlag hat bereits einen Dialog gezeigt -> der Kürzungs-Vorschlag \
+         muss für DIESES Verbindungsende ausfallen (nie zwei konkurrierende Notiz-Dialoge)"
+    );
+}

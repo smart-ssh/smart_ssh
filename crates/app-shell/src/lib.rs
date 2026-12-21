@@ -34,6 +34,7 @@ mod file_ops;
 mod first_run_notice;
 mod keychain;
 mod local_file;
+mod note_suggestion_setting;
 mod security_settings;
 pub use local_file::{platform_opener, Access, LocalFileHandle, NoUriOpener, UriOpener};
 /// Issue #1325: the activity center (Spec 0116).
