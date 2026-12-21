@@ -1126,6 +1126,114 @@ async fn test_send_turn_offers_only_the_tools_the_server_allows() {
     }
 }
 
+/// Issue #1953: every message reads the backups of the session's current chat
+/// and puts them into the request; without entries the prompt has no section.
+/// Passing `&[]` instead of the stored entries in `send_turn_impl` makes the
+/// second request fail this test.
+#[tokio::test]
+async fn test_send_turn_puts_the_chats_file_backups_into_the_request() {
+    use ssh_manager_core::profiles::ProfileStore as _;
+    let _guard = lock_async().await;
+    let dir = tempfile::tempdir().unwrap();
+    let profile_store =
+        persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
+            .await
+            .unwrap();
+    let server_id = ServerId::new();
+    let now = chrono::Utc::now();
+    profile_store
+        .create_server(&ssh_manager_core::profiles::Server {
+            id: server_id,
+            name: "Test".to_string(),
+            host: "example.invalid".to_string(),
+            port: 22,
+            username: "deploy".to_string(),
+            group_id: None,
+            tags: Vec::new(),
+            auth: ssh_manager_core::profiles::AuthMethod::Agent,
+            notes: String::new(),
+            jump_host: None,
+            post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),
+            ai_injection_check_enabled: false,
+            sftp_server_path: None,
+            elevation_allowed: true,
+            file_transfer_only: false,
+            start_directory: None,
+            created_at: now,
+            updated_at: now,
+        })
+        .await
+        .unwrap();
+    let chat_store = profile_store.chat_session_store();
+    let chat_id = chat_store.create_session(&server_id, None).await.unwrap();
+    let policy_store = profile_store.policy_store();
+
+    let contexts = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let mut session = test_session(server_id);
+    session.set_ai_provider_for_tests(Box::new(GatedRecordingProvider {
+        gate: gate.clone(),
+        contexts: contexts.clone(),
+    }));
+    session.set_chat_session_store_for_tests(Some(chat_store.clone()));
+    session.set_chat_session_id_for_tests(AsyncMutex::new(Some(chat_id)));
+    let app = test_app();
+
+    let mut before_entry = 0;
+    for message in ["one", "two"] {
+        gate.notify_one();
+        send_chat_message_impl(
+            app.handle(),
+            &TestEmitter::default(),
+            &session,
+            uuid::Uuid::new_v4(),
+            message.to_string(),
+            None,
+            &InMemoryProfileStore::default(),
+            &policy_store,
+            &ConfirmationRegistry::new(),
+        )
+        .await
+        .unwrap();
+        let ingested = || {
+            session
+                .safety
+                .untrusted_content_ingested
+                .load(std::sync::atomic::Ordering::SeqCst)
+        };
+        if message == "one" {
+            assert!(!ingested(), "no entries, nothing untrusted yet");
+            before_entry = contexts.lock().unwrap().len();
+            chat_store
+                .add_file_backup(
+                    chat_id,
+                    "/etc/app.conf",
+                    "/etc/app.conf.smartssh-backup-20260101-000000",
+                    false,
+                )
+                .await
+                .unwrap();
+        }
+    }
+
+    let sent = contexts.lock().unwrap();
+    assert!(before_entry >= 1 && sent.len() > before_entry);
+    assert!(sent[..before_entry]
+        .iter()
+        .all(|c| !c.system_context.contains("<file_backups")));
+    let last = &sent[sent.len() - 1].system_context;
+    assert!(last.contains("<file_backups"), "{last}");
+    assert!(last.contains("/etc/app.conf.smartssh-backup-20260101-000000"));
+    // Spec 0039, section 5: the section holds AI- and server-derived paths.
+    assert!(
+        session
+            .safety
+            .untrusted_content_ingested
+            .load(std::sync::atomic::Ordering::SeqCst),
+        "the backups section escalates"
+    );
+}
+
 /// Issue #1846: a transient SFTP failure at connect (`sftp` cleared, the
 /// subsystem would open now) must not hide the file tools: the next message
 /// retries the open and offers them again. Deleting the retry call in
@@ -1252,6 +1360,7 @@ async fn test_send_turn_builds_the_same_prompt_as_the_shared_builder() {
             redactor: &session.redactor,
             profile_store: &profile_store,
             policy_store: &policy_store,
+            file_backups: &[],
         },
     )
     .await;

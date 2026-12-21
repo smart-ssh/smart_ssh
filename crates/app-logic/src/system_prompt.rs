@@ -17,10 +17,12 @@
 //! ihre Texte im Gespräch der Sitzung stehen und deren Sprache folgen.
 
 mod capabilities;
+mod file_backups;
 
 pub use capabilities::{
     available_action_schemas, capabilities_section, missing_capability, RequiredCapability,
 };
+pub use file_backups::{file_backups_section, MAX_LISTED_FILE_BACKUPS};
 
 /// Eine UI-Sprache, für die es keine eigene Prompt-Fassung gibt (Issue #330):
 /// Die KI bekommt die englischen Texte plus die Anweisung, in dieser Sprache

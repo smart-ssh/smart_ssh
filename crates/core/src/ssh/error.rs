@@ -111,6 +111,13 @@ pub enum SshError {
     /// before; own variant so the elevated recursive command can tell
     /// "nothing ran" without reading the text.
     ExecChannelRefused(String),
+    /// Issue #1953: the server answered an SFTP request with "no such file"
+    /// (`SSH_FX_NO_SUCH_FILE`; also a missing parent folder). Same code and
+    /// text as [`SshError::ChannelError`], so every caller reports it as
+    /// before; own variant so a caller can tell "nothing is there" from any
+    /// other failure (a plain I/O error is `SSH_FX_FAILURE`) without reading
+    /// the text.
+    SftpNoSuchFile(String),
     Timeout,
     JumpHostCycle,
     CredentialResolutionFailed(String),
@@ -232,7 +239,8 @@ impl fmt::Display for SshError {
             SshError::HostKeyRejected => write!(f, "Host-Key abgelehnt"),
             SshError::ChannelError(msg)
             | SshError::SftpUnavailable(msg)
-            | SshError::ExecChannelRefused(msg) => {
+            | SshError::ExecChannelRefused(msg)
+            | SshError::SftpNoSuchFile(msg) => {
                 write!(f, "Channel-Fehler: {msg}")
             }
             SshError::ShellUnavailable(msg) => write!(f, "Shell nicht verfügbar: {msg}"),
@@ -357,7 +365,8 @@ impl SshError {
             SshError::HostKeyRejected => "SSH_HOST_KEY_REJECTED",
             SshError::ChannelError(_)
             | SshError::SftpUnavailable(_)
-            | SshError::ExecChannelRefused(_) => "SSH_CHANNEL_ERROR",
+            | SshError::ExecChannelRefused(_)
+            | SshError::SftpNoSuchFile(_) => "SSH_CHANNEL_ERROR",
             SshError::ShellUnavailable(_) => "SSH_SHELL_UNAVAILABLE",
             SshError::ExecUnavailable(_) => "SSH_EXEC_UNAVAILABLE",
             SshError::Timeout => "SSH_TIMEOUT",

@@ -32,6 +32,7 @@ pub mod background_keepalive;
 pub mod backup;
 pub(crate) mod capability_probes;
 pub mod chat_content_extension;
+pub mod chat_file_backups;
 pub mod chat_resync;
 pub(crate) mod check_deadline;
 pub mod compaction;

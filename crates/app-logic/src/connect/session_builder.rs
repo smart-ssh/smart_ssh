@@ -157,6 +157,7 @@ pub async fn build_session_system_context(
     let parts = crate::compaction::SystemContextParts {
         base: context,
         note_sections,
+        file_backups_section: String::new(),
         language,
     };
     let has_notes = parts.has_notes();
@@ -179,11 +180,15 @@ pub struct SessionPromptInput<'a> {
     pub redactor: &'a dyn ssh_manager_core::ai::OutputRedactor,
     pub profile_store: &'a dyn ProfileStore,
     pub policy_store: &'a persistence_sqlite::SqlitePolicyStore,
+    /// Issue #1953: the backups of the current chat, newest first (empty at
+    /// connect: the first chat message rebuilds the context with the stored
+    /// ones).
+    pub file_backups: &'a [persistence_sqlite::ChatFileBackup],
 }
 
 /// What the AI sees of a session: the prompt parts, whether any of it is
-/// untrusted content (notes, extension section; Spec 0039, section 5) and the
-/// actions the server allows.
+/// untrusted content (notes, extension section, backups section; Spec 0039,
+/// section 5) and the actions the server allows.
 pub struct SessionPromptContext {
     pub parts: crate::compaction::SystemContextParts,
     pub notes_present: bool,
@@ -221,11 +226,28 @@ pub async fn build_session_prompt_context(input: SessionPromptInput<'_>) -> Sess
             parts.language,
             input.capabilities,
         ));
+    // The stored paths are raw: an entry the session's redactor would change
+    // is left out (as it is not recorded in that case), so the AI never sees
+    // a path the chat result would have shown redacted.
+    let visible_backups: Vec<persistence_sqlite::ChatFileBackup> = input
+        .file_backups
+        .iter()
+        .filter(|e| {
+            input.redactor.redact_text(&e.original_path) == e.original_path
+                && input.redactor.redact_text(&e.backup_path) == e.backup_path
+        })
+        .cloned()
+        .collect();
+    parts.file_backups_section =
+        crate::system_prompt::file_backups_section(parts.language, &visible_backups);
+    // Spec 0039, section 5: the paths come from the AI's own file writes and
+    // from the server, so a section with entries is untrusted content.
+    let backups_present = !parts.file_backups_section.is_empty();
     let available_actions =
         crate::system_prompt::available_action_schemas(parts.language, input.capabilities);
     SessionPromptContext {
         parts,
-        notes_present: notes_present || extension_present,
+        notes_present: notes_present || extension_present || backups_present,
         available_actions,
     }
 }
@@ -378,6 +400,7 @@ pub async fn build_session(
         redactor: redactor.as_ref(),
         profile_store: state.profile_store.as_ref(),
         policy_store: &state.policy_store,
+        file_backups: &[],
     })
     .await;
     let system_context = system_context_parts.assemble();
