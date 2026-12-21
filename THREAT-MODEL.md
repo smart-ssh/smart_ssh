@@ -869,26 +869,54 @@ Risks we know about and accept, with the reason.
   ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).** Recursive delete,
   chmod and chown re-check before every listing and change that the path
   still leads to the same place below the chosen folder and that no folder
-  on the way has become a link; otherwise they stop. Check and action are
-  separate requests, so a short window remains. With elevated rights,
+  on the way has become a link; otherwise they stop. Over the elevated
+  channel every operation also pins the folders above the selected entry
+  before it changes anything: the server's canonical path of the root (or,
+  for a single entry, of its parent) must be the selected path, otherwise
+  the operation ends with the tree-changed error; a server that does not
+  answer the canonical-path request is asked for each folder from `/` down
+  with `lstat`, which must be a folder and no link. A canonical path that
+  differs later in a walk, or a canonical-path request that stops being
+  answered, is a change, not a reason to ask `lstat` below the root; if the
+  server never answered it, every check of the walk walks the `lstat` chain
+  from `/` again. A relative selected path (never the home folder itself, which is refused) is made absolute once, before the server
+  command and the checks, by the canonical path of `.` (plain SFTP
+  `REALPATH` of `.` on a server without the link-resolving extension; the
+  folders above are then verified by the `lstat` chain from `/`); without
+  any answer: tree-changed. A
+  chmod or chown on a single entry stops when the entry is a link now (the
+  change would land on its target); a delete of a single entry only unlinks
+  and follows nothing. The normal channel keeps its checks (the root's own
+  `lstat` for a recursive change, the checks below the root) and does not
+  pin the folders above. Check and action are separate requests, so a short
+  window remains, and a folder another user renames onto the selected name
+  inside the same parent is not detected (the listing carries no device and
+  inode, [ADR 0183](docs/adr/0183-elevated-parent-pin-decisions.md)), so the
+  action then runs on that folder. With elevated rights,
   recursive delete, chmod and chown run on the server as one sudo command
   (`rm -rf`, `chmod -R`, `chown -R -P -h`), but only when the command's own
   probe finds tools that walk the tree by open folder handles: GNU
   coreutils (`rm`, `chown`, `chmod`) or BSD/macOS (`rm` only). BusyBox
   and unknown tools walk by path and would follow a replaced folder, so
-  there, and for a root that is a link or missing, or a name that is not
-  valid UTF-8, the checked per-step path runs. Remaining window per family:
-  `rm` and `chown` never follow a link below the root; `rm` checks the root
-  beforehand and, replaced between that check and the start, removes the link
-  itself; `chmod` and `chown` enter the root (`cd -P`), require that the
+  there, and for a root that is a link or missing, a path that is not absolute (relative selections are made absolute before, so this does not arise from the file browser), or a name that is not
+  valid UTF-8, the checked per-step path runs; a folder at or above the
+  entered one that is replaced by a link (the physical path differs) ends
+  the operation with the tree-changed error instead. Remaining window per
+  family:
+  `rm` and `chown` never follow a link below the root; `rm` enters the
+  parent of the selected entry (`cd -P`, same physical-path comparison as
+  below, so a link at or above the parent is rejected) and removes the entry
+  by its name there; a parent replaced after that `cd` is not followed, and
+  an entry replaced by a link between the existence check and `rm` is removed
+  as the link itself; `chmod` and `chown` enter the root (`cd -P`), require that the
   physical working folder, read from the external kernel-backed `pwd`
   binary (not the shell built-in; a sentinel keeps trailing newlines; no
-  such binary means the check fails and the per-step path runs), is the
+  such binary means the check fails with exit 72 and the operation ends
+  with the tree-changed error), is the
   selected path and run on `.`, so
   a root (or a folder above it) replaced before the entry is rejected
   whatever its inode or filesystem, and one replaced after the `cd` is not
-  an operand (a selected path that is not canonical takes the per-step
-  path); GNU `chmod` from 9.5
+  an operand (a selected path with a `..` part, a `.` part in an absolute path, an empty path or a relative path of `.` parts only (the home folder itself) is refused with the tree-changed error before any check; other `.` parts of a relative path are dropped; an absolute path whose physical path differs because a folder above it is a link, or a doubled slash inside it for the server command (for delete: unless it sits right before the last name; a trailing slash is ignored; the per-step path accepts a doubled slash anywhere), ends the operation with it too); GNU `chmod` from 9.5
   follows no link, older versions change each entry by name and follow a link
   in the last component (an entry below the root replaced between the
   directory read and that entry's change; window: one entry's step); the per-step path keeps one

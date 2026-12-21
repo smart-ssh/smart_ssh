@@ -216,8 +216,10 @@ fn fixture(exit_code: i32, sudo_auth: SudoAuth) -> Fixture {
         stop_on_start: None,
     };
     let mut session = app_logic::test_support::session_with_transport(Box::new(exec.clone()));
-    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
-    let elevated = MockSftpSession::new().with_file("/t", "x");
+    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
+    let elevated = MockSftpSession::new()
+        .with_file("/t", "x")
+        .with_real_path(".", "/home/u");
     let registry = ElevatedSftpRegistry::default();
     let session_id = SessionId::new_v4();
     registry.insert_for_tests(
@@ -278,6 +280,29 @@ async fn test_elevated_delete_and_chown_run_as_one_command_on_the_server() {
     );
 }
 
+/// A relative selection (`./name`, `name`) is made absolute
+/// once: the server command works on the absolute path for delete, chmod and
+/// chown, instead of the operation ending in the checked steps.
+#[tokio::test]
+async fn test_a_relative_selection_runs_on_the_server_as_an_absolute_path() {
+    let f = fixture(0, SudoAuth::Nopasswd);
+    let channel = f.channel();
+    delete_impl(&f.session, &channel, "./t").await.unwrap();
+    chmod_impl(&f.session, &channel, "./t", 0o700, true, false)
+        .await
+        .unwrap();
+    chown_impl(&f.session, &channel, "t", Some("0"), None, true)
+        .await
+        .unwrap();
+    let commands: Vec<String> = f.commands().into_iter().map(|(c, _)| c).collect();
+    assert_eq!(commands.len(), 3, "{commands:?}");
+    // Delete enters the parent and removes the entry by its name there.
+    for command in &commands {
+        assert!(command.contains("/home/u"), "{command}");
+    }
+    assert!(commands[2].contains("/home/u/t"), "{}", commands[2]);
+}
+
 /// A split-start transport that finishes at once.
 fn finishing_split(f: &mut Fixture) -> Split {
     let split = Split {
@@ -288,7 +313,7 @@ fn finishing_split(f: &mut Fixture) -> Split {
     f.exec.split = Some(split.clone());
     f.session = app_logic::test_support::session_with_transport(Box::new(f.exec.clone()));
     f.session
-        .set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
+        .set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
     split
 }
 
@@ -304,8 +329,8 @@ async fn test_password_channel_feeds_the_password_only_through_sudos_prompt() {
     assert!(command.contains("sudo -S -p "), "{command}");
     assert!(command.contains(" -v && printf "), "{command}");
     assert!(command.contains("sudo -k; exit \"$s\""), "{command}");
-    assert!(!command.contains("pw"), "{command}");
-    assert_eq!(stdin, b"pw\n");
+    assert!(!command.contains("hunter2"), "{command}");
+    assert_eq!(stdin, b"hunter2\n");
     // Handed over through the prompt-waiting entry point, with the very
     // marker that sudo's `-p` shows; plain stdin (`start_exec`) would feed the
     // password before sudo asks.
@@ -432,6 +457,38 @@ async fn test_a_sudo_refusal_falls_back_to_the_checked_steps() {
     delete_impl(&f.session, &f.channel(), "/t").await.unwrap();
     assert_eq!(f.commands().len(), 3, "each tried the server command once");
     assert!(f.elevated.file_content("/t").is_none(), "deleted over SFTP");
+}
+
+/// A folder above the selected entry is not the selected one physically
+/// (exit 72): delete, chmod and chown end with the tree-changed error; the
+/// checked steps do not run and nothing was changed over SFTP.
+#[tokio::test]
+async fn test_a_replaced_parent_ends_the_operation_instead_of_falling_back() {
+    use app_logic::sftp_ops::server_side::EXIT_PATH_CHANGED;
+    let f = fixture(EXIT_PATH_CHANGED, SudoAuth::Nopasswd);
+    let channel = f.channel();
+    let errors = [
+        delete_impl(&f.session, &channel, "/t").await.unwrap_err(),
+        chmod_impl(&f.session, &channel, "/t", 0o700, true, false)
+            .await
+            .unwrap_err(),
+        chown_impl(&f.session, &channel, "/t", Some("0"), None, true)
+            .await
+            .unwrap_err(),
+    ];
+    for err in errors {
+        assert_eq!(err.code, Some("SSH_SFTP_TREE_CHANGED"), "{err:?}");
+    }
+    assert_eq!(f.commands().len(), 3);
+    assert!(f.elevated.file_content("/t").is_some());
+    assert!(
+        !f.elevated
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("remove") || c.starts_with("set_")),
+        "{:?}",
+        f.elevated.calls()
+    );
 }
 
 /// Exits 70 and 71 of the probe and the root check (shell started, tool not
