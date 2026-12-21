@@ -16,8 +16,10 @@ use zeroize::Zeroizing;
 
 use super::BackupOpError;
 
+/// Version of the stored JSON; any other value is [`BackupOpError::KeyUnreadable`].
 const STORE_VERSION: u8 = 1;
 
+/// The JSON of the reserved key entry.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StoredKey {
@@ -27,6 +29,7 @@ struct StoredKey {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+/// One slot of the stored key; `salt` and `wrapping_key` are base64.
 struct StoredSlot {
     kind: String,
     salt: String,
@@ -39,8 +42,11 @@ struct StoredSlot {
 /// What the settings UI may know (no key material).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct BackupKeyStatus {
+    /// The device has a backup key.
     pub exists: bool,
+    /// The key has a recovery-code slot.
     pub has_code: bool,
+    /// The key has a passphrase slot.
     pub has_passphrase: bool,
 }
 
@@ -50,6 +56,7 @@ pub struct BackupKey {
     pub(crate) passphrase: Option<SlotMaterial>,
 }
 
+/// Name of a slot kind in the stored JSON.
 fn kind_name(kind: SlotKind) -> &'static str {
     match kind {
         SlotKind::Code => "code",
@@ -66,6 +73,7 @@ impl BackupKey {
         }
     }
 
+    /// Which slots the key has, without any key material.
     pub async fn status(store: &SqliteBackupStore) -> Result<BackupKeyStatus, BackupOpError> {
         Ok(match Self::load(store).await? {
             None => BackupKeyStatus {

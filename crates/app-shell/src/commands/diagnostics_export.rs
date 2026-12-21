@@ -260,7 +260,7 @@ pub async fn generate_diagnostics_bundle<R: tauri::Runtime>(
     // nennen.
     let host_key_path = app_logic::startup_error_messages::legacy_host_keys_path(&db_path);
 
-    // Spec-reviewer-Fund (Follow-up-Review): `None` nur bei einem echten
+    // `None` nur bei einem echten
     // Lese-/DB-Fehler, NICHT bei "null konfiguriert" — ein `unwrap_or_default`
     // hätte beides ununterscheidbar auf "keine" abgebildet (s.
     // `diagnostics::DiagnosticsInput::provider_types`-Doc-Kommentar).
@@ -268,8 +268,7 @@ pub async fn generate_diagnostics_bundle<R: tauri::Runtime>(
         configs
             .into_iter()
             .map(|config| {
-                // Erschöpfendes Destructuring OHNE `..` (spec-reviewer-
-                // Vorschlag, Follow-up-Review): erzwingt einen
+                // Erschöpfendes Destructuring OHNE `..`: erzwingt einen
                 // Compile-Fehler, sobald `AiProviderConfig` ein neues Feld
                 // bekommt — stärkere Garantie als ein Test, dass hier
                 // niemand versehentlich `credential_ref`/`base_url`/
@@ -371,13 +370,10 @@ pub async fn save_diagnostics_bundle(app: AppHandle, content: String) -> Command
     Ok(())
 }
 
-/// Spec 0064 (Prompt-Caching): baut die gefencte Verlaufs-Nachricht für den
-/// bereits sanitisierten `uname`-Banner (s. Aufrufstelle in
-/// `connect_session`) — als eigene, pure Funktion extrahiert, damit sich
-/// die Fencing-Zuordnung (`UntrustedKind::RemoteOsInfo`, `Role::
-/// ActionResult`) ohne einen vollen `connect()`-Durchlauf direkt testen
-/// lässt (spec-reviewer-Fund, Follow-up-Review: die vorherigen Tests
-/// prüften nur den System-Prompt, nie diesen konkreten Nachrichtenbau).
+/// Test access to the fenced history message built from the sanitised `uname`
+/// banner (Spec 0064, `UntrustedKind::RemoteOsInfo`, `Role::ActionResult`),
+/// so the fencing can be tested without a full `connect()`. The function lives
+/// in `app_logic::connect::session_builder`.
 #[cfg(test)]
 pub(crate) use app_logic::connect::session_builder::build_os_banner_message;
 
@@ -385,19 +381,11 @@ pub(crate) use app_logic::connect::session_builder::build_os_banner_message;
 /// Schlüssel-/Zertifikatsdatei (Spec 0013, SEC-06). Ersetzt globale Dateilese-
 /// Berechtigungen im Frontend.
 ///
-/// Unabhängiger Review-Pass (Spec 0013): nahm bislang einen beliebigen,
-/// vom Frontend übergebenen `path: String` entgegen und las ihn ohne jede
-/// Prüfung — funktional gleichbedeutend mit der pauschalen
-/// Dateilese-Berechtigung, die SEC-06 gerade abschaffen sollte, da JEDER
-/// Code im Webview (nicht nur der eigentliche "Datei wählen"-Button)
-/// `invoke("read_credential_file", { path: "~/.ssh/id_rsa" })` aufrufen
-/// konnte. Der Dialog läuft jetzt — wie bei `export_document`/
-/// `sftp_download` bereits etabliert — im Backend selbst
-/// (`app.dialog().file().pick_file(...)` + `oneshot`-Rückkanal, da der
-/// Callback selbst nicht `async` ist): das Frontend übergibt nur noch
-/// einen Anzeige-`title`, nie einen Pfad, und kann dadurch keinen
-/// beliebigen Pfad mehr erzwingen — nur eine tatsächliche
-/// Nutzerinteraktion mit dem nativen Dialog liefert einen Pfad.
+/// The dialog runs in the backend (`app.dialog().file().pick_file(...)` with a
+/// `oneshot` channel, since the callback is not `async`): the frontend passes
+/// only a display `title`, never a path, so code in the webview cannot make
+/// this command read an arbitrary file (e.g. `~/.ssh/id_rsa`). Only a real
+/// interaction with the native dialog yields a path.
 #[tauri::command]
 pub async fn read_credential_file(app: AppHandle, title: String) -> CommandResult<Option<String>> {
     use tauri_plugin_dialog::DialogExt;

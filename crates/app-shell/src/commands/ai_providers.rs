@@ -94,9 +94,8 @@ pub async fn set_active_ai_provider(
 /// Providers, "leer = unverändert"), wird stattdessen dessen bereits
 /// hinterlegtes Credential herangezogen.
 ///
-/// Seit Spec 0072 auch für `anthropic` unterstützt — die frühere Annahme,
-/// Anthropic habe "kein äquivalentes `/models`-Endpoint-Verhalten", traf
-/// nicht zu (Spec 0072 §1: `GET /v1/models` existiert, ohne Beta-Header).
+/// Auch für `anthropic` unterstützt (Spec 0072 §1: `GET /v1/models`
+/// existiert, ohne Beta-Header).
 #[tauri::command]
 pub async fn discover_models(
     state: State<'_, AppState>,
@@ -109,15 +108,10 @@ pub async fn discover_models(
     // ginge und dort mit einem Auth-Fehler abgelehnt würde.
     let config = config.trimmed();
     // Issue #1637: an extension config has no models endpoint here — the
-    // `matches!` below answers "not supported" for it, before any request.
-    // Spec-Reviewer-Fund (Review dieses Schritts): seit Spec 0072 listet
-    // dieser `matches!` alle vier heute existierenden `ProviderType`-
-    // Varianten — für den aktuellen Typ also unerreichbar, nicht mehr "die
-    // OpenAI-Familie plus jetzt Anthropic gegen den Rest abgrenzen". Bewusst
-    // trotzdem stehen gelassen (nicht entfernt) als Verteidigung-in-der-
-    // Tiefe für eine **künftige** fünfte `ProviderType`-Variante: die käme
-    // ohne Anpassung hier automatisch auf diesen klaren Fehler statt
-    // stillschweigend auf einen wahrscheinlich falsch geformten Request.
+    // `model_discovery_supported` below answers "not supported" for it, before any request.
+    // This check is what refuses `extension` today; the match behind
+    // `model_discovery_supported` is exhaustive, so a new provider type
+    // must decide there whether it supports discovery.
     if !model_discovery_supported(config.provider_type) {
         return Err(CommandError::with_code(
             "Modell-Discovery wird für diesen Provider-Typ nicht unterstützt",
@@ -125,7 +119,7 @@ pub async fn discover_models(
         ));
     }
 
-    // Unabhängiger Review-Pass (Spec 0024/0025): ohne diese Prüfung fällt
+    // Spec 0024/0025: ohne diese Prüfung fällt
     // ein fehlendes `base_url` unten stillschweigend auf
     // `DEFAULT_OPENAI_BASE_URL` zurück — bei `GenericOpenAiCompatible`/
     // `Ollama` ist das aber IMMER falsch (der ganze Sinn dieser Typen ist
@@ -205,37 +199,12 @@ pub enum TestAiProviderCredentialsResult {
     },
 }
 
-/// Spec 0050, Teil 3: analog zu `test_connection` (Spec 0008, Abschnitt 7)
-/// für Server — testet die **gerade eingegebenen, noch nicht
-/// gespeicherten** Formulardaten mit einem echten, minimalen Request an den
-/// Provider, bevor überhaupt gespeichert wird. `existing_provider_id` deckt
-/// denselben "leer = unverändert"-Fall wie `discover_models` ab.
-///
-/// Nutzt `build_ai_provider` — denselben Konstruktionsweg wie ein echter
-/// Chat-Request (Spec 0007, Abschnitt 8.3) — statt eines eigenen,
-/// separaten HTTP-Aufbaus: funktioniert dadurch einheitlich für **alle**
-/// vier Provider-Typen, inkl. Anthropic. Seit Spec 0072 gilt das auch für
-/// `discover_models` (davor lehnte dieser Command Anthropic mangels
-/// `/models`-Endpoint-Unterstützung ab — dieser Kommentar hielt den
-/// Unterschied fest, den es inzwischen nicht mehr gibt). Der Request selbst
-/// ist eine
-/// einzelne, minimale Nutzernachricht ("Hi") — geht durch denselben
-/// Redaction-sicheren Fehler-Logging-Pfad wie jeder reguläre Chat-Request
-/// (Spec 0049, Fund 2), kein Sonderfall für den Testen-Button nötig. Führende
-/// Bestätigungsanfragen des Providers werden als abgebrochen aufgelöst;
-/// `Retrying`, `ProviderActivity`, `RequestUsage`, `Usage`, `WebActivity`
-/// und `WebContentIngested` werden übersprungen. Alle zusammen sind durch
-/// `MAX_CREDENTIAL_TEST_EVENTS` begrenzt; das erste andere Stream-Event
-/// entscheidet, danach wird der Stream verworfen (nicht bis zum Ende
-/// durchlaufen) — für eine Verbindungs-/
-/// Auth-Prüfung reicht das, eine vollständige generierte Antwort
-/// abzuwarten wäre unnötiger Zeit-/Token-Verbrauch.
-/// Spec-Reviewer-Fund (Spec 0050, Review dieses Schritts): isoliert
-/// gehalten, damit sich dieser Schutz (anders als `test_ai_provider_
-/// credentials` selbst, das `tauri::State` braucht) ohne Weiteres
-/// unit-testen lässt — derselbe Grund/dasselbe Muster wie
-/// `map_connect_result` (Spec 0047) oder `should_create_chat_session`
-/// (Spec 0040) an anderer Stelle in dieser Datei.
+/// `base_url` is mandatory for the types that have no default endpoint
+/// (`GenericOpenAiCompatible`, `Ollama`). Kept apart from
+/// `test_ai_provider_credentials`/`discover_models` (which need a
+/// `tauri::State`) so the check can be unit-tested. `openai`/`anthropic` have
+/// a fixed default endpoint (`ai_provider_factory.rs`), so a missing
+/// `base_url` is no error there.
 fn missing_required_base_url(
     provider_type: ssh_manager_core::ai::ProviderType,
     base_url: Option<&str>,
@@ -280,7 +249,7 @@ mod missing_required_base_url_tests {
         ));
     }
 
-    /// Der eigentliche Spec-Reviewer-Fund: `openai`/`anthropic` haben
+    /// `openai`/`anthropic` haben
     /// einen festen Standard-Endpunkt (s. `ai_provider_factory.rs`) — ein
     /// fehlendes `base_url` ist dort kein Fehler, sonst könnte man diese
     /// beiden Provider gar nicht ohne eine (für sie sinnlose) Base-URL
@@ -333,6 +302,20 @@ async fn resolve_api_key(
         .map_err(secret_store_error)
 }
 
+/// Spec 0050, Teil 3: analog zu `test_connection` (Spec 0008, Abschnitt 7)
+/// für Server — testet die **gerade eingegebenen, noch nicht
+/// gespeicherten** Formulardaten mit einem echten, minimalen Request an den
+/// Provider, bevor überhaupt gespeichert wird. `existing_provider_id` deckt
+/// denselben "leer = unverändert"-Fall wie `discover_models` ab.
+///
+/// Nutzt `build_ai_provider` — denselben Konstruktionsweg wie ein echter
+/// Chat-Request (Spec 0007, Abschnitt 8.3) — statt eines eigenen,
+/// separaten HTTP-Aufbaus: funktioniert dadurch einheitlich für **alle**
+/// vier Provider-Typen, inkl. Anthropic. Der Request selbst ist eine
+/// einzelne, minimale Nutzernachricht ("Hi") — geht durch denselben
+/// Redaction-sicheren Fehler-Logging-Pfad wie jeder reguläre Chat-Request
+/// (Spec 0049, Fund 2), kein Sonderfall für den Testen-Button nötig.
+/// Die Auswertung des Streams steht in [`classify_credential_test_result`].
 #[tauri::command]
 pub async fn test_ai_provider_credentials(
     state: State<'_, AppState>,
@@ -474,6 +457,13 @@ async fn test_extension_credentials(
 /// progress events (see `classify_credential_test_result`).
 const MAX_CREDENTIAL_TEST_EVENTS: usize = 8;
 
+/// Reads the stream of the test request: confirmation requests of the
+/// provider are resolved as cancelled; `Retrying`, `ProviderActivity`,
+/// `RequestUsage`, `Usage`, `WebActivity` and `WebContentIngested` are skipped,
+/// all together bounded by `MAX_CREDENTIAL_TEST_EVENTS`. The first other
+/// stream event decides, then the stream is dropped (not read to the end): a
+/// connection/auth check does not need a full generated answer.
+///
 /// Von `test_ai_provider_credentials` losgelöst, damit sich das
 /// Ergebnis-Mapping (der eigentlich testenswerte Teil, s. Spec 0050,
 /// Abschnitt "Testbarkeit": "gegen einen Mock-Provider") isoliert gegen
@@ -838,14 +828,10 @@ mod credential_test_tests {
 
     #[tokio::test]
     async fn test_empty_event_stream_yields_valid() {
-        // Spec-Reviewer-Fund wäre denkbar: kein Event überhaupt (Stream
-        // endet sofort) sollte nicht als Erfolg fehlinterpretiert werden
-        // wie ein "es kam wenigstens etwas zurück"-Fall — dokumentiert das
-        // aktuelle Verhalten (fällt auf `Valid` zurück, `_`-Arm) explizit,
-        // statt es unbeobachtet zu lassen. In der Praxis unwahrscheinlich
-        // (jeder reale `AiProvider` liefert entweder ein Event oder einen
-        // `Error`), aber MockAiProvider mit leerem Vec macht genau das
-        // reproduzierbar.
+        // An empty stream (no event at all) falls through to `Valid` via the
+        // `_` arm; this pins that behaviour. Real providers always yield an
+        // event or an `Error`, the mock with an empty Vec makes it
+        // reproducible.
         let provider = MockAiProvider::new(vec![]);
 
         let result = classify_credential_test_result(&provider).await;
@@ -901,9 +887,9 @@ pub(super) async fn active_ai_provider_config(state: &AppState) -> CommandResult
 /// eine vollständige `AppState` (u. a. `ProfileStore`, `CredentialStore`,
 /// `HostKeyStore`, ...) testen lässt.
 ///
-/// Spec 0069, Teil A4: Code statt eines rohen, hart-deutschen Strings —
-/// die englische UI zeigte diesen Text vorher unübersetzt an (§1 der Spec,
-/// Zeile "Kein aktiver KI-Provider beim Verbinden").
+/// Spec 0069, Teil A4: ein Code statt eines rohen deutschen Strings, damit
+/// die UI den Text übersetzen kann (§1 der Spec, Zeile "Kein aktiver
+/// KI-Provider beim Verbinden").
 fn pick_active_provider(configs: Vec<AiProviderConfig>) -> CommandResult<AiProviderConfig> {
     configs.into_iter().find(|c| c.is_active).ok_or_else(|| {
         CommandError::with_code(

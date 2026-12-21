@@ -42,11 +42,47 @@ fn privileged_copy_command(path: &str, tmp: &str, old_size: Option<u64>) -> Stri
 }
 
 /// `true` if the failed privileged copy hit the file-size limit.
-fn hit_file_size_limit(output: &CommandOutput) -> bool {
+fn hit_file_size_limit(output: &CommandOutput, tmp: &str) -> bool {
     let stderr = String::from_utf8_lossy(&output.stderr);
     output.exit_code == Some(EXIT_FILE_SIZE_LIMIT)
-        || stderr.contains("File too large")
+        || is_cp_write_error_too_large(&stderr)
+        || is_cp_copy_error_too_large(&stderr, tmp)
         || stderr.contains("File size limit exceeded")
+}
+
+/// `true` for a `cp: error writing '…': File too large` line; the phrase
+/// alone (e.g. in a file name or another tool's message) does not count. The
+/// line is not anchored at its start: `sudo -S` writes its password prompt to
+/// stderr without a newline, so `cp`'s message can follow the prompt.
+fn is_cp_write_error_too_large(stderr: &str) -> bool {
+    stderr.lines().any(|line| {
+        line.split_once("cp: error writing ")
+            .is_some_and(|(_, rest)| rest.trim_end().ends_with(": File too large"))
+    })
+}
+
+/// `true` for the copy-failure wording of GNU coreutils 9.x, which names source
+/// and target (`cp: error copying '<src>' to '<tmp>': File too large`). `cp`
+/// quotes names its own way (single quotes, a double-quoted name when it contains
+/// a `'`, and in a C locale a non-ASCII byte as `'$'\303\251'` pieces), so the
+/// target is not rebuilt: the line must end with the random ASCII suffix of our
+/// temporary target, a closing quote and the error.
+/// The suffix cannot occur in another tool's line or an unrelated path. Like
+/// the write form it may follow the sudo prompt.
+fn is_cp_copy_error_too_large(stderr: &str, tmp: &str) -> bool {
+    let Some((_, suffix)) = tmp.rsplit_once('.') else {
+        return false;
+    };
+    if suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return false;
+    }
+    ["'", "\"", "\u{2019}"].iter().any(|quote| {
+        let tail = format!("{suffix}{quote}: File too large");
+        stderr.lines().any(|line| {
+            line.split_once("cp: error copying ")
+                .is_some_and(|(_, rest)| rest.trim_end().ends_with(&tail))
+        })
+    })
 }
 
 /// Copies `path` to `backup` as root without ever overwriting or writing
@@ -77,7 +113,7 @@ pub(super) async fn copy_to_backup_via_sudo(
     let tmp = format!("{backup}.{}", Uuid::new_v4().simple());
     let cp_cmd = under_posix_sh(&privileged_copy_command(path, &tmp, old_size));
     let copied = match run_privileged(approval, session, &cp_cmd, password).await {
-        Ok(output) if output.exit_code != Some(0) && hit_file_size_limit(&output) => {
+        Ok(output) if output.exit_code != Some(0) && hit_file_size_limit(&output, &tmp) => {
             Err(backup_size_mismatch(path))
         }
         Ok(output) => privileged_exit_result(&output),
@@ -221,11 +257,25 @@ mod tests {
         );
     }
 
+    /// Restores `SIGXFSZ` to its default action: the test runner may have
+    /// inherited it as ignored, and an ignored signal stays ignored across
+    /// `exec`.
+    #[cfg(unix)]
+    #[expect(unsafe_code, reason = "libc::signal to restore SIGXFSZ to its default")]
+    fn reset_sigxfsz() {
+        // SAFETY: `signal` with `SIG_DFL` installs no handler code.
+        unsafe {
+            libc::signal(libc::SIGXFSZ, libc::SIG_DFL);
+        }
+    }
+
     /// Issue #1781: run the real shell command against an endless source with
     /// the inner `sh -c` script executed by `shell` (`sudo -S sh` is replaced
     /// by `shell`, so the `ulimit`/`cp` script itself runs in that shell): the copy stops at the limit and is
     /// recognised as such by the exit status alone (stderr is empty or
     /// locale-dependent, and a shell that execs `cp` would lose the status).
+    /// The script relies on the default `SIGXFSZ` action, so `reset_sigxfsz`
+    /// runs before spawning.
     #[cfg(unix)]
     fn run_endless_copy(shell: &[&str]) {
         let dir = std::env::temp_dir().join(format!("smartssh-1781-{}", Uuid::new_v4()));
@@ -233,11 +283,12 @@ mod tests {
         let dst = dir.join("copy");
         let cmd = privileged_copy_command("/dev/zero", dst.to_str().unwrap(), Some(0));
         let script = cmd.strip_prefix("sudo -S sh ").unwrap();
-        let output = std::process::Command::new("sh")
+        let command = &mut std::process::Command::new("sh");
+        command
             .arg("-c")
-            .arg(format!("exec {} {script}", shell.join(" ")))
-            .output()
-            .unwrap();
+            .arg(format!("exec {} {script}", shell.join(" ")));
+        reset_sigxfsz();
+        let output = command.output().unwrap();
         let size = std::fs::metadata(&dst).map(|m| m.len()).unwrap_or(0);
         std::fs::remove_dir_all(&dir).unwrap();
         let out = CommandOutput {
@@ -247,8 +298,69 @@ mod tests {
             truncated: false,
         };
         assert_eq!(out.exit_code, Some(EXIT_FILE_SIZE_LIMIT), "{shell:?}");
-        assert!(hit_file_size_limit(&out), "{out:?}");
+        assert!(hit_file_size_limit(&out, "/t/x"), "{out:?}");
         assert!(size <= 1024, "copy not bounded: {size}");
+    }
+
+    const TMP: &str = "/t/x.bak.0123456789abcdef0123456789abcdef";
+
+    fn hit_file_size_limit_t(o: &CommandOutput) -> bool {
+        hit_file_size_limit(o, TMP)
+    }
+
+    #[test]
+    fn test_hit_file_size_limit_detection() {
+        let out = |code, err: &str| CommandOutput {
+            stdout: Vec::new(),
+            stderr: err.as_bytes().to_vec(),
+            exit_code: code,
+            truncated: false,
+        };
+        assert!(hit_file_size_limit_t(&out(Some(153), "")));
+        assert!(hit_file_size_limit_t(&out(
+            Some(1),
+            "cp: error writing '/t/x': File too large\n"
+        )));
+        // sudo's prompt has no newline, so the message follows it on one line.
+        assert!(hit_file_size_limit_t(&out(
+            Some(1),
+            "[sudo] password for u: cp: error writing '/t/x': File too large\n"
+        )));
+        assert!(!hit_file_size_limit_t(&out(
+            Some(1),
+            "tar: File too large for archive\n"
+        )));
+        assert!(!hit_file_size_limit_t(&out(
+            Some(1),
+            "cp: cannot stat 'File too large'"
+        )));
+        // GNU coreutils 9.x copy-failure wording, behind the sudo prompt.
+        assert!(hit_file_size_limit_t(&out(
+            Some(1),
+            "[sudo] password for u: cp: error copying '/t/src' to '/t/x.bak.0123456789abcdef0123456789abcdef': File too large\n"
+        )));
+        assert!(!hit_file_size_limit_t(&out(
+            Some(1),
+            "cp: error copying '/t/src' to '/other': File too large\n"
+        )));
+        // Captured GNU cp 9.4 output (suffix replaced by a fixed one): plain,
+        // `'` in the name (double-quoted), non-ASCII in a UTF-8 locale and in a
+        // C locale (`$'\303\251'` pieces).
+        for line in [
+            "cp: error copying 'big' to 'a b.bak.0123456789abcdef0123456789abcdef': File too large\n",
+            "cp: error copying 'big' to \"it's.bak.0123456789abcdef0123456789abcdef\": File too large\n",
+            "cp: error copying 'big' to 'caf\u{e9}.bak.0123456789abcdef0123456789abcdef': File too large\n",
+            "cp: error copying 'big' to 'caf'$'\\303\\251''.bak.0123456789abcdef0123456789abcdef': File too large\n",
+            "cp: error copying 'src '$'\\303\\251'\\''q' to 'sub/caf '$'\\303\\251'\\''x $y.bak.0123456789abcdef0123456789abcdef': File too large\n",
+            "cp: error copying \"src \u{e9}'q\" to 'sub/caf \u{e9}'\\''x $y.bak.0123456789abcdef0123456789abcdef': File too large\n",
+        ] {
+            assert!(hit_file_size_limit_t(&out(Some(1), line)), "{line}");
+        }
+        // A different suffix is another file.
+        assert!(!hit_file_size_limit_t(&out(
+            Some(1),
+            "cp: error copying '/t/src' to '/t/x.bak.ffffffffffffffffffffffffffffffff': File too large\n"
+        )));
     }
 
     #[cfg(unix)]

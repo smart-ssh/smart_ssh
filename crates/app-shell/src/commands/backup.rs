@@ -27,6 +27,8 @@ pub struct BackupExportDto {
     pub host_keys: usize,
 }
 
+/// Maps a backup error to its stable error code for the frontend; every
+/// variant without a code of its own becomes `BACKUP_FAILED`.
 fn command_error(err: BackupOpError) -> CommandError {
     let code = match &err {
         BackupOpError::KeyRequired => "BACKUP_KEY_REQUIRED",
@@ -150,6 +152,8 @@ pub async fn export_encrypted_backup(
     }))
 }
 
+/// Android `content://` target: writes and verifies the backup in the
+/// app-private `dir`, then copies it through `handle`. The caller removes `dir`.
 async fn export_via_staging(
     state: &AppState,
     handle: &crate::local_file::LocalFileHandle,

@@ -21,6 +21,7 @@ use super::ai_providers::active_ai_provider_config;
 
 // --- Spec 0008: Notizen ----------------------------------------------------
 
+/// Saves the notes of a group as a new revision edited by the user.
 #[tauri::command]
 pub async fn update_group_notes(
     state: State<'_, AppState>,
@@ -36,6 +37,7 @@ pub async fn update_group_notes(
     Ok(())
 }
 
+/// Saves the notes of a server as a new revision edited by the user.
 #[tauri::command]
 pub async fn update_server_notes(
     state: State<'_, AppState>,
@@ -51,14 +53,11 @@ pub async fn update_server_notes(
     Ok(())
 }
 
-/// Spec 0058, Teil 1 (Etappe 5): derselbe Schwellwert wie der
-/// Sitzungsende-Kürzungs-Dialog (`orchestration::LARGE_NOTE_DIALOG_
-/// THRESHOLD_CHARS`, Etappe 4) — eine Quelle der Wahrheit statt einer
-/// zweiten, im Frontend hartkodierten Zahl. Reiner, niemals fehlschlagender
-/// Konstanten-Getter (kein `State`/`AppHandle` nötig), trotzdem als
-/// `async fn` mit `CommandResult`, konsistent mit jedem anderen Befehl in
-/// dieser Datei (das Frontend ruft ohnehin immer über ein `Promise`-
-/// basiertes `invoke()` auf).
+/// Spec 0058, Teil 1: the size above which the note shrink dialog is offered.
+/// The same threshold as the dialog shown at session end
+/// (`orchestration::LARGE_NOTE_DIALOG_THRESHOLD_CHARS`), so the frontend does
+/// not hard-code a second number. Never fails; it is an `async fn` with
+/// `CommandResult` only to match the other commands in this file.
 #[tauri::command]
 pub async fn large_note_dialog_threshold_chars() -> CommandResult<u32> {
     Ok(app_logic::orchestration::LARGE_NOTE_DIALOG_THRESHOLD_CHARS as u32)
@@ -89,7 +88,7 @@ pub(crate) async fn build_note_shrink_provider(
     .await
 }
 
-/// Spec 0057, §4.2 (Etappe 4): "Ja, zusammenfassen" — ausgelöst vom
+/// Spec 0057, §4.2: "Ja, zusammenfassen" — ausgelöst vom
 /// Kürzungs-Vorschlags-Dialog (`note-shrink-suggested`), potenziell lange
 /// nach dem `disconnect()`, das ihn ursprünglich zeigte. Baut deshalb einen
 /// FRISCHEN `AiProvider` aus der aktuell aktiven Provider-Konfiguration —
@@ -102,7 +101,7 @@ pub(crate) async fn build_note_shrink_provider(
 /// und danach nur noch als Teil der fertigen `AiProvider`-Instanz in den
 /// Hintergrund-Task verschoben.
 ///
-/// Läuft selbst als eigener `tokio::spawn`-Task (überlebt Navigation weg
+/// Läuft selbst als eigener Task im App-Scope (überlebt Navigation weg
 /// vom auslösenden Dialog — derselbe Grund wie bei `disconnect()`s
 /// Notiz-Vorschlag-Task, Spec 0010 Abschnitt 2 Punkt 6) und mündet bei
 /// Erfolg in EXAKT denselben `note-update-suggested`/`NoteSuggestionToast`/
@@ -118,23 +117,16 @@ pub async fn request_note_shrink(
     server_id: ServerId,
 ) -> CommandResult<()> {
     let active_config = active_ai_provider_config(&state).await?;
-    // Issue #162: Notiz-Nebenaufruf — nie Web-Werkzeuge.
     let (ai_provider, ai_provider_budget) = build_note_shrink_provider(&state, &active_config)
         .await
         .map_err(app_logic::ai_provider_factory::build_error_to_command)?;
     let provider_label = active_config.display_name.clone();
     let model = active_config.model.clone();
-    // spec-reviewer-Fund (Review dieses Schritts): derselbe zusätzliche
-    // Redactor-Musterbau wie in `connect()` (s. dortiger Kommentar) — ein
-    // per "In Notiz übernehmen"/einem angenommenen KI-Notiz-Vorschlag in
-    // die Notiz gelangtes Sudo-Passwort dieses Servers (z. B. aus einem
-    // NOPASSWD-/gültiger-Sudo-Timestamp-Fall, der es unredigiert in eine
-    // Kommandoausgabe hätte durchreichen lassen) wäre sonst hier nicht
-    // erfasst. Kein hinterlegtes Passwort ist kein harter Fehler; ein
-    // Lesefehler des Schlüsselbunds wird protokolliert (Issue #36, s.
-    // `read_sudo_password_for_redaction`).
-    // Issue #1057: same lookup as `connect()`; a failed sudo read or scope
-    // lookup keeps the known secrets and flags the request "incomplete".
+    // Same redactor as `connect()`: a sudo password of this server that
+    // reached the note (e.g. via "take over into note" or an accepted AI note
+    // suggestion) must not be sent to the provider. A missing password is not
+    // an error. A failed sudo read or scope lookup keeps the known secrets and
+    // flags the request "incomplete" (issues #36, #1057).
     let local_tags = if app_logic::dto::is_local(server_id) {
         Some(crate::local_server::synthetic_server(&app)?.tags)
     } else {

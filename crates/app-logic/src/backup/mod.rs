@@ -1,6 +1,6 @@
-//! Encrypted full backup, export side (Spec 0109, issue #664): the device-local
-//! backup key, the typed snapshot and the export itself. The file format and
-//! its crypto live in `ssh_manager_core::backup`.
+//! Encrypted full backup (Spec 0109, issue #664): the device-local backup key,
+//! the typed snapshot, export, import and the change sets applied to the
+//! data. The file format and its crypto live in `ssh_manager_core::backup`.
 
 mod changes;
 mod export;
@@ -43,6 +43,7 @@ pub enum BackupOpError {
     Format(FormatError),
     /// The stored backup key cannot be read.
     KeyUnreadable,
+    /// The database read or write of the backup failed.
     Store(persistence_sqlite::BackupStoreError),
     /// The trusted host keys could not be prepared (encoded/decoded) or written.
     HostKeys,

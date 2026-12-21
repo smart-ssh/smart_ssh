@@ -33,6 +33,7 @@ pub(crate) const SHORTEST_IDLE_MINUTES: u32 = 5;
 pub(crate) const NEVER: u32 = 0;
 const ALLOWED_MINUTES: [u32; 5] = [5, 15, 30, 60, NEVER];
 
+/// Whether `minutes` is one of the selectable timeouts (or [`NEVER`]).
 pub(crate) fn is_allowed(minutes: u32) -> bool {
     ALLOWED_MINUTES.contains(&minutes)
 }
@@ -47,6 +48,8 @@ pub(crate) fn from_stored(value: Option<Value>) -> u32 {
         .unwrap_or(DEFAULT_IDLE_MINUTES)
 }
 
+/// Called with the session and the timeout when a channel was switched off
+/// automatically.
 type Notifier = Arc<dyn Fn(SessionId, u32) + Send + Sync>;
 /// Starts a timer future in the task scope of its session.
 pub(crate) type Spawner = Arc<
@@ -117,6 +120,8 @@ impl Activity {
     }
 }
 
+/// The timer task of one channel; [`IdleTimer::run`] is spawned by
+/// `ElevatedSftpRegistry::start_idle_timer`.
 pub(super) struct IdleTimer {
     pub(super) slots: Arc<StdMutex<HashMap<SessionId, ElevatedSftpSlot>>>,
     pub(super) ops: Arc<FileOps>,
@@ -207,11 +212,13 @@ pub(crate) fn read_stored<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> u32 {
     }
 }
 
+/// The stored idle timeout in minutes (`0` = never) for the settings screen.
 #[tauri::command]
 pub fn get_elevated_idle_timeout(app: tauri::AppHandle) -> u32 {
     read_stored(&app)
 }
 
+/// Stores a new idle timeout and applies it to the running timers.
 #[tauri::command]
 pub async fn set_elevated_idle_timeout(
     app: tauri::AppHandle,
@@ -221,6 +228,7 @@ pub async fn set_elevated_idle_timeout(
     write_timeout(&app, &registry, minutes).await
 }
 
+/// Validates, stores and applies the timeout (see [`set_elevated_idle_timeout`]).
 pub(crate) async fn write_timeout<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     registry: &super::ElevatedSftpRegistry,

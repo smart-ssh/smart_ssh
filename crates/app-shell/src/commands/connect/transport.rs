@@ -24,30 +24,13 @@ pub(super) async fn establish_transport<R: tauri::Runtime>(
         let target = match resolve_connection_target(server, state.profile_store.as_ref()).await {
             Ok(target) => target,
             Err(err) => {
-                // Fund (2026-09): ein fehlgeschlagener Verbindungs-
-                // aufbau (hier: schon das Auflösen der Jump-Host-Kette,
-                // unten der eigentliche `ssh_transport::connect`) landete
-                // bislang NIRGENDS im Log — das `?` reichte den Fehler nur
-                // ans Frontend durch, ohne dass je ein `tracing::`-Aufruf
-                // dazwischenlag (anders als der erfolgreiche Fall, s.
-                // "session connected" unten). Kein Zugangsdaten-Leck: nur
-                // `code()`/die technische Fehlermeldung, keine der drei
-                // `SshError`-Varianten mit `String`-Payload
-                // (`ConnectionFailed`/`ChannelError`/
-                // `CredentialResolutionFailed`) baut ihren Text aus einem
-                // Passwort/Schlüssel — derselbe Text geht ohnehin schon
-                // unverändert ans Frontend (`CommandError::with_code`
-                // unten), hier also keine neue Offenlegung.
-                // Spec 0094, A1.7: Der obige Kommentar begründete, warum das
-                // `Display` eines `SshError` hier vertretbar sei — keine der
-                // `String`-Varianten baue ihren Text aus einem Passwort. Das
-                // stimmt für die Varianten selbst, sagt aber nichts über den
-                // freien Text der darunter liegenden Bibliothek, der in
-                // `ConnectionFailed`/`ChannelError` landet. A1.7 schneidet
-                // diese Abwägung ab: ab `warn` nur noch `code()`. Ans
-                // Frontend geht der volle Text unverändert weiter — die
-                // Transparenz gegenüber dem Nutzer bleibt, nur die Datei
-                // nicht mehr die Senke.
+                // A failed attempt must show up in the log, not only in the
+                // frontend. At `warn` only the stable code is logged: the
+                // free text of the underlying library can end up in
+                // `ConnectionFailed`/`ChannelError` and is not known to be
+                // free of secrets (Spec 0094, A1.7). The user still sees the
+                // full text in the frontend; the redacted text goes to
+                // `debug` only.
                 tracing::warn!(
                     session_id = %session_id,
                     server_id = %server_id.0,
@@ -109,9 +92,8 @@ pub(super) async fn establish_transport<R: tauri::Runtime>(
             let attempt = or_cancelled(
                 progress,
                 ssh_transport::timeout_unless_paused(
-                    // Issue #259: über den `Connector` im `AppState` —
-                    // Produktion verdrahtet `RealConnector` (derselbe Aufruf
-                    // `connect_with_limits` wie zuvor), Tests einen Mock.
+                    // Via the `Connector` in `AppState`: production wires
+                    // `RealConnector`, tests a mock (issue #259).
                     state.connector.connect(
                         &target,
                         state.credential_store.as_ref(),
