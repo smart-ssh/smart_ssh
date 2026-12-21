@@ -63,9 +63,10 @@ fn is_cp_write_error_too_large(stderr: &str) -> bool {
 
 /// `true` for the copy-failure wording of GNU coreutils 9.x, which names source
 /// and target (`cp: error copying '<src>' to '<tmp>': File too large`). `cp`
-/// quotes names its own way (`'a b'`, `$'a\303\251'` in a C locale, curly quotes
-/// in UTF-8 locales), so the target is not rebuilt: the line must end with the
-/// random ASCII suffix of our temporary target, a closing quote and the error.
+/// quotes names its own way (single quotes, a double-quoted name when it contains
+/// a `'`, and in a C locale a non-ASCII byte as `'$'\303\251'` pieces), so the
+/// target is not rebuilt: the line must end with the random ASCII suffix of our
+/// temporary target, a closing quote and the error.
 /// The suffix cannot occur in another tool's line or an unrelated path. Like
 /// the write form it may follow the sudo prompt.
 fn is_cp_copy_error_too_large(stderr: &str, tmp: &str) -> bool {
@@ -75,7 +76,7 @@ fn is_cp_copy_error_too_large(stderr: &str, tmp: &str) -> bool {
     if suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return false;
     }
-    ["'", "\u{2019}"].iter().any(|quote| {
+    ["'", "\"", "\u{2019}"].iter().any(|quote| {
         let tail = format!("{suffix}{quote}: File too large");
         stderr.lines().any(|line| {
             line.split_once("cp: error copying ")
@@ -342,21 +343,14 @@ mod tests {
             Some(1),
             "cp: error copying '/t/src' to '/other': File too large\n"
         )));
-        // GNU quotes some names differently from the app (special characters,
-        // non-ASCII on a C-locale server, curly quotes in a UTF-8 locale).
-        for target in [
-            "'/t/a b.bak.0123456789abcdef0123456789abcdef'",
-            "'/t/it'\\''s.bak.0123456789abcdef0123456789abcdef'",
-            "'/t/caf\\303\\251.bak.0123456789abcdef0123456789abcdef'",
-            "$'/t/a\\nb.bak.0123456789abcdef0123456789abcdef'",
-            "\u{2018}/t/café.bak.0123456789abcdef0123456789abcdef\u{2019}",
-        ] {
-            let line = format!("cp: error copying '/t/src' to {target}: File too large\n");
-            assert!(hit_file_size_limit_t(&out(Some(1), &line)), "{line}");
-        }
-        // Verbatim GNU cp 9.4 output for a name with a space, a quote, `$` and
-        // a non-ASCII letter, in a C locale and in a UTF-8 locale.
+        // Captured GNU cp 9.4 output (suffix replaced by a fixed one): plain,
+        // `'` in the name (double-quoted), non-ASCII in a UTF-8 locale and in a
+        // C locale (`$'\\303\\251'` pieces).
         for line in [
+            "cp: error copying 'big' to 'a b.bak.0123456789abcdef0123456789abcdef': File too large\n",
+            "cp: error copying 'big' to \"it's.bak.0123456789abcdef0123456789abcdef\": File too large\n",
+            "cp: error copying 'big' to 'caf\u{e9}.bak.0123456789abcdef0123456789abcdef': File too large\n",
+            "cp: error copying 'big' to 'caf'$'\\303\\251''.bak.0123456789abcdef0123456789abcdef': File too large\n",
             "cp: error copying 'src '$'\\303\\251'\\''q' to 'sub/caf '$'\\303\\251'\\''x $y.bak.0123456789abcdef0123456789abcdef': File too large\n",
             "cp: error copying \"src \u{e9}'q\" to 'sub/caf \u{e9}'\\''x $y.bak.0123456789abcdef0123456789abcdef': File too large\n",
         ] {
