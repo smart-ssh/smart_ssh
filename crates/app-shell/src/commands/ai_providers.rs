@@ -108,7 +108,7 @@ pub async fn discover_models(
     // ginge und dort mit einem Auth-Fehler abgelehnt würde.
     let config = config.trimmed();
     // Issue #1637: an extension config has no models endpoint here — the
-    // `matches!` below answers "not supported" for it, before any request.
+    // `model_discovery_supported` below answers "not supported" for it, before any request.
     // `model_discovery_supported` lists all four HTTP provider types, so for
     // today's types only `extension` is refused. It stays as defence in depth:
     // a future provider type gets this clear error instead of a probably
@@ -829,14 +829,10 @@ mod credential_test_tests {
 
     #[tokio::test]
     async fn test_empty_event_stream_yields_valid() {
-        // Spec-Reviewer-Fund wäre denkbar: kein Event überhaupt (Stream
-        // endet sofort) sollte nicht als Erfolg fehlinterpretiert werden
-        // wie ein "es kam wenigstens etwas zurück"-Fall — dokumentiert das
-        // aktuelle Verhalten (fällt auf `Valid` zurück, `_`-Arm) explizit,
-        // statt es unbeobachtet zu lassen. In der Praxis unwahrscheinlich
-        // (jeder reale `AiProvider` liefert entweder ein Event oder einen
-        // `Error`), aber MockAiProvider mit leerem Vec macht genau das
-        // reproduzierbar.
+        // An empty stream (no event at all) falls through to `Valid` via the
+        // `_` arm; this pins that behaviour. Real providers always yield an
+        // event or an `Error`, the mock with an empty Vec makes it
+        // reproducible.
         let provider = MockAiProvider::new(vec![]);
 
         let result = classify_credential_test_result(&provider).await;
@@ -892,9 +888,9 @@ pub(super) async fn active_ai_provider_config(state: &AppState) -> CommandResult
 /// eine vollständige `AppState` (u. a. `ProfileStore`, `CredentialStore`,
 /// `HostKeyStore`, ...) testen lässt.
 ///
-/// Spec 0069, Teil A4: Code statt eines rohen, hart-deutschen Strings —
-/// die englische UI zeigte diesen Text vorher unübersetzt an (§1 der Spec,
-/// Zeile "Kein aktiver KI-Provider beim Verbinden").
+/// Spec 0069, Teil A4: ein Code statt eines rohen deutschen Strings, damit
+/// die UI den Text übersetzen kann (§1 der Spec, Zeile "Kein aktiver
+/// KI-Provider beim Verbinden").
 fn pick_active_provider(configs: Vec<AiProviderConfig>) -> CommandResult<AiProviderConfig> {
     configs.into_iter().find(|c| c.is_active).ok_or_else(|| {
         CommandError::with_code(

@@ -344,7 +344,7 @@ async fn send_turn_impl<R: tauri::Runtime>(
         // Spec 0032: `profile_store.get_server` findet den lokalen
         // Pseudo-Server nie (keine `servers`-Zeile) — ohne diesen Zweig würde
         // der Servername in JEDER Chat-Nachricht auf das generische "Server"
-        // degradieren (unabhängiger Review-Pass, s. docs/adr/0026).
+        // degradieren (s. docs/adr/0026).
         let (server_name, current_tags) = if app_logic::dto::is_local(session.server_id) {
             let local = crate::local_server::synthetic_server(app)?;
             (local.name, local.tags)

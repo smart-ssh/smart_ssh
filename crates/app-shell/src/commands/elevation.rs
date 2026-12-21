@@ -407,7 +407,7 @@ async fn elevated_operation(
 
 /// Der für diesen Befehl gewählte SFTP-Kanal — normal oder erhöht.
 ///
-/// Spec 0085, A1.3: Der **normale** Kanal wird wie bisher für die Dauer des
+/// Spec 0085, A1.3: Der **normale** Kanal wird für die Dauer des
 /// Befehls gesperrt (A1.5: „über den normalen Kanal ändert sich nichts"). Der
 /// **erhöhte** wird hier nicht gesperrt; das passiert je Operation in
 /// [`elevated_operation`].

@@ -8,13 +8,11 @@ pub(crate) struct ElevatedAudit {
     pub(super) server_logging: bool,
 }
 
-/// Spec 0067, A5 (baut auf der Audit-Erfassbarkeit aus 0054 auf): jede
-/// server-verändernde Browser-Aktion im erhöhten Modus hinterlässt eine
-/// strukturierte Log-Zeile mit Kennzeichnung "erhöht" + Ziel-Nutzer, Quelle
-/// "manuell". Nur Aktion und Pfade, nie Dateiinhalte.
-/// Auch bei einem Fehlschlag protokolliert (`ok = false`) — ein rekursives
-/// Löschen/chmod kann mittendrin scheitern, nachdem schon Einträge geändert
-/// wurden.
+/// Spec 0067, A5 (builds on the audit trail of 0054): every server-changing
+/// file browser action in elevated mode leaves a structured log line marked
+/// "elevated" with the target user and source "manual". Only the action and
+/// paths, never file contents. Also logged on failure (`ok = false`): a
+/// recursive delete/chmod can fail midway after entries were already changed.
 pub(crate) fn audit_elevated_change(
     elevated_user: Option<&ElevatedAudit>,
     action: &'static str,
