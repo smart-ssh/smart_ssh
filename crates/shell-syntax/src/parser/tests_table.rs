@@ -439,6 +439,9 @@ fn arithmetic_that_the_shells_read_differently_is_ambiguous() {
     assert_ambiguous("[[ ${a:-b[$(c)]} -eq 1 ]]", &[]);
     assert_ambiguous("[[ \"${a:-b}\" -ge 1 ]]", &[]);
     assert_ambiguous("[[ $(a) -eq 1 ]]", &[]);
+    assert_ambiguous("[[ ${#a} -eq 1 ]]", &[]);
+    assert_ambiguous("[[ ${!a} -eq 1 ]]", &[]);
+    assert!(!has_opaque("[[ ${#a} == 1 ]]"));
     assert_ambiguous("[[ -v $((1)) ]]", &[]);
     assert!(!has_opaque("[[ ${a[1]} == b ]]"));
     assert!(!has_opaque("[[ $a -eq ${b} ]]"));
