@@ -26,8 +26,8 @@ pub use config::{
 };
 pub use extension::{
     fence_server_content, Approval, ApprovalSignal, ApprovedCommand, CancelFn, ExtensionSet,
-    LiveOutputChunk, LiveOutputSink, McpCallContext, McpExtension, McpSessionKey, PendingCommand,
-    PendingDecision, ServerContentKind, TaskAnswer,
+    LiveOutputChunk, LiveOutputSink, McpCallContext, McpExtension, McpSessionInstance,
+    McpSessionKey, PendingCommand, PendingDecision, ServerContentKind, TaskAnswer,
 };
 /// Types of the extension API (`McpExtension::tools`, results), so extension
 /// crates need no `rmcp` dependency of their own.

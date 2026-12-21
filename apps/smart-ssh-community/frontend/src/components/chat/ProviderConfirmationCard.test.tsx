@@ -113,3 +113,59 @@ describe("ProviderConfirmationCard focus after settling", () => {
     expect(focusComposer).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("ProviderConfirmationCard initial focus", () => {
+  function withOutside(el: HTMLElement) {
+    document.body.appendChild(el);
+    el.focus();
+    return () => el.remove();
+  }
+  function input(type?: string): HTMLInputElement {
+    const el = document.createElement("input");
+    if (type !== undefined) el.type = type;
+    return el;
+  }
+
+  it.each(["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image"])(
+    "focuses reject although a %s input has focus",
+    (type) => {
+      const cleanup = withOutside(input(type));
+      render(card(item("open"), () => true));
+      expect(screen.getByRole("button", { name: "No" })).toHaveFocus();
+      cleanup();
+    },
+  );
+
+  it.each([undefined, "text", "search", "url", "tel", "email", "password", "number"])(
+    "keeps focus in a text input (type %s) when the card appears",
+    (type) => {
+      const el = input(type);
+      const cleanup = withOutside(el);
+      render(card(item("open"), () => true));
+      expect(el).toHaveFocus();
+      cleanup();
+    },
+  );
+
+  it("keeps focus in a textarea", () => {
+    const el = document.createElement("textarea");
+    const cleanup = withOutside(el);
+    render(card(item("open"), () => true));
+    expect(el).toHaveFocus();
+    cleanup();
+  });
+
+  it("keeps focus in a contenteditable element and when the card reopens", () => {
+    const el = document.createElement("div");
+    el.tabIndex = 0;
+    Object.defineProperty(el, "isContentEditable", { value: true });
+    const cleanup = withOutside(el);
+    const { rerender } = render(card(item("open"), () => true));
+    expect(el).toHaveFocus();
+    rerender(card(item("answered"), () => true));
+    el.focus();
+    rerender(card(item("open"), () => true));
+    expect(el).toHaveFocus();
+    cleanup();
+  });
+});

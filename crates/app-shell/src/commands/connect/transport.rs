@@ -77,6 +77,7 @@ pub(super) async fn establish_transport<R: tauri::Runtime>(
                 state.pending_auth_prompts.clone(),
                 std::sync::Arc::new(crate::event_emitter::TauriEventEmitter(app.clone())),
             )
+            .with_pending_requests(state.pending_request_reporting(&server.name), session_id)
         });
         let prompter: &dyn ssh_manager_core::ssh::AuthPrompter = match &event_prompter {
             Some(p) => p,
@@ -215,6 +216,7 @@ pub(super) async fn establish_transport<R: tauri::Runtime>(
                             progress: &report,
                             interactive,
                             timeout: app_logic::orchestration::SSH_HOST_KEY_CONFIRM_TIMEOUT,
+                            pending_requests: Some(&state.pending_request_notifier()),
                         },
                         host,
                         port,
