@@ -51,10 +51,11 @@ pub fn emit_settled_for_rejection(
         action_id,
         reason,
     };
-    match serde_json::to_value(&payload) {
-        Ok(value) => emitter.emit_event(crate::event_names::ACTION_CONFIRMATION_SETTLED, value),
-        Err(err) => tracing::warn!(error = %err, "action-confirmation-settled not serializable"),
-    }
+    crate::events::emit(
+        emitter,
+        crate::event_names::ACTION_CONFIRMATION_SETTLED,
+        &payload,
+    );
 }
 
 /// History text (chat view) for a rejected action.

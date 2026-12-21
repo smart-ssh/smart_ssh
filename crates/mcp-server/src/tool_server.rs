@@ -25,8 +25,8 @@ use uuid::Uuid;
 
 use crate::backend::{ActionOutcome, LookupError, McpBackend};
 use crate::extension::{
-    approval_channel, Approval, ApprovedCommand, ExtensionSet, McpCallContext, McpSessionKey,
-    PendingCommand, PendingDecision, PublishedOutcome,
+    approval_channel, Approval, ApprovedCommand, ExtensionSet, McpCallContext, McpSessionInstance,
+    McpSessionKey, PendingCommand, PendingDecision, PublishedOutcome,
 };
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -156,6 +156,7 @@ struct RunningCall {
     approved_rx: tokio::sync::oneshot::Receiver<Approval>,
     live_sink: crate::extension::LiveOutputSink,
     published_rx: tokio::sync::watch::Receiver<Option<PublishedOutcome>>,
+    instance_rx: crate::extension::InstanceReceiver,
 }
 
 enum Step {
@@ -197,9 +198,11 @@ impl SmartSshMcpServer {
                         tracing::info!(
                             origin = "mcp", tool = %name, "mcp tool call received"
                         );
-                        let ctx = tcc
-                            .service
-                            .call_context(None, Self::client_name(&tcc.request_context));
+                        let ctx = tcc.service.call_context(
+                            None,
+                            Self::client_name(&tcc.request_context),
+                            None,
+                        );
                         // Issue #1651: a panicking extension tool yields an
                         // error result; the session stays usable.
                         let result = match crate::extension::contain_panic(ext.call_tool(
@@ -246,9 +249,11 @@ impl SmartSshMcpServer {
         &self,
         server_id: Option<ServerId>,
         raw_client: Option<String>,
+        instance: Option<McpSessionInstance>,
     ) -> McpCallContext {
         let client = self.backend.normalize_client_name(raw_client.as_deref());
         McpCallContext::new(McpSessionKey::new(server_id, client.as_deref()), client)
+            .with_session_instance(instance)
     }
 
     fn client_name(ctx: &RequestContext<RoleServer>) -> Option<String> {
@@ -319,29 +324,44 @@ impl SmartSshMcpServer {
             mut approved_rx,
             live_sink,
             published_rx,
+            instance_rx,
         } = call;
 
         // Issue #1633: a client that announced tasks may get the call
-        // answered at once with a task by an extension (`propose_command`
-        // only). The decision is published to the extension; if none
-        // answers, the core waits as without tasks.
+        // answered with a task by an extension once its session is acquired,
+        // within the confirmation timeout (`propose_command` only). The
+        // decision is published to the extension; if none answers, the core
+        // waits as without tasks.
+        // The confirmation timeout covers the whole call, also the wait for
+        // the session below.
+        let deadline = tokio::time::Instant::now() + self.confirm_timeout;
         if tasks_announced && tool_name == "propose_command" && !self.extensions.is_empty() {
-            let ctx = self
-                .call_context(Some(server_id), raw_client.clone())
-                .with_tasks_announced(true);
-            let (task, forward_rx) = self
-                .offer_task(&ctx, approved_rx, live_sink.clone(), published_rx.clone())
-                .await;
-            if let Some(task) = task {
-                tracing::info!(origin = "mcp", server_id = %server_id_raw, "mcp tool call answered with a task");
-                return Ok(CreateTaskResult::new(task).into());
+            match self
+                .try_answer_as_task(
+                    server_id,
+                    raw_client.clone(),
+                    deadline,
+                    &instance_rx,
+                    approved_rx,
+                    &live_sink,
+                    &published_rx,
+                )
+                .await
+            {
+                Ok(task) => {
+                    tracing::info!(origin = "mcp", server_id = %server_id_raw, "mcp tool call answered with a task");
+                    return Ok(CreateTaskResult::new(task).into());
+                }
+                Err(rx) => approved_rx = rx,
             }
-            approved_rx = forward_rx;
         }
 
         let step = tokio::select! {
             joined = &mut join_handle => Step::Finished(Self::finish(tool_name, server_id_raw, joined)),
-            approval = Self::await_approval(self.confirm_timeout, approved_rx) => Step::Approval(approval),
+            approval = Self::await_approval(
+                deadline.saturating_duration_since(tokio::time::Instant::now()),
+                approved_rx,
+            ) => Step::Approval(approval),
         };
         let result = match step {
             Step::Finished(result) => result,
@@ -359,7 +379,7 @@ impl SmartSshMcpServer {
                     tool_name,
                     server_id_raw,
                     approval,
-                    self.call_context(Some(server_id), raw_client)
+                    self.call_context(Some(server_id), raw_client, instance_rx.current())
                         .with_tasks_announced(tasks_announced),
                     handle,
                     &mut join_handle,
@@ -369,6 +389,39 @@ impl SmartSshMcpServer {
         };
 
         Ok(result.into())
+    }
+
+    /// Offers the call to the extensions as a task. The task is bound to the
+    /// opened session, so this waits until the backend has acquired it, but
+    /// not past `deadline` (the confirmation timeout). A backend that ends
+    /// the call without a session drops the signal, which ends the wait.
+    /// Without a session, or if no extension answers, the approval receiver
+    /// comes back and the call goes on as without tasks.
+    #[allow(clippy::too_many_arguments)]
+    async fn try_answer_as_task(
+        &self,
+        server_id: ServerId,
+        raw_client: Option<String>,
+        deadline: tokio::time::Instant,
+        instance_rx: &crate::extension::InstanceReceiver,
+        approved_rx: tokio::sync::oneshot::Receiver<Approval>,
+        live_sink: &crate::extension::LiveOutputSink,
+        published_rx: &tokio::sync::watch::Receiver<Option<PublishedOutcome>>,
+    ) -> Result<rmcp::model::Task, tokio::sync::oneshot::Receiver<Approval>> {
+        let acquired = tokio::select! {
+            instance = instance_rx.clone().acquired() => instance,
+            () = tokio::time::sleep_until(deadline) => None,
+        };
+        let Some(instance) = acquired else {
+            return Err(approved_rx);
+        };
+        let ctx = self
+            .call_context(Some(server_id), raw_client, Some(instance))
+            .with_tasks_announced(true);
+        let (task, forward_rx) = self
+            .offer_task(&ctx, approved_rx, live_sink.clone(), published_rx.clone())
+            .await;
+        task.ok_or(forward_rx)
     }
 
     /// Issue #1632: extensions may answer an approved command early; the
@@ -414,7 +467,7 @@ impl SmartSshMcpServer {
         let (result_tx, join_handle) = tokio::sync::oneshot::channel();
         // Issue #1630: fires when the action is approved and starts running;
         // from then on the confirmation timeout no longer applies.
-        let (approved_tx, approved_rx, live_sink) = approval_channel();
+        let (approved_tx, approved_rx, live_sink, instance_rx) = approval_channel();
         // Issue #1632: the final result also goes to the handle of an
         // approved command, which an extension may keep after the call.
         let (published_tx, published_rx) = tokio::sync::watch::channel(None);
@@ -430,6 +483,7 @@ impl SmartSshMcpServer {
             approved_rx,
             live_sink,
             published_rx,
+            instance_rx,
         })
     }
 
@@ -696,7 +750,7 @@ impl ServerHandler for SmartSshMcpServer {
         request: GetTaskParams,
         ctx: RequestContext<RoleServer>,
     ) -> Result<GetTaskResult, McpError> {
-        let caller = self.call_context(None, Self::client_name(&ctx));
+        let caller = self.call_context(None, Self::client_name(&ctx), None);
         self.extensions
             .task_status(&caller, &request.task_id)
             .await
@@ -709,7 +763,7 @@ impl ServerHandler for SmartSshMcpServer {
         request: CancelTaskParams,
         ctx: RequestContext<RoleServer>,
     ) -> Result<(), McpError> {
-        let caller = self.call_context(None, Self::client_name(&ctx));
+        let caller = self.call_context(None, Self::client_name(&ctx), None);
         if self.extensions.cancel_task(&caller, &request.task_id).await {
             Ok(())
         } else {

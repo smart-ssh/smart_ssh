@@ -82,9 +82,7 @@ struct RusshExclusiveWriter {
 
 impl RusshExclusiveWriter {
     fn map_io_error(&self, e: &std::io::Error) -> SshError {
-        let message = format!("SFTP-Schreibfehler bei '{}': {e}", self.path);
-        self.session
-            .closed_or_channel(message, is_channel_gone_io(e))
+        map_io_error(&self.session, "Schreibfehler", &self.path, e)
     }
 }
 
@@ -141,11 +139,21 @@ impl SessionProbe {
 
     /// `SessionClosed` if the channel is gone and the session closed (#155).
     fn closed_or_channel(&self, message: String, channel_gone: bool) -> SshError {
-        if channel_gone && self.is_closed() {
-            SshError::SessionClosed(message)
-        } else {
-            SshError::ChannelError(message)
-        }
+        closed_or_channel_with_state(message, channel_gone, self.is_closed())
+    }
+}
+
+/// The single rule behind every "channel gone" mapping: `SessionClosed` only
+/// if the channel is gone and the session is closed, else `ChannelError`.
+fn closed_or_channel_with_state(
+    message: String,
+    channel_gone: bool,
+    session_closed: bool,
+) -> SshError {
+    if channel_gone && session_closed {
+        SshError::SessionClosed(message)
+    } else {
+        SshError::ChannelError(message)
     }
 }
 
@@ -254,9 +262,62 @@ pub(crate) fn map_sftp_init_error(
     }
 }
 
+/// Issue #1846: like [`map_sftp_init_error`] for the `sftp` subsystem, where
+/// the server accepted the request. If the channel then ends while the
+/// session lives (the server closed it before the SFTP version reply), that
+/// is a definitive [`SshError::SftpUnavailable`]; a timeout stays transient
+/// (a `ChannelError`), as does everything that is not a closed channel.
+pub(crate) fn map_sftp_subsystem_init_error(
+    context: &str,
+    e: RusshSftpError,
+    session_closed: bool,
+) -> SshError {
+    if !is_session_gone(&e, session_closed)
+        && is_channel_gone(&e)
+        && !matches!(e, RusshSftpError::Timeout)
+    {
+        SshError::SftpUnavailable(format!("{context}: {e}"))
+    } else {
+        map_sftp_init_error(context, e, session_closed)
+    }
+}
+
+/// Maps the `io::Error` of a `russh-sftp` file handle (read, write, finish)
+/// with the current state of the SSH session; see [`map_io_error_with_state`].
 fn map_io_error(session: &SessionProbe, op: &str, path: &str, e: &std::io::Error) -> SshError {
-    let message = format!("SFTP-{op} bei '{path}': {e}");
-    session.closed_or_channel(message, is_channel_gone_io(e))
+    map_io_error_with_state(op, path, e, session.is_closed())
+}
+
+/// Decision behind [`map_io_error`]. If the `io::Error` wraps a
+/// `russh-sftp` client error, that error keeps its SFTP status through
+/// [`map_sftp_error`] (so `PermissionDenied` stays `SftpPermissionDenied`).
+/// Otherwise the text-based channel-gone check decides between
+/// `SessionClosed` (channel gone and session closed) and `ChannelError`.
+///
+/// With the pinned `russh-sftp` 2.4.0 the file handle flattens every client
+/// error to its text (`io::Error::other(e.to_string())`, `fs/file.rs`), so the
+/// wrapped error is not reachable there today and the second branch applies.
+/// The downcast takes effect as soon as a version keeps the error as the
+/// `io::Error` source. Status replies are flattened the same way
+/// (`io::Error::other(s.error_message)`), so a status from a write or finish
+/// also reaches the text-based branch.
+fn map_io_error_with_state(
+    op: &str,
+    path: &str,
+    e: &std::io::Error,
+    session_closed: bool,
+) -> SshError {
+    if let Some(wrapped) = e
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<RusshSftpError>())
+    {
+        return map_sftp_error(path, wrapped.clone(), session_closed);
+    }
+    closed_or_channel_with_state(
+        format!("SFTP-{op} bei '{path}': {e}"),
+        is_channel_gone_io(e),
+        session_closed,
+    )
 }
 
 /// Reads up to `len` bytes (at least one byte is requested) at `offset` from
@@ -693,289 +754,7 @@ where
 }
 
 #[cfg(test)]
-mod map_sftp_error_tests {
-    //! Issue #155 (Spec 0069, Teil A3): Einordnung von SFTP-Fehlern, wenn
-    //! die Sitzung darunter weg ist: `map_sftp_error` bildet jeden der
-    //! „Sitzung weg"-Fälle unten auf `SessionClosed` ab, nie auf
-    //! `ChannelError` (`SSH_CHANNEL_ERROR`).
-    use std::io::{Error as IoError, ErrorKind};
-    use std::sync::Weak;
-
-    use russh_sftp::client::error::Error as RusshSftpError;
-    use russh_sftp::protocol::{Status, StatusCode};
-    use ssh_manager_core::ssh::SshError;
-
-    use super::{
-        is_channel_gone, is_channel_gone_io, map_sftp_error, map_sftp_init_error, SessionProbe,
-    };
-
-    const PATH: &str = "/srv/data/report.txt";
-
-    fn status(code: StatusCode) -> RusshSftpError {
-        RusshSftpError::Status(Status {
-            id: 7,
-            status_code: code,
-            error_message: format!("{code}"),
-            language_tag: "en-US".to_string(),
-        })
-    }
-
-    /// Ein echter `SendError` aus einem `mpsc`-Kanal, dessen Empfänger weg
-    /// ist — so, wie `russh-sftp` ihn per `From` selbst erzeugt.
-    fn real_send_error() -> RusshSftpError {
-        // Allowed unbounded channel (issue #922): test-only helper, one message.
-        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<u8>();
-        drop(rx);
-        tx.send(1).unwrap_err().into()
-    }
-
-    /// Ein echter `RecvError` aus einem `oneshot`, dessen Sender weg ist —
-    /// den liefert nur das Abwarten (`Future`), nicht `try_recv`.
-    fn real_recv_error() -> RusshSftpError {
-        let (tx, rx) = tokio::sync::oneshot::channel::<u8>();
-        drop(tx);
-        block_on_ready(rx).unwrap_err().into()
-    }
-
-    /// Pollt ein sofort fertiges `Future` einmal — ohne Laufzeit und ohne
-    /// neue Abhängigkeit.
-    fn block_on_ready<F: std::future::Future>(fut: F) -> F::Output {
-        use std::task::{Context, Poll, Waker};
-        let mut fut = std::pin::pin!(fut);
-        let mut cx = Context::from_waker(Waker::noop());
-        match fut.as_mut().poll(&mut cx) {
-            Poll::Ready(out) => out,
-            Poll::Pending => panic!("der Empfang sollte sofort fertig sein"),
-        }
-    }
-
-    /// Jeder Fall, der laut Regel einen geschlossenen Kanal anzeigt.
-    fn channel_gone_cases() -> Vec<RusshSftpError> {
-        vec![
-            RusshSftpError::IO("broken pipe".to_string()),
-            RusshSftpError::UnexpectedBehavior("session closed".to_string()),
-            RusshSftpError::UnexpectedBehavior("sender dropped".to_string()),
-            RusshSftpError::Timeout,
-            real_send_error(),
-            real_recv_error(),
-        ]
-    }
-
-    /// Fälle, die nie „Sitzung weg" bedeuten — auch dann nicht, wenn die
-    /// Sitzung gerade zufällig beendet ist. (`Timeout` steht in
-    /// [`channel_gone_cases`]: bei lebender Sitzung bleibt es
-    /// `ChannelError`, s. `test_closed_channel_on_live_session_stays_channel_error`.)
-    fn other_cases() -> Vec<RusshSftpError> {
-        vec![
-            status(StatusCode::NoSuchFile),
-            status(StatusCode::Failure),
-            status(StatusCode::BadMessage),
-            status(StatusCode::OpUnsupported),
-            RusshSftpError::Limited("write limit reached".to_string()),
-            RusshSftpError::UnexpectedPacket,
-            RusshSftpError::UnexpectedBehavior("no file".to_string()),
-            RusshSftpError::UnexpectedBehavior("Duplicate version".to_string()),
-        ]
-    }
-
-    fn assert_session_closed(mapped: &SshError, label: &str) {
-        assert!(
-            matches!(mapped, SshError::SessionClosed(msg) if msg.contains(PATH)),
-            "{label} -> {mapped:?}"
-        );
-        assert_eq!(mapped.code(), "SSH_SESSION_CLOSED", "{label}");
-    }
-
-    fn assert_channel_error(mapped: &SshError, label: &str) {
-        assert!(
-            matches!(mapped, SshError::ChannelError(msg) if msg.contains(PATH)),
-            "{label} -> {mapped:?}"
-        );
-        assert_eq!(mapped.code(), "SSH_CHANNEL_ERROR", "{label}");
-    }
-
-    #[test]
-    fn test_real_library_channel_errors_are_recognised() {
-        // Schützt die Text-Regel in `is_channel_gone_message` gegen die
-        // tatsächlich erzeugten Meldungen.
-        assert!(is_channel_gone(&real_send_error()));
-        assert!(is_channel_gone(&real_recv_error()));
-    }
-
-    #[test]
-    fn test_closed_channel_on_closed_session_maps_to_session_closed() {
-        for case in channel_gone_cases() {
-            let label = format!("{case:?}");
-            assert_session_closed(&map_sftp_error(PATH, case, true), &label);
-        }
-    }
-
-    #[test]
-    fn test_connection_status_codes_map_to_session_closed() {
-        for code in [StatusCode::NoConnection, StatusCode::ConnectionLost] {
-            for session_closed in [true, false] {
-                let label = format!("{code:?}, session_closed={session_closed}");
-                assert_session_closed(&map_sftp_error(PATH, status(code), session_closed), &label);
-            }
-        }
-    }
-
-    /// Nur der Kanal ist zu, die Sitzung lebt (z. B. `sftp-server` beendet),
-    /// oder eine echte Zeitüberschreitung (`Timeout`): bleibt
-    /// `ChannelError` mit Pfad, nicht „Verbindung unterbrochen".
-    #[test]
-    fn test_closed_channel_on_live_session_stays_channel_error() {
-        for case in channel_gone_cases() {
-            let label = format!("{case:?}");
-            assert_channel_error(&map_sftp_error(PATH, case, false), &label);
-        }
-    }
-
-    #[test]
-    fn test_permission_denied_stays_sftp_permission_denied() {
-        for session_closed in [true, false] {
-            let mapped = map_sftp_error(PATH, status(StatusCode::PermissionDenied), session_closed);
-            assert!(
-                matches!(&mapped, SshError::SftpPermissionDenied(msg) if msg.contains(PATH)),
-                "session_closed={session_closed} -> {mapped:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn test_other_errors_stay_channel_error_with_path() {
-        for session_closed in [true, false] {
-            for case in other_cases() {
-                let label = format!("{case:?}, session_closed={session_closed}");
-                assert_channel_error(&map_sftp_error(PATH, case, session_closed), &label);
-            }
-        }
-    }
-
-    #[test]
-    fn test_handshake_on_closed_session_maps_to_session_closed() {
-        for context in [
-            "SFTP-Init fehlgeschlagen",
-            "SFTP-Init über Exec-Kanal fehlgeschlagen",
-        ] {
-            for case in channel_gone_cases() {
-                let label = format!("{context}: {case:?}");
-                let mapped = map_sftp_init_error(context, case, true);
-                assert!(
-                    matches!(&mapped, SshError::SessionClosed(msg) if msg.starts_with(context)),
-                    "{label} -> {mapped:?}"
-                );
-                assert_eq!(mapped.code(), "SSH_SESSION_CLOSED", "{label}");
-            }
-        }
-    }
-
-    /// Ein von sudo abgelehnter Exec-Start schließt nur den Kanal: bleibt
-    /// `ChannelError`. Ebenso jeder andere Handshake-Fehler.
-    #[test]
-    fn test_other_handshake_failures_keep_channel_error() {
-        let context = "SFTP-Init über Exec-Kanal fehlgeschlagen";
-        let mut cases: Vec<(RusshSftpError, bool)> = channel_gone_cases()
-            .into_iter()
-            .map(|case| (case, false))
-            .collect();
-        for session_closed in [true, false] {
-            cases.extend(other_cases().into_iter().map(|c| (c, session_closed)));
-            cases.push((status(StatusCode::PermissionDenied), session_closed));
-        }
-        for (case, session_closed) in cases {
-            let label = format!("{case:?}, session_closed={session_closed}");
-            let mapped = map_sftp_init_error(context, case, session_closed);
-            assert!(
-                matches!(&mapped, SshError::ChannelError(msg) if msg.starts_with(context)),
-                "{label} -> {mapped:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn test_write_path_io_errors_from_closed_channel_are_recognised() {
-        assert!(is_channel_gone_io(&IoError::new(
-            ErrorKind::BrokenPipe,
-            "write channel closed"
-        )));
-        assert!(is_channel_gone_io(&IoError::other("session closed")));
-        assert!(is_channel_gone_io(&IoError::other("sender dropped")));
-        assert!(is_channel_gone_io(&IoError::other(
-            real_send_error().to_string()
-        )));
-        assert!(is_channel_gone_io(&IoError::other("I/O: early eof")));
-        assert!(is_channel_gone_io(&IoError::other(
-            RusshSftpError::Timeout.to_string()
-        )));
-        // Server-Status und unerwartete Antworten beim Schreiben: nie.
-        assert!(!is_channel_gone_io(&IoError::other("No space left")));
-        assert!(!is_channel_gone_io(&IoError::other(
-            "unexpected response packet"
-        )));
-    }
-
-    /// Ist der Transport schon gedroppt, gilt die Sitzung als beendet.
-    #[test]
-    fn test_probe_without_transport_reports_closed() {
-        assert!(SessionProbe(Weak::new()).is_closed());
-    }
-
-    /// SFTP-`VERSION`-Antwort (Protokollversion 3, keine Erweiterungen),
-    /// von Hand kodiert: Länge, Typ 2, Version.
-    const VERSION_REPLY: [u8; 9] = [0, 0, 0, 5, 2, 0, 0, 0, 3];
-
-    /// Gegen das echte Verhalten von `russh-sftp`, nicht nur gegen
-    /// nachgebaute Fehlerwerte: Handshake gelingt, dann endet der Stream
-    /// (wie beim Abbruch der SSH-Sitzung). Eine **laufende** Anfrage endet
-    /// mit `Timeout`, jede **weitere** mit „session closed" — beide erkennt
-    /// die Regel als geschlossenen Kanal.
-    #[tokio::test]
-    async fn test_real_client_errors_after_stream_end_are_channel_gone() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-        let (client, mut server) = tokio::io::duplex(4096);
-        let server_side = tokio::spawn(async move {
-            let len = server.read_u32().await.unwrap();
-            let mut init = vec![0u8; len as usize];
-            server.read_exact(&mut init).await.unwrap();
-            server.write_all(&VERSION_REPLY).await.unwrap();
-            // Die nächste Anfrage noch annehmen, dann den Stream beenden,
-            // ohne zu antworten.
-            let len = server.read_u32().await.unwrap();
-            let mut request = vec![0u8; len as usize];
-            server.read_exact(&mut request).await.unwrap();
-        });
-        let sftp = russh_sftp::client::SftpSession::new(client)
-            .await
-            .expect("Handshake mit VERSION-Antwort sollte gelingen");
-        sftp.set_timeout(1);
-
-        let in_flight = sftp.metadata(PATH).await.unwrap_err();
-        server_side.await.unwrap();
-        assert!(
-            matches!(in_flight, RusshSftpError::Timeout),
-            "{in_flight:?}"
-        );
-        assert!(is_channel_gone(&in_flight));
-        assert_session_closed(&map_sftp_error(PATH, in_flight, true), "in flight");
-
-        // Der Lese-Task hat das Stream-Ende inzwischen gesehen.
-        let mut next = sftp.metadata(PATH).await.unwrap_err();
-        for _ in 0..20 {
-            if !matches!(next, RusshSftpError::Timeout) {
-                break;
-            }
-            next = sftp.metadata(PATH).await.unwrap_err();
-        }
-        assert!(
-            matches!(&next, RusshSftpError::UnexpectedBehavior(msg) if msg == "session closed"),
-            "{next:?}"
-        );
-        assert!(is_channel_gone(&next));
-        assert_session_closed(&map_sftp_error(PATH, next, true), "next request");
-    }
-}
+mod tests_map_error;
 
 #[cfg(test)]
 mod close_cleanup_tests {
@@ -1021,117 +800,7 @@ mod close_cleanup_tests {
 }
 
 #[cfg(test)]
-mod create_exclusive_cleanup_tests {
-    //! Issue #1786: `create_file_exclusive` against a scripted SFTP server.
-    use std::sync::Weak;
-
-    use ssh_manager_core::ssh::{SftpSession, SshError};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
-
-    use super::{RusshSftpClient, RusshSftpSession, SessionProbe};
-
-    const FXP_INIT: u8 = 1;
-    const FXP_OPEN: u8 = 3;
-    const FXP_CLOSE: u8 = 4;
-    const FXP_LSTAT: u8 = 7;
-    const FXP_REMOVE: u8 = 13;
-    const FXP_STATUS: u8 = 101;
-    const FXP_HANDLE: u8 = 102;
-
-    async fn send(server: &mut DuplexStream, body: Vec<u8>) {
-        server
-            .write_all(&(body.len() as u32).to_be_bytes())
-            .await
-            .unwrap();
-        server.write_all(&body).await.unwrap();
-    }
-
-    fn status(id: u32, code: u32) -> Vec<u8> {
-        let mut b = vec![FXP_STATUS];
-        b.extend_from_slice(&id.to_be_bytes());
-        b.extend_from_slice(&code.to_be_bytes());
-        b.extend_from_slice(&0u32.to_be_bytes()); // message
-        b.extend_from_slice(&0u32.to_be_bytes()); // language
-        b
-    }
-
-    /// Answers INIT/OPEN/CLOSE/REMOVE; `open_ok` and `close_ok` script the
-    /// outcome. Returns the paths of the REMOVE requests once the stream ends.
-    fn spawn_server(
-        mut server: DuplexStream,
-        open_ok: bool,
-        close_ok: bool,
-    ) -> tokio::task::JoinHandle<Vec<String>> {
-        tokio::spawn(async move {
-            let mut removes = Vec::new();
-            while let Ok(len) = server.read_u32().await {
-                let mut body = vec![0u8; len as usize];
-                server.read_exact(&mut body).await.unwrap();
-                let id = u32::from_be_bytes(body[1..5].try_into().unwrap());
-                match body[0] {
-                    FXP_INIT => send(&mut server, vec![2, 0, 0, 0, 3]).await,
-                    FXP_OPEN if open_ok => {
-                        let mut b = vec![FXP_HANDLE];
-                        b.extend_from_slice(&id.to_be_bytes());
-                        b.extend_from_slice(&1u32.to_be_bytes());
-                        b.push(b'h');
-                        send(&mut server, b).await;
-                    }
-                    // Generic failure (SSH_FX_FAILURE = 4).
-                    FXP_OPEN => send(&mut server, status(id, 4)).await,
-                    FXP_CLOSE => send(&mut server, status(id, if close_ok { 0 } else { 4 })).await,
-                    FXP_REMOVE => {
-                        let n = u32::from_be_bytes(body[5..9].try_into().unwrap()) as usize;
-                        removes.push(String::from_utf8(body[9..9 + n].to_vec()).unwrap());
-                        send(&mut server, status(id, 0)).await;
-                    }
-                    // Existence probe after a failed open: no such file.
-                    FXP_LSTAT => send(&mut server, status(id, 2)).await,
-                    other => panic!("unexpected SFTP request type {other}"),
-                }
-            }
-            removes
-        })
-    }
-
-    async fn run(open_ok: bool, close_ok: bool) -> (Result<(), SshError>, Vec<String>) {
-        let (client, server) = tokio::io::duplex(4096);
-        let server = spawn_server(server, open_ok, close_ok);
-        let (stream, tap) = crate::sftp_tap::tap(client, None);
-        let inner = RusshSftpClient::new(stream).await.unwrap();
-        let mut session = RusshSftpSession::new(inner, SessionProbe(Weak::new()), tap);
-        let result = session.create_file_exclusive("/tmp/backup").await;
-        drop(session);
-        (
-            result,
-            tokio::time::timeout(std::time::Duration::from_secs(10), server)
-                .await
-                .unwrap()
-                .unwrap(),
-        )
-    }
-
-    #[tokio::test]
-    async fn failed_close_removes_the_created_file_and_returns_the_close_error() {
-        let (result, removes) = run(true, false).await;
-        assert!(result.is_err(), "{result:?}");
-        assert_eq!(removes, vec!["/tmp/backup".to_string()]);
-    }
-
-    #[tokio::test]
-    async fn successful_close_keeps_the_file() {
-        let (result, removes) = run(true, true).await;
-        assert!(result.is_ok(), "{result:?}");
-        assert!(removes.is_empty());
-    }
-
-    #[tokio::test]
-    async fn failed_open_sends_no_remove() {
-        let (result, removes) = run(false, true).await;
-        assert!(result.is_err());
-        assert!(removes.is_empty(), "{removes:?}");
-    }
-}
+mod tests_create_exclusive_cleanup;
 
 #[cfg(test)]
 mod regular_mode_tests {

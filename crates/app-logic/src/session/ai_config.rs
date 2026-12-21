@@ -100,8 +100,24 @@ impl crate::session::Session {
     pub(crate) fn register_provider_confirmation(
         &self,
         request: &ssh_manager_core::ai::ProviderConfirmation,
+        tab: crate::state::SessionId,
     ) -> Option<String> {
-        self.ai.provider_confirmations.register(request)
+        use crate::pending_request_notifier::{ActionCategory, PendingRequestKind, RequestSource};
+        // A reused open id is ignored, so it must not be reported either: the
+        // report starts only for a request that is going to be registered.
+        // (The registry lock is not held while the notifier runs; a racing
+        // duplicate still ends its report when `register` refuses it.)
+        if self.ai.provider_confirmations.is_open(&request.request_id) {
+            return None;
+        }
+        // Issue #1709: reported like an action confirmation; the content is
+        // the provider's, so only the kind is named.
+        let notice = self.begin_pending_request(
+            PendingRequestKind::ActionConfirmation(ActionCategory::Provider),
+            RequestSource::AiChat,
+            Some(tab),
+        );
+        self.ai.provider_confirmations.register(request, notice)
     }
 
     /// The user's answer to a provider confirmation (by registration key),
