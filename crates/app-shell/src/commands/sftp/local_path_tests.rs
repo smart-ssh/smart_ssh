@@ -1045,6 +1045,52 @@ async fn open_edit_copy_refuses_program_types_without_a_set_program() {
 }
 
 #[tokio::test]
+async fn open_edit_copy_judges_names_without_a_program_extension_by_content() {
+    let s = setup().await;
+    let dir = s.edit_dir(s.session_id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, bytes: &[u8]| {
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    let open = |path: &std::path::Path, apps: serde_json::Value| {
+        edit_copy_to_open(
+            &s.sessions,
+            s.edit_root(),
+            s.session_id,
+            path.to_str().unwrap(),
+            &apps,
+            &[],
+        )
+    };
+    let none = serde_json::json!({});
+    for (name, bytes) in [
+        ("tool", &b"\x7fELF\x02\x01"[..]),
+        ("setup", b"MZ\x90\x00"),
+        ("pkg", b"\xed\xab\xee\xdb\x03"),
+        ("launcher", b"[Desktop Entry]\nExec=x\n"),
+        ("data.unknownext", b"\x7fELF\x02\x01"),
+    ] {
+        let err = open(&write(name, bytes), none.clone()).unwrap_err();
+        assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_TYPE"), "{name}");
+    }
+    for (name, bytes) in [
+        ("README", &b"Read me\n"[..]),
+        ("Makefile", b"all:\n\ttrue\n"),
+        ("empty", b""),
+    ] {
+        assert!(open(&write(name, bytes), none.clone()).is_ok(), "{name}");
+    }
+    // A program the user set for the (unknown) type still opens the file.
+    let editor_dir = tempfile::tempdir().unwrap();
+    let editor = fake_editor_program(editor_dir.path());
+    let elf = write("data.unknownext", b"\x7fELF\x02\x01");
+    let (_, program) = open(&elf, serde_json::json!({ ".unknownext": editor })).unwrap();
+    assert!(program.is_some());
+}
+
+#[tokio::test]
 async fn open_edit_copy_refuses_a_shell_or_interpreter_as_the_program() {
     let s = setup().await;
     let dir = s.edit_dir(s.session_id);

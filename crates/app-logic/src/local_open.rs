@@ -6,6 +6,9 @@
 
 use std::path::Path;
 
+mod content;
+pub use content::{program_type_by_content, program_type_of_file_content};
+
 /// Desktop system whose default-application rules apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DesktopOs {

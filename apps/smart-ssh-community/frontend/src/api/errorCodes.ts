@@ -62,6 +62,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   "EDIT_COPY_PROGRAM_REFUSED",
   "EDIT_COPY_PROGRAM_TYPE",
   "EDIT_COPY_NO_PROGRAM",
+  // Refused local file name (Spec 0054, part 4)
+  "SFTP_FILE_NAME_CONTROL_CHAR",
   // SshError (crates/core/src/ssh/error.rs)
   "SSH_CONNECTION_FAILED",
   "SSH_AUTH_FAILED",

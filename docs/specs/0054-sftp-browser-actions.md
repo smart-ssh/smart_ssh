@@ -442,7 +442,17 @@ Wie „Edit with…“ in Transfer-Clients:
    über die Windows-Shell, daher gelten dort die Linux- und die
    Windows-Liste. Unter Windows und WSL zählt auch eine Klassenkennung als
    Endung (`name.{…}`), weil die Windows-Shell dafür jedes registrierte
-   Programm wählt. Das Öffnen selbst übernimmt die App: Sie öffnet nur eine
+   Programm wählt. Ein Dateiname mit einem Steuerzeichen (Zeilenumbruch,
+   Escape, NUL, DEL oder ein Zeichen des C1-Blocks) wird auf jedem System
+   abgelehnt, für „Lokal öffnen“ wie für Downloads, mit einer eigenen
+   Meldung, die den Grund nennt. Bei einem Namen, der kein Programmtyp ist
+   (auch ohne Endung oder mit einer unbekannten), liest die App zusätzlich
+   die ersten Bytes der Kopie: Ist der Inhalt ein Programm (ELF, Windows-
+   oder Mach-O-Programm), ein Paket (Debian, RPM), eine Verknüpfung oder ein
+   Desktop-Eintrag, gilt die Datei als Programmtyp, mit derselben Meldung und
+   derselben Regel für ein festgelegtes Programm. Lässt sich der Inhalt nicht
+   zuordnen (auch eine leere Datei, `README`, `Makefile`), öffnet die Datei
+   wie bisher; ein Lesefehler lehnt das Öffnen ab. Das Öffnen selbst übernimmt die App: Sie öffnet nur eine
    Kopie aus dem Bearbeitungsordner dieser Sitzung, leitet den Typ aus dem
    Namen auf der Platte erneut ab, liest das für die Endung festgelegte
    Programm selbst aus den Einstellungen und gibt einen Programmtyp nie an

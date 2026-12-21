@@ -788,6 +788,12 @@ Risks we know about and accept, with the reason.
   WSL. An extension with characters outside ASCII
   counts as such a type on every system; under WSL the Windows list applies
   too. On Linux, `.js`, `.py` and `.sh` stay ordinary text on purpose.
+  A server-supplied file name with a control character is refused on every
+  system. A name that is no program type is also judged by the first bytes
+  of the copy (ELF, PE, Mach-O, Debian and RPM packages, Windows shortcuts,
+  desktop entries and internet shortcuts); only the signatures listed are
+  recognised, so a program format outside them still opens with the default
+  application, and a read error refuses the open.
   The local copy is marked as downloaded (Windows
   `Zone.Identifier`, macOS quarantine), so the system treats it with the
   caution it applies to downloads. The list cannot cover every handler a user

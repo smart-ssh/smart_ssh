@@ -741,6 +741,7 @@
     "SSH_NO_COMMON_ALGORITHM": "Nenhum algoritmo SSH em comum com o servidor. O software SSH dele é antigo ou restritivo demais. Atualize-o ou ative algoritmos modernos.",
     "EDIT_COPY_PROGRAM_REFUSED": "Este programa não pode ser usado para um tipo de arquivo: é um shell, interpretador, terminal, agendador ou inicializador, é um script executado por um interpretador ou não é um arquivo de programa, está nas pastas do próprio app ou na pasta de downloads, ou não foi encontrado. Escolha outro aplicativo em Configurações → Arquivos.",
     "EDIT_COPY_PROGRAM_TYPE": "Este tipo de arquivo pode ser executado como programa, por isso não é aberto com o aplicativo padrão. Defina um aplicativo para este tipo em Configurações → Arquivos.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "O nome deste arquivo contém um caractere de controle, então o arquivo não é aberto nem salvo.",
     "EDIT_COPY_NO_PROGRAM": "Nenhum programa neste computador abre este tipo de arquivo. Defina um aplicativo para este tipo em Configurações → Arquivos."
   },
   "mcpServer": {

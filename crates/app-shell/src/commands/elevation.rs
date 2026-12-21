@@ -816,7 +816,18 @@ pub(super) fn file_name_of(path: &str) -> String {
 /// `a.txt:b.lnk:$DATA` kein Dateiname, sondern ein Datenstrom einer
 /// anderen Datei, und der Download-Vermerk (`:Zone.Identifier`) hinge an
 /// der falschen Stelle.
+///
+/// A name with a control character (line break, escape, NUL, DEL, C1) is
+/// refused on every system with its own message: it can hide the real name
+/// from the user or end up in the opener's command line, and no
+/// desktop shows it as typed.
 pub(super) fn safe_local_segment(name: &str) -> CommandResult<()> {
+    if name.chars().any(char::is_control) {
+        return Err(CommandError::with_code(
+            "File name with a control character refused",
+            "SFTP_FILE_NAME_CONTROL_CHAR",
+        ));
+    }
     if is_safe_local_segment(name, cfg!(windows)) {
         Ok(())
     } else {

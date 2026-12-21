@@ -671,7 +671,14 @@ pub(super) fn edit_copy_to_open(
         None => None,
     };
     if open_with.is_none() {
-        if let Some(extension) = app_logic::local_open::program_type(&name) {
+        // The name decides first; a name that is no program type is judged
+        // by the first bytes of the copy as well (fail closed on a read error).
+        let program_type = match app_logic::local_open::program_type(&name) {
+            Some(extension) => Some(extension),
+            None => app_logic::local_open::program_type_of_file_content(&path)
+                .map_err(CommandError::from)?,
+        };
+        if let Some(extension) = program_type {
             return Err(CommandError::with_code(
                 format!("{extension} files only open with a program set for that type"),
                 "EDIT_COPY_PROGRAM_TYPE",
