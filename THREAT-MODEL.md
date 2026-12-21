@@ -525,8 +525,15 @@ In short:
   (live output, final result) and the normalized client name. A client that
   announces MCP tasks may get a `propose_command` answered with a task by
   such an extension; the confirmation still decides, nothing runs without
-  approval, and `tasks/get` / `tasks/cancel` only reach tasks created for
-  the same client (other ids give not-found). If the port cannot be bound
+  approval. The client name is self-declared (`clientInfo.name`, all clients
+  share one token), so it separates but does not authorise: the core hands the
+  client its own random task id (UUID v4, never the extension's id), and
+  `tasks/get` / `tasks/cancel` reach a task only with that unguessable id
+  and the same client name (other ids give not-found). The client name and
+  server id a client supplies are logged only normalised (at most 64
+  characters) or after they parsed; the MCP protocol library, which
+  logs client-supplied strings itself (also in its `warn` events), is switched
+  off in the default log filter. If the port cannot be bound
   (another program holds it), the app renews the token at once, renews it again before the next successful
   start accepts a connection, shows the token only while the server runs,
   and does not start without a renewed token. A token counts as safe only
