@@ -65,6 +65,7 @@ const caps = (over: Partial<SessionCapabilitiesDto>): SessionCapabilitiesDto => 
   exec: true,
   sftp: true,
   sftpViaExec: false,
+  fileTransferOnly: false,
   ...over,
 });
 
@@ -115,6 +116,17 @@ describe("SessionView without a shell (issue #1668)", () => {
     fireEvent.click(toggle("Terminal"));
     expect(toggle("Terminal").getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText(NO_SHELL_TITLE())).toBeTruthy();
+  });
+
+  it("names the profile setting instead of the server when the session is file transfer only", async () => {
+    api.sessionCapabilities.mockResolvedValue(caps({ shell: "unavailable", fileTransferOnly: true }));
+    renderView();
+    expect(await screen.findByText(testI18n.t("session.noShellByChoice.title"))).toBeTruthy();
+    const label = testI18n.t("serverForm.fileTransferOnlyLabel");
+    expect(screen.getByText(testI18n.t("session.noShellByChoice.text", { setting: label }))).toBeTruthy();
+    expect(testI18n.t("session.noShellByChoice.text", { setting: label })).toContain(label);
+    expect(screen.queryByText(NO_SHELL_TITLE())).toBeNull();
+    expect(screen.queryByText(testI18n.t("session.noShell.text"))).toBeNull();
   });
 
   it("switches to the files view once when the event reports the missing shell", async () => {

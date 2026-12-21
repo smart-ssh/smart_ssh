@@ -30,7 +30,9 @@ und einer Priorität.
   - *Confirm* erzwingt die Bestätigung, auch wenn eine Allow-Regel passt.
   - *Deny* blockiert das Kommando vollständig.
 - **Geltungsbereich:** *Global* (gilt immer), *Server* (ein bestimmter Server)
-  oder *Tag* (alle Server mit diesem Tag, z. B. `production`).
+  oder *Tag* (alle Server mit diesem Tag, z. B. `production`). Eine Regel für
+  einen nicht existierenden Server wird beim Speichern abgelehnt (Spec 0009,
+  Abschnitt 2).
 - **Priorität:** eine Zahl; höher wird zuerst geprüft.
 
 Jede Regel hat zusätzlich eine Herkunft (eingebaut, Organisation, Nutzer;

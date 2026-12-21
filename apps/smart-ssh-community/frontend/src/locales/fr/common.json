@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Si désactivé, l’explorateur de fichiers ne propose pas de droits élevés pour ce serveur.",
     "fileTransferOnlyLabel": "Transfert de fichiers uniquement (pas de terminal)",
     "fileTransferOnlyHint": "Ignore le terminal et les vérifications de commandes. Pour les serveurs qui n’autorisent que SFTP.",
+    "elevationUnavailableFileTransferOnly": "Indisponible : avec « Transfert de fichiers uniquement », une session ne propose jamais de droits élevés.",
     "startDirectoryLabel": "Répertoire de départ (terminal et explorateur de fichiers)",
     "startDirectoryPlaceholder": "Répertoire personnel",
     "startDirectoryHint": "Chemin absolu (/…) ou chemin commençant par ~/. Le terminal s’y place avec un cd visible, l’explorateur de fichiers s’y ouvre. Les commandes de l’IA s’exécutent toujours dans le répertoire personnel. Laisser vide = répertoire personnel.",
@@ -672,6 +673,7 @@
     "FILTER_RULE_CONFIRM": "La règle exige une confirmation",
     "FILTER_NO_RULE_MATCHED": "Aucune règle correspondante trouvée",
     "FILTER_RULE_PATTERN_INVALID": "Motif invalide dans une règle de filtrage. Veuillez corriger le motif.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Ce serveur n'existe plus. Choisissez un autre serveur ou une autre portée pour la règle.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Du contenu du serveur a déjà été lu pendant cette session – confirmation requise",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Tentative possible d’injection d’instructions via le contenu du serveur détectée – confirmation requise",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Demandée via MCP – exige toujours une confirmation",
@@ -1182,6 +1184,7 @@
     "transferCancelled": "{{name}} : annulé",
     "transferStopped": "{{name}} : arrêté",
     "transferIncomplete": "Fichier incomplet laissé sur le serveur : {{path}}",
+    "transferFailed": "Le transfert a échoué.",
     "transferFiles": "{{done}} fichiers sur {{total}}",
     "transferDelete": "Suppression de {{name}}",
     "transferChmod": "Modification des droits de {{name}}",
@@ -1494,6 +1497,10 @@
       "title": "Aucun shell disponible",
       "text": "Ce serveur n’autorise que le transfert de fichiers. Gérez les fichiers dans l’explorateur de fichiers."
     },
+    "noShellByChoice": {
+      "title": "Terminal désactivé",
+      "text": "Ce serveur est réglé sur « {{setting}} ». Désactivez ce réglage dans les paramètres du serveur pour utiliser le terminal. Gérez les fichiers dans l’explorateur de fichiers."
+    },
     "noSftp": {
       "title": "Transfert de fichiers indisponible",
       "text": "Ce serveur n’offre aucun accès SFTP. Utilisez le terminal pour travailler avec les fichiers."
@@ -1533,6 +1540,13 @@
     "seconds30": "30 secondes",
     "seconds60": "60 secondes",
     "minutes5": "5 min"
+  },
+  "pendingRequests": {
+    "label": "Demandes en attente",
+    "notify": "Notifier les demandes en attente",
+    "notifyHint": "Quand la fenêtre est en arrière-plan et qu’une demande attend votre réponse (approbation, mot de passe, clé d’hôte, question), une notification système apparaît.",
+    "attention": "Faire rebondir/clignoter l’icône de l’app pour les demandes en attente",
+    "attentionHint": "L’icône du Dock rebondit, le bouton de la barre des tâches clignote ou la fenêtre reçoit une alerte d’urgence jusqu’à votre retour."
   },
   "voice": {
     "start": "Démarrer la saisie vocale",

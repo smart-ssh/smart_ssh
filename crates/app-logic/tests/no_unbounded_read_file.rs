@@ -163,33 +163,51 @@ fn tokenize(text: &str) -> Vec<(Tok, usize)> {
     toks
 }
 
-/// Lines (1-based) at which `source` calls `read_file`, directly or through a
-/// name it was imported as (`read_file as rf`). `read_file_capped` and other
-/// longer names are different identifiers; a `fn read_file(` definition is
-/// not a call.
-fn unbounded_read_file_calls(source: &str) -> Vec<usize> {
+/// Names `source` imports `read_file` under (`read_file as rf`). The caller
+/// collects them over all scanned files first, because an alias re-exported in
+/// one file can be used in another.
+fn read_file_aliases(source: &str) -> Vec<String> {
     let toks = tokenize(&strip_comments(source));
-    let mut names = vec!["read_file".to_string()];
+    let mut aliases = Vec::new();
     for w in toks.windows(3) {
         if let (Tok::Ident(a), Tok::Ident(as_kw), Tok::Ident(alias)) = (&w[0].0, &w[1].0, &w[2].0) {
             if a == "read_file" && as_kw == "as" && alias != "_" {
-                names.push(alias.clone());
+                aliases.push(alias.clone());
             }
         }
     }
+    aliases
+}
+
+/// Lines (1-based) at which `source` uses `read_file` or one of `aliases`
+/// other than as a definition or inside a `use` statement: a call, a turbofish
+/// call, a path used as a function value (`.map(SftpSession::read_file)`) and
+/// so on. Every such mention is a hit (fail-closed). `read_file_capped` and
+/// other longer names are different identifiers; `fn read_file(` and
+/// `use x::read_file;` are not hits.
+fn unbounded_read_file_calls(source: &str, aliases: &[String]) -> Vec<usize> {
+    let toks = tokenize(&strip_comments(source));
     let mut hits = Vec::new();
+    let mut in_use = false;
     for (i, (tok, line)) in toks.iter().enumerate() {
-        let Tok::Ident(name) = tok else { continue };
-        if !names.contains(name) {
-            continue;
-        }
-        let is_definition = i > 0 && toks[i - 1].0 == Tok::Ident("fn".into());
-        let is_call = matches!(toks.get(i + 1), Some((Tok::Punct('('), _)));
-        if is_call && !is_definition {
-            hits.push(*line);
+        match tok {
+            Tok::Ident(kw) if kw == "use" => in_use = true,
+            Tok::Punct(';') => in_use = false,
+            Tok::Ident(name) if !in_use && (name == "read_file" || aliases.contains(name)) => {
+                let is_definition = i > 0 && toks[i - 1].0 == Tok::Ident("fn".into());
+                if !is_definition {
+                    hits.push(*line);
+                }
+            }
+            _ => {}
         }
     }
     hits
+}
+
+/// Single-file convenience for the fixtures: aliases come from the same text.
+fn scan(source: &str) -> Vec<usize> {
+    unbounded_read_file_calls(source, &read_file_aliases(source))
 }
 
 #[test]
@@ -199,15 +217,23 @@ fn no_production_call_of_the_unbounded_read_file() {
     production_sources(&root.join("app-logic/src"), &mut files);
     production_sources(&root.join("app-shell/src"), &mut files);
     assert!(!files.is_empty(), "no production sources found");
+    let texts: Vec<_> = files
+        .iter()
+        .map(|f| (f, std::fs::read_to_string(f).unwrap()))
+        .collect();
+    // Aliases first, over every file (the exempt one included).
+    let aliases: Vec<String> = texts
+        .iter()
+        .flat_map(|(_, t)| read_file_aliases(t))
+        .collect();
     let mut hits = Vec::new();
-    for f in files {
+    for (f, text) in &texts {
         // The elevated wrapper forwards the trait method (revocation
         // check per operation); it is the one allowed call.
         if f.ends_with("elevation/sftp_impl.rs") {
             continue;
         }
-        let text = std::fs::read_to_string(&f).unwrap();
-        for line in unbounded_read_file_calls(&text) {
+        for line in unbounded_read_file_calls(text, &aliases) {
             hits.push(format!("{}:{}", f.display(), line));
         }
     }
@@ -220,38 +246,32 @@ fn no_production_call_of_the_unbounded_read_file() {
 #[test]
 fn scanner_detects_a_call_split_over_lines() {
     assert_eq!(
-        unbounded_read_file_calls("let x = s\n    .read_file\n    (path)\n    .await;"),
+        scan("let x = s\n    .read_file\n    (path)\n    .await;"),
         vec![2]
     );
-    assert_eq!(
-        unbounded_read_file_calls("SftpSession::read_file(&s, p)"),
-        vec![1]
-    );
+    assert_eq!(scan("SftpSession::read_file(&s, p)"), vec![1]);
 }
 
 #[test]
 fn scanner_detects_an_aliased_call() {
     let src = "use x::SftpSession::read_file as rf;\nfn f() {\n    rf(&s, p);\n}";
-    assert_eq!(unbounded_read_file_calls(src), vec![3]);
+    assert_eq!(scan(src), vec![3]);
     let braced = "use x::{read_file as rf, other};\nfn f() { rf (p); }";
-    assert_eq!(unbounded_read_file_calls(braced), vec![2]);
+    assert_eq!(scan(braced), vec![2]);
 }
 
 #[test]
 fn scanner_ignores_comments_and_strings() {
     let src = "// s.read_file(p)\n/// calls `read_file(` unbounded\n/* a.read_file(\n x) /* nested */ */\n//! read_file(\nlet m = \"read_file(\";\nlet r = r#\"x.read_file(\"#;";
-    assert!(unbounded_read_file_calls(src).is_empty());
+    assert!(scan(src).is_empty());
     // A comment marker inside a string does not hide a later call.
-    assert_eq!(
-        unbounded_read_file_calls("let u = \"http://x\"; s.read_file(p);"),
-        vec![1]
-    );
+    assert_eq!(scan("let u = \"http://x\"; s.read_file(p);"), vec![1]);
 }
 
 #[test]
 fn scanner_ignores_longer_names_and_definitions() {
     let src = "s.read_file_capped(p, 1);\ns.read_file_chunked(p);\nfn read_file(p: &str) {}\nlet read_file_x = 1;";
-    assert!(unbounded_read_file_calls(src).is_empty());
+    assert!(scan(src).is_empty());
 }
 
 #[test]
@@ -259,9 +279,36 @@ fn scanner_survives_escaped_quote_char_literals() {
     // An escaped quote char literal followed by a `"` char literal must not
     // open a fake string that swallows a later call.
     let a = "let q = ['\\'','\"'];\ns.read_file(p);";
-    assert_eq!(unbounded_read_file_calls(a), vec![2]);
+    assert_eq!(scan(a), vec![2]);
     let b = "match c { '\\''|'\"' => 1, _ => 2 };\ns.read_file(p);";
-    assert_eq!(unbounded_read_file_calls(b), vec![2]);
+    assert_eq!(scan(b), vec![2]);
     let c = "let n = '\\n'; let u = '\\u{41}'; s.read_file(p);";
-    assert_eq!(unbounded_read_file_calls(c), vec![1]);
+    assert_eq!(scan(c), vec![1]);
+}
+
+#[test]
+fn scanner_detects_turbofish_and_function_values() {
+    assert_eq!(scan("let a = 1;\ns.read_file::<T>(p);"), vec![2]);
+    assert_eq!(scan("x.map(SftpSession::read_file);"), vec![1]);
+    assert_eq!(
+        scan("let a = 1;\nlet f = SftpSession::read_file;\nf(p);"),
+        vec![2]
+    );
+}
+
+#[test]
+fn scanner_detects_an_alias_used_in_another_file() {
+    let file_a = "pub use x::SftpSession::read_file as rf;";
+    let file_b = "fn g() {\n    rf(&s, p);\n}";
+    let aliases = read_file_aliases(file_a);
+    assert!(unbounded_read_file_calls(file_a, &aliases).is_empty());
+    assert_eq!(unbounded_read_file_calls(file_b, &aliases), vec![2]);
+    assert!(unbounded_read_file_calls(file_b, &[]).is_empty());
+}
+
+#[test]
+fn scanner_ignores_a_bare_use_import() {
+    assert!(scan("use x::read_file;\nuse y::{a, read_file};\npub use z::read_file;").is_empty());
+    // A statement after the import is scanned again.
+    assert_eq!(scan("use x::read_file;\nlet f = read_file;"), vec![2]);
 }

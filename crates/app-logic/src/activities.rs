@@ -478,10 +478,7 @@ impl ActivityRegistry {
     }
 
     fn emit(&self, activity: &Activity) {
-        match serde_json::to_value(activity) {
-            Ok(v) => self.emitter.emit_event(names::ACTIVITY_CHANGED, v),
-            Err(err) => tracing::warn!(error = %err, "activity event not serialisable"),
-        }
+        crate::events::emit(&*self.emitter, names::ACTIVITY_CHANGED, activity);
     }
 }
 
