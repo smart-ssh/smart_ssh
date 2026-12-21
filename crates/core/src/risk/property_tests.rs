@@ -1,10 +1,10 @@
 //! Property-based tests for the rule-based risk classifier (issue #255).
 //!
 //! Guarantees checked against generated input, at the `proptest` default
-//! case count (fewer for the oversize-input test, see `arbitrary_command_up_to`):
+//! case count (24 cases for the oversize-input test, see its `proptest_config`):
 //!
-//! 1. `classify` never panics, also for deeply nested `$(` and for strings
-//!    up to twice the length limit.
+//! 1. `classify` never panics, also for deeply nested `$(`, and for strings
+//!    between one and two times the length limit (a dedicated test).
 //! 2. `classify` is deterministic.
 //! 3. Chaining never lowers risk: `A <sep> B` is on each axis at least as
 //!    risky as `A` and `B` alone.
@@ -60,8 +60,25 @@ fn arbitrary_command_up_to(limit: usize) -> impl Strategy<Value = String> {
     ]
 }
 
-fn arbitrary_command() -> impl Strategy<Value = String> {
-    arbitrary_command_up_to(DEFAULT_MAX_COMMAND_LENGTH)
+/// Always longer than the production length limit, so the oversize branches
+/// of the classifier are hit in every case.
+fn oversize_command() -> impl Strategy<Value = String> {
+    let alphabet: Vec<char> = SHELLISH.chars().collect();
+    prop_oneof![
+        proptest::collection::vec(
+            proptest::sample::select(alphabet),
+            DEFAULT_MAX_COMMAND_LENGTH + 1..=2 * DEFAULT_MAX_COMMAND_LENGTH,
+        )
+        .prop_map(|chars| chars.into_iter().collect::<String>()),
+        (DEFAULT_MAX_COMMAND_LENGTH / 2 + 1..DEFAULT_MAX_COMMAND_LENGTH).prop_map(|depth| {
+            let mut s = "$(".repeat(depth);
+            s.push_str("rm -rf /");
+            s.push_str(&")".repeat(depth));
+            s
+        }),
+        (DEFAULT_MAX_COMMAND_LENGTH / 2 + 1..DEFAULT_MAX_COMMAND_LENGTH)
+            .prop_map(|depth| "$(".repeat(depth)),
+    ]
 }
 
 /// A single argument made of plain path/word characters.
@@ -187,7 +204,8 @@ proptest! {
     // for "no panic", and each one costs seconds (see `arbitrary_command_up_to`).
     #![proptest_config(ProptestConfig::with_cases(24))]
     #[test]
-    fn classify_never_panics_past_the_length_limit(command in arbitrary_command()) {
+    fn classify_never_panics_past_the_length_limit(command in oversize_command()) {
+        prop_assert!(command.len() > DEFAULT_MAX_COMMAND_LENGTH);
         let _ = classify(&command);
     }
 }
