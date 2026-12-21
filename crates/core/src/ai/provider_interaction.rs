@@ -90,19 +90,26 @@ pub enum ConfirmationOutcome {
 /// Strips control characters first, then redacts, then truncates: stripping
 /// after redaction would join a secret that a control character split, and
 /// truncating before it would leave half a secret that no pattern matches.
-fn redact_limit(text: &str, max: usize, redactor: &dyn OutputRedactor) -> String {
+/// The flag is `true` when redaction or the length limit changed the text;
+/// stripping control characters alone does not hide content and does not set it.
+fn redact_limit_checked(text: &str, max: usize, redactor: &dyn OutputRedactor) -> (String, bool) {
     let stripped: String = text
         .chars()
         .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
         .collect();
     let redacted = redactor.redact_text(&stripped);
+    let redaction_changed = redacted != stripped;
     if redacted.chars().count() <= max {
-        redacted
+        (redacted, redaction_changed)
     } else {
         let mut cut: String = redacted.chars().take(max.saturating_sub(1)).collect();
         cut.push('…');
-        cut
+        (cut, true)
     }
+}
+
+fn redact_limit(text: &str, max: usize, redactor: &dyn OutputRedactor) -> String {
+    redact_limit_checked(text, max, redactor).0
 }
 
 /// `true` when `id` can be used verbatim as a match key: not empty, not
@@ -160,21 +167,41 @@ impl ProviderConfirmation {
     /// Redacts and length-limits every text field. Ids stay verbatim, see
     /// [`Self::is_well_formed`].
     pub fn sanitized(self, redactor: &dyn OutputRedactor) -> Self {
-        Self {
-            request_id: self.request_id,
-            title: redact_limit(&self.title, PROVIDER_TITLE_MAX_CHARS, redactor),
-            detail: self
-                .detail
-                .map(|d| redact_limit(&d, PROVIDER_DETAIL_MAX_CHARS, redactor)),
-            options: self
-                .options
-                .into_iter()
-                .map(|o| ConfirmationOption {
-                    id: o.id,
-                    label: redact_limit(&o.label, PROVIDER_OPTION_LABEL_MAX_CHARS, redactor),
-                    kind: o.kind,
-                })
-                .collect(),
-        }
+        self.sanitized_checked(redactor).0
+    }
+
+    /// Same result as [`Self::sanitized`], plus a flag that is `true` when
+    /// redaction changed or a length limit cut the title, the detail or an
+    /// option label, i.e. the user does not see everything the provider sent.
+    /// Stripping control characters alone does not set it. An integration can
+    /// use it to refuse an "allow" choice for a request that is not fully
+    /// visible.
+    pub fn sanitized_checked(self, redactor: &dyn OutputRedactor) -> (Self, bool) {
+        let mut hidden = false;
+        let mut field = |text: &str, max: usize| {
+            let (out, changed) = redact_limit_checked(text, max, redactor);
+            hidden |= changed;
+            out
+        };
+        let title = field(&self.title, PROVIDER_TITLE_MAX_CHARS);
+        let detail = self.detail.map(|d| field(&d, PROVIDER_DETAIL_MAX_CHARS));
+        let options = self
+            .options
+            .into_iter()
+            .map(|o| ConfirmationOption {
+                id: o.id,
+                label: field(&o.label, PROVIDER_OPTION_LABEL_MAX_CHARS),
+                kind: o.kind,
+            })
+            .collect();
+        (
+            Self {
+                request_id: self.request_id,
+                title,
+                detail,
+                options,
+            },
+            hidden,
+        )
     }
 }
