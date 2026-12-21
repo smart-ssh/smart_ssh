@@ -95,16 +95,13 @@ mod tests_redacted_send;
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_request_meta;
 
-/// Sicherheitsgrenze gegen eine KI, die in jeder Folgerunde erneut eine
-/// Aktion vorschlägt, die wieder ausgeführt/abgelehnt/blockiert wird — ohne
-/// diese Grenze könnte `run_chat_turn` sonst unbegrenzt weiterlaufen (Spec
-/// 0021, Abschnitt 4: "Default-Limit 10"). Pro ursprünglicher
-/// Nutzer-Nachricht: da diese Konstante nur die lokale `for`-Schleife in
-/// [`run_chat_turn`] begrenzt und jeder Aufruf von `send_chat_message` (=
-/// jede neue Nutzer-Nachricht) `run_chat_turn` frisch aufruft, ist kein
-/// zusätzlicher, persistenter Zähler nötig — "Zähler wird bei neuer
-/// Nachricht zurückgesetzt" (Spec 0021, Abschnitt 4) ergibt sich bereits
-/// aus dieser Struktur von selbst.
+/// Safety cap against an AI that proposes another action in every follow-up
+/// round, which is then executed/rejected/blocked again; without it
+/// `run_chat_turn` could run forever (Spec 0021, section 4: "default limit
+/// 10"). The cap is per user message: it only bounds the local `for` loop in
+/// [`run_chat_turn`], and every `send_chat_message` (= every new user
+/// message) calls `run_chat_turn` afresh, so no persistent counter is needed
+/// and it is reset by construction.
 ///
 /// Every one of the four outcomes counts as a round, not only executed
 /// actions (see the module doc). A rejected or blocked round ends almost
@@ -176,13 +173,13 @@ pub async fn push_history(session: &Session, message: ChatMessage) {
 /// proposed`/`handle_user_decision`/`execute_*`.
 pub(crate) async fn push_history_scoped(session: &Session, message: ChatMessage, persist: bool) {
     {
-        // MCP exclusion from the rolling summary (Spec 0057 §2.1): `mcp_origin_flags` wird IM SELBEN `context`-Lock wie
-        // der `history.push` selbst gepflegt (atomar — kein anderer
-        // `push_history_scoped`-Aufruf kann sich zwischen beide Pushes
-        // schieben, s. `Session::mcp_origin_flags`-Doc-Kommentar).
-        // `!persist` ist exakt dieselbe Bedingung, die auch den
-        // `chat_messages`-Persistenz-Ausschluss steuert (Spec 0034 §10) —
-        // dieselbe Quelle der Wahrheit, kein zweiter Mechanismus.
+        // MCP exclusion from the rolling summary (Spec 0057 §2.1):
+        // `mcp_origin_flags` is maintained under the SAME `context` lock as
+        // the `history.push` itself (atomic: no other `push_history_scoped`
+        // call can slip between the two pushes, see the doc comment of
+        // `Session::mcp_origin_flags`). `!persist` is exactly the condition
+        // that also controls the exclusion from `chat_messages` persistence
+        // (Spec 0034 §10): one source of truth, no second mechanism.
         let mut ctx = session.ai.context.lock().await;
         ctx.history.push(message.clone());
         // Spec 0088, A4.1: vergiftungstolerant — ein Panic hier liesse
