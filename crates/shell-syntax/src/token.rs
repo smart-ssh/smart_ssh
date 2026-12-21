@@ -332,3 +332,59 @@ pub enum FlagKind {
     /// An invisible format character (zero-width, bidi control, BOM, …).
     InvisibleFormat,
 }
+
+/// Whether `parts` hold an expansion other than a bare `$name` or `${name}`
+/// (also inside double quotes). Next to `-eq`, … and `-v` the shell evaluates
+/// the expanded value as arithmetic, and a subscript in it can run a command
+/// that no static text shows. A `$'…'` string with a backslash escape counts
+/// too: `$'\x5b'` is a `[` that the text does not show.
+pub(crate) fn has_computed_expansion(parts: &[WordPart], input: &str) -> bool {
+    parts.iter().any(|part| match &part.kind {
+        PartKind::Parameter(parameter) => {
+            parameter.subscript.is_some()
+                || parameter.op.is_some()
+                || parameter.prefix != ParamPrefix::None
+        }
+        PartKind::DoubleQuoted(inner) | PartKind::LocaleQuoted(inner) => {
+            has_computed_expansion(inner, input)
+        }
+        PartKind::AnsiCQuoted => part
+            .span
+            .slice(input)
+            .is_none_or(|text| text.contains('\\')),
+        PartKind::Literal
+        | PartKind::SingleQuoted
+        | PartKind::Escape
+        | PartKind::LineContinuation
+        | PartKind::Tilde
+        | PartKind::Glob
+        | PartKind::BraceExpansion => false,
+        _ => true,
+    })
+}
+
+/// Whether `parts`, which the shell evaluates as arithmetic (a substring
+/// offset or length, a subscript), can hide a command from the tree: an
+/// expansion whose value is evaluated ([`has_computed_expansion`]), or quoted
+/// or escaped text with a `[`, `$` or backtick, which the shell evaluates as
+/// a nested subscript or substitution although the tree holds it as text.
+pub(crate) fn hides_arithmetic_code(parts: &[WordPart], input: &str) -> bool {
+    has_computed_expansion(parts, input) || quoted_text_hides_code(parts, input, false)
+}
+
+fn quoted_text_hides_code(parts: &[WordPart], input: &str, quoted: bool) -> bool {
+    parts.iter().any(|part| match &part.kind {
+        PartKind::DoubleQuoted(inner) | PartKind::LocaleQuoted(inner) => {
+            quoted_text_hides_code(inner, input, true)
+        }
+        PartKind::SingleQuoted | PartKind::AnsiCQuoted | PartKind::Escape => {
+            part.span.slice(input).is_none_or(has_code_byte)
+        }
+        PartKind::Literal => quoted && part.span.slice(input).is_none_or(has_code_byte),
+        _ => false,
+    })
+}
+
+fn has_code_byte(text: &str) -> bool {
+    text.bytes().any(|b| matches!(b, b'[' | b'$' | b'`'))
+}

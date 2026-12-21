@@ -8,7 +8,9 @@ use crate::ast::{
     SimpleCommand,
 };
 use crate::span::Span;
-use crate::token::{Operator, PartKind, RedirectOp, TokenKind, Word, WordPart};
+use crate::token::{
+    hides_arithmetic_code, Operator, PartKind, RedirectOp, TokenKind, Word, WordPart,
+};
 
 /// What a simple command has read so far.
 #[derive(Default)]
@@ -239,6 +241,11 @@ impl Parser<'_, '_> {
         }
         let index = match index {
             Some(span) => match clip_parts(&word.parts, span) {
+                // The shell evaluates the subscript of an indexed array as
+                // arithmetic.
+                Some(parts) if hides_arithmetic_code(&parts, self.input) => {
+                    return Err(Self::ambiguous(word.span));
+                }
                 Some(parts) => Some(parts),
                 None => return Ok(None),
             },

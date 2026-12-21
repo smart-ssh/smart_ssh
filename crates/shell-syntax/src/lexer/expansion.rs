@@ -5,7 +5,10 @@ use super::word::{part, push_literal};
 use super::{Lexer, Res};
 use crate::ast::Program;
 use crate::span::Span;
-use crate::token::{LexError, ParamOp, ParamOpKind, ParamPrefix, Parameter, PartKind, WordPart};
+use crate::token::{
+    hides_arithmetic_code, LexError, ParamOp, ParamOpKind, ParamPrefix, Parameter, PartKind,
+    WordPart,
+};
 
 /// Where a `$` stands; decides which forms start a quote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -433,6 +436,10 @@ impl Lexer<'_> {
         };
         let subscript = if self.bump_if(b'[') {
             let parts = self.parameter_argument(b']', arg_ctx)?;
+            // An indexed array evaluates the subscript as arithmetic.
+            if hides_arithmetic_code(&parts, self.input) {
+                return Err(LexError::AmbiguousConstruct);
+            }
             self.bump();
             Some(parts)
         } else {
@@ -446,6 +453,14 @@ impl Lexer<'_> {
         } else {
             return Err(LexError::InvalidParameter);
         };
+        // The offset and length of `${name:offset:length}` are arithmetic.
+        if op
+            .as_ref()
+            .is_some_and(|op| op.kind == ParamOpKind::Substring)
+            && hides_arithmetic_code(&arg, self.input)
+        {
+            return Err(LexError::AmbiguousConstruct);
+        }
         self.bump();
         Ok(part(
             PartKind::Parameter(Parameter {

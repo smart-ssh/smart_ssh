@@ -173,7 +173,7 @@ fn braced_parameter_operators() {
 
 #[test]
 fn parameter_prefix_subscript_and_special_names() {
-    let input = "${#a} ${!a} ${a[1]} ${#} ${!a*} ${a[$((1))]:-x}";
+    let input = "${#a} ${!a} ${a[1]} ${#} ${!a*} ${a[$i]:-x}";
     let w = words(input);
     let param = |i: usize| match &w[i].parts[0].kind {
         PartKind::Parameter(p) => p.clone(),
@@ -189,7 +189,7 @@ fn parameter_prefix_subscript_and_special_names() {
     );
     assert!(matches!(
         param(5).subscript.as_ref().map(|s| &s[0].kind),
-        Some(PartKind::Arithmetic(_))
+        Some(PartKind::Parameter(_))
     ));
 }
 

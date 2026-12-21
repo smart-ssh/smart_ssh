@@ -49,14 +49,14 @@ fn every_construct_returns_its_commands() {
         ("echo <(a) >(b)", &["echo <(a) >(b)", "a", "b"]),
         ("echo \"$(a)\"", &["echo \"$(a)\"", "a"]),
         ("echo ${x:-$(a)}", &["echo ${x:-$(a)}", "a"]),
-        ("echo ${x[$(a)]}", &["echo ${x[$(a)]}", "a"]),
+        ("echo ${x[$i]}", &["echo ${x[$i]}"]),
         ("echo $(( $(a) ))", &["echo $(( $(a) ))", "a"]),
         (
             "echo $(echo $(a))",
             &["echo $(echo $(a))", "echo $(a)", "a"],
         ),
         ("a=$(b)", &["a=$(b)", "b"]),
-        ("a[$(b)]=1", &["a[$(b)]=1", "b"]),
+        ("a[$i]=1", &["a[$i]=1"]),
         ("a=($(b))", &["a=($(b))", "b"]),
         ("a >$(b)", &["a >$(b)", "b"]),
         ("a <<< $(b)", &["a <<< $(b)", "b"]),
@@ -400,12 +400,16 @@ fn assignment_subscripts_are_scanned_like_the_shell() {
     for input in [
         "a[\"]\"]=1 b",
         "a[']']=1 b",
-        "a[${x:-]}]=1 b",
-        "a[$(echo ])]=1 b",
+        "a[${x}]=1 b",
+        "a[\"$x]\"]=1 b",
         "a[b[1]]=1 b",
     ] {
         assert_eq!(words(input), (1, vec!["b".to_string()]), "{input:?}");
     }
+    // An expansion with a `]` does not end it either; its value is evaluated
+    // as arithmetic, so the word is refused.
+    assert_ambiguous("a[${x:-]}]=1 b", &["b"]);
+    assert_ambiguous("a[$(echo ])]=1 b", &["b"]);
     // A backslash in the subscript: where it ends depends on the shell.
     assert_ambiguous("a[\\]]=1 b", &["b"]);
     // No closing bracket: no assignment.
@@ -566,4 +570,41 @@ fn escaped_backticks_in_a_here_document_body_are_not_read() {
     assert!(has_opaque("cat <<E\n`a \\$(b)`\nE\n"));
     // Without a backslash the backticks are read.
     assert!(!has_opaque("cat <<E\n`a $(b)`\nE\n"));
+}
+
+#[test]
+fn arithmetic_operands_that_hide_a_command_are_ambiguous() {
+    // A `$'…'` escape can spell the `[` of a subscript.
+    assert_ambiguous("[[ 1 -eq $'\\x5b' ]]", &[]);
+    assert_ambiguous("[[ -v $'a\\x5b1]' ]]", &[]);
+    assert!(!has_opaque("[[ 1 -eq $'1' ]]"));
+    // The offset and the length of a substring, a subscript of `${…}` and of
+    // an assignment are evaluated as arithmetic: quoted or computed values
+    // can hold a nested subscript with a substitution.
+    for input in [
+        "echo ${v:'a[$(b)]'}",
+        "echo ${v:1:'a[$(b)]'}",
+        "echo ${v:$'\\x5b'}",
+        "echo ${v:$(b)}",
+        "echo ${v:${x[1]}}",
+        "echo ${v:\"a[1]\"}",
+        "echo ${a['x[$(b)]']}",
+        "echo ${a[$(b)]}",
+        "echo ${a[\\$(b)]}",
+        "a['x[$(b)]']=1",
+        "a[$(b)]=1",
+        "a[${x:-1}]=1 c",
+        "a[\\[]=1 c",
+    ] {
+        assert!(has_opaque(input), "{input:?}");
+    }
+    // A bare name, a number and plain quoted text are read.
+    for input in [
+        "echo ${v:1:2} ${v: -1} ${v:$x:${y}}",
+        "echo ${a[@]} ${a[1]} ${a[$i]} ${a[\"$k\"]} ${a['k']}",
+        "a[1]=1 a[$i]=2 a['k']=3 a[\"$k\"]=4",
+        "echo ${v:-'a[$(b)]'} ${v/'a[$(b)]'/x}",
+    ] {
+        assert!(!has_opaque(input), "{input:?}");
+    }
 }
