@@ -265,7 +265,7 @@ async fn test_elevated_delete_and_chown_run_as_one_command_on_the_server() {
         commands[0]
     );
     assert!(
-        commands[1].contains("chown -R -P -h -- 0:5"),
+        commands[1].contains(r#"chown -R -P -h -- "$o""#) && commands[1].contains("+0:+5"),
         "{}",
         commands[1]
     );
