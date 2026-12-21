@@ -922,6 +922,7 @@ async fn test_compacting_chat_turn_replaces_the_note_snapshot_with_the_announced
         base: "Basis".to_string(),
         note_sections: vec![(label.clone(), "ALT-NOTIZ".to_string())],
         language: crate::system_prompt::PromptLanguage::De,
+        file_backups_section: String::new(),
     };
     session.ai.context.lock().await.system_context = parts.assemble();
     session.set_system_context_parts_for_tests(AsyncMutex::new(parts));

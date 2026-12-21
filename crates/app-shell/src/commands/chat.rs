@@ -235,6 +235,23 @@ async fn push_accepted_message(
     }
 }
 
+/// Issue #2047 (Spec 0064, Part 8): announces changed notes as a history
+/// entry and swaps the freshly built note sections for the session's snapshot.
+async fn freeze_note_snapshot(
+    session: &Session,
+    mut parts: app_logic::compaction::SystemContextParts,
+) -> app_logic::compaction::SystemContextParts {
+    app_logic::orchestration::announce_note_changes(session, &parts.note_sections).await;
+    parts.note_sections = session
+        .ai
+        .system_context_parts
+        .lock()
+        .await
+        .note_sections
+        .clone();
+    parts
+}
+
 /// Shared turn entry. `text == None` means "resend the last user turn".
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
@@ -423,19 +440,8 @@ async fn send_turn_impl<R: tauri::Runtime>(
         // the snapshot of the session start (or of the last compaction), so
         // the cached history behind them stays valid. A note that changed
         // since is announced as one history entry before this message.
-        let mut updated_system_context_parts = updated_system_context_parts;
-        app_logic::orchestration::announce_note_changes(
-            session,
-            &updated_system_context_parts.note_sections,
-        )
-        .await;
-        updated_system_context_parts.note_sections = session
-            .ai
-            .system_context_parts
-            .lock()
-            .await
-            .note_sections
-            .clone();
+        let updated_system_context_parts =
+            freeze_note_snapshot(session, updated_system_context_parts).await;
         let updated_system_context = updated_system_context_parts.assemble();
         {
             let mut ctx = session.ai.context.lock().await;
