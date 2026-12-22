@@ -341,6 +341,39 @@ mod tests {
         reset_local_store(&handle);
     }
 
+    #[test]
+    fn test_try_load_notes_is_none_when_file_has_entries_but_cached_store_is_empty() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        reset_local_store(&handle);
+        save_notes(&handle, "Real note.").unwrap();
+        // The store was cached empty while the file was unreadable; the file
+        // is valid again and holds the note.
+        let store = handle.store(settings_store::settings_store_file()).unwrap();
+        store.clear();
+        let loaded = try_load_notes(&handle);
+        store.reload().unwrap();
+
+        assert_eq!(loaded, None);
+        assert_eq!(try_load_notes(&handle).as_deref(), Some("Real note."));
+        reset_local_store(&handle);
+    }
+
+    #[test]
+    fn test_try_load_notes_missing_key_is_empty_and_non_string_is_none() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        reset_local_store(&handle);
+        assert_eq!(try_load_notes(&handle).as_deref(), Some(""));
+
+        let store = handle.store(settings_store::settings_store_file()).unwrap();
+        store.set(NOTES_KEY, serde_json::json!(5));
+        assert_eq!(try_load_notes(&handle), None);
+        reset_local_store(&handle);
+    }
+
     struct SingleRulePolicyStore(Rule);
 
     #[async_trait]
