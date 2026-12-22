@@ -193,9 +193,15 @@ pub(super) fn prefix_option_expands(raw: &str) -> bool {
 /// For such text this splits naively at `;`, `&`, `|` and newlines (quotes
 /// are NOT honoured, on purpose: more fragments can only raise a risk
 /// rating, never lower it). Returns an empty list for text the parser
-/// can split itself.
+/// can split itself, except text with a comment that hides code the lexer
+/// cannot read.
 pub(crate) fn ambiguous_text_fragments(command: &str) -> Vec<String> {
-    if !matches!(split_command(command), ParseResult::Ambiguous { .. }) {
+    // A comment whose text does not lex as code has no second view in
+    // `split_command`, so its fragments are rated naively as well: the
+    // risk of `a;#;rm ` must not drop when more text follows the comment.
+    if !matches!(split_command(command), ParseResult::Ambiguous { .. })
+        && !shell_lexer::comment_hides_unlexable_code(command)
+    {
         return Vec::new();
     }
     super::naive_split::naive_text_fragments(command, usize::MAX, usize::MAX)
