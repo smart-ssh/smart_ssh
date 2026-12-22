@@ -157,7 +157,8 @@ fn bundle_argument_window(words: &[ShellWord], letters: usize) -> Vec<&str> {
 /// `-C` shows as `-c`. Covers `-C dir`, a glued `-Cdir`, the letter anywhere
 /// in an option cluster (`-czCf dir …`, `-cC`), `--directory dir` and
 /// `--directory=dir`, and GNU's unambiguous long-option prefixes
-/// (`--dir`, `--direct…`). The first argument of `tar` without a dash
+/// (`--dir`, `--direct…`). The value (and the bundle behind `tar`/`gtar`) is read
+/// both with and without the redirection words next to it. The first argument of `tar`/`gtar` without a dash
 /// is an old-style bundle (`tar czCf dir x.tgz`): as many following words as
 /// the bundle has letters may be its arguments, until a word that is not a
 /// plain literal: from there on every following word is read too. Every `c` of a
@@ -186,7 +187,7 @@ fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
             }
         }
     } else if let Some(cluster) = text.strip_prefix('-').or_else(|| {
-        // Only `tar` reads its first argument as option letters.
+        // Only `tar`/`gtar` read their first argument as option letters.
         // Read both ways: right behind the archiver, or behind redirection
         // words that stand between it and the bundle.
         let is_archiver =

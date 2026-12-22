@@ -559,6 +559,7 @@ fn redirections_next_to_the_directory_do_not_hide_a_credential_directory() {
         "tar c -C </dev/null ~/.config gcloud",
         "tar c -C 2>/dev/null >/dev/null ~/.config gcloud",
         "gtar c --directory 2>/dev/null /etc/ssl private",
+        "gtar cCf x.tgz ~/.config gcloud",
         // between `cd` and its operand
         "cd >/dev/null /etc/ssl && tar c private",
         "cd 2>/dev/null /etc/ssl && tar c private",

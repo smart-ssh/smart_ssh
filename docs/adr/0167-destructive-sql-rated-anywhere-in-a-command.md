@@ -115,7 +115,7 @@ and asks rather than emulating the shell:
 - Any word with a bracket expression (class, negation, range) asks when it is
   relative to a `cd`/`-C` base; an absolute word with a bracket segment matches
   every secret directory name of that depth.
-- Only `tar` takes a bundle without a dash; it reads as many following words
+- Only `tar` and `gtar` take a bundle without a dash; it reads as many following words
   as a possible argument as the bundle has letters (`tar czf x.tgz f1 … f10`
   stays unrated; `scp`, `rsync`, `zip` have no such bundle). The window is
   counted only while every word is a plain literal (letters and digits, Unicode ones included, and
@@ -126,7 +126,7 @@ and asks rather than emulating the shell:
   characters and the like are not emulated one by one. This costs a few extra
   credential notices for `tar` with globs or redirections; plain `tar` with
   many literal file names stays free of them. A dashed cluster
-  reads only the next word; GNU `tar` rejects a dashed cluster with several
+  reads only the next word (and the first word behind redirection words); GNU `tar` rejects a dashed cluster with several
   argument letters before `C`, so there is nothing further to follow.
 - The check follows at most 512 candidate base directories (repeated relative
   `-C`) and has one work budget for the whole command (path normalisation is
