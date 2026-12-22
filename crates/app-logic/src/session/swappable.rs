@@ -42,40 +42,30 @@ pub struct SwappableRedactor {
     inner: std::sync::RwLock<Arc<dyn OutputRedactor>>,
     /// Issue #464: literal secret values inserted by an outgoing transform.
     /// They survive a reconnect (the swap only replaces `inner`) and are
-    /// masked before the pattern-based redactor runs. Stored without Unicode
-    /// format characters where the match skips them in the text as well
-    /// (issue #1956, see [`Literal`]).
+    /// masked before the pattern-based redactor runs (issue #1956: matches
+    /// across format characters in the text follow it, see [`Literal`]).
     literal_secrets: std::sync::RwLock<Vec<Literal>>,
 }
 
-/// How a session secret is matched.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    /// Byte-exact, as given. A secret with fewer than [`MIN_VISIBLE_BYTES`]
-    /// visible bytes, one that is mostly invisible (under half of it visible)
-    /// or one that starts or ends with a format character: matching it
-    /// without its format characters would mask those few visible characters
-    /// wherever they appear and remove the anchors the pattern rules need.
-    ByteExact,
-    /// Nothing but format characters, matched as given.
-    FormatOnly,
-    /// `bytes` is the secret without its format characters (issue #1956);
-    /// format characters in the text between its bytes are part of the
-    /// match, none in front of the first or behind the last byte (the secret
-    /// does not start or end with one). `plain_ok` is set when the secret
-    /// has none itself: the text then matches as given as well. Otherwise
-    /// the match needs at least one format character in the text, so the
-    /// plain visible text alone is not masked.
-    SkipsFormat { plain_ok: bool },
-}
-
 /// A session secret as the masking sees it.
+///
+/// The byte-exact match of `raw` is what masking did before issue #1956; the
+/// pattern rules run on the text with only those matches masked. A secret
+/// that has format characters between visible bytes (or none) is also
+/// matched across format characters in the text, on top of the pattern
+/// result (see `SwappableRedactor::mask_across_format_chars`).
 #[derive(Clone, PartialEq, Eq)]
 struct Literal {
-    /// Without its Unicode format characters for `Kind::SkipsFormat`, else
-    /// as given.
-    bytes: Vec<u8>,
-    kind: Kind,
+    /// As given.
+    raw: Vec<u8>,
+    /// The secret without its Unicode format characters, when it is matched
+    /// across format characters in the text: at least [`MIN_VISIBLE_BYTES`]
+    /// visible bytes, at least half of it visible, and no format character
+    /// at its start or end. Otherwise matching without them would mask a few
+    /// visible characters wherever they appear and remove the anchors the
+    /// pattern rules need. Nothing but format characters has no visible part
+    /// and stays byte-exact.
+    visible: Option<Vec<u8>>,
 }
 
 /// Fewest visible bytes a secret with format characters must keep to be
@@ -85,40 +75,34 @@ const MIN_VISIBLE_BYTES: usize = 4;
 impl Literal {
     fn new(value: &[u8]) -> Self {
         let stripped = without_format_chars(value);
-        let kind = if stripped.is_empty() {
-            Kind::FormatOnly
-        } else if stripped.len() == value.len() {
-            Kind::SkipsFormat { plain_ok: true }
-        } else if stripped.len() >= MIN_VISIBLE_BYTES
-            && stripped.len() * 2 >= value.len()
-            && !edge_is_format_char(value)
-        {
-            Kind::SkipsFormat { plain_ok: false }
-        } else {
-            Kind::ByteExact
-        };
-        let bytes = match kind {
-            Kind::SkipsFormat { .. } => stripped,
-            Kind::ByteExact | Kind::FormatOnly => value.to_vec(),
-        };
-        Self { bytes, kind }
+        let skips = stripped.len() == value.len()
+            || (stripped.len() >= MIN_VISIBLE_BYTES
+                && stripped.len() * 2 >= value.len()
+                && !edge_is_format_char(value));
+        Self {
+            raw: value.to_vec(),
+            visible: (skips && !stripped.is_empty()).then_some(stripped),
+        }
     }
 
-    /// Length of the prefix of `text` that spells this secret, if there is
-    /// one (see [`Kind`]).
-    fn match_len(&self, text: &[u8]) -> Option<usize> {
-        let Kind::SkipsFormat { plain_ok } = self.kind else {
-            return text.starts_with(&self.bytes).then_some(self.bytes.len());
-        };
-        // The text needs at least every visible byte. This skips the start
-        // positions near the end, where the literal cannot fit anymore (a
-        // long literal of repeated bytes would otherwise be compared at each).
-        if text.len() < self.bytes.len() {
+    /// Length of the prefix of `text` that spells this secret byte for byte.
+    fn exact_len(&self, text: &[u8]) -> Option<usize> {
+        text.starts_with(&self.raw).then_some(self.raw.len())
+    }
+
+    /// Length of the prefix of `text` that spells the visible part of this
+    /// secret with at least one format character in between, none in front of
+    /// the first or behind the last byte.
+    fn skipping_len(&self, text: &[u8]) -> Option<usize> {
+        let visible = self.visible.as_deref()?;
+        // The text needs at least every visible byte (a literal of repeated
+        // bytes would otherwise be compared at each start near the end).
+        if text.len() < visible.len() {
             return None;
         }
         let mut at = 0;
         let mut skipped = false;
-        for (n, byte) in self.bytes.iter().enumerate() {
+        for (n, byte) in visible.iter().enumerate() {
             if n > 0 {
                 loop {
                     let skip = ssh_manager_core::ai::format_char_len(text.get(at..)?);
@@ -134,8 +118,56 @@ impl Literal {
             }
             at += 1;
         }
-        (plain_ok || skipped).then_some(at)
+        skipped.then_some(at)
     }
+}
+
+/// Merges the matches `find` reports at each start position (the longest
+/// length there, and whether one of them is byte-exact) into runs: matches
+/// that overlap are one run, so a secret that cuts another apart leaves no
+/// visible rest of it. Each run is replaced with the redaction placeholder;
+/// with `exact_runs_only`, a run without a byte-exact match is left as it is.
+fn mask_runs(
+    bytes: &[u8],
+    exact_runs_only: bool,
+    find: impl Fn(&[u8]) -> Option<(usize, bool)>,
+) -> Vec<u8> {
+    let placeholder = ssh_manager_core::ai::REDACTED_PLACEHOLDER.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    // Copied up to here.
+    let mut copied = 0;
+    // The run being merged: start, end, has a byte-exact match.
+    let mut run: Option<(usize, usize, bool)> = None;
+    let mut flush = |run: Option<(usize, usize, bool)>, out: &mut Vec<u8>| {
+        if let Some((start, end, _)) = run.filter(|&(_, _, exact)| exact || !exact_runs_only) {
+            out.extend_from_slice(&bytes[copied..start]);
+            out.extend_from_slice(placeholder);
+            copied = end;
+        }
+    };
+    for start in 0..bytes.len() {
+        let Some((len, exact)) = find(&bytes[start..]) else {
+            continue;
+        };
+        let end = start + len;
+        match &mut run {
+            Some((_, run_end, run_exact)) if start < *run_end => {
+                *run_end = (*run_end).max(end);
+                *run_exact |= exact;
+            }
+            _ => flush(run.replace((start, end, exact)), &mut out),
+        }
+    }
+    flush(run, &mut out);
+    out.extend_from_slice(&bytes[copied..]);
+    out
+}
+
+/// True if `bytes` contains a Unicode format character.
+fn has_format_char(bytes: &[u8]) -> bool {
+    // Every format character is multi-byte, so ASCII is skipped quickly.
+    (0..bytes.len())
+        .any(|i| bytes[i] >= 0x80 && ssh_manager_core::ai::format_char_len(&bytes[i..]) > 0)
 }
 
 /// True if `value` starts or ends with a format character: the match takes
@@ -202,7 +234,7 @@ impl SwappableRedactor {
         let mut fresh: Vec<Literal> = Vec::new();
         for secret in secrets {
             let value = Literal::new(secret.expose_secret().as_bytes());
-            if !value.bytes.is_empty() && !fresh.contains(&value) {
+            if !value.raw.is_empty() && !fresh.contains(&value) {
                 fresh.push(value);
             }
         }
@@ -221,48 +253,43 @@ impl SwappableRedactor {
         let mut known = write_tolerating_poison(&self.literal_secrets);
         for secret in secrets {
             let value = Literal::new(secret.expose_secret().as_bytes());
-            if !value.bytes.is_empty() && !known.contains(&value) {
+            if !value.raw.is_empty() && !known.contains(&value) {
                 known.push(value);
             }
         }
     }
 
-    /// Replaces every literal secret in `bytes` with the redaction placeholder.
-    /// The matches of all secrets are collected on the original bytes and
-    /// overlapping ones merged, so a secret that cuts another apart cannot
-    /// leave a visible rest of it: one placeholder per merged run.
+    /// What the pattern rules get to see: every literal secret that appears
+    /// byte for byte, as before issue #1956, is replaced with the redaction
+    /// placeholder. A match across format characters that overlaps one of
+    /// them joins its run, so no visible rest of either is left; one that
+    /// overlaps none stays for [`Self::mask_across_format_chars`], since
+    /// masking it here could cover the anchor of a pattern rule.
     fn mask_literals(&self, bytes: &[u8]) -> Vec<u8> {
         let known = read_tolerating_poison(&self.literal_secrets);
-        let placeholder = ssh_manager_core::ai::REDACTED_PLACEHOLDER.as_bytes();
-        let mut out = Vec::with_capacity(bytes.len());
-        // Copied up to here / the run being merged (start, end).
-        let mut copied = 0;
-        let mut run: Option<(usize, usize)> = None;
-        for start in 0..bytes.len() {
-            let longest = known
-                .iter()
-                .filter_map(|secret| secret.match_len(&bytes[start..]))
-                .max();
-            let Some(len) = longest else { continue };
-            let end = start + len;
-            match &mut run {
-                Some((_, run_end)) if start < *run_end => *run_end = (*run_end).max(end),
-                _ => {
-                    if let Some((run_start, run_end)) = run.replace((start, end)) {
-                        out.extend_from_slice(&bytes[copied..run_start]);
-                        out.extend_from_slice(placeholder);
-                        copied = run_end;
-                    }
-                }
-            }
+        let skipping = has_format_char(bytes);
+        mask_runs(bytes, true, |text| {
+            let exact = known.iter().filter_map(|s| s.exact_len(text)).max();
+            let skips = skipping
+                .then(|| known.iter().filter_map(|s| s.skipping_len(text)).max())
+                .flatten();
+            let len = exact.max(skips)?;
+            Some((len, exact.is_some()))
+        })
+    }
+
+    /// Replaces the secrets that appear in `bytes` with format characters
+    /// between their visible bytes. Runs on the result of the pattern rules.
+    /// Text without a format character costs one scan.
+    fn mask_across_format_chars(&self, bytes: &[u8]) -> Vec<u8> {
+        if !has_format_char(bytes) {
+            return bytes.to_vec();
         }
-        if let Some((run_start, run_end)) = run {
-            out.extend_from_slice(&bytes[copied..run_start]);
-            out.extend_from_slice(placeholder);
-            copied = run_end;
-        }
-        out.extend_from_slice(&bytes[copied..]);
-        out
+        let known = read_tolerating_poison(&self.literal_secrets);
+        mask_runs(bytes, false, |text| {
+            let len = known.iter().filter_map(|s| s.skipping_len(text)).max()?;
+            Some((len, false))
+        })
     }
 }
 
@@ -277,12 +304,18 @@ impl OutputRedactor for SwappableRedactor {
             exit_code: output.exit_code,
             truncated: output.truncated,
         };
-        self.current().redact(&masked)
+        let redacted = self.current().redact(&masked);
+        ssh_manager_core::ssh::CommandOutput {
+            stdout: self.mask_across_format_chars(&redacted.stdout),
+            stderr: self.mask_across_format_chars(&redacted.stderr),
+            ..redacted
+        }
     }
 
     fn redact_text(&self, text: &str) -> String {
         let masked = String::from_utf8_lossy(&self.mask_literals(text.as_bytes())).into_owned();
-        self.current().redact_text(&masked)
+        let redacted = self.current().redact_text(&masked);
+        String::from_utf8_lossy(&self.mask_across_format_chars(redacted.as_bytes())).into_owned()
     }
 }
 
@@ -297,6 +330,21 @@ mod format_char_tests {
     use super::*;
     use secrecy::SecretString;
     use ssh_manager_core::ai::DefaultOutputRedactor;
+
+    /// Redacts nothing: what is masked came from the session secrets.
+    struct PassThrough;
+
+    impl OutputRedactor for PassThrough {
+        fn redact(
+            &self,
+            output: &ssh_manager_core::ssh::CommandOutput,
+        ) -> ssh_manager_core::ssh::CommandOutput {
+            output.clone()
+        }
+        fn redact_text(&self, text: &str) -> String {
+            text.to_string()
+        }
+    }
 
     fn swappable(secret: &str) -> SwappableRedactor {
         let r = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()));
@@ -384,14 +432,11 @@ mod format_char_tests {
         ];
         for (exact, exact_text, skips, skips_text) in cases {
             assert!(
-                Literal::new(exact.as_bytes()).kind == Kind::ByteExact,
+                Literal::new(exact.as_bytes()).visible.is_none(),
                 "{exact:?}"
             );
             assert!(
-                matches!(
-                    Literal::new(skips.as_bytes()).kind,
-                    Kind::SkipsFormat { .. }
-                ),
+                Literal::new(skips.as_bytes()).visible.is_some(),
                 "{skips:?}"
             );
             let plain = |t: &str| DefaultOutputRedactor::new().redact_text(t);
@@ -441,7 +486,9 @@ mod format_char_tests {
         ];
         for (exact, skips, text) in cases {
             for flip in [false, true] {
-                let r = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()));
+                // A pass-through inner redactor: only the session secrets
+                // mask, nothing hides a visible rest.
+                let r = SwappableRedactor::new(Box::new(PassThrough));
                 let mut set = vec![
                     SecretString::from(exact.clone()),
                     SecretString::from(skips.clone()),
@@ -453,6 +500,36 @@ mod format_char_tests {
                 assert_eq!(r.redact_text(&text), "k [REDACTED] k", "{exact:?} {flip}");
             }
         }
+    }
+
+    /// A secret matched across a format character must not take away the
+    /// anchor a pattern rule needs: the pattern rules see what they saw with
+    /// byte-exact matches only, the format-skipping matches come on top.
+    #[test]
+    fn test_skipping_match_does_not_cover_a_pattern_anchor() {
+        let r = swappable("password\u{200B}:");
+        let text = "x password\u{AD}: hunter2value y";
+        let plain = DefaultOutputRedactor::new().redact_text(text);
+        assert!(!plain.contains("hunter2value"), "{plain:?}");
+        let shown = r.redact_text(text);
+        assert!(!shown.contains("hunter2value"), "{shown:?}");
+        // A skipping match elsewhere is masked on top of the pattern result.
+        let both = r.redact_text("pw=zzz password\u{200B}\u{AD}: end");
+        assert!(!both.contains("password"), "{both:?}");
+    }
+
+    /// Text without a format character is scanned once and only compared
+    /// byte for byte: a format-skipping secret never starts a comparison.
+    #[test]
+    fn test_text_without_format_characters_is_only_scanned() {
+        assert!(!has_format_char("plain ascii and ünïcode".as_bytes()));
+        assert!(has_format_char("a\u{200B}b".as_bytes()));
+        let r = swappable("zq-session-secret-42");
+        // A long text repeating the secret's prefix: the result is the
+        // pattern result, and the skipping view never runs.
+        let text = "zq-session-secret-4 ".repeat(2000);
+        assert_eq!(r.mask_across_format_chars(text.as_bytes()), text.as_bytes());
+        assert_eq!(r.mask_literals(text.as_bytes()), text.as_bytes());
     }
 
     #[test]
@@ -530,6 +607,39 @@ mod format_char_tests {
 
     proptest::proptest! {
         #![proptest_config(proptest::prelude::ProptestConfig::with_cases(40))]
+
+        /// Secrets that cross or nest are masked as one run, with nothing of
+        /// either left visible, whichever was added first and whatever the
+        /// secrets are made of. The inner redactor passes everything through,
+        /// so only the run merging can hide a rest.
+        #[test]
+        fn overlapping_session_secrets_are_masked_as_one_run(
+            pieces in proptest::collection::vec(
+                proptest::sample::select(vec!["a", "b", "zq", "secret", "\u{200B}", "\u{AD}", "\u{FEFF}"]), 2..9),
+            cut in (0usize..8, 1usize..9),
+            nested in proptest::bool::ANY,
+            flip in proptest::bool::ANY,
+        ) {
+            use secrecy::SecretString;
+            let n = pieces.len();
+            let (i, j) = (cut.0 % (n - 1), 1 + cut.0 % (n - 1));
+            let (i, j) = if nested { (i.min(n - 1), (i + 1 + cut.1 % (n - i)).min(n)) } else { (i, j.max(i + 1)) };
+            let whole = pieces.concat();
+            let (first, second) = if nested {
+                (whole.clone(), pieces[i..j].concat())
+            } else {
+                (pieces[..j].concat(), pieces[i..].concat())
+            };
+            let mut set = vec![SecretString::from(first.clone()), SecretString::from(second.clone())];
+            if flip { set.reverse(); }
+            let r = SwappableRedactor::new(Box::new(PassThrough));
+            r.add_secret_values(&set);
+            proptest::prop_assert_eq!(
+                r.redact_text(&format!("pre {whole} post")),
+                "pre [REDACTED] post",
+                "{:?} {:?}", first, second
+            );
+        }
 
         /// What the byte-exact list of before masked stays masked, whatever the
         /// secrets are made of (format characters only, mostly, or not at all)

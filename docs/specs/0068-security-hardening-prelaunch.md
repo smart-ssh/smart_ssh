@@ -81,6 +81,11 @@ Regeln dafür:
   ihm genau entspricht; der sichtbare Text allein wird nicht maskiert.
   Überlappen sich die Fundstellen mehrerer Sitzungs-Geheimnisse, wird die
   ganze Spanne maskiert; von keinem bleibt ein sichtbarer Rest.
+  Die Muster-Regeln sehen den Text so, wie sie ihn ohne das Formatzeichen-
+  Überspringen sähen (nur byte-genau gefundene Sitzungs-Geheimnisse
+  maskiert); ein Fund über Formatzeichen hinweg kommt hinzu und nimmt ihnen
+  keinen Anker (etwa ein Schlüsselwort) weg, es sei denn, er überlappt ein
+  byte-genau gefundenes Geheimnis.
 - **Nie weniger maskiert als ohne Escape-Behandlung.** Enthält die Ausgabe
   eine Escape-Einleitung oder ein Formatzeichen, gilt die Vereinigung der
   Sichten: die Muster auf dem Rohtext (wie ohne Escape-Behandlung), auf dem
