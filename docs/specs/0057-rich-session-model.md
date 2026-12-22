@@ -427,6 +427,9 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
   Subsystem, auch beim Wiederverbinden, ohne Rückfall über Exec, und meldet die
   Shell als nicht verfügbar. Lehnt der Server das Subsystem ab, schlägt das
   Verbinden mit `FILE_TRANSFER_ONLY_SFTP_FAILED` fehl; die Meldung nennt die
-  Einstellung.
+  Einstellung. Wird der Schalter eingeschaltet, während Sitzungen offen sind,
+  wechseln diese sofort in diesen Zustand (Spec 0053); ausgeschaltet ändert er
+  eine offene Sitzung nicht.
 - Die Fähigkeiten stehen in der Sitzungsübersicht und ändern sich per Ereignis.
-  Eine Wiederverbindung behält sie; SFTP wird auf demselben Weg neu geöffnet.
+  Eine Wiederverbindung behält sie (außer der Schalter „Nur Dateiübertragung“
+  steht inzwischen im Profil an, dann gilt er); SFTP wird auf demselben Weg neu geöffnet.

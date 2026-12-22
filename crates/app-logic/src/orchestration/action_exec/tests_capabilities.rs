@@ -576,7 +576,10 @@ async fn test_unavailable_second_opinion_announces_the_pending_confirmation_once
 async fn test_applying_file_transfer_only_stops_ai_commands_and_terminal() {
     let session =
         test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+    let (tx, _rx) = tokio::sync::mpsc::channel(1);
+    *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.terminal) = Some(tx);
     session.apply_file_transfer_only();
+    assert!(ssh_manager_core::sync::lock_tolerating_poison(&session.conn.terminal).is_none());
     let caps = session.capabilities();
     assert!(!caps.exec && caps.file_transfer_only);
     assert_eq!(caps.shell, ShellCapability::Unavailable);
@@ -639,19 +642,25 @@ async fn test_reconnect_with_file_transfer_only_sends_no_exec_request() {
     assert!(!caps.exec && caps.file_transfer_only, "{caps:?}");
 
     // Setting turned off again: the open session keeps its restriction.
+    let second = MockSshTransport::default();
+    let second_executed = second.executed_handle();
     *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.status) =
         crate::status::ConnectionStatus::Disconnected;
     session
         .begin_reconnect()
         .expect("disconnected session")
         .succeed(
-            Box::new(MockSshTransport::default()),
+            Box::new(second),
             Box::new(ssh_manager_core::ai::DefaultOutputRedactor::new()),
             false,
             None,
             false,
         )
         .await;
+    assert!(
+        second_executed.lock().unwrap().is_empty(),
+        "no exec request"
+    );
     let after = session.capabilities();
     assert!(!after.exec && after.file_transfer_only, "{after:?}");
     assert_eq!(after.shell, ShellCapability::Unavailable);

@@ -862,7 +862,8 @@ impl Session {
     /// summary and system context parts stay untouched. The normal SFTP
     /// channel is emptied (it belonged to the old transport) and reopened
     /// from the new one at once, with the exec fallback of the connect
-    /// (issue #1666). Elevated state lives outside the session
+    /// (issue #1666). With `file_transfer_only` (or a session that already is)
+    /// no exec request reaches the new connection (issue #2337). Elevated state lives outside the session
     /// and is dropped by the caller.
     async fn replace_connection(
         &self,
@@ -876,9 +877,11 @@ impl Session {
         // Issue #2337: the profile now says "File transfer only": no exec
         // request (no shell probe, no exec fallback for SFTP) reaches the new
         // connection; the capabilities say so before the SFTP reopen reads them.
+        // A session that is already file transfer only stays so: also on a
+        // reconnect whose profile turned the setting off again (issue #2292).
         if file_transfer_only {
             self.apply_file_transfer_only();
-        } else {
+        } else if !self.capabilities().file_transfer_only {
             self.safety.reprobe_command_shell(transport.as_mut()).await;
         }
         self.transport.replace(transport).await;

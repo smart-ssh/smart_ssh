@@ -1181,8 +1181,13 @@ async fn test_apply_file_transfer_only_revokes_channel_and_turns_exec_off() {
     assert!(f.is_active().await);
     assert!(f.session.capabilities().exec);
 
-    let revoked =
-        apply_file_transfer_only_for_server(&f.sessions, &f.registry, f.session.server_id);
+    // Saving with neither setting restricting leaves everything alone.
+    assert!(
+        apply_saved_profile(&f.sessions, &f.registry, f.session.server_id, true, false).is_empty()
+    );
+    assert!(f.is_active().await && f.session.capabilities().exec);
+
+    let revoked = apply_saved_profile(&f.sessions, &f.registry, f.session.server_id, true, true);
     assert_eq!(revoked, vec![f.session_id]);
     assert!(!f.is_active().await);
     let caps = f.session.capabilities();

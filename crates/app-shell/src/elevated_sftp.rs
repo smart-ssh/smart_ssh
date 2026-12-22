@@ -585,6 +585,26 @@ pub(crate) fn apply_file_transfer_only_for_server(
     revoked
 }
 
+/// Issue #1194 / #2337: what saving a profile does to the open sessions of
+/// its server. Turning "Allow elevated rights" off revokes their elevated
+/// channels; turning "File transfer only" on does that and also stops command
+/// execution and the terminal. Returns the sessions whose channel was revoked.
+pub(crate) fn apply_saved_profile(
+    sessions: &SessionManager,
+    registry: &ElevatedSftpRegistry,
+    server_id: ssh_manager_core::shared::ServerId,
+    elevation_allowed: bool,
+    file_transfer_only: bool,
+) -> Vec<SessionId> {
+    if file_transfer_only {
+        apply_file_transfer_only_for_server(sessions, registry, server_id)
+    } else if !elevation_allowed {
+        revoke_for_server(sessions, registry, server_id)
+    } else {
+        Vec::new()
+    }
+}
+
 /// Spec 0067, A3: what the user consented to when asked about an unsafe
 /// `sftp-server`: this path, started with this sudo auth mode (`"nopasswd"` |
 /// `"password"`). Anything else the probes report asks again.
