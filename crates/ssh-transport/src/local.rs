@@ -33,10 +33,14 @@ fn io_err(context: &str, err: std::io::Error) -> SshError {
     SshError::ChannelError(format!("{context}: {err}"))
 }
 
-/// `sh -c <command>` (Unix) / `cmd /C <command>` (Windows) — dieselbe
+/// `sh -c <command>` (Unix) / `cmd /S /C "<command>"` (Windows) — dieselbe
 /// Semantik wie ein SSH-`exec`-Channel, der ebenfalls das Kommando
 /// unverändert an die Login-Shell des Zielsystems übergibt (Spec 0032,
-/// Abschnitt 2).
+/// Abschnitt 2). Unter Windows geht die Kommandozeile per `raw_arg` an
+/// `cmd.exe`: `Command::arg` würde ein `"` im Kommando nach den Regeln der
+/// MS-C-Runtime als `\"` kodieren, die `cmd.exe` nicht kennt. Mit `/S` entfernt
+/// `cmd.exe` genau das äußere Anführungszeichenpaar und lässt den Rest
+/// unverändert.
 fn shell_command(command: &str) -> Command {
     #[cfg(unix)]
     {
@@ -46,8 +50,11 @@ fn shell_command(command: &str) -> Command {
     }
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
         let mut cmd = Command::new("cmd");
-        cmd.arg("/C").arg(command);
+        cmd.as_std_mut()
+            .raw_arg("/S /C")
+            .raw_arg(format!("\"{command}\""));
         cmd
     }
 }

@@ -741,3 +741,58 @@ fn test_command_shell_follows_the_local_shell() {
         Some(local_command_shell(cfg!(unix)))
     );
 }
+
+/// Issue #2255: a double quote in the command reaches `cmd.exe` unchanged
+/// (no `\"` from the C-runtime quoting of `Command::arg`).
+#[cfg(windows)]
+#[tokio::test]
+async fn test_windows_execute_keeps_double_quotes() {
+    let mut transport = LocalTransport::new();
+    let output = transport.execute("echo \"a b\"").await.unwrap();
+    assert_eq!(output.stdout, b"\"a b\"\r\n");
+}
+
+/// Issue #2255: a quoted path with a space reads a file.
+#[cfg(windows)]
+#[tokio::test]
+async fn test_windows_execute_reads_file_from_quoted_path_with_space() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("a folder");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("note.txt"), b"hello").unwrap();
+    let mut transport = LocalTransport::new();
+    let command = format!("type \"{}\"", folder.join("note.txt").display());
+    let output = transport.execute(&command).await.unwrap();
+    assert_eq!(output.exit_code, Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "hello");
+}
+
+/// Issue #2255: a command that starts and ends with a quoted part keeps
+/// both parts (`"<program>" "<argument>"`).
+#[cfg(windows)]
+#[tokio::test]
+async fn test_windows_execute_command_starting_and_ending_with_quotes() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("a folder");
+    std::fs::create_dir(&folder).unwrap();
+    let script = folder.join("show.cmd");
+    std::fs::write(&script, b"@echo off\r\necho got:%~1\r\n").unwrap();
+    let arg_dir = dir.path().join("arg dir");
+    let mut transport = LocalTransport::new();
+    let command = format!("\"{}\" \"{}\"", script.display(), arg_dir.display());
+    let output = transport.execute(&command).await.unwrap();
+    assert_eq!(output.exit_code, Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim_end(),
+        format!("got:{}", arg_dir.display())
+    );
+}
+
+/// Issue #2255: the exit code survives the new command line.
+#[cfg(windows)]
+#[tokio::test]
+async fn test_windows_execute_reports_exit_code_with_quotes() {
+    let mut transport = LocalTransport::new();
+    let output = transport.execute("echo \"x\" & exit 3").await.unwrap();
+    assert_eq!(output.exit_code, Some(3));
+}
