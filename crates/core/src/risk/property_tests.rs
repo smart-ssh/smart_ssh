@@ -392,8 +392,8 @@ fn oversized_and_deeply_nested_input_is_classified_in_bounded_time() {
 }
 
 /// Issue #2379: a `#` after `;` starts a comment, so chaining text with one
-/// changes what runs. This input made the arbitrary-text property fail on
-/// failed CI intermittently; it is pinned so the strip of `#` cannot be lost.
+/// changes what runs. This input made the arbitrary-text property fail
+/// intermittently in CI; it is pinned so the strip of `#` cannot be lost.
 #[test]
 fn chaining_after_a_comment_start_is_out_of_scope_of_the_property() {
     assert_eq!(classify("a;#;rm ;${").server_risk, RiskLevel::None);
