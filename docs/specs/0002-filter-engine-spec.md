@@ -343,7 +343,7 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    wie `@(a|b)`), der für einen dieser Namen stehen kann (`/dev/std*`,
    `/dev/fd/[0-9]`, `/proc/*/task/*/fd/0`, `[[:digit:]]`, ein Ausdruck
    wie `$x` im Muster), zählt ebenfalls als Standardeingabe; ein Muster, das
-   zu aufwendig auszuwerten wäre, auch. Steht zusätzlich
+   zu aufwendig auszuwerten wäre, und ein überlanges Wort zählen ebenfalls. Steht zusätzlich
    Code in einem Argument (`python3 -i -c "…"`), wird dieser Code wie sonst
    als eigenes Kommando geprüft (ein `Deny` darauf bleibt `Deny`), und der
    Aufruf braucht mindestens `Confirm`. Ein Here-String für einen solchen

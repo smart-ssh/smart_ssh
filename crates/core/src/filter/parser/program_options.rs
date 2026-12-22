@@ -1112,3 +1112,17 @@ fn source_of_rest(
         ProgramSource::Stdin
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_merge_of_code_and_stdin_keeps_both() {
+        let code = || ProgramSource::Code(vec!["rm x".to_string()]);
+        let both = ProgramSource::CodeAndStdin(vec!["rm x".to_string()]);
+        assert_eq!(merge_program_sources(code(), ProgramSource::Stdin), both);
+        assert_eq!(merge_program_sources(ProgramSource::Stdin, code()), both);
+        assert_eq!(merge_program_sources(code(), code()), code());
+    }
+}
