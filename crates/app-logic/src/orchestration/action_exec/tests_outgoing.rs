@@ -1935,10 +1935,7 @@ async fn test_edited_file_write_keeps_the_original_binding_and_is_sent() {
         false,
         binding,
         &rejection,
-        ApprovalNotice {
-            observer: &NoApprovalObserver,
-            waited: std::time::Duration::ZERO,
-        },
+        ApprovalNotice(&NoApprovalObserver, std::time::Duration::ZERO),
     )
     .await;
 

@@ -85,10 +85,7 @@ async fn edit_then_approve_observed(edited: &str) -> (Vec<String>, bool, Vec<usi
         false,
         crate::orchestration::outgoing::EvaluatedOutgoing::default(),
         &rejection,
-        ApprovalNotice {
-            observer: &observer,
-            waited: std::time::Duration::ZERO,
-        },
+        ApprovalNotice(&observer, std::time::Duration::ZERO),
     )
     .await;
     let ran = executed.lock().unwrap().clone();

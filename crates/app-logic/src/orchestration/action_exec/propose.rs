@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Duration;
 use uuid::Uuid;
 
 use ssh_manager_core::ai::{ChatMessage, MessageContent, RejectionReason, Role};
@@ -234,13 +235,11 @@ pub(crate) async fn handle_action_proposed(
 }
 
 /// Told once when the user has really approved an action, right before it
-/// runs (`action_approved`).
-/// Not an event for the UI: the MCP backend uses it to stop its confirmation
-/// timeout (issue #1630).
-/// `action_approved` is called only after a user decision that is not a
-/// deny and, for "edit, then run", only after the edited command passed the
-/// filter again; never for a rejection, a filter block (of the proposal or of
-/// the edit) or an auto-execution.
+/// runs (`action_approved`). Not an event for the UI: the MCP backend uses it
+/// to stop its confirmation timeout (issue #1630). Called only after a user
+/// decision that is not a deny and, for "edit, then run", only after the
+/// edited command passed the filter again; never for a rejection, a filter
+/// block (of the proposal or of the edit) or an auto-execution.
 pub trait ApprovalObserver: Send + Sync {
     fn action_approved(&self);
 
@@ -249,18 +248,13 @@ pub trait ApprovalObserver: Send + Sync {
     fn confirmation_waited(&self, _waited: std::time::Duration) {}
 }
 
-/// The observer plus how long the confirmation wait lasted, carried to the
-/// step that knows whether the approved action really starts.
-pub(super) struct ApprovalNotice<'a> {
-    pub(super) observer: &'a dyn ApprovalObserver,
-    pub(super) waited: std::time::Duration,
-}
+/// Observer plus wait time, carried to the step that knows if the action starts.
+pub(super) struct ApprovalNotice<'a>(pub(super) &'a dyn ApprovalObserver, pub(super) Duration);
 
 impl ApprovalNotice<'_> {
-    /// Reports the approval; call it right before the action runs.
     pub(super) fn approved(&self) {
-        self.observer.confirmation_waited(self.waited);
-        self.observer.action_approved();
+        self.0.confirmation_waited(self.1);
+        self.0.action_approved();
     }
 }
 
@@ -912,10 +906,7 @@ async fn await_confirmation(
         uses_password,
         evaluated,
         ctx.earlier_rejection,
-        ApprovalNotice {
-            observer: ctx.approvals,
-            waited,
-        },
+        ApprovalNotice(ctx.approvals, waited),
     ))
     .await
 }
@@ -926,8 +917,9 @@ async fn await_confirmation(
 /// auto-continuation (an MCP call has no chat history to continue, Spec 0028,
 /// section 3). A narrow wrapper so that `origin` cannot be chosen freely from
 /// outside this crate. `approvals` is told when the user approved (or edited
-/// and approved, with the edit passing the filter) the action, together with how long the confirmation wait
-/// lasted (see [`ApprovalObserver`]); a denial or timeout does not notify it.
+/// and approved, with the edit passing the filter) the action, together with
+/// how long the confirmation wait lasted (see [`ApprovalObserver`]); a denial
+/// or timeout does not notify it.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub async fn handle_mcp_action_proposed(
     session: &Session,
