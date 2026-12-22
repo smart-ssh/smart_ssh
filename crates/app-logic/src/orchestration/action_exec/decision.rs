@@ -1,5 +1,3 @@
-//! Split out of `action_exec.rs` (issue #859, pure move).
-
 use super::*;
 use uuid::Uuid;
 
@@ -16,7 +14,8 @@ use crate::state::{ActionId, SessionId};
 use super::super::approval::ApprovedAction;
 use super::super::chat_turn::{emit_activity_event, ledger_source_for_origin, push_history_scoped};
 
-/// Gibt zurück, ob die Aktion tatsächlich ausgeführt wurde.
+/// Gibt zurück, ob der KI ein Ergebnis im Kontext hinterlegt wurde (Ausführung,
+/// Fehlerbericht oder Ablehnung), sodass eine Folgerunde läuft.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub(super) async fn handle_user_decision(
     session: &Session,
@@ -35,26 +34,23 @@ pub(super) async fn handle_user_decision(
     origin: ActionOrigin,
     matched_rule: Option<RuleId>,
     matched_rule_origin: Option<RuleOrigin>,
-    // spec-reviewer-Fund (Review dieses Schritts): die ursprüngliche
-    // `Decision::Confirm { reason, code }`, die zum Bestätigungsdialog
+    // Die ursprüngliche `Decision::Confirm { reason, code }`, die zum Bestätigungsdialog
     // führte — z. B. `FILTER_MCP_ORIGIN_REQUIRES_CONFIRM`/
     // `FILTER_SUDO_PASSWORD_REQUIRES_CONFIRM`/
-    // `FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM`. Vorher gingen diese
-    // Eskalationsgründe für den finalen Ledger-`Decision`-Eintrag
-    // verloren (`reason`/`code` liefen dort fest auf `None`), obwohl sie
-    // hier längst vorlagen — ein Leser des Ledgers konnte dann nicht
-    // rekonstruieren, WARUM überhaupt eine Bestätigung nötig war, nur DASS
-    // eine Regel gegriffen hätte.
+    // `FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM`. Sie gehen in den finalen
+    // Ledger-`Decision`-Eintrag, damit ein Leser des Ledgers rekonstruieren
+    // kann, WARUM überhaupt eine Bestätigung nötig war, nicht nur DASS eine
+    // Regel gegriffen hat.
     confirm_reason: String,
     confirm_code: String,
-    // Spec 0068, Teil 3 (Review-Fund): der im Dialog tatsächlich
+    // Spec 0068, Teil 3: der im Dialog tatsächlich
     // angekündigte Wert (`usesStoredSudoPassword`) — nur damit darf ein
     // Schreib-Fallback Sudo nutzen.
     sudo_fallback_announced: bool,
     // Issue #1855: what the decision evaluated about the outgoing transform
     // for `action`; the send step refuses when that changed since.
     evaluated: EvaluatedOutgoing,
-    // Spec 0068, Teil 4 (zweite Review-Runde): auch ein vom Nutzer
+    // Spec 0068, Teil 4: auch ein vom Nutzer
     // bearbeitetes, dann regelbasiert blockiertes Kommando zählt als
     // Ablehnung für die übrigen Aktionen derselben Antwort.
     earlier_rejection: &std::sync::atomic::AtomicBool,

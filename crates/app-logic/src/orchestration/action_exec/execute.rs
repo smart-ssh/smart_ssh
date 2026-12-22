@@ -1,5 +1,3 @@
-//! Split out of `action_exec.rs` (issue #859, pure move).
-
 use super::*;
 
 use ssh_manager_core::ai::{ChatMessage, MessageContent, OutputRedactor, Role};
@@ -17,11 +15,11 @@ use super::super::notes::execute_note_update;
 use super::super::remote_files::under_posix_sh;
 use super::super::remote_files::{execute_read_remote_file, execute_write_remote_file};
 
-/// Gibt zurück, ob die Aktion tatsächlich ausgeführt wurde (d.h. ob ihr
-/// Ergebnis in `context.history` gelandet ist) — bei einem Fehlschlag
-/// (`SshError`/`ProfileError`) ist der Kontext unverändert, eine
-/// automatische Folgerunde (s. Moduldoc) würde dann nur denselben
-/// Vorschlag erneut auslösen, statt der KI etwas Neues mitzuteilen.
+/// Gibt zurück, ob der KI ein Ergebnis im Kontext hinterlegt wurde. Das gilt
+/// auch für einen Fehlschlag (`SshError`/`ProfileError`): er wird als
+/// `ActionError` aufgezeichnet (`emit_action_error`), damit die KI in der
+/// automatischen Folgerunde (s. Moduldoc) etwas Neues erfährt statt
+/// denselben Vorschlag zu wiederholen.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub(super) async fn execute_action(
     session: &Session,
@@ -31,15 +29,11 @@ pub(super) async fn execute_action(
     emitter: &dyn EventEmitter,
     profile_store: &dyn ProfileStore,
     persist: bool,
-    // spec-reviewer-Fund (Review dieses Schritts): vorher leitete
-    // `execute_suggested_command` die `LedgerSource` seines
-    // `CommandExecuted`-Eintrags aus `persist` ab (`persist == false` <=>
-    // MCP) — funktioniert nur zufällig, weil `persist` heute dieselbe
-    // Bedeutung trägt, UND schreibt ein vom Menschen *editiertes*
-    // Kommando (`EditThenApprove`) fälschlich `Ai` statt `User` zu. Explizit
-    // durchgereicht statt aus einem semantisch anderen Flag abgeleitet —
-    // nur der `SuggestCommand`-Zweig unten braucht ihn (Etappe-1-Scope,
-    // s. ADR 0047 Punkt 3), die anderen Aktionstypen ignorieren ihn.
+    // Source of the ledger entries (`CommandExecuted`, file read/write).
+    // Passed explicitly rather than derived from `persist` (`persist == false`
+    // <=> MCP): the flag only happens to coincide, and would attribute a
+    // command the human *edited* (`EditThenApprove`) to `Ai` instead of
+    // `User` (ADR 0047, point 3).
     ledger_source: LedgerSource,
     // Spec 0068, Teil 3: s. `handle_user_decision`.
     sudo_fallback_announced: bool,
@@ -260,9 +254,10 @@ pub(super) fn has_dollar_quoting(command: &str) -> bool {
     false
 }
 
-/// Spec 0018, Abschnitt 7 / Spec 0068, Teil 3: ob die Aktion das hinterlegte Sudo-Passwort nutzt bzw. nutzen KANN —
-/// steuert die Ankündigung im Bestätigungsdialog (`usesStoredSudoPassword`)
-/// und die Eskalation auf `Confirm`.
+/// Spec 0018, Abschnitt 7 / Spec 0068, Teil 3: ob die Aktion das hinterlegte
+/// Sudo-Passwort nutzt bzw. nutzen KANN — steuert die Eskalation auf `Confirm`
+/// (`risk.rs`, `escalation.rs`). Die Ankündigung im Bestätigungsdialog kommt
+/// dagegen aus [`feeds_stored_sudo_password`].
 ///
 /// Spec 0068, Teil 3 (Release-Gate C): für `WriteRemoteFile` auch dann,
 /// wenn Sudo erst als Fallback nach einem Rechte-Fehler nötig würde
@@ -270,9 +265,10 @@ pub(super) fn has_dollar_quoting(command: &str) -> bool {
 /// Bestätigung still nach. Der Fallback dort bekommt genau den im Dialog
 /// gesendeten Wert durchgereicht, ist also an die Ankündigung gebunden.
 ///
-/// For a command this is the escalation fact and stays as broad as before:
-/// every command that starts with `sudo`/`doas`. Whether the password is
-/// really fed is [`feeds_stored_sudo_password`].
+/// For a command this is deliberately broad: every command that starts with
+/// `sudo`/`doas`. Whether the password is really fed is
+/// [`feeds_stored_sudo_password`].
+///
 /// Issue #1667: ohne Befehlsausführung gibt es keinen Sudo-Fallback, also
 /// keine Ankündigung und keine Eskalation.
 pub(super) fn uses_stored_sudo_password(session: &Session, action: &AiAction) -> bool {
@@ -306,15 +302,12 @@ pub(super) fn feeds_stored_sudo_password(
         }
 }
 
-/// Meldet einen bei der Ausführung einer Aktion aufgetretenen Fehler sowohl
-/// als `chat-error`-Event (sofort sichtbare Meldung im UI) als auch als
-/// `ActionResult`-Eintrag im Kontext (Spec 0021, Abschnitt 3, analog zum
-/// `Decision::Deny`-Fall) — ohne Letzteres bekäme die KI den Fehlschlag nie
-/// zu sehen und der Turn bräche ohne Folgerunde ab, obwohl aus ihrer Sicht
-/// offen bliebe, was aus der Aktion geworden ist (das war der aus einem
-/// Nutzer-Bugreport bekannte "Chat hängt nach SFTP-Fehler"-Fall). Gibt immer
-/// `true` zurück, zur direkten Verwendung als `return`-Ausdruck an den
-/// bisherigen `false`-Rückgabestellen.
+/// Reports an error that occurred while executing an action, both as a
+/// `chat-error` event (immediately visible in the UI) and as an
+/// `ActionResult` entry in the context (Spec 0021, section 3, like the
+/// `Decision::Deny` case) — without the latter the AI would never see the
+/// failure and the turn would end without a follow-up round. Always returns
+/// `true`, for use directly as a `return` expression.
 pub(crate) async fn emit_action_error(
     session: &Session,
     emitter: &dyn EventEmitter,
@@ -530,7 +523,11 @@ impl SudoFeedFacts {
 /// command while a sudo password is stored, so that the AI learns why the
 /// password did not help: the command was not one simple `sudo` call, or
 /// sudo did not ask with its usual prompt (e.g. a PAM module with its own
-/// prompt). `None` when the command succeeded or sudo did ask.
+/// prompt). When the password was not fed, the note names the shell refusal
+/// (unknown shell, non-POSIX shell syntax, `$'...'` quoting) or else the
+/// "not one simple call" reason. `None` when the command was cancelled or
+/// succeeded, did not start with `sudo`, no password is stored, the login is
+/// root, or sudo did ask.
 pub(super) fn sudo_password_note(
     session: &Session,
     facts: &SudoFeedFacts,
@@ -694,7 +691,7 @@ async fn run_prepared_command(
                 running.run(cancel_rx, live_sink).await
             }
             // Transport without split start/run: keeps the lock for the
-            // whole command, as before.
+            // whole command.
             None => {
                 transport
                     .execute_streaming(run_command, stdin, cancel_rx, live_sink)
