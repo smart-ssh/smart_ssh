@@ -65,8 +65,8 @@ pub(crate) const NOTIFICATION_TITLE: &str = "Smart SSH";
 /// The OS notification itself. Calls never panic and never block for long.
 pub(crate) trait NotificationBackend: Send + Sync {
     fn show(&self, id: PendingRequestId, title: &str, body: &str);
-    /// Removes a delivered notification where the platform can; elsewhere a
-    /// logged no-op.
+    /// Removes a delivered notification where the platform can (the native
+    /// Linux and Windows backends); the plugin backend logs a no-op.
     fn remove(&self, id: PendingRequestId);
     /// Removes every delivered pending-request notification (the window came
     /// to the front, so the user sees the requests themselves).

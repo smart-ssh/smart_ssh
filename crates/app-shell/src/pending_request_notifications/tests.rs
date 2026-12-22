@@ -27,8 +27,8 @@ impl NotificationBackend for FakeBackend {
     fn show(&self, _id: PendingRequestId, title: &str, body: &str) {
         self.0.push(format!("show:{title}|{body}"));
     }
-    fn remove(&self, _id: PendingRequestId) {
-        self.0.push("remove".into());
+    fn remove(&self, id: PendingRequestId) {
+        self.0.push(format!("remove:{id}"));
     }
     fn remove_all(&self) {
         self.0.push("remove_all".into());
@@ -370,12 +370,23 @@ fn coming_to_the_front_removes_all_delivered_notifications_once() {
 }
 
 #[test]
-fn an_ended_request_removes_its_notification() {
+fn an_ended_request_removes_only_its_own_notification() {
     let (n, log, _) = setup(false);
-    let r = request(command(), RequestSource::AiChat, None);
-    let id = r.id;
-    n.request_pending(r);
-    assert!(!log.all().contains(&"remove".to_string()));
-    n.request_ended(id);
-    assert!(log.all().contains(&"remove".to_string()));
+    let (a, b) = (
+        request(command(), RequestSource::AiChat, None),
+        request(command(), RequestSource::AiChat, None),
+    );
+    let (ia, ib) = (a.id, b.id);
+    n.request_pending(a);
+    n.request_pending(b);
+    assert!(!log.all().iter().any(|c| c.starts_with("remove")));
+    n.request_ended(ia);
+    let removed: Vec<_> = log
+        .all()
+        .into_iter()
+        .filter(|c| c.starts_with("remove"))
+        .collect();
+    assert_eq!(removed, [format!("remove:{ia}")]);
+    n.request_ended(ib);
+    assert!(log.all().contains(&format!("remove:{ib}")));
 }

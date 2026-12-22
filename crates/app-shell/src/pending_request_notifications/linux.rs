@@ -48,7 +48,7 @@ impl LinuxBackend {
                 .show()?,
         );
         if let Some(old) = self.handles.insert(id, handle.clone()) {
-            close(&old);
+            close(old);
         }
         let (app, handles) = (self.app.clone(), self.handles.clone());
         let spawned = std::thread::Builder::new()
@@ -70,8 +70,15 @@ impl LinuxBackend {
     }
 }
 
-fn close(handle: &NotificationHandle) {
-    futures_lite::future::block_on(handle.close_async());
+/// Closes on its own thread: the D-Bus call must not stall the request
+/// flow when the notification service hangs.
+fn close(handle: Arc<NotificationHandle>) {
+    let spawned = std::thread::Builder::new()
+        .name("pending-request-notification-close".into())
+        .spawn(move || futures_lite::future::block_on(handle.close_async()));
+    if let Err(err) = spawned {
+        tracing::warn!(error = %err, "a pending request notification could not be closed");
+    }
 }
 
 impl NotificationBackend for LinuxBackend {
@@ -87,13 +94,13 @@ impl NotificationBackend for LinuxBackend {
 
     fn remove(&self, id: PendingRequestId) {
         if let Some(handle) = self.handles.take(id) {
-            close(&handle);
+            close(handle);
         }
     }
 
     fn remove_all(&self) {
         for handle in self.handles.take_all() {
-            close(&handle);
+            close(handle);
         }
     }
 }
