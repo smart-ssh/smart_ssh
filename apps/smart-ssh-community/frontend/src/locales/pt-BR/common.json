@@ -736,7 +736,7 @@
     "SSH_SFTP_ALREADY_EXISTS": "Já existe um arquivo ou pasta com este nome",
     "SSH_SFTP_TREE_CHANGED": "A pasta mudou durante a ação (uma pasta dentro dela foi substituída); a ação parou ali. Verifique a pasta e execute a ação novamente",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "O arquivo é maior que o tamanho informado (por exemplo, um arquivo especial em /proc); o backup foi cancelado e o arquivo não foi alterado",
-    "SSH_SFTP_BACKUP_SIZE_LEFTOVER": "O backup atingiu o limite de tamanho e foi cancelado, o arquivo não foi alterado, mas a cópia parcial não pôde ser removida e continua no servidor",
+    "LEFTOVER_ON_SERVER": "Não foi possível remover uma cópia temporária, e ela continua no servidor: {{paths}}. Confira-a e depois exclua-a você mesmo.",
     "SSH_SFTP_BACKUP_CHANGED": "O arquivo mudou durante o backup; o backup foi cancelado e o arquivo não foi gravado",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Arquivo de chave não encontrado neste dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nenhum algoritmo SSH em comum com o servidor. O software SSH dele é antigo ou restritivo demais. Atualize-o ou ative algoritmos modernos.",

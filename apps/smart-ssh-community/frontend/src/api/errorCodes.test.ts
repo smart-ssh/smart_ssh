@@ -32,11 +32,29 @@ describe("translateErrorCode", () => {
     );
   });
 
-  // Issue #2365: the leftover path comes from the backend message.
-  it("appends the backend message for SSH_SFTP_BACKUP_SIZE_LEFTOVER", () => {
+  // Issue #2365: leftover entries follow the translated text of any code.
+  it("names leftover paths after the text of the error that came first", () => {
     expect(
-      translateErrorCode(fakeT, "SSH_SFTP_BACKUP_SIZE_LEFTOVER", "'/etc/x.tmp' could not be removed"),
-    ).toBe("translated:errors.SSH_SFTP_BACKUP_SIZE_LEFTOVER ('/etc/x.tmp' could not be removed)");
+      translateErrorCode(fakeT, "SSH_SFTP_BACKUP_SIZE_MISMATCH", "fallback", {
+        paths: "'/etc/x.tmp'",
+      }),
+    ).toBe(
+      "translated:errors.SSH_SFTP_BACKUP_SIZE_MISMATCH. translated:errors.LEFTOVER_ON_SERVER",
+    );
+    expect(translateErrorCode(fakeT, "SSH_SFTP_BACKUP_SIZE_MISMATCH", "fallback", {})).toBe(
+      "translated:errors.SSH_SFTP_BACKUP_SIZE_MISMATCH",
+    );
+  });
+
+  it("renders the leftover text with the path in every language", () => {
+    for (const lng of SUPPORTED_LANGUAGES) {
+      const t = testI18n.getFixedT(lng);
+      const text = translateErrorCode(t, "SSH_SFTP_BACKUP_SIZE_MISMATCH", "x", {
+        paths: "'/etc/x.tmp'",
+      });
+      expect(text, lng).toContain("'/etc/x.tmp'");
+      expect(text, lng).not.toContain("{{");
+    }
   });
 
   it("übersetzt einen bekannten Code über den errors-Namespace", () => {

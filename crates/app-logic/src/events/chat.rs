@@ -502,6 +502,10 @@ pub struct ChatErrorDetails {
     /// Issue #631: when access returns after a provider usage limit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub access_returns: Option<String>,
+    /// Issue #2365: entries a failed cleanup left on the server (not
+    /// redacted, like the path in the message); the translated text names them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leftover_paths: Option<Vec<String>>,
     /// Spec 0039, §3: the error as the AI gets it, with the server's text
     /// fenced. MCP passes this form on to its client instead of `message`.
     #[serde(skip_serializing_if = "Option::is_none")]

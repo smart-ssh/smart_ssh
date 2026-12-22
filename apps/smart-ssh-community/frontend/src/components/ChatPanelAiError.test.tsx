@@ -108,6 +108,23 @@ describe("ChatPanel AI error card (issue #600)", () => {
     ).toBeInTheDocument();
   });
 
+  it("names the leftover copy after the translated error text (issue #2365)", async () => {
+    await renderWithUserTurn();
+    act(() =>
+      handlerOf<ChatErrorEvent>(onChatError)(chatError({
+        sessionId: "session-1",
+        message: "fallback",
+        code: "SSH_SFTP_BACKUP_SIZE_MISMATCH",
+        leftoverPaths: ["/etc/x.smartssh-backup-1.abc", "/etc/y"],
+      })),
+    );
+    expect(
+      screen.getByText(
+        /Die Datei ist größer als ihre gemeldete Größe.*Eine temporäre Kopie ließ sich nicht entfernen und liegt noch auf dem Server: '\/etc\/x\.smartssh-backup-1\.abc', '\/etc\/y'\. Prüfe sie/,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("shows 'stream' when there is no HTTP status", async () => {
     await renderWithUserTurn();
     act(() =>

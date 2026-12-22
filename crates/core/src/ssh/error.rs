@@ -169,11 +169,14 @@ pub enum SshError {
     /// own code so that the chat card can say so (only `SftpPermissionDenied`
     /// starts the sudo fallback); the file was not changed.
     SftpBackupSizeMismatch(String),
-    /// Issue #2365: like [`SshError::SftpBackupSizeMismatch`], but removing the
-    /// partial privileged copy failed too, so it may still be on the server.
-    /// The message names the leftover path; the translated text says the
-    /// backup hit the size limit and that a copy is left.
-    SftpBackupSizeLeftover(String),
+    /// Issue #2365: `cause` happened and removing a privileged temporary
+    /// copy failed too, so the entries in `paths` may still be on the server.
+    /// The code is that of `cause`; the paths travel as a structured value so
+    /// that the UI names them in its translated text.
+    LeftoverOnServer {
+        cause: Box<SshError>,
+        paths: Vec<String>,
+    },
     /// Issue #1790: the backup before a file write was aborted because the
     /// file changed while it was being copied (its content differs when read
     /// again, or its size or modification time differ afterwards; mode and
@@ -266,8 +269,8 @@ impl fmt::Display for SshError {
             SshError::SftpBackupSizeMismatch(msg) => {
                 write!(f, "Sicherung abgebrochen, Datei unverändert: {msg}")
             }
-            SshError::SftpBackupSizeLeftover(msg) => {
-                write!(f, "Sicherung abgebrochen, unvollständige Kopie auf dem Server geblieben: {msg}")
+            SshError::LeftoverOnServer { cause, paths } => {
+                write!(f, "{cause} (nicht entfernt: {})", paths.join(", "))
             }
             SshError::SftpBackupChanged(msg) => {
                 write!(f, "Sicherung abgebrochen, Datei nicht geschrieben: {msg}")
@@ -348,7 +351,6 @@ impl SshError {
         "SSH_SFTP_ALREADY_EXISTS",
         "SSH_SFTP_TREE_CHANGED",
         "SSH_SFTP_BACKUP_SIZE_MISMATCH",
-        "SSH_SFTP_BACKUP_SIZE_LEFTOVER",
         "SSH_SFTP_BACKUP_CHANGED",
         "SSH_CONNECTION_REFUSED",
         "SSH_HOST_NOT_FOUND",
@@ -359,6 +361,15 @@ impl SshError {
         "SSH_NO_COMMON_ALGORITHM",
         SECRET_STORE_FAILED,
     ];
+
+    /// Issue #2365: entries a failed cleanup left on the server (empty for
+    /// every other error).
+    pub fn leftover_paths(&self) -> &[String] {
+        match self {
+            SshError::LeftoverOnServer { paths, .. } => paths,
+            _ => &[],
+        }
+    }
 
     /// Stabiler, sprachunabhängiger Bezeichner je Fehlerart (Spec 0024,
     /// Abschnitt 5) — fürs Frontend-Mapping auf Übersetzungs-Keys. Bleibt
@@ -385,7 +396,7 @@ impl SshError {
             SshError::SftpAlreadyExists(_) => "SSH_SFTP_ALREADY_EXISTS",
             SshError::SftpTreeChanged(_) => "SSH_SFTP_TREE_CHANGED",
             SshError::SftpBackupSizeMismatch(_) => "SSH_SFTP_BACKUP_SIZE_MISMATCH",
-            SshError::SftpBackupSizeLeftover(_) => "SSH_SFTP_BACKUP_SIZE_LEFTOVER",
+            SshError::LeftoverOnServer { cause, .. } => cause.code(),
             SshError::SftpBackupChanged(_) => "SSH_SFTP_BACKUP_CHANGED",
             SshError::ConnectionRefused(_) => "SSH_CONNECTION_REFUSED",
             SshError::HostNotFound(_) => "SSH_HOST_NOT_FOUND",
@@ -472,6 +483,20 @@ impl std::error::Error for SshError {}
 mod code_tests {
     use super::*;
 
+    /// Issue #2365: a leftover wrapper keeps the code of the error it wraps
+    /// and hands out the paths; every other error has none.
+    #[test]
+    fn test_leftover_wrapper_keeps_the_code_and_names_the_paths() {
+        let err = SshError::LeftoverOnServer {
+            cause: Box::new(SshError::SftpBackupSizeMismatch("x".to_string())),
+            paths: vec!["/etc/a.tmp".to_string(), "/etc/b".to_string()],
+        };
+        assert_eq!(err.code(), "SSH_SFTP_BACKUP_SIZE_MISMATCH");
+        assert_eq!(err.leftover_paths(), ["/etc/a.tmp", "/etc/b"]);
+        assert!(err.to_string().contains("/etc/a.tmp, /etc/b"), "{err}");
+        assert!(SshError::HostKeyRejected.leftover_paths().is_empty());
+    }
+
     /// Spec 0024, Abschnitt 5: Codes müssen stabil und eindeutig sein — kein
     /// Code darf für zwei unterschiedliche Fehlerarten doppelt vergeben sein.
     #[test]
@@ -491,8 +516,6 @@ mod code_tests {
             SshError::SftpTreeChanged("x".to_string()),
             // Issue #1738.
             SshError::SftpBackupSizeMismatch("x".to_string()),
-            // Issue #2365.
-            SshError::SftpBackupSizeLeftover("x".to_string()),
             // Issue #1790.
             SshError::SftpBackupChanged("x".to_string()),
             SshError::ConnectionRefused("x".to_string()),

@@ -1,2 +1,2 @@
 ### Fixed
-- When a privileged backup stops at the file size limit and the partial copy cannot be removed, the error now names the leftover file on the server.
+- When a privileged backup fails and a temporary copy it made cannot be removed, the error now names the leftover file on the server and says to check and delete it.

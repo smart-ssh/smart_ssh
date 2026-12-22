@@ -69,7 +69,7 @@ pub(super) fn with_hub(session: Session, hub: &Arc<ActivityHub>, incomplete: boo
 }
 
 /// A session reporting to a recording observer.
-fn observed(session: Session) -> (Session, Receiver<ActivityEvent>) {
+pub(super) fn observed(session: Session) -> (Session, Receiver<ActivityEvent>) {
     let (tx, rx) = channel();
     let hub = Arc::new(ActivityHub::new(vec![Arc::new(Forward(Mutex::new(tx)))]));
     hub.start_detached_worker();
@@ -1257,94 +1257,6 @@ async fn test_sudo_fallback_read_error_leaves_the_hash_none_and_still_writes() {
     let (backup, before) = confirmed_write(&sftp, path, true).await;
     assert!(backup.is_some());
     assert_eq!(before, None);
-}
-
-/// Issue #2365: runs the sudo fallback of a write whose privileged backup copy
-/// hits the file size limit (exit 153) and returns the chat error and the
-/// executed commands. `rm_exit` is the exit status of the privileged removal.
-async fn sudo_backup_limit_hit_error(rm_exit: i32) -> (serde_json::Value, Vec<String>) {
-    let path = "/etc/grows";
-    let sftp = MockSftpSession::new()
-        .with_file(path, vec![0u8; 8])
-        .with_permission_denied(path)
-        // The SFTP backup read is denied, so the write reaches the sudo copy.
-        .with_read_failure_after(path, 0);
-    let limit_hit = CommandOutput {
-        stdout: Vec::new(),
-        stderr: Vec::new(),
-        exit_code: Some(153),
-        truncated: false,
-    };
-    let rm = CommandOutput {
-        stdout: Vec::new(),
-        stderr: b"rm: connection lost".to_vec(),
-        exit_code: Some(rm_exit),
-        truncated: false,
-    };
-    let transport = MockSshTransport::default()
-        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", limit_hit)
-        .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", rm);
-    let executed = transport.executed_handle();
-    let mut session = session_allowing_all(transport);
-    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
-    let (session, _rx) = observed(session);
-    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
-    let emitter = TestEmitter::default();
-    let confirmations = ConfirmationRegistry::new();
-    tokio::join!(
-        propose(
-            &session,
-            AiAction::WriteRemoteFile {
-                path: path.to_string(),
-                content: "new".to_string(),
-            },
-            ActionOrigin::Internal,
-            &emitter,
-            &confirmations,
-            Uuid::new_v4(),
-        ),
-        approve_first_proposed_action(&emitter, &confirmations)
-    );
-    let errors: Vec<serde_json::Value> = emitter
-        .events
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|(name, _)| name == crate::event_names::CHAT_ERROR)
-        .map(|(_, payload)| payload.clone())
-        .collect();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    let commands = executed.lock().unwrap().clone();
-    (errors[0].clone(), commands)
-}
-
-/// Issue #2365: a limit hit whose removal of the partial copy fails names the
-/// leftover file.
-#[tokio::test]
-async fn test_sudo_backup_limit_hit_with_failed_removal_names_the_leftover() {
-    let (error, commands) = sudo_backup_limit_hit_error(1).await;
-    assert_eq!(error["code"], "SSH_SFTP_BACKUP_SIZE_LEFTOVER", "{error}");
-    let message = error["message"].as_str().unwrap();
-    assert!(message.contains("/etc/grows.smartssh-backup-"), "{message}");
-    assert!(message.contains("connection lost"), "{message}");
-    assert!(
-        commands.iter().any(|c| c.contains("rm -f --")),
-        "{commands:?}"
-    );
-}
-
-/// Issue #2365: a limit hit whose partial copy was removed keeps the plain
-/// size-limit error.
-#[tokio::test]
-async fn test_sudo_backup_limit_hit_with_removed_copy_keeps_the_size_error() {
-    let (error, _) = sudo_backup_limit_hit_error(0).await;
-    assert_eq!(error["code"], "SSH_SFTP_BACKUP_SIZE_MISMATCH", "{error}");
-    let message = error["message"].as_str().unwrap();
-    assert!(
-        message.contains("larger than its reported size"),
-        "{message}"
-    );
-    assert!(!message.contains("could not be removed"), "{message}");
 }
 
 /// Issue #1736: in the sudo fallback a file larger than its `stat` size fails
