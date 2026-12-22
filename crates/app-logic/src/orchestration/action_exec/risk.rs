@@ -315,8 +315,8 @@ pub(super) fn sftp_write_pseudo_command(path: &str) -> String {
 }
 
 /// Whether a file action's (already normalised) path is one the filter reads
-/// exactly as SFTP opens it: absolute, and made only of letters, digits and
-/// `/ . _ - + , : @`. The filter reads the pseudo command as words (it
+/// exactly as SFTP opens it: absolute, and made only of ASCII letters, digits
+/// and `/ . _ - + , : @`. The filter reads the pseudo command as words (it
 /// collapses whitespace runs, normalises every word on its own and splits at
 /// shell operator characters) while SFTP opens the path as one string and
 /// resolves a relative one against the login directory, so for any other path
@@ -324,7 +324,7 @@ pub(super) fn sftp_write_pseudo_command(path: &str) -> String {
 pub(super) fn is_plain_absolute_path(path: &str) -> bool {
     path.starts_with('/')
         && path.chars().all(|c| {
-            c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '+' | ',' | ':' | '@')
+            c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '+' | ',' | ':' | '@')
         })
 }
 

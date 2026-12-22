@@ -186,11 +186,27 @@ async fn test_divergent_paths_are_confirm_under_allow_rules() {
         "/srv/app/*",
         "/srv/app/{a,b}",
         "/srv/app/a\u{200b}b",
+        "/srv/ä",
     ] {
         for rule in ["sftp-read /srv/app/**", "*", "**"] {
             let (decision, _) = file_action_decision(read(path), rule).await;
             assert_eq!(decision, "Confirm", "read {path:?} under {rule:?}");
         }
+    }
+}
+
+/// Issue #2330: the write path applies the same check, with the path reason.
+#[tokio::test]
+async fn test_divergent_write_paths_are_confirm_with_path_reason() {
+    for path in [
+        "/srv/app/my notes.txt",
+        "/srv/app/a;b",
+        "/srv/app/$HOME",
+        "/srv/ä",
+    ] {
+        let (decision, code) = file_action_decision(write(path), "*").await;
+        assert_eq!(decision, "Confirm", "write {path:?}");
+        assert_eq!(code, "FILTER_FILE_PATH_REQUIRES_CONFIRM", "{path:?}");
     }
 }
 

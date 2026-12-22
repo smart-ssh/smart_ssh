@@ -68,7 +68,7 @@ Zusätzlich zu `SuggestCommand` kennt die KI zwei Dateiaktionen:
 Schreibaktion (4.1, 4.2) braucht mindestens eine Bestätigung, auch bei einer
 passenden Allow-Regel oder einer Allow-Regel für alles, wenn ihr normalisierter
 Pfad nicht schlicht absolut ist. Schlicht absolut heißt: er beginnt mit `/` und
-besteht nur aus Buchstaben, Ziffern und den Zeichen `/ . _ - + , : @`. Ein
+besteht nur aus ASCII-Buchstaben, Ziffern und den Zeichen `/ . _ - + , : @`. Ein
 relativer Pfad (er würde relativ zum Login-Verzeichnis geöffnet) sowie jeder
 Pfad mit Leerzeichen, Steuer- oder Formatzeichen, Anführungszeichen,
 Shell-Operatoren oder Expansionszeichen ist nicht schlicht. Die

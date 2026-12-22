@@ -643,7 +643,7 @@ in the file browser, are yours and do not pass the filter
 ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).
 
 An AI file read or write runs without confirmation only for a plain absolute
-path: one starting with `/` and made only of letters, digits and
+path: one starting with `/` and made only of ASCII letters, digits and
 `/ . _ - + , : @`. The filter reads the `sftp-read`/`sftp-write` pseudo command
 word by word (it collapses whitespace runs, normalises each word on its own and
 splits at shell operator characters) while SFTP opens the path as one string, so
