@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   FIVE_MINUTE_PATH_ERROR_CODES,
+  KNOWN_ERROR_CODES,
   MASTER_PASSWORD_ERROR_CODES,
   translateErrorCode,
 } from "./errorCodes";
@@ -58,10 +59,12 @@ describe("translateErrorCode", () => {
   it("does not double the sentence mark of the error text and says 'may still be'", () => {
     for (const lng of SUPPORTED_LANGUAGES) {
       const t = testI18n.getFixedT(lng);
-      for (const code of ["SSH_SESSION_CLOSED", "SSH_TIMEOUT", "SSH_AUTH_FAILED"]) {
+      for (const code of [...KNOWN_ERROR_CODES].filter((c) => c.startsWith("SSH_"))) {
         for (const count of [1, 2]) {
           const text = translateErrorCode(t, code, "x", { paths: "'/a', '/b'", count });
           expect(text, `${lng} ${code}`).not.toMatch(/[.。।][.。।]/u);
+          // a question or exclamation mark is never followed by the join's stop
+          expect(text, `${lng} ${code}`).not.toMatch(/[?!;\u037E\u061F？！][.。।]/u);
           expect(text, `${lng} ${code}`).not.toContain("{{");
         }
       }

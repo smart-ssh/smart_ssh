@@ -57,7 +57,7 @@ export const MASTER_PASSWORD_ERROR_CODES = [
  * `errors.<CODE>` — die Menge hier definiert, welche Codes das Frontend
  * kennt; alles andere (unbekannter/zukünftiger Code, oder gar keiner) fällt
  * auf den mitgegebenen `fallback`-Text zurück, nie eine leere Anzeige. */
-const KNOWN_ERROR_CODES = new Set<string>([
+export const KNOWN_ERROR_CODES = new Set<string>([
   // Opening an edit copy locally (Spec 0054, part 4)
   "EDIT_COPY_PROGRAM_REFUSED",
   "EDIT_COPY_PROGRAM_TYPE",
@@ -316,6 +316,11 @@ export function isRetryableAiError(code: string | null | undefined): boolean {
   return !!code && RETRYABLE_AI_CODES.has(code);
 }
 
+/** An error text that already ends in its own sentence mark: question or
+ * exclamation mark, also the Greek question mark (`;`, U+037E) and the
+ * Arabic and full-width forms. */
+const SENTENCE_MARK_END = /[?!;\u037E\u061F？！]$/u;
+
 /** Übersetzt `code` über den `errors`-Namespace, fällt bei `null`/
  * `undefined`/unbekanntem Code auf `fallback` zurück (den bestehenden
  * `Display`-Text des Backend-Fehlers) — nie eine leere Anzeige (Spec 0024,
@@ -338,15 +343,20 @@ export function translateErrorCode(
   }
   // `code` is in KNOWN_ERROR_CODES, so `errors.<code>` exists in every locale.
   const text = t(dynamicKey(`errors.${code}`), params);
-  // Issue #2365: a cleanup that failed left entries on the server; whatever
-  // the error was, the text names them and what to do. The locale text owns
-  // the join (`{{error}}` plus its own sentence mark), so the error text's
-  // final stop is dropped here instead of doubled.
+  // Issue #2365: a cleanup that failed left entries on the server; the text
+  // names them and what to do, whichever error came first. The locale text
+  // owns the join (`{{error}}` plus its own stop). An error text that ends in
+  // a full stop gives it up; one that ends in a question or exclamation mark
+  // (any script) keeps it, and the locale's stop after it is dropped.
   if (typeof params?.paths === "string" && params.paths) {
     const error = text.replace(/[.。।]+\s*$/u, "");
     // `count` picks the singular or plural text (the caller counts the entries).
     const count = typeof params.count === "number" ? params.count : 1;
-    return t(dynamicKey("errors.LEFTOVER_ON_SERVER"), { ...params, error, count });
+    const joined = t(dynamicKey("errors.LEFTOVER_ON_SERVER"), { ...params, error, count });
+    // Every locale text starts with `{{error}}` and then its own stop.
+    return SENTENCE_MARK_END.test(error) && joined.startsWith(error)
+      ? error + joined.slice(error.length).replace(/^[.。।]+/u, "")
+      : joined;
   }
   return text;
 }
