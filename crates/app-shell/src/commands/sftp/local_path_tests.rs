@@ -884,6 +884,8 @@ fn test_paste_confirmation_text_with_percent_goes_through_the_shared_dialog_requ
     let request = paste_confirm_request(&texts, &files, "/srv/50%/www");
     assert_eq!(request.ok_label, "Upload");
     assert_eq!(request.cancel_label, "Cancel");
+    // The paste dialog keeps the library default icon it always had.
+    assert_eq!(request.kind, crate::native_dialog::ConfirmKind::Info);
     assert!(request.message.contains("100%.txt") && request.message.contains("/srv/50%/www"));
     // The shared function's dialog text is built from this request.
     let shown = crate::native_dialog::dialog_parts(&request).description;

@@ -632,7 +632,7 @@ What keeps foreign code out of the webview:
   ([`native_dialog.rs`](crates/app-shell/src/native_dialog.rs)), which shows
   the text as plain text and keeps a `%` literal, so the address in the
   dialog is the address that opens. A clippy rule bans the message-dialog
-  constructors of the dialog plugin and `rfd` everywhere except that module and
+  constructors of the dialog plugin and `rfd` in every crate and target that clippy checks (CI runs it with `-D warnings`), except that module and
   the start-up dialogs, a lint rule bans the plugin's message functions in the
   frontend, and the webview's capabilities grant the dialog plugin only the
   file picker (`dialog:allow-open`), so the webview cannot show a message
