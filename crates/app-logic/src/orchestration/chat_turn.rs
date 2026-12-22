@@ -50,15 +50,14 @@ mod tests_summary_fence;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_continuation;
-#[cfg(test)]
-#[expect(clippy::expect_used, reason = "test code")]
-mod tests_user_decision_reset;
-// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
-#[cfg(test)]
-mod tests_rounds;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 mod tests_extension_content;
+#[cfg(test)]
+mod tests_rounds;
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_user_decision_reset;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
@@ -75,7 +74,6 @@ mod tests_provider_notices;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_web;
-// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 mod tests_web_research_rejected;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
@@ -110,8 +108,9 @@ mod tests_request_meta;
 const MAX_AUTO_FOLLOWUP_ROUNDS: usize = 10;
 
 /// Spec 0065, Teil 1: `max_tokens_hint` für jeden KI-Nebenaufruf, der
-/// `session.ai_provider` wiederverwendet (Zweitmeinung, Injection-Check,
-/// Auto-Titel, Notiz-Vorschlag/-Kürzung, Verlaufs-Zusammenfassung) — ohne
+/// Haupt-Chat nicht selbst ist (Zweitmeinung, Injection-Check, Auto-Titel,
+/// Notiz-Vorschlag/-Kürzung, Verlaufs-Zusammenfassung; Zweitmeinung und
+/// Injection-Check mit ihrem eigenen Provider) — ohne
 /// diesen expliziten, kleinen Wert würden diese Aufrufe den
 /// modellabhängigen Haupt-Chat-Default erben (bis zu 128k bei aktuellen
 /// Claude-Modellen), obwohl dort Kürze gewollt ist (ein Modell, das statt
@@ -138,9 +137,8 @@ pub const PENDING_ACTION_CONFIRM_TIMEOUT: std::time::Duration =
 /// for days.
 pub const SSH_HOST_KEY_CONFIRM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3600);
 
-/// Spec 0034, Abschnitt 4: "Jede Nachricht ... wird fortlaufend
-/// geschrieben, sobald sie entsteht — kein Sammeln bis zum
-/// Verbindungsende." Zentrale Stelle statt an jedem der zahlreichen
+/// Spec 0034, Abschnitt 4: Jede Nachricht wird sofort gespeichert, nicht erst
+/// am Verbindungsende. Zentrale Stelle statt an jedem der zahlreichen
 /// `history.push(...)`-Aufrufer einzeln zu duplizieren — sonst reicht ein
 /// vergessener Aufrufer, um eine Nachrichtenart lautlos nie zu
 /// persistieren. Persistiert nur, wenn diese Session überhaupt an eine
@@ -343,13 +341,13 @@ async fn wait_before_main_send(
 
 /// Die Nutzer-Nachricht muss bereits vom Aufrufer in den Verlauf von
 /// `session.ai.context` eingetragen worden sein (s.
-/// `app_shell::commands::send_chat_message`). Läuft so lange in Folgerunden
+/// `app_shell::commands::send_turn_impl`). Läuft so lange in Folgerunden
 /// weiter, wie die jeweils letzte Runde zu einem der vier Ausgänge aus Spec
 /// 0021, Abschnitt 3 geführt hat (s. Moduldoc), höchstens aber
 /// `MAX_AUTO_FOLLOWUP_ROUNDS` Runden seit der letzten Nutzerbeteiligung
 /// (Bestätigungsentscheidung oder eingespeiste Nutzer-Nachricht setzen den
 /// Zähler zurück), und bricht sofort ab, sobald
-/// `Session::auto_continue_stop` gesetzt ist (Spec 0021, Abschnitt 5).
+/// `session.conn.auto_continue_stop` gesetzt ist (Spec 0021, Abschnitt 5).
 ///
 /// Rückgabe: `true`, wenn eingereihte Nutzer-Nachrichten in den Verlauf
 /// eingespeist wurden, der Request aber vor dem Versand gestoppt wurde — die
@@ -374,9 +372,10 @@ pub async fn run_chat_turn(
     // Issue #1709: this turn answers the user's message, so an open AI
     // question of this chat is over.
     session.end_question_request();
-    // Issue #102: Sitzungs-Hinweis, falls die Zweitmeinung aktiviert war,
-    // aber beim Verbinden nicht eingerichtet werden konnte.
-    super::action_exec::announce_second_opinion_setup_failure(session, session_id, emitter);
+    // Issues #102, #231, #843: einmalige Sitzungs-Hinweise, falls beim
+    // Verbinden Zweitmeinung, Injection-Check oder Geheimnis-Schwärzung nicht
+    // wie eingestellt eingerichtet werden konnten.
+    super::action_exec::announce_session_setup_notices(session, session_id, emitter);
     // Das Stopp-Flag wird NICHT hier zurückgesetzt, sondern in
     // `app_shell::commands::send_turn_impl` atomar mit dem Start des
     // Turns (Spec 0066: ein Reset erst hier, nach
@@ -439,8 +438,8 @@ pub async fn run_chat_turn(
         // Nutzer-Nachricht beantwortet — Runde 1 dieses Turns (neue
         // Nachricht oder „Weiter") sowie jede spätere Runde, in die
         // gerade eingereihte Nutzer-Nachrichten eingespeist wurden. EINE
-        // automatische Folgerunde nach einer ausgeführten oder geblockten
-        // Aktion (Spec 0021, Abschnitt 3, Fall 4), die ohne Text endet,
+        // automatische Folgerunde nach einem Aktionsergebnis (Spec 0021,
+        // Abschnitt 3, Fälle 1–4), die ohne Text endet,
         // bleibt bewusst still — das Aktions-Ergebnis-Kärtchen ist dort
         // bereits die Antwort, und A1s eigener Retry (im Provider, je
         // Anfrage) deckt eine wegen des Längenlimits leere Folgerunde
@@ -547,8 +546,9 @@ enum RoundOutcome {
     /// Issue #604: the response held only invalid tool calls (feedback is in
     /// the history). One follow-up round lets the model correct itself.
     InvalidOnly,
-    /// Keine Folgerunde: Runde regulär beendet, gestoppt, mit Fehler oder
-    /// Ablehnung des Requests, abgeschnitten, oder nur Text ohne Aktion.
+    /// Keine Folgerunde: Runde regulär beendet, gestoppt, mit Fehler,
+    /// abgeschnitten, vom Modell verweigert (`Refused`), nur Text ohne Aktion
+    /// oder mit einer Frage (verworfene Bestätigung eingeschlossen).
     Finished,
     /// Stopp, bevor der Request überhaupt rausging (Spec 0066, §1).
     StoppedBeforeSend,
@@ -601,7 +601,7 @@ seal_wrapper!(seal_for_note, NoteSuggestion);
 /// ([`ChatRound::First`]) und jede Runde, in die gerade eingereihte
 /// Nutzer-Nachrichten eingespeist wurden
 /// ([`ChatRound::FollowUpWithUserMessages`]); nicht für jede automatische
-/// Folgerunde nach einer ausgeführten/geblockten Aktion
+/// Folgerunde nach einem Aktionsergebnis
 /// ([`ChatRound::FollowUp`]).
 #[expect(clippy::cognitive_complexity, reason = "split planned")]
 #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
@@ -625,7 +625,7 @@ async fn run_one_round(
     // `send_turn_impl` for a new message in another tab of the same
     // session) for up to `SUMMARY_CALL_TIMEOUT`.
     let system_context_parts = session.ai.system_context_parts.lock().await.clone();
-    // Spec 0057, §3: "vor jedem `AiProvider::send()`-Aufruf" — kompaktiert
+    // Spec 0057, §3.1: vor jeder Anfrage an den Provider — kompaktiert
     // nur die an den Provider gesendete Kopie, die gespeicherte Historie in
     // `session.ai.context`/der DB bleibt unangetastet (s.
     // `compaction::compact_for_send`-Moduldoc).
@@ -951,7 +951,7 @@ async fn run_one_round(
                 // hervorgebracht hat, UND nur, wenn diese Runde überhaupt
                 // eine Nutzer-Nachricht beantwortet (`check_for_empty_
                 // response`, s. Funktions-Doc-Kommentar) — eine automatische
-                // Folgerunde nach einer ausgeführten/geblockten Aktion
+                // Folgerunde nach einem Aktionsergebnis
                 // bleibt bewusst still. Nichts davon geht in
                 // Ledger/Historie (das passiert bereits vorher/gar nicht,
                 // dieses Event ist rein informativ fürs Frontend).

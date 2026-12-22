@@ -327,10 +327,11 @@ pub(super) enum ConfirmationSettlement {
 
 /// Step 1 — prepare. Input: the raw proposal. Output: `action` with its
 /// remote path normalised exactly once; the "command proposed" ledger entry
-/// (Spec 0057) is written. Safety property: every later consumer (filter,
+/// (Spec 0057) is written, and the one-shot session notices
+/// (`announce_session_setup_notices`) are announced. Safety property: every later consumer (filter,
 /// risk, preview, execution) sees the same normalised path (Spec 0020).
 pub(super) async fn prepare_action(ctx: &ProposeCtx<'_>, action: &mut AiAction) {
-    announce_second_opinion_setup_failure(ctx.session, ctx.session_id, ctx.emitter);
+    announce_session_setup_notices(ctx.session, ctx.session_id, ctx.emitter);
     if let AiAction::SuggestCommand { command } = &*action {
         emit_activity_event(
             ctx.session,
@@ -536,8 +537,8 @@ async fn announce_proposal(
 }
 
 /// Step 5 — second opinion (Spec 0026, Spec 0092 A3, issue #102). Input:
-/// action and rule-based assessment. Output: the raised data-risk level and
-/// whether the check was unavailable. Safety property: only escalates
+/// action and rule-based assessment. Output: the resulting data-risk level (or
+/// `None` when no check ran) and whether the check was unavailable. Safety property: only escalates
 /// (`escalate_data_risk`); an unavailable check is reported, not ignored.
 /// Runs AFTER the proposal event, so the first display is not delayed.
 async fn run_second_opinion(
@@ -720,8 +721,8 @@ fn begin_confirmation_request(
 
 /// Step 7a — run an auto-approved action. Input: the action that survived all
 /// escalations. Output: whether a result for the AI was recorded (see
-/// `execute_action`). Safety property: the ledger entry "auto approved"
-/// precedes execution; this path builds its `ApprovedAction` only through
+/// `execute_action`). Safety property: for commands and file writes the ledger
+/// entry "auto approved" precedes execution; this path builds its `ApprovedAction` only through
 /// `from_auto_exec` (the user-approval path in `decision.rs` uses
 /// `from_user_approval`).
 async fn run_approved(

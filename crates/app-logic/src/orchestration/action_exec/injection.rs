@@ -200,9 +200,11 @@ pub(crate) async fn check_for_injected_instructions(
     }
 }
 
-/// Einmalige Sitzungs-Hinweise (je höchstens einmal pro Sitzung, über ein
-/// Pending-Flag in `SafetyState`), wenn beim Verbinden ein Schutz nicht wie
-/// eingestellt eingerichtet werden konnte, die Sitzung aber läuft:
+/// Einmalige Sitzungs-Hinweise (je einmal pro Setzen ihres Pending-Flags in
+/// `SafetyState`; das Flag für `REDACTION_INCOMPLETE` wird beim erneuten
+/// Aufbau des Schwärzers, etwa beim Wiederverbinden, erneut gesetzt), wenn
+/// ein Schutz nicht wie eingestellt eingerichtet werden konnte, die Sitzung
+/// aber läuft:
 /// - Issue #102: die Zweitmeinung war aktiviert, konnte aber nicht
 ///   eingerichtet werden (Provider gelöscht, ungültige ID, Zugangsdaten nicht
 ///   auflösbar); Zweitmeinung und Injection-Check fehlen.
@@ -213,7 +215,7 @@ pub(crate) async fn check_for_injected_instructions(
 ///
 /// Wird beim Start eines Chat-Turns und bei jedem Aktionsvorschlag
 /// aufgerufen (auch MCP).
-pub(crate) fn announce_second_opinion_setup_failure(
+pub(crate) fn announce_session_setup_notices(
     session: &Session,
     session_id: SessionId,
     emitter: &dyn EventEmitter,

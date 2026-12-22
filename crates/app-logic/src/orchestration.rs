@@ -29,7 +29,7 @@
 //! ausgeführt werden (Spec 0021, Abschnitt 2). Begrenzt auf
 //! `chat_turn::MAX_AUTO_FOLLOWUP_ROUNDS` Runden seit der letzten
 //! Nutzerbeteiligung (Spec 0021, Abschnitt 4)
-//! sowie jederzeit manuell abbrechbar über `Session::auto_continue_stop`
+//! sowie jederzeit manuell abbrechbar über `session.conn.auto_continue_stop`
 //! (Spec 0021, Abschnitt 5, `app_shell::commands::stop_auto_continuation`). Der
 //! Stopp bricht (Spec 0066) auch einen laufenden KI-Stream und die
 //! Wartezeit vor dem Send sofort ab (`run_one_round`); ein bereits offener
@@ -50,7 +50,7 @@
 //! Testcode ist ausgenommen, aber **nicht von allein**: Ohne
 //! `allow-unwrap-in-tests` in einer `clippy.toml` meldet clippy auch jede
 //! Stelle in den per `#[cfg(test)] mod …;` eingebundenen Testdateien. Die Ausnahme steht
-//! deshalb als `#[expect(…)]` an jeder Testmodul-Deklaration — lokal, statt workspaceweit, damit Lint
+//! deshalb als `#[expect(…)]` an jeder Testmodul-Deklaration, die es braucht — lokal, statt workspaceweit, damit Lint
 //! und Ausnahme vollständig in `orchestration/` bleiben (Spec 0088,
 //! Nicht-Ziel „kein Lint außerhalb von `orchestration/`").
 //!

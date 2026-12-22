@@ -17,7 +17,7 @@ mod risk;
 pub use decide_proposed::{decide_proposed_command, ProposedCommandDecision};
 pub(crate) use execute::{emit_action_error, emit_action_error_with_server_text};
 pub(crate) use injection::{
-    announce_second_opinion_setup_failure, check_for_injected_instructions, INJECTION_REASON_MARKER,
+    announce_session_setup_notices, check_for_injected_instructions, INJECTION_REASON_MARKER,
 };
 pub(crate) use propose::handle_action_proposed;
 pub use propose::{handle_mcp_action_proposed, ApprovalObserver, NoApprovalObserver};

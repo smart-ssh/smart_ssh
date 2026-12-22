@@ -68,9 +68,11 @@ pub enum MasterPasswordError {
     /// „ließ sich nicht schreiben“), und es ist der Fall, in dem **nichts**
     /// verändert wurde.
     WrappingFileUnreachable { detail: String },
-    /// Der Schlüsselbund hat nicht geantwortet, ließ sich nicht schreiben oder
-    /// gab beim Zurücklesen etwas anderes zurück (A15: beim Wechsel zurück auf
-    /// den Schlüsselbund wird die Verpackungsdatei dann **nicht** entfernt).
+    /// Der Schlüsselbund hat nicht geantwortet, ließ sich nicht lesen oder
+    /// schreiben, gab beim Zurücklesen etwas anderes zurück, oder K ließ sich
+    /// nicht neu anlegen und ablegen (`CipherError`, A13 aus D1). Beim Wechsel
+    /// zurück auf den Schlüsselbund wird die Verpackungsdatei dann
+    /// **nicht** entfernt (A15).
     KeychainFailed { detail: String },
     /// A15/Klarstellung 10b: Im Schlüsselbund liegt schon ein Schlüssel,
     /// und es ist **nicht** der, der gerade gilt.
@@ -583,7 +585,9 @@ pub fn switch_to_keychain(
 /// überschreiben".
 ///
 /// Gibt den Zielpfad zurück, damit der Aufrufer ihn im Dialog nennen kann.
-/// `None`, wenn es keine Verpackungsdatei gibt.
+/// `None`, wenn `symlink_metadata` an diesem Ort scheitert — die Datei fehlt,
+/// oder ihre Metadaten sind nicht lesbar (jeder Fehler gilt hier als „nichts
+/// da“, anders als in [`key_mode`], wo nur `NotFound` so gilt).
 pub fn rename_wrapping_file(db_path: &Path, suffix: &str) -> std::io::Result<Option<PathBuf>> {
     let path = wrapping_file_path(db_path);
     if std::fs::symlink_metadata(&path).is_err() {
@@ -792,9 +796,11 @@ fn read_wrapping_file(db_path: &Path) -> Result<Vec<u8>, MasterPasswordError> {
     match std::fs::read(&path) {
         Ok(bytes) => Ok(bytes),
         // **An diesem Ort liegt nichts** — dann, und nur dann, passt der
-        // Vorgang nicht zum Modus. Gefragt wird dasselbe wie in
-        // [`key_mode`] (`symlink_metadata`), damit beide Funktionen nie
-        // Verschiedenes über denselben Zustand sagen: Eine hängende
+        // Vorgang nicht zum Modus. Gefragt wird mit `symlink_metadata` wie in
+        // [`key_mode`], damit beide Funktionen über eine hängende
+        // Verknüpfung dasselbe sagen (jeder Fehler von `symlink_metadata`
+        // gilt hier zusammen mit `NotFound` beim Lesen als „nichts da“,
+        // `key_mode` liest nur dessen `NotFound` so): Eine hängende
         // Verknüpfung ist für `key_mode` der Passwort-Modus, und ihr
         // `NotFound` beim Lesen darf deshalb nicht als „kein Master-Passwort
         // eingerichtet" herauskommen (Klarstellung 10a).
@@ -812,10 +818,10 @@ fn read_wrapping_file(db_path: &Path) -> Result<Vec<u8>, MasterPasswordError> {
     }
 }
 
-/// Von Anfang an mit 0600, und mit `sync_all`, bevor der Aufrufer die Datei
-/// weiterverwendet.
+/// Unter Unix von Anfang an mit 0600 (anderswo gelten die Standardrechte), und
+/// mit `sync_all`, bevor der Aufrufer die Datei weiterverwendet.
 ///
-/// **Die Rechte werden beim Anlegen gesetzt, nicht danach.** Zwischen
+/// **Unter Unix werden die Rechte beim Anlegen gesetzt, nicht danach.** Zwischen
 /// `write` und `set_permissions` läge die Datei
 /// mit den Rechten aus der `umask` auf der Platte; bei einem Chiffrat, das
 /// ein Offline-Rateangriff braucht, ist dieses Fenster eines zu viel.
