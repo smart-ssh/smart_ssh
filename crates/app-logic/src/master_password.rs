@@ -354,7 +354,7 @@ pub fn tidy_up_keychain_after_unlock(
 pub enum KeychainTidyResult {
     /// Der Eintrag war gleich K und ist weg (oder war beim Löschen schon weg).
     Deleted,
-    /// Ein Eintrag liegt noch dort: ein anderer Schlüssel, ein unbrauchbarer
+    /// Der Eintrag wurde nicht gelöscht: ein anderer Schlüssel, ein unbrauchbarer
     /// Eintrag, ein nicht erreichbarer Schlüsselbund oder ein Löschfehler.
     LeftAlone,
     /// Im Schlüsselbund liegt kein Eintrag.

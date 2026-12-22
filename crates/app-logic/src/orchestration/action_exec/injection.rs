@@ -41,7 +41,7 @@ pub(super) fn peek_injection_reason(session: &Session) -> Option<String> {
 }
 
 /// Issue #693: takes the suspicion reason out of the slot. The flag itself is
-/// reset by the caller (`handle_action_proposed`), not here.
+/// reset by the caller (the escalation step of `handle_action_proposed`), not here.
 pub(super) fn take_injection_reason(session: &Session) -> Option<String> {
     lock_tolerating_poison(&session.safety.injection_suspected_reason).take()
 }
@@ -60,8 +60,8 @@ pub(super) fn take_injection_reason(session: &Session) -> Option<String> {
 /// Aktion, nicht "detached vom gesamten Ablauf".
 ///
 /// Setzt bei "ja" `session.safety.injection_suspected` — der nächste
-/// Aktionsvorschlag liest es in `escalate`; `handle_action_proposed` setzt es
-/// zurück, sobald die Eskalation es verbraucht (`consume_injection_suspected`).
+/// Aktionsvorschlag liest es in `escalate`; der Eskalationsschritt von
+/// `handle_action_proposed` (`propose.rs`) setzt es zurück, sobald die Eskalation es verbraucht (`consume_injection_suspected`).
 /// Ein "nein" ändert nichts und setzt einen zuvor erkannten Verdacht nicht
 /// zurück. Ein Provider-Fehler oder ein nicht parsebares Ergebnis lässt
 /// `injection_suspected` unberührt, setzt aber `injection_check_unavailable`
