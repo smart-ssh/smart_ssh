@@ -40,20 +40,25 @@ pub(crate) const LOCAL_SERVER_NAME: &str = "Localhost";
 const NOTES_KEY: &str = "localServerNotes";
 const TAGS_KEY: &str = app_logic::security_settings::LOCAL_SERVER_TAGS_KEY;
 
-/// The stored notes of the local pseudo-server; empty if none are stored.
+/// The stored notes of the local pseudo-server; empty if none are stored or
+/// the settings store is unreadable (see [`try_load_notes`]).
 pub(crate) fn load_notes<R: Runtime>(app: &AppHandle<R>) -> String {
-    app.store(settings_store::settings_store_file())
-        .ok()
-        .and_then(|store| store.get(NOTES_KEY))
-        .and_then(|v| v.as_str().map(str::to_string))
-        .unwrap_or_default()
+    try_load_notes(app).unwrap_or_default()
 }
 
-/// Like [`load_notes`], but an unreadable settings store is `None` instead of
-/// an empty note (issue #2120: an empty note must not stand in for the real
-/// one in a request that may overwrite it).
+/// Like [`load_notes`], but `None` instead of an empty note whenever the real
+/// note cannot be told: the store cannot be opened, `settings.json` is
+/// corrupt or unreadable (the plugin then caches an empty store), the file has
+/// entries while the cached store is empty, or the stored value is not a
+/// string (issue #2120: an empty note must not stand in for the real one in a
+/// request that may overwrite it).
 pub(crate) fn try_load_notes<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    let path = settings_store::settings_store_path(app).ok()?;
+    let file_has_entries = settings_store::check_file_loadable(&path).ok()?;
     let store = app.store(settings_store::settings_store_file()).ok()?;
+    if file_has_entries && store.is_empty() {
+        return None;
+    }
     match store.get(NOTES_KEY) {
         None => Some(String::new()),
         Some(v) => v.as_str().map(str::to_string),
@@ -314,6 +319,25 @@ mod tests {
         let (_, notes_after_write) = target.read().await.unwrap();
         assert_eq!(notes_after_write, "Gekürzte lokale Notiz.");
 
+        reset_local_store(&handle);
+    }
+
+    #[test]
+    fn test_try_load_notes_is_none_for_a_corrupt_settings_file() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        reset_local_store(&handle);
+        save_notes(&handle, "Real note.").unwrap();
+        assert_eq!(try_load_notes(&handle).as_deref(), Some("Real note."));
+
+        let path = settings_store::settings_store_path(&handle).unwrap();
+        let good = std::fs::read(&path).unwrap();
+        std::fs::write(&path, b"{ not json").unwrap();
+        let loaded = try_load_notes(&handle);
+        std::fs::write(&path, good).unwrap();
+
+        assert_eq!(loaded, None);
         reset_local_store(&handle);
     }
 
