@@ -1,3 +1,4 @@
+use crate::orchestration::run_chat_turn;
 use ssh_manager_core::ai::AiEvent;
 use ssh_manager_core::profiles::{GroupId, Server};
 use ssh_manager_core::shared::ServerId;
@@ -330,4 +331,76 @@ async fn test_removed_notes_are_announced_once_as_no_notes_any_more() {
         panic!("expected a text entry");
     };
     assert!(text.contains("no notes any more") || text.contains("keine Notizen mehr"));
+}
+
+/// Issue #2047 AC1: the request after a confirmed update carries the same
+/// system text as the one before, and its history is the previous history plus
+/// the appended entries.
+#[tokio::test]
+async fn test_request_after_a_confirmed_update_keeps_system_text_and_history_prefix() {
+    let mut session = test_session(vec![AiEvent::Done], MockSshTransport::default());
+    let provider = MockAiProvider::with_rounds(vec![vec![AiEvent::Done], vec![AiEvent::Done]]);
+    let received = provider.received_contexts_handle();
+    session.set_ai_provider_for_tests(Box::new(provider));
+    let server_id = session.server_id;
+    let profile_store = InMemoryProfileStore::default();
+    profile_store
+        .servers
+        .lock()
+        .unwrap()
+        .insert(server_id, server_with_note(server_id, "web-1", "NEU-TEXT"));
+    let old = vec![("Server \"web-1\"".to_string(), "ALT-TEXT".to_string())];
+    {
+        let mut parts = session.ai.system_context_parts.lock().await;
+        parts.note_sections = old.clone();
+        session.ai.context.lock().await.system_context = parts.assemble();
+    }
+    *session.ai.announced_notes.lock().await = old;
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    async fn push_user(session: &Session, text: &str) {
+        session.ai.context.lock().await.history.push(ChatMessage {
+            role: Role::User,
+            content: MessageContent::Text(text.to_string()),
+        });
+    }
+
+    push_user(&session, "frage").await;
+    run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    )
+    .await;
+    assert!(
+        execute_note_update(
+            &session,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            NoteTargetSelector::CurrentServer,
+            "NEU-TEXT".to_string(),
+            &TestEmitter::default(),
+            &profile_store,
+            false,
+        )
+        .await
+    );
+    push_user(&session, "weiter").await;
+    run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    )
+    .await;
+
+    let sent = received.lock().unwrap();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].system_context, sent[1].system_context);
+    assert!(sent[0].system_context.contains("ALT-TEXT"));
+    assert!(sent[1].history.len() > sent[0].history.len());
+    assert!(sent[1].history.starts_with(&sent[0].history));
 }
