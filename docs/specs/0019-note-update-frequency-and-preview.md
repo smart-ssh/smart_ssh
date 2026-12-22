@@ -53,11 +53,36 @@ Format (Gruppen: Fakten, die für alle Server der Gruppe gelten).
 - Verlässt sich eine destruktive Aktion auf einen Notiz-Fakt, den die
   Sitzung noch nicht bestätigt hat, prüft die KI ihn vorher mit einem
   günstigen, lesenden Kommando.
-- Eine bestehende Notiz in einem anderen Format wird nicht migriert; der
-  nächste Vorschlag der KI schreibt sie in das neue Format um (als Diff,
-  vom Nutzer zu bestätigen).
 
-Das Format ist reine Führung der KI. Die App prüft, verwirft oder kürzt
+### 2.2 Änderungsregeln für eine bestehende Notiz
+
+Bei der Aktualisierung einer bestehenden Notiz (Server- und Gruppen-Notiz)
+steht in System-Prompt, Anregung beim Verbindungsende und Beschreibung des
+Notiz-Werkzeugs (Deutsch und Englisch), dass die KI nur das wirklich
+Betroffene ändert, damit die Vorschau nur echte Änderungen zeigt:
+
+- Sie geht von der aktuellen Notiz aus und übernimmt jede Zeile, die noch
+  stimmt, Zeichen für Zeichen, auch Leerzeilen, Überschriften, Listenzeichen
+  und Einrückung.
+- Reihenfolge der Zeilen und Abschnitte bleibt; eine Zeile wird nur
+  verschoben, wenn ihre Position sonst falsch oder irreführend wäre.
+- Ein geänderter Fakt wird innerhalb seiner Zeile geändert, der Rest der
+  Zeile bleibt. Ein neuer Fakt kommt in den Abschnitt, in den er gehört; eine
+  Zeile entfällt nur, wenn sie falsch oder veraltet ist oder wenn eine
+  Regel aus 2.1 es verlangt (Geheimnis-Werte, Längengrenze, höchstens 5 Recent changes).
+- Sonst korrekte Zeilen werden nicht umformuliert, umformatiert, übersetzt,
+  sortiert oder verschmolzen.
+- Eine bestehende Notiz in einem anderen Format wird nicht migriert und
+  behält ihre Struktur; neue Fakten kommen dorthin, wo sie in diese Struktur
+  passen. Nur die Abschnittsliste und der Zeilenstil aus 2.1 gelten für eine neue oder leere Notiz und für die
+  ausdrückliche Zusammenfassung einer großen Notiz (Spec 0057); diese
+  Anweisung enthält die Änderungsregeln nicht, denn sie soll umschreiben.
+  Die übrigen Regeln aus 2.1 (keine Geheimnisse, Längengrenze, Nutzer-Constraints
+  unverändert, lesende Prüfung vor destruktiven Aktionen) gelten für jede Notiz.
+- Die KI bekommt gespeicherte Notizen mit `&amp;`, `&lt;`, `&gt;` für `&`, `<`, `>`
+  und schreibt stets die Zeichen selbst zurück.
+
+Format und Änderungsregeln sind reine Führung der KI. Die App prüft, verwirft oder kürzt
 Vorschläge deswegen nicht; Schwärzung, Bestätigung und der Hinweis auf
 große Notizen (Spec 0057) bleiben unverändert.
 

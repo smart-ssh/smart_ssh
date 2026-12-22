@@ -888,35 +888,26 @@ mod unix {
         let calls = RefCell::new(Vec::new());
         let run = |posix: i32, nfs4: Result<Vec<u8>, i32>| {
             calls.borrow_mut().clear();
-            crate::data_dir_trust::acl::check_acl_with(
-                "the data directory /d",
-                c"system.posix_acl_access",
-                true,
-                |name, buf, len| {
-                    calls.borrow_mut().push(name.to_str().unwrap().to_owned());
-                    let result = if name == c"system.posix_acl_access" {
-                        Err(posix)
-                    } else {
-                        nfs4.clone()
-                    };
-                    match result {
-                        Err(errno) => Err(std::io::Error::from_raw_os_error(errno)),
-                        Ok(v) => {
-                            assert!(len >= v.len());
-                            // SAFETY: `buf` has `len >= v.len()` writable bytes.
-                            #[allow(unsafe_code)]
-                            unsafe {
-                                std::ptr::copy_nonoverlapping(
-                                    v.as_ptr(),
-                                    buf.cast::<u8>(),
-                                    v.len(),
-                                );
-                            }
-                            Ok(v.len())
+            crate::data_dir_trust::acl::check_acl_with("the data directory /d", |name, buf, len| {
+                calls.borrow_mut().push(name.to_str().unwrap().to_owned());
+                let result = if name == c"system.posix_acl_access" {
+                    Err(posix)
+                } else {
+                    nfs4.clone()
+                };
+                match result {
+                    Err(errno) => Err(std::io::Error::from_raw_os_error(errno)),
+                    Ok(v) => {
+                        assert!(len >= v.len());
+                        // SAFETY: `buf` has `len >= v.len()` writable bytes.
+                        #[allow(unsafe_code)]
+                        unsafe {
+                            std::ptr::copy_nonoverlapping(v.as_ptr(), buf.cast::<u8>(), v.len());
                         }
+                        Ok(v.len())
                     }
-                },
-            )
+                }
+            })
         };
         let writer = nfs4_value(&[(0, 0x2, "alice@x")]);
         // No POSIX ACL: the NFSv4 attribute is not consulted.
@@ -1010,23 +1001,6 @@ mod unix {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn test_default_acl_does_not_fall_back_to_nfs4() {
-        let calls = std::cell::RefCell::new(Vec::new());
-        let r = crate::data_dir_trust::acl::check_acl_with(
-            "the data directory /d (default ACL)",
-            c"system.posix_acl_default",
-            false,
-            |name, _buf, _len| {
-                calls.borrow_mut().push(name.to_str().unwrap().to_owned());
-                Err(std::io::Error::from_raw_os_error(libc::ENOTSUP))
-            },
-        );
-        assert!(r.is_ok());
-        assert_eq!(*calls.borrow(), ["system.posix_acl_default"]);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
     fn test_acl_verdict_refuses_malformed_value() {
         use crate::data_dir_trust::acl::acl_verdict;
         assert!(acl_verdict(&[]).is_err());
@@ -1097,7 +1071,7 @@ mod unix {
 
     /// Data directory carrying `entries` as its default ACL (`None`: skipped).
     #[cfg(target_os = "linux")]
-    fn resolve_with_default_acl(entries: &[(u16, u16, u32)]) -> Option<Result<(), String>> {
+    fn resolve_with_default_acl(entries: &[(u16, u16, u32)]) -> Option<Result<bool, String>> {
         let tmp = tempfile::tempdir_in("/dev/shm")
             .or_else(|_| tempfile::tempdir())
             .unwrap();
@@ -1108,7 +1082,7 @@ mod unix {
             return None;
         }
         let r = resolve_with(Some(dir.to_str().unwrap()), None, None, None);
-        Some(r.map(|_| ()).map_err(|e| {
+        Some(r.map(|d| d.group_writable).map_err(|e| {
             let canonical = std::fs::canonicalize(&dir).unwrap();
             assert!(
                 e.reason.contains(canonical.to_str().unwrap()),
@@ -1136,13 +1110,76 @@ mod unix {
         let mut ro = BASE_ACL.to_vec();
         ro.extend_from_slice(&[(0x02, 5, 12345), (0x10, 7, u32::MAX)]);
         if let Some(r) = resolve_with_default_acl(&ro) {
-            assert!(r.is_ok(), "{r:?}");
+            assert_eq!(r, Ok(false));
         }
         let mut masked = BASE_ACL.to_vec();
         masked.extend_from_slice(&[(0x02, 7, 12345), (0x10, 5, u32::MAX)]);
         if let Some(r) = resolve_with_default_acl(&masked) {
-            assert!(r.is_ok(), "{r:?}");
+            assert_eq!(r, Ok(false));
         }
+    }
+
+    /// Base-only default ACL (no named entries) with the given group, mask
+    /// (`None`: absent) and other permissions.
+    #[cfg(target_os = "linux")]
+    fn base_default_acl(group: u16, mask: Option<u16>, other: u16) -> Vec<(u16, u16, u32)> {
+        let mut e = vec![
+            (0x01, 7, u32::MAX),
+            (0x04, group, u32::MAX),
+            (0x20, other, u32::MAX),
+        ];
+        e.extend(mask.map(|m| (0x10, m, u32::MAX)));
+        e
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_default_acl_other_write_is_refused() {
+        for other in [2, 3, 7] {
+            for mask in [None, Some(7), Some(5)] {
+                if let Some(r) = resolve_with_default_acl(&base_default_acl(0, mask, other)) {
+                    let reason = r.unwrap_err();
+                    assert!(
+                        reason.contains("default ACL") && reason.contains("other users"),
+                        "{reason}"
+                    );
+                }
+            }
+        }
+        // Read-only or empty `other::` is fine.
+        for other in [0, 4, 5] {
+            if let Some(r) = resolve_with_default_acl(&base_default_acl(0, None, other)) {
+                assert_eq!(r, Ok(false));
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_default_acl_group_write_is_reported_unless_masked() {
+        for mask in [None, Some(7), Some(3)] {
+            if let Some(r) = resolve_with_default_acl(&base_default_acl(7, mask, 0)) {
+                assert_eq!(r, Ok(true), "mask {mask:?}");
+            }
+        }
+        for mask in [Some(5), Some(0)] {
+            if let Some(r) = resolve_with_default_acl(&base_default_acl(7, mask, 0)) {
+                assert_eq!(r, Ok(false), "mask {mask:?}");
+            }
+        }
+        if let Some(r) = resolve_with_default_acl(&base_default_acl(5, None, 0)) {
+            assert_eq!(r, Ok(false));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_default_acl_verdict_rejects_malformed_values() {
+        use crate::data_dir_trust::acl::default_acl_verdict;
+        assert!(default_acl_verdict(&[1, 2]).is_err());
+        let mut v = acl_value(&base_default_acl(0, None, 0));
+        v.push(0);
+        assert!(default_acl_verdict(&v).is_err());
     }
 
     #[cfg(target_os = "linux")]

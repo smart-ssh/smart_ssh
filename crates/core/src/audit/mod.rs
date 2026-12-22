@@ -18,8 +18,8 @@ use crate::ssh::CommandOutput;
 /// Wer/was einen Ledger-Eintrag ausgelöst hat (Spec 0057, §1.1: "Quelle
 /// (`user`/`ai`/`mcp-agent`) — für spätere Audit-„wer"-Unterscheidung").
 ///
-/// Bewusst ein eigenes Enum, nicht identisch mit `app-shell::dto::
-/// ActionOrigin` (kennt nur `Internal`/`Mcp`, lebt außerdem in `app-shell`,
+/// Bewusst ein eigenes Enum, nicht identisch mit `app-logic::dto::
+/// ActionOrigin` (kennt nur `Internal`/`Mcp`, lebt außerdem in `app-logic`,
 /// nicht in `core`) oder `crate::session::SessionOrigin` (kennt nur
 /// `Human`/`McpAgent`, beschreibt wer die ganze *Sitzung* ausgelöst hat,
 /// nicht einen einzelnen Ledger-Eintrag): ein `Confirm`-Klick im
@@ -38,7 +38,7 @@ pub enum LedgerSource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LedgerDecisionOutcome {
     /// Der Nutzer hat im Bestätigungsdialog zugestimmt (inkl. `Edit-then-
-    /// approve`, s. `app-shell::dto::ActionUserDecision`).
+    /// approve`, s. `app-logic::dto::ActionUserDecision`).
     Confirmed,
     /// Der Nutzer hat abgelehnt, ODER die Filter-Engine hat automatisch
     /// blockiert (`Decision::Deny`) — beides ein "Nein", unterschieden
@@ -51,17 +51,18 @@ pub enum LedgerDecisionOutcome {
     AutoApproved,
 }
 
-/// Inhalt eines einzelnen Ledger-Eintrags (Spec 0057, §1.1) — genau die
-/// vier für diese Etappe verlangten Ereignistypen. Bewusst als ein
-/// getaggtes Enum statt vier getrennter Tabellen/Typen: dieselbe, bereits
+/// Inhalt eines einzelnen Ledger-Eintrags (Spec 0057, §1.1): Vorschlag,
+/// Entscheidung, Ausführung, KI-Nachricht, Dateizugriffe, Verbindungsereignis
+/// und Lebenszeichen. Bewusst als ein getaggtes Enum statt getrennter
+/// Typen: dieselbe, bereits
 /// etablierte Konvention wie `ai::MessageContent`
 /// (`persistence-sqlite::chat_session_store`s `content_type`-Spalte +
 /// JSON-`content`).
 ///
 /// **Redaction ist NICHT Aufgabe dieses Typs** — er transportiert nur die
-/// Daten, redigiert werden sie zentral in `app-shell::orchestration::
-/// emit_activity`, unmittelbar bevor ein Eintrag den Store erreicht
-/// (Spec 0057, §1.2 "PFLICHT"). Wer diesen Typ direkt konstruiert (z. B. in
+/// Daten, redigiert werden sie zentral im Activity-Funnel
+/// (`app-logic::orchestration::chat_turn::activity_funnel`), unmittelbar bevor
+/// ein Eintrag die Beobachter erreicht (Spec 0057, §1.2 "PFLICHT"). Wer diesen Typ direkt konstruiert (z. B. in
 /// Tests), muss also selbst redigieren, falls das Ergebnis in einen
 /// echten Store geschrieben werden soll.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -75,7 +76,7 @@ pub enum LedgerEntryContent {
     /// sind `Some`, wenn eine Nutzerregel ausschlaggebend war (aus
     /// `FilterEngine::evaluate_explained`s `EvaluationTrace`) — `None` bei
     /// einer Eskalation ohne Regelbezug (z. B. MCP-Herkunft, Sudo-Passwort,
-    /// s. `app-shell::orchestration::handle_action_proposed`) oder wenn
+    /// s. `app-logic::orchestration::action_exec::handle_action_proposed`) oder wenn
     /// die Hard-Blacklist/der Default (kein `AutoExec` ohne Regel) den
     /// Ausschlag gab; `reason`/`code` decken diese Fälle stattdessen ab.
     Decision {
@@ -88,8 +89,7 @@ pub enum LedgerEntryContent {
     /// Ein Kommando wurde ausgeführt, mit Ergebnis (Spec 0057, §1.1,
     /// dritter Punkt — "stdout/stderr/exit — redigiert"). `output` MUSS
     /// bereits redigiert sein, bevor dieser Wert konstruiert wird (bzw.
-    /// wird von `emit_activity` redigiert, s. Typ-Doc-Kommentar
-    /// oben).
+    /// wird vom Activity-Funnel redigiert, s. Typ-Doc-Kommentar oben).
     CommandExecuted {
         command: String,
         output: CommandOutput,

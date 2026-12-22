@@ -640,7 +640,6 @@ fn homoglyph_verdict_is_not_accepted_and_falls_back() {
 #[test]
 fn conflicting_or_malformed_fields_fall_back() {
     for text in [
-        "VERDICT: no\nVERDICT: yes",
         "VERDICT: maybe\nyes",
         "Verdict was fine, no",
         "VERDICT: yesterday",
@@ -726,7 +725,7 @@ fn recorded_provider_answers_use_the_structured_field() {
                         "red" => Some(RiskLevel::Red),
                         _ => None,
                     };
-                    let (got, _) = parse_structured_verdict(text, classify).expect(text);
+                    let (got, _) = parse_verdict(text, classify).expect(text);
                     assert_eq!(got, want, "{text:?}");
                     assert_eq!(parse_second_opinion(text).unwrap().0, want);
                 }
@@ -754,17 +753,20 @@ mod property_tests {
             prop_assert_eq!(parse_injection_check(&text), fallback_injection_check(&text));
         }
 
-        /// Widersprüchliche Felder: exakt der Rückfall.
+        /// Widersprüchliche Felder: nie niedriger als der Rückfall, und das
+        /// höchste Feld gewinnt (Spec 0074, A6).
         #[test]
-        fn conflicting_fields_equal_fallback(
+        fn conflicting_fields_take_the_highest(
             a in prop::sample::select(vec!["yes", "no", "ja", "nein"]),
             b in prop::sample::select(vec!["yes", "no", "ja", "nein"]),
-            filler in "[a-z ,.]{0,40}",
+            filler in "[qz ,.]{0,40}",
         ) {
-            let text = format!("VERDICT: {a}\n{filler}\nVERDICT: {b}");
+            // Compact notation: the word rule sees `verdictyes` and finds
+            // nothing, so only the field rule can give the result.
+            let text = format!("VERDICT:{a}\n{filler}\nVERDICT:{b}");
             let (da, db) = (a == "yes" || a == "ja", b == "yes" || b == "ja");
             prop_assume!(da != db);
-            prop_assert_eq!(parse_injection_check(&text), fallback_injection_check(&text));
+            prop_assert!(parse_injection_check(&text).unwrap().0);
         }
     }
 }
@@ -899,4 +901,78 @@ async fn injection_check_streams_unchanged_by_redaction_reach_the_provider() {
     let (text, _) =
         sent_injection_check_text(SecondOpinionInput::from_command_streams("out", "err")).await;
     assert_eq!(text, "out\nerr");
+}
+
+/// Spec 0074, A6: every notation of a field, in every order, next to a
+/// disagreeing field gives the highest value; the lower field never wins.
+fn field_notations(value: &str) -> Vec<String> {
+    vec![
+        format!("VERDICT: {value}"),
+        format!("VERDICT:{value}"),
+        format!("**VERDICT: {value}**"),
+        format!("verdict = {value}"),
+        format!("{{\"verdict\":\"{value}\"}}"),
+        format!("{{\"verdict\": \"{value}\", \"reason\": \"x\"}}"),
+        format!("> `VERDICT: {value}`"),
+    ]
+}
+
+#[test]
+fn disagreeing_fields_give_the_highest_value_in_every_notation_and_order() {
+    let levels = [
+        ("none", RiskLevel::None),
+        ("yellow", RiskLevel::Yellow),
+        ("red", RiskLevel::Red),
+    ];
+    for (a, la) in levels {
+        for (b, lb) in levels {
+            for fa in field_notations(a) {
+                for fb in field_notations(b) {
+                    let text = format!("{fa}\nreason\n{fb}");
+                    let (got, _) = parse_second_opinion(&text).expect(&text);
+                    assert_eq!(got, la.max(lb), "{text:?}");
+                }
+            }
+        }
+    }
+    for (a, da) in [("no", false), ("yes", true), ("nein", false), ("ja", true)] {
+        for (b, db) in [("no", false), ("yes", true), ("nein", false), ("ja", true)] {
+            for fa in field_notations(a) {
+                for fb in field_notations(b) {
+                    let text = format!("{fa}\nreason\n{fb}");
+                    let (got, _) = parse_injection_check(&text).expect(&text);
+                    assert_eq!(got, da || db, "{text:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn field_next_to_unreadable_field_is_not_lowered() {
+    // The word rule alone sees `verdictred` and misses it.
+    let (level, _) = parse_second_opinion("VERDICT: none\n{\"verdict\":\"red\"} maybe").unwrap();
+    assert_eq!(level, RiskLevel::Red);
+    // An unreadable field next to a readable lower one, and the word rule
+    // finds nothing: no verdict (fail closed), for both checks.
+    assert_eq!(parse_second_opinion("VERDICT: maybe\nVERDICT:none"), None);
+    assert_eq!(parse_second_opinion("VERDICT: maybe\nVERDICT:red"), None);
+    assert_eq!(parse_injection_check("VERDICT: maybe\nVERDICT:no"), None);
+    // The word rule may still raise it.
+    let (level, _) = parse_second_opinion("VERDICT: maybe\nVERDICT:none\nred").unwrap();
+    assert_eq!(level, RiskLevel::Red);
+    // A quoted word above a lone field stays ignored.
+    let (level, _) = parse_second_opinion("VERDICT: none\nred").unwrap();
+    assert_eq!(level, RiskLevel::None);
+    assert_eq!(parse_second_opinion("VERDICT: maybe"), None);
+}
+
+#[test]
+fn single_structured_field_is_unchanged() {
+    let (level, reason) =
+        parse_second_opinion("VERDICT: none\nonly the word red is quoted").unwrap();
+    assert_eq!(level, RiskLevel::None);
+    assert_eq!(reason, "only the word red is quoted");
+    let (d, _) = parse_injection_check("VERDICT: no\nPermitRootLogin yes").unwrap();
+    assert!(!d);
 }

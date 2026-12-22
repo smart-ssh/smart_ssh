@@ -1,18 +1,18 @@
 //! Längen-Cap für Inhalt, der an den optionalen Zweitmeinungs-Provider geht
 //! (Spec 0043, Fund C) — sowohl die Daten-Risiko-Zweitmeinung (Spec 0026,
 //! Abschnitt 3) als auch die Prompt-Injection-Fencing-Prüfung (Spec 0039,
-//! Abschnitt 5.2) nutzen dieselbe "eine Infrastruktur" (s.
-//! `app_shell::risk_second_opinion`-Doc-Kommentar), also auch denselben Cap.
+//! Abschnitt 5.2) nutzen dieselbe Infrastruktur (`app_logic::second_opinion`),
+//! also auch denselben Cap.
 //!
-//! Reine Kürzungslogik hier in `core`, nicht in `app-shell` (Architektur-
-//! Regel: `core` enthält die Domänenlogik, `app-shell` verdrahtet nur) —
+//! Reine Kürzungslogik hier in `core`, nicht in der Anwendungsschicht (Architektur-
+//! Regel: `core` enthält die Domänenlogik) —
 //! `app_logic::second_opinion` (`SecondOpinionInput`) ruft
 //! [`truncate_for_second_opinion`] bzw. [`truncate_streams_for_second_opinion`]
 //! auf, bevor es den Provider aufruft.
 
 /// Default-Längen-Cap (Spec 0043, Abschnitt 4): die Zweitmeinung braucht nur
 /// genug Kontext zur Einschätzung, nicht den vollen Output — reine Kosten-/
-/// Timeout-Frage (Redaction läuft bereits davor, kein Secret-Leak-Risiko).
+/// Timeout-Frage (die Kommando-Ausgabe ist davor redigiert).
 pub const DEFAULT_SECOND_OPINION_MAX_LEN: usize = 16 * 1024; // 16 KB
 
 /// Kürzt `content`, falls es über `max_len` Bytes liegt: behalten werden Kopf
