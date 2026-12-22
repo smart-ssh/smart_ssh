@@ -98,10 +98,12 @@ fn is_cp_copy_error_too_large(stderr: &str, tmp: &str) -> bool {
 /// (SFTP has no inode, so this is the strongest identity check available).
 /// Anything else, or a failed check, fails the backup, and a stray entry
 /// inside a directory is removed. The sibling is removed whether or not the
-/// copy, the link or the checks succeeded; the first error wins. The copy is
-/// bounded by `old_size` (see [`privileged_copy_command`]); hitting that bound
-/// fails with `SftpBackupSizeMismatch`. Needs a file system that allows hard
-/// links; otherwise the backup, and with it the write, fails.
+/// copy, the link or the checks succeeded; the first error wins. An entry
+/// whose removal fails is named in the error (`SshError::LeftoverOnServer`),
+/// which keeps the code of the first error. The copy is bounded by `old_size`
+/// (see [`privileged_copy_command`]); hitting that bound fails with
+/// `SftpBackupSizeMismatch`. Needs a file system that allows hard links;
+/// otherwise the backup, and with it the write, fails.
 pub(super) async fn copy_to_backup_via_sudo(
     approval: &ApprovedFileWrite,
     session: &Session,
@@ -132,16 +134,31 @@ pub(super) async fn copy_to_backup_via_sudo(
     };
     let rm_cmd = under_posix_sh(&format!("sudo -S rm -f -- {}", shell_single_quote(&tmp)));
     let removed = execute_privileged(approval, session, &rm_cmd, password).await;
-    let stray_removed = match stray {
+    let stray_removed = match &stray {
         Some(stray) => {
-            let cmd = under_posix_sh(&format!("sudo -S rm -f -- {}", shell_single_quote(&stray)));
+            let cmd = under_posix_sh(&format!("sudo -S rm -f -- {}", shell_single_quote(stray)));
             execute_privileged(approval, session, &cmd, password).await
         }
         None => Ok(()),
     };
-    linked?;
-    removed?;
-    stray_removed
+    // A failed removal must not vanish behind the error that came first: the
+    // entry is still on the server, so the error names it and keeps its code.
+    let mut leftover = Vec::new();
+    if removed.is_err() {
+        leftover.push(tmp);
+    }
+    if let (Some(stray), Err(_)) = (stray, &stray_removed) {
+        leftover.push(stray);
+    }
+    let first = linked.err().or(removed.err()).or(stray_removed.err());
+    match first {
+        None => Ok(()),
+        Some(cause) if leftover.is_empty() => Err(cause),
+        Some(cause) => Err(SshError::LeftoverOnServer {
+            cause: Box::new(cause),
+            paths: leftover,
+        }),
+    }
 }
 
 /// Checks that `backup` is free, links `tmp` to it and checks that the name

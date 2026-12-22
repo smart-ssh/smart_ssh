@@ -1,0 +1,176 @@
+//! Tests for the leftover entries of a failed cleanup in the privileged
+//! backup of the sudo write fallback (issue #2365).
+
+use ssh_manager_core::ssh::mock::MockSftpSession;
+
+use crate::events::TestEmitter;
+
+use super::super::test_support::*;
+use super::tests_activity::{observed, propose, session_allowing_all};
+use super::*;
+
+/// Exit status of one privileged step in [`sudo_backup_error`].
+#[derive(Clone, Copy)]
+struct StepExit(i32);
+
+/// Issue #2365: runs the sudo fallback of a write whose privileged backup
+/// steps end with the given exit statuses (`cp`: 153 is the file size limit,
+/// `ln`, `rm`: 0 is success) and returns the chat error and the executed
+/// commands.
+async fn sudo_backup_error(
+    steps: (StepExit, StepExit, StepExit),
+) -> (serde_json::Value, Vec<String>) {
+    sudo_backup_error_in(steps, false).await
+}
+
+/// Like [`sudo_backup_error`]; with `backup_is_dir` the backup name is a
+/// directory once `ln` has run, so the link lands inside it as a stray entry.
+async fn sudo_backup_error_in(
+    (cp_exit, ln_exit, rm_exit): (StepExit, StepExit, StepExit),
+    backup_is_dir: bool,
+) -> (serde_json::Value, Vec<String>) {
+    let path = "/etc/grows";
+    let sftp = MockSftpSession::new()
+        .with_file(path, vec![0u8; 8])
+        .with_permission_denied(path)
+        // The SFTP backup read is denied, so the write reaches the sudo copy.
+        .with_read_failure_after(path, 0);
+    let sftp = if backup_is_dir {
+        sftp.with_lstat_prefix(format!("{path}.smartssh-backup-"), true, false)
+    } else {
+        sftp
+    };
+    let step = |exit: StepExit, stderr: &str| CommandOutput {
+        stdout: Vec::new(),
+        stderr: stderr.as_bytes().to_vec(),
+        exit_code: Some(exit.0),
+        truncated: false,
+    };
+    let transport = MockSshTransport::default()
+        .with_prefix_response(
+            "/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ",
+            step(cp_exit, "cp: failed"),
+        )
+        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", step(ln_exit, "ln: failed"))
+        .with_prefix_response(
+            "/bin/sh -c 'sudo -S rm -f -- ",
+            step(rm_exit, "rm: connection lost"),
+        );
+    let executed = transport.executed_handle();
+    let mut session = session_allowing_all(transport);
+    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
+    let (session, _rx) = observed(session);
+    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    tokio::join!(
+        propose(
+            &session,
+            AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "new".to_string(),
+            },
+            ActionOrigin::Internal,
+            &emitter,
+            &confirmations,
+            Uuid::new_v4(),
+        ),
+        approve_first_proposed_action(&emitter, &confirmations)
+    );
+    let errors: Vec<serde_json::Value> = emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(name, _)| name == crate::event_names::CHAT_ERROR)
+        .map(|(_, payload)| payload.clone())
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let commands = executed.lock().unwrap().clone();
+    (errors[0].clone(), commands)
+}
+
+/// Issue #2365: the leftover paths of a chat error, from the structured field.
+fn leftover_paths(error: &serde_json::Value) -> Vec<String> {
+    error["leftoverPaths"]
+        .as_array()
+        .map(|a| a.iter().map(|p| p.as_str().unwrap().to_owned()).collect())
+        .unwrap_or_default()
+}
+
+/// Issue #2365: a limit hit whose removal of the partial copy fails keeps the
+/// size-limit code and names the leftover file as a structured value.
+#[tokio::test]
+async fn test_sudo_backup_limit_hit_with_failed_removal_names_the_leftover() {
+    let (error, commands) = sudo_backup_error((StepExit(153), StepExit(0), StepExit(1))).await;
+    assert_eq!(error["code"], "SSH_SFTP_BACKUP_SIZE_MISMATCH", "{error}");
+    let paths = leftover_paths(&error);
+    assert_eq!(paths.len(), 1, "{error}");
+    assert!(
+        paths[0].starts_with("/etc/grows.smartssh-backup-"),
+        "{paths:?}"
+    );
+    assert!(
+        commands.iter().any(|c| c.contains("rm -f --")),
+        "{commands:?}"
+    );
+}
+
+/// Issue #2365: a limit hit whose partial copy was removed gives the plain
+/// size-limit error, without leftover paths.
+#[tokio::test]
+async fn test_sudo_backup_limit_hit_with_removed_copy_keeps_the_size_error() {
+    let (error, _) = sudo_backup_error((StepExit(153), StepExit(0), StepExit(0))).await;
+    assert_eq!(error["code"], "SSH_SFTP_BACKUP_SIZE_MISMATCH", "{error}");
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.contains("larger than its reported size"),
+        "{message}"
+    );
+    assert!(error.get("leftoverPaths").is_none(), "{error}");
+}
+
+/// Issue #2365: the copy succeeded, the link fails and so does the removal of
+/// the sibling: the link error keeps its code and the sibling is named.
+#[tokio::test]
+async fn test_sudo_backup_link_failure_with_failed_removal_names_the_sibling() {
+    let (error, _) = sudo_backup_error((StepExit(0), StepExit(1), StepExit(1))).await;
+    let paths = leftover_paths(&error);
+    assert_eq!(paths.len(), 1, "{error}");
+    assert!(
+        paths[0].starts_with("/etc/grows.smartssh-backup-"),
+        "{paths:?}"
+    );
+    assert_ne!(error["code"], "SSH_SFTP_BACKUP_SIZE_MISMATCH", "{error}");
+    assert!(error["code"].is_string(), "{error}");
+}
+
+/// Issue #2365: a copy failure other than the size limit with a failed removal
+/// names the leftover too.
+#[tokio::test]
+async fn test_sudo_backup_other_copy_failure_with_failed_removal_names_the_leftover() {
+    let (error, _) = sudo_backup_error((StepExit(1), StepExit(0), StepExit(1))).await;
+    assert_eq!(leftover_paths(&error).len(), 1, "{error}");
+    assert_ne!(error["code"], "SSH_SFTP_BACKUP_SIZE_MISMATCH", "{error}");
+}
+
+/// Issue #2365: a failed copy whose removal works names nothing.
+#[tokio::test]
+async fn test_sudo_backup_copy_failure_with_removed_copy_names_nothing() {
+    let (error, _) = sudo_backup_error((StepExit(1), StepExit(0), StepExit(0))).await;
+    assert!(error.get("leftoverPaths").is_none(), "{error}");
+}
+
+/// Issue #2365: `ln` linked into a directory at the backup name and both
+/// removals fail: the sibling and the stray entry inside the directory are
+/// both named.
+#[tokio::test]
+async fn test_sudo_backup_stray_link_with_failed_removals_names_both_entries() {
+    let (error, _) = sudo_backup_error_in((StepExit(0), StepExit(0), StepExit(1)), true).await;
+    let paths = leftover_paths(&error);
+    assert_eq!(paths.len(), 2, "{error}");
+    let sibling = &paths[0];
+    let name = sibling.rsplit('/').next().unwrap();
+    let backup = sibling.rsplit_once('.').unwrap().0;
+    assert_eq!(paths[1], format!("{backup}/{name}"), "{paths:?}");
+}
