@@ -135,19 +135,6 @@ async fn remote_kind(sftp: &mut impl SftpSession, path: &str) -> Result<Option<b
     }
 }
 
-/// Like [`remote_kind`], but a link to a folder counts as that folder (the
-/// target folder of a re-upload may be reached through a link).
-async fn remote_dir_kind(
-    sftp: &mut impl SftpSession,
-    path: &str,
-) -> Result<Option<bool>, SshError> {
-    match sftp.stat(path).await {
-        Ok(entry) => Ok(Some(entry.is_dir)),
-        Err(SshError::SftpNoSuchFile(_)) => Ok(None),
-        Err(err) => Err(err),
-    }
-}
-
 /// First step of a folder upload: what would be uploaded, and which
 /// existing remote files it would overwrite. Writes nothing.
 #[tauri::command]
@@ -279,7 +266,9 @@ async fn ensure_remote_dir(
     let mut guard = lock_browser_sftp(session, channel).await;
     let elevated_user = guard.elevated_user();
     let mut sftp = guard.sftp().await?;
-    match remote_dir_kind(&mut sftp, path).await? {
+    // Not following a link: a link at a folder's path is a conflict, whatever
+    // it points to, so the upload never writes through a link (issue #2270).
+    match remote_kind(&mut sftp, path).await? {
         Some(true) => Ok(false),
         Some(false) => Err(CommandError::with_code(
             "Am Zielpfad existiert bereits eine Datei, kein Ordner.",

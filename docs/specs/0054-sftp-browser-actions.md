@@ -382,9 +382,16 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     mehreren Teilen übertragen wird. Im erhöhten Modus wird vor jedem Teil
     erneut geprüft, ob die erhöhten Rechte noch gelten.
   - Bricht der Nutzer ab oder scheitert der Upload, wird die unvollständige
-    Datei entfernt, aber nur, wenn dieser Upload sie angelegt hat. Eine
-    bestätigt überschriebene Datei bleibt, und die Übertragung nennt den Pfad
-    der unvollständigen Datei.
+    Datei entfernt, aber nur, wenn dieser Upload sie angelegt hat **und** der
+    Pfad noch zu dieser Datei führt: Ist ein Ordner darüber durch einen Link
+    ersetzt worden oder der Name selbst ein Link oder Ordner geworden, wird
+    nichts entfernt. Eine bestätigt überschriebene Datei bleibt. In jedem Fall,
+    in dem die unvollständige Datei bleibt (auch bei einem Fehler, nicht nur
+    beim Abbruch), nennt die Zeile ihren Pfad. Im erhöhten Modus werden der
+    Upload und das Entfernen der Teildatei protokolliert, unter dem Nutzer, mit
+    dem die Datei geöffnet wurde.
+  - Wird das Anlegen abgelehnt, weil der Name inzwischen vergeben ist, entsteht
+    keine Übertragungszeile; die App zeigt nur die Überschreib-Vorschau.
 - **Ordner hochladen:** ein lokaler Ordner samt Unterordnern in den aktuellen
   Remote-Ordner, über den Eintrag „Ordner hochladen“ neben „Hochladen“ oder
   per Drag-and-Drop. Der Inhalt landet in
@@ -404,7 +411,9 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     werden wiederverwendet. Liegt an einem Zielpfad eine Datei statt eines
     Ordners (oder umgekehrt), schlägt dieser Eintrag fehl. Dateien, die es auf
     dem Server noch nicht gibt, brauchen keine Bestätigung.
-    Jede Datei wird wie beim Einzel-Upload exklusiv angelegt; überschrieben
+    Ein Link an einem Ordnerpfad (auch am Zielordner) wird nicht verfolgt,
+    sondern gilt als Konflikt mit einer Datei; darunter wird nichts
+    geschrieben. Jede Datei wird wie beim Einzel-Upload exklusiv angelegt; überschrieben
     werden nur Dateien aus der bestätigten Liste. Hat jemand eine Datei nach
     der Bestätigung angelegt, wird sie nicht überschrieben, sondern als
     übersprungen bzw. fehlgeschlagen gemeldet. Scheitert die Prüfung auf

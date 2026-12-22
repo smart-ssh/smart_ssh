@@ -127,6 +127,7 @@ fn test_sftp_transfer_end_and_progress_wire_format() {
         SftpTransferEnd::Failed {
             error: "boom".into(),
             error_code: Some("SSH_SFTP_TREE_CHANGED"),
+            incomplete_remote_path: None,
         },
         7,
     );

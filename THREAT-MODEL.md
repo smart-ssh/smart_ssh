@@ -646,7 +646,13 @@ File-browser uploads create a new remote file exclusively (SFTP create with
 exclusive flag) and only replace an existing one after the user confirmed the
 overwrite; the existence check uses `lstat`, so a link counts as taken and only
 "no such file" counts as free. One writer handle serves the whole upload, and
-the elevated channel re-checks its revocation before every write.
+the elevated channel re-checks its revocation before every write. A folder
+the folder upload creates or reuses is checked with `lstat` and a link there is
+a conflict. After a stop or failure the partial file is removed only if the
+upload created it and the path still leads to it (no folder above replaced by a
+link, the name itself still a regular file); otherwise it stays and the
+transfer row names it. An elevated upload and its removal are audited under the
+user the file was opened with.
 
 An extension of an embedding application has one more server-mutating path
 outside the filter, of the same class as a manual file-browser action: it can

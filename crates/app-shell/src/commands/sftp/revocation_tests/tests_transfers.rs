@@ -1194,3 +1194,71 @@ async fn test_elevated_recursive_operations_stop_when_a_folder_becomes_a_link() 
         assert!(s.normal.calls().is_empty(), "{op}: {:?}", s.normal.calls());
     }
 }
+
+/// Issue #2270: an elevated upload that is cancelled writes one audit line for
+/// the upload and one for the removal of its partial file, each with the
+/// target user.
+#[tokio::test]
+async fn test_2270_a_cancelled_elevated_upload_audits_the_upload_and_the_removal() {
+    let elevated = GatedSftp::small_tree(0);
+    elevated.pause_after_chunk(1);
+    let s = setup(Box::new(elevated.clone())).await;
+    let (logs, _capture) = capture_logs();
+    let emitter = Arc::new(app_logic::events::TestEmitter::default());
+    let dir = tempfile::tempdir().unwrap();
+    let local = dir.path().join("up.bin");
+    std::fs::write(&local, three_chunk_content()).unwrap();
+    let upload = spawn_upload(&s, &emitter, local, "/t/up.bin");
+    elevated.wait_until_chunk_paused().await;
+    let id: uuid::Uuid = s.registry.ops().running_elevated(s.session_id)[0]
+        .id
+        .parse()
+        .unwrap();
+    s.registry.ops().cancel(s.session_id, id);
+    elevated.release_chunk();
+    join(upload, &elevated).await.expect_err("cancelled");
+
+    for (action, ok) in [("upload", "false"), ("remove partial upload", "true")] {
+        let lines = logs.audit_lines(action, "/t/up.bin");
+        assert_eq!(lines.len(), 1, "{action}: {lines:?}");
+        assert_eq!(lines[0].get("ok").map(String::as_str), Some(ok), "{action}");
+        assert_eq!(
+            lines[0].get("target_user").map(String::as_str),
+            Some("root"),
+            "{action}"
+        );
+    }
+}
+
+/// Issue #2270: a revocation in the middle of an elevated upload still leaves
+/// the upload's audit line with the target user the upload was opened under.
+#[tokio::test]
+async fn test_2270_a_revoked_elevated_upload_keeps_its_audit_line_with_the_opening_user() {
+    let elevated = GatedSftp::small_tree(0);
+    let s = setup(Box::new(elevated.clone())).await;
+    let slot = s.slot();
+    let (logs, _capture) = capture_logs();
+    // Revoke before the second operation (the first write), after the open.
+    let (sessions, registry, session_id) = (s.sessions.clone(), s.registry.clone(), s.session_id);
+    let second = slot.clone();
+    slot.set_before_operation_hook(Box::new(move || {
+        let (sessions, registry) = (sessions.clone(), registry.clone());
+        second.set_before_operation_hook(Box::new(move || {
+            registry.remove_session(&sessions, session_id);
+        }));
+    }));
+    let emitter = Arc::new(app_logic::events::TestEmitter::default());
+    let dir = tempfile::tempdir().unwrap();
+    let local = dir.path().join("up.bin");
+    std::fs::write(&local, three_chunk_content()).unwrap();
+    let upload = spawn_upload(&s, &emitter, local, "/t/up.bin");
+    join(upload, &elevated).await.expect_err("revoked");
+
+    let lines = logs.audit_lines("upload", "/t/up.bin");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0].get("ok").map(String::as_str), Some("false"));
+    assert_eq!(
+        lines[0].get("target_user").map(String::as_str),
+        Some("root")
+    );
+}

@@ -106,7 +106,7 @@ impl Setup {
         .await
     }
 
-    fn transfer_events(&self) -> usize {
+    pub(super) fn transfer_events(&self) -> usize {
         self.emitter
             .events
             .lock()

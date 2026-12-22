@@ -82,11 +82,15 @@ pub enum SftpTransferEnd {
     },
     /// `error_code`: stable code of the error (`SshError::code`), when the
     /// failure has one, so the row can show it translated instead of `error`.
+    /// `incomplete_remote_path`: an upload that failed after it had written
+    /// to the server and whose partial file is still there (issue #2270).
     #[serde(rename_all = "camelCase")]
     Failed {
         error: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         error_code: Option<&'static str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        incomplete_remote_path: Option<String>,
     },
 }
 

@@ -73,6 +73,8 @@ async fn test_2270_a_taken_name_ends_with_already_exists_and_changes_nothing() {
 
     assert_eq!(err.code, Some("SSH_SFTP_ALREADY_EXISTS"));
     assert_eq!(s.remote.file_content("/t/a.txt").unwrap(), b"alt");
+    // The refusal leads to the overwrite preview, not to a failed row.
+    assert_eq!(s.transfer_events(), 0);
     let calls = s.remote.calls();
     assert!(
         calls
@@ -142,6 +144,8 @@ async fn test_2270_a_refused_exclusive_create_is_an_error_without_fallback() {
         .expect_err("refused");
 
     assert_eq!(err.code, Some("SSH_SFTP_PERMISSION_DENIED"));
+    // Any other refusal still shows its row: started and failed.
+    assert_eq!(s.transfer_events(), 2);
     assert!(remote.file_content("/t/new.txt").is_none());
     assert!(remote.calls().iter().all(|c| !c.starts_with("write")));
 }
@@ -173,6 +177,104 @@ async fn test_2270_a_failed_upload_removes_only_a_file_it_created() {
     assert!(remote.calls().iter().all(|c| !c.starts_with("remove")));
 }
 
+fn finished_ends(s: &Setup) -> Vec<serde_json::Value> {
+    s.emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(name, _)| name == "sftp-transfer-finished")
+        .map(|(_, payload)| payload["end"].clone())
+        .collect()
+}
+
+/// The partial file is removed only while the name still leads to what the
+/// upload created: a folder above replaced by a link (the canonical path
+/// differs), a link or a folder at the name itself are left alone, and the
+/// failed row names the file.
+#[tokio::test]
+async fn test_2270_cleanup_does_not_follow_a_replaced_path() {
+    // Folder above replaced by a link.
+    let s = setup().await;
+    let remote = s
+        .remote
+        .clone()
+        .with_write_failure_containing("fail")
+        .with_real_path("/t", "/elsewhere/t");
+    s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
+    let local = granted_file(&s, "fail.txt", b"neu");
+    upload_with(&s, &local, "/t/fail.txt", false)
+        .await
+        .expect_err("write fails");
+    assert!(remote.file_content("/t/fail.txt").is_some(), "kept");
+    assert!(remote.calls().iter().all(|c| !c.starts_with("remove")));
+    let ends = finished_ends(&s);
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    assert_eq!(ends[0]["state"], "failed");
+    assert_eq!(ends[0]["incompleteRemotePath"], "/t/fail.txt");
+
+    // No canonical answer: the lstat chain finds the link above.
+    let s = setup().await;
+    let remote = s
+        .remote
+        .clone()
+        .with_write_failure_containing("fail")
+        .with_lstat_rule(|p| (p == "/t").then(|| Ok(lstat_entry(p, false, true))));
+    s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
+    let local = granted_file(&s, "fail.txt", b"neu");
+    upload_with(&s, &local, "/t/fail.txt", false)
+        .await
+        .expect_err("write fails");
+    assert!(remote.calls().iter().all(|c| !c.starts_with("remove")));
+    assert_eq!(finished_ends(&s)[0]["incompleteRemotePath"], "/t/fail.txt");
+
+    // The name itself became a link: not removed through it.
+    let s = setup().await;
+    let remote = s
+        .remote
+        .clone()
+        .with_write_failure_containing("fail")
+        .with_real_path("/t", "/t")
+        .with_lstat_rule(|p| (p == "/t/fail.txt").then(|| Ok(lstat_entry(p, false, true))));
+    s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
+    let local = granted_file(&s, "fail.txt", b"neu");
+    upload_with(&s, &local, "/t/fail.txt", false)
+        .await
+        .expect_err("write fails");
+    assert!(remote.calls().iter().all(|c| !c.starts_with("remove")));
+    assert_eq!(finished_ends(&s)[0]["incompleteRemotePath"], "/t/fail.txt");
+
+    // Unchanged path (canonical answer equal): removed, nothing named.
+    let s = setup().await;
+    let remote = s
+        .remote
+        .clone()
+        .with_write_failure_containing("fail")
+        .with_real_path("/t", "/t");
+    s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
+    let local = granted_file(&s, "fail.txt", b"neu");
+    upload_with(&s, &local, "/t/fail.txt", false)
+        .await
+        .expect_err("write fails");
+    assert!(remote.file_content("/t/fail.txt").is_none(), "removed");
+    assert!(finished_ends(&s)[0].get("incompleteRemotePath").is_none());
+}
+
+/// A confirmed overwrite that fails halfway leaves the file as it is; the row
+/// names it.
+#[tokio::test]
+async fn test_2270_a_failed_confirmed_overwrite_names_the_incomplete_file() {
+    let s = setup().await;
+    let remote = s.remote.clone().with_write_failure_containing("fail");
+    put(&remote, "/t/fail.txt", b"alt".to_vec());
+    s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
+    let local = granted_file(&s, "fail.txt", b"neu");
+    upload_with(&s, &local, "/t/fail.txt", true)
+        .await
+        .expect_err("write fails");
+    assert_eq!(finished_ends(&s)[0]["incompleteRemotePath"], "/t/fail.txt");
+}
+
 /// A stop (cancel, revocation) ends in `discard_partial_upload`: it removes the
 /// partial file only when this upload created it.
 #[tokio::test]
@@ -192,7 +294,8 @@ async fn test_2270_a_stopped_upload_removes_only_a_file_it_created() {
             op: &op,
             folder: false,
         };
-        let incomplete = transfer::discard_partial_upload(&run, "/t/part.txt", overwrite).await;
+        let incomplete =
+            transfer::discard_partial_upload(&run, "/t/part.txt", overwrite, None).await;
         assert_eq!(remote.file_content("/t/part.txt").is_none(), removed);
         assert_eq!(incomplete.is_some(), !removed, "overwrite={overwrite}");
     }
@@ -355,4 +458,50 @@ async fn test_2270_folder_upload_reports_a_failed_check_and_uploads_nothing_ther
     assert_eq!(summary.files_uploaded, 0);
     assert_eq!(summary.failed.len(), 1, "{summary:?}");
     assert!(remote.file_content("/t/proj/a.txt").is_none());
+}
+
+/// A link at the path of a folder the upload would create or reuse is a
+/// conflict (it is not followed): nothing is written below it.
+#[tokio::test]
+async fn test_2270_folder_upload_treats_a_link_as_a_folder_path_conflict() {
+    let s = setup().await;
+    let src = tempfile::tempdir().unwrap();
+    let folder = src.path().join("proj");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("a.txt"), b"neu").unwrap();
+    s.grants.grant(s.session_id, vec![folder.clone()]);
+    let root = authorize_local_path(
+        &s.sessions,
+        &s.grants,
+        s.edit_root(),
+        s.session_id,
+        folder.to_str().unwrap(),
+    )
+    .unwrap();
+    let snapshot = s.grants.snapshot(s.session_id, None);
+    // `/t/proj` is a link to a folder: `stat` would say "folder", `lstat` "link".
+    let remote = MockSftpSession::new()
+        .with_dir("/t")
+        .with_dir("/t/proj")
+        .with_lstat_rule(|p| (p == "/t/proj").then(|| Ok(lstat_entry(p, false, true))));
+    s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
+    let channel = BrowserChannel::for_tests(&s.registry, s.session_id, None);
+
+    let result = folder_upload::upload_folder_impl(
+        &s.emitter,
+        &s.session,
+        &channel,
+        s.session_id,
+        &snapshot,
+        &root,
+        "/t",
+        &HashSet::new(),
+    )
+    .await;
+
+    let wrote = remote.calls().iter().any(|c| c.contains("exclusive_write"));
+    assert!(!wrote, "nothing is written through the link");
+    assert!(remote.file_content("/t/proj/a.txt").is_none());
+    let err = result.expect_err("the link is a conflict");
+    assert_eq!(err.code, Some("SFTP_TARGET_IS_A_FILE"));
 }

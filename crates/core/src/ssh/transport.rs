@@ -386,9 +386,12 @@ pub trait SftpSession: Send {
         offset: u64,
         len: usize,
     ) -> Result<Vec<u8>, SshError>;
-    /// Issue #921: writes `data` to `path` at `offset`. With `truncate` the
-    /// file is created or emptied first (first chunk of an upload, also for
-    /// an empty file); without it the existing file is opened as is.
+    /// Issue #921: writes `data` to `path` at `offset`, opening the file by
+    /// name for this one call. With `truncate` the file is created or emptied
+    /// first; without it the existing file is opened as is. Nothing keeps two
+    /// calls on the same file: the upload does not use it but writes every
+    /// part through one handle ([`Self::create_file_exclusive_writer`],
+    /// [`Self::create_file_writer`], issue #2270).
     async fn write_range(
         &mut self,
         path: &str,

@@ -216,6 +216,11 @@ pub async fn absolute_selected(sftp: &mut dyn SftpSession, path: &str) -> Result
     if !sftp.runs_elevated() {
         return Ok(path.to_string());
     }
+    absolute_path(sftp, path).await
+}
+
+/// [`absolute_selected`]'s rules on either channel.
+async fn absolute_path(sftp: &mut dyn SftpSession, path: &str) -> Result<String, SshError> {
     // `..` (and an empty path) is refused
     // before any pin: a server without the canonical request would accept
     // the `lstat` chain of a path that walks out of the selection. A `.`
@@ -268,6 +273,36 @@ async fn pin_parent(sftp: &mut dyn SftpSession, path: &str) -> Result<(), SshErr
         Ok(_) => Err(InsideRoot::changed(path)),
         Err(_) => InsideRoot::lstat_chain(sftp, &parent, path).await,
     }
+}
+
+/// Issue #2270: removes the file an upload created and could not finish, but
+/// only while the name still leads to what the upload created: every folder
+/// above must still be the one the upload used (the canonical path equals the
+/// path, or every component down from `/` is an `lstat`ed non-link folder),
+/// and the entry itself must be a regular file, no link. Otherwise nothing
+/// is removed and the error is [`SshError::SftpTreeChanged`], so the caller
+/// names the file as incomplete. Either channel; a relative path is made
+/// absolute first. A server cannot be asked whether the name is the very file
+/// the upload created, so replacing the file itself by another regular file
+/// is not seen; that takes write access to the folder.
+pub async fn remove_created_file(sftp: &mut dyn SftpSession, path: &str) -> Result<(), SshError> {
+    let absolute = absolute_path(sftp, path).await?;
+    let parent = match normalized(&absolute).rsplit_once('/') {
+        Some(("", _)) | None => "/".to_string(),
+        Some((parent, _)) => parent.to_string(),
+    };
+    match sftp.real_path(&parent).await {
+        Ok(canonical) if normalized(&canonical) == parent => {}
+        // A different canonical path means a link above (or a home folder
+        // reached over a link): not removed.
+        Ok(_) => return Err(InsideRoot::changed(path)),
+        Err(_) => InsideRoot::lstat_chain(sftp, &parent, path).await?,
+    }
+    let entry = sftp.lstat(&absolute).await?;
+    if entry.is_symlink || entry.is_dir || entry.is_regular_file != Some(true) {
+        return Err(InsideRoot::changed(path));
+    }
+    sftp.remove(&absolute).await
 }
 
 /// `path` with repeated and trailing slashes dropped (the root `/` stays),

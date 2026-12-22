@@ -24,11 +24,12 @@ use app_logic::events::{
     EventEmitter, SftpTransferEnd, SftpTransferKind,
 };
 use app_logic::session::Session;
+use app_logic::sftp_ops::remove_created_file;
 use app_logic::state::SessionId;
 use ssh_manager_core::ssh::{SftpSession, TransferEnd};
 
 use crate::commands::elevation::{
-    audit_elevated_change, file_name_of, lock_browser_sftp, BrowserChannel,
+    audit_elevated_change, file_name_of, lock_browser_sftp, BrowserChannel, ElevatedAudit,
 };
 use crate::file_ops::{OpHandle, StopReason, PROGRESS_MIN_INTERVAL, TRANSFER_CHUNK_BYTES};
 
@@ -285,6 +286,7 @@ pub(super) async fn download_file(
                 SftpTransferEnd::Failed {
                     error: run.channel.transfer_error_message(&err),
                     error_code: None,
+                    incomplete_remote_path: None,
                 },
             );
             Err(err)
@@ -337,17 +339,22 @@ pub(super) async fn upload_file(
     let total_bytes = blocking_io(move || std::fs::metadata(&local_for_stat).map(|m| m.len()))
         .await
         .ok();
-    emit_sftp_transfer_started(
-        run.emitter,
-        run.session_id,
-        transfer_id,
-        SftpTransferKind::Upload,
-        file_name,
-        total_bytes,
-    );
+    let emit_started = || {
+        emit_sftp_transfer_started(
+            run.emitter,
+            run.session_id,
+            transfer_id,
+            SftpTransferKind::Upload,
+            file_name.clone(),
+            total_bytes,
+        );
+    };
 
     let mut sent = 0u64;
+    let mut started = false;
     let mut partial_may_exist = false;
+    // Taken once, when the file is opened: a later revocation must not
+    // silence the audit lines of what this upload already changed.
     let mut elevated_user = None;
     // `Some` from the first chunk on; dropped (= closed) before a partial
     // file is removed.
@@ -376,7 +383,9 @@ pub(super) async fn upload_file(
             }
             {
                 let mut guard = lock_browser_sftp(run.session, run.channel).await;
-                elevated_user = guard.elevated_user();
+                if first {
+                    elevated_user = guard.elevated_user();
+                }
                 let mut sftp = guard.sftp().await?;
                 if first {
                     let opened = if overwrite {
@@ -388,6 +397,9 @@ pub(super) async fn upload_file(
                     // created and changed nothing.
                     partial_may_exist = true;
                     writer = Some(opened);
+                    // The row appears only for an upload that really starts.
+                    emit_started();
+                    started = true;
                 }
                 if let Some(open) = writer.as_mut() {
                     open.write(sent, &buf).await?;
@@ -430,6 +442,18 @@ pub(super) async fn upload_file(
         );
     }
 
+    // A refused exclusive create (the name was taken after the check) changed
+    // nothing and is answered by the overwrite preview: no row, no events.
+    if let Err(err) = &result {
+        if !started && !overwrite && err.code == Some("SSH_SFTP_ALREADY_EXISTS") {
+            return result.map(|_| sent);
+        }
+    }
+    if !started {
+        // Stopped or failed before the open: the row still shows the end.
+        emit_started();
+    }
+
     let result = match result {
         Ok(TransferEnd::Stopped) if run.stop_reason() == Some(StopReason::Revoked) => {
             Err(run.channel.revoked_error())
@@ -449,7 +473,7 @@ pub(super) async fn upload_file(
         }
         Ok(TransferEnd::Stopped) => {
             let incomplete = if partial_may_exist {
-                discard_partial_upload(run, remote_path, overwrite).await
+                discard_partial_upload(run, remote_path, overwrite, elevated_user.as_ref()).await
             } else {
                 None
             };
@@ -462,58 +486,91 @@ pub(super) async fn upload_file(
             Err(stopped_error())
         }
         Err(err) => {
-            if partial_may_exist
-                && matches!(
-                    run.op.stop_reason(),
-                    Some(StopReason::Cancelled | StopReason::Stopped)
-                )
-            {
-                let incomplete = discard_partial_upload(run, remote_path, overwrite).await;
-                emit_sftp_transfer_finished(
-                    run.emitter,
-                    run.session_id,
-                    transfer_id,
-                    stop_end(run.op.stop_reason(), incomplete),
-                );
-                return Err(stopped_error());
-            }
-            // Issue #2270: a file this upload created and could not finish
-            // is not left behind either (best effort: a lost connection or a
-            // revoked elevated mode refuses the removal, which is logged).
-            if partial_may_exist && !overwrite {
-                let _ = discard_partial_upload(run, remote_path, overwrite).await;
-            }
-            emit_sftp_transfer_finished(
-                run.emitter,
-                run.session_id,
+            end_failed_upload(
+                run,
                 transfer_id,
-                SftpTransferEnd::Failed {
-                    error: run.channel.transfer_error_message(&err),
-                    error_code: None,
-                },
-            );
-            Err(err)
+                err,
+                partial_may_exist.then_some((remote_path, overwrite, elevated_user.as_ref())),
+            )
+            .await
         }
     }
 }
 
+/// Ends an upload that failed (or was stopped while the error surfaced): the
+/// partial file is cleaned up, the row shows how it ended. `partial` is
+/// `(remote path, overwrite, audit user)` once the file was opened.
+async fn end_failed_upload(
+    run: &FileRun<'_>,
+    transfer_id: Uuid,
+    err: CommandError,
+    partial: Option<(&str, bool, Option<&ElevatedAudit>)>,
+) -> CommandResult<u64> {
+    let stopped = matches!(
+        run.op.stop_reason(),
+        Some(StopReason::Cancelled | StopReason::Stopped)
+    );
+    // Issue #2270: a file this upload created and could not finish is not left
+    // behind either; when it stays (a lost connection, a revoked elevated
+    // mode, a replaced path, or a confirmed overwrite), the row names it.
+    let incomplete_remote_path = match partial {
+        Some((path, overwrite, user)) => discard_partial_upload(run, path, overwrite, user).await,
+        None => None,
+    };
+    if partial.is_some() && stopped {
+        emit_sftp_transfer_finished(
+            run.emitter,
+            run.session_id,
+            transfer_id,
+            stop_end(run.op.stop_reason(), incomplete_remote_path),
+        );
+        return Err(stopped_error());
+    }
+    // Spec 0086, A2.1: the same text as in the command result when the
+    // elevated mode was revoked in the middle of the transfer.
+    emit_sftp_transfer_finished(
+        run.emitter,
+        run.session_id,
+        transfer_id,
+        SftpTransferEnd::Failed {
+            error: run.channel.transfer_error_message(&err),
+            error_code: None,
+            incomplete_remote_path,
+        },
+    );
+    Err(err)
+}
+
 /// Räumt nach einem Stopp oder Fehler auf. Die Teildatei wird nur entfernt,
-/// wenn dieser Upload sie angelegt hat (`!overwrite`, exklusives Anlegen);
-/// bei einer bestätigten Überschreibung gehörte der Name schon vorher dem
-/// Nutzer und bleibt stehen. `Some(pfad)`: die Datei ist unvollständig
-/// geblieben (nicht entfernt oder Entfernen nicht möglich, z. B. weil der
-/// erhöhte Kanal schon widerrufen ist) — die Zeile nennt den Pfad.
+/// wenn dieser Upload sie angelegt hat (`!overwrite`, exklusives Anlegen)
+/// **und** der Pfad noch zu dieser Datei führt (kein Ordner darüber durch
+/// einen Link ersetzt, siehe [`remove_created_file`]); bei einer bestätigten
+/// Überschreibung gehörte der Name schon vorher dem Nutzer und bleibt stehen.
+/// `Some(pfad)`: die Datei ist unvollständig geblieben (nicht entfernt oder
+/// Entfernen nicht möglich, z. B. weil der erhöhte Kanal schon widerrufen
+/// ist) — die Zeile nennt den Pfad. Ein Entfernen im erhöhten Modus wird
+/// protokolliert (`elevated_user` vom Öffnen).
 pub(super) async fn discard_partial_upload(
     run: &FileRun<'_>,
     remote_path: &str,
     overwrite: bool,
+    elevated_user: Option<&ElevatedAudit>,
 ) -> Option<String> {
     if overwrite {
         return Some(remote_path.to_string());
     }
     let mut guard = lock_browser_sftp(run.session, run.channel).await;
     let removed = match guard.sftp().await {
-        Ok(mut sftp) => sftp.remove(remote_path).await.map_err(|e| e.to_string()),
+        Ok(mut sftp) => {
+            let result = remove_created_file(&mut sftp, remote_path).await;
+            audit_elevated_change(
+                elevated_user,
+                "remove partial upload",
+                remote_path,
+                result.is_ok(),
+            );
+            result.map_err(|e| e.to_string())
+        }
         Err(e) => Err(e.message),
     };
     match removed {

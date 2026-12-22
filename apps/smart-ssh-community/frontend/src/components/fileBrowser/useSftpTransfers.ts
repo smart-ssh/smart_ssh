@@ -202,6 +202,7 @@ export function useSftpTransfers(
                     // An empty error text must still show as a failure.
                     error: end.error.trim() === "" ? tRef.current("fileBrowser.transferFailed") : end.error,
                     errorCode: end.errorCode ?? undefined,
+                    incompleteRemotePath: end.incompleteRemotePath ?? undefined,
                     entriesDone: event.entriesDone ?? undefined,
                   }
                 : row,
