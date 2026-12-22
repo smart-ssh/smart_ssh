@@ -76,7 +76,7 @@ erkannten Schreibweise und Reihenfolge), gilt der **höchste** Wert (Risiko:
 red vor yellow vor none; Injektions-Check: yes vor no), und nie weniger als
 das Ergebnis der Wortregel A1–A5. Ein unlesbares Feld neben lesbaren senkt das
 Urteil ebenfalls nicht: Es bleibt „kein Urteil“, außer die Wortregel A1–A5
-liefert eines. Ein einzelnes Feld, oder mehrere mit gleichem Wert,
+liefert eines; lesbare Felder dürfen dieses Ergebnis nur erhöhen. Ein einzelnes Feld, oder mehrere mit gleichem Wert,
 bestimmt das Urteil wie bisher allein.
 
 ## 4. Design

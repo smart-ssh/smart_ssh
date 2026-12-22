@@ -436,11 +436,11 @@ fn scan_verdict_fields<V: Copy>(
 /// ([`parse_escalating_verdict`]).
 ///
 /// One field, or several that agree: that value decides (Spec 0074, §4.4).
-/// Fields that disagree (or a field that cannot be read, next to readable
-/// ones) never lower the verdict: the highest field value and the word-based
-/// result both count, the higher wins (Spec 0074, A6). An unreadable field
-/// keeps "no verdict" unless the word rule gives a result. No readable field
-/// at all stays on the word-based rule alone.
+/// Readable fields that disagree: the highest field value and the word-based
+/// result both count, the higher wins (Spec 0074, A6). If some field is
+/// unreadable, a readable field may still raise the word-based result, but
+/// never lowers it; without a word-based result there is no verdict. No
+/// readable field at all stays on the word-based rule alone.
 fn parse_verdict<V: Ord + Copy>(
     text: &str,
     classify: impl Fn(&str) -> Option<V> + Copy,
