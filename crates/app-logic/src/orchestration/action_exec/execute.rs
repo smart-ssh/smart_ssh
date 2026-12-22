@@ -421,7 +421,8 @@ impl PreparedCommand {
     /// confirmation notice) was made under: `decided` is that shell, `current`
     /// the one the session reports now. If they differ, or no decision shell
     /// is known, nothing is rewritten and the refusal is reported as a
-    /// non-POSIX shell (fail closed; this only ever removes feeding).
+    /// non-POSIX shell (fail closed; this only ever removes feeding). A real
+    /// run is stopped earlier by `run_prepared_command` (#2328).
     pub(super) fn new(
         command: String,
         wire_command: Option<secrecy::SecretString>,
