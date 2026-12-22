@@ -87,6 +87,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   "SSH_SFTP_TREE_CHANGED",
   // Issue #1738: backup before a write aborted, file larger than reported.
   "SSH_SFTP_BACKUP_SIZE_MISMATCH",
+  // Issue #2365: the same, and the partial copy could not be removed.
+  "SSH_SFTP_BACKUP_SIZE_LEFTOVER",
   // Issue #1790: backup before a write aborted, the file changed meanwhile.
   "SSH_SFTP_BACKUP_CHANGED",
   // Spec 0069, Teil A3:
@@ -334,6 +336,11 @@ export function translateErrorCode(
   // Issue #1173: the backend message names the hop, the algorithm kind and
   // what the server offered; a static translation cannot, so it follows.
   if (code === "SSH_NO_COMMON_ALGORITHM" && fallback) {
+    return `${t(dynamicKey(`errors.${code}`), params)} (${fallback})`;
+  }
+  // Issue #2365: the backend message names the partial copy left on the
+  // server; a static translation cannot, so it follows.
+  if (code === "SSH_SFTP_BACKUP_SIZE_LEFTOVER" && fallback) {
     return `${t(dynamicKey(`errors.${code}`), params)} (${fallback})`;
   }
   // `code` is in KNOWN_ERROR_CODES, so `errors.<code>` exists in every locale.

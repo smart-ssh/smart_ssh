@@ -738,6 +738,7 @@
     "SSH_SFTP_ALREADY_EXISTS": "Soubor nebo složka s tímto názvem již existuje",
     "SSH_SFTP_TREE_CHANGED": "Složka se během akce změnila (složka uvnitř byla nahrazena); akce se tam zastavila. Zkontrolujte složku a pak akci spusťte znovu",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Soubor je větší než jeho hlášená velikost (např. speciální soubor v /proc); záloha byla přerušena a soubor nebyl změněn",
+    "SSH_SFTP_BACKUP_SIZE_LEFTOVER": "Záloha dosáhla limitu velikosti a byla přerušena, soubor nebyl změněn, ale nedokončenou kopii se nepodařilo odstranit a zůstala na serveru",
     "SSH_SFTP_BACKUP_CHANGED": "Soubor se během zálohování změnil, proto bylo zálohování přerušeno a soubor nebyl zapsán",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Soubor s klíčem nebyl na tomto zařízení nalezen",
     "SSH_NO_COMMON_ALGORITHM": "Se serverem nemáte žádný společný algoritmus SSH. Jeho software SSH je příliš starý nebo příliš přísný. Aktualizujte jej nebo povolte moderní algoritmy.",

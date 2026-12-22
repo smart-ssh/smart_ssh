@@ -169,6 +169,11 @@ pub enum SshError {
     /// own code so that the chat card can say so (only `SftpPermissionDenied`
     /// starts the sudo fallback); the file was not changed.
     SftpBackupSizeMismatch(String),
+    /// Issue #2365: like [`SshError::SftpBackupSizeMismatch`], but removing the
+    /// partial privileged copy failed too, so it may still be on the server.
+    /// The message names the leftover path; the translated text says the
+    /// backup hit the size limit and that a copy is left.
+    SftpBackupSizeLeftover(String),
     /// Issue #1790: the backup before a file write was aborted because the
     /// file changed while it was being copied (its content differs when read
     /// again, or its size or modification time differ afterwards; mode and
@@ -261,6 +266,9 @@ impl fmt::Display for SshError {
             SshError::SftpBackupSizeMismatch(msg) => {
                 write!(f, "Sicherung abgebrochen, Datei unverändert: {msg}")
             }
+            SshError::SftpBackupSizeLeftover(msg) => {
+                write!(f, "Sicherung abgebrochen, unvollständige Kopie auf dem Server geblieben: {msg}")
+            }
             SshError::SftpBackupChanged(msg) => {
                 write!(f, "Sicherung abgebrochen, Datei nicht geschrieben: {msg}")
             }
@@ -340,6 +348,7 @@ impl SshError {
         "SSH_SFTP_ALREADY_EXISTS",
         "SSH_SFTP_TREE_CHANGED",
         "SSH_SFTP_BACKUP_SIZE_MISMATCH",
+        "SSH_SFTP_BACKUP_SIZE_LEFTOVER",
         "SSH_SFTP_BACKUP_CHANGED",
         "SSH_CONNECTION_REFUSED",
         "SSH_HOST_NOT_FOUND",
@@ -376,6 +385,7 @@ impl SshError {
             SshError::SftpAlreadyExists(_) => "SSH_SFTP_ALREADY_EXISTS",
             SshError::SftpTreeChanged(_) => "SSH_SFTP_TREE_CHANGED",
             SshError::SftpBackupSizeMismatch(_) => "SSH_SFTP_BACKUP_SIZE_MISMATCH",
+            SshError::SftpBackupSizeLeftover(_) => "SSH_SFTP_BACKUP_SIZE_LEFTOVER",
             SshError::SftpBackupChanged(_) => "SSH_SFTP_BACKUP_CHANGED",
             SshError::ConnectionRefused(_) => "SSH_CONNECTION_REFUSED",
             SshError::HostNotFound(_) => "SSH_HOST_NOT_FOUND",
@@ -481,6 +491,8 @@ mod code_tests {
             SshError::SftpTreeChanged("x".to_string()),
             // Issue #1738.
             SshError::SftpBackupSizeMismatch("x".to_string()),
+            // Issue #2365.
+            SshError::SftpBackupSizeLeftover("x".to_string()),
             // Issue #1790.
             SshError::SftpBackupChanged("x".to_string()),
             SshError::ConnectionRefused("x".to_string()),

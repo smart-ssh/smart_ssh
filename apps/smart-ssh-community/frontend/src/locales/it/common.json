@@ -736,6 +736,7 @@
     "SSH_SFTP_ALREADY_EXISTS": "Esiste già un file o una cartella con questo nome",
     "SSH_SFTP_TREE_CHANGED": "La cartella è cambiata durante l’azione (una cartella al suo interno è stata sostituita); l’azione si è fermata lì. Controlla la cartella, poi esegui di nuovo l’azione",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Il file è più grande della dimensione dichiarata (ad es. un file speciale in /proc); il backup è stato interrotto e il file non è stato modificato",
+    "SSH_SFTP_BACKUP_SIZE_LEFTOVER": "Il backup ha raggiunto il limite di dimensione ed è stato interrotto, il file non è stato modificato, ma la copia parziale non ha potuto essere rimossa ed è ancora sul server",
     "SSH_SFTP_BACKUP_CHANGED": "Il file è cambiato durante il backup, quindi il backup è stato interrotto e il file non è stato scritto",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "File della chiave non trovato su questo dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni.",

@@ -734,6 +734,7 @@
     "SSH_SFTP_ALREADY_EXISTS": "Bu adda bir dosya veya klasör zaten var",
     "SSH_SFTP_TREE_CHANGED": "İşlem sürerken klasör değişti (içindeki bir klasör değiştirildi); işlem orada durdu. Klasörü kontrol edin, ardından işlemi yeniden çalıştırın",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Dosya bildirilen boyutundan büyük (ör. /proc altındaki özel bir dosya); yedekleme durduruldu ve dosya değiştirilmedi",
+    "SSH_SFTP_BACKUP_SIZE_LEFTOVER": "Yedekleme boyut sınırına ulaştı ve durduruldu, dosya değiştirilmedi; ancak kısmi yedek kopya silinemedi ve hâlâ sunucuda duruyor",
     "SSH_SFTP_BACKUP_CHANGED": "Dosya yedeklenirken değişti, bu yüzden yedekleme iptal edildi ve dosya yazılmadı",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Anahtar dosyası bu cihazda bulunamadı",
     "SSH_NO_COMMON_ALGORITHM": "Sunucuyla ortak bir SSH algoritması yok. SSH yazılımı çok eski veya çok kısıtlayıcı. Güncelleyin ya da modern algoritmaları etkinleştirin.",

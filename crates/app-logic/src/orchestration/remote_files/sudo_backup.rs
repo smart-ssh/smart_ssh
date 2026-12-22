@@ -139,6 +139,14 @@ pub(super) async fn copy_to_backup_via_sudo(
         }
         None => Ok(()),
     };
+    // The size-limit error stands for a partial copy that was written; if its
+    // removal failed too, the copy is still on the server and the error says
+    // where, instead of the link/size error hiding the failed removal.
+    if let (Err(SshError::SftpBackupSizeMismatch(_)), Err(rm_err)) = (&linked, &removed) {
+        return Err(SshError::SftpBackupSizeLeftover(format!(
+            "'{tmp}' is the partial copy of '{path}' and could not be removed ({rm_err})"
+        )));
+    }
     linked?;
     removed?;
     stray_removed

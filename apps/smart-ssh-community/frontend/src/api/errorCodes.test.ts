@@ -32,6 +32,13 @@ describe("translateErrorCode", () => {
     );
   });
 
+  // Issue #2365: the leftover path comes from the backend message.
+  it("appends the backend message for SSH_SFTP_BACKUP_SIZE_LEFTOVER", () => {
+    expect(
+      translateErrorCode(fakeT, "SSH_SFTP_BACKUP_SIZE_LEFTOVER", "'/etc/x.tmp' could not be removed"),
+    ).toBe("translated:errors.SSH_SFTP_BACKUP_SIZE_LEFTOVER ('/etc/x.tmp' could not be removed)");
+  });
+
   it("übersetzt einen bekannten Code über den errors-Namespace", () => {
     expect(
       translateErrorCode(fakeT, "SSH_AUTH_FAILED", "Auth fehlgeschlagen"),
