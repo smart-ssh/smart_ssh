@@ -552,3 +552,46 @@ async fn test_secret_in_path_is_redacted_in_the_too_large_message() {
     assert!(!message.contains(SECRET), "{message}");
     assert!(message.contains("[REDACTED]"), "{message}");
 }
+
+/// A secret in the path is redacted in the app's message of the refusal
+/// without a sudo password (a write with command execution available).
+#[tokio::test]
+async fn test_secret_in_path_is_redacted_in_the_no_sudo_password_message() {
+    let path = format!("/etc/{SECRET}.conf");
+    let session =
+        test_session_allowing_everything(write_proposal(&path), MockSshTransport::default());
+    session.set_capabilities_for_tests(caps(true));
+    session
+        .set_sftp_for_tests(Box::new(
+            MockSftpSession::new()
+                .with_file(&path, b"old".to_vec())
+                .with_permission_denied(&path),
+        ))
+        .await;
+    let (entry, error) = run_approved(&session, &TestEmitter::default(), true).await;
+    assert!(entry.contains("kein Sudo-Passwort"), "{entry}");
+    assert!(!entry.contains(SECRET), "{entry}");
+    let message = error["message"].as_str().expect("message");
+    assert!(message.contains("kein Sudo-Passwort"), "{message}");
+    assert!(!message.contains(SECRET), "{message}");
+    assert!(message.contains("[REDACTED]"), "{message}");
+}
+
+/// A secret in the path is redacted in the app's message and in the fence
+/// source of a failed SFTP read.
+#[tokio::test]
+async fn test_secret_in_path_is_redacted_in_a_failed_read() {
+    let path = format!("/data/{SECRET}.log");
+    let session =
+        test_session_allowing_everything(read_proposal_for(&path), MockSshTransport::default());
+    session.set_capabilities_for_tests(caps(true));
+    session
+        .set_sftp_for_tests(Box::new(MockSftpSession::new()))
+        .await;
+    let (entry, error) = run_approved(&session, &TestEmitter::default(), false).await;
+    assert!(entry.contains("<stderr>"), "{entry}");
+    assert!(!entry.contains(SECRET), "{entry}");
+    let message = error["message"].as_str().expect("message");
+    assert!(!message.contains(SECRET), "{message}");
+    assert!(message.contains("[REDACTED]"), "{message}");
+}

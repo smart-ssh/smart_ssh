@@ -329,25 +329,40 @@ pub(crate) async fn emit_action_error(
     true
 }
 
+/// The shared redaction contract of the two emit helpers below: `name` (a
+/// path or command the server or the AI chose) is passed raw; the redacted
+/// form is returned and replaces `name` in the app's `message`, which names
+/// it for the UI.
+fn redact_name(session: &Session, message: &str, name: &str) -> (String, String) {
+    let redacted = session.redactor.redact_text(name);
+    let message = if name.is_empty() {
+        message.to_string()
+    } else {
+        message.replace(name, &redacted)
+    };
+    (message, redacted)
+}
+
 /// Like [`emit_action_error`] for an error that names a path (or another name
-/// the server or the AI chose) in the UI text. The AI gets `ai_message`, which
-/// names nothing: a path reaches the AI only as the `source` of a fence
-/// (Spec 0039, section 3).
+/// the server or the AI chose) in the UI text. `message` names the raw `name`
+/// (redacted here); the AI gets `ai_message`, which names nothing: a name
+/// reaches the AI only as the `source` of a fence (Spec 0039, section 3).
 pub(crate) async fn emit_action_error_with_ai_text(
     session: &Session,
     emitter: &dyn EventEmitter,
     session_id: SessionId,
-    (message, ai_message): (String, String),
+    (message, ai_message, name): (&str, &str, &str),
     code: Option<&'static str>,
     persist: bool,
 ) -> bool {
+    let (message, _) = redact_name(session, message, name);
     crate::events::emit_chat_error_with_details(
         emitter,
         session_id,
         message,
         code,
         crate::events::ChatErrorDetails {
-            ai_text: Some(ai_message.clone()),
+            ai_text: Some(ai_message.to_string()),
             ..Default::default()
         },
     );
@@ -355,7 +370,7 @@ pub(crate) async fn emit_action_error_with_ai_text(
         session,
         ChatMessage {
             role: Role::ActionResult,
-            content: MessageContent::ActionError(ai_message),
+            content: MessageContent::ActionError(ai_message.to_string()),
         },
         persist,
     )
@@ -368,9 +383,10 @@ pub(crate) async fn emit_action_error_with_ai_text(
 /// transport error). `message` is the app's own part: the UI form names the
 /// path or command, the AI form does not, because a name the server or the
 /// AI chose must not stand outside the fence; `source` names it inside.
-/// `server_text` is redacted and fenced as `<stderr>` with `source`; `source`
-/// and its occurrences in `message` are redacted too. The session then counts as having read untrusted content, and
-/// the injection check runs as for command output.
+/// `server_text` is redacted and fenced as `<stderr>` with `source`. `source`
+/// is passed raw and redacted here, as are its occurrences in `message`. The
+/// session then counts as having read untrusted content, and the injection
+/// check runs as for command output.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub(crate) async fn emit_action_error_with_server_text(
     session: &Session,
@@ -384,14 +400,8 @@ pub(crate) async fn emit_action_error_with_server_text(
 ) -> bool {
     use ssh_manager_core::ai::{fence_untrusted, UntrustedKind};
     let server_text = session.redactor.redact_text(server_text);
-    let redacted_source = session.redactor.redact_text(source);
-    // The UI text names the path as well; it must not show a secret in it.
-    let message = if source.is_empty() {
-        message.to_string()
-    } else {
-        message.replace(source, &redacted_source)
-    };
-    let source = redacted_source;
+    // The UI text names the source as well; it must not show a secret in it.
+    let (message, source) = redact_name(session, message, source);
     let ai_text = format!(
         "{ai_message}:\n{}",
         fence_untrusted(UntrustedKind::CommandStderr, &source, &server_text)
@@ -922,7 +932,6 @@ impl CommandReport<'_> {
             &err,
         );
         let code = err.code();
-        let source = session.redactor.redact_text(&command);
         // Boxed like the SFTP errors: keeps the command future small.
         Box::pin(emit_action_error_with_server_text(
             session,
@@ -933,7 +942,7 @@ impl CommandReport<'_> {
                 &format!("Kommando '{command}' konnte nicht ausgeführt werden"),
                 "Kommando konnte nicht ausgeführt werden",
             ),
-            (&source, &err.to_string()),
+            (&command, &err.to_string()),
             Some(code),
             self.persist,
         ))
