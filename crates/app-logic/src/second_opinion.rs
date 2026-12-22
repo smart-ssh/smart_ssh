@@ -497,14 +497,21 @@ pub async fn fetch_injection_check_with_usage(
         ssh_manager_core::ai::AiRequestPurpose::InjectionCheck,
         None,
     );
-    // Issue #833: the content is already redacted by the caller; sealing it
-    // again is idempotent and makes the request go through the same entry
-    // point as every other one. Command streams are sealed per stream, so no
-    // pattern spans the stdout/stderr join (Issue #2341).
+    // Issue #833: the content is already redacted by the caller, and the
+    // request goes through `seal` like every other one. Command streams are
+    // sealed with the stdout/stderr join as a boundary, so no pattern spans it
+    // (Issue #2341); a second pass over already redacted text must not change
+    // it, which the stream branch below checks.
     let context = match boundary {
         Some(at) => {
-            let sealed =
-                RedactedContext::seal_text_with_boundary(context_unsealed, meta, redactor, at);
+            let Ok(sealed) = RedactedContext::seal_with_text_boundary(
+                context_unsealed,
+                meta,
+                redactor,
+                &NoExtensionSealer,
+                at,
+            )
+            .await;
             // Fail closed: the stream text was redacted before, so a second
             // pass must not change it. If it did, the check ran on text that
             // differs from what the AI sees: count that as suspicion and do

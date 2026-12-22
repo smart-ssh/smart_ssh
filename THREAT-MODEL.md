@@ -53,7 +53,8 @@ Structurally, a provider only accepts a `RedactedContext`
 ([`crates/core/src/ai/redacted_context.rs`](crates/core/src/ai/redacted_context.rs)):
 it has private fields and can only be built by `RedactedContext::seal` (seals
 extension content, then redacts the whole history again, as the last step
-before sending) or by one named exception, the risk second opinion, which
+before sending; its variant `seal_with_text_boundary` runs the same steps and
+only redacts a text in two parts at a given split point) or by one named exception, the risk second opinion, which
 sends the command or path text as is (see above). A new request path cannot
 skip redaction without failing to compile.
 

@@ -3,10 +3,12 @@
 //!
 //! A raw [`SessionContext`] has public fields and can be built anywhere. This
 //! wrapper has private fields and no `Deserialize`/`Default`, so a request can
-//! only come from one of two constructors:
+//! only come from one of two entry points:
 //!
 //! - [`RedactedContext::seal`]: the general entry point. Seals extension
 //!   parts, then re-applies redaction to every part of the history.
+//!   [`RedactedContext::seal_with_text_boundary`] is the same path with one
+//!   extra parameter (a split point inside a text), not a separate one.
 //! - [`RedactedContext::unredacted_command_for_second_opinion`]: the single
 //!   named exception (see its doc comment).
 //!
@@ -87,6 +89,34 @@ impl RedactedContext {
         redactor: &dyn OutputRedactor,
         sealer: &S,
     ) -> Result<Self, S::Error> {
+        Self::seal_inner(context, meta, redactor, sealer, None).await
+    }
+
+    /// [`RedactedContext::seal`] with a hard boundary at byte `boundary` of
+    /// each text message (the `\n` joining stdout and stderr of the injection
+    /// check, Issue #2341): a text with a `\n` at that byte is redacted in
+    /// the two parts on either side, so no pattern matches across the
+    /// boundary, exactly like the AI context redacts the streams one by one.
+    /// The boundary byte is kept. Every other step is that of `seal`; a
+    /// `boundary` that is not a `\n` on a char boundary of a text redacts that
+    /// text as a whole.
+    pub async fn seal_with_text_boundary<S: ExtensionSealer + ?Sized>(
+        context: SessionContext,
+        meta: RequestMeta,
+        redactor: &dyn OutputRedactor,
+        sealer: &S,
+        boundary: usize,
+    ) -> Result<Self, S::Error> {
+        Self::seal_inner(context, meta, redactor, sealer, Some(boundary)).await
+    }
+
+    async fn seal_inner<S: ExtensionSealer + ?Sized>(
+        context: SessionContext,
+        meta: RequestMeta,
+        redactor: &dyn OutputRedactor,
+        sealer: &S,
+        boundary: Option<usize>,
+    ) -> Result<Self, S::Error> {
         let SessionContext {
             system_context,
             history,
@@ -99,62 +129,11 @@ impl RedactedContext {
             inner: SessionContext {
                 // Deliberately not redacted (THREAT-MODEL.md §2).
                 system_context,
-                history: reapply_redaction_for_send(history, redactor),
+                history: reapply_redaction(history, redactor, boundary),
                 available_actions,
                 max_tokens_hint,
             },
         })
-    }
-
-    /// [`RedactedContext::seal_plain`] for a request whose only message is one
-    /// text with a hard boundary at byte `boundary` (the `\n` joining stdout
-    /// and stderr of the injection check, Issue #2341): the text is redacted
-    /// in the two parts on either side, so no pattern matches across the
-    /// boundary, exactly like the AI context redacts the streams one by one.
-    /// The boundary byte itself is kept. A `boundary` that is not a `\n` on a
-    /// char boundary of the text falls back to redacting the whole text.
-    pub fn seal_text_with_boundary(
-        context: SessionContext,
-        meta: RequestMeta,
-        redactor: &dyn OutputRedactor,
-        boundary: usize,
-    ) -> Self {
-        let SessionContext {
-            system_context,
-            history,
-            available_actions,
-            max_tokens_hint,
-        } = context;
-        let history = history
-            .into_iter()
-            .map(|message| match message.content {
-                MessageContent::Text(text) if text.as_bytes().get(boundary) == Some(&b'\n') => {
-                    let (head, tail) = text.split_at(boundary);
-                    let redacted = format!(
-                        "{}\n{}",
-                        redact_text_preserving_fence_markers(head, redactor),
-                        redact_text_preserving_fence_markers(&tail[1..], redactor),
-                    );
-                    ChatMessage {
-                        role: message.role,
-                        content: MessageContent::Text(redacted),
-                    }
-                }
-                _ => reapply_redaction_for_send(vec![message], redactor)
-                    .pop()
-                    .expect("one message in, one message out"),
-            })
-            .collect();
-        Self {
-            meta,
-            inner: SessionContext {
-                // Deliberately not redacted (THREAT-MODEL.md §2).
-                system_context,
-                history,
-                available_actions,
-                max_tokens_hint,
-            },
-        }
     }
 
     /// [`RedactedContext::seal`] for requests without extension content (no
@@ -293,6 +272,24 @@ pub fn redact_web_activity(activity: WebActivity, redactor: &dyn OutputRedactor)
 /// between and re-inserts the markers unchanged, so a redaction pattern can
 /// never match across a fence boundary. Without a marker this equals a single
 /// `redactor.redact_text(text)`.
+fn redact_text_at_boundary(
+    text: &str,
+    redactor: &dyn OutputRedactor,
+    boundary: Option<usize>,
+) -> String {
+    match boundary {
+        Some(at) if text.as_bytes().get(at) == Some(&b'\n') => {
+            let (head, tail) = text.split_at(at);
+            format!(
+                "{}\n{}",
+                redact_text_preserving_fence_markers(head, redactor),
+                redact_text_preserving_fence_markers(&tail[1..], redactor),
+            )
+        }
+        _ => redact_text_preserving_fence_markers(text, redactor),
+    }
+}
+
 fn redact_text_preserving_fence_markers(text: &str, redactor: &dyn OutputRedactor) -> String {
     let markers = fence_markers();
     let mut result = String::new();
@@ -336,6 +333,16 @@ pub fn reapply_redaction_for_send(
     history: Vec<ChatMessage>,
     redactor: &dyn OutputRedactor,
 ) -> Vec<ChatMessage> {
+    reapply_redaction(history, redactor, None)
+}
+
+/// [`reapply_redaction_for_send`], optionally redacting each `Text` in two
+/// parts at byte `boundary` when a `\n` sits there (Issue #2341).
+fn reapply_redaction(
+    history: Vec<ChatMessage>,
+    redactor: &dyn OutputRedactor,
+    boundary: Option<usize>,
+) -> Vec<ChatMessage> {
     history
         .into_iter()
         // Issue #1639: provider activity is display only, never model input.
@@ -347,7 +354,7 @@ pub fn reapply_redaction_for_send(
                 // a future change of the filter cannot panic here.
                 other @ MessageContent::ProviderActivity(_) => other,
                 MessageContent::Text(text) => {
-                    MessageContent::Text(redact_text_preserving_fence_markers(&text, redactor))
+                    MessageContent::Text(redact_text_at_boundary(&text, redactor, boundary))
                 }
                 // Issue #2247: like `Text`, redacted again on every send.
                 MessageContent::ActionError(text) => MessageContent::ActionError(
@@ -437,16 +444,19 @@ mod tests {
 
     /// Issue #2341: `api-key:` + newline + value matches in one text, but not
     /// when the text is split at the boundary.
-    #[test]
-    fn seal_text_with_boundary_does_not_match_across_the_boundary() {
+    #[tokio::test]
+    async fn seal_text_with_boundary_does_not_match_across_the_boundary() {
         let joined = "log api-key:\nVISIBLE-VALUE";
         let at = joined.find('\n').unwrap();
-        let split = RedactedContext::seal_text_with_boundary(
+        let split = RedactedContext::seal_with_text_boundary(
             context(vec![text(joined)]),
             meta(),
             &DefaultOutputRedactor::new(),
+            &NoExtensionSealer,
             at,
-        );
+        )
+        .await
+        .unwrap();
         assert_eq!(sealed_first_text(split), joined);
         let whole = reapply_redaction_for_send(vec![text(joined)], &DefaultOutputRedactor::new());
         let MessageContent::Text(whole) = &whole[0].content else {
@@ -459,16 +469,19 @@ mod tests {
     }
 
     /// A boundary that is not a `\n` (or out of range) redacts the whole text.
-    #[test]
-    fn seal_text_with_boundary_falls_back_to_whole_text_redaction() {
+    #[tokio::test]
+    async fn seal_text_with_boundary_falls_back_to_whole_text_redaction() {
         let joined = "log api-key:\nSECRET-VALUE";
         for at in [0, 3, 1000] {
-            let sealed = RedactedContext::seal_text_with_boundary(
+            let sealed = RedactedContext::seal_with_text_boundary(
                 context(vec![text(joined)]),
                 meta(),
                 &DefaultOutputRedactor::new(),
+                &NoExtensionSealer,
                 at,
-            );
+            )
+            .await
+            .unwrap();
             assert!(
                 !sealed_first_text(sealed).contains("SECRET-VALUE"),
                 "at {at}"

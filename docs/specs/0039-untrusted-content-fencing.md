@@ -126,8 +126,8 @@ eingeschleuste Anweisungen" in den erweiterten Server-Einstellungen.
   der Zahl der ausgelassenen Bytes. Bei Kommando-Ausgabe bekommen stdout und
   stderr je einen eigenen Anteil des Limits, sodass stderr nie hinter viel
   stdout verschwindet.
-- Die Prüfung sieht mindestens das, was die KI von der Ausgabe sieht: Beim
-  erneuten Schwärzen des Prüftexts sind stdout und stderr zwei getrennte
+- Der Teil der Ausgabe, den die Prüfung erhält, ist so geschwärzt wie in dem,
+  was die KI davon sieht: Beim erneuten Schwärzen des Prüftexts sind stdout und stderr zwei getrennte
   Texte, kein Muster greift über die Grenze zwischen ihnen. Ändert das
   erneute Schwärzen den schon geschwärzten Prüftext trotzdem, gilt das wie
   „ja" (Verdacht, Folgeaktion bestätigungspflichtig); der Anbieter wird dann
