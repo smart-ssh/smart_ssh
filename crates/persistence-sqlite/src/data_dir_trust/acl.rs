@@ -16,8 +16,12 @@
 //! that attribute is judged by owner and mode alone; any other read failure and
 //! a value that cannot be parsed refuses (fail closed). The data directory
 //! itself (the leaf) also has its default ACL (`system.posix_acl_default`) read
-//! with the POSIX rule, because files and folders created inside it inherit
-//! that ACL; NFSv4 has no separate default ACL. Default ACLs of ancestors and
+//! with the POSIX rule for named entries, because files and folders created
+//! inside it inherit that ACL; its base entries replace the umask, so an
+//! `other::` entry with write is refused and a writing `group::` entry that
+//! the mask does not cut back counts as group-writable. ACL entries on content
+//! already inside the directory are not judged (`setfacl -R -b <dir>` removes
+//! them). NFSv4 has no separate default ACL. Default ACLs of ancestors and
 //! of the pointer file are not evaluated (nothing is inherited from them into
 //! the app's data). Not evaluated: macOS extended ACLs. Sticky ancestors are
 //! skipped by the caller. See ADR 0169.
@@ -45,6 +49,10 @@ const NFS4_XATTR_NAME: &std::ffi::CStr = c"system.nfs4_acl";
 const ACL_VERSION: u32 = 2;
 #[cfg(target_os = "linux")]
 const ACL_USER: u16 = 0x02;
+#[cfg(target_os = "linux")]
+const ACL_GROUP_OBJ: u16 = 0x04;
+#[cfg(target_os = "linux")]
+const ACL_OTHER: u16 = 0x20;
 #[cfg(target_os = "linux")]
 const ACL_GROUP: u16 = 0x08;
 #[cfg(target_os = "linux")]
@@ -87,6 +95,49 @@ pub(crate) fn acl_verdict(value: &[u8]) -> Result<(), &'static str> {
         return Err(REASON_ACL_WRITE);
     }
     Ok(())
+}
+
+/// Suffix of the refusal reason for a default ACL whose `other::` entry grants
+/// write: everything the app creates inside would be writable for others.
+#[cfg(target_os = "linux")]
+pub(crate) const REASON_DEFAULT_ACL_OTHER_WRITE: &str =
+    "has a default ACL entry that makes new files and folders writable for other users (ACL not allowed)";
+
+/// Pure rule for the value of `system.posix_acl_default`. Unlike the access
+/// ACL, whose base entries mirror the mode bits, the base entries of a default
+/// ACL replace the umask for everything created inside the directory, so they
+/// are judged here: an `other::` entry with write is refused, a `group::`
+/// entry with write that the mask (if any) does not cut back is reported as
+/// `Ok(true)` (group-writable, like the mode bits). Named entries follow
+/// [`acl_verdict`].
+#[cfg(target_os = "linux")]
+pub(crate) fn default_acl_verdict(value: &[u8]) -> Result<bool, &'static str> {
+    acl_verdict(value)?;
+    // `acl_verdict` has validated the header and the entry framing.
+    let parsed: Vec<(u16, u16)> = value[4..]
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|e| {
+            (
+                u16::from_le_bytes([e[0], e[1]]),
+                u16::from_le_bytes([e[2], e[3]]),
+            )
+        })
+        .collect();
+    let writes = |tag: u16| {
+        parsed
+            .iter()
+            .any(|(t, perm)| *t == tag && perm & ACL_WRITE != 0)
+    };
+    if writes(ACL_OTHER) {
+        return Err(REASON_DEFAULT_ACL_OTHER_WRITE);
+    }
+    let mask_allows_write = parsed
+        .iter()
+        .find(|(t, _)| *t == ACL_MASK)
+        .is_none_or(|(_, perm)| perm & ACL_WRITE != 0);
+    Ok(writes(ACL_GROUP_OBJ) && mask_allows_write)
 }
 
 /// Outcome of reading one ACL attribute.
@@ -272,12 +323,12 @@ pub(crate) fn check_path_acl_via(
 }
 
 /// Like [`check_path_acl`] for the default ACL of a directory, which files
-/// and folders created inside it inherit. The POSIX verdict is the same and
-/// the reason says "default ACL"; there is no NFSv4 fallback, because the
-/// NFSv4 ACL of the object is the access list and is read by
-/// [`check_path_acl`].
+/// and folders created inside it inherit, judged by [`default_acl_verdict`]:
+/// `Ok(true)` means group-writable. The reason says "default ACL"; there is no
+/// NFSv4 fallback, because the NFSv4 ACL of the object is the access list and
+/// is read by [`check_path_acl`].
 #[cfg(target_os = "linux")]
-pub(crate) fn check_path_default_acl(path: &Path, what: &str) -> Result<(), String> {
+pub(crate) fn check_path_default_acl(path: &Path, what: &str) -> Result<bool, String> {
     check_path_default_acl_via(path, what, sys_lgetxattr)
 }
 
@@ -286,14 +337,17 @@ pub(crate) fn check_path_default_acl_via(
     path: &Path,
     what: &str,
     getxattr: PathGetXattr,
-) -> Result<(), String> {
-    check_path_xattr(
-        path,
-        XATTR_DEFAULT,
-        false,
-        &format!("{what} (default ACL)"),
-        getxattr,
-    )
+) -> Result<bool, String> {
+    use std::os::unix::ffi::OsStrExt;
+    let what = format!("{what} (default ACL)");
+    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| format!("cannot read the ACL of {what}: path contains a NUL byte"))?;
+    match read_acl(&what, |b, l| {
+        xattr_result(getxattr(&c_path, XATTR_DEFAULT, b, l))
+    })? {
+        AclRead::Value(v) => default_acl_verdict(&v).map_err(|why| format!("{what} {why}")),
+        AclRead::Absent | AclRead::Unsupported => Ok(false),
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -339,8 +393,8 @@ pub(crate) fn check_path_acl(_path: &std::path::Path, _what: &str) -> Result<(),
 
 /// macOS and other Unix: ACLs are not evaluated (Spec 0115).
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn check_path_default_acl(_path: &std::path::Path, _what: &str) -> Result<(), String> {
-    Ok(())
+pub(crate) fn check_path_default_acl(_path: &std::path::Path, _what: &str) -> Result<bool, String> {
+    Ok(false)
 }
 
 /// macOS and other Unix: ACLs are not evaluated (Spec 0115).
