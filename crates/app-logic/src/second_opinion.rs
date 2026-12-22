@@ -385,6 +385,7 @@ struct VerdictFields<'a, V> {
     reason_lines: Vec<&'a str>,
 }
 
+/// Collects every `VERDICT` field of `text` and whether all of them were readable.
 fn scan_verdict_fields<V: Copy>(
     text: &str,
     classify: impl Fn(&str) -> Option<V>,
@@ -437,8 +438,9 @@ fn scan_verdict_fields<V: Copy>(
 /// One field, or several that agree: that value decides (Spec 0074, §4.4).
 /// Fields that disagree (or a field that cannot be read, next to readable
 /// ones) never lower the verdict: the highest field value and the word-based
-/// result both count, the higher wins (Spec 0074, A6). No readable field at
-/// all stays on the word-based rule alone; no verdict stays `None`.
+/// result both count, the higher wins (Spec 0074, A6). An unreadable field
+/// keeps "no verdict" unless the word rule gives a result. No readable field
+/// at all stays on the word-based rule alone.
 fn parse_verdict<V: Ord + Copy>(
     text: &str,
     classify: impl Fn(&str) -> Option<V> + Copy,
@@ -449,23 +451,20 @@ fn parse_verdict<V: Ord + Copy>(
     let word = parse_escalating_verdict(text, classify);
 
     if fields.complete && highest_field.is_some() && highest_field == lowest_field {
-        let reason = fields.reason_lines.join("\n").trim().to_string();
-        let reason = if reason.is_empty() {
-            text.trim().to_string()
-        } else {
-            reason
-        };
-        return highest_field.map(|v| (v, reason));
+        return highest_field.map(|v| (v, field_reason(text, &fields.reason_lines)));
     }
 
     match (word, highest_field) {
         (Some((w, _)), Some(f)) if f > w => Some((f, field_reason(text, &fields.reason_lines))),
         (Some(word), _) => Some(word),
-        (None, Some(f)) => Some((f, field_reason(text, &fields.reason_lines))),
-        (None, None) => None,
+        // Readable fields that merely disagree: the highest one. An unreadable
+        // field next to a readable one keeps "no verdict" (fail closed).
+        (None, Some(f)) if fields.complete => Some((f, field_reason(text, &fields.reason_lines))),
+        (None, _) => None,
     }
 }
 
+/// The reason of a field-based verdict: the non-field lines, else the whole text.
 fn field_reason(text: &str, reason_lines: &[&str]) -> String {
     let reason = reason_lines.join("\n").trim().to_string();
     if reason.is_empty() {

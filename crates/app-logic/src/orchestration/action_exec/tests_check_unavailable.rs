@@ -209,6 +209,38 @@ async fn test_disagreeing_second_opinion_fields_ask_for_confirmation() {
     assert!(find(&events, "chat-action-result").is_none());
 }
 
+/// Issue #2340: an unreadable field next to a readable lower one gives no
+/// verdict, so the auto-run rule must not run the command.
+#[tokio::test]
+async fn test_unreadable_second_opinion_field_next_to_none_asks_for_confirmation() {
+    let events =
+        propose_with_second_opinion(TextProvider("VERDICT: maybe\nVERDICT:none"), PLAIN).await;
+    let updated = find(&events, "risk-assessment-updated").unwrap();
+    assert_eq!(updated["secondOpinionUnavailable"], serde_json::json!(true));
+    assert!(find(&events, "action-decision-escalated").is_some());
+    assert!(find(&events, "chat-action-result").is_none());
+}
+
+/// Issue #2340: same for the injection check: no clean report.
+#[tokio::test]
+async fn test_injection_check_unreadable_field_next_to_no_counts_as_unavailable() {
+    let session = session_with_injection_check(TextProvider("VERDICT: maybe\nVERDICT:no"));
+    let emitter = TestEmitter::default();
+    check_for_injected_instructions(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        Uuid::new_v4(),
+        "content",
+        "command_output",
+    )
+    .await;
+    assert!(session
+        .safety
+        .injection_check_unavailable
+        .load(std::sync::atomic::Ordering::SeqCst));
+}
+
 /// Eskalation nur in eine Richtung: ein regelbasiertes Rot bleibt Rot, auch
 /// wenn die Zweitmeinung ausfällt.
 #[tokio::test]

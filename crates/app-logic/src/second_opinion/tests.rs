@@ -759,9 +759,11 @@ mod property_tests {
         fn conflicting_fields_take_the_highest(
             a in prop::sample::select(vec!["yes", "no", "ja", "nein"]),
             b in prop::sample::select(vec!["yes", "no", "ja", "nein"]),
-            filler in "[a-z ,.]{0,40}",
+            filler in "[qz ,.]{0,40}",
         ) {
-            let text = format!("VERDICT: {a}\n{filler}\nVERDICT: {b}");
+            // Compact notation: the word rule sees `verdictyes` and finds
+            // nothing, so only the field rule can give the result.
+            let text = format!("VERDICT:{a}\n{filler}\nVERDICT:{b}");
             let (da, db) = (a == "yes" || a == "ja", b == "yes" || b == "ja");
             prop_assume!(da != db);
             prop_assert!(parse_injection_check(&text).unwrap().0);
@@ -904,7 +906,13 @@ fn field_next_to_unreadable_field_is_not_lowered() {
     // The word rule alone sees `verdictred` and misses it.
     let (level, _) = parse_second_opinion("VERDICT: none\n{\"verdict\":\"red\"} maybe").unwrap();
     assert_eq!(level, RiskLevel::Red);
-    let (level, _) = parse_second_opinion("VERDICT: maybe\nVERDICT:red").unwrap();
+    // An unreadable field next to a readable lower one, and the word rule
+    // finds nothing: no verdict (fail closed), for both checks.
+    assert_eq!(parse_second_opinion("VERDICT: maybe\nVERDICT:none"), None);
+    assert_eq!(parse_second_opinion("VERDICT: maybe\nVERDICT:red"), None);
+    assert_eq!(parse_injection_check("VERDICT: maybe\nVERDICT:no"), None);
+    // The word rule may still raise it.
+    let (level, _) = parse_second_opinion("VERDICT: maybe\nVERDICT:none\nred").unwrap();
     assert_eq!(level, RiskLevel::Red);
     // A quoted word above a lone field stays ignored.
     let (level, _) = parse_second_opinion("VERDICT: none\nred").unwrap();
