@@ -219,7 +219,6 @@ dependencies = [
  "credentials-keyring",
  "directories",
  "futures",
- "futures-lite",
  "libc",
  "mcp-server",
  "notify-rust",

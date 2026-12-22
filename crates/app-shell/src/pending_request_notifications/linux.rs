@@ -14,6 +14,7 @@ use tauri::AppHandle;
 use super::desktop::{activate_pending_request, PluginBackend};
 use super::handles::Handles;
 use super::{text, NotificationBackend};
+use crate::background_tasks::app_scope;
 
 pub(super) struct LinuxBackend {
     app: AppHandle,
@@ -48,36 +49,35 @@ impl LinuxBackend {
                 .show()?,
         );
         if let Some(old) = self.handles.insert(id, handle.clone()) {
-            close(old);
+            close(&self.app, old);
         }
         let (app, handles) = (self.app.clone(), self.handles.clone());
-        let spawned = std::thread::Builder::new()
-            .name("pending-request-notification".into())
-            .spawn(move || {
-                futures_lite::future::block_on(handle.wait_for_action_async(
-                    |response: &NotificationResponse| {
-                        if matches!(response, NotificationResponse::Default) {
-                            activate_pending_request(&app, id);
-                        }
-                    },
-                ));
-                handles.forget(id, &handle);
-            });
-        if let Err(err) = spawned {
-            tracing::warn!(error = %err, request = %id, "pending request notification clicks are not handled");
+        let scope = app_scope(&self.app);
+        let started = scope.spawn("pending-request-notification", async move {
+            handle
+                .wait_for_action_async(|response: &NotificationResponse| {
+                    if matches!(response, NotificationResponse::Default) {
+                        activate_pending_request(&app, id);
+                    }
+                })
+                .await;
+            handles.forget(id, &handle);
+        });
+        if !started {
+            tracing::warn!(request = %id, "pending request notification clicks are not handled");
         }
         Ok(())
     }
 }
 
-/// Closes on its own thread: the D-Bus call must not stall the request
+/// Closes in a supervised task: the D-Bus call must not stall the request
 /// flow when the notification service hangs.
-fn close(handle: Arc<NotificationHandle>) {
-    let spawned = std::thread::Builder::new()
-        .name("pending-request-notification-close".into())
-        .spawn(move || futures_lite::future::block_on(handle.close_async()));
-    if let Err(err) = spawned {
-        tracing::warn!(error = %err, "a pending request notification could not be closed");
+fn close(app: &AppHandle, handle: Arc<NotificationHandle>) {
+    let started = app_scope(app).spawn("pending-request-notification-close", async move {
+        handle.close_async().await;
+    });
+    if !started {
+        tracing::warn!("a pending request notification could not be closed");
     }
 }
 
@@ -94,13 +94,13 @@ impl NotificationBackend for LinuxBackend {
 
     fn remove(&self, id: PendingRequestId) {
         if let Some(handle) = self.handles.take(id) {
-            close(handle);
+            close(&self.app, handle);
         }
     }
 
     fn remove_all(&self) {
         for handle in self.handles.take_all() {
-            close(handle);
+            close(&self.app, handle);
         }
     }
 }

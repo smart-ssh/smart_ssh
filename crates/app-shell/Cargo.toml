@@ -52,7 +52,6 @@ tauri-plugin-fs = { workspace = true }
 # Issue #1710: native pending-request notifications. Both are already in the
 # tree through `tauri-plugin-notification`.
 [target.'cfg(target_os = "linux")'.dependencies]
-futures-lite = "2"
 notify-rust = { version = "4.18", default-features = false, features = ["z"] }
 
 [target.'cfg(windows)'.dependencies]
