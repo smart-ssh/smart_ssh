@@ -732,8 +732,11 @@ async fn test_redaction_for_reconnect_follows_extension_incomplete() {
             }),
             incomplete: false,
         };
-        let (redactor, incomplete, _) =
-            redaction_for_reconnect(&fx.state, &session, fx.server.id, &lookup).await;
+        let ReconnectRedaction {
+            redactor,
+            incomplete,
+            ..
+        } = redaction_for_reconnect(&fx.state, &session, fx.server.id, &lookup).await;
         assert_eq!(incomplete, expected);
         assert!(!redactor
             .redact_text(&format!("t {EXT_SECRET}"))

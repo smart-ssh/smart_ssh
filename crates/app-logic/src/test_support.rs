@@ -127,9 +127,10 @@ fn session_with_ai_transport_and_server_id(
         transport: crate::session::SessionTransport::new(transport),
         server_id,
         tags: Vec::new(),
-        redactor: crate::session::SwappableRedactor::new(Box::new(
-            ssh_manager_core::ai::DefaultOutputRedactor::new(),
-        )),
+        redactor: crate::session::SwappableRedactor::new(
+            Box::new(ssh_manager_core::ai::DefaultOutputRedactor::new()),
+            None,
+        ),
         ai: crate::session::AiConfig {
             provider: Box::new(ai_provider),
             provider_confirmations: Default::default(),
