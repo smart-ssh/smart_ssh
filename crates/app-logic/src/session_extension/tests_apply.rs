@@ -15,6 +15,7 @@ fn apply(session: &crate::session::Session, incomplete: bool, between: impl FnOn
     let (redactor, _) = redactor_with_secrets_checked(None, &secrets);
     apply_rebuilt_redactor(
         session,
+        crate::session::next_rebuild_generation(),
         redactor,
         &secrets,
         !incomplete,
@@ -83,4 +84,62 @@ fn test_complete_reconnect_keeps_flag_as_rebuild_left_it() {
     apply(&session, false, || {});
     crate::session::apply_reconnect_redactor(&session, reconnect_redactor(), false, || {});
     assert!(!flag(&session));
+}
+
+fn secret(s: &str) -> SecretString {
+    SecretString::from(s.to_string())
+}
+
+/// Issue #2334: two overlapping rebuilds of one server; the one that read the
+/// older secret set is applied last and must not replace the newer set.
+#[test]
+fn test_older_rebuild_applied_last_does_not_replace_the_newer_secret_set() {
+    // Own server id: the applied generation is tracked per server.
+    let mut session = test_session(vec![], MockSshTransport::default());
+    session.set_server_id_for_tests(ServerId::new());
+    let older = crate::session::next_rebuild_generation();
+    let newer = crate::session::next_rebuild_generation();
+    let old_set = [secret("old-secret-1111")];
+    let new_set = [secret("old-secret-1111"), secret("new-secret-2222")];
+    let apply_gen = |generation: u64, set: &[SecretString]| {
+        let (redactor, _) = redactor_with_secrets_checked(None, set);
+        apply_rebuilt_redactor(&session, generation, redactor, set, true, false, || {})
+    };
+    assert!(apply_gen(newer, &new_set));
+    assert!(!apply_gen(older, &old_set));
+    let out = session
+        .redactor
+        .redact_text("a new-secret-2222 b old-secret-1111");
+    assert!(!out.contains("new-secret-2222"), "{out}");
+    assert!(!out.contains("old-secret-1111"), "{out}");
+}
+
+/// Issue #2334: a secret learned after the connect's read is masked once the
+/// registered session re-reads the extension's secrets.
+#[tokio::test]
+async fn test_secret_added_before_registration_is_masked_after_the_re_read() {
+    struct Late(std::sync::Mutex<Vec<SecretString>>);
+    impl SessionExtension for Late {
+        fn known_secrets(&self, _: &ServerScope) -> Vec<SecretString> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+    let srv = ssh_manager_core::testing::ServerBuilder::new()
+        .name("web")
+        .build();
+    let store = crate::test_support::InMemoryProfileStore::new().with_server(srv.clone());
+    let mut session = test_session(vec![], MockSshTransport::default());
+    session.set_server_id_for_tests(srv.id);
+    // The connect read the (still empty) set, then a secret was added.
+    let ext = Late(std::sync::Mutex::new(Vec::new()));
+    ext.0.lock().unwrap().push(secret("late-secret-3333"));
+    assert!(session
+        .redactor
+        .redact_text("x late-secret-3333")
+        .contains("late-secret-3333"));
+    extend_registered_session_redactor(&session, &store, Some(&ext)).await;
+    assert!(!session
+        .redactor
+        .redact_text("x late-secret-3333")
+        .contains("late-secret-3333"));
 }

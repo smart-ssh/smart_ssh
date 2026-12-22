@@ -470,6 +470,8 @@ pub async fn rebuild_redactors_for_sessions(
     extension: Option<&dyn SessionExtension>,
     server_id: ServerId,
 ) {
+    // Issue #2334: taken before any read below, checked when applying.
+    let generation = crate::session::next_rebuild_generation();
     let sessions: Vec<_> = sessions_manager
         .snapshot()
         .into_iter()
@@ -523,6 +525,7 @@ pub async fn rebuild_redactors_for_sessions(
         let (redactor, compiled) = redactor_with_secrets_checked(sudo_now.as_ref(), &secrets);
         apply_rebuilt_redactor(
             &session,
+            generation,
             redactor,
             &secrets,
             lookup_complete,
@@ -533,17 +536,24 @@ pub async fn rebuild_redactors_for_sessions(
 }
 
 /// Swaps in a rebuilt redactor and stores the matching "redaction incomplete"
-/// flag as one step with respect to other rebuilds. `between` runs after the
-/// swap, before the store (a test hook).
+/// flag as one step with respect to other rebuilds. `generation` comes from
+/// `next_rebuild_generation`, taken before the secret read; a rebuild older
+/// than one already applied for the server is dropped (issue #2334) and
+/// `false` is returned. `between` runs after the swap, before the store (a
+/// test hook).
 pub(crate) fn apply_rebuilt_redactor(
     session: &crate::session::Session,
+    generation: u64,
     redactor: Box<dyn OutputRedactor>,
     secrets: &[SecretString],
     lookup_complete: bool,
     incomplete: bool,
     between: impl FnOnce(),
-) {
-    let _guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
+) -> bool {
+    let guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
+    if !crate::session::claim_rebuild_generation(&guard, session.server_id, generation) {
+        return false;
+    }
     if lookup_complete {
         // The only path that replaces (not extends) the literal secret set.
         session.swap_redactor_with_literals(redactor, secrets);
@@ -559,6 +569,40 @@ pub(crate) fn apply_rebuilt_redactor(
         .redaction_incomplete
         .store(incomplete, std::sync::atomic::Ordering::SeqCst);
     if incomplete {
+        session
+            .safety
+            .redaction_incomplete_notice_pending
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    true
+}
+
+/// Extends the redactor of a session that was just registered with the
+/// secrets the extension knows now (issue #2334). A connect reads them in
+/// `build_session`, but the session joins the session map only afterwards; a
+/// rebuild requested in between does not reach it. Call right after the
+/// insert. Only extends (never replaces), and raises "redaction incomplete"
+/// when the lookup was incomplete, like a rebuild.
+pub async fn extend_registered_session_redactor(
+    session: &crate::session::Session,
+    profile_store: &dyn ProfileStore,
+    extension: Option<&dyn SessionExtension>,
+) {
+    if extension.is_none() {
+        return;
+    }
+    let local_tags = crate::dto::is_local(session.server_id).then(|| session.tags.clone());
+    let lookup = scope_lookup(profile_store, session.server_id, local_tags).await;
+    let secrets = known_secrets(extension, lookup.scope.as_ref());
+    let incomplete =
+        lookup.incomplete || known_secrets_incomplete(extension, lookup.scope.as_ref());
+    let _guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
+    session.redactor.add_secret_values(&secrets);
+    if incomplete {
+        session
+            .safety
+            .redaction_incomplete
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         session
             .safety
             .redaction_incomplete_notice_pending
