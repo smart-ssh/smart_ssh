@@ -544,3 +544,65 @@ fn a_large_bracket_glob_word_is_followed_or_asked_quickly() {
     assert!(secret_path_read_reason(&format!("cd ~ && tar czf x.tgz {word}")).is_some());
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
 }
+
+// Issue #2263: redirection words next to the directory do not hide it.
+#[test]
+fn redirections_next_to_the_directory_do_not_hide_a_credential_directory() {
+    for c in [
+        // before the value of a dashed `--directory` / `-C`
+        "tar c --directory >/dev/null /etc/ssl private",
+        "tar c --directory 2>/dev/null /etc/ssl private",
+        "tar c --directory </dev/null /etc/ssl private",
+        "tar c --directory 2>/dev/null 2>&1 /etc/ssl private",
+        "tar c -C >/dev/null /etc/ssl private",
+        "tar c -C 2>/dev/null /etc/ssl private",
+        "tar c -C </dev/null ~/.config gcloud",
+        "tar c -C 2>/dev/null >/dev/null ~/.config gcloud",
+        "gtar c --directory 2>/dev/null /etc/ssl private",
+        // between `cd` and its operand
+        "cd >/dev/null /etc/ssl && tar c private",
+        "cd 2>/dev/null /etc/ssl && tar c private",
+        "cd </dev/null ~/.config && tar c gcloud",
+        "cd 2>/dev/null >/dev/null ~/.config && tar c gcloud",
+        "pushd 2>/dev/null ~/.config && tar c gcloud",
+        // between `tar` and its dash-less bundle
+        "tar >/dev/null cCf x.tgz /etc/ssl private",
+        "tar 2>/dev/null cCf x.tgz /etc/ssl private",
+        "tar </dev/null cCf x.tgz ~/.config gcloud",
+        "tar 2>/dev/null >/dev/null cCf x.tgz /etc/ssl private",
+        "gtar 2>/dev/null cCf x.tgz /etc/ssl private",
+    ] {
+        assert!(secret_path_read_reason(c).is_some(), "{c}");
+    }
+    for c in [
+        "tar c --directory 2>/dev/null /tmp other",
+        "tar c -C 2>/dev/null /tmp other",
+        "cd 2>/dev/null /tmp && tar c other",
+        "cd >/dev/null 2>&1 /tmp && tar c other",
+        "tar 2>/dev/null cCf x.tgz /tmp other",
+        "tar 2>/tmp/cache.log czf x.tgz a b",
+        "gtar 2>/dev/null czf x.tgz a b",
+    ] {
+        assert!(secret_path_read_reason(c).is_none(), "{c}");
+    }
+}
+
+#[test]
+fn gtar_is_rated_like_tar() {
+    for c in [
+        "tar cf - ~/.ssh",
+        "tar -C ~ -c .ssh",
+        "tar cCf x.tgz ~ .ssh",
+        "tar c --directory /etc/ssl private",
+        "cd ~/.config && tar c gcloud",
+        "tar czf x.tgz a b c",
+        "tar cCf x.tgz /tmp other",
+    ] {
+        let gnu = c.replacen("tar", "gtar", 1).replace("&& tar", "&& gtar");
+        assert_eq!(
+            secret_path_read_reason(c).is_some(),
+            secret_path_read_reason(&gnu).is_some(),
+            "{c}"
+        );
+    }
+}

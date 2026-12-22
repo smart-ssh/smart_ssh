@@ -557,7 +557,7 @@ pub(super) const RESHELL_COMMANDS: &[&str] = &[
 
 /// Archivierer/Kopierer, die ein ganzes Verzeichnis einpacken bzw.
 /// übertragen können (`tar cf - ~/.ssh | base64`).
-pub(super) const ARCHIVE_COMMANDS: &[&str] = &["tar", "zip", "cpio", "7z", "rsync", "scp"];
+pub(super) const ARCHIVE_COMMANDS: &[&str] = &["tar", "gtar", "zip", "cpio", "7z", "rsync", "scp"];
 
 /// Wie [`extended_secret_read_reason`], mit geerbten `cd`-Präfixen und
 /// Rekursionstiefe für Code-Strings einer weiteren Shell.
@@ -1133,28 +1133,45 @@ pub(super) fn cd_prefixes(command: &str) -> Option<Vec<String>> {
         if !matches!(first.text.as_str(), "cd" | "pushd") {
             continue;
         }
-        let target = words[1..]
-            .iter()
-            .find(|word| !word.text.starts_with('-') || word.text == "-");
-        match target {
-            None => prefixes.push("~/".to_string()),
-            Some(word) if word.expands || word.unquoted_glob || word.text.contains('`') => {
-                return None;
-            }
-            Some(word) if word.text == "~" => prefixes.push("~/".to_string()),
-            Some(word) if word.text == "-" => {}
-            Some(word) => {
-                let target = normalize_path(word.text.trim_end_matches('/'));
-                // Mehrstufig: `cd /etc/ssl && cd private` → auch
-                // `/etc/ssl/private/`.
-                if !target.starts_with(['/', '~']) {
-                    let chained: Vec<String> = prefixes
-                        .iter()
-                        .map(|prefix| format!("{prefix}{target}/"))
-                        .collect();
-                    prefixes.extend(chained);
+        // Read both ways: the first operand with the redirection words (as
+        // before) and the first operand behind them (the shell removes them
+        // before `cd` runs), so a redirection never hides the target.
+        let operand = |skip_redirections: bool| {
+            words[1..].iter().find(|word| {
+                (!word.text.starts_with('-') || word.text == "-")
+                    && !(skip_redirections && word.redirection)
+            })
+        };
+        let first = operand(false);
+        let behind_redirections = operand(true);
+        let mut targets = vec![first];
+        if !std::ptr::eq(
+            first.map_or(std::ptr::null(), |w| w as *const ShellWord),
+            behind_redirections.map_or(std::ptr::null(), |w| w as *const ShellWord),
+        ) {
+            targets.push(behind_redirections);
+        }
+        for target in targets {
+            match target {
+                None => prefixes.push("~/".to_string()),
+                Some(word) if word.expands || word.unquoted_glob || word.text.contains('`') => {
+                    return None;
                 }
-                prefixes.push(format!("{target}/"));
+                Some(word) if word.text == "~" => prefixes.push("~/".to_string()),
+                Some(word) if word.text == "-" => {}
+                Some(word) => {
+                    let target = normalize_path(word.text.trim_end_matches('/'));
+                    // Mehrstufig: `cd /etc/ssl && cd private` → auch
+                    // `/etc/ssl/private/`.
+                    if !target.starts_with(['/', '~']) {
+                        let chained: Vec<String> = prefixes
+                            .iter()
+                            .map(|prefix| format!("{prefix}{target}/"))
+                            .collect();
+                        prefixes.extend(chained);
+                    }
+                    prefixes.push(format!("{target}/"));
+                }
             }
         }
         prefixes.sort();

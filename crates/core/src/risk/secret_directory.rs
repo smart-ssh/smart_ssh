@@ -166,7 +166,13 @@ fn bundle_argument_window(words: &[ShellWord], letters: usize) -> Vec<&str> {
 /// errs towards asking.
 fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
     let text = words[index].text.as_str();
+    // The next word and, when redirection words follow, the first word behind
+    // them (the shell removes them before `tar` runs): read both ways.
     let next = words.get(index + 1).map(|next| next.text.as_str());
+    let behind_redirections = words[index + 1..]
+        .iter()
+        .find(|word| !word.redirection)
+        .map(|word| word.text.as_str());
     let mut values = Vec::new();
     if let Some(long) = text.strip_prefix("--") {
         let (name, glued) = match long.split_once('=') {
@@ -174,14 +180,26 @@ fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
             None => (long, None),
         };
         if name.len() >= 3 && "directory".starts_with(name) {
-            values.extend(glued.or(next));
+            match glued {
+                Some(value) => values.push(value),
+                None => values.extend(next.into_iter().chain(behind_redirections)),
+            }
         }
     } else if let Some(cluster) = text.strip_prefix('-').or_else(|| {
         // Only `tar` reads its first argument as option letters.
-        let archiver = index
-            .checked_sub(1)
-            .map(|previous| words[previous].text.rsplit('/').next().unwrap_or(""));
-        (archiver == Some("tar")).then_some(text)
+        // Read both ways: right behind the archiver, or behind redirection
+        // words that stand between it and the bundle.
+        let is_archiver =
+            |word: &ShellWord| matches!(word.text.rsplit('/').next().unwrap_or(""), "tar" | "gtar");
+        let behind_archiver = index.checked_sub(1).is_some_and(|previous| {
+            is_archiver(&words[previous])
+                || (!words[index].redirection
+                    && words[..index]
+                        .iter()
+                        .rposition(|word| !word.redirection)
+                        .is_some_and(|archiver| is_archiver(&words[archiver])))
+        });
+        behind_archiver.then_some(text)
     }) {
         let dashed = text.starts_with('-');
         if dashed {
