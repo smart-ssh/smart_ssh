@@ -39,7 +39,8 @@ pub struct SessionCapabilities {
     /// `sftp` runs over an exec channel because the subsystem is not offered.
     pub sftp_via_exec: bool,
     /// The server profile is set to "File transfer only": a missing shell is
-    /// the user's choice, not a property of the server. Fixed at connect.
+    /// the user's choice, not a property of the server. Set at connect; turned on later
+    /// by [`super::Session::apply_file_transfer_only`], never turned off.
     pub file_transfer_only: bool,
 }
 
@@ -361,6 +362,25 @@ impl super::Session {
             Err(_) => {}
         }
         opened
+    }
+
+    /// Issue #2337: the profile of this session's server was saved (or is
+    /// found on a reconnect) with "File transfer only" on: command execution
+    /// and the terminal stop now. Capabilities go to `exec = false`,
+    /// `shell = Unavailable`, `file_transfer_only = true` (announced through
+    /// the capability channel), an open terminal is dropped and the command
+    /// shell is forgotten. One way only: turning the setting off never calls
+    /// this and never loosens an open session (issue #2292).
+    pub fn apply_file_transfer_only(&self) {
+        self.update_capabilities(|c| {
+            c.exec = false;
+            c.shell = ShellCapability::Unavailable;
+            c.file_transfer_only = true;
+        });
+        // Dropping the sender ends the terminal actor and with it the shell.
+        *ssh_manager_core::sync::lock_tolerating_poison(&self.conn.terminal) = None;
+        self.safety
+            .store_command_shell(ssh_manager_core::ssh::CommandShell::Other);
     }
 
     /// Issue #1666: what the server of this session offers.

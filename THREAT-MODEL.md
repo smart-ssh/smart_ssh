@@ -198,7 +198,10 @@ the proposed command or path text as is**, without redaction
   A per-server switch (`elevation_allowed`, default on, issue #1194) can
   forbid the mode altogether: enabling is refused before any probe or sudo
   call, an unreadable profile counts as forbidden, and turning the switch off
-  revokes a running channel at once. It only restricts; it never lifts a check.
+  revokes a running channel at once. Saving a profile with "File transfer only"
+  (issue #2337) does the same, refuses enabling without a probe, and turns
+  command execution and the terminal of the open sessions off; a reconnect
+  of such a profile sends no exec request. It only restricts; it never lifts a check.
   Commands the app itself builds and runs over the exec channel either
   contain only values from a fixed safe character set (the sudo check, the
   start of `sftp-server`) or run under `/bin/sh -c` (the sudo write fallback,

@@ -270,9 +270,16 @@ impl ReconnectClaim<'_> {
         redactor: Box<dyn OutputRedactor>,
         redaction_incomplete: bool,
         sudo_password: Option<secrecy::SecretString>,
+        file_transfer_only: bool,
     ) {
         self.session
-            .replace_connection(transport, redactor, redaction_incomplete, sudo_password)
+            .replace_connection(
+                transport,
+                redactor,
+                redaction_incomplete,
+                sudo_password,
+                file_transfer_only,
+            )
             .await;
         *ssh_manager_core::sync::lock_tolerating_poison(&self.session.conn.status) =
             ConnectionStatus::Connected;
@@ -863,9 +870,17 @@ impl Session {
         redactor: Box<dyn OutputRedactor>,
         redaction_incomplete: bool,
         sudo_password: Option<secrecy::SecretString>,
+        file_transfer_only: bool,
     ) {
         *self.sftp.inner.lock().await = None;
-        self.safety.reprobe_command_shell(transport.as_mut()).await;
+        // Issue #2337: the profile now says "File transfer only": no exec
+        // request (no shell probe, no exec fallback for SFTP) reaches the new
+        // connection; the capabilities say so before the SFTP reopen reads them.
+        if file_transfer_only {
+            self.apply_file_transfer_only();
+        } else {
+            self.safety.reprobe_command_shell(transport.as_mut()).await;
+        }
         self.transport.replace(transport).await;
         // One read feeds both: the password sent to `sudo -S` and the
         // redactor always agree.

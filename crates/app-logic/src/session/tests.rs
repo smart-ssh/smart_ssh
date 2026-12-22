@@ -566,6 +566,7 @@ async fn test_connection_watch_after_reconnect_covers_new_transport_only() {
             Box::new(DefaultOutputRedactor::new()),
             false,
             None,
+            false,
         )
         .await;
     let (new_tx, new_rx) = tokio::sync::watch::channel(None);
@@ -1528,6 +1529,7 @@ mod shell_ends_at_once {
                 Box::new(DefaultOutputRedactor::new()),
                 false,
                 None,
+                false,
             )
             .await;
 
@@ -1556,6 +1558,7 @@ mod shell_ends_at_once {
                 Box::new(DefaultOutputRedactor::new()),
                 false,
                 None,
+                false,
             )
             .await;
         // The old shell is dropped by the reconnect and hits EOF.
@@ -1598,6 +1601,7 @@ mod shell_ends_at_once {
                 Box::new(DefaultOutputRedactor::new()),
                 false,
                 None,
+                false,
             )
             .await;
         let _ = rig.ended.await;
@@ -1765,6 +1769,7 @@ mod reconnect_reopens_sftp {
                 Box::new(DefaultOutputRedactor::new()),
                 false,
                 None,
+                false,
             )
             .await;
     }

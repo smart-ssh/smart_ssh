@@ -564,6 +564,27 @@ pub(crate) fn revoke_for_server(
         .collect()
 }
 
+/// Issue #2337: a profile saved with "File transfer only" on. Every open
+/// session to the server stops command execution and the terminal (through
+/// the capability channel) and loses an active elevated channel. Returns the
+/// sessions whose elevated channel was revoked.
+pub(crate) fn apply_file_transfer_only_for_server(
+    sessions: &SessionManager,
+    registry: &ElevatedSftpRegistry,
+    server_id: ssh_manager_core::shared::ServerId,
+) -> Vec<SessionId> {
+    // Revoke first: an elevated channel must not outlive the capability.
+    let revoked = revoke_for_server(sessions, registry, server_id);
+    for entry in sessions.snapshot() {
+        if entry.server_id == server_id {
+            if let Some(session) = sessions.get(entry.session_id) {
+                session.apply_file_transfer_only();
+            }
+        }
+    }
+    revoked
+}
+
 /// Spec 0067, A3: what the user consented to when asked about an unsafe
 /// `sftp-server`: this path, started with this sudo auth mode (`"nopasswd"` |
 /// `"password"`). Anything else the probes report asks again.
@@ -575,7 +596,8 @@ pub(crate) struct UnsafeConsent<'a> {
 
 /// Issue #1194: [`enable`] for a stored server. Refuses with
 /// `DisabledForServer` — before any probe reaches the transport — when the
-/// profile does not allow elevated rights.
+/// profile does not allow elevated rights. Issue #2337: also when the profile
+/// is set to "File transfer only" (elevation runs over an exec channel).
 pub(crate) async fn enable_for_server(
     ctx: &ElevationContext<'_>,
     server: &ssh_manager_core::profiles::Server,
@@ -584,7 +606,7 @@ pub(crate) async fn enable_for_server(
     confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
-    if !server.elevation_allowed {
+    if !server.elevation_allowed || server.file_transfer_only {
         let target_user = resolve_target_user(requested_user);
         return failure(
             target_user,

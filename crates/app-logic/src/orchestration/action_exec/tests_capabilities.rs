@@ -567,3 +567,92 @@ async fn test_unavailable_second_opinion_announces_the_pending_confirmation_once
     assert_eq!(pending.len(), 1, "{pending:?}");
     assert!(matches!(pending[0].kind, PendingRequestKind::Escalation(_)));
 }
+
+/// Issue #2337: "File transfer only" turned on for an open session stops AI
+/// command execution and the terminal at once, and announces it through the
+/// capability channel. Counter-proof: without `apply_file_transfer_only` the
+/// command is proposed (not refused) and the shell opens.
+#[tokio::test]
+async fn test_applying_file_transfer_only_stops_ai_commands_and_terminal() {
+    let session =
+        test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+    session.apply_file_transfer_only();
+    let caps = session.capabilities();
+    assert!(!caps.exec && caps.file_transfer_only);
+    assert_eq!(caps.shell, ShellCapability::Unavailable);
+
+    let err = session
+        .open_shell(ssh_manager_core::ssh::PtySize { cols: 80, rows: 24 })
+        .await
+        .err()
+        .expect("the terminal is off");
+    assert!(matches!(
+        err,
+        ssh_manager_core::ssh::SshError::ShellUnavailable(_)
+    ));
+
+    let emitter = TestEmitter::default();
+    let handled = handle_action_proposed(
+        &session,
+        Uuid::new_v4(),
+        command(),
+        &emitter,
+        &NoApprovalObserver,
+        empty_store(),
+        &ConfirmationRegistry::new(),
+        ActionOrigin::Internal,
+        test_fresh_rejection_flag(),
+    )
+    .await;
+    assert!(handled);
+    let events = emitter.events.lock().unwrap().clone();
+    assert_refused(&events, crate::error::ACTION_EXEC_MISSING, "");
+}
+
+/// Issue #2337: a reconnect of a session whose profile now has "File
+/// transfer only" on sends no exec request (no shell probe) and reports
+/// `exec = false`, `file_transfer_only = true`. A reconnect whose profile
+/// does not have it on leaves the capabilities of a file-transfer-only
+/// session as they are (turning the setting off never loosens, issue #2292).
+#[tokio::test]
+async fn test_reconnect_with_file_transfer_only_sends_no_exec_request() {
+    let session =
+        test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+    assert!(session.capabilities().exec);
+    let new_transport = MockSshTransport::default();
+    let executed = new_transport.executed_handle();
+    *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.status) =
+        crate::status::ConnectionStatus::Disconnected;
+    session
+        .begin_reconnect()
+        .expect("disconnected session")
+        .succeed(
+            Box::new(new_transport),
+            Box::new(ssh_manager_core::ai::DefaultOutputRedactor::new()),
+            false,
+            None,
+            true,
+        )
+        .await;
+    assert!(executed.lock().unwrap().is_empty(), "no exec request");
+    let caps = session.capabilities();
+    assert!(!caps.exec && caps.file_transfer_only, "{caps:?}");
+
+    // Setting turned off again: the open session keeps its restriction.
+    *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.status) =
+        crate::status::ConnectionStatus::Disconnected;
+    session
+        .begin_reconnect()
+        .expect("disconnected session")
+        .succeed(
+            Box::new(MockSshTransport::default()),
+            Box::new(ssh_manager_core::ai::DefaultOutputRedactor::new()),
+            false,
+            None,
+            false,
+        )
+        .await;
+    let after = session.capabilities();
+    assert!(!after.exec && after.file_transfer_only, "{after:?}");
+    assert_eq!(after.shell, ShellCapability::Unavailable);
+}

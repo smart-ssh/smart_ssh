@@ -1132,6 +1132,69 @@ async fn test_revoke_for_server_revokes_active_channel_and_blocks_further_use() 
     );
 }
 
+/// Issue #2337: a profile with "File transfer only" on is refused before any
+/// probe reaches the transport.
+#[tokio::test]
+async fn test_file_transfer_only_for_server_refuses_without_any_probe() {
+    let (probe, check) = working_probes();
+    let (t, log) = transport(probe, check);
+    let f = fixture(Box::new(t));
+    let server = ssh_manager_core::testing::ServerBuilder::new()
+        .file_transfer_only(true)
+        .build();
+    assert!(server.elevation_allowed);
+
+    let result = enable_for_server(&f.ctx(), &server, None, false, None, &access())
+        .await
+        .expect("a refusal is a result, not an Err");
+
+    assert!(!result.active, "{result:?}");
+    assert_eq!(
+        result.failure.map(|f| f.kind),
+        Some(ElevationFailureKind::DisabledForServer)
+    );
+    assert!(
+        log.lock().unwrap().is_empty(),
+        "no exec request may reach the transport"
+    );
+    assert!(!f.is_active().await);
+}
+
+/// Issue #2337: saving the profile with "File transfer only" on revokes the
+/// active elevated channel and turns command execution and the terminal of
+/// the open session off; a session of another server is left alone.
+#[tokio::test]
+async fn test_apply_file_transfer_only_revokes_channel_and_turns_exec_off() {
+    let (probe, check) = working_probes();
+    let (t, _log) = transport(probe, check);
+    let f = fixture(Box::new(t));
+    let enabled = enable(&f.ctx(), "deploy", None, None, false, None, &access())
+        .await
+        .expect("session exists");
+    assert!(enabled.active);
+    let (tx, _rx) = tokio::sync::mpsc::channel(1);
+    *ssh_manager_core::sync::lock_tolerating_poison(&f.session.conn.terminal) = Some(tx);
+    assert!(f.session.capabilities().exec);
+
+    let other = ssh_manager_core::shared::ServerId::new();
+    assert!(apply_file_transfer_only_for_server(&f.sessions, &f.registry, other).is_empty());
+    assert!(f.is_active().await);
+    assert!(f.session.capabilities().exec);
+
+    let revoked =
+        apply_file_transfer_only_for_server(&f.sessions, &f.registry, f.session.server_id);
+    assert_eq!(revoked, vec![f.session_id]);
+    assert!(!f.is_active().await);
+    let caps = f.session.capabilities();
+    assert!(!caps.exec);
+    assert!(caps.file_transfer_only);
+    assert_eq!(caps.shell, app_logic::session::ShellCapability::Unavailable);
+    assert!(
+        ssh_manager_core::sync::lock_tolerating_poison(&f.session.conn.terminal).is_none(),
+        "the open terminal is dropped"
+    );
+}
+
 fn idle_channel() -> ElevatedSftp {
     ElevatedSftp {
         target_user: "root".to_string(),
