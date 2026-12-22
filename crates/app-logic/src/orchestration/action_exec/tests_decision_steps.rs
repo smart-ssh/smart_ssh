@@ -31,7 +31,28 @@ impl PolicyStore for DenyRm {
     }
 }
 
+/// Records `action_approved` calls and how many commands had already run
+/// by then (issue #2333).
+struct OrderObserver {
+    executed: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    /// Number of executed commands at each `action_approved` call.
+    approvals: std::sync::Mutex<Vec<usize>>,
+}
+
+impl ApprovalObserver for OrderObserver {
+    fn action_approved(&self) {
+        let ran = self.executed.lock().unwrap().len();
+        self.approvals.lock().unwrap().push(ran);
+    }
+}
+
 async fn edit_then_approve(edited: &str) -> (Vec<String>, bool) {
+    let (ran, rejected, _) = edit_then_approve_observed(edited).await;
+    (ran, rejected)
+}
+
+/// Also returns the executed-command counts seen by `action_approved`.
+async fn edit_then_approve_observed(edited: &str) -> (Vec<String>, bool, Vec<usize>) {
     let transport = MockSshTransport::default().with_response("echo ok", output("ok"));
     let executed = transport.executed_handle();
     let mut session = test_session(vec![AiEvent::Done], transport);
@@ -39,6 +60,10 @@ async fn edit_then_approve(edited: &str) -> (Vec<String>, bool) {
     let emitter = TestEmitter::default();
     let profile_store = InMemoryProfileStore::default();
     let rejection = std::sync::atomic::AtomicBool::new(false);
+    let observer = OrderObserver {
+        executed: executed.clone(),
+        approvals: Default::default(),
+    };
     handle_user_decision(
         &session,
         Uuid::new_v4(),
@@ -63,10 +88,19 @@ async fn edit_then_approve(edited: &str) -> (Vec<String>, bool) {
             ..Default::default()
         },
         &rejection,
+        ApprovalNotice {
+            observer: &observer,
+            waited: std::time::Duration::ZERO,
+        },
     )
     .await;
     let ran = executed.lock().unwrap().clone();
-    (ran, rejection.load(std::sync::atomic::Ordering::SeqCst))
+    let approvals = observer.approvals.lock().unwrap().clone();
+    (
+        ran,
+        rejection.load(std::sync::atomic::Ordering::SeqCst),
+        approvals,
+    )
 }
 
 /// An edited command is evaluated again: a hard `Deny` stops it before the
@@ -76,6 +110,24 @@ async fn test_edited_command_is_reevaluated_and_denied_before_it_runs() {
     let (ran, rejected) = edit_then_approve("rm -rf /tmp/x").await;
     assert!(ran.is_empty(), "{ran:?}");
     assert!(rejected);
+}
+
+/// Issue #2333: an edit that a `Deny` rule blocks is never reported as
+/// approved.
+#[tokio::test]
+async fn test_issue_2333_blocked_edit_is_not_reported_as_approved() {
+    let (ran, _, approvals) = edit_then_approve_observed("rm -rf /tmp/x").await;
+    assert!(ran.is_empty(), "{ran:?}");
+    assert!(approvals.is_empty(), "{approvals:?}");
+}
+
+/// Issue #2333: an edit that passes the re-check is reported once, before it
+/// runs.
+#[tokio::test]
+async fn test_issue_2333_passing_edit_is_reported_once_before_it_runs() {
+    let (ran, _, approvals) = edit_then_approve_observed("echo ok").await;
+    assert_eq!(ran, vec!["echo ok".to_string()]);
+    assert_eq!(approvals, vec![0]);
 }
 
 /// An edit the filter does not deny runs (the edit click is the confirmation).

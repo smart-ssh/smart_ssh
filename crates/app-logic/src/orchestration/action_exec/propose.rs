@@ -233,12 +233,12 @@ pub(crate) async fn handle_action_proposed(
     }
 }
 
-/// Told once when the user has really approved an action, before it runs
-/// (`action_approved`).
-/// Not an event for the UI: the MCP backend uses it to stop its confirmation
-/// timeout (issue #1630).
-/// `action_approved` is called only after a user decision that is not a
-/// deny; never for a rejection, a filter block or an auto-execution.
+/// Told once when the user has really approved an action, right before it
+/// runs (`action_approved`). Not an event for the UI: the MCP backend uses it
+/// to stop its confirmation timeout (issue #1630). Called only after a user
+/// decision that is not a deny and, for "edit, then run", only after the
+/// edited command passed the filter again; never for a rejection, a filter
+/// block (of the proposal or of the edit) or an auto-execution.
 pub trait ApprovalObserver: Send + Sync {
     fn action_approved(&self);
 
@@ -880,13 +880,6 @@ async fn await_confirmation(
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
     emit_settled_for_rejection(ctx.emitter, ctx.session_id, ctx.action_id, &deny_reason);
-    if !matches!(
-        user_decision,
-        ActionUserDecision::Deny | ActionUserDecision::DenyReconnect
-    ) {
-        ctx.approvals.confirmation_waited(waited);
-        ctx.approvals.action_approved();
-    }
     if matches!(user_decision, ActionUserDecision::Deny) {
         ctx.earlier_rejection
             .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -908,6 +901,10 @@ async fn await_confirmation(
         uses_password,
         evaluated,
         ctx.earlier_rejection,
+        ApprovalNotice {
+            observer: ctx.approvals,
+            waited,
+        },
     ))
     .await
 }
@@ -918,8 +915,9 @@ async fn await_confirmation(
 /// auto-continuation (an MCP call has no chat history to continue, Spec 0028,
 /// section 3). A narrow wrapper so that `origin` cannot be chosen freely from
 /// outside this crate. `approvals` is told when the user approved (or edited
-/// and approved) the action, together with how long the confirmation wait
-/// lasted (see [`ApprovalObserver`]); a denial or timeout does not notify it.
+/// and approved, with the edit passing the filter) the action, together with
+/// how long the confirmation wait lasted (see [`ApprovalObserver`]); a denial
+/// or timeout does not notify it.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub async fn handle_mcp_action_proposed(
     session: &Session,
