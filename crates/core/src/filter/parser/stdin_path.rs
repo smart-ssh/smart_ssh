@@ -3,7 +3,8 @@
 //! A word is read as a path of components (see [`Path`]) and compared with
 //! the shapes of the names of stdin (see [`SHAPES`]). Two readings count:
 //! the components as written, and the components with `.` and `..`
-//! resolved by text. Either one is enough, because a `..` behind a symlink
+//! resolved by text (a path behind `~` or `$HOME` is also read from the
+//! root, as `HOME=/` would have it). Either one is enough, because a `..` behind a symlink
 //! (`/dev/fd/..`) leads somewhere else than the text says, and only the
 //! reading as written is certain to be stricter than before.
 
@@ -43,6 +44,7 @@ fn names_stdin_text(word: &str) -> bool {
 /// A word longer than this, or a pattern that needs more steps, is taken for
 /// stdin.
 const MAX_WORD: usize = 2048;
+/// The number of brace expansion steps for one word.
 const MAX_STEPS: usize = 4096;
 /// The work one call may spend on matching components (about one unit per
 /// character looked at). A call that needs more is taken for stdin.
