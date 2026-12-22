@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Duration;
 use uuid::Uuid;
 
 use ssh_manager_core::ai::{ChatMessage, MessageContent, RejectionReason, Role};
@@ -13,6 +14,16 @@ use crate::state::{ActionId, SessionId};
 
 use super::super::approval::ApprovedAction;
 use super::super::chat_turn::{emit_activity_event, ledger_source_for_origin, push_history_scoped};
+
+/// Observer plus wait time, carried to the step that knows if the action starts.
+pub(super) struct ApprovalNotice<'a>(pub(super) &'a dyn ApprovalObserver, pub(super) Duration);
+
+impl ApprovalNotice<'_> {
+    pub(super) fn approved(&self) {
+        self.0.confirmation_waited(self.1);
+        self.0.action_approved();
+    }
+}
 
 /// Gibt zurück, ob der KI ein Ergebnis im Kontext hinterlegt wurde (Ausführung,
 /// Fehlerbericht oder Ablehnung), sodass eine Folgerunde läuft.

@@ -1,5 +1,4 @@
 use super::*;
-use std::time::Duration;
 use uuid::Uuid;
 
 use ssh_manager_core::ai::{ChatMessage, MessageContent, RejectionReason, Role};
@@ -246,16 +245,6 @@ pub trait ApprovalObserver: Send + Sync {
     /// How long the confirmation wait itself lasted (without second opinion
     /// or command run). Called right before `action_approved` (issue #2044).
     fn confirmation_waited(&self, _waited: std::time::Duration) {}
-}
-
-/// Observer plus wait time, carried to the step that knows if the action starts.
-pub(super) struct ApprovalNotice<'a>(pub(super) &'a dyn ApprovalObserver, pub(super) Duration);
-
-impl ApprovalNotice<'_> {
-    pub(super) fn approved(&self) {
-        self.0.confirmation_waited(self.1);
-        self.0.action_approved();
-    }
 }
 
 /// Default observer (chat flow): nobody waits for the approval.
