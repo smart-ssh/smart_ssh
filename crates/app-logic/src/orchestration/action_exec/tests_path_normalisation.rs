@@ -164,17 +164,73 @@ async fn test_whitespace_and_control_paths_are_confirm_under_allow_rule() {
     }
 }
 
-/// Issue #2330: a path with an inner space is one path for the rule: inside
-/// the rule's folder it is auto-run, outside it is not.
+/// Issue #2330: a path the filter would read differently from SFTP (inner
+/// whitespace runs, operator characters, quotes, expansions, a `;`-smuggled
+/// second path) is Confirm even under an allow-all and a narrow allow rule.
 #[tokio::test]
-async fn test_inner_space_path_is_matched_as_one_path() {
-    let rule = "sftp-read /srv/app/**";
-    let (inside, _) = file_action_decision(read("/srv/app/my notes.txt"), rule).await;
-    assert_eq!(inside, "AutoExec");
-    let (outside, _) = file_action_decision(read("/etc/my notes.txt"), rule).await;
-    assert_eq!(outside, "Confirm");
-    let (smuggled, _) = file_action_decision(read("/tmp/x /srv/app/y"), rule).await;
-    assert_eq!(smuggled, "Confirm");
+async fn test_divergent_paths_are_confirm_under_allow_rules() {
+    for path in [
+        "/srv/app/my notes.txt",
+        "/srv/app/a  b",
+        "/srv/app/a\u{a0}b",
+        "/tmp/x /srv/app/y",
+        "/srv/app/a;b",
+        "/srv/app/a&b",
+        "/srv/app/a|b",
+        "/srv/app/a>b",
+        "/srv/app/$HOME",
+        "/srv/app/`x`",
+        "/srv/app/'x'",
+        "/srv/app/\"x\"",
+        "/srv/app/a\\b",
+        "/srv/app/*",
+        "/srv/app/{a,b}",
+        "/srv/app/a\u{200b}b",
+    ] {
+        for rule in ["sftp-read /srv/app/**", "*", "**"] {
+            let (decision, _) = file_action_decision(read(path), rule).await;
+            assert_eq!(decision, "Confirm", "read {path:?} under {rule:?}");
+        }
+    }
+}
+
+/// Issue #2330: a Deny rule the filter does see still blocks a plain path
+/// under an allow-all rule (the new check never softens a Deny).
+#[tokio::test]
+async fn test_deny_rule_still_blocks_plain_path_under_allow_all() {
+    struct AllowAllDenyEtc;
+    #[async_trait]
+    impl PolicyStore for AllowAllDenyEtc {
+        async fn rules_for(&self, _scope: &EffectiveScope) -> PolicyRules {
+            let rule = |id: &str, pattern: &str, action| Rule {
+                id: ssh_manager_core::filter::RuleId(id.to_string()),
+                pattern: ssh_manager_core::filter::Pattern::Glob(pattern.to_string()),
+                action,
+                scope: ssh_manager_core::filter::Scope::Global,
+                priority: 0,
+                origin: ssh_manager_core::filter::RuleOrigin::User,
+            };
+            PolicyRules::complete(vec![
+                rule(
+                    "allow-all",
+                    "**",
+                    ssh_manager_core::filter::RuleAction::Allow,
+                ),
+                rule(
+                    "deny-etc",
+                    "sftp-read /etc/**",
+                    ssh_manager_core::filter::RuleAction::Deny,
+                ),
+            ])
+        }
+    }
+    let mut session = test_session(vec![AiEvent::Done], MockSshTransport::default());
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowAllDenyEtc)));
+    session
+        .set_sftp_for_tests(Box::new(MockSftpSession::new()))
+        .await;
+    let (decision, _) = proposed_decision_code(&session, read("/etc/shadow")).await;
+    assert!(matches!(decision, Decision::Deny { .. }), "{decision:?}");
 }
 
 /// Issue #2330: plain absolute paths keep their verdicts.

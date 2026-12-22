@@ -314,16 +314,18 @@ pub(super) fn sftp_write_pseudo_command(path: &str) -> String {
     format!("sftp-write {path}")
 }
 
-/// Whether a file action's (already normalised) path is one a rule can be
-/// matched against reliably: absolute (so leading whitespace already fails), no
-/// control character anywhere and no trailing whitespace. The filter reads the pseudo command as
-/// whitespace-separated words while SFTP opens the path as one string and
+/// Whether a file action's (already normalised) path is one the filter reads
+/// exactly as SFTP opens it: absolute, and made only of letters, digits and
+/// `/ . _ - + , : @`. The filter reads the pseudo command as words (it
+/// collapses whitespace runs, normalises every word on its own and splits at
+/// shell operator characters) while SFTP opens the path as one string and
 /// resolves a relative one against the login directory, so for any other path
 /// the rule match and the opened file may differ (Spec 0020, Abschnitt 4).
 pub(super) fn is_plain_absolute_path(path: &str) -> bool {
     path.starts_with('/')
-        && !path.chars().any(char::is_control)
-        && !path.ends_with(char::is_whitespace)
+        && path.chars().all(|c| {
+            c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '+' | ',' | ':' | '@')
+        })
 }
 
 /// Raises an `AutoExec` verdict for a file action with a path that is not a
@@ -336,7 +338,7 @@ pub(super) fn require_confirm_for_unplain_path(
     if matches!(trace.decision, Decision::AutoExec) && !is_plain_absolute_path(path) {
         trace.decision = Decision::Confirm {
             reason: "The file path is not a plain absolute path (relative, or with \
-                     surrounding whitespace or control characters); a rule cannot be \
+                     whitespace, control or shell characters); a rule cannot be \
                      matched against it reliably (Spec 0020, Abschnitt 4)"
                 .to_string(),
             code: "FILTER_FILE_PATH_REQUIRES_CONFIRM".to_string(),

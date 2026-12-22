@@ -1,2 +1,2 @@
 ### Security
-- An AI file read or write with a relative path, or with a path that has leading or trailing whitespace or control characters, now always asks for confirmation, even under an allow rule.
+- An AI file read or write now runs without confirmation only for a plain absolute path; a relative path or one with whitespace, control or shell characters always asks, even under an allow rule.
