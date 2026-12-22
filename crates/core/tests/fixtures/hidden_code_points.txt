@@ -1,0 +1,24 @@
+# Non-ASCII code points the command filter flags (is_deceptive_unicode) and the
+# frontend shows as escapes (HIDDEN_CHARS). One range per line, hex. Both sides
+# are tested against this file (issues #2331).
+80-A0
+AD
+34F
+61C
+115F-1160
+1680
+17B4-17B5
+180B-180F
+2000-200F
+2028-202F
+205F-206F
+2800
+3000
+3164
+FE00-FE0F
+FEFF
+FFA0
+FFF0-FFFC
+1BCA0-1BCA3
+1D173-1D17A
+E0000-E0FFF

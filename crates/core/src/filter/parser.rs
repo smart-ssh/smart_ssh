@@ -828,7 +828,10 @@ pub(super) fn non_writing_redirection_len(chars: &[char], i: usize) -> Option<us
 /// [`normalize_whitespace`] but part of a word for the shell, so the engine
 /// would judge a different command than the one that runs), and invisible
 /// format characters (zero-width characters, bidi embeddings/overrides/
-/// isolates, word joiner, BOM, soft hyphen, variation selectors, tags).
+/// isolates, word joiner, BOM, soft hyphen, variation selectors, tags, the
+/// shorthand format characters U+1BCA0–U+1BCA3), the blank braille pattern
+/// U+2800 and the object replacement character U+FFFC. The set is kept equal
+/// to the frontend's `HIDDEN_CHARS` by `tests/fixtures/hidden_code_points.txt`.
 pub fn is_deceptive_unicode(c: char) -> bool {
     if c.is_ascii() {
         return false;
@@ -849,11 +852,13 @@ pub fn is_deceptive_unicode(c: char) -> bool {
             | '\u{200B}'..='\u{200F}'
             | '\u{202A}'..='\u{202E}'
             | '\u{2060}'..='\u{206F}'
+            | '\u{2800}'
             | '\u{3164}'
             | '\u{FE00}'..='\u{FE0F}'
             | '\u{FEFF}'
             | '\u{FFA0}'
-            | '\u{FFF0}'..='\u{FFFB}'
+            | '\u{FFF0}'..='\u{FFFC}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
             | '\u{1D173}'..='\u{1D17A}'
             | '\u{E0000}'..='\u{E0FFF}'
     )

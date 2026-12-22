@@ -3,12 +3,14 @@
  * (the same set the filter engine treats as control or deceptive): control
  * characters other than tab and newline, whitespace outside ASCII (also the
  * line and paragraph separators) and invisible format characters
- * (zero-width, bidi controls, variation selectors, tags).
+ * (zero-width, bidi controls, variation selectors, tags), the blank braille
+ * pattern U+2800 and U+FFFC. Kept equal to the filter's set by
+ * `crates/core/tests/fixtures/hidden_code_points.txt`.
  */
 export const HIDDEN_CHARS =
   // Matching these characters is the point; the ranges are code point escapes.
   // eslint-disable-next-line no-control-regex, no-misleading-character-class
-  /[\u0000-\u0008\u000b-\u001f\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/gu;
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffc\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/gu;
 
 const NAMED: Record<string, string> = { "\r": "\\r", "\u000b": "\\v", "\u000c": "\\f", "\u0000": "\\0" };
 
