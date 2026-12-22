@@ -49,8 +49,8 @@
 //!
 //! Testcode ist ausgenommen, aber **nicht von allein**: Ohne
 //! `allow-unwrap-in-tests` in einer `clippy.toml` meldet clippy auch jede
-//! Stelle in den per `#[cfg(test)] mod …;` eingebundenen Testdateien. Die Ausnahme steht deshalb als `#[expect(…)]`
-//! an jeder Testmodul-Deklaration — lokal, statt workspaceweit, damit Lint
+//! Stelle in den per `#[cfg(test)] mod …;` eingebundenen Testdateien. Die Ausnahme steht
+//! deshalb als `#[expect(…)]` an jeder Testmodul-Deklaration — lokal, statt workspaceweit, damit Lint
 //! und Ausnahme vollständig in `orchestration/` bleiben (Spec 0088,
 //! Nicht-Ziel „kein Lint außerhalb von `orchestration/`").
 //!

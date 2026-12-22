@@ -11,7 +11,8 @@ use super::risk::{sftp_read_pseudo_command, sftp_write_pseudo_command};
 /// letzter Absatz) — bekommt trotzdem eine sinnvolle Kurzbezeichnung statt
 /// eines rohen Debug-Werts. `GenerateDocument` erreicht diese Funktion nie
 /// (durchläuft weder `evaluate_action` noch einen Bestätigungsdialog, s.
-/// dort) — der `unreachable!()`-Arm hält dieselbe Invariante fest.
+/// dort) — der `unreachable!()`-Arm hält dieselbe Invariante fest; `AskUser`
+/// wird in `run_one_round` abgefangen und erreicht sie ebenfalls nie.
 pub(super) fn describe_rejected_action(action: &AiAction) -> String {
     match action {
         AiAction::SuggestCommand { command } => command.clone(),
