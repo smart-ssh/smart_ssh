@@ -5,25 +5,28 @@ use uuid::Uuid;
 
 use crate::events::TestEmitter;
 
+use ssh_manager_core::ai::{fence_untrusted, UntrustedKind};
+
+use crate::orchestration::run_chat_turn;
+
 use super::super::test_support::*;
 use super::tests_compaction::push_synthetic_rounds;
 use super::*;
 
 const SECRET: &str = "p&<s>ecret_x9";
 
-/// Runs `compact_for_send` with `stored` as the stored summary and returns
-/// all texts of the compacted history. `mcp_only` marks every round as MCP
-/// traffic, which takes the "advance coverage without an AI call" branch.
-async fn compacted_texts(
+/// Runs a chat turn and returns all texts of the history the provider received
+/// in its last request. `stored` is the stored summary, `mcp_only` marks every
+/// round as MCP traffic (the "advance coverage without an AI call" branch).
+async fn sent_texts(
     stored: &str,
     rounds_covered: usize,
     mcp_only: bool,
     learn: impl FnOnce(&Session),
 ) -> Vec<String> {
-    let mut session = session_with_ai_provider(
-        MockAiProvider::new(vec![AiEvent::Done]),
-        MockSshTransport::default(),
-    );
+    let provider = MockAiProvider::new(vec![AiEvent::Done]);
+    let contexts = provider.received_contexts_handle();
+    let mut session = session_with_ai_provider(provider, MockSshTransport::default());
     session.set_model_context_window_tokens_for_tests(2_000);
     push_synthetic_rounds(&session, 8, 5_000).await;
     if mcp_only {
@@ -35,19 +38,21 @@ async fn compacted_texts(
         rounds_covered,
     });
     learn(&session);
-
-    let request_context = session.ai.context.lock().await.clone();
-    let parts = session.ai.system_context_parts.lock().await.clone();
-    let result = crate::compaction::compact_for_send(
+    run_chat_turn(
         &session,
         Uuid::new_v4(),
         &TestEmitter::default(),
-        request_context,
-        &parts,
-        session.ai.model_context_window_tokens,
+        &InMemoryProfileStore::default(),
+        &ConfirmationRegistry::new(),
     )
     .await;
-    result
+    texts_of_last_request(&contexts)
+}
+
+fn texts_of_last_request(contexts: &std::sync::Mutex<Vec<SessionContext>>) -> Vec<String> {
+    let sent = contexts.lock().unwrap();
+    sent.last()
+        .expect("the provider must have been called")
         .history
         .iter()
         .filter_map(|m| match &m.content {
@@ -70,30 +75,30 @@ fn assert_no_leak(texts: &[String], needle: &str) {
     );
     assert!(
         !texts.iter().any(|t| t.contains(needle)),
-        "secret leaked into the compacted history: {texts:?}"
+        "secret reached the provider: {texts:?}"
     );
 }
 
 #[tokio::test]
 async fn test_reused_summary_redacts_literal_secret_with_markup_characters() {
     let stored = format!("The password is {SECRET}.");
-    let texts = compacted_texts(&stored, 100, false, learn_secret).await;
+    let texts = sent_texts(&stored, 100, false, learn_secret).await;
     assert_no_leak(&texts, "ecret_x9");
 }
 
 #[tokio::test]
 async fn test_advanced_summary_redacts_literal_secret_with_markup_characters() {
     let stored = format!("The password is {SECRET}.");
-    let texts = compacted_texts(&stored, 0, true, learn_secret).await;
+    let texts = sent_texts(&stored, 0, true, learn_secret).await;
     assert_no_leak(&texts, "ecret_x9");
 }
 
 #[tokio::test]
 async fn test_reused_summary_redacts_database_url_with_ampersand_password() {
     let stored = "Connected via postgres://app:pa&ss1234word@db.internal/main earlier.";
-    let texts = compacted_texts(stored, 100, false, |_| {}).await;
+    let texts = sent_texts(stored, 100, false, |_| {}).await;
     assert_no_leak(&texts, "ss1234word");
-    let texts = compacted_texts(stored, 0, true, |_| {}).await;
+    let texts = sent_texts(stored, 0, true, |_| {}).await;
     assert_no_leak(&texts, "ss1234word");
 }
 
@@ -101,7 +106,7 @@ async fn test_reused_summary_redacts_database_url_with_ampersand_password() {
 async fn test_reused_summary_without_secrets_is_sent_unchanged() {
     let stored = "Nginx was restarted; disk usage <80% & stable.";
     for (covered, mcp) in [(100, false), (0, true)] {
-        let texts = compacted_texts(stored, covered, mcp, learn_secret).await;
+        let texts = sent_texts(stored, covered, mcp, learn_secret).await;
         assert!(
             texts
                 .iter()
@@ -109,5 +114,52 @@ async fn test_reused_summary_without_secrets_is_sent_unchanged() {
             "a summary without secrets keeps its text (fence-escaped): {texts:?}"
         );
         assert!(!texts.iter().any(|t| t.contains("[REDACTED]")), "{texts:?}");
+    }
+}
+
+/// History entries fenced at ingest (remote file read, server-text action
+/// error, OS banner) are stored with `&`, `<`, `>` escaped; a secret learned
+/// afterwards must still be masked in the request.
+#[tokio::test]
+async fn test_history_entry_fenced_at_ingest_is_redacted_for_a_later_secret() {
+    for kind in [
+        UntrustedKind::RemoteFile,
+        UntrustedKind::RemoteOsInfo,
+        UntrustedKind::CommandStderr,
+    ] {
+        let provider = MockAiProvider::new(vec![AiEvent::Done]);
+        let contexts = provider.received_contexts_handle();
+        let session = session_with_ai_provider(provider, MockSshTransport::default());
+        let fenced = fence_untrusted(kind, "/etc/app.conf", &format!("token {SECRET} end"));
+        assert!(fenced.contains("&amp;"), "the fence must escape: {fenced}");
+        push_history(
+            &session,
+            ChatMessage {
+                role: Role::User,
+                content: MessageContent::Text(fenced),
+            },
+        )
+        .await;
+        learn_secret(&session);
+        run_chat_turn(
+            &session,
+            Uuid::new_v4(),
+            &TestEmitter::default(),
+            &InMemoryProfileStore::default(),
+            &ConfirmationRegistry::new(),
+        )
+        .await;
+        let texts = texts_of_last_request(&contexts);
+        assert_no_leak(&texts, "ecret_x9");
+    }
+}
+
+/// A stored summary that already holds the escaped form of a known secret.
+#[tokio::test]
+async fn test_summary_holding_the_escaped_form_of_a_secret_is_redacted() {
+    let stored = "The password is p&amp;&lt;s&gt;ecret_x9.";
+    for (covered, mcp) in [(100, false), (0, true)] {
+        let texts = sent_texts(stored, covered, mcp, learn_secret).await;
+        assert_no_leak(&texts, "ecret_x9");
     }
 }

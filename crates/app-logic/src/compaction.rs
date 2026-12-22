@@ -277,19 +277,6 @@ fn summary_placeholder_message(language: PromptLanguage, summary_text: &str) -> 
     }
 }
 
-/// [`summary_placeholder_message`] for a summary text that was stored earlier.
-/// The text is redacted raw with the current session redactor before the
-/// notice fences it: the fence escapes `&`, `<` and `>`, so the send-time
-/// re-redaction would no longer match a secret learned after the summary was
-/// stored when it contains one of them (Issue #2363).
-fn stored_summary_placeholder_message(
-    session: &Session,
-    language: PromptLanguage,
-    stored_text: &str,
-) -> ChatMessage {
-    summary_placeholder_message(language, &session.redactor.redact_text(stored_text))
-}
-
 /// Spec 0057, §3.2, Schritt 1: Runden kürzen, MIT Zusammenfassung statt
 /// reinem Abschneiden. Bestimmt zunächst — rein synchron, kein KI-Aufruf —
 /// das `cut_count` ([`determine_round_cut_count`]). Deckt die bereits gespeicherte
@@ -352,7 +339,7 @@ async fn compact_rounds_with_summary(
         // an Kürzung braucht — direkt wiederverwenden, kein KI-Aufruf.
         existing_summary
             .as_ref()
-            .map(|s| stored_summary_placeholder_message(session, language, &s.text))
+            .map(|s| summary_placeholder_message(language, &s.text))
     } else {
         None
     };
@@ -408,7 +395,7 @@ async fn compact_rounds_with_summary(
                         };
                         *session.ai.summary.lock().await = Some(advanced.clone());
                         persist_rolling_summary(session, &advanced).await;
-                        stored_summary_placeholder_message(session, language, &advanced.text)
+                        summary_placeholder_message(language, &advanced.text)
                     }
                     None => round_truncation_placeholder(language, cut_count),
                 }
@@ -431,7 +418,7 @@ async fn compact_rounds_with_summary(
                         };
                         *session.ai.summary.lock().await = Some(new_summary.clone());
                         persist_rolling_summary(session, &new_summary).await;
-                        stored_summary_placeholder_message(session, language, &new_text)
+                        summary_placeholder_message(language, &new_text)
                     }
                     // Spec 0057, §2.2: Fallback auf das reine Abschneiden
                     // ohne Zusammenfassung — `session.ai.summary` bleibt

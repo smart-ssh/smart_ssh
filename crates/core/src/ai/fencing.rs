@@ -140,7 +140,7 @@ pub fn fence_untrusted(kind: UntrustedKind, source: &str, content: &str) -> Stri
 /// etc.) zu betreiben, das hier nicht gebraucht wird (kein Attribut-Kontext
 /// — s. [`fence_untrusted`]-Doc-Kommentar dazu, warum `source` bewusst kein
 /// Attribut ist).
-fn escape_for_prompt_fence(text: &str) -> String {
+pub(super) fn escape_for_prompt_fence(text: &str) -> String {
     // `&` zuerst, sonst würden die gerade erzeugten `&lt;`/`&gt;` selbst
     // nochmal escaped.
     text.replace('&', "&amp;")
