@@ -16,7 +16,7 @@ use crate::exec::ExecAccumulator;
 use crate::handler::ClientHandler;
 use crate::request_reply::{
     require_accepted, require_accepted_or, wait_for_request_reply, EarlyOutput, ReplayChannel,
-    REQUEST_EXEC, REQUEST_PTY, REQUEST_REPLY_TIMEOUT, REQUEST_SHELL,
+    RequestReply, REQUEST_EXEC, REQUEST_PTY, REQUEST_REPLY_TIMEOUT, REQUEST_SHELL,
 };
 use crate::sftp::{
     map_sftp_init_error, map_sftp_subsystem_init_error, RusshSftpSession, SessionProbe,
@@ -106,17 +106,43 @@ async fn drain_channel(
 /// `SIGPIPE`/`EPIPE` fehlschlägt. Kein Schritt hiervon ist ein garantiertes
 /// Töten des Remote-Prozesses (s. Spec 0027, Abschnitt 3).
 async fn drain_channel_cancellable(
+    channel: ReplayChannel,
+    cancel: impl Future<Output = impl Sized> + Unpin,
+    max_output_bytes: usize,
+    sink: Option<ExecOutputSink>,
+    feed: Option<PasswordFeed>,
+) -> Result<ExecOutcome, SshError> {
+    drain_channel_ending(channel, cancel, max_output_bytes, sink, feed)
+        .await
+        .map(|(outcome, _)| outcome)
+}
+
+/// How a drained channel ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DrainEnd {
+    /// The server closed the channel (`Close`).
+    Closed,
+    /// The message stream ended without a `Close`, e.g. the session went away.
+    StreamEnded,
+    /// Cancelled, or stopped at the output cap (the result is marked truncated).
+    Stopped,
+}
+
+/// [`drain_channel_cancellable`] plus how the channel ended.
+async fn drain_channel_ending(
     mut channel: ReplayChannel,
     mut cancel: impl Future<Output = impl Sized> + Unpin,
     max_output_bytes: usize,
     sink: Option<ExecOutputSink>,
     mut feed: Option<PasswordFeed>,
-) -> Result<ExecOutcome, SshError> {
+) -> Result<(ExecOutcome, DrainEnd), SshError> {
+    let end;
     let mut acc = ExecAccumulator::with_limit_and_sink(max_output_bytes, sink);
     loop {
         if acc.cap_reached() {
             let _ = channel.eof().await;
             let _ = channel.close().await;
+            end = DrainEnd::Stopped;
             break;
         }
         let prompt_deadline = feed.as_ref().map(|f| f.deadline);
@@ -125,10 +151,13 @@ async fn drain_channel_cancellable(
                 let _ = channel.signal(russh::Sig::INT).await;
                 let _ = channel.eof().await;
                 let _ = channel.close().await;
-                return Ok(ExecOutcome {
-                    output: acc.into_output(),
-                    cancelled: true,
-                });
+                return Ok((
+                    ExecOutcome {
+                        output: acc.into_output(),
+                        cancelled: true,
+                    },
+                    DrainEnd::Stopped,
+                ));
             }
             // Spec 0018: no prompt in time, so sudo did not ask.
             () = sleep_until_or_never(prompt_deadline), if feed.is_some() => {
@@ -152,11 +181,15 @@ async fn drain_channel_cancellable(
                     }
                 }
                 match msg {
-                    None => break,
+                    None => {
+                        end = DrainEnd::StreamEnded;
+                        break;
+                    }
                     Some(msg) => {
                         let is_close = matches!(msg, ChannelMsg::Close);
                         acc.push(msg);
                         if is_close {
+                            end = DrainEnd::Closed;
                             break;
                         }
                     }
@@ -164,10 +197,13 @@ async fn drain_channel_cancellable(
             }
         }
     }
-    Ok(ExecOutcome {
-        output: acc.into_output(),
-        cancelled: false,
-    })
+    Ok((
+        ExecOutcome {
+            output: acc.into_output(),
+            cancelled: false,
+        },
+        end,
+    ))
 }
 
 async fn sleep_until_or_never(deadline: Option<tokio::time::Instant>) {
@@ -212,14 +248,25 @@ impl RunningExec for RunningRusshExec {
         cancel: oneshot::Receiver<()>,
         sink: ExecOutputSink,
     ) -> Result<ExecOutcome, SshError> {
-        drain_channel_cancellable(
+        let (outcome, end) = drain_channel_ending(
             self.channel,
             cancel,
             self.max_output_bytes,
             Some(sink),
             self.feed,
         )
-        .await
+        .await?;
+        // A started command (the elevated recursive change) is complete only
+        // when the server closed the channel: a stream that ends without it
+        // (session gone) may have cut off output after the exit status, which
+        // a caller would read as "the command never ran".
+        if end == DrainEnd::StreamEnded {
+            return Err(SshError::SessionClosed(
+                "Verbindung vor dem Schließen des Kanals beendet (connection ended before the server closed the channel)"
+                    .to_string(),
+            ));
+        }
+        Ok(outcome)
     }
 }
 
@@ -494,6 +541,15 @@ impl RusshTransport {
         let mut early = EarlyOutput::new();
         let reply =
             wait_for_request_reply(&mut channel, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
+        if reply == RequestReply::RefusedAfterOutput {
+            // Output or an exit status came before the refusal: the command
+            // may have run, so this is not the "nothing ran" refusal.
+            let _ = channel.close().await;
+            return Err(SshError::ChannelError(
+                "Der Server hat die Befehlsausführung nach Ausgabe abgelehnt (The server refused the exec request after sending output)"
+                    .to_string(),
+            ));
+        }
         require_accepted(reply, &mut channel, exec_refused_error(), REQUEST_EXEC).await?;
         match stdin {
             Some(stdin) => {

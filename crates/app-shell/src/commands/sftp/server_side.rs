@@ -17,7 +17,8 @@ use super::*;
 use crate::commands::elevation::ElevatedAudit;
 use crate::elevated_sftp::SudoAuth;
 use app_logic::sftp_ops::server_side::{
-    server_side_command, ServerSideOp, EXIT_ROOT_NOT_PLAIN, EXIT_TOOLS_NOT_SAFE,
+    server_side_command, ServerSideOp, EXIT_MARKER_NOT_PRINTED, EXIT_ROOT_NOT_PLAIN,
+    EXIT_TOOLS_NOT_SAFE,
 };
 
 /// How often a running server command looks at stop and revocation.
@@ -183,6 +184,16 @@ fn start_failed(err: &SshError, path: &str, stop_requested: bool) -> ServerRun {
     }
 }
 
+/// No start marker on a complete result (exit status, untruncated output).
+/// Not when the shell reported that it could not print the marker: then the
+/// missing marker proves nothing.
+fn is_sudo_refusal(output: &ssh_manager_core::ssh::CommandOutput, started: &str) -> bool {
+    output.exit_code.is_some()
+        && output.exit_code != Some(EXIT_MARKER_NOT_PRINTED)
+        && !output.truncated
+        && !String::from_utf8_lossy(&output.stdout).contains(started)
+}
+
 /// Sorts a finished, unsuccessful command. With an exit status and complete
 /// output but without the `started` marker on stdout the shell under sudo
 /// never ran: sudo refused (not allowed, a
@@ -191,7 +202,9 @@ fn start_failed(err: &SshError, path: &str, stop_requested: bool) -> ServerRun {
 /// (also exit 72, a folder above the entry replaced by a link, which ends the
 /// operation without the checked steps) is not continued. Only a sudo refusal
 /// (no marker) and exits 70 and 71 let the checked steps continue. The marker, not the exit code or stderr text, tells sudo's
-/// own exit 1 from the tool's.
+/// own exit 1 from the tool's. A shell that could not print the marker exits
+/// with `EXIT_MARKER_NOT_PRINTED` instead; that is a failure too, since the
+/// missing marker then proves nothing.
 fn classify_failure(
     output: &ssh_manager_core::ssh::CommandOutput,
     started: &str,
@@ -200,10 +213,7 @@ fn classify_failure(
     // A missing marker proves a sudo refusal only for a complete result: with
     // no exit status (the session ended) or cut-off output the shell may have
     // run and its marker been lost.
-    if output.exit_code.is_some()
-        && !output.truncated
-        && !String::from_utf8_lossy(&output.stdout).contains(started)
-    {
+    if is_sudo_refusal(output, started) {
         tracing::warn!(
             exit_code = ?output.exit_code,
             path,

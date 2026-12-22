@@ -962,7 +962,11 @@ Risks we know about and accept, with the reason.
   printed its start marker, probe or root-check exit 70/71 of the started
   shell, or the server refused the exec request or the exec channel could not be
   opened; a missing marker counts as a sudo refusal only with an exit
-  status and untruncated output). Any other failure, or a
+  status, untruncated output and a channel the server closed; a refusal of
+  the exec request counts only when no output, exit status or exit signal
+  came before it; a shell that cannot print its start marker exits with
+  its own code 73 before anything else runs, which is a failure, not a
+  refusal). Any other failure, or a
   start error after the request was sent, when the tool may have started,
   ends the operation as partly done (`SSH_SFTP_TREE_CHANGED`) with no
   per-step continuation, so a failure cannot move the operation onto the

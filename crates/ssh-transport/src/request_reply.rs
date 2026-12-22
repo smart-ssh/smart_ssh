@@ -28,6 +28,9 @@ pub(crate) const EARLY_MAX_MESSAGES: usize = 1024;
 pub(crate) enum RequestReply {
     Accepted,
     Refused,
+    /// Refused, but output or an exit message arrived first: the command may
+    /// have run, so only an exec caller that cares tells it from `Refused`.
+    RefusedAfterOutput,
     /// `Close` or the end of the channel came before any reply. (`Eof` alone
     /// is not final: a server may send output and `Eof` and answer later.)
     Closed,
@@ -120,17 +123,28 @@ impl EarlyOutput {
 /// order, so the consumer can replay them once the request was accepted;
 /// more than the buffer holds ends the wait with `Overflow`. Without `early`
 /// (SFTP subsystem: the server speaks only after the client's INIT) they are
-/// dropped. Window adjustments and the like are always dropped.
+/// dropped. Window adjustments and the like are always dropped. A refusal after
+/// data, extended data, an exit status or an exit signal is
+/// [`RequestReply::RefusedAfterOutput`] (kept or dropped alike).
 pub(crate) async fn wait_for_request_reply(
     source: &mut impl ReplySource,
     timeout: Duration,
     mut early: Option<&mut EarlyOutput>,
 ) -> RequestReply {
     let wait = async {
+        // Anything the server sent before its reply, kept or dropped: a
+        // refusal after it no longer proves that no command ran.
+        let mut seen_output = false;
         loop {
             match source.next_msg().await {
                 Some(ChannelMsg::Success) => return RequestReply::Accepted,
-                Some(ChannelMsg::Failure) => return RequestReply::Refused,
+                Some(ChannelMsg::Failure) => {
+                    return if seen_output {
+                        RequestReply::RefusedAfterOutput
+                    } else {
+                        RequestReply::Refused
+                    };
+                }
                 Some(ChannelMsg::Close) | None => return RequestReply::Closed,
                 Some(
                     msg @ (ChannelMsg::Data { .. }
@@ -139,6 +153,7 @@ pub(crate) async fn wait_for_request_reply(
                     | ChannelMsg::ExitSignal { .. }
                     | ChannelMsg::Eof),
                 ) => {
+                    seen_output |= !matches!(msg, ChannelMsg::Eof);
                     if let Some(buf) = early.as_deref_mut() {
                         if !buf.push(msg) {
                             return RequestReply::Overflow;
@@ -196,7 +211,7 @@ pub(crate) async fn require_accepted_or(
 ) -> Result<(), SshError> {
     let err = match reply {
         RequestReply::Accepted => return Ok(()),
-        RequestReply::Refused => refused,
+        RequestReply::Refused | RequestReply::RefusedAfterOutput => refused,
         RequestReply::Closed => closed,
         RequestReply::TimedOut => SshError::Timeout,
         RequestReply::Overflow => early_overflow_error(),
@@ -410,13 +425,38 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_failure_or_close_after_buffered_data_still_refuses_or_closes() {
+    async fn test_failure_after_buffered_output_is_told_from_a_bare_refusal() {
+        // Issue #2329: only a refusal with nothing before it proves that no
+        // command ran.
         assert_eq!(
-            reply_to(vec![Some(data(b"x")), Some(ChannelMsg::Failure)])
+            reply_to(vec![Some(ChannelMsg::Failure)]).await.0,
+            RequestReply::Refused
+        );
+        assert_eq!(
+            reply_to(vec![Some(ChannelMsg::Eof), Some(ChannelMsg::Failure)])
                 .await
                 .0,
             RequestReply::Refused
         );
+        for first in [
+            data(b"x"),
+            ChannelMsg::ExtendedData {
+                data: b"x".to_vec().into(),
+                ext: 1,
+            },
+            ChannelMsg::ExitStatus { exit_status: 1 },
+        ] {
+            assert_eq!(
+                reply_to(vec![Some(first), Some(ChannelMsg::Failure)])
+                    .await
+                    .0,
+                RequestReply::RefusedAfterOutput
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_close_after_buffered_data_still_closes() {
         assert_eq!(
             reply_to(vec![Some(data(b"x")), Some(ChannelMsg::Close)])
                 .await

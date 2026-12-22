@@ -560,12 +560,32 @@ async fn test_a_missing_start_marker_without_a_complete_result_ends_as_partly_do
     }
 }
 
+/// The shell could not print its start marker and ended with its own exit
+/// code: the missing marker is not a sudo refusal, so the operation ends as
+/// partly done and no SFTP call follows (issue #2329).
+#[tokio::test]
+async fn test_a_failed_marker_print_ends_as_partly_done() {
+    let mut f = fixture(
+        app_logic::sftp_ops::server_side::EXIT_MARKER_NOT_PRINTED,
+        SudoAuth::Nopasswd,
+    );
+    f.exec.shell_ran = false;
+    f.session = app_logic::test_support::session_with_transport(Box::new(f.exec.clone()));
+    let err = delete_impl(&f.session, &f.channel(), "/t")
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, Some("SSH_SFTP_TREE_CHANGED"), "{}", err.message);
+    assert_no_sftp_change(&f);
+}
+
 /// Any other start error may come after the request went out (reply timeout,
 /// a closed connection): the command may have run, so the operation ends as
 /// partly done and no SFTP call follows.
 #[tokio::test]
 async fn test_a_start_error_after_the_request_ends_as_partly_done() {
-    let errors: [fn() -> SshError; 3] = [
+    let errors: [fn() -> SshError; 4] = [
+        // A refusal after output (issue #2329) is a channel error.
+        || SshError::ChannelError("refused after output".to_string()),
         || SshError::Timeout,
         || SshError::SessionClosed("closed".to_string()),
         || SshError::ConnectionFailed("write failed".to_string()),
