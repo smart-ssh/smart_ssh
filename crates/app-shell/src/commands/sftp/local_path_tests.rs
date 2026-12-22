@@ -885,8 +885,8 @@ fn test_paste_confirmation_text_with_percent_goes_through_the_shared_dialog_requ
     assert_eq!(request.ok_label, "Upload");
     assert_eq!(request.cancel_label, "Cancel");
     assert!(request.message.contains("100%.txt") && request.message.contains("/srv/50%/www"));
-    // The shared function applies this to the message text it shows.
-    let shown = crate::native_dialog::native_description(&request.message);
+    // The shared function's dialog text is built from this request.
+    let shown = crate::native_dialog::dialog_parts(&request).description;
     #[cfg(target_os = "linux")]
     assert!(shown.contains("100%%.txt") && shown.contains("/srv/50%%/www"));
     #[cfg(not(target_os = "linux"))]

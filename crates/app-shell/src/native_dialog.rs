@@ -3,7 +3,7 @@
 //! [`native_description`] protects the text on Linux, where the dialog
 //! library reads a `%` as a format conversion. Dialog text stays plain text.
 //! File dialogs (open, save) are not message dialogs and live elsewhere.
-//! `native_dialog_guard` in the tests fails when a message dialog is built
+//! `test_native_dialog_guard_no_message_dialog_outside_this_module` fails when a message dialog is built
 //! anywhere else in the Rust code.
 
 use serde::Deserialize;
@@ -37,21 +37,38 @@ pub(crate) struct ConfirmRequest {
     pub cancel_label: String,
 }
 
+/// What the dialog library receives for a request: the text with its `%`
+/// protected, and the buttons.
+pub(crate) struct DialogParts {
+    pub description: String,
+    pub buttons: MessageDialogButtons,
+}
+
+/// The one step between a request and the dialog library; the only way a
+/// message text reaches it.
+pub(crate) fn dialog_parts(request: &ConfirmRequest) -> DialogParts {
+    DialogParts {
+        description: native_description(&request.message).into_owned(),
+        buttons: MessageDialogButtons::OkCancelCustom(
+            request.ok_label.clone(),
+            request.cancel_label.clone(),
+        ),
+    }
+}
+
 /// Shows `request` as a warning dialog and resolves to `true` only after OK.
 /// A dialog that vanishes without an answer counts as cancel.
 pub(crate) async fn show_confirm_dialog<R: Runtime>(
     app: &AppHandle<R>,
     request: ConfirmRequest,
 ) -> bool {
+    let parts = dialog_parts(&request);
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog()
-        .message(native_description(&request.message))
+        .message(parts.description)
         .title(&request.title)
         .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            request.ok_label,
-            request.cancel_label,
-        ))
+        .buttons(parts.buttons)
         .show(move |confirmed| {
             let _ = tx.send(confirmed);
         });
@@ -68,6 +85,25 @@ pub(crate) async fn confirm_native_dialog(app: AppHandle, request: ConfirmReques
 #[cfg(test)]
 mod tests {
     use super::native_description;
+
+    #[test]
+    fn test_dialog_parts_protect_the_message_and_keep_the_labels() {
+        let request = super::ConfirmRequest {
+            title: "100%".into(),
+            message: "Upload 100%.txt?".into(),
+            ok_label: "OK".into(),
+            cancel_label: "No".into(),
+        };
+        let parts = super::dialog_parts(&request);
+        assert_eq!(parts.description, native_description(&request.message));
+        #[cfg(target_os = "linux")]
+        assert_eq!(parts.description, "Upload 100%%.txt?");
+        assert!(matches!(
+            parts.buttons,
+            tauri_plugin_dialog::MessageDialogButtons::OkCancelCustom(ref ok, ref no)
+                if ok == "OK" && no == "No"
+        ));
+    }
 
     #[test]
     fn test_markup_characters_are_never_escaped() {
@@ -92,8 +128,9 @@ mod tests {
     }
 
     /// Message dialogs are built only in this module (issue #2271): a
-    /// `.dialog().message(` / `MessageDialog::new()` anywhere else would
-    /// bypass `native_description`. The start-up dialogs before the Tauri
+    /// `.dialog().message(` / `MessageDialog::new` anywhere else (the typical
+    /// direct forms, also when mentioned in a comment) would bypass
+    /// `native_description`. The start-up dialogs before the Tauri
     /// runtime are the one allowed second place (they use `rfd`).
     #[test]
     fn test_native_dialog_guard_no_message_dialog_outside_this_module() {
