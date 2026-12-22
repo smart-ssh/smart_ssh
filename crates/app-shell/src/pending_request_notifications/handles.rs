@@ -80,9 +80,9 @@ impl<H> Handles<H> {
         send
     }
 
-    /// Ends the send. `Ok` with the kept handle and the one it replaces when the send is
-    /// still wanted (the handle is kept); `Err(handle)` when the request
-    /// ended or a newer send took over meanwhile, so the caller closes it.
+    /// Ends the send: `Ok((kept, replaced))` while it is still wanted;
+    /// `Err(handle)` when the request ended or a newer send took over
+    /// meanwhile, so the caller closes the handle.
     fn finish_send(
         &self,
         id: PendingRequestId,
@@ -278,7 +278,6 @@ mod send_tests {
         let (ok_id, bad_id) = (PendingRequestId::new_v4(), PendingRequestId::new_v4());
         let (tx, rx) = oneshot::channel::<&'static str>();
         let tx = Arc::new(Mutex::new(Some(tx)));
-        let tx2 = tx.clone();
         let report =
             move |what: &'static str, tx: Arc<Mutex<Option<oneshot::Sender<&'static str>>>>| {
                 if let Some(tx) = lock_tolerating_poison(&tx).take() {
@@ -314,7 +313,6 @@ mod send_tests {
             move |()| r2("failed", tx3),
             |_| {},
         );
-        let _ = tx2;
         assert_eq!(
             tokio::time::timeout(Duration::from_secs(5), rx3)
                 .await
@@ -322,5 +320,91 @@ mod send_tests {
                 .unwrap(),
             "failed"
         );
+    }
+
+    /// Starts a send that waits for `gate`; returns what ended it.
+    fn gated_send(
+        scope: &TaskScope,
+        handles: &Arc<Handles<u8>>,
+        id: PendingRequestId,
+        gate: oneshot::Receiver<Result<u8, ()>>,
+    ) -> oneshot::Receiver<&'static str> {
+        let (tx, rx) = oneshot::channel();
+        let tx = Arc::new(Mutex::new(Some(tx)));
+        let end = |what: &'static str, tx: Arc<Mutex<Option<oneshot::Sender<&'static str>>>>| {
+            if let Some(tx) = lock_tolerating_poison(&tx).take() {
+                let _ = tx.send(what);
+            }
+        };
+        let (t1, t2, t3) = (tx.clone(), tx.clone(), tx);
+        send_in_task(
+            scope,
+            handles,
+            id,
+            || async move { gate.await.unwrap() },
+            move |_, _| end("sent", t1),
+            move |()| end("failed", t2),
+            move |_| end("discarded", t3),
+        );
+        rx
+    }
+
+    async fn ended(rx: oneshot::Receiver<&'static str>) -> &'static str {
+        tokio::time::timeout(Duration::from_secs(5), rx)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn take_all_cancels_sends_in_flight() {
+        let sup = TaskSupervisor::new();
+        let handles = Arc::new(Handles::<u8>::default());
+        let id = PendingRequestId::new_v4();
+        let (release, gate) = oneshot::channel();
+        let rx = gated_send(&sup.app_scope(), &handles, id, gate);
+        assert!(handles.take_all().is_empty());
+        release.send(Ok(1)).unwrap();
+        assert_eq!(ended(rx).await, "discarded");
+        assert!(handles.take(id).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_send_that_fails_after_its_request_ended_does_not_fall_back() {
+        let sup = TaskSupervisor::new();
+        let scope = sup.app_scope();
+        let handles = Arc::new(Handles::<u8>::default());
+        let (id, other) = (PendingRequestId::new_v4(), PendingRequestId::new_v4());
+        let (release, gate) = oneshot::channel();
+        let rx = gated_send(&scope, &handles, id, gate);
+        handles.take(id);
+        release.send(Err(())).unwrap();
+        // A later send runs behind the failed one on the same scope; the
+        // failed one reported nothing (its channel is dropped unused).
+        let (release2, gate2) = oneshot::channel();
+        let rx2 = gated_send(&scope, &handles, other, gate2);
+        release2.send(Err(())).unwrap();
+        assert_eq!(ended(rx2).await, "failed");
+        assert!(rx.await.is_err(), "the cancelled send must not report");
+    }
+
+    #[tokio::test]
+    async fn a_scope_that_runs_no_tasks_leaves_no_send_in_flight() {
+        let sup = TaskSupervisor::new();
+        let scope = sup.app_scope();
+        scope.cancel();
+        let handles = Arc::new(Handles::<u8>::default());
+        let id = PendingRequestId::new_v4();
+        let started = send_in_task(
+            &scope,
+            &handles,
+            id,
+            std::future::pending::<Result<u8, ()>>,
+            |_, _| {},
+            |_| {},
+            |_| {},
+        );
+        assert!(!started);
+        assert!(!handles.fail_send(id, 0), "the send entry was removed");
     }
 }
