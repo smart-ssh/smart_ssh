@@ -3,7 +3,10 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { escapeHiddenChars, HIDDEN_CHARS } from "./hiddenChars";
 
-const LIST = resolve(process.cwd(), "../../../crates/core/tests/fixtures/hidden_code_points.txt");
+const LIST = resolve(
+  import.meta.dirname,
+  "../../../../../crates/core/tests/fixtures/hidden_code_points.txt",
+);
 
 function listed(): Array<[number, number]> {
   return readFileSync(LIST, "utf8")
@@ -24,11 +27,16 @@ describe("HIDDEN_CHARS", () => {
       HIDDEN_CHARS.lastIndex = 0;
       const hit = HIDDEN_CHARS.test(String.fromCodePoint(cp));
       HIDDEN_CHARS.lastIndex = 0;
-      if (hit !== inList) throw new Error(`U+${cp.toString(16).toUpperCase()}: display ${hit}, list ${inList}`);
+      if (hit !== inList)
+        throw new Error(
+          `U+${cp.toString(16).toUpperCase()}: display ${hit}, list ${inList}`,
+        );
     }
-  });
+  }, 60_000);
 
   it("shows the newly added code points as escapes", () => {
-    expect(escapeHiddenChars("a\u2800b\ufffcc\u{1bca0}\u{1bca3}")).toBe("a\\u2800b\\ufffcc\\u{1bca0}\\u{1bca3}");
+    expect(
+      escapeHiddenChars("a\u2800b\ufffcc\u{1bca0}\u{1bca3}\u{16fe4}\u{1d159}"),
+    ).toBe("a\\u2800b\\ufffcc\\u{1bca0}\\u{1bca3}\\u{16fe4}\\u{1d159}");
   });
 });

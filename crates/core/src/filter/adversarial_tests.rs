@@ -193,6 +193,11 @@ async fn test_adv_unicode_invisible_and_bidi_characters_never_autoexec() {
         "echo a\u{1BCA2}b",
         "echo a\u{1BCA3}b",
         "r\u{2800}m -rf /",
+        "echo a\u{16FE4}b",
+        "r\u{16FE4}m -rf /",
+        "echo a\u{1D159}b",
+        "echo a\u{13430}b",
+        "echo a\u{0600}b",
     ] {
         assert_never_autoexec(cmd).await;
     }
