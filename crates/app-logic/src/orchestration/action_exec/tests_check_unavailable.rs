@@ -193,6 +193,22 @@ async fn test_successful_second_opinion_has_no_notice_and_no_extra_confirm() {
     assert!(find(&events, "chat-action-result").is_some());
 }
 
+/// Issue #2340 / Spec 0074, A6: an answer with disagreeing verdict fields
+/// (the lower one first, the higher one in JSON notation) still counts as red,
+/// so the auto-run rule does not run the command without confirmation.
+#[tokio::test]
+async fn test_disagreeing_second_opinion_fields_ask_for_confirmation() {
+    let answer = "VERDICT: none\nquoted content follows\n{\"verdict\":\"red\"}";
+    let events = propose_with_second_opinion(TextProvider(answer), PLAIN).await;
+    let updated = find(&events, "risk-assessment-updated").unwrap();
+    assert_eq!(
+        updated["secondOpinionUnavailable"],
+        serde_json::json!(false)
+    );
+    assert!(find(&events, "action-decision-escalated").is_some());
+    assert!(find(&events, "chat-action-result").is_none());
+}
+
 /// Eskalation nur in eine Richtung: ein regelbasiertes Rot bleibt Rot, auch
 /// wenn die Zweitmeinung ausfällt.
 #[tokio::test]
