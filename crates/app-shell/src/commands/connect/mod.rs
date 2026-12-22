@@ -335,6 +335,15 @@ async fn connect_session_steps<R: tauri::Runtime>(
     } = built;
     let session = Arc::new(session);
     state.sessions.insert(session_id, Arc::clone(&session));
+    // Issue #2334: a secret added after `build_session` read the extension's
+    // secrets, with its rebuild requested before this insert, did not reach
+    // the session; read them again now that rebuilds can.
+    app_logic::session_extension::extend_registered_session_redactor(
+        &session,
+        state.profile_store.as_ref(),
+        state.session_extension.as_deref(),
+    )
+    .await;
     crate::auto_reconnect::install_hook(app, &session);
     app_logic::session::spawn_capabilities_watch(
         session_id,

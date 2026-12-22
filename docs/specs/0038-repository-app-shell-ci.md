@@ -487,7 +487,14 @@ Nach Themen:
   Host-Key-Entscheidung wartet, einmal, sortiert) und
   `rebuild_redactors_for_open_sessions` (baut den Redactor jedes dieser
   Server neu, keines anderen; bekannte Geheimnisse erweitern den
-  Redactor nur).
+  Redactor nur). **Reihenfolge:** Überlappen sich zwei Neuaufbauten
+  desselben Servers, setzt sich der später gestartete durch: ein Neuaufbau,
+  der seine Geheimnisse vor dem eines schon angewendeten gelesen hat, wird
+  verworfen, auch wenn er zuletzt fertig wird. Eine Sitzung, die gerade erst
+  registriert wurde, liest die bekannten Geheimnisse der Erweiterung direkt
+  danach noch einmal und erweitert ihren Redactor damit; ein Geheimnis, das
+  zwischen dem Lesen beim Verbinden und der Registrierung dazukam, wird
+  also maskiert.
 - **Testhilfen:** `ext::test_support` (nur mit `test-support`); sie nennt auch
   `SessionManager` und `Session`, damit Tests einer Erweiterung die Menge
   offener Sitzungen aufbauen können. Außerdem enthält sie einen Einstieg, der
