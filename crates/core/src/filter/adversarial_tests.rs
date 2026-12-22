@@ -185,6 +185,14 @@ async fn test_adv_unicode_invisible_and_bidi_characters_never_autoexec() {
         "r\u{00AD}m -rf /",
         "r\u{2060}m -rf /",
         "echo \u{200E}",
+        // Issue #2331: blank-looking and default-ignorable code points.
+        "echo a\u{2800}b",
+        "echo a\u{FFFC}b",
+        "echo a\u{1BCA0}b",
+        "echo a\u{1BCA1}b",
+        "echo a\u{1BCA2}b",
+        "echo a\u{1BCA3}b",
+        "r\u{2800}m -rf /",
     ] {
         assert_never_autoexec(cmd).await;
     }

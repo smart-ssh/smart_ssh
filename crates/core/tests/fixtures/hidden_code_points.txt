@@ -1,6 +1,6 @@
 # Non-ASCII code points the command filter flags (is_deceptive_unicode) and the
 # frontend shows as escapes (HIDDEN_CHARS). One range per line, hex. Both sides
-# are tested against this file (issues #2331).
+# are tested against this file (issue #2331).
 80-A0
 AD
 34F
