@@ -186,7 +186,6 @@ fn test_disconnect_and_shrink_instructions_carry_the_note_format_in_both_languag
     for text in [&d_en, &s_en] {
         assert!(text.contains(NOTE_FORMAT_EN));
         assert!(text.contains("7,500 characters"));
-        assert!(text.contains("rewrite it into this format"));
         assert!(!text.contains("decisions made"));
     }
     assert!(s_en.starts_with("Rewrite the following"));
@@ -631,4 +630,28 @@ async fn test_issue_2044_note_update_left_for_three_days_expires() {
 
     assert!(profile_store.note_revisions.lock().unwrap().is_empty());
     assert_expired_event_emitted(&emitter, action_id);
+}
+
+/// Issue #2121: Abschluss-Instruktion trägt die Änderungsregeln, die
+/// Kürzen-Instruktion (soll umschreiben) nur das Format, in beiden Sprachen.
+#[test]
+fn test_update_rules_in_disconnect_but_not_in_shrink_instruction() {
+    use crate::system_prompt::{note_update_rules, NOTE_FORMAT_DE, NOTE_FORMAT_EN};
+    for (lang, format, gone) in [
+        (PromptLanguage::De, NOTE_FORMAT_DE, "in dieses Format um"),
+        (
+            PromptLanguage::En,
+            NOTE_FORMAT_EN,
+            "rewrite it into this format",
+        ),
+    ] {
+        let rules = note_update_rules(lang);
+        let disconnect = super::disconnect_completion_instruction(lang);
+        let shrink = super::note_shrink_instruction(lang);
+        assert!(disconnect.contains(rules));
+        assert!(!disconnect.contains(gone));
+        assert!(shrink.contains(format));
+        assert!(!shrink.contains(rules));
+        assert!(!shrink.contains(gone));
+    }
 }

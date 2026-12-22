@@ -29,7 +29,9 @@ use crate::events::{
 };
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
-use crate::system_prompt::{note_format, with_response_language, PromptLanguage};
+use crate::system_prompt::{
+    note_format, note_update_rules, with_response_language, PromptLanguage,
+};
 
 use super::action_exec::{emit_action_error, handle_action_proposed, NoApprovalObserver};
 use super::chat_turn::{
@@ -736,17 +738,19 @@ const DISCONNECT_COMPLETION_INSTRUCTION_EN: &str = "The session is ending now. A
      note:";
 
 /// Abschluss-Instruktion in der Prompt-Sprache der Sitzung (Issue #330, #359:
-/// samt Notiz-Format).
+/// samt Notiz-Format; #2121: und Änderungsregeln).
 fn disconnect_completion_instruction(language: PromptLanguage) -> String {
     match language {
         PromptLanguage::De => format!(
-            "{DISCONNECT_COMPLETION_INSTRUCTION_DE}\n{}",
-            note_format(language)
+            "{DISCONNECT_COMPLETION_INSTRUCTION_DE}\n{}\n{}",
+            note_format(language),
+            note_update_rules(language)
         ),
         _ => with_response_language(
             &format!(
-                "{DISCONNECT_COMPLETION_INSTRUCTION_EN}\n{}",
-                note_format(language)
+                "{DISCONNECT_COMPLETION_INSTRUCTION_EN}\n{}\n{}",
+                note_format(language),
+                note_update_rules(language)
             ),
             language,
         ),
