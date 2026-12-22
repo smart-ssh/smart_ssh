@@ -5,11 +5,11 @@
   "crates/app-logic/src/orchestration/chat_turn/tests_continuation.rs": 2452,
   "crates/app-logic/src/orchestration/notes/tests.rs": 2370,
   "crates/app-logic/src/server_credentials.rs": 1751,
-  "crates/app-shell/src/commands/master_password.rs": 1410,
+  "crates/app-shell/src/commands/master_password.rs": 1398,
   "crates/core/src/ai/redactor.rs": 1415,
   "crates/core/src/ai/redactor_reference.rs": 1424,
   "crates/core/src/ai/tests.rs": 3035,
-  "crates/core/src/filter/engine.rs": 1485,
+  "crates/core/src/filter/engine.rs": 1472,
   "crates/core/src/filter/tests.rs": 3160,
   "crates/ssh-transport/tests/integration.rs": 2648
 }

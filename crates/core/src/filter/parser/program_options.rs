@@ -36,6 +36,28 @@ impl ProgramSource {
         }
     }
 
+    /// Why the call cannot be fully checked; `None` for a visible script operand.
+    pub(crate) fn opaque_reason(&self) -> Option<&'static str> {
+        Some(match self {
+            ProgramSource::Stdin => {
+                "Shell/Interpreter liest sein Programm von der Standardeingabe \
+                 (z. B. `... | sh`), der Inhalt ist nicht prüfbar"
+            }
+            ProgramSource::Opaque => {
+                "Shell/Interpreter-Aufruf mit Optionen, die nicht sicher ausgewertet \
+                 werden konnten"
+            }
+            ProgramSource::Code(_) => {
+                "Shell/Interpreter führt Code aus einem Argument aus (`-c`, `-e`, ...)"
+            }
+            ProgramSource::CodeAndStdin(_) => {
+                "Shell/Interpreter führt Code aus einem Argument aus (`-c`, `-e`, ...) \
+                 und liest weiteren Code von der Standardeingabe, der Inhalt ist nicht prüfbar"
+            }
+            ProgramSource::Operand => return None,
+        })
+    }
+
     /// The code arguments of the call, whether or not it also reads stdin.
     pub(crate) fn codes(&self) -> &[String] {
         match self {
