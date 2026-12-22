@@ -3,9 +3,9 @@
 //! [`native_description`] protects the text on Linux, where the dialog
 //! library reads a `%` as a format conversion. Dialog text stays plain text.
 //! File dialogs (open, save) are not message dialogs and live elsewhere.
-//! The workspace `clippy.toml` bans the message-dialog constructors of the
-//! dialog plugin and `rfd`; only this module and `startup_dialog.rs` allow
-//! them explicitly. The webview holds no message permission of the dialog
+//! The workspace `clippy.toml` bans the message-dialog constructors and types
+//! of the dialog plugin and `rfd`; only this module and `startup_dialog.rs`
+//! allow them explicitly (`tests/dialog_ban.rs` proves both). The webview holds no message permission of the dialog
 //! plugin (`capabilities/*.json`), so it cannot show one itself either.
 
 use serde::Deserialize;
@@ -159,25 +159,6 @@ mod tests {
     #[cfg(not(target_os = "linux"))]
     fn test_text_is_unchanged_off_linux() {
         assert_eq!(native_description("100%%.txt%"), "100%%.txt%");
-    }
-
-    /// The ban on message-dialog constructors outside this module and the
-    /// start-up dialogs is a clippy rule; this keeps its entries from being
-    /// dropped.
-    #[test]
-    fn test_clippy_bans_every_message_dialog_constructor() {
-        let config = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../clippy.toml"),
-        )
-        .unwrap();
-        for path in [
-            "tauri_plugin_dialog::Dialog::message",
-            "tauri_plugin_dialog::MessageDialogBuilder::new",
-            "rfd::MessageDialog::new",
-            "rfd::AsyncMessageDialog::new",
-        ] {
-            assert!(config.contains(&format!("path = \"{path}\"")), "{path}");
-        }
     }
 
     #[test]

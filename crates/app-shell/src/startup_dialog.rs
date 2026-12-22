@@ -34,7 +34,7 @@
 //! Datenverzeichnis) und schreibt stattdessen nach stderr (Spec 0059 §1,
 //! #1794).
 
-#![allow(clippy::disallowed_methods)] // start-up dialogs run before the Tauri runtime
+#![allow(clippy::disallowed_methods, clippy::disallowed_types)] // start-up dialogs run before the Tauri runtime
 
 #[cfg(not(target_os = "android"))]
 use rfd::{MessageButtons, MessageDialog, MessageLevel};

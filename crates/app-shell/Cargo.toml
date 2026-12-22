@@ -122,5 +122,10 @@ russh-sftp = { workspace = true }
 # Release-Build.
 tokio = { workspace = true, features = ["test-util"] }
 
+# Compiles `dialog_ban_fixture.rs`, which constructs message dialogs on
+# purpose; only the clippy test in `tests/dialog_ban.rs` turns it on.
+[features]
+dialog-ban-fixture = []
+
 [lints]
 workspace = true

@@ -35,10 +35,17 @@ fn webview_cannot_open_paths() {
 /// could show an unprotected dialog itself. Only the file picker is granted.
 #[test]
 fn webview_cannot_show_plugin_message_dialogs() {
-    for (name, raw) in [
-        ("default", include_str!("../capabilities/default.json")),
-        ("mobile", include_str!("../capabilities/mobile.json")),
-    ] {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        seen += 1;
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        let raw = raw.as_str();
         let cap = capability(raw);
         let ids: Vec<&str> = cap["permissions"]
             .as_array()
@@ -64,4 +71,5 @@ fn webview_cannot_show_plugin_message_dialogs() {
             "{name}: only dialog:allow-open may be granted: {ids:?}"
         );
     }
+    assert!(seen >= 2, "capabilities not found in {dir:?}");
 }
