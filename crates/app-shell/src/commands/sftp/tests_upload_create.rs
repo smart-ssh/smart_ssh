@@ -173,6 +173,31 @@ async fn test_2270_a_failed_upload_removes_only_a_file_it_created() {
     assert!(remote.calls().iter().all(|c| !c.starts_with("remove")));
 }
 
+/// A stop (cancel, revocation) ends in `discard_partial_upload`: it removes the
+/// partial file only when this upload created it.
+#[tokio::test]
+async fn test_2270_a_stopped_upload_removes_only_a_file_it_created() {
+    for (overwrite, removed) in [(false, true), (true, false)] {
+        let s = setup().await;
+        let remote = s.remote.clone();
+        put(&remote, "/t/part.txt", b"teil".to_vec());
+        s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
+        let channel = BrowserChannel::for_tests(&s.registry, s.session_id, None);
+        let op = crate::file_ops::OpHandle::detached();
+        let run = FileRun {
+            emitter: &s.emitter,
+            session: &s.session,
+            channel: &channel,
+            session_id: s.session_id,
+            op: &op,
+            folder: false,
+        };
+        let incomplete = transfer::discard_partial_upload(&run, "/t/part.txt", overwrite).await;
+        assert_eq!(remote.file_content("/t/part.txt").is_none(), removed);
+        assert_eq!(incomplete.is_some(), !removed, "overwrite={overwrite}");
+    }
+}
+
 /// AC 3: only "no such file" is free; a permission error and a closed
 /// connection are errors, and a link counts as existing.
 #[tokio::test]

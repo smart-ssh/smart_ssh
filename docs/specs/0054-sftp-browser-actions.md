@@ -405,7 +405,10 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     Ordners (oder umgekehrt), schlägt dieser Eintrag fehl. Dateien, die es auf
     dem Server noch nicht gibt, brauchen keine Bestätigung.
     Jede Datei wird wie beim Einzel-Upload exklusiv angelegt; überschrieben
-    werden nur Dateien aus der bestätigten Liste.
+    werden nur Dateien aus der bestätigten Liste. Hat jemand eine Datei nach
+    der Bestätigung angelegt, wird sie nicht überschrieben, sondern als
+    übersprungen bzw. fehlgeschlagen gemeldet. Scheitert die Prüfung auf
+    Vorhandensein, wird diese Datei nicht hochgeladen und der Fehler genannt.
   - **Symbolische Links** unterhalb des Ordners werden nie verfolgt: Sie
     werden übersprungen und in der Zusammenfassung genannt. Dasselbe gilt für
     Einträge, die keine normale Datei und kein Ordner sind, für Einträge

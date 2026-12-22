@@ -75,9 +75,10 @@ pub(super) async fn list_impl(
 /// dieselbe `sftp_rename` (`rename_mkdir.rs`) — SFTP `RENAME` versteht keinen Unterschied
 /// zwischen "im selben Ordner umbenennen" und "in einen anderen Ordner
 /// verschieben") und bei "Hochladen" (Überschreib-Erkennung vor der
-/// Diff-Vorschau). `stat()` ist hier bewusst der einzige Signalweg — kein
+/// Diff-Vorschau). `lstat()` ist hier bewusst der einzige Signalweg — kein
 /// gesonderter `exists()`-Trait-Befehl, das SFTP-Protokoll kennt ohnehin
-/// keine schnellere Existenzprüfung als `STAT`.
+/// keine schnellere Existenzprüfung als `LSTAT`; ein Link zählt als vorhanden
+/// (Issue #2270).
 #[tauri::command]
 pub async fn sftp_exists(
     state: State<'_, AppState>,

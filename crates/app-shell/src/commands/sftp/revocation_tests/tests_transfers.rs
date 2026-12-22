@@ -965,8 +965,9 @@ async fn test_921_revocation_between_chunks_reads_no_further_chunk() {
     assert!(part_files(dir.path()).is_empty(), "no temp file is left");
 }
 
-/// Issue #2270: the elevated mode ends between two parts of an upload; the
-/// write through the open handle checks again, so no further part is written.
+/// Issue #2270: the elevated mode ends between two parts of an upload; no
+/// further part is written (the per-part channel check stops the transfer; the
+/// writer's own check is covered by the test below).
 #[tokio::test]
 async fn test_2270_revocation_between_parts_writes_no_further_part() {
     let elevated = GatedSftp::small_tree(0);

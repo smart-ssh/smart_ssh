@@ -498,7 +498,7 @@ pub(super) async fn upload_file(
 /// Nutzer und bleibt stehen. `Some(pfad)`: die Datei ist unvollständig
 /// geblieben (nicht entfernt oder Entfernen nicht möglich, z. B. weil der
 /// erhöhte Kanal schon widerrufen ist) — die Zeile nennt den Pfad.
-async fn discard_partial_upload(
+pub(super) async fn discard_partial_upload(
     run: &FileRun<'_>,
     remote_path: &str,
     overwrite: bool,
