@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   FIVE_MINUTE_PATH_ERROR_CODES,
+  KNOWN_ERROR_CODES,
   MASTER_PASSWORD_ERROR_CODES,
   translateErrorCode,
 } from "./errorCodes";
@@ -30,6 +31,50 @@ describe("translateErrorCode", () => {
     ).toBe(
       "translated:errors.SSH_NO_COMMON_ALGORITHM (u@h:22: no common SSH cipher algorithm; the server offers: x)",
     );
+  });
+
+  // Issue #2365: leftover entries follow the translated text of any code.
+  it("names leftover paths after the text of the error that came first", () => {
+    expect(
+      translateErrorCode(fakeT, "SSH_SFTP_BACKUP_SIZE_MISMATCH", "fallback", {
+        paths: "'/etc/x.tmp'",
+      }),
+    ).toBe("translated:errors.LEFTOVER_ON_SERVER");
+    expect(translateErrorCode(fakeT, "SSH_SFTP_BACKUP_SIZE_MISMATCH", "fallback", {})).toBe(
+      "translated:errors.SSH_SFTP_BACKUP_SIZE_MISMATCH",
+    );
+  });
+
+  it("renders the leftover text with the path in every language", () => {
+    for (const lng of SUPPORTED_LANGUAGES) {
+      const t = testI18n.getFixedT(lng);
+      const text = translateErrorCode(t, "SSH_SFTP_BACKUP_SIZE_MISMATCH", "x", {
+        paths: "'/etc/x.tmp'",
+      });
+      expect(text, lng).toContain("'/etc/x.tmp'");
+      expect(text, lng).not.toContain("{{");
+    }
+  });
+
+  it("does not double the sentence mark of the error text and says 'may still be'", () => {
+    for (const lng of SUPPORTED_LANGUAGES) {
+      const t = testI18n.getFixedT(lng);
+      for (const code of [...KNOWN_ERROR_CODES].filter((c) => c.startsWith("SSH_"))) {
+        for (const count of [1, 2]) {
+          const text = translateErrorCode(t, code, "x", { paths: "'/a', '/b'", count });
+          expect(text, `${lng} ${code}`).not.toMatch(/[.。।][.。।]/u);
+          // a question or exclamation mark is never followed by the join's stop
+          expect(text, `${lng} ${code}`).not.toMatch(/[?!;\u037E\u061F？！][.。।]/u);
+          expect(text, `${lng} ${code}`).not.toContain("{{");
+        }
+      }
+    }
+    const en = testI18n.getFixedT("en");
+    const one = translateErrorCode(en, "SSH_SESSION_CLOSED", "x", { paths: "'/a'", count: 1 });
+    const two = translateErrorCode(en, "SSH_SESSION_CLOSED", "x", { paths: "'/a', '/b'", count: 2 });
+    expect(one).toContain("a temporary copy failed, so it may still be");
+    expect(two).toContain("temporary copies failed, so they may still be");
+    expect(one).not.toMatch(/\.\. /);
   });
 
   it("übersetzt einen bekannten Code über den errors-Namespace", () => {
