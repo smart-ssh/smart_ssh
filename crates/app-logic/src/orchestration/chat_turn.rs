@@ -108,7 +108,7 @@ mod tests_request_meta;
 const MAX_AUTO_FOLLOWUP_ROUNDS: usize = 10;
 
 /// Spec 0065, Teil 1: `max_tokens_hint` für jeden KI-Nebenaufruf, der
-/// Haupt-Chat nicht selbst ist (Zweitmeinung, Injection-Check, Auto-Titel,
+/// nicht der Haupt-Chat selbst ist (Zweitmeinung, Injection-Check, Auto-Titel,
 /// Notiz-Vorschlag/-Kürzung, Verlaufs-Zusammenfassung; Zweitmeinung und
 /// Injection-Check mit ihrem eigenen Provider) — ohne
 /// diesen expliziten, kleinen Wert würden diese Aufrufe den
