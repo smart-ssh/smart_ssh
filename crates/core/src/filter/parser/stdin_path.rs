@@ -1,107 +1,275 @@
 //! Which words name the process's own stdin, by their text only.
+//!
+//! A word is read as a path of components (see [`Path`]) and compared with
+//! the shapes of the names of stdin (see [`SHAPES`]). Two readings count:
+//! the components as written, and the components with `.` and `..`
+//! resolved by text. Either one is enough, because a `..` behind a symlink
+//! (`/dev/fd/..`) leads somewhere else than the text says, and only the
+//! reading as written is certain to be stricter than before.
 
 /// Whether `operands` (the words after the options) name the process's own
 /// stdin. The first operand is the script, so a wildcard in it counts (see
 /// [`is_stdin_path`]); later ones are arguments of the script and only count
 /// when they name stdin literally. Conservative: `bash x.sh /dev/stdin` still
-/// counts, which only costs a confirmation.
+/// counts, which only costs a confirmation. A leading `--` ends the options
+/// of `source` and `.`.
 pub(super) fn rest_names_stdin(operands: &[String]) -> bool {
+    let operands = match operands.split_first() {
+        Some((first, rest)) if first == "--" => rest,
+        _ => operands,
+    };
     operands.iter().enumerate().any(|(index, word)| {
         if index == 0 {
             is_stdin_path(word)
         } else {
-            names_stdin(&normalise_path(word))
+            matches_stdin(word, false)
         }
     })
 }
 
-/// A path as text only, without a file system: for an absolute path,
-/// repeated slashes and `.` are dropped and `..` removes the component
-/// before it (at the root it stays at the root). Other words are returned
-/// unchanged (`-`, relative paths).
-fn normalise_path(word: &str) -> String {
-    if !word.starts_with('/') {
-        return word.to_string();
-    }
-    let mut parts: Vec<&str> = Vec::new();
-    for part in word.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            part => parts.push(part),
-        }
-    }
-    format!("/{}", parts.join("/"))
+/// An argument that names the process's own stdin, or that is a pattern the
+/// shell could expand to such a name (`/dev/std*`, `/dev/fd/[0-9]`,
+/// `/dev/{stdin,null}`, `/proc/*/fd/0`).
+pub(super) fn is_stdin_path(word: &str) -> bool {
+    matches_stdin(word, true)
 }
 
-/// Whether a normalised word is one of the names of stdin.
-fn names_stdin(word: &str) -> bool {
+/// The names of stdin as a text: `-`, `/dev/stdin`, `/dev/fd/…`,
+/// `/proc/…/fd/…`.
+fn names_stdin_text(word: &str) -> bool {
     matches!(word, "-" | "/dev/stdin")
         || word.starts_with("/dev/fd/")
         || (word.starts_with("/proc/") && word.contains("/fd/"))
 }
 
-/// An argument that names the process's own stdin, or that is a pattern the
-/// shell could expand to such a name (`/dev/std*`, `/dev/fd/[0-9]`,
-/// `/dev/{stdin,null}`). The word is compared in its normalised form (see
-/// [`normalise_path`]).
-pub(super) fn is_stdin_path(word: &str) -> bool {
-    if names_stdin(&normalise_path(word)) {
+/// A word longer than this, or a pattern that needs more steps, is taken for
+/// stdin.
+const MAX_WORD: usize = 2048;
+const MAX_STEPS: usize = 4096;
+
+fn matches_stdin(word: &str, patterns: bool) -> bool {
+    if names_stdin_text(word) || word.len() > MAX_WORD {
         return true;
     }
-    if !word.contains(['*', '?', '[', '{', '(']) {
+    let has_glob = word.contains(['*', '?', '[', '{', '(']);
+    if has_glob && !patterns {
         return false;
     }
-    brace_alternatives(word).iter().any(|alternative| {
-        let pattern = normalise_path(&extglob_as_star(alternative));
-        stdin_name_candidates()
-            .iter()
-            .any(|name| glob_matches(&pattern, name))
+    let alternatives = if has_glob {
+        brace_alternatives(word)
+    } else {
+        vec![word.to_string()]
+    };
+    alternatives.iter().any(|alternative| {
+        let path = Path::parse(&extglob_as_star(alternative), patterns);
+        path.names_stdin() || path.resolved().names_stdin()
     })
 }
 
-/// The names of stdin a pattern is tried against: `-`, `/dev/stdin`,
-/// `/dev/fd/N` and `/proc/<pid>/fd/N` for the usual numbers.
-fn stdin_name_candidates() -> &'static [String] {
-    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    NAMES.get_or_init(|| {
-        let fds: Vec<String> = (0..100).chain([255, 1023]).map(|n| n.to_string()).collect();
-        let pids: Vec<String> = ["self".to_string(), "thread-self".to_string()]
-            .into_iter()
-            .chain(
-                (0..100)
-                    .chain([123, 999, 1000, 1234, 9999, 12345, 65535, 99999, 4194304])
-                    .map(|n| n.to_string()),
-            )
+/// One component of a path.
+#[derive(Clone, Debug, PartialEq)]
+enum Part {
+    /// A name, or a pattern for one.
+    Name(String),
+    /// The home directory (`~`, `~user`, `$HOME`): one or more components.
+    Home,
+    /// Zero or more components of unknown name (an expansion in a pattern,
+    /// `**`).
+    Any,
+}
+
+/// A word as a path. `rooted` is whether it can start at the root.
+#[derive(Clone, Debug)]
+struct Path {
+    rooted: bool,
+    parts: Vec<Part>,
+}
+
+impl Path {
+    fn parse(word: &str, patterns: bool) -> Path {
+        let parts: Vec<Part> = word
+            .split('/')
+            .filter(|c| !c.is_empty() && *c != ".")
+            .enumerate()
+            .map(|(index, c)| {
+                let home = c.starts_with('~') || matches!(c, "$HOME" | "${HOME}");
+                if index == 0 && home {
+                    Part::Home
+                } else if patterns
+                    && (c.contains(['$', '`']) || (c.len() > 1 && c.bytes().all(|b| b == b'*')))
+                {
+                    Part::Any
+                } else {
+                    Part::Name(c.to_string())
+                }
+            })
             .collect();
-        let mut names = vec!["-".to_string(), "/dev/stdin".to_string()];
-        names.extend(fds.iter().map(|fd| format!("/dev/fd/{fd}")));
-        for pid in &pids {
-            names.extend(fds.iter().map(|fd| format!("/proc/{pid}/fd/{fd}")));
+        Path {
+            rooted: word.starts_with('/') || parts.first() == Some(&Part::Any),
+            parts,
         }
-        names
-    })
+    }
+
+    /// The path with `.` and `..` resolved by text. What cannot be resolved
+    /// fails closed: a `..` before the first name of a relative path or
+    /// behind a home directory can reach the root, so the path counts as
+    /// rooted; `/proc/<pid>/root` and `/proc/<pid>/cwd` start over at the
+    /// root.
+    fn resolved(&self) -> Path {
+        let mut rooted = self.rooted;
+        let mut out: Vec<Part> = Vec::new();
+        for part in &self.parts {
+            if *part != Part::Name("..".to_string()) {
+                out.push(part.clone());
+                if let Some(exact) = starts_over(&out) {
+                    out.clear();
+                    if !exact {
+                        out.push(Part::Any);
+                    }
+                    rooted = true;
+                }
+                continue;
+            }
+            match out.last_mut() {
+                Some(last @ Part::Home) => {
+                    *last = Part::Any;
+                    rooted = true;
+                }
+                Some(Part::Any) => {}
+                Some(Part::Name(_)) => {
+                    out.pop();
+                }
+                None => rooted = true,
+            }
+        }
+        Path { rooted, parts: out }
+    }
+
+    fn names_stdin(&self) -> bool {
+        let mut parts: Vec<Part> = Vec::new();
+        for part in &self.parts {
+            if *part == Part::Home {
+                parts.extend([Part::Name("*".to_string()), Part::Any]);
+            } else {
+                parts.push(part.clone());
+            }
+        }
+        SHAPES
+            .iter()
+            .any(|(needs_root, shape)| (self.rooted || !needs_root) && intersects(&parts, shape))
+    }
 }
 
-/// The words a brace pattern stands for (`/dev/{stdin,null}`), at most 512;
-/// a numeric sequence (`{0..3}`) and everything past the cap becomes `*`,
-/// which matches at least as much.
+/// Whether `path` is `/proc/<pid>/root`, `/proc/<pid>/cwd` or the same
+/// behind `task/<tid>`: a name that leads back to the root or to a
+/// directory not known by text. `Some(true)` if the names are written out,
+/// `Some(false)` if a wildcard can stand for them.
+fn starts_over(path: &[Part]) -> Option<bool> {
+    let is = |part: &Part, text: &str| match part {
+        Part::Name(n) => Some(n == text).filter(|&exact| exact).or_else(|| {
+            n.contains(['*', '?', '['])
+                .then_some(false)
+                .filter(|_| glob_matches(n, text))
+        }),
+        _ => Some(false),
+    };
+    let last = match path.len() {
+        3 => 2,
+        5 if is(&path[2], "task").is_some() => 4,
+        _ => return None,
+    };
+    let steps = [
+        is(&path[0], "proc"),
+        is(&path[last], "root").or(is(&path[last], "cwd")),
+    ];
+    let exact = steps.iter().all(|step| *step == Some(true));
+    steps.iter().all(Option::is_some).then_some(exact)
+}
+
+/// One item of a shape of a name of stdin.
+#[derive(Clone, Copy)]
+enum Item {
+    Name(&'static str),
+    /// Exactly one component.
+    One,
+    /// Any number of components.
+    Star,
+}
+
+/// The shapes of the names of stdin; `true` if the shape starts at the
+/// root. `-` is a name of its own, not a path.
+const SHAPES: &[(bool, &[Item])] = &[
+    (true, &[Item::Name("dev"), Item::Name("stdin")]),
+    (
+        true,
+        &[Item::Name("dev"), Item::Name("fd"), Item::One, Item::Star],
+    ),
+    (
+        true,
+        &[
+            Item::Name("proc"),
+            Item::Star,
+            Item::Name("fd"),
+            Item::One,
+            Item::Star,
+        ],
+    ),
+    (false, &[Item::Name("-")]),
+];
+
+/// Whether some name matches both `parts` and `shape`.
+fn intersects(parts: &[Part], shape: &[Item]) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let mut todo = vec![(0usize, 0usize)];
+    while let Some((i, j)) = todo.pop() {
+        if !seen.insert((i, j)) {
+            continue;
+        }
+        if i == parts.len() && shape[j..].iter().all(|item| matches!(item, Item::Star)) {
+            return true;
+        }
+        if matches!(parts.get(i), Some(Part::Any)) {
+            todo.push((i + 1, j));
+        }
+        if matches!(shape.get(j), Some(Item::Star)) {
+            todo.push((i, j + 1));
+        }
+        match (parts.get(i), shape.get(j)) {
+            (Some(Part::Name(pattern)), Some(Item::Name(name))) if glob_matches(pattern, name) => {
+                todo.push((i + 1, j + 1));
+            }
+            (Some(Part::Name(_)), Some(Item::One)) => todo.push((i + 1, j + 1)),
+            (Some(Part::Name(_)), Some(Item::Star)) => todo.push((i + 1, j)),
+            (Some(Part::Any), Some(Item::Name(_) | Item::One)) => todo.push((i, j + 1)),
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The words a brace pattern stands for (`/dev/{stdin,null}`). A numeric
+/// sequence (`{0..3}`) becomes `*`; a pattern that needs more than
+/// [`MAX_STEPS`] expansion steps becomes `**`, which matches at least as
+/// much.
 fn brace_alternatives(word: &str) -> Vec<String> {
-    expand_braces(word)
-        .into_iter()
-        .map(|w| w.replace('\u{1}', "{").replace('\u{2}', "}"))
-        .collect()
+    let mut budget = MAX_STEPS;
+    match expand_braces(word, &mut budget) {
+        Some(words) => words
+            .into_iter()
+            .map(|w| w.replace('\u{1}', "{").replace('\u{2}', "}"))
+            .collect(),
+        None => vec!["**".to_string()],
+    }
 }
 
 /// [`brace_alternatives`] with a brace group that is not a list kept as
-/// `\u{1}…\u{2}` so the recursion does not read it again.
-fn expand_braces(word: &str) -> Vec<String> {
-    const CAP: usize = 512;
+/// `\u{1}…\u{2}` so the recursion does not read it again; `None` when the
+/// budget of steps is used up.
+fn expand_braces(word: &str, budget: &mut usize) -> Option<Vec<String>> {
+    *budget = budget.checked_sub(1)?;
     let chars: Vec<char> = word.chars().collect();
     let Some(open) = chars.iter().position(|&c| c == '{') else {
-        return vec![word.to_string()];
+        return Some(vec![word.to_string()]);
     };
     let mut depth = 0usize;
     let mut close = None;
@@ -121,7 +289,7 @@ fn expand_braces(word: &str) -> Vec<String> {
         }
     }
     let Some(close) = close else {
-        return vec![word.to_string()];
+        return Some(vec![word.to_string()]);
     };
     let head: String = chars[..open].iter().collect();
     let tail: String = chars[close + 1..].iter().collect();
@@ -143,15 +311,11 @@ fn expand_braces(word: &str) -> Vec<String> {
     };
     let mut out = Vec::new();
     for option in options {
-        for rest in expand_braces(&format!("{option}{tail}")) {
-            if out.len() >= CAP {
-                out.push("*".to_string());
-                return out;
-            }
+        for rest in expand_braces(&format!("{option}{tail}"), budget)? {
             out.push(format!("{head}{rest}"));
         }
     }
-    out
+    Some(out)
 }
 
 /// `pattern` with every ksh-style extended group (`@(a|b)`, `!(x)`, `+(x)`,
@@ -189,62 +353,140 @@ fn extglob_as_star(pattern: &str) -> String {
     out
 }
 
-/// Shell pattern matching of `text` against `pattern` (`*`, `?`, `[...]`,
-/// backslash escape); wildcards do not match `/`, as in path expansion.
-fn glob_matches(pattern: &str, text: &str) -> bool {
-    fn go(p: &[char], t: &[char]) -> bool {
-        match p.first() {
-            None => t.is_empty(),
-            Some('*') => (0..=t.len())
-                .take_while(|&n| t[..n].iter().all(|&c| c != '/'))
-                .any(|n| go(&p[1..], &t[n..])),
-            Some('?') => t.first().is_some_and(|&c| c != '/') && go(&p[1..], &t[1..]),
-            Some('[') => match bracket(p, t.first().copied()) {
-                Some((matched, len)) => matched && go(&p[len..], &t[1..]),
-                None => t.first() == Some(&'[') && go(&p[1..], &t[1..]),
+/// One element of a compiled component pattern.
+enum Token {
+    Char(char),
+    One,
+    Many,
+    /// A bracket expression; `any` for one with a character class or
+    /// collating element (`[[:digit:]]`), which is taken to match any
+    /// character.
+    Set {
+        negated: bool,
+        any: bool,
+        items: Vec<(char, char)>,
+    },
+}
+
+fn tokens(pattern: &str) -> Vec<Token> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut out: Vec<Token> = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '*' => {
+                if !matches!(out.last(), Some(Token::Many)) {
+                    out.push(Token::Many);
+                }
+            }
+            '?' => out.push(Token::One),
+            '\\' if i + 1 < chars.len() => {
+                i += 1;
+                out.push(Token::Char(chars[i]));
+            }
+            '[' => match set(&chars, i) {
+                Some((token, end)) => {
+                    out.push(token);
+                    i = end;
+                }
+                None => out.push(Token::Char('[')),
             },
-            Some('\\') if p.len() > 1 => t.first() == Some(&p[1]) && go(&p[2..], &t[1..]),
-            Some(&c) => t.first() == Some(&c) && go(&p[1..], &t[1..]),
+            c => out.push(Token::Char(c)),
         }
+        i += 1;
     }
-    /// Whether `c` is in the bracket expression at the start of `p`, and the
-    /// expression's length; `None` if it is not closed (a literal `[`).
-    fn bracket(p: &[char], c: Option<char>) -> Option<(bool, usize)> {
-        let mut i = 1;
-        let negated = matches!(p.get(i), Some('!' | '^'));
-        if negated {
+    out
+}
+
+/// The bracket expression at `chars[start]` and the index of its closing
+/// `]`; `None` if it is not closed (a literal `[`).
+fn set(chars: &[char], start: usize) -> Option<(Token, usize)> {
+    let mut i = start + 1;
+    let negated = matches!(chars.get(i), Some('!' | '^'));
+    if negated {
+        i += 1;
+    }
+    let first = i;
+    let mut any = false;
+    let mut items = Vec::new();
+    loop {
+        let &item = chars.get(i)?;
+        if item == ']' && i > first {
+            return Some((
+                Token::Set {
+                    negated,
+                    any,
+                    items,
+                },
+                i,
+            ));
+        }
+        if item == '[' && matches!(chars.get(i + 1), Some(':' | '.' | '=')) {
+            let kind = chars[i + 1];
+            let close = (i + 2..chars.len().saturating_sub(1))
+                .find(|&p| chars[p] == kind && chars[p + 1] == ']')?;
+            any = true;
+            i = close + 2;
+            continue;
+        }
+        let low = if item == '\\' && i + 1 < chars.len() {
+            i += 1;
+            chars[i]
+        } else {
+            item
+        };
+        if chars.get(i + 1) == Some(&'-') && chars.get(i + 2).is_some_and(|&e| e != ']') {
+            items.push((low, chars[i + 2]));
+            i += 3;
+        } else {
+            items.push((low, low));
             i += 1;
         }
-        let first = i;
-        let mut hit = false;
-        loop {
-            let &item = p.get(i)?;
-            if item == ']' && i > first {
-                break;
+    }
+}
+
+/// Shell pattern matching of the component `text` against `pattern` (`*`,
+/// `?`, `[...]`, backslash escape). It works through the text once per
+/// pattern element, so a long run of `*` costs no more than a short one; a
+/// pattern longer than [`MAX_WORD`] matches.
+fn glob_matches(pattern: &str, text: &str) -> bool {
+    if pattern.len() > MAX_WORD {
+        return true;
+    }
+    let tokens = tokens(pattern);
+    let text: Vec<char> = text.chars().collect();
+    // `reach[n]`: the tokens so far can consume the first `n` characters.
+    let mut reach = vec![false; text.len() + 1];
+    reach[0] = true;
+    for token in &tokens {
+        let mut next = vec![false; text.len() + 1];
+        for n in 0..=text.len() {
+            if !reach[n] {
+                continue;
             }
-            let low = if item == '\\' && i + 1 < p.len() {
-                i += 1;
-                p[i]
-            } else {
-                item
-            };
-            if p.get(i + 1) == Some(&'-') && p.get(i + 2).is_some_and(|&e| e != ']') {
-                let high = p[i + 2];
-                hit |= c.is_some_and(|c| low <= c && c <= high);
-                i += 3;
-            } else {
-                hit |= c == Some(low);
-                i += 1;
+            match token {
+                Token::Many => next[n..].iter_mut().for_each(|r| *r = true),
+                _ => {
+                    if let Some(&c) = text.get(n) {
+                        let hit = match token {
+                            Token::Char(p) => *p == c,
+                            Token::One => true,
+                            Token::Set {
+                                negated,
+                                any,
+                                items,
+                            } => {
+                                *any || items.iter().any(|&(low, high)| low <= c && c <= high)
+                                    != *negated
+                            }
+                            Token::Many => unreachable!(),
+                        };
+                        next[n + 1] |= hit;
+                    }
+                }
             }
         }
-        let matched = match c {
-            None => false,
-            Some('/') => hit && !negated,
-            Some(_) => hit != negated,
-        };
-        Some((matched, i + 1))
+        reach = next;
     }
-    let p: Vec<char> = pattern.chars().collect();
-    let t: Vec<char> = text.chars().collect();
-    go(&p, &t)
+    reach[text.len()]
 }

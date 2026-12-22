@@ -576,7 +576,6 @@ impl<S: PolicyStore> FilterEngine<S> {
             );
         }
         let mut code_traces: Vec<EvaluationTrace> = Vec::new();
-        use parser::ProgramSource as Source;
         match parser::program_source_in_forms(&original_literal, &resolved_forms) {
             Some(parser::ProgramSource::Stdin) => opaque_reasons.push(
                 "Shell/Interpreter liest sein Programm von der Standardeingabe \
@@ -586,11 +585,18 @@ impl<S: PolicyStore> FilterEngine<S> {
                 "Shell/Interpreter-Aufruf mit Optionen, die nicht sicher ausgewertet \
                  werden konnten",
             ),
-            Some(source @ (Source::Code(_) | Source::CodeAndStdin(_))) => {
+            Some(
+                source @ (parser::ProgramSource::Code(_) | parser::ProgramSource::CodeAndStdin(_)),
+            ) => {
                 let codes = source.codes();
                 opaque_reasons.push(
-                    "Shell/Interpreter führt Code aus einem Argument aus \
-                     (`-c`, `-e`, ...)",
+                    if matches!(source, parser::ProgramSource::CodeAndStdin(_)) {
+                        "Shell/Interpreter führt Code aus einem Argument aus (`-c`, `-e`, ...) \
+                     und liest weiteren Code von der Standardeingabe, der Inhalt ist nicht prüfbar"
+                    } else {
+                        "Shell/Interpreter führt Code aus einem Argument aus \
+                     (`-c`, `-e`, ...)"
+                    },
                 );
                 // The code is its own command: a `Deny` bites behind `ls; ksh -c "..."`.
                 code_traces.extend(codes.iter().filter(|code| !code.trim().is_empty()).map(
