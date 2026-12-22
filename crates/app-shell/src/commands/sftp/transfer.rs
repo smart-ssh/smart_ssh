@@ -543,8 +543,8 @@ async fn end_failed_upload(
 
 /// Räumt nach einem Stopp oder Fehler auf. Die Teildatei wird nur entfernt,
 /// wenn dieser Upload sie angelegt hat (`!overwrite`, exklusives Anlegen)
-/// **und** der Pfad noch zu dieser Datei führt (kein Ordner darüber durch
-/// einen Link ersetzt, siehe [`remove_created_file`]); bei einer bestätigten
+/// **und** der Pfad noch zu dieser Datei führt und kein anderer Nutzer einen
+/// Ordner darüber austauschen kann (siehe [`remove_created_file`]); bei einer bestätigten
 /// Überschreibung gehörte der Name schon vorher dem Nutzer und bleibt stehen.
 /// `Some(pfad)`: die Datei ist unvollständig geblieben (nicht entfernt oder
 /// Entfernen nicht möglich, z. B. weil der erhöhte Kanal schon widerrufen

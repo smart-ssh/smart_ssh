@@ -455,7 +455,7 @@ fn remote_entry(path: &str, entry: &Entry) -> RemoteEntry {
         size: entry.content.len() as u64,
         permissions: entry.permissions,
         modified: None,
-        uid: None,
+        uid: Some(0),
         gid: None,
         owner: None,
         group: None,

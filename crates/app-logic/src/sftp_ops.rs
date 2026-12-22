@@ -276,15 +276,19 @@ async fn pin_parent(sftp: &mut dyn SftpSession, path: &str) -> Result<(), SshErr
 }
 
 /// Issue #2270: removes the file an upload created and could not finish, but
-/// only while the name still leads to what the upload created: every folder
-/// above must still be the one the upload used (the canonical path equals the
-/// path, or every component down from `/` is an `lstat`ed non-link folder),
-/// and the entry itself must be a regular file, no link. Otherwise nothing
-/// is removed and the error is [`SshError::SftpTreeChanged`], so the caller
-/// names the file as incomplete. Either channel; a relative path is made
-/// absolute first. A server cannot be asked whether the name is the very file
-/// the upload created, so replacing the file itself by another regular file
-/// is not seen; that takes write access to the folder.
+/// only while nobody else can have swapped what the name leads to between the
+/// checks and the `REMOVE` (a separate request).
+///
+/// Every folder from `/` down to the one that holds the file must be a folder
+/// and no link, owned by root or by the owner of the file (the user the upload
+/// ran as), and not writable by group or others (a sticky folder, where others
+/// cannot rename or remove what is not theirs, is fine). The entry itself
+/// must be a regular file, no link. An owner or mode the server does not
+/// report counts as untrusted. Otherwise nothing is removed and the error is
+/// [`SshError::SftpTreeChanged`], so the caller names the file as incomplete.
+/// Either channel; a relative path is made absolute first. A server cannot be
+/// asked whether the name is the very file the upload created, so replacing
+/// the file itself by another regular file of the same owner is not seen.
 pub async fn remove_created_file(sftp: &mut dyn SftpSession, path: &str) -> Result<(), SshError> {
     let absolute = absolute_path(sftp, path).await?;
     let parent = match normalized(&absolute).rsplit_once('/') {
@@ -296,13 +300,42 @@ pub async fn remove_created_file(sftp: &mut dyn SftpSession, path: &str) -> Resu
         // A different canonical path means a link above (or a home folder
         // reached over a link): not removed.
         Ok(_) => return Err(InsideRoot::changed(path)),
-        Err(_) => InsideRoot::lstat_chain(sftp, &parent, path).await?,
+        Err(_) => {}
     }
     let entry = sftp.lstat(&absolute).await?;
     if entry.is_symlink || entry.is_dir || entry.is_regular_file != Some(true) {
         return Err(InsideRoot::changed(path));
     }
+    let mut current = String::from("/");
+    let mut names = parent.split('/').filter(|n| !n.is_empty());
+    loop {
+        let folder = sftp.lstat(&current).await?;
+        if !only_the_upload_user_can_change(&folder, entry.uid) {
+            return Err(InsideRoot::changed(path));
+        }
+        let Some(name) = names.next() else {
+            break;
+        };
+        current = InsideRoot::join(&current, name);
+    }
     sftp.remove(&absolute).await
+}
+
+/// `folder` is a real folder (no link) that only root and `file_uid` can
+/// change: owned by one of them, no write bit for group or others unless the
+/// sticky bit keeps others from touching what is not theirs.
+fn only_the_upload_user_can_change(folder: &RemoteEntry, file_uid: Option<u32>) -> bool {
+    const GROUP_OR_OTHER_WRITE: u32 = 0o022;
+    const STICKY: u32 = 0o1000;
+    let owner_ok = match (folder.uid, file_uid) {
+        (Some(0), _) => true,
+        (Some(owner), Some(file_owner)) => owner == file_owner,
+        _ => false,
+    };
+    owner_ok
+        && !folder.is_symlink
+        && folder.is_dir
+        && (folder.permissions & GROUP_OR_OTHER_WRITE == 0 || folder.permissions & STICKY != 0)
 }
 
 /// `path` with repeated and trailing slashes dropped (the root `/` stays),

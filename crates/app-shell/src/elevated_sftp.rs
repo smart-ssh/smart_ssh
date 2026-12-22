@@ -206,7 +206,7 @@ impl ElevatedSftpSlot {
     /// Bewusst **ohne** `BrowserAccess`: Widerrufen ist kein Zugriff, es
     /// nimmt nur weg. Sonst könnte `remove_session` (A2.1) den Kanal einer
     /// getrennten Sitzung gar nicht widerrufen.
-    fn mark_revoked(&self) {
+    pub(crate) fn mark_revoked(&self) {
         self.revoked
             .store(true, std::sync::atomic::Ordering::SeqCst);
         self.revoked_wake.notify_one();

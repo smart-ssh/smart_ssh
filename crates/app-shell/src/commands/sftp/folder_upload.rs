@@ -257,11 +257,89 @@ pub async fn sftp_upload_folder(
     .await
 }
 
-/// Makes sure a remote folder exists. `Ok(true)` = created now.
+/// The folder tree of one folder upload below its target folder: what its
+/// folders must still be before anything is created in them.
+struct RemoteTree {
+    root: String,
+    /// Canonical path of `root` when the server resolves links.
+    canonical_root: Option<String>,
+}
+
+impl RemoteTree {
+    async fn new(sftp: &mut impl SftpSession, root: &str) -> Self {
+        Self {
+            root: root.to_string(),
+            canonical_root: sftp.real_path(root).await.ok(),
+        }
+    }
+
+    /// `Ok` while the folder `rel` (below the target folder, empty for the
+    /// target folder itself) is still reached without a link: its canonical
+    /// path is the one it had, or, where the server does not resolve links,
+    /// every folder from the target folder down to it is an `lstat`ed folder
+    /// and no link. The request that creates something there is a separate
+    /// one, so a folder that another user replaces in exactly that moment is
+    /// not covered; the check closes the gap that would stay open for the
+    /// whole upload otherwise.
+    async fn check(&self, sftp: &mut impl SftpSession, rel: &str) -> Result<(), SshError> {
+        let path = if rel.is_empty() {
+            self.root.clone()
+        } else {
+            join_remote(&self.root, rel)
+        };
+        if let Some(canonical_root) = &self.canonical_root {
+            let expected = if rel.is_empty() {
+                canonical_root.clone()
+            } else {
+                join_remote(canonical_root, rel)
+            };
+            if let Ok(canonical) = sftp.real_path(&path).await {
+                return if same_path(&canonical, &expected) {
+                    Ok(())
+                } else {
+                    Err(SshError::SftpTreeChanged(path))
+                };
+            }
+        }
+        let mut current = self.root.clone();
+        let mut names = rel.split('/').filter(|n| !n.is_empty());
+        loop {
+            let entry = sftp.lstat(&current).await?;
+            if entry.is_symlink || !entry.is_dir {
+                return Err(SshError::SftpTreeChanged(path));
+            }
+            let Some(name) = names.next() else {
+                return Ok(());
+            };
+            current = join_remote(&current, name);
+        }
+    }
+}
+
+/// Two spellings of the same absolute path (repeated or trailing slashes).
+fn same_path(a: &str, b: &str) -> bool {
+    let parts = |p: &str| {
+        p.split('/')
+            .filter(|n| !n.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    parts(a) == parts(b)
+}
+
+/// The folder a file at `relative` lies in, relative to the target folder.
+fn parent_of(relative: &str) -> &str {
+    relative.rsplit_once('/').map_or("", |(parent, _)| parent)
+}
+
+/// Makes sure a remote folder exists. `Ok(true)` = created now. `inside` is
+/// the tree and the folder (relative to it) the new folder is created in; it
+/// is checked again right before the `MKDIR`.
 async fn ensure_remote_dir(
     session: &Session,
     channel: &BrowserChannel,
     path: &str,
+    inside: Option<(&RemoteTree, &str)>,
 ) -> CommandResult<bool> {
     let mut guard = lock_browser_sftp(session, channel).await;
     let elevated_user = guard.elevated_user();
@@ -275,12 +353,31 @@ async fn ensure_remote_dir(
             "SFTP_TARGET_IS_A_FILE",
         )),
         None => {
+            if let Some((tree, parent)) = inside {
+                tree.check(&mut sftp, parent).await?;
+            }
             let result = sftp.create_dir(path).await;
             audit_elevated_change(elevated_user.as_ref(), "mkdir", path, result.is_ok());
             result?;
             Ok(true)
         }
     }
+}
+
+/// What is at the remote path of a file of the upload (see [`remote_kind`]),
+/// after the folder it lies in is checked again (issue #2270): a folder that
+/// became a link since it was created or checked is not written through.
+async fn existing_kind(
+    session: &Session,
+    channel: &BrowserChannel,
+    tree: &RemoteTree,
+    relative: &str,
+    remote: &str,
+) -> CommandResult<Option<bool>> {
+    let mut guard = lock_browser_sftp(session, channel).await;
+    let mut sftp = guard.sftp().await?;
+    tree.check(&mut sftp, parent_of(relative)).await?;
+    Ok(remote_kind(&mut sftp, remote).await?)
 }
 
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
@@ -336,9 +433,14 @@ pub(super) async fn upload_folder_impl(
     };
 
     // Without the target folder there is nothing to continue with.
-    if ensure_remote_dir(session, channel, &remote_root).await? {
+    if ensure_remote_dir(session, channel, &remote_root, None).await? {
         summary.folders_created += 1;
     }
+    let tree = {
+        let mut guard = lock_browser_sftp(session, channel).await;
+        let mut sftp = guard.sftp().await?;
+        RemoteTree::new(&mut sftp, &remote_root).await
+    };
     let mut failed_dirs: Vec<String> = Vec::new();
     for dir in &plan.dirs {
         if failed_dirs
@@ -347,7 +449,8 @@ pub(super) async fn upload_folder_impl(
         {
             continue;
         }
-        match ensure_remote_dir(session, channel, &join_remote(&remote_root, dir)).await {
+        let inside = Some((&tree, parent_of(dir)));
+        match ensure_remote_dir(session, channel, &join_remote(&remote_root, dir), inside).await {
             Ok(created) => summary.folders_created += u32::from(created),
             Err(err) => {
                 summary.failed.push(FailedEntry {
@@ -371,15 +474,7 @@ pub(super) async fn upload_folder_impl(
             continue;
         }
         let remote = join_remote(&remote_root, &file.relative);
-        let existing = {
-            let mut guard = lock_browser_sftp(session, channel).await;
-            match guard.sftp().await {
-                Ok(mut sftp) => remote_kind(&mut sftp, &remote)
-                    .await
-                    .map_err(CommandError::from),
-                Err(err) => Err(err),
-            }
-        };
+        let existing = existing_kind(session, channel, &tree, &file.relative, &remote).await;
         match existing {
             Err(err) => {
                 summary.failed.push(FailedEntry {
