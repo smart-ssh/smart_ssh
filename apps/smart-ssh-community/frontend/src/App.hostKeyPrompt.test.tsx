@@ -248,7 +248,7 @@ describe("App host key prompt in every tab state (Issue #12)", () => {
       fireEvent.click(reject);
       await waitFor(() => expect(screen.queryByRole(roleFor(event))).toBeNull());
       await waitFor(() =>
-        expect(confirmHostKey).toHaveBeenCalledWith(event.sessionId, { decision: "reject" }),
+        expect(confirmHostKey).toHaveBeenCalledWith(event.sessionId, event.promptId, { decision: "reject" }),
       );
       vi.mocked(confirmHostKey).mockClear();
     }
@@ -286,7 +286,7 @@ describe("App host key prompt in every tab state (Issue #12)", () => {
 
       fireEvent.click(reject);
       await waitFor(() =>
-        expect(confirmHostKey).toHaveBeenCalledWith(event.sessionId, { decision: "reject" }),
+        expect(confirmHostKey).toHaveBeenCalledWith(event.sessionId, event.promptId, { decision: "reject" }),
       );
       vi.mocked(confirmHostKey).mockClear();
     }
@@ -328,12 +328,33 @@ describe("App host key prompt in every tab state (Issue #12)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Vertrauen" }));
 
     await waitFor(() =>
-      expect(confirmHostKey).toHaveBeenCalledWith(sessionId, { decision: "trust" }),
+      expect(confirmHostKey).toHaveBeenCalledWith(sessionId, expect.any(Number), { decision: "trust" }),
     );
     const toast = await screen.findByText(/keine ausstehende Host-Key-Bestätigung/);
     expect(toast).toBeVisible();
     expect(screen.getByRole("status")).toContainElement(toast);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("sends the prompt id of the answered dialog and shows no error when it was superseded (#2364)", async () => {
+    vi.mocked(confirmHostKey).mockRejectedValue({
+      code: "HOST_KEY_PROMPT_SUPERSEDED",
+      message: "superseded",
+    });
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "Verwalten" }));
+    await screen.findByTestId("management-view");
+    await waitFor(() => expect(subscribers.size).toBe(1));
+
+    emitHostKey(events[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "Vertrauen" }));
+
+    await waitFor(() => {
+      expect(confirmHostKey).toHaveBeenCalledWith(sessionId, events[0].promptId, {
+        decision: "trust",
+      });
+      expect(screen.queryByText(/superseded/)).toBeNull();
+    });
   });
 
   it("clears the prompt when the ServerList connect that requested it settles", async () => {
@@ -424,7 +445,7 @@ describe("App host key prompt closes when the backend ends it (Issue #37)", () =
     // Die Abfrage bleibt bedienbar.
     fireEvent.click(screen.getByRole("button", { name: rejectLabelFor(events[1]) }));
     await waitFor(() =>
-      expect(confirmHostKey).toHaveBeenCalledWith(sessionId, { decision: "reject" }),
+      expect(confirmHostKey).toHaveBeenCalledWith(sessionId, expect.any(Number), { decision: "reject" }),
     );
   });
 });
