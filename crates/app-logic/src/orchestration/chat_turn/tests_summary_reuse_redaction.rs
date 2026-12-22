@@ -57,7 +57,7 @@ fn texts_of_last_request(contexts: &std::sync::Mutex<Vec<SessionContext>>) -> Ve
         .history
         .iter()
         .filter_map(|m| match &m.content {
-            MessageContent::Text(t) => Some(t.clone()),
+            MessageContent::Text(t) | MessageContent::ActionError(t) => Some(t.clone()),
             _ => None,
         })
         .collect()
@@ -153,6 +153,38 @@ async fn test_history_entry_fenced_at_ingest_is_redacted_for_a_later_secret() {
         let texts = texts_of_last_request(&contexts);
         assert_no_leak(&texts, "ecret_x9");
     }
+}
+
+#[tokio::test]
+async fn test_action_error_fenced_at_ingest_is_redacted_for_a_later_secret() {
+    let provider = MockAiProvider::new(vec![AiEvent::Done]);
+    let contexts = provider.received_contexts_handle();
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    let fenced = fence_untrusted(
+        UntrustedKind::CommandStderr,
+        "/etc/app.conf",
+        &format!("token {SECRET} end"),
+    );
+    assert!(fenced.contains("&amp;"), "the fence must escape: {fenced}");
+    push_history(
+        &session,
+        ChatMessage {
+            role: Role::User,
+            content: MessageContent::ActionError(fenced),
+        },
+    )
+    .await;
+    learn_secret(&session);
+    run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &TestEmitter::default(),
+        &InMemoryProfileStore::default(),
+        &ConfirmationRegistry::new(),
+    )
+    .await;
+    let texts = texts_of_last_request(&contexts);
+    assert_no_leak(&texts, "ecret_x9");
 }
 
 /// A stored summary that already holds the escaped form of a known secret.

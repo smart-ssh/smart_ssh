@@ -368,6 +368,9 @@ fn redact_text_preserving_fence_markers(text: &str, redactor: &dyn OutputRedacto
 /// (Spec 0040, Abschnitt 5; invariant 11). Exhaustive `match` over
 /// `MessageContent`: a new variant forces a decision here.
 ///
+/// Each segment is also redacted as its entity-decoded view, see
+/// [`redact_segment`].
+///
 /// Fencing safety: segments are redacted between fence markers only (see
 /// [`redact_text_preserving_fence_markers`]). Known, deliberately unclosed
 /// residual gap: plain chat text that happens to contain a marker-like
