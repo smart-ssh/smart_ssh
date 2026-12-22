@@ -347,7 +347,7 @@ async fn test_note_suggestion_reports_its_purpose() {
         &TestEmitter::default(),
         &profile_store_with_server(&session),
         &ConfirmationRegistry::new(),
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
 
@@ -382,7 +382,7 @@ async fn test_usage_after_the_stop_event_is_not_awaited_or_reported() {
             &TestEmitter::default(),
             &profile_store_with_server(&session),
             &ConfirmationRegistry::new(),
-            CLOSE_WITH_SWITCH_ON,
+            &CLOSE_WITH_SWITCH_ON,
         ),
     )
     .await

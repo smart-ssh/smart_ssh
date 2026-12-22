@@ -52,7 +52,7 @@ mod tests_note_result;
 
 mod disconnect_gate;
 use disconnect_gate::disconnect_request_allowed;
-pub use disconnect_gate::DisconnectNoteSuggestion;
+pub use disconnect_gate::{DisconnectNoteSuggestion, LocalNotes};
 mod note_result;
 use note_result::record_note_update_for_model;
 mod shrink;
@@ -763,8 +763,9 @@ fn disconnect_completion_instruction(language: PromptLanguage) -> String {
 ///
 /// Issue #2120: `false` without a request if `options` forbid it (MCP
 /// session, switch off), if no command ran since the session started or
-/// since the last applied note update, if the stored note cannot be loaded,
-/// and if the proposal equals the stored note.
+/// since the last applied note update, and if the stored note cannot be
+/// loaded. After the request it is also `false` if the proposal equals the
+/// stored note.
 ///
 /// Rückgabewert (Etappe 4, Spec 0057 §4.2, Zusammenspiel-Design — s.
 /// `should_suggest_note_shrink`-Doc-Kommentar): `true` genau dann, wenn
@@ -781,7 +782,7 @@ pub async fn suggest_note_update_on_disconnect(
     emitter: &dyn EventEmitter,
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
-    options: DisconnectNoteSuggestion,
+    options: &DisconnectNoteSuggestion,
 ) -> bool {
     if !disconnect_request_allowed(session, profile_store, options).await {
         return false;
@@ -1048,8 +1049,11 @@ pub async fn suggest_note_update_on_disconnect(
 /// (automatischen) Update-Vorschlag hätte genau das verletzt.
 ///
 /// Issue #2120: an MCP session never gets the hint either.
-pub fn should_suggest_note_shrink(note_update_was_suggested: bool, mcp_session: bool) -> bool {
-    !note_update_was_suggested && !mcp_session
+pub fn should_suggest_note_shrink(
+    note_update_was_suggested: bool,
+    options: &DisconnectNoteSuggestion,
+) -> bool {
+    !note_update_was_suggested && options.allows_shrink_hint()
 }
 
 /// Schwellwert für "die gespeicherte Notiz ist groß genug für den

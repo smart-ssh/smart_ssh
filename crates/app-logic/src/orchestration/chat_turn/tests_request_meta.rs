@@ -361,7 +361,7 @@ async fn test_note_suggestion_purpose() {
         &TestEmitter::default(),
         &profile_store_with_server(&session),
         &ConfirmationRegistry::new(),
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
 

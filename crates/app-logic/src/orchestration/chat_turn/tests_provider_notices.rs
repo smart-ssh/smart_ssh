@@ -755,7 +755,7 @@ async fn test_note_proposal_refuses_confirmations_but_not_an_open_chat_id() {
         &emitter,
         &profile_store_with_server(&session),
         &ConfirmationRegistry::new(),
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
 

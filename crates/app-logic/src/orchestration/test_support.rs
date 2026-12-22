@@ -421,6 +421,7 @@ pub(crate) const CLOSE_WITH_SWITCH_ON: crate::orchestration::DisconnectNoteSugge
     crate::orchestration::DisconnectNoteSuggestion {
         mcp_session: false,
         enabled: true,
+        local_notes: None,
     };
 
 pub(crate) fn test_session(ai_events: Vec<AiEvent>, transport: MockSshTransport) -> Session {

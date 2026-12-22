@@ -70,8 +70,10 @@ Bestätigung übernommen.
   §4.2) gezeigt: Der MCP-Client kann Notiz-Änderungen selbst vorschlagen,
   und sein Verlauf geht nicht an den eingebauten KI-Anbieter.
 - Vor der Anfrage wird die gespeicherte Notiz neu geladen, damit die KI den
-  aktuellen Text sieht (geschwärzt und als nicht vertrauenswürdiger Inhalt
-  gekennzeichnet, Spec 0039). Lässt sie sich nicht laden, wird keine Anfrage
+  aktuellen Text sieht (als nicht vertrauenswürdiger Inhalt gekennzeichnet,
+  Spec 0039, wie in jedem Chat-Zug; Notizen werden schon beim Speichern
+  geschwärzt). Das gilt auch für den lokalen Pseudo-Server
+  (Spec 0032), dessen Notiz aus den App-Einstellungen kommt. Lässt sie sich nicht laden, wird keine Anfrage
   gestellt; das Schließen funktioniert wie sonst.
 - Ein Vorschlag, dessen Text der gespeicherten Notiz entspricht, wird nicht
   gezeigt; er zählt wie „kein Vorschlag".

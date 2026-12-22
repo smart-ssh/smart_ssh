@@ -4,7 +4,13 @@ use super::*;
 
 #[test]
 fn test_mcp_session_never_gets_the_shrink_hint() {
-    assert!(!should_suggest_note_shrink(false, true));
+    assert!(!should_suggest_note_shrink(
+        false,
+        &DisconnectNoteSuggestion {
+            mcp_session: true,
+            ..CLOSE_WITH_SWITCH_ON
+        }
+    ));
 }
 
 #[tokio::test]
@@ -31,7 +37,7 @@ async fn test_disconnect_suggestion_skipped_when_no_command_ran_since_start() {
         &TestEmitter::default(),
         &profile_store_with_server(&session),
         &ConfirmationRegistry::new(),
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
     assert!(!suggested);
@@ -43,11 +49,11 @@ async fn test_disconnect_suggestion_skipped_for_mcp_session_and_when_switched_of
     for options in [
         DisconnectNoteSuggestion {
             mcp_session: true,
-            enabled: true,
+            ..CLOSE_WITH_SWITCH_ON
         },
         DisconnectNoteSuggestion {
-            mcp_session: false,
             enabled: false,
+            ..CLOSE_WITH_SWITCH_ON
         },
     ] {
         let provider = MockAiProvider::new(vec![AiEvent::Done]);
@@ -60,7 +66,7 @@ async fn test_disconnect_suggestion_skipped_for_mcp_session_and_when_switched_of
             &emitter,
             &profile_store_with_server(&session),
             &ConfirmationRegistry::new(),
-            options,
+            &options,
         )
         .await;
         assert!(!suggested, "{options:?}");
@@ -81,7 +87,7 @@ async fn test_disconnect_suggestion_skipped_when_the_stored_note_cannot_be_loade
         &TestEmitter::default(),
         &InMemoryProfileStore::default(),
         &ConfirmationRegistry::new(),
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
     assert!(!suggested);
@@ -105,7 +111,7 @@ async fn test_disconnect_request_contains_the_current_stored_note() {
         &TestEmitter::default(),
         &store,
         &ConfirmationRegistry::new(),
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
     let recorded = contexts.lock().unwrap();
@@ -136,7 +142,7 @@ async fn test_disconnect_suggestion_identical_to_the_stored_note_is_not_shown() 
         &emitter,
         &store,
         &ConfirmationRegistry::new(),
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
     assert!(!suggested);
@@ -188,12 +194,41 @@ async fn test_applied_note_update_resets_the_gate_and_a_rejected_one_does_not() 
 #[test]
 fn test_should_suggest_note_shrink_reflects_update_suggestion_priority() {
     assert!(
-        should_suggest_note_shrink(false, false),
+        should_suggest_note_shrink(false, &CLOSE_WITH_SWITCH_ON),
         "kein Update-Vorschlag lief -> der Kürzungs-Vorschlag darf laufen"
     );
     assert!(
-        !should_suggest_note_shrink(true, false),
+        !should_suggest_note_shrink(true, &CLOSE_WITH_SWITCH_ON),
         "der Update-Vorschlag hat bereits einen Dialog gezeigt -> der Kürzungs-Vorschlag \
          muss für DIESES Verbindungsende ausfallen (nie zwei konkurrierende Notiz-Dialoge)"
     );
+}
+
+/// The local pseudo-server has no `servers` row: its notes come with the
+/// options, and the request still goes out with the current text.
+#[tokio::test]
+async fn test_disconnect_request_for_the_local_server_contains_its_notes() {
+    let provider = MockAiProvider::new(vec![AiEvent::Done]);
+    let contexts = provider.received_contexts_handle();
+    let mut session = session_with_ai_provider(provider, MockSshTransport::default());
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID);
+    let options = DisconnectNoteSuggestion {
+        local_notes: Some(LocalNotes {
+            server_name: "Localhost".to_string(),
+            notes: "LOCAL-NOTE-LINE".to_string(),
+        }),
+        ..CLOSE_WITH_SWITCH_ON
+    };
+    suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &TestEmitter::default(),
+        &InMemoryProfileStore::default(),
+        &ConfirmationRegistry::new(),
+        &options,
+    )
+    .await;
+    let contexts = contexts.lock().unwrap();
+    assert_eq!(contexts.len(), 1, "the request is sent");
+    assert!(contexts[0].system_context.contains("LOCAL-NOTE-LINE"));
 }

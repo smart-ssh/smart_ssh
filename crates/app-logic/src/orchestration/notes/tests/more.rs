@@ -13,7 +13,7 @@ async fn test_issue_107_disconnect_suggestion_timeout_leaves_no_entry_and_reject
         &emitter,
         &profile_store,
         &confirmations,
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let advancer = async {
         let action_id = await_registered_suggestion(&emitter, &confirmations).await;
@@ -113,7 +113,7 @@ async fn test_issue_107_disconnect_suggestion_never_sets_the_pending_action_indi
         &emitter,
         &profile_store,
         &confirmations,
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         let action_id = await_registered_suggestion(&emitter, &confirmations).await;
@@ -300,7 +300,7 @@ async fn test_issue_564_disconnect_suggestion_not_sent_when_sealing_fails() {
             &emitter,
             &profile_store_with_server(&session),
             &ConfirmationRegistry::new(),
-            CLOSE_WITH_SWITCH_ON,
+            &CLOSE_WITH_SWITCH_ON,
         ),
     )
     .await
@@ -331,7 +331,7 @@ async fn test_issue_564_disconnect_request_plain_session_and_secret_absent() {
         &TestEmitter::default(),
         &profile_store_with_server(&session),
         &ConfirmationRegistry::new(),
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
     let sent = contexts.lock().unwrap().clone();
@@ -482,7 +482,7 @@ async fn test_note_update_suggestion_reports_pending_then_ended_once() {
         &emitter,
         &profile_store,
         &confirmations,
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         loop {
@@ -575,7 +575,7 @@ async fn test_issue_2044_note_update_approved_after_two_days_is_applied() {
         &emitter,
         &profile_store,
         &confirmations,
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         let action_id = await_registered_suggestion(&emitter, &confirmations).await;
@@ -614,7 +614,7 @@ async fn test_issue_2044_note_update_left_for_three_days_expires() {
         &emitter,
         &profile_store,
         &confirmations,
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let advancer = async {
         let action_id = await_registered_suggestion(&emitter, &confirmations).await;

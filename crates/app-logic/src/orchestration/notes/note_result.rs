@@ -56,32 +56,37 @@ pub(super) fn note_update_result_text(
 /// system prompt of the last user message, so the stored note text is
 /// reloaded here and the prompt reassembled with it.
 async fn refresh_session_note_context(session: &Session, profile_store: &dyn ProfileStore) {
-    if !reload_session_note_context(session, profile_store).await {
-        tracing::warn!("note refresh failed, prompt keeps the old note");
-    }
+    // A failure is logged inside; the prompt then keeps the old note.
+    reload_session_note_context(session, profile_store, None).await;
 }
 
 /// Reloads the stored note sections into the session prompt. `false` if they
-/// could not be loaded; the prompt then keeps the old note.
+/// could not be loaded (logged once here); the prompt then keeps the old note.
+/// `local_sections` are the sections of the local pseudo-server, which has no
+/// `servers` row to look up; with `None` the store is asked.
 pub(super) async fn reload_session_note_context(
     session: &Session,
     profile_store: &dyn ProfileStore,
+    local_sections: Option<Vec<(String, String)>>,
 ) -> bool {
-    let server = match profile_store.get_server(&session.server_id).await {
-        Ok(server) => server,
-        Err(err) => {
-            tracing::warn!(error = %err, "note refresh: get_server failed");
-            return false;
-        }
-    };
-    let sections =
-        match ssh_manager_core::profiles::effective_notes_sections(&server, profile_store).await {
-            Ok(sections) => sections,
+    let sections = if let Some(sections) = local_sections {
+        sections
+    } else {
+        let server = match profile_store.get_server(&session.server_id).await {
+            Ok(server) => server,
             Err(err) => {
-                tracing::warn!(error = %err, "note sections could not be loaded");
+                tracing::warn!(error = %err, "note reload failed (get_server), prompt keeps the old note");
                 return false;
             }
         };
+        match ssh_manager_core::profiles::effective_notes_sections(&server, profile_store).await {
+            Ok(sections) => sections,
+            Err(err) => {
+                tracing::warn!(error = %err, "note reload failed (sections), prompt keeps the old note");
+                return false;
+            }
+        }
+    };
     let assembled = {
         let mut parts = session.ai.system_context_parts.lock().await;
         parts.note_sections = sections;

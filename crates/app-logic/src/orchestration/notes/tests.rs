@@ -48,7 +48,7 @@ async fn test_disconnect_suggestion_skipped_without_executed_command() {
         &emitter,
         &profile_store,
         &confirmations,
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
 
@@ -86,7 +86,7 @@ async fn test_disconnect_suggestion_calls_ai_with_restricted_actions_when_comman
         &emitter,
         &profile_store,
         &confirmations,
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
 
@@ -158,7 +158,14 @@ async fn test_disconnect_suggestion_skipped_when_compaction_shortens_the_note() 
     session.set_system_context_parts_for_tests(AsyncMutex::new(parts));
 
     let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
+    // The stored note is the large one: the reload keeps it, so only the
+    // compaction shortens it.
+    let profile_store = InMemoryProfileStore::new().with_server(
+        ServerBuilder::new()
+            .id(session.server_id)
+            .notes(&"n".repeat(50_000))
+            .build(),
+    );
     let confirmations = ConfirmationRegistry::new();
 
     let suggested = suggest_note_update_on_disconnect(
@@ -167,7 +174,7 @@ async fn test_disconnect_suggestion_skipped_when_compaction_shortens_the_note() 
         &emitter,
         &profile_store,
         &confirmations,
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
 
@@ -195,7 +202,7 @@ async fn test_disconnect_suggestion_no_event_when_ai_proposes_nothing() {
         .history
         .push(command_result_message());
     let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
+    let profile_store = profile_store_with_server(&session);
     let confirmations = ConfirmationRegistry::new();
 
     let suggested = suggest_note_update_on_disconnect(
@@ -204,7 +211,7 @@ async fn test_disconnect_suggestion_no_event_when_ai_proposes_nothing() {
         &emitter,
         &profile_store,
         &confirmations,
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
 
@@ -238,7 +245,7 @@ async fn test_disconnect_suggestion_ignores_group_target_proposal() {
         .history
         .push(command_result_message());
     let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
+    let profile_store = profile_store_with_server(&session);
     let confirmations = ConfirmationRegistry::new();
 
     let suggested = suggest_note_update_on_disconnect(
@@ -247,7 +254,7 @@ async fn test_disconnect_suggestion_ignores_group_target_proposal() {
         &emitter,
         &profile_store,
         &confirmations,
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
 
@@ -294,7 +301,7 @@ async fn test_disconnect_suggestion_emits_event_and_accept_persists_revision() {
         &emitter,
         &profile_store,
         &confirmations,
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         loop {
@@ -396,7 +403,7 @@ async fn test_disconnect_suggestion_note_update_suggested_includes_target_name()
         &emitter,
         &profile_store,
         &confirmations,
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         loop {
@@ -2052,7 +2059,7 @@ async fn test_t9_spec_0096_note_proposal_on_disconnect_is_redacted_in_event_and_
         &emitter,
         &profile_store,
         &confirmations,
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         loop {
@@ -2332,7 +2339,7 @@ async fn test_issue_107_dropping_the_disconnect_suggestion_wait_removes_the_regi
         &emitter,
         &profile_store,
         &confirmations,
-        CLOSE_WITH_SWITCH_ON,
+        &CLOSE_WITH_SWITCH_ON,
     );
     // `select!` lässt den Ablauf fallen, sobald er wartet — genau der Weg,
     // den ein hand-geschriebenes Abräumen im Timeout-Zweig nicht nimmt.

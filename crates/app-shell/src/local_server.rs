@@ -36,7 +36,7 @@ pub(crate) const fn offered() -> bool {
 
 use crate::settings_store;
 
-const LOCAL_SERVER_NAME: &str = "Localhost";
+pub(crate) const LOCAL_SERVER_NAME: &str = "Localhost";
 const NOTES_KEY: &str = "localServerNotes";
 const TAGS_KEY: &str = app_logic::security_settings::LOCAL_SERVER_TAGS_KEY;
 

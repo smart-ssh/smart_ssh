@@ -7,7 +7,7 @@ use crate::session::Session;
 
 /// Issue #2120: what `disconnect()` knows about the closed session before the
 /// request decision.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct DisconnectNoteSuggestion {
     /// Read before the session was unregistered (closing removes it from the
     /// MCP registry).
@@ -15,11 +15,30 @@ pub struct DisconnectNoteSuggestion {
     /// The user's switch "Suggest note changes when a tab is closed", read at
     /// the close.
     pub enabled: bool,
+    /// Name and notes of the local pseudo-server, `Some` only for its tabs: it
+    /// has no `servers` row to reload the notes from.
+    pub local_notes: Option<LocalNotes>,
+}
+
+/// Issue #2120: the notes of the local pseudo-server as the app holds them.
+#[derive(Debug, Clone)]
+pub struct LocalNotes {
+    pub server_name: String,
+    pub notes: String,
 }
 
 impl DisconnectNoteSuggestion {
-    fn allows_request(self) -> bool {
+    /// An MCP client can propose note updates itself, so its history never
+    /// goes to the built-in provider; the user's switch turns the request off
+    /// for every other session.
+    fn allows_request(&self) -> bool {
         self.enabled && !self.mcp_session
+    }
+
+    /// The hint to shrink a large note (Spec 0057, §4.2) is not shown for an
+    /// MCP tab either; the switch does not concern it.
+    pub fn allows_shrink_hint(&self) -> bool {
+        !self.mcp_session
     }
 }
 
@@ -30,11 +49,8 @@ impl DisconnectNoteSuggestion {
 pub(super) async fn disconnect_request_allowed(
     session: &Session,
     profile_store: &dyn ProfileStore,
-    options: DisconnectNoteSuggestion,
+    options: &DisconnectNoteSuggestion,
 ) -> bool {
-    // Issue #2120: an MCP client can propose note updates itself, so its
-    // history never goes to the built-in provider; the user's switch turns
-    // the request off for every other session.
     if !options.allows_request() {
         return false;
     }
@@ -52,11 +68,10 @@ pub(super) async fn disconnect_request_allowed(
     }
     // Issue #2120: the request must show the stored note, not the text
     // loaded with the last user message; without it no request is sent.
-    if !super::note_result::reload_session_note_context(session, profile_store).await {
-        tracing::info!(
-            "skipping note-update suggestion on disconnect: the stored note could not be loaded"
-        );
-        return false;
-    }
-    true
+    let local_sections = options
+        .local_notes
+        .as_ref()
+        .map(|l| crate::connect::session_builder::local_note_sections(&l.server_name, &l.notes));
+    // A failed reload is logged there, once.
+    super::note_result::reload_session_note_context(session, profile_store, local_sections).await
 }
