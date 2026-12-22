@@ -338,3 +338,79 @@ async fn a_deny_regex_still_denies_where_the_allow_form_would_not_match() {
         Decision::Deny { .. }
     ));
 }
+
+/// A segment that `..` removes is never seen by the narrowed regex, so the
+/// raw segments are checked on their own.
+#[test]
+fn allow_glob_path_never_hides_expansion_in_a_removed_segment() {
+    let p = glob("cat /var/log/*/x");
+    assert!(allow(&p, "cat /var/log/a/x"));
+    for cmd in [
+        "cat /var/log/a/*/../x",
+        "cat /var/log/a/;id/../x",
+        "cat /var/log/a/a?b/../x",
+        "cat /var/log/a/~/../x",
+        "cat /var/log/a/!/../x",
+        "cat /var/log/a/(x)/../x",
+        "cat /var/log/a/^/../x",
+    ] {
+        assert!(!allow(&p, cmd), "{cmd}");
+    }
+    // Plain removed segments and `.` stay fine.
+    assert!(allow(&p, "cat /var/log/a/b/../x"));
+    assert!(allow(&p, "cat /var/log/./a/x"));
+    // Deny keeps the permissive matching.
+    assert!(p.matches_for_user_rule("cat /var/log/a/*/../x", &RuleAction::Deny));
+}
+
+#[test]
+fn allow_glob_wildcard_excludes_caret_and_word_initial_equals_and_percent() {
+    let p = glob("cmd * x");
+    assert!(!allow(&p, "cmd ^a x"));
+    assert!(!allow(&p, "cmd =ls x"));
+    assert!(!allow(&p, "cmd %1 x"));
+    assert!(allow(&p, "cmd a=b x"));
+    assert!(allow(&p, "cmd 50% x"));
+    assert!(allow(&p, "cmd --opt=v x"));
+    assert!(!allow(&glob("cmd ? x"), "cmd = x"));
+    assert!(allow(&glob("cmd ?= x"), "cmd a= x"));
+    assert!(!allow(&glob("cmd [a-z=]b x"), "cmd =b x"));
+    assert!(!allow(&glob("cmd * x"), "cmd a^b x"));
+    assert!(!allow(&glob("{*,b} x"), "=ls x"));
+    // A literal in the pattern is the rule author's own words.
+    assert!(allow(&glob("cmd =ls x"), "cmd =ls x"));
+}
+
+/// Generated: whatever `validate()` accepts also has an allow form that
+/// compiles, for every short glob and regex over a metacharacter alphabet.
+#[test]
+fn validate_ok_implies_allow_form_compiles_generated() {
+    fn strings(alphabet: &[&str], max: usize) -> Vec<String> {
+        let mut all = vec![String::new()];
+        let mut layer = vec![String::new()];
+        for _ in 0..max {
+            layer = layer
+                .iter()
+                .flat_map(|s| alphabet.iter().map(move |a| format!("{s}{a}")))
+                .collect();
+            all.extend(layer.iter().cloned());
+        }
+        all
+    }
+    let glob_alphabet = [
+        "a", " ", "*", "?", "[", "]", "!", "{", "}", ",", "\\", "/", ".", "^", "-",
+    ];
+    for g in strings(&glob_alphabet, 4) {
+        if glob(&g).validate().is_ok() {
+            assert!(super::pattern::allow_glob_regex(&g).is_some(), "{g:?}");
+        }
+    }
+    let regex_alphabet = [
+        "a", "(", ")", "|", "*", "+", "?", "[", "]", "^", "$", "\\", ".", "#", " ", "{", "}",
+    ];
+    for r in strings(&regex_alphabet, 4) {
+        if regex(&r).validate().is_ok() {
+            assert!(super::pattern::anchored_allow_regex(&r).is_some(), "{r:?}");
+        }
+    }
+}

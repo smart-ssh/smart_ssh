@@ -165,8 +165,9 @@ impl Pattern {
     /// Verzeichnisses landen. Nicht-pfadförmige Muster (z. B. ein Glob über
     /// ein URL-artiges Argument) behalten exakt das bisherige Verhalten
     /// (`Glob::new`, `*` überquert `/`) — sonst bräche der Normalfall (s.
-    /// Spec 0060, „Die Design-Entscheidung"). Für `Exact`/`Regex` identisch
-    /// zu [`Pattern::matches`] (die Spec betrifft nur Glob-Muster).
+    /// Spec 0060, „Die Design-Entscheidung"). Für `Exact` identisch zu
+    /// [`Pattern::matches`]; `Regex` ebenso, außer dass eine Allow-Regel ganz
+    /// passen muss (s. unten, Issue #1726). Die Spec 0060 betrifft nur Glob-Muster.
     ///
     /// **spec-reviewer-Fund (ERHÖHT + adversarial, Review dieses Schritts)**:
     /// die rein lexikalische Segment-Auflösung in
@@ -340,6 +341,36 @@ pub(super) fn path_shaped_tokens_contain_shell_metacharacters(cmd: &str) -> bool
     const SHELL_METACHARACTERS: [char; 9] = ['\\', '\'', '"', '{', '}', '[', ']', '$', '`'];
     cmd.split_whitespace()
         .any(|token| token.contains('/') && token.contains(SHELL_METACHARACTERS.as_slice()))
+}
+
+/// Whether the lexical `..` resolution of a path-shaped token of `cmd` drops
+/// a segment that is not plain (see [`is_plain_allow_char`]). The narrowed
+/// allow regex only sees the normalised command, so a segment such as `*` or
+/// `;x` in `/ok/*/../f` would vanish before it is checked, while the remote
+/// shell expands it first. For allow rules such a command never matches.
+pub(super) fn path_shaped_tokens_drop_non_plain_segment(cmd: &str) -> bool {
+    cmd.split_whitespace()
+        .filter(|token| token.contains('/'))
+        .any(|token| {
+            let mut stack: Vec<&str> = Vec::new();
+            for segment in token.split('/') {
+                match segment {
+                    "" | "." => {}
+                    ".." => {
+                        if matches!(stack.last(), Some(&last) if last != "..") {
+                            let dropped = stack.pop().unwrap_or_default();
+                            if !dropped.chars().all(is_plain_allow_char) {
+                                return true;
+                            }
+                        } else if !token.starts_with('/') {
+                            stack.push("..");
+                        }
+                    }
+                    other => stack.push(other),
+                }
+            }
+            false
+        })
 }
 
 /// The one lexical path normalisation of the filter and execution path
@@ -659,9 +690,52 @@ pub(super) fn anchored_allow_regex(pattern: &str) -> Option<regex::bytes::Regex>
 /// Characters a wildcard of an allow glob may cover when it is not the final
 /// `*`: no whitespace (one argument) and no character the remote shell
 /// expands or interprets (quotes, `$`, backtick, braces, globs, separators,
-/// redirections, `~`, `#`, backslash), because such a word stands for several
-/// or different words after expansion.
-const ALLOW_WILDCARD_CHARS: &str = r"[^\s$`'\x22\\;&|<>(){}\[\]*?!~#]";
+/// redirections, `~`, `#`, backslash, and `^`, a glob operator or redirection
+/// in other login shells), because such a word stands for several or
+/// different words after expansion.
+const ALLOW_WILDCARD_CHARS: &str = r"[^\s$`'\x22\\;&|<>(){}\[\]*?!~#^]";
+
+/// As [`ALLOW_WILDCARD_CHARS`], for the first character of a word, which also
+/// excludes `=` and `%`: at the start of a word they expand (`=cmd` in zsh,
+/// a process expansion in fish), further in they are plain.
+const ALLOW_WORD_START_CHARS: &str = r"[^\s$`'\x22\\;&|<>(){}\[\]*?!~#^=%]";
+
+/// The same set as [`ALLOW_WILDCARD_CHARS`], as a predicate (for the path
+/// segments of a command, which are not matched by the regex).
+fn is_plain_allow_char(c: char) -> bool {
+    !c.is_whitespace()
+        && !matches!(
+            c,
+            '$' | '`'
+                | '\''
+                | '"'
+                | '\\'
+                | ';'
+                | '&'
+                | '|'
+                | '<'
+                | '>'
+                | '('
+                | ')'
+                | '{'
+                | '}'
+                | '['
+                | ']'
+                | '*'
+                | '?'
+                | '!'
+                | '~'
+                | '#'
+                | '^'
+        )
+}
+
+/// Whether the regex built so far leaves the next character at the start of
+/// a word: after `^`, a space, or an alternation boundary (conservative: the
+/// alternative may begin a word).
+fn at_word_start(out: &str) -> bool {
+    ["^", " ", "|", "(?:"].iter().any(|p| out.ends_with(p))
+}
 
 /// Whether a glob as written ends in an unescaped `*`.
 fn glob_ends_in_star(glob: &str) -> bool {
@@ -711,19 +785,34 @@ pub(super) fn allow_glob_regex(written: &str) -> Option<regex::bytes::Regex> {
                     end += if bytes[end] == b'\\' { 2 } else { 1 };
                 }
                 let end = (end + 1).min(rest.len());
-                out.push_str(&format!("[{}&&{ALLOW_WILDCARD_CHARS}]", &rest[..end]));
+                let allowed = if at_word_start(&out) {
+                    ALLOW_WORD_START_CHARS
+                } else {
+                    ALLOW_WILDCARD_CHARS
+                };
+                out.push_str(&format!("[{}&&{allowed}]", &rest[..end]));
                 rest = &rest[end..];
             }
             '.' if rest.starts_with(".*") => {
                 let is_final = rest == ".*$" && final_star_covers_rest;
-                out.push_str(if is_final { ".*" } else { ALLOW_WILDCARD_CHARS });
-                if !is_final {
+                if is_final {
+                    out.push_str(".*");
+                } else if at_word_start(&out) {
+                    out.push_str(&format!(
+                        "(?:{ALLOW_WORD_START_CHARS}{ALLOW_WILDCARD_CHARS}*)?"
+                    ));
+                } else {
+                    out.push_str(ALLOW_WILDCARD_CHARS);
                     out.push('*');
                 }
                 rest = &rest[2..];
             }
             '.' => {
-                out.push_str(ALLOW_WILDCARD_CHARS);
+                out.push_str(if at_word_start(&out) {
+                    ALLOW_WORD_START_CHARS
+                } else {
+                    ALLOW_WILDCARD_CHARS
+                });
                 rest = &rest[1..];
             }
             _ => {
@@ -771,7 +860,8 @@ impl CompiledPattern {
 
 /// A user rule's pattern compiled once, with exactly the semantics of
 /// [`Pattern::matches_for_user_rule`]: the plain matcher, and for a
-/// path-shaped glob also the strict one (Spec 0060).
+/// path-shaped glob also the strict one (Spec 0060); for an allow rule also
+/// the narrowing of `allow_only`.
 struct CompiledUserPattern {
     plain: CompiledPattern,
     /// Only for a path-shaped glob: the strict matcher, `None` if it does
@@ -779,8 +869,9 @@ struct CompiledUserPattern {
     strict: Option<Option<globset::GlobMatcher>>,
     /// Extra condition for allow rules only (issue #1726): the anchored
     /// regex, or the glob narrowed so a non-final `*`/`?` stays within one
-    /// plain argument. `None` for an exact pattern; `Some(None)` if it does
-    /// not compile (then an allow rule never matches).
+    /// plain argument. Deny and confirm rules never consult it. `None` for an
+    /// exact pattern; `Some(None)` if it does not compile (then an allow
+    /// rule never matches).
     allow_only: Option<Option<regex::bytes::Regex>>,
 }
 
@@ -826,11 +917,14 @@ impl CompiledUserPattern {
         };
         match action {
             RuleAction::Allow => {
-                let narrowed = self.allow_only.as_ref().is_none_or(|re| {
-                    re.as_ref().is_some_and(|re| {
-                        re.is_match(normalized.as_deref().unwrap_or(cmd).as_bytes())
-                    })
-                });
+                // A segment that `..` removes is not seen by the regex.
+                let narrowed = !(self.strict.is_some()
+                    && path_shaped_tokens_drop_non_plain_segment(cmd))
+                    && self.allow_only.as_ref().is_none_or(|re| {
+                        re.as_ref().is_some_and(|re| {
+                            re.is_match(normalized.as_deref().unwrap_or(cmd).as_bytes())
+                        })
+                    });
                 narrowed
                     && if self.strict.is_some() {
                         strict_match()

@@ -33,8 +33,10 @@ und einer Priorität.
     Musters ist, für genau **ein** Argument, und `?` sowie jede Zeichenklasse für ein Zeichen, nie für
     Leerraum und nie für Zeichen, die die Shell auslegt (Anführungszeichen,
     `$`, Backtick, `\`, Klammern, Klammer-/Glob-Zeichen, `;`, `&`, `|`, `<`,
-    `>`, `~`, `#`, `!`): Ein solches Wort würde nach der Expansion für mehrere
-    oder andere Wörter stehen und führt zur Bestätigung. `systemctl * nginx` trifft `systemctl restart nginx`, aber nicht
+    `>`, `~`, `#`, `!`, `^`, und am Wortanfang `=` und `%`): Ein solches Wort
+    würde nach der Expansion für mehrere oder andere Wörter stehen und führt
+    zur Bestätigung. Das gilt auch für ein Pfadsegment, das ein `..` wieder
+    entfernt (`/var/log/*/../x`). `systemctl * nginx` trifft `systemctl restart nginx`, aber nicht
     `systemctl restart foo nginx`; `find . -name * -print` trifft nicht
     `find . -name x -delete -print`. Ein `*` am Ende des Musters deckt alle
     restlichen Argumente (`git log *` trifft `git log --oneline -5`). Für
