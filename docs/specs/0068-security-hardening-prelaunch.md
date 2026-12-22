@@ -72,14 +72,17 @@ Regeln dafür:
   und für Sitzungs-Geheimnisse. Zeichen innerhalb oder unmittelbar neben einer
   maskierten Spanne entfallen; außerhalb bleiben sie erhalten. Text ohne
   Geheimnis bleibt unverändert (z. B. arabischer Text mit Bidi-Marken).
-  Ein Sitzungs-Geheimnis, das nach Abzug seiner Formatzeichen kürzer als vier
-  Zeichen oder überwiegend unsichtbar ist oder mit einem solchen Zeichen
+  Ein Sitzungs-Geheimnis, das nach Abzug seiner Formatzeichen weniger als vier
+  Bytes (UTF-8) übrig behält oder überwiegend unsichtbar ist oder mit einem solchen Zeichen
   beginnt oder endet, wird wie bisher nur byte-genau gefunden, damit es nicht
   überall maskiert, wo seine wenigen sichtbaren Zeichen stehen.
 - **Nie weniger maskiert als ohne Escape-Behandlung.** Enthält die Ausgabe
-  eine Escape-Einleitung, gilt die Vereinigung zweier Sichten: die Muster auf
-  dem Rohtext (wie ohne Escape-Behandlung) und auf dem bereinigten Text. Was
-  eine Sicht trifft, ist im Ergebnis maskiert; trifft ein Rohtext-Treffer nur
+  eine Escape-Einleitung oder ein Formatzeichen, gilt die Vereinigung der
+  Sichten: die Muster auf dem Rohtext (wie ohne Escape-Behandlung), auf dem
+  Text ohne Escape-Folgen und Formatzeichen und, wenn beides vorkommt, auf den
+  beiden Texten, aus denen nur eine der beiden Arten entfernt ist (so zählt
+  auch eine Grenze aus Formatzeichen und Escape-Folge, und ein Wert läuft über
+  eine Escape-Folge hinweg weiter). Was eine Sicht trifft, ist im Ergebnis maskiert; trifft ein Rohtext-Treffer nur
   einen Teil einer entfernten Folge, wird der ganze berührte Abschnitt des
   bereinigten Textes maskiert. So bleibt auch ein Geheimnis direkt hinter einer
   unvollständigen Folge (`ESC␠`, `ESC(`, `ESC[31;`) nicht im Klartext.

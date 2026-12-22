@@ -356,10 +356,10 @@ mod format_char_tests {
         }
     }
 
-    /// A secret that is one or two visible characters once its format
-    /// characters are gone keeps the byte-exact match it had: it does not
-    /// mask those characters elsewhere, which would remove the anchors the
-    /// pattern rules need.
+    /// A secret with fewer than four visible bytes, a mostly invisible one, or
+    /// one that starts or ends with a format character keeps the byte-exact
+    /// match it had: it does not mask its few visible characters elsewhere,
+    /// which would remove the anchors the pattern rules need.
     #[test]
     fn test_short_or_mostly_invisible_secret_stays_byte_exact() {
         for secret in [
