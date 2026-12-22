@@ -33,6 +33,9 @@ const SECOND_OPINION_PROMPT: &str =
 pub struct SecondOpinionInput {
     text: String,
     truncated: bool,
+    /// Byte offset of the `\n` that joins stdout and stderr in `text`; `None`
+    /// for a single text. Redaction treats it as a hard boundary (Issue #2341).
+    stream_boundary: Option<usize>,
 }
 
 impl From<&str> for SecondOpinionInput {
@@ -52,14 +55,23 @@ impl SecondOpinionInput {
     pub fn from_content(content: &str) -> Self {
         let (text, truncated) =
             truncate_for_second_opinion(content, DEFAULT_SECOND_OPINION_MAX_LEN);
-        Self { text, truncated }
+        Self {
+            text,
+            truncated,
+            stream_boundary: None,
+        }
     }
 
     /// Command output: stdout and stderr each get their own share of the cap.
     pub fn from_command_streams(stdout: &str, stderr: &str) -> Self {
-        let (text, truncated) =
+        let (out, err, truncated) =
             truncate_streams_for_second_opinion(stdout, stderr, DEFAULT_SECOND_OPINION_MAX_LEN);
-        Self { text, truncated }
+        let stream_boundary = Some(out.len());
+        Self {
+            text: format!("{out}\n{err}"),
+            truncated,
+            stream_boundary,
+        }
     }
 
     /// The text exactly as it will be sent.
@@ -370,20 +382,31 @@ fn parse_escalating_verdict<V: Ord + Copy>(
     Some((verdict, reason))
 }
 
-/// Issue #104 / Spec 0074, §4.4: liest das Urteil aus dem strukturierten
-/// Feld `VERDICT: <wert>` (auch als kompaktes JSON `{"verdict":"<wert>"}`).
-/// Nur der Wert im Feld zählt; Begründung und zitierter Inhalt nicht.
-///
-/// `None` (→ Rückfall auf [`parse_escalating_verdict`]), wenn kein Feld
-/// vorkommt, ein Feld einen unbekannten Wert trägt (auch Homoglyphen:
-/// NFKC faltet keine fremden Schriften auf lateinische Buchstaben) oder
-/// mehrere Felder verschiedene Werte nennen.
-fn parse_structured_verdict<V: Eq + Copy>(
+/// The `VERDICT` fields of an answer (Issue #104 / Spec 0074, §4.4): the
+/// value of every field written as `VERDICT: <value>` or as JSON
+/// `"verdict":"<value>"`. Only the value in the field counts, not reasoning
+/// or quoted content.
+struct VerdictFields<'a, V> {
+    /// Every field value `classify` knows, in order of appearance.
+    values: Vec<V>,
+    /// `false` if some field is malformed or carries an unknown value
+    /// (homoglyphs included: NFKC does not fold foreign scripts onto Latin
+    /// letters). The structured reading is then not trusted on its own.
+    complete: bool,
+    /// The lines that are not field lines.
+    reason_lines: Vec<&'a str>,
+}
+
+/// Collects every `VERDICT` field of `text` and whether all of them were readable.
+fn scan_verdict_fields<V: Copy>(
     text: &str,
     classify: impl Fn(&str) -> Option<V>,
-) -> Option<(V, String)> {
-    let mut found: Option<V> = None;
-    let mut reason_lines: Vec<&str> = Vec::new();
+) -> VerdictFields<'_, V> {
+    let mut out = VerdictFields {
+        values: Vec::new(),
+        complete: true,
+        reason_lines: Vec::new(),
+    };
     for line in text.lines() {
         let normalized: String = line.nfkc().flat_map(char::to_lowercase).collect();
         let mut starts: Vec<usize> = Vec::new();
@@ -394,46 +417,73 @@ fn parse_structured_verdict<V: Eq + Copy>(
         }
         starts.extend(normalized.match_indices("\"verdict\"").map(|(i, _)| i));
         if starts.is_empty() {
-            reason_lines.push(line);
+            out.reason_lines.push(line);
             continue;
         }
         for start in starts {
-            let after = normalized[start..]
+            let value = normalized[start..]
                 .trim_start_matches('"')
-                .strip_prefix("verdict")?;
-            let after = after.trim_start_matches(['"', '*', '`']);
-            let after = after.trim_start().strip_prefix([':', '='])?;
-            let value: String = after
-                .trim_start_matches(|c: char| {
-                    c.is_whitespace() || c == '"' || c == '\'' || c == '*' || c == '`'
-                })
-                .chars()
-                .take_while(|c| c.is_alphanumeric())
-                .collect();
-            let verdict = classify(&value)?;
-            if found.is_some_and(|f| f != verdict) {
-                return None;
+                .strip_prefix("verdict")
+                .map(|after| after.trim_start_matches(['"', '*', '`']))
+                .and_then(|after| after.trim_start().strip_prefix([':', '=']))
+                .map(|after| {
+                    after
+                        .trim_start_matches(|c: char| {
+                            c.is_whitespace() || c == '"' || c == '\'' || c == '*' || c == '`'
+                        })
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric())
+                        .collect::<String>()
+                });
+            match value.as_deref().and_then(&classify) {
+                Some(verdict) => out.values.push(verdict),
+                None => out.complete = false,
             }
-            found = Some(verdict);
         }
     }
-    let verdict = found?;
-    let reason = reason_lines.join("\n").trim().to_string();
-    let reason = if reason.is_empty() {
-        text.trim().to_string()
-    } else {
-        reason
-    };
-    Some((verdict, reason))
+    out
 }
 
-/// Strukturiertes Feld zuerst, sonst Rückfall auf die Regel „höchste
-/// Stufe gewinnt" ([`parse_escalating_verdict`]).
+/// Structured field first, otherwise the rule "highest level wins"
+/// ([`parse_escalating_verdict`]).
+///
+/// One field, or several that agree: that value decides (Spec 0074, §4.4).
+/// Readable fields that disagree: the highest field value and the word-based
+/// result both count, the higher wins (Spec 0074, A6). If some field is
+/// unreadable, a readable field may still raise the word-based result, but
+/// never lowers it; without a word-based result there is no verdict. No
+/// readable field at all stays on the word-based rule alone.
 fn parse_verdict<V: Ord + Copy>(
     text: &str,
     classify: impl Fn(&str) -> Option<V> + Copy,
 ) -> Option<(V, String)> {
-    parse_structured_verdict(text, classify).or_else(|| parse_escalating_verdict(text, classify))
+    let fields = scan_verdict_fields(text, classify);
+    let highest_field = fields.values.iter().copied().max();
+    let lowest_field = fields.values.iter().copied().min();
+    let word = parse_escalating_verdict(text, classify);
+
+    if fields.complete && highest_field.is_some() && highest_field == lowest_field {
+        return highest_field.map(|v| (v, field_reason(text, &fields.reason_lines)));
+    }
+
+    match (word, highest_field) {
+        (Some((w, _)), Some(f)) if f > w => Some((f, field_reason(text, &fields.reason_lines))),
+        (Some(word), _) => Some(word),
+        // Readable fields that merely disagree: the highest one. An unreadable
+        // field next to a readable one keeps "no verdict" (fail closed).
+        (None, Some(f)) if fields.complete => Some((f, field_reason(text, &fields.reason_lines))),
+        (None, _) => None,
+    }
+}
+
+/// The reason of a field-based verdict: the non-field lines, else the whole text.
+fn field_reason(text: &str, reason_lines: &[&str]) -> String {
+    let reason = reason_lines.join("\n").trim().to_string();
+    if reason.is_empty() {
+        text.trim().to_string()
+    } else {
+        reason
+    }
 }
 
 /// Liest `none`/`yellow`/`red` aus der Antwort der Zweitmeinung. Kommen
@@ -470,6 +520,10 @@ const INJECTION_CHECK_PROMPT: &str =
 /// abschwächen, den Nutzer informieren, die nächste Aktion bestätigen
 /// lassen).
 ///
+/// A command-stream input whose sealed text differs from the input is
+/// answered with `Verdict(true, ..)` without asking the provider (fail
+/// closed, Issue #2341).
+///
 /// Stores the `RequestUsage` in `usage` (see [`fetch_second_opinion_with_usage`]).
 pub async fn fetch_injection_check_with_usage(
     provider: &dyn AiProvider,
@@ -478,19 +532,48 @@ pub async fn fetch_injection_check_with_usage(
     usage: &mut Option<AiUsage>,
 ) -> SideCallOutcome<bool> {
     let input = input.into();
-    // Issue #833: the content is already redacted by the caller; sealing it
-    // again is idempotent and makes the request go through the same entry
-    // point as every other one.
-    let Ok(context) = RedactedContext::seal(
-        build_second_opinion_context(INJECTION_CHECK_PROMPT, input),
-        ssh_manager_core::ai::RequestMeta::new(
-            ssh_manager_core::ai::AiRequestPurpose::InjectionCheck,
-            None,
-        ),
-        redactor,
-        &NoExtensionSealer,
-    )
-    .await;
+    let boundary = input.stream_boundary;
+    let original = input.text.clone();
+    let context_unsealed = build_second_opinion_context(INJECTION_CHECK_PROMPT, input);
+    let meta = ssh_manager_core::ai::RequestMeta::new(
+        ssh_manager_core::ai::AiRequestPurpose::InjectionCheck,
+        None,
+    );
+    // Issue #833: the content is already redacted by the caller, and the
+    // request goes through `seal` like every other one. Command streams are
+    // sealed with the stdout/stderr join as a boundary, so no pattern spans it
+    // (Issue #2341); a second pass over already redacted text must not change
+    // it, which the stream branch below checks.
+    let context = match boundary {
+        Some(at) => {
+            let Ok(sealed) = RedactedContext::seal_with_text_boundary(
+                context_unsealed,
+                meta,
+                redactor,
+                &NoExtensionSealer,
+                at,
+            )
+            .await;
+            // Fail closed: the stream text was redacted before, so a second
+            // pass must not change it. If it did, the check ran on text that
+            // differs from what the AI sees: count that as suspicion and do
+            // not ask the provider for a verdict that could say "clean".
+            if sealed_text(&sealed) != Some(original.as_str()) {
+                return SideCallOutcome::Verdict(
+                    true,
+                    "The text for the injection check changed when it was redacted again, \
+                     so it could not be verified."
+                        .to_string(),
+                );
+            }
+            sealed
+        }
+        None => {
+            let Ok(sealed) =
+                RedactedContext::seal(context_unsealed, meta, redactor, &NoExtensionSealer).await;
+            sealed
+        }
+    };
 
     let (text, end) = collect_side_call_text(provider, context, |u| {
         *usage = Some(u);
@@ -505,6 +588,14 @@ pub async fn fetch_injection_check_with_usage(
     }
 
     outcome_from_parsed(parse_injection_check(&text))
+}
+
+/// The single text message of a sealed second-opinion request.
+fn sealed_text(context: &RedactedContext) -> Option<&str> {
+    match context.history().first().map(|m| &m.content) {
+        Some(MessageContent::Text(text)) => Some(text),
+        _ => None,
+    }
 }
 
 /// Wie [`parse_second_opinion`], aber für `ja`/`nein` statt `none`/
