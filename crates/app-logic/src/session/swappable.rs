@@ -94,6 +94,8 @@ impl Literal {
     /// secret with at least one format character in between, none in front of
     /// the first or behind the last byte.
     fn skipping_len(&self, text: &[u8]) -> Option<usize> {
+        #[cfg(test)]
+        SKIPPING_COMPARISONS.with(|n| n.set(n.get() + 1));
         let visible = self.visible.as_deref()?;
         // The text needs at least every visible byte (a literal of repeated
         // bytes would otherwise be compared at each start near the end).
@@ -120,6 +122,12 @@ impl Literal {
         }
         skipped.then_some(at)
     }
+}
+
+/// Calls of the format-skipping comparison on this thread (tests only).
+#[cfg(test)]
+thread_local! {
+    static SKIPPING_COMPARISONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Merges the matches `find` reports at each start position (the longest
@@ -528,8 +536,14 @@ mod format_char_tests {
         // A long text repeating the secret's prefix: the result is the
         // pattern result, and the skipping view never runs.
         let text = "zq-session-secret-4 ".repeat(2000);
+        let before = SKIPPING_COMPARISONS.with(|n| n.get());
         assert_eq!(r.mask_across_format_chars(text.as_bytes()), text.as_bytes());
         assert_eq!(r.mask_literals(text.as_bytes()), text.as_bytes());
+        assert_eq!(SKIPPING_COMPARISONS.with(|n| n.get()), before);
+        // With a format character the comparison does run.
+        let with = format!("{text}\u{200B}");
+        r.mask_literals(with.as_bytes());
+        assert!(SKIPPING_COMPARISONS.with(|n| n.get()) > before);
     }
 
     #[test]
