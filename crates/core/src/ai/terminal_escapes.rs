@@ -6,13 +6,14 @@
 //! the union of the patterns on the raw text and on the text with the
 //! sequences removed ([`redact_escaped`]), and, in both views, of the ranges
 //! of the second redaction pass (issue #1951); the output never carries an
-//! escape sequence. Removed: CSI (`ESC [` … final byte `0x40–0x7E`, also the 8-bit
-//! `0x9B` form), string sequences (OSC `ESC ]`, DCS, SOS, PM, APC up to
+//! escape sequence. Removed: CSI (`ESC [` … final byte `0x40–0x7E`, also the
+//! 8-bit `0x9B` form), string sequences (OSC `ESC ]`, DCS, SOS, PM, APC up to
 //! `BEL` or `ESC \`), other two- and three-byte `ESC` sequences and a lone
 //! `ESC`. SGR (`m`) and erase (`K`) leave no trace; every other sequence
-//! (and a lone `ESC`/`0x9B`) becomes one space. A sequence never swallows a line break: it ends in front of `\n`
-//! or `\r`, so lines stay line-based for the live redactor. An unterminated
-//! sequence is removed up to the end of the text.
+//! (and a lone `ESC`/`0x9B`) becomes one space. A sequence never swallows a
+//! line break: it ends in front of `\n` or `\r`, so lines stay line-based for
+//! the live redactor. An unterminated sequence is removed up to the end of
+//! the text.
 
 /// Decodes `data` as UTF-8 (invalid bytes become U+FFFD, as before) and
 /// removes terminal escape sequences. Text without any escape introducer is
