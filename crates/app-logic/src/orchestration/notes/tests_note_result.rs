@@ -440,3 +440,30 @@ fn test_merge_target_section_moves_nothing_when_labels_repeat() {
         ]
     );
 }
+
+/// Issue #2047 review: on a resend the entry goes in front of the trailing
+/// user text (history and origin flags stay the same length).
+#[tokio::test]
+async fn test_announce_before_trailing_user_text_keeps_the_user_text_last() {
+    let session = test_session(vec![AiEvent::Done], MockSshTransport::default());
+    push_history(
+        &session,
+        ChatMessage {
+            role: Role::User,
+            content: MessageContent::Text("hallo".to_string()),
+        },
+    )
+    .await;
+    let current = vec![("g".to_string(), "NEU".to_string())];
+    assert!(announce_note_changes(&session, &current, true).await);
+    let ctx = session.ai.context.lock().await;
+    assert_eq!(ctx.history.len(), 2);
+    assert!(
+        matches!(&ctx.history[0].content, MessageContent::Text(t) if t.contains("<note_change>") && t.contains("NEU"))
+    );
+    assert!(matches!(&ctx.history[1].content, MessageContent::Text(t) if t == "hallo"));
+    assert_eq!(
+        session.safety.mcp_origin_flags.lock().unwrap().len(),
+        ctx.history.len()
+    );
+}

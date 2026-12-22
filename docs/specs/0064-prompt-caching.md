@@ -109,8 +109,10 @@ System-Text, ist der gesamte gecachte Verlauf dahinter ungültig. Deshalb:
   gilt auch für eine entfernte Notiz. Das Flag „nicht vertrauenswürdiger
   Inhalt aufgenommen" wird wie bisher gesetzt.
 - Nur wo der Verlauf ohnehin umgeschrieben wird, übernimmt der System-Prompt die
-  aktuellen Notizen und ersetzt den Snapshot: bei der Kompaktierung (Spec 0057)
-  und bei einer neuen oder fortgesetzten Sitzung. Dafür ist kein
+  Notizen und ersetzt den Snapshot: bei der Kompaktierung (Spec 0057) die dem
+  Modell bisher gemeldeten Notizen (eine noch nicht gemeldete Änderung kommt
+  mit der nächsten Nachricht), bei einer neuen oder fortgesetzten Sitzung die
+  aktuellen. Dafür ist kein
   Verlaufseintrag nötig. Das Wiederverbinden einer getrennten Sitzung an Ort
   und Stelle behält Verlauf und Kontext und damit auch den Snapshot; geänderte
   Notizen kommen wie sonst mit der nächsten Nachricht als Verlaufseintrag.
@@ -120,8 +122,10 @@ System-Text, ist der gesamte gecachte Verlauf dahinter ungültig. Deshalb:
   Text geschwärzt und gefenct. Sie gilt nur für den bestätigten Abschnitt als
   gemeldet; eine unbemerkt geänderte andere Notiz (etwa die Gruppe) wird mit
   der nächsten Nachricht gemeldet.
-- Eine wiederholte Anfrage („Erneut versuchen") hängt keinen Notiz-Eintrag an,
-  damit sie möglich bleibt; die Änderung kommt mit der nächsten neuen Nachricht.
+- Bei einer wiederholten Anfrage („Erneut versuchen") wird der Notiz-Eintrag
+  vor den letzten Nutzertext eingefügt (nur im Speicher), damit dieser der
+  letzte Eintrag bleibt und die Wiederholung möglich ist. Nachgereihte
+  Nachrichten hinter der Wiederholung hängen den Eintrag normal an.
 - Die Notiz-Kürzung der Kompaktierung (Spec 0057, §4.1) arbeitet auf dem
   Snapshot. Andere Anbieter bekommen denselben eingefrorenen System-Text.
 
