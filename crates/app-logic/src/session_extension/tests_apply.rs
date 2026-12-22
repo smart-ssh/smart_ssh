@@ -128,6 +128,15 @@ fn test_older_rebuild_applied_last_does_not_replace_the_newer_secret_set() {
     // Dropping the older rebuild must not mask less than applying it would
     // have: its secrets extend the literal set.
     assert!(!out.contains("old-secret-1111"), "{out}");
+    // The kept literal set is the union, so a later extend still sees both.
+    let kept: Vec<String> = session
+        .redactor
+        .literal_secret_values()
+        .iter()
+        .map(|v| secrecy::ExposeSecret::expose_secret(v).to_string())
+        .collect();
+    assert!(kept.contains(&"old-secret-1111".to_string()), "{kept:?}");
+    assert!(kept.contains(&"new-secret-2222".to_string()), "{kept:?}");
 }
 
 /// Issue #2334: tickets of different managers do not influence each other.
