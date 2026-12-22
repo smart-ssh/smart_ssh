@@ -456,22 +456,68 @@ async fn test_refused_write_without_exec_is_fenced_redacted_and_marks_the_sessio
     assert_eq!(ai_form(&error), entry);
 }
 
-#[tokio::test]
-async fn test_injection_check_gets_the_fenced_server_text_of_a_refused_write() {
-    let received = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let provider = RecordingProvider {
-        received: received.clone(),
-    };
-    let (_, _, _) = refused_write_without_exec(Some(provider)).await;
+/// Records every text handed to the redactor, then redacts as the default
+/// does. The injection check seals its input through the session's redactor,
+/// so the texts seen there are what the check receives, before sealing.
+struct RecordingRedactor {
+    seen: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
 
-    let contexts = received.lock().unwrap().clone();
-    assert_eq!(contexts.len(), 1, "one injection check");
-    let MessageContent::Text(sent) = &contexts[0].history[0].content else {
-        panic!("expected text");
-    };
-    // The server's text (it names the path) reaches the check, redacted.
-    assert!(sent.contains("keine Schreibrechte"), "{sent}");
-    assert!(!sent.contains(SECRET), "{sent}");
+impl ssh_manager_core::ai::OutputRedactor for RecordingRedactor {
+    fn redact(
+        &self,
+        output: &ssh_manager_core::ssh::CommandOutput,
+    ) -> ssh_manager_core::ssh::CommandOutput {
+        ssh_manager_core::ai::OutputRedactor::redact(
+            &ssh_manager_core::ai::DefaultOutputRedactor::new(),
+            output,
+        )
+    }
+
+    fn redact_text(&self, text: &str) -> String {
+        self.seen.lock().unwrap().push(text.to_string());
+        ssh_manager_core::ai::OutputRedactor::redact_text(
+            &ssh_manager_core::ai::DefaultOutputRedactor::new(),
+            text,
+        )
+    }
+}
+
+#[tokio::test]
+async fn test_injection_check_gets_the_redacted_server_text_of_a_refused_write() {
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let path = format!("/etc/{SECRET}.conf");
+    let mut session =
+        test_session_allowing_everything(write_proposal(&path), MockSshTransport::default());
+    session.set_capabilities_for_tests(caps(false));
+    let received = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    session.set_injection_check_provider_for_tests(Some(Box::new(RecordingProvider {
+        received: received.clone(),
+    })));
+    session.swap_redactor(Box::new(RecordingRedactor { seen: seen.clone() }));
+    session
+        .set_sftp_for_tests(Box::new(
+            MockSftpSession::new()
+                .with_file(&path, b"old".to_vec())
+                .with_permission_denied(&path),
+        ))
+        .await;
+    run_approved(&session, &TestEmitter::default(), true).await;
+
+    assert_eq!(received.lock().unwrap().len(), 1, "one injection check");
+    let seen = seen.lock().unwrap().clone();
+    // The server's own text is the one that names the path. Its first
+    // appearance is the raw text (planted secret); every later one is what
+    // the check seals, and must be redacted already.
+    let texts: Vec<&String> = seen
+        .iter()
+        .filter(|t| t.contains("keine Schreibrechte"))
+        .collect();
+    assert!(texts.len() >= 2, "{texts:?}");
+    assert!(texts[0].contains(SECRET), "the planted secret: {texts:?}");
+    for later in &texts[1..] {
+        assert!(!later.contains(SECRET), "{later}");
+    }
 }
 
 /// The three messages that carry no server text: the AI form and the text for
