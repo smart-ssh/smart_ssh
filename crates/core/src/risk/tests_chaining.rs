@@ -95,3 +95,14 @@ fn chaining_comment_with_unlexable_tail_never_lowers_risk() {
     assert!(alone.server_risk > RiskLevel::None);
     assert!(chained.server_risk >= alone.server_risk);
 }
+
+#[test]
+fn chaining_comment_with_unlexable_tail_and_trailing_whitespace_never_lowers_risk() {
+    // `split_command` parses the trimmed text; the comment check must too.
+    let alone = classify("a;#;rm ");
+    assert!(alone.server_risk > RiskLevel::None);
+    for tail in [";\\ ", ";\\\n", ";x\\\n\n", ";\\\n ", ";${ "] {
+        let chained = classify(&format!("a;#;rm {tail}"));
+        assert!(chained.server_risk >= alone.server_risk, "{tail:?}");
+    }
+}

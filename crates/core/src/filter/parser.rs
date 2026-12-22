@@ -187,7 +187,8 @@ pub(super) fn prefix_option_expands(raw: &str) -> bool {
 /// Filter-Engine läuft, die bei Tiefenüberschreitung separat auf
 /// `Confirm` eskaliert, s. `engine::evaluate_parsed_explained`).
 /// Conservative extra fragments for text the parser rates as one unsplit
-/// block (issue #433): a here-doc operator, unbalanced quotes etc. make
+/// block (issue #433), or whose comment hides code the lexer cannot read
+/// (issue #2380): a here-doc operator, unbalanced quotes etc. make
 /// [`split_command`] return `Ambiguous`, and the whole text is then matched
 /// against start-anchored patterns only — so `rm;<<` rated lower than `rm`.
 /// For such text this splits naively at `;`, `&`, `|` and newlines (quotes
@@ -200,7 +201,8 @@ pub(crate) fn ambiguous_text_fragments(command: &str) -> Vec<String> {
     // `split_command`, so its fragments are rated naively as well: the
     // risk of `a;#;rm ` must not drop when more text follows the comment.
     if !matches!(split_command(command), ParseResult::Ambiguous { .. })
-        && !shell_lexer::comment_hides_unlexable_code(command)
+        // `split_command` parses the trimmed text, so the check must too.
+        && !shell_lexer::comment_hides_unlexable_code(command.trim())
     {
         return Vec::new();
     }
