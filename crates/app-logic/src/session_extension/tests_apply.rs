@@ -19,6 +19,7 @@ fn apply(session: &crate::session::Session, incomplete: bool, between: impl FnOn
         manager.begin_rebuild(),
         redactor,
         &secrets,
+        None,
         !incomplete,
         incomplete,
         between,
@@ -110,13 +111,19 @@ fn test_older_rebuild_applied_last_does_not_replace_the_newer_secret_set() {
     let newer = manager.begin_rebuild();
     let old_set = [secret("old-secret-1111")];
     let new_set = [secret("new-secret-2222")];
-    let apply_ticket = |ticket, set: &[SecretString], incomplete: bool| {
-        let (redactor, _) = redactor_with_secrets_checked(None, set);
+    // The keychain value the installed pattern is built from differs from the
+    // password stored on the session at connect; a later extend must keep
+    // masking the installed one, and the stale rebuild's own read as well.
+    let installed_sudo = secret("cur-sudo-7777");
+    let stale_sudo = secret("stale-sudo-8888");
+    let apply_ticket = |ticket, set: &[SecretString], sudo: &SecretString, incomplete: bool| {
+        let (redactor, _) = redactor_with_secrets_checked(Some(sudo), set);
         apply_rebuilt_redactor(
             &session,
             ticket,
             redactor,
             set,
+            Some(sudo),
             !incomplete,
             incomplete,
             || {},
@@ -124,14 +131,18 @@ fn test_older_rebuild_applied_last_does_not_replace_the_newer_secret_set() {
     };
     // The newer rebuild is incomplete (raises the flag); the older one is
     // complete and dropped: no swap, flag unchanged.
-    assert!(apply_ticket(newer, &new_set, true));
+    assert!(apply_ticket(newer, &new_set, &installed_sudo, true));
     assert!(flag(&session));
-    assert!(!apply_ticket(older, &old_set, false));
+    assert!(!apply_ticket(older, &old_set, &stale_sudo, false));
     assert!(flag(&session));
     let out = session
         .redactor
-        .redact_text("a new-secret-2222 b old-secret-1111 c sudo-pw-5555");
-    assert!(!out.contains("sudo-pw-5555"), "{out}");
+        .redact_text("a new-secret-2222 b old-secret-1111 c cur-sudo-7777 d stale-sudo-8888");
+    // Neither is in the literal set of the installed rebuild: only the
+    // pattern (rebuilt from the recorded sudo) or the stale read's literal
+    // masks them.
+    assert!(!out.contains("cur-sudo-7777"), "{out}");
+    assert!(!out.contains("stale-sudo-8888"), "{out}");
     assert!(!out.contains("new-secret-2222"), "{out}");
     // Dropping the older rebuild must not mask less than applying it would
     // have: its secrets extend the literal set.
@@ -162,6 +173,7 @@ fn test_rebuild_ledger_belongs_to_the_manager() {
         newer_in_a,
         r1,
         &[],
+        None,
         true,
         false,
         || {}
@@ -172,6 +184,7 @@ fn test_rebuild_ledger_belongs_to_the_manager() {
         in_b,
         r2,
         &[],
+        None,
         true,
         false,
         || {}
@@ -213,6 +226,39 @@ async fn test_secret_added_before_registration_is_masked_after_the_re_read() {
     assert!(!out.contains("late-secret-3333"), "{out}");
     assert!(!out.contains("literal-4444"), "{out}");
     assert!(!flag(&session));
+}
+
+/// Issue #2334: the registration extend keeps masking the sudo password the
+/// installed pattern was built from, not the one stored at connect.
+#[tokio::test]
+async fn test_registration_extend_keeps_the_installed_sudo_pattern() {
+    let srv = ssh_manager_core::testing::ServerBuilder::new()
+        .name("web")
+        .build();
+    let store = crate::test_support::InMemoryProfileStore::new().with_server(srv.clone());
+    let mut session = test_session(vec![], MockSshTransport::default());
+    session.set_server_id_for_tests(srv.id);
+    session.set_sudo_password_for_tests(Some(secret("sudo-at-connect-1")));
+    let current = secret("sudo-current-2222");
+    let manager = crate::session::SessionManager::new();
+    let (redactor, _) = redactor_with_secrets_checked(Some(&current), &[]);
+    assert!(apply_rebuilt_redactor(
+        &session,
+        manager.begin_rebuild(),
+        redactor,
+        &[],
+        Some(&current),
+        true,
+        false,
+        || {}
+    ));
+    let ext = Late(std::sync::Mutex::new(vec![secret("late-secret-3333")]));
+    extend_registered_session_redactor(&session, &store, Some(&ext)).await;
+    let out = session
+        .redactor
+        .redact_text("sudo-current-2222 late-secret-3333");
+    assert!(!out.contains("sudo-current-2222"), "{out}");
+    assert!(!out.contains("late-secret-3333"), "{out}");
 }
 
 /// Issue #2334: an incomplete lookup (store failure) raises the flag, like a
