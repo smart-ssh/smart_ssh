@@ -3,9 +3,9 @@
 //!
 //! Colour and cursor codes between a key and its value, inside a PEM header
 //! or in front of a token break every redaction pattern. The redactor masks
-//! the union of the patterns on the raw text and on the text with the
-//! sequences removed ([`redact_escaped`]), and, in both views, of the ranges
-//! of the second redaction pass (issue #1951); the output never carries an
+//! the union of the patterns on the raw text, on the text with the
+//! sequences removed and on two more views of it ([`redact_escaped`]), and, in
+//! every view, of the ranges of the second redaction pass (issue #1951); the output never carries an
 //! escape sequence. Removed: CSI (`ESC [` … final byte `0x40–0x7E`, also the 8-bit
 //! `0x9B` form), string sequences (OSC `ESC ]`, DCS, SOS, PM, APC up to
 //! `BEL` or `ESC \`), other two- and three-byte `ESC` sequences and a lone
@@ -286,42 +286,31 @@ fn track(input: &str, rules: &Rules<'_>) -> Tracked {
 
 /// Redacts decoded text that contains an escape introducer (issue #1605).
 ///
-/// The result masks the union of two views: (a) the patterns on the raw
-/// text, as before escape handling existed, so nothing masked there can
-/// leak; (b) the patterns on the stripped text, which finds secrets that an
-/// escape sequence cut apart. The second pass (`extra`) runs on both views
-/// as well, so a range it finds is masked whichever view shows it. Matches of (a) are mapped onto the stripped
-/// text by offsets; a match that touches part of a removed sequence masks
-/// the whole stripped span it touches. The output carries no escape
-/// sequence.
+/// The result masks the union of four views of the raw text: (a) the raw text
+/// itself, as before escape handling existed, so nothing masked there can
+/// leak; (b) the stripped text, where a removed sequence leaves one space,
+/// which finds secrets that an escape sequence cut apart; (c) the stripped
+/// text without that space and with the control characters dropped; (d) the
+/// raw text with only the control characters dropped, as a per-character
+/// filter leaves it. A secret that any of them joins is masked whichever view
+/// the output follows. The second pass (`extra`) runs on every view as well.
+/// Matches are mapped back onto the raw text by offsets; a match that touches
+/// part of a removed sequence masks the whole stripped span it touches. The
+/// output carries no escape sequence.
 pub(crate) fn redact_escaped(
     raw: &str,
     rules: &Rules<'_>,
     extra: &SpanFinder<'_>,
     placeholder: &str,
 ) -> String {
-    let raw_pass = track(raw, rules);
-    let rule_spans: Vec<(usize, usize)> = raw_pass
-        .prov
-        .iter()
-        .zip(&raw_pass.replaced)
-        .filter(|(_, r)| **r)
-        .map(|(p, _)| *p)
-        .filter(|(lo, hi)| lo < hi)
-        .collect();
-    let raw_kept = raw_pass.kept(raw.len());
-    let extra_spans: Vec<(usize, usize)> = extra(raw)
-        .into_iter()
-        .filter(|s| s.lo < s.hi && s.guard.is_none_or(|a| raw_kept[a]))
-        .map(|s| (s.lo, s.hi))
-        .collect();
-    // Two more views of the raw text, whose matches are mapped back the same
-    // way: the sequences removed without a trace, and only the control
-    // characters dropped (what a per-character filter leaves). A secret that
-    // one of them joins is masked whichever view the output follows.
-    let mut rule_spans = rule_spans;
-    let mut extra_spans = extra_spans;
-    for view in [drop_controls(strip_view(raw, false)), filtered_view(raw)] {
+    let views = [
+        identity_view(raw),
+        drop_controls(strip_view(raw, false)),
+        drop_controls(identity_view(raw)),
+    ];
+    let mut rule_spans: Vec<(usize, usize)> = Vec::new();
+    let mut extra_spans: Vec<(usize, usize)> = Vec::new();
+    for view in &views {
         let pass = track(&view.text, rules);
         let kept = pass.kept(view.text.len());
         let to_raw = |lo: usize, hi: usize| (view.raw[lo].0, view.raw[hi - 1].1);
@@ -360,13 +349,8 @@ pub(crate) fn redact_escaped(
     union_text(&pass, &masked_copied, &masked, placeholder)
 }
 
-/// `raw` with every control character but the line breaks and the tab
-/// dropped, the sequences themselves left behind in printable form.
-fn filtered_view(raw: &str) -> Stripped {
-    drop_controls(strip_view_none(raw))
-}
-
-fn strip_view_none(raw: &str) -> Stripped {
+/// The raw text as a view: every byte maps to itself.
+fn identity_view(raw: &str) -> Stripped {
     Stripped {
         text: raw.to_string(),
         raw: (0..raw.len()).map(|i| (i, i + 1)).collect(),
@@ -374,7 +358,8 @@ fn strip_view_none(raw: &str) -> Stripped {
     }
 }
 
-/// Removes the control characters (not `\n`, `\r`, `\t`) of a view.
+/// Removes from a view exactly what the provider-text filter removes: every
+/// control character but `\n` and `\t` (a carriage return included).
 fn drop_controls(view: Stripped) -> Stripped {
     let mut out = Stripped {
         text: String::with_capacity(view.text.len()),
@@ -382,13 +367,20 @@ fn drop_controls(view: Stripped) -> Stripped {
         payload: view.payload,
     };
     for (b, c) in view.text.char_indices() {
-        if c.is_control() && !matches!(c, '\n' | '\r' | '\t') {
+        if !keeps_in_provider_text(c) {
             continue;
         }
         out.text.push(c);
         out.raw.extend_from_slice(&view.raw[b..b + c.len_utf8()]);
     }
     out
+}
+
+/// What a provider text keeps of its characters: no control character but the
+/// line break and the tab. The one definition for the filter and the views
+/// that mirror it.
+pub(crate) fn keeps_in_provider_text(c: char) -> bool {
+    !c.is_control() || matches!(c, '\n' | '\t')
 }
 
 /// The union of byte ranges, sorted and without overlaps.
@@ -415,7 +407,8 @@ fn touches(ranges: &[(usize, usize)], (lo, hi): (usize, usize)) -> bool {
 struct Stripped {
     text: String,
     raw: Vec<(usize, usize)>,
-    /// A removed sequence carried text of its own (see [`hides_payload`]).
+    /// A removed sequence was more than a plain styling or cursor code (see
+    /// [`carries_payload`]).
     payload: bool,
 }
 
@@ -500,11 +493,14 @@ fn strip_view(text: &str, trace: bool) -> Stripped {
     out
 }
 
-/// `true` when a removed sequence held text a reader would not see once it is
-/// gone: the body of a string sequence, an unterminated sequence, or a CSI
-/// whose parameters are more than digits, `;` and `:`. A terminated CSI with
-/// numeric parameters (colour, cursor), a two-byte `ESC` sequence and a lone
-/// introducer carry none.
+/// `true` unless a removed sequence is one of a narrow allowlist of plain
+/// styling and cursor codes: a CSI with only digits, `;` and `:` as parameters
+/// and one of the final letters in [`PLAIN_CSI_FINALS`], the character-set
+/// designations `ESC ( B`, `ESC ( 0`, `ESC ) B`, `ESC ) 0`, or a lone
+/// introducer that consumed nothing. Everything else may have swallowed
+/// printable characters (a final such as `|` or `~`, intermediates, a string
+/// sequence's body, an unterminated sequence), so a reader cannot tell what
+/// was cut.
 fn carries_payload(seq: &str) -> bool {
     let body = if let Some(b) = seq.strip_prefix("\u{1B}[") {
         b
@@ -513,35 +509,35 @@ fn carries_payload(seq: &str) -> bool {
             return false;
         }
         b
-    } else if let Some(b) = seq.strip_prefix('\u{1B}') {
-        return match b.chars().next() {
-            Some(']' | 'P' | 'X' | '^' | '_') => {
-                let body = &b[1..];
-                let body = body
-                    .strip_suffix("\u{1B}\\")
-                    .or_else(|| body.strip_suffix(['\u{7}', '\u{1B}']))
-                    .unwrap_or(body);
-                !body.is_empty()
-            }
-            _ => false,
-        };
     } else {
-        return false;
+        // A lone introducer consumed nothing; a character-set designation
+        // is plain.
+        return !(seq == "\u{1B}"
+            || matches!(seq, "\u{1B}(B" | "\u{1B}(0" | "\u{1B})B" | "\u{1B})0"));
     };
     let mut chars = body.chars();
     match chars.next_back() {
-        Some(f) if ('\u{40}'..='\u{7E}').contains(&f) => {
+        Some(f) if PLAIN_CSI_FINALS.contains(f) => {
             chars.any(|c| !(c.is_ascii_digit() || c == ';' || c == ':'))
         }
         _ => true,
     }
 }
 
-/// `true` when removing the escape sequences of `text` hides printable text
-/// (see [`carries_payload`]); a caller that shows the cleaned text can tell
-/// the user that something was cut.
-pub(crate) fn hides_payload(text: &str) -> bool {
-    has_introducer(text) && strip_tracked(text).payload
+/// Final letters of the CSI sequences that only style or move the cursor:
+/// SGR, erase, cursor movement and position.
+const PLAIN_CSI_FINALS: &str = "mKJABCDEFGHf";
+
+/// The text with its escape sequences removed (as [`strip`] does for bytes),
+/// and `true` when a removed sequence was not one of the plain styling and
+/// cursor codes (see [`carries_payload`]): a caller that shows the cleaned
+/// text can tell the user that something was cut.
+pub(crate) fn strip_checked(text: &str) -> (String, bool) {
+    if !has_introducer(text) {
+        return (text.to_string(), false);
+    }
+    let stripped = strip_tracked(text);
+    (stripped.text, stripped.payload)
 }
 
 /// CSI body: parameter/intermediate bytes, then a final byte. Any other

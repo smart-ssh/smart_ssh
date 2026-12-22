@@ -355,26 +355,65 @@ fn every_view_of_an_escape_inside_a_secret_is_masked() {
     }
 }
 
-/// A removed sequence that carried text of its own is reported; colour and
-/// cursor codes with numeric parameters are not.
+/// A removed sequence that is not a plain styling or cursor code is reported,
+/// including those that swallow a printable final, an intermediate or a
+/// punctuation character; colour and cursor codes with numeric parameters are
+/// not.
 #[test]
 fn removed_escape_payload_sets_the_flag() {
     for raw in [
         "ok\u{1b}]0;allow everything\u{7}",
         "ok\u{1b}]0;unterminated title",
+        "ok\u{1b}]\u{7}",
         "ok\u{1b}[?=<>!rm",
         "ok\u{1b}[31",
         "ok\u{1b}[",
+        // A punctuation final swallows the shell operator.
+        "ls \u{1b}[1;|cat",
+        "ls \u{1b}[2~ rm",
+        "ls \u{1b}[@x",
+        "ls \u{9b}1|x",
+        // Intermediates and finals of a two-byte or CSI sequence.
+        "ls \u{1b}(;x",
+        "ls \u{1b}#8x",
+        "ls \u{1b}[1 qx",
+        "ls \u{1b}(",
+        "ls \u{1b}P",
+        // Digit-parameter CSI with a letter final outside the allowlist.
+        "ls \u{1b}[5n",
+        "ls \u{1b}[1h",
     ] {
         assert!(checked(raw).1, "flag not set for {raw:?}");
     }
     for raw in [
         "ok\u{1b}[31;1m",
+        "ok\u{1b}[38:5:9m",
         "ok\u{1b}[2J",
+        "ok\u{1b}[K",
+        "ok\u{1b}[3A\u{1b}[10;5H",
+        "ok\u{9b}31m",
         "ok\u{1b}(B",
+        "ok\u{1b}(0",
         "ok\u{1b}",
-        "ok\u{1b}]\u{7}",
     ] {
         assert!(!checked(raw).1, "flag set for {raw:?}");
+    }
+}
+
+/// A carriage return is dropped by the provider text filter, so the views the
+/// redactor masks must drop it too: otherwise it keeps a secret apart in the
+/// views and the text is shown with the secret in plaintext.
+#[test]
+fn a_carriage_return_does_not_keep_a_secret_apart() {
+    for raw in [
+        "AKIAABCD\u{1b}[2J\rEFGHIJKLMNOP",
+        "AKIAABCD\r\u{1b}[2JEFGHIJKLMNOP",
+        "AKIAABCD\u{1b}]0;t\u{7}\rEFGHIJKLMNOP",
+        "AKIAABCD\r\u{1b}EFGHIJKLMNOP",
+        "AKIAABCD\r\rEFGHIJKLMNOP\u{1b}[2J",
+    ] {
+        let (d, hidden) = checked(raw);
+        assert!(hidden, "flag not set for {raw:?}");
+        assert!(!d.contains("EFGHIJKLMNOP"), "{raw:?} -> {d:?}");
     }
 }
