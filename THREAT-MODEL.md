@@ -73,7 +73,7 @@ title, note suggestion, note shortening, and — if you enable them — a risk
 second opinion and an injection check. The full list with triggers is in
 [docs/netzwerkverbindungen.md](docs/netzwerkverbindungen.md). Compaction,
 title, note suggestion and note shortening send redacted history; the
-injection check receives redacted output (head and tail of long output, stdout and stderr each with their own share). The rolling conversation summary is fenced as untrusted content when it re-enters the context; the send-time re-redaction also looks through the fence escaping (`&amp;`, `&lt;`, `&gt;`, up to three levels) of stored history entries, so a secret learned later that contains `&`, `<` or `>` is still masked in a stored summary or an entry fenced at ingest. The **risk second opinion receives
+injection check receives redacted output (head and tail of long output, stdout and stderr each with their own share). The rolling conversation summary is fenced as untrusted content when it re-enters the context; the send-time re-redaction of the history also redacts an entity-decoded view (`&amp;`, `&lt;`, `&gt;`, up to three levels) of every text segment, whatever other markup the segment holds, so a secret learned later that contains `&`, `<` or `>` is still masked in a stored summary or an entry fenced at ingest; when that view masks something the segment is escaped again as a whole. The system context (server notes, file backups) is not re-redacted at send; it is redacted when it is built. The **risk second opinion receives
 the proposed command or path text as is**, without redaction
 ([`crates/app-logic/src/second_opinion.rs`](crates/app-logic/src/second_opinion.rs)).
 

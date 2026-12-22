@@ -164,3 +164,55 @@ async fn test_summary_holding_the_escaped_form_of_a_secret_is_redacted() {
         assert_no_leak(&texts, "ecret_x9");
     }
 }
+
+/// The escaped secret sits next to raw markup (`&`, `<`, `>` not produced by
+/// the fence): the decoded pass must not depend on the rest of the segment.
+#[tokio::test]
+async fn test_summary_with_raw_markup_next_to_the_escaped_secret_is_redacted() {
+    let stored = "Raw <b> & >x here. The password is p&amp;&lt;s&gt;ecret_x9. Done & <end>.";
+    for (covered, mcp) in [(100, false), (0, true)] {
+        let texts = sent_texts(stored, covered, mcp, learn_secret).await;
+        assert_no_leak(&texts, "ecret_x9");
+    }
+}
+
+#[tokio::test]
+async fn test_summary_with_raw_markup_next_to_a_database_url_is_redacted() {
+    let stored = "a < b & c > d: postgres://app:pa&amp;ss1234word@db.internal/main ok";
+    for (covered, mcp) in [(100, false), (0, true)] {
+        let texts = sent_texts(stored, covered, mcp, |_| {}).await;
+        assert_no_leak(&texts, "ss1234word");
+    }
+}
+
+/// A model reply holding the escaped secret next to raw markup.
+#[tokio::test]
+async fn test_model_reply_with_raw_markup_and_escaped_secret_is_redacted() {
+    let provider = MockAiProvider::new(vec![AiEvent::Done]);
+    let contexts = provider.received_contexts_handle();
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    push_history(
+        &session,
+        ChatMessage {
+            role: Role::Assistant,
+            content: MessageContent::Text(
+                "Use x < y && z: p&amp;&lt;s&gt;ecret_x9 then <done>".to_string(),
+            ),
+        },
+    )
+    .await;
+    learn_secret(&session);
+    run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &TestEmitter::default(),
+        &InMemoryProfileStore::default(),
+        &ConfirmationRegistry::new(),
+    )
+    .await;
+    let texts = texts_of_last_request(&contexts);
+    assert!(
+        !texts.iter().any(|t| t.contains("ecret_x9")),
+        "secret reached the provider: {texts:?}"
+    );
+}

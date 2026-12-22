@@ -247,21 +247,30 @@ const FENCE_ESCAPE_DEPTH: usize = 3;
 /// Redacts one segment of text. Content fenced at ingest (summary, remote
 /// file, server text, OS banner) is stored with `&`, `<` and `>` escaped, so
 /// a secret that contains one of them only matches in its decoded form
-/// (Issue #2363). A segment that is purely fence-escaped (no raw `<`/`>`, every
-/// `&` starting one of the three entities) is therefore redacted a second time
-/// decoded, and the result escaped again; any other segment gets the plain
-/// pass only. Additive: the plain pass always runs first at every level.
+/// (Issue #2363). Every segment is therefore also redacted as its entity-decoded
+/// view (`&lt;`, `&gt;`, `&amp;`), independent of any other markup in the same
+/// segment. When that view changes, the redacted view is escaped again and
+/// replaces the segment (raw `<`/`>`/`&` next to it come out escaped, which is
+/// the safe direction); otherwise the segment is kept as it is. Additive: the
+/// plain pass always runs first at every level.
 fn redact_segment(segment: &str, redactor: &dyn OutputRedactor) -> String {
     redact_segment_at(segment, redactor, FENCE_ESCAPE_DEPTH)
 }
 
 fn redact_segment_at(segment: &str, redactor: &dyn OutputRedactor, depth: usize) -> String {
     let plain = redactor.redact_text(segment);
-    let decoded = decode_fence_escapes(&plain);
-    if depth == 0 || decoded == plain || fencing::escape_for_prompt_fence(&decoded) != plain {
+    if depth == 0 {
         return plain;
     }
-    fencing::escape_for_prompt_fence(&redact_segment_at(&decoded, redactor, depth - 1))
+    let decoded = decode_fence_escapes(&plain);
+    if decoded == plain {
+        return plain;
+    }
+    let redacted_view = redact_segment_at(&decoded, redactor, depth - 1);
+    if redacted_view == decoded {
+        return plain;
+    }
+    fencing::escape_for_prompt_fence(&redacted_view)
 }
 
 /// Inverse of the fence escaping (`&amp;`, `&lt;`, `&gt;`); `&amp;` last so
@@ -433,6 +442,30 @@ mod tests {
         ) -> Result<Vec<ChatMessage>, &'static str> {
             Err("nope")
         }
+    }
+
+    #[test]
+    fn test_escaped_secret_next_to_raw_markup_is_masked() {
+        /// Masks one literal secret that contains `&`, `<` and `>`.
+        struct LiteralRedactor;
+        impl OutputRedactor for LiteralRedactor {
+            fn redact(&self, output: &crate::ssh::CommandOutput) -> crate::ssh::CommandOutput {
+                output.clone()
+            }
+            fn redact_text(&self, text: &str) -> String {
+                text.replace("p&<s>ecret_x9", "[REDACTED]")
+            }
+        }
+        let redactor = LiteralRedactor;
+        for input in [
+            "a < b & c: p&amp;&lt;s&gt;ecret_x9 <end>",
+            "p&amp;&lt;s&gt;ecret_x9",
+            "x & y p&amp;amp;&amp;lt;s&amp;gt;ecret_x9",
+        ] {
+            let out = redact_segment(input, &redactor);
+            assert!(!out.contains("ecret_x9"), "{input} -> {out}");
+        }
+        assert_eq!(redact_segment("a < b & c", &redactor), "a < b & c");
     }
 
     #[test]
