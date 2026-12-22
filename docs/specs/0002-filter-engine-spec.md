@@ -428,6 +428,12 @@ nicht betroffen (ein Schreiben über das hinterlegte Sudo-Passwort verlangt
 ohnehin immer eine Bestätigung). Bei einer Wiederverbindung wird die Shell
 der neuen Verbindung erneut bestimmt.
 
+Ein von der KI vorgeschlagenes Kommando läuft nur auf der Art von Login-Shell,
+unter der darüber entschieden wurde: Ändert sich die Art bis zum Start (etwa
+nach einer Wiederverbindung), oder ist keine bekannt, läuft das Kommando nicht,
+und das Ergebnis nennt den Grund und bittet darum, es erneut anzufordern. Das
+gilt für automatische Läufe, bestätigte und bearbeitete Kommandos (Spec 0018).
+
 Die Regeln kommen aus einer austauschbaren Quelle. Tests und die laufende
 App nutzen dieselbe Auswertung, nur mit anderer Quelle; die Logik hängt
 weder von SSH noch von einer KI-API noch von der Oberfläche ab.
