@@ -78,7 +78,8 @@ follow-up issue: nested and MySQL-versioned SQL comments (`DROP /* a /* b */ c
 $'DROP\tTABLE t'`), `\r` line ends, and shell expansions (parameter, command, brace, glob) inside any word the patterns look at.
 Three further classes were found in review and are not matched either: a
 pager option or environment of a tool in the read-tool exemption, an option
-cluster of `sgdisk` after the zap letter, and `g`-prefixed GNU tool names. The
+cluster of `sgdisk` after the zap letter, and `g`-prefixed GNU tool names other
+than `gtar`. The
 filter engine still applies to all of them.
 
 ## `find -delete`
