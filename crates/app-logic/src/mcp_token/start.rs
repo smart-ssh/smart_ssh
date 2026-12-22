@@ -144,7 +144,8 @@ fn rotate_key(tokens: &TokenSource<'_>) -> CommandResult<()> {
 /// matches. On a bind failure the token is renewed (database and live value)
 /// and the failure is stored in `mcp.start_failure` and returned. A
 /// successful start clears the failure and stores the marker for the token it
-/// serves.
+/// serves; when that write fails the server keeps running and
+/// `mcp.marker_not_stored` is set.
 pub async fn start_server(
     mcp: &McpState,
     config: mcp_server::McpServerConfig,
@@ -156,6 +157,7 @@ pub async fn start_server(
     if runtime.is_some() {
         return Ok(());
     }
+    mcp.marker_not_stored.store(false, Ordering::SeqCst);
     let vouched = is_vouched(
         tokens.credentials,
         tokens.marker,
@@ -172,6 +174,7 @@ pub async fn start_server(
             McpStartFailure {
                 port_in_use: false,
                 token_renewed: false,
+                marker_failed: false,
             },
         ));
     }
@@ -181,6 +184,7 @@ pub async fn start_server(
             McpStartFailure {
                 port_in_use: false,
                 token_renewed: must_renew,
+                marker_failed: true,
             },
         ));
     }
@@ -201,6 +205,7 @@ pub async fn start_server(
                 McpStartFailure {
                     port_in_use,
                     token_renewed,
+                    marker_failed: false,
                 },
             ))
         }
@@ -252,11 +257,15 @@ fn mark_started(mcp: &McpState, tokens: &TokenSource<'_>) {
         mcp.token.get().expose_secret(),
     ) {
         Ok(()) => mcp.token_suspect.store(false, Ordering::SeqCst),
-        Err(err) => tracing::warn!(
-            origin = "mcp",
-            code = err.code.unwrap_or("none"),
-            "mcp token marker not stored"
-        ),
+        Err(err) => {
+            // The settings tell the user (`marker_not_stored`).
+            mcp.marker_not_stored.store(true, Ordering::SeqCst);
+            tracing::warn!(
+                origin = "mcp",
+                code = err.code.unwrap_or("none"),
+                "mcp token marker not stored"
+            );
+        }
     }
 }
 

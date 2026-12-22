@@ -773,7 +773,9 @@
     "startFailed": "MCP server se nepodařilo spustit.",
     "tokenRenewedAfterFailure": "Token byl obnoven a při spuštění serveru se obnoví znovu, takže zachycená kopie je k ničemu. Do MCP klientů zadejte token až ve chvíli, kdy server běží.",
     "tokenNotRenewedAfterFailure": "Token se nepodařilo obnovit, proto server zůstane vypnutý. Pro nový pokus ho vypněte a znovu zapněte.",
-    "tokenShownWhileRunning": "Token a konfigurace klienta se zobrazí, jakmile server poběží."
+    "tokenShownWhileRunning": "Token a konfigurace klienta se zobrazí, jakmile server poběží.",
+    "startFailedMarker": "MCP server se nespustil: aplikace nemohla aktualizovat svou bezpečnostní značku v úložišti tajemství, a proto neotevřela port. Zkontrolujte úložiště tajemství a pak server vypněte a znovu zapněte.",
+    "markerNotStored": "MCP server běží, ale aplikace nemohla uložit svou bezpečnostní značku do úložiště tajemství. Token se při příštím spuštění jednou obnoví; vaši klienti MCP pak budou potřebovat nový token."
   },
   "firstRunNotice": {
     "title": "Než začnete",

@@ -58,6 +58,9 @@ pub struct McpServerSettingsDto {
     /// Spec 0028, §8a: why the last start failed (port taken, token
     /// renewed); `None` while the server runs or MCP is off.
     pub start_error: Option<McpStartFailure>,
+    /// Spec 0028, §8a: the server runs, but its clean marker could not be
+    /// stored; the next start renews the token once.
+    pub marker_not_stored: bool,
 }
 
 /// The token is shown to the user on purpose (IPC), but `Debug` must not
@@ -72,6 +75,7 @@ impl std::fmt::Debug for McpServerSettingsDto {
             .field("confirm_timeout_secs", &self.confirm_timeout_secs)
             .field("running", &self.running)
             .field("start_error", &self.start_error)
+            .field("marker_not_stored", &self.marker_not_stored)
             .finish()
     }
 }
@@ -278,6 +282,11 @@ async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServer
         allowed_server_ids,
         confirm_timeout_secs: load_confirm_timeout_secs(app)?,
         start_error: *lock_tolerating_poison(&state.mcp.start_failure),
+        marker_not_stored: running
+            && state
+                .mcp
+                .marker_not_stored
+                .load(std::sync::atomic::Ordering::SeqCst),
     })
 }
 
@@ -479,6 +488,9 @@ pub async fn autostart_if_enabled(app: &AppHandle) {
 fn start_failure_code(failure: McpStartFailure) -> &'static str {
     // `mcpStartFailureFromCode` in `frontend/src/components/mcpStartFailure.ts`
     // maps these back; `test_start_failure_codes_match_the_frontend` checks it.
+    if failure.marker_failed {
+        return "mcp_start_marker_failed";
+    }
     match (failure.port_in_use, failure.token_renewed) {
         (true, true) => "mcp_start_port_in_use",
         (false, true) => "mcp_start_failed",
@@ -616,9 +628,10 @@ mod tests {
                 let code = start_failure_code(McpStartFailure {
                     port_in_use,
                     token_renewed,
+                    marker_failed: false,
                 });
                 let mapping = format!(
-                    "case \"{code}\":\n      return {{ portInUse: {port_in_use}, tokenRenewed: {token_renewed} }};"
+                    "case \"{code}\":\n      return {{ portInUse: {port_in_use}, tokenRenewed: {token_renewed}, markerFailed: false }};"
                 );
                 assert!(
                     frontend.contains(&mapping),
@@ -626,6 +639,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_marker_failure_has_its_own_frontend_code() {
+        let frontend = include_str!(
+            "../../../apps/smart-ssh-community/frontend/src/components/mcpStartFailure.ts"
+        )
+        .replace("\r\n", "\n");
+        let code = start_failure_code(McpStartFailure {
+            port_in_use: false,
+            token_renewed: true,
+            marker_failed: true,
+        });
+        assert_eq!(code, "mcp_start_marker_failed");
+        assert!(frontend.contains(&format!(
+            "case \"{code}\":\n      return {{ portInUse: false, tokenRenewed: false, markerFailed: true }};"
+        )));
     }
 
     /// Issue #848: `Debug` hides the token but still prints the other fields.
@@ -639,6 +669,7 @@ mod tests {
             allowed_server_ids: vec![],
             confirm_timeout_secs: 7,
             start_error: None,
+            marker_not_stored: false,
         };
         let shown = format!("{dto:?}");
         assert!(!shown.contains("tok-s3cr3t-value"), "{shown}");

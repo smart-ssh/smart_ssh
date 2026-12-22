@@ -458,6 +458,9 @@ export interface McpServerSettingsDto {
   /** Spec 0028, §8a: why the last start failed; `null` while the server runs
    * or MCP is off. */
   startError: McpStartFailure | null;
+  /** Spec 0028, §8a: the server runs, but its clean marker could not be
+   * stored; the next start renews the token once. */
+  markerNotStored: boolean;
   /** Whether the server runs; `enabled` is the stored switch. The token and
    * the client configuration show only while it runs (Spec 0028, §8a). */
   running: boolean;
@@ -468,6 +471,8 @@ export interface McpStartFailure {
   portInUse: boolean;
   /** The token was renewed; `false` keeps the server off. */
   tokenRenewed: boolean;
+  /** The clean marker could not be updated, so the server did not bind. */
+  markerFailed: boolean;
 }
 
 /** Von `app_logic::data_paths::DataPathEntryDto` (Issue #16): ein

@@ -249,6 +249,9 @@ pub struct McpStartFailure {
     /// The token was renewed; `false` when renewal failed or no renewal was
     /// needed (then the server stays off, see `start_server`).
     pub token_renewed: bool,
+    /// The clean marker could not be rotated or removed, so the server did
+    /// not bind (fail closed). The port and token flags do not apply then.
+    pub marker_failed: bool,
 }
 
 /// Live state of the local MCP server (Spec 0028), kept apart from the
@@ -277,6 +280,9 @@ pub struct McpState {
     /// start has stored the clean marker; while set, the next start in this
     /// session renews the token first.
     pub token_suspect: std::sync::atomic::AtomicBool,
+    /// Spec 0028, §8a: the server runs, but the clean marker of the last
+    /// start could not be stored, so the next start renews the token once.
+    pub marker_not_stored: std::sync::atomic::AtomicBool,
     /// Issue #1718: Der Nutzer hat in diesem Start die Umwandlung einer
     /// Klartext-Datenbank bestätigt. Nur dann darf ein MCP-Token aus
     /// `settings.json` übernommen werden (Spec 0101, A12); sonst wird es
@@ -297,6 +303,7 @@ impl Default for McpState {
             sessions: crate::mcp_sessions::McpSessionRegistry::new(),
             start_failure: std::sync::Mutex::new(None),
             token_suspect: std::sync::atomic::AtomicBool::new(false),
+            marker_not_stored: std::sync::atomic::AtomicBool::new(false),
             plaintext_conversion_confirmed: false,
         }
     }

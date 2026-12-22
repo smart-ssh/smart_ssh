@@ -767,7 +767,9 @@
     "startFailed": "MCP sunucusu başlatılamadı.",
     "tokenRenewedAfterFailure": "Belirteç yenilendi ve sunucu başladığında yeniden yenilenecek; ele geçirilen bir kopya işe yaramaz. Belirteci MCP istemcilerinize ancak sunucu çalışırken girin.",
     "tokenNotRenewedAfterFailure": "Belirteç yenilenemedi, bu yüzden sunucu kapalı kalıyor. Yeniden denemek için sunucuyu kapatıp yeniden açın.",
-    "tokenShownWhileRunning": "Belirteç ve istemci yapılandırması sunucu çalıştığında görünür."
+    "tokenShownWhileRunning": "Belirteç ve istemci yapılandırması sunucu çalıştığında görünür.",
+    "startFailedMarker": "MCP sunucusu başlatılamadı: Uygulama güvenlik işaretini gizli bilgi deposunda güncelleyemedi, bu yüzden bağlantı noktasını açmadı. Gizli bilgi deposunu kontrol edin, sonra sunucuyu kapatıp yeniden açın.",
+    "markerNotStored": "MCP sunucusu çalışıyor, ancak uygulama güvenlik işaretini gizli bilgi deposuna kaydedemedi. Jeton bir sonraki başlatmada bir kez yenilenir; MCP istemcilerinizin o zaman yeni jetona ihtiyacı olur."
   },
   "firstRunNotice": {
     "title": "Başlamadan önce",

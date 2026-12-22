@@ -770,7 +770,9 @@
     "startFailed": "No se pudo iniciar el servidor MCP.",
     "tokenRenewedAfterFailure": "El token se ha renovado y se renovará de nuevo cuando el servidor arranque, así que una copia capturada no sirve de nada. Introduce el token en tus clientes MCP solo cuando el servidor esté en marcha.",
     "tokenNotRenewedAfterFailure": "No se pudo renovar el token, así que el servidor sigue desactivado. Desactívalo y vuelve a activarlo para intentarlo de nuevo.",
-    "tokenShownWhileRunning": "El token y la configuración del cliente aparecen cuando el servidor está en marcha."
+    "tokenShownWhileRunning": "El token y la configuración del cliente aparecen cuando el servidor está en marcha.",
+    "startFailedMarker": "El servidor MCP no pudo iniciarse: la aplicación no pudo actualizar su marca de seguridad en el almacén de secretos y por eso no abrió el puerto. Revisa el almacén de secretos y luego apaga y vuelve a encender el servidor.",
+    "markerNotStored": "El servidor MCP funciona, pero la aplicación no pudo guardar su marca de seguridad en el almacén de secretos. El token se renueva una vez en el próximo inicio; tus clientes MCP necesitarán entonces el token nuevo."
   },
   "firstRunNotice": {
     "title": "Antes de empezar",

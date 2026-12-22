@@ -235,6 +235,7 @@ async fn test_a_taken_port_renews_the_token_and_the_next_start_renews_it_again()
     let expected = McpStartFailure {
         port_in_use: true,
         token_renewed: true,
+        marker_failed: false,
     };
     assert_eq!(failure, expected);
     assert_eq!(*mcp.start_failure.lock().unwrap(), Some(expected));
@@ -323,6 +324,7 @@ async fn test_without_a_renewed_token_the_server_does_not_start() {
     let expected = McpStartFailure {
         port_in_use: false,
         token_renewed: false,
+        marker_failed: false,
     };
     assert_eq!(failure, expected);
     assert_eq!(*mcp.start_failure.lock().unwrap(), Some(expected));
@@ -477,7 +479,8 @@ async fn test_the_server_does_not_bind_when_the_marker_cannot_be_removed() {
     )
     .await
     .unwrap_err();
-    assert!(!failure.port_in_use);
+    assert!(failure.marker_failed && !failure.port_in_use);
+    assert_eq!(*mcp.start_failure.lock().unwrap(), Some(failure));
     assert!(mcp.runtime.lock().await.is_none());
     assert!(TcpListener::bind(addr).is_ok(), "nothing listens");
 }
@@ -513,6 +516,13 @@ async fn test_a_marker_that_cannot_be_stored_renews_the_token_at_the_next_start(
     .await
     .unwrap();
     assert_eq!(live_token(&mcp), "token-1");
+    assert!(
+        mcp.runtime.lock().await.is_some(),
+        "the server keeps running"
+    );
+    assert!(mcp
+        .marker_not_stored
+        .load(std::sync::atomic::Ordering::SeqCst));
     stop(&mcp).await;
     start_server(
         &mcp,
@@ -659,7 +669,8 @@ async fn test_the_server_does_not_bind_when_the_key_cannot_be_rotated() {
     )
     .await
     .unwrap_err();
-    assert!(!failure.port_in_use);
+    assert!(failure.marker_failed && !failure.port_in_use);
+    assert_eq!(*mcp.start_failure.lock().unwrap(), Some(failure));
     assert!(mcp.runtime.lock().await.is_none());
     assert!(TcpListener::bind(addr).is_ok(), "nothing listens");
 }
