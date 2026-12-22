@@ -518,7 +518,8 @@ pub async fn rebuild_redactors_for_sessions(
 
 /// Group chain of a stored server for the extension scope of a rebuild, and
 /// whether the lookup was complete. A server that is not stored (e.g. the
-/// local pseudo-server) has no groups and is complete.
+/// local pseudo-server) has no groups and is complete; any other store error
+/// gives no groups and an incomplete lookup.
 async fn rebuild_group_chain(
     profile_store: &dyn ProfileStore,
     server_id: ServerId,
@@ -586,7 +587,7 @@ pub(crate) fn apply_rebuilt_redactor(
 /// secrets the extension knows now (issue #2334). A connect reads them in
 /// `build_session`, but the session joins the session map only afterwards; a
 /// rebuild requested in between does not reach it. Call right after the
-/// insert. It masks like an incomplete-scope rebuild would: the scope is built
+/// insert. It masks like a rebuild: the scope is built
 /// as a rebuild builds it, and under the apply lock a redactor from the sudo
 /// password plus the union of the current literal set and the re-read secrets
 /// replaces the old one. It never shrinks the literal set, and raises

@@ -170,8 +170,7 @@ impl SessionExtension for Late {
 
 /// Issue #2334: a secret learned after the connect's read is masked once the
 /// registered session re-reads the extension's secrets; literals the session
-/// already had (placeholder substitution) stay, and the sudo password is
-/// still masked by the rebuilt redactor.
+/// already had (placeholder substitution) stay.
 #[tokio::test]
 async fn test_secret_added_before_registration_is_masked_after_the_re_read() {
     let srv = ssh_manager_core::testing::ServerBuilder::new()
