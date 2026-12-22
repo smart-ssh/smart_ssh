@@ -545,7 +545,7 @@ async fn rebuild_group_chain(
 /// Swaps in a rebuilt redactor and stores the matching "redaction incomplete"
 /// flag as one step with respect to other rebuilds. `ticket` was taken before
 /// the secret read. A rebuild older than one already applied for the server
-/// (issue #2334) is stale: it swaps nothing and leaves the flag alone, but
+/// (issue #2334) is stale: it applies no rebuilt redactor and leaves the flag alone, but
 /// its `secrets` still extend the session's masking (the redactor is rebuilt
 /// from the sudo password plus the union of the current literal set and
 /// `secrets`, see [`extend_redactor_under_lock`]), so it never masks less than

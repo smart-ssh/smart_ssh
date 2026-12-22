@@ -225,8 +225,8 @@ impl NormalSftpGuard<'_> {
 /// Serialises "swap the redactor, then store the flag" across rebuilds, so
 /// the flag always mirrors the last applied swap (issue #1541). Also guards
 /// the per-server ledger of applied rebuild generations (issue #2334) and the
-/// literal-set updates of a rebuild, a dropped stale rebuild and the extend
-/// after a registration. One lock for all sessions: it is held only around
+/// redactor and literal-set updates of a rebuild, a dropped stale rebuild and
+/// the extend after a registration. One lock for all sessions: it is held only around
 /// those steps, never across an `.await`.
 pub(crate) static REDACTOR_APPLY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -888,8 +888,8 @@ impl Session {
     ///
     /// Literal secret values (issue #464, added by placeholder substitution)
     /// are **kept**: used on reconnect and by an extension rebuild whose scope
-    /// lookup is incomplete; only a complete extension rebuild uses
-    /// [`Self::swap_redactor_with_literals`].
+    /// lookup is incomplete; the extension rebuild paths that pass a complete
+    /// literal set use [`Self::swap_redactor_with_literals`].
     pub fn swap_redactor(&self, redactor: Box<dyn OutputRedactor>) {
         self.redactor.replace(redactor);
     }

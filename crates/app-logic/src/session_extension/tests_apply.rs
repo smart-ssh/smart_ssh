@@ -98,6 +98,13 @@ fn secret(s: &str) -> SecretString {
 fn test_older_rebuild_applied_last_does_not_replace_the_newer_secret_set() {
     let mut session = test_session(vec![], MockSshTransport::default());
     session.set_server_id_for_tests(ServerId::new());
+    // The sudo password is masked by a pattern, not by the literal set: only a
+    // redactor swap rebuilt from it masks it (a literal-only extend does not).
+    session.set_sudo_password_for_tests(Some(secret("sudo-pw-5555")));
+    assert!(session
+        .redactor
+        .redact_text("x sudo-pw-5555")
+        .contains("sudo-pw-5555"));
     let manager = crate::session::SessionManager::new();
     let older = manager.begin_rebuild();
     let newer = manager.begin_rebuild();
@@ -123,7 +130,8 @@ fn test_older_rebuild_applied_last_does_not_replace_the_newer_secret_set() {
     assert!(flag(&session));
     let out = session
         .redactor
-        .redact_text("a new-secret-2222 b old-secret-1111");
+        .redact_text("a new-secret-2222 b old-secret-1111 c sudo-pw-5555");
+    assert!(!out.contains("sudo-pw-5555"), "{out}");
     assert!(!out.contains("new-secret-2222"), "{out}");
     // Dropping the older rebuild must not mask less than applying it would
     // have: its secrets extend the literal set.
@@ -191,6 +199,7 @@ async fn test_secret_added_before_registration_is_masked_after_the_re_read() {
     session
         .redactor
         .add_secret_values(&[secret("literal-4444")]);
+    session.set_sudo_password_for_tests(Some(secret("sudo-pw-6666")));
     let ext = Late(std::sync::Mutex::new(vec![secret("late-secret-3333")]));
     assert!(session
         .redactor
@@ -199,7 +208,8 @@ async fn test_secret_added_before_registration_is_masked_after_the_re_read() {
     extend_registered_session_redactor(&session, &store, Some(&ext)).await;
     let out = session
         .redactor
-        .redact_text("x late-secret-3333 literal-4444");
+        .redact_text("x late-secret-3333 literal-4444 sudo-pw-6666");
+    assert!(!out.contains("sudo-pw-6666"), "{out}");
     assert!(!out.contains("late-secret-3333"), "{out}");
     assert!(!out.contains("literal-4444"), "{out}");
     assert!(!flag(&session));
