@@ -183,8 +183,10 @@ pub enum Approval {
 
 /// Fires once when the user approved the action and execution starts
 /// (issues #1630, #1632). `tool_server.rs` stops the confirmation timeout on
-/// it and hands a command to the extensions. Never sent for a rejection, a
-/// filter `Deny` or a failure before execution.
+/// it and hands a command to the extensions. For "edit, then run" it is sent
+/// only after the edited command passed the filter again, right before it
+/// runs. Never sent for a rejection, a filter `Deny` (of the proposal or of
+/// the edit) or a failure before execution.
 pub struct ApprovalSignal {
     tx: oneshot::Sender<Approval>,
     live: LiveOutputSink,

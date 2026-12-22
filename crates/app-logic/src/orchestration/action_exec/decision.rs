@@ -54,6 +54,8 @@ pub(super) async fn handle_user_decision(
     // bearbeitetes, dann regelbasiert blockiertes Kommando zählt als
     // Ablehnung für die übrigen Aktionen derselben Antwort.
     earlier_rejection: &std::sync::atomic::AtomicBool,
+    // Told of the approval right before the action runs (see `ApprovalObserver`).
+    approval: ApprovalNotice<'_>,
 ) -> bool {
     // Spec 0040, Abschnitt 4: MCP origin never persists, also not via this
     // confirmation-dialog path (see `handle_action_proposed`).
@@ -67,6 +69,7 @@ pub(super) async fn handle_user_decision(
         origin: &origin,
         sudo_fallback_announced,
         earlier_rejection,
+        approval,
     };
     let record = DecisionRecord::new(
         &deny_reason,
@@ -109,6 +112,7 @@ struct DecisionEnv<'a> {
     sudo_fallback_announced: bool,
     /// Spec 0068, Teil 4: set when an edited command is blocked by a rule.
     earlier_rejection: &'a std::sync::atomic::AtomicBool,
+    approval: ApprovalNotice<'a>,
 }
 
 /// The ledger `Decision` fields of the user's decision (Spec 0057, §1.1).
@@ -229,6 +233,7 @@ impl DecisionEnv<'_> {
         action: AiAction,
         evaluated: EvaluatedOutgoing,
     ) -> bool {
+        self.approval.approved();
         if records_decision(&action) {
             emit_activity_event(
                 self.session,
@@ -275,6 +280,9 @@ impl DecisionEnv<'_> {
                 unreachable!("GenerateDocument braucht nie eine Bestätigung, s. evaluate_action")
             }
         };
+        // Only now is it certain that the edit starts (a blocked edit returned
+        // above), so only now is the approval reported.
+        self.approval.approved();
         self.run(effective_action, evaluated, LedgerSource::User)
             .await
     }

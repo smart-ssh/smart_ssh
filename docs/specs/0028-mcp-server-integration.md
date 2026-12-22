@@ -132,7 +132,11 @@ Das Timeout gilt nur für das Warten auf die Entscheidung und endet mit ihr.
 Genehmigt der Nutzer die Aktion rechtzeitig, wartet der Tool-Aufruf auf das
 Ergebnis, ohne dass das Timeout weiterläuft: Die Laufzeit einer genehmigten
 Aktion ist dadurch nicht begrenzt, auch wenn sie länger dauert als die Zeit,
-die vom Timeout noch übrig war. Ablehnung durch den Nutzer, Sperre durch die
+die vom Timeout noch übrig war. Bearbeitet der Nutzer den Befehl vor dem
+Ausführen, endet das Timeout erst, wenn der bearbeitete Befehl die Filter-
+Prüfung erneut bestanden hat und gleich startet; blockiert die Filter-Engine
+die Bearbeitung, gilt das wie eine Sperre (Rückmeldung sofort, Aktion nie
+als genehmigt gemeldet, auch nicht an Erweiterungen). Ablehnung durch den Nutzer, Sperre durch die
 Filter-Engine und ein Fehler vor der Ausführung beenden den Tool-Aufruf wie
 bisher sofort. Wird die MCP-Sitzung während der Ausführung geschlossen,
 antwortet der Tool-Aufruf mit der Meldung zur geschlossenen Sitzung (Spec 0104).

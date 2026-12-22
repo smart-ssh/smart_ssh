@@ -233,18 +233,35 @@ pub(crate) async fn handle_action_proposed(
     }
 }
 
-/// Told once when the user has really approved an action, before it runs
-/// (`action_approved`).
+/// Told once when the user has really approved an action, right before it
+/// runs (`action_approved`).
 /// Not an event for the UI: the MCP backend uses it to stop its confirmation
 /// timeout (issue #1630).
 /// `action_approved` is called only after a user decision that is not a
-/// deny; never for a rejection, a filter block or an auto-execution.
+/// deny and, for "edit, then run", only after the edited command passed the
+/// filter again; never for a rejection, a filter block (of the proposal or of
+/// the edit) or an auto-execution.
 pub trait ApprovalObserver: Send + Sync {
     fn action_approved(&self);
 
     /// How long the confirmation wait itself lasted (without second opinion
     /// or command run). Called right before `action_approved` (issue #2044).
     fn confirmation_waited(&self, _waited: std::time::Duration) {}
+}
+
+/// The observer plus how long the confirmation wait lasted, carried to the
+/// step that knows whether the approved action really starts.
+pub(super) struct ApprovalNotice<'a> {
+    pub(super) observer: &'a dyn ApprovalObserver,
+    pub(super) waited: std::time::Duration,
+}
+
+impl ApprovalNotice<'_> {
+    /// Reports the approval; call it right before the action runs.
+    pub(super) fn approved(&self) {
+        self.observer.confirmation_waited(self.waited);
+        self.observer.action_approved();
+    }
 }
 
 /// Default observer (chat flow): nobody waits for the approval.
@@ -874,13 +891,6 @@ async fn await_confirmation(
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
     emit_settled_for_rejection(ctx.emitter, ctx.session_id, ctx.action_id, &deny_reason);
-    if !matches!(
-        user_decision,
-        ActionUserDecision::Deny | ActionUserDecision::DenyReconnect
-    ) {
-        ctx.approvals.confirmation_waited(waited);
-        ctx.approvals.action_approved();
-    }
     if matches!(user_decision, ActionUserDecision::Deny) {
         ctx.earlier_rejection
             .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -902,6 +912,10 @@ async fn await_confirmation(
         uses_password,
         evaluated,
         ctx.earlier_rejection,
+        ApprovalNotice {
+            observer: ctx.approvals,
+            waited,
+        },
     ))
     .await
 }
@@ -912,7 +926,7 @@ async fn await_confirmation(
 /// auto-continuation (an MCP call has no chat history to continue, Spec 0028,
 /// section 3). A narrow wrapper so that `origin` cannot be chosen freely from
 /// outside this crate. `approvals` is told when the user approved (or edited
-/// and approved) the action, together with how long the confirmation wait
+/// and approved, with the edit passing the filter) the action, together with how long the confirmation wait
 /// lasted (see [`ApprovalObserver`]); a denial or timeout does not notify it.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub async fn handle_mcp_action_proposed(
