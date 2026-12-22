@@ -92,6 +92,15 @@ impl SwappableRedactor {
         self.replace(redactor);
     }
 
+    /// The literal secret values masked right now (issue #2334: the registration
+    /// extend keeps them when it swaps in a rebuilt redactor).
+    pub(crate) fn literal_secret_values(&self) -> Vec<secrecy::SecretString> {
+        read_tolerating_poison(&self.literal_secrets)
+            .iter()
+            .map(|v| secrecy::SecretString::from(String::from_utf8_lossy(v).into_owned()))
+            .collect()
+    }
+
     /// Issue #464: from now on `secrets` are masked wherever this redactor
     /// runs (live output, result, ledger, history, logs). Called before the
     /// command that uses them starts, so its own output is already covered.
