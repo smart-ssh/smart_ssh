@@ -106,12 +106,14 @@ fn is_bidi_format(c: char) -> bool {
     )
 }
 
-/// Redacts the text as received, again with control characters removed, and
-/// again with bidi formatting characters removed too, then truncates. The first pass guarantees at
-/// least the masking of the unmodified text (stripping or converting a
-/// character can remove a boundary a pattern relies on); the second catches a
-/// secret that such a character had split and stripping joined. Truncating
-/// before redaction would leave half a secret that no pattern matches.
+/// Redacts in three passes, then truncates: on the text as received; with
+/// control characters removed but bidi characters and separators kept (their
+/// boundaries stay intact, so this pass masks what a boundary-anchored pattern
+/// needs them for); and after bidi stripping and separator conversion (catches
+/// a secret that such a character had split). Each pass works on the previous
+/// result, so the outcome masks at least what any single view masks.
+/// Truncating before redaction would leave half a secret that no pattern
+/// matches.
 /// U+2028/U+2029 become a line break (detail) or a space (one-line fields).
 /// The flag is `true` when redaction or the length limit changed the text;
 /// stripping characters alone does not hide content and does not set it.
