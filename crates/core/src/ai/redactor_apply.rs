@@ -52,8 +52,13 @@ pub(super) fn redact_rules_only(text: &str, patterns: &[PatternRule]) -> String 
 fn absorb_fragments_next_to_placeholders(text: &str) -> String {
     static ABSORB: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let absorb = ABSORB.get_or_init(|| {
-        Regex::new(r"[A-Za-z0-9+/.~-]*\[REDACTED\][A-Za-z0-9+/=._~-]*")
-            .expect("eingebautes Platzhalter-Muster ist gültig")
+        // Format characters (issue #1956) are invisible: a token that one
+        // splits is still one token.
+        let fmt = super::terminal_escapes::FORMAT_CLASS;
+        Regex::new(&format!(
+            r"[A-Za-z0-9+/.~{fmt}-]*\[REDACTED\][A-Za-z0-9+/=._~{fmt}-]*"
+        ))
+        .expect("eingebautes Platzhalter-Muster ist gültig")
     });
     if !text.contains(REDACTED_PLACEHOLDER) {
         return text.to_string();

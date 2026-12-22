@@ -57,10 +57,42 @@ Regeln dafür:
   unverändert (auch Zeichen aus dem privaten Unicode-Bereich, etwa
   Icon-Fonts), Zeilenumbrüche bleiben erhalten. Das gilt auch für die
   Live-Ausgabe.
+- **Unsichtbare Unicode-Formatzeichen verstecken kein Geheimnis.** Jedes
+  Zeichen der Unicode-Kategorie „Format“ (Cf; u. a. Soft-Hyphen U+00AD,
+  U+061C, U+180E, Zero-Width-Zeichen und Richtungsmarken U+200B–U+200F,
+  Bidi-Steuerzeichen U+202A–U+202E und U+2066–U+2069, U+2060–U+2064, BOM
+  U+FEFF, Tag-Zeichen) innerhalb eines Geheimnisses oder zwischen Schlüssel
+  und Wert (aus Webseiten, PDFs oder Wikis kopierter Text) verhindert die
+  Maskierung nicht. Wie bei den Escape-Sequenzen gilt die Vereinigung der
+  Muster auf dem Text und auf dem Text ohne diese Zeichen; der Platzhalter
+  deckt die ganze ursprüngliche Spanne samt der Zeichen darin ab, und der
+  Rest eines Tokens hinter dem Platzhalter wird auch dann mitmaskiert, wenn
+  ein solches Zeichen darin steht. Das gilt für jeden Weg des Redactors
+  (Befehlsausgabe, Chat, Aktivitäts- und Bestätigungstexte, Live-Ausgabe)
+  und für Sitzungs-Geheimnisse. Zeichen innerhalb oder unmittelbar neben einer
+  maskierten Spanne entfallen; außerhalb bleiben sie erhalten. Text ohne
+  Geheimnis bleibt unverändert (z. B. arabischer Text mit Bidi-Marken).
+  Ein Sitzungs-Geheimnis, das nach Abzug seiner Formatzeichen weniger als vier
+  Bytes (UTF-8) übrig behält oder überwiegend unsichtbar ist oder mit einem solchen Zeichen
+  beginnt oder endet, wird wie bisher nur byte-genau gefunden, damit es nicht
+  überall maskiert, wo seine wenigen sichtbaren Zeichen stehen. Ein Sitzungs-
+  Geheimnis, das selbst ein Formatzeichen enthält, wird nur gefunden, wenn
+  auch im Text mindestens ein Formatzeichen dazwischen steht oder der Text
+  ihm genau entspricht; der sichtbare Text allein wird nicht maskiert.
+  Überlappen sich die Fundstellen mehrerer Sitzungs-Geheimnisse, wird die
+  ganze Spanne maskiert; von keinem bleibt ein sichtbarer Rest.
+  Die Muster-Regeln sehen den Text so, wie sie ihn ohne das Formatzeichen-
+  Überspringen sähen (nur byte-genau gefundene Sitzungs-Geheimnisse
+  maskiert); ein Fund über Formatzeichen hinweg kommt hinzu und nimmt ihnen
+  keinen Anker (etwa ein Schlüsselwort) weg, es sei denn, er überlappt ein
+  byte-genau gefundenes Geheimnis.
 - **Nie weniger maskiert als ohne Escape-Behandlung.** Enthält die Ausgabe
-  eine Escape-Einleitung, gilt die Vereinigung zweier Sichten: die Muster auf
-  dem Rohtext (wie ohne Escape-Behandlung) und auf dem bereinigten Text. Was
-  eine Sicht trifft, ist im Ergebnis maskiert; trifft ein Rohtext-Treffer nur
+  eine Escape-Einleitung oder ein Formatzeichen, gilt die Vereinigung der
+  Sichten: die Muster auf dem Rohtext (wie ohne Escape-Behandlung), auf dem
+  Text ohne Escape-Folgen und Formatzeichen und, wenn beides vorkommt, auf den
+  beiden Texten, aus denen nur eine der beiden Arten entfernt ist (so zählt
+  auch eine Grenze aus Formatzeichen und Escape-Folge, und ein Wert läuft über
+  eine Escape-Folge hinweg weiter). Was eine Sicht trifft, ist im Ergebnis maskiert; trifft ein Rohtext-Treffer nur
   einen Teil einer entfernten Folge, wird der ganze berührte Abschnitt des
   bereinigten Textes maskiert. So bleibt auch ein Geheimnis direkt hinter einer
   unvollständigen Folge (`ESC␠`, `ESC(`, `ESC[31;`) nicht im Klartext.
