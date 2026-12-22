@@ -201,7 +201,6 @@ const NFS4_MAX_WHO: usize = 1024;
 /// refused.
 #[cfg(target_os = "linux")]
 pub(crate) fn nfs4_acl_verdict(value: &[u8]) -> Result<(), &'static str> {
-    const MALFORMED: &str = "has an ACL that cannot be read (ACL not allowed)";
     fn take<'a>(rest: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
         let (head, tail) = rest.split_at_checked(n)?;
         *rest = tail;
@@ -211,27 +210,30 @@ pub(crate) fn nfs4_acl_verdict(value: &[u8]) -> Result<(), &'static str> {
         take(rest, 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
     }
     let mut rest = value;
-    let count = usize::try_from(word(&mut rest).ok_or(MALFORMED)?).map_err(|_| MALFORMED)?;
+    let count =
+        usize::try_from(word(&mut rest).ok_or(ACL_MALFORMED)?).map_err(|_| ACL_MALFORMED)?;
     if count > NFS4_MAX_ACES {
-        return Err(MALFORMED);
+        return Err(ACL_MALFORMED);
     }
     let mut writer = false;
     for _ in 0..count {
         let (ace_type, _flag, mask) =
-            (|| Some((word(&mut rest)?, word(&mut rest)?, word(&mut rest)?)))().ok_or(MALFORMED)?;
-        let len = usize::try_from(word(&mut rest).ok_or(MALFORMED)?).map_err(|_| MALFORMED)?;
+            (|| Some((word(&mut rest)?, word(&mut rest)?, word(&mut rest)?)))()
+                .ok_or(ACL_MALFORMED)?;
+        let len =
+            usize::try_from(word(&mut rest).ok_or(ACL_MALFORMED)?).map_err(|_| ACL_MALFORMED)?;
         if len > NFS4_MAX_WHO {
-            return Err(MALFORMED);
+            return Err(ACL_MALFORMED);
         }
-        let who = take(&mut rest, len).ok_or(MALFORMED)?;
-        take(&mut rest, (4 - len % 4) % 4).ok_or(MALFORMED)?;
-        std::str::from_utf8(who).map_err(|_| MALFORMED)?;
+        let who = take(&mut rest, len).ok_or(ACL_MALFORMED)?;
+        take(&mut rest, (4 - len % 4) % 4).ok_or(ACL_MALFORMED)?;
+        std::str::from_utf8(who).map_err(|_| ACL_MALFORMED)?;
         if ace_type == NFS4_ACE_ALLOW && mask & NFS4_WRITE_MASK != 0 && who != b"OWNER@" {
             writer = true;
         }
     }
     if !rest.is_empty() {
-        return Err(MALFORMED);
+        return Err(ACL_MALFORMED);
     }
     if writer {
         return Err(REASON_NFS4_ACL_WRITE);
@@ -239,22 +241,19 @@ pub(crate) fn nfs4_acl_verdict(value: &[u8]) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Judges the ACL of one object. `read` is a `getxattr` flavour taking the
-/// attribute name. The POSIX ACL `posix_name` decides; only where the
-/// filesystem lacks POSIX ACLs (`ENOTSUP`) and `nfs4_fallback` is set is the
-/// NFSv4 ACL read, where `ENODATA` and `ENOTSUP` mean no ACL.
+/// Judges the access ACL of one object. `read` is a `getxattr` flavour taking
+/// the attribute name. The POSIX access ACL decides; only where the
+/// filesystem lacks POSIX ACLs (`ENOTSUP`) is the NFSv4 ACL read, where
+/// `ENODATA` and `ENOTSUP` mean no ACL.
 #[cfg(target_os = "linux")]
 pub(crate) fn check_acl_with(
     what: &str,
-    posix_name: &std::ffi::CStr,
-    nfs4_fallback: bool,
     read: impl Fn(&std::ffi::CStr, *mut libc::c_void, usize) -> std::io::Result<usize>,
 ) -> Result<(), String> {
     let fail = |why: &str| format!("{what} {why}");
-    match read_acl(what, |b, l| read(posix_name, b, l))? {
+    match read_acl(what, |b, l| read(XATTR_ACCESS, b, l))? {
         AclRead::Value(v) => acl_verdict(&v).map_err(fail),
         AclRead::Absent => Ok(()),
-        AclRead::Unsupported if !nfs4_fallback => Ok(()),
         AclRead::Unsupported => match read_acl(what, |b, l| read(NFS4_XATTR_NAME, b, l))? {
             AclRead::Value(v) => nfs4_acl_verdict(&v).map_err(fail),
             AclRead::Absent | AclRead::Unsupported => Ok(()),
@@ -319,7 +318,7 @@ pub(crate) fn check_path_acl_via(
     getxattr: PathGetXattr,
 ) -> Result<(), String> {
     let c_path = path_cstring(path, what)?;
-    check_acl_with(what, XATTR_ACCESS, true, |attr, buf, len| {
+    check_acl_with(what, |attr, buf, len| {
         xattr_result(getxattr(&c_path, attr, buf, len))
     })
 }
@@ -371,7 +370,7 @@ pub(crate) fn check_file_acl_via(
 ) -> Result<(), String> {
     use std::os::fd::AsRawFd;
     let fd = file.as_raw_fd();
-    check_acl_with(what, XATTR_ACCESS, true, |attr, buf, len| {
+    check_acl_with(what, |attr, buf, len| {
         xattr_result(getxattr(fd, attr, buf, len))
     })
 }

@@ -888,35 +888,26 @@ mod unix {
         let calls = RefCell::new(Vec::new());
         let run = |posix: i32, nfs4: Result<Vec<u8>, i32>| {
             calls.borrow_mut().clear();
-            crate::data_dir_trust::acl::check_acl_with(
-                "the data directory /d",
-                c"system.posix_acl_access",
-                true,
-                |name, buf, len| {
-                    calls.borrow_mut().push(name.to_str().unwrap().to_owned());
-                    let result = if name == c"system.posix_acl_access" {
-                        Err(posix)
-                    } else {
-                        nfs4.clone()
-                    };
-                    match result {
-                        Err(errno) => Err(std::io::Error::from_raw_os_error(errno)),
-                        Ok(v) => {
-                            assert!(len >= v.len());
-                            // SAFETY: `buf` has `len >= v.len()` writable bytes.
-                            #[allow(unsafe_code)]
-                            unsafe {
-                                std::ptr::copy_nonoverlapping(
-                                    v.as_ptr(),
-                                    buf.cast::<u8>(),
-                                    v.len(),
-                                );
-                            }
-                            Ok(v.len())
+            crate::data_dir_trust::acl::check_acl_with("the data directory /d", |name, buf, len| {
+                calls.borrow_mut().push(name.to_str().unwrap().to_owned());
+                let result = if name == c"system.posix_acl_access" {
+                    Err(posix)
+                } else {
+                    nfs4.clone()
+                };
+                match result {
+                    Err(errno) => Err(std::io::Error::from_raw_os_error(errno)),
+                    Ok(v) => {
+                        assert!(len >= v.len());
+                        // SAFETY: `buf` has `len >= v.len()` writable bytes.
+                        #[allow(unsafe_code)]
+                        unsafe {
+                            std::ptr::copy_nonoverlapping(v.as_ptr(), buf.cast::<u8>(), v.len());
                         }
+                        Ok(v.len())
                     }
-                },
-            )
+                }
+            })
         };
         let writer = nfs4_value(&[(0, 0x2, "alice@x")]);
         // No POSIX ACL: the NFSv4 attribute is not consulted.
@@ -1006,23 +997,6 @@ mod unix {
         SEEN.lock().unwrap().clear();
         assert!(check_path_default_acl_via(dir.path(), "the data directory /d", by_path).is_ok());
         assert_eq!(*SEEN.lock().unwrap(), ["system.posix_acl_default"]);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn test_default_acl_does_not_fall_back_to_nfs4() {
-        let calls = std::cell::RefCell::new(Vec::new());
-        let r = crate::data_dir_trust::acl::check_acl_with(
-            "the data directory /d (default ACL)",
-            c"system.posix_acl_default",
-            false,
-            |name, _buf, _len| {
-                calls.borrow_mut().push(name.to_str().unwrap().to_owned());
-                Err(std::io::Error::from_raw_os_error(libc::ENOTSUP))
-            },
-        );
-        assert!(r.is_ok());
-        assert_eq!(*calls.borrow(), ["system.posix_acl_default"]);
     }
 
     #[cfg(target_os = "linux")]
