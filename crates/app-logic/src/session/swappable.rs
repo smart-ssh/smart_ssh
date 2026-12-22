@@ -124,7 +124,7 @@ impl Literal {
     }
 }
 
-/// Calls of the format-skipping comparison on this thread (tests only).
+// Calls of the format-skipping comparison on this thread (tests only).
 #[cfg(test)]
 thread_local! {
     static SKIPPING_COMPARISONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
