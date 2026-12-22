@@ -152,6 +152,10 @@ impl LocalFileSession {
 struct LocalExclusiveWriter {
     file: tokio::fs::File,
     path: String,
+    /// Test seam (issue #2336): a real file system cannot be made to fail
+    /// on sync in a unit test, so a test injects the error kind here.
+    #[cfg(test)]
+    sync_error: Option<std::io::ErrorKind>,
 }
 
 #[async_trait]
@@ -170,7 +174,20 @@ impl ExclusiveFileWriter for LocalExclusiveWriter {
 
     async fn finish(mut self: Box<Self>) -> Result<(), SshError> {
         use tokio::io::AsyncWriteExt;
-        self.file.flush().await.map_err(|e| io_err(&self.path, e))
+        // Network and FUSE file systems often report quota or I/O errors only
+        // on sync or close, so both steps must fail the backup (issue #2336).
+        self.file.flush().await.map_err(|e| io_err(&self.path, e))?;
+        #[cfg(test)]
+        if let Some(kind) = self.sync_error {
+            return Err(io_err(&self.path, std::io::Error::from(kind)));
+        }
+        self.file
+            .sync_all()
+            .await
+            .map_err(|e| io_err(&self.path, e))?;
+        // Closed here, not by an implicit drop at the end of the scope.
+        drop(self.file);
+        Ok(())
     }
 }
 
@@ -439,6 +456,8 @@ impl SftpSession for LocalFileSession {
         Ok(Box::new(LocalExclusiveWriter {
             file,
             path: path.to_string(),
+            #[cfg(test)]
+            sync_error: None,
         }))
     }
 
@@ -784,6 +803,28 @@ mod tests {
                 b"abcdexyz"
             );
         }
+    }
+
+    /// Issue #2336: an error reported by the sync step fails `finish()` and
+    /// names the path; a normal finish stores every byte.
+    #[tokio::test]
+    async fn test_exclusive_writer_finish_reports_sync_error_naming_the_path() {
+        let home = tempfile::tempdir().unwrap();
+        let file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(home.path().join("backup.bin"))
+            .await
+            .unwrap();
+        let mut writer = Box::new(LocalExclusiveWriter {
+            file,
+            path: "backup.bin".to_string(),
+            sync_error: Some(std::io::ErrorKind::StorageFull),
+        });
+        writer.write(0, b"abc").await.unwrap();
+        let err = writer.finish().await.unwrap_err();
+        assert_eq!(err.code(), "SSH_CHANNEL_ERROR");
+        assert!(err.to_string().contains("backup.bin"), "{err}");
     }
 
     /// Issue #10: write, read, stat, rename, create/remove dir and delete
