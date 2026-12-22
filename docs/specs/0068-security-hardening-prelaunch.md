@@ -72,6 +72,10 @@ Regeln dafür:
   und für Sitzungs-Geheimnisse. Zeichen innerhalb oder unmittelbar neben einer
   maskierten Spanne entfallen; außerhalb bleiben sie erhalten. Text ohne
   Geheimnis bleibt unverändert (z. B. arabischer Text mit Bidi-Marken).
+  Ein Sitzungs-Geheimnis, das nach Abzug seiner Formatzeichen kürzer als vier
+  Zeichen oder überwiegend unsichtbar ist oder mit einem solchen Zeichen
+  beginnt oder endet, wird wie bisher nur byte-genau gefunden, damit es nicht
+  überall maskiert, wo seine wenigen sichtbaren Zeichen stehen.
 - **Nie weniger maskiert als ohne Escape-Behandlung.** Enthält die Ausgabe
   eine Escape-Einleitung, gilt die Vereinigung zweier Sichten: die Muster auf
   dem Rohtext (wie ohne Escape-Behandlung) und auf dem bereinigten Text. Was

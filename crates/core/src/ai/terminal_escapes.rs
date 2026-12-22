@@ -4,9 +4,10 @@
 //! Colour and cursor codes between a key and its value, inside a PEM header
 //! or in front of a token break every redaction pattern. The redactor masks
 //! the union of the patterns on the raw text and on the text with the
-//! sequences removed ([`redact_escaped`]), and, in both views, of the ranges
-//! of the second redaction pass (issue #1951); the output never carries an
-//! escape sequence. Removed: CSI (`ESC [` … final byte `0x40–0x7E`, also the 8-bit
+//! sequences removed ([`redact_escaped`]; with both escape sequences and
+//! format characters in the text, also on the two views with only one kind
+//! removed), and, in every view, of the ranges of the second redaction pass
+//! (issue #1951); the output never carries an escape sequence. Removed: CSI (`ESC [` … final byte `0x40–0x7E`, also the 8-bit
 //! `0x9B` form), string sequences (OSC `ESC ]`, DCS, SOS, PM, APC up to
 //! `BEL` or `ESC \`), other two- and three-byte `ESC` sequences and a lone
 //! `ESC`. SGR (`m`) and erase (`K`) leave no trace; every other sequence
@@ -52,7 +53,8 @@ pub(crate) fn decode(data: &[u8]) -> String {
 }
 
 /// True if `text` contains an escape introducer (`ESC` or `0x9B`). Text
-/// without one takes the plain redaction path, byte for byte as before.
+/// without one and without a format character (see [`needs_strip`]) takes the
+/// plain redaction path, byte for byte as before.
 pub(crate) fn has_introducer(text: &str) -> bool {
     text.contains(['\u{1B}', '\u{9B}'])
 }
@@ -381,7 +383,7 @@ fn track(input: &str, rules: &Rules<'_>) -> Tracked {
 /// Redacts decoded text that contains an escape introducer or a format
 /// character (issues #1605, #1956).
 ///
-/// The result masks the union of four views of the text, each with the
+/// The result masks the union of up to four views of the text, each with the
 /// patterns and the second pass (`extra`) run on it: (a) the raw text, as
 /// before escape handling existed, so nothing masked there can leak; (b) the
 /// text without escape sequences (each becomes one space) and without format
@@ -400,10 +402,35 @@ pub(crate) fn redact_escaped(
     extra: &SpanFinder<'_>,
     placeholder: &str,
 ) -> String {
+    redact_escaped_views(raw, rules, extra, placeholder, false)
+}
+
+/// [`redact_escaped`]; `all_views` builds all four views even where one equals
+/// another (for the test that leaving them out changes nothing).
+pub(crate) fn redact_escaped_views(
+    raw: &str,
+    rules: &Rules<'_>,
+    extra: &SpanFinder<'_>,
+    placeholder: &str,
+    all_views: bool,
+) -> String {
     let stripped = strip_tracked(raw, true, true);
     let mut effects = RawEffects::default();
-    for (esc, fmt) in [(false, false), (true, false), (false, true)] {
-        effects.add(raw.len(), &strip_tracked(raw, esc, fmt), rules, extra);
+    effects.add(raw.len(), &strip_tracked(raw, false, false), rules, extra);
+    // Without a format character, view (c) is the stripped view and (d) the
+    // raw one, and nothing needs to be dropped inside a masked span: neither
+    // is built. Without an escape sequence, (c) is the raw view and (d) the
+    // stripped one, which is not built again: its matches also decide where
+    // a format character inside a masked span goes.
+    let has_fmt = all_views || raw.chars().any(is_format_char);
+    if has_fmt {
+        let has_esc = all_views || has_introducer(raw);
+        if has_esc {
+            effects.add(raw.len(), &strip_tracked(raw, true, false), rules, extra);
+            effects.add(raw.len(), &strip_tracked(raw, false, true), rules, extra);
+        } else {
+            effects.add(raw.len(), &stripped, rules, extra);
+        }
     }
     let rule_ranges = merge_ranges(effects.rule.iter().chain(&effects.extra));
     let extra_ranges = merge_ranges(effects.extra.iter());

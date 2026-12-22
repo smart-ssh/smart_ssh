@@ -346,3 +346,29 @@ fn test_every_format_range_is_handled_by_the_redactor() {
         }
     }
 }
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(300))]
+
+    /// The extra views are built only where escape sequences and format
+    /// characters are both in the text; leaving them out elsewhere changes
+    /// nothing (issue #1956): same output as with all four views.
+    #[test]
+    fn skipping_the_views_that_equal_another_changes_nothing(
+        (text, _secrets) in super::redactor_generators::document(),
+        marks in proptest::collection::vec(
+            (0usize..2000, proptest::sample::select(vec![
+                '\u{200B}', '\u{AD}', '\u{202E}', '\u{1B}', '\u{9B}', ' ', '=', 'm'])),
+            0..6),
+    ) {
+        let input = with_marks(&text, &marks);
+        let rule_a = regex::Regex::new(r"AKIA[A-Z0-9]{12,}").unwrap();
+        let rule_b = regex::Regex::new(r"(?i)(?P<head>password\s*=\s*)\S+").unwrap();
+        let rule_c = regex::Regex::new(r"\u{200B} tok\d+").unwrap();
+        let rules = [(&rule_a, "[REDACTED]"), (&rule_b, "${head}[REDACTED]"), (&rule_c, "[REDACTED]")];
+        let extra = |t: &str| super::redactor_key_names::secret_spans(t, &[]);
+        let run = |all| super::terminal_escapes::redact_escaped_views(
+            &input, &rules, &extra, "[REDACTED]", all);
+        proptest::prop_assert_eq!(run(false), run(true), "{:?}", input);
+    }
+}
