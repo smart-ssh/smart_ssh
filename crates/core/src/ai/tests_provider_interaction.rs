@@ -264,9 +264,9 @@ fn sanitized_checked_ignores_control_characters_but_sees_a_split_secret() {
 
 /// Issue #2335: bidi formatting characters are removed from every text field,
 /// U+2028/U+2029 become a line break (detail) or a space (one-line fields).
-const BIDI: [char; 14] = [
+const BIDI: [char; 12] = [
     '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}',
-    '\u{2069}', '\u{200e}', '\u{200f}', '\u{061c}', '\u{202e}', '\u{2066}',
+    '\u{2069}', '\u{200e}', '\u{200f}', '\u{061c}',
 ];
 
 #[test]

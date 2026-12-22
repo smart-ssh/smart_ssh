@@ -212,7 +212,7 @@ impl ProviderConfirmation {
     /// Same result as [`Self::sanitized`], plus a flag that is `true` when
     /// redaction changed or a length limit cut the title, the detail or an
     /// option label, i.e. the user does not see everything the provider sent.
-    /// Stripping control characters alone does not set it. An integration can
+    /// Stripping control or bidi characters alone does not set it. An integration can
     /// use it to refuse an "allow" choice for a request that is not fully
     /// visible.
     pub fn sanitized_checked(self, redactor: &dyn OutputRedactor) -> (Self, bool) {
