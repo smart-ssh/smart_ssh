@@ -44,6 +44,11 @@ pub struct SwappableRedactor {
     /// They survive a reconnect (the swap only replaces `inner`) and are
     /// masked before the pattern-based redactor runs.
     literal_secrets: std::sync::RwLock<Vec<Vec<u8>>>,
+    /// Issue #2334: the sudo password the installed pattern redactor was built
+    /// from, recorded by a rebuild that applies. `None` = not recorded (the
+    /// pattern came from a connect or reconnect, i.e. from the session's own
+    /// sudo password); `Some(None)` = built without a sudo password.
+    pattern_sudo: std::sync::RwLock<Option<Option<secrecy::SecretString>>>,
 }
 
 impl SwappableRedactor {
@@ -52,6 +57,7 @@ impl SwappableRedactor {
         Self {
             inner: std::sync::RwLock::new(Arc::from(redactor)),
             literal_secrets: std::sync::RwLock::new(Vec::new()),
+            pattern_sudo: std::sync::RwLock::new(None),
         }
     }
 
@@ -60,8 +66,24 @@ impl SwappableRedactor {
     }
 
     /// Swaps the pattern-based redactor; the literal secret set stays.
+    /// The recorded sudo password of the pattern is dropped: whoever swaps
+    /// without recording one built it from the session's own password.
     pub(super) fn replace(&self, redactor: Box<dyn OutputRedactor>) {
+        *write_tolerating_poison(&self.pattern_sudo) = None;
         *write_tolerating_poison(&self.inner) = Arc::from(redactor);
+    }
+
+    /// Issue #2334: records the sudo password the pattern redactor just
+    /// swapped in was built from. Call right after the swap, under the
+    /// rebuild apply lock.
+    pub(crate) fn record_pattern_sudo(&self, sudo: Option<secrecy::SecretString>) {
+        *write_tolerating_poison(&self.pattern_sudo) = Some(sudo);
+    }
+
+    /// The sudo password the installed pattern was built from, if a rebuild
+    /// recorded it.
+    pub(crate) fn recorded_pattern_sudo(&self) -> Option<Option<secrecy::SecretString>> {
+        read_tolerating_poison(&self.pattern_sudo).clone()
     }
 
     /// Issue #635: replaces the pattern-based redactor **and** the literal

@@ -509,6 +509,7 @@ pub async fn rebuild_redactors_for_sessions(
             ticket,
             redactor,
             &secrets,
+            sudo_now.as_ref(),
             lookup_complete,
             !(lookup_complete && compiled),
             || {},
@@ -547,22 +548,30 @@ async fn rebuild_group_chain(
 /// the secret read. A rebuild older than one already applied for the server
 /// (issue #2334) is stale: it applies no rebuilt redactor and leaves the flag alone, but
 /// its `secrets` still extend the session's masking (the redactor is rebuilt
-/// from the sudo password plus the union of the current literal set and
-/// `secrets`, see [`extend_redactor_under_lock`]), so it never masks less than
-/// it did before the ordering existed; `false` is returned. `between`
-/// runs after the swap, before the store (a test hook).
+/// from the sudo password the installed pattern was built from plus the union
+/// of the current literal set, `secrets` and the stale rebuild's own `sudo`
+/// read, see [`extend_redactor_under_lock`]), so it never masks less than it
+/// did before the ordering existed; `false` is returned. An applied rebuild
+/// records the `sudo` its pattern was built from. `between` runs after the
+/// swap, before the store (a test hook).
+#[allow(clippy::too_many_arguments)] // one locked step; each input is a distinct fact of the rebuild
 pub(crate) fn apply_rebuilt_redactor(
     session: &crate::session::Session,
     ticket: crate::session::RebuildTicket<'_>,
     redactor: Box<dyn OutputRedactor>,
     secrets: &[SecretString],
+    sudo: Option<&SecretString>,
     lookup_complete: bool,
     incomplete: bool,
     between: impl FnOnce(),
 ) -> bool {
     let guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
     if !ticket.claim(&guard, session.server_id) {
-        extend_redactor_under_lock(session, &guard, secrets);
+        // The stale read's sudo password joins the literals: it may be newer
+        // than the one the installed pattern was built from.
+        let mut extend: Vec<SecretString> = secrets.to_vec();
+        extend.extend(sudo.cloned());
+        extend_redactor_under_lock(session, &guard, &extend);
         return false;
     }
     if lookup_complete {
@@ -574,6 +583,7 @@ pub(crate) fn apply_rebuilt_redactor(
         session.swap_redactor(redactor);
         session.redactor.add_secret_values(secrets);
     }
+    session.redactor.record_pattern_sudo(sudo.cloned());
     between();
     // Issue #1533: the flag on activity events mirrors this rebuild.
     session
@@ -586,8 +596,9 @@ pub(crate) fn apply_rebuilt_redactor(
     true
 }
 
-/// Swaps in a redactor built from the sudo password plus the union of the
-/// session's current literal set and `secrets`, and keeps that union as the
+/// Swaps in a redactor built from the sudo password the installed pattern was
+/// built from (the one a rebuild recorded, else the session's own) plus the
+/// union of the session's current literal set and `secrets`, and keeps that union as the
 /// literal set. Never shrinks what is masked and leaves the "redaction
 /// incomplete" flag alone. Returns whether every literal compiled. Needs the
 /// apply lock (`_guard`) so no rebuild swaps in between the read and the swap.
@@ -596,11 +607,16 @@ fn extend_redactor_under_lock(
     _guard: &std::sync::MutexGuard<'_, ()>,
     secrets: &[SecretString],
 ) -> bool {
-    let sudo = session.safety.sudo_password.get().map(|p| (*p).clone());
+    let sudo = session
+        .redactor
+        .recorded_pattern_sudo()
+        .unwrap_or_else(|| session.safety.sudo_password.get().map(|p| (*p).clone()));
     let mut union = session.redactor.literal_secret_values();
     union.extend(secrets.iter().cloned());
     let (redactor, compiled) = redactor_with_secrets_checked(sudo.as_ref(), &union);
     session.swap_redactor_with_literals(redactor, &union);
+    // The swap forgot the record; the new pattern was built from `sudo`.
+    session.redactor.record_pattern_sudo(sudo);
     compiled
 }
 
@@ -610,8 +626,8 @@ fn extend_redactor_under_lock(
 /// rebuild requested in between does not reach it. Call right after the
 /// insert. It masks like a rebuild: the scope is built
 /// as a rebuild builds it, and under the apply lock a redactor from the sudo
-/// password plus the union of the current literal set and the re-read secrets
-/// replaces the old one. It never shrinks the literal set, and raises
+/// password the installed pattern was built from plus the union of the current
+/// literal set and the re-read secrets replaces the old one. It never shrinks the literal set, and raises
 /// "redaction incomplete" when the lookup was incomplete or a literal does
 /// not compile.
 pub async fn extend_registered_session_redactor(
