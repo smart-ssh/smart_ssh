@@ -633,37 +633,44 @@ async fn test_2270_folder_upload_does_not_create_a_subfolder_in_a_linked_folder(
 /// keeps the file and names it.
 #[tokio::test]
 async fn test_2270_cleanup_removes_only_below_folders_nobody_else_can_change() {
-    // (uid, mode, removed)
-    let cases: [(Option<u32>, u32, bool); 7] = [
-        (Some(0), 0o755, true),
-        (Some(0), 0o1777, true),
-        (Some(0), 0o777, false),
-        (Some(0), 0o775, false),
-        (Some(0), 0o757, false),
-        (Some(1000), 0o755, false),
-        (None, 0o755, false),
+    // (file uid, folder uid, folder mode, removed)
+    let cases: [(u32, Option<u32>, u32, bool); 9] = [
+        (0, Some(0), 0o755, true),
+        (0, Some(0), 0o1777, true),
+        (0, Some(0), 0o777, false),
+        (0, Some(0), 0o775, false),
+        (0, Some(0), 0o757, false),
+        (0, Some(1000), 0o755, false),
+        (0, None, 0o755, false),
+        // The upload ran as a user: a folder of that user or of root is fine,
+        // one of another user is not.
+        (1000, Some(1000), 0o755, true),
+        (1000, Some(1001), 0o755, false),
     ];
-    for (uid, permissions, removed) in cases {
+    for (file_uid, uid, permissions, removed) in cases {
         let s = setup().await;
         let remote = s
             .remote
             .clone()
             .with_write_failure_containing("fail")
-            .with_lstat_rule(move |p| {
-                (p == "/t").then(|| {
-                    Ok(RemoteEntry {
-                        uid,
-                        permissions,
-                        ..lstat_entry(p, true, false)
-                    })
-                })
+            .with_lstat_rule(move |p| match p {
+                "/t" => Some(Ok(RemoteEntry {
+                    uid,
+                    permissions,
+                    ..lstat_entry(p, true, false)
+                })),
+                "/t/fail.txt" => Some(Ok(RemoteEntry {
+                    uid: Some(file_uid),
+                    ..lstat_entry(p, false, false)
+                })),
+                _ => None,
             });
         s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
         let local = granted_file(&s, "fail.txt", b"neu");
         upload_with(&s, &local, "/t/fail.txt", false)
             .await
             .expect_err("write fails");
-        let label = format!("uid {uid:?}, mode {permissions:o}");
+        let label = format!("file uid {file_uid}, folder uid {uid:?}, mode {permissions:o}");
         assert_eq!(
             remote.file_content("/t/fail.txt").is_none(),
             removed,
