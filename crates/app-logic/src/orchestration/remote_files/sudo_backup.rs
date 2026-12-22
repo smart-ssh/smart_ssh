@@ -98,7 +98,9 @@ fn is_cp_copy_error_too_large(stderr: &str, tmp: &str) -> bool {
 /// (SFTP has no inode, so this is the strongest identity check available).
 /// Anything else, or a failed check, fails the backup, and a stray entry
 /// inside a directory is removed. The sibling is removed whether or not the
-/// copy, the link or the checks succeeded; the first error wins. The copy is
+/// copy, the link or the checks succeeded; the first error wins. Exception: a size-limit
+/// error whose sibling removal failed too becomes `SftpBackupSizeLeftover`,
+/// naming the leftover copy. The copy is
 /// bounded by `old_size` (see [`privileged_copy_command`]); hitting that bound
 /// fails with `SftpBackupSizeMismatch`. Needs a file system that allows hard
 /// links; otherwise the backup, and with it the write, fails.
