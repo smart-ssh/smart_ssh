@@ -190,6 +190,11 @@ eigenes Usage-Logging für `prompt_tokens_details.cached_tokens` (OpenAIs
 diese Spec nicht verlangt (Teil 5 spricht wörtlich von "jeder
 Anthropic-Antwort").
 
+*Nachtrag (Issue #2048):* Das ist überholt. `log_cache_usage` ist durch
+`log_request_usage` ersetzt, die dort loggt, wo die Provider
+`AiEvent::RequestUsage` ausgeben (Anthropic und OpenAI-kompatibel), mit den
+endgültigen Zahlen inklusive Ausgabe-Tokens (Spec 0064, Teil 5).
+
 ## Konsequenzen
 
 - `SystemContextParts` verliert das `remote_os_info`-Feld ersatzlos —

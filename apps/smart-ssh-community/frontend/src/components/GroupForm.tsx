@@ -57,9 +57,10 @@ export function GroupForm({
   // Issue #63: Felder nur dann aus `existing`/`defaultParentId` füllen,
   // wenn sich das bearbeitete Element selbst ändert (oder `existing` zum
   // ersten Mal verfügbar wird) — NICHT bei jedem Neuladen von `allGroups`.
-  // `existing` ist nach jedem `reload()` ein neues Objekt; früher setzte
-  // das jede ungespeicherte Eingabe (z. B. den Namen) zurück, etwa nach
-  // dem Verschieben einer beliebigen Gruppe oder eines Servers.
+  // `existing` ist nach jedem `reload()` ein neues Objekt; ein Abgleich bei
+  // jedem Neuladen würde jede ungespeicherte Eingabe (z. B. den Namen)
+  // zurücksetzen, etwa nach dem Verschieben einer beliebigen Gruppe oder
+  // eines Servers.
   const syncedFor = useRef<string | null>(null);
   useEffect(() => {
     const identity = isCreate ? `new:${defaultParentId ?? ""}` : existing ? `group:${existing.id}` : null;

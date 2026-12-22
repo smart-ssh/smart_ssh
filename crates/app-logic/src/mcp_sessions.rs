@@ -1,21 +1,18 @@
 //! Spec 0104 / Issue #50: eigene MCP-Sitzungen je (Server, MCP-Client).
 //!
-//! Bis hierhin landete eine MCP-Anfrage in einer bereits offenen, verbundenen
-//! Nutzer-Sitzung desselben Servers (Spec 0028, Abschnitt 9a alt: "existiert
-//! bereits ein Tab für diesen Server, wird dieser verwendet"). MCP-Ausgaben
-//! liefen dadurch in den KI-Verlauf des Nutzers, der Tab wurde nach vorne
-//! geholt. Diese Registry trennt das: Eine MCP-Anfrage wird ausschließlich
-//! einer Sitzung zugeordnet, die **für genau diesen MCP-Client auf genau
-//! diesem Server** angelegt wurde. Eine Nutzer-Sitzung ist hier nie
-//! eingetragen und kann deshalb nie getroffen werden — die Trennung ist
-//! keine zusätzliche Prüfung im Ausführungspfad, sondern eine Folge davon,
+//! Eine MCP-Anfrage wird ausschließlich einer Sitzung zugeordnet, die **für
+//! genau diesen MCP-Client auf genau diesem Server** angelegt wurde. Eine
+//! Nutzer-Sitzung ist hier nie eingetragen und kann deshalb nie getroffen
+//! werden: MCP-Ausgaben laufen nie in den KI-Verlauf des Nutzers, und kein
+//! Tab des Nutzers wird nach vorne geholt. Die Trennung ist keine
+//! zusätzliche Prüfung im Ausführungspfad, sondern eine Folge davon,
 //! welche Sitzung `app_shell::mcp_backend` überhaupt in der Hand hat.
 //!
 //! Filter-Engine, Redaction, Fencing und der erzwungene Confirm-Zweig
-//! (`FILTER_MCP_ORIGIN_REQUIRES_CONFIRM`) bleiben unverändert: Die
-//! MCP-Sitzung ist eine ganz normale `Session` mit eigenem Transport,
-//! eigener Filter-Engine und eigenem Redactor, und jede Aktion läuft weiter
-//! über `orchestration::handle_mcp_action_proposed`.
+//! (`FILTER_MCP_ORIGIN_REQUIRES_CONFIRM`) gelten für die MCP-Sitzung wie für
+//! jede andere: Sie ist eine ganz normale `Session` mit eigenem Transport,
+//! eigener Filter-Engine und eigenem Redactor, und jede Aktion läuft über
+//! `orchestration::handle_mcp_action_proposed`.
 //!
 //! Bewusst Tauri-frei (Spec 0084), damit Zuordnung, Wiederverwendung und
 //! das Ablehnen offener Bestätigungen beim Schließen ohne `AppHandle`
@@ -60,7 +57,8 @@ pub const MCP_CLIENT_NAME_MAX_CHARS: usize = 64;
 pub const MCP_MAX_SESSIONS_PER_SERVER: usize = 4;
 
 /// Meldung an den MCP-Client, wenn für den Server schon
-/// [`MCP_MAX_SESSIONS_PER_SERVER`] MCP-Sitzungen offen sind.
+/// [`MCP_MAX_SESSIONS_PER_SERVER`] MCP-Sitzungen offen sind (der Text nennt
+/// die Zahl fest, s. dort).
 pub const MCP_SESSION_LIMIT_MESSAGE: &str =
     "Für diesen Server sind bereits 4 MCP-Sitzungen offen (Höchstzahl). \
      Schließe in der App einen MCP-Tab dieses Servers und versuche es erneut.";
@@ -88,6 +86,8 @@ pub struct McpSessionKey {
 }
 
 impl McpSessionKey {
+    /// Builds the key from the server and the normalized client name; a
+    /// missing or empty name is the key of the unnamed client.
     pub fn new(server_id: ServerId, client_name: Option<&str>) -> Self {
         Self {
             server_id,
@@ -95,6 +95,7 @@ impl McpSessionKey {
         }
     }
 
+    /// The server this key belongs to.
     pub fn server_id(&self) -> ServerId {
         self.server_id
     }
@@ -106,10 +107,12 @@ impl McpSessionKey {
 }
 
 /// Was die App über eine MCP-Sitzung weiß — für die Tab-Beschriftung
-/// ("<Client> @ <Server>") und die Sperre von Nutzer-Eingaben.
+/// (`<Client> @ <Server>`) und die Sperre von Nutzer-Eingaben.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpSessionInfo {
+    /// The server the session is connected to.
     pub server_id: ServerId,
+    /// The client's normalized name; `None` for a client without one.
     pub client_name: Option<String>,
 }
 
@@ -155,6 +158,9 @@ struct CreationLockEntry {
     users: usize,
 }
 
+/// Registry of the open MCP sessions: which session serves which
+/// (server, client) key, and the per-key creation locks that keep two
+/// simultaneous requests from opening two connections.
 #[derive(Default)]
 pub struct McpSessionRegistry {
     inner: StdMutex<Inner>,
@@ -199,6 +205,7 @@ impl Drop for CreationLockUser<'_> {
 }
 
 impl McpSessionRegistry {
+    /// An empty registry.
     pub fn new() -> Self {
         Self::default()
     }
@@ -248,10 +255,11 @@ impl McpSessionRegistry {
     /// desselben Servers ist hier nie eingetragen und wird deshalb nie
     /// zurückgegeben, egal ob sie verbunden ist.
     ///
-    /// Ist die eingetragene Sitzung verschwunden oder nicht mehr verbunden,
-    /// wird nur die `current`-Zuordnung gelöst: Die nächste Anfrage legt
-    /// eine neue Sitzung an, ein noch offener alter Tab bleibt als
-    /// MCP-Sitzung gekennzeichnet, bis er geschlossen wird.
+    /// Ist die eingetragene Sitzung nicht mehr verbunden, wird nur die
+    /// `current`-Zuordnung gelöst: Die nächste Anfrage legt eine neue Sitzung
+    /// an, ein noch offener alter Tab bleibt als MCP-Sitzung gekennzeichnet,
+    /// bis er geschlossen wird. Ist die Sitzung ganz verschwunden, wird auch
+    /// ihr Eintrag aus `sessions` entfernt.
     pub fn reusable_session(
         &self,
         key: &McpSessionKey,
@@ -347,6 +355,7 @@ impl McpSessionRegistry {
         Some(info)
     }
 
+    /// What the app knows about the MCP session, or `None` if it is not one.
     pub fn info(&self, session_id: SessionId) -> Option<McpSessionInfo> {
         lock_tolerating_poison(&self.inner)
             .sessions
@@ -354,6 +363,7 @@ impl McpSessionRegistry {
             .cloned()
     }
 
+    /// Whether the session was opened for an MCP client.
     pub fn is_mcp_session(&self, session_id: SessionId) -> bool {
         lock_tolerating_poison(&self.inner)
             .sessions
@@ -405,9 +415,10 @@ impl McpSessionRegistry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnsureMcpSessionError {
     /// Die MCP-Sitzung wurde in der App geschlossen, während die Anfrage
-    /// lief (Spec 0104, §5).
+    /// lief (Spec 0104, §5), oder sie ist trotz Eintrag nicht (mehr) im
+    /// `SessionManager` zu finden.
     Closed,
-    /// Verbindungsaufbau gescheitert — `app-shell` meldet das wie bisher
+    /// Verbindungsaufbau gescheitert — `app-shell` meldet das
     /// als `UnknownServer` an den Client.
     Unavailable,
     /// Issue #68: Für den Server sind schon so viele MCP-Sitzungen offen
@@ -430,11 +441,12 @@ pub enum EnsureMcpSessionError {
 /// 2. `connect(session_id)` baut die Verbindung auf und trägt die Sitzung
 ///    in `sessions` ein (in `app-shell` der `connect_session`-Pfad eines
 ///    manuellen Sidebar-Klicks). Scheitert er, wird die Sitzung
-///    ausgetragen, damit die nächste Anfrage neu verbindet.
+///    ausgetragen (`Unavailable`), damit die nächste Anfrage neu verbindet.
 /// 3. Wurde die Sitzung während `connect` ausgetragen (Tab geschlossen,
 ///    Spec 0104, §5), wird die eben aufgebaute Verbindung über
 ///    `disconnect_orphan(session_id)` wieder getrennt, statt eine Aktion in
-///    einer Sitzung ohne Tab laufen zu lassen.
+///    einer Sitzung ohne Tab laufen zu lassen (`Closed`). Fehlt die Sitzung
+///    im `SessionManager`, ist das Ergebnis ebenfalls `Closed`.
 ///
 /// Tauri-frei (Spec 0084), damit diese Zusammensetzung ohne `AppHandle`
 /// getestet ist; `app_shell::mcp_backend` liefert nur `connect`,

@@ -181,10 +181,9 @@ export function SshConfigImportDialog({ onClose, onImported }: SshConfigImportDi
     });
     try {
       const outcome = await applySshConfigImport(choices);
-      // spec-reviewer-Fund, Runde 1: vorher stand hier nur die Anzahl —
-      // §3.1.9 (b) verlangt aber, dass die Meldung **sagt, warum** ein
-      // Eintrag zurückfiel bzw. **dass** eine Passphrase nachzutragen ist,
-      // je Eintrag.
+      // §3.1.9 (b): Die Meldung nennt nicht nur die Anzahl, sondern **sagt,
+      // warum** ein Eintrag zurückfiel bzw. **dass** eine Passphrase
+      // nachzutragen ist, je Eintrag.
       const parts = [
         t("sshConfigImport.result.success", {
           created: outcome.createdServers,

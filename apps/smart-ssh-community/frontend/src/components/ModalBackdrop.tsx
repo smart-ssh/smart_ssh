@@ -20,7 +20,7 @@ interface ModalBackdropProps {
 }
 
 /** Gemeinsamer Backdrop aller modalen Dialoge (Issue #160, Spec 0014,
- * Abschnitt 5). Er sieht aus wie bisher, meldet den Dialog aber beim
+ * Abschnitt 5). Er meldet den Dialog beim
  * `modalLayer`-Zähler an — dadurch legt `AppHeader` seine
  * Titelleisten-Drag-Schicht über den Backdrop, und das Fenster bleibt
  * ziehbar, solange der Dialog offen ist. Jeder neue modale Dialog

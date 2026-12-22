@@ -379,8 +379,8 @@ async fn test_setup_failure_notice_is_sent_once_per_session() {
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let emitter = TestEmitter::default();
     let sid = Uuid::new_v4();
-    announce_second_opinion_setup_failure(&session, sid, &emitter);
-    announce_second_opinion_setup_failure(&session, sid, &emitter);
+    announce_session_setup_notices(&session, sid, &emitter);
+    announce_session_setup_notices(&session, sid, &emitter);
     let events = emitter.events.lock().unwrap().clone();
     let notices: Vec<_> = events.iter().filter(|(n, _)| n == "chat-error").collect();
     assert_eq!(notices.len(), 1);
@@ -397,8 +397,8 @@ async fn test_inactive_injection_check_notice_is_sent_once() {
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let emitter = TestEmitter::default();
     let sid = Uuid::new_v4();
-    announce_second_opinion_setup_failure(&session, sid, &emitter);
-    announce_second_opinion_setup_failure(&session, sid, &emitter);
+    announce_session_setup_notices(&session, sid, &emitter);
+    announce_session_setup_notices(&session, sid, &emitter);
     let events = emitter.events.lock().unwrap().clone();
     let notices: Vec<_> = events.iter().filter(|(n, _)| n == "chat-error").collect();
     assert_eq!(notices.len(), 1);
@@ -409,7 +409,7 @@ async fn test_inactive_injection_check_notice_is_sent_once() {
 async fn test_no_setup_failure_means_no_notice() {
     let session = test_session(vec![AiEvent::Done], MockSshTransport::default());
     let emitter = TestEmitter::default();
-    announce_second_opinion_setup_failure(&session, Uuid::new_v4(), &emitter);
+    announce_session_setup_notices(&session, Uuid::new_v4(), &emitter);
     assert!(emitter.events.lock().unwrap().is_empty());
 }
 

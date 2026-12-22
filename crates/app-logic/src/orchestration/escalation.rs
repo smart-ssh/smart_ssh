@@ -240,8 +240,8 @@ pub(crate) fn escalate(engine: Decision, facts: &EscalationFacts) -> Escalation 
             "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM",
         );
     }
-    // 11. Server tags could not be read (issue #843). Added last: the codes
-    // of the earlier steps win.
+    // 11. Server tags could not be read (issue #843). The codes of the earlier
+    // steps win.
     if auto(&out) && facts.server_tags_unavailable {
         apply(
             &mut out,

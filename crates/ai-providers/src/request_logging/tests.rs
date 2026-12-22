@@ -3,6 +3,7 @@ use crate::test_support::{
     clear_log_buffer, debug_log_lines, install_test_subscriber_once, log_buffer_text,
     log_lines_at_info_or_above,
 };
+use serde_json::Value;
 
 /// Issue #504: an extension part shows up as a count only — never label,
 /// opaque reference or extension name, at any level.

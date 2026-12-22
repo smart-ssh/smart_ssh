@@ -627,6 +627,7 @@ impl ResponsesHandler {
     ) -> Self {
         Self {
             state: OpenAiStreamState::new(
+                "openai_responses",
                 native_tool_calling,
                 request_id,
                 api_key,
@@ -911,6 +912,76 @@ mod attachment_tests {
         assert!(!events
             .iter()
             .any(|e| matches!(e, RawEvent::Public(AiEvent::Error(_)))));
+    }
+}
+
+#[cfg(test)]
+mod issue_2048_tests {
+    use super::*;
+    use futures::StreamExt;
+
+    async fn run(frames: &[&str], id: Uuid) {
+        let frames: Vec<Result<SseFrame, reqwest::Error>> = frames
+            .iter()
+            .map(|d| {
+                Ok(SseFrame {
+                    event: None,
+                    data: (*d).to_string(),
+                })
+            })
+            .collect();
+        let frames: Pin<Box<dyn Stream<Item = Result<SseFrame, reqwest::Error>> + Send>> =
+            Box::pin(futures::stream::iter(frames));
+        let _: Vec<RawEvent> = frame_stream(frames, true, id, String::new(), Vec::new(), None)
+            .collect()
+            .await;
+    }
+
+    /// A Responses stream with usage logs one line with the final numbers; a
+    /// stream without usage, or one that ends before `response.completed`,
+    /// logs none.
+    #[tokio::test]
+    async fn test_responses_usage_is_logged_once_and_only_when_reported() {
+        crate::test_support::install_test_subscriber_once();
+        crate::test_support::clear_log_buffer();
+        let request_id = Uuid::new_v4();
+        run(
+            &[
+                r#"{"type":"response.output_text.delta","delta":"SECRET-ANSWER-TEXT"}"#,
+                r#"{"type":"response.completed","response":{"model":"m-2","service_tier":"default","usage":{"input_tokens":10,"output_tokens":4,"input_tokens_details":{"cached_tokens":3},"output_tokens_details":{"reasoning_tokens":2}}}}"#,
+            ],
+            request_id,
+        )
+        .await;
+        let lines = crate::test_support::usage_log_fields();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let f = &lines[0];
+        assert_eq!(f["request_id"], request_id.to_string());
+        assert_eq!(f["provider"], "openai_responses");
+        assert_eq!(f["input_tokens"], 10);
+        assert_eq!(f["output_tokens"], 4);
+        assert_eq!(f["cache_read_tokens"], 3);
+        assert_eq!(f["reasoning_tokens"], 2);
+        assert_eq!(f["response_model"], "m-2");
+        assert_eq!(f["service_tier"], "default");
+        assert!(!f.contains_key("web_search_requests"));
+        for key in f.keys() {
+            assert!(crate::test_support::USAGE_LOG_FIELD_NAMES.contains(&key.as_str()));
+        }
+        assert!(!format!("{f:?}").contains("SECRET-ANSWER-TEXT"));
+
+        crate::test_support::clear_log_buffer();
+        run(
+            &[r#"{"type":"response.completed","response":{}}"#],
+            Uuid::new_v4(),
+        )
+        .await;
+        run(
+            &[r#"{"type":"response.output_text.delta","delta":"x"}"#],
+            Uuid::new_v4(),
+        )
+        .await;
+        assert!(crate::test_support::usage_log_fields().is_empty());
     }
 }
 

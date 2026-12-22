@@ -1,8 +1,10 @@
 //! Issue #325 (Spec 0106): forwards the live output of a running command to
 //! the frontend — redacted (`ssh_manager_core::ai::LiveOutputRedactor`) and
 //! throttled to at most one `chat-action-output` event per
-//! [`LIVE_OUTPUT_INTERVAL`] and action. Display only: nothing here reaches
-//! the chat history, the ledger or the AI.
+//! [`LIVE_OUTPUT_INTERVAL`] and action. It also derives the "probably
+//! waiting for input" hint (issue #327) from a quiet stream that ends in a
+//! question and reports it as a waiting-input event. Display only:
+//! nothing here reaches the chat history, the ledger or the AI.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
