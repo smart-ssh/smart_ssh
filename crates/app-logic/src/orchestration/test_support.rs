@@ -464,6 +464,7 @@ pub(crate) fn session_with_ai_provider(
             model_context_window_tokens: usize::MAX / 1_000,
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
+            announced_notes: Default::default(),
             request_paced_at: AsyncMutex::new(None),
         },
         safety: SafetyState {

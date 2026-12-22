@@ -228,8 +228,15 @@ into the chat, minus what the redactor recognises (section 2). Examples:
 - a secret in a configuration file the AI reads, if its format is not one the
   redactor knows;
 - a password you paste into a chat message;
-- a secret you wrote into a server or group note (notes are sent as written,
-  fenced but not redacted, because you authored them).
+- a secret you wrote into a server or group note, if its format is not one the
+  redactor knows (notes are redacted and fenced like other untrusted text).
+
+A changed note reaches the model as a history entry (Spec 0064 Part 8, ADR 0185):
+the text of the note update you confirmed, or the current effective notes after
+a change made elsewhere. Both go through the same redact-then-fence path as the
+notes in the system prompt and set the untrusted-content flag. These entries are
+part of the chat, so the redacted, fenced note text is also stored in the
+encrypted chat history like other action results.
 
 ---
 

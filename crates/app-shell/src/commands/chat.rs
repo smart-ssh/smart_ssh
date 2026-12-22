@@ -235,6 +235,26 @@ async fn push_accepted_message(
     }
 }
 
+/// Issue #2047 (Spec 0064, Part 8): announces changed notes as a history
+/// entry and swaps the freshly built note sections for the session's snapshot.
+/// On a resend the entry goes in front of the trailing user text, which has
+/// to stay the last history entry so the turn can be retried again.
+async fn freeze_note_snapshot(
+    session: &Session,
+    mut parts: app_logic::compaction::SystemContextParts,
+    resend: bool,
+) -> app_logic::compaction::SystemContextParts {
+    app_logic::orchestration::announce_note_changes(session, &parts.note_sections, resend).await;
+    parts.note_sections = session
+        .ai
+        .system_context_parts
+        .lock()
+        .await
+        .note_sections
+        .clone();
+    parts
+}
+
 /// Shared turn entry. `text == None` means "resend the last user turn".
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
@@ -339,6 +359,9 @@ async fn send_turn_impl<R: tauri::Runtime>(
         return Ok(());
     }
     let mut texts = if resend { Vec::new() } else { vec![text] };
+    // Only the first request of a resend repeats the last user text; turns
+    // queued behind it start from a fresh user message.
+    let mut resending = resend;
 
     loop {
         // Spec 0032: `profile_store.get_server` findet den lokalen
@@ -410,6 +433,8 @@ async fn send_turn_impl<R: tauri::Runtime>(
         // wenn er das schon in einer früheren Nachricht tat), muss das Flag
         // spätestens jetzt gesetzt sein. Monoton: `store(true, ...)` nur bei
         // Bedarf, ein bereits gesetztes Flag wird nie zurückgesetzt.
+        // (Issue #2047: the note part of this prompt is replaced by the session's
+        // snapshot below; the flag stays correct either way.)
         if notes_present {
             session
                 .safety
@@ -417,6 +442,12 @@ async fn send_turn_impl<R: tauri::Runtime>(
                 .store(true, std::sync::atomic::Ordering::SeqCst);
         }
 
+        // Issue #2047 (Spec 0064, Part 8): the notes in the system text stay
+        // the snapshot of the session start (or of the last compaction), so
+        // the cached history behind them stays valid. A note that changed
+        // since is announced as one history entry before this message.
+        let updated_system_context_parts =
+            freeze_note_snapshot(session, updated_system_context_parts, resending).await;
         let updated_system_context = updated_system_context_parts.assemble();
         {
             let mut ctx = session.ai.context.lock().await;
@@ -443,6 +474,7 @@ async fn send_turn_impl<R: tauri::Runtime>(
             action_confirmations,
         )
         .await;
+        resending = false;
 
         // Prüfen und Zurücksetzen unter demselben Lock wie das Einreihen —
         // eine gleichzeitig ankommende Nachricht landet entweder noch in

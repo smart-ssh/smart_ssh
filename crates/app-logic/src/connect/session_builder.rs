@@ -404,6 +404,7 @@ pub async fn build_session(
     })
     .await;
     let system_context = system_context_parts.assemble();
+    let announced_notes = system_context_parts.note_sections.clone();
 
     // Spec 0064: the banner is its own fenced history message, built fresh on
     // every connect and put before the (resumed or fresh) history; it is not
@@ -583,6 +584,7 @@ pub async fn build_session(
             model_context_window_tokens,
             summary: tokio::sync::Mutex::new(initial_summary),
             context_usage: Default::default(),
+            announced_notes: tokio::sync::Mutex::new(announced_notes),
             request_paced_at: tokio::sync::Mutex::new(None),
         },
         safety: SafetyState {

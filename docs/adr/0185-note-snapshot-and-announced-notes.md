@@ -1,0 +1,24 @@
+# ADR 0185 — Note snapshot in the system text, announced notes, and failed lookups
+
+## Status
+
+Accepted · Issue: #2047 · Spec 0064 Part 8
+
+## Context
+
+A note change inside the system text invalidates every cached history block behind it. A confirmed `propose_note_update` changed the note often, and each change rewrote the whole cached history. The issue asks to freeze the notes in the system text and to tell the model about changes through the history.
+
+## Decisions
+
+- **The snapshot lives in the session, next to the parts.** `system_context_parts.note_sections` stays the note text of the system text. The new `announced_notes` field holds what the model has been told (the snapshot plus every change announced in the history). At send time the freshly built effective notes are compared with `announced_notes`; a difference appends one history entry. No change events are needed.
+- **Confirmed update: only the target's section moves.** The `<note_update_result>` entry already carries the new text, so only the target's section of `announced_notes` is replaced by the current one. A change of another section (a group note edited meanwhile) that the model has not seen stays different from `announced_notes` and is announced with the next message. Sections the model knew that no longer exist are kept until their removal is announced.
+- **Failed lookup: announce again rather than lose.** If the server row or the effective notes cannot be read after an approved update, `announced_notes` is left as it is. The next message then announces the current notes once more (the model sees the text twice at worst). The alternative, marking everything as announced, could hide a change from the model.
+- **The result text is redacted and fenced.** The note in `<note_update_result>` is now the only carrier of the text after an update, so it goes through the same path as the system prompt notes: redact, then fence (Spec 0039, ADR 0034), and the untrusted-content flag is set.
+- **A retry announces in front of the user text.** A resend requires the last history entry to be the user text, and an entry appended behind it would refuse the next retry. So the note-change entry is inserted before the trailing user text (in memory only; stored behind the user text it would make a restored chat unretryable). Messages queued behind a resend are fresh turns and append normally.
+- **New chat resets the record.** The announcement entries leave with the old history, so `announced_notes` goes back to the snapshot in the system text and the next message announces the difference.
+- **Where the snapshot is replaced.** On compaction (the history is rewritten anyway; the system text and `announced_notes` become equal) and on a new session or a resumed chat (built from the current notes). The in-place reconnect keeps the history, the AI context and the snapshot, so it does not replace it: notes changed meanwhile are announced with the next message like any other change.
+
+## Consequences
+
+- The model may see a note text a few times in a long chat (snapshot, announcements, update results); the system text itself never changes inside a session, so the cached prefix survives.
+- The note text is persisted in the chat history as a redacted, fenced entry (see `THREAT-MODEL.md`).

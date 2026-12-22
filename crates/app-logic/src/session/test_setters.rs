@@ -79,8 +79,10 @@ impl Session {
 
     pub fn set_system_context_parts_for_tests(
         &mut self,
-        value: AsyncMutex<crate::compaction::SystemContextParts>,
+        mut value: AsyncMutex<crate::compaction::SystemContextParts>,
     ) {
+        // A session starts with the snapshot announced (connect does the same).
+        *self.parts.ai.announced_notes.get_mut() = value.get_mut().note_sections.clone();
         self.parts.ai.system_context_parts = value;
     }
 

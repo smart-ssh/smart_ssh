@@ -249,3 +249,33 @@ fn test_many_new_blocks_add_a_second_breakpoint_within_the_limit() {
     let body = combine_provider().build_request_body(&ctx);
     assert_eq!(count_cache_control(&body["messages"]), 1);
 }
+
+/// Issue #2047 (Spec 0064, Part 8): a note change reaches the model as
+/// appended history entries; the system block, the tools and every earlier
+/// message of the built request stay as they were, so the cached prefix is
+/// still valid.
+#[test]
+fn test_appended_note_entries_leave_system_tools_and_earlier_messages_unchanged() {
+    let mut ctx = context_with_actions("System mit Notiz ALT.", default_action_schemas());
+    ctx.history = vec![
+        text_msg(Role::User, "frage"),
+        text_msg(Role::Assistant, "antwort"),
+    ];
+    let before = combine_provider().build_request_body(&ctx);
+
+    ctx.history.push(text_msg(
+        Role::ActionResult,
+        "<note_update_result target=\"current_server\" name=\"web\">\n<server_note>NEU</server_note>\n</note_update_result>",
+    ));
+    ctx.history.push(text_msg(Role::User, "weiter"));
+    let after = combine_provider().build_request_body(&ctx);
+
+    assert_eq!(before["system"], after["system"]);
+    assert_eq!(before["tools"], after["tools"]);
+    let (b, a) = (
+        messages_without_markers(&before),
+        messages_without_markers(&after),
+    );
+    assert!(a.len() >= b.len());
+    assert_eq!(&a[..b.len()], &b[..]);
+}

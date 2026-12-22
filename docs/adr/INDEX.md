@@ -187,3 +187,4 @@
 | 0181 | Diff preview: refine to characters only inside short words | Accepted | [0181-diff-preview-refine-only-short-words.md](0181-diff-preview-refine-only-short-words.md) |
 | 0182 | Tool selection of the elevated recursive command | Accepted | [0182-elevated-recursive-command-tool-selection.md](0182-elevated-recursive-command-tool-selection.md) |
 | 0183 | Elevated recursive operations: pinning the folders above the selected entry | Accepted | [0183-elevated-parent-pin-decisions.md](0183-elevated-parent-pin-decisions.md) |
+| 0185 | Note snapshot in the system text, announced notes, and failed lookups | Accepted | [0185-note-snapshot-and-announced-notes.md](0185-note-snapshot-and-announced-notes.md) |
