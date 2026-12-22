@@ -73,7 +73,8 @@ pub(crate) trait NotificationBackend: Send + Sync {
     /// Removes a delivered notification where the platform can; elsewhere a
     /// logged no-op.
     fn remove(&self, id: PendingRequestId);
-    /// Removes every delivered notification of pending requests.
+    /// Removes every delivered notification of pending requests. A no-op on
+    /// desktop, where a delivered notification cannot be removed.
     fn remove_all(&self);
 }
 

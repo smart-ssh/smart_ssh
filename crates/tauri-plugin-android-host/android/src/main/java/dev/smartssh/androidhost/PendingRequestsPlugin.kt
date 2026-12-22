@@ -49,8 +49,8 @@ class CancelArgs {
   permissions = [Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notification")]
 )
 class PendingRequestsPlugin(private val activity: Activity) : Plugin(activity) {
-  private val notifications = PendingRequestNotifications(activity)
-  private val prefs by lazy { activity.getSharedPreferences("pending_requests", Context.MODE_PRIVATE) }
+  private val notifications = PendingRequestNotifications(activity.applicationContext)
+  private val prefs by lazy { activity.applicationContext.getSharedPreferences("pending_requests", Context.MODE_PRIVATE) }
 
   // The plugin is created while the activity starts, so it is in the foreground.
   @Volatile private var resumed = true
@@ -64,22 +64,27 @@ class PendingRequestsPlugin(private val activity: Activity) : Plugin(activity) {
 
   private fun notificationsGranted(): Boolean =
     Build.VERSION.SDK_INT < 33 ||
-      ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) ==
+      ContextCompat.checkSelfPermission(activity.applicationContext, Manifest.permission.POST_NOTIFICATIONS) ==
         PackageManager.PERMISSION_GRANTED
 
   override fun load(webView: WebView) {
+    // Rust keeps this plugin instance for the life of the process, but Android
+    // may recreate the activity (swipe from Recents with a session open, then
+    // reopen): the callbacks therefore follow whichever activity of the app is
+    // resumed, not only the one this instance was created with. They stay
+    // registered for the process lifetime, as Rust keeps using the instance.
     activity.application.registerActivityLifecycleCallbacks(
       object : Application.ActivityLifecycleCallbacks {
         override fun onActivityResumed(a: Activity) {
-          if (a !== activity) return
           resumed = true
           generation++
           notifications.cancelAll()
+          // A tap on a notification arrives in the intent of the resumed activity.
+          handleIntent(a.intent)
           sendForeground()
         }
 
         override fun onActivityPaused(a: Activity) {
-          if (a !== activity) return
           resumed = false
           sendForeground()
         }
