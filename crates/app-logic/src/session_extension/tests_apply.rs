@@ -144,7 +144,7 @@ fn test_older_rebuild_applied_last_does_not_replace_the_newer_secret_set() {
         .redactor
         .redact_text("a new-secret-2222 b old-secret-1111 c cur-sudo-7777 d stale-sudo-8888");
     // Neither is in the literal set of the installed rebuild: only the
-    // pattern (rebuilt from the recorded sudo) or the stale read's literal
+    // pattern (rebuilt from the installed pattern's sudo password) or the stale read's literal
     // masks them.
     assert!(!out.contains("cur-sudo-7777"), "{out}");
     assert!(!out.contains("stale-sudo-8888"), "{out}");

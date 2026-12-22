@@ -617,8 +617,9 @@ pub(crate) fn apply_rebuilt_redactor(
 /// Swaps in a redactor built from the sudo password the installed pattern was
 /// built from plus the union of the session's current literal set and
 /// `secrets`, and keeps that union as the literal set. Never shrinks what is
-/// masked and leaves the "redaction incomplete" flag alone. Returns whether every literal compiled. Needs the
-/// apply lock (`_guard`) so no rebuild swaps in between the read and the swap.
+/// masked and leaves the "redaction incomplete" flag alone. Returns whether
+/// every literal compiled. Needs the apply lock (`_guard`) so no rebuild swaps
+/// in between the read and the swap.
 fn extend_redactor_under_lock(
     session: &crate::session::Session,
     _guard: &std::sync::MutexGuard<'_, ()>,
