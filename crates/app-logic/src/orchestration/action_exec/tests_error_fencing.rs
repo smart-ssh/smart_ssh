@@ -411,7 +411,6 @@ impl ssh_manager_core::ai::AiProvider for RecordingProvider {
 /// A write refused on a server without command execution, with a secret in
 /// the path; the server's own text is `server_text`.
 async fn refused_write_without_exec(
-    server_text: Option<&str>,
     provider: Option<RecordingProvider>,
 ) -> (Session, String, serde_json::Value) {
     let path = format!("/etc/{SECRET}.conf");
@@ -421,10 +420,9 @@ async fn refused_write_without_exec(
     if let Some(provider) = provider {
         session.set_injection_check_provider_for_tests(Some(Box::new(provider)));
     }
-    let mut sftp = MockSftpSession::new().with_file(&path, b"old".to_vec());
-    sftp = match server_text {
-        Some(_) | None => sftp.with_permission_denied(&path),
-    };
+    let sftp = MockSftpSession::new()
+        .with_file(&path, b"old".to_vec())
+        .with_permission_denied(&path);
     session.set_sftp_for_tests(Box::new(sftp)).await;
     let emitter = TestEmitter::default();
     let (entry, error) = run_approved(&session, &emitter, true).await;
@@ -433,7 +431,7 @@ async fn refused_write_without_exec(
 
 #[tokio::test]
 async fn test_refused_write_without_exec_is_fenced_redacted_and_marks_the_session() {
-    let (session, entry, error) = refused_write_without_exec(None, None).await;
+    let (session, entry, error) = refused_write_without_exec(None).await;
 
     assert!(entry.contains(":\n<stderr>"), "{entry}");
     assert_eq!(entry.matches("</stderr>").count(), 1, "{entry}");
@@ -464,14 +462,15 @@ async fn test_injection_check_gets_the_fenced_server_text_of_a_refused_write() {
     let provider = RecordingProvider {
         received: received.clone(),
     };
-    let (_, _, _) = refused_write_without_exec(None, Some(provider)).await;
+    let (_, _, _) = refused_write_without_exec(Some(provider)).await;
 
     let contexts = received.lock().unwrap().clone();
     assert_eq!(contexts.len(), 1, "one injection check");
     let MessageContent::Text(sent) = &contexts[0].history[0].content else {
         panic!("expected text");
     };
-    assert!(!sent.is_empty());
+    // The server's text (it names the path) reaches the check, redacted.
+    assert!(sent.contains("keine Schreibrechte"), "{sent}");
     assert!(!sent.contains(SECRET), "{sent}");
 }
 

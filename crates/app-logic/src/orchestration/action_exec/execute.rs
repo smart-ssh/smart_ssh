@@ -368,7 +368,8 @@ pub(crate) async fn emit_action_error_with_ai_text(
 /// transport error). `message` is the app's own part: the UI form names the
 /// path or command, the AI form does not, because a name the server or the
 /// AI chose must not stand outside the fence; `source` names it inside.
-/// `server_text` is redacted and fenced as `<stderr>` with `source`. The session then counts as having read untrusted content, and
+/// `server_text` is redacted and fenced as `<stderr>` with `source`; `source`
+/// and its occurrences in `message` are redacted too. The session then counts as having read untrusted content, and
 /// the injection check runs as for command output.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub(crate) async fn emit_action_error_with_server_text(
