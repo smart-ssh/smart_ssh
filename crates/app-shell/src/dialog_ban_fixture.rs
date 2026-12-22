@@ -10,6 +10,10 @@ pub(crate) fn via_plugin<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.dialog().message("plugin");
 }
 
+pub(crate) fn via_plugin_builder<R: Runtime>(app: &AppHandle<R>) {
+    let _ = tauri_plugin_dialog::MessageDialogBuilder::new(app.dialog().clone(), "t", "m");
+}
+
 pub(crate) fn via_rfd_new() {
     let _ = rfd::MessageDialog::new();
     let _ = rfd::AsyncMessageDialog::new();

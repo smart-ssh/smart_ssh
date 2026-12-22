@@ -87,6 +87,7 @@ fn test_direct_message_dialog_construction_fails_clippy() {
         let line = i as u64 + 1;
         let constructs = [
             "app.dialog().message",
+            "MessageDialogBuilder::new",
             "MessageDialog::new",
             "MessageDialog::default",
             "MessageDialog as Default",
@@ -111,7 +112,9 @@ fn test_direct_message_dialog_construction_fails_clippy() {
 }
 
 /// The rule is silenced only in the two allowed modules, and no source
-/// switches off a whole lint group that contains it.
+/// names the lint or one of the common groups in a single-line `allow`/`expect`
+/// (a multi-line attribute is not detected; the clippy test above is the
+/// backstop for code that is compiled).
 #[test]
 fn test_no_other_source_allows_the_dialog_ban() {
     let mut files = Vec::new();

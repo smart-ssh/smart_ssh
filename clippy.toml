@@ -4,9 +4,10 @@ too-many-lines-threshold = 150
 cognitive-complexity-threshold = 30
 future-size-threshold = 16384
 
-# Issue #2271: a message dialog is built only in `native_dialog.rs` (which
-# protects the text) and `startup_dialog.rs` (before the runtime exists);
-# both carry an explicit `allow`.
+# Issue #2271: a message dialog is built only in `native_dialog.rs` (plugin
+# and `rfd`; protects the text) and `startup_dialog.rs` (`rfd` only, before the
+# runtime exists); each carries an explicit `allow` for methods and types as
+# needed. `crates/app-shell/tests/dialog_ban.rs` proves the rules.
 disallowed-methods = [
     { path = "tauri_plugin_dialog::Dialog::message", reason = "build message dialogs only in native_dialog.rs" },
     { path = "tauri_plugin_dialog::MessageDialogBuilder::new", reason = "build message dialogs only in native_dialog.rs" },
