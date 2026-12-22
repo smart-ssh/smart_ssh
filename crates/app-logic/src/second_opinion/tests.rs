@@ -856,6 +856,53 @@ async fn test_injection_check_includes_stderr_behind_large_stdout() {
     assert!(text.contains("bytes omitted"));
 }
 
+/// Appends a marker on every pass, so a second pass never leaves the text as it was.
+struct NonIdempotentRedactor;
+
+impl OutputRedactor for NonIdempotentRedactor {
+    fn redact(
+        &self,
+        output: &ssh_manager_core::ssh::CommandOutput,
+    ) -> ssh_manager_core::ssh::CommandOutput {
+        output.clone()
+    }
+
+    fn redact_text(&self, text: &str) -> String {
+        format!("{text}!")
+    }
+}
+
+/// Issue #2341: command-stream text that changes when the request is sealed
+/// is "injection suspected" and the provider is never asked.
+#[tokio::test]
+async fn injection_check_fails_closed_when_the_sealed_text_differs_from_the_input() {
+    let received = Arc::new(Mutex::new(None));
+    let provider = RecordingMockAiProvider {
+        response_text: "VERDICT: no",
+        received: received.clone(),
+    };
+    let outcome = fetch_injection_check_with_usage(
+        &provider,
+        SecondOpinionInput::from_command_streams("out", "err"),
+        &NonIdempotentRedactor,
+        &mut None,
+    )
+    .await;
+    assert!(
+        matches!(outcome, SideCallOutcome::Verdict(true, _)),
+        "{outcome:?}"
+    );
+    assert!(received.lock().unwrap().is_none(), "provider was asked");
+}
+
+/// An input the second pass leaves alone still goes to the provider.
+#[tokio::test]
+async fn injection_check_streams_unchanged_by_redaction_reach_the_provider() {
+    let (text, _) =
+        sent_injection_check_text(SecondOpinionInput::from_command_streams("out", "err")).await;
+    assert_eq!(text, "out\nerr");
+}
+
 /// Spec 0074, A6: every notation of a field, in every order, next to a
 /// disagreeing field gives the highest value; the lower field never wins.
 fn field_notations(value: &str) -> Vec<String> {
