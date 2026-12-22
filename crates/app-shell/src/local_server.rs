@@ -49,6 +49,17 @@ pub(crate) fn load_notes<R: Runtime>(app: &AppHandle<R>) -> String {
         .unwrap_or_default()
 }
 
+/// Like [`load_notes`], but an unreadable settings store is `None` instead of
+/// an empty note (issue #2120: an empty note must not stand in for the real
+/// one in a request that may overwrite it).
+pub(crate) fn try_load_notes<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    let store = app.store(settings_store::settings_store_file()).ok()?;
+    match store.get(NOTES_KEY) {
+        None => Some(String::new()),
+        Some(v) => v.as_str().map(str::to_string),
+    }
+}
+
 /// The tags decide which tag-scoped rules apply to the local pseudo-server,
 /// so they live in the database with the other security settings (issue
 /// #1719) and an unreadable value is an error, not "no tags".

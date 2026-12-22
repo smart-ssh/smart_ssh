@@ -747,7 +747,7 @@ pub async fn disconnect(app: AppHandle, session_id: SessionId) -> CommandResult<
         let local_notes = app_logic::dto::is_local(session.server_id).then(|| {
             app_logic::orchestration::LocalNotes {
                 server_name: crate::local_server::LOCAL_SERVER_NAME.to_string(),
-                notes: crate::local_server::load_notes(&app_for_suggestion),
+                notes: crate::local_server::try_load_notes(&app_for_suggestion),
             }
         });
         let options = app_logic::orchestration::DisconnectNoteSuggestion {

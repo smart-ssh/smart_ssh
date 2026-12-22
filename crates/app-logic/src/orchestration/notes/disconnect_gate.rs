@@ -24,7 +24,10 @@ pub struct DisconnectNoteSuggestion {
 #[derive(Debug, Clone)]
 pub struct LocalNotes {
     pub server_name: String,
-    pub notes: String,
+    /// `None`: the settings store could not be read. That is not "no note":
+    /// the request would show an empty note and the answer could overwrite
+    /// the real one, so no request is sent.
+    pub notes: Option<String>,
 }
 
 impl DisconnectNoteSuggestion {
@@ -68,10 +71,20 @@ pub(super) async fn disconnect_request_allowed(
     }
     // Issue #2120: the request must show the stored note, not the text
     // loaded with the last user message; without it no request is sent.
-    let local_sections = options
-        .local_notes
-        .as_ref()
-        .map(|l| crate::connect::session_builder::local_note_sections(&l.server_name, &l.notes));
+    let local_sections = match &options.local_notes {
+        Some(LocalNotes {
+            server_name,
+            notes: Some(notes),
+        }) => Some(crate::connect::session_builder::local_note_sections(
+            server_name,
+            notes,
+        )),
+        Some(LocalNotes { notes: None, .. }) => {
+            tracing::warn!("local notes unreadable, no note suggestion on disconnect");
+            return false;
+        }
+        None => None,
+    };
     // A failed reload is logged there, once.
     super::note_result::reload_session_note_context(session, profile_store, local_sections).await
 }

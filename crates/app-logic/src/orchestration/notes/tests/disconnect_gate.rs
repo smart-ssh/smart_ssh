@@ -215,7 +215,7 @@ async fn test_disconnect_request_for_the_local_server_contains_its_notes() {
     let options = DisconnectNoteSuggestion {
         local_notes: Some(LocalNotes {
             server_name: "Localhost".to_string(),
-            notes: "LOCAL-NOTE-LINE".to_string(),
+            notes: Some("LOCAL-NOTE-LINE".to_string()),
         }),
         ..CLOSE_WITH_SWITCH_ON
     };
@@ -231,4 +231,85 @@ async fn test_disconnect_request_for_the_local_server_contains_its_notes() {
     let contexts = contexts.lock().unwrap();
     assert_eq!(contexts.len(), 1, "the request is sent");
     assert!(contexts[0].system_context.contains("LOCAL-NOTE-LINE"));
+}
+
+async fn local_close_with_proposal(proposal: &str, notes: Option<&str>) -> (bool, usize, usize) {
+    let provider = MockAiProvider::new(vec![note_proposal(proposal)]);
+    let contexts = provider.received_contexts_handle();
+    let mut session = session_with_ai_provider(provider, MockSshTransport::default());
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID);
+    let options = DisconnectNoteSuggestion {
+        local_notes: Some(LocalNotes {
+            server_name: "Localhost".to_string(),
+            notes: notes.map(str::to_string),
+        }),
+        ..CLOSE_WITH_SWITCH_ON
+    };
+    let emitter = TestEmitter::default();
+    let suggested = tokio::time::timeout(
+        ISSUE_107_TEST_TIMEOUT,
+        suggest_note_update_on_disconnect(
+            &session,
+            Uuid::new_v4(),
+            &emitter,
+            &InMemoryProfileStore::default(),
+            &ConfirmationRegistry::new(),
+            &options,
+        ),
+    )
+    .await
+    .expect("ends without a dialog");
+    let sent = contexts.lock().unwrap().len();
+    let events = emitter.events.lock().unwrap().len();
+    (suggested, sent, events)
+}
+
+#[tokio::test]
+async fn test_disconnect_suggestion_identical_to_the_local_note_is_not_shown() {
+    let (suggested, sent, events) =
+        local_close_with_proposal("same local text", Some("same local text")).await;
+    assert_eq!(sent, 1);
+    assert!(!suggested);
+    assert_eq!(events, 0);
+}
+
+#[tokio::test]
+async fn test_disconnect_request_not_sent_when_the_local_notes_are_unreadable() {
+    let (suggested, sent, events) = local_close_with_proposal("x", None).await;
+    assert!(!suggested);
+    assert_eq!(sent, 0, "no request with an unreadable note");
+    assert_eq!(events, 0);
+}
+
+/// An unchanged echo of a note with a redactable value comes back redacted
+/// and must not count as a change (applying it would store the placeholder).
+#[tokio::test]
+async fn test_disconnect_suggestion_redaction_echo_of_the_stored_note_is_not_shown() {
+    let note = format!("Notiz: password={SECRET_0096} ok");
+    let session = session_with_ai_provider(
+        MockAiProvider::new(vec![note_proposal(&note)]),
+        MockSshTransport::default(),
+    );
+    let store = InMemoryProfileStore::new().with_server(
+        ServerBuilder::new()
+            .id(session.server_id)
+            .notes(&note)
+            .build(),
+    );
+    let emitter = TestEmitter::default();
+    let suggested = tokio::time::timeout(
+        ISSUE_107_TEST_TIMEOUT,
+        suggest_note_update_on_disconnect(
+            &session,
+            Uuid::new_v4(),
+            &emitter,
+            &store,
+            &ConfirmationRegistry::new(),
+            &CLOSE_WITH_SWITCH_ON,
+        ),
+    )
+    .await
+    .expect("ends without a dialog");
+    assert!(!suggested);
+    assert!(emitter.events.lock().unwrap().is_empty());
 }

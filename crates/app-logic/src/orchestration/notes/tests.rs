@@ -248,15 +248,19 @@ async fn test_disconnect_suggestion_ignores_group_target_proposal() {
     let profile_store = profile_store_with_server(&session);
     let confirmations = ConfirmationRegistry::new();
 
-    let suggested = suggest_note_update_on_disconnect(
-        &session,
-        Uuid::new_v4(),
-        &emitter,
-        &profile_store,
-        &confirmations,
-        &CLOSE_WITH_SWITCH_ON,
+    let suggested = tokio::time::timeout(
+        ISSUE_107_TEST_TIMEOUT,
+        suggest_note_update_on_disconnect(
+            &session,
+            Uuid::new_v4(),
+            &emitter,
+            &profile_store,
+            &confirmations,
+            &CLOSE_WITH_SWITCH_ON,
+        ),
     )
-    .await;
+    .await
+    .expect("the suggestion must end without a dialog");
 
     assert!(
         emitter.events.lock().unwrap().is_empty(),
