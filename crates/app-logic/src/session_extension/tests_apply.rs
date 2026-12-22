@@ -146,6 +146,10 @@ fn test_older_rebuild_applied_last_does_not_replace_the_newer_secret_set() {
     // Neither is in the literal set of the installed rebuild: only the
     // pattern (rebuilt from the installed pattern's sudo password) or the stale read's literal
     // masks them.
+    assert_eq!(
+        out, "a [REDACTED] b [REDACTED] c [REDACTED] d [REDACTED]",
+        "{out}"
+    );
     assert!(!out.contains("cur-sudo-7777"), "{out}");
     assert!(!out.contains("stale-sudo-8888"), "{out}");
     assert!(!out.contains("new-secret-2222"), "{out}");
@@ -163,6 +167,10 @@ fn test_older_rebuild_applied_last_does_not_replace_the_newer_secret_set() {
     assert!(!apply_ticket(older2, &second_set, &second_sudo, false));
     let out = session.redactor.redact_text(
         "a new-secret-2222 b old-secret-1111 c cur-sudo-7777 d stale-sudo-8888 e second-secret-9999 f second-sudo-1212",
+    );
+    assert_eq!(
+        out, "a [REDACTED] b [REDACTED] c [REDACTED] d [REDACTED] e [REDACTED] f [REDACTED]",
+        "{out}"
     );
     for leaked in [
         "new-secret-2222",
@@ -262,6 +270,7 @@ async fn test_secret_added_before_registration_is_masked_after_the_re_read() {
     let out = session
         .redactor
         .redact_text("x late-secret-3333 literal-4444 sudo-pw-6666");
+    assert_eq!(out, "x [REDACTED] [REDACTED] [REDACTED]", "{out}");
     assert!(!out.contains("sudo-pw-6666"), "{out}");
     assert!(!out.contains("late-secret-3333"), "{out}");
     assert!(!out.contains("literal-4444"), "{out}");
@@ -299,6 +308,7 @@ async fn test_registration_extend_keeps_the_installed_sudo_pattern() {
     let out = session
         .redactor
         .redact_text("sudo-current-2222 late-secret-3333");
+    assert_eq!(out, "[REDACTED] [REDACTED]", "{out}");
     assert!(!out.contains("sudo-current-2222"), "{out}");
     assert!(!out.contains("late-secret-3333"), "{out}");
 }
@@ -355,4 +365,107 @@ async fn test_extend_after_reconnect_with_failed_sudo_read_keeps_the_masked_pass
         .redact_text("sudo-before-3434 late-secret-3333");
     assert!(!out.contains("sudo-before-3434"), "{out}");
     assert!(!out.contains("late-secret-3333"), "{out}");
+}
+
+/// A credential store whose reads fail, like a locked keychain.
+struct FailingCredentials;
+impl ssh_manager_core::profiles::CredentialStore for FailingCredentials {
+    fn get(
+        &self,
+        _: &ssh_manager_core::profiles::CredentialRef,
+    ) -> ssh_manager_core::profiles::CredentialResult<SecretString> {
+        Err(ssh_manager_core::profiles::CredentialError::Backend(
+            "locked".into(),
+        ))
+    }
+    fn set(
+        &self,
+        _: &ssh_manager_core::profiles::CredentialRef,
+        _: SecretString,
+    ) -> ssh_manager_core::profiles::CredentialResult<()> {
+        Ok(())
+    }
+    fn delete(
+        &self,
+        _: &ssh_manager_core::profiles::CredentialRef,
+    ) -> ssh_manager_core::profiles::CredentialResult<()> {
+        Ok(())
+    }
+}
+
+/// Session whose installed pattern was built from `installed` while the
+/// session itself stores `own` (the password of the connect).
+fn session_with_installed_sudo(
+    server_id: ServerId,
+    installed: &str,
+    own: &str,
+) -> crate::session::Session {
+    let mut session = test_session(vec![], MockSshTransport::default());
+    session.set_server_id_for_tests(server_id);
+    session.set_sudo_password_for_tests(Some(secret(own)));
+    session.swap_redactor(
+        redactor_with_secrets_checked(Some(&secret(installed)), &[]).0,
+        Some(secret(installed)),
+    );
+    session
+}
+
+/// Issue #2334: a rebuild whose sudo read failed keeps masking the password
+/// the installed pattern was built from, not only the one stored at connect,
+/// and keeps the session's own one masked too.
+#[tokio::test]
+async fn test_rebuild_with_failed_sudo_read_keeps_the_installed_pattern_password() {
+    let srv = ssh_manager_core::testing::ServerBuilder::new()
+        .name("web")
+        .build();
+    let store = crate::test_support::InMemoryProfileStore::new().with_server(srv.clone());
+    let session = session_with_installed_sudo(srv.id, "sudo-installed-4141", "sudo-own-5252");
+    let manager = crate::session::SessionManager::new();
+    manager.insert(uuid::Uuid::new_v4(), std::sync::Arc::new(session));
+    let id = manager.snapshot()[0].session_id;
+    rebuild_redactors_for_sessions(
+        &manager,
+        &store,
+        std::sync::Arc::new(FailingCredentials),
+        None,
+        srv.id,
+    )
+    .await;
+    let session = manager.get(id).unwrap();
+    let out = session
+        .redactor
+        .redact_text("a sudo-installed-4141 b sudo-own-5252");
+    assert_eq!(out, "a [REDACTED] b [REDACTED]", "{out}");
+    assert_eq!(
+        secrecy::ExposeSecret::expose_secret(&session.redactor.pattern_sudo().unwrap()),
+        "sudo-installed-4141"
+    );
+    assert!(flag(&session));
+}
+
+/// Issue #2334: the same for a reconnect whose sudo read failed.
+#[test]
+fn test_reconnect_with_failed_sudo_read_keeps_the_installed_pattern_password() {
+    let session =
+        session_with_installed_sudo(ServerId::new(), "sudo-installed-6363", "sudo-own-7474");
+    let (redactor, pattern_sudo, incomplete) = redactor_for_reconnect(
+        &session,
+        &(None, false),
+        &ScopeLookup {
+            scope: None,
+            incomplete: false,
+        },
+        &[],
+        false,
+    );
+    assert!(incomplete);
+    assert_eq!(
+        secrecy::ExposeSecret::expose_secret(&pattern_sudo.clone().unwrap()),
+        "sudo-installed-6363"
+    );
+    crate::session::apply_reconnect_redactor(&session, redactor, pattern_sudo, incomplete, || {});
+    let out = session
+        .redactor
+        .redact_text("a sudo-installed-6363 b sudo-own-7474");
+    assert_eq!(out, "a [REDACTED] b [REDACTED]", "{out}");
 }

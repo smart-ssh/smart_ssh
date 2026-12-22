@@ -496,13 +496,10 @@ pub async fn rebuild_redactors_for_sessions(
         // An extension that could not determine its secrets only adds to
         // the "incomplete" state (extend-only swap, flag raised).
         let lookup_complete = lookup_complete && !known_secrets_incomplete(extension, Some(&scope));
-        // A failed sudo read must not drop the session's known password.
-        let sudo_now = if sudo_complete {
-            sudo.clone()
-        } else {
-            sudo.clone()
-                .or_else(|| session.safety.sudo_password.get().map(|p| (*p).clone()))
-        };
+        // A failed sudo read must not drop a password that is masked now.
+        let (sudo_now, kept_own) = sudo_after_read(&session, sudo.clone(), sudo_complete);
+        let mut secrets = secrets;
+        secrets.extend(kept_own);
         let (redactor, compiled) = redactor_with_secrets_checked(sudo_now.as_ref(), &secrets);
         apply_rebuilt_redactor(
             &session,
@@ -517,6 +514,27 @@ pub async fn rebuild_redactors_for_sessions(
             || {},
         );
     }
+}
+
+/// The sudo password a rebuilt pattern is built from, and the session's own
+/// stored password to keep as a literal. A complete read is used as is. After
+/// a failed read the pattern keeps the password the installed pattern was
+/// built from (which may differ from the one stored at connect), falling back
+/// to the session's own; the session's own password stays masked as a literal
+/// in any case.
+fn sudo_after_read(
+    session: &crate::session::Session,
+    read: Option<SecretString>,
+    complete: bool,
+) -> (Option<SecretString>, Option<SecretString>) {
+    if complete {
+        return (read, None);
+    }
+    let own = session.safety.sudo_password.get().map(|p| (*p).clone());
+    let pattern = read
+        .or_else(|| session.redactor.pattern_sudo())
+        .or_else(|| own.clone());
+    (pattern, own)
 }
 
 /// Group chain of a stored server for the extension scope of a rebuild, and
@@ -734,18 +752,14 @@ pub fn redactor_for_reconnect(
     extension_incomplete: bool,
 ) -> (Box<dyn OutputRedactor>, Option<SecretString>, bool) {
     let (sudo_password, sudo_complete) = sudo;
-    let sudo_for_redactor = if *sudo_complete {
-        sudo_password.clone()
-    } else {
-        sudo_password
-            .clone()
-            .or_else(|| session.safety.sudo_password.get().map(|p| (*p).clone()))
-    };
-    let (redactor, compiled) =
-        redactor_with_secrets_checked(sudo_for_redactor.as_ref(), extension_secrets);
+    let (sudo_for_redactor, kept_own) =
+        sudo_after_read(session, sudo_password.clone(), *sudo_complete);
+    let mut secrets = extension_secrets.to_vec();
+    secrets.extend(kept_own);
+    let (redactor, compiled) = redactor_with_secrets_checked(sudo_for_redactor.as_ref(), &secrets);
     let incomplete = !(*sudo_complete && !lookup.incomplete && compiled) || extension_incomplete;
     if incomplete {
-        session.redactor.add_secret_values(extension_secrets);
+        session.redactor.add_secret_values(&secrets);
     }
     (redactor, sudo_for_redactor, incomplete)
 }
