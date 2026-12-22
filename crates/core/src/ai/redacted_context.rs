@@ -268,10 +268,8 @@ pub fn redact_web_activity(activity: WebActivity, redactor: &dyn OutputRedactor)
     }
 }
 
-/// Splits `text` at every known fence marker, redacts only the segments in
-/// between and re-inserts the markers unchanged, so a redaction pattern can
-/// never match across a fence boundary. Without a marker this equals a single
-/// `redactor.redact_text(text)`.
+/// Redacts `text` in two parts around a `\n` at byte `boundary`, otherwise as
+/// a whole; both go through [`redact_text_preserving_fence_markers`].
 fn redact_text_at_boundary(
     text: &str,
     redactor: &dyn OutputRedactor,
@@ -290,6 +288,10 @@ fn redact_text_at_boundary(
     }
 }
 
+/// Splits `text` at every known fence marker, redacts only the segments in
+/// between and re-inserts the markers unchanged, so a redaction pattern can
+/// never match across a fence boundary. Without a marker this equals a single
+/// `redactor.redact_text(text)`.
 fn redact_text_preserving_fence_markers(text: &str, redactor: &dyn OutputRedactor) -> String {
     let markers = fence_markers();
     let mut result = String::new();
