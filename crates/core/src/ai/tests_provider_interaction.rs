@@ -341,3 +341,51 @@ fn secret_split_by_a_bidi_character_is_still_redacted() {
         assert!(!conf.options[0].label.contains("EFGHIJKLMNOP"));
     }
 }
+
+/// Stands in for a boundary-anchored pattern: masks `hunter2` only when it is
+/// directly followed by a bidi or separator character, so removing or
+/// converting that character first would stop the masking.
+struct AnchoredSecret;
+impl OutputRedactor for AnchoredSecret {
+    fn redact(&self, output: &CommandOutput) -> CommandOutput {
+        output.clone()
+    }
+    fn redact_text(&self, text: &str) -> String {
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(i) = rest.find("hunter2") {
+            let after = &rest[i + 7..];
+            let anchored = after
+                .chars()
+                .next()
+                .is_some_and(|c| BIDI.contains(&c) || c == '\u{2028}' || c == '\u{2029}');
+            out.push_str(&rest[..i]);
+            out.push_str(if anchored { "[REDACTED]" } else { "hunter2" });
+            rest = after;
+        }
+        out.push_str(rest);
+        out
+    }
+}
+
+/// Review of #2335: the result masks at least what the unmodified text masks.
+#[test]
+fn stripping_or_converting_never_unmasks_what_the_raw_text_masks() {
+    let redactor = AnchoredSecret;
+    for c in BIDI.into_iter().chain(['\u{2028}', '\u{2029}']) {
+        let text = format!("k hunter2{c}x");
+        let a = activity_with("a", &text).sanitized(&redactor).unwrap();
+        for t in [&a.title, a.detail.as_ref().unwrap()] {
+            assert!(!t.contains("hunter2"), "{c:?}: {t}");
+        }
+        let (conf, hidden) = checked_input("t", Some(&text), &text).sanitized_checked(&redactor);
+        assert!(hidden, "{c:?}");
+        for t in [
+            &conf.title,
+            conf.detail.as_ref().unwrap(),
+            &conf.options[0].label,
+        ] {
+            assert!(!t.contains("hunter2"), "{c:?}: {t}");
+        }
+    }
+}

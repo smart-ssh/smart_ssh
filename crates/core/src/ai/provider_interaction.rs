@@ -106,11 +106,13 @@ fn is_bidi_format(c: char) -> bool {
     )
 }
 
-/// Strips control and bidi formatting characters first, then redacts, then
-/// truncates: stripping after redaction would join a secret that such a
-/// character split, and truncating before it would leave half a secret that
-/// no pattern matches. U+2028/U+2029 become a line break (detail) or a space
-/// (one-line fields).
+/// Redacts the text as received, strips control and bidi formatting
+/// characters, redacts again, then truncates. The first pass guarantees at
+/// least the masking of the unmodified text (stripping or converting a
+/// character can remove a boundary a pattern relies on); the second catches a
+/// secret that such a character had split and stripping joined. Truncating
+/// before redaction would leave half a secret that no pattern matches.
+/// U+2028/U+2029 become a line break (detail) or a space (one-line fields).
 /// The flag is `true` when redaction or the length limit changed the text;
 /// stripping characters alone does not hide content and does not set it.
 fn redact_limit_checked(
@@ -119,7 +121,8 @@ fn redact_limit_checked(
     kind: TextKind,
     redactor: &dyn OutputRedactor,
 ) -> (String, bool) {
-    let stripped: String = text
+    let first_pass = redactor.redact_text(text);
+    let stripped: String = first_pass
         .chars()
         .filter_map(|c| match c {
             '\u{2028}' | '\u{2029}' => Some(match kind {
@@ -132,7 +135,7 @@ fn redact_limit_checked(
         })
         .collect();
     let redacted = redactor.redact_text(&stripped);
-    let redaction_changed = redacted != stripped;
+    let redaction_changed = first_pass != text || redacted != stripped;
     if redacted.chars().count() <= max {
         (redacted, redaction_changed)
     } else {
