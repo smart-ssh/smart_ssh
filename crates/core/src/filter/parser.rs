@@ -365,11 +365,16 @@ pub(crate) fn extract_shell_c_style_codes(cmd: &str) -> Vec<String> {
     if codes.is_empty() {
         return codes;
     }
-    if let Some(found) = program_source(&normalize_whitespace(cmd)).map(|s| s.codes().to_vec()) {
+    if let Some(source) = program_source(&normalize_whitespace(cmd)) {
         // With the shell commands the code of an interpreter passes to
         // `system()` and the like (`command_runners`).
         let resolved = [resolve_effective_command(&normalize_whitespace(cmd))];
-        for code in found.into_iter().chain(runner_commands(&resolved).codes) {
+        for code in source
+            .codes()
+            .iter()
+            .cloned()
+            .chain(runner_commands(&resolved).codes)
+        {
             if !codes.contains(&code) {
                 codes.push(code);
             }

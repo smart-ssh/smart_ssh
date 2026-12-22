@@ -52,6 +52,45 @@ const STDIN_CALLS: &[&str] = &[
     "ruby /dev/fd/[0-9]",
     "source /dev/std*",
     ". /dev/fd/?",
+    // Relative paths and home prefixes that can lead to the root.
+    "bash ../../../../dev/stdin",
+    "bash x/../../dev/stdin",
+    "bash ./../dev/fd/0",
+    "bash ~/../../../dev/stdin",
+    "bash $HOME/../../dev/stdin",
+    "source ../dev/stdin",
+    // Prefixes that lead back to the root, and `..` behind a prefix of
+    // stdin (it counts as written).
+    "bash /proc/self/root/dev/stdin",
+    "bash /proc/self/cwd/dev/stdin",
+    "bash /proc/1/task/1/root/dev/stdin",
+    "bash /proc/self/root/proc/self/root/dev/stdin",
+    "bash /proc/self/r*t/dev/stdin",
+    "bash /dev/fd/../null",
+    "bash /proc/self/fd/../status",
+    // More wildcards.
+    "bash /dev/fd/[[:digit:]]",
+    "bash /dev/std[[:alpha:]]n",
+    "bash /proc/*/task/*/fd/0",
+    "bash /proc/**/fd/0",
+    "bash $x/dev/std*",
+    "bash /dev/$x*",
+    "source -- /dev/stdin",
+    ". -- /dev/std*",
+    // csh reads one line of code from stdin with `-t`; the Perl debugger
+    // and some Python modules read commands from stdin next to a script.
+    "csh -t",
+    "tcsh -ft",
+    "perl -d script.pl",
+    "perl -wd script.pl",
+    "python3 -m code",
+    "python3 -mpdb script.py",
+    "python3 -u -m pdb script.py",
+    // fish reads stdin without a script or code.
+    "fish",
+    "fish /dev/./stdin",
+    "fish --private //dev/stdin",
+    "fish /dev/fd/[0-9]",
     // Python's interactive mode, alone and in a cluster.
     "python3 -i",
     "python3 -i script.py",
@@ -90,6 +129,33 @@ fn test_code_with_stdin_carries_both() {
     }
 }
 
+/// Patterns and brace lists that would take exponential time to expand or
+/// match are taken for stdin without being worked through.
+#[test]
+fn test_huge_patterns_end_quickly() {
+    let stars = format!("bash /dev/{}x", "*".repeat(5000));
+    let braces = format!("bash /dev/{}", "{a,b}".repeat(60));
+    let many = format!("bash /dev/{}", "*a".repeat(300));
+    for cmd in [&stars, &braces, &many] {
+        assert!(program_source(cmd).is_some(), "{cmd}");
+    }
+    assert_eq!(program_source(&braces), Some(ProgramSource::Stdin));
+}
+
+/// fish: code in an argument stays code, an operand that names stdin does
+/// not turn it into a read of stdin.
+#[test]
+fn test_fish_table() {
+    let code = |c: &str| Some(ProgramSource::Code(vec![c.to_string()]));
+    assert_eq!(program_source("fish -c 'rm x'"), code("rm x"));
+    assert_eq!(program_source("fish --command 'rm x'"), code("rm x"));
+    assert_eq!(program_source("fish -c 'rm x' /dev/stdin"), code("rm x"));
+    assert_eq!(
+        program_source("fish script.fish"),
+        Some(ProgramSource::Operand)
+    );
+}
+
 /// Calls that run a script or code argument and read no stdin keep their
 /// reading.
 #[test]
@@ -106,6 +172,16 @@ fn test_ordinary_calls_keep_their_source() {
         "bash /dev/fd",
         "bash /devs/stdin",
         "bash dev/stdin",
+        "bash x/../dev/stdin",
+        "bash ~/dev/stdin",
+        "bash /proc/self/status",
+        "bash /proc/self/root/etc/passwd",
+        "bash x.sh *",
+        "source -- ./env.sh",
+        "fish script.fish",
+        "csh script.csh",
+        "perl script.pl",
+        "python3 -m http.server",
         "bash /tmp/stdin",
         "python3 deploy.py",
         "python3 -u deploy.py",

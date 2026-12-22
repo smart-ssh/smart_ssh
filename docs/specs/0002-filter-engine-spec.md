@@ -326,14 +326,24 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Standardeingabe (`-s`) in jedem Optionsbündel der Shell, auch mit `+`
    (`bash +s`, `bash -xs`); den interaktiven Modus von Python (`-i`, allein
    und im Bündel: `python3 -i`, `python3 -iu`), Node (`-i`,
-   `--interactive`) und PHP (`-a`); und einen Pfad, der die Standardeingabe
+   `--interactive`) und PHP (`-a`); `csh -t`; den Debugger von Perl
+   (`perl -d`) und Python-Module, die Befehle von der Standardeingabe lesen
+   (`python3 -m pdb`, `-m code`); und einen Pfad, der die Standardeingabe
    benennt (`-`, `/dev/stdin`, `/dev/fd/N`, `/proc/…/fd/N`), auch bei
    `source` und `.`. Ein Pfad wird allein als Text normalisiert, ohne
    Dateisystemzugriff: Mehrfach-Schrägstriche und `.` fallen weg, `..`
-   entfernt die Komponente davor (`//dev/./stdin`, `/dev/fd/../stdin`). Ein
+   entfernt die Komponente davor (`//dev/./stdin`, `/dev/fd/../stdin`). Es
+   zählt auch der Pfad, wie er geschrieben ist (ein `..` hinter
+   `/dev/fd/` bleibt Standardeingabe). Ein relatives Wort mit führendem
+   `..`, ein Wort hinter dem Home-Verzeichnis (`~/../..`, `$HOME/..`) und
+   `/proc/<pid>/root` oder `/proc/<pid>/cwd` können zur Wurzel führen; die
+   Auflösung beginnt dort neu an der Wurzel. Ein führendes `--` bei
+   `source` und `.` beendet deren Optionen. Ein
    Skriptpfad mit Platzhaltern (`*`, `?`, `[…]`, `{a,b}`, erweiterte Muster
    wie `@(a|b)`), der für einen dieser Namen stehen kann (`/dev/std*`,
-   `/dev/fd/[0-9]`), zählt ebenfalls als Standardeingabe. Steht zusätzlich
+   `/dev/fd/[0-9]`, `/proc/*/task/*/fd/0`, `[[:digit:]]`, ein Ausdruck
+   wie `$x` im Muster), zählt ebenfalls als Standardeingabe; ein Muster, das
+   zu aufwendig auszuwerten wäre, auch. Steht zusätzlich
    Code in einem Argument (`python3 -i -c "…"`), wird dieser Code wie sonst
    als eigenes Kommando geprüft (ein `Deny` darauf bleibt `Deny`), und der
    Aufruf braucht mindestens `Confirm`. Ein Here-String für einen solchen

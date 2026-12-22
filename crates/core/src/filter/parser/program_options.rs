@@ -56,7 +56,8 @@ struct OptionSpec {
     /// shells' `-c`, also inside clusters such as `-xc`).
     code_operand: &'static str,
     /// Short options that make a shell or interpreter read its program from
-    /// stdin (`-s`, Python/Node `-i`, PHP `-a`).
+    /// stdin (`-s`, csh `-t`, Python/Node `-i`, PHP `-a`). In a shell,
+    /// `+s` counts as well, on purpose: it only costs a confirmation.
     stdin_flag: &'static str,
     /// Short options whose value is code (`perl -e CODE`, `fish -c CODE`).
     code_value: &'static str,
@@ -92,6 +93,12 @@ struct OptionSpec {
     /// [`ProgramSource::Opaque`] (fail closed): the program might read it
     /// as that option.
     attached_value: &'static str,
+    /// Characters of `attached_value` that also make the program read code
+    /// from stdin (`perl -d`: the debugger takes commands from stdin).
+    attached_stdin: &'static str,
+    /// Modules after `-m` that read code from stdin (`python3 -m code`,
+    /// `-m pdb script.py`).
+    stdin_modules: &'static [&'static str],
     /// Whether `+x`-style options exist (`sh +x`, `bash +o history`).
     plus_options: bool,
     long_code: &'static [&'static str],
@@ -115,6 +122,8 @@ const BASH_LIKE_SHELL_OPTIONS: OptionSpec = OptionSpec {
     letter_name_value: "",
     digit_value: "",
     attached_value: "",
+    attached_stdin: "",
+    stdin_modules: &[],
     plus_options: true,
     long_code: &[],
     long_script: &[],
@@ -149,6 +158,8 @@ const KSH_LIKE_SHELL_OPTIONS: OptionSpec = OptionSpec {
     letter_name_value: "oO",
     digit_value: "",
     attached_value: "",
+    attached_stdin: "",
+    stdin_modules: &[],
     plus_options: true,
     long_code: &[],
     long_script: &[],
@@ -180,6 +191,8 @@ const FISH_OPTIONS: OptionSpec = OptionSpec {
     letter_name_value: "",
     digit_value: "",
     attached_value: "",
+    attached_stdin: "",
+    stdin_modules: &[],
     plus_options: false,
     long_code: &["command", "init-command"],
     long_script: &[],
@@ -206,7 +219,7 @@ const FISH_OPTIONS: OptionSpec = OptionSpec {
 
 const CSH_OPTIONS: OptionSpec = OptionSpec {
     code_operand: "c",
-    stdin_flag: "s",
+    stdin_flag: "st",
     code_value: "",
     script_value: "",
     value: "",
@@ -214,6 +227,8 @@ const CSH_OPTIONS: OptionSpec = OptionSpec {
     letter_name_value: "",
     digit_value: "",
     attached_value: "",
+    attached_stdin: "",
+    stdin_modules: &[],
     plus_options: false,
     long_code: &[],
     long_script: &[],
@@ -234,6 +249,10 @@ const PYTHON_OPTIONS: OptionSpec = OptionSpec {
     letter_name_value: "",
     digit_value: "",
     attached_value: "",
+    attached_stdin: "",
+    stdin_modules: &[
+        "code", "pdb", "bpdb", "ipdb", "IPython", "idlelib", "ptpython", "bpython",
+    ],
     plus_options: false,
     long_code: &[],
     long_script: &[],
@@ -252,6 +271,8 @@ const PERL_OPTIONS: OptionSpec = OptionSpec {
     letter_name_value: "",
     digit_value: "0l",
     attached_value: "CdDimMVx",
+    attached_stdin: "d",
+    stdin_modules: &[],
     plus_options: false,
     long_code: &[],
     long_script: &[],
@@ -270,6 +291,8 @@ const RUBY_OPTIONS: OptionSpec = OptionSpec {
     letter_name_value: "",
     digit_value: "0TW",
     attached_value: "FKx",
+    attached_stdin: "",
+    stdin_modules: &[],
     plus_options: false,
     long_code: &[],
     long_script: &[],
@@ -300,6 +323,8 @@ const NODE_OPTIONS: OptionSpec = OptionSpec {
     letter_name_value: "",
     digit_value: "",
     attached_value: "",
+    attached_stdin: "",
+    stdin_modules: &[],
     plus_options: false,
     long_code: &["eval", "print"],
     long_script: &[],
@@ -336,6 +361,8 @@ const PHP_OPTIONS: OptionSpec = OptionSpec {
     letter_name_value: "",
     digit_value: "",
     attached_value: "",
+    attached_stdin: "",
+    stdin_modules: &[],
     plus_options: false,
     long_code: &[],
     long_script: &[],
@@ -598,7 +625,7 @@ fn unclassified_shell_source(program: &str, resolved: &str) -> Option<ProgramSou
 
 /// Merges two readings of the same call into one that is at least as
 /// strict as each (fail closed): the code of both readings if either finds
-/// code (the engine adds a `Confirm` floor for code and evaluates each part,
+/// code, and stdin if either reads it (the engine adds a `Confirm` floor for code and evaluates each part,
 /// so a `Deny` behind either reading still applies), the common result if
 /// both agree, and [`ProgramSource::Opaque`] otherwise.
 fn merge_program_sources(a: ProgramSource, b: ProgramSource) -> ProgramSource {
@@ -607,7 +634,7 @@ fn merge_program_sources(a: ProgramSource, b: ProgramSource) -> ProgramSource {
     if has_code(&a) || has_code(&b) {
         let reads_stdin = [&a, &b]
             .iter()
-            .any(|s| matches!(s, ProgramSource::CodeAndStdin(_)));
+            .any(|s| matches!(s, ProgramSource::CodeAndStdin(_) | ProgramSource::Stdin));
         let mut codes = a.codes().to_vec();
         for code in b.codes() {
             if !codes.contains(code) {
@@ -1007,6 +1034,11 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Progra
                 script |= spec.script_value.contains(c);
                 let value = take_value(attached, &mut i);
                 stdin |= value.as_deref().is_some_and(is_stdin_path);
+                if c == 'm' {
+                    stdin |= value
+                        .as_deref()
+                        .is_some_and(|module| spec.stdin_modules.contains(&module));
+                }
                 if spec.letter_name_value.contains(c) {
                     match value.as_deref().and_then(|v| letter_option(spec, v, minus)) {
                         Some(LetterOption::CodeOperand) => code_operand = true,
@@ -1034,6 +1066,7 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Progra
                         || spec.stdin_flag.contains(d)
                         || spec.script_value.contains(d)
                 };
+                stdin |= spec.attached_stdin.contains(c);
                 if attached.contains(dangerous) {
                     return ProgramSource::Opaque;
                 }
@@ -1064,8 +1097,8 @@ fn source_of_rest(
         }
     }
     if !codes.is_empty() {
-        // `stdin` only comes from options here: operands after the code are
-        // its arguments, which the program does not read as code.
+        // Stdin counts only when an option says so: operands after the code
+        // are its arguments, which the program does not read as code.
         return ProgramSource::with_stdin(codes, stdin);
     }
     // Conservative: any argument naming stdin counts, even one meant for
