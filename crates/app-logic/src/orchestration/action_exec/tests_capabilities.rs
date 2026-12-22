@@ -733,3 +733,27 @@ async fn test_file_transfer_only_keeps_the_shell_off_against_late_verdicts() {
     assert!(session.install_terminal(tx).is_err());
     assert!(ssh_manager_core::sync::lock_tolerating_poison(&session.conn.terminal).is_none());
 }
+
+/// Issue #2337: a command that runs when "File transfer only" is applied is
+/// cancelled like a click on "Cancel". Counter-proof: without the cancel in
+/// `apply_file_transfer_only` the cancellation receiver never resolves.
+#[tokio::test]
+async fn test_applying_file_transfer_only_cancels_the_running_command() {
+    let session =
+        test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+    let action_id = Uuid::new_v4();
+    let _slot = session
+        .transport
+        .begin_command(action_id)
+        .await
+        .expect("session open");
+    let cancel = session
+        .conn
+        .running_command_cancellations
+        .register(action_id);
+    session.apply_file_transfer_only();
+    tokio::time::timeout(std::time::Duration::from_secs(5), cancel)
+        .await
+        .expect("cancellation delivered")
+        .expect("not dropped unresolved");
+}

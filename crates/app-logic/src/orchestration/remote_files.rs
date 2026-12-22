@@ -1029,3 +1029,31 @@ mod backup_tests {
             .contains(&"create_file_exclusive /h/e.smartssh-backup-1".to_string()));
     }
 }
+
+#[cfg(test)]
+mod file_transfer_only_tests {
+    use super::*;
+    use crate::orchestration::test_support::*;
+
+    /// Issue #2337: a write that was confirmed before "File transfer only"
+    /// was saved does not reach the `sudo` fallback's exec channel.
+    /// Counter-proof: without the check in `run_privileged` the command is sent.
+    #[tokio::test]
+    async fn test_sudo_write_fallback_after_file_transfer_only_sends_no_exec_request() {
+        let transport = MockSshTransport::default();
+        let executed = transport.executed_handle();
+        let session = test_session_allowing_everything(vec![], transport);
+        let approval = ApprovedFileWrite::new(
+            "/etc/a.conf".to_string(),
+            "x".to_string(),
+            super::super::outgoing::EvaluatedOutgoing::default(),
+        );
+        let password = secrecy::SecretString::from("pw".to_string());
+        session.apply_file_transfer_only();
+        let err = run_privileged(&approval, &session, "true", &password)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("File transfer only"), "{err}");
+        assert!(executed.lock().unwrap().is_empty(), "no exec request");
+    }
+}

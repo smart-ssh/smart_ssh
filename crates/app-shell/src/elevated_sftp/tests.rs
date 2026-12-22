@@ -1242,6 +1242,28 @@ async fn test_saved_profile_announces_the_revoke_to_the_session() {
     assert_eq!(names(&emitter), vec!["elevation-revoked-by-profile"]);
 }
 
+/// Issue #2337, AC5: saving with the setting off (or elevation still allowed)
+/// leaves an open file-transfer-only session exactly as it is.
+#[tokio::test]
+async fn test_saving_with_file_transfer_only_off_leaves_the_capabilities_alone() {
+    let (probe, check) = working_probes();
+    let (t, _log) = transport(probe, check);
+    let f = fixture(Box::new(t));
+    f.session.apply_file_transfer_only();
+    let before = f.session.capabilities();
+    let emitter = app_logic::events::TestEmitter::default();
+    apply_saved_profile_and_announce(
+        &f.sessions,
+        &f.registry,
+        f.session.server_id,
+        true,
+        false,
+        &emitter,
+    );
+    assert_eq!(f.session.capabilities(), before);
+    assert!(emitter.events.lock().unwrap().is_empty());
+}
+
 /// Issue #2337: an elevation that is in flight when "File transfer only" is
 /// applied sends no exec request (the probe checks under the transport lock).
 #[tokio::test]
