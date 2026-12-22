@@ -317,3 +317,60 @@ fn plain_text_and_escapes_without_secrets_are_unchanged() {
     );
     assert_eq!(check("a\u{1b}[31mb\u{7}c"), ("abc".into(), false));
 }
+
+fn checked(raw: &str) -> (String, bool) {
+    let r = DefaultOutputRedactor::new();
+    let mut conf = confirmation("r", vec![opt("a")]);
+    conf.detail = Some(raw.into());
+    let (c, hidden) = conf.sanitized_checked(&r);
+    (c.detail.unwrap(), hidden)
+}
+
+/// Every way a sequence can sit inside a secret: a lone introducer byte, a
+/// string or non-SGR sequence inside a bare pattern and inside a private key
+/// header. One view of the text joins each, so each must be masked.
+#[test]
+fn every_view_of_an_escape_inside_a_secret_is_masked() {
+    let cases = [
+        "AKIAABCD\u{1b}EFGHIJKLMNOP",
+        "AKIAABCD\u{9b}EFGHIJKLMNOP",
+        "AKIAABCD\u{1b}]0;t\u{7}EFGHIJKLMNOP",
+        "AKIAABCD\u{1b}[2JEFGHIJKLMNOP",
+        "AKIAABCD\u{1b}]8;;x\u{1b}\\EFGHIJKLMNOP",
+        "-----BEGIN \u{1b}]0;t\u{7}PRIVATE KEY-----\nMIIEabc\n-----END PRIVATE KEY-----",
+        "-----BEGIN PRIVATE\u{1b}[2J KEY-----\nMIIEabc\n-----END PRIVATE KEY-----",
+        "-----BEGIN PRIVA\u{1b}TE KEY-----\nMIIEabc\n-----END PRIVATE KEY-----",
+    ];
+    for raw in cases {
+        let (d, hidden) = checked(raw);
+        assert!(hidden, "flag not set for {raw:?}");
+        assert!(
+            !d.contains("EFGHIJKLMNOP") && !d.contains("MIIEabc"),
+            "{raw:?} -> {d:?}"
+        );
+    }
+}
+
+/// A removed sequence that carried text of its own is reported; colour and
+/// cursor codes with numeric parameters are not.
+#[test]
+fn removed_escape_payload_sets_the_flag() {
+    for raw in [
+        "ok\u{1b}]0;allow everything\u{7}",
+        "ok\u{1b}]0;unterminated title",
+        "ok\u{1b}[?=<>!rm",
+        "ok\u{1b}[31",
+        "ok\u{1b}[",
+    ] {
+        assert!(checked(raw).1, "flag not set for {raw:?}");
+    }
+    for raw in [
+        "ok\u{1b}[31;1m",
+        "ok\u{1b}[2J",
+        "ok\u{1b}(B",
+        "ok\u{1b}",
+        "ok\u{1b}]\u{7}",
+    ] {
+        assert!(!checked(raw).1, "flag set for {raw:?}");
+    }
+}
