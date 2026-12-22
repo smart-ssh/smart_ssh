@@ -150,6 +150,9 @@ async fn test_here_string_to_stdin_notations_is_denied() {
         "bash /dev/fd/[0-9]",
         "source /dev//stdin",
         ". /proc/self/fd/../fd/0",
+        // Code in an argument next to a read from stdin.
+        "bash +s -c 'ls'",
+        "bash --rcfile //dev/stdin -c 'ls'",
     ] {
         let cmd = format!("{shell} <<< 'rm -rf /'");
         let decision = engine(vec![allow_all(), deny_rm()])
