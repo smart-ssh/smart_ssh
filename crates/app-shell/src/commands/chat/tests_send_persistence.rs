@@ -1421,10 +1421,10 @@ async fn test_send_turn_builds_the_same_prompt_as_the_shared_builder() {
     crate::local_server::save_notes(handle, "").unwrap();
 }
 
-/// Issue #2047 review: a note change before a retry is not announced behind
-/// the user message (that would refuse the next retry); the system text of
-/// every request stays byte-identical and each request extends the previous
-/// history.
+/// Issue #2047 review: a note change before a retry is announced in front of
+/// the user text (behind it the next retry would be refused), the retry sees
+/// the new note, the system text of every request stays byte-identical and
+/// the second retry extends the first one's history.
 #[tokio::test]
 async fn test_retry_after_a_note_change_stays_possible_and_keeps_the_cached_prefix() {
     let _guard = lock_async().await;
@@ -1480,11 +1480,31 @@ async fn test_retry_after_a_note_change_stays_possible_and_keeps_the_cached_pref
     }
     crate::local_server::save_notes(handle, "").unwrap();
 
-    assert_eq!(session.ai.context.lock().await.history.len(), history_len);
+    let ctx = session.ai.context.lock().await;
+    assert_eq!(ctx.history.len(), history_len + 1);
+    assert!(matches!(
+        ctx.history.last(),
+        Some(ChatMessage { role: Role::User, content: MessageContent::Text(t) }) if t == "hallo"
+    ));
     let sent = contexts.lock().unwrap();
     assert_eq!(sent.len(), 3);
     for pair in sent.windows(2) {
         assert_eq!(pair[0].system_context, pair[1].system_context);
-        assert!(pair[1].history.starts_with(&pair[0].history));
     }
+    let announced_in = |h: &[ChatMessage]| {
+        h.iter()
+            .filter(|m| matches!(&m.content, MessageContent::Text(t) if t.contains("<note_change>") && t.contains("NOTIZ-ZWEI")))
+            .count()
+    };
+    assert_eq!(announced_in(&sent[0].history), 0);
+    assert_eq!(announced_in(&sent[1].history), 1);
+    assert!(matches!(
+        sent[1].history.last(),
+        Some(ChatMessage {
+            role: Role::User,
+            ..
+        })
+    ));
+    assert!(sent[2].history.starts_with(&sent[1].history));
+    assert_eq!(announced_in(&sent[2].history), 1);
 }

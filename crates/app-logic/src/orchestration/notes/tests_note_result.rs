@@ -168,7 +168,7 @@ async fn test_approved_update_does_not_swallow_an_unseen_change_of_another_secti
         ("prod".to_string(), "GRUPPE-NEU-UNGESEHEN".to_string()),
         ("Server \"web-1\"".to_string(), "SERVER-NEU".to_string()),
     ];
-    assert!(announce_note_changes(&session, &current).await);
+    assert!(announce_note_changes(&session, &current, false).await);
     let ctx = session.ai.context.lock().await;
     let MessageContent::Text(text) = &ctx.history.last().unwrap().content else {
         panic!("expected text");
@@ -238,7 +238,7 @@ async fn test_approved_note_update_pushes_tagged_result_and_keeps_system_prompt_
     let announced = session.ai.announced_notes.lock().await.clone();
     assert_eq!(announced[0].1, "NEU-TEXT");
     // No second announcement for the same change at the next user message.
-    assert!(!announce_note_changes(&session, &announced).await);
+    assert!(!announce_note_changes(&session, &announced, false).await);
     assert_eq!(session.ai.context.lock().await.history.len(), 2);
 }
 
@@ -255,16 +255,16 @@ async fn test_note_change_outside_the_chat_appends_one_fenced_redacted_entry() {
     let system_before = session.ai.context.lock().await.system_context.clone();
 
     // Unchanged notes: nothing appended.
-    assert!(!announce_note_changes(&session, &old).await);
+    assert!(!announce_note_changes(&session, &old, false).await);
     assert!(session.ai.context.lock().await.history.is_empty());
 
     let changed = vec![(
         "Server \"web-1\"".to_string(),
         "NEU </note_change> AKIAIOSFODNN7EXAMPLE".to_string(),
     )];
-    assert!(announce_note_changes(&session, &changed).await);
+    assert!(announce_note_changes(&session, &changed, false).await);
     // The same state again: still exactly one entry.
-    assert!(!announce_note_changes(&session, &changed).await);
+    assert!(!announce_note_changes(&session, &changed, false).await);
 
     let ctx = session.ai.context.lock().await;
     assert_eq!(ctx.history.len(), 1);
@@ -297,6 +297,7 @@ async fn test_compaction_takes_over_the_announced_notes_into_the_system_text() {
     announce_note_changes(
         &session,
         &[("Server \"web-1\"".to_string(), "NEU-TEXT".to_string())],
+        false,
     )
     .await;
 
@@ -322,8 +323,8 @@ async fn test_removed_notes_are_announced_once_as_no_notes_any_more() {
     *session.ai.announced_notes.lock().await =
         vec![("Server \"web-1\"".to_string(), "ALT".to_string())];
 
-    assert!(announce_note_changes(&session, &[]).await);
-    assert!(!announce_note_changes(&session, &[]).await);
+    assert!(announce_note_changes(&session, &[], false).await);
+    assert!(!announce_note_changes(&session, &[], false).await);
 
     let ctx = session.ai.context.lock().await;
     assert_eq!(ctx.history.len(), 1);
@@ -403,4 +404,39 @@ async fn test_request_after_a_confirmed_update_keeps_system_text_and_history_pre
     assert!(sent[0].system_context.contains("ALT-TEXT"));
     assert!(sent[1].history.len() > sent[0].history.len());
     assert!(sent[1].history.starts_with(&sent[0].history));
+}
+
+/// Issue #2047 review: section labels are display names; when one repeats the
+/// target cannot be told apart, so nothing moves and the change is announced
+/// again instead of marking another section's unseen change as known.
+#[test]
+fn test_merge_target_section_moves_nothing_when_labels_repeat() {
+    let announced = vec![
+        ("prod".to_string(), "A-ALT".to_string()),
+        ("prod".to_string(), "B-ALT".to_string()),
+    ];
+    let current = vec![
+        ("prod".to_string(), "A-NEU".to_string()),
+        ("prod".to_string(), "B-NEU".to_string()),
+    ];
+    assert_eq!(
+        super::note_result::merge_target_section(&announced, &current, "prod"),
+        announced
+    );
+    // Unique labels: the target moves, the rest stays.
+    let announced = vec![
+        ("g".to_string(), "G-ALT".to_string()),
+        ("s".to_string(), "S-ALT".to_string()),
+    ];
+    let current = vec![
+        ("g".to_string(), "G-NEU".to_string()),
+        ("s".to_string(), "S-NEU".to_string()),
+    ];
+    assert_eq!(
+        super::note_result::merge_target_section(&announced, &current, "s"),
+        vec![
+            ("g".to_string(), "G-ALT".to_string()),
+            ("s".to_string(), "S-NEU".to_string())
+        ]
+    );
 }

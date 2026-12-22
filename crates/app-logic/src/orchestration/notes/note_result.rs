@@ -67,9 +67,10 @@ pub(super) fn note_update_result_text(
 /// change there would invalidate the cached history, Spec 0064 Part 8). Only
 /// the record of what the model knows moves on, and only for the section of
 /// the updated target: a change to another section that the model has not
-/// been told about stays announced with the next user message. Without a
-/// matching section (failed lookup) nothing moves, so the change is announced
-/// once more rather than lost.
+/// been told about stays announced with the next user message. Nothing moves
+/// when a lookup fails or when section labels are not unique (a label is a
+/// display name, so two sections can share one and the target cannot be told
+/// apart), so the change is announced once more rather than lost.
 async fn record_announced_notes(
     session: &Session,
     profile_store: &dyn ProfileStore,
@@ -99,12 +100,22 @@ async fn record_announced_notes(
 /// `target_label`: the target's section as it is now, every other section as
 /// `announced` has it. Sections the model was told about that no longer exist
 /// are kept (their removal is still to be announced); the target's own
-/// section is gone from the result when it is gone from `current`.
-fn merge_target_section(
+/// section is gone from the result when it is gone from `current`. Labels are
+/// display names and not necessarily unique; if any label repeats in either
+/// list, `announced` is returned unchanged.
+pub(super) fn merge_target_section(
     announced: &[(String, String)],
     current: &[(String, String)],
     target_label: &str,
 ) -> Vec<(String, String)> {
+    let unique = |sections: &[(String, String)]| {
+        let mut labels: Vec<&str> = sections.iter().map(|(l, _)| l.as_str()).collect();
+        labels.sort_unstable();
+        labels.windows(2).all(|w| w[0] != w[1])
+    };
+    if !unique(announced) || !unique(current) {
+        return announced.to_vec();
+    }
     let mut merged: Vec<(String, String)> = Vec::new();
     for (label, text) in current {
         if label == target_label {
@@ -145,7 +156,17 @@ pub(super) fn note_change_text(fenced: &str, language: PromptLanguage) -> String
 /// been told and, if they differ, appends one history entry with the new
 /// text (redacted first, then fenced, like the system prompt notes). Returns
 /// whether an entry was appended. The system text is not touched.
-pub async fn announce_note_changes(session: &Session, current: &[(String, String)]) -> bool {
+///
+/// `before_trailing_user_text` is set when the last history entry is a user
+/// text that is being resent: the entry is then inserted in front of it, so
+/// the user text stays last and can be retried again. It is not persisted in
+/// that case (it would be stored behind the user text and make a restored
+/// chat unretryable); a restored chat rebuilds its note snapshot anyway.
+pub async fn announce_note_changes(
+    session: &Session,
+    current: &[(String, String)],
+    before_trailing_user_text: bool,
+) -> bool {
     let mut announced = session.ai.announced_notes.lock().await;
     if announced.as_slice() == current {
         return false;
@@ -159,15 +180,24 @@ pub async fn announce_note_changes(session: &Session, current: &[(String, String
             .untrusted_content_ingested
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
-    push_history_scoped(
-        session,
-        ChatMessage {
-            role: Role::ActionResult,
-            content: MessageContent::Text(note_change_text(&fenced, language)),
-        },
-        true,
-    )
-    .await;
+    let entry = ChatMessage {
+        role: Role::ActionResult,
+        content: MessageContent::Text(note_change_text(&fenced, language)),
+    };
+    if before_trailing_user_text {
+        let mut ctx = session.ai.context.lock().await;
+        let at = ctx.history.len().saturating_sub(1);
+        ctx.history.insert(at, entry);
+        // Same lock as the insert, like `push_history_scoped`, so the two
+        // lists keep their length.
+        let mut flags =
+            ssh_manager_core::sync::lock_tolerating_poison(&session.safety.mcp_origin_flags);
+        if flags.len() >= at {
+            flags.insert(at, false);
+        }
+    } else {
+        push_history_scoped(session, entry, true).await;
+    }
     *announced = current.to_vec();
     true
 }

@@ -728,6 +728,10 @@ pub struct SystemContextParts {
     /// §4.1: bei Kürzung werden frühere (allgemeinere) Einträge zuerst
     /// gekürzt/entfernt, der letzte (server-spezifische) bleibt am
     /// längsten erhalten.
+    ///
+    /// Issue #2047: during a chat the sections are a snapshot (session start
+    /// or last compaction), not the live notes; later changes reach the model
+    /// as history entries, see `announced_notes`.
     pub note_sections: Vec<(String, String)>,
     /// Issue #1953: the section listing the backups of this chat (already
     /// fenced, empty without entries). Appended after the notes so the stable
@@ -909,7 +913,8 @@ impl ContextUsageTracker {
 /// Historie und die gespeicherte Notiz bleiben in jedem Fall unverändert
 /// (Spec 0057, §3.3/§4.1/§6). Einzige Ausnahme (Issue #2047, Spec 0064 Teil 8):
 /// Der Notiz-Snapshot im System-Text wird bei einer tatsächlichen Kompaktierung
-/// durch die aktuellen Notizen ersetzt, auch in `session.ai.context` (nur
+/// durch die Notizen ersetzt, die dem Modell bisher mitgeteilt wurden
+/// (`announced_notes`), auch in `session.ai.context` (nur
 /// `system_context`, nie die Historie). Das Ledger bekommt diese Kürzung
 /// nie zu Gesicht — es protokolliert an ganz anderer Stelle
 /// (`orchestration::emit_activity`), unabhängig davon, ob hier je
@@ -1032,8 +1037,9 @@ async fn compact_for_send_inner(
         "estimated request size exceeds the compaction trigger — compacting context for this send"
     );
     // Issue #2047 (Spec 0064, Part 8): this send rewrites the history anyway,
-    // so the system text takes over the current notes here and the snapshot
-    // is replaced for the following requests too.
+    // so the system text takes over the notes the model has been told about
+    // (`announced_notes`, not necessarily the stored ones) here and the
+    // snapshot is replaced for the following requests too.
     let refreshed_parts = refresh_note_snapshot(session, &mut context, system_context_parts).await;
     let system_context_parts = &refreshed_parts;
 

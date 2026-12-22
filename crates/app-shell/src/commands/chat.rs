@@ -237,17 +237,14 @@ async fn push_accepted_message(
 
 /// Issue #2047 (Spec 0064, Part 8): announces changed notes as a history
 /// entry and swaps the freshly built note sections for the session's snapshot.
-/// A resend announces nothing: the entry would land behind the user message
-/// and make the next retry impossible (the last history entry must stay the
-/// user text); the change is announced with the next new message instead.
+/// On a resend the entry goes in front of the trailing user text, which has
+/// to stay the last history entry so the turn can be retried again.
 async fn freeze_note_snapshot(
     session: &Session,
     mut parts: app_logic::compaction::SystemContextParts,
     resend: bool,
 ) -> app_logic::compaction::SystemContextParts {
-    if !resend {
-        app_logic::orchestration::announce_note_changes(session, &parts.note_sections).await;
-    }
+    app_logic::orchestration::announce_note_changes(session, &parts.note_sections, resend).await;
     parts.note_sections = session
         .ai
         .system_context_parts
@@ -362,6 +359,9 @@ async fn send_turn_impl<R: tauri::Runtime>(
         return Ok(());
     }
     let mut texts = if resend { Vec::new() } else { vec![text] };
+    // Only the first request of a resend repeats the last user text; turns
+    // queued behind it start from a fresh user message.
+    let mut resending = resend;
 
     loop {
         // Spec 0032: `profile_store.get_server` findet den lokalen
@@ -447,7 +447,7 @@ async fn send_turn_impl<R: tauri::Runtime>(
         // the cached history behind them stays valid. A note that changed
         // since is announced as one history entry before this message.
         let updated_system_context_parts =
-            freeze_note_snapshot(session, updated_system_context_parts, resend).await;
+            freeze_note_snapshot(session, updated_system_context_parts, resending).await;
         let updated_system_context = updated_system_context_parts.assemble();
         {
             let mut ctx = session.ai.context.lock().await;
@@ -474,6 +474,7 @@ async fn send_turn_impl<R: tauri::Runtime>(
             action_confirmations,
         )
         .await;
+        resending = false;
 
         // Prüfen und Zurücksetzen unter demselben Lock wie das Einreihen —
         // eine gleichzeitig ankommende Nachricht landet entweder noch in

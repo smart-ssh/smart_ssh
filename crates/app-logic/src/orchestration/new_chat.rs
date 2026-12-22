@@ -253,7 +253,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(*session.ai.announced_notes.lock().await, snapshot);
-        assert!(crate::orchestration::announce_note_changes(&session, &newer).await);
+        assert!(crate::orchestration::announce_note_changes(&session, &newer, false).await);
     }
 
     /// Issue #1507: after "new chat" the events carry no chat id until the

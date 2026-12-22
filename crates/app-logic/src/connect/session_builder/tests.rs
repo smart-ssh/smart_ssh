@@ -464,7 +464,9 @@ async fn test_new_session_snapshots_the_current_notes_and_records_them_as_announ
         *session.ai.announced_notes.lock().await,
         parts.note_sections
     );
-    assert!(!crate::orchestration::announce_note_changes(&session, &parts.note_sections).await);
+    assert!(
+        !crate::orchestration::announce_note_changes(&session, &parts.note_sections, false).await
+    );
 }
 
 #[tokio::test]
