@@ -445,6 +445,12 @@ mod tests {
                 ext: 1,
             },
             ChannelMsg::ExitStatus { exit_status: 1 },
+            ChannelMsg::ExitSignal {
+                signal_name: russh::Sig::KILL,
+                core_dumped: false,
+                error_message: String::new(),
+                lang_tag: String::new(),
+            },
         ] {
             assert_eq!(
                 reply_to(vec![Some(first), Some(ChannelMsg::Failure)])
