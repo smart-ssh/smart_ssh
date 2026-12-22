@@ -356,6 +356,11 @@ fn allow_glob_path_never_hides_expansion_in_a_removed_segment() {
     ] {
         assert!(!allow(&p, cmd), "{cmd}");
     }
+    // Also for a glob that ends in `*`: the removed segment is still checked.
+    let tail = glob("cat /var/log/a/*");
+    assert!(allow(&tail, "cat /var/log/a/b/../x"));
+    assert!(!allow(&tail, "cat /var/log/a/*/../x"));
+    assert!(!allow(&tail, "cat /var/log/a/;id/../x"));
     // Plain removed segments and `.` stay fine.
     assert!(allow(&p, "cat /var/log/a/b/../x"));
     assert!(allow(&p, "cat /var/log/./a/x"));
