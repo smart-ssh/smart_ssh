@@ -2,6 +2,7 @@
 //! Risiko/Injection-Eskalation, Ausführung) — Spec 0083: reine Verschiebung
 //! aus `orchestration::tests`, keine Verhaltensänderung.
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -31,6 +32,11 @@ async fn test_autoexec_path_runs_command_and_records_result() {
     let emitter = TestEmitter::default();
     let profile_store = InMemoryProfileStore::default();
     let confirmations = ConfirmationRegistry::new();
+    // Issue #2120: a command that ran arms the note suggestion on disconnect.
+    session
+        .ai
+        .commands_since_note_update
+        .store(false, Ordering::SeqCst);
 
     run_chat_turn(
         &session,
@@ -40,6 +46,7 @@ async fn test_autoexec_path_runs_command_and_records_result() {
         &confirmations,
     )
     .await;
+    assert!(session.ai.commands_since_note_update.load(Ordering::SeqCst));
 
     let events = emitter.events.lock().unwrap().clone();
     let event_names = event_names_excluding_auto_continuation(&events);
@@ -492,6 +499,10 @@ async fn test_execute_suggested_command_cancellation_returns_partial_output() {
     let emitter = TestEmitter::default();
     let action_id = Uuid::new_v4();
     let session_id = Uuid::new_v4();
+    session
+        .ai
+        .commands_since_note_update
+        .store(false, Ordering::SeqCst);
 
     let exec_future = execute_suggested_command(
         &session,
@@ -523,6 +534,8 @@ async fn test_execute_suggested_command_cancellation_returns_partial_output() {
         executed,
         "ein abgebrochenes Kommando zählt als \"ausgeführt\" (Ergebnis liegt vor)"
     );
+    // Issue #2120: a command the user stopped still counts as run.
+    assert!(session.ai.commands_since_note_update.load(Ordering::SeqCst));
 
     let events = emitter.events.lock().unwrap().clone();
     let (_, result_payload) = events

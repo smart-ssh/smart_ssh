@@ -738,6 +738,13 @@ impl CommandReport<'_> {
         waiting_for_input: bool,
     ) {
         let session = self.session;
+        // Issue #2120: the command ran (or was stopped while running); this
+        // is the only path that records a started command, denied and
+        // blocked ones never get here.
+        session
+            .ai
+            .commands_since_note_update
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         // Spec 0057, §1.1: deliberately called with the UNREDACTED `output`;
         // `emit_activity` redacts centrally. `ledger_source` comes from
         // the caller, not derived from `persist` (which means something else:

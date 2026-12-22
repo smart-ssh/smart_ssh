@@ -1561,6 +1561,11 @@
     "attention": "Při čekajících požadavcích rozskákat/rozblikat ikonu aplikace",
     "attentionHint": "Ikona v Docku poskakuje, tlačítko na hlavním panelu bliká nebo okno dostane příznak naléhavosti, dokud se nevrátíte."
   },
+  "noteSuggestionSetting": {
+    "label": "Návrhy poznámek",
+    "onDisconnect": "Navrhovat změny poznámky při zavření karty",
+    "onDisconnectHint": "Pokud byly v kartě spuštěny příkazy, zavření se zeptá AI, zda aktualizovat poznámku serveru. Platí od příštího zavření."
+  },
   "voice": {
     "start": "Spustit hlasový vstup",
     "stop": "Zastavit nahrávání a přepsat ({{time}})",

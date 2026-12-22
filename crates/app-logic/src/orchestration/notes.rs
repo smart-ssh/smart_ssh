@@ -50,6 +50,9 @@ mod tests;
 #[cfg(test)]
 mod tests_note_result;
 
+mod disconnect_gate;
+use disconnect_gate::disconnect_request_allowed;
+pub use disconnect_gate::{DisconnectNoteSuggestion, LocalNotes};
 mod note_result;
 use note_result::record_note_update_for_model;
 mod shrink;
@@ -232,6 +235,11 @@ pub(crate) async fn execute_note_update(
     .await
     {
         Ok(summary) => {
+            // Issue #2120: commands run before this update are covered by it.
+            session
+                .ai
+                .commands_since_note_update
+                .store(false, std::sync::atomic::Ordering::SeqCst);
             emit_chat_action_result(
                 emitter,
                 session_id,
@@ -745,6 +753,26 @@ fn disconnect_completion_instruction(language: PromptLanguage) -> String {
     }
 }
 
+/// Issue #2120: whether a note proposal changes nothing. The local
+/// pseudo-server has no row; its note comes with the options. A proposal that
+/// only echoes a note containing a redactable value comes back redacted, so
+/// the redacted stored text counts as the same note.
+fn proposal_equals_stored_note(
+    session: &Session,
+    options: &DisconnectNoteSuggestion,
+    target: &NoteTargetSelector,
+    previewed_note: Option<&str>,
+    redacted_proposed: &str,
+) -> bool {
+    let stored = match (&options.local_notes, target) {
+        (Some(local), NoteTargetSelector::CurrentServer) => local.notes.as_deref(),
+        _ => previewed_note,
+    };
+    stored.is_some_and(|stored| {
+        stored == redacted_proposed || session.redactor.redact_text(stored) == redacted_proposed
+    })
+}
+
 /// Spec 0010: nach `disconnect()` aufgerufen (`app_shell::commands::disconnect`,
 /// als eigener `tokio::spawn`-Task — läuft nicht blockierend für den
 /// eigentlichen Trennvorgang, der zu diesem Zeitpunkt bereits abgeschlossen
@@ -752,6 +780,12 @@ fn disconnect_completion_instruction(language: PromptLanguage) -> String {
 /// entfernt, aber über den `Arc`, den `disconnect()` vor dem Entfernen
 /// geklont hat, weiterhin gültig — `SshTransport`/Terminal werden hier
 /// nicht mehr angefasst, nur `session.context`/`session.ai_provider`.
+///
+/// Issue #2120: `false` without a request if `options` forbid it (MCP
+/// session, switch off), if no command ran since the session started or
+/// since the last applied note update, and if the stored note cannot be
+/// loaded. After the request it is also `false` if the proposal equals the
+/// stored note.
 ///
 /// Rückgabewert (Etappe 4, Spec 0057 §4.2, Zusammenspiel-Design — s.
 /// `should_suggest_note_shrink`-Doc-Kommentar): `true` genau dann, wenn
@@ -761,6 +795,10 @@ fn disconnect_completion_instruction(language: PromptLanguage) -> String {
 /// Kürzungs-Vorschlag NUR zu zeigen, wenn dieser hier gerade KEINEN
 /// Update-Vorschlag gemacht hat (nie zwei konkurrierende Notiz-Dialoge am
 /// selben Verbindungsende).
+#[expect(
+    clippy::too_many_lines,
+    reason = "one linear flow: gate, request, proposal, confirmation"
+)]
 #[tracing::instrument(skip_all, fields(session_id = %session_id))]
 pub async fn suggest_note_update_on_disconnect(
     session: &Session,
@@ -768,27 +806,9 @@ pub async fn suggest_note_update_on_disconnect(
     emitter: &dyn EventEmitter,
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
+    options: &DisconnectNoteSuggestion,
 ) -> bool {
-    // Spec 0010, Abschnitt 3: "mindestens ein erfolgreich ausgeführtes
-    // Kommando in der Session, sonst wird der KI-Aufruf gar nicht erst
-    // gemacht". Als "erfolgreich ausgeführt" zählt hier jedes Kommando, für
-    // das `SshTransport::execute()` tatsächlich ein Ergebnis geliefert hat
-    // (unabhängig vom Exit-Code des Kommandos selbst) — genau die
-    // Kommandos, die als `MessageContent::CommandResult` in der Historie
-    // stehen (s. `execute_suggested_command`). Auch ein *fehlgeschlagenes*
-    // Kommando (Exit-Code ≠ 0) ist potenziell notizwürdig ("Pfad X
-    // existiert nicht, Y verwenden"); nur eine Sitzung ganz ohne
-    // Ausführungsversuch hat garantiert nichts beizutragen — so die Spec ("ein
-    // Vorschlag, der ohnehin nichts liefern würde").
-    let has_executed_command = session
-        .ai
-        .context
-        .lock()
-        .await
-        .history
-        .iter()
-        .any(|m| matches!(m.content, MessageContent::CommandResult { .. }));
-    if !has_executed_command {
+    if !disconnect_request_allowed(session, profile_store, options).await {
         return false;
     }
 
@@ -810,17 +830,10 @@ pub async fn suggest_note_update_on_disconnect(
         session.ai.model_context_window_tokens,
     )
     .await;
-    // spec-reviewer-Fund (Review dieses Schritts): Kompaktierung kann die
-    // im System-Prompt gesendete Notiz-Fassung kürzen (Spec 0057, §3.2
-    // Schritt 3/§4.1) — genau dieser eine Aufruf bittet die KI aber um eine
-    // VOLLSTÄNDIGE Ersatznotiz (`AiAction::ProposeNoteUpdate::new_content`
-    // ersetzt die gespeicherte Notiz komplett, s. `execute_note_update`).
-    // Sähe die KI nur die gekürzte Fassung, könnte ihr Vorschlag den
-    // weggekürzten Teil verlieren — ein versehentlicher Notiz-Schrumpf, den
-    // Spec 0057 §4.2 bewusst nur über einen eigenen, nutzergeführten Dialog
-    // vorsieht, nicht als Nebeneffekt der stillen Sende-Kompaktierung. Statt
-    // dieses Randfalls einfach hinzunehmen: den Vorschlag für diesen einen
-    // (seltenen — nur bei bereits sehr voller Sitzung) Aufruf überspringen.
+    // Spec 0057, §3.2/§4.1: compaction can shorten the note in the system
+    // prompt, but this request asks for a COMPLETE replacement note, so a
+    // proposal built on the shortened text could drop content (a shrink
+    // belongs to the user-driven dialog of §4.2). Skip this rare request.
     if request_context.system_context != uncompacted_system_context {
         tracing::info!(
             "skipping note-update suggestion on disconnect: context compaction shortened the \
@@ -923,11 +936,8 @@ pub async fn suggest_note_update_on_disconnect(
     // `new_content` wird aus `proposed_action` zurückgelesen, statt die
     // ungeschwärzte Fassung weiterzureichen.
     let Some(proposed_action) = redact_note_proposal(proposed, session.redactor.as_ref()) else {
-        // Anders als im Chat gibt es hier keinen sichtbaren Chat mehr, an den
-        // eine Meldung gehen könnte (Spec 0010, Abschnitt 2, Punkt 4:
-        // "kommentarlos beenden, kein `chat-error`") — und für den
-        // Rückgabewert zählt das wie "kein Vorschlag gemacht", damit der
-        // Kürzungs-Vorschlag noch laufen darf.
+        // No visible chat to report to (Spec 0010, Abschnitt 2, Punkt 4); it
+        // counts as "no proposal" so the shrink suggestion may still run.
         tracing::info!(
             "skipping note-update suggestion on disconnect: the proposal was fully redacted"
         );
@@ -952,6 +962,19 @@ pub async fn suggest_note_update_on_disconnect(
     // anderen Server/Tab offen hat.
     let (previous_note_content, target_name) =
         note_target_preview_for_action(&proposed_action, session, profile_store).await;
+    let is_unchanged = proposal_equals_stored_note(
+        session,
+        options,
+        &target,
+        previous_note_content.as_deref(),
+        &new_content,
+    );
+    if is_unchanged {
+        tracing::info!(
+            "skipping note-update suggestion on disconnect: the proposal equals the stored note"
+        );
+        return false;
+    }
     emit_note_update_suggested(
         emitter,
         session_id,
@@ -1044,8 +1067,13 @@ pub async fn suggest_note_update_on_disconnect(
 /// Zusammenfassungs-Aufruf NUR nach einem eigenen, expliziten "Ja,
 /// zusammenfassen" läuft, nie automatisch — eine Verschmelzung mit dem
 /// (automatischen) Update-Vorschlag hätte genau das verletzt.
-pub fn should_suggest_note_shrink(note_update_was_suggested: bool) -> bool {
-    !note_update_was_suggested
+///
+/// Issue #2120: an MCP session never gets the hint either.
+pub fn should_suggest_note_shrink(
+    note_update_was_suggested: bool,
+    options: &DisconnectNoteSuggestion,
+) -> bool {
+    !note_update_was_suggested && options.allows_shrink_hint()
 }
 
 /// Schwellwert für "die gespeicherte Notiz ist groß genug für den

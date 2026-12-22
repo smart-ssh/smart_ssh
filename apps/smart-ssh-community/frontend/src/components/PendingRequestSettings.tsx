@@ -41,7 +41,7 @@ function SettingToggle({
   };
 
   return (
-    <div className="mb-3">
+    <div className="mb-3 last:mb-0">
       <label className="flex items-center gap-3 text-sm text-fg-muted narrow:min-h-11">
         <input
           type="checkbox"
