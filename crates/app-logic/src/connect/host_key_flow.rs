@@ -9,7 +9,7 @@ use std::future::Future;
 use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::ssh::{ConnectLog, ConnectStepSnapshot, HostKeyDecision, HostKeyStore};
 
-use crate::confirmation::{ConfirmationRegistry, RegistrationGeneration};
+use crate::confirmation::{ConfirmationRegistry, RegistrationGeneration, ResolveRefusal};
 use crate::dto::HostKeyUserDecision;
 use crate::error::{CommandError, CommandResult};
 use crate::events::{
@@ -39,6 +39,37 @@ pub fn hop_server_name(chain: &[(String, u16, String)], host: &str, port: u16) -
         .map(|(_, _, n)| n);
     let first = names.next()?;
     names.all(|n| n == first).then(|| first.clone())
+}
+
+/// Code of an answer to a host key prompt that was replaced by a newer one.
+pub const HOST_KEY_PROMPT_SUPERSEDED: &str = "HOST_KEY_PROMPT_SUPERSEDED";
+
+/// Applies the user's answer to the prompt `prompt_id` (the id the dialog
+/// was opened with). An answer trusts only the prompt it was given for: if a
+/// newer connect under the same session id registered another key since, the
+/// answer is refused with [`HOST_KEY_PROMPT_SUPERSEDED`], nothing is trusted
+/// and the newer prompt stays pending for its own dialog.
+pub fn answer_host_key_prompt(
+    confirmations: &ConfirmationRegistry<SessionId, HostKeyUserDecision>,
+    session_id: SessionId,
+    prompt_id: u64,
+    decision: HostKeyUserDecision,
+) -> CommandResult<()> {
+    confirmations
+        .resolve_if_current(
+            &session_id,
+            RegistrationGeneration::from_u64(prompt_id),
+            decision,
+        )
+        .map_err(|refusal| match refusal {
+            ResolveRefusal::NotPending(msg) => {
+                CommandError::with_code(msg, "CONFIRMATION_NOT_PENDING")
+            }
+            ResolveRefusal::Superseded => CommandError::with_code(
+                "Die Host-Key-Abfrage wurde durch eine neuere ersetzt; bitte die aktuelle beantworten",
+                HOST_KEY_PROMPT_SUPERSEDED,
+            ),
+        })
 }
 
 /// What the flow needs from its surroundings.

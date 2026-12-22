@@ -243,10 +243,34 @@ fn is_enabled_setting<R: Runtime>(app: &AppHandle<R>) -> CommandResult<bool> {
 /// bedeutungslosen Platzhalter-Token startet (s. dortiger Doc-Kommentar);
 /// jeder Command hier ruft das zuerst auf, damit die Live-Werte auch nach
 /// einem Neustart wieder mit dem zuletzt gespeicherten Stand übereinstimmen.
-fn sync_live_state_from_store(app: &AppHandle, state: &AppState) -> CommandResult<()> {
-    let token = load_or_init_token(app, state)?;
-    state.mcp.token.set(token);
+///
+/// The live token is read and set while holding the MCP runtime lock, which a
+/// start also holds from its token check to the marker write. A sync can thus
+/// not put the stored token it read before a renewal back over the renewed
+/// live value (Spec 0028, §8a).
+async fn sync_live_state_from_store(app: &AppHandle, state: &AppState) -> CommandResult<()> {
+    sync_live_token_from(
+        app,
+        &state.mcp,
+        state.credential_store.as_ref(),
+        state.mcp.plaintext_conversion_confirmed,
+    )
+    .await?;
     reload_allowed_servers(app, &state.mcp)
+}
+
+/// [`sync_live_state_from_store`]'s token part on any runtime and credential
+/// store. Never awaits anything that takes the runtime lock again.
+async fn sync_live_token_from<R: Runtime>(
+    app: &AppHandle<R>,
+    mcp: &McpState,
+    credentials: &(dyn CredentialStore + Send + Sync),
+    conversion_confirmed: bool,
+) -> CommandResult<()> {
+    let _runtime = mcp.runtime.lock().await;
+    let token = load_or_init_token_from(app, credentials, conversion_confirmed)?;
+    mcp.token.set(token);
+    Ok(())
 }
 
 fn reload_allowed_servers<R: Runtime>(app: &AppHandle<R>, mcp: &McpState) -> CommandResult<()> {
@@ -328,7 +352,7 @@ pub async fn get_mcp_server_settings(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<McpServerSettingsDto> {
-    sync_live_state_from_store(&app, &state)?;
+    sync_live_state_from_store(&app, &state).await?;
     build_dto(&app, &state).await
 }
 
@@ -338,7 +362,7 @@ pub async fn set_mcp_server_enabled(
     state: State<'_, AppState>,
     enabled: bool,
 ) -> CommandResult<McpServerSettingsDto> {
-    sync_live_state_from_store(&app, &state)?;
+    sync_live_state_from_store(&app, &state).await?;
     crate::security_settings::set_all(&app, &[(ENABLED_KEY, serde_json::json!(enabled))]).await?;
 
     if enabled {
@@ -436,7 +460,10 @@ pub async fn set_mcp_server_allowed_servers(
 async fn apply_stored_settings(app: &AppHandle, state: &AppState) {
     stop_server_if_running(&state.mcp).await;
     lock_tolerating_poison(&state.mcp.allowed_servers).clear();
-    match sync_live_state_from_store(app, state).and(is_enabled_setting(app)) {
+    match sync_live_state_from_store(app, state)
+        .await
+        .and_then(|()| is_enabled_setting(app))
+    {
         // Spec 0028, §8a: a failed start shows up as a failed entry in the
         // activity center.
         Ok(true) => match start_server_if_not_running(app, state).await {

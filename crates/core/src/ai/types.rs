@@ -127,7 +127,7 @@ pub enum AiEvent {
     /// bleibt gültig und sichtbar, ist aber unvollständig. Bewusst ein
     /// eigenes `AiEvent` statt eines Flags im Text selbst (Lehre aus Spec
     /// 0057: ein Hinweis *im* Inhalt wäre von echter, ggf. manipulierter
-    /// Modell-/Server-Ausgabe fälschbar) — `app-shell::orchestration`
+    /// Modell-/Server-Ausgabe fälschbar) — `app-logic::orchestration`
     /// übersetzt dieses Ereignis in einen Nicht-Fließtext-Hinweis samt
     /// „Weiter"-Aktion ans Frontend.
     TextTruncated,
@@ -350,7 +350,7 @@ pub struct SessionContext {
     /// ai_provider`, EINE Instanz mit EINEM Modell) — ein modellabhängiger
     /// Provider-Default allein könnte diese Nebenaufrufe nicht von einer
     /// Haupt-Chat-Runde unterscheiden und würde sie versehentlich mit
-    /// hochziehen. Der Aufrufer (`app-shell`) setzt dieses Feld deshalb
+    /// hochziehen. Der Aufrufer (`app-logic`) setzt dieses Feld deshalb
     /// explizit klein für alle Nebenaufrufe, `None` nur für den Haupt-Chat.
     pub max_tokens_hint: Option<u32>,
 }
@@ -987,9 +987,8 @@ pub enum AiError {
     ResponseTruncated,
     /// Spec 0069, Teil A2: der Provider kennt das angefragte Modell nicht
     /// (z. B. Tippfehler im Modellnamen, oder ein bei Ollama noch nicht
-    /// per `ollama pull` geladenes Modell) — vorher nicht von einem
-    /// generischen 5xx/Wartungsfehler unterscheidbar
-    /// (`ProviderUnavailable`).
+    /// per `ollama pull` geladenes Modell). Getrennt von einem generischen
+    /// 5xx/Wartungsfehler (`ProviderUnavailable`).
     ModelNotFound(String),
     /// Issue #99: der Provider lehnt das Modell ab, weil es keine
     /// Tool-Aufrufe unterstützt, obwohl der Provider mit nativem
@@ -1008,12 +1007,9 @@ pub enum AiError {
     /// Endpunkt).
     LocalProviderUnreachable(String),
     /// Spec 0069, Teil A2: keine Antwort innerhalb der Frist
-    /// (`SSE_INACTIVITY_TIMEOUT`/`reqwest`-Timeout) — vorher als
-    /// `NetworkError` mit einem fest formulierten Text gebaut (fünf
-    /// Kopien, s. `ai_providers::sse`/`discovery`/`anthropic`/
-    /// `openai_compatible`), jetzt eine eigene Variante mit demselben
-    /// `Display`-Text (Log-Kontinuität) für eine eigene Übersetzung samt
-    /// nächstem Schritt im Frontend.
+    /// (`SSE_INACTIVITY_TIMEOUT`/`reqwest`-Timeout). Eine eigene Variante
+    /// statt `NetworkError`, damit das Frontend eine eigene Übersetzung samt
+    /// nächstem Schritt zeigen kann.
     Timeout {
         secs: u64,
     },

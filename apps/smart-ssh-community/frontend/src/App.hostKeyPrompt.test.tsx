@@ -248,7 +248,7 @@ describe("App host key prompt in every tab state (Issue #12)", () => {
       fireEvent.click(reject);
       await waitFor(() => expect(screen.queryByRole(roleFor(event))).toBeNull());
       await waitFor(() =>
-        expect(confirmHostKey).toHaveBeenCalledWith(event.sessionId, { decision: "reject" }),
+        expect(confirmHostKey).toHaveBeenCalledWith(event.sessionId, event.promptId, { decision: "reject" }),
       );
       vi.mocked(confirmHostKey).mockClear();
     }
@@ -286,7 +286,7 @@ describe("App host key prompt in every tab state (Issue #12)", () => {
 
       fireEvent.click(reject);
       await waitFor(() =>
-        expect(confirmHostKey).toHaveBeenCalledWith(event.sessionId, { decision: "reject" }),
+        expect(confirmHostKey).toHaveBeenCalledWith(event.sessionId, event.promptId, { decision: "reject" }),
       );
       vi.mocked(confirmHostKey).mockClear();
     }
@@ -328,12 +328,72 @@ describe("App host key prompt in every tab state (Issue #12)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Vertrauen" }));
 
     await waitFor(() =>
-      expect(confirmHostKey).toHaveBeenCalledWith(sessionId, { decision: "trust" }),
+      expect(confirmHostKey).toHaveBeenCalledWith(sessionId, expect.any(Number), { decision: "trust" }),
     );
     const toast = await screen.findByText(/keine ausstehende Host-Key-Bestätigung/);
     expect(toast).toBeVisible();
     expect(screen.getByRole("status")).toContainElement(toast);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("sends the prompt id of the answered dialog and shows no error when it was superseded (#2364)", async () => {
+    vi.mocked(confirmHostKey).mockRejectedValue({
+      code: "HOST_KEY_PROMPT_SUPERSEDED",
+      message: "superseded",
+    });
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "Verwalten" }));
+    await screen.findByTestId("management-view");
+    await waitFor(() => expect(subscribers.size).toBe(1));
+
+    emitHostKey(events[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "Vertrauen" }));
+
+    await waitFor(() =>
+      expect(confirmHostKey).toHaveBeenCalledWith(sessionId, events[0].promptId, {
+        decision: "trust",
+      }),
+    );
+    // Let the rejected call settle and the catch handler run before looking
+    // for a toast that must not appear.
+    await act(async () => {
+      await vi.mocked(confirmHostKey).mock.results[0].value.catch(() => undefined);
+    });
+    expect(screen.queryByText(/superseded/)).toBeNull();
+  });
+
+  it("keeps a newer prompt visible when the answer to the older one races its event (#2364)", async () => {
+    vi.mocked(confirmHostKey).mockRejectedValueOnce({
+      code: "HOST_KEY_PROMPT_SUPERSEDED",
+      message: "superseded",
+    });
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "Verwalten" }));
+    await screen.findByTestId("management-view");
+    await waitFor(() => expect(subscribers.size).toBe(1));
+
+    emitHostKey(events[0]);
+    const trustOld = await screen.findByRole("button", { name: "Vertrauen" });
+    // Inside one act() the newer event is not rendered yet when the click on
+    // the old dialog runs, so the handler still holds the old prompt.
+    await act(async () => {
+      emitHostKey(events[1]);
+      fireEvent.click(trustOld);
+    });
+
+    await waitFor(() =>
+      expect(confirmHostKey).toHaveBeenCalledWith(sessionId, events[0].promptId, {
+        decision: "trust",
+      }),
+    );
+    const dialog = await screen.findByRole(roleFor(events[1]));
+    expect(dialog).toBeVisible();
+    fireEvent.click(within(dialog).getByRole("button", { name: rejectLabelFor(events[1]) }));
+    await waitFor(() =>
+      expect(confirmHostKey).toHaveBeenLastCalledWith(sessionId, events[1].promptId, {
+        decision: "reject",
+      }),
+    );
   });
 
   it("clears the prompt when the ServerList connect that requested it settles", async () => {
@@ -424,7 +484,7 @@ describe("App host key prompt closes when the backend ends it (Issue #37)", () =
     // Die Abfrage bleibt bedienbar.
     fireEvent.click(screen.getByRole("button", { name: rejectLabelFor(events[1]) }));
     await waitFor(() =>
-      expect(confirmHostKey).toHaveBeenCalledWith(sessionId, { decision: "reject" }),
+      expect(confirmHostKey).toHaveBeenCalledWith(sessionId, expect.any(Number), { decision: "reject" }),
     );
   });
 });

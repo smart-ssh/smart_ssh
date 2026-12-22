@@ -184,6 +184,7 @@ async fn emit_sftp_error(
         messages,
         (path, &err.to_string()),
         Some(err.code()),
+        err.leftover_paths(),
         persist,
     ))
     .await
@@ -784,6 +785,7 @@ pub(crate) async fn execute_write_remote_file(
                         ),
                         (&path, &original),
                         code,
+                        &[],
                         persist,
                     ))
                     .await;
