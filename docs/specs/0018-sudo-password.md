@@ -253,6 +253,18 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   liest den Teil des Nutzers als genau einen einfachen Aufruf, sodass er
   erst nach dem Fertig-Marker auf der Standardausgabe läuft und nichts
   davon gleichzeitig mit `sudo -v` die Standardeingabe liest.
+- Ein von der KI vorgeschlagenes Kommando läuft nur auf der Art von Login-Shell,
+  unter der die App darüber entschieden hat (und der Nutzer es bestätigt hat).
+  Die Art wird einmal je Vorschlag gelesen und für alle Schritte der
+  Entscheidung verwendet. Unmittelbar bevor die Anfrage zum Ausführen an den
+  Server geht, wird sie mit der aktuellen Art der Sitzung verglichen. Ist sie
+  eine andere (etwa nach einem erneuten Verbinden, während das Kommando auf die
+  Zweitmeinung oder auf seinen Platz in der Warteschlange wartete) oder ist
+  keine Entscheidungs-Shell bekannt, läuft das Kommando nicht. Das Ergebnis
+  nennt, dass sich die Login-Shell seit der Entscheidung geändert hat und das
+  Kommando erneut angefordert werden soll. Das gilt für automatische Läufe,
+  bestätigte und bearbeitete Kommandos gleichermaßen; die Prüfung kann einen
+  Lauf nur verhindern, nie auslösen.
 - Liest die Sitzung ihre Shell nicht als POSIX-Shell (dazu zählen hier auch
   zsh und tcsh), braucht jedes Kommando ohnehin eine Bestätigung. Das
   Passwort geht dort nur dann an einen `sudo`-Aufruf, wenn die Shell als
@@ -277,14 +289,12 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   Form gar nicht erst gebildet. Das Ende ohne Zuweisung und ohne `sudo -k` (Abschnitt 5, Punkt 1)
   heißt für diese Shells: Die gespeicherten Anmeldedaten bleiben bis zum
   Ablauf der `sudo`-eigenen Frist bestehen.
-- Ob das Passwort übergeben wird, richtet sich nach der Login-Shell, auf die
-  sich die Bestätigung bezog (die Ankündigung im Dialog, Abschnitt 7). Hat die
-  Sitzung die Shell zwischen Bestätigung und Ausführung anders erkannt (etwa
-  nach einem Neuverbinden), wird das Passwort nicht übergeben, das Kommando
-  läuft unverändert, und ein fehlgeschlagener Aufruf trägt den Hinweis zur
-  nicht-POSIX-Shell. Das gilt für ein bestätigtes, ein bearbeitetes und ein
-  automatisch ausgeführtes Kommando; fehlt die Shell der Entscheidung, wird
-  ebenfalls nichts übergeben. Eine geänderte Shell nimmt das Passwort nur weg,
-  sie fügt es nie hinzu.
+- Das Kommando läuft nur auf der Art von Login-Shell, auf die sich die
+  Bestätigung bezog (die Ankündigung im Dialog, Abschnitt 7; siehe die Bindung
+  an die Shell-Art weiter oben). Hat die Sitzung zwischen Bestätigung und
+  Ausführung eine andere Art von Shell erkannt (etwa nach einem Neuverbinden), läuft das Kommando
+  nicht und es wird kein Passwort übergeben; das Ergebnis nennt den Grund. Das
+  gilt für ein bestätigtes, ein bearbeitetes und ein automatisch ausgeführtes
+  Kommando; fehlt die Shell der Entscheidung, läuft es ebenfalls nicht.
 - Das Sudo-Passwort hat kein Ablaufdatum und keine erneute Abfrage; es folgt
   damit dem Modell des Login-Passworts.

@@ -1537,6 +1537,11 @@
     "attention": "Az alkalmazás ikonjának ugráltatása/villogtatása várakozó kéréseknél",
     "attentionHint": "A Dock-ikon ugrál, a tálcagomb villog, vagy az ablak sürgősségi jelzést kap, amíg vissza nem térsz."
   },
+  "noteSuggestionSetting": {
+    "label": "Jegyzetjavaslatok",
+    "onDisconnect": "Jegyzetmódosítás javaslata lap bezárásakor",
+    "onDisconnectHint": "Ha egy lapon parancsok futottak, a bezárás megkérdezi az MI-t, frissítse-e a szerverjegyzetet. A következő bezárástól érvényes."
+  },
   "voice": {
     "start": "Hangbevitel indítása",
     "stop": "Felvétel leállítása és átírás ({{time}})",

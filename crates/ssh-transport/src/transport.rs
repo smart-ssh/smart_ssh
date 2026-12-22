@@ -16,7 +16,7 @@ use crate::exec::ExecAccumulator;
 use crate::handler::ClientHandler;
 use crate::request_reply::{
     require_accepted, require_accepted_or, wait_for_request_reply, EarlyOutput, ReplayChannel,
-    REQUEST_EXEC, REQUEST_PTY, REQUEST_REPLY_TIMEOUT, REQUEST_SHELL,
+    RequestReply, REQUEST_EXEC, REQUEST_PTY, REQUEST_REPLY_TIMEOUT, REQUEST_SHELL,
 };
 use crate::sftp::{
     map_sftp_init_error, map_sftp_subsystem_init_error, RusshSftpSession, SessionProbe,
@@ -88,8 +88,7 @@ async fn drain_channel(
     .map(|outcome| outcome.output)
 }
 
-/// The one drain loop; [`drain_channel`] calls it with a never-resolving
-/// `cancel`. Bricht früh ab, sobald `cancel` auflöst
+/// [`drain_channel`] with a `cancel`. Bricht früh ab, sobald `cancel` auflöst
 /// (Spec 0027) — für ein Kommando, das nie von selbst endet (`journalctl
 /// -f`, `tail -f`, …). Liefert die bis dahin gesammelte Ausgabe mit
 /// `cancelled: true` zurück statt weiter auf das reguläre Kanal-Ende zu
@@ -106,17 +105,44 @@ async fn drain_channel(
 /// `SIGPIPE`/`EPIPE` fehlschlägt. Kein Schritt hiervon ist ein garantiertes
 /// Töten des Remote-Prozesses (s. Spec 0027, Abschnitt 3).
 async fn drain_channel_cancellable(
+    channel: ReplayChannel,
+    cancel: impl Future<Output = impl Sized> + Unpin,
+    max_output_bytes: usize,
+    sink: Option<ExecOutputSink>,
+    feed: Option<PasswordFeed>,
+) -> Result<ExecOutcome, SshError> {
+    drain_channel_ending(channel, cancel, max_output_bytes, sink, feed)
+        .await
+        .map(|(outcome, _)| outcome)
+}
+
+/// How a drained channel ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DrainEnd {
+    /// The server closed the channel (`Close`).
+    Closed,
+    /// The message stream ended without a `Close`, e.g. the session went away.
+    StreamEnded,
+    /// Cancelled, or stopped at the output cap (the result is marked truncated).
+    Stopped,
+}
+
+/// The one drain loop, [`drain_channel_cancellable`] plus how the channel
+/// ended; [`drain_channel`] calls it with a never-resolving `cancel`.
+async fn drain_channel_ending(
     mut channel: ReplayChannel,
     mut cancel: impl Future<Output = impl Sized> + Unpin,
     max_output_bytes: usize,
     sink: Option<ExecOutputSink>,
     mut feed: Option<PasswordFeed>,
-) -> Result<ExecOutcome, SshError> {
+) -> Result<(ExecOutcome, DrainEnd), SshError> {
+    let end;
     let mut acc = ExecAccumulator::with_limit_and_sink(max_output_bytes, sink);
     loop {
         if acc.cap_reached() {
             let _ = channel.eof().await;
             let _ = channel.close().await;
+            end = DrainEnd::Stopped;
             break;
         }
         let prompt_deadline = feed.as_ref().map(|f| f.deadline);
@@ -125,10 +151,13 @@ async fn drain_channel_cancellable(
                 let _ = channel.signal(russh::Sig::INT).await;
                 let _ = channel.eof().await;
                 let _ = channel.close().await;
-                return Ok(ExecOutcome {
-                    output: acc.into_output(),
-                    cancelled: true,
-                });
+                return Ok((
+                    ExecOutcome {
+                        output: acc.into_output(),
+                        cancelled: true,
+                    },
+                    DrainEnd::Stopped,
+                ));
             }
             // Spec 0018: no prompt in time, so sudo did not ask.
             () = sleep_until_or_never(prompt_deadline), if feed.is_some() => {
@@ -152,11 +181,15 @@ async fn drain_channel_cancellable(
                     }
                 }
                 match msg {
-                    None => break,
+                    None => {
+                        end = DrainEnd::StreamEnded;
+                        break;
+                    }
                     Some(msg) => {
                         let is_close = matches!(msg, ChannelMsg::Close);
                         acc.push(msg);
                         if is_close {
+                            end = DrainEnd::Closed;
                             break;
                         }
                     }
@@ -164,10 +197,13 @@ async fn drain_channel_cancellable(
             }
         }
     }
-    Ok(ExecOutcome {
-        output: acc.into_output(),
-        cancelled: false,
-    })
+    Ok((
+        ExecOutcome {
+            output: acc.into_output(),
+            cancelled: false,
+        },
+        end,
+    ))
 }
 
 async fn sleep_until_or_never(deadline: Option<tokio::time::Instant>) {
@@ -203,6 +239,10 @@ struct RunningRusshExec {
     max_output_bytes: usize,
     /// Spec 0018: the stored sudo password, until it is written or dropped.
     feed: Option<PasswordFeed>,
+    /// Issue #2329: a stream that ends without the server's `Close` is an
+    /// error (only the elevated recursive command asks for it; the output of
+    /// every other caller is kept as it arrived).
+    require_close: bool,
 }
 
 #[async_trait]
@@ -212,14 +252,26 @@ impl RunningExec for RunningRusshExec {
         cancel: oneshot::Receiver<()>,
         sink: ExecOutputSink,
     ) -> Result<ExecOutcome, SshError> {
-        drain_channel_cancellable(
+        let require_close = self.require_close;
+        let (outcome, end) = drain_channel_ending(
             self.channel,
             cancel,
             self.max_output_bytes,
             Some(sink),
             self.feed,
         )
-        .await
+        .await?;
+        // The elevated recursive change is complete only when the server
+        // closed the channel: a stream that ends without it (session gone)
+        // may have cut off output after the exit status, which the caller
+        // would read as "the command never ran".
+        if require_close && end == DrainEnd::StreamEnded {
+            return Err(SshError::SessionClosed(
+                "Verbindung vor dem Schließen des Kanals beendet (connection ended before the server closed the channel)"
+                    .to_string(),
+            ));
+        }
+        Ok(outcome)
     }
 }
 
@@ -293,6 +345,7 @@ impl SshTransport for RusshTransport {
             channel,
             max_output_bytes: self.max_output_bytes,
             feed: None,
+            require_close: false,
         })))
     }
 
@@ -309,6 +362,32 @@ impl SshTransport for RusshTransport {
             channel,
             max_output_bytes: self.max_output_bytes,
             feed: Some(PasswordFeed::new(marker, password, SUDO_PROMPT_TIMEOUT)),
+            require_close: false,
+        })))
+    }
+
+    /// Issue #2329: the plain starts, but a refusal after output and a stream
+    /// that ends without a channel close are errors (see the trait).
+    async fn start_exec_elevated(
+        &mut self,
+        command: &str,
+        sudo: Option<(&str, &secrecy::SecretString)>,
+    ) -> Result<Option<Box<dyn RunningExec>>, SshError> {
+        let (channel, feed) = match sudo {
+            Some((marker, password)) => (
+                self.open_exec_channel(command, None, false, true).await?,
+                Some(PasswordFeed::new(marker, password, SUDO_PROMPT_TIMEOUT)),
+            ),
+            None => (
+                self.open_exec_channel(command, None, true, true).await?,
+                None,
+            ),
+        };
+        Ok(Some(Box::new(RunningRusshExec {
+            channel,
+            max_output_bytes: self.max_output_bytes,
+            feed,
+            require_close: true,
         })))
     }
 
@@ -456,14 +535,14 @@ impl RusshTransport {
         command: &str,
         stdin: Option<&[u8]>,
     ) -> Result<ReplayChannel, SshError> {
-        self.open_exec_channel(command, stdin, true).await
+        self.open_exec_channel(command, stdin, true, false).await
     }
 
     /// Like [`Self::open_exec`], but without stdin the channel stays open
     /// for writing (no EOF). For callers that talk to the process later
     /// (sudo password prompt, SFTP over exec).
     async fn open_exec_interactive(&self, command: &str) -> Result<ReplayChannel, SshError> {
-        self.open_exec_channel(command, None, false).await
+        self.open_exec_channel(command, None, false, false).await
     }
 
     /// Issue #1665: waits for the server's reply to the exec request (at
@@ -476,11 +555,16 @@ impl RusshTransport {
     /// `eof_without_stdin` the channel gets EOF right after the request was
     /// accepted (like `ssh host cmd </dev/null`), so a command that reads
     /// stdin (`cat`, a forced `internal-sftp`) ends instead of waiting.
+    /// With `refusal_after_output_is_error` (issue #2329, the elevated
+    /// recursive command only) a refusal that follows output or an exit
+    /// message fails with a `ChannelError` instead, because the command may
+    /// have run; every other caller sees `ExecUnavailable` as before.
     async fn open_exec_channel(
         &self,
         command: &str,
         stdin: Option<&[u8]>,
         eof_without_stdin: bool,
+        refusal_after_output_is_error: bool,
     ) -> Result<ReplayChannel, SshError> {
         let mut channel = self
             .handle
@@ -494,6 +578,15 @@ impl RusshTransport {
         let mut early = EarlyOutput::new();
         let reply =
             wait_for_request_reply(&mut channel, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
+        if refusal_after_output_is_error && reply == RequestReply::RefusedAfterOutput {
+            // Output or an exit status came before the refusal: the command
+            // may have run, so this is not the "nothing ran" refusal.
+            let _ = channel.close().await;
+            return Err(SshError::ChannelError(
+                "Der Server hat die Befehlsausführung nach Ausgabe abgelehnt (The server refused the exec request after sending output)"
+                    .to_string(),
+            ));
+        }
         require_accepted(reply, &mut channel, exec_refused_error(), REQUEST_EXEC).await?;
         match stdin {
             Some(stdin) => {

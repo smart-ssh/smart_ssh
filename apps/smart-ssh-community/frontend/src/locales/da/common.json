@@ -1537,6 +1537,11 @@
     "attention": "Hop/blink med app-ikonet ved ventende anmodninger",
     "attentionHint": "Dock-ikonet hopper, proceslinjeknappen blinker, eller vinduet får en hastemarkering, indtil du vender tilbage."
   },
+  "noteSuggestionSetting": {
+    "label": "Notatforslag",
+    "onDisconnect": "Foreslå notatændringer, når en fane lukkes",
+    "onDisconnectHint": "Hvis der er kørt kommandoer i en fane, spørger lukningen AI’en, om servernotatet skal opdateres. Gælder fra næste lukning."
+  },
   "voice": {
     "start": "Start stemmeinput",
     "stop": "Stop optagelsen og transskribér ({{time}})",

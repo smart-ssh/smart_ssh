@@ -1549,6 +1549,11 @@
     "attention": "Fă pictograma aplicației să salte/clipească la cereri în așteptare",
     "attentionHint": "Pictograma din Dock sare, butonul din bara de activități clipește sau fereastra primește un semnal de urgență până revii."
   },
+  "noteSuggestionSetting": {
+    "label": "Sugestii de notiță",
+    "onDisconnect": "Sugerează modificări ale notiței la închiderea unei file",
+    "onDisconnectHint": "Dacă în filă au fost rulate comenzi, închiderea întreabă IA dacă notița serverului trebuie actualizată. Se aplică de la următoarea închidere."
+  },
   "voice": {
     "start": "Pornește intrarea vocală",
     "stop": "Oprește înregistrarea și transcrie ({{time}})",

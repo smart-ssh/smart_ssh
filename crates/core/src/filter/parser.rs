@@ -828,7 +828,13 @@ pub(super) fn non_writing_redirection_len(chars: &[char], i: usize) -> Option<us
 /// [`normalize_whitespace`] but part of a word for the shell, so the engine
 /// would judge a different command than the one that runs), and invisible
 /// format characters (zero-width characters, bidi embeddings/overrides/
-/// isolates, word joiner, BOM, soft hyphen, variation selectors, tags).
+/// isolates, word joiner, BOM, soft hyphen, variation selectors, tags, the
+/// shorthand format characters U+1BCA0–U+1BCA3, the prepended concatenation
+/// marks and Egyptian hieroglyph format controls), and the characters that
+/// render blank without being default-ignorable: the braille pattern blank
+/// U+2800, the object replacement character U+FFFC, the Khitan small script
+/// filler U+16FE4 and the musical null notehead U+1D159. The set is kept equal
+/// to the frontend's `HIDDEN_CHARS` by `tests/fixtures/hidden_code_points.txt`.
 pub fn is_deceptive_unicode(c: char) -> bool {
     if c.is_ascii() {
         return false;
@@ -840,7 +846,12 @@ pub fn is_deceptive_unicode(c: char) -> bool {
         c,
         '\u{00AD}'
             | '\u{034F}'
+            | '\u{0600}'..='\u{0605}'
             | '\u{061C}'
+            | '\u{06DD}'
+            | '\u{070F}'
+            | '\u{0890}'..='\u{0891}'
+            | '\u{08E2}'
             | '\u{115F}'
             | '\u{1160}'
             | '\u{17B4}'
@@ -849,11 +860,18 @@ pub fn is_deceptive_unicode(c: char) -> bool {
             | '\u{200B}'..='\u{200F}'
             | '\u{202A}'..='\u{202E}'
             | '\u{2060}'..='\u{206F}'
+            | '\u{2800}'
             | '\u{3164}'
             | '\u{FE00}'..='\u{FE0F}'
             | '\u{FEFF}'
             | '\u{FFA0}'
-            | '\u{FFF0}'..='\u{FFFB}'
+            | '\u{FFF0}'..='\u{FFFC}'
+            | '\u{110BD}'
+            | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}'
+            | '\u{16FE4}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D159}'
             | '\u{1D173}'..='\u{1D17A}'
             | '\u{E0000}'..='\u{E0FFF}'
     )

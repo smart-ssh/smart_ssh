@@ -4,7 +4,7 @@ use super::*;
 async fn test_issue_107_disconnect_suggestion_timeout_leaves_no_entry_and_rejects_late_resolve() {
     let session = disconnect_session_with_note_proposal();
     let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
+    let profile_store = profile_store_with_server(&session);
     let confirmations = ConfirmationRegistry::new();
 
     let flow = suggest_note_update_on_disconnect(
@@ -13,6 +13,7 @@ async fn test_issue_107_disconnect_suggestion_timeout_leaves_no_entry_and_reject
         &emitter,
         &profile_store,
         &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let advancer = async {
         let action_id = await_registered_suggestion(&emitter, &confirmations).await;
@@ -103,7 +104,7 @@ async fn test_issue_107_note_shrink_timeout_leaves_no_entry_and_rejects_late_res
 async fn test_issue_107_disconnect_suggestion_never_sets_the_pending_action_indicator() {
     let session = disconnect_session_with_note_proposal();
     let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
+    let profile_store = profile_store_with_server(&session);
     let confirmations = ConfirmationRegistry::new();
 
     let flow = suggest_note_update_on_disconnect(
@@ -112,6 +113,7 @@ async fn test_issue_107_disconnect_suggestion_never_sets_the_pending_action_indi
         &emitter,
         &profile_store,
         &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         let action_id = await_registered_suggestion(&emitter, &confirmations).await;
@@ -296,8 +298,9 @@ async fn test_issue_564_disconnect_suggestion_not_sent_when_sealing_fails() {
             &session,
             Uuid::new_v4(),
             &emitter,
-            &InMemoryProfileStore::default(),
+            &profile_store_with_server(&session),
             &ConfirmationRegistry::new(),
+            &CLOSE_WITH_SWITCH_ON,
         ),
     )
     .await
@@ -326,8 +329,9 @@ async fn test_issue_564_disconnect_request_plain_session_and_secret_absent() {
         &session,
         Uuid::new_v4(),
         &TestEmitter::default(),
-        &InMemoryProfileStore::default(),
+        &profile_store_with_server(&session),
         &ConfirmationRegistry::new(),
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
     let sent = contexts.lock().unwrap().clone();
@@ -478,6 +482,7 @@ async fn test_note_update_suggestion_reports_pending_then_ended_once() {
         &emitter,
         &profile_store,
         &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         loop {
@@ -570,6 +575,7 @@ async fn test_issue_2044_note_update_approved_after_two_days_is_applied() {
         &emitter,
         &profile_store,
         &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         let action_id = await_registered_suggestion(&emitter, &confirmations).await;
@@ -599,7 +605,7 @@ async fn test_issue_2044_note_update_approved_after_two_days_is_applied() {
 async fn test_issue_2044_note_update_left_for_three_days_expires() {
     let session = disconnect_session_with_note_proposal();
     let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
+    let profile_store = profile_store_with_server(&session);
     let confirmations = ConfirmationRegistry::new();
 
     let flow = suggest_note_update_on_disconnect(
@@ -608,6 +614,7 @@ async fn test_issue_2044_note_update_left_for_three_days_expires() {
         &emitter,
         &profile_store,
         &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let advancer = async {
         let action_id = await_registered_suggestion(&emitter, &confirmations).await;

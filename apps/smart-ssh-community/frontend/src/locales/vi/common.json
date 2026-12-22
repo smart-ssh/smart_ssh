@@ -1525,6 +1525,11 @@
     "attention": "Nhảy/nhấp nháy biểu tượng ứng dụng khi có yêu cầu đang chờ",
     "attentionHint": "Biểu tượng Dock nảy lên, nút thanh tác vụ nhấp nháy hoặc cửa sổ được đánh dấu khẩn cấp cho đến khi bạn quay lại."
   },
+  "noteSuggestionSetting": {
+    "label": "Gợi ý ghi chú",
+    "onDisconnect": "Gợi ý thay đổi ghi chú khi đóng tab",
+    "onDisconnectHint": "Nếu đã chạy lệnh trong một tab, việc đóng tab sẽ hỏi AI xem có nên cập nhật ghi chú máy chủ không. Có hiệu lực từ lần đóng tiếp theo."
+  },
   "voice": {
     "start": "Bắt đầu nhập bằng giọng nói",
     "stop": "Dừng ghi âm và chuyển thành văn bản ({{time}})",

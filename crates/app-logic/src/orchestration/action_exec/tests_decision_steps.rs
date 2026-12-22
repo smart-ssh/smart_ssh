@@ -83,7 +83,10 @@ async fn edit_then_approve_observed(edited: &str) -> (Vec<String>, bool, Vec<usi
         String::new(),
         String::new(),
         false,
-        crate::orchestration::outgoing::EvaluatedOutgoing::default(),
+        crate::orchestration::outgoing::EvaluatedOutgoing {
+            shell: Some(ssh_manager_core::ssh::CommandShell::Posix),
+            ..Default::default()
+        },
         &rejection,
         ApprovalNotice(&observer, std::time::Duration::ZERO),
     )
