@@ -326,9 +326,9 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Standardeingabe (`-s`) in jedem Optionsbündel der Shell, auch mit `+`
    (`bash +s`, `bash -xs`); den interaktiven Modus von Python (`-i`, allein
    und im Bündel: `python3 -i`, `python3 -iu`), Node (`-i`,
-   `--interactive`) und PHP (`-a`); `csh -t`; den Debugger von Perl
+   `--interactive`) und PHP (`-a`); `csh -t` und `csh -i`; den Debugger von Perl
    (`perl -d`) und Python-Module, die Befehle von der Standardeingabe lesen
-   (`python3 -m pdb`, `-m code`); und einen Pfad, der die Standardeingabe
+   (`python3 -m pdb`, `-m code`, `-m asyncio`, `-m sqlite3`); und einen Pfad, der die Standardeingabe
    benennt (`-`, `/dev/stdin`, `/dev/fd/N`, `/proc/…/fd/N`), auch bei
    `source` und `.`. Ein Pfad wird allein als Text normalisiert, ohne
    Dateisystemzugriff: Mehrfach-Schrägstriche und `.` fallen weg, `..`

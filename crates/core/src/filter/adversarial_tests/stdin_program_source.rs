@@ -135,8 +135,8 @@ fn test_code_with_stdin_carries_both() {
     }
 }
 
-/// Patterns and brace lists that would take exponential time to expand or
-/// match are taken for stdin without being worked through.
+/// Unclosed bracket expressions repeated across many brace alternatives
+/// end quickly and need a confirmation.
 #[test]
 fn test_unclosed_brackets_in_brace_alternatives_end_quickly() {
     // One long component of unclosed `[[:` with ten two-way brace groups:
@@ -150,6 +150,8 @@ fn test_unclosed_brackets_in_brace_alternatives_end_quickly() {
     assert!(start.elapsed() < std::time::Duration::from_secs(10));
 }
 
+/// Patterns and brace lists that would take exponential time to expand or
+/// match are taken for stdin without being worked through.
 #[test]
 fn test_huge_patterns_end_quickly() {
     let stars = format!("bash /dev/{}x", "*".repeat(5000));
