@@ -349,12 +349,17 @@ describe("App host key prompt in every tab state (Issue #12)", () => {
     emitHostKey(events[0]);
     fireEvent.click(await screen.findByRole("button", { name: "Vertrauen" }));
 
-    await waitFor(() => {
+    await waitFor(() =>
       expect(confirmHostKey).toHaveBeenCalledWith(sessionId, events[0].promptId, {
         decision: "trust",
-      });
-      expect(screen.queryByText(/superseded/)).toBeNull();
+      }),
+    );
+    // Let the rejected call settle and the catch handler run before looking
+    // for a toast that must not appear.
+    await act(async () => {
+      await vi.mocked(confirmHostKey).mock.results[0].value.catch(() => undefined);
     });
+    expect(screen.queryByText(/superseded/)).toBeNull();
   });
 
   it("clears the prompt when the ServerList connect that requested it settles", async () => {
