@@ -158,14 +158,12 @@ async fn test_disconnect_suggestion_skipped_when_compaction_shortens_the_note() 
     session.set_system_context_parts_for_tests(AsyncMutex::new(parts));
 
     let emitter = TestEmitter::default();
-    // The stored note is the large one: the reload keeps it, so only the
-    // compaction shortens it.
-    let profile_store = InMemoryProfileStore::new().with_server(
-        ServerBuilder::new()
-            .id(session.server_id)
-            .notes(&"n".repeat(50_000))
-            .build(),
-    );
+    let big = "n".repeat(50_000); // the reload keeps it: only compaction shortens
+    let server = ServerBuilder::new()
+        .id(session.server_id)
+        .notes(&big)
+        .build();
+    let profile_store = InMemoryProfileStore::new().with_server(server);
     let confirmations = ConfirmationRegistry::new();
 
     let suggested = suggest_note_update_on_disconnect(
@@ -247,7 +245,6 @@ async fn test_disconnect_suggestion_ignores_group_target_proposal() {
     let emitter = TestEmitter::default();
     let profile_store = profile_store_with_server(&session);
     let confirmations = ConfirmationRegistry::new();
-
     let suggested = tokio::time::timeout(
         ISSUE_107_TEST_TIMEOUT,
         suggest_note_update_on_disconnect(
@@ -261,7 +258,6 @@ async fn test_disconnect_suggestion_ignores_group_target_proposal() {
     )
     .await
     .expect("the suggestion must end without a dialog");
-
     assert!(
         emitter.events.lock().unwrap().is_empty(),
         "Gruppen-Ziel beim Verbindungsende: kein Event, kein Dialog"
