@@ -352,3 +352,30 @@ fn activation_focuses_and_emits_the_tab_only_for_a_tab_request() {
     assert!(emitter.events.lock().unwrap().is_empty());
     assert_eq!(log.all().iter().filter(|c| *c == "focus").count(), 3);
 }
+
+#[test]
+fn coming_to_the_front_removes_all_delivered_notifications_once() {
+    let (n, log, _) = setup(false);
+    n.request_pending(request(command(), RequestSource::AiChat, None));
+    let removals = || log.all().iter().filter(|c| *c == "remove_all").count();
+    assert_eq!(removals(), 0);
+    n.set_foreground(true);
+    assert_eq!(removals(), 1);
+    n.set_foreground(true);
+    assert_eq!(removals(), 1, "already in front: no repeated removal");
+    n.set_foreground(false);
+    assert_eq!(removals(), 1, "leaving the front removes nothing");
+    n.set_foreground(true);
+    assert_eq!(removals(), 2);
+}
+
+#[test]
+fn an_ended_request_removes_its_notification() {
+    let (n, log, _) = setup(false);
+    let r = request(command(), RequestSource::AiChat, None);
+    let id = r.id;
+    n.request_pending(r);
+    assert!(!log.all().contains(&"remove".to_string()));
+    n.request_ended(id);
+    assert!(log.all().contains(&"remove".to_string()));
+}

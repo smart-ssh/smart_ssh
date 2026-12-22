@@ -24,7 +24,9 @@ pub(crate) const ATTENTION_KEY: &str = "attentionOnPendingRequests";
 /// Managed Tauri state: the installed notifier.
 pub(crate) struct PendingRequestNotifier(pub(crate) Arc<PendingRequestNotifications>);
 
-struct PluginBackend(AppHandle);
+/// The notification plugin: shows a notification, cannot remove or
+/// observe one on desktop. The fallback of the native backends.
+pub(super) struct PluginBackend(pub(super) AppHandle);
 
 impl NotificationBackend for PluginBackend {
     fn show(&self, id: PendingRequestId, title: &str, body: &str) {
@@ -96,6 +98,18 @@ fn window_in_foreground(app: &AppHandle) -> bool {
         && !window.is_minimized().unwrap_or(false)
 }
 
+/// The notification backend of this OS (Linux and Windows: native, with the
+/// plugin as fallback; elsewhere the plugin).
+fn notification_backend(app: &AppHandle) -> Box<dyn NotificationBackend> {
+    let plugin = PluginBackend(app.clone());
+    #[cfg(target_os = "linux")]
+    return Box::new(super::linux::LinuxBackend::new(app.clone(), plugin));
+    #[cfg(windows)]
+    return Box::new(super::windows::WindowsBackend::new(app.clone(), plugin));
+    #[cfg(not(any(target_os = "linux", windows)))]
+    Box::new(plugin)
+}
+
 /// Installs the desktop notifier into the app state's hub, once the state is
 /// managed (keychain mode: at setup; password mode: right after the unlock).
 pub(crate) fn install(app: &AppHandle) {
@@ -106,7 +120,7 @@ pub(crate) fn install(app: &AppHandle) {
         return;
     }
     let notifier = Arc::new(PendingRequestNotifications::new(
-        Box::new(PluginBackend(app.clone())),
+        notification_backend(app),
         Box::new(TauriWindow(app.clone())),
         Box::new(StoreSettings(app.clone())),
         window_in_foreground(app),
@@ -137,11 +151,11 @@ pub(crate) fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
 }
 
 /// Brings the window to the front for the notification of request `id` and
-/// tells the frontend which tab to show. Nothing triggers it from the OS yet;
-/// the per-platform click handling will call it.
-#[allow(
-    dead_code,
-    reason = "wired by the per-platform click handling (follow-up)"
+/// tells the frontend which tab to show. Called by the native backends when
+/// the user clicks a notification (Linux, Windows).
+#[cfg_attr(
+    not(any(target_os = "linux", windows)),
+    allow(dead_code, reason = "no native click handling on this OS")
 )]
 pub(crate) fn activate_pending_request(app: &AppHandle, id: PendingRequestId) {
     let Some(notifier) = app.try_state::<PendingRequestNotifier>() else {
