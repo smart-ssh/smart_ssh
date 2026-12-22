@@ -560,7 +560,9 @@ impl ActionSchema {
                 Fakten, nicht für bloße Ereignisse. Die Notiz ist kompakt und folgt festen \
                 Abschnitten (Constraints, Platform, Services, Paths, Runtime & Network, Quirks & \
                 Workarounds, Conventions & Users, Scripts & Aliases, Recent changes); Format und \
-                Regeln stehen im System-Prompt."
+                Regeln stehen im System-Prompt. Eine bestehende Notiz behält Zeilen, \
+                Reihenfolge und Struktur: unveränderte Zeilen Zeichen für Zeichen übernehmen, \
+                nur Betroffenes ändern (Änderungsregeln im System-Prompt)."
                 .to_string(),
             parameters: vec![
                 ActionParameter {
@@ -576,7 +578,7 @@ impl ActionSchema {
                 },
                 ActionParameter {
                     name: "new_content".to_string(),
-                    description: "Vollständiger neuer Notiztext im Notiz-Format des System-Prompts, nicht nur ein Diff.".to_string(),
+                    description: "Vollständiger neuer Notiztext, nicht nur ein Diff: bei bestehender Notiz unveränderte Zeilen unverändert übernehmen (Regeln im System-Prompt).".to_string(),
                     kind: ActionParameterKind::String,
                     required: true,
                 },
@@ -598,11 +600,13 @@ impl ActionSchema {
                 für bloße Ereignisse. Die Notiz ist kompakt und folgt festen Abschnitten \
                 (Constraints, Platform, Services, Paths, Runtime & Network, Quirks & \
                 Workarounds, Conventions & Users, Scripts & Aliases, Recent changes); Format \
-                und Regeln stehen im System-Prompt."
+                und Regeln stehen im System-Prompt. Eine bestehende Notiz behält Zeilen, \
+                Reihenfolge und Struktur: unveränderte Zeilen Zeichen für Zeichen übernehmen, \
+                nur Betroffenes ändern (Änderungsregeln im System-Prompt)."
                 .to_string(),
             parameters: vec![ActionParameter {
                 name: "new_content".to_string(),
-                description: "Vollständiger neuer Notiztext im Notiz-Format des System-Prompts, nicht nur ein Diff.".to_string(),
+                description: "Vollständiger neuer Notiztext, nicht nur ein Diff: bei bestehender Notiz unveränderte Zeilen unverändert übernehmen (Regeln im System-Prompt).".to_string(),
                 kind: ActionParameterKind::String,
                 required: true,
             }],
@@ -752,13 +756,15 @@ impl ActionSchema {
             automatically. Only for durable facts that are new or changed, not for events alone. \
             The note is compact and follows fixed sections (Constraints, Platform, Services, \
             Paths, Runtime & Network, Quirks & Workarounds, Conventions & Users, Scripts & \
-            Aliases, Recent changes); the format and rules are in the system prompt."
+            Aliases, Recent changes); the format and rules are in the system prompt. An \
+            existing note keeps its lines, order and structure: copy unchanged lines character \
+            for character and change only what is affected (update rules in the system prompt)."
             .to_string();
         schema.parameters[0].description = "Whether the proposal applies to the currently \
             connected server or to its group. Optional, default: current_server."
             .to_string();
         schema.parameters[1].description =
-            "Complete new note text in the note format of the system prompt, not just a diff."
+            "Complete new note text, not just a diff: for an existing note, copy unchanged lines verbatim (rules in the system prompt)."
                 .to_string();
         schema
     }
@@ -771,10 +777,12 @@ impl ActionSchema {
             automatically. Only for durable facts that are new or changed, not for events \
             alone. The note is compact and follows fixed sections (Constraints, Platform, \
             Services, Paths, Runtime & Network, Quirks & Workarounds, Conventions & Users, \
-            Scripts & Aliases, Recent changes); the format and rules are in the system prompt."
+            Scripts & Aliases, Recent changes); the format and rules are in the system prompt. An \
+            existing note keeps its lines, order and structure: copy unchanged lines character \
+            for character and change only what is affected (update rules in the system prompt)."
             .to_string();
         schema.parameters[0].description =
-            "Complete new note text in the note format of the system prompt, not just a diff."
+            "Complete new note text, not just a diff: for an existing note, copy unchanged lines verbatim (rules in the system prompt)."
                 .to_string();
         schema
     }
