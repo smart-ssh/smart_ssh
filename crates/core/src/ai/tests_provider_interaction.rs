@@ -261,3 +261,59 @@ fn sanitized_checked_ignores_control_characters_but_sees_a_split_secret() {
     assert!(hidden);
     assert!(!c.detail.unwrap().contains("AKIAABCD"));
 }
+
+/// Issue #2362: an escape sequence inside a secret must not hide it. The
+/// per-character control filter used to leave the printable rest of the
+/// sequence in place, so the redactor no longer saw the secret.
+#[test]
+fn escape_sequences_inside_a_secret_do_not_hide_it() {
+    let r = DefaultOutputRedactor::new();
+    let cases = [
+        "AKIAABCD\u{1b}[31mEFGHIJKLMNOP",
+        "token: abcd\u{1b}]0;t\u{7}EFGHIJKLMNOPsecret",
+        "AKIAABCD\u{9b}31mEFGHIJKLMNOP",
+        "AKIAABCD\u{0}EFGHIJKLMNOP",
+        "-----BEGIN \u{1b}[1mPRIVATE KEY-----\nMIIEabc\n-----END PRIVATE KEY-----",
+    ];
+    for raw in cases {
+        let activity = ProviderActivity {
+            id: "a".into(),
+            kind: ProviderActivityKind::Notice,
+            title: "t".into(),
+            detail: Some(raw.into()),
+            status: ProviderActivityStatus::Running,
+        }
+        .sanitized(&r)
+        .unwrap();
+        let d = activity.detail.unwrap();
+        assert!(
+            !d.contains("EFGHIJKLMNOP") && !d.contains("MIIEabc"),
+            "{d:?}"
+        );
+        let mut conf = confirmation("r", vec![opt("a")]);
+        conf.detail = Some(raw.into());
+        let (c, hidden) = conf.sanitized_checked(&r);
+        let d = c.detail.unwrap();
+        assert!(hidden, "confirmation flag not set for {raw:?}");
+        assert!(
+            !d.contains("EFGHIJKLMNOP") && !d.contains("MIIEabc"),
+            "{d:?}"
+        );
+    }
+}
+
+#[test]
+fn plain_text_and_escapes_without_secrets_are_unchanged() {
+    let r = DefaultOutputRedactor::new();
+    let check = |raw: &str| {
+        let mut conf = confirmation("r", vec![opt("a")]);
+        conf.detail = Some(raw.into());
+        let (c, hidden) = conf.sanitized_checked(&r);
+        (c.detail.unwrap(), hidden)
+    };
+    assert_eq!(
+        check("hello\tworld\nline"),
+        ("hello\tworld\nline".into(), false)
+    );
+    assert_eq!(check("a\u{1b}[31mb\u{7}c"), ("abc".into(), false));
+}

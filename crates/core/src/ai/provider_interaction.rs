@@ -87,18 +87,34 @@ pub enum ConfirmationOutcome {
     Cancelled,
 }
 
-/// Strips control characters first, then redacts, then truncates: stripping
-/// after redaction would join a secret that a control character split, and
-/// truncating before it would leave half a secret that no pattern matches.
+/// Redacts, then strips control characters, then truncates; truncating before
+/// redaction would leave half a secret that no pattern matches.
+///
+/// Control characters can split a secret in two ways, so both views count:
+/// the raw text goes through the redactor first (it understands whole escape
+/// sequences, which a per-character filter would leave half in place), and
+/// the result is stripped and redacted once more (a plain control character
+/// such as NUL inside a secret joins it only after stripping). A text without
+/// control characters takes a single pass.
 /// The flag is `true` when redaction or the length limit changed the text;
-/// stripping control characters alone does not hide content and does not set it.
+/// removing escape sequences and control characters alone does not hide
+/// content and does not set it.
 fn redact_limit_checked(text: &str, max: usize, redactor: &dyn OutputRedactor) -> (String, bool) {
-    let stripped: String = text
-        .chars()
-        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
-        .collect();
-    let redacted = redactor.redact_text(&stripped);
-    let redaction_changed = redacted != stripped;
+    let keep = |c: &char| !c.is_control() || matches!(c, '\n' | '\t');
+    let (redacted, redaction_changed) = if text.chars().all(|c| keep(&c)) {
+        let redacted = redactor.redact_text(text);
+        let changed = redacted != text;
+        (redacted, changed)
+    } else {
+        let clean: String = super::terminal_escapes::strip(text.as_bytes())
+            .chars()
+            .filter(keep)
+            .collect();
+        let first: String = redactor.redact_text(text).chars().filter(keep).collect();
+        let redacted = redactor.redact_text(&first);
+        let changed = redacted != clean;
+        (redacted, changed)
+    };
     if redacted.chars().count() <= max {
         (redacted, redaction_changed)
     } else {
