@@ -1238,15 +1238,15 @@ async fn test_2270_a_revoked_elevated_upload_keeps_its_audit_line_with_the_openi
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
     let (logs, _capture) = capture_logs();
-    // Revoke before the second operation (the first write), after the open.
+    // Revoke before the third operation: the second part's write, after the
+    // open and the first part. The window between the stop check and the
+    // lock of a part cannot be hit from a test, so this covers the audit line
+    // across parts, not that window.
     let (sessions, registry, session_id) = (s.sessions.clone(), s.registry.clone(), s.session_id);
-    let second = slot.clone();
-    slot.set_before_operation_hook(Box::new(move || {
-        let (sessions, registry) = (sessions.clone(), registry.clone());
-        second.set_before_operation_hook(Box::new(move || {
-            registry.remove_session(&sessions, session_id);
-        }));
-    }));
+    let revoke: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        registry.remove_session(&sessions, session_id);
+    });
+    revoke_before_nth_operation(&slot, 3, revoke);
     let emitter = Arc::new(app_logic::events::TestEmitter::default());
     let dir = tempfile::tempdir().unwrap();
     let local = dir.path().join("up.bin");
@@ -1261,4 +1261,20 @@ async fn test_2270_a_revoked_elevated_upload_keeps_its_audit_line_with_the_openi
         lines[0].get("target_user").map(String::as_str),
         Some("root")
     );
+}
+
+/// Hooks are consumed by the first operation, so each one arms the next.
+fn revoke_before_nth_operation(
+    slot: &ElevatedSftpSlot,
+    n: usize,
+    revoke: Arc<dyn Fn() + Send + Sync>,
+) {
+    if n == 1 {
+        slot.set_before_operation_hook(Box::new(move || revoke()));
+    } else {
+        let next = slot.clone();
+        slot.set_before_operation_hook(Box::new(move || {
+            revoke_before_nth_operation(&next, n - 1, revoke.clone());
+        }));
+    }
 }
