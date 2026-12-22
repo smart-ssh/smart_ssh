@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::approval::ApprovedFileWrite;
 
+use ssh_manager_core::ai::OutputRedactor as _;
 use ssh_manager_core::ai::{fence_untrusted, ChatMessage, MessageContent, Role, UntrustedKind};
 use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
@@ -18,7 +19,8 @@ use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
 use super::action_exec::{
-    check_for_injected_instructions, emit_action_error, emit_action_error_with_server_text,
+    check_for_injected_instructions, emit_action_error, emit_action_error_with_ai_text,
+    emit_action_error_with_server_text,
 };
 use super::chat_turn::{emit_activity_for_action, push_history_scoped};
 
@@ -189,6 +191,36 @@ async fn emit_sftp_error(
     .await
 }
 
+/// A file over [`MAX_READ_FILE_BYTES`] is not read. The app's message names
+/// the (redacted) path; the AI's text names none (Spec 0039, section 3).
+/// `size` is known when `stat` reported it.
+async fn emit_too_large(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    path: &str,
+    size: Option<u64>,
+    persist: bool,
+) -> bool {
+    let shown = session.redactor.redact_text(path);
+    let limit = match size {
+        Some(size) => format!("{size} Bytes, Obergrenze {MAX_READ_FILE_BYTES} Bytes"),
+        None => format!("Obergrenze {MAX_READ_FILE_BYTES} Bytes"),
+    };
+    emit_action_error_with_ai_text(
+        session,
+        emitter,
+        session_id,
+        (
+            format!("Datei '{shown}' ist zu groß ({limit}) — wird nicht gelesen."),
+            format!("Datei ist zu groß ({limit}) — wird nicht gelesen."),
+        ),
+        None,
+        persist,
+    )
+    .await
+}
+
 /// Spec 0020, Abschnitt 4.1: liest die Datei per SFTP, lehnt sie über
 /// `MAX_READ_FILE_BYTES` mit klarer Meldung ab statt sie zu laden, läuft
 /// sonst durch denselben `OutputRedactor` wie Kommando-Output (Spec 0006,
@@ -254,18 +286,7 @@ pub(crate) async fn execute_read_remote_file(
     };
     if let Some(size) = size {
         if size > MAX_READ_FILE_BYTES {
-            return emit_action_error(
-                session,
-                emitter,
-                session_id,
-                format!(
-                    "Datei '{path}' ist zu groß ({size} Bytes, Obergrenze \
-                     {MAX_READ_FILE_BYTES} Bytes) — wird nicht gelesen."
-                ),
-                None,
-                persist,
-            )
-            .await;
+            return emit_too_large(session, emitter, session_id, &path, Some(size), persist).await;
         }
     }
 
@@ -287,18 +308,7 @@ pub(crate) async fn execute_read_remote_file(
 
     match raw {
         Ok(bytes) if bytes.len() as u64 > MAX_READ_FILE_BYTES => {
-            emit_action_error(
-                session,
-                emitter,
-                session_id,
-                format!(
-                    "Datei '{path}' ist zu groß (Obergrenze {MAX_READ_FILE_BYTES} Bytes) \
-                     — wird nicht gelesen."
-                ),
-                None,
-                persist,
-            )
-            .await
+            emit_too_large(session, emitter, session_id, &path, None, persist).await
         }
         Ok(bytes) => {
             // Activity record (Spec 0057): path, size and hash only — never
@@ -767,6 +777,7 @@ pub(crate) async fn execute_write_remote_file(
                 // keeps the original SFTP error. That text is the server's:
                 // it goes through the fenced path (Spec 0039).
                 if !session.capabilities().exec {
+                    let shown = session.redactor.redact_text(&path);
                     return Box::pin(emit_action_error_with_server_text(
                         session,
                         emitter,
@@ -774,7 +785,7 @@ pub(crate) async fn execute_write_remote_file(
                         action_id,
                         (
                             &format!(
-                                "Zugriff verweigert beim Schreiben von '{path}' — erhöhte Rechte \
+                                "Zugriff verweigert beim Schreiben von '{shown}' — erhöhte Rechte \
                                  würden Sudo und damit Befehlsausführung auf diesem Server \
                                  erfordern, die nicht verfügbar ist"
                             ),
@@ -788,13 +799,19 @@ pub(crate) async fn execute_write_remote_file(
                     ))
                     .await;
                 }
-                return emit_action_error(
+                let shown = session.redactor.redact_text(&path);
+                return emit_action_error_with_ai_text(
                     session,
                     emitter,
                     session_id,
-                    format!(
-                        "Zugriff verweigert beim Schreiben von '{path}' — erhöhte Rechte nötig, \
+                    (
+                        format!(
+                            "Zugriff verweigert beim Schreiben von '{shown}' — erhöhte Rechte \
+                             nötig, aber kein Sudo-Passwort für diesen Server hinterlegt."
+                        ),
+                        "Zugriff verweigert beim Schreiben der Datei — erhöhte Rechte nötig, \
                          aber kein Sudo-Passwort für diesen Server hinterlegt."
+                            .to_string(),
                     ),
                     code,
                     persist,

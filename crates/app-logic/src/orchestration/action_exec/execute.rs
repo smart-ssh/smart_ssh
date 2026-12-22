@@ -329,6 +329,40 @@ pub(crate) async fn emit_action_error(
     true
 }
 
+/// Like [`emit_action_error`] for an error that names a path (or another name
+/// the server or the AI chose) in the UI text. The AI gets `ai_message`, which
+/// names nothing: a path reaches the AI only as the `source` of a fence
+/// (Spec 0039, section 3).
+pub(crate) async fn emit_action_error_with_ai_text(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    (message, ai_message): (String, String),
+    code: Option<&'static str>,
+    persist: bool,
+) -> bool {
+    crate::events::emit_chat_error_with_details(
+        emitter,
+        session_id,
+        message,
+        code,
+        crate::events::ChatErrorDetails {
+            ai_text: Some(ai_message.clone()),
+            ..Default::default()
+        },
+    );
+    push_history_scoped(
+        session,
+        ChatMessage {
+            role: Role::ActionResult,
+            content: MessageContent::ActionError(ai_message),
+        },
+        persist,
+    )
+    .await;
+    true
+}
+
 /// Spec 0039, Abschnitte 1, 3 und 5: like [`emit_action_error`] for an error
 /// whose text the server controls (an SFTP status message, sudo's stderr, a
 /// transport error). `message` is the app's own part: the UI form names the
@@ -349,9 +383,17 @@ pub(crate) async fn emit_action_error_with_server_text(
 ) -> bool {
     use ssh_manager_core::ai::{fence_untrusted, UntrustedKind};
     let server_text = session.redactor.redact_text(server_text);
+    let redacted_source = session.redactor.redact_text(source);
+    // The UI text names the path as well; it must not show a secret in it.
+    let message = if source.is_empty() {
+        message.to_string()
+    } else {
+        message.replace(source, &redacted_source)
+    };
+    let source = redacted_source;
     let ai_text = format!(
         "{ai_message}:\n{}",
-        fence_untrusted(UntrustedKind::CommandStderr, source, &server_text)
+        fence_untrusted(UntrustedKind::CommandStderr, &source, &server_text)
     );
     crate::events::emit_chat_error_with_details(
         emitter,
