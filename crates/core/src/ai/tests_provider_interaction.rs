@@ -334,6 +334,10 @@ fn every_view_of_an_escape_inside_a_secret_is_masked() {
     let cases = [
         "AKIAABCD\u{1b}EFGHIJKLMNOP",
         "AKIAABCD\u{9b}EFGHIJKLMNOP",
+        // The stripper takes `12E` for the rest of a CSI, so the stripped
+        // views end up one character short of a key; only the view that
+        // merely drops control characters still sees all of it.
+        "AKIAABCD\u{9b}12EFGHIJKLMNOP",
         "AKIAABCD\u{1b}]0;t\u{7}EFGHIJKLMNOP",
         "AKIAABCD\u{1b}[2JEFGHIJKLMNOP",
         "AKIAABCD\u{1b}]8;;x\u{1b}\\EFGHIJKLMNOP",
@@ -345,7 +349,7 @@ fn every_view_of_an_escape_inside_a_secret_is_masked() {
         let (d, hidden) = checked(raw);
         assert!(hidden, "flag not set for {raw:?}");
         assert!(
-            !d.contains("EFGHIJKLMNOP") && !d.contains("MIIEabc"),
+            !d.contains("FGHIJKLMNOP") && !d.contains("MIIEabc"),
             "{raw:?} -> {d:?}"
         );
     }
