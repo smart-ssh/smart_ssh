@@ -110,8 +110,9 @@ impl Literal {
         let Kind::SkipsFormat { plain_ok } = self.kind else {
             return text.starts_with(&self.bytes).then_some(self.bytes.len());
         };
-        // The text needs at least every visible byte; without this a long
-        // literal is compared against every start position (quadratic).
+        // The text needs at least every visible byte. This skips the start
+        // positions near the end, where the literal cannot fit anymore (a
+        // long literal of repeated bytes would otherwise be compared at each).
         if text.len() < self.bytes.len() {
             return None;
         }
