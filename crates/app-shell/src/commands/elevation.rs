@@ -532,7 +532,7 @@ pub(super) enum BrowserSftp<'a> {
     Elevated {
         slot: &'a ElevatedSftpSlot,
         expected_user: &'a str,
-        revoked_mid_command: &'a AtomicBool,
+        revoked_mid_command: &'a Arc<AtomicBool>,
     },
 }
 

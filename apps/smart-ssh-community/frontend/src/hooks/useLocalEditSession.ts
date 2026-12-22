@@ -219,7 +219,8 @@ export function useLocalEditSession(sessionId: string) {
     // Issue #655: a retry replaces the previous error, it never stacks.
     setSession((prev) => (prev ? { ...prev, status: "uploading", error: null } : prev));
     try {
-      await sftpUpload(sessionId, session.localPath, session.entry.path, user);
+      // The user saw the preview of this overwrite (Issue #2270).
+      await sftpUpload(sessionId, session.localPath, session.entry.path, user, true);
       const uploadedMtime = await localFileMtime(sessionId, session.localPath);
       lastSeenMtimeRef.current = uploadedMtime;
       remoteModifiedAtDownloadRef.current = await sftpStat(sessionId, session.entry.path, user)

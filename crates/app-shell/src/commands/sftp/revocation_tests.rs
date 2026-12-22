@@ -68,6 +68,32 @@ struct Entry {
 #[derive(Clone)]
 struct GatedSftp(Arc<Gate>);
 
+/// Writer of [`GatedSftp`]: the first write is recorded like the former
+/// creating `write_range`, later ones as `write_range`, so the op lists and
+/// pause points of the upload tests keep their shape.
+struct GatedWriter {
+    sftp: GatedSftp,
+    path: String,
+    first: bool,
+}
+
+#[async_trait::async_trait]
+impl ssh_manager_core::ssh::ExclusiveFileWriter for GatedWriter {
+    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {
+        let op = if std::mem::take(&mut self.first) {
+            "write_file_chunked"
+        } else {
+            "write_range"
+        };
+        self.sftp.record(format!("{op} {}", self.path)).await;
+        self.sftp.write_at(&self.path, offset, data, false).await
+    }
+
+    async fn finish(self: Box<Self>) -> Result<(), SshError> {
+        Ok(())
+    }
+}
+
 struct Gate {
     entries: StdMutex<BTreeMap<String, Entry>>,
     ops: StdMutex<Vec<String>>,
@@ -377,11 +403,46 @@ impl GatedSftp {
         }
     }
 
+    /// The effect of one write on the stored file (and the chunk gate).
+    async fn write_at(
+        &self,
+        path: &str,
+        offset: u64,
+        data: &[u8],
+        truncate: bool,
+    ) -> Result<(), SshError> {
+        {
+            let mut entries = self.0.entries.lock().unwrap();
+            if truncate {
+                entries.insert(
+                    path.to_string(),
+                    Entry {
+                        is_dir: false,
+                        permissions: 0o644,
+                        content: Vec::new(),
+                        symlink: false,
+                    },
+                );
+            }
+            let entry = entries
+                .get_mut(path)
+                .ok_or_else(|| SshError::ChannelError(format!("Datei nicht gefunden: {path}")))?;
+            let start = offset as usize;
+            entry.content.resize(start.max(entry.content.len()), 0);
+            entry.content.truncate(start);
+            entry.content.extend_from_slice(data);
+        }
+        if !data.is_empty() {
+            self.after_chunk(data.len()).await;
+        }
+        Ok(())
+    }
+
     fn entry(&self, path: &str) -> Result<RemoteEntry, SshError> {
         let entries = self.0.entries.lock().unwrap();
         let entry = entries
             .get(path)
-            .ok_or_else(|| SshError::ChannelError(format!("Datei nicht gefunden: {path}")))?;
+            .ok_or_else(|| SshError::SftpNoSuchFile(format!("Datei nicht gefunden: {path}")))?;
         Ok(remote_entry(path, entry))
     }
 }
@@ -574,31 +635,7 @@ impl SftpSession for GatedSftp {
         } else {
             self.record(format!("write_range {path}")).await;
         }
-        {
-            let mut entries = self.0.entries.lock().unwrap();
-            if truncate {
-                entries.insert(
-                    path.to_string(),
-                    Entry {
-                        is_dir: false,
-                        permissions: 0o644,
-                        content: Vec::new(),
-                        symlink: false,
-                    },
-                );
-            }
-            let entry = entries
-                .get_mut(path)
-                .ok_or_else(|| SshError::ChannelError(format!("Datei nicht gefunden: {path}")))?;
-            let start = offset as usize;
-            entry.content.resize(start.max(entry.content.len()), 0);
-            entry.content.truncate(start);
-            entry.content.extend_from_slice(data);
-        }
-        if !data.is_empty() {
-            self.after_chunk(data.len()).await;
-        }
-        Ok(())
+        self.write_at(path, offset, data, truncate).await
     }
 
     async fn stat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
@@ -714,10 +751,36 @@ impl SftpSession for GatedSftp {
 
     async fn create_file_exclusive_writer(
         &mut self,
-        _: &str,
+        path: &str,
     ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
     {
-        unreachable!()
+        self.create_file_exclusive(path).await?;
+        Ok(Box::new(GatedWriter {
+            sftp: self.clone(),
+            path: path.to_string(),
+            first: true,
+        }))
+    }
+    async fn create_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
+    {
+        self.record(format!("create_file_writer {path}")).await;
+        self.0.entries.lock().unwrap().insert(
+            path.to_string(),
+            Entry {
+                is_dir: false,
+                permissions: 0o644,
+                content: Vec::new(),
+                symlink: false,
+            },
+        );
+        Ok(Box::new(GatedWriter {
+            sftp: self.clone(),
+            path: path.to_string(),
+            first: true,
+        }))
     }
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
         self.record(format!("remove_dir {path}")).await;
@@ -1794,6 +1857,7 @@ async fn test_t8_a_revoked_upload_reports_the_same_text_in_its_event_as_in_its_r
                 session_id,
                 &local_path,
                 "/t/a.txt",
+                false,
             )
             .await
         },

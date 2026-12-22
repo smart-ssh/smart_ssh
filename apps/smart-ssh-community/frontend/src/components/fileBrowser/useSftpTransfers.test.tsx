@@ -197,7 +197,7 @@ describe("useSftpTransfers", () => {
     expect(sftpUpload).not.toHaveBeenCalled();
     await act(async () => result.current.handleConfirmUpload());
     expect(result.current.uploadConflict).toBeNull();
-    expect(sftpUpload).toHaveBeenCalledWith("s1", "/tmp/f.txt", "/home/u/f.txt", null);
+    expect(sftpUpload).toHaveBeenCalledWith("s1", "/tmp/f.txt", "/home/u/f.txt", null, true);
   });
 
   it("cancelling the conflict does not upload", async () => {

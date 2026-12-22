@@ -148,7 +148,8 @@ impl LocalFileSession {
     }
 }
 
-/// Writer over the handle of an exclusively created file (issue #1785).
+/// Writer over the handle of an exclusively created file (issue #1785) or of
+/// a file opened for a full rewrite (issue #2270).
 struct LocalExclusiveWriter {
     file: tokio::fs::File,
     path: String,
@@ -436,6 +437,19 @@ impl SftpSession for LocalFileSession {
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
         let file = self.open_exclusive(path).await?;
+        Ok(Box::new(LocalExclusiveWriter {
+            file,
+            path: path.to_string(),
+        }))
+    }
+
+    async fn create_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        let file = tokio::fs::File::create(self.resolve(path))
+            .await
+            .map_err(|e| io_err(path, e))?;
         Ok(Box::new(LocalExclusiveWriter {
             file,
             path: path.to_string(),
@@ -738,6 +752,31 @@ mod tests {
             b"payload"
         );
         assert!(!home.path().join("missing").exists());
+    }
+
+    /// Issue #2270: `create_file_writer` empties an existing file and keeps
+    /// one handle; a name that is moved away or replaced while parts are
+    /// written has no effect on where the parts go.
+    #[tokio::test]
+    async fn test_file_writer_rewrites_through_one_handle_whatever_the_name_does() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join("f.bin"), b"old content that is longer").unwrap();
+        let mut session = LocalFileSession::with_home(Some(home.path().to_path_buf()));
+        let mut writer = session.create_file_writer("f.bin").await.unwrap();
+        writer.write(0, b"abc").await.unwrap();
+        // The name now belongs to something else; later parts must not follow it.
+        std::fs::rename(home.path().join("f.bin"), home.path().join("moved.bin")).unwrap();
+        std::fs::write(home.path().join("f.bin"), b"someone else").unwrap();
+        writer.write(3, b"def").await.unwrap();
+        writer.finish().await.unwrap();
+        assert_eq!(
+            std::fs::read(home.path().join("moved.bin")).unwrap(),
+            b"abcdef"
+        );
+        assert_eq!(
+            std::fs::read(home.path().join("f.bin")).unwrap(),
+            b"someone else"
+        );
     }
 
     /// Issue #1785: the writer writes at the given offsets through its own

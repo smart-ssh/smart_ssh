@@ -15,6 +15,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use ssh_manager_core::ssh::ExclusiveFileWriter;
 use uuid::Uuid;
 
 use app_logic::error::{CommandError, CommandResult};
@@ -292,15 +293,22 @@ pub(super) async fn download_file(
 }
 
 /// Lädt `local_path` in Stücken nach `remote_path` hoch (Quelle ist ein
-/// bereits geprüfter, freigegebener lokaler Pfad). Bei einem Stopp wird die
-/// Teildatei auf dem Server entfernt; gelingt das nicht, nennt die Zeile ihren
-/// Pfad.
+/// bereits geprüfter, freigegebener lokaler Pfad).
+///
+/// Issue #2270: Alle Stücke gehen durch **ein** offenes Handle. Ohne
+/// `overwrite` entsteht die Datei exklusiv (ein vergebener Name endet mit
+/// `SSH_SFTP_ALREADY_EXISTS`, nichts wird verändert); mit `overwrite` (der
+/// Nutzer hat die Vorschau bestätigt) wird der Inhalt ersetzt. Die
+/// SFTP-Sperre wird nur um das Öffnen und je ein Stück gehalten. Nach einem
+/// Stopp oder Fehler entfernt die Funktion die Teildatei nur, wenn dieser
+/// Upload sie angelegt hat; sonst nennt die Zeile den unvollständigen Pfad.
 pub(super) async fn upload_file(
     run: &FileRun<'_>,
     transfer_id: Uuid,
     local_path: &Path,
     remote_path: &str,
     base_bytes: u64,
+    overwrite: bool,
 ) -> CommandResult<u64> {
     let _activity = app_logic::background_keepalive::background_activity();
     let file_name = file_name_of(remote_path);
@@ -321,14 +329,18 @@ pub(super) async fn upload_file(
     let mut sent = 0u64;
     let mut partial_may_exist = false;
     let mut elevated_user = None;
+    // `Some` from the first chunk on; dropped (= closed) before a partial
+    // file is removed.
+    let mut writer: Option<Box<dyn ExclusiveFileWriter>> = None;
     let result: CommandResult<TransferEnd> = async {
         let local = local_path.to_path_buf();
         let mut file = blocking_io(move || std::fs::File::open(local)).await?;
         let mut throttle = Throttle(None);
         let mut first = true;
         // Issue #921: like the download, the SFTP lock is taken per chunk.
-        // The first chunk (also for an empty file) creates or truncates the
-        // remote file; later chunks write at the running offset.
+        // The first chunk (also for an empty file) opens the remote file
+        // (issue #2270: once, exclusively unless the overwrite was
+        // confirmed); every chunk is written through that one handle.
         let end = loop {
             if run.should_stop() {
                 break TransferEnd::Stopped;
@@ -360,8 +372,20 @@ pub(super) async fn upload_file(
                 let mut guard = lock_browser_sftp(run.session, run.channel).await;
                 elevated_user = guard.elevated_user();
                 let mut sftp = guard.sftp().await?;
-                partial_may_exist = true;
-                sftp.write_range(remote_path, sent, &buf, first).await?;
+                if first {
+                    let opened = if overwrite {
+                        sftp.create_file_writer(remote_path).await?
+                    } else {
+                        sftp.create_file_exclusive_writer(remote_path).await?
+                    };
+                    // Only after a successful open: a refused exclusive open
+                    // created and changed nothing.
+                    partial_may_exist = true;
+                    writer = Some(opened);
+                }
+                if let Some(open) = writer.as_mut() {
+                    open.write(sent, &buf).await?;
+                }
             }
             first = false;
             if buf.is_empty() {
@@ -380,9 +404,17 @@ pub(super) async fn upload_file(
                 );
             }
         };
+        // Closing the handle is the last step that can fail (a pipelined write
+        // the server rejected surfaces here).
+        if let (TransferEnd::Completed, Some(open)) = (end, writer.take()) {
+            let mut guard = lock_browser_sftp(run.session, run.channel).await;
+            guard.sftp().await?;
+            open.finish().await?;
+        }
         Ok(end)
     }
     .await;
+    drop(writer);
     if partial_may_exist {
         audit_elevated_change(
             elevated_user.as_ref(),
@@ -411,7 +443,7 @@ pub(super) async fn upload_file(
         }
         Ok(TransferEnd::Stopped) => {
             let incomplete = if partial_may_exist {
-                remove_partial_upload(run, remote_path).await
+                discard_partial_upload(run, remote_path, overwrite).await
             } else {
                 None
             };
@@ -430,7 +462,7 @@ pub(super) async fn upload_file(
                     Some(StopReason::Cancelled | StopReason::Stopped)
                 )
             {
-                let incomplete = remove_partial_upload(run, remote_path).await;
+                let incomplete = discard_partial_upload(run, remote_path, overwrite).await;
                 emit_sftp_transfer_finished(
                     run.emitter,
                     run.session_id,
@@ -438,6 +470,12 @@ pub(super) async fn upload_file(
                     stop_end(run.op.stop_reason(), incomplete),
                 );
                 return Err(stopped_error());
+            }
+            // Issue #2270: a file this upload created and could not finish
+            // is not left behind either (best effort: a lost connection or a
+            // revoked elevated mode refuses the removal, which is logged).
+            if partial_may_exist && !overwrite {
+                let _ = discard_partial_upload(run, remote_path, overwrite).await;
             }
             emit_sftp_transfer_finished(
                 run.emitter,
@@ -453,10 +491,20 @@ pub(super) async fn upload_file(
     }
 }
 
-/// Entfernt die Teildatei eines gestoppten Uploads. `Some(pfad)`: das ging
-/// nicht (z. B. weil der erhöhte Kanal schon widerrufen ist) — die Zeile
-/// nennt den unvollständigen Pfad.
-async fn remove_partial_upload(run: &FileRun<'_>, remote_path: &str) -> Option<String> {
+/// Räumt nach einem Stopp oder Fehler auf. Die Teildatei wird nur entfernt,
+/// wenn dieser Upload sie angelegt hat (`!overwrite`, exklusives Anlegen);
+/// bei einer bestätigten Überschreibung gehörte der Name schon vorher dem
+/// Nutzer und bleibt stehen. `Some(pfad)`: die Datei ist unvollständig
+/// geblieben (nicht entfernt oder Entfernen nicht möglich, z. B. weil der
+/// erhöhte Kanal schon widerrufen ist) — die Zeile nennt den Pfad.
+async fn discard_partial_upload(
+    run: &FileRun<'_>,
+    remote_path: &str,
+    overwrite: bool,
+) -> Option<String> {
+    if overwrite {
+        return Some(remote_path.to_string());
+    }
     let mut guard = lock_browser_sftp(run.session, run.channel).await;
     let removed = match guard.sftp().await {
         Ok(mut sftp) => sftp.remove(remote_path).await.map_err(|e| e.to_string()),

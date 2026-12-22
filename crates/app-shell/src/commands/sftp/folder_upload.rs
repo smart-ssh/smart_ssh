@@ -24,6 +24,7 @@ use app_logic::local_path_grants::{GrantSnapshot, GrantedLocalPath, LocalPathGra
 use app_logic::session::{Session, SessionManager};
 use app_logic::state::{AppState, SessionId};
 use ssh_manager_core::ssh::SftpSession;
+use ssh_manager_core::ssh::SshError;
 
 use super::transfer::{stopped_error, upload_file, FileRun, FILE_OPERATION_STOPPED};
 use super::{authorize_local_path, grant_for_live_session};
@@ -122,9 +123,29 @@ async fn plan_blocking(
         })?
 }
 
-/// `Some(is_dir)` if the remote path exists, `None` otherwise.
-async fn remote_kind(sftp: &mut impl SftpSession, path: &str) -> Option<bool> {
-    sftp.stat(path).await.ok().map(|e| e.is_dir)
+/// `Some(is_dir)` if the remote path exists, `None` if there is nothing
+/// ("no such file"); every other error is passed on (issue #2270). Does not
+/// follow a link: a link is an existing file, whatever it points to — the
+/// same check as `sftp_exists`.
+async fn remote_kind(sftp: &mut impl SftpSession, path: &str) -> Result<Option<bool>, SshError> {
+    match sftp.lstat(path).await {
+        Ok(entry) => Ok(Some(entry.is_dir)),
+        Err(SshError::SftpNoSuchFile(_)) => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+/// Like [`remote_kind`], but a link to a folder counts as that folder (the
+/// target folder of a re-upload may be reached through a link).
+async fn remote_dir_kind(
+    sftp: &mut impl SftpSession,
+    path: &str,
+) -> Result<Option<bool>, SshError> {
+    match sftp.stat(path).await {
+        Ok(entry) => Ok(Some(entry.is_dir)),
+        Err(SshError::SftpNoSuchFile(_)) => Ok(None),
+        Err(err) => Err(err),
+    }
 }
 
 /// First step of a folder upload: what would be uploaded, and which
@@ -182,7 +203,7 @@ pub(super) async fn preview_impl(
             let remote = join_remote(&remote_root, &file.relative);
             // An existing *folder* at a file's path is not an overwrite;
             // the upload reports it as a failure for that file.
-            if remote_kind(&mut sftp, &remote).await == Some(false) {
+            if remote_kind(&mut sftp, &remote).await? == Some(false) {
                 overwrites.push(remote);
             }
         }
@@ -258,7 +279,7 @@ async fn ensure_remote_dir(
     let mut guard = lock_browser_sftp(session, channel).await;
     let elevated_user = guard.elevated_user();
     let mut sftp = guard.sftp().await?;
-    match remote_kind(&mut sftp, path).await {
+    match remote_dir_kind(&mut sftp, path).await? {
         Some(true) => Ok(false),
         Some(false) => Err(CommandError::with_code(
             "Am Zielpfad existiert bereits eine Datei, kein Ordner.",
@@ -364,7 +385,9 @@ pub(super) async fn upload_folder_impl(
         let existing = {
             let mut guard = lock_browser_sftp(session, channel).await;
             match guard.sftp().await {
-                Ok(mut sftp) => Ok(remote_kind(&mut sftp, &remote).await),
+                Ok(mut sftp) => remote_kind(&mut sftp, &remote)
+                    .await
+                    .map_err(CommandError::from),
                 Err(err) => Err(err),
             }
         };
@@ -411,6 +434,9 @@ pub(super) async fn upload_folder_impl(
                     local.as_path(),
                     &remote,
                     base_bytes,
+                    // Only a file the user saw in the preview may be replaced;
+                    // anything else is created exclusively (issue #2270).
+                    confirmed_overwrites.contains(&remote),
                 )
                 .await
             }

@@ -1114,7 +1114,7 @@ describe("FileBrowserPanel server-modifying actions (Spec 0054, Teil 3)", () => 
 
     fireEvent.click(screen.getByText("Überschreiben"));
     await waitFor(() =>
-      expect(sftpUpload).toHaveBeenCalledWith("session-1", "/local/a.txt", "a.txt", null),
+      expect(sftpUpload).toHaveBeenCalledWith("session-1", "/local/a.txt", "a.txt", null, true),
     );
     // Issue #89: the preview names its session, so the backend can check the
     // path against that session's grants.
@@ -1170,6 +1170,79 @@ describe("FileBrowserPanel server-modifying actions (Spec 0054, Teil 3)", () => 
     );
     expect(screen.queryByText("Datei überschreiben?")).not.toBeInTheDocument();
     expect(readLocalTextPreview).not.toHaveBeenCalled();
+  });
+
+  // Issue #2270: the check said "free", but the name was taken before the
+  // upload created the file: the backend refuses without changing anything
+  // and the user gets the usual overwrite preview instead of an error.
+  it("a name taken after the check shows the overwrite preview, not an error", async () => {
+    vi.mocked(sftpList).mockResolvedValue([fileEntry]);
+    vi.mocked(loadFileManagerColumnWidths).mockResolvedValue({});
+    vi.mocked(sftpExists).mockResolvedValue(false);
+    vi.mocked(sftpUpload).mockRejectedValueOnce({
+      message: "roh",
+      code: "SSH_SFTP_ALREADY_EXISTS",
+    });
+    vi.mocked(readLocalTextPreview).mockResolvedValue({ text: "neu", size: 3 });
+    vi.mocked(sftpReadText).mockResolvedValue("alt");
+    vi.mocked(pickUploadFiles).mockResolvedValue(["/local/a.txt"]);
+
+    renderPanel();
+    await screen.findByText(/a\.txt/);
+    fireEvent.click(screen.getByText("Hochladen"));
+
+    expect(await screen.findByText("Datei überschreiben?")).toBeVisible();
+    expect(sftpUpload).toHaveBeenCalledTimes(1);
+    expect(sftpUpload).toHaveBeenCalledWith("session-1", "/local/a.txt", "a.txt", null);
+    expect(screen.queryByText(/fehlgeschlagen/)).not.toBeInTheDocument();
+
+    vi.mocked(sftpUpload).mockResolvedValue(undefined);
+    fireEvent.click(screen.getByText("Überschreiben"));
+    await waitFor(() =>
+      expect(sftpUpload).toHaveBeenLastCalledWith("session-1", "/local/a.txt", "a.txt", null, true),
+    );
+  });
+
+  it("an existence check that fails uploads nothing and reports the failure", async () => {
+    vi.mocked(sftpList).mockResolvedValue([fileEntry]);
+    vi.mocked(loadFileManagerColumnWidths).mockResolvedValue({});
+    vi.mocked(sftpExists).mockRejectedValue({
+      message: "roh",
+      code: "SSH_SFTP_PERMISSION_DENIED",
+    });
+    vi.mocked(pickUploadFiles).mockResolvedValue(["/local/new.txt"]);
+
+    renderPanel();
+    await screen.findByText(/a\.txt/);
+    fireEvent.click(screen.getByText("Hochladen"));
+
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ kind: "error" })),
+    );
+    expect(sftpUpload).not.toHaveBeenCalled();
+    expect(screen.queryByText("Datei überschreiben?")).not.toBeInTheDocument();
+  });
+
+  it("a rename whose existence check fails renames nothing and reports the failure", async () => {
+    vi.mocked(sftpList).mockResolvedValue([fileEntry]);
+    vi.mocked(loadFileManagerColumnWidths).mockResolvedValue({});
+    vi.mocked(sftpExists).mockRejectedValue({
+      message: "roh",
+      code: "SSH_SFTP_PERMISSION_DENIED",
+    });
+
+    renderPanel();
+    await screen.findByText(/a\.txt/);
+    fireEvent.click(screen.getByRole("button", { name: /^(Aktionen|Actions): / }));
+    fireEvent.click(screen.getByText("Umbenennen"));
+    fireEvent.change(screen.getByDisplayValue("a.txt"), { target: { value: "b.txt" } });
+    fireEvent.click(screen.getByText("Übernehmen"));
+
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ kind: "error" })),
+    );
+    expect(sftpRename).not.toHaveBeenCalled();
+    expect(screen.queryByText("Ziel existiert bereits")).not.toBeInTheDocument();
   });
 
   // Issue #128: folder upload.
@@ -2031,7 +2104,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
       await confirmDialog(/Lokale Änderungen hochladen\?/);
 
       expect(sftpUpload).toHaveBeenCalledTimes(1);
-      expect(sftpUpload).toHaveBeenCalledWith("session-1", "/tmp/edit/a.txt", "a.txt", null);
+      expect(sftpUpload).toHaveBeenCalledWith("session-1", "/tmp/edit/a.txt", "a.txt", null, true);
       // The session now belongs to the new identity: no mismatch banner left.
       expect(screen.queryByText(/der erhöhte Modus ist jetzt aus/)).not.toBeInTheDocument();
     } finally {
@@ -2067,8 +2140,8 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
       fireEvent.click(within(bar).getByRole("button", { name: "Als root hochladen" }));
       await confirmDialog(/Lokale Änderungen als root hochladen\?/);
 
-      expect(sftpUpload).toHaveBeenCalledWith("session-1", "/tmp/edit/a.txt", "a.txt", "root");
-      expect(sftpUpload).not.toHaveBeenCalledWith("session-1", "/tmp/edit/a.txt", "a.txt", null);
+      expect(sftpUpload).toHaveBeenCalledWith("session-1", "/tmp/edit/a.txt", "a.txt", "root", true);
+      expect(sftpUpload).not.toHaveBeenCalledWith("session-1", "/tmp/edit/a.txt", "a.txt", null, true);
     } finally {
       vi.useRealTimers();
     }

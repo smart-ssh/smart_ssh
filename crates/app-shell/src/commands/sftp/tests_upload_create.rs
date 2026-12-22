@@ -1,0 +1,333 @@
+//! Issue #2270: an upload without a confirmed overwrite only creates a new
+//! file, all parts go through one open handle, and the existence check tells
+//! "free" from "could not find out".
+
+use std::collections::HashSet;
+
+use ssh_manager_core::ssh::mock::{lstat_entry, MockSftpSession};
+use ssh_manager_core::ssh::SshError;
+use ssh_transport::LocalFileSession;
+
+use super::local_path_tests::{setup, Setup};
+use super::*;
+use crate::commands::elevation::BrowserChannel;
+use crate::file_ops::TRANSFER_CHUNK_BYTES;
+
+/// The mock keeps its state behind a shared handle, so a builder call on a
+/// clone changes this one too.
+fn put(remote: &MockSftpSession, path: &str, content: Vec<u8>) {
+    let _ = remote.clone().with_file(path, content);
+}
+
+fn local_file(dir: &std::path::Path, name: &str, content: &[u8]) -> std::path::PathBuf {
+    let path = dir.join(name);
+    std::fs::write(&path, content).unwrap();
+    path
+}
+
+/// A grant for the file is needed by `Setup::upload`; the edit-session
+/// directory of the test session is the one place that always grants.
+fn granted_file(s: &Setup, name: &str, content: &[u8]) -> std::path::PathBuf {
+    let dir = edit_session_dir_in(s.edit_root(), s.session_id).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    local_file(&dir, name, content)
+}
+
+async fn upload_with(
+    s: &Setup,
+    local: &std::path::Path,
+    remote: &str,
+    overwrite: bool,
+) -> CommandResult<()> {
+    let channel = BrowserChannel::for_tests(&s.registry, s.session_id, None);
+    let granted = authorize_local_path(
+        &s.sessions,
+        &s.grants,
+        s.edit_root(),
+        s.session_id,
+        local.to_str().unwrap(),
+    )?;
+    upload_impl(
+        &s.emitter,
+        &s.session,
+        &channel,
+        s.session_id,
+        &granted,
+        remote,
+        overwrite,
+    )
+    .await
+}
+
+/// AC 1: the name is taken after the frontend's check; the upload ends with
+/// `SSH_SFTP_ALREADY_EXISTS` and changes nothing (no write, no removal).
+#[tokio::test]
+async fn test_2270_a_taken_name_ends_with_already_exists_and_changes_nothing() {
+    let s = setup().await;
+    put(&s.remote, "/t/a.txt", b"alt".to_vec());
+    let local = granted_file(&s, "a.txt", b"neu");
+
+    let err = upload_with(&s, &local, "/t/a.txt", false)
+        .await
+        .expect_err("name is taken");
+
+    assert_eq!(err.code.as_deref(), Some("SSH_SFTP_ALREADY_EXISTS"));
+    assert_eq!(s.remote.file_content("/t/a.txt").unwrap(), b"alt");
+    let calls = s.remote.calls();
+    assert!(
+        calls
+            .iter()
+            .all(|c| !c.starts_with("exclusive_write") && !c.starts_with("remove")),
+        "{calls:?}"
+    );
+}
+
+/// AC 2: a file of several parts is opened once, every part goes through that
+/// handle (never a second open by name), and the handle is closed once.
+#[tokio::test]
+async fn test_2270_every_part_goes_through_one_open_handle() {
+    let s = setup().await;
+    let content: Vec<u8> = (0..TRANSFER_CHUNK_BYTES * 2 + 5)
+        .map(|i| (i % 251) as u8)
+        .collect();
+    let local = granted_file(&s, "big.bin", &content);
+
+    upload_with(&s, &local, "/t/big.bin", false).await.unwrap();
+
+    assert_eq!(s.remote.file_content("/t/big.bin").unwrap(), content);
+    let calls = s.remote.calls();
+    let count = |prefix: &str| calls.iter().filter(|c| c.starts_with(prefix)).count();
+    assert_eq!(count("create_file_exclusive /t/big.bin"), 1, "{calls:?}");
+    assert_eq!(count("exclusive_write /t/big.bin"), 3, "{calls:?}");
+    assert_eq!(count("exclusive_finish /t/big.bin"), 1, "{calls:?}");
+    assert_eq!(count("write_range"), 0, "{calls:?}");
+}
+
+/// AC 9: a confirmed overwrite replaces the content through one handle; an
+/// empty file is created, also over an existing one.
+#[tokio::test]
+async fn test_2270_confirmed_overwrite_replaces_content_and_empty_file_works() {
+    let s = setup().await;
+    put(&s.remote, "/t/a.txt", b"altaltaltalt".to_vec());
+    let local = granted_file(&s, "a.txt", b"neu");
+    upload_with(&s, &local, "/t/a.txt", true).await.unwrap();
+    assert_eq!(s.remote.file_content("/t/a.txt").unwrap(), b"neu");
+    assert!(s
+        .remote
+        .calls()
+        .iter()
+        .any(|c| c == "create_file_writer /t/a.txt"));
+
+    let empty = granted_file(&s, "empty.txt", b"");
+    upload_with(&s, &empty, "/t/empty.txt", false)
+        .await
+        .unwrap();
+    assert_eq!(s.remote.file_content("/t/empty.txt").unwrap(), b"");
+    upload_with(&s, &empty, "/t/a.txt", true).await.unwrap();
+    assert_eq!(s.remote.file_content("/t/a.txt").unwrap(), b"");
+}
+
+/// A permission error on the exclusive create is a normal error; there is no
+/// second try without exclusivity.
+#[tokio::test]
+async fn test_2270_a_refused_exclusive_create_is_an_error_without_fallback() {
+    let s = setup().await;
+    put(&s.remote, "/t/other", b"x".to_vec());
+    let remote = s.remote.clone().with_permission_denied("/t/new.txt");
+    s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
+    let local = granted_file(&s, "new.txt", b"neu");
+
+    let err = upload_with(&s, &local, "/t/new.txt", false)
+        .await
+        .expect_err("refused");
+
+    assert_eq!(err.code.as_deref(), Some("SSH_SFTP_PERMISSION_DENIED"));
+    assert!(remote.file_content("/t/new.txt").is_none());
+    assert!(remote.calls().iter().all(|c| !c.starts_with("write")));
+}
+
+/// After an error the app removes the file only if this upload created it.
+#[tokio::test]
+async fn test_2270_a_failed_upload_removes_only_a_file_it_created() {
+    // Created here (no overwrite): removed again.
+    let s = setup().await;
+    let remote = s.remote.clone().with_write_failure_containing("fail");
+    s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
+    let local = granted_file(&s, "fail.txt", b"neu");
+    upload_with(&s, &local, "/t/fail.txt", false)
+        .await
+        .expect_err("write fails");
+    assert!(remote.file_content("/t/fail.txt").is_none(), "removed");
+    assert!(remote.calls().iter().any(|c| c == "remove /t/fail.txt"));
+
+    // Confirmed overwrite: the name belonged to the user before, it stays.
+    let s = setup().await;
+    let remote = s.remote.clone().with_write_failure_containing("fail");
+    put(&remote, "/t/fail.txt", b"alt".to_vec());
+    s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
+    let local = granted_file(&s, "fail.txt", b"neu");
+    upload_with(&s, &local, "/t/fail.txt", true)
+        .await
+        .expect_err("write fails");
+    assert!(remote.file_content("/t/fail.txt").is_some());
+    assert!(remote.calls().iter().all(|c| !c.starts_with("remove")));
+}
+
+/// AC 3: only "no such file" is free; a permission error and a closed
+/// connection are errors, and a link counts as existing.
+#[tokio::test]
+async fn test_2270_exists_reports_errors_and_treats_only_not_found_as_free() {
+    let s = setup().await;
+    let channel = BrowserChannel::for_tests(&s.registry, s.session_id, None);
+    let remote = MockSftpSession::new()
+        .with_lstat_rule(|p| {
+            (p == "/t/denied").then(|| Err(SshError::SftpPermissionDenied("denied".into())))
+        })
+        .with_lstat_rule(|p| {
+            (p == "/t/closed").then(|| Err(SshError::SessionClosed("connection closed".into())))
+        })
+        .with_lstat_rule(|p| (p == "/t/link").then(|| Ok(lstat_entry(p, false, true))));
+    put(&remote, "/t/file", b"x".to_vec());
+    s.session.set_sftp_for_tests(Box::new(remote)).await;
+
+    let ask = |path: &'static str| list::exists_impl(&s.session, &channel, path);
+    assert!(ask("/t/file").await.unwrap());
+    assert!(ask("/t/link").await.unwrap());
+    assert!(!ask("/t/missing").await.unwrap());
+    let err = ask("/t/denied").await.expect_err("permission error");
+    assert_eq!(err.code.as_deref(), Some("SSH_SFTP_PERMISSION_DENIED"));
+    let err = ask("/t/closed").await.expect_err("closed connection");
+    assert_eq!(err.code.as_deref(), Some("SSH_SESSION_CLOSED"));
+}
+
+/// AC 4: a link without a target exists (the check does not follow links).
+#[cfg(unix)]
+#[tokio::test]
+async fn test_2270_a_link_without_a_target_counts_as_existing() {
+    let s = setup().await;
+    let channel = BrowserChannel::for_tests(&s.registry, s.session_id, None);
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("dangling");
+    std::os::unix::fs::symlink(dir.path().join("nowhere"), &link).unwrap();
+    s.session
+        .set_sftp_for_tests(Box::new(LocalFileSession::new()))
+        .await;
+
+    let link_path = link.to_str().unwrap();
+    let target_path = dir.path().join("nowhere");
+    assert!(list::exists_impl(&s.session, &channel, link_path)
+        .await
+        .unwrap());
+    assert!(
+        !list::exists_impl(&s.session, &channel, target_path.to_str().unwrap())
+            .await
+            .unwrap()
+    );
+    // And the upload does not write through it.
+    let local = granted_file(&s, "x.txt", b"neu");
+    let err = upload_with(
+        &s,
+        &local,
+        dir.path().join("dangling").to_str().unwrap(),
+        false,
+    )
+    .await
+    .expect_err("the name is taken");
+    assert_eq!(err.code.as_deref(), Some("SSH_SFTP_ALREADY_EXISTS"));
+    assert!(!dir.path().join("nowhere").exists());
+}
+
+/// AC 5: in a folder upload a file that appeared after the check (and is not
+/// on the confirmed list) is reported, not overwritten.
+#[tokio::test]
+async fn test_2270_folder_upload_does_not_overwrite_a_file_that_appeared_later() {
+    let s = setup().await;
+    let src = tempfile::tempdir().unwrap();
+    let folder = src.path().join("proj");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("new.txt"), b"neu").unwrap();
+    std::fs::write(folder.join("late.txt"), b"neu").unwrap();
+    s.grants.grant(s.session_id, vec![folder.clone()]);
+    let root = authorize_local_path(
+        &s.sessions,
+        &s.grants,
+        s.edit_root(),
+        s.session_id,
+        folder.to_str().unwrap(),
+    )
+    .unwrap();
+    let snapshot = s.grants.snapshot(s.session_id, None);
+    // `late.txt` is on the server, but the check does not see it yet.
+    let remote = MockSftpSession::new().with_dir("/t").with_lstat_rule(|p| {
+        (p == "/t/proj/late.txt").then(|| {
+            Err(SshError::SftpNoSuchFile(
+                "free at the time of the check".into(),
+            ))
+        })
+    });
+    put(&remote, "/t/proj/late.txt", b"alt".to_vec());
+    s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
+    let channel = BrowserChannel::for_tests(&s.registry, s.session_id, None);
+
+    let summary = folder_upload::upload_folder_impl(
+        &s.emitter,
+        &s.session,
+        &channel,
+        s.session_id,
+        &snapshot,
+        &root,
+        "/t",
+        &HashSet::new(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(remote.file_content("/t/proj/late.txt").unwrap(), b"alt");
+    assert_eq!(remote.file_content("/t/proj/new.txt").unwrap(), b"neu");
+    assert_eq!(summary.files_uploaded, 1);
+    assert_eq!(summary.failed.len(), 1, "{summary:?}");
+    assert_eq!(summary.failed[0].path, "late.txt");
+}
+
+/// A failed check in a folder upload is reported for that file; the file is
+/// neither uploaded nor replaced.
+#[tokio::test]
+async fn test_2270_folder_upload_reports_a_failed_check_and_uploads_nothing_there() {
+    let s = setup().await;
+    let src = tempfile::tempdir().unwrap();
+    let folder = src.path().join("proj");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("a.txt"), b"neu").unwrap();
+    s.grants.grant(s.session_id, vec![folder.clone()]);
+    let root = authorize_local_path(
+        &s.sessions,
+        &s.grants,
+        s.edit_root(),
+        s.session_id,
+        folder.to_str().unwrap(),
+    )
+    .unwrap();
+    let snapshot = s.grants.snapshot(s.session_id, None);
+    let remote = MockSftpSession::new().with_dir("/t").with_lstat_rule(|p| {
+        (p == "/t/proj/a.txt").then(|| Err(SshError::SftpPermissionDenied("denied".into())))
+    });
+    s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
+    let channel = BrowserChannel::for_tests(&s.registry, s.session_id, None);
+
+    let summary = folder_upload::upload_folder_impl(
+        &s.emitter,
+        &s.session,
+        &channel,
+        s.session_id,
+        &snapshot,
+        &root,
+        "/t",
+        &HashSet::new(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(summary.files_uploaded, 0);
+    assert_eq!(summary.failed.len(), 1, "{summary:?}");
+    assert!(remote.file_content("/t/proj/a.txt").is_none());
+}

@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useTranslation } from "react-i18next";
 import {
   claimDroppedPaths,
+  commandErrorCode,
   pickUploadFiles,
   pickUploadFolder,
   readLocalTextPreview,
@@ -287,8 +288,9 @@ export function useSftpTransfers(
 
   /** Spec 0054, Teil 3: "Hochladen ... Überschreibt bestehende →
    * Diff-Vorschau (0020)". Kein Dialog für den unkritischen Normalfall
-   * (Zielpfad existiert noch nicht — direkter Upload wie bisher), nur bei
-   * einer echten Kollision wird die Diff-Vorschau (`uploadConflict`)
+   * (Zielpfad existiert noch nicht — direkter Upload, der nur neu anlegt; ist der
+   * Name inzwischen vergeben, endet er mit `SSH_SFTP_ALREADY_EXISTS` und führt
+   * ebenfalls hierher), nur bei einer echten Kollision wird die Diff-Vorschau (`uploadConflict`)
    * aufgebaut: lokale Seite über `readLocalTextPreview` (graceful bei
    * Binär/zu groß), Remote-Seite über `sftpReadText` — dessen Fehlerfall
    * (Binär/zu groß) fällt auf die bereits geladene `entries`-Liste zurück,
@@ -302,8 +304,14 @@ export function useSftpTransfers(
     try {
       const exists = await sftpExists(sessionId, remotePath, channelUser);
       if (!exists) {
-        await sftpUpload(sessionId, localPath, remotePath, channelUser);
-        return "uploaded";
+        try {
+          await sftpUpload(sessionId, localPath, remotePath, channelUser);
+          return "uploaded";
+        } catch (err) {
+          // Issue #2270: the name was taken after the check. The upload
+          // changed nothing, so the user gets the usual overwrite preview.
+          if (commandErrorCode(err) !== "SSH_SFTP_ALREADY_EXISTS") throw err;
+        }
       }
       const [localPreview, remoteRead] = await Promise.all([
         readLocalTextPreview(sessionId, localPath),
@@ -434,7 +442,8 @@ export function useSftpTransfers(
     if (!uploadConflict) return;
     const { localPath, remotePath } = uploadConflict;
     setUploadConflict(null);
-    sftpUpload(sessionId, localPath, remotePath, channelUser)
+    // The user saw the preview of this overwrite (Issue #2270).
+    sftpUpload(sessionId, localPath, remotePath, channelUser, true)
       .then(() => {
         notifyOk("fileToasts.uploadedFile", { name: localBaseName(localPath) });
         load(path);

@@ -6,12 +6,14 @@ use ssh_manager_core::ssh::{
     ChunkControl, ChunkSource, ExclusiveFileWriter, RemoteEntry, SftpSession, SshError, TransferEnd,
 };
 
-use super::BrowserSftp;
+use super::{elevated_operation, BrowserSftp, ElevatedSftpSlot};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 // Jede Trait-Methode ist derselbe Dreischritt: Zugang für diese Operation
 // holen (dabei Widerruf prüfen), delegieren, Sperre freigeben. Ausnahmen:
-// `runs_elevated` (reine Abfrage), `create_file_exclusive_writer` (wird
-// bewusst abgelehnt) und `open_read` (behält seinen Standard `Ok(None)`;
+// `runs_elevated` (reine Abfrage), die beiden Writer (der Writer prüft
+// selbst vor jedem Schreiben, s. `CheckedWriter`) und `open_read` (behält seinen Standard `Ok(None)`;
 // Aufrufer fallen dann auf geprüfte Lesezugriffe per Pfad zurück). Bewusst
 // ausgeschrieben statt per Makro erzeugt: `#[async_trait]` expandiert vor
 // `macro_rules!`, und an dieser Stelle soll ohnehin jede einzelne Operation
@@ -150,16 +152,33 @@ impl SftpSession for BrowserSftp<'_> {
             .await
     }
 
-    /// The writer would outlive the per-operation revocation check and
-    /// elevation lock of this wrapper, so it is not offered here; the file
-    /// browser never needs it (only the AI write backup does).
+    /// The writer outlives the per-operation revocation check and elevation
+    /// lock of this wrapper, so on the elevated channel it is wrapped:
+    /// [`CheckedWriter`] repeats the check before every write.
     async fn create_file_exclusive_writer(
         &mut self,
-        _path: &str,
+        path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
-        Err(SshError::ChannelError(
-            "create_file_exclusive_writer is not supported here".into(),
-        ))
+        let writer = self
+            .operation()
+            .await?
+            .sftp()
+            .create_file_exclusive_writer(path)
+            .await?;
+        Ok(self.checked(writer))
+    }
+
+    async fn create_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        let writer = self
+            .operation()
+            .await?
+            .sftp()
+            .create_file_writer(path)
+            .await?;
+        Ok(self.checked(writer))
     }
 
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
@@ -180,5 +199,53 @@ impl SftpSession for BrowserSftp<'_> {
             .sftp()
             .set_owner(path, uid, gid)
             .await
+    }
+}
+
+impl BrowserSftp<'_> {
+    /// Hands the writer out as it is on the normal channel (locked for the
+    /// whole command anyway); on the elevated one it is wrapped so that every
+    /// write passes the revocation check again.
+    fn checked(&self, writer: Box<dyn ExclusiveFileWriter>) -> Box<dyn ExclusiveFileWriter> {
+        match self {
+            Self::Normal(_) => writer,
+            Self::Elevated {
+                slot,
+                expected_user,
+                revoked_mid_command,
+            } => Box::new(CheckedWriter {
+                inner: writer,
+                slot: (*slot).clone(),
+                expected_user: (*expected_user).to_string(),
+                revoked_mid_command: Arc::clone(revoked_mid_command),
+            }),
+        }
+    }
+}
+
+/// Writer of the elevated channel: like every other operation of
+/// [`BrowserSftp`], each write and the close first check that the mode is
+/// still active and hold the channel lock around the single call (Spec 0085,
+/// A1.1). The handle itself stays open between the parts.
+struct CheckedWriter {
+    inner: Box<dyn ExclusiveFileWriter>,
+    slot: ElevatedSftpSlot,
+    expected_user: String,
+    revoked_mid_command: Arc<AtomicBool>,
+}
+
+#[async_trait]
+impl ExclusiveFileWriter for CheckedWriter {
+    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {
+        let _operation =
+            elevated_operation(&self.slot, &self.expected_user, &self.revoked_mid_command).await?;
+        self.inner.write(offset, data).await
+    }
+
+    async fn finish(self: Box<Self>) -> Result<(), SshError> {
+        let this = *self;
+        let _operation =
+            elevated_operation(&this.slot, &this.expected_user, &this.revoked_mid_command).await?;
+        this.inner.finish().await
     }
 }

@@ -220,7 +220,8 @@ impl MockSftpSession {
     }
 
     /// Makes writes to `path` (`write_file`, `write_file_chunked`, `write_range`,
-    /// `create_file_exclusive`) fail with `SshError::SftpPermissionDenied`.
+    /// `create_file_exclusive`, `create_file_writer`) fail with
+    /// `SshError::SftpPermissionDenied`.
     pub fn with_permission_denied(self, path: impl Into<String>) -> Self {
         lock_tolerating_poison(&self.inner)
             .permission_denied_paths
@@ -492,7 +493,8 @@ impl MockSftpSession {
     }
 }
 
-/// Writer returned by [`MockSftpSession::create_file_exclusive_writer`].
+/// Writer returned by [`MockSftpSession::create_file_exclusive_writer`] and
+/// [`MockSftpSession::create_file_writer`].
 struct MockExclusiveWriter {
     inner: Arc<StdMutex<Inner>>,
     path: String,
@@ -1027,6 +1029,33 @@ impl SftpSession for MockSftpSession {
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
         self.create_file_exclusive(path).await?;
+        Ok(Box::new(MockExclusiveWriter {
+            inner: Arc::clone(&self.inner),
+            path: path.to_string(),
+        }))
+    }
+
+    /// Like `write_file`'s create-or-empty; the writer logs `exclusive_write
+    /// <path> <offset>` per write, like the exclusive one.
+    async fn create_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        inner.calls.push(format!("create_file_writer {path}"));
+        if inner.permission_denied_paths.contains(path) {
+            return Err(SshError::SftpPermissionDenied(format!(
+                "keine Schreibrechte für {path}"
+            )));
+        }
+        inner.files.insert(
+            path.to_string(),
+            MockFile {
+                content: Vec::new(),
+                permissions: 0o644,
+                modified: Some(Utc::now()),
+            },
+        );
         Ok(Box::new(MockExclusiveWriter {
             inner: Arc::clone(&self.inner),
             path: path.to_string(),
