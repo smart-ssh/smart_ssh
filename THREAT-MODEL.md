@@ -627,7 +627,13 @@ What keeps foreign code out of the webview:
   ([Spec 0012](docs/specs/0012-ai-generated-documents.md),
   [`MarkdownLink.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.tsx)).
   A link the AI writes can still lead to a foreign site in the browser if
-  you confirm it; the address carries whatever the AI put into it.
+  you confirm it; the address carries whatever the AI put into it. Every
+  message dialog is built in one place
+  ([`native_dialog.rs`](crates/app-shell/src/native_dialog.rs)), which shows
+  the text as plain text and keeps a `%` literal, so the address in the
+  dialog is the address that opens; a test fails on a message dialog built
+  anywhere else in the Rust code, a lint rule on the dialog plugin's message
+  functions in the frontend.
   Tested by the unit tests in `navigation_guard.rs` and by
   [`MarkdownLink.test.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.test.tsx).
 

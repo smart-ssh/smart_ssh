@@ -45,6 +45,7 @@ mod mcp_backend;
 /// Issue #1632: the MCP extension API (Spec 0028, §11), registered in `Wiring::mcp_extensions`.
 pub mod mcp_extension;
 mod mcp_settings;
+mod native_dialog;
 mod navigation_guard;
 mod pending_request_notifications;
 mod required_plugins;
@@ -903,6 +904,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::write_edit_copy_text,
             commands::open_edit_copy,
             commands::claim_clipboard_files,
+            native_dialog::confirm_native_dialog,
             commands::sftp_delete,
             commands::sftp_cancel_transfer,
             commands::sftp_delete_preview,

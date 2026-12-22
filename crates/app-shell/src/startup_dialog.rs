@@ -37,22 +37,8 @@
 #[cfg(not(target_os = "android"))]
 use rfd::{MessageButtons, MessageDialog, MessageLevel};
 
-/// Text handed to `rfd` as the dialog description.
-///
-/// rfd 0.16's GTK3 backend passes the description as the *format string* of
-/// `gtk_message_dialog_format_secondary_text` (printf-style, not Pango
-/// markup), so a `%` in a path or reason would be read as a conversion and
-/// garble or crash the dialog. Only `%` needs doubling; `<`, `>` and `&` are
-/// shown literally and must not be escaped. The title goes through a `"%s"`
-/// format in rfd and needs nothing. Other platforms show the text as is.
 #[cfg(not(target_os = "android"))]
-fn native_description(message: &str) -> std::borrow::Cow<'_, str> {
-    #[cfg(target_os = "linux")]
-    if message.contains('%') {
-        return std::borrow::Cow::Owned(message.replace('%', "%%"));
-    }
-    std::borrow::Cow::Borrowed(message)
-}
+use crate::native_dialog::native_description;
 
 // Android (Spec 0114): `rfd` has no Android backend. Fatal errors are logged
 // (the log names the cause) and the process exits; warnings and notices are
@@ -299,38 +285,5 @@ pub(crate) fn resolve_data_dir_or_exit(
             let text = app_logic::data_dir_error_messages::data_dir_failure_text(&err, language);
             show_fatal_error_and_exit(&text.title, &text.message)
         }
-    }
-}
-
-#[cfg(all(test, not(target_os = "android")))]
-mod description_tests {
-    use super::native_description;
-
-    #[test]
-    fn plain_text_is_unchanged() {
-        assert_eq!(
-            native_description("Data path: /home/a"),
-            "Data path: /home/a"
-        );
-    }
-
-    #[test]
-    fn markup_characters_are_never_escaped() {
-        let text = "/tmp/<b>x</b> & y > z";
-        assert_eq!(native_description(text), text);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn percent_is_doubled_for_gtk_format_string() {
-        assert_eq!(native_description("/home/a%sb"), "/home/a%%sb");
-        assert_eq!(native_description("100%%"), "100%%%%");
-        assert_eq!(native_description("/tmp/<b>%s&"), "/tmp/<b>%%s&");
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    #[test]
-    fn percent_is_unchanged_off_linux() {
-        assert_eq!(native_description("/home/a%sb"), "/home/a%sb");
     }
 }
