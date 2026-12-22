@@ -300,6 +300,79 @@ async fn test_refused_exec_request_is_exec_unavailable() {
     assert_eq!(err.code(), "SSH_EXEC_UNAVAILABLE", "{err:?}");
 }
 
+/// Issue #2329: for the elevated recursive command, output before a refusal
+/// means the command may have run, so the start fails with something other
+/// than `SSH_EXEC_UNAVAILABLE`, which a caller reads as "nothing ran".
+#[tokio::test]
+async fn test_elevated_exec_refused_after_output_is_not_exec_unavailable() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.start_exec_elevated("output-then-refused", None),
+    )
+    .await
+    .expect("a refused exec must not hang");
+    let err = res.err().expect("refused exec must fail");
+    assert_eq!(err.code(), "SSH_CHANNEL_ERROR", "{err:?}");
+}
+
+/// Issue #2329: every other caller keeps `SSH_EXEC_UNAVAILABLE` for the same
+/// refusal.
+#[tokio::test]
+async fn test_plain_exec_refused_after_output_stays_exec_unavailable() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.start_exec("output-then-refused", None),
+    )
+    .await
+    .expect("a refused exec must not hang");
+    let err = res.err().expect("refused exec must fail");
+    assert_eq!(err.code(), "SSH_EXEC_UNAVAILABLE", "{err:?}");
+}
+
+async fn run_status_then_disconnect(elevated: bool) -> Result<ExecOutcome, SshError> {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let started = if elevated {
+        transport
+            .start_exec_elevated("status-then-disconnect", None)
+            .await
+    } else {
+        transport.start_exec("status-then-disconnect", None).await
+    };
+    let running = started
+        .unwrap()
+        .expect("the SSH transport supports the split start");
+    let (_cancel_tx, cancel) = tokio::sync::oneshot::channel();
+    let (sink, _chunks) = exec_output_channel();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        running.run(cancel, sink),
+    )
+    .await
+    .expect("the ended session ends the run")
+}
+
+/// Issue #2329: for the elevated recursive command, a result whose channel
+/// the server never closed (the session ended after the exit status) is an
+/// error of the running command, not a complete result.
+#[tokio::test]
+async fn test_elevated_exec_without_channel_close_is_an_error() {
+    let res = run_status_then_disconnect(true).await;
+    assert!(res.is_err(), "{res:?}");
+}
+
+/// Issue #2329: every other caller keeps what arrived before the session
+/// went away.
+#[tokio::test]
+async fn test_plain_exec_without_channel_close_keeps_its_output() {
+    let res = run_status_then_disconnect(false).await;
+    assert!(res.is_ok(), "{res:?}");
+}
+
 /// Issue #1665: a refused shell request fails `open_shell` with
 /// `SSH_SHELL_UNAVAILABLE` right away.
 #[tokio::test]

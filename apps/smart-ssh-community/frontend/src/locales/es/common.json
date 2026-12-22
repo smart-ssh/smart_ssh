@@ -1549,6 +1549,11 @@
     "attention": "Hacer saltar/parpadear el icono de la app con solicitudes en espera",
     "attentionHint": "El icono del Dock salta, el botón de la barra de tareas parpadea o la ventana recibe un aviso de urgencia hasta que vuelvas."
   },
+  "noteSuggestionSetting": {
+    "label": "Sugerencias de nota",
+    "onDisconnect": "Sugerir cambios en la nota al cerrar una pestaña",
+    "onDisconnectHint": "Si se ejecutaron comandos en una pestaña, al cerrarla se pregunta a la IA si debe actualizarse la nota del servidor. Se aplica desde el próximo cierre."
+  },
   "voice": {
     "start": "Iniciar entrada de voz",
     "stop": "Detener la grabación y transcribir ({{time}})",

@@ -1537,6 +1537,11 @@
     "attention": "La app-ikonet sprette/blinke ved ventende forespørsler",
     "attentionHint": "Dock-ikonet spretter, oppgavelinjeknappen blinker, eller vinduet får et hastemerke til du kommer tilbake."
   },
+  "noteSuggestionSetting": {
+    "label": "Notatforslag",
+    "onDisconnect": "Foreslå notatendringer når en fane lukkes",
+    "onDisconnectHint": "Hvis kommandoer er kjørt i en fane, spør lukkingen AI-en om servernotatet bør oppdateres. Gjelder fra neste lukking."
+  },
   "voice": {
     "start": "Start taleinndata",
     "stop": "Stopp opptaket og transkriber ({{time}})",

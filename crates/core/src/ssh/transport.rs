@@ -138,6 +138,27 @@ pub trait SshTransport: Send + Sync {
         let _ = (command, marker, password);
         Ok(None)
     }
+    /// Issue #2329: [`start_exec`](Self::start_exec) /
+    /// [`start_exec_with_sudo_password`](Self::start_exec_with_sudo_password)
+    /// (`sudo` = marker and password) for a command whose caller must tell
+    /// "did not run" from "may have run". A transport that can tell makes two
+    /// cases an error instead of the quiet result: a refusal of the exec
+    /// request after output, and a run whose message stream ends without the
+    /// server closing the channel. The default is the plain start, so every
+    /// other caller keeps its behaviour.
+    async fn start_exec_elevated(
+        &mut self,
+        command: &str,
+        sudo: Option<(&str, &secrecy::SecretString)>,
+    ) -> Result<Option<Box<dyn RunningExec>>, SshError> {
+        match sudo {
+            Some((marker, password)) => {
+                self.start_exec_with_sudo_password(command, marker, password)
+                    .await
+            }
+            None => self.start_exec(command, None).await,
+        }
+    }
     /// Opens an interactive shell with a PTY of the given size.
     async fn open_shell(&mut self, size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError>;
     /// The shell this transport runs commands with, if the transport fixes

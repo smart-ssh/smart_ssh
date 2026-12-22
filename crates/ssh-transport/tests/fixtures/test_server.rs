@@ -757,6 +757,38 @@ impl TestHandler {
 }
 
 impl TestHandler {
+    /// Issue #2329: commands whose end is unusual. Returns `true` when the
+    /// command was handled.
+    fn exec_ending_oddly(
+        &mut self,
+        channel: ChannelId,
+        command: &str,
+        session: &mut Session,
+    ) -> Result<bool, russh::Error> {
+        // Output before the refusal, so the command may have run.
+        if command == "output-then-refused" {
+            session.data(channel, b"started\n".to_vec())?;
+            session.channel_failure(channel)?;
+            return Ok(true);
+        }
+        // An exit status, then the session ends without the server closing
+        // the channel.
+        if command == "status-then-disconnect" {
+            session.channel_success(channel)?;
+            // Later, so the client's own EOF after the accepted request is out.
+            let handle = session.handle();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                let _ = handle.exit_status_request(channel, 1).await;
+                let _ = handle
+                    .disconnect(russh::Disconnect::ByApplication, "bye".into(), "en".into())
+                    .await;
+            });
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     /// Exec commands whose reply is scripted around exit status and `Eof`
     /// (issues #1767, #1843). Returns whether `command` was one of them.
     fn scripted_exec_before_reply(
@@ -1047,6 +1079,9 @@ impl Handler for TestHandler {
         // Issue #1665: a server that refuses the exec request.
         if command == "refused-exec" {
             session.channel_failure(channel)?;
+            return Ok(());
+        }
+        if self.exec_ending_oddly(channel, &command, session)? {
             return Ok(());
         }
         // Issue #1665: like every real server, accept the request before any

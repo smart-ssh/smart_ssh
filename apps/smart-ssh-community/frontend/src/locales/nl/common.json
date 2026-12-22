@@ -1537,6 +1537,11 @@
     "attention": "App-pictogram laten springen/knipperen bij wachtende verzoeken",
     "attentionHint": "Het Dock-pictogram springt, de taakbalkknop knippert of het venster krijgt een urgentiesignaal tot je terugkeert."
   },
+  "noteSuggestionSetting": {
+    "label": "Notitiesuggesties",
+    "onDisconnect": "Notitiewijzigingen voorstellen bij het sluiten van een tabblad",
+    "onDisconnectHint": "Als in een tabblad opdrachten zijn uitgevoerd, vraagt het sluiten de AI of de servernotitie moet worden bijgewerkt. Geldt vanaf de volgende keer sluiten."
+  },
   "voice": {
     "start": "Spraakinvoer starten",
     "stop": "Opname stoppen en omzetten ({{time}})",

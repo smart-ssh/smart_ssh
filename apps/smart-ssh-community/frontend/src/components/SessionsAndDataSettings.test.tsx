@@ -19,6 +19,11 @@ vi.mock("../settings/pendingRequestSettings", () => ({
   savePendingRequestSetting: vi.fn(() => Promise.resolve()),
 }));
 
+vi.mock("../settings/noteSuggestionSettings", () => ({
+  loadNoteSuggestionOnDisconnect: vi.fn(() => Promise.resolve(true)),
+  saveNoteSuggestionOnDisconnect: vi.fn(() => Promise.resolve()),
+}));
+
 vi.mock("../settings/autoReconnectSettings", async (orig) => ({
   ...(await orig<typeof import("../settings/autoReconnectSettings")>()),
   loadAutoReconnectSeconds: vi.fn(() => Promise.resolve(30 as const)),
@@ -34,7 +39,7 @@ function renderCategory() {
 }
 
 describe("SessionsAndDataSettings", () => {
-  it("renders nothing until the retention value has loaded, then all four sections", async () => {
+  it("renders nothing until the retention value has loaded, then all five sections", async () => {
     let resolve: (value: number | null) => void = () => {};
     vi.mocked(api.getChatSessionRetentionDays).mockReturnValue(
       new Promise((r) => {
@@ -46,7 +51,7 @@ describe("SessionsAndDataSettings", () => {
     expect(screen.queryByRole("group")).not.toBeInTheDocument();
 
     resolve(null);
-    expect(await screen.findAllByRole("group")).toHaveLength(4);
+    expect(await screen.findAllByRole("group")).toHaveLength(5);
   });
 
   it("stays empty when the retention value fails to load", async () => {

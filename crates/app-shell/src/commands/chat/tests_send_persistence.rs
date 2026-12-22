@@ -75,6 +75,7 @@ fn test_session(server_id: ServerId) -> Session {
             model_context_window_tokens: usize::MAX / 1_000,
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
+            commands_since_note_update: Default::default(),
             request_paced_at: AsyncMutex::new(None),
         },
         safety: app_logic::session::SafetyState {

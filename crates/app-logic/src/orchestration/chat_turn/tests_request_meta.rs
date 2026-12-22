@@ -359,8 +359,9 @@ async fn test_note_suggestion_purpose() {
         &session,
         Uuid::new_v4(),
         &TestEmitter::default(),
-        &InMemoryProfileStore::default(),
+        &profile_store_with_server(&session),
         &ConfirmationRegistry::new(),
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
 

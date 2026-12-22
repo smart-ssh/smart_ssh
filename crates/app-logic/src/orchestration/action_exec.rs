@@ -107,6 +107,8 @@ use super::remote_files::{
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_core;
+#[cfg(test)]
+mod tests_note_gate;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 mod tests_action_error;

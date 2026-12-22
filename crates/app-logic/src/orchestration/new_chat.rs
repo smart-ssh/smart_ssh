@@ -160,6 +160,12 @@ pub async fn start_new_chat(
         flags.clear();
         flags.resize(context.history.len(), false);
         *summary = None;
+        // Issue #2120: commands of the old chat no longer justify a note
+        // suggestion.
+        session
+            .ai
+            .commands_since_note_update
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         if new_id.is_some() {
             *chat_session_id = new_id;
             // The new chat is unknown to the observers until its first
@@ -480,6 +486,21 @@ mod tests {
         assert_eq!(session.safety.mcp_origin_flags.lock().unwrap().len(), 1);
         assert!(session.ai.summary.lock().await.is_none());
         assert!(!session.conn.chat_turn.lock().unwrap().running);
+    }
+
+    #[tokio::test]
+    async fn test_new_chat_resets_the_note_suggestion_gate() {
+        let (session, _store, _old_id, _tmp) = persisted_session().await;
+        session
+            .ai
+            .commands_since_note_update
+            .store(true, Ordering::SeqCst);
+
+        start_new_chat(&session, Uuid::new_v4(), &TestEmitter::default(), None)
+            .await
+            .unwrap();
+
+        assert!(!session.ai.commands_since_note_update.load(Ordering::SeqCst));
     }
 
     #[tokio::test]

@@ -172,8 +172,9 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `Confirm`; Deny-Regeln und die Hard-Blacklist gelten für die Lesart der
    Shell und für den am `\r` getrennten Text, das strengere Ergebnis
    gewinnt. Die Bestätigungskarte und ihr Bearbeitungsfeld zeigen solche
-   Zeichen, ebenso Leerraum außerhalb von ASCII und unsichtbare
-   Formatzeichen, als sichtbares Escape (`\r`, `\u200b`), nie als
+   Zeichen, ebenso Leerraum außerhalb von ASCII, unsichtbare
+   Formatzeichen und leer dargestellte Zeichen (U+2800, U+FFFC,
+   U+1BCA0–U+1BCA3, U+16FE4, U+1D159), als sichtbares Escape (`\r`, `\u200b`), nie als
    Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis, dass
    bearbeitet gesendet wird, was im Feld steht; er verschwindet, sobald keine
    dieser Escapes mehr im Feld stehen. Bleibt das Feld unverändert, läuft das Original; ein
@@ -383,7 +384,7 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      Backticks, `<(…)` oder `${…}` hineingeteilt. Es gibt kein Layout
      (`None`), wenn die Zerlegung oben kein Ergebnis liefert (leer, Here-Doc,
      komplexes `bash -c`, Steuerzeichen, unausgeglichene Quotes/Klammern),
-     wenn der Befehl unsichtbare Unicode-Zeichen, Unicode-Leerraum, Bidi-Steuerzeichen oder ANSI-C-Quoting mit Escapes enthält, wenn der Lexer Escapes, Zeilenfortsetzungen, Kommentare oder eine
+     wenn der Befehl unsichtbare Unicode-Zeichen (auch U+2800, U+FFFC, U+1BCA0–U+1BCA3, U+16FE4 und U+1D159), Unicode-Leerraum, Bidi-Steuerzeichen oder ANSI-C-Quoting mit Escapes enthält, wenn der Lexer Escapes, Zeilenfortsetzungen, Kommentare oder eine
      ungültige `${…}`-Substitution meldet, wenn der kanonische Text vom
      Original abweicht, wenn ein leeres Teilkommando entstünde (`;;`) oder
      wenn nur eine Zeile herauskäme. Die Zeilen decken sich mit der Zerlegung
