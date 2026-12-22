@@ -143,7 +143,12 @@ Regeln:
   werden ausschließlich als Klartext dargestellt.
 - Anbieter-Texte (Titel, Detail, Antworten, die gewählte Antwort) werden
   gegen den umgebenden Satz isoliert: Zeichen zur Richtungssteuerung ändern
-  weder die Reihenfolge der App-Texte noch werden sie entfernt. Ein gekürzter
+  weder die Reihenfolge der App-Texte. Zusätzlich werden Zeichen zur
+  Richtungssteuerung (U+202A–U+202E, U+2066–U+2069, U+200E, U+200F, U+061C)
+  vor der Redaktion aus Titel, Detail und Antworten entfernt; U+2028/U+2029
+  werden im Detail zu einem Zeilenumbruch, in Titeln und Antworten zu einem
+  Leerzeichen. Ein Text nur aus solchen Zeichen bleibt ein gültiger, ggf. leerer
+  Hinweis. Ein gekürzter
   Text wird nach Unicode-Zeichen (Codepoints) gekürzt, nie mitten in einem
   Ersatzpaar; zusammengesetzte Emoji (z. B. mit Hautton oder Flaggen) können
   dabei getrennt werden; Grenze bleibt 240 Zeichen.

@@ -261,3 +261,83 @@ fn sanitized_checked_ignores_control_characters_but_sees_a_split_secret() {
     assert!(hidden);
     assert!(!c.detail.unwrap().contains("AKIAABCD"));
 }
+
+/// Issue #2335: bidi formatting characters are removed from every text field,
+/// U+2028/U+2029 become a line break (detail) or a space (one-line fields).
+const BIDI: [char; 14] = [
+    '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}',
+    '\u{2069}', '\u{200e}', '\u{200f}', '\u{061c}', '\u{202e}', '\u{2066}',
+];
+
+#[test]
+fn bidi_characters_are_removed_from_title_detail_and_option_label() {
+    let redactor = DefaultOutputRedactor::new();
+    for c in BIDI {
+        let text = format!("a{c}b");
+        let a = activity_with("a", &text).sanitized(&redactor).unwrap();
+        assert_eq!(a.title, "ab", "{c:?}");
+        assert_eq!(a.detail.as_deref(), Some("ab"), "{c:?}");
+        let mut o = opt("o");
+        o.label = text.clone();
+        let mut conf = confirmation("r", vec![o]);
+        conf.title = text.clone();
+        conf.detail = Some(text);
+        let conf = conf.sanitized(&redactor);
+        assert_eq!(conf.title, "ab", "{c:?}");
+        assert_eq!(conf.detail.as_deref(), Some("ab"), "{c:?}");
+        assert_eq!(conf.options[0].label, "ab", "{c:?}");
+    }
+}
+
+#[test]
+fn line_and_paragraph_separators_become_a_break_or_a_space() {
+    let redactor = DefaultOutputRedactor::new();
+    for c in ['\u{2028}', '\u{2029}'] {
+        let text = format!("a{c}b");
+        let a = activity_with("a", &text).sanitized(&redactor).unwrap();
+        assert_eq!(a.title, "a b", "{c:?}");
+        assert_eq!(a.detail.as_deref(), Some("a\nb"), "{c:?}");
+        let mut o = opt("o");
+        o.label = text.clone();
+        let mut conf = confirmation("r", vec![o]);
+        conf.title = text.clone();
+        conf.detail = Some(text);
+        let conf = conf.sanitized(&redactor);
+        assert_eq!(conf.title, "a b", "{c:?}");
+        assert_eq!(conf.detail.as_deref(), Some("a\nb"), "{c:?}");
+        assert_eq!(conf.options[0].label, "a b", "{c:?}");
+    }
+}
+
+#[test]
+fn text_of_only_bidi_characters_still_yields_a_valid_item() {
+    let redactor = DefaultOutputRedactor::new();
+    let only: String = BIDI.iter().collect();
+    let a = activity_with("a", &only).sanitized(&redactor).unwrap();
+    assert_eq!(a.title, "");
+    assert_eq!(a.detail.as_deref(), Some(""));
+    let mut o = opt("o");
+    o.label = only.clone();
+    let mut conf = confirmation("r", vec![o]);
+    conf.title = only.clone();
+    conf.detail = Some(only);
+    assert!(conf.is_well_formed(&redactor));
+    let conf = conf.sanitized(&redactor);
+    assert_eq!(conf.title, "");
+    assert_eq!(conf.options[0].label, "");
+}
+
+#[test]
+fn secret_split_by_a_bidi_character_is_still_redacted() {
+    let redactor = DefaultOutputRedactor::new();
+    for c in BIDI {
+        let text = format!("key AKIAABCD{c}EFGHIJKLMNOP");
+        let a = activity_with("a", &text).sanitized(&redactor).unwrap();
+        for t in [&a.title, a.detail.as_ref().unwrap()] {
+            assert!(!t.contains("EFGHIJKLMNOP"), "{c:?}: {t}");
+        }
+        let (conf, hidden) = checked_input("t", Some(&text), &text).sanitized_checked(&redactor);
+        assert!(hidden, "{c:?}");
+        assert!(!conf.options[0].label.contains("EFGHIJKLMNOP"));
+    }
+}
