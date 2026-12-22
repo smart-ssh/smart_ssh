@@ -547,8 +547,9 @@ enum RoundOutcome {
     /// the history). One follow-up round lets the model correct itself.
     InvalidOnly,
     /// Keine Folgerunde: Keine Aktion ergab ein Ergebnis für die KI (nur
-    /// Text, Fehler, Abschneiden oder Verweigerung ohne Aktionsergebnis), oder
-    /// es wurde eine Frage gestellt (verworfene Bestätigung eingeschlossen).
+    /// Text, Fehler, Abschneiden oder Verweigerung ohne Aktionsergebnis,
+    /// eine verworfene Bestätigung oder eine wegen Stopp übersprungene
+    /// Auto-Ausführung), oder es wurde eine Frage gestellt.
     /// Ein Stopp während des Streams und ein Fehler beim Versiegeln des
     /// Requests beenden die Runde immer so, auch wenn schon eine Aktion lief.
     /// Sonst folgt trotz Fehler, Abschneiden oder Verweigerung `Continue`,

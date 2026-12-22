@@ -265,9 +265,8 @@ pub fn wrapping_health(db_path: &Path) -> WrappingHealth {
         },
         // Die Datei ist über `symlink_metadata` da, lässt sich aber nicht
         // lesen — eine hängende Verknüpfung ergibt hier `NotFound`, ein
-        // entzogenes Leserecht `PermissionDenied`, ein von einem anderen
-        // Programm gehaltenes Handle unter Windows `PermissionDenied`
-        // (os error 32), ein Verzeichnis an diesem Ort `IsADirectory`.
+        // entzogenes Leserecht `PermissionDenied`, ein Verzeichnis an diesem
+        // Ort `IsADirectory`.
         // **Keiner dieser Fälle** ist ein Urteil über den Inhalt.
         Err(err) => {
             tracing::warn!(
@@ -541,8 +540,8 @@ pub fn switch_to_keychain(
             );
         }
         // Nicht erreichbar: Dann ist **unbekannt**, ob dort etwas liegt —
-        // und unbekannt ist kein Grund zu schreiben. Der Wechsel scheiterte
-        // ohnehin am Zurücklesen; er scheitert hier davor, also ohne `set`.
+        // und unbekannt ist kein Grund zu schreiben. Der Wechsel scheitert
+        // hier, bevor etwas geschrieben wird, also ohne `set`.
         // Auch mit Bestätigung: Bestätigt wurde das Ersetzen eines
         // *bekannten* Eintrags, nicht das Schreiben ins Ungewisse.
         //
@@ -698,7 +697,7 @@ fn write_and_read_back(
     // `fail_delete` in T13 — nur ohne Trait, weil es hier keinen gibt.
     //
     // `cargo build --workspace` läuft ohne `test-support` und fängt einen
-    // Produktiv-Aufruf dieses Punktes ab (s. CLAUDE.md).
+    // Produktiv-Aufruf dieses Punktes ab (s. AGENTS.md).
     #[cfg(any(test, feature = "test-support"))]
     if fail_the_next_wrapping_check::is_armed() {
         return Err(MasterPasswordError::FileFailed {
@@ -724,8 +723,7 @@ fn write_and_read_back(
 ///
 /// **Thread-lokal, nicht global:** Ein globaler Schalter liefe in einen
 /// nebenläufig laufenden Test über und machte dessen Verpacken grundlos rot.
-/// Jeder `#[test]` läuft auf seinem eigenen Thread,
-/// also wirkt der Schalter genau dort, wo er gesetzt wurde.
+/// Jeder `#[test]` läuft auf seinem eigenen Thread, also wirkt der Schalter genau dort, wo er gesetzt wurde.
 #[cfg(any(test, feature = "test-support"))]
 pub mod fail_the_next_wrapping_check {
     use std::cell::Cell;
