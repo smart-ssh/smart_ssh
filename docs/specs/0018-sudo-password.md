@@ -289,10 +289,10 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   Form gar nicht erst gebildet. Das Ende ohne Zuweisung und ohne `sudo -k` (Abschnitt 5, Punkt 1)
   heißt für diese Shells: Die gespeicherten Anmeldedaten bleiben bis zum
   Ablauf der `sudo`-eigenen Frist bestehen.
-- Das Kommando läuft nur auf der Login-Shell, auf die sich die Bestätigung
-  bezog (die Ankündigung im Dialog, Abschnitt 7; siehe die Bindung an die
-  Shell-Art weiter oben). Hat die Sitzung die Shell zwischen Bestätigung und
-  Ausführung anders erkannt (etwa nach einem Neuverbinden), läuft das Kommando
+- Das Kommando läuft nur auf der Art von Login-Shell, auf die sich die
+  Bestätigung bezog (die Ankündigung im Dialog, Abschnitt 7; siehe die Bindung
+  an die Shell-Art weiter oben). Hat die Sitzung zwischen Bestätigung und
+  Ausführung eine andere Art von Shell erkannt (etwa nach einem Neuverbinden), läuft das Kommando
   nicht und es wird kein Passwort übergeben; das Ergebnis nennt den Grund. Das
   gilt für ein bestätigtes, ein bearbeitetes und ein automatisch ausgeführtes
   Kommando; fehlt die Shell der Entscheidung, läuft es ebenfalls nicht.
