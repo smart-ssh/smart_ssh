@@ -177,14 +177,13 @@ impl ExclusiveFileWriter for LocalExclusiveWriter {
         // Network and FUSE file systems often report quota or I/O errors only
         // on sync or close, so both steps must fail the backup (issue #2336).
         self.file.flush().await.map_err(|e| io_err(&self.path, e))?;
+        let synced = self.file.sync_all().await;
         #[cfg(test)]
-        if let Some(kind) = self.sync_error {
-            return Err(io_err(&self.path, std::io::Error::from(kind)));
-        }
-        self.file
-            .sync_all()
-            .await
-            .map_err(|e| io_err(&self.path, e))?;
+        let synced = match self.sync_error {
+            Some(kind) => Err(std::io::Error::from(kind)),
+            None => synced,
+        };
+        synced.map_err(|e| io_err(&self.path, e))?;
         // Closed here, not by an implicit drop at the end of the scope.
         drop(self.file);
         Ok(())
@@ -806,7 +805,7 @@ mod tests {
     }
 
     /// Issue #2336: an error reported by the sync step fails `finish()` and
-    /// names the path; a normal finish stores every byte.
+    /// names the path.
     #[tokio::test]
     async fn test_exclusive_writer_finish_reports_sync_error_naming_the_path() {
         let home = tempfile::tempdir().unwrap();
