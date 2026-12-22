@@ -737,7 +737,9 @@ async fn test_file_transfer_only_keeps_the_shell_off_against_late_verdicts() {
 /// Issue #2337: early end of the terminal, then the save, then a reconnect
 /// (setting on or off) with no other verdict in between: the early-end marker
 /// must not let the reconnect forget the verdict. Counter-proof: without the
-/// marker reset in `apply_file_transfer_only` the reconnect sets `Unknown`.
+/// marker reset in `apply_file_transfer_only` and the guard in
+/// `forget_early_end_shell_verdict` the reconnect sets `Unknown` (either
+/// alone is enough to keep the test green).
 #[tokio::test]
 async fn test_file_transfer_only_after_early_end_survives_a_reconnect_without_verdict() {
     for setting_on in [true, false] {
