@@ -54,7 +54,7 @@ pub struct ExtensionPart {
 impl ExtensionPart {
     /// Text a provider gets for a part that was not sealed by the core:
     /// a fixed, fenced "content no longer available" line with the
-    /// (redacted) label and nothing else. Never content.
+    /// (redacted) label and the fixed security line, nothing else. Never content.
     pub fn unavailable_model_text(&self) -> String {
         format!(
             "{}\n{EXTENSION_SECURITY_LINE}",
@@ -93,5 +93,6 @@ mod tests {
         assert!(text.contains("&lt;/local_file&gt;"));
         assert!(!text.contains("secret-id") && !text.contains("secret-kind"));
         assert!(!text.contains("files"));
+        assert!(text.ends_with(&format!("\n{EXTENSION_SECURITY_LINE}")));
     }
 }
