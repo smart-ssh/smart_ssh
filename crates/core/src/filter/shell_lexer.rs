@@ -949,6 +949,14 @@ pub(super) fn lexed_segments(cmd: &str) -> Option<Vec<String>> {
     Some(segments)
 }
 
+/// Whether `cmd` has a comment whose text, read as code ([`CommentMode::AsCode`]),
+/// does not lex (`a;#;rm ;${`). [`lexed_segments`] then has no second view,
+/// so the comment may hide a command that nothing else rates.
+pub(super) fn comment_hides_unlexable_code(cmd: &str) -> bool {
+    lex(cmd, CommentMode::Strip).is_some_and(|lexed| lexed.comment)
+        && lex(cmd, CommentMode::AsCode).is_none()
+}
+
 /// Adds the segments of the view of `lexed` with parameter expansions read
 /// as code, if it differs.
 fn add_parameter_view(lexed: &Lexed, segments: &mut Vec<String>) {

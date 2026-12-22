@@ -233,12 +233,12 @@ pub(crate) async fn handle_action_proposed(
     }
 }
 
-/// Told once when the user has really approved an action, before it runs
-/// (`action_approved`).
-/// Not an event for the UI: the MCP backend uses it to stop its confirmation
-/// timeout (issue #1630).
-/// `action_approved` is called only after a user decision that is not a
-/// deny; never for a rejection, a filter block or an auto-execution.
+/// Told once when the user has really approved an action, right before it
+/// runs (`action_approved`). Not an event for the UI: the MCP backend uses it
+/// to stop its confirmation timeout (issue #1630). Called only after a user
+/// decision that is not a deny and, for "edit, then run", only after the
+/// edited command passed the filter again; never for a rejection, a filter
+/// block (of the proposal or of the edit) or an auto-execution.
 pub trait ApprovalObserver: Send + Sync {
     fn action_approved(&self);
 
@@ -307,7 +307,7 @@ pub(super) struct Escalated {
     /// Issue #1855: whether the transform marked the original or its preview
     /// (inserts a stored secret). The very value the escalation chain used.
     transform_marks_text: bool,
-    /// The shell kind `uses_password` was derived from; bound to the decision.
+    /// The shell kind read once for the whole decision (facts, `uses_password`); bound to the send.
     shell: CommandShell,
 }
 
@@ -395,8 +395,7 @@ pub(super) async fn apply_escalations(
     let risk_assessment = risk_assessment_for_action(action);
 
     // The post-engine escalation chain lives once in `escalation::escalate`
-    // (issue #826). Here: read the facts, escalate, then consume exactly the
-    // one-shot flags the result names.
+    // (issue #826): read the facts, escalate, consume the one-shot flags named.
     let shell = session.safety.command_shell();
     let uses_password = feeds_stored_sudo_password(session, action, shell);
     let mut facts = escalation_facts(
@@ -404,9 +403,16 @@ pub(super) async fn apply_escalations(
         action,
         risk_assessment.as_ref(),
         transform_scope.as_ref(),
+        shell,
     );
     if let Some(preview) = &preview {
-        merge_preview_facts(&mut facts, session, preview, transform_scope.as_ref());
+        merge_preview_facts(
+            &mut facts,
+            session,
+            preview,
+            transform_scope.as_ref(),
+            shell,
+        );
     }
     let transform_marks_text = facts.transform_marks_text;
     facts.mcp_origin = ctx.is_mcp();
@@ -874,13 +880,6 @@ async fn await_confirmation(
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
     emit_settled_for_rejection(ctx.emitter, ctx.session_id, ctx.action_id, &deny_reason);
-    if !matches!(
-        user_decision,
-        ActionUserDecision::Deny | ActionUserDecision::DenyReconnect
-    ) {
-        ctx.approvals.confirmation_waited(waited);
-        ctx.approvals.action_approved();
-    }
     if matches!(user_decision, ActionUserDecision::Deny) {
         ctx.earlier_rejection
             .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -902,6 +901,10 @@ async fn await_confirmation(
         uses_password,
         evaluated,
         ctx.earlier_rejection,
+        ApprovalNotice {
+            observer: ctx.approvals,
+            waited,
+        },
     ))
     .await
 }
@@ -912,8 +915,9 @@ async fn await_confirmation(
 /// auto-continuation (an MCP call has no chat history to continue, Spec 0028,
 /// section 3). A narrow wrapper so that `origin` cannot be chosen freely from
 /// outside this crate. `approvals` is told when the user approved (or edited
-/// and approved) the action, together with how long the confirmation wait
-/// lasted (see [`ApprovalObserver`]); a denial or timeout does not notify it.
+/// and approved, with the edit passing the filter) the action, together with
+/// how long the confirmation wait lasted (see [`ApprovalObserver`]); a denial
+/// or timeout does not notify it.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub async fn handle_mcp_action_proposed(
     session: &Session,

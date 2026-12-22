@@ -191,7 +191,7 @@ fn trim_context(context: &mut Vec<u8>) -> bool {
 /// (`None` for a blank line) and whether it ends in a block scalar header.
 type LineView = fn(&[u8]) -> (Option<usize>, bool);
 
-/// The line as it is, escape sequences included.
+/// The line decoded as UTF-8, escape sequences kept.
 fn raw_view(line: &[u8]) -> (Option<usize>, bool) {
     let text = super::terminal_escapes::decode(line);
     (indent_of(&text), ends_in_block_header(&text))

@@ -923,7 +923,10 @@ impl ApprovalObserver for ApprovalCounter {
 }
 
 async fn approvals_after_decision(decision: ActionUserDecision) -> usize {
-    let fixture = Fixture::new();
+    approvals_after_decision_in(Fixture::new(), decision).await
+}
+
+async fn approvals_after_decision_in(fixture: Fixture, decision: ActionUserDecision) -> usize {
     let counter = Arc::new(ApprovalCounter::default());
     let task = fixture.spawn_proposal_with(fixture.emitter.clone(), counter.clone());
     let id = fixture.await_pending_indicator().await;
@@ -952,6 +955,49 @@ async fn test_issue_1630_approval_is_announced_to_the_observer_once() {
 #[tokio::test]
 async fn test_issue_1630_rejection_is_not_announced_as_approval() {
     assert_eq!(approvals_after_decision(ActionUserDecision::Deny).await, 0);
+}
+
+/// Denies `shutdown *` only; everything else (also `TEST_COMMAND`) confirms.
+struct DenyShutdown;
+
+#[async_trait::async_trait]
+impl ssh_manager_core::filter::PolicyStore for DenyShutdown {
+    async fn rules_for(
+        &self,
+        _scope: &ssh_manager_core::filter::EffectiveScope,
+    ) -> ssh_manager_core::filter::PolicyRules {
+        use ssh_manager_core::filter::{Pattern, Rule, RuleAction, RuleId, RuleOrigin, Scope};
+        ssh_manager_core::filter::PolicyRules::complete(vec![Rule {
+            id: RuleId("deny-shutdown".to_string()),
+            pattern: Pattern::Glob("shutdown *".to_string()),
+            action: RuleAction::Deny,
+            scope: Scope::Global,
+            priority: 0,
+            origin: RuleOrigin::User,
+        }])
+    }
+}
+
+async fn approvals_after_edit(edited: &str) -> usize {
+    let mut session = test_session(vec![AiEvent::Done], MockSshTransport::default());
+    session.set_filter_engine_for_tests(Box::new(ssh_manager_core::filter::FilterEngine::new(
+        DenyShutdown,
+    )));
+    approvals_after_decision_in(
+        Fixture::with_session(session),
+        ActionUserDecision::EditThenApprove {
+            command: edited.to_string(),
+        },
+    )
+    .await
+}
+
+/// Issue #2333: through the whole confirmation path, an edit that a `Deny`
+/// rule blocks is not announced as approved, an edit that passes is, once.
+#[tokio::test]
+async fn test_issue_2333_blocked_edit_is_not_announced_but_a_passing_edit_is() {
+    assert_eq!(approvals_after_edit("shutdown now").await, 0);
+    assert_eq!(approvals_after_edit("ls").await, 1);
 }
 
 /// Issue #1818: the default observer ignores the notification, and a chat
