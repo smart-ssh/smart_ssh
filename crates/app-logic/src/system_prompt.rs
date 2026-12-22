@@ -282,7 +282,8 @@ pub const NOTE_FORMAT_DE: &str = "Zweck der Notiz: Sie erspart künftigen Sitzun
      7. Conventions & Users (wie der Admin arbeitet, Dienst-Benutzer)\n\
      8. Scripts & Aliases\n\
      9. Recent changes: höchstens 5 einzeilige Einträge `YYYY-MM-DD <dauerhafte Änderung>`, neueste zuerst, der älteste fällt weg; nur Änderungen mit dauerhafter Wirkung (Upgrade, Migration, verschobene Konfiguration).\n\
-     Die folgenden Regeln gelten für jede Notiz und jede Änderung, auch für eine Notiz in anderem Format. Ein Fakt pro Zeile, knapp im Stil `key: value`. Ein geänderter Fakt wird an Ort und Stelle aktualisiert, nie als zweite Zeile ergänzt. Widerspricht eine Beobachtung der Notiz, gilt die Beobachtung. Eine vom Nutzer geschriebene Constraint entfernst oder änderst du nie selbst; frag stattdessen nach. \
+     Für eine neue oder leere Notiz (auch beim Zusammenfassen): ein Fakt pro Zeile, knapp im Stil `key: value`.\n\
+     Regeln für jede Notiz und jede Änderung, auch für eine Notiz in anderem Format: Ein geänderter Fakt wird an Ort und Stelle aktualisiert, nie als zweite Zeile ergänzt. Widerspricht eine Beobachtung der Notiz, gilt die Beobachtung. Eine vom Nutzer geschriebene Constraint entfernst oder änderst du nie selbst; frag stattdessen nach. \
      Nie speichern: Geheimnis-Werte, flüchtigen Zustand (Last, Plattenbelegung, PIDs, \"läuft gerade\"), rohe Kommandoausgaben, Routine-Aktionen (Neustarts, Log-Prüfungen, Updates ohne dauerhafte Wirkung), Fakten, die ein naheliegendes Kommando verrät und die nicht ändern, welche Kommandos du vorschlägst (außer Platform-Fakten), Spekulation. \
      Die gesamte Notiz bleibt unter 7.500 Zeichen; ist sie darüber, entfällt zuerst Recent changes, dann die am wenigsten nützlichen Quirks, nie Constraints. \
      Innerhalb der Notiz-Markierungen stehen &amp;, &lt; und &gt; für die Zeichen &, < und >; schreibe stets die Zeichen selbst, nie die Schreibweise mit &. \
@@ -300,7 +301,8 @@ pub const NOTE_FORMAT_EN: &str = "Purpose of the note: it saves exploratory comm
      7. Conventions & Users (how the admin works, service users)\n\
      8. Scripts & Aliases\n\
      9. Recent changes: at most 5 one-line entries `YYYY-MM-DD <lasting change>`, newest first, the oldest is dropped; only changes with a lasting effect (upgrade, migration, moved config).\n\
-     The following rules apply to every note and every update, including a note in another format. One fact per line, compact `key: value` style. A changed fact is updated in place, never added as a second line. When an observation contradicts the note, the observation wins. A constraint the user wrote is never removed or changed by you; ask instead. \
+     For a new or empty note (also when summarizing): one fact per line, compact `key: value` style.\n\
+     Rules for every note and every update, including a note in another format: A changed fact is updated in place, never added as a second line. When an observation contradicts the note, the observation wins. A constraint the user wrote is never removed or changed by you; ask instead. \
      Never store: secret values, transient state (load, disk usage, PIDs, \"is running\"), raw command output, routine actions (restarts, log checks, updates without lasting change), facts one obvious command reveals that do not change which commands you propose (except platform facts), speculation. \
      The whole note stays within 7,500 characters; when over, drop Recent changes first, then the least useful quirks, never Constraints. \
      Inside the note markers, &amp;, &lt; and &gt; stand for the characters &, < and >; always write the plain characters, never the &-form. \
@@ -311,10 +313,10 @@ pub const NOTE_FORMAT_EN: &str = "Purpose of the note: it saves exploratory comm
 /// Sitzungs-System-Prompt und in der Abschluss-Instruktion beim Trennen,
 /// nicht in der Kürzen-Instruktion (die soll umschreiben). Rein Prompt-Führung:
 /// die App validiert oder ordnet Vorschläge nicht um. Statisch (Spec 0064).
-pub const NOTE_UPDATE_RULES_DE: &str = "Regeln für die Änderung einer bestehenden Notiz (Server- und Gruppen-Notiz): Gehe von der aktuellen Notiz aus und übernimm jede Zeile, die noch stimmt, Zeichen für Zeichen, auch Leerzeilen, Überschriften, Listenzeichen und Einrückung. Behalte die Reihenfolge der Zeilen und Abschnitte; verschiebe eine Zeile nur, wenn ihre Position sonst falsch oder irreführend wäre. Ändere einen Fakt innerhalb seiner bestehenden Zeile und lass den Rest der Zeile unverändert. Ergänze einen neuen Fakt in dem Abschnitt, in den er gehört, und entferne eine Zeile nur, wenn sie falsch oder veraltet ist oder wenn eine dieser Regeln es verlangt (Geheimnis-Werte, Längengrenze, höchstens 5 Recent changes). Formuliere, formatiere, übersetze, sortiere oder verschmelze sonst korrekte Zeilen nicht. Eine bestehende Notiz in einem anderen Format behält ihre Struktur; neue Fakten kommen dorthin, wo sie in diese Struktur passen. Nur die Abschnittsliste gilt ausschließlich für eine noch leere Notiz; die Regeln zu Geheimnissen, Längengrenze, Recent changes, Nutzer-Constraints (sie bleiben in jedem Format unverändert) und zur lesenden Prüfung vor destruktiven Aktionen gelten für jede Notiz.";
+pub const NOTE_UPDATE_RULES_DE: &str = "Regeln für die Änderung einer bestehenden Notiz (Server- und Gruppen-Notiz): Gehe von der aktuellen Notiz aus und übernimm jede Zeile, die noch stimmt, Zeichen für Zeichen, auch Leerzeilen, Überschriften, Listenzeichen und Einrückung. Behalte die Reihenfolge der Zeilen und Abschnitte; verschiebe eine Zeile nur, wenn ihre Position sonst falsch oder irreführend wäre. Ändere einen Fakt innerhalb seiner bestehenden Zeile und lass den Rest der Zeile unverändert. Ergänze einen neuen Fakt in dem Abschnitt, in den er gehört, und entferne eine Zeile nur, wenn sie falsch oder veraltet ist oder wenn eine dieser Regeln es verlangt (Geheimnis-Werte, Längengrenze, höchstens 5 Recent changes). Formuliere, formatiere, übersetze, sortiere oder verschmelze sonst korrekte Zeilen nicht. Eine bestehende Notiz in einem anderen Format behält ihre Struktur; neue Fakten kommen dorthin, wo sie in diese Struktur passen. Abschnittsliste und Zeilenstil gelten nur für eine neue oder leere Notiz (auch beim Zusammenfassen); der Block „Regeln für jede Notiz und jede Änderung“ (Nie speichern, Längengrenze und Reihenfolge des Entfallens, höchstens 5 Recent changes, Nutzer-Constraints unverändert, lesende Prüfung vor destruktiven Aktionen) gilt für jede Notiz und wird hier nicht wiederholt.";
 
 /// English counterpart of [`NOTE_UPDATE_RULES_DE`] (issue #2121).
-pub const NOTE_UPDATE_RULES_EN: &str = "Rules for changing an existing note (server and group notes): Start from the current note and copy every line that is still correct character for character, including blank lines, headings, list markers and indentation. Keep the order of lines and sections; move a line only if its position would otherwise be wrong or misleading. Change a fact inside its existing line and leave the rest of that line as it is. Add a new fact in the section where it belongs, and remove a line only if it is wrong or outdated or if one of these rules requires it (secret values, length limit, at most 5 Recent changes). Do not rephrase, reformat, translate, sort or merge lines that are otherwise correct. An existing note in another format keeps its structure; new facts go where they fit in that structure. Only the section list applies solely to a note that is still empty; the rules on secrets, length limit, Recent changes, user constraints (they stay unchanged in any format) and the read-only check before destructive actions apply to every note.";
+pub const NOTE_UPDATE_RULES_EN: &str = "Rules for changing an existing note (server and group notes): Start from the current note and copy every line that is still correct character for character, including blank lines, headings, list markers and indentation. Keep the order of lines and sections; move a line only if its position would otherwise be wrong or misleading. Change a fact inside its existing line and leave the rest of that line as it is. Add a new fact in the section where it belongs, and remove a line only if it is wrong or outdated or if one of these rules requires it (secret values, length limit, at most 5 Recent changes). Do not rephrase, reformat, translate, sort or merge lines that are otherwise correct. An existing note in another format keeps its structure; new facts go where they fit in that structure. The section list and the line style apply only to a new or empty note (also when summarizing); the block \"Rules for every note and every update\" (never store, length limit and drop order, at most 5 Recent changes, user constraints unchanged, read-only check before destructive actions) applies to every note and is not repeated here.";
 
 /// Issue #2121: Änderungsregeln in der Prompt-Sprache (`Other` nutzt Englisch).
 pub fn note_update_rules(language: PromptLanguage) -> &'static str {
@@ -693,20 +695,31 @@ mod tests {
             // scoped to an empty note; entities are mapped back.
             let (every, secrets, ent) = if lang == PromptLanguage::De {
                 (
-                    "gelten für jede Notiz",
+                    "Regeln für jede Notiz und jede Änderung",
                     "Geheimnis-Werte",
                     "&amp;, &lt; und &gt;",
                 )
             } else {
                 (
-                    "apply to every note",
+                    "Rules for every note and every update",
                     "secret values",
                     "&amp;, &lt; and &gt;",
                 )
             };
             assert!(note_format(lang).contains(every));
             assert!(note_format(lang).contains(ent));
-            assert!(rules.contains(every) && rules.contains(secrets));
+            assert!(rules.contains(every));
+            // The rules refer to the block instead of repeating its list.
+            assert!(!rules.contains(if lang == PromptLanguage::De {
+                "rohe Kommandoausgaben"
+            } else {
+                "raw command output"
+            }));
+            // The line style is scoped to new/empty notes, before the block.
+            let fmt = note_format(lang);
+            let style = fmt.find("key: value").unwrap();
+            assert!(style < fmt.find(every).unwrap());
+            assert!(fmt.find(secrets).unwrap() > fmt.find(every).unwrap());
         }
         let schemas = [
             ActionSchema::propose_note_update(),

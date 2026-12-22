@@ -74,7 +74,7 @@ Betroffene ändert, damit die Vorschau nur echte Änderungen zeigt:
   sortiert oder verschmolzen.
 - Eine bestehende Notiz in einem anderen Format wird nicht migriert und
   behält ihre Struktur; neue Fakten kommen dorthin, wo sie in diese Struktur
-  passen. Nur die Abschnittsliste aus 2.1 gilt für eine noch leere Notiz und für die
+  passen. Nur die Abschnittsliste und der Zeilenstil aus 2.1 gelten für eine neue oder leere Notiz und für die
   ausdrückliche Zusammenfassung einer großen Notiz (Spec 0057); diese
   Anweisung enthält die Änderungsregeln nicht, denn sie soll umschreiben.
   Die übrigen Regeln aus 2.1 (keine Geheimnisse, Längengrenze, Nutzer-Constraints
