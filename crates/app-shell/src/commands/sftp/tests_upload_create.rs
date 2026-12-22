@@ -71,7 +71,7 @@ async fn test_2270_a_taken_name_ends_with_already_exists_and_changes_nothing() {
         .await
         .expect_err("name is taken");
 
-    assert_eq!(err.code.as_deref(), Some("SSH_SFTP_ALREADY_EXISTS"));
+    assert_eq!(err.code, Some("SSH_SFTP_ALREADY_EXISTS"));
     assert_eq!(s.remote.file_content("/t/a.txt").unwrap(), b"alt");
     let calls = s.remote.calls();
     assert!(
@@ -141,7 +141,7 @@ async fn test_2270_a_refused_exclusive_create_is_an_error_without_fallback() {
         .await
         .expect_err("refused");
 
-    assert_eq!(err.code.as_deref(), Some("SSH_SFTP_PERMISSION_DENIED"));
+    assert_eq!(err.code, Some("SSH_SFTP_PERMISSION_DENIED"));
     assert!(remote.file_content("/t/new.txt").is_none());
     assert!(remote.calls().iter().all(|c| !c.starts_with("write")));
 }
@@ -195,9 +195,9 @@ async fn test_2270_exists_reports_errors_and_treats_only_not_found_as_free() {
     assert!(ask("/t/link").await.unwrap());
     assert!(!ask("/t/missing").await.unwrap());
     let err = ask("/t/denied").await.expect_err("permission error");
-    assert_eq!(err.code.as_deref(), Some("SSH_SFTP_PERMISSION_DENIED"));
+    assert_eq!(err.code, Some("SSH_SFTP_PERMISSION_DENIED"));
     let err = ask("/t/closed").await.expect_err("closed connection");
-    assert_eq!(err.code.as_deref(), Some("SSH_SESSION_CLOSED"));
+    assert_eq!(err.code, Some("SSH_SESSION_CLOSED"));
 }
 
 /// AC 4: a link without a target exists (the check does not follow links).
@@ -233,7 +233,7 @@ async fn test_2270_a_link_without_a_target_counts_as_existing() {
     )
     .await
     .expect_err("the name is taken");
-    assert_eq!(err.code.as_deref(), Some("SSH_SFTP_ALREADY_EXISTS"));
+    assert_eq!(err.code, Some("SSH_SFTP_ALREADY_EXISTS"));
     assert!(!dir.path().join("nowhere").exists());
 }
 

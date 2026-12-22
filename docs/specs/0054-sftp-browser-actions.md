@@ -371,6 +371,20 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   oder Drag-and-Drop. Überschreibt der Upload eine bestehende Datei, zeigt
   die App eine **Diff-Vorschau** (Spec 0020, Abschnitt 4.2); ist eine Seite
   zu groß oder keine Textdatei, zeigt sie stattdessen einen Größenvergleich.
+  - **Neue Dateien entstehen exklusiv:** Der Upload legt das Ziel nur an, wenn
+    der Name frei ist. Hat jemand den Namen seit der Prüfung belegt, wird
+    nichts überschrieben; die App zeigt dann die Überschreib-Vorschau. Nur
+    nach „Überschreiben“ ersetzt der Upload die Datei. Als belegt gilt jeder
+    Eintrag unter dem Namen, auch ein Link (er wird nicht verfolgt); frei ist
+    der Name nur, wenn der Server „nicht vorhanden“ meldet. Jeder andere
+    Fehler der Prüfung wird gemeldet, nicht als „frei“ gewertet.
+  - Eine Datei wird über **einen** Dateizugriff geschrieben, auch wenn sie in
+    mehreren Teilen übertragen wird. Im erhöhten Modus wird vor jedem Teil
+    erneut geprüft, ob die erhöhten Rechte noch gelten.
+  - Bricht der Nutzer ab oder scheitert der Upload, wird die unvollständige
+    Datei entfernt, aber nur, wenn dieser Upload sie angelegt hat. Eine
+    bestätigt überschriebene Datei bleibt, und die Übertragung nennt den Pfad
+    der unvollständigen Datei.
 - **Ordner hochladen:** ein lokaler Ordner samt Unterordnern in den aktuellen
   Remote-Ordner, über den Eintrag „Ordner hochladen“ neben „Hochladen“ oder
   per Drag-and-Drop. Der Inhalt landet in
@@ -390,6 +404,8 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     werden wiederverwendet. Liegt an einem Zielpfad eine Datei statt eines
     Ordners (oder umgekehrt), schlägt dieser Eintrag fehl. Dateien, die es auf
     dem Server noch nicht gibt, brauchen keine Bestätigung.
+    Jede Datei wird wie beim Einzel-Upload exklusiv angelegt; überschrieben
+    werden nur Dateien aus der bestätigten Liste.
   - **Symbolische Links** unterhalb des Ordners werden nie verfolgt: Sie
     werden übersprungen und in der Zusammenfassung genannt. Dasselbe gilt für
     Einträge, die keine normale Datei und kein Ordner sind, für Einträge

@@ -642,6 +642,12 @@ Commands you type yourself in the terminal, and actions you trigger by hand
 in the file browser, are yours and do not pass the filter
 ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).
 
+File-browser uploads create a new remote file exclusively (SFTP create with
+exclusive flag) and only replace an existing one after the user confirmed the
+overwrite; the existence check uses `lstat`, so a link counts as taken and only
+"no such file" counts as free. One writer handle serves the whole upload, and
+the elevated channel re-checks its revocation before every write.
+
 An extension of an embedding application has one more server-mutating path
 outside the filter, of the same class as a manual file-browser action: it can
 remove one backup file the chat made before an AI overwrite

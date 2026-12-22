@@ -302,6 +302,7 @@ pub(super) async fn download_file(
 /// SFTP-Sperre wird nur um das Öffnen und je ein Stück gehalten. Nach einem
 /// Stopp oder Fehler entfernt die Funktion die Teildatei nur, wenn dieser
 /// Upload sie angelegt hat; sonst nennt die Zeile den unvollständigen Pfad.
+#[expect(clippy::too_many_lines, reason = "one transfer loop; split planned")]
 pub(super) async fn upload_file(
     run: &FileRun<'_>,
     transfer_id: Uuid,
