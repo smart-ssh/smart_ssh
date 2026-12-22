@@ -55,8 +55,9 @@ class PendingRequestNotifications(private val context: Context) {
         .setCategory(NotificationCompat.CATEGORY_MESSAGE)
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-        // What the lock screen shows unless the user allows content there: the
-        // channel name only, no kind, server or source.
+        // Shown on the lock screen only when the user hides sensitive content
+        // (stock setting: the full notification is shown): the channel name
+        // only, no kind, server or source.
         .setPublicVersion(
           NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(context.applicationInfo.icon)
