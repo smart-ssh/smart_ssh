@@ -471,5 +471,6 @@ mod tests {
             SealedContent::seal(&part("a.txt"), ExtensionSource::LocalFile, None, &r).unwrap();
         let out = sealed.text_for_model();
         assert!(out.contains(CONTENT_UNAVAILABLE) && out.contains("a.txt"));
+        assert!(out.ends_with(EXTENSION_SECURITY_LINE), "{out}");
     }
 }
