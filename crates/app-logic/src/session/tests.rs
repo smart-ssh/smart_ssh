@@ -1922,7 +1922,13 @@ async fn test_rebuild_overtaken_while_reading_is_not_applied() {
     let manager = Arc::new(SessionManager::new());
     let server_id = ServerId::new();
     let id = Uuid::new_v4();
-    manager.insert(id, Arc::new(dummy_session(server_id)));
+    let session = Arc::new(dummy_session(server_id));
+    // A complete rebuild would replace the literal set and unmask this one;
+    // a dropped rebuild keeps it.
+    session
+        .redactor
+        .add_secret_values(&[SecretString::from("kept-literal-77".to_string())]);
+    manager.insert(id, session);
     let ext = OvertakenWhileReading(server_id, Arc::clone(&manager));
     rebuild_redactors_for_sessions(
         &manager,
@@ -1932,13 +1938,13 @@ async fn test_rebuild_overtaken_while_reading_is_not_applied() {
         server_id,
     )
     .await;
-    // Dropped: nothing is swapped, but the stale rebuild's secrets still
-    // extend the literal set, so it masks at least what it used to.
-    let text = "key=stale-secret-88";
-    assert!(!manager
+    // Dropped: nothing is swapped (the literal set was not replaced), and the
+    // stale rebuild's secrets still extend it.
+    let out = manager
         .get(id)
         .unwrap()
         .redactor
-        .redact_text(text)
-        .contains("stale-secret-88"));
+        .redact_text("a stale-secret-88 b kept-literal-77");
+    assert!(!out.contains("stale-secret-88"), "{out}");
+    assert!(!out.contains("kept-literal-77"), "{out}");
 }

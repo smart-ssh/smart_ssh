@@ -490,11 +490,16 @@ Nach Themen:
   Redactor nur). **Reihenfolge:** Überlappen sich zwei Neuaufbauten
   desselben Servers, setzt sich der später gestartete durch: ein Neuaufbau,
   der seine Geheimnisse vor dem eines schon angewendeten gelesen hat, wird
-  verworfen, auch wenn er zuletzt fertig wird. Eine Sitzung, die gerade erst
-  registriert wurde, liest die bekannten Geheimnisse der Erweiterung direkt
-  danach noch einmal und erweitert ihren Redactor damit (nie weniger als vorher); ein Geheimnis, das
-  zwischen dem Lesen beim Verbinden und der Registrierung dazukam, wird
-  also maskiert.
+  verworfen, auch wenn er zuletzt fertig wird. Ein verworfener Neuaufbau
+  tauscht nichts aus und lässt „Redaction unvollständig“ unverändert, seine
+  Geheimnisse erweitern die bekannte Menge aber trotzdem, es wird also nie
+  weniger maskiert. Eine Sitzung, die gerade erst registriert wurde, liest die
+  bekannten Geheimnisse der Erweiterung direkt danach noch einmal (Bereich
+  wie bei einem Neuaufbau): ihr Redactor wird aus dem Sudo-Passwort und der
+  Vereinigung ihrer bisherigen und der neu gelesenen Geheimnisse neu gebaut,
+  nie mit weniger als vorher, und bei unvollständigem Lesen wird „Redaction
+  unvollständig“ gesetzt. Ein Geheimnis, das zwischen dem Lesen beim
+  Verbinden und der Registrierung dazukam, wird also maskiert.
 - **Testhilfen:** `ext::test_support` (nur mit `test-support`); sie nennt auch
   `SessionManager` und `Session`, damit Tests einer Erweiterung die Menge
   offener Sitzungen aufbauen können. Außerdem enthält sie einen Einstieg, der
