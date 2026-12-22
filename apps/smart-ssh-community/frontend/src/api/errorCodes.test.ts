@@ -38,9 +38,7 @@ describe("translateErrorCode", () => {
       translateErrorCode(fakeT, "SSH_SFTP_BACKUP_SIZE_MISMATCH", "fallback", {
         paths: "'/etc/x.tmp'",
       }),
-    ).toBe(
-      "translated:errors.SSH_SFTP_BACKUP_SIZE_MISMATCH. translated:errors.LEFTOVER_ON_SERVER",
-    );
+    ).toBe("translated:errors.LEFTOVER_ON_SERVER");
     expect(translateErrorCode(fakeT, "SSH_SFTP_BACKUP_SIZE_MISMATCH", "fallback", {})).toBe(
       "translated:errors.SSH_SFTP_BACKUP_SIZE_MISMATCH",
     );
@@ -55,6 +53,25 @@ describe("translateErrorCode", () => {
       expect(text, lng).toContain("'/etc/x.tmp'");
       expect(text, lng).not.toContain("{{");
     }
+  });
+
+  it("does not double the sentence mark of the error text and says 'may still be'", () => {
+    for (const lng of SUPPORTED_LANGUAGES) {
+      const t = testI18n.getFixedT(lng);
+      for (const code of ["SSH_SESSION_CLOSED", "SSH_TIMEOUT", "SSH_AUTH_FAILED"]) {
+        for (const count of [1, 2]) {
+          const text = translateErrorCode(t, code, "x", { paths: "'/a', '/b'", count });
+          expect(text, `${lng} ${code}`).not.toMatch(/[.。।][.。।]/u);
+          expect(text, `${lng} ${code}`).not.toContain("{{");
+        }
+      }
+    }
+    const en = testI18n.getFixedT("en");
+    const one = translateErrorCode(en, "SSH_SESSION_CLOSED", "x", { paths: "'/a'", count: 1 });
+    const two = translateErrorCode(en, "SSH_SESSION_CLOSED", "x", { paths: "'/a', '/b'", count: 2 });
+    expect(one).toContain("a temporary copy failed, so it may still be");
+    expect(two).toContain("temporary copies failed, so they may still be");
+    expect(one).not.toMatch(/\.\. /);
   });
 
   it("übersetzt einen bekannten Code über den errors-Namespace", () => {

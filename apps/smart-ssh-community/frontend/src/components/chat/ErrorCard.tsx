@@ -27,6 +27,7 @@ export function errorCardText(
   return translateErrorCode(t, item.code, item.message, {
     date: d?.accessReturns,
     paths: d?.leftoverPaths?.map((p) => `'${p}'`).join(", "),
+    count: d?.leftoverPaths?.length,
   });
 }
 

@@ -339,9 +339,14 @@ export function translateErrorCode(
   // `code` is in KNOWN_ERROR_CODES, so `errors.<code>` exists in every locale.
   const text = t(dynamicKey(`errors.${code}`), params);
   // Issue #2365: a cleanup that failed left entries on the server; whatever
-  // the error was, the text names them and what to do.
+  // the error was, the text names them and what to do. The locale text owns
+  // the join (`{{error}}` plus its own sentence mark), so the error text's
+  // final stop is dropped here instead of doubled.
   if (typeof params?.paths === "string" && params.paths) {
-    return `${text}. ${t(dynamicKey("errors.LEFTOVER_ON_SERVER"), params)}`;
+    const error = text.replace(/[.。।]+\s*$/u, "");
+    // `count` picks the singular or plural text (the caller counts the entries).
+    const count = typeof params.count === "number" ? params.count : 1;
+    return t(dynamicKey("errors.LEFTOVER_ON_SERVER"), { ...params, error, count });
   }
   return text;
 }

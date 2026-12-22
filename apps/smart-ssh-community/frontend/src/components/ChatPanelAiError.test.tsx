@@ -120,7 +120,7 @@ describe("ChatPanel AI error card (issue #600)", () => {
     );
     expect(
       screen.getByText(
-        /Die Datei ist größer als ihre gemeldete Größe.*Eine temporäre Kopie ließ sich nicht entfernen und liegt noch auf dem Server: '\/etc\/x\.smartssh-backup-1\.abc', '\/etc\/y'\. Prüfe sie/,
+        /Die Datei ist größer als ihre gemeldete Größe.*Temporäre Kopien ließen sich nicht entfernen und liegen womöglich noch auf dem Server: '\/etc\/x\.smartssh-backup-1\.abc', '\/etc\/y'\. Prüfe sie/,
       ),
     ).toBeInTheDocument();
   });
