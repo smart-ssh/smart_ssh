@@ -160,16 +160,14 @@ pub async fn update_server(
     // of every session to this server (after the profile is saved).
     // Issue #2337: turning "File transfer only" on does the same and also
     // stops command execution and the terminal of the open sessions.
-    let emitter = crate::event_emitter::TauriEventEmitter(app);
-    for session_id in crate::elevated_sftp::apply_saved_profile(
+    crate::elevated_sftp::apply_saved_profile_and_announce(
         &state.sessions,
         elevated.inner(),
         id,
         elevation_allowed,
         file_transfer_only,
-    ) {
-        app_logic::elevation_events::emit_elevation_revoked_by_profile(&emitter, session_id);
-    }
+        &crate::event_emitter::TauriEventEmitter(app),
+    );
     Ok(())
 }
 

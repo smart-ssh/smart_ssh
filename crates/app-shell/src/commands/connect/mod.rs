@@ -202,6 +202,25 @@ pub(crate) async fn connect_session_with_progress<R: tauri::Runtime>(
     result
 }
 
+/// Issue #2337: a profile save that came between the profile read and the
+/// session insert did not see this session. Reads the profile again now that
+/// the session is registered; the capability watch announces the change.
+async fn apply_profile_saved_while_connecting(
+    state: &AppState,
+    session: &app_logic::session::Session,
+    server_id: ServerId,
+    is_local: bool,
+) {
+    if is_local || session.capabilities().file_transfer_only {
+        return;
+    }
+    match state.profile_store.get_server(&server_id).await {
+        Ok(fresh) if fresh.file_transfer_only => session.apply_file_transfer_only(),
+        Ok(_) => {}
+        Err(err) => tracing::warn!(error = %err, "profile re-read after the session insert failed"),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn connect_session_steps<R: tauri::Runtime>(
     app: &AppHandle<R>,
@@ -342,6 +361,7 @@ async fn connect_session_steps<R: tauri::Runtime>(
         Arc::new(crate::event_emitter::TauriEventEmitter(app.clone())),
         &crate::background_tasks::session_scope(app, session_id),
     );
+    apply_profile_saved_while_connecting(state, &session, server_id, is_local).await;
     if let Some(watch) = loss_watch {
         app_logic::session::spawn_connection_watch(
             session_id,

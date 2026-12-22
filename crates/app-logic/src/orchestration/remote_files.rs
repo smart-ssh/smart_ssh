@@ -510,6 +510,13 @@ async fn run_privileged(
     let mut stdin = password.expose_secret().as_bytes().to_vec();
     stdin.push(b'\n');
     let mut transport = session.transport.lock().await;
+    // Issue #2337: "File transfer only" may have been saved after the write
+    // was confirmed; no exec request goes out then.
+    if session.capabilities().file_transfer_only {
+        return Err(SshError::ChannelError(
+            "Command execution is switched off for this server (File transfer only)".into(),
+        ));
+    }
     transport.execute_with_stdin(command, &stdin).await
 }
 

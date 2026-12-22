@@ -665,3 +665,71 @@ async fn test_reconnect_with_file_transfer_only_sends_no_exec_request() {
     assert!(!after.exec && after.file_transfer_only, "{after:?}");
     assert_eq!(after.shell, ShellCapability::Unavailable);
 }
+
+/// Issue #2337: "File transfer only" saved after a command was confirmed
+/// stops it at the exec request. Counter-proof: without the check in
+/// `run_prepared_command` the command reaches the transport.
+#[tokio::test]
+async fn test_file_transfer_only_saved_after_confirmation_sends_no_exec_request() {
+    let transport = MockSshTransport::default();
+    let executed = transport.executed_handle();
+    let session = test_session_allowing_everything(vec![AiEvent::Done], transport);
+    session.apply_file_transfer_only();
+    let emitter = TestEmitter::default();
+    let ran = execute_suggested_command(
+        &session,
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        ApprovedCommand::new("uptime".to_string()),
+        &emitter,
+        empty_store(),
+        true,
+        LedgerSource::Ai,
+        false,
+    )
+    .await;
+    assert!(ran);
+    assert!(executed.lock().unwrap().is_empty(), "no exec request");
+    assert!(emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(name, p)| name == "chat-error" && p.to_string().contains(EXEC_OFF_NOTE)));
+}
+
+/// Issue #2337: a shell verdict that arrives after the save (a terminal that
+/// was opening, an early end seen late) and a reconnect never bring the
+/// terminal back. Counter-proof: without the guards `shell` becomes
+/// `Available` / `Unknown` again.
+#[tokio::test]
+async fn test_file_transfer_only_keeps_the_shell_off_against_late_verdicts() {
+    let session =
+        test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+    session.record_shell_unavailable_from_early_end();
+    session.apply_file_transfer_only();
+    assert!(!session.capabilities().exec);
+
+    session.record_shell_verdict(ShellCapability::Available);
+    assert_eq!(session.capabilities().shell, ShellCapability::Unavailable);
+
+    // A reconnect forgets early-end verdicts; this one was replaced by the choice.
+    *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.status) =
+        crate::status::ConnectionStatus::Disconnected;
+    session
+        .begin_reconnect()
+        .expect("disconnected session")
+        .succeed(
+            Box::new(MockSshTransport::default()),
+            Box::new(ssh_manager_core::ai::DefaultOutputRedactor::new()),
+            false,
+            None,
+            false,
+        )
+        .await;
+    assert_eq!(session.capabilities().shell, ShellCapability::Unavailable);
+
+    let (tx, _rx) = tokio::sync::mpsc::channel(1);
+    assert!(session.install_terminal(tx).is_err());
+    assert!(ssh_manager_core::sync::lock_tolerating_poison(&session.conn.terminal).is_none());
+}

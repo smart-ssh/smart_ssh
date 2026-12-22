@@ -33,7 +33,7 @@ neu verbinden.
 Zusammenfassung und Systemkontext, das Protokoll.
 
 **2.2 Geht:** der alte Transport und der normale Dateikanal (der neue öffnet
-sich sofort beim Neuverbinden, wie beim Verbinden, notfalls über Exec; Spec 0057 Abschnitt 10), der erhöhte Dateikanal (der Nutzer erhöht erneut),
+sich sofort beim Neuverbinden, wie beim Verbinden, notfalls über Exec – außer bei „Nur Dateiübertragung“: dann nur über das Subsystem; Spec 0057 Abschnitt 10), der erhöhte Dateikanal (der Nutzer erhöht erneut),
 die lokalen Pfadfreigaben dieser Sitzung (Issue #89).
 
 **2.3 Wartende Bestätigung.** Eine zum Zeitpunkt des Abbruchs wartende
@@ -151,4 +151,6 @@ Nach einem manuellen Neuverbinden gibt es keine Fortsetzung.
 
 **Fähigkeiten (Issue #1666):** Eine Wiederverbindung behält die erkannten
 Fähigkeiten; SFTP wird auf demselben Weg (Subsystem, sonst Exec) neu geöffnet
-(Spec 0057 §10).
+(Spec 0057 §10). Steht „Nur Dateiübertragung“ inzwischen im Profil an, gilt
+es: kein Exec, keine Shell, SFTP nur über das Subsystem. Eine Sitzung, die
+diesen Zustand hat, behält ihn auch, wenn der Schalter wieder aus ist.

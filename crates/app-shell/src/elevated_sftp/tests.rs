@@ -1200,6 +1200,65 @@ async fn test_apply_file_transfer_only_revokes_channel_and_turns_exec_off() {
     );
 }
 
+/// Issue #2337, AC1: the save announces the revoke to the open session
+/// (`elevation-revoked-by-profile`), for "File transfer only" as for "Allow
+/// elevated rights" off; a save that restricts nothing announces nothing.
+#[tokio::test]
+async fn test_saved_profile_announces_the_revoke_to_the_session() {
+    let (probe, check) = working_probes();
+    let (t, _log) = transport(probe, check);
+    let f = fixture(Box::new(t));
+    enable(&f.ctx(), "deploy", None, None, false, None, &access())
+        .await
+        .expect("session exists");
+    let emitter = app_logic::events::TestEmitter::default();
+    let names = |e: &app_logic::events::TestEmitter| -> Vec<String> {
+        e.events
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(n, _)| n.clone())
+            .collect()
+    };
+
+    apply_saved_profile_and_announce(
+        &f.sessions,
+        &f.registry,
+        f.session.server_id,
+        true,
+        false,
+        &emitter,
+    );
+    assert!(names(&emitter).is_empty());
+
+    apply_saved_profile_and_announce(
+        &f.sessions,
+        &f.registry,
+        f.session.server_id,
+        true,
+        true,
+        &emitter,
+    );
+    assert_eq!(names(&emitter), vec!["elevation-revoked-by-profile"]);
+}
+
+/// Issue #2337: an elevation that is in flight when "File transfer only" is
+/// applied sends no exec request (the probe checks under the transport lock).
+#[tokio::test]
+async fn test_enable_after_file_transfer_only_applied_sends_no_exec_request() {
+    let (probe, check) = working_probes();
+    let (t, log) = transport(probe, check);
+    let f = fixture(Box::new(t));
+    f.session.apply_file_transfer_only();
+
+    let result = enable(&f.ctx(), "deploy", None, None, false, None, &access())
+        .await
+        .expect("a refusal is a result");
+    assert!(!result.active, "{result:?}");
+    assert!(log.lock().unwrap().is_empty(), "no exec request");
+    assert!(!f.is_active().await);
+}
+
 fn idle_channel() -> ElevatedSftp {
     ElevatedSftp {
         target_user: "root".to_string(),

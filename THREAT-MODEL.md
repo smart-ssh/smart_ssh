@@ -200,8 +200,11 @@ the proposed command or path text as is**, without redaction
   call, an unreadable profile counts as forbidden, and turning the switch off
   revokes a running channel at once. Saving a profile with "File transfer only"
   (issue #2337) does the same, refuses enabling without a probe, and turns
-  command execution and the terminal of the open sessions off; a reconnect
-  of such a profile sends no exec request. It only restricts; it never lifts a check.
+  command execution and the terminal of the open sessions off (a running
+  command is cancelled; every exec request, including a confirmed one, an
+  `sudo` write fallback and an elevation in flight, re-checks the capability
+  under the transport lock); a reconnect of such a profile sends no exec
+  request and never brings the terminal back. It only restricts; it never lifts a check.
   Commands the app itself builds and runs over the exec channel either
   contain only values from a fixed safe character set (the sudo check, the
   start of `sftp-server`) or run under `/bin/sh -c` (the sudo write fallback,

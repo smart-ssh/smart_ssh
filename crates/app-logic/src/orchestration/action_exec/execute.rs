@@ -630,11 +630,18 @@ pub(super) async fn prepare_command(
 /// (and the user's confirmation) was made under (issue #2328, Spec 0018).
 pub(super) const SHELL_CHANGED_NOTE: &str = "smart-ssh: the login shell of this server changed after this command was checked, so it was not run. Request the command again.";
 
+/// Result note when "File transfer only" was saved after the command was
+/// confirmed (issue #2337, Spec 0057).
+pub(super) const EXEC_OFF_NOTE: &str = "smart-ssh: command execution was switched off for this server (File transfer only) after this command was checked, so it was not run.";
+
 /// Why a prepared command did not produce an outcome.
 pub(super) enum RunFailure {
     /// The login shell kind is not the decided one (or none was decided);
     /// nothing was sent to the server.
     ShellChanged,
+    /// "File transfer only" was saved after the command was confirmed;
+    /// nothing was sent to the server (issue #2337).
+    ExecOff,
     Transport(ssh_manager_core::ssh::SshError),
 }
 
@@ -699,6 +706,11 @@ async fn run_prepared_command(
         // Spec 0114 §4: keep the device awake while the command runs.
         let _activity = crate::background_keepalive::background_activity();
         let mut transport = session.transport.lock().await;
+        // Issue #2337: checked under the transport lock, after the
+        // confirmation, so a save in between still stops the command.
+        if session.capabilities().file_transfer_only {
+            return Err(RunFailure::ExecOff);
+        }
         if decided != Some(session.safety.command_shell()) {
             return Err(RunFailure::ShellChanged);
         }
@@ -960,6 +972,17 @@ pub(super) async fn execute_suggested_command(
         }
         Err(RunFailure::Transport(err)) => report.failure(command, err).await,
         // Nothing reached the server: no ledger entry for an execution.
+        Err(RunFailure::ExecOff) => {
+            emit_action_error(
+                session,
+                emitter,
+                session_id,
+                EXEC_OFF_NOTE.to_string(),
+                None,
+                persist,
+            )
+            .await
+        }
         Err(RunFailure::ShellChanged) => {
             emit_action_error(
                 session,

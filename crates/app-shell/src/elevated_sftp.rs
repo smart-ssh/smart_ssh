@@ -573,8 +573,9 @@ pub(crate) fn apply_file_transfer_only_for_server(
     registry: &ElevatedSftpRegistry,
     server_id: ssh_manager_core::shared::ServerId,
 ) -> Vec<SessionId> {
-    // Revoke first: an elevated channel must not outlive the capability.
-    let revoked = revoke_for_server(sessions, registry, server_id);
+    // Capability first, then revoke: an elevation that is in flight checks
+    // the capability before it opens and after it registers its channel, so a
+    // channel is either revoked here or refused there.
     for entry in sessions.snapshot() {
         if entry.server_id == server_id {
             if let Some(session) = sessions.get(entry.session_id) {
@@ -582,7 +583,7 @@ pub(crate) fn apply_file_transfer_only_for_server(
             }
         }
     }
-    revoked
+    revoke_for_server(sessions, registry, server_id)
 }
 
 /// Issue #1194 / #2337: what saving a profile does to the open sessions of
@@ -602,6 +603,27 @@ pub(crate) fn apply_saved_profile(
         revoke_for_server(sessions, registry, server_id)
     } else {
         Vec::new()
+    }
+}
+
+/// [`apply_saved_profile`] plus the `elevation-revoked-by-profile` event for
+/// every session whose elevated channel was revoked (issue #1194 / #2337).
+pub(crate) fn apply_saved_profile_and_announce(
+    sessions: &SessionManager,
+    registry: &ElevatedSftpRegistry,
+    server_id: ssh_manager_core::shared::ServerId,
+    elevation_allowed: bool,
+    file_transfer_only: bool,
+    emitter: &dyn app_logic::events::EventEmitter,
+) {
+    for session_id in apply_saved_profile(
+        sessions,
+        registry,
+        server_id,
+        elevation_allowed,
+        file_transfer_only,
+    ) {
+        app_logic::elevation_events::emit_elevation_revoked_by_profile(emitter, session_id);
     }
 }
 
@@ -893,6 +915,17 @@ pub(crate) async fn enable_after_confirmation(
         });
     }
 
+    // Issue #2337: the last exec-free point before the channel is opened over
+    // exec; probes check again under the transport lock.
+    if session.capabilities().file_transfer_only {
+        return failure(
+            &target_user,
+            None,
+            ElevationFailureKind::DisabledForServer,
+            None,
+            None,
+        );
+    }
     let opened = if use_password {
         open_with_password(session, &path, &target_user, stored_password.as_deref()).await
     } else {
@@ -926,6 +959,19 @@ pub(crate) async fn enable_after_confirmation(
                 .registry
                 .insert_if_session_alive(ctx.sessions, ctx.session_id, channel, access)
                 .map_err(|()| app_logic::session::session_not_found())?;
+            // Issue #2337: "File transfer only" is applied (capability first,
+            // then revoke of the registered channels), so a channel inserted
+            // after the save is either revoked there or caught here.
+            if session.capabilities().file_transfer_only {
+                ctx.registry.revoke_session(ctx.session_id);
+                return failure(
+                    &target_user,
+                    None,
+                    ElevationFailureKind::DisabledForServer,
+                    None,
+                    None,
+                );
+            }
             // Spec 0084, §9 (Klarstellung 2026-09-28): Wer den bisherigen
             // Kanal noch aus einem laufenden Befehl hält, darf ihn über das
             // Neu-Aktivieren hinaus nicht weiter benutzen — sonst liefe ein

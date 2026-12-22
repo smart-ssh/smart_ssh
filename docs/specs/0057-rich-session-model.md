@@ -413,7 +413,8 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
   ein Verbindungsabriss kurz nach dem Öffnen so spät gemeldet werden kann,
   dass er wie ein sofortiges Ende aussieht, gilt dieses Urteil nur bis zum
   nächsten Neuverbinden: Dann wird die Shell wieder „unbekannt“ (mit
-  `session-capabilities-changed`) und das nächste Terminal versucht es erneut.
+  `session-capabilities-changed`) und das nächste Terminal versucht es erneut –
+  außer bei „Nur Dateiübertragung“: Dort bleibt die Shell nicht verfügbar.
 - **Die Shell ist unbekannt, bis das erste Terminal sie bestätigt oder
   widerlegt** (bei Exec ohne Vorprüfung). Gilt sie einmal als nicht verfügbar,
   schlägt jedes weitere Terminal sofort fehl, auch nach einem Neuverbinden –
@@ -428,8 +429,13 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
   Shell als nicht verfügbar. Lehnt der Server das Subsystem ab, schlägt das
   Verbinden mit `FILE_TRANSFER_ONLY_SFTP_FAILED` fehl; die Meldung nennt die
   Einstellung. Wird der Schalter eingeschaltet, während Sitzungen offen sind,
-  wechseln diese sofort in diesen Zustand (Spec 0053); ausgeschaltet ändert er
-  eine offene Sitzung nicht.
+  wechseln diese sofort in diesen Zustand (Spec 0053): ein offenes Terminal
+  endet, ein laufender KI-Befehl wird abgebrochen, ein schon bestätigter, aber
+  noch nicht gestarteter Befehl (auch ein erhöhtes Schreiben über `sudo`) wird
+  nicht mehr ausgeführt, ein erhöhter Dateikanal wird widerrufen. Verbindungen,
+  die beim Speichern noch im Aufbau sind, werden danach nachgezogen.
+  Ausgeschaltet ändert der Schalter eine offene Sitzung nicht.
 - Die Fähigkeiten stehen in der Sitzungsübersicht und ändern sich per Ereignis.
   Eine Wiederverbindung behält sie (außer der Schalter „Nur Dateiübertragung“
-  steht inzwischen im Profil an, dann gilt er); SFTP wird auf demselben Weg neu geöffnet.
+  steht inzwischen im Profil an, dann gilt er); SFTP wird auf demselben Weg neu
+  geöffnet, bei „Nur Dateiübertragung“ nur über das Subsystem.

@@ -38,7 +38,9 @@ pub async fn open_terminal(
         open_shell_in_start_directory(&session, PtySize { cols: 80, rows: 24 }).await?;
 
     let (tx, rx) = mpsc::channel(app_logic::session::TERMINAL_COMMAND_CAPACITY);
-    *lock_tolerating_poison(&session.conn.terminal) = Some(tx);
+    // Refused (and the shell dropped) if "File transfer only" was saved while
+    // the shell was opening (issue #2337).
+    session.install_terminal(tx)?;
     spawn_terminal_actor(
         session_id,
         Arc::clone(&session),
