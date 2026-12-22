@@ -288,3 +288,20 @@ async fn test_ordinary_script_calls_keep_their_decision() {
         );
     }
 }
+
+/// The reason for a confirmation says that stdin is read only when it is.
+#[tokio::test]
+async fn test_reason_mentions_stdin_only_when_it_is_read() {
+    let reason = |cmd: &'static str| async move {
+        match engine(vec![allow_all()]).evaluate(cmd, &ctx()).await {
+            Decision::Confirm { reason, .. } => reason,
+            other => panic!("{cmd:?}: expected Confirm, got {other:?}"),
+        }
+    };
+    assert!(reason("python3 -i -c 'print(1)'")
+        .await
+        .contains("Standardeingabe"));
+    assert!(!reason("python3 -c 'print(1)'")
+        .await
+        .contains("Standardeingabe"));
+}
