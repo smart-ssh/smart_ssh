@@ -901,7 +901,10 @@ async fn await_confirmation(
         uses_password,
         evaluated,
         ctx.earlier_rejection,
-        ApprovalNotice(ctx.approvals, waited),
+        ApprovalNotice {
+            observer: ctx.approvals,
+            waited,
+        },
     ))
     .await
 }

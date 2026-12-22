@@ -324,7 +324,8 @@ async fn propose_through_capture(
 /// → vom Nutzer abgelehnt.
 ///
 /// Also the `ApprovalObserver` of the same call: it reports the user's approval
-/// (for an edited command only once the edit passed the filter again) through the `ApprovalSignal` to the MCP call (ending its timeout, issue
+/// (for an edited command only once the edit passed the filter again)
+/// through the `ApprovalSignal` to the MCP call (ending its timeout, issue
 /// #1630) and triggers the "confirmation pending" notice.
 struct CaptureEmitter<'a> {
     // `&dyn EventEmitter` statt konkret `&AppHandle` — lässt sich damit in
@@ -351,20 +352,18 @@ struct CommandFeed {
     /// because the action ended or was cancelled); a later cancel is a no-op
     /// (issue #1652).
     ended: Arc<std::sync::atomic::AtomicBool>,
-    /// The ids a cancel was remembered for. The action may end under another
-    /// id than the one the handle was issued for (an edited command is
-    /// reported under a new id), so `end` forgets these, not only the current id.
-    remembered: Arc<std::sync::Mutex<Vec<uuid::Uuid>>>,
+    /// The ids a cancel was remembered for (written by the cancel handle,
+    /// drained by `end`). The action may end under another id than the one
+    /// the handle was issued for (an edited command is reported under a new
+    /// id), so `end` cannot rely on the current `action_id`.
+    remembered: Arc<std::sync::Mutex<std::collections::HashSet<uuid::Uuid>>>,
 }
 
 impl CommandFeed {
     /// Marks the action as over and drops every cancel remembered for it.
     fn end(&self) {
         self.ended.store(true, std::sync::atomic::Ordering::SeqCst);
-        if let Some(id) = *lock_tolerating_poison(&self.action_id) {
-            self.cancellations.forget(&id);
-        }
-        for id in lock_tolerating_poison(&self.remembered).drain(..) {
+        for id in lock_tolerating_poison(&self.remembered).drain() {
             self.cancellations.forget(&id);
         }
     }
@@ -504,7 +503,7 @@ impl ApprovalObserver for CaptureEmitter<'_> {
                         if ended.load(SeqCst) {
                             return;
                         }
-                        lock_tolerating_poison(&remembered).push(action_id);
+                        lock_tolerating_poison(&remembered).insert(action_id);
                         cancellations.resolve_or_remember(action_id, ());
                         // The action ended meanwhile: nothing will pick it up.
                         if ended.load(SeqCst) {
@@ -583,6 +582,9 @@ fn format_action_result(result: &serde_json::Value) -> String {
 
 #[cfg(test)]
 mod tests_approval_wiring;
+
+#[cfg(test)]
+mod tests_blocked_edit;
 
 #[cfg(test)]
 mod tests_fenced_error;

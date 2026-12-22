@@ -15,13 +15,20 @@ use crate::state::{ActionId, SessionId};
 use super::super::approval::ApprovedAction;
 use super::super::chat_turn::{emit_activity_event, ledger_source_for_origin, push_history_scoped};
 
-/// Observer plus wait time, carried to the step that knows if the action starts.
-pub(super) struct ApprovalNotice<'a>(pub(super) &'a dyn ApprovalObserver, pub(super) Duration);
+/// The approval report for an action, handed to the decision step instead of
+/// being sent when the user clicks: only this step knows whether the action
+/// really starts (an edited command can still be blocked by a rule), and the
+/// observer must hear of an approval only then.
+pub(super) struct ApprovalNotice<'a> {
+    pub(super) observer: &'a dyn ApprovalObserver,
+    /// How long the confirmation wait lasted.
+    pub(super) waited: Duration,
+}
 
 impl ApprovalNotice<'_> {
     pub(super) fn approved(&self) {
-        self.0.confirmation_waited(self.1);
-        self.0.action_approved();
+        self.observer.confirmation_waited(self.waited);
+        self.observer.action_approved();
     }
 }
 
@@ -123,6 +130,8 @@ struct DecisionEnv<'a> {
     sudo_fallback_announced: bool,
     /// Spec 0068, Teil 4: set when an edited command is blocked by a rule.
     earlier_rejection: &'a std::sync::atomic::AtomicBool,
+    /// Reported exactly once per approved action, at the point where it is
+    /// certain to start (see [`ApprovalNotice`]).
     approval: ApprovalNotice<'a>,
 }
 
