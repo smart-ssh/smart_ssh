@@ -112,14 +112,11 @@ pub(super) async fn run_on_server(
         if stop_requested() {
             return ServerRun::Stopped;
         }
-        let started = match (&password, &command.prompt) {
-            (Some(password), Some(prompt)) => {
-                transport
-                    .start_exec_with_sudo_password(&command.command, prompt, password)
-                    .await
-            }
-            _ => transport.start_exec(&command.command, None).await,
+        let sudo = match (&password, &command.prompt) {
+            (Some(password), Some(prompt)) => Some((prompt.as_str(), &**password)),
+            _ => None,
         };
+        let started = transport.start_exec_elevated(&command.command, sudo).await;
         match started {
             Ok(Some(running)) => {
                 drop(transport);

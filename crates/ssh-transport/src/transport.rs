@@ -88,8 +88,7 @@ async fn drain_channel(
     .map(|outcome| outcome.output)
 }
 
-/// The one drain loop; [`drain_channel`] calls it with a never-resolving
-/// `cancel`. Bricht früh ab, sobald `cancel` auflöst
+/// [`drain_channel`] with a `cancel`. Bricht früh ab, sobald `cancel` auflöst
 /// (Spec 0027) — für ein Kommando, das nie von selbst endet (`journalctl
 /// -f`, `tail -f`, …). Liefert die bis dahin gesammelte Ausgabe mit
 /// `cancelled: true` zurück statt weiter auf das reguläre Kanal-Ende zu
@@ -128,7 +127,8 @@ enum DrainEnd {
     Stopped,
 }
 
-/// [`drain_channel_cancellable`] plus how the channel ended.
+/// The one drain loop, [`drain_channel_cancellable`] plus how the channel
+/// ended; [`drain_channel`] calls it with a never-resolving `cancel`.
 async fn drain_channel_ending(
     mut channel: ReplayChannel,
     mut cancel: impl Future<Output = impl Sized> + Unpin,
@@ -239,6 +239,10 @@ struct RunningRusshExec {
     max_output_bytes: usize,
     /// Spec 0018: the stored sudo password, until it is written or dropped.
     feed: Option<PasswordFeed>,
+    /// Issue #2329: a stream that ends without the server's `Close` is an
+    /// error (only the elevated recursive command asks for it; the output of
+    /// every other caller is kept as it arrived).
+    require_close: bool,
 }
 
 #[async_trait]
@@ -248,6 +252,7 @@ impl RunningExec for RunningRusshExec {
         cancel: oneshot::Receiver<()>,
         sink: ExecOutputSink,
     ) -> Result<ExecOutcome, SshError> {
+        let require_close = self.require_close;
         let (outcome, end) = drain_channel_ending(
             self.channel,
             cancel,
@@ -256,11 +261,11 @@ impl RunningExec for RunningRusshExec {
             self.feed,
         )
         .await?;
-        // A started command (the elevated recursive change) is complete only
-        // when the server closed the channel: a stream that ends without it
-        // (session gone) may have cut off output after the exit status, which
-        // a caller would read as "the command never ran".
-        if end == DrainEnd::StreamEnded {
+        // The elevated recursive change is complete only when the server
+        // closed the channel: a stream that ends without it (session gone)
+        // may have cut off output after the exit status, which the caller
+        // would read as "the command never ran".
+        if require_close && end == DrainEnd::StreamEnded {
             return Err(SshError::SessionClosed(
                 "Verbindung vor dem Schließen des Kanals beendet (connection ended before the server closed the channel)"
                     .to_string(),
@@ -340,6 +345,7 @@ impl SshTransport for RusshTransport {
             channel,
             max_output_bytes: self.max_output_bytes,
             feed: None,
+            require_close: false,
         })))
     }
 
@@ -356,6 +362,32 @@ impl SshTransport for RusshTransport {
             channel,
             max_output_bytes: self.max_output_bytes,
             feed: Some(PasswordFeed::new(marker, password, SUDO_PROMPT_TIMEOUT)),
+            require_close: false,
+        })))
+    }
+
+    /// Issue #2329: the plain starts, but a refusal after output and a stream
+    /// that ends without a channel close are errors (see the trait).
+    async fn start_exec_elevated(
+        &mut self,
+        command: &str,
+        sudo: Option<(&str, &secrecy::SecretString)>,
+    ) -> Result<Option<Box<dyn RunningExec>>, SshError> {
+        let (channel, feed) = match sudo {
+            Some((marker, password)) => (
+                self.open_exec_channel(command, None, false, true).await?,
+                Some(PasswordFeed::new(marker, password, SUDO_PROMPT_TIMEOUT)),
+            ),
+            None => (
+                self.open_exec_channel(command, None, true, true).await?,
+                None,
+            ),
+        };
+        Ok(Some(Box::new(RunningRusshExec {
+            channel,
+            max_output_bytes: self.max_output_bytes,
+            feed,
+            require_close: true,
         })))
     }
 
@@ -503,14 +535,14 @@ impl RusshTransport {
         command: &str,
         stdin: Option<&[u8]>,
     ) -> Result<ReplayChannel, SshError> {
-        self.open_exec_channel(command, stdin, true).await
+        self.open_exec_channel(command, stdin, true, false).await
     }
 
     /// Like [`Self::open_exec`], but without stdin the channel stays open
     /// for writing (no EOF). For callers that talk to the process later
     /// (sudo password prompt, SFTP over exec).
     async fn open_exec_interactive(&self, command: &str) -> Result<ReplayChannel, SshError> {
-        self.open_exec_channel(command, None, false).await
+        self.open_exec_channel(command, None, false, false).await
     }
 
     /// Issue #1665: waits for the server's reply to the exec request (at
@@ -523,11 +555,16 @@ impl RusshTransport {
     /// `eof_without_stdin` the channel gets EOF right after the request was
     /// accepted (like `ssh host cmd </dev/null`), so a command that reads
     /// stdin (`cat`, a forced `internal-sftp`) ends instead of waiting.
+    /// With `refusal_after_output_is_error` (issue #2329, the elevated
+    /// recursive command only) a refusal that follows output or an exit
+    /// message fails with a `ChannelError` instead, because the command may
+    /// have run; every other caller sees `ExecUnavailable` as before.
     async fn open_exec_channel(
         &self,
         command: &str,
         stdin: Option<&[u8]>,
         eof_without_stdin: bool,
+        refusal_after_output_is_error: bool,
     ) -> Result<ReplayChannel, SshError> {
         let mut channel = self
             .handle
@@ -541,7 +578,7 @@ impl RusshTransport {
         let mut early = EarlyOutput::new();
         let reply =
             wait_for_request_reply(&mut channel, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
-        if reply == RequestReply::RefusedAfterOutput {
+        if refusal_after_output_is_error && reply == RequestReply::RefusedAfterOutput {
             // Output or an exit status came before the refusal: the command
             // may have run, so this is not the "nothing ran" refusal.
             let _ = channel.close().await;
