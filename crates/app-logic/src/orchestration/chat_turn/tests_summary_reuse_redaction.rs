@@ -1,5 +1,6 @@
-//! Issue #2363: a reused rolling summary is re-redacted raw with the current
-//! session redactor before it is fenced (the fence escapes `&`, `<`, `>`).
+//! Issue #2363: secrets learned after an entry was fenced (reused rolling
+//! summary, remote file, server text, OS banner) are still redacted in the
+//! request sent to the provider, although the fence escapes `&`, `<`, `>`.
 
 use uuid::Uuid;
 
