@@ -248,6 +248,8 @@ pub(super) fn paste_confirm_request(
         message: paste_dialog_message(texts, files, target_dir),
         ok_label: texts.confirm_label.clone(),
         cancel_label: texts.cancel_label.clone(),
+        // The paste dialog has always used the library's default icon.
+        kind: crate::native_dialog::ConfirmKind::Info,
     }
 }
 
@@ -309,6 +311,7 @@ pub async fn claim_clipboard_files(
             crate::native_dialog::show_confirm_dialog(
                 &app,
                 paste_confirm_request(&texts, &files, &target_dir),
+                None,
             )
             .await
         },

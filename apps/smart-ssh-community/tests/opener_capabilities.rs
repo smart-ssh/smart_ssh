@@ -28,3 +28,40 @@ fn webview_cannot_open_paths() {
         );
     }
 }
+
+/// Issue #2271: message dialogs are shown only by the app's own command
+/// (`confirm_native_dialog`). The webview must not hold the dialog plugin's
+/// message permissions (`dialog:default` includes `allow-message`), or it
+/// could show an unprotected dialog itself. Only the file picker is granted.
+#[test]
+fn webview_cannot_show_plugin_message_dialogs() {
+    for (name, raw) in [
+        ("default", include_str!("../capabilities/default.json")),
+        ("mobile", include_str!("../capabilities/mobile.json")),
+    ] {
+        let cap = capability(raw);
+        let ids: Vec<&str> = cap["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                p.as_str()
+                    .or_else(|| p["identifier"].as_str())
+                    .unwrap_or("")
+            })
+            .collect();
+        for forbidden in [
+            "dialog:default",
+            "dialog:allow-message",
+            "dialog:allow-ask",
+            "dialog:allow-confirm",
+        ] {
+            assert!(!ids.contains(&forbidden), "{name}: {forbidden}");
+        }
+        assert!(
+            !ids.iter()
+                .any(|id| id.starts_with("dialog:") && *id != "dialog:allow-open"),
+            "{name}: only dialog:allow-open may be granted: {ids:?}"
+        );
+    }
+}

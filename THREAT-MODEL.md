@@ -631,9 +631,12 @@ What keeps foreign code out of the webview:
   message dialog is built in one place
   ([`native_dialog.rs`](crates/app-shell/src/native_dialog.rs)), which shows
   the text as plain text and keeps a `%` literal, so the address in the
-  dialog is the address that opens; a test fails on a message dialog built
-  anywhere else in the Rust code, a lint rule on the dialog plugin's message
-  functions in the frontend.
+  dialog is the address that opens. A clippy rule bans the message-dialog
+  constructors of the dialog plugin and `rfd` everywhere except that module and
+  the start-up dialogs, a lint rule bans the plugin's message functions in the
+  frontend, and the webview's capabilities grant the dialog plugin only the
+  file picker (`dialog:allow-open`), so the webview cannot show a message
+  dialog on its own (tested in `opener_capabilities.rs`).
   Tested by the unit tests in `navigation_guard.rs` and by
   [`MarkdownLink.test.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.test.tsx).
 
