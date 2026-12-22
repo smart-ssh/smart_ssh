@@ -292,6 +292,26 @@ pub(super) async fn download_file(
     }
 }
 
+/// Reads the next upload chunk (up to `TRANSFER_CHUNK_BYTES`, empty at the end
+/// of the file) and hands the file back.
+async fn read_upload_chunk<F: Read + Send + 'static>(file: F) -> std::io::Result<(F, Vec<u8>)> {
+    blocking_io(move || {
+        let mut file = file;
+        let mut buf = vec![0u8; TRANSFER_CHUNK_BYTES];
+        let mut filled = 0;
+        while filled < buf.len() {
+            let n = file.read(&mut buf[filled..])?;
+            if n == 0 {
+                break;
+            }
+            filled += n;
+        }
+        buf.truncate(filled);
+        Ok((file, buf))
+    })
+    .await
+}
+
 /// Lädt `local_path` in Stücken nach `remote_path` hoch (Quelle ist ein
 /// bereits geprüfter, freigegebener lokaler Pfad).
 ///
@@ -302,7 +322,6 @@ pub(super) async fn download_file(
 /// SFTP-Sperre wird nur um das Öffnen und je ein Stück gehalten. Nach einem
 /// Stopp oder Fehler entfernt die Funktion die Teildatei nur, wenn dieser
 /// Upload sie angelegt hat; sonst nennt die Zeile den unvollständigen Pfad.
-#[expect(clippy::too_many_lines, reason = "one transfer loop; split planned")]
 pub(super) async fn upload_file(
     run: &FileRun<'_>,
     transfer_id: Uuid,
@@ -346,21 +365,7 @@ pub(super) async fn upload_file(
             if run.should_stop() {
                 break TransferEnd::Stopped;
             }
-            let (f, buf) = blocking_io(move || {
-                let mut file = file;
-                let mut buf = vec![0u8; TRANSFER_CHUNK_BYTES];
-                let mut filled = 0;
-                while filled < buf.len() {
-                    let n = file.read(&mut buf[filled..])?;
-                    if n == 0 {
-                        break;
-                    }
-                    filled += n;
-                }
-                buf.truncate(filled);
-                Ok((file, buf))
-            })
-            .await?;
+            let (f, buf) = read_upload_chunk(file).await?;
             file = f;
             if buf.is_empty() && !first {
                 break TransferEnd::Completed;
