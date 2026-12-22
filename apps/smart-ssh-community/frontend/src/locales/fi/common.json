@@ -1537,6 +1537,11 @@
     "attention": "Pomputa/vilkuta sovelluskuvaketta odottavista pyynnöistä",
     "attentionHint": "Dock-kuvake pomppii, tehtäväpalkin painike vilkkuu tai ikkuna saa kiireellisyysmerkinnän, kunnes palaat."
   },
+  "noteSuggestionSetting": {
+    "label": "Muistiinpanoehdotukset",
+    "onDisconnect": "Ehdota muistiinpanomuutoksia, kun välilehti suljetaan",
+    "onDisconnectHint": "Jos välilehdellä on suoritettu komentoja, sulkeminen kysyy tekoälyltä, pitääkö palvelimen muistiinpanoa päivittää. Tulee voimaan seuraavasta sulkemisesta."
+  },
   "voice": {
     "start": "Aloita puhesyöte",
     "stop": "Lopeta nauhoitus ja muunna tekstiksi ({{time}})",

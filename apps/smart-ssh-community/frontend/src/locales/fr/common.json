@@ -1549,6 +1549,11 @@
     "attention": "Faire rebondir/clignoter l’icône de l’app pour les demandes en attente",
     "attentionHint": "L’icône du Dock rebondit, le bouton de la barre des tâches clignote ou la fenêtre reçoit une alerte d’urgence jusqu’à votre retour."
   },
+  "noteSuggestionSetting": {
+    "label": "Suggestions de note",
+    "onDisconnect": "Suggérer des modifications de note à la fermeture d’un onglet",
+    "onDisconnectHint": "Si des commandes ont été exécutées dans un onglet, sa fermeture demande à l’IA si la note du serveur doit être mise à jour. Effet à la prochaine fermeture."
+  },
   "voice": {
     "start": "Démarrer la saisie vocale",
     "stop": "Arrêter l'enregistrement et transcrire ({{time}})",

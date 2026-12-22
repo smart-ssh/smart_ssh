@@ -91,6 +91,16 @@ pub fn build_os_banner_message(sanitized_os: &str) -> ChatMessage {
     }
 }
 
+/// The note sections of the local pseudo-server (it has no `servers` row):
+/// one section with its own notes, none if they are blank.
+pub fn local_note_sections(server_name: &str, local_notes: &str) -> Vec<(String, String)> {
+    if local_notes.trim().is_empty() {
+        Vec::new()
+    } else {
+        vec![(format!("Server \"{server_name}\""), local_notes.to_string())]
+    }
+}
+
 /// Raw parts of the system prompt (Spec 0057, §4.1) and whether notes are
 /// present (Spec 0039, section 5). `local_notes` are the notes of the
 /// synthetic local server and are used instead of a store lookup when
@@ -110,11 +120,7 @@ pub async fn build_session_system_context(
     // means security-relevant context vanishes from the prompt. Spec 0039,
     // section 3: sections stay separate so each is fenced on its own.
     let note_sections: Vec<(String, String)> = if crate::dto::is_local(*server_id) {
-        if local_notes.trim().is_empty() {
-            Vec::new()
-        } else {
-            vec![(format!("Server \"{server_name}\""), local_notes.to_string())]
-        }
+        local_note_sections(server_name, local_notes)
     } else {
         match profile_store.get_server(server_id).await {
             Ok(s) => match effective_notes_sections(&s, profile_store).await {
@@ -583,6 +589,7 @@ pub async fn build_session(
             model_context_window_tokens,
             summary: tokio::sync::Mutex::new(initial_summary),
             context_usage: Default::default(),
+            commands_since_note_update: Default::default(),
             request_paced_at: tokio::sync::Mutex::new(None),
         },
         safety: SafetyState {

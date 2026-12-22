@@ -1537,6 +1537,11 @@
     "attention": "Bekleyen isteklerde uygulama simgesini zıplat/yanıp söndür",
     "attentionHint": "Siz dönene kadar Dock simgesi zıplar, görev çubuğu düğmesi yanıp söner veya pencere bir aciliyet işareti alır."
   },
+  "noteSuggestionSetting": {
+    "label": "Not önerileri",
+    "onDisconnect": "Sekme kapatılırken not değişikliği öner",
+    "onDisconnectHint": "Bir sekmede komut çalıştırıldıysa, kapatma yapay zekâya sunucu notunun güncellenip güncellenmeyeceğini sorar. Bir sonraki kapatmadan itibaren geçerlidir."
+  },
   "voice": {
     "start": "Sesli girişi başlat",
     "stop": "Kaydı durdur ve metne dönüştür ({{time}})",

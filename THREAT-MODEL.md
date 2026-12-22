@@ -114,7 +114,9 @@ the proposed command or path text as is**, without redaction
   sudo's own timeout. On any other
   shell the password is not sent. The decision is bound to the shell kind the
   confirmation notice was made under: if the login shell is probed differently
-  by the time the command runs (a reconnect), the password is not sent. On a recognised non-POSIX login shell
+  by the time the command runs (a reconnect), the password is not sent, and no command at all is run: with the command slot and the
+  transport lock held, right before the exec request, the decided shell kind is compared with the current one, and a difference (or none decided) ends the
+  command with a note instead (fail closed; the check can only stop a run). On a recognised non-POSIX login shell
   (fish, csh, tcsh, zsh), only a call with none of the characters such a
   shell may read as syntax or expand after `sudo` (`& | ; \ # ( ) $ < > ! ^ %
   = ~`, a backtick, a line break), even inside quotes, gets the password.
@@ -962,7 +964,11 @@ Risks we know about and accept, with the reason.
   printed its start marker, probe or root-check exit 70/71 of the started
   shell, or the server refused the exec request or the exec channel could not be
   opened; a missing marker counts as a sudo refusal only with an exit
-  status and untruncated output). Any other failure, or a
+  status, untruncated output and a channel the server closed; a refusal of
+  the exec request counts only when no output, exit status or exit signal
+  came before it; a shell that cannot print its start marker exits with
+  its own code 73 before anything else runs, which is a failure, not a
+  refusal). Any other failure, or a
   start error after the request was sent, when the tool may have started,
   ends the operation as partly done (`SSH_SFTP_TREE_CHANGED`) with no
   per-step continuation, so a failure cannot move the operation onto the

@@ -753,8 +753,9 @@ async fn test_note_proposal_refuses_confirmations_but_not_an_open_chat_id() {
         &session,
         Uuid::new_v4(),
         &emitter,
-        &InMemoryProfileStore::default(),
+        &profile_store_with_server(&session),
         &ConfirmationRegistry::new(),
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
 

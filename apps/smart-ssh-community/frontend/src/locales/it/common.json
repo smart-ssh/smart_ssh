@@ -1549,6 +1549,11 @@
     "attention": "Fai rimbalzare/lampeggiare l’icona dell’app per le richieste in attesa",
     "attentionHint": "L’icona del Dock rimbalza, il pulsante nella barra delle applicazioni lampeggia o la finestra riceve un avviso di urgenza finché non torni."
   },
+  "noteSuggestionSetting": {
+    "label": "Suggerimenti per le note",
+    "onDisconnect": "Suggerisci modifiche alla nota alla chiusura di una scheda",
+    "onDisconnectHint": "Se in una scheda sono stati eseguiti comandi, chiuderla chiede all’IA se la nota del server vada aggiornata. Vale dalla prossima chiusura."
+  },
   "voice": {
     "start": "Avvia input vocale",
     "stop": "Ferma la registrazione e trascrivi ({{time}})",

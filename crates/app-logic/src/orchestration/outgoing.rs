@@ -106,7 +106,8 @@ pub(crate) struct EvaluatedOutgoing {
     /// The session's login-shell kind the decision (and its confirmation
     /// notice about the stored sudo password) was made under. The send is
     /// bound to it: if the shell was probed differently since, or this is
-    /// `None` (a binding built without a decision), the password is not fed.
+    /// `None` (a binding built without a decision), the command is not run
+    /// (and so no password is fed).
     pub(crate) shell: Option<ssh_manager_core::ssh::CommandShell>,
 }
 

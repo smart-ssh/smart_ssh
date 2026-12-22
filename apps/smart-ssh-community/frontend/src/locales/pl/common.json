@@ -1561,6 +1561,11 @@
     "attention": "Podskakująca/migająca ikona aplikacji przy oczekujących prośbach",
     "attentionHint": "Ikona w Docku podskakuje, przycisk na pasku zadań miga lub okno dostaje oznaczenie pilności, dopóki nie wrócisz."
   },
+  "noteSuggestionSetting": {
+    "label": "Sugestie notatek",
+    "onDisconnect": "Proponuj zmiany notatki po zamknięciu karty",
+    "onDisconnectHint": "Jeśli w karcie wykonano polecenia, jej zamknięcie pyta AI, czy notatkę serwera zaktualizować. Działa od następnego zamknięcia."
+  },
   "voice": {
     "start": "Rozpocznij wprowadzanie głosowe",
     "stop": "Zatrzymaj nagrywanie i zamień na tekst ({{time}})",

@@ -53,6 +53,10 @@ pub const EXIT_ROOT_NOT_PLAIN: i32 = 71;
 /// link at or above it replaced a folder. Nothing was changed; the caller
 /// ends the operation with the tree-changed error instead of continuing.
 pub const EXIT_PATH_CHANGED: i32 = 72;
+/// Exit code when the shell could not print its start marker. Nothing was
+/// changed, but the caller cannot tell this from sudo's own refusal by the
+/// marker, so it ends the operation as partly done instead of continuing.
+pub const EXIT_MARKER_NOT_PRINTED: i32 = 73;
 
 /// What runs on the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -283,11 +287,13 @@ fn command_with_tools(
     // search path decides which binary runs, and the probes look at the
     // binaries the tool is started from. The `PATH` assignment comes first:
     // the marker's `printf` may not be a built-in of the shell and would then
-    // be looked up on sudo's search path.
+    // be looked up on sudo's search path. A failed marker print ends the
+    // shell: with `;` the tool would still run, and its failure without the
+    // marker would look like a sudo refusal.
     let target = op.target(path)?;
     let started = new_command_started_marker();
     let inner = format!(
-        "PATH={}; export PATH; printf '%s\\n' {}; {}; {}; {}{}; {tool} {}",
+        "PATH={}; export PATH; printf '%s\\n' {} || exit {EXIT_MARKER_NOT_PRINTED}; {}; {}; {}{}; {tool} {}",
         shell_single_quote(dirs.search),
         shell_single_quote(&started),
         target.bindings,
@@ -689,7 +695,7 @@ echo "as $user"; exec "$@""#,
                     name,
                     &format!(
                         r#"if [ "$1" = --version ]; then echo '{version}'; exit 0; fi
-echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
+[ -z "$TRACE" ] || echo "ran {name}" >> "$TRACE"; echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
                     ),
                 );
             }
@@ -741,6 +747,43 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
                 .map(str::to_string)
                 .collect();
             (out.status.code(), args)
+        }
+    }
+
+    /// A shell that cannot print its start marker (the stdout write fails)
+    /// ends with its own exit code before a probe or the tool runs.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_failed_marker_print_ends_the_shell_before_anything_runs() {
+        let tree = tempfile::tempdir().unwrap();
+        let tree_path = tree.path().canonicalize().unwrap();
+        let path = tree_path.to_str().unwrap();
+        let server = FakeServer::new("tool (GNU coreutils) 9.4", "Linux");
+        let trace = tree.path().join("trace");
+        for op in ops() {
+            let _ = std::fs::remove_file(&trace);
+            let status = std::process::Command::new("sh")
+                .args(["-c", &server.line(op, path)])
+                .env(
+                    "PATH",
+                    format!(
+                        "{}:{}",
+                        server.dir.path().display(),
+                        std::env::var("PATH").unwrap()
+                    ),
+                )
+                .env("TRACE", &trace)
+                .current_dir(tree.path())
+                .stdout(
+                    std::fs::OpenOptions::new()
+                        .write(true)
+                        .open("/dev/full")
+                        .unwrap(),
+                )
+                .status()
+                .unwrap();
+            assert_eq!(status.code(), Some(EXIT_MARKER_NOT_PRINTED), "{op:?}");
+            assert!(!trace.exists(), "{op:?}: a tool ran");
         }
     }
 

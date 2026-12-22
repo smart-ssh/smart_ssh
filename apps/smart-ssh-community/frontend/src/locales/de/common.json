@@ -1537,6 +1537,11 @@
     "attention": "App-Symbol bei wartenden Anfragen springen/blinken lassen",
     "attentionHint": "Das Dock-Symbol springt, die Taskleistenschaltfläche blinkt oder das Fenster bekommt einen Dringlichkeitshinweis, bis du zurückkehrst."
   },
+  "noteSuggestionSetting": {
+    "label": "Notiz-Vorschläge",
+    "onDisconnect": "Notiz-Änderungen vorschlagen, wenn ein Tab geschlossen wird",
+    "onDisconnectHint": "Wurden in einem Tab Kommandos ausgeführt, fragt das Schließen die KI, ob die Server-Notiz aktualisiert werden soll. Gilt ab dem nächsten Schließen."
+  },
   "voice": {
     "start": "Spracheingabe starten",
     "stop": "Aufnahme beenden und umwandeln ({{time}})",
