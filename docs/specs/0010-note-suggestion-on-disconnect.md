@@ -75,7 +75,8 @@ Bestätigung übernommen.
   Pseudo-Server (Spec 0032), dessen Notiz aus den App-Einstellungen kommt.
   Lässt sie sich nicht laden, wird keine Anfrage gestellt; das Schließen funktioniert wie sonst.
 - Ein Vorschlag, dessen Text der gespeicherten Notiz entspricht, wird nicht
-  gezeigt; er zählt wie „kein Vorschlag".
+  gezeigt, auch wenn er nur die geschwärzte Fassung der gespeicherten Notiz
+  wiedergibt; er zählt wie „kein Vorschlag".
 - Müsste die App den Kontext für diese Anfrage so stark kürzen, dass die
   KI die gespeicherte Notiz nur gekürzt sähe, entfällt der Vorschlag: ein
   Vorschlag auf dieser Grundlage könnte Notizinhalt verlieren.
