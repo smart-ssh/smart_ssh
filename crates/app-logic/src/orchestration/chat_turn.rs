@@ -50,11 +50,11 @@ mod tests_summary_fence;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_continuation;
-// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 mod tests_extension_content;
 #[cfg(test)]
 mod tests_rounds;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_user_decision_reset;
@@ -546,9 +546,11 @@ enum RoundOutcome {
     /// Issue #604: the response held only invalid tool calls (feedback is in
     /// the history). One follow-up round lets the model correct itself.
     InvalidOnly,
-    /// Keine Folgerunde: Runde regulär beendet, gestoppt, mit Fehler,
-    /// abgeschnitten, vom Modell verweigert (`Refused`), nur Text ohne Aktion
-    /// oder mit einer Frage (verworfene Bestätigung eingeschlossen).
+    /// Keine Folgerunde: Keine Aktion ergab ein Ergebnis für die KI (nur Text,
+    /// Stopp, Fehler, Abschneiden oder Verweigerung ohne Aktionsergebnis),
+    /// oder es wurde eine Frage gestellt (verworfene Bestätigung
+    /// eingeschlossen). Hat eine Aktion schon ein Ergebnis, folgt trotz
+    /// Fehler, Abschneiden oder Verweigerung in derselben Runde `Continue`.
     Finished,
     /// Stopp, bevor der Request überhaupt rausging (Spec 0066, §1).
     StoppedBeforeSend,
