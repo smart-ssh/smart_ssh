@@ -52,27 +52,28 @@ const ACL_USER: u16 = 0x02;
 #[cfg(target_os = "linux")]
 const ACL_GROUP_OBJ: u16 = 0x04;
 #[cfg(target_os = "linux")]
-const ACL_OTHER: u16 = 0x20;
-#[cfg(target_os = "linux")]
 const ACL_GROUP: u16 = 0x08;
 #[cfg(target_os = "linux")]
 const ACL_MASK: u16 = 0x10;
 #[cfg(target_os = "linux")]
+const ACL_OTHER: u16 = 0x20;
+#[cfg(target_os = "linux")]
 const ACL_WRITE: u16 = 0x02;
 
-/// Pure rule for the value of `system.posix_acl_access`: a named user or
-/// group entry whose permissions include write, and that the mask (if any)
-/// does not cut back, is refused. Read-only named entries are accepted. A
-/// value that is truncated or has an unknown version is refused.
 #[cfg(target_os = "linux")]
-pub(crate) fn acl_verdict(value: &[u8]) -> Result<(), &'static str> {
-    const MALFORMED: &str = "has an ACL that cannot be read (ACL not allowed)";
-    let (header, entries) = value.split_at_checked(4).ok_or(MALFORMED)?;
+const ACL_MALFORMED: &str = "has an ACL that cannot be read (ACL not allowed)";
+
+/// Parses the header and the 8-byte entries of a POSIX ACL xattr value into
+/// `(tag, permissions)` pairs. A truncated value, an unknown version or a
+/// partial entry is refused.
+#[cfg(target_os = "linux")]
+fn acl_entries(value: &[u8]) -> Result<Vec<(u16, u16)>, &'static str> {
+    let (header, entries) = value.split_at_checked(4).ok_or(ACL_MALFORMED)?;
     let version = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
     if version != ACL_VERSION || entries.len() % 8 != 0 {
-        return Err(MALFORMED);
+        return Err(ACL_MALFORMED);
     }
-    let parsed: Vec<(u16, u16)> = entries
+    Ok(entries
         .as_chunks::<8>()
         .0
         .iter()
@@ -82,7 +83,16 @@ pub(crate) fn acl_verdict(value: &[u8]) -> Result<(), &'static str> {
                 u16::from_le_bytes([e[2], e[3]]),
             )
         })
-        .collect();
+        .collect())
+}
+
+/// Pure rule for the value of `system.posix_acl_access`: a named user or
+/// group entry whose permissions include write, and that the mask (if any)
+/// does not cut back, is refused. Read-only named entries are accepted. A
+/// value that is truncated or has an unknown version is refused.
+#[cfg(target_os = "linux")]
+pub(crate) fn acl_verdict(value: &[u8]) -> Result<(), &'static str> {
+    let parsed = acl_entries(value)?;
     let mask = parsed
         .iter()
         .find(|(tag, _)| *tag == ACL_MASK)
@@ -113,18 +123,7 @@ pub(crate) const REASON_DEFAULT_ACL_OTHER_WRITE: &str =
 #[cfg(target_os = "linux")]
 pub(crate) fn default_acl_verdict(value: &[u8]) -> Result<bool, &'static str> {
     acl_verdict(value)?;
-    // `acl_verdict` has validated the header and the entry framing.
-    let parsed: Vec<(u16, u16)> = value[4..]
-        .as_chunks::<8>()
-        .0
-        .iter()
-        .map(|e| {
-            (
-                u16::from_le_bytes([e[0], e[1]]),
-                u16::from_le_bytes([e[2], e[3]]),
-            )
-        })
-        .collect();
+    let parsed = acl_entries(value)?;
     let writes = |tag: u16| {
         parsed
             .iter()
@@ -319,7 +318,10 @@ pub(crate) fn check_path_acl_via(
     what: &str,
     getxattr: PathGetXattr,
 ) -> Result<(), String> {
-    check_path_xattr(path, XATTR_ACCESS, true, what, getxattr)
+    let c_path = path_cstring(path, what)?;
+    check_acl_with(what, XATTR_ACCESS, true, |attr, buf, len| {
+        xattr_result(getxattr(&c_path, attr, buf, len))
+    })
 }
 
 /// Like [`check_path_acl`] for the default ACL of a directory, which files
@@ -338,10 +340,8 @@ pub(crate) fn check_path_default_acl_via(
     what: &str,
     getxattr: PathGetXattr,
 ) -> Result<bool, String> {
-    use std::os::unix::ffi::OsStrExt;
     let what = format!("{what} (default ACL)");
-    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes())
-        .map_err(|_| format!("cannot read the ACL of {what}: path contains a NUL byte"))?;
+    let c_path = path_cstring(path, &what)?;
     match read_acl(&what, |b, l| {
         xattr_result(getxattr(&c_path, XATTR_DEFAULT, b, l))
     })? {
@@ -351,19 +351,10 @@ pub(crate) fn check_path_default_acl_via(
 }
 
 #[cfg(target_os = "linux")]
-fn check_path_xattr(
-    path: &Path,
-    posix_name: &std::ffi::CStr,
-    nfs4_fallback: bool,
-    what: &str,
-    getxattr: PathGetXattr,
-) -> Result<(), String> {
+fn path_cstring(path: &Path, what: &str) -> Result<std::ffi::CString, String> {
     use std::os::unix::ffi::OsStrExt;
-    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes())
-        .map_err(|_| format!("cannot read the ACL of {what}: path contains a NUL byte"))?;
-    check_acl_with(what, posix_name, nfs4_fallback, |attr, buf, len| {
-        xattr_result(getxattr(&c_path, attr, buf, len))
-    })
+    std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| format!("cannot read the ACL of {what}: path contains a NUL byte"))
 }
 
 /// Like [`check_path_acl`] for an open file (the object that was judged).
