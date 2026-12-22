@@ -22,11 +22,28 @@ pub struct RegistrationGeneration(u64);
 impl RegistrationGeneration {
     /// The raw counter value, sent as `promptId` in
     /// `host-key-verification-needed`/`-ended` so that the frontend can tell
-    /// two prompts under the same `SessionId` (retry) apart. An identifier,
-    /// not an authorisation: `confirm_host_key` does not check it.
+    /// two prompts under the same `SessionId` (retry) apart. The answer
+    /// carries it back (`confirm_host_key`, checked by
+    /// [`ConfirmationRegistry::resolve_if_current`]) so it applies only to
+    /// the prompt the user saw.
     pub fn as_u64(self) -> u64 {
         self.0
     }
+
+    /// The generation a prompt id received from the frontend stands for.
+    pub fn from_u64(raw: u64) -> Self {
+        Self(raw)
+    }
+}
+
+/// Why [`ConfirmationRegistry::resolve_if_current`] did not deliver.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResolveRefusal {
+    /// Nothing waits for the key (any more), or the waiter is gone.
+    NotPending(String),
+    /// Another registration waits for the key: the answer belonged to an
+    /// older prompt and was discarded; the current registration stays.
+    Superseded,
 }
 
 /// Waiting confirmations by key `K`, each answered with a value of type `T`.
@@ -130,6 +147,32 @@ impl<K: Eq + Hash, T> ConfirmationRegistry<K, T> {
         sender
             .send(value)
             .map_err(|_| "der wartende Vorgang wurde bereits beendet".to_string())
+    }
+
+    /// Like [`Self::resolve`], but only for the registration `generation`
+    /// (the prompt the user answered). A registration made since stays
+    /// pending and gets no answer.
+    pub fn resolve_if_current(
+        &self,
+        key: &K,
+        generation: RegistrationGeneration,
+        value: T,
+    ) -> Result<(), ResolveRefusal> {
+        let mut pending = lock_tolerating_poison(&self.pending);
+        match pending.get(key) {
+            None => {
+                return Err(ResolveRefusal::NotPending(
+                    "keine wartende Bestätigung für diese ID gefunden".to_string(),
+                ))
+            }
+            Some((current, _)) if *current != generation => return Err(ResolveRefusal::Superseded),
+            Some(_) => {}
+        }
+        let (_, sender) = pending.remove(key).expect("entry checked above");
+        drop(pending);
+        sender.send(value).map_err(|_| {
+            ResolveRefusal::NotPending("der wartende Vorgang wurde bereits beendet".to_string())
+        })
     }
 
     /// Removes `key` without sending an answer, for a waiter that gives up

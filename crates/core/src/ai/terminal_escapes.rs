@@ -10,11 +10,13 @@
 //! `0x9B` form), string sequences (OSC `ESC ]`, DCS, SOS, PM, APC up to
 //! `BEL` or `ESC \`), other two- and three-byte `ESC` sequences and a lone
 //! `ESC`. SGR (`m`) and erase (`K`) leave no trace; every other sequence
-//! (and a lone `ESC`/`0x9B`) becomes one space. A sequence never swallows a line break: it ends in front of `\n`
-//! or `\r`, so lines stay line-based for the live redactor. An unterminated
-//! sequence is removed up to the end of the text.
+//! (and a lone `ESC`/`0x9B`) becomes one space. A sequence never swallows a
+//! line break: it ends in front of `\n` or `\r`, so lines stay line-based for
+//! the live redactor. An unterminated sequence is removed up to the end of
+//! the text.
 
-/// Decodes `data` as UTF-8 (invalid bytes become U+FFFD, as before) and
+/// Decodes `data` as UTF-8 (invalid bytes become U+FFFD, except a raw `0x9B`,
+/// which is kept as the 8-bit CSI introducer) and
 /// removes terminal escape sequences. Text without any escape introducer is
 /// returned unchanged.
 pub(crate) fn strip(data: &[u8]) -> String {
@@ -47,7 +49,7 @@ pub(crate) fn decode(data: &[u8]) -> String {
 }
 
 /// True if `text` contains an escape introducer (`ESC` or `0x9B`). Text
-/// without one takes the plain redaction path, byte for byte as before.
+/// without one takes the plain redaction path.
 pub(crate) fn has_introducer(text: &str) -> bool {
     text.contains(['\u{1B}', '\u{9B}'])
 }

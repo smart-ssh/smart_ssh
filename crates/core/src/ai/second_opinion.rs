@@ -1,18 +1,18 @@
 //! Längen-Cap für Inhalt, der an den optionalen Zweitmeinungs-Provider geht
 //! (Spec 0043, Fund C) — sowohl die Daten-Risiko-Zweitmeinung (Spec 0026,
 //! Abschnitt 3) als auch die Prompt-Injection-Fencing-Prüfung (Spec 0039,
-//! Abschnitt 5.2) nutzen dieselbe "eine Infrastruktur" (s.
-//! `app_shell::risk_second_opinion`-Doc-Kommentar), also auch denselben Cap.
+//! Abschnitt 5.2) nutzen dieselbe Infrastruktur (`app_logic::second_opinion`),
+//! also auch denselben Cap.
 //!
-//! Reine Kürzungslogik hier in `core`, nicht in `app-shell` (Architektur-
-//! Regel: `core` enthält die Domänenlogik, `app-shell` verdrahtet nur) —
+//! Reine Kürzungslogik hier in `core`, nicht in der Anwendungsschicht (Architektur-
+//! Regel: `core` enthält die Domänenlogik) —
 //! `app_logic::second_opinion` (`SecondOpinionInput`) ruft
 //! [`truncate_for_second_opinion`] bzw. [`truncate_streams_for_second_opinion`]
 //! auf, bevor es den Provider aufruft.
 
 /// Default-Längen-Cap (Spec 0043, Abschnitt 4): die Zweitmeinung braucht nur
 /// genug Kontext zur Einschätzung, nicht den vollen Output — reine Kosten-/
-/// Timeout-Frage (Redaction läuft bereits davor, kein Secret-Leak-Risiko).
+/// Timeout-Frage (die Kommando-Ausgabe ist davor redigiert).
 pub const DEFAULT_SECOND_OPINION_MAX_LEN: usize = 16 * 1024; // 16 KB
 
 /// Kürzt `content`, falls es über `max_len` Bytes liegt: behalten werden Kopf
@@ -69,13 +69,15 @@ fn omitted_marker(omitted: usize) -> String {
 /// [`truncate_for_second_opinion`]), damit stderr nie hinter viel stdout
 /// verschwindet. Ist ein Strom kürzer als seine Hälfte, überlässt er den
 /// Rest dem anderen; ist einer leer, bekommt der andere den ganzen Cap.
-/// Das Ergebnis hat das Format `stdout + "\n" + stderr` und ist höchstens
-/// `max_len` Bytes lang (der Trenner zählt mit).
+/// Gibt `(stdout, stderr, gekürzt)` zurück; der Aufrufer fügt sie mit einem
+/// `"\n"` zusammen (der Trenner zählt zum Cap), das Ergebnis ist dann höchstens
+/// `max_len` Bytes lang. Die Ströme bleiben getrennt, damit die Redaction an
+/// der Grenze nichts zusammenzieht (Issue #2341).
 pub fn truncate_streams_for_second_opinion(
     stdout: &str,
     stderr: &str,
     max_len: usize,
-) -> (String, bool) {
+) -> (String, String, bool) {
     let usable = max_len.saturating_sub(1);
     let half = usable / 2;
     let (out_budget, err_budget) = if stdout.len() + stderr.len() <= usable {
@@ -89,12 +91,17 @@ pub fn truncate_streams_for_second_opinion(
     };
     let (out, out_cut) = truncate_for_second_opinion(stdout, out_budget);
     let (err, err_cut) = truncate_for_second_opinion(stderr, err_budget);
-    (format!("{out}\n{err}"), out_cut || err_cut)
+    (out, err, out_cut || err_cut)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn joined_streams(stdout: &str, stderr: &str, max_len: usize) -> (String, bool) {
+        let (out, err, cut) = truncate_streams_for_second_opinion(stdout, stderr, max_len);
+        (format!("{out}\n{err}"), cut)
+    }
 
     #[test]
     fn test_content_under_cap_is_unchanged() {
@@ -140,7 +147,7 @@ mod tests {
     #[test]
     fn test_streams_stderr_is_checked_even_with_huge_stdout() {
         let stdout = "o".repeat(40 * 1024);
-        let (text, cut) = truncate_streams_for_second_opinion(&stdout, &"e".repeat(200), 16 * 1024);
+        let (text, cut) = joined_streams(&stdout, &"e".repeat(200), 16 * 1024);
         assert!(cut);
         assert!(text.ends_with(&"e".repeat(200)));
         assert!(text.len() <= 16 * 1024);
@@ -152,7 +159,7 @@ mod tests {
     fn test_streams_both_large_keep_end_of_stdout_and_start_of_stderr() {
         let stdout = format!("{}OUT_END", "o".repeat(40_000));
         let stderr = format!("ERR_START{}", "e".repeat(40_000));
-        let (text, cut) = truncate_streams_for_second_opinion(&stdout, &stderr, 1000);
+        let (text, cut) = joined_streams(&stdout, &stderr, 1000);
         assert!(cut);
         assert!(text.len() <= 1000, "len {}", text.len());
         assert!(text.contains("OUT_END"));
@@ -165,7 +172,7 @@ mod tests {
     #[test]
     fn test_streams_a_short_stream_leaves_its_share_to_the_other() {
         let stdout = "o".repeat(5_000);
-        let (text, cut) = truncate_streams_for_second_opinion(&stdout, "short err", 1000);
+        let (text, cut) = joined_streams(&stdout, "short err", 1000);
         assert!(cut);
         assert!(text.len() <= 1000, "len {}", text.len());
         assert!(text.ends_with("\nshort err"));
@@ -174,7 +181,7 @@ mod tests {
         assert!(stdout_part.len() > 900, "stdout part {}", stdout_part.len());
 
         let stderr = "e".repeat(5_000);
-        let (text, _) = truncate_streams_for_second_opinion("short out", &stderr, 1000);
+        let (text, _) = joined_streams("short out", &stderr, 1000);
         assert!(text.len() <= 1000, "len {}", text.len());
         assert!(text.starts_with("short out\n"));
         assert!(text.len() - "short out\n".len() > 900);
@@ -182,7 +189,7 @@ mod tests {
 
     #[test]
     fn test_streams_under_cap_are_joined_unchanged() {
-        let (text, cut) = truncate_streams_for_second_opinion("out", "err", 100);
+        let (text, cut) = joined_streams("out", "err", 100);
         assert_eq!(text, "out\nerr");
         assert!(!cut);
     }

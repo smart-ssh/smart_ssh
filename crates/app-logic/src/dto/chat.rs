@@ -10,7 +10,7 @@ use crate::ids::SessionId;
 use crate::status::ConnectionStatus;
 
 /// Antwort auf `host-key-verification-needed` (Spec 0007, Abschnitt 4:
-/// `confirm_host_key(session_id, decision: Trust | Reject)`).
+/// `confirm_host_key(session_id, prompt_id, decision: Trust | Reject)`).
 ///
 /// `#[serde(tag = "decision", rename_all = "camelCase")]` statt Serdes
 /// Standard-Außen-Tagging: ergibt `{"decision": "trust"}` statt
