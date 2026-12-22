@@ -1,6 +1,7 @@
 //! Spec 0101, Etappe 3 (A13, A15–A17): die Verpackungsdatei neben der
-//! Datenbank und die vier Vorgänge auf ihr — einrichten, entsperren,
-//! Passwort ändern, zurück auf den Schlüsselbund.
+//! Datenbank und die Vorgänge auf ihr — einrichten, entsperren (samt
+//! Aufräumen des Schlüsselbunds), Passwort ändern, zurück auf den
+//! Schlüsselbund, Umbenennen der Datei.
 //!
 //! **Hier und nicht in `core`:** Format und Kryptografie liegen in
 //! `ssh_manager_core::crypto::key_wrapping` (reine Logik). Dieses Modul
@@ -55,7 +56,8 @@ pub enum MasterPasswordError {
     UnusableWrappingFile,
     /// Das Passwort ist zu kurz (A13) oder die Wiederholung weicht ab.
     PasswordRejected(&'static str),
-    /// Die Datei ließ sich nicht schreiben oder ersetzen.
+    /// Eine Dateioperation an der Verpackungsdatei scheiterte (Schreiben,
+    /// Zurücklesen und Vergleichen, Ersetzen oder Entfernen).
     FileFailed { detail: String },
     /// Die Verpackungsdatei liegt an ihrem Platz, ließ sich aber nicht
     /// **lesen** — in der Tabelle A3 der Zustand *nicht erreichbar* (D1,
@@ -66,8 +68,11 @@ pub enum MasterPasswordError {
     /// „ließ sich nicht schreiben“), und es ist der Fall, in dem **nichts**
     /// verändert wurde.
     WrappingFileUnreachable { detail: String },
-    /// Der Schlüsselbund hat nicht geantwortet (A15: dann wird die
-    /// Verpackungsdatei **nicht** entfernt).
+    /// Der Schlüsselbund hat nicht geantwortet, ließ sich nicht lesen oder
+    /// schreiben, gab beim Zurücklesen etwas anderes zurück, oder K ließ sich
+    /// nicht neu anlegen und ablegen (`CipherError`, A13 aus D1). Beim Wechsel
+    /// zurück auf den Schlüsselbund wird die Verpackungsdatei dann
+    /// **nicht** entfernt (A15).
     KeychainFailed { detail: String },
     /// A15/Klarstellung 10b: Im Schlüsselbund liegt schon ein Schlüssel,
     /// und es ist **nicht** der, der gerade gilt.
@@ -107,9 +112,8 @@ impl std::fmt::Display for MasterPasswordError {
             Self::KeychainFailed { .. } => {
                 write!(f, "der Schlüsselbund hat nicht geantwortet")
             }
-            // Der Wortlaut aus Klarstellung 10b. Die Frage selbst stellt
-            // die Oberfläche (Commit 11); bis dahin ist dies der Text zum
-            // Code.
+            // Der Wortlaut aus Klarstellung 10b; die Frage selbst stellt die
+            // Oberfläche.
             Self::KeychainHoldsAnotherKey => write!(
                 f,
                 "im Schlüsselbund liegt ein anderer Schlüssel. Backups, die mit diesem \
@@ -261,9 +265,8 @@ pub fn wrapping_health(db_path: &Path) -> WrappingHealth {
         },
         // Die Datei ist über `symlink_metadata` da, lässt sich aber nicht
         // lesen — eine hängende Verknüpfung ergibt hier `NotFound`, ein
-        // entzogenes Leserecht `PermissionDenied`, ein von einem anderen
-        // Programm gehaltenes Handle unter Windows `PermissionDenied`
-        // (os error 32), ein Verzeichnis an diesem Ort `IsADirectory`.
+        // entzogenes Leserecht `PermissionDenied`, ein Verzeichnis an diesem
+        // Ort `IsADirectory`.
         // **Keiner dieser Fälle** ist ein Urteil über den Inhalt.
         Err(err) => {
             tracing::warn!(
@@ -295,8 +298,9 @@ pub fn unlock(db_path: &Path, password: &SecretString) -> Result<RootKey, Master
 /// wenn er gleich K ist; sonst nichts gelöscht, Warnung ins Log. Ist der
 /// Schlüsselbund nicht erreichbar: nichts tun, Warnung ins Log."
 ///
-/// Scheitert nie: Jeder Ausgang außer dem Löschen ist eine Log-Zeile. Der
-/// Rückgabewert sagt nur, ob gelöscht wurde — für T16.
+/// Scheitert nie: Jeder Ausgang außer „nichts da" ist eine Log-Zeile. Der
+/// Rückgabewert unterscheidet drei Zustände (gelöscht, bewusst liegen
+/// gelassen, nichts vorhanden) — für T16.
 #[expect(clippy::cognitive_complexity, reason = "split planned")]
 pub fn tidy_up_keychain_after_unlock(
     keyring: &dyn CredentialStore,
@@ -350,8 +354,12 @@ pub fn tidy_up_keychain_after_unlock(
 /// Ergebnis von [`tidy_up_keychain_after_unlock`] — nur für Log und T16.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeychainTidyResult {
+    /// Der Eintrag war gleich K und ist weg (oder war beim Löschen schon weg).
     Deleted,
+    /// Der Eintrag wurde nicht gelöscht: ein anderer Schlüssel, ein unbrauchbarer
+    /// Eintrag, ein nicht erreichbarer Schlüsselbund oder ein Löschfehler.
     LeftAlone,
+    /// Im Schlüsselbund liegt kein Eintrag.
     NothingThere,
 }
 
@@ -364,14 +372,13 @@ pub enum KeychainTidyResult {
 /// ohne dass es jemand liest — und `true` wäre an der Aufrufstelle nicht
 /// zuzuordnen.
 ///
-/// **Warum das Backend es überhaupt prüft** (Klarstellung 12,
-/// Q-BL-0314-02, K3 entschieden): Länge und Wiederholung prüft es längst
-/// doppelt, weil ein Kommandoaufruf die Maske umgeht. Für die Bestätigung
-/// galt das nicht — das Häkchen hielt allein die Oberfläche, und ein
-/// direkter Aufruf von `set_up_master_password` richtete ein
-/// Master-Passwort ein, ohne dass die Warnung je gelesen worden sein muss.
-/// Nach E10 gibt es danach keine Wiederherstellung; genau dieser Schritt
-/// braucht die Zusage am wenigsten umgehbaren Ort.
+/// **Warum das Backend es prüft** (Klarstellung 12): Länge und Wiederholung
+/// prüft es doppelt, weil ein Kommandoaufruf die Maske umgeht. Dasselbe gilt
+/// für die Bestätigung: Hielte sie allein die Oberfläche, richtete ein
+/// direkter Aufruf von `set_up_master_password` ein Master-Passwort ein,
+/// ohne dass die Warnung je gelesen worden sein muss. Nach E10 gibt es danach
+/// keine Wiederherstellung; genau dieser Schritt braucht die Zusage am
+/// schwersten umgehbaren Ort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LossWarning {
     /// Standard: Es wird kein Master-Passwort eingerichtet und nichts
@@ -392,9 +399,9 @@ pub enum LossWarning {
 /// entweder aus dem Schlüsselbund (Einrichten aus den Einstellungen) oder
 /// gerade erzeugt (Einrichten aus D1, wo es keinen gibt).
 ///
-/// `delete_from_keychain` sagt, ob am Ende der Schlüsselbund-Eintrag weg
-/// soll. Aus D1 gibt es keinen; dort ist es `false`, und die Funktion
-/// fasst den Schlüsselbund überhaupt nicht an.
+/// `delete_from_keychain` ist der Schlüsselbund, aus dem am Ende der Eintrag
+/// gelöscht werden soll. Aus D1 gibt es keinen; dort ist es `None`, und die
+/// Funktion fasst den Schlüsselbund überhaupt nicht an.
 ///
 /// Scheitert das Schreiben oder der Vergleich, bleibt der
 /// Schlüsselbund-Eintrag unberührt (T13: „Fehlerinjektion nach dem
@@ -422,7 +429,7 @@ pub fn set_up_master_password(
     write_and_verify_wrapping(db_path, root_key, password)?;
 
     // **Erst jetzt** der Schlüsselbund. Bis hierher ist K an zwei Stellen;
-    // ab hier nur noch in der Verpackung.
+    // das Löschen nimmt die Schlüsselbund-Kopie weg, die Verpackung bleibt.
     if let Some(keyring) = delete_from_keychain {
         match keyring.delete(&CredentialRef::new(CHAT_CONTENT_ENCRYPTION_KEY_REF)) {
             Ok(()) | Err(CredentialError::NotFound(_)) => {}
@@ -485,8 +492,9 @@ pub enum KeychainOverwrite {
 /// in den Schlüsselbund schreiben, zurücklesen, vergleichen, dann
 /// Verpackungsdatei entfernen".
 ///
-/// Scheitert eine der drei ersten Stufen, bleibt die Verpackungsdatei
-/// liegen und der Modus damit unverändert.
+/// Scheitert ein Schritt vor dem Entfernen der Verpackungsdatei, bleibt sie
+/// liegen und der Modus damit unverändert. Scheitert erst das Entfernen,
+/// liegen beide Kopien von K vor (`FileFailed`).
 ///
 /// **Vorher wird gelesen** (Klarstellung 10b): Es gibt genau einen Platz je
 /// Benutzer für K im Schlüsselbund. Liegt dort schon ein **anderer**
@@ -504,7 +512,7 @@ pub fn switch_to_keychain(
 ) -> Result<(), MasterPasswordError> {
     let root_key = unlock(db_path, current)?;
 
-    // **Gelesen wird immer**, auch mit Bestätigung (spec-reviewer Runde 7):
+    // **Gelesen wird immer**, auch mit Bestätigung:
     // Das Ersetzen eines fremden Wurzelschlüssels ist der einzige
     // unumkehrbare Schritt dieses Vorgangs, und er darf im Log nicht wie
     // der Normalfall aussehen. Ohne die Lesung gäbe es keine Zeile, die ihn
@@ -532,15 +540,14 @@ pub fn switch_to_keychain(
             );
         }
         // Nicht erreichbar: Dann ist **unbekannt**, ob dort etwas liegt —
-        // und unbekannt ist kein Grund zu schreiben. Der Wechsel scheiterte
-        // ohnehin am Zurücklesen; jetzt scheitert er davor, also ohne `set`.
+        // und unbekannt ist kein Grund zu schreiben. Der Wechsel scheitert
+        // hier, bevor etwas geschrieben wird, also ohne `set`.
         // Auch mit Bestätigung: Bestätigt wurde das Ersetzen eines
         // *bekannten* Eintrags, nicht das Schreiben ins Ungewisse.
         //
         // `{other:?}` und nicht `{reason:?}`: Die `Debug`-Ausgabe von
         // `RootKeyState` verbirgt den Bibliothekstext absichtlich; den
-        // ausgepackten Grund roh zu formatieren umgeht genau diesen Schutz
-        // (spec-reviewer Runde 7).
+        // ausgepackten Grund roh zu formatieren umgeht genau diesen Schutz.
         other @ crypto::RootKeyState::Unreachable(_) => {
             return Err(MasterPasswordError::KeychainFailed {
                 detail: format!("Schlüsselbund vor dem Wechsel nicht lesbar: {other:?}"),
@@ -577,7 +584,9 @@ pub fn switch_to_keychain(
 /// überschreiben".
 ///
 /// Gibt den Zielpfad zurück, damit der Aufrufer ihn im Dialog nennen kann.
-/// `None`, wenn es keine Verpackungsdatei gibt.
+/// `None`, wenn `symlink_metadata` an diesem Ort scheitert — die Datei fehlt,
+/// oder ihre Metadaten sind nicht lesbar (jeder Fehler gilt hier als „nichts
+/// da“, anders als in [`key_mode`], wo nur `NotFound` so gilt).
 pub fn rename_wrapping_file(db_path: &Path, suffix: &str) -> std::io::Result<Option<PathBuf>> {
     let path = wrapping_file_path(db_path);
     if std::fs::symlink_metadata(&path).is_err() {
@@ -614,9 +623,8 @@ fn write_and_verify_wrapping(
     let tmp = temporary_path(&path);
     let wrapped = crypto::wrap_root_key(root_key, password).map_err(classify_unwrap_error)?;
 
-    // **Alles Prüfbare auf der `.new`-Datei, bevor die alte weicht**
-    // (spec-reviewer Lauf 4, Fund 3). Vorher lief der Vergleich auf der
-    // **Zieldatei** — also erst, nachdem das `rename` die einzige andere
+    // **Alles Prüfbare auf der `.new`-Datei, bevor die alte weicht.**
+    // Ein Vergleich auf der **Zieldatei** käme erst, nachdem das `rename` die einzige andere
     // Kopie von K schon überschrieben hatte. Scheiterte er dann, war die
     // alte Verpackung fort und die neue gab K nicht her: Totalverlust. Der
     // Modulkommentar oben („neuen Zustand herstellen, zurücklesen und
@@ -624,7 +632,7 @@ fn write_and_verify_wrapping(
     // Reihenfolge auch für `change_master_password`.
     let verified = write_and_read_back(&tmp, &wrapped, root_key, password);
     if let Err(err) = verified {
-        // **Kein Rest** (Fund 4): Eine liegengebliebene `.new`-Datei ist
+        // **Kein Rest:** Eine liegengebliebene `.new`-Datei ist
         // eine vollständige, gültige Verpackung von K — nach einem
         // Passwortwechsel unter dem *anderen* der beiden Passwörter. Wer
         // das Dateisystem lesen kann, greift dann offline das schwächere
@@ -651,7 +659,7 @@ fn write_and_verify_wrapping(
         ssh_manager_core::fs_hardening::harden_permissions(&path, 0o600, "wrapping_file");
     }
 
-    // Fund 4, zweite Hälfte: Der Inhalt der neuen Datei ist durch
+    // Der Inhalt der neuen Datei ist durch
     // `sync_all` auf der Platte, der **Verzeichniseintrag** aber noch
     // nicht. Ein Stromausfall direkt danach könnte deshalb den alten Namen
     // auf die alte Datei zeigen lassen — die Folge wäre „das alte Passwort
@@ -689,7 +697,7 @@ fn write_and_read_back(
     // `fail_delete` in T13 — nur ohne Trait, weil es hier keinen gibt.
     //
     // `cargo build --workspace` läuft ohne `test-support` und fängt einen
-    // Produktiv-Aufruf dieses Punktes ab (s. CLAUDE.md).
+    // Produktiv-Aufruf dieses Punktes ab (s. AGENTS.md).
     #[cfg(any(test, feature = "test-support"))]
     if fail_the_next_wrapping_check::is_armed() {
         return Err(MasterPasswordError::FileFailed {
@@ -713,10 +721,9 @@ fn write_and_read_back(
 /// prüfen, dass das **alte** Passwort noch gilt, ohne den Schalter von Hand
 /// aufzuräumen.
 ///
-/// **Thread-lokal, nicht global** (gemessen: ein `static AtomicBool` ließ den
-/// Schalter in einen nebenläufig laufenden Test überlaufen und machte dessen
-/// Verpacken grundlos rot). Jeder `#[test]` läuft auf seinem eigenen Thread,
-/// also wirkt der Schalter genau dort, wo er gesetzt wurde.
+/// **Thread-lokal, nicht global:** Ein globaler Schalter liefe in einen
+/// nebenläufig laufenden Test über und machte dessen Verpacken grundlos rot.
+/// Jeder `#[test]` läuft auf seinem eigenen Thread, also wirkt der Schalter genau dort, wo er gesetzt wurde.
 #[cfg(any(test, feature = "test-support"))]
 pub mod fail_the_next_wrapping_check {
     use std::cell::Cell;
@@ -787,9 +794,11 @@ fn read_wrapping_file(db_path: &Path) -> Result<Vec<u8>, MasterPasswordError> {
     match std::fs::read(&path) {
         Ok(bytes) => Ok(bytes),
         // **An diesem Ort liegt nichts** — dann, und nur dann, passt der
-        // Vorgang nicht zum Modus. Gefragt wird dasselbe wie in
-        // [`key_mode`] (`symlink_metadata`), damit beide Funktionen nie
-        // Verschiedenes über denselben Zustand sagen: Eine hängende
+        // Vorgang nicht zum Modus. Gefragt wird mit `symlink_metadata` wie in
+        // [`key_mode`], damit beide Funktionen über eine hängende
+        // Verknüpfung dasselbe sagen (jeder Fehler von `symlink_metadata`
+        // gilt hier zusammen mit `NotFound` beim Lesen als „nichts da“,
+        // `key_mode` liest nur dessen `NotFound` so): Eine hängende
         // Verknüpfung ist für `key_mode` der Passwort-Modus, und ihr
         // `NotFound` beim Lesen darf deshalb nicht als „kein Master-Passwort
         // eingerichtet" herauskommen (Klarstellung 10a).
@@ -807,10 +816,10 @@ fn read_wrapping_file(db_path: &Path) -> Result<Vec<u8>, MasterPasswordError> {
     }
 }
 
-/// Von Anfang an mit 0600, und mit `sync_all`, bevor der Aufrufer die Datei
-/// weiterverwendet.
+/// Unter Unix von Anfang an mit 0600 (anderswo gelten die Standardrechte), und
+/// mit `sync_all`, bevor der Aufrufer die Datei weiterverwendet.
 ///
-/// **Die Rechte werden beim Anlegen gesetzt, nicht danach.** Zwischen
+/// **Unter Unix werden die Rechte beim Anlegen gesetzt, nicht danach.** Zwischen
 /// `write` und `set_permissions` läge die Datei
 /// mit den Rechten aus der `umask` auf der Platte; bei einem Chiffrat, das
 /// ein Offline-Rateangriff braucht, ist dieses Fenster eines zu viel.
@@ -888,7 +897,7 @@ fn check_loss_warning(warning: LossWarning) -> Result<(), MasterPasswordError> {
 
 /// Dieselben beiden Prüfungen wie am Anfang von [`set_up_master_password`],
 /// aber aufrufbar, **bevor** der Aufrufer selbst etwas anfasst
-/// (spec-reviewer Runde 2 zu Klarstellung 12).
+/// (Klarstellung 12).
 ///
 /// **Warum es das braucht:** Auf den Wegen über A5 und D4 liegt zwischen
 /// der Passworteingabe und dem Einrichten ein `rename` — die Datenbank und
@@ -930,8 +939,10 @@ fn check_new_password(
     Ok(())
 }
 
-/// A17: „Passwort falsch" und „Datei beschädigt" sind **ein** Fehler, alles
-/// andere ist ein Formatfehler und damit in A3 der Zustand *ungültig*.
+/// A17: „Passwort falsch" und „Datei beschädigt" sind **ein** Fehler. Ein
+/// zu kurzes Passwort ist `PasswordRejected`; Format-, Parameter- und
+/// Schlüsselableitungsfehler sind `UnusableWrappingFile` und damit in A3 der
+/// Zustand *ungültig*.
 fn classify_unwrap_error(err: KeyWrapError) -> MasterPasswordError {
     match err {
         KeyWrapError::AuthenticationFailed => MasterPasswordError::WrongPasswordOrDamagedFile,

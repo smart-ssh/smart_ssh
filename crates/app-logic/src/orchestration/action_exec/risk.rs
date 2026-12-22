@@ -1,5 +1,3 @@
-//! Split out of `action_exec.rs` (issue #859, pure move).
-
 use super::*;
 
 use ssh_manager_core::filter::{
@@ -21,8 +19,9 @@ pub(super) fn decision_kind(decision: &Decision) -> &'static str {
     }
 }
 
-/// Issue #688: logs `filter decision escalated` when the post-engine chain
-/// changed the engine decision. Only kinds, the escalation code, the action
+/// Issue #688: logs `filter decision escalated` when the engine decided
+/// `AutoExec` and the post-engine chain turned it into something stricter
+/// (nothing is logged otherwise). Only kinds, the escalation code, the action
 /// kind, the session id and the byte length — no command, path or reason.
 pub(super) fn log_filter_escalation(
     session_id: SessionId,
@@ -62,7 +61,7 @@ pub(super) fn log_filter_escalation(
 }
 
 /// Test helper: the decision the secret-path / `sftp-server` step produces for
-/// `finding`, via the shared `escalate` (the former stand-alone function).
+/// `finding`, via the shared `escalate`.
 #[cfg(test)]
 pub(super) fn check_finding_confirm(
     finding: ssh_manager_core::risk::CommandCheckFinding,
@@ -85,8 +84,9 @@ pub(super) fn check_finding_confirm(
 
 /// Reads the session state the escalation chain depends on (read-only: the
 /// one-shot flags are loaded, never consumed). `shell` is the login-shell kind
-/// the caller read once for the whole decision. `mcp_origin` and
-/// `earlier_rejection` are transient and left `false`; the caller sets them.
+/// the caller read once for the whole decision. `mcp_origin`,
+/// `earlier_rejection` and `server_tags_unavailable` are not session state
+/// and are left `false`; the caller sets them.
 pub(super) fn escalation_facts(
     session: &Session,
     action: &AiAction,
@@ -230,18 +230,16 @@ pub(super) fn risk_assessment_for_action(action: &AiAction) -> Option<RiskAssess
     Some(RuleBasedRiskClassifier.classify(&pseudo_command))
 }
 
-/// Spec 0092, A2: der Grund, mit dem das neue Glied eskaliert — `None`, wenn
-/// es nicht greifen soll.
+/// Spec 0092, A2: der Grund, mit dem die Eskalation für rotes Risiko greift —
+/// `None`, wenn sie nicht greifen soll.
 ///
-/// **Fail-safe bei Überlänge** (spec-reviewer-Fund, Runde 1, adversarialer
-/// Fall 7): Der Klassifizierer zerlegt das Pseudokommando nicht mehr, sobald
+/// **Fail-safe bei Überlänge** (adversarialer Fall): Der Klassifizierer zerlegt das Pseudokommando nicht mehr, sobald
 /// es länger als [`DEFAULT_MAX_COMMAND_LENGTH`] Bytes ist, und bewertet dann
 /// nur naive Teilstücke — „kein Risiko erkannt" heißt dort „nicht
-/// vollständig geprüft". Früher
-/// zählte die Filter-Engine Zeichen statt Bytes, und ein Kommando mit
-/// Mehrbyte-Zeichen konnte unter ihrer Schranke liegen (mit Allow-Regel also
-/// `AutoExec` werden), während der Klassifizierer schon aufgegeben hatte.
-/// Seit Issue #110 messen beide über [`exceeds_command_length_limit`]
+/// vollständig geprüft". Würde die Filter-Engine Zeichen statt Bytes zählen,
+/// könnte ein Kommando mit Mehrbyte-Zeichen unter ihrer Schranke liegen (mit
+/// Allow-Regel also `AutoExec` werden), während der Klassifizierer schon
+/// aufgegeben hätte. Beide messen über [`exceeds_command_length_limit`]
 /// dasselbe, die Filter-Engine verlangt in diesem Fall also selbst schon
 /// `Confirm`. Der Zweig bleibt trotzdem als Tiefenverteidigung: Das
 /// Pseudokommando ist nicht immer das Kommando, das die Filter-Engine sieht,
@@ -303,7 +301,7 @@ pub(super) fn red_risk_reason(assessment: Option<&RiskAssessment>) -> Option<Str
 
 /// Spec 0026, Abschnitt 3: "Nur Eskalation, nie Abschwächung" — als reine
 /// Funktion getrennt von der Event-/Async-Maschinerie um
-/// `fetch_second_opinion`, damit genau dieser Fall (ein regelbasiertes
+/// `fetch_second_opinion_with_usage`, damit genau dieser Fall (ein regelbasiertes
 /// `Red` bleibt `Red`, egal was die KI zurückgibt) direkt und ohne
 /// Event-Mitschnitt testbar ist.
 pub(super) fn escalate_data_risk(
@@ -335,7 +333,8 @@ pub(super) fn sftp_write_pseudo_command(path: &str) -> String {
 /// `ReadRemoteFile`/`WriteRemoteFile` nutzen dieselbe Pseudokommando-
 /// Abbildung wie dort (Spec 0020, Abschnitt 4.1), keine zweite
 /// Mapping-Logik. `None` für `ProposeNoteUpdate`/`GenerateDocument`, die
-/// Spec 0026 nicht abdeckt (kein ausführbares Kommando/kein Dateipfad).
+/// Spec 0026 nicht abdeckt (kein ausführbares Kommando/kein Dateipfad), und
+/// für `AskUser` (wird nie als Aktion bestätigt oder ausgeführt).
 pub(super) fn pseudo_command_for_risk_classification(action: &AiAction) -> Option<String> {
     match action {
         AiAction::SuggestCommand { command } => Some(command.clone()),
