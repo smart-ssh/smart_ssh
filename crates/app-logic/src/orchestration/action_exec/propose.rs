@@ -1010,9 +1010,8 @@ pub(super) async fn auto_exec_rules_for(
     action: &AiAction,
     evaluation: &EvaluationTrace,
 ) -> Vec<crate::dto::AutoExecRuleDto> {
-    // Only filter-evaluated actions carry rule matches; notes are never
-    // evaluated, and a file write never auto-runs (`evaluate_action`).
-    // Hence file writes are not listed either.
+    // Only actions that can auto-run carry rule matches: notes always
+    // confirm and file writes are downgraded to `Confirm` (`evaluate_action`).
     if !matches!(
         action,
         AiAction::SuggestCommand { .. } | AiAction::ReadRemoteFile { .. }

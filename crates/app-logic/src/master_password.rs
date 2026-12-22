@@ -297,8 +297,9 @@ pub fn unlock(db_path: &Path, password: &SecretString) -> Result<RootKey, Master
 /// wenn er gleich K ist; sonst nichts gelöscht, Warnung ins Log. Ist der
 /// Schlüsselbund nicht erreichbar: nichts tun, Warnung ins Log."
 ///
-/// Scheitert nie: Jeder Ausgang außer „nichts da" ist eine Log-Zeile. Der Rückgabewert unterscheidet drei Zustände (gelöscht,
-/// bewusst liegen gelassen, nichts vorhanden) — für T16.
+/// Scheitert nie: Jeder Ausgang außer „nichts da" ist eine Log-Zeile. Der
+/// Rückgabewert unterscheidet drei Zustände (gelöscht, bewusst liegen
+/// gelassen, nichts vorhanden) — für T16.
 #[expect(clippy::cognitive_complexity, reason = "split planned")]
 pub fn tidy_up_keychain_after_unlock(
     keyring: &dyn CredentialStore,

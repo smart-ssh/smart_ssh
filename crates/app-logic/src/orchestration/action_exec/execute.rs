@@ -268,6 +268,7 @@ pub(super) fn has_dollar_quoting(command: &str) -> bool {
 /// For a command this is deliberately broad: every command that starts with
 /// `sudo`/`doas`. Whether the password is really fed is
 /// [`feeds_stored_sudo_password`].
+///
 /// Issue #1667: ohne Befehlsausführung gibt es keinen Sudo-Fallback, also
 /// keine Ankündigung und keine Eskalation.
 pub(super) fn uses_stored_sudo_password(session: &Session, action: &AiAction) -> bool {
