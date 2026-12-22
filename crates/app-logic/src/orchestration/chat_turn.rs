@@ -46,6 +46,9 @@ mod tests_compaction;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_summary_fence;
+
+#[cfg(test)]
+mod tests_summary_reuse_redaction;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
