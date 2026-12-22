@@ -520,6 +520,10 @@ const INJECTION_CHECK_PROMPT: &str =
 /// abschwächen, den Nutzer informieren, die nächste Aktion bestätigen
 /// lassen).
 ///
+/// A command-stream input whose sealed text differs from the input is
+/// answered with `Verdict(true, ..)` without asking the provider (fail
+/// closed, Issue #2341).
+///
 /// Stores the `RequestUsage` in `usage` (see [`fetch_second_opinion_with_usage`]).
 pub async fn fetch_injection_check_with_usage(
     provider: &dyn AiProvider,
