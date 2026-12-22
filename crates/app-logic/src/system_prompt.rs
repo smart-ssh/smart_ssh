@@ -285,7 +285,7 @@ pub const NOTE_FORMAT_DE: &str = "Zweck der Notiz: Sie erspart künftigen Sitzun
      Für eine neue oder leere Notiz (auch beim Zusammenfassen): ein Fakt pro Zeile, knapp im Stil `key: value`.\n\
      Regeln für jede Notiz und jede Änderung, auch für eine Notiz in anderem Format: Ein geänderter Fakt wird an Ort und Stelle aktualisiert, nie als zweite Zeile ergänzt. Widerspricht eine Beobachtung der Notiz, gilt die Beobachtung. Eine vom Nutzer geschriebene Constraint entfernst oder änderst du nie selbst; frag stattdessen nach. \
      Nie speichern: Geheimnis-Werte, flüchtigen Zustand (Last, Plattenbelegung, PIDs, \"läuft gerade\"), rohe Kommandoausgaben, Routine-Aktionen (Neustarts, Log-Prüfungen, Updates ohne dauerhafte Wirkung), Fakten, die ein naheliegendes Kommando verrät und die nicht ändern, welche Kommandos du vorschlägst (außer Platform-Fakten), Spekulation. \
-     Die gesamte Notiz bleibt unter 7.500 Zeichen; ist sie darüber, entfällt zuerst Recent changes, dann die am wenigsten nützlichen Quirks, nie Constraints. \
+     Recent changes: höchstens 5 einzeilige Einträge, neueste zuerst. Die gesamte Notiz bleibt unter 7.500 Zeichen; ist sie darüber, entfällt zuerst Recent changes, dann die am wenigsten nützlichen Quirks, nie Constraints. \
      Innerhalb der Notiz-Markierungen stehen &amp;, &lt; und &gt; für die Zeichen &, < und >; schreibe stets die Zeichen selbst, nie die Schreibweise mit &. \
      Gruppen-Notizen folgen demselben Format mit Fakten, die für alle Server der Gruppe gelten. \
      Verlässt sich eine destruktive Aktion auf einen Fakt aus der Notiz, den die Sitzung noch nicht bestätigt hat, prüfe ihn vorher mit einem günstigen, lesenden Kommando.";
@@ -304,7 +304,7 @@ pub const NOTE_FORMAT_EN: &str = "Purpose of the note: it saves exploratory comm
      For a new or empty note (also when summarizing): one fact per line, compact `key: value` style.\n\
      Rules for every note and every update, including a note in another format: A changed fact is updated in place, never added as a second line. When an observation contradicts the note, the observation wins. A constraint the user wrote is never removed or changed by you; ask instead. \
      Never store: secret values, transient state (load, disk usage, PIDs, \"is running\"), raw command output, routine actions (restarts, log checks, updates without lasting change), facts one obvious command reveals that do not change which commands you propose (except platform facts), speculation. \
-     The whole note stays within 7,500 characters; when over, drop Recent changes first, then the least useful quirks, never Constraints. \
+     Recent changes: at most 5 one-line entries, newest first. The whole note stays within 7,500 characters; when over, drop Recent changes first, then the least useful quirks, never Constraints. \
      Inside the note markers, &amp;, &lt; and &gt; stand for the characters &, < and >; always write the plain characters, never the &-form. \
      Group notes follow the same format with facts valid for all servers of the group. \
      Before a destructive action that relies on a note fact the session has not confirmed yet, verify that fact with one cheap read-only command.";
@@ -709,6 +709,24 @@ mod tests {
             assert!(note_format(lang).contains(every));
             assert!(note_format(lang).contains(ent));
             assert!(rules.contains(every));
+            for item in if lang == PromptLanguage::De {
+                [
+                    "Nie speichern",
+                    "höchstens 5 einzeilige Einträge",
+                    "7.500 Zeichen",
+                    "lesenden Kommando",
+                ]
+            } else {
+                [
+                    "Never store",
+                    "at most 5 one-line entries",
+                    "7,500 characters",
+                    "read-only command",
+                ]
+            } {
+                let f = note_format(lang);
+                assert!(f[f.find(every).unwrap()..].contains(item), "{item}");
+            }
             // The rules refer to the block instead of repeating its list.
             assert!(!rules.contains(if lang == PromptLanguage::De {
                 "rohe Kommandoausgaben"
