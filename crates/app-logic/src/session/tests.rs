@@ -20,7 +20,7 @@ use crate::policy::NoRulesPolicyStore;
 /// value does not mask everything.
 #[test]
 fn test_added_secret_values_are_masked_and_survive_a_swap() {
-    let redactor = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()));
+    let redactor = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()), None);
     let text = "value=plain-secret-42 end";
     assert_eq!(
         redactor.redact_text(text),
@@ -44,7 +44,7 @@ fn test_added_secret_values_are_masked_and_survive_a_swap() {
     assert_eq!(redacted.stderr, b"[REDACTED]".to_vec());
     assert_eq!(redacted.exit_code, Some(0));
 
-    redactor.replace(Box::new(DefaultOutputRedactor::new()));
+    redactor.replace(Box::new(DefaultOutputRedactor::new()), None);
     assert_eq!(redactor.redact_text(text), "value=[REDACTED] end");
 }
 
@@ -83,7 +83,7 @@ pub(super) fn dummy_session(server_id: ServerId) -> Session {
         transport: SessionTransport::new(Box::new(UnusedTransport)),
         server_id,
         tags: Vec::new(),
-        redactor: SwappableRedactor::new(Box::new(DefaultOutputRedactor::new())),
+        redactor: SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()), None),
         ai: crate::session::AiConfig {
             provider: Box::new(UnusedAiProvider),
             provider_confirmations: Default::default(),
@@ -216,9 +216,10 @@ async fn test_rebuild_server_redactors_masks_new_secret_for_that_server_only() {
 #[test]
 fn test_replace_with_literals_is_atomic_for_known_values() {
     use secrecy::SecretString;
-    let red = Arc::new(SwappableRedactor::new(Box::new(
-        DefaultOutputRedactor::new(),
-    )));
+    let red = Arc::new(SwappableRedactor::new(
+        Box::new(DefaultOutputRedactor::new()),
+        None,
+    ));
     let keep = SecretString::from("keep-secret-9".to_string());
     red.add_secret_values(std::slice::from_ref(&keep));
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -240,13 +241,14 @@ fn test_replace_with_literals_is_atomic_for_known_values() {
     for _ in 0..100 {
         red.replace_with_literals(
             Box::new(DefaultOutputRedactor::new()),
+            None,
             &[keep.clone(), SecretString::from(String::new())],
         );
     }
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     assert_eq!(reader.join().unwrap(), 0);
     assert_eq!(red.redact_text("a keep-secret-9"), "a [REDACTED]");
-    red.replace_with_literals(Box::new(DefaultOutputRedactor::new()), &[]);
+    red.replace_with_literals(Box::new(DefaultOutputRedactor::new()), None, &[]);
     assert_eq!(red.redact_text("a keep-secret-9"), "a keep-secret-9");
 }
 
@@ -280,7 +282,7 @@ async fn test_rebuild_replaces_literals_but_reconnect_swap_keeps_them() {
     );
 
     // reconnect-style swap: A stays masked
-    session.swap_redactor(Box::new(DefaultOutputRedactor::new()));
+    session.swap_redactor(Box::new(DefaultOutputRedactor::new()), None);
     assert_eq!(
         session.redactor.redact_text(text),
         "a=[REDACTED] b=value-bbb-2"
@@ -313,7 +315,7 @@ async fn test_rebuild_replaces_literals_but_reconnect_swap_keeps_them() {
         server_id,
     )
     .await;
-    session.swap_redactor(Box::new(DefaultOutputRedactor::new()));
+    session.swap_redactor(Box::new(DefaultOutputRedactor::new()), None);
     assert_eq!(
         session.redactor.redact_text(text),
         "a=value-aaa-1 b=[REDACTED]"
@@ -564,6 +566,7 @@ async fn test_connection_watch_after_reconnect_covers_new_transport_only() {
         .succeed(
             Box::new(UnusedTransport),
             Box::new(DefaultOutputRedactor::new()),
+            None,
             false,
             None,
         )
@@ -1118,14 +1121,14 @@ mod lookup_failures {
         };
         let sudo = (None, true);
         let reconnect = |inc| {
-            let (r, flag) = crate::session_extension::redactor_for_reconnect(
+            let (r, pattern_sudo, flag) = crate::session_extension::redactor_for_reconnect(
                 &session,
                 &sudo,
                 &incomplete(inc),
                 &[],
                 false,
             );
-            crate::session::apply_reconnect_redactor(&session, r, flag, || {});
+            crate::session::apply_reconnect_redactor(&session, r, pattern_sudo, flag, || {});
         };
         reconnect(false);
         assert!(!session.safety.redaction_incomplete.load(SeqCst));
@@ -1153,7 +1156,7 @@ mod lookup_failures {
         assert!(log.contains("could not be compiled"), "{log}");
         assert!(!log.contains("oversized-marker"), "value logged");
 
-        let swappable = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()));
+        let swappable = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()), None);
         swappable.add_secret_values(&[secret]);
         let masked = swappable.redact_text(&format!("a {value} b"));
         assert!(!masked.contains("oversized-marker"), "not masked bytewise");
@@ -1526,6 +1529,7 @@ mod shell_ends_at_once {
                     rx: Some(rx),
                 }),
                 Box::new(DefaultOutputRedactor::new()),
+                None,
                 false,
                 None,
             )
@@ -1554,6 +1558,7 @@ mod shell_ends_at_once {
                     rx: Some(rx),
                 }),
                 Box::new(DefaultOutputRedactor::new()),
+                None,
                 false,
                 None,
             )
@@ -1596,6 +1601,7 @@ mod shell_ends_at_once {
                     rx: Some(rx),
                 }),
                 Box::new(DefaultOutputRedactor::new()),
+                None,
                 false,
                 None,
             )
@@ -1763,6 +1769,7 @@ mod reconnect_reopens_sftp {
             .succeed(
                 transport,
                 Box::new(DefaultOutputRedactor::new()),
+                None,
                 false,
                 None,
             )

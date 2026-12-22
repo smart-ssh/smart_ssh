@@ -234,15 +234,18 @@ pub(crate) static REDACTOR_APPLY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::
 /// the "redaction incomplete" flag in the same locked step (issue #1543).
 /// Keeps the session's literal set and never lowers the flag: a reconnect
 /// keeps the literal set, so a complete lookup proves nothing. `between` runs
-/// after the swap, before the flag (a test hook). Never held across `.await`.
+/// after the swap, before the flag (a test hook). `pattern_sudo` is the sudo
+/// password the redactor was built from (it can differ from the session's own
+/// after a failed sudo read). Never held across `.await`.
 pub(crate) fn apply_reconnect_redactor(
     session: &Session,
     redactor: Box<dyn OutputRedactor>,
+    pattern_sudo: Option<secrecy::SecretString>,
     incomplete: bool,
     between: impl FnOnce(),
 ) {
     let _guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
-    session.swap_redactor(redactor);
+    session.swap_redactor(redactor, pattern_sudo);
     between();
     if incomplete {
         session.raise_redaction_incomplete();
@@ -263,11 +266,18 @@ impl ReconnectClaim<'_> {
         mut self,
         transport: Box<dyn SshTransport>,
         redactor: Box<dyn OutputRedactor>,
+        pattern_sudo: Option<secrecy::SecretString>,
         redaction_incomplete: bool,
         sudo_password: Option<secrecy::SecretString>,
     ) {
         self.session
-            .replace_connection(transport, redactor, redaction_incomplete, sudo_password)
+            .replace_connection(
+                transport,
+                redactor,
+                pattern_sudo,
+                redaction_incomplete,
+                sudo_password,
+            )
             .await;
         *ssh_manager_core::sync::lock_tolerating_poison(&self.session.conn.status) =
             ConnectionStatus::Connected;
@@ -856,6 +866,7 @@ impl Session {
         &self,
         mut transport: Box<dyn SshTransport>,
         redactor: Box<dyn OutputRedactor>,
+        pattern_sudo: Option<secrecy::SecretString>,
         redaction_incomplete: bool,
         sudo_password: Option<secrecy::SecretString>,
     ) {
@@ -866,7 +877,7 @@ impl Session {
         // redactor always agree.
         self.safety.sudo_password.replace(sudo_password);
         // Issue #1543: swap and flag under one lock, after the awaits above.
-        apply_reconnect_redactor(self, redactor, redaction_incomplete, || {});
+        apply_reconnect_redactor(self, redactor, pattern_sudo, redaction_incomplete, || {});
         self.reopen_sftp_after_reconnect().await;
         self.forget_early_end_shell_verdict();
     }
@@ -884,29 +895,36 @@ impl Session {
     }
 
     /// Replaces the redactor of the open session (an extension's secret
-    /// values changed). History is re-redacted on the next send.
+    /// values changed) together with `pattern_sudo`, the sudo password its
+    /// patterns were built from. History is re-redacted on the next send.
     ///
     /// Literal secret values (issue #464, added by placeholder substitution)
     /// are **kept**: used on reconnect and by an extension rebuild whose scope
-    /// lookup is incomplete; the extension rebuild paths that pass a complete
-    /// literal set use [`Self::swap_redactor_with_literals`].
-    pub fn swap_redactor(&self, redactor: Box<dyn OutputRedactor>) {
-        self.redactor.replace(redactor);
+    /// lookup is incomplete. The extension paths that pass a complete literal
+    /// set use [`Self::swap_redactor_with_literals`].
+    pub fn swap_redactor(
+        &self,
+        redactor: Box<dyn OutputRedactor>,
+        pattern_sudo: Option<secrecy::SecretString>,
+    ) {
+        self.redactor.replace(redactor, pattern_sudo);
     }
 
     /// Issue #635: like [`Self::swap_redactor`], but the session's literal
-    /// secret values are **replaced** by `literals` (the extension's
-    /// currently known secrets), so a withdrawn value is no longer masked.
-    /// Used by the extension rebuild paths (a complete rebuild, a stale
-    /// rebuild and the registration extend, which pass a union); reconnect
-    /// keeps literals.
-    /// Already redacted stored text is not re-read.
+    /// secret values are **replaced** by `literals`, so a withdrawn value is
+    /// no longer masked. Used by the extension paths: a complete rebuild
+    /// passes the extension's currently known secrets, a dropped stale rebuild
+    /// and the registration extend (issue #2334) pass a union that never
+    /// shrinks; reconnect keeps literals. Already redacted stored text is not
+    /// re-read.
     pub fn swap_redactor_with_literals(
         &self,
         redactor: Box<dyn OutputRedactor>,
+        pattern_sudo: Option<secrecy::SecretString>,
         literals: &[secrecy::SecretString],
     ) {
-        self.redactor.replace_with_literals(redactor, literals);
+        self.redactor
+            .replace_with_literals(redactor, pattern_sudo, literals);
     }
 
     /// Der normale SFTP-Kanal dieser Sitzung, gesperrt — **zum Benutzen**.

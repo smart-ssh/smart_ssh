@@ -35,64 +35,74 @@ impl SwappableSudoPassword {
     }
 }
 
+/// The pattern-based redactor and the sudo password it was built from. One
+/// value, so the two can never describe different builds.
+struct InstalledPattern {
+    redactor: Arc<dyn OutputRedactor>,
+    sudo: Option<secrecy::SecretString>,
+}
+
 /// Issue #355: the redactor of a session. Behind a lock so a reconnect can
 /// rebuild it with the sudo password read again from the keychain; every
 /// reader sees either the old or the new redactor, never none.
 pub struct SwappableRedactor {
-    inner: std::sync::RwLock<Arc<dyn OutputRedactor>>,
+    inner: std::sync::RwLock<InstalledPattern>,
     /// Issue #464: literal secret values inserted by an outgoing transform.
-    /// They survive a reconnect (the swap only replaces `inner`) and are
+    /// They survive a reconnect (the swap only replaces the pattern) and are
     /// masked before the pattern-based redactor runs.
     literal_secrets: std::sync::RwLock<Vec<Vec<u8>>>,
-    /// Issue #2334: the sudo password the installed pattern redactor was built
-    /// from, recorded by a rebuild that applies. `None` = not recorded (the
-    /// pattern came from a connect or reconnect, i.e. from the session's own
-    /// sudo password); `Some(None)` = built without a sudo password.
-    pattern_sudo: std::sync::RwLock<Option<Option<secrecy::SecretString>>>,
 }
 
 impl SwappableRedactor {
-    /// Starts with `redactor` and an empty literal secret set.
-    pub fn new(redactor: Box<dyn OutputRedactor>) -> Self {
+    /// Starts with `redactor`, built from `pattern_sudo` (`None` = without a
+    /// sudo password), and an empty literal secret set.
+    pub fn new(
+        redactor: Box<dyn OutputRedactor>,
+        pattern_sudo: Option<secrecy::SecretString>,
+    ) -> Self {
         Self {
-            inner: std::sync::RwLock::new(Arc::from(redactor)),
+            inner: std::sync::RwLock::new(InstalledPattern {
+                redactor: Arc::from(redactor),
+                sudo: pattern_sudo,
+            }),
             literal_secrets: std::sync::RwLock::new(Vec::new()),
-            pattern_sudo: std::sync::RwLock::new(None),
         }
     }
 
     fn current(&self) -> Arc<dyn OutputRedactor> {
-        read_tolerating_poison(&self.inner).clone()
+        read_tolerating_poison(&self.inner).redactor.clone()
     }
 
-    /// Swaps the pattern-based redactor; the literal secret set stays.
-    /// The recorded sudo password of the pattern is dropped: whoever swaps
-    /// without recording one built it from the session's own password.
-    pub(super) fn replace(&self, redactor: Box<dyn OutputRedactor>) {
-        *write_tolerating_poison(&self.pattern_sudo) = None;
-        *write_tolerating_poison(&self.inner) = Arc::from(redactor);
+    /// Swaps the pattern-based redactor together with the sudo password it
+    /// was built from (`None` = built without one); the literal secret set
+    /// stays.
+    pub(super) fn replace(
+        &self,
+        redactor: Box<dyn OutputRedactor>,
+        pattern_sudo: Option<secrecy::SecretString>,
+    ) {
+        *write_tolerating_poison(&self.inner) = InstalledPattern {
+            redactor: Arc::from(redactor),
+            sudo: pattern_sudo,
+        };
     }
 
-    /// Issue #2334: records the sudo password the pattern redactor just
-    /// swapped in was built from. Call right after the swap, under the
-    /// rebuild apply lock.
-    pub(crate) fn record_pattern_sudo(&self, sudo: Option<secrecy::SecretString>) {
-        *write_tolerating_poison(&self.pattern_sudo) = Some(sudo);
+    /// The sudo password the installed pattern redactor was built from
+    /// (issue #2334: an extend of the literal set rebuilds the pattern from
+    /// it, so a password masked now stays masked).
+    pub(crate) fn pattern_sudo(&self) -> Option<secrecy::SecretString> {
+        read_tolerating_poison(&self.inner).sudo.clone()
     }
 
-    /// The sudo password the installed pattern was built from, if a rebuild
-    /// recorded it.
-    pub(crate) fn recorded_pattern_sudo(&self) -> Option<Option<secrecy::SecretString>> {
-        read_tolerating_poison(&self.pattern_sudo).clone()
-    }
-
-    /// Issue #635: replaces the pattern-based redactor **and** the literal
-    /// secret set with exactly `secrets` (empty values ignored). Only the
-    /// extension rebuild path calls this; every other swap (reconnect) keeps
-    /// the literal set add-only. Text stored already redacted is not touched.
+    /// Issue #635: replaces the pattern-based redactor (built from
+    /// `pattern_sudo`) **and** the literal secret set with exactly `secrets`
+    /// (empty values ignored). Only the extension rebuild paths call this;
+    /// every other swap (reconnect) keeps the literal set add-only. Text
+    /// stored already redacted is not touched.
     pub(super) fn replace_with_literals(
         &self,
         redactor: Box<dyn OutputRedactor>,
+        pattern_sudo: Option<secrecy::SecretString>,
         secrets: &[secrecy::SecretString],
     ) {
         use secrecy::ExposeSecret;
@@ -111,11 +121,11 @@ impl SwappableRedactor {
         let mut known = write_tolerating_poison(&self.literal_secrets);
         *known = fresh;
         drop(known);
-        self.replace(redactor);
+        self.replace(redactor, pattern_sudo);
     }
 
-    /// The literal secret values masked right now (issue #2334: the registration
-    /// extend keeps them when it swaps in a rebuilt redactor).
+    /// The literal secret values masked right now (issue #2334: an extend
+    /// keeps them when it swaps in a rebuilt redactor).
     pub(crate) fn literal_secret_values(&self) -> Vec<secrecy::SecretString> {
         read_tolerating_poison(&self.literal_secrets)
             .iter()

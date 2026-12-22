@@ -491,15 +491,19 @@ Nach Themen:
   desselben Servers, setzt sich der später gestartete durch: ein Neuaufbau,
   der seine Geheimnisse vor dem eines schon angewendeten gelesen hat, wird
   verworfen, auch wenn er zuletzt fertig wird. Ein verworfener Neuaufbau
-  tauscht nichts aus und lässt „Redaction unvollständig“ unverändert, seine
-  Geheimnisse und das Sudo-Passwort, das es selbst gelesen hat, erweitern die
-  bekannte Menge aber trotzdem; das Sudo-Muster bleibt dabei das des zuletzt
-  angewendeten Neuaufbaus, es wird also nie weniger maskiert. Eine Sitzung, die gerade erst registriert wurde, liest die
-  bekannten Geheimnisse der Erweiterung direkt danach noch einmal (Bereich
-  wie bei einem Neuaufbau): ihr Redactor wird aus dem Sudo-Passwort, aus dem das
-  bisherige Muster gebaut war, und der
-  Vereinigung ihrer bisherigen und der neu gelesenen Geheimnisse neu gebaut,
-  nie mit weniger als vorher, und bei unvollständigem Lesen wird „Redaction
+  übernimmt sein Ergebnis nicht und lässt „Redaction unvollständig“
+  unverändert; seine Geheimnisse und das Sudo-Passwort, das er selbst gelesen
+  hat, erweitern die bekannte Menge aber trotzdem: der Redactor wird aus dem
+  Sudo-Passwort, aus dem das bisherige Muster gebaut war, und der Vereinigung
+  der bisherigen und dieser Geheimnisse neu gebaut, es wird also nie weniger
+  maskiert. Das Muster und das Sudo-Passwort, aus dem es gebaut wurde, werden
+  immer gemeinsam ausgetauscht; auch nach einem Wiederverbinden, dessen
+  Lesen des Sudo-Passworts scheiterte (das Muster behält dann das bisherige),
+  bleibt das maskiert, was das Muster maskiert. Eine Sitzung, die gerade erst
+  registriert wurde, liest die bekannten Geheimnisse der Erweiterung direkt
+  danach noch einmal (Bereich wie bei einem Neuaufbau) und baut ihren Redactor
+  auf dieselbe Weise neu, nie mit weniger als vorher; bei unvollständigem
+  Lesen oder einem Geheimnis, das sich nicht übersetzen lässt, wird „Redaction
   unvollständig“ gesetzt. Ein Geheimnis, das zwischen dem Lesen beim
   Verbinden und der Registrierung dazukam, wird also maskiert.
 - **Testhilfen:** `ext::test_support` (nur mit `test-support`); sie nennt auch

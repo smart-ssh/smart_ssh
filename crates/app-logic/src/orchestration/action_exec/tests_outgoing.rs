@@ -1253,6 +1253,7 @@ async fn test_outgoing_preview_of_the_card_passes_the_session_redactor() {
             &[SecretString::from(SECRET.to_string())],
         )
         .0,
+        None,
     );
     let p = first_proposal(&session, &TestEmitter::default()).await;
     let shown = p["outgoingPreview"].as_str().unwrap_or_default();

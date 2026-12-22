@@ -56,6 +56,7 @@ fn test_session(server_id: ServerId) -> Session {
         tags: Vec::new(),
         redactor: app_logic::session::SwappableRedactor::new(
             Box::new(DefaultOutputRedactor::new()),
+            None,
         ),
         ai: app_logic::session::AiConfig {
             provider: Box::new(NoopAiProvider),

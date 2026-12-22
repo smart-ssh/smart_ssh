@@ -465,7 +465,10 @@ pub(crate) fn session_with_ai_provider(
         transport: crate::session::SessionTransport::new(Box::new(transport)),
         server_id: crate::dto::LOCAL_SERVER_ID,
         tags: Vec::new(),
-        redactor: crate::session::SwappableRedactor::new(Box::new(DefaultOutputRedactor::new())),
+        redactor: crate::session::SwappableRedactor::new(
+            Box::new(DefaultOutputRedactor::new()),
+            None,
+        ),
         ai: AiConfig {
             provider: Box::new(ai_provider),
             provider_confirmations: Default::default(),
