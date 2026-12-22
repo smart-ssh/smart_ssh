@@ -365,3 +365,21 @@ async fn test_a_sync_during_a_renewing_start_does_not_restore_the_old_token() {
     assert_eq!(served_token(&mcp), "new-token");
     assert_eq!(stored_token(&credentials), "new-token");
 }
+
+/// After a renewing start, a sync keeps the served token, which is the stored
+/// one and the one the marker vouches for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_sync_after_a_renewing_start_keeps_the_vouched_token() {
+    let _guard = lock_async().await;
+    let credentials = credentials_with_token();
+    let (result, mcp, _addr, _file, app) = enable_after_restart(None, false, &credentials).await;
+    result.unwrap();
+    sync_live_token_from(app.handle(), &mcp, &credentials, false)
+        .await
+        .unwrap();
+    assert_eq!(served_token(&mcp), "new-token");
+    assert_eq!(stored_token(&credentials), "new-token");
+    let marker = SettingsCleanMarker { app: app.handle() };
+    assert!(is_vouched(&credentials, &marker, &served_token(&mcp)));
+    stop(&mcp).await;
+}
