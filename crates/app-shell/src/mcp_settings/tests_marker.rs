@@ -327,11 +327,12 @@ async fn test_a_sync_during_a_renewing_start_does_not_restore_the_old_token() {
     let app = test_app();
     let credentials = credentials_with_token();
     let mcp = McpState {
-        token: mcp_server::SharedToken::new(OLD_TOKEN),
+        token: mcp_server::SharedToken::new("stale-live-token"),
         ..McpState::default()
     };
+    assert_ne!(served_token(&mcp), OLD_TOKEN);
 
-    // A sync with no start running updates the live token.
+    // A sync with no start running replaces the live token with the stored one.
     sync_live_token_from(app.handle(), &mcp, &credentials, false)
         .await
         .unwrap();
