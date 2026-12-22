@@ -18,7 +18,16 @@ struct StepExit(i32);
 /// `ln`, `rm`: 0 is success) and returns the chat error and the executed
 /// commands.
 async fn sudo_backup_error(
+    steps: (StepExit, StepExit, StepExit),
+) -> (serde_json::Value, Vec<String>) {
+    sudo_backup_error_in(steps, false).await
+}
+
+/// Like [`sudo_backup_error`]; with `backup_is_dir` the backup name is a
+/// directory once `ln` has run, so the link lands inside it as a stray entry.
+async fn sudo_backup_error_in(
     (cp_exit, ln_exit, rm_exit): (StepExit, StepExit, StepExit),
+    backup_is_dir: bool,
 ) -> (serde_json::Value, Vec<String>) {
     let path = "/etc/grows";
     let sftp = MockSftpSession::new()
@@ -26,6 +35,11 @@ async fn sudo_backup_error(
         .with_permission_denied(path)
         // The SFTP backup read is denied, so the write reaches the sudo copy.
         .with_read_failure_after(path, 0);
+    let sftp = if backup_is_dir {
+        sftp.with_lstat_prefix(format!("{path}.smartssh-backup-"), true, false)
+    } else {
+        sftp
+    };
     let step = |exit: StepExit, stderr: &str| CommandOutput {
         stdout: Vec::new(),
         stderr: stderr.as_bytes().to_vec(),
@@ -145,4 +159,18 @@ async fn test_sudo_backup_other_copy_failure_with_failed_removal_names_the_lefto
 async fn test_sudo_backup_copy_failure_with_removed_copy_names_nothing() {
     let (error, _) = sudo_backup_error((StepExit(1), StepExit(0), StepExit(0))).await;
     assert!(error.get("leftoverPaths").is_none(), "{error}");
+}
+
+/// Issue #2365: `ln` linked into a directory at the backup name and both
+/// removals fail: the sibling and the stray entry inside the directory are
+/// both named.
+#[tokio::test]
+async fn test_sudo_backup_stray_link_with_failed_removals_names_both_entries() {
+    let (error, _) = sudo_backup_error_in((StepExit(0), StepExit(0), StepExit(1)), true).await;
+    let paths = leftover_paths(&error);
+    assert_eq!(paths.len(), 2, "{error}");
+    let sibling = &paths[0];
+    let name = sibling.rsplit('/').next().unwrap();
+    let backup = sibling.rsplit_once('.').unwrap().0;
+    assert_eq!(paths[1], format!("{backup}/{name}"), "{paths:?}");
 }
