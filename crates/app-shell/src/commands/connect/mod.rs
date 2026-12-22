@@ -217,8 +217,33 @@ async fn apply_profile_saved_while_connecting(
     match state.profile_store.get_server(&server_id).await {
         Ok(fresh) if fresh.file_transfer_only => session.apply_file_transfer_only(),
         Ok(_) => {}
-        Err(err) => tracing::warn!(error = %err, "profile re-read after the session insert failed"),
+        // Fail closed: a profile that cannot be read counts as "File transfer only".
+        Err(err) => {
+            tracing::warn!(error = %err, "profile re-read after the session insert failed");
+            session.apply_file_transfer_only();
+        }
     }
+}
+
+/// Issue #2337: a save since the first profile read is honoured before the
+/// exec probes run; an unreadable profile counts as "File transfer only".
+async fn reread_file_transfer_only(
+    state: &AppState,
+    server_id: ServerId,
+    mut server: ssh_manager_core::profiles::Server,
+    is_local: bool,
+) -> ssh_manager_core::profiles::Server {
+    if is_local {
+        return server;
+    }
+    match state.profile_store.get_server(&server_id).await {
+        Ok(fresh) => server.file_transfer_only |= fresh.file_transfer_only,
+        Err(err) => {
+            tracing::warn!(error = %err, "profile re-read before the probes failed");
+            server.file_transfer_only = true;
+        }
+    }
+    server
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -325,6 +350,8 @@ async fn connect_session_steps<R: tauri::Runtime>(
     } else {
         None
     };
+
+    let server = reread_file_transfer_only(state, server_id, server, is_local).await;
 
     let built = build_session(
         state,

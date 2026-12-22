@@ -734,6 +734,43 @@ async fn test_file_transfer_only_keeps_the_shell_off_against_late_verdicts() {
     assert!(ssh_manager_core::sync::lock_tolerating_poison(&session.conn.terminal).is_none());
 }
 
+/// Issue #2337: early end of the terminal, then the save, then a reconnect
+/// (setting on or off) with no other verdict in between: the early-end marker
+/// must not let the reconnect forget the verdict. Counter-proof: without the
+/// marker reset in `apply_file_transfer_only` the reconnect sets `Unknown`.
+#[tokio::test]
+async fn test_file_transfer_only_after_early_end_survives_a_reconnect_without_verdict() {
+    for setting_on in [true, false] {
+        let session =
+            test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+        session.record_shell_unavailable_from_early_end();
+        session.apply_file_transfer_only();
+        *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.status) =
+            crate::status::ConnectionStatus::Disconnected;
+        session
+            .begin_reconnect()
+            .expect("disconnected session")
+            .succeed(
+                Box::new(MockSshTransport::default()),
+                Box::new(ssh_manager_core::ai::DefaultOutputRedactor::new()),
+                false,
+                None,
+                setting_on,
+            )
+            .await;
+        let caps = session.capabilities();
+        assert_eq!(
+            caps.shell,
+            ShellCapability::Unavailable,
+            "setting {setting_on}"
+        );
+        assert!(
+            caps.file_transfer_only && !caps.exec,
+            "setting {setting_on}"
+        );
+    }
+}
+
 /// Issue #2337: a command that runs when "File transfer only" is applied is
 /// cancelled like a click on "Cancel". Counter-proof: without the cancel in
 /// `apply_file_transfer_only` the cancellation receiver never resolves.

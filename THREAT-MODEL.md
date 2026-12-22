@@ -202,8 +202,10 @@ the proposed command or path text as is**, without redaction
   (issue #2337) does the same, refuses enabling without a probe, and turns
   command execution and the terminal of the open sessions off (a running
   command is cancelled; every exec request, including a confirmed one, an
-  `sudo` write fallback and an elevation in flight, re-checks the capability
-  under the transport lock); a reconnect of such a profile sends no exec
+  `sudo` write fallback, the shell request with its start-directory line and an
+  elevation in flight, re-checks the capability under the transport lock; a
+  session still connecting re-reads the profile before its probes and fails
+  closed if that read fails); a reconnect of such a profile sends no exec
   request and never brings the terminal back. It only restricts; it never lifts a check.
   Commands the app itself builds and runs over the exec channel either
   contain only values from a fixed safe character set (the sudo check, the

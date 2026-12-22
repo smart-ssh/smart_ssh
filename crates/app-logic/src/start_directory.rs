@@ -168,6 +168,8 @@ pub async fn open_shell_in_start_directory(
     // SFTP-Kanal selbst, und der Hinweis soll nur verbraucht werden, wenn es
     // überhaupt ein Terminal gibt, das ihn auslöst.
     let (command, missing_directory) = terminal_start(session).await;
+    // Issue #2337: nothing is written once "File transfer only" was saved.
+    let command = command.filter(|_| !session.capabilities().file_transfer_only);
     if let Some(command) = command {
         if let Err(err) = shell.write(command.as_bytes()).await {
             tracing::warn!(

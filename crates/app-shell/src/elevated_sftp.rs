@@ -932,6 +932,15 @@ pub(crate) async fn enable_after_confirmation(
         let command = elevated_sftp_command(&path, &target_user, nopasswd_logging)
             .expect("Pfad und Nutzer wurden oben validiert");
         let mut transport = session.transport.lock().await;
+        if session.capabilities().file_transfer_only {
+            return failure(
+                &target_user,
+                None,
+                ElevationFailureKind::DisabledForServer,
+                None,
+                None,
+            );
+        }
         transport
             .open_sftp_via_exec(&command)
             .await
@@ -1056,6 +1065,13 @@ async fn open_with_password(
         )));
     };
     let mut transport = session.transport.lock().await;
+    // Issue #2337: re-checked under the transport lock; no exec request
+    // after "File transfer only" was saved.
+    if session.capabilities().file_transfer_only {
+        return Err(OpenFailure::Other(SshError::ChannelError(
+            "command execution is switched off for this server (File transfer only)".to_string(),
+        )));
+    }
     let mut logging = true;
     loop {
         let marker = new_sudo_prompt_marker();

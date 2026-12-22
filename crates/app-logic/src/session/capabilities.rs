@@ -380,7 +380,16 @@ impl super::Session {
                 "the server offers no interactive shell for this login".to_string(),
             ));
         }
-        let opened = self.transport.lock().await.open_shell(size).await;
+        let mut transport = self.transport.lock().await;
+        // Issue #2337: checked again under the transport lock, so a save
+        // that came while this waited sends no shell request.
+        if self.capabilities().file_transfer_only {
+            return Err(SshError::ShellUnavailable(
+                "the server offers no interactive shell for this login".to_string(),
+            ));
+        }
+        let opened = transport.open_shell(size).await;
+        drop(transport);
         match &opened {
             Ok(_) => {
                 self.record_shell_verdict(ShellCapability::Available);
@@ -397,8 +406,8 @@ impl super::Session {
     /// found on a reconnect) with "File transfer only" on: command execution
     /// and the terminal stop now. Capabilities go to `exec = false`,
     /// `shell = Unavailable`, `file_transfer_only = true` (announced through
-    /// the capability channel), an open terminal is dropped and the command
-    /// shell is forgotten. One way only: turning the setting off never calls
+    /// the capability channel), a running command is cancelled, an open
+    /// terminal is dropped and the command shell is reset to `Other`. One way only: turning the setting off never calls
     /// this and never loosens an open session (issue #2292).
     pub fn apply_file_transfer_only(&self) {
         self.capabilities.apply_file_transfer_only();
