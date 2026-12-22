@@ -304,7 +304,7 @@ pub(super) struct Escalated {
     /// Issue #1855: whether the transform marked the original or its preview
     /// (inserts a stored secret). The very value the escalation chain used.
     transform_marks_text: bool,
-    /// The shell kind `uses_password` was derived from; bound to the decision.
+    /// The shell kind read once for the whole decision (facts, `uses_password`); bound to the send.
     shell: CommandShell,
 }
 
@@ -400,9 +400,16 @@ pub(super) async fn apply_escalations(
         action,
         risk_assessment.as_ref(),
         transform_scope.as_ref(),
+        shell,
     );
     if let Some(preview) = &preview {
-        merge_preview_facts(&mut facts, session, preview, transform_scope.as_ref());
+        merge_preview_facts(
+            &mut facts,
+            session,
+            preview,
+            transform_scope.as_ref(),
+            shell,
+        );
     }
     let transform_marks_text = facts.transform_marks_text;
     facts.mcp_origin = ctx.is_mcp();

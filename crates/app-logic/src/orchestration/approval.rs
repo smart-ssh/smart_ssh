@@ -45,7 +45,14 @@ impl ApprovedCommand {
     /// A command whose decision evaluated no outgoing preview.
     #[cfg(test)]
     pub(super) fn new(command: String) -> Self {
-        Self::with_evaluated(command, EvaluatedOutgoing::default())
+        // A test session reports a POSIX login shell unless a test says otherwise.
+        Self::with_evaluated(
+            command,
+            EvaluatedOutgoing {
+                shell: Some(ssh_manager_core::ssh::CommandShell::Posix),
+                ..EvaluatedOutgoing::default()
+            },
+        )
     }
 
     pub(super) fn with_evaluated(command: String, evaluated: EvaluatedOutgoing) -> Self {

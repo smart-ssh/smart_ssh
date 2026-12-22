@@ -628,17 +628,40 @@ pub(super) async fn prepare_command(
     ))
 }
 
+/// Result note when the login shell kind differs from the one the decision
+/// (and the user's confirmation) was made under (issue #2328, Spec 0018).
+pub(super) const SHELL_CHANGED_NOTE: &str = "smart-ssh: the login shell of this server changed after this command was checked, so it was not run. Request the command again.";
+
+/// Why a prepared command did not produce an outcome.
+pub(super) enum RunFailure {
+    /// The login shell kind is not the decided one (or none was decided);
+    /// nothing was sent to the server.
+    ShellChanged,
+    Transport(ssh_manager_core::ssh::SshError),
+}
+
+impl From<ssh_manager_core::ssh::SshError> for RunFailure {
+    fn from(err: ssh_manager_core::ssh::SshError) -> Self {
+        Self::Transport(err)
+    }
+}
+
 /// Starts the command, streams its live output and waits for the result.
 /// Also returns the "waiting for input" flag set by the live forwarder.
+/// `decided` is the shell kind of the decision: with the command slot and the
+/// transport lock held, right before the exec request, it is compared with the
+/// current one; any difference (or none decided) stops the run. The check can
+/// only stop a run.
 async fn run_prepared_command(
     session: &Session,
     session_id: SessionId,
     action_id: ActionId,
     emitter: &dyn EventEmitter,
     prepared: &PreparedCommand,
+    decided: Option<CommandShell>,
     from_mcp: bool,
 ) -> (
-    Result<ExecOutcome, ssh_manager_core::ssh::SshError>,
+    Result<ExecOutcome, RunFailure>,
     std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
     // Spec 0027, Abschnitt 3: registered before the call so that
@@ -668,14 +691,19 @@ async fn run_prepared_command(
             .begin_command_from(action_id, from_mcp)
             .await
         else {
-            return Err(ssh_manager_core::ssh::SshError::ChannelError(
-                "session is disconnecting".to_string(),
+            return Err(RunFailure::Transport(
+                ssh_manager_core::ssh::SshError::ChannelError(
+                    "session is disconnecting".to_string(),
+                ),
             ));
         };
         let run_command = prepared.wire_text();
         // Spec 0114 §4: keep the device awake while the command runs.
         let _activity = crate::background_keepalive::background_activity();
         let mut transport = session.transport.lock().await;
+        if decided != Some(session.safety.command_shell()) {
+            return Err(RunFailure::ShellChanged);
+        }
         // Spec 0018, Abschnitt 5: the password goes only to sudo's own
         // prompt. A transport that cannot wait for it never gets it; stdin
         // is closed at once instead.
@@ -691,15 +719,13 @@ async fn run_prepared_command(
         match started {
             Some(running) => {
                 drop(transport);
-                running.run(cancel_rx, live_sink).await
+                Ok(running.run(cancel_rx, live_sink).await?)
             }
             // Transport without split start/run: keeps the lock for the
             // whole command, as before.
-            None => {
-                transport
-                    .execute_streaming(run_command, stdin, cancel_rx, live_sink)
-                    .await
-            }
+            None => Ok(transport
+                .execute_streaming(run_command, stdin, cancel_rx, live_sink)
+                .await?),
         }
     };
     let (raw_outcome, ()) = tokio::join!(
@@ -892,8 +918,16 @@ pub(super) async fn execute_suggested_command(
             return emit_action_error(session, emitter, session_id, message, None, persist).await;
         }
     };
-    let (raw_outcome, waiting_for_input) =
-        run_prepared_command(session, session_id, action_id, emitter, &prepared, from_mcp).await;
+    let (raw_outcome, waiting_for_input) = run_prepared_command(
+        session,
+        session_id,
+        action_id,
+        emitter,
+        &prepared,
+        approved.evaluated().shell,
+        from_mcp,
+    )
+    .await;
     let prepared_facts = SudoFeedFacts::of(&prepared);
     // Spec 0018, Abschnitt 5: the command that actually ran (with `-S`,
     // without the password) goes into event/log/context.
@@ -919,6 +953,18 @@ pub(super) async fn execute_suggested_command(
             report.success(command, output, cancelled, waiting).await;
             true
         }
-        Err(err) => report.failure(command, err).await,
+        Err(RunFailure::Transport(err)) => report.failure(command, err).await,
+        // Nothing reached the server: no ledger entry for an execution.
+        Err(RunFailure::ShellChanged) => {
+            emit_action_error(
+                session,
+                emitter,
+                session_id,
+                SHELL_CHANGED_NOTE.to_string(),
+                None,
+                persist,
+            )
+            .await
+        }
     }
 }

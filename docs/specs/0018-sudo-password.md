@@ -253,6 +253,18 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   liest den Teil des Nutzers als genau einen einfachen Aufruf, sodass er
   erst nach dem Fertig-Marker auf der Standardausgabe läuft und nichts
   davon gleichzeitig mit `sudo -v` die Standardeingabe liest.
+- Ein von der KI vorgeschlagenes Kommando läuft nur auf der Art von Login-Shell,
+  unter der die App darüber entschieden hat (und der Nutzer es bestätigt hat).
+  Die Art wird einmal je Vorschlag gelesen und für alle Schritte der
+  Entscheidung verwendet. Unmittelbar bevor die Anfrage zum Ausführen an den
+  Server geht, wird sie mit der aktuellen Art der Sitzung verglichen. Ist sie
+  eine andere (etwa nach einem erneuten Verbinden, während das Kommando auf die
+  Zweitmeinung oder auf seinen Platz in der Warteschlange wartete) oder ist
+  keine Entscheidungs-Shell bekannt, läuft das Kommando nicht. Das Ergebnis
+  nennt, dass sich die Login-Shell seit der Entscheidung geändert hat und das
+  Kommando erneut angefordert werden soll. Das gilt für automatische Läufe,
+  bestätigte und bearbeitete Kommandos gleichermaßen; die Prüfung kann einen
+  Lauf nur verhindern, nie auslösen.
 - Liest die Sitzung ihre Shell nicht als POSIX-Shell (dazu zählen hier auch
   zsh und tcsh), braucht jedes Kommando ohnehin eine Bestätigung. Das
   Passwort geht dort nur dann an einen `sudo`-Aufruf, wenn die Shell als
