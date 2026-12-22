@@ -14,8 +14,8 @@ use super::super::test_support::proposed_decision_code_with_emitter;
 use super::{ActionOrigin, AiAction, Session};
 use crate::events::TestEmitter;
 
-/// Obergrenze, nach der ein Test als hängend gilt — derselbe Wert wie
-/// zuvor an jeder einzelnen `tokio::time::timeout`-Stelle.
+/// Obergrenze, nach der ein Test als hängend gilt; alle Warte-Helfer dieser
+/// Datei verwenden denselben Wert.
 pub(super) const EVENT_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Längste Payload-Darstellung je Event in der Fehlermeldung; längere

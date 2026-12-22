@@ -14,7 +14,8 @@ use crate::state::{ActionId, SessionId};
 use super::super::approval::ApprovedAction;
 use super::super::chat_turn::{emit_activity_event, ledger_source_for_origin, push_history_scoped};
 
-/// Gibt zurück, ob die Aktion tatsächlich ausgeführt wurde.
+/// Gibt zurück, ob der KI ein Ergebnis im Kontext hinterlegt wurde (Ausführung,
+/// Fehlerbericht oder Ablehnung), sodass eine Folgerunde läuft.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub(super) async fn handle_user_decision(
     session: &Session,

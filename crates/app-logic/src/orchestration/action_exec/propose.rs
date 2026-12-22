@@ -73,7 +73,11 @@ async fn refuse_missing_capability(ctx: &ProposeCtx<'_>, action: &AiAction) -> O
     )
 }
 
-/// Gibt zurück, ob die Aktion tatsächlich ausgeführt wurde.
+/// Gibt zurück, ob für die KI ein Ergebnis im Kontext gelandet ist (Ausführung,
+/// Fehlerbericht, Ablehnung oder Blockade), sodass eine automatische
+/// Folgerunde sinnvoll ist. `false`, wenn nichts davon geschah (z.B. eine
+/// wegen Stopp übersprungene Auto-Ausführung oder eine verworfene
+/// Bestätigung).
 ///
 /// `earlier_rejection` (Spec 0068, Teil 4): gemeinsam für alle
 /// Aktionen EINER KI-Antwort. Wird hier gesetzt, sobald eine Aktion
@@ -714,9 +718,11 @@ fn begin_confirmation_request(
 }
 
 /// Step 7a — run an auto-approved action. Input: the action that survived all
-/// escalations. Output: whether it ran. Safety property: the ledger entry
-/// "auto approved" precedes execution; only `ApprovedAction::from_auto_exec`
-/// reaches `execute_action`.
+/// escalations. Output: whether a result for the AI was recorded (see
+/// `execute_action`). Safety property: the ledger entry "auto approved"
+/// precedes execution; this path builds its `ApprovedAction` only through
+/// `from_auto_exec` (the user-approval path in `decision.rs` uses
+/// `from_user_approval`).
 async fn run_approved(
     ctx: &ProposeCtx<'_>,
     action: AiAction,
@@ -827,7 +833,8 @@ pub(super) fn settle_confirmation(
 }
 
 /// Step 7c — wait for the user. Input: the registered confirmation. Output:
-/// whether the action ran (via `handle_user_decision`). Safety property: the
+/// whether a result for the AI was recorded (via `handle_user_decision`;
+/// `false` when the confirmation sender was dropped). Safety property: the
 /// pending indicator and registry entry are cleaned up BEFORE the decision is
 /// executed (Spec 0088, A1.1); every non-approval marks `earlier_rejection`.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
@@ -902,8 +909,9 @@ async fn await_confirmation(
 /// to `ActionOrigin::Mcp` (enforces the tightening of section 5) and no
 /// auto-continuation (an MCP call has no chat history to continue, Spec 0028,
 /// section 3). A narrow wrapper so that `origin` cannot be chosen freely from
-/// outside this crate. `approvals` is told about the user's approval and the
-/// pending confirmation (see [`ApprovalObserver`]).
+/// outside this crate. `approvals` is told when the user approved (or edited
+/// and approved) the action, together with how long the confirmation wait
+/// lasted (see [`ApprovalObserver`]); a denial or timeout does not notify it.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub async fn handle_mcp_action_proposed(
     session: &Session,
@@ -952,8 +960,8 @@ pub async fn handle_mcp_action_proposed(
 /// Aktuelle Tags des Servers dieser Session, für die Filter-Engine-Auswertung
 /// (`EvalContext::tags`) — bevorzugt frisch aus dem `ProfileStore` gelesen
 /// (Tags können sich seit Sitzungsbeginn geändert haben), fällt auf die bei
-/// `connect()` eingefrorene Kopie zurück, falls der Server inzwischen nicht
-/// mehr auflösbar ist.
+/// `connect()` eingefrorene Kopie zurück, falls der Server nicht mehr
+/// auflösbar ist oder der Store einen Fehler liefert (s. [`server_tags_lookup`]).
 pub(super) async fn tags_for_session(
     session: &Session,
     profile_store: &dyn ProfileStore,
@@ -1021,16 +1029,6 @@ pub(super) async fn auto_exec_rules_for(
     .await
 }
 
-/// Menschen-/KI-lesbare Kurzbeschreibung einer Aktion für
-/// `MessageContent::ActionRejected.command` (Spec 0021, Abschnitt 3) — für
-/// `SuggestCommand` das Kommando selbst, für `ReadRemoteFile`/
-/// `WriteRemoteFile` dieselbe Pseudokommando-Form wie in der
-/// Filter-Engine-Auswertung (Spec 0020). `ProposeNoteUpdate` folgt "demselben
-/// Muster ... aber ohne eigene Sonderbehandlung" (Spec 0021, Abschnitt 3,
-/// letzter Absatz) — bekommt trotzdem eine sinnvolle Kurzbezeichnung statt
-/// eines rohen Debug-Werts. `GenerateDocument` erreicht diese Funktion nie
-/// (durchläuft weder `evaluate_action` noch einen Bestätigungsdialog, s.
-/// dort) — der `unreachable!()`-Arm hält dieselbe Invariante fest.
 /// Spec 0066: eine wegen Stopp nicht gestartete Auto-Ausführung wird wie
 /// ein abgebrochenes Kommando gemeldet (Spec 0027, `cancelled: true`,
 /// leere Ausgabe) — die Aktionskarte zeigt dadurch „abgebrochen" statt

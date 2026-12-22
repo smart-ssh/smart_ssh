@@ -28,7 +28,8 @@ pub const ATTACHMENTS_TOO_MANY: &str = "ATTACHMENTS_TOO_MANY";
 pub const ATTACHMENT_TOO_LARGE: &str = "ATTACHMENT_TOO_LARGE";
 /// The MIME type is not allowed or does not match the content.
 pub const ATTACHMENT_INVALID: &str = "ATTACHMENT_INVALID";
-/// The attachment id is unknown to the extension.
+/// The attachment id is unknown to every extension, or the extension could
+/// not store the accepted attachment (`persist`).
 pub const ATTACHMENT_UNRESOLVED: &str = "ATTACHMENT_UNRESOLVED";
 /// More than 20 MiB of binary bytes in one request (Issue #505).
 pub const ATTACHMENTS_REQUEST_TOO_LARGE: &str = "ATTACHMENTS_REQUEST_TOO_LARGE";

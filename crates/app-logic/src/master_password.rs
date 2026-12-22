@@ -1,6 +1,7 @@
 //! Spec 0101, Etappe 3 (A13, A15–A17): die Verpackungsdatei neben der
-//! Datenbank und die vier Vorgänge auf ihr — einrichten, entsperren,
-//! Passwort ändern, zurück auf den Schlüsselbund.
+//! Datenbank und die Vorgänge auf ihr — einrichten, entsperren (samt
+//! Aufräumen des Schlüsselbunds), Passwort ändern, zurück auf den
+//! Schlüsselbund, Umbenennen der Datei.
 //!
 //! **Hier und nicht in `core`:** Format und Kryptografie liegen in
 //! `ssh_manager_core::crypto::key_wrapping` (reine Logik). Dieses Modul
@@ -55,7 +56,8 @@ pub enum MasterPasswordError {
     UnusableWrappingFile,
     /// Das Passwort ist zu kurz (A13) oder die Wiederholung weicht ab.
     PasswordRejected(&'static str),
-    /// Die Datei ließ sich nicht schreiben oder ersetzen.
+    /// Eine Dateioperation an der Verpackungsdatei scheiterte (Schreiben,
+    /// Zurücklesen und Vergleichen, Ersetzen oder Entfernen).
     FileFailed { detail: String },
     /// Die Verpackungsdatei liegt an ihrem Platz, ließ sich aber nicht
     /// **lesen** — in der Tabelle A3 der Zustand *nicht erreichbar* (D1,
@@ -107,9 +109,8 @@ impl std::fmt::Display for MasterPasswordError {
             Self::KeychainFailed { .. } => {
                 write!(f, "der Schlüsselbund hat nicht geantwortet")
             }
-            // Der Wortlaut aus Klarstellung 10b. Die Frage selbst stellt
-            // die Oberfläche (Commit 11); bis dahin ist dies der Text zum
-            // Code.
+            // Der Wortlaut aus Klarstellung 10b; die Frage selbst stellt die
+            // Oberfläche.
             Self::KeychainHoldsAnotherKey => write!(
                 f,
                 "im Schlüsselbund liegt ein anderer Schlüssel. Backups, die mit diesem \
@@ -295,8 +296,9 @@ pub fn unlock(db_path: &Path, password: &SecretString) -> Result<RootKey, Master
 /// wenn er gleich K ist; sonst nichts gelöscht, Warnung ins Log. Ist der
 /// Schlüsselbund nicht erreichbar: nichts tun, Warnung ins Log."
 ///
-/// Scheitert nie: Jeder Ausgang außer dem Löschen ist eine Log-Zeile. Der
-/// Rückgabewert sagt nur, ob gelöscht wurde — für T16.
+/// Scheitert nie: Jeder Ausgang außer „nichts da" und dem Löschen ist eine
+/// Log-Zeile. Der Rückgabewert unterscheidet drei Zustände (gelöscht,
+/// bewusst liegen gelassen, nichts vorhanden) — für T16.
 #[expect(clippy::cognitive_complexity, reason = "split planned")]
 pub fn tidy_up_keychain_after_unlock(
     keyring: &dyn CredentialStore,
@@ -350,8 +352,12 @@ pub fn tidy_up_keychain_after_unlock(
 /// Ergebnis von [`tidy_up_keychain_after_unlock`] — nur für Log und T16.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeychainTidyResult {
+    /// Der Eintrag war gleich K und ist weg (oder war beim Löschen schon weg).
     Deleted,
+    /// Ein Eintrag liegt noch dort: ein anderer Schlüssel, ein unbrauchbarer
+    /// Eintrag, ein nicht erreichbarer Schlüsselbund oder ein Löschfehler.
     LeftAlone,
+    /// Im Schlüsselbund liegt kein Eintrag.
     NothingThere,
 }
 
@@ -392,9 +398,9 @@ pub enum LossWarning {
 /// entweder aus dem Schlüsselbund (Einrichten aus den Einstellungen) oder
 /// gerade erzeugt (Einrichten aus D1, wo es keinen gibt).
 ///
-/// `delete_from_keychain` sagt, ob am Ende der Schlüsselbund-Eintrag weg
-/// soll. Aus D1 gibt es keinen; dort ist es `false`, und die Funktion
-/// fasst den Schlüsselbund überhaupt nicht an.
+/// `delete_from_keychain` ist der Schlüsselbund, aus dem am Ende der Eintrag
+/// gelöscht werden soll. Aus D1 gibt es keinen; dort ist es `None`, und die
+/// Funktion fasst den Schlüsselbund überhaupt nicht an.
 ///
 /// Scheitert das Schreiben oder der Vergleich, bleibt der
 /// Schlüsselbund-Eintrag unberührt (T13: „Fehlerinjektion nach dem
@@ -485,8 +491,9 @@ pub enum KeychainOverwrite {
 /// in den Schlüsselbund schreiben, zurücklesen, vergleichen, dann
 /// Verpackungsdatei entfernen".
 ///
-/// Scheitert eine der drei ersten Stufen, bleibt die Verpackungsdatei
-/// liegen und der Modus damit unverändert.
+/// Scheitert ein Schritt vor dem Entfernen der Verpackungsdatei, bleibt sie
+/// liegen und der Modus damit unverändert. Scheitert erst das Entfernen,
+/// liegen beide Kopien von K vor (`FileFailed`).
 ///
 /// **Vorher wird gelesen** (Klarstellung 10b): Es gibt genau einen Platz je
 /// Benutzer für K im Schlüsselbund. Liegt dort schon ein **anderer**
@@ -928,8 +935,10 @@ fn check_new_password(
     Ok(())
 }
 
-/// A17: „Passwort falsch" und „Datei beschädigt" sind **ein** Fehler, alles
-/// andere ist ein Formatfehler und damit in A3 der Zustand *ungültig*.
+/// A17: „Passwort falsch" und „Datei beschädigt" sind **ein** Fehler. Ein
+/// zu kurzes Passwort ist `PasswordRejected`; Format-, Parameter- und
+/// Schlüsselableitungsfehler sind `UnusableWrappingFile` und damit in A3 der
+/// Zustand *ungültig*.
 fn classify_unwrap_error(err: KeyWrapError) -> MasterPasswordError {
     match err {
         KeyWrapError::AuthenticationFailed => MasterPasswordError::WrongPasswordOrDamagedFile,

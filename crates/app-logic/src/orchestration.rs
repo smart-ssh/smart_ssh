@@ -27,7 +27,8 @@
 //! andere auch — "automatisch weiterdenken" heißt nur, dass die KI
 //! Ergebnisse automatisch sieht, nie, dass künftige Kommandos automatisch
 //! ausgeführt werden (Spec 0021, Abschnitt 2). Begrenzt auf
-//! [`chat_turn::MAX_AUTO_FOLLOWUP_ROUNDS`] Runden (Spec 0021, Abschnitt 4)
+//! `chat_turn::MAX_AUTO_FOLLOWUP_ROUNDS` Runden seit der letzten
+//! Nutzerbeteiligung (Spec 0021, Abschnitt 4)
 //! sowie jederzeit manuell abbrechbar über `Session::auto_continue_stop`
 //! (Spec 0021, Abschnitt 5, `app_shell::commands::stop_auto_continuation`). Der
 //! Stopp bricht (Spec 0066) auch einen laufenden KI-Stream und die
@@ -48,8 +49,7 @@
 //!
 //! Testcode ist ausgenommen, aber **nicht von allein**: Ohne
 //! `allow-unwrap-in-tests` in einer `clippy.toml` meldet clippy auch jede
-//! Stelle in den per `#[cfg(test)] mod …;` eingebundenen Testdateien
-//! (nachgemessen: 366 Treffer). Die Ausnahme steht deshalb als `#[allow]`
+//! Stelle in den per `#[cfg(test)] mod …;` eingebundenen Testdateien. Die Ausnahme steht deshalb als `#[expect(…)]`
 //! an jeder Testmodul-Deklaration — lokal, statt workspaceweit, damit Lint
 //! und Ausnahme vollständig in `orchestration/` bleiben (Spec 0088,
 //! Nicht-Ziel „kein Lint außerhalb von `orchestration/`").
@@ -124,7 +124,7 @@ pub(crate) use chat_turn::{
     seal_for_compaction, wait_for_ai_request_slot, wait_for_rate_limit_budget, SIDE_CALL_MAX_TOKENS,
 };
 
-// `app-shell::mcp_backend` ruft dies direkt auf.
+// Nur `confirmation_explain` ruft dies auf.
 pub(crate) use action_exec::state_independent_escalation_code;
 #[cfg(any(test, feature = "test-support"))]
 pub use action_exec::{decide_proposed_command, ProposedCommandDecision};

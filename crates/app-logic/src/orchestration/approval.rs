@@ -7,7 +7,7 @@
 //! re-evaluation). `execute_suggested_command` and `execute_privileged`
 //! accept nothing else, so a command text cannot reach the SSH transport
 //! from this path without an approval. The guard test
-//! `exec_call_sites_guard` (in `tests_exec_guard.rs`) covers new call sites
+//! `exec_call_sites_are_allowlisted_and_not_stale` (in `tests_exec_guard.rs`) covers new call sites
 //! elsewhere.
 
 use ssh_manager_core::profiles::AiAction;

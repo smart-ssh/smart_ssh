@@ -15,11 +15,11 @@ use super::super::notes::execute_note_update;
 use super::super::remote_files::under_posix_sh;
 use super::super::remote_files::{execute_read_remote_file, execute_write_remote_file};
 
-/// Gibt zurück, ob die Aktion tatsächlich ausgeführt wurde (d.h. ob ihr
-/// Ergebnis in `context.history` gelandet ist) — bei einem Fehlschlag
-/// (`SshError`/`ProfileError`) ist der Kontext unverändert, eine
-/// automatische Folgerunde (s. Moduldoc) würde dann nur denselben
-/// Vorschlag erneut auslösen, statt der KI etwas Neues mitzuteilen.
+/// Gibt zurück, ob der KI ein Ergebnis im Kontext hinterlegt wurde. Das gilt
+/// auch für einen Fehlschlag (`SshError`/`ProfileError`): er wird als
+/// `ActionError` aufgezeichnet (`emit_action_error`), damit die KI in der
+/// automatischen Folgerunde (s. Moduldoc) etwas Neues erfährt statt
+/// denselben Vorschlag zu wiederholen.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub(super) async fn execute_action(
     session: &Session,
@@ -264,7 +264,7 @@ pub(super) fn has_dollar_quoting(command: &str) -> bool {
 /// Bestätigung still nach. Der Fallback dort bekommt genau den im Dialog
 /// gesendeten Wert durchgereicht, ist also an die Ankündigung gebunden.
 ///
-/// For a command this is the escalation fact and stays as broad as before:
+/// For a command this is the escalation fact and is deliberately broad:
 /// every command that starts with `sudo`/`doas`. Whether the password is
 /// really fed is [`feeds_stored_sudo_password`].
 /// Issue #1667: ohne Befehlsausführung gibt es keinen Sudo-Fallback, also
@@ -521,7 +521,11 @@ impl SudoFeedFacts {
 /// command while a sudo password is stored, so that the AI learns why the
 /// password did not help: the command was not one simple `sudo` call, or
 /// sudo did not ask with its usual prompt (e.g. a PAM module with its own
-/// prompt). `None` when the command succeeded or sudo did ask.
+/// prompt). When the password was not fed, the note names the shell refusal
+/// (unknown shell, non-POSIX shell syntax, `$'...'` quoting) or else the
+/// "not one simple call" reason. `None` when the command was cancelled or
+/// succeeded, did not start with `sudo`, no password is stored, the login is
+/// root, or sudo did ask.
 pub(super) fn sudo_password_note(
     session: &Session,
     facts: &SudoFeedFacts,
@@ -685,7 +689,7 @@ async fn run_prepared_command(
                 running.run(cancel_rx, live_sink).await
             }
             // Transport without split start/run: keeps the lock for the
-            // whole command, as before.
+            // whole command.
             None => {
                 transport
                     .execute_streaming(run_command, stdin, cancel_rx, live_sink)

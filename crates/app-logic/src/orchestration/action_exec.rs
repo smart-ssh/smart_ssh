@@ -131,8 +131,6 @@ mod tests_sudo_backup;
 mod tests_sudo_ending;
 #[cfg(test)]
 mod tests_sudo_fallback_quoting;
-// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
-#[cfg(test)]
 // Test code exception to the `deny` (see `orchestration.rs`, module head).
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
@@ -202,7 +200,7 @@ mod tests_propose_steps;
 /// Spec 0088, A1.4: Die Entscheidung der Filter-Engine, angereichert um das
 /// bereits registrierte Warten.
 ///
-/// Spiegelt [`Decision`] Variante für Variante, trägt im `Confirm`-Zweig aber
+/// Spiegelt `Decision` Variante für Variante, trägt im `Confirm`-Zweig aber
 /// zusätzlich den [`PendingConfirmation`]-Guard. Die Invariante trägt der
 /// Typ: Ein `Confirm`-Zweig ohne Empfänger lässt sich nicht konstruieren.
 pub(super) enum PreparedDecision<'a> {

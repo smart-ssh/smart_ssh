@@ -85,8 +85,8 @@ pub(super) fn log_command_execution(
     );
 }
 
-/// Spec 0094, A1.4/A1.7: `command` war hier schon redigiert, `error = %err`
-/// nicht — und `SshError`s `Display` gibt bei `ConnectionFailed`/
+/// Spec 0094, A1.4/A1.7: `command` kommt bereits redigiert an, der
+/// Fehlertext (`err.to_string()`) wird hier redigiert — `SshError`s `Display` gibt bei `ConnectionFailed`/
 /// `ChannelError`/`CredentialResolutionFailed` freien Text der darunter
 /// liegenden Bibliothek wieder, der das Kommando enthalten kann. Ab `warn`
 /// bleiben Kommandolänge (in Bytes, Issue #143) und `code()`.

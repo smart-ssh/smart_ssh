@@ -76,8 +76,10 @@ impl Drop for TurnClaim<'_> {
 /// beim Trennen); (3) den Turn-Slot belegen, damit kein Turn dazwischen
 /// startet, und noch einmal auf eine offene Bestätigung prüfen; (4) eine
 /// offene KI-Rückfrage beenden, neue Zeile anlegen, alte beenden; (5) Verlauf
-/// (bis auf das OS-Banner), Zusammenfassung, Kontextgröße und Stopp-Flag
-/// zurücksetzen und auf die neue Zeile umschalten. Schlägt das Anlegen der
+/// (bis auf das OS-Banner, samt der parallelen MCP-Herkunftsmarkierungen),
+/// Zusammenfassung, Kontextgröße und Stopp-Flag zurücksetzen, bei einer neuen
+/// Zeile auf diese umschalten und den Chat für die Beobachter wieder als noch
+/// nicht angekündigt markieren (`reset_chat_announced`). Schlägt das Anlegen der
 /// neuen Zeile fehl, bleiben Verlauf und Chat-Zeile unverändert (der Titel des
 /// alten Chats und eine beendete KI-Rückfrage bleiben davon unberührt). Der
 /// `context`-Lock wird nie über Datenbankzugriffe gehalten.
