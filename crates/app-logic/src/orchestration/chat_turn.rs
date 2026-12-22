@@ -546,11 +546,13 @@ enum RoundOutcome {
     /// Issue #604: the response held only invalid tool calls (feedback is in
     /// the history). One follow-up round lets the model correct itself.
     InvalidOnly,
-    /// Keine Folgerunde: Keine Aktion ergab ein Ergebnis für die KI (nur Text,
-    /// Stopp, Fehler, Abschneiden oder Verweigerung ohne Aktionsergebnis),
-    /// oder es wurde eine Frage gestellt (verworfene Bestätigung
-    /// eingeschlossen). Hat eine Aktion schon ein Ergebnis, folgt trotz
-    /// Fehler, Abschneiden oder Verweigerung in derselben Runde `Continue`.
+    /// Keine Folgerunde: Keine Aktion ergab ein Ergebnis für die KI (nur
+    /// Text, Fehler, Abschneiden oder Verweigerung ohne Aktionsergebnis), oder
+    /// es wurde eine Frage gestellt (verworfene Bestätigung eingeschlossen).
+    /// Ein Stopp während des Streams und ein Fehler beim Versiegeln des
+    /// Requests beenden die Runde immer so, auch wenn schon eine Aktion lief.
+    /// Sonst folgt trotz Fehler, Abschneiden oder Verweigerung `Continue`,
+    /// sobald eine Aktion ein Ergebnis hatte.
     Finished,
     /// Stopp, bevor der Request überhaupt rausging (Spec 0066, §1).
     StoppedBeforeSend,
