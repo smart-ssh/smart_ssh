@@ -73,11 +73,12 @@ async fn refuse_missing_capability(ctx: &ProposeCtx<'_>, action: &AiAction) -> O
     )
 }
 
-/// Gibt zurück, ob für die KI ein Ergebnis im Kontext gelandet ist (Ausführung,
-/// Fehlerbericht, Ablehnung oder Blockade), sodass eine automatische
-/// Folgerunde sinnvoll ist. `false`, wenn nichts davon geschah (z.B. eine
-/// wegen Stopp übersprungene Auto-Ausführung oder eine verworfene
-/// Bestätigung).
+/// Gibt zurück, ob eine automatische Folgerunde sinnvoll ist: `true`, wenn für
+/// die KI ein Ergebnis im Kontext gelandet ist (Ausführung, Fehlerbericht,
+/// Ablehnung oder Blockade). `false`, wenn nichts davon geschah (eine
+/// verworfene Bestätigung) oder wenn die Kette gestoppt wurde: eine wegen
+/// Stopp übersprungene Auto-Ausführung schreibt ein abgebrochenes Ergebnis
+/// in den Verlauf (`skip_auto_exec_after_stop`), liefert aber `false`.
 ///
 /// `earlier_rejection` (Spec 0068, Teil 4): gemeinsam für alle
 /// Aktionen EINER KI-Antwort. Wird hier gesetzt, sobald eine Aktion
@@ -1009,7 +1010,9 @@ pub(super) async fn auto_exec_rules_for(
     action: &AiAction,
     evaluation: &EvaluationTrace,
 ) -> Vec<crate::dto::AutoExecRuleDto> {
-    // Only filter-evaluated actions carry rule matches; notes never auto-run.
+    // Only filter-evaluated actions carry rule matches; notes are never
+    // evaluated, and a file write never auto-runs (`evaluate_action`).
+    // Hence file writes are not listed either.
     if !matches!(
         action,
         AiAction::SuggestCommand { .. } | AiAction::ReadRemoteFile { .. }
@@ -1033,6 +1036,8 @@ pub(super) async fn auto_exec_rules_for(
 /// ein abgebrochenes Kommando gemeldet (Spec 0027, `cancelled: true`,
 /// leere Ausgabe) — die Aktionskarte zeigt dadurch „abgebrochen" statt
 /// dauerhaft „läuft", und die KI sieht im Verlauf, dass nichts lief.
+/// Gibt immer `false` zurück: Das gespeicherte Ergebnis löst keine
+/// Folgerunde aus (die Kette wurde ja gestoppt).
 pub(super) async fn skip_auto_exec_after_stop(
     session: &Session,
     session_id: SessionId,

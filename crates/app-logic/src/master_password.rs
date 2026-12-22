@@ -68,8 +68,9 @@ pub enum MasterPasswordError {
     /// „ließ sich nicht schreiben“), und es ist der Fall, in dem **nichts**
     /// verändert wurde.
     WrappingFileUnreachable { detail: String },
-    /// Der Schlüsselbund hat nicht geantwortet (A15: dann wird die
-    /// Verpackungsdatei **nicht** entfernt).
+    /// Der Schlüsselbund hat nicht geantwortet, ließ sich nicht schreiben oder
+    /// gab beim Zurücklesen etwas anderes zurück (A15: beim Wechsel zurück auf
+    /// den Schlüsselbund wird die Verpackungsdatei dann **nicht** entfernt).
     KeychainFailed { detail: String },
     /// A15/Klarstellung 10b: Im Schlüsselbund liegt schon ein Schlüssel,
     /// und es ist **nicht** der, der gerade gilt.
@@ -296,8 +297,7 @@ pub fn unlock(db_path: &Path, password: &SecretString) -> Result<RootKey, Master
 /// wenn er gleich K ist; sonst nichts gelöscht, Warnung ins Log. Ist der
 /// Schlüsselbund nicht erreichbar: nichts tun, Warnung ins Log."
 ///
-/// Scheitert nie: Jeder Ausgang außer „nichts da" und dem Löschen ist eine
-/// Log-Zeile. Der Rückgabewert unterscheidet drei Zustände (gelöscht,
+/// Scheitert nie: Jeder Ausgang außer „nichts da" ist eine Log-Zeile. Der Rückgabewert unterscheidet drei Zustände (gelöscht,
 /// bewusst liegen gelassen, nichts vorhanden) — für T16.
 #[expect(clippy::cognitive_complexity, reason = "split planned")]
 pub fn tidy_up_keychain_after_unlock(
@@ -370,14 +370,13 @@ pub enum KeychainTidyResult {
 /// ohne dass es jemand liest — und `true` wäre an der Aufrufstelle nicht
 /// zuzuordnen.
 ///
-/// **Warum das Backend es überhaupt prüft** (Klarstellung 12,
-/// Q-BL-0314-02, K3 entschieden): Länge und Wiederholung prüft es längst
-/// doppelt, weil ein Kommandoaufruf die Maske umgeht. Für die Bestätigung
-/// galt das nicht — das Häkchen hielt allein die Oberfläche, und ein
-/// direkter Aufruf von `set_up_master_password` richtete ein
-/// Master-Passwort ein, ohne dass die Warnung je gelesen worden sein muss.
-/// Nach E10 gibt es danach keine Wiederherstellung; genau dieser Schritt
-/// braucht die Zusage am wenigsten umgehbaren Ort.
+/// **Warum das Backend es prüft** (Klarstellung 12): Länge und Wiederholung
+/// prüft es doppelt, weil ein Kommandoaufruf die Maske umgeht. Dasselbe gilt
+/// für die Bestätigung: Hielte sie allein die Oberfläche, richtete ein
+/// direkter Aufruf von `set_up_master_password` ein Master-Passwort ein,
+/// ohne dass die Warnung je gelesen worden sein muss. Nach E10 gibt es danach
+/// keine Wiederherstellung; genau dieser Schritt braucht die Zusage am
+/// schwersten umgehbaren Ort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LossWarning {
     /// Standard: Es wird kein Master-Passwort eingerichtet und nichts
@@ -428,7 +427,7 @@ pub fn set_up_master_password(
     write_and_verify_wrapping(db_path, root_key, password)?;
 
     // **Erst jetzt** der Schlüsselbund. Bis hierher ist K an zwei Stellen;
-    // ab hier nur noch in der Verpackung.
+    // das Löschen nimmt die Schlüsselbund-Kopie weg, die Verpackung bleibt.
     if let Some(keyring) = delete_from_keychain {
         match keyring.delete(&CredentialRef::new(CHAT_CONTENT_ENCRYPTION_KEY_REF)) {
             Ok(()) | Err(CredentialError::NotFound(_)) => {}
@@ -718,9 +717,9 @@ fn write_and_read_back(
 /// prüfen, dass das **alte** Passwort noch gilt, ohne den Schalter von Hand
 /// aufzuräumen.
 ///
-/// **Thread-lokal, nicht global** (gemessen: ein `static AtomicBool` ließ den
-/// Schalter in einen nebenläufig laufenden Test überlaufen und machte dessen
-/// Verpacken grundlos rot). Jeder `#[test]` läuft auf seinem eigenen Thread,
+/// **Thread-lokal, nicht global:** Ein globaler Schalter liefe in einen
+/// nebenläufig laufenden Test über und machte dessen Verpacken grundlos rot.
+/// Jeder `#[test]` läuft auf seinem eigenen Thread,
 /// also wirkt der Schalter genau dort, wo er gesetzt wurde.
 #[cfg(any(test, feature = "test-support"))]
 pub mod fail_the_next_wrapping_check {

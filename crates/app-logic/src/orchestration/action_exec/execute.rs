@@ -254,9 +254,10 @@ pub(super) fn has_dollar_quoting(command: &str) -> bool {
     false
 }
 
-/// Spec 0018, Abschnitt 7 / Spec 0068, Teil 3: ob die Aktion das hinterlegte Sudo-Passwort nutzt bzw. nutzen KANN —
-/// steuert die Ankündigung im Bestätigungsdialog (`usesStoredSudoPassword`)
-/// und die Eskalation auf `Confirm`.
+/// Spec 0018, Abschnitt 7 / Spec 0068, Teil 3: ob die Aktion das hinterlegte
+/// Sudo-Passwort nutzt bzw. nutzen KANN — steuert die Eskalation auf `Confirm`
+/// (`risk.rs`, `escalation.rs`). Die Ankündigung im Bestätigungsdialog kommt
+/// dagegen aus [`feeds_stored_sudo_password`].
 ///
 /// Spec 0068, Teil 3 (Release-Gate C): für `WriteRemoteFile` auch dann,
 /// wenn Sudo erst als Fallback nach einem Rechte-Fehler nötig würde
@@ -264,9 +265,9 @@ pub(super) fn has_dollar_quoting(command: &str) -> bool {
 /// Bestätigung still nach. Der Fallback dort bekommt genau den im Dialog
 /// gesendeten Wert durchgereicht, ist also an die Ankündigung gebunden.
 ///
-/// For a command this is the escalation fact and is deliberately broad:
-/// every command that starts with `sudo`/`doas`. Whether the password is
-/// really fed is [`feeds_stored_sudo_password`].
+/// For a command this is deliberately broad: every command that starts with
+/// `sudo`/`doas`. Whether the password is really fed is
+/// [`feeds_stored_sudo_password`].
 /// Issue #1667: ohne Befehlsausführung gibt es keinen Sudo-Fallback, also
 /// keine Ankündigung und keine Eskalation.
 pub(super) fn uses_stored_sudo_password(session: &Session, action: &AiAction) -> bool {

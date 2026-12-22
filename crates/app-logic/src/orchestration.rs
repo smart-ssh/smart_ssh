@@ -116,9 +116,10 @@ pub use attachments::{
 };
 pub use chat_turn::{run_chat_turn, RETRY_NOT_POSSIBLE};
 pub use new_chat::{chat_switching_error, start_new_chat, CHAT_SWITCHING, NEW_CHAT_BUSY};
-// `push_history`/`PENDING_ACTION_CONFIRM_TIMEOUT`/`SSH_HOST_KEY_CONFIRM_TIMEOUT`: auch von `app-shell`
-// gebraucht (`commands::chat`/`commands::connect`), deshalb `pub` statt
-// `pub(crate)` (Spec 0084, A6.4).
+// `push_history` and `SSH_HOST_KEY_CONFIRM_TIMEOUT` are also used by `app-shell`
+// (`commands::chat`/`commands::connect`), hence `pub` instead of `pub(crate)`
+// (Spec 0084, A6.4). `PENDING_ACTION_CONFIRM_TIMEOUT` is not used there; it is
+// exported alongside them as the other confirmation timeout.
 pub use chat_turn::{push_history, PENDING_ACTION_CONFIRM_TIMEOUT, SSH_HOST_KEY_CONFIRM_TIMEOUT};
 pub(crate) use chat_turn::{
     seal_for_compaction, wait_for_ai_request_slot, wait_for_rate_limit_budget, SIDE_CALL_MAX_TOKENS,

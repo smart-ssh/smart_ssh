@@ -132,9 +132,10 @@ pub(crate) const SIDE_CALL_MAX_TOKENS: u32 = 4096;
 pub const PENDING_ACTION_CONFIRM_TIMEOUT: std::time::Duration =
     std::time::Duration::from_secs(3 * 24 * 3600);
 
-/// Host-key confirmation while connecting (Spec 0068, Teil 5b): stays at one
-/// hour. A connection attempt waiting for it holds a half-open session, so
-/// unlike an action proposal it should not linger for days.
+/// Host-key confirmation while connecting (Spec 0068, Teil 5b): one hour. A
+/// connection attempt waiting for it holds a half-open session, so unlike an
+/// action proposal ([`PENDING_ACTION_CONFIRM_TIMEOUT`]) it should not linger
+/// for days.
 pub const SSH_HOST_KEY_CONFIRM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// Spec 0034, Abschnitt 4: "Jede Nachricht ... wird fortlaufend
@@ -146,10 +147,8 @@ pub const SSH_HOST_KEY_CONFIRM_TIMEOUT: std::time::Duration = std::time::Duratio
 /// `chat_sessions`-Zeile gebunden ist (`chat_session_store`/
 /// `chat_session_id` beide `Some`, s. `Session`-Doc-Kommentar) — Tests
 /// bleiben dadurch unverändert reines In-Memory-Verhalten. MCP-Herkunft
-/// wird NICHT hier abgefangen (eine MCP-Aktion kann durchaus dieselbe,
-/// bereits persistierte Session eines offenen Menschen-Tabs mitnutzen, s.
-/// `mcp_backend::AppMcpBackend::ensure_session`) — dafür gibt es
-/// `push_history_scoped` mit explizitem `persist: false`.
+/// wird NICHT hier abgefangen, sondern vom Aufrufer entschieden — dafür gibt
+/// es `push_history_scoped` mit explizitem `persist: false`.
 ///
 /// Ein Persistenzfehler beendet den Chat-Turn nicht (nur geloggt) — ein
 /// DB-Schreibfehler mitten in einer laufenden KI-Antwort dem Nutzer als
@@ -163,10 +162,10 @@ pub async fn push_history(session: &Session, message: ChatMessage) {
 /// Wie [`push_history`], mit expliziter Kontrolle darüber, ob die
 /// Nachricht auch persistiert wird (Spec 0040, Abschnitt 4): `persist:
 /// false` für MCP-Herkunft — Spec 0034, Abschnitt 10 verlangt, dass
-/// MCP-Aktionen keine persistierte, wiederaufnehmbare Historie erzeugen,
-/// selbst wenn sie (weil bereits ein Tab für denselben Server offen ist,
-/// s. `mcp_backend::AppMcpBackend::ensure_session`) dieselbe `Session` samt
-/// `chat_session_id` eines Menschen-Tabs mitnutzen. Der In-Memory-
+/// MCP-Aktionen keine persistierte, wiederaufnehmbare Historie erzeugen.
+/// Eine MCP-Sitzung hat ohnehin keine `chat_sessions`-Zeile und nutzt nie
+/// die Sitzung eines Nutzer-Tabs (`mcp_backend::AppMcpBackend::
+/// ensure_session`); das Flag hält die Regel unabhängig davon ein. Der In-Memory-
 /// `SessionContext` wird in JEDEM Fall aktualisiert — nur der DB-
 /// Schreibzugriff wird unterdrückt, s. Aufrufer in `handle_action_
 /// proposed`/`handle_user_decision`/`execute_*`.
@@ -176,7 +175,7 @@ pub(crate) async fn push_history_scoped(session: &Session, message: ChatMessage,
         // `mcp_origin_flags` is maintained under the SAME `context` lock as
         // the `history.push` itself (atomic: no other `push_history_scoped`
         // call can slip between the two pushes, see the doc comment of
-        // `Session::mcp_origin_flags`). `!persist` is exactly the condition
+        // `SafetyState::mcp_origin_flags`). `!persist` is exactly the condition
         // that also controls the exclusion from `chat_messages` persistence
         // (Spec 0034 §10): one source of truth, no second mechanism.
         let mut ctx = session.ai.context.lock().await;
@@ -246,14 +245,12 @@ pub(crate) async fn emit_activity_for_action(
 }
 
 /// Spec 0051, Teil 2: Mindestabstand zwischen zwei `AiProvider::send()`-
-/// Aufrufen derselben Sitzung. Alle Aufrufstellen (Haupt-Chat, Risiko-
-/// Zweitmeinung, Einschleusungs-Check, Auto-Titel, Notiz-Vorschlag) sind
-/// bereits strikt seriell — jede einzelne wird vollständig `.await`et,
-/// bevor die nächste beginnt —, aber
-/// ohne jeden zeitlichen Abstand: eine Anfrage, die unmittelbar nach einem
-/// 429 der vorherigen abgeschickt wird, trifft in der Praxis dasselbe
-/// Rate-Limit-Fenster (im real reproduzierten Fall lagen nur 31ms
-/// dazwischen). 300ms sind bewusst klein genug, um für den Nutzer nicht
+/// Aufrufen derselben Sitzung. Die Aufrufstellen (Haupt-Chat,
+/// Risiko-Zweitmeinung, Einschleusungs-Check, Auto-Titel, Notiz-Vorschlag,
+/// Verlaufs-Zusammenfassung) laufen nacheinander, aber ohne jeden
+/// zeitlichen Abstand: eine Anfrage, die unmittelbar nach einem 429 der
+/// vorherigen abgeschickt wird, trifft in der Praxis dasselbe
+/// Rate-Limit-Fenster. 300ms sind bewusst klein genug, um für den Nutzer nicht
 /// spürbar zu sein (deutlich unter der Reaktionszeit, die ein Streaming-
 /// Antwortbeginn ohnehin braucht), aber groß genug, um zwei App-intern
 /// ausgelöste Anfragen aus demselben Burst zeitlich zu trennen.
@@ -381,7 +378,7 @@ pub async fn run_chat_turn(
     // aber beim Verbinden nicht eingerichtet werden konnte.
     super::action_exec::announce_second_opinion_setup_failure(session, session_id, emitter);
     // Das Stopp-Flag wird NICHT hier zurückgesetzt, sondern in
-    // `app_shell::commands::send_chat_message_impl` atomar mit dem Start des
+    // `app_shell::commands::send_turn_impl` atomar mit dem Start des
     // Turns (Spec 0066: ein Reset erst hier, nach
     // mehreren DB-Zugriffen, verschluckte einen früh gedrückten Stopp).
     // Issue #604: consecutive responses with only invalid tool calls.
@@ -416,8 +413,8 @@ pub async fn run_chat_turn(
             // Spec 0066, §2: während der vorigen Runde eingereihte
             // Nutzer-Nachrichten gehen mit dieser Anfrage mit — als ganz
             // normale Nutzer-Nachrichten im Verlauf (außerhalb jeder
-            // Fence, selber Pfad wie `send_chat_message_impl`). Nur hier
-            // UND in `send_chat_message_impl` entnommen, nie aus Tool-Output.
+            // Fence, selber Pfad wie `send_turn_impl`). Nur hier
+            // UND in `send_turn_impl` (am Turn-Ende) entnommen, nie aus Tool-Output.
             let queued = session.take_queued_user_messages();
             if !queued.is_empty() {
                 injected_queued_messages = true;
@@ -550,7 +547,8 @@ enum RoundOutcome {
     /// Issue #604: the response held only invalid tool calls (feedback is in
     /// the history). One follow-up round lets the model correct itself.
     InvalidOnly,
-    /// Runde regulär beendet (oder während des Streams gestoppt).
+    /// Keine Folgerunde: Runde regulär beendet, gestoppt, mit Fehler oder
+    /// Ablehnung des Requests, abgeschnitten, oder nur Text ohne Aktion.
     Finished,
     /// Stopp, bevor der Request überhaupt rausging (Spec 0066, §1).
     StoppedBeforeSend,
@@ -624,12 +622,12 @@ async fn run_one_round(
     // which may run the summary AI call for a long time: a temporary in
     // argument position lives until the end of the whole statement, so the
     // lock would block every concurrent reader/writer (e.g.
-    // `send_chat_message_impl` for a new message in another tab of the same
+    // `send_turn_impl` for a new message in another tab of the same
     // session) for up to `SUMMARY_CALL_TIMEOUT`.
     let system_context_parts = session.ai.system_context_parts.lock().await.clone();
     // Spec 0057, §3: "vor jedem `AiProvider::send()`-Aufruf" — kompaktiert
     // nur die an den Provider gesendete Kopie, die gespeicherte Historie in
-    // `session.context`/der DB bleibt unangetastet (s.
+    // `session.ai.context`/der DB bleibt unangetastet (s.
     // `compaction::compact_for_send`-Moduldoc).
     request_context = crate::compaction::compact_for_send(
         session,
@@ -1129,7 +1127,7 @@ pub(super) async fn flush_text_buffer(session: &Session, buffer: &mut String) {
         return;
     }
     let text = std::mem::take(buffer);
-    // Spec 0057, §1.1, vierter Punkt: "KI-Nachricht". Immer
+    // Spec 0057, §1.1, Punkt "KI-Nachricht". Immer
     // `LedgerSource::Ai` — dieser Text ist buchstäblich die vom
     // `AiProvider` gestreamte Antwort, unabhängig davon, ob die auslösende
     // Aktion über den internen Chat oder MCP kam (Letzteres läuft ohnehin

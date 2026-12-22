@@ -200,13 +200,19 @@ pub(crate) async fn check_for_injected_instructions(
     }
 }
 
-/// Issue #102: einmaliger Sitzungs-Hinweis, wenn die Zweitmeinung in den
-/// Einstellungen aktiviert war, beim Verbinden aber nicht eingerichtet
-/// werden konnte (Provider gelöscht, ungültige ID, Zugangsdaten nicht
-/// auflösbar). Die Sitzung läuft ohne Zweitmeinung und
-/// Injection-Check, aber nicht stillschweigend. Wird beim Start eines
-/// Chat-Turns und bei jedem Aktionsvorschlag aufgerufen (auch MCP) und
-/// sendet nur beim ersten Mal.
+/// Einmalige Sitzungs-Hinweise (je höchstens einmal pro Sitzung, über ein
+/// Pending-Flag in `SafetyState`), wenn beim Verbinden ein Schutz nicht wie
+/// eingestellt eingerichtet werden konnte, die Sitzung aber läuft:
+/// - Issue #102: die Zweitmeinung war aktiviert, konnte aber nicht
+///   eingerichtet werden (Provider gelöscht, ungültige ID, Zugangsdaten nicht
+///   auflösbar); Zweitmeinung und Injection-Check fehlen.
+/// - Issue #231: die Injection-Prüfung ist am Server an, aber ohne Anbieter
+///   nicht aktiv.
+/// - Issue #843: Geheimnis-Werte dieses Servers konnten nicht geladen werden
+///   und werden evtl. nicht maskiert.
+///
+/// Wird beim Start eines Chat-Turns und bei jedem Aktionsvorschlag
+/// aufgerufen (auch MCP).
 pub(crate) fn announce_second_opinion_setup_failure(
     session: &Session,
     session_id: SessionId,
