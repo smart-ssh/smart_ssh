@@ -492,7 +492,7 @@ Nach Themen:
   der seine Geheimnisse vor dem eines schon angewendeten gelesen hat, wird
   verworfen, auch wenn er zuletzt fertig wird. Eine Sitzung, die gerade erst
   registriert wurde, liest die bekannten Geheimnisse der Erweiterung direkt
-  danach noch einmal und erweitert ihren Redactor damit; ein Geheimnis, das
+  danach noch einmal und erweitert ihren Redactor damit (nie weniger als vorher); ein Geheimnis, das
   zwischen dem Lesen beim Verbinden und der Registrierung dazukam, wird
   also maskiert.
 - **Testhilfen:** `ext::test_support` (nur mit `test-support`); sie nennt auch

@@ -11,17 +11,18 @@ fn flag(session: &crate::session::Session) -> bool {
 }
 
 fn apply(session: &crate::session::Session, incomplete: bool, between: impl FnOnce()) {
+    let manager = crate::session::SessionManager::new();
     let secrets: Vec<SecretString> = vec![];
     let (redactor, _) = redactor_with_secrets_checked(None, &secrets);
-    apply_rebuilt_redactor(
+    assert!(apply_rebuilt_redactor(
         session,
-        crate::session::next_rebuild_generation(),
+        manager.begin_rebuild(),
         redactor,
         &secrets,
         !incomplete,
         incomplete,
         between,
-    );
+    ));
 }
 
 /// Another rebuild cannot run between a swap and its flag store: the lock is
@@ -91,56 +92,123 @@ fn secret(s: &str) -> SecretString {
 }
 
 /// Issue #2334: two overlapping rebuilds of one server; the one that read the
-/// older secret set is applied last and must not replace the newer set.
+/// older secret set is applied last and must not replace the newer set, but
+/// its secrets still extend the literal set, and the flag stays as it was.
 #[test]
 fn test_older_rebuild_applied_last_does_not_replace_the_newer_secret_set() {
-    // Own server id: the applied generation is tracked per server.
     let mut session = test_session(vec![], MockSshTransport::default());
     session.set_server_id_for_tests(ServerId::new());
-    let older = crate::session::next_rebuild_generation();
-    let newer = crate::session::next_rebuild_generation();
+    let manager = crate::session::SessionManager::new();
+    let older = manager.begin_rebuild();
+    let newer = manager.begin_rebuild();
     let old_set = [secret("old-secret-1111")];
-    let new_set = [secret("old-secret-1111"), secret("new-secret-2222")];
-    let apply_gen = |generation: u64, set: &[SecretString]| {
+    let new_set = [secret("new-secret-2222")];
+    let apply_ticket = |ticket, set: &[SecretString], incomplete: bool| {
         let (redactor, _) = redactor_with_secrets_checked(None, set);
-        apply_rebuilt_redactor(&session, generation, redactor, set, true, false, || {})
+        apply_rebuilt_redactor(
+            &session,
+            ticket,
+            redactor,
+            set,
+            !incomplete,
+            incomplete,
+            || {},
+        )
     };
-    assert!(apply_gen(newer, &new_set));
-    assert!(!apply_gen(older, &old_set));
+    // The newer rebuild is incomplete (raises the flag); the older one is
+    // complete and dropped: no swap, flag unchanged.
+    assert!(apply_ticket(newer, &new_set, true));
+    assert!(flag(&session));
+    assert!(!apply_ticket(older, &old_set, false));
+    assert!(flag(&session));
     let out = session
         .redactor
         .redact_text("a new-secret-2222 b old-secret-1111");
     assert!(!out.contains("new-secret-2222"), "{out}");
+    // Dropping the older rebuild must not mask less than applying it would
+    // have: its secrets extend the literal set.
     assert!(!out.contains("old-secret-1111"), "{out}");
 }
 
+/// Issue #2334: tickets of different managers do not influence each other.
+#[test]
+fn test_rebuild_ledger_belongs_to_the_manager() {
+    let session = test_session(vec![], MockSshTransport::default());
+    let a = crate::session::SessionManager::new();
+    let b = crate::session::SessionManager::new();
+    let _skipped = a.begin_rebuild();
+    let newer_in_a = a.begin_rebuild();
+    let in_b = b.begin_rebuild();
+    let (r1, _) = redactor_with_secrets_checked(None, &[]);
+    assert!(apply_rebuilt_redactor(
+        &session,
+        newer_in_a,
+        r1,
+        &[],
+        true,
+        false,
+        || {}
+    ));
+    let (r2, _) = redactor_with_secrets_checked(None, &[]);
+    assert!(apply_rebuilt_redactor(
+        &session,
+        in_b,
+        r2,
+        &[],
+        true,
+        false,
+        || {}
+    ));
+}
+
+struct Late(std::sync::Mutex<Vec<SecretString>>);
+impl SessionExtension for Late {
+    fn known_secrets(&self, _: &ServerScope) -> Vec<SecretString> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
 /// Issue #2334: a secret learned after the connect's read is masked once the
-/// registered session re-reads the extension's secrets.
+/// registered session re-reads the extension's secrets; literals the session
+/// already had (placeholder substitution) stay, and the sudo password is
+/// still masked by the rebuilt redactor.
 #[tokio::test]
 async fn test_secret_added_before_registration_is_masked_after_the_re_read() {
-    struct Late(std::sync::Mutex<Vec<SecretString>>);
-    impl SessionExtension for Late {
-        fn known_secrets(&self, _: &ServerScope) -> Vec<SecretString> {
-            self.0.lock().unwrap().clone()
-        }
-    }
     let srv = ssh_manager_core::testing::ServerBuilder::new()
         .name("web")
         .build();
     let store = crate::test_support::InMemoryProfileStore::new().with_server(srv.clone());
     let mut session = test_session(vec![], MockSshTransport::default());
     session.set_server_id_for_tests(srv.id);
-    // Known to the extension, not yet in the session's redactor (as if added
-    // after the connect's read).
-    let ext = Late(std::sync::Mutex::new(Vec::new()));
-    ext.0.lock().unwrap().push(secret("late-secret-3333"));
+    session
+        .redactor
+        .add_secret_values(&[secret("literal-4444")]);
+    let ext = Late(std::sync::Mutex::new(vec![secret("late-secret-3333")]));
     assert!(session
         .redactor
         .redact_text("x late-secret-3333")
         .contains("late-secret-3333"));
     extend_registered_session_redactor(&session, &store, Some(&ext)).await;
+    let out = session
+        .redactor
+        .redact_text("x late-secret-3333 literal-4444");
+    assert!(!out.contains("late-secret-3333"), "{out}");
+    assert!(!out.contains("literal-4444"), "{out}");
+    assert!(!flag(&session));
+}
+
+/// Issue #2334: an incomplete lookup (store failure) raises the flag, like a
+/// rebuild does, and still masks the re-read secrets.
+#[tokio::test]
+async fn test_registration_extend_with_failing_store_raises_the_flag() {
+    let store = crate::test_support::InMemoryProfileStore::new();
+    store.fail_get_server.store(true, Ordering::SeqCst);
+    let session = test_session(vec![], MockSshTransport::default());
+    let ext = Late(std::sync::Mutex::new(vec![secret("late-secret-3333")]));
+    extend_registered_session_redactor(&session, &store, Some(&ext)).await;
+    assert!(flag(&session));
     assert!(!session
         .redactor
-        .redact_text("x late-secret-3333")
+        .redact_text("late-secret-3333")
         .contains("late-secret-3333"));
 }

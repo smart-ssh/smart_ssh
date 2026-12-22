@@ -51,8 +51,6 @@ use crate::state::{ActionId, SessionId};
 mod activity_events;
 mod capabilities;
 mod pending_requests;
-mod rebuild_generation;
-pub(crate) use rebuild_generation::{claim_rebuild_generation, next_rebuild_generation};
 mod untrusted_history;
 pub use activity_events::{spawn_user_activity_tick, USER_ACTIVITY_INTERVAL};
 pub use untrusted_history::history_contains_untrusted_content;
@@ -225,9 +223,11 @@ impl NormalSftpGuard<'_> {
 }
 
 /// Serialises "swap the redactor, then store the flag" across rebuilds, so
-/// the flag always mirrors the last applied swap (issue #1541). One lock for
-/// all sessions: it is held only around the swap and the store, never across
-/// an `.await`.
+/// the flag always mirrors the last applied swap (issue #1541). Also guards
+/// the per-server ledger of applied rebuild generations (issue #2334) and the
+/// literal-set updates of a rebuild, a dropped stale rebuild and the extend
+/// after a registration. One lock for all sessions: it is held only around
+/// those steps, never across an `.await`.
 pub(crate) static REDACTOR_APPLY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Swaps in a reconnect redactor and, if its lookup was incomplete, raises
@@ -245,14 +245,7 @@ pub(crate) fn apply_reconnect_redactor(
     session.swap_redactor(redactor);
     between();
     if incomplete {
-        session
-            .safety
-            .redaction_incomplete
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        session
-            .safety
-            .redaction_incomplete_notice_pending
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+        session.raise_redaction_incomplete();
     }
 }
 
@@ -876,6 +869,18 @@ impl Session {
         apply_reconnect_redactor(self, redactor, redaction_incomplete, || {});
         self.reopen_sftp_after_reconnect().await;
         self.forget_early_end_shell_verdict();
+    }
+
+    /// Raises "redaction incomplete" and queues the notice for the user. Never
+    /// lowers the flag. Call with [`REDACTOR_APPLY_LOCK`] held, in the same
+    /// step as the swap it belongs to.
+    pub(crate) fn raise_redaction_incomplete(&self) {
+        self.safety
+            .redaction_incomplete
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.safety
+            .redaction_incomplete_notice_pending
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Replaces the redactor of the open session (an extension's secret

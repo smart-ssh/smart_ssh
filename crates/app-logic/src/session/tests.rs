@@ -1908,24 +1908,22 @@ async fn test_rebuild_overtaken_while_reading_is_not_applied() {
     use crate::test_support::{InMemoryCredentialStore, InMemoryProfileStore};
     use secrecy::SecretString;
 
-    struct OvertakenWhileReading(ServerId);
+    struct OvertakenWhileReading(ServerId, Arc<SessionManager>);
     impl SessionExtension for OvertakenWhileReading {
         fn known_secrets(&self, _scope: &ServerScope) -> Vec<SecretString> {
             // A newer rebuild of the same server finishes during our read.
-            let newer = crate::session::next_rebuild_generation();
+            let newer = self.1.begin_rebuild();
             let guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
-            assert!(crate::session::claim_rebuild_generation(
-                &guard, self.0, newer
-            ));
+            assert!(newer.claim(&guard, self.0));
             vec![SecretString::from("stale-secret-88".to_string())]
         }
     }
 
-    let manager = SessionManager::new();
+    let manager = Arc::new(SessionManager::new());
     let server_id = ServerId::new();
     let id = Uuid::new_v4();
     manager.insert(id, Arc::new(dummy_session(server_id)));
-    let ext = OvertakenWhileReading(server_id);
+    let ext = OvertakenWhileReading(server_id, Arc::clone(&manager));
     rebuild_redactors_for_sessions(
         &manager,
         &InMemoryProfileStore::new(),
@@ -1934,7 +1932,13 @@ async fn test_rebuild_overtaken_while_reading_is_not_applied() {
         server_id,
     )
     .await;
-    // Dropped: the session still has its previous (empty) secret set.
+    // Dropped: nothing is swapped, but the stale rebuild's secrets still
+    // extend the literal set, so it masks at least what it used to.
     let text = "key=stale-secret-88";
-    assert_eq!(manager.get(id).unwrap().redactor.redact_text(text), text);
+    assert!(!manager
+        .get(id)
+        .unwrap()
+        .redactor
+        .redact_text(text)
+        .contains("stale-secret-88"));
 }

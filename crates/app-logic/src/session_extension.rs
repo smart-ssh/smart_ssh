@@ -471,7 +471,7 @@ pub async fn rebuild_redactors_for_sessions(
     server_id: ServerId,
 ) {
     // Issue #2334: taken before any read below, checked when applying.
-    let generation = crate::session::next_rebuild_generation();
+    let ticket = sessions_manager.begin_rebuild();
     let sessions: Vec<_> = sessions_manager
         .snapshot()
         .into_iter()
@@ -484,26 +484,7 @@ pub async fn rebuild_redactors_for_sessions(
     let (sudo, sudo_complete) =
         crate::server_redaction::read_sudo_password_checked_async(credential_store, server_id)
             .await;
-    let mut scope_complete = true;
-    let group_chain = match profile_store.get_server(&server_id).await {
-        Ok(server) => {
-            let (scope, incomplete) = server_scope_lookup(profile_store, &server).await;
-            scope_complete = !incomplete;
-            scope.group_chain
-        }
-        // Not stored (e.g. the local pseudo-server): no groups.
-        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => Vec::new(),
-        Err(_) => {
-            // Error kind only, never the message (ADR 0086).
-            tracing::warn!(
-                server_id = %server_id.0,
-                error_kind = "store_error",
-                "get_server failed during the redactor rebuild — keeping the known secrets"
-            );
-            scope_complete = false;
-            Vec::new()
-        }
-    };
+    let (group_chain, scope_complete) = rebuild_group_chain(profile_store, server_id).await;
     let lookup_complete = sudo_complete && scope_complete;
     for session in sessions {
         let scope = ServerScope {
@@ -525,7 +506,7 @@ pub async fn rebuild_redactors_for_sessions(
         let (redactor, compiled) = redactor_with_secrets_checked(sudo_now.as_ref(), &secrets);
         apply_rebuilt_redactor(
             &session,
-            generation,
+            ticket,
             redactor,
             &secrets,
             lookup_complete,
@@ -535,15 +516,41 @@ pub async fn rebuild_redactors_for_sessions(
     }
 }
 
+/// Group chain of a stored server for the extension scope of a rebuild, and
+/// whether the lookup was complete. A server that is not stored (e.g. the
+/// local pseudo-server) has no groups and is complete.
+async fn rebuild_group_chain(
+    profile_store: &dyn ProfileStore,
+    server_id: ServerId,
+) -> (Vec<GroupId>, bool) {
+    match profile_store.get_server(&server_id).await {
+        Ok(server) => {
+            let (scope, incomplete) = server_scope_lookup(profile_store, &server).await;
+            (scope.group_chain, !incomplete)
+        }
+        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => (Vec::new(), true),
+        Err(_) => {
+            // Error kind only, never the message (ADR 0086).
+            tracing::warn!(
+                server_id = %server_id.0,
+                error_kind = "store_error",
+                "get_server failed during the redactor rebuild — keeping the known secrets"
+            );
+            (Vec::new(), false)
+        }
+    }
+}
+
 /// Swaps in a rebuilt redactor and stores the matching "redaction incomplete"
-/// flag as one step with respect to other rebuilds. `generation` comes from
-/// `next_rebuild_generation`, taken before the secret read; a rebuild older
-/// than one already applied for the server is dropped (issue #2334) and
-/// `false` is returned. `between` runs after the swap, before the store (a
-/// test hook).
+/// flag as one step with respect to other rebuilds. `ticket` was taken before
+/// the secret read. A rebuild older than one already applied for the server
+/// (issue #2334) is stale: it swaps nothing and leaves the flag alone, but
+/// its `secrets` still extend the session's literal set, so it never masks
+/// less than it did before the ordering existed; `false` is returned. `between`
+/// runs after the swap, before the store (a test hook).
 pub(crate) fn apply_rebuilt_redactor(
     session: &crate::session::Session,
-    generation: u64,
+    ticket: crate::session::RebuildTicket<'_>,
     redactor: Box<dyn OutputRedactor>,
     secrets: &[SecretString],
     lookup_complete: bool,
@@ -551,7 +558,8 @@ pub(crate) fn apply_rebuilt_redactor(
     between: impl FnOnce(),
 ) -> bool {
     let guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
-    if !crate::session::claim_rebuild_generation(&guard, session.server_id, generation) {
+    if !ticket.claim(&guard, session.server_id) {
+        session.redactor.add_secret_values(secrets);
         return false;
     }
     if lookup_complete {
@@ -569,10 +577,7 @@ pub(crate) fn apply_rebuilt_redactor(
         .redaction_incomplete
         .store(incomplete, std::sync::atomic::Ordering::SeqCst);
     if incomplete {
-        session
-            .safety
-            .redaction_incomplete_notice_pending
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+        session.raise_redaction_incomplete();
     }
     true
 }
@@ -581,8 +586,11 @@ pub(crate) fn apply_rebuilt_redactor(
 /// secrets the extension knows now (issue #2334). A connect reads them in
 /// `build_session`, but the session joins the session map only afterwards; a
 /// rebuild requested in between does not reach it. Call right after the
-/// insert. Only extends (never replaces), and raises "redaction incomplete"
-/// when the lookup was incomplete, like a rebuild.
+/// insert. It masks like an incomplete-scope rebuild would: the scope is built
+/// as a rebuild builds it, and under the apply lock a redactor from the sudo
+/// password plus the union of the current literal set and the re-read secrets
+/// replaces the old one. It never shrinks the literal set, and raises
+/// "redaction incomplete" when the lookup was incomplete.
 pub async fn extend_registered_session_redactor(
     session: &crate::session::Session,
     profile_store: &dyn ProfileStore,
@@ -591,23 +599,24 @@ pub async fn extend_registered_session_redactor(
     if extension.is_none() {
         return;
     }
-    let local_tags = crate::dto::is_local(session.server_id).then(|| session.tags.clone());
-    let lookup = scope_lookup(profile_store, session.server_id, local_tags).await;
-    let secrets = known_secrets(extension, lookup.scope.as_ref());
-    let incomplete =
-        lookup.incomplete || known_secrets_incomplete(extension, lookup.scope.as_ref());
-    let _guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
-    session.redactor.add_secret_values(&secrets);
-    if incomplete {
-        session
-            .safety
-            .redaction_incomplete
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        session
-            .safety
-            .redaction_incomplete_notice_pending
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+    let (group_chain, scope_complete) = rebuild_group_chain(profile_store, session.server_id).await;
+    let scope = ServerScope {
+        server_id: session.server_id,
+        group_chain,
+        tags: session.tags.clone(),
+    };
+    let reread = known_secrets(extension, Some(&scope));
+    let incomplete = !scope_complete || known_secrets_incomplete(extension, Some(&scope));
+    let sudo = session.safety.sudo_password.get().map(|p| (*p).clone());
+    let guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
+    let mut union = session.redactor.literal_secret_values();
+    union.extend(reread);
+    let (redactor, compiled) = redactor_with_secrets_checked(sudo.as_ref(), &union);
+    session.swap_redactor_with_literals(redactor, &union);
+    if incomplete || !compiled {
+        session.raise_redaction_incomplete();
     }
+    drop(guard);
 }
 
 /// Redactor for a new session plus whether it is "redaction incomplete"
