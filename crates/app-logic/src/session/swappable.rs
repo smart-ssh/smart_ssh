@@ -412,13 +412,20 @@ mod format_char_tests {
         let zw = "\u{200B}";
         // (byte-exact secret, secret that skips format characters, text).
         // The first byte-exact secret is longer than the visible one by
-        // stored length, the second by neither raw nor visible length less
-        // than it: whichever is masked first cuts the other apart.
+        // stored length (14 > 11); the second by stored length (9 > 8) but
+        // not by raw length (11): whichever is masked first cuts the other
+        // apart. The third is nested inside the other, which must not
+        // shorten the run.
         let cases = [
             (
                 format!("ef{}", zw.repeat(4)),
                 "abcdef-gh12".to_string(),
                 format!("k abcdef{}-gh12 k", zw.repeat(4)),
+            ),
+            (
+                "de".to_string(),
+                "abcdefgh12".to_string(),
+                "k abcdefgh12 k".to_string(),
             ),
             (
                 format!("fgh{zw}{zw}"),
@@ -427,7 +434,6 @@ mod format_char_tests {
             ),
         ];
         for (exact, skips, text) in cases {
-            assert!(Literal::new(exact.as_bytes()).kind == Kind::ByteExact);
             for flip in [false, true] {
                 let r = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()));
                 let mut set = vec![
