@@ -106,8 +106,8 @@ fn is_bidi_format(c: char) -> bool {
     )
 }
 
-/// Redacts the text as received, strips control and bidi formatting
-/// characters, redacts again, then truncates. The first pass guarantees at
+/// Redacts the text as received, again with control characters removed, and
+/// again with bidi formatting characters removed too, then truncates. The first pass guarantees at
 /// least the masking of the unmodified text (stripping or converting a
 /// character can remove a boundary a pattern relies on); the second catches a
 /// secret that such a character had split and stripping joined. Truncating
@@ -122,20 +122,27 @@ fn redact_limit_checked(
     redactor: &dyn OutputRedactor,
 ) -> (String, bool) {
     let first_pass = redactor.redact_text(text);
-    let stripped: String = first_pass
+    // Control characters removed, bidi characters and separators kept: a
+    // boundary-anchored token can be bounded by one kind but not the other.
+    let no_controls: String = first_pass
+        .chars()
+        .filter(|&c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect();
+    let second_pass = redactor.redact_text(&no_controls);
+    let stripped: String = second_pass
         .chars()
         .filter_map(|c| match c {
             '\u{2028}' | '\u{2029}' => Some(match kind {
                 TextKind::Detail => '\n',
                 TextKind::SingleLine => ' ',
             }),
-            '\n' | '\t' => Some(c),
-            c if c.is_control() || is_bidi_format(c) => None,
+            c if is_bidi_format(c) => None,
             c => Some(c),
         })
         .collect();
     let redacted = redactor.redact_text(&stripped);
-    let redaction_changed = first_pass != text || redacted != stripped;
+    let redaction_changed =
+        first_pass != text || second_pass != no_controls || redacted != stripped;
     if redacted.chars().count() <= max {
         (redacted, redaction_changed)
     } else {

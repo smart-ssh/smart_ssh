@@ -389,3 +389,35 @@ fn stripping_or_converting_never_unmasks_what_the_raw_text_masks() {
         }
     }
 }
+
+/// Review of #2335, real boundary-anchored token (`\bgsk_…{32}\b`): a bidi
+/// character or separator directly after the token, followed by a word
+/// character, and a control character inside the token. Only the view with
+/// control characters removed and bidi characters kept sees the boundary.
+#[test]
+fn boundary_anchored_token_stays_masked_with_bidi_and_control_characters() {
+    let redactor = DefaultOutputRedactor::new();
+    let half = "A1b2C3d4E5f6G7h8";
+    for c in BIDI.into_iter().chain(['\u{2028}', '\u{2029}']) {
+        for text in [
+            format!("k gsk_{half}\u{1}{half}{c}tail"),
+            format!("k tail{c}gsk_{half}\u{1}{half}{c}tail"),
+            format!("k gsk_{half}{half}{c}tail"),
+        ] {
+            let a = activity_with("a", &text).sanitized(&redactor).unwrap();
+            for t in [&a.title, a.detail.as_ref().unwrap()] {
+                assert!(!t.contains(half), "{c:?}: {t}");
+            }
+            let (conf, hidden) =
+                checked_input("t", Some(&text), &text).sanitized_checked(&redactor);
+            assert!(hidden, "{c:?}");
+            for t in [
+                &conf.title,
+                conf.detail.as_ref().unwrap(),
+                &conf.options[0].label,
+            ] {
+                assert!(!t.contains(half), "{c:?}: {t}");
+            }
+        }
+    }
+}

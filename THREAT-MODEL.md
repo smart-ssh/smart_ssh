@@ -709,8 +709,8 @@ again, but not the red-risk check
 An AI provider contributed by the embedding application can show activity
 notices in the chat and ask the user a question while its answer streams.
 Both are untrusted display text: control and bidirectional formatting
-characters are stripped (after a first redaction pass on the text as received,
-then redacted again), lengths are
+characters are stripped (after redaction passes on the text as received and with
+control characters removed, then redacted again once bidi characters are gone), lengths are
 capped and the text is redacted before it is shown or stored, and it is only
 rendered as plain text. Stored notices are never sent back to a model. A
 provider confirmation is not an action proposal: it never reaches the filter
