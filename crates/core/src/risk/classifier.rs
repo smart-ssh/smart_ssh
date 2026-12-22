@@ -137,7 +137,8 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
     // case-sensitive (`-H` takes no value, `-h` does).
     segments.push(command.to_string());
     segments.push(command.to_lowercase());
-    // Issue #433: unsplittable text (here-doc operator, unbalanced quotes)
+    // Issue #433: unsplittable text (here-doc operator, unbalanced quotes) or
+    // a comment hiding code that does not lex (`a;#;rm ;${`, #2380)
     // is one block above; also rate its naive fragments so `rm;<<` is never
     // lower than `rm`.
     // The shell still runs the command substitutions of such text; they
