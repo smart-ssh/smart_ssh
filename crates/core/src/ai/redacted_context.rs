@@ -3,10 +3,11 @@
 //!
 //! A raw [`SessionContext`] has public fields and can be built anywhere. This
 //! wrapper has private fields and no `Deserialize`/`Default`, so a request can
-//! only come from one of two constructors:
+//! only come from one of two constructors (plus the test-only ones):
 //!
 //! - [`RedactedContext::seal`]: the general entry point. Seals extension
 //!   parts, then re-applies redaction to every part of the history.
+//!   [`RedactedContext::seal_plain`] is the same without an extension sealer.
 //! - [`RedactedContext::unredacted_command_for_second_opinion`]: the single
 //!   named exception (see its doc comment).
 //!
@@ -49,8 +50,8 @@ pub trait ExtensionSealer: Sync {
 }
 
 /// Sealer for requests that carry no extension content: history passes
-/// through unchanged (extension parts, if any, still get the placeholder-only
-/// label redaction in [`RedactedContext::seal`]).
+/// through unchanged (extension parts, if any, still get their label redacted
+/// in [`RedactedContext::seal`]).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoExtensionSealer;
 

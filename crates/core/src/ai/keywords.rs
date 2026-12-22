@@ -5,8 +5,9 @@
 //! Redactor wendet **immer alle** an, unabhängig von der gewählten
 //! Oberflächensprache — die KI antwortet nicht verlässlich in der
 //! UI-Sprache, und ein Kommando kann aus einer anderen Quelle stammen.
-//! Eine neue UI-Sprache braucht hier einen Eintrag; ein Test gegen
-//! `SUPPORTED_LANGUAGES` in `i18n.ts` erzwingt das.
+//! Eine neue UI-Sprache braucht hier einen Eintrag; der Test
+//! `test_every_supported_ui_language_has_a_keyword_list` liest die Sprachen
+//! aus `src/lib/languages.ts` und erzwingt das.
 //!
 //! Abgelehnt (False Positives, `env`-/Shell-Ausgabe): `pwd` (`PWD=/home/…`
 //! steht in jeder Umgebungsausgabe), `pass` und `pw` (zu kurz, matchen als
