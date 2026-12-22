@@ -693,6 +693,7 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risken bedömdes som röd, eller kunde inte bedömas tillförlitligt (t.ex. för långt) – kräver alltid bekräftelse",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Anteckningsuppdateringar kräver alltid bekräftelse",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Filskrivningar kräver alltid bekräftelse",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Filsökvägen är inte en vanlig absolut sökväg och kräver alltid bekräftelse",
     "GROUP_SELF_PARENT": "En grupp kan inte vara sin egen överordnade grupp",
     "GROUP_CYCLE_DETECTED": "Cykel: den valda överordnade gruppen är en undergrupp till den här gruppen",
     "SERVER_PASSWORD_REQUIRED": "Lösenord krävs",

@@ -691,6 +691,7 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "위험도가 빨간색으로 평가되었거나 신뢰할 수 있게 평가할 수 없습니다(예: 너무 김) – 항상 확인이 필요합니다",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "메모 업데이트에는 항상 확인이 필요합니다",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "파일 쓰기에는 항상 확인이 필요합니다",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "파일 경로가 일반적인 절대 경로가 아니므로 항상 확인이 필요합니다",
     "GROUP_SELF_PARENT": "그룹은 자기 자신의 상위 그룹이 될 수 없습니다",
     "GROUP_CYCLE_DETECTED": "순환: 선택한 상위 그룹이 이 그룹의 하위 그룹입니다",
     "SERVER_PASSWORD_REQUIRED": "비밀번호가 필요합니다",

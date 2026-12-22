@@ -314,6 +314,37 @@ pub(super) fn sftp_write_pseudo_command(path: &str) -> String {
     format!("sftp-write {path}")
 }
 
+/// Whether a file action's (already normalised) path is one a rule can be
+/// matched against reliably: absolute, no control character anywhere and no
+/// leading or trailing whitespace. The filter reads the pseudo command as
+/// whitespace-separated words while SFTP opens the path as one string and
+/// resolves a relative one against the login directory, so for any other path
+/// the rule match and the opened file may differ (Spec 0020, Abschnitt 4.1).
+pub(super) fn is_plain_absolute_path(path: &str) -> bool {
+    path.starts_with('/')
+        && !path.chars().any(char::is_control)
+        && !path.starts_with(char::is_whitespace)
+        && !path.ends_with(char::is_whitespace)
+}
+
+/// Raises an `AutoExec` verdict for a file action with a path that is not a
+/// plain absolute one (see [`is_plain_absolute_path`]) to `Confirm`; every
+/// other verdict, in particular `Deny`, stays as the rules decided it.
+pub(super) fn require_confirm_for_unplain_path(
+    trace: &mut ssh_manager_core::filter::EvaluationTrace,
+    path: &str,
+) {
+    if matches!(trace.decision, Decision::AutoExec) && !is_plain_absolute_path(path) {
+        trace.decision = Decision::Confirm {
+            reason: "The file path is not a plain absolute path (relative, or with \
+                     surrounding whitespace or control characters); a rule cannot be \
+                     matched against it reliably (Spec 0020, Abschnitt 4.1)"
+                .to_string(),
+            code: "FILTER_FILE_PATH_REQUIRES_CONFIRM".to_string(),
+        };
+    }
+}
+
 /// Spec 0026, Abschnitt 2, Punkt 5: synchron beim Erzeugen des
 /// `chat-action-proposed`-Events berechnet, für exakt dieselben drei
 /// Aktionstypen, die die Filter-Engine kennt (`evaluate_action`) —

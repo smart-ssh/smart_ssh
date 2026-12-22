@@ -691,6 +691,7 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "リスクが赤と評価された、または確実に評価できませんでした（例: 長すぎる）– 常に確認が必要です",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "メモの更新には常に確認が必要です",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "ファイルの書き込みには常に確認が必要です",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "ファイルパスが通常の絶対パスではないため、常に確認が必要です",
     "GROUP_SELF_PARENT": "グループを自分自身の親グループにすることはできません",
     "GROUP_CYCLE_DETECTED": "循環: 選択した親グループは、このグループのサブグループです",
     "SERVER_PASSWORD_REQUIRED": "パスワードは必須です",

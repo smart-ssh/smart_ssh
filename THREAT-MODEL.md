@@ -642,6 +642,15 @@ Commands you type yourself in the terminal, and actions you trigger by hand
 in the file browser, are yours and do not pass the filter
 ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).
 
+An AI file read or write runs without confirmation only for a plain absolute
+path. The filter reads the `sftp-read`/`sftp-write` pseudo command word by
+word while SFTP opens the path as one string, so a path that is relative, has
+leading or trailing whitespace or contains a control character is raised to
+`Confirm` even under a matching allow rule (a `Deny` stays); the card names
+this reason
+([`risk.rs`](crates/app-logic/src/orchestration/action_exec/risk.rs),
+[Spec 0020](docs/specs/0020-sftp-file-transfer.md) section 4.1).
+
 An extension of an embedding application has one more server-mutating path
 outside the filter, of the same class as a manual file-browser action: it can
 remove one backup file the chat made before an AI overwrite

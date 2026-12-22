@@ -74,6 +74,18 @@ mit derselben Syntax und Präzedenz wie für Shell-Kommandos. Pfade werden vor
 der Auswertung normalisiert (`.`, `..`, doppelte `/`), damit sich ein Muster
 nicht über Pfadumwege umgehen lässt (Spec 0060).
 
+**Nur ein schlichter absoluter Pfad läuft automatisch.** Eine Lese- oder
+Schreibaktion, deren normalisierter Pfad nicht mit `/` beginnt (er würde
+relativ zum Login-Verzeichnis geöffnet), oder dessen Pfad Steuerzeichen oder
+führende bzw. nachgestellte Leerzeichen enthält, braucht mindestens eine
+Bestätigung, auch bei einer passenden Allow-Regel oder einer Allow-Regel für
+alles. Die Bestätigungskarte nennt dafür einen eigenen Grund („Pfad nicht
+schlicht absolut“). Eine Deny-Regel gilt unverändert. Grund: Die Regelprüfung
+liest das Kommando wortweise, der Dateizugriff öffnet den Pfad als Ganzes;
+bei solchen Pfaden könnten beide Seiten verschiedene Dateien meinen. Ein Pfad
+mit Leerzeichen im Inneren wird als ein Pfad gegen die Regel geprüft: Er läuft
+nur dann automatisch, wenn der ganze Pfad im Ordner der Regel liegt.
+
 Der gelesene Inhalt läuft vor der Rückgabe an die KI durch die Redaktion
 (Spec 0006), wie jede Kommandoausgabe, und wird im KI-Kontext als nicht
 vertrauenswürdig gekennzeichnet (Spec 0039).

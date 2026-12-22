@@ -693,6 +693,7 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Riski arvioitu punaiseksi tai sitä ei voitu arvioida luotettavasti (esim. liian pitkä) – vaatii aina vahvistuksen",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Muistiinpanojen päivitykset vaativat aina vahvistuksen",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Tiedostoon kirjoitukset vaativat aina vahvistuksen",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Tiedostopolku ei ole tavallinen absoluuttinen polku, joten se vaatii aina vahvistuksen",
     "GROUP_SELF_PARENT": "Ryhmä ei voi olla oma ylempi ryhmänsä",
     "GROUP_CYCLE_DETECTED": "Silmukka: valittu ylempi ryhmä on tämän ryhmän aliryhmä",
     "SERVER_PASSWORD_REQUIRED": "Salasana vaaditaan",

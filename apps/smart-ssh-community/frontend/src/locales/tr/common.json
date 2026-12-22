@@ -693,6 +693,7 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risk kırmızı olarak değerlendirildi veya güvenilir biçimde değerlendirilemedi (örn. çok uzun) – her zaman onay gerektirir",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Not güncellemeleri her zaman onay gerektirir",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Dosya yazmaları her zaman onay gerektirir",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Dosya yolu düz bir mutlak yol değil, bu yüzden her zaman onay gerektirir",
     "GROUP_SELF_PARENT": "Bir grup kendi üst grubu olamaz",
     "GROUP_CYCLE_DETECTED": "Döngü: seçilen üst grup bu grubun alt grubu",
     "SERVER_PASSWORD_REQUIRED": "Parola gerekli",

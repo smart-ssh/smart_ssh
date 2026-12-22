@@ -693,6 +693,7 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risk assessed as red, or could not be assessed reliably (e.g. too long) – always requires confirmation",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Note updates always require confirmation",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "File writes always require confirmation",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "The file path is not a plain absolute path, so it always requires confirmation",
     "GROUP_SELF_PARENT": "A group cannot be its own parent group",
     "GROUP_CYCLE_DETECTED": "Cycle: the selected parent group is a subgroup of this group",
     "SERVER_PASSWORD_REQUIRED": "Password is required",
