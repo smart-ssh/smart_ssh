@@ -383,6 +383,23 @@ impl super::Session {
             .store_command_shell(ssh_manager_core::ssh::CommandShell::Other);
     }
 
+    /// Issue #2337: on a reconnect no exec request (shell probe, SFTP exec
+    /// fallback) may reach a file-transfer-only connection; the capability is
+    /// set before the SFTP reopen reads it. A session that already is file
+    /// transfer only stays so, also if the profile turned the setting off
+    /// again (issue #2292).
+    pub(super) async fn probe_shell_on_reconnect(
+        &self,
+        transport: &mut dyn ssh_manager_core::ssh::SshTransport,
+        file_transfer_only: bool,
+    ) {
+        if file_transfer_only {
+            self.apply_file_transfer_only();
+        } else if !self.capabilities().file_transfer_only {
+            self.safety.reprobe_command_shell(transport).await;
+        }
+    }
+
     /// Issue #1666: what the server of this session offers.
     pub fn capabilities(&self) -> SessionCapabilities {
         self.capabilities.get()
