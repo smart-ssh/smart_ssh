@@ -649,7 +649,7 @@ leading or trailing whitespace or contains a control character is raised to
 `Confirm` even under a matching allow rule (a `Deny` stays); the card names
 this reason
 ([`risk.rs`](crates/app-logic/src/orchestration/action_exec/risk.rs),
-[Spec 0020](docs/specs/0020-sftp-file-transfer.md) section 4.1).
+[Spec 0020](docs/specs/0020-sftp-file-transfer.md) section 4).
 
 An extension of an embedding application has one more server-mutating path
 outside the filter, of the same class as a manual file-browser action: it can

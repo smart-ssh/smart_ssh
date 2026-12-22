@@ -64,6 +64,18 @@ außerhalb der Anwendungslogik kann ihn ersetzen (Spec 0085 A3).
 Zusätzlich zu `SuggestCommand` kennt die KI zwei Dateiaktionen:
 `ReadRemoteFile` (Datei lesen) und `WriteRemoteFile` (Datei schreiben).
 
+**Nur ein schlichter absoluter Pfad läuft automatisch.** Eine Lese- oder
+Schreibaktion (4.1, 4.2), deren normalisierter Pfad nicht mit `/` beginnt (er würde
+relativ zum Login-Verzeichnis geöffnet), oder dessen Pfad Steuerzeichen oder
+führende bzw. nachgestellte Leerzeichen enthält, braucht mindestens eine
+Bestätigung, auch bei einer passenden Allow-Regel oder einer Allow-Regel für
+alles. Die Bestätigungskarte nennt dafür einen eigenen Grund (der Pfad ist kein
+schlichter absoluter Pfad). Eine Deny-Regel gilt unverändert. Grund: Die Regelprüfung
+liest das Kommando wortweise, der Dateizugriff öffnet den Pfad als Ganzes;
+bei solchen Pfaden könnten beide Seiten verschiedene Dateien meinen. Ein Pfad
+mit Leerzeichen im Inneren wird als ein Pfad gegen die Regel geprüft: Er läuft
+nur dann automatisch, wenn der ganze Pfad im Ordner der Regel liegt.
+
 ### 4.1 Lesen
 
 Lesen wird wie ein lesendes Kommando behandelt und läuft durch die
@@ -73,18 +85,6 @@ abgebildet: `sftp-read <pfad>`. Nutzer schreiben damit gewöhnliche Regeln
 mit derselben Syntax und Präzedenz wie für Shell-Kommandos. Pfade werden vor
 der Auswertung normalisiert (`.`, `..`, doppelte `/`), damit sich ein Muster
 nicht über Pfadumwege umgehen lässt (Spec 0060).
-
-**Nur ein schlichter absoluter Pfad läuft automatisch.** Eine Lese- oder
-Schreibaktion, deren normalisierter Pfad nicht mit `/` beginnt (er würde
-relativ zum Login-Verzeichnis geöffnet), oder dessen Pfad Steuerzeichen oder
-führende bzw. nachgestellte Leerzeichen enthält, braucht mindestens eine
-Bestätigung, auch bei einer passenden Allow-Regel oder einer Allow-Regel für
-alles. Die Bestätigungskarte nennt dafür einen eigenen Grund („Pfad nicht
-schlicht absolut“). Eine Deny-Regel gilt unverändert. Grund: Die Regelprüfung
-liest das Kommando wortweise, der Dateizugriff öffnet den Pfad als Ganzes;
-bei solchen Pfaden könnten beide Seiten verschiedene Dateien meinen. Ein Pfad
-mit Leerzeichen im Inneren wird als ein Pfad gegen die Regel geprüft: Er läuft
-nur dann automatisch, wenn der ganze Pfad im Ordner der Regel liegt.
 
 Der gelesene Inhalt läuft vor der Rückgabe an die KI durch die Redaktion
 (Spec 0006), wie jede Kommandoausgabe, und wird im KI-Kontext als nicht
@@ -102,7 +102,9 @@ Datei nie vollständig geladen wird, sondern abgelehnt wird.
 Die sicherheitskritischste Aktion dieser Spec. Ablauf:
 
 1. **Filter-Engine.** Die Aktion wird auf `sftp-write <pfad>` abgebildet und
-   wie in 4.1 ausgewertet. Eine Deny-Regel blockiert wie gewohnt.
+   wie in 4.1 ausgewertet. Eine Deny-Regel blockiert wie gewohnt. Ist der
+   Pfad nicht schlicht absolut (Einleitung von Abschnitt 4), nennt die
+   Bestätigung diesen Grund statt „Schreiben immer bestätigen“.
 2. **Nie ohne Anzeige.** Auch bei einer Allow-Regel wird nie ohne
    Bestätigung geschrieben; es gibt hier kein automatisches Ausführen. Ein
    Dateischreibvorgang ist schwerer rückgängig zu machen und zu überblicken

@@ -156,6 +156,8 @@ async fn test_whitespace_and_control_paths_are_confirm_under_allow_rule() {
         "/etc/app.conf\t",
         "/etc/app.conf\n",
         "/etc/app\u{0}.conf",
+        "/etc/app\u{1b}.conf",
+        "/etc/app\u{7f}.conf",
     ] {
         let (decision, _) = file_action_decision(read(path), "sftp-read /etc/**").await;
         assert_eq!(decision, "Confirm", "read {path:?}");
