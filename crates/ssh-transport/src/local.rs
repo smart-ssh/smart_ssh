@@ -241,7 +241,7 @@ async fn kill_tree_now(child: &mut Child, pid: Option<u32>) {
 /// Abschnitt 2): `$SHELL` unter Unix (Fallback `/bin/sh`, falls die
 /// Umgebungsvariable fehlt — z. B. in einer minimalen Prozessumgebung),
 /// `powershell.exe` unter Windows (moderner Standard, im Gegensatz zu
-/// `cmd.exe` für `execute()` oben — dort bewusst `cmd /C` als kleinster
+/// `cmd.exe` für `execute()` oben — dort bewusst `cmd /S /C` als kleinster
 /// gemeinsamer Nenner für ein einzelnes Kommando, hier PowerShell als
 /// interaktive Shell, näher an dem, was ein Windows-Nutzer heute meist tatsächlich nutzt).
 fn default_shell_command() -> CommandBuilder {

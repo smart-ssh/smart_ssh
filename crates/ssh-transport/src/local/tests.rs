@@ -427,7 +427,7 @@ async fn test_issue324_cancel_ends_long_running_local_command() {
     let command = "echo ready; touch marker; sleep 600";
     // Windows: pure `cmd` builtins, no second interpreter. The old variant
     // started PowerShell for the marker; its start-up is slow and variable
-    // on CI runners and the `;`-joined statements passed through `cmd /C`
+    // on CI runners and the `;`-joined statements passed through `cmd /S /C`
     // quoting were fragile, so the marker sometimes did not appear within
     // the timeout. Here `echo x> marker` runs in the `cmd` process (cwd =
     // the injected home) right before the long-running part, which
@@ -793,6 +793,7 @@ async fn test_windows_execute_command_starting_and_ending_with_quotes() {
 #[tokio::test]
 async fn test_windows_execute_reports_exit_code_with_quotes() {
     let mut transport = LocalTransport::new();
-    let output = transport.execute("echo \"x\" & exit 3").await.unwrap();
+    let output = transport.execute("echo \"a & b\"& exit 3").await.unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "\"a & b\"\r\n");
     assert_eq!(output.exit_code, Some(3));
 }
