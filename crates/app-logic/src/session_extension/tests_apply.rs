@@ -130,7 +130,8 @@ async fn test_secret_added_before_registration_is_masked_after_the_re_read() {
     let store = crate::test_support::InMemoryProfileStore::new().with_server(srv.clone());
     let mut session = test_session(vec![], MockSshTransport::default());
     session.set_server_id_for_tests(srv.id);
-    // The connect read the (still empty) set, then a secret was added.
+    // Known to the extension, not yet in the session's redactor (as if added
+    // after the connect's read).
     let ext = Late(std::sync::Mutex::new(Vec::new()));
     ext.0.lock().unwrap().push(secret("late-secret-3333"));
     assert!(session
