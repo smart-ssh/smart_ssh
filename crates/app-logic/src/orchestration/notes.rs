@@ -761,6 +761,11 @@ fn disconnect_completion_instruction(language: PromptLanguage) -> String {
 /// geklont hat, weiterhin gültig — `SshTransport`/Terminal werden hier
 /// nicht mehr angefasst, nur `session.context`/`session.ai_provider`.
 ///
+/// Issue #2120: `false` without a request if `options` forbid it (MCP
+/// session, switch off), if no command ran since the session started or
+/// since the last applied note update, if the stored note cannot be loaded,
+/// and if the proposal equals the stored note.
+///
 /// Rückgabewert (Etappe 4, Spec 0057 §4.2, Zusammenspiel-Design — s.
 /// `should_suggest_note_shrink`-Doc-Kommentar): `true` genau dann, wenn
 /// tatsächlich ein `note-update-suggested`-Vorschlag emittiert wurde

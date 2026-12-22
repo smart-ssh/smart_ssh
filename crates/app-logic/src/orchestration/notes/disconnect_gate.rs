@@ -24,7 +24,9 @@ impl DisconnectNoteSuggestion {
 }
 
 /// Issue #2120: whether the close of `session` may send the note request at
-/// all. On success the session prompt holds the stored note.
+/// all. As a side effect the system prompt of the session is reassembled from
+/// the stored note, so the request shows the current text; on `false` nothing
+/// is sent.
 pub(super) async fn disconnect_request_allowed(
     session: &Session,
     profile_store: &dyn ProfileStore,

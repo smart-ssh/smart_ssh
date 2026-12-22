@@ -56,3 +56,34 @@ async fn test_denied_command_does_not_arm_the_note_suggestion() {
 
     assert!(!session.ai.commands_since_note_update.load(Ordering::SeqCst));
 }
+
+/// Issue #2120: the exit code does not matter, a failing command counts.
+#[tokio::test]
+async fn test_command_with_non_zero_exit_arms_the_note_suggestion() {
+    let mut failing = output("");
+    failing.exit_code = Some(1);
+    let session = test_session_allowing_everything(
+        vec![
+            AiEvent::ActionProposed(AiAction::SuggestCommand {
+                command: "false".to_string(),
+            }),
+            AiEvent::Done,
+        ],
+        MockSshTransport::default().with_response("false", failing),
+    );
+    session
+        .ai
+        .commands_since_note_update
+        .store(false, Ordering::SeqCst);
+
+    run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &TestEmitter::default(),
+        &InMemoryProfileStore::default(),
+        &ConfirmationRegistry::new(),
+    )
+    .await;
+
+    assert!(session.ai.commands_since_note_update.load(Ordering::SeqCst));
+}
