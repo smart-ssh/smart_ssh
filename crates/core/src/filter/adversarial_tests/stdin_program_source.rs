@@ -57,6 +57,9 @@ const STDIN_CALLS: &[&str] = &[
     "bash x/../../dev/stdin",
     "bash ./../dev/fd/0",
     "bash ~/../../../dev/stdin",
+    "bash ~/dev/stdin",
+    "bash ~/dev/fd/0",
+    "bash $HOME/proc/self/fd/0",
     "bash $HOME/../../dev/stdin",
     "source ../dev/stdin",
     // Prefixes that lead back to the root, and `..` behind a prefix of
@@ -79,8 +82,11 @@ const STDIN_CALLS: &[&str] = &[
     ". -- /dev/std*",
     // csh reads one line of code from stdin with `-t`; the Perl debugger
     // and some Python modules read commands from stdin next to a script.
-    "csh -t",
-    "tcsh -ft",
+    "csh -t script.csh",
+    "tcsh -ft script.csh",
+    "csh -i script.csh",
+    "python3 -m asyncio",
+    "python3 -m sqlite3",
     "perl -d script.pl",
     "perl -wd script.pl",
     "python3 -m code",
@@ -132,6 +138,19 @@ fn test_code_with_stdin_carries_both() {
 /// Patterns and brace lists that would take exponential time to expand or
 /// match are taken for stdin without being worked through.
 #[test]
+fn test_unclosed_brackets_in_brace_alternatives_end_quickly() {
+    // One long component of unclosed `[[:` with ten two-way brace groups:
+    // 1024 alternatives that each need the quadratic scan.
+    let word = format!("/dev/{}{}", "[[:".repeat(250), "{a,b}".repeat(10));
+    let start = std::time::Instant::now();
+    assert_eq!(
+        program_source(&format!("bash {word}")),
+        Some(ProgramSource::Stdin)
+    );
+    assert!(start.elapsed() < std::time::Duration::from_secs(10));
+}
+
+#[test]
 fn test_huge_patterns_end_quickly() {
     let stars = format!("bash /dev/{}x", "*".repeat(5000));
     let braces = format!("bash /dev/{}", "{a,b}".repeat(60));
@@ -173,7 +192,6 @@ fn test_ordinary_calls_keep_their_source() {
         "bash /devs/stdin",
         "bash dev/stdin",
         "bash x/../dev/stdin",
-        "bash ~/dev/stdin",
         "bash /proc/self/status",
         "bash /proc/self/root/etc/passwd",
         "bash x.sh *",

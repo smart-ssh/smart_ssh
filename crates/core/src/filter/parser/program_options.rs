@@ -241,7 +241,7 @@ const FISH_OPTIONS: OptionSpec = OptionSpec {
 
 const CSH_OPTIONS: OptionSpec = OptionSpec {
     code_operand: "c",
-    stdin_flag: "st",
+    stdin_flag: "sti",
     code_value: "",
     script_value: "",
     value: "",
@@ -273,7 +273,8 @@ const PYTHON_OPTIONS: OptionSpec = OptionSpec {
     attached_value: "",
     attached_stdin: "",
     stdin_modules: &[
-        "code", "pdb", "bpdb", "ipdb", "IPython", "idlelib", "ptpython", "bpython",
+        "code", "pdb", "bpdb", "ipdb", "IPython", "idlelib", "ptpython", "bpython", "asyncio",
+        "sqlite3",
     ],
     plus_options: false,
     long_code: &[],
@@ -567,7 +568,12 @@ pub(crate) fn program_source(literal: &str) -> Option<ProgramSource> {
     let args = words.get(1..).unwrap_or_default();
     Some(match kind {
         ProgramKind::Source => {
-            if rest_names_stdin(args) {
+            // A leading `--` ends the options of `source` and `.`.
+            let operands = match args.split_first() {
+                Some((first, rest)) if first == "--" => rest,
+                _ => args,
+            };
+            if rest_names_stdin(operands) {
                 ProgramSource::Stdin
             } else {
                 ProgramSource::Operand

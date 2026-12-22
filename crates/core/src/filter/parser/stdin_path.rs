@@ -11,27 +11,25 @@
 /// stdin. The first operand is the script, so a wildcard in it counts (see
 /// [`is_stdin_path`]); later ones are arguments of the script and only count
 /// when they name stdin literally. Conservative: `bash x.sh /dev/stdin` still
-/// counts, which only costs a confirmation. A leading `--` ends the options
-/// of `source` and `.`.
+/// counts, which only costs a confirmation.
 pub(super) fn rest_names_stdin(operands: &[String]) -> bool {
-    let operands = match operands.split_first() {
-        Some((first, rest)) if first == "--" => rest,
-        _ => operands,
-    };
-    operands.iter().enumerate().any(|(index, word)| {
+    let mut work = Work::new();
+    let found = operands.iter().enumerate().any(|(index, word)| {
         if index == 0 {
-            is_stdin_path(word)
+            matches_stdin(word, true, &mut work)
         } else {
-            matches_stdin(word, false)
+            matches_stdin(word, false, &mut work)
         }
-    })
+    });
+    found || work.exhausted
 }
 
 /// An argument that names the process's own stdin, or that is a pattern the
 /// shell could expand to such a name (`/dev/std*`, `/dev/fd/[0-9]`,
 /// `/dev/{stdin,null}`, `/proc/*/fd/0`).
 pub(super) fn is_stdin_path(word: &str) -> bool {
-    matches_stdin(word, true)
+    let mut work = Work::new();
+    matches_stdin(word, true, &mut work) || work.exhausted
 }
 
 /// The names of stdin as a text: `-`, `/dev/stdin`, `/dev/fd/…`,
@@ -46,8 +44,46 @@ fn names_stdin_text(word: &str) -> bool {
 /// stdin.
 const MAX_WORD: usize = 2048;
 const MAX_STEPS: usize = 4096;
+/// The work one call may spend on matching components (about one unit per
+/// character looked at). A call that needs more is taken for stdin.
+const MAX_WORK: usize = 2_000_000;
 
-fn matches_stdin(word: &str, patterns: bool) -> bool {
+/// The shared work budget of one call, with what was already computed: the
+/// alternatives of a brace pattern repeat most of their components.
+struct Work {
+    left: usize,
+    exhausted: bool,
+    tokens: std::collections::HashMap<String, std::rc::Rc<Vec<Token>>>,
+    matches: std::collections::HashMap<(String, String), bool>,
+}
+
+impl Work {
+    fn new() -> Work {
+        Work {
+            left: MAX_WORK,
+            exhausted: false,
+            tokens: std::collections::HashMap::new(),
+            matches: std::collections::HashMap::new(),
+        }
+    }
+
+    /// Spends `units`; `false` (and `exhausted`) once the budget is gone.
+    fn spend(&mut self, units: usize) -> bool {
+        match self.left.checked_sub(units) {
+            Some(left) if !self.exhausted => {
+                self.left = left;
+                true
+            }
+            _ => {
+                self.exhausted = true;
+                self.left = 0;
+                false
+            }
+        }
+    }
+}
+
+fn matches_stdin(word: &str, patterns: bool, work: &mut Work) -> bool {
     if names_stdin_text(word) || word.len() > MAX_WORD {
         return true;
     }
@@ -62,7 +98,7 @@ fn matches_stdin(word: &str, patterns: bool) -> bool {
     };
     alternatives.iter().any(|alternative| {
         let path = Path::parse(&extglob_as_star(alternative), patterns);
-        path.names_stdin() || path.resolved().names_stdin()
+        path.names_stdin(work) || path.resolved(work).names_stdin(work)
     })
 }
 
@@ -113,15 +149,16 @@ impl Path {
     /// The path with `.` and `..` resolved by text. What cannot be resolved
     /// fails closed: a `..` before the first name of a relative path or
     /// behind a home directory can reach the root, so the path counts as
-    /// rooted; `/proc/<pid>/root` and `/proc/<pid>/cwd` start over at the
-    /// root.
-    fn resolved(&self) -> Path {
+    /// rooted; `/proc/<pid>/root` and `/proc/<pid>/cwd` lead back to the
+    /// root or to a directory not known by text, so what follows them is
+    /// matched like a path from the root.
+    fn resolved(&self, work: &mut Work) -> Path {
         let mut rooted = self.rooted;
         let mut out: Vec<Part> = Vec::new();
         for part in &self.parts {
             if *part != Part::Name("..".to_string()) {
                 out.push(part.clone());
-                if let Some(exact) = starts_over(&out) {
+                if let Some(exact) = starts_over(&out, work) {
                     out.clear();
                     if !exact {
                         out.push(Part::Any);
@@ -145,7 +182,18 @@ impl Path {
         Path { rooted, parts: out }
     }
 
-    fn names_stdin(&self) -> bool {
+    fn names_stdin(&self, work: &mut Work) -> bool {
+        // The home directory can be the root (`HOME=/`), so what follows it
+        // is also read as a path from the root (`~/dev/stdin`).
+        if self.parts.first() == Some(&Part::Home) {
+            let from_root = Path {
+                rooted: true,
+                parts: self.parts[1..].to_vec(),
+            };
+            if from_root.names_stdin(work) {
+                return true;
+            }
+        }
         let mut parts: Vec<Part> = Vec::new();
         for part in &self.parts {
             if *part == Part::Home {
@@ -154,9 +202,9 @@ impl Path {
                 parts.push(part.clone());
             }
         }
-        SHAPES
-            .iter()
-            .any(|(needs_root, shape)| (self.rooted || !needs_root) && intersects(&parts, shape))
+        SHAPES.iter().any(|(needs_root, shape)| {
+            (self.rooted || !needs_root) && intersects(&parts, shape, work)
+        })
     }
 }
 
@@ -164,12 +212,12 @@ impl Path {
 /// behind `task/<tid>`: a name that leads back to the root or to a
 /// directory not known by text. `Some(true)` if the names are written out,
 /// `Some(false)` if a wildcard can stand for them.
-fn starts_over(path: &[Part]) -> Option<bool> {
-    let is = |part: &Part, text: &str| match part {
+fn starts_over(path: &[Part], work: &mut Work) -> Option<bool> {
+    let mut is = |part: &Part, text: &str| match part {
         Part::Name(n) => Some(n == text).filter(|&exact| exact).or_else(|| {
             n.contains(['*', '?', '['])
                 .then_some(false)
-                .filter(|_| glob_matches(n, text))
+                .filter(|_| glob_matches(work, n, text))
         }),
         _ => Some(false),
     };
@@ -218,12 +266,15 @@ const SHAPES: &[(bool, &[Item])] = &[
 ];
 
 /// Whether some name matches both `parts` and `shape`.
-fn intersects(parts: &[Part], shape: &[Item]) -> bool {
+fn intersects(parts: &[Part], shape: &[Item], work: &mut Work) -> bool {
     let mut seen = std::collections::HashSet::new();
     let mut todo = vec![(0usize, 0usize)];
     while let Some((i, j)) = todo.pop() {
         if !seen.insert((i, j)) {
             continue;
+        }
+        if !work.spend(1) {
+            return true;
         }
         if i == parts.len() && shape[j..].iter().all(|item| matches!(item, Item::Star)) {
             return true;
@@ -235,7 +286,9 @@ fn intersects(parts: &[Part], shape: &[Item]) -> bool {
             todo.push((i, j + 1));
         }
         match (parts.get(i), shape.get(j)) {
-            (Some(Part::Name(pattern)), Some(Item::Name(name))) if glob_matches(pattern, name) => {
+            (Some(Part::Name(pattern)), Some(Item::Name(name)))
+                if glob_matches(work, pattern, name) =>
+            {
                 todo.push((i + 1, j + 1));
             }
             (Some(Part::Name(_)), Some(Item::One)) => todo.push((i + 1, j + 1)),
@@ -368,8 +421,11 @@ enum Token {
     },
 }
 
-fn tokens(pattern: &str) -> Vec<Token> {
+fn tokens(pattern: &str, work: &mut Work) -> Option<Vec<Token>> {
     let chars: Vec<char> = pattern.chars().collect();
+    work.spend(chars.len()).then_some(())?;
+    // A `[` behind the last `]` cannot be closed: no scan for it.
+    let last_close = chars.iter().rposition(|&c| c == ']');
     let mut out: Vec<Token> = Vec::new();
     let mut i = 0;
     while i < chars.len() {
@@ -384,18 +440,28 @@ fn tokens(pattern: &str) -> Vec<Token> {
                 i += 1;
                 out.push(Token::Char(chars[i]));
             }
-            '[' => match set(&chars, i) {
-                Some((token, end)) => {
-                    out.push(token);
-                    i = end;
+            '[' => {
+                // A scan that fails has looked at the rest of the pattern.
+                let closable = last_close.is_some_and(|close| close > i);
+                let found = if closable {
+                    work.spend(chars.len() - i).then_some(())?;
+                    set(&chars, i)
+                } else {
+                    None
+                };
+                match found {
+                    Some((token, end)) => {
+                        out.push(token);
+                        i = end;
+                    }
+                    None => out.push(Token::Char('[')),
                 }
-                None => out.push(Token::Char('[')),
-            },
+            }
             c => out.push(Token::Char(c)),
         }
         i += 1;
     }
-    out
+    Some(out)
 }
 
 /// The bracket expression at `chars[start]` and the index of its closing
@@ -448,17 +514,35 @@ fn set(chars: &[char], start: usize) -> Option<(Token, usize)> {
 /// Shell pattern matching of the component `text` against `pattern` (`*`,
 /// `?`, `[...]`, backslash escape). It works through the text once per
 /// pattern element, so a long run of `*` costs no more than a short one; a
-/// pattern longer than [`MAX_WORD`] matches.
-fn glob_matches(pattern: &str, text: &str) -> bool {
+/// pattern longer than [`MAX_WORD`] matches, and so does every pattern once
+/// the shared budget `work` is used up. Each pair is computed once.
+fn glob_matches(work: &mut Work, pattern: &str, text: &str) -> bool {
     if pattern.len() > MAX_WORD {
         return true;
     }
-    let tokens = tokens(pattern);
+    let key = (pattern.to_string(), text.to_string());
+    if let Some(&hit) = work.matches.get(&key) {
+        return hit;
+    }
+    let compiled = match work.tokens.get(pattern) {
+        Some(tokens) => tokens.clone(),
+        None => match tokens(pattern, work) {
+            Some(tokens) => {
+                let tokens = std::rc::Rc::new(tokens);
+                work.tokens.insert(pattern.to_string(), tokens.clone());
+                tokens
+            }
+            None => return true,
+        },
+    };
     let text: Vec<char> = text.chars().collect();
+    if !work.spend(compiled.len() * (text.len() + 1)) {
+        return true;
+    }
     // `reach[n]`: the tokens so far can consume the first `n` characters.
     let mut reach = vec![false; text.len() + 1];
     reach[0] = true;
-    for token in &tokens {
+    for token in compiled.iter() {
         let mut next = vec![false; text.len() + 1];
         for n in 0..=text.len() {
             if !reach[n] {
@@ -488,5 +572,7 @@ fn glob_matches(pattern: &str, text: &str) -> bool {
         }
         reach = next;
     }
-    reach[text.len()]
+    let hit = reach[text.len()];
+    work.matches.insert(key, hit);
+    hit
 }
