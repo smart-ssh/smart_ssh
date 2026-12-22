@@ -862,7 +862,8 @@ impl Session {
     /// summary and system context parts stay untouched. The normal SFTP
     /// channel is emptied (it belonged to the old transport) and reopened
     /// from the new one at once, with the exec fallback of the connect
-    /// (issue #1666). Elevated state lives outside the session
+    /// (#1666) unless the session is file transfer only (#2337, see
+    /// `probe_shell_on_reconnect`). Elevated state lives outside the session
     /// and is dropped by the caller.
     async fn replace_connection(
         &self,
