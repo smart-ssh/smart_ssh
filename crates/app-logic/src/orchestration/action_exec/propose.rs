@@ -395,8 +395,7 @@ pub(super) async fn apply_escalations(
     let risk_assessment = risk_assessment_for_action(action);
 
     // The post-engine escalation chain lives once in `escalation::escalate`
-    // (issue #826). Here: read the facts, escalate, then consume exactly the
-    // one-shot flags the result names.
+    // (issue #826): read the facts, escalate, consume the one-shot flags named.
     let shell = session.safety.command_shell();
     let uses_password = feeds_stored_sudo_password(session, action, shell);
     let mut facts = escalation_facts(
