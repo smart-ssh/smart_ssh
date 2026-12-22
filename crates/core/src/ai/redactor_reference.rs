@@ -67,7 +67,7 @@ pub struct DefaultOutputRedactor {
 /// Ein Muster plus die Ersetzung, mit der ein Treffer überschrieben wird.
 /// Für die meisten eingebauten Muster ist das schlicht der globale
 /// [`REDACTED_PLACEHOLDER`] (der komplette Treffer verschwindet). Für
-/// DB-Connection-Strings reicht das nicht:
+/// DB-Connection-Strings (Diagnose-Folge-Fix, 2026-09) reicht das nicht:
 /// nur das Passwort-Segment zwischen `:` und `@` soll weg, Schema/
 /// Nutzername/Host/Datenbank sollen lesbar bleiben — dafür nutzt die
 /// `regex`-Crate `$name`-Platzhalter in der Ersetzungszeichenkette, die
@@ -115,7 +115,7 @@ impl Default for DefaultOutputRedactor {
 /// Session-Redactor wird dagegen mit
 /// [`DefaultOutputRedactor::with_extra_patterns`] gebaut und kennt
 /// zusätzlich das **Sudo-Passwort dieses Servers**
-/// (`app_logic::session_extension`). Ein
+/// (`app_shell::commands::connect`, `app_shell::commands::notes`). Ein
 /// Kommando, das genau dieses Passwort enthält, bleibt auf einer
 /// `debug`-Zeile, die über diesen Weg redigiert wird, im Klartext stehen.
 /// Gegenüber dem Stand vor Spec 0094 ist das trotzdem eine Verbesserung —
@@ -769,7 +769,7 @@ fn built_in_patterns() -> Vec<PatternRule> {
             .expect("eingebautes Query-Parameter-Muster (zweite Anwendung) ist gültig"),
             replacement: "${sep}${key}=[REDACTED]",
         },
-        // DB-Connection-Strings : das Passwort
+        // DB-Connection-Strings (Diagnose-Folge-Fix, 2026-09): das Passwort
         // steht zwischen `:` und `@`, keines der Schlüsselwort-Muster
         // (`password=`/`token=`/...) greift auf diese Syntax. Deckt die in
         // der DevOps-/Homelab-Zielgruppe (Docker-/CI-Logs, Config-Dumps)
