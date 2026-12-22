@@ -760,7 +760,8 @@ cannot be shown changes nothing about the request it observes: the reports are
 made by observers that run without registry locks and behind `catch_unwind`.
 Residual exposure: the
 existence of a request, its kind and the server name are visible (also in the
-notification history) on a locked screen; the user can switch notifications
+notification history) on a locked screen on desktop (on Android the lock
+screen shows no content unless the user allows it); the user can switch notifications
 off in the settings. Also accepted: an MCP client name (cleaned, runs of
 spaces collapsed, always last) can still read like a short sentence of its
 own, since `.`, `,` and `:` stay; it cannot continue or close text of the app,
