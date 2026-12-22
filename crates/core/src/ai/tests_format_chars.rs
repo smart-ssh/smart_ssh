@@ -263,3 +263,86 @@ fn test_union_drops_format_characters_next_to_a_rule_placeholder() {
     // Between two bytes that stay: written back.
     assert_eq!(run("a\u{200B}b AKIAABCDEFGHIJKL"), "a\u{200B}b [REDACTED]");
 }
+
+/// A boundary that consists of a format character and an escape sequence
+/// together: only the view without escapes but with format characters sees
+/// it (the view before issue #1956), so the union must include it.
+#[test]
+fn test_boundary_of_format_character_and_escape_is_still_seen() {
+    let rule = regex::Regex::new("\u{200B} tok\\d+").unwrap();
+    let rules = [(&rule, "[REDACTED]")];
+    let none = |_: &str| Vec::new();
+    let out = super::terminal_escapes::redact_escaped(
+        "a\u{200B}\x1b[2~tok99 b",
+        &rules,
+        &none,
+        "[REDACTED]",
+    );
+    assert!(!out.contains("tok"), "{out:?}");
+    assert!(out.contains("[REDACTED]"), "{out:?}");
+}
+
+/// The value of a key found only after format characters were removed runs
+/// across the escape sequence inside it (the view with raw escapes), not up
+/// to the space that stands for it in the stripped view.
+#[test]
+fn test_value_continues_across_an_escape_after_a_format_character_key() {
+    let rule = regex::Regex::new(r"key=\S+").unwrap();
+    let rules = [(&rule, "[REDACTED]")];
+    let none = |_: &str| Vec::new();
+    let out = super::terminal_escapes::redact_escaped(
+        "ke\u{200B}y=abc\x1b[2~defsecret end",
+        &rules,
+        &none,
+        "[REDACTED]",
+    );
+    assert!(
+        !out.contains("defsecret") && !out.contains("abc"),
+        "{out:?}"
+    );
+    assert!(out.ends_with(" end"), "{out:?}");
+    // With the real rules.
+    let out = redact("pass\u{200B}word=hun\x1b[2~ter2secretvalue end");
+    assert!(!out.contains("ter2secretvalue"), "{out:?}");
+}
+
+/// One code point of every format range (first, last and a middle one) is
+/// treated alike by the redactor: a token with it inside is masked whole.
+#[test]
+fn test_every_format_range_is_handled_by_the_redactor() {
+    let ranges: [(u32, u32); 21] = [
+        (0xAD, 0xAD),
+        (0x600, 0x605),
+        (0x61C, 0x61C),
+        (0x6DD, 0x6DD),
+        (0x70F, 0x70F),
+        (0x890, 0x891),
+        (0x8E2, 0x8E2),
+        (0x180E, 0x180E),
+        (0x200B, 0x200F),
+        (0x202A, 0x202E),
+        (0x2060, 0x2064),
+        (0x2066, 0x206F),
+        (0xFEFF, 0xFEFF),
+        (0xFFF9, 0xFFFB),
+        (0x110BD, 0x110BD),
+        (0x110CD, 0x110CD),
+        (0x13430, 0x1343F),
+        (0x1BCA0, 0x1BCA3),
+        (0x1D173, 0x1D17A),
+        (0xE0001, 0xE0001),
+        (0xE0020, 0xE007F),
+    ];
+    for (lo, hi) in ranges {
+        for cp in [lo, (lo + hi) / 2, hi] {
+            let c = char::from_u32(cp).unwrap();
+            let out = redact(&format!("key AKIAABCD{c}EFGHIJKLMNOP end"));
+            assert!(
+                !out.contains("EFGHIJKLMNOP") && !out.contains("AKIAABCD"),
+                "{cp:X}: {out}"
+            );
+            let out = redact(&format!("password=hunter{c}2value"));
+            assert!(!out.contains("2value"), "{cp:X}: {out}");
+        }
+    }
+}

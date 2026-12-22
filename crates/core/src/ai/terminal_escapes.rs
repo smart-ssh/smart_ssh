@@ -27,7 +27,7 @@ pub(crate) fn strip(data: &[u8]) -> String {
     if !needs_strip(&text) {
         return text;
     }
-    strip_tracked(&text).text
+    strip_tracked(&text, true, true).text
 }
 
 /// Lossy UTF-8 decoding without removing any escape sequence.
@@ -63,7 +63,9 @@ pub(crate) fn has_introducer(text: &str) -> bool {
 /// word joiner and invisible operators, BOM, interlinear annotation marks,
 /// shorthand and musical format controls, tag characters. They are removed
 /// from the view that the patterns also run on, so they cannot cut a secret
-/// apart; outside a masked span they stay in the output.
+/// apart. In the output they stay where they are, except inside a masked span
+/// and next to one (in front of or behind a placeholder), where they are
+/// dropped.
 pub(crate) fn is_format_char(c: char) -> bool {
     matches!(
         c,
@@ -376,50 +378,44 @@ fn track(input: &str, rules: &Rules<'_>) -> Tracked {
     t
 }
 
-/// Redacts decoded text that contains an escape introducer (issue #1605).
+/// Redacts decoded text that contains an escape introducer or a format
+/// character (issues #1605, #1956).
 ///
-/// The result masks the union of two views: (a) the patterns on the raw
-/// text, as before escape handling existed, so nothing masked there can
-/// leak; (b) the patterns on the stripped text, which finds secrets that an
-/// escape sequence cut apart. The second pass (`extra`) runs on both views
-/// as well, so a range it finds is masked whichever view shows it. Matches of (a) are mapped onto the stripped
-/// text by offsets; a match that touches part of a removed sequence masks
-/// the whole stripped span it touches. The output carries no escape
-/// sequence, and no format character inside or next to a masked span; those
-/// elsewhere are written back.
+/// The result masks the union of four views of the text, each with the
+/// patterns and the second pass (`extra`) run on it: (a) the raw text, as
+/// before escape handling existed, so nothing masked there can leak; (b) the
+/// text without escape sequences (each becomes one space) and without format
+/// characters, which finds secrets that either cut apart; (c) without escape
+/// sequences but with format characters, the view before format characters
+/// were handled, so a boundary made of both still counts; (d) without format
+/// characters but with escape sequences raw, so a value does not end at the
+/// space that stands for a sequence. A match in any view is mapped onto the
+/// raw text; the output is written from (b): a match that touches part of a
+/// removed sequence masks the whole stripped span it touches. The output
+/// carries no escape sequence, and no format character inside or next to a
+/// masked span; those elsewhere are written back.
 pub(crate) fn redact_escaped(
     raw: &str,
     rules: &Rules<'_>,
     extra: &SpanFinder<'_>,
     placeholder: &str,
 ) -> String {
-    let raw_pass = track(raw, rules);
-    let rule_spans: Vec<(usize, usize)> = raw_pass
-        .prov
-        .iter()
-        .zip(&raw_pass.replaced)
-        .filter(|(_, r)| **r)
-        .map(|(p, _)| *p)
-        .filter(|(lo, hi)| lo < hi)
-        .collect();
-    let raw_kept = raw_pass.kept(raw.len());
-    let extra_spans: Vec<(usize, usize)> = extra(raw)
-        .into_iter()
-        .filter(|s| s.lo < s.hi && s.guard.is_none_or(|a| raw_kept[a]))
-        .map(|s| (s.lo, s.hi))
-        .collect();
-    let rule_ranges = merge_ranges(rule_spans.iter().chain(&extra_spans));
-    let extra_ranges = merge_ranges(extra_spans.iter());
+    let stripped = strip_tracked(raw, true, true);
+    let mut effects = RawEffects::default();
+    for (esc, fmt) in [(false, false), (true, false), (false, true)] {
+        effects.add(raw.len(), &strip_tracked(raw, esc, fmt), rules, extra);
+    }
+    let rule_ranges = merge_ranges(effects.rule.iter().chain(&effects.extra));
+    let extra_ranges = merge_ranges(effects.extra.iter());
 
-    // Prefix counts of the raw bytes that the raw-view rules removed: a byte
+    // Prefix counts of the raw bytes that a view's rules removed: a byte
     // copied back in the stripped pass whose raw bytes include one of them
-    // is masked too, so the raw view never shows less than before.
+    // is masked too, so no view ever shows less than before.
     let mut raw_gone = vec![0usize; raw.len() + 1];
-    for (i, kept) in raw_kept.iter().enumerate() {
-        raw_gone[i + 1] = raw_gone[i] + usize::from(!kept);
+    for (i, gone) in effects.gone.iter().enumerate() {
+        raw_gone[i + 1] = raw_gone[i] + usize::from(*gone);
     }
 
-    let stripped = strip_tracked(raw);
     let pass = track(&stripped.text, rules);
     let kept = pass.kept(stripped.text.len());
     let own = byte_mask(stripped.text.len(), &extra(&stripped.text), |a| kept[a]);
@@ -434,7 +430,7 @@ pub(crate) fn redact_escaped(
         .iter()
         .map(|r| touches(&rule_ranges, *r))
         .collect();
-    // A format character inside a range that a raw-view rule masked goes too.
+    // A format character inside a range that a rule masked goes too.
     let format_chars: Vec<(usize, char)> = stripped
         .format_chars
         .iter()
@@ -442,6 +438,44 @@ pub(crate) fn redact_escaped(
         .map(|f| (f.before, f.c))
         .collect();
     union_text(&pass, &masked_copied, &masked, &format_chars, placeholder)
+}
+
+/// What the rules and the second pass did in one view, in raw byte offsets.
+#[derive(Default)]
+struct RawEffects {
+    /// Raw ranges of text that a rule wrote itself.
+    rule: Vec<(usize, usize)>,
+    /// Raw ranges that the second pass found.
+    extra: Vec<(usize, usize)>,
+    /// Per raw byte: shown in a view and removed by a rule there.
+    gone: Vec<bool>,
+}
+
+impl RawEffects {
+    fn add(&mut self, raw_len: usize, view: &Stripped, rules: &Rules<'_>, extra: &SpanFinder<'_>) {
+        if self.gone.is_empty() {
+            self.gone = vec![false; raw_len];
+        }
+        // Byte range `lo..hi` of the view as raw range.
+        let to_raw = |lo: usize, hi: usize| (view.raw[lo].0, view.raw[hi - 1].1);
+        let pass = track(&view.text, rules);
+        let kept = pass.kept(view.text.len());
+        for (p, replaced) in pass.prov.iter().zip(&pass.replaced) {
+            if *replaced && p.0 < p.1 {
+                self.rule.push(to_raw(p.0, p.1));
+            }
+        }
+        for (i, r) in view.raw.iter().enumerate() {
+            if !kept[i] {
+                self.gone[r.0..r.1].fill(true);
+            }
+        }
+        for s in extra(&view.text) {
+            if s.lo < s.hi && s.guard.is_none_or(|a| kept[a]) {
+                self.extra.push(to_raw(s.lo, s.hi.min(view.text.len())));
+            }
+        }
+    }
 }
 
 /// The union of byte ranges, sorted and without overlaps.
@@ -483,7 +517,9 @@ struct FormatChar {
 
 type Cs = [(usize, char)];
 
-fn strip_tracked(text: &str) -> Stripped {
+/// The text with the escape sequences (`strip_escapes`) and the format
+/// characters (`strip_format`) taken out; what is not taken out stays as is.
+fn strip_tracked(text: &str, strip_escapes: bool, strip_format: bool) -> Stripped {
     let cs: Vec<(usize, char)> = text.char_indices().collect();
     let end_of = |k: usize| cs.get(k).map_or(text.len(), |x| x.0);
     let mut out = Stripped {
@@ -504,7 +540,7 @@ fn strip_tracked(text: &str) -> Stripped {
             // `0x9B` followed by a parameter byte is a CSI; a bare one is
             // only the introducer, so a secret's first character is never
             // taken for the final byte.
-            '\u{9B}' => {
+            '\u{9B}' if strip_escapes => {
                 if matches!(cs.get(i), Some(&(_, n)) if ('\u{20}'..='\u{3F}').contains(&n)) {
                     if !skip_csi(&cs, &mut i) {
                         sep(&mut out, start, end_of(i));
@@ -513,7 +549,7 @@ fn strip_tracked(text: &str) -> Stripped {
                     sep(&mut out, start, end_of(i));
                 }
             }
-            '\u{1B}' => match cs.get(i).map(|x| x.1) {
+            '\u{1B}' if strip_escapes => match cs.get(i).map(|x| x.1) {
                 Some('[') => {
                     i += 1;
                     if !skip_csi(&cs, &mut i) {
@@ -544,7 +580,7 @@ fn strip_tracked(text: &str) -> Stripped {
                 // which may be the first character of a secret.
                 _ => sep(&mut out, start, end_of(i)),
             },
-            c if is_format_char(c) => out.format_chars.push(FormatChar {
+            c if strip_format && is_format_char(c) => out.format_chars.push(FormatChar {
                 before: out.text.len(),
                 raw: (start, end_of(i)),
                 c,

@@ -48,7 +48,19 @@ pub struct SwappableRedactor {
     literal_secrets: std::sync::RwLock<Vec<Vec<u8>>>,
 }
 
-/// `value` without its Unicode format characters (invisible; issue #1956).
+/// How a literal secret is stored: without its Unicode format characters
+/// (invisible; issue #1956), or, when it consists of nothing else, as it is, so
+/// that it is still masked (as an exact match, see [`match_len`]).
+fn stored_form(value: &[u8]) -> Vec<u8> {
+    let stripped = without_format_chars(value);
+    if stripped.is_empty() {
+        value.to_vec()
+    } else {
+        stripped
+    }
+}
+
+/// `value` without its Unicode format characters.
 fn without_format_chars(value: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(value.len());
     let mut i = 0;
@@ -67,8 +79,13 @@ fn without_format_chars(value: &[u8]) -> Vec<u8> {
 /// Length of the prefix of `text` that spells `secret` (stored without format
 /// characters), if there is one: format characters between its bytes are part
 /// of the match, so one inside a secret does not hide it (issue #1956). None
-/// of them is taken in front of the first or behind the last byte.
+/// of them is taken in front of the first or behind the last byte. A secret
+/// that starts with a format character consists of nothing else (see
+/// [`stored_form`]) and matches exactly.
 fn match_len(text: &[u8], secret: &[u8]) -> Option<usize> {
+    if ssh_manager_core::ai::format_char_len(secret) > 0 {
+        return text.starts_with(secret).then_some(secret.len());
+    }
     let mut at = 0;
     for (n, byte) in secret.iter().enumerate() {
         if n > 0 {
@@ -121,7 +138,7 @@ impl SwappableRedactor {
         // the old or the new set, never an empty one (no fail-open window).
         let mut fresh: Vec<Vec<u8>> = Vec::new();
         for secret in secrets {
-            let value = without_format_chars(secret.expose_secret().as_bytes());
+            let value = stored_form(secret.expose_secret().as_bytes());
             if !value.is_empty() && !fresh.contains(&value) {
                 fresh.push(value);
             }
@@ -142,7 +159,7 @@ impl SwappableRedactor {
         use secrecy::ExposeSecret;
         let mut known = write_tolerating_poison(&self.literal_secrets);
         for secret in secrets {
-            let value = without_format_chars(secret.expose_secret().as_bytes());
+            let value = stored_form(secret.expose_secret().as_bytes());
             if !value.is_empty() && !known.contains(&value) {
                 known.push(value);
             }
@@ -240,6 +257,19 @@ mod format_char_tests {
             r.redact_text("a=zq-session-secre b"),
             "a=zq-session-secre b"
         );
+    }
+
+    #[test]
+    fn test_session_secret_of_format_characters_only_is_still_masked() {
+        let r = swappable("\u{200B}\u{FEFF}");
+        assert_eq!(r.redact_text("a \u{200B}\u{FEFF} b"), "a [REDACTED] b");
+        assert_eq!(r.redact_text("a \u{200B} b"), "a \u{200B} b");
+        let r = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()));
+        r.replace_with_literals(
+            Box::new(DefaultOutputRedactor::new()),
+            &[SecretString::from("\u{200B}\u{200B}".to_string())],
+        );
+        assert_eq!(r.redact_text("x \u{200B}\u{200B} y"), "x [REDACTED] y");
     }
 
     #[test]
