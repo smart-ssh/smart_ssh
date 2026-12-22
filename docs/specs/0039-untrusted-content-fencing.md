@@ -126,6 +126,12 @@ eingeschleuste Anweisungen" in den erweiterten Server-Einstellungen.
   der Zahl der ausgelassenen Bytes. Bei Kommando-Ausgabe bekommen stdout und
   stderr je einen eigenen Anteil des Limits, sodass stderr nie hinter viel
   stdout verschwindet.
+- Die Prüfung sieht mindestens das, was die KI von der Ausgabe sieht: Beim
+  erneuten Schwärzen des Prüftexts sind stdout und stderr zwei getrennte
+  Texte, kein Muster greift über die Grenze zwischen ihnen. Ändert das
+  erneute Schwärzen den schon geschwärzten Prüftext trotzdem, gilt das wie
+  „ja" (Verdacht, Folgeaktion bestätigungspflichtig); der Anbieter wird dann
+  nicht gefragt.
 - Antwort „ja": Die Folgeaktion wird bestätigungspflichtig, mit sichtbarem
   Hinweis auf einen möglichen Einschleusungsversuch. Antwort „nein" macht
   nichts automatisch ausführbar, das es sonst nicht wäre. Eine Ablehnung wird

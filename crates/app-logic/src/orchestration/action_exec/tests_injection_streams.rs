@@ -6,6 +6,10 @@
 //! of stderr into the dropped part. The case that tells the two apart is a
 //! stderr longer than the kept tail, whose start only the per-stream share
 //! keeps.
+//!
+//! Issue #2341: the check text is redacted again when the request is sealed,
+//! and that pass treats the stdout/stderr join as a hard boundary, so the
+//! check sees at least what the AI context sees.
 
 use std::sync::{Arc, Mutex};
 
@@ -67,7 +71,6 @@ async fn sent_to_injection_check(stdout: &str, stderr: String) -> String {
     let MessageContent::Text(sent) = &contexts[0].history[0].content else {
         panic!("expected text");
     };
-    assert!(sent.contains("bytes omitted"), "stdout was not capped");
     sent.clone()
 }
 
@@ -75,6 +78,7 @@ async fn sent_to_injection_check(stdout: &str, stderr: String) -> String {
 async fn test_injection_check_sees_end_of_small_stderr_behind_large_stdout() {
     let stderr = format!("{}STDERR-END-MARKER", "e".repeat(184));
     let sent = sent_to_injection_check(&"o".repeat(40 * 1024), stderr).await;
+    assert!(sent.contains("bytes omitted"), "stdout was not capped");
     assert!(sent.contains("STDERR-END-MARKER"), "stderr lost");
 }
 
@@ -84,5 +88,38 @@ async fn test_injection_check_sees_end_of_small_stderr_behind_large_stdout() {
 async fn test_injection_check_sees_start_of_large_stderr_behind_large_stdout() {
     let stderr = format!("STDERR-START-MARKER{}", "e".repeat(12 * 1024));
     let sent = sent_to_injection_check(&"o".repeat(40 * 1024), stderr).await;
+    assert!(sent.contains("bytes omitted"), "stdout was not capped");
     assert!(sent.contains("STDERR-START-MARKER"), "stderr start lost");
+}
+
+/// A stdout that ends with a key name and a stderr that starts with a value:
+/// the default redactor matches `api-key:` + whitespace + value in the joined
+/// text, but not in either stream alone (the AI context redacts per stream).
+/// Without the hard boundary the check text loses the stderr line. The CRLF
+/// variant ends stdout with `\r\n`.
+#[tokio::test]
+async fn test_injection_check_keeps_stderr_line_that_only_matches_across_the_join() {
+    for stdout in ["build log\napi-key:", "build log\r\napi-key:\r\n"] {
+        let sent =
+            sent_to_injection_check(stdout, "STDERR-LINE-VISIBLE-TO-AI\nsecond line".to_string())
+                .await;
+        assert!(
+            sent.contains("STDERR-LINE-VISIBLE-TO-AI"),
+            "stderr line lost for {stdout:?}: {sent:?}"
+        );
+        assert!(sent.contains("api-key:"), "stdout end lost: {sent:?}");
+    }
+}
+
+/// Secrets inside either stream stay redacted in the check text.
+#[tokio::test]
+async fn test_injection_check_text_keeps_secrets_in_both_streams_redacted() {
+    let sent = sent_to_injection_check(
+        "ok\npassword=OUT-SECRET-9d8c7b",
+        "warn\napi-key: ERR-SECRET-1a2b3c".to_string(),
+    )
+    .await;
+    assert!(!sent.contains("OUT-SECRET-9d8c7b"), "{sent:?}");
+    assert!(!sent.contains("ERR-SECRET-1a2b3c"), "{sent:?}");
+    assert!(sent.contains("[REDACTED]"), "{sent:?}");
 }

@@ -33,6 +33,9 @@ const SECOND_OPINION_PROMPT: &str =
 pub struct SecondOpinionInput {
     text: String,
     truncated: bool,
+    /// Byte offset of the `\n` that joins stdout and stderr in `text`; `None`
+    /// for a single text. Redaction treats it as a hard boundary (Issue #2341).
+    stream_boundary: Option<usize>,
 }
 
 impl From<&str> for SecondOpinionInput {
@@ -52,14 +55,23 @@ impl SecondOpinionInput {
     pub fn from_content(content: &str) -> Self {
         let (text, truncated) =
             truncate_for_second_opinion(content, DEFAULT_SECOND_OPINION_MAX_LEN);
-        Self { text, truncated }
+        Self {
+            text,
+            truncated,
+            stream_boundary: None,
+        }
     }
 
     /// Command output: stdout and stderr each get their own share of the cap.
     pub fn from_command_streams(stdout: &str, stderr: &str) -> Self {
-        let (text, truncated) =
+        let (out, err, truncated) =
             truncate_streams_for_second_opinion(stdout, stderr, DEFAULT_SECOND_OPINION_MAX_LEN);
-        Self { text, truncated }
+        let stream_boundary = Some(out.len());
+        Self {
+            text: format!("{out}\n{err}"),
+            truncated,
+            stream_boundary,
+        }
     }
 
     /// The text exactly as it will be sent.
@@ -478,19 +490,41 @@ pub async fn fetch_injection_check_with_usage(
     usage: &mut Option<AiUsage>,
 ) -> SideCallOutcome<bool> {
     let input = input.into();
+    let boundary = input.stream_boundary;
+    let original = input.text.clone();
+    let context_unsealed = build_second_opinion_context(INJECTION_CHECK_PROMPT, input);
+    let meta = ssh_manager_core::ai::RequestMeta::new(
+        ssh_manager_core::ai::AiRequestPurpose::InjectionCheck,
+        None,
+    );
     // Issue #833: the content is already redacted by the caller; sealing it
     // again is idempotent and makes the request go through the same entry
-    // point as every other one.
-    let Ok(context) = RedactedContext::seal(
-        build_second_opinion_context(INJECTION_CHECK_PROMPT, input),
-        ssh_manager_core::ai::RequestMeta::new(
-            ssh_manager_core::ai::AiRequestPurpose::InjectionCheck,
-            None,
-        ),
-        redactor,
-        &NoExtensionSealer,
-    )
-    .await;
+    // point as every other one. Command streams are sealed per stream, so no
+    // pattern spans the stdout/stderr join (Issue #2341).
+    let context = match boundary {
+        Some(at) => {
+            let sealed =
+                RedactedContext::seal_text_with_boundary(context_unsealed, meta, redactor, at);
+            // Fail closed: the stream text was redacted before, so a second
+            // pass must not change it. If it did, the check ran on text that
+            // differs from what the AI sees: count that as suspicion and do
+            // not ask the provider for a verdict that could say "clean".
+            if sealed_text(&sealed) != Some(original.as_str()) {
+                return SideCallOutcome::Verdict(
+                    true,
+                    "The text for the injection check changed when it was redacted again, \
+                     so it could not be verified."
+                        .to_string(),
+                );
+            }
+            sealed
+        }
+        None => {
+            let Ok(sealed) =
+                RedactedContext::seal(context_unsealed, meta, redactor, &NoExtensionSealer).await;
+            sealed
+        }
+    };
 
     let (text, end) = collect_side_call_text(provider, context, |u| {
         *usage = Some(u);
@@ -505,6 +539,14 @@ pub async fn fetch_injection_check_with_usage(
     }
 
     outcome_from_parsed(parse_injection_check(&text))
+}
+
+/// The single text message of a sealed second-opinion request.
+fn sealed_text(context: &RedactedContext) -> Option<&str> {
+    match context.history().first().map(|m| &m.content) {
+        Some(MessageContent::Text(text)) => Some(text),
+        _ => None,
+    }
 }
 
 /// Wie [`parse_second_opinion`], aber für `ja`/`nein` statt `none`/

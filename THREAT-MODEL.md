@@ -73,7 +73,7 @@ title, note suggestion, note shortening, and — if you enable them — a risk
 second opinion and an injection check. The full list with triggers is in
 [docs/netzwerkverbindungen.md](docs/netzwerkverbindungen.md). Compaction,
 title, note suggestion and note shortening send redacted history; the
-injection check receives redacted output (head and tail of long output, stdout and stderr each with their own share). The rolling conversation summary is fenced as untrusted content when it re-enters the context. The **risk second opinion receives
+injection check receives redacted output (head and tail of long output, stdout and stderr each with their own share; the two streams are redacted separately, so no pattern spans the boundary, and a text that changes under the second redaction pass counts as suspected injection). The rolling conversation summary is fenced as untrusted content when it re-enters the context. The **risk second opinion receives
 the proposed command or path text as is**, without redaction
 ([`crates/app-logic/src/second_opinion.rs`](crates/app-logic/src/second_opinion.rs)).
 

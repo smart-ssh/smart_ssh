@@ -106,6 +106,57 @@ impl RedactedContext {
         })
     }
 
+    /// [`RedactedContext::seal_plain`] for a request whose only message is one
+    /// text with a hard boundary at byte `boundary` (the `\n` joining stdout
+    /// and stderr of the injection check, Issue #2341): the text is redacted
+    /// in the two parts on either side, so no pattern matches across the
+    /// boundary, exactly like the AI context redacts the streams one by one.
+    /// The boundary byte itself is kept. A `boundary` that is not a `\n` on a
+    /// char boundary of the text falls back to redacting the whole text.
+    pub fn seal_text_with_boundary(
+        context: SessionContext,
+        meta: RequestMeta,
+        redactor: &dyn OutputRedactor,
+        boundary: usize,
+    ) -> Self {
+        let SessionContext {
+            system_context,
+            history,
+            available_actions,
+            max_tokens_hint,
+        } = context;
+        let history = history
+            .into_iter()
+            .map(|message| match message.content {
+                MessageContent::Text(text) if text.as_bytes().get(boundary) == Some(&b'\n') => {
+                    let (head, tail) = text.split_at(boundary);
+                    let redacted = format!(
+                        "{}\n{}",
+                        redact_text_preserving_fence_markers(head, redactor),
+                        redact_text_preserving_fence_markers(&tail[1..], redactor),
+                    );
+                    ChatMessage {
+                        role: message.role,
+                        content: MessageContent::Text(redacted),
+                    }
+                }
+                _ => reapply_redaction_for_send(vec![message], redactor)
+                    .pop()
+                    .expect("one message in, one message out"),
+            })
+            .collect();
+        Self {
+            meta,
+            inner: SessionContext {
+                // Deliberately not redacted (THREAT-MODEL.md §2).
+                system_context,
+                history,
+                available_actions,
+                max_tokens_hint,
+            },
+        }
+    }
+
     /// [`RedactedContext::seal`] for requests without extension content (no
     /// session): cannot fail.
     pub async fn seal_plain(
