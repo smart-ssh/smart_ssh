@@ -546,8 +546,10 @@ async fn rebuild_group_chain(
 /// flag as one step with respect to other rebuilds. `ticket` was taken before
 /// the secret read. A rebuild older than one already applied for the server
 /// (issue #2334) is stale: it swaps nothing and leaves the flag alone, but
-/// its `secrets` still extend the session's literal set, so it never masks
-/// less than it did before the ordering existed; `false` is returned. `between`
+/// its `secrets` still extend the session's masking (the redactor is rebuilt
+/// from the sudo password plus the union of the current literal set and
+/// `secrets`, see [`extend_redactor_under_lock`]), so it never masks less than
+/// it did before the ordering existed; `false` is returned. `between`
 /// runs after the swap, before the store (a test hook).
 pub(crate) fn apply_rebuilt_redactor(
     session: &crate::session::Session,
@@ -560,11 +562,12 @@ pub(crate) fn apply_rebuilt_redactor(
 ) -> bool {
     let guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
     if !ticket.claim(&guard, session.server_id) {
-        session.redactor.add_secret_values(secrets);
+        extend_redactor_under_lock(session, &guard, secrets);
         return false;
     }
     if lookup_complete {
-        // The only path that replaces (not extends) the literal secret set.
+        // Replaces (does not extend) the literal secret set: the only way a
+        // withdrawn value stops being masked.
         session.swap_redactor_with_literals(redactor, secrets);
     } else {
         // The scope is not fully known: extend, never shrink (issue #843).
@@ -583,6 +586,24 @@ pub(crate) fn apply_rebuilt_redactor(
     true
 }
 
+/// Swaps in a redactor built from the sudo password plus the union of the
+/// session's current literal set and `secrets`, and keeps that union as the
+/// literal set. Never shrinks what is masked and leaves the "redaction
+/// incomplete" flag alone. Returns whether every literal compiled. Needs the
+/// apply lock (`_guard`) so no rebuild swaps in between the read and the swap.
+fn extend_redactor_under_lock(
+    session: &crate::session::Session,
+    _guard: &std::sync::MutexGuard<'_, ()>,
+    secrets: &[SecretString],
+) -> bool {
+    let sudo = session.safety.sudo_password.get().map(|p| (*p).clone());
+    let mut union = session.redactor.literal_secret_values();
+    union.extend(secrets.iter().cloned());
+    let (redactor, compiled) = redactor_with_secrets_checked(sudo.as_ref(), &union);
+    session.swap_redactor_with_literals(redactor, &union);
+    compiled
+}
+
 /// Extends the redactor of a session that was just registered with the
 /// secrets the extension knows now (issue #2334). A connect reads them in
 /// `build_session`, but the session joins the session map only afterwards; a
@@ -591,7 +612,8 @@ pub(crate) fn apply_rebuilt_redactor(
 /// as a rebuild builds it, and under the apply lock a redactor from the sudo
 /// password plus the union of the current literal set and the re-read secrets
 /// replaces the old one. It never shrinks the literal set, and raises
-/// "redaction incomplete" when the lookup was incomplete.
+/// "redaction incomplete" when the lookup was incomplete or a literal does
+/// not compile.
 pub async fn extend_registered_session_redactor(
     session: &crate::session::Session,
     profile_store: &dyn ProfileStore,
@@ -608,12 +630,8 @@ pub async fn extend_registered_session_redactor(
     };
     let reread = known_secrets(extension, Some(&scope));
     let incomplete = !scope_complete || known_secrets_incomplete(extension, Some(&scope));
-    let sudo = session.safety.sudo_password.get().map(|p| (*p).clone());
     let guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
-    let mut union = session.redactor.literal_secret_values();
-    union.extend(reread);
-    let (redactor, compiled) = redactor_with_secrets_checked(sudo.as_ref(), &union);
-    session.swap_redactor_with_literals(redactor, &union);
+    let compiled = extend_redactor_under_lock(session, &guard, &reread);
     if incomplete || !compiled {
         session.raise_redaction_incomplete();
     }
