@@ -1898,3 +1898,43 @@ fn test_history_contains_untrusted_content_for_action_error() {
     )));
     assert!(!history_contains_untrusted_content(&msg("failed")));
 }
+
+/// Issue #2334: a rebuild takes its generation before it reads the secrets. A
+/// newer rebuild that is applied while this one is still reading makes this
+/// one stale, so it is dropped even though it finishes last.
+#[tokio::test]
+async fn test_rebuild_overtaken_while_reading_is_not_applied() {
+    use crate::session_extension::{rebuild_redactors_for_sessions, ServerScope, SessionExtension};
+    use crate::test_support::{InMemoryCredentialStore, InMemoryProfileStore};
+    use secrecy::SecretString;
+
+    struct OvertakenWhileReading(ServerId);
+    impl SessionExtension for OvertakenWhileReading {
+        fn known_secrets(&self, _scope: &ServerScope) -> Vec<SecretString> {
+            // A newer rebuild of the same server finishes during our read.
+            let newer = crate::session::next_rebuild_generation();
+            let guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
+            assert!(crate::session::claim_rebuild_generation(
+                &guard, self.0, newer
+            ));
+            vec![SecretString::from("stale-secret-88".to_string())]
+        }
+    }
+
+    let manager = SessionManager::new();
+    let server_id = ServerId::new();
+    let id = Uuid::new_v4();
+    manager.insert(id, Arc::new(dummy_session(server_id)));
+    let ext = OvertakenWhileReading(server_id);
+    rebuild_redactors_for_sessions(
+        &manager,
+        &InMemoryProfileStore::new(),
+        Arc::new(InMemoryCredentialStore::new()),
+        Some(&ext),
+        server_id,
+    )
+    .await;
+    // Dropped: the session still has its previous (empty) secret set.
+    let text = "key=stale-secret-88";
+    assert_eq!(manager.get(id).unwrap().redactor.redact_text(text), text);
+}
