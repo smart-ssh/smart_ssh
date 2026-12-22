@@ -678,6 +678,11 @@ mod tests {
         ] {
             let prompt = base_prompt(lang, "web-01");
             assert!(prompt.contains(rules));
+            assert!(rules.contains(if lang == PromptLanguage::De {
+                "Gruppen-Notiz"
+            } else {
+                "group notes"
+            }));
             assert!(!prompt.contains(gone));
             assert_eq!(note_update_rules(lang), rules);
             assert!(!note_format(lang).contains(marker));

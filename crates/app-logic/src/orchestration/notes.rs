@@ -738,7 +738,7 @@ const DISCONNECT_COMPLETION_INSTRUCTION_EN: &str = "The session is ending now. A
      note:";
 
 /// Abschluss-Instruktion in der Prompt-Sprache der Sitzung (Issue #330, #359:
-/// samt Notiz-Format).
+/// samt Notiz-Format; #2121: und Änderungsregeln).
 fn disconnect_completion_instruction(language: PromptLanguage) -> String {
     match language {
         PromptLanguage::De => format!(
