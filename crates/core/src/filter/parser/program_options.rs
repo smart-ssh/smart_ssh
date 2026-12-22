@@ -55,7 +55,8 @@ struct OptionSpec {
     /// Short options that say "the first operand is the code" (POSIX
     /// shells' `-c`, also inside clusters such as `-xc`).
     code_operand: &'static str,
-    /// Short options that make a shell read its program from stdin (`-s`).
+    /// Short options that make a shell or interpreter read its program from
+    /// stdin (`-s`, Python/Node `-i`, PHP `-a`).
     stdin_flag: &'static str,
     /// Short options whose value is code (`perl -e CODE`, `fish -c CODE`).
     code_value: &'static str,
