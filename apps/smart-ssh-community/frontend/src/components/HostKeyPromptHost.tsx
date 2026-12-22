@@ -20,7 +20,8 @@ import { HostKeyDialog } from "./HostKeyDialog";
  * Eine Abfrage zur Zeit: ein neueres Event ersetzt das angezeigte; das
  * ersetzte läuft im Backend in den Timeout und gilt dort als Ablehnung
  * (`HostKeyWait::TimedOut`). Schlägt `confirmHostKey` fehl, erscheint ein
- * Fehler-Toast.
+ * Fehler-Toast — außer bei `HOST_KEY_PROMPT_SUPERSEDED` (die Antwort galt
+ * einer bereits ersetzten Abfrage; die neuere bleibt sichtbar).
  *
  * Issue #37 / ADR 0108: `host-key-verification-ended` schließt die Abfrage,
  * sobald das Backend nicht mehr auf sie wartet — aber nur, wenn
@@ -79,7 +80,12 @@ export function HostKeyPromptHost() {
   const handleDecision = async (decision: HostKeyUserDecision) => {
     if (!pending) return;
     const { sessionId, promptId } = pending;
-    setPending(null);
+    // Clear only the prompt that was answered: a newer prompt may have
+    // replaced it in the meantime and must stay visible.
+    const shown = pendingRef.current;
+    if (shown && shown.sessionId === sessionId && shown.promptId === promptId) {
+      setPending(null);
+    }
     try {
       await confirmHostKey(sessionId, promptId, decision);
     } catch (err) {

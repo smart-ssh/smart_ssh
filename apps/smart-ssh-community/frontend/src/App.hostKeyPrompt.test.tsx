@@ -362,6 +362,40 @@ describe("App host key prompt in every tab state (Issue #12)", () => {
     expect(screen.queryByText(/superseded/)).toBeNull();
   });
 
+  it("keeps a newer prompt visible when the answer to the older one races its event (#2364)", async () => {
+    vi.mocked(confirmHostKey).mockRejectedValueOnce({
+      code: "HOST_KEY_PROMPT_SUPERSEDED",
+      message: "superseded",
+    });
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "Verwalten" }));
+    await screen.findByTestId("management-view");
+    await waitFor(() => expect(subscribers.size).toBe(1));
+
+    emitHostKey(events[0]);
+    const trustOld = await screen.findByRole("button", { name: "Vertrauen" });
+    // Inside one act() the newer event is not rendered yet when the click on
+    // the old dialog runs, so the handler still holds the old prompt.
+    await act(async () => {
+      emitHostKey(events[1]);
+      fireEvent.click(trustOld);
+    });
+
+    await waitFor(() =>
+      expect(confirmHostKey).toHaveBeenCalledWith(sessionId, events[0].promptId, {
+        decision: "trust",
+      }),
+    );
+    const dialog = await screen.findByRole(roleFor(events[1]));
+    expect(dialog).toBeVisible();
+    fireEvent.click(within(dialog).getByRole("button", { name: rejectLabelFor(events[1]) }));
+    await waitFor(() =>
+      expect(confirmHostKey).toHaveBeenLastCalledWith(sessionId, events[1].promptId, {
+        decision: "reject",
+      }),
+    );
+  });
+
   it("clears the prompt when the ServerList connect that requested it settles", async () => {
     vi.mocked(listServers).mockResolvedValue([remoteServer()]);
     let rejectConnect: ((err: unknown) => void) | null = null;
