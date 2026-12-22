@@ -424,6 +424,58 @@ mod tests {
         }
     }
 
+    fn sealed_first_text(sealed: RedactedContext) -> String {
+        let MessageContent::Text(t) = &sealed.history()[0].content else {
+            panic!("expected text");
+        };
+        t.clone()
+    }
+
+    fn meta() -> RequestMeta {
+        RequestMeta::new(AiRequestPurpose::InjectionCheck, None)
+    }
+
+    /// Issue #2341: `api-key:` + newline + value matches in one text, but not
+    /// when the text is split at the boundary.
+    #[test]
+    fn seal_text_with_boundary_does_not_match_across_the_boundary() {
+        let joined = "log api-key:\nVISIBLE-VALUE";
+        let at = joined.find('\n').unwrap();
+        let split = RedactedContext::seal_text_with_boundary(
+            context(vec![text(joined)]),
+            meta(),
+            &DefaultOutputRedactor::new(),
+            at,
+        );
+        assert_eq!(sealed_first_text(split), joined);
+        let whole = reapply_redaction_for_send(vec![text(joined)], &DefaultOutputRedactor::new());
+        let MessageContent::Text(whole) = &whole[0].content else {
+            panic!("expected text");
+        };
+        assert!(
+            !whole.contains("VISIBLE-VALUE"),
+            "premise: whole text matches"
+        );
+    }
+
+    /// A boundary that is not a `\n` (or out of range) redacts the whole text.
+    #[test]
+    fn seal_text_with_boundary_falls_back_to_whole_text_redaction() {
+        let joined = "log api-key:\nSECRET-VALUE";
+        for at in [0, 3, 1000] {
+            let sealed = RedactedContext::seal_text_with_boundary(
+                context(vec![text(joined)]),
+                meta(),
+                &DefaultOutputRedactor::new(),
+                at,
+            );
+            assert!(
+                !sealed_first_text(sealed).contains("SECRET-VALUE"),
+                "at {at}"
+            );
+        }
+    }
+
     /// A sealer that misbehaves and hands back raw text: whatever it returns
     /// is redacted afterwards (issue #833, order "seal, then re-redact").
     struct RawTextSealer;

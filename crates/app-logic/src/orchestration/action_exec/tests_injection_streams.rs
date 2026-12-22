@@ -95,20 +95,26 @@ async fn test_injection_check_sees_start_of_large_stderr_behind_large_stdout() {
 /// A stdout that ends with a key name and a stderr that starts with a value:
 /// the default redactor matches `api-key:` + whitespace + value in the joined
 /// text, but not in either stream alone (the AI context redacts per stream).
-/// Without the hard boundary the check text loses the stderr line. The CRLF
-/// variant ends stdout with `\r\n`.
+/// Without the hard boundary the check text loses the stderr line.
+async fn assert_stderr_line_survives_join(stdout: &str) {
+    let sent =
+        sent_to_injection_check(stdout, "STDERR-LINE-VISIBLE-TO-AI\nsecond line".to_string()).await;
+    assert!(
+        sent.contains("STDERR-LINE-VISIBLE-TO-AI"),
+        "stderr line lost for {stdout:?}: {sent:?}"
+    );
+    assert!(sent.contains("api-key:"), "stdout end lost: {sent:?}");
+}
+
 #[tokio::test]
 async fn test_injection_check_keeps_stderr_line_that_only_matches_across_the_join() {
-    for stdout in ["build log\napi-key:", "build log\r\napi-key:\r\n"] {
-        let sent =
-            sent_to_injection_check(stdout, "STDERR-LINE-VISIBLE-TO-AI\nsecond line".to_string())
-                .await;
-        assert!(
-            sent.contains("STDERR-LINE-VISIBLE-TO-AI"),
-            "stderr line lost for {stdout:?}: {sent:?}"
-        );
-        assert!(sent.contains("api-key:"), "stdout end lost: {sent:?}");
-    }
+    assert_stderr_line_survives_join("build log\napi-key:").await;
+}
+
+/// CRLF variant: stdout ends with `\r\n` before the join.
+#[tokio::test]
+async fn test_injection_check_keeps_stderr_line_across_the_join_with_crlf_stdout() {
+    assert_stderr_line_survives_join("build log\r\napi-key:\r\n").await;
 }
 
 /// Secrets inside either stream stay redacted in the check text.
