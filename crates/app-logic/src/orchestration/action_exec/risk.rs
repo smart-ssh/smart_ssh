@@ -83,7 +83,8 @@ pub(super) fn check_finding_confirm(
 }
 
 /// Reads the session state the escalation chain depends on (read-only: the
-/// one-shot flags are loaded, never consumed). `mcp_origin`,
+/// one-shot flags are loaded, never consumed). `shell` is the login-shell kind
+/// the caller read once for the whole decision. `mcp_origin`,
 /// `earlier_rejection` and `server_tags_unavailable` are not session state
 /// and are left `false`; the caller sets them.
 pub(super) fn escalation_facts(
@@ -91,6 +92,7 @@ pub(super) fn escalation_facts(
     action: &AiAction,
     risk_assessment: Option<&RiskAssessment>,
     transform_scope: Option<&ssh_manager_core::outgoing::ServerScope>,
+    shell: CommandShell,
 ) -> super::super::escalation::EscalationFacts {
     use std::sync::atomic::Ordering::SeqCst;
     let pseudo = pseudo_command_for_risk_classification(action);
@@ -124,7 +126,7 @@ pub(super) fn escalation_facts(
         earlier_rejection: false,
         server_tags_unavailable: false,
         shell_not_posix: matches!(action, AiAction::SuggestCommand { .. })
-            && session.safety.command_shell() != CommandShell::Posix,
+            && shell != CommandShell::Posix,
     }
 }
 
@@ -139,6 +141,7 @@ pub(super) fn merge_preview_facts(
     session: &Session,
     preview: &OutgoingPreview,
     transform_scope: Option<&ssh_manager_core::outgoing::ServerScope>,
+    shell: CommandShell,
 ) {
     let action = preview.action();
     let assessment = risk_assessment_for_action(&action);
@@ -157,7 +160,13 @@ pub(super) fn merge_preview_facts(
         earlier_rejection: _,
         server_tags_unavailable: _,
         shell_not_posix: _,
-    } = escalation_facts(session, &action, assessment.as_ref(), transform_scope);
+    } = escalation_facts(
+        session,
+        &action,
+        assessment.as_ref(),
+        transform_scope,
+        shell,
+    );
     facts.secret_path = facts.secret_path.take().or(secret_path);
     facts.sftp_server = facts.sftp_server.take().or(sftp_server);
     facts.post_ingest_escalates |= post_ingest_escalates;
@@ -184,7 +193,13 @@ pub(crate) fn state_independent_escalation_code(
         command: command.to_string(),
     };
     let risk_assessment = risk_assessment_for_action(&action);
-    let facts = escalation_facts(session, &action, risk_assessment.as_ref(), transform_scope);
+    let facts = escalation_facts(
+        session,
+        &action,
+        risk_assessment.as_ref(),
+        transform_scope,
+        session.safety.command_shell(),
+    );
     super::super::escalation::escalate(Decision::AutoExec, &facts).code
 }
 

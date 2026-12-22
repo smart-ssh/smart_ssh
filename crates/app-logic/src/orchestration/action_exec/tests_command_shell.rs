@@ -102,8 +102,20 @@ fn test_only_commands_depend_on_the_shell() {
     let read = AiAction::ReadRemoteFile {
         path: "/etc/hostname".to_string(),
     };
-    assert!(escalation_facts(&session, &command, None, None).shell_not_posix);
-    assert!(!escalation_facts(&session, &read, None, None).shell_not_posix);
+    assert!(
+        escalation_facts(
+            &session,
+            &command,
+            None,
+            None,
+            session.safety.command_shell()
+        )
+        .shell_not_posix
+    );
+    assert!(
+        !escalation_facts(&session, &read, None, None, session.safety.command_shell())
+            .shell_not_posix
+    );
 }
 
 /// The verdict shown for a rule suggestion names the same step.
@@ -252,13 +264,14 @@ mod shell_bound_feed {
 
     /// Runs one chat turn that proposes `proposed` on a session whose shell is
     /// `decided`, switches the session to `after` while the confirmation card
-    /// is open, then answers with `decision`. Returns the stdin hand-overs and
-    /// the commands that reached the transport.
+    /// is open, then answers with `decision`. Returns the stdin hand-overs, the
+    /// commands that reached the transport and whether the shell-changed note
+    /// was reported.
     async fn run_with_shell_change(
         decided: CommandShell,
         after: CommandShell,
         decision: ActionUserDecision,
-    ) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
+    ) -> (Vec<(String, Vec<u8>)>, Vec<String>, bool) {
         let transport = MockSshTransport::default()
             .with_response(SUDO, output("ok"))
             .with_response("sudo ls -l", output("ok"));
@@ -310,33 +323,40 @@ mod shell_bound_feed {
         .expect("turn finishes");
         let calls = stdin_calls.lock().unwrap().clone();
         let ran = executed.lock().unwrap().clone();
-        (calls, ran)
+        let noted =
+            emitter.events.lock().unwrap().iter().any(|(name, p)| {
+                name == "chat-error" && p.to_string().contains(SHELL_CHANGED_NOTE)
+            });
+        (calls, ran, noted)
     }
 
     #[tokio::test]
     async fn test_an_approved_proposal_is_not_fed_after_the_shell_changed() {
         // Control: unchanged shell, the password is handed over.
-        let (calls, _) = Box::pin(run_with_shell_change(
+        let (calls, ran, noted) = Box::pin(run_with_shell_change(
             CommandShell::Posix,
             CommandShell::Posix,
             ActionUserDecision::Approve,
         ))
         .await;
         assert_eq!(calls.len(), 1, "{calls:?}");
+        assert_eq!(ran.len(), 1);
+        assert!(!noted);
         for (decided, after) in [
             (CommandShell::Posix, CommandShell::Other),
             (CommandShell::Other, CommandShell::Posix),
             (CommandShell::Posix, CommandShell::Status),
             (CommandShell::Status, CommandShell::Posix),
         ] {
-            let (calls, ran) = Box::pin(run_with_shell_change(
+            let (calls, ran, noted) = Box::pin(run_with_shell_change(
                 decided,
                 after,
                 ActionUserDecision::Approve,
             ))
             .await;
             assert!(calls.is_empty(), "{decided:?} -> {after:?}: {calls:?}");
-            assert_eq!(ran, [SUDO.to_string()], "{decided:?} -> {after:?}");
+            assert!(ran.is_empty(), "{decided:?} -> {after:?}: {ran:?}");
+            assert!(noted, "{decided:?} -> {after:?}");
         }
     }
 
@@ -345,21 +365,24 @@ mod shell_bound_feed {
         let edit = || ActionUserDecision::EditThenApprove {
             command: "sudo ls -l".to_string(),
         };
-        let (calls, _) = Box::pin(run_with_shell_change(
+        let (calls, ran, noted) = Box::pin(run_with_shell_change(
             CommandShell::Posix,
             CommandShell::Posix,
             edit(),
         ))
         .await;
         assert_eq!(calls.len(), 1, "{calls:?}");
+        assert_eq!(ran.len(), 1);
+        assert!(!noted);
         for (decided, after) in [
             (CommandShell::Posix, CommandShell::Other),
             (CommandShell::Other, CommandShell::Posix),
             (CommandShell::Posix, CommandShell::Status),
         ] {
-            let (calls, ran) = Box::pin(run_with_shell_change(decided, after, edit())).await;
+            let (calls, ran, noted) = Box::pin(run_with_shell_change(decided, after, edit())).await;
             assert!(calls.is_empty(), "{decided:?} -> {after:?}: {calls:?}");
-            assert_eq!(ran, ["sudo ls -l".to_string()], "{decided:?} -> {after:?}");
+            assert!(ran.is_empty(), "{decided:?} -> {after:?}: {ran:?}");
+            assert!(noted, "{decided:?} -> {after:?}");
         }
     }
 
@@ -380,5 +403,180 @@ mod shell_bound_feed {
         .await
         .expect("prepared");
         assert!(prepared.sudo_feed().is_none());
+    }
+}
+
+/// Issue #2328: the command only runs on the shell kind it was decided for;
+/// the comparison happens with the command slot and the transport lock held.
+mod shell_bound_run {
+    use super::*;
+    use crate::orchestration::outgoing::EvaluatedOutgoing;
+
+    fn note_reported(emitter: &TestEmitter) -> bool {
+        emitter
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(name, p)| name == "chat-error" && p.to_string().contains(SHELL_CHANGED_NOTE))
+    }
+
+    /// Runs `ls` bound to `decided` on a session reporting `now`; whether the
+    /// command reached the transport and whether the note was reported.
+    async fn run_bound(decided: Option<CommandShell>, now: CommandShell) -> (bool, bool) {
+        let transport = MockSshTransport::default().with_response(CMD, output("ok"));
+        let executed = transport.executed_handle();
+        let mut session = test_session_allowing_everything(vec![], transport);
+        session.set_command_shell_for_tests(now);
+        let emitter = TestEmitter::default();
+        let store = InMemoryProfileStore::default();
+        execute_suggested_command(
+            &session,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            ApprovedCommand::with_evaluated(
+                CMD.to_string(),
+                EvaluatedOutgoing {
+                    shell: decided,
+                    ..EvaluatedOutgoing::default()
+                },
+            ),
+            &emitter,
+            &store,
+            true,
+            LedgerSource::Ai,
+            false,
+        )
+        .await;
+        let ran = !executed.lock().unwrap().is_empty();
+        (ran, note_reported(&emitter))
+    }
+
+    #[tokio::test]
+    async fn test_same_shell_runs_unchanged() {
+        for shell in [
+            CommandShell::Posix,
+            CommandShell::Status,
+            CommandShell::Other,
+        ] {
+            assert_eq!(
+                run_bound(Some(shell), shell).await,
+                (true, false),
+                "{shell:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_another_shell_or_none_decided_does_not_run() {
+        for (decided, now) in [
+            (Some(CommandShell::Posix), CommandShell::Other),
+            (Some(CommandShell::Other), CommandShell::Posix),
+            (Some(CommandShell::Posix), CommandShell::Status),
+            (None, CommandShell::Posix),
+        ] {
+            assert_eq!(
+                run_bound(decided, now).await,
+                (false, true),
+                "{decided:?} -> {now:?}"
+            );
+        }
+    }
+
+    /// The shell changes while the command waits for the command slot.
+    #[tokio::test]
+    async fn test_a_shell_change_while_waiting_for_the_slot_is_detected() {
+        let transport = MockSshTransport::default().with_response(CMD, output("ok"));
+        let executed = transport.executed_handle();
+        let mut session = test_session_allowing_everything(vec![], transport);
+        session.set_command_shell_for_tests(CommandShell::Posix);
+        let session = &session;
+        let emitter = TestEmitter::default();
+        let store = InMemoryProfileStore::default();
+        let slot = session
+            .transport
+            .begin_command(Uuid::new_v4())
+            .await
+            .expect("slot");
+        let waiting = execute_suggested_command(
+            session,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            ApprovedCommand::new(CMD.to_string()),
+            &emitter,
+            &store,
+            true,
+            LedgerSource::Ai,
+            false,
+        );
+        tokio::pin!(waiting);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(100), &mut waiting)
+                .await
+                .is_err(),
+            "must wait for the slot"
+        );
+        session.safety.store_command_shell(CommandShell::Other);
+        drop(slot);
+        tokio::time::timeout(std::time::Duration::from_secs(5), waiting)
+            .await
+            .expect("finishes");
+        assert!(executed.lock().unwrap().is_empty());
+        assert!(note_reported(&emitter));
+    }
+
+    /// An automatic run (no confirmation) whose shell changes while it waits
+    /// for the slot does not run either.
+    #[tokio::test]
+    async fn test_an_automatic_run_is_stopped_after_a_shell_change() {
+        let transport = MockSshTransport::default().with_response(CMD, output("ok"));
+        let executed = transport.executed_handle();
+        let mut session = test_session_allowing_everything(
+            vec![
+                AiEvent::ActionProposed(AiAction::SuggestCommand {
+                    command: CMD.to_string(),
+                }),
+                AiEvent::Done,
+            ],
+            transport,
+        );
+        session.set_command_shell_for_tests(CommandShell::Posix);
+        let session = &session;
+        let emitter = TestEmitter::default();
+        let store = InMemoryProfileStore::default();
+        let confirmations = ConfirmationRegistry::new();
+        let slot = session
+            .transport
+            .begin_command(Uuid::new_v4())
+            .await
+            .expect("slot");
+        let turn = crate::orchestration::run_chat_turn(
+            session,
+            Uuid::new_v4(),
+            &emitter,
+            &store,
+            &confirmations,
+        );
+        let changer = async {
+            // The decision is made (and reported) before the slot is needed.
+            while !emitter
+                .events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(name, _)| name == "chat-action-proposed")
+            {
+                tokio::task::yield_now().await;
+            }
+            session.safety.store_command_shell(CommandShell::Other);
+            drop(slot);
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::join!(turn, changer)
+        })
+        .await
+        .expect("turn finishes");
+        assert!(executed.lock().unwrap().is_empty());
+        assert!(note_reported(&emitter));
     }
 }
