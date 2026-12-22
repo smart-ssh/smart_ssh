@@ -22,6 +22,7 @@ const TRANSLATED_CODES = new Set<string | null | undefined>([
   "EDIT_COPY_PROGRAM_REFUSED",
   "EDIT_COPY_PROGRAM_TYPE",
   "EDIT_COPY_NO_PROGRAM",
+  "SFTP_FILE_NAME_CONTROL_CHAR",
 ]);
 
 /**

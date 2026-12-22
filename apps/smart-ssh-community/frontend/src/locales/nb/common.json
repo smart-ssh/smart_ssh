@@ -739,6 +739,7 @@
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er felles med serveren. Dens SSH-programvare er for gammel eller for streng. Oppdater den, eller aktiver moderne algoritmer.",
     "EDIT_COPY_PROGRAM_REFUSED": "Dette programmet kan ikke brukes for en filtype: det er et skall, en tolk, en terminal, en planlegger eller en starter, et skript kjørt av en tolk eller ikke en programfil, ligger i appens egne mapper eller nedlastingsmappen eller ble ikke funnet. Velg et annet program under Innstillinger → Filer.",
     "EDIT_COPY_PROGRAM_TYPE": "Denne filtypen kan kjøres som et program og åpnes derfor ikke med standardprogrammet. Velg et program for denne filtypen under Innstillinger → Filer.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Filnavnet inneholder et kontrolltegn (for eksempel et linjeskift), så filen åpnes, kopieres eller lastes ikke ned. Gi filen nytt navn på serveren og prøv igjen.",
     "EDIT_COPY_NO_PROGRAM": "Ingen programmer på denne datamaskinen åpner denne filtypen. Velg et program for denne filtypen under Innstillinger → Filer."
   },
   "mcpServer": {

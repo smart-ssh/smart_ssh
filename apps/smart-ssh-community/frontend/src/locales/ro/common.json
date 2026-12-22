@@ -741,6 +741,7 @@
     "SSH_NO_COMMON_ALGORITHM": "Niciun algoritm SSH în comun cu serverul. Software-ul lui SSH este prea vechi sau prea restrictiv. Actualizează-l sau activează algoritmi moderni.",
     "EDIT_COPY_PROGRAM_REFUSED": "Acest program nu poate fi folosit pentru un tip de fișier: este un shell, interpretor, terminal, planificator sau lansator, este un script rulat de un interpretor sau nu este un fișier de program, se află în folderele proprii ale aplicației sau în folderul de descărcări, sau nu a fost găsit. Alege altă aplicație în Setări → Fișiere.",
     "EDIT_COPY_PROGRAM_TYPE": "Acest tip de fișier poate rula ca program, de aceea nu se deschide cu aplicația implicită. Setați o aplicație pentru acest tip în Setări → Fișiere.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Numele acestui fișier conține un caracter de control (de exemplu o trecere la rând nou), deci fișierul nu este deschis, copiat sau descărcat. Redenumiți fișierul pe server și încercați din nou.",
     "EDIT_COPY_NO_PROGRAM": "Niciun program de pe acest computer nu deschide acest tip de fișier. Setați o aplicație pentru acest tip în Setări → Fișiere."
   },
   "mcpServer": {

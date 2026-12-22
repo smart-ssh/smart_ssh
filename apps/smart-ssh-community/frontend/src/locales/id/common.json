@@ -737,6 +737,7 @@
     "SSH_NO_COMMON_ALGORITHM": "Tidak ada algoritma SSH yang sama dengan server. Perangkat lunak SSH-nya terlalu lama atau terlalu ketat. Perbarui atau aktifkan algoritma modern.",
     "EDIT_COPY_PROGRAM_REFUSED": "Program ini tidak dapat dipakai untuk jenis berkas: ini adalah shell, interpreter, terminal, penjadwal, atau peluncur, skrip yang dijalankan interpreter atau bukan berkas program, berada di folder milik aplikasi atau folder unduhan, atau tidak ditemukan. Pilih aplikasi lain di Pengaturan → Berkas.",
     "EDIT_COPY_PROGRAM_TYPE": "Jenis berkas ini dapat berjalan sebagai program, sehingga tidak dibuka dengan aplikasi bawaan. Atur aplikasi untuk jenis ini di Pengaturan → Berkas.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Nama berkas ini mengandung karakter kontrol (misalnya pemisah baris), sehingga berkas tidak dibuka, disalin, atau diunduh. Ganti nama berkas di server, lalu coba lagi.",
     "EDIT_COPY_NO_PROGRAM": "Tidak ada program di komputer ini yang membuka jenis berkas ini. Atur aplikasi untuk jenis ini di Pengaturan → Berkas."
   },
   "mcpServer": {

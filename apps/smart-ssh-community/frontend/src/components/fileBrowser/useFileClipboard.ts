@@ -108,7 +108,7 @@ export function useFileClipboard(
         const content = await sftpCopyContent(sessionId, entry.path, channelUser, requestId, onProgress);
         await clipboardWriteText(content);
       },
-      ["SFTP_CONTENT_TOO_LARGE"],
+      ["SFTP_CONTENT_TOO_LARGE", "SFTP_FILE_NAME_CONTROL_CHAR"],
       "fileToasts.contentCopied",
     );
 
@@ -121,7 +121,7 @@ export function useFileClipboard(
       async (requestId, onProgress) => {
         await sftpCopyFile(sessionId, entry.path, channelUser, requestId, onProgress);
       },
-      ["SFTP_CONTENT_TOO_LARGE", "CLIPBOARD_FILE_FAILED"],
+      ["SFTP_CONTENT_TOO_LARGE", "CLIPBOARD_FILE_FAILED", "SFTP_FILE_NAME_CONTROL_CHAR"],
       "fileToasts.fileCopied",
     );
 

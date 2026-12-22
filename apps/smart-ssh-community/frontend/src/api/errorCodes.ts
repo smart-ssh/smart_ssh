@@ -62,6 +62,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   "EDIT_COPY_PROGRAM_REFUSED",
   "EDIT_COPY_PROGRAM_TYPE",
   "EDIT_COPY_NO_PROGRAM",
+  // Refused local file name (Spec 0054, part 4)
+  "SFTP_FILE_NAME_CONTROL_CHAR",
   // SshError (crates/core/src/ssh/error.rs)
   "SSH_CONNECTION_FAILED",
   "SSH_AUTH_FAILED",
@@ -335,6 +337,13 @@ export function translateErrorCode(
   // what the server offered; a static translation cannot, so it follows.
   if (code === "SSH_NO_COMMON_ALGORITHM" && fallback) {
     return `${t(dynamicKey(`errors.${code}`), params)} (${fallback})`;
+  }
+  // The backend message ends with the file name, control characters spelled
+  // out; a folder download needs it to say which file is meant.
+  if (code === "SFTP_FILE_NAME_CONTROL_CHAR") {
+    const name = fallback.slice(fallback.indexOf(": '") + 3, -1);
+    const text = t(dynamicKey(`errors.${code}`), params);
+    return name && fallback.includes(": '") ? `${text} (${name})` : text;
   }
   // `code` is in KNOWN_ERROR_CODES, so `errors.<code>` exists in every locale.
   return t(dynamicKey(`errors.${code}`), params);
