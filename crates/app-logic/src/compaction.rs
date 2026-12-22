@@ -907,7 +907,10 @@ impl ContextUsageTracker {
 /// on_disconnect`/`suggest_note_update_on_disconnect`), NIE auf
 /// `session.ai.context` selbst — die im Frontend angezeigte, vollständige
 /// Historie und die gespeicherte Notiz bleiben in jedem Fall unverändert
-/// (Spec 0057, §3.3/§4.1/§6). Das Ledger bekommt diese Kürzung
+/// (Spec 0057, §3.3/§4.1/§6). Einzige Ausnahme (Issue #2047, Spec 0064 Teil 8):
+/// Der Notiz-Snapshot im System-Text wird bei einer tatsächlichen Kompaktierung
+/// durch die aktuellen Notizen ersetzt, auch in `session.ai.context` (nur
+/// `system_context`, nie die Historie). Das Ledger bekommt diese Kürzung
 /// nie zu Gesicht — es protokolliert an ganz anderer Stelle
 /// (`orchestration::emit_activity`), unabhängig davon, ob hier je
 /// kompaktiert wird oder nicht (Spec 0057, §3.3: "Kompaktierung betrifft

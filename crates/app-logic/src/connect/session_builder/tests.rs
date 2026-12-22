@@ -438,6 +438,35 @@ async fn test_resume_loads_history_and_flags_untrusted_content() {
         .load(Ordering::SeqCst));
 }
 
+/// Issue #2047 (Spec 0064, Part 8): a new or resumed session starts with the
+/// current notes in the system text, and the record of what the model was
+/// told equals that snapshot, so the first message announces nothing.
+#[tokio::test]
+async fn test_new_session_snapshots_the_current_notes_and_records_them_as_announced() {
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let mut server = fx.server.clone();
+    server.notes = "AKTUELLE-NOTIZ".to_string();
+    fx.state.profile_store.update_server(&server).await.unwrap();
+    let run = run(&fx, server.id, server, Err(()), ok("1000"), None).await;
+    let session = run.built.expect("connect must not fail").session;
+
+    let parts = session.ai.system_context_parts.lock().await.clone();
+    assert_eq!(parts.note_sections.len(), 1);
+    assert!(parts.note_sections[0].1.contains("AKTUELLE-NOTIZ"));
+    assert!(session
+        .ai
+        .context
+        .lock()
+        .await
+        .system_context
+        .contains("AKTUELLE-NOTIZ"));
+    assert_eq!(
+        *session.ai.announced_notes.lock().await,
+        parts.note_sections
+    );
+    assert!(!crate::orchestration::announce_note_changes(&session, &parts.note_sections).await);
+}
+
 #[tokio::test]
 async fn test_resuming_an_unknown_id_returns_chat_session_not_found() {
     let fx = fixture(InMemoryCredentialStore::new(), None).await;

@@ -23,12 +23,23 @@ async fn note_target_display_name(target: NoteTarget, profile_store: &dyn Profil
     })
 }
 
+/// Label of the target's section in the effective notes
+/// (`effective_notes_sections`): the group name, or `Server "<name>"`.
+fn note_section_label(target: NoteTarget, name: &str) -> String {
+    match target {
+        NoteTarget::Server(_) => format!("Server \"{name}\""),
+        NoteTarget::Group(_) => name.to_string(),
+    }
+}
+
 /// Issue #1018: tagged result of an approved AI note update for the model
-/// (Spec 0021 §3). `new_content` is the stored, already redacted text.
+/// (Spec 0021 §3). `fenced_content` is the new note, redacted and fenced as
+/// untrusted content (Spec 0039, ADR 0034); the fence escapes `<`, so the
+/// note cannot close the wrapping tag.
 pub(super) fn note_update_result_text(
     target: NoteTarget,
     name: &str,
-    new_content: &str,
+    fenced_content: &str,
     language: PromptLanguage,
 ) -> String {
     let (kind, kind_text_en, kind_text_de) = match target {
@@ -36,7 +47,6 @@ pub(super) fn note_update_result_text(
         NoteTarget::Group(_) => ("server_group", "server group", "Servergruppe"),
     };
     let name = name.replace('"', "'");
-    let content = new_content.replace("</note_update_result>", "<\\/note_update_result>");
     let message = match language {
         PromptLanguage::De => format!(
             "Dein Vorschlag (propose_note_update) wurde vom Nutzer bestätigt und angewendet. \
@@ -48,16 +58,23 @@ pub(super) fn note_update_result_text(
         ),
     };
     format!(
-        "<note_update_result target=\"{kind}\" name=\"{name}\">\n{message}\n{content}\n</note_update_result>"
+        "<note_update_result target=\"{kind}\" name=\"{name}\">\n{message}\n{fenced_content}\n</note_update_result>"
     )
 }
 
 /// Issue #2047: after an approved update the model already has the full new
 /// text in `<note_update_result>`, so the system prompt stays as it is (a
 /// change there would invalidate the cached history, Spec 0064 Part 8). Only
-/// the record of what the model knows moves on, so the next user message does
-/// not announce the same change a second time.
-async fn record_announced_notes(session: &Session, profile_store: &dyn ProfileStore) {
+/// the record of what the model knows moves on, and only for the section of
+/// the updated target: a change to another section that the model has not
+/// been told about stays announced with the next user message. Without a
+/// matching section (failed lookup) nothing moves, so the change is announced
+/// once more rather than lost.
+async fn record_announced_notes(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    target_label: &str,
+) {
     let server = match profile_store.get_server(&session.server_id).await {
         Ok(server) => server,
         Err(err) => {
@@ -65,11 +82,8 @@ async fn record_announced_notes(session: &Session, profile_store: &dyn ProfileSt
             return;
         }
     };
-    let sections = match ssh_manager_core::profiles::effective_notes_sections(
-        &server,
-        profile_store,
-    )
-    .await
+    let current = match ssh_manager_core::profiles::effective_notes_sections(&server, profile_store)
+        .await
     {
         Ok(sections) => sections,
         Err(err) => {
@@ -77,13 +91,34 @@ async fn record_announced_notes(session: &Session, profile_store: &dyn ProfileSt
             return;
         }
     };
-    if !sections.is_empty() {
-        session
-            .safety
-            .untrusted_content_ingested
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut announced = session.ai.announced_notes.lock().await;
+    *announced = merge_target_section(&announced, &current, target_label);
+}
+
+/// The notes the model knows after it was told the new text of
+/// `target_label`: the target's section as it is now, every other section as
+/// `announced` has it. Sections the model was told about that no longer exist
+/// are kept (their removal is still to be announced); the target's own
+/// section is gone from the result when it is gone from `current`.
+fn merge_target_section(
+    announced: &[(String, String)],
+    current: &[(String, String)],
+    target_label: &str,
+) -> Vec<(String, String)> {
+    let mut merged: Vec<(String, String)> = Vec::new();
+    for (label, text) in current {
+        if label == target_label {
+            merged.push((label.clone(), text.clone()));
+        } else if let Some(known) = announced.iter().find(|(l, _)| l == label) {
+            merged.push(known.clone());
+        }
     }
-    *session.ai.announced_notes.lock().await = sections;
+    for (label, text) in announced {
+        if label != target_label && !current.iter().any(|(l, _)| l == label) {
+            merged.push((label.clone(), text.clone()));
+        }
+    }
+    merged
 }
 
 /// Issue #2047 (Spec 0064, Part 8): text of the history entry that tells the
@@ -138,7 +173,7 @@ pub async fn announce_note_changes(session: &Session, current: &[(String, String
 }
 
 /// Pushes the tagged result as an `ActionResult` history entry (kind and
-/// display name instead of a bare UUID, stored redacted text) and then
+/// display name instead of a bare UUID, redacted and fenced text) and then
 /// records the new note as known to the model (Issue #1018, #2047).
 pub(super) async fn record_note_update_for_model(
     session: &Session,
@@ -149,7 +184,16 @@ pub(super) async fn record_note_update_for_model(
 ) {
     let language = session.ai.system_context_parts.lock().await.language;
     let name = note_target_display_name(target, profile_store).await;
-    let text = note_update_result_text(target, &name, new_content, language);
+    let label = note_section_label(target, &name);
+    let fenced = crate::server_redaction::redact_and_fence_note_sections(
+        &[(label.clone(), new_content.to_string())],
+        &session.redactor,
+    );
+    session
+        .safety
+        .untrusted_content_ingested
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let text = note_update_result_text(target, &name, &fenced, language);
     push_history_scoped(
         session,
         ChatMessage {
@@ -159,5 +203,5 @@ pub(super) async fn record_note_update_for_model(
         persist,
     )
     .await;
-    record_announced_notes(session, profile_store).await;
+    record_announced_notes(session, profile_store, &label).await;
 }

@@ -1420,3 +1420,71 @@ async fn test_send_turn_builds_the_same_prompt_as_the_shared_builder() {
     drop(ctx);
     crate::local_server::save_notes(handle, "").unwrap();
 }
+
+/// Issue #2047 review: a note change before a retry is not announced behind
+/// the user message (that would refuse the next retry); the system text of
+/// every request stays byte-identical and each request extends the previous
+/// history.
+#[tokio::test]
+async fn test_retry_after_a_note_change_stays_possible_and_keeps_the_cached_prefix() {
+    let _guard = lock_async().await;
+    let app = test_app();
+    let handle = app.handle();
+    let dir = tempfile::tempdir().unwrap();
+    let policy_store =
+        persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
+            .await
+            .unwrap()
+            .policy_store();
+    let contexts = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let gate = Arc::new(tokio::sync::Notify::new());
+    gate.notify_one();
+    let mut session = test_session(app_logic::dto::LOCAL_SERVER_ID);
+    session.set_ai_provider_for_tests(Box::new(GatedRecordingProvider {
+        gate,
+        contexts: contexts.clone(),
+    }));
+    let profile_store = InMemoryProfileStore::default();
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+
+    crate::local_server::save_notes(handle, "NOTIZ-EINS").unwrap();
+    send_chat_message_impl(
+        handle,
+        &emitter,
+        &session,
+        uuid::Uuid::new_v4(),
+        "hallo".to_string(),
+        None,
+        &profile_store,
+        &policy_store,
+        &confirmations,
+    )
+    .await
+    .unwrap();
+    let history_len = session.ai.context.lock().await.history.len();
+
+    crate::local_server::save_notes(handle, "NOTIZ-ZWEI").unwrap();
+    for _ in 0..2 {
+        retry_chat_turn_impl(
+            handle,
+            &emitter,
+            &session,
+            uuid::Uuid::new_v4(),
+            &profile_store,
+            &policy_store,
+            &confirmations,
+        )
+        .await
+        .expect("a retry must stay possible after a note change");
+    }
+    crate::local_server::save_notes(handle, "").unwrap();
+
+    assert_eq!(session.ai.context.lock().await.history.len(), history_len);
+    let sent = contexts.lock().unwrap();
+    assert_eq!(sent.len(), 3);
+    for pair in sent.windows(2) {
+        assert_eq!(pair[0].system_context, pair[1].system_context);
+        assert!(pair[1].history.starts_with(&pair[0].history));
+    }
+}

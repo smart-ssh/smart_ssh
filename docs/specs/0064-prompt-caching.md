@@ -110,10 +110,22 @@ System-Text, ist der gesamte gecachte Verlauf dahinter ungültig. Deshalb:
   Inhalt aufgenommen" wird wie bisher gesetzt.
 - Nur wo der Verlauf ohnehin umgeschrieben wird, übernimmt der System-Prompt die
   aktuellen Notizen und ersetzt den Snapshot: bei der Kompaktierung (Spec 0057)
-  und bei Wiederverbinden bzw. neuer Sitzung. Dafür ist kein Verlaufseintrag
-  nötig.
+  und bei einer neuen oder fortgesetzten Sitzung. Dafür ist kein
+  Verlaufseintrag nötig. Das Wiederverbinden einer getrennten Sitzung an Ort
+  und Stelle behält Verlauf und Kontext und damit auch den Snapshot; geänderte
+  Notizen kommen wie sonst mit der nächsten Nachricht als Verlaufseintrag.
+- Bei „Neuer Chat" entfallen die Verlaufseinträge mit früheren Änderungen; die
+  nächste Nachricht meldet die Notizen, die vom Snapshot abweichen, neu.
+- Die Ergebnis-Nachricht eines bestätigten Notiz-Vorschlags enthält den neuen
+  Text geschwärzt und gefenct. Sie gilt nur für den bestätigten Abschnitt als
+  gemeldet; eine unbemerkt geänderte andere Notiz (etwa die Gruppe) wird mit
+  der nächsten Nachricht gemeldet.
+- Eine wiederholte Anfrage („Erneut versuchen") hängt keinen Notiz-Eintrag an,
+  damit sie möglich bleibt; die Änderung kommt mit der nächsten neuen Nachricht.
 - Die Notiz-Kürzung der Kompaktierung (Spec 0057, §4.1) arbeitet auf dem
   Snapshot. Andere Anbieter bekommen denselben eingefrorenen System-Text.
+
+Entscheidungen zu Teil 8: ADR 0185.
 
 ## Sicherheitszusagen
 
@@ -139,5 +151,5 @@ System-Text, ist der gesamte gecachte Verlauf dahinter ungültig. Deshalb:
 - Eine außerhalb des Chats geänderte Notiz führt zu genau einem
   geschwärzten, gefencten Verlaufseintrag; zwei Nachrichten ohne
   Notiz-Änderung senden identischen System-Text.
-- Nach Kompaktierung oder Wiederverbinden enthält der System-Prompt die
+- Nach Kompaktierung oder bei einer neuen Sitzung enthält der System-Prompt die
   aktuellen Notizen.

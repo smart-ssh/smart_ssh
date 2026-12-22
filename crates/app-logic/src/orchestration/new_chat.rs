@@ -142,6 +142,17 @@ pub async fn start_new_chat(
         None
     };
 
+    // Issue #2047: the history entries that announced note changes are gone
+    // with the old chat, so the model knows the snapshot in the system text
+    // only; the next message announces what changed since.
+    let snapshot = session
+        .ai
+        .system_context_parts
+        .lock()
+        .await
+        .note_sections
+        .clone();
+    *session.ai.announced_notes.lock().await = snapshot;
     {
         let mut chat_session_id = session.persistence.chat_session_id.lock().await;
         let mut context = session.ai.context.lock().await;
@@ -224,6 +235,25 @@ mod tests {
         }
         *session.safety.mcp_origin_flags.lock().unwrap() = vec![false, false];
         (session, store, id, tmp)
+    }
+
+    /// Issue #2047: the note-change entries leave with the old chat, so the
+    /// record of what the model was told goes back to the snapshot in the
+    /// system text; the next message announces the difference again.
+    #[tokio::test]
+    async fn test_new_chat_resets_the_announced_notes_to_the_system_text_snapshot() {
+        let (session, _store, _old_id, _tmp) = persisted_session().await;
+        let snapshot = vec![("Server \"web-1\"".to_string(), "ALT".to_string())];
+        let newer = vec![("Server \"web-1\"".to_string(), "NEU".to_string())];
+        session.ai.system_context_parts.lock().await.note_sections = snapshot.clone();
+        *session.ai.announced_notes.lock().await = newer.clone();
+
+        start_new_chat(&session, Uuid::new_v4(), &TestEmitter::default(), None)
+            .await
+            .unwrap();
+
+        assert_eq!(*session.ai.announced_notes.lock().await, snapshot);
+        assert!(crate::orchestration::announce_note_changes(&session, &newer).await);
     }
 
     /// Issue #1507: after "new chat" the events carry no chat id until the
