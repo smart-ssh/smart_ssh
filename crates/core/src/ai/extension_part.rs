@@ -8,7 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{fence_untrusted, UntrustedKind, CONTENT_UNAVAILABLE, EXTENSION_SECURITY_LINE};
+use super::extension_content::unavailable_text;
+use super::UntrustedKind;
 
 /// Media class of an extension part, derived by the core.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,16 +57,14 @@ impl ExtensionPart {
     /// a fixed, fenced "content no longer available" line with the
     /// (redacted) label and the fixed security line, nothing else. Never content.
     pub fn unavailable_model_text(&self) -> String {
-        format!(
-            "{}\n{EXTENSION_SECURITY_LINE}",
-            fence_untrusted(UntrustedKind::LocalFile, &self.label, CONTENT_UNAVAILABLE)
-        )
+        unavailable_text(UntrustedKind::LocalFile, &self.label)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::EXTENSION_SECURITY_LINE;
 
     fn part(label: &str) -> ExtensionPart {
         ExtensionPart {

@@ -63,10 +63,10 @@ impl UntrustedKind {
 /// Variante plus das gemeinsame `<source>`/`</source>`-Element).
 ///
 /// Grundlage für einen additiven Redaction-Durchlauf über bereits
-/// gefencten Text (Spec 0040, Abschnitt 5 — ein unabhängiger Review-Pass
-/// fand, dass ein gieriges Redaction-Fallback-Muster ein schließendes
-/// Fence-Tag mitfressen und damit die Fencing-Garantie aus Spec 0039
-/// verletzen kann): diese Marker sind laut `escape_for_prompt_fence` nie
+/// gefencten Text (Spec 0040, Abschnitt 5 — ein gieriges
+/// Redaction-Fallback-Muster könnte sonst ein schließendes Fence-Tag
+/// mitfressen und damit die Fencing-Garantie aus Spec 0039 verletzen):
+/// diese Marker sind laut `escape_for_prompt_fence` nie
 /// Teil des escapten `content`/`source` selbst (jedes literale `<`/`>`
 /// darin wird zu `&lt;`/`&gt;`) — ein additiver Redaction-Durchlauf kann
 /// sie deshalb gefahrlos als feste Segment-Grenzen behandeln, ohne

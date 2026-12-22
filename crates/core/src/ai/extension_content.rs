@@ -5,7 +5,9 @@
 //! redacted and fenced as untrusted, binary blocks type-checked. An extension
 //! can neither build a [`RedactedBlock`] nor a [`SealedContent`].
 
-use super::{fence_untrusted, ExtensionMedia, ExtensionPart, ExtensionSource, OutputRedactor};
+use super::{
+    fence_untrusted, ExtensionMedia, ExtensionPart, ExtensionSource, OutputRedactor, UntrustedKind,
+};
 
 /// Hard cap: parts per message.
 pub const MAX_EXTENSION_PARTS_PER_MESSAGE: usize = 5;
@@ -237,6 +239,17 @@ pub struct SealedContent {
 /// Fixed core text when content no longer exists.
 pub const CONTENT_UNAVAILABLE: &str = "[content no longer available]";
 
+/// The fenced "content no longer available" text with the fixed security
+/// line. The one builder for this placeholder: [`SealedContent::seal`] with
+/// no content and [`ExtensionPart::unavailable_model_text`] both use it.
+/// `label` must already be redacted.
+pub(super) fn unavailable_text(kind: UntrustedKind, label: &str) -> String {
+    format!(
+        "{}\n{EXTENSION_SECURITY_LINE}",
+        fence_untrusted(kind, label, CONTENT_UNAVAILABLE)
+    )
+}
+
 impl SealedContent {
     /// The single constructor. `content == None` yields the core placeholder.
     /// Redaction runs again here, whatever the extension returned.
@@ -256,7 +269,7 @@ impl SealedContent {
         };
         let Some(blocks) = content else {
             return Ok(Self {
-                blocks: vec![SealedBlock::Text(fenced(CONTENT_UNAVAILABLE))],
+                blocks: vec![SealedBlock::Text(unavailable_text(kind, &label))],
                 label,
             });
         };

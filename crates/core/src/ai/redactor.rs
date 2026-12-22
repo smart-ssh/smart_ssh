@@ -68,7 +68,7 @@ pub struct DefaultOutputRedactor {
 /// auf benannte Capture-Groups im Muster zurückgreifen (s. das
 /// DB-Connection-String-Muster in `built_in_patterns()`). Das erfordert
 /// ein individuelles
-/// `replacement` pro Muster statt des bisherigen einzigen globalen
+/// `replacement` pro Muster statt eines einzigen globalen
 /// `REDACTED_PLACEHOLDER`-Aufrufs in `redact_bytes`.
 pub(super) struct PatternRule {
     pub(super) regex: Regex,
@@ -644,12 +644,12 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         //
         // Der Trenner: ein `?`, danach beliebig viele weitere Parameter
         // mit `&`. Ein `&` OHNE vorangehendes `?` im selben Token zählt
-        // NICHT (Spec 0078 §3 / Q-BL-0248-02, gemessene Lockerung): sonst
+        // NICHT (Spec 0078 §3, gemessene Fassung): sonst
         // griff diese Regel mitten in ein Passwort, das ein
         // `&<schlüsselwort>=` enthält, und nahm dem strengen URL-Muster
         // den Anker — `https://u:Geheim&token=b@h/x` wurde zu
-        // `https://u:Geheim&[REDACTED]`, wo vor Spec 0078
-        // `https://u:[REDACTED]@h/x` stand. Test
+        // `https://u:Geheim&[REDACTED]`, statt
+        // `https://u:[REDACTED]@h/x`. Test
         // `…_does_not_treat_an_ampersand_without_a_question_mark_as_a_query_string`.
         //
         // Die Zeichenklasse zwischen `?` und `&` schließt `@` aus. Das
@@ -700,8 +700,7 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
             .expect("eingebautes Query-Parameter-Muster ist gültig"),
             replacement: "${sep}${key}=[REDACTED]",
         },
-        // ZWEITE Anwendung derselben Regel, wörtlich gleich
-        //.
+        // ZWEITE Anwendung derselben Regel, wörtlich gleich.
         //
         // `replace_all` sucht nur vorwärts, und die Trennergruppe kann
         // wegen des ausgeschlossenen `@` nicht über einen schon
@@ -965,7 +964,7 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // sehen alle älteren Muster den Originaltext zuerst; diese greifen
         // nur noch, was übrig ist.
         // `x-api-key`-Header (Anthropic-Header, viele Gateways), dazu Azure
-        // `api-key` und Google `x-goog-api-key` (Review-Fund) — auch in
+        // `api-key` und Google `x-goog-api-key` — auch in
         // JSON-/Quote-Form, analog zum Credential-Zeilen-Muster unten, das
         // `x-api-key` (Bindestrich) nicht erfasst.
         simple(
