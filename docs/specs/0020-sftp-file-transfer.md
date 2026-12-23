@@ -252,12 +252,18 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.
 
-Die Sudo-Kommandos aus Punkt 3 und 4 laufen unter `/bin/sh -c`, unabhängig
-von der Login-Shell des Kontos (bash, zsh, csh/tcsh, fish …). Pfade sind so
-gequotet, dass jede dieser Shells sie gleich liest; `'`, `\` und `!` im Pfad
-stehen maskiert außerhalb der Anführungszeichen, und die Pfade folgen auf
-`--`, damit `cp`, `ln`, `rm` und `install` keinen als Option lesen. Ein Pfad mit Steuerzeichen
-(z. B. Zeilenumbruch) wird vor dem ersten Sudo-Kommando abgelehnt.
+Die Sudo-Kommandos aus Punkt 3 und 4 (`cp`, `ln`, `rm`, `install`) laufen unter
+`/bin/sh -c`, unabhängig von der Login-Shell des Kontos (bash, zsh, csh/tcsh,
+fish …). Die Login-Shell liest nur einen festen Skripttext; die Pfade stehen
+nicht darin, sondern folgen als Ziffernfolgen (je Byte drei Oktalziffern) und
+werden erst von `/bin/sh` zurück in die genauen Bytes verwandelt. So sind
+`'`, `\`, `!`, `$`, Backticks, Leerzeichen, Zeilenumbrüche und andere
+Steuerzeichen im Pfad reine Daten. Die Pfade folgen an `cp`, `ln`, `rm` und
+`install` nach `--`, damit keiner als Option gelesen wird (auch ein relativer
+Pfad wie `-rf` nicht). Nur ein Pfad mit NUL-Byte wird vor dem ersten
+Sudo-Kommando abgelehnt. Das Passwort bleibt allein auf stdin. Wie bisher
+braucht der Backup-Kopierschritt `sh` in der sudoers-Regel (`sudo sh -c`);
+`ln`, `rm` und `install` laufen direkt unter `sudo`.
 
 Der Sudo-Fallback führt Kommandos aus. Erlaubt der Server keine
 Befehlsausführung, wird er weder angekündigt noch versucht und löst keine
