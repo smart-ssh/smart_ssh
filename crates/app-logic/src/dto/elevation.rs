@@ -108,6 +108,8 @@ pub struct ElevationWarningDto {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub enum ElevationWarningKind {
+    /// `sftp-server` was not cleared by the safety check: an entry is unsafe
+    /// or the check itself failed (fail closed).
     SftpServerUnsafe,
 }
 
@@ -134,8 +136,9 @@ pub enum ElevationFailureKind {
     InvalidUser,
     InvalidPath,
     SftpServerNotFound,
-    /// `sftp-server` oder ein übergeordnetes Verzeichnis gehört nicht root
-    /// bzw. ist für Gruppe/andere beschreibbar; `detail` ist der Pfad.
+    /// Die Sicherheitsprüfung hat `sftp-server` nicht freigegeben: ein Eintrag
+    /// gehört nicht root bzw. ist für Gruppe/andere beschreibbar, oder die
+    /// Prüfung selbst scheiterte (fail closed); `detail` ist der Pfad.
     SftpServerUnsafe,
     PasswordRequired,
     /// Issue #1191: the stored sudo password was rejected by sudo.
