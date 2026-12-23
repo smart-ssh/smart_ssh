@@ -221,6 +221,12 @@ async fn store_allowed_servers(app: &AppHandle, ids: &HashSet<ServerId>) -> Comm
         .await
 }
 
+/// Drops a deleted server from the live allow list; the stored list was
+/// already cleaned by `app_logic::security_settings::forget_allowed_server`.
+pub(crate) fn forget_allowed_server_live(state: &AppState, id: ServerId) {
+    lock_tolerating_poison(&state.mcp.allowed_servers).remove(&id);
+}
+
 fn load_confirm_timeout_secs<R: Runtime>(app: &AppHandle<R>) -> CommandResult<u64> {
     Ok(
         crate::security_settings::get(app, CONFIRM_TIMEOUT_SECS_KEY)?

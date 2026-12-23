@@ -268,6 +268,7 @@ pub async fn compute_delete_server_result(
 pub async fn delete_server(
     store: &dyn ProfileStore,
     credential_store: &(dyn CredentialStore + Send + Sync),
+    security_store: &persistence_sqlite::SqliteSecurityStore,
     id: ServerId,
     confirm: bool,
     extension: Option<&dyn crate::session_extension::SessionExtension>,
@@ -276,6 +277,10 @@ pub async fn delete_server(
     let mut result =
         compute_delete_server_result(store, credential_store, &server, confirm).await?;
     if confirm {
+        // Narrowing first: if the allow list cannot be updated the server
+        // stays, and the error reaches the user instead of a deleted server
+        // whose id is still allowed for MCP.
+        crate::security_settings::forget_allowed_server(security_store, id).await?;
         // Spec 0071, A17 (zweiter Punkt): Das Löschen läuft durch, auch
         // wenn ein Secret nicht entfernt werden konnte — das Profil
         // verschwindet, und das Ergebnis sagt ausdrücklich, was im
@@ -329,6 +334,7 @@ pub async fn list_unusable_servers(
 pub async fn delete_unusable_server(
     store: &dyn ProfileStore,
     credential_store: &(dyn CredentialStore + Send + Sync),
+    security_store: &persistence_sqlite::SqliteSecurityStore,
     id: ServerId,
     confirm: bool,
     extension: Option<&dyn crate::session_extension::SessionExtension>,
@@ -356,6 +362,7 @@ pub async fn delete_unusable_server(
         secrets_left_behind: Vec::new(),
     };
     if confirm {
+        crate::security_settings::forget_allowed_server(security_store, id).await?;
         // Dieselbe Reihenfolge wie `delete_server`: erst die Secrets, dann
         // die Zeile — und durchlaufen, auch wenn ein Secret stehen bleibt.
         let left_behind = delete_all_server_secrets_on_unusable_delete(credential_store, id);

@@ -7,6 +7,18 @@ use ssh_manager_core::shared::ServerId;
 use super::*;
 use crate::test_support::{InMemoryCredentialStore, InMemoryProfileStore};
 
+/// A security store with the move out of `settings.json` done, as in the app.
+async fn security_store() -> (tempfile::TempDir, persistence_sqlite::SqliteSecurityStore) {
+    let dir = tempfile::tempdir().unwrap();
+    let db =
+        persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.path().join("db.sqlite"))
+            .await
+            .unwrap()
+            .security_store(tokio::runtime::Handle::current());
+    db.mark_settings_done().await.unwrap();
+    (dir, db)
+}
+
 #[tokio::test]
 async fn test_compute_delete_server_result_preview_does_not_delete() {
     let target = ServerBuilder::new().name("target").jump_host(None).build();
@@ -79,12 +91,13 @@ fn server_with_password(
 /// inklusive Keychain, nicht nur für die Vorschau-Berechnung.
 #[tokio::test]
 async fn test_delete_server_confirm_false_deletes_neither_row_nor_secret() {
+    let (_sec_dir, sec) = security_store().await;
     let credential_ref = CredentialRef::new("test:server-password");
     let target = server_with_password("target", None, &credential_ref);
     let store = InMemoryProfileStore::new().with_server(target.clone());
     let credentials = InMemoryCredentialStore::new().with_secret(&credential_ref, "hunter2");
 
-    let preview = delete_server(&store, &credentials, target.id, false, None)
+    let preview = delete_server(&store, &credentials, &sec, target.id, false, None)
         .await
         .unwrap();
 
@@ -103,6 +116,7 @@ async fn test_delete_server_confirm_false_deletes_neither_row_nor_secret() {
 /// the deleted server only, and not on a preview.
 #[tokio::test]
 async fn test_delete_server_notifies_extension_after_delete() {
+    let (_sec_dir, sec) = security_store().await;
     use crate::session_extension::RecordingExtension;
 
     let credential_ref = CredentialRef::new("test:server-password");
@@ -111,12 +125,12 @@ async fn test_delete_server_notifies_extension_after_delete() {
     let credentials = InMemoryCredentialStore::new().with_secret(&credential_ref, "x");
     let ext = RecordingExtension::default();
 
-    delete_server(&store, &credentials, target.id, false, Some(&ext))
+    delete_server(&store, &credentials, &sec, target.id, false, Some(&ext))
         .await
         .unwrap();
     assert!(ext.servers.lock().unwrap().is_empty());
 
-    delete_server(&store, &credentials, target.id, true, Some(&ext))
+    delete_server(&store, &credentials, &sec, target.id, true, Some(&ext))
         .await
         .unwrap();
     assert_eq!(*ext.servers.lock().unwrap(), vec![target.id]);
@@ -128,6 +142,7 @@ async fn test_delete_server_notifies_extension_after_delete() {
 /// Jump-Host-Referenz (`ON DELETE SET NULL`), wird nicht mitgelöscht.
 #[tokio::test]
 async fn test_delete_server_confirm_true_deletes_row_secret_and_nulls_dependent_jump_host() {
+    let (_sec_dir, sec) = security_store().await;
     let credential_ref = CredentialRef::new("test:server-password");
     let target = server_with_password("target", None, &credential_ref);
     let dependent = ServerBuilder::new()
@@ -139,7 +154,7 @@ async fn test_delete_server_confirm_true_deletes_row_secret_and_nulls_dependent_
         .with_server(dependent.clone());
     let credentials = InMemoryCredentialStore::new().with_secret(&credential_ref, "hunter2");
 
-    let result = delete_server(&store, &credentials, target.id, true, None)
+    let result = delete_server(&store, &credentials, &sec, target.id, true, None)
         .await
         .unwrap();
 
@@ -174,6 +189,7 @@ async fn test_delete_server_confirm_true_deletes_row_secret_and_nulls_dependent_
 /// alles sei entfernt.
 #[tokio::test]
 async fn test_delete_server_succeeds_but_reports_secrets_it_could_not_remove() {
+    let (_sec_dir, sec) = security_store().await;
     let credential_ref = CredentialRef::new("test:server-password");
     let target = server_with_password("target", None, &credential_ref);
     let store = InMemoryProfileStore::new().with_server(target.clone());
@@ -181,7 +197,7 @@ async fn test_delete_server_succeeds_but_reports_secrets_it_could_not_remove() {
         .with_secret(&credential_ref, "hunter2")
         .with_failing_delete();
 
-    let result = delete_server(&store, &credentials, target.id, true, None)
+    let result = delete_server(&store, &credentials, &sec, target.id, true, None)
         .await
         .expect("das Löschen darf am Schlüsselbund nicht scheitern");
 
@@ -207,6 +223,7 @@ async fn test_delete_server_succeeds_but_reports_secrets_it_could_not_remove() {
 /// damit kann auch nichts zurückbleiben.
 #[tokio::test]
 async fn test_delete_server_preview_never_reports_leftovers() {
+    let (_sec_dir, sec) = security_store().await;
     let credential_ref = CredentialRef::new("test:server-password");
     let target = server_with_password("target", None, &credential_ref);
     let store = InMemoryProfileStore::new().with_server(target.clone());
@@ -214,7 +231,7 @@ async fn test_delete_server_preview_never_reports_leftovers() {
         .with_secret(&credential_ref, "hunter2")
         .with_failing_delete();
 
-    let preview = delete_server(&store, &credentials, target.id, false, None)
+    let preview = delete_server(&store, &credentials, &sec, target.id, false, None)
         .await
         .unwrap();
 
@@ -262,6 +279,7 @@ async fn test_list_unusable_servers_returns_only_the_unusable_entries() {
 
 #[tokio::test]
 async fn test_delete_unusable_server_preview_deletes_nothing() {
+    let (_sec_dir, sec) = security_store().await;
     let broken = unusable("broken");
     let store = InMemoryProfileStore::new().with_unusable_server(broken.clone());
     let mut credentials = InMemoryCredentialStore::new();
@@ -269,7 +287,7 @@ async fn test_delete_unusable_server_preview_deletes_nothing() {
         credentials = credentials.with_secret(&r, "s3cret");
     }
 
-    let preview = delete_unusable_server(&store, &credentials, broken.id, false, None)
+    let preview = delete_unusable_server(&store, &credentials, &sec, broken.id, false, None)
         .await
         .unwrap();
 
@@ -285,6 +303,7 @@ async fn test_delete_unusable_server_preview_deletes_nothing() {
 /// Secret eines anderen (lesbaren) Servers.
 #[tokio::test]
 async fn test_delete_unusable_server_removes_row_and_every_slot_of_its_scheme() {
+    let (_sec_dir, sec) = security_store().await;
     let broken = unusable("broken");
     let readable = ServerBuilder::new()
         .name("readable")
@@ -301,7 +320,7 @@ async fn test_delete_unusable_server_removes_row_and_every_slot_of_its_scheme() 
         credentials = credentials.with_secret(&r, "s3cret");
     }
 
-    let result = delete_unusable_server(&store, &credentials, broken.id, true, None)
+    let result = delete_unusable_server(&store, &credentials, &sec, broken.id, true, None)
         .await
         .unwrap();
 
@@ -324,6 +343,7 @@ async fn test_delete_unusable_server_removes_row_and_every_slot_of_its_scheme() 
 
 #[tokio::test]
 async fn test_delete_unusable_server_reports_secrets_it_could_not_remove() {
+    let (_sec_dir, sec) = security_store().await;
     let broken = unusable("broken");
     let store = InMemoryProfileStore::new().with_unusable_server(broken.clone());
     let password_ref = crate::server_credentials::credential_ref(broken.id, "password");
@@ -331,7 +351,7 @@ async fn test_delete_unusable_server_reports_secrets_it_could_not_remove() {
         .with_secret(&password_ref, "s3cret")
         .with_failing_delete();
 
-    let result = delete_unusable_server(&store, &credentials, broken.id, true, None)
+    let result = delete_unusable_server(&store, &credentials, &sec, broken.id, true, None)
         .await
         .expect("a stuck secret store must not block the delete");
 
@@ -354,6 +374,7 @@ async fn test_delete_unusable_server_reports_secrets_it_could_not_remove() {
 /// lesbaren Server ist er deshalb gesperrt.
 #[tokio::test]
 async fn test_delete_unusable_server_refuses_a_usable_server() {
+    let (_sec_dir, sec) = security_store().await;
     let readable = ServerBuilder::new()
         .name("readable")
         .jump_host(None)
@@ -363,7 +384,7 @@ async fn test_delete_unusable_server_refuses_a_usable_server() {
     let credentials = InMemoryCredentialStore::new().with_secret(&sudo, "s3cret");
 
     assert!(
-        delete_unusable_server(&store, &credentials, readable.id, true, None)
+        delete_unusable_server(&store, &credentials, &sec, readable.id, true, None)
             .await
             .is_err()
     );
@@ -378,6 +399,7 @@ async fn test_delete_unusable_server_refuses_a_usable_server() {
 /// ein Löschen per Präfix), muss die Spec mitgezogen werden.
 #[tokio::test]
 async fn test_delete_unusable_server_leaves_slots_of_newer_versions_unreported() {
+    let (_sec_dir, sec) = security_store().await;
     let broken = unusable("broken");
     let store = InMemoryProfileStore::new().with_unusable_server(broken.clone());
     let newer_slot = crate::server_credentials::credential_ref(broken.id, "token");
@@ -386,7 +408,7 @@ async fn test_delete_unusable_server_leaves_slots_of_newer_versions_unreported()
         credentials = credentials.with_secret(&r, "s3cret");
     }
 
-    let result = delete_unusable_server(&store, &credentials, broken.id, true, None)
+    let result = delete_unusable_server(&store, &credentials, &sec, broken.id, true, None)
         .await
         .unwrap();
 
@@ -403,6 +425,7 @@ async fn test_delete_unusable_server_leaves_slots_of_newer_versions_unreported()
 /// lässt sie sich samt Secrets löschen.
 #[tokio::test]
 async fn test_issue_100_sqlite_row_with_unknown_auth_is_listed_and_deletable() {
+    let (_sec_dir, sec) = security_store().await;
     let dir = tempfile::tempdir().unwrap();
     let store = persistence_sqlite::SqliteProfileStore::connect_encrypted(
         &dir.path().join("smart-ssh.db"),
@@ -434,7 +457,7 @@ async fn test_issue_100_sqlite_row_with_unknown_auth_is_listed_and_deletable() {
     assert_eq!(listed[0].id, newer.id);
     assert_eq!(listed[0].name, "newer");
 
-    let result = delete_unusable_server(&store, &credentials, newer.id, true, None)
+    let result = delete_unusable_server(&store, &credentials, &sec, newer.id, true, None)
         .await
         .unwrap();
     assert!(result.secrets_left_behind.is_empty());
@@ -1694,4 +1717,184 @@ async fn test_create_and_update_server_keep_file_transfer_only() {
     edit.file_transfer_only = false;
     update_server(&store, &credentials, id, edit).await.unwrap();
     assert!(!store.get_server(&id).await.unwrap().file_transfer_only);
+}
+
+/// Issue #2082: deleting a server drops its id from the MCP allow list in
+/// every UUID spelling, keeps the other ids and leaves other settings alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_2082_delete_server_removes_its_id_from_the_mcp_allow_list() {
+    let (_dir, sec) = security_store().await;
+    let target = ServerBuilder::new().name("target").build();
+    let other = ServerBuilder::new().name("other").build();
+    let store = InMemoryProfileStore::new()
+        .with_server(target.clone())
+        .with_server(other.clone());
+    let t = target.id.0;
+    sec.set_settings(&[
+        (
+            "mcpServerAllowedServerIds",
+            serde_json::json!([
+                t.hyphenated().to_string().to_uppercase(),
+                other.id.0.to_string(),
+                t.simple().to_string(),
+                format!("{{{t}}}"),
+                t.urn().to_string(),
+                "not-a-uuid",
+            ]),
+        ),
+        ("mcpServerEnabled", serde_json::json!(true)),
+    ])
+    .await
+    .unwrap();
+
+    delete_server(
+        &store,
+        &InMemoryCredentialStore::new(),
+        &sec,
+        target.id,
+        true,
+        None,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        sec.get_setting("mcpServerAllowedServerIds").await.unwrap(),
+        Some(serde_json::json!([other.id.0.to_string(), "not-a-uuid"]))
+    );
+    assert_eq!(
+        sec.get_setting("mcpServerEnabled").await.unwrap(),
+        Some(serde_json::json!(true))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_2082_delete_server_not_on_the_list_changes_nothing() {
+    let (_dir, sec) = security_store().await;
+    let target = ServerBuilder::new().name("target").build();
+    let store = InMemoryProfileStore::new().with_server(target.clone());
+    let list = serde_json::json!([ServerId::new().0.to_string()]);
+    sec.set_settings(&[("mcpServerAllowedServerIds", list.clone())])
+        .await
+        .unwrap();
+
+    delete_server(
+        &store,
+        &InMemoryCredentialStore::new(),
+        &sec,
+        target.id,
+        true,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        sec.get_setting("mcpServerAllowedServerIds").await.unwrap(),
+        Some(list)
+    );
+
+    // No list at all: still nothing is written.
+    let (_dir2, empty) = security_store().await;
+    let again = ServerBuilder::new().name("again").build();
+    let store = InMemoryProfileStore::new().with_server(again.clone());
+    delete_server(
+        &store,
+        &InMemoryCredentialStore::new(),
+        &empty,
+        again.id,
+        true,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        empty
+            .get_setting("mcpServerAllowedServerIds")
+            .await
+            .unwrap(),
+        None
+    );
+}
+
+/// The preview deletes nothing, so it must not touch the allow list either.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_2082_preview_keeps_the_id_on_the_allow_list() {
+    let (_dir, sec) = security_store().await;
+    let target = ServerBuilder::new().name("target").build();
+    let store = InMemoryProfileStore::new().with_server(target.clone());
+    let list = serde_json::json!([target.id.0.to_string()]);
+    sec.set_settings(&[("mcpServerAllowedServerIds", list.clone())])
+        .await
+        .unwrap();
+    delete_server(
+        &store,
+        &InMemoryCredentialStore::new(),
+        &sec,
+        target.id,
+        false,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        sec.get_setting("mcpServerAllowedServerIds").await.unwrap(),
+        Some(list)
+    );
+}
+
+/// A settings move that has not finished means the list cannot be trusted:
+/// the failure is reported and the server stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_2082_unavailable_settings_fail_the_delete_and_keep_the_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let sec =
+        persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.path().join("db.sqlite"))
+            .await
+            .unwrap()
+            .security_store(tokio::runtime::Handle::current());
+    let target = ServerBuilder::new().name("target").build();
+    let store = InMemoryProfileStore::new().with_server(target.clone());
+
+    let err = delete_server(
+        &store,
+        &InMemoryCredentialStore::new(),
+        &sec,
+        target.id,
+        true,
+        None,
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(err.code, Some("SECURITY_SETTINGS_FAILED"));
+    assert!(store.get_server(&target.id).await.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_2082_delete_unusable_server_removes_its_id_from_the_allow_list() {
+    let (_dir, sec) = security_store().await;
+    let broken = unusable("broken");
+    let store = InMemoryProfileStore::new().with_unusable_server(broken.clone());
+    sec.set_settings(&[(
+        "mcpServerAllowedServerIds",
+        serde_json::json!([broken.id.0.to_string()]),
+    )])
+    .await
+    .unwrap();
+
+    delete_unusable_server(
+        &store,
+        &InMemoryCredentialStore::new(),
+        &sec,
+        broken.id,
+        true,
+        None,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        sec.get_setting("mcpServerAllowedServerIds").await.unwrap(),
+        Some(serde_json::json!([]))
+    );
 }
