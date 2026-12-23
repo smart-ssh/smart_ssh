@@ -887,19 +887,33 @@ impl<'a> Lexer<'a> {
         if at == 1 || self.peek_at(at) != Some(b'[') {
             return Ok(());
         }
-        let saved = self.pos;
-        self.bump_n(at + 1);
-        let subscript =
-            self.nested(|lexer| lexer.parameter_argument(b']', expansion::Ctx::ParamUnquoted));
-        let closes = subscript.is_ok()
-            && self.peek_at(1) == Some(b'}')
-            && matches!(self.peek_at(2), Some(b'<' | b'>'))
-            && self.peek_at(3) != Some(b'(');
-        self.pos = saved;
-        if closes {
-            return Err(LexError::AmbiguousConstruct);
+        // A flat, bounded scan: the subscript may nest brackets, hold quotes
+        // or a command, so no attempt is made to parse it. Any `}` followed
+        // (after line continuations) by `<` or `>` on this line refuses; so
+        // does a scan that reaches the cap, which keeps the work per word
+        // constant and the whole lexer linear.
+        const SCAN_CAP: usize = 4096;
+        let mut i = at + 1;
+        while i < SCAN_CAP {
+            match self.peek_at(i) {
+                None | Some(b'\n') => return Ok(()),
+                Some(b'\\') if self.peek_at(i + 1) == Some(b'\n') => i += 1,
+                Some(b'}') => {
+                    let mut j = i + 1;
+                    while self.peek_at(j) == Some(b'\\') && self.peek_at(j + 1) == Some(b'\n') {
+                        j += 2;
+                    }
+                    if matches!(self.peek_at(j), Some(b'<' | b'>'))
+                        && self.peek_at(j + 1) != Some(b'(')
+                    {
+                        return Err(LexError::AmbiguousConstruct);
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
         }
-        Ok(())
+        Err(LexError::AmbiguousConstruct)
     }
 
     /// Digits or `{name}` directly before `<` or `>`: the descriptor and the

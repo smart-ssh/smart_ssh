@@ -445,11 +445,15 @@ fn a_subscripted_descriptor_name_is_refused() {
         "cmd {a[1]}>&2",
         "cmd {a[1]}<<E",
         "cmd {a[$(}>f",
+        "cmd {a[1}>f x",
+        "cmd {a[b[1]]}>f",
+        "cmd {a[1]}\\\n>f",
+        "cmd {a[$(id)]\\\n}>f",
     ] {
         assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
     }
     // No operator after it, or no closing bracket: an ordinary word.
-    for input in ["echo {a[1]}", "echo {a[1}>f x", "echo {a[1]}x>f"] {
+    for input in ["echo {a[1]}", "echo {a[1]}x>f", "echo {a[1]} \n>f"] {
         assert!(
             !lex(input)
                 .tokens
@@ -458,6 +462,14 @@ fn a_subscripted_descriptor_name_is_refused() {
             "{input:?}"
         );
     }
+}
+
+#[test]
+fn a_subscripted_descriptor_scan_is_bounded() {
+    // Repeated and nested unclosed forms stay linear: each word scans at
+    // most a constant number of bytes, and a scan that hits the cap refuses.
+    let long = format!("cmd {{a[{}", "{a[".repeat(20_000));
+    assert_eq!(error_of(&long), LexError::AmbiguousConstruct);
 }
 
 #[test]
