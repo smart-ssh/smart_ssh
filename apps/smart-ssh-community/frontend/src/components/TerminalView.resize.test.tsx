@@ -212,4 +212,28 @@ describe("TerminalView resize reporting (#2020)", () => {
     });
     terminalResize.mockImplementation((..._a: unknown[]) => Promise.resolve());
   });
+
+  it("older accepted, newest rejected, back to the start size sends terminal_resize (#2070)", async () => {
+    const { fire } = await mount();
+    const settlers: { res: () => void; rej: (e: Error) => void }[] = [];
+    terminalResize.mockImplementation(
+      () => new Promise<void>((res, rej) => settlers.push({ res, rej })),
+    );
+    h.next = { cols: 100, rows: 30 };
+    fire();
+    h.next = { cols: 90, rows: 20 };
+    fire();
+    await act(async () => {
+      settlers[0].res();
+    });
+    await act(async () => {
+      settlers[1].rej(new Error("gone"));
+    });
+    // The remote PTY is at 100x30; going back to the start size must be sent.
+    h.next = { cols: 80, rows: 24 };
+    fire();
+    expect(terminalResize).toHaveBeenCalledTimes(3);
+    expect(terminalResize).toHaveBeenLastCalledWith("s1", 80, 24);
+    terminalResize.mockImplementation((..._a: unknown[]) => Promise.resolve());
+  });
 });

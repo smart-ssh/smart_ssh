@@ -140,18 +140,22 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
     // Size of the newest send still in flight, so a tick during it does not
     // repeat it.
     let pending: { cols: number; rows: number } | undefined;
-    // Sends may overlap and settle out of order; only the newest one may
-    // update `pending`/`lastSent`.
+    // Sends may overlap and settle out of order: only the newest send clears
+    // `pending`, and `lastSent` follows the newest send the backend accepted
+    // (an older accepted send still counts when the newer one is rejected).
     let latestSend = 0;
+    let latestAccepted = 0;
     const sendSize = () => {
       const { cols, rows } = term;
       const id = ++latestSend;
       pending = { cols, rows };
       return terminalResize(sessionId, cols, rows).then(
         () => {
-          if (id !== latestSend) return;
-          pending = undefined;
-          lastSent = { cols, rows };
+          if (id === latestSend) pending = undefined;
+          if (id > latestAccepted) {
+            latestAccepted = id;
+            lastSent = { cols, rows };
+          }
         },
         (err) => {
           // After a rejection the same size is sent again on the next tick.
