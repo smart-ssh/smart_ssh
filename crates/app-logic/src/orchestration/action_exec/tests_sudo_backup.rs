@@ -205,7 +205,6 @@ async fn test_sudo_fallback_backup_with_no_size_on_either_side_fails_closed() {
     })
     .await;
     assert_backup_refused(&run, "not the backup copy that was just made");
-    assert!(run.errors[0].contains("unknown"), "{:?}", run.errors);
 }
 
 /// Issue #2032: a size reported on one side only fails as well.

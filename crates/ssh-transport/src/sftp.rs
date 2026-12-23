@@ -838,6 +838,17 @@ mod regular_mode_tests {
         assert!(!is_regular_mode(0o000644), "no type bits");
     }
 
+    /// Issue #2032: a server that sends no size is not taken for an empty file.
+    #[test]
+    fn test_remote_entry_without_size_is_not_reported() {
+        let mut attrs = FileAttributes::default();
+        let entry = remote_entry("f".into(), "/f".into(), &attrs);
+        assert!(!entry.size_reported);
+        assert_eq!(entry.size, 0);
+        attrs.size = Some(0);
+        assert!(remote_entry("f".into(), "/f".into(), &attrs).size_reported);
+    }
+
     /// Issue #1787: without permissions the type stays unknown.
     #[test]
     fn test_remote_entry_without_permissions_has_no_file_type() {

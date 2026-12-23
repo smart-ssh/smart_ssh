@@ -94,8 +94,9 @@ fn is_cp_copy_error_too_large(stderr: &str, tmp: &str) -> bool {
 /// real directory is not refused but receives the link as an entry named like
 /// the sibling. So before `ln` the backup name must not exist over SFTP, and
 /// after `ln` it must be a regular file (`lstat`, no symlink following) that
-/// matches the sibling in size, mode, owner, group and modification time,
-/// none of them unreported (SFTP has no inode, so this is the strongest identity check available).
+/// matches the sibling in size, mode, owner, group and modification time;
+/// a value the server did not report counts as a mismatch (SFTP has no inode,
+/// so this is the strongest identity check available).
 /// Anything else, or a failed check, fails the backup, and a stray entry
 /// inside a directory is removed. The sibling is removed whether or not the
 /// copy, the link or the checks succeeded; the first error wins. An entry
