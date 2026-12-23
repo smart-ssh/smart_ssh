@@ -107,7 +107,7 @@ jobs:
         uses: ./.github/actions/linux-deps
 
       # The double-byte locale test of the sudo write fallback runs the
-      # decoder under zsh and ksh93; without them it would skip (issue #2476).
+      # decoder under zsh, ksh93 and bash (preinstalled); without them it would skip (issue #2476).
       - name: Install shells for the locale test
         if: matrix.os == 'ubuntu-latest'
         shell: bash

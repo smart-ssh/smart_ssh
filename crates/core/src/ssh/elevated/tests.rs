@@ -783,8 +783,8 @@ fn test_safety_probe_production_script_flags_non_root_tree() {
 /// Locally, a shell or locale that is unavailable, or a locale that does not
 /// show the old bug (checked against the line without the pin), is skipped
 /// with a printed reason. On a Linux CI runner (`CI` set) the test fails when the
-/// locale cannot be generated or no shell was
-/// exercised, so a runner without the shells cannot pass silently.
+/// locale cannot be generated or no shell was exercised, so a runner without
+/// the shells cannot pass silently.
 #[cfg(unix)]
 #[test]
 fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
