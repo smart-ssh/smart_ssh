@@ -150,7 +150,8 @@ fn same_value(key: &str, a: Option<&Value>, b: Option<&Value>) -> bool {
 }
 
 /// Every key whose stored value differs between `local` and `file`, in key
-/// order. A backup without the section (`file` is `None`) changes nothing,
+/// order, plus the provider key when the second opinion stays on in `file`
+/// without a usable provider, even if its stored value is equal. A backup without the section (`file` is `None`) changes nothing,
 /// because the import then leaves the local settings alone.
 ///
 /// `local` is `None` when the local section cannot be read as settings (a
