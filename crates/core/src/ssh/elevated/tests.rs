@@ -36,11 +36,14 @@ fn test_sh_command_with_data_args_decodes_long_args_quickly() {
     assert!(c_pos < line.find("$(").unwrap(), "{line}");
     let rest = line.strip_prefix("/bin/sh -c ").unwrap();
     for shell in ["sh", "dash", "bash", "mksh", "busybox sh"] {
+        // Probe only the executable: `command -v busybox sh` would also
+        // succeed when only `sh` exists.
+        let exe = shell.split(' ').next().unwrap();
         let start = std::time::Instant::now();
         let Ok(out) = std::process::Command::new("/bin/sh")
             .args([
                 "-c",
-                &format!("command -v {shell} >/dev/null || exit 99; {shell} -c {rest}"),
+                &format!("command -v {exe} >/dev/null || exit 99; {shell} -c {rest}"),
             ])
             .env("LC_ALL", "C.UTF-8")
             .output()
