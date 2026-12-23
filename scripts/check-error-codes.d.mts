@@ -22,6 +22,9 @@ export const FRONTEND_ONLY: Record<string, string>;
 export const COMPUTED_CODE_SITES: Record<string, ComputedSite>;
 export const RUST_ONLY: Record<string, string>;
 export function parseStrConsts(src: string): Map<string, string>;
+export function collectStrConsts(files: { file: string; src: string }[]): Map<string, string> & {
+  clashes(): Mismatch[];
+};
 export function parseCodeLists(src: string, consts: Map<string, string>, file: string): CodeEntry[];
 export function parseTestCodes(src: string, consts: Map<string, string>, file?: string): CodeEntry[];
 export function parseWithCodeCalls(
