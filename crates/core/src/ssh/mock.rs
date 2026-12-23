@@ -63,9 +63,8 @@ struct Inner {
     /// Issue #1714: `stat` size override per path (a file that is larger than
     /// reported, like a grown log or an endless special file).
     reported_sizes: HashMap<String, u64>,
-    /// Issue #1791: `stat` size reported once, by the next `stat` of the path
-    /// only (the file changing between two `stat` calls).
-    /// Per path: how many `stat`s to let pass first, and the size the next reports.
+    /// Issues #1791 and #2110: per path, how many `stat`s pass first; the next
+    /// one reports the size once (the file changing between two `stat` calls).
     first_stat_sizes: HashMap<String, (usize, u64)>,
     /// Issue #1714: path -> number of `read_range` calls that still succeed.
     read_range_budget: HashMap<String, usize>,

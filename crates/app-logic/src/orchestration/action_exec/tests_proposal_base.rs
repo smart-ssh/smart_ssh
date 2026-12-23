@@ -96,6 +96,22 @@ async fn test_file_changed_since_the_proposal_is_not_written() {
     );
 }
 
+/// Same size, different bytes: only the content hash can tell (the size
+/// fallback would not).
+#[tokio::test]
+async fn test_file_changed_to_the_same_size_is_not_written() {
+    let sftp = MockSftpSession::new().with_file(PATH, b"old".to_vec());
+    let session = write_session(&sftp);
+    let mut other = sftp.clone();
+    let events = run_with_change(&session, &InMemoryProfileStore::default(), || async {
+        other.write_file(PATH, b"new").await.unwrap();
+        other.write_file(PATH, b"abc").await.unwrap();
+    })
+    .await;
+    assert_eq!(error_event(&events).unwrap()["code"], "ACTION_BASE_CHANGED");
+    assert_eq!(sftp.file_content(PATH), Some(b"abc".to_vec()));
+}
+
 #[tokio::test]
 async fn test_file_created_since_the_proposal_is_not_overwritten() {
     let sftp = MockSftpSession::new();

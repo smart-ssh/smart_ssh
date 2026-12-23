@@ -76,14 +76,14 @@ pub(crate) enum BaseCheck {
     /// The target still is what the user reviewed.
     Unchanged,
     /// Nothing comparable is known on one side; the write proceeds as it did
-    /// before #2110 and the ledger entry says it was not verified.
+    /// before #2110 and a file write's ledger entry says it was not verified.
     NotVerifiable,
     /// The target differs from what the user reviewed: do not write.
     Changed,
 }
 
 impl BaseCheck {
-    /// Whether the ledger entry may claim that the base was verified.
+    /// Whether a file write's ledger entry may claim that the base was verified.
     pub(crate) fn verified(self) -> bool {
         self == Self::Unchanged
     }
@@ -116,6 +116,13 @@ pub(crate) async fn base_for_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_only_an_unchanged_base_counts_as_verified() {
+        assert!(BaseCheck::Unchanged.verified());
+        assert!(!BaseCheck::NotVerifiable.verified());
+        assert!(!BaseCheck::Changed.verified());
+    }
 
     fn identity(size: Option<u64>, sha: Option<&str>) -> FileIdentity {
         FileIdentity {
