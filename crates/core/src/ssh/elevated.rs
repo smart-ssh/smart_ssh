@@ -80,10 +80,13 @@ pub fn shell_single_quote(s: &str) -> String {
 }
 
 /// The fixed part of [`sh_command_with_data_args`] that follows the body:
-/// decodes every positional argument (bytes as three octal digits each) and
-/// calls `r` with the decoded values. A `x` is appended inside the command
-/// substitution and cut off again, so trailing newlines survive.
-const DATA_ARGS_DECODER: &str = r#"d() { s=$1; o=; while [ -n "$s" ]; do t=${s#???}; c=${s%"$t"}; o="$o\0$c"; s=$t; done; printf '%b' "$o"; }; n=$#; while [ "$n" -gt 0 ]; do v=$(d "$1"; printf x); set -- "$@" "${v%x}"; shift; n=$((n-1)); done; r "$@""#;
+/// decodes every positional argument (bytes as three octal digits each, one
+/// `sed` pass plus one `printf %b`, so the time is linear in the length) and
+/// calls `smart_ssh_run` with the decoded values. An `x` is appended inside
+/// the command substitution and cut off again, so trailing newlines survive.
+/// `LC_ALL=C` makes that cut byte-wise: in a multibyte locale the shell could
+/// read `x` as the trail byte of a character and strip a different tail.
+const DATA_ARGS_DECODER: &str = r#"LC_ALL=C; export LC_ALL; n=$#; while [ "$n" -gt 0 ]; do e=$(printf %s "$1" | sed 's/.../\\0&/g'); v=$(printf '%b' "$e"; printf x); set -- "$@" "${v%x}"; shift; n=$((n-1)); done; smart_ssh_run "$@""#;
 
 /// Octal digits of every byte of `s`, three per byte (the form
 /// [`DATA_ARGS_DECODER`] reads).
@@ -99,9 +102,9 @@ fn encode_data_arg(s: &str) -> String {
 /// the exact bytes. `body` must be fixed text: it is quoted for the login
 /// shell like any other word, never built from user input. Arguments must
 /// not contain a NUL byte (a path cannot) and the body must not end the
-/// shell with `exit`: it runs as the function `r`.
+/// shell with `exit`: it runs as the function `smart_ssh_run`.
 pub fn sh_command_with_data_args(body: &str, args: &[&str]) -> String {
-    let script = format!("r() {{ {body}; }}; {DATA_ARGS_DECODER}");
+    let script = format!("smart_ssh_run() {{ {body}; }}; {DATA_ARGS_DECODER}");
     let mut line = format!("/bin/sh -c {} sh", shell_single_quote(&script));
     for arg in args {
         line.push(' ');
@@ -480,6 +483,39 @@ mod tests {
             .map(str::to_string)
             .collect();
         assert_eq!(got, args);
+    }
+
+    /// A path near `PATH_MAX` decodes in linear time (it used to take minutes),
+    /// and the helper has no name a shell predefines (mksh aliases `r`).
+    #[test]
+    fn test_sh_command_with_data_args_decodes_long_args_quickly() {
+        let long = format!("/{}\n", "a".repeat(4094));
+        let line = sh_command_with_data_args("printf '%s' \"$1\"", &[long.as_str()]);
+        assert!(!line.contains("r()") && !line.contains("d()"), "{line}");
+        assert!(line.contains("LC_ALL=C"), "{line}");
+        let rest = line.strip_prefix("/bin/sh -c ").unwrap();
+        for shell in ["sh", "dash", "bash", "mksh", "busybox sh"] {
+            let start = std::time::Instant::now();
+            let Ok(out) = std::process::Command::new("/bin/sh")
+                .args([
+                    "-c",
+                    &format!("command -v {shell} >/dev/null || exit 99; {shell} -c {rest}"),
+                ])
+                .env("LC_ALL", "C.UTF-8")
+                .output()
+            else {
+                continue;
+            };
+            if out.status.code() == Some(99) {
+                continue; // shell not installed
+            }
+            assert!(out.status.success(), "{shell}: {out:?}");
+            assert_eq!(out.stdout, long.as_bytes(), "{shell}");
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(20),
+                "{shell}"
+            );
+        }
     }
     use super::*;
 

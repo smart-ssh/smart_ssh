@@ -1085,12 +1085,21 @@ async fn confirmed_write_with_size(
         .with_lstat_prefix(format!("{path}.smartssh-backup-"), false, false);
     let transport = MockSshTransport::default()
         .with_prefix_response(
-            "/bin/sh -c 'r() { sudo -S sh -c '\\''ulimit -f ",
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''ulimit -f ",
             output(""),
         )
-        .with_prefix_response("/bin/sh -c 'r() { sudo -S ln -n -- ", output(""))
-        .with_prefix_response("/bin/sh -c 'r() { sudo -S rm -f -- ", output(""))
-        .with_prefix_response("/bin/sh -c 'r() { sudo -S install -m ", output(""));
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S ln -n -- ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S rm -f -- ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S install -m ",
+            output(""),
+        );
     let mut session = session_allowing_all(transport);
     if sudo {
         session
@@ -1276,10 +1285,13 @@ async fn test_sudo_fallback_file_larger_than_its_stat_size_runs_no_sudo_command(
         .with_read_failure_after(path, 0);
     let transport = MockSshTransport::default()
         .with_prefix_response(
-            "/bin/sh -c 'r() { sudo -S sh -c '\\''ulimit -f ",
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''ulimit -f ",
             output(""),
         )
-        .with_prefix_response("/bin/sh -c 'r() { sudo -S install -m ", output(""));
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S install -m ",
+            output(""),
+        );
     let stdin_calls = transport.stdin_calls_handle();
     let executed = transport.executed_handle();
     let mut session = session_allowing_all(transport);
@@ -1766,10 +1778,22 @@ async fn sudo_write_with_cp_output(
         .clone()
         .with_lstat_prefix(format!("{path}.smartssh-backup-"), false, false);
     let transport = MockSshTransport::default()
-        .with_prefix_response("/bin/sh -c 'r() { sudo -S sh -c '\\''ulimit -f ", cp_output)
-        .with_prefix_response("/bin/sh -c 'r() { sudo -S ln -n -- ", output(""))
-        .with_prefix_response("/bin/sh -c 'r() { sudo -S rm -f -- ", output(""))
-        .with_prefix_response("/bin/sh -c 'r() { sudo -S install -m ", output(""));
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''ulimit -f ",
+            cp_output,
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S ln -n -- ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S rm -f -- ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S install -m ",
+            output(""),
+        );
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = session_allowing_all(transport);
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));

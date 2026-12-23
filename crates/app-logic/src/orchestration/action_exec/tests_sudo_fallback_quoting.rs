@@ -19,12 +19,21 @@ use super::*;
 async fn sudo_fallback_for(path: &str) -> (Vec<String>, Vec<serde_json::Value>) {
     let transport = MockSshTransport::default()
         .with_prefix_response(
-            "/bin/sh -c 'r() { sudo -S sh -c '\\''ulimit -f ",
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''ulimit -f ",
             output(""),
         )
-        .with_prefix_response("/bin/sh -c 'r() { sudo -S ln -n -- ", output(""))
-        .with_prefix_response("/bin/sh -c 'r() { sudo -S rm -f -- ", output(""))
-        .with_prefix_response("/bin/sh -c 'r() { sudo -S install -m ", output(""));
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S ln -n -- ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S rm -f -- ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S install -m ",
+            output(""),
+        );
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
         vec![

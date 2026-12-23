@@ -582,14 +582,14 @@ pub(crate) fn under_posix_sh_inner(line: &str) -> String {
             _ => out.push(c),
         }
     }
-    let Some(script) = out.strip_prefix("r() { ") else {
+    let Some(script) = out.strip_prefix("smart_ssh_run() { ") else {
         return out;
     };
     let (script, data) = script
-        .split_once(" r \"$@\" sh")
+        .split_once(" smart_ssh_run \"$@\" sh")
         .unwrap_or_else(|| panic!("not a data-argument command: {line}"));
     let body = script
-        .split_once("; }; d() {")
+        .split_once("; }; LC_ALL=C;")
         .unwrap_or_else(|| panic!("no decoder: {line}"))
         .0;
     let args: Vec<String> = data
