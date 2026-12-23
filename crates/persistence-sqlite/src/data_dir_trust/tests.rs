@@ -1508,7 +1508,12 @@ mod windows {
             .status()
             .is_ok_and(|s| s.success());
         if !ok {
-            return; // `subst` unavailable or the letter is taken
+            // Only a CI run must not pass without checking anything.
+            assert!(
+                std::env::var_os("GITHUB_ACTIONS").is_none(),
+                "subst Q: failed on CI"
+            );
+            return;
         }
         let result = check_data_dir(std::path::Path::new("Q:\\"));
         let _ = std::process::Command::new("subst")

@@ -599,10 +599,10 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<(std::path::PathBuf, DirTrus
 /// leaf was new. A leaf the app creates itself is owner-only: 0700 on
 /// Linux/macOS, and on Windows created atomically with a protected
 /// owner-only DACL, because a leaf created with its parent's inherited ACL
-/// would let another user plant an entry before the ACL is replaced. On Unix
-/// missing parents are created 0700 too, and only after the existing part of
-/// the chain passed the ancestor check; on Windows parents keep the inherited
-/// ACL. On Unix every directory this call creates is created 0700 by
+/// would let another user plant an entry before the ACL is replaced. On both
+/// platforms the existing part of the chain is checked before anything is
+/// created. On Unix missing parents are created 0700 too; on Windows they are
+/// created under the checked, resolved path and keep the inherited ACL. On Unix every directory this call creates is created 0700 by
 /// `mkdir` itself (never with the umask mode, also when the leaf vanishes or
 /// appears while the chain is scanned), and a new leaf that cannot be
 /// restricted is removed again. Existing
@@ -649,7 +649,9 @@ pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
 /// TrustedInstaller), and the DACL must not grant write,
 /// modify, delete or ownership rights to Everyone, Authenticated Users,
 /// BUILTIN\Users, Guests, Anonymous or INTERACTIVE (the folders on the way
-/// to them get the narrower [`DaclRule::Ancestor`]). A missing DACL (full
+/// to them get the narrower [`DaclRule::Ancestor`], which also applies to
+/// named principals other than the trusted ones). An ACE of an unknown type
+/// is refused. A missing DACL (full
 /// access for everyone) is refused too. The owner matters because an owner can always
 /// rewrite the DACL, and another user could create the file or directory
 /// with a narrow DACL that names no broad group. The pointer file and the
