@@ -130,7 +130,7 @@ pub(super) fn escalation_facts(
     }
 }
 
-/// Issue #1855: the preview of the outgoing transform is a second text the
+/// Issue #1855: the preview text of the outgoing transform is a second text the
 /// text-derived steps (secret path, `sftp-server`, red risk, post-ingest,
 /// stored sudo password, inserted-secret mark) look at. The original's finding
 /// stays; the preview's fills in where the original has none, and the boolean
@@ -214,11 +214,14 @@ pub(super) fn stricter_of(
 /// Issue #596: the escalation code that does not depend on the user's choice,
 /// for the verdict of a rule suggestion: the code of the step that would turn
 /// an `AutoExec` into a `Confirm` for `command` (chat origin, no earlier
-/// rejection), or `None`. Issue #2123: the transform's filter preview of
-/// `command` is read like the original text (escalation only). Runs the same [`escalate`](super::super::escalation::escalate)
+/// rejection), or `None`.
+/// Runs the same [`escalate`](super::super::escalation::escalate)
 /// as the decision path, so the codes are identical (an injection suspicion
 /// shows the injection code for a secret-path hit, like the main chain). It
 /// never consumes a one-shot flag: the returned `Escalation` is only read.
+///
+/// Issue #2123: the transform's filter preview of `command` is read like the
+/// original text (escalation only).
 pub(crate) fn state_independent_escalation_code(
     session: &Session,
     command: &str,

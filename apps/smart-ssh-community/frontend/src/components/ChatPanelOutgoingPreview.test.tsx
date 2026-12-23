@@ -56,7 +56,7 @@ describe("outgoing preview on the confirmation card (issue #1855)", () => {
     expect(screen.getAllByText(/cat PLACEHOLDER/).length).toBeGreaterThan(0);
   });
 
-  it("shows the preview only while the card waits for the answer", () => {
+  it("shows no preview once the card is settled, answered or blocked", () => {
     const waiting = item("cat /etc/shadow");
     const others: ActionItem[] = [
       { ...waiting, responded: true, userDecision: "deny" },

@@ -1,5 +1,5 @@
 // Issue #1855: the confirmation card names the text a transform will send
-// ("Will run as") only while it waits for the answer.
+// ("Will run as") while it waits for the answer and on an automatic run (#2123).
 import { expect, test } from "../support/app";
 import { populated } from "../support/data";
 import { captureScreen } from "../support/screenshots";
