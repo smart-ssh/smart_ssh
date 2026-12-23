@@ -1701,6 +1701,7 @@
       "typo": "Der Code enthält einen Tippfehler.",
       "notBackup": "Das ist keine Smart SSH-Backup-Datei. Serverlisten im ssh_config-Format importierst du über die Serverliste.",
       "newerVersion": "Dieses Backup stammt aus einer neueren Version von Smart SSH. Aktualisiere die App und versuche es erneut.",
+      "importChanged": "Deine Daten oder Sicherheitseinstellungen haben sich geändert, während der Dialog offen war. Es wurde nichts importiert. Wähle die Datei erneut und starte den Import noch einmal.",
       "failed": "Der Vorgang ist fehlgeschlagen. Es wurde nichts geändert."
     }
   },

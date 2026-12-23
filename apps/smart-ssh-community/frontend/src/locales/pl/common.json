@@ -1729,6 +1729,7 @@
       "typo": "Kod zawiera literówkę.",
       "notBackup": "To nie jest plik kopii Smart SSH. Listy serwerów w formacie ssh_config importuje się z listy serwerów.",
       "newerVersion": "Tę kopię utworzyła nowsza wersja Smart SSH. Zaktualizuj aplikację i spróbuj ponownie.",
+      "importChanged": "Twoje dane lub ustawienia bezpieczeństwa zmieniły się, gdy okno było otwarte, więc nic nie zostało zaimportowane. Wybierz plik ponownie i rozpocznij import od nowa.",
       "failed": "Operacja nie powiodła się. Nic nie zmieniono."
     }
   },

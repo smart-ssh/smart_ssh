@@ -1715,6 +1715,7 @@
       "typo": "Il codice contiene un errore di battitura.",
       "notBackup": "Questo non è un file di backup di Smart SSH. Gli elenchi di server in formato ssh_config si importano dall’elenco dei server.",
       "newerVersion": "Questo backup è stato creato da una versione più recente di Smart SSH. Aggiorna l’app e riprova.",
+      "importChanged": "I tuoi dati o le impostazioni di sicurezza sono cambiati mentre la finestra era aperta, quindi non è stato importato nulla. Scegli di nuovo il file e avvia di nuovo l'importazione.",
       "failed": "Operazione non riuscita. Non è stato modificato nulla."
     }
   },

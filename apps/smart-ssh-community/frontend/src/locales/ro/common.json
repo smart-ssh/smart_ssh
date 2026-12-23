@@ -1715,6 +1715,7 @@
       "typo": "Codul conține o greșeală de scriere.",
       "notBackup": "Acesta nu este un fișier de copie Smart SSH. Listele de servere în format ssh_config se importă din lista de servere.",
       "newerVersion": "Această copie a fost creată de o versiune mai nouă a Smart SSH. Actualizați aplicația și încercați din nou.",
+      "importChanged": "Datele sau setările tale de securitate s-au schimbat cât timp dialogul era deschis, deci nu s-a importat nimic. Alege din nou fișierul și pornește din nou importul.",
       "failed": "Operația a eșuat. Nu s-a schimbat nimic."
     }
   },

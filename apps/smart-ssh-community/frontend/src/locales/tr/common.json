@@ -1701,6 +1701,7 @@
       "typo": "Kodda yazım hatası var.",
       "notBackup": "Bu bir Smart SSH yedek dosyası değil. ssh_config biçimindeki sunucu listeleri sunucu listesinden içe aktarılır.",
       "newerVersion": "Bu yedek Smart SSH’nin daha yeni bir sürümüyle oluşturuldu. Uygulamayı güncelleyip tekrar deneyin.",
+      "importChanged": "İletişim kutusu açıkken verileriniz veya güvenlik ayarlarınız değişti, bu yüzden hiçbir şey içe aktarılmadı. Dosyayı yeniden seçin ve içe aktarmayı baştan başlatın.",
       "failed": "İşlem başarısız oldu. Hiçbir şey değişmedi."
     }
   },

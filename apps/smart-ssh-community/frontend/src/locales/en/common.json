@@ -1701,6 +1701,7 @@
       "typo": "The code contains a typo.",
       "notBackup": "This is not a Smart SSH backup file. Server lists in ssh_config format are imported from the server list.",
       "newerVersion": "This backup was made by a newer version of Smart SSH. Update the app and try again.",
+      "importChanged": "Your data or security settings changed while the dialog was open, so nothing was imported. Choose the file and start the import again.",
       "failed": "The operation failed. Nothing was changed."
     }
   },

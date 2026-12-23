@@ -1701,6 +1701,7 @@
       "typo": "Koodissa on kirjoitusvirhe.",
       "notBackup": "Tämä ei ole Smart SSH -varmuuskopiotiedosto. ssh_config-muotoiset palvelinluettelot tuodaan palvelinluettelosta.",
       "newerVersion": "Tämän varmuuskopion on tehnyt uudempi Smart SSH -versio. Päivitä sovellus ja yritä uudelleen.",
+      "importChanged": "Tietosi tai suojausasetuksesi muuttuivat valintaikkunan ollessa auki, joten mitään ei tuotu. Valitse tiedosto uudelleen ja aloita tuonti alusta.",
       "failed": "Toiminto epäonnistui. Mitään ei muutettu."
     }
   },

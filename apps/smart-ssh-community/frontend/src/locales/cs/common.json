@@ -1729,6 +1729,7 @@
       "typo": "Kód obsahuje překlep.",
       "notBackup": "Toto není záložní soubor Smart SSH. Seznamy serverů ve formátu ssh_config se importují ze seznamu serverů.",
       "newerVersion": "Tuto zálohu vytvořila novější verze Smart SSH. Aktualizujte aplikaci a zkuste to znovu.",
+      "importChanged": "Vaše data nebo bezpečnostní nastavení se změnily, když byl dialog otevřený, proto se nic neimportovalo. Vyberte soubor znovu a spusťte import znovu.",
       "failed": "Operace selhala. Nic se nezměnilo."
     }
   },

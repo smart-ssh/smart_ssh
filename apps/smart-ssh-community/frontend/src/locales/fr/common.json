@@ -1715,6 +1715,7 @@
       "typo": "Le code contient une faute de frappe.",
       "notBackup": "Ce n’est pas un fichier de sauvegarde Smart SSH. Les listes de serveurs au format ssh_config s’importent depuis la liste des serveurs.",
       "newerVersion": "Cette sauvegarde provient d’une version plus récente de Smart SSH. Mettez l’application à jour et réessayez.",
+      "importChanged": "Vos données ou vos paramètres de sécurité ont changé pendant que la boîte de dialogue était ouverte ; rien n'a été importé. Choisissez de nouveau le fichier et relancez l'importation.",
       "failed": "L’opération a échoué. Rien n’a été modifié."
     }
   },

@@ -1701,6 +1701,7 @@
       "typo": "Koden inneholder en skrivefeil.",
       "notBackup": "Dette er ikke en Smart SSH-sikkerhetskopi. Serverlister i ssh_config-format importeres fra serverlisten.",
       "newerVersion": "Denne sikkerhetskopien er laget av en nyere versjon av Smart SSH. Oppdater appen og prøv igjen.",
+      "importChanged": "Dataene eller sikkerhetsinnstillingene dine ble endret mens dialogen var åpen, så ingenting ble importert. Velg filen på nytt og start importen igjen.",
       "failed": "Handlingen mislyktes. Ingenting ble endret."
     }
   },

@@ -40,6 +40,8 @@ fn command_error(err: BackupOpError) -> CommandError {
         BackupOpError::Format(BackupError::NotABackup) => "BACKUP_NOT_A_BACKUP",
         BackupOpError::Format(BackupError::NewerVersion { .. }) => "BACKUP_NEWER_VERSION",
         BackupOpError::VerificationFailed => "BACKUP_VERIFICATION_FAILED",
+        // A confirmed import found other data than the preview showed.
+        BackupOpError::Conflict => "BACKUP_IMPORT_CHANGED",
         _ => "BACKUP_FAILED",
     };
     CommandError::with_code(err.to_string(), code)
@@ -639,6 +641,16 @@ mod tests {
         );
         assert_eq!(kinds(ChangeValue::NoProvider), ("none", None, true));
         assert_eq!(kinds(ChangeValue::Removed), ("none", None, true));
+    }
+
+    /// #2033: an import that finds other data than the preview showed has its
+    /// own code, which the dialog shows as "start the import again".
+    #[test]
+    fn test_a_changed_import_has_its_own_code() {
+        assert_eq!(
+            command_error(BackupOpError::Conflict).code,
+            Some("BACKUP_IMPORT_CHANGED".into())
+        );
     }
 
     /// Issue #887: every backup failure reaches the frontend with a code.

@@ -32,6 +32,7 @@ const ERROR_KEYS: Record<string, TranslationKey> = {
   BACKUP_CODE_TYPO: "backup.errors.typo",
   BACKUP_NOT_A_BACKUP: "backup.errors.notBackup",
   BACKUP_NEWER_VERSION: "backup.errors.newerVersion",
+  BACKUP_IMPORT_CHANGED: "backup.errors.importChanged",
 };
 
 const COUNT_ROWS: (keyof BackupCountsDto)[] = ["servers", "groups", "rules", "notes", "aiProviders"];

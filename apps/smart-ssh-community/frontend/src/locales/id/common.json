@@ -1687,6 +1687,7 @@
       "typo": "Kode mengandung salah ketik.",
       "notBackup": "Ini bukan file cadangan Smart SSH. Daftar server berformat ssh_config diimpor dari daftar server.",
       "newerVersion": "Cadangan ini dibuat oleh Smart SSH versi lebih baru. Perbarui aplikasi dan coba lagi.",
+      "importChanged": "Data atau pengaturan keamanan Anda berubah saat dialog terbuka, sehingga tidak ada yang diimpor. Pilih file lagi dan mulai impor sekali lagi.",
       "failed": "Operasi gagal. Tidak ada yang diubah."
     }
   },

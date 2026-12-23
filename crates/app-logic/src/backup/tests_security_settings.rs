@@ -546,7 +546,9 @@ async fn a_promised_safety_backup_is_kept_when_the_local_data_is_gone() {
             .unwrap(),
     );
     assert!(p.preview().needs_safety_backup);
-    seed(&b, &build("E", 0, 0, 0)).await;
+    // The local data is gone again; the promised backup is still needed.
+    seed(&b, &Snapshot::default()).await;
+    assert!(state(&b).await.servers.is_empty() && state(&b).await.groups.is_empty());
     assert!(p.needs_safety_backup_now(&ctx(&b, &safety)).await.unwrap());
     let summary = p.confirm(&ctx(&b, &safety)).await.unwrap();
     assert!(summary.safety_backup.is_some());

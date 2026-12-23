@@ -1715,6 +1715,7 @@
       "typo": "O código contém um erro de digitação.",
       "notBackup": "Este não é um arquivo de backup do Smart SSH. Listas de servidores no formato ssh_config são importadas pela lista de servidores.",
       "newerVersion": "Este backup foi criado por uma versão mais recente do Smart SSH. Atualize o app e tente novamente.",
+      "importChanged": "Seus dados ou configurações de segurança mudaram enquanto a caixa de diálogo estava aberta, então nada foi importado. Escolha o arquivo novamente e inicie a importação de novo.",
       "failed": "A operação falhou. Nada foi alterado."
     }
   },

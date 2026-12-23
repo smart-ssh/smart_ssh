@@ -1701,6 +1701,7 @@
       "typo": "A kód elírást tartalmaz.",
       "notBackup": "Ez nem Smart SSH mentésfájl. Az ssh_config formátumú szerverlistákat a szerverlistából importálhatod.",
       "newerVersion": "Ezt a mentést a Smart SSH újabb verziója készítette. Frissítsd az alkalmazást, és próbáld újra.",
+      "importChanged": "Az adataid vagy a biztonsági beállításaid megváltoztak, amíg a párbeszédablak nyitva volt, ezért semmi sem lett importálva. Válaszd ki újra a fájlt, és indítsd újra az importálást.",
       "failed": "A művelet sikertelen. Semmi sem változott."
     }
   },

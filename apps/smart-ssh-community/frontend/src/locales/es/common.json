@@ -1715,6 +1715,7 @@
       "typo": "El código contiene un error tipográfico.",
       "notBackup": "Este no es un archivo de copia de Smart SSH. Las listas de servidores en formato ssh_config se importan desde la lista de servidores.",
       "newerVersion": "Esta copia fue creada por una versión más reciente de Smart SSH. Actualiza la app e inténtalo de nuevo.",
+      "importChanged": "Tus datos o ajustes de seguridad cambiaron mientras el diálogo estaba abierto, así que no se importó nada. Elige el archivo y empieza la importación de nuevo.",
       "failed": "La operación falló. No se cambió nada."
     }
   },
