@@ -62,8 +62,9 @@ pub fn is_valid_target_user(user: &str) -> bool {
 /// `'\\'`, `'\!'`), was alle diese Shells gleich lesen.
 ///
 /// Steuerzeichen (z. B. Zeilenumbruch) liest csh/tcsh nicht in
-/// Anführungszeichen; nur für festen Text verwenden. Nutzerdaten (Pfade)
-/// gehen über `sh_command_with_data_args`.
+/// Anführungszeichen; ein Wert, der durch eine unbekannte Login-Shell geht,
+/// muss sie vorher ablehnen. Für Nutzerdaten, die Steuerzeichen enthalten
+/// dürfen (Pfade), gibt es `sh_command_with_data_args` als Alternative.
 pub fn shell_single_quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('\'');

@@ -26,7 +26,12 @@ fn test_sh_command_with_data_args_decodes_long_args_quickly() {
     let long = format!("/{}\n", "a".repeat(4094));
     let line = sh_command_with_data_args("printf '%s' \"$1\"", &[long.as_str()]);
     assert!(!line.contains("r()") && !line.contains("d()"), "{line}");
-    assert!(line.contains("LC_ALL=C"), "{line}");
+    // The byte-wise cut must be in force before the first command
+    // substitution; otherwise a double-byte locale reads the appended `x` as
+    // a trail byte and strips a different tail. No double-byte locale can be
+    // generated without the system's locale sources, so the order is pinned.
+    let c_pos = line.find("LC_ALL=C; export LC_ALL").expect(&line);
+    assert!(c_pos < line.find("$(").unwrap(), "{line}");
     let rest = line.strip_prefix("/bin/sh -c ").unwrap();
     for shell in ["sh", "dash", "bash", "mksh", "busybox sh"] {
         let start = std::time::Instant::now();
