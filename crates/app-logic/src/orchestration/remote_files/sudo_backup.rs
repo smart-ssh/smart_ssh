@@ -33,9 +33,9 @@ const EXIT_PRIVATE_DIR_REPLACED: i32 = 155;
 
 /// Shell prefix that enters the directory `$1` and proceeds only if the
 /// directory entered is the kind of directory the copy step creates: owned by
-/// the effective user (root under `sudo`), of mode 711 apart from special bits
-/// (no read or write for group and other, owner may do all), and a real
-/// directory. Ownership alone does not prove that: another user can swap in a
+/// the effective user (root under `sudo`), a real directory, and with the owner
+/// holding rwx and group and other holding neither read nor write (`mkdir`
+/// creates 711). Ownership alone does not prove that: another user can swap in a
 /// symlink to a root-owned directory that others may write to (`/tmp`) and
 /// plant entries there. `cd -P` resolves a symlink once, so the checked
 /// directory is the one all following relative names refer to; the checks run
@@ -45,8 +45,9 @@ const ENTER_OWN_DIR: &str = "cd -P -- \"$1\" && [ -O . ] && \
 
 /// Shell test that the directory entered holds nothing yet (`find` prints
 /// every entry below `.` but not `.` itself). Only the owner can add entries to
-/// a directory of the mode checked by [`ENTER_OWN_DIR`], so it stays empty.
-const DIR_IS_EMPTY: &str = "[ -z \"$(find . ! -name . -prune)\" ]";
+/// a directory that passes [`ENTER_OWN_DIR`], so it stays empty. `find` printing
+/// nothing and then `echo x` makes a failing `find` fail the test too.
+const DIR_IS_EMPTY: &str = "[ \"$(find . ! -name . -prune && echo x)\" = x ]";
 
 /// Shell test that the copy `$2` in the entered directory is a regular file and
 /// not a symlink (`-f` follows links, so `-L` is tested too).
@@ -57,7 +58,7 @@ const COPY_IS_REGULAR_FILE: &str = "[ -f \"$2\" ] && [ ! -L \"$2\" ]";
 /// entry, a symlink included, and never follows one), and only root can create
 /// entries in it (mode 711: the SFTP user may look up the known name, nobody
 /// else may create anything). The script then enters the directory and checks
-/// that root owns it, that its mode is the one `mkdir` set and that it is empty,
+/// that root owns it, that group and other can neither read nor write it and that it is empty,
 /// so a directory swapped in after `mkdir` (possible where other users may
 /// rename entries of the parent) is never written to: `cp -p` writes the
 /// relative `name` into the working directory, which nobody else can write to.
@@ -145,7 +146,7 @@ fn is_cp_copy_error_too_large(stderr: &str, tmp: &str) -> bool {
 /// `-T`, which BSD and macOS lack) from the copy to `backup`, then removal of
 /// the copy and its directory.
 /// Every privileged step enters the private directory and checks that root owns
-/// it and that it has the mode `mkdir` gave it ([`ENTER_OWN_DIR`]); the copy
+/// it and that group and other can neither read nor write it ([`ENTER_OWN_DIR`]); the copy
 /// step also that it is empty, the link and the cleanup that the copy is a
 /// regular file and no symlink. A directory that another user swaps in where
 /// the parent allows renaming (or a symlink to a root-owned directory that
@@ -387,7 +388,7 @@ mod tests {
             cmd,
             "sudo -S sh -c 'ulimit -f 2 && src=$3; case \"$src\" in /*) ;; *) src=$PWD/$src;; esac; \
              { mkdir -m 711 -- \"$1\" || exit 154; } && \
-             { cd -P -- \"$1\" && [ -O . ] && [ -n \"$(find . -prune -type d -perm -700 ! -perm -004 ! -perm -002 ! -perm -040 ! -perm -020)\" ] && [ -z \"$(find . ! -name . -prune)\" ] || exit 155; } && \
+             { cd -P -- \"$1\" && [ -O . ] && [ -n \"$(find . -prune -type d -perm -700 ! -perm -004 ! -perm -002 ! -perm -040 ! -perm -020)\" ] && [ \"$(find . ! -name . -prune && echo x)\" = x ] || exit 155; } && \
              cp -p -- \"$src\" \"$2\"; exit $?' sh '/etc/it'\\''s a file.bak.1' 'copy.1' '/etc/it'\\''s a file'"
         );
         assert!(privileged_copy_command("/f", "/d", "t", Some(0)).contains("ulimit -f 1 &&"));
