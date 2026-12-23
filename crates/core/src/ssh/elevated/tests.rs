@@ -29,8 +29,8 @@ fn test_sh_command_with_data_args_decodes_long_args_quickly() {
     assert!(!line.contains("r()") && !line.contains("d()"), "{line}");
     // The byte-wise cut must be in force before the first command
     // substitution; otherwise a double-byte locale reads the appended `x` as
-    // a trail byte and strips a different tail. No double-byte locale can be
-    // generated without the system's locale sources, so the order is pinned.
+    // a trail byte and strips a different tail. The behaviour is checked under
+    // zsh and ksh93 in the test below; bash is covered by this order check.
     let c_pos = line.find("LC_ALL=C; export LC_ALL").expect(&line);
     assert!(c_pos < line.find("$(").unwrap(), "{line}");
     let rest = line.strip_prefix("/bin/sh -c ").unwrap();
@@ -744,4 +744,98 @@ fn test_safety_probe_production_script_flags_non_root_tree() {
         .output()
         .unwrap();
     assert!(String::from_utf8_lossy(&o.stdout).starts_with("UNSAFE "));
+}
+
+/// A double-byte locale (the charset name `BIG5` makes the C library convert
+/// with its own tables) reads the `x` the decoder appends as a trail byte
+/// when the preceding byte is a lead byte, so a shell that cuts the sentinel
+/// per character would keep the `x`. The decoder pins `LC_ALL=C` first. The
+/// test generates such a locale in a temp dir (no system locale sources are
+/// needed) and runs the decoder under the shells that honour it. A shell or
+/// locale that is unavailable, or a locale that does not show the old bug
+/// (checked against the line without the pin), is skipped with a reason.
+#[cfg(unix)]
+#[test]
+fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
+    use std::process::Command;
+    let dir = std::env::temp_dir().join(format!("smart-ssh-locale-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // Single bytes 0x20..0x7e are ASCII; `0xa4 0x40..0x7e` is one character,
+    // which makes the sentinel `x` (0x78) a trail byte after a lead byte.
+    let mut charmap = String::from(
+        "<code_set_name> BIG5\n<mb_cur_max> 2\n<mb_cur_min> 1\n<escape_char> /\n\
+         <comment_char> %\nCHARMAP\n",
+    );
+    for c in 0x20u32..0x7f {
+        charmap.push_str(&format!("<U{c:04X}> /x{c:02x} A\n"));
+    }
+    for (name, c) in [
+        ("<U000A>", "0a"),
+        ("<U0009>", "09"),
+        ("<form-feed>", "0c"),
+        ("<carriage-return>", "0d"),
+        ("<vertical-tab>", "0b"),
+    ] {
+        charmap.push_str(&format!("{name} /x{c} C\n"));
+    }
+    for (i, t) in (0x40u32..0x7f).enumerate() {
+        charmap.push_str(&format!("<U{:04X}> /xa4/x{t:02x} D\n", 0x3000 + i));
+    }
+    charmap.push_str("END CHARMAP\n");
+    std::fs::write(dir.join("charmap"), charmap).unwrap();
+    std::fs::write(dir.join("source"), "LC_CTYPE\nEND LC_CTYPE\n").unwrap();
+    let built = Command::new("localedef")
+        .args(["-c", "-f"])
+        .arg(dir.join("charmap"))
+        .arg("-i")
+        .arg(dir.join("source"))
+        .arg(dir.join("dbl"))
+        .output();
+    if !matches!(&built, Ok(o) if dir.join("dbl/LC_CTYPE").exists() || o.status.success()) {
+        eprintln!("skipped: localedef cannot generate a double-byte locale");
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+
+    // U+0924 is UTF-8 `e0 a4 a4`: the first two bytes form one character, so
+    // the last byte is a lone lead byte right before the sentinel.
+    let arg = "\u{924}";
+    let line = sh_command_with_data_args("printf '%s' \"$1\"", &[arg]);
+    let pinned = line.strip_prefix("/bin/sh -c ").unwrap().to_string();
+    let unpinned = pinned.replacen("LC_ALL=C; export LC_ALL; ", "", 1);
+    assert_ne!(pinned, unpinned, "{pinned}");
+    // `rest` is the quoted script plus its arguments; run it as `<shell> -c`.
+    let run = |shell: &str, rest: &str| {
+        Command::new("/bin/sh")
+            .args(["-c", &format!("{shell} -c {rest}")])
+            .env("LOCPATH", &dir)
+            .env("LC_ALL", "dbl")
+            .output()
+    };
+    let mut exercised = 0;
+    for shell in ["zsh", "ksh93"] {
+        // The shell must see the locale: `a 0xa4 x` is two characters there.
+        let probe = "v=$(printf 'a\\244x'); echo ${#v}";
+        match run(shell, &shell_single_quote(probe)) {
+            Ok(o) if o.stdout == b"2\n" => {}
+            _ => {
+                eprintln!("skipped {shell}: not installed or the generated locale is not used");
+                continue;
+            }
+        }
+        // Without the pin the locale changes the result; otherwise the
+        // check below would prove nothing for this shell.
+        let old = run(shell, &unpinned).unwrap();
+        if old.stdout == arg.as_bytes() {
+            eprintln!("skipped {shell}: the generated locale does not change the decoding");
+            continue;
+        }
+        let out = run(shell, &pinned).unwrap();
+        assert!(out.status.success(), "{shell}: {out:?}");
+        assert_eq!(out.stdout, arg.as_bytes(), "{shell}");
+        exercised += 1;
+    }
+    eprintln!("double-byte locale decoder check ran under {exercised} shell(s)");
+    let _ = std::fs::remove_dir_all(&dir);
 }
