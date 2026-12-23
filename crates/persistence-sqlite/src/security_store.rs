@@ -70,6 +70,25 @@ impl SqliteSecurityStore {
         self.pool.close().await;
     }
 
+    /// Test-only: makes `host_keys` fail (the table is renamed away) until
+    /// `restore_host_key_reads_for_tests` runs; the keys stay in the file.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn break_host_key_reads_for_tests(&self) {
+        sqlx::query("ALTER TABLE known_host_keys RENAME TO known_host_keys_away")
+            .execute(&self.pool)
+            .await
+            .expect("test database renames the host key table");
+    }
+
+    /// Test-only: undoes `break_host_key_reads_for_tests`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn restore_host_key_reads_for_tests(&self) {
+        sqlx::query("ALTER TABLE known_host_keys_away RENAME TO known_host_keys")
+            .execute(&self.pool)
+            .await
+            .expect("test database renames the host key table");
+    }
+
     pub async fn migration_state(&self) -> PersistenceResult<SecurityMigrationState> {
         let row = sqlx::query(
             "SELECT settings_done, host_keys_done, mcp_token_done FROM security_data_migration WHERE id = 1",

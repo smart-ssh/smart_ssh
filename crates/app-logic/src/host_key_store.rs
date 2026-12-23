@@ -440,6 +440,10 @@ impl HostKeyStore for DatabaseHostKeyStore {
     /// Key eines ANDEREN Algorithmus (bestätigt im `Mismatch`-Dialog) wird
     /// zusätzlich gespeichert (Koexistenz mehrerer Algorithmen bleibt
     /// erhalten, s. `key_algorithm`-Doc-Kommentar).
+    fn restart_required(&self) -> bool {
+        self.reload_failed.load(Ordering::SeqCst)
+    }
+
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError> {
         let mut known = lock_tolerating_poison(&self.known);
         if self.reload_failed.load(Ordering::SeqCst) {

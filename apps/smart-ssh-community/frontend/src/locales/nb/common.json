@@ -636,6 +636,7 @@
     "SSH_SESSION_CLOSED": "Tilkoblingen til serveren gikk tapt. Koble til på nytt for å fortsette.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Tilkoblingen ble avbrutt fordi vertsnøkkelen ikke ble bekreftet. Stoler du på serveren, koble til igjen og kontroller fingeravtrykket.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Forespørselen om vertsnøkkel ble ikke besvart i tide; nøkkelen ble ikke godkjent. Koble til på nytt.",
+    "HOST_KEYS_RESTART_REQUIRED": "De lagrede vertsnøklene kunne ikke lastes inn på nytt etter en import. Start Smart SSH på nytt før du kobler til.",
     "SSH_CONNECTION_ABANDONED": "Tilkoblingsforsøket ble avbrutt (f.eks. fordi appen ble lastet på nytt mens vertsnøkkelforespørselen var åpen). Koble til på nytt.",
     "SSH_CONNECT_CANCELLED": "Tilkoblingen ble avbrutt.",
     "AI_AUTH_FAILED": "Autentisering hos AI-leverandøren mislyktes – sjekk API-nøkkelen",

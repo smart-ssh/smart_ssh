@@ -166,6 +166,12 @@ impl Snapshot {
         store: &SqliteBackupStore,
         host_keys: &DatabaseHostKeyStore,
     ) -> Result<Snapshot, BackupOpError> {
+        // While the store cannot show what is stored, its map is empty although
+        // keys exist: an export or safety backup built from it would silently
+        // lack them. Refuse instead.
+        if ssh_manager_core::ssh::HostKeyStore::restart_required(host_keys) {
+            return Err(BackupOpError::HostKeys);
+        }
         let b64 = base64::engine::general_purpose::STANDARD;
         let host_keys: Vec<HostKeyRow> = host_keys
             .entries()

@@ -638,6 +638,7 @@
     "SSH_SESSION_CLOSED": "Conexiunea cu serverul s-a pierdut. Reconectați-vă pentru a continua.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Conexiune anulată deoarece cheia de host nu a fost confirmată. Dacă aveți încredere în server, conectați-vă din nou și verificați amprenta.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Solicitarea pentru cheia de host nu a primit răspuns la timp; cheia nu a fost acceptată. Conectați-vă din nou.",
+    "HOST_KEYS_RESTART_REQUIRED": "Cheile de gazdă salvate nu au putut fi reîncărcate după un import. Reporniți Smart SSH înainte de a vă conecta.",
     "SSH_CONNECTION_ABANDONED": "Încercarea de conectare a fost anulată (de ex. aplicația s-a reîncărcat cât timp solicitarea cheii de host era deschisă). Conectați-vă din nou.",
     "SSH_CONNECT_CANCELLED": "Conexiune anulată.",
     "AI_AUTH_FAILED": "Autentificarea la furnizorul de IA a eșuat – verificați cheia API",

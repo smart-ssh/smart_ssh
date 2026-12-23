@@ -48,7 +48,9 @@ pub enum BackupOpError {
     /// The database read or write of the backup failed.
     Store(persistence_sqlite::BackupStoreError),
     /// The trusted host keys could not be decoded before anything was
-    /// written, or writing them in the transaction failed (nothing changed).
+    /// written, or writing them in the transaction failed (nothing changed),
+    /// or the running store could not reload them and is not readable until
+    /// the app restarts (a snapshot would lack them).
     HostKeys,
     /// The file could not be written.
     Write,

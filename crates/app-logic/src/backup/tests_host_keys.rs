@@ -83,26 +83,75 @@ async fn import_reload_failure_is_a_summary_and_fails_closed() {
     assert!(dead.stored_keys("old.example.invalid", 22).is_empty());
 }
 
-/// A later reload that works ends the refusal: the store answers from the
-/// database again.
+/// A store over the fixture's own database whose reads fail until `restore`
+/// is called on the returned guard's store (the keys stay in the file).
+async fn degraded_store(f: &Fixture, old: &[u8]) -> DatabaseHostKeyStore {
+    let security = f.db.security_store(tokio::runtime::Handle::current());
+    let store = DatabaseHostKeyStore::load(security.clone()).await.unwrap();
+    store.trust("a.example.invalid", 22, old).unwrap();
+    security.break_host_key_reads_for_tests().await;
+    assert!(store.reload().await.is_err());
+    store
+}
+
+/// The refusal holds while the database is readable again but the store has not
+/// reloaded yet (`trust` would otherwise write), and a later reload that works
+/// ends it.
 #[tokio::test(flavor = "multi_thread")]
 async fn successful_reload_ends_the_refusal() {
     let f = empty_fixture().await;
     let old = blob("ssh-ed25519", 3);
-    let dead = store_that_cannot_reload(&f, "a.example.invalid", &old).await;
-    assert!(dead.reload().await.is_err());
+    let store = degraded_store(&f, &old).await;
+    assert!(store.restart_required());
     assert!(matches!(
-        dead.check("a.example.invalid", 22, &old),
+        store.check("a.example.invalid", 22, &old),
         HostKeyDecision::Mismatch { .. }
     ));
 
-    // A store over a working connection to the same file reloads and trusts.
-    f.host_keys.reload().await.unwrap();
+    f.db.security_store(tokio::runtime::Handle::current())
+        .restore_host_key_reads_for_tests()
+        .await;
+    // The database works, the store has not reloaded: still refused.
+    assert!(store.trust("b.example.invalid", 22, &old).is_err());
+
+    store.reload().await.unwrap();
+    assert!(!store.restart_required());
     assert!(matches!(
-        f.host_keys.check("a.example.invalid", 22, &old),
+        store.check("a.example.invalid", 22, &old),
         HostKeyDecision::Trusted
     ));
-    f.host_keys.trust("b.example.invalid", 22, &old).unwrap();
+    store.trust("b.example.invalid", 22, &old).unwrap();
+}
+
+/// An export and the safety backup of a second import read the running store;
+/// while it cannot show what is stored they fail instead of leaving the
+/// trusted host keys out.
+#[tokio::test(flavor = "multi_thread")]
+async fn export_and_snapshot_fail_while_the_store_needs_a_restart() {
+    let f = empty_fixture().await;
+    seed(&f, &build("S", 1, 1, 1)).await;
+    BackupKey::create_with_code(&f.backup).await.unwrap();
+    let old = blob("ssh-ed25519", 5);
+    let store = degraded_store(&f, &old).await;
+    f.db.security_store(tokio::runtime::Handle::current())
+        .restore_host_key_reads_for_tests()
+        .await;
+
+    let path = f.dir.path().join("degraded.sshbackup");
+    let err = export_backup(&f.backup, &store, &path, "0.0.0-test")
+        .await
+        .expect_err("an export without the host keys is refused");
+    assert!(matches!(err, BackupOpError::HostKeys));
+    assert!(!path.exists());
+    assert!(matches!(
+        Snapshot::read(&f.backup, &store).await,
+        Err(BackupOpError::HostKeys)
+    ));
+
+    store.reload().await.unwrap();
+    export_backup(&f.backup, &store, &path, "0.0.0-test")
+        .await
+        .unwrap();
 }
 
 /// The same for a change set: `Ok` with the flag, never an error after the

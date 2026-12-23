@@ -72,6 +72,9 @@ pub fn answer_host_key_prompt(
         })
 }
 
+/// Error code of a connect refused while the host key store needs a restart.
+pub const HOST_KEYS_RESTART_REQUIRED: &str = "HOST_KEYS_RESTART_REQUIRED";
+
 /// What the flow needs from its surroundings.
 pub struct HostKeyFlowContext<'a> {
     pub session_id: SessionId,
@@ -109,6 +112,16 @@ pub async fn resolve_pending_host_key(
     decision: HostKeyDecision,
     cancel: impl Future<Output = ()>,
 ) -> CommandResult<()> {
+    if ctx.host_key_store.restart_required() {
+        // The stored keys could not be reloaded after an import: the check
+        // refused this host without knowing what is stored, so neither a
+        // "changed key" warning nor a trust prompt would be true.
+        return Err(CommandError::with_code(
+            format!("Verbindung zu {host}:{port} nicht möglich (gespeicherte Host-Keys nicht ladbar, Neustart nötig)"),
+            HOST_KEYS_RESTART_REQUIRED,
+        )
+        .with_connect_log(ctx.attempt_log.snapshot()));
+    }
     if !ctx.interactive {
         // Issue #356, Spec 0107 §8: an automatic attempt
         // never opens the host key dialog and never trusts
