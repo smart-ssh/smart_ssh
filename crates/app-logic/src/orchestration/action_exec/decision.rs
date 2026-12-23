@@ -387,16 +387,14 @@ impl DecisionEnv<'_> {
             Some(self.action_id),
         )
         .await;
+        let edited_marked = super::super::outgoing::marks_text_or_preview(
+            session,
+            transform_scope.as_ref(),
+            ssh_manager_core::outgoing::OutgoingKind::Command,
+            &edited,
+            preview.as_ref().map(|p| p.text.as_str()),
+        );
         let edited_action = AiAction::SuggestCommand { command: edited };
-        let edited_marked = [
-            Some(edited_action.clone()),
-            preview.as_ref().map(|p| p.action()),
-        ]
-        .iter()
-        .flatten()
-        .any(|a| {
-            super::risk::transform_requires_confirmation(session, transform_scope.as_ref(), a)
-        });
         Some((
             edited_action.clone(),
             EvaluatedOutgoing {
