@@ -395,6 +395,25 @@ pub async fn set_mcp_server_enabled(
     build_dto(&app, &state).await
 }
 
+/// Makes `new_token` the live token. A running server holds the port and
+/// serves it, so the marker is stored for it; otherwise the next start renews
+/// the token (Spec 0028, §8a). Holding the runtime lock keeps a start from
+/// running in between.
+async fn publish_renewed_token(
+    mcp: &app_logic::state::McpState,
+    credentials: &(dyn ssh_manager_core::profiles::CredentialStore + Send + Sync),
+    marker: &(dyn app_logic::mcp_token::start::CleanMarker + Sync),
+    new_token: String,
+) {
+    let runtime = mcp.runtime.lock().await;
+    mcp.token.set(new_token.clone());
+    if runtime.is_some() {
+        if let Err(err) = app_logic::mcp_token::start::mark_clean(credentials, marker, &new_token) {
+            tracing::warn!(origin = "mcp", error = %err.message, "mcp token marker not stored");
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn regenerate_mcp_server_token(
     app: AppHandle,
@@ -414,22 +433,13 @@ pub async fn regenerate_mcp_server_token(
     // (Spec 0028, Abschnitt 9: "invalidiert das alte Token sofort") — ein
     // laufender Server prüft bei jedem Tool-Call gegen `state.mcp.token`,
     // eine explizite Benachrichtigung des Servers ist nicht nötig.
-    // A running server holds the port and serves the new token, so it is
-    // clean; otherwise the next start renews the token (Spec 0028, §8a).
-    // Holding the runtime lock keeps a start from running in between.
-    {
-        let runtime = state.mcp.runtime.lock().await;
-        state.mcp.token.set(new_token.clone());
-        if runtime.is_some() {
-            if let Err(err) = app_logic::mcp_token::start::mark_clean(
-                state.credential_store.as_ref(),
-                &SettingsCleanMarker { app: &app },
-                &new_token,
-            ) {
-                tracing::warn!(origin = "mcp", error = %err.message, "mcp token marker not stored");
-            }
-        }
-    }
+    publish_renewed_token(
+        &state.mcp,
+        state.credential_store.as_ref(),
+        &SettingsCleanMarker { app: &app },
+        new_token,
+    )
+    .await;
     build_dto(&app, &state).await
 }
 

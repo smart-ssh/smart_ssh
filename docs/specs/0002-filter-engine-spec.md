@@ -417,7 +417,7 @@ Verbindungs-Tags ohne Bestätigung.
 Beim Verbinden bestimmt die App einmal, welche Shell die Kommandos der
 Sitzung ausführt: über ein festes internes Kommando, das nicht durch den
 Filter läuft, oder, beim lokalen Pseudo-Server, über dessen Transport
-(`sh -c` unter Unix, `cmd /C` unter Windows). Nur unter `sh`, `bash`, `dash`,
+(`sh -c` unter Unix, `cmd /S /C` unter Windows). Nur unter `sh`, `bash`, `dash`,
 `ksh`, `ash` (auch BusyBox), `mksh` und `posh` darf ein Kommando automatisch
 laufen. Unter jeder anderen Shell
 (zsh, fish, csh, `cmd.exe`, PowerShell, …), und wenn sich die Shell nicht

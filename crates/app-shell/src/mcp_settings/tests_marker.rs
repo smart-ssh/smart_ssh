@@ -459,6 +459,34 @@ async fn test_the_settings_dto_shows_the_marker_notice_only_while_it_applies() {
     stop(&mcp).await;
 }
 
+/// Renewing the token while the server runs stores a marker that vouches for
+/// the new token; with no server running no marker is stored for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_regenerating_the_token_while_the_server_runs_marks_the_new_token_clean() {
+    let _guard = lock_async().await;
+    let credentials = credentials_with_token();
+    let (result, mcp, addr, _file, app) =
+        enable_after_restart(Some(b"{}"), true, &credentials).await;
+    result.unwrap();
+    let marker = SettingsCleanMarker { app: app.handle() };
+    assert!(is_vouched(&credentials, &marker, OLD_TOKEN));
+
+    publish_renewed_token(&mcp, &credentials, &marker, "renewed-token".to_string()).await;
+    assert_eq!(served_token(&mcp), "renewed-token");
+    assert!(
+        is_vouched(&credentials, &marker, "renewed-token"),
+        "the stored marker vouches for the new token"
+    );
+    assert!(!is_vouched(&credentials, &marker, OLD_TOKEN));
+    assert_eq!(status_with_token(addr, OLD_TOKEN).await, 401);
+    stop(&mcp).await;
+
+    // Without a running server the new token is not marked clean.
+    publish_renewed_token(&mcp, &credentials, &marker, "later-token".to_string()).await;
+    assert_eq!(served_token(&mcp), "later-token");
+    assert!(!is_vouched(&credentials, &marker, "later-token"));
+}
+
 /// A settings sync that runs while a start renews the token waits for it and
 /// then reads the renewed token; it never puts the old one back as the live
 /// token. A sync with no start running still updates the live token.
