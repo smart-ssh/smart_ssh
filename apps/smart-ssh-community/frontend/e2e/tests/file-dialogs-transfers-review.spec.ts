@@ -214,6 +214,9 @@ test.describe("focus while the elevation check is still running", () => {
     const busy = app.page.getByRole("group", { name: "Elevated rights" }).getByRole("button").first();
     await expect(busy).toHaveAttribute("aria-disabled", "true");
     await expect(busy).toBeFocused();
+    // A second click during the check must not start a second one.
+    await busy.click({ force: true });
+    expect(await app.calls("sftp_elevation_enable")).toHaveLength(1);
     await app.release("sftp_elevation_enable", { result: failureResult });
     await expect(app.page.getByRole("dialog", { name: "Elevated rights not possible" })).toBeVisible();
     await app.page.getByRole("button", { name: "Close", exact: true }).click();
