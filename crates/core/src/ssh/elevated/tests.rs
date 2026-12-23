@@ -886,4 +886,12 @@ fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
         !in_linux_ci || exercised > 0,
         "CI is set but no shell was exercised: install zsh, ksh93 and bash on the runner"
     );
+    // The community workflow installs every listed shell and sets this, so a
+    // shell that is missing or ignores the locale fails there instead of
+    // leaving a single exercised shell.
+    assert!(
+        std::env::var_os("SMART_SSH_REQUIRE_ALL_SHELLS").is_none_or(|v| v.is_empty())
+            || exercised == 3,
+        "SMART_SSH_REQUIRE_ALL_SHELLS is set but only {exercised} of 3 shells were exercised"
+    );
 }

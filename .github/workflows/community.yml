@@ -114,7 +114,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends zsh ksh
-          command -v zsh ksh93
+          command -v zsh
+          command -v ksh93
+          command -v bash
 
       # The gate itself lives in `scripts/gate.sh` (one definition for local
       # runs and CI; every Cargo call uses `--locked`). Linux and macOS call
@@ -133,6 +135,10 @@ jobs:
       - name: Rust gate (fmt, clippy, test, build)
         if: runner.os != 'Windows'
         shell: bash
+        env:
+          # Linux has all shells of the locale test installed above; it fails
+          # there when one of them is not exercised.
+          SMART_SSH_REQUIRE_ALL_SHELLS: ${{ matrix.os == 'ubuntu-latest' && '1' || '' }}
         run: scripts/gate.sh --ci rust
 
       - name: Disk usage after Rust gate
