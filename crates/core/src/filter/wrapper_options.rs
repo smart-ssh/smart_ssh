@@ -9,8 +9,8 @@
 /// Verschleierungsversuche gegen die Hard-Blacklist ab (Spec 0002, Abschnitt
 /// 3.1: "unabhängig von Nutzerregeln" — eine fest verdrahtete Blacklist, die
 /// ein simples `env rm -rf /` nicht erkennt, hält dieses Versprechen nicht).
-/// Optionen der Wrapper:
-/// [`passthrough_option_table`].
+/// Optionen der Wrapper: [`wrapper_option_takes_value`] (kurze Tabellen) und
+/// [`passthrough_option_table`] (Wrapper mit eigener Optionstabelle).
 pub(super) const PASSTHROUGH_WRAPPERS: &[&str] = &[
     "env",
     "nice",
@@ -48,8 +48,10 @@ pub(super) const PASSTHROUGH_WRAPPERS: &[&str] = &[
 pub(super) const WRAPPERS_WITH_ONE_POSITIONAL_ARG: &[&str] =
     &["timeout", "chroot", "flock", "taskset", "chrt"];
 
-/// Whether the (exact, case-sensitive) option `flag` of `program` takes its
-/// argument as the next word. Attached forms (`-oL`, `--signal=KILL`) are
+/// Whether the option `flag` of `program` takes its
+/// argument as the next word. Matching is exact and case-sensitive, except
+/// for `env`, which goes through [`classify_env_option`] (clusters and
+/// abbreviated long options). Attached forms (`-oL`, `--signal=KILL`) are
 /// complete in themselves. Unknown options count as complete: the word after
 /// them stays a candidate for the command, which only escalates more.
 ///
@@ -292,7 +294,7 @@ pub(super) fn classify_env_option(word: &str) -> EnvOption {
     }
 }
 
-/// One step of the wrapper stripping in `parser`.
+/// One step of the wrapper stripping in `prefix_strip`.
 pub(super) enum Strip {
     /// The rewritten command text (`env`, the split value, then the rest of
     /// the command); the stripping reads it again.

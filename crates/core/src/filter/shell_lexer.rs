@@ -138,7 +138,8 @@ struct List {
     /// A new word begins here; only there does `#` start a comment.
     word_start: bool,
     /// A command begins here; only there are `case`, `esac`, `{` and `}`
-    /// reserved words.
+    /// reserved words (inside a `case`, `in` and `esac` are also recognised
+    /// in the subject and pattern positions).
     command_start: bool,
 }
 

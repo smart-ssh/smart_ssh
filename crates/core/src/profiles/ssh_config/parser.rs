@@ -2,7 +2,7 @@
 //!
 //! **Liest keine Dateien.** Er bekommt Bytes und gibt Blöcke, `Include`-
 //! Rohwerte und nicht übernommene Direktivennamen zurück; wer die Bytes
-//! beschafft und `Include` auflöst, ist `app-shell` (§4.1). Damit bleibt
+//! beschafft und `Include` auflöst, ist `app-logic` (§4.1). Damit bleibt
 //! die Auflösung dort, wo Tiefe, Schleifenerkennung und Gesamtgrenzen
 //! durchgesetzt werden, und dieses Modul ist ohne Dateisystem prüfbar.
 //!
@@ -144,7 +144,7 @@ pub struct Value {
 }
 
 /// Eine `Include`-Direktive — als **Rohwert**. Auflösen ist Sache von
-/// `app-shell` (§4.1).
+/// `app-logic` (§4.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IncludeDirective {
     pub raw: String,
@@ -186,7 +186,7 @@ pub struct ParsedFile {
     pub blocks: Vec<HostBlock>,
     pub includes: Vec<IncludeDirective>,
     pub skipped: Vec<SkippedDirective>,
-    /// Für die Gesamtgrenze aus §3.3, die `app-shell` über alle Dateien
+    /// Für die Gesamtgrenze aus §3.3, die `app-logic` über alle Dateien
     /// zieht.
     pub line_count: u32,
 }
@@ -413,7 +413,7 @@ pub fn parse_source(bytes: &[u8]) -> Result<FileParse, ValueTooLong> {
                 });
             }
             Known::Include => {
-                // Rohwert; auflösen ist Sache von `app-shell` (§4.1).
+                // Rohwert; auflösen ist Sache von `app-logic` (§4.1).
                 // Mehrere Pfade in einer Zeile sind erlaubt.
                 for w in &words {
                     file.includes.push(IncludeDirective {

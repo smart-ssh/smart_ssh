@@ -7,12 +7,12 @@
 //! Direktiven. Es legt nichts an.
 //!
 //! Der Plan ist zugleich die Vorschau (§3.1.7) und das, was bestätigt
-//! ausgeführt wird. Genau deshalb liegt er hier und nicht in `app-shell`:
+//! ausgeführt wird. Genau deshalb liegt er hier und nicht in `app-logic`:
 //! Wären es zwei Objekte, liefen Vorschau und Ergebnis früher oder später
 //! auseinander.
 //!
 //! Wer die Dateien beschafft und `Include` auflöst — mit Tiefe,
-//! Schleifenerkennung und den Gesamtgrenzen aus §3.3 — ist `app-shell`
+//! Schleifenerkennung und den Gesamtgrenzen aus §3.3 — ist `app-logic`
 //! (§4.1). Diese Trennung ist der Grund, warum die Rekursion überhaupt
 //! begrenzbar ist (§4.1).
 //!

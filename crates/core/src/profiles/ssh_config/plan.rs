@@ -226,7 +226,7 @@ pub struct ImportPlan {
     pub skipped: Vec<SkippedReport>,
 }
 
-/// Eine gelesene Datei, wie `app-shell` sie übergibt (§4.1).
+/// Eine gelesene Datei, wie `app-logic` sie übergibt (§4.1).
 #[derive(Debug, Clone)]
 pub struct ImportSource {
     /// Voller Pfad — die Vorschau nennt ihn (§3.1.4).
@@ -249,7 +249,7 @@ pub struct Inventory<'a> {
     pub groups: &'a [Group],
     pub rules: &'a [Rule],
     /// `ServerId(Uuid::nil())` — hereingegeben statt hier bestimmt, damit
-    /// `core` nicht von `app-shell` abhängt (§5.7: Sonderbehandlung nur an
+    /// `core` nicht von `app-logic` abhängt (§5.7: Sonderbehandlung nur an
     /// der Grenze, nie in der Sicherheitslogik).
     pub local_server_id: ServerId,
 }
@@ -326,7 +326,7 @@ pub fn build_plan(sources: &[ImportSource], inv: Inventory<'_>) -> ImportPlan {
     let mut plan = ImportPlan::default();
 
     // ---- §4.5: eine Gruppe je Datei, Eltern vor Kindern -------------
-    // `app-shell` liefert die Dateien in Lesereihenfolge, eine eingebundene
+    // `app-logic` liefert die Dateien in Lesereihenfolge, eine eingebundene
     // Datei also immer nach ihrer einbindenden — damit stimmt die
     // Anlegereihenfolge für den Fremdschlüssel `groups.parent_id` ohne
     // weitere Sortierung (§3.1.11).
