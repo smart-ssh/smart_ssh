@@ -312,6 +312,8 @@ impl Session {
                 sha256_before,
                 sha256_after,
                 sudo,
+                // Ledger only: `ActivityEventKind` is a public event type.
+                base_verified: _,
             } => {
                 let Some(action_id) = action else {
                     return missing_action_id();

@@ -39,6 +39,9 @@ use super::chat_turn::{
     wait_for_rate_limit_budget, PENDING_ACTION_CONFIRM_TIMEOUT, SIDE_CALL_MAX_TOKENS,
 };
 use super::pending_confirmation::RegisteredConfirmation;
+use super::proposal_base::{
+    BaseCheck, ProposalBase, ACTION_BASE_CHANGED, BASE_CHANGED_NOTE_MESSAGE,
+};
 use crate::pending_request_notifier::{
     begin_request, PendingRequestKind, PendingRequestNotifier, RequestSource,
 };
@@ -142,6 +145,60 @@ pub(crate) async fn note_target_preview_for_action(
     }
 }
 
+/// The stored text of a resolved note target; `None` when it cannot be read.
+async fn stored_note_content(
+    target: NoteTarget,
+    profile_store: &dyn ProfileStore,
+) -> Option<String> {
+    match target {
+        NoteTarget::Server(id) => profile_store.get_server(&id).await.ok().map(|s| s.notes),
+        NoteTarget::Group(id) => profile_store.get_group(&id).await.ok().map(|g| g.notes),
+    }
+}
+
+/// Issue #2110: identity of the note a `ProposeNoteUpdate` for `selector` is
+/// proposed against; [`ProposalBase::Unknown`] when the target cannot be
+/// resolved or read (the update is then not checked, as before).
+pub(crate) async fn read_note_base(
+    selector: NoteTargetSelector,
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+) -> ProposalBase {
+    let Ok(target) = resolve_note_target(selector, session.server_id, profile_store).await else {
+        return ProposalBase::Unknown;
+    };
+    match stored_note_content(target, profile_store).await {
+        Some(content) => note_base(target, &content),
+        None => ProposalBase::Unknown,
+    }
+}
+
+/// The base of a note with `content` stored at `target`.
+fn note_base(target: NoteTarget, content: &str) -> ProposalBase {
+    ProposalBase::Note {
+        target,
+        sha256: super::remote_files::sha256_hex(content.as_bytes()),
+    }
+}
+
+/// Issue #2110: the check before an approved note update is applied. Only
+/// stops the update: a note that cannot be read or a proposal without a base
+/// goes on as before.
+async fn check_note_base(
+    reviewed: &ProposalBase,
+    target: NoteTarget,
+    profile_store: &dyn ProfileStore,
+) -> BaseCheck {
+    let ProposalBase::Note { .. } = reviewed else {
+        return BaseCheck::NotVerifiable;
+    };
+    match stored_note_content(target, profile_store).await {
+        Some(content) if note_base(target, &content) == *reviewed => BaseCheck::Unchanged,
+        Some(_) => BaseCheck::Changed,
+        None => BaseCheck::NotVerifiable,
+    }
+}
+
 /// Meldung an den Nutzer, wenn ein Notizvorschlag der KI nach dem Schwärzen
 /// nichts als Platzhalter übrig lässt (Spec 0096, A2, letzter Satz: „Ist sie
 /// leer, entsteht kein Vorschlag"). Bewusst **nicht** still verworfen: die
@@ -207,6 +264,8 @@ pub(crate) async fn execute_note_update(
     emitter: &dyn EventEmitter,
     profile_store: &dyn ProfileStore,
     persist: bool,
+    // Issue #2110: the note the user reviewed the proposal against.
+    reviewed: &ProposalBase,
 ) -> bool {
     let target = match resolve_note_target(target_selector, session.server_id, profile_store).await
     {
@@ -224,6 +283,18 @@ pub(crate) async fn execute_note_update(
             .await;
         }
     };
+
+    if check_note_base(reviewed, target, profile_store).await == BaseCheck::Changed {
+        return emit_action_error(
+            session,
+            emitter,
+            session_id,
+            BASE_CHANGED_NOTE_MESSAGE.to_string(),
+            Some(ACTION_BASE_CHANGED),
+            persist,
+        )
+        .await;
+    }
 
     match persist_note_revision(
         profile_store,
@@ -979,6 +1050,8 @@ pub async fn suggest_note_update_on_disconnect(
         );
         return false;
     }
+    // Issue #2110: the stored note the suggestion is shown against.
+    let reviewed = read_note_base(target, session, profile_store).await;
     emit_note_update_suggested(
         emitter,
         session_id,
@@ -1041,6 +1114,7 @@ pub async fn suggest_note_update_on_disconnect(
                 emitter,
                 profile_store,
                 true,
+                &reviewed,
             )
             .await;
         }

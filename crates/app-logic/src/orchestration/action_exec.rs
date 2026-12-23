@@ -129,6 +129,8 @@ mod tests_chat_file_backups;
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_files_and_ledger;
 #[cfg(test)]
+mod tests_proposal_base;
+#[cfg(test)]
 mod tests_sudo_backup;
 #[cfg(test)]
 mod tests_sudo_backup_leftover;

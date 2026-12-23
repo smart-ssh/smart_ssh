@@ -622,6 +622,7 @@
     "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP tidak tersedia di server ini, yang diatur ke “Hanya transfer file”. Matikan pengaturan itu di pengaturan server untuk memakai terminal.",
     "ACTION_EXEC_MISSING": "Server ini tidak mengizinkan menjalankan perintah. Perintah dari AI tidak dijalankan.",
     "ACTION_SFTP_MISSING": "Server ini tidak menyediakan akses file (SFTP). Tindakan file dari AI tidak dijalankan.",
+    "ACTION_BASE_CHANGED": "Berkas atau catatan berubah sejak Anda meninjaunya, jadi tidak ada yang diubah. Tinjau lagi dan minta usulan baru.",
     "SSH_TIMEOUT": "Server tidak merespons. Periksa alamat, port, dan firewall, lalu hubungkan lagi.",
     "SSH_JUMP_HOST_CYCLE": "Rantai jump host siklik terdeteksi",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Gagal menyelesaikan kredensial",

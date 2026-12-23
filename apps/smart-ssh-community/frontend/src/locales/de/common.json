@@ -624,6 +624,7 @@
     "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP ist auf diesem Server nicht verfügbar, der auf „Nur Dateiübertragung“ steht. Schalte die Einstellung in den Servereinstellungen aus, um das Terminal zu nutzen.",
     "ACTION_EXEC_MISSING": "Dieser Server erlaubt keine Befehlsausführung. Der Befehl der KI wurde nicht ausgeführt.",
     "ACTION_SFTP_MISSING": "Dieser Server bietet keinen Dateizugriff (SFTP). Die Dateiaktion der KI wurde nicht ausgeführt.",
+    "ACTION_BASE_CHANGED": "Die Datei oder Notiz hat sich seit deiner Prüfung geändert, daher wurde nichts verändert. Bitte prüfe sie erneut und fordere einen neuen Vorschlag an.",
     "SSH_TIMEOUT": "Der Server antwortet nicht. Adresse, Port und Firewall prüfen und erneut verbinden.",
     "SSH_JUMP_HOST_CYCLE": "Zyklische Jump-Host-Kette erkannt",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Zugangsdaten konnten nicht aufgelöst werden",

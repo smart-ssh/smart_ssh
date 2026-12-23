@@ -98,6 +98,7 @@ async fn test_approved_note_update_pushes_tagged_result_and_refreshes_system_pro
         &emitter,
         &profile_store,
         false,
+        &crate::orchestration::proposal_base::ProposalBase::Unknown,
     )
     .await;
     assert!(ok);

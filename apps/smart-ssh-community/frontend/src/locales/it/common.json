@@ -626,6 +626,7 @@
     "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP non è disponibile su questo server, impostato su «Solo trasferimento file». Disattiva l’opzione nelle impostazioni del server per usare il terminale.",
     "ACTION_EXEC_MISSING": "Questo server non consente di eseguire comandi. Il comando dell'IA non è stato eseguito.",
     "ACTION_SFTP_MISSING": "Questo server non offre accesso ai file (SFTP). L'azione sui file dell'IA non è stata eseguita.",
+    "ACTION_BASE_CHANGED": "Il file o la nota è cambiato dopo la tua revisione, quindi non è stato modificato nulla. Rivedilo e chiedi una nuova proposta.",
     "SSH_TIMEOUT": "Il server non risponde. Verifichi indirizzo, porta e firewall, poi si connetta di nuovo.",
     "SSH_JUMP_HOST_CYCLE": "Rilevata catena ciclica di jump host",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Risoluzione delle credenziali non riuscita",

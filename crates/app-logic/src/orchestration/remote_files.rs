@@ -6,6 +6,7 @@
 use uuid::Uuid;
 
 use super::approval::ApprovedFileWrite;
+use super::proposal_base::{BaseCheck, ACTION_BASE_CHANGED, BASE_CHANGED_FILE_MESSAGE};
 
 use ssh_manager_core::ai::{fence_untrusted, ChatMessage, MessageContent, Role, UntrustedKind};
 use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
@@ -38,7 +39,7 @@ pub(crate) const MAX_PREVIEW_FILE_BYTES: u64 = 1024 * 1024;
 
 /// Lowercase hex SHA-256 of `bytes` — the content fingerprint the activity
 /// record keeps instead of the content itself (Spec 0057).
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(super) fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     hex_of_digest(Sha256::digest(bytes).as_slice())
 }
@@ -398,6 +399,7 @@ pub(crate) async fn execute_read_remote_file(
 }
 
 mod backup_copy;
+pub(crate) mod base_check;
 use backup_copy::copy_to_backup;
 
 fn backup_path_for(path: &str) -> String {
@@ -717,6 +719,24 @@ pub(crate) async fn execute_write_remote_file(
         .await;
     }
 
+    // Issue #2110: the file must still be what the user reviewed. This only
+    // stops the write; a base that cannot be compared leaves it as it was.
+    let base_check = base_check::check_file_base(session, &path, &approved.evaluated().base).await;
+    if base_check == BaseCheck::Changed {
+        session
+            .emit_file_write_failed(ledger_source, action_id, &path, ACTION_BASE_CHANGED)
+            .await;
+        return emit_action_error(
+            session,
+            emitter,
+            session_id,
+            BASE_CHANGED_FILE_MESSAGE.to_string(),
+            Some(ACTION_BASE_CHANGED),
+            persist,
+        )
+        .await;
+    }
+
     let stat_result = {
         let mut guard = session.lock_sftp().await;
         match guard.sftp_or_err() {
@@ -891,6 +911,7 @@ pub(crate) async fn execute_write_remote_file(
             sha256_before,
             sha256_after: Some(sha256_hex(wire_content.as_bytes())),
             sudo: used_sudo_password,
+            base_verified: base_check.verified(),
         },
         Some(action_id),
     )

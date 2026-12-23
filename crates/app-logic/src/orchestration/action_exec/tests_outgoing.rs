@@ -1407,6 +1407,7 @@ async fn test_command_bound_to_no_preview_is_refused_once_a_preview_appears() {
             preview: preview.map(str::to_string),
             confirm_asked: false,
             shell: None,
+            base: Default::default(),
         };
         let (session, store) = (&session, &store);
         async move {

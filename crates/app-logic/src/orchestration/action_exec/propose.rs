@@ -30,6 +30,7 @@ use super::super::notes::note_target_preview_for_action;
 use super::super::pending_confirmation::{
     PendingConfirmation, ANOTHER_CONFIRMATION_PENDING_MESSAGE,
 };
+use super::super::proposal_base::ProposalBase;
 use super::super::remote_files::previous_file_for_action;
 use crate::system_prompt::RequiredCapability;
 
@@ -138,11 +139,12 @@ pub(crate) async fn handle_action_proposed(
     let uses_password = escalated.uses_password;
     let preview = escalated.preview;
     // Issue #1855: what the send step is bound to; the UI gets the redacted text.
-    let evaluated = EvaluatedOutgoing {
+    let mut evaluated = EvaluatedOutgoing {
         scope: escalated.transform_scope.clone(),
         preview: preview.as_ref().map(|p| p.text.clone()),
         confirm_asked: escalated.transform_marks_text,
         shell: Some(escalated.shell),
+        base: ProposalBase::Unknown,
     };
 
     // Spec 0088, A1.2/A1.4: registration stays BEFORE the awaits for preview
@@ -150,6 +152,12 @@ pub(crate) async fn handle_action_proposed(
     let Some(mut prepared) = prepare_decision(&ctx, escalated.decision.clone()) else {
         return report_confirmation_conflict(&ctx).await;
     };
+
+    // Issue #2110: read the target's identity BEFORE the preview is read, so a
+    // change in between can only refuse the write, never slip through.
+    if !matches!(escalated.decision, Decision::Deny { .. }) {
+        evaluated.base = proposal_base_for_action(&ctx, &action).await;
+    }
 
     let proposed_payload = announce_proposal(
         &ctx,
@@ -492,6 +500,20 @@ async fn report_confirmation_conflict(ctx: &ProposeCtx<'_>) -> bool {
         ctx.persist,
     )
     .await
+}
+
+/// The file or note an approved write would replace, as the user is about to
+/// see it (issue #2110); [`ProposalBase::Unknown`] for any other action.
+async fn proposal_base_for_action(ctx: &ProposeCtx<'_>, action: &AiAction) -> ProposalBase {
+    match action {
+        AiAction::WriteRemoteFile { path, .. } => {
+            super::super::remote_files::base_check::read_file_base(ctx.session, path).await
+        }
+        AiAction::ProposeNoteUpdate { target, .. } => {
+            super::super::notes::read_note_base(*target, ctx.session, ctx.profile_store).await
+        }
+        _ => ProposalBase::Unknown,
+    }
 }
 
 /// Step 4 — announce. Input: the final decision. Output: the

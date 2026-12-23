@@ -624,6 +624,7 @@
     "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP ei ole käytettävissä tällä palvelimella, jonka asetuksena on ”Vain tiedostonsiirto”. Poista asetus käytöstä palvelimen asetuksista käyttääksesi päätettä.",
     "ACTION_EXEC_MISSING": "Tämä palvelin ei salli komentojen suorittamista. Tekoälyn komentoa ei suoritettu.",
     "ACTION_SFTP_MISSING": "Tämä palvelin ei tarjoa tiedostoihin pääsyä (SFTP). Tekoälyn tiedostotoimintoa ei suoritettu.",
+    "ACTION_BASE_CHANGED": "Tiedosto tai muistiinpano on muuttunut tarkistuksesi jälkeen, joten mitään ei muutettu. Tarkista se uudelleen ja pyydä uusi ehdotus.",
     "SSH_TIMEOUT": "Palvelin ei vastaa. Tarkista osoite, portti ja palomuuri ja yhdistä uudelleen.",
     "SSH_JUMP_HOST_CYCLE": "Hyppypalvelinketjussa havaittiin silmukka",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Tunnistetietojen selvitys epäonnistui",

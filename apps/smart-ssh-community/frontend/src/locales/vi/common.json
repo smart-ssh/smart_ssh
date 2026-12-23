@@ -622,6 +622,7 @@
     "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP không khả dụng trên máy chủ này, vốn được đặt là “Chỉ truyền tệp”. Hãy tắt tùy chọn đó trong cài đặt máy chủ để dùng terminal.",
     "ACTION_EXEC_MISSING": "Máy chủ này không cho phép chạy lệnh. Lệnh của AI đã không được chạy.",
     "ACTION_SFTP_MISSING": "Máy chủ này không cung cấp quyền truy cập tệp (SFTP). Thao tác tệp của AI đã không được thực hiện.",
+    "ACTION_BASE_CHANGED": "Tệp hoặc ghi chú đã thay đổi kể từ khi bạn xem xét, nên không có gì bị thay đổi. Hãy xem lại và yêu cầu một đề xuất mới.",
     "SSH_TIMEOUT": "Máy chủ không phản hồi. Kiểm tra địa chỉ, cổng và tường lửa, rồi kết nối lại.",
     "SSH_JUMP_HOST_CYCLE": "Phát hiện chuỗi máy chủ trung chuyển lặp vòng",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Không thể xác định thông tin xác thực",

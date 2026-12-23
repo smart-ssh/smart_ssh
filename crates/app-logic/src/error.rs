@@ -168,6 +168,9 @@ pub const FILE_TRANSFER_ONLY_SFTP_FAILED: &str = "FILE_TRANSFER_ONLY_SFTP_FAILED
 pub const ACTION_EXEC_MISSING: &str = "ACTION_EXEC_MISSING";
 /// Issue #1667: an AI or MCP file action on a server without SFTP.
 pub const ACTION_SFTP_MISSING: &str = "ACTION_SFTP_MISSING";
+/// Issue #2110: an approved file write or note update was refused because the
+/// target changed after the proposal the user reviewed.
+pub const ACTION_BASE_CHANGED: &str = "ACTION_BASE_CHANGED";
 
 /// Spec 0077, 3.1.3: Wandelt einen `RuleWriteError` in einen
 /// `CommandError` und hängt für ein ungültiges Muster den Code

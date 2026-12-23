@@ -622,6 +622,7 @@
     "FILE_TRANSFER_ONLY_SFTP_FAILED": "此服务器设置为“仅文件传输”,但 SFTP 不可用。要使用终端,请在服务器设置中关闭该选项。",
     "ACTION_EXEC_MISSING": "此服务器不允许执行命令。AI 的命令未被执行。",
     "ACTION_SFTP_MISSING": "此服务器不提供文件访问 (SFTP)。AI 的文件操作未被执行。",
+    "ACTION_BASE_CHANGED": "自你审阅以来，文件或备注已发生变化，因此未做任何更改。请重新审阅并请求新的建议。",
     "SSH_TIMEOUT": "服务器没有响应。请检查地址、端口和防火墙，然后重新连接。",
     "SSH_JUMP_HOST_CYCLE": "检测到跳板机链存在循环",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "无法解析凭据",

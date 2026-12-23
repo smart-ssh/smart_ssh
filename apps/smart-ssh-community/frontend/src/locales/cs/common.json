@@ -628,6 +628,7 @@
     "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP na tomto serveru není dostupné a server je nastaven na „Pouze přenos souborů“. Chcete-li používat terminál, vypněte toto nastavení v nastavení serveru.",
     "ACTION_EXEC_MISSING": "Tento server nepovoluje spouštění příkazů. Příkaz od AI nebyl spuštěn.",
     "ACTION_SFTP_MISSING": "Tento server nenabízí přístup k souborům (SFTP). Akce AI se souborem nebyla provedena.",
+    "ACTION_BASE_CHANGED": "Soubor nebo poznámka se od vaší kontroly změnil(a), proto nebylo nic změněno. Zkontrolujte ji znovu a požádejte o nový návrh.",
     "SSH_TIMEOUT": "Server neodpovídá. Zkontrolujte adresu, port a firewall a připojte se znovu.",
     "SSH_JUMP_HOST_CYCLE": "Zjištěn cyklický řetězec jump hostů",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Přihlašovací údaje se nepodařilo zjistit",

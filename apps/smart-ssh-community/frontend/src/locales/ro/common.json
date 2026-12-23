@@ -626,6 +626,7 @@
     "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP nu este disponibil pe acest server, setat pe „Doar transfer de fișiere”. Dezactivează această setare în setările serverului pentru a folosi terminalul.",
     "ACTION_EXEC_MISSING": "Acest server nu permite executarea de comenzi. Comanda AI-ului nu a fost executată.",
     "ACTION_SFTP_MISSING": "Acest server nu oferă acces la fișiere (SFTP). Acțiunea AI-ului asupra fișierului nu a fost executată.",
+    "ACTION_BASE_CHANGED": "Fișierul sau nota s-a schimbat de la verificarea ta, așa că nu s-a modificat nimic. Verifică din nou și cere o propunere nouă.",
     "SSH_TIMEOUT": "Serverul nu răspunde. Verificați adresa, portul și firewall-ul, apoi conectați-vă din nou.",
     "SSH_JUMP_HOST_CYCLE": "Lanț ciclic de jump host detectat",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Datele de autentificare nu au putut fi rezolvate",

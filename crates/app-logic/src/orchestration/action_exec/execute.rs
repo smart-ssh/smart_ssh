@@ -41,7 +41,7 @@ pub(super) async fn execute_action(
     // `ledger_source`: a confirmed/edited MCP command runs as `User`.
     from_mcp: bool,
 ) -> bool {
-    let action = match action {
+    let (action, base) = match action {
         ApprovedAction::Command(command) => {
             return execute_suggested_command(
                 session,
@@ -70,7 +70,7 @@ pub(super) async fn execute_action(
             )
             .await;
         }
-        ApprovedAction::Other(action) => action,
+        ApprovedAction::Other(action, base) => (action, base),
     };
     match action {
         AiAction::ProposeNoteUpdate {
@@ -86,6 +86,7 @@ pub(super) async fn execute_action(
                 emitter,
                 profile_store,
                 persist,
+                &base,
             )
             .await
         }
