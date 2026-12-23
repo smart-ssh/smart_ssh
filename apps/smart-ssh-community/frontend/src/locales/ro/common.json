@@ -1679,6 +1679,7 @@
         "on": "activat",
         "off": "dezactivat",
         "unset": "implicit",
+        "never": "niciodată",
         "entries": "{{count}} intrări",
         "keys": {
           "redRiskAlwaysConfirm": "Confirmă întotdeauna la risc roșu",

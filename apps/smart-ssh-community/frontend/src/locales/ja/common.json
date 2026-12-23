@@ -1653,6 +1653,7 @@
         "on": "オン",
         "off": "オフ",
         "unset": "既定",
+        "never": "なし",
         "entries": "{{count}} 件",
         "keys": {
           "redRiskAlwaysConfirm": "赤リスクでは常に確認する",

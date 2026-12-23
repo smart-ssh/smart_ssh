@@ -256,7 +256,8 @@ describe("BackupSettings", () => {
           securityChanges: [
             { key: "redRiskAlwaysConfirm", relaxing: true, valueKind: "bool", value: "false" },
             { key: "mcpServerAllowedServerIds", relaxing: true, valueKind: "count", value: "3" },
-            { key: "elevatedIdleTimeoutMinutes", relaxing: false, valueKind: "none", value: null },
+            { key: "elevatedIdleTimeoutMinutes", relaxing: true, valueKind: "number", value: "0" },
+            { key: "mcpServerConfirmTimeoutSecs", relaxing: false, valueKind: "none", value: null },
           ],
         },
       });
@@ -273,7 +274,8 @@ describe("BackupSettings", () => {
       expect(items).toEqual([
         "Always confirm on red risk: off (weaker)",
         "MCP server allow list: 3 entries (weaker)",
-        "Elevated mode idle timeout (minutes): default",
+        "Elevated mode idle timeout (minutes): never (weaker)",
+        "MCP confirmation timeout (seconds): default",
       ]);
       expect(screen.queryByText(/Your current data is saved first to/)).toBeNull();
       expect(screen.queryByRole("button", { name: "Change…" })).toBeNull();

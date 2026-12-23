@@ -1692,6 +1692,7 @@
         "on": "włączone",
         "off": "wyłączone",
         "unset": "domyślne",
+        "never": "nigdy",
         "entries": "Wpisów: {{count}}",
         "keys": {
           "redRiskAlwaysConfirm": "Zawsze potwierdzaj przy czerwonym ryzyku",

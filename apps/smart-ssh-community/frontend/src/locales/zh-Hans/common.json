@@ -1653,6 +1653,7 @@
         "on": "开",
         "off": "关",
         "unset": "默认",
+        "never": "从不",
         "entries": "{{count}} 项",
         "keys": {
           "redRiskAlwaysConfirm": "红色风险时始终确认",

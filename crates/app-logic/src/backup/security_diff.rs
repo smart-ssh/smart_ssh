@@ -178,6 +178,28 @@ mod tests {
     }
 
     #[test]
+    fn provider_and_confirm_timeout_changes_are_listed_but_not_marked() {
+        for (key, old, new) in [
+            ("riskClassifierProviderId", json!("a"), json!("b")),
+            ("riskClassifierProviderId", json!("a"), Value::Null),
+            ("mcpServerConfirmTimeoutSecs", json!(30), json!(5)),
+        ] {
+            let c = one(Some(old), Some(new), key);
+            assert_eq!(c.len(), 1, "{key}");
+            assert!(!c[0].relaxing, "{key}");
+        }
+    }
+
+    #[test]
+    fn a_reordered_list_is_a_change_that_does_not_relax() {
+        for key in ["localServerTags", "mcpServerAllowedServerIds"] {
+            let c = one(Some(json!(["a", "b"])), Some(json!(["b", "a"])), key);
+            assert_eq!(c.len(), 1, "{key}");
+            assert!(!c[0].relaxing, "{key}");
+        }
+    }
+
+    #[test]
     fn changes_come_in_key_order() {
         let l = vec![e("mcpServerEnabled", json!(false))];
         let f = vec![

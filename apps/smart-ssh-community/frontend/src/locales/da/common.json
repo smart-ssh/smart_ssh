@@ -1666,6 +1666,7 @@
         "on": "til",
         "off": "fra",
         "unset": "standard",
+        "never": "aldrig",
         "entries": "{{count}} poster",
         "keys": {
           "redRiskAlwaysConfirm": "Bekræft altid ved rød risiko",

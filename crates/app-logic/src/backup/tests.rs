@@ -1723,7 +1723,8 @@ async fn snapshot_entry_rejects_invalid_content_and_changes_nothing() {
     assert!(!safety.exists());
 }
 
-/// `start_import_snapshot`: empty local data imports at once.
+/// `start_import_snapshot`: empty local data without a changed security setting
+/// imports at once.
 #[tokio::test(flavor = "multi_thread")]
 async fn snapshot_entry_imports_directly_into_empty_data() {
     let snap = build("F", 3, 4, 5);

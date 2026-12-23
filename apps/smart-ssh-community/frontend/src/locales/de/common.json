@@ -1666,6 +1666,7 @@
         "on": "an",
         "off": "aus",
         "unset": "Standard",
+        "never": "nie",
         "entries": "{{count}} Einträge",
         "keys": {
           "redRiskAlwaysConfirm": "Bei rotem Risiko immer bestätigen",

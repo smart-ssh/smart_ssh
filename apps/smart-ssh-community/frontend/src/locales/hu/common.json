@@ -1666,6 +1666,7 @@
         "on": "be",
         "off": "ki",
         "unset": "alapértelmezett",
+        "never": "soha",
         "entries": "{{count}} elem",
         "keys": {
           "redRiskAlwaysConfirm": "Piros kockázatnál mindig kérjen megerősítést",

@@ -1666,6 +1666,7 @@
         "on": "på",
         "off": "av",
         "unset": "standard",
+        "never": "aldri",
         "entries": "{{count}} oppføringer",
         "keys": {
           "redRiskAlwaysConfirm": "Bekreft alltid ved rød risiko",

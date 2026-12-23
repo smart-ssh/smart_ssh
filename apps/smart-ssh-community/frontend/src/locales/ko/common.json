@@ -1653,6 +1653,7 @@
         "on": "켜짐",
         "off": "꺼짐",
         "unset": "기본값",
+        "never": "안 함",
         "entries": "{{count}}개 항목",
         "keys": {
           "redRiskAlwaysConfirm": "빨간 위험은 항상 확인",

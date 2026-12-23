@@ -106,6 +106,8 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
       case "none":
         return t("backup.confirm.security.unset");
       default:
+        // 0 minutes is the stored value for "never".
+        if (c.key === "elevatedIdleTimeoutMinutes" && c.value === "0") return t("backup.confirm.security.never");
         return c.value ?? "";
     }
   };

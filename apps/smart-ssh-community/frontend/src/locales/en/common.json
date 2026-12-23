@@ -1666,6 +1666,7 @@
         "on": "on",
         "off": "off",
         "unset": "default",
+        "never": "never",
         "entries": "{{count}} entries",
         "keys": {
           "redRiskAlwaysConfirm": "Always confirm on red risk",

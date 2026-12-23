@@ -1679,6 +1679,7 @@
         "on": "attivo",
         "off": "disattivo",
         "unset": "predefinito",
+        "never": "mai",
         "entries": "{{count}} voci",
         "keys": {
           "redRiskAlwaysConfirm": "Conferma sempre in caso di rischio rosso",

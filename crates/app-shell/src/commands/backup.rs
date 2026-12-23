@@ -268,6 +268,12 @@ pub struct BackupSecurityChangeDto {
     pub value: Option<String>,
 }
 
+/// I4.1: the confirmed import needs the device's backup key exactly when it
+/// writes a safety backup (not into empty local data, #2033).
+fn backup_key_missing(needs_safety_backup: bool, key_exists: bool) -> bool {
+    needs_safety_backup && !key_exists
+}
+
 fn security_change_dto(c: &SecurityChange) -> BackupSecurityChangeDto {
     use serde_json::Value;
     let (value_kind, value) = match &c.new_value {
@@ -458,7 +464,7 @@ async fn apply_restored_security_settings(app: &AppHandle, state: &AppState) {
 }
 
 /// I1–I3: opens the chosen file with a recovery code (`kind` = `code`) or a
-/// passphrase (`passphrase`). Changes nothing unless local data is empty.
+/// passphrase (`passphrase`). Changes nothing unless local data is empty and no security setting changes.
 #[tauri::command]
 pub async fn start_backup_import(
     app: AppHandle,
@@ -529,12 +535,11 @@ pub async fn confirm_backup_import(
         .await
         .as_ref()
         .is_none_or(|p| p.preview().needs_safety_backup);
-    if needs_safety_backup
-        && !BackupKey::status(&state.backup_store)
-            .await
-            .map_err(command_error)?
-            .exists
-    {
+    let key_exists = BackupKey::status(&state.backup_store)
+        .await
+        .map_err(command_error)?
+        .exists;
+    if backup_key_missing(needs_safety_backup, key_exists) {
         return Err(command_error(BackupOpError::KeyRequired));
     }
     let Some(pending) = slot.pending.lock().await.take() else {
@@ -567,6 +572,51 @@ pub async fn cancel_backup_import(slot: State<'_, BackupImportSlot>) -> CommandR
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2033: an import into empty data needs no backup key; one that saves
+    /// the previous data does.
+    #[test]
+    fn test_backup_key_is_needed_only_for_a_safety_backup() {
+        assert!(!backup_key_missing(false, false));
+        assert!(backup_key_missing(true, false));
+        assert!(!backup_key_missing(true, true));
+        assert!(!backup_key_missing(false, true));
+    }
+
+    /// #2033: the value kinds the import dialog renders; a list reaches the
+    /// frontend only as its length.
+    #[test]
+    fn test_security_change_dto_maps_value_kinds() {
+        let dto = |value: Option<serde_json::Value>| {
+            security_change_dto(&SecurityChange {
+                key: "k".into(),
+                relaxing: true,
+                new_value: value,
+            })
+        };
+        let kinds = |v| {
+            let d = dto(v);
+            (d.value_kind, d.value, d.relaxing)
+        };
+        assert_eq!(
+            kinds(Some(serde_json::json!(false))),
+            ("bool", Some("false".into()), true)
+        );
+        assert_eq!(
+            kinds(Some(serde_json::json!(15))),
+            ("number", Some("15".into()), true)
+        );
+        assert_eq!(
+            kinds(Some(serde_json::json!(["a-secret-looking-id", "b"]))),
+            ("count", Some("2".into()), true)
+        );
+        assert_eq!(
+            kinds(Some(serde_json::json!("provider-1"))),
+            ("text", Some("provider-1".into()), true)
+        );
+        assert_eq!(kinds(Some(serde_json::Value::Null)), ("none", None, true));
+        assert_eq!(kinds(None), ("none", None, true));
+    }
 
     /// Issue #887: every backup failure reaches the frontend with a code.
     #[test]

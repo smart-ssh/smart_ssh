@@ -1653,6 +1653,7 @@
         "on": "bật",
         "off": "tắt",
         "unset": "mặc định",
+        "never": "không bao giờ",
         "entries": "{{count}} mục",
         "keys": {
           "redRiskAlwaysConfirm": "Luôn xác nhận khi rủi ro đỏ",

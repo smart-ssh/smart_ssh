@@ -1653,6 +1653,7 @@
         "on": "aktif",
         "off": "nonaktif",
         "unset": "bawaan",
+        "never": "tidak pernah",
         "entries": "{{count}} entri",
         "keys": {
           "redRiskAlwaysConfirm": "Selalu konfirmasi pada risiko merah",

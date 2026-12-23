@@ -1666,6 +1666,7 @@
         "on": "på",
         "off": "av",
         "unset": "standard",
+        "never": "aldrig",
         "entries": "{{count}} poster",
         "keys": {
           "redRiskAlwaysConfirm": "Bekräfta alltid vid röd risk",

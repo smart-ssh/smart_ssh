@@ -1666,6 +1666,7 @@
         "on": "aan",
         "off": "uit",
         "unset": "standaard",
+        "never": "nooit",
         "entries": "{{count}} items",
         "keys": {
           "redRiskAlwaysConfirm": "Altijd bevestigen bij rood risico",

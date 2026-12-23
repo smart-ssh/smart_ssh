@@ -2,8 +2,9 @@
 //! I1–I9, U1–U7).
 //!
 //! Flow: [`start_import`] opens and validates the whole file in memory without
-//! touching local data (I1). With empty local data it imports at once (I2);
-//! otherwise it returns a [`PendingImport`] with both sets of counts (I3), and
+//! touching local data (I1). With empty local data and no changed security
+//! setting it imports at once (I2); otherwise it returns a [`PendingImport`]
+//! with both sets of counts and the security changes (I3, I3a), and
 //! only [`PendingImport::confirm`] changes anything (I4, I5).
 
 use std::path::{Path, PathBuf};
@@ -161,7 +162,8 @@ fn is_empty(c: &SnapshotCounts) -> bool {
     c.servers == 0 && c.groups == 0 && c.rules == 0 && c.notes == 0 && c.ai_providers == 0
 }
 
-/// Opens the file; imports directly into empty local data, otherwise asks.
+/// Opens the file; imports directly into empty local data when no security
+/// setting changes, otherwise asks.
 pub async fn start_import(
     ctx: &ImportContext<'_>,
     file: &Path,
@@ -175,8 +177,8 @@ pub async fn start_import(
 }
 
 /// Like [`start_import`] for a [`Snapshot`] the caller already holds in
-/// memory: validates it, then imports directly into empty local data or
-/// returns [`ImportStart::NeedsConfirmation`]. Nothing is written to disk
+/// memory: validates it, then imports directly into empty local data (when no
+/// security setting changes) or returns [`ImportStart::NeedsConfirmation`]. Nothing is written to disk
 /// by this function itself; a rejected snapshot changes no local data.
 pub async fn start_import_snapshot(
     ctx: &ImportContext<'_>,

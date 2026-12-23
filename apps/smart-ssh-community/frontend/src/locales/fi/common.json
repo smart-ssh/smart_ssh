@@ -1666,6 +1666,7 @@
         "on": "päällä",
         "off": "pois",
         "unset": "oletus",
+        "never": "ei koskaan",
         "entries": "{{count}} kohtaa",
         "keys": {
           "redRiskAlwaysConfirm": "Vahvista aina punaisen riskin kohdalla",

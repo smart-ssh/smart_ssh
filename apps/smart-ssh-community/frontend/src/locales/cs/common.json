@@ -1692,6 +1692,7 @@
         "on": "zapnuto",
         "off": "vypnuto",
         "unset": "výchozí",
+        "never": "nikdy",
         "entries": "Položek: {{count}}",
         "keys": {
           "redRiskAlwaysConfirm": "Vždy potvrzovat při červeném riziku",

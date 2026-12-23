@@ -1679,6 +1679,7 @@
         "on": "ativado",
         "off": "desativado",
         "unset": "padrão",
+        "never": "nunca",
         "entries": "{{count}} entradas",
         "keys": {
           "redRiskAlwaysConfirm": "Sempre confirmar em risco vermelho",

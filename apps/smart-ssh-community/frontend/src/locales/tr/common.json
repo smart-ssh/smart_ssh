@@ -1666,6 +1666,7 @@
         "on": "açık",
         "off": "kapalı",
         "unset": "varsayılan",
+        "never": "asla",
         "entries": "{{count}} giriş",
         "keys": {
           "redRiskAlwaysConfirm": "Kırmızı riskte her zaman onayla",
