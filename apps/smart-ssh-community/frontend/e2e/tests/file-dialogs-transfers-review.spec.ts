@@ -2,7 +2,9 @@
 // browser (upload conflict, folder confirm/summary, elevation failure, stop prompt).
 import type { AppDriver } from "../support/app";
 import { expect, test } from "../support/app";
+import { expectNoSeriousA11yViolations } from "../support/axe";
 import { populated } from "../support/data";
+import { expectFullyInViewport, expectNoHorizontalPageScroll, expectUsable } from "../support/layout";
 import { captureScreen } from "../support/screenshots";
 import { openSession } from "../support/session";
 
@@ -11,7 +13,7 @@ const ops = [
   { id: "2", kind: "delete", path: "/var/log/old", bytesDone: null, bytesTotal: null, filesDone: 12, filesTotal: 40 },
 ];
 
-async function openFiles(app: AppDriver, commands: Record<string, { result: unknown } | { error: unknown }>) {
+async function openFiles(app: AppDriver, commands: Record<string, { result: unknown } | { error: unknown } | { hold: true }>) {
   await app.launch({ ...populated(), commands: { sftp_list: { result: [] }, ...commands } });
   await openSession(app, "db-primary");
   await app.page.getByRole("button", { name: /^Files/ }).click();
@@ -108,4 +110,168 @@ test("local edit upload dialog is captured", async ({ app }) => {
   await app.page.getByRole("button", { name: "Upload", exact: true }).last().click();
   await expect(app.page.getByRole("dialog")).toBeVisible();
   await captureScreen(app.page, "file-dialog-local-edit-upload");
+});
+
+// Issue #2059: the unsafe sftp-server dialog, and where the focus goes when each
+// elevation dialog closes.
+const LONG_SFTP_SERVER_PATH = `/usr/lib/openssh/${"very-long-directory-name/".repeat(8)}sftp-server`;
+
+const unsafeConfirmation = {
+  active: false, targetUser: "root", sftpServerPath: null, warning: null, runningOperations: [],
+  serverLogging: false, sudoAuth: null, failure: null,
+  unsafeSftpServerConfirmation: LONG_SFTP_SERVER_PATH, unsafeSftpServerAuth: "nopasswd", unsafeSftpServerKind: "unsafeEntry",
+};
+const failureResult = {
+  active: false, targetUser: "root", sftpServerPath: null, warning: null, runningOperations: [],
+  serverLogging: false, sudoAuth: null, failure: { kind: "notAllowed", sudoersLine: "deploy ALL=(ALL) NOPASSWD: ALL", detail: null },
+};
+const stopResult = {
+  active: true, targetUser: "root", sftpServerPath: null, warning: null, runningOperations: ops,
+  serverLogging: false, sudoAuth: null, failure: null,
+};
+const startedResult = {
+  active: true, targetUser: "root", sftpServerPath: LONG_SFTP_SERVER_PATH, warning: null, runningOperations: [],
+  serverLogging: false, sudoAuth: "nopasswd", failure: null,
+};
+
+test("unsafe sftp-server dialog: layout, axe and a long path at both sizes", async ({ app }) => {
+  test.setTimeout(90_000);
+  await openFiles(app, { sftp_elevation_enable: { result: unsafeConfirmation } });
+  await app.page.getByRole("button", { name: /Elevated rights/ }).click();
+  const dialog = app.page.getByRole("alertdialog", { name: "Start the elevated mode anyway?" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId("unsafe-sftp-server-path")).toHaveText(LONG_SFTP_SERVER_PATH);
+  for (const size of [{ width: 1280, height: 800 }, { width: 800, height: 560 }]) {
+    await app.page.setViewportSize(size);
+    await expectFullyInViewport(dialog);
+    await expectUsable(dialog.getByRole("button", { name: "Cancel", exact: true }));
+    await expectUsable(dialog.getByRole("button", { name: "Start anyway", exact: true }));
+    await expectFullyInViewport(dialog.getByTestId("unsafe-sftp-server-path"));
+    await expectNoHorizontalPageScroll(app.page, dialog);
+    await expectNoSeriousA11yViolations(app.page, "file-dialog-unsafe-sftp-server");
+  }
+  await captureScreen(app.page, "file-dialog-unsafe-sftp-server");
+});
+
+const toggle = (app: AppDriver) => app.page.getByRole("button", { name: /Elevated rights/ });
+
+test.describe("focus returns to the elevation toggle", () => {
+  const closers: Record<string, { open: { result: unknown }; dialog: string; ways: { name: string; close: (app: AppDriver) => Promise<void> }[] }> = {
+    unsafe: {
+      open: { result: unsafeConfirmation },
+      dialog: "Start the elevated mode anyway?",
+      ways: [
+        { name: "Cancel", close: (app) => app.page.getByRole("button", { name: "Cancel", exact: true }).click() },
+        { name: "Escape", close: (app) => app.page.keyboard.press("Escape") },
+        {
+          name: "Start anyway",
+          close: async (app) => {
+            await app.setCommand("sftp_elevation_enable", { result: startedResult });
+            await app.page.getByRole("button", { name: "Start anyway", exact: true }).click();
+          },
+        },
+      ],
+    },
+    failure: {
+      open: { result: failureResult },
+      dialog: "Elevated rights not possible",
+      ways: [
+        { name: "Close", close: (app) => app.page.getByRole("button", { name: "Close", exact: true }).click() },
+        { name: "Escape", close: (app) => app.page.keyboard.press("Escape") },
+      ],
+    },
+    stop: {
+      open: { result: stopResult },
+      dialog: "End elevated rights?",
+      ways: [
+        { name: "Cancel", close: (app) => app.page.getByRole("button", { name: "Cancel", exact: true }).click() },
+        { name: "Escape", close: (app) => app.page.keyboard.press("Escape") },
+      ],
+    },
+  };
+  for (const [kind, c] of Object.entries(closers)) {
+    for (const way of c.ways) {
+      test(`${kind} dialog, closed by ${way.name}`, async ({ app }) => {
+        await openFiles(app, { sftp_elevation_enable: c.open });
+        await toggle(app).click();
+        await expect(app.page.getByRole(kind === "unsafe" ? "alertdialog" : "dialog", { name: c.dialog })).toBeVisible();
+        await way.close(app);
+        await expect(app.page.getByRole("alertdialog").or(app.page.getByRole("dialog"))).toHaveCount(0);
+        // After "Start anyway" the mode is on and the toggle is replaced by the banner's switch-off button.
+        const target = way.name === "Start anyway"
+          ? app.page.getByRole("button", { name: "End elevated rights", exact: true })
+          : toggle(app);
+        await expect(target).toBeFocused();
+      });
+    }
+  }
+});
+
+test("holding Enter on \"Start anyway\" keeps the elevated mode on", async ({ app }) => {
+  await openFiles(app, { sftp_elevation_enable: { result: unsafeConfirmation } });
+  await toggle(app).click();
+  await expect(app.page.getByRole("alertdialog", { name: "Start the elevated mode anyway?" })).toBeVisible();
+  await app.setCommand("sftp_elevation_enable", { result: startedResult });
+  const start = app.page.getByRole("button", { name: "Start anyway", exact: true });
+  await start.focus();
+  // Two key-downs without a key-up: the second one is an auto-repeat that lands on the banner button.
+  await app.page.keyboard.down("Enter");
+  const endButton = app.page.getByRole("button", { name: "End elevated rights", exact: true });
+  await expect(endButton).toBeFocused();
+  await app.page.keyboard.down("Enter");
+  await app.page.keyboard.down("Enter");
+  await app.page.keyboard.up("Enter");
+  await expect(app.page.getByRole("dialog")).toHaveCount(0);
+  await expect(app.page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(endButton).toBeVisible();
+  await expect(endButton).toBeFocused();
+});
+
+test.describe("focus after the stop dialog opened from the banner", () => {
+  const endButton = (app: AppDriver) => app.page.getByRole("button", { name: "End elevated rights", exact: true });
+  for (const way of ["Cancel", "Escape"]) {
+    test(`closed by ${way}, the focus stays on the banner button`, async ({ app }) => {
+      await openFiles(app, {
+        sftp_elevation_enable: { result: { ...startedResult, sftpServerPath: null } },
+        sftp_elevation_disable: { result: { disabled: false, runningOperations: ops } },
+      });
+      await toggle(app).click();
+      await endButton(app).click();
+      const dialog = app.page.getByRole("dialog", { name: "End elevated rights?" });
+      await expect(dialog).toBeVisible();
+      if (way === "Cancel") await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      else await app.page.keyboard.press("Escape");
+      await expect(app.page.getByRole("dialog")).toHaveCount(0);
+      await expect(endButton(app)).toBeFocused();
+    });
+  }
+});
+
+test.describe("focus while the elevation check is still running", () => {
+  test("the toggle keeps the focus, so the failure dialog returns it there", async ({ app }) => {
+    await openFiles(app, { sftp_elevation_enable: { hold: true } });
+    await toggle(app).click();
+    // While the check runs the button's name is "Enabling…".
+    const busy = app.page.getByRole("group", { name: "Elevated rights" }).getByRole("button").first();
+    await expect(busy).toHaveAttribute("aria-disabled", "true");
+    await expect(busy).toBeFocused();
+    // A second click during the check must not start a second one.
+    await busy.click({ force: true });
+    expect(await app.calls("sftp_elevation_enable")).toHaveLength(1);
+    await app.release("sftp_elevation_enable", { result: failureResult });
+    await expect(app.page.getByRole("dialog", { name: "Elevated rights not possible" })).toBeVisible();
+    await app.page.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(app.page.getByRole("dialog")).toHaveCount(0);
+    await expect(toggle(app)).toBeFocused();
+  });
+
+  test("a focus the user moved elsewhere stays when the mode starts", async ({ app }) => {
+    await openFiles(app, { sftp_elevation_enable: { hold: true } });
+    await toggle(app).click();
+    const other = app.page.getByRole("button", { name: "Refresh" }).first();
+    await other.focus();
+    await app.release("sftp_elevation_enable", { result: { ...startedResult, sftpServerPath: null } });
+    await expect(app.page.getByRole("button", { name: "End elevated rights", exact: true })).toBeVisible();
+    await expect(other).toBeFocused();
+  });
 });
