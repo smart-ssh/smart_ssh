@@ -45,7 +45,7 @@ Passwort-Dialog im Dateibrowser gibt es nicht.
   als ganze letzte Zeile ansteht (nicht, wenn eine Shell die Kommandozeile mit
   dem Marker ausgibt), und schreibt erst dann das gespeicherte Passwort samt
   Zeilenumbruch, genau einmal; danach beginnt der SFTP-Handshake auf
-  demselben Kanal. Erscheint der Marker nicht rechtzeitig (z. B. weil eine
+  demselben Kanal. Steht der Marker nicht rechtzeitig als ganze letzte Zeile an (z. B. weil eine
   Regel oder ein Zeitstempel die Abfrage überspringt), wird der Kanal
   geschlossen und die Aktivierung scheitert — es ist dann kein
   Passwort-Byte gesendet worden. Erscheint der Marker ein zweites Mal

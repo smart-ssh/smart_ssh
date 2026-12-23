@@ -216,7 +216,7 @@ fn prepared(command: &str, password: Option<std::sync::Arc<SecretString>>) -> Pr
 }
 
 /// Spec 0018, Abschnitt 5: the stored sudo password is handed to the
-/// transport (which writes it after the prompt marker) only for a command
+/// transport (which writes it once the prompt marker is the whole last line) only for a command
 /// that was rewritten to read it.
 #[test]
 fn test_sudo_password_is_handed_over_only_with_the_stdin_flag() {
