@@ -318,7 +318,7 @@ jobs:
       # dasselbe Lockfile — die JSON-Ausgabe zeigt dann jeden Befund, Lücken
       # UND Hinweise. Jede in `.cargo/audit.toml` eingetragene ID, die darin
       # nicht mehr vorkommt, ist eine überholte Ausnahme. Das Verbot aus A2
-      # (kein `continue-on-error`) gilt nur für die beiden Schritte oben,
+      # (kein `continue-on-error`) gilt nur für die vier Schritte oben (cargo deny und cargo audit, je für Workspace und Fuzz-Projekt),
       # nicht für diesen Zwischenaufruf: `cargo audit` endet hier
       # erwartungsgemäß mit Exit != 0 (RUSTSEC-2023-0071 hat keinen Fix) —
       # das ist kein Fehler dieses Schritts, ausgewertet wird ausschließlich
