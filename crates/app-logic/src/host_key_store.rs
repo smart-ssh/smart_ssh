@@ -25,6 +25,7 @@ use ssh_manager_core::data_change::{DataChangeNotifier, DataKind};
 use ssh_manager_core::sync::lock_tolerating_poison;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use base64::Engine;
@@ -142,7 +143,7 @@ pub fn trusted_keys_of_other_types(
     stored
 }
 
-fn algorithm_key(raw_key: &[u8]) -> String {
+pub(crate) fn algorithm_key(raw_key: &[u8]) -> String {
     key_algorithm(raw_key).unwrap_or_else(|| UNPARSEABLE_ALGORITHM_SENTINEL.to_string())
 }
 
@@ -151,13 +152,29 @@ fn algorithm_key(raw_key: &[u8]) -> String {
 pub struct DatabaseHostKeyStore {
     db: SqliteSecurityStore,
     /// Lock poisoning is tolerated (`lock_tolerating_poison`): every writer
-    /// changes the map in one step (a single insert, or a wholesale swap after
-    /// a successful write), so a recovered map is never half-updated. The
-    /// database is written first, so a failed `trust` or `replace_all` leaves
-    /// the map unchanged.
+    /// changes the map in one step (a single insert, or a wholesale swap by
+    /// `reload`: the freshly read map, or an empty one when the read failed),
+    /// so a recovered map is never half-updated. `trust` writes the database
+    /// first, so a failed write leaves the map unchanged.
     known: Mutex<KnownHostKeys>,
+    /// Set when a [`reload`](Self::reload) could not read the database: the map
+    /// is then empty although keys are stored. While set, `check` refuses every
+    /// host (a stored host must not look like a first contact) and `trust`
+    /// refuses to write (it would replace a stored key as if it were new). A
+    /// successful reload or the next start clears it. Only written with `known`
+    /// locked.
+    reload_failed: AtomicBool,
     /// Issue #672: told after a trusted key was persisted.
     data_changes: Option<DataChangeNotifier>,
+}
+
+/// The map for the stored rows. The algorithm is derived from the raw key,
+/// like everywhere else, so the two never drift apart.
+fn known_of_records(records: Vec<HostKeyRecord>) -> KnownHostKeys {
+    records
+        .into_iter()
+        .map(|(host, port, _algorithm, raw)| ((host, port, algorithm_key(&raw)), raw))
+        .collect()
 }
 
 fn records_of(known: &KnownHostKeys) -> Vec<HostKeyRecord> {
@@ -165,6 +182,25 @@ fn records_of(known: &KnownHostKeys) -> Vec<HostKeyRecord> {
         .iter()
         .map(|((host, port, algo), raw)| (host.clone(), *port, algo.clone(), raw.clone()))
         .collect()
+}
+
+/// The map for `entries`: one key per host, port and algorithm (the later
+/// entry wins).
+fn known_of_entries(entries: Vec<(String, u16, Vec<u8>)>) -> KnownHostKeys {
+    let mut map: KnownHostKeys = HashMap::new();
+    for (host, port, raw) in entries {
+        let algo = algorithm_key(&raw);
+        map.insert((host, port, algo), raw);
+    }
+    map
+}
+
+/// The rows to store for `entries` (Spec 0109, I5), for a writer that puts
+/// them into its own transaction: one per host, port and algorithm, sorted.
+pub(crate) fn records_of_entries(entries: Vec<(String, u16, Vec<u8>)>) -> Vec<HostKeyRecord> {
+    let mut records = records_of(&known_of_entries(entries));
+    records.sort();
+    records
 }
 
 impl DatabaseHostKeyStore {
@@ -177,15 +213,39 @@ impl DatabaseHostKeyStore {
             .host_keys()
             .await
             .map_err(|e| format!("Host-Key-Tabelle konnte nicht gelesen werden: {e}"))?;
-        let mut map: KnownHostKeys = HashMap::new();
-        for (host, port, _algorithm, raw) in records {
-            map.insert((host, port, algorithm_key(&raw)), raw);
-        }
         Ok(Self {
             db,
-            known: Mutex::new(map),
+            known: Mutex::new(known_of_records(records)),
+            reload_failed: AtomicBool::new(false),
             data_changes: None,
         })
+    }
+
+    /// Issue #2036: re-reads the trusted keys from the database after another
+    /// writer replaced them (a backup import or change set, Spec 0109, I5).
+    /// Fails closed: when the read fails, the map is emptied, so a key the
+    /// writer removed is not trusted while the database no longer holds it, and
+    /// `reload_failed` makes `check` refuse every host and `trust` fail until a
+    /// reload succeeds or the app restarts (the database may hold keys the map
+    /// cannot show, so no host may look unknown).
+    pub async fn reload(&self) -> Result<(), SshError> {
+        let read = self.db.host_keys().await;
+        // Poison recovery: see the invariant on `known`.
+        let mut known = lock_tolerating_poison(&self.known);
+        match read {
+            Ok(records) => {
+                *known = known_of_records(records);
+                self.reload_failed.store(false, Ordering::SeqCst);
+                Ok(())
+            }
+            Err(e) => {
+                known.clear();
+                self.reload_failed.store(true, Ordering::SeqCst);
+                Err(SshError::ChannelError(format!(
+                    "Host-Keys nicht ladbar: {e}"
+                )))
+            }
+        }
     }
 
     /// Issue #672: report persisted trust changes to `notifier`.
@@ -195,36 +255,34 @@ impl DatabaseHostKeyStore {
     }
 
     /// Issue #664: every trusted entry as `(host, port, raw key)`, sorted, for
-    /// the backup snapshot (Spec 0109, C1).
-    pub fn entries(&self) -> Vec<(String, u16, Vec<u8>)> {
+    /// the backup snapshot (Spec 0109, C1). `None` while a restart is required
+    /// (after a failed `reload` the map is empty although the database holds
+    /// keys). The flag and the map are read under the one lock `reload` writes
+    /// both under, so a reload that fails in between cannot yield an empty
+    /// list that looks complete.
+    pub fn entries_unless_restart_required(&self) -> Option<Vec<(String, u16, Vec<u8>)>> {
         // Poison recovery: see the invariant on `known`.
         let known = lock_tolerating_poison(&self.known);
-        let mut out: Vec<(String, u16, Vec<u8>)> = known
-            .iter()
-            .map(|((host, port, _), raw)| (host.clone(), *port, raw.clone()))
-            .collect();
-        out.sort();
-        out
+        if self.reload_failed.load(Ordering::SeqCst) {
+            return None;
+        }
+        Some(sorted_entries(&known))
     }
 
-    /// Issue #665: replaces every trusted entry with `entries` in one database
-    /// transaction (Spec 0109, I5). Memory changes only once the transaction
-    /// committed, so a failed write leaves the old keys in force.
-    pub fn replace_all(&self, entries: Vec<(String, u16, Vec<u8>)>) -> Result<(), SshError> {
-        let mut map: KnownHostKeys = HashMap::new();
-        for (host, port, raw) in entries {
-            let algo = algorithm_key(&raw);
-            map.insert((host, port, algo), raw);
-        }
-        // Poison recovery: see the invariant on `known`. The recovered map is not
-        // read, and it is replaced only after the database write succeeded.
-        let mut known = lock_tolerating_poison(&self.known);
-        self.db
-            .replace_host_keys_blocking(&records_of(&map))
-            .map_err(|e| SshError::ChannelError(format!("Host-Keys nicht speicherbar: {e}")))?;
-        *known = map;
-        Ok(())
+    /// The map as it is, even after a failed reload (empty then); tests only.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn entries(&self) -> Vec<(String, u16, Vec<u8>)> {
+        sorted_entries(&lock_tolerating_poison(&self.known))
     }
+}
+
+fn sorted_entries(known: &KnownHostKeys) -> Vec<(String, u16, Vec<u8>)> {
+    let mut out: Vec<(String, u16, Vec<u8>)> = known
+        .iter()
+        .map(|((host, port, _), raw)| (host.clone(), *port, raw.clone()))
+        .collect();
+    out.sort();
+    out
 }
 
 /// Why the move out of `host_keys.json` (or the load afterwards) failed. The
@@ -349,6 +407,15 @@ impl HostKeyStore for DatabaseHostKeyStore {
         // Poison recovery: see the invariant on `known`.
         let known = lock_tolerating_poison(&self.known);
         let algo = algorithm_key(key);
+        if self.reload_failed.load(Ordering::SeqCst) {
+            // The stored keys are unknown to the map; never answer "unknown
+            // host". A mismatch without an expected key is refused and cannot
+            // be trusted, because `trust` fails too.
+            return HostKeyDecision::Mismatch {
+                expected_fingerprint: String::new(),
+                actual_fingerprint: fingerprint(key),
+            };
+        }
         match known.get(&(host.to_string(), port, algo)) {
             None => {
                 let mut others: Vec<(&String, &Vec<u8>)> = known
@@ -379,6 +446,11 @@ impl HostKeyStore for DatabaseHostKeyStore {
         }
     }
 
+    /// `true` after a failed `reload`, see `reload_failed`.
+    fn restart_required(&self) -> bool {
+        self.reload_failed.load(Ordering::SeqCst)
+    }
+
     /// ERSETZT (statt anzuhängen) den gespeicherten Key für `(host, port,
     /// Algorithmus von `key`)`. Das ist der eigentliche Fix des
     /// unabhängigen Review-Passes: bestätigt der Nutzer einen `Mismatch`
@@ -392,6 +464,11 @@ impl HostKeyStore for DatabaseHostKeyStore {
     /// erhalten, s. `key_algorithm`-Doc-Kommentar).
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError> {
         let mut known = lock_tolerating_poison(&self.known);
+        if self.reload_failed.load(Ordering::SeqCst) {
+            return Err(SshError::ChannelError(
+                "Host-Keys nicht speicherbar: der gespeicherte Stand konnte nach einem Import nicht neu geladen werden; bitte Smart SSH neu starten".to_string(),
+            ));
+        }
         let algo = algorithm_key(key);
         // Database first: memory (what `check` reads) changes only after the
         // key is stored, so a failed write never leaves a key trusted that a
@@ -932,10 +1009,10 @@ mod database_tests {
 
     /// Spec 0088 A5: a poisoned lock is recovered, not a panic.
     #[tokio::test(flavor = "multi_thread")]
-    async fn test_poisoned_lock_is_recovered_by_entries_and_replace_all() {
+    async fn test_poisoned_lock_is_recovered_by_entries_and_reload() {
         let dir = tempfile::tempdir().unwrap();
         let db = security_store(dir.path()).await;
-        let store = std::sync::Arc::new(DatabaseHostKeyStore::load(db).await.unwrap());
+        let store = std::sync::Arc::new(DatabaseHostKeyStore::load(db.clone()).await.unwrap());
         store.trust("a.invalid", 22, b"key-a").unwrap();
         let s = store.clone();
         let joined = std::thread::spawn(move || {
@@ -950,19 +1027,25 @@ mod database_tests {
             store.entries(),
             vec![("a.invalid".to_string(), 22, b"key-a".to_vec())]
         );
-        store
-            .replace_all(vec![("b.invalid".to_string(), 2222, b"key-b".to_vec())])
-            .unwrap();
+        db.replace_host_keys(&[(
+            "b.invalid".to_string(),
+            2222,
+            "x".to_string(),
+            b"key-b".to_vec(),
+        )])
+        .await
+        .unwrap();
+        store.reload().await.unwrap();
         assert_eq!(
             store.entries(),
             vec![("b.invalid".to_string(), 2222, b"key-b".to_vec())]
         );
     }
 
-    /// Spec 0088 A5: after poison recovery a failing database write keeps the
-    /// old keys in force.
+    /// Issue #2036: a failed reload trusts nothing (fail closed), also after
+    /// poison recovery; a key the database no longer holds is not trusted.
     #[tokio::test(flavor = "multi_thread")]
-    async fn test_failed_persist_after_poison_recovery_keeps_old_keys() {
+    async fn test_failed_reload_after_poison_recovery_trusts_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let db = security_store(dir.path()).await;
         let store = std::sync::Arc::new(DatabaseHostKeyStore::load(db.clone()).await.unwrap());
@@ -976,13 +1059,15 @@ mod database_tests {
         assert!(store.known.is_poisoned());
         db.close().await;
 
-        let res = store.replace_all(vec![("b.invalid".to_string(), 22, b"key-b".to_vec())]);
+        assert!(store.reload().await.is_err());
 
-        assert!(res.is_err());
-        assert_eq!(
-            store.entries(),
-            vec![("a.invalid".to_string(), 22, b"key-a".to_vec())]
-        );
+        assert!(store.entries().is_empty());
+        assert!(matches!(
+            store.check("a.invalid", 22, b"key-a"),
+            HostKeyDecision::Mismatch { .. }
+        ));
+        // Not "unknown": a trust decision would replace the stored key.
+        assert!(store.trust("a.invalid", 22, b"key-x").is_err());
     }
 
     /// A failed write must not leave the key trusted in memory.
