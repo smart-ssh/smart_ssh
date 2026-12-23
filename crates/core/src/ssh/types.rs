@@ -28,13 +28,19 @@ pub struct CommandOutput {
 /// (`execute_cancellable`, `execute_with_stdin_cancellable`,
 /// `execute_streaming`) and of `RunningExec::run` (Spec 0027): the
 /// [`CommandOutput`] plus whether a cancel took effect before the command
-/// ended on its own. Deliberately not a field on `CommandOutput`:
+/// ended on its own, plus whether the stored sudo password was written
+/// (`sudo_password_written`). Deliberately not a field on `CommandOutput`:
 /// that type is used unchanged for regularly finished commands in many places
-/// (terminal, tests), where such a field would always be `false`.
+/// (terminal, tests), where such a field would always be `false` or `None`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExecOutcome {
     pub output: CommandOutput,
     pub cancelled: bool,
+    /// Issue #2023: whether the transport wrote the stored sudo password
+    /// (only for a command started with a password feed). `None`: the
+    /// transport does not report it (no feed, mocks); callers then fall back
+    /// to reading the output. Never the password itself.
+    pub sudo_password_written: Option<bool>,
 }
 
 /// Which output stream of a running command a live chunk belongs to
