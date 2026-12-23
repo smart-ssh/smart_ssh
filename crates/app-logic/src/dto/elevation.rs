@@ -1,6 +1,6 @@
 //! DTOs: elevation.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Spec 0067, A3: Ergebnis von `sftp_elevation_enable`. Ein Fehlschlag ist
 /// kein `Err`, sondern `failure` — das Frontend zeigt dazu eine
@@ -32,18 +32,38 @@ pub struct ElevationResultDto {
     /// active.
     #[serde(default)]
     pub sudo_auth: Option<&'static str>,
-    /// Spec 0067, A3: the safety check of `sftp-server` reported this path as
-    /// unsafe and the channel was **not** opened. The caller must ask the user
-    /// and may repeat the call with `confirmed_unsafe_sftp_server` set to this
-    /// value and the matching auth mode; the consent covers that one call and
-    /// only the same path **and** the same auth mode.
+    /// Spec 0067, A3: the safety check of `sftp-server` did not clear this path
+    /// and the channel was **not** opened. The caller must ask the user and may
+    /// repeat the call with a consent (`UnsafeSftpServerConsentDto`) holding
+    /// this path, `unsafe_sftp_server_auth` and `unsafe_sftp_server_kind`; the
+    /// consent covers that one call and only a result that matches all three.
     #[serde(default)]
     pub unsafe_sftp_server_confirmation: Option<String>,
     /// How sudo would authenticate for that start (`"nopasswd"` |
-    /// `"password"`); set together with `unsafe_sftp_server_confirmation`
-    /// and handed back with it as `confirmed_unsafe_sftp_server_auth`.
+    /// `"password"`); set together with `unsafe_sftp_server_confirmation`.
     #[serde(default)]
     pub unsafe_sftp_server_auth: Option<&'static str>,
+    /// What the check reported (`"checkFailed"`: it could not be completed or
+    /// read, the path is the checked binary | `"unsafeEntry"`: it found that
+    /// entry unsafe); set together with `unsafe_sftp_server_confirmation`.
+    #[serde(default)]
+    pub unsafe_sftp_server_kind: Option<&'static str>,
+}
+
+/// Spec 0067, A3: the user's consent to start elevated file access with an
+/// unsafe `sftp-server`, handed back from the confirmation result. Every field
+/// is optional on the wire; a consent with a missing field is no consent
+/// (fails closed) and asks again.
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub struct UnsafeSftpServerConsentDto {
+    /// `unsafe_sftp_server_confirmation` of the result the user saw.
+    pub path: Option<String>,
+    /// `unsafe_sftp_server_auth` of that result.
+    pub sudo_auth: Option<String>,
+    /// `unsafe_sftp_server_kind` of that result.
+    pub kind: Option<String>,
 }
 
 /// Issue #622: eine laufende Operation des erhöhten Kanals — für den

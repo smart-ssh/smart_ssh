@@ -646,6 +646,7 @@ fn enable_refusal(
         sudo_auth: None,
         unsafe_sftp_server_confirmation: None,
         unsafe_sftp_server_auth: None,
+        unsafe_sftp_server_kind: None,
     })
 }
 
@@ -659,6 +660,13 @@ fn session_has_exec(session: &app_logic::session::Session) -> bool {
 /// -n <sftp-server>` über einen Exec-Kanal). Nur passwortloses sudo; ein
 /// Fehlschlag kommt als strukturierte `failure` zurück (inkl. sudoers-Zeile),
 /// nicht als `Err`. Nie persistiert — lebt nur in der Session.
+///
+/// Spec 0067, A3: Ist `sftp-server` nicht als sicher geprüft, kommt statt des
+/// Starts ein Ergebnis mit `unsafe_sftp_server_confirmation` (Pfad),
+/// `unsafe_sftp_server_auth` und `unsafe_sftp_server_kind`. Der Aufruf mit
+/// `confirmed_unsafe_sftp_server` — ein Objekt mit genau diesen drei Werten
+/// (`path`, `sudoAuth`, `kind`) — startet nur, wenn die Prüfung wieder
+/// dasselbe meldet; ein fehlender oder abweichender Teil fragt erneut.
 #[tauri::command]
 pub async fn sftp_elevation_enable(
     state: State<'_, AppState>,
@@ -666,8 +674,7 @@ pub async fn sftp_elevation_enable(
     session_id: SessionId,
     target_user: Option<String>,
     confirm_stop: Option<bool>,
-    confirmed_unsafe_sftp_server: Option<String>,
-    confirmed_unsafe_sftp_server_auth: Option<String>,
+    confirmed_unsafe_sftp_server: Option<app_logic::dto::UnsafeSftpServerConsentDto>,
 ) -> CommandResult<app_logic::dto::ElevationResultDto> {
     let session = app_logic::session::require_session(&state.sessions, session_id)?;
     enable_elevation(
@@ -680,11 +687,10 @@ pub async fn sftp_elevation_enable(
         state.profile_store.as_ref(),
         target_user.as_deref(),
         confirm_stop.unwrap_or(false),
-        // Both halves are needed; one alone is no consent.
+        // All three parts are needed; a missing one is no consent.
         confirmed_unsafe_sftp_server
-            .as_deref()
-            .zip(confirmed_unsafe_sftp_server_auth.as_deref())
-            .map(|(path, sudo_auth)| crate::elevated_sftp::UnsafeConsent { path, sudo_auth }),
+            .as_ref()
+            .and_then(crate::elevated_sftp::UnsafeConsent::from_dto),
     )
     .await
 }
