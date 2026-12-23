@@ -209,7 +209,7 @@ async fn import_without_security_settings_removes_the_replaced_servers_from_the_
         data: incoming.to_database(),
         archive_folder: None,
         now: chrono::Utc::now().to_rfc3339(),
-        pending_host_keys: serde_json::to_string(&incoming.host_keys).unwrap(),
+        host_keys: super::import::host_key_records(&incoming.host_keys).unwrap(),
     };
     f.backup.apply_import(&plan).await.unwrap();
     assert_eq!(allow_list(&f).await, serde_json::json!(["not-a-uuid"]));
@@ -240,7 +240,7 @@ async fn import_with_security_settings_drops_ids_without_an_imported_server() {
         data: incoming.to_database(),
         archive_folder: None,
         now: chrono::Utc::now().to_rfc3339(),
-        pending_host_keys: serde_json::to_string(&incoming.host_keys).unwrap(),
+        host_keys: super::import::host_key_records(&incoming.host_keys).unwrap(),
     };
     f.backup.apply_import(&plan).await.unwrap();
     assert_eq!(
