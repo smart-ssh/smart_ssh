@@ -119,7 +119,7 @@ const LONG_SFTP_SERVER_PATH = `/usr/lib/openssh/${"very-long-directory-name/".re
 const unsafeConfirmation = {
   active: false, targetUser: "root", sftpServerPath: null, warning: null, runningOperations: [],
   serverLogging: false, sudoAuth: null, failure: null,
-  unsafeSftpServerConfirmation: LONG_SFTP_SERVER_PATH, unsafeSftpServerAuth: "nopasswd",
+  unsafeSftpServerConfirmation: LONG_SFTP_SERVER_PATH, unsafeSftpServerAuth: "nopasswd", unsafeSftpServerKind: "unsafeEntry",
 };
 const failureResult = {
   active: false, targetUser: "root", sftpServerPath: null, warning: null, runningOperations: [],
