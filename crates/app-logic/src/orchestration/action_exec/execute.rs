@@ -564,7 +564,7 @@ pub(super) fn sudo_password_note(
             None => Some(SUDO_NOTE_NOT_PLAIN),
         },
         Some((prompt, done)) => {
-            let checked = String::from_utf8_lossy(&output.stdout).contains(done.as_str());
+            let checked = done_marker_line(&output.stdout, done).is_some();
             match written {
                 // sudo got past its check without a password (cached
                 // credentials, NOPASSWD): the failure is the command's own.
@@ -592,14 +592,29 @@ impl SudoFeedFacts {
         let Some((_, done)) = &self.fed else {
             return;
         };
-        let line = format!("{done}\n");
-        if let Some(at) = stdout
-            .windows(line.len())
-            .position(|window| window == line.as_bytes())
-        {
-            stdout.drain(at..at + line.len());
+        if let Some(range) = done_marker_line(stdout, done) {
+            stdout.drain(range);
         }
     }
+}
+
+/// Byte range of the done marker as a whole stdout line (with its newline).
+/// The marker inside other output does not count: it would hide the "no
+/// prompt" note although sudo never passed its check (issue #2023).
+fn done_marker_line(stdout: &[u8], done: &str) -> Option<std::ops::Range<usize>> {
+    let line = format!("{done}\n");
+    let mut start = 0;
+    while start < stdout.len() {
+        let end = stdout[start..]
+            .iter()
+            .position(|b| *b == b'\n')
+            .map_or(stdout.len(), |n| start + n + 1);
+        if &stdout[start..end] == line.as_bytes() {
+            return Some(start..end);
+        }
+        start = end;
+    }
+    None
 }
 
 fn append_note(stderr: &mut Vec<u8>, note: &str) {

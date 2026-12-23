@@ -173,8 +173,8 @@ async fn drain_channel_ending(
                         FeedStep::Wait => {}
                         FeedStep::Write => {
                             if let Some(pending) = feed.take() {
-                                let _ = channel.data_bytes(pending.into_line()).await;
-                                written = Some(true);
+                                written =
+                                    Some(channel.data_bytes(pending.into_line()).await.is_ok());
                             }
                             let _ = channel.eof().await;
                         }

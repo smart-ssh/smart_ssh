@@ -535,6 +535,13 @@ fn test_sudo_note_follows_the_transport_report_not_the_output() {
         sudo_password_note(&session, &facts, &checked, false, Some(false)),
         None
     );
+    // The done marker inside other output is not sudo's marker line.
+    let mut inside = failed("ls: cannot access 'x'\n");
+    inside.stdout = format!("echo {DONE}\n{DONE} tail\n").into_bytes();
+    assert_eq!(
+        sudo_password_note(&session, &facts, &inside, false, Some(false)),
+        Some(SUDO_NOTE_NO_PROMPT)
+    );
     let normal = failed(&format!("{MARKER}\nSorry, try again.\n"));
     assert_eq!(
         sudo_password_note(&session, &facts, &normal, false, Some(true)),

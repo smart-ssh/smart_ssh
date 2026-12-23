@@ -28,7 +28,8 @@ pub struct CommandOutput {
 /// (`execute_cancellable`, `execute_with_stdin_cancellable`,
 /// `execute_streaming`) and of `RunningExec::run` (Spec 0027): the
 /// [`CommandOutput`] plus whether a cancel took effect before the command
-/// ended on its own. Deliberately not a field on `CommandOutput`:
+/// ended on its own, plus whether the stored sudo password was written
+/// (`sudo_password_written`). Deliberately not a field on `CommandOutput`:
 /// that type is used unchanged for regularly finished commands in many places
 /// (terminal, tests), where such a field would always be `false`.
 #[derive(Debug, Clone, PartialEq, Eq)]
