@@ -1653,10 +1653,11 @@
         "on": "켜짐",
         "off": "꺼짐",
         "unset": "기본값",
+        "unknownProvider": "알 수 없는 제공업체",
+        "unreadable": "현재 보안 설정을 읽을 수 없어 비교하지 못했습니다. 이 백업이 변경하거나 제거하는 모든 설정은 더 약해질 수 있는 것으로 표시됩니다.",
         "entries_other": "{{count}}개 항목",
         "keys": {
-          "localServerTags": "로컬 서버의 태그",
-          "mcpServerAllowedServerIds": "MCP 서버 허용 목록"
+          "localServerTags": "로컬 서버의 태그"
         }
       },
       "sessions": "닫히는 열린 세션: {{count}}",

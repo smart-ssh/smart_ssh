@@ -1666,11 +1666,12 @@
         "on": "on",
         "off": "off",
         "unset": "default",
+        "unknownProvider": "an unknown provider",
+        "unreadable": "Your current security settings could not be read, so they could not be compared. Every setting this backup changes or removes is listed as possibly weaker.",
         "entries_one": "{{count}} entry",
         "entries_other": "{{count}} entries",
         "keys": {
-          "localServerTags": "Tags of the local server",
-          "mcpServerAllowedServerIds": "MCP server allow list"
+          "localServerTags": "Tags of the local server"
         }
       },
       "sessions": "Open sessions that will be closed: {{count}}",

@@ -1679,12 +1679,13 @@
         "on": "attivo",
         "off": "disattivo",
         "unset": "predefinito",
+        "unknownProvider": "un provider sconosciuto",
+        "unreadable": "Le impostazioni di sicurezza attuali non hanno potuto essere lette e quindi non sono state confrontate. Ogni impostazione che questo backup modifica o rimuove è elencata come possibilmente più debole.",
         "entries_one": "{{count}} voce",
         "entries_many": "{{count}} di voci",
         "entries_other": "{{count}} voci",
         "keys": {
-          "localServerTags": "Tag del server locale",
-          "mcpServerAllowedServerIds": "Elenco consentiti del server MCP"
+          "localServerTags": "Tag del server locale"
         }
       },
       "sessions": "Sessioni aperte che verranno chiuse: {{count}}",

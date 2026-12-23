@@ -1666,11 +1666,12 @@
         "on": "päällä",
         "off": "pois",
         "unset": "oletus",
+        "unknownProvider": "tuntematon palveluntarjoaja",
+        "unreadable": "Nykyisiä suojausasetuksiasi ei voitu lukea, joten niitä ei voitu verrata. Jokainen asetus, jonka tämä varmuuskopio muuttaa tai poistaa, on listattu mahdollisesti heikompana.",
         "entries_one": "{{count}} merkintä",
         "entries_other": "{{count}} merkintää",
         "keys": {
-          "localServerTags": "Paikallisen palvelimen tunnisteet",
-          "mcpServerAllowedServerIds": "MCP-palvelimen sallittujen luettelo"
+          "localServerTags": "Paikallisen palvelimen tunnisteet"
         }
       },
       "sessions": "Suljettavat avoimet istunnot: {{count}}",

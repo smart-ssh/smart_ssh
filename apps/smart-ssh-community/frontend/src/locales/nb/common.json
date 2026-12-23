@@ -1666,11 +1666,12 @@
         "on": "på",
         "off": "av",
         "unset": "standard",
+        "unknownProvider": "en ukjent leverandør",
+        "unreadable": "De gjeldende sikkerhetsinnstillingene dine kunne ikke leses og ble derfor ikke sammenlignet. Hver innstilling som denne sikkerhetskopien endrer eller fjerner, vises som muligens svakere.",
         "entries_one": "{{count}} oppføring",
         "entries_other": "{{count}} oppføringer",
         "keys": {
-          "localServerTags": "Merker på den lokale serveren",
-          "mcpServerAllowedServerIds": "Tillatelsesliste for MCP-server"
+          "localServerTags": "Merker på den lokale serveren"
         }
       },
       "sessions": "Åpne økter som lukkes: {{count}}",

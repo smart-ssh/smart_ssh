@@ -1666,11 +1666,12 @@
         "on": "be",
         "off": "ki",
         "unset": "alapértelmezett",
+        "unknownProvider": "ismeretlen szolgáltató",
+        "unreadable": "A jelenlegi biztonsági beállításaid nem voltak olvashatók, ezért nem lehetett összehasonlítani őket. A mentés által módosított vagy eltávolított összes beállítás lehetségesen gyengébbként szerepel.",
         "entries_one": "{{count}} bejegyzés",
         "entries_other": "{{count}} bejegyzés",
         "keys": {
-          "localServerTags": "A helyi kiszolgáló címkéi",
-          "mcpServerAllowedServerIds": "MCP-kiszolgáló engedélyezési listája"
+          "localServerTags": "A helyi kiszolgáló címkéi"
         }
       },
       "sessions": "Bezárásra kerülő nyitott munkamenetek: {{count}}",

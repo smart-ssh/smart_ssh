@@ -2,10 +2,15 @@
 //! I1–I9, U1–U7).
 //!
 //! Flow: [`start_import`] opens and validates the whole file in memory without
-//! touching local data (I1). With empty local data and no changed security
-//! setting it imports at once (I2); otherwise it returns a [`PendingImport`]
+//! touching local data (I1). With empty local data, no changed security
+//! setting and readable local settings it imports at once (I2); otherwise it returns a [`PendingImport`]
 //! with both sets of counts and the security changes (I3, I3a), and
 //! only [`PendingImport::confirm`] changes anything (I4, I5).
+//!
+//! What the user saw is what gets imported: the transaction re-reads the local
+//! data and refuses the import ([`BackupOpError::Conflict`]) when it is no
+//! longer empty where the preview said so, or when the stored security
+//! settings are no longer the ones the preview compared with.
 
 use std::path::{Path, PathBuf};
 
@@ -14,11 +19,14 @@ use base64::Engine;
 use persistence_sqlite::{DatabaseSnapshot, ImportPlan, SecuritySettingRow, SqliteBackupStore};
 use ssh_manager_core::backup::{open, BackupSecret, MAX_FILE_BYTES};
 
-use super::security_diff::{security_changes, SecurityChange};
+use super::security_diff::{canonicalise_provider_id, security_changes, SecurityChange};
+use super::snapshot::stored_settings;
 use super::validate::validate;
-use super::{export_backup, BackupOpError, HostKeyRow, Snapshot, SnapshotCounts, KNOWN_SECTIONS};
+use super::{
+    export_backup, BackupOpError, HostKeyRow, SecuritySettingEntry, Snapshot, SnapshotCounts,
+    KNOWN_SECTIONS,
+};
 use crate::host_key_store::DatabaseHostKeyStore;
-use crate::security_settings::RISK_CLASSIFIER_PROVIDER_KEY;
 
 /// The open terminal sessions (I8). Closing them is the caller's job because
 /// it needs the app shell (events, terminals); the import only asks.
@@ -92,8 +100,13 @@ pub struct ImportPreview {
     /// Security settings whose stored value the import changes; empty when
     /// the file has no security section (#2033).
     pub security_changes: Vec<SecurityChange>,
-    /// The local data is not empty now. For display only: the confirmed import
-    /// decides again on the data it finds then (I4).
+    /// The local security settings could not be read, so
+    /// [`Self::security_changes`] lists every key the import changes or
+    /// removes as possibly weaker instead of a real comparison.
+    pub security_local_unreadable: bool,
+    /// The local data is not empty now. The confirmed import keeps the safety
+    /// backup whenever this was promised, and also when data has appeared
+    /// since (I4).
     pub needs_safety_backup: bool,
 }
 
@@ -114,10 +127,11 @@ pub struct ImportSummary {
 /// Result of [`start_import`] / [`start_import_snapshot`].
 #[derive(Debug)]
 pub enum ImportStart {
-    /// Local data was empty and no security setting changes (I2): done.
+    /// Local data was empty, no security setting changes and the local ones could
+    /// be compared (I2): done.
     Imported(ImportSummary),
-    /// Local data exists or a security setting changes: show the counts and
-    /// the changes and ask (I3).
+    /// Local data exists, a security setting changes or the local ones could not
+    /// be compared: show the counts and the changes and ask (I3).
     NeedsConfirmation(Box<PendingImport>),
 }
 
@@ -126,6 +140,9 @@ pub enum ImportStart {
 pub struct PendingImport {
     snapshot: Snapshot,
     preview: ImportPreview,
+    /// The local security settings as stored when the preview was made; the
+    /// transaction compares them again.
+    previewed_settings: Vec<SecuritySettingEntry>,
 }
 
 impl std::fmt::Debug for PendingImport {
@@ -161,6 +178,15 @@ pub async fn open_backup(path: &Path, secret: BackupSecret) -> Result<Snapshot, 
 /// Whether there is no server, group, rule, note or AI provider (I2).
 fn is_empty(c: &SnapshotCounts) -> bool {
     c.servers == 0 && c.groups == 0 && c.rules == 0 && c.notes == 0 && c.ai_providers == 0
+}
+
+/// [`is_empty`] on the rows read inside the import transaction.
+fn db_is_empty(db: &DatabaseSnapshot) -> bool {
+    db.servers.is_empty()
+        && db.groups.is_empty()
+        && db.rules.is_empty()
+        && db.notes.is_empty()
+        && db.ai_providers.is_empty()
 }
 
 /// Opens the file; imports directly into empty local data when no security
@@ -206,35 +232,44 @@ async fn start(
 /// [`start_import_snapshot`] without the logging.
 async fn start_snapshot(
     ctx: &ImportContext<'_>,
-    snapshot: Snapshot,
+    mut snapshot: Snapshot,
 ) -> Result<ImportStart, BackupOpError> {
     validate(&snapshot)?;
-    let current = Snapshot::read(ctx.store, ctx.host_keys).await?;
-    let local = current.counts();
-    let mut security_changes = security_changes(
-        current.security_settings.as_deref(),
-        snapshot.security_settings.as_deref(),
-    );
-    for c in &mut security_changes {
-        c.provider_name = provider_name(&snapshot, c);
+    if let Some(file) = snapshot.security_settings.as_deref_mut() {
+        // The app reads the provider id as a UUID: store the one form it
+        // compares in, so the shown change and the stored value agree.
+        canonicalise_provider_id(file);
     }
-    // The local section cannot be read (e.g. a stored value of the wrong shape)
-    // while the file replaces it: nothing can be compared, so never import
-    // unseen.
-    let local_security_unknown =
-        current.security_settings.is_none() && snapshot.security_settings.is_some();
+    let (current, previewed_settings) =
+        Snapshot::read_with_stored_settings(ctx.store, ctx.host_keys).await?;
+    let local = current.counts();
+    let diff = security_changes(
+        current.security_settings.as_deref(),
+        &previewed_settings,
+        snapshot.security_settings.as_deref(),
+        &snapshot.ai_providers,
+    );
     let preview = ImportPreview {
         local,
         file: snapshot.counts(),
         open_sessions: ctx.sessions.affected(),
         safety_backup_dir: ctx.safety_dir.to_path_buf(),
         needs_safety_backup: !is_empty(&local),
-        security_changes,
+        security_changes: diff.changes,
+        security_local_unreadable: diff.local_unreadable,
     };
-    let pending = PendingImport { snapshot, preview };
+    let pending = PendingImport {
+        snapshot,
+        preview,
+        previewed_settings,
+    };
     // I2, narrowed (#2033): a backup must not change a security setting
-    // unseen, so empty local data skips the confirmation only when none changes.
-    if is_empty(&local) && pending.preview.security_changes.is_empty() && !local_security_unknown {
+    // unseen, so empty local data skips the confirmation only when none changes
+    // and the local ones could be compared.
+    if is_empty(&local)
+        && pending.preview.security_changes.is_empty()
+        && !pending.preview.security_local_unreadable
+    {
         return pending
             .run(ctx, false, &mut |_| false)
             .await
@@ -243,45 +278,34 @@ async fn start_snapshot(
     Ok(ImportStart::NeedsConfirmation(Box::new(pending)))
 }
 
-/// The name, in the backup, of the second-opinion provider a change selects.
-fn provider_name(snapshot: &Snapshot, change: &SecurityChange) -> Option<String> {
-    if change.key != RISK_CLASSIFIER_PROVIDER_KEY {
-        return None;
-    }
-    let id = change.new_value.as_ref()?.as_str()?;
-    snapshot
-        .ai_providers
-        .iter()
-        .find(|p| p.id.to_string() == id)
-        .map(|p| p.display_name.clone())
-}
-
 impl PendingImport {
     /// The numbers to show before the user confirms.
     pub fn preview(&self) -> &ImportPreview {
         &self.preview
     }
 
-    /// Whether confirming now saves the current data first: decided on the
-    /// local data as it is now, not as it was at the preview (I4.1).
+    /// Whether confirming now saves the current data first (I4.1): when the
+    /// preview promised a safety backup, or when local data has appeared since.
+    /// A preview that promised one keeps it even if the data is gone again.
     pub async fn needs_safety_backup_now(
         &self,
         ctx: &ImportContext<'_>,
     ) -> Result<bool, BackupOpError> {
         let current = Snapshot::read(ctx.store, ctx.host_keys).await?;
-        Ok(!is_empty(&current.counts()))
+        Ok(self.preview.needs_safety_backup || !is_empty(&current.counts()))
     }
 
     /// I4, I5: safety backup (when local data exists), then folder and
-    /// import in one transaction.
-    pub async fn confirm(self, ctx: &ImportContext<'_>) -> Result<ImportSummary, BackupOpError> {
+    /// import in one transaction. Borrows the import: a failure before
+    /// anything was written (e.g. no backup key) leaves it to try again.
+    pub async fn confirm(&self, ctx: &ImportContext<'_>) -> Result<ImportSummary, BackupOpError> {
         self.confirm_with(ctx, &mut |_| false).await
     }
 
     /// As [`Self::confirm`]; `abort_after` can fail a step inside the
     /// transaction (tests).
     pub async fn confirm_with(
-        self,
+        &self,
         ctx: &ImportContext<'_>,
         abort_after: &mut (dyn FnMut(&'static str) -> bool + Send),
     ) -> Result<ImportSummary, BackupOpError> {
@@ -296,7 +320,7 @@ impl PendingImport {
     /// Writes the import; `keep_previous` adds the safety backup and moves
     /// the previous data into a folder (a confirmed import, not I2).
     async fn run(
-        self,
+        &self,
         ctx: &ImportContext<'_>,
         keep_previous: bool,
         abort_after: &mut (dyn FnMut(&'static str) -> bool + Send),
@@ -327,7 +351,18 @@ impl PendingImport {
             now: chrono::Utc::now().to_rfc3339(),
             pending_host_keys: host_keys_json,
         };
-        let outcome = ctx.store.apply_import_with(&plan, abort_after).await?;
+        // The transaction re-reads the local data: where the preview said
+        // "nothing to save" it must still be empty, and the security settings
+        // must still be the ones the preview compared with.
+        let previewed_settings = &self.previewed_settings;
+        let precondition = |current: &DatabaseSnapshot| {
+            (keep_previous || db_is_empty(current))
+                && stored_settings(current).is_ok_and(|now| now == *previewed_settings)
+        };
+        let outcome = ctx
+            .store
+            .apply_import_with(&plan, &precondition, abort_after)
+            .await?;
 
         let host_keys_pending = match complete_pending_host_keys(ctx.store, ctx.host_keys).await {
             Ok(_) => false,

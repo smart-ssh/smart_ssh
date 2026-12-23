@@ -1679,12 +1679,13 @@
         "on": "activé",
         "off": "désactivé",
         "unset": "par défaut",
+        "unknownProvider": "un fournisseur inconnu",
+        "unreadable": "Vos paramètres de sécurité actuels n'ont pas pu être lus et n'ont donc pas pu être comparés. Chaque paramètre que cette sauvegarde modifie ou supprime est indiqué comme potentiellement plus faible.",
         "entries_one": "{{count}} entrée",
         "entries_many": "{{count}} d’entrées",
         "entries_other": "{{count}} entrées",
         "keys": {
-          "localServerTags": "Étiquettes du serveur local",
-          "mcpServerAllowedServerIds": "Liste d’autorisation du serveur MCP"
+          "localServerTags": "Étiquettes du serveur local"
         }
       },
       "sessions": "Sessions ouvertes qui seront fermées : {{count}}",

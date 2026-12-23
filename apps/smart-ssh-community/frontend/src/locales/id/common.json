@@ -1653,10 +1653,11 @@
         "on": "aktif",
         "off": "nonaktif",
         "unset": "bawaan",
+        "unknownProvider": "penyedia yang tidak dikenal",
+        "unreadable": "Pengaturan keamanan Anda saat ini tidak dapat dibaca, sehingga tidak dapat dibandingkan. Setiap pengaturan yang diubah atau dihapus oleh cadangan ini tercantum sebagai kemungkinan lebih lemah.",
         "entries_other": "{{count}} entri",
         "keys": {
-          "localServerTags": "Tag server lokal",
-          "mcpServerAllowedServerIds": "Daftar izin server MCP"
+          "localServerTags": "Tag server lokal"
         }
       },
       "sessions": "Sesi terbuka yang akan ditutup: {{count}}",

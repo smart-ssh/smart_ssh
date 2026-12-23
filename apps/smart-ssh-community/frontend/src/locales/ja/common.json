@@ -1653,10 +1653,11 @@
         "on": "オン",
         "off": "オフ",
         "unset": "既定",
+        "unknownProvider": "不明なプロバイダー",
+        "unreadable": "現在のセキュリティ設定を読み取れなかったため、比較できませんでした。このバックアップが変更または削除する設定はすべて、弱くなる可能性があるものとして表示されます。",
         "entries_other": "{{count}} 件",
         "keys": {
-          "localServerTags": "ローカルサーバーのタグ",
-          "mcpServerAllowedServerIds": "MCP サーバーの許可リスト"
+          "localServerTags": "ローカルサーバーのタグ"
         }
       },
       "sessions": "閉じられる開いているセッション：{{count}}",

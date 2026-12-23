@@ -1067,12 +1067,14 @@ export interface BackupImportPreviewDto {
   needsSafetyBackup: boolean;
   /** Security settings the backup changes (#2033); empty without the section. */
   securityChanges: BackupSecurityChangeDto[];
+  /** The local settings could not be read: every key the backup changes or removes is listed as weaker. */
+  securityLocalUnreadable: boolean;
 }
 export interface BackupSecurityChangeDto {
   key: string;
   /** The change lowers a protection. */
   relaxing: boolean;
-  valueKind: "bool" | "number" | "count" | "text" | "none";
+  valueKind: "bool" | "number" | "count" | "text" | "unknownProvider" | "none";
   value: string | null;
 }
 export interface BackupImportSummaryDto {

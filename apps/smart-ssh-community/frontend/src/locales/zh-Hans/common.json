@@ -1653,10 +1653,11 @@
         "on": "开",
         "off": "关",
         "unset": "默认",
+        "unknownProvider": "未知的提供商",
+        "unreadable": "无法读取你当前的安全设置，因此无法进行比较。此备份更改或移除的每项设置都会列为可能更弱。",
         "entries_other": "{{count}} 项",
         "keys": {
-          "localServerTags": "本地服务器的标签",
-          "mcpServerAllowedServerIds": "MCP 服务器允许列表"
+          "localServerTags": "本地服务器的标签"
         }
       },
       "sessions": "将被关闭的打开会话：{{count}}",

@@ -1666,11 +1666,12 @@
         "on": "açık",
         "off": "kapalı",
         "unset": "varsayılan",
+        "unknownProvider": "bilinmeyen bir sağlayıcı",
+        "unreadable": "Mevcut güvenlik ayarlarınız okunamadığı için karşılaştırılamadı. Bu yedeğin değiştirdiği veya kaldırdığı her ayar, olası şekilde daha zayıf olarak listelenir.",
         "entries_one": "{{count}} giriş",
         "entries_other": "{{count}} giriş",
         "keys": {
-          "localServerTags": "Yerel sunucunun etiketleri",
-          "mcpServerAllowedServerIds": "MCP sunucusu izin listesi"
+          "localServerTags": "Yerel sunucunun etiketleri"
         }
       },
       "sessions": "Kapatılacak açık oturumlar: {{count}}",

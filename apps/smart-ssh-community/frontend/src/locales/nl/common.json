@@ -1666,11 +1666,12 @@
         "on": "aan",
         "off": "uit",
         "unset": "standaard",
+        "unknownProvider": "een onbekende provider",
+        "unreadable": "Je huidige beveiligingsinstellingen konden niet worden gelezen en zijn daarom niet vergeleken. Elke instelling die deze back-up wijzigt of verwijdert, staat als mogelijk zwakker in de lijst.",
         "entries_one": "{{count}} item",
         "entries_other": "{{count}} items",
         "keys": {
-          "localServerTags": "Tags van de lokale server",
-          "mcpServerAllowedServerIds": "Toegestane servers van MCP-server"
+          "localServerTags": "Tags van de lokale server"
         }
       },
       "sessions": "Open sessies die worden gesloten: {{count}}",

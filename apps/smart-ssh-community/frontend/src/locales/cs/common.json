@@ -1692,13 +1692,14 @@
         "on": "zapnuto",
         "off": "vypnuto",
         "unset": "výchozí",
+        "unknownProvider": "neznámý poskytovatel",
+        "unreadable": "Vaše aktuální bezpečnostní nastavení se nepodařilo přečíst, a proto je nebylo možné porovnat. Každé nastavení, které tato záloha mění nebo odstraňuje, je uvedeno jako možná slabší.",
         "entries_one": "{{count}} položka",
         "entries_few": "{{count}} položky",
         "entries_many": "{{count}} položky",
         "entries_other": "{{count}} položek",
         "keys": {
-          "localServerTags": "Štítky místního serveru",
-          "mcpServerAllowedServerIds": "Seznam povolených serverů MCP"
+          "localServerTags": "Štítky místního serveru"
         }
       },
       "sessions": "Otevřené relace, které budou zavřeny: {{count}}",

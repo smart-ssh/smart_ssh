@@ -1679,12 +1679,13 @@
         "on": "ativado",
         "off": "desativado",
         "unset": "padrão",
+        "unknownProvider": "um provedor desconhecido",
+        "unreadable": "Não foi possível ler suas configurações de segurança atuais, então elas não puderam ser comparadas. Cada configuração que este backup altera ou remove aparece como possivelmente mais fraca.",
         "entries_one": "{{count}} entrada",
         "entries_many": "{{count}} de entradas",
         "entries_other": "{{count}} entradas",
         "keys": {
-          "localServerTags": "Tags do servidor local",
-          "mcpServerAllowedServerIds": "Lista de permitidos do servidor MCP"
+          "localServerTags": "Tags do servidor local"
         }
       },
       "sessions": "Sessões abertas que serão fechadas: {{count}}",

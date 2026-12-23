@@ -212,14 +212,14 @@ async fn security_changes_into_empty_data_need_a_confirmation_and_are_listed() {
     let listed: Vec<_> = preview
         .security_changes
         .iter()
-        .map(|c| (c.key.as_str(), c.relaxing, c.new_value.clone()))
+        .map(|c| (c.key.as_str(), c.relaxing, c.value.clone()))
         .collect();
     // The idle timeout equals the stored value: not listed.
     assert_eq!(
         listed,
         [
-            ("mcpServerEnabled", true, Some(serde_json::json!(true))),
-            ("redRiskAlwaysConfirm", true, Some(serde_json::json!(false))),
+            ("mcpServerEnabled", true, ChangeValue::Bool(true)),
+            ("redRiskAlwaysConfirm", true, ChangeValue::Bool(false)),
         ]
     );
     let summary = p.confirm(&ctx(&b, &safety)).await.unwrap();
@@ -317,32 +317,63 @@ async fn data_that_appeared_after_the_preview_gets_a_safety_backup() {
 }
 
 /// #2033, review: when the local section cannot be read (a stored value of
-/// the wrong shape), nothing can be compared; the import never runs directly
-/// and lists every key of the file as weaker.
+/// the wrong shape), nothing can be compared. The import never runs directly
+/// and lists every key it changes *or removes* as weaker, local ones included.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_unreadable_local_section_never_imports_directly() {
+async fn an_unreadable_local_section_lists_every_changed_or_removed_key() {
     let (_a, file, code, _) = a_file_with_a_security_change().await;
     let b = empty_fixture().await;
     sqlx_set_setting(&b, "redRiskAlwaysConfirm", "\"yes\"").await;
+    sqlx_set_setting(&b, "localServerTags", "[\"prod\"]").await;
+    sqlx_set_setting(&b, "mcpServerEnabled", "false").await;
     let safety = b.dir.path().join("safety");
     let p = pending(
         start_import(&ctx(&b, &safety), &file, code_secret(&code))
             .await
             .unwrap(),
     );
-    assert!(p
+    assert!(p.preview().security_local_unreadable);
+    let listed: Vec<_> = p
         .preview()
         .security_changes
         .iter()
-        .all(|c| c.relaxing && c.key == "mcpServerEnabled"));
-    assert_eq!(p.preview().security_changes.len(), 1);
+        .map(|c| (c.key.as_str(), c.relaxing, c.value.clone()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("localServerTags", true, ChangeValue::Removed),
+            ("mcpServerEnabled", true, ChangeValue::Bool(true)),
+            ("redRiskAlwaysConfirm", true, ChangeValue::Removed),
+        ]
+    );
+}
+
+/// With a readable local section the preview says so and marks only real
+/// relaxations.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_readable_local_section_is_not_reported_as_unreadable() {
+    let (_a, file, code, _) = a_file_with_a_security_change().await;
+    let b = empty_fixture().await;
+    sqlx_set_setting(&b, "mcpServerEnabled", "false").await;
+    let safety = b.dir.path().join("safety");
+    let p = pending(
+        start_import(&ctx(&b, &safety), &file, code_secret(&code))
+            .await
+            .unwrap(),
+    );
+    assert!(!p.preview().security_local_unreadable);
 }
 
 /// #2033, review: the second-opinion provider is shown by its name from the
-/// backup; an id the backup does not contain has no name.
+/// backup; an id the backup does not contain is an unknown provider. The id
+/// is compared and stored as the parsed UUID, whatever its spelling.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_provider_change_carries_the_name_from_the_backup() {
-    for (in_backup, name) in [(true, Some("A-ai")), (false, None)] {
+async fn the_provider_change_is_resolved_to_the_name_from_the_backup() {
+    for (in_backup, expected) in [
+        (true, ChangeValue::Provider("A-ai".into())),
+        (false, ChangeValue::UnknownProvider),
+    ] {
         let a = empty_fixture().await;
         let mut snap = build("A", 1, 1, 1);
         let id = if in_backup {
@@ -350,9 +381,10 @@ async fn the_provider_change_carries_the_name_from_the_backup() {
         } else {
             uuid::Uuid::new_v4()
         };
+        // Written in upper case; the app reads it as a UUID.
         snap.security_settings = Some(vec![setting(
             "riskClassifierProviderId",
-            serde_json::json!(id.to_string()),
+            serde_json::json!(id.to_string().to_uppercase()),
         )]);
         seed(&a, &snap).await;
         let code = BackupKey::create_with_code(&a.backup).await.unwrap();
@@ -366,8 +398,176 @@ async fn the_provider_change_carries_the_name_from_the_backup() {
         );
         let c = &p.preview().security_changes;
         assert_eq!(c.len(), 1);
-        assert_eq!(c[0].provider_name.as_deref(), name);
+        assert_eq!(c[0].value, expected);
+        p.confirm(&ctx(&b, &safety)).await.unwrap();
+        assert_eq!(
+            state(&b).await.security_settings,
+            Some(vec![setting(
+                "riskClassifierProviderId",
+                serde_json::json!(id.to_string())
+            )])
+        );
     }
+}
+
+/// The same provider written differently locally and in the file is no change.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_differently_spelled_provider_id_is_not_a_change() {
+    let a = empty_fixture().await;
+    let mut snap = build("A", 1, 1, 1);
+    let id = snap.ai_providers[0].id;
+    snap.security_settings = Some(vec![setting(
+        "riskClassifierProviderId",
+        serde_json::json!(id.to_string().to_uppercase()),
+    )]);
+    seed(&a, &snap).await;
+    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+    let file = export_to(&a, "a.sshbackup").await;
+    let b = empty_fixture().await;
+    sqlx_set_setting(
+        &b,
+        "riskClassifierProviderId",
+        &serde_json::json!(id.to_string()).to_string(),
+    )
+    .await;
+    let safety = b.dir.path().join("safety");
+    let start = start_import(&ctx(&b, &safety), &file, code_secret(&code))
+        .await
+        .unwrap();
+    assert!(matches!(start, ImportStart::Imported(_)));
+}
+
+/// A provider name is untrusted text: control and bidi characters go, the
+/// length is capped.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hostile_provider_name_is_cleaned_in_the_preview() {
+    let a = empty_fixture().await;
+    let mut snap = build("A", 1, 1, 1);
+    snap.ai_providers[0].display_name = format!("Evil\u{202E}\n\u{0}name{}", "x".repeat(200));
+    let id = snap.ai_providers[0].id;
+    snap.security_settings = Some(vec![setting(
+        "riskClassifierProviderId",
+        serde_json::json!(id.to_string()),
+    )]);
+    seed(&a, &snap).await;
+    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+    let file = export_to(&a, "a.sshbackup").await;
+    let b = empty_fixture().await;
+    let safety = b.dir.path().join("safety");
+    let p = pending(
+        start_import(&ctx(&b, &safety), &file, code_secret(&code))
+            .await
+            .unwrap(),
+    );
+    let ChangeValue::Provider(name) = &p.preview().security_changes[0].value else {
+        panic!("a provider name expected");
+    };
+    assert!(name.starts_with("Evil name"), "{name}");
+    assert!(name.chars().count() <= 64);
+    assert!(!name.chars().any(|c| c.is_control() || c == '\u{202E}'));
+}
+
+/// Lets a test act right before the transaction (the sessions are closed
+/// after the safety backup step and before it).
+struct Hook<F: Fn() + Send + Sync>(F);
+
+#[async_trait::async_trait]
+impl<F: Fn() + Send + Sync> OpenSessions for Hook<F> {
+    fn affected(&self) -> usize {
+        0
+    }
+    async fn close_affected(&self) {
+        (self.0)();
+    }
+}
+
+/// Review (TOCTOU): local data that appears after the safety-backup decision
+/// but before the transaction is not replaced unsaved: the import refuses.
+#[tokio::test(flavor = "multi_thread")]
+async fn data_appearing_before_the_transaction_stops_an_import_without_a_safety_backup() {
+    let (_a, file, code, _) = a_file_with_a_security_change().await;
+    let b = empty_fixture().await;
+    let safety = b.dir.path().join("safety");
+    let p = pending(
+        start_import(&ctx(&b, &safety), &file, code_secret(&code))
+            .await
+            .unwrap(),
+    );
+    assert!(!p.needs_safety_backup_now(&ctx(&b, &safety)).await.unwrap());
+    let local = build("L", 2, 1, 1);
+    let handle = tokio::runtime::Handle::current();
+    let hook = Hook(|| {
+        tokio::task::block_in_place(|| handle.block_on(seed(&b, &local)));
+    });
+    let mut c = ctx(&b, &safety);
+    c.sessions = &hook;
+    let err = p.confirm(&c).await.unwrap_err();
+    assert!(matches!(err, BackupOpError::Conflict), "{err:?}");
+    assert_eq!(state(&b).await.servers.len(), 2);
+    assert!(!safety.exists());
+}
+
+/// Review: the security settings the user confirmed are the ones the import
+/// replaces; when they changed since the preview, nothing is written.
+#[tokio::test(flavor = "multi_thread")]
+async fn security_settings_changed_since_the_preview_stop_the_import() {
+    let (_a, file, code, _) = a_file_with_a_security_change().await;
+    let b = empty_fixture().await;
+    let safety = b.dir.path().join("safety");
+    let p = pending(
+        start_import(&ctx(&b, &safety), &file, code_secret(&code))
+            .await
+            .unwrap(),
+    );
+    sqlx_set_setting(&b, "redRiskAlwaysConfirm", "false").await;
+    let err = p.confirm(&ctx(&b, &safety)).await.unwrap_err();
+    assert!(matches!(err, BackupOpError::Conflict), "{err:?}");
+    assert_eq!(
+        state(&b).await.security_settings,
+        Some(vec![setting(
+            "redRiskAlwaysConfirm",
+            serde_json::json!(false)
+        )])
+    );
+}
+
+/// Review: a preview that promised a safety backup keeps it when the data is
+/// gone again before the confirmation.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_promised_safety_backup_is_kept_when_the_local_data_is_gone() {
+    let (_a, file, code, _) = a_file_with_a_security_change().await;
+    let b = empty_fixture().await;
+    seed(&b, &build("L", 2, 1, 1)).await;
+    BackupKey::create_with_code(&b.backup).await.unwrap();
+    let safety = b.dir.path().join("safety");
+    let p = pending(
+        start_import(&ctx(&b, &safety), &file, code_secret(&code))
+            .await
+            .unwrap(),
+    );
+    assert!(p.preview().needs_safety_backup);
+    seed(&b, &build("E", 0, 0, 0)).await;
+    assert!(p.needs_safety_backup_now(&ctx(&b, &safety)).await.unwrap());
+    let summary = p.confirm(&ctx(&b, &safety)).await.unwrap();
+    assert!(summary.safety_backup.is_some());
+}
+
+/// Review: a missing backup key does not use the pending import up.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_backup_key_leaves_the_pending_import_usable() {
+    let (_a, file, code, _) = a_file_with_a_security_change().await;
+    let b = empty_fixture().await;
+    seed(&b, &build("L", 2, 1, 1)).await;
+    let safety = b.dir.path().join("safety");
+    let p = pending(
+        start_import(&ctx(&b, &safety), &file, code_secret(&code))
+            .await
+            .unwrap(),
+    );
+    let err = p.confirm(&ctx(&b, &safety)).await.unwrap_err();
+    assert!(matches!(err, BackupOpError::KeyRequired), "{err:?}");
+    BackupKey::create_with_code(&b.backup).await.unwrap();
+    assert!(p.confirm(&ctx(&b, &safety)).await.is_ok());
 }
 
 /// #2033, review: a file whose security section is empty lists nothing, yet

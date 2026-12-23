@@ -1692,13 +1692,14 @@
         "on": "włączone",
         "off": "wyłączone",
         "unset": "domyślne",
+        "unknownProvider": "nieznany dostawca",
+        "unreadable": "Nie udało się odczytać Twoich bieżących ustawień bezpieczeństwa, więc nie można ich było porównać. Każde ustawienie, które ta kopia zmienia lub usuwa, jest wymienione jako potencjalnie słabsze.",
         "entries_one": "{{count}} wpis",
         "entries_few": "{{count}} wpisy",
         "entries_many": "{{count}} wpisów",
         "entries_other": "{{count}} wpisu",
         "keys": {
-          "localServerTags": "Tagi serwera lokalnego",
-          "mcpServerAllowedServerIds": "Lista dozwolonych serwera MCP"
+          "localServerTags": "Tagi serwera lokalnego"
         }
       },
       "sessions": "Otwarte sesje do zamknięcia: {{count}}",

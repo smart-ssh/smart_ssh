@@ -1666,11 +1666,12 @@
         "on": "an",
         "off": "aus",
         "unset": "Standard",
+        "unknownProvider": "ein unbekannter Anbieter",
+        "unreadable": "Deine aktuellen Sicherheitseinstellungen konnten nicht gelesen werden und wurden deshalb nicht verglichen. Jede Einstellung, die dieses Backup ändert oder entfernt, steht als möglicherweise schwächer in der Liste.",
         "entries_one": "{{count}} Eintrag",
         "entries_other": "{{count}} Einträge",
         "keys": {
-          "localServerTags": "Tags des lokalen Servers",
-          "mcpServerAllowedServerIds": "Zulassungsliste des MCP-Servers"
+          "localServerTags": "Tags des lokalen Servers"
         }
       },
       "sessions": "Offene Sitzungen, die geschlossen werden: {{count}}",

@@ -3,14 +3,19 @@
 //! Compares the stored local values with the ones in the file, key by key;
 //! defaults play no part in *whether* a setting differs. They only decide
 //! whether a change relaxes protection, because a missing key is read with its
-//! default by the app.
+//! default by the app. The second-opinion provider id is compared as a parsed
+//! UUID, the way the app reads it.
 
 use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+use persistence_sqlite::AiProviderRow;
+use ssh_manager_core::filter::is_deceptive_unicode;
+use uuid::Uuid;
+
 use super::SecuritySettingEntry;
-use crate::security_settings::LOCAL_SERVER_TAGS_KEY;
+use crate::security_settings::{LOCAL_SERVER_TAGS_KEY, RISK_CLASSIFIER_PROVIDER_KEY};
 
 /// Stored value meaning "never" for the elevated idle timeout.
 const IDLE_NEVER: u64 = 0;
@@ -20,6 +25,27 @@ const IDLE_DEFAULT: u64 = 15;
 /// stored value as [`IDLE_DEFAULT`].
 const IDLE_ALLOWED: [u64; 5] = [5, 15, 30, 60, IDLE_NEVER];
 
+/// What a changed setting is set to, as the confirmation shows it. Resolved
+/// where the change is built, so the display never depends on a half-filled
+/// field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChangeValue {
+    /// The file has no value: the app reads its default.
+    Removed,
+    Bool(bool),
+    Number(u64),
+    /// A list; only its length is shown.
+    Count(usize),
+    /// The second opinion has no provider selected.
+    NoProvider,
+    /// The name of the selected provider in the backup, cleaned for display
+    /// (see [`display_name`]).
+    Provider(String),
+    /// The selected provider id is not a provider of the backup (or has no
+    /// usable name), so after the import the second opinion has none.
+    UnknownProvider,
+}
+
 /// One security setting whose value the import would change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecurityChange {
@@ -28,45 +54,147 @@ pub struct SecurityChange {
     /// The change lowers a protection (see [`relaxes`]).
     pub relaxing: bool,
     /// The value after the import as the app will act on it (the idle timeout
-    /// is shown as the app reads it); `None` when the file removes the key.
-    pub new_value: Option<Value>,
-    /// For the second-opinion provider: the name of the provider in the
-    /// backup, filled in by the import. `None` for every other key.
-    pub provider_name: Option<String>,
+    /// is shown as the app reads it).
+    pub value: ChangeValue,
+}
+
+/// The result of comparing the security settings.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SecurityDiff {
+    pub changes: Vec<SecurityChange>,
+    /// The local settings could not be read, so nothing could be compared
+    /// reliably: [`Self::changes`] lists every key the import changes or
+    /// removes, each as possibly weaker.
+    pub local_unreadable: bool,
+}
+
+/// The longest provider name shown in the confirmation, in characters.
+const MAX_NAME_CHARS: usize = 64;
+
+/// A provider name comes from the file and is untrusted: control, bidi and
+/// other invisible characters are dropped, whitespace runs collapse to one
+/// space and the length is capped. The frontend puts it in quotation marks.
+fn display_name(raw: &str) -> String {
+    let mut out = String::new();
+    let mut count = 0;
+    for c in raw.chars().map(|c| if c.is_whitespace() { ' ' } else { c }) {
+        if c.is_control() || is_deceptive_unicode(c) {
+            continue;
+        }
+        if c == ' ' && (out.is_empty() || out.ends_with(' ')) {
+            continue;
+        }
+        if count == MAX_NAME_CHARS {
+            break;
+        }
+        out.push(c);
+        count += 1;
+    }
+    out.trim_end().to_string()
+}
+
+/// The provider id in the form the app compares: the parsed UUID, written
+/// hyphenated and lower case. Anything else is returned as it is.
+fn canonical_provider_id(v: &Value) -> Value {
+    v.as_str()
+        .and_then(|s| Uuid::parse_str(s).ok())
+        .map_or_else(|| v.clone(), |id| Value::from(id.to_string()))
+}
+
+/// Rewrites the provider id of the file's settings to its canonical form, so
+/// the stored value, the comparison and the shown name all mean the same
+/// provider.
+pub(super) fn canonicalise_provider_id(file: &mut [SecuritySettingEntry]) {
+    for e in file
+        .iter_mut()
+        .filter(|e| e.key == RISK_CLASSIFIER_PROVIDER_KEY)
+    {
+        e.value = canonical_provider_id(&e.value);
+    }
+}
+
+fn same_value(key: &str, a: Option<&Value>, b: Option<&Value>) -> bool {
+    if key == RISK_CLASSIFIER_PROVIDER_KEY {
+        return a.map(canonical_provider_id) == b.map(canonical_provider_id);
+    }
+    a == b
 }
 
 /// Every key whose stored value differs between `local` and `file`, in key
 /// order. A backup without the section (`file` is `None`) changes nothing,
-/// because the import then leaves the local settings alone. When the local
-/// section is unknown (`local` is `None`), nothing can be compared: every key
-/// of the file is listed and marked as weaker.
+/// because the import then leaves the local settings alone.
+///
+/// `local` is `None` when the local section cannot be read as settings (a
+/// stored value of the wrong shape); `stored` is then the raw stored content.
+/// Nothing can be compared reliably, so every key the import changes or
+/// removes is listed as weaker and [`SecurityDiff::local_unreadable`] is set.
+/// `providers` are the providers of the backup, which name the selected one.
 pub(super) fn security_changes(
     local: Option<&[SecuritySettingEntry]>,
+    stored: &[SecuritySettingEntry],
     file: Option<&[SecuritySettingEntry]>,
-) -> Vec<SecurityChange> {
+    providers: &[AiProviderRow],
+) -> SecurityDiff {
     let Some(file) = file else {
-        return Vec::new();
+        return SecurityDiff::default();
     };
+    let local_unreadable = local.is_none();
     let map = |rows: &[SecuritySettingEntry]| -> BTreeMap<String, Value> {
         rows.iter()
             .map(|e| (e.key.clone(), e.value.clone()))
             .collect()
     };
-    let local_unknown = local.is_none();
-    let local = map(local.unwrap_or(&[]));
+    let local = map(local.unwrap_or(stored));
     let file = map(file);
     let mut keys: Vec<&String> = local.keys().chain(file.keys()).collect();
     keys.sort();
     keys.dedup();
-    keys.into_iter()
-        .filter(|k| local_unknown || local.get(*k) != file.get(*k))
+    let changes = keys
+        .into_iter()
+        .filter(|k| !same_value(k, local.get(*k), file.get(*k)))
         .map(|k| SecurityChange {
             key: k.clone(),
-            relaxing: local_unknown || relaxes(k, local.get(k), file.get(k)),
-            new_value: effective_value(k, file.get(k)),
-            provider_name: None,
+            relaxing: local_unreadable || relaxes(k, local.get(k), file.get(k)),
+            value: change_value(k, file.get(k), providers),
         })
-        .collect()
+        .collect();
+    SecurityDiff {
+        changes,
+        local_unreadable,
+    }
+}
+
+/// What the app acts on after the import, for display.
+fn change_value(key: &str, v: Option<&Value>, providers: &[AiProviderRow]) -> ChangeValue {
+    if key == RISK_CLASSIFIER_PROVIDER_KEY {
+        return match v {
+            None | Some(Value::Null) => ChangeValue::NoProvider,
+            Some(v) => provider_value(v, providers),
+        };
+    }
+    match v {
+        Some(Value::Bool(b)) => ChangeValue::Bool(*b),
+        Some(v) if key == "elevatedIdleTimeoutMinutes" => {
+            ChangeValue::Number(idle_minutes(Some(v)))
+        }
+        Some(Value::Number(n)) => n.as_u64().map_or(ChangeValue::Removed, ChangeValue::Number),
+        Some(Value::Array(a)) => ChangeValue::Count(a.len()),
+        _ => ChangeValue::Removed,
+    }
+}
+
+/// The selected provider by its name in the backup; an id that parses to no
+/// provider of the backup, or whose name is empty after cleaning, is unknown.
+fn provider_value(v: &Value, providers: &[AiProviderRow]) -> ChangeValue {
+    let Some(id) = v.as_str().and_then(|s| Uuid::parse_str(s).ok()) else {
+        return ChangeValue::UnknownProvider;
+    };
+    providers
+        .iter()
+        .find(|p| p.id == id)
+        .map(|p| display_name(&p.display_name))
+        .filter(|name| !name.is_empty())
+        .map_or(ChangeValue::UnknownProvider, ChangeValue::Provider)
 }
 
 fn effective_bool(v: Option<&Value>, default: bool) -> bool {
@@ -92,14 +220,6 @@ fn idle_rank(v: Option<&Value>) -> u64 {
     match idle_minutes(v) {
         IDLE_NEVER => u64::MAX,
         n => n,
-    }
-}
-
-/// What the app will act on after the import, for display.
-fn effective_value(key: &str, v: Option<&Value>) -> Option<Value> {
-    match (key, v) {
-        ("elevatedIdleTimeoutMinutes", Some(v)) => Some(Value::from(idle_minutes(Some(v)))),
-        _ => v.cloned(),
     }
 }
 
@@ -141,15 +261,17 @@ mod tests {
     fn one(old: Option<Value>, new: Option<Value>, key: &str) -> Vec<SecurityChange> {
         let l: Vec<_> = old.map(|v| e(key, v)).into_iter().collect();
         let f: Vec<_> = new.map(|v| e(key, v)).into_iter().collect();
-        security_changes(Some(&l), Some(&f))
+        security_changes(Some(&l), &l, Some(&f), &[]).changes
     }
 
     #[test]
     fn equal_values_and_an_absent_section_list_nothing() {
         let a = vec![e("redRiskAlwaysConfirm", json!(true))];
-        assert!(security_changes(Some(&a), Some(&a)).is_empty());
-        assert!(security_changes(Some(&a), None).is_empty());
-        assert!(security_changes(None, None).is_empty());
+        assert!(security_changes(Some(&a), &a, Some(&a), &[])
+            .changes
+            .is_empty());
+        assert!(security_changes(Some(&a), &a, None, &[]).changes.is_empty());
+        assert!(security_changes(None, &a, None, &[]).changes.is_empty());
     }
 
     #[test]
@@ -213,7 +335,7 @@ mod tests {
     fn a_key_the_file_lacks_is_a_change_to_the_default() {
         let c = one(Some(json!(false)), None, "redRiskAlwaysConfirm");
         assert_eq!(c.len(), 1);
-        assert_eq!(c[0].new_value, None);
+        assert_eq!(c[0].value, ChangeValue::Removed);
         assert!(!c[0].relaxing);
         let c = one(Some(json!(15)), None, "elevatedIdleTimeoutMinutes");
         assert!(!c[0].relaxing);
@@ -250,24 +372,143 @@ mod tests {
             Some(json!(7)),
             "elevatedIdleTimeoutMinutes",
         );
-        assert_eq!(c[0].new_value, Some(json!(15)));
+        assert_eq!(c[0].value, ChangeValue::Number(15));
         let c = one(
             Some(json!(60)),
             Some(json!(0)),
             "elevatedIdleTimeoutMinutes",
         );
-        assert_eq!(c[0].new_value, Some(json!(0)));
+        assert_eq!(c[0].value, ChangeValue::Number(0));
     }
 
     #[test]
-    fn an_unknown_local_section_lists_every_key_as_weaker() {
+    fn an_unreadable_local_section_lists_every_changed_or_removed_key_as_weaker() {
+        // Raw local content: one key the file changes, one it removes, one it
+        // keeps, and the file adds a fourth.
+        let stored = vec![
+            e("redRiskAlwaysConfirm", json!("not a bool")),
+            e("localServerTags", json!(["prod"])),
+            e("riskClassifierEnabled", json!(true)),
+        ];
         let f = vec![
             e("redRiskAlwaysConfirm", json!(true)),
+            e("riskClassifierEnabled", json!(true)),
             e("mcpServerEnabled", json!(false)),
         ];
-        let c = security_changes(None, Some(&f));
-        assert_eq!(c.len(), 2);
-        assert!(c.iter().all(|c| c.relaxing));
+        let d = security_changes(None, &stored, Some(&f), &[]);
+        assert!(d.local_unreadable);
+        let keys: Vec<_> = d.changes.iter().map(|c| c.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "localServerTags",
+                "mcpServerEnabled",
+                "redRiskAlwaysConfirm"
+            ]
+        );
+        assert!(d.changes.iter().all(|c| c.relaxing));
+        let removed = &d.changes[0];
+        assert_eq!(removed.value, ChangeValue::Removed);
+    }
+
+    #[test]
+    fn a_readable_local_section_is_not_marked_unreadable() {
+        let a = vec![e("redRiskAlwaysConfirm", json!(true))];
+        assert!(!security_changes(Some(&a), &a, Some(&a), &[]).local_unreadable);
+    }
+
+    fn provider(id: Uuid, name: &str) -> AiProviderRow {
+        AiProviderRow {
+            id,
+            provider_type: "openai".into(),
+            display_name: name.into(),
+            base_url: None,
+            model: "m".into(),
+            supports_native_tool_calling: false,
+            credential_ref: None,
+            is_active: true,
+            created_at: String::new(),
+            updated_at: String::new(),
+            extra_headers: "{}".into(),
+            attestation_url: None,
+            max_tokens_override: None,
+            web_research_enabled: false,
+            extension_kind: None,
+            extension_settings: None,
+        }
+    }
+
+    #[test]
+    fn the_provider_id_is_compared_as_a_parsed_uuid() {
+        let id = Uuid::new_v4();
+        let upper = id.to_string().to_uppercase();
+        let braced = format!("{{{id}}}");
+        let l = vec![e(RISK_CLASSIFIER_PROVIDER_KEY, json!(id.to_string()))];
+        for spelling in [upper, braced, id.simple().to_string()] {
+            let f = vec![e(RISK_CLASSIFIER_PROVIDER_KEY, json!(spelling))];
+            let d = security_changes(Some(&l), &l, Some(&f), &[provider(id, "P")]);
+            assert!(d.changes.is_empty(), "{spelling}");
+        }
+    }
+
+    #[test]
+    fn the_provider_is_shown_by_its_cleaned_name_or_as_unknown() {
+        let id = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let l: Vec<SecuritySettingEntry> = Vec::new();
+        let show = |value: Value, providers: &[AiProviderRow]| {
+            let f = vec![e(RISK_CLASSIFIER_PROVIDER_KEY, value)];
+            security_changes(Some(&l), &l, Some(&f), providers).changes[0]
+                .value
+                .clone()
+        };
+        let named = provider(id, "  My\u{202E} \n\tprovider \u{200B}  ");
+        assert_eq!(
+            show(
+                json!(id.to_string().to_uppercase()),
+                std::slice::from_ref(&named)
+            ),
+            ChangeValue::Provider("My provider".into())
+        );
+        // An id the backup has no provider for, and a name that is empty once
+        // cleaned, are both "unknown".
+        assert_eq!(
+            show(json!(other.to_string()), std::slice::from_ref(&named)),
+            ChangeValue::UnknownProvider
+        );
+        assert_eq!(
+            show(json!(id.to_string()), &[provider(id, "\u{202E}\u{0}")]),
+            ChangeValue::UnknownProvider
+        );
+        assert_eq!(show(Value::Null, &[named]), ChangeValue::NoProvider);
+    }
+
+    #[test]
+    fn a_provider_name_is_capped() {
+        let id = Uuid::new_v4();
+        let long = "x".repeat(500);
+        let l: Vec<SecuritySettingEntry> = Vec::new();
+        let f = vec![e(RISK_CLASSIFIER_PROVIDER_KEY, json!(id.to_string()))];
+        let d = security_changes(Some(&l), &l, Some(&f), &[provider(id, &long)]);
+        let ChangeValue::Provider(name) = &d.changes[0].value else {
+            panic!("provider expected");
+        };
+        assert_eq!(name.chars().count(), MAX_NAME_CHARS);
+    }
+
+    #[test]
+    fn canonicalising_rewrites_only_the_provider_id() {
+        let id = Uuid::new_v4();
+        let mut f = vec![
+            e(
+                RISK_CLASSIFIER_PROVIDER_KEY,
+                json!(id.to_string().to_uppercase()),
+            ),
+            e("mcpServerEnabled", json!(true)),
+        ];
+        canonicalise_provider_id(&mut f);
+        assert_eq!(f[0].value, json!(id.to_string()));
+        assert_eq!(f[1].value, json!(true));
     }
 
     #[test]
@@ -277,7 +518,8 @@ mod tests {
             e("redRiskAlwaysConfirm", json!(false)),
             e("mcpServerEnabled", json!(true)),
         ];
-        let keys: Vec<_> = security_changes(Some(&l), Some(&f))
+        let keys: Vec<_> = security_changes(Some(&l), &l, Some(&f), &[])
+            .changes
             .into_iter()
             .map(|c| c.key)
             .collect();

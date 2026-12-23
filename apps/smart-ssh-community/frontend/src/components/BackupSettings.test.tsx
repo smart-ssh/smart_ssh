@@ -182,7 +182,7 @@ describe("BackupSettings", () => {
     it("counts first; cancel changes nothing; confirm shows the summary and reloads", async () => {
       vi.mocked(api.startBackupImport).mockResolvedValue({
         imported: null,
-        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 2, safetyBackupDir: "/docs/Smart SSH backups", needsSafetyBackup: true, securityChanges: [] },
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 2, safetyBackupDir: "/docs/Smart SSH backups", needsSafetyBackup: true, securityChanges: [], securityLocalUnreadable: false },
       });
       vi.mocked(api.backupKeyStatus).mockResolvedValue({ exists: true, hasCode: true, hasPassphrase: false });
       vi.mocked(api.confirmBackupImport).mockResolvedValue({
@@ -217,7 +217,7 @@ describe("BackupSettings", () => {
       platformState.value = "android";
       vi.mocked(api.startBackupImport).mockResolvedValue({
         imported: null,
-        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/docs/Smart SSH backups", needsSafetyBackup: true, securityChanges: [] },
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/docs/Smart SSH backups", needsSafetyBackup: true, securityChanges: [], securityLocalUnreadable: false },
       });
       renderSection();
       await open();
@@ -229,7 +229,7 @@ describe("BackupSettings", () => {
     it("Change… updates the shown safety folder; cancelling the picker keeps it", async () => {
       vi.mocked(api.startBackupImport).mockResolvedValue({
         imported: null,
-        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/docs/Smart SSH backups", needsSafetyBackup: true, securityChanges: [] },
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/docs/Smart SSH backups", needsSafetyBackup: true, securityChanges: [], securityLocalUnreadable: false },
       });
       renderSection();
       await open();
@@ -253,6 +253,7 @@ describe("BackupSettings", () => {
           openSessions: 0,
           safetyBackupDir: "/docs/Smart SSH backups",
           needsSafetyBackup: false,
+          securityLocalUnreadable: false,
           securityChanges: [
             { key: "redRiskAlwaysConfirm", relaxing: true, valueKind: "bool", value: "false" },
             { key: "mcpServerAllowedServerIds", relaxing: true, valueKind: "count", value: "3" },
@@ -276,11 +277,11 @@ describe("BackupSettings", () => {
       const items = within(screen.getByRole("alertdialog")).getAllByRole("listitem").map((li) => li.textContent);
       expect(items).toEqual([
         "Always confirm on red risk: off (weaker)",
-        "MCP server allow list: 3 entries (weaker)",
+        "Server allow list (reachable via MCP): 3 entries (weaker)",
         "Switch off elevated rights after inactivity: Never (weaker)",
         "Confirmation timeout: default",
         "Enable MCP server: on (weaker)",
-        "Provider for the second opinion: Local model",
+        "Provider for the second opinion: “Local model”",
         "Tags of the local server: 1 entry (weaker)",
       ]);
       expect(screen.queryByText(/Your current data is saved first to/)).toBeNull();
@@ -299,6 +300,7 @@ describe("BackupSettings", () => {
           openSessions: 0,
           safetyBackupDir: "/d",
           needsSafetyBackup: false,
+          securityLocalUnreadable: false,
           securityChanges: [
             { key: "elevatedIdleTimeoutMinutes", relaxing: true, valueKind: "number", value: "60" },
             { key: "mcpServerConfirmTimeoutSecs", relaxing: false, valueKind: "number", value: "300" },
@@ -317,10 +319,37 @@ describe("BackupSettings", () => {
       ]);
     });
 
+    it("#2033: says when the current settings could not be compared and names an unknown provider", async () => {
+      vi.mocked(api.startBackupImport).mockResolvedValue({
+        imported: null,
+        preview: {
+          local: { servers: 0, groups: 0, rules: 0, notes: 0, aiProviders: 0 },
+          file: FILE_COUNTS,
+          openSessions: 0,
+          safetyBackupDir: "/d",
+          needsSafetyBackup: false,
+          securityLocalUnreadable: true,
+          securityChanges: [
+            { key: "redRiskAlwaysConfirm", relaxing: true, valueKind: "none", value: null },
+            { key: "riskClassifierProviderId", relaxing: true, valueKind: "unknownProvider", value: null },
+          ],
+        },
+      });
+      renderSection();
+      await open();
+      const dialog = within(await screen.findByRole("alertdialog"));
+      expect(dialog.getByText(/could not be read, so they could not be compared/)).toBeTruthy();
+      const items = dialog.getAllByRole("listitem").map((li) => li.textContent);
+      expect(items).toEqual([
+        "Always confirm on red risk: default (weaker)",
+        "Provider for the second opinion: an unknown provider (weaker)",
+      ]);
+    });
+
     it("#2033: asks for the backup key when the local data now needs a safety backup", async () => {
       vi.mocked(api.startBackupImport).mockResolvedValue({
         imported: null,
-        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/d", needsSafetyBackup: false, securityChanges: [] },
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/d", needsSafetyBackup: false, securityChanges: [], securityLocalUnreadable: false },
       });
       vi.mocked(api.confirmBackupImport).mockRejectedValueOnce({ message: "key", code: "BACKUP_KEY_REQUIRED" });
       renderSection();
@@ -335,7 +364,7 @@ describe("BackupSettings", () => {
     it("without a security section no security lines are shown", async () => {
       vi.mocked(api.startBackupImport).mockResolvedValue({
         imported: null,
-        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/d", needsSafetyBackup: true, securityChanges: [] },
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/d", needsSafetyBackup: true, securityChanges: [], securityLocalUnreadable: false },
       });
       renderSection();
       await open();

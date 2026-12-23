@@ -6,9 +6,9 @@ use ssh_manager_core::sync::lock_tolerating_poison;
 use tauri::{AppHandle, State};
 
 use app_logic::backup::{
-    export_backup, start_import, BackupKey, BackupKeyStatus, BackupOpError, ExportSummary,
-    ImportContext, ImportPreview, ImportStart, ImportSummary, PendingImport, SecurityChange,
-    SnapshotCounts,
+    export_backup, start_import, BackupKey, BackupKeyStatus, BackupOpError, ChangeValue,
+    ExportSummary, ImportContext, ImportPreview, ImportStart, ImportSummary, PendingImport,
+    SecurityChange, SnapshotCounts,
 };
 use app_logic::error::{CommandError, CommandResult};
 use app_logic::state::AppState;
@@ -254,18 +254,23 @@ pub struct BackupImportPreviewDto {
     pub safety_backup_dir: String,
     pub needs_safety_backup: bool,
     pub security_changes: Vec<BackupSecurityChangeDto>,
+    /// The local settings could not be read: `security_changes` lists every
+    /// key the import changes or removes as possibly weaker.
+    pub security_local_unreadable: bool,
 }
 
 /// One security setting the import changes (#2033). Only values of
 /// non-secret settings travel; lists are reduced to their length and the
-/// second-opinion provider is shown by its name in the backup.
+/// second-opinion provider is shown by its name in the backup (cleaned and
+/// capped by the import; the frontend quotes it).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupSecurityChangeDto {
     pub key: String,
     pub relaxing: bool,
-    /// `bool`, `number`, `count`, `text` (a provider name) or `none` (removed,
-    /// `null` or a provider the backup does not contain).
+    /// `bool`, `number`, `count`, `text` (a provider name), `unknownProvider`
+    /// (an id that is not a provider of the backup) or `none` (removed, or no
+    /// provider selected).
     pub value_kind: &'static str,
     pub value: Option<String>,
 }
@@ -277,17 +282,13 @@ fn backup_key_missing(needs_safety_backup: bool, key_exists: bool) -> bool {
 }
 
 fn security_change_dto(c: &SecurityChange) -> BackupSecurityChangeDto {
-    use serde_json::Value;
-    let (value_kind, value) = match &c.new_value {
-        Some(Value::Bool(b)) => ("bool", Some(b.to_string())),
-        Some(Value::Number(n)) => ("number", Some(n.to_string())),
-        Some(Value::Array(a)) => ("count", Some(a.len().to_string())),
-        // The only string setting is a provider id, shown as the name.
-        Some(Value::String(_)) => match &c.provider_name {
-            Some(name) => ("text", Some(name.clone())),
-            None => ("none", None),
-        },
-        _ => ("none", None),
+    let (value_kind, value) = match &c.value {
+        ChangeValue::Bool(b) => ("bool", Some(b.to_string())),
+        ChangeValue::Number(n) => ("number", Some(n.to_string())),
+        ChangeValue::Count(n) => ("count", Some(n.to_string())),
+        ChangeValue::Provider(name) => ("text", Some(name.clone())),
+        ChangeValue::UnknownProvider => ("unknownProvider", None),
+        ChangeValue::NoProvider | ChangeValue::Removed => ("none", None),
     };
     BackupSecurityChangeDto {
         key: c.key.clone(),
@@ -323,6 +324,7 @@ fn preview_dto(p: &ImportPreview) -> BackupImportPreviewDto {
         safety_backup_dir: p.safety_backup_dir.to_string_lossy().into_owned(),
         needs_safety_backup: p.needs_safety_backup,
         security_changes: p.security_changes.iter().map(security_change_dto).collect(),
+        security_local_unreadable: p.security_local_unreadable,
     }
 }
 
@@ -470,7 +472,8 @@ async fn apply_restored_security_settings(app: &AppHandle, state: &AppState) {
 }
 
 /// I1–I3: opens the chosen file with a recovery code (`kind` = `code`) or a
-/// passphrase (`passphrase`). Changes nothing unless local data is empty and no security setting changes.
+/// passphrase (`passphrase`). Changes nothing unless local data is empty, no
+/// security setting changes and the local ones could be compared.
 #[tauri::command]
 pub async fn start_backup_import(
     app: AppHandle,
@@ -533,9 +536,8 @@ pub async fn confirm_backup_import(
     slot: State<'_, BackupImportSlot>,
 ) -> CommandResult<BackupImportSummaryDto> {
     // I4.1: without a backup key the safety backup cannot be written; the
-    // pending import stays so the user can set the key up and retry. Whether
-    // there is anything to save is decided on the local data as it is now, not
-    // as it was at the preview.
+    // pending import stays so the user can set the key up and retry. A safety
+    // backup is written when the preview promised one or local data exists now.
     let safety_dir = lock_tolerating_poison(&slot.safety_dir)
         .clone()
         .unwrap_or_else(|| default_safety_dir(&app));
@@ -563,8 +565,19 @@ pub async fn confirm_backup_import(
     };
     // The pending import holds the decrypted content; the staged file is done.
     slot.clear_file();
-    *lock_tolerating_poison(&slot.safety_dir) = None;
-    let summary = pending.confirm(&ctx).await.map_err(command_error)?;
+    let result = pending.confirm(&ctx).await;
+    if matches!(result, Err(BackupOpError::KeyRequired)) {
+        // Nothing was written (the key went away after the check above): keep
+        // the import and the chosen folder so the user can set the key up and
+        // retry.
+        let mut waiting = slot.pending.lock().await;
+        if waiting.is_none() {
+            *waiting = Some(pending);
+        }
+    } else {
+        *lock_tolerating_poison(&slot.safety_dir) = None;
+    }
+    let summary = result.map_err(command_error)?;
     apply_restored_security_settings(&app, &state).await;
     Ok(summary_dto(summary))
 }
@@ -593,42 +606,39 @@ mod tests {
     }
 
     /// #2033: the value kinds the import dialog renders; a list reaches the
-    /// frontend only as its length.
+    /// frontend only as its length, a provider only as its name.
     #[test]
     fn test_security_change_dto_maps_value_kinds() {
-        let dto = |value: Option<serde_json::Value>| {
-            security_change_dto(&SecurityChange {
+        let kinds = |value: ChangeValue| {
+            let d = security_change_dto(&SecurityChange {
                 key: "k".into(),
                 relaxing: true,
-                new_value: value,
-                provider_name: Some("Local model".into()),
-            })
-        };
-        let kinds = |v| {
-            let d = dto(v);
+                value,
+            });
             (d.value_kind, d.value, d.relaxing)
         };
         assert_eq!(
-            kinds(Some(serde_json::json!(false))),
+            kinds(ChangeValue::Bool(false)),
             ("bool", Some("false".into()), true)
         );
         assert_eq!(
-            kinds(Some(serde_json::json!(15))),
+            kinds(ChangeValue::Number(15)),
             ("number", Some("15".into()), true)
         );
         assert_eq!(
-            kinds(Some(serde_json::json!(["a-secret-looking-id", "b"]))),
+            kinds(ChangeValue::Count(2)),
             ("count", Some("2".into()), true)
         );
-        // The provider id never travels, only the name from the backup.
         assert_eq!(
-            kinds(Some(serde_json::json!(
-                "0c9e2b0a-7e46-4c0e-9d0f-1f6a3f2f9c11"
-            ))),
+            kinds(ChangeValue::Provider("Local model".into())),
             ("text", Some("Local model".into()), true)
         );
-        assert_eq!(kinds(Some(serde_json::Value::Null)), ("none", None, true));
-        assert_eq!(kinds(None), ("none", None, true));
+        assert_eq!(
+            kinds(ChangeValue::UnknownProvider),
+            ("unknownProvider", None, true)
+        );
+        assert_eq!(kinds(ChangeValue::NoProvider), ("none", None, true));
+        assert_eq!(kinds(ChangeValue::Removed), ("none", None, true));
     }
 
     /// Issue #887: every backup failure reaches the frontend with a code.

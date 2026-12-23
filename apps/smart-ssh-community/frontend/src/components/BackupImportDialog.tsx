@@ -81,8 +81,8 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- opens the file picker once on mount
   }, []);
 
-  // The names as the settings screens show them; only the two lists have a
-  // text of their own.
+  // The names as the settings screens show them; only the local server's
+  // tags have a text of their own.
   const settingName = (key: string) => {
     switch (key) {
       case "redRiskAlwaysConfirm":
@@ -100,7 +100,7 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
       case "localServerTags":
         return t("backup.confirm.security.keys.localServerTags");
       case "mcpServerAllowedServerIds":
-        return t("backup.confirm.security.keys.mcpServerAllowedServerIds");
+        return t("mcpServer.allowListLabel");
       default:
         return key;
     }
@@ -112,6 +112,11 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
         return t(c.value === "true" ? "backup.confirm.security.on" : "backup.confirm.security.off");
       case "count":
         return t("backup.confirm.security.entries", { count: Number(c.value) });
+      case "unknownProvider":
+        return t("backup.confirm.security.unknownProvider");
+      case "text":
+        // A provider name from the backup, shown as a quoted name.
+        return c.key === "riskClassifierProviderId" ? `“${c.value ?? ""}”` : (c.value ?? "");
       case "none":
         return c.key === "riskClassifierProviderId"
           ? t("aiProvider.riskClassifierNoProvider")
@@ -287,6 +292,9 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
           {preview.securityChanges.length > 0 && (
             <div>
               <p>{t("backup.confirm.security.heading")}</p>
+              {preview.securityLocalUnreadable && (
+                <p className="text-danger-fg-soft">{t("backup.confirm.security.unreadable")}</p>
+              )}
               <ul className="list-disc pl-5">
                 {preview.securityChanges.map((c) => (
                   <li key={c.key} className={c.relaxing ? "text-danger-fg-soft" : undefined}>

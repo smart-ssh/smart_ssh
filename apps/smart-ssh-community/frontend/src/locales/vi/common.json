@@ -1653,10 +1653,11 @@
         "on": "bật",
         "off": "tắt",
         "unset": "mặc định",
+        "unknownProvider": "một nhà cung cấp không xác định",
+        "unreadable": "Không thể đọc cài đặt bảo mật hiện tại của bạn nên không thể so sánh. Mọi cài đặt mà bản sao lưu này thay đổi hoặc xóa đều được liệt kê là có thể yếu hơn.",
         "entries_other": "{{count}} mục",
         "keys": {
-          "localServerTags": "Thẻ của máy chủ cục bộ",
-          "mcpServerAllowedServerIds": "Danh sách cho phép của máy chủ MCP"
+          "localServerTags": "Thẻ của máy chủ cục bộ"
         }
       },
       "sessions": "Phiên đang mở sẽ bị đóng: {{count}}",

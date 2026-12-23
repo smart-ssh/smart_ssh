@@ -1666,11 +1666,12 @@
         "on": "på",
         "off": "av",
         "unset": "standard",
+        "unknownProvider": "en okänd leverantör",
+        "unreadable": "Dina nuvarande säkerhetsinställningar kunde inte läsas och jämfördes därför inte. Varje inställning som den här säkerhetskopian ändrar eller tar bort visas som möjligen svagare.",
         "entries_one": "{{count}} post",
         "entries_other": "{{count}} poster",
         "keys": {
-          "localServerTags": "Taggar för den lokala servern",
-          "mcpServerAllowedServerIds": "Tillåtelselista för MCP-server"
+          "localServerTags": "Taggar för den lokala servern"
         }
       },
       "sessions": "Öppna sessioner som stängs: {{count}}",

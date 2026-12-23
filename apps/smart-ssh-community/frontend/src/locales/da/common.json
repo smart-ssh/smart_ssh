@@ -1666,11 +1666,12 @@
         "on": "til",
         "off": "fra",
         "unset": "standard",
+        "unknownProvider": "en ukendt udbyder",
+        "unreadable": "Dine nuværende sikkerhedsindstillinger kunne ikke læses og blev derfor ikke sammenlignet. Hver indstilling, som denne sikkerhedskopi ændrer eller fjerner, vises som muligvis svagere.",
         "entries_one": "{{count}} post",
         "entries_other": "{{count}} poster",
         "keys": {
-          "localServerTags": "Mærker på den lokale server",
-          "mcpServerAllowedServerIds": "Tilladelsesliste for MCP-server"
+          "localServerTags": "Mærker på den lokale server"
         }
       },
       "sessions": "Åbne sessioner, der lukkes: {{count}}",
