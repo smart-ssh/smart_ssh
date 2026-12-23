@@ -192,7 +192,10 @@ the proposed command or path text as is**, without redaction
   same path, authentication and kind (or a safe result); any other unsafe
   path (a reported path that fails validation counts as an unsafe entry and is bound in escaped form), a switch between passwordless and password start (e.g. the sudo rule
   changed in between), another kind, or a consent missing one of the three
-  parts, asks again before the stored password is sent. The consent is not stored anywhere and a
+  parts, asks again before the stored password is sent. When elevated
+  operations are still running, these read-only checks and the consent question
+  come before the question about stopping them, so cancelling the unsafe
+  question stops nothing. The consent is not stored anywhere and a
   pending dialog is dropped on a connection or mode change. Without a usable
   sudo rule or stored password an unsafe path still refuses with no sudoers
   line, and a started unsafe channel keeps its warning in the file browser.
