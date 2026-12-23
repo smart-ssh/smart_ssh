@@ -185,11 +185,14 @@ the proposed command or path text as is**, without redaction
   "confirmation needed" with the unsafe path, no `sudo` start command is sent
   and the stored password is not used. Only an explicit "Start anyway" repeats
   the call, and the consent is that very path started with that very sudo
-  authentication (passwordless or stored password): the checks run again, and
-  the channel starts only if they report the same unsafe path and the same
-  authentication (or a safe result); any other unsafe path, or a switch
-  between passwordless and password start (e.g. the sudo rule changed in
-  between), asks again before the stored password is sent. The consent is not stored anywhere and a
+  authentication (passwordless or stored password) for that very kind of
+  result (the check failed or was unreadable vs. it found an unsafe entry; a
+  consent for one never covers the other, though both can name the same
+  path): the checks run again, and the channel starts only if they report the
+  same path, authentication and kind (or a safe result); any other unsafe
+  path (a reported path that fails validation counts as an unsafe entry and is bound in escaped form), a switch between passwordless and password start (e.g. the sudo rule
+  changed in between), another kind, or a consent missing one of the three
+  parts, asks again before the stored password is sent. The consent is not stored anywhere and a
   pending dialog is dropped on a connection or mode change. Without a usable
   sudo rule or stored password an unsafe path still refuses with no sudoers
   line, and a started unsafe channel keeps its warning in the file browser.
@@ -206,12 +209,14 @@ the proposed command or path text as is**, without redaction
   revokes a running channel at once. It only restricts; it never lifts a check.
   Commands the app itself builds and runs over the exec channel either
   contain only values from a fixed safe character set (the sudo check, the
-  start of `sftp-server`) or run under `/bin/sh -c` (the sudo write fallback,
-  the probes of the elevated file browser), with every value quoted so that
-  sh, bash, zsh, csh/tcsh and fish read it the same way; the login shell of
-  the account then only passes one quoted word on. A file path with control characters is refused before the
-  write fallback runs ([Spec 0020](docs/specs/0020-sftp-file-transfer.md),
-  §4.3).
+  start of `sftp-server`) or run under `/bin/sh -c`. The probes of the elevated file
+  browser quote every value so that sh, bash, zsh, csh/tcsh and fish read it
+  the same way. The sudo write fallback passes its file paths as octal digits
+  after a fixed script, which `/bin/sh` decodes into positional arguments, so
+  no path text reaches the login shell at all (newlines and `!` stay data
+  for csh/tcsh/fish) and a path starting with `-` follows `--`. Only a path
+  with a NUL byte is refused before the fallback runs
+  ([Spec 0020](docs/specs/0020-sftp-file-transfer.md), §4.3).
 
 - **Connect-time capability probes (issue #1666).** Without an SFTP
   subsystem the connect and the reconnect start a non-elevated `sftp-server`
@@ -400,7 +405,7 @@ the start stops with the data directory error dialog. An instance with such an o
 | Secrets: SSH passwords, private keys, passphrases, certificates, sudo passwords, AI API keys, MCP token | Database `smart-ssh.db`, table `secrets` | Whole file encrypted with SQLCipher |
 | Database key (root key) | OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) — **or**, if you set a master password, a key file `smart-ssh.db.master-key` next to the database | Keychain: protected by the OS. Key file: root key wrapped with ChaCha20-Poly1305 under a key derived from your master password with Argon2id |
 | Known host keys | Database `smart-ssh.db`, table `known_host_keys` | Whole file encrypted with SQLCipher (a former `host_keys.json` is moved in once and removed) |
-| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server) | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token) as an optional, strictly validated section |
+| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server) | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token) as an optional, strictly validated section; an import replaces them wholesale, so it first lists every changed setting (weakening ones marked) and always asks for confirmation when one changes or the local settings cannot be read to compare, even into empty local data; when the local section cannot be read, every key the import changes or removes is listed as possibly weaker; a second opinion that stays on without a usable provider (none selected, or an id with no provider in the file) is marked weaker; the provider name in the confirmation comes from the file and is untrusted (control, invisible, quotation and combining characters removed, capped, shown as labelled data in its own element); the import transaction refuses when the local data differs from what the safety backup holds, so settings and data saved while the backup is written are never replaced unsaved (host keys are written after the transaction, so a host key trusted during the import may be replaced and has to be confirmed again, see #2036) ([Spec 0109](docs/specs/0109-verschluesseltes-backup.md), I3a) |
 | Other app settings (language, layout, …) | `settings.json` | Plaintext, no secrets and nothing that changes a confirmation; the MCP token is not stored here, only a marker bound to it that cannot be made without a key from the encrypted store |
 | Logs | Log directory | Plaintext; no content at the default level (see below) |
 | Edit copies of remote files you open in a local editor | User cache directory, one folder per data directory and session | Plaintext; owner-only permissions on Unix; removed when editing ends, the session disconnects, and at startup |
