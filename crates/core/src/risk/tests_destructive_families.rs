@@ -677,3 +677,14 @@ fn every_read_command_of_a_segment_is_checked() {
     }
     assert!(secret_path_read_reason("gtar tf x.tgz cat notes.txt").is_none());
 }
+
+#[test]
+fn a_redirection_after_a_multibyte_blank_is_read_without_panicking() {
+    for c in [
+        "echo\u{85}x>y",
+        "cd\u{a0}>&2 dev",
+        "é>&2 cd>x dev && dd of=sdb",
+    ] {
+        let _ = classify(c);
+    }
+}

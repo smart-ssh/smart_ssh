@@ -669,7 +669,7 @@ fn extended_secret_read_reason_in(
         }
 
         // Every read command of the segment gets the archive and bulk-read
-        // checks, not only the first one (`gtar --version; grep -r …`).
+        // checks, not only the first one (`gtar tf x.tgz grep -r key .`).
         let readers: Vec<usize> = words
             .iter()
             .enumerate()
@@ -1223,9 +1223,10 @@ pub(super) fn cd_prefixes_found(command: &str) -> (Vec<String>, bool) {
 }
 
 /// `command` without the `&`, `|` or `;` that is part of a redirection
-/// operator and with a redirection split off `cd`/`pushd` (`>&2`, `<&3`, `>|f`, `>;f`, `&>f`, `&>>f`), outside quotes: the
-/// command splitter would cut a `cd` there, and the operand behind the
-/// operator would be read as another command.
+/// operator (`>&2`, `<&3`, `>|f`, `>;f`, `&>f`, `&>>f`), outside quotes, and
+/// with a redirection split off `cd`/`pushd`. The command splitter would cut a
+/// `cd` at such an operator, and the operand behind it would be read as
+/// another command.
 fn without_glued_redirection_operators(command: &str) -> String {
     let mut out = String::with_capacity(command.len());
     let mut quote: Option<char> = None;
@@ -1270,10 +1271,12 @@ fn without_glued_redirection_operators(command: &str) -> String {
                 '<' | '>'
                     if {
                         let word_start = out
-                            .rfind(|c: char| {
+                            .char_indices()
+                            .rev()
+                            .find(|(_, c)| {
                                 c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')')
                             })
-                            .map_or(0, |index| index + 1);
+                            .map_or(0, |(index, c)| index + c.len_utf8());
                         matches!(out[word_start..].to_lowercase().as_str(), "cd" | "pushd")
                     } =>
                 {
