@@ -25,6 +25,7 @@ export const GPL3_COMPATIBLE = {
   "BSL-1.0": "Boost license, permissive, GPL-compatible (not BUSL)",
   blessing: "public-domain style blessing, no restrictions",
   WTFPL: "permissive, GPL-compatible",
+  NCSA: "University of Illinois/NCSA license, MIT/BSD-style permissive, GPL-compatible",
 };
 
 /** Problems for the entries of a `deny.toml` (path), one string each. */
