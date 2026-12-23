@@ -161,6 +161,76 @@ impl Parser<'_, '_> {
 
     // ---- assignments -----------------------------------------------------
 
+    /// The offset (in the word) of the `]` that ends the subscript opened by
+    /// the `[` at `open`; `Ok(None)` when there is none. The `]` is searched
+    /// in the unquoted text of the word, expansions and quotes being skipped
+    /// as units; an escape in the subscript makes the word unreadable,
+    /// because its end depends on the shell.
+    #[inline(never)]
+    fn subscript_end(&self, word: &Word, open: usize) -> Parse<Option<usize>> {
+        let Some(text) = word.span.slice(self.input) else {
+            return Ok(None);
+        };
+        let (base, bytes) = (word.span.start, text.as_bytes());
+        let mut at = open;
+        let mut depth = 0usize;
+        loop {
+            if at >= bytes.len() {
+                return Ok(None);
+            }
+            let part = word
+                .parts
+                .iter()
+                .find(|p| p.span.start <= base + at && base + at < p.span.end);
+            match part {
+                Some(part)
+                    if matches!(part.kind, PartKind::Escape | PartKind::LineContinuation) =>
+                {
+                    return Err(Self::ambiguous(word.span));
+                }
+                Some(part) if !matches!(part.kind, PartKind::Literal | PartKind::Glob) => {
+                    at = part.span.end - base;
+                    continue;
+                }
+                None => return Ok(None),
+                Some(_) => {}
+            }
+            match bytes[at] {
+                b'[' => depth += 1,
+                b']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Ok(Some(at));
+                    }
+                }
+                _ => {}
+            }
+            at += 1;
+        }
+    }
+
+    /// An element `[subscript]=value` of an array literal: the shell
+    /// evaluates the subscript as arithmetic, like that of an assignment.
+    #[inline(never)]
+    fn check_element_subscript(&self, word: &Word) -> Parse<()> {
+        let Some(close) = (if word
+            .span
+            .slice(self.input)
+            .is_some_and(|t| t.starts_with('['))
+        {
+            self.subscript_end(word, 0)?
+        } else {
+            None
+        }) else {
+            return Ok(());
+        };
+        let base = word.span.start;
+        match clip_parts(&word.parts, Span::new(base + 1, base + close)) {
+            Some(parts) if !hides_arithmetic_code(&parts, self.input) => Ok(()),
+            _ => Err(Self::ambiguous(word.span)),
+        }
+    }
+
     /// Splits `name=`, `name+=` or `name[index]=` off the start of a word:
     /// `(name, index, append, end of the operator)`, offsets in the input.
     /// `Ok(None)` is no assignment. The `]` that ends a subscript is searched
@@ -184,43 +254,11 @@ impl Parser<'_, '_> {
         let mut at = name_len;
         let mut index = None;
         if bytes.get(at) == Some(&b'[') {
-            let open = at;
-            let mut depth = 0usize;
-            loop {
-                if at >= bytes.len() {
-                    return Ok(None);
-                }
-                let part = word
-                    .parts
-                    .iter()
-                    .find(|p| p.span.start <= base + at && base + at < p.span.end);
-                match part {
-                    Some(part)
-                        if matches!(part.kind, PartKind::Escape | PartKind::LineContinuation) =>
-                    {
-                        return Err(Self::ambiguous(word.span));
-                    }
-                    Some(part) if !matches!(part.kind, PartKind::Literal | PartKind::Glob) => {
-                        at = part.span.end - base;
-                        continue;
-                    }
-                    None => return Ok(None),
-                    Some(_) => {}
-                }
-                match bytes[at] {
-                    b'[' => depth += 1,
-                    b']' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
-                at += 1;
-            }
-            index = Some(Span::new(base + open + 1, base + at));
-            at += 1;
+            let Some(close) = self.subscript_end(word, at)? else {
+                return Ok(None);
+            };
+            index = Some(Span::new(base + at + 1, base + close));
+            at = close + 1;
         }
         let append = bytes.get(at) == Some(&b'+');
         let equals = at + usize::from(append);
@@ -304,7 +342,9 @@ impl Parser<'_, '_> {
                     self.bump();
                 }
                 Class::Word(_) | Class::Op(Operator::LBrace | Operator::RBrace) => {
-                    elements.push(self.bump_word());
+                    let element = self.bump_word();
+                    self.check_element_subscript(&element)?;
+                    elements.push(element);
                 }
                 Class::Op(Operator::RParen) => {
                     let close = self.bump().token.span;

@@ -485,21 +485,21 @@ fn while_until_for_select_loops() {
 
 #[test]
 fn arithmetic_for_and_arithmetic_command() {
-    let input = "for ((i=0; i<$(n); i++)) do a; done";
+    let input = "for ((i=0; i<$n; i++)) do a; done";
     let program = tree(input);
     let CompoundKind::ArithFor { header, body } = &compound(&program).kind else {
         panic!("not an arithmetic for");
     };
-    assert_eq!(at(input, header.span), "i=0; i<$(n); i++");
+    assert_eq!(at(input, header.span), "i=0; i<$n; i++");
     assert_eq!(at(input, body.span), "a;");
-    assert_eq!(simple_texts(input), ["n", "a"]);
-    let input = "(( 1 + $(y) )) && z";
+    assert_eq!(simple_texts(input), ["a"]);
+    let input = "(( 1 + $y )) && z";
     let program = tree(input);
     let CompoundKind::Arithmetic(expr) = &compound_of_first(&program).kind else {
         panic!("not arithmetic");
     };
-    assert_eq!(at(input, expr.span), " 1 + $(y) ");
-    assert_eq!(simple_texts(input), ["y", "z"]);
+    assert_eq!(at(input, expr.span), " 1 + $y ");
+    assert_eq!(simple_texts(input), ["z"]);
     // `((` must be adjacent: with a space it is a subshell inside a subshell.
     assert!(matches!(
         compound(&tree("( (a) )")).kind,
@@ -626,19 +626,18 @@ fn first_part(input: &str) -> PartKind {
 
 #[test]
 fn substitutions_hold_programs() {
-    let input = "echo $(a; b) `c d` <(e) >(f) \"$(g)\" ${x:-$(h)} $(( $(i) + 1 ))";
+    let input = "echo $(a; b) `c d` <(e) >(f) \"$(g)\" ${x:-$(h)} $(( $i + 1 ))";
     assert_eq!(
         simple_texts(input),
         [
-            "echo $(a; b) `c d` <(e) >(f) \"$(g)\" ${x:-$(h)} $(( $(i) + 1 ))",
+            "echo $(a; b) `c d` <(e) >(f) \"$(g)\" ${x:-$(h)} $(( $i + 1 ))",
             "a",
             "b",
             "c d",
             "e",
             "f",
             "g",
-            "h",
-            "i"
+            "h"
         ]
     );
     let PartKind::CommandSubstitutionTree(program) = first_part("echo $(a; b)") else {

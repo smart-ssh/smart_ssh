@@ -335,55 +335,47 @@ pub enum FlagKind {
     InvisibleFormat,
 }
 
-/// Whether `parts` hold an expansion other than a bare `$name` or `${name}`
-/// (also inside double quotes). Next to `-eq`, … and `-v` the shell evaluates
-/// the expanded value as arithmetic, and a subscript in it can run a command
-/// that no static text shows. A `$'…'` string with a backslash escape counts
-/// too: `$'\x5b'` is a `[` that the text does not show.
-pub(crate) fn has_computed_expansion(parts: &[WordPart], input: &str) -> bool {
+/// Whether `parts`, which the shell evaluates as arithmetic, can hide a
+/// command from the tree (ADR 0184). The value of an expansion is evaluated
+/// again, and a subscript in it can run a command that no static text shows.
+/// So the text must hold no more than digits, names, operators and plain
+/// variable references: an expansion other than `$name`, `${name}`, `${#name}`
+/// or an arithmetic expansion (read and checked itself) hides code, and so do
+/// quoted or escaped text with a `[`, `$` or backtick, and a `$'…'` string
+/// with a backslash escape (`$'\x5b'` is a `[` that the text does not show).
+/// Every arithmetic context asks this one question: the operands of `${…}`,
+/// subscripts, `$((…))`, `$[…]`, `((…))`, `for ((…))` and `[[ … -eq … ]]`.
+pub(crate) fn hides_arithmetic_code(parts: &[WordPart], input: &str) -> bool {
+    hides_code(parts, input, false)
+}
+
+fn hides_code(parts: &[WordPart], input: &str, quoted: bool) -> bool {
     parts.iter().any(|part| match &part.kind {
-        PartKind::Parameter(parameter) => {
-            parameter.subscript.is_some()
-                || parameter.op.is_some()
-                || parameter.prefix != ParamPrefix::None
-        }
+        PartKind::Parameter(parameter) => match parameter.prefix {
+            // The length is a number. A subscript was checked when it was read.
+            ParamPrefix::Length => parameter.op.is_some(),
+            ParamPrefix::None => parameter.subscript.is_some() || parameter.op.is_some(),
+            ParamPrefix::Indirect => true,
+        },
         PartKind::DoubleQuoted(inner) | PartKind::LocaleQuoted(inner) => {
-            has_computed_expansion(inner, input)
+            hides_code(inner, input, true)
         }
         PartKind::AnsiCQuoted => part
             .span
             .slice(input)
-            .is_none_or(|text| text.contains('\\')),
-        PartKind::Literal
-        | PartKind::SingleQuoted
-        | PartKind::Escape
-        | PartKind::LineContinuation
+            // Without the `$'` that opens it.
+            .is_none_or(|text| text.contains('\\') || has_code_byte(text.get(2..).unwrap_or(""))),
+        PartKind::SingleQuoted | PartKind::Escape => {
+            part.span.slice(input).is_none_or(has_code_byte)
+        }
+        PartKind::Literal => quoted && part.span.slice(input).is_none_or(has_code_byte),
+        // Refused when it was read, unless its text is plain itself.
+        PartKind::Arithmetic(_) => false,
+        PartKind::LineContinuation
         | PartKind::Tilde
         | PartKind::Glob
         | PartKind::BraceExpansion => false,
         _ => true,
-    })
-}
-
-/// Whether `parts`, which the shell evaluates as arithmetic (a substring
-/// offset or length, a subscript), can hide a command from the tree: an
-/// expansion whose value is evaluated ([`has_computed_expansion`]), or quoted
-/// or escaped text with a `[`, `$` or backtick, which the shell evaluates as
-/// a nested subscript or substitution although the tree holds it as text.
-pub(crate) fn hides_arithmetic_code(parts: &[WordPart], input: &str) -> bool {
-    has_computed_expansion(parts, input) || quoted_text_hides_code(parts, input, false)
-}
-
-fn quoted_text_hides_code(parts: &[WordPart], input: &str, quoted: bool) -> bool {
-    parts.iter().any(|part| match &part.kind {
-        PartKind::DoubleQuoted(inner) | PartKind::LocaleQuoted(inner) => {
-            quoted_text_hides_code(inner, input, true)
-        }
-        PartKind::SingleQuoted | PartKind::AnsiCQuoted | PartKind::Escape => {
-            part.span.slice(input).is_none_or(has_code_byte)
-        }
-        PartKind::Literal => quoted && part.span.slice(input).is_none_or(has_code_byte),
-        _ => false,
     })
 }
 

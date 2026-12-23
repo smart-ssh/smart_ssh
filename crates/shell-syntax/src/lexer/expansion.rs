@@ -245,6 +245,10 @@ impl Lexer<'_> {
             })
         });
         match parts {
+            // The value of an expansion in it is evaluated again.
+            Ok(parts) if hides_arithmetic_code(&parts, self.input) => {
+                Err(LexError::AmbiguousConstruct)
+            }
             Ok(parts) => Ok(part(PartKind::Arithmetic(parts), start, self.pos)),
             Err(LexError::UnterminatedArithmetic) => Err(LexError::AmbiguousConstruct),
             Err(other) => Err(other),
@@ -367,6 +371,9 @@ impl Lexer<'_> {
             }
         }
         self.bump();
+        if hides_arithmetic_code(&parts, self.input) {
+            return Err(LexError::AmbiguousConstruct);
+        }
         Ok(part(PartKind::Arithmetic(parts), start, self.pos))
     }
 

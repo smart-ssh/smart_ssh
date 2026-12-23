@@ -9,7 +9,7 @@ use crate::ast::{
 };
 use crate::lexer::Mode;
 use crate::span::Span;
-use crate::token::{has_computed_expansion, Operator, PartKind, Token, TokenKind, Word};
+use crate::token::{hides_arithmetic_code, Operator, PartKind, Token, TokenKind, Word};
 
 impl Parser<'_, '_> {
     /// A compound command with the redirections after it.
@@ -89,7 +89,9 @@ impl Parser<'_, '_> {
             // The POSIX shells read `((` as two subshells (DIALECT, #1988),
             // so only text that cannot be a command is read as arithmetic,
             // and the shell evaluates a subscript, which can run a command.
-            if !is_plain_arithmetic(&expression, self.input) {
+            if !is_plain_arithmetic(&expression, self.input)
+                || hides_arithmetic_code(&expression.parts, self.input)
+            {
                 return Err(Self::ambiguous(expression.span));
             }
             return Ok(CompoundKind::Arithmetic(expression));
@@ -194,7 +196,9 @@ impl Parser<'_, '_> {
                 return Err(self.fail());
             }
             let header = self.arithmetic_expression()?;
-            if has_subscript(&header, self.input) {
+            if has_subscript(&header, self.input)
+                || hides_arithmetic_code(&header.parts, self.input)
+            {
                 return Err(Self::ambiguous(header.span));
             }
             self.finish_loop_head();
@@ -366,7 +370,7 @@ impl Parser<'_, '_> {
                 .is_some_and(|text| OPERATORS.contains(&text))
         }) && words
             .iter()
-            .any(|w| has_subscript(w, self.input) || has_computed_expansion(&w.parts, self.input))
+            .any(|w| has_subscript(w, self.input) || hides_arithmetic_code(&w.parts, self.input))
     }
 }
 

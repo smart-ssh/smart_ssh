@@ -27,7 +27,7 @@ fn every_construct_returns_its_commands() {
         ("until a; do b; done", &["a", "b"]),
         ("for x in $(a); do b; done", &["a", "b"]),
         ("for x; do b; done", &["b"]),
-        ("for ((i=0;i<$(a);i++)); do b; done", &["a", "b"]),
+        ("for ((i=0;i<$n;i++)); do b; done", &["b"]),
         ("select x in a b; do c; done", &["c"]),
         (
             "case $(a) in b) c;; d) e;& f) g;;& esac",
@@ -43,20 +43,20 @@ fn every_construct_returns_its_commands() {
         ("coproc N { a; }", &["a"]),
         ("coproc { a; }", &["a"]),
         ("[[ $(a) == $(b) ]]", &["a", "b"]),
-        ("(( $(a) ))", &["a"]),
+        ("(( $a ))", &[]),
         ("echo $(a)", &["echo $(a)", "a"]),
         ("echo `a`", &["echo `a`", "a"]),
         ("echo <(a) >(b)", &["echo <(a) >(b)", "a", "b"]),
         ("echo \"$(a)\"", &["echo \"$(a)\"", "a"]),
         ("echo ${x:-$(a)}", &["echo ${x:-$(a)}", "a"]),
-        ("echo ${x[$i]}", &["echo ${x[$i]}"]),
-        ("echo $(( $(a) ))", &["echo $(( $(a) ))", "a"]),
+        ("echo ${x[$((i+1))]}", &["echo ${x[$((i+1))]}"]),
+        ("echo $(( $a + 1 ))", &["echo $(( $a + 1 ))"]),
         (
             "echo $(echo $(a))",
             &["echo $(echo $(a))", "echo $(a)", "a"],
         ),
         ("a=$(b)", &["a=$(b)", "b"]),
-        ("a[$i]=1", &["a[$i]=1"]),
+        ("a[$((i+1))]=1", &["a[$((i+1))]=1"]),
         ("a=($(b))", &["a=($(b))", "b"]),
         ("a >$(b)", &["a >$(b)", "b"]),
         ("a <<< $(b)", &["a <<< $(b)", "b"]),
@@ -438,8 +438,8 @@ fn arithmetic_that_the_shells_read_differently_is_ambiguous() {
     // Read as arithmetic.
     for input in [
         "(( 1 + 2 ))",
-        "(( $(a) ))",
         "(( $x < 3 ))",
+        "(( ${#x} + $((1)) ))",
         "for ((;;)); do a; done",
     ] {
         assert!(!has_opaque(input), "{input:?}");
@@ -460,10 +460,10 @@ fn arithmetic_that_the_shells_read_differently_is_ambiguous() {
     assert_ambiguous("[[ ${a:-b[$(c)]} -eq 1 ]]", &[]);
     assert_ambiguous("[[ \"${a:-b}\" -ge 1 ]]", &[]);
     assert_ambiguous("[[ $(a) -eq 1 ]]", &[]);
-    assert_ambiguous("[[ ${#a} -eq 1 ]]", &[]);
+    assert!(!has_opaque("[[ ${#a} -eq 1 ]]"));
     assert_ambiguous("[[ ${!a} -eq 1 ]]", &[]);
     assert!(!has_opaque("[[ ${#a} == 1 ]]"));
-    assert_ambiguous("[[ -v $((1)) ]]", &[]);
+    assert!(!has_opaque("[[ -v $((1)) ]]"));
     assert!(!has_opaque("[[ ${a[1]} == b ]]"));
     assert!(!has_opaque("[[ $a -eq ${b} ]]"));
     assert!(!has_opaque("[[ ${a} -eq 1 ]]"));
@@ -543,9 +543,9 @@ fn function_substitutions_hold_a_program() {
 fn bracket_arithmetic_holds_nested_substitutions() {
     for (input, commands) in [
         ("echo $[1 + 2]", vec!["echo $[1 + 2]"]),
-        ("echo $[$(a) + `b`]", vec!["echo $[$(a) + `b`]", "a", "b"]),
+        ("echo $[$a + $((1))]", vec!["echo $[$a + $((1))]"]),
         ("echo $[x[1] + 2]", vec!["echo $[x[1] + 2]"]),
-        ("echo \"$[$(a)]\"", vec!["echo \"$[$(a)]\"", "a"]),
+        ("echo \"$[$a]\"", vec!["echo \"$[$a]\""]),
     ] {
         assert!(!has_opaque(input), "{input:?}");
         assert_eq!(simple_texts(input), commands, "{input:?}");
@@ -576,9 +576,8 @@ fn backticks_inside_expansions_are_not_read_as_inside_the_quotes() {
         [input, "echo `a \\\"b`", "a \\\"b"],
         "{input:?}"
     );
-    // The same inside `"$((…))"`.
-    let input = "echo \"$((`a \\\"b` + 1))\"";
-    assert!(!has_opaque(input), "{input:?}");
+    // Backticks inside `"$((…))"` are evaluated as arithmetic: opaque.
+    assert!(has_opaque("echo \"$((`a \\\"b` + 1))\""));
 }
 
 #[test]
@@ -663,4 +662,76 @@ fn here_document_bodies_of_an_opaque_item_are_covered() {
             "{input:?}"
         );
     }
+}
+
+/// One rule for every arithmetic context (ADR 0184): text that is more than
+/// digits, names, operators and plain variable references is opaque. One row
+/// per context, each with its hiding and its harmless form.
+#[test]
+fn every_arithmetic_context_applies_the_same_rule() {
+    let hiding = [
+        // `$((…))` and `$[…]`
+        "echo $(( $(a) ))",
+        "echo $(( ${x:-a[$(b)]} ))",
+        "echo $(( `a` ))",
+        "echo $(( 'a[$(b)]' ))",
+        "echo $(( \"a[$(b)]\" ))",
+        "echo $[ $(a) ]",
+        "echo $[ ${x:-1} ]",
+        "echo $[ \"a[1]\" ]",
+        // `((…))` and `for ((…))`
+        "(( $(a) ))",
+        "(( ${x:-1} ))",
+        "(( \"a[1]\" ))",
+        "for ((i=0; i<$(a); i++)); do b; done",
+        "for ((i=0; i<${x:-1}; i++)); do b; done",
+        "for ((i=0; i<\"a[1]\"; i++)); do b; done",
+        // operators of `[[ … ]]`
+        "[[ ${x:-1} -eq 1 ]]",
+        "[[ 1 -lt $(a) ]]",
+        "[[ -v \"a[1]\" ]]",
+        // subscripts of `${…}` and of assignments
+        "echo ${a[$(b)]}",
+        "echo ${a[${x:-1}]}",
+        "a[$(b)]=1",
+        "a[${x:-1}]=1",
+        // offset and length of a substring
+        "echo ${v:$(b)}",
+        "echo ${v:1:${x:-1}}",
+        // subscripts of array-literal elements
+        "a=([$(b)]=1)",
+        "a=([${x:-1}]=1)",
+        "a=(x [\"b[1]\"]=1)",
+        "a=([\\[]=1)",
+        "a+=(x [$(b)]=1 y)",
+    ];
+    for input in hiding {
+        assert!(has_opaque(input), "{input:?}");
+    }
+    // Plain: digits, names, operators, `$name`, `${name}`, `${#name}` and
+    // arithmetic expansions of such text (common idioms).
+    let plain = [
+        "echo $(( 1 + x * $y - ${z} ))",
+        "echo $(( $((1 + 2)) * ${#v} ))",
+        "echo $[ $a + ${#v} ]",
+        "(( 1 < ${#v} && $j > 0 ))",
+        "for ((i=0; i<${#a[@]}; i++)); do b; done",
+        "[[ ${#v} -eq $((i+1)) ]]",
+        "echo ${arr[$((i+1))]}",
+        "echo ${v:0:${#v}-1}",
+        "echo ${v:$((i+1)):$n}",
+        "a[$((i+1))]=1",
+        "a=([$((i+1))]=1 [$i]=2 [k]=3 [\"$k\"]=4 [x]=$(b))",
+    ];
+    for input in plain {
+        assert!(!has_opaque(input), "{input:?}");
+    }
+    // The rest of the input is read after an opaque item.
+    assert_ambiguous("a=([$(b)]=1); echo after", &["echo after"]);
+    // A command in a plain subscript expression stays a node.
+    assert_eq!(
+        simple_texts("echo ${arr[$((i+1))]}"),
+        ["echo ${arr[$((i+1))]}"]
+    );
+    assert_eq!(simple_texts("a=([x]=$(b))"), ["a=([x]=$(b))", "b"]);
 }
