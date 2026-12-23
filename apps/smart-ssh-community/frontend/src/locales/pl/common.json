@@ -103,7 +103,6 @@
       "hint": "Gdzie ta instancja przechowuje swoje dane. Tylko podgląd — zawartość plików nie jest pokazywana.",
       "database": "Baza danych",
       "logs": "Dzienniki",
-      "hostKeys": "Klucze hostów",
       "wrappingFile": "Plik klucza hasła głównego",
       "mcpSettings": "Ustawienia MCP",
       "speechModels": "Modele mowy",
@@ -457,7 +456,7 @@
       "exact": "Dokładnie: {{patterns}}",
       "exactPerSegment": "Dokładnie dla każdej części: {{patterns}}",
       "pathScoped": "Ten sam katalog: {{patterns}}",
-      "lastArgOpen": "Dowolny ostatni argument: {{patterns}}",
+      "lastArgOpen": "Dowolne dalsze argumenty: {{patterns}}",
       "subcommand": "Wszystkie wywołania `{{names}}`: {{patterns}}",
       "tool": "Wszystkie wywołania `{{names}}`: {{patterns}}"
     },
@@ -1686,6 +1685,23 @@
       "what": "Dane",
       "local": "Teraz",
       "file": "Kopia",
+      "security": {
+        "heading": "Ta kopia zapasowa zmienia te ustawienia bezpieczeństwa:",
+        "weaker": "słabsze",
+        "on": "włączone",
+        "off": "wyłączone",
+        "unset": "domyślne",
+        "unknownProvider": "nieznany dostawca",
+        "providerNameInFile": "nazwa podana w kopii zapasowej",
+        "unreadable": "Nie udało się odczytać Twoich bieżących ustawień bezpieczeństwa, więc nie można ich było porównać. Każde ustawienie, które ta kopia zmienia lub usuwa, jest wymienione jako potencjalnie słabsze.",
+        "entries_one": "{{count}} wpis",
+        "entries_few": "{{count}} wpisy",
+        "entries_many": "{{count}} wpisów",
+        "entries_other": "{{count}} wpisu",
+        "keys": {
+          "localServerTags": "Tagi serwera lokalnego"
+        }
+      },
       "sessions": "Otwarte sesje do zamknięcia: {{count}}",
       "safety": "Bieżące dane są najpierw zapisywane w {{dir}}. Serwery trafiają do nowego folderu “Previous data” z dzisiejszą datą.",
       "pickDirTitle": "Wybierz folder na kopię zapasową",
@@ -1713,6 +1729,7 @@
       "typo": "Kod zawiera literówkę.",
       "notBackup": "To nie jest plik kopii Smart SSH. Listy serwerów w formacie ssh_config importuje się z listy serwerów.",
       "newerVersion": "Tę kopię utworzyła nowsza wersja Smart SSH. Zaktualizuj aplikację i spróbuj ponownie.",
+      "importChanged": "Twoje dane lub ustawienia bezpieczeństwa zmieniły się, gdy okno było otwarte, więc nic nie zostało zaimportowane. Wybierz plik ponownie i rozpocznij import od nowa.",
       "failed": "Operacja nie powiodła się. Nic nie zmieniono."
     }
   },

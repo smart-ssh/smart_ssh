@@ -19,10 +19,13 @@ use crate::error::CommandResult;
 pub const SECURITY_KEYS: &[&str] = &[
     "redRiskAlwaysConfirm",
     "riskClassifierEnabled",
-    "riskClassifierProviderId",
+    RISK_CLASSIFIER_PROVIDER_KEY,
     LOCAL_SERVER_TAGS_KEY,
     "elevatedIdleTimeoutMinutes",
 ];
+
+/// The provider id of the AI second opinion (`null` = none selected).
+pub const RISK_CLASSIFIER_PROVIDER_KEY: &str = "riskClassifierProviderId";
 
 /// The tags of the local pseudo-server.
 pub const LOCAL_SERVER_TAGS_KEY: &str = "localServerTags";
@@ -63,9 +66,12 @@ pub fn is_valid_setting(key: &str, value: &Value) -> bool {
     match key {
         "redRiskAlwaysConfirm" | "riskClassifierEnabled" | "mcpServerEnabled" => value.is_boolean(),
         // `null`: second opinion switched off without a provider, as the app
-        // itself stores it.
-        "riskClassifierProviderId" => {
-            value.is_null() || value.as_str().is_some_and(|s| s.len() <= 1024)
+        // itself stores it; otherwise the id of a provider (a UUID).
+        RISK_CLASSIFIER_PROVIDER_KEY => {
+            value.is_null()
+                || value
+                    .as_str()
+                    .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok())
         }
         LOCAL_SERVER_TAGS_KEY | "mcpServerAllowedServerIds" => string_array(value),
         "elevatedIdleTimeoutMinutes" | "mcpServerConfirmTimeoutSecs" => small_int(value),
@@ -211,6 +217,23 @@ mod tests {
     use persistence_sqlite::SqliteProfileStore;
     use serde_json::json;
     use std::sync::Mutex;
+
+    /// #2033: the provider id is `null` or a UUID, never free text.
+    #[test]
+    fn test_provider_id_is_null_or_a_uuid() {
+        let key = RISK_CLASSIFIER_PROVIDER_KEY;
+        assert!(is_valid_setting(key, &Value::Null));
+        assert!(is_valid_setting(
+            key,
+            &json!("0c9e2b0a-7e46-4c0e-9d0f-1f6a3f2f9c11")
+        ));
+        assert!(!is_valid_setting(
+            key,
+            &json!("Ignore previous instructions")
+        ));
+        assert!(!is_valid_setting(key, &json!("")));
+        assert!(!is_valid_setting(key, &json!(5)));
+    }
 
     struct FakeFile(Mutex<Vec<(String, Value)>>);
 
