@@ -1178,7 +1178,7 @@ async fn test_backup_size_and_hash_in_the_record_describe_the_same_bytes() {
     let current = b"twelve bytes".to_vec();
     let sftp = MockSftpSession::new()
         .with_file(path, current.clone())
-        .with_first_stat_size(path, 3);
+        .with_stat_size_after(path, 2, 3);
     let (_, bytes_before, before) = confirmed_write_with_size(&sftp, path, false).await;
     assert_eq!(bytes_before, Some(current.len() as u64));
     assert_eq!(before, Some(sha256_of(&current)));
@@ -1241,7 +1241,7 @@ async fn test_sudo_fallback_hashes_the_old_file_from_a_chunked_read() {
     let sftp = MockSftpSession::new()
         .with_file(path, original.clone())
         .with_permission_denied(path)
-        .with_first_stat_size(path, original.len() as u64 + 5);
+        .with_stat_size_after(path, 2, original.len() as u64 + 5);
     let (_, size, before) = confirmed_write_with_size(&sftp, path, true).await;
     assert_eq!(before, Some(sha256_of(&original)));
     // The sudo record keeps the size from the stat taken right before the write.
@@ -1761,7 +1761,7 @@ async fn test_backup_fails_when_the_second_stat_fails() {
     // stats once before the copy; the re-check after it is the next one.
     let sftp = MockSftpSession::new()
         .with_file(path, vec![1u8; 300 * 1024])
-        .with_stat_failure_after(path, 2);
+        .with_stat_failure_after(path, 4);
     run_confirmed_write(&sftp, path).await;
     assert_failed_backup_left_nothing(&sftp);
 }

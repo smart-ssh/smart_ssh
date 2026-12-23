@@ -65,7 +65,8 @@ struct Inner {
     reported_sizes: HashMap<String, u64>,
     /// Issue #1791: `stat` size reported once, by the next `stat` of the path
     /// only (the file changing between two `stat` calls).
-    first_stat_sizes: HashMap<String, u64>,
+    /// Per path: how many `stat`s to let pass first, and the size the next reports.
+    first_stat_sizes: HashMap<String, (usize, u64)>,
     /// Issue #1714: path -> number of `read_range` calls that still succeed.
     read_range_budget: HashMap<String, usize>,
     /// Like `read_range_budget`, but the failure is no permission error.
@@ -258,9 +259,15 @@ impl MockSftpSession {
     /// Issue #1791: only the next `stat` of `path` reports `size`; later ones
     /// report the `with_reported_size` override, or else the real size.
     pub fn with_first_stat_size(self, path: impl Into<String>, size: u64) -> Self {
+        self.with_stat_size_after(path, 0, size)
+    }
+
+    /// Like [`Self::with_first_stat_size`], but only the `stat` after `skip`
+    /// earlier ones of `path` reports `size`.
+    pub fn with_stat_size_after(self, path: impl Into<String>, skip: usize, size: u64) -> Self {
         lock_tolerating_poison(&self.inner)
             .first_stat_sizes
-            .insert(path.into(), size);
+            .insert(path.into(), (skip, size));
         self
     }
 
@@ -866,10 +873,15 @@ impl SftpSession for MockSftpSession {
                 size_reported: true,
             });
         }
-        let reported = inner
-            .first_stat_sizes
-            .remove(path)
-            .or_else(|| inner.reported_sizes.get(path).copied());
+        let first = match inner.first_stat_sizes.get_mut(path) {
+            Some((skip, _)) if *skip > 0 => {
+                *skip -= 1;
+                None
+            }
+            Some(_) => inner.first_stat_sizes.remove(path).map(|(_, size)| size),
+            None => None,
+        };
+        let reported = first.or_else(|| inner.reported_sizes.get(path).copied());
         inner
             .files
             .get(path)

@@ -2,6 +2,7 @@
 //! Abschnitt 6 ff.) — s. Moduldoc in `orchestration.rs` für den
 //! vollständigen Kontext.
 
+mod capability;
 #[cfg(any(test, feature = "test-support"))]
 mod decide_proposed;
 mod decision;

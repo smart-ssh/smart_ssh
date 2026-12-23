@@ -1,10 +1,17 @@
 //! Issue #2110: reading the identity of a write target, once when the write is
 //! proposed and again right before an approved write.
 
+use ssh_manager_core::audit::LedgerSource;
 use ssh_manager_core::ssh::SshError;
 
 use super::{ensure_sftp_open, hash_old_content, OldContentHash, Session, MAX_PREVIEW_FILE_BYTES};
-use crate::orchestration::proposal_base::{BaseCheck, FileIdentity, ProposalBase};
+use crate::events::EventEmitter;
+use crate::orchestration::action_exec::emit_action_error;
+use crate::orchestration::outgoing::EvaluatedOutgoing;
+use crate::orchestration::proposal_base::{
+    BaseCheck, FileIdentity, ProposalBase, ACTION_BASE_CHANGED, BASE_CHANGED_FILE_MESSAGE,
+};
+use crate::state::{ActionId, SessionId};
 
 /// The target of a write as it is now. [`ProposalBase::Unknown`] when SFTP is
 /// not available or `stat` fails for another reason than a missing file.
@@ -60,4 +67,37 @@ pub(crate) async fn check_file_base(
         // Created, deleted or no longer a file since the review.
         _ => BaseCheck::Changed,
     }
+}
+
+/// The check before an approved write. `Err(handled)` when the file changed
+/// since the review: the refusal is reported (chat error and activity event)
+/// and the write must not go on. Only stops the write; a base that cannot be
+/// compared leaves it as it was.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
+pub(super) async fn check_or_refuse(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    action_id: ActionId,
+    path: &str,
+    evaluated: &EvaluatedOutgoing,
+    persist: bool,
+    ledger_source: LedgerSource,
+) -> Result<BaseCheck, bool> {
+    let check = check_file_base(session, path, &evaluated.base).await;
+    if check != BaseCheck::Changed {
+        return Ok(check);
+    }
+    session
+        .emit_file_write_failed(ledger_source, action_id, path, ACTION_BASE_CHANGED)
+        .await;
+    Err(emit_action_error(
+        session,
+        emitter,
+        session_id,
+        BASE_CHANGED_FILE_MESSAGE.to_string(),
+        Some(ACTION_BASE_CHANGED),
+        persist,
+    )
+    .await)
 }

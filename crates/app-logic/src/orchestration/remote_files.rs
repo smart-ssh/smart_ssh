@@ -6,7 +6,6 @@
 use uuid::Uuid;
 
 use super::approval::ApprovedFileWrite;
-use super::proposal_base::{BaseCheck, ACTION_BASE_CHANGED, BASE_CHANGED_FILE_MESSAGE};
 
 use ssh_manager_core::ai::{fence_untrusted, ChatMessage, MessageContent, Role, UntrustedKind};
 use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
@@ -719,23 +718,22 @@ pub(crate) async fn execute_write_remote_file(
         .await;
     }
 
-    // Issue #2110: the file must still be what the user reviewed. This only
-    // stops the write; a base that cannot be compared leaves it as it was.
-    let base_check = base_check::check_file_base(session, &path, &approved.evaluated().base).await;
-    if base_check == BaseCheck::Changed {
-        session
-            .emit_file_write_failed(ledger_source, action_id, &path, ACTION_BASE_CHANGED)
-            .await;
-        return emit_action_error(
-            session,
-            emitter,
-            session_id,
-            BASE_CHANGED_FILE_MESSAGE.to_string(),
-            Some(ACTION_BASE_CHANGED),
-            persist,
-        )
-        .await;
-    }
+    // Issue #2110: the file must still be what the user reviewed.
+    let base_check = match base_check::check_or_refuse(
+        session,
+        emitter,
+        session_id,
+        action_id,
+        &path,
+        approved.evaluated(),
+        persist,
+        ledger_source,
+    )
+    .await
+    {
+        Ok(check) => check,
+        Err(handled) => return handled,
+    };
 
     let stat_result = {
         let mut guard = session.lock_sftp().await;

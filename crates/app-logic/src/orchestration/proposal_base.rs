@@ -9,7 +9,9 @@
 //! approves anything: the user (or the AI) has to propose again.
 
 use chrono::{DateTime, Utc};
-use ssh_manager_core::profiles::NoteTarget;
+use ssh_manager_core::profiles::{AiAction, NoteTarget, ProfileStore};
+
+use crate::session::Session;
 
 /// Error code of the refusal; the frontend shows the translated text.
 pub(crate) use crate::error::ACTION_BASE_CHANGED;
@@ -92,6 +94,24 @@ impl BaseCheck {
 pub(crate) const BASE_CHANGED_FILE_MESSAGE: &str = "The file changed since you reviewed it, so it was not written. Please review it again and ask for a fresh proposal.";
 /// Like [`BASE_CHANGED_FILE_MESSAGE`] for a note.
 pub(crate) const BASE_CHANGED_NOTE_MESSAGE: &str = "The note changed since you reviewed it, so it was not updated. Please review it again and ask for a fresh proposal.";
+
+/// The file or note an approved write would replace, as the user is about to
+/// see it (issue #2110); [`ProposalBase::Unknown`] for any other action.
+pub(crate) async fn base_for_action(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    action: &AiAction,
+) -> ProposalBase {
+    match action {
+        AiAction::WriteRemoteFile { path, .. } => {
+            super::remote_files::base_check::read_file_base(session, path).await
+        }
+        AiAction::ProposeNoteUpdate { target, .. } => {
+            super::notes::read_note_base(*target, session, profile_store).await
+        }
+        _ => ProposalBase::Unknown,
+    }
+}
 
 #[cfg(test)]
 mod tests {

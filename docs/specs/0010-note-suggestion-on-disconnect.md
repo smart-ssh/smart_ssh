@@ -40,6 +40,9 @@ Bestätigung übernommen.
    oder Ablehnen. Übernommen wird eine neue Revision mit der KI als
    Bearbeiter. Reagiert der Nutzer nicht innerhalb von drei Tagen, gilt der
    Vorschlag als abgelehnt.
+   Ist die Notiz seit der Vorschau geändert worden, wird der Vorschlag
+   nicht übernommen; der Nutzer sieht einen Hinweis, die Notiz bleibt
+   unverändert.
 6. Der Vorschlag erscheint als **app-weite, nicht blockierende
    Benachrichtigung**, auch wenn der Nutzer inzwischen einen anderen
    Bildschirm oder Tab geöffnet hat. Sie ist zunächst kompakt (Ziel und

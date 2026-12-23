@@ -719,6 +719,13 @@ your click is the confirmation: the edited text passes the filter engine
 again, but not the red-risk check
 ([ADR 0084](docs/adr/0084-red-risk-requires-confirm.md), §7–§8).
 
+An approved file write or note update is bound to the state you reviewed:
+the target's content (or size and modification time) is recorded when the
+preview is built and compared again right before writing. If it changed or
+appeared in between, the action is refused with a notice; the check can only
+refuse, never allow more, and when nothing can be compared the previous
+behaviour applies.
+
 ### Provider notices and provider confirmations
 
 An AI provider contributed by the embedding application can show activity

@@ -82,7 +82,7 @@ async fn test_file_changed_since_the_proposal_is_not_written() {
         other.write_file(PATH, b"edited meanwhile").await.unwrap();
     })
     .await;
-    let error = error_event(&events).expect("a refusal");
+    let error = error_event(&events).unwrap_or_else(|| panic!("a refusal"));
     assert_eq!(error["code"], "ACTION_BASE_CHANGED");
     assert!(error["message"].as_str().unwrap().contains("changed"));
     assert_eq!(
@@ -153,7 +153,7 @@ async fn test_note_edited_since_the_suggestion_is_not_updated() {
         store.update_server(&server).await.unwrap();
     })
     .await;
-    let error = error_event(&events).expect("a refusal");
+    let error = error_event(&events).unwrap_or_else(|| panic!("a refusal"));
     assert_eq!(error["code"], "ACTION_BASE_CHANGED");
     assert_eq!(stored_note(&store, id).await, "edited by the user");
 }

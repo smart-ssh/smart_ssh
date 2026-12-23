@@ -187,7 +187,7 @@ async fn test_backup_unverifiable_attributes_after_the_copy_fail_closed() {
         let mut sftp = MockSftpSession::new().with_file(path, vec![7u8; 1000]);
         // Stats of `path`: the write flow, then (without handles only) the
         // backup before the copy; the one after the copy is denied.
-        let allowed = if handles { 1 } else { 2 };
+        let allowed = if handles { 3 } else { 4 };
         if handles {
             sftp = sftp.with_read_handles();
         }
@@ -257,7 +257,7 @@ async fn test_backup_content_mismatch_wins_over_a_permission_error_after_the_cop
         let mut sftp = MockSftpSession::new().with_file(path, vec![1u8; len]);
         // Stats of `path`: the write flow, then (without handles only) the
         // backup before the copy; the one after the copy is denied.
-        let allowed = if handles { 1 } else { 2 };
+        let allowed = if handles { 3 } else { 4 };
         if handles {
             sftp = sftp.with_read_handles();
         }

@@ -189,7 +189,13 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    entfernt (Spec 0057) und existiert in jeder Prompt-Sprache. Ohne Einträge
    gibt es keinen Abschnitt, der Prompt ist unverändert.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
-   samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück.
+   samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück. Hat sich
+   die Zieldatei seit der Vorschau geändert (oder ist sie neu entstanden),
+   wird nicht geschrieben: Der Nutzer sieht einen Hinweis, die KI bekommt
+   denselben Text und kann einen neuen Vorschlag machen. Verglichen wird, wo
+   lesbar, der Inhalt, sonst Größe und Änderungszeit; ist nichts davon
+   feststellbar, gilt das Verhalten wie bisher. Das Aktivitätsprotokoll
+   vermerkt, ob die Prüfung möglich war.
 
 ### 4.3 Privilegierte Schreibzugriffe
 

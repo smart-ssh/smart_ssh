@@ -57,9 +57,13 @@ mod tests_note_result;
 
 mod disconnect_gate;
 use disconnect_gate::disconnect_request_allowed;
+use disconnect_gate::proposal_equals_stored_note;
 pub use disconnect_gate::{DisconnectNoteSuggestion, LocalNotes};
 mod note_result;
 use note_result::record_note_update_for_model;
+mod note_base;
+use note_base::check_note_base;
+pub(crate) use note_base::read_note_base;
 mod shrink;
 pub use shrink::{execute_note_shrink_request, NoteShrinkTarget, ProfileStoreNoteShrinkTarget};
 #[cfg(test)]
@@ -142,60 +146,6 @@ pub(crate) async fn note_target_preview_for_action(
             Ok(group) => (Some(group.notes), Some(group.name)),
             Err(_) => (None, None),
         },
-    }
-}
-
-/// The stored text of a resolved note target; `None` when it cannot be read.
-async fn stored_note_content(
-    target: NoteTarget,
-    profile_store: &dyn ProfileStore,
-) -> Option<String> {
-    match target {
-        NoteTarget::Server(id) => profile_store.get_server(&id).await.ok().map(|s| s.notes),
-        NoteTarget::Group(id) => profile_store.get_group(&id).await.ok().map(|g| g.notes),
-    }
-}
-
-/// Issue #2110: identity of the note a `ProposeNoteUpdate` for `selector` is
-/// proposed against; [`ProposalBase::Unknown`] when the target cannot be
-/// resolved or read (the update is then not checked, as before).
-pub(crate) async fn read_note_base(
-    selector: NoteTargetSelector,
-    session: &Session,
-    profile_store: &dyn ProfileStore,
-) -> ProposalBase {
-    let Ok(target) = resolve_note_target(selector, session.server_id, profile_store).await else {
-        return ProposalBase::Unknown;
-    };
-    match stored_note_content(target, profile_store).await {
-        Some(content) => note_base(target, &content),
-        None => ProposalBase::Unknown,
-    }
-}
-
-/// The base of a note with `content` stored at `target`.
-fn note_base(target: NoteTarget, content: &str) -> ProposalBase {
-    ProposalBase::Note {
-        target,
-        sha256: super::remote_files::sha256_hex(content.as_bytes()),
-    }
-}
-
-/// Issue #2110: the check before an approved note update is applied. Only
-/// stops the update: a note that cannot be read or a proposal without a base
-/// goes on as before.
-async fn check_note_base(
-    reviewed: &ProposalBase,
-    target: NoteTarget,
-    profile_store: &dyn ProfileStore,
-) -> BaseCheck {
-    let ProposalBase::Note { .. } = reviewed else {
-        return BaseCheck::NotVerifiable;
-    };
-    match stored_note_content(target, profile_store).await {
-        Some(content) if note_base(target, &content) == *reviewed => BaseCheck::Unchanged,
-        Some(_) => BaseCheck::Changed,
-        None => BaseCheck::NotVerifiable,
     }
 }
 
@@ -826,26 +776,6 @@ fn disconnect_completion_instruction(language: PromptLanguage) -> String {
             language,
         ),
     }
-}
-
-/// Issue #2120: whether a note proposal changes nothing. The local
-/// pseudo-server has no row; its note comes with the options. A proposal that
-/// only echoes a note containing a redactable value comes back redacted, so
-/// the redacted stored text counts as the same note.
-fn proposal_equals_stored_note(
-    session: &Session,
-    options: &DisconnectNoteSuggestion,
-    target: &NoteTargetSelector,
-    previewed_note: Option<&str>,
-    redacted_proposed: &str,
-) -> bool {
-    let stored = match (&options.local_notes, target) {
-        (Some(local), NoteTargetSelector::CurrentServer) => local.notes.as_deref(),
-        _ => previewed_note,
-    };
-    stored.is_some_and(|stored| {
-        stored == redacted_proposed || session.redactor.redact_text(stored) == redacted_proposed
-    })
 }
 
 /// Spec 0010: nach `disconnect()` aufgerufen (`app_shell::commands::disconnect`,
