@@ -279,7 +279,7 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   endet dann früher, und ein Operator dahinter macht aus dem Aufruf eine
   Kette, die im Hintergrund läuft. Das Passwort geht dort deshalb nur an
   einen `sudo`-Aufruf, in dem nach `sudo` keines der Zeichen
-  `& | ; \ # ( ) $ < > ! ^ % = ~`, kein Backtick, kein Zeilenumbruch und kein
+  `& | ; \ # ( ) $ < > ! ^ % ? = ~`, kein Backtick, kein Zeilenumbruch und kein
   Wagenrücklauf (Carriage Return) vorkommt, auch nicht in Quotes (`=` und
   `~` expandieren am Wortanfang, den die Shells je nach Quote-Regel
   verschieden bestimmen). Jedes andere `sudo`-Kommando läuft unverändert
