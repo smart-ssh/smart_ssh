@@ -13,6 +13,11 @@ use super::*;
 #[derive(Clone, Copy)]
 struct StepExit(i32);
 
+impl StepExit {
+    /// The step reports no exit status at all (its result is unknown).
+    const UNKNOWN: StepExit = StepExit(i32::MIN);
+}
+
 /// Issue #2365: runs the sudo fallback of a write whose privileged backup
 /// steps end with the given exit statuses (`cp`: 153 is the file size limit,
 /// `ln`, `rm`: 0 is success) and returns the chat error and the executed
@@ -43,7 +48,7 @@ async fn sudo_backup_error_in(
     let step = |exit: StepExit, stderr: &str| CommandOutput {
         stdout: Vec::new(),
         stderr: stderr.as_bytes().to_vec(),
-        exit_code: Some(exit.0),
+        exit_code: (exit.0 != i32::MIN).then_some(exit.0),
         truncated: false,
     };
     let transport = MockSshTransport::default()
@@ -167,6 +172,20 @@ async fn test_sudo_backup_copy_failure_with_removed_copy_names_nothing() {
 #[tokio::test]
 async fn test_sudo_backup_stray_link_with_failed_removals_names_both_entries() {
     let (error, _) = sudo_backup_error_in((StepExit(0), StepExit(0), StepExit(1)), true).await;
+    let paths = leftover_paths(&error);
+    assert_eq!(paths.len(), 2, "{error}");
+    let sibling = &paths[0];
+    let name = sibling.rsplit('/').next().unwrap();
+    let backup = sibling.rsplit_once('.').unwrap().0;
+    assert_eq!(paths[1], format!("{backup}/{name}"), "{paths:?}");
+}
+
+/// Issue #2032: an `ln` without an exit status may have linked inside a
+/// directory; when the removals fail too, the possible stray entry is named
+/// next to the sibling.
+#[tokio::test]
+async fn test_sudo_backup_ln_with_unknown_result_and_failed_removals_names_the_stray() {
+    let (error, _) = sudo_backup_error((StepExit(0), StepExit::UNKNOWN, StepExit(1))).await;
     let paths = leftover_paths(&error);
     assert_eq!(paths.len(), 2, "{error}");
     let sibling = &paths[0];

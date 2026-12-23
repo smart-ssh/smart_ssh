@@ -698,6 +698,7 @@ mod tests {
                     truncated: false,
                 },
                 cancelled: true,
+                sudo_password_written: None,
             })
         }
         async fn start_exec(

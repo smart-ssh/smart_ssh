@@ -156,7 +156,7 @@ the proposed command or path text as is**, without redaction
   (the copy is then linked to the backup name with `sudo -S ln -n`, without `-f`
   and without `-T`; an SFTP `lstat` must show the name free before and, after,
   a regular file matching the copy in size, mode, owner, group and mtime; a
-  missing type, owner, group or mtime fails the check, and then the write
+  missing size, type, owner, group or mtime fails the check, and then the write
   aborts and the copy and any link left inside a directory are removed on a
   best-effort basis; since `ln` runs without `-T`, it can create the link as an
   entry inside a directory at the backup name if that directory appears after
@@ -757,13 +757,16 @@ or bracket can still pass, so the client name is always the last thing of the
 text (no closing quote or app text after it) and cannot imitate the end of its
 own quote (ADR 0177); the length is capped, and on Linux, where the notification service renders markup,
 `&`, `<` and `>` are escaped. A notification has no actions: it cannot approve,
-deny or answer anything. On Linux and Windows the app removes a delivered
+deny or answer anything. On Linux, macOS and Windows the app removes a delivered
 notification when its request ends or the window comes to the front, and a
 click is routed to the app; it can only focus the window and show the
 request's tab (the notification offers no other action). The Linux backend
 talks to the freedesktop notification service on the user's session bus and
-the Windows backend to the WinRT toast API; both are local, add no network
-connection and send only the cleaned text above. Without a usable service the
+the Windows backend to the WinRT toast API and the macOS backend to the system
+notification center (`UNUserNotificationCenter`, identifier derived from the
+request id, a click is parsed as such an identifier and anything else is
+ignored); all are local, add no network
+connection and send only the cleaned text above. Without a usable service (or, on macOS, without an app bundle) the
 plugin shows the notification as before (no removal, no click routing). On
 Android a tap opens the app with the request id as
 an extra of the launch intent (a `PendingIntent` that is immutable and

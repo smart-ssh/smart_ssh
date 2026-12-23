@@ -105,6 +105,7 @@ impl Exec {
                 truncated: self.truncated,
             },
             cancelled: false,
+            sudo_password_written: None,
         }
     }
 }

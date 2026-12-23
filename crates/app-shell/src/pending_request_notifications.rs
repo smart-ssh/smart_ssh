@@ -5,15 +5,15 @@
 //! `app_logic::pending_request_notifier::PendingRequestNotifier`. This module
 //! is the shared side: it follows whether the app is in the foreground, shows
 //! a notification (through a small [`NotificationBackend`], one implementation
-//! per platform: the Kotlin plugin on Android, the native backends on Linux
-//! and Windows, the desktop notification plugin otherwise) and asks the OS
+//! per platform: the Kotlin plugin on Android, the native backends on Linux,
+//! macOS and Windows, the desktop notification plugin otherwise) and asks the OS
 //! for attention (desktop only). It only informs; a notification never
 //! approves or denies anything. Activation can only bring the window to the
 //! front and show the request's tab
-//! ([`PendingRequestNotifications::activate`]). On Android a tap and on Linux
-//! and Windows a click calls it; a delivered notification is removed when its
+//! ([`PendingRequestNotifications::activate`]). On Android a tap and on Linux,
+//! macOS and Windows a click calls it; a delivered notification is removed when its
 //! request ends or the app comes to the front (`android`, `linux`,
-//! `windows`). The plugin backend, which the desktop backends fall back to,
+//! `macos`, `windows`). The plugin backend, which the desktop backends fall back to,
 //! can do neither on desktop.
 //!
 //! Everything here is independent of Tauri (window, notification and
@@ -38,11 +38,15 @@ pub(crate) mod desktop;
 mod settings;
 mod text;
 
+#[cfg(any(target_os = "macos", test))]
+mod center;
 /// Id → handle bookkeeping of the native backends.
 #[cfg(any(target_os = "linux", test))]
 mod handles;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(any(windows, test))]
 #[cfg_attr(
     not(windows),
@@ -68,9 +72,14 @@ pub(crate) fn install(app: &tauri::AppHandle) {
 
 /// Brings the window to the front for the notification of request `id` and
 /// tells the frontend which tab to show. Called on a tap (Android) or a click
-/// (the native Linux and Windows backends).
+/// (the native desktop backends).
 #[cfg_attr(
-    not(any(target_os = "android", target_os = "linux", windows)),
+    not(any(
+        target_os = "android",
+        target_os = "linux",
+        target_os = "macos",
+        windows
+    )),
     allow(dead_code, reason = "no native click handling on this OS")
 )]
 pub(crate) fn activate_pending_request(app: &tauri::AppHandle, id: PendingRequestId) {
@@ -90,7 +99,7 @@ pub(crate) const NOTIFICATION_TITLE: &str = "Smart SSH";
 pub(crate) trait NotificationBackend: Send + Sync {
     fn show(&self, id: PendingRequestId, title: &str, body: &str);
     /// Removes a delivered notification where the platform can (the native
-    /// Linux and Windows backends); the plugin backend logs a no-op.
+    /// desktop backends); the plugin backend logs a no-op.
     fn remove(&self, id: PendingRequestId);
     /// Removes every delivered notification of pending requests (the app
     /// came to the front, so the user sees the requests themselves). A no-op
