@@ -6,7 +6,7 @@
 //! boundary` enforces the dependency and build-script part; `clippy.toml` in the
 //! crate forbids the `std` I/O, process, environment and thread APIs;
 //! `scripts/check-shell-syntax-io.mjs` (run by the same stage) reads the compiler's dep-info and
-//! fails on any environment dependency or input file other than the crate's own `.rs` sources.
+//! fails on any environment dependency or input file other than the crate's own `.rs` sources, and on `cfg` predicates its dep-info cannot show.
 //!
 //! # Tests, benchmark, fuzzing
 //!

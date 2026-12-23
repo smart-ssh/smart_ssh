@@ -4,7 +4,7 @@
 // `include_str!` / `env!` and friends, so this check asks the compiler instead: it runs
 // `cargo check` and reads the dep-info of every target of the crate. It fails on an
 // environment dependency (`# env-dep:` line: `env!`, `option_env!`) and on any input
-// that is not a tracked, regular `.rs` file inside the crate (`include_str!`,
+// that is not a regular `.rs` file of the crate (tracked, or untracked and not ignored) (`include_str!`,
 // `include_bytes!`, `include!`, `#[doc = include_str!(..)]`, whatever the spelling).
 // Dep-info only describes the configuration that was compiled, so the check runs the
 // dev profile with all features and all targets, the release profile with default

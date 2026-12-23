@@ -109,12 +109,14 @@ describe("check-shell-syntax-io", () => {
     ]);
   });
   it("resolves symlinked inputs instead of comparing the lexical path", () => {
-    fs.symlinkSync(path.join(work, "outside.rs"), path.join(crate, "src", "link.rs"));
+    const link = path.join(crate, "src", "link.rs");
+    fs.symlinkSync(path.join(work, "outside.rs"), link);
     try {
-      const dep = "x.d: crates/shell-syntax/src/link.rs\n";
-      expect(findViolations(dep, { files: crateFiles.files, root: work })).toHaveLength(1);
+      // The lexical path is in the set; only its realpath (outside the crate) tells the truth.
+      const files = new Set(crateFiles.files).add(link);
+      expect(findViolations("x.d: crates/shell-syntax/src/link.rs\n", { files, root: work })).toHaveLength(1);
     } finally {
-      fs.rmSync(path.join(crate, "src", "link.rs"));
+      fs.rmSync(link);
     }
   });
 });
@@ -164,6 +166,15 @@ describe("command line", () => {
     fs.writeFileSync(path.join(crate, "src", "lib.rs"), 'pub const A: &str = include_str!("../../../outside.txt");\n');
     execFileSync("cargo", ["generate-lockfile", "--offline"], { cwd: work, stdio: "ignore" });
     git("add", "-A");
+    const r = spawnSync("node", [SCRIPT, "--root", work], { encoding: "utf8" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("::error::shell-syntax:");
+  }, 120_000);
+  it.each([
+    ["release build only", '#[cfg(not(debug_assertions))]\npub const A: &str = include_str!("../../../outside.txt");\n'],
+    ["no-default-features build only", '#[cfg(not(feature = "work-counter"))]\npub const A: &str = include_str!("../../../outside.txt");\n'],
+  ])("exits 1 for a read that exists in the %s", (_name, source) => {
+    fs.writeFileSync(path.join(crate, "src", "lib.rs"), source);
     const r = spawnSync("node", [SCRIPT, "--root", work], { encoding: "utf8" });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("::error::shell-syntax:");
