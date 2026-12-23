@@ -207,6 +207,26 @@ test.describe("focus returns to the elevation toggle", () => {
   }
 });
 
+test.describe("focus after the stop dialog opened from the banner", () => {
+  const endButton = (app: AppDriver) => app.page.getByRole("button", { name: "End elevated rights", exact: true });
+  for (const way of ["Cancel", "Escape"]) {
+    test(`closed by ${way}, the focus stays on the banner button`, async ({ app }) => {
+      await openFiles(app, {
+        sftp_elevation_enable: { result: { ...startedResult, sftpServerPath: null } },
+        sftp_elevation_disable: { result: { disabled: false, runningOperations: ops } },
+      });
+      await toggle(app).click();
+      await endButton(app).click();
+      const dialog = app.page.getByRole("dialog", { name: "End elevated rights?" });
+      await expect(dialog).toBeVisible();
+      if (way === "Cancel") await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      else await app.page.keyboard.press("Escape");
+      await expect(app.page.getByRole("dialog")).toHaveCount(0);
+      await expect(endButton(app)).toBeFocused();
+    });
+  }
+});
+
 test.describe("focus while the elevation check is still running", () => {
   test("the toggle keeps the focus, so the failure dialog returns it there", async ({ app }) => {
     await openFiles(app, { sftp_elevation_enable: { hold: true } });
