@@ -91,7 +91,7 @@ stage_rust() {
 #     (allow list: none; dev-dependencies such as criterion stay allowed).
 # The tree goes into a variable first so a failing `cargo tree` has its own
 # explicit error path (a pipeline into grep would let it pass silently). It is
-# printed with `printf '%s\n'`, never `echo`, which may interpret backslashes.
+# printed with `printf`, never `echo`, which may interpret backslashes.
 # `grep` exits 1 for "no match" (the good case) and above 1 for an error, which
 # must fail the check instead of reading as "nothing found".
 stage_boundary() {
