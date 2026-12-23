@@ -5,7 +5,7 @@
 //! ended ([`SideCallEnd`]) to its own result. Callers:
 //! - `second_opinion` (data-risk second opinion, injection check),
 //! - `compaction` (rolling summary),
-//! - `orchestration::notes` (auto-title, note proposal) and its `shrink` step.
+//! - `orchestration::notes` (auto-title) and its `shrink` step (note shrink).
 //!
 //! A question the provider asks during a side call cannot be answered by
 //! anyone: it is resolved as cancelled, except for an id the session's chat

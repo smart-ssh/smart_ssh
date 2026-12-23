@@ -10,11 +10,11 @@
 //! (Tauri-gebunden, in `app-shell`) — dieses Modul bekommt den fertigen
 //! `&dyn AiProvider` als Wert übergeben (Spec 0084, §4) und ist selbst
 //! Tauri-frei, damit `orchestration` (Aufrufer:
-//! `action_exec::{escalate_data_risk, check_for_injected_instructions}`) es ohne
+//! `action_exec::propose`, zusammen mit `check_for_injected_instructions`) es ohne
 //! Rückgriff auf `app-shell` benutzen kann.
 //!
 //! Die Text-Sammler für KI-Nebenanfragen (auch von Zusammenfassung, Titel und
-//! Notiz-Vorschlag genutzt) liegen in [`crate::side_call`].
+//! Notiz-Verkürzung genutzt) liegen in [`crate::side_call`].
 
 use crate::side_call::{collect_side_call_text, SideCallEnd};
 use unicode_normalization::UnicodeNormalization;
