@@ -923,7 +923,8 @@ impl CompiledUserPattern {
         };
         match action {
             RuleAction::Allow => {
-                // A segment that `..` removes is not seen by the regex.
+                // A segment that `..` removes is not seen by the regex, and a removed
+                // first part of a relative token may be an option prefix.
                 let narrowed = !(self.strict.is_some()
                     && path_shaped_tokens_drop_non_plain_segment(cmd))
                     && self.allow_only.as_ref().is_none_or(|re| {

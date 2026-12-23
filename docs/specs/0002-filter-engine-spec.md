@@ -37,7 +37,7 @@ und einer Priorität.
     würde nach der Expansion für mehrere oder andere Wörter stehen und führt
     zur Bestätigung. Das gilt auch für ein Pfadsegment, das ein `..` wieder
     entfernt (`/var/log/*/../x`). Entfernt ein `..` den ersten Teil eines relativen
-    Worts (`--file=/../x`: `--file=` ist ein Optionspräfix, kein Verzeichnis), führt das
+    Worts (auch `ok/../ok/f`; bei `--file=/../x`: `--file=` ist ein Optionspräfix, kein Verzeichnis), führt das
     ebenfalls zur Bestätigung. `systemctl * nginx` trifft `systemctl restart nginx`, aber nicht
     `systemctl restart foo nginx`; `find . -name * -print` trifft nicht
     `find . -name x -delete -print`. Ein `*` am Ende des Musters deckt alle
