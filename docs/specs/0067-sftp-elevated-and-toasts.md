@@ -205,7 +205,8 @@ Prüfungen aus A1–A3 bleiben unverändert.
   auf „Erhöhte Rechte beenden“, wenn er über das Banner kam; bestätigt er
   ihn, endet der Modus und der Fokus wird nicht gesetzt. Beginnt der Modus, wandert der Fokus auf „Erhöhte Rechte
   beenden“ im Banner, aber nur, wenn er sonst verloren wäre; hat der Nutzer
-  ihn währenddessen selbst gesetzt, bleibt er dort.
+  ihn währenddessen selbst gesetzt, bleibt er dort. Eine dabei gehaltene Enter- oder
+  Leertaste (Wiederholung) beendet den Modus nicht sofort wieder.
 - **Unübersehbare Kennzeichnung**, solange aktiv: farbiger Rahmen um den
   Browser und ein Banner „Erhöhte Rechte: root“ (bzw. Zielnutzer). Die
   Kennzeichnung bleibt auch bei verborgener Dateien-Ansicht sichtbar.
