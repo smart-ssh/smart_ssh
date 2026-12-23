@@ -135,8 +135,9 @@ impl<'a> PendingConfirmation<'a> {
 ///
 /// Das Abräumen des Registry-Eintrags steckt in [`RegistryCleanup`], damit
 /// app-weite Bestätigungen ohne Tab ([`RegisteredConfirmation`]) dieselbe
-/// und nur diese eine Implementierung nutzen. Hier kommt nur der
-/// Tab-Indikator dazu (und der exklusive MCP-Platz).
+/// und nur diese eine Implementierung nutzen. Hier kommen nur der
+/// Tab-Indikator, der gemerkte Vorschlag des Chat-Turns
+/// (`conn.chat_turn.pending_proposal`) und der exklusive MCP-Platz dazu.
 pub(crate) struct ConfirmationCleanup<'a> {
     session: &'a Session,
     /// Fällt (und räumt den Registry-Eintrag ab) erst, nachdem
@@ -184,7 +185,7 @@ impl Drop for ConfirmationCleanup<'_> {
 /// Issue #107: Eine registrierte, noch nicht aufgelöste Bestätigung **ohne**
 /// Tab-Indikator — für app-weite Benachrichtigungen, die an keinen Tab
 /// gebunden sind (Notiz-Vorschlag beim Verbindungsende, Notiz-Kürzung).
-/// Setzt `Session::pending_action` nie; hält dafür gar keine `Session`.
+/// Setzt `Session::conn.pending_action` nie; hält dafür gar keine `Session`.
 ///
 /// Sonst gilt dasselbe wie für [`PendingConfirmation`]: an einen benannten
 /// Binding binden, und ab der Registrierung räumt `Drop` den

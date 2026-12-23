@@ -336,7 +336,7 @@ fn remove_obsolete_secret(
 /// Variante, die den Namen wiederverwendet), löschte ein Methodenwechsel
 /// hier das Sudo-Passwort, das derselbe Aufruf gerade geschrieben hat. Die
 /// Ausnahme kostet einen Vergleich; sie nicht zu haben kostet im
-/// Zweifelsfall ein Credential. Beide Aufräumwege kennen sie jetzt.
+/// Zweifelsfall ein Credential. Beide Aufräumwege nehmen sie aus.
 ///
 /// Ihre Kehrseite, der Vollständigkeit halber: In genau diesem verbogenen
 /// Zustand bleibt, wenn **kein** neues Sudo-Passwort angegeben war, der

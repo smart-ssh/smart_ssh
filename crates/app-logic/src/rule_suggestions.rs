@@ -1173,4 +1173,55 @@ mod tests {
         let s = suggest_segment_patterns("FOO=1 ls");
         assert!(s.iter().all(|x| x.kind == SuggestionKind::Exact));
     }
+
+    fn candidate(
+        kind: SuggestionKind,
+        patterns: Vec<SuggestionPatternDto>,
+    ) -> PatternSuggestionDto {
+        PatternSuggestionDto {
+            kind,
+            names: Vec::new(),
+            patterns,
+        }
+    }
+
+    /// `keep_covering_distinct` drops a candidate that does not match the
+    /// segment the way the engine matches an allow rule. Fails without the
+    /// `suggestion_covers` filter: the `other` candidate would stay.
+    #[test]
+    fn keep_covering_distinct_drops_a_candidate_that_does_not_cover() {
+        let kept = keep_covering_distinct(
+            vec![
+                candidate(SuggestionKind::Exact, vec![exact("ls -la")]),
+                candidate(SuggestionKind::Exact, vec![exact("other")]),
+            ],
+            &["ls -la".to_string()],
+        );
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].patterns, vec![exact("ls -la")]);
+    }
+
+    /// Two candidates with the same set of patterns (in another order, other
+    /// kind) collapse to the first. Fails without the `same_set` dedup.
+    #[test]
+    fn keep_covering_distinct_collapses_the_same_pattern_set() {
+        let kept = keep_covering_distinct(
+            vec![
+                candidate(SuggestionKind::PathScoped, vec![exact("ls"), glob("ls *")]),
+                candidate(SuggestionKind::Tool, vec![glob("ls *"), exact("ls")]),
+            ],
+            &["ls".to_string()],
+        );
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].kind, SuggestionKind::PathScoped);
+    }
+
+    /// The dedup also runs on the `suggest_segment_patterns` path: for a
+    /// single-token segment the tool candidate repeats the exact pattern.
+    #[test]
+    fn segment_suggestions_do_not_repeat_the_same_pattern_set() {
+        let s = suggest_segment_patterns("uptime");
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].kind, SuggestionKind::Exact);
+    }
 }

@@ -71,11 +71,7 @@ use shrink::{
 /// (an den Nutzer über `chat-error` zurückgemeldet), kein stiller Fallback
 /// auf den Server.
 ///
-/// Nimmt bewusst `server_id: ServerId` statt `&Session` entgegen (Spec 0057
-/// §4.2): Der Sitzungsende-Kürzungsvorschlag (`execute_note_shrink_request`)
-/// hat keine lebende `Session` mehr — die Hintergrund-Aufgabe des
-/// `disconnect()` ist beendet und gedroppt, wenn der Nutzer antwortet —,
-/// kennt aber die `ServerId`.
+/// Nimmt `server_id: ServerId` statt `&Session`, weil sie nur die ID braucht.
 async fn resolve_note_target(
     selector: NoteTargetSelector,
     server_id: ServerId,
@@ -402,7 +398,7 @@ pub(crate) async fn handle_question_asked(
     None
 }
 
-/// Titel-Instruktion (deutsch). Spec 0034, Abschnitt 7: reine Textanfrage
+/// Titel-Instruktion (deutsch, Spec 0010, Abschnitt 2). Spec 0034, Abschnitt 7: reine Textanfrage
 /// ohne Tool-Schema — die KI kann in diesem Aufruf keine Aktion vorschlagen.
 /// Sie wird nur dem für diesen einen Aufruf geklonten `SessionContext`
 /// hinzugefügt, nie der echten `session.context` (kein sichtbarer

@@ -223,8 +223,8 @@ pub async fn fetch_second_opinion_with_usage(
 /// zitiert, teilweise der Angreifer mit. Ein früh zitiertes „no" könnte so
 /// ein später ausgesprochenes „ja" verdecken.
 ///
-/// Der Preis ist benannt und bewusst getragen (Spec 0074, §4.2): Umgekehrt
-/// kann zitierter Inhalt jetzt eine **falsche Eskalation** auslösen. Eine
+/// Der Preis ist benannt und bewusst getragen (Spec 0074, §4.2): Zitierter
+/// Inhalt kann eine **falsche Eskalation** auslösen. Eine
 /// falsche Eskalation ist sichtbar und korrigierbar, eine verschluckte
 /// nicht. Zeigt sich daraus Confirm-Fatigue, ist die Antwort ein
 /// strukturiertes Ausgabeformat — nicht ein Zurück zu „erste gewinnt".
