@@ -145,7 +145,13 @@ stage_boundary() {
   # ADR 0176: no compile-time file or environment access. Decided from rustc's
   # dep-info, so it does not depend on how the macro is spelled or nested.
   step "shell-syntax reads no file or environment variable at compile time (ADR 0176)"
-  node scripts/check-shell-syntax-io.mjs
+  # The success line is required, so a check that did nothing cannot pass.
+  io_output="$(node scripts/check-shell-syntax-io.mjs)"
+  printf '%s\n' "$io_output"
+  if ! printf '%s\n' "$io_output" | grep -q '^shell-syntax: [0-9][0-9]* dep-info file(s) checked, no environment or file dependency\.$'; then
+    echo "::error::the compile-time I/O check printed no success line (ADR 0176)"
+    exit 1
+  fi
 }
 
 stage_frontend() {
