@@ -1,5 +1,5 @@
 //! Extension point for transforming approved text right before it is sent
-//! to a server (issue #464, Spec 0038).
+//! to a server (Spec 0038).
 //!
 //! A transform runs **after** filter, risk check, second opinion and
 //! confirmation, on the final approved text, and immediately before the
@@ -38,6 +38,7 @@ pub struct ServerScope {
     /// The group chain of the server, root first. Empty for servers
     /// without a group and for the local pseudo-server.
     pub group_chain: Vec<GroupId>,
+    /// The tags of the server.
     pub tags: Vec<String>,
 }
 
@@ -50,6 +51,7 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    /// `text` is what gets sent; `secrets` are the values inserted into it.
     pub fn new(text: String, secrets: Vec<SecretString>) -> Self {
         Self {
             text: SecretString::from(text),
@@ -81,6 +83,7 @@ impl std::fmt::Debug for Prepared {
 /// returned to the AI as the action result and must not contain secret values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rejection {
+    /// Text returned to the AI as the action result.
     pub message: String,
 }
 
@@ -88,6 +91,7 @@ pub struct Rejection {
 /// the text is sent unchanged.
 #[async_trait]
 pub trait OutgoingTransform: Send + Sync {
+    /// Prepares the approved `text` for sending, or refuses it.
     async fn prepare_outgoing(
         &self,
         scope: &ServerScope,
@@ -128,7 +132,7 @@ pub trait OutgoingTransform: Send + Sync {
     }
 }
 
-/// Several transforms run as one (issue #893, Spec 0038).
+/// Several transforms run as one (Spec 0038).
 ///
 /// They run in registration order; transform *n+1* receives the text produced
 /// by transform *n* (same scope and kind). The inserted secrets of all
@@ -148,6 +152,7 @@ pub struct CompositeOutgoingTransform {
 }
 
 impl CompositeOutgoingTransform {
+    /// `transforms` run in the given order.
     pub fn new(transforms: Vec<Arc<dyn OutgoingTransform>>) -> Self {
         Self { transforms }
     }
@@ -186,8 +191,8 @@ impl OutgoingTransform for CompositeOutgoingTransform {
 
     /// `true` if any transform answers `true`. Transform *n* is asked about
     /// the given text and, for [`OutgoingKind::Command`], about the chained
-    /// preview of transforms *0..n* (secret values unsubstituted), so a transform that only marks its
-    /// predecessor's output is caught wherever it sits in the chain.
+    /// preview of transforms *0..n* (secret values unsubstituted), so a
+    /// transform that only marks its predecessor's output is caught wherever it sits in the chain.
     fn requires_confirmation(&self, scope: &ServerScope, kind: OutgoingKind, text: &str) -> bool {
         let mut current: Option<String> = None;
         for transform in &self.transforms {

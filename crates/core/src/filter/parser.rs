@@ -35,7 +35,8 @@ pub(super) enum ParseResult {
     /// Konnte nicht sicher zerlegt werden (unausgeglichene Quotes/Klammern,
     /// Here-Doc, komplexes `bash -c "..."`). Nie automatisch AutoExec.
     Ambiguous { reason: String },
-    /// Erfolgreich an `&&`, `||`, `;`, `|` in Teilkommandos zerlegt.
+    /// Erfolgreich an `&&`, `||`, `;`, `|`, `&` und Zeilenumbrüchen in
+    /// Teilkommandos zerlegt.
     Segments(Vec<String>),
 }
 
@@ -91,7 +92,7 @@ pub(super) fn split_command(cmd: &str) -> ParseResult {
 
 /// Öffentlicher, schreibgeschützter Zugriff auf dieselbe Zerlegung wie die
 /// Filter-Engine (Spec 0011, Abschnitt 2): die Teilkommandos von `cmd` an
-/// `|`, `&&`, `||`, `;`. `None`, wenn `cmd` leer ist oder nicht sicher
+/// `|`, `&&`, `||`, `;`, `&` und Zeilenumbrüchen. `None`, wenn `cmd` leer ist oder nicht sicher
 /// zerlegt werden kann — der Aufrufer darf dann keine Teilkommando-Muster
 /// ableiten. Kein zweiter Shell-Parser: delegiert an [`split_command`].
 pub fn split_top_level_segments(cmd: &str) -> Option<Vec<String>> {
@@ -128,7 +129,7 @@ pub(crate) fn segment_command(command: &str) -> Vec<String> {
     segment_command_at_depth(command, 0, false)
 }
 
-/// The resolved forms of `segments` and, Issue #1208, of the segments of
+/// The resolved forms of `segments` and of the segments of
 /// `command` with their command substitutions and non-ASCII spaces kept:
 /// with the substitutions removed, `sudo -p $(x) reboot` reads as `sudo -p
 /// reboot`, and the option takes `reboot` as its value; a no-break space
@@ -152,7 +153,7 @@ pub(crate) fn resolved_forms(command: &str, segments: &[String]) -> Vec<String> 
 }
 
 /// The resolved forms of one segment for the filter engine: from its
-/// `literal` text (substitutions removed) and, Issue #1208, from the `raw`
+/// `literal` text (substitutions removed) and from the `raw`
 /// segment that keeps them (see [`resolved_forms`], and
 /// [`resolve_segment_command`]). With an expansion in an option word of a
 /// prefix, every reading of it counts (see
@@ -168,27 +169,15 @@ pub(super) fn resolved_segment_forms(literal: &str, raw: &str) -> Vec<String> {
     forms
 }
 
-/// Issue #1208: whether an option word of a `sudo`/`doas` or wrapper prefix
+/// Whether an option word of a `sudo`/`doas` or wrapper prefix
 /// of the `raw` segment has an expansion in it, so the command behind the
 /// prefix depends on its value (`sudo -"$X" /tmp reboot`).
 pub(super) fn prefix_option_expands(raw: &str) -> bool {
     super::prefix_strip::prefix_option_expands(&normalize_blanks(raw))
 }
 
-/// Tiefenbegrenzter Abstieg hinter [`segment_command`] (Spec 0043, Fund B):
-/// bricht die Rekursion ab, SOBALD `depth` den Cap erreicht — geprüft VOR
-/// jedem weiteren rekursiven Aufruf, nicht erst nachdem vollständig
-/// geparst wurde (das hätte dasselbe Zu-spät-Problem wie Fund A). Ab
-/// `MAX_SUBSTITUTION_DEPTH` wird nicht weiter in die verbleibenden inneren
-/// Substitutionen abgestiegen — dasselbe Fail-safe wie beim Längen-Cap
-/// oben in [`FilterEngine`](super::engine::FilterEngine) (ein
-/// unklassifiziertes/unvollständig zerlegtes Ergebnis ist hier
-/// hinnehmbar, weil die eigentliche Sicherheitsentscheidung über die
-/// Filter-Engine läuft, die bei Tiefenüberschreitung separat auf
-/// `Confirm` eskaliert, s. `engine::evaluate_parsed_explained`).
 /// Conservative extra fragments for text the parser rates as one unsplit
-/// block (issue #433), or whose comment hides code the lexer cannot read
-/// (issue #2380): a here-doc operator, unbalanced quotes etc. make
+/// block, or whose comment hides code the lexer cannot read: a here-doc operator, unbalanced quotes etc. make
 /// [`split_command`] return `Ambiguous`, and the whole text is then matched
 /// against start-anchored patterns only — so `rm;<<` rated lower than `rm`.
 /// For such text this splits naively at `;`, `&`, `|` and newlines (quotes
@@ -209,6 +198,18 @@ pub(crate) fn ambiguous_text_fragments(command: &str) -> Vec<String> {
     super::naive_split::naive_text_fragments(command, usize::MAX, usize::MAX)
 }
 
+/// Tiefenbegrenzter Abstieg hinter [`segment_command`] (Spec 0043, Fund B):
+/// bricht die Rekursion ab, SOBALD `depth` den Cap erreicht — geprüft VOR
+/// jedem weiteren rekursiven Aufruf, nicht erst nachdem vollständig
+/// geparst wurde (das hätte dasselbe Zu-spät-Problem wie Fund A). Ab
+/// `MAX_SUBSTITUTION_DEPTH` wird nicht weiter in die verbleibenden inneren
+/// Substitutionen abgestiegen — dasselbe Fail-safe wie beim Längen-Cap
+/// in [`FilterEngine`](super::engine::FilterEngine) (ein
+/// unklassifiziertes/unvollständig zerlegtes Ergebnis ist hier
+/// hinnehmbar, weil die eigentliche Sicherheitsentscheidung über die
+/// Filter-Engine läuft, die bei Tiefenüberschreitung separat auf
+/// `Confirm` eskaliert, s. `engine::evaluate_parsed_explained`).
+///
 /// With `keep_substitutions`, each segment keeps its command substitutions
 /// and non-ASCII spaces (for [`resolved_forms`]).
 fn segment_command_at_depth(command: &str, depth: usize, keep_substitutions: bool) -> Vec<String> {
@@ -334,7 +335,7 @@ fn may_hold_substitution(text: &str) -> bool {
 /// unveränderten Text als auch die um `sudo`/Wrapper-Präfixe bereinigte
 /// Fassung (`resolve_effective_command`) — sonst umgeht z. B. `sudo bash -c
 /// "rm -rf /"` diese Prüfung komplett, weil das erste Wort "sudo" statt
-/// "bash" ist (unabhängiger Review-Pass, Spec 0002).
+/// "bash" ist.
 fn looks_like_heredoc_or_complex_shell_c(cmd: &str) -> bool {
     if cmd.contains("<<") {
         return true;
@@ -349,7 +350,7 @@ fn looks_like_heredoc_or_complex_shell_c(cmd: &str) -> bool {
 /// Extrahiert das eigentliche `-c`/`-e`/`-r`-Code-Argument aus einem von
 /// [`looks_like_heredoc_or_complex_shell_c`] als Shell-/Interpreter-`-c`-
 /// Aufruf erkannten Kommando (nicht für Here-Docs — deren Inhalt steht nicht
-/// in einem einzelnen Token). Unabhängiger Review-Pass, Spec 0002, Abschnitt
+/// in einem einzelnen Token). Spec 0002, Abschnitt
 /// 4.6, letzter Satz: "Der Inhalt des `-c`-Arguments wird als eigenes
 /// Kommando ... geprüft, nicht als undurchsichtiges Argument durchgewunken"
 /// — ADR 0001 behandelt den ganzen Aufruf zwar weiterhin als einen Block
@@ -363,7 +364,7 @@ fn looks_like_heredoc_or_complex_shell_c(cmd: &str) -> bool {
 /// Escapes im Code-Argument korrekt aufgelöst werden — dasselbe Argument,
 /// das eine echte Shell auch tatsächlich als Code-String sähe.
 ///
-/// Issue #13: besides that third token, the code found by [`program_source`]
+/// Besides that third token, the code found by [`program_source`]
 /// is returned as well (`sh -c -- CODE`, `bash -c -o x CODE`, `perl -w -e
 /// CODE -e CODE2`). Both are evaluated, so the result can only get
 /// stricter than with the third token alone.
@@ -406,7 +407,7 @@ fn extract_shell_c_style_code(cmd: &str) -> Option<String> {
     tokens.into_iter().nth(2)
 }
 
-/// Issue #53 (ADR 0128): the code a shell reads from a here-string
+/// ADR 0128: the code a shell reads from a here-string
 /// (`bash <<< "CODE"`, `sudo sh <<< 'CODE'`, `bash<<<'CODE'`), so the engine
 /// can evaluate it like the code behind `bash -c`. Returns at most one code.
 ///
@@ -557,7 +558,7 @@ fn unquoted_word_len(chars: &[char]) -> Option<usize> {
 
 /// Skript-Interpreter mit einem `-c`/`-e`-artigen "führe diesen String als
 /// Code aus"-Flag — dieselbe Umgehungsklasse wie `bash -c`/`sh -c`, nur mit
-/// einer anderen Sprache (unabhängiger Review-Pass, Spec 0002: `python3 -c
+/// einer anderen Sprache (Spec 0002: `python3 -c
 /// "..."`/`perl -e "..."`/`ruby -e "..."`/`node -e "..."` unter einer
 /// harmlosen `Allow: python3 *`-Regel wären sonst AutoExec-fähig, obwohl
 /// beliebiger Code im `-c`/`-e`-Argument steht). `("python3", "-c")` heißt:
@@ -574,7 +575,7 @@ const SCRIPT_INTERPRETER_CODE_FLAGS: &[(&str, &str)] = &[
 fn is_complex_shell_c_invocation(cmd: &str) -> bool {
     let mut words = cmd.split_whitespace();
     if let (Some(prog), Some(flag)) = (words.next(), words.next()) {
-        // Case-insensitive (issue #13): on a case-insensitive file system
+        // Case-insensitive: on a case-insensitive file system
         // `BASH -c "..."` runs bash. Only widens what counts as a script
         // block, i.e. only escalates.
         let prog = prog.rsplit('/').next().unwrap_or(prog).to_ascii_lowercase();
@@ -613,7 +614,7 @@ fn is_complex_shell_c_invocation(cmd: &str) -> bool {
 ///
 /// Bewusst kein vollständiger Shell-/CLI-Parser — ein Best-effort-
 /// Normalisierungsschritt gegen die in der Praxis üblichen
-/// Verschleierungsversuche, zusätzlich zum bisherigen einfachen
+/// Verschleierungsversuche, zusätzlich zum einfachen
 /// `detect_elevation` (das für das Dual-Text-Regel-Matching aus ADR 0002
 /// unverändert bleibt — hier geht es ausschließlich um die Hard-Blacklist-
 /// Prüfung, s. `engine::evaluate_segment_explained`).
@@ -622,8 +623,7 @@ pub(crate) fn resolve_effective_command(normalized: &str) -> String {
 }
 
 /// [`resolve_effective_command`] in every reading of an option word with an
-/// expansion (Issue #1208, see [`strip_prefix_readings`]), the main one
-/// first.
+/// expansion (see [`strip_prefix_readings`]), the main one first.
 pub(crate) fn resolve_effective_command_readings(normalized: &str) -> Vec<String> {
     let mut forms: Vec<String> = Vec::new();
     for rest in strip_prefix_readings(normalized) {
@@ -636,11 +636,10 @@ pub(crate) fn resolve_effective_command_readings(normalized: &str) -> Vec<String
 }
 
 /// Ersetzt das erste Wort durch seinen Basename (`/usr/bin/docker` bzw.
-/// `./docker` → `docker`), Rest des Kommandos unverändert. Unabhängiger
-/// Review-Pass (Spec 0002): ohne diesen Schritt umgeht ein absoluter oder
-/// relativer Pfad zum selben Programm eine Nutzer-`Deny`-Regel wie
-/// `Deny "docker *"` (`/usr/bin/docker rm -f prod` landete zuvor im
-/// Default-`Confirm` statt `Deny`), obwohl die Hard-Blacklist genau diesen
+/// `./docker` → `docker`), Rest des Kommandos unverändert. Ohne diesen
+/// Schritt umginge ein absoluter oder relativer Pfad zum selben Programm eine
+/// Nutzer-`Deny`-Regel wie `Deny "docker *"` (`/usr/bin/docker rm -f prod`
+/// landete im Default-`Confirm` statt `Deny`), obwohl die Hard-Blacklist genau diesen
 /// Fall über ihre eigene Pfad-Alternation bereits abdeckt (`blacklist.rs`)
 /// — Abschnitt 4.6 verlangt ausdrücklich, dass `resolve_effective_command`
 /// „die Basis für jede Prüfung" ist, also keine schwächere Sicht als die
@@ -679,12 +678,11 @@ pub(super) fn is_var_assignment(word: &str) -> bool {
 /// Ob `token` (das erste Wort eines Kommandos) eine Elevation
 /// (`sudo`/`doas`) oder ein bekanntes durchreichendes Wrapper-Kommando (s.
 /// [`PASSTHROUGH_WRAPPERS`]) ist. Öffentlich, damit Aufrufer außerhalb der
-/// Blacklist-Prüfung (z. B. `crate::rule_suggestions` in `app-shell`s
+/// Blacklist-Prüfung (z. B. `crate::rule_suggestions` in `app-logic`s
 /// Regel-Schnellvorschlag, Spec 0011) dieselbe Erkennung nutzen können,
-/// statt eine eigene, potenziell abweichende Liste zu pflegen — unabhängiger
-/// Review-Pass, Spec 0011: die Schnellvorschlag-Heuristik schlug bislang
-/// unbesehen `sudo *` als Regel vor, was jedes sudo-Kommando AutoExec-fähig
-/// macht.
+/// statt eine eigene, potenziell abweichende Liste zu pflegen (Spec 0011):
+/// Der Schnellvorschlag soll nicht unbesehen `sudo *` vorschlagen, was jedes
+/// sudo-Kommando AutoExec-fähig machte.
 pub fn is_elevation_or_passthrough_wrapper(token: &str) -> bool {
     token == "sudo" || token == "doas" || PASSTHROUGH_WRAPPERS.contains(&token)
 }
@@ -696,9 +694,8 @@ pub fn is_elevation_or_passthrough_wrapper(token: &str) -> bool {
 /// sonst nie am literal quotierten/escapten ersten Wort matchen lassen,
 /// obwohl eine echte Shell die Quotes/Escapes selbst entfernen und schlicht
 /// `rm -rf /` ausführen würde. Entfernt bewusst JEDES `'`/`"`/`\` im ersten
-/// Wort, nicht nur ein exakt umschließendes Quote-Paar (die vorherige
-/// Fassung) — sonst entgeht ihr eine teilweise/versetzte Quotierung wie
-/// `r"m"` oder `r''m` (unabhängiger Review-Pass, Spec 0013).
+/// Wort, nicht nur ein exakt umschließendes Quote-Paar — sonst entginge
+/// eine teilweise/versetzte Quotierung wie `r"m"` oder `r''m` (Spec 0013).
 fn unquote_first_word(cmd: &str) -> String {
     let trimmed = cmd.trim_start();
     let rest_start = trimmed.find(char::is_whitespace).unwrap_or(trimmed.len());
@@ -727,10 +724,9 @@ fn unquote_first_word(cmd: &str) -> String {
 }
 
 /// Erkennt eine nicht in Anführungszeichen stehende Ausgabe-Umleitung (`>`,
-/// `>>`, `2>`, `&>`, ...) auf Top-Level. Die Engine kannte Umleitungsziele
-/// bislang überhaupt nicht — eine Allow-Regel für z. B. `ls *` ließ dadurch
-/// auch `ls -la > /etc/passwd` unbestätigt durchgehen (unabhängiger
-/// Review-Pass, Spec 0002 — arbiträres Datei-Überschreiben über die
+/// `>>`, `2>`, `&>`, ...) auf Top-Level. Ohne diese Erkennung ließe eine
+/// Allow-Regel für z. B. `ls *` auch `ls -la > /etc/passwd` unbestätigt
+/// durchgehen (Spec 0002 — arbiträres Datei-Überschreiben über die
 /// harmloseste denkbare Whitelist-Regel). Ein `>` direkt vor `(` ist
 /// Process-Substitution (`>(...)`, bereits separat über
 /// [`strip_substitutions`] behandelt), keine Umleitung.
@@ -822,7 +818,7 @@ pub(super) fn non_writing_redirection_len(chars: &[char], i: usize) -> Option<us
     }
 }
 
-// --- Fail-closed checks for opaque input (issue #13) -----------------------
+// --- Fail-closed checks for opaque input -----------------------
 //
 // Each check below answers "can the engine see what the shell will run?".
 // When the answer is no, the engine escalates the decision to at least

@@ -20,14 +20,14 @@ pub const KEYCHAIN_UNAVAILABLE: &str = "KEYCHAIN_UNAVAILABLE";
 
 /// Spec 0098, A1: „der Schlüsselbund war beim Start da, dieser Zugriff ist
 /// trotzdem gescheitert". Die Konstante wohnt in `core`
-/// ([`ssh_manager_core::profiles::KEYCHAIN_ACCESS_FAILED`]), weil
-/// [`ssh_manager_core::ssh::SshError::code`] sie für die Verbindungskette
-/// (A4) ebenfalls vergibt — ein zweites Literal hier könnte abdriften.
+/// ([`ssh_manager_core::profiles::KEYCHAIN_ACCESS_FAILED`]); seit Spec 0101,
+/// A9.1 vergibt sie auf diesen Wegen niemand mehr, sie wird nur noch
+/// re-exportiert.
 pub use ssh_manager_core::profiles::KEYCHAIN_ACCESS_FAILED;
 
 /// Spec 0101, A9.1: „der Secret-Speicher hat den Zugriff nicht ausgeführt".
-/// Wohnt aus demselben Grund in `core` wie [`KEYCHAIN_ACCESS_FAILED`] —
-/// `SshError::code` vergibt ihn für die Verbindungskette ebenfalls.
+/// Wohnt in `core`, weil `SshError::code`
+/// ihn für die Verbindungskette ebenfalls vergibt.
 pub use ssh_manager_core::profiles::SECRET_STORE_FAILED;
 
 /// A credential reference without a stored entry (a statement about the

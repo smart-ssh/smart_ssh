@@ -66,9 +66,9 @@ pub struct PlannedTag {
     /// Schlagworte enthielten **immer** `*`, `?` oder `!` — fuer diesen Fall
     /// trifft das nicht zu, und genau er kann eine bestehende
     /// `Scope::Tag`-Regel **exakt** treffen. Die Vorschau soll ihn deshalb
-    /// deutlicher kennzeichnen als ein Mustern-Schlagwort (Review-Runde 1
-    /// und 2). Die Vorgabe „angewählt/abgewählt" hängt **nicht** hiervon
-    /// ab, sondern allein an den Regel-Treffern — s. [`Self::default_selected`].
+    /// deutlicher kennzeichnen als ein Mustern-Schlagwort. Die
+    /// Vorgabe „angewählt/abgewählt" hängt **nicht** hiervon ab — s.
+    /// [`Self::default_selected`].
     pub is_literal: bool,
 }
 
@@ -79,7 +79,7 @@ impl PlannedTag {
     /// sie für einen Eintrag ohne Wahl des Nutzers.
     ///
     /// Jedes Schlagwort ist angewählt, gleich ob es eine Tag-`Allow`-,
-    /// `Confirm`-, `Deny`-Regel oder keine trifft (Issue #636). Die
+    /// `Confirm`-, `Deny`-Regel oder keine trifft. Die
     /// getroffenen Regeln samt Wirkung zeigt die Vorschau weiterhin an, damit
     /// der Nutzer das Schlagwort bewusst abwählen kann.
     pub fn default_selected(&self) -> bool {
@@ -149,7 +149,10 @@ pub struct PlannedEntry {
 /// mitwandert (§5.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SkipReason {
-    /// Direktive, die wir nicht auswerten — auch `Match` (§4.2).
+    /// Direktive, die wir nicht auswerten — auch `Match` (§4.2). Jede vom
+    /// Parser gemeldete Zeile trägt diesen Grund; `AlreadySet`, `EmptyValue`
+    /// und `OutsideHostBlock` setzt `build_plan` nicht (der Parser trennt
+    /// diese Fälle nicht).
     Unsupported,
     /// Zweiter Wert derselben Direktive im Block (§3.1.9, letzter Absatz).
     AlreadySet,
@@ -209,8 +212,8 @@ pub struct SkippedReport {
     pub line: u32,
     pub directive: SkippedKind,
     pub reason: SkipReason,
-    /// Bei einem `ProxyJump`-Fund: der betroffene Eintrag, damit die
-    /// Vorschau ihn am Profil anzeigen kann.
+    /// Bei einem `ProxyJump`-Fund oder einem ungültigen `Port`: der
+    /// betroffene Eintrag, damit die Vorschau ihn am Profil anzeigen kann.
     pub entry: Option<String>,
 }
 
@@ -223,7 +226,7 @@ pub struct ImportPlan {
     pub skipped: Vec<SkippedReport>,
 }
 
-/// Eine gelesene Datei, wie `app-shell` sie übergibt (§4.1).
+/// Eine gelesene Datei, wie `app-logic` sie übergibt (§4.1).
 #[derive(Debug, Clone)]
 pub struct ImportSource {
     /// Voller Pfad — die Vorschau nennt ihn (§3.1.4).
@@ -246,7 +249,7 @@ pub struct Inventory<'a> {
     pub groups: &'a [Group],
     pub rules: &'a [Rule],
     /// `ServerId(Uuid::nil())` — hereingegeben statt hier bestimmt, damit
-    /// `core` nicht von `app-shell` abhängt (§5.7: Sonderbehandlung nur an
+    /// `core` nicht von `app-logic` abhängt (§5.7: Sonderbehandlung nur an
     /// der Grenze, nie in der Sicherheitslogik).
     pub local_server_id: ServerId,
 }
@@ -292,7 +295,7 @@ fn hop_host(raw: &str) -> &str {
     after_user
 }
 
-/// §3.1.9 (a): Ist der Pfad einer, mit dem sich Spec 0076 später verbinden
+/// §3.1.9 (a): Ist der Pfad einer, mit dem sich Spec 0076 verbinden
 /// kann? `/…` ja, `~/…` ja (0076 löst es auf), `~user/…` und alles
 /// Relative nein.
 fn identity_path_usable(path: &str) -> bool {
@@ -305,6 +308,8 @@ fn identity_path_usable(path: &str) -> bool {
     false
 }
 
+/// Letzter Pfadabschnitt (`/` oder `\`) samt Endung, roh — Name der Gruppe
+/// für diese Datei (§4.5).
 fn file_stem_name(path: &str) -> String {
     let base = path
         .rsplit(['/', '\\'])
@@ -321,7 +326,7 @@ pub fn build_plan(sources: &[ImportSource], inv: Inventory<'_>) -> ImportPlan {
     let mut plan = ImportPlan::default();
 
     // ---- §4.5: eine Gruppe je Datei, Eltern vor Kindern -------------
-    // `app-shell` liefert die Dateien in Lesereihenfolge, eine eingebundene
+    // `app-logic` liefert die Dateien in Lesereihenfolge, eine eingebundene
     // Datei also immer nach ihrer einbindenden — damit stimmt die
     // Anlegereihenfolge für den Fremdschlüssel `groups.parent_id` ohne
     // weitere Sortierung (§3.1.11).
@@ -359,9 +364,10 @@ pub fn build_plan(sources: &[ImportSource], inv: Inventory<'_>) -> ImportPlan {
                 line: s.line,
                 directive: s.kind.clone(),
                 // Der Parser trennt die Fälle nicht; „nicht ausgewertet"
-                // ist für die Anzeige dieselbe Aussage. Der Grund, der
-                // wirklich zählt, ist bei `ProxyJump` — und den setzen wir
-                // unten selbst.
+                // ist für die Anzeige dieselbe Aussage. `InvalidValue`,
+                // `EmptyAlias`, `MixedWildcardBlock` und `ProxyJump` setzt
+                // dieses Modul unten selbst, die `Include…`-Gründe der
+                // Aufrufer beim Einlesen der Dateien.
                 reason: SkipReason::Unsupported,
                 entry: None,
             });
@@ -384,7 +390,7 @@ pub fn build_plan(sources: &[ImportSource], inv: Inventory<'_>) -> ImportPlan {
                 // das darf nicht stillschweigend geschehen (§3.1.5,
                 // „Stillschweigend verschlucken bleibt ausgeschlossen"):
                 // Der Nutzer, der `web1` erwartet hat, bekäme sonst weder
-                // ein Profil noch einen Hinweis (Review-Runde 1).
+                // ein Profil noch einen Hinweis.
                 if block.clauses.iter().any(|c| !c.negated && !c.is_wildcard()) {
                     plan.skipped.push(SkippedReport {
                         file: src.path.clone(),
@@ -398,7 +404,8 @@ pub fn build_plan(sources: &[ImportSource], inv: Inventory<'_>) -> ImportPlan {
             }
             let mut any = false;
             for clause in &block.clauses {
-                // §4.3: leerer Alias ⇒ kein Profil, Block gemeldet.
+                // §4.3: leerer Alias ⇒ kein Profil; hat der Block gar keinen
+                // Alias, wird er unten gemeldet.
                 if clause.pattern.is_empty() {
                     continue;
                 }
@@ -482,9 +489,10 @@ pub fn build_plan(sources: &[ImportSource], inv: Inventory<'_>) -> ImportPlan {
                         match v.value.parse::<u16>() {
                             Ok(p) if p > 0 => port = Some((p, prov(v.line))),
                             _ => {
-                                // Nicht stillschweigend auf 22 fallen:
-                                // sichtbar melden (§3.1.5) und die Vorgabe
-                                // nehmen.
+                                // Nicht stillschweigend übergehen: sichtbar
+                                // melden (§3.1.5). `port` bleibt leer, ein
+                                // späterer passender Block oder die Vorgabe
+                                // 22 greift dann.
                                 plan.skipped.push(SkippedReport {
                                     file: src.path.clone(),
                                     line: v.line,
@@ -504,32 +512,17 @@ pub fn build_plan(sources: &[ImportSource], inv: Inventory<'_>) -> ImportPlan {
                             // `Host *` trägt keine Information (§3.1.3).
                             continue;
                         }
-                        // **Hier stand in Review-Runde 1 ein
-                        // `if !c.is_wildcard() { continue; }`** — und der
-                        // Lockerungs-Gegencheck (Runde 2) hat gezeigt, dass
-                        // das eine Verschlechterung war, keine Verbesserung:
-                        //
-                        // Der Fund aus Runde 1 war, dass ein gemischter Block
-                        // (`Host prod *`) dem Server `prod` das
-                        // buchstäbliche Schlagwort `prod` gibt und damit eine
-                        // bestehende Tag-**Allow**-Regel exakt treffen kann
-                        // (`Confirm` → `Allow`). Das Schlagwort wegzulassen
-                        // schließt diesen Weg — nimmt aber demselben Profil
-                        // auch die Abdeckung durch eine bestehende
-                        // Tag-**Deny**-Regel. Eine Verengung in der einen
-                        // Richtung ist hier eine Lockerung in der anderen,
-                        // und `Deny` nicht mehr greifen zu lassen ist die
-                        // teurere Hälfte („Eskalation nur in eine Richtung",
-                        // ADR 0024).
-                        //
-                        // Deshalb bleibt das Schlagwort, und der Weg wird
-                        // dort geschlossen, wo §5.2a ihn ohnehin schließen
-                        // will: Es wird gekennzeichnet (`is_literal`) und ist
-                        // in der Vorschau einzeln abwählbar. Welche der
-                        // beiden Richtungen die Vorgabe trägt, entscheidet
-                        // `PlannedTag::default_selected` (§5.2a der
-                        // Spec): ein Allow-Treffer ohne Deny-Treffer startet
-                        // abgewählt — s. ADR 0074 Punkt 8, ADR 0075 §12.
+                        // Auch buchstäbliche Angaben eines gemischten Blocks
+                        // (`Host prod *`) werden Schlagwort. Sie dürfen nicht
+                        // wegfallen: Ein Schlagwort `prod` kann eine bestehende
+                        // Tag-**Allow**-Regel exakt treffen (`Confirm` →
+                        // `Allow`), es wegzulassen nähme dem Profil aber auch
+                        // die Abdeckung durch eine Tag-**Deny**-Regel — und
+                        // `Deny` nicht mehr greifen zu lassen ist die teurere
+                        // Hälfte („Eskalation nur in eine Richtung",
+                        // ADR 0024). Deshalb bleibt das Schlagwort, ist über
+                        // `is_literal` gekennzeichnet (§5.2a) und in der
+                        // Vorschau einzeln abwählbar.
                         if !c.matches(alias) || tag_seen.contains(&c.pattern) {
                             continue;
                         }
@@ -632,7 +625,7 @@ fn find_conflict(
         existing: id,
         existing_name: name.to_string(),
     };
-    // Name vor Adresse, nutzbare vor nicht nutzbaren — wie bisher.
+    // Name vor Adresse, nutzbare vor nicht nutzbaren.
     if let Some(s) = servers.iter().find(|s| s.name == e.name) {
         return Some(conflict(ConflictKind::Name, s.id, &s.name));
     }
@@ -799,7 +792,8 @@ fn resolve_proxy_jumps(
     fill(&rejected, &mut jump, &mut edge_chain);
 
     // --- Schleifen (§3.1.6, §5.3): Der Import zieht die Prüfung vor, die
-    // heute erst beim Verbinden greift (`jump_host.rs:27-29`). Nur
+    // heute erst beim Verbinden greift
+    // (`resolve_connection_target` in `ssh/jump_host.rs`). Nur
     // geplante Kanten können eine Schleife bilden: ein Profil im Bestand
     // kann nicht auf ein Profil zeigen, das es noch nicht gibt.
     loop {
