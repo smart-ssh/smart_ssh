@@ -3,6 +3,7 @@
 //! 0083: reine Verschiebung aus `orchestration.rs`, keine
 //! Verhaltensänderung).
 
+use crate::orchestration::proposal_base::ProposalBase;
 use uuid::Uuid;
 
 use super::approval::ApprovedFileWrite;
@@ -61,6 +62,14 @@ struct WriteDone {
     backup_path: Option<String>,
     sha256_before: Option<String>,
     bytes_before: Option<u64>,
+}
+
+/// How a write attempt ended without an error.
+enum WriteStep {
+    Written(WriteDone),
+    /// Issue #2110: the content the write path read before replacing the file
+    /// is not what the user reviewed. Nothing was replaced.
+    BaseChanged,
 }
 
 /// Spec 0020, Abschnitt 3: öffnet die SFTP-Session, falls noch keine offen
@@ -464,7 +473,8 @@ async fn write_via_sftp_with_backup(
     path: &str,
     content: &str,
     existed: bool,
-) -> Result<WriteDone, SshError> {
+    reviewed: &ProposalBase,
+) -> Result<WriteStep, SshError> {
     let backup_path = if existed {
         Some(backup_path_for(path))
     } else {
@@ -481,16 +491,29 @@ async fn write_via_sftp_with_backup(
         Some((bytes, hash)) => (Some(bytes), Some(hash)),
         None => (None, None),
     };
+    // Issue #2110: the backup read is the last look at the old content, so it
+    // is compared with the reviewed one right before the file is replaced.
+    if reviewed.differs_from_read_content(existed, sha256_before.as_deref()) {
+        if let Some(backup) = &backup_path {
+            // Nothing is replaced, so the copy that was just made is not
+            // needed; best effort, the refusal is what matters.
+            let mut guard = session.lock_sftp().await;
+            if let Some(sftp) = guard.sftp() {
+                let _ = sftp.remove(backup).await;
+            }
+        }
+        return Ok(WriteStep::BaseChanged);
+    }
 
     let mut guard = session.lock_sftp().await;
     let sftp = guard.sftp_or_err()?;
     sftp.write_file(path, content.as_bytes()).await?;
 
-    Ok(WriteDone {
+    Ok(WriteStep::Written(WriteDone {
         backup_path,
         sha256_before,
         bytes_before,
-    })
+    }))
 }
 
 /// Führt `command` mit dem hinterlegten Sudo-Passwort über Stdin aus (Spec
@@ -578,7 +601,8 @@ async fn write_via_sudo_fallback(
     old_mode: Option<u32>,
     old_size: Option<u64>,
     password: &secrecy::SecretString,
-) -> Result<WriteDone, SshError> {
+    reviewed: &ProposalBase,
+) -> Result<WriteStep, SshError> {
     // The commands below carry the paths as octal digits (see
     // `sh_command_with_data_args`), which every login shell reads the same
     // way; only a NUL byte cannot be passed on.
@@ -609,6 +633,12 @@ async fn write_via_sudo_fallback(
                 }
             }
         }
+    }
+
+    // Issue #2110: a hash that could be read is compared with the reviewed one
+    // before anything is copied or installed.
+    if reviewed.differs_from_read_content(existed, sha256_before.as_deref()) {
+        return Ok(WriteStep::BaseChanged);
     }
 
     if let Some(backup) = &backup_path {
@@ -650,11 +680,11 @@ async fn write_via_sudo_fallback(
     }
 
     install_result?;
-    Ok(WriteDone {
+    Ok(WriteStep::Written(WriteDone {
         backup_path,
         sha256_before,
         bytes_before: old_size,
-    })
+    }))
 }
 
 /// Spec 0020, Abschnitt 4.2/4.3: kompletter Schreib-Ablauf — regulärer
@@ -677,6 +707,8 @@ pub(crate) async fn execute_write_remote_file(
     persist: bool,
     sudo_fallback_announced: bool,
     ledger_source: LedgerSource,
+    // Set when the write is refused because the file changed (issue #2110).
+    earlier_rejection: &std::sync::atomic::AtomicBool,
 ) -> bool {
     let path = approved.path().to_owned();
     let content = approved.content().to_owned();
@@ -728,6 +760,7 @@ pub(crate) async fn execute_write_remote_file(
         approved.evaluated(),
         persist,
         ledger_source,
+        earlier_rejection,
     )
     .await
     {
@@ -761,10 +794,24 @@ pub(crate) async fn execute_write_remote_file(
         }
     };
 
-    let regular = write_via_sftp_with_backup(session, &path, wire_content, existed).await;
+    let reviewed = &approved.evaluated().base;
+    let regular = write_via_sftp_with_backup(session, &path, wire_content, existed, reviewed).await;
 
     let (done, used_sudo_password) = match regular {
-        Ok(done) => (done, false),
+        Ok(WriteStep::Written(done)) => (done, false),
+        Ok(WriteStep::BaseChanged) => {
+            return base_check::refuse_changed(
+                session,
+                emitter,
+                session_id,
+                action_id,
+                &path,
+                persist,
+                ledger_source,
+                earlier_rejection,
+            )
+            .await;
+        }
         Err(SshError::SftpPermissionDenied(original)) => {
             // Spec 0068, Teil 3: Sudo-Fallback nur, wenn der Dialog ihn vorab
             // angekündigt hat — genau der im Event gesendete Wert
@@ -843,10 +890,24 @@ pub(crate) async fn execute_write_remote_file(
                 old_mode,
                 stat_size,
                 &password,
+                reviewed,
             )
             .await
             {
-                Ok(done) => (done, true),
+                Ok(WriteStep::Written(done)) => (done, true),
+                Ok(WriteStep::BaseChanged) => {
+                    return base_check::refuse_changed(
+                        session,
+                        emitter,
+                        session_id,
+                        action_id,
+                        &path,
+                        persist,
+                        ledger_source,
+                        earlier_rejection,
+                    )
+                    .await;
+                }
                 Err(err) => {
                     let code = err.code();
                     session
@@ -972,6 +1033,36 @@ mod hash_tests {
         );
         let missing = hash_old_content(&mut sftp, "/nope", 10).await;
         assert_eq!(missing, OldContentHash::Unreadable);
+    }
+
+    /// Issue #2110: the content the write path reads for its backup is
+    /// compared with the reviewed one right before the file is replaced: a
+    /// file that differs is not written, one that equals it is.
+    #[tokio::test]
+    async fn test_write_path_refuses_content_that_differs_from_the_reviewed_one() {
+        use crate::orchestration::proposal_base::{FileIdentity, ProposalBase};
+        let session = crate::orchestration::test_support::test_session_allowing_everything(
+            vec![],
+            crate::orchestration::test_support::MockSshTransport::default(),
+        );
+        let sftp = MockSftpSession::new().with_file("/f", b"old".to_vec());
+        session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+        let reviewed_for = |content: &[u8]| {
+            ProposalBase::File(FileIdentity {
+                size: Some(content.len() as u64),
+                modified: None,
+                sha256: Some(sha256_hex(content)),
+            })
+        };
+        let step =
+            write_via_sftp_with_backup(&session, "/f", "new", true, &reviewed_for(b"was")).await;
+        assert!(matches!(step, Ok(WriteStep::BaseChanged)));
+        assert_eq!(sftp.file_content("/f"), Some(b"old".to_vec()));
+        assert_eq!(sftp.paths(), vec!["/f".to_string()], "no backup left");
+        let step =
+            write_via_sftp_with_backup(&session, "/f", "new", true, &reviewed_for(b"old")).await;
+        assert!(matches!(step, Ok(WriteStep::Written(_))));
+        assert_eq!(sftp.file_content("/f"), Some(b"new".to_vec()));
     }
 }
 

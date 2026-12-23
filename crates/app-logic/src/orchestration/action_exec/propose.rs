@@ -756,6 +756,7 @@ async fn run_approved(
         ledger_source_for_origin(&ctx.origin),
         uses_password,
         ctx.is_mcp(),
+        ctx.earlier_rejection,
     )
     .await
 }

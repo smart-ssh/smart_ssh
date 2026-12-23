@@ -8,7 +8,9 @@ use ssh_manager_core::ssh::mock::MockSftpSession;
 use ssh_manager_core::ssh::SftpSession;
 use ssh_manager_core::testing::ServerBuilder;
 
+use crate::activity::{ActivityDecisionOutcome, ActivityEventKind};
 use crate::events::TestEmitter;
+use crate::orchestration::proposal_base::ProposalBase;
 use crate::orchestration::run_chat_turn;
 
 use super::super::test_support::*;
@@ -83,7 +85,7 @@ async fn test_file_changed_since_the_proposal_is_not_written() {
     })
     .await;
     let error = error_event(&events).unwrap_or_else(|| panic!("a refusal"));
-    assert_eq!(error["code"], "ACTION_BASE_CHANGED");
+    assert_eq!(error["code"], "ACTION_BASE_CHANGED_FILE");
     assert!(error["message"].as_str().unwrap().contains("changed"));
     assert_eq!(
         sftp.file_content(PATH),
@@ -96,20 +98,74 @@ async fn test_file_changed_since_the_proposal_is_not_written() {
     );
 }
 
-/// Same size, different bytes: only the content hash can tell (the size
-/// fallback would not).
+/// Same size and same modification time, different bytes: only the content
+/// hash can tell.
 #[tokio::test]
-async fn test_file_changed_to_the_same_size_is_not_written() {
+async fn test_file_changed_to_the_same_size_and_mtime_is_not_written() {
     let sftp = MockSftpSession::new().with_file(PATH, b"old".to_vec());
     let session = write_session(&sftp);
-    let mut other = sftp.clone();
     let events = run_with_change(&session, &InMemoryProfileStore::default(), || async {
-        other.write_file(PATH, b"new").await.unwrap();
-        other.write_file(PATH, b"abc").await.unwrap();
+        sftp.replace_content_keeping_mtime(PATH, b"abc".to_vec());
     })
     .await;
-    assert_eq!(error_event(&events).unwrap()["code"], "ACTION_BASE_CHANGED");
+    assert_eq!(
+        error_event(&events).unwrap()["code"],
+        "ACTION_BASE_CHANGED_FILE"
+    );
     assert_eq!(sftp.file_content(PATH), Some(b"abc".to_vec()));
+}
+
+/// A touched file with the same content is the file the user reviewed.
+#[tokio::test]
+async fn test_touched_but_identical_file_is_written() {
+    let sftp = MockSftpSession::new().with_file(PATH, b"old".to_vec());
+    let session = write_session(&sftp);
+    let events = run_with_change(&session, &InMemoryProfileStore::default(), || async {
+        sftp.touch(PATH);
+    })
+    .await;
+    assert!(error_event(&events).is_none(), "{events:?}");
+    assert_eq!(sftp.file_content(PATH), Some(b"new".to_vec()));
+}
+
+/// The comparison itself, without the write path's own check behind it.
+#[tokio::test]
+async fn test_file_base_comparison_uses_the_hash_and_fails_closed() {
+    use crate::orchestration::proposal_base::BaseCheck;
+    use crate::orchestration::remote_files::base_check::{check_file_base, read_file_base};
+    let sftp = MockSftpSession::new().with_file(PATH, b"old".to_vec());
+    let session = write_session(&sftp);
+    let reviewed = read_file_base(&session, PATH).await;
+    assert_eq!(
+        check_file_base(&session, PATH, &reviewed).await,
+        BaseCheck::Unchanged
+    );
+    sftp.touch(PATH);
+    assert_eq!(
+        check_file_base(&session, PATH, &reviewed).await,
+        BaseCheck::Unchanged,
+        "same content, new mtime"
+    );
+    sftp.replace_content_keeping_mtime(PATH, b"abc".to_vec());
+    sftp.touch(PATH);
+    assert_eq!(
+        check_file_base(&session, PATH, &reviewed).await,
+        BaseCheck::Changed
+    );
+    // The base was read at the proposal, the re-read fails now: refuse.
+    let sftp = MockSftpSession::new().with_file(PATH, b"old".to_vec());
+    let session = write_session(&sftp);
+    let reviewed = read_file_base(&session, PATH).await;
+    let _ = sftp.clone().with_stat_permission_denied_after(PATH, 0);
+    assert_eq!(
+        check_file_base(&session, PATH, &reviewed).await,
+        BaseCheck::Changed
+    );
+    // Nothing was read at the proposal: not checked, as before.
+    assert_eq!(
+        check_file_base(&session, PATH, &ProposalBase::Unknown).await,
+        BaseCheck::NotVerifiable
+    );
 }
 
 #[tokio::test]
@@ -121,7 +177,10 @@ async fn test_file_created_since_the_proposal_is_not_overwritten() {
         other.write_file(PATH, b"appeared").await.unwrap();
     })
     .await;
-    assert_eq!(error_event(&events).unwrap()["code"], "ACTION_BASE_CHANGED");
+    assert_eq!(
+        error_event(&events).unwrap()["code"],
+        "ACTION_BASE_CHANGED_FILE"
+    );
     assert_eq!(sftp.file_content(PATH), Some(b"appeared".to_vec()));
 }
 
@@ -170,7 +229,7 @@ async fn test_note_edited_since_the_suggestion_is_not_updated() {
     })
     .await;
     let error = error_event(&events).unwrap_or_else(|| panic!("a refusal"));
-    assert_eq!(error["code"], "ACTION_BASE_CHANGED");
+    assert_eq!(error["code"], "ACTION_BASE_CHANGED_NOTE");
     assert_eq!(stored_note(&store, id).await, "edited by the user");
 }
 
@@ -180,4 +239,164 @@ async fn test_unchanged_note_is_updated_as_before() {
     let events = run_with_change(&session, &store, || async {}).await;
     assert!(error_event(&events).is_none(), "{events:?}");
     assert_eq!(stored_note(&store, id).await, "AI note");
+}
+
+/// Proposes `action` through `handle_action_proposed`; `change` runs after
+/// the card was shown and before the user approves. Returns what the session
+/// reported to its activity observers and the "earlier rejection" flag.
+async fn propose_with_change<F, Fut>(
+    session: Session,
+    store: &InMemoryProfileStore,
+    action: AiAction,
+    change: F,
+) -> (Vec<ActivityEventKind>, bool)
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    let (session, rx) = super::tests_activity::observed(session);
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let flag = test_fresh_rejection_flag();
+    let propose = handle_action_proposed(
+        &session,
+        Uuid::new_v4(),
+        action,
+        &emitter,
+        &NoApprovalObserver,
+        store,
+        &confirmations,
+        ActionOrigin::Internal,
+        flag,
+    );
+    let responder = async {
+        loop {
+            if emitter
+                .events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(name, _)| name == "chat-action-proposed")
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        change().await;
+        approve_first_proposed_action(&emitter, &confirmations).await;
+    };
+    tokio::join!(propose, responder);
+    session
+        .emit_session_ended(crate::activity::SessionEndReason::Closed)
+        .await;
+    let mut kinds = Vec::new();
+    loop {
+        let Ok(event) = rx.recv_timeout(super::tests_activity::WAIT) else {
+            panic!("no further event, got {kinds:?}");
+        };
+        if matches!(event.kind, ActivityEventKind::SessionEnded { .. }) {
+            break;
+        }
+        kinds.push(event.kind);
+    }
+    (kinds, flag.load(std::sync::atomic::Ordering::SeqCst))
+}
+
+fn write_action() -> AiAction {
+    AiAction::WriteRemoteFile {
+        path: PATH.to_string(),
+        content: "new".to_string(),
+    }
+}
+
+#[tokio::test]
+async fn test_refused_write_is_recorded_as_failed_and_marks_the_reply() {
+    let sftp = MockSftpSession::new().with_file(PATH, b"old".to_vec());
+    let session = write_session(&sftp);
+    let (kinds, flagged) = propose_with_change(
+        session,
+        &InMemoryProfileStore::default(),
+        write_action(),
+        || async { sftp.replace_content_keeping_mtime(PATH, b"abc".to_vec()) },
+    )
+    .await;
+    assert!(
+        kinds.iter().any(|k| matches!(
+            k,
+            ActivityEventKind::FileWriteFailed { error_code, .. } if error_code == "ACTION_BASE_CHANGED_FILE"
+        )),
+        "{kinds:?}"
+    );
+    assert!(!kinds
+        .iter()
+        .any(|k| matches!(k, ActivityEventKind::FileWritten { .. })));
+    assert!(flagged, "a later action of the reply must ask");
+}
+
+#[tokio::test]
+async fn test_written_file_event_says_whether_the_base_was_verified() {
+    let sftp = MockSftpSession::new().with_file(PATH, b"old".to_vec());
+    let (kinds, flagged) = propose_with_change(
+        write_session(&sftp),
+        &InMemoryProfileStore::default(),
+        write_action(),
+        || async {},
+    )
+    .await;
+    assert!(!flagged);
+    assert!(kinds.iter().any(|k| matches!(
+        k,
+        ActivityEventKind::FileWritten {
+            base_verified: true,
+            ..
+        }
+    )));
+    // A base that could not be read at the proposal is not claimed as verified.
+    let sftp = MockSftpSession::new().with_file(PATH, b"old".to_vec());
+    let _ = sftp.clone().with_stat_permission_denied_after(PATH, 0);
+    let (kinds, _) = propose_with_change(
+        write_session(&sftp),
+        &InMemoryProfileStore::default(),
+        write_action(),
+        || async {},
+    )
+    .await;
+    assert!(
+        !kinds.iter().any(|k| matches!(
+            k,
+            ActivityEventKind::FileWritten {
+                base_verified: true,
+                ..
+            }
+        )),
+        "{kinds:?}"
+    );
+}
+
+#[tokio::test]
+async fn test_refused_note_update_is_recorded_and_marks_the_reply() {
+    let (session, store, id) = note_session();
+    let action = AiAction::ProposeNoteUpdate {
+        target: NoteTargetSelector::CurrentServer,
+        new_content: "AI note".to_string(),
+    };
+    let (kinds, flagged) = propose_with_change(session, &store, action, || async {
+        let mut server = store.get_server(&id).await.unwrap();
+        server.notes = "edited by the user".to_string();
+        store.update_server(&server).await.unwrap();
+    })
+    .await;
+    assert!(
+        kinds.iter().any(|k| matches!(
+            k,
+            ActivityEventKind::Decision {
+                outcome: ActivityDecisionOutcome::Rejected,
+                code: Some(code),
+                ..
+            } if code == "ACTION_BASE_CHANGED_NOTE"
+        )),
+        "{kinds:?}"
+    );
+    assert!(flagged, "a later action of the reply must ask");
+    assert_eq!(stored_note(&store, id).await, "edited by the user");
 }

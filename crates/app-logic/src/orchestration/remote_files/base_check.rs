@@ -1,6 +1,8 @@
 //! Issue #2110: reading the identity of a write target, once when the write is
 //! proposed and again right before an approved write.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use ssh_manager_core::audit::LedgerSource;
 use ssh_manager_core::ssh::SshError;
 
@@ -9,7 +11,7 @@ use crate::events::EventEmitter;
 use crate::orchestration::action_exec::emit_action_error;
 use crate::orchestration::outgoing::EvaluatedOutgoing;
 use crate::orchestration::proposal_base::{
-    BaseCheck, FileIdentity, ProposalBase, ACTION_BASE_CHANGED, BASE_CHANGED_FILE_MESSAGE,
+    BaseCheck, FileIdentity, ProposalBase, ACTION_BASE_CHANGED_FILE, BASE_CHANGED_FILE_MESSAGE,
 };
 use crate::state::{ActionId, SessionId};
 
@@ -61,7 +63,9 @@ pub(crate) async fn check_file_base(
         return BaseCheck::NotVerifiable;
     }
     match (reviewed, read_file_base(session, path).await) {
-        (_, ProposalBase::Unknown) => BaseCheck::NotVerifiable,
+        // A base was read when the write was proposed: a target that cannot
+        // be read now is not shown to be the same, so the write stops.
+        (_, ProposalBase::Unknown) => BaseCheck::Changed,
         (ProposalBase::FileAbsent, ProposalBase::FileAbsent) => BaseCheck::Unchanged,
         (ProposalBase::File(before), ProposalBase::File(now)) => before.compare(&now),
         // Created, deleted or no longer a file since the review.
@@ -71,8 +75,8 @@ pub(crate) async fn check_file_base(
 
 /// The check before an approved write. `Err(handled)` when the file changed
 /// since the review: the refusal is reported (chat error and activity event)
-/// and the write must not go on. Only stops the write; a base that cannot be
-/// compared leaves it as it was.
+/// and the write must not go on. A proposal without a base (nothing was
+/// readable then) is not checked.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub(super) async fn check_or_refuse(
     session: &Session,
@@ -83,21 +87,52 @@ pub(super) async fn check_or_refuse(
     evaluated: &EvaluatedOutgoing,
     persist: bool,
     ledger_source: LedgerSource,
+    earlier_rejection: &AtomicBool,
 ) -> Result<BaseCheck, bool> {
     let check = check_file_base(session, path, &evaluated.base).await;
     if check != BaseCheck::Changed {
         return Ok(check);
     }
+    Err(refuse_changed(
+        session,
+        emitter,
+        session_id,
+        action_id,
+        path,
+        persist,
+        ledger_source,
+        earlier_rejection,
+    )
+    .await)
+}
+
+/// Reports the refusal of a write whose target changed since the review: the
+/// activity event of the failed write, the chat error and the flag that makes
+/// later actions of the reply ask. Returns what the chat error returns.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
+pub(super) async fn refuse_changed(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    action_id: ActionId,
+    path: &str,
+    persist: bool,
+    ledger_source: LedgerSource,
+    earlier_rejection: &AtomicBool,
+) -> bool {
+    // Like any rejected action: a later action of the same reply is not run
+    // without a confirmation (Spec 0068, Teil 4).
+    earlier_rejection.store(true, Ordering::SeqCst);
     session
-        .emit_file_write_failed(ledger_source, action_id, path, ACTION_BASE_CHANGED)
+        .emit_file_write_failed(ledger_source, action_id, path, ACTION_BASE_CHANGED_FILE)
         .await;
-    Err(emit_action_error(
+    emit_action_error(
         session,
         emitter,
         session_id,
         BASE_CHANGED_FILE_MESSAGE.to_string(),
-        Some(ACTION_BASE_CHANGED),
+        Some(ACTION_BASE_CHANGED_FILE),
         persist,
     )
-    .await)
+    .await
 }

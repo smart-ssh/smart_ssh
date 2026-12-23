@@ -14,7 +14,7 @@ use ssh_manager_core::ai::{
     fence_untrusted, ActionSchema, AiEvent, AiProvider, ChatMessage, MessageContent,
     OutputRedactor, Role, SessionContext, UntrustedKind, REDACTED_PLACEHOLDER,
 };
-use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
+use ssh_manager_core::audit::{LedgerDecisionOutcome, LedgerEntryContent, LedgerSource};
 use ssh_manager_core::profiles::{
     AiAction, NoteEditor, NoteTarget, NoteTargetSelector, ProfileStore,
 };
@@ -34,13 +34,14 @@ use crate::system_prompt::{
 };
 
 use super::action_exec::{emit_action_error, handle_action_proposed, NoApprovalObserver};
+use super::chat_turn::emit_activity_event;
 use super::chat_turn::{
     emit_activity, push_history, seal_for_note, seal_for_title, wait_for_ai_request_slot,
     wait_for_rate_limit_budget, PENDING_ACTION_CONFIRM_TIMEOUT, SIDE_CALL_MAX_TOKENS,
 };
 use super::pending_confirmation::RegisteredConfirmation;
 use super::proposal_base::{
-    BaseCheck, ProposalBase, ACTION_BASE_CHANGED, BASE_CHANGED_NOTE_MESSAGE,
+    BaseCheck, ProposalBase, ACTION_BASE_CHANGED_NOTE, BASE_CHANGED_NOTE_MESSAGE,
 };
 use crate::pending_request_notifier::{
     begin_request, PendingRequestKind, PendingRequestNotifier, RequestSource,
@@ -55,6 +56,9 @@ mod tests;
 #[cfg(test)]
 mod tests_note_result;
 
+#[cfg(test)]
+mod tests_note_base;
+
 mod disconnect_gate;
 use disconnect_gate::disconnect_request_allowed;
 use disconnect_gate::proposal_equals_stored_note;
@@ -63,6 +67,7 @@ mod note_result;
 use note_result::record_note_update_for_model;
 mod note_base;
 use note_base::check_note_base;
+use note_base::note_base_of_shown;
 pub(crate) use note_base::read_note_base;
 mod shrink;
 pub use shrink::{execute_note_shrink_request, NoteShrinkTarget, ProfileStoreNoteShrinkTarget};
@@ -204,6 +209,16 @@ pub(crate) fn redact_note_proposal(
     }
 }
 
+/// Issue #2110: how a refused note update is reported.
+pub(crate) struct NoteRefusal<'a> {
+    pub(crate) ledger_source: LedgerSource,
+    /// Set on a refusal: a later action of the same reply must ask.
+    pub(crate) earlier_rejection: &'a std::sync::atomic::AtomicBool,
+    /// The refusal goes to the app-wide notice instead of the chat of the
+    /// session (the suggestion on disconnect: that session is closed).
+    pub(crate) toast: bool,
+}
+
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub(crate) async fn execute_note_update(
     session: &Session,
@@ -216,6 +231,7 @@ pub(crate) async fn execute_note_update(
     persist: bool,
     // Issue #2110: the note the user reviewed the proposal against.
     reviewed: &ProposalBase,
+    refusal: &NoteRefusal<'_>,
 ) -> bool {
     let target = match resolve_note_target(target_selector, session.server_id, profile_store).await
     {
@@ -235,12 +251,38 @@ pub(crate) async fn execute_note_update(
     };
 
     if check_note_base(reviewed, target, profile_store).await == BaseCheck::Changed {
+        refusal
+            .earlier_rejection
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        // The refusal is recorded like a rejected action.
+        emit_activity_event(
+            session,
+            refusal.ledger_source,
+            LedgerEntryContent::Decision {
+                outcome: LedgerDecisionOutcome::Rejected,
+                reason: Some(BASE_CHANGED_NOTE_MESSAGE.to_string()),
+                code: Some(ACTION_BASE_CHANGED_NOTE.to_string()),
+                matched_rule: None,
+                matched_rule_origin: None,
+            },
+            Some(action_id),
+        )
+        .await;
+        if refusal.toast {
+            // The suggestion on disconnect has no open chat to show it in.
+            emit_note_shrink_failed(
+                emitter,
+                session.server_id,
+                BASE_CHANGED_NOTE_MESSAGE.to_string(),
+            );
+            return true;
+        }
         return emit_action_error(
             session,
             emitter,
             session_id,
             BASE_CHANGED_NOTE_MESSAGE.to_string(),
-            Some(ACTION_BASE_CHANGED),
+            Some(ACTION_BASE_CHANGED_NOTE),
             persist,
         )
         .await;
@@ -980,8 +1022,11 @@ pub async fn suggest_note_update_on_disconnect(
         );
         return false;
     }
-    // Issue #2110: the stored note the suggestion is shown against.
-    let reviewed = read_note_base(target, session, profile_store).await;
+    // Issue #2110: the base is the note text the card shows, not a second read.
+    let reviewed = match previous_note_content.as_deref() {
+        Some(shown) => note_base_of_shown(target, session, profile_store, shown).await,
+        None => ProposalBase::Unknown,
+    };
     emit_note_update_suggested(
         emitter,
         session_id,
@@ -1045,6 +1090,11 @@ pub async fn suggest_note_update_on_disconnect(
                 profile_store,
                 true,
                 &reviewed,
+                &NoteRefusal {
+                    ledger_source: LedgerSource::User,
+                    earlier_rejection: &std::sync::atomic::AtomicBool::new(false),
+                    toast: true,
+                },
             )
             .await;
         }

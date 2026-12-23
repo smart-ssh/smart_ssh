@@ -41,8 +41,10 @@ Bestätigung übernommen.
    Bearbeiter. Reagiert der Nutzer nicht innerhalb von drei Tagen, gilt der
    Vorschlag als abgelehnt.
    Ist die Notiz seit der Vorschau geändert worden, wird der Vorschlag
-   nicht übernommen; der Nutzer sieht einen Hinweis, die Notiz bleibt
-   unverändert.
+   nicht übernommen; der Nutzer sieht einen app-weiten Hinweis (nicht den
+   Chat der geschlossenen Sitzung), die Notiz bleibt unverändert. Verglichen
+   wird mit dem Notiztext, den die Karte zeigt. Ist die Notiz beim Übernehmen
+   nicht lesbar, gilt das ebenfalls als geändert.
 6. Der Vorschlag erscheint als **app-weite, nicht blockierende
    Benachrichtigung**, auch wenn der Nutzer inzwischen einen anderen
    Bildschirm oder Tab geöffnet hat. Sie ist zunächst kompakt (Ziel und

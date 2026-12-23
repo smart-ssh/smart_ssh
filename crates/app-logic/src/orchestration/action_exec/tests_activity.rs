@@ -1171,7 +1171,9 @@ async fn test_backup_of_a_multi_chunk_file_is_exact_and_read_in_bounded_pieces()
 
 /// Issue #1791: the size and the hash of the old content come from the same
 /// backup copy: when the file changed after the confirmation `stat`, the
-/// record carries the size of the bytes hashed, not the earlier one.
+/// record carries the size of the bytes hashed, not the earlier one. The
+/// first two `stat`s are the proposal's and the re-check before the write
+/// (issue #2110); the third is the write flow's.
 #[tokio::test]
 async fn test_backup_size_and_hash_in_the_record_describe_the_same_bytes() {
     let path = "/home/deploy/moving.conf";
@@ -1241,6 +1243,7 @@ async fn test_sudo_fallback_hashes_the_old_file_from_a_chunked_read() {
     let sftp = MockSftpSession::new()
         .with_file(path, original.clone())
         .with_permission_denied(path)
+        // Skips the proposal's and the re-check's `stat` (issue #2110).
         .with_stat_size_after(path, 2, original.len() as u64 + 5);
     let (_, size, before) = confirmed_write_with_size(&sftp, path, true).await;
     assert_eq!(before, Some(sha256_of(&original)));
@@ -1757,8 +1760,9 @@ async fn test_backup_fails_when_the_source_size_changes_during_the_copy() {
 #[tokio::test]
 async fn test_backup_fails_when_the_second_stat_fails() {
     let path = "/home/deploy/stat.bin";
-    // The write flow stats before asking for confirmation and the backup
-    // stats once before the copy; the re-check after it is the next one.
+    // The proposal, the re-check before the write and the write flow stat
+    // first, the backup stats once before the copy; the re-check after it is
+    // the next one.
     let sftp = MockSftpSession::new()
         .with_file(path, vec![1u8; 300 * 1024])
         .with_stat_failure_after(path, 4);

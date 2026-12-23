@@ -78,7 +78,8 @@ export const KNOWN_ERROR_CODES = new Set<string>([
   "ACTION_EXEC_MISSING",
   "ACTION_SFTP_MISSING",
   // Issue #2110: an approved file write or note update was refused, the target changed after the proposal.
-  "ACTION_BASE_CHANGED",
+  "ACTION_BASE_CHANGED_FILE",
+  "ACTION_BASE_CHANGED_NOTE",
   "SSH_TIMEOUT",
   "SSH_JUMP_HOST_CYCLE",
   "SSH_CREDENTIAL_RESOLUTION_FAILED",

@@ -655,3 +655,50 @@ fn test_update_rules_in_disconnect_but_not_in_shrink_instruction() {
         assert!(!shrink.contains(gone));
     }
 }
+
+/// Issue #2110: a note edited after the suggestion card was shown is not
+/// overwritten when the user approves. The session of the suggestion is
+/// closed, so the refusal goes to the app-wide notice, not to its chat.
+#[tokio::test]
+async fn test_disconnect_suggestion_for_an_edited_note_is_refused_in_the_notice() {
+    let session = disconnect_session_with_note_proposal();
+    let emitter = TestEmitter::default();
+    let profile_store = profile_store_with_server(&session);
+    let confirmations = ConfirmationRegistry::new();
+
+    let flow = suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
+    );
+    let user = async {
+        let action_id = await_registered_suggestion(&emitter, &confirmations).await;
+        let mut server = profile_store.get_server(&session.server_id).await.unwrap();
+        server.notes = "edited while the card was open".to_string();
+        profile_store.update_server(&server).await.unwrap();
+        confirmations
+            .resolve(&action_id, ActionUserDecision::Approve)
+            .unwrap();
+    };
+    tokio::join!(flow, user);
+
+    {
+        let events = emitter.events.lock().unwrap();
+        assert!(
+            !events.iter().any(|(name, _)| name == "chat-error"),
+            "{events:?}"
+        );
+        let failed: Vec<_> = events
+            .iter()
+            .filter(|(name, _)| name == "note-shrink-failed")
+            .collect();
+        assert_eq!(failed.len(), 1, "{events:?}");
+        assert!(failed[0].1["message"].as_str().unwrap().contains("changed"));
+    }
+    assert!(profile_store.note_revisions.lock().unwrap().is_empty());
+    let stored = profile_store.get_server(&session.server_id).await.unwrap();
+    assert_eq!(stored.notes, "edited while the card was open");
+}

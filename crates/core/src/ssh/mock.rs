@@ -220,6 +220,22 @@ impl MockSftpSession {
         self
     }
 
+    /// Issue #2110: replaces the content of `path` the way a rewrite within
+    /// the same second does: the modification time stays, the size follows.
+    pub fn replace_content_keeping_mtime(&self, path: &str, content: impl Into<Vec<u8>>) {
+        if let Some(f) = lock_tolerating_poison(&self.inner).files.get_mut(path) {
+            f.content = content.into();
+        }
+    }
+
+    /// Issue #2110: moves the modification time of `path` forward and leaves
+    /// the content alone (`touch`).
+    pub fn touch(&self, path: &str) {
+        if let Some(f) = lock_tolerating_poison(&self.inner).files.get_mut(path) {
+            f.modified = Some(Utc::now() + chrono::Duration::seconds(60));
+        }
+    }
+
     /// Makes writes to `path` (`write_file`, `write_file_chunked`, `write_range`,
     /// `create_file_exclusive`) fail with `SshError::SftpPermissionDenied`.
     pub fn with_permission_denied(self, path: impl Into<String>) -> Self {

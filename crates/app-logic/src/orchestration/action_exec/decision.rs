@@ -210,6 +210,7 @@ impl DecisionEnv<'_> {
             source,
             self.sudo_fallback_announced,
             matches!(self.origin, ActionOrigin::Mcp { .. }),
+            self.earlier_rejection,
         )
         .await
     }

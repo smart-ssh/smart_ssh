@@ -14,7 +14,7 @@ use ssh_manager_core::profiles::{AiAction, NoteTarget, ProfileStore};
 use crate::session::Session;
 
 /// Error code of the refusal; the frontend shows the translated text.
-pub(crate) use crate::error::ACTION_BASE_CHANGED;
+pub(crate) use crate::error::{ACTION_BASE_CHANGED_FILE, ACTION_BASE_CHANGED_NOTE};
 
 /// A file as `stat` and, where it could be read, its content identified it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +67,30 @@ pub(crate) enum ProposalBase {
     /// The note the update was proposed for: the resolved target and the
     /// SHA-256 of its content.
     Note { target: NoteTarget, sha256: String },
+}
+
+impl ProposalBase {
+    /// Whether the file the write path just read (`existed`, and the hash of
+    /// the bytes it backed up or hashed, where it could read them) differs
+    /// from what the user reviewed. A hash that is missing on either side is
+    /// no difference: the `stat` comparison before the write covers that case.
+    pub(crate) fn differs_from_read_content(
+        &self,
+        existed: bool,
+        sha256_before: Option<&str>,
+    ) -> bool {
+        match self {
+            Self::FileAbsent => existed,
+            Self::File(reviewed) => {
+                !existed
+                    || matches!(
+                        (&reviewed.sha256, sha256_before),
+                        (Some(reviewed), Some(read)) if reviewed != read
+                    )
+            }
+            Self::Unknown | Self::Note { .. } => false,
+        }
+    }
 }
 
 /// Result of comparing a [`ProposalBase`] with the target right before the
@@ -156,6 +180,21 @@ mod tests {
         let mut touched = identity(Some(3), None);
         touched.modified = Some(chrono::DateTime::UNIX_EPOCH);
         assert_eq!(before.compare(&touched), BaseCheck::Changed);
+    }
+
+    #[test]
+    fn test_read_content_is_compared_with_the_reviewed_one() {
+        let file = ProposalBase::File(identity(Some(3), Some("aa")));
+        assert!(!file.differs_from_read_content(true, Some("aa")));
+        assert!(file.differs_from_read_content(true, Some("bb")));
+        // The file is gone, or its content was not readable: nothing to compare.
+        assert!(file.differs_from_read_content(false, None));
+        assert!(!file.differs_from_read_content(true, None));
+        assert!(!ProposalBase::File(identity(Some(3), None))
+            .differs_from_read_content(true, Some("bb")));
+        assert!(ProposalBase::FileAbsent.differs_from_read_content(true, None));
+        assert!(!ProposalBase::FileAbsent.differs_from_read_content(false, None));
+        assert!(!ProposalBase::Unknown.differs_from_read_content(true, Some("bb")));
     }
 
     #[test]

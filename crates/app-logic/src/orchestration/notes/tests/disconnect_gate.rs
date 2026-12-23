@@ -161,6 +161,12 @@ async fn test_applied_note_update_resets_the_gate_and_a_rejected_one_does_not() 
     assert!(is_set());
     // A failed update (unknown target row for a group) is not an applied one.
     let emitter = TestEmitter::default();
+    let rejected = std::sync::atomic::AtomicBool::new(false);
+    let refusal = NoteRefusal {
+        ledger_source: ssh_manager_core::audit::LedgerSource::Ai,
+        earlier_rejection: &rejected,
+        toast: false,
+    };
     execute_note_update(
         &session,
         Uuid::new_v4(),
@@ -171,6 +177,7 @@ async fn test_applied_note_update_resets_the_gate_and_a_rejected_one_does_not() 
         &store,
         false,
         &crate::orchestration::proposal_base::ProposalBase::Unknown,
+        &refusal,
     )
     .await;
     assert!(is_set(), "a failed update must not reset the gate");
@@ -183,7 +190,8 @@ async fn test_applied_note_update_resets_the_gate_and_a_rejected_one_does_not() 
         &emitter,
         &store,
         false,
-        &crate::orchestration::proposal_base::ProposalBase::Unknown,
+        &read_note_base(NoteTargetSelector::CurrentServer, &session, &store).await,
+        &refusal,
     )
     .await;
     assert!(!is_set(), "an applied update resets the gate");
