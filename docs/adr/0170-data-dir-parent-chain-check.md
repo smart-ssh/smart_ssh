@@ -19,3 +19,14 @@ Whoever can rename a directory above the pointer file or the data directory can 
 
 - A data directory under a shared writable folder (`/srv/open` with 0777) is refused with the offending folder named.
 - Per-user groups with umask 002 make a 0775 home directory refuse an override below it; the user tightens it with `chmod`.
+
+## Windows hardening (issue #2127)
+
+All refusals below are decided by pure functions (`data_dir_trust/rules.rs`) that run on every host; the Windows code only feeds them what it read.
+
+- **Unknown ACE types.** An ACE type is `Allow` (0, 5, 9, 11: evaluated), non-granting (deny, audit, alarm, mandatory label, resource attribute, scoped policy, process trust label, access filter: skipped) or unknown (the reserved compound allow type 4 and anything above 21). An unknown one refuses, because it may grant anything.
+- **Named principals.** On a chain folder, an allow ACE that would refuse a broad principal also refuses when its SID is neither the current user, Administrators, SYSTEM nor TrustedInstaller. The decision is by rights only; group membership is not resolved (much more code for a defence-in-depth check). The stock `C:\`, `C:\Users`, profile and `C:\Program Files` DACLs only grant such rights to trusted principals or through inherit-only entries, which stay skipped. The leaf rule is unchanged for named principals.
+- **Leaf write attributes.** `FILE_WRITE_ATTRIBUTES` for a broad principal counts as a write right on the data directory and the pointer file.
+- **Names and targets.** Reserved DOS device names (with extension or trailing spaces), any component with `:` (NTFS streams, `::$INDEX_ALLOCATION`), a `\\.\` prefix and a drive-relative link target (`C:foo`, which depends on a per-process current folder) are refused.
+- **Drive aliases.** The drive of a `C:` or `\\?\C:` prefix is looked up with `QueryDosDevice`; only a target under `\Device\Harddisk…` is a local volume. `subst` and mapped network drives are refused rather than resolved, because the alias is per logon session.
+- **Create-before-check.** The deepest existing folder of a missing data directory path is resolved and judged, with its ancestors, before anything is created; the missing folders are created under that resolved path. A `..` after a missing folder is refused, like on Unix. The whole chain is checked again after creation.

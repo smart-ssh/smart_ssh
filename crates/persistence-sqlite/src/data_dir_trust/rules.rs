@@ -1,0 +1,164 @@
+//! Pure decisions of the Windows parent-chain check (Spec 0115, ADR 0170).
+//! They take plain values, so they run, and are tested, on every host; the
+//! Windows code only feeds them what it read from the system.
+
+/// ACE types that carry an allow right plus an optional object part.
+const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
+const ACCESS_ALLOWED_OBJECT_ACE_TYPE: u8 = 5;
+const ACCESS_ALLOWED_CALLBACK_ACE_TYPE: u8 = 9;
+const ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE: u8 = 11;
+const ACE_OBJECT_TYPE_PRESENT: u32 = 0x1;
+const ACE_INHERITED_OBJECT_TYPE_PRESENT: u32 = 0x2;
+const GUID_SIZE: usize = 16;
+/// Header (4) + access mask (4).
+const ACE_FIXED_PART: usize = 8;
+
+/// How the DACL walk treats one ACE.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AceKind {
+    /// Grants rights; the SID starts at this byte offset of the ACE.
+    Allow { sid_offset: usize },
+    /// Known to grant nothing (deny, audit, alarm, label, attribute, policy).
+    NonGranting,
+    /// Not a type this check knows: it cannot be judged, so it is refused.
+    Unknown,
+}
+
+/// Classifies an ACE by its type byte. `object_flags` is the flags field of
+/// an object ACE (read at offset 8). Plain (0) and callback (9) allow ACEs
+/// carry the SID right after the mask; object ACEs (5, 11) carry flags and up
+/// to two GUIDs first. Deny (1, 6, 10, 12), audit (2, 7, 13, 15), alarm
+/// (3, 8, 14, 16) and the system ACEs 17..=21 (mandatory label, resource
+/// attribute, scoped policy, process trust label, access filter) grant
+/// nothing. The reserved compound allow type (4) and anything above 21 are
+/// unknown.
+pub(crate) fn classify_ace(ace_type: u8, object_flags: u32) -> AceKind {
+    match ace_type {
+        ACCESS_ALLOWED_ACE_TYPE | ACCESS_ALLOWED_CALLBACK_ACE_TYPE => AceKind::Allow {
+            sid_offset: ACE_FIXED_PART,
+        },
+        ACCESS_ALLOWED_OBJECT_ACE_TYPE | ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE => {
+            let mut sid_offset = ACE_FIXED_PART + 4;
+            if object_flags & ACE_OBJECT_TYPE_PRESENT != 0 {
+                sid_offset += GUID_SIZE;
+            }
+            if object_flags & ACE_INHERITED_OBJECT_TYPE_PRESENT != 0 {
+                sid_offset += GUID_SIZE;
+            }
+            AceKind::Allow { sid_offset }
+        }
+        1 | 2 | 3 | 6 | 7 | 8 | 10 | 12..=21 => AceKind::NonGranting,
+        _ => AceKind::Unknown,
+    }
+}
+
+/// Who an allow ACE names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PrincipalClass {
+    /// The current user, Administrators, SYSTEM or TrustedInstaller.
+    Trusted,
+    /// Everyone, Authenticated Users, BUILTIN\Users, Guests, Anonymous,
+    /// INTERACTIVE.
+    Broad,
+    /// Any other principal (a named user or group).
+    Named,
+}
+
+/// Whether an allow ACE of `class` makes a folder untrusted under `rule`. A
+/// broad principal is judged by `rule`; a named principal only on a chain
+/// folder (`Ancestor`), by the same rights: it may be a group as large as the
+/// broad ones, and resolving group membership is not attempted. The leaf rule
+/// stays as it was for named principals.
+#[cfg(any(windows, test))]
+pub(crate) fn allow_ace_refuses(
+    rule: super::DaclRule,
+    class: PrincipalClass,
+    ace_flags: u8,
+    mask: u32,
+) -> bool {
+    use super::{broad_allow_ace_refuses, DaclRule};
+    match (class, rule) {
+        (PrincipalClass::Trusted, _) => false,
+        (PrincipalClass::Broad, rule) => broad_allow_ace_refuses(rule, ace_flags, mask),
+        (PrincipalClass::Named, DaclRule::Ancestor) => {
+            broad_allow_ace_refuses(DaclRule::Ancestor, ace_flags, mask)
+        }
+        (PrincipalClass::Named, DaclRule::Leaf) => false,
+    }
+}
+
+const RESERVED_DEVICE_NAMES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
+
+/// Whether a path component names a DOS device or an NTFS stream, which
+/// Windows maps to something other than the folder the name suggests:
+/// `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM1`..`COM9`,
+/// `LPT1`..`LPT9` (also with the superscript digits and with an extension or
+/// trailing spaces, e.g. `nul.txt`), and any name with a `:` (stream syntax,
+/// including `::$INDEX_ALLOCATION` and `:$I30:$INDEX_ALLOCATION`).
+pub(crate) fn reserved_component(name: &str) -> bool {
+    if name.contains(':') {
+        return true;
+    }
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(' ')
+        .to_uppercase();
+    if RESERVED_DEVICE_NAMES.contains(&stem.as_str()) || stem == "CONIN$" || stem == "CONOUT$" {
+        return true;
+    }
+    for prefix in ["COM", "LPT"] {
+        if let Some(rest) = stem.strip_prefix(prefix) {
+            let mut chars = rest.chars();
+            if let (Some(c), None) = (chars.next(), chars.next()) {
+                if matches!(c, '1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}') {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Whether a prefix is the device namespace (`\\.\`), which reaches devices
+/// instead of folders.
+pub(crate) fn device_namespace_prefix(prefix: &str) -> bool {
+    prefix.starts_with("\\\\.\\") || prefix.starts_with("//./")
+}
+
+/// Whether a link target is drive-relative (`C:foo`, `C:`): it depends on the
+/// current folder of that drive, which differs per process, so it cannot be
+/// resolved to one folder.
+pub(crate) fn drive_relative_target(target: &str) -> bool {
+    let mut chars = target.chars();
+    match (chars.next(), chars.next(), chars.next()) {
+        (Some(letter), Some(':'), third) if letter.is_ascii_alphabetic() => {
+            !matches!(third, Some('\\' | '/'))
+        }
+        _ => false,
+    }
+}
+
+/// The drive letter a path prefix names (`C:`, `\\?\C:`), if any.
+pub(crate) fn prefix_drive_letter(prefix: &str) -> Option<char> {
+    let rest = prefix.strip_prefix("\\\\?\\").unwrap_or(prefix);
+    let mut chars = rest.chars();
+    match (chars.next(), chars.next(), chars.next()) {
+        (Some(letter), Some(':'), None) if letter.is_ascii_alphabetic() => {
+            Some(letter.to_ascii_uppercase())
+        }
+        _ => None,
+    }
+}
+
+/// Whether the DOS device target of a drive letter (`QueryDosDevice`) is a
+/// local volume. A `subst` drive (`\??\C:\folder`), a mapped network drive
+/// (`\Device\LanmanRedirector\…`, `\Device\Mup\…`) and anything else is an
+/// alias whose real folder is not the one the walk would judge.
+pub(crate) fn drive_target_is_local_volume(target: &str) -> bool {
+    const LOCAL: &str = "\\device\\harddisk";
+    target
+        .get(..LOCAL.len())
+        .is_some_and(|p| p.eq_ignore_ascii_case(LOCAL))
+}

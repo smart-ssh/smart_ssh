@@ -17,6 +17,10 @@ use std::path::Path;
 mod acl;
 #[cfg(unix)]
 mod create;
+#[cfg(any(windows, test))]
+mod rules;
+#[cfg(windows)]
+mod win_create;
 #[cfg(unix)]
 use create::create_owner_only_leaf;
 #[cfg(all(unix, test))]
@@ -295,6 +299,7 @@ pub(crate) fn broad_allow_ace_refuses(rule: DaclRule, ace_flags: u8, mask: u32) 
     const FILE_WRITE_DATA: u32 = 0x0002;
     const FILE_APPEND_DATA: u32 = 0x0004;
     const FILE_DELETE_CHILD: u32 = 0x0040;
+    const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
     const DELETE: u32 = 0x0001_0000;
     const WRITE_DAC: u32 = 0x0004_0000;
     const WRITE_OWNER: u32 = 0x0008_0000;
@@ -303,7 +308,9 @@ pub(crate) fn broad_allow_ace_refuses(rule: DaclRule, ace_flags: u8, mask: u32) 
     let replace =
         FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL;
     match rule {
-        DaclRule::Leaf => mask & (replace | FILE_WRITE_DATA | FILE_APPEND_DATA) != 0,
+        DaclRule::Leaf => {
+            mask & (replace | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES) != 0
+        }
         DaclRule::Ancestor => ace_flags & ACE_INHERIT_ONLY == 0 && mask & replace != 0,
     }
 }
@@ -391,7 +398,18 @@ fn walk_path(path: &Path) -> std::io::Result<(std::path::PathBuf, Vec<FollowedLi
     queue(&mut pending, &absolute);
     while let Some(step) = pending.pop_front() {
         match step {
-            Step::Prefix(p) => resolved = PathBuf::from(p),
+            Step::Prefix(p) => {
+                let text = p.to_string_lossy();
+                if rules::device_namespace_prefix(&text) {
+                    return Err(std::io::Error::other(format!(
+                        "the path prefix {text} names a device"
+                    )));
+                }
+                if let Some(letter) = rules::prefix_drive_letter(&text) {
+                    windows_dacl::check_drive_is_local_volume(letter)?;
+                }
+                resolved = PathBuf::from(p);
+            }
             Step::Root => resolved.push("\\"),
             Step::Parent => {
                 resolved.pop();
@@ -416,6 +434,12 @@ fn walk_path(path: &Path) -> std::io::Result<(std::path::PathBuf, Vec<FollowedLi
                         name.to_string_lossy()
                     )));
                 }
+                if rules::reserved_component(&name.to_string_lossy()) {
+                    return Err(std::io::Error::other(format!(
+                        "the path component {} is a reserved device name or a stream",
+                        name.to_string_lossy()
+                    )));
+                }
                 let next = resolved.join(name);
                 let meta = std::fs::symlink_metadata(&next)?;
                 if meta.file_attributes() & windows_dacl::FILE_ATTRIBUTE_REPARSE_POINT != 0 {
@@ -432,6 +456,13 @@ fn walk_path(path: &Path) -> std::io::Result<(std::path::PathBuf, Vec<FollowedLi
                     // (`resolved`). A reparse point that is not a link
                     // (`read_link` fails) cannot be resolved: a refusal.
                     let target = strip_verbatim_disk(std::fs::read_link(&next)?);
+                    if rules::drive_relative_target(&target.to_string_lossy()) {
+                        return Err(std::io::Error::other(format!(
+                            "the link {} has the drive-relative target {}",
+                            next.display(),
+                            target.display()
+                        )));
+                    }
                     queue(&mut pending, &target);
                 } else {
                     resolved = next;
@@ -585,6 +616,8 @@ pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
             std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
             return Ok(false);
         }
+        let path = win_create::check_existing_part(path)?;
+        let path = path.as_path();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("cannot create it: {e}"))?;
         }
@@ -630,7 +663,10 @@ pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
 #[cfg(windows)]
 #[allow(unsafe_code, reason = "Win32 security API calls")]
 pub(crate) mod windows_dacl {
-    use super::{broad_allow_ace_refuses, DaclRule};
+    use super::rules::{
+        allow_ace_refuses, classify_ace, drive_target_is_local_volume, AceKind, PrincipalClass,
+    };
+    use super::DaclRule;
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::AsRawHandle;
     use std::path::Path;
@@ -649,7 +685,7 @@ pub(crate) mod windows_dacl {
         SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR, SECURITY_MAX_SID_SIZE, SE_DACL_PROTECTED,
         SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY, TOKEN_USER,
     };
-    use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
+    use windows_sys::Win32::Storage::FileSystem::{CreateDirectoryW, QueryDosDeviceW};
     use windows_sys::Win32::System::SystemServices::SECURITY_DESCRIPTOR_REVISION;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -657,13 +693,6 @@ pub(crate) mod windows_dacl {
     const TRUSTED_INSTALLER_SID: &str =
         "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
 
-    const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
-    const ACCESS_ALLOWED_OBJECT_ACE_TYPE: u8 = 5;
-    const ACCESS_ALLOWED_CALLBACK_ACE_TYPE: u8 = 9;
-    const ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE: u8 = 11;
-    const ACE_OBJECT_TYPE_PRESENT: u32 = 0x1;
-    const ACE_INHERITED_OBJECT_TYPE_PRESENT: u32 = 0x2;
-    const GUID_SIZE: usize = 16;
     /// `FILE_FLAG_OPEN_REPARSE_POINT`: open a reparse point itself, do not follow it.
     pub(super) const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     pub(super) const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
@@ -705,28 +734,6 @@ pub(crate) mod windows_dacl {
             Ok(())
         } else {
             Err("{what} is not owned by you")
-        }
-    }
-
-    /// Byte offset of the SID inside an access-allowed ACE of the given type,
-    /// or `None` for ACE types that grant nothing (deny, audit, ...).
-    /// `object_flags` is the flags field of an object ACE (read at offset 8).
-    /// Plain (0) and callback (9) ACEs carry the SID right after the mask;
-    /// object ACEs (5, 11) carry flags and up to two GUIDs first.
-    pub(crate) fn allow_ace_sid_offset(ace_type: u8, object_flags: u32) -> Option<usize> {
-        match ace_type {
-            ACCESS_ALLOWED_ACE_TYPE | ACCESS_ALLOWED_CALLBACK_ACE_TYPE => Some(ACE_FIXED_PART),
-            ACCESS_ALLOWED_OBJECT_ACE_TYPE | ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE => {
-                let mut offset = ACE_FIXED_PART + 4;
-                if object_flags & ACE_OBJECT_TYPE_PRESENT != 0 {
-                    offset += GUID_SIZE;
-                }
-                if object_flags & ACE_INHERITED_OBJECT_TYPE_PRESENT != 0 {
-                    offset += GUID_SIZE;
-                }
-                Some(offset)
-            }
-            _ => None,
         }
     }
 
@@ -861,6 +868,32 @@ pub(crate) mod windows_dacl {
     /// the caller.
     pub(super) fn check_trusted_ancestor(path: &Path) -> Result<(), String> {
         open_folder_no_follow(path).and_then(|dir| check_trusted_handle(&dir, DaclRule::Ancestor))
+    }
+
+    /// Refuses a drive letter that is not a local volume (`subst`, mapped
+    /// network drive): the walk would judge the alias path, not the folder
+    /// behind it. Failing to query the drive is a refusal too.
+    pub(super) fn check_drive_is_local_volume(letter: char) -> std::io::Result<()> {
+        let name: Vec<u16> = format!("{letter}:").encode_utf16().chain(Some(0)).collect();
+        let mut buf = vec![0u16; 1024];
+        // SAFETY: `name` is NUL-terminated, `buf` has the given length.
+        let written = unsafe { QueryDosDeviceW(name.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
+        if written == 0 {
+            return Err(std::io::Error::other(format!(
+                "cannot tell what the drive {letter}: is"
+            )));
+        }
+        // The result is a list of NUL-separated strings; the first is the
+        // current target.
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let target = String::from_utf16_lossy(&buf[..end]);
+        if drive_target_is_local_volume(&target) {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(format!(
+                "the drive {letter}: is a substituted or network drive ({target})"
+            )))
+        }
     }
 
     /// Opens a folder of the resolved chain without following a reparse
@@ -1020,12 +1053,23 @@ pub(crate) mod windows_dacl {
             } else {
                 0
             };
-            let Some(sid_offset) = allow_ace_sid_offset(kind, flags) else {
-                continue;
+            let sid_offset = match classify_ace(kind, flags) {
+                AceKind::Allow { sid_offset } => sid_offset,
+                AceKind::NonGranting => continue,
+                // An entry of a type this check does not know might grant
+                // anything: refuse instead of skipping it.
+                AceKind::Unknown => {
+                    return Err(
+                        "cannot judge the permissions of {what} (unknown access entry type)"
+                            .to_owned(),
+                    );
+                }
             };
             // SAFETY: `size >= 8`, so the flags byte (offset 1) is inside.
             let ace_flags = unsafe { ace.add(1).read() };
-            if !broad_allow_ace_refuses(rule, ace_flags, mask) {
+            // Only an ACE that would refuse a broad principal can refuse any
+            // principal; the SID is looked at only then.
+            if !allow_ace_refuses(rule, PrincipalClass::Broad, ace_flags, mask) {
                 continue;
             }
             // A modifying allow ACE whose SID does not fit cannot be judged.
@@ -1038,7 +1082,16 @@ pub(crate) mod windows_dacl {
             let sid = unsafe { ace.add(sid_offset) }
                 .cast_mut()
                 .cast::<core::ffi::c_void>();
-            if broad.iter().any(|b| sid_eq(sid, b)) {
+            let class = if broad.iter().any(|b| sid_eq(sid, b)) {
+                PrincipalClass::Broad
+            } else if with_current_user_sid(|me| sid_eq_ptr(sid, me))?
+                || owner_is_system_principal(sid)?
+            {
+                PrincipalClass::Trusted
+            } else {
+                PrincipalClass::Named
+            };
+            if allow_ace_refuses(rule, class, ace_flags, mask) {
                 return Err("{what} can be modified by other users".to_owned());
             }
         }
