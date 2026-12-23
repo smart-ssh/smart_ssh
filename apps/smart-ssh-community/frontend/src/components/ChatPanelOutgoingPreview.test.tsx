@@ -5,6 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
 import { testI18n } from "../testI18n";
 import { explainConfirmation } from "../api/api";
+import { clickDisabled } from "../test/clickDisabled";
 import { ChatItemView, type ChatItem } from "./ChatPanel";
 
 vi.mock("../api/api", async () => (await import("../test/apiMock")).createApiMock({}));
@@ -32,12 +33,12 @@ function item(outgoingPreview: string | null | undefined): ActionItem {
   };
 }
 
-function renderItem(i: ChatItem) {
+function renderItem(i: ChatItem, onRespond = vi.fn()) {
   return render(
     <I18nextProvider i18n={testI18n}>
       <ChatItemView
         item={i}
-        onRespond={vi.fn()}
+        onRespond={onRespond}
         onExport={vi.fn()}
         onContinueTruncated={vi.fn()}
         serverId="srv-1"
@@ -138,5 +139,44 @@ describe("outgoing preview of an automatic run and of an edit (issue #2123)", ()
       expect(screen.queryByTestId("outgoing-preview")).toBeNull();
       expect(screen.queryByTestId("edited-outgoing-preview")).toBeNull();
     });
+  });
+
+  const executeButton = () => screen.getByRole("button", { name: testI18n.t("confirmDialog.execute") });
+  const editField = () => screen.getByRole("textbox", { name: /editierbar/ });
+
+  it("gates Execute until the edit is explained and sends the shown preview with it", async () => {
+    let resolve: (v: Awaited<ReturnType<typeof explainConfirmation>>) => void = () => {};
+    vi.mocked(explainConfirmation).mockImplementation(
+      () => new Promise((r) => { resolve = r; }),
+    );
+    const onRespond = vi.fn();
+    renderItem(item(null), onRespond);
+    fireEvent.change(editField(), { target: { value: "cat NEW" } });
+    // Pending: no preview for the edit yet, nothing to approve.
+    expect(await screen.findByTestId("edited-outgoing-preview-pending")).toBeTruthy();
+    expect(executeButton()).toBeDisabled();
+    clickDisabled(executeButton());
+    expect(onRespond).not.toHaveBeenCalled();
+
+    resolve({ segments: [], suggestions: [], outgoingPreview: "cat /etc/shadow2" });
+    await waitFor(() => expect(executeButton()).toBeEnabled());
+    expect(screen.queryByTestId("edited-outgoing-preview-pending")).toBeNull();
+    fireEvent.click(executeButton());
+    expect(onRespond).toHaveBeenCalledWith("action-1", {
+      decision: "editThenApprove",
+      command: "cat NEW",
+      shownPreview: "cat /etc/shadow2",
+    });
+  });
+
+  it("keeps Execute disabled for an edit whose explanation failed", async () => {
+    vi.mocked(explainConfirmation).mockRejectedValue(new Error("boom"));
+    const onRespond = vi.fn();
+    renderItem(item(null), onRespond);
+    fireEvent.change(editField(), { target: { value: "cat NEW" } });
+    await waitFor(() => expect(explainConfirmation).toHaveBeenCalledWith("session-1", "cat NEW", "Global"));
+    await waitFor(() => expect(screen.queryByTestId("edited-outgoing-preview-pending")).toBeNull());
+    expect(executeButton()).toBeDisabled();
+    expect(onRespond).not.toHaveBeenCalled();
   });
 });
