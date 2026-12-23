@@ -141,6 +141,11 @@ stage_boundary() {
     echo "::error::shell-syntax has a build.rs (ADR 0176 allows none)"
     exit 1
   fi
+
+  # ADR 0176: no compile-time file or environment access. Decided from rustc's
+  # dep-info, so it does not depend on how the macro is spelled or nested.
+  step "shell-syntax reads no file or environment variable at compile time (ADR 0176)"
+  node scripts/check-shell-syntax-io.mjs
 }
 
 stage_frontend() {

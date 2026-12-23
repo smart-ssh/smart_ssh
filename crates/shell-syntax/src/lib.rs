@@ -5,7 +5,8 @@
 //! async runtime, no UI or SSH library, nothing that does I/O. `scripts/gate.sh
 //! boundary` enforces the dependency and build-script part; `clippy.toml` in the
 //! crate forbids the `std` I/O, process, environment and thread APIs;
-//! `tests/no_compile_time_io.rs` covers the compile-time file and environment macros.
+//! `scripts/check-shell-syntax-io.mjs` (run by the same stage) reads the compiler's dep-info and
+//! fails on any environment dependency or input file other than the crate's own `.rs` sources.
 //!
 //! # Tests, benchmark, fuzzing
 //!
