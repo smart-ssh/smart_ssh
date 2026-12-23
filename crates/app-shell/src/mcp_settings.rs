@@ -170,16 +170,9 @@ impl<R: Runtime> CleanMarker for SettingsCleanMarker<'_, R> {
 /// Token aus `settings.json` wird beim ersten Aufruf nur übernommen, wenn der
 /// Nutzer in diesem Start die Umwandlung einer Klartext-Datenbank bestätigt
 /// hat (Issue #1718), sonst entsteht ein neues.
-fn load_or_init_token(app: &AppHandle, state: &AppState) -> CommandResult<String> {
-    load_or_init_token_from(
-        app,
-        state.credential_store.as_ref(),
-        state.mcp.plaintext_conversion_confirmed,
-    )
-}
-
-/// [`load_or_init_token`] on any runtime and credential store (the tests use
-/// a mock app and an in-memory store).
+///
+/// Works on any runtime and credential store (the tests use a mock app and
+/// an in-memory store).
 fn load_or_init_token_from<R: Runtime>(
     app: &AppHandle<R>,
     credentials: &(dyn CredentialStore + Send + Sync),
@@ -285,15 +278,31 @@ fn reload_allowed_servers<R: Runtime>(app: &AppHandle<R>, mcp: &McpState) -> Com
 
 /// A start sets `token_suspect` and clears it once the marker is stored, so
 /// while the server runs it stays set exactly when the marker write failed.
+/// The caller holds the runtime guard (`running` comes from it), so a
+/// concurrent start or stop cannot change the flag between the two reads.
 fn marker_not_stored(running: bool, mcp: &McpState) -> bool {
     running && mcp.token_suspect.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServerSettingsDto> {
+    build_dto_from(app, &state.mcp, state.credential_store.as_ref()).await
+}
+
+/// [`build_dto`] on any runtime and credential store (the tests use a mock
+/// runtime).
+async fn build_dto_from<R: Runtime>(
+    app: &AppHandle<R>,
+    mcp: &McpState,
+    credentials: &(dyn CredentialStore + Send + Sync),
+) -> CommandResult<McpServerSettingsDto> {
     let enabled = is_enabled_setting(app)?;
-    let running = state.mcp.runtime.lock().await.is_some();
-    let token = load_or_init_token(app, state)?;
-    let allowed_server_ids = lock_tolerating_poison(&state.mcp.allowed_servers)
+    let (running, marker_not_stored) = {
+        let runtime = mcp.runtime.lock().await;
+        let running = runtime.is_some();
+        (running, marker_not_stored(running, mcp))
+    };
+    let token = load_or_init_token_from(app, credentials, mcp.plaintext_conversion_confirmed)?;
+    let allowed_server_ids = lock_tolerating_poison(&mcp.allowed_servers)
         .iter()
         .map(|id| id.0.to_string())
         .collect();
@@ -311,8 +320,8 @@ async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServer
         token,
         allowed_server_ids,
         confirm_timeout_secs: load_confirm_timeout_secs(app)?,
-        start_error: *lock_tolerating_poison(&state.mcp.start_failure),
-        marker_not_stored: marker_not_stored(running, &state.mcp),
+        start_error: *lock_tolerating_poison(&mcp.start_failure),
+        marker_not_stored,
     })
 }
 

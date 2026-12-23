@@ -252,7 +252,8 @@ pub struct McpStartFailure {
     pub token_renewed: bool,
     /// The clean marker could not be rotated or removed, so the server did
     /// not bind (fail closed). `port_in_use` and `token_renewed` do not apply
-    /// then and are `false`.
+    /// then and are `false`; a start renews the token before the marker step,
+    /// so the token itself may still have been renewed.
     pub marker_failed: bool,
 }
 

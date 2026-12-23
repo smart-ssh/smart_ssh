@@ -396,6 +396,69 @@ async fn test_the_marker_notice_follows_a_start_that_could_not_store_it() {
     stop(&mcp).await;
 }
 
+/// The settings the user receives (`build_dto_from`) carry the notice: shown
+/// while the server runs without a stored marker, hidden after the stop, and
+/// gone after a later start that stores the marker.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_the_settings_dto_shows_the_marker_notice_only_while_it_applies() {
+    let _guard = lock_async().await;
+    let credentials = credentials_with_token();
+    let app = test_app();
+    let mcp = McpState {
+        token: mcp_server::SharedToken::new(OLD_TOKEN),
+        ..McpState::default()
+    };
+    let config = || mcp_server::McpServerConfig {
+        bind_addr: free_addr(),
+        confirm_timeout: Duration::from_secs(5),
+    };
+    let dto = || build_dto_from(app.handle(), &mcp, &credentials);
+
+    let failing = RefusingMarker {
+        store_works: false,
+        value: std::sync::Mutex::new(None),
+    };
+    let tokens = TokenSource {
+        credentials: &credentials,
+        legacy: &NoLegacyFile,
+        generate: &generate_new_token,
+        generate_key: &generate_marker_key,
+        marker: &failing,
+    };
+    start_server(&mcp, config(), Arc::new(NoBackend), Arc::default(), &tokens)
+        .await
+        .unwrap();
+    let shown = dto().await.unwrap();
+    assert!(
+        shown.running && shown.marker_not_stored,
+        "shown while running"
+    );
+    stop(&mcp).await;
+    let stopped = dto().await.unwrap();
+    assert!(
+        !stopped.running && !stopped.marker_not_stored,
+        "hidden once stopped"
+    );
+
+    let working = RefusingMarker {
+        store_works: true,
+        value: std::sync::Mutex::new(None),
+    };
+    let tokens = TokenSource {
+        marker: &working,
+        ..tokens
+    };
+    start_server(&mcp, config(), Arc::new(NoBackend), Arc::default(), &tokens)
+        .await
+        .unwrap();
+    let good = dto().await.unwrap();
+    assert!(
+        good.running && !good.marker_not_stored,
+        "cleared by a good start"
+    );
+    stop(&mcp).await;
+}
+
 /// A settings sync that runs while a start renews the token waits for it and
 /// then reads the renewed token; it never puts the old one back as the live
 /// token. A sync with no start running still updates the live token.
