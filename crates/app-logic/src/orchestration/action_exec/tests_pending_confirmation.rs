@@ -1305,7 +1305,9 @@ async fn test_issue_2502_close_skips_a_stale_id_and_rejects_the_live_one() {
     let (fixture, executed) = fixture_recording_execution();
     let task = fixture.spawn_proposal();
     fixture.await_pending_indicator().await;
-    for _ in 0..8 {
+    // Many stale ids: a walk that stops at the first error is then almost
+    // certain to hit one before the live id (hash order).
+    for _ in 0..200 {
         lock_tolerating_poison(&fixture.session.conn.open_actions).insert(
             uuid::Uuid::new_v4(),
             crate::session::ConfirmationOrigin::Chat,
