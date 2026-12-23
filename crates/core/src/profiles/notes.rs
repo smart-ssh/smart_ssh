@@ -21,16 +21,12 @@ use super::types::{NoteEditor, NoteRevision, NoteTarget, Server};
 /// zusammengesetzte Text wird zurückgegeben, egal wie tief die
 /// Gruppenhierarchie oder wie lang die einzelnen Notizen sind. Begründung:
 /// ein sinnvolles Limit hängt vom tatsächlich verwendeten KI-Modell ab
-/// (Kontextfenster, Preis pro Token) — das ist Sache der noch nicht
-/// existierenden KI-Provider-Spec, die den Aufrufer dieser Funktion bilden
-/// wird. Würde hier vorab künstlich gekürzt, müsste die Provider-Spec diese
+/// (Kontextfenster, Preis pro Token) — das ist Sache des KI-Kontext-Aufbaus
+/// beim Aufrufer dieser Funktion. Würde hier vorab künstlich gekürzt, müsste die Provider-Spec diese
 /// Kürzung ggf. wieder umgehen oder doppelt Buchhaltung führen. Siehe
 /// `docs/adr/0004-effective-notes-kein-truncation-mvp.md`.
 ///
-/// `async`, weil [`ProfileStore::group_chain`] seit der Umstellung auf
-/// `async-trait` (Teil 1 der SQLite-Persistenz-Anbindung, Spec 0004)
-/// selbst `async` ist — diese Funktion ruft es auf und muss das Ergebnis
-/// awaiten, kann also nicht mehr synchron bleiben.
+/// `async`, weil [`ProfileStore::group_chain`] selbst `async` ist.
 pub async fn effective_notes(server: &Server, store: &dyn ProfileStore) -> ProfileResult<String> {
     let sections = effective_notes_sections(server, store).await?;
     Ok(sections

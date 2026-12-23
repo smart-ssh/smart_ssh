@@ -333,10 +333,9 @@ pub fn parse_source(bytes: &[u8]) -> Result<FileParse, ValueTooLong> {
         let Some(known) = Known::from_keyword(&kw_lower) else {
             // §3.3 gilt **unbedingt**, nicht nur für die sieben übernommenen
             // Direktiven: Der Vorspann sagt „Wird eine überschritten, bricht
-            // der Import ab", ohne Einschränkung. Vorher stand die Prüfung
-            // ausschließlich hinter diesem Filter, sodass
-            // `UnknownDirective <100 000 Zeichen>` durchlief
-            // (Review-Runde 1).
+            // der Import ab", ohne Einschränkung. Die Prüfung steht deshalb
+            // vor diesem Filter, damit auch
+            // `UnknownDirective <100 000 Zeichen>` abbricht.
             //
             // Gemessen wird der **Wert** (`rest`), nicht die Rohzeile: §3.3
             // spricht von der „Länge eines einzelnen Werts", und das
