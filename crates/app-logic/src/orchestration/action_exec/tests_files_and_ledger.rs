@@ -771,6 +771,7 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
         .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rmdir -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m 644 ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
 
@@ -860,6 +861,7 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
             },
         )
         .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rmdir -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
@@ -905,7 +907,7 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
         .iter()
         .find(|c| c.starts_with("sudo -S ln -n -- "))
         .unwrap();
-    let tmp = cp.rsplit(' ').next().unwrap();
+    let tmp = cp.rsplit(' ').nth(1).unwrap();
     assert!(
         ln.contains(tmp) && !cp.contains(".smartssh-backup-'"),
         "{calls:?}"
@@ -939,6 +941,7 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
         )
         .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rmdir -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
@@ -979,7 +982,7 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
         .iter()
         .find(|c| c.starts_with("sudo -S sh -c 'ulimit -f "))
         .unwrap();
-    let tmp = cp.rsplit(' ').next().unwrap();
+    let tmp = cp.rsplit(' ').nth(1).unwrap();
     assert!(
         !calls.iter().any(|c| c.starts_with("sudo -S ln ")),
         "no link after a failed copy: {calls:?}"

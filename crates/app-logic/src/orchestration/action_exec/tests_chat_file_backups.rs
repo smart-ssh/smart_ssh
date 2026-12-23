@@ -120,6 +120,7 @@ async fn test_sudo_fallback_records_an_entry_marked_as_sudo() {
         .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rmdir -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m 644 ", output(""));
     let sftp = MockSftpSession::new()
         .with_file(FILE, b"alt".to_vec())

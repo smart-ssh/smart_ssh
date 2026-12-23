@@ -1087,6 +1087,7 @@ async fn confirmed_write_with_size(
         .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rmdir -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let mut session = session_allowing_all(transport);
     if sudo {
@@ -1763,6 +1764,7 @@ async fn sudo_write_with_cp_output(
         .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", cp_output)
         .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rmdir -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = session_allowing_all(transport);
@@ -1809,7 +1811,7 @@ fn assert_limit_abort(commands: &[String], kinds: &[ActivityEventKind]) {
         .iter()
         .find(|c| c.starts_with("sudo -S sh -c 'ulimit -f "))
         .unwrap_or_else(|| panic!("{commands:?}"));
-    let tmp = cp.rsplit(' ').next().unwrap();
+    let tmp = cp.rsplit(' ').nth(1).unwrap();
     assert!(
         commands
             .iter()

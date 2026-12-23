@@ -26,7 +26,17 @@ async fn sudo_backup_error(
 /// Like [`sudo_backup_error`]; with `backup_is_dir` the backup name is a
 /// directory once `ln` has run, so the link lands inside it as a stray entry.
 async fn sudo_backup_error_in(
+    steps: (StepExit, StepExit, StepExit),
+    backup_is_dir: bool,
+) -> (serde_json::Value, Vec<String>) {
+    sudo_backup_error_full(steps, StepExit(0), backup_is_dir).await
+}
+
+/// Like [`sudo_backup_error_in`] with the exit status of the `rmdir` of the
+/// private directory.
+async fn sudo_backup_error_full(
     (cp_exit, ln_exit, rm_exit): (StepExit, StepExit, StepExit),
+    rmdir_exit: StepExit,
     backup_is_dir: bool,
 ) -> (serde_json::Value, Vec<String>) {
     let path = "/etc/grows";
@@ -55,6 +65,10 @@ async fn sudo_backup_error_in(
         .with_prefix_response(
             "/bin/sh -c 'sudo -S rm -f -- ",
             step(rm_exit, "rm: connection lost"),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'sudo -S rmdir -- ",
+            step(rmdir_exit, "rmdir: connection lost"),
         );
     let executed = transport.executed_handle();
     let mut session = session_allowing_all(transport);
@@ -105,9 +119,9 @@ async fn test_sudo_backup_limit_hit_with_failed_removal_names_the_leftover() {
     let (error, commands) = sudo_backup_error((StepExit(153), StepExit(0), StepExit(1))).await;
     assert_eq!(error["code"], "SSH_SFTP_BACKUP_SIZE_MISMATCH", "{error}");
     let paths = leftover_paths(&error);
-    assert_eq!(paths.len(), 1, "{error}");
+    assert_eq!(paths.len(), 2, "copy and its directory: {error}");
     assert!(
-        paths[0].starts_with("/etc/grows.smartssh-backup-"),
+        paths[0].starts_with("/etc/grows.smartssh-backup-") && paths[0].starts_with(&paths[1]),
         "{paths:?}"
     );
     assert!(
@@ -136,7 +150,7 @@ async fn test_sudo_backup_limit_hit_with_removed_copy_keeps_the_size_error() {
 async fn test_sudo_backup_link_failure_with_failed_removal_names_the_sibling() {
     let (error, _) = sudo_backup_error((StepExit(0), StepExit(1), StepExit(1))).await;
     let paths = leftover_paths(&error);
-    assert_eq!(paths.len(), 1, "{error}");
+    assert_eq!(paths.len(), 2, "{error}");
     assert!(
         paths[0].starts_with("/etc/grows.smartssh-backup-"),
         "{paths:?}"
@@ -150,7 +164,7 @@ async fn test_sudo_backup_link_failure_with_failed_removal_names_the_sibling() {
 #[tokio::test]
 async fn test_sudo_backup_other_copy_failure_with_failed_removal_names_the_leftover() {
     let (error, _) = sudo_backup_error((StepExit(1), StepExit(0), StepExit(1))).await;
-    assert_eq!(leftover_paths(&error).len(), 1, "{error}");
+    assert_eq!(leftover_paths(&error).len(), 2, "{error}");
     assert_ne!(error["code"], "SSH_SFTP_BACKUP_SIZE_MISMATCH", "{error}");
 }
 
@@ -168,9 +182,45 @@ async fn test_sudo_backup_copy_failure_with_removed_copy_names_nothing() {
 async fn test_sudo_backup_stray_link_with_failed_removals_names_both_entries() {
     let (error, _) = sudo_backup_error_in((StepExit(0), StepExit(0), StepExit(1)), true).await;
     let paths = leftover_paths(&error);
-    assert_eq!(paths.len(), 2, "{error}");
-    let sibling = &paths[0];
-    let name = sibling.rsplit('/').next().unwrap();
-    let backup = sibling.rsplit_once('.').unwrap().0;
-    assert_eq!(paths[1], format!("{backup}/{name}"), "{paths:?}");
+    assert_eq!(paths.len(), 3, "{error}");
+    let name = paths[0].rsplit('/').next().unwrap();
+    let backup = paths[1].rsplit_once('.').unwrap().0;
+    assert_eq!(paths[2], format!("{backup}/{name}"), "{paths:?}");
+}
+
+/// Issue #2029: the copy was removed but the private directory was not: only
+/// the directory is named.
+#[tokio::test]
+async fn test_sudo_backup_failed_rmdir_names_the_directory() {
+    let (error, _) =
+        sudo_backup_error_full((StepExit(1), StepExit(0), StepExit(0)), StepExit(1), false).await;
+    let paths = leftover_paths(&error);
+    assert_eq!(paths.len(), 1, "{error}");
+    assert!(
+        paths[0].starts_with("/etc/grows.smartssh-backup-"),
+        "{paths:?}"
+    );
+    assert!(!paths[0].contains("/copy."), "{paths:?}");
+}
+
+/// Issue #2029: if `mkdir` finds something at the directory name (exit 154),
+/// the write stops before any link, removal or privileged write, and nothing
+/// is cleaned up, so the existing entry stays.
+#[tokio::test]
+async fn test_sudo_backup_existing_private_dir_name_fails_closed_without_cleanup() {
+    let (error, commands) = sudo_backup_error((StepExit(154), StepExit(0), StepExit(0))).await;
+    assert!(error.get("leftoverPaths").is_none(), "{error}");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("already exists"),
+        "{error}"
+    );
+    for forbidden in ["ln -n", "rm -f", "rmdir", "install"] {
+        assert!(
+            !commands.iter().any(|c| c.contains(forbidden)),
+            "{forbidden}: {commands:?}"
+        );
+    }
 }

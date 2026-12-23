@@ -21,6 +21,7 @@ async fn sudo_fallback_for(path: &str) -> (Vec<String>, Vec<serde_json::Value>) 
         .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rmdir -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
@@ -130,11 +131,12 @@ async fn test_sudo_fallback_paths_reach_cp_ln_rm_and_install_unchanged_in_every_
     ] {
         let (commands, _) = sudo_fallback_for(&path).await;
         // Backup copy (bounded `cp -p` in `sh -c` with the paths as
-        // positional arguments), link, removal of the copy, install.
-        assert_eq!(commands.len(), 4, "{path}: {commands:?}");
+        // positional arguments, after an exclusive `mkdir`), link, removal of the
+        // copy and its directory, install.
+        assert_eq!(commands.len(), 5, "{path}: {commands:?}");
         for shell in &shells {
             let cp = arguments_seen_by_sudo(shell, &commands[0], &bin);
-            assert_eq!(cp.len(), 7, "{shell} {path}: {cp:?}");
+            assert_eq!(cp.len(), 8, "{shell} {path}: {cp:?}");
             assert_eq!(cp[..3], ["-S", "sh", "-c"], "{shell} {path}");
             assert!(cp[3].contains("cp -p -- \"$1\" \"$2\""), "{shell}: {cp:?}");
             assert_eq!(cp[5], path, "{shell}");
@@ -150,7 +152,14 @@ async fn test_sudo_fallback_paths_reach_cp_ln_rm_and_install_unchanged_in_every_
                 ["-S", "rm", "-f", "--", cp[6].as_str()],
                 "{shell} {path}"
             );
-            let install = arguments_seen_by_sudo(shell, &commands[3], &bin);
+            let rmdir = arguments_seen_by_sudo(shell, &commands[3], &bin);
+            assert_eq!(
+                rmdir,
+                ["-S", "rmdir", "--", cp[7].as_str()],
+                "{shell} {path}"
+            );
+            assert!(cp[6].starts_with(&format!("{}/", cp[7])), "{shell}");
+            let install = arguments_seen_by_sudo(shell, &commands[4], &bin);
             assert_eq!(install.len(), 7, "{shell} {path}: {install:?}");
             assert_eq!(
                 install[..5],

@@ -29,6 +29,7 @@ async fn sudo_write_with_lstat(
         .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rmdir -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
@@ -247,7 +248,7 @@ async fn test_sudo_fallback_backup_into_a_directory_fails_and_removes_the_stray_
         .iter()
         .find(|c| c.starts_with("sudo -S sh -c 'ulimit -f "))
         .unwrap();
-    let tmp = cp.rsplit(' ').next().unwrap().trim_matches('\'');
+    let tmp = cp.rsplit(' ').nth(1).unwrap().trim_matches('\'');
     let name = tmp.rsplit('/').next().unwrap();
     assert!(
         calls.iter().any(|c| c.starts_with("sudo -S rm -f -- ")
@@ -255,7 +256,8 @@ async fn test_sudo_fallback_backup_into_a_directory_fails_and_removes_the_stray_
             && !c.contains(&format!("/{name}/"))),
         "sibling removed: {calls:?}"
     );
-    let backup = tmp.rsplit_once('.').unwrap().0;
+    let dir = tmp.rsplit_once('/').unwrap().0;
+    let backup = dir.rsplit_once('.').unwrap().0;
     assert!(
         calls
             .iter()

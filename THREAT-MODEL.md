@@ -145,8 +145,12 @@ the proposed command or path text as is**, without redaction
   rewritten form but not the password. The session's redactor additionally
   knows the password as an extra pattern, so if the server echoes it, it is
   masked. The privileged backup copy of the sudo write fallback runs as
-  `sudo -S sh -c 'ulimit -f <blocks> && cp -p "$1" "$2"; exit $?' sh '<path>' '<copy>'`
-  with the limit derived from the file's reported size (paths single-quoted,
+  `sudo -S sh -c 'ulimit -f <blocks> && { mkdir -m 711 "$3" || exit 154; } && cp -p "$1" "$2"; exit $?' sh '<path>' '<copy>' '<dir>'`
+  (`mkdir` creates the private directory `<dir>` at a random name exclusively, so
+  an entry or symlink already at that name fails the backup with nothing written
+  through it and nothing removed; only root can create entries in the directory,
+  so the copy cannot be pre-empted; the cleanup removes the copy and then the
+  directory with `rmdir`) with the limit derived from the file's reported size (paths single-quoted,
   password on stdin only), so a file that grows or is endless cannot fill the
   server disk; a hit limit aborts the write and removes the partial copy
   (the copy is then linked to the backup name with `sudo -S ln -n`, without `-f`
