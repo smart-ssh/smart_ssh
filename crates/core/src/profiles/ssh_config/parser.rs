@@ -16,8 +16,8 @@ use super::pattern::HostClause;
 use crate::profiles::INVISIBLE_CREDENTIAL_EDGE_CHARS;
 
 /// §3.3: Länge eines einzelnen Werts. Wird sie überschritten, bricht der
-/// **ganze** Import ab (§3.1.13) — anders als eine nicht übernommene
-/// Direktive, die nur gemeldet wird.
+/// **ganze** Import ab (§3.1.13), bei jeder Zeile außer `Match` — auch bei
+/// einer nicht übernommenen Direktive, die sonst nur gemeldet wird.
 pub const MAX_VALUE_CHARS: usize = 4_096;
 
 /// Die Direktiven aus §3.1.2, die wir tatsächlich übernehmen.
