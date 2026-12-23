@@ -1068,7 +1068,7 @@ export interface BackupImportSummaryDto {
   counts: BackupCountsDto;
   safetyBackup: string | null;
   previousDataFolder: string | null;
-  hostKeysPending: boolean;
+  hostKeysReloadFailed: boolean;
 }
 export interface BackupImportStartDto {
   imported: BackupImportSummaryDto | null;

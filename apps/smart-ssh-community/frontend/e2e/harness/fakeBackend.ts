@@ -350,7 +350,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
         counts: { servers: 15, groups: 2, rules: 42, notes: 11, aiProviders: 1 },
         safetyBackup: `${dir}/smart-ssh-before-import.sshbackup`,
         previousDataFolder: "Previous data 2026-01-01",
-        hostKeysPending: false,
+        hostKeysReloadFailed: false,
       };
     },
     cancel_backup_import: () => null,

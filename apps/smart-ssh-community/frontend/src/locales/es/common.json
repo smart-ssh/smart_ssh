@@ -1692,7 +1692,7 @@
       "counts": "Restaurado: {{servers}} servidores, {{groups}} carpetas, {{rules}} reglas, {{notes}} notas, {{aiProviders}} proveedores de IA.",
       "safety": "Copia de seguridad de tus datos anteriores: {{path}}",
       "folder": "Tus servidores anteriores están en la carpeta “{{name}}”.",
-      "hostKeysPending": "Reinicia Smart SSH para que se apliquen las claves de host de confianza restauradas. Hasta entonces, cada host volverá a preguntar.",
+      "hostKeysRestart": "Reinicia Smart SSH para que se apliquen las claves de host de confianza restauradas. Hasta entonces, se rechazan las conexiones a servidores.",
       "done": "Listo"
     },
     "errors": {

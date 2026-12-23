@@ -1679,7 +1679,7 @@
       "counts": "Palautettu: {{servers}} palvelinta, {{groups}} kansiota, {{rules}} sääntöä, {{notes}} muistiinpanoa, {{aiProviders}} tekoälypalvelua.",
       "safety": "Aiempien tietojen turvakopio: {{path}}",
       "folder": "Aiemmat palvelimesi ovat kansiossa “{{name}}”.",
-      "hostKeysPending": "Käynnistä Smart SSH uudelleen, jotta palautetut luotetut isäntäavaimet tulevat voimaan. Siihen asti jokainen isäntä kysyy uudelleen.",
+      "hostKeysRestart": "Käynnistä Smart SSH uudelleen, jotta palautetut luotetut isäntäavaimet tulevat voimaan. Siihen asti yhteydet palvelimiin hylätään.",
       "done": "Valmis"
     },
     "errors": {

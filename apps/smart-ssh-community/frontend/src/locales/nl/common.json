@@ -1679,7 +1679,7 @@
       "counts": "Hersteld: {{servers}} servers, {{groups}} mappen, {{rules}} regels, {{notes}} notities, {{aiProviders}} AI-providers.",
       "safety": "Veiligheidsback-up van je vorige gegevens: {{path}}",
       "folder": "Je vorige servers staan in de map “{{name}}”.",
-      "hostKeysPending": "Start Smart SSH opnieuw op, zodat de herstelde vertrouwde hostsleutels gelden. Tot die tijd vraagt elke host opnieuw om bevestiging.",
+      "hostKeysRestart": "Start Smart SSH opnieuw op, zodat de herstelde vertrouwde hostsleutels gelden. Tot die tijd worden verbindingen met servers geweigerd.",
       "done": "Klaar"
     },
     "errors": {

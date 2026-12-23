@@ -22,13 +22,16 @@ use super::validate::validate;
 use super::{BackupOpError, HostKeyRow, Snapshot, SnapshotCounts, SnapshotToken};
 use crate::host_key_store::DatabaseHostKeyStore;
 
-/// One per-entry operation: insert-or-update the whole entry, or delete it
-/// by its key.
+/// One per-entry operation: insert-or-update the entry, or delete it by its
+/// key (host keys differ per operation, see the variants).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Change<Entry, Key> {
-    /// Inserts the entry, or replaces the stored one with the same key.
+    /// Inserts the entry, or replaces the stored one with the same key. A
+    /// host-key upsert replaces only the key of its own algorithm for the host
+    /// and port; the host's keys of other algorithms stay.
     Upsert(Entry),
-    /// Deletes the entry; deleting one that does not exist is a no-op.
+    /// Deletes the entry; deleting one that does not exist is a no-op. A
+    /// host-key delete removes every key of the host and port.
     Delete(Key),
 }
 
@@ -58,9 +61,9 @@ pub struct ChangeSet {
 pub struct ApplySummary {
     pub counts: SnapshotCounts,
     /// The data and the trusted host keys are committed, but the running
-    /// host-key store could not be reloaded and trusts no key until the next
-    /// start (fail closed).
-    pub host_keys_pending: bool,
+    /// host-key store could not be reloaded: it refuses every host and every
+    /// new trust decision until a reload succeeds or the app restarts.
+    pub host_keys_reload_failed: bool,
 }
 
 /// Reads all user data as one consistent snapshot: every table in a single
@@ -77,7 +80,7 @@ pub async fn read_snapshot(
 /// changes must pass the validation of the import; otherwise, and on any
 /// failure while writing, nothing changes. Host-key changes are written in
 /// the same transaction (I5) and the running store reloads after the commit;
-/// a reload that fails then is reported as [`ApplySummary::host_keys_pending`],
+/// a reload that fails then is reported as [`ApplySummary::host_keys_reload_failed`],
 /// not as an error, because the data is committed.
 /// The data-change notification (views reload) fires for the affected kinds.
 pub async fn apply_changes(
@@ -164,21 +167,28 @@ async fn run(
         .await?;
 
     // The data is committed; a failed reload is reported in the summary.
-    let host_keys_pending = host_keys_changed && !reload_host_keys(host_keys).await;
+    let host_keys_reload_failed = host_keys_changed && !reload_host_keys(host_keys).await;
     Ok(ApplySummary {
         counts: counts.unwrap_or_default(),
-        host_keys_pending,
+        host_keys_reload_failed,
     })
 }
 
 /// The stored trusted keys as snapshot rows, in the order of
 /// `DatabaseHostKeyStore::entries` so that the snapshot token is the same.
 fn host_key_rows(records: &[persistence_sqlite::HostKeyRecord]) -> Vec<HostKeyRow> {
+    sorted_rows(
+        records
+            .iter()
+            .map(|(host, port, _, raw)| (host.clone(), *port, raw.clone()))
+            .collect(),
+    )
+}
+
+/// Sorts the keys like `DatabaseHostKeyStore::entries` and encodes them as
+/// snapshot rows.
+fn sorted_rows(mut rows: Vec<(String, u16, Vec<u8>)>) -> Vec<HostKeyRow> {
     let b64 = base64::engine::general_purpose::STANDARD;
-    let mut rows: Vec<(String, u16, Vec<u8>)> = records
-        .iter()
-        .map(|(host, port, _, raw)| (host.clone(), *port, raw.clone()))
-        .collect();
     rows.sort();
     rows.into_iter()
         .map(|(host, port, raw)| HostKeyRow {
@@ -218,19 +228,11 @@ fn merge_host_keys(
             }
         }
     }
-    let mut rows: Vec<(String, u16, Vec<u8>)> = map
-        .into_iter()
-        .map(|((host, port, _), raw)| (host, port, raw))
-        .collect();
-    rows.sort();
-    Ok(rows
-        .into_iter()
-        .map(|(host, port, raw)| HostKeyRow {
-            host,
-            port,
-            raw_key: b64.encode(raw),
-        })
-        .collect())
+    Ok(sorted_rows(
+        map.into_iter()
+            .map(|((host, port, _), raw)| (host, port, raw))
+            .collect(),
+    ))
 }
 
 /// Applies per-entry operations to `rows`, keyed by `key`; the result is

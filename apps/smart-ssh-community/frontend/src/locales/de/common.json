@@ -1679,7 +1679,7 @@
       "counts": "Wiederhergestellt: {{servers}} Server, {{groups}} Ordner, {{rules}} Regeln, {{notes}} Notizen, {{aiProviders}} KI-Anbieter.",
       "safety": "Sicherung deiner bisherigen Daten: {{path}}",
       "folder": "Deine bisherigen Server liegen im Ordner “{{name}}”.",
-      "hostKeysPending": "Starte Smart SSH neu, damit die wiederhergestellten vertrauten Host-Keys gelten. Bis dahin fragt jeder Host neu nach.",
+      "hostKeysRestart": "Starte Smart SSH neu, damit die wiederhergestellten vertrauten Host-Keys gelten. Bis dahin werden Verbindungen zu Servern abgelehnt.",
       "done": "Fertig"
     },
     "errors": {

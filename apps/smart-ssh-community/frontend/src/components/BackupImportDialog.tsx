@@ -178,7 +178,7 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
           <p>{t("backup.summary.counts", { ...summary.counts })}</p>
           {summary.safetyBackup && <p>{t("backup.summary.safety", { path: summary.safetyBackup })}</p>}
           {summary.previousDataFolder && <p>{t("backup.summary.folder", { name: summary.previousDataFolder })}</p>}
-          {summary.hostKeysPending && <p>{t("backup.summary.hostKeysPending")}</p>}
+          {summary.hostKeysReloadFailed && <p>{t("backup.summary.hostKeysRestart")}</p>}
         </div>
       </DialogFrame>
     );

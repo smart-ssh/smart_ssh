@@ -1679,7 +1679,7 @@
       "counts": "Geri yüklendi: {{servers}} sunucu, {{groups}} klasör, {{rules}} kural, {{notes}} not, {{aiProviders}} yapay zekâ sağlayıcısı.",
       "safety": "Önceki verilerinizin güvenlik yedeği: {{path}}",
       "folder": "Önceki sunucularınız “{{name}}” klasöründe.",
-      "hostKeysPending": "Geri yüklenen güvenilir ana makine anahtarlarının geçerli olması için Smart SSH’yi yeniden başlatın. O zamana kadar her ana makine yeniden soracaktır.",
+      "hostKeysRestart": "Geri yüklenen güvenilir ana makine anahtarlarının geçerli olması için Smart SSH’yi yeniden başlatın. O zamana kadar sunucu bağlantıları reddedilir.",
       "done": "Bitti"
     },
     "errors": {

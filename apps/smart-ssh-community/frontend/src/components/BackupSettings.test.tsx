@@ -189,7 +189,7 @@ describe("BackupSettings", () => {
         counts: FILE_COUNTS,
         safetyBackup: "/docs/Smart SSH backups/before.sshbackup",
         previousDataFolder: "Previous data 2026-01-01",
-        hostKeysPending: false,
+        hostKeysReloadFailed: false,
       });
       const restored = renderSection();
       await open();
@@ -246,7 +246,7 @@ describe("BackupSettings", () => {
 
     it("an empty device imports directly and shows the summary", async () => {
       vi.mocked(api.startBackupImport).mockResolvedValue({
-        imported: { counts: FILE_COUNTS, safetyBackup: null, previousDataFolder: null, hostKeysPending: false },
+        imported: { counts: FILE_COUNTS, safetyBackup: null, previousDataFolder: null, hostKeysReloadFailed: false },
         preview: null,
       });
       renderSection();
@@ -258,9 +258,9 @@ describe("BackupSettings", () => {
     it.each([
       [true, true],
       [false, false],
-    ])("host keys pending=%s: the restart notice is shown=%s", async (hostKeysPending, shown) => {
+    ])("host keys pending=%s: the restart notice is shown=%s", async (hostKeysReloadFailed, shown) => {
       vi.mocked(api.startBackupImport).mockResolvedValue({
-        imported: { counts: FILE_COUNTS, safetyBackup: null, previousDataFolder: null, hostKeysPending },
+        imported: { counts: FILE_COUNTS, safetyBackup: null, previousDataFolder: null, hostKeysReloadFailed },
         preview: null,
       });
       renderSection();

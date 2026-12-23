@@ -61,7 +61,7 @@ async fn import_reload_failure_is_a_summary_and_fails_closed() {
         panic!("empty local data imports without asking");
     };
 
-    assert!(summary.host_keys_pending);
+    assert!(summary.host_keys_reload_failed);
     assert_eq!(summary.counts, state(&a).await.counts());
     // The data and the file's keys are in the database ...
     assert_eq!(
@@ -71,10 +71,38 @@ async fn import_reload_failure_is_a_summary_and_fails_closed() {
     );
     // ... and the key the import removed is not trusted in memory.
     assert!(dead.entries().is_empty());
+    // ... and no host is answered as unknown while the database holds keys the
+    // map cannot show: every check is refused and no key can be trusted.
+    for host in ["old.example.invalid", "other.example.invalid"] {
+        assert!(matches!(
+            dead.check(host, 22, &old),
+            HostKeyDecision::Mismatch { .. }
+        ));
+    }
+    assert!(dead.trust("other.example.invalid", 22, &old).is_err());
+    assert!(dead.stored_keys("old.example.invalid", 22).is_empty());
+}
+
+/// A later reload that works ends the refusal: the store answers from the
+/// database again.
+#[tokio::test(flavor = "multi_thread")]
+async fn successful_reload_ends_the_refusal() {
+    let f = empty_fixture().await;
+    let old = blob("ssh-ed25519", 3);
+    let dead = store_that_cannot_reload(&f, "a.example.invalid", &old).await;
+    assert!(dead.reload().await.is_err());
     assert!(matches!(
-        dead.check("old.example.invalid", 22, &old),
-        HostKeyDecision::Unknown { .. }
+        dead.check("a.example.invalid", 22, &old),
+        HostKeyDecision::Mismatch { .. }
     ));
+
+    // A store over a working connection to the same file reloads and trusts.
+    f.host_keys.reload().await.unwrap();
+    assert!(matches!(
+        f.host_keys.check("a.example.invalid", 22, &old),
+        HostKeyDecision::Trusted
+    ));
+    f.host_keys.trust("b.example.invalid", 22, &old).unwrap();
 }
 
 /// The same for a change set: `Ok` with the flag, never an error after the
@@ -91,11 +119,11 @@ async fn change_set_reload_failure_is_a_summary_and_fails_closed() {
     };
 
     let summary = apply_changes(&f.backup, &dead, &cs).await.unwrap();
-    assert!(summary.host_keys_pending);
+    assert!(summary.host_keys_reload_failed);
     assert!(dead.entries().is_empty());
 
     let ok = apply_changes(&f.backup, &f.host_keys, &cs).await.unwrap();
-    assert!(!ok.host_keys_pending);
+    assert!(!ok.host_keys_reload_failed);
 }
 
 /// The base of a change set is what the transaction reads, not the running

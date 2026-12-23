@@ -25,6 +25,7 @@ use ssh_manager_core::data_change::{DataChangeNotifier, DataKind};
 use ssh_manager_core::sync::lock_tolerating_poison;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use base64::Engine;
@@ -156,6 +157,13 @@ pub struct DatabaseHostKeyStore {
     /// so a recovered map is never half-updated. `trust` writes the database
     /// first, so a failed write leaves the map unchanged.
     known: Mutex<KnownHostKeys>,
+    /// Set when a [`reload`](Self::reload) could not read the database: the map
+    /// is then empty although keys are stored. While set, `check` refuses every
+    /// host (a stored host must not look like a first contact) and `trust`
+    /// refuses to write (it would replace a stored key as if it were new). A
+    /// successful reload or the next start clears it. Only written with `known`
+    /// locked.
+    reload_failed: AtomicBool,
     /// Issue #672: told after a trusted key was persisted.
     data_changes: Option<DataChangeNotifier>,
 }
@@ -208,6 +216,7 @@ impl DatabaseHostKeyStore {
         Ok(Self {
             db,
             known: Mutex::new(known_of_records(records)),
+            reload_failed: AtomicBool::new(false),
             data_changes: None,
         })
     }
@@ -215,8 +224,10 @@ impl DatabaseHostKeyStore {
     /// Issue #2036: re-reads the trusted keys from the database after another
     /// writer replaced them (a backup import or change set, Spec 0109, I5).
     /// Fails closed: when the read fails, the map is emptied, so a key the
-    /// writer removed is not trusted while the database no longer holds it;
-    /// connections then ask for a new decision until the next start.
+    /// writer removed is not trusted while the database no longer holds it, and
+    /// `reload_failed` makes `check` refuse every host and `trust` fail until a
+    /// reload succeeds or the app restarts (the database may hold keys the map
+    /// cannot show, so no host may look unknown).
     pub async fn reload(&self) -> Result<(), SshError> {
         let read = self.db.host_keys().await;
         // Poison recovery: see the invariant on `known`.
@@ -224,10 +235,12 @@ impl DatabaseHostKeyStore {
         match read {
             Ok(records) => {
                 *known = known_of_records(records);
+                self.reload_failed.store(false, Ordering::SeqCst);
                 Ok(())
             }
             Err(e) => {
                 known.clear();
+                self.reload_failed.store(true, Ordering::SeqCst);
                 Err(SshError::ChannelError(format!(
                     "Host-Keys nicht ladbar: {e}"
                 )))
@@ -377,6 +390,15 @@ impl HostKeyStore for DatabaseHostKeyStore {
         // Poison recovery: see the invariant on `known`.
         let known = lock_tolerating_poison(&self.known);
         let algo = algorithm_key(key);
+        if self.reload_failed.load(Ordering::SeqCst) {
+            // The stored keys are unknown to the map; never answer "unknown
+            // host". A mismatch without an expected key is refused and cannot
+            // be trusted, because `trust` fails too.
+            return HostKeyDecision::Mismatch {
+                expected_fingerprint: String::new(),
+                actual_fingerprint: fingerprint(key),
+            };
+        }
         match known.get(&(host.to_string(), port, algo)) {
             None => {
                 let mut others: Vec<(&String, &Vec<u8>)> = known
@@ -420,6 +442,11 @@ impl HostKeyStore for DatabaseHostKeyStore {
     /// erhalten, s. `key_algorithm`-Doc-Kommentar).
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError> {
         let mut known = lock_tolerating_poison(&self.known);
+        if self.reload_failed.load(Ordering::SeqCst) {
+            return Err(SshError::ChannelError(
+                "Host-Keys nicht speicherbar: der gespeicherte Stand konnte nach einem Import nicht neu geladen werden; bitte Smart SSH neu starten".to_string(),
+            ));
+        }
         let algo = algorithm_key(key);
         // Database first: memory (what `check` reads) changes only after the
         // key is stored, so a failed write never leaves a key trusted that a
@@ -1015,8 +1042,10 @@ mod database_tests {
         assert!(store.entries().is_empty());
         assert!(matches!(
             store.check("a.invalid", 22, b"key-a"),
-            HostKeyDecision::Unknown { .. }
+            HostKeyDecision::Mismatch { .. }
         ));
+        // Not "unknown": a trust decision would replace the stored key.
+        assert!(store.trust("a.invalid", 22, b"key-x").is_err());
     }
 
     /// A failed write must not leave the key trusted in memory.

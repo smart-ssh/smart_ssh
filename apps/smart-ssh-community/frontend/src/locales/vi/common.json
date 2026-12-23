@@ -1666,7 +1666,7 @@
       "counts": "Đã khôi phục: {{servers}} máy chủ, {{groups}} thư mục, {{rules}} quy tắc, {{notes}} ghi chú, {{aiProviders}} nhà cung cấp AI.",
       "safety": "Bản sao lưu an toàn của dữ liệu trước đó: {{path}}",
       "folder": "Các máy chủ trước đây của bạn nằm trong thư mục “{{name}}”.",
-      "hostKeysPending": "Hãy khởi động lại Smart SSH để các khóa máy chủ tin cậy đã khôi phục có hiệu lực. Cho đến lúc đó, mỗi máy chủ sẽ hỏi lại.",
+      "hostKeysRestart": "Hãy khởi động lại Smart SSH để các khóa máy chủ tin cậy đã khôi phục có hiệu lực. Cho đến lúc đó, các kết nối tới máy chủ bị từ chối.",
       "done": "Xong"
     },
     "errors": {

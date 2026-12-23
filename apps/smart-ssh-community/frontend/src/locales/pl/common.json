@@ -1705,7 +1705,7 @@
       "counts": "Przywrócono: serwery {{servers}}, foldery {{groups}}, reguły {{rules}}, notatki {{notes}}, dostawcy AI {{aiProviders}}.",
       "safety": "Kopia bezpieczeństwa poprzednich danych: {{path}}",
       "folder": "Poprzednie serwery są w folderze “{{name}}”.",
-      "hostKeysPending": "Uruchom Smart SSH ponownie, aby przywrócone zaufane klucze hostów zaczęły obowiązywać. Do tego czasu każdy host zapyta ponownie.",
+      "hostKeysRestart": "Uruchom Smart SSH ponownie, aby przywrócone zaufane klucze hostów zaczęły obowiązywać. Do tego czasu połączenia z serwerami są odrzucane.",
       "done": "Gotowe"
     },
     "errors": {

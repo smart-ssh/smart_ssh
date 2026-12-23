@@ -100,7 +100,7 @@ pub struct ImportSummary {
     /// The import is committed, including the trusted host keys, but the
     /// running host-key store could not be reloaded and trusts no key until
     /// the next start (fail closed). The user is told to restart.
-    pub host_keys_pending: bool,
+    pub host_keys_reload_failed: bool,
 }
 
 /// Result of [`start_import`] / [`start_import_snapshot`].
@@ -224,7 +224,7 @@ impl PendingImport {
     /// I4, I5: safety backup, then folder and import in one transaction. An
     /// error means nothing was changed. Once the transaction committed the
     /// result is `Ok`; if the running host-key store could not be reloaded
-    /// then, [`ImportSummary::host_keys_pending`] is set.
+    /// then, [`ImportSummary::host_keys_reload_failed`] is set.
     pub async fn confirm(self, ctx: &ImportContext<'_>) -> Result<ImportSummary, BackupOpError> {
         self.confirm_with(ctx, &mut |_| false).await
     }
@@ -283,7 +283,7 @@ impl PendingImport {
         // The database holds the file's host keys now; the running store
         // follows without a restart. The data is committed either way, so a
         // failed reload is part of the summary, not an error.
-        let host_keys_pending = !reload_host_keys(ctx.host_keys).await;
+        let host_keys_reload_failed = !reload_host_keys(ctx.host_keys).await;
         let counts = self.snapshot.counts();
         tracing::info!(
             servers = counts.servers,
@@ -299,7 +299,7 @@ impl PendingImport {
             counts,
             safety_backup,
             previous_data_folder: outcome.folder_name,
-            host_keys_pending,
+            host_keys_reload_failed,
         })
     }
 }

@@ -1692,7 +1692,7 @@
       "counts": "Restaurat: {{servers}} servere, {{groups}} foldere, {{rules}} reguli, {{notes}} notițe, {{aiProviders}} furnizori AI.",
       "safety": "Copie de siguranță a datelor anterioare: {{path}}",
       "folder": "Serverele dvs. anterioare sunt în folderul “{{name}}”.",
-      "hostKeysPending": "Reporniți Smart SSH pentru ca cheile de gazdă de încredere restaurate să fie aplicate. Până atunci, fiecare gazdă va întreba din nou.",
+      "hostKeysRestart": "Reporniți Smart SSH pentru ca cheile de gazdă de încredere restaurate să fie aplicate. Până atunci, conexiunile la servere sunt refuzate.",
       "done": "Gata"
     },
     "errors": {

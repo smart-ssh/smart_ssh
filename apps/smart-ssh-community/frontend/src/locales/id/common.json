@@ -1666,7 +1666,7 @@
       "counts": "Dipulihkan: {{servers}} server, {{groups}} folder, {{rules}} aturan, {{notes}} catatan, {{aiProviders}} penyedia AI.",
       "safety": "Cadangan pengaman data sebelumnya: {{path}}",
       "folder": "Server Anda sebelumnya ada di folder “{{name}}”.",
-      "hostKeysPending": "Mulai ulang Smart SSH agar kunci host tepercaya yang dipulihkan berlaku. Sampai saat itu, setiap host akan bertanya lagi.",
+      "hostKeysRestart": "Mulai ulang Smart SSH agar kunci host tepercaya yang dipulihkan berlaku. Sampai saat itu, koneksi ke server ditolak.",
       "done": "Selesai"
     },
     "errors": {
