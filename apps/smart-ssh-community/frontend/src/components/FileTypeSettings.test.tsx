@@ -137,6 +137,19 @@ describe("FileTypeSettings (Spec 0054, Teil 5; issue #2111)", () => {
     expect(screen.getByText(".log")).toBeInTheDocument();
   });
 
+  it("removes a draft row without calling the backend", async () => {
+    vi.mocked(loadFileTypeApps).mockResolvedValue({});
+    vi.mocked(removeFileTypeProgram).mockClear();
+    renderSettings();
+    await settleInitialLoad();
+
+    await addDraftRow("md");
+    fireEvent.click(screen.getByTitle("Zeile entfernen"));
+
+    expect(screen.queryByDisplayValue("md")).not.toBeInTheDocument();
+    expect(removeFileTypeProgram).not.toHaveBeenCalled();
+  });
+
   it("shows a visible error instead of crashing when loading fails", async () => {
     vi.mocked(loadFileTypeApps).mockRejectedValue(new Error("boom"));
 
