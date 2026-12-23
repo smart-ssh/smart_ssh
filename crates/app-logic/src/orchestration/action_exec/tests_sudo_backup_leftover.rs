@@ -52,7 +52,7 @@ async fn sudo_backup_error_in(
             step(cp_exit, "cp: failed"),
         )
         .with_prefix_response(
-            "/bin/sh -c 'sudo -S sh -c '\\''cd -P -- ",
+            "/bin/sh -c 'sudo -S sh -c '\\''b=$3; ",
             step(ln_exit, "ln: failed"),
         )
         // The removal of the copy and its directory, and of a stray link.
@@ -139,9 +139,9 @@ async fn test_sudo_backup_limit_hit_with_removed_copy_keeps_the_size_error() {
 }
 
 /// Issue #2365: the copy succeeded, the link fails and so does the removal of
-/// the sibling: the link error keeps its code and the sibling is named.
+/// the copy: the link error keeps its code and the copy is named.
 #[tokio::test]
-async fn test_sudo_backup_link_failure_with_failed_removal_names_the_sibling() {
+async fn test_sudo_backup_link_failure_with_failed_removal_names_the_copy() {
     let (error, _) = sudo_backup_error((StepExit(0), StepExit(1), StepExit(1))).await;
     let paths = leftover_paths(&error);
     assert_eq!(paths.len(), 2, "{error}");
@@ -170,7 +170,7 @@ async fn test_sudo_backup_copy_failure_with_removed_copy_names_nothing() {
 }
 
 /// Issue #2365: `ln` linked into a directory at the backup name and both
-/// removals fail: the sibling and the stray entry inside the directory are
+/// removals fail: the copy and the stray entry inside the directory are
 /// both named.
 #[tokio::test]
 async fn test_sudo_backup_stray_link_with_failed_removals_names_both_entries() {

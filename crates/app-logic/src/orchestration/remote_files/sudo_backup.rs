@@ -249,10 +249,12 @@ fn remove_copy_and_dir_command(dir: &str, name: &str) -> String {
 }
 
 /// The `ln` of the copy `$2` in the private directory `$1` to the backup name
-/// `$3`, entered and checked like the other steps ([`ENTER_OWN_DIR`]).
+/// `$3` (made absolute before entering), entered and checked like the other
+/// steps ([`ENTER_OWN_DIR`]).
 fn link_command(dir: &str, name: &str, backup: &str) -> String {
     format!(
-        "sudo -S sh -c '{ENTER_OWN_DIR} && ln -n -- \"$2\" \"$3\"' sh {} {} {}",
+        "sudo -S sh -c 'b=$3; case \"$b\" in /*) ;; *) b=$PWD/$b;; esac; \
+         {ENTER_OWN_DIR} && ln -n -- \"$2\" \"$b\"' sh {} {} {}",
         shell_single_quote(dir),
         shell_single_quote(name),
         shell_single_quote(backup)
@@ -586,8 +588,14 @@ mod tests {
     /// Runs a privileged-step command line without `sudo -S` in the real shell.
     #[cfg(unix)]
     fn run_step(cmd: &str) -> Option<i32> {
+        run_step_in(cmd, std::path::Path::new("/"))
+    }
+
+    #[cfg(unix)]
+    fn run_step_in(cmd: &str, cwd: &std::path::Path) -> Option<i32> {
         let script = cmd.strip_prefix("sudo -S ").unwrap();
         std::process::Command::new("sh")
+            .current_dir(cwd)
             .arg("-c")
             .arg(format!("exec {script}"))
             .status()
@@ -653,5 +661,28 @@ mod tests {
         assert!(!dir.exists() && backup.exists());
         assert_eq!(run_step(&remove_copy_and_dir_command(d, "copy")), Some(0));
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Issue #2029: relative names work from the working directory of the
+    /// shell: the link target is not resolved inside the private directory and
+    /// the cleanup finds its way back out before it removes the directory.
+    #[cfg(unix)]
+    #[test]
+    fn test_privileged_steps_accept_relative_paths() {
+        let root = std::env::temp_dir().join(format!("smartssh-2029-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("d")).unwrap();
+        std::fs::write(root.join("d/copy"), b"x").unwrap();
+        assert_eq!(
+            run_step_in(&link_command("d", "copy", "backup"), &root),
+            Some(0)
+        );
+        assert_eq!(std::fs::read(root.join("backup")).unwrap(), b"x");
+        assert_eq!(
+            run_step_in(&remove_copy_and_dir_command("d", "copy"), &root),
+            Some(0)
+        );
+        let gone = !root.join("d").exists();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(gone);
     }
 }

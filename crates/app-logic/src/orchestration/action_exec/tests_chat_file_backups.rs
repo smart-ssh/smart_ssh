@@ -118,9 +118,9 @@ async fn test_failed_write_records_nothing() {
 async fn test_sudo_fallback_records_an_entry_marked_as_sudo() {
     let transport = MockSshTransport::default()
         .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''b=$3; ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S rmdir -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''[ -e ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m 644 ", output(""));
     let sftp = MockSftpSession::new()
         .with_file(FILE, b"alt".to_vec())

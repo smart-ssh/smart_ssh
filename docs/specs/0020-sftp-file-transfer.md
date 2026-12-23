@@ -217,7 +217,7 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    überschrieben oder durchgeschrieben: Die Kopie entsteht zuerst in einem neuen,
    exklusiv angelegten Verzeichnis unter einem zufälligen Namen (existiert
    dort schon irgendein Eintrag, bricht das Backup ab und lässt ihn
-   unangetastet; Kopie und Verzeichnis werden danach entfernt) und wird dann ohne Überschreiben auf den Backup-Namen
+   unangetastet; Kopie und Verzeichnis werden danach entfernt). Ist das Verzeichnis nach dem Anlegen nicht mehr im Besitz von root, weil es jemand ausgetauscht hat, bricht das Backup ebenfalls ab, ohne etwas hineinzuschreiben oder zu entfernen; auch die weiteren Schritte arbeiten nur in einem Verzeichnis, das root gehört. Lässt sich Kopie oder Verzeichnis nicht entfernen, nennt die Fehlermeldung den verbliebenen Pfad und wird dann ohne Überschreiben auf den Backup-Namen
    gelinkt. Die App prüft über SFTP vor dem Linken, dass der Backup-Name
    noch frei ist, und danach, dass er eine reguläre Datei ist, die mit der
    Zwischenkopie in Größe, Rechten, Eigentümer, Gruppe und Änderungszeit
