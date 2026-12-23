@@ -87,3 +87,9 @@ disallowed-methods = [
     { path = "std::thread::scope", reason = "shell-syntax starts no thread (ADR 0176)" },
     { path = "std::thread::sleep", reason = "shell-syntax does not wait (ADR 0176)" },
 ]
+disallowed-macros = [
+    { path = "std::print", reason = "writes to stdout (ADR 0176)" },
+    { path = "std::println", reason = "writes to stdout (ADR 0176)" },
+    { path = "std::eprint", reason = "writes to stderr (ADR 0176)" },
+    { path = "std::eprintln", reason = "writes to stderr (ADR 0176)" },
+]
