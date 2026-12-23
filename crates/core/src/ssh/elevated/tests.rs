@@ -36,9 +36,6 @@ fn test_sh_command_with_data_args_decodes_long_args_quickly() {
     assert!(c_pos < line.find("$(").unwrap(), "{line}");
     let rest = line.strip_prefix("/bin/sh -c ").unwrap();
     for shell in ["sh", "dash", "bash", "mksh", "busybox sh"] {
-        // Probe only the executable: `command -v busybox sh` would also
-        // succeed when only `sh` exists.
-        let exe = shell.split(' ').next().unwrap();
         let start = std::time::Instant::now();
         // Probe only the executable: `command -v busybox sh` has two operands
         // and succeeds on macOS because `sh` exists, even without busybox.
