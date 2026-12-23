@@ -1198,57 +1198,6 @@ async fn test_edited_command_with_a_denied_preview_is_blocked() {
     );
 }
 
-/// Issue #2123: the user edits a pending command to `edited` and approves it,
-/// the card having shown `shown_preview` for it. Returns what reached the
-/// server and every proposal payload.
-pub(super) async fn run_edit_with_shown_preview(
-    transform: Arc<PathPreview>,
-    edited: &str,
-    shown_preview: Option<&str>,
-) -> (Vec<String>, Vec<serde_json::Value>) {
-    let transport = MockSshTransport::default().with_response(edited, output("ok"));
-    let executed = transport.executed_handle();
-    let mut session = test_session(vec![AiEvent::Done], transport);
-    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
-    session.set_outgoing_transform_for_tests(Some(transform));
-    let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
-    let confirmations = ConfirmationRegistry::new();
-    // The original needs confirmation (blacklisted), so the edit dialog applies.
-    let action = handle_action_proposed(
-        &session,
-        Uuid::new_v4(),
-        AiAction::SuggestCommand {
-            command: "rm -rf /tmp/a".to_string(),
-        },
-        &emitter,
-        &NoApprovalObserver,
-        &profile_store,
-        &confirmations,
-        ActionOrigin::Internal,
-        test_fresh_rejection_flag(),
-    );
-    let responder = respond_to_first_proposed_action(
-        &emitter,
-        &confirmations,
-        ActionUserDecision::EditThenApprove {
-            command: edited.to_string(),
-            shown_preview: shown_preview.map(str::to_string),
-        },
-    );
-    tokio::join!(action, responder);
-    let proposals = emitter
-        .events
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|(n, _)| n == "chat-action-proposed")
-        .map(|(_, p)| p.clone())
-        .collect();
-    let ran = executed.lock().unwrap().clone();
-    (ran, proposals)
-}
-
 #[tokio::test]
 async fn test_preview_never_reaches_the_ai_request() {
     let provider =

@@ -1633,9 +1633,7 @@ async fn test_edit_then_approve_executes_the_edited_command() {
             }),
             AiEvent::Done,
         ],
-        // Bewusst NUR auf das bearbeitete Kommando konfiguriert — liefe
-        // stattdessen das ursprüngliche `rm -rf /var/log/*`, schlägt
-        // der Mock mit einem Fehler statt einer Antwort fehl.
+        // Bewusst NUR auf das bearbeitete Kommando konfiguriert (sonst Mock-Fehler).
         MockSshTransport::default().with_response("ls /var/log", output("access.log")),
     );
     let emitter = TestEmitter::default();

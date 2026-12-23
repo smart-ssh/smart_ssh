@@ -437,7 +437,6 @@ pub(super) async fn apply_escalations(
             .swap(false, std::sync::atomic::Ordering::SeqCst);
     }
     let decision = escalation.decision;
-    // Issue #2123: badge and second-opinion levels use the stricter rating.
     let risk_assessment = stricter_assessment(risk_assessment, preview.as_ref());
 
     // Issue #688: one default-level line when the chain turned the engine's

@@ -1941,7 +1941,6 @@ async fn test_blocked_edit_escalates_allowed_later_action_of_same_response() {
     let emitter = TestEmitter::default();
     let confirmations = ConfirmationRegistry::new();
     let profile_store = InMemoryProfileStore::default();
-
     expect_event_within(
         &emitter,
         "Turn-Ende: run_chat_turn kehrt zurück, alle Dialoge beantwortet",

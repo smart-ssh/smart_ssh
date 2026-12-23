@@ -167,6 +167,7 @@ fn reasons_of_verdict(trace: &EvaluationTrace) -> Vec<VerdictReasonDto> {
 /// Core of the explanation, independent of `Session`/stores (testable).
 /// `stored` is the list of stored rules (to show the covering rule);
 /// `escalation` returns the code of a post-engine escalation for a command.
+#[allow(clippy::too_many_arguments)]
 pub async fn explain(
     evaluator: &dyn CommandEvaluator,
     ctx: &EvalContext,
