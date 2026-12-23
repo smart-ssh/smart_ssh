@@ -78,10 +78,9 @@ pub const KEYCHAIN_ACCESS_FAILED: &str = "KEYCHAIN_ACCESS_FAILED";
 /// stellungen, wo es nichts zu reparieren gibt, während die eigentliche
 /// Ursache (Datenbank nicht schreibbar, Platte voll) ungenannt bliebe.
 ///
-/// **Hier und nicht in `app-logic`**, aus demselben Grund wie bei
-/// [`KEYCHAIN_ACCESS_FAILED`]: Zwei Schichten vergeben ihn — `app-logic`
-/// für die Kommandowege und [`crate::ssh::SshError::code`] für die
-/// Verbindungskette (§1, „Zweiter Weg zum Frontend"). Ein zweites Literal
+/// **Hier und nicht in `app-logic`**, weil zwei Schichten ihn vergeben —
+/// `app-logic` für die Kommandowege und [`crate::ssh::SshError::code`] für
+/// die Verbindungskette (§1, „Zweiter Weg zum Frontend"). Ein zweites Literal
 /// könnte abdriften, ohne dass irgendwo etwas scheitert.
 ///
 /// Der Code **hängt nicht am Zustand des Schlüsselbunds** (A9.1): Es gibt

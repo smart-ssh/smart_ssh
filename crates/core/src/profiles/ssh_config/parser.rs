@@ -334,7 +334,8 @@ pub fn parse_source(bytes: &[u8]) -> Result<FileParse, ValueTooLong> {
             // §3.3 gilt **unbedingt**, nicht nur für die sieben übernommenen
             // Direktiven: Der Vorspann sagt „Wird eine überschritten, bricht
             // der Import ab", ohne Einschränkung. Die Prüfung steht deshalb
-            // auch in diesem Zweig für unbekannte Direktiven, damit
+            // nicht nur bei den übernommenen Direktiven, sondern auch in diesem Zweig für
+            // unbekannte Direktiven, damit
             // `UnknownDirective <100 000 Zeichen>` abbricht.
             //
             // Gemessen wird der **Wert** (`rest`), nicht die Rohzeile: §3.3

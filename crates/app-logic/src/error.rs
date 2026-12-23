@@ -26,8 +26,8 @@ pub const KEYCHAIN_UNAVAILABLE: &str = "KEYCHAIN_UNAVAILABLE";
 pub use ssh_manager_core::profiles::KEYCHAIN_ACCESS_FAILED;
 
 /// Spec 0101, A9.1: „der Secret-Speicher hat den Zugriff nicht ausgeführt".
-/// Wohnt aus demselben Grund in `core` wie [`KEYCHAIN_ACCESS_FAILED`] —
-/// `SshError::code` vergibt ihn für die Verbindungskette ebenfalls.
+/// Wohnt in `core`, weil `SshError::code`
+/// ihn für die Verbindungskette ebenfalls vergibt.
 pub use ssh_manager_core::profiles::SECRET_STORE_FAILED;
 
 /// A credential reference without a stored entry (a statement about the
