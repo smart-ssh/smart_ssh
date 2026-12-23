@@ -120,13 +120,9 @@
   "fileTypes": {
     "description": "Đặt một ứng dụng cục bộ cho từng phần mở rộng tệp để dùng với \"Mở cục bộ\". Nếu không có mục nào, ứng dụng mặc định của hệ điều hành sẽ được dùng.",
     "extensionLabel": "Phần mở rộng tệp",
-    "appPathPlaceholder": "Đường dẫn đến ứng dụng",
-    "browse": "Duyệt…",
+    "chooseProgram": "Chọn chương trình…",
     "remove": "Xóa dòng",
     "addRow": "+ Ánh xạ",
-    "save": "Lưu",
-    "saved": "Đã lưu!",
-    "saveFailed": "Lưu thất bại.",
     "loadFailed": "Không thể tải ánh xạ loại tệp.",
     "pickAppTitle": "Chọn ứng dụng"
   },

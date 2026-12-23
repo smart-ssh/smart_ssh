@@ -828,8 +828,13 @@ Risks we know about and accept, with the reason.
   settings opens it. The backend opens the copy itself, derives the type
   again from the name on disk and reads the application set for it from the
   settings. The webview names only the copy to this command and has no
-  permission to open paths, but it can change the stored settings; the backend
-  therefore judges the program: a bare name is resolved through the search
+  permission to open paths. It cannot write the stored program either
+  (issue #2111): `set_ui_preference` refuses `fileTypeDefaultApps`, and the
+  program is set only by the backend command `pick_file_type_program`, which
+  opens the native file dialog itself (the webview passes an extension and a
+  title, never a path), applies the check below to the choice and stores only
+  an accepted, resolved path. A program entered by hand before that change
+  stays in the settings, so the backend judges the program on every use too: a bare name is resolved through the search
   path, a symlink is followed, and the file it leads to is judged as well as
   the name that was set. The program is refused when it is a shell, script
   interpreter, scheduler, terminal, loader or launcher (including versioned
@@ -847,7 +852,7 @@ Risks we know about and accept, with the reason.
   setting. The name check is a deny list and cannot be complete: a program
   that is not listed and that runs, installs or forwards what it is given
   (for example a plugin host or a custom wrapper binary) is accepted if the
-  user or the webview sets it; the list names programs by file name only, so
+  user chooses it in the picker; the list names programs by file name only, so
   a copy of a listed program under another name passes the name check.
   A class id as extension counts as a program type on Windows and
   WSL. An extension with characters outside ASCII

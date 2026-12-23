@@ -120,13 +120,9 @@
   "fileTypes": {
     "description": "\"로컬에서 열기\"에 사용할 로컬 애플리케이션을 파일 확장자별로 지정합니다. 항목이 없으면 운영 체제의 기본 애플리케이션을 사용합니다.",
     "extensionLabel": "파일 확장자",
-    "appPathPlaceholder": "애플리케이션 경로",
-    "browse": "찾아보기…",
+    "chooseProgram": "프로그램 선택…",
     "remove": "행 제거",
     "addRow": "+ 매핑",
-    "save": "저장",
-    "saved": "저장했습니다!",
-    "saveFailed": "저장하지 못했습니다.",
     "loadFailed": "파일 형식 매핑을 불러오지 못했습니다.",
     "pickAppTitle": "애플리케이션 선택"
   },

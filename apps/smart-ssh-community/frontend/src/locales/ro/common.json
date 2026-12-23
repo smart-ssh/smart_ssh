@@ -120,13 +120,9 @@
   "fileTypes": {
     "description": "Setați o aplicație locală pentru fiecare extensie de fișier, folosită la „Deschide local”. Fără o intrare se folosește aplicația implicită a sistemului de operare.",
     "extensionLabel": "Extensie de fișier",
-    "appPathPlaceholder": "Calea către aplicație",
-    "browse": "Răsfoiește…",
+    "chooseProgram": "Alege programul…",
     "remove": "Elimină rândul",
     "addRow": "+ Asociere",
-    "save": "Salvează",
-    "saved": "Salvat!",
-    "saveFailed": "Salvarea a eșuat.",
     "loadFailed": "Asocierile tipurilor de fișiere nu au putut fi încărcate.",
     "pickAppTitle": "Selectați aplicația"
   },

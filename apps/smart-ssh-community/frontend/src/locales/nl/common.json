@@ -120,13 +120,9 @@
   "fileTypes": {
     "description": "Stel per bestandsextensie een lokale toepassing in voor \"Lokaal openen\". Zonder vermelding wordt de standaardtoepassing van het besturingssysteem gebruikt.",
     "extensionLabel": "Bestandsextensie",
-    "appPathPlaceholder": "Pad naar toepassing",
-    "browse": "Bladeren…",
+    "chooseProgram": "Programma kiezen…",
     "remove": "Rij verwijderen",
     "addRow": "+ Koppeling",
-    "save": "Opslaan",
-    "saved": "Opgeslagen!",
-    "saveFailed": "Opslaan mislukt.",
     "loadFailed": "Bestandstypekoppelingen konden niet worden geladen.",
     "pickAppTitle": "Toepassing kiezen"
   },

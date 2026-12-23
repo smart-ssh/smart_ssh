@@ -120,13 +120,9 @@
   "fileTypes": {
     "description": "Fájlkiterjesztésenként megadható egy helyi alkalmazás a \"Megnyitás helyben\" művelethez. Bejegyzés nélkül az operációs rendszer alapértelmezett alkalmazása indul.",
     "extensionLabel": "Fájlkiterjesztés",
-    "appPathPlaceholder": "Az alkalmazás útvonala",
-    "browse": "Tallózás…",
+    "chooseProgram": "Program kiválasztása…",
     "remove": "Sor eltávolítása",
     "addRow": "+ Hozzárendelés",
-    "save": "Mentés",
-    "saved": "Mentve!",
-    "saveFailed": "A mentés sikertelen.",
     "loadFailed": "A fájltípus-hozzárendelések nem tölthetők be.",
     "pickAppTitle": "Alkalmazás kiválasztása"
   },

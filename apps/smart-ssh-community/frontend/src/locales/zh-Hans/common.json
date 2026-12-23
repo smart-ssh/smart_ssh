@@ -120,13 +120,9 @@
   "fileTypes": {
     "description": "为每种文件扩展名指定一个本地应用程序，用于“在本地打开”。没有对应条目时，将使用操作系统的默认应用程序。",
     "extensionLabel": "文件扩展名",
-    "appPathPlaceholder": "应用程序路径",
-    "browse": "浏览…",
+    "chooseProgram": "选择程序…",
     "remove": "移除此行",
     "addRow": "+ 映射",
-    "save": "保存",
-    "saved": "已保存！",
-    "saveFailed": "保存失败。",
     "loadFailed": "无法加载文件类型映射。",
     "pickAppTitle": "选择应用程序"
   },

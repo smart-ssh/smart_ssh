@@ -908,6 +908,8 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::read_edit_copy_text,
             commands::write_edit_copy_text,
             commands::open_edit_copy,
+            commands::pick_file_type_program,
+            commands::remove_file_type_program,
             commands::claim_clipboard_files,
             commands::sftp_delete,
             commands::sftp_cancel_transfer,

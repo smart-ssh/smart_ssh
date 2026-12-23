@@ -120,13 +120,9 @@
   "fileTypes": {
     "description": "Ange ett lokalt program per filändelse som ska användas för \"Öppna lokalt\". Utan post används operativsystemets standardprogram.",
     "extensionLabel": "Filändelse",
-    "appPathPlaceholder": "Sökväg till program",
-    "browse": "Bläddra…",
+    "chooseProgram": "Välj program…",
     "remove": "Ta bort rad",
     "addRow": "+ Koppling",
-    "save": "Spara",
-    "saved": "Sparat!",
-    "saveFailed": "Det gick inte att spara.",
     "loadFailed": "Det gick inte att läsa in filtypskopplingarna.",
     "pickAppTitle": "Välj program"
   },

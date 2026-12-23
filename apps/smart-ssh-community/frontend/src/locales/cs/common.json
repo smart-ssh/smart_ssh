@@ -120,13 +120,9 @@
   "fileTypes": {
     "description": "Nastavte místní aplikaci pro každou příponu souboru, která se použije u „Otevřít lokálně“. Bez záznamu se použije výchozí aplikace operačního systému.",
     "extensionLabel": "Přípona souboru",
-    "appPathPlaceholder": "Cesta k aplikaci",
-    "browse": "Procházet…",
+    "chooseProgram": "Vybrat program…",
     "remove": "Odebrat řádek",
     "addRow": "+ Přiřazení",
-    "save": "Uložit",
-    "saved": "Uloženo!",
-    "saveFailed": "Uložení selhalo.",
     "loadFailed": "Přiřazení typů souborů se nepodařilo načíst.",
     "pickAppTitle": "Vybrat aplikaci"
   },

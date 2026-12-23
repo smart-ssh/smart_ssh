@@ -120,13 +120,9 @@
   "fileTypes": {
     "description": "Ustaw lokalną aplikację dla każdego rozszerzenia pliku, używaną przy „Otwórz lokalnie”. Bez wpisu używana jest domyślna aplikacja systemu.",
     "extensionLabel": "Rozszerzenie pliku",
-    "appPathPlaceholder": "Ścieżka do aplikacji",
-    "browse": "Przeglądaj…",
+    "chooseProgram": "Wybierz program…",
     "remove": "Usuń wiersz",
     "addRow": "+ Przypisanie",
-    "save": "Zapisz",
-    "saved": "Zapisano!",
-    "saveFailed": "Nie udało się zapisać.",
     "loadFailed": "Nie udało się wczytać przypisań typów plików.",
     "pickAppTitle": "Wybierz aplikację"
   },

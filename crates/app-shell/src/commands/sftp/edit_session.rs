@@ -1,3 +1,4 @@
+use super::file_type_program::FILE_TYPE_APPS_KEY;
 use super::*;
 use app_logic::error::ResultCodeExt;
 
@@ -354,7 +355,8 @@ pub async fn write_edit_copy_text(
 /// and, if that fails, a plain text editor (`open_or_fall_back`).
 /// The webview names only the copy as an argument of this command; the
 /// program comes from the stored `fileTypeDefaultApps` setting. The webview
-/// can still change that setting (`set_ui_preference`), so the program is
+/// cannot write that setting (only `pick_file_type_program` does; a program
+/// set before that command existed is still read), so the program is
 /// checked here too (`accepted_program`): a shell, interpreter, terminal,
 /// scheduler, launcher, a script run by one of these, a program that cannot
 /// be found or one in the app's own folders or the download folder is
@@ -633,9 +635,6 @@ pub(super) fn open_or_fall_back<E>(
         "EDIT_COPY_NO_PROGRAM",
     ))
 }
-
-/// Settings key of the programs per file type (Spec 0054, part 5).
-const FILE_TYPE_APPS_KEY: &str = "fileTypeDefaultApps";
 
 /// The canonical edit copy [`open_edit_copy`] may open and the program set
 /// for its type in `apps` (`None`: the default application; otherwise the

@@ -120,13 +120,9 @@
   "fileTypes": {
     "description": "Defina um aplicativo local por extensão de arquivo para usar em \"Abrir localmente\". Sem uma entrada, é usado o aplicativo padrão do sistema operacional.",
     "extensionLabel": "Extensão do arquivo",
-    "appPathPlaceholder": "Caminho do aplicativo",
-    "browse": "Procurar…",
+    "chooseProgram": "Escolher programa…",
     "remove": "Remover linha",
     "addRow": "+ Associação",
-    "save": "Salvar",
-    "saved": "Salvo!",
-    "saveFailed": "Falha ao salvar.",
     "loadFailed": "Não foi possível carregar as associações de tipos de arquivo.",
     "pickAppTitle": "Selecionar aplicativo"
   },

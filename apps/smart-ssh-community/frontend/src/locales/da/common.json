@@ -120,13 +120,9 @@
   "fileTypes": {
     "description": "Angiv et lokalt program pr. filendelse, der bruges til \"Åbn lokalt\". Uden en post bruges operativsystemets standardprogram.",
     "extensionLabel": "Filtypenavn",
-    "appPathPlaceholder": "Sti til program",
-    "browse": "Gennemse…",
+    "chooseProgram": "Vælg program…",
     "remove": "Fjern række",
     "addRow": "+ Tilknytning",
-    "save": "Gem",
-    "saved": "Gemt!",
-    "saveFailed": "Kunne ikke gemme.",
     "loadFailed": "Filtypetilknytninger kunne ikke indlæses.",
     "pickAppTitle": "Vælg program"
   },

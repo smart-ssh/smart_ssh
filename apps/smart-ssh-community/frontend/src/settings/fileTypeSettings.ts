@@ -1,11 +1,14 @@
-import { setUiPreference, settingsStore } from "../i18n";
+import { invoke } from "@tauri-apps/api/core";
+import { settingsStore } from "../i18n";
 
 /** Spec 0054, Teil 5: pro Dateiendung ein lokales Standardprogramm — kein
  * Server-Bezug. Reiht sich in denselben `tauri-plugin-store`-Ablageort wie
  * Sprache (`i18n.ts`), Risiko-Zweitmeinung (`riskSettings.ts`) und
  * Layout-Präferenzen (`layoutSettings.ts`) ein. Anders als diese liest das
- * Backend die Einstellung selbst: `open_edit_copy` nimmt das Programm aus
- * dem Store und lehnt Shells, Interpreter, Terminals, Starter, nicht
+ * Backend die Einstellung selbst und schreibt sie allein: das Programm
+ * kommt nur aus dem Dateidialog des Backends (`pick_file_type_program`), die
+ * Webview liest den Store nur und kann ihn nicht beschreiben (Issue #2111).
+ * `open_edit_copy` nimmt das Programm aus dem Store und lehnt Shells, Interpreter, Terminals, Starter, nicht
  * auffindbare Programme und solche in den App-Ordnern ab; ein Dateityp, den
  * das System ausführen würde, öffnet nur mit einem hier gesetzten Programm.
  *
@@ -50,8 +53,20 @@ export async function loadFileTypeApps(): Promise<FileTypeAppSettings> {
   return result;
 }
 
-export async function saveFileTypeApps(apps: FileTypeAppSettings): Promise<void> {
-  await setUiPreference(FILE_TYPE_DEFAULT_APPS_KEY, apps);
+/** Issue #2111: the backend opens its own file dialog (only `title` goes to
+ * it), checks the chosen program like `open_edit_copy` does and stores it for
+ * `extension`. Resolves with the stored path, `null` when the dialog was
+ * cancelled (nothing changes), rejects when the program is refused. */
+export async function pickFileTypeProgram(
+  extension: string,
+  title: string,
+): Promise<string | null> {
+  return invoke<string | null>("pick_file_type_program", { extension, title });
+}
+
+/** Removes the program of `extension` (the backend writes the store). */
+export async function removeFileTypeProgram(extension: string): Promise<void> {
+  await invoke("remove_file_type_program", { extension });
 }
 
 /** Spec 0054, Teil 4: welches lokale Programm (falls eines festgelegt ist)

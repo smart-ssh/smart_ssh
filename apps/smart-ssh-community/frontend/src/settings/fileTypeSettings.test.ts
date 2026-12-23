@@ -4,13 +4,18 @@ const storeGet = vi.fn();
 const storeSet = vi.fn();
 const storeSave = vi.fn();
 
+const invokeMock = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
+
 vi.mock("../i18n", () => ({
-  setUiPreference: (key: string, value: unknown) => storeSet(key, value),
   settingsStore: () => Promise.resolve({ get: storeGet, set: storeSet, save: storeSave }),
 }));
 
 // Import erst NACH dem Mock, damit `settingsStore` bereits ersetzt ist.
-const { appForFileName, loadFileTypeApps, normalizeExtension, saveFileTypeApps } = await import(
+const { appForFileName, loadFileTypeApps, normalizeExtension,
+  pickFileTypeProgram,
+  removeFileTypeProgram,
+} = await import(
   "./fileTypeSettings"
 );
 
@@ -49,10 +54,27 @@ describe("loadFileTypeApps", () => {
   });
 });
 
-describe("saveFileTypeApps", () => {
-  it("writes and saves the given map", async () => {
-    await saveFileTypeApps({ ".conf": "/usr/bin/code" });
-    expect(storeSet).toHaveBeenCalledWith("fileTypeDefaultApps", { ".conf": "/usr/bin/code" });
+describe("the program of a file type (issue #2111)", () => {
+  it("is chosen only through the backend picker, which gets no path", async () => {
+    invokeMock.mockResolvedValue("/usr/bin/code");
+    expect(await pickFileTypeProgram(".conf", "Select")).toBe("/usr/bin/code");
+    expect(invokeMock).toHaveBeenCalledWith("pick_file_type_program", {
+      extension: ".conf",
+      title: "Select",
+    });
+    // The webview never writes the setting itself.
+    expect(storeSet).not.toHaveBeenCalled();
+  });
+
+  it("returns null when the picker was cancelled", async () => {
+    invokeMock.mockResolvedValue(null);
+    expect(await pickFileTypeProgram(".conf", "Select")).toBeNull();
+  });
+
+  it("is removed through the backend", async () => {
+    invokeMock.mockResolvedValue(null);
+    await removeFileTypeProgram(".conf");
+    expect(invokeMock).toHaveBeenCalledWith("remove_file_type_program", { extension: ".conf" });
   });
 });
 

@@ -452,8 +452,10 @@ Wie „Edit with…“ in Transfer-Clients:
    Namen auf der Platte erneut ab, liest das für die Endung festgelegte
    Programm selbst aus den Einstellungen und gibt einen Programmtyp nie an
    das Standardprogramm. Die Oberfläche nennt nur die Kopie und darf selbst
-   keine Pfade öffnen; sie kann die Einstellung der Programme je Endung aber
-   ändern. Deshalb prüft die App ein festgelegtes Programm: Ein Name ohne
+   keine Pfade öffnen; sie kann die Einstellung der Programme je Endung auch
+   nicht schreiben (Teil 5), doch eine Einstellung aus einer früheren Version
+   kann ein von Hand eingetragenes Programm enthalten. Deshalb prüft die App
+   ein festgelegtes Programm bei jedem Öffnen erneut: Ein Name ohne
    Ordner wird über den Suchpfad aufgelöst (unter macOS auch in den
    Programmordnern), und die Datei, zu der er führt, auch über einen Symlink,
    wird zusätzlich zum eingestellten Namen beurteilt; dem System übergibt die
@@ -536,6 +538,25 @@ Die Bearbeitungskopie behält den Originalnamen.
 - In den Einstellungen legt der Nutzer je Dateiendung ein Programm fest
   (z. B. `.conf` in einem Code-Editor). Ohne Eintrag gilt das
   Betriebssystem-Standardprogramm.
+- **Das Programm wählt der Nutzer nur im Dateidialog der App.** Die Zeile
+  einer Endung hat kein Textfeld für den Programmpfad, nur die Schaltfläche
+  „Programm wählen…“ (sie ist erst nutzbar, wenn eine Endung eingetragen ist)
+  und die Anzeige des gewählten Programms. Den Dialog öffnet die App selbst;
+  die Oberfläche übergibt weder einen Pfad noch kann sie die Einstellung
+  schreiben, ein Pfad, der nicht aus dem Dialog stammt, wird nie gespeichert.
+  Die App prüft die Wahl wie beim Öffnen (Teil 4, Schritt 2) und speichert
+  sie nur, wenn sie angenommen wird; sie speichert den aufgelösten Pfad. Eine
+  abgelehnte Wahl erscheint als Fehlermeldung in der Sprache der App, und die
+  Einstellung bleibt, wie sie war. Bricht der Nutzer den Dialog ab, ändert
+  sich nichts. Eine Zeile lässt sich entfernen; eine Zeile mit Programm kann
+  mit „Programm wählen…“ neu gesetzt werden, ihre Endung nicht mehr. Unter
+  Android gibt es keinen Programmdialog; dort bleibt es bei der bisherigen
+  Einstellung.
+- **Bestehende Einstellungen:** Ein früher von Hand eingetragenes Programm
+  bleibt erhalten und wird angezeigt. Es wird bei jedem Öffnen wie ein frisch
+  gewähltes geprüft (Teil 4, Schritt 2); besteht es die Prüfung nicht, öffnet
+  die App die Kopie nicht und meldet es. Es gilt, bis der Nutzer es neu wählt
+  oder entfernt.
 - Maßgeblich ist die letzte Endung ohne Rücksicht auf Groß-/Kleinschreibung
   (`.env.local` → `.local`). Ein Name, dessen einziger Punkt der führende
   ist (`.bashrc`, `.env`, `.gitignore`), gilt als Ganzes als Endung
