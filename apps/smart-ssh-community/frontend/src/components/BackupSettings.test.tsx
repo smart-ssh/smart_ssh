@@ -182,7 +182,7 @@ describe("BackupSettings", () => {
     it("counts first; cancel changes nothing; confirm shows the summary and reloads", async () => {
       vi.mocked(api.startBackupImport).mockResolvedValue({
         imported: null,
-        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 2, safetyBackupDir: "/docs/Smart SSH backups" },
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 2, safetyBackupDir: "/docs/Smart SSH backups", needsSafetyBackup: true, securityChanges: [], securityLocalUnreadable: false },
       });
       vi.mocked(api.backupKeyStatus).mockResolvedValue({ exists: true, hasCode: true, hasPassphrase: false });
       vi.mocked(api.confirmBackupImport).mockResolvedValue({
@@ -217,7 +217,7 @@ describe("BackupSettings", () => {
       platformState.value = "android";
       vi.mocked(api.startBackupImport).mockResolvedValue({
         imported: null,
-        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/docs/Smart SSH backups" },
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/docs/Smart SSH backups", needsSafetyBackup: true, securityChanges: [], securityLocalUnreadable: false },
       });
       renderSection();
       await open();
@@ -229,7 +229,7 @@ describe("BackupSettings", () => {
     it("Change… updates the shown safety folder; cancelling the picker keeps it", async () => {
       vi.mocked(api.startBackupImport).mockResolvedValue({
         imported: null,
-        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/docs/Smart SSH backups" },
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/docs/Smart SSH backups", needsSafetyBackup: true, securityChanges: [], securityLocalUnreadable: false },
       });
       renderSection();
       await open();
@@ -242,6 +242,163 @@ describe("BackupSettings", () => {
       fireEvent.click(screen.getByRole("button", { name: "Change…" }));
       expect(await screen.findByText(/\/mnt\/safe/)).toBeTruthy();
       expect(screen.queryByText(/\/docs\/Smart SSH backups/)).toBeNull();
+    });
+
+    it("#2033: lists the changed security settings, marks relaxations, and confirms on empty data without a backup key", async () => {
+      vi.mocked(api.startBackupImport).mockResolvedValue({
+        imported: null,
+        preview: {
+          local: { servers: 0, groups: 0, rules: 0, notes: 0, aiProviders: 0 },
+          file: FILE_COUNTS,
+          openSessions: 0,
+          safetyBackupDir: "/docs/Smart SSH backups",
+          needsSafetyBackup: false,
+          securityLocalUnreadable: false,
+          securityChanges: [
+            { key: "redRiskAlwaysConfirm", relaxing: true, valueKind: "bool", value: "false" },
+            { key: "mcpServerAllowedServerIds", relaxing: true, valueKind: "count", value: "3" },
+            { key: "elevatedIdleTimeoutMinutes", relaxing: true, valueKind: "number", value: "0" },
+            { key: "mcpServerConfirmTimeoutSecs", relaxing: false, valueKind: "none", value: null },
+            { key: "mcpServerEnabled", relaxing: true, valueKind: "bool", value: "true" },
+            { key: "riskClassifierProviderId", relaxing: false, valueKind: "text", value: "Local model" },
+            { key: "localServerTags", relaxing: true, valueKind: "count", value: "1" },
+          ],
+        },
+      });
+      vi.mocked(api.confirmBackupImport).mockResolvedValue({
+        counts: FILE_COUNTS,
+        safetyBackup: null,
+        previousDataFolder: null,
+        hostKeysPending: false,
+      });
+      renderSection();
+      await open();
+      expect(await screen.findByText("This backup changes these security settings:")).toBeTruthy();
+      const items = within(screen.getByRole("alertdialog")).getAllByRole("listitem").map((li) => li.textContent);
+      expect(items).toEqual([
+        "Always confirm on red risk: off (weaker)",
+        "Server allow list (reachable via MCP): 3 entries (weaker)",
+        "Switch off elevated rights after inactivity: Never (weaker)",
+        "Confirmation timeout: default",
+        "Enable MCP server: on (weaker)",
+        "Provider for the second opinion: Local model (name given in the backup)",
+        "Tags of the local server: 1 entry (weaker)",
+      ]);
+      // The name from the file is data in its own element, not app text.
+      expect(within(screen.getByRole("alertdialog")).getByText("Local model").tagName).toBe("CODE");
+      expect(screen.queryByText(/Your current data is saved first to/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Change…" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Replace data" }));
+      expect(await screen.findByText("Backup restored")).toBeTruthy();
+      expect(api.backupKeyStatus).not.toHaveBeenCalled();
+    });
+
+    it("#2033: shows the timeouts in minutes as the app applies them, and none-selected for a missing provider", async () => {
+      vi.mocked(api.startBackupImport).mockResolvedValue({
+        imported: null,
+        preview: {
+          local: { servers: 0, groups: 0, rules: 0, notes: 0, aiProviders: 0 },
+          file: FILE_COUNTS,
+          openSessions: 0,
+          safetyBackupDir: "/d",
+          needsSafetyBackup: false,
+          securityLocalUnreadable: false,
+          securityChanges: [
+            { key: "elevatedIdleTimeoutMinutes", relaxing: true, valueKind: "number", value: "60" },
+            { key: "mcpServerConfirmTimeoutSecs", relaxing: false, valueKind: "number", value: "300" },
+            { key: "riskClassifierProviderId", relaxing: false, valueKind: "none", value: null },
+          ],
+        },
+      });
+      renderSection();
+      await open();
+      await screen.findByText("This backup changes these security settings:");
+      const items = within(screen.getByRole("alertdialog")).getAllByRole("listitem").map((li) => li.textContent);
+      expect(items).toEqual([
+        "Switch off elevated rights after inactivity: 60 minutes (weaker)",
+        "Confirmation timeout: 5 minutes",
+        "Provider for the second opinion: (none selected)",
+      ]);
+    });
+
+    it("#2033: says when the current settings could not be compared and names an unknown provider", async () => {
+      vi.mocked(api.startBackupImport).mockResolvedValue({
+        imported: null,
+        preview: {
+          local: { servers: 0, groups: 0, rules: 0, notes: 0, aiProviders: 0 },
+          file: FILE_COUNTS,
+          openSessions: 0,
+          safetyBackupDir: "/d",
+          needsSafetyBackup: false,
+          securityLocalUnreadable: true,
+          securityChanges: [
+            { key: "redRiskAlwaysConfirm", relaxing: true, valueKind: "none", value: null },
+            { key: "riskClassifierProviderId", relaxing: true, valueKind: "unknownProvider", value: null },
+          ],
+        },
+      });
+      renderSection();
+      await open();
+      const dialog = within(await screen.findByRole("alertdialog"));
+      expect(dialog.getByText(/could not be read, so they could not be compared/)).toBeTruthy();
+      const items = dialog.getAllByRole("listitem").map((li) => li.textContent);
+      expect(items).toEqual([
+        "Always confirm on red risk: default (weaker)",
+        "Provider for the second opinion: an unknown provider (weaker)",
+      ]);
+    });
+
+    it("#2033: asks for the backup key when the local data now needs a safety backup", async () => {
+      vi.mocked(api.startBackupImport).mockResolvedValue({
+        imported: null,
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/d", needsSafetyBackup: false, securityChanges: [], securityLocalUnreadable: false },
+      });
+      vi.mocked(api.confirmBackupImport).mockRejectedValueOnce({ message: "key", code: "BACKUP_KEY_REQUIRED" });
+      renderSection();
+      await open();
+      fireEvent.click(await screen.findByRole("button", { name: "Replace data" }));
+      // The key setup replaces the confirmation.
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Replace data" })).toBeNull());
+      expect(screen.queryByText("Backup restored")).toBeNull();
+      expect(api.confirmBackupImport).toHaveBeenCalledTimes(1);
+    });
+
+    it("#2033: the notice about unreadable current settings shows even when no key is listed", async () => {
+      vi.mocked(api.startBackupImport).mockResolvedValue({
+        imported: null,
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/d", needsSafetyBackup: true, securityChanges: [], securityLocalUnreadable: true },
+      });
+      renderSection();
+      await open();
+      const dialog = within(await screen.findByRole("alertdialog"));
+      expect(dialog.getByText(/could not be read, so they could not be compared/)).toBeTruthy();
+    });
+
+    it("#2033: after the import changed it goes back to the file step with Choose file again", async () => {
+      vi.mocked(api.startBackupImport).mockResolvedValue({
+        imported: null,
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/d", needsSafetyBackup: false, securityChanges: [], securityLocalUnreadable: false },
+      });
+      vi.mocked(api.confirmBackupImport).mockRejectedValueOnce({ message: "changed", code: "BACKUP_IMPORT_CHANGED" });
+      renderSection();
+      await open();
+      fireEvent.click(await screen.findByRole("button", { name: "Replace data" }));
+      const again = await screen.findByRole("button", { name: "Choose file again" });
+      expect(screen.getByText(/Choose the file and start the import again/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Replace data" })).toBeNull();
+      expect((screen.getByRole("button", { name: "Open backup" }) as HTMLButtonElement).disabled).toBe(true);
+      expect(again).toBeTruthy();
+    });
+
+    it("without a security section no security lines are shown", async () => {
+      vi.mocked(api.startBackupImport).mockResolvedValue({
+        imported: null,
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/d", needsSafetyBackup: true, securityChanges: [], securityLocalUnreadable: false },
+      });
+      renderSection();
+      await open();
+      await screen.findByText("Replace your data?");
+      expect(screen.queryByText("This backup changes these security settings:")).toBeNull();
     });
 
     it("an empty device imports directly and shows the summary", async () => {

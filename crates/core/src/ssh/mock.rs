@@ -118,6 +118,7 @@ pub fn lstat_entry(path: &str, is_dir: bool, is_symlink: bool) -> RemoteEntry {
         group: None,
         is_symlink,
         is_regular_file: Some(!is_dir && !is_symlink),
+        size_reported: true,
     }
 }
 
@@ -577,6 +578,7 @@ impl SftpSession for MockSftpSession {
                     group: None,
                     is_symlink: false,
                     is_regular_file: Some(true),
+                    size_reported: true,
                 })
             })
             .collect())
@@ -861,6 +863,7 @@ impl SftpSession for MockSftpSession {
                 group: None,
                 is_symlink: false,
                 is_regular_file: Some(false),
+                size_reported: true,
             });
         }
         let reported = inner
@@ -883,6 +886,7 @@ impl SftpSession for MockSftpSession {
                 group: None,
                 is_symlink: false,
                 is_regular_file: Some(true),
+                size_reported: true,
             })
             .ok_or_else(|| Self::not_found(path))
     }
@@ -921,6 +925,7 @@ impl SftpSession for MockSftpSession {
                 group: None,
                 is_symlink: false,
                 is_regular_file: Some(true),
+                size_reported: true,
             })
             .or_else(|| {
                 holds_entries.then(|| RemoteEntry {
@@ -936,6 +941,7 @@ impl SftpSession for MockSftpSession {
                     group: None,
                     is_symlink: false,
                     is_regular_file: Some(false),
+                    size_reported: true,
                 })
             })
             .ok_or_else(|| Self::not_found(path))
@@ -1118,6 +1124,7 @@ impl SftpReadHandle for MockReadHandle {
             group: None,
             is_symlink: false,
             is_regular_file: Some(true),
+            size_reported: true,
         })
     }
 }

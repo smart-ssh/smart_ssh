@@ -18,10 +18,22 @@ use super::*;
 /// all emitted events.
 async fn sudo_fallback_for(path: &str) -> (Vec<String>, Vec<serde_json::Value>) {
     let transport = MockSshTransport::default()
-        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''ulimit -f ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S ln -n -- ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S rm -f -- ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S install -m ",
+            output(""),
+        );
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
         vec![
@@ -73,7 +85,7 @@ async fn sudo_fallback_for(path: &str) -> (Vec<String>, Vec<serde_json::Value>) 
 /// Login shells installed here (csh, tcsh, zsh and fish are optional).
 #[cfg(unix)]
 fn installed_login_shells() -> Vec<&'static str> {
-    ["sh", "bash", "dash", "zsh", "csh", "tcsh", "fish"]
+    ["sh", "bash", "dash", "mksh", "zsh", "csh", "tcsh", "fish"]
         .into_iter()
         .filter(|shell| {
             std::process::Command::new(shell)
@@ -85,7 +97,7 @@ fn installed_login_shells() -> Vec<&'static str> {
 }
 
 /// Runs `line` like the SSH exec channel does (`<shell> -c <line>`) with a
-/// `sudo` that prints one argument per line instead of running anything.
+/// `sudo` that prints each argument NUL-terminated instead of running anything.
 #[cfg(unix)]
 fn arguments_seen_by_sudo(shell: &str, line: &str, bin: &std::path::Path) -> Vec<String> {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
@@ -97,7 +109,7 @@ fn arguments_seen_by_sudo(shell: &str, line: &str, bin: &std::path::Path) -> Vec
     assert!(out.status.success(), "{shell}: {out:?}");
     String::from_utf8(out.stdout)
         .unwrap()
-        .lines()
+        .split_terminator('\0')
         .map(str::to_string)
         .collect()
 }
@@ -111,7 +123,7 @@ async fn test_sudo_fallback_paths_reach_cp_ln_rm_and_install_unchanged_in_every_
     let bin = dir.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let sudo = bin.join("sudo");
-    std::fs::write(&sudo, "#!/bin/sh\nfor a; do printf '%s\\n' \"$a\"; done\n").unwrap();
+    std::fs::write(&sudo, "#!/bin/sh\nfor a; do printf '%s\\0' \"$a\"; done\n").unwrap();
     std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755)).unwrap();
     let marker = dir.path().join("ran");
     let marker = marker.display();
@@ -127,6 +139,8 @@ async fn test_sudo_fallback_paths_reach_cp_ln_rm_and_install_unchanged_in_every_
         format!("/etc/$(touch {marker})`touch {marker}`"),
         "/etc/!x/!#/a!!".to_string(),
         "-t/etc/cron.d".to_string(),
+        "/etc/a\nb\r\u{1b}c.conf".to_string(),
+        "-rf".to_string(),
     ] {
         let (commands, _) = sudo_fallback_for(&path).await;
         // Backup copy (bounded `cp -p` in `sh -c` with the paths as
@@ -166,16 +180,84 @@ async fn test_sudo_fallback_paths_reach_cp_ln_rm_and_install_unchanged_in_every_
     }
 }
 
+/// A path with a NUL byte cannot be passed on and is refused before any
+/// command runs; every other control character is data now.
 #[tokio::test]
-async fn test_sudo_fallback_refuses_a_path_with_control_characters() {
-    for path in ["/etc/a\nb.conf", "/etc/a\rb", "/etc/a\u{1b}b"] {
-        let (commands, events) = sudo_fallback_for(path).await;
-        assert!(commands.is_empty(), "{path:?}: {commands:?}");
-        assert!(
-            events
-                .iter()
-                .any(|e| e.to_string().contains("Steuerzeichen")),
-            "{path:?}: {events:?}"
-        );
+async fn test_sudo_fallback_refuses_only_a_path_with_a_nul_byte() {
+    let (commands, events) = sudo_fallback_for("/etc/a\0b").await;
+    assert!(commands.is_empty(), "{commands:?}");
+    assert!(
+        events.iter().any(|e| e.to_string().contains("NUL")),
+        "{events:?}"
+    );
+}
+
+/// The text the login shell reads holds nothing of the path: only the fixed
+/// script and octal digits.
+#[tokio::test]
+async fn test_sudo_fallback_wire_text_holds_no_path_text() {
+    let (commands, _) = sudo_fallback_for("/etc/a b'!$`\n-rf.conf").await;
+    assert_eq!(commands.len(), 4, "{commands:?}");
+    for cmd in &commands {
+        assert!(!cmd.contains("etc") && !cmd.contains("-rf"), "{cmd}");
+        assert!(!cmd.contains("a b") && !cmd.contains("conf"), "{cmd}");
+        assert!(!cmd.contains('\n'), "{cmd}");
     }
+}
+
+/// The real `cp`, `ln`, `rm` and `install` get the paths unchanged, also for
+/// names with quotes, `!`, `$`, a backtick, spaces, a newline, and a relative
+/// name that starts with `-`. A stand-in `sudo` drops `-S` and runs the rest.
+#[cfg(unix)]
+#[test]
+fn test_sudo_fallback_commands_work_on_hostile_names() {
+    use ssh_manager_core::ssh::elevated::sh_command_with_data_args;
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let sudo = bin.join("sudo");
+    std::fs::write(&sudo, "#!/bin/sh\nshift\nexec \"$@\"\n").unwrap();
+    std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let run = |body: &str, args: &[&str]| {
+        let line = sh_command_with_data_args(body, args);
+        let out = std::process::Command::new("/bin/sh")
+            .args(["-c", &line])
+            .current_dir(&work)
+            .env("PATH", &path)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+    };
+    for name in [
+        "a'b!c$d`e f\ng\\h",
+        "-rf",
+        "-t",
+        "tail\n\n",
+        "caf\u{e9} \"x\" ;touch pwned",
+    ] {
+        let copy = format!("{name}.copy");
+        let link = format!("{name}.link");
+        let installed = format!("{name}.inst");
+        std::fs::write(work.join(name), "x").unwrap();
+        run("sudo -S cp -p -- \"$1\" \"$2\"", &[name, &copy]);
+        assert!(work.join(&copy).exists(), "cp {name:?}");
+        run("sudo -S ln -n -- \"$1\" \"$2\"", &[&copy, &link]);
+        assert!(work.join(&link).exists(), "ln {name:?}");
+        run(
+            "sudo -S install -m 644 -- \"$1\" \"$2\"",
+            &[name, &installed],
+        );
+        assert!(work.join(&installed).exists(), "install {name:?}");
+        for f in [&copy, &link, &installed] {
+            run("sudo -S rm -f -- \"$1\"", &[f]);
+            assert!(!work.join(f).exists(), "rm {f:?}");
+        }
+        assert!(work.join(name).exists(), "the source of {name:?} is gone");
+    }
+    assert!(!work.join("pwned").exists());
 }

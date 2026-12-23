@@ -25,6 +25,31 @@ und einer Priorität.
 
 - **Muster:** *Glob* (z. B. `ls *`, `cat /var/log/*`), *Regex* oder *Exakt*
   (das ganze Kommando, unverändert).
+- **Allow-Regeln gleichen genauer ab als Deny- und Confirm-Regeln:**
+  - Ein *Allow-Regex* muss den **ganzen** Kommando-Teil treffen (als stünde
+    `^(?:…)$` darum). `ls` trifft nur `ls`, nicht `ls -la` und nicht
+    `rm -r /srv/tools`; `ls( .*)?` trifft beides.
+  - In einem *Allow-Glob* steht ein `*`, das nicht das letzte Zeichen des
+    Musters ist, für genau **ein** Argument, und `?` sowie jede Zeichenklasse für ein Zeichen, nie für
+    Leerraum und nie für Zeichen, die die Shell auslegt (Anführungszeichen,
+    `$`, Backtick, `\`, Klammern, Klammer-/Glob-Zeichen, `;`, `&`, `|`, `<`,
+    `>`, `~`, `#`, `!`, `^`, und am Wortanfang `=` und `%`): Ein solches Wort
+    würde nach der Expansion für mehrere oder andere Wörter stehen und führt
+    zur Bestätigung. Das gilt auch für ein Pfadsegment, das ein `..` wieder
+    entfernt (`/var/log/*/../x`). Entfernt ein `..` den ersten Teil eines relativen
+    Worts (auch `ok/../ok/f`; bei `--file=/../x`: `--file=` ist ein Optionspräfix, kein Verzeichnis), führt das
+    ebenfalls zur Bestätigung. `systemctl * nginx` trifft `systemctl restart nginx`, aber nicht
+    `systemctl restart foo nginx`; `find . -name * -print` trifft nicht
+    `find . -name x -delete -print`. Ein `*` am Ende des Musters deckt alle
+    restlichen Argumente (`git log *` trifft `git log --oneline -5`). Für
+    pfadförmige Globs gilt das zusätzlich zur `/`-Regel (Spec 0060).
+  - *Deny-* und *Confirm-Regeln* treffen unverändert alles, was sie bisher
+    trafen (unverankerter Regex, `*` überquert Leerraum). Hard-Blacklist und
+    Risikoeinstufung sind unverändert.
+  - Gespeicherte Regeln werden nicht umgeschrieben: Ein Kommando, das eine
+    Allow-Regel nicht mehr trifft, wird zur Bestätigung vorgelegt (nie
+    verweigert oder automatisch ausgeführt). Wer mehr abdecken will, setzt ein
+    `*` ans Ende bzw. `.*` in den Regex.
 - **Aktion:**
   - *Allow* macht ein Kommando automatisch ausführbar.
   - *Confirm* erzwingt die Bestätigung, auch wenn eine Allow-Regel passt.
