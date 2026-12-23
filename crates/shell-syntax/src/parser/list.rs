@@ -126,12 +126,12 @@ impl Parser<'_, '_> {
             self.bump();
         }
         let fatal = failure.fatal;
-        let mut list = self.opaque_list(start, failure);
-        if !fatal && self.declared > declared {
-            let end = self.skip_here_documents(declared);
-            self.extend_opaque_list(&mut list, end);
-        }
-        list
+        let end = if !fatal && self.declared > declared {
+            self.skip_here_documents(declared)
+        } else {
+            0
+        };
+        self.opaque_list(start, end, failure)
     }
 
     /// Skips the tokens up to the bodies of the here-documents declared after
@@ -152,15 +152,6 @@ impl Parser<'_, '_> {
             .skip(declared)
             .map(|(_, span)| span.end)
             .fold(self.last_end, usize::max)
-    }
-
-    fn extend_opaque_list(&self, list: &mut List, end: usize) {
-        let end = end.max(list.span.end);
-        list.span.end = end;
-        list.first.span.end = end;
-        if let Some(Command::Opaque(opaque)) = list.first.commands.first_mut() {
-            opaque.span.end = end;
-        }
     }
 
     /// Like [`Parser::top_level`] for a substitution: it ends at the stop
@@ -185,14 +176,16 @@ impl Parser<'_, '_> {
     }
 
     /// A list with one opaque command for what failed, from `start` to where
-    /// the parser resumes.
-    fn opaque_list(&self, start: usize, failure: Failure) -> List {
+    /// the parser resumes, or to `body_end` when that is further (the end of
+    /// the here-document bodies the item declared; 0 for none).
+    fn opaque_list(&self, start: usize, body_end: usize, failure: Failure) -> List {
         let end = failure
             .opaque
             .span
             .end
             .max(self.last_end)
-            .max(failure.opaque.span.start);
+            .max(failure.opaque.span.start)
+            .max(body_end);
         let span = Span::new(start.min(failure.opaque.span.start), end);
         let opaque = Opaque {
             reason: failure.opaque.reason,

@@ -434,6 +434,30 @@ fn every_redirection() {
 }
 
 #[test]
+fn a_subscripted_descriptor_name_is_refused() {
+    // bash 5.2+ evaluates the subscript as arithmetic and redirects the
+    // descriptor; other shells read a word and then the redirection.
+    for input in [
+        "cmd {a[1]}>f",
+        "cmd {a[$(id)]}>f",
+        "cmd {a[`id`]}<f",
+        "cmd {a[x y]}>>f",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    // No operator after it, or no closing bracket: an ordinary word.
+    for input in ["echo {a[1]}", "echo {a[1}>f x", "echo {a[1]}x>f"] {
+        assert!(
+            !lex(input)
+                .tokens
+                .iter()
+                .any(|t| matches!(t.kind, TokenKind::Error(_))),
+            "{input:?}"
+        );
+    }
+}
+
+#[test]
 fn redirection_descriptors() {
     let input = "cmd 2>&1 {fd}>out 10<in 2 >x a2>y";
     let r = redirects(input);

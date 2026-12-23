@@ -571,6 +571,7 @@ impl<'a> Lexer<'a> {
             };
             self.refuse_continued_word_start()?;
             let fd = if matches!(byte, b'0'..=b'9' | b'{') {
+                self.refuse_subscripted_fd_name()?;
                 self.fd_prefix()?
             } else {
                 None
@@ -864,6 +865,41 @@ impl<'a> Lexer<'a> {
         };
         self.redirect_end = Some(self.pos);
         Ok(Redirect { op, fd })
+    }
+
+    /// `{name[subscript]}` directly before a redirect operator: bash 5.2 and
+    /// later evaluate the subscript as arithmetic (a command in it runs) and
+    /// redirect the descriptor it names; other shells read a word and then the
+    /// redirection. Every such form is refused (ADR 0184); the subscript is
+    /// read the way a parameter subscript is, so a form whose text cannot be
+    /// read is left to the word lexer, which refuses it for the same reason.
+    fn refuse_subscripted_fd_name(&mut self) -> Res<()> {
+        if self.peek() != Some(b'{') {
+            return Ok(());
+        }
+        let mut at = 1usize;
+        while self
+            .peek_at(at)
+            .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            at += 1;
+        }
+        if at == 1 || self.peek_at(at) != Some(b'[') {
+            return Ok(());
+        }
+        let saved = self.pos;
+        self.bump_n(at + 1);
+        let subscript =
+            self.nested(|lexer| lexer.parameter_argument(b']', expansion::Ctx::ParamUnquoted));
+        let closes = subscript.is_ok()
+            && self.peek_at(1) == Some(b'}')
+            && matches!(self.peek_at(2), Some(b'<' | b'>'))
+            && self.peek_at(3) != Some(b'(');
+        self.pos = saved;
+        if closes {
+            return Err(LexError::AmbiguousConstruct);
+        }
+        Ok(())
     }
 
     /// Digits or `{name}` directly before `<` or `>`: the descriptor and the
