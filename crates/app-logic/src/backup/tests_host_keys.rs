@@ -141,11 +141,11 @@ async fn export_and_snapshot_fail_while_the_store_needs_a_restart() {
     let err = export_backup(&f.backup, &store, &path, "0.0.0-test")
         .await
         .expect_err("an export without the host keys is refused");
-    assert!(matches!(err, BackupOpError::HostKeys));
+    assert!(matches!(err, BackupOpError::HostKeysRestart));
     assert!(!path.exists());
     assert!(matches!(
         Snapshot::read(&f.backup, &store).await,
-        Err(BackupOpError::HostKeys)
+        Err(BackupOpError::HostKeysRestart)
     ));
 
     store.reload().await.unwrap();

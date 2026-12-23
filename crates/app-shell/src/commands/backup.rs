@@ -39,6 +39,7 @@ fn command_error(err: BackupOpError) -> CommandError {
         BackupOpError::Format(BackupError::NotABackup) => "BACKUP_NOT_A_BACKUP",
         BackupOpError::Format(BackupError::NewerVersion { .. }) => "BACKUP_NEWER_VERSION",
         BackupOpError::VerificationFailed => "BACKUP_VERIFICATION_FAILED",
+        BackupOpError::HostKeysRestart => "HOST_KEYS_RESTART_REQUIRED",
         _ => "BACKUP_FAILED",
     };
     CommandError::with_code(err.to_string(), code)
@@ -538,6 +539,7 @@ mod tests {
             BackupOpError::Format(BackupError::CodeTypo),
             BackupOpError::KeyUnreadable,
             BackupOpError::HostKeys,
+            BackupOpError::HostKeysRestart,
             BackupOpError::Write,
             BackupOpError::Read,
             BackupOpError::Invalid("x"),

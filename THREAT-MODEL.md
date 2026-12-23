@@ -569,8 +569,10 @@ HTTP client
 connection pauses and shows the fingerprint until you confirm it. A changed
 host key is a hard stop with a strong warning; for a host with stored keys,
 a key of another type counts as changed, never as unknown, and the warning
-names the stored keys. Algorithms of stored keys are offered first
-([Spec 0005](docs/specs/0005-ssh-module.md),
+names the stored keys. If the stored keys cannot be reloaded after a backup
+import, every host is refused (never shown as unknown) and exports and safety
+backups are refused, until the app restarts. Algorithms of stored keys are
+offered first ([Spec 0005](docs/specs/0005-ssh-module.md),
 [Spec 0100](docs/specs/0100-host-key-dialog-keyboard.md)).
 
 ---

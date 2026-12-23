@@ -640,7 +640,7 @@
     "SSH_SESSION_CLOSED": "Spojení se serverem bylo ztraceno. Pro pokračování se připojte znovu.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Připojení zrušeno, protože klíč hostitele nebyl potvrzen. Pokud serveru důvěřujete, připojte se znovu a ověřte otisk.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Na výzvu k klíči hostitele nebylo včas odpovězeno; klíči nebylo důvěřováno. Připojte se znovu.",
-    "HOST_KEYS_RESTART_REQUIRED": "Uložené klíče hostitelů se po importu nepodařilo znovu načíst. Před připojením restartujte Smart SSH.",
+    "HOST_KEYS_RESTART_REQUIRED": "Důvěryhodné klíče hostitelů se po importu nepodařilo znovu načíst. Restartujte Smart SSH a zkuste to znovu.",
     "SSH_CONNECTION_ABANDONED": "Pokus o připojení zrušen (např. aplikace se znovu načetla, když byla otevřena výzva k klíči hostitele). Připojte se znovu.",
     "SSH_CONNECT_CANCELLED": "Připojení zrušeno.",
     "AI_AUTH_FAILED": "Ověření u poskytovatele AI selhalo – zkontrolujte klíč API",

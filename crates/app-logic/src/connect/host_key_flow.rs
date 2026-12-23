@@ -102,8 +102,10 @@ pub struct HostKeyFlowContext<'a> {
 /// user trusted the key, it is stored, and the caller retries with the same
 /// target. Every other end is an error that already carries the step log:
 /// `SSH_HOST_KEY_NOT_TRUSTED` (automatic reconnect or reject),
-/// `SSH_HOST_KEY_CONFIRM_TIMEOUT`, `SSH_CONNECTION_ABANDONED` and
-/// `SSH_CONNECT_CANCELLED` (`cancel` resolved while waiting).
+/// `SSH_HOST_KEY_CONFIRM_TIMEOUT`, `SSH_CONNECTION_ABANDONED`,
+/// `SSH_CONNECT_CANCELLED` (`cancel` resolved while waiting) and
+/// `HOST_KEYS_RESTART_REQUIRED` (the store could not reload its keys after an
+/// import; no prompt is shown).
 pub async fn resolve_pending_host_key(
     ctx: HostKeyFlowContext<'_>,
     host: String,

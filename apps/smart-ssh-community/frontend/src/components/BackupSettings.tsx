@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { backupKeyStatus, commandErrorMessage, exportEncryptedBackup } from "../api/api";
+import {
+  backupKeyStatus,
+  commandErrorCode,
+  commandErrorMessage,
+  exportEncryptedBackup,
+} from "../api/api";
+import { translateErrorCode } from "../api/errorCodes";
 import type { BackupExportDto } from "../api/api";
 import { Button, StatusSquare } from "./ui";
 import { BackupImportDialog } from "./BackupImportDialog";
@@ -29,7 +35,7 @@ export function BackupSettings({ onRestored = () => window.location.reload() }: 
       const done = await exportEncryptedBackup();
       if (done) setResult(done);
     } catch (err) {
-      setError(commandErrorMessage(err));
+      setError(translateErrorCode(t, commandErrorCode(err), commandErrorMessage(err)));
     } finally {
       setBusy(false);
     }
@@ -44,7 +50,7 @@ export function BackupSettings({ onRestored = () => window.location.reload() }: 
       else if (backupCodeUnconfirmed() && status.hasCode) setSetup({ mode: "newCode", then: "export" });
       else await runExport();
     } catch (err) {
-      setError(commandErrorMessage(err));
+      setError(translateErrorCode(t, commandErrorCode(err), commandErrorMessage(err)));
     }
   };
 

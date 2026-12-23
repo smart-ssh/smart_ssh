@@ -638,7 +638,7 @@
     "SSH_SESSION_CLOSED": "La connessione al server è stata persa. Si riconnetta per continuare.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Connessione annullata perché la chiave host non è stata confermata. Se si fida del server, si connetta di nuovo e verifichi l'impronta digitale.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "La richiesta della chiave host non ha ricevuto risposta in tempo; la chiave non è stata considerata attendibile. Si connetta di nuovo.",
-    "HOST_KEYS_RESTART_REQUIRED": "Non è stato possibile ricaricare le chiavi host salvate dopo un'importazione. Riavvia Smart SSH prima di connetterti.",
+    "HOST_KEYS_RESTART_REQUIRED": "Non è stato possibile ricaricare le chiavi host attendibili dopo un'importazione. Riavvia Smart SSH e riprova.",
     "SSH_CONNECTION_ABANDONED": "Tentativo di connessione annullato (ad es. l'app è stata ricaricata mentre la richiesta della chiave host era aperta). Si connetta di nuovo.",
     "SSH_CONNECT_CANCELLED": "Connessione annullata.",
     "AI_AUTH_FAILED": "Autenticazione con il provider IA non riuscita: verifichi la chiave API",

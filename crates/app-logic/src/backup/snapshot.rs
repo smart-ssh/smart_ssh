@@ -168,13 +168,12 @@ impl Snapshot {
     ) -> Result<Snapshot, BackupOpError> {
         // While the store cannot show what is stored, its map is empty although
         // keys exist: an export or safety backup built from it would silently
-        // lack them. Refuse instead.
-        if ssh_manager_core::ssh::HostKeyStore::restart_required(host_keys) {
-            return Err(BackupOpError::HostKeys);
-        }
+        // lack them. `entries_unless_restart_required` refuses (`None`) under the same lock as the read.
+        let entries = host_keys
+            .entries_unless_restart_required()
+            .ok_or(BackupOpError::HostKeysRestart)?;
         let b64 = base64::engine::general_purpose::STANDARD;
-        let host_keys: Vec<HostKeyRow> = host_keys
-            .entries()
+        let host_keys: Vec<HostKeyRow> = entries
             .into_iter()
             .map(|(host, port, raw)| HostKeyRow {
                 host,

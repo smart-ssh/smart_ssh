@@ -103,6 +103,19 @@ describe("BackupSettings", () => {
     expect(api.newBackupCode).toHaveBeenCalled();
   });
 
+  it("an export refused for a host-key store that needs a restart names the restart step (#2036)", async () => {
+    vi.mocked(api.backupKeyStatus).mockResolvedValue({ exists: true, hasCode: true, hasPassphrase: false });
+    vi.mocked(api.exportEncryptedBackup).mockRejectedValue({
+      message: "the trusted host keys could not be reloaded after an import (restart the app)",
+      code: "HOST_KEYS_RESTART_REQUIRED",
+    });
+    renderSection();
+    fireEvent.click(screen.getByRole("button", { name: "Export backup…" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(testI18n.t("errors.HOST_KEYS_RESTART_REQUIRED"));
+    expect(alert.textContent).toContain("Restart Smart SSH");
+  });
+
   it("with a key the export needs no input and never shows the code again", async () => {
     vi.mocked(api.backupKeyStatus).mockResolvedValue({ exists: true, hasCode: true, hasPassphrase: false });
     renderSection();
@@ -211,6 +224,20 @@ describe("BackupSettings", () => {
       expect(restored).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "Done" }));
       expect(restored).toHaveBeenCalledTimes(1);
+    });
+
+    it("a safety backup refused for a host-key store that needs a restart names the restart step (#2036)", async () => {
+      vi.mocked(api.startBackupImport).mockResolvedValue({
+        imported: null,
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/docs/Smart SSH backups" },
+      });
+      vi.mocked(api.backupKeyStatus).mockResolvedValue({ exists: true, hasCode: true, hasPassphrase: false });
+      vi.mocked(api.confirmBackupImport).mockRejectedValue({ message: "x", code: "HOST_KEYS_RESTART_REQUIRED" });
+      renderSection();
+      await open();
+      fireEvent.click(await screen.findByRole("button", { name: "Replace data" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe(testI18n.t("errors.HOST_KEYS_RESTART_REQUIRED"));
     });
 
     it("Android: no Change… button, default folder still shown, Replace data works", async () => {

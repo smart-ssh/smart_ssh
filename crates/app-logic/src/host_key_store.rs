@@ -255,17 +255,34 @@ impl DatabaseHostKeyStore {
     }
 
     /// Issue #664: every trusted entry as `(host, port, raw key)`, sorted, for
-    /// the backup snapshot (Spec 0109, C1).
-    pub fn entries(&self) -> Vec<(String, u16, Vec<u8>)> {
+    /// the backup snapshot (Spec 0109, C1). `None` while a restart is required
+    /// (after a failed `reload` the map is empty although the database holds
+    /// keys). The flag and the map are read under the one lock `reload` writes
+    /// both under, so a reload that fails in between cannot yield an empty
+    /// list that looks complete.
+    pub fn entries_unless_restart_required(&self) -> Option<Vec<(String, u16, Vec<u8>)>> {
         // Poison recovery: see the invariant on `known`.
         let known = lock_tolerating_poison(&self.known);
-        let mut out: Vec<(String, u16, Vec<u8>)> = known
-            .iter()
-            .map(|((host, port, _), raw)| (host.clone(), *port, raw.clone()))
-            .collect();
-        out.sort();
-        out
+        if self.reload_failed.load(Ordering::SeqCst) {
+            return None;
+        }
+        Some(sorted_entries(&known))
     }
+
+    /// The map as it is, even after a failed reload (empty then); tests only.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn entries(&self) -> Vec<(String, u16, Vec<u8>)> {
+        sorted_entries(&lock_tolerating_poison(&self.known))
+    }
+}
+
+fn sorted_entries(known: &KnownHostKeys) -> Vec<(String, u16, Vec<u8>)> {
+    let mut out: Vec<(String, u16, Vec<u8>)> = known
+        .iter()
+        .map(|((host, port, _), raw)| (host.clone(), *port, raw.clone()))
+        .collect();
+    out.sort();
+    out
 }
 
 /// Why the move out of `host_keys.json` (or the load afterwards) failed. The
