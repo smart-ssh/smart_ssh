@@ -85,7 +85,7 @@ async fn sudo_fallback_for(path: &str) -> (Vec<String>, Vec<serde_json::Value>) 
 /// Login shells installed here (csh, tcsh, zsh and fish are optional).
 #[cfg(unix)]
 fn installed_login_shells() -> Vec<&'static str> {
-    ["sh", "bash", "dash", "zsh", "csh", "tcsh", "fish"]
+    ["sh", "bash", "dash", "mksh", "zsh", "csh", "tcsh", "fish"]
         .into_iter()
         .filter(|shell| {
             std::process::Command::new(shell)
