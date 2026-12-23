@@ -236,11 +236,13 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
                     truncated: false,
                 },
                 cancelled: true,
+                sudo_password_written: None,
             });
         }
         Ok(ssh_manager_core::ssh::ExecOutcome {
             output: self.execute(command).await?,
             cancelled: false,
+            sudo_password_written: None,
         })
     }
 
@@ -368,6 +370,7 @@ impl ssh_manager_core::ssh::RunningExec for FinishedExec {
         Ok(ssh_manager_core::ssh::ExecOutcome {
             output: self.0.take().expect("run once")?,
             cancelled: false,
+            sudo_password_written: None,
         })
     }
 }
@@ -400,6 +403,7 @@ impl ssh_manager_core::ssh::RunningExec for NeverCompletingExec {
                 truncated: false,
             },
             cancelled: true,
+            sudo_password_written: None,
         })
     }
 }

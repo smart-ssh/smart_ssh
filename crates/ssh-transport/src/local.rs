@@ -409,6 +409,7 @@ impl LocalTransport {
                     truncated,
                 },
                 cancelled: true,
+                sudo_password_written: None,
             });
         }
 
@@ -447,6 +448,7 @@ impl LocalTransport {
         Ok(ExecOutcome {
             output,
             cancelled: false,
+            sudo_password_written: None,
         })
     }
 }

@@ -534,12 +534,18 @@ impl SudoFeedFacts {
 /// (unknown shell, non-POSIX shell syntax, `$'...'` quoting) or else the
 /// "not one simple call" reason. `None` when the command was cancelled or
 /// succeeded, did not start with `sudo`, no password is stored, the login is
-/// root, or sudo did ask.
+/// root, or sudo did ask. `written` is the transport's own report (issue
+/// #2023) whether it accepted the prompt and wrote the password: `Some(false)`
+/// is the "no prompt" note whatever the output contains (the marker can sit in
+/// other output without being the whole last stderr line); `None` (a
+/// transport that does not report it) falls back to looking for the markers
+/// in the output.
 pub(super) fn sudo_password_note(
     session: &Session,
     facts: &SudoFeedFacts,
     output: &CommandOutput,
     cancelled: bool,
+    written: Option<bool>,
 ) -> Option<&'static str> {
     if cancelled
         || output.exit_code == Some(0)
@@ -556,6 +562,8 @@ pub(super) fn sudo_password_note(
             Some(ShellRefusal::DollarQuoting) => Some(SUDO_NOTE_DOLLAR_QUOTING),
             None => Some(SUDO_NOTE_NOT_PLAIN),
         },
+        Some(_) if written == Some(false) => Some(SUDO_NOTE_NO_PROMPT),
+        Some(_) if written == Some(true) => None,
         Some((prompt, done)) => {
             let asked = String::from_utf8_lossy(&output.stderr).contains(prompt.as_str());
             let checked = String::from_utf8_lossy(&output.stdout).contains(done.as_str());
@@ -956,8 +964,15 @@ pub(super) async fn execute_suggested_command(
         Ok(ExecOutcome {
             mut output,
             cancelled,
+            sudo_password_written,
         }) => {
-            if let Some(note) = sudo_password_note(session, &prepared_facts, &output, cancelled) {
+            if let Some(note) = sudo_password_note(
+                session,
+                &prepared_facts,
+                &output,
+                cancelled,
+                sudo_password_written,
+            ) {
                 append_note(&mut output.stderr, note);
             }
             prepared_facts.strip_done_marker(&mut output.stdout);

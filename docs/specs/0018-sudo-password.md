@@ -133,7 +133,13 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    hinterlegt ist, hängt die App an die Fehlerausgabe einen Hinweis an, warum
    das Passwort nicht half: Das Kommando war kein einzelner einfacher
    `sudo`-Aufruf, oder `sudo` hat nicht mit seiner üblichen Passwortabfrage
-   gefragt (nicht rechtzeitig mit ihrer üblichen Passwortabfrage). Der
+   gefragt (nicht rechtzeitig mit ihrer üblichen Passwortabfrage). Ob die
+   Abfrage angenommen und das Passwort gesendet wurde, meldet der Transport
+   selbst; wurde es nicht gesendet, erscheint der Hinweis auch dann, wenn der
+   Prompt-Marker irgendwo in der Ausgabe steht (etwa nach Text ohne
+   Zeilenumbruch unmittelbar vor der Abfrage, dann ist er nicht die ganze
+   letzte Zeile). Meldet ein Transport nichts, entscheidet wie bisher die
+   Ausgabe. Der
    Hinweis nennt für Umleitungen oder mehrere Schritte als root einen
    einzelnen Aufruf wie `sudo sh -c '…'` oder das Werkzeug zum Schreiben
    von Dateien. Der System-Prompt nennt der KI dieselbe Regel (nur ein

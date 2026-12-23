@@ -35,6 +35,11 @@ pub struct CommandOutput {
 pub struct ExecOutcome {
     pub output: CommandOutput,
     pub cancelled: bool,
+    /// Issue #2023: whether the transport wrote the stored sudo password
+    /// (only for a command started with a password feed). `None`: the
+    /// transport does not report it (no feed, mocks); callers then fall back
+    /// to reading the output. Never the password itself.
+    pub sudo_password_written: Option<bool>,
 }
 
 /// Which output stream of a running command a live chunk belongs to

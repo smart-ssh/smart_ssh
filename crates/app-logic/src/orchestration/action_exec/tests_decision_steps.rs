@@ -476,19 +476,47 @@ fn test_sudo_that_asked_or_passed_the_check_gets_no_note() {
     let mut checked = failed("ls: cannot access 'x'\n");
     checked.stdout = format!("{DONE}\n").into_bytes();
     for output in [asked, checked] {
-        assert_eq!(sudo_password_note(&session, &facts, &output, false), None);
+        assert_eq!(
+            sudo_password_note(&session, &facts, &output, false, None),
+            None
+        );
     }
     assert_eq!(
-        sudo_password_note(&session, &facts, &failed("pam: code:"), false),
+        sudo_password_note(&session, &facts, &failed("pam: code:"), false, None),
         Some(SUDO_NOTE_NO_PROMPT)
     );
     // Cancelled or succeeded: no note.
     assert_eq!(
-        sudo_password_note(&session, &facts, &failed("x"), true),
+        sudo_password_note(&session, &facts, &failed("x"), true, None),
         None
     );
     assert_eq!(
-        sudo_password_note(&session, &facts, &output(""), false),
+        sudo_password_note(&session, &facts, &output(""), false, None),
+        None
+    );
+}
+
+/// Issue #2023: the transport's own report decides. The marker inside other
+/// output (not the whole last stderr line, so the password was not written)
+/// no longer hides the note; a written password never gets it.
+#[test]
+fn test_sudo_note_follows_the_transport_report_not_the_output() {
+    let mut session = test_session_allowing_everything(vec![], MockSshTransport::default());
+    session.set_sudo_password_for_tests(Some(SecretString::from("pw".to_string())));
+    let facts = SudoFeedFacts::of(&prepared("sudo ls", secret("pw")));
+    let echoed = failed(&format!("warning: no newline{MARKER}"));
+    assert_eq!(
+        sudo_password_note(&session, &facts, &echoed, false, Some(false)),
+        Some(SUDO_NOTE_NO_PROMPT)
+    );
+    // Unreported: the old guess from the output.
+    assert_eq!(
+        sudo_password_note(&session, &facts, &echoed, false, None),
+        None
+    );
+    let normal = failed(&format!("{MARKER}\nSorry, try again.\n"));
+    assert_eq!(
+        sudo_password_note(&session, &facts, &normal, false, Some(true)),
         None
     );
 }
