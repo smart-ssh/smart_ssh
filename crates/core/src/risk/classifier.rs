@@ -559,6 +559,60 @@ pub(super) const RESHELL_COMMANDS: &[&str] = &[
 /// übertragen können (`tar cf - ~/.ssh | base64`).
 pub(super) const ARCHIVE_COMMANDS: &[&str] = &["tar", "gtar", "zip", "cpio", "7z", "rsync", "scp"];
 
+/// Checks the multi-word code strings handed to another shell
+/// (`sh -c '…'`, `echo '…' | sh`) as commands of their own. Also marks the
+/// quoted placeholders after such a program as expanding.
+fn reshell_code_string_reason(
+    words: &mut [ShellWord],
+    cd_prefixes: Option<&[String]>,
+    depth: usize,
+    budget: &NestedBudget,
+) -> Option<CommandCheckFinding> {
+    // In einer weiteren Shell expandieren auch gequotete Platzhalter —
+    // aber nur für die Wörter NACH dem weitergebenden Programm in
+    // derselben Pipeline-Stufe (`docker logs web |
+    // sed 's/.*x//'` ist kein Fall). Ein mehrwortiger Code-String ist
+    // selbst ein Kommando; er wird im ganzen Teilkommando geprüft, damit
+    // auch `echo '…' | sh` erfasst bleibt.
+    let is_reshell = |word: &ShellWord| {
+        RESHELL_COMMANDS.contains(&word.text.rsplit('/').next().unwrap_or(&word.text))
+    };
+    if words.iter().any(is_reshell) {
+        let mut in_scope = false;
+        for word in words.iter_mut() {
+            if word.stage_start {
+                in_scope = false;
+            }
+            if is_reshell(word) {
+                in_scope = true;
+                continue;
+            }
+            if in_scope && word.text.contains(['*', '?', '[', '{']) {
+                word.unquoted_glob = true;
+            }
+        }
+        for word in words
+            .iter()
+            .filter(|word| word.text.contains(char::is_whitespace))
+        {
+            if !budget.seen.borrow_mut().insert(word.text.clone()) {
+                continue;
+            }
+            if let Some(reason) = extended_secret_read_reason_in(
+                &word.text,
+                cd_prefixes.unwrap_or(&[]),
+                depth + 1,
+                budget,
+            )
+            .or_else(|| first_version_secret_read_reason(&word.text))
+            {
+                return Some(reason);
+            }
+        }
+    }
+    None
+}
+
 /// Wie [`extended_secret_read_reason`], mit geerbten `cd`-Präfixen und
 /// Rekursionstiefe für Code-Strings einer weiteren Shell.
 fn extended_secret_read_reason_in(
@@ -597,47 +651,10 @@ fn extended_secret_read_reason_in(
         let concrete =
             secret_path_match(&normalize_path(&stripped)).or_else(|| secret_path_match(&stripped));
         let mut words = shell_words(&lower);
-        // In einer weiteren Shell expandieren auch gequotete Platzhalter —
-        // aber nur für die Wörter NACH dem weitergebenden Programm in
-        // derselben Pipeline-Stufe (`docker logs web |
-        // sed 's/.*x//'` ist kein Fall). Ein mehrwortiger Code-String ist
-        // selbst ein Kommando; er wird im ganzen Teilkommando geprüft, damit
-        // auch `echo '…' | sh` erfasst bleibt.
-        let is_reshell = |word: &ShellWord| {
-            RESHELL_COMMANDS.contains(&word.text.rsplit('/').next().unwrap_or(&word.text))
-        };
-        if words.iter().any(is_reshell) {
-            let mut in_scope = false;
-            for word in &mut words {
-                if word.stage_start {
-                    in_scope = false;
-                }
-                if is_reshell(word) {
-                    in_scope = true;
-                    continue;
-                }
-                if in_scope && word.text.contains(['*', '?', '[', '{']) {
-                    word.unquoted_glob = true;
-                }
-            }
-            for word in words
-                .iter()
-                .filter(|word| word.text.contains(char::is_whitespace))
-            {
-                if !budget.seen.borrow_mut().insert(word.text.clone()) {
-                    continue;
-                }
-                if let Some(reason) = extended_secret_read_reason_in(
-                    &word.text,
-                    cd_prefixes.as_deref().unwrap_or(&[]),
-                    depth + 1,
-                    budget,
-                )
-                .or_else(|| first_version_secret_read_reason(&word.text))
-                {
-                    return Some(reason);
-                }
-            }
+        if let Some(reason) =
+            reshell_code_string_reason(&mut words, cd_prefixes.as_deref(), depth, budget)
+        {
+            return Some(reason);
         }
 
         // Ohne bestimmbare `cd`-Präfixe trotzdem prüfen: mit
