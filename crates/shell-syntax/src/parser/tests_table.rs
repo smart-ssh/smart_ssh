@@ -494,6 +494,11 @@ fn both_outputs_redirection_is_refused_by_the_parser() {
 }
 
 #[test]
+fn a_subscripted_descriptor_name_is_refused_by_the_parser() {
+    assert!(format!("{:?}", tree("cmd {a[$(id)]}>f")).contains("Unreadable(AmbiguousConstruct)"));
+}
+
+#[test]
 fn newline_in_a_substitution_while_a_here_document_waits_is_refused() {
     for input in [
         "cat <<E $(a\nb)\nbody\nE\n",

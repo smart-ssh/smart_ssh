@@ -442,6 +442,9 @@ fn a_subscripted_descriptor_name_is_refused() {
         "cmd {a[$(id)]}>f",
         "cmd {a[`id`]}<f",
         "cmd {a[x y]}>>f",
+        "cmd {a[1]}>&2",
+        "cmd {a[1]}<<E",
+        "cmd {a[$(}>f",
     ] {
         assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
     }
