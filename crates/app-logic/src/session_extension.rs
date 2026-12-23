@@ -735,13 +735,14 @@ pub fn notify_note_request_redaction_incomplete(
 }
 
 /// Redactor for a reconnected session (issue #843). A failed sudo read keeps
-/// the session's known password in the patterns; if anything could not be
+/// the password the installed pattern was built from in the patterns (the
+/// session's own one if there is none), and the session's own stays masked; if anything could not be
 /// determined (sudo read, scope lookup, literal compile), the secrets known
 /// now are added to the session's kept literal set and the session is flagged
 /// "redaction incomplete".
 ///
 /// Returns the redactor, the sudo password its patterns were built from (the
-/// session's known one after a failed read) and whether the lookup was
+/// installed pattern's one after a failed read) and whether the lookup was
 /// incomplete. The flag is raised by [`apply_reconnect_redactor`] at swap
 /// time, under `REDACTOR_APPLY_LOCK` (issue #1543).
 pub fn redactor_for_reconnect(
