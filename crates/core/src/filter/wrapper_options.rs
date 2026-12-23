@@ -1,5 +1,5 @@
-//! The pass-through wrappers, the option arguments of these wrappers (Issue
-//! #1230), of `sudo`/`doas` (Issue #1208) and of `env`, and the assignments
+//! The pass-through wrappers, the option arguments of these wrappers, of
+//! `sudo`/`doas` and of `env`, and the assignments
 //! `env` and `sudo` take from their arguments.
 
 /// Bekannte "durchreichende" Kommandos — sie führen ihr letztes Argument
@@ -9,11 +9,8 @@
 /// Verschleierungsversuche gegen die Hard-Blacklist ab (Spec 0002, Abschnitt
 /// 3.1: "unabhängig von Nutzerregeln" — eine fest verdrahtete Blacklist, die
 /// ein simples `env rm -rf /` nicht erkennt, hält dieses Versprechen nicht).
-/// Erweitert um `timeout`/`xargs`/`setsid`/`stdbuf`/`ionice`/`chroot`/
-/// `flock`/`busybox`/`script` (unabhängiger Review-Pass, Spec 0013) und um
-/// `systemd-run`/`taskset`/`nsenter`/`chrt`/`unshare`/`setpriv`/`pkexec`/
-/// `run0` (Optionen:
-/// [`passthrough_option_table`]).
+/// Optionen der Wrapper:
+/// [`passthrough_option_table`].
 pub(super) const PASSTHROUGH_WRAPPERS: &[&str] = &[
     "env",
     "nice",
@@ -45,14 +42,14 @@ pub(super) const PASSTHROUGH_WRAPPERS: &[&str] = &[
 /// Wrapper, die vor dem eigentlichen Kommando genau EIN positionales (nicht
 /// mit `-` beginnendes) Pflichtargument erwarten — die Zeitdauer bei
 /// `timeout`, das neue Wurzelverzeichnis bei `chroot`, die Lock-Datei bei
-/// `flock`, die CPU-Maske bei `taskset`, die Priorität bei `chrt`. Ohne diese Sonderbehandlung würde
-/// z. B. `timeout 5 rm -rf /` das positionale `5` fälschlich als
+/// `flock`, die CPU-Maske bei `taskset`, die Priorität bei `chrt`. Ohne diese
+/// Sonderbehandlung würde z. B. `timeout 5 rm -rf /` das positionale `5` fälschlich als
 /// Kommandoname auffassen und die Wrapper-Erkennung dort abbrechen.
 pub(super) const WRAPPERS_WITH_ONE_POSITIONAL_ARG: &[&str] =
     &["timeout", "chroot", "flock", "taskset", "chrt"];
 
 /// Shared by the effective-command resolution and the `sftp-server` word
-/// check (Issue #1230), so the two cannot drift apart. `env -S` is left out on
+/// check, so the two cannot drift apart. `env -S` is left out on
 /// purpose: its argument is a command string that must stay visible.
 ///
 /// Whether the (exact, case-sensitive) option `flag` of `program` takes its
@@ -99,7 +96,7 @@ pub(crate) fn wrapper_option_takes_value(program: &str, flag: &str) -> bool {
     flags.contains(&flag)
 }
 
-/// Issue #1208: how a `sudo`/`doas` word starting with `-` continues.
+/// How a `sudo`/`doas` word starting with `-` continues.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SudoOption {
     /// `--`: end of options.

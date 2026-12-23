@@ -23,8 +23,11 @@ use crate::shared::ServerId;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub enum Decision {
+    /// The command may run without asking.
     AutoExec,
+    /// The user must confirm; `reason` is shown, `code` is the stable identifier.
     Confirm { reason: String, code: String },
+    /// The command is refused and cannot be offered for confirmation.
     Deny { reason: String, code: String },
 }
 
@@ -131,6 +134,7 @@ pub enum Pattern {
     Glob(String),
     /// für komplexere Fälle
     Regex(String),
+    /// The whole command part must equal this text.
     Exact(String),
 }
 
@@ -148,7 +152,9 @@ pub enum Scope {
 /// Eingabe-Kontext einer Auswertung (Spec 0002, Abschnitt 5).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EvalContext {
+    /// The server the command is evaluated for.
     pub server_id: ServerId,
+    /// The tags of that server.
     pub tags: Vec<String>,
 }
 
@@ -162,7 +168,9 @@ pub struct EvalContext {
 /// implementiert werden.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EffectiveScope {
+    /// The server whose rules apply.
     pub server_id: ServerId,
+    /// The tags of that server.
     pub tags: Vec<String>,
 }
 

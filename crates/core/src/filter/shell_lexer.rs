@@ -5,8 +5,8 @@
 //! double quotes. A real shell also reads unquoted backslash escapes, `#`
 //! comments and backslash-newline line continuations, so an escaped quote
 //! (`echo \' ; rm -rf / ; echo \'`), a quote inside a comment or a
-//! continuation inside a program name (`r\<LF>m`) used to make the scanner
-//! see other commands than the shell runs.
+//! continuation inside a program name (`r\<LF>m`) would make a scanner of
+//! quotes alone see other commands than the shell runs.
 //!
 //! [`lex`] therefore rewrites a command into a canonical text the shell
 //! reads the same way, but which holds none of these constructs: an
