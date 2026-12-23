@@ -57,6 +57,10 @@ pub struct ChangeSet {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ApplySummary {
     pub counts: SnapshotCounts,
+    /// The data and the trusted host keys are committed, but the running
+    /// host-key store could not be reloaded and trusts no key until the next
+    /// start (fail closed).
+    pub host_keys_pending: bool,
 }
 
 /// Reads all user data as one consistent snapshot: every table in a single
@@ -72,7 +76,9 @@ pub async fn read_snapshot(
 /// Applies `changes` in **one** database transaction. The content after the
 /// changes must pass the validation of the import; otherwise, and on any
 /// failure while writing, nothing changes. Host-key changes are written in
-/// the same transaction (I5) and the running store reloads after the commit.
+/// the same transaction (I5) and the running store reloads after the commit;
+/// a reload that fails then is reported as [`ApplySummary::host_keys_pending`],
+/// not as an error, because the data is committed.
 /// The data-change notification (views reload) fires for the affected kinds.
 pub async fn apply_changes(
     store: &SqliteBackupStore,
@@ -104,10 +110,8 @@ pub async fn apply_changes_with(
 /// notification fires and the result is [`BackupOpError::Conflict`]. The check
 /// only rejects; validation of the result is unchanged.
 ///
-/// Host keys are part of the token. They are stored in the database, but the
-/// apply reads them once at its start, outside its own transaction: an edit
-/// made before the apply starts is caught, but one racing in between that
-/// read and the commit is not.
+/// Host keys are part of the token and are read from the database inside the
+/// same transaction, so an edit racing with the apply is caught too.
 pub async fn apply_changes_expecting(
     store: &SqliteBackupStore,
     host_keys: &DatabaseHostKeyStore,
@@ -131,30 +135,22 @@ async fn run(
     expected: Option<&SnapshotToken>,
     abort_after: &mut (dyn FnMut(&'static str) -> bool + Send),
 ) -> Result<ApplySummary, BackupOpError> {
-    let b64 = base64::engine::general_purpose::STANDARD;
-    let current_keys: Vec<HostKeyRow> = host_keys
-        .entries()
-        .into_iter()
-        .map(|(host, port, raw)| HostKeyRow {
-            host,
-            port,
-            raw_key: b64.encode(raw),
-        })
-        .collect();
-    let target_keys = apply(current_keys.clone(), &changes.host_keys, |k| {
-        (k.host.clone(), k.port)
-    });
-    let host_keys_changed = target_keys != current_keys;
-
     let mut counts = None;
+    let mut host_keys_changed = false;
     store
         .apply_changes_with(
-            |current| {
-                let current = Snapshot::from_parts(current.clone(), current_keys.clone())?;
+            |current, stored_keys| {
+                // The trusted keys come from the transaction's own read, never
+                // from the in-memory store: a concurrent import or change set
+                // cannot be overwritten with a stale copy (I5).
+                let current_keys = host_key_rows(stored_keys);
+                let target_keys = merge_host_keys(&current_keys, &changes.host_keys)?;
+                host_keys_changed = target_keys != current_keys;
+                let current = Snapshot::from_parts(current.clone(), current_keys)?;
                 if expected.is_some_and(|t| *t != current.token()) {
                     return Err(BackupOpError::Conflict);
                 }
-                let target = target_snapshot(current, changes, target_keys.clone());
+                let target = target_snapshot(current, changes, target_keys);
                 validate(&target)?;
                 let records = host_keys_changed
                     .then(|| host_key_records(&target.host_keys))
@@ -167,12 +163,74 @@ async fn run(
         )
         .await?;
 
-    if host_keys_changed {
-        reload_host_keys(host_keys).await?;
-    }
+    // The data is committed; a failed reload is reported in the summary.
+    let host_keys_pending = host_keys_changed && !reload_host_keys(host_keys).await;
     Ok(ApplySummary {
         counts: counts.unwrap_or_default(),
+        host_keys_pending,
     })
+}
+
+/// The stored trusted keys as snapshot rows, in the order of
+/// `DatabaseHostKeyStore::entries` so that the snapshot token is the same.
+fn host_key_rows(records: &[persistence_sqlite::HostKeyRecord]) -> Vec<HostKeyRow> {
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let mut rows: Vec<(String, u16, Vec<u8>)> = records
+        .iter()
+        .map(|(host, port, _, raw)| (host.clone(), *port, raw.clone()))
+        .collect();
+    rows.sort();
+    rows.into_iter()
+        .map(|(host, port, raw)| HostKeyRow {
+            host,
+            port,
+            raw_key: b64.encode(raw),
+        })
+        .collect()
+}
+
+/// The trusted keys after the host-key changes: an upsert replaces the key of
+/// the same host, port and algorithm and leaves the host's other algorithms
+/// alone; a delete removes every key of the host and port.
+fn merge_host_keys(
+    current: &[HostKeyRow],
+    changes: &[Change<HostKeyRow, (String, u16)>],
+) -> Result<Vec<HostKeyRow>, BackupOpError> {
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let decode = |row: &HostKeyRow| {
+        b64.decode(&row.raw_key)
+            .map_err(|_| BackupOpError::HostKeys)
+            .map(|raw| {
+                let algo = crate::host_key_store::algorithm_key(&raw);
+                ((row.host.clone(), row.port, algo), raw)
+            })
+    };
+    let mut map: BTreeMap<(String, u16, String), Vec<u8>> =
+        current.iter().map(decode).collect::<Result<_, _>>()?;
+    for change in changes {
+        match change {
+            Change::Upsert(row) => {
+                let (key, raw) = decode(row)?;
+                map.insert(key, raw);
+            }
+            Change::Delete((host, port)) => {
+                map.retain(|(h, p, _), _| !(h == host && p == port));
+            }
+        }
+    }
+    let mut rows: Vec<(String, u16, Vec<u8>)> = map
+        .into_iter()
+        .map(|((host, port, _), raw)| (host, port, raw))
+        .collect();
+    rows.sort();
+    Ok(rows
+        .into_iter()
+        .map(|(host, port, raw)| HostKeyRow {
+            host,
+            port,
+            raw_key: b64.encode(raw),
+        })
+        .collect())
 }
 
 /// Applies per-entry operations to `rows`, keyed by `key`; the result is

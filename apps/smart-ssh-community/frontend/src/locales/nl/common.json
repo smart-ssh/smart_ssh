@@ -1679,6 +1679,7 @@
       "counts": "Hersteld: {{servers}} servers, {{groups}} mappen, {{rules}} regels, {{notes}} notities, {{aiProviders}} AI-providers.",
       "safety": "Veiligheidsback-up van je vorige gegevens: {{path}}",
       "folder": "Je vorige servers staan in de map “{{name}}”.",
+      "hostKeysPending": "De vertrouwde hostsleutels worden bij de volgende start aangevuld.",
       "done": "Klaar"
     },
     "errors": {

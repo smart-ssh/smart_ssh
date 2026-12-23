@@ -97,6 +97,10 @@ pub struct ImportSummary {
     pub safety_backup: Option<PathBuf>,
     /// Name of the folder the previous data was moved into, if any.
     pub previous_data_folder: Option<String>,
+    /// The import is committed, including the trusted host keys, but the
+    /// running host-key store could not be reloaded and trusts no key until
+    /// the next start (fail closed). The user is told to restart.
+    pub host_keys_pending: bool,
 }
 
 /// Result of [`start_import`] / [`start_import_snapshot`].
@@ -217,7 +221,10 @@ impl PendingImport {
         &self.preview
     }
 
-    /// I4, I5: safety backup, then folder and import in one transaction.
+    /// I4, I5: safety backup, then folder and import in one transaction. An
+    /// error means nothing was changed. Once the transaction committed the
+    /// result is `Ok`; if the running host-key store could not be reloaded
+    /// then, [`ImportSummary::host_keys_pending`] is set.
     pub async fn confirm(self, ctx: &ImportContext<'_>) -> Result<ImportSummary, BackupOpError> {
         self.confirm_with(ctx, &mut |_| false).await
     }
@@ -274,8 +281,9 @@ impl PendingImport {
         let outcome = ctx.store.apply_import_with(&plan, abort_after).await?;
 
         // The database holds the file's host keys now; the running store
-        // follows without a restart.
-        reload_host_keys(ctx.host_keys).await?;
+        // follows without a restart. The data is committed either way, so a
+        // failed reload is part of the summary, not an error.
+        let host_keys_pending = !reload_host_keys(ctx.host_keys).await;
         let counts = self.snapshot.counts();
         tracing::info!(
             servers = counts.servers,
@@ -291,6 +299,7 @@ impl PendingImport {
             counts,
             safety_backup,
             previous_data_folder: outcome.folder_name,
+            host_keys_pending,
         })
     }
 }
@@ -330,15 +339,16 @@ pub(super) fn host_key_records(
 }
 
 /// I5: after the commit, makes the running host-key store hold what the
-/// database holds. The data is committed either way; a read error here is
-/// reported, and the next start loads the committed keys.
-pub(super) async fn reload_host_keys(
-    host_keys: &DatabaseHostKeyStore,
-) -> Result<(), BackupOpError> {
-    host_keys.reload().await.map_err(|err| {
-        tracing::warn!(result = ?err, "host keys committed but not reloaded");
-        BackupOpError::HostKeys
-    })
+/// database holds. Returns `false` when the reload failed: the store then
+/// trusts no key (fail closed) and the next start loads the committed keys.
+pub(super) async fn reload_host_keys(host_keys: &DatabaseHostKeyStore) -> bool {
+    match host_keys.reload().await {
+        Ok(()) => true,
+        Err(err) => {
+            tracing::warn!(result = ?err, "committed host keys not reloaded; none is trusted until restart");
+            false
+        }
+    }
 }
 
 impl Snapshot {

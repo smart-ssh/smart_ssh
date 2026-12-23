@@ -1692,6 +1692,7 @@
       "counts": "Restaurat: {{servers}} servere, {{groups}} foldere, {{rules}} reguli, {{notes}} notițe, {{aiProviders}} furnizori AI.",
       "safety": "Copie de siguranță a datelor anterioare: {{path}}",
       "folder": "Serverele dvs. anterioare sunt în folderul “{{name}}”.",
+      "hostKeysPending": "Cheile de gazdă de încredere se completează la următoarea pornire.",
       "done": "Gata"
     },
     "errors": {

@@ -1679,6 +1679,7 @@
       "counts": "Restored: {{servers}} servers, {{groups}} folders, {{rules}} rules, {{notes}} notes, {{aiProviders}} AI providers.",
       "safety": "Safety backup of your previous data: {{path}}",
       "folder": "Your previous servers are in the folder “{{name}}”.",
+      "hostKeysPending": "Restart Smart SSH so that the restored trusted host keys take effect. Until then, every host asks for a new decision.",
       "done": "Done"
     },
     "errors": {

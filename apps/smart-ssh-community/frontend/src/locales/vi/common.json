@@ -1666,6 +1666,7 @@
       "counts": "Đã khôi phục: {{servers}} máy chủ, {{groups}} thư mục, {{rules}} quy tắc, {{notes}} ghi chú, {{aiProviders}} nhà cung cấp AI.",
       "safety": "Bản sao lưu an toàn của dữ liệu trước đó: {{path}}",
       "folder": "Các máy chủ trước đây của bạn nằm trong thư mục “{{name}}”.",
+      "hostKeysPending": "Khóa máy chủ tin cậy sẽ được bổ sung ở lần khởi động tiếp theo.",
       "done": "Xong"
     },
     "errors": {

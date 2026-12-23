@@ -1666,6 +1666,7 @@
       "counts": "Dipulihkan: {{servers}} server, {{groups}} folder, {{rules}} aturan, {{notes}} catatan, {{aiProviders}} penyedia AI.",
       "safety": "Cadangan pengaman data sebelumnya: {{path}}",
       "folder": "Server Anda sebelumnya ada di folder “{{name}}”.",
+      "hostKeysPending": "Kunci host tepercaya dilengkapi pada awal berikutnya.",
       "done": "Selesai"
     },
     "errors": {

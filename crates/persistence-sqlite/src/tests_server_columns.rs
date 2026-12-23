@@ -286,7 +286,7 @@ async fn change_set_insert_and_update_keep_file_transfer_only() {
     store
         .backup_store()
         .apply_changes_with::<BackupStoreError>(
-            |current| {
+            |current, _| {
                 let mut target = current.clone();
                 target.servers.push(insert_row);
                 Ok((target, None))
@@ -314,7 +314,7 @@ async fn change_set_insert_and_update_keep_file_transfer_only() {
     store
         .backup_store()
         .apply_changes_with::<BackupStoreError>(
-            |current| {
+            |current, _| {
                 let mut target = current.clone();
                 let row = target.servers.iter_mut().find(|s| s.id == row_on.id);
                 *row.unwrap() = row_on.clone();

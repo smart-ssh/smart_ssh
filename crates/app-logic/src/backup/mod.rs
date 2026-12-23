@@ -12,6 +12,8 @@ pub(super) mod tests;
 #[cfg(test)]
 mod tests_delete_server;
 #[cfg(test)]
+mod tests_host_keys;
+#[cfg(test)]
 mod tests_security_settings;
 mod validate;
 
@@ -45,7 +47,8 @@ pub enum BackupOpError {
     KeyUnreadable,
     /// The database read or write of the backup failed.
     Store(persistence_sqlite::BackupStoreError),
-    /// The trusted host keys could not be prepared (encoded/decoded) or written.
+    /// The trusted host keys could not be decoded before anything was
+    /// written, or writing them in the transaction failed (nothing changed).
     HostKeys,
     /// The file could not be written.
     Write,

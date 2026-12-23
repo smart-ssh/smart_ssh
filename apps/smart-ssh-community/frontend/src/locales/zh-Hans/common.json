@@ -1666,6 +1666,7 @@
       "counts": "已恢复：{{servers}} 台服务器、{{groups}} 个文件夹、{{rules}} 条规则、{{notes}} 条备注、{{aiProviders}} 个 AI 提供商。",
       "safety": "原有数据的安全备份：{{path}}",
       "folder": "你原有的服务器在文件夹“{{name}}”中。",
+      "hostKeysPending": "受信任的主机密钥将在下次启动时补全。",
       "done": "完成"
     },
     "errors": {

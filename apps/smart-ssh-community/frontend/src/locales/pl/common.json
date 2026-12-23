@@ -1705,6 +1705,7 @@
       "counts": "Przywrócono: serwery {{servers}}, foldery {{groups}}, reguły {{rules}}, notatki {{notes}}, dostawcy AI {{aiProviders}}.",
       "safety": "Kopia bezpieczeństwa poprzednich danych: {{path}}",
       "folder": "Poprzednie serwery są w folderze “{{name}}”.",
+      "hostKeysPending": "Zaufane klucze hostów zostaną uzupełnione przy następnym uruchomieniu.",
       "done": "Gotowe"
     },
     "errors": {

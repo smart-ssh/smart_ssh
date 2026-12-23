@@ -159,24 +159,8 @@ impl SqliteSecurityStore {
     // ----- trusted host keys -------------------------------------------
 
     pub async fn host_keys(&self) -> PersistenceResult<Vec<HostKeyRecord>> {
-        let rows = sqlx::query(
-            "SELECT host, port, algorithm, raw_key FROM known_host_keys \
-             ORDER BY host, port, algorithm",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        rows.into_iter()
-            .map(|row| {
-                let port: i64 = row.get("port");
-                let port = u16::try_from(port).map_err(decode_error)?;
-                Ok((
-                    row.get("host"),
-                    port,
-                    row.get("algorithm"),
-                    row.get("raw_key"),
-                ))
-            })
-            .collect()
+        let mut conn = self.pool.acquire().await?;
+        host_keys_in(&mut conn).await
     }
 
     /// Stores `raw_key`, replacing the key of the same host, port and algorithm.
@@ -261,11 +245,6 @@ impl SqliteSecurityStore {
         )
     }
 
-    /// [`Self::replace_host_keys`] for synchronous callers.
-    pub fn replace_host_keys_blocking(&self, records: &[HostKeyRecord]) -> PersistenceResult<()> {
-        crate::runtime_bridge::block_on_io(&self.handle, self.replace_host_keys(records))
-    }
-
     /// [`Self::migration_state`] for synchronous callers.
     pub fn migration_state_blocking(&self) -> PersistenceResult<SecurityMigrationState> {
         crate::runtime_bridge::block_on_io(&self.handle, self.migration_state())
@@ -305,4 +284,29 @@ pub(crate) async fn replace_host_keys_in(
         .await?;
     }
     Ok(())
+}
+
+/// Reads every trusted key on the caller's connection, so a backup writer
+/// sees the rows of its own transaction.
+pub(crate) async fn host_keys_in(
+    conn: &mut sqlx::SqliteConnection,
+) -> PersistenceResult<Vec<HostKeyRecord>> {
+    let rows = sqlx::query(
+        "SELECT host, port, algorithm, raw_key FROM known_host_keys \
+         ORDER BY host, port, algorithm",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            let port: i64 = row.get("port");
+            let port = u16::try_from(port).map_err(decode_error)?;
+            Ok((
+                row.get("host"),
+                port,
+                row.get("algorithm"),
+                row.get("raw_key"),
+            ))
+        })
+        .collect()
 }

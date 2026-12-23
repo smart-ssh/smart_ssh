@@ -541,12 +541,13 @@ impl SqliteBackupStore {
     }
 
     /// Applies a change set in **one** transaction (issue #670). Inside the
-    /// transaction the current content is read and handed to `build`, which
-    /// returns the complete target content (and, if host keys change, the
-    /// complete set of trusted keys, written in the same transaction, I5) or refuses it. Rows are then
-    /// inserted, updated and deleted to make the tables equal the target; the
-    /// pseudo-server's rows and the device state are never touched. Any
-    /// failure, including `build`'s, rolls everything back.
+    /// transaction the current content and the trusted host keys are read
+    /// and handed to `build`, which returns the complete target content, plus
+    /// the complete set of trusted keys when they change (written in the same
+    /// transaction, I5), or refuses it. Rows are then inserted, updated and
+    /// deleted to make the tables equal the target; the pseudo-server's rows
+    /// and the device state are never touched. Any failure, including
+    /// `build`'s, rolls everything back.
     ///
     /// `abort_after` is asked after "upsert" and "delete" and aborts the
     /// transaction when it returns `true` (tests inject a failure there).
@@ -554,6 +555,7 @@ impl SqliteBackupStore {
         &self,
         build: impl FnOnce(
             &DatabaseSnapshot,
+            &[HostKeyRecord],
         ) -> Result<(DatabaseSnapshot, Option<Vec<HostKeyRecord>>), E>,
         now: &str,
         abort_after: &mut (dyn FnMut(&'static str) -> bool + Send),
@@ -568,7 +570,10 @@ impl SqliteBackupStore {
             .await
             .map_err(|e| kind(&e))?;
         let current = read_in(&mut *conn, &mut |_| async {}).await?;
-        let (target, host_keys) = build(&current)?;
+        let stored_keys = security_store::host_keys_in(&mut *conn)
+            .await
+            .map_err(|_| BackupStoreError::Database("host keys"))?;
+        let (target, host_keys) = build(&current, &stored_keys)?;
         write_difference(&mut *conn, &current, &target, now).await?;
         if abort_after("upsert") {
             return Err(BackupStoreError::Database("aborted").into());

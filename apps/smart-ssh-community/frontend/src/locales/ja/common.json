@@ -1666,6 +1666,7 @@
       "counts": "復元済み：サーバー {{servers}} 件、フォルダー {{groups}} 件、ルール {{rules}} 件、メモ {{notes}} 件、AIプロバイダー {{aiProviders}} 件。",
       "safety": "以前のデータの安全バックアップ：{{path}}",
       "folder": "以前のサーバーはフォルダー “{{name}}” にあります。",
+      "hostKeysPending": "信頼済みホストキーは次回の起動時に補完されます。",
       "done": "完了"
     },
     "errors": {
