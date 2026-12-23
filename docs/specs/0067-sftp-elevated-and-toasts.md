@@ -48,7 +48,7 @@ Passwort-Dialog im Dateibrowser gibt es nicht.
   demselben Kanal. Steht der Marker nicht rechtzeitig als ganze letzte Zeile an (z. B. weil eine
   Regel oder ein Zeitstempel die Abfrage überspringt), wird der Kanal
   geschlossen und die Aktivierung scheitert — es ist dann kein
-  Passwort-Byte gesendet worden. Erscheint der Marker ein zweites Mal
+  Passwort-Byte gesendet worden. Steht der Marker ein zweites Mal an
   (falsches Passwort), wird der Kanal geschlossen und gemeldet, dass das
   gespeicherte Sudo-Passwort abgelehnt wurde; ein erneuter Versuch mit
   demselben Passwort findet nicht statt. Meldet sudo für den Aufruf mit

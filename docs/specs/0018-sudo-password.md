@@ -39,7 +39,8 @@ Zielserver abgelegt.
   automatisch eingespeist.
 - Das gespeicherte Sudo-Passwort dient zusätzlich dem Dateibrowser mit
   erhöhten Rechten (Spec 0067, A1): nur wenn sudo für `sftp-server` ein
-  Passwort verlangt, nur wenn der Prompt-Marker die ganze letzte Zeile von stderr ist, und ohne Passwort-Dialog.
+  Passwort verlangt, nur wenn der Prompt-Marker die ganze letzte Zeile von
+  stderr ist, und ohne Passwort-Dialog.
   Ebenso dient es dem rekursiven Löschen, chmod und chown dieses Browsers,
   die als ein sudo-Befehl auf dem Server laufen (Spec 0054, Teil 3): in der
   Form aus Abschnitt 5 (`sudo -v` mit Prompt-Marker, dann der Befehl mit

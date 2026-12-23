@@ -11,7 +11,8 @@ Bezug: docs/specs/0067-sftp-elevated-and-toasts.md, Commits `7e4e262`,
 > (Spec 0067 „Entscheidung“, §6 und §8 unten) ist durch den Passwortweg
 > abgelöst: Ist ein Sudo-Passwort im Server-Profil gespeichert und verlangt
 > sudo eines, öffnet die App den Kanal mit `sudo -S -k -p '<marker>'` und
-> schreibt das Passwort erst, wenn der Marker die ganze letzte Zeile ist, genau einmal (Spec 0067, A1).
+> schreibt das Passwort erst, wenn der Marker die ganze letzte Zeile ist,
+> genau einmal (Spec 0067, A1).
 > Der Grund: Eine `NOPASSWD`-Regel für `sftp-server` ist passwortloses Root
 > für alles unter dem Login. Die Probe-Kommandos laufen weiter ohne
 > Filter-Engine (§6); der Passwortweg ist nur aus Browser-Commands
