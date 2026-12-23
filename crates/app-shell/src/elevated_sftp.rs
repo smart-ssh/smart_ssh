@@ -657,6 +657,11 @@ pub(crate) async fn enable_for_server(
 /// gilt weiterhin die Ablehnung `SftpServerUnsafe`, eine Zustimmung ändert
 /// daran nichts.
 ///
+/// **Prüfreihenfolge:** Laufen noch erhöhte Operationen und fehlt
+/// `confirm_stop`, laufen zuerst die Prüfungen (Fehler bzw. die Frage zu
+/// `sftp-server`), erst danach kommt die Liste der Operationen zurück. Bis zur
+/// Bestätigung des Stopps bleibt alles unangetastet.
+///
 /// **Sperr-Reihenfolge** (docs/architecture.md, "Lock hierarchy of a
 /// session"): Der Widerruf des verdrängten Vorgängers steht
 /// bewusst außerhalb des Blocks, der `session.transport` sperrt. Läge er
@@ -674,7 +679,8 @@ pub(crate) async fn enable(
     let target_user = resolve_target_user(requested_user).to_string();
     // Issue #622: Ein Nutzerwechsel widerruft den bisherigen Kanal. Laufen
     // darüber noch Operationen, geschieht das nur nach Bestätigung — ohne sie
-    // kommt die Liste zurück und nichts ändert sich.
+    // kommt die Liste zurück (sofern die Prüfungen den Start erlauben) und
+    // nichts ändert sich.
     let running = ctx.registry.ops().running_elevated(ctx.session_id);
     if !running.is_empty() {
         if !confirm_stop {

@@ -188,6 +188,40 @@ describe("useElevation", () => {
     expect(result.current.elevated).toBe(true);
   });
 
+  it("a stop prompt does not survive a change of connection", async () => {
+    vi.mocked(sftpElevationEnable).mockResolvedValueOnce({ ...active(), runningOperations: [{ id: "t1" }] as never });
+    const { result, rerender } = renderHook(({ id }) => useElevation(id, { onElevationChange, reload }), {
+      initialProps: { id: "s1" },
+      wrapper: ({ children }) => <I18nextProvider i18n={testI18n}>{children}</I18nextProvider>,
+    });
+    await act(() => result.current.handleToggleElevation("www-data"));
+    expect(result.current.stopPrompt).not.toBeNull();
+    rerender({ id: "s2" });
+    await waitFor(() => expect(result.current.stopPrompt).toBeNull());
+    vi.mocked(sftpElevationEnable).mockClear();
+    await act(() => result.current.confirmStopPrompt());
+    expect(sftpElevationEnable).not.toHaveBeenCalled();
+  });
+
+  it("a stop prompt that arrives after the mode changed is not shown", async () => {
+    let resolveEnable!: (v: ReturnType<typeof active>) => void;
+    vi.mocked(sftpElevationEnable).mockReturnValueOnce(new Promise((r) => { resolveEnable = r; }));
+    const { result } = setup();
+    let pending!: Promise<void>;
+    act(() => { pending = result.current.handleToggleElevation("www-data"); });
+    act(() => revoked({ sessionId: "s1" })); // no-op while not elevated
+    await act(async () => {
+      // a mode change (generation bump) while the enable call is in flight
+      vi.mocked(sftpElevationEnable).mockResolvedValueOnce(active());
+      await result.current.handleToggleElevation("root");
+    });
+    await act(async () => {
+      resolveEnable({ ...active(), runningOperations: [{ id: "t1" }] as never });
+      await pending;
+    });
+    expect(result.current.stopPrompt).toBeNull();
+  });
+
   it("an enable call that throws becomes a checkFailed failure", async () => {
     vi.mocked(sftpElevationEnable).mockRejectedValue("net down");
     const { result } = setup();

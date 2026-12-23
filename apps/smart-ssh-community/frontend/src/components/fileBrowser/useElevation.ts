@@ -23,6 +23,9 @@ export interface UnsafePrompt {
  * user) while elevated operations still run. */
 export interface StopPrompt {
   operations: RunningOperationDto[];
+  /** Connection and mode generation the prompt was raised in; a prompt from another one is dropped. */
+  sessionId: string;
+  generation: number;
   /** What to do after the user confirmed. */
   action:
     | { kind: "disable" }
@@ -74,6 +77,7 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
   // A dialog opened on another connection must not start anything here.
   useEffect(() => {
     setUnsafePrompt(null);
+    setStopPrompt(null);
     lastUnsafeAuthRef.current = null;
   }, [sessionId]);
 
@@ -96,8 +100,9 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
    * ending) the backend in sync — "backend active <=> UI shows elevated". */
   const updateElevation = (next: { targetUser: string } | null, backendDone = false) => {
     elevationGenerationRef.current += 1;
-    // A pending "start anyway" belongs to the mode it was asked in.
+    // A pending "start anyway" or stop prompt belongs to the mode it was asked in.
     setUnsafePrompt(null);
+    setStopPrompt(null);
     setElevation(next);
     if (next === null) {
       setElevationWarning(null);
@@ -172,10 +177,14 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
         confirmedUnsafeSftpServer,
       );
       if (result.runningOperations && result.runningOperations.length > 0) {
-        setStopPrompt({
-          operations: result.runningOperations,
-          action: { kind: "switch", targetUser, unsafeConsent: confirmedUnsafeSftpServer },
-        });
+        if (generation === elevationGenerationRef.current) {
+          setStopPrompt({
+            operations: result.runningOperations,
+            sessionId,
+            generation,
+            action: { kind: "switch", targetUser, unsafeConsent: confirmedUnsafeSftpServer },
+          });
+        }
         return;
       }
       if (
@@ -241,7 +250,12 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
       try {
         const result = await sftpElevationDisable(sessionId, false);
         if (!result.disabled) {
-          setStopPrompt({ operations: result.runningOperations, action: { kind: "disable" } });
+          setStopPrompt({
+            operations: result.runningOperations,
+            sessionId,
+            generation: elevationGenerationRef.current,
+            action: { kind: "disable" },
+          });
           return;
         }
       } catch (err) {
@@ -259,7 +273,13 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
   const confirmStopPrompt = async () => {
     const prompt = stopPrompt;
     setStopPrompt(null);
-    if (!prompt) return;
+    if (
+      !prompt ||
+      prompt.sessionId !== sessionId ||
+      prompt.generation !== elevationGenerationRef.current
+    ) {
+      return;
+    }
     if (prompt.action.kind === "disable") {
       try {
         await sftpElevationDisable(sessionId, true);

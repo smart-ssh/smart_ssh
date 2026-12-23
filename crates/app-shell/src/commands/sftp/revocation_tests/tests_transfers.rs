@@ -1119,7 +1119,7 @@ async fn test_unsafe_question_comes_before_the_stop_prompt() {
         .slot(f.session_id, &crate::test_support::elevation::access())
         .unwrap();
     let channel = BrowserChannel::for_tests(&f.registry, f.session_id, Some("root".to_string()));
-    let _op = channel.register_op(uuid::Uuid::new_v4(), crate::file_ops::OpKind::Delete, "/t");
+    let op = channel.register_op(uuid::Uuid::new_v4(), crate::file_ops::OpKind::Delete, "/t");
     let execs_before = log.lock().unwrap().len();
 
     // Not yet consented: the unsafe question, not the list of operations.
@@ -1140,6 +1140,10 @@ async fn test_unsafe_question_comes_before_the_stop_prompt() {
         Some(crate::test_support::elevation::PATH)
     );
     assert!(!slot.is_revoked(), "asking stops nothing");
+    assert!(
+        !op.handle().is_stopped(),
+        "the running operation is left alone"
+    );
     assert!(log.lock().unwrap().len() > execs_before, "checks ran");
     assert!(!log.lock().unwrap()[execs_before..]
         .iter()
@@ -1160,6 +1164,7 @@ async fn test_unsafe_question_comes_before_the_stop_prompt() {
     assert_eq!(listed.running_operations.len(), 1, "{listed:?}");
     assert!(listed.unsafe_sftp_server_confirmation.is_none());
     assert!(!slot.is_revoked());
+    assert!(!op.handle().is_stopped(), "listing stops nothing either");
 }
 
 /// A failing check ends the attempt before the stop prompt: nothing to stop
