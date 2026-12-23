@@ -398,7 +398,8 @@ pub(crate) async fn handle_question_asked(
     None
 }
 
-/// Titel-Instruktion (deutsch). Spec 0034, Abschnitt 7: reine Textanfrage
+/// Titel-Instruktion (deutsch). Spec 0010, Abschnitt 2, Punkt 2; Spec 0034,
+/// Abschnitt 7: reine Textanfrage
 /// ohne Tool-Schema — die KI kann in diesem Aufruf keine Aktion vorschlagen.
 /// Sie wird nur dem für diesen einen Aufruf geklonten `SessionContext`
 /// hinzugefügt, nie der echten `session.context` (kein sichtbarer
