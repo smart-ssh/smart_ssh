@@ -12,6 +12,10 @@
 //! wird das als Tab-Indikator „wartet auf Bestätigung", zu dem es keine
 //! Aktion mehr gibt, die man bestätigen könnte.
 //!
+//! Issue #2109: `register` trägt die Id zusätzlich in
+//! `TransportState::open_actions` ein, `Drop` entfernt sie wieder; ein
+//! Reconnect lehnt damit alle offenen Bestätigungen der Sitzung ab.
+//!
 //! Ein `Drop` läuft auf **jedem** dieser Wege, auch beim Abwickeln eines
 //! Panics. Genau deshalb darf er selbst nie panicken (A2.2) — ein Panic im
 //! `Drop` während des Abwickelns bricht den Prozess ab.
