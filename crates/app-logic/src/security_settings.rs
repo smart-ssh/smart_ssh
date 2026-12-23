@@ -83,7 +83,7 @@ pub fn is_valid_setting(key: &str, value: &Value) -> bool {
 pub const MCP_ALLOWED_SERVERS_KEY: &str = "mcpServerAllowedServerIds";
 
 /// Error code of a failed read or write of a security setting.
-const SETTINGS_FAILED: &str = "SECURITY_SETTINGS_FAILED";
+pub const SETTINGS_FAILED: &str = "SECURITY_SETTINGS_FAILED";
 
 /// Removes `id` from the MCP allow list when its server is deleted, so a
 /// server restored later under the same id is not exposed to MCP clients

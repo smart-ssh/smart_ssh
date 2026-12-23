@@ -20,7 +20,7 @@ use app_logic::state::AppState;
 use persistence_sqlite::SqliteSecurityStore;
 
 /// Error code of a failed read or write of a security setting.
-const FAILED: &str = "SECURITY_SETTINGS_FAILED";
+use app_logic::security_settings::SETTINGS_FAILED as FAILED;
 
 use app_logic::security_settings::is_stored_security_setting as is_moved_key;
 
