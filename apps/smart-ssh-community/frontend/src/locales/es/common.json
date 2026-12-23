@@ -103,7 +103,6 @@
       "hint": "Dónde guarda sus datos esta instancia. Solo informativo: no se muestra el contenido de los archivos.",
       "database": "Base de datos",
       "logs": "Registros",
-      "hostKeys": "Claves de host",
       "wrappingFile": "Archivo de clave de la contraseña maestra",
       "mcpSettings": "Ajustes de MCP",
       "speechModels": "Modelos de voz",
@@ -456,7 +455,7 @@
       "exact": "Exacto: {{patterns}}",
       "exactPerSegment": "Exacto por parte: {{patterns}}",
       "pathScoped": "Mismo directorio: {{patterns}}",
-      "lastArgOpen": "Cualquier último argumento: {{patterns}}",
+      "lastArgOpen": "Cualquier argumento adicional: {{patterns}}",
       "subcommand": "Todas las llamadas a `{{names}}`: {{patterns}}",
       "tool": "Todas las llamadas a `{{names}}`: {{patterns}}"
     },
@@ -1674,6 +1673,22 @@
       "what": "Datos",
       "local": "Ahora",
       "file": "Copia",
+      "security": {
+        "heading": "Esta copia de seguridad cambia estos ajustes de seguridad:",
+        "weaker": "más débil",
+        "on": "activado",
+        "off": "desactivado",
+        "unset": "predeterminado",
+        "unknownProvider": "un proveedor desconocido",
+        "providerNameInFile": "nombre indicado en la copia",
+        "unreadable": "No se pudieron leer tus ajustes de seguridad actuales, así que no se pudieron comparar. Cada ajuste que esta copia cambia o elimina aparece como posiblemente más débil.",
+        "entries_one": "{{count}} entrada",
+        "entries_many": "{{count}} de entradas",
+        "entries_other": "{{count}} entradas",
+        "keys": {
+          "localServerTags": "Etiquetas del servidor local"
+        }
+      },
       "sessions": "Sesiones abiertas que se cerrarán: {{count}}",
       "safety": "Tus datos actuales se guardan antes en {{dir}}. Tus servidores pasan a una carpeta nueva llamada “Previous data” con la fecha de hoy.",
       "pickDirTitle": "Elegir una carpeta para la copia de seguridad",
@@ -1701,6 +1716,7 @@
       "typo": "El código contiene un error tipográfico.",
       "notBackup": "Este no es un archivo de copia de Smart SSH. Las listas de servidores en formato ssh_config se importan desde la lista de servidores.",
       "newerVersion": "Esta copia fue creada por una versión más reciente de Smart SSH. Actualiza la app e inténtalo de nuevo.",
+      "importChanged": "Tus datos o ajustes de seguridad cambiaron mientras el diálogo estaba abierto, así que no se importó nada. Elige el archivo y empieza la importación de nuevo.",
       "failed": "La operación falló. No se cambió nada."
     }
   },

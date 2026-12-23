@@ -103,7 +103,6 @@
       "hint": "Mihin tämä asennus tallentaa tietonsa. Vain näyttö – tiedostojen sisältöä ei näytetä.",
       "database": "Tietokanta",
       "logs": "Lokit",
-      "hostKeys": "Isäntäavaimet",
       "wrappingFile": "Pääsalasanan avaintiedosto",
       "mcpSettings": "MCP-asetukset",
       "speechModels": "Puhemallit",
@@ -455,7 +454,7 @@
       "exact": "Täsmälleen: {{patterns}}",
       "exactPerSegment": "Täsmälleen osittain: {{patterns}}",
       "pathScoped": "Sama hakemisto: {{patterns}}",
-      "lastArgOpen": "Mikä tahansa viimeinen argumentti: {{patterns}}",
+      "lastArgOpen": "Kaikki muut argumentit: {{patterns}}",
       "subcommand": "Kaikki `{{names}}`-kutsut: {{patterns}}",
       "tool": "Kaikki `{{names}}`-kutsut: {{patterns}}"
     },
@@ -1661,6 +1660,21 @@
       "what": "Tiedot",
       "local": "Nyt",
       "file": "Varmuuskopio",
+      "security": {
+        "heading": "Tämä varmuuskopio muuttaa näitä suojausasetuksia:",
+        "weaker": "heikompi",
+        "on": "päällä",
+        "off": "pois",
+        "unset": "oletus",
+        "unknownProvider": "tuntematon palveluntarjoaja",
+        "providerNameInFile": "varmuuskopion antama nimi",
+        "unreadable": "Nykyisiä suojausasetuksiasi ei voitu lukea, joten niitä ei voitu verrata. Jokainen asetus, jonka tämä varmuuskopio muuttaa tai poistaa, on listattu mahdollisesti heikompana.",
+        "entries_one": "{{count}} merkintä",
+        "entries_other": "{{count}} merkintää",
+        "keys": {
+          "localServerTags": "Paikallisen palvelimen tunnisteet"
+        }
+      },
       "sessions": "Suljettavat avoimet istunnot: {{count}}",
       "safety": "Nykyiset tiedot tallennetaan ensin kohteeseen {{dir}}. Palvelimesi siirtyvät uuteen kansioon “Previous data” tämän päivän päiväyksellä.",
       "pickDirTitle": "Valitse kansio turvavarmuuskopiolle",
@@ -1688,6 +1702,7 @@
       "typo": "Koodissa on kirjoitusvirhe.",
       "notBackup": "Tämä ei ole Smart SSH -varmuuskopiotiedosto. ssh_config-muotoiset palvelinluettelot tuodaan palvelinluettelosta.",
       "newerVersion": "Tämän varmuuskopion on tehnyt uudempi Smart SSH -versio. Päivitä sovellus ja yritä uudelleen.",
+      "importChanged": "Tietosi tai suojausasetuksesi muuttuivat valintaikkunan ollessa auki, joten mitään ei tuotu. Valitse tiedosto uudelleen ja aloita tuonti alusta.",
       "failed": "Toiminto epäonnistui. Mitään ei muutettu."
     }
   },

@@ -335,6 +335,8 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
           file: { servers: 15, groups: 2, rules: 42, notes: 11, aiProviders: 1 },
           openSessions: model.sessions.length,
           safetyBackupDir: "/home/e2e/Documents/Smart SSH backups",
+          needsSafetyBackup: true,
+          securityChanges: [],
         },
       };
     },

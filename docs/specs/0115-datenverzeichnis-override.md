@@ -27,7 +27,7 @@ Eine Kopie der App ohne Zeigerdatei benutzt den Standard.
 
 ## 3. Was im Verzeichnis liegt
 
-Mit einem Override liegt alles darin, und die Instanz legt, liest und schreibt keine Datei außerhalb: Datenbank samt Host-Keys und Schlüsseldatei, Logs (`logs/`), `settings.json` (auch MCP-Einstellungen) und Sprachmodelle (`speech-models/`). Ohne Override bleiben alle Pfade wie bisher; es gibt keine Migration.
+Mit einem Override liegt alles darin, und die Instanz legt, liest und schreibt keine Datei außerhalb: Datenbank (mit Host-Keys und Sicherheitseinstellungen) und Schlüsseldatei, Logs (`logs/`), `settings.json` (MCP-Einstellungen und übrige App-Einstellungen) und Sprachmodelle (`speech-models/`). Ohne Override bleiben alle Pfade wie bisher; es gibt keine Migration.
 
 Nicht Teil des Verzeichnisses: Einträge im Schlüsselbund des Betriebssystems; sie werden weiterhin von allen Instanzen gemeinsam benutzt.
 

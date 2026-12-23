@@ -35,6 +35,10 @@ pub enum BackupStoreError {
     Database(&'static str),
     #[error("the data contains a value the backup format cannot hold ({0})")]
     Data(&'static str),
+    /// The import's precondition did not hold on the data read inside the
+    /// transaction; nothing was written.
+    #[error("the local data changed since the import was prepared")]
+    Changed,
 }
 
 fn kind(err: &sqlx::Error) -> BackupStoreError {
@@ -98,7 +102,9 @@ rows! {
 }
 
 mod ai_provider_row;
+mod import_plan;
 pub use ai_provider_row::AiProviderRow;
+pub use import_plan::{ArchiveCounts, ArchiveOutcome, ImportPlan};
 mod server_row;
 pub use server_row::ServerRow;
 
@@ -398,37 +404,6 @@ where
     }
 }
 
-/// What an import writes (Spec 0109, I4, I5). The content is already
-/// validated by the caller.
-pub struct ImportPlan {
-    /// The content to import, with the IDs from the file.
-    pub data: DatabaseSnapshot,
-    /// Base name of the "Previous data" folder (the store appends ` (2)`,
-    /// ` (3)` … when a top-level folder of that name exists); `None` when the
-    /// local data is empty (I2) and nothing has to be kept.
-    pub archive_folder: Option<String>,
-    /// Timestamp (RFC 3339) for the rows created for the archive.
-    pub now: String,
-    /// The trusted host keys that replace the `known_host_keys` rows in the
-    /// same transaction (I5). Unique per host, port and algorithm.
-    pub host_keys: Vec<HostKeyRecord>,
-}
-
-/// Counts of what the archive step moved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ArchiveCounts {
-    pub servers: usize,
-    pub groups: usize,
-}
-
-/// What the archive step reports back.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ArchiveOutcome {
-    pub counts: ArchiveCounts,
-    /// The folder name actually used.
-    pub folder_name: Option<String>,
-}
-
 fn new_id() -> Uuid {
     Uuid::new_v4()
 }
@@ -443,15 +418,23 @@ impl SqliteBackupStore {
         &self,
         plan: &ImportPlan,
     ) -> Result<ArchiveOutcome, BackupStoreError> {
-        self.apply_import_with(plan, &mut |_| false).await
+        self.apply_import_with(plan, &|_| true, &mut |_| false)
+            .await
     }
 
     /// As [`Self::apply_import`]; `abort_after` is asked after each step
     /// ("archive", "replace") and aborts the transaction when it returns
     /// `true` (tests inject a failure there).
+    ///
+    /// `precondition` sees the content read inside the transaction, before
+    /// anything is written; when it returns `false` the result is
+    /// [`BackupStoreError::Changed`] and nothing was written. It binds the
+    /// import to the state the user confirmed (what is replaced, which security
+    /// settings change), which a check made before the transaction cannot.
     pub async fn apply_import_with(
         &self,
         plan: &ImportPlan,
+        precondition: &(dyn Fn(&DatabaseSnapshot) -> bool + Sync),
         abort_after: &mut (dyn FnMut(&'static str) -> bool + Send),
     ) -> Result<ArchiveOutcome, BackupStoreError> {
         let mut tx = self.pool.begin().await.map_err(|e| kind(&e))?;
@@ -462,6 +445,9 @@ impl SqliteBackupStore {
             .await
             .map_err(|e| kind(&e))?;
         let current = read_in(&mut *conn, &mut |_| async {}).await?;
+        if !precondition(&current) {
+            return Err(BackupStoreError::Changed);
+        }
         let mut outcome = ArchiveOutcome::default();
         let mut moved = DatabaseSnapshot::default();
 

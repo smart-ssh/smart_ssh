@@ -105,6 +105,49 @@ impl std::fmt::Debug for SnapshotToken {
     }
 }
 
+/// The security settings of `db` as stored, in key order, whatever their
+/// shape; a value that is not JSON is damage.
+pub(super) fn stored_settings(
+    db: &DatabaseSnapshot,
+) -> Result<Vec<SecuritySettingEntry>, BackupOpError> {
+    let mut entries = db
+        .security_settings
+        .iter()
+        .flatten()
+        .map(|r| {
+            serde_json::from_str(&r.value)
+                .map(|value| SecuritySettingEntry {
+                    key: r.key.clone(),
+                    value,
+                })
+                .map_err(|_| BackupOpError::Invalid("a security setting is damaged"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    entries.sort_by(|a, b| a.key.cmp(&b.key));
+    Ok(entries)
+}
+
+/// The trusted host keys in the form the backup stores them. While the store
+/// cannot show what is stored, its map is empty although keys exist: a backup
+/// built from it would silently lack them, so this refuses
+/// (`entries_unless_restart_required` checks under the same lock as the read).
+pub(super) fn host_key_rows(
+    host_keys: &DatabaseHostKeyStore,
+) -> Result<Vec<HostKeyRow>, BackupOpError> {
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let entries = host_keys
+        .entries_unless_restart_required()
+        .ok_or(BackupOpError::HostKeysRestart)?;
+    Ok(entries
+        .into_iter()
+        .map(|(host, port, raw)| HostKeyRow {
+            host,
+            port,
+            raw_key: b64.encode(raw),
+        })
+        .collect())
+}
+
 impl Snapshot {
     /// The content token for optimistic-concurrency checks
     /// (`apply_changes_expecting`). Equal content gives an equal token
@@ -166,23 +209,21 @@ impl Snapshot {
         store: &SqliteBackupStore,
         host_keys: &DatabaseHostKeyStore,
     ) -> Result<Snapshot, BackupOpError> {
-        // While the store cannot show what is stored, its map is empty although
-        // keys exist: an export or safety backup built from it would silently
-        // lack them. `entries_unless_restart_required` refuses (`None`) under the same lock as the read.
-        let entries = host_keys
-            .entries_unless_restart_required()
-            .ok_or(BackupOpError::HostKeysRestart)?;
-        let b64 = base64::engine::general_purpose::STANDARD;
-        let host_keys: Vec<HostKeyRow> = entries
-            .into_iter()
-            .map(|(host, port, raw)| HostKeyRow {
-                host,
-                port,
-                raw_key: b64.encode(raw),
-            })
-            .collect();
+        Ok(Self::read_with_stored_settings(store, host_keys).await?.0)
+    }
+
+    /// As [`Self::read`], plus the security settings exactly as stored (the
+    /// same read): the snapshot leaves the section out when a stored value has
+    /// the wrong shape, and the import preview still has to name what it would
+    /// replace.
+    pub async fn read_with_stored_settings(
+        store: &SqliteBackupStore,
+        host_keys: &DatabaseHostKeyStore,
+    ) -> Result<(Snapshot, Vec<SecuritySettingEntry>), BackupOpError> {
+        let host_keys = host_key_rows(host_keys)?;
         let db = store.read_snapshot().await?;
-        Snapshot::from_parts(db, host_keys)
+        let stored = stored_settings(&db)?;
+        Ok((Snapshot::from_parts(db, host_keys)?, stored))
     }
 
     /// Builds a snapshot from the database rows and the host keys. A damaged

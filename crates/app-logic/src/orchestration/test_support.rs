@@ -119,6 +119,8 @@ pub(crate) struct MockSshTransport {
     /// wartet für sie ausschließlich auf `cancel`, statt sofort
     /// zurückzukehren.
     never_completing: std::collections::HashSet<String>,
+    /// Issue #2023: what the password feed reports (`None`: nothing).
+    sudo_written: Option<bool>,
     /// Spec 0102: jedes an `execute` übergebene Kommando, wörtlich — damit
     /// ein Test prüfen kann, dass der KI-Ausführungspfad das Kommando nicht
     /// verändert (z. B. kein vorangestelltes `cd`).
@@ -175,6 +177,12 @@ impl MockSshTransport {
         delay: std::time::Duration,
     ) -> Self {
         self.delays.insert(command.into(), delay);
+        self
+    }
+
+    /// Makes the password feed report whether the password was written.
+    pub(crate) fn with_sudo_password_written(mut self, written: bool) -> Self {
+        self.sudo_written = Some(written);
         self
     }
 
@@ -236,11 +244,13 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
                     truncated: false,
                 },
                 cancelled: true,
+                sudo_password_written: None,
             });
         }
         Ok(ssh_manager_core::ssh::ExecOutcome {
             output: self.execute(command).await?,
             cancelled: false,
+            sudo_password_written: None,
         })
     }
 
@@ -307,7 +317,10 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
             .unwrap()
             .push((command.clone(), line));
         let output = self.execute(&command).await;
-        Ok(Some(Box::new(FinishedExec(Some(output)))))
+        Ok(Some(Box::new(FinishedExec(
+            Some(output),
+            self.sudo_written,
+        ))))
     }
 
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
@@ -356,7 +369,7 @@ pub(crate) fn sudo_fed_other_shell(command: &str) -> String {
 }
 
 /// A command whose result is already known.
-struct FinishedExec(Option<Result<CommandOutput, SshError>>);
+struct FinishedExec(Option<Result<CommandOutput, SshError>>, Option<bool>);
 
 #[async_trait]
 impl ssh_manager_core::ssh::RunningExec for FinishedExec {
@@ -368,6 +381,7 @@ impl ssh_manager_core::ssh::RunningExec for FinishedExec {
         Ok(ssh_manager_core::ssh::ExecOutcome {
             output: self.0.take().expect("run once")?,
             cancelled: false,
+            sudo_password_written: self.1,
         })
     }
 }
@@ -400,6 +414,7 @@ impl ssh_manager_core::ssh::RunningExec for NeverCompletingExec {
                 truncated: false,
             },
             cancelled: true,
+            sudo_password_written: None,
         })
     }
 }
@@ -566,7 +581,10 @@ pub(crate) fn session_with_second_opinion(
 }
 
 /// The command that `under_posix_sh` wrapped into `line` (`/bin/sh -c` and
-/// one quoted word), so the checks below read the sudo command itself.
+/// one quoted word), so the checks below read the sudo command itself. A line
+/// built by `sh_command_with_data_args` is turned back into the plain form,
+/// with each `"$N"` outside single quotes replaced by the single-quoted
+/// argument it stands for.
 pub(crate) fn under_posix_sh_inner(line: &str) -> String {
     let word = line
         .strip_prefix("/bin/sh -c ")
@@ -579,7 +597,42 @@ pub(crate) fn under_posix_sh_inner(line: &str) -> String {
             _ => out.push(c),
         }
     }
-    out
+    let Some(script) = out.strip_prefix("smart_ssh_run() { ") else {
+        return out;
+    };
+    let (script, data) = script
+        .split_once(" smart_ssh_run \"$@\" sh")
+        .unwrap_or_else(|| panic!("not a data-argument command: {line}"));
+    let body = script
+        .split_once("; }; LC_ALL=C;")
+        .unwrap_or_else(|| panic!("no decoder: {line}"))
+        .0;
+    let args: Vec<String> = data
+        .split_whitespace()
+        .map(|digits| {
+            let bytes: Vec<u8> = digits
+                .as_bytes()
+                .chunks(3)
+                .map(|c| u8::from_str_radix(std::str::from_utf8(c).unwrap(), 8).unwrap())
+                .collect();
+            String::from_utf8(bytes).unwrap()
+        })
+        .collect();
+    let (mut plain, mut quoted, mut rest) = (String::new(), false, body);
+    while let Some(c) = rest.chars().next() {
+        if !quoted && rest.starts_with("\"$") && rest.len() > 3 && rest.as_bytes()[3] == b'"' {
+            let arg = &args[usize::from(rest.as_bytes()[2] - b'0') - 1];
+            plain.push_str(&ssh_manager_core::ssh::elevated::shell_single_quote(arg));
+            rest = &rest[4..];
+            continue;
+        }
+        if c == '\'' {
+            quoted = !quoted;
+        }
+        plain.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    plain
 }
 
 pub(crate) fn output(stdout: &str) -> CommandOutput {

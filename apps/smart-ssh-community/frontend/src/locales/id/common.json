@@ -103,7 +103,6 @@
       "hint": "Tempat instans ini menyimpan datanya. Hanya tampilan — isi berkas tidak ditampilkan.",
       "database": "Basis data",
       "logs": "Log",
-      "hostKeys": "Kunci host",
       "wrappingFile": "Berkas kunci kata sandi utama",
       "mcpSettings": "Pengaturan MCP",
       "speechModels": "Model suara",
@@ -454,7 +453,7 @@
       "exact": "Persis: {{patterns}}",
       "exactPerSegment": "Persis per bagian: {{patterns}}",
       "pathScoped": "Direktori yang sama: {{patterns}}",
-      "lastArgOpen": "Argumen terakhir apa pun: {{patterns}}",
+      "lastArgOpen": "Argumen lanjutan apa pun: {{patterns}}",
       "subcommand": "Semua panggilan `{{names}}`: {{patterns}}",
       "tool": "Semua panggilan `{{names}}`: {{patterns}}"
     },
@@ -1648,6 +1647,20 @@
       "what": "Isi",
       "local": "Sekarang",
       "file": "Cadangan",
+      "security": {
+        "heading": "Cadangan ini mengubah pengaturan keamanan berikut:",
+        "weaker": "lebih lemah",
+        "on": "aktif",
+        "off": "nonaktif",
+        "unset": "bawaan",
+        "unknownProvider": "penyedia yang tidak dikenal",
+        "providerNameInFile": "nama dalam cadangan",
+        "unreadable": "Pengaturan keamanan Anda saat ini tidak dapat dibaca, sehingga tidak dapat dibandingkan. Setiap pengaturan yang diubah atau dihapus oleh cadangan ini tercantum sebagai kemungkinan lebih lemah.",
+        "entries_other": "{{count}} entri",
+        "keys": {
+          "localServerTags": "Tag server lokal"
+        }
+      },
       "sessions": "Sesi terbuka yang akan ditutup: {{count}}",
       "safety": "Data Anda saat ini disimpan dulu ke {{dir}}. Server Anda dipindahkan ke folder baru bernama “Previous data” dengan tanggal hari ini.",
       "pickDirTitle": "Pilih folder untuk cadangan pengaman",
@@ -1675,6 +1688,7 @@
       "typo": "Kode mengandung salah ketik.",
       "notBackup": "Ini bukan file cadangan Smart SSH. Daftar server berformat ssh_config diimpor dari daftar server.",
       "newerVersion": "Cadangan ini dibuat oleh Smart SSH versi lebih baru. Perbarui aplikasi dan coba lagi.",
+      "importChanged": "Data atau pengaturan keamanan Anda berubah saat dialog terbuka, sehingga tidak ada yang diimpor. Pilih file lagi dan mulai impor sekali lagi.",
       "failed": "Operasi gagal. Tidak ada yang diubah."
     }
   },

@@ -24,12 +24,33 @@ struct SudoWriteRun {
 async fn sudo_write_with_lstat(
     with_lstat: impl FnOnce(MockSftpSession, &str) -> MockSftpSession,
 ) -> SudoWriteRun {
+    sudo_write_with_ln(Some(output("")), with_lstat).await
+}
+
+/// Like [`sudo_write_with_lstat`], with `ln` answering `ln_output`; `None`
+/// stands for a transport error (no answer at all).
+async fn sudo_write_with_ln(
+    ln_output: Option<ssh_manager_core::ssh::CommandOutput>,
+    with_lstat: impl FnOnce(MockSftpSession, &str) -> MockSftpSession,
+) -> SudoWriteRun {
     let path = "/etc/nginx/nginx.conf";
-    let transport = MockSshTransport::default()
-        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
+    let mut transport = MockSshTransport::default()
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''ulimit -f ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S rm -f -- ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S install -m ",
+            output(""),
+        );
+    if let Some(ln_output) = ln_output {
+        transport = transport
+            .with_prefix_response("/bin/sh -c 'smart_ssh_run() { sudo -S ln -n -- ", ln_output);
+    }
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
         vec![
@@ -181,6 +202,114 @@ async fn test_sudo_fallback_backup_that_is_not_the_new_link_fails_closed() {
     })
     .await;
     assert_backup_refused(&run, "not the backup copy that was just made");
+}
+
+/// Issue #2032: a server that reports no size for either entry must not let
+/// the check pass because both sizes read as 0.
+#[tokio::test]
+async fn test_sudo_fallback_backup_with_no_size_on_either_side_fails_closed() {
+    let run = sudo_write_with_lstat(|sftp, path| {
+        lstat_backup_and_sibling(
+            sftp,
+            path,
+            Some(|mut e| {
+                e.size = 0;
+                e.size_reported = false;
+                e
+            }),
+            |mut e| {
+                e.size = 0;
+                e.size_reported = false;
+                e
+            },
+        )
+    })
+    .await;
+    assert_backup_refused(&run, "not the backup copy that was just made");
+}
+
+/// Issue #2032: a size reported on one side only fails as well.
+#[tokio::test]
+async fn test_sudo_fallback_backup_with_no_size_on_one_side_fails_closed() {
+    let run = sudo_write_with_lstat(|sftp, path| {
+        lstat_backup_and_sibling(
+            sftp,
+            path,
+            Some(|mut e| {
+                e.size_reported = false;
+                e
+            }),
+            |e| e,
+        )
+    })
+    .await;
+    assert_backup_refused(&run, "not the backup copy that was just made");
+}
+
+/// Issue #2032: a size missing on the intermediate copy only fails as well.
+#[tokio::test]
+async fn test_sudo_fallback_backup_with_no_size_on_the_copy_fails_closed() {
+    let run = sudo_write_with_lstat(|sftp, path| {
+        lstat_backup_and_sibling(sftp, path, Some(|e| e), |mut e| {
+            e.size_reported = false;
+            e
+        })
+    })
+    .await;
+    assert_backup_refused(&run, "not the backup copy that was just made");
+}
+
+/// `lstat` finds nothing at the backup name (before and after `ln`).
+fn backup_name_absent(sftp: MockSftpSession, path: &str) -> MockSftpSession {
+    let prefix = format!("{path}.smartssh-backup-");
+    sftp.with_lstat_rule(move |p| {
+        p.starts_with(&prefix)
+            .then(|| Err(SshError::ChannelError("no such file".into())))
+    })
+}
+
+/// Issue #2032: an `ln` whose result is unknown (transport error, or no exit
+/// status) may have linked inside a directory at the backup name, so the
+/// possible stray entry is removed too.
+#[tokio::test]
+async fn test_sudo_fallback_ln_with_unknown_result_removes_the_possible_stray_link() {
+    let mut no_status = output("");
+    no_status.exit_code = None;
+    for ln_output in [None, Some(no_status)] {
+        let run = sudo_write_with_ln(ln_output, backup_name_absent).await;
+        let rms = run
+            .commands
+            .iter()
+            .filter(|c| c.starts_with("sudo -S rm -f -- "))
+            .count();
+        assert_eq!(
+            rms, 2,
+            "sibling and possible stray removed: {:?}",
+            run.commands
+        );
+        assert!(
+            !run.commands
+                .iter()
+                .any(|c| c.starts_with("sudo -S install")),
+            "{:?}",
+            run.commands
+        );
+    }
+}
+
+/// Issue #2032: an `ln` that definitely failed (non-zero exit) placed
+/// nothing, so only the sibling is removed.
+#[tokio::test]
+async fn test_sudo_fallback_ln_with_non_zero_exit_removes_only_the_sibling() {
+    let mut failed = output("");
+    failed.exit_code = Some(1);
+    let run = sudo_write_with_ln(Some(failed), backup_name_absent).await;
+    let rms = run
+        .commands
+        .iter()
+        .filter(|c| c.starts_with("sudo -S rm -f -- "))
+        .count();
+    assert_eq!(rms, 1, "{:?}", run.commands);
 }
 
 /// Issue #1787: a name that already exists before `ln` fails the write

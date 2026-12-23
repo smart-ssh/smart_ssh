@@ -6,8 +6,9 @@ use ssh_manager_core::sync::lock_tolerating_poison;
 use tauri::{AppHandle, State};
 
 use app_logic::backup::{
-    export_backup, start_import, BackupKey, BackupKeyStatus, BackupOpError, ExportSummary,
-    ImportContext, ImportPreview, ImportStart, ImportSummary, PendingImport, SnapshotCounts,
+    export_backup, start_import, BackupKey, BackupKeyStatus, BackupOpError, ChangeValue,
+    ExportSummary, ImportContext, ImportPreview, ImportStart, ImportSummary, PendingImport,
+    SecurityChange, SnapshotCounts,
 };
 use app_logic::error::{CommandError, CommandResult};
 use app_logic::state::AppState;
@@ -40,6 +41,8 @@ fn command_error(err: BackupOpError) -> CommandError {
         BackupOpError::Format(BackupError::NewerVersion { .. }) => "BACKUP_NEWER_VERSION",
         BackupOpError::VerificationFailed => "BACKUP_VERIFICATION_FAILED",
         BackupOpError::HostKeysRestart => "HOST_KEYS_RESTART_REQUIRED",
+        // A confirmed import found other data than the preview showed.
+        BackupOpError::Conflict => "BACKUP_IMPORT_CHANGED",
         _ => "BACKUP_FAILED",
     };
     CommandError::with_code(err.to_string(), code)
@@ -252,6 +255,50 @@ pub struct BackupImportPreviewDto {
     pub file: BackupCountsDto,
     pub open_sessions: usize,
     pub safety_backup_dir: String,
+    pub needs_safety_backup: bool,
+    pub security_changes: Vec<BackupSecurityChangeDto>,
+    /// The local settings could not be read: `security_changes` lists every
+    /// key the import changes or removes as possibly weaker.
+    pub security_local_unreadable: bool,
+}
+
+/// One security setting the import changes (#2033). Only values of
+/// non-secret settings travel; lists are reduced to their length and the
+/// second-opinion provider is shown by its name in the backup (cleaned and
+/// capped by the import; the frontend quotes it).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupSecurityChangeDto {
+    pub key: String,
+    pub relaxing: bool,
+    /// `bool`, `number`, `count`, `text` (a provider name), `unknownProvider`
+    /// (an id that is not a provider of the backup) or `none` (removed, or no
+    /// provider selected).
+    pub value_kind: &'static str,
+    pub value: Option<String>,
+}
+
+/// I4.1: the confirmed import needs the device's backup key exactly when it
+/// writes a safety backup (not into empty local data, #2033).
+fn backup_key_missing(needs_safety_backup: bool, key_exists: bool) -> bool {
+    needs_safety_backup && !key_exists
+}
+
+fn security_change_dto(c: &SecurityChange) -> BackupSecurityChangeDto {
+    let (value_kind, value) = match &c.value {
+        ChangeValue::Bool(b) => ("bool", Some(b.to_string())),
+        ChangeValue::Number(n) => ("number", Some(n.to_string())),
+        ChangeValue::Count(n) => ("count", Some(n.to_string())),
+        ChangeValue::Provider(name) => ("text", Some(name.clone())),
+        ChangeValue::UnknownProvider => ("unknownProvider", None),
+        ChangeValue::NoProvider | ChangeValue::Removed => ("none", None),
+    };
+    BackupSecurityChangeDto {
+        key: c.key.clone(),
+        relaxing: c.relaxing,
+        value_kind,
+        value,
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -281,6 +328,9 @@ fn preview_dto(p: &ImportPreview) -> BackupImportPreviewDto {
         file: p.file.into(),
         open_sessions: p.open_sessions,
         safety_backup_dir: p.safety_backup_dir.to_string_lossy().into_owned(),
+        needs_safety_backup: p.needs_safety_backup,
+        security_changes: p.security_changes.iter().map(security_change_dto).collect(),
+        security_local_unreadable: p.security_local_unreadable,
     }
 }
 
@@ -428,7 +478,8 @@ async fn apply_restored_security_settings(app: &AppHandle, state: &AppState) {
 }
 
 /// I1–I3: opens the chosen file with a recovery code (`kind` = `code`) or a
-/// passphrase (`passphrase`). Changes nothing unless local data is empty.
+/// passphrase (`passphrase`). Changes nothing unless local data is empty, no
+/// security setting changes and the local ones could be compared.
 #[tauri::command]
 pub async fn start_backup_import(
     app: AppHandle,
@@ -491,12 +542,25 @@ pub async fn confirm_backup_import(
     slot: State<'_, BackupImportSlot>,
 ) -> CommandResult<BackupImportSummaryDto> {
     // I4.1: without a backup key the safety backup cannot be written; the
-    // pending import stays so the user can set the key up and retry.
-    if !BackupKey::status(&state.backup_store)
+    // pending import stays so the user can set the key up and retry. A safety
+    // backup is written when the preview promised one or local data exists now.
+    let safety_dir = lock_tolerating_poison(&slot.safety_dir)
+        .clone()
+        .unwrap_or_else(|| default_safety_dir(&app));
+    let sessions = crate::sessions::AppOpenSessions::new(app.clone());
+    let ctx = import_context(&state, &safety_dir, &sessions);
+    let needs_safety_backup = match slot.pending.lock().await.as_ref() {
+        Some(p) => p
+            .needs_safety_backup_now(&ctx)
+            .await
+            .map_err(command_error)?,
+        None => true,
+    };
+    let key_exists = BackupKey::status(&state.backup_store)
         .await
         .map_err(command_error)?
-        .exists
-    {
+        .exists;
+    if backup_key_missing(needs_safety_backup, key_exists) {
         return Err(command_error(BackupOpError::KeyRequired));
     }
     let Some(pending) = slot.pending.lock().await.take() else {
@@ -507,12 +571,19 @@ pub async fn confirm_backup_import(
     };
     // The pending import holds the decrypted content; the staged file is done.
     slot.clear_file();
-    let safety_dir = lock_tolerating_poison(&slot.safety_dir)
-        .take()
-        .unwrap_or_else(|| default_safety_dir(&app));
-    let sessions = crate::sessions::AppOpenSessions::new(app.clone());
-    let ctx = import_context(&state, &safety_dir, &sessions);
-    let summary = pending.confirm(&ctx).await.map_err(command_error)?;
+    let result = pending.confirm(&ctx).await;
+    if matches!(result, Err(BackupOpError::KeyRequired)) {
+        // Nothing was written (the key went away after the check above): keep
+        // the import and the chosen folder so the user can set the key up and
+        // retry.
+        let mut waiting = slot.pending.lock().await;
+        if waiting.is_none() {
+            *waiting = Some(pending);
+        }
+    } else {
+        *lock_tolerating_poison(&slot.safety_dir) = None;
+    }
+    let summary = result.map_err(command_error)?;
     apply_restored_security_settings(&app, &state).await;
     Ok(summary_dto(summary))
 }
@@ -529,6 +600,62 @@ pub async fn cancel_backup_import(slot: State<'_, BackupImportSlot>) -> CommandR
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2033: an import into empty data needs no backup key; one that saves
+    /// the previous data does.
+    #[test]
+    fn test_backup_key_is_needed_only_for_a_safety_backup() {
+        assert!(!backup_key_missing(false, false));
+        assert!(backup_key_missing(true, false));
+        assert!(!backup_key_missing(true, true));
+        assert!(!backup_key_missing(false, true));
+    }
+
+    /// #2033: the value kinds the import dialog renders; a list reaches the
+    /// frontend only as its length, a provider only as its name.
+    #[test]
+    fn test_security_change_dto_maps_value_kinds() {
+        let kinds = |value: ChangeValue| {
+            let d = security_change_dto(&SecurityChange {
+                key: "k".into(),
+                relaxing: true,
+                value,
+            });
+            (d.value_kind, d.value, d.relaxing)
+        };
+        assert_eq!(
+            kinds(ChangeValue::Bool(false)),
+            ("bool", Some("false".into()), true)
+        );
+        assert_eq!(
+            kinds(ChangeValue::Number(15)),
+            ("number", Some("15".into()), true)
+        );
+        assert_eq!(
+            kinds(ChangeValue::Count(2)),
+            ("count", Some("2".into()), true)
+        );
+        assert_eq!(
+            kinds(ChangeValue::Provider("Local model".into())),
+            ("text", Some("Local model".into()), true)
+        );
+        assert_eq!(
+            kinds(ChangeValue::UnknownProvider),
+            ("unknownProvider", None, true)
+        );
+        assert_eq!(kinds(ChangeValue::NoProvider), ("none", None, true));
+        assert_eq!(kinds(ChangeValue::Removed), ("none", None, true));
+    }
+
+    /// #2033: an import that finds other data than the preview showed has its
+    /// own code, which the dialog shows as "start the import again".
+    #[test]
+    fn test_a_changed_import_has_its_own_code() {
+        assert_eq!(
+            command_error(BackupOpError::Conflict).code,
+            Some("BACKUP_IMPORT_CHANGED")
+        );
+    }
 
     /// Issue #887: every backup failure reaches the frontend with a code.
     #[test]
