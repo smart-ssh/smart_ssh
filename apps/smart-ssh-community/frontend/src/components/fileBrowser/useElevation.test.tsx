@@ -203,6 +203,21 @@ describe("useElevation", () => {
     expect(sftpElevationEnable).not.toHaveBeenCalled();
   });
 
+  it("an open stop prompt is dropped when the mode ends meanwhile", async () => {
+    vi.mocked(sftpElevationEnable).mockResolvedValue(active());
+    const { result } = setup();
+    await act(() => result.current.handleToggleElevation());
+    vi.mocked(sftpElevationDisable).mockResolvedValue({ disabled: false, runningOperations: [{ id: "t1" }] as never });
+    await act(() => result.current.handleToggleElevation());
+    expect(result.current.stopPrompt?.action).toEqual({ kind: "disable" });
+    act(() => revoked({ sessionId: "s1" }));
+    expect(result.current.elevated).toBe(false);
+    expect(result.current.stopPrompt).toBeNull();
+    vi.mocked(sftpElevationDisable).mockClear();
+    await act(() => result.current.confirmStopPrompt());
+    expect(sftpElevationDisable).not.toHaveBeenCalledWith("s1", true);
+  });
+
   it("a stop prompt that arrives after the mode changed is not shown", async () => {
     let resolveEnable!: (v: ReturnType<typeof active>) => void;
     vi.mocked(sftpElevationEnable).mockReturnValueOnce(new Promise((r) => { resolveEnable = r; }));
