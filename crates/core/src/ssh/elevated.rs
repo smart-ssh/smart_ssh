@@ -79,6 +79,41 @@ pub fn shell_single_quote(s: &str) -> String {
     out
 }
 
+/// The fixed part of [`sh_command_with_data_args`] that follows the body:
+/// decodes every positional argument (bytes as three octal digits each) and
+/// calls `r` with the decoded values. A `x` is appended inside the command
+/// substitution and cut off again, so trailing newlines survive.
+const DATA_ARGS_DECODER: &str = r#"d() { s=$1; o=; while [ -n "$s" ]; do t=${s#???}; c=${s%"$t"}; o="$o\0$c"; s=$t; done; printf '%b' "$o"; }; n=$#; while [ "$n" -gt 0 ]; do v=$(d "$1"; printf x); set -- "$@" "${v%x}"; shift; n=$((n-1)); done; r "$@""#;
+
+/// Octal digits of every byte of `s`, three per byte (the form
+/// [`DATA_ARGS_DECODER`] reads).
+fn encode_data_arg(s: &str) -> String {
+    s.bytes().map(|b| format!("{b:03o}")).collect()
+}
+
+/// A command line for the SSH exec channel that runs the POSIX `body` under
+/// `/bin/sh -c` with `args` as `"$1"`, `"$2"`, …, so no part of an argument
+/// reaches the login shell of the account (csh/tcsh/fish treat `!`, newlines
+/// and more specially even inside quotes). The line contains only the fixed
+/// script and the arguments as octal digits; `/bin/sh` decodes them into
+/// the exact bytes. `body` must be fixed text: it is quoted for the login
+/// shell like any other word, never built from user input. Arguments must
+/// not contain a NUL byte (a path cannot) and the body must not end the
+/// shell with `exit`: it runs as the function `r`.
+pub fn sh_command_with_data_args(body: &str, args: &[&str]) -> String {
+    let script = format!("r() {{ {body}; }}; {DATA_ARGS_DECODER}");
+    let mut line = format!("/bin/sh -c {} sh", shell_single_quote(&script));
+    for arg in args {
+        line.push(' ');
+        if arg.is_empty() {
+            line.push_str("''");
+        } else {
+            line.push_str(&encode_data_arg(arg));
+        }
+    }
+    line
+}
+
 /// Probe-Kommando zur Pfad-Erkennung: [`posix_sftp_server_probe`] unter
 /// `/bin/sh -c`, damit es unabhängig von der Login-Shell (csh/tcsh/fish)
 /// läuft. Ausgabe und Exit-Codes wie dort.
@@ -426,6 +461,26 @@ pub fn classify_sudo_check(output: &CommandOutput) -> SudoCheck {
 
 #[cfg(test)]
 mod tests {
+    /// The line holds only the fixed script and octal digits; `/bin/sh`
+    /// decodes the exact bytes, including trailing newlines and an empty one.
+    #[cfg(unix)]
+    #[test]
+    fn test_sh_command_with_data_args_delivers_exact_bytes() {
+        let args = ["a'b!c$d`e f\n\\", "-rf", "\n\n", "caf\u{e9}", ""];
+        let line = sh_command_with_data_args("printf '%s\\0' \"$@\"", &args);
+        assert!(!line.contains("rf") && !line.contains("caf"), "{line}");
+        let out = std::process::Command::new("sh")
+            .args(["-c", &line])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let got: Vec<String> = String::from_utf8(out.stdout)
+            .unwrap()
+            .split_terminator('\0')
+            .map(str::to_string)
+            .collect();
+        assert_eq!(got, args);
+    }
     use super::*;
 
     /// Issue #1208: the command built for the password path is rated red and

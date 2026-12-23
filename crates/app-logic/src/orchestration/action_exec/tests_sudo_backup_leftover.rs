@@ -48,12 +48,15 @@ async fn sudo_backup_error_in(
     };
     let transport = MockSshTransport::default()
         .with_prefix_response(
-            "/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ",
+            "/bin/sh -c 'r() { sudo -S sh -c '\\''ulimit -f ",
             step(cp_exit, "cp: failed"),
         )
-        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", step(ln_exit, "ln: failed"))
         .with_prefix_response(
-            "/bin/sh -c 'sudo -S rm -f -- ",
+            "/bin/sh -c 'r() { sudo -S ln -n -- ",
+            step(ln_exit, "ln: failed"),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'r() { sudo -S rm -f -- ",
             step(rm_exit, "rm: connection lost"),
         );
     let executed = transport.executed_handle();

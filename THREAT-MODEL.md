@@ -202,12 +202,14 @@ the proposed command or path text as is**, without redaction
   revokes a running channel at once. It only restricts; it never lifts a check.
   Commands the app itself builds and runs over the exec channel either
   contain only values from a fixed safe character set (the sudo check, the
-  start of `sftp-server`) or run under `/bin/sh -c` (the sudo write fallback,
-  the probes of the elevated file browser), with every value quoted so that
-  sh, bash, zsh, csh/tcsh and fish read it the same way; the login shell of
-  the account then only passes one quoted word on. A file path with control characters is refused before the
-  write fallback runs ([Spec 0020](docs/specs/0020-sftp-file-transfer.md),
-  §4.3).
+  start of `sftp-server`) or run under `/bin/sh -c`. The probes of the elevated file
+  browser quote every value so that sh, bash, zsh, csh/tcsh and fish read it
+  the same way. The sudo write fallback passes its file paths as octal digits
+  after a fixed script, which `/bin/sh` decodes into positional arguments, so
+  no path text reaches the login shell at all (newlines and `!` stay data
+  for csh/tcsh/fish) and a path starting with `-` follows `--`. Only a path
+  with a NUL byte is refused before the fallback runs
+  ([Spec 0020](docs/specs/0020-sftp-file-transfer.md), §4.3).
 
 - **Connect-time capability probes (issue #1666).** Without an SFTP
   subsystem the connect and the reconnect start a non-elevated `sftp-server`

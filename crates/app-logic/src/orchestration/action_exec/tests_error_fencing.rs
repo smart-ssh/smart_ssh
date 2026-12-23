@@ -179,10 +179,13 @@ async fn test_sudo_write_fallback_error_is_fenced() {
         truncated: false,
     };
     let transport = MockSshTransport::default()
-        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S install -m 644 ", failed_install);
+        .with_prefix_response(
+            "/bin/sh -c 'r() { sudo -S sh -c '\\''ulimit -f ",
+            output(""),
+        )
+        .with_prefix_response("/bin/sh -c 'r() { sudo -S ln -n -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'r() { sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'r() { sudo -S install -m 644 ", failed_install);
     let mut session = test_session_allowing_everything(
         vec![
             AiEvent::ActionProposed(AiAction::WriteRemoteFile {
