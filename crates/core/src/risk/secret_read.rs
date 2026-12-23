@@ -418,6 +418,10 @@ pub(super) struct ShellWord {
     /// the others hand it to the program as an argument. `redirection` stays
     /// `false` for it: callers read it both ways ([`ShellWord::skipped`]).
     pub(super) fd_unsure: bool,
+    /// Which kind of doubtful descriptor it is (`FD_*` bits, `0` when
+    /// `fd_unsure` is `false`). Real shells read the kinds independently of
+    /// each other, so a walk covering every subset sees every mix.
+    pub(super) fd_class: u8,
     /// A quote or backslash was part of the word: it is then a descriptor
     /// only in some shells (see `fd_unsure`; `'2'>f` hands `2` to the program).
     quoted: bool,
@@ -427,11 +431,26 @@ pub(super) struct ShellWord {
     split_unsure: bool,
 }
 
+/// A quoted number before `<`/`>` (`'2'>f`).
+pub(super) const FD_QUOTED: u8 = 1;
+/// An unquoted number of several digits (`10>f`).
+pub(super) const FD_MULTI_DIGIT: u8 = 2;
+/// A named descriptor (`{fd}>f`).
+pub(super) const FD_NAMED: u8 = 4;
+/// Every kind of doubtful descriptor.
+pub(super) const FD_ALL: u8 = FD_QUOTED | FD_MULTI_DIGIT | FD_NAMED;
+
 impl ShellWord {
     /// Is this word removed before the program runs? `wide` also counts the
     /// words only some shells read as a descriptor (`fd_unsure`).
     pub(super) fn skipped(&self, wide: bool) -> bool {
-        self.redirection || (wide && self.fd_unsure)
+        self.skipped_in(if wide { FD_ALL } else { 0 })
+    }
+
+    /// Same for one reading of the doubtful descriptors: those whose kind is
+    /// in `kinds` (`FD_*` bits) are descriptors, the others arguments.
+    pub(super) fn skipped_in(&self, kinds: u8) -> bool {
+        self.redirection || self.fd_class & kinds != 0
     }
 
     /// Reaches the program as an argument for sure: a plain literal word that
@@ -447,6 +466,19 @@ impl ShellWord {
             || self.unquoted_glob
             || self.expands
             || self.split_unsure)
+    }
+}
+
+/// The `FD_*` kind of a word that is doubtful as a descriptor, else `0`.
+fn fd_class(word: &ShellWord) -> u8 {
+    if !word.fd_unsure {
+        0
+    } else if word.quoted {
+        FD_QUOTED
+    } else if word.text.starts_with('{') {
+        FD_NAMED
+    } else {
+        FD_MULTI_DIGIT
     }
 }
 
@@ -556,6 +588,7 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                             && current.text.len() == 1
                             && current.text.bytes().all(|b| b.is_ascii_digit());
                         current.fd_unsure = looks_like_fd && !sure_fd;
+                        current.fd_class = fd_class(&current);
                         current.redirection = redirect_next || sure_fd;
                         redirect_next = false;
                         words.push(std::mem::take(&mut current));

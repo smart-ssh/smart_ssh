@@ -1,7 +1,7 @@
 //! Quote-aware word check for `sftp-server` invocations (Issues #1208,
 //! #1230, #1232).
 
-use super::secret_read::{shell_words, ShellWord, RESHELL_COMMANDS};
+use super::secret_read::{shell_words, ShellWord, FD_ALL, RESHELL_COMMANDS};
 use super::wrapper_state::{WrapperState, WrapperStep};
 use crate::filter::{classify_sudo_option, SudoOption};
 
@@ -47,32 +47,24 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
     let words = shell_words(command);
     // A number or `{name}` before a redirection is a descriptor in some
     // shells and an argument in others (`nice -n 10>f sftp-server` hands the
-    // program name to `-n` only in the second reading): walk both readings.
-    if words.iter().any(|word| word.fd_unsure) {
-        let as_redirections: Vec<_> = words
-            .iter()
-            .cloned()
-            .map(|mut word| {
-                word.redirection |= word.fd_unsure;
-                word
-            })
-            .collect();
-        let found = [words, as_redirections]
-            .map(|words| walk_words(&words, depth, strict))
-            .into_iter();
-        return found
-            .reduce(|a, b| match (a, b) {
-                (WordCheck::Found, _) | (_, WordCheck::Found) => WordCheck::Found,
-                (WordCheck::TooDeep, _) | (_, WordCheck::TooDeep) => WordCheck::TooDeep,
-                _ => WordCheck::Clean,
-            })
-            .unwrap_or(WordCheck::Clean);
-    }
-    walk_words(&words, depth, strict)
+    // program name to `-n` only in the second reading), and the kinds
+    // (quoted, several digits, `{name}`) are decided independently: walk
+    // every subset of the kinds present, any finding counts.
+    let present = words.iter().fold(0, |kinds, word| kinds | word.fd_class);
+    (0..=FD_ALL)
+        .filter(|kinds| kinds & !present == 0)
+        .map(|kinds| walk_words(&words, kinds, depth, strict))
+        .reduce(|a, b| match (a, b) {
+            (WordCheck::Found, _) | (_, WordCheck::Found) => WordCheck::Found,
+            (WordCheck::TooDeep, _) | (_, WordCheck::TooDeep) => WordCheck::TooDeep,
+            _ => WordCheck::Clean,
+        })
+        .unwrap_or(WordCheck::Clean)
 }
 
-/// One reading of the words of a command (see [`sftp_server_word_check_mode`]).
-fn walk_words(words: &[ShellWord], depth: usize, strict: bool) -> WordCheck {
+/// One reading of the words of a command (see [`sftp_server_word_check_mode`]):
+/// the doubtful descriptors of the kinds in `fd_kinds` are redirection words.
+fn walk_words(words: &[ShellWord], fd_kinds: u8, depth: usize, strict: bool) -> WordCheck {
     let lower_texts: Vec<String> = words.iter().map(|w| w.text.to_lowercase()).collect();
     let name = |text: &str| text.rsplit('/').next().unwrap_or("").to_string();
     let has_reshell = lower_texts
@@ -103,7 +95,8 @@ fn walk_words(words: &[ShellWord], depth: usize, strict: bool) -> WordCheck {
         // Such a word is still looked at for the program name and for code
         // it hands to a shell (`sh <<< "sftp-server"`); only its effect on
         // the command position is skipped.
-        let skipped = word.redirection && !word.stage_start;
+        let is_redirection = word.skipped_in(fd_kinds);
+        let skipped = is_redirection && !word.stage_start;
         if at_command_position && !skipped {
             if let Some(state) = in_wrapper.as_mut() {
                 match state.step(&word.text, &mut skip_argument) {
@@ -171,7 +164,7 @@ fn walk_words(words: &[ShellWord], depth: usize, strict: bool) -> WordCheck {
             }
             at_command_position = is_prefix;
         }
-        if word.redirection && word.stage_start {
+        if is_redirection && word.stage_start {
             // Dash reading of `&>f`: `f` is a redirection target, the
             // command position of the new stage is still ahead.
             at_command_position = true;

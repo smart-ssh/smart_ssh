@@ -377,3 +377,31 @@ fn word_walk_reads_shell_dependent_descriptor_words_both_ways() {
         );
     }
 }
+
+/// Real shells decide the kinds of doubtful descriptor words (quoted number,
+/// several digits, `{name}`) independently, so one command can read them
+/// differently. Neither "all descriptors" nor "all arguments" finds these.
+#[test]
+fn word_walk_reads_each_kind_of_descriptor_word_on_its_own() {
+    for command in [
+        // several digits are a descriptor, the quoted number is `-n`'s value
+        "sudo -u 10>/dev/null '2'>/dev/null sftp-server",
+        // the quoted number is a descriptor, the several digits are `-n`'s value
+        "sudo -u '2'>/dev/null 10>/dev/null sftp-server",
+        "sudo -u {fd}>/dev/null 10>/dev/null sftp-server",
+        "sudo -u 10>/dev/null {fd}>/dev/null sftp-server",
+        "sudo -u '2'>/dev/null {fd}>/dev/null sftp-server",
+        "sudo -u {fd}>/dev/null '2'>/dev/null sftp-server",
+    ] {
+        assert_eq!(
+            super::sftp_word_check::sftp_server_word_check_for_tests(command),
+            "found",
+            "{command}"
+        );
+        assert_eq!(
+            RuleBasedRiskClassifier.classify(command).server_risk,
+            RiskLevel::Red,
+            "not red: {command}"
+        );
+    }
+}
