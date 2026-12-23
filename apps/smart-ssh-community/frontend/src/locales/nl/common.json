@@ -1660,6 +1660,24 @@
       "what": "Gegevens",
       "local": "Nu",
       "file": "Back-up",
+      "security": {
+        "heading": "Deze back-up wijzigt deze beveiligingsinstellingen:",
+        "weaker": "zwakker",
+        "on": "aan",
+        "off": "uit",
+        "unset": "standaard",
+        "entries": "{{count}} items",
+        "keys": {
+          "redRiskAlwaysConfirm": "Altijd bevestigen bij rood risico",
+          "riskClassifierEnabled": "Second opinion van de AI",
+          "riskClassifierProviderId": "Aanbieder van de second opinion",
+          "localServerTags": "Tags van de lokale server",
+          "elevatedIdleTimeoutMinutes": "Time-out bij inactiviteit van verhoogde modus (min)",
+          "mcpServerEnabled": "MCP-server",
+          "mcpServerAllowedServerIds": "Toegestane servers van MCP-server",
+          "mcpServerConfirmTimeoutSecs": "Time-out voor MCP-bevestiging (s)"
+        }
+      },
       "sessions": "Open sessies die worden gesloten: {{count}}",
       "safety": "Je huidige gegevens worden eerst opgeslagen in {{dir}}. Je servers gaan naar een nieuwe map “Previous data” met de datum van vandaag.",
       "pickDirTitle": "Kies een map voor de veiligheidsback-up",

@@ -1660,6 +1660,24 @@
       "what": "Adatok",
       "local": "Most",
       "file": "Mentés",
+      "security": {
+        "heading": "Ez a mentés módosítja ezeket a biztonsági beállításokat:",
+        "weaker": "gyengébb",
+        "on": "be",
+        "off": "ki",
+        "unset": "alapértelmezett",
+        "entries": "{{count}} elem",
+        "keys": {
+          "redRiskAlwaysConfirm": "Piros kockázatnál mindig kérjen megerősítést",
+          "riskClassifierEnabled": "MI második vélemény",
+          "riskClassifierProviderId": "Második vélemény szolgáltatója",
+          "localServerTags": "A helyi kiszolgáló címkéi",
+          "elevatedIdleTimeoutMinutes": "Emelt mód tétlenségi időkorlátja (perc)",
+          "mcpServerEnabled": "MCP-kiszolgáló",
+          "mcpServerAllowedServerIds": "MCP-kiszolgáló engedélyezési listája",
+          "mcpServerConfirmTimeoutSecs": "MCP-megerősítés időkorlátja (mp)"
+        }
+      },
       "sessions": "Bezárásra kerülő nyitott munkamenetek: {{count}}",
       "safety": "A jelenlegi adatok előbb ide kerülnek: {{dir}}. A szerverek egy új, “Previous data” nevű, mai dátumú mappába kerülnek.",
       "pickDirTitle": "Mappa kiválasztása a biztonsági mentéshez",

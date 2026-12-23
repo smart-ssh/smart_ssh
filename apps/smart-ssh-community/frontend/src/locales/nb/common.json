@@ -1660,6 +1660,24 @@
       "what": "Innhold",
       "local": "Nå",
       "file": "Sikkerhetskopi",
+      "security": {
+        "heading": "Denne sikkerhetskopien endrer disse sikkerhetsinnstillingene:",
+        "weaker": "svakere",
+        "on": "på",
+        "off": "av",
+        "unset": "standard",
+        "entries": "{{count}} oppføringer",
+        "keys": {
+          "redRiskAlwaysConfirm": "Bekreft alltid ved rød risiko",
+          "riskClassifierEnabled": "KI-ens second opinion",
+          "riskClassifierProviderId": "Leverandør for second opinion",
+          "localServerTags": "Merker på den lokale serveren",
+          "elevatedIdleTimeoutMinutes": "Tidsavbrudd for inaktivitet i utvidet modus (min)",
+          "mcpServerEnabled": "MCP-server",
+          "mcpServerAllowedServerIds": "Tillatelsesliste for MCP-server",
+          "mcpServerConfirmTimeoutSecs": "Tidsavbrudd for MCP-bekreftelse (s)"
+        }
+      },
       "sessions": "Åpne økter som lukkes: {{count}}",
       "safety": "Dine nåværende data lagres først i {{dir}}. Serverne dine flyttes til en ny mappe kalt “Previous data” med dagens dato.",
       "pickDirTitle": "Velg mappe for sikkerhetskopien",

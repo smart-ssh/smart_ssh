@@ -1647,6 +1647,24 @@
       "what": "数据",
       "local": "当前",
       "file": "备份",
+      "security": {
+        "heading": "此备份会更改以下安全设置:",
+        "weaker": "更弱",
+        "on": "开",
+        "off": "关",
+        "unset": "默认",
+        "entries": "{{count}} 项",
+        "keys": {
+          "redRiskAlwaysConfirm": "红色风险时始终确认",
+          "riskClassifierEnabled": "AI 第二意见",
+          "riskClassifierProviderId": "第二意见提供方",
+          "localServerTags": "本地服务器的标签",
+          "elevatedIdleTimeoutMinutes": "提升模式空闲超时(分钟)",
+          "mcpServerEnabled": "MCP 服务器",
+          "mcpServerAllowedServerIds": "MCP 服务器允许列表",
+          "mcpServerConfirmTimeoutSecs": "MCP 确认超时(秒)"
+        }
+      },
       "sessions": "将被关闭的打开会话：{{count}}",
       "safety": "当前数据会先保存到 {{dir}}。你的服务器会移到带今天日期的新文件夹“Previous data”中。",
       "pickDirTitle": "选择安全备份的文件夹",

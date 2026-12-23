@@ -1660,6 +1660,24 @@
       "what": "डेटा",
       "local": "अभी",
       "file": "बैकअप",
+      "security": {
+        "heading": "यह बैकअप इन सुरक्षा सेटिंग्स को बदलता है:",
+        "weaker": "कमज़ोर",
+        "on": "चालू",
+        "off": "बंद",
+        "unset": "डिफ़ॉल्ट",
+        "entries": "{{count}} प्रविष्टियाँ",
+        "keys": {
+          "redRiskAlwaysConfirm": "लाल जोखिम पर हमेशा पुष्टि करें",
+          "riskClassifierEnabled": "AI की दूसरी राय",
+          "riskClassifierProviderId": "दूसरी राय का प्रदाता",
+          "localServerTags": "लोकल सर्वर के टैग",
+          "elevatedIdleTimeoutMinutes": "उन्नत मोड का निष्क्रियता समय (मिनट)",
+          "mcpServerEnabled": "MCP सर्वर",
+          "mcpServerAllowedServerIds": "MCP सर्वर की अनुमति सूची",
+          "mcpServerConfirmTimeoutSecs": "MCP पुष्टि की समय-सीमा (सेकंड)"
+        }
+      },
       "sessions": "बंद होने वाले खुले सेशन: {{count}}",
       "safety": "आपका मौजूदा डेटा पहले {{dir}} में सहेजा जाता है। आपके सर्वर आज की तारीख वाले नए फ़ोल्डर “Previous data” में चले जाते हैं।",
       "pickDirTitle": "सुरक्षा बैकअप के लिए फ़ोल्डर चुनें",

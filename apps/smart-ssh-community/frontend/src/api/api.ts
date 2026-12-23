@@ -1063,6 +1063,17 @@ export interface BackupImportPreviewDto {
   file: BackupCountsDto;
   openSessions: number;
   safetyBackupDir: string;
+  /** False when local data is empty: nothing to save, no backup key needed. */
+  needsSafetyBackup: boolean;
+  /** Security settings the backup changes (#2033); empty without the section. */
+  securityChanges: BackupSecurityChangeDto[];
+}
+export interface BackupSecurityChangeDto {
+  key: string;
+  /** The change lowers a protection. */
+  relaxing: boolean;
+  valueKind: "bool" | "number" | "count" | "text" | "none";
+  value: string | null;
 }
 export interface BackupImportSummaryDto {
   counts: BackupCountsDto;

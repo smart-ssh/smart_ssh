@@ -1686,6 +1686,24 @@
       "what": "Dane",
       "local": "Teraz",
       "file": "Kopia",
+      "security": {
+        "heading": "Ta kopia zapasowa zmienia te ustawienia bezpieczeństwa:",
+        "weaker": "słabsze",
+        "on": "włączone",
+        "off": "wyłączone",
+        "unset": "domyślne",
+        "entries": "Wpisów: {{count}}",
+        "keys": {
+          "redRiskAlwaysConfirm": "Zawsze potwierdzaj przy czerwonym ryzyku",
+          "riskClassifierEnabled": "Druga opinia AI",
+          "riskClassifierProviderId": "Dostawca drugiej opinii",
+          "localServerTags": "Tagi serwera lokalnego",
+          "elevatedIdleTimeoutMinutes": "Limit bezczynności trybu podwyższonego (min)",
+          "mcpServerEnabled": "Serwer MCP",
+          "mcpServerAllowedServerIds": "Lista dozwolonych serwera MCP",
+          "mcpServerConfirmTimeoutSecs": "Limit czasu potwierdzenia MCP (s)"
+        }
+      },
       "sessions": "Otwarte sesje do zamknięcia: {{count}}",
       "safety": "Bieżące dane są najpierw zapisywane w {{dir}}. Serwery trafiają do nowego folderu “Previous data” z dzisiejszą datą.",
       "pickDirTitle": "Wybierz folder na kopię zapasową",

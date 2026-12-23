@@ -1660,6 +1660,24 @@
       "what": "Tiedot",
       "local": "Nyt",
       "file": "Varmuuskopio",
+      "security": {
+        "heading": "Tämä varmuuskopio muuttaa näitä suojausasetuksia:",
+        "weaker": "heikompi",
+        "on": "päällä",
+        "off": "pois",
+        "unset": "oletus",
+        "entries": "{{count}} kohtaa",
+        "keys": {
+          "redRiskAlwaysConfirm": "Vahvista aina punaisen riskin kohdalla",
+          "riskClassifierEnabled": "Tekoälyn toinen mielipide",
+          "riskClassifierProviderId": "Toisen mielipiteen tarjoaja",
+          "localServerTags": "Paikallisen palvelimen tunnisteet",
+          "elevatedIdleTimeoutMinutes": "Korotetun tilan joutoaika (min)",
+          "mcpServerEnabled": "MCP-palvelin",
+          "mcpServerAllowedServerIds": "MCP-palvelimen sallittujen luettelo",
+          "mcpServerConfirmTimeoutSecs": "MCP-vahvistuksen aikaraja (s)"
+        }
+      },
       "sessions": "Suljettavat avoimet istunnot: {{count}}",
       "safety": "Nykyiset tiedot tallennetaan ensin kohteeseen {{dir}}. Palvelimesi siirtyvät uuteen kansioon “Previous data” tämän päivän päiväyksellä.",
       "pickDirTitle": "Valitse kansio turvavarmuuskopiolle",

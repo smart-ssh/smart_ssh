@@ -1686,6 +1686,24 @@
       "what": "Данные",
       "local": "Сейчас",
       "file": "Копия",
+      "security": {
+        "heading": "Эта резервная копия меняет следующие настройки безопасности:",
+        "weaker": "слабее",
+        "on": "вкл.",
+        "off": "выкл.",
+        "unset": "по умолчанию",
+        "entries": "Записей: {{count}}",
+        "keys": {
+          "redRiskAlwaysConfirm": "Всегда подтверждать при красном риске",
+          "riskClassifierEnabled": "Второе мнение ИИ",
+          "riskClassifierProviderId": "Поставщик второго мнения",
+          "localServerTags": "Теги локального сервера",
+          "elevatedIdleTimeoutMinutes": "Тайм-аут простоя повышенного режима (мин)",
+          "mcpServerEnabled": "Сервер MCP",
+          "mcpServerAllowedServerIds": "Список разрешённых серверов MCP",
+          "mcpServerConfirmTimeoutSecs": "Тайм-аут подтверждения MCP (с)"
+        }
+      },
       "sessions": "Открытых сеансов, которые будут закрыты: {{count}}",
       "safety": "Текущие данные сначала сохраняются в {{dir}}. Ваши серверы переносятся в новую папку “Previous data” с сегодняшней датой.",
       "pickDirTitle": "Выберите папку для резервной копии",

@@ -1673,6 +1673,24 @@
       "what": "Données",
       "local": "Actuel",
       "file": "Sauvegarde",
+      "security": {
+        "heading": "Cette sauvegarde modifie ces paramètres de sécurité :",
+        "weaker": "plus faible",
+        "on": "activé",
+        "off": "désactivé",
+        "unset": "par défaut",
+        "entries": "{{count}} entrées",
+        "keys": {
+          "redRiskAlwaysConfirm": "Toujours confirmer en cas de risque rouge",
+          "riskClassifierEnabled": "Second avis de l’IA",
+          "riskClassifierProviderId": "Fournisseur du second avis",
+          "localServerTags": "Étiquettes du serveur local",
+          "elevatedIdleTimeoutMinutes": "Délai d’inactivité du mode élevé (min)",
+          "mcpServerEnabled": "Serveur MCP",
+          "mcpServerAllowedServerIds": "Liste d’autorisation du serveur MCP",
+          "mcpServerConfirmTimeoutSecs": "Délai de confirmation MCP (s)"
+        }
+      },
       "sessions": "Sessions ouvertes qui seront fermées : {{count}}",
       "safety": "Vos données actuelles sont d’abord enregistrées dans {{dir}}. Vos serveurs vont dans un nouveau dossier « Previous data » portant la date du jour.",
       "pickDirTitle": "Choisir un dossier pour la sauvegarde de sécurité",

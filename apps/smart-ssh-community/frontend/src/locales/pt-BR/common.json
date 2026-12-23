@@ -1673,6 +1673,24 @@
       "what": "Dados",
       "local": "Agora",
       "file": "Cópia",
+      "security": {
+        "heading": "Este backup altera estas configurações de segurança:",
+        "weaker": "mais fraco",
+        "on": "ativado",
+        "off": "desativado",
+        "unset": "padrão",
+        "entries": "{{count}} entradas",
+        "keys": {
+          "redRiskAlwaysConfirm": "Sempre confirmar em risco vermelho",
+          "riskClassifierEnabled": "Segunda opinião da IA",
+          "riskClassifierProviderId": "Provedor da segunda opinião",
+          "localServerTags": "Tags do servidor local",
+          "elevatedIdleTimeoutMinutes": "Tempo de inatividade do modo elevado (min)",
+          "mcpServerEnabled": "Servidor MCP",
+          "mcpServerAllowedServerIds": "Lista de permitidos do servidor MCP",
+          "mcpServerConfirmTimeoutSecs": "Tempo limite de confirmação do MCP (s)"
+        }
+      },
       "sessions": "Sessões abertas que serão fechadas: {{count}}",
       "safety": "Seus dados atuais são salvos antes em {{dir}}. Seus servidores vão para uma nova pasta “Previous data” com a data de hoje.",
       "pickDirTitle": "Escolher uma pasta para o backup de segurança",

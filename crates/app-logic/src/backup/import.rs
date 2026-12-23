@@ -13,6 +13,7 @@ use base64::Engine;
 use persistence_sqlite::{DatabaseSnapshot, ImportPlan, SecuritySettingRow, SqliteBackupStore};
 use ssh_manager_core::backup::{open, BackupSecret, MAX_FILE_BYTES};
 
+use super::security_diff::{security_changes, SecurityChange};
 use super::validate::validate;
 use super::{export_backup, BackupOpError, HostKeyRow, Snapshot, SnapshotCounts, KNOWN_SECTIONS};
 use crate::host_key_store::DatabaseHostKeyStore;
@@ -86,6 +87,12 @@ pub struct ImportPreview {
     pub open_sessions: usize,
     /// Where the safety backup goes by default.
     pub safety_backup_dir: PathBuf,
+    /// Security settings whose stored value the import changes; empty when
+    /// the file has no security section (#2033).
+    pub security_changes: Vec<SecurityChange>,
+    /// The local data is not empty: the confirmed import writes a safety
+    /// backup first (I4) and needs the backup key for it.
+    pub needs_safety_backup: bool,
 }
 
 /// I8: what the user is told afterwards.
@@ -105,9 +112,10 @@ pub struct ImportSummary {
 /// Result of [`start_import`] / [`start_import_snapshot`].
 #[derive(Debug)]
 pub enum ImportStart {
-    /// Local data was empty (I2): done.
+    /// Local data was empty and no security setting changes (I2): done.
     Imported(ImportSummary),
-    /// Local data exists: show the counts and ask (I3).
+    /// Local data exists or a security setting changes: show the counts and
+    /// the changes and ask (I3).
     NeedsConfirmation(Box<PendingImport>),
 }
 
@@ -197,15 +205,24 @@ async fn start_snapshot(
     snapshot: Snapshot,
 ) -> Result<ImportStart, BackupOpError> {
     validate(&snapshot)?;
-    let local = Snapshot::read(ctx.store, ctx.host_keys).await?.counts();
+    let current = Snapshot::read(ctx.store, ctx.host_keys).await?;
+    let local = current.counts();
+    let security_changes = security_changes(
+        current.security_settings.as_deref(),
+        snapshot.security_settings.as_deref(),
+    );
     let preview = ImportPreview {
         local,
         file: snapshot.counts(),
         open_sessions: ctx.sessions.affected(),
         safety_backup_dir: ctx.safety_dir.to_path_buf(),
+        needs_safety_backup: !is_empty(&local),
+        security_changes,
     };
     let pending = PendingImport { snapshot, preview };
-    if is_empty(&local) {
+    // I2, narrowed (#2033): a backup must not change a security setting
+    // unseen, so empty local data skips the confirmation only when none changes.
+    if is_empty(&local) && pending.preview.security_changes.is_empty() {
         return pending
             .run(ctx, false, &mut |_| false)
             .await
@@ -220,7 +237,8 @@ impl PendingImport {
         &self.preview
     }
 
-    /// I4, I5: safety backup, then folder and import in one transaction.
+    /// I4, I5: safety backup (when local data exists), then folder and
+    /// import in one transaction.
     pub async fn confirm(self, ctx: &ImportContext<'_>) -> Result<ImportSummary, BackupOpError> {
         self.confirm_with(ctx, &mut |_| false).await
     }
@@ -232,7 +250,8 @@ impl PendingImport {
         ctx: &ImportContext<'_>,
         abort_after: &mut (dyn FnMut(&'static str) -> bool + Send),
     ) -> Result<ImportSummary, BackupOpError> {
-        let result = self.run(ctx, true, abort_after).await;
+        let keep_previous = self.preview.needs_safety_backup;
+        let result = self.run(ctx, keep_previous, abort_after).await;
         if let Err(err) = &result {
             tracing::warn!(result = ?err, "backup import failed; local data unchanged");
         }

@@ -1660,6 +1660,24 @@
       "what": "Veri",
       "local": "Şimdi",
       "file": "Yedek",
+      "security": {
+        "heading": "Bu yedek şu güvenlik ayarlarını değiştirir:",
+        "weaker": "daha zayıf",
+        "on": "açık",
+        "off": "kapalı",
+        "unset": "varsayılan",
+        "entries": "{{count}} giriş",
+        "keys": {
+          "redRiskAlwaysConfirm": "Kırmızı riskte her zaman onayla",
+          "riskClassifierEnabled": "Yapay zekâ ikinci görüşü",
+          "riskClassifierProviderId": "İkinci görüş sağlayıcısı",
+          "localServerTags": "Yerel sunucunun etiketleri",
+          "elevatedIdleTimeoutMinutes": "Yükseltilmiş mod boşta kalma süresi (dk)",
+          "mcpServerEnabled": "MCP sunucusu",
+          "mcpServerAllowedServerIds": "MCP sunucusu izin listesi",
+          "mcpServerConfirmTimeoutSecs": "MCP onay zaman aşımı (sn)"
+        }
+      },
       "sessions": "Kapatılacak açık oturumlar: {{count}}",
       "safety": "Mevcut verileriniz önce {{dir}} konumuna kaydedilir. Sunucularınız bugünün tarihli yeni bir “Previous data” klasörüne taşınır.",
       "pickDirTitle": "Güvenlik yedeği için klasör seçin",

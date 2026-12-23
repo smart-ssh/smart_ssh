@@ -1673,6 +1673,24 @@
       "what": "Datos",
       "local": "Ahora",
       "file": "Copia",
+      "security": {
+        "heading": "Esta copia de seguridad cambia estos ajustes de seguridad:",
+        "weaker": "más débil",
+        "on": "activado",
+        "off": "desactivado",
+        "unset": "predeterminado",
+        "entries": "{{count}} entradas",
+        "keys": {
+          "redRiskAlwaysConfirm": "Confirmar siempre con riesgo rojo",
+          "riskClassifierEnabled": "Segunda opinión de la IA",
+          "riskClassifierProviderId": "Proveedor de la segunda opinión",
+          "localServerTags": "Etiquetas del servidor local",
+          "elevatedIdleTimeoutMinutes": "Tiempo de inactividad del modo elevado (min)",
+          "mcpServerEnabled": "Servidor MCP",
+          "mcpServerAllowedServerIds": "Lista de permitidos del servidor MCP",
+          "mcpServerConfirmTimeoutSecs": "Tiempo de espera de confirmación MCP (s)"
+        }
+      },
       "sessions": "Sesiones abiertas que se cerrarán: {{count}}",
       "safety": "Tus datos actuales se guardan antes en {{dir}}. Tus servidores pasan a una carpeta nueva llamada “Previous data” con la fecha de hoy.",
       "pickDirTitle": "Elegir una carpeta para la copia de seguridad",

@@ -6,6 +6,7 @@ mod changes;
 mod export;
 mod import;
 mod key;
+mod security_diff;
 mod snapshot;
 #[cfg(test)]
 pub(super) mod tests;
@@ -25,6 +26,7 @@ pub use import::{
     ImportPreview, ImportStart, ImportSummary, NoSessions, OpenSessions, PendingImport,
 };
 pub use key::{BackupKey, BackupKeyStatus};
+pub use security_diff::SecurityChange;
 pub use snapshot::{
     HostKeyRow, SecuritySettingEntry, Snapshot, SnapshotCounts, SnapshotToken, KNOWN_SECTIONS,
 };

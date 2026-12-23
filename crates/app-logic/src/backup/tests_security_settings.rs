@@ -17,6 +17,20 @@ fn setting(key: &str, value: serde_json::Value) -> SecuritySettingEntry {
     }
 }
 
+/// Starts an import that changes a security setting into empty local data
+/// and confirms it; returns the summary.
+async fn confirm_import(
+    f: &Fixture,
+    safety: &std::path::Path,
+    file: &std::path::Path,
+    code: &ssh_manager_core::backup::RecoveryCode,
+) -> ImportSummary {
+    let start = start_import(&ctx(f, safety), file, code_secret(code))
+        .await
+        .unwrap();
+    pending(start).confirm(&ctx(f, safety)).await.unwrap()
+}
+
 /// Spec 0109, C1/F7 (#1719): the security settings travel in an optional
 /// section; an import replaces the local ones with them.
 #[tokio::test(flavor = "multi_thread")]
@@ -34,9 +48,7 @@ async fn security_settings_round_trip_through_a_backup() {
     let b = empty_fixture().await;
     sqlx_set_setting(&b, "riskClassifierEnabled", "true").await;
     let safety = b.dir.path().join("safety");
-    start_import(&ctx(&b, &safety), &file, code_secret(&code))
-        .await
-        .unwrap();
+    confirm_import(&b, &safety, &file, &code).await;
     assert_eq!(state(&b).await.security_settings, snap.security_settings);
 }
 
@@ -87,9 +99,7 @@ async fn a_null_provider_id_round_trips_through_a_backup() {
 
     let b = empty_fixture().await;
     let safety = b.dir.path().join("safety");
-    start_import(&ctx(&b, &safety), &file, code_secret(&code))
-        .await
-        .unwrap();
+    confirm_import(&b, &safety, &file, &code).await;
     assert_eq!(state(&b).await.security_settings, snap.security_settings);
 }
 
@@ -163,4 +173,84 @@ fn invalid_security_settings_are_rejected() {
         ..Default::default()
     };
     validate::validate(&ok).unwrap();
+}
+
+/// #2033: a backup that only changes security settings, imported into empty
+/// local data, waits for a confirmation, lists the change (relaxations
+/// marked, compared with the stored value) and writes no safety backup.
+#[tokio::test(flavor = "multi_thread")]
+async fn security_changes_into_empty_data_need_a_confirmation_and_are_listed() {
+    let a = empty_fixture().await;
+    let mut snap = build("A", 1, 1, 1);
+    snap.security_settings = Some(vec![
+        setting("elevatedIdleTimeoutMinutes", serde_json::json!(5)),
+        setting("mcpServerEnabled", serde_json::json!(true)),
+        setting("redRiskAlwaysConfirm", serde_json::json!(false)),
+    ]);
+    seed(&a, &snap).await;
+    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+    let file = export_to(&a, "a.sshbackup").await;
+
+    let b = empty_fixture().await;
+    sqlx_set_setting(&b, "elevatedIdleTimeoutMinutes", "5").await;
+    let safety = b.dir.path().join("safety");
+    let p = pending(
+        start_import(&ctx(&b, &safety), &file, code_secret(&code))
+            .await
+            .unwrap(),
+    );
+    // Nothing changed before the confirmation.
+    assert_eq!(
+        state(&b).await.security_settings,
+        Some(vec![setting(
+            "elevatedIdleTimeoutMinutes",
+            serde_json::json!(5)
+        )])
+    );
+    let preview = p.preview();
+    assert!(!preview.needs_safety_backup);
+    let listed: Vec<_> = preview
+        .security_changes
+        .iter()
+        .map(|c| (c.key.as_str(), c.relaxing, c.new_value.clone()))
+        .collect();
+    // The idle timeout equals the stored value: not listed.
+    assert_eq!(
+        listed,
+        [
+            ("mcpServerEnabled", true, Some(serde_json::json!(true))),
+            ("redRiskAlwaysConfirm", true, Some(serde_json::json!(false))),
+        ]
+    );
+    let summary = p.confirm(&ctx(&b, &safety)).await.unwrap();
+    assert_eq!(summary.safety_backup, None);
+    assert!(!safety.exists());
+    assert_eq!(state(&b).await.security_settings, snap.security_settings);
+}
+
+/// #2033: with the same settings locally and in the file, or without the
+/// section, an import into empty data still runs at once (I2).
+#[tokio::test(flavor = "multi_thread")]
+async fn unchanged_or_absent_security_settings_import_into_empty_data_at_once() {
+    let a = empty_fixture().await;
+    let mut snap = build("A", 1, 1, 1);
+    snap.security_settings = Some(vec![setting("mcpServerEnabled", serde_json::json!(true))]);
+    seed(&a, &snap).await;
+    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+    let same = export_to(&a, "same.sshbackup").await;
+    let mut without = snap.clone();
+    without.security_settings = None;
+    let none = write_file(&a, &without, "none.sshbackup").await;
+
+    for (file, local) in [(&same, Some("true")), (&none, None)] {
+        let b = empty_fixture().await;
+        if let Some(v) = local {
+            sqlx_set_setting(&b, "mcpServerEnabled", v).await;
+        }
+        let safety = b.dir.path().join("safety");
+        let start = start_import(&ctx(&b, &safety), file, code_secret(&code))
+            .await
+            .unwrap();
+        assert!(matches!(start, ImportStart::Imported(_)));
+    }
 }

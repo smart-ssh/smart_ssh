@@ -10,7 +10,12 @@ import {
   pickBackupSafetyDir,
   startBackupImport,
 } from "../api/api";
-import type { BackupCountsDto, BackupImportPreviewDto, BackupImportSummaryDto } from "../api/api";
+import type {
+  BackupCountsDto,
+  BackupImportPreviewDto,
+  BackupImportSummaryDto,
+  BackupSecurityChangeDto,
+} from "../api/api";
 import { platformCapabilities, usePlatform } from "../lib/platform";
 import { TECHNICAL_INPUT_PROPS } from "../lib/technicalInputProps";
 import { Button, DialogFrame, Field, FIELD_CONTROL_CLASS, Icon } from "./ui";
@@ -30,6 +35,17 @@ const ERROR_KEYS: Record<string, TranslationKey> = {
 };
 
 const COUNT_ROWS: (keyof BackupCountsDto)[] = ["servers", "groups", "rules", "notes", "aiProviders"];
+
+const SECURITY_KEYS = [
+  "redRiskAlwaysConfirm",
+  "riskClassifierEnabled",
+  "riskClassifierProviderId",
+  "localServerTags",
+  "elevatedIdleTimeoutMinutes",
+  "mcpServerEnabled",
+  "mcpServerAllowedServerIds",
+  "mcpServerConfirmTimeoutSecs",
+] as const;
 
 /** Spec 0109, §7: file → code or passphrase → counts confirmation → summary.
  * The secret is sent once and dropped from state right after the call. */
@@ -75,6 +91,24 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- opens the file picker once on mount
   }, []);
+
+  const settingName = (key: string) => {
+    const known = (SECURITY_KEYS as readonly string[]).includes(key);
+    return known ? t(`backup.confirm.security.keys.${key as (typeof SECURITY_KEYS)[number]}`) : key;
+  };
+
+  const settingValue = (c: BackupSecurityChangeDto) => {
+    switch (c.valueKind) {
+      case "bool":
+        return t(c.value === "true" ? "backup.confirm.security.on" : "backup.confirm.security.off");
+      case "count":
+        return t("backup.confirm.security.entries", { count: Number(c.value) });
+      case "none":
+        return t("backup.confirm.security.unset");
+      default:
+        return c.value ?? "";
+    }
+  };
 
   const describe = (err: unknown) => {
     const key = ERROR_KEYS[commandErrorCode(err) ?? ""];
@@ -128,7 +162,7 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
     setError(null);
     try {
       // I4.1: the safety backup needs the device's backup key.
-      if (!(await backupKeyStatus()).exists) {
+      if (preview?.needsSafetyBackup !== false && !(await backupKeyStatus()).exists) {
         setNeedsKey(true);
         return;
       }
@@ -225,8 +259,21 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
             </tbody>
           </table>
           <p>{t("backup.confirm.sessions", { count: preview.openSessions })}</p>
-          <p>{t("backup.confirm.safety", { dir: preview.safetyBackupDir })}</p>
-          {folderPicker && (
+          {preview.securityChanges.length > 0 && (
+            <div>
+              <p>{t("backup.confirm.security.heading")}</p>
+              <ul className="list-disc pl-5">
+                {preview.securityChanges.map((c) => (
+                  <li key={c.key} className={c.relaxing ? "text-danger-fg-soft" : undefined}>
+                    {settingName(c.key)}: {settingValue(c)}
+                    {c.relaxing && <strong> ({t("backup.confirm.security.weaker")})</strong>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {preview.needsSafetyBackup && <p>{t("backup.confirm.safety", { dir: preview.safetyBackupDir })}</p>}
+          {folderPicker && preview.needsSafetyBackup && (
             <Button type="button" onClick={() => void changeSafetyDir()} disabled={busy}>
               {t("backup.confirm.changeSafetyDir")}
             </Button>

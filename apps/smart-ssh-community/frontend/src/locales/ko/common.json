@@ -1647,6 +1647,24 @@
       "what": "데이터",
       "local": "현재",
       "file": "백업",
+      "security": {
+        "heading": "이 백업은 다음 보안 설정을 변경합니다:",
+        "weaker": "약해짐",
+        "on": "켜짐",
+        "off": "꺼짐",
+        "unset": "기본값",
+        "entries": "{{count}}개 항목",
+        "keys": {
+          "redRiskAlwaysConfirm": "빨간 위험은 항상 확인",
+          "riskClassifierEnabled": "AI 세컨드 오피니언",
+          "riskClassifierProviderId": "세컨드 오피니언 제공자",
+          "localServerTags": "로컬 서버의 태그",
+          "elevatedIdleTimeoutMinutes": "상승 모드 유휴 제한 시간(분)",
+          "mcpServerEnabled": "MCP 서버",
+          "mcpServerAllowedServerIds": "MCP 서버 허용 목록",
+          "mcpServerConfirmTimeoutSecs": "MCP 확인 제한 시간(초)"
+        }
+      },
       "sessions": "닫히는 열린 세션: {{count}}",
       "safety": "현재 데이터는 먼저 {{dir}}에 저장됩니다. 현재 서버는 오늘 날짜가 붙은 새 폴더 “Previous data”로 이동합니다.",
       "pickDirTitle": "안전 백업 폴더 선택",

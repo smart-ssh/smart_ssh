@@ -1647,6 +1647,24 @@
       "what": "Dữ liệu",
       "local": "Hiện tại",
       "file": "Sao lưu",
+      "security": {
+        "heading": "Bản sao lưu này thay đổi các cài đặt bảo mật sau:",
+        "weaker": "yếu hơn",
+        "on": "bật",
+        "off": "tắt",
+        "unset": "mặc định",
+        "entries": "{{count}} mục",
+        "keys": {
+          "redRiskAlwaysConfirm": "Luôn xác nhận khi rủi ro đỏ",
+          "riskClassifierEnabled": "Ý kiến thứ hai của AI",
+          "riskClassifierProviderId": "Nhà cung cấp ý kiến thứ hai",
+          "localServerTags": "Thẻ của máy chủ cục bộ",
+          "elevatedIdleTimeoutMinutes": "Thời gian chờ không hoạt động của chế độ nâng quyền (phút)",
+          "mcpServerEnabled": "Máy chủ MCP",
+          "mcpServerAllowedServerIds": "Danh sách cho phép của máy chủ MCP",
+          "mcpServerConfirmTimeoutSecs": "Thời gian chờ xác nhận MCP (giây)"
+        }
+      },
       "sessions": "Phiên đang mở sẽ bị đóng: {{count}}",
       "safety": "Dữ liệu hiện tại được lưu trước vào {{dir}}. Máy chủ của bạn chuyển vào thư mục mới “Previous data” kèm ngày hôm nay.",
       "pickDirTitle": "Chọn thư mục cho bản sao lưu an toàn",

@@ -1647,6 +1647,24 @@
       "what": "データ",
       "local": "現在",
       "file": "バックアップ",
+      "security": {
+        "heading": "このバックアップは次のセキュリティ設定を変更します:",
+        "weaker": "弱くなる",
+        "on": "オン",
+        "off": "オフ",
+        "unset": "既定",
+        "entries": "{{count}} 件",
+        "keys": {
+          "redRiskAlwaysConfirm": "赤リスクでは常に確認する",
+          "riskClassifierEnabled": "AI によるセカンドオピニオン",
+          "riskClassifierProviderId": "セカンドオピニオンのプロバイダー",
+          "localServerTags": "ローカルサーバーのタグ",
+          "elevatedIdleTimeoutMinutes": "昇格モードのアイドルタイムアウト(分)",
+          "mcpServerEnabled": "MCP サーバー",
+          "mcpServerAllowedServerIds": "MCP サーバーの許可リスト",
+          "mcpServerConfirmTimeoutSecs": "MCP 確認のタイムアウト(秒)"
+        }
+      },
       "sessions": "閉じられる開いているセッション：{{count}}",
       "safety": "現在のデータは先に {{dir}} に保存されます。現在のサーバーは、今日の日付が付いた新しいフォルダー “Previous data” に移動します。",
       "pickDirTitle": "安全バックアップの保存先フォルダーを選択",

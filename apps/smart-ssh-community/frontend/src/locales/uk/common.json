@@ -1686,6 +1686,24 @@
       "what": "Дані",
       "local": "Зараз",
       "file": "Копія",
+      "security": {
+        "heading": "Ця резервна копія змінює такі налаштування безпеки:",
+        "weaker": "слабше",
+        "on": "увімк.",
+        "off": "вимк.",
+        "unset": "типово",
+        "entries": "Записів: {{count}}",
+        "keys": {
+          "redRiskAlwaysConfirm": "Завжди підтверджувати за червоного ризику",
+          "riskClassifierEnabled": "Друга думка ШІ",
+          "riskClassifierProviderId": "Постачальник другої думки",
+          "localServerTags": "Теги локального сервера",
+          "elevatedIdleTimeoutMinutes": "Тайм-аут простою підвищеного режиму (хв)",
+          "mcpServerEnabled": "Сервер MCP",
+          "mcpServerAllowedServerIds": "Список дозволених серверів MCP",
+          "mcpServerConfirmTimeoutSecs": "Тайм-аут підтвердження MCP (с)"
+        }
+      },
       "sessions": "Відкритих сеансів, які буде закрито: {{count}}",
       "safety": "Поточні дані спершу зберігаються в {{dir}}. Ваші сервери переносяться до нової теки “Previous data” із сьогоднішньою датою.",
       "pickDirTitle": "Виберіть теку для резервної копії",

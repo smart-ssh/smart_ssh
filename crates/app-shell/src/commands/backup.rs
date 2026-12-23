@@ -7,7 +7,8 @@ use tauri::{AppHandle, State};
 
 use app_logic::backup::{
     export_backup, start_import, BackupKey, BackupKeyStatus, BackupOpError, ExportSummary,
-    ImportContext, ImportPreview, ImportStart, ImportSummary, PendingImport, SnapshotCounts,
+    ImportContext, ImportPreview, ImportStart, ImportSummary, PendingImport, SecurityChange,
+    SnapshotCounts,
 };
 use app_logic::error::{CommandError, CommandResult};
 use app_logic::state::AppState;
@@ -251,6 +252,37 @@ pub struct BackupImportPreviewDto {
     pub file: BackupCountsDto,
     pub open_sessions: usize,
     pub safety_backup_dir: String,
+    pub needs_safety_backup: bool,
+    pub security_changes: Vec<BackupSecurityChangeDto>,
+}
+
+/// One security setting the import changes (#2033). Only values of
+/// non-secret settings travel; lists are reduced to their length.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupSecurityChangeDto {
+    pub key: String,
+    pub relaxing: bool,
+    /// `bool`, `number`, `count`, `text` or `none` (removed or `null`).
+    pub value_kind: &'static str,
+    pub value: Option<String>,
+}
+
+fn security_change_dto(c: &SecurityChange) -> BackupSecurityChangeDto {
+    use serde_json::Value;
+    let (value_kind, value) = match &c.new_value {
+        Some(Value::Bool(b)) => ("bool", Some(b.to_string())),
+        Some(Value::Number(n)) => ("number", Some(n.to_string())),
+        Some(Value::Array(a)) => ("count", Some(a.len().to_string())),
+        Some(Value::String(t)) => ("text", Some(t.clone())),
+        _ => ("none", None),
+    };
+    BackupSecurityChangeDto {
+        key: c.key.clone(),
+        relaxing: c.relaxing,
+        value_kind,
+        value,
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -277,6 +309,8 @@ fn preview_dto(p: &ImportPreview) -> BackupImportPreviewDto {
         file: p.file.into(),
         open_sessions: p.open_sessions,
         safety_backup_dir: p.safety_backup_dir.to_string_lossy().into_owned(),
+        needs_safety_backup: p.needs_safety_backup,
+        security_changes: p.security_changes.iter().map(security_change_dto).collect(),
     }
 }
 
@@ -487,11 +521,19 @@ pub async fn confirm_backup_import(
     slot: State<'_, BackupImportSlot>,
 ) -> CommandResult<BackupImportSummaryDto> {
     // I4.1: without a backup key the safety backup cannot be written; the
-    // pending import stays so the user can set the key up and retry.
-    if !BackupKey::status(&state.backup_store)
+    // pending import stays so the user can set the key up and retry. Into
+    // empty local data there is nothing to save, so no key is needed.
+    let needs_safety_backup = slot
+        .pending
+        .lock()
         .await
-        .map_err(command_error)?
-        .exists
+        .as_ref()
+        .is_none_or(|p| p.preview().needs_safety_backup);
+    if needs_safety_backup
+        && !BackupKey::status(&state.backup_store)
+            .await
+            .map_err(command_error)?
+            .exists
     {
         return Err(command_error(BackupOpError::KeyRequired));
     }

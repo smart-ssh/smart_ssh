@@ -1647,6 +1647,24 @@
       "what": "Isi",
       "local": "Sekarang",
       "file": "Cadangan",
+      "security": {
+        "heading": "Cadangan ini mengubah pengaturan keamanan berikut:",
+        "weaker": "lebih lemah",
+        "on": "aktif",
+        "off": "nonaktif",
+        "unset": "bawaan",
+        "entries": "{{count}} entri",
+        "keys": {
+          "redRiskAlwaysConfirm": "Selalu konfirmasi pada risiko merah",
+          "riskClassifierEnabled": "Pendapat kedua AI",
+          "riskClassifierProviderId": "Penyedia pendapat kedua",
+          "localServerTags": "Tag server lokal",
+          "elevatedIdleTimeoutMinutes": "Batas waktu tidak aktif mode tinggi (menit)",
+          "mcpServerEnabled": "Server MCP",
+          "mcpServerAllowedServerIds": "Daftar izin server MCP",
+          "mcpServerConfirmTimeoutSecs": "Batas waktu konfirmasi MCP (detik)"
+        }
+      },
       "sessions": "Sesi terbuka yang akan ditutup: {{count}}",
       "safety": "Data Anda saat ini disimpan dulu ke {{dir}}. Server Anda dipindahkan ke folder baru bernama “Previous data” dengan tanggal hari ini.",
       "pickDirTitle": "Pilih folder untuk cadangan pengaman",

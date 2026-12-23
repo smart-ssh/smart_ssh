@@ -1686,6 +1686,24 @@
       "what": "Údaje",
       "local": "Nyní",
       "file": "Záloha",
+      "security": {
+        "heading": "Tato záloha mění tato bezpečnostní nastavení:",
+        "weaker": "slabší",
+        "on": "zapnuto",
+        "off": "vypnuto",
+        "unset": "výchozí",
+        "entries": "Položek: {{count}}",
+        "keys": {
+          "redRiskAlwaysConfirm": "Vždy potvrzovat při červeném riziku",
+          "riskClassifierEnabled": "Druhý názor AI",
+          "riskClassifierProviderId": "Poskytovatel druhého názoru",
+          "localServerTags": "Štítky místního serveru",
+          "elevatedIdleTimeoutMinutes": "Časový limit nečinnosti zvýšeného režimu (min)",
+          "mcpServerEnabled": "Server MCP",
+          "mcpServerAllowedServerIds": "Seznam povolených serverů MCP",
+          "mcpServerConfirmTimeoutSecs": "Časový limit potvrzení MCP (s)"
+        }
+      },
       "sessions": "Otevřené relace, které budou zavřeny: {{count}}",
       "safety": "Aktuální data se nejprve uloží do {{dir}}. Vaše servery se přesunou do nové složky “Previous data” s dnešním datem.",
       "pickDirTitle": "Vyberte složku pro záložní kopii",

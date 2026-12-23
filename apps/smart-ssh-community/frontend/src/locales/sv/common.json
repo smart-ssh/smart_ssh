@@ -1660,6 +1660,24 @@
       "what": "Innehåll",
       "local": "Nu",
       "file": "Säkerhetskopia",
+      "security": {
+        "heading": "Den här säkerhetskopian ändrar dessa säkerhetsinställningar:",
+        "weaker": "svagare",
+        "on": "på",
+        "off": "av",
+        "unset": "standard",
+        "entries": "{{count}} poster",
+        "keys": {
+          "redRiskAlwaysConfirm": "Bekräfta alltid vid röd risk",
+          "riskClassifierEnabled": "AI:s andra åsikt",
+          "riskClassifierProviderId": "Leverantör för andra åsikten",
+          "localServerTags": "Taggar för den lokala servern",
+          "elevatedIdleTimeoutMinutes": "Tidsgräns för inaktivitet i förhöjt läge (min)",
+          "mcpServerEnabled": "MCP-server",
+          "mcpServerAllowedServerIds": "Tillåtelselista för MCP-server",
+          "mcpServerConfirmTimeoutSecs": "Tidsgräns för MCP-bekräftelse (s)"
+        }
+      },
       "sessions": "Öppna sessioner som stängs: {{count}}",
       "safety": "Dina nuvarande data sparas först i {{dir}}. Dina servrar flyttas till en ny mapp med namnet “Previous data” med dagens datum.",
       "pickDirTitle": "Välj mapp för säkerhetskopian",

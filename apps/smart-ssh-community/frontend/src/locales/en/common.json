@@ -1660,6 +1660,24 @@
       "what": "Data",
       "local": "Now",
       "file": "Backup",
+      "security": {
+        "heading": "This backup changes these security settings:",
+        "weaker": "weaker",
+        "on": "on",
+        "off": "off",
+        "unset": "default",
+        "entries": "{{count}} entries",
+        "keys": {
+          "redRiskAlwaysConfirm": "Always confirm on red risk",
+          "riskClassifierEnabled": "AI second opinion",
+          "riskClassifierProviderId": "Second-opinion provider",
+          "localServerTags": "Tags of the local server",
+          "elevatedIdleTimeoutMinutes": "Elevated mode idle timeout (minutes)",
+          "mcpServerEnabled": "MCP server",
+          "mcpServerAllowedServerIds": "MCP server allow list",
+          "mcpServerConfirmTimeoutSecs": "MCP confirmation timeout (seconds)"
+        }
+      },
       "sessions": "Open sessions that will be closed: {{count}}",
       "safety": "Your current data is saved first to {{dir}}. Your current servers move to a new folder named “Previous data” with today’s date.",
       "pickDirTitle": "Choose a folder for the safety backup",

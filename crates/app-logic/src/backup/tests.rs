@@ -536,7 +536,7 @@ pub(super) fn ctx<'a>(f: &'a Fixture, safety: &'a Path) -> ImportContext<'a> {
     }
 }
 
-fn pending(start: ImportStart) -> PendingImport {
+pub(super) fn pending(start: ImportStart) -> PendingImport {
     match start {
         ImportStart::NeedsConfirmation(p) => *p,
         ImportStart::Imported(_) => panic!("expected a confirmation request"),

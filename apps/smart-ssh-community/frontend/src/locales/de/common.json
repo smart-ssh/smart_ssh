@@ -1660,6 +1660,24 @@
       "what": "Daten",
       "local": "Jetzt",
       "file": "Sicherung",
+      "security": {
+        "heading": "Dieses Backup ändert diese Sicherheitseinstellungen:",
+        "weaker": "schwächer",
+        "on": "an",
+        "off": "aus",
+        "unset": "Standard",
+        "entries": "{{count}} Einträge",
+        "keys": {
+          "redRiskAlwaysConfirm": "Bei rotem Risiko immer bestätigen",
+          "riskClassifierEnabled": "KI-Zweitmeinung",
+          "riskClassifierProviderId": "Anbieter der Zweitmeinung",
+          "localServerTags": "Tags des lokalen Servers",
+          "elevatedIdleTimeoutMinutes": "Leerlauf-Zeitlimit des erhöhten Modus (Min.)",
+          "mcpServerEnabled": "MCP-Server",
+          "mcpServerAllowedServerIds": "Zulassungsliste des MCP-Servers",
+          "mcpServerConfirmTimeoutSecs": "Bestätigungs-Zeitlimit für MCP (Sek.)"
+        }
+      },
       "sessions": "Offene Sitzungen, die geschlossen werden: {{count}}",
       "safety": "Deine aktuellen Daten werden zuerst unter {{dir}} gesichert. Deine Server kommen in einen neuen Ordner “Previous data” mit dem heutigen Datum.",
       "pickDirTitle": "Ordner für die Sicherheitskopie wählen",

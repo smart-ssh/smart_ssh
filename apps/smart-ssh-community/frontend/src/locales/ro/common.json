@@ -1673,6 +1673,24 @@
       "what": "Date",
       "local": "Acum",
       "file": "Copie",
+      "security": {
+        "heading": "Această copie de rezervă modifică aceste setări de securitate:",
+        "weaker": "mai slab",
+        "on": "activat",
+        "off": "dezactivat",
+        "unset": "implicit",
+        "entries": "{{count}} intrări",
+        "keys": {
+          "redRiskAlwaysConfirm": "Confirmă întotdeauna la risc roșu",
+          "riskClassifierEnabled": "A doua opinie a IA",
+          "riskClassifierProviderId": "Furnizorul celei de-a doua opinii",
+          "localServerTags": "Etichetele serverului local",
+          "elevatedIdleTimeoutMinutes": "Timp de inactivitate al modului elevat (min)",
+          "mcpServerEnabled": "Server MCP",
+          "mcpServerAllowedServerIds": "Lista de permisiuni a serverului MCP",
+          "mcpServerConfirmTimeoutSecs": "Timp limită pentru confirmarea MCP (s)"
+        }
+      },
       "sessions": "Sesiuni deschise care vor fi închise: {{count}}",
       "safety": "Datele curente se salvează mai întâi în {{dir}}. Serverele dvs. se mută într-un folder nou numit “Previous data”, cu data de azi.",
       "pickDirTitle": "Alege un folder pentru copia de siguranță",
