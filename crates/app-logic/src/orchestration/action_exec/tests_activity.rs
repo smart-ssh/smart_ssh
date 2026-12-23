@@ -69,7 +69,7 @@ pub(super) fn with_hub(session: Session, hub: &Arc<ActivityHub>, incomplete: boo
 }
 
 /// A session reporting to a recording observer.
-fn observed(session: Session) -> (Session, Receiver<ActivityEvent>) {
+pub(super) fn observed(session: Session) -> (Session, Receiver<ActivityEvent>) {
     let (tx, rx) = channel();
     let hub = Arc::new(ActivityHub::new(vec![Arc::new(Forward(Mutex::new(tx)))]));
     hub.start_detached_worker();

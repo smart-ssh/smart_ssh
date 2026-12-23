@@ -11,7 +11,8 @@ use app_logic::pending_request_notifier::PendingRequestId;
 use notify_rust::{Notification, NotificationHandle, NotificationResponse};
 use tauri::AppHandle;
 
-use super::desktop::{activate_pending_request, PluginBackend};
+use super::activate_pending_request;
+use super::desktop::PluginBackend;
 use super::handles::{send_in_task, Handles};
 use super::{text, NotificationBackend};
 use crate::background_tasks::app_scope;

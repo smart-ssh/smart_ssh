@@ -13,7 +13,8 @@ use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
 
-use super::desktop::{activate_pending_request, PluginBackend};
+use super::activate_pending_request;
+use super::desktop::PluginBackend;
 use super::toast_tag::{toast_tag, xml_text, TOAST_GROUP};
 use super::NotificationBackend;
 
