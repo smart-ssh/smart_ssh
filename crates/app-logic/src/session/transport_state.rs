@@ -51,6 +51,12 @@ pub struct TransportState {
     /// `SessionManager` entfernt wurde, und ist als App-weite Benachrichtigung
     /// (`note-update-suggested`) ohnehin nie an einen Tab gebunden.
     pub pending_action: StdMutex<Option<ActionId>>,
+    /// Issue #2109: every action confirmation currently open on this
+    /// session (chat and MCP share it), inserted at registration and
+    /// removed by the `PendingConfirmation` guard on any exit. A reconnect
+    /// rejects all of them; `pending_action` stays the single tab-bar
+    /// indicator.
+    pub open_actions: StdMutex<std::collections::HashSet<ActionId>>,
     /// Spec 0066, §2: ob gerade ein Chat-Turn läuft, und welche
     /// Nutzer-Nachrichten währenddessen eingereiht wurden. Beides unter
     /// EINEM Lock, damit keine Nachricht zwischen "Warteschlange leer" und
