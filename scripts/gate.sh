@@ -117,11 +117,28 @@ stage_boundary() {
     exit 1
   fi
 
-  # ADR 0176: no build script either (it would run arbitrary code at build time),
-  # whether the default `build.rs` or a `build = "..."` key in the manifest.
+  # ADR 0176: no build script either (it would run arbitrary code at build time).
+  # Decided from the manifest as Cargo reads it (`cargo metadata`), not from the
+  # manifest text, so every spelling of the `build` key is seen. A failing
+  # `cargo metadata` fails the step (fail closed); `build.rs` is checked as well.
   step "shell-syntax has no build script (ADR 0176)"
-  if [ -e crates/shell-syntax/build.rs ] || grep -Eq '^[[:space:]]*build[[:space:]]*=' crates/shell-syntax/Cargo.toml; then
-    echo "::error::shell-syntax has a build script (ADR 0176 allows none)"
+  local meta_output
+  if ! meta_output="$(cargo metadata --no-deps --format-version 1 --locked)"; then
+    echo "::error::cargo metadata failed - build-script check (ADR 0176) could not run"
+    exit 1
+  fi
+  if ! printf '%s' "$meta_output" | node -e '
+    let d = "";
+    process.stdin.on("data", (c) => (d += c)).on("end", () => {
+      const p = JSON.parse(d).packages.find((x) => x.name === "shell-syntax");
+      if (!p) process.exit(2);
+      process.exit(p.targets.some((t) => t.kind.includes("custom-build")) ? 1 : 0);
+    });'; then
+    echo "::error::shell-syntax has a build script, or the check could not run (ADR 0176 allows none)"
+    exit 1
+  fi
+  if [ -e crates/shell-syntax/build.rs ]; then
+    echo "::error::shell-syntax has a build.rs (ADR 0176 allows none)"
     exit 1
   fi
 }
