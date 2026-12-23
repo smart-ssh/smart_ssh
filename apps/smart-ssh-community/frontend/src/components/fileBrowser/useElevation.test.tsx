@@ -124,7 +124,7 @@ describe("useElevation", () => {
       .mockResolvedValueOnce({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: "nopasswd" });
     const { result } = setup();
     await act(() => result.current.handleToggleElevation());
-    expect(result.current.unsafePrompt).toEqual({ targetUser: "root", path: "/p/sftp-server", sudoAuth: "nopasswd", sessionId: "s1", generation: expect.any(Number) });
+    expect(result.current.unsafePrompt).toEqual({ targetUser: "root", path: "/p/sftp-server", sudoAuth: "nopasswd", previousSudoAuth: null, sessionId: "s1", generation: expect.any(Number) });
     expect(result.current.elevated).toBe(false);
     expect(result.current.elevationFailure).toBeNull();
 
@@ -139,6 +139,18 @@ describe("useElevation", () => {
     expect(sftpElevationEnable).toHaveBeenLastCalledWith("s1", "root", false, null, null);
     expect(result.current.unsafePrompt).not.toBeNull();
     expect(result.current.elevated).toBe(false);
+  });
+
+  it("a second unsafe prompt in the session carries the mode of the previous one", async () => {
+    const unsafe = (auth: string) => ({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: auth });
+    vi.mocked(sftpElevationEnable)
+      .mockResolvedValueOnce(unsafe("nopasswd"))
+      .mockResolvedValueOnce(unsafe("password"));
+    const { result } = setup();
+    await act(() => result.current.handleToggleElevation());
+    expect(result.current.unsafePrompt?.previousSudoAuth).toBeNull();
+    await act(() => result.current.confirmUnsafePrompt());
+    expect(result.current.unsafePrompt).toMatchObject({ sudoAuth: "password", previousSudoAuth: "nopasswd" });
   });
 
   it("an enable call that throws becomes a checkFailed failure", async () => {

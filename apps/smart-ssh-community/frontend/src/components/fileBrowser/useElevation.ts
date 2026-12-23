@@ -11,6 +11,8 @@ export interface UnsafePrompt {
   path: string;
   /** How sudo would authenticate (`nopasswd` | `password`); part of the consent. */
   sudoAuth: string;
+  /** Mode of the previous unsafe dialog in this session, `null` for the first one; lets the dialog say when the mode changed. */
+  previousSudoAuth: string | null;
   sessionId: string;
   generation: number;
 }
@@ -60,8 +62,10 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
   const [unsafePrompt, setUnsafePrompt] = useState<UnsafePrompt | null>(null);
 
   // A dialog opened on another connection must not start anything here.
+  const lastUnsafeAuthRef = useRef<string | null>(null);
   useEffect(() => {
     setUnsafePrompt(null);
+    lastUnsafeAuthRef.current = null;
   }, [sessionId]);
 
   const elevated = elevation !== null;
@@ -168,10 +172,13 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
       }
       if (result.unsafeSftpServerConfirmation != null && result.unsafeSftpServerAuth != null) {
         if (generation === elevationGenerationRef.current) {
+          const previousSudoAuth = lastUnsafeAuthRef.current;
+          lastUnsafeAuthRef.current = result.unsafeSftpServerAuth;
           setUnsafePrompt({
             targetUser,
             path: result.unsafeSftpServerConfirmation,
             sudoAuth: result.unsafeSftpServerAuth,
+            previousSudoAuth,
             sessionId,
             generation,
           });

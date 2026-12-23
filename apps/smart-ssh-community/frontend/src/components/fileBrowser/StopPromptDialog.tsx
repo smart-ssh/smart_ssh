@@ -7,6 +7,8 @@ import { Button, DialogFrame, Icon } from "../ui";
 
 interface StopPromptDialogProps {
   operations: RunningOperationDto[];
+  /** Switching on may still end in the unsafe-sftp-server question after the operations were stopped. */
+  mayAskUnsafe?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -21,7 +23,7 @@ const OPERATION_LABELS: Record<string, TranslationKey | undefined> = {
 };
 
 /** Asked before ending elevated rights (or switching the target user) while elevated operations still run; lists them with progress. */
-export function StopPromptDialog({ operations, onCancel, onConfirm }: StopPromptDialogProps) {
+export function StopPromptDialog({ operations, mayAskUnsafe = false, onCancel, onConfirm }: StopPromptDialogProps) {
   const { t } = useTranslation();
   return (
     <DialogFrame
@@ -40,6 +42,7 @@ export function StopPromptDialog({ operations, onCancel, onConfirm }: StopPrompt
       }
     >
       <p>{t("fileElevation.stopBody")}</p>
+      {mayAskUnsafe && <p className="mt-2">{t("fileElevation.stopUnsafeHint")}</p>}
       <ul className="mt-2 space-y-2 text-xs">
         {operations.map((op) => {
           const key = OPERATION_LABELS[op.kind];

@@ -9,7 +9,7 @@ function setup() {
   const onConfirm = vi.fn();
   render(
     <I18nextProvider i18n={testI18n}>
-      <UnsafeSftpServerDialog path="/usr/lib/openssh/sftp-server" onCancel={onCancel} onConfirm={onConfirm} />
+      <UnsafeSftpServerDialog path="/usr/lib/openssh/sftp-server" sudoAuth="nopasswd" previousSudoAuth={null} onCancel={onCancel} onConfirm={onConfirm} />
     </I18nextProvider>,
   );
   return { onCancel, onConfirm };
