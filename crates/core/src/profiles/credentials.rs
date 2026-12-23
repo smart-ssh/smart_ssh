@@ -58,13 +58,10 @@ pub fn trim_credential_value(value: &str) -> String {
 /// übersetzt ihn über `errorCodes.ts`, statt den englischen `Display`-Text
 /// der `keyring`-Crate durchzureichen.
 ///
-/// **Hier und nicht in `app-logic`**, obwohl die übrigen Frontend-Codes dort
-/// als Konstanten liegen: Diesen Code vergeben **zwei** Schichten —
-/// `app-logic` für die Wege über `secret_store_error` (A1) und
-/// `ssh::SshError::code` für die Verbindungskette (A4). Ein zweites
-/// Zeichenketten-Literal in `core` könnte vom ersten abdriften, ohne dass
-/// irgendwo etwas scheitert; der Code ist aber genau dann wertlos, wenn er
-/// sich unterscheidet. `app-logic` re-exportiert ihn.
+/// Seit Spec 0101, A9.1 vergeben weder `secret_store_error` noch
+/// `ssh::SshError::code` diesen Code noch; beide liefern
+/// [`SECRET_STORE_FAILED`]. Die Konstante bleibt, weil das Frontend den Code
+/// weiter kennt (`errorCodes.ts`) und `app-logic` ihn re-exportiert.
 ///
 /// **Nicht [`CredentialError::Backend`]s Nutzlast anhängen** (Spec 0098 A5):
 /// Der Code *ersetzt* den Bibliothekstext, er ergänzt ihn nicht.

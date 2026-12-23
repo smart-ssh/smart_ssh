@@ -22,7 +22,7 @@ use super::types::{NoteEditor, NoteRevision, NoteTarget, Server};
 /// Gruppenhierarchie oder wie lang die einzelnen Notizen sind. Begründung:
 /// ein sinnvolles Limit hängt vom tatsächlich verwendeten KI-Modell ab
 /// (Kontextfenster, Preis pro Token) — das ist Sache des KI-Kontext-Aufbaus
-/// beim Aufrufer dieser Funktion. Würde hier vorab künstlich gekürzt, müsste die Provider-Spec diese
+/// beim Aufrufer dieser Funktion. Würde hier vorab künstlich gekürzt, müsste der Aufrufer diese
 /// Kürzung ggf. wieder umgehen oder doppelt Buchhaltung führen. Siehe
 /// `docs/adr/0004-effective-notes-kein-truncation-mvp.md`.
 ///
@@ -75,8 +75,8 @@ fn push_section(sections: &mut Vec<(String, String)>, label: String, notes: Stri
 }
 
 /// Erzeugt einen neuen [`NoteRevision`]-Eintrag mit Zeitstempel (Spec 0003,
-/// Abschnitt 5.3). Persistiert nichts selbst — das ist Aufgabe der
-/// (künftigen) Store-Anbindung, hier entsteht nur die Struktur.
+/// Abschnitt 5.3). Persistiert nichts selbst — das übernimmt
+/// [`ProfileStore::record_note_revision`], hier entsteht nur die Struktur.
 pub fn record_revision(target: NoteTarget, content: String, editor: NoteEditor) -> NoteRevision {
     NoteRevision {
         id: Uuid::new_v4(),

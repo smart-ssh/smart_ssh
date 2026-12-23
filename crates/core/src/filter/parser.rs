@@ -92,7 +92,7 @@ pub(super) fn split_command(cmd: &str) -> ParseResult {
 
 /// Öffentlicher, schreibgeschützter Zugriff auf dieselbe Zerlegung wie die
 /// Filter-Engine (Spec 0011, Abschnitt 2): die Teilkommandos von `cmd` an
-/// `|`, `&&`, `||`, `;`. `None`, wenn `cmd` leer ist oder nicht sicher
+/// `|`, `&&`, `||`, `;`, `&` und Zeilenumbrüchen. `None`, wenn `cmd` leer ist oder nicht sicher
 /// zerlegt werden kann — der Aufrufer darf dann keine Teilkommando-Muster
 /// ableiten. Kein zweiter Shell-Parser: delegiert an [`split_command`].
 pub fn split_top_level_segments(cmd: &str) -> Option<Vec<String>> {
@@ -204,7 +204,7 @@ pub(crate) fn ambiguous_text_fragments(command: &str) -> Vec<String> {
 /// geparst wurde (das hätte dasselbe Zu-spät-Problem wie Fund A). Ab
 /// `MAX_SUBSTITUTION_DEPTH` wird nicht weiter in die verbleibenden inneren
 /// Substitutionen abgestiegen — dasselbe Fail-safe wie beim Längen-Cap
-/// oben in [`FilterEngine`](super::engine::FilterEngine) (ein
+/// in [`FilterEngine`](super::engine::FilterEngine) (ein
 /// unklassifiziertes/unvollständig zerlegtes Ergebnis ist hier
 /// hinnehmbar, weil die eigentliche Sicherheitsentscheidung über die
 /// Filter-Engine läuft, die bei Tiefenüberschreitung separat auf
@@ -678,7 +678,7 @@ pub(super) fn is_var_assignment(word: &str) -> bool {
 /// Ob `token` (das erste Wort eines Kommandos) eine Elevation
 /// (`sudo`/`doas`) oder ein bekanntes durchreichendes Wrapper-Kommando (s.
 /// [`PASSTHROUGH_WRAPPERS`]) ist. Öffentlich, damit Aufrufer außerhalb der
-/// Blacklist-Prüfung (z. B. `crate::rule_suggestions` in `app-shell`s
+/// Blacklist-Prüfung (z. B. `crate::rule_suggestions` in `app-logic`s
 /// Regel-Schnellvorschlag, Spec 0011) dieselbe Erkennung nutzen können,
 /// statt eine eigene, potenziell abweichende Liste zu pflegen (Spec 0011):
 /// Der Schnellvorschlag soll nicht unbesehen `sudo *` vorschlagen, was jedes
