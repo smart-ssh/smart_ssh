@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Icon } from "../ui";
 import { ElevationNotice } from "./ElevationNotice";
@@ -20,6 +21,11 @@ interface ElevationBannerProps {
  * the one-time `ElevationNotice`, and the unsafe-server warning. */
 export function ElevationBanner({ elevatedUser, warningPath, serverLogging = false, serverId, passwordless = false, onToggleOff }: ElevationBannerProps) {
   const { t } = useTranslation();
+  const toggleOffRef = useRef<HTMLButtonElement>(null);
+  // The banner appears only because the user just started the elevated mode, which removes the "Elevated rights" button they used (and, after "Start anyway", the dialog that returned focus there). Without this the focus would fall back to the page body (issue #2059).
+  useEffect(() => {
+    toggleOffRef.current?.focus();
+  }, []);
   return (
     <>
       <div
@@ -30,6 +36,7 @@ export function ElevationBanner({ elevatedUser, warningPath, serverLogging = fal
           {serverLogging && ` ${t("fileElevation.bannerLogged")}`}
         </span>
         <Button variant="bare"
+          ref={toggleOffRef}
           type="button"
           onClick={onToggleOff}
           className="min-h-11 border border-surface-sunken/40 px-3 py-0.5 narrow:min-h-11 hover:bg-warning-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-surface-sunken"
