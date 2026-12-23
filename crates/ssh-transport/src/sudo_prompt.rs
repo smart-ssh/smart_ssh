@@ -335,7 +335,7 @@ mod tests {
     #[test]
     fn unquoted_trace_line_never_yields_the_prompt_in_any_chunking() {
         // `sh -x` prints the line after quote removal: the marker follows
-        // `-p ` followed by one space, in the middle or at the very end of the line.
+        // `-p `, in the middle or at the very end of the line.
         for line in [
             "+ sudo -S -p smart-ssh-sudo-abc: -v && printf x",
             "+ sudo -S -p smart-ssh-sudo-abc:",

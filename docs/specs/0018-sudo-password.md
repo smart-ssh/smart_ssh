@@ -184,8 +184,9 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
     Senden endet mit dem ersten Byte auf der Standardausgabe, und der
     Fertig-Marker ist dieses Byte. Ein Prompt-Marker, den das gestartete
     Programm selbst ausgibt, kommt deshalb immer zu spät. Direkt nach dem
-    Senden wird die Standardeingabe geschlossen; erscheint der Prompt-Marker
-    nicht, wird nichts gesendet. Andere Teile einer Kommandozeile und das
+    Senden wird die Standardeingabe geschlossen; ist der Prompt-Marker nicht
+    die ganze letzte Zeile von stderr, wird nichts gesendet. Andere Teile einer
+    Kommandozeile und das
     Programm, das `sudo` startet, erhalten es nie.
   - **Start des erhöhten `sftp-server`** (Spec 0067): ein eigener Ablauf
     ohne `sudo -v` und ohne Fertig-Marker. Das Passwort wird einmal
