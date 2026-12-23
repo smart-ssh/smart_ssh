@@ -469,7 +469,8 @@ export interface McpServerSettingsDto {
 export interface McpStartFailure {
   /** The port was taken by another program. */
   portInUse: boolean;
-  /** The token was renewed; `false` keeps the server off. */
+  /** The token was renewed; `false` keeps the server off (unless
+   * `markerFailed` is set, where nothing is renewed). */
   tokenRenewed: boolean;
   /** The clean marker could not be updated, so the server did not bind. */
   markerFailed: boolean;

@@ -56,7 +56,7 @@ pub struct McpServerSettingsDto {
     /// Port.
     pub confirm_timeout_secs: u64,
     /// Spec 0028, §8a: why the last start failed (port taken, token
-    /// renewed); `None` while the server runs or MCP is off.
+    /// not renewed, marker not updatable); `None` while the server runs or MCP is off.
     pub start_error: Option<McpStartFailure>,
     /// Spec 0028, §8a: the server runs, but its clean marker could not be
     /// stored; the next start renews the token once.
@@ -320,8 +320,9 @@ async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServer
 /// `set_mcp_server_enabled(true)`-Aufruf (z. B. durch Doppelklick im UI)
 /// ist damit ein No-Op statt eines zweiten Listeners auf demselben Port.
 ///
-/// Spec 0028, §8a: a failed start is not an error of the command. The token
-/// is renewed and the failure shows in the settings (`start_error`).
+/// Spec 0028, §8a: a failed start is not an error of the command. A bind
+/// failure renews the token, a marker failure does not; either way the
+/// failure shows in the settings (`start_error`).
 async fn start_server_if_not_running(
     app: &AppHandle,
     state: &AppState,
