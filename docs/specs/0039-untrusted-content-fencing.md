@@ -35,6 +35,14 @@ Als nicht vertrauenswürdig gelten:
   eine vor dieser Regel gespeicherte Zusammenfassung wird beim Einfügen
   gefencet. Eine Historie mit gefencter Zusammenfassung gilt als Historie
   mit nicht vertrauenswürdigem Inhalt (Abschnitt 5).
+- Die Liste der Backups eines Chats (Spec 0020, §4.2 Punkt 4): Die Pfade
+  enthalten den Pfad der Zieldatei, den die KI gewählt hat, und den daraus
+  abgeleiteten Backup-Pfad, also serverseitig und KI-seitig bestimmte Werte;
+  sie stehen escaped in einem eigenen Fence (`file_backups`); die Hülle sagt,
+  dass es Daten und keine Anweisung sind. Ein Eintrag, dessen Pfad der
+  Redaktor der Sitzung verändern würde, steht nicht in der Liste. Ein nicht
+  leerer Abschnitt löst die Eskalation nach Abschnitt 5 aus wie die
+  Notizen.
 
 Gemeinsame Wurzel der Risiken: Würde ein Weg weniger streng behandelt als
 die anderen, wählte ein Angreifer den schwächsten. Notizen sind besonders
@@ -118,6 +126,12 @@ eingeschleuste Anweisungen" in den erweiterten Server-Einstellungen.
   der Zahl der ausgelassenen Bytes. Bei Kommando-Ausgabe bekommen stdout und
   stderr je einen eigenen Anteil des Limits, sodass stderr nie hinter viel
   stdout verschwindet.
+- Der Teil der Ausgabe, den die Prüfung erhält, ist genauso geschwärzt wie das,
+  was die KI davon sieht: Beim erneuten Schwärzen des Prüftexts sind stdout und stderr zwei getrennte
+  Texte, kein Muster greift über die Grenze zwischen ihnen. Ändert das
+  erneute Schwärzen den schon geschwärzten Prüftext trotzdem, gilt das wie
+  „ja" (Verdacht, Folgeaktion bestätigungspflichtig); der Anbieter wird dann
+  nicht gefragt.
 - Antwort „ja": Die Folgeaktion wird bestätigungspflichtig, mit sichtbarem
   Hinweis auf einen möglichen Einschleusungsversuch. Antwort „nein" macht
   nichts automatisch ausführbar, das es sonst nicht wäre. Eine Ablehnung wird

@@ -21,7 +21,6 @@ vi.mock("../api/api", async () =>
 const ENTRIES: DataPathEntryDto[] = [
   { id: "database", label: null, path: "/data/smart-ssh.db", isDirectory: false },
   { id: "logs", label: null, path: "/logs/Smart SSH", isDirectory: true },
-  { id: "hostKeys", label: null, path: "/data/host_keys.json", isDirectory: false },
   { id: "wrappingFile", label: null, path: "/data/smart-ssh.db.master-key", isDirectory: false },
   { id: "mcpSettings", label: null, path: "/app/settings.json", isDirectory: false },
 ];
@@ -65,7 +64,6 @@ describe("DataPathsSection (Issue #16)", () => {
     expect(screen.getByTestId("data-path-database")).toHaveTextContent("Datenbank");
     expect(screen.getByTestId("data-path-logs")).toHaveTextContent("Logs");
     expect(screen.getByTestId("data-path-logs")).toHaveTextContent("/logs/Smart SSH");
-    expect(screen.getByTestId("data-path-hostKeys")).toHaveTextContent("Host-Keys");
     expect(screen.getByTestId("data-path-wrappingFile")).toHaveTextContent(
       "Schlüsseldatei des Master-Passworts",
     );
@@ -104,10 +102,10 @@ describe("DataPathsSection (Issue #16)", () => {
     writeText.mockResolvedValue(undefined);
 
     renderSection();
-    fireEvent.click(await screen.findByLabelText("Kopieren: Host-Keys"));
+    fireEvent.click(await screen.findByLabelText("Kopieren: Schlüsseldatei des Master-Passworts"));
 
     expect(await screen.findByText("Pfad kopiert")).toBeInTheDocument();
-    expect(writeText).toHaveBeenCalledWith("/data/host_keys.json");
+    expect(writeText).toHaveBeenCalledWith("/data/smart-ssh.db.master-key");
   });
 
   it("öffnet den Ordner über den Bezeichner, nie über einen Pfad", async () => {

@@ -37,7 +37,7 @@ Das Frontend erfuhr nie, dass das Backend nicht mehr wartet.
    Kein Fehler-Toast, kein Aufruf von `confirmHostKey`. Bei `abandoned`
    und `decided` schließt die Abfrage still.
 
-Unverändert: `confirm_host_key` (prüft `promptId` nicht), `trust_host_key`,
+Unverändert: `trust_host_key`,
 `host_key_store.trust` und Timeout/Abbruch als Ablehnung. Das Ereignis ist
 rein informativ und kann keine Vertrauensentscheidung auslösen oder
 beschleunigen. `ServerList` schließt die Abfrage weiterhin zusätzlich über
@@ -58,6 +58,9 @@ beschleunigen. `ServerList` schließt die Abfrage weiterhin zusätzlich über
 - ADR 0104, Punkt 6 ist damit überholt.
 - `promptId` ist ein Zähler pro App-Lauf (u64, beginnt bei 0) und nur
   innerhalb eines Laufs eindeutig — für die Zuordnung im Frontend genügt das.
+- Seit Issue #2364 trägt auch `confirm_host_key` die `promptId` des
+  beantworteten Dialogs; das Backend vertraut nur der Abfrage mit genau dieser
+  Registrierung und lehnt sonst mit `HOST_KEY_PROMPT_SUPERSEDED` ab.
 - Tests: `commands::connect::host_key_wait_tests` (Ende-Ereignis bei
   Timeout, Abbruch und Entscheidung) und `App.hostKeyPrompt.test.tsx`
   (Schließen nur bei passender Kennung, Hinweis statt Fehler bei Timeout).

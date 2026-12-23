@@ -94,14 +94,17 @@ fn is_cp_copy_error_too_large(stderr: &str, tmp: &str) -> bool {
 /// real directory is not refused but receives the link as an entry named like
 /// the sibling. So before `ln` the backup name must not exist over SFTP, and
 /// after `ln` it must be a regular file (`lstat`, no symlink following) that
-/// matches the sibling in size, mode, owner, group and modification time
-/// (SFTP has no inode, so this is the strongest identity check available).
+/// matches the sibling in size, mode, owner, group and modification time;
+/// a value the server did not report counts as a mismatch (SFTP has no inode,
+/// so this is the strongest identity check available).
 /// Anything else, or a failed check, fails the backup, and a stray entry
 /// inside a directory is removed. The sibling is removed whether or not the
-/// copy, the link or the checks succeeded; the first error wins. The copy is
-/// bounded by `old_size` (see [`privileged_copy_command`]); hitting that bound
-/// fails with `SftpBackupSizeMismatch`. Needs a file system that allows hard
-/// links; otherwise the backup, and with it the write, fails.
+/// copy, the link or the checks succeeded; the first error wins. An entry
+/// whose removal fails is named in the error (`SshError::LeftoverOnServer`),
+/// which keeps the code of the first error. The copy is bounded by `old_size`
+/// (see [`privileged_copy_command`]); hitting that bound fails with
+/// `SftpBackupSizeMismatch`. Needs a file system that allows hard links;
+/// otherwise the backup, and with it the write, fails.
 pub(super) async fn copy_to_backup_via_sudo(
     approval: &ApprovedFileWrite,
     session: &Session,
@@ -123,25 +126,54 @@ pub(super) async fn copy_to_backup_via_sudo(
     let linked = match copied {
         Ok(()) => match link_and_verify(approval, session, backup, &tmp, password).await {
             Ok(()) => Ok(()),
-            Err((e, s)) => {
-                stray = s;
-                Err(e)
+            Err(failure) => {
+                stray = failure.stray;
+                Err(failure.error)
             }
         },
         Err(e) => Err(e),
     };
     let rm_cmd = under_posix_sh(&format!("sudo -S rm -f -- {}", shell_single_quote(&tmp)));
     let removed = execute_privileged(approval, session, &rm_cmd, password).await;
-    let stray_removed = match stray {
+    let stray_removed = match &stray {
         Some(stray) => {
-            let cmd = under_posix_sh(&format!("sudo -S rm -f -- {}", shell_single_quote(&stray)));
+            let cmd = under_posix_sh(&format!("sudo -S rm -f -- {}", shell_single_quote(stray)));
             execute_privileged(approval, session, &cmd, password).await
         }
         None => Ok(()),
     };
-    linked?;
-    removed?;
-    stray_removed
+    // A failed removal must not vanish behind the error that came first: the
+    // entry is still on the server, so the error names it and keeps its code.
+    let mut leftover = Vec::new();
+    if removed.is_err() {
+        leftover.push(tmp);
+    }
+    if let (Some(stray), Err(_)) = (stray, &stray_removed) {
+        leftover.push(stray);
+    }
+    let first = linked.err().or(removed.err()).or(stray_removed.err());
+    match first {
+        None => Ok(()),
+        Some(cause) if leftover.is_empty() => Err(cause),
+        Some(cause) => Err(SshError::LeftoverOnServer {
+            cause: Box::new(cause),
+            paths: leftover,
+        }),
+    }
+}
+
+/// Why [`link_and_verify`] failed, with the path of an entry `ln` may have left
+/// inside a directory at the backup name (`None` if `ln` did not run or
+/// definitely failed).
+struct LinkFailure {
+    error: SshError,
+    stray: Option<String>,
+}
+
+impl LinkFailure {
+    fn without_stray(error: SshError) -> Self {
+        Self { error, stray: None }
+    }
 }
 
 /// Checks that `backup` is free, links `tmp` to it and checks that the name
@@ -154,28 +186,39 @@ async fn link_and_verify(
     backup: &str,
     tmp: &str,
     password: &secrecy::SecretString,
-) -> Result<(), (SshError, Option<String>)> {
+) -> Result<(), LinkFailure> {
     let sibling_name = tmp.rsplit('/').next().unwrap_or(tmp);
     let stray = format!("{backup}/{sibling_name}");
     // A successful `lstat` means something is there; a failure is the normal
     // "not found" (SFTP cannot tell it apart from other errors), and `ln -n`
     // refuses an existing file or symlink on its own.
     if lstat_backup(session, backup).await.is_ok() {
-        return Err((
-            SshError::ChannelError(format!(
-                "Backup aborted: '{backup}' already exists; the file was not changed"
-            )),
-            None,
-        ));
+        return Err(LinkFailure::without_stray(SshError::ChannelError(format!(
+            "Backup aborted: '{backup}' already exists; the file was not changed"
+        ))));
     }
     let ln_cmd = under_posix_sh(&format!(
         "sudo -S ln -n -- {} {}",
         shell_single_quote(tmp),
         shell_single_quote(backup)
     ));
-    execute_privileged(approval, session, &ln_cmd, password)
-        .await
-        .map_err(|e| (e, None))?;
+    // Only an `ln` that definitely failed (a non-zero exit status) placed
+    // nothing; with no exit status or a transport error it may have linked
+    // inside a directory, so the stray path is returned for removal.
+    let ln_error = match run_privileged(approval, session, &ln_cmd, password).await {
+        Ok(output) => match privileged_exit_result(&output) {
+            Ok(()) => None,
+            Err(e) if output.exit_code.is_some() => return Err(LinkFailure::without_stray(e)),
+            Err(e) => Some(e),
+        },
+        Err(e) => Some(e),
+    };
+    if let Some(error) = ln_error {
+        return Err(LinkFailure {
+            error,
+            stray: Some(stray),
+        });
+    }
     // `ln` ran, so the link may sit inside a directory: every failure from
     // here on names the possible stray entry.
     let verified = {
@@ -185,7 +228,10 @@ async fn link_and_verify(
             Err(e) => Err(e),
         }
     };
-    verified.map_err(|e| (e, Some(stray)))
+    verified.map_err(|error| LinkFailure {
+        error,
+        stray: Some(stray),
+    })
 }
 
 async fn lstat_backup(session: &Session, path: &str) -> Result<RemoteEntry, SshError> {
@@ -194,8 +240,8 @@ async fn lstat_backup(session: &Session, path: &str) -> Result<RemoteEntry, SshE
 }
 
 /// `backup` and the sibling `tmp` must both be regular files with the same
-/// size, mode, owner, group and modification time; a missing file type or a
-/// missing owner, group or modification time counts as a failure.
+/// size, mode, owner, group and modification time; a missing file type, size,
+/// owner, group or modification time counts as a failure.
 async fn verify_link(sftp: &mut dyn SftpSession, backup: &str, tmp: &str) -> Result<(), SshError> {
     let aborted = |why: String| {
         SshError::ChannelError(format!("Backup aborted: {why}; the file was not changed"))
@@ -216,6 +262,8 @@ async fn verify_link(sftp: &mut dyn SftpSession, backup: &str, tmp: &str) -> Res
         ))
     })?;
     let same = sibling.is_regular_file == Some(true)
+        && link.size_reported
+        && sibling.size_reported
         && link.size == sibling.size
         && link.permissions == sibling.permissions
         && matches!((link.uid, sibling.uid), (Some(a), Some(b)) if a == b)

@@ -103,7 +103,6 @@
       "hint": "Where this instance stores its data. Display only — file contents are not shown.",
       "database": "Database",
       "logs": "Logs",
-      "hostKeys": "Host keys",
       "wrappingFile": "Master password key file",
       "mcpSettings": "MCP settings",
       "speechModels": "Speech models",
@@ -734,6 +733,8 @@
     "SSH_SFTP_ALREADY_EXISTS": "A file or folder with this name already exists",
     "SSH_SFTP_TREE_CHANGED": "The folder changed while the action ran (a folder inside was replaced); it stopped there. Check the folder, then run the action again",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "The file is larger than its reported size (for example a special file under /proc), so the backup was aborted and the file was not changed",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. Removing a temporary copy failed, so it may still be on the server: {{paths}}. Check it, then delete it yourself.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Removing temporary copies failed, so they may still be on the server: {{paths}}. Check them, then delete them yourself.",
     "SSH_SFTP_BACKUP_CHANGED": "The file changed while it was being backed up, so the backup was aborted and the file was not written",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Key file not found on this device",
     "SSH_NO_COMMON_ALGORITHM": "No SSH algorithm in common with the server. Its SSH software is too old or too restrictive. Update it or enable modern algorithms.",
@@ -753,6 +754,7 @@
     "confirmTimeoutHint": "How long a waiting external tool call gets a response before the app decides — the confirmation request itself stays open in the app either way. Applies the next time the server (re)starts; a running server restarts immediately when you change this.",
     "allowListLabel": "Server allow list (reachable via MCP)",
     "noServers": "No servers set up yet.",
+    "localhostHint": "Runs commands on this computer with your user account. Each command still needs your confirmation.",
     "exampleConfigHint": "Example configuration for Claude Code (.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "Copy configuration",
     "copyConfigCopied": "Configuration copied.",
@@ -764,7 +766,9 @@
     "startFailed": "The MCP server could not start.",
     "tokenRenewedAfterFailure": "The token was renewed and is renewed again when the server starts, so a captured copy is useless. Enter the token in your MCP clients only once the server runs.",
     "tokenNotRenewedAfterFailure": "The token could not be renewed, so the server stays off. Switch it off and on again to try again.",
-    "tokenShownWhileRunning": "The token and the client configuration appear once the server runs."
+    "tokenShownWhileRunning": "The token and the client configuration appear once the server runs.",
+    "startFailedMarker": "The MCP server could not start: the app could not update its safety marker (in the settings file and the encrypted database), so it did not open the port. Check that both can be written, then switch the server off and on again.",
+    "markerNotStored": "The MCP server runs, but the app could not save its safety marker (in the settings file and the encrypted database). The token is renewed once at the next start; your MCP clients then need the new token. Check that both can be written."
   },
   "firstRunNotice": {
     "title": "Before you start",
@@ -1535,6 +1539,11 @@
     "notifyHint": "When the window is in the background and something waits for you (approval, password, host key, question), a system notification appears.",
     "attention": "Bounce/flash the app icon on pending requests",
     "attentionHint": "The Dock icon bounces, the taskbar button flashes or the window gets an urgency hint until you return."
+  },
+  "noteSuggestionSetting": {
+    "label": "Note suggestions",
+    "onDisconnect": "Suggest note changes when a tab is closed",
+    "onDisconnectHint": "After commands ran in a tab, closing it asks the AI whether the server note should be updated. Takes effect on the next close."
   },
   "voice": {
     "start": "Start voice input",

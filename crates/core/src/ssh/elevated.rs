@@ -302,7 +302,7 @@ const SUDO_MARKER_PREFIX: &str = "smart-ssh-sudo-";
 
 /// A fresh random prompt marker, `smart-ssh-sudo-<16 hex chars>:`, one per
 /// activation. sudo prints it as its password prompt (`-p`); the password is
-/// only written once it was seen on stderr.
+/// only written when the marker is the whole last line of stderr.
 pub fn new_sudo_prompt_marker() -> String {
     let id = uuid::Uuid::new_v4().simple().to_string();
     format!("{SUDO_MARKER_PREFIX}{}:", &id[..16])
@@ -386,6 +386,7 @@ pub enum SudoCheck {
     Failed(String),
 }
 
+/// Maps the output of the sudo probe command to a [`SudoCheck`] result.
 pub fn classify_sudo_check(output: &CommandOutput) -> SudoCheck {
     let stderr = String::from_utf8_lossy(&output.stderr).to_lowercase();
     if stderr.contains("must have a tty") || stderr.contains("requiretty") {

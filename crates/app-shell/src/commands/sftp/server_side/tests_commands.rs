@@ -29,6 +29,9 @@ struct Exec {
     /// The prompt marker of each `start_exec_with_sudo_password` call (the
     /// only entry point that writes the password after sudo's prompt).
     prompt_markers: Arc<Mutex<Vec<String>>>,
+    /// Each `start_exec_elevated` call: whether it carried a sudo password.
+    /// The elevated recursive command must start through it (issue #2329).
+    elevated_starts: Arc<Mutex<Vec<bool>>>,
     /// The start of the exec channel fails with this error.
     start_error: Option<fn() -> SshError>,
     /// The shell under sudo ran (its start marker is on stdout). `false`:
@@ -102,6 +105,7 @@ impl Exec {
                 truncated: self.truncated,
             },
             cancelled: false,
+            sudo_password_written: None,
         }
     }
 }
@@ -184,6 +188,20 @@ impl SshTransport for Exec {
             command: command.to_string(),
         })))
     }
+    async fn start_exec_elevated(
+        &mut self,
+        command: &str,
+        sudo: Option<(&str, &secrecy::SecretString)>,
+    ) -> Result<Option<Box<dyn ssh_manager_core::ssh::RunningExec>>, SshError> {
+        self.elevated_starts.lock().unwrap().push(sudo.is_some());
+        match sudo {
+            Some((marker, password)) => {
+                self.start_exec_with_sudo_password(command, marker, password)
+                    .await
+            }
+            None => self.start_exec(command, None).await,
+        }
+    }
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
         unreachable!()
     }
@@ -208,6 +226,7 @@ fn fixture(exit_code: i32, sudo_auth: SudoAuth) -> Fixture {
         split: None,
         cancelled: Arc::default(),
         prompt_markers: Arc::default(),
+        elevated_starts: Arc::default(),
         start_error: None,
         shell_ran: true,
         status_lost: false,
@@ -253,6 +272,9 @@ impl Fixture {
 async fn test_elevated_delete_and_chown_run_as_one_command_on_the_server() {
     let f = fixture(0, SudoAuth::Nopasswd);
     delete_impl(&f.session, &f.channel(), "/t").await.unwrap();
+    // Started through the elevated entry point (issue #2329: its stricter
+    // refusal and channel-close rules apply only there), without a password.
+    assert_eq!(*f.exec.elevated_starts.lock().unwrap(), [false]);
     let count = chown_impl(&f.session, &f.channel(), "/t", Some("0"), Some("5"), true)
         .await
         .unwrap();
@@ -336,6 +358,7 @@ async fn test_password_channel_feeds_the_password_only_through_sudos_prompt() {
     // password before sudo asks.
     let markers = f.exec.prompt_markers.lock().unwrap().clone();
     assert_eq!(markers.len(), 1, "{markers:?}");
+    assert_eq!(*f.exec.elevated_starts.lock().unwrap(), [true]);
     assert!(
         command.contains(&format!("sudo -S -p '\\''{}'\\'' -v", markers[0])),
         "{command}"
@@ -560,12 +583,32 @@ async fn test_a_missing_start_marker_without_a_complete_result_ends_as_partly_do
     }
 }
 
+/// The shell could not print its start marker and ended with its own exit
+/// code: the missing marker is not a sudo refusal, so the operation ends as
+/// partly done and no SFTP call follows (issue #2329).
+#[tokio::test]
+async fn test_a_failed_marker_print_ends_as_partly_done() {
+    let mut f = fixture(
+        app_logic::sftp_ops::server_side::EXIT_MARKER_NOT_PRINTED,
+        SudoAuth::Nopasswd,
+    );
+    f.exec.shell_ran = false;
+    f.session = app_logic::test_support::session_with_transport(Box::new(f.exec.clone()));
+    let err = delete_impl(&f.session, &f.channel(), "/t")
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, Some("SSH_SFTP_TREE_CHANGED"), "{}", err.message);
+    assert_no_sftp_change(&f);
+}
+
 /// Any other start error may come after the request went out (reply timeout,
 /// a closed connection): the command may have run, so the operation ends as
 /// partly done and no SFTP call follows.
 #[tokio::test]
 async fn test_a_start_error_after_the_request_ends_as_partly_done() {
-    let errors: [fn() -> SshError; 3] = [
+    let errors: [fn() -> SshError; 4] = [
+        // A refusal after output (issue #2329) is a channel error.
+        || SshError::ChannelError("refused after output".to_string()),
         || SshError::Timeout,
         || SshError::SessionClosed("closed".to_string()),
         || SshError::ConnectionFailed("write failed".to_string()),

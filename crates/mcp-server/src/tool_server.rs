@@ -152,6 +152,8 @@ const TIMEOUT_MESSAGE: &str = "Zeitüberschreitung beim Warten auf Bestätigung 
 
 /// A spawned backend call and the channels of its decision.
 struct RunningCall {
+    /// The final result of the backend call (dropped sender: it panicked or
+    /// was cancelled).
     join_handle: tokio::sync::oneshot::Receiver<Result<ActionOutcome, LookupError>>,
     approved_rx: tokio::sync::oneshot::Receiver<Approval>,
     live_sink: crate::extension::LiveOutputSink,
@@ -159,11 +161,14 @@ struct RunningCall {
     instance_rx: crate::extension::InstanceReceiver,
 }
 
+/// What ended the wait in [`SmartSshMcpServer::run_confirmable_response`].
 enum Step {
     Finished(CallToolResult),
     Approval(Option<Approval>),
 }
 
+/// The MCP server handler: the built-in tools plus those of the extensions,
+/// all routed to one [`McpBackend`].
 #[derive(Clone)]
 pub struct SmartSshMcpServer {
     backend: Arc<dyn McpBackend>,
@@ -174,6 +179,7 @@ pub struct SmartSshMcpServer {
 
 #[tool_router]
 impl SmartSshMcpServer {
+    /// A server with the built-in tools only.
     pub fn new(backend: Arc<dyn McpBackend>, confirm_timeout: Duration) -> Self {
         Self::with_extensions(backend, confirm_timeout, Arc::default())
     }
@@ -304,12 +310,19 @@ impl SmartSshMcpServer {
     ) -> Result<CallToolResponse, McpError> {
         let server_id = parse_server_id(server_id_raw)?;
         let raw_client = client_name.clone();
+        // Log the normalised name only: the raw one is client-supplied and
+        // unbounded (issue #1722). A backend's own normaliser may only trim,
+        // so the cap is applied here too.
+        let logged_client: Option<String> = self
+            .backend
+            .normalize_client_name(client_name.as_deref())
+            .map(|name| name.chars().take(LOGGED_CLIENT_NAME_MAX_CHARS).collect());
 
         tracing::info!(
             origin = "mcp",
             tool = tool_name,
             server_id = %server_id_raw,
-            client = ?client_name,
+            client = ?logged_client,
             "mcp tool call received"
         );
 
@@ -529,15 +542,13 @@ impl SmartSshMcpServer {
     ) -> CallToolResult {
         match joined {
             Ok(Ok(outcome)) => {
-                // Spec 0094, A1.6: `outcome = ?outcome` trug bei
-                // Erfolg die Kommando-Ausgabe bzw. den Dateiinhalt
-                // und im Fehlerfall die Chat-Meldung, die das
-                // Kommando **unredigiert** enthält
-                // („Kommando '{command}' konnte nicht ausgeführt
-                // werden …"). Ab `info` bleiben Art und Textlänge.
-                // Das `ActionOutcome` selbst und damit das, was der
-                // MCP-Client zurückbekommt, ändert sich nicht — nur
-                // die Log-Zeile.
+                // Spec 0094, A1.6: the `Debug` of the outcome carries the
+                // command output or file content on success and, on
+                // failure, the chat message, which contains the command
+                // **unredacted** („Kommando '{command}' konnte nicht
+                // ausgeführt werden …"). From `info` up only the kind and
+                // the text length are logged; the redacted `Debug` is
+                // `debug` only (Spec 0094, A2).
                 tracing::info!(
                     origin = "mcp", tool = tool_name, server_id = %server_id_raw,
                     outcome_kind = outcome.kind(),
@@ -623,11 +634,23 @@ impl SmartSshMcpServer {
         &self,
         Parameters(GetServerNotesArgs { server_id }): Parameters<GetServerNotesArgs>,
     ) -> Result<CallToolResult, McpError> {
+        // The id is client-supplied: it is logged only once it parsed (#1722).
+        let id = match parse_server_id(&server_id) {
+            Ok(id) => id,
+            Err(err) => {
+                tracing::info!(
+                    origin = "mcp",
+                    tool = "get_server_notes",
+                    server_id = "invalid",
+                    "mcp tool call received"
+                );
+                return Err(err);
+            }
+        };
         tracing::info!(
-            origin = "mcp", tool = "get_server_notes", server_id = %server_id,
+            origin = "mcp", tool = "get_server_notes", server_id = %id.0,
             "mcp tool call received"
         );
-        let id = parse_server_id(&server_id)?;
         match self.backend.server_notes(id).await {
             Ok(notes) => Ok(CallToolResult::success(vec![ContentBlock::text(notes)])),
             Err(err) => Ok(lookup_error_to_tool_result(err)),
@@ -771,6 +794,9 @@ impl ServerHandler for SmartSshMcpServer {
         }
     }
 }
+
+/// Longest client name written to the log (same bound as the session key).
+const LOGGED_CLIENT_NAME_MAX_CHARS: usize = 64;
 
 fn task_not_found() -> McpError {
     McpError::resource_not_found("task not found", None)

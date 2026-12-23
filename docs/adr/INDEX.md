@@ -188,3 +188,4 @@
 | 0182 | Tool selection of the elevated recursive command | Accepted | [0182-elevated-recursive-command-tool-selection.md](0182-elevated-recursive-command-tool-selection.md) |
 | 0183 | Elevated recursive operations: pinning the folders above the selected entry | Accepted | [0183-elevated-parent-pin-decisions.md](0183-elevated-parent-pin-decisions.md) |
 | 0184 | Shell parser: decisions where the issue leaves room | Accepted | [0184-shell-parser-decisions.md](0184-shell-parser-decisions.md) |
+| 0186 | Native notifications for waiting requests on Linux and Windows: decisions the issue left open | Accepted | [0186-native-pending-request-notifications-decisions.md](0186-native-pending-request-notifications-decisions.md) |

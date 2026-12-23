@@ -154,19 +154,8 @@ interface ServerListProps {
    * Einstiegs-Block — wechselt zum Tab "Verwalten" mit geöffnetem
    * Neu-Formular (`App.tsx`s `handleCreateFirstServer`). */
   onCreateFirstServer: () => void;
-  /** Issue #49: „+" an einer Gruppenzeile — wechselt zu „Verwalten" mit
-   * geöffnetem Neu-Formular, diese Gruppe vorbelegt. */
 }
 
-/** Spec 0047, Fund D2: bislang zeigte dieser Screen bei jedem Fehler nur
- * `commandErrorMessage(err)` — den rohen, immer deutschen `Display`-Text
- * des Backend-Fehlers, auch wenn ein `code` vorhanden und übersetzt wäre
- * (z. B. `SshError` beim eigentlichen Verbindungsaufbau, s.
- * `commands.rs::connect_session`). Nutzt stattdessen den bestehenden
- * Spec-0024-Mechanismus und fällt nur auf den rohen Text zurück, wenn
- * wirklich kein bekannter Code vorliegt. Als Modul-Funktion (statt einer
- * im Komponentenkörper geschlossenen Closure über `t`) definiert, damit
- * sie referenziell stabil ist und keine `useEffect`-Dependency wird. */
 /** Issue #667 / Spec 0109 C3: names the key file as missing on this device
  * (e.g. after a backup import). A failed pre-check shows nothing — the file
  * is checked again when connecting. */
@@ -195,14 +184,15 @@ function KeyFileMissingNote({ path }: { path: string }) {
 
 /**
  * Spec 0007, Abschnitt 7 / Spec 0033: Klick auf einen Server löst
- * `connect()` aus. Server erscheinen jetzt nach Gruppen-Hierarchie
- * gegliedert (Spec 0033, Abschnitt 3) statt als flache Liste — der lokale
+ * `connect()` aus. Server erscheinen nach Gruppen-Hierarchie
+ * gegliedert (Spec 0033, Abschnitt 3) — der lokale
  * Pseudo-Server (Spec 0032) fix angeheftet oberhalb aller Gruppen.
  * Die Host-Key-Abfrage (`host-key-verification-needed`) zeigt nicht diese
  * Liste, sondern das stets gemountete `HostKeyPromptHost` an der
  * `App`-Wurzel (Issue #12 / ADR 0104) — diese Liste ist bei aktivem
- * "Verwalten"-/"Filter-Regeln"-Tab nicht gemountet. Endet ein `connect()`
- * hier, schließt `clearHostKeyPrompt()` eine evtl. noch offene Abfrage.
+ * "Verwalten"-/"Filter-Regeln"-Tab nicht gemountet. Endet ein `connect()`,
+ * schließt `useSessionTabs` eine evtl. noch offene Abfrage
+ * (`clearHostKeyPrompt()`).
  */
 export function ServerList({
   onStartConnect,
@@ -318,7 +308,7 @@ export function ServerList({
       : "";
 
   useEffect(() => {
-    // Unabhängiger Review-Pass (Spec 0031): ohne `.catch` bleibt
+    // Spec 0031: ohne `.catch` bleibt
     // `firstRunAcknowledged` bei einem Store-Ladefehler (z. B. defekte
     // `settings.json`) dauerhaft `null` — der Screen erscheint dann NIE
     // (nur bei explizit `false` wird er gezeigt, s. `handleConnect` unten),
@@ -429,7 +419,7 @@ export function ServerList({
    * Screen beim App-Start zu sperren.
    *
    * Spec 0034, Abschnitt 6: "Hat ein Server noch keine gespeicherte
-   * Sitzung: kein Auswahl-Screen, direktes Verbinden wie bisher" — der
+   * Sitzung: kein Auswahl-Screen, direktes Verbinden" — der
    * lokale Pseudo-Server hat nie eine gespeicherte Sitzung (Spec 0032:
    * keine `servers`-Zeile, s. `commands::connect_session`s
    * `is_local`-Zweig), `listChatSessions` liefert für ihn also ohnehin
@@ -497,13 +487,11 @@ export function ServerList({
   };
 
   const handleFirstRunNoticeAcknowledged = async (afterStored: () => void) => {
-    // Unabhängiger Review-Pass (Spec 0031): `setFirstRunAcknowledged(true)`
-    // lief vorher VOR dem `await` unten — schlug das Speichern fehl, glaubte
-    // das Frontend fortan "bestätigt", während der Store weiter `false`
-    // sagt. Der Screen wäre dann bis zum Neustart nie wieder erschienen,
-    // jeder weitere Verbindungsversuch wäre am Backend-Gate gescheitert.
-    // Jetzt wird der lokale Zustand erst NACH erfolgreichem Speichern
-    // gesetzt.
+    // Spec 0031: Der lokale Zustand wird erst NACH erfolgreichem Speichern
+    // gesetzt. Schlüge das Speichern fehl und `setFirstRunAcknowledged(true)`
+    // liefe vorher, glaubte das Frontend fortan "bestätigt", während der
+    // Store weiter `false` sagt: Der Screen erschiene bis zum Neustart nie
+    // wieder, und jeder Verbindungsversuch scheiterte am Backend-Gate.
     const server = pendingConnectServer;
     const resumeId = pendingResumeId;
     setPendingConnectServer(null);
@@ -722,8 +710,8 @@ export function ServerList({
         </ul>
       )}
 
-      {/* Spec 0069, Teil C1 (BL-0082): ersetzt den früheren
-       * Entwicklertext ("s. profiles_demo-Beispiel..."). Existieren
+      {/* Spec 0069, Teil C1 (BL-0082): Hinweis, wenn noch kein echter
+       * Server angelegt ist. Existieren
        * Gruppen, wird der Gruppenbaum unten ZUSÄTZLICH gezeigt (nicht
        * ausschließend) — s. `hasGroupTreeContent`. */}
       {!hasRealServers && !error && (

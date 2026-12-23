@@ -103,7 +103,6 @@
       "hint": "Hvor denne installasjonen lagrer dataene sine. Kun visning – filinnhold vises ikke.",
       "database": "Database",
       "logs": "Logger",
-      "hostKeys": "Vertsnøkler",
       "wrappingFile": "Nøkkelfil for hovedpassord",
       "mcpSettings": "MCP-innstillinger",
       "speechModels": "Talemodeller",
@@ -734,6 +733,8 @@
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navnet finnes allerede",
     "SSH_SFTP_TREE_CHANGED": "Mappen endret seg mens handlingen pågikk (en mappe i den ble erstattet); den stoppet der. Sjekk mappen, og kjør deretter handlingen på nytt",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større enn den rapporterte størrelsen (f.eks. en spesialfil under /proc); sikkerhetskopien ble avbrutt, og filen er ikke endret",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. En midlertidig kopi kunne ikke fjernes og ligger kanskje fortsatt på serveren: {{paths}}. Kontroller den, og slett den selv.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Midlertidige kopier kunne ikke fjernes og ligger kanskje fortsatt på serveren: {{paths}}. Kontroller dem, og slett dem selv.",
     "SSH_SFTP_BACKUP_CHANGED": "Filen ble endret under sikkerhetskopieringen, så kopieringen ble avbrutt og filen ble ikke skrevet",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøkkelfilen ble ikke funnet på denne enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er felles med serveren. Dens SSH-programvare er for gammel eller for streng. Oppdater den, eller aktiver moderne algoritmer.",
@@ -753,6 +754,7 @@
     "confirmTimeoutHint": "Hvor lenge et ventende eksternt verktøykall får svar før appen bestemmer – selve bekreftelsesforespørselen forblir åpen i appen uansett. Gjelder neste gang serveren (re)startes; en server som kjører, starter på nytt umiddelbart når du endrer dette.",
     "allowListLabel": "Tillatliste for servere (nåbare via MCP)",
     "noServers": "Ingen servere er satt opp ennå.",
+    "localhostHint": "Kjører kommandoer på denne datamaskinen med brukerkontoen din. Hver kommando krever fortsatt bekreftelsen din.",
     "exampleConfigHint": "Eksempelkonfigurasjon for Claude Code (.mcp.json / “claude mcp add --transport http”):",
     "copyConfig": "Kopier konfigurasjon",
     "copyConfigCopied": "Konfigurasjon kopiert.",
@@ -764,7 +766,9 @@
     "startFailed": "MCP-serveren kunne ikke starte.",
     "tokenRenewedAfterFailure": "Tokenet ble fornyet og fornyes igjen når serveren starter, så en oppfanget kopi er verdiløs. Legg inn tokenet i MCP-klientene dine først når serveren kjører.",
     "tokenNotRenewedAfterFailure": "Tokenet kunne ikke fornyes, så serveren forblir av. Slå den av og på igjen for å prøve på nytt.",
-    "tokenShownWhileRunning": "Tokenet og klientkonfigurasjonen vises når serveren kjører."
+    "tokenShownWhileRunning": "Tokenet og klientkonfigurasjonen vises når serveren kjører.",
+    "startFailedMarker": "MCP-serveren kunne ikke starte: Appen kunne ikke oppdatere sikkerhetsmarkeringen sin (i innstillingsfilen og den krypterte databasen) og åpnet derfor ikke porten. Sjekk at begge kan skrives til, og slå serveren av og på igjen.",
+    "markerNotStored": "MCP-serveren kjører, men appen kunne ikke lagre sikkerhetsmarkeringen sin (i innstillingsfilen og den krypterte databasen). Tokenet fornyes én gang ved neste start; MCP-klientene dine trenger da det nye tokenet. Sjekk at begge kan skrives til."
   },
   "firstRunNotice": {
     "title": "Før du begynner",
@@ -1535,6 +1539,11 @@
     "notifyHint": "Når vinduet er i bakgrunnen og noe venter på deg (godkjenning, passord, vertsnøkkel, spørsmål), vises et systemvarsel.",
     "attention": "La app-ikonet sprette/blinke ved ventende forespørsler",
     "attentionHint": "Dock-ikonet spretter, oppgavelinjeknappen blinker, eller vinduet får et hastemerke til du kommer tilbake."
+  },
+  "noteSuggestionSetting": {
+    "label": "Notatforslag",
+    "onDisconnect": "Foreslå notatendringer når en fane lukkes",
+    "onDisconnectHint": "Hvis kommandoer er kjørt i en fane, spør lukkingen AI-en om servernotatet bør oppdateres. Gjelder fra neste lukking."
   },
   "voice": {
     "start": "Start taleinndata",

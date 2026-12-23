@@ -41,7 +41,9 @@ type Mode = "password" | "keychain";
  *    der Nutzer ab, bleibt alles, wie es war — das Backend hat in diesem
  *    Fall nichts angefasst.
  * 3. **Kein Passwort bleibt im Zustand liegen:** Nach jedem Vorgang werden
- *    die Felder geleert, auch nach einem Fehler (A19 im Geist — das
+ *    die Felder geleert, auch nach einem Fehler — außer solange die Frage
+ *    aus Punkt 2 offen ist, die das aktuelle Passwort für den bestätigenden
+ *    zweiten Aufruf braucht (A19 im Geist — das
  *    Backend kann Felder dieser Oberfläche nicht überschreiben, also
  *    verkürzt die Oberfläche selbst ihre Lebensdauer).
  */

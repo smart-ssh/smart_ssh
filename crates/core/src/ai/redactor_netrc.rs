@@ -38,7 +38,7 @@ const LINE_PREFIX: &str =
 
 /// Ein Eintrag ab `machine <h>` oder `default` bis zu seinem letzten
 /// Geheimnis; Einträge in Folge ergeben einen Treffer. Ersetzt wird der
-/// ganze Treffer (wie bisher `machine h login u password p`): so bleibt kein
+/// ganze Treffer (`machine h login u password p`): so bleibt kein
 /// zweites Geheimnis desselben Eintrags (`account`, ein zweites `password`)
 /// stehen, dessen Anker schon verbraucht wäre.
 ///

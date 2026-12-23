@@ -103,7 +103,6 @@
       "hint": "Bu örneğin verilerini nerede sakladığı. Yalnızca görüntüleme — dosya içerikleri gösterilmez.",
       "database": "Veritabanı",
       "logs": "Günlükler",
-      "hostKeys": "Ana makine anahtarları",
       "wrappingFile": "Ana parola anahtar dosyası",
       "mcpSettings": "MCP ayarları",
       "speechModels": "Konuşma modelleri",
@@ -734,6 +733,8 @@
     "SSH_SFTP_ALREADY_EXISTS": "Bu adda bir dosya veya klasör zaten var",
     "SSH_SFTP_TREE_CHANGED": "İşlem sürerken klasör değişti (içindeki bir klasör değiştirildi); işlem orada durdu. Klasörü kontrol edin, ardından işlemi yeniden çalıştırın",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Dosya bildirilen boyutundan büyük (ör. /proc altındaki özel bir dosya); yedekleme durduruldu ve dosya değiştirilmedi",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. Geçici bir kopya silinemedi ve hâlâ sunucuda olabilir: {{paths}}. Kontrol edin, ardından kendiniz silin.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Geçici kopyalar silinemedi ve hâlâ sunucuda olabilir: {{paths}}. Kontrol edin, ardından kendiniz silin.",
     "SSH_SFTP_BACKUP_CHANGED": "Dosya yedeklenirken değişti, bu yüzden yedekleme iptal edildi ve dosya yazılmadı",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Anahtar dosyası bu cihazda bulunamadı",
     "SSH_NO_COMMON_ALGORITHM": "Sunucuyla ortak bir SSH algoritması yok. SSH yazılımı çok eski veya çok kısıtlayıcı. Güncelleyin ya da modern algoritmaları etkinleştirin.",
@@ -753,6 +754,7 @@
     "confirmTimeoutHint": "Bekleyen bir harici araç çağrısının, uygulama karar vermeden önce ne kadar süre yanıt alacağı — onay isteği her iki durumda da uygulamada açık kalır. Sunucu bir sonraki (yeniden) başlatıldığında geçerli olur; çalışan sunucu bunu değiştirdiğinizde hemen yeniden başlar.",
     "allowListLabel": "Sunucu izin listesi (MCP ile erişilebilir)",
     "noServers": "Henüz sunucu kurulmadı.",
+    "localhostHint": "Komutları bu bilgisayarda kullanıcı hesabınızla çalıştırır. Her komut yine de onayınızı gerektirir.",
     "exampleConfigHint": "Claude Code için örnek yapılandırma (.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "Yapılandırmayı kopyala",
     "copyConfigCopied": "Yapılandırma kopyalandı.",
@@ -764,7 +766,9 @@
     "startFailed": "MCP sunucusu başlatılamadı.",
     "tokenRenewedAfterFailure": "Belirteç yenilendi ve sunucu başladığında yeniden yenilenecek; ele geçirilen bir kopya işe yaramaz. Belirteci MCP istemcilerinize ancak sunucu çalışırken girin.",
     "tokenNotRenewedAfterFailure": "Belirteç yenilenemedi, bu yüzden sunucu kapalı kalıyor. Yeniden denemek için sunucuyu kapatıp yeniden açın.",
-    "tokenShownWhileRunning": "Belirteç ve istemci yapılandırması sunucu çalıştığında görünür."
+    "tokenShownWhileRunning": "Belirteç ve istemci yapılandırması sunucu çalıştığında görünür.",
+    "startFailedMarker": "MCP sunucusu başlatılamadı: Uygulama güvenlik işaretini (ayar dosyasında ve şifreli veritabanında) güncelleyemedi, bu yüzden bağlantı noktasını açmadı. İkisine de yazılabildiğini kontrol edin, sonra sunucuyu kapatıp yeniden açın.",
+    "markerNotStored": "MCP sunucusu çalışıyor, ancak uygulama güvenlik işaretini (ayar dosyasına ve şifreli veritabanına) kaydedemedi. Jeton bir sonraki başlatmada bir kez yenilenir; MCP istemcilerinizin o zaman yeni jetona ihtiyacı olur. İkisine de yazılabildiğini kontrol edin."
   },
   "firstRunNotice": {
     "title": "Başlamadan önce",
@@ -1535,6 +1539,11 @@
     "notifyHint": "Pencere arka plandayken sizi bekleyen bir şey olduğunda (onay, parola, ana makine anahtarı, soru) bir sistem bildirimi görünür.",
     "attention": "Bekleyen isteklerde uygulama simgesini zıplat/yanıp söndür",
     "attentionHint": "Siz dönene kadar Dock simgesi zıplar, görev çubuğu düğmesi yanıp söner veya pencere bir aciliyet işareti alır."
+  },
+  "noteSuggestionSetting": {
+    "label": "Not önerileri",
+    "onDisconnect": "Sekme kapatılırken not değişikliği öner",
+    "onDisconnectHint": "Bir sekmede komut çalıştırıldıysa, kapatma yapay zekâya sunucu notunun güncellenip güncellenmeyeceğini sorar. Bir sonraki kapatmadan itibaren geçerlidir."
   },
   "voice": {
     "start": "Sesli girişi başlat",

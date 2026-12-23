@@ -661,3 +661,65 @@ mod pending_request_reports {
         assert!(fx.recorder.calls().is_empty());
     }
 }
+
+/// Issue #2364: an answer carries the id of the prompt it was given for.
+#[tokio::test]
+async fn test_issue_2364_answer_with_the_pending_prompt_id_trusts_it() {
+    let registry: ConfirmationRegistry<SessionId, HostKeyUserDecision> =
+        ConfirmationRegistry::new();
+    let session_id = Uuid::new_v4();
+    let (generation, rx) = registry.register_tracked(session_id);
+
+    answer_host_key_prompt(
+        &registry,
+        session_id,
+        generation.as_u64(),
+        HostKeyUserDecision::Trust,
+    )
+    .unwrap();
+
+    assert_eq!(rx.await.unwrap(), HostKeyUserDecision::Trust);
+}
+
+/// Issue #2364: an answer to a replaced prompt trusts nothing and leaves
+/// the newer prompt pending; that one can still be answered afterwards.
+#[tokio::test]
+async fn test_issue_2364_answer_to_a_replaced_prompt_is_refused_and_current_stays_answerable() {
+    let registry: ConfirmationRegistry<SessionId, HostKeyUserDecision> =
+        ConfirmationRegistry::new();
+    let session_id = Uuid::new_v4();
+    let (old, old_rx) = registry.register_tracked(session_id);
+    let (current, current_rx) = registry.register_tracked(session_id);
+    assert_ne!(old, current);
+    // The replaced waiter ends without an answer.
+    assert!(old_rx.await.is_err());
+
+    let err = answer_host_key_prompt(
+        &registry,
+        session_id,
+        old.as_u64(),
+        HostKeyUserDecision::Trust,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, Some(HOST_KEY_PROMPT_SUPERSEDED));
+    assert!(registry.contains(&session_id), "current prompt stays");
+
+    answer_host_key_prompt(
+        &registry,
+        session_id,
+        current.as_u64(),
+        HostKeyUserDecision::Trust,
+    )
+    .unwrap();
+    assert_eq!(current_rx.await.unwrap(), HostKeyUserDecision::Trust);
+}
+
+/// Issue #2364: with nothing pending the code stays `CONFIRMATION_NOT_PENDING`.
+#[test]
+fn test_issue_2364_answer_without_a_pending_prompt_keeps_its_code() {
+    let registry: ConfirmationRegistry<SessionId, HostKeyUserDecision> =
+        ConfirmationRegistry::new();
+    let err = answer_host_key_prompt(&registry, Uuid::new_v4(), 0, HostKeyUserDecision::Trust)
+        .unwrap_err();
+    assert_eq!(err.code, Some("CONFIRMATION_NOT_PENDING"));
+}

@@ -79,6 +79,7 @@ pub enum KeychainAvailability {
 }
 
 impl KeychainAvailability {
+    /// The reason if the keychain is unavailable.
     pub fn unavailable_reason(self) -> Option<KeychainUnavailableReason> {
         match self {
             KeychainAvailability::Available => None,
@@ -86,6 +87,7 @@ impl KeychainAvailability {
         }
     }
 
+    /// `true` if the keychain can be used.
     pub fn is_available(self) -> bool {
         matches!(self, KeychainAvailability::Available)
     }

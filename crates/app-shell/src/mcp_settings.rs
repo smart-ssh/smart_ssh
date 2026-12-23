@@ -56,8 +56,11 @@ pub struct McpServerSettingsDto {
     /// Port.
     pub confirm_timeout_secs: u64,
     /// Spec 0028, §8a: why the last start failed (port taken, token
-    /// renewed); `None` while the server runs or MCP is off.
+    /// not renewed, marker not updatable); `None` while the server runs or MCP is off.
     pub start_error: Option<McpStartFailure>,
+    /// Spec 0028, §8a: the server runs, but its clean marker could not be
+    /// stored; the next start renews the token once.
+    pub marker_not_stored: bool,
 }
 
 /// The token is shown to the user on purpose (IPC), but `Debug` must not
@@ -72,6 +75,7 @@ impl std::fmt::Debug for McpServerSettingsDto {
             .field("confirm_timeout_secs", &self.confirm_timeout_secs)
             .field("running", &self.running)
             .field("start_error", &self.start_error)
+            .field("marker_not_stored", &self.marker_not_stored)
             .finish()
     }
 }
@@ -166,16 +170,9 @@ impl<R: Runtime> CleanMarker for SettingsCleanMarker<'_, R> {
 /// Token aus `settings.json` wird beim ersten Aufruf nur übernommen, wenn der
 /// Nutzer in diesem Start die Umwandlung einer Klartext-Datenbank bestätigt
 /// hat (Issue #1718), sonst entsteht ein neues.
-fn load_or_init_token(app: &AppHandle, state: &AppState) -> CommandResult<String> {
-    load_or_init_token_from(
-        app,
-        state.credential_store.as_ref(),
-        state.mcp.plaintext_conversion_confirmed,
-    )
-}
-
-/// [`load_or_init_token`] on any runtime and credential store (the tests use
-/// a mock app and an in-memory store).
+///
+/// Works on any runtime and credential store (the tests use a mock app and
+/// an in-memory store).
 fn load_or_init_token_from<R: Runtime>(
     app: &AppHandle<R>,
     credentials: &(dyn CredentialStore + Send + Sync),
@@ -243,10 +240,34 @@ fn is_enabled_setting<R: Runtime>(app: &AppHandle<R>) -> CommandResult<bool> {
 /// bedeutungslosen Platzhalter-Token startet (s. dortiger Doc-Kommentar);
 /// jeder Command hier ruft das zuerst auf, damit die Live-Werte auch nach
 /// einem Neustart wieder mit dem zuletzt gespeicherten Stand übereinstimmen.
-fn sync_live_state_from_store(app: &AppHandle, state: &AppState) -> CommandResult<()> {
-    let token = load_or_init_token(app, state)?;
-    state.mcp.token.set(token);
+///
+/// The live token is read and set while holding the MCP runtime lock, which a
+/// start also holds from its token check to the marker write. A sync can thus
+/// not put the stored token it read before a renewal back over the renewed
+/// live value (Spec 0028, §8a).
+async fn sync_live_state_from_store(app: &AppHandle, state: &AppState) -> CommandResult<()> {
+    sync_live_token_from(
+        app,
+        &state.mcp,
+        state.credential_store.as_ref(),
+        state.mcp.plaintext_conversion_confirmed,
+    )
+    .await?;
     reload_allowed_servers(app, &state.mcp)
+}
+
+/// [`sync_live_state_from_store`]'s token part on any runtime and credential
+/// store. Never awaits anything that takes the runtime lock again.
+async fn sync_live_token_from<R: Runtime>(
+    app: &AppHandle<R>,
+    mcp: &McpState,
+    credentials: &(dyn CredentialStore + Send + Sync),
+    conversion_confirmed: bool,
+) -> CommandResult<()> {
+    let _runtime = mcp.runtime.lock().await;
+    let token = load_or_init_token_from(app, credentials, conversion_confirmed)?;
+    mcp.token.set(token);
+    Ok(())
 }
 
 fn reload_allowed_servers<R: Runtime>(app: &AppHandle<R>, mcp: &McpState) -> CommandResult<()> {
@@ -255,11 +276,33 @@ fn reload_allowed_servers<R: Runtime>(app: &AppHandle<R>, mcp: &McpState) -> Com
     Ok(())
 }
 
+/// A start sets `token_suspect` and clears it once the marker is stored, so
+/// while the server runs it stays set exactly when the marker write failed.
+/// The caller holds the runtime guard (`running` comes from it), so a
+/// concurrent start or stop cannot change the flag between the two reads.
+fn marker_not_stored(running: bool, mcp: &McpState) -> bool {
+    running && mcp.token_suspect.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServerSettingsDto> {
+    build_dto_from(app, &state.mcp, state.credential_store.as_ref()).await
+}
+
+/// [`build_dto`] on any runtime and credential store (the tests use a mock
+/// runtime).
+async fn build_dto_from<R: Runtime>(
+    app: &AppHandle<R>,
+    mcp: &McpState,
+    credentials: &(dyn CredentialStore + Send + Sync),
+) -> CommandResult<McpServerSettingsDto> {
     let enabled = is_enabled_setting(app)?;
-    let running = state.mcp.runtime.lock().await.is_some();
-    let token = load_or_init_token(app, state)?;
-    let allowed_server_ids = lock_tolerating_poison(&state.mcp.allowed_servers)
+    let (running, marker_not_stored) = {
+        let runtime = mcp.runtime.lock().await;
+        let running = runtime.is_some();
+        (running, marker_not_stored(running, mcp))
+    };
+    let token = load_or_init_token_from(app, credentials, mcp.plaintext_conversion_confirmed)?;
+    let allowed_server_ids = lock_tolerating_poison(&mcp.allowed_servers)
         .iter()
         .map(|id| id.0.to_string())
         .collect();
@@ -277,7 +320,8 @@ async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServer
         token,
         allowed_server_ids,
         confirm_timeout_secs: load_confirm_timeout_secs(app)?,
-        start_error: *lock_tolerating_poison(&state.mcp.start_failure),
+        start_error: *lock_tolerating_poison(&mcp.start_failure),
+        marker_not_stored,
     })
 }
 
@@ -285,8 +329,9 @@ async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServer
 /// `set_mcp_server_enabled(true)`-Aufruf (z. B. durch Doppelklick im UI)
 /// ist damit ein No-Op statt eines zweiten Listeners auf demselben Port.
 ///
-/// Spec 0028, §8a: a failed start is not an error of the command. The token
-/// is renewed and the failure shows in the settings (`start_error`).
+/// Spec 0028, §8a: a failed start is not an error of the command. A bind
+/// failure renews the token, a marker failure does not; either way the
+/// failure shows in the settings (`start_error`).
 async fn start_server_if_not_running(
     app: &AppHandle,
     state: &AppState,
@@ -328,7 +373,7 @@ pub async fn get_mcp_server_settings(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<McpServerSettingsDto> {
-    sync_live_state_from_store(&app, &state)?;
+    sync_live_state_from_store(&app, &state).await?;
     build_dto(&app, &state).await
 }
 
@@ -338,7 +383,7 @@ pub async fn set_mcp_server_enabled(
     state: State<'_, AppState>,
     enabled: bool,
 ) -> CommandResult<McpServerSettingsDto> {
-    sync_live_state_from_store(&app, &state)?;
+    sync_live_state_from_store(&app, &state).await?;
     crate::security_settings::set_all(&app, &[(ENABLED_KEY, serde_json::json!(enabled))]).await?;
 
     if enabled {
@@ -348,6 +393,25 @@ pub async fn set_mcp_server_enabled(
         *lock_tolerating_poison(&state.mcp.start_failure) = None;
     }
     build_dto(&app, &state).await
+}
+
+/// Makes `new_token` the live token. A running server holds the port and
+/// serves it, so the marker is stored for it; otherwise the next start renews
+/// the token (Spec 0028, §8a). Holding the runtime lock keeps a start from
+/// running in between.
+async fn publish_renewed_token(
+    mcp: &app_logic::state::McpState,
+    credentials: &(dyn ssh_manager_core::profiles::CredentialStore + Send + Sync),
+    marker: &(dyn app_logic::mcp_token::start::CleanMarker + Sync),
+    new_token: String,
+) {
+    let runtime = mcp.runtime.lock().await;
+    mcp.token.set(new_token.clone());
+    if runtime.is_some() {
+        if let Err(err) = app_logic::mcp_token::start::mark_clean(credentials, marker, &new_token) {
+            tracing::warn!(origin = "mcp", error = %err.message, "mcp token marker not stored");
+        }
+    }
 }
 
 #[tauri::command]
@@ -369,22 +433,13 @@ pub async fn regenerate_mcp_server_token(
     // (Spec 0028, Abschnitt 9: "invalidiert das alte Token sofort") — ein
     // laufender Server prüft bei jedem Tool-Call gegen `state.mcp.token`,
     // eine explizite Benachrichtigung des Servers ist nicht nötig.
-    // A running server holds the port and serves the new token, so it is
-    // clean; otherwise the next start renews the token (Spec 0028, §8a).
-    // Holding the runtime lock keeps a start from running in between.
-    {
-        let runtime = state.mcp.runtime.lock().await;
-        state.mcp.token.set(new_token.clone());
-        if runtime.is_some() {
-            if let Err(err) = app_logic::mcp_token::start::mark_clean(
-                state.credential_store.as_ref(),
-                &SettingsCleanMarker { app: &app },
-                &new_token,
-            ) {
-                tracing::warn!(origin = "mcp", error = %err.message, "mcp token marker not stored");
-            }
-        }
-    }
+    publish_renewed_token(
+        &state.mcp,
+        state.credential_store.as_ref(),
+        &SettingsCleanMarker { app: &app },
+        new_token,
+    )
+    .await;
     build_dto(&app, &state).await
 }
 
@@ -436,7 +491,10 @@ pub async fn set_mcp_server_allowed_servers(
 async fn apply_stored_settings(app: &AppHandle, state: &AppState) {
     stop_server_if_running(&state.mcp).await;
     lock_tolerating_poison(&state.mcp.allowed_servers).clear();
-    match sync_live_state_from_store(app, state).and(is_enabled_setting(app)) {
+    match sync_live_state_from_store(app, state)
+        .await
+        .and_then(|()| is_enabled_setting(app))
+    {
         // Spec 0028, §8a: a failed start shows up as a failed entry in the
         // activity center.
         Ok(true) => match start_server_if_not_running(app, state).await {
@@ -479,6 +537,9 @@ pub async fn autostart_if_enabled(app: &AppHandle) {
 fn start_failure_code(failure: McpStartFailure) -> &'static str {
     // `mcpStartFailureFromCode` in `frontend/src/components/mcpStartFailure.ts`
     // maps these back; `test_start_failure_codes_match_the_frontend` checks it.
+    if failure.marker_failed {
+        return "mcp_start_marker_failed";
+    }
     match (failure.port_in_use, failure.token_renewed) {
         (true, true) => "mcp_start_port_in_use",
         (false, true) => "mcp_start_failed",
@@ -616,9 +677,10 @@ mod tests {
                 let code = start_failure_code(McpStartFailure {
                     port_in_use,
                     token_renewed,
+                    marker_failed: false,
                 });
                 let mapping = format!(
-                    "case \"{code}\":\n      return {{ portInUse: {port_in_use}, tokenRenewed: {token_renewed} }};"
+                    "case \"{code}\":\n      return {{ portInUse: {port_in_use}, tokenRenewed: {token_renewed}, markerFailed: false }};"
                 );
                 assert!(
                     frontend.contains(&mapping),
@@ -626,6 +688,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_marker_failure_has_its_own_frontend_code() {
+        let frontend = include_str!(
+            "../../../apps/smart-ssh-community/frontend/src/components/mcpStartFailure.ts"
+        )
+        .replace("\r\n", "\n");
+        let code = start_failure_code(McpStartFailure {
+            port_in_use: false,
+            token_renewed: true,
+            marker_failed: true,
+        });
+        assert_eq!(code, "mcp_start_marker_failed");
+        assert!(frontend.contains(&format!(
+            "case \"{code}\":\n      return {{ portInUse: false, tokenRenewed: false, markerFailed: true }};"
+        )));
     }
 
     /// Issue #848: `Debug` hides the token but still prints the other fields.
@@ -639,6 +718,7 @@ mod tests {
             allowed_server_ids: vec![],
             confirm_timeout_secs: 7,
             start_error: None,
+            marker_not_stored: false,
         };
         let shown = format!("{dto:?}");
         assert!(!shown.contains("tok-s3cr3t-value"), "{shown}");

@@ -103,7 +103,6 @@
       "hint": "Var den här instansen lagrar sina data. Endast visning — filinnehåll visas inte.",
       "database": "Databas",
       "logs": "Loggar",
-      "hostKeys": "Värdnycklar",
       "wrappingFile": "Nyckelfil för huvudlösenord",
       "mcpSettings": "MCP-inställningar",
       "speechModels": "Talmodeller",
@@ -734,6 +733,8 @@
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mapp med det här namnet finns redan",
     "SSH_SFTP_TREE_CHANGED": "Mappen ändrades medan åtgärden pågick (en mapp i den ersattes); den stoppade där. Kontrollera mappen och kör sedan åtgärden igen",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen är större än den rapporterade storleken (t.ex. en specialfil under /proc); säkerhetskopian avbröts och filen ändrades inte",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. En tillfällig kopia kunde inte tas bort och ligger kanske kvar på servern: {{paths}}. Kontrollera den och ta sedan bort den själv.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Tillfälliga kopior kunde inte tas bort och ligger kanske kvar på servern: {{paths}}. Kontrollera dem och ta sedan bort dem själv.",
     "SSH_SFTP_BACKUP_CHANGED": "Filen ändrades under säkerhetskopieringen, så kopieringen avbröts och filen skrevs inte",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nyckelfilen hittades inte på den här enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritm är gemensam med servern. Dess SSH-programvara är för gammal eller för sträng. Uppdatera den eller aktivera moderna algoritmer.",
@@ -753,6 +754,7 @@
     "confirmTimeoutHint": "Hur länge ett väntande externt verktygsanrop får svar innan appen avgör — själva bekräftelsebegäran förblir öppen i appen i båda fallen. Gäller nästa gång servern (om)startas; en körande server startar om direkt när du ändrar detta.",
     "allowListLabel": "Tillåtlista för servrar (nåbara via MCP)",
     "noServers": "Inga servrar har ställts in ännu.",
+    "localhostHint": "Kör kommandon på den här datorn med ditt användarkonto. Varje kommando kräver fortfarande din bekräftelse.",
     "exampleConfigHint": "Exempelkonfiguration för Claude Code (.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "Kopiera konfiguration",
     "copyConfigCopied": "Konfigurationen kopierad.",
@@ -764,7 +766,9 @@
     "startFailed": "MCP-servern kunde inte starta.",
     "tokenRenewedAfterFailure": "Token har förnyats och förnyas igen när servern startar, så en uppfångad kopia är värdelös. Ange token i dina MCP-klienter först när servern körs.",
     "tokenNotRenewedAfterFailure": "Token kunde inte förnyas, så servern förblir avstängd. Slå av och på den igen för att försöka på nytt.",
-    "tokenShownWhileRunning": "Token och klientkonfigurationen visas när servern körs."
+    "tokenShownWhileRunning": "Token och klientkonfigurationen visas när servern körs.",
+    "startFailedMarker": "MCP-servern kunde inte starta: appen kunde inte uppdatera sin säkerhetsmarkering (i inställningsfilen och den krypterade databasen) och öppnade därför inte porten. Kontrollera att båda går att skriva till och stäng sedan av och slå på servern igen.",
+    "markerNotStored": "MCP-servern körs, men appen kunde inte spara sin säkerhetsmarkering (i inställningsfilen och den krypterade databasen). Token förnyas en gång vid nästa start; dina MCP-klienter behöver då den nya token. Kontrollera att båda går att skriva till."
   },
   "firstRunNotice": {
     "title": "Innan du börjar",
@@ -1535,6 +1539,11 @@
     "notifyHint": "När fönstret är i bakgrunden och något väntar på dig (godkännande, lösenord, värdnyckel, fråga) visas en systemavisering.",
     "attention": "Låt appikonen studsa/blinka vid väntande förfrågningar",
     "attentionHint": "Dock-ikonen studsar, aktivitetsfältets knapp blinkar eller fönstret får en brådskande markering tills du kommer tillbaka."
+  },
+  "noteSuggestionSetting": {
+    "label": "Anteckningsförslag",
+    "onDisconnect": "Föreslå anteckningsändringar när en flik stängs",
+    "onDisconnectHint": "Om kommandon har körts i en flik frågar stängningen AI:n om serveranteckningen ska uppdateras. Gäller från nästa stängning."
   },
   "voice": {
     "start": "Starta röstinmatning",

@@ -379,6 +379,9 @@ async fn send_turn_impl<R: tauri::Runtime>(
         // only, never an exec channel) unless the server already gave a
         // definitive "no", which the session remembers.
         session.retry_sftp_open_for_tools().await;
+        // Issue #1953: the backups of the current chat, read fresh with every
+        // message like the capabilities.
+        let file_backups = app_logic::chat_file_backups::current_file_backups(session).await;
         // Issue #1847: shared with connect; the capabilities are the live ones.
         let capabilities = session.capabilities();
         let app_logic::connect::session_builder::SessionPromptContext {
@@ -398,6 +401,7 @@ async fn send_turn_impl<R: tauri::Runtime>(
                 redactor: &session.redactor,
                 profile_store,
                 policy_store,
+                file_backups: &file_backups,
             },
         )
         .await;
@@ -683,6 +687,12 @@ pub async fn start_new_chat(
 
 #[tauri::command]
 pub async fn disconnect(app: AppHandle, session_id: SessionId) -> CommandResult<()> {
+    // Issue #2120: closing unregisters an MCP session, so ask before.
+    let mcp_session = app
+        .state::<AppState>()
+        .mcp
+        .sessions
+        .is_mcp_session(session_id);
     // Issue #816: the one complete close path (elevated channel, grants,
     // pending confirmation, running command, transport, status event, edit
     // copies) lives in `crate::sessions`; only disconnect-specific work
@@ -730,12 +740,30 @@ pub async fn disconnect(app: AppHandle, session_id: SessionId) -> CommandResult<
             &TauriEventEmitter(app_for_suggestion.clone()),
         )
         .await;
+        // Issue #2120: read at the close, inside the task, so the close is
+        // not delayed and a changed switch applies from the next close on.
+        // The local pseudo-server has no `servers` row; its notes come from
+        // the app settings, like in the chat turn.
+        let local_notes = app_logic::dto::is_local(session.server_id).then(|| {
+            app_logic::orchestration::LocalNotes {
+                server_name: crate::local_server::LOCAL_SERVER_NAME.to_string(),
+                notes: crate::local_server::try_load_notes(&app_for_suggestion),
+            }
+        });
+        let options = app_logic::orchestration::DisconnectNoteSuggestion {
+            mcp_session,
+            local_notes,
+            enabled: crate::note_suggestion_setting::note_suggestion_on_disconnect_enabled(
+                &app_for_suggestion,
+            ),
+        };
         let note_update_suggested = app_logic::orchestration::suggest_note_update_on_disconnect(
             &session,
             session_id,
             &TauriEventEmitter(app_for_suggestion.clone()),
             state.profile_store.as_ref(),
             &state.pending_action_confirmations,
+            &options,
         )
         .await;
         // Spec 0057, §4.2: läuft nur, wenn der Update-Vorschlag
@@ -743,7 +771,7 @@ pub async fn disconnect(app: AppHandle, session_id: SessionId) -> CommandResult<
         // should_suggest_note_shrink`-Doc-Kommentar für das
         // Zusammenspiel-Design (nie zwei konkurrierende Notiz-Dialoge am
         // selben Verbindungsende).
-        if app_logic::orchestration::should_suggest_note_shrink(note_update_suggested) {
+        if app_logic::orchestration::should_suggest_note_shrink(note_update_suggested, &options) {
             let server = resolve_server_for_note_shrink(
                 &app_for_suggestion,
                 state.profile_store.as_ref(),

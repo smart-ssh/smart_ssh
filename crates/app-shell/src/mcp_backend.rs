@@ -29,7 +29,50 @@ use app_logic::mcp_sessions::{
 use app_logic::orchestration::{handle_mcp_action_proposed, ApprovalObserver};
 use app_logic::session::Session;
 use app_logic::state::{ActionId, AppState, SessionId};
-use ssh_manager_core::profiles::ProfileStore;
+use ssh_manager_core::profiles::{ProfileStore, Server};
+
+/// `list_servers` with Localhost where it is offered (Spec 0032).
+async fn list_servers_with_local<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    state: &AppState,
+) -> Vec<ServerSummary> {
+    McpLookup::from_state(state)
+        .with_local_server(local_for_listing(app))
+        .list_servers()
+        .await
+}
+
+/// `get_server_notes` with Localhost for its own id. Localhost has no
+/// profile-store row (Spec 0032); an unreadable tag value fails closed to
+/// `UnknownServer`.
+async fn server_notes_with_local<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    state: &AppState,
+    server_id: ServerId,
+) -> Result<String, LookupError> {
+    McpLookup::from_state(state)
+        .with_local_server(local_for_notes(app, server_id))
+        .server_notes(server_id)
+        .await
+}
+
+/// Localhost for `list_servers` (Spec 0032): `None` where it is not offered.
+fn local_for_listing<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Server> {
+    crate::local_server::offered().then(|| crate::local_server::synthetic_server_for_listing(app))
+}
+
+/// Localhost for `get_server_notes` of `server_id`: `None` for any other id,
+/// where it is not offered, or when its tags are unreadable (fail closed).
+fn local_for_notes<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    server_id: ServerId,
+) -> Option<Server> {
+    if crate::local_server::offered() && app_logic::dto::is_local(server_id) {
+        crate::local_server::synthetic_server(app).ok()
+    } else {
+        None
+    }
+}
 
 pub struct AppMcpBackend {
     app: AppHandle,
@@ -120,7 +163,7 @@ impl AppMcpBackend {
 impl McpBackend for AppMcpBackend {
     async fn list_servers(&self) -> Vec<ServerSummary> {
         let state = self.state();
-        McpLookup::from_state(&state).list_servers().await
+        list_servers_with_local(&self.app, &state).await
     }
 
     /// Allow-Liste, Lookup und Redaction → Fencing liegen Tauri-frei in
@@ -128,7 +171,7 @@ impl McpBackend for AppMcpBackend {
     /// getestet sind.
     async fn server_notes(&self, server_id: ServerId) -> Result<String, LookupError> {
         let state = self.state();
-        McpLookup::from_state(&state).server_notes(server_id).await
+        server_notes_with_local(&self.app, &state, server_id).await
     }
 
     fn normalize_client_name(&self, raw: Option<&str>) -> Option<String> {
@@ -281,6 +324,7 @@ async fn propose_through_capture(
 /// → vom Nutzer abgelehnt.
 ///
 /// Also the `ApprovalObserver` of the same call: it reports the user's approval
+/// (for an edited command only once the edit passed the filter again)
 /// through the `ApprovalSignal` to the MCP call (ending its timeout, issue
 /// #1630) and triggers the "confirmation pending" notice.
 struct CaptureEmitter<'a> {
@@ -308,13 +352,18 @@ struct CommandFeed {
     /// because the action ended or was cancelled); a later cancel is a no-op
     /// (issue #1652).
     ended: Arc<std::sync::atomic::AtomicBool>,
+    /// The ids a cancel was remembered for (written by the cancel handle,
+    /// drained by `end`). The action may end under another id than the one
+    /// the handle was issued for (an edited command is reported under a new
+    /// id), so `end` cannot rely on the current `action_id`.
+    remembered: Arc<std::sync::Mutex<std::collections::HashSet<uuid::Uuid>>>,
 }
 
 impl CommandFeed {
-    /// Marks the action as over and drops a cancel remembered for it.
+    /// Marks the action as over and drops every cancel remembered for it.
     fn end(&self) {
         self.ended.store(true, std::sync::atomic::Ordering::SeqCst);
-        if let Some(id) = *lock_tolerating_poison(&self.action_id) {
+        for id in lock_tolerating_poison(&self.remembered).drain() {
             self.cancellations.forget(&id);
         }
     }
@@ -339,6 +388,7 @@ impl<'a> CaptureEmitter<'a> {
             cancellations,
             action_id: std::sync::Mutex::new(None),
             ended: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            remembered: Arc::default(),
         });
         Self {
             command,
@@ -442,6 +492,7 @@ impl ApprovalObserver for CaptureEmitter<'_> {
                 let action_id = (*lock_tolerating_poison(&feed.action_id))?;
                 let cancellations = feed.cancellations.clone();
                 let ended = feed.ended.clone();
+                let remembered = feed.remembered.clone();
                 Some(mcp_server::Approval::Command {
                     action_id,
                     // The path of the stop button (Spec 0027).
@@ -452,6 +503,7 @@ impl ApprovalObserver for CaptureEmitter<'_> {
                         if ended.load(SeqCst) {
                             return;
                         }
+                        lock_tolerating_poison(&remembered).insert(action_id);
                         cancellations.resolve_or_remember(action_id, ());
                         // The action ended meanwhile: nothing will pick it up.
                         if ended.load(SeqCst) {
@@ -532,12 +584,49 @@ fn format_action_result(result: &serde_json::Value) -> String {
 mod tests_approval_wiring;
 
 #[cfg(test)]
+mod tests_blocked_edit;
+
+#[cfg(test)]
 mod tests_fenced_error;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use app_logic::events::TestEmitter;
+
+    /// Issue #1723: the real backend functions list Localhost and serve its
+    /// notes when it is on the allow list; dropping the Localhost argument
+    /// makes this fail. Not offered on Android.
+    #[test]
+    fn test_backend_lists_localhost_and_serves_its_notes_when_allowed() {
+        use crate::first_run_notice::test_support::{lock, test_app};
+        use app_logic::dto::LOCAL_SERVER_ID;
+        let _guard = lock();
+        tauri::async_runtime::block_on(async {
+            let app = test_app();
+            let handle = app.handle().clone();
+            let (state, _dir, remote_id) =
+                crate::commands::connect::tests_flow::app_state_for_tests().await;
+            let offered = crate::local_server::offered();
+            state
+                .mcp
+                .allowed_servers
+                .lock()
+                .unwrap()
+                .extend([LOCAL_SERVER_ID, remote_id]);
+
+            let listed = list_servers_with_local(&handle, &state).await;
+            assert_eq!(listed.iter().any(|s| s.id == LOCAL_SERVER_ID), offered);
+            assert!(listed.iter().any(|s| s.id == remote_id));
+
+            let notes = server_notes_with_local(&handle, &state, LOCAL_SERVER_ID).await;
+            assert_eq!(notes.is_ok(), offered, "{notes:?}");
+            assert!(matches!(
+                server_notes_with_local(&handle, &state, ServerId::new()).await,
+                Err(LookupError::UnknownServer)
+            ));
+        });
+    }
 
     #[test]
     fn test_format_action_result_command_success() {
@@ -887,6 +976,28 @@ mod tests {
             serde_json::json!({ "result": { "kind": "command" } }),
         );
         cancel();
+        assert_eq!(cancellations.remembered_len(), 0);
+    }
+
+    /// Issue #2333: a cancel issued for one id leaves nothing behind when the
+    /// action ends under another id (an edited command gets a new one).
+    #[test]
+    fn test_issue_2333_cancel_is_forgotten_when_the_action_ends_under_another_id() {
+        let inner = TestEmitter::default();
+        let cancellations = Arc::new(app_logic::confirmation::ConfirmationRegistry::new());
+        let (tx, mut rx) = mcp_server::ApprovalSignal::channel();
+        let capture = CaptureEmitter::new(&inner, tx, Some(cancellations.clone()));
+        let proposed = |id: uuid::Uuid| serde_json::json!({ "actionId": id.to_string(), "decision": { "Confirm": { "reason": "r", "code": "c" } } });
+        capture.emit_event("chat-action-proposed", proposed(uuid::Uuid::new_v4()));
+        capture.action_approved();
+        let Ok(mcp_server::Approval::Command { cancel, .. }) = rx.try_recv() else {
+            panic!("expected a command approval");
+        };
+        cancel();
+        assert_eq!(cancellations.remembered_len(), 1);
+        // The edited command is reported under a new id and ends there.
+        capture.emit_event("chat-action-proposed", proposed(uuid::Uuid::new_v4()));
+        drop(capture);
         assert_eq!(cancellations.remembered_len(), 0);
     }
 

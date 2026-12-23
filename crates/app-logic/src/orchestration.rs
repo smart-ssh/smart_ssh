@@ -2,8 +2,7 @@
 //! reine, von Tauri unabhängige `async fn` gehalten (nimmt `&Session` +
 //! `&dyn EventEmitter` + `&dyn ProfileStore`, keinen `tauri::AppHandle`
 //! direkt), damit sie ohne laufende Tauri-Runtime gegen
-//! `MockAiProvider`/`MockSshTransport` testbar ist (Aufgabenstellung Teil
-//! 2, Punkt 5).
+//! `MockAiProvider`/`MockSshTransport` testbar ist.
 //!
 //! `run_chat_turn` besteht aus 1..n Runden gegen `AiProvider::send()`
 //! (`run_one_round`, je genau eine KI-Antwort: 0..n `TextDelta`s, 0..n
@@ -17,12 +16,8 @@
 //! Notiz-Zusammenfassung/`ActionRejected`) erweiterten Kontext. Ohne diesen
 //! Automatismus bekäme die KI nach einer Ablehnung nie mit, dass (und
 //! warum) nichts passiert ist, und der Nutzer bekäme nie eine Reaktion
-//! darauf (Spec 0021, Abschnitt 1 — das war der gemeldete Bug: "nach
-//! Ablehnen passiert nichts mehr"). Ursprünglich (vor Spec 0021) galt das
-//! nur für tatsächlich ausgeführte Aktionen — s.
-//! `docs/adr/0014-automatic-followup-round-after-executed-action.md` für die
-//! Historie dieses Mechanismus, den Spec 0021 auf alle vier Ausgänge
-//! erweitert, aber nicht grundlegend verändert.
+//! darauf (Spec 0021, Abschnitt 1). Der Mechanismus gilt für alle vier
+//! Ausgänge; s. `docs/adr/0014-automatic-followup-round-after-executed-action.md`.
 //!
 //! Das widerspricht nicht der im Projekt durchgehaltenen
 //! Transparenz-/Bestätigungs-Philosophie (Spec 0002, Spec 0007 Abschnitt 5:
@@ -32,20 +27,21 @@
 //! andere auch — "automatisch weiterdenken" heißt nur, dass die KI
 //! Ergebnisse automatisch sieht, nie, dass künftige Kommandos automatisch
 //! ausgeführt werden (Spec 0021, Abschnitt 2). Begrenzt auf
-//! [`chat_turn::MAX_AUTO_FOLLOWUP_ROUNDS`] Runden (Spec 0021, Abschnitt 4)
-//! sowie jederzeit manuell abbrechbar über `Session::auto_continue_stop`
-//! (Spec 0021, Abschnitt 5, `app_shell::commands::stop_auto_continuation`). Seit
-//! Spec 0066 bricht der Stopp auch einen laufenden KI-Stream und die
+//! `chat_turn::MAX_AUTO_FOLLOWUP_ROUNDS` Runden seit der letzten
+//! Nutzerbeteiligung (Spec 0021, Abschnitt 4)
+//! sowie jederzeit manuell abbrechbar über `session.conn.auto_continue_stop`
+//! (Spec 0021, Abschnitt 5, `app_shell::commands::stop_auto_continuation`). Der
+//! Stopp bricht (Spec 0066) auch einen laufenden KI-Stream und die
 //! Wartezeit vor dem Send sofort ab (`run_one_round`); ein bereits offener
 //! Bestätigungsdialog und ein bereits laufendes Kommando bleiben
 //! unangetastet.
 //!
-//! Spec 0083: die ursprünglich einzelne Datei ist in thematisch
-//! geschnittene Module aufgeteilt (`chat_turn`, `action_exec`, `notes`,
-//! `remote_files` — reine Umstrukturierung, keine Verhaltensänderung).
-//! Diese Wurzel re-exportiert, was andere Module von `app-shell` bisher
-//! unter `orchestration::…` erreicht haben, damit deren Aufrufstellen
-//! unverändert bleiben.
+//! Der Modulbaum ist thematisch geschnitten (Spec 0083): `chat_turn`,
+//! `action_exec`, `escalation`, `approval`, `pending_confirmation`,
+//! `new_chat`, `notes`, `remote_files`, `attachments`, `outgoing`,
+//! `provider_notices`, `web_activity`, `live_output` und `turn_harness`.
+//! Diese Wurzel re-exportiert, was andere Module von `app-shell` unter
+//! `orchestration::…` erreichen.
 
 //! **Kein `unwrap`/`expect` im Produktivcode dieses Modulbaums** (Spec
 //! 0088, A4.2). Das `#![deny]` unten gilt für alles, was hier lexikalisch
@@ -53,16 +49,15 @@
 //!
 //! Testcode ist ausgenommen, aber **nicht von allein**: Ohne
 //! `allow-unwrap-in-tests` in einer `clippy.toml` meldet clippy auch jede
-//! Stelle in den per `#[cfg(test)] mod …;` eingebundenen Testdateien
-//! (nachgemessen: 366 Treffer). Die Ausnahme steht deshalb als `#[allow]`
-//! an jeder Testmodul-Deklaration — lokal, statt workspaceweit, damit Lint
+//! Stelle in den per `#[cfg(test)] mod …;` eingebundenen Testdateien. Die Ausnahme steht
+//! deshalb als `#[expect(…)]` an jeder Testmodul-Deklaration, die es braucht — lokal, statt workspaceweit, damit Lint
 //! und Ausnahme vollständig in `orchestration/` bleiben (Spec 0088,
 //! Nicht-Ziel „kein Lint außerhalb von `orchestration/`").
 //!
 //! **Wer hier ein neues Modul anlegt:** Die Ausnahme gehört an die
 //! `#[cfg(test)] mod …`-Deklaration, nie als datei-weites `#![allow]` oben
 //! in einer Datei — das schaltete den Schutz stillschweigend auch für den
-//! Produktivcode derselben Datei ab (spec-reviewer-Fund, Runde 1).
+//! Produktivcode derselben Datei ab.
 //!
 //! Für `test_support`, das auch unter dem Feature `test-support` kompiliert
 //! wird (Issue #2248), steht die Deklaration unter
@@ -121,15 +116,16 @@ pub use attachments::{
 };
 pub use chat_turn::{run_chat_turn, RETRY_NOT_POSSIBLE};
 pub use new_chat::{chat_switching_error, start_new_chat, CHAT_SWITCHING, NEW_CHAT_BUSY};
-// `push_history`/`PENDING_ACTION_CONFIRM_TIMEOUT`/`SSH_HOST_KEY_CONFIRM_TIMEOUT`: auch von `app-shell`
-// gebraucht (`commands::chat`/`commands::connect`), deshalb `pub` statt
-// `pub(crate)` (Spec 0084, A6.4).
+// `push_history` and `SSH_HOST_KEY_CONFIRM_TIMEOUT` are also used by `app-shell`
+// (`commands::chat`/`commands::connect`), hence `pub` instead of `pub(crate)`
+// (Spec 0084, A6.4). `PENDING_ACTION_CONFIRM_TIMEOUT` is not used there; it is
+// exported alongside them as the other confirmation timeout.
 pub use chat_turn::{push_history, PENDING_ACTION_CONFIRM_TIMEOUT, SSH_HOST_KEY_CONFIRM_TIMEOUT};
 pub(crate) use chat_turn::{
     seal_for_compaction, wait_for_ai_request_slot, wait_for_rate_limit_budget, SIDE_CALL_MAX_TOKENS,
 };
 
-// `app-shell::mcp_backend` ruft dies direkt auf.
+// Nur `confirmation_explain` ruft dies auf.
 pub(crate) use action_exec::state_independent_escalation_code;
 #[cfg(any(test, feature = "test-support"))]
 pub use action_exec::{decide_proposed_command, ProposedCommandDecision};
@@ -140,7 +136,8 @@ pub use notes::{
     backfill_missing_chat_titles, execute_note_shrink_request, fallback_title_from_message,
     generate_session_title_after_first_answer, generate_session_title_on_disconnect,
     should_suggest_note_shrink, suggest_note_shrink_on_disconnect,
-    suggest_note_update_on_disconnect, NoteShrinkTarget, ProfileStoreNoteShrinkTarget,
+    suggest_note_update_on_disconnect, DisconnectNoteSuggestion, LocalNotes, NoteShrinkTarget,
+    ProfileStoreNoteShrinkTarget,
 };
 // `app-shell::commands::{chat, notes}` brauchen beide direkt.
 pub use notes::{propose_note_from_chat_content, LARGE_NOTE_DIALOG_THRESHOLD_CHARS};
@@ -159,12 +156,8 @@ pub fn parse_id_u_output(raw: &str) -> Option<bool> {
     trimmed.parse::<u32>().ok().map(|uid| uid == 0)
 }
 
-/// Spec 0084, §4 (Schnitt `orchestration` → `commands::sanitize_uname_output`):
-/// hierher verschoben, weil `orchestration` (Tauri-frei, zieht nach
-/// `app-logic`) diese Funktion in Tests braucht (Spec 0013, SEC-02, T5) und
-/// die Funktion selbst Tauri-frei ist — sie gehörte vorher zu
-/// `commands::diagnostics_export` (Tauri-gebunden, bleibt in `app-shell`),
-/// das `commands::connect` weiterhin über diesen Pfad aufruft.
+/// Tauri-free, so it lives here (Spec 0084, §4); the capability probes call it
+/// (`capability_probes.rs`) and the tests cover it (Spec 0013, SEC-02, T5).
 ///
 /// Validiert und bereinigt `uname -a` Output vor der Aufnahme in den
 /// privilegierten System-Prompt: max 256 Zeichen, nur erlaubte Zeichen

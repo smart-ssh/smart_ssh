@@ -103,7 +103,6 @@
       "hint": "Nơi phiên bản này lưu dữ liệu. Chỉ để hiển thị — nội dung tệp không được hiện ra.",
       "database": "Cơ sở dữ liệu",
       "logs": "Nhật ký",
-      "hostKeys": "Khóa máy chủ",
       "wrappingFile": "Tệp khóa của mật khẩu chính",
       "mcpSettings": "Cài đặt MCP",
       "speechModels": "Mô hình giọng nói",
@@ -732,6 +731,7 @@
     "SSH_SFTP_ALREADY_EXISTS": "Đã có tệp hoặc thư mục với tên này",
     "SSH_SFTP_TREE_CHANGED": "Thư mục đã thay đổi trong khi thao tác chạy (một thư mục bên trong bị thay thế); thao tác đã dừng tại đó. Hãy kiểm tra thư mục, rồi chạy lại thao tác",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tệp lớn hơn kích thước được báo cáo (ví dụ tệp đặc biệt trong /proc); đã hủy sao lưu và tệp không bị thay đổi",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Không xóa được bản sao tạm thời nên có thể vẫn còn trên máy chủ: {{paths}}. Hãy kiểm tra rồi tự xóa.",
     "SSH_SFTP_BACKUP_CHANGED": "Tệp đã thay đổi trong lúc sao lưu nên quá trình sao lưu bị hủy và tệp không được ghi",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Không tìm thấy tệp khóa trên thiết bị này",
     "SSH_NO_COMMON_ALGORITHM": "Không có thuật toán SSH chung với máy chủ. Phần mềm SSH của nó quá cũ hoặc quá hạn chế. Hãy cập nhật hoặc bật các thuật toán hiện đại.",
@@ -751,6 +751,7 @@
     "confirmTimeoutHint": "Thời gian một lệnh gọi công cụ bên ngoài đang chờ nhận phản hồi trước khi ứng dụng quyết định — dù thế nào yêu cầu xác nhận vẫn được giữ mở trong ứng dụng. Áp dụng ở lần (khởi động lại) máy chủ tiếp theo; máy chủ đang chạy sẽ khởi động lại ngay khi bạn thay đổi giá trị này.",
     "allowListLabel": "Danh sách máy chủ được phép (truy cập được qua MCP)",
     "noServers": "Chưa thiết lập máy chủ nào.",
+    "localhostHint": "Chạy lệnh trên máy tính này bằng tài khoản người dùng của bạn. Mỗi lệnh vẫn cần bạn xác nhận.",
     "exampleConfigHint": "Cấu hình ví dụ cho Claude Code (.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "Sao chép cấu hình",
     "copyConfigCopied": "Đã sao chép cấu hình.",
@@ -762,7 +763,9 @@
     "startFailed": "Không thể khởi động máy chủ MCP.",
     "tokenRenewedAfterFailure": "Token đã được làm mới và sẽ được làm mới lần nữa khi máy chủ khởi động, nên bản sao bị đánh cắp là vô dụng. Chỉ nhập token vào các ứng dụng MCP của bạn khi máy chủ đang chạy.",
     "tokenNotRenewedAfterFailure": "Không thể làm mới token nên máy chủ vẫn tắt. Hãy tắt rồi bật lại để thử lại.",
-    "tokenShownWhileRunning": "Token và cấu hình ứng dụng sẽ hiển thị khi máy chủ đang chạy."
+    "tokenShownWhileRunning": "Token và cấu hình ứng dụng sẽ hiển thị khi máy chủ đang chạy.",
+    "startFailedMarker": "Máy chủ MCP không khởi động được: ứng dụng không cập nhật được dấu an toàn (trong tệp cài đặt và cơ sở dữ liệu được mã hóa) nên đã không mở cổng. Hãy kiểm tra xem cả hai có ghi được không, rồi tắt và bật lại máy chủ.",
+    "markerNotStored": "Máy chủ MCP đang chạy, nhưng ứng dụng không lưu được dấu an toàn (vào tệp cài đặt và cơ sở dữ liệu được mã hóa). Token sẽ được làm mới một lần ở lần khởi động tiếp theo; khi đó các máy khách MCP cần token mới. Hãy kiểm tra xem cả hai có ghi được không."
   },
   "firstRunNotice": {
     "title": "Trước khi bắt đầu",
@@ -1523,6 +1526,11 @@
     "notifyHint": "Khi cửa sổ ở nền và có việc đang chờ bạn (phê duyệt, mật khẩu, khóa máy chủ, câu hỏi), một thông báo hệ thống sẽ xuất hiện.",
     "attention": "Nhảy/nhấp nháy biểu tượng ứng dụng khi có yêu cầu đang chờ",
     "attentionHint": "Biểu tượng Dock nảy lên, nút thanh tác vụ nhấp nháy hoặc cửa sổ được đánh dấu khẩn cấp cho đến khi bạn quay lại."
+  },
+  "noteSuggestionSetting": {
+    "label": "Gợi ý ghi chú",
+    "onDisconnect": "Gợi ý thay đổi ghi chú khi đóng tab",
+    "onDisconnectHint": "Nếu đã chạy lệnh trong một tab, việc đóng tab sẽ hỏi AI xem có nên cập nhật ghi chú máy chủ không. Có hiệu lực từ lần đóng tiếp theo."
   },
   "voice": {
     "start": "Bắt đầu nhập bằng giọng nói",

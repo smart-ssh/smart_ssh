@@ -119,6 +119,8 @@ pub(crate) struct MockSshTransport {
     /// wartet für sie ausschließlich auf `cancel`, statt sofort
     /// zurückzukehren.
     never_completing: std::collections::HashSet<String>,
+    /// Issue #2023: what the password feed reports (`None`: nothing).
+    sudo_written: Option<bool>,
     /// Spec 0102: jedes an `execute` übergebene Kommando, wörtlich — damit
     /// ein Test prüfen kann, dass der KI-Ausführungspfad das Kommando nicht
     /// verändert (z. B. kein vorangestelltes `cd`).
@@ -175,6 +177,12 @@ impl MockSshTransport {
         delay: std::time::Duration,
     ) -> Self {
         self.delays.insert(command.into(), delay);
+        self
+    }
+
+    /// Makes the password feed report whether the password was written.
+    pub(crate) fn with_sudo_password_written(mut self, written: bool) -> Self {
+        self.sudo_written = Some(written);
         self
     }
 
@@ -236,11 +244,13 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
                     truncated: false,
                 },
                 cancelled: true,
+                sudo_password_written: None,
             });
         }
         Ok(ssh_manager_core::ssh::ExecOutcome {
             output: self.execute(command).await?,
             cancelled: false,
+            sudo_password_written: None,
         })
     }
 
@@ -307,7 +317,10 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
             .unwrap()
             .push((command.clone(), line));
         let output = self.execute(&command).await;
-        Ok(Some(Box::new(FinishedExec(Some(output)))))
+        Ok(Some(Box::new(FinishedExec(
+            Some(output),
+            self.sudo_written,
+        ))))
     }
 
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
@@ -356,7 +369,7 @@ pub(crate) fn sudo_fed_other_shell(command: &str) -> String {
 }
 
 /// A command whose result is already known.
-struct FinishedExec(Option<Result<CommandOutput, SshError>>);
+struct FinishedExec(Option<Result<CommandOutput, SshError>>, Option<bool>);
 
 #[async_trait]
 impl ssh_manager_core::ssh::RunningExec for FinishedExec {
@@ -368,6 +381,7 @@ impl ssh_manager_core::ssh::RunningExec for FinishedExec {
         Ok(ssh_manager_core::ssh::ExecOutcome {
             output: self.0.take().expect("run once")?,
             cancelled: false,
+            sudo_password_written: self.1,
         })
     }
 }
@@ -400,11 +414,30 @@ impl ssh_manager_core::ssh::RunningExec for NeverCompletingExec {
                 truncated: false,
             },
             cancelled: true,
+            sudo_password_written: None,
         })
     }
 }
 
 pub(crate) use ssh_manager_core::testing::InMemoryProfileStore;
+
+/// Issue #2120: a profile store that holds the server row of `session`, as
+/// the note suggestion on disconnect reloads the stored note before asking.
+pub(crate) fn profile_store_with_server(session: &Session) -> InMemoryProfileStore {
+    InMemoryProfileStore::new().with_server(
+        ssh_manager_core::testing::ServerBuilder::new()
+            .id(session.server_id)
+            .build(),
+    )
+}
+
+/// Issue #2120: an ordinary (non-MCP) close with the switch on.
+pub(crate) const CLOSE_WITH_SWITCH_ON: crate::orchestration::DisconnectNoteSuggestion =
+    crate::orchestration::DisconnectNoteSuggestion {
+        mcp_session: false,
+        enabled: true,
+        local_notes: None,
+    };
 
 pub(crate) fn test_session(ai_events: Vec<AiEvent>, transport: MockSshTransport) -> Session {
     session_with_ai_provider(MockAiProvider::new(ai_events), transport)
@@ -464,6 +497,9 @@ pub(crate) fn session_with_ai_provider(
             model_context_window_tokens: usize::MAX / 1_000,
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
+            // Issue #2120: armed, so a test of the note suggestion on disconnect
+            // starts from "a command ran"; tests of the gate set it themselves.
+            commands_since_note_update: std::sync::atomic::AtomicBool::new(true),
             request_paced_at: AsyncMutex::new(None),
         },
         safety: SafetyState {

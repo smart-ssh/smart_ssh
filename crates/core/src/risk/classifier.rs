@@ -30,20 +30,15 @@ impl RuleBasedRiskClassifier {
     /// Teilkommando einzeln gegen beide Musterlisten und behält je Achse
     /// das höchste gefundene Level.
     pub fn classify(&self, command: &str) -> RiskAssessment {
-        // Unabhängiger Review-Pass (Spec 0026): `segment_command` rekursiert
-        // pro `$(...)`-Verschachtelungsebene ohne jede Tiefen-/Längenschranke
-        // (anders als die Filter-Engine, die `DEFAULT_MAX_COMMAND_LENGTH`
-        // bereits VOR jedem Parsing prüft, `filter::engine`) — ein
-        // KI-vorgeschlagenes Kommando mit tausenden verschachtelten `$(`
-        // bringt sonst den GESAMTEN Prozess per Stack-Overflow zum Absturz
-        // (empirisch verifiziert), nicht nur die Session, noch bevor
-        // überhaupt ein Bestätigungsdialog erscheint — erreichbar über einen
-        // kompromittierten/prompt-injizierten KI-Provider oder MCP. Dieselbe
-        // Schranke wie die Filter-Engine reicht laut Messung sicher aus; die
-        // eigentliche Policy-Entscheidung für zu lange Kommandos trifft
-        // ohnehin bereits die Filter-Engine (`FILTER_COMMAND_TOO_LONG`) —
-        // hier zählt nur "nicht abstürzen", ein unklassifiziertes Ergebnis
-        // ist ein akzeptabler Fail-safe.
+        // Two separate protections: `segment_command` caps `$(...)` nesting
+        // at `MAX_SUBSTITUTION_DEPTH`, and the command length is capped here
+        // with `DEFAULT_MAX_COMMAND_LENGTH` (as the filter engine does before
+        // any parsing, `filter::engine`). Both guard against a crash of the
+        // whole process before any confirmation dialog appears, via a
+        // compromised or prompt-injected AI provider or MCP. The policy
+        // decision for too-long commands is the filter engine's
+        // (`FILTER_COMMAND_TOO_LONG`); here an over-long command is still
+        // rated, without being parsed as a whole.
         //
         // Over the limit the same parts are rated as the filter engine checks
         // against its Deny rules (`overlong_parts`): the text without
@@ -142,8 +137,9 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
     // case-sensitive (`-H` takes no value, `-h` does).
     segments.push(command.to_string());
     segments.push(command.to_lowercase());
-    // Issue #433: unsplittable text (here-doc operator, unbalanced quotes)
-    // is one block above; also rate its naive fragments so `rm;<<` is never
+    // Issue #433: unsplittable text (here-doc operator, unbalanced quotes) is
+    // one block above, and a comment hiding code that does not lex
+    // (`a;#;rm ;${`, #2380) has no second view; also rate its naive fragments so `rm;<<` is never
     // lower than `rm`.
     // The shell still runs the command substitutions of such text; they
     // are rated below like `-c` code, as the filter engine evaluates them.
@@ -225,19 +221,16 @@ fn rate_segments(
     resolved: Vec<String>,
     acc: &mut RiskAccumulator,
 ) -> Vec<String> {
-    // Unabhängiger Review-Pass (Spec 0026): ohne dieselbe Normalisierung,
-    // die die Filter-Engine für ihre eigene Hard-Blacklist anwendet
-    // (`resolve_effective_command` — wiederholtes Entfernen von
-    // `sudo`/`doas`/Wrapper-Präfixen und Variablen-Zuweisungen), sind
-    // fast alle Risiko-Muster durch ein vorangestelltes `sudo`/`env`/
-    // `bash -c` wirkungslos, weil sie am Anfang verankert sind (z. B.
-    // die Daten-Risiko-Regexes `^(?:cat|less|head|tail|...)`,
-    // Server-Risiko-Muster wie `shutdown*`/`kill *`) — empirisch
-    // verifiziert: `sudo cat /etc/shadow` klassifizierte zuvor als "kein
-    // Risiko" statt "Daten Rot", obwohl genau das die praktisch
-    // häufigere UND gefährlichere Form ist. Zusätzlich zum rohen Segment
-    // auch die aufgelöste Form prüfen — dasselbe Dual-Text-Muster wie
-    // ADR 0002, hier für die Risiko-Einschätzung statt für Regeln.
+    // Without the normalisation the filter engine applies for its own
+    // hard blacklist (`resolve_effective_command` — repeatedly stripping
+    // `sudo`/`doas`/wrapper prefixes and variable assignments), almost all
+    // risk patterns are defeated by a leading `sudo`/`env`/`bash -c`,
+    // because they are anchored at the start (e.g. the data-risk regexes
+    // `^(?:cat|less|head|tail|...)`, server-risk patterns such as
+    // `shutdown*`/`kill *`): `sudo cat /etc/shadow` would rate as "no risk"
+    // instead of "data red". So the resolved form is checked in addition to
+    // the raw segment — the same dual-text pattern as ADR 0002, here for
+    // risk rating instead of rules.
     segments.extend(resolved);
     // Trailing-space form (issue #374): `segment_command` trims every
     // segment, so `rm  ` inside a chain reaches the patterns as `rm`,
@@ -330,7 +323,7 @@ const SFTP_SERVER_RED_REASON: &str =
 
 /// ADR 0058 §8 (Entscheidung, 2026-09-21): liefert eine Begründung,
 /// wenn `command` `sftp-server` aufruft. Der Aufrufer
-/// (`app-shell::orchestration::handle_action_proposed`) macht aus
+/// (`app-logic::orchestration::action_exec::handle_action_proposed`) macht aus
 /// `AutoExec` dann immer `Confirm` — auch gegen eine Allow-Regel.
 ///
 /// Wie bei [`secret_path_read_reason`] als ODER aufgebaut: (a) das
@@ -389,15 +382,15 @@ pub fn sftp_server_invocation_reason(command: &str) -> Option<CommandCheckFindin
 
 /// Spec 0068, Teil 2: liefert eine Begründung, wenn `command` den Inhalt
 /// eines Secret-Pfads in die Ausgabe bringt (oder vom Server wegträgt). Der
-/// Aufrufer (`app-shell::orchestration::handle_action_proposed`) macht aus
+/// Aufrufer (`app-logic::orchestration::action_exec::handle_action_proposed`) macht aus
 /// `AutoExec` dann **immer** `Confirm` — auch wenn eine Allow-Regel greift
 /// —, reine Eskalation wie bei Spec 0039. Eine `Deny`-Entscheidung bleibt
 /// unberührt.
 ///
-/// **Nie schwächer als die erste Fassung** (zweite Review-Runde, ERHÖHT):
-/// die erste Fassung ([`first_version_secret_read_reason`]) läuft
+/// **Nie schwächer als die erste Fassung:**
+/// die erste Fassung (`first_version_secret_read_reason`) läuft
 /// unverändert weiter; die erweiterte Prüfung
-/// ([`extended_secret_read_reason`]) kommt nur hinzu. Eine Umstellung der
+/// (`extended_secret_read_reason`) kommt nur hinzu. Eine Umstellung der
 /// erweiterten Prüfung kann so nie etwas durchlassen, das vorher
 /// eskaliert wurde.
 pub fn secret_path_read_reason(command: &str) -> Option<CommandCheckFinding> {
@@ -475,7 +468,7 @@ fn first_version_secret_read_reason(command: &str) -> Option<CommandCheckFinding
     None
 }
 
-/// Erweiterte Prüfung (spec-reviewer-Funde, ERHÖHT). Pro Teilkommando
+/// Erweiterte Prüfung. Pro Teilkommando
 /// (dieselbe Zerlegung wie die erste Fassung), auf quote-bewusst zerlegten
 /// Wörtern mit lexikalisch normalisierten Pfaden (`//`, `/./`, `x/../`).
 /// Eskaliert, wenn:
@@ -524,8 +517,8 @@ struct NestedBudget {
 const MAX_NESTED_CHECKS: usize = 64;
 
 /// Programme, die ihre Argumente (auch gequotete) an eine weitere Shell
-/// geben — dort expandieren Platzhalter doch (dritte Review-Runde:
-/// `watch 'cat /etc/sha*'`, `ssh h cat '/etc/sha*'`).
+/// geben — dort expandieren Platzhalter doch (`watch 'cat /etc/sha*'`,
+/// `ssh h cat '/etc/sha*'`).
 pub(super) const RESHELL_COMMANDS: &[&str] = &[
     "sh",
     "bash",
@@ -549,7 +542,7 @@ pub(super) const RESHELL_COMMANDS: &[&str] = &[
     "nsenter",
     "chroot",
     "systemd-run",
-    // vierte Review-Runde
+    // Further programs that hand their arguments to another shell.
     "csh",
     "tcsh",
     "ash",
@@ -606,7 +599,7 @@ fn extended_secret_read_reason_in(
         let mut words = shell_words(&lower);
         // In einer weiteren Shell expandieren auch gequotete Platzhalter —
         // aber nur für die Wörter NACH dem weitergebenden Programm in
-        // derselben Pipeline-Stufe (vierte Review-Runde: `docker logs web |
+        // derselben Pipeline-Stufe (`docker logs web |
         // sed 's/.*x//'` ist kein Fall). Ein mehrwortiger Code-String ist
         // selbst ein Kommando; er wird im ganzen Teilkommando geprüft, damit
         // auch `echo '…' | sh` erfasst bleibt.
@@ -647,7 +640,7 @@ fn extended_secret_read_reason_in(
             }
         }
 
-        // Ohne bestimmbare `cd`-Präfixe trotzdem prüfen (vierte Runde): mit
+        // Ohne bestimmbare `cd`-Präfixe trotzdem prüfen: mit
         // den festen Stellvertreter-Verzeichnissen.
         let prefixes_for_globs = cd_prefixes.as_deref().unwrap_or(&[]);
         let globbed = words.iter().find_map(|word| {
@@ -905,7 +898,7 @@ fn strip_quotes(text: &str) -> String {
 ///
 /// `//` → `/`, `/./` → `/`, `x/../` → `` (wiederholt, rein lexikalisch).
 /// Pfadteile enthalten keine Shell-Trenner (`credentials</../dev/null`
-/// darf `credentials` nicht wegkürzen — zweite Review-Runde).
+/// darf `credentials` nicht wegkürzen).
 pub(super) fn normalize_path(text: &str) -> String {
     static PARENT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let parent = PARENT.get_or_init(|| {
@@ -1153,7 +1146,7 @@ pub(super) fn cd_prefixes(command: &str) -> Option<Vec<String>> {
             Some(word) => {
                 let target = normalize_path(word.text.trim_end_matches('/'));
                 // Mehrstufig: `cd /etc/ssl && cd private` → auch
-                // `/etc/ssl/private/` (dritte Review-Runde).
+                // `/etc/ssl/private/`.
                 if !target.starts_with(['/', '~']) {
                     let chained: Vec<String> = prefixes
                         .iter()

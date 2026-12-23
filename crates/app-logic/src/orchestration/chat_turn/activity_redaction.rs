@@ -5,7 +5,7 @@ use ssh_manager_core::audit::LedgerEntryContent;
 
 /// Redigiert alle Inhalts-tragenden Varianten eines [`LedgerEntryContent`]
 /// (Spec 0057, §1.2 "PFLICHT") — zentral hier statt an jeder Aufrufstelle
-/// von [`emit_activity`] einzeln, damit ein vergessener Aufrufer
+/// von [`emit_activity`](super::emit_activity) einzeln, damit ein vergessener Aufrufer
 /// keinen unredigierten Eintrag durchlassen kann. `Decision` trägt keine
 /// Ausgabedaten (nur `reason`/`code`, von der Filter-Engine selbst
 /// erzeugte Texte, kein Serverinhalt) und bleibt deshalb unverändert.

@@ -8,9 +8,9 @@
 //! Design-Entscheidung, warum diese ID lokal pro Aufruf erzeugt wird statt
 //! ein `SessionContext`-Feld zu sein).
 
-use serde_json::Value;
 use ssh_manager_core::ai::{
-    default_log_redactor, AiError, MessageContent, OutputRedactor, RejectionReason, SessionContext,
+    default_log_redactor, AiError, AiUsage, MessageContent, OutputRedactor, RejectionReason,
+    SessionContext,
 };
 use ssh_manager_core::profiles::AiAction;
 use uuid::Uuid;
@@ -308,27 +308,30 @@ pub(crate) fn log_stop_reason(request_id: Uuid, provider: &str, stop_reason: &st
     );
 }
 
-/// Spec 0064, Teil 5: macht die Prompt-Cache-Trefferquote sichtbar — ohne
-/// dieses Logging weiß niemand, ob die Cache-Disziplin (Reihenfolge +
-/// stabiles Präfix, s. Modul-Doc von `app_logic::compaction`) tatsächlich
-/// greift oder ob irgendetwas das Präfix bricht. `usage` ist Anthropics
-/// rohes `message.usage`-Objekt aus dem `message_start`-Event
-/// (`cache_creation_input_tokens`/`cache_read_input_tokens`/
-/// `input_tokens`/`output_tokens`) — hier NICHT einzeln typisiert
-/// entgegengenommen, sondern als `&Value` durchgereicht und mit
-/// `unwrap_or(0)` gelesen: fehlt ein Feld (älteres API-Verhalten, ein
-/// Provider-Wechsel o. Ä.), loggt diese Funktion trotzdem eine vollständige
-/// Zeile mit `0` statt gar nichts oder eines Parse-Fehlers. Kein sensibler
-/// Inhalt: reine Zählwerte, kein Prompt-/Antwort-Text.
-pub(crate) fn log_cache_usage(request_id: Uuid, provider: &str, usage: &Value) {
-    let field = |name: &str| usage.get(name).and_then(Value::as_u64).unwrap_or(0);
+/// Spec 0064, Teil 5 / Issue #2048: the one usage line per completed
+/// request, written where the provider emits [`AiEvent::RequestUsage`], so
+/// it covers every request whether or not observers are registered. It
+/// carries the final numbers (Anthropic's `output_tokens` only arrive with
+/// `message_delta`), which makes the prompt-cache hit rate and the cost of a
+/// session readable from the log. A field the provider did not send is
+/// omitted from the line (an `Option` that is `None` records nothing), never
+/// 0. Refused turns report too; errors and cut-off streams emit no
+/// `RequestUsage` and so no line. Numbers and ids only: no prompt, response,
+/// command or note content.
+pub(crate) fn log_request_usage(request_id: Uuid, provider: &str, usage: &AiUsage) {
     tracing::info!(
         request_id = %request_id,
         provider,
-        cache_creation_input_tokens = field("cache_creation_input_tokens"),
-        cache_read_input_tokens = field("cache_read_input_tokens"),
-        input_tokens = field("input_tokens"),
-        "AI request token usage (prompt cache visibility)",
+        input_tokens = usage.input_tokens,
+        output_tokens = usage.output_tokens,
+        cache_read_tokens = usage.cache_read_tokens,
+        cache_write_tokens = usage.cache_write_tokens,
+        reasoning_tokens = usage.reasoning_tokens,
+        web_search_requests = usage.web_search_requests,
+        response_model = usage.response_model.as_deref(),
+        service_tier = usage.service_tier.as_deref(),
+        provider_reported_cost_usd = usage.provider_reported_cost_usd,
+        "AI request token usage",
     );
 }
 

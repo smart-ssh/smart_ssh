@@ -1,6 +1,5 @@
-//! Split out of `action_exec.rs` (issue #859, pure move).
-
 use super::*;
+use std::time::Duration;
 use uuid::Uuid;
 
 use ssh_manager_core::ai::{ChatMessage, MessageContent, RejectionReason, Role};
@@ -16,7 +15,25 @@ use crate::state::{ActionId, SessionId};
 use super::super::approval::ApprovedAction;
 use super::super::chat_turn::{emit_activity_event, ledger_source_for_origin, push_history_scoped};
 
-/// Gibt zurück, ob die Aktion tatsächlich ausgeführt wurde.
+/// The approval report for an action, handed to the decision step instead of
+/// being sent when the user clicks: only this step knows whether the action
+/// really starts (an edited command can still be blocked by a rule), and the
+/// observer must hear of an approval only then.
+pub(super) struct ApprovalNotice<'a> {
+    pub(super) observer: &'a dyn ApprovalObserver,
+    /// How long the confirmation wait lasted.
+    pub(super) waited: Duration,
+}
+
+impl ApprovalNotice<'_> {
+    pub(super) fn approved(&self) {
+        self.observer.confirmation_waited(self.waited);
+        self.observer.action_approved();
+    }
+}
+
+/// Gibt zurück, ob der KI ein Ergebnis im Kontext hinterlegt wurde (Ausführung,
+/// Fehlerbericht oder Ablehnung), sodass eine Folgerunde läuft.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub(super) async fn handle_user_decision(
     session: &Session,
@@ -35,29 +52,28 @@ pub(super) async fn handle_user_decision(
     origin: ActionOrigin,
     matched_rule: Option<RuleId>,
     matched_rule_origin: Option<RuleOrigin>,
-    // spec-reviewer-Fund (Review dieses Schritts): die ursprüngliche
-    // `Decision::Confirm { reason, code }`, die zum Bestätigungsdialog
+    // Die ursprüngliche `Decision::Confirm { reason, code }`, die zum Bestätigungsdialog
     // führte — z. B. `FILTER_MCP_ORIGIN_REQUIRES_CONFIRM`/
     // `FILTER_SUDO_PASSWORD_REQUIRES_CONFIRM`/
-    // `FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM`. Vorher gingen diese
-    // Eskalationsgründe für den finalen Ledger-`Decision`-Eintrag
-    // verloren (`reason`/`code` liefen dort fest auf `None`), obwohl sie
-    // hier längst vorlagen — ein Leser des Ledgers konnte dann nicht
-    // rekonstruieren, WARUM überhaupt eine Bestätigung nötig war, nur DASS
-    // eine Regel gegriffen hätte.
+    // `FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM`. Sie gehen in den finalen
+    // Ledger-`Decision`-Eintrag, damit ein Leser des Ledgers rekonstruieren
+    // kann, WARUM überhaupt eine Bestätigung nötig war, nicht nur DASS eine
+    // Regel gegriffen hat.
     confirm_reason: String,
     confirm_code: String,
-    // Spec 0068, Teil 3 (Review-Fund): der im Dialog tatsächlich
+    // Spec 0068, Teil 3: der im Dialog tatsächlich
     // angekündigte Wert (`usesStoredSudoPassword`) — nur damit darf ein
     // Schreib-Fallback Sudo nutzen.
     sudo_fallback_announced: bool,
     // Issue #1855: what the decision evaluated about the outgoing transform
     // for `action`; the send step refuses when that changed since.
     evaluated: EvaluatedOutgoing,
-    // Spec 0068, Teil 4 (zweite Review-Runde): auch ein vom Nutzer
+    // Spec 0068, Teil 4: auch ein vom Nutzer
     // bearbeitetes, dann regelbasiert blockiertes Kommando zählt als
     // Ablehnung für die übrigen Aktionen derselben Antwort.
     earlier_rejection: &std::sync::atomic::AtomicBool,
+    // Told of the approval right before the action runs (see `ApprovalObserver`).
+    approval: ApprovalNotice<'_>,
 ) -> bool {
     // Spec 0040, Abschnitt 4: MCP origin never persists, also not via this
     // confirmation-dialog path (see `handle_action_proposed`).
@@ -71,6 +87,7 @@ pub(super) async fn handle_user_decision(
         origin: &origin,
         sudo_fallback_announced,
         earlier_rejection,
+        approval,
     };
     let record = DecisionRecord::new(
         &deny_reason,
@@ -113,6 +130,9 @@ struct DecisionEnv<'a> {
     sudo_fallback_announced: bool,
     /// Spec 0068, Teil 4: set when an edited command is blocked by a rule.
     earlier_rejection: &'a std::sync::atomic::AtomicBool,
+    /// Reported exactly once per approved action, at the point where it is
+    /// certain to start (see [`ApprovalNotice`]).
+    approval: ApprovalNotice<'a>,
 }
 
 /// The ledger `Decision` fields of the user's decision (Spec 0057, §1.1).
@@ -233,6 +253,7 @@ impl DecisionEnv<'_> {
         action: AiAction,
         evaluated: EvaluatedOutgoing,
     ) -> bool {
+        self.approval.approved();
         if records_decision(&action) {
             emit_activity_event(
                 self.session,
@@ -279,6 +300,9 @@ impl DecisionEnv<'_> {
                 unreachable!("GenerateDocument braucht nie eine Bestätigung, s. evaluate_action")
             }
         };
+        // Only now is it certain that the edit starts (a blocked edit returned
+        // above), so only now is the approval reported.
+        self.approval.approved();
         self.run(effective_action, evaluated, LedgerSource::User)
             .await
     }

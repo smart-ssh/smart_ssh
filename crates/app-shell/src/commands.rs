@@ -16,7 +16,7 @@ mod app_meta;
 mod backup;
 mod chat;
 mod chat_resync;
-mod connect;
+pub(crate) mod connect;
 mod diagnostics_export;
 mod elevation;
 mod groups;

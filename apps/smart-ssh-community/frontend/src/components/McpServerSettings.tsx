@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   commandErrorMessage,
@@ -37,17 +37,19 @@ function exampleConfig(settings: McpServerSettingsDto, token: string = settings.
  * its text nor its length leaks while the token is hidden (Spec 0028). */
 const MASKED_TOKEN = "••••••••••••••••";
 
-/** Spec 0028, Abschnitt 9: eigener Abschnitt im Einstellungen-Screen
- * (`AiProviderSettings`) für den lokalen MCP-Server — standardmäßig
- * deaktiviert, Endpunkt/Token immer sichtbar (auch deaktiviert, damit sich
- * ein externer Client bereits vorkonfigurieren lässt), Server-Allow-Liste
- * per Mehrfachauswahl. Jede Änderung geht über einen Tauri-Command statt
+/** Spec 0028, Abschnitt 9: eigener Abschnitt im Einstellungen-Screen (als
+ * Settings-Section-Extension registriert) für den lokalen MCP-Server —
+ * standardmäßig deaktiviert, der Endpunkt immer sichtbar (auch deaktiviert,
+ * damit sich ein externer Client bereits vorkonfigurieren lässt), das Token
+ * nur solange der Server läuft (§8a), Server-Allow-Liste per
+ * Mehrfachauswahl. Jede Änderung geht über einen Tauri-Command statt
  * direkt in den `tauri-plugin-store` (s. `crate::mcp_settings`-Moduldoc):
  * Aktivieren/Token-Rotation/Allow-Liste haben eine sofortige Live-Wirkung
  * auf einen ggf. bereits laufenden Server.
  */
 export function McpServerSettings() {
   const { t } = useTranslation();
+  const localhostHintId = useId();
   const [settings, setSettings] = useState<McpServerSettingsDto | null>(null);
   const [servers, setServers] = useState<ServerDto[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -159,6 +161,12 @@ export function McpServerSettings() {
         </div>
       )}
 
+      {settings?.markerNotStored && (
+        <output className="mb-2 block border-l-2 border-warning bg-warning-subtle px-2 py-1 text-xs text-warning-fg-soft">
+          {t("mcpServer.markerNotStored")}
+        </output>
+      )}
+
       {settings && (
         <>
           <label className="mb-2 flex items-center gap-2 text-sm text-fg-muted">
@@ -237,12 +245,18 @@ export function McpServerSettings() {
                         type="checkbox"
                         checked={settings.allowedServerIds.includes(server.id)}
                         disabled={busy}
+                        aria-describedby={server.isLocal ? localhostHintId : undefined}
                         onChange={(e) => handleToggleAllowedServer(server.id, e.target.checked)}
                       />
                       <span className="min-w-0 truncate" title={server.name}>
                         {server.name}
                       </span>
                     </label>
+                    {server.isLocal && (
+                      <p id={localhostHintId} className="mt-0.5 pl-6 text-xs text-fg-subtle">
+                        {t("mcpServer.localhostHint")}
+                      </p>
+                    )}
                   </li>
                 ))}
               </ul>

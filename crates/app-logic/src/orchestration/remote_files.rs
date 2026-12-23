@@ -18,7 +18,8 @@ use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
 use super::action_exec::{
-    check_for_injected_instructions, emit_action_error, emit_action_error_with_server_text,
+    check_for_injected_instructions, emit_action_error, emit_action_error_with_ai_text,
+    emit_action_error_with_server_text,
 };
 use super::chat_turn::{emit_activity_for_action, push_history_scoped};
 
@@ -184,8 +185,39 @@ async fn emit_sftp_error(
         messages,
         (path, &err.to_string()),
         Some(err.code()),
+        err.leftover_paths(),
         persist,
     ))
+    .await
+}
+
+/// A file over [`MAX_READ_FILE_BYTES`] is not read. The app's message names
+/// the path (redacted by the emit helper); the AI's text names none
+/// (Spec 0039, section 3). `size` is known when `stat` reported it.
+async fn emit_too_large(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    path: &str,
+    size: Option<u64>,
+    persist: bool,
+) -> bool {
+    let limit = match size {
+        Some(size) => format!("{size} Bytes, Obergrenze {MAX_READ_FILE_BYTES} Bytes"),
+        None => format!("Obergrenze {MAX_READ_FILE_BYTES} Bytes"),
+    };
+    emit_action_error_with_ai_text(
+        session,
+        emitter,
+        session_id,
+        (
+            &format!("Datei '{path}' ist zu groß ({limit}) — wird nicht gelesen."),
+            &format!("Datei ist zu groß ({limit}) — wird nicht gelesen."),
+            path,
+        ),
+        None,
+        persist,
+    )
     .await
 }
 
@@ -254,18 +286,7 @@ pub(crate) async fn execute_read_remote_file(
     };
     if let Some(size) = size {
         if size > MAX_READ_FILE_BYTES {
-            return emit_action_error(
-                session,
-                emitter,
-                session_id,
-                format!(
-                    "Datei '{path}' ist zu groß ({size} Bytes, Obergrenze \
-                     {MAX_READ_FILE_BYTES} Bytes) — wird nicht gelesen."
-                ),
-                None,
-                persist,
-            )
-            .await;
+            return emit_too_large(session, emitter, session_id, &path, Some(size), persist).await;
         }
     }
 
@@ -287,18 +308,7 @@ pub(crate) async fn execute_read_remote_file(
 
     match raw {
         Ok(bytes) if bytes.len() as u64 > MAX_READ_FILE_BYTES => {
-            emit_action_error(
-                session,
-                emitter,
-                session_id,
-                format!(
-                    "Datei '{path}' ist zu groß (Obergrenze {MAX_READ_FILE_BYTES} Bytes) \
-                     — wird nicht gelesen."
-                ),
-                None,
-                persist,
-            )
-            .await
+            emit_too_large(session, emitter, session_id, &path, None, persist).await
         }
         Ok(bytes) => {
             // Activity record (Spec 0057): path, size and hash only — never
@@ -784,17 +794,23 @@ pub(crate) async fn execute_write_remote_file(
                         ),
                         (&path, &original),
                         code,
+                        &[],
                         persist,
                     ))
                     .await;
                 }
-                return emit_action_error(
+                return emit_action_error_with_ai_text(
                     session,
                     emitter,
                     session_id,
-                    format!(
-                        "Zugriff verweigert beim Schreiben von '{path}' — erhöhte Rechte nötig, \
-                         aber kein Sudo-Passwort für diesen Server hinterlegt."
+                    (
+                        &format!(
+                            "Zugriff verweigert beim Schreiben von '{path}' — erhöhte Rechte \
+                             nötig, aber kein Sudo-Passwort für diesen Server hinterlegt."
+                        ),
+                        "Zugriff verweigert beim Schreiben der Datei — erhöhte Rechte nötig, \
+                         aber kein Sudo-Passwort für diesen Server hinterlegt.",
+                        &path,
                     ),
                     code,
                     persist,
@@ -880,6 +896,17 @@ pub(crate) async fn execute_write_remote_file(
         Some(action_id),
     )
     .await;
+    if let Some(backup) = &backup_path {
+        crate::chat_file_backups::record_file_backup(
+            session,
+            emitter,
+            session_id,
+            persist,
+            (&path, backup),
+            used_sudo_password,
+        )
+        .await;
+    }
     let summary = match &backup_path {
         Some(backup) => format!("Datei '{path}' geschrieben (Backup: '{backup}')."),
         None => format!("Datei '{path}' neu angelegt."),

@@ -232,7 +232,8 @@ pub(crate) fn is_session_gone(e: &RusshSftpError, session_closed: bool) -> bool 
 /// es [`SshError::SessionClosed`] (`SSH_SESSION_CLOSED`, Spec 0069, Teil
 /// A3) — alles andere landet in `ChannelError` mit der Original-
 /// Fehlermeldung, analog zu `crate::error::map_russh_error`. Beide tragen
-/// den Pfad im Text.
+/// den Pfad im Text. `NoSuchFile` wird [`SshError::SftpNoSuchFile`]
+/// (Issue #1953).
 fn map_sftp_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshError {
     match &e {
         RusshSftpError::Status(status) if status.status_code == StatusCode::PermissionDenied => {
@@ -240,6 +241,9 @@ fn map_sftp_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshErr
         }
         _ if is_session_gone(&e, session_closed) => {
             SshError::SessionClosed(format!("SFTP-Fehler bei '{path}': {e}"))
+        }
+        RusshSftpError::Status(status) if status.status_code == StatusCode::NoSuchFile => {
+            SshError::SftpNoSuchFile(format!("SFTP-Fehler bei '{path}': {e}"))
         }
         _ => SshError::ChannelError(format!("SFTP-Fehler bei '{path}': {e}")),
     }
@@ -399,6 +403,7 @@ fn remote_entry(name: String, path: String, metadata: &FileAttributes) -> Remote
         group: metadata.group.clone(),
         is_symlink: metadata.is_symlink(),
         is_regular_file: metadata.permissions.map(is_regular_mode),
+        size_reported: metadata.size.is_some(),
     }
 }
 
@@ -831,6 +836,17 @@ mod regular_mode_tests {
         assert!(!is_regular_mode(0o060644), "block device");
         assert!(!is_regular_mode(0o020644), "char device");
         assert!(!is_regular_mode(0o000644), "no type bits");
+    }
+
+    /// Issue #2032: a server that sends no size is not taken for an empty file.
+    #[test]
+    fn test_remote_entry_without_size_is_not_reported() {
+        let mut attrs = FileAttributes::default();
+        let entry = remote_entry("f".into(), "/f".into(), &attrs);
+        assert!(!entry.size_reported);
+        assert_eq!(entry.size, 0);
+        attrs.size = Some(0);
+        assert!(remote_entry("f".into(), "/f".into(), &attrs).size_reported);
     }
 
     /// Issue #1787: without permissions the type stays unknown.

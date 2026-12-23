@@ -581,7 +581,7 @@ async fn test_side_call_collector_resolves_a_confirmation_as_cancelled() {
         ],
         End::StreamEnds,
     );
-    let (text, end) = crate::second_opinion::collect_side_call_text(
+    let (text, end) = crate::side_call::collect_side_call_text(
         &provider,
         ssh_manager_core::ai::RedactedContext::for_tests(ssh_manager_core::ai::SessionContext {
             system_context: String::new(),
@@ -594,7 +594,7 @@ async fn test_side_call_collector_resolves_a_confirmation_as_cancelled() {
     .await;
 
     assert_eq!(text, "hi");
-    assert!(matches!(end, crate::second_opinion::SideCallEnd::Done));
+    assert!(matches!(end, crate::side_call::SideCallEnd::Done));
     assert_eq!(
         *resolutions.lock().unwrap(),
         vec![("r1".to_string(), ConfirmationOutcome::Cancelled)]
@@ -632,13 +632,13 @@ async fn test_side_call_with_an_open_chat_id_gets_no_outcome() {
         confirmation("r1"),
     );
 
-    let (_, end) = crate::second_opinion::collect_session_side_call_text(
+    let (_, end) = crate::side_call::collect_session_side_call_text(
         &session,
         empty_side_call_context(),
         |_| std::future::ready(()),
     )
     .await;
-    assert!(matches!(end, crate::second_opinion::SideCallEnd::Done));
+    assert!(matches!(end, crate::side_call::SideCallEnd::Done));
     assert_eq!(
         *resolutions.lock().unwrap(),
         vec![("other".to_string(), ConfirmationOutcome::Cancelled)]
@@ -753,8 +753,9 @@ async fn test_note_proposal_refuses_confirmations_but_not_an_open_chat_id() {
         &session,
         Uuid::new_v4(),
         &emitter,
-        &InMemoryProfileStore::default(),
+        &profile_store_with_server(&session),
         &ConfirmationRegistry::new(),
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
 

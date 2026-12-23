@@ -20,8 +20,7 @@ import { useSessionCapabilities } from "../hooks/useSessionCapabilities";
 import { TerminalView, type TerminalLink } from "./TerminalView";
 
 /** Spec 0053, Teil 2: Mindestbreiten beider Bereiche (px) — keiner darf auf
- * 0 gezogen werden. `RIGHT_PANEL_DEFAULT_WIDTH` ist die bisherige feste
- * Breite (`w-[420px]`), jetzt nur noch der Startwert vor dem ersten Laden
+ * 0 gezogen werden. `RIGHT_PANEL_DEFAULT_WIDTH` ist der Startwert vor dem ersten Laden
  * einer Präferenz bzw. der Fallback auf zu kleinen Fenstern. */
 const LEFT_PANEL_MIN_WIDTH = 360;
 const RIGHT_PANEL_MIN_WIDTH = 300;
@@ -53,17 +52,15 @@ export function clampRightPanelWidthForDisplay(proposed: number, containerWidth:
   return Math.min(Math.max(proposed, RIGHT_PANEL_MIN_WIDTH), maxRightWidth);
 }
 
-/** Spec-Reviewer-Fund (Spec 0053, Review dieses Schritts): `preferredRightWidth`
- * darf NIE auf `RIGHT_PANEL_DEFAULT_WIDTH` gesetzt werden, nur weil das
- * Fenster gerade zu klein ist — genau das tat der vorherige, gemeinsam mit
- * `clampRightPanelWidthForDisplay` genutzte Klemm-Code, sobald während
- * einer Ziehgeste im zu kleinen Fenster `preferredRightWidth` selbst
- * (nicht nur die Anzeige) auf 420 gesetzt und anschließend auch noch
- * persistiert wurde — eine gespeicherte Präferenz (z. B. 900px) ging durch
- * ein einziges Ruckeln am Divider in einem schmalen Fenster dauerhaft
- * verloren. Diese Variante lässt die Geste im zu-klein-Regime stattdessen
- * wirkungslos verpuffen (`prev` unverändert), statt die Präferenz
- * stillschweigend zu überschreiben. */
+/** Spec 0053: `preferredRightWidth` darf NIE auf `RIGHT_PANEL_DEFAULT_WIDTH`
+ * gesetzt werden, nur weil das Fenster gerade zu klein ist — sonst würde
+ * eine Ziehgeste im zu kleinen Fenster `preferredRightWidth` selbst (nicht
+ * nur die Anzeige) auf 420 setzen und persistieren, und eine gespeicherte
+ * Präferenz (z. B. 900px) ginge durch ein einziges Ruckeln am Divider in
+ * einem schmalen Fenster dauerhaft verloren. Anders als
+ * `clampRightPanelWidthForDisplay` lässt diese Variante die Geste im
+ * zu-klein-Regime wirkungslos verpuffen (`prev` unverändert), statt die
+ * Präferenz stillschweigend zu überschreiben. */
 function clampRightPanelWidthForDrag(proposed: number, containerWidth: number, prev: number): number {
   if (windowTooSmallForBothPanels(containerWidth)) {
     return prev;
@@ -78,10 +75,10 @@ interface SessionViewProps {
   sessionId: string;
   serverName: string;
   serverId: string;
-  /** Spec 0017, Abschnitt 6: `disconnect(session_id)` läuft jetzt zentral in
+  /** Spec 0017, Abschnitt 6: `disconnect(session_id)` läuft zentral in
    * `useSessionTabs.requestCloseTab` (prüft zuerst auf eine wartende
    * Bestätigung, Abschnitt 5, letzter Punkt) — `SessionView` selbst ruft
-   * `disconnect()` nicht mehr direkt auf, das "Trennen"-Element im Header
+   * `disconnect()` nicht direkt auf, das "Trennen"-Element im Header
    * unten löst denselben zentralen Fluss aus wie der Schließen-Button in
    * der Tab-Leiste. */
   onRequestClose: () => void;
@@ -247,9 +244,8 @@ export function SessionView({
       ? preferredRightWidth
       : clampRightPanelWidthForDisplay(preferredRightWidth, containerWidth);
 
-  // Spec-Reviewer-Fund (Spec 0053, Review dieses Schritts): derselbe
-  // StrictMode-Seiteneffekt-im-Updater-Befund wie in
-  // `FileBrowserPanel.tsx` — `preferredRightWidthRef` hält den Wert
+  // Kein Seiteneffekt im State-Updater (StrictMode ruft ihn doppelt auf, wie in
+  // `fileBrowser/useFileColumns.ts`) — `preferredRightWidthRef` hält den Wert
   // synchron nach, `handleSplitDragEnd` liest ihn direkt.
   const preferredRightWidthRef = useRef(preferredRightWidth);
   useEffect(() => {
@@ -600,7 +596,7 @@ export function SessionView({
           <ChatPanel sessionId={sessionId} serverId={serverId} onActionSettled={onActionSettled} />
         </div>
         {/* Spec 0053, Teil 2: Drag-Divider zwischen KI- und SSH-/SFTP-
-            Bereich — ersetzt den vorherigen statischen `border-r`. Im
+            Bereich — statt eines statischen `border-r`. Im
             schmalen Layout gibt es ihn nicht (Issue #580). */}
         {!narrow && (
           <span

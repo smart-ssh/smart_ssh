@@ -290,7 +290,7 @@ async fn test_immich_case_large_note_and_long_history_stays_under_budget() {
             ("Gruppe \"Media-Server\"".to_string(), "m".repeat(40_000)),
             ("Server \"immich\"".to_string(), "s".repeat(10_000)),
         ],
-        language: crate::system_prompt::PromptLanguage::De,
+        ..Default::default()
     };
 
     // Lange Historie: 15 Runden mit je einer moderaten Kommando-Ausgabe.
@@ -939,7 +939,7 @@ async fn test_summarization_leaves_activity_events_and_stored_note_untouched() {
             "Server \"web-01\"".to_string(),
             "Wichtige Notiz".to_string(),
         )],
-        language: crate::system_prompt::PromptLanguage::De,
+        ..Default::default()
     };
     {
         let mut ctx = session.ai.context.lock().await;

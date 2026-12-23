@@ -103,7 +103,6 @@
       "hint": "此实例存放数据的位置。仅供显示——不会显示文件内容。",
       "database": "数据库",
       "logs": "日志",
-      "hostKeys": "主机密钥",
       "wrappingFile": "主密码密钥文件",
       "mcpSettings": "MCP 设置",
       "speechModels": "语音模型",
@@ -732,6 +731,7 @@
     "SSH_SFTP_ALREADY_EXISTS": "已存在同名的文件或文件夹",
     "SSH_SFTP_TREE_CHANGED": "操作进行时文件夹发生了变化（其中的一个文件夹被替换）；操作已在该处停止。请检查该文件夹，然后重新执行操作",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "文件大于其报告的大小（例如 /proc 下的特殊文件），备份已中止，文件未被修改",
+    "LEFTOVER_ON_SERVER_other": "{{error}}。临时副本删除失败，可能仍留在服务器上：{{paths}}。请检查后自行删除。",
     "SSH_SFTP_BACKUP_CHANGED": "备份期间文件发生了变化，因此备份已中止，文件未被写入",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "此设备上找不到密钥文件",
     "SSH_NO_COMMON_ALGORITHM": "与服务器没有共同的 SSH 算法。其 SSH 软件过旧或限制过严。请更新，或启用现代算法。",
@@ -751,6 +751,7 @@
     "confirmTimeoutHint": "等待中的外部工具调用会在多长时间后得到应用的答复——无论如何，确认请求本身都会继续保留在应用中。下次服务器（重新）启动时生效；更改此项时，正在运行的服务器会立即重启。",
     "allowListLabel": "服务器允许列表（可通过 MCP 访问）",
     "noServers": "尚未设置服务器。",
+    "localhostHint": "使用你的用户账户在这台电脑上运行命令。每条命令仍需你确认。",
     "exampleConfigHint": "Claude Code 的示例配置（.mcp.json / “claude mcp add --transport http”）：",
     "copyConfig": "复制配置",
     "copyConfigCopied": "配置已复制。",
@@ -762,7 +763,9 @@
     "startFailed": "MCP 服务器无法启动。",
     "tokenRenewedAfterFailure": "令牌已更新，服务器启动时还会再次更新，被截获的副本已无用。请在服务器运行后再将令牌填入你的 MCP 客户端。",
     "tokenNotRenewedAfterFailure": "无法更新令牌，因此服务器保持关闭。请关闭后重新开启以重试。",
-    "tokenShownWhileRunning": "服务器运行后会显示令牌和客户端配置。"
+    "tokenShownWhileRunning": "服务器运行后会显示令牌和客户端配置。",
+    "startFailedMarker": "MCP 服务器无法启动：应用无法更新设置文件和加密数据库中的安全标记，因此没有打开端口。请检查两者是否可写，然后关闭并重新开启服务器。",
+    "markerNotStored": "MCP 服务器正在运行，但应用无法将其安全标记保存到设置文件和加密数据库。令牌将在下次启动时更新一次；之后你的 MCP 客户端需要使用新令牌。请检查两者是否可写。"
   },
   "firstRunNotice": {
     "title": "开始之前",
@@ -1523,6 +1526,11 @@
     "notifyHint": "当窗口在后台且有事项等待您处理（批准、密码、主机密钥、问题）时，会显示系统通知。",
     "attention": "有等待中的请求时让应用图标跳动/闪烁",
     "attentionHint": "在您返回之前，Dock 图标会跳动、任务栏按钮会闪烁，或窗口会获得紧急提示。"
+  },
+  "noteSuggestionSetting": {
+    "label": "备注建议",
+    "onDisconnect": "关闭标签页时建议修改备注",
+    "onDisconnectHint": "如果标签页中执行过命令，关闭时会询问 AI 是否需要更新服务器备注。从下次关闭起生效。"
   },
   "voice": {
     "start": "开始语音输入",

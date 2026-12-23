@@ -32,6 +32,7 @@ pub mod background_keepalive;
 pub mod backup;
 pub(crate) mod capability_probes;
 pub mod chat_content_extension;
+pub mod chat_file_backups;
 pub mod chat_resync;
 pub(crate) mod check_deadline;
 pub mod compaction;
@@ -115,6 +116,7 @@ pub mod session;
 pub mod session_extension;
 pub(crate) mod sftp_open;
 pub mod sftp_ops;
+pub(crate) mod side_call;
 pub mod single_instance;
 pub mod ssh_config_import;
 /// Spec 0102: Startverzeichnis für Terminal und Dateibrowser.

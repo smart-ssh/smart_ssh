@@ -76,7 +76,7 @@ tempfile = { workspace = true }
 ssh-manager-core = { workspace = true, features = ["test-support"] }
 # Spec 0076, §6.2 (Muster wie app-shell/Cargo.toml).
 ssh-transport = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["test-util", "net", "io-util"] }
 
 # Issue #2248: uses `ext::test_support`, which exists only with this feature.
 [[test]]

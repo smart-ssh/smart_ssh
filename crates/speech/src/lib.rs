@@ -83,12 +83,15 @@ impl SpeechModel {
         Self::ALL.into_iter().filter(|m| m.is_available()).collect()
     }
 
+    /// Whether this platform offers the model; every engine runs on every
+    /// platform today, the `match` makes a new engine decide.
     pub fn is_available(self) -> bool {
         match self.engine() {
             Engine::Whisper | Engine::Parakeet => true,
         }
     }
 
+    /// The engine that runs the model.
     pub fn engine(self) -> Engine {
         match self {
             SpeechModel::Base | SpeechModel::Small => Engine::Whisper,
@@ -96,6 +99,7 @@ impl SpeechModel {
         }
     }
 
+    /// Stable id used in settings and in the UI.
     pub fn id(self) -> &'static str {
         match self {
             SpeechModel::Base => "base",
@@ -270,6 +274,7 @@ impl SpeechModel {
         }
     }
 
+    /// The details the UI lists for the model.
     pub fn info(self) -> ModelInfo {
         ModelInfo {
             id: self.id(),
@@ -304,6 +309,7 @@ pub struct ModelSource {
 }
 
 impl ModelSource {
+    /// Sum of the sizes of all files, in bytes.
     pub fn total_size(&self) -> u64 {
         self.files.iter().map(|f| f.size).sum()
     }
@@ -320,6 +326,7 @@ pub enum ModelErrorKey {
 }
 
 impl ModelErrorKey {
+    /// The key of the translated message.
     pub fn key(self) -> &'static str {
         match self {
             ModelErrorKey::Network => "speech_model_network",
@@ -330,6 +337,7 @@ impl ModelErrorKey {
     }
 }
 
+/// Local state of a model as the UI shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum ModelStatus {
@@ -339,6 +347,7 @@ pub enum ModelStatus {
     Error { key: &'static str },
 }
 
+/// Why a [`ModelManager`] operation was refused or failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelManagerError {
     AlreadyDownloading,
@@ -350,6 +359,8 @@ pub enum ModelManagerError {
 /// status (`Ready`, `Error`, `NotDownloaded` after cancel).
 pub type StatusCallback = Arc<dyn Fn(SpeechModel, ModelStatus) + Send + Sync>;
 
+/// In-memory state of a model that is downloading or whose last download
+/// failed; a model without a slot is judged by the files on disk.
 enum Slot {
     Downloading {
         done: u64,
@@ -359,6 +370,8 @@ enum Slot {
     Error(ModelErrorKey),
 }
 
+/// Downloads, verifies, reports and deletes the files of the speech models
+/// below one models directory.
 pub struct ModelManager {
     dir: PathBuf,
     sources: HashMap<SpeechModel, ModelSource>,
@@ -366,6 +379,7 @@ pub struct ModelManager {
 }
 
 impl ModelManager {
+    /// A manager for the pinned sources of every model.
     pub fn new(dir: PathBuf) -> Self {
         let sources = SpeechModel::ALL
             .into_iter()
@@ -385,7 +399,7 @@ impl ModelManager {
 
     /// The model's directory, which the transcriber loads.
     pub fn model_path(&self, model: SpeechModel) -> PathBuf {
-        self.dir.join(model.file_name())
+        files_dir(&self.dir, model)
     }
 
     /// The injected source, else the pinned one.
@@ -511,9 +525,7 @@ impl ModelManager {
         tracing::info!(model = model.id(), "speech model deleted");
         Ok(())
     }
-}
 
-impl ModelManager {
     /// Removes only the leftover `<name>.part` files of the model; an
     /// installed model is never touched (issue #1332). Refused while a
     /// download runs.
@@ -535,7 +547,8 @@ impl ModelManager {
     }
 }
 
-/// Directory the files of a model live in: the model's own directory.
+/// Directory the files of a model live in (`file_name()` below the models
+/// directory).
 fn files_dir(dir: &Path, model: SpeechModel) -> PathBuf {
     dir.join(model.file_name())
 }
@@ -672,6 +685,9 @@ async fn download_all(
     Ok(())
 }
 
+/// Downloads one file to `part` (continuing a leftover when `resume`) and
+/// checks its size and SHA-256 over the whole file. `(base, total)` are the
+/// bytes of the earlier files and the model's total, for the progress.
 #[allow(clippy::too_many_arguments)]
 async fn download_file(
     client: &reqwest::Client,
@@ -734,18 +750,7 @@ async fn download_file(
         stream = Some(response.bytes_stream());
     }
     if done > 0 {
-        if let Some(Slot::Downloading { done: d, .. }) =
-            lock_tolerating_poison(slots).get_mut(&model)
-        {
-            *d = base + done;
-        }
-        on_status(
-            model,
-            ModelStatus::Downloading {
-                done: base + done,
-                total,
-            },
-        );
+        report_progress(slots, on_status, model, base + done, total);
     }
     while let Some(stream) = stream.as_mut() {
         let chunk = tokio::select! {
@@ -761,18 +766,7 @@ async fn download_file(
         }
         hasher.update(&chunk);
         out.write_all(&chunk).await.map_err(io)?;
-        if let Some(Slot::Downloading { done: d, .. }) =
-            lock_tolerating_poison(slots).get_mut(&model)
-        {
-            *d = base + done;
-        }
-        on_status(
-            model,
-            ModelStatus::Downloading {
-                done: base + done,
-                total,
-            },
-        );
+        report_progress(slots, on_status, model, base + done, total);
     }
     out.flush().await.map_err(io)?;
     out.sync_all().await.map_err(io)?;
@@ -782,6 +776,20 @@ async fn download_file(
         return Err(Some(ModelErrorKey::HashMismatch));
     }
     Ok(())
+}
+
+/// Records the progress of the running download and reports it.
+fn report_progress(
+    slots: &Mutex<HashMap<SpeechModel, Slot>>,
+    on_status: &StatusCallback,
+    model: SpeechModel,
+    done: u64,
+    total: u64,
+) {
+    if let Some(Slot::Downloading { done: d, .. }) = lock_tolerating_poison(slots).get_mut(&model) {
+        *d = done;
+    }
+    on_status(model, ModelStatus::Downloading { done, total });
 }
 
 /// Feeds the first `len` bytes of `part` into the hasher (so the hash covers
@@ -812,9 +820,6 @@ async fn hash_existing(
     Ok(read)
 }
 
-#[cfg(test)]
-mod tests;
-
 /// HTTP client for model downloads. On Android the platform certificate
 /// verifier would need JNI initialisation, so the bundled webpki roots are
 /// used there (Spec 0114, ADR 0148).
@@ -832,3 +837,6 @@ fn download_client() -> Result<reqwest::Client, reqwest::Error> {
         Err(_) => Ok(reqwest::Client::new()),
     }
 }
+
+#[cfg(test)]
+mod tests;

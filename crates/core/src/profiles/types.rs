@@ -14,6 +14,7 @@ use crate::shared::ServerId;
 pub struct GroupId(pub Uuid);
 
 impl GroupId {
+    /// A fresh random id.
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
@@ -78,7 +79,7 @@ pub struct Server {
     /// Spec 0102: optionales Startverzeichnis für das interaktive Terminal
     /// und den SFTP-Dateibrowser (`/…` oder `~/…`, s.
     /// [`crate::profiles::normalize_start_directory`]). `None` = Home des
-    /// Login-Nutzers wie bisher. KI-Kommandos laufen unabhängig davon immer
+    /// Login-Nutzers. KI-Kommandos laufen unabhängig davon immer
     /// im Home.
     #[serde(default)]
     pub start_directory: Option<String>,
@@ -228,10 +229,12 @@ pub enum AuthMethod {
 pub struct CredentialRef(String);
 
 impl CredentialRef {
+    /// Wraps the key under which a secret is stored.
     pub fn new(key: impl Into<String>) -> Self {
         Self(key.into())
     }
 
+    /// The key as the credential store expects it.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -245,14 +248,12 @@ pub enum NoteTarget {
 }
 
 /// Wohin sich ein `ProposeNoteUpdate`-Vorschlag bezieht (Spec 0016,
-/// Abschnitt 6) — bewusst **kein** Freitext-/ID-Feld mehr: die KI wählte
-/// vorher `target_type`/`target_id` selbst (Spec 0003/0006-Skizze), musste
-/// dafür aber eine `ServerId`/`GroupId` als Text korrekt kennen/formatieren
-/// — genau das führte zum beobachteten `target_id ist keine gültige
-/// UUID`-Bugfall. Stattdessen wählt die KI nur noch zwischen zwei relativen
+/// Abschnitt 6) — bewusst **kein** Freitext-/ID-Feld: die KI müsste
+/// dafür eine `ServerId`/`GroupId` als Text korrekt kennen/formatieren
+/// — fehleranfällig (`target_id ist keine gültige UUID`). Stattdessen wählt die KI nur zwischen zwei relativen
 /// Optionen; das Backend löst daraus die tatsächliche `ServerId`/`GroupId`
 /// **selbst** aus dem Session-Kontext auf (nie eine von der KI gelieferte
-/// ID, s. `app-shell::orchestration::resolve_note_target`).
+/// ID, s. `app-logic::orchestration::notes::resolve_note_target`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub enum NoteTargetSelector {
@@ -272,7 +273,7 @@ pub enum NoteTargetSelector {
 /// Festplatte geschrieben (Spec 0012, Abschnitt 2). `ReadRemoteFile`/
 /// `WriteRemoteFile` laufen — wie `SuggestCommand` — durch die Filter-Engine
 /// (über die Pseudokommandos `sftp-read`/`sftp-write`, s.
-/// `app_tauri::orchestration::evaluate_action`), `WriteRemoteFile` bekommt
+/// `app-logic::orchestration::action_exec::evaluate_action`), `WriteRemoteFile` bekommt
 /// dabei aber nie `AutoExec` (Spec 0020, Abschnitt 4.2, Punkt 2). Bewusst
 /// **keine** `RemoveRemoteFile`/`RenameRemoteFile`/`CreateRemoteDir`-
 /// Varianten (Spec 0020, Abschnitt 4.4) — dafür bleibt `SuggestCommand`
@@ -324,10 +325,15 @@ pub struct AskUserOption {
     pub description: Option<String>,
 }
 
+/// Fewest options an `AskUser` question may offer.
 pub const ASK_USER_MIN_OPTIONS: usize = 2;
+/// Most options an `AskUser` question may offer.
 pub const ASK_USER_MAX_OPTIONS: usize = 4;
+/// Longest question text, in characters.
 pub const ASK_USER_QUESTION_MAX_CHARS: usize = 500;
+/// Longest option label, in characters.
 pub const ASK_USER_LABEL_MAX_CHARS: usize = 80;
+/// Longest option description, in characters.
 pub const ASK_USER_DESCRIPTION_MAX_CHARS: usize = 200;
 
 /// `true` when the question may be shown as a question card: non-empty

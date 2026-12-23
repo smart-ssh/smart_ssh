@@ -103,7 +103,6 @@
       "hint": "Mihin tämä asennus tallentaa tietonsa. Vain näyttö – tiedostojen sisältöä ei näytetä.",
       "database": "Tietokanta",
       "logs": "Lokit",
-      "hostKeys": "Isäntäavaimet",
       "wrappingFile": "Pääsalasanan avaintiedosto",
       "mcpSettings": "MCP-asetukset",
       "speechModels": "Puhemallit",
@@ -734,6 +733,8 @@
     "SSH_SFTP_ALREADY_EXISTS": "Tämänniminen tiedosto tai kansio on jo olemassa",
     "SSH_SFTP_TREE_CHANGED": "Kansio muuttui toiminnon aikana (sen sisällä oleva kansio korvattiin); toiminto pysähtyi siihen. Tarkista kansio ja suorita toiminto sitten uudelleen",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tiedosto on ilmoitettua kokoa suurempi (esim. /proc-hakemiston erikoistiedosto); varmuuskopiointi keskeytettiin eikä tiedostoa muutettu",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. Väliaikaisen kopion poisto epäonnistui, ja se saattaa yhä olla palvelimella: {{paths}}. Tarkista se ja poista se itse.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Väliaikaisten kopioiden poisto epäonnistui, ja ne saattavat yhä olla palvelimella: {{paths}}. Tarkista ne ja poista ne itse.",
     "SSH_SFTP_BACKUP_CHANGED": "Tiedosto muuttui varmuuskopioinnin aikana, joten varmuuskopiointi keskeytettiin eikä tiedostoa kirjoitettu",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Avaintiedostoa ei löytynyt tältä laitteelta",
     "SSH_NO_COMMON_ALGORITHM": "Palvelimen kanssa ei ole yhteistä SSH-algoritmia. Sen SSH-ohjelmisto on liian vanha tai liian tiukka. Päivitä se tai ota nykyaikaiset algoritmit käyttöön.",
@@ -753,6 +754,7 @@
     "confirmTimeoutHint": "Kuinka kauan odottava ulkoisen työkalun kutsu saa vastauksen ennen kuin sovellus päättää – vahvistuspyyntö itse pysyy auki sovelluksessa joka tapauksessa. Tulee voimaan palvelimen seuraavalla (uudelleen)käynnistyksellä; käynnissä oleva palvelin käynnistyy uudelleen heti, kun tätä muutat.",
     "allowListLabel": "Palvelinten sallittujen lista (tavoitettavissa MCP:n kautta)",
     "noServers": "Palvelimia ei ole vielä määritetty.",
+    "localhostHint": "Suorittaa komentoja tällä tietokoneella käyttäjätililläsi. Jokainen komento tarvitsee edelleen vahvistuksesi.",
     "exampleConfigHint": "Esimerkkimääritys Claude Codelle (.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "Kopioi määritys",
     "copyConfigCopied": "Määritys kopioitu.",
@@ -764,7 +766,9 @@
     "startFailed": "MCP-palvelin ei käynnistynyt.",
     "tokenRenewedAfterFailure": "Pääsytunniste uusittiin, ja se uusitaan uudelleen, kun palvelin käynnistyy, joten siepattu kopio on hyödytön. Syötä pääsytunniste MCP-asiakkaisiisi vasta, kun palvelin on käynnissä.",
     "tokenNotRenewedAfterFailure": "Pääsytunnistetta ei voitu uusia, joten palvelin pysyy pois päältä. Yritä uudelleen kytkemällä se pois päältä ja takaisin päälle.",
-    "tokenShownWhileRunning": "Pääsytunniste ja asiakkaan määritys näkyvät, kun palvelin on käynnissä."
+    "tokenShownWhileRunning": "Pääsytunniste ja asiakkaan määritys näkyvät, kun palvelin on käynnissä.",
+    "startFailedMarker": "MCP-palvelin ei käynnistynyt: sovellus ei voinut päivittää turvamerkintäänsä (asetustiedostossa ja salatussa tietokannassa), joten se ei avannut porttia. Tarkista, että molempiin voi kirjoittaa, ja kytke palvelin pois ja takaisin päälle.",
+    "markerNotStored": "MCP-palvelin on käynnissä, mutta sovellus ei voinut tallentaa turvamerkintäänsä (asetustiedostoon ja salattuun tietokantaan). Tunniste uusitaan kerran seuraavassa käynnistyksessä; MCP-asiakkaasi tarvitsevat silloin uuden tunnisteen. Tarkista, että molempiin voi kirjoittaa."
   },
   "firstRunNotice": {
     "title": "Ennen aloitusta",
@@ -1535,6 +1539,11 @@
     "notifyHint": "Kun ikkuna on taustalla ja jokin odottaa sinua (hyväksyntä, salasana, isäntäavain, kysymys), näytetään järjestelmäilmoitus.",
     "attention": "Pomputa/vilkuta sovelluskuvaketta odottavista pyynnöistä",
     "attentionHint": "Dock-kuvake pomppii, tehtäväpalkin painike vilkkuu tai ikkuna saa kiireellisyysmerkinnän, kunnes palaat."
+  },
+  "noteSuggestionSetting": {
+    "label": "Muistiinpanoehdotukset",
+    "onDisconnect": "Ehdota muistiinpanomuutoksia, kun välilehti suljetaan",
+    "onDisconnectHint": "Jos välilehdellä on suoritettu komentoja, sulkeminen kysyy tekoälyltä, pitääkö palvelimen muistiinpanoa päivittää. Tulee voimaan seuraavasta sulkemisesta."
   },
   "voice": {
     "start": "Aloita puhesyöte",

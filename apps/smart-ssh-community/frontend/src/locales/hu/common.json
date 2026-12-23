@@ -103,7 +103,6 @@
       "hint": "Itt tárolja ez a példány az adatait. Csak megjelenítés – a fájltartalmak nem láthatók.",
       "database": "Adatbázis",
       "logs": "Naplók",
-      "hostKeys": "Gazdakulcsok",
       "wrappingFile": "Mesterjelszó-kulcsfájl",
       "mcpSettings": "MCP-beállítások",
       "speechModels": "Beszédmodellek",
@@ -734,6 +733,8 @@
     "SSH_SFTP_ALREADY_EXISTS": "Már létezik ilyen nevű fájl vagy mappa",
     "SSH_SFTP_TREE_CHANGED": "A mappa megváltozott a művelet közben (egy benne lévő mappát lecseréltek); a művelet ott leállt. Ellenőrizze a mappát, majd futtassa újra a műveletet",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "A fájl nagyobb a jelzett méreténél (pl. egy /proc alatti speciális fájl); a biztonsági mentés megszakadt, a fájl nem módosult",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. Egy ideiglenes másolatot nem sikerült eltávolítani, ezért lehet, hogy még a szerveren van: {{paths}}. Ellenőrizze, majd törölje saját kezűleg.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Ideiglenes másolatokat nem sikerült eltávolítani, ezért lehet, hogy még a szerveren vannak: {{paths}}. Ellenőrizze, majd törölje őket saját kezűleg.",
     "SSH_SFTP_BACKUP_CHANGED": "A fájl megváltozott a mentés közben, ezért a mentés megszakadt, és a fájl nem lett írva",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "A kulcsfájl nem található ezen az eszközön",
     "SSH_NO_COMMON_ALGORITHM": "Nincs közös SSH-algoritmus a szerverrel. Az SSH-szoftvere túl régi vagy túl szigorú. Frissítse, vagy engedélyezzen modern algoritmusokat.",
@@ -753,6 +754,7 @@
     "confirmTimeoutHint": "Meddig kap választ a várakozó külső eszközhívás, mielőtt az alkalmazás dönt – maga a megerősítési kérés mindkét esetben nyitva marad az alkalmazásban. A szerver következő (újra)indításakor lép érvénybe; futó szerver a módosításkor azonnal újraindul.",
     "allowListLabel": "Szerver-engedélyezőlista (MCP-n elérhető)",
     "noServers": "Még nincs beállított szerver.",
+    "localhostHint": "Parancsokat futtat ezen a számítógépen a felhasználói fiókoddal. Minden parancshoz továbbra is szükség van a jóváhagyásodra.",
     "exampleConfigHint": "Példakonfiguráció a Claude Code-hoz (.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "Konfiguráció másolása",
     "copyConfigCopied": "Konfiguráció másolva.",
@@ -764,7 +766,9 @@
     "startFailed": "Az MCP-szerver nem tudott elindulni.",
     "tokenRenewedAfterFailure": "A token megújult, és a szerver indulásakor ismét megújul, így egy elfogott másolat használhatatlan. A tokent csak akkor adja meg az MCP-klienseiben, amikor a szerver fut.",
     "tokenNotRenewedAfterFailure": "A tokent nem sikerült megújítani, ezért a szerver kikapcsolva marad. Újrapróbálkozáshoz kapcsolja ki, majd újra be.",
-    "tokenShownWhileRunning": "A token és a kliens konfigurációja akkor jelenik meg, amikor a szerver fut."
+    "tokenShownWhileRunning": "A token és a kliens konfigurációja akkor jelenik meg, amikor a szerver fut.",
+    "startFailedMarker": "Az MCP-kiszolgáló nem indult el: az alkalmazás nem tudta frissíteni a biztonsági jelölését (a beállításfájlban és a titkosított adatbázisban), ezért nem nyitotta meg a portot. Ellenőrizd, hogy mindkettőbe lehet írni, majd kapcsold ki és be a kiszolgálót.",
+    "markerNotStored": "Az MCP-kiszolgáló fut, de az alkalmazás nem tudta elmenteni a biztonsági jelölését (a beállításfájlba és a titkosított adatbázisba). A token a következő indításkor egyszer megújul; az MCP-kliensekhez ekkor az új token kell. Ellenőrizd, hogy mindkettőbe lehet írni."
   },
   "firstRunNotice": {
     "title": "Mielőtt elkezdi",
@@ -1535,6 +1539,11 @@
     "notifyHint": "Ha az ablak a háttérben van, és valami rád vár (jóváhagyás, jelszó, gazdakulcs, kérdés), rendszerértesítés jelenik meg.",
     "attention": "Az alkalmazás ikonjának ugráltatása/villogtatása várakozó kéréseknél",
     "attentionHint": "A Dock-ikon ugrál, a tálcagomb villog, vagy az ablak sürgősségi jelzést kap, amíg vissza nem térsz."
+  },
+  "noteSuggestionSetting": {
+    "label": "Jegyzetjavaslatok",
+    "onDisconnect": "Jegyzetmódosítás javaslata lap bezárásakor",
+    "onDisconnectHint": "Ha egy lapon parancsok futottak, a bezárás megkérdezi az MI-t, frissítse-e a szerverjegyzetet. A következő bezárástól érvényes."
   },
   "voice": {
     "start": "Hangbevitel indítása",

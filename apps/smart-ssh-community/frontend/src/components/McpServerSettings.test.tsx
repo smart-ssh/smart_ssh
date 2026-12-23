@@ -27,6 +27,7 @@ const settings = {
   allowedServerIds: [],
   confirmTimeoutSecs: 300,
   startError: null,
+  markerNotStored: false,
   running: true,
 };
 
@@ -166,7 +167,7 @@ describe("McpServerSettings start failure (Spec 0028, §8a)", () => {
     vi.mocked(getMcpServerSettings).mockResolvedValue({
       ...settings,
       running: false,
-      startError: { portInUse: true, tokenRenewed: true },
+      startError: { portInUse: true, tokenRenewed: true, markerFailed: false },
     });
     renderIt();
     const alert = await screen.findByRole("alert");
@@ -182,7 +183,7 @@ describe("McpServerSettings start failure (Spec 0028, §8a)", () => {
       ...settings,
       enabled: true,
       running: false,
-      startError: { portInUse: true, tokenRenewed: true },
+      startError: { portInUse: true, tokenRenewed: true, markerFailed: false },
     });
     renderIt();
     await screen.findByRole("alert");
@@ -197,7 +198,7 @@ describe("McpServerSettings start failure (Spec 0028, §8a)", () => {
     vi.mocked(getMcpServerSettings).mockResolvedValue({
       ...settings,
       running: false,
-      startError: { portInUse: false, tokenRenewed: false },
+      startError: { portInUse: false, tokenRenewed: false, markerFailed: false },
     });
     renderIt();
     const alert = await screen.findByRole("alert");
@@ -205,10 +206,54 @@ describe("McpServerSettings start failure (Spec 0028, §8a)", () => {
     expect(alert).toHaveTextContent(/deshalb bleibt der Server aus/);
   });
 
+  it("names the settings file and database problem when the marker could not be updated before the start", async () => {
+    vi.mocked(getMcpServerSettings).mockResolvedValue({
+      ...settings,
+      running: false,
+      startError: { portInUse: false, tokenRenewed: false, markerFailed: true },
+    });
+    renderIt();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/Sicherheitsmarkierung \(in der Einstellungsdatei und der verschlüsselten Datenbank\) nicht aktualisieren/);
+    expect(alert).toHaveTextContent(/Port deshalb nicht geöffnet/);
+    expect(alert).not.toHaveTextContent(/Token konnte nicht erneuert werden/);
+  });
+
+  it("tells that the next start renews the token when the marker could not be stored", async () => {
+    vi.mocked(getMcpServerSettings).mockResolvedValue({ ...settings, markerNotStored: true });
+    renderIt();
+    const note = (await screen.findAllByRole("status")).find((el) => /Einstellungsdatei/.test(el.textContent ?? ""));
+    expect(note).toBeDefined();
+    expect(note).toHaveTextContent(/Sicherheitsmarkierung \(in der Einstellungsdatei und der verschlüsselten Datenbank\) nicht speichern/);
+    expect(note).toHaveTextContent(/beim nächsten Start einmal erneuert/);
+    expect(screen.getByRole("button", { name: "Konfiguration kopieren" })).toBeInTheDocument();
+  });
+
   it("shows no warning while the server runs", async () => {
     vi.mocked(getMcpServerSettings).mockResolvedValue(settings);
     renderIt();
     await screen.findByRole("button", { name: "Konfiguration kopieren" });
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("McpServerSettings Localhost hint (issue #1723)", () => {
+  it("shows the hint under the Localhost entry and under no other entry", async () => {
+    vi.mocked(getMcpServerSettings).mockResolvedValue(settings);
+    const entry = (id: string, name: string, isLocal: boolean) =>
+      ({ id, name, isLocal }) as unknown as Awaited<ReturnType<typeof listServers>>[number];
+    vi.mocked(listServers).mockResolvedValue([
+      entry("00000000-0000-0000-0000-000000000000", "Localhost", true),
+      entry("11111111-1111-1111-1111-111111111111", "web-01", false),
+    ]);
+    renderIt();
+    const local = (await screen.findByRole("checkbox", { name: /Localhost/ })).closest("li");
+    const remote = screen.getByRole("checkbox", { name: /web-01/ }).closest("li");
+    const hint = testI18n.t("mcpServer.localhostHint");
+    expect(local).toHaveTextContent(hint);
+    expect(remote).not.toHaveTextContent(hint);
+    expect(screen.getAllByText(hint)).toHaveLength(1);
+    expect(screen.getByRole("checkbox", { name: /Localhost/ })).toHaveAccessibleDescription(hint);
+    expect(screen.getByRole("checkbox", { name: /web-01/ })).not.toHaveAccessibleDescription(hint);
   });
 });
