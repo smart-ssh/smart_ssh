@@ -1,7 +1,7 @@
 //! Quote-aware word check for `sftp-server` invocations (Issues #1208,
 //! #1230, #1232).
 
-use super::classifier::{shell_words, RESHELL_COMMANDS};
+use super::secret_read::{shell_words, RESHELL_COMMANDS};
 use super::wrapper_state::{WrapperState, WrapperStep};
 use crate::filter::{classify_sudo_option, SudoOption};
 

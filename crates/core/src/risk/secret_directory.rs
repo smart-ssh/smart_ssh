@@ -2,8 +2,8 @@
 //! (issue #1725): the directory names and how arguments are resolved
 //! against `cd` targets and `tar -C`.
 
-use super::classifier::{normalize_path, ShellWord};
 use super::patterns::SECRET_DIRECTORY_NAMES;
+use super::secret_read::{normalize_path, ShellWord};
 
 /// Ein ganzes Verzeichnis mit Zugangsdaten (`~/.ssh`, `.gnupg`, `.aws`,
 /// `.kube`, `.docker`, `.azure`, `.terraform.d`, `.config/gcloud`,

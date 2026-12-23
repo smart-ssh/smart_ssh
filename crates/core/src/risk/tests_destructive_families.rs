@@ -1,7 +1,8 @@
 //! Issue #1725: more destructive command families are red, more credential
 //! files count as secret paths. One positive and one near-miss per family.
 
-use super::classifier::{secret_path_read_reason, RuleBasedRiskClassifier};
+use super::classifier::RuleBasedRiskClassifier;
+use super::secret_read::secret_path_read_reason;
 use super::types::RiskLevel;
 
 fn classify(command: &str) -> super::types::RiskAssessment {

@@ -2,8 +2,8 @@
 //! (issue #1725, ADR 0167): text without quotes and backslashes, and `dd`
 //! writing a block device through a relative path after a `cd`.
 
-use super::classifier::cd_prefixes_found;
 use super::patterns::{best_match, server_risk_patterns};
+use super::secret_read::cd_prefixes_found;
 use super::sql_statement::{destructive_sql, SQL_DESTRUCTIVE_REASON};
 use super::types::RiskLevel;
 use crate::filter::resolve_effective_command;
