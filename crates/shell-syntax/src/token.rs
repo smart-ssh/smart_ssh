@@ -290,8 +290,9 @@ pub enum LexError {
     /// A construct whose end the tokenizer cannot find with the shell's rules
     /// inside a nested list (`((…))`, `[[ … ]]`, extended glob groups,
     /// `function` and `coproc`), that bash reads depending on options, or an
-    /// arithmetic operand of `${…}` (substring offset or length, subscript)
-    /// that hides a command in a computed or quoted value.
+    /// arithmetic text (`$((…))`, `$[…]`, a substring offset or length or a
+    /// subscript of `${…}`) that hides a command in an expansion or a quoted
+    /// value (ADR 0184).
     AmbiguousConstruct,
     /// A here-document delimiter whose text the tokenizer cannot compute as
     /// the shell does (`$'\n'` escapes, expansions inside the word).

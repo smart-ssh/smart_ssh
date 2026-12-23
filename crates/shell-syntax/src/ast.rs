@@ -286,11 +286,12 @@ pub enum CompoundKind {
     /// command opaque, because the POSIX shells read it as a command
     /// boundary; so does a newline). No command runs inside except through
     /// the substitutions in them. Arithmetic operands that can run a command
-    /// through a subscript or a computed expansion make the command opaque,
-    /// too.
+    /// through a subscript or an expansion that hides code (ADR 0184) make
+    /// the command opaque, too.
     Test(Vec<Word>),
     /// `(( … ))`: the expression with its nested substitutions. Only an
-    /// expression without letters or subscripts is read; the POSIX shells
+    /// expression without letters or subscripts, and without text that hides
+    /// code (ADR 0184), is read; the POSIX shells
     /// read `((` as two subshells, and a subscript is evaluated by the shell.
     Arithmetic(Word),
 }
