@@ -163,7 +163,8 @@ pub(super) async fn copy_to_backup_via_sudo(
 }
 
 /// Why [`link_and_verify`] failed, with the path of an entry `ln` may have left
-/// inside a directory at the backup name (`None` if `ln` did not run or failed).
+/// inside a directory at the backup name (`None` if `ln` did not run or
+/// definitely failed).
 struct LinkFailure {
     error: SshError,
     stray: Option<String>,
@@ -201,9 +202,23 @@ async fn link_and_verify(
         shell_single_quote(tmp),
         shell_single_quote(backup)
     ));
-    execute_privileged(approval, session, &ln_cmd, password)
-        .await
-        .map_err(LinkFailure::without_stray)?;
+    // Only an `ln` that definitely failed (a non-zero exit status) placed
+    // nothing; with no exit status or a transport error it may have linked
+    // inside a directory, so the stray path is returned for removal.
+    let ln_error = match run_privileged(approval, session, &ln_cmd, password).await {
+        Ok(output) => match privileged_exit_result(&output) {
+            Ok(()) => None,
+            Err(e) if output.exit_code.is_some() => return Err(LinkFailure::without_stray(e)),
+            Err(e) => Some(e),
+        },
+        Err(e) => Some(e),
+    };
+    if let Some(error) = ln_error {
+        return Err(LinkFailure {
+            error,
+            stray: Some(stray),
+        });
+    }
     // `ln` ran, so the link may sit inside a directory: every failure from
     // here on names the possible stray entry.
     let verified = {
