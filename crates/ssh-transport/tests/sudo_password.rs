@@ -106,10 +106,10 @@ fn pw_command(dir: &str) -> String {
     format!("sudo -S -k -p '{MARKER}' /{dir}/sftp-server")
 }
 
-/// Issue #1191: the password is written after the marker, exactly once, and
-/// SFTP then runs on the same channel.
+/// Issue #1191: the password is written once the marker is the whole last
+/// line, exactly once, and SFTP then runs on the same channel.
 #[tokio::test]
-async fn test_sudo_password_path_writes_password_once_after_marker() {
+async fn test_sudo_password_path_writes_password_once_marker_is_last_line() {
     let server = RunningTestServer::start().await;
     std::fs::create_dir(sftp_local_path(&server, "/elevated")).unwrap();
     std::fs::write(

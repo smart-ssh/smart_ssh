@@ -619,9 +619,9 @@ impl RusshTransport {
             .await
             .map_err(SudoPromptError::Failed)?;
         let mut watch = StderrWatch::new(marker);
-        // Nothing is written before the marker was seen on stderr. If it
-        // never comes (or sudo exits) the channel is closed with no password
-        // byte sent.
+        // Nothing is written until the marker is the whole last line of
+        // stderr. If that never happens (or sudo exits) the channel is closed
+        // with no password byte sent.
         if let Err(e) = wait_for_marker(&mut channel, &mut watch, SUDO_PROMPT_TIMEOUT).await {
             let _ = channel.close().await;
             return Err(e);
