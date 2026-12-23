@@ -649,7 +649,7 @@ mod tests {
     fn test_a_changed_import_has_its_own_code() {
         assert_eq!(
             command_error(BackupOpError::Conflict).code,
-            Some("BACKUP_IMPORT_CHANGED".into())
+            Some("BACKUP_IMPORT_CHANGED")
         );
     }
 
