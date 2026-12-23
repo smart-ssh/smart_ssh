@@ -31,7 +31,7 @@ pub struct CommandOutput {
 /// ended on its own, plus whether the stored sudo password was written
 /// (`sudo_password_written`). Deliberately not a field on `CommandOutput`:
 /// that type is used unchanged for regularly finished commands in many places
-/// (terminal, tests), where such a field would always be `false`.
+/// (terminal, tests), where such a field would always be `false` or `None`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExecOutcome {
     pub output: CommandOutput,

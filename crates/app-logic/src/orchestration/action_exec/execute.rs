@@ -534,12 +534,11 @@ impl SudoFeedFacts {
 /// (unknown shell, non-POSIX shell syntax, `$'...'` quoting) or else the
 /// "not one simple call" reason. `None` when the command was cancelled or
 /// succeeded, did not start with `sudo`, no password is stored, the login is
-/// root, sudo did ask, or sudo passed its check without asking. `written` is the transport's own report (issue
-/// #2023) whether it accepted the prompt and wrote the password: `Some(false)`
-/// is the "no prompt" note whatever the prompt marker in the output says (it can
-/// sit there without being the whole last stderr line), unless the done marker
-/// shows that sudo passed its check; `None` (a
-/// transport that does not report it) falls back to looking for the markers
+/// root, sudo did ask, or sudo passed its check without asking. `written` is
+/// the transport's own report (issue #2023) whether it wrote the password:
+/// `Some(true)` never gives the note; `Some(false)` gives the "no prompt" note
+/// unless the done marker is a whole stdout line (sudo passed its check). `None`
+/// (a transport that does not report it) falls back to looking for the markers
 /// in the output.
 pub(super) fn sudo_password_note(
     session: &Session,

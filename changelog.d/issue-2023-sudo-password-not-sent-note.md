@@ -1,2 +1,2 @@
 ### Fixed
-- When the stored sudo password was not sent because sudo's prompt did not arrive as expected, the note saying so now also appears if the prompt text shows up in the command's output.
+- The note that the stored sudo password was not sent now also appears when sudo's prompt text is in the output but the password was not accepted, for example after text without a line break.
