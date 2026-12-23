@@ -283,7 +283,7 @@ fn a_redirection_between_the_prefix_and_sftp_server_stays_red() {
 
 /// A redirection word that the shell hands to the program as input (here
 /// string, process substitution) can be code for a shell, and a quoted or
-/// escaped number before `>` is an argument, not a descriptor.
+/// escaped number before `>` is read as an argument as well.
 #[test]
 fn redirection_words_keep_their_nested_code_and_quoted_numbers_stay_arguments() {
     for command in [
@@ -354,6 +354,21 @@ fn word_walk_reads_shell_dependent_descriptor_words_both_ways() {
         "sudo -u {fd}>/dev/null sftp-server",
         "doas -u 10>/dev/null sftp-server",
         "sudo -u 10>/dev/null sudo sftp-server",
+    ] {
+        assert_eq!(
+            super::sftp_word_check::sftp_server_word_check_for_tests(command),
+            "found",
+            "{command}"
+        );
+    }
+    // Only the descriptor reading finds these: read as an argument, the word
+    // ends the command position of the wrapper.
+    for command in [
+        "sudo {fd}>/dev/null sftp-server",
+        "env {fd}>/dev/null sftp-server",
+        "nice {fd}>/dev/null sftp-server",
+        "sudo -n {fd}>/dev/null sftp-server",
+        "nohup {my_fd}>&- sftp-server",
     ] {
         assert_eq!(
             super::sftp_word_check::sftp_server_word_check_for_tests(command),

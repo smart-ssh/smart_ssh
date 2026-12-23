@@ -418,8 +418,8 @@ pub(super) struct ShellWord {
     /// the others hand it to the program as an argument. `redirection` stays
     /// `false` for it: callers read it both ways ([`ShellWord::skipped`]).
     pub(super) fd_unsure: bool,
-    /// A quote or backslash was part of the word: it is then no descriptor
-    /// number (`'2'>f` hands `2` to the program).
+    /// A quote or backslash was part of the word: it is then a descriptor
+    /// only in some shells (see `fd_unsure`; `'2'>f` hands `2` to the program).
     quoted: bool,
     /// Next to whitespace other than space, tab and newline (non-ASCII
     /// blanks, `\r`, `\v`, `\f`), which the shell does not split at: it may
@@ -436,7 +436,8 @@ impl ShellWord {
 
     /// Reaches the program as an argument for sure: a plain literal word that
     /// is not part of a redirection. Any unquoted glob (it vanishes under
-    /// `nullglob`, `{fd}` is a redirection part), any expansion (it can come
+    /// `nullglob`), a number or `{name}` before `>` that only some shells read as
+    /// a descriptor, any expansion (it can come
     /// out empty) and any word next to an unusual blank is not certain.
     /// Used by `secret_directory::plain_literal` to decide whether a word is a
     /// plain literal.
