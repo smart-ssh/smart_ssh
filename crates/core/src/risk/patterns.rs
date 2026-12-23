@@ -162,7 +162,7 @@ pub(super) const SECRET_RELATIVE_PREFIXES: &[&str] = &[
 ];
 
 /// Spec 0068, Teil 2: Secret-Pfade, deren Lesen immer eine Bestätigung
-/// verlangt (s. `classifier::secret_path_read_reason`). Geprüft wird auf
+/// verlangt (s. `secret_read::secret_path_read_reason`). Geprüft wird auf
 /// dem kleingeschriebenen, von Quotes/Backslashes befreiten Teilkommando.
 ///
 /// Grenzfälle, begründet entschieden (strenger ist die sichere Richtung):
