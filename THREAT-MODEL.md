@@ -554,7 +554,7 @@ In short:
   ([Spec 0028, §8a](docs/specs/0028-mcp-server-integration.md)). Restoring the
   whole data directory (database and settings together) brings back the old
   key, marker and token as one consistent set; the marker does not detect
-  that. This is a partial fix, see the accepted risks.
+  that. The marker is a partial fix, see the accepted risks.
 
 This is enforced by tests: the webview's Content Security Policy allows only
 `connect-src 'self' ipc:`, and only an allowlisted crate may depend on an
