@@ -149,7 +149,10 @@ pub struct PlannedEntry {
 /// mitwandert (§5.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SkipReason {
-    /// Direktive, die wir nicht auswerten — auch `Match` (§4.2).
+    /// Direktive, die wir nicht auswerten — auch `Match` (§4.2). Jede vom
+    /// Parser gemeldete Zeile trägt diesen Grund; `AlreadySet`, `EmptyValue`
+    /// und `OutsideHostBlock` setzt `build_plan` nicht (der Parser trennt
+    /// diese Fälle nicht).
     Unsupported,
     /// Zweiter Wert derselben Direktive im Block (§3.1.9, letzter Absatz).
     AlreadySet,
@@ -305,6 +308,8 @@ fn identity_path_usable(path: &str) -> bool {
     false
 }
 
+/// Letzter Pfadabschnitt (`/` oder `\`) samt Endung, roh — Name der Gruppe
+/// für diese Datei (§4.5).
 fn file_stem_name(path: &str) -> String {
     let base = path
         .rsplit(['/', '\\'])
@@ -359,9 +364,9 @@ pub fn build_plan(sources: &[ImportSource], inv: Inventory<'_>) -> ImportPlan {
                 line: s.line,
                 directive: s.kind.clone(),
                 // Der Parser trennt die Fälle nicht; „nicht ausgewertet"
-                // ist für die Anzeige dieselbe Aussage. Der Grund, der
-                // wirklich zählt, ist bei `ProxyJump` — und den setzen wir
-                // unten selbst.
+                // ist für die Anzeige dieselbe Aussage. Die übrigen Gründe
+                // (`InvalidValue`, `EmptyAlias`, `MixedWildcardBlock`,
+                // `ProxyJump`) setzt dieses Modul unten selbst.
                 reason: SkipReason::Unsupported,
                 entry: None,
             });
@@ -482,9 +487,10 @@ pub fn build_plan(sources: &[ImportSource], inv: Inventory<'_>) -> ImportPlan {
                         match v.value.parse::<u16>() {
                             Ok(p) if p > 0 => port = Some((p, prov(v.line))),
                             _ => {
-                                // Nicht stillschweigend auf 22 fallen:
-                                // sichtbar melden (§3.1.5) und die Vorgabe
-                                // nehmen.
+                                // Nicht stillschweigend übergehen: sichtbar
+                                // melden (§3.1.5). `port` bleibt leer, ein
+                                // späterer passender Block oder die Vorgabe
+                                // 22 greift dann.
                                 plan.skipped.push(SkippedReport {
                                     file: src.path.clone(),
                                     line: v.line,
@@ -784,7 +790,8 @@ fn resolve_proxy_jumps(
     fill(&rejected, &mut jump, &mut edge_chain);
 
     // --- Schleifen (§3.1.6, §5.3): Der Import zieht die Prüfung vor, die
-    // heute erst beim Verbinden greift (`jump_host.rs:27-29`). Nur
+    // heute erst beim Verbinden greift
+    // (`resolve_connection_target` in `ssh/jump_host.rs`). Nur
     // geplante Kanten können eine Schleife bilden: ein Profil im Bestand
     // kann nicht auf ein Profil zeigen, das es noch nicht gibt.
     loop {

@@ -2,8 +2,8 @@
 //! `sudo`/`doas` and of `env`, and the assignments
 //! `env` and `sudo` take from their arguments.
 
-/// Bekannte "durchreichende" Kommandos — sie führen ihr letztes Argument
-/// unverändert als Kommando aus, ändern selbst aber nichts an der
+/// Bekannte "durchreichende" Kommandos — sie führen das Kommando, das nach
+/// ihren Optionen und Argumenten folgt, unverändert aus, ändern selbst aber nichts an der
 /// eigentlichen Aktion. Nicht erschöpfend (kein vollständiger CLI-Parser für
 /// jeden Wrapper), deckt aber die in der Praxis üblichen
 /// Verschleierungsversuche gegen die Hard-Blacklist ab (Spec 0002, Abschnitt
@@ -48,14 +48,14 @@ pub(super) const PASSTHROUGH_WRAPPERS: &[&str] = &[
 pub(super) const WRAPPERS_WITH_ONE_POSITIONAL_ARG: &[&str] =
     &["timeout", "chroot", "flock", "taskset", "chrt"];
 
-/// Shared by the effective-command resolution and the `sftp-server` word
-/// check, so the two cannot drift apart. `env -S` is left out on
-/// purpose: its argument is a command string that must stay visible.
-///
 /// Whether the (exact, case-sensitive) option `flag` of `program` takes its
 /// argument as the next word. Attached forms (`-oL`, `--signal=KILL`) are
 /// complete in themselves. Unknown options count as complete: the word after
 /// them stays a candidate for the command, which only escalates more.
+///
+/// Shared by the effective-command resolution and the `sftp-server` word
+/// check, so the two cannot drift apart. `env -S` is left out on
+/// purpose: its argument is a command string that must stay visible.
 pub(crate) fn wrapper_option_takes_value(program: &str, flag: &str) -> bool {
     let flags: &[&str] = match program {
         "timeout" => &["-s", "--signal", "-k", "--kill-after"],
@@ -445,7 +445,8 @@ pub(super) fn classify_option(table: &OptionTable, word: &str) -> OptionWord {
 
 /// The option table of the pass-through wrappers that run their arguments
 /// as a command and are read by a table (`systemd-run`, `taskset`,
-/// `nsenter`, `chrt`); `None` for the others.
+/// `nsenter`, `chrt`, `unshare`, `setpriv`, `pkexec`, `run0`); `None` for
+/// the others.
 pub(super) fn passthrough_option_table(program: &str) -> Option<&'static OptionTable> {
     match program {
         "systemd-run" => Some(&SYSTEMD_RUN_OPTIONS),

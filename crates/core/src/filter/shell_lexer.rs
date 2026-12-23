@@ -13,8 +13,9 @@
 //! unquoted `\x` becomes `'x'` (`\'` becomes `"'"`), a line continuation is
 //! removed, and a comment is removed up to (not including) its newline. Every
 //! later step works on that text. Whether any such construct was present is
-//! reported; continuations, comments and backslashes inside backticks need a
-//! confirmation (fail closed, see [`opaque_syntax_reason`]), plain escapes
+//! reported; continuations, comments, backslashes inside backticks, a bad
+//! substitution and an evaluating expansion need a confirmation (fail
+//! closed, see [`opaque_syntax_reason`]), plain escapes
 //! are evaluated against the rules like quoted text.
 //!
 //! The lexer also follows the nesting the shell reads: a command list inside
@@ -63,9 +64,9 @@ pub(super) struct Lexed {
     /// A parameter expansion other than `${name}`, `${digits}` or a special
     /// parameter (subscript, offset, indirection, transformation, ...), an
     /// arithmetic expansion `$[...]`, or an unquoted `$` before `,` or `}`,
-    /// which brace expansion can turn into one of them. bash may evaluate the content of a
-    /// variable in it as an arithmetic expression or a prompt string, which
-    /// can run commands the text does not show.
+    /// which brace expansion can turn into one of them. bash may evaluate
+    /// the content of a variable in it as an arithmetic expression or a
+    /// prompt string, which can run commands the text does not show.
     pub(super) evaluating_expansion: bool,
     /// Per char: in the top-level command list, outside any quote,
     /// expansion or substitution. Only there do operators split segments.
@@ -864,8 +865,10 @@ fn find_char(chars: &[char], from: usize, target: char) -> Option<usize> {
 
 /// Fail closed (Spec 0002, Abschnitt 4.4): a line continuation, a comment
 /// or a backslash inside backticks makes the text differ from what the
-/// engine evaluates (or, in backticks, leaves a nesting unresolved), so such
-/// a command needs at least a confirmation. A plain unquoted backslash
+/// engine evaluates (or, in backticks, leaves a nesting unresolved); a bad
+/// substitution or an evaluating expansion ([`Lexed::bad_substitution`],
+/// [`Lexed::evaluating_expansion`]) runs or means something the text does
+/// not show. Such a command needs at least a confirmation. A plain unquoted backslash
 /// escape does not: [`lex`] resolves it exactly into quotes, and the
 /// canonical text is evaluated against the rules like any quoted input. The
 /// regular evaluation always runs, so a `Deny` behind any of these keeps

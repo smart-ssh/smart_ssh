@@ -16,8 +16,8 @@ use super::pattern::HostClause;
 use crate::profiles::INVISIBLE_CREDENTIAL_EDGE_CHARS;
 
 /// §3.3: Länge eines einzelnen Werts. Wird sie überschritten, bricht der
-/// **ganze** Import ab (§3.1.13) — anders als eine unbekannte Direktive,
-/// die nur gemeldet wird.
+/// **ganze** Import ab (§3.1.13) — anders als eine nicht übernommene
+/// Direktive, die nur gemeldet wird.
 pub const MAX_VALUE_CHARS: usize = 4_096;
 
 /// Die Direktiven aus §3.1.2, die wir tatsächlich übernehmen.
@@ -331,11 +331,13 @@ pub fn parse_source(bytes: &[u8]) -> Result<FileParse, ValueTooLong> {
         }
 
         let Some(known) = Known::from_keyword(&kw_lower) else {
-            // §3.3 gilt **unbedingt**, nicht nur für die sieben übernommenen
-            // Direktiven: Der Vorspann sagt „Wird eine überschritten, bricht
-            // der Import ab", ohne Einschränkung. Die Prüfung steht deshalb
-            // nicht nur bei den übernommenen Direktiven, sondern auch in diesem Zweig für
-            // unbekannte Direktiven, damit
+            // §3.3 gilt für jede Zeile außer `Match` (die Zeile oben endet
+            // mit `continue`, bevor eine Länge geprüft wird; eine überlange
+            // `Match`-Zeile bricht den Import also nicht ab). Der Vorspann
+            // sagt „Wird eine überschritten, bricht der Import ab", ohne
+            // Einschränkung. Die Prüfung steht deshalb nicht nur bei den
+            // übernommenen Direktiven, sondern auch in diesem Zweig für nicht
+            // übernommene Direktiven, damit
             // `UnknownDirective <100 000 Zeichen>` abbricht.
             //
             // Gemessen wird der **Wert** (`rest`), nicht die Rohzeile: §3.3
@@ -429,8 +431,8 @@ pub fn parse_source(bytes: &[u8]) -> Result<FileParse, ValueTooLong> {
             }
             other => {
                 // Werte gelten nur innerhalb eines `Host`-Blocks. Was davor
-                // steht, ist OpenSSHs impliziter globaler Bereich; den
-                // werten wir nicht aus und melden ihn als nicht übernommen,
+                // steht (OpenSSHs impliziter globaler Bereich) oder in einem
+                // `Match`-Block, werten wir nicht aus und melden ihn als nicht übernommen,
                 // statt ihn stillschweigend fallen zu lassen (§3.1.5).
                 let Some(block) = current.as_mut() else {
                     file.skipped.push(SkippedDirective {
