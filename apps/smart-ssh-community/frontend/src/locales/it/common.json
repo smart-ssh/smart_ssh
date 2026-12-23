@@ -1692,7 +1692,7 @@
       "counts": "Ripristinati: {{servers}} server, {{groups}} cartelle, {{rules}} regole, {{notes}} note, {{aiProviders}} provider AI.",
       "safety": "Backup di sicurezza dei dati precedenti: {{path}}",
       "folder": "I tuoi server precedenti sono nella cartella “{{name}}”.",
-      "hostKeysPending": "Le chiavi host attendibili vengono completate al prossimo avvio.",
+      "hostKeysPending": "Riavvia Smart SSH affinché le chiavi host attendibili ripristinate abbiano effetto. Fino ad allora ogni host chiederà di nuovo conferma.",
       "done": "Fatto"
     },
     "errors": {

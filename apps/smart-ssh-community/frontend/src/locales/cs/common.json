@@ -1705,7 +1705,7 @@
       "counts": "Obnoveno: serverů {{servers}}, složek {{groups}}, pravidel {{rules}}, poznámek {{notes}}, poskytovatelů AI {{aiProviders}}.",
       "safety": "Záloha předchozích dat: {{path}}",
       "folder": "Vaše předchozí servery jsou ve složce “{{name}}”.",
-      "hostKeysPending": "Důvěryhodné klíče hostitelů se doplní při příštím spuštění.",
+      "hostKeysPending": "Restartujte Smart SSH, aby se obnovené důvěryhodné klíče hostitelů začaly používat. Do té doby se každý hostitel zeptá znovu.",
       "done": "Hotovo"
     },
     "errors": {

@@ -255,6 +255,20 @@ describe("BackupSettings", () => {
       expect(api.confirmBackupImport).not.toHaveBeenCalled();
     });
 
+    it.each([
+      [true, true],
+      [false, false],
+    ])("host keys pending=%s: the restart notice is shown=%s", async (hostKeysPending, shown) => {
+      vi.mocked(api.startBackupImport).mockResolvedValue({
+        imported: { counts: FILE_COUNTS, safetyBackup: null, previousDataFolder: null, hostKeysPending },
+        preview: null,
+      });
+      renderSection();
+      await open();
+      expect(await screen.findByText("Backup restored")).toBeTruthy();
+      expect(!!screen.queryByText(/Restart Smart SSH so that the restored trusted host keys/)).toBe(shown);
+    });
+
     it("keeps a failed file choice visible across code/passphrase and re-opens the picker", async () => {
       renderSection();
       vi.mocked(api.pickBackupImportFile).mockRejectedValueOnce({ message: "no path" });

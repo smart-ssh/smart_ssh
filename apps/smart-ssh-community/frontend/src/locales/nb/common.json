@@ -1679,7 +1679,7 @@
       "counts": "Gjenopprettet: {{servers}} servere, {{groups}} mapper, {{rules}} regler, {{notes}} notater, {{aiProviders}} AI-leverandører.",
       "safety": "Sikkerhetskopi av tidligere data: {{path}}",
       "folder": "De tidligere serverne dine ligger i mappen “{{name}}”.",
-      "hostKeysPending": "De klarerte vertsnøklene fullføres ved neste oppstart.",
+      "hostKeysPending": "Start Smart SSH på nytt slik at de gjenopprettede klarerte vertsnøklene trer i kraft. Inntil da spør hver vert på nytt.",
       "done": "Ferdig"
     },
     "errors": {

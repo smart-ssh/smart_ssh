@@ -1692,7 +1692,7 @@
       "counts": "Restauré : {{servers}} serveurs, {{groups}} dossiers, {{rules}} règles, {{notes}} notes, {{aiProviders}} fournisseurs d’IA.",
       "safety": "Sauvegarde de sécurité de vos données précédentes : {{path}}",
       "folder": "Vos anciens serveurs sont dans le dossier « {{name}} ».",
-      "hostKeysPending": "Les clés d’hôte approuvées sont complétées au prochain démarrage.",
+      "hostKeysPending": "Redémarrez Smart SSH pour que les clés d’hôte approuvées restaurées soient prises en compte. D’ici là, chaque hôte redemande une confirmation.",
       "done": "Terminé"
     },
     "errors": {

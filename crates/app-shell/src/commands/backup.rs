@@ -259,8 +259,8 @@ pub struct BackupImportSummaryDto {
     pub counts: BackupCountsDto,
     pub safety_backup: Option<String>,
     pub previous_data_folder: Option<String>,
-    /// The data is restored, but the trusted host keys take effect only after
-    /// a restart.
+    /// Data and host keys are committed, but the running store could not be
+    /// reloaded; no host key is trusted until the next start.
     pub host_keys_pending: bool,
 }
 

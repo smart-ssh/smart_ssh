@@ -1679,7 +1679,7 @@
       "counts": "Återställt: {{servers}} servrar, {{groups}} mappar, {{rules}} regler, {{notes}} anteckningar, {{aiProviders}} AI-leverantörer.",
       "safety": "Säkerhetskopia av dina tidigare data: {{path}}",
       "folder": "Dina tidigare servrar finns i mappen “{{name}}”.",
-      "hostKeysPending": "De betrodda värdnycklarna kompletteras vid nästa start.",
+      "hostKeysPending": "Starta om Smart SSH så att de återställda betrodda värdnycklarna börjar gälla. Tills dess frågar varje värd igen.",
       "done": "Klart"
     },
     "errors": {

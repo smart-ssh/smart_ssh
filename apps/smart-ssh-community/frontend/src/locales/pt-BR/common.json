@@ -1692,7 +1692,7 @@
       "counts": "Restaurado: {{servers}} servidores, {{groups}} pastas, {{rules}} regras, {{notes}} anotações, {{aiProviders}} provedores de IA.",
       "safety": "Backup de segurança dos dados anteriores: {{path}}",
       "folder": "Seus servidores anteriores estão na pasta “{{name}}”.",
-      "hostKeysPending": "As chaves de host confiáveis são completadas na próxima inicialização.",
+      "hostKeysPending": "Reinicie o Smart SSH para que as chaves de host confiáveis restauradas passem a valer. Até lá, cada host perguntará novamente.",
       "done": "Concluído"
     },
     "errors": {

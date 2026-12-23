@@ -1679,7 +1679,7 @@
       "counts": "Visszaállítva: {{servers}} szerver, {{groups}} mappa, {{rules}} szabály, {{notes}} jegyzet, {{aiProviders}} AI-szolgáltató.",
       "safety": "Az előző adatok biztonsági mentése: {{path}}",
       "folder": "A korábbi szervereid a(z) “{{name}}” mappában vannak.",
-      "hostKeysPending": "A megbízható gazdakulcsok a következő indításkor egészülnek ki.",
+      "hostKeysPending": "Indítsa újra a Smart SSH-t, hogy a visszaállított megbízható gazdakulcsok érvénybe lépjenek. Addig minden gazdagép újra rákérdez.",
       "done": "Kész"
     },
     "errors": {
