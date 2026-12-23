@@ -764,7 +764,9 @@
     "startFailed": "Không thể khởi động máy chủ MCP.",
     "tokenRenewedAfterFailure": "Token đã được làm mới và sẽ được làm mới lần nữa khi máy chủ khởi động, nên bản sao bị đánh cắp là vô dụng. Chỉ nhập token vào các ứng dụng MCP của bạn khi máy chủ đang chạy.",
     "tokenNotRenewedAfterFailure": "Không thể làm mới token nên máy chủ vẫn tắt. Hãy tắt rồi bật lại để thử lại.",
-    "tokenShownWhileRunning": "Token và cấu hình ứng dụng sẽ hiển thị khi máy chủ đang chạy."
+    "tokenShownWhileRunning": "Token và cấu hình ứng dụng sẽ hiển thị khi máy chủ đang chạy.",
+    "startFailedMarker": "Máy chủ MCP không khởi động được: ứng dụng không cập nhật được dấu an toàn (trong tệp cài đặt và cơ sở dữ liệu được mã hóa) nên đã không mở cổng. Hãy kiểm tra xem cả hai có ghi được không, rồi tắt và bật lại máy chủ.",
+    "markerNotStored": "Máy chủ MCP đang chạy, nhưng ứng dụng không lưu được dấu an toàn (vào tệp cài đặt và cơ sở dữ liệu được mã hóa). Token sẽ được làm mới một lần ở lần khởi động tiếp theo; khi đó các máy khách MCP cần token mới. Hãy kiểm tra xem cả hai có ghi được không."
   },
   "firstRunNotice": {
     "title": "Trước khi bắt đầu",
