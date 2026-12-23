@@ -399,7 +399,7 @@ const STDOUT_TARGETS: &[&str] = &[
 ];
 
 /// Ein Shell-Wort nach Quote-Auflösung (kleingeschrieben).
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct ShellWord {
     pub(super) text: String,
     /// Ein Platzhalter außerhalb von Quotes — nur dann expandiert die Shell.
@@ -413,6 +413,11 @@ pub(super) struct ShellWord {
     /// davor geklebte Dateideskriptor-Zahl (`2>`). Die Shell entfernt diese
     /// Wörter vor dem Aufruf, sie sind keine Argumente des Programms.
     pub(super) redirection: bool,
+    /// A number or `{name}` right before `<`/`>` that only some shells read as
+    /// a descriptor (a quoted one, a number of several digits, `{name}`);
+    /// the others hand it to the program as an argument. `redirection` stays
+    /// `false` for it: callers read it both ways ([`ShellWord::skipped`]).
+    pub(super) fd_unsure: bool,
     /// A quote or backslash was part of the word: it is then no descriptor
     /// number (`'2'>f` hands `2` to the program).
     quoted: bool,
@@ -423,6 +428,12 @@ pub(super) struct ShellWord {
 }
 
 impl ShellWord {
+    /// Is this word removed before the program runs? `wide` also counts the
+    /// words only some shells read as a descriptor (`fd_unsure`).
+    pub(super) fn skipped(&self, wide: bool) -> bool {
+        self.redirection || (wide && self.fd_unsure)
+    }
+
     /// Reaches the program as an argument for sure: a plain literal word that
     /// is not part of a redirection. Any unquoted glob (it vanishes under
     /// `nullglob`, `{fd}` is a redirection part), any expansion (it can come
@@ -430,7 +441,11 @@ impl ShellWord {
     /// Used by `secret_directory::plain_literal` to decide whether a word is a
     /// plain literal.
     pub(super) fn certainly_an_argument(&self) -> bool {
-        !(self.redirection || self.unquoted_glob || self.expands || self.split_unsure)
+        !(self.redirection
+            || self.fd_unsure
+            || self.unquoted_glob
+            || self.expands
+            || self.split_unsure)
     }
 }
 
@@ -523,9 +538,10 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                         current.split_unsure = true;
                     }
                     if in_word {
-                        // `2>`, and the named descriptor of `{fd}>` (bash, zsh).
-                        let fd_number = operator
-                            && !current.quoted
+                        // `2>` is a descriptor in every shell. A quoted
+                        // number, a number of several digits and the named
+                        // descriptor `{fd}>` (bash, zsh) only in some.
+                        let looks_like_fd = operator
                             && !current.text.is_empty()
                             && (current.text.bytes().all(|b| b.is_ascii_digit())
                                 || (current.text.len() > 2
@@ -534,7 +550,12 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                                     && current.text[1..current.text.len() - 1]
                                         .chars()
                                         .all(|c| c.is_alphanumeric() || c == '_')));
-                        current.redirection = redirect_next || fd_number;
+                        let sure_fd = looks_like_fd
+                            && !current.quoted
+                            && current.text.len() == 1
+                            && current.text.bytes().all(|b| b.is_ascii_digit());
+                        current.fd_unsure = looks_like_fd && !sure_fd;
+                        current.redirection = redirect_next || sure_fd;
                         redirect_next = false;
                         words.push(std::mem::take(&mut current));
                         in_word = false;
@@ -837,17 +858,19 @@ pub(super) fn cd_prefixes_found(command: &str) -> (Vec<String>, bool) {
         // Read both ways: the first operand with the redirection words and the
         // first operand behind them (the shell removes them before `cd`
         // runs), so a redirection never hides the target.
-        let operand = |skip_redirections: bool| {
+        let operand = |skip: Option<bool>| {
             (1..words.len()).find(|&index| {
                 let word = &words[index];
                 (!word.text.starts_with('-') || word.text == "-")
-                    && !(skip_redirections && word.redirection)
+                    && !skip.is_some_and(|wide| word.skipped(wide))
             })
         };
-        let mut targets = vec![operand(false)];
-        let behind_redirections = operand(true);
-        if behind_redirections != targets[0] {
-            targets.push(behind_redirections);
+        // Also without the words only some shells read as a descriptor.
+        let mut targets = vec![operand(None)];
+        for reading in [operand(Some(false)), operand(Some(true))] {
+            if !targets.contains(&reading) {
+                targets.push(reading);
+            }
         }
         for target in targets.into_iter().map(|index| index.map(|i| &words[i])) {
             match target {

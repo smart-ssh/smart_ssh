@@ -160,11 +160,13 @@ fn follows_archiver(words: &[ShellWord], index: usize) -> bool {
         |word: &ShellWord| matches!(word.text.rsplit('/').next().unwrap_or(""), "tar" | "gtar");
     index.checked_sub(1).is_some_and(|previous| {
         is_archiver(&words[previous])
-            || (!words[index].redirection
-                && words[..index]
-                    .iter()
-                    .rposition(|word| !word.redirection)
-                    .is_some_and(|archiver| is_archiver(&words[archiver])))
+            || [false, true].into_iter().any(|wide| {
+                !words[index].skipped(wide)
+                    && words[..index]
+                        .iter()
+                        .rposition(|word| !word.skipped(wide))
+                        .is_some_and(|archiver| is_archiver(&words[archiver]))
+            })
     })
 }
 
@@ -185,10 +187,12 @@ fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
     // The next word and, when redirection words follow, the first word behind
     // them (the shell removes them before `tar` runs): read both ways.
     let next = words.get(index + 1).map(|next| next.text.as_str());
-    let behind_redirections = words[index + 1..]
-        .iter()
-        .find(|word| !word.redirection)
-        .map(|word| word.text.as_str());
+    // Also read without the words only some shells take for a descriptor.
+    let behind_redirections: Vec<&str> = [false, true]
+        .into_iter()
+        .filter_map(|wide| words[index + 1..].iter().find(|word| !word.skipped(wide)))
+        .map(|word| word.text.as_str())
+        .collect();
     let mut values = Vec::new();
     if let Some(long) = text.strip_prefix("--") {
         let (name, glued) = match long.split_once('=') {
@@ -198,7 +202,7 @@ fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
         if name.len() >= 3 && "directory".starts_with(name) {
             match glued {
                 Some(value) => values.push(value),
-                None => values.extend(next.into_iter().chain(behind_redirections)),
+                None => values.extend(next.into_iter().chain(behind_redirections.iter().copied())),
             }
         }
     } else if let Some(cluster) = text.strip_prefix('-').or_else(|| {

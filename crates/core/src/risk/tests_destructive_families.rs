@@ -628,6 +628,9 @@ fn dd_after_cd_into_dev_stays_red_next_to_redirections_and_unknown_operands() {
         "cd >;log dev && dd if=x of=sdb",
         "cd >&- dev && dd if=x of=sdb",
         "cd {fd}>/dev/null dev && dd if=x of=sdb",
+        // a glob operand in one reading keeps the `dev` of the other
+        "cd >*.log dev && dd if=x of=sdb",
+        "cd >l?g dev && dd if=x of=sdb",
     ] {
         assert_eq!(classify(c).server_risk, RiskLevel::Red, "{c}");
     }
@@ -659,6 +662,16 @@ fn credential_directory_behind_redirection_operators_with_ampersand_or_pipe() {
         "cd <&- /etc/ssl && tar c private",
         "tar c --directory 2>&- /etc/ssl private",
         "tar cCf x.tgz {fd}>o /etc/ssl private",
+        "tar {my_fd}>&- cCf x.tgz /etc/ssl private",
+        "tar cCf x.tgz {my_fd}>&- ~/.config gcloud",
+        // a quoted or multi-digit number before a redirection: both readings
+        "tar -C '2'>/dev/null /etc/ssl private",
+        "tar -C 10>/dev/null /etc/ssl private",
+        "tar --directory '2'>/dev/null /etc/ssl private",
+        "cd 10>/dev/null /etc/ssl && tar c private",
+        "cd '2'>/dev/null /etc/ssl && tar c private",
+        "tar '2'>/dev/null cCf x.tgz /etc/ssl private",
+        "tar 10>/dev/null cCf x.tgz /etc/ssl private",
         "cd >/dev/null /etc/ssl && tar c priv?te",
         "cd {fd}>/dev/null /etc/ssl && tar c private*",
         "cd 2>/dev/null /etc/ssl && tar c priv*",

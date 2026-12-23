@@ -1,7 +1,7 @@
 //! Quote-aware word check for `sftp-server` invocations (Issues #1208,
 //! #1230, #1232).
 
-use super::secret_read::{shell_words, RESHELL_COMMANDS};
+use super::secret_read::{shell_words, ShellWord, RESHELL_COMMANDS};
 use super::wrapper_state::{WrapperState, WrapperStep};
 use crate::filter::{classify_sudo_option, SudoOption};
 
@@ -45,6 +45,34 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
     }
     // Original case (sudo options are case-sensitive); comparisons lowercase.
     let words = shell_words(command);
+    // A number or `{name}` before a redirection is a descriptor in some
+    // shells and an argument in others (`nice -n 10>f sftp-server` hands the
+    // program name to `-n` only in the second reading): walk both readings.
+    if words.iter().any(|word| word.fd_unsure) {
+        let as_redirections: Vec<_> = words
+            .iter()
+            .cloned()
+            .map(|mut word| {
+                word.redirection |= word.fd_unsure;
+                word
+            })
+            .collect();
+        let found = [words, as_redirections]
+            .map(|words| walk_words(&words, depth, strict))
+            .into_iter();
+        return found
+            .reduce(|a, b| match (a, b) {
+                (WordCheck::Found, _) | (_, WordCheck::Found) => WordCheck::Found,
+                (WordCheck::TooDeep, _) | (_, WordCheck::TooDeep) => WordCheck::TooDeep,
+                _ => WordCheck::Clean,
+            })
+            .unwrap_or(WordCheck::Clean);
+    }
+    walk_words(&words, depth, strict)
+}
+
+/// One reading of the words of a command (see [`sftp_server_word_check_mode`]).
+fn walk_words(words: &[ShellWord], depth: usize, strict: bool) -> WordCheck {
     let lower_texts: Vec<String> = words.iter().map(|w| w.text.to_lowercase()).collect();
     let name = |text: &str| text.rsplit('/').next().unwrap_or("").to_string();
     let has_reshell = lower_texts

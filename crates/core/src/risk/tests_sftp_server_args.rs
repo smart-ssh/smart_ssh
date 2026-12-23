@@ -313,3 +313,52 @@ fn redirection_words_keep_their_nested_code_and_quoted_numbers_stay_arguments() 
         );
     }
 }
+
+/// A number of several digits or a `{name}` before `>` is a descriptor in
+/// some shells and an argument in others: both readings are walked, so a
+/// wrapper option that takes the number as its value, or the program name
+/// behind it, keeps the rating either way.
+#[test]
+fn shell_dependent_descriptor_words_are_read_both_ways() {
+    for command in [
+        "nice -n 10>/dev/null sftp-server",
+        "nice -n 10>/dev/null sudo sftp-server",
+        "sudo -u 10>/dev/null sftp-server",
+        "timeout 10>/dev/null sftp-server",
+        "timeout 10>/dev/null 5 sftp-server",
+        "nice -n {fd}>/dev/null sftp-server",
+        "nice -n '10'>/dev/null sftp-server",
+        "sudo 10>/dev/null sftp-server",
+    ] {
+        assert!(
+            matches!(
+                sftp_server_invocation_reason(command),
+                Some(CommandCheckFinding::Match(_))
+            ),
+            "{command}"
+        );
+        assert_eq!(
+            RuleBasedRiskClassifier.classify(command).server_risk,
+            RiskLevel::Red,
+            "not red: {command}"
+        );
+    }
+}
+/// The word walk itself (not the regex pattern next to it) keeps the hit
+/// when a sudo option takes a shell-dependent descriptor word as its value.
+#[test]
+fn word_walk_reads_shell_dependent_descriptor_words_both_ways() {
+    for command in [
+        "sudo -u 10>/dev/null sftp-server",
+        "sudo -g 10>/dev/null sftp-server",
+        "sudo -u {fd}>/dev/null sftp-server",
+        "doas -u 10>/dev/null sftp-server",
+        "sudo -u 10>/dev/null sudo sftp-server",
+    ] {
+        assert_eq!(
+            super::sftp_word_check::sftp_server_word_check_for_tests(command),
+            "found",
+            "{command}"
+        );
+    }
+}
