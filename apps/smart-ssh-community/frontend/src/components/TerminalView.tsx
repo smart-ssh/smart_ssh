@@ -3,13 +3,22 @@ import { useTranslation } from "react-i18next";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal as XTerm, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { commandErrorMessage, openTerminal, terminalInput, terminalResize } from "../api/api";
+import {
+  commandErrorMessage,
+  openTerminal,
+  terminalInput,
+  terminalResize,
+} from "../api/api";
 import { base64ToBytes, onTerminalOutput } from "../api/events";
 import { notifyMissingStartDirectory } from "../lib/startDirectory";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useSoftKeyboardViewport } from "../hooks/useSoftKeyboardViewport";
 import { detectFallbackPlatform } from "../lib/platform";
-import { applyModifiers, keySequence, type TerminalKeyId } from "../lib/terminalKeys";
+import {
+  applyModifiers,
+  keySequence,
+  type TerminalKeyId,
+} from "../lib/terminalKeys";
 import { TerminalKeyRow } from "./TerminalKeyRow";
 
 /** xterm theme built from the `term-*` colour tokens (theme/dark.css). */
@@ -57,7 +66,11 @@ interface TerminalViewProps {
  * `terminal_input`, Größenänderungen (Fenster-Resize, `ResizeObserver`)
  * über `terminal_resize`.
  */
-export function TerminalView({ sessionId, link = "live", onReconnect }: TerminalViewProps) {
+export function TerminalView({
+  sessionId,
+  link = "live",
+  onReconnect,
+}: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation();
   const termRef = useRef<XTerm | null>(null);
@@ -137,9 +150,23 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
     // remote shell redraw its prompt and shift the visible text, so a resize
     // is only sent when cols/rows really differ from this.
     let lastSent: { cols: number; rows: number } | undefined;
+    // Size of the send still pending, so a tick during it does not repeat it.
+    let pending: { cols: number; rows: number } | undefined;
     const sendSize = () => {
-      lastSent = { cols: term.cols, rows: term.rows };
-      return terminalResize(sessionId, term.cols, term.rows);
+      const { cols, rows } = term;
+      // Recorded only once the backend accepted it: after a rejection the
+      // same size is sent again on the next observer tick.
+      pending = { cols, rows };
+      return terminalResize(sessionId, cols, rows).then(
+        () => {
+          pending = undefined;
+          lastSent = { cols, rows };
+        },
+        (err) => {
+          pending = undefined;
+          throw err;
+        },
+      );
     };
 
     const startShell = () => {
@@ -176,12 +203,14 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
         // has no size, so neither fit nor send — the terminal keeps its grid.
         if (container.clientWidth === 0 || container.clientHeight === 0) return;
         fitAddon.fit();
-        if (lastSent && lastSent.cols === term.cols && lastSent.rows === term.rows) {
-          return;
+        for (const sent of [lastSent, pending]) {
+          if (sent && sent.cols === term.cols && sent.rows === term.rows)
+            return;
         }
         sendSize().catch(() => {
-          // Session evtl. schon getrennt — beim nächsten Resize/Reconnect
-          // greift es wieder, kein Grund für eine sichtbare Fehlermeldung.
+          // Session evtl. schon getrennt — `lastSent` bleibt unverändert, der
+          // nächste Observer-Tick sendet dieselbe Größe erneut; kein Grund
+          // für eine sichtbare Fehlermeldung.
         });
       });
       resizeObserver.observe(containerRef.current);
@@ -221,7 +250,8 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
     const m = modsRef.current;
     modsRef.current = { ctrl: false, alt: false };
     setMods(modsRef.current);
-    const appCursor = termRef.current?.modes?.applicationCursorKeysMode ?? false;
+    const appCursor =
+      termRef.current?.modes?.applicationCursorKeysMode ?? false;
     sendRef.current(keySequence(key, m, appCursor));
     termRef.current?.focus();
   }, []);
@@ -230,7 +260,10 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
     <div className="flex h-full w-full flex-col">
       {/* Full-bleed terminal background; the padding lives on this wrapper so the
           fit addon measures the padding-free inner container. */}
-      <div className="min-h-0 flex-1 overflow-hidden bg-[var(--term-bg)] p-4 narrow:p-2.5" data-testid="terminal-surface">
+      <div
+        className="min-h-0 flex-1 overflow-hidden bg-[var(--term-bg)] p-4 narrow:p-2.5"
+        data-testid="terminal-surface"
+      >
         <div ref={containerRef} className="h-full w-full overflow-hidden" />
       </div>
       {showKeyRow && (

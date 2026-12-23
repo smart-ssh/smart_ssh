@@ -135,4 +135,39 @@ describe("TerminalView resize reporting (#2020)", () => {
     expect(terminalResize).toHaveBeenCalledTimes(1);
     expect(terminalResize).toHaveBeenCalledWith("s1", 100, 30);
   });
+
+  it("a rejected resize is sent again at the same size on the next tick (#2070)", async () => {
+    const { fire } = await mount();
+    h.next = { cols: 100, rows: 30 };
+    terminalResize.mockRejectedValueOnce(new Error("gone"));
+    fire();
+    await waitFor(() => expect(terminalResize).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    fire();
+    await waitFor(() => expect(terminalResize).toHaveBeenCalledTimes(2));
+    expect(terminalResize).toHaveBeenLastCalledWith("s1", 100, 30);
+    await act(async () => {});
+    fire();
+    expect(terminalResize).toHaveBeenCalledTimes(2);
+  });
+
+  it("ticks at a new size while the send is pending do not reject unhandled (#2070)", async () => {
+    const { fire } = await mount();
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    h.next = { cols: 90, rows: 20 };
+    let rejectSend: (e: Error) => void = () => {};
+    terminalResize.mockImplementationOnce(
+      () => new Promise<void>((_, rej) => (rejectSend = rej)),
+    );
+    fire();
+    fire();
+    expect(terminalResize).toHaveBeenCalledTimes(1);
+    rejectSend(new Error("gone"));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+  });
 });
