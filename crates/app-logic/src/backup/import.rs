@@ -98,8 +98,8 @@ pub struct ImportSummary {
     /// Name of the folder the previous data was moved into, if any.
     pub previous_data_folder: Option<String>,
     /// The import is committed, including the trusted host keys, but the
-    /// running host-key store could not be reloaded and trusts no key until
-    /// the next start (fail closed). The user is told to restart.
+    /// running host-key store could not be reloaded: it refuses every host and
+    /// every new trust decision until a reload succeeds or the app restarts. The user is told to restart.
     pub host_keys_reload_failed: bool,
 }
 
@@ -340,7 +340,8 @@ pub(super) fn host_key_records(
 
 /// I5: after the commit, makes the running host-key store hold what the
 /// database holds. Returns `false` when the reload failed: the store then
-/// trusts no key (fail closed) and the next start loads the committed keys.
+/// trusts no key and refuses every host and new trust decision (fail closed)
+/// until a later reload succeeds or the next start loads the committed keys.
 pub(super) async fn reload_host_keys(host_keys: &DatabaseHostKeyStore) -> bool {
     match host_keys.reload().await {
         Ok(()) => true,

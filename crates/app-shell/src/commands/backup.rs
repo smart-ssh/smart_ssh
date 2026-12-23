@@ -260,7 +260,8 @@ pub struct BackupImportSummaryDto {
     pub safety_backup: Option<String>,
     pub previous_data_folder: Option<String>,
     /// Data and host keys are committed, but the running store could not be
-    /// reloaded; no host key is trusted until the next start.
+    /// reloaded; it refuses every host and every new trust decision until a
+    /// reload succeeds or the app restarts.
     pub host_keys_reload_failed: bool,
 }
 
