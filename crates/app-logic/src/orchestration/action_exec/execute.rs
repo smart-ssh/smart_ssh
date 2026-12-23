@@ -387,6 +387,9 @@ pub(crate) async fn emit_action_error_with_ai_text(
 /// is passed raw and redacted here, as are its occurrences in `message`. The
 /// session then counts as having read untrusted content, and the injection
 /// check runs as for command output.
+/// `leftover_paths` (Issue #2365) are entries a failed cleanup may have left on
+/// the server; they travel in a structured field, and the UI names them from
+/// that field in its translated text, not from the redacted server text.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub(crate) async fn emit_action_error_with_server_text(
     session: &Session,
@@ -396,6 +399,7 @@ pub(crate) async fn emit_action_error_with_server_text(
     (message, ai_message): (&str, &str),
     (source, server_text): (&str, &str),
     code: Option<&'static str>,
+    leftover_paths: &[String],
     persist: bool,
 ) -> bool {
     use ssh_manager_core::ai::{fence_untrusted, UntrustedKind};
@@ -413,6 +417,7 @@ pub(crate) async fn emit_action_error_with_server_text(
         code,
         crate::events::ChatErrorDetails {
             ai_text: Some(ai_text.clone()),
+            leftover_paths: (!leftover_paths.is_empty()).then(|| leftover_paths.to_vec()),
             ..Default::default()
         },
     );
@@ -944,6 +949,7 @@ impl CommandReport<'_> {
             ),
             (&command, &err.to_string()),
             Some(code),
+            &[],
             self.persist,
         ))
         .await

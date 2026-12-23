@@ -693,17 +693,22 @@ fn ensure_first_run_notice_acknowledged<R: tauri::Runtime>(
 
 /// Spec 0007, Abschnitt 4: the user's decision on a pending host key
 /// (see `connect`); fails with `CONFIRMATION_NOT_PENDING` when none waits.
+/// `prompt_id` is the id of the dialog's prompt; an answer to a prompt that
+/// a newer connect replaced fails with `HOST_KEY_PROMPT_SUPERSEDED` and
+/// trusts nothing.
 #[tauri::command]
 pub async fn confirm_host_key(
     state: State<'_, AppState>,
     session_id: SessionId,
+    prompt_id: u64,
     decision: HostKeyUserDecision,
 ) -> CommandResult<()> {
-    state
-        .pending_host_key_confirmations
-        .resolve(&session_id, decision)
-        .or_code("CONFIRMATION_NOT_PENDING")?;
-    Ok(())
+    app_logic::connect::host_key_flow::answer_host_key_prompt(
+        &state.pending_host_key_confirmations,
+        session_id,
+        prompt_id,
+        decision,
+    )
 }
 
 /// Issue #1185: the user's answers to a login prompt. The answers are

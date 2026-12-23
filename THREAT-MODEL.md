@@ -55,7 +55,8 @@ Structurally, a provider only accepts a `RedactedContext`
 ([`crates/core/src/ai/redacted_context.rs`](crates/core/src/ai/redacted_context.rs)):
 it has private fields and can only be built by `RedactedContext::seal` (seals
 extension content, then redacts the whole history again, as the last step
-before sending) or by one named exception, the risk second opinion, which
+before sending; its variant `seal_with_text_boundary` runs the same steps and
+only redacts a text in two parts at a given split point) or by one named exception, the risk second opinion, which
 sends the command or path text as is (see above). A new request path cannot
 skip redaction without failing to compile.
 
@@ -75,7 +76,7 @@ title, note suggestion, note shortening, and — if you enable them — a risk
 second opinion and an injection check. The full list with triggers is in
 [docs/netzwerkverbindungen.md](docs/netzwerkverbindungen.md). Compaction,
 title, note suggestion and note shortening send redacted history; the
-injection check receives redacted output (head and tail of long output, stdout and stderr each with their own share). The rolling conversation summary is fenced as untrusted content when it re-enters the context. The **risk second opinion receives
+injection check receives redacted output (head and tail of long output, stdout and stderr each with their own share; the two streams are redacted separately, so no pattern spans the boundary, and a text that changes under the second redaction pass counts as suspected injection). The rolling conversation summary is fenced as untrusted content when it re-enters the context. The **risk second opinion receives
 the proposed command or path text as is**, without redaction
 ([`crates/app-logic/src/second_opinion.rs`](crates/app-logic/src/second_opinion.rs)).
 

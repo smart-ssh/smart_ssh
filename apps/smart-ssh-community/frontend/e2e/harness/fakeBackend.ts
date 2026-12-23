@@ -410,6 +410,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
       return openSession(server);
     },
     confirm_host_key: ({ sessionId, decision }) => {
+      // The real command also takes `promptId`; the fake has one prompt per session.
       const waiter = hostKeyWaiters.get(sessionId as string);
       if (!waiter) throw commandError(`no host key prompt pending for ${String(sessionId)}`);
       hostKeyWaiters.delete(sessionId as string);

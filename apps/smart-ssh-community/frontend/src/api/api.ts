@@ -250,8 +250,10 @@ export const getChatResync = (sessionId: string) =>
 export const getChatHistory = (sessionId: string) =>
   invoke<ChatHistoryEntryDto[]>("get_chat_history", { sessionId });
 
-export const confirmHostKey = (sessionId: string, decision: HostKeyUserDecision) =>
-  invoke<void>("confirm_host_key", { sessionId, decision });
+/** Issue #2364: `promptId` is the id of the answered dialog; the backend
+ * refuses (`HOST_KEY_PROMPT_SUPERSEDED`) an answer to a replaced prompt. */
+export const confirmHostKey = (sessionId: string, promptId: number, decision: HostKeyUserDecision) =>
+  invoke<void>("confirm_host_key", { sessionId, promptId, decision });
 
 /** Issue #1185: the answers to a login prompt. They are secrets and go
  * only through this call; the caller keeps no copy. */
