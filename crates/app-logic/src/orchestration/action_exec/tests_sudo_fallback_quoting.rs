@@ -19,8 +19,9 @@ use super::*;
 async fn sudo_fallback_for(path: &str) -> (Vec<String>, Vec<serde_json::Value>) {
     let transport = MockSshTransport::default()
         .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''b=$3; ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''[ -e ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
@@ -130,26 +131,30 @@ async fn test_sudo_fallback_paths_reach_cp_ln_rm_and_install_unchanged_in_every_
     ] {
         let (commands, _) = sudo_fallback_for(&path).await;
         // Backup copy (bounded `cp -p` in `sh -c` with the paths as
-        // positional arguments), link, removal of the copy, install.
+        // positional arguments, after an exclusive `mkdir`), link, removal of
+        // the copy and its directory, install.
         assert_eq!(commands.len(), 4, "{path}: {commands:?}");
         for shell in &shells {
             let cp = arguments_seen_by_sudo(shell, &commands[0], &bin);
-            assert_eq!(cp.len(), 7, "{shell} {path}: {cp:?}");
+            assert_eq!(cp.len(), 8, "{shell} {path}: {cp:?}");
             assert_eq!(cp[..3], ["-S", "sh", "-c"], "{shell} {path}");
-            assert!(cp[3].contains("cp -p -- \"$1\" \"$2\""), "{shell}: {cp:?}");
-            assert_eq!(cp[5], path, "{shell}");
-            assert!(cp[6].starts_with(&path), "{shell}: {cp:?}");
-            let ln = arguments_seen_by_sudo(shell, &commands[1], &bin);
-            assert_eq!(ln.len(), 6, "{shell} {path}: {ln:?}");
-            assert_eq!(ln[..4], ["-S", "ln", "-n", "--"], "{shell} {path}");
-            assert_eq!(ln[4], cp[6], "{shell}");
-            assert!(ln[5].starts_with(&path), "{shell}: {ln:?}");
-            let rm = arguments_seen_by_sudo(shell, &commands[2], &bin);
-            assert_eq!(
-                rm,
-                ["-S", "rm", "-f", "--", cp[6].as_str()],
-                "{shell} {path}"
+            assert!(
+                cp[3].contains("cp -p -- \"$src\" \"$2\""),
+                "{shell}: {cp:?}"
             );
+            assert_eq!(cp[7], path, "{shell}");
+            assert!(cp[5].starts_with(&path), "{shell}: {cp:?}");
+            assert!(cp[6].starts_with("copy."), "{shell}: {cp:?}");
+            let ln = arguments_seen_by_sudo(shell, &commands[1], &bin);
+            assert_eq!(ln.len(), 8, "{shell} {path}: {ln:?}");
+            assert_eq!(ln[..3], ["-S", "sh", "-c"], "{shell} {path}");
+            assert!(ln[3].contains("ln -n -- \"$2\" \"$b\""), "{shell}: {ln:?}");
+            assert_eq!(ln[5..7], cp[5..7], "{shell}");
+            assert!(ln[7].starts_with(&path), "{shell}: {ln:?}");
+            let rm = arguments_seen_by_sudo(shell, &commands[2], &bin);
+            assert_eq!(rm.len(), 7, "{shell} {path}: {rm:?}");
+            assert!(rm[3].contains("rm -f -- \"$2\""), "{shell}: {rm:?}");
+            assert_eq!(rm[5..], cp[5..7], "{shell} {path}");
             let install = arguments_seen_by_sudo(shell, &commands[3], &bin);
             assert_eq!(install.len(), 7, "{shell} {path}: {install:?}");
             assert_eq!(

@@ -149,10 +149,30 @@ the proposed command or path text as is**, without redaction
   rewritten form but not the password. The session's redactor additionally
   knows the password as an extra pattern, so if the server echoes it, it is
   masked. The privileged backup copy of the sudo write fallback runs as
-  `sudo -S sh -c 'ulimit -f <blocks> && cp -p "$1" "$2"; exit $?' sh '<path>' '<copy>'`
+  `sudo -S sh -c 'ulimit -f <blocks> && … { mkdir -m 711 -- "$1" || exit 154; } && { <enter and check "$1"> || exit 155; } && cp -p -- "$src" "$2"; exit $?' sh '<dir>' '<copy-name>' '<path>'`
   with the limit derived from the file's reported size (paths single-quoted,
   password on stdin only), so a file that grows or is endless cannot fill the
-  server disk; a hit limit aborts the write and removes the partial copy
+  server disk. `mkdir` creates the
+  private directory `<dir>` at a random name exclusively, so an entry or symlink
+  already at that name fails the backup with nothing written through it and
+  nothing removed. The script then enters the directory with `cd -P` and goes on
+  only if the directory entered is owned by root, has no read or write for group
+  and other, and is empty; the copy goes to a relative name in it. Every later
+  step (link, cleanup) enters and checks the directory the same way, and
+  additionally requires the copy to be a regular file and no symlink. The
+  guarantee: a directory that another user swaps in between `mkdir` and `cd`
+  (possible where the parent lets users rename entries) is never written to,
+  linked from or cleaned, whether it is a plain directory or a symlink to one
+  that others may write to, because the checks run on the directory entered
+  and only root can add entries to a directory that passes them. What it does
+  not cover: a root-owned, empty directory of that mode that the swapper
+  cannot create but could point a symlink to; writing the copy there is
+  harmless, it is then not removed and the backup fails. The final `rmdir` and
+  the `ln` target resolve a path again: `rmdir` removes only an empty
+  directory, and the `ln` target is the backup name the user asked for. The
+  cleanup removes the copy and then the directory in one step; the SFTP check
+  after the link reads the copy through its path and can only turn a swap into a
+  failure. A failing `find` fails the checks. A hit limit aborts the write and removes the partial copy
   (the copy is then linked to the backup name with `sudo -S ln -n`, without `-f`
   and without `-T`; an SFTP `lstat` must show the name free before and, after,
   a regular file matching the copy in size, mode, owner, group and mtime; a

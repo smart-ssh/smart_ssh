@@ -180,8 +180,9 @@ async fn test_sudo_write_fallback_error_is_fenced() {
     };
     let transport = MockSshTransport::default()
         .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''b=$3; ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''[ -e ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m 644 ", failed_install);
     let mut session = test_session_allowing_everything(
         vec![

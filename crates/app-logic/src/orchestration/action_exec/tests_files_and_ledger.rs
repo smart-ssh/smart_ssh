@@ -769,8 +769,9 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     // exakten Kommandos (s. `with_prefix_response`).
     let transport = MockSshTransport::default()
         .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''b=$3; ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''[ -e ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m 644 ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
 
@@ -842,16 +843,16 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
 }
 
 /// Issue #1735: the privileged backup must not overwrite or write through
-/// whatever already sits at the backup name. It copies to a random sibling,
-/// links it to the backup name without `-f` (fails on an existing name), and
-/// removes the sibling; a failing `ln` fails the write before `install`.
+/// whatever already sits at the backup name. It copies into a private directory
+/// at a random name, links the copy to the backup name without `-f`
+/// (fails on an existing name), and removes the copy and the directory; a failing `ln` fails the write before `install`.
 #[tokio::test]
 async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
     let path = "/etc/nginx/nginx.conf";
     let transport = MockSshTransport::default()
         .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
         .with_prefix_response(
-            "/bin/sh -c 'sudo -S ln -n -- ",
+            "/bin/sh -c 'sudo -S sh -c '\\''b=$3; ",
             CommandOutput {
                 stdout: Vec::new(),
                 stderr: b"ln: failed to create hard link: File exists".to_vec(),
@@ -860,6 +861,7 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
             },
         )
         .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''[ -e ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
@@ -901,11 +903,8 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
         .iter()
         .find(|c| c.starts_with("sudo -S sh -c 'ulimit -f "))
         .unwrap();
-    let ln = calls
-        .iter()
-        .find(|c| c.starts_with("sudo -S ln -n -- "))
-        .unwrap();
-    let tmp = cp.rsplit(' ').next().unwrap();
+    let ln = calls.iter().find(|c| c.contains(" ln -n -- ")).unwrap();
+    let tmp = cp.rsplit(' ').nth(1).unwrap();
     assert!(
         ln.contains(tmp) && !cp.contains(".smartssh-backup-'"),
         "{calls:?}"
@@ -913,8 +912,8 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
     assert!(
         calls
             .iter()
-            .any(|c| c.starts_with("sudo -S rm -f -- ") && c.contains(tmp)),
-        "the sibling copy must be removed: {calls:?}"
+            .any(|c| c.contains("rm -f -- \"$2\"") && c.contains(tmp)),
+        "the copy must be removed: {calls:?}"
     );
     assert!(
         !calls.iter().any(|c| c.starts_with("sudo -S install")),
@@ -923,7 +922,7 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
 }
 
 /// Issue #1735: a failing `cp` of the privileged backup skips the link, still
-/// removes the sibling name, and fails the write before `install`.
+/// removes the copy, and fails the write before `install`.
 #[tokio::test]
 async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
     let path = "/etc/nginx/nginx.conf";
@@ -937,8 +936,9 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
                 truncated: false,
             },
         )
-        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''b=$3; ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''[ -e ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
@@ -979,7 +979,7 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
         .iter()
         .find(|c| c.starts_with("sudo -S sh -c 'ulimit -f "))
         .unwrap();
-    let tmp = cp.rsplit(' ').next().unwrap();
+    let tmp = cp.rsplit(' ').nth(1).unwrap();
     assert!(
         !calls.iter().any(|c| c.starts_with("sudo -S ln ")),
         "no link after a failed copy: {calls:?}"
@@ -987,8 +987,8 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
     assert!(
         calls
             .iter()
-            .any(|c| c.starts_with("sudo -S rm -f -- ") && c.contains(tmp)),
-        "the sibling copy must be removed: {calls:?}"
+            .any(|c| c.contains("rm -f -- \"$2\"") && c.contains(tmp)),
+        "the copy must be removed: {calls:?}"
     );
     assert!(
         !calls.iter().any(|c| c.starts_with("sudo -S install")),
