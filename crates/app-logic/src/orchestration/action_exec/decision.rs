@@ -325,7 +325,8 @@ impl DecisionEnv<'_> {
     /// a repeated `Confirm` does not, since the click on "run" in the edit
     /// dialog *is* the required confirmation. Returns the action to run with
     /// what was evaluated for it about the outgoing transform, or `None` when it was
-    /// blocked (already reported).
+    /// blocked or refused because its preview differs from the one the card
+    /// showed (already reported).
     async fn reevaluate_edited(
         &self,
         edited: String,
@@ -396,7 +397,7 @@ impl DecisionEnv<'_> {
             self.earlier_rejection
                 .store(true, std::sync::atomic::Ordering::SeqCst);
             let reason = "The text that would be sent changed since the preview was shown; \
-                          nothing was run. Propose the command again to see the current preview."
+                          nothing was run. Check the new preview and run the command again."
                 .to_string();
             emit_activity_event(
                 session,

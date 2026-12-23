@@ -179,4 +179,17 @@ describe("outgoing preview of an automatic run and of an edit (issue #2123)", ()
     expect(executeButton()).toBeDisabled();
     expect(onRespond).not.toHaveBeenCalled();
   });
+
+  it("renders the edit's preview below the hidden-characters hint", async () => {
+    vi.mocked(explainConfirmation).mockResolvedValue({
+      segments: [],
+      suggestions: [],
+      outgoingPreview: "cat /etc/shadow2",
+    });
+    renderItem({ ...item(null), action: { SuggestCommand: { command: "cat a\rb" } } });
+    fireEvent.change(editField(), { target: { value: "cat a\\rb NEW" } });
+    const preview = await screen.findByTestId("edited-outgoing-preview");
+    const hint = screen.getByText(/Enthält versteckte Zeichen/);
+    expect(hint.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });
