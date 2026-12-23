@@ -326,12 +326,12 @@ mod tests {
 
     const DB: &str = "/tmp/smart-ssh/smart-ssh.db";
 
-    /// A20: Jeder dieser Dialoge hat in **beiden** Sprachen Titel, Text und
+    /// A20: Jeder dieser Dialoge hat in **jeder** Sprache Titel, Text und
     /// zwei beschriftete Knöpfe — ein leerer Knopf wäre im nativen Dialog
     /// eine unbeschriftete Fläche.
     #[test]
-    fn test_a20_every_choice_dialog_is_complete_in_both_languages() {
-        for language in [Language::De, Language::En] {
+    fn test_a20_every_choice_dialog_is_complete_in_every_language() {
+        for language in Language::ALL {
             let path = Path::new(DB);
             let dialogs = [
                 d1_keychain_unreachable_text(
@@ -358,6 +358,12 @@ mod tests {
                 assert!(!dialog.message.trim().is_empty(), "{dialog:?}");
                 assert!(!dialog.confirm.trim().is_empty(), "{dialog:?}");
                 assert!(!dialog.cancel.trim().is_empty(), "{dialog:?}");
+                for part in [&dialog.title, &dialog.message] {
+                    assert!(
+                        !part.contains('{') && !part.contains('}'),
+                        "{language:?}: unreplaced placeholder: {dialog:?}"
+                    );
+                }
             }
             let notice = started_over_notice_text("smart-ssh.db.unreadable-x", language);
             assert!(!notice.title.trim().is_empty());
@@ -382,6 +388,53 @@ mod tests {
                 };
                 if let Some(summary_word) = summary_word {
                     assert!(notice.message.contains(summary_word), "{}", notice.message);
+                }
+            }
+        }
+    }
+
+    /// Issue #2076: The buttons of one dialog are pairwise different and
+    /// non-empty in every language — two identical buttons would be
+    /// indistinguishable in the native dialog.
+    #[test]
+    fn test_2076_button_labels_within_a_dialog_are_distinct_in_every_language() {
+        for language in Language::ALL {
+            let path = Path::new(DB);
+            let mut dialogs = vec![
+                d2_not_readable_text(path, language),
+                d3_unusable_key_text(path, language),
+                d4_new_key_for_plaintext_text(path, language),
+                plaintext_found_text(path, &PlaintextFileInfo::read(path), false, language),
+                plaintext_found_text(path, &PlaintextFileInfo::read(path), true, language),
+                start_over_confirmation_text(Some("smart-ssh.db.unreadable-x"), language),
+                start_over_confirmation_text(None, language),
+                new_key_confirmation_text(language),
+                master_password_setup_text(language),
+            ];
+            for offers_setup in [false, true] {
+                dialogs.push(d1_keychain_unreachable_text(
+                    KeychainUnavailableReason::Locked,
+                    "macos",
+                    offers_setup,
+                    false,
+                    language,
+                ));
+            }
+            for dialog in dialogs {
+                let labels: Vec<&str> = [
+                    Some(&dialog.confirm),
+                    Some(&dialog.cancel),
+                    dialog.extra.as_ref(),
+                ]
+                .into_iter()
+                .flatten()
+                .map(|label| label.trim())
+                .collect();
+                for (i, a) in labels.iter().enumerate() {
+                    assert!(!a.is_empty(), "{language:?}: {dialog:?}");
+                    for b in &labels[i + 1..] {
+                        assert_ne!(a, b, "{language:?}: identical button labels: {dialog:?}");
+                    }
                 }
             }
         }

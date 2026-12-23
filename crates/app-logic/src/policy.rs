@@ -1,20 +1,12 @@
-//! [`PolicyStore`]-Implementierung für "es sind (in diesem Kontext) keine
-//! Nutzerregeln zu berücksichtigen".
+//! Test double for [`PolicyStore`]: "no user rules apply in this context".
 //!
-//! Ursprünglich (Spec 0007) die einzige verfügbare `PolicyStore`-
-//! Implementierung überhaupt, mangels einer Regel-Verwaltungs-UI — seit
-//! Spec 0009 (`persistence_sqlite::SqlitePolicyStore`, s.
-//! `crate::state::AppState::policy_store`) übernimmt die echte
-//! Verbindungen (`app_shell::commands::connect`). Deshalb jetzt hinter
-//! `#[cfg(any(test, feature = "test-support"))]` (Spec 0084, A5 — auch
-//! `app-shell`s Tests brauchen ihn cross-crate):
-//! `NoRulesPolicyStore` lebt nur noch als expliziter,
-//! klar benannter Testdouble überall dort (v. a. `crate::orchestration`-
-//! Tests), wo ein `PolicyStore` gebraucht wird, dessen konkretes Verhalten
-//! für den jeweiligen Test irrelevant ist — [`FilterEngine::evaluate`]
-//! fällt dann auf ihre eingebauten Defaults zurück (Hard-Blacklist bleibt
-//! aktiv, alles andere landet auf `Confirm` statt `AutoExec`, s. Spec 0002
-//! Abschnitt 3).
+//! The real store is `persistence_sqlite::SqlitePolicyStore`
+//! (`crate::state::AppState::policy_store`). `NoRulesPolicyStore` is only
+//! available behind `cfg(any(test, feature = "test-support"))` (Spec 0084,
+//! A5; `app-shell`'s tests need it cross-crate) for tests where the concrete
+//! policy is irrelevant: [`FilterEngine::evaluate`] then falls back to its
+//! built-in defaults (the hard blacklist stays active, everything else lands
+//! on `Confirm` instead of `AutoExec`, Spec 0002 section 3).
 
 use async_trait::async_trait;
 use ssh_manager_core::filter::PolicyRules;
