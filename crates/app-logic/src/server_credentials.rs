@@ -26,11 +26,11 @@
 //! keinem Eintrag der bisherigen Art gehören — woher er das weiß, steht
 //! bei [`RecordingCredentialStore`].
 //!
-//! Die Reihenfolge ist der ganze Punkt. Bis Spec 0082 räumte Schritt 2 als
-//! Erstes die Slots der bisherigen Art ab. Scheiterte danach irgendetwas —
-//! ein leeres Pflichtfeld genügte —, trug die Datenbank weiter die alte
-//! Anmeldeart, deren Secrets es nicht mehr gab. Der Server ließ sich nicht
-//! mehr verbinden, und zu sehen war nur die Fehlermeldung des Speicherns.
+//! Die Reihenfolge ist der ganze Punkt. Räumte Schritt 2 zuerst die Slots
+//! der bisherigen Art ab und scheiterte danach irgendetwas — ein leeres
+//! Pflichtfeld genügte —, trüge die Datenbank weiter die alte Anmeldeart,
+//! deren Secrets es nicht mehr gäbe. Der Server ließe sich nicht mehr
+//! verbinden, und zu sehen wäre nur die Fehlermeldung des Speicherns.
 //!
 //! Zwei Grenzen gelten dabei ausdrücklich (§8): Ein Slot, den alte und
 //! neue Art teilen, wird überschrieben und **nie** zurückgesetzt (R1) —
@@ -88,15 +88,14 @@ pub use crate::credential_slots::sudo_password_credential_ref;
 /// gelten.
 ///
 /// Ein Schreibfehler bekommt den stabilen Code aus
-/// `error::secret_store_error` — der Code hängt nicht mehr am Zustand eines
-/// Schlüsselbunds (Spec 0101, A9.1). Am Schreibverhalten selbst ändert sich
-/// nichts: Der Fehler wird unverändert weitergereicht, nie verschluckt (X6).
+/// `error::secret_store_error` — der Code hängt nicht am Zustand eines
+/// Schlüsselbunds (Spec 0101, A9.1). Der Fehler wird unverändert
+/// weitergereicht, nie verschluckt (X6).
 ///
 /// Spec 0073, A3: getrimmt wird über den geteilten
-/// [`trim_credential_value`] — dieselbe Semantik wie bisher, zusätzlich
-/// fallen unsichtbare Randzeichen ohne `White_Space`-Eigenschaft weg. Die
-/// Reihenfolge „erst trimmen, dann Leer-Prüfung" bleibt unverändert, ein
-/// nur aus solchen Zeichen bestehender Paste gilt damit wie ein echtes
+/// [`trim_credential_value`]: Neben Leerraum fallen unsichtbare
+/// Randzeichen ohne `White_Space`-Eigenschaft weg. Erst wird getrimmt, dann
+/// auf leer geprüft; ein nur aus solchen Zeichen bestehender Paste gilt damit wie ein echtes
 /// Leerfeld als „unverändert" (I4).
 pub fn resolve_sudo_password(
     credential_store: &dyn CredentialStore,
@@ -118,11 +117,11 @@ pub fn resolve_sudo_password(
 }
 
 /// Ein einzelner `delete` auf einem **vom Nutzer ausgelösten**
-/// Entfernen-Pfad (Spec 0071, A17 und die X6-Korrektur vom 2026-09-22).
+/// Entfernen-Pfad (Spec 0071, A17, X6).
 ///
 /// Liefert den `CredentialRef` zurück, wenn das Secret **nicht** entfernt
-/// werden konnte und damit im `credential_store` (seit Spec 0101, A9.1 die
-/// verschlüsselte Datenbank, nicht mehr der Schlüsselbund) stehen bleibt.
+/// werden konnte und damit im `credential_store` (Spec 0101, A9.1: die
+/// verschlüsselte Datenbank) stehen bleibt.
 /// `NotFound` gilt als Erfolg (es gab nichts zu löschen) — dieselbe
 /// Idempotenz wie in `KeyringCredentialStore::delete`.
 ///
@@ -159,12 +158,12 @@ fn delete_user_requested_secret(
 /// ist hier sonst *nichts* geschehen — es gibt keinen Teilerfolg, den man
 /// melden könnte. Ein `Ok(())` wäre schlicht unwahr: Der Nutzer sähe „kein
 /// Sudo-Passwort hinterlegt", während das Passwort weiter im
-/// `credential_store` (seit Spec 0101, A9.1 die verschlüsselte Datenbank)
+/// `credential_store` (Spec 0101, A9.1: die verschlüsselte Datenbank)
 /// liegt und beim nächsten `sudo` wieder eingespeist würde.
 ///
 /// Der Fehlerweg ist derselbe wie überall sonst (A13): ein stabiler Code,
-/// vom Frontend übersetzt — seit Spec 0101, A9.1 hängt er nicht mehr am
-/// Zustand eines Schlüsselbunds.
+/// vom Frontend übersetzt; er hängt nicht am Zustand eines Schlüsselbunds
+/// (Spec 0101, A9.1).
 pub fn clear_sudo_password(
     credential_store: &dyn CredentialStore,
     server_id: ServerId,
@@ -219,18 +218,15 @@ fn write_or_keep_passphrase(
 ///
 /// Spec 0049, Fund 1: `provided` wird zuerst rand-getrimmt. Das deckt
 /// zwei Fälle: (a) der eigentliche Fund — ein Windows-Copy-Paste mit
-/// angehängtem `\r\n` wird nicht ungetrimmt gespeichert; (b) macht diesen
-/// Doc-Kommentar erst wahr — bislang prüfte der Code unten `Some(value)`
-/// unabhängig vom Inhalt, ein rein aus Whitespace bestehender Paste (oder
-/// schlicht ein leerer String bei Neuanlage) wurde also als "gültiger
-/// Wert" durchgereicht und gespeichert, statt wie ein echtes Leerfeld
-/// "unverändert lassen"/"Pflichtfeld fehlt" auszulösen.
+/// angehängtem `\r\n` wird nicht ungetrimmt gespeichert; (b) ein rein aus
+/// Whitespace bestehender Paste (oder ein leerer String bei Neuanlage) gilt
+/// nicht als "gültiger Wert", sondern löst wie ein echtes Leerfeld
+/// "unverändert lassen"/"Pflichtfeld fehlt" aus.
 ///
 /// Spec 0073, A3: dasselbe Trimmen, nur über den geteilten
 /// [`trim_credential_value`] — zusätzlich fallen unsichtbare Randzeichen
-/// ohne `White_Space`-Eigenschaft weg. Beide oben beschriebenen Fälle
-/// gelten unverändert weiter, jetzt auch für einen Paste, der nur aus
-/// solchen Zeichen besteht.
+/// ohne `White_Space`-Eigenschaft weg. Beide Fälle gelten auch für einen
+/// Paste, der nur aus solchen Zeichen besteht.
 fn write_or_reuse_secret(
     credential_store: &dyn CredentialStore,
     ref_: &CredentialRef,
@@ -257,16 +253,13 @@ fn write_or_reuse_secret(
 /// Welche Schlüsselbund-Einträge zu einer [`AuthMethod`] gehören — die
 /// **eine** Stelle, an der diese Zuordnung steht (Spec 0082, §4).
 ///
-/// Vorher gab es sie zweimal: als Paarliste in einem `cleanup_abandoned_
-/// slots` („ist die neue Art dieselbe wie die alte?") und in
-/// [`delete_auth_method_secrets`]. Die Paarliste hatte einen impliziten
-/// `false`-Zweig — fehlte dort das Paar für eine `AuthMethod`-Variante,
-/// galt schon das bloße **Bearbeiten** eines solchen Servers als Wechsel,
-/// und seine Secrets wurden gelöscht (ADR 0065, Review-Fund: genau das war
-/// einmal passiert). Dieses `match` hat keinen solchen Zweig: Eine neue
-/// Variante erzwingt hier einen Compilerfehler.
+/// Eine Paarliste mit implizitem `false`-Zweig („ist die neue Art dieselbe
+/// wie die alte?") würde für eine `AuthMethod`-Variante ohne Paar schon das
+/// bloße **Bearbeiten** als Wechsel werten und die Secrets löschen (ADR
+/// 0065). Dieses `match` hat keinen solchen Zweig: Eine neue Variante
+/// erzwingt hier einen Compilerfehler.
 ///
-/// Aufgeräumt wird seither über die Differenz zweier solcher Mengen (s.
+/// Aufgeräumt wird über die Differenz zweier solcher Mengen (s.
 /// [`cleanup_replaced_auth_method_secrets`]) statt über einen
 /// Gleichheitstest. Damit ist „gleiche Art" nur noch der Sonderfall
 /// „leere Differenz", und ein Slot, den zwei Arten teilen
@@ -327,16 +320,15 @@ fn remove_obsolete_secret(
 ///
 /// Entfernt genau die Differenz „Einträge der bisherigen Anmeldeart minus
 /// Einträge der gespeicherten". Solange die Datenbank noch die alte Art
-/// trägt, wird nichts entfernt — vorher aufzuräumen war die Ursache des
-/// Fehlers, den diese Spec behebt: Scheiterte danach irgendein Schritt,
-/// stand in der Datenbank weiter die alte Anmeldeart, deren Secrets es
-/// nicht mehr gab.
+/// trägt, wird nichts entfernt: Scheiterte danach ein Schritt, stünde in
+/// der Datenbank weiter die alte Anmeldeart, deren Secrets es nicht mehr
+/// gäbe.
 ///
 /// Ein Ref, auf den die **neue** Art verweist, kann hier nicht getroffen
 /// werden (s. [`auth_method_credential_refs`]).
 ///
 /// Das Sudo-Passwort ist ausgenommen, genau wie bei
-/// [`roll_back_failed_edit`] (spec-reviewer-Fund, Runde 1). Produktiv kann
+/// [`roll_back_failed_edit`]. Produktiv kann
 /// keine gespeicherte `AuthMethod` auf diesen Slot zeigen —
 /// [`resolve_auth_method`] vergibt nur `password`, `private_key`,
 /// `passphrase`, `certificate` und `certificate_key`. Täte sie es doch
@@ -416,7 +408,7 @@ pub(crate) fn roll_back_failed_edit(
 /// Unterschied, der zählt: Eine übersehene Schreibstelle hieße ein
 /// verwaister Eintrag, von dem niemand erfährt.
 ///
-/// **Sie gehört in genau einen Aufruf** (spec-reviewer-Fund, Runde 1) und
+/// **Sie gehört in genau einen Aufruf** und
 /// ist deshalb `pub(crate)`: Würde sie länger leben — etwa im `AppState` —,
 /// wüchse `written` über alle Speichervorgänge hinweg, und ein späterer
 /// Rückweg löschte Einträge eines früheren, längst erfolgreichen Aufrufs.
@@ -472,14 +464,12 @@ impl CredentialStore for RecordingCredentialStore<'_> {
 /// `update_server` (für "leer = unverändert"), `None` bei `create_server`
 /// (dort ist jeder benötigte Slot zwingend, s. [`write_or_reuse_secret`]).
 ///
-/// **Diese Funktion löscht nichts** (Spec 0082, A2). Bis dahin räumte sie
-/// als Erstes die Slots der bisherigen Anmeldeart ab — also **bevor** die
-/// neue geprüft oder geschrieben war. Scheiterte danach irgendetwas (ein
-/// leeres Pflichtfeld, der Schlüsselbund, das Sudo-Passwort, die
-/// Datenbank), trug die Datenbank weiter die alte Anmeldeart, deren
-/// Secrets es nicht mehr gab: Der Server ließ sich nicht mehr verbinden,
-/// und zu sehen war nur die Fehlermeldung des Speicherns. Aufgeräumt wird
-/// seither erst nach erfolgreichem Speichern, durch
+/// **Diese Funktion löscht nichts** (Spec 0082, A2). Räumte sie die Slots
+/// der bisherigen Anmeldeart ab, bevor die neue geprüft oder geschrieben
+/// ist, und scheiterte danach irgendetwas (ein leeres Pflichtfeld, der
+/// Schlüsselbund, das Sudo-Passwort, die Datenbank), trüge die Datenbank
+/// weiter die alte Anmeldeart, deren Secrets es nicht mehr gäbe. Deshalb
+/// wird erst nach erfolgreichem Speichern aufgeräumt, durch
 /// [`cleanup_replaced_auth_method_secrets`] beim Aufrufer.
 ///
 pub fn resolve_auth_method(
@@ -492,7 +482,7 @@ pub fn resolve_auth_method(
         AuthMethodInput::Password { value } => {
             let ref_ = credential_ref(server_id, "password");
             let existed = matches!(existing, Some(AuthMethod::Password { .. }));
-            // Issue #632: Ein leeres Feld ist kein Fehler mehr. Mit
+            // Issue #632: Ein leeres Feld ist kein Fehler. Mit
             // gespeichertem Passwort heißt es "unverändert"; sonst (auch bei
             // einem Server, der schon "kein Passwort" hat) bleibt es bei
             // "kein Passwort" — es wird nichts geschrieben.
@@ -699,12 +689,11 @@ pub fn delete_all_possible_server_secrets(
     server_id: ServerId,
 ) {
     for slot in SERVER_SECRET_SLOTS {
-        // Spec-Reviewer-Fund (Spec 0047, Fund A2): ein fehlendes `NotFound`
-        // ist erwartet (der Slot wurde nie geschrieben) und bleibt still.
-        // Ein `Backend`-Fehler (z. B. gesperrte/verweigerte macOS-Keychain
-        // während des Rollbacks selbst) ließ einen orphaned Eintrag bisher
-        // komplett spurlos zurück — das kollidiert mit der B1/B2-Invariante
-        // dieser selben Spec ("nie spurlos"). Kein Fehler-Return hier (das
+        // Spec 0047, Fund A2: ein fehlendes `NotFound` ist erwartet (der
+        // Slot wurde nie geschrieben) und bleibt still. Ein `Backend`-Fehler
+        // (z. B. gesperrte/verweigerte macOS-Keychain während des Rollbacks
+        // selbst) ließe einen orphaned Eintrag komplett spurlos zurück — das
+        // kollidiert mit der B1/B2-Invariante dieser Spec ("nie spurlos"). Kein Fehler-Return hier (das
         // Rollback bleibt best-effort, s. Doc-Kommentar oben), aber
         // mindestens eine Logzeile.
         if let Err(CredentialError::Backend(msg)) =
@@ -1369,9 +1358,8 @@ mod tests {
     /// sichtbar fehl, und die Nutzlast bleibt draußen — beides wird hier
     /// mitgeprüft.
     ///
-    /// Ersetzt die frühere Zweiteilung in „Schlüsselbund verfügbar"/„beim
-    /// Start schon weg" (Spec 0098, T3a): Diese Unterscheidung gibt es mit
-    /// A9.1 nicht mehr, der zweite Test dieses Paars ist ersatzlos entfallen.
+    /// Spec 0098, T3a: Es gibt keine Unterscheidung „Schlüsselbund verfügbar"/
+    /// „beim Start schon weg" (A9.1).
     #[test]
     fn test_clearing_a_sudo_password_reports_a_secret_store_failure() {
         let id = ServerId::new();
@@ -1483,9 +1471,8 @@ mod tests {
     /// stiller Erfolg) — und zwar mit dem stabilen Code, damit das Frontend
     /// den übersetzten Text zeigt statt des englischen Bibliothekstexts.
     ///
-    /// Ersetzt die frühere Zweiteilung in „Schlüsselbund verfügbar"/„beim
-    /// Start schon weg" (Spec 0098, T1): Diese Unterscheidung gibt es mit
-    /// A9.1 nicht mehr, der zweite Test dieses Paars ist ersatzlos entfallen.
+    /// Spec 0098, T1: Es gibt keine Unterscheidung „Schlüsselbund
+    /// verfügbar"/„beim Start schon weg" (A9.1).
     #[test]
     fn test_failed_write_reports_a_stable_code_and_never_silently_succeeds() {
         let store = InMemoryCredentialStore::new().with_failing_set_for_slot("sudo_password");

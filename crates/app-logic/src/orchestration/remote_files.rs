@@ -1,7 +1,5 @@
 //! SFTP-Dateizugriff (`ReadRemoteFile`/`WriteRemoteFile`, Spec 0020) — s.
-//! Moduldoc in `orchestration.rs` für den vollständigen Kontext (Spec
-//! 0083: reine Verschiebung aus `orchestration.rs`, keine
-//! Verhaltensänderung).
+//! Moduldoc in `orchestration.rs` für den vollständigen Kontext.
 
 use uuid::Uuid;
 
@@ -55,8 +53,8 @@ const OLD_CONTENT_CHUNK_BYTES: usize = 256 * 1024;
 /// is `None` when the old content was not read (new file, or only readable
 /// with elevated rights). `bytes_before` is the old size of the record: on the
 /// SFTP path the size the backup copy hashed (the same bytes as
-/// `sha256_before`), on the sudo path the size from the stat taken right before the write;
-/// `None` for a new file.
+/// `sha256_before`), on the sudo path the size from the `stat` taken right
+/// before the write; `None` for a new file.
 struct WriteDone {
     backup_path: Option<String>,
     sha256_before: Option<String>,
@@ -126,14 +124,9 @@ pub(crate) async fn previous_file_for_action(
 /// Fehlercode und ohne Panic — für die beiden `stat`-Aufrufe, deren Ergebnis
 /// sonst keinen Fehlerkanal hätte.
 ///
-/// Nicht jeder Aufrufer braucht sie (spec-reviewer-Nachtrag, Runde 2): Die
-/// beiden Schreib-Hilfsfunktionen liefern bereits `Result<_, SshError>` und
-/// reichen den Fehler per `?` weiter, und am Lesepfad fällt er in den
-/// bestehenden `Err`-Zweig von `read_file` (dieselbe Behandlung, nur mit
-/// dessen Wortlaut). Gemeinsam ist allen: Der Fehler wird gemeldet,
-/// **nachdem** die SFTP-Sperre gefallen ist — `emit_action_error` nimmt
-/// `session.context`, und die Reihenfolge sftp→context soll hier gar nicht
-/// erst entstehen.
+/// Beide Aufrufstellen (Lese- und Schreibpfad) melden den Fehler, **nachdem**
+/// die SFTP-Sperre gefallen ist — `emit_action_error` nimmt `session.context`, und die
+/// Reihenfolge sftp→context soll gar nicht erst entstehen.
 async fn emit_sftp_channel_error(
     session: &Session,
     emitter: &dyn EventEmitter,
@@ -259,12 +252,12 @@ pub(crate) async fn execute_read_remote_file(
         // wider Erwarten leer, endet die Aktion mit einem Fehler im Chat
         // statt mit einem Panic mitten im Chat-Turn.
         //
-        // spec-reviewer-Fund (Runde 1): Der Fehler wird hier nur
-        // herausgereicht und erst NACH diesem Block gemeldet. Sonst liefe
+        // Der Fehler wird hier nur herausgereicht und erst NACH diesem Block
+        // gemeldet. Sonst liefe
         // `emit_action_error` (nimmt `session.context`) unter der noch
-        // (docs/architecture.md, "Lock hierarchy of a session")
         // gehaltenen SFTP-Sperre — eine Sperrreihenfolge sftp→context, die
-        // es an dieser Stelle vorher nicht gab.
+        // vermieden werden soll (docs/architecture.md, "Lock hierarchy of a
+        // session").
         match guard.sftp_or_err() {
             Ok(sftp) => Ok(sftp.stat(&path).await.map(|entry| entry.size).ok()),
             Err(err) => Err(err),
@@ -343,11 +336,10 @@ pub(crate) async fn execute_read_remote_file(
                     content: content.clone(),
                 },
             );
-            // Spec 0039, Abschnitt 3: SFTP-Dateiinhalt ging bisher als
-            // normale, ungefencte User-Nachricht in den Kontext — für das
-            // Modell nicht von etwas unterscheidbar, das der Nutzer selbst
-            // getippt hat. `fence_untrusted` markiert ihn jetzt eindeutig
-            // als Daten aus einer nicht vertrauenswürdigen Quelle. Die
+            // Spec 0039, Abschnitt 3: SFTP-Dateiinhalt als normale User-Nachricht
+            // wäre für das Modell nicht von etwas unterscheidbar, das der
+            // Nutzer selbst getippt hat. `fence_untrusted` markiert ihn
+            // eindeutig als Daten aus einer nicht vertrauenswürdigen Quelle. Die
             // Live-UI-Karte (`ActionResultPayload::FileRead` oben) zeigt
             // bewusst weiter den unformatierten Inhalt — das Fencing ist
             // nur für den KI-Kontext relevant, nicht für die Anzeige.
@@ -455,8 +447,7 @@ async fn hash_old_content(
 /// die Datei existiert) + eigentliches Schreiben, in dieser Reihenfolge
 /// (Spec 0020, Abschnitt 4.2, Punkt 4: "vor jedem Überschreiben"). Gibt den
 /// Backup-Pfad sowie Größe und Hash der gesicherten Bytes zurück, falls ein
-/// Backup angelegt wurde. Ein
-/// `SshError::SftpPermissionDenied` an beliebiger Stelle signalisiert dem
+/// Backup angelegt wurde. Ein `SshError::SftpPermissionDenied` an beliebiger Stelle signalisiert dem
 /// Aufrufer, dass Abschnitt 4.3 (Sudo-Rechte-Fallback) greifen sollte.
 async fn write_via_sftp_with_backup(
     session: &Session,
@@ -558,8 +549,8 @@ use sudo_backup::copy_to_backup_via_sudo;
 /// Spec 0020, Abschnitt 4.3: Sudo-Rechte-Fallback, nachdem der reguläre
 /// SFTP-Schreibversuch mit `SftpPermissionDenied` gescheitert ist. Das
 /// Backup (falls die Datei existiert) läuft hier ebenfalls privilegiert
-/// (`copy_to_backup_via_sudo`, Punkt 4) statt per SFTP-Lesen+Schreiben — ein erneuter
-/// SFTP-Lesevesuch würde mit derselben Rechte-Einschränkung scheitern wie
+/// (`copy_to_backup_via_sudo`, Punkt 4) statt per SFTP-Lesen+Schreiben — ein
+/// erneuter SFTP-Leseversuch würde mit derselben Rechte-Einschränkung scheitern wie
 /// der ursprüngliche Schreibversuch, SFTP kennt zudem kein eigenes
 /// "Kopieren".
 ///
@@ -750,8 +741,8 @@ pub(crate) async fn execute_write_remote_file(
         Ok(done) => (done, false),
         Err(SshError::SftpPermissionDenied(original)) => {
             // Spec 0068, Teil 3: Sudo-Fallback nur, wenn der Dialog ihn vorab
-            // angekündigt hat — genau der im Event gesendete Wert
-            // (Review-Fund: keine Neuberechnung, die auseinanderlaufen kann).
+            // angekündigt hat — genau der im Event gesendete Wert, keine
+            // Neuberechnung, die auseinanderlaufen könnte.
             let Some(password) = session
                 .safety
                 .sudo_password

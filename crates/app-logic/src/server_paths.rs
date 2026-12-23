@@ -10,23 +10,13 @@ use crate::error::{CommandResult, ResultCodeExt};
 /// sicherer absoluter Pfad sein — er landet in einem `sudo`-Kommando und in
 /// der angezeigten sudoers-Zeile.
 ///
-/// Spec 0073, A6–A8 (Q-BL-0149-01): Getrimmt wird über den geteilten
-/// [`trim_credential_value`], obwohl der Pfad kein Zugangsdaten-Wert ist —
-/// §1 der Spec listet diese Stelle, A3 verlangt für sie den Helfer. Der
-/// Unterschied zu `str::trim` ist **nicht** kosmetisch:
-/// `"/usr/lib/sftp-server\u{200B}"` wurde vorher abgelehnt (das ZWSP
-/// übersteht `str::trim` und fällt dann durch
-/// `is_plausible_sftp_server_path`), jetzt wird derselbe Pfad bereinigt und
-/// angenommen. Geändert hat sich damit nur, ob ein eingefügter Pfad mit
-/// Randzeichen als Fehler oder als bereinigter Pfad endet.
-///
-/// **Die Sicherheitsprüfung selbst ist wörtlich unverändert und läuft
-/// weiterhin nach dem Trimmen, auf genau dem Wert, der zurückgegeben wird.**
-/// Der Helfer entfernt nur Randzeichen (Spec 0073, A2/I1); ein unsichtbares
-/// Zeichen *innerhalb* des Pfades überlebt ihn und wird von
-/// `is_plausible_sftp_server_path` nach wie vor abgelehnt. In ein
-/// `sudo`-Kommando kann also in keinem Fall ein Zeichen außerhalb des
-/// erlaubten Zeichensatzes gelangen.
+/// Trimming goes through the shared [`trim_credential_value`] although the
+/// path is no credential (Spec 0073, A3, §1). Unlike `str::trim` it also
+/// strips invisible edge characters, so `"/usr/lib/sftp-server\u{200B}"` is
+/// cleaned and accepted. The plausibility check runs after trimming, on
+/// exactly the returned value; an invisible character *inside* the path
+/// survives the trim and is still rejected by `is_plausible_sftp_server_path`,
+/// so no character outside the allowed set reaches a `sudo` command.
 pub fn normalize_sftp_server_path(input: Option<String>) -> Result<Option<String>, String> {
     let Some(raw) = input else {
         return Ok(None);

@@ -9,9 +9,9 @@
 //! konfigurierten `AiProvider` bleiben in `app_shell::risk_second_opinion`
 //! (Tauri-gebunden, in `app-shell`) — dieses Modul bekommt den fertigen
 //! `&dyn AiProvider` als Wert übergeben (Spec 0084, §4) und ist selbst
-//! Tauri-frei, damit `orchestration` (Aufrufer:
-//! `action_exec::propose`, zusammen mit `check_for_injected_instructions`) es ohne
-//! Rückgriff auf `app-shell` benutzen kann.
+//! Tauri-frei, damit `orchestration` (Aufrufer in `action_exec`:
+//! `propose` und `injection`) es ohne Rückgriff auf `app-shell` benutzen
+//! kann.
 //!
 //! Die Text-Sammler für KI-Nebenanfragen (auch von Zusammenfassung, Titel und
 //! Notiz-Verkürzung genutzt) liegen in [`crate::side_call`].
@@ -123,9 +123,8 @@ fn build_second_opinion_context(system_prompt: &str, input: SecondOpinionInput) 
 }
 
 /// Issue #102: Ergebnis eines Nebenaufrufs (Zweitmeinung, Injection-Check).
-/// Trennt "Urteil", "kein erkennbares Urteil" und "Provider-Fehler" — vorher
-/// fielen alle drei in `None` zusammen, und ein ausgefallener Provider war
-/// vom Ergebnis "geprüft, unauffällig" nicht zu unterscheiden.
+/// Trennt "Urteil", "kein erkennbares Urteil" und "Provider-Fehler", damit ein
+/// ausgefallener Provider nie wie "geprüft, unauffällig" aussieht.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SideCallOutcome<V> {
     /// Die Antwort enthielt ein erkennbares Urteil samt Begründung.
@@ -218,12 +217,11 @@ pub async fn fetch_second_opinion_with_usage(
 ///
 /// Grund (Spec 0074, §4.1): Beide Parser tragen eine Sicherheits-
 /// entscheidung, und dafür gilt im Projekt durchgehend „verschärfen, nie
-/// lockern" (ADR 0024, Spec 0026 Abschnitt 3). „Erste gewinnt" machte das
-/// Urteil von der **Wortstellung** abhängig — und die bestimmt bei einer
-/// Antwort, die den geprüften, nicht vertrauenswürdigen Inhalt zitiert,
-/// teilweise der Angreifer mit. Ein früh zitiertes „no" verdeckte so ein
-/// später ausgesprochenes „ja". Die Umstellung ist per Konstruktion
-/// monoton: Das Ergebnis ist nie niedriger als das des alten Parsers.
+/// lockern" (ADR 0024, Spec 0026 Abschnitt 3). „Erste gewinnt" würde das
+/// Urteil von der **Wortstellung** abhängig machen — und die bestimmt bei
+/// einer Antwort, die den geprüften, nicht vertrauenswürdigen Inhalt
+/// zitiert, teilweise der Angreifer mit. Ein früh zitiertes „no" könnte so
+/// ein später ausgesprochenes „ja" verdecken.
 ///
 /// Der Preis ist benannt und bewusst getragen (Spec 0074, §4.2): Umgekehrt
 /// kann zitierter Inhalt jetzt eine **falsche Eskalation** auslösen. Eine
@@ -232,9 +230,8 @@ pub async fn fetch_second_opinion_with_usage(
 /// strukturiertes Ausgabeformat — nicht ein Zurück zu „erste gewinnt".
 ///
 /// Die Begründung ist der Text nach dem Wort, das **gewonnen** hat; bei
-/// mehreren gleich hohen Urteilswörtern nach dem **ersten** davon, damit
-/// das bisherige Verhalten unverändert bleibt, solange nur ein
-/// Urteilswort vorkommt (Spec 0074, A4). Bleibt danach nichts Sinnvolles
+/// mehreren gleich hohen Urteilswörtern nach dem **ersten** davon (Spec
+/// 0074, A4). Bleibt danach nichts Sinnvolles
 /// übrig, wird stattdessen die volle Antwort als Begründung verwendet
 /// (besser eine unbeschnittene Antwort zeigen als eine leere Begründung).
 ///
@@ -498,10 +495,10 @@ fn sealed_text(context: &RedactedContext) -> Option<&str> {
 /// Kommt irgendwo in der Antwort ein `ja`/`yes` vor, ist das Ergebnis
 /// `true` — auch wenn davor ein `nein`/`no` steht (Spec 0074, A1).
 /// `false` nur, wenn ein `nein`/`no` vorkommt und **kein** `ja`/`yes`.
-/// Das ist genau die Lücke aus BL-0121: Dieser Parser bekommt die
+/// Dieser Parser bekommt die
 /// Begründung zu einem **vom Angreifer gestalteten** Text zu lesen; ein in
-/// der Begründung zitiertes „no" verschluckte bisher das eigentliche
-/// Urteil. `true > false` in Rusts `Ord` macht `true` hier zum
+/// der Begründung zitiertes „no" darf das eigentliche Urteil nicht
+/// verschlucken. `true > false` in Rusts `Ord` macht `true` hier zum
 /// eskalierenden Urteil, s. [`parse_escalating_verdict`].
 fn parse_injection_check(text: &str) -> Option<(bool, String)> {
     parse_verdict(text, |cleaned| match cleaned {

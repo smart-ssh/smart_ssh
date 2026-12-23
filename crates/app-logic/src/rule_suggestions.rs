@@ -295,6 +295,33 @@ fn suggestion_covers(suggestion: &PatternSuggestionDto, segments: &[String]) -> 
         })
 }
 
+/// The candidates (specific to broad) that cover every segment as the engine
+/// matches an allow rule ([`suggestion_covers`]), without a second one with the
+/// same set of patterns, at most [`MAX_SUGGESTIONS`].
+fn keep_covering_distinct(
+    candidates: Vec<PatternSuggestionDto>,
+    segments: &[String],
+) -> Vec<PatternSuggestionDto> {
+    let mut out: Vec<PatternSuggestionDto> = Vec::new();
+    for candidate in candidates {
+        if !suggestion_covers(&candidate, segments) {
+            continue;
+        }
+        let same_set = |other: &PatternSuggestionDto| {
+            other.patterns.len() == candidate.patterns.len()
+                && other
+                    .patterns
+                    .iter()
+                    .all(|p| candidate.patterns.contains(p))
+        };
+        if !out.iter().any(same_set) {
+            out.push(candidate);
+        }
+    }
+    out.truncate(MAX_SUGGESTIONS);
+    out
+}
+
 /// Spec 0011, Abschnitt 2: Vorschläge für ein bestätigtes Kommando, vom
 /// Spezifischen zum Allgemeinen, höchstens [`MAX_SUGGESTIONS`]. Die
 /// Zerlegung in Teilkommandos nutzt den Parser der Filter-Engine; jeder
@@ -430,24 +457,7 @@ pub fn suggest_rule_patterns_excluding(
         });
     }
 
-    let mut suggestions: Vec<PatternSuggestionDto> = Vec::new();
-    for candidate in candidates {
-        if !suggestion_covers(&candidate, &segments) {
-            continue;
-        }
-        let same_set = |other: &PatternSuggestionDto| {
-            other.patterns.len() == candidate.patterns.len()
-                && other
-                    .patterns
-                    .iter()
-                    .all(|p| candidate.patterns.contains(p))
-        };
-        if !suggestions.iter().any(same_set) {
-            suggestions.push(candidate);
-        }
-    }
-    suggestions.truncate(MAX_SUGGESTIONS);
-    suggestions
+    keep_covering_distinct(candidates, &segments)
 }
 
 /// Issue #1356: suggestions for ONE segment (specific to broad, at most
@@ -494,22 +504,7 @@ pub fn suggest_segment_patterns(segment: &str) -> Vec<PatternSuggestionDto> {
             patterns: vec![pat.clone()],
         });
     }
-    let segments = [segment.to_string()];
-    let mut out: Vec<PatternSuggestionDto> = Vec::new();
-    for candidate in candidates {
-        if !suggestion_covers(&candidate, &segments) {
-            continue;
-        }
-        let same_set = |o: &PatternSuggestionDto| {
-            o.patterns.len() == candidate.patterns.len()
-                && o.patterns.iter().all(|p| candidate.patterns.contains(p))
-        };
-        if !out.iter().any(same_set) {
-            out.push(candidate);
-        }
-    }
-    out.truncate(MAX_SUGGESTIONS);
-    out
+    keep_covering_distinct(candidates, &[segment.to_string()])
 }
 
 /// Spec 0011, Abschnitt 2: höchstens sechs Vorschläge.
