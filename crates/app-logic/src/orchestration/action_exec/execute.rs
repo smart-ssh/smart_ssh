@@ -317,11 +317,17 @@ pub(crate) async fn emit_action_error(
     persist: bool,
 ) -> bool {
     emit_chat_error(emitter, session_id, message.clone(), code);
+    record_action_error(session, message, persist).await
+}
+
+/// The history half shared by every action-error emitter: the AI sees
+/// `ai_text` as an `ActionError` result. Always returns `true`.
+async fn record_action_error(session: &Session, ai_text: String, persist: bool) -> bool {
     push_history_scoped(
         session,
         ChatMessage {
             role: Role::ActionResult,
-            content: MessageContent::ActionError(message),
+            content: MessageContent::ActionError(ai_text),
         },
         persist,
     )
@@ -366,16 +372,7 @@ pub(crate) async fn emit_action_error_with_ai_text(
             ..Default::default()
         },
     );
-    push_history_scoped(
-        session,
-        ChatMessage {
-            role: Role::ActionResult,
-            content: MessageContent::ActionError(ai_message.to_string()),
-        },
-        persist,
-    )
-    .await;
-    true
+    record_action_error(session, ai_message.to_string(), persist).await
 }
 
 /// Spec 0039, Abschnitte 1, 3 und 5: like [`emit_action_error`] for an error
@@ -387,6 +384,7 @@ pub(crate) async fn emit_action_error_with_ai_text(
 /// is passed raw and redacted here, as are its occurrences in `message`. The
 /// session then counts as having read untrusted content, and the injection
 /// check runs as for command output.
+///
 /// `leftover_paths` (Issue #2365) are entries a failed cleanup may have left on
 /// the server; they travel in a structured field, and the UI names them from
 /// that field in its translated text, not from the redacted server text.
@@ -421,15 +419,7 @@ pub(crate) async fn emit_action_error_with_server_text(
             ..Default::default()
         },
     );
-    push_history_scoped(
-        session,
-        ChatMessage {
-            role: Role::ActionResult,
-            content: MessageContent::ActionError(ai_text),
-        },
-        persist,
-    )
-    .await;
+    record_action_error(session, ai_text, persist).await;
     session
         .safety
         .untrusted_content_ingested

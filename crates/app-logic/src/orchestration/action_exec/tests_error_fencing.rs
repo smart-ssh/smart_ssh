@@ -641,3 +641,33 @@ async fn test_secret_in_path_is_redacted_in_a_failed_read() {
     assert!(!message.contains(SECRET), "{message}");
     assert!(message.contains("[REDACTED]"), "{message}");
 }
+
+/// A command with a secret that fails with a transport error: the app's
+/// message and the fence source both name the redacted command, never the
+/// raw one (the failure caller hands the raw command to the emit helper).
+#[tokio::test]
+async fn test_command_transport_error_redacts_the_command_in_message_and_fence() {
+    let command = format!("echo {SECRET}");
+    let session = test_session_allowing_everything(
+        vec![
+            AiEvent::ActionProposed(AiAction::SuggestCommand {
+                command: command.clone(),
+            }),
+            AiEvent::Done,
+        ],
+        MockSshTransport::default(),
+    );
+    let emitter = TestEmitter::default();
+
+    let (entry, error) = run_approved(&session, &emitter, false).await;
+
+    assert!(
+        entry.contains("<source>echo [REDACTED]</source>"),
+        "{entry}"
+    );
+    assert!(!entry.contains(SECRET), "{entry}");
+    let message = error["message"].as_str().expect("message");
+    assert!(message.contains("echo [REDACTED]"), "{message}");
+    assert!(!message.contains(SECRET), "{message}");
+    assert!(!ai_form(&error).contains(SECRET));
+}

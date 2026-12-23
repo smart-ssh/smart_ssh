@@ -192,8 +192,8 @@ async fn emit_sftp_error(
 }
 
 /// A file over [`MAX_READ_FILE_BYTES`] is not read. The app's message names
-/// the path (redacted by the emit helper); the AI's text names none (Spec 0039, section 3).
-/// `size` is known when `stat` reported it.
+/// the path (redacted by the emit helper); the AI's text names none
+/// (Spec 0039, section 3). `size` is known when `stat` reported it.
 async fn emit_too_large(
     session: &Session,
     emitter: &dyn EventEmitter,
