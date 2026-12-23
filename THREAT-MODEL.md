@@ -753,15 +753,22 @@ or bracket can still pass, so the client name is always the last thing of the
 text (no closing quote or app text after it) and cannot imitate the end of its
 own quote (ADR 0177); the length is capped, and on Linux, where the notification service renders markup,
 `&`, `<` and `>` are escaped. A notification has no actions: it cannot approve,
-deny or answer anything. Today it is only shown: a delivered notification stays
-in the notification centre after the request is over, and a click is not yet
-routed to the app (when it is, it can only focus the window and show the
-request's tab). The text is never logged (Spec 0094). A notification that
+deny or answer anything. On desktop it is only shown: a delivered notification
+stays in the notification centre after the request is over, and a click is not
+yet routed to the app. On Android a tap opens the app with the request id as
+an extra of the launch intent (a `PendingIntent` that is immutable and
+belongs to this app only); the id is parsed as a UUID and can only focus the
+app and show the tab of a request that is still pending, an unknown id does
+nothing. The notification is cancelled when its request ends and when the
+activity resumes; it is marked private with a public version that carries only the
+channel name: with the stock setting the lock screen shows the full text, with
+"hide sensitive content" only the channel name. The text is never logged (Spec 0094). A notification that
 cannot be shown changes nothing about the request it observes: the reports are
 made by observers that run without registry locks and behind `catch_unwind`.
-Android shows no notification for waiting requests. Residual exposure: the
+Residual exposure: the
 existence of a request, its kind and the server name are visible (also in the
-notification history) on a locked screen; the user can switch notifications
+notification history) on a locked screen on desktop (on Android also, with the stock
+lock-screen setting; with "hide sensitive content" only the channel name shows); the user can switch notifications
 off in the settings. Also accepted: an MCP client name (cleaned, runs of
 spaces collapsed, always last) can still read like a short sentence of its
 own, since `.`, `,` and `:` stay; it cannot continue or close text of the app,
