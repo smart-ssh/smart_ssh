@@ -69,9 +69,20 @@ pub(crate) fn marks_text(
     transform.requires_confirmation(scope, kind, text)
 }
 
-/// The mark rule of the decision (issue #1855): the transform marks the text
-/// or, for a command, its preview. The single place of this rule; the
-/// decision, the edit path and the test binding all use it.
+/// The mark rule of the decision (issue #1855): a text counts as marked when
+/// the transform marked the text itself (`text_marked`) or, for a command, its
+/// preview. Every place that combines the two goes through here: the
+/// escalation facts, the edit path and the test binding.
+pub(crate) fn or_preview_mark(
+    session: &Session,
+    scope: Option<&ServerScope>,
+    text_marked: bool,
+    preview: Option<&str>,
+) -> bool {
+    text_marked || preview.is_some_and(|p| marks_text(session, scope, OutgoingKind::Command, p))
+}
+
+/// [`or_preview_mark`] for a text that is not yet queried.
 pub(crate) fn marks_text_or_preview(
     session: &Session,
     scope: Option<&ServerScope>,
@@ -79,8 +90,12 @@ pub(crate) fn marks_text_or_preview(
     text: &str,
     preview: Option<&str>,
 ) -> bool {
-    marks_text(session, scope, kind, text)
-        || preview.is_some_and(|p| marks_text(session, scope, OutgoingKind::Command, p))
+    or_preview_mark(
+        session,
+        scope,
+        marks_text(session, scope, kind, text),
+        preview,
+    )
 }
 
 /// The transform's filter preview of `command` under `scope` if it differs

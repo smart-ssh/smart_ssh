@@ -152,7 +152,7 @@ pub(super) fn merge_preview_facts(
         red_risk_reason,
         post_ingest_escalates,
         uses_stored_sudo_password,
-        transform_marks_text,
+        transform_marks_text: _,
         // Session state or origin: not derived from the preview's text.
         injection_suspected: _,
         injection_reason: _,
@@ -174,7 +174,12 @@ pub(super) fn merge_preview_facts(
     facts.uses_stored_sudo_password |= uses_stored_sudo_password;
     // The transform is asked about the preview too: with chained transforms a
     // later one may mark (insert a secret into) only its predecessor's output.
-    facts.transform_marks_text |= transform_marks_text;
+    facts.transform_marks_text = crate::orchestration::outgoing::or_preview_mark(
+        session,
+        transform_scope,
+        facts.transform_marks_text,
+        Some(&preview.text),
+    );
     facts.red_risk_reason = facts.red_risk_reason.take().or(red_risk_reason);
 }
 
