@@ -784,7 +784,8 @@ fn test_safety_probe_production_script_flags_non_root_tree() {
 /// show the old bug (checked against the line without the pin), is skipped
 /// with a printed reason. On a Linux CI runner (`CI` set) the test fails when the
 /// locale cannot be generated or no shell was exercised, so a runner without
-/// the shells cannot pass silently.
+/// the shells cannot pass silently. With `SMART_SSH_REQUIRE_ALL_SHELLS` set
+/// (the Ubuntu job), it fails unless every listed shell was exercised.
 #[cfg(unix)]
 #[test]
 fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
@@ -859,7 +860,8 @@ fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
             .output()
     };
     let mut exercised = 0;
-    for shell in ["zsh", "ksh93", "bash"] {
+    let shells = ["zsh", "ksh93", "bash"];
+    for shell in shells {
         // The shell must see the locale: `a 0xa4 x` is two characters there.
         let probe = "v=$(printf 'a\\244x'); echo ${#v}";
         match run(shell, &shell_single_quote(probe)) {
@@ -891,7 +893,8 @@ fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
     // leaving a single exercised shell.
     assert!(
         std::env::var_os("SMART_SSH_REQUIRE_ALL_SHELLS").is_none_or(|v| v.is_empty())
-            || exercised == 3,
-        "SMART_SSH_REQUIRE_ALL_SHELLS is set but only {exercised} of 3 shells were exercised"
+            || exercised == shells.len(),
+        "SMART_SSH_REQUIRE_ALL_SHELLS is set but only {exercised} of {} shells were exercised",
+        shells.len()
     );
 }
