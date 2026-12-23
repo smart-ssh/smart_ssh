@@ -501,8 +501,34 @@ fn test_safety_parser_reports_symlink_target_path() {
 }
 
 #[test]
+fn test_safety_parser_treats_every_unsafe_report_as_unsafe_entry() {
+    // Ein unbrauchbarer Pfad ist trotzdem ein unsicherer Eintrag, kein
+    // gescheiterter Check; verschiedene Meldungen bleiben verschieden.
+    let cases = [
+        ("UNSAFE /tmp/x; reboot\n", "/tmp/x; reboot"),
+        ("UNSAFE relative\n", "relative"),
+        ("UNSAFE\n", ""),
+        ("SAFE\nUNSAFE /usr\n", "/usr"),
+        ("UNSAFE /a\u{202e}b\n", "/a\\u{202e}b"),
+    ];
+    let mut seen = Vec::new();
+    for (stdout, want) in cases {
+        let got = parse_sftp_server_safety_probe(&out(0, stdout, ""), SAFETY_PATH);
+        assert_eq!(
+            got,
+            SftpServerSafety::Unsafe {
+                path: want.to_string()
+            },
+            "{stdout:?}"
+        );
+        assert!(!seen.contains(&got));
+        seen.push(got);
+    }
+}
+
+#[test]
 fn test_safety_parser_fails_closed_on_garbage_and_failure() {
-    let fallback = SftpServerSafety::Unsafe {
+    let fallback = SftpServerSafety::CheckFailed {
         path: SAFETY_PATH.to_string(),
     };
     for o in [
@@ -510,8 +536,6 @@ fn test_safety_parser_fails_closed_on_garbage_and_failure() {
         out(0, "garbage\n", ""),
         out(0, "SAFE\nSAFE\n", ""),
         out(0, "SAFE extra\n", ""),
-        out(0, "UNSAFE /tmp/x; reboot\n", ""),
-        out(0, "UNSAFE relative\n", ""),
         out(4, "", "find: no such file"),
         out(1, "SAFE\n", ""),
         CommandOutput {

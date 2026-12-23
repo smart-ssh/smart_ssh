@@ -103,7 +103,6 @@
       "hint": "Hier legt diese Instanz ihre Daten ab. Nur zur Anzeige — Inhalte werden nicht gezeigt.",
       "database": "Datenbank",
       "logs": "Logs",
-      "hostKeys": "Host-Keys",
       "wrappingFile": "Schlüsseldatei des Master-Passworts",
       "mcpSettings": "MCP-Einstellungen",
       "speechModels": "Sprachmodelle",
@@ -455,7 +454,7 @@
       "exact": "Exakt: {{patterns}}",
       "exactPerSegment": "Exakt je Teilkommando: {{patterns}}",
       "pathScoped": "Gleiches Verzeichnis: {{patterns}}",
-      "lastArgOpen": "Beliebiges letztes Argument: {{patterns}}",
+      "lastArgOpen": "Beliebige weitere Argumente: {{patterns}}",
       "subcommand": "Alle `{{names}}`-Aufrufe: {{patterns}}",
       "tool": "Alle `{{names}}`-Aufrufe: {{patterns}}"
     },

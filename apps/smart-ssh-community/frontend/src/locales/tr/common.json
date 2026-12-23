@@ -103,7 +103,6 @@
       "hint": "Bu örneğin verilerini nerede sakladığı. Yalnızca görüntüleme — dosya içerikleri gösterilmez.",
       "database": "Veritabanı",
       "logs": "Günlükler",
-      "hostKeys": "Ana makine anahtarları",
       "wrappingFile": "Ana parola anahtar dosyası",
       "mcpSettings": "MCP ayarları",
       "speechModels": "Konuşma modelleri",
@@ -455,7 +454,7 @@
       "exact": "Tam: {{patterns}}",
       "exactPerSegment": "Parça başına tam: {{patterns}}",
       "pathScoped": "Aynı dizin: {{patterns}}",
-      "lastArgOpen": "Herhangi bir son argüman: {{patterns}}",
+      "lastArgOpen": "Sonraki tüm argümanlar: {{patterns}}",
       "subcommand": "Tüm `{{names}}` çağrıları: {{patterns}}",
       "tool": "Tüm `{{names}}` çağrıları: {{patterns}}"
     },

@@ -103,7 +103,6 @@
       "hint": "Kde tato instance ukládá svá data. Pouze zobrazení — obsah souborů se nezobrazuje.",
       "database": "Databáze",
       "logs": "Logy",
-      "hostKeys": "Klíče hostitelů",
       "wrappingFile": "Soubor klíče hlavního hesla",
       "mcpSettings": "Nastavení MCP",
       "speechModels": "Řečové modely",
@@ -457,7 +456,7 @@
       "exact": "Přesně: {{patterns}}",
       "exactPerSegment": "Přesně po částech: {{patterns}}",
       "pathScoped": "Stejný adresář: {{patterns}}",
-      "lastArgOpen": "Libovolný poslední argument: {{patterns}}",
+      "lastArgOpen": "Libovolné další argumenty: {{patterns}}",
       "subcommand": "Všechna volání `{{names}}`: {{patterns}}",
       "tool": "Všechna volání `{{names}}`: {{patterns}}"
     },

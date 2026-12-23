@@ -1075,7 +1075,6 @@ async fn test_t17_the_secret_migration_keeps_the_key_and_the_secrets_out_of_the_
             os_version: Some("15.1".to_string()),
             db_path: dir.path().join("smart-ssh.db").display().to_string(),
             log_dir: dir.path().display().to_string(),
-            host_key_path: dir.path().join("host_keys.json").display().to_string(),
             provider_types: Some(vec!["anthropic".to_string()]),
             server_count: Some(1),
         },

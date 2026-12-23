@@ -164,11 +164,16 @@ pub enum SftpServerSafety {
     /// Datei und jedes übergeordnete Verzeichnis gehören root und sind weder
     /// für die Gruppe noch für andere beschreibbar.
     Safe,
-    /// Mindestens ein Eintrag ist unsicher — oder die Prüfung selbst ist
-    /// gescheitert (fail closed). `path` ist der erste auffällige Eintrag
-    /// bzw. der geprüfte Pfad, wenn die Prüfung kein verwertbares Ergebnis
-    /// lieferte.
+    /// Mindestens ein Eintrag ist unsicher; `path` ist der erste auffällige
+    /// Eintrag, den die Prüfung gemeldet hat. Bei einer unbrauchbaren Meldung
+    /// ist es deren escapete Form oder leer.
     Unsafe { path: String },
+    /// Die Prüfung selbst lieferte kein verwertbares Ergebnis (Fehler,
+    /// Exit ≠ 0, unlesbare Ausgabe) — fail closed wie `Unsafe`, aber eine
+    /// andere Aussage: `path` ist hier der geprüfte Pfad, nicht ein
+    /// gemeldeter Eintrag. Wer eine Zustimmung bindet, muss beide
+    /// unterscheiden.
+    CheckFailed { path: String },
 }
 
 /// Probe-Kommando: [`posix_sftp_server_safety_probe`] unter `/bin/sh -c`.
@@ -232,30 +237,48 @@ fn safety_probe_script(path: &str, owner_uid: &str, stop: Option<&str>) -> Strin
     )
 }
 
-/// Liest das Ergebnis von [`sftp_server_safety_probe_command`]. Alles außer
-/// Exit 0 mit genau `SAFE` ist unsicher; ein gemeldeter Pfad aus der
-/// Server-Ausgabe wird validiert, sonst gilt `checked_path`.
+/// Liest das Ergebnis von [`sftp_server_safety_probe_command`]. Nur bei Exit 0
+/// zählt eine Zeile (nach `trim` der verlustbehaftet dekodierten Ausgabe), die
+/// genau `UNSAFE` ist oder mit `UNSAFE ` beginnt, als unsicherer Eintrag — auch
+/// neben anderen Zeilen: fail closed. `path` ist dann der gemeldete Pfad, ein
+/// gültiger unverändert, sonst in escaped Form ([`str::escape_default`], ohne
+/// Steuerzeichen; nicht eindeutig umkehrbar, da Dekodierung und `trim` vorher
+/// Information verlieren), damit eine Zustimmung an genau diese Meldung
+/// gebunden bleibt und nie mit einer gescheiterten Prüfung zusammenfällt.
+/// Sonst ist alles außer Exit 0 mit genau `SAFE` `CheckFailed` für
+/// `checked_path`.
 pub fn parse_sftp_server_safety_probe(
     output: &CommandOutput,
     checked_path: &str,
 ) -> SftpServerSafety {
-    let unsafe_at = |path: &str| SftpServerSafety::Unsafe {
-        path: path.to_string(),
+    let failed = || SftpServerSafety::CheckFailed {
+        path: checked_path.to_string(),
     };
     if output.exit_code != Some(0) {
-        return unsafe_at(checked_path);
+        return failed();
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut lines = stdout.lines().map(str::trim).filter(|l| !l.is_empty());
-    let (Some(first), None) = (lines.next(), lines.next()) else {
-        return unsafe_at(checked_path);
-    };
-    if first == "SAFE" {
-        return SftpServerSafety::Safe;
+    let lines: Vec<&str> = stdout
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let reported = lines.iter().find_map(|l| {
+        (*l == "UNSAFE")
+            .then_some("")
+            .or_else(|| l.strip_prefix("UNSAFE "))
+    });
+    if let Some(p) = reported {
+        let path = if is_safe_absolute_path(p) {
+            p.to_string()
+        } else {
+            p.escape_default().to_string()
+        };
+        return SftpServerSafety::Unsafe { path };
     }
-    match first.strip_prefix("UNSAFE ") {
-        Some(p) if is_safe_absolute_path(p) || p == "/" => unsafe_at(p),
-        _ => unsafe_at(checked_path),
+    match lines.as_slice() {
+        ["SAFE"] => SftpServerSafety::Safe,
+        _ => failed(),
     }
 }
 

@@ -103,7 +103,6 @@
       "hint": "Tempat instans ini menyimpan datanya. Hanya tampilan — isi berkas tidak ditampilkan.",
       "database": "Basis data",
       "logs": "Log",
-      "hostKeys": "Kunci host",
       "wrappingFile": "Berkas kunci kata sandi utama",
       "mcpSettings": "Pengaturan MCP",
       "speechModels": "Model suara",
@@ -454,7 +453,7 @@
       "exact": "Persis: {{patterns}}",
       "exactPerSegment": "Persis per bagian: {{patterns}}",
       "pathScoped": "Direktori yang sama: {{patterns}}",
-      "lastArgOpen": "Argumen terakhir apa pun: {{patterns}}",
+      "lastArgOpen": "Argumen lanjutan apa pun: {{patterns}}",
       "subcommand": "Semua panggilan `{{names}}`: {{patterns}}",
       "tool": "Semua panggilan `{{names}}`: {{patterns}}"
     },

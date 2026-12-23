@@ -103,7 +103,6 @@
       "hint": "此实例存放数据的位置。仅供显示——不会显示文件内容。",
       "database": "数据库",
       "logs": "日志",
-      "hostKeys": "主机密钥",
       "wrappingFile": "主密码密钥文件",
       "mcpSettings": "MCP 设置",
       "speechModels": "语音模型",
@@ -454,7 +453,7 @@
       "exact": "精确：{{patterns}}",
       "exactPerSegment": "按部分精确：{{patterns}}",
       "pathScoped": "同一目录：{{patterns}}",
-      "lastArgOpen": "任意最后一个参数：{{patterns}}",
+      "lastArgOpen": "任意后续参数：{{patterns}}",
       "subcommand": "`{{names}}` 的所有调用：{{patterns}}",
       "tool": "`{{names}}` 的所有调用：{{patterns}}"
     },

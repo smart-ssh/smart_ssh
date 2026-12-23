@@ -103,7 +103,6 @@
       "hint": "Where this instance stores its data. Display only — file contents are not shown.",
       "database": "Database",
       "logs": "Logs",
-      "hostKeys": "Host keys",
       "wrappingFile": "Master password key file",
       "mcpSettings": "MCP settings",
       "speechModels": "Speech models",
@@ -455,7 +454,7 @@
       "exact": "Exact: {{patterns}}",
       "exactPerSegment": "Exact per part: {{patterns}}",
       "pathScoped": "Same directory: {{patterns}}",
-      "lastArgOpen": "Any last argument: {{patterns}}",
+      "lastArgOpen": "Any further arguments: {{patterns}}",
       "subcommand": "All `{{names}}` calls: {{patterns}}",
       "tool": "All `{{names}}` calls: {{patterns}}"
     },
