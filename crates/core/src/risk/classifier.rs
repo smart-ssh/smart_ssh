@@ -11,7 +11,7 @@ use super::patterns::{
 use super::secret_read::glob_reads_private_key;
 use super::sftp_word_check::{quoted_sftp_server_invocation, sftp_server_word_check, WordCheck};
 use super::sql_statement::{destructive_sql, SQL_DESTRUCTIVE_REASON};
-use super::types::{RiskAssessment, RiskLevel};
+use super::types::{CommandCheckFinding, RiskAssessment, RiskLevel};
 use super::unquoted_forms::{cd_into_dev, dd_writes_relative_device, unquoted_server_risk};
 
 /// Regelbasierter Klassifikator (Spec 0026, Abschnitt 2) —
@@ -289,32 +289,6 @@ fn rate_segments(
     segments
 }
 
-/// Ergebnis der Secret-Pfad- bzw. `sftp-server`-Prüfung (Issue #109).
-/// Beide Varianten eskalieren gleich (`AutoExec` → `Confirm`); sie
-/// unterscheiden nur den Grund, den der Bestätigungsdialog nennt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CommandCheckFinding {
-    /// Die Prüfung hat einen Treffer gefunden.
-    Match(&'static str),
-    /// Das Kommando ließ sich nicht prüfen (Längen- oder
-    /// Verschachtelungsgrenze) — fail-safe wie ein Treffer behandelt.
-    NotAssessable(&'static str),
-}
-
-impl CommandCheckFinding {
-    /// Die deutsche Begründung, unabhängig von der Variante.
-    pub fn reason(&self) -> &'static str {
-        match self {
-            Self::Match(reason) | Self::NotAssessable(reason) => reason,
-        }
-    }
-
-    /// `true`, wenn das Kommando nicht geprüft werden konnte.
-    pub fn is_not_assessable(&self) -> bool {
-        matches!(self, Self::NotAssessable(_))
-    }
-}
-
 const SFTP_SERVER_RED_REASON: &str =
     "Startet sftp-server (mit sudo: Dateizugriff mit Root-Rechten)";
 
@@ -323,7 +297,7 @@ const SFTP_SERVER_RED_REASON: &str =
 /// (`app-logic::orchestration::action_exec::handle_action_proposed`) macht aus
 /// `AutoExec` dann immer `Confirm` — auch gegen eine Allow-Regel.
 ///
-/// Wie bei [`secret_path_read_reason`] als ODER aufgebaut: (a) das
+/// Wie bei [`super::secret_path_read_reason`] als ODER aufgebaut: (a) das
 /// Rot-Muster des Risiko-Klassifizierers, unverändert, pro Teilkommando und
 /// in der aufgelösten Form; ODER (b) eine breitere Wort-Prüfung —
 /// quote-bewusst, auch hinter Wrappern (`env`, `timeout`, `nohup` …), in

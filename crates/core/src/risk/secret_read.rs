@@ -3,13 +3,13 @@ use crate::filter::{
     DEFAULT_MAX_COMMAND_LENGTH,
 };
 
-use super::classifier::CommandCheckFinding;
 use super::glob_pattern::{glob_has_secret_hint, glob_to_regex, split_at_redirects};
 use super::patterns::{
     secret_path_patterns, SECRET_FILE_CANDIDATES, SECRET_PATH_HINTS, SECRET_READ_COMMANDS,
     SECRET_RELATIVE_PREFIXES, SSH_KEY_GLOB_CANDIDATES,
 };
 use super::secret_directory::{archives_secret_directory, WorkBudget};
+use super::types::CommandCheckFinding;
 
 /// Spec 0068, Teil 2: liefert eine Begründung, wenn `command` den Inhalt
 /// eines Secret-Pfads in die Ausgabe bringt (oder vom Server wegträgt). Der
@@ -498,6 +498,10 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                 {
                     after_operator = glued_to_operator;
                 }
+                // `&>f`: bash reads it as one redirection, a POSIX shell such
+                // as dash as `&` (ends the stage) followed by `>f`. Both
+                // readings are kept: the word ends here and a new stage is
+                // flagged, as it was before this operator was recognised.
                 '&' if chars.clone().next() == Some('>') => {
                     if in_word {
                         current.redirection = redirect_next;
@@ -505,6 +509,7 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                         words.push(std::mem::take(&mut current));
                         in_word = false;
                     }
+                    next_stage = true;
                 }
                 c if c.is_whitespace() || matches!(c, '<' | '>' | '|' | ';' | '&' | '(' | ')') => {
                     let operator = matches!(c, '<' | '>');
@@ -876,30 +881,55 @@ pub(super) fn cd_prefixes_found(command: &str) -> (Vec<String>, bool) {
 /// `cd` at such an operator, and the operand behind it would be read as
 /// another command.
 fn without_glued_redirection_operators(command: &str) -> String {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Quote {
+        Single,
+        Double,
+        /// `$'…'`: a backslash escapes the closing quote.
+        AnsiC,
+    }
     let mut out = String::with_capacity(command.len());
-    let mut quote: Option<char> = None;
+    let mut quote: Option<Quote> = None;
     let mut previous = '\0';
-    let mut chars = command.chars().peekable();
+    // The current word with quotes and backslashes resolved, so `'cd'>f` and
+    // `\cd>f` count as `cd`. Tracked as the loop goes, not searched back.
+    let mut word = String::new();
+    let mut chars = command.chars();
     while let Some(c) = chars.next() {
         match quote {
-            Some(q) => {
-                if c == q {
+            Some(open) => {
+                let closing = match open {
+                    Quote::Single | Quote::AnsiC => '\'',
+                    Quote::Double => '"',
+                };
+                if c == closing {
                     quote = None;
-                } else if c == '\\' && q == '"' {
+                } else if c == '\\' && open != Quote::Single {
                     out.push(c);
                     if let Some(next) = chars.next() {
                         out.push(next);
+                        word.push(next);
                     }
                     previous = c;
                     continue;
+                } else {
+                    word.push(c);
                 }
             }
             None => match c {
-                '\'' | '"' => quote = Some(c),
+                '\'' => {
+                    quote = Some(if previous == '$' {
+                        Quote::AnsiC
+                    } else {
+                        Quote::Single
+                    });
+                }
+                '"' => quote = Some(Quote::Double),
                 '\\' => {
                     out.push(c);
                     if let Some(next) = chars.next() {
                         out.push(next);
+                        word.push(next);
                     }
                     previous = c;
                     continue;
@@ -909,28 +939,24 @@ fn without_glued_redirection_operators(command: &str) -> String {
                     previous = c;
                     continue;
                 }
-                '&' if chars.peek() == Some(&'>') => {
+                '&' if chars.clone().next() == Some('>') => {
                     out.push(' ');
+                    word.clear();
                     previous = c;
                     continue;
                 }
                 // A redirection glued to `cd`/`pushd` (`cd>/dev/null dir`)
                 // would be read as another program name.
                 '<' | '>'
-                    if {
-                        let word_start = out
-                            .char_indices()
-                            .rev()
-                            .find(|(_, c)| {
-                                c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')')
-                            })
-                            .map_or(0, |(index, c)| index + c.len_utf8());
-                        matches!(out[word_start..].to_lowercase().as_str(), "cd" | "pushd")
-                    } =>
+                    if word.eq_ignore_ascii_case("cd") || word.eq_ignore_ascii_case("pushd") =>
                 {
                     out.push(' ');
+                    word.clear();
                 }
-                _ => {}
+                c if c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')') => {
+                    word.clear();
+                }
+                _ => word.push(c),
             },
         }
         out.push(c);

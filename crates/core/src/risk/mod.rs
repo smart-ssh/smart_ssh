@@ -45,6 +45,6 @@ mod tests_sftp_server_args;
 #[cfg(test)]
 mod tests_ssh_key_names;
 
-pub use classifier::{sftp_server_invocation_reason, CommandCheckFinding, RuleBasedRiskClassifier};
+pub use classifier::{sftp_server_invocation_reason, RuleBasedRiskClassifier};
 pub use secret_read::secret_path_read_reason;
-pub use types::{RiskAssessment, RiskLevel};
+pub use types::{CommandCheckFinding, RiskAssessment, RiskLevel};

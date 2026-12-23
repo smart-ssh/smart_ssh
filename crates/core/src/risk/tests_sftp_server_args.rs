@@ -232,3 +232,19 @@ fn test_single_word_nested_code_string_mentions_stay_harmless() {
         );
     }
 }
+
+/// Bash reads `&>f` as one redirection, a POSIX shell such as dash as `&`
+/// followed by `>f`: both readings stay, so the word behind the operator keeps
+/// the stage start it had before `&>` was recognised.
+#[test]
+fn an_ampersand_redirection_keeps_the_stage_start_reading() {
+    for command in ["true &> sftp-server", "true &>> sftp-server"] {
+        assert!(
+            matches!(
+                sftp_server_invocation_reason(command),
+                Some(CommandCheckFinding::Match(_))
+            ),
+            "{command}"
+        );
+    }
+}
