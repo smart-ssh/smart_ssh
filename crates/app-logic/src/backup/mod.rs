@@ -48,12 +48,10 @@ pub enum BackupOpError {
     /// The database read or write of the backup failed.
     Store(persistence_sqlite::BackupStoreError),
     /// The trusted host keys could not be decoded before anything was
-    /// written, or writing them in the transaction failed (nothing changed),
-    /// or the running store could not reload them and is not readable until
-    /// the app restarts (a snapshot would lack them).
+    /// written, or writing them in the transaction failed (nothing changed).
     HostKeys,
     /// The trusted host keys could not be reloaded after an import, so an
-    /// export or safety backup would lack them: nothing was read or written;
+    /// export or safety backup would lack them: nothing was written;
     /// restart the app first.
     HostKeysRestart,
     /// The file could not be written.
@@ -79,8 +77,10 @@ impl std::fmt::Display for BackupOpError {
             Self::Format(e) => write!(f, "{e}"),
             Self::KeyUnreadable => f.write_str("the stored backup key cannot be read"),
             Self::Store(e) => write!(f, "{e}"),
-            Self::HostKeys => f.write_str("the trusted host keys could not be prepared or written, or they could not be reloaded after an import (restart the app)"),
-            Self::HostKeysRestart => f.write_str("the trusted host keys could not be reloaded after an import (restart the app)"),
+            Self::HostKeys => f.write_str("the trusted host keys could not be prepared or written"),
+            Self::HostKeysRestart => f.write_str(
+                "the trusted host keys could not be reloaded after an import (restart the app)",
+            ),
             Self::Write => f.write_str("the backup file could not be written"),
             Self::Read => f.write_str("the backup file could not be read"),
             Self::Invalid(what) => write!(f, "the backup content is not valid: {what}"),
