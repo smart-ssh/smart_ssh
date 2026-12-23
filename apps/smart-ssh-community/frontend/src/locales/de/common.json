@@ -124,7 +124,8 @@
     "remove": "Zeile entfernen",
     "addRow": "+ Zuordnung",
     "loadFailed": "Dateityp-Zuordnungen konnten nicht geladen werden.",
-    "pickAppTitle": "Programm auswählen"
+    "pickAppTitle": "Programm auswählen",
+    "invalidExtension": "Gib genau eine Endung wie .conf ein – ohne Leerzeichen, Schrägstriche oder weitere Punkte."
   },
   "featureLocked": {
     "title": "Diese Funktion erfordert einen kostenpflichtigen Plan",

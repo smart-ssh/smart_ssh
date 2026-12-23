@@ -124,7 +124,8 @@
     "remove": "移除此行",
     "addRow": "+ 映射",
     "loadFailed": "无法加载文件类型映射。",
-    "pickAppTitle": "选择应用程序"
+    "pickAppTitle": "选择应用程序",
+    "invalidExtension": "请输入单个扩展名,如 .conf,不含空格、斜杠或其他点。"
   },
   "featureLocked": {
     "title": "此功能需要付费套餐",

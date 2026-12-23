@@ -124,7 +124,8 @@
     "remove": "Usuń wiersz",
     "addRow": "+ Przypisanie",
     "loadFailed": "Nie udało się wczytać przypisań typów plików.",
-    "pickAppTitle": "Wybierz aplikację"
+    "pickAppTitle": "Wybierz aplikację",
+    "invalidExtension": "Wpisz jedno rozszerzenie, np. .conf – bez spacji, ukośników ani dodatkowych kropek."
   },
   "featureLocked": {
     "title": "Ta funkcja wymaga płatnego planu",

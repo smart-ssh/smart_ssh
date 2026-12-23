@@ -124,7 +124,8 @@
     "remove": "Remove row",
     "addRow": "+ Mapping",
     "loadFailed": "Could not load file type mappings.",
-    "pickAppTitle": "Select application"
+    "pickAppTitle": "Select application",
+    "invalidExtension": "Enter a single extension such as .conf – no spaces, slashes or further dots."
   },
   "featureLocked": {
     "title": "This feature requires a paid plan",

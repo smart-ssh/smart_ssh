@@ -124,7 +124,8 @@
     "remove": "Rimuovi riga",
     "addRow": "+ Associazione",
     "loadFailed": "Impossibile caricare le associazioni dei tipi di file.",
-    "pickAppTitle": "Seleziona applicazione"
+    "pickAppTitle": "Seleziona applicazione",
+    "invalidExtension": "Inserisci una sola estensione come .conf, senza spazi, barre o altri punti."
   },
   "featureLocked": {
     "title": "Questa funzione richiede un piano a pagamento",

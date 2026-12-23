@@ -124,7 +124,8 @@
     "remove": "Supprimer la ligne",
     "addRow": "+ Association",
     "loadFailed": "Impossible de charger les associations de types de fichiers.",
-    "pickAppTitle": "Sélectionner l’application"
+    "pickAppTitle": "Sélectionner l’application",
+    "invalidExtension": "Saisissez une seule extension comme .conf – sans espaces, barres obliques ni autres points."
   },
   "featureLocked": {
     "title": "Cette fonction nécessite une offre payante",

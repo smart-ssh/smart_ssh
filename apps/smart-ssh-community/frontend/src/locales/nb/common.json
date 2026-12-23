@@ -124,7 +124,8 @@
     "remove": "Fjern rad",
     "addRow": "+ Tilordning",
     "loadFailed": "Kunne ikke laste filtypetilordningene.",
-    "pickAppTitle": "Velg program"
+    "pickAppTitle": "Velg program",
+    "invalidExtension": "Skriv inn én filendelse som .conf – uten mellomrom, skråstreker eller flere punktum."
   },
   "featureLocked": {
     "title": "Denne funksjonen krever en betalt plan",

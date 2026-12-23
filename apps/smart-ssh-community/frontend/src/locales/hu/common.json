@@ -124,7 +124,8 @@
     "remove": "Sor eltávolítása",
     "addRow": "+ Hozzárendelés",
     "loadFailed": "A fájltípus-hozzárendelések nem tölthetők be.",
-    "pickAppTitle": "Alkalmazás kiválasztása"
+    "pickAppTitle": "Alkalmazás kiválasztása",
+    "invalidExtension": "Adj meg egyetlen kiterjesztést, például .conf – szóköz, perjel és további pont nélkül."
   },
   "featureLocked": {
     "title": "Ehhez a funkcióhoz fizetős csomag szükséges",

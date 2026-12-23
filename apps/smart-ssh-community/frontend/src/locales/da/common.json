@@ -124,7 +124,8 @@
     "remove": "Fjern række",
     "addRow": "+ Tilknytning",
     "loadFailed": "Filtypetilknytninger kunne ikke indlæses.",
-    "pickAppTitle": "Vælg program"
+    "pickAppTitle": "Vælg program",
+    "invalidExtension": "Angiv én filendelse som .conf – uden mellemrum, skråstreger eller flere punktummer."
   },
   "featureLocked": {
     "title": "Denne funktion kræver et betalt abonnement",

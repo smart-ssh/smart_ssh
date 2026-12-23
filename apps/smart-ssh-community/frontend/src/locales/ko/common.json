@@ -124,7 +124,8 @@
     "remove": "행 제거",
     "addRow": "+ 매핑",
     "loadFailed": "파일 형식 매핑을 불러오지 못했습니다.",
-    "pickAppTitle": "애플리케이션 선택"
+    "pickAppTitle": "애플리케이션 선택",
+    "invalidExtension": ".conf 같은 확장자를 하나만 입력하세요(공백, 슬래시, 추가 점 불가)."
   },
   "featureLocked": {
     "title": "이 기능은 유료 플랜이 필요합니다",

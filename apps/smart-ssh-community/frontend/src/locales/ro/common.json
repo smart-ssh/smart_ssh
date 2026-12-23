@@ -124,7 +124,8 @@
     "remove": "Elimină rândul",
     "addRow": "+ Asociere",
     "loadFailed": "Asocierile tipurilor de fișiere nu au putut fi încărcate.",
-    "pickAppTitle": "Selectați aplicația"
+    "pickAppTitle": "Selectați aplicația",
+    "invalidExtension": "Introdu o singură extensie, de exemplu .conf – fără spații, bare oblice sau alte puncte."
   },
   "featureLocked": {
     "title": "Această funcție necesită un abonament plătit",

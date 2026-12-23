@@ -176,6 +176,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     // Issue #2111: the backend opens the program picker and writes the setting.
     // The fake "picks" a fixed program; a test overrides the command for a
     // cancelled or a refused pick.
+    list_file_type_programs: () => store.fileTypeDefaultApps ?? {},
     pick_file_type_program: ({ extension }) => {
       const program = "/usr/bin/gedit";
       store.fileTypeDefaultApps = {

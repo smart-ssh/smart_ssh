@@ -1,4 +1,4 @@
-use super::file_type_program::FILE_TYPE_APPS_KEY;
+use super::file_type_program::read_file_type_apps;
 use super::*;
 use app_logic::error::ResultCodeExt;
 
@@ -354,8 +354,8 @@ pub async fn write_edit_copy_text(
 /// the settings store) or, without one, the system's default application
 /// and, if that fails, a plain text editor (`open_or_fall_back`).
 /// The webview names only the copy as an argument of this command; the
-/// program comes from the stored `fileTypeDefaultApps` setting. The webview
-/// cannot write that setting (only `pick_file_type_program` does; a program
+/// program comes from the backend-only file of programs per file type. The
+/// webview cannot write it (only `pick_file_type_program` does; a program
 /// set before that command existed is still read), so the program is
 /// checked here too (`accepted_program`): a shell, interpreter, terminal,
 /// scheduler, launcher, a script run by one of these, a program that cannot
@@ -372,12 +372,9 @@ pub async fn open_edit_copy(
     local_path: String,
 ) -> CommandResult<()> {
     use tauri_plugin_opener::OpenerExt;
-    use tauri_plugin_store::StoreExt;
-    let apps = app
-        .store(crate::settings_store::settings_store_file())
-        .ok()
-        .and_then(|store| store.get(FILE_TYPE_APPS_KEY))
-        .unwrap_or_default();
+    // Unreadable programs mean none set: a program type is then refused and
+    // any other type goes to the default application, as before.
+    let apps = read_file_type_apps(&app).unwrap_or_default();
     let os = app_logic::local_open::DesktopOs::current();
     open_edit_copy_with(
         &state.sessions,

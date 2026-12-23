@@ -829,12 +829,15 @@ Risks we know about and accept, with the reason.
   again from the name on disk and reads the application set for it from the
   settings. The webview names only the copy to this command and has no
   permission to open paths. It cannot write the stored program either
-  (issue #2111): `set_ui_preference` refuses `fileTypeDefaultApps`, and the
+  (issue #2111): the programs live in a file next to the settings that only
+  the backend reads and writes, not in the settings store (the store plugin
+  would let the webview replace the in-memory store, with a program in it),
+  `set_ui_preference` refuses `fileTypeDefaultApps`, and the
   program is set only by the backend command `pick_file_type_program`, which
   opens the native file dialog itself (the webview passes an extension and a
   title, never a path), applies the check below to the choice and stores only
   an accepted, resolved path. A program entered by hand before that change
-  stays in the settings, so the backend judges the program on every use too: a bare name is resolved through the search
+  is still read from the settings file on disk until the user re-chooses or removes it, so the backend judges the program on every use too: a bare name is resolved through the search
   path, a symlink is followed, and the file it leads to is judged as well as
   the name that was set. The program is refused when it is a shell, script
   interpreter, scheduler, terminal, loader or launcher (including versioned

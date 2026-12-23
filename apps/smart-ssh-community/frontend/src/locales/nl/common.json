@@ -124,7 +124,8 @@
     "remove": "Rij verwijderen",
     "addRow": "+ Koppeling",
     "loadFailed": "Bestandstypekoppelingen konden niet worden geladen.",
-    "pickAppTitle": "Toepassing kiezen"
+    "pickAppTitle": "Toepassing kiezen",
+    "invalidExtension": "Voer één extensie in zoals .conf, zonder spaties, schuine strepen of extra punten."
   },
   "featureLocked": {
     "title": "Deze functie vereist een betaald abonnement",

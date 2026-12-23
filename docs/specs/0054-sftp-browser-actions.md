@@ -543,17 +543,25 @@ Die Bearbeitungskopie behält den Originalnamen.
   „Programm wählen…“ (sie ist erst nutzbar, wenn eine Endung eingetragen ist)
   und die Anzeige des gewählten Programms. Den Dialog öffnet die App selbst;
   die Oberfläche übergibt weder einen Pfad noch kann sie die Einstellung
-  schreiben, ein Pfad, der nicht aus dem Dialog stammt, wird nie gespeichert.
+  schreiben, auch nicht über die Ablage der übrigen Einstellungen: die
+  Programme liegen in einer Datei, die nur die App selbst liest und
+  schreibt. Ein Pfad, der nicht aus dem Dialog stammt, wird nie gespeichert.
   Die App prüft die Wahl wie beim Öffnen (Teil 4, Schritt 2) und speichert
   sie nur, wenn sie angenommen wird; sie speichert den aufgelösten Pfad. Eine
   abgelehnte Wahl erscheint als Fehlermeldung in der Sprache der App, und die
   Einstellung bleibt, wie sie war. Bricht der Nutzer den Dialog ab, ändert
-  sich nichts. Eine Zeile lässt sich entfernen; eine Zeile mit Programm kann
-  mit „Programm wählen…“ neu gesetzt werden, ihre Endung nicht mehr. Unter
+  sich nichts. Eine Endung, die die App ablehnen würde (Leerraum, Schrägstrich oder
+  ein weiterer Punkt darin), zeigt einen Hinweis, und „Programm wählen…“
+  bleibt gesperrt. Gibt es eine Endung schon, ersetzt die neue Wahl deren
+  Programm, und doppelte Zeilen verschwinden. Eine Zeile lässt sich
+  entfernen; eine Zeile mit Programm kann mit „Programm wählen…“ neu gesetzt
+  werden, ihre Endung nicht mehr. Unter
   Android gibt es keinen Programmdialog; dort bleibt es bei der bisherigen
   Einstellung.
 - **Bestehende Einstellungen:** Ein früher von Hand eingetragenes Programm
-  bleibt erhalten und wird angezeigt. Es wird bei jedem Öffnen wie ein frisch
+  bleibt erhalten und wird angezeigt; es lässt sich auch dann entfernen oder
+  neu wählen, wenn seine Endung (z. B. `.tar.gz`) so nicht mehr eingegeben
+  werden könnte. Es wird bei jedem Öffnen wie ein frisch
   gewähltes geprüft (Teil 4, Schritt 2); besteht es die Prüfung nicht, öffnet
   die App die Kopie nicht und meldet es. Es gilt, bis der Nutzer es neu wählt
   oder entfernt.

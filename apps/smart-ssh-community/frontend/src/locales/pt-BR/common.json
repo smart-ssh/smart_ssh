@@ -124,7 +124,8 @@
     "remove": "Remover linha",
     "addRow": "+ Associação",
     "loadFailed": "Não foi possível carregar as associações de tipos de arquivo.",
-    "pickAppTitle": "Selecionar aplicativo"
+    "pickAppTitle": "Selecionar aplicativo",
+    "invalidExtension": "Informe uma única extensão como .conf, sem espaços, barras ou outros pontos."
   },
   "featureLocked": {
     "title": "Este recurso requer um plano pago",

@@ -72,6 +72,48 @@ describe("FileTypeSettings (Spec 0054, Teil 5; issue #2111)", () => {
     expect(screen.getByText(".log")).toBeInTheDocument();
   });
 
+  it("a second draft row of the same extension is dropped when the first one gets its program", async () => {
+    vi.mocked(loadFileTypeApps).mockResolvedValue({});
+    vi.mocked(pickFileTypeProgram).mockResolvedValue("/usr/bin/less");
+    renderSettings();
+    await settleInitialLoad();
+
+    fireEvent.click(screen.getByText("+ Zuordnung"));
+    fireEvent.click(screen.getByText("+ Zuordnung"));
+    const inputs = screen.getAllByPlaceholderText(".conf");
+    fireEvent.change(inputs[0], { target: { value: "log" } });
+    fireEvent.change(inputs[1], { target: { value: "LOG" } });
+    fireEvent.click(screen.getAllByText("Programm wählen…")[0]);
+
+    expect(await screen.findByText("/usr/bin/less")).toBeInTheDocument();
+    expect(screen.getAllByTestId("file-type-program")).toHaveLength(1);
+    expect(screen.queryAllByPlaceholderText(".conf")).toHaveLength(0);
+  });
+
+  it("an extension the backend would refuse shows a translated hint and cannot be chosen", async () => {
+    vi.mocked(loadFileTypeApps).mockResolvedValue({});
+    vi.mocked(pickFileTypeProgram).mockClear();
+    renderSettings();
+    await settleInitialLoad();
+
+    await addDraftRow("tar.gz");
+    const hint = await screen.findByText(/Gib genau eine Endung/);
+    expect(screen.getByPlaceholderText(".conf")).toHaveAttribute("aria-describedby", hint.id);
+    expect(screen.getByText("Programm wählen…").closest("button")).toBeDisabled();
+    expect(pickFileTypeProgram).not.toHaveBeenCalled();
+  });
+
+  it("a stored program of an extension that cannot be entered today can be re-chosen", async () => {
+    vi.mocked(loadFileTypeApps).mockResolvedValue({ ".tar.gz": "/usr/bin/old" });
+    vi.mocked(pickFileTypeProgram).mockResolvedValue("/usr/bin/new");
+    renderSettings();
+    await screen.findByText("/usr/bin/old");
+
+    fireEvent.click(screen.getByText("Programm wählen…"));
+    expect(await screen.findByText("/usr/bin/new")).toBeInTheDocument();
+    expect(pickFileTypeProgram).toHaveBeenCalledWith(".tar.gz", expect.any(String));
+  });
+
   it("cancelling the picker leaves the row unchanged", async () => {
     vi.mocked(loadFileTypeApps).mockResolvedValue({ ".conf": "/usr/bin/code" });
     vi.mocked(pickFileTypeProgram).mockResolvedValue(null);

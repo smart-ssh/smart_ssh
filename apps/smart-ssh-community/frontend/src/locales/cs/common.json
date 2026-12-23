@@ -124,7 +124,8 @@
     "remove": "Odebrat řádek",
     "addRow": "+ Přiřazení",
     "loadFailed": "Přiřazení typů souborů se nepodařilo načíst.",
-    "pickAppTitle": "Vybrat aplikaci"
+    "pickAppTitle": "Vybrat aplikaci",
+    "invalidExtension": "Zadejte jednu příponu, např. .conf – bez mezer, lomítek a dalších teček."
   },
   "featureLocked": {
     "title": "Tato funkce vyžaduje placený tarif",

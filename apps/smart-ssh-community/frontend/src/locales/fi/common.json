@@ -124,7 +124,8 @@
     "remove": "Poista rivi",
     "addRow": "+ Yhdistäminen",
     "loadFailed": "Tiedostotyyppien yhdistämisiä ei voitu ladata.",
-    "pickAppTitle": "Valitse sovellus"
+    "pickAppTitle": "Valitse sovellus",
+    "invalidExtension": "Anna yksi tiedostopääte, kuten .conf – ilman välilyöntejä, vinoviivoja tai muita pisteitä."
   },
   "featureLocked": {
     "title": "Ominaisuus vaatii maksullisen tilauksen",

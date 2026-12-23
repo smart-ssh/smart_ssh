@@ -124,7 +124,8 @@
     "remove": "Hapus baris",
     "addRow": "+ Pemetaan",
     "loadFailed": "Tidak dapat memuat pemetaan jenis berkas.",
-    "pickAppTitle": "Pilih aplikasi"
+    "pickAppTitle": "Pilih aplikasi",
+    "invalidExtension": "Masukkan satu ekstensi seperti .conf, tanpa spasi, garis miring, atau titik lain."
   },
   "featureLocked": {
     "title": "Fitur ini memerlukan paket berbayar",

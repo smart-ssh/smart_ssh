@@ -124,7 +124,8 @@
     "remove": "Xóa dòng",
     "addRow": "+ Ánh xạ",
     "loadFailed": "Không thể tải ánh xạ loại tệp.",
-    "pickAppTitle": "Chọn ứng dụng"
+    "pickAppTitle": "Chọn ứng dụng",
+    "invalidExtension": "Nhập một phần mở rộng như .conf, không có dấu cách, dấu gạch chéo hoặc dấu chấm khác."
   },
   "featureLocked": {
     "title": "Tính năng này cần gói trả phí",

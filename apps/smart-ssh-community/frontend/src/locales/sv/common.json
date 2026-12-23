@@ -124,7 +124,8 @@
     "remove": "Ta bort rad",
     "addRow": "+ Koppling",
     "loadFailed": "Det gick inte att läsa in filtypskopplingarna.",
-    "pickAppTitle": "Välj program"
+    "pickAppTitle": "Välj program",
+    "invalidExtension": "Ange en enda filändelse som .conf – utan blanksteg, snedstreck eller fler punkter."
   },
   "featureLocked": {
     "title": "Den här funktionen kräver en betald plan",

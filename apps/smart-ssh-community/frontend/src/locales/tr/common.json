@@ -124,7 +124,8 @@
     "remove": "Satırı kaldır",
     "addRow": "+ Eşleme",
     "loadFailed": "Dosya türü eşlemeleri yüklenemedi.",
-    "pickAppTitle": "Uygulama seç"
+    "pickAppTitle": "Uygulama seç",
+    "invalidExtension": "Tek bir uzantı girin, örneğin .conf – boşluk, eğik çizgi veya başka nokta olmadan."
   },
   "featureLocked": {
     "title": "Bu özellik ücretli plan gerektirir",
