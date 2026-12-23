@@ -322,8 +322,12 @@ async fn confirmed_import_is_refused_when_the_store_needs_a_restart_meanwhile() 
     let code = BackupKey::create_with_code(&a.backup).await.unwrap();
     let file = export_to(&a, "a.sshbackup").await;
 
+    // No host keys locally: an empty map equals the safety backup's, so only
+    // the restart refusal can fail the comparison.
     let b = empty_fixture().await;
-    seed(&b, &build("B", 1, 1, 1)).await;
+    let mut local = build("B", 1, 1, 1);
+    local.host_keys.clear();
+    seed(&b, &local).await;
     BackupKey::create_with_code(&b.backup).await.unwrap();
     let before = state(&b).await.counts();
     let safety = b.dir.path().join("safety");
