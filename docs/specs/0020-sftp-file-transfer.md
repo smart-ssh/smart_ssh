@@ -193,9 +193,10 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    die Zieldatei seit der Vorschau geändert (oder ist sie neu entstanden),
    wird nicht geschrieben: Der Nutzer sieht einen Hinweis, die KI bekommt
    denselben Text und kann einen neuen Vorschlag machen. Verglichen wird, wo
-   lesbar, der Inhalt, sonst Größe und Änderungszeit; war die Datei bei der
-   Vorschau lesbar, beim Schreiben aber nicht mehr prüfbar, wird ebenfalls
-   nicht geschrieben. War bei der Vorschau nichts feststellbar, gilt das
+   lesbar, der Inhalt, sonst Größe und Änderungszeit. War der Inhalt bei der
+   Vorschau lesbar, bestätigt ihn nur wieder der Inhalt: Ist die Datei beim
+   Schreiben nicht mehr lesbar oder prüfbar, wird nicht geschrieben (kein
+   Ausweichen auf Größe und Änderungszeit). War bei der Vorschau nichts feststellbar, gilt das
    Verhalten wie bisher. Die Ablehnung steht im Aktivitätsprotokoll als
    fehlgeschlagenes Schreiben, spätere Aktionen derselben KI-Antwort
    brauchen danach eine Bestätigung; ein erfolgreiches Schreiben vermerkt, ob

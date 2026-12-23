@@ -3,7 +3,11 @@
 //! 0083: reine Verschiebung aus `orchestration.rs`, keine
 //! Verhaltensänderung).
 
-use crate::orchestration::proposal_base::ProposalBase;
+use crate::orchestration::proposal_base::{ProposalBase, ReadTarget};
+
+/// `stat` size (where the server reports one) and modification time of a
+/// write target, as the write flow read them.
+type StatRead = (Option<u64>, Option<chrono::DateTime<chrono::Utc>>);
 use uuid::Uuid;
 
 use super::approval::ApprovedFileWrite;
@@ -473,6 +477,7 @@ async fn write_via_sftp_with_backup(
     path: &str,
     content: &str,
     existed: bool,
+    stat: StatRead,
     reviewed: &ProposalBase,
 ) -> Result<WriteStep, SshError> {
     let backup_path = if existed {
@@ -493,7 +498,12 @@ async fn write_via_sftp_with_backup(
     };
     // Issue #2110: the backup read is the last look at the old content, so it
     // is compared with the reviewed one right before the file is replaced.
-    if reviewed.differs_from_read_content(existed, sha256_before.as_deref()) {
+    if reviewed.differs_from_read(&ReadTarget {
+        existed,
+        sha256: sha256_before.as_deref(),
+        size: stat.0,
+        modified: stat.1,
+    }) {
         if let Some(backup) = &backup_path {
             // Nothing is replaced, so the copy that was just made is not
             // needed; best effort, the refusal is what matters.
@@ -577,6 +587,8 @@ fn backup_size_mismatch(path: &str) -> SshError {
 }
 
 mod sudo_backup;
+#[cfg(test)]
+mod tests_base;
 use sudo_backup::copy_to_backup_via_sudo;
 
 /// Spec 0020, Abschnitt 4.3: Sudo-Rechte-Fallback, nachdem der reguläre
@@ -601,6 +613,7 @@ async fn write_via_sudo_fallback(
     old_mode: Option<u32>,
     old_size: Option<u64>,
     password: &secrecy::SecretString,
+    stat: StatRead,
     reviewed: &ProposalBase,
 ) -> Result<WriteStep, SshError> {
     // The commands below carry the paths as octal digits (see
@@ -635,14 +648,41 @@ async fn write_via_sudo_fallback(
         }
     }
 
-    // Issue #2110: a hash that could be read is compared with the reviewed one
-    // before anything is copied or installed.
-    if reviewed.differs_from_read_content(existed, sha256_before.as_deref()) {
+    // Issue #2110: what could be read so far is compared with the reviewed
+    // content before anything is copied or installed.
+    fn read(existed: bool, sha256: Option<&str>, (size, modified): StatRead) -> ReadTarget<'_> {
+        ReadTarget {
+            existed,
+            sha256,
+            size,
+            modified,
+        }
+    }
+    if reviewed.differs_from_read(&read(existed, sha256_before.as_deref(), stat)) {
         return Ok(WriteStep::BaseChanged);
     }
 
     if let Some(backup) = &backup_path {
         copy_to_backup_via_sudo(approval, session, path, backup, old_size, password).await?;
+        // The copy is the last look at the old content: its hash (where SFTP
+        // can read it) is compared with the reviewed one right before
+        // `install`. A reviewed hash that the copy cannot confirm stops the
+        // write; without one, the `stat` of the write flow was compared above.
+        let copy_hash = {
+            let mut guard = session.lock_sftp().await;
+            match guard.sftp() {
+                Some(sftp) => match hash_old_content(sftp, backup, old_size.unwrap_or(0)).await {
+                    OldContentHash::Hash(hash) => Some(hash),
+                    OldContentHash::Unreadable | OldContentHash::Exceeded => None,
+                },
+                None => None,
+            }
+        };
+        if reviewed.differs_from_read(&read(existed, copy_hash.as_deref(), stat)) {
+            // Nothing is replaced: best effort to drop the copy just made.
+            let _ = sudo_backup::remove_via_sudo(approval, session, backup, password).await;
+            return Ok(WriteStep::BaseChanged);
+        }
     }
 
     // `install -m` statt `mv`, um Rechte/Eigentümer des Ziels in einem
@@ -772,14 +812,19 @@ pub(crate) async fn execute_write_remote_file(
         let mut guard = session.lock_sftp().await;
         match guard.sftp_or_err() {
             Ok(sftp) => Ok(match sftp.stat(&path).await {
-                Ok(entry) => (true, Some(entry.permissions), Some(entry.size)),
-                Err(_) => (false, None, None),
+                Ok(entry) => (
+                    true,
+                    Some(entry.permissions),
+                    Some(entry.size),
+                    (entry.size_reported.then_some(entry.size), entry.modified),
+                ),
+                Err(_) => (false, None, None, (None, None)),
             }),
             // s. `execute_read_remote_file`: melden erst nach dem Block.
             Err(err) => Err(err),
         }
     };
-    let (existed, old_mode, stat_size) = match stat_result {
+    let (existed, old_mode, stat_size, stat_read) = match stat_result {
         Ok(found) => found,
         Err(err) => {
             return emit_sftp_channel_error(
@@ -795,7 +840,9 @@ pub(crate) async fn execute_write_remote_file(
     };
 
     let reviewed = &approved.evaluated().base;
-    let regular = write_via_sftp_with_backup(session, &path, wire_content, existed, reviewed).await;
+    let regular =
+        write_via_sftp_with_backup(session, &path, wire_content, existed, stat_read, reviewed)
+            .await;
 
     let (done, used_sudo_password) = match regular {
         Ok(WriteStep::Written(done)) => (done, false),
@@ -890,6 +937,7 @@ pub(crate) async fn execute_write_remote_file(
                 old_mode,
                 stat_size,
                 &password,
+                stat_read,
                 reviewed,
             )
             .await
@@ -1033,76 +1081,6 @@ mod hash_tests {
         );
         let missing = hash_old_content(&mut sftp, "/nope", 10).await;
         assert_eq!(missing, OldContentHash::Unreadable);
-    }
-
-    /// Issue #2110: the content the write path reads for its backup is
-    /// compared with the reviewed one right before the file is replaced: a
-    /// file that differs is not written, one that equals it is.
-    #[tokio::test]
-    async fn test_write_path_refuses_content_that_differs_from_the_reviewed_one() {
-        use crate::orchestration::proposal_base::{FileIdentity, ProposalBase};
-        let session = crate::orchestration::test_support::test_session_allowing_everything(
-            vec![],
-            crate::orchestration::test_support::MockSshTransport::default(),
-        );
-        let sftp = MockSftpSession::new().with_file("/f", b"old".to_vec());
-        session.set_sftp_for_tests(Box::new(sftp.clone())).await;
-        let reviewed_for = |content: &[u8]| {
-            ProposalBase::File(FileIdentity {
-                size: Some(content.len() as u64),
-                modified: None,
-                sha256: Some(sha256_hex(content)),
-            })
-        };
-        let step =
-            write_via_sftp_with_backup(&session, "/f", "new", true, &reviewed_for(b"was")).await;
-        assert!(matches!(step, Ok(WriteStep::BaseChanged)));
-        assert_eq!(sftp.file_content("/f"), Some(b"old".to_vec()));
-        assert_eq!(sftp.paths(), vec!["/f".to_string()], "no backup left");
-        let step =
-            write_via_sftp_with_backup(&session, "/f", "new", true, &reviewed_for(b"old")).await;
-        assert!(matches!(step, Ok(WriteStep::Written(_))));
-        assert_eq!(sftp.file_content("/f"), Some(b"new".to_vec()));
-    }
-
-    /// Issue #2110: the sudo fallback compares the hash it reads before
-    /// copying or installing anything.
-    #[tokio::test]
-    async fn test_sudo_path_refuses_content_that_differs_from_the_reviewed_one() {
-        use crate::orchestration::approval::ApprovedFileWrite;
-        use crate::orchestration::outgoing::EvaluatedOutgoing;
-        use crate::orchestration::proposal_base::{FileIdentity, ProposalBase};
-        let session = crate::orchestration::test_support::test_session_allowing_everything(
-            vec![],
-            crate::orchestration::test_support::MockSshTransport::default(),
-        );
-        let sftp = MockSftpSession::new().with_file("/f", b"old".to_vec());
-        session.set_sftp_for_tests(Box::new(sftp.clone())).await;
-        let reviewed = ProposalBase::File(FileIdentity {
-            size: Some(3),
-            modified: None,
-            sha256: Some(sha256_hex(b"was")),
-        });
-        let approval =
-            ApprovedFileWrite::new("/f".into(), "new".into(), EvaluatedOutgoing::default());
-        let step = write_via_sudo_fallback(
-            &approval,
-            &session,
-            "/f",
-            "new",
-            true,
-            Some(0o644),
-            Some(3),
-            &secrecy::SecretString::from("pw".to_string()),
-            &reviewed,
-        )
-        .await;
-        assert!(matches!(step, Ok(WriteStep::BaseChanged)));
-        assert_eq!(
-            sftp.paths(),
-            vec!["/f".to_string()],
-            "no copy, no temp file"
-        );
     }
 }
 

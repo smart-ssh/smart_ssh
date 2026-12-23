@@ -28,16 +28,17 @@ pub(crate) struct FileIdentity {
 }
 
 impl FileIdentity {
-    /// Compares two readings of the same path: by content hash when both have
-    /// one (a touched but identical file is unchanged), otherwise by size and
-    /// modification time; [`BaseCheck::NotVerifiable`] when neither pair is
-    /// known.
+    /// Compares two readings of the same path. When the reviewed one has a
+    /// content hash, only a hash can confirm it: a re-read without one (the
+    /// content is no longer readable, or larger than the preview cap) is a
+    /// change, never a fallback to size and modification time. Without a
+    /// reviewed hash, size and modification time decide;
+    /// [`BaseCheck::NotVerifiable`] when the server reported no size.
     pub(crate) fn compare(&self, now: &Self) -> BaseCheck {
-        if let (Some(before), Some(after)) = (&self.sha256, &now.sha256) {
-            return if before == after {
-                BaseCheck::Unchanged
-            } else {
-                BaseCheck::Changed
+        if let Some(before) = &self.sha256 {
+            return match &now.sha256 {
+                Some(after) if before == after => BaseCheck::Unchanged,
+                _ => BaseCheck::Changed,
             };
         }
         match (self.size, now.size) {
@@ -53,11 +54,23 @@ impl FileIdentity {
     }
 }
 
+/// What the write flow itself read of the target right before it replaces it.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ReadTarget<'a> {
+    pub(crate) existed: bool,
+    /// SHA-256 (hex) of the bytes the flow read or copied, where it could.
+    pub(crate) sha256: Option<&'a str>,
+    /// Size and modification time of the file as `stat` reported them.
+    pub(crate) size: Option<u64>,
+    pub(crate) modified: Option<DateTime<Utc>>,
+}
+
 /// What the user reviewed, as far as it could be read when it was proposed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) enum ProposalBase {
-    /// Nothing was read (no preview, the target was not readable, or the
-    /// action is not a write): the write is not checked, as before #2110.
+    /// Nothing was read when the action was proposed (SFTP unavailable, or
+    /// `stat` failed), or the action carries no base. A file write with this
+    /// base is not checked, as before #2110; a note update with it is refused.
     #[default]
     Unknown,
     /// The file did not exist.
@@ -70,24 +83,28 @@ pub(crate) enum ProposalBase {
 }
 
 impl ProposalBase {
-    /// Whether the file the write path just read (`existed`, and the hash of
-    /// the bytes it backed up or hashed, where it could read them) differs
-    /// from what the user reviewed. A hash that is missing on either side is
-    /// no difference here; only the earlier `stat`/size comparison covers that
-    /// case, so a change between that comparison and this read stays open.
-    pub(crate) fn differs_from_read_content(
-        &self,
-        existed: bool,
-        sha256_before: Option<&str>,
-    ) -> bool {
+    /// Whether the file the write path just read differs from what the user
+    /// reviewed. A reviewed hash needs a hash of the bytes just read (none is
+    /// a difference); without a reviewed hash the `stat` size and modification
+    /// time are compared. The target-without-size case cannot be compared and
+    /// is not a difference (see [`BaseCheck::NotVerifiable`]).
+    pub(crate) fn differs_from_read(&self, read: &ReadTarget<'_>) -> bool {
         match self {
-            Self::FileAbsent => existed,
+            Self::FileAbsent => read.existed,
             Self::File(reviewed) => {
-                !existed
-                    || matches!(
-                        (&reviewed.sha256, sha256_before),
-                        (Some(reviewed), Some(read)) if reviewed != read
-                    )
+                if !read.existed {
+                    return true;
+                }
+                if let Some(before) = &reviewed.sha256 {
+                    return read.sha256 != Some(before.as_str());
+                }
+                match (reviewed.size, read.size) {
+                    (Some(before), Some(now)) => {
+                        before != now || reviewed.modified != read.modified
+                    }
+                    (Some(_), None) => true,
+                    (None, _) => false,
+                }
             }
             Self::Unknown | Self::Note { .. } => false,
         }
@@ -173,10 +190,21 @@ mod tests {
     }
 
     #[test]
-    fn test_unreadable_content_falls_back_to_size_and_modification_time() {
+    fn test_reviewed_hash_is_never_confirmed_by_size_and_modification_time() {
+        let before = identity(Some(3), Some("aa"));
+        assert_eq!(before.compare(&identity(Some(3), None)), BaseCheck::Changed);
+        assert_eq!(before.compare(&identity(None, None)), BaseCheck::Changed);
+    }
+
+    #[test]
+    fn test_without_a_reviewed_hash_size_and_modification_time_decide() {
         let before = identity(Some(3), None);
         assert_eq!(
             before.compare(&identity(Some(3), None)),
+            BaseCheck::Unchanged
+        );
+        assert_eq!(
+            before.compare(&identity(Some(3), Some("aa"))),
             BaseCheck::Unchanged
         );
         assert_eq!(before.compare(&identity(Some(4), None)), BaseCheck::Changed);
@@ -185,19 +213,40 @@ mod tests {
         assert_eq!(before.compare(&touched), BaseCheck::Changed);
     }
 
+    fn read<'a>(existed: bool, sha: Option<&'a str>, size: Option<u64>) -> ReadTarget<'a> {
+        ReadTarget {
+            existed,
+            sha256: sha,
+            size,
+            modified: None,
+        }
+    }
+
     #[test]
     fn test_read_content_is_compared_with_the_reviewed_one() {
         let file = ProposalBase::File(identity(Some(3), Some("aa")));
-        assert!(!file.differs_from_read_content(true, Some("aa")));
-        assert!(file.differs_from_read_content(true, Some("bb")));
-        // The file is gone, or its content was not readable: nothing to compare.
-        assert!(file.differs_from_read_content(false, None));
-        assert!(!file.differs_from_read_content(true, None));
-        assert!(!ProposalBase::File(identity(Some(3), None))
-            .differs_from_read_content(true, Some("bb")));
-        assert!(ProposalBase::FileAbsent.differs_from_read_content(true, None));
-        assert!(!ProposalBase::FileAbsent.differs_from_read_content(false, None));
-        assert!(!ProposalBase::Unknown.differs_from_read_content(true, Some("bb")));
+        assert!(!file.differs_from_read(&read(true, Some("aa"), Some(3))));
+        assert!(file.differs_from_read(&read(true, Some("bb"), Some(3))));
+        assert!(file.differs_from_read(&read(false, None, None)));
+        // A reviewed hash is not confirmed by a read without one.
+        assert!(file.differs_from_read(&read(true, None, Some(3))));
+        assert!(ProposalBase::FileAbsent.differs_from_read(&read(true, None, None)));
+        assert!(!ProposalBase::FileAbsent.differs_from_read(&read(false, None, None)));
+        assert!(!ProposalBase::Unknown.differs_from_read(&read(true, Some("bb"), Some(3))));
+    }
+
+    #[test]
+    fn test_read_stat_is_compared_when_nothing_was_hashed_at_review() {
+        let file = ProposalBase::File(identity(Some(3), None));
+        assert!(!file.differs_from_read(&read(true, None, Some(3))));
+        assert!(file.differs_from_read(&read(true, None, Some(4))));
+        assert!(file.differs_from_read(&read(true, None, None)));
+        let mut touched = read(true, None, Some(3));
+        touched.modified = Some(chrono::DateTime::UNIX_EPOCH);
+        assert!(file.differs_from_read(&touched));
+        // The server reported no size at review: nothing to compare.
+        let unsized_file = ProposalBase::File(identity(None, None));
+        assert!(!unsized_file.differs_from_read(&read(true, None, Some(9))));
     }
 
     #[test]

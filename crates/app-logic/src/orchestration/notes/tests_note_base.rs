@@ -43,6 +43,23 @@ async fn test_a_note_update_is_refused_unless_it_matches_the_reviewed_note() {
         check_note_base(&reviewed, other, &store).await,
         BaseCheck::Changed
     );
+    // Another target that exists and holds the identical note text.
+    let twin_id = ServerId::new();
+    store
+        .create_server(
+            &ServerBuilder::new()
+                .id(twin_id)
+                .name("twin")
+                .notes("original")
+                .build(),
+        )
+        .await
+        .unwrap();
+    let twin = NoteTarget::Server(twin_id);
+    assert_eq!(
+        check_note_base(&reviewed, twin, &store).await,
+        BaseCheck::Changed
+    );
     // A note that cannot be read now.
     store.servers.lock().unwrap().clear();
     assert_eq!(
