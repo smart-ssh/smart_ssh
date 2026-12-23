@@ -1646,6 +1646,20 @@
       "what": "Dữ liệu",
       "local": "Hiện tại",
       "file": "Sao lưu",
+      "security": {
+        "heading": "Bản sao lưu này thay đổi các cài đặt bảo mật sau:",
+        "weaker": "yếu hơn",
+        "on": "bật",
+        "off": "tắt",
+        "unset": "mặc định",
+        "unknownProvider": "một nhà cung cấp không xác định",
+        "providerNameInFile": "tên ghi trong bản sao lưu",
+        "unreadable": "Không thể đọc cài đặt bảo mật hiện tại của bạn nên không thể so sánh. Mọi cài đặt mà bản sao lưu này thay đổi hoặc xóa đều được liệt kê là có thể yếu hơn.",
+        "entries_other": "{{count}} mục",
+        "keys": {
+          "localServerTags": "Thẻ của máy chủ cục bộ"
+        }
+      },
       "sessions": "Phiên đang mở sẽ bị đóng: {{count}}",
       "safety": "Dữ liệu hiện tại được lưu trước vào {{dir}}. Máy chủ của bạn chuyển vào thư mục mới “Previous data” kèm ngày hôm nay.",
       "pickDirTitle": "Chọn thư mục cho bản sao lưu an toàn",
@@ -1673,6 +1687,7 @@
       "typo": "Mã có lỗi chính tả.",
       "notBackup": "Đây không phải tệp sao lưu Smart SSH. Danh sách máy chủ định dạng ssh_config được nhập từ danh sách máy chủ.",
       "newerVersion": "Bản sao lưu này do phiên bản Smart SSH mới hơn tạo ra. Hãy cập nhật ứng dụng rồi thử lại.",
+      "importChanged": "Dữ liệu hoặc cài đặt bảo mật của bạn đã thay đổi khi hộp thoại đang mở nên không có gì được nhập. Hãy chọn lại tệp và bắt đầu nhập lại.",
       "failed": "Thao tác thất bại. Không có gì thay đổi."
     }
   },

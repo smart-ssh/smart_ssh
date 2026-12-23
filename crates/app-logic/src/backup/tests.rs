@@ -536,7 +536,7 @@ pub(super) fn ctx<'a>(f: &'a Fixture, safety: &'a Path) -> ImportContext<'a> {
     }
 }
 
-fn pending(start: ImportStart) -> PendingImport {
+pub(super) fn pending(start: ImportStart) -> PendingImport {
     match start {
         ImportStart::NeedsConfirmation(p) => *p,
         ImportStart::Imported(_) => panic!("expected a confirmation request"),
@@ -1723,7 +1723,8 @@ async fn snapshot_entry_rejects_invalid_content_and_changes_nothing() {
     assert!(!safety.exists());
 }
 
-/// `start_import_snapshot`: empty local data imports at once.
+/// `start_import_snapshot`: empty local data without a changed security setting
+/// imports at once.
 #[tokio::test(flavor = "multi_thread")]
 async fn snapshot_entry_imports_directly_into_empty_data() {
     let snap = build("F", 3, 4, 5);

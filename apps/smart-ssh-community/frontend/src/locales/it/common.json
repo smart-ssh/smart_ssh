@@ -1672,6 +1672,22 @@
       "what": "Dati",
       "local": "Ora",
       "file": "Copia",
+      "security": {
+        "heading": "Questo backup modifica queste impostazioni di sicurezza:",
+        "weaker": "più debole",
+        "on": "attivo",
+        "off": "disattivo",
+        "unset": "predefinito",
+        "unknownProvider": "un provider sconosciuto",
+        "providerNameInFile": "nome indicato nel backup",
+        "unreadable": "Le impostazioni di sicurezza attuali non hanno potuto essere lette e quindi non sono state confrontate. Ogni impostazione che questo backup modifica o rimuove è elencata come possibilmente più debole.",
+        "entries_one": "{{count}} voce",
+        "entries_many": "{{count}} di voci",
+        "entries_other": "{{count}} voci",
+        "keys": {
+          "localServerTags": "Tag del server locale"
+        }
+      },
       "sessions": "Sessioni aperte che verranno chiuse: {{count}}",
       "safety": "I tuoi dati attuali vengono prima salvati in {{dir}}. I tuoi server vanno in una nuova cartella “Previous data” con la data di oggi.",
       "pickDirTitle": "Scegli una cartella per il backup di sicurezza",
@@ -1699,6 +1715,7 @@
       "typo": "Il codice contiene un errore di battitura.",
       "notBackup": "Questo non è un file di backup di Smart SSH. Gli elenchi di server in formato ssh_config si importano dall’elenco dei server.",
       "newerVersion": "Questo backup è stato creato da una versione più recente di Smart SSH. Aggiorna l’app e riprova.",
+      "importChanged": "I tuoi dati o le impostazioni di sicurezza sono cambiati mentre la finestra era aperta, quindi non è stato importato nulla. Scegli di nuovo il file e avvia di nuovo l'importazione.",
       "failed": "Operazione non riuscita. Non è stato modificato nulla."
     }
   },

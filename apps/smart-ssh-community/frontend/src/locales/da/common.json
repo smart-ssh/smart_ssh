@@ -1659,6 +1659,21 @@
       "what": "Indhold",
       "local": "Nu",
       "file": "Sikkerhedskopi",
+      "security": {
+        "heading": "Denne sikkerhedskopi ændrer disse sikkerhedsindstillinger:",
+        "weaker": "svagere",
+        "on": "til",
+        "off": "fra",
+        "unset": "standard",
+        "unknownProvider": "en ukendt udbyder",
+        "providerNameInFile": "navn fra sikkerhedskopien",
+        "unreadable": "Dine nuværende sikkerhedsindstillinger kunne ikke læses og blev derfor ikke sammenlignet. Hver indstilling, som denne sikkerhedskopi ændrer eller fjerner, vises som muligvis svagere.",
+        "entries_one": "{{count}} post",
+        "entries_other": "{{count}} poster",
+        "keys": {
+          "localServerTags": "Mærker på den lokale server"
+        }
+      },
       "sessions": "Åbne sessioner, der lukkes: {{count}}",
       "safety": "Dine nuværende data gemmes først i {{dir}}. Dine servere flyttes til en ny mappe med navnet “Previous data” med dagens dato.",
       "pickDirTitle": "Vælg mappe til sikkerhedskopien",
@@ -1686,6 +1701,7 @@
       "typo": "Koden indeholder en tastefejl.",
       "notBackup": "Dette er ikke en Smart SSH-sikkerhedskopi. Serverlister i ssh_config-format importeres fra serverlisten.",
       "newerVersion": "Denne sikkerhedskopi er lavet af en nyere version af Smart SSH. Opdater appen, og prøv igen.",
+      "importChanged": "Dine data eller sikkerhedsindstillinger blev ændret, mens dialogen var åben, så intet blev importeret. Vælg filen igen, og start importen forfra.",
       "failed": "Handlingen mislykkedes. Intet blev ændret."
     }
   },
