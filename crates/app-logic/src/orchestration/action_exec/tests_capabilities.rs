@@ -567,3 +567,232 @@ async fn test_unavailable_second_opinion_announces_the_pending_confirmation_once
     assert_eq!(pending.len(), 1, "{pending:?}");
     assert!(matches!(pending[0].kind, PendingRequestKind::Escalation(_)));
 }
+
+/// Issue #2337: "File transfer only" turned on for an open session stops AI
+/// command execution and the terminal at once, and announces it through the
+/// capability channel. Counter-proof: without `apply_file_transfer_only` the
+/// command is proposed (not refused) and the shell opens.
+#[tokio::test]
+async fn test_applying_file_transfer_only_stops_ai_commands_and_terminal() {
+    let session =
+        test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+    let (tx, _rx) = tokio::sync::mpsc::channel(1);
+    *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.terminal) = Some(tx);
+    session.apply_file_transfer_only();
+    assert!(ssh_manager_core::sync::lock_tolerating_poison(&session.conn.terminal).is_none());
+    let caps = session.capabilities();
+    assert!(!caps.exec && caps.file_transfer_only);
+    assert_eq!(caps.shell, ShellCapability::Unavailable);
+
+    let err = session
+        .open_shell(ssh_manager_core::ssh::PtySize { cols: 80, rows: 24 })
+        .await
+        .err()
+        .expect("the terminal is off");
+    assert!(matches!(
+        err,
+        ssh_manager_core::ssh::SshError::ShellUnavailable(_)
+    ));
+
+    let emitter = TestEmitter::default();
+    let handled = handle_action_proposed(
+        &session,
+        Uuid::new_v4(),
+        command(),
+        &emitter,
+        &NoApprovalObserver,
+        empty_store(),
+        &ConfirmationRegistry::new(),
+        ActionOrigin::Internal,
+        test_fresh_rejection_flag(),
+    )
+    .await;
+    assert!(handled);
+    let events = emitter.events.lock().unwrap().clone();
+    assert_refused(&events, crate::error::ACTION_EXEC_MISSING, "");
+}
+
+/// Issue #2337: a reconnect of a session whose profile now has "File
+/// transfer only" on sends no exec request (no shell probe) and reports
+/// `exec = false`, `file_transfer_only = true`. A reconnect whose profile
+/// does not have it on leaves the capabilities of a file-transfer-only
+/// session as they are (turning the setting off never loosens, issue #2292).
+#[tokio::test]
+async fn test_reconnect_with_file_transfer_only_sends_no_exec_request() {
+    let session =
+        test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+    assert!(session.capabilities().exec);
+    let new_transport = MockSshTransport::default();
+    let executed = new_transport.executed_handle();
+    *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.status) =
+        crate::status::ConnectionStatus::Disconnected;
+    session
+        .begin_reconnect()
+        .expect("disconnected session")
+        .succeed(
+            Box::new(new_transport),
+            Box::new(ssh_manager_core::ai::DefaultOutputRedactor::new()),
+            false,
+            None,
+            true,
+        )
+        .await;
+    assert!(executed.lock().unwrap().is_empty(), "no exec request");
+    let caps = session.capabilities();
+    assert!(!caps.exec && caps.file_transfer_only, "{caps:?}");
+
+    // Setting turned off again: the open session keeps its restriction.
+    let second = MockSshTransport::default();
+    let second_executed = second.executed_handle();
+    *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.status) =
+        crate::status::ConnectionStatus::Disconnected;
+    session
+        .begin_reconnect()
+        .expect("disconnected session")
+        .succeed(
+            Box::new(second),
+            Box::new(ssh_manager_core::ai::DefaultOutputRedactor::new()),
+            false,
+            None,
+            false,
+        )
+        .await;
+    assert!(
+        second_executed.lock().unwrap().is_empty(),
+        "no exec request"
+    );
+    let after = session.capabilities();
+    assert!(!after.exec && after.file_transfer_only, "{after:?}");
+    assert_eq!(after.shell, ShellCapability::Unavailable);
+}
+
+/// Issue #2337: "File transfer only" saved after a command was confirmed
+/// stops it at the exec request. Counter-proof: without the check in
+/// `run_prepared_command` the command reaches the transport.
+#[tokio::test]
+async fn test_file_transfer_only_saved_after_confirmation_sends_no_exec_request() {
+    let transport = MockSshTransport::default();
+    let executed = transport.executed_handle();
+    let session = test_session_allowing_everything(vec![AiEvent::Done], transport);
+    session.apply_file_transfer_only();
+    let emitter = TestEmitter::default();
+    let ran = execute_suggested_command(
+        &session,
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        ApprovedCommand::new("uptime".to_string()),
+        &emitter,
+        empty_store(),
+        true,
+        LedgerSource::Ai,
+        false,
+    )
+    .await;
+    assert!(ran);
+    assert!(executed.lock().unwrap().is_empty(), "no exec request");
+    assert!(emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(name, p)| name == "chat-error" && p.to_string().contains(EXEC_OFF_NOTE)));
+}
+
+/// Issue #2337: a shell verdict that arrives after the save (a terminal that
+/// was opening, an early end seen late) and a reconnect never bring the
+/// terminal back. Counter-proof: without the guards `shell` becomes
+/// `Available` / `Unknown` again.
+#[tokio::test]
+async fn test_file_transfer_only_keeps_the_shell_off_against_late_verdicts() {
+    let session =
+        test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+    session.record_shell_unavailable_from_early_end();
+    session.apply_file_transfer_only();
+    assert!(!session.capabilities().exec);
+
+    session.record_shell_verdict(ShellCapability::Available);
+    assert_eq!(session.capabilities().shell, ShellCapability::Unavailable);
+
+    // A reconnect forgets early-end verdicts; this one was replaced by the choice.
+    *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.status) =
+        crate::status::ConnectionStatus::Disconnected;
+    session
+        .begin_reconnect()
+        .expect("disconnected session")
+        .succeed(
+            Box::new(MockSshTransport::default()),
+            Box::new(ssh_manager_core::ai::DefaultOutputRedactor::new()),
+            false,
+            None,
+            false,
+        )
+        .await;
+    assert_eq!(session.capabilities().shell, ShellCapability::Unavailable);
+
+    let (tx, _rx) = tokio::sync::mpsc::channel(1);
+    assert!(session.install_terminal(tx).is_err());
+    assert!(ssh_manager_core::sync::lock_tolerating_poison(&session.conn.terminal).is_none());
+}
+
+/// Issue #2337: early end of the terminal, then the save, then a reconnect
+/// (setting on or off) with no other verdict in between: the early-end marker
+/// must not let the reconnect forget the verdict. Counter-proof: without the
+/// marker reset in `apply_file_transfer_only` and the guard in
+/// `forget_early_end_shell_verdict` the reconnect sets `Unknown` (either
+/// alone is enough to keep the test green).
+#[tokio::test]
+async fn test_file_transfer_only_after_early_end_survives_a_reconnect_without_verdict() {
+    for setting_on in [true, false] {
+        let session =
+            test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+        session.record_shell_unavailable_from_early_end();
+        session.apply_file_transfer_only();
+        *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.status) =
+            crate::status::ConnectionStatus::Disconnected;
+        session
+            .begin_reconnect()
+            .expect("disconnected session")
+            .succeed(
+                Box::new(MockSshTransport::default()),
+                Box::new(ssh_manager_core::ai::DefaultOutputRedactor::new()),
+                false,
+                None,
+                setting_on,
+            )
+            .await;
+        let caps = session.capabilities();
+        assert_eq!(
+            caps.shell,
+            ShellCapability::Unavailable,
+            "setting {setting_on}"
+        );
+        assert!(
+            caps.file_transfer_only && !caps.exec,
+            "setting {setting_on}"
+        );
+    }
+}
+
+/// Issue #2337: a command that runs when "File transfer only" is applied is
+/// cancelled like a click on "Cancel". Counter-proof: without the cancel in
+/// `apply_file_transfer_only` the cancellation receiver never resolves.
+#[tokio::test]
+async fn test_applying_file_transfer_only_cancels_the_running_command() {
+    let session =
+        test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+    let action_id = Uuid::new_v4();
+    let _slot = session
+        .transport
+        .begin_command(action_id)
+        .await
+        .expect("session open");
+    let cancel = session
+        .conn
+        .running_command_cancellations
+        .register(action_id);
+    session.apply_file_transfer_only();
+    tokio::time::timeout(std::time::Duration::from_secs(5), cancel)
+        .await
+        .expect("cancellation delivered")
+        .expect("not dropped unresolved");
+}

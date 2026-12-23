@@ -1132,6 +1132,155 @@ async fn test_revoke_for_server_revokes_active_channel_and_blocks_further_use() 
     );
 }
 
+/// Issue #2337: a profile with "File transfer only" on is refused before any
+/// probe reaches the transport.
+#[tokio::test]
+async fn test_file_transfer_only_for_server_refuses_without_any_probe() {
+    let (probe, check) = working_probes();
+    let (t, log) = transport(probe, check);
+    let f = fixture(Box::new(t));
+    let server = ssh_manager_core::testing::ServerBuilder::new()
+        .file_transfer_only(true)
+        .build();
+    assert!(server.elevation_allowed);
+
+    let result = enable_for_server(&f.ctx(), &server, None, false, None, &access())
+        .await
+        .expect("a refusal is a result, not an Err");
+
+    assert!(!result.active, "{result:?}");
+    assert_eq!(
+        result.failure.map(|f| f.kind),
+        Some(ElevationFailureKind::DisabledForServer)
+    );
+    assert!(
+        log.lock().unwrap().is_empty(),
+        "no exec request may reach the transport"
+    );
+    assert!(!f.is_active().await);
+}
+
+/// Issue #2337: saving the profile with "File transfer only" on revokes the
+/// active elevated channel and turns command execution and the terminal of
+/// the open session off; a session of another server is left alone.
+#[tokio::test]
+async fn test_apply_file_transfer_only_revokes_channel_and_turns_exec_off() {
+    let (probe, check) = working_probes();
+    let (t, _log) = transport(probe, check);
+    let f = fixture(Box::new(t));
+    let enabled = enable(&f.ctx(), "deploy", None, None, false, None, &access())
+        .await
+        .expect("session exists");
+    assert!(enabled.active);
+    let (tx, _rx) = tokio::sync::mpsc::channel(1);
+    *ssh_manager_core::sync::lock_tolerating_poison(&f.session.conn.terminal) = Some(tx);
+    assert!(f.session.capabilities().exec);
+
+    let other = ssh_manager_core::shared::ServerId::new();
+    assert!(apply_file_transfer_only_for_server(&f.sessions, &f.registry, other).is_empty());
+    assert!(f.is_active().await);
+    assert!(f.session.capabilities().exec);
+
+    // Saving with neither setting restricting leaves everything alone.
+    assert!(
+        apply_saved_profile(&f.sessions, &f.registry, f.session.server_id, true, false).is_empty()
+    );
+    assert!(f.is_active().await && f.session.capabilities().exec);
+
+    let revoked = apply_saved_profile(&f.sessions, &f.registry, f.session.server_id, true, true);
+    assert_eq!(revoked, vec![f.session_id]);
+    assert!(!f.is_active().await);
+    let caps = f.session.capabilities();
+    assert!(!caps.exec);
+    assert!(caps.file_transfer_only);
+    assert_eq!(caps.shell, app_logic::session::ShellCapability::Unavailable);
+    assert!(
+        ssh_manager_core::sync::lock_tolerating_poison(&f.session.conn.terminal).is_none(),
+        "the open terminal is dropped"
+    );
+}
+
+/// Issue #2337, AC1: the save announces the revoke to the open session
+/// (`elevation-revoked-by-profile`), for "File transfer only" as for "Allow
+/// elevated rights" off; a save that restricts nothing announces nothing.
+#[tokio::test]
+async fn test_saved_profile_announces_the_revoke_to_the_session() {
+    let (probe, check) = working_probes();
+    let (t, _log) = transport(probe, check);
+    let f = fixture(Box::new(t));
+    enable(&f.ctx(), "deploy", None, None, false, None, &access())
+        .await
+        .expect("session exists");
+    let emitter = app_logic::events::TestEmitter::default();
+    let names = |e: &app_logic::events::TestEmitter| -> Vec<String> {
+        e.events
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(n, _)| n.clone())
+            .collect()
+    };
+
+    apply_saved_profile_and_announce(
+        &f.sessions,
+        &f.registry,
+        f.session.server_id,
+        true,
+        false,
+        &emitter,
+    );
+    assert!(names(&emitter).is_empty());
+
+    apply_saved_profile_and_announce(
+        &f.sessions,
+        &f.registry,
+        f.session.server_id,
+        true,
+        true,
+        &emitter,
+    );
+    assert_eq!(names(&emitter), vec!["elevation-revoked-by-profile"]);
+}
+
+/// Issue #2337, AC5: saving with the setting off (or elevation still allowed)
+/// leaves an open file-transfer-only session exactly as it is.
+#[tokio::test]
+async fn test_saving_with_file_transfer_only_off_leaves_the_capabilities_alone() {
+    let (probe, check) = working_probes();
+    let (t, _log) = transport(probe, check);
+    let f = fixture(Box::new(t));
+    f.session.apply_file_transfer_only();
+    let before = f.session.capabilities();
+    let emitter = app_logic::events::TestEmitter::default();
+    apply_saved_profile_and_announce(
+        &f.sessions,
+        &f.registry,
+        f.session.server_id,
+        true,
+        false,
+        &emitter,
+    );
+    assert_eq!(f.session.capabilities(), before);
+    assert!(emitter.events.lock().unwrap().is_empty());
+}
+
+/// Issue #2337: an elevation that is in flight when "File transfer only" is
+/// applied sends no exec request (the probe checks under the transport lock).
+#[tokio::test]
+async fn test_enable_after_file_transfer_only_applied_sends_no_exec_request() {
+    let (probe, check) = working_probes();
+    let (t, log) = transport(probe, check);
+    let f = fixture(Box::new(t));
+    f.session.apply_file_transfer_only();
+
+    let result = enable(&f.ctx(), "deploy", None, None, false, None, &access())
+        .await
+        .expect("a refusal is a result");
+    assert!(!result.active, "{result:?}");
+    assert!(log.lock().unwrap().is_empty(), "no exec request");
+    assert!(!f.is_active().await);
+}
+
 fn idle_channel() -> ElevatedSftp {
     ElevatedSftp {
         target_user: "root".to_string(),

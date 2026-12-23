@@ -20,6 +20,11 @@ pub(crate) async fn run_probe(
     let (_cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
     let (sink, _sink_rx) = ssh_manager_core::ssh::exec_output_channel();
     let mut transport = session.transport.lock().await;
+    // Issue #2337: "File transfer only" may have been saved while an elevation
+    // was in flight; no exec request goes out then.
+    if session.capabilities().file_transfer_only {
+        return Err("command execution is switched off (File transfer only)".to_string());
+    }
     let started = tokio::time::timeout(PROBE_TIMEOUT, transport.start_exec(command, None)).await;
     match started {
         Ok(Ok(Some(running))) => {

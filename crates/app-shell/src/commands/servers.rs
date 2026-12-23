@@ -148,6 +148,7 @@ pub async fn update_server(
     input: ServerInput,
 ) -> CommandResult<()> {
     let elevation_allowed = input.elevation_allowed;
+    let file_transfer_only = input.file_transfer_only;
     app_logic::servers::update_server(
         state.profile_store.as_ref(),
         state.credential_store.as_ref(),
@@ -157,14 +158,16 @@ pub async fn update_server(
     .await?;
     // Issue #1194: turning the setting off revokes an active elevated channel
     // of every session to this server (after the profile is saved).
-    if !elevation_allowed {
-        let emitter = crate::event_emitter::TauriEventEmitter(app);
-        for session_id in
-            crate::elevated_sftp::revoke_for_server(&state.sessions, elevated.inner(), id)
-        {
-            app_logic::elevation_events::emit_elevation_revoked_by_profile(&emitter, session_id);
-        }
-    }
+    // Issue #2337: turning "File transfer only" on does the same and also
+    // stops command execution and the terminal of the open sessions.
+    crate::elevated_sftp::apply_saved_profile_and_announce(
+        &state.sessions,
+        elevated.inner(),
+        id,
+        elevation_allowed,
+        file_transfer_only,
+        &crate::event_emitter::TauriEventEmitter(app),
+    );
     Ok(())
 }
 

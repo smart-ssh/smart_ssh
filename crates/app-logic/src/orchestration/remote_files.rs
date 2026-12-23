@@ -520,6 +520,13 @@ async fn run_privileged(
     let mut stdin = password.expose_secret().as_bytes().to_vec();
     stdin.push(b'\n');
     let mut transport = session.transport.lock().await;
+    // Issue #2337: "File transfer only" may have been saved after the write
+    // was confirmed; no exec request goes out then.
+    if session.capabilities().file_transfer_only {
+        return Err(SshError::ChannelError(
+            "Command execution is switched off for this server (File transfer only)".into(),
+        ));
+    }
     transport.execute_with_stdin(command, &stdin).await
 }
 
@@ -1036,5 +1043,33 @@ mod backup_tests {
         assert!(sftp
             .calls()
             .contains(&"create_file_exclusive /h/e.smartssh-backup-1".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod file_transfer_only_tests {
+    use super::*;
+    use crate::orchestration::test_support::*;
+
+    /// Issue #2337: a write that was confirmed before "File transfer only"
+    /// was saved does not reach the `sudo` fallback's exec channel.
+    /// Counter-proof: without the check in `run_privileged` the command is sent.
+    #[tokio::test]
+    async fn test_sudo_write_fallback_after_file_transfer_only_sends_no_exec_request() {
+        let transport = MockSshTransport::default();
+        let executed = transport.executed_handle();
+        let session = test_session_allowing_everything(vec![], transport);
+        let approval = ApprovedFileWrite::new(
+            "/etc/a.conf".to_string(),
+            "x".to_string(),
+            super::super::outgoing::EvaluatedOutgoing::default(),
+        );
+        let password = secrecy::SecretString::from("pw".to_string());
+        session.apply_file_transfer_only();
+        let err = run_privileged(&approval, &session, "true", &password)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("File transfer only"), "{err}");
+        assert!(executed.lock().unwrap().is_empty(), "no exec request");
     }
 }

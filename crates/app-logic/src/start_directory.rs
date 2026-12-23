@@ -168,6 +168,8 @@ pub async fn open_shell_in_start_directory(
     // SFTP-Kanal selbst, und der Hinweis soll nur verbraucht werden, wenn es
     // überhaupt ein Terminal gibt, das ihn auslöst.
     let (command, missing_directory) = terminal_start(session).await;
+    // Issue #2337: nothing is written once "File transfer only" was saved.
+    let command = command.filter(|_| !session.capabilities().file_transfer_only);
     if let Some(command) = command {
         if let Err(err) = shell.write(command.as_bytes()).await {
             tracing::warn!(
@@ -457,6 +459,26 @@ mod tests {
         let (_shell, dto) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
         assert_eq!(written_text(&written), "cd -- '/srv/it'\\''s my app'\r");
         assert_eq!(dto.missing_directory, None);
+    }
+
+    /// Issue #2337: "File transfer only" saved while the shell request waits
+    /// for the transport lock: no shell is opened and nothing is written.
+    /// Counter-proof: without the re-check under the lock in `open_shell`
+    /// the shell opens and the `cd` line is written.
+    #[tokio::test]
+    async fn file_transfer_only_saved_while_the_shell_waits_for_the_lock_opens_nothing() {
+        let (session, written) = session_recording(Some("/srv"), Some(stub(&["/srv"], &[]))).await;
+        let guard = session.transport.lock().await;
+        let (opened, ()) = tokio::join!(open_shell_in_start_directory(&session, SIZE), async {
+            tokio::task::yield_now().await;
+            session.apply_file_transfer_only();
+            drop(guard);
+        });
+        assert_eq!(
+            opened.err().expect("refused").code(),
+            "SSH_SHELL_UNAVAILABLE"
+        );
+        assert!(written.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

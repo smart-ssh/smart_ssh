@@ -564,6 +564,69 @@ pub(crate) fn revoke_for_server(
         .collect()
 }
 
+/// Issue #2337: a profile saved with "File transfer only" on. Every open
+/// session to the server stops command execution and the terminal (through
+/// the capability channel) and loses an active elevated channel. Returns the
+/// sessions whose elevated channel was revoked.
+pub(crate) fn apply_file_transfer_only_for_server(
+    sessions: &SessionManager,
+    registry: &ElevatedSftpRegistry,
+    server_id: ssh_manager_core::shared::ServerId,
+) -> Vec<SessionId> {
+    // Capability first, then revoke: an elevation that is in flight checks
+    // the capability before it opens and after it registers its channel, so a
+    // channel is either revoked here or refused there.
+    for entry in sessions.snapshot() {
+        if entry.server_id == server_id {
+            if let Some(session) = sessions.get(entry.session_id) {
+                session.apply_file_transfer_only();
+            }
+        }
+    }
+    revoke_for_server(sessions, registry, server_id)
+}
+
+/// Issue #1194 / #2337: what saving a profile does to the open sessions of
+/// its server. Turning "Allow elevated rights" off revokes their elevated
+/// channels; turning "File transfer only" on does that and also stops command
+/// execution and the terminal. Returns the sessions whose channel was revoked.
+pub(crate) fn apply_saved_profile(
+    sessions: &SessionManager,
+    registry: &ElevatedSftpRegistry,
+    server_id: ssh_manager_core::shared::ServerId,
+    elevation_allowed: bool,
+    file_transfer_only: bool,
+) -> Vec<SessionId> {
+    if file_transfer_only {
+        apply_file_transfer_only_for_server(sessions, registry, server_id)
+    } else if !elevation_allowed {
+        revoke_for_server(sessions, registry, server_id)
+    } else {
+        Vec::new()
+    }
+}
+
+/// [`apply_saved_profile`] plus the `elevation-revoked-by-profile` event for
+/// every session whose elevated channel was revoked (issue #1194 / #2337).
+pub(crate) fn apply_saved_profile_and_announce(
+    sessions: &SessionManager,
+    registry: &ElevatedSftpRegistry,
+    server_id: ssh_manager_core::shared::ServerId,
+    elevation_allowed: bool,
+    file_transfer_only: bool,
+    emitter: &dyn app_logic::events::EventEmitter,
+) {
+    for session_id in apply_saved_profile(
+        sessions,
+        registry,
+        server_id,
+        elevation_allowed,
+        file_transfer_only,
+    ) {
+        app_logic::elevation_events::emit_elevation_revoked_by_profile(emitter, session_id);
+    }
+}
+
 /// Spec 0067, A3: what the user consented to when asked about an unsafe
 /// `sftp-server`: this path, started with this sudo auth mode (`"nopasswd"` |
 /// `"password"`). Anything else the probes report asks again.
@@ -575,7 +638,8 @@ pub(crate) struct UnsafeConsent<'a> {
 
 /// Issue #1194: [`enable`] for a stored server. Refuses with
 /// `DisabledForServer` — before any probe reaches the transport — when the
-/// profile does not allow elevated rights.
+/// profile does not allow elevated rights. Issue #2337: also when the profile
+/// is set to "File transfer only" (elevation runs over an exec channel).
 pub(crate) async fn enable_for_server(
     ctx: &ElevationContext<'_>,
     server: &ssh_manager_core::profiles::Server,
@@ -584,7 +648,7 @@ pub(crate) async fn enable_for_server(
     confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
-    if !server.elevation_allowed {
+    if !server.elevation_allowed || server.file_transfer_only {
         let target_user = resolve_target_user(requested_user);
         return failure(
             target_user,
@@ -851,12 +915,32 @@ pub(crate) async fn enable_after_confirmation(
         });
     }
 
+    // Issue #2337: the last exec-free point before the channel is opened over
+    // exec; probes check again under the transport lock.
+    if session.capabilities().file_transfer_only {
+        return failure(
+            &target_user,
+            None,
+            ElevationFailureKind::DisabledForServer,
+            None,
+            None,
+        );
+    }
     let opened = if use_password {
         open_with_password(session, &path, &target_user, stored_password.as_deref()).await
     } else {
         let command = elevated_sftp_command(&path, &target_user, nopasswd_logging)
             .expect("Pfad und Nutzer wurden oben validiert");
         let mut transport = session.transport.lock().await;
+        if session.capabilities().file_transfer_only {
+            return failure(
+                &target_user,
+                None,
+                ElevationFailureKind::DisabledForServer,
+                None,
+                None,
+            );
+        }
         transport
             .open_sftp_via_exec(&command)
             .await
@@ -884,6 +968,19 @@ pub(crate) async fn enable_after_confirmation(
                 .registry
                 .insert_if_session_alive(ctx.sessions, ctx.session_id, channel, access)
                 .map_err(|()| app_logic::session::session_not_found())?;
+            // Issue #2337: "File transfer only" is applied (capability first,
+            // then revoke of the registered channels), so a channel inserted
+            // after the save is either revoked there or caught here.
+            if session.capabilities().file_transfer_only {
+                ctx.registry.revoke_session(ctx.session_id);
+                return failure(
+                    &target_user,
+                    None,
+                    ElevationFailureKind::DisabledForServer,
+                    None,
+                    None,
+                );
+            }
             // Spec 0084, §9 (Klarstellung 2026-09-28): Wer den bisherigen
             // Kanal noch aus einem laufenden Befehl hält, darf ihn über das
             // Neu-Aktivieren hinaus nicht weiter benutzen — sonst liefe ein
@@ -968,6 +1065,13 @@ async fn open_with_password(
         )));
     };
     let mut transport = session.transport.lock().await;
+    // Issue #2337: re-checked under the transport lock; no exec request
+    // after "File transfer only" was saved.
+    if session.capabilities().file_transfer_only {
+        return Err(OpenFailure::Other(SshError::ChannelError(
+            "command execution is switched off for this server (File transfer only)".to_string(),
+        )));
+    }
     let mut logging = true;
     loop {
         let marker = new_sudo_prompt_marker();

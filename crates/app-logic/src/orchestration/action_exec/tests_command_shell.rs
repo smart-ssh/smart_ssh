@@ -145,6 +145,7 @@ async fn test_reconnect_probes_the_new_connection() {
                 Box::new(ssh_manager_core::ai::DefaultOutputRedactor::new()),
                 false,
                 None,
+                false,
             )
             .await;
         assert_eq!(

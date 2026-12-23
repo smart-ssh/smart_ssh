@@ -270,9 +270,16 @@ impl ReconnectClaim<'_> {
         redactor: Box<dyn OutputRedactor>,
         redaction_incomplete: bool,
         sudo_password: Option<secrecy::SecretString>,
+        file_transfer_only: bool,
     ) {
         self.session
-            .replace_connection(transport, redactor, redaction_incomplete, sudo_password)
+            .replace_connection(
+                transport,
+                redactor,
+                redaction_incomplete,
+                sudo_password,
+                file_transfer_only,
+            )
             .await;
         *ssh_manager_core::sync::lock_tolerating_poison(&self.session.conn.status) =
             ConnectionStatus::Connected;
@@ -855,7 +862,8 @@ impl Session {
     /// summary and system context parts stay untouched. The normal SFTP
     /// channel is emptied (it belonged to the old transport) and reopened
     /// from the new one at once, with the exec fallback of the connect
-    /// (issue #1666). Elevated state lives outside the session
+    /// (#1666) unless the session is file transfer only (#2337, see
+    /// `probe_shell_on_reconnect`). Elevated state lives outside the session
     /// and is dropped by the caller.
     async fn replace_connection(
         &self,
@@ -863,9 +871,11 @@ impl Session {
         redactor: Box<dyn OutputRedactor>,
         redaction_incomplete: bool,
         sudo_password: Option<secrecy::SecretString>,
+        file_transfer_only: bool,
     ) {
         *self.sftp.inner.lock().await = None;
-        self.safety.reprobe_command_shell(transport.as_mut()).await;
+        self.probe_shell_on_reconnect(transport.as_mut(), file_transfer_only)
+            .await;
         self.transport.replace(transport).await;
         // One read feeds both: the password sent to `sudo -S` and the
         // redactor always agree.
