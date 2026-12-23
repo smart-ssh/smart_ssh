@@ -73,10 +73,28 @@ pub fn is_valid_setting(key: &str, value: &Value) -> bool {
                     .as_str()
                     .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok())
         }
-        LOCAL_SERVER_TAGS_KEY | "mcpServerAllowedServerIds" => string_array(value),
+        LOCAL_SERVER_TAGS_KEY | MCP_ALLOWED_SERVERS_KEY => string_array(value),
         "elevatedIdleTimeoutMinutes" | "mcpServerConfirmTimeoutSecs" => small_int(value),
         _ => false,
     }
+}
+
+/// Error code of a failed read or write of a security setting.
+pub const SETTINGS_FAILED: &str = "SECURITY_SETTINGS_FAILED";
+
+pub use persistence_sqlite::MCP_ALLOWED_SERVERS_KEY;
+
+/// Removes `id` from the stored MCP allow list when its server is deleted, so
+/// a server restored later under the same id is not exposed to MCP clients
+/// without a new decision. A failure is an error, never "nothing to do": a
+/// database that cannot be read or a move out of `settings.json` that has not
+/// finished means the list cannot be trusted.
+pub async fn forget_allowed_server(
+    db: &SqliteSecurityStore,
+    id: ssh_manager_core::shared::ServerId,
+) -> CommandResult<()> {
+    use crate::error::ResultCodeExt;
+    db.forget_servers(&[id.0]).await.or_code(SETTINGS_FAILED)
 }
 
 /// What the move does with a value of the wrong shape: `true` fails the move

@@ -146,3 +146,129 @@ async fn snapshot_validates_after_deleting_a_group_with_notes() {
     assert!(read.groups.is_empty());
     assert_eq!(read.notes.len(), kept, "server notes stay");
 }
+
+async fn set_allow_list(f: &Fixture, ids: &[String]) {
+    f.db.security_store(tokio::runtime::Handle::current())
+        .set_settings(&[("mcpServerAllowedServerIds", serde_json::json!(ids))])
+        .await
+        .unwrap();
+}
+
+async fn allow_list(f: &Fixture) -> serde_json::Value {
+    f.db.security_store(tokio::runtime::Handle::current())
+        .get_setting("mcpServerAllowedServerIds")
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+/// Deleting a server through a change set also removes its id (in any
+/// spelling) from the MCP allow list, in the same transaction; the other
+/// entries stay. Fails when the cleanup is left out of `apply_changes_with`.
+#[tokio::test(flavor = "multi_thread")]
+async fn change_set_delete_removes_the_server_from_the_mcp_allow_list() {
+    let f = empty_fixture().await;
+    let snap = without_server_secrets(build("M", 2, 0, 0));
+    seed(&f, &snap).await;
+    let (gone, kept) = (snap.servers[1].id, snap.servers[0].id);
+    set_allow_list(
+        &f,
+        &[
+            gone.to_string().to_uppercase(),
+            kept.to_string(),
+            "not-a-uuid".into(),
+        ],
+    )
+    .await;
+    let cs = ChangeSet {
+        servers: vec![Change::Delete(gone)],
+        ..Default::default()
+    };
+    apply_changes(&f.backup, &f.host_keys, &cs).await.unwrap();
+    assert_eq!(
+        allow_list(&f).await,
+        serde_json::json!([kept.to_string(), "not-a-uuid"])
+    );
+}
+
+/// An import without a security-settings section replaces the servers, so
+/// their ids leave the allow list too. Fails when the import path skips it.
+#[tokio::test(flavor = "multi_thread")]
+async fn import_without_security_settings_removes_the_replaced_servers_from_the_allow_list() {
+    let f = empty_fixture().await;
+    let snap = without_server_secrets(build("N", 2, 0, 0));
+    seed(&f, &snap).await;
+    set_allow_list(
+        &f,
+        &[snap.servers[0].id.to_string(), "not-a-uuid".to_string()],
+    )
+    .await;
+    let mut incoming = without_server_secrets(build("O", 1, 0, 0));
+    incoming.security_settings = None;
+    let plan = persistence_sqlite::ImportPlan {
+        data: incoming.to_database(),
+        archive_folder: None,
+        now: chrono::Utc::now().to_rfc3339(),
+        host_keys: super::import::host_key_records(&incoming.host_keys).unwrap(),
+    };
+    f.backup.apply_import(&plan).await.unwrap();
+    assert_eq!(allow_list(&f).await, serde_json::json!(["not-a-uuid"]));
+}
+
+/// An import whose file carries an allow list drops every id without a server
+/// in the imported result (also one that was never a local server and any
+/// spelling), keeps the ids of imported servers and other entries. Fails when
+/// the list is written as the file has it.
+#[tokio::test(flavor = "multi_thread")]
+async fn import_with_security_settings_drops_ids_without_an_imported_server() {
+    let f = empty_fixture().await;
+    let snap = without_server_secrets(build("Q", 1, 0, 0));
+    seed(&f, &snap).await;
+    let mut incoming = without_server_secrets(build("R", 1, 0, 0));
+    let (kept, unknown) = (incoming.servers[0].id, uuid::Uuid::new_v4());
+    incoming.security_settings = Some(vec![SecuritySettingEntry {
+        key: "mcpServerAllowedServerIds".into(),
+        value: serde_json::json!([
+            snap.servers[0].id.to_string().to_uppercase(),
+            unknown.to_string(),
+            kept.to_string(),
+            uuid::Uuid::nil().to_string(),
+            "not-a-uuid"
+        ]),
+    }]);
+    let plan = persistence_sqlite::ImportPlan {
+        data: incoming.to_database(),
+        archive_folder: None,
+        now: chrono::Utc::now().to_rfc3339(),
+        host_keys: super::import::host_key_records(&incoming.host_keys).unwrap(),
+    };
+    f.backup.apply_import(&plan).await.unwrap();
+    assert_eq!(
+        allow_list(&f).await,
+        serde_json::json!([
+            kept.to_string(),
+            uuid::Uuid::nil().to_string(),
+            "not-a-uuid"
+        ])
+    );
+}
+
+/// While the move of the security settings is pending the allow list cannot
+/// be edited: a change set that removes a server fails and nothing is written.
+#[tokio::test(flavor = "multi_thread")]
+async fn change_set_delete_fails_while_the_settings_move_is_pending() {
+    let f = empty_fixture().await;
+    let snap = without_server_secrets(build("P", 2, 0, 0));
+    seed(&f, &snap).await;
+    f.db.security_store(tokio::runtime::Handle::current())
+        .reset_settings_move()
+        .await
+        .unwrap();
+    let cs = ChangeSet {
+        servers: vec![Change::Delete(snap.servers[1].id)],
+        ..Default::default()
+    };
+    assert!(apply_changes(&f.backup, &f.host_keys, &cs).await.is_err());
+    let read = read_snapshot(&f.backup, &f.host_keys).await.unwrap();
+    assert_eq!(read.servers.len(), 2);
+}

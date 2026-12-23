@@ -500,6 +500,12 @@ impl SqliteBackupStore {
         if let Some(settings) = &plan.data.security_settings {
             security_settings::replace(&mut *conn, settings).await?;
         }
+        security_settings::forget_missing_servers(
+            &mut *conn,
+            plan.data.security_settings.is_some(),
+            !current.servers.is_empty(),
+        )
+        .await?;
 
         // The trusted host keys go in the same transaction: all or nothing.
         security_store::replace_host_keys_in(&mut *conn, &plan.host_keys)
@@ -565,6 +571,11 @@ impl SqliteBackupStore {
             return Err(BackupStoreError::Database("aborted").into());
         }
         delete_difference(&mut *conn, &current, &target).await?;
+        let removed: Vec<Uuid> = (current.servers.iter())
+            .map(|s| s.id)
+            .filter(|id| !target.servers.iter().any(|t| t.id == *id))
+            .collect();
+        security_settings::forget_servers(&mut *conn, &removed).await?;
         if let Some(records) = &host_keys {
             security_store::replace_host_keys_in(&mut *conn, records)
                 .await

@@ -29,7 +29,7 @@ use ssh_manager_core::profiles::CredentialStore;
 
 const ENABLED_KEY: &str = "mcpServerEnabled";
 const TOKEN_KEY: &str = "mcpServerToken";
-const ALLOWED_SERVERS_KEY: &str = "mcpServerAllowedServerIds";
+use app_logic::security_settings::MCP_ALLOWED_SERVERS_KEY as ALLOWED_SERVERS_KEY;
 /// Spec 0028, §8a: hash of the token a successful start served; absent while
 /// the token is not vouched for.
 const TOKEN_CLEAN_KEY: &str = "mcpServerTokenClean";
@@ -219,6 +219,36 @@ async fn store_allowed_servers(app: &AppHandle, ids: &HashSet<ServerId>) -> Comm
     let ids_json: Vec<String> = ids.iter().map(|id| id.0.to_string()).collect();
     crate::security_settings::set_all(app, &[(ALLOWED_SERVERS_KEY, serde_json::json!(ids_json))])
         .await
+}
+
+/// Drops a deleted server from the live allow list; the stored list was
+/// already cleaned by `app_logic::security_settings::forget_allowed_server`.
+pub(crate) fn forget_allowed_server_live(state: &AppState, id: ServerId) {
+    lock_tolerating_poison(&state.mcp.allowed_servers).remove(&id);
+}
+
+/// Makes the live allow list follow a committed server change (delete, import,
+/// change set, restore): it is reloaded from the stored list, which those
+/// paths have narrowed in their transaction. A list that cannot be read is
+/// cleared, never kept: nothing is exposed on a stale decision.
+pub(crate) fn refresh_live_allowed_servers<R: Runtime>(app: &AppHandle<R>, mcp: &McpState) {
+    if let Err(err) = reload_allowed_servers(app, mcp) {
+        lock_tolerating_poison(&mcp.allowed_servers).clear();
+        tracing::warn!(error = %err.message, "could not reload the MCP allow list; cleared it");
+    }
+}
+
+/// Registers [`refresh_live_allowed_servers`] for every committed change of
+/// the servers.
+pub(crate) fn follow_server_changes(app: &AppHandle) {
+    let handle = app.clone();
+    app.state::<AppState>()
+        .data_changes
+        .subscribe(Arc::new(move |kinds| {
+            if kinds.contains(&ssh_manager_core::data_change::DataKind::Servers) {
+                refresh_live_allowed_servers(&handle, &handle.state::<AppState>().mcp);
+            }
+        }));
 }
 
 fn load_confirm_timeout_secs<R: Runtime>(app: &AppHandle<R>) -> CommandResult<u64> {
@@ -759,6 +789,28 @@ mod tests {
         let run = is_enabled_setting(handle).unwrap();
 
         assert!(!run);
+        assert!(mcp.allowed_servers.lock().unwrap().is_empty());
+    }
+
+    /// Issue #2082: a committed server change (import, change set) reloads the
+    /// live allow list from the narrowed stored list; one that cannot be read
+    /// empties it.
+    #[test]
+    fn test_refresh_after_a_server_change_follows_the_stored_list_or_clears() {
+        let app = test_app();
+        let handle = app.handle();
+        let mcp = McpState::default();
+        let (gone, kept) = (ServerId::new(), ServerId::new());
+        mcp.allowed_servers.lock().unwrap().extend([gone, kept]);
+        let db = crate::security_settings::store(handle).unwrap();
+        db.set_settings_blocking(&[(ALLOWED_SERVERS_KEY, serde_json::json!([kept.0.to_string()]))])
+            .unwrap();
+
+        refresh_live_allowed_servers(handle, &mcp);
+        assert_eq!(*mcp.allowed_servers.lock().unwrap(), HashSet::from([kept]));
+
+        tauri::async_runtime::block_on(db.close());
+        refresh_live_allowed_servers(handle, &mcp);
         assert!(mcp.allowed_servers.lock().unwrap().is_empty());
     }
 

@@ -260,14 +260,21 @@ pub async fn compute_delete_server_result(
 /// `tauri::State` — `commands::delete_server` ruft sie nach dem
 /// lokalen-Pseudo-Server-Ausschluss (vor jedem Store-Zugriff) auf und
 /// räumt danach nach einem bestätigten Löschen den Eintrag in den
-/// UI-Einstellungen „Hinweis ausgeblendet“ ab. Die
+/// UI-Einstellungen „Hinweis ausgeblendet“ und die Kennung in der laufenden
+/// MCP-Freigabeliste ab (die gespeicherte Liste bereinigt diese Funktion
+/// selbst, siehe unten). Die
 /// "ohne Bestätigung wird nichts gelöscht"-Garantie liegt hier und nicht im
 /// `#[tauri::command]`-Handler, der `State<'_, AppState>` braucht und in
 /// keinem Unit-Test erreichbar wäre; genau dieselbe Funktion läuft in
 /// Produktion und im Test.
+///
+/// With `confirm`, the server's id is first removed from the stored MCP allow
+/// list; if that fails, the delete is aborted and the server stays. The
+/// caller removes the id from the live list afterwards.
 pub async fn delete_server(
     store: &dyn ProfileStore,
     credential_store: &(dyn CredentialStore + Send + Sync),
+    security_store: &persistence_sqlite::SqliteSecurityStore,
     id: ServerId,
     confirm: bool,
     extension: Option<&dyn crate::session_extension::SessionExtension>,
@@ -276,6 +283,10 @@ pub async fn delete_server(
     let mut result =
         compute_delete_server_result(store, credential_store, &server, confirm).await?;
     if confirm {
+        // Narrowing first: if the allow list cannot be updated the server
+        // stays, and the error reaches the user instead of a deleted server
+        // whose id is still allowed for MCP.
+        crate::security_settings::forget_allowed_server(security_store, id).await?;
         // Spec 0071, A17 (zweiter Punkt): Das Löschen läuft durch, auch
         // wenn ein Secret nicht entfernt werden konnte — das Profil
         // verschwindet, und das Ergebnis sagt ausdrücklich, was im
@@ -326,9 +337,13 @@ pub async fn list_unusable_servers(
 /// Ein **nutzbarer** Server wird hier abgelehnt: Für ihn gilt
 /// [`delete_server`], das seine Secrets aus der gelesenen Anmeldeart
 /// bestimmt. So kann dieser Weg nie zu einem lesbaren Server führen.
+///
+/// With `confirm`, the id is first removed from the stored MCP allow list; a
+/// failure there aborts the delete.
 pub async fn delete_unusable_server(
     store: &dyn ProfileStore,
     credential_store: &(dyn CredentialStore + Send + Sync),
+    security_store: &persistence_sqlite::SqliteSecurityStore,
     id: ServerId,
     confirm: bool,
     extension: Option<&dyn crate::session_extension::SessionExtension>,
@@ -356,6 +371,7 @@ pub async fn delete_unusable_server(
         secrets_left_behind: Vec::new(),
     };
     if confirm {
+        crate::security_settings::forget_allowed_server(security_store, id).await?;
         // Dieselbe Reihenfolge wie `delete_server`: erst die Secrets, dann
         // die Zeile — und durchlaufen, auch wenn ein Secret stehen bleibt.
         let left_behind = delete_all_server_secrets_on_unusable_delete(credential_store, id);

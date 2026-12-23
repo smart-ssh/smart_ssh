@@ -15,12 +15,9 @@ use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_store::StoreExt;
 
 use app_logic::error::{CommandError, CommandResult, ResultCodeExt};
-use app_logic::security_settings::LegacySettingsFile;
+use app_logic::security_settings::{LegacySettingsFile, SETTINGS_FAILED};
 use app_logic::state::AppState;
 use persistence_sqlite::SqliteSecurityStore;
-
-/// Error code of a failed read or write of a security setting.
-const FAILED: &str = "SECURITY_SETTINGS_FAILED";
 
 use app_logic::security_settings::is_stored_security_setting as is_moved_key;
 
@@ -34,7 +31,10 @@ pub(crate) fn store<R: Runtime>(app: &AppHandle<R>) -> CommandResult<SqliteSecur
     app.try_state::<SecurityStoreHandle>()
         .map(|handle| handle.0.clone())
         .ok_or_else(|| {
-            CommandError::with_code("the security settings are not available yet", FAILED)
+            CommandError::with_code(
+                "the security settings are not available yet",
+                SETTINGS_FAILED,
+            )
         })
 }
 
@@ -43,10 +43,14 @@ pub(crate) fn store<R: Runtime>(app: &AppHandle<R>) -> CommandResult<SqliteSecur
 /// mean "no setting" and writing would be overwritten by the retry.
 fn moved_store<R: Runtime>(app: &AppHandle<R>) -> CommandResult<SqliteSecurityStore> {
     let db = store(app)?;
-    if !db.migration_state_blocking().or_code(FAILED)?.settings_done {
+    if !db
+        .migration_state_blocking()
+        .or_code(SETTINGS_FAILED)?
+        .settings_done
+    {
         return Err(CommandError::with_code(
             "the security settings are not moved into the database yet",
-            FAILED,
+            SETTINGS_FAILED,
         ));
     }
     Ok(db)
@@ -56,7 +60,9 @@ fn moved_store<R: Runtime>(app: &AppHandle<R>) -> CommandResult<SqliteSecuritySt
 /// database or a move that has not finished is an error.
 pub(crate) fn get<R: Runtime>(app: &AppHandle<R>, key: &str) -> CommandResult<Option<Value>> {
     debug_assert!(is_moved_key(key), "{key} is not a security setting");
-    moved_store(app)?.get_setting_blocking(key).or_code(FAILED)
+    moved_store(app)?
+        .get_setting_blocking(key)
+        .or_code(SETTINGS_FAILED)
 }
 
 /// Writes security settings in one transaction: all or none.
@@ -73,13 +79,13 @@ pub(crate) async fn set_all<R: Runtime>(
     {
         return Err(CommandError::with_code(
             format!("the value of the security setting {key} is not valid"),
-            FAILED,
+            SETTINGS_FAILED,
         ));
     }
     moved_store(app)?
         .set_settings(settings)
         .await
-        .or_code(FAILED)
+        .or_code(SETTINGS_FAILED)
 }
 
 /// `settings.json` as the old home of the security settings: read and remove

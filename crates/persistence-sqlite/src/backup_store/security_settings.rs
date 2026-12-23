@@ -71,3 +71,31 @@ pub(super) async fn replace(
     }
     Ok(())
 }
+
+/// Removes the ids of servers a change set deletes from the MCP allow list.
+pub(super) async fn forget_servers(
+    conn: &mut sqlx::SqliteConnection,
+    removed: &[uuid::Uuid],
+) -> Result<(), BackupStoreError> {
+    crate::security_store::forget_servers(conn, removed)
+        .await
+        .map_err(|e| kind(&e))
+}
+
+/// After an import's rows are written: the MCP allow list names only servers
+/// of the imported result. Without a settings section in the file the local
+/// list stays, so replacing servers needs the settings move to be done.
+pub(super) async fn forget_missing_servers(
+    conn: &mut sqlx::SqliteConnection,
+    had_section: bool,
+    replaced_servers: bool,
+) -> Result<(), BackupStoreError> {
+    if !had_section && replaced_servers {
+        crate::security_store::ensure_settings_moved(&mut *conn)
+            .await
+            .map_err(|e| kind(&e))?;
+    }
+    crate::security_store::forget_missing_servers(conn)
+        .await
+        .map_err(|e| kind(&e))
+}
