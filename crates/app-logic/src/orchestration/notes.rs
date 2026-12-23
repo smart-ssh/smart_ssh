@@ -1,7 +1,6 @@
 //! Notiz-Aktualisierung, Auto-Titel und Notiz-Kürzung (Spec 0003, 0010,
 //! 0012, 0034, 0057, 0058) — s. Moduldoc in `orchestration.rs` für den
-//! vollständigen Kontext (Spec 0083: reine Verschiebung aus
-//! `orchestration.rs`, keine Verhaltensänderung).
+//! vollständigen Kontext.
 
 use crate::dto::QuestionOptionDto;
 use crate::events::emit_chat_question_asked;
@@ -67,23 +66,12 @@ use shrink::{
 
 /// Spec 0016, Abschnitt 6: löst den von der KI gewählten
 /// [`NoteTargetSelector`] in die tatsächliche `ServerId`/`GroupId` auf — nie
-/// eine von der KI selbst gelieferte ID (das war die Ursache des `target_id
-/// ist keine gültige UUID`-Bugfalls). Für `CurrentServerGroup` ohne
+/// eine von der KI selbst gelieferte ID. Für `CurrentServerGroup` ohne
 /// zugeordnete Gruppe gibt es keine sinnvolle Ziel-ID; das ist ein Fehler
 /// (an den Nutzer über `chat-error` zurückgemeldet), kein stiller Fallback
 /// auf den Server.
 ///
-/// Nimmt bewusst `server_id: ServerId` statt `session: &Session` entgegen
-/// (spec-reviewer-Nachtrag/Etappe 4, Spec 0057 §4.2): der einzige Wert, den
-/// diese Funktion je aus einer `Session` gelesen hat, war `session.
-/// server_id` — der Sitzungsende-Kürzungs-Vorschlag (`execute_note_shrink_
-/// request`) hat aber strukturell KEINE lebende `Session` mehr (die
-/// auslösende Session-`disconnect()`-Hintergrund-Aufgabe ist zu dem
-/// Zeitpunkt, an dem der Nutzer "Ja, zusammenfassen" anklickt, typischerweise
-/// längst beendet und gedroppt), kennt aber die `ServerId` direkt. Beide
-/// bestehenden Aufrufer (`note_target_preview_for_action`/`execute_note_
-/// update`) übergeben weiterhin `session.server_id` — reines Signatur-
-/// Downcasting, keine Verhaltensänderung für sie.
+/// Nimmt `server_id: ServerId` statt `&Session`, weil sie nur die ID braucht.
 async fn resolve_note_target(
     selector: NoteTargetSelector,
     server_id: ServerId,
@@ -115,10 +103,8 @@ async fn resolve_note_target(
 /// gilt). `(None, None)` für alle anderen Aktionstypen sowie wenn die
 /// Zielauflösung fehlschlägt (z. B. Server inzwischen gelöscht) — dann
 /// zeigt das Frontend den neuen Inhalt ohne Diff-Hervorhebung bzw. ohne
-/// Zielnamen, kein Fehler (bewusst `Option<String>` statt eines nicht
-/// nullbaren Strings — dieselbe Best-Effort-Behandlung wie beim bisherigen
-/// `previous_note_content` an derselben Stelle, nicht "targetName: string"
-/// aus der Spec-Skizze wörtlich übernommen).
+/// Zielnamen, kein Fehler (best effort, deshalb `Option<String>` statt eines nicht
+/// nullbaren Strings).
 pub(crate) async fn note_target_preview_for_action(
     action: &AiAction,
     session: &Session,
@@ -275,15 +261,12 @@ fn note_update_summary(target: NoteTarget) -> String {
     }
 }
 
-/// spec-reviewer-Vorgriff (Etappe 4, Spec 0057 §4.2): der reine DB-
-/// Schreibpfad aus `execute_note_update` herausgelöst — `execute_note_
-/// shrink_request` (Sitzungsende-Kürzungs-Vorschlag) braucht exakt dieselbe
-/// Persistenz (`record_revision` + `ProfileStore::record_note_revision`),
-/// hat aber KEINE lebende `Session`, an die ein `chat-action-result`-Event
-/// oder ein `push_history_scoped`-Aufruf gebunden werden könnte (s. Doc-
-/// Kommentar dort) — beide Aufrufer teilen sich deshalb nur diesen
-/// gemeinsamen Kern, jeder behält seine eigenen, session-abhängigen bzw.
-/// -unabhängigen Nebenwirkungen um den Aufruf herum.
+/// Der reine DB-Schreibpfad einer Notiz-Revision (`record_revision` +
+/// `ProfileStore::record_note_revision`). `execute_note_update` und
+/// `ProfileStoreNoteShrinkTarget::write` (Sitzungsende-Kürzungsvorschlag,
+/// Spec 0057 §4.2; dort gibt es keine lebende `Session`) teilen nur diesen
+/// Kern; die session-abhängigen Nebenwirkungen (Event, Verlauf) liegen bei
+/// den Aufrufern.
 async fn persist_note_revision(
     profile_store: &dyn ProfileStore,
     target: NoteTarget,
@@ -415,14 +398,12 @@ pub(crate) async fn handle_question_asked(
     None
 }
 
-/// Spec 0010, Abschnitt 2, Punkt 2 — nahezu wörtlich aus der Spec-Skizze
-/// übernommen (dort bereits als "sinngemäß"-Formulierung vorgegeben), daher
-/// keine eigene Design-Entscheidung/ADR nötig für den genauen Wortlaut.
-/// Wird nur dem für diesen einen Aufruf **geklonten** `SessionContext`
-/// hinzugefügt, nie der echten `session.context` — Spec: "kein sichtbarer
-/// Chat-Eintrag".
-/// Spec 0034, Abschnitt 7, letzter Satz vor den Punkten: reine Textanfrage,
-/// kein Tool-Schema — die KI kann in diesem Aufruf keine Aktion vorschlagen.
+/// Titel-Instruktion (deutsch). Spec 0010, Abschnitt 2, Punkt 2; Spec 0034,
+/// Abschnitt 7: reine Textanfrage
+/// ohne Tool-Schema — die KI kann in diesem Aufruf keine Aktion vorschlagen.
+/// Sie wird nur dem für diesen einen Aufruf geklonten `SessionContext`
+/// hinzugefügt, nie der echten `session.context` (kein sichtbarer
+/// Chat-Eintrag).
 const TITLE_GENERATION_INSTRUCTION_DE: &str = "Fasse den Zweck dieser Unterhaltung bisher \
      in 2-4 Worten zusammen, als kurzer Titel zum Wiedererkennen. \
      Antworte NUR mit dem Titel selbst — keine Anführungszeichen, keine Erklärung, kein \
@@ -791,7 +772,7 @@ fn proposal_equals_stored_note(
 /// loaded. After the request it is also `false` if the proposal equals the
 /// stored note.
 ///
-/// Rückgabewert (Etappe 4, Spec 0057 §4.2, Zusammenspiel-Design — s.
+/// Rückgabewert (Spec 0057 §4.2, Zusammenspiel mit der Kürzung — s.
 /// `should_suggest_note_shrink`-Doc-Kommentar): `true` genau dann, wenn
 /// tatsächlich ein `note-update-suggested`-Vorschlag emittiert wurde
 /// (unabhängig davon, ob der Nutzer ihn später annimmt/ablehnt/den Dialog
@@ -912,9 +893,9 @@ pub async fn suggest_note_update_on_disconnect(
             // Hinweis an (kein sichtbarer Chat-Turn) — ein abgeschnittener
             // Vorschlag ist hier gleichbedeutend mit "kein Vorschlag".
             AiEvent::Done | AiEvent::Error(_) | AiEvent::TextTruncated | AiEvent::Refused => break,
-            // Issue #610: passive report. The stop conditions above are
-            // unchanged: usage that arrives after the loop stopped (e.g.
-            // behind `ActionProposed`) is not reported and never awaited.
+            // Issue #610: passive report. It never ends the loop: usage that
+            // arrives after the loop stopped (e.g. behind `ActionProposed`) is
+            // not reported and never awaited.
             AiEvent::RequestUsage(usage) => {
                 session.report_ai_usage(usage_purpose.into(), usage).await;
             }
@@ -994,7 +975,7 @@ pub async fn suggest_note_update_on_disconnect(
     // Issue #107 (Spec 0088, A1): Registrieren über den drop-basierten
     // Guard — der Registry-Eintrag fällt auf jedem Ausgang weg, auch wenn
     // dieser Future fallen gelassen wird. Bewusst ohne Tab-Indikator
-    // (`Session::pending_action`): diese Benachrichtigung ist app-weit.
+    // (`Session::conn.pending_action`): diese Benachrichtigung ist app-weit.
     let pending = RegisteredConfirmation::register(action_confirmations, action_id);
     // Issue #1709: app-wide, so no tab; ends with the registry cleanup.
     let (wait_outcome, _registry_cleanup) = pending
@@ -1048,29 +1029,18 @@ pub async fn suggest_note_update_on_disconnect(
     true
 }
 
-/// Spec 0057, §4.2 (Etappe 4), Zusammenspiel-Design mit `suggest_note_
-/// update_on_disconnect` (Aufgabenstellung, Abschnitt 4 — "sie dürfen sich
-/// nicht widersprechen oder den Nutzer mit zwei konkurrierenden
-/// Notiz-Dialogen überfallen"): **klare Priorität statt eines kombinierten
-/// KI-Aufrufs.** Der Update-Vorschlag geht vor — er fasst frisches
-/// Sitzungswissen ein, das sonst verloren ginge, während der
-/// Kürzungs-Vorschlag rein evergreen ist (eine große Notiz bleibt groß,
-/// bis sie gekürzt wird). Hat `suggest_note_update_on_disconnect` bereits
-/// einen Vorschlag gemacht (Rückgabewert `true`), wird der
-/// Kürzungs-Vorschlag für DIESES Verbindungsende komplett übersprungen —
-/// nicht nur verzögert oder in denselben Dialog gequetscht: **nie zwei
-/// Notiz-Dialoge gleichzeitig oder auch nur kurz hintereinander** für
-/// dasselbe Verbindungsende. Bleibt die Notiz danach weiterhin groß (der
-/// Update-Vorschlag ändert sie ja nur bei Zustimmung, und selbst dann
-/// potenziell nicht klein genug), taucht der Kürzungs-Vorschlag beim
-/// NÄCHSTEN Verbindungsende ganz regulär wieder auf — nichts geht
-/// dauerhaft verloren, es ist reine zeitliche Entflechtung.
+/// Spec 0057, §4.2: Beim Verbindungsende gilt eine klare Priorität statt
+/// eines kombinierten KI-Aufrufs. Der Update-Vorschlag geht vor — er fasst
+/// frisches Sitzungswissen ein, das sonst verloren ginge, während der
+/// Kürzungshinweis rein dauerhaft gilt. Hat
+/// [`suggest_note_update_on_disconnect`] einen Vorschlag gemacht (Rückgabe
+/// `true`), entfällt der Kürzungshinweis für dieses Verbindungsende ganz:
+/// nie zwei Notiz-Dialoge am selben Verbindungsende. Bleibt die Notiz groß,
+/// erscheint er beim nächsten Verbindungsende wieder.
 ///
-/// Eine kombinierte KI-Anfrage ("aktualisiere UND kürze in einem Aufruf")
-/// wurde bewusst verworfen: §4.2 verlangt explizit, dass der
-/// Zusammenfassungs-Aufruf NUR nach einem eigenen, expliziten "Ja,
-/// zusammenfassen" läuft, nie automatisch — eine Verschmelzung mit dem
-/// (automatischen) Update-Vorschlag hätte genau das verletzt.
+/// Eine kombinierte Anfrage („aktualisiere und kürze“) gibt es bewusst
+/// nicht: Die Zusammenfassung darf nur nach einem eigenen, expliziten „Ja,
+/// zusammenfassen“ laufen, nie automatisch.
 ///
 /// Issue #2120: an MCP session never gets the hint either.
 pub fn should_suggest_note_shrink(
@@ -1080,50 +1050,34 @@ pub fn should_suggest_note_shrink(
     !note_update_was_suggested && options.allows_shrink_hint()
 }
 
-/// Schwellwert für "die gespeicherte Notiz ist groß genug für den
-/// Kürzungs-Vorschlag" (Spec 0057, §4.2: "Ist die Notiz groß (Schwellwert)
-/// … Nur bei großer Notiz — bei normalen Notizen kein Dialog"). Schwelle in
-/// Unicode-Skalarwerten (Zeichen, nicht Byte), bewusst deutlich über der
-/// Zusammenfassungs-Obergrenze [`NOTE_SHRINK_MAX_BYTES`] (4_000 Byte), damit
-/// normal genutzte Notizen (typischerweise wenige hundert Zeichen) nicht
-/// auslösen.
+/// Schwellwert für „die gespeicherte Notiz ist groß genug für den
+/// Kürzungshinweis“ (Spec 0057, §4.2), in Unicode-Skalarwerten (Zeichen,
+/// nicht Byte). Bewusst deutlich über der Zusammenfassungs-Obergrenze
+/// `NOTE_SHRINK_MAX_BYTES` (4_000 Byte), damit normal genutzte Notizen
+/// (typischerweise wenige hundert Zeichen) nicht auslösen.
 ///
-/// `pub(crate)` statt privat (spec 0058, Teil 1/Etappe 5): derselbe
-/// Schwellwert entscheidet jetzt auch über den proaktiven Hinweis im
-/// Notiz-Editor (`commands::large_note_dialog_threshold_chars`, von dort ans
-/// Frontend gereicht) — eine Quelle der Wahrheit statt einer zweiten,
-/// hartkodierten Zahl im Frontend.
+/// `pub`, weil derselbe Schwellwert auch den proaktiven Hinweis im
+/// Notiz-Editor entscheidet (`commands::large_note_dialog_threshold_chars`,
+/// ans Frontend gereicht): eine Quelle der Wahrheit.
 pub const LARGE_NOTE_DIALOG_THRESHOLD_CHARS: usize = 10_000;
 
-/// Spec 0057, §4.2 (Etappe 4): beim Verbindungsende geprüft, im selben
-/// Hintergrund-Task wie `suggest_note_update_on_disconnect`
-/// (`commands::disconnect`) und NUR aufgerufen, wenn jene Funktion keinen
-/// Vorschlag gemacht hat (s. `should_suggest_note_shrink`-Doc-Kommentar).
+/// Spec 0057, §4.2: beim Verbindungsende geprüft, im selben
+/// Hintergrund-Task wie [`suggest_note_update_on_disconnect`]
+/// (`commands::disconnect`) und nur aufgerufen, wenn jene Funktion keinen
+/// Vorschlag gemacht hat (s. [`should_suggest_note_shrink`]).
 ///
-/// Anders als `suggest_note_update_on_disconnect`: **kein KI-Aufruf hier**
-/// — nur eine billige Größenprüfung der GESPEICHERTEN Server-Notiz (Spec
-/// 0057 §4.2, wörtlich "Notiz für diesen Server", immer Server-Scope, nie
-/// Gruppe — anders als `ProposeNoteUpdate`, das auch `CurrentServerGroup`
-/// kennt). Der eigentliche KI-Aufruf passiert erst nach explizitem "Ja,
-/// zusammenfassen" (`commands::request_note_shrink` →
-/// `execute_note_shrink_request`) — kein automatischer
-/// Zusammenfassungsversuch ohne Nutzer-Anstoß, wie §4.2 es verlangt.
+/// **Kein KI-Aufruf hier**, nur eine Größenprüfung der gespeicherten
+/// Server-Notiz (immer Server-Scope, nie Gruppe). Der KI-Aufruf läuft erst
+/// nach dem expliziten „Ja, zusammenfassen“
+/// (`commands::request_note_shrink` → `execute_note_shrink_request`).
 ///
-/// **Bewusst rein synchron und ohne `ProfileStore`/`Session`/`AppHandle`**
-/// (spec-0058-Fund, Teil 2 — Etappe-4-Review hatte offen gelassen, ob der
-/// lokale Pseudo-Server je eine Notiz-Größenprüfung durchläuft): die
-/// GESPEICHERTE Notiz eines Servers aufzulösen unterscheidet sich für den
-/// lokalen Pseudo-Server (kein `servers`-Zeile, `local_server::
-/// synthetic_server` + `tauri::AppHandle` nötig, s. dortige Moduldoc) von
-/// jedem echten Server (`profile_store.get_server`) — diese Datei bleibt
-/// laut eigenem Moduldoc-Kommentar bewusst Tauri-unabhängig (kein
-/// `tauri::AppHandle` direkt). Die Auflösung passiert deshalb VOR diesem
-/// Aufruf in `commands::disconnect` (derselbe `is_local`-Verzweigungs-
-/// Idiom wie `commands::build_session_system_context`) — diese Funktion
-/// bekommt Name/Notiz bereits aufgelöst und prüft nur noch die Schwelle.
-/// Ergebnis: der Dialog funktioniert jetzt für JEDEN Server gleich,
-/// einschließlich des lokalen Pseudo-Servers (der sehr wohl eine Notiz
-/// haben kann, s. `local_server::synthetic_server`).
+/// Bewusst synchron und ohne `ProfileStore`/`Session`/`AppHandle`: Die
+/// Notiz des lokalen Pseudo-Servers (keine `servers`-Zeile,
+/// `local_server::synthetic_server`) ist nur mit `tauri::AppHandle`
+/// aufzulösen, und dieses Modul bleibt Tauri-frei. Die Auflösung passiert
+/// deshalb vor dem Aufruf in `commands::disconnect`; hier kommen Name und
+/// Notiz bereits aufgelöst an, der Dialog verhält sich für jeden Server
+/// gleich.
 pub fn suggest_note_shrink_on_disconnect(
     emitter: &dyn EventEmitter,
     server_id: ServerId,
@@ -1145,14 +1099,12 @@ pub fn suggest_note_shrink_on_disconnect(
 /// also inkl. normaler Persistenz und desselben `chat-action-proposed`/
 /// `NoteDiffPreview`-UI-Pfads, den `ChatPanel.tsx` bereits rendert).
 ///
-/// Ziel ist immer der aktuelle Server (`NoteTargetSelector::CurrentServer`)
-/// — dieselbe Server-Session, deren Chat die Zeile enthält; eine
-/// Gruppen-Auswahl bietet die UI hier bewusst nicht an (Scope-Reduktion,
+/// Ziel ist immer der aktuelle Server (`NoteTargetSelector::CurrentServer`);
+/// eine Gruppen-Auswahl bietet die UI hier bewusst nicht an (Scope-Reduktion,
 /// s. ADR zu Spec 0040). `new_content` ist der bestehende Notizinhalt plus
-/// den übernommenen Zeileninhalt angehängt (Spec: "vollständiger neuer
-/// Text, nicht nur ein Diff", s. `AiAction::ProposeNoteUpdate`-Doc) — die
-/// Diff-Vorschau im bestehenden Dialog zeigt dem Nutzer genau diese
-/// Ergänzung, bevor er bestätigt.
+/// der übernommene Zeileninhalt (vollständiger neuer Text, nicht nur ein
+/// Diff, s. `AiAction::ProposeNoteUpdate`); die Diff-Vorschau zeigt genau
+/// diese Ergänzung, bevor der Nutzer bestätigt.
 pub async fn propose_note_from_chat_content(
     session: &Session,
     session_id: SessionId,

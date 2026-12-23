@@ -1,20 +1,17 @@
 //! Spec 0088, A1/A2: Das Warten auf eine Bestätigung als Wert, dessen `Drop`
 //! aufräumt — statt eines Setzens und Zurücksetzens von Hand rund um den
-//! `await`.
+//! `await` in `action_exec::handle_action_proposed`.
 //!
-//! Vorher standen die beiden Hälften des Aufräumens als getrennte
-//! Anweisungen vor und nach `timeout(…, rx).await` in
-//! `action_exec::handle_action_proposed`. Damit räumte jeder Weg auf, den
-//! der Code selbst nimmt — aber kein Weg, den er *nicht* nimmt: Wird der
-//! wartende Future fallen gelassen (Abbruch der Task, `select!`, der den
-//! anderen Zweig gewinnen lässt), bleiben `Session::pending_action` auf
-//! `Some` und der Eintrag in der [`ConfirmationRegistry`] stehen. Sichtbar
-//! wird das als Tab-Indikator „wartet auf Bestätigung", zu dem es keine
-//! Aktion mehr gibt, die man bestätigen könnte.
+//! Ein `Drop` läuft auf jedem Weg, auch dort, wo der Code selbst nicht
+//! aufräumen würde: Wird der wartende Future fallen gelassen (Abbruch der
+//! Task, `select!`, der den anderen Zweig gewinnen lässt), bleiben sonst
+//! `Session::conn.pending_action` auf `Some` und der Eintrag in der
+//! [`ConfirmationRegistry`] stehen — sichtbar als Tab-Indikator „wartet auf
+//! Bestätigung", zu dem es keine Aktion mehr gibt.
 //!
-//! Ein `Drop` läuft auf **jedem** dieser Wege, auch beim Abwickeln eines
-//! Panics. Genau deshalb darf er selbst nie panicken (A2.2) — ein Panic im
-//! `Drop` während des Abwickelns bricht den Prozess ab.
+//! Auch beim Abwickeln eines Panics läuft `Drop`. Genau deshalb darf er
+//! selbst nie panicken (A2.2) — ein Panic im `Drop` während des Abwickelns
+//! bricht den Prozess ab.
 
 use tokio::sync::oneshot;
 
@@ -62,8 +59,9 @@ impl<'a> PendingConfirmation<'a> {
     /// `exclusive` (MCP-Sitzungen, Spec 0104 §3): Wartet in der Sitzung
     /// bereits eine Bestätigung, wird nichts registriert und
     /// [`AnotherConfirmationPending`] zurückgegeben. Prüfung und Belegung
-    /// geschehen in einem atomaren Schritt (von der Registrierung bis zum Fallen), damit parallele Vorschläge nicht
-    /// beide durchkommen. Nicht exklusiv ändert sich nichts gegenüber vorher.
+    /// geschehen in einem atomaren Schritt, die Belegung gilt bis zum Fallen
+    /// des Werts; so kommen parallele Vorschläge nicht beide durch. Ohne
+    /// `exclusive` wird nichts belegt.
     pub(crate) fn register(
         session: &'a Session,
         registry: &'a ConfirmationRegistry<ActionId, ActionUserDecision>,
@@ -105,8 +103,7 @@ impl<'a> PendingConfirmation<'a> {
     /// nicht mehr an einer zweiten Anweisung hängt, die ein späterer
     /// Fehlerpfad überspringen könnte.
     ///
-    /// **Verbraucht `self` und gibt das Aufräumen zurück**
-    /// (spec-reviewer-Fund, Runde 1): Ein `oneshot::Receiver` darf nach
+    /// **Verbraucht `self` und gibt das Aufräumen zurück**: Ein `oneshot::Receiver` darf nach
     /// seiner Auflösung nicht erneut gepollt werden — tokio panickt dann.
     /// Nähme diese Funktion `&mut self`, wäre ein zweites Warten möglich und
     /// die Zusage „genau einmal" stünde wieder nur im Text. So kann der
@@ -136,16 +133,16 @@ impl<'a> PendingConfirmation<'a> {
 /// nachdem der Empfänger verbraucht ist, und räumt beim Fallen Tab-Indikator
 /// und Registry-Eintrag ab.
 ///
-/// Issue #107: Das Abräumen des Registry-Eintrags steckt in
-/// [`RegistryCleanup`], damit app-weite Bestätigungen ohne Tab
-/// ([`RegisteredConfirmation`]) dieselbe und nur diese eine Implementierung
-/// nutzen. Hier kommt nur der Tab-Indikator dazu.
+/// Das Abräumen des Registry-Eintrags steckt in [`RegistryCleanup`], damit
+/// app-weite Bestätigungen ohne Tab ([`RegisteredConfirmation`]) dieselbe
+/// und nur diese eine Implementierung nutzen. Hier kommen nur der
+/// Tab-Indikator, der gemerkte Vorschlag des Chat-Turns
+/// (`conn.chat_turn.pending_proposal`) und der exklusive MCP-Platz dazu.
 pub(crate) struct ConfirmationCleanup<'a> {
     session: &'a Session,
     /// Fällt (und räumt den Registry-Eintrag ab) erst, nachdem
     /// [`Drop::drop`] unten den Indikator zurückgesetzt hat — Felder werden
-    /// nach dem `Drop` des umschließenden Werts verworfen. Die Reihenfolge
-    /// ist damit dieselbe wie vor der Aufteilung.
+    /// nach dem `Drop` des umschließenden Werts verworfen.
     registry: RegistryCleanup<'a>,
     /// Issue #108: gibt beim Fallen den exklusiven Platz der MCP-Sitzung frei.
     claimed: bool,
@@ -188,7 +185,7 @@ impl Drop for ConfirmationCleanup<'_> {
 /// Issue #107: Eine registrierte, noch nicht aufgelöste Bestätigung **ohne**
 /// Tab-Indikator — für app-weite Benachrichtigungen, die an keinen Tab
 /// gebunden sind (Notiz-Vorschlag beim Verbindungsende, Notiz-Kürzung).
-/// Setzt `Session::pending_action` nie; hält dafür gar keine `Session`.
+/// Setzt `conn.pending_action` nie; hält dafür gar keine `Session`.
 ///
 /// Sonst gilt dasselbe wie für [`PendingConfirmation`]: an einen benannten
 /// Binding binden, und ab der Registrierung räumt `Drop` den
@@ -237,8 +234,7 @@ impl<'a> RegisteredConfirmation<'a> {
 }
 
 /// Räumt beim Fallen den Registry-Eintrag DIESER Registrierung ab und meldet
-/// (Issue #1709) das Ende der wartenden Anfrage. Die
-/// einzige Stelle, an der ein wartendes Bestätigen seinen Registry-Eintrag
+/// (Issue #1709) das Ende der wartenden Anfrage. Die einzige Stelle, an der ein wartendes Bestätigen seinen Registry-Eintrag
 /// entfernt — genutzt von [`ConfirmationCleanup`] und
 /// [`RegisteredConfirmation`].
 pub(crate) struct RegistryCleanup<'a> {
