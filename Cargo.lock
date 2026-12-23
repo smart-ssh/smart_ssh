@@ -214,6 +214,7 @@ dependencies = [
  "app-logic",
  "async-trait",
  "base64 0.23.1",
+ "block2",
  "chrono",
  "clipboard-rs",
  "credentials-keyring",
@@ -222,6 +223,9 @@ dependencies = [
  "libc",
  "mcp-server",
  "notify-rust",
+ "objc2",
+ "objc2-foundation",
+ "objc2-user-notifications",
  "persistence-sqlite",
  "rand 0.10.2",
  "regex",
@@ -4182,6 +4186,8 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
 dependencies = [
+ "bitflags 2.13.1",
+ "block2",
  "objc2",
  "objc2-foundation",
 ]

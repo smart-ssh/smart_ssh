@@ -45,10 +45,10 @@ Passwort-Dialog im Dateibrowser gibt es nicht.
   als ganze letzte Zeile ansteht (nicht, wenn eine Shell die Kommandozeile mit
   dem Marker ausgibt), und schreibt erst dann das gespeicherte Passwort samt
   Zeilenumbruch, genau einmal; danach beginnt der SFTP-Handshake auf
-  demselben Kanal. Erscheint der Marker nicht rechtzeitig (z. B. weil eine
+  demselben Kanal. Steht der Marker nicht rechtzeitig als ganze letzte Zeile an (z. B. weil eine
   Regel oder ein Zeitstempel die Abfrage überspringt), wird der Kanal
   geschlossen und die Aktivierung scheitert — es ist dann kein
-  Passwort-Byte gesendet worden. Erscheint der Marker ein zweites Mal
+  Passwort-Byte gesendet worden. Steht der Marker ein zweites Mal an
   (falsches Passwort), wird der Kanal geschlossen und gemeldet, dass das
   gespeicherte Sudo-Passwort abgelehnt wurde; ein erneuter Versuch mit
   demselben Passwort findet nicht statt. Meldet sudo für den Aufruf mit
@@ -330,9 +330,9 @@ erscheint nie.
   gekennzeichnet.
 - KI und MCP erreichen den erhöhten Kanal nie.
 - Ein Sudo-Passwort wird nur verwendet, wenn es im Server-Profil gespeichert
-  ist, sudo es ausdrücklich verlangt, und nur nach dem Prompt-Marker, genau
-  einmal. Sonst gilt `sudo -n`; fehlende Berechtigung scheitert sofort und
-  verständlich, nie durch Hängen.
+  ist, sudo es ausdrücklich verlangt, und nur, wenn der Prompt-Marker die
+  ganze letzte Zeile von stderr ist, genau einmal. Sonst gilt `sudo -n`;
+  fehlende Berechtigung scheitert sofort und verständlich, nie durch Hängen.
 - Das Audit des Einschaltens nennt, wie sudo authentifiziert hat
   (`nopasswd` oder `password`), nie das Passwort.
 - „Lokal öffnen“ lädt eine im erhöhten Modus geöffnete Datei nur erhöht

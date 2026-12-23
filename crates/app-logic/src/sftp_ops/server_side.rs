@@ -310,9 +310,10 @@ fn command_with_tools(
     );
     let (script, prompt) = if password {
         // Spec 0018, section 5: sudo asks once, for `-v`; the transport
-        // writes the password only after sudo's own prompt marker. The
-        // operation runs on the credentials `-v` cached, `sudo -k` drops them
-        // again, and the exit status stays the operation's.
+        // writes the password only once sudo's own prompt marker is the whole
+        // last line of stderr. The operation runs on the credentials `-v`
+        // cached, `sudo -k` drops them again, and the exit status stays the
+        // operation's.
         let (prompt, done) = (new_sudo_prompt_marker(), new_sudo_done_marker());
         let script = format!(
             "set +eu; sudo -S -p {} -v && printf '%s\\n' {} && sudo -n {run}; s=$?; sudo -k; exit \"$s\"",

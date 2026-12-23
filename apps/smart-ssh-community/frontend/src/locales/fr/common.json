@@ -770,7 +770,9 @@
     "startFailed": "Le serveur MCP n'a pas pu démarrer.",
     "tokenRenewedAfterFailure": "Le jeton a été renouvelé et le sera de nouveau au démarrage du serveur : une copie interceptée est donc inutilisable. Saisissez le jeton dans vos clients MCP seulement une fois le serveur démarré.",
     "tokenNotRenewedAfterFailure": "Le jeton n'a pas pu être renouvelé, le serveur reste donc arrêté. Désactivez-le puis réactivez-le pour réessayer.",
-    "tokenShownWhileRunning": "Le jeton et la configuration du client s'affichent une fois le serveur démarré."
+    "tokenShownWhileRunning": "Le jeton et la configuration du client s'affichent une fois le serveur démarré.",
+    "startFailedMarker": "Le serveur MCP n’a pas pu démarrer : l’application n’a pas pu mettre à jour son marqueur de sécurité (dans le fichier de réglages et la base de données chiffrée) et n’a donc pas ouvert le port. Vérifiez que les deux sont accessibles en écriture, puis éteignez et rallumez le serveur.",
+    "markerNotStored": "Le serveur MCP fonctionne, mais l’application n’a pas pu enregistrer son marqueur de sécurité (dans le fichier de réglages et la base de données chiffrée). Le jeton est renouvelé une fois au prochain démarrage ; vos clients MCP auront alors besoin du nouveau jeton. Vérifiez que les deux sont accessibles en écriture."
   },
   "firstRunNotice": {
     "title": "Avant de commencer",

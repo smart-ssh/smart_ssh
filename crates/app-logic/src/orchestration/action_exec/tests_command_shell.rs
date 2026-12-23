@@ -228,7 +228,7 @@ mod shell_bound_feed {
             exit_code: Some(1),
             truncated: false,
         };
-        let note = sudo_password_note(&session, &facts, &failed, false);
+        let note = sudo_password_note(&session, &facts, &failed, false, None);
         (notice, fed, note)
     }
 
