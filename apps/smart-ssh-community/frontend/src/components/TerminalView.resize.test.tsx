@@ -157,9 +157,7 @@ describe("TerminalView resize reporting (#2020)", () => {
     process.on("unhandledRejection", unhandled);
     h.next = { cols: 90, rows: 20 };
     let rejectSend: (e: Error) => void = () => {};
-    terminalResize.mockImplementationOnce(
-      () => new Promise<void>((_, rej) => (rejectSend = rej)),
-    );
+    terminalResize.mockImplementationOnce(() => new Promise<void>((_, rej) => (rejectSend = rej)));
     fire();
     fire();
     expect(terminalResize).toHaveBeenCalledTimes(1);
