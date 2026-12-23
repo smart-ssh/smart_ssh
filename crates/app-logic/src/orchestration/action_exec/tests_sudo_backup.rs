@@ -183,6 +183,49 @@ async fn test_sudo_fallback_backup_that_is_not_the_new_link_fails_closed() {
     assert_backup_refused(&run, "not the backup copy that was just made");
 }
 
+/// Issue #2032: a server that reports no size for either entry must not let
+/// the check pass because both sizes read as 0.
+#[tokio::test]
+async fn test_sudo_fallback_backup_with_no_size_on_either_side_fails_closed() {
+    let run = sudo_write_with_lstat(|sftp, path| {
+        lstat_backup_and_sibling(
+            sftp,
+            path,
+            Some(|mut e| {
+                e.size = 0;
+                e.size_reported = false;
+                e
+            }),
+            |mut e| {
+                e.size = 0;
+                e.size_reported = false;
+                e
+            },
+        )
+    })
+    .await;
+    assert_backup_refused(&run, "not the backup copy that was just made");
+    assert!(run.errors[0].contains("unknown"), "{:?}", run.errors);
+}
+
+/// Issue #2032: a size reported on one side only fails as well.
+#[tokio::test]
+async fn test_sudo_fallback_backup_with_no_size_on_one_side_fails_closed() {
+    let run = sudo_write_with_lstat(|sftp, path| {
+        lstat_backup_and_sibling(
+            sftp,
+            path,
+            Some(|mut e| {
+                e.size_reported = false;
+                e
+            }),
+            |e| e,
+        )
+    })
+    .await;
+    assert_backup_refused(&run, "not the backup copy that was just made");
+}
+
 /// Issue #1787: a name that already exists before `ln` fails the write
 /// without running `ln` at all.
 #[tokio::test]

@@ -403,6 +403,7 @@ fn remote_entry(name: String, path: String, metadata: &FileAttributes) -> Remote
         group: metadata.group.clone(),
         is_symlink: metadata.is_symlink(),
         is_regular_file: metadata.permissions.map(is_regular_mode),
+        size_reported: metadata.size.is_some(),
     }
 }
 

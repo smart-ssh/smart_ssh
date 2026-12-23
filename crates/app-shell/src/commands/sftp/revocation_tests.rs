@@ -400,6 +400,7 @@ fn remote_entry(path: &str, entry: &Entry) -> RemoteEntry {
         group: None,
         is_symlink: entry.symlink,
         is_regular_file: Some(!entry.is_dir && !entry.symlink),
+        size_reported: true,
     }
 }
 
