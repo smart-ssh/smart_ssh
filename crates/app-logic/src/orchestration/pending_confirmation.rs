@@ -142,7 +142,8 @@ impl<'a> PendingConfirmation<'a> {
 /// app-weite Bestätigungen ohne Tab ([`RegisteredConfirmation`]) dieselbe
 /// und nur diese eine Implementierung nutzen. Hier kommen nur der
 /// Tab-Indikator, der gemerkte Vorschlag des Chat-Turns
-/// (`conn.chat_turn.pending_proposal`) und der exklusive MCP-Platz dazu.
+/// (`conn.chat_turn.pending_proposal`), der exklusive MCP-Platz und der
+/// Eintrag der Aktion in `conn.open_actions` dazu.
 pub(crate) struct ConfirmationCleanup<'a> {
     session: &'a Session,
     /// Fällt (und räumt den Registry-Eintrag ab) erst, nachdem
