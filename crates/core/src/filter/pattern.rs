@@ -106,7 +106,7 @@ impl Pattern {
     ///
     /// Das ist die **lose** Semantik: `*`/`**` überqueren `/`. Bewusst NICHT
     /// die strengere Pfad-Semantik von Spec 0060 (dafür
-    /// [`Pattern::matches_for_user_rule`]): `crate::risk` verwendet die lose
+    /// [`Pattern::matches_for_user_rule`]): `crate::risk` verwendet (über [`CompiledPattern`]) die lose
     /// Semantik für hart codierte, als GANZE Kommandozeile gedachte Muster
     /// wie `"*dd*if=**of=/dev/*"`, die `*`/`**` nicht pfadsegment-weise
     /// meinen. Eine Verschärfung hier würde `test_server_risk_red_dd_to_device`
@@ -306,7 +306,7 @@ pub(super) fn normalize_path_shaped_tokens(cmd: &str) -> String {
 }
 
 /// Ob ein pfadförmiges Token Shell-Metazeichen trägt, nach denen die
-/// Normalisierung nicht mehr vertrauenswürdig ist. S. Doc-Kommentar bei [`Pattern::matches_for_user_rule`] — die rein
+/// Normalisierung nicht mehr vertrauenswürdig ist. Hintergrund: Doc-Kommentar bei [`Pattern::matches_for_user_rule`] — die rein
 /// lexikalische `..`-Erkennung in [`normalize_lexical_path`] vergleicht
 /// nur rohe Textsegmente und kann durch jede Shell-Schreibweise umgangen
 /// werden, die *nach* der Shell-Expansion `..` ergibt (Backslash-Escape,
