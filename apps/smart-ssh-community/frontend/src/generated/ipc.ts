@@ -158,7 +158,7 @@ export type ElevationFailureDto = { kind: ElevationFailureKind, sudoersLine: str
 
 export type ElevationFailureKind = "unsupported" | "invalidUser" | "invalidPath" | "sftpServerNotFound" | "sftpServerUnsafe" | "passwordRequired" | "wrongSudoPassword" | "notAllowed" | "requireTty" | "sudoMissing" | "checkFailed" | "startFailed" | "disabledForServer";
 
-export type ElevationResultDto = { active: boolean, targetUser: string, sftpServerPath: string | null, failure: ElevationFailureDto | null, warning: ElevationWarningDto | null, runningOperations: Array<RunningOperationDto>, serverLogging: boolean, sudoAuth: string | null, unsafeSftpServerConfirmation: string | null, unsafeSftpServerAuth: string | null, };
+export type ElevationResultDto = { active: boolean, targetUser: string, sftpServerPath: string | null, failure: ElevationFailureDto | null, warning: ElevationWarningDto | null, runningOperations: Array<RunningOperationDto>, serverLogging: boolean, sudoAuth: string | null, unsafeSftpServerConfirmation: string | null, unsafeSftpServerAuth: string | null, unsafeSftpServerKind: string | null, };
 
 export type ElevationWarningDto = { kind: ElevationWarningKind, path: string, };
 
@@ -347,6 +347,8 @@ export type TestConnectionResult = { "kind": "success" } | { "kind": "authentica
 export type TierId = string;
 
 export type TraceKind = "Segment" | "Substitution" | "EmbeddedCode";
+
+export type UnsafeSftpServerConsentDto = { path: string | null, sudoAuth: string | null, kind: string | null, };
 
 export type UnusableReasonDto = "unknown_auth_method" | "unreadable_auth_method";
 

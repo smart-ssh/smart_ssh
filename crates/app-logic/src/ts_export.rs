@@ -230,6 +230,7 @@ fn generate() -> String {
         TestConnectionResult,
         TierId,
         TraceKind,
+        UnsafeSftpServerConsentDto,
         UnusableReasonDto,
         UnusableServerDto,
         VerdictReasonDto,

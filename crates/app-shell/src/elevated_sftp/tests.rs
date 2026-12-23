@@ -62,17 +62,20 @@ async fn test_password_required_yields_tailored_sudoers_line_and_no_channel() {
     assert!(!f.is_active().await);
 }
 
-fn unsafe_outputs() -> Vec<ssh_manager_core::ssh::CommandOutput> {
+/// Safety-check answers that withhold the binary, with the kind of result
+/// each is reported as: a found unsafe entry, or a check that failed / could
+/// not be read.
+fn unsafe_outputs() -> Vec<(ssh_manager_core::ssh::CommandOutput, &'static str)> {
     vec![
-        output(0, &format!("UNSAFE {PATH}\n"), ""),
-        output(0, "garbage", ""),
-        output(4, "", "find: no such file"),
+        (output(0, &format!("UNSAFE {PATH}\n"), ""), "unsafeEntry"),
+        (output(0, "garbage", ""), "checkFailed"),
+        (output(4, "", "find: no such file"), "checkFailed"),
     ]
 }
 
 #[tokio::test]
 async fn test_unsafe_binary_with_password_required_withholds_sudoers_line() {
-    for safety in unsafe_outputs() {
+    for (safety, _) in unsafe_outputs() {
         let (mut t, log) = transport(
             output(0, "/usr/lib/openssh/sftp-server\n", ""),
             output(1, "", "sudo: a password is required\n"),
@@ -98,10 +101,11 @@ async fn test_unsafe_binary_with_password_required_withholds_sudoers_line() {
     }
 }
 
-fn consent(sudo_auth: &str) -> UnsafeConsent<'_> {
+fn consent<'a>(sudo_auth: &'a str, kind: &'a str) -> UnsafeConsent<'a> {
     UnsafeConsent {
         path: PATH,
         sudo_auth,
+        kind,
     }
 }
 
@@ -124,7 +128,7 @@ async fn test_unsafe_binary_with_sudo_not_allowed_withholds_sudoers_line() {
 
 #[tokio::test]
 async fn test_unsafe_binary_with_sudo_allowed_asks_before_starting() {
-    for safety in unsafe_outputs() {
+    for (safety, kind) in unsafe_outputs() {
         let (probe, check) = working_probes();
         let (mut t, log) = transport(probe, check);
         t.safety = safety;
@@ -137,6 +141,7 @@ async fn test_unsafe_binary_with_sudo_allowed_asks_before_starting() {
         assert!(!result.active, "{result:?}");
         assert!(result.failure.is_none() && result.warning.is_none());
         assert_eq!(result.unsafe_sftp_server_auth, Some("nopasswd"));
+        assert_eq!(result.unsafe_sftp_server_kind, Some(kind));
         assert_eq!(
             result.unsafe_sftp_server_confirmation.as_deref(),
             Some(PATH)
@@ -152,7 +157,7 @@ async fn test_unsafe_binary_with_sudo_allowed_asks_before_starting() {
 
 #[tokio::test]
 async fn test_confirmed_unsafe_binary_starts_channel_with_warning() {
-    for safety in unsafe_outputs() {
+    for (safety, kind) in unsafe_outputs() {
         let (probe, check) = working_probes();
         let (mut t, log) = transport(probe, check);
         t.safety = safety;
@@ -164,7 +169,7 @@ async fn test_confirmed_unsafe_binary_starts_channel_with_warning() {
             None,
             None,
             false,
-            Some(consent("nopasswd")),
+            Some(consent("nopasswd", kind)),
             &access(),
         )
         .await
@@ -196,7 +201,7 @@ async fn test_consent_for_another_unsafe_path_asks_again() {
         None,
         None,
         false,
-        Some(consent("nopasswd")),
+        Some(consent("nopasswd", "unsafeEntry")),
         &access(),
     )
     .await
@@ -224,7 +229,7 @@ async fn test_confirmation_flag_with_a_now_safe_binary_starts_without_warning() 
         None,
         None,
         false,
-        Some(consent("nopasswd")),
+        Some(consent("nopasswd", "unsafeEntry")),
         &access(),
     )
     .await
@@ -935,7 +940,7 @@ async fn test_consent_for_another_auth_mode_asks_again_without_sending_the_passw
         None,
         None,
         false,
-        Some(consent("nopasswd")),
+        Some(consent("nopasswd", "unsafeEntry")),
         &access(),
     )
     .await
@@ -968,7 +973,7 @@ async fn test_password_consent_does_not_cover_a_passwordless_start() {
         None,
         None,
         false,
-        Some(consent("password")),
+        Some(consent("password", "unsafeEntry")),
         &access(),
     )
     .await
@@ -993,7 +998,7 @@ async fn test_confirmed_unsafe_binary_in_the_password_path_starts_with_warning()
         None,
         None,
         false,
-        Some(consent("password")),
+        Some(consent("password", "unsafeEntry")),
         &access(),
     )
     .await
@@ -1214,4 +1219,289 @@ fn test_resolve_target_user_trims_and_defaults_to_root() {
     assert_eq!(resolve_target_user(Some("")), "root");
     assert_eq!(resolve_target_user(Some("  ")), "root");
     assert_eq!(resolve_target_user(Some(" alice ")), "alice");
+}
+
+// --- Spec 0067, A3: what the consent is bound to (issue #2058) -------------
+
+fn nothing_started(log: &Arc<std::sync::Mutex<Vec<String>>>) -> bool {
+    !log.lock()
+        .unwrap()
+        .iter()
+        .any(|c| c.starts_with("sftp-exec"))
+}
+
+/// A check that failed and an unsafe entry report the same path; a consent for
+/// one must not start the other, in either direction and in both start modes.
+#[tokio::test]
+async fn test_consent_for_one_kind_does_not_cover_the_other_kind() {
+    let failed = output(4, "", "find: no such file");
+    let entry = output(0, &format!("UNSAFE {PATH}\n"), "");
+    for (safety, now, consented, with_password) in [
+        (entry.clone(), "unsafeEntry", "checkFailed", false),
+        (failed.clone(), "checkFailed", "unsafeEntry", false),
+        (entry, "unsafeEntry", "checkFailed", true),
+        (failed, "checkFailed", "unsafeEntry", true),
+    ] {
+        let (mut t, log) = if with_password {
+            password_required_transport()
+        } else {
+            let (probe, check) = working_probes();
+            transport(probe, check)
+        };
+        t.safety = safety;
+        let received = t.received_passwords.clone();
+        let auth = if with_password {
+            "password"
+        } else {
+            "nopasswd"
+        };
+        let f = fixture_with_sudo_password(Box::new(t), with_password.then_some(STORED));
+        let result = enable(
+            &f.ctx(),
+            "deploy",
+            None,
+            None,
+            false,
+            Some(consent(auth, consented)),
+            &access(),
+        )
+        .await
+        .unwrap();
+        assert!(!result.active, "{result:?}");
+        assert_eq!(result.unsafe_sftp_server_kind, Some(now));
+        assert_eq!(
+            result.unsafe_sftp_server_confirmation.as_deref(),
+            Some(PATH)
+        );
+        assert!(nothing_started(&log), "{now} / {consented} / {auth}");
+        assert!(received.lock().unwrap().is_empty());
+        assert!(!f.is_active().await);
+    }
+}
+
+/// An unsafe report whose path fails validation is still an unsafe entry: a
+/// consent for a different report must not cover it, and two such reports
+/// are told apart by their (escaped) text. Both start modes; nothing starts
+/// and no password is sent.
+#[tokio::test]
+async fn test_consent_does_not_cover_an_unsafe_report_with_an_invalid_path() {
+    for (report, consented_path, consented_kind, expected) in [
+        // Consent for the real path, report with a relative path.
+        ("UNSAFE relative/one\n", PATH, "unsafeEntry", "relative/one"),
+        // Consent for one invalid report, a different invalid report.
+        (
+            "UNSAFE relative/two\n",
+            "relative/one",
+            "unsafeEntry",
+            "relative/two",
+        ),
+        // Same, with a path that needs escaping.
+        ("UNSAFE /a\tb\n", "relative/one", "unsafeEntry", "/a\\tb"),
+        // A consent for a failed check of the checked path (the result a
+        // parser that drops invalid reports would give).
+        ("UNSAFE relative/one\n", PATH, "checkFailed", "relative/one"),
+        ("UNSAFE /a\tb\n", PATH, "checkFailed", "/a\\tb"),
+    ] {
+        for with_password in [false, true] {
+            let (mut t, log) = if with_password {
+                password_required_transport()
+            } else {
+                let (probe, check) = working_probes();
+                transport(probe, check)
+            };
+            t.safety = output(0, report, "");
+            let received = t.received_passwords.clone();
+            let auth = if with_password {
+                "password"
+            } else {
+                "nopasswd"
+            };
+            let f = fixture_with_sudo_password(Box::new(t), with_password.then_some(STORED));
+            let result = enable(
+                &f.ctx(),
+                "deploy",
+                None,
+                None,
+                false,
+                Some(UnsafeConsent {
+                    path: consented_path,
+                    sudo_auth: auth,
+                    kind: consented_kind,
+                }),
+                &access(),
+            )
+            .await
+            .unwrap();
+            assert!(!result.active, "{result:?}");
+            assert_eq!(result.unsafe_sftp_server_kind, Some("unsafeEntry"));
+            assert_eq!(
+                result.unsafe_sftp_server_confirmation.as_deref(),
+                Some(expected)
+            );
+            assert!(nothing_started(&log), "{report:?} / {auth}");
+            assert!(received.lock().unwrap().is_empty());
+            assert!(!f.is_active().await);
+        }
+    }
+}
+
+/// Each of the three parts of the consent is needed: a consent that differs in
+/// only one asks again and starts nothing.
+#[tokio::test]
+async fn test_consent_differing_in_one_part_asks_again() {
+    let wrong = [
+        UnsafeConsent {
+            path: "/usr/lib/other",
+            ..consent("nopasswd", "unsafeEntry")
+        },
+        consent("password", "unsafeEntry"),
+        consent("nopasswd", "checkFailed"),
+        consent("nopasswd", ""),
+        consent("nopasswd", "something-else"),
+    ];
+    for c in wrong {
+        let (probe, check) = working_probes();
+        let (mut t, log) = transport(probe, check);
+        t.safety = output(0, &format!("UNSAFE {PATH}\n"), "");
+        let f = fixture(Box::new(t));
+        let result = enable(&f.ctx(), "deploy", None, None, false, Some(c), &access())
+            .await
+            .unwrap();
+        assert!(!result.active, "{c:?}: {result:?}");
+        assert_eq!(result.unsafe_sftp_server_kind, Some("unsafeEntry"));
+        assert!(nothing_started(&log), "{c:?}");
+    }
+}
+
+/// The wire form: a consent with a missing part is none at all.
+#[test]
+fn test_consent_from_dto_needs_all_three_parts() {
+    let full = app_logic::dto::UnsafeSftpServerConsentDto {
+        path: Some(PATH.to_string()),
+        sudo_auth: Some("nopasswd".to_string()),
+        kind: Some("unsafeEntry".to_string()),
+    };
+    assert_eq!(
+        UnsafeConsent::from_dto(&full),
+        Some(consent("nopasswd", "unsafeEntry"))
+    );
+    for partial in [
+        app_logic::dto::UnsafeSftpServerConsentDto {
+            path: None,
+            ..full.clone()
+        },
+        app_logic::dto::UnsafeSftpServerConsentDto {
+            sudo_auth: None,
+            ..full.clone()
+        },
+        app_logic::dto::UnsafeSftpServerConsentDto {
+            kind: None,
+            ..full.clone()
+        },
+    ] {
+        assert_eq!(UnsafeConsent::from_dto(&partial), None);
+    }
+}
+
+/// A consent does not turn the refusal into a start: without a sudo rule, or
+/// with a password required and none stored, the existing `SftpServerUnsafe`
+/// refusal stays, for both kinds, and nothing is opened.
+#[tokio::test]
+async fn test_consent_with_unsafe_path_and_no_way_to_start_is_refused() {
+    let refusing = [
+        ("Sorry, user deploy is not allowed to execute it.", 1, false),
+        ("sudo: a password is required", 1, true),
+    ];
+    for (stderr, code, password_required) in refusing {
+        for (safety, kind) in unsafe_outputs() {
+            let (mut t, log) = transport(
+                output(0, "/usr/lib/openssh/sftp-server\n", ""),
+                output(code, "", stderr),
+            );
+            t.safety = safety;
+            let received = t.received_passwords.clone();
+            // `password_required`: no password is stored, so no start is possible.
+            let f = fixture(Box::new(t));
+            let auth = if password_required {
+                "password"
+            } else {
+                "nopasswd"
+            };
+            for c in [consent("nopasswd", kind), consent(auth, kind)] {
+                let result = enable(&f.ctx(), "deploy", None, None, false, Some(c), &access())
+                    .await
+                    .unwrap();
+                assert!(!result.active, "{result:?}");
+                let failure = result.failure.expect("refusal, not a confirmation");
+                assert_eq!(failure.kind, ElevationFailureKind::SftpServerUnsafe);
+                assert_eq!(failure.sudoers_line, None);
+                assert!(result.unsafe_sftp_server_confirmation.is_none());
+                assert!(nothing_started(&log));
+                assert!(received.lock().unwrap().is_empty());
+                assert!(!f.is_active().await);
+            }
+        }
+    }
+}
+
+/// The password path with a safety check that failed (exit 4), could not be
+/// read (garbage) or never answered (transport error): fail closed with kind
+/// `checkFailed`; the stored password is sent only after the matching consent.
+#[tokio::test]
+async fn test_password_path_with_an_unusable_safety_check_asks_first() {
+    #[derive(Clone, Copy)]
+    enum Variant {
+        Failed,
+        Unreadable,
+        TransportError,
+    }
+    for variant in [
+        Variant::Failed,
+        Variant::Unreadable,
+        Variant::TransportError,
+    ] {
+        let build = || {
+            let (mut t, log) = password_required_transport();
+            match variant {
+                Variant::Failed => t.safety = output(4, "", "find: no such file"),
+                Variant::Unreadable => t.safety = output(0, "no idea\n", ""),
+                Variant::TransportError => t.safety_transport_error = true,
+            }
+            let received = t.received_passwords.clone();
+            (
+                fixture_with_sudo_password(Box::new(t), Some(STORED)),
+                log,
+                received,
+            )
+        };
+
+        let (f, log, received) = build();
+        let result = enable(&f.ctx(), "deploy", None, None, false, None, &access())
+            .await
+            .unwrap();
+        assert!(!result.active, "{result:?}");
+        assert_eq!(result.unsafe_sftp_server_auth, Some("password"));
+        assert_eq!(result.unsafe_sftp_server_kind, Some("checkFailed"));
+        assert_eq!(
+            result.unsafe_sftp_server_confirmation.as_deref(),
+            Some(PATH)
+        );
+        assert!(received.lock().unwrap().is_empty());
+        assert!(nothing_started(&log));
+
+        let (f, _log, received) = build();
+        let result = enable(
+            &f.ctx(),
+            "deploy",
+            None,
+            None,
+            false,
+            Some(consent("password", "checkFailed")),
+            &access(),
+        )
+        .await
+        .unwrap();
+        assert!(result.active, "{result:?}");
+        assert_eq!(received.lock().unwrap().as_slice(), [STORED]);
+    }
 }
