@@ -36,7 +36,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isTestFile } from "./check-threat-model-note.mjs";
+import { isTestFile } from "./test-files.mjs";
 import { matchingClose, stripJsComments, stripRustComments } from "./check-tauri-commands.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));

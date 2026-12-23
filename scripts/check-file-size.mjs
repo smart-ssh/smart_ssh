@@ -24,6 +24,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isTestFile } from "./test-files.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
@@ -33,13 +34,6 @@ export const PRODUCTION_LIMIT = 1200;
 export const TEST_LIMIT = 2000;
 
 const EXTENSIONS = [".rs", ".ts", ".tsx", ".mjs", ".kt"];
-const RUST_TEST_NAMES = new Set([
-  "tests.rs",
-  "test_support.rs",
-  "test_events.rs",
-  "test_keys.rs",
-  "test_server.rs",
-]);
 
 /** Whether a repo-relative path (forward slashes) is counted at all. */
 export function isCounted(rel) {
@@ -51,19 +45,7 @@ export function isCounted(rel) {
   return true;
 }
 
-/** Whether a counted file is a test file (limit 2,000) rather than production. */
-export function isTestFile(rel) {
-  const segs = rel.split("/");
-  const base = segs[segs.length - 1];
-  if (/\.(test|spec)\.tsx?$/.test(base)) return true;
-  if (segs.includes("e2e")) return true;
-  if (base.endsWith(".rs")) {
-    if (segs.slice(0, -1).includes("tests")) return true;
-    if (RUST_TEST_NAMES.has(base)) return true;
-    if (base.startsWith("tests_") || base.endsWith("_tests.rs")) return true;
-  }
-  return false;
-}
+export { isTestFile };
 
 export function limitFor(rel) {
   return isTestFile(rel) ? TEST_LIMIT : PRODUCTION_LIMIT;
