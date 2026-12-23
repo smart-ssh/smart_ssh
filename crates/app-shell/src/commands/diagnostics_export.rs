@@ -255,10 +255,6 @@ pub async fn generate_diagnostics_bundle<R: tauri::Runtime>(
 ) -> CommandResult<String> {
     let db_path = persistence_sqlite::default_db_path();
     let log_dir = app_logic::logging::default_log_dir();
-    // Issue #16: dieselbe Funktion wie beim Laden des Speichers und in den
-    // Einstellungen (`get_data_paths`), damit alle drei denselben Pfad
-    // nennen.
-    let host_key_path = app_logic::startup_error_messages::legacy_host_keys_path(&db_path);
 
     // `None` nur bei einem echten
     // Lese-/DB-Fehler, NICHT bei "null konfiguriert" — ein `unwrap_or_default`
@@ -319,7 +315,6 @@ pub async fn generate_diagnostics_bundle<R: tauri::Runtime>(
         os_version: os_version(),
         db_path: db_path.display().to_string(),
         log_dir: log_dir.display().to_string(),
-        host_key_path: host_key_path.display().to_string(),
         provider_types,
         server_count,
     };

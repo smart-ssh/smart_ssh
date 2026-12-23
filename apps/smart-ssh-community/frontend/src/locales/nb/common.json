@@ -103,7 +103,6 @@
       "hint": "Hvor denne installasjonen lagrer dataene sine. Kun visning – filinnhold vises ikke.",
       "database": "Database",
       "logs": "Logger",
-      "hostKeys": "Vertsnøkler",
       "wrappingFile": "Nøkkelfil for hovedpassord",
       "mcpSettings": "MCP-innstillinger",
       "speechModels": "Talemodeller",
@@ -455,7 +454,7 @@
       "exact": "Nøyaktig: {{patterns}}",
       "exactPerSegment": "Nøyaktig per del: {{patterns}}",
       "pathScoped": "Samme katalog: {{patterns}}",
-      "lastArgOpen": "Vilkårlig siste argument: {{patterns}}",
+      "lastArgOpen": "Alle videre argumenter: {{patterns}}",
       "subcommand": "Alle `{{names}}`-kall: {{patterns}}",
       "tool": "Alle `{{names}}`-kall: {{patterns}}"
     },
@@ -1660,6 +1659,21 @@
       "what": "Innhold",
       "local": "Nå",
       "file": "Sikkerhetskopi",
+      "security": {
+        "heading": "Denne sikkerhetskopien endrer disse sikkerhetsinnstillingene:",
+        "weaker": "svakere",
+        "on": "på",
+        "off": "av",
+        "unset": "standard",
+        "unknownProvider": "en ukjent leverandør",
+        "providerNameInFile": "navn oppgitt i sikkerhetskopien",
+        "unreadable": "De gjeldende sikkerhetsinnstillingene dine kunne ikke leses og ble derfor ikke sammenlignet. Hver innstilling som denne sikkerhetskopien endrer eller fjerner, vises som muligens svakere.",
+        "entries_one": "{{count}} oppføring",
+        "entries_other": "{{count}} oppføringer",
+        "keys": {
+          "localServerTags": "Merker på den lokale serveren"
+        }
+      },
       "sessions": "Åpne økter som lukkes: {{count}}",
       "safety": "Dine nåværende data lagres først i {{dir}}. Serverne dine flyttes til en ny mappe kalt “Previous data” med dagens dato.",
       "pickDirTitle": "Velg mappe for sikkerhetskopien",
@@ -1687,6 +1701,7 @@
       "typo": "Koden inneholder en skrivefeil.",
       "notBackup": "Dette er ikke en Smart SSH-sikkerhetskopi. Serverlister i ssh_config-format importeres fra serverlisten.",
       "newerVersion": "Denne sikkerhetskopien er laget av en nyere versjon av Smart SSH. Oppdater appen og prøv igjen.",
+      "importChanged": "Dataene eller sikkerhetsinnstillingene dine ble endret mens dialogen var åpen, så ingenting ble importert. Velg filen på nytt og start importen igjen.",
       "failed": "Handlingen mislyktes. Ingenting ble endret."
     }
   },

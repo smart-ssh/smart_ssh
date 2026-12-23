@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { commandErrorMessage, sftpElevationDisable, sftpElevationEnable } from "../../api/api";
 import { onElevationAutoDisabled, onElevationRevokedByProfile } from "../../api/events";
 import { showToast } from "../../buses/toastBus";
-import type { ElevationResultDto, RunningOperationDto } from "../../api/types";
+import type { ElevationResultDto, RunningOperationDto, UnsafeSftpServerConsentDto } from "../../api/types";
 
 /** Spec 0067, A3: an unsafe `sftp-server` was reported; nothing started yet. Bound to the connection and mode generation it was asked in. */
 export interface UnsafePrompt {
@@ -11,6 +11,8 @@ export interface UnsafePrompt {
   path: string;
   /** How sudo would authenticate (`nopasswd` | `password`); part of the consent. */
   sudoAuth: string;
+  /** What the check reported (`checkFailed` | `unsafeEntry`); part of the consent. */
+  kind: string;
   sessionId: string;
   generation: number;
 }
@@ -147,7 +149,7 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
   const enableElevation = async (
     targetUser: string,
     confirmStop = false,
-    confirmedUnsafeSftpServer: { path: string; sudoAuth: string } | null = null,
+    confirmedUnsafeSftpServer: UnsafeSftpServerConsentDto | null = null,
   ) => {
     setEnablingElevation(true);
     const generation = elevationGenerationRef.current;
@@ -156,8 +158,7 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
         sessionId,
         targetUser.trim() || null,
         confirmStop,
-        confirmedUnsafeSftpServer?.path ?? null,
-        confirmedUnsafeSftpServer?.sudoAuth ?? null,
+        confirmedUnsafeSftpServer,
       );
       if (result.runningOperations && result.runningOperations.length > 0) {
         setStopPrompt({
@@ -166,12 +167,17 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
         });
         return;
       }
-      if (result.unsafeSftpServerConfirmation != null && result.unsafeSftpServerAuth != null) {
+      if (
+        result.unsafeSftpServerConfirmation != null &&
+        result.unsafeSftpServerAuth != null &&
+        result.unsafeSftpServerKind != null
+      ) {
         if (generation === elevationGenerationRef.current) {
           setUnsafePrompt({
             targetUser,
             path: result.unsafeSftpServerConfirmation,
             sudoAuth: result.unsafeSftpServerAuth,
+            kind: result.unsafeSftpServerKind,
             sessionId,
             generation,
           });
@@ -205,6 +211,7 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
         sudoAuth: null,
         unsafeSftpServerConfirmation: null,
         unsafeSftpServerAuth: null,
+        unsafeSftpServerKind: null,
       });
     } finally {
       setEnablingElevation(false);
@@ -252,7 +259,7 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
     }
   };
 
-  /** "Start anyway" in the unsafe-sftp-server dialog: repeats the enable call once, sending back the path and sudo auth mode the user saw as the consent. A prompt from another connection or mode generation is dropped, and the prompt is cleared before the call so a second click cannot start twice. */
+  /** "Start anyway" in the unsafe-sftp-server dialog: repeats the enable call once, sending back the path, sudo auth mode and kind of result the user saw as the consent. A prompt from another connection or mode generation is dropped, and the prompt is cleared before the call so a second click cannot start twice. */
   const confirmUnsafePrompt = async () => {
     const prompt = unsafePrompt;
     setUnsafePrompt(null);
@@ -269,6 +276,7 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
       await enableElevation(prompt.targetUser, false, {
         path: prompt.path,
         sudoAuth: prompt.sudoAuth,
+        kind: prompt.kind,
       });
     } finally {
       unsafeConfirmingRef.current = false;

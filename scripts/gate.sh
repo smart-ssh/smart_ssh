@@ -82,38 +82,107 @@ stage_rust() {
   cargo test -p app-logic --features ts-export --locked export_bindings
 }
 
-# Spec 0084, A3/T4: `app-logic` must not contain tauri/tauri-*/wry/tao/rfd in
-# its whole dependency tree (any kind, any feature). `-p app-logic`: the tree of
-# `app-shell` itself contains `tauri` by design. `--prefix none` gives one
-# `name vX.Y.Z` per line so `^` anchors on the package name. The tree goes into
-# a variable first so a failing `cargo tree` has its own explicit error path
-# (a pipeline into grep would let it pass silently).
+# Boundary checks, two of them:
+#  1. Spec 0084, A3/T4: `app-logic` must not contain tauri/tauri-*/wry/tao/rfd in
+#     its whole dependency tree (any kind, any feature). `-p app-logic`: the tree
+#     of `app-shell` itself contains `tauri` by design. `--prefix none` gives one
+#     `name vX.Y.Z` per line so `^` anchors on the package name.
+#  2. ADR 0176: `shell-syntax` has no normal and no build dependency at all
+#     (allow list: none; dev-dependencies such as criterion stay allowed).
+# The tree goes into a variable first so a failing `cargo tree` has its own
+# explicit error path (a pipeline into grep would let it pass silently). It is
+# printed with `printf`, never `echo`, which may interpret backslashes.
+# `grep` exits 1 for "no match" (the good case) and above 1 for an error, which
+# must fail the check instead of reading as "nothing found".
 stage_boundary() {
+  local tree_output found rc ws_manifest root_manifest want first prefix rest
   step "app-logic is Tauri-free (Spec 0084, A3)"
-  local tree_output
   if ! tree_output="$(cargo tree -p app-logic -e normal,build,dev --all-features --locked --prefix none)"; then
     echo "::error::cargo tree -p app-logic failed - boundary check (Spec 0084 A3) could not run"
     exit 1
   fi
-  if echo "$tree_output" | grep -E '^(tauri|tauri-[a-zA-Z0-9_-]*|wry|tao|rfd)( |$)'; then
+  rc=0
+  found="$(printf '%s\n' "$tree_output" | grep -E '^(tauri|tauri-[a-zA-Z0-9_-]*|wry|tao|rfd)( |$)')" || rc=$?
+  if [ "$rc" -gt 1 ]; then
+    echo "::error::grep failed (exit $rc) - boundary check (Spec 0084 A3) could not run"
+    exit 1
+  fi
+  if [ "$rc" -eq 0 ]; then
+    printf '%s\n' "$found"
     echo "::error::app-logic depends on tauri/tauri-*/wry/tao/rfd (Spec 0084, A3) - see line(s) above"
     exit 1
   fi
 
-  # ADR 0176: `shell-syntax` has no normal dependency at all (allow list: none).
-  # Same pattern as above: the tree goes into a variable so a failing `cargo tree`
-  # has its own error path. The first line is `shell-syntax` itself; every other
-  # line fails, whatever its name, source (path, git, registry) or OS, so neither a
-  # workspace crate nor a third-party crate pulled in by feature unification can
-  # slip in. All features and all targets, so a feature-gated or target-specific
-  # dependency is seen too. Dev-dependencies (criterion) are not in `-e normal`.
-  step "shell-syntax has no normal dependency (ADR 0176)"
-  if ! tree_output="$(cargo tree -p shell-syntax -e normal --all-features --target all --locked --prefix none)"; then
-    echo "::error::cargo tree -p shell-syntax failed - boundary check (ADR 0176) could not run"
+  # The crate is selected by manifest path, so a renamed package cannot dodge the
+  # check; the first line must be exactly `<name> v<version> (<root>/crates/shell-syntax)`
+  # (the path is printed with `/` or `\`). Every other line fails, whatever its name, source
+  # (path, git, registry) or OS, so neither a workspace crate nor a third-party
+  # crate pulled in by feature unification can slip in. All features and all
+  # targets, so a feature-gated or target-specific dependency is seen too.
+  step "shell-syntax has no normal or build dependency (ADR 0176)"
+  if ! tree_output="$(cargo tree --manifest-path crates/shell-syntax/Cargo.toml -e normal,build --all-features --target all --locked --prefix none)"; then
+    echo "::error::cargo tree for crates/shell-syntax failed - boundary check (ADR 0176) could not run"
     exit 1
   fi
-  if echo "$tree_output" | grep -vE '^shell-syntax ' | grep -E '.'; then
-    echo "::error::shell-syntax has a normal dependency (ADR 0176 allows none) - see line(s) above"
+  # Three values come from cargo itself and are compared as text after turning
+  # `\` into `/`: the workspace manifest as seen from inside the crate
+  # (`ws_manifest`), the manifest of the directory the gate runs in
+  # (`root_manifest`) and the first line of the tree (`first`). The first two
+  # must be equal, and `first` must be exactly `<name> v<version> (<root
+  # dir>/crates/shell-syntax)`, so a nested `crates/shell-syntax` elsewhere in
+  # the repo, or a line with anything else around the path, does not match.
+  if ! ws_manifest="$(cd "$ROOT/crates/shell-syntax" && cargo locate-project --workspace --message-format plain --locked)"; then
+    echo "::error::cargo locate-project failed - boundary check (ADR 0176) could not run"
+    exit 1
+  fi
+  # The workspace root is not taken on trust from the manifests under review: it
+  # must be the manifest of the directory the gate runs in (`$ROOT`, whose
+  # `cargo locate-project` answer has no `workspace =` redirect), so a root
+  # manifest pointing at another workspace cannot move the expected path.
+  if ! root_manifest="$(cd "$ROOT" && cargo locate-project --message-format plain --locked)"; then
+    echo "::error::cargo locate-project failed - boundary check (ADR 0176) could not run"
+    exit 1
+  fi
+  if [ "$(printf '%s' "$ws_manifest" | tr '\\' '/')" != "$(printf '%s' "$root_manifest" | tr '\\' '/')" ] \
+    || [ "$(basename "$(printf '%s' "$root_manifest" | tr '\\' '/')")" != "Cargo.toml" ]; then
+    echo "::error::the workspace root ($ws_manifest) is not the manifest of the repository root ($root_manifest) - boundary check (ADR 0176) could not run"
+    exit 1
+  fi
+  want="${ws_manifest%/Cargo.toml}"
+  want="${want%\\Cargo.toml}"
+  want="$(printf '%s' "$want" | tr '\\' '/')/crates/shell-syntax"
+  first="${tree_output%%$'\n'*}"
+  first="$(printf '%s' "$first" | tr '\\' '/')"
+  prefix="${first% \($want\)}"
+  case "$prefix" in
+    *" "*" "* | *"("* | *")"*) prefix="" ;;
+  esac
+  case "$prefix" in
+    [!\ ]*" v"[!\ ]*) [ "$prefix ($want)" = "$first" ] || prefix="" ;;
+    *) prefix="" ;;
+  esac
+  case "$prefix" in
+    "")
+      echo "::error::first line of the cargo tree is not the workspace crate at crates/shell-syntax ($first) - boundary check (ADR 0176) could not run"
+      exit 1
+      ;;
+  esac
+  # Everything after the first line is a dependency. Dropping the line by
+  # parameter expansion (not a pipeline stage) keeps a tool failure from reading
+  # as "nothing found".
+  case "$tree_output" in
+    *$'\n'*) rest="${tree_output#*$'\n'}" ;;
+    *) rest="" ;;
+  esac
+  rc=0
+  found="$(printf '%s' "$rest" | grep -E '.')" || rc=$?
+  if [ "$rc" -gt 1 ]; then
+    echo "::error::grep failed (exit $rc) - boundary check (ADR 0176) could not run"
+    exit 1
+  fi
+  if [ "$rc" -eq 0 ]; then
+    printf '%s\n' "$found"
+    echo "::error::shell-syntax has a normal or build dependency (ADR 0176 allows none) - see line(s) above"
     exit 1
   fi
 }
