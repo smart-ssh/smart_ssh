@@ -540,7 +540,7 @@ Die Bearbeitungskopie behält den Originalnamen.
   Betriebssystem-Standardprogramm.
 - **Das Programm wählt der Nutzer nur im Dateidialog der App.** Die Zeile
   einer Endung hat kein Textfeld für den Programmpfad, nur die Schaltfläche
-  „Programm wählen…“ (sie ist erst nutzbar, wenn eine Endung eingetragen ist)
+  „Programm wählen…“ (sie ist erst nutzbar, wenn eine gültige Endung eingetragen ist)
   und die Anzeige des gewählten Programms. Den Dialog öffnet die App selbst;
   die Oberfläche übergibt weder einen Pfad noch kann sie die Einstellung
   schreiben, auch nicht über die Ablage der übrigen Einstellungen: die

@@ -1,10 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /** Spec 0054, Teil 5: pro Dateiendung ein lokales Standardprogramm — kein
- * Server-Bezug. Reiht sich in denselben `tauri-plugin-store`-Ablageort wie
- * Sprache (`i18n.ts`), Risiko-Zweitmeinung (`riskSettings.ts`) und
- * Layout-Präferenzen (`layoutSettings.ts`) ein. Anders als diese liest das
- * Backend die Einstellung selbst und schreibt sie allein: das Programm
+ * Server-Bezug. Anders als Sprache (`i18n.ts`), Risiko-Zweitmeinung
+ * (`riskSettings.ts`) und Layout (`layoutSettings.ts`) liegt die
+ * Einstellung nicht im Store von `settings.json`; das Backend liest sie
+ * selbst und schreibt sie allein: das Programm
  * kommt nur aus dem Dateidialog des Backends (`pick_file_type_program`) und
  * liegt in einer Datei, die nur das Backend liest und schreibt; die Webview
  * bekommt die Liste über `list_file_type_programs` (Issue #2111).

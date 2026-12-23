@@ -54,9 +54,21 @@ fn read_apps_from(file: &std::path::Path, legacy: &std::path::Path) -> CommandRe
 fn write_apps_to(file: &std::path::Path, apps: &Value) -> CommandResult<()> {
     let bytes = serde_json::to_vec_pretty(apps).or_code("SETTINGS_STORE_FAILED")?;
     let tmp = file.with_extension("json.tmp");
-    std::fs::write(&tmp, bytes).or_code("SETTINGS_STORE_FAILED")?;
     #[cfg(unix)]
-    ssh_manager_core::fs_hardening::harden_permissions(&tmp, 0o600, "file type programs");
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)
+            .or_code("SETTINGS_STORE_FAILED")?;
+        f.write_all(&bytes).or_code("SETTINGS_STORE_FAILED")?;
+    }
+    #[cfg(not(unix))]
+    std::fs::write(&tmp, bytes).or_code("SETTINGS_STORE_FAILED")?;
     std::fs::rename(&tmp, file).or_code("SETTINGS_STORE_FAILED")
 }
 

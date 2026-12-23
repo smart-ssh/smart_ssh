@@ -410,6 +410,7 @@ the start stops with the data directory error dialog. An instance with such an o
 | Known host keys | Database `smart-ssh.db`, table `known_host_keys` | Whole file encrypted with SQLCipher (a former `host_keys.json` is moved in once and removed) |
 | Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server) | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token) as an optional, strictly validated section; an import replaces them wholesale, so it first lists every changed setting (weakening ones marked) and always asks for confirmation when one changes or the local settings cannot be read to compare, even into empty local data; when the local section cannot be read, every key the import changes or removes is listed as possibly weaker; a second opinion that stays on without a usable provider (none selected, or an id with no provider in the file) is marked weaker; the provider name in the confirmation comes from the file and is untrusted (control, invisible, quotation and combining characters removed, capped, shown as labelled data in its own element); the import transaction refuses when the local data differs from what the safety backup holds, so settings and data saved while the backup is written are never replaced unsaved (host keys are written after the transaction, so a host key trusted during the import may be replaced and has to be confirmed again, see #2036) ([Spec 0109](docs/specs/0109-verschluesseltes-backup.md), I3a) |
 | Other app settings (language, layout, …) | `settings.json` | Plaintext, no secrets and nothing that changes a confirmation; the MCP token is not stored here, only a marker bound to it that cannot be made without a key from the encrypted store |
+| Program per file type for "Open locally" | `file_type_programs.json` next to `settings.json` | Plaintext program paths, owner-only permissions on Unix; read and written only by the backend, never reachable by the webview (not a store plugin file) |
 | Logs | Log directory | Plaintext; no content at the default level (see below) |
 | Edit copies of remote files you open in a local editor | User cache directory, one folder per data directory and session | Plaintext; owner-only permissions on Unix; removed when editing ends, the session disconnects, and at startup |
 | Exports you save (e.g. diagnostics) | Wherever you save them | Plaintext, as you chose |
@@ -1026,7 +1027,7 @@ Risks we know about and accept, with the reason.
   use it; mitigation: do not run recursive actions on folders that other
   users can write to without elevated rights.
 - **Plaintext outside the database.** `settings.json` (UI preferences only),
-  edit copies and exports are not encrypted (section 3). Trusted host keys
+  `file_type_programs.json` (backend-only), edit copies and exports are not encrypted (section 3). Trusted host keys
   and the security settings are inside the database, so writing the files
   next to it without the database key neither pre-trusts a host key nor
   weakens a confirmation. A new database starts with the one-time move
