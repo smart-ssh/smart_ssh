@@ -95,7 +95,7 @@ stage_rust() {
 # `grep` exits 1 for "no match" (the good case) and above 1 for an error, which
 # must fail the check instead of reading as "nothing found".
 stage_boundary() {
-  local tree_output found rc ws_manifest want first rest
+  local tree_output found rc ws_manifest root_manifest want first rest
   step "app-logic is Tauri-free (Spec 0084, A3)"
   if ! tree_output="$(cargo tree -p app-logic -e normal,build,dev --all-features --locked --prefix none)"; then
     echo "::error::cargo tree -p app-logic failed - boundary check (Spec 0084 A3) could not run"
@@ -128,6 +128,19 @@ stage_boundary() {
   # into `/`, so a nested `crates/shell-syntax` elsewhere in the repo does not match.
   if ! ws_manifest="$(cargo locate-project --workspace --message-format plain --locked)"; then
     echo "::error::cargo locate-project failed - boundary check (ADR 0176) could not run"
+    exit 1
+  fi
+  # The workspace root is not taken on trust from the manifests under review: it
+  # must be the manifest of the directory the gate runs in (`$ROOT`, whose
+  # `cargo locate-project` answer has no `workspace =` redirect), so a root
+  # manifest pointing at another workspace cannot move the expected path.
+  if ! root_manifest="$(cd "$ROOT" && cargo locate-project --message-format plain --locked)"; then
+    echo "::error::cargo locate-project failed - boundary check (ADR 0176) could not run"
+    exit 1
+  fi
+  if [ "$(printf '%s' "$ws_manifest" | tr '\\' '/')" != "$(printf '%s' "$root_manifest" | tr '\\' '/')" ] \
+    || [ "$(basename "$(printf '%s' "$root_manifest" | tr '\\' '/')")" != "Cargo.toml" ]; then
+    echo "::error::the workspace root ($ws_manifest) is not the manifest of the repository root ($root_manifest) - boundary check (ADR 0176) could not run"
     exit 1
   fi
   want="${ws_manifest%/Cargo.toml}"
