@@ -152,7 +152,7 @@ the proposed command or path text as is**, without redaction
   (the copy is then linked to the backup name with `sudo -S ln -n`, without `-f`
   and without `-T`; an SFTP `lstat` must show the name free before and, after,
   a regular file matching the copy in size, mode, owner, group and mtime; a
-  missing type, owner, group or mtime fails the check, and then the write
+  missing size, type, owner, group or mtime fails the check, and then the write
   aborts and the copy and any link left inside a directory are removed on a
   best-effort basis; since `ln` runs without `-T`, it can create the link as an
   entry inside a directory at the backup name if that directory appears after
