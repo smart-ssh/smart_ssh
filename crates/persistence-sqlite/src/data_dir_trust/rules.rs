@@ -183,7 +183,7 @@ pub(crate) fn drive_relative_target(target: &str) -> bool {
 /// The DOS device name a path prefix goes through (`C:`, `\\?\D:`,
 /// `\\?\Volume{GUID}`, `\\?\ALIAS`), if any. A UNC prefix (`\\server\share`,
 /// `\\?\UNC\…`) names no DOS device and returns `None`; the device namespace
-/// (`\\.\`) is refused before this is asked.
+/// (`\\.\`) is not judged here; callers refuse it first.
 pub(crate) fn prefix_dos_device_name(prefix: &str) -> Option<String> {
     let prefix = prefix.replace('/', "\\");
     let name = match prefix.strip_prefix("\\\\?\\") {

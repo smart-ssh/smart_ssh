@@ -833,14 +833,14 @@ pub(crate) mod windows_dacl {
     /// is not exactly a local volume (`subst`, mapped network drive, a folder
     /// of a volume): the walk would judge the alias path, not the folder
     /// behind it. Failing to query the device is a refusal too.
-    pub(super) fn check_dos_device_is_local_volume(letter: &str) -> std::io::Result<()> {
-        let name: Vec<u16> = letter.encode_utf16().chain(Some(0)).collect();
+    pub(super) fn check_dos_device_is_local_volume(name: &str) -> std::io::Result<()> {
+        let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
         let mut buf = vec![0u16; 1024];
         // SAFETY: `name` is NUL-terminated, `buf` has the given length.
-        let written = unsafe { QueryDosDeviceW(name.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
+        let written = unsafe { QueryDosDeviceW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
         if written == 0 {
             return Err(std::io::Error::other(format!(
-                "cannot tell what the device {letter} is"
+                "cannot tell what the device {name} is"
             )));
         }
         // The result is a list of NUL-separated strings; the first is the
@@ -851,7 +851,7 @@ pub(crate) mod windows_dacl {
             Ok(())
         } else {
             Err(std::io::Error::other(format!(
-                "{letter} is not a local volume ({target})"
+                "{name} is not a local volume ({target})"
             )))
         }
     }

@@ -1859,6 +1859,24 @@ mod windows {
     }
 
     #[test]
+    fn test_link_target_through_an_unknown_dos_device_is_refused() {
+        // A verbatim prefix that is not a drive letter is looked up as a DOS
+        // device too; a name that is no local volume device is refused.
+        let tmp = tempfile::tempdir().unwrap();
+        let link = tmp.path().join("link");
+        if let Err(e) = std::os::windows::fs::symlink_dir(r"\\?\NoSuchAlias27\data", &link) {
+            skip_or_fail(&format!("cannot create the symlink: {e}"));
+            return;
+        }
+        let err = check_data_dir(&link.join("data")).unwrap_err();
+        assert!(
+            err.contains("cannot tell what the device NoSuchAlias27 is")
+                || err.contains("NoSuchAlias27 is not a local volume"),
+            "{err}"
+        );
+    }
+
+    #[test]
     fn test_missing_dir_under_a_parent_others_can_modify_is_refused_before_creating() {
         use crate::data_dir_trust::win_create::check_existing_part;
         // Users (broad) and a named principal (LOCAL SERVICE): both make the
