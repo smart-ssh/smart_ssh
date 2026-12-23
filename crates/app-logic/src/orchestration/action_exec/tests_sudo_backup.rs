@@ -35,11 +35,21 @@ async fn sudo_write_with_ln(
 ) -> SudoWriteRun {
     let path = "/etc/nginx/nginx.conf";
     let mut transport = MockSshTransport::default()
-        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''ulimit -f ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S rm -f -- ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S install -m ",
+            output(""),
+        );
     if let Some(ln_output) = ln_output {
-        transport = transport.with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", ln_output);
+        transport = transport
+            .with_prefix_response("/bin/sh -c 'smart_ssh_run() { sudo -S ln -n -- ", ln_output);
     }
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(

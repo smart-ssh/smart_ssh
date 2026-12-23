@@ -1663,6 +1663,21 @@
       "what": "Innehåll",
       "local": "Nu",
       "file": "Säkerhetskopia",
+      "security": {
+        "heading": "Den här säkerhetskopian ändrar dessa säkerhetsinställningar:",
+        "weaker": "svagare",
+        "on": "på",
+        "off": "av",
+        "unset": "standard",
+        "unknownProvider": "en okänd leverantör",
+        "providerNameInFile": "namn som anges i säkerhetskopian",
+        "unreadable": "Dina nuvarande säkerhetsinställningar kunde inte läsas och jämfördes därför inte. Varje inställning som den här säkerhetskopian ändrar eller tar bort visas som möjligen svagare.",
+        "entries_one": "{{count}} post",
+        "entries_other": "{{count}} poster",
+        "keys": {
+          "localServerTags": "Taggar för den lokala servern"
+        }
+      },
       "sessions": "Öppna sessioner som stängs: {{count}}",
       "safety": "Dina nuvarande data sparas först i {{dir}}. Dina servrar flyttas till en ny mapp med namnet “Previous data” med dagens datum.",
       "pickDirTitle": "Välj mapp för säkerhetskopian",
@@ -1690,6 +1705,7 @@
       "typo": "Koden innehåller ett skrivfel.",
       "notBackup": "Det här är inte en Smart SSH-säkerhetskopia. Serverlistor i ssh_config-format importeras från serverlistan.",
       "newerVersion": "Den här säkerhetskopian skapades av en nyare version av Smart SSH. Uppdatera appen och försök igen.",
+      "importChanged": "Dina data eller säkerhetsinställningar ändrades medan dialogrutan var öppen, så ingenting importerades. Välj filen igen och starta importen på nytt.",
       "failed": "Åtgärden misslyckades. Inget ändrades."
     }
   },

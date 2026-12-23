@@ -1689,6 +1689,23 @@
       "what": "Údaje",
       "local": "Nyní",
       "file": "Záloha",
+      "security": {
+        "heading": "Tato záloha mění tato bezpečnostní nastavení:",
+        "weaker": "slabší",
+        "on": "zapnuto",
+        "off": "vypnuto",
+        "unset": "výchozí",
+        "unknownProvider": "neznámý poskytovatel",
+        "providerNameInFile": "název z zálohy",
+        "unreadable": "Vaše aktuální bezpečnostní nastavení se nepodařilo přečíst, a proto je nebylo možné porovnat. Každé nastavení, které tato záloha mění nebo odstraňuje, je uvedeno jako možná slabší.",
+        "entries_one": "{{count}} položka",
+        "entries_few": "{{count}} položky",
+        "entries_many": "{{count}} položky",
+        "entries_other": "{{count}} položek",
+        "keys": {
+          "localServerTags": "Štítky místního serveru"
+        }
+      },
       "sessions": "Otevřené relace, které budou zavřeny: {{count}}",
       "safety": "Aktuální data se nejprve uloží do {{dir}}. Vaše servery se přesunou do nové složky “Previous data” s dnešním datem.",
       "pickDirTitle": "Vyberte složku pro záložní kopii",
@@ -1716,6 +1733,7 @@
       "typo": "Kód obsahuje překlep.",
       "notBackup": "Toto není záložní soubor Smart SSH. Seznamy serverů ve formátu ssh_config se importují ze seznamu serverů.",
       "newerVersion": "Tuto zálohu vytvořila novější verze Smart SSH. Aktualizujte aplikaci a zkuste to znovu.",
+      "importChanged": "Vaše data nebo bezpečnostní nastavení se změnily, když byl dialog otevřený, proto se nic neimportovalo. Vyberte soubor znovu a spusťte import znovu.",
       "failed": "Operace selhala. Nic se nezměnilo."
     }
   },

@@ -1,7 +1,7 @@
 //! Shell syntax: tokenizer, parser and syntax tree with byte spans.
 //!
 //! One parser for the filter, the risk classifier and the display of commands
-//! (ADR 0176). The crate has no normal dependency at all: no workspace crate, no
+//! (ADR 0176). The crate has no normal or build dependency at all: no workspace crate, no
 //! async runtime, no UI or SSH library, nothing that does I/O. `scripts/gate.sh
 //! boundary` enforces this.
 //!

@@ -1663,6 +1663,21 @@
       "what": "Daten",
       "local": "Jetzt",
       "file": "Sicherung",
+      "security": {
+        "heading": "Dieses Backup ändert diese Sicherheitseinstellungen:",
+        "weaker": "schwächer",
+        "on": "an",
+        "off": "aus",
+        "unset": "Standard",
+        "unknownProvider": "ein unbekannter Anbieter",
+        "providerNameInFile": "Name aus dem Backup",
+        "unreadable": "Deine aktuellen Sicherheitseinstellungen konnten nicht gelesen werden und wurden deshalb nicht verglichen. Jede Einstellung, die dieses Backup ändert oder entfernt, steht als möglicherweise schwächer in der Liste.",
+        "entries_one": "{{count}} Eintrag",
+        "entries_other": "{{count}} Einträge",
+        "keys": {
+          "localServerTags": "Tags des lokalen Servers"
+        }
+      },
       "sessions": "Offene Sitzungen, die geschlossen werden: {{count}}",
       "safety": "Deine aktuellen Daten werden zuerst unter {{dir}} gesichert. Deine Server kommen in einen neuen Ordner “Previous data” mit dem heutigen Datum.",
       "pickDirTitle": "Ordner für die Sicherheitskopie wählen",
@@ -1690,6 +1705,7 @@
       "typo": "Der Code enthält einen Tippfehler.",
       "notBackup": "Das ist keine Smart SSH-Backup-Datei. Serverlisten im ssh_config-Format importierst du über die Serverliste.",
       "newerVersion": "Dieses Backup stammt aus einer neueren Version von Smart SSH. Aktualisiere die App und versuche es erneut.",
+      "importChanged": "Deine Daten oder Sicherheitseinstellungen haben sich geändert, während der Dialog offen war. Es wurde nichts importiert. Wähle die Datei erneut und starte den Import noch einmal.",
       "failed": "Der Vorgang ist fehlgeschlagen. Es wurde nichts geändert."
     }
   },

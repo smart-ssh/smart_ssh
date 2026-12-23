@@ -1663,6 +1663,21 @@
       "what": "Adatok",
       "local": "Most",
       "file": "Mentés",
+      "security": {
+        "heading": "Ez a mentés módosítja ezeket a biztonsági beállításokat:",
+        "weaker": "gyengébb",
+        "on": "be",
+        "off": "ki",
+        "unset": "alapértelmezett",
+        "unknownProvider": "ismeretlen szolgáltató",
+        "providerNameInFile": "a mentésben megadott név",
+        "unreadable": "A jelenlegi biztonsági beállításaid nem voltak olvashatók, ezért nem lehetett összehasonlítani őket. A mentés által módosított vagy eltávolított összes beállítás lehetségesen gyengébbként szerepel.",
+        "entries_one": "{{count}} bejegyzés",
+        "entries_other": "{{count}} bejegyzés",
+        "keys": {
+          "localServerTags": "A helyi kiszolgáló címkéi"
+        }
+      },
       "sessions": "Bezárásra kerülő nyitott munkamenetek: {{count}}",
       "safety": "A jelenlegi adatok előbb ide kerülnek: {{dir}}. A szerverek egy új, “Previous data” nevű, mai dátumú mappába kerülnek.",
       "pickDirTitle": "Mappa kiválasztása a biztonsági mentéshez",
@@ -1690,6 +1705,7 @@
       "typo": "A kód elírást tartalmaz.",
       "notBackup": "Ez nem Smart SSH mentésfájl. Az ssh_config formátumú szerverlistákat a szerverlistából importálhatod.",
       "newerVersion": "Ezt a mentést a Smart SSH újabb verziója készítette. Frissítsd az alkalmazást, és próbáld újra.",
+      "importChanged": "Az adataid vagy a biztonsági beállításaid megváltoztak, amíg a párbeszédablak nyitva volt, ezért semmi sem lett importálva. Válaszd ki újra a fájlt, és indítsd újra az importálást.",
       "failed": "A művelet sikertelen. Semmi sem változott."
     }
   },
