@@ -581,7 +581,10 @@ pub(crate) fn session_with_second_opinion(
 }
 
 /// The command that `under_posix_sh` wrapped into `line` (`/bin/sh -c` and
-/// one quoted word), so the checks below read the sudo command itself.
+/// one quoted word), so the checks below read the sudo command itself. A line
+/// built by `sh_command_with_data_args` is turned back into the plain form,
+/// with each `"$N"` outside single quotes replaced by the single-quoted
+/// argument it stands for.
 pub(crate) fn under_posix_sh_inner(line: &str) -> String {
     let word = line
         .strip_prefix("/bin/sh -c ")
@@ -594,7 +597,42 @@ pub(crate) fn under_posix_sh_inner(line: &str) -> String {
             _ => out.push(c),
         }
     }
-    out
+    let Some(script) = out.strip_prefix("smart_ssh_run() { ") else {
+        return out;
+    };
+    let (script, data) = script
+        .split_once(" smart_ssh_run \"$@\" sh")
+        .unwrap_or_else(|| panic!("not a data-argument command: {line}"));
+    let body = script
+        .split_once("; }; LC_ALL=C;")
+        .unwrap_or_else(|| panic!("no decoder: {line}"))
+        .0;
+    let args: Vec<String> = data
+        .split_whitespace()
+        .map(|digits| {
+            let bytes: Vec<u8> = digits
+                .as_bytes()
+                .chunks(3)
+                .map(|c| u8::from_str_radix(std::str::from_utf8(c).unwrap(), 8).unwrap())
+                .collect();
+            String::from_utf8(bytes).unwrap()
+        })
+        .collect();
+    let (mut plain, mut quoted, mut rest) = (String::new(), false, body);
+    while let Some(c) = rest.chars().next() {
+        if !quoted && rest.starts_with("\"$") && rest.len() > 3 && rest.as_bytes()[3] == b'"' {
+            let arg = &args[usize::from(rest.as_bytes()[2] - b'0') - 1];
+            plain.push_str(&ssh_manager_core::ssh::elevated::shell_single_quote(arg));
+            rest = &rest[4..];
+            continue;
+        }
+        if c == '\'' {
+            quoted = !quoted;
+        }
+        plain.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    plain
 }
 
 pub(crate) fn output(stdout: &str) -> CommandOutput {

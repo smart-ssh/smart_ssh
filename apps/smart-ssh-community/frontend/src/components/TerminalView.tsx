@@ -133,13 +133,36 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
       send(data);
     });
 
-    // Last size reported to the backend. A spurious window-change makes the
+    // Last size the backend accepted. A spurious window-change makes the
     // remote shell redraw its prompt and shift the visible text, so a resize
     // is only sent when cols/rows really differ from this.
     let lastSent: { cols: number; rows: number } | undefined;
+    // Size of the newest send still in flight, so a tick during it does not
+    // repeat it.
+    let pending: { cols: number; rows: number } | undefined;
+    // Sends may overlap and settle out of order: only the newest send clears
+    // `pending`, and `lastSent` follows the newest send the backend accepted
+    // (an older accepted send still counts when the newer one is rejected).
+    let latestSend = 0;
+    let latestAccepted = 0;
     const sendSize = () => {
-      lastSent = { cols: term.cols, rows: term.rows };
-      return terminalResize(sessionId, term.cols, term.rows);
+      const { cols, rows } = term;
+      const id = ++latestSend;
+      pending = { cols, rows };
+      return terminalResize(sessionId, cols, rows).then(
+        () => {
+          if (id === latestSend) pending = undefined;
+          if (id > latestAccepted) {
+            latestAccepted = id;
+            lastSent = { cols, rows };
+          }
+        },
+        (err) => {
+          // After a rejection the same size is sent again on the next tick.
+          if (id === latestSend) pending = undefined;
+          throw err;
+        },
+      );
     };
 
     const startShell = () => {
@@ -176,12 +199,13 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
         // has no size, so neither fit nor send — the terminal keeps its grid.
         if (container.clientWidth === 0 || container.clientHeight === 0) return;
         fitAddon.fit();
-        if (lastSent && lastSent.cols === term.cols && lastSent.rows === term.rows) {
-          return;
+        for (const sent of [lastSent, pending]) {
+          if (sent && sent.cols === term.cols && sent.rows === term.rows) return;
         }
         sendSize().catch(() => {
-          // Session evtl. schon getrennt — beim nächsten Resize/Reconnect
-          // greift es wieder, kein Grund für eine sichtbare Fehlermeldung.
+          // Session evtl. schon getrennt — `lastSent` bleibt unverändert, der
+          // nächste Observer-Tick sendet dieselbe Größe erneut; kein Grund
+          // für eine sichtbare Fehlermeldung.
         });
       });
       resizeObserver.observe(containerRef.current);

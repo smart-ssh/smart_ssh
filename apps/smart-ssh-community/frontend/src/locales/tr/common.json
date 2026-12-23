@@ -883,6 +883,10 @@
     "unsafeStartTitle": "Yükseltilmiş mod yine de başlatılsın mı?",
     "unsafeStartBody": "sftp-server yolu root'a ait değil, grup veya diğerleri tarafından yazılabilir ya da denetlenemedi. Onu (veya yolundaki bir klasörü ya da bağlantıyı) değiştirebilen herkes, yükseltilmiş mod başladığında bu sunucuda root olur.",
     "unsafeStartConfirm": "Yine de başlat",
+    "unsafeStartModeNopasswd": "parolasız (sudo komuta zaten izin veriyor)",
+    "unsafeStartModePassword": "kayıtlı sudo parolasıyla",
+    "unsafeStartAuth": "Sudo modu: {{mode}}.",
+    "unsafeStartAuthChanged": "Değişti: bu oturumdaki önceki soru “{{mode}}” içindi.",
     "failureTitle": "Yükseltilmiş haklar mümkün değil",
     "sudoersIntro": "Yükseltilmiş mod, sunucuda sftp-server için parolasız bir sudo kuralı gerektirir. Bu satır bu sunucu ve oturum açma bilgisiyle eşleşir:",
     "sudoersHowTo": "Sunucuya ekleyin, örn. “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp” ile.",
@@ -1659,6 +1663,21 @@
       "what": "Veri",
       "local": "Şimdi",
       "file": "Yedek",
+      "security": {
+        "heading": "Bu yedek şu güvenlik ayarlarını değiştirir:",
+        "weaker": "daha zayıf",
+        "on": "açık",
+        "off": "kapalı",
+        "unset": "varsayılan",
+        "unknownProvider": "bilinmeyen bir sağlayıcı",
+        "providerNameInFile": "yedekte verilen ad",
+        "unreadable": "Mevcut güvenlik ayarlarınız okunamadığı için karşılaştırılamadı. Bu yedeğin değiştirdiği veya kaldırdığı her ayar, olası şekilde daha zayıf olarak listelenir.",
+        "entries_one": "{{count}} giriş",
+        "entries_other": "{{count}} giriş",
+        "keys": {
+          "localServerTags": "Yerel sunucunun etiketleri"
+        }
+      },
       "sessions": "Kapatılacak açık oturumlar: {{count}}",
       "safety": "Mevcut verileriniz önce {{dir}} konumuna kaydedilir. Sunucularınız bugünün tarihli yeni bir “Previous data” klasörüne taşınır.",
       "pickDirTitle": "Güvenlik yedeği için klasör seçin",
@@ -1686,6 +1705,7 @@
       "typo": "Kodda yazım hatası var.",
       "notBackup": "Bu bir Smart SSH yedek dosyası değil. ssh_config biçimindeki sunucu listeleri sunucu listesinden içe aktarılır.",
       "newerVersion": "Bu yedek Smart SSH’nin daha yeni bir sürümüyle oluşturuldu. Uygulamayı güncelleyip tekrar deneyin.",
+      "importChanged": "İletişim kutusu açıkken verileriniz veya güvenlik ayarlarınız değişti, bu yüzden hiçbir şey içe aktarılmadı. Dosyayı yeniden seçin ve içe aktarmayı baştan başlatın.",
       "failed": "İşlem başarısız oldu. Hiçbir şey değişmedi."
     }
   },

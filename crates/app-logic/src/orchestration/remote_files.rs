@@ -8,7 +8,7 @@ use super::approval::ApprovedFileWrite;
 use ssh_manager_core::ai::{fence_untrusted, ChatMessage, MessageContent, Role, UntrustedKind};
 use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
-use ssh_manager_core::ssh::elevated::shell_single_quote;
+use ssh_manager_core::ssh::elevated::{sh_command_with_data_args, shell_single_quote};
 use ssh_manager_core::ssh::{CommandOutput, SshError};
 
 use crate::events::{emit_chat_action_result, ActionResultPayload, EventEmitter, PreviousFile};
@@ -569,12 +569,12 @@ async fn write_via_sudo_fallback(
     old_size: Option<u64>,
     password: &secrecy::SecretString,
 ) -> Result<WriteDone, SshError> {
-    // The commands below go through the login shell of the server account,
-    // which `shell_single_quote` covers for every common shell except for
-    // control characters (csh/tcsh cannot quote them).
-    if path.chars().any(char::is_control) {
+    // The commands below carry the paths as octal digits (see
+    // `sh_command_with_data_args`), which every login shell reads the same
+    // way; only a NUL byte cannot be passed on.
+    if path.contains('\0') {
         return Err(SshError::ChannelError(
-            "Der Pfad enthält Steuerzeichen; erhöhtes Schreiben ist dafür nicht möglich".into(),
+            "Der Pfad enthält ein NUL-Zeichen; erhöhtes Schreiben ist dafür nicht möglich".into(),
         ));
     }
     let backup_path = if existed {
@@ -625,11 +625,10 @@ async fn write_via_sudo_fallback(
             })?;
     }
 
-    let install_cmd = under_posix_sh(&format!(
-        "sudo -S install -m {mode:o} -- {} {}",
-        shell_single_quote(&temp_name),
-        shell_single_quote(path)
-    ));
+    let install_cmd = sh_command_with_data_args(
+        &format!("sudo -S install -m {mode:o} -- \"$1\" \"$2\""),
+        &[&temp_name, path],
+    );
     let install_result = execute_privileged(approval, session, &install_cmd, password).await;
 
     // Temp-Datei aufräumen, unabhängig vom Ergebnis des `install`-Aufrufs.
