@@ -9,7 +9,8 @@ use super::types::{CommandOutput, ExecOutcome, ExecOutputSink, PtySize, RemoteEn
 /// carries the password.
 #[derive(Debug)]
 pub enum SudoPromptError {
-    /// The prompt marker did not arrive as the whole last line of stderr in time (sudo did not ask).
+    /// The prompt marker did not arrive as the whole last line of stderr in
+    /// time (sudo did not ask).
     NoPrompt,
     /// The marker arrived a second time: sudo rejected the password.
     WrongPassword,

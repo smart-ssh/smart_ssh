@@ -164,7 +164,7 @@ the proposed command or path text as is**, without redaction
   uses it too, but only when `sudo -n -l` says a password is required: the
   channel runs `sudo -S -k -p '<random marker>' …`, and the password is
   written once, and only when the marker is the whole last line of stderr. If the
-  marker does not appear, the channel is closed with nothing written, so the
+  marker does not arrive as the whole last line of stderr in time, the channel is closed with nothing written, so the
   password cannot reach `sftp-server`. The password is not in the command,
   log, audit line or any error; the audit line records only `sudo_auth` and
   `server_logging`. The elevated `sftp-server` runs with the fixed arguments
