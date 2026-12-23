@@ -1279,6 +1279,63 @@ async fn test_consent_for_one_kind_does_not_cover_the_other_kind() {
     }
 }
 
+/// An unsafe report whose path fails validation is still an unsafe entry: a
+/// consent for a different report must not cover it, and two such reports
+/// are told apart by their (escaped) text. Both start modes; nothing starts
+/// and no password is sent.
+#[tokio::test]
+async fn test_consent_does_not_cover_an_unsafe_report_with_an_invalid_path() {
+    for (report, consented_path, expected) in [
+        // Consent for the real path, report with a relative path.
+        ("UNSAFE relative/one\n", PATH, "relative/one"),
+        // Consent for one invalid report, a different invalid report.
+        ("UNSAFE relative/two\n", "relative/one", "relative/two"),
+        // Same, with a path that needs escaping.
+        ("UNSAFE /a\tb\n", "relative/one", "/a\\tb"),
+    ] {
+        for with_password in [false, true] {
+            let (mut t, log) = if with_password {
+                password_required_transport()
+            } else {
+                let (probe, check) = working_probes();
+                transport(probe, check)
+            };
+            t.safety = output(0, report, "");
+            let received = t.received_passwords.clone();
+            let auth = if with_password {
+                "password"
+            } else {
+                "nopasswd"
+            };
+            let f = fixture_with_sudo_password(Box::new(t), with_password.then_some(STORED));
+            let result = enable(
+                &f.ctx(),
+                "deploy",
+                None,
+                None,
+                false,
+                Some(UnsafeConsent {
+                    path: consented_path,
+                    sudo_auth: auth,
+                    kind: "unsafeEntry",
+                }),
+                &access(),
+            )
+            .await
+            .unwrap();
+            assert!(!result.active, "{result:?}");
+            assert_eq!(result.unsafe_sftp_server_kind, Some("unsafeEntry"));
+            assert_eq!(
+                result.unsafe_sftp_server_confirmation.as_deref(),
+                Some(expected)
+            );
+            assert!(nothing_started(&log), "{report:?} / {auth}");
+            assert!(received.lock().unwrap().is_empty());
+            assert!(!f.is_active().await);
+        }
+    }
+}
+
 /// Each of the three parts of the consent is needed: a consent that differs in
 /// only one asks again and starts nothing.
 #[tokio::test]

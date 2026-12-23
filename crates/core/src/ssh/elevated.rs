@@ -126,7 +126,8 @@ pub enum SftpServerSafety {
     /// für die Gruppe noch für andere beschreibbar.
     Safe,
     /// Mindestens ein Eintrag ist unsicher; `path` ist der erste auffällige
-    /// Eintrag, den die Prüfung gemeldet hat.
+    /// Eintrag, den die Prüfung gemeldet hat. Bei einer unbrauchbaren Meldung
+    /// ist es deren escapete Form oder leer.
     Unsafe { path: String },
     /// Die Prüfung selbst lieferte kein verwertbares Ergebnis (Fehler,
     /// Exit ≠ 0, unlesbare Ausgabe) — fail closed wie `Unsafe`, aber eine
@@ -197,14 +198,16 @@ fn safety_probe_script(path: &str, owner_uid: &str, stop: Option<&str>) -> Strin
     )
 }
 
-/// Liest das Ergebnis von [`sftp_server_safety_probe_command`]. Jede Zeile,
-/// die mit `UNSAFE` beginnt, ist ein unsicherer Eintrag (auch neben anderen
-/// Zeilen oder mit unbrauchbarem Pfad): fail closed, und `path` ist dann der
-/// gemeldete Pfad — ein gültiger unverändert, sonst in escaped Form
-/// ([`str::escape_default`], eindeutig umkehrbar und ohne Steuerzeichen),
-/// damit eine Zustimmung an genau diese Meldung gebunden bleibt und nie mit
-/// einer gescheiterten Prüfung zusammenfällt. Sonst ist alles außer Exit 0
-/// mit genau `SAFE` `CheckFailed` für `checked_path`.
+/// Liest das Ergebnis von [`sftp_server_safety_probe_command`]. Nur bei Exit 0
+/// zählt eine Zeile (nach `trim` der verlustbehaftet dekodierten Ausgabe), die
+/// genau `UNSAFE` ist oder mit `UNSAFE ` beginnt, als unsicherer Eintrag — auch
+/// neben anderen Zeilen: fail closed. `path` ist dann der gemeldete Pfad, ein
+/// gültiger unverändert, sonst in escaped Form ([`str::escape_default`], ohne
+/// Steuerzeichen; nicht eindeutig umkehrbar, da Dekodierung und `trim` vorher
+/// Information verlieren), damit eine Zustimmung an genau diese Meldung
+/// gebunden bleibt und nie mit einer gescheiterten Prüfung zusammenfällt.
+/// Sonst ist alles außer Exit 0 mit genau `SAFE` `CheckFailed` für
+/// `checked_path`.
 pub fn parse_sftp_server_safety_probe(
     output: &CommandOutput,
     checked_path: &str,
