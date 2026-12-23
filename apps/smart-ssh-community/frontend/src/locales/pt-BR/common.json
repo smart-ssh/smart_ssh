@@ -771,8 +771,8 @@
     "tokenRenewedAfterFailure": "O token foi renovado e será renovado de novo quando o servidor iniciar, então uma cópia capturada não serve para nada. Informe o token nos seus clientes MCP só quando o servidor estiver em execução.",
     "tokenNotRenewedAfterFailure": "Não foi possível renovar o token, então o servidor continua desativado. Desative e ative de novo para tentar outra vez.",
     "tokenShownWhileRunning": "O token e a configuração do cliente aparecem quando o servidor estiver em execução.",
-    "startFailedMarker": "O servidor MCP não pôde iniciar: o app não conseguiu atualizar sua marca de segurança no armazenamento de segredos e, por isso, não abriu a porta. Verifique o armazenamento de segredos e desligue e ligue o servidor novamente.",
-    "markerNotStored": "O servidor MCP está em execução, mas o app não conseguiu salvar sua marca de segurança no armazenamento de segredos. O token é renovado uma vez na próxima inicialização; seus clientes MCP precisarão então do novo token."
+    "startFailedMarker": "O servidor MCP não pôde iniciar: o app não conseguiu atualizar sua marca de segurança (no arquivo de configurações e no banco de dados criptografado) e, por isso, não abriu a porta. Verifique se os dois aceitam gravação e desligue e ligue o servidor novamente.",
+    "markerNotStored": "O servidor MCP está em execução, mas o app não conseguiu salvar sua marca de segurança (no arquivo de configurações e no banco de dados criptografado). O token é renovado uma vez na próxima inicialização; seus clientes MCP precisarão então do novo token. Verifique se os dois aceitam gravação."
   },
   "firstRunNotice": {
     "title": "Antes de começar",

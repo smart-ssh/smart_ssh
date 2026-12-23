@@ -771,8 +771,8 @@
     "tokenRenewedAfterFailure": "Tokenul a fost reînnoit și va fi reînnoit din nou la pornirea serverului, deci o copie interceptată nu mai folosește la nimic. Introdu tokenul în clienții tăi MCP abia după ce serverul rulează.",
     "tokenNotRenewedAfterFailure": "Tokenul nu a putut fi reînnoit, așa că serverul rămâne oprit. Oprește-l și pornește-l din nou pentru a reîncerca.",
     "tokenShownWhileRunning": "Tokenul și configurația clientului apar după ce serverul rulează.",
-    "startFailedMarker": "Serverul MCP nu a putut porni: aplicația nu a putut actualiza marcajul de siguranță din depozitul de secrete și de aceea nu a deschis portul. Verifică depozitul de secrete, apoi oprește și repornește serverul.",
-    "markerNotStored": "Serverul MCP rulează, dar aplicația nu a putut salva marcajul de siguranță în depozitul de secrete. Tokenul este reînnoit o dată la următoarea pornire; clienții MCP vor avea atunci nevoie de noul token."
+    "startFailedMarker": "Serverul MCP nu a putut porni: aplicația nu a putut actualiza marcajul de siguranță (din fișierul de setări și din baza de date criptată) și de aceea nu a deschis portul. Verifică dacă se poate scrie în amândouă, apoi oprește și repornește serverul.",
+    "markerNotStored": "Serverul MCP rulează, dar aplicația nu a putut salva marcajul de siguranță (în fișierul de setări și în baza de date criptată). Tokenul este reînnoit o dată la următoarea pornire; clienții MCP vor avea atunci nevoie de noul token. Verifică dacă se poate scrie în amândouă."
   },
   "firstRunNotice": {
     "title": "Înainte de a începe",

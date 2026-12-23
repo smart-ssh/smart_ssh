@@ -768,8 +768,8 @@
     "tokenRenewedAfterFailure": "Das Token wurde erneuert und wird beim Start des Servers noch einmal erneuert, eine abgefangene Kopie ist also wertlos. Trage das Token erst in deinen MCP-Clients ein, wenn der Server läuft.",
     "tokenNotRenewedAfterFailure": "Das Token konnte nicht erneuert werden, deshalb bleibt der Server aus. Schalte ihn aus und wieder ein, um es erneut zu versuchen.",
     "tokenShownWhileRunning": "Token und Client-Konfiguration erscheinen, sobald der Server läuft.",
-    "startFailedMarker": "Der MCP-Server konnte nicht starten: Die App konnte ihre Sicherheitsmarkierung im Secret-Speicher nicht aktualisieren und hat den Port deshalb nicht geöffnet. Prüfe den Secret-Speicher und schalte den Server dann aus und wieder ein.",
-    "markerNotStored": "Der MCP-Server läuft, aber die App konnte ihre Sicherheitsmarkierung nicht im Secret-Speicher speichern. Das Token wird beim nächsten Start einmal erneuert; deine MCP-Clients brauchen dann das neue Token."
+    "startFailedMarker": "Der MCP-Server konnte nicht starten: Die App konnte ihre Sicherheitsmarkierung (in der Einstellungsdatei und der verschlüsselten Datenbank) nicht aktualisieren und hat den Port deshalb nicht geöffnet. Prüfe, dass beides beschreibbar ist, und schalte den Server dann aus und wieder ein.",
+    "markerNotStored": "Der MCP-Server läuft, aber die App konnte ihre Sicherheitsmarkierung (in der Einstellungsdatei und der verschlüsselten Datenbank) nicht speichern. Das Token wird beim nächsten Start einmal erneuert; deine MCP-Clients brauchen dann das neue Token. Prüfe, dass beides beschreibbar ist."
   },
   "firstRunNotice": {
     "title": "Bevor es losgeht",

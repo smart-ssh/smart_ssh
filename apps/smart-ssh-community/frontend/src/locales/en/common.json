@@ -768,8 +768,8 @@
     "tokenRenewedAfterFailure": "The token was renewed and is renewed again when the server starts, so a captured copy is useless. Enter the token in your MCP clients only once the server runs.",
     "tokenNotRenewedAfterFailure": "The token could not be renewed, so the server stays off. Switch it off and on again to try again.",
     "tokenShownWhileRunning": "The token and the client configuration appear once the server runs.",
-    "startFailedMarker": "The MCP server could not start: the app could not update its safety marker in the secret store, so it did not open the port. Check the secret store, then switch the server off and on again.",
-    "markerNotStored": "The MCP server runs, but the app could not save its safety marker in the secret store. The token is renewed once at the next start; your MCP clients then need the new token."
+    "startFailedMarker": "The MCP server could not start: the app could not update its safety marker (in the settings file and the encrypted database), so it did not open the port. Check that both can be written, then switch the server off and on again.",
+    "markerNotStored": "The MCP server runs, but the app could not save its safety marker (in the settings file and the encrypted database). The token is renewed once at the next start; your MCP clients then need the new token. Check that both can be written."
   },
   "firstRunNotice": {
     "title": "Before you start",

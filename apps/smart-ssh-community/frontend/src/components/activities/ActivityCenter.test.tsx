@@ -263,7 +263,7 @@ describe("ActivityCenter", () => {
     expect(within(dialog).queryByText(/See Settings/)).toBeNull();
   });
 
-  it("names the secret store problem for a failed MCP start whose marker could not be updated (Spec 0028, §8a)", async () => {
+  it("names the settings file and database problem for a failed MCP start whose marker could not be updated (Spec 0028, §8a)", async () => {
     renderCenter();
     await emit(
       activity({
@@ -276,7 +276,7 @@ describe("ActivityCenter", () => {
     );
     fireEvent.click(await screen.findByTestId("activity-center-button"));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/Sicherheitsmarkierung im Secret-Speicher/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Einstellungsdatei und der verschlüsselten Datenbank/)).toBeInTheDocument();
     expect(within(dialog).queryByText(/Token/)).toBeNull();
   });
 

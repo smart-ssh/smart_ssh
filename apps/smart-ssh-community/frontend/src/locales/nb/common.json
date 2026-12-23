@@ -768,8 +768,8 @@
     "tokenRenewedAfterFailure": "Tokenet ble fornyet og fornyes igjen når serveren starter, så en oppfanget kopi er verdiløs. Legg inn tokenet i MCP-klientene dine først når serveren kjører.",
     "tokenNotRenewedAfterFailure": "Tokenet kunne ikke fornyes, så serveren forblir av. Slå den av og på igjen for å prøve på nytt.",
     "tokenShownWhileRunning": "Tokenet og klientkonfigurasjonen vises når serveren kjører.",
-    "startFailedMarker": "MCP-serveren kunne ikke starte: Appen kunne ikke oppdatere sikkerhetsmarkeringen sin i hemmelighetslageret og åpnet derfor ikke porten. Sjekk hemmelighetslageret, og slå serveren av og på igjen.",
-    "markerNotStored": "MCP-serveren kjører, men appen kunne ikke lagre sikkerhetsmarkeringen sin i hemmelighetslageret. Tokenet fornyes én gang ved neste start; MCP-klientene dine trenger da det nye tokenet."
+    "startFailedMarker": "MCP-serveren kunne ikke starte: Appen kunne ikke oppdatere sikkerhetsmarkeringen sin (i innstillingsfilen og den krypterte databasen) og åpnet derfor ikke porten. Sjekk at begge kan skrives til, og slå serveren av og på igjen.",
+    "markerNotStored": "MCP-serveren kjører, men appen kunne ikke lagre sikkerhetsmarkeringen sin (i innstillingsfilen og den krypterte databasen). Tokenet fornyes én gang ved neste start; MCP-klientene dine trenger da det nye tokenet. Sjekk at begge kan skrives til."
   },
   "firstRunNotice": {
     "title": "Før du begynner",

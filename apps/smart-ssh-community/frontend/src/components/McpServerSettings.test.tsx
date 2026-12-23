@@ -206,7 +206,7 @@ describe("McpServerSettings start failure (Spec 0028, §8a)", () => {
     expect(alert).toHaveTextContent(/deshalb bleibt der Server aus/);
   });
 
-  it("names the secret store problem when the marker could not be updated before the start", async () => {
+  it("names the settings file and database problem when the marker could not be updated before the start", async () => {
     vi.mocked(getMcpServerSettings).mockResolvedValue({
       ...settings,
       running: false,
@@ -214,7 +214,7 @@ describe("McpServerSettings start failure (Spec 0028, §8a)", () => {
     });
     renderIt();
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(/Sicherheitsmarkierung im Secret-Speicher nicht aktualisieren/);
+    expect(alert).toHaveTextContent(/Sicherheitsmarkierung \(in der Einstellungsdatei und der verschlüsselten Datenbank\) nicht aktualisieren/);
     expect(alert).toHaveTextContent(/Port deshalb nicht geöffnet/);
     expect(alert).not.toHaveTextContent(/Token konnte nicht erneuert werden/);
   });
@@ -222,9 +222,9 @@ describe("McpServerSettings start failure (Spec 0028, §8a)", () => {
   it("tells that the next start renews the token when the marker could not be stored", async () => {
     vi.mocked(getMcpServerSettings).mockResolvedValue({ ...settings, markerNotStored: true });
     renderIt();
-    const note = (await screen.findAllByRole("status")).find((el) => /Secret-Speicher/.test(el.textContent ?? ""));
+    const note = (await screen.findAllByRole("status")).find((el) => /Einstellungsdatei/.test(el.textContent ?? ""));
     expect(note).toBeDefined();
-    expect(note).toHaveTextContent(/Sicherheitsmarkierung nicht im Secret-Speicher/);
+    expect(note).toHaveTextContent(/Sicherheitsmarkierung \(in der Einstellungsdatei und der verschlüsselten Datenbank\) nicht speichern/);
     expect(note).toHaveTextContent(/beim nächsten Start einmal erneuert/);
     expect(screen.getByRole("button", { name: "Konfiguration kopieren" })).toBeInTheDocument();
   });

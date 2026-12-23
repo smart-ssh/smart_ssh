@@ -774,8 +774,8 @@
     "tokenRenewedAfterFailure": "Token został odnowiony i zostanie odnowiony ponownie przy starcie serwera, więc przechwycona kopia jest bezużyteczna. Wpisz token w swoich klientach MCP dopiero wtedy, gdy serwer działa.",
     "tokenNotRenewedAfterFailure": "Nie udało się odnowić tokenu, więc serwer pozostaje wyłączony. Aby spróbować ponownie, wyłącz go i włącz jeszcze raz.",
     "tokenShownWhileRunning": "Token i konfiguracja klienta pojawią się, gdy serwer będzie działał.",
-    "startFailedMarker": "Serwer MCP nie uruchomił się: aplikacja nie mogła zaktualizować swojego znacznika bezpieczeństwa w magazynie sekretów, więc nie otworzyła portu. Sprawdź magazyn sekretów, a potem wyłącz i włącz serwer ponownie.",
-    "markerNotStored": "Serwer MCP działa, ale aplikacja nie mogła zapisać swojego znacznika bezpieczeństwa w magazynie sekretów. Token zostanie raz odnowiony przy następnym uruchomieniu; klienci MCP będą wtedy potrzebować nowego tokenu."
+    "startFailedMarker": "Serwer MCP nie uruchomił się: aplikacja nie mogła zaktualizować swojego znacznika bezpieczeństwa (w pliku ustawień i zaszyfrowanej bazie danych), więc nie otworzyła portu. Sprawdź, czy do obu można zapisywać, a potem wyłącz i włącz serwer ponownie.",
+    "markerNotStored": "Serwer MCP działa, ale aplikacja nie mogła zapisać swojego znacznika bezpieczeństwa (w pliku ustawień i zaszyfrowanej bazie danych). Token zostanie raz odnowiony przy następnym uruchomieniu; klienci MCP będą wtedy potrzebować nowego tokenu. Sprawdź, czy do obu można zapisywać."
   },
   "firstRunNotice": {
     "title": "Zanim zaczniesz",

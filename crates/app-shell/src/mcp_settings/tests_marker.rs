@@ -313,3 +313,85 @@ async fn test_a_corrupt_settings_file_does_not_bind() {
     assert!(mcp.runtime.lock().await.is_none());
     assert!(TcpListener::bind(addr).is_ok(), "nothing listens");
 }
+
+/// A marker store that accepts the removal but refuses the write after a
+/// successful start; `store_works` switches the write on.
+struct RefusingMarker {
+    store_works: bool,
+    value: std::sync::Mutex<Option<String>>,
+}
+
+impl CleanMarker for RefusingMarker {
+    fn load(&self) -> Option<String> {
+        self.value.lock().unwrap().clone()
+    }
+    fn store(&self, marker: Option<&str>) -> CommandResult<()> {
+        if marker.is_some() && !self.store_works {
+            return Err(app_logic::error::CommandError::with_code(
+                "no",
+                "SETTINGS_STORE_FAILED",
+            ));
+        }
+        *self.value.lock().unwrap() = marker.map(str::to_string);
+        Ok(())
+    }
+}
+
+/// The "marker not stored" notice of the settings follows the real start: set
+/// while the server runs without a stored marker, hidden after the stop, and
+/// gone after a start that stores it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_the_marker_notice_follows_a_start_that_could_not_store_it() {
+    let credentials = credentials_with_token();
+    let mcp = McpState {
+        token: mcp_server::SharedToken::new(OLD_TOKEN),
+        ..McpState::default()
+    };
+    let marker = RefusingMarker {
+        store_works: false,
+        value: std::sync::Mutex::new(None),
+    };
+    let tokens = TokenSource {
+        credentials: &credentials,
+        legacy: &NoLegacyFile,
+        generate: &generate_new_token,
+        generate_key: &generate_marker_key,
+        marker: &marker,
+    };
+    let config = || mcp_server::McpServerConfig {
+        bind_addr: free_addr(),
+        confirm_timeout: Duration::from_secs(5),
+    };
+    let running = |mcp: &McpState| mcp.runtime.try_lock().map(|r| r.is_some()).unwrap();
+
+    assert!(!marker_not_stored(running(&mcp), &mcp), "before any start");
+    start_server(&mcp, config(), Arc::new(NoBackend), Arc::default(), &tokens)
+        .await
+        .unwrap();
+    assert!(
+        marker_not_stored(running(&mcp), &mcp),
+        "shown while running"
+    );
+    stop(&mcp).await;
+    assert!(
+        !marker_not_stored(running(&mcp), &mcp),
+        "hidden once stopped"
+    );
+
+    let marker = RefusingMarker {
+        store_works: true,
+        value: std::sync::Mutex::new(None),
+    };
+    let tokens = TokenSource {
+        marker: &marker,
+        ..tokens
+    };
+    start_server(&mcp, config(), Arc::new(NoBackend), Arc::default(), &tokens)
+        .await
+        .unwrap();
+    assert!(
+        !marker_not_stored(running(&mcp), &mcp),
+        "cleared by a good start"
+    );
+    stop(&mcp).await;
+}

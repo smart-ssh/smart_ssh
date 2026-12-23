@@ -520,9 +520,7 @@ async fn test_a_marker_that_cannot_be_stored_renews_the_token_at_the_next_start(
         mcp.runtime.lock().await.is_some(),
         "the server keeps running"
     );
-    assert!(mcp
-        .marker_not_stored
-        .load(std::sync::atomic::Ordering::SeqCst));
+    assert!(mcp.token_suspect.load(std::sync::atomic::Ordering::SeqCst));
     stop(&mcp).await;
     start_server(
         &mcp,

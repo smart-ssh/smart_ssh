@@ -145,7 +145,7 @@ fn rotate_key(tokens: &TokenSource<'_>) -> CommandResult<()> {
 /// and the failure is stored in `mcp.start_failure` and returned. A
 /// successful start clears the failure and stores the marker for the token it
 /// serves; when that write fails the server keeps running and
-/// `mcp.marker_not_stored` is set.
+/// `mcp.token_suspect` stays set.
 pub async fn start_server(
     mcp: &McpState,
     config: mcp_server::McpServerConfig,
@@ -157,7 +157,6 @@ pub async fn start_server(
     if runtime.is_some() {
         return Ok(());
     }
-    mcp.marker_not_stored.store(false, Ordering::SeqCst);
     let vouched = is_vouched(
         tokens.credentials,
         tokens.marker,
@@ -183,7 +182,7 @@ pub async fn start_server(
             mcp,
             McpStartFailure {
                 port_in_use: false,
-                token_renewed: must_renew,
+                token_renewed: false,
                 marker_failed: true,
             },
         ));
@@ -257,15 +256,13 @@ fn mark_started(mcp: &McpState, tokens: &TokenSource<'_>) {
         mcp.token.get().expose_secret(),
     ) {
         Ok(()) => mcp.token_suspect.store(false, Ordering::SeqCst),
-        Err(err) => {
-            // The settings tell the user (`marker_not_stored`).
-            mcp.marker_not_stored.store(true, Ordering::SeqCst);
-            tracing::warn!(
-                origin = "mcp",
-                code = err.code.unwrap_or("none"),
-                "mcp token marker not stored"
-            );
-        }
+        // `token_suspect` stays set; while the server runs the settings show
+        // it as the "marker not stored" notice (`build_dto`).
+        Err(err) => tracing::warn!(
+            origin = "mcp",
+            code = err.code.unwrap_or("none"),
+            "mcp token marker not stored"
+        ),
     }
 }
 

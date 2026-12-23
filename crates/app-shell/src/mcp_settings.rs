@@ -259,6 +259,12 @@ fn reload_allowed_servers<R: Runtime>(app: &AppHandle<R>, mcp: &McpState) -> Com
     Ok(())
 }
 
+/// A start sets `token_suspect` and clears it once the marker is stored, so
+/// while the server runs it stays set exactly when the marker write failed.
+fn marker_not_stored(running: bool, mcp: &McpState) -> bool {
+    running && mcp.token_suspect.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServerSettingsDto> {
     let enabled = is_enabled_setting(app)?;
     let running = state.mcp.runtime.lock().await.is_some();
@@ -282,11 +288,7 @@ async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServer
         allowed_server_ids,
         confirm_timeout_secs: load_confirm_timeout_secs(app)?,
         start_error: *lock_tolerating_poison(&state.mcp.start_failure),
-        marker_not_stored: running
-            && state
-                .mcp
-                .marker_not_stored
-                .load(std::sync::atomic::Ordering::SeqCst),
+        marker_not_stored: marker_not_stored(running, &state.mcp),
     })
 }
 
