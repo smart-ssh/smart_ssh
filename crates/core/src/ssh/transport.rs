@@ -9,9 +9,9 @@ use super::types::{CommandOutput, ExecOutcome, ExecOutputSink, PtySize, RemoteEn
 /// carries the password.
 #[derive(Debug)]
 pub enum SudoPromptError {
-    /// The prompt marker did not appear in time (sudo did not ask).
+    /// The prompt marker did not arrive as the whole last line of stderr in time (sudo did not ask).
     NoPrompt,
-    /// The marker appeared a second time: sudo rejected the password.
+    /// The marker arrived a second time: sudo rejected the password.
     WrongPassword,
     /// sudo reported that the command is not allowed (first stderr line).
     NotAllowed(String),
@@ -122,10 +122,12 @@ pub trait SshTransport: Send + Sync {
     /// Spec 0018, Abschnitt 5: like [`start_exec`](Self::start_exec) for a
     /// command of the form `sudo -S -p '<marker>' -v && printf '%s\n'
     /// '<done>' && sudo -n …`. While the command runs, the transport writes
-    /// `password` plus `\n` exactly once, and only when `marker` appears on
-    /// stderr before anything came on stdout (the done marker is the first
+    /// `password` plus `\n` exactly once, and only when `marker` is the whole
+    /// last line of stderr (it starts the output or a line and nothing follows
+    /// it; a shell echoing or tracing the command line prints it after other
+    /// text) before anything came on stdout (the done marker is the first
     /// stdout); stdin is closed right after it. If stdout comes first, the
-    /// command ends, or the marker does not appear in time, stdin is closed
+    /// command ends, or such a marker does not arrive in time, stdin is closed
     /// with nothing written. `Ok(None)` (default): not supported; the caller
     /// then runs the command with stdin closed at once and never hands the
     /// password over.
@@ -226,8 +228,9 @@ pub trait SshTransport: Send + Sync {
     }
     /// Issue #1191: like [`open_sftp_via_exec`](Self::open_sftp_via_exec) for
     /// `sudo -S -k -p '<marker>' …`. The transport reads stderr until
-    /// `marker` appears and only then writes `password` plus `\n` to the
-    /// channel, exactly once; if the marker does not appear in time the
+    /// `marker` is its whole last line (never after other text on a line, as
+    /// in an echoed or traced command line) and only then writes `password`
+    /// plus `\n` to the channel, exactly once; if that does not happen in time the
     /// channel is closed without a single password byte written. Default:
     /// not supported.
     async fn open_sftp_via_exec_with_sudo_password(

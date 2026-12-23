@@ -108,7 +108,7 @@ the proposed command or path text as is**, without redaction
   any redirection, and only then the command runs with `sudo -n`;
   a command containing `$'…'` or `$"…"` quoting, or a parameter expansion beyond a plain `$name` or special parameter (`${a:-b}`, `${a[1]}`, `$[…]`; bash and dash read or evaluate these differently), is never fed the password;
   afterwards `sudo -k` drops the cached credentials, but only on a login
-  shell that reads the ending as POSIX, where the whole form runs under
+  shell that the app classes as POSIX (sh, bash, dash, ksh, ash, mksh, posh), where the whole form runs under
   `/bin/sh -c` and starts with `set +eu` (status quoted as `"$s"`), so rc-file state of the login shell (a read-only variable,
   `set -e`, an inherited `errexit` or `IFS`) cannot skip `sudo -k` or change the exit code; on a login shell recognised as fish,
   csh, tcsh or zsh the command has no `sudo -k` and the credentials stay cached until
@@ -123,8 +123,8 @@ the proposed command or path text as is**, without redaction
   = ~`, a backtick, a line break), even inside quotes, gets the password.
   fish is recognised only from an empty shell name plus a version number
   reported by the server, never from a shell that names itself. The transport writes the password once, only if the prompt marker is the whole
-  last line of stderr (a shell echoing the command line carries it directly after a
-  quote character rather than at a line start, so that never counts, however it chunks its writes) before anything on stdout, and closes stdin right after it; after
+  last line of stderr (a shell echoing or tracing the command line prints it after other text on the
+  same line, after `-p `, a space or a quote, never at a line start, so that never counts, however it chunks its writes) before anything on stdout, and closes stdin right after it; after
   the first stdout byte nothing is written in that run. So within a run the
   password reaches only sudo's own prompt, never the started program or
   another part of the command line. The second marker is removed from the
