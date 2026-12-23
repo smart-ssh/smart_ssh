@@ -427,7 +427,7 @@ async fn test_issue324_cancel_ends_long_running_local_command() {
     let command = "echo ready; touch marker; sleep 600";
     // Windows: pure `cmd` builtins, no second interpreter. The old variant
     // started PowerShell for the marker; its start-up is slow and variable
-    // on CI runners and the `;`-joined statements passed through `cmd /S /C`
+    // on CI runners and the `;`-joined statements passed through `cmd /C`
     // quoting were fragile, so the marker sometimes did not appear within
     // the timeout. Here `echo x> marker` runs in the `cmd` process (cwd =
     // the injected home) right before the long-running part, which
