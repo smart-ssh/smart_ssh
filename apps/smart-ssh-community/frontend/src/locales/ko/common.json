@@ -1666,7 +1666,6 @@
       "counts": "복원됨: 서버 {{servers}}개, 폴더 {{groups}}개, 규칙 {{rules}}개, 메모 {{notes}}개, AI 제공자 {{aiProviders}}개.",
       "safety": "이전 데이터의 안전 백업: {{path}}",
       "folder": "이전 서버는 “{{name}}” 폴더에 있습니다.",
-      "hostKeysPending": "신뢰하는 호스트 키는 다음 시작 때 보완됩니다.",
       "done": "완료"
     },
     "errors": {

@@ -15,7 +15,7 @@ use ssh_manager_core::backup::{open, BackupSecret, MAX_FILE_BYTES};
 
 use super::validate::validate;
 use super::{export_backup, BackupOpError, HostKeyRow, Snapshot, SnapshotCounts, KNOWN_SECTIONS};
-use crate::host_key_store::DatabaseHostKeyStore;
+use crate::host_key_store::{records_of_entries, DatabaseHostKeyStore};
 
 /// The open terminal sessions (I8). Closing them is the caller's job because
 /// it needs the app shell (events, terminals); the import only asks.
@@ -97,9 +97,6 @@ pub struct ImportSummary {
     pub safety_backup: Option<PathBuf>,
     /// Name of the folder the previous data was moved into, if any.
     pub previous_data_folder: Option<String>,
-    /// The host keys could not be stored right after the commit; the
-    /// next start completes it (I5).
-    pub host_keys_pending: bool,
 }
 
 /// Result of [`start_import`] / [`start_import_snapshot`].
@@ -247,6 +244,9 @@ impl PendingImport {
         keep_previous: bool,
         abort_after: &mut (dyn FnMut(&'static str) -> bool + Send),
     ) -> Result<ImportSummary, BackupOpError> {
+        // The file's host keys, decoded before anything is written.
+        let host_keys = host_key_records(&self.snapshot.host_keys)?;
+
         // Step 1: a complete backup of the current state. Any failure,
         // including a missing backup key, ends the import here.
         let safety_backup = if keep_previous {
@@ -259,8 +259,6 @@ impl PendingImport {
         ctx.sessions.close_affected().await;
 
         // Steps 2 and 3 in one transaction.
-        let host_keys_json =
-            serde_json::to_string(&self.snapshot.host_keys).map_err(|_| BackupOpError::HostKeys)?;
         let plan = ImportPlan {
             data: self.snapshot.to_database(),
             archive_folder: keep_previous.then(|| {
@@ -271,17 +269,13 @@ impl PendingImport {
                 )
             }),
             now: chrono::Utc::now().to_rfc3339(),
-            pending_host_keys: host_keys_json,
+            host_keys,
         };
         let outcome = ctx.store.apply_import_with(&plan, abort_after).await?;
 
-        let host_keys_pending = match complete_pending_host_keys(ctx.store, ctx.host_keys).await {
-            Ok(_) => false,
-            Err(err) => {
-                tracing::warn!(result = ?err, "host keys will be completed at the next start");
-                true
-            }
-        };
+        // The database holds the file's host keys now; the running store
+        // follows without a restart.
+        reload_host_keys(ctx.host_keys).await?;
         let counts = self.snapshot.counts();
         tracing::info!(
             servers = counts.servers,
@@ -297,7 +291,6 @@ impl PendingImport {
             counts,
             safety_backup,
             previous_data_folder: outcome.folder_name,
-            host_keys_pending,
         })
     }
 }
@@ -320,32 +313,32 @@ fn safety_backup_path(dir: &Path) -> Result<PathBuf, BackupOpError> {
     Err(BackupOpError::Write)
 }
 
-/// I5: writes the host keys of a committed import into the host-key store and
-/// clears the marker. Run at every start **before** any connection is allowed, and
-/// right after an import. Returns whether there was something to complete.
-pub async fn complete_pending_host_keys(
-    store: &SqliteBackupStore,
-    host_keys: &DatabaseHostKeyStore,
-) -> Result<bool, BackupOpError> {
-    let Some(json) = store.pending_host_keys().await? else {
-        return Ok(false);
-    };
-    let rows: Vec<HostKeyRow> = serde_json::from_str(&json).map_err(|_| BackupOpError::HostKeys)?;
+/// The rows the host-key table holds after an import or change set (I5).
+pub(super) fn host_key_records(
+    rows: &[HostKeyRow],
+) -> Result<Vec<persistence_sqlite::HostKeyRecord>, BackupOpError> {
     let b64 = base64::engine::general_purpose::STANDARD;
     let entries = rows
-        .into_iter()
+        .iter()
         .map(|r| {
             b64.decode(&r.raw_key)
-                .map(|raw| (r.host, r.port, raw))
+                .map(|raw| (r.host.clone(), r.port, raw))
                 .map_err(|_| BackupOpError::HostKeys)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    host_keys
-        .replace_all(entries)
-        .map_err(|_| BackupOpError::HostKeys)?;
-    store.clear_pending_host_keys().await?;
-    tracing::info!("pending host keys completed");
-    Ok(true)
+    Ok(records_of_entries(entries))
+}
+
+/// I5: after the commit, makes the running host-key store hold what the
+/// database holds. The data is committed either way; a read error here is
+/// reported, and the next start loads the committed keys.
+pub(super) async fn reload_host_keys(
+    host_keys: &DatabaseHostKeyStore,
+) -> Result<(), BackupOpError> {
+    host_keys.reload().await.map_err(|err| {
+        tracing::warn!(result = ?err, "host keys committed but not reloaded");
+        BackupOpError::HostKeys
+    })
 }
 
 impl Snapshot {

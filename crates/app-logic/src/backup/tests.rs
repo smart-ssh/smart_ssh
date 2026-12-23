@@ -98,7 +98,7 @@ async fn fixture() -> Fixture {
     })
     .await
     .unwrap();
-    let host_keys = crate::test_support::database_host_keys(dir.path()).await;
+    let host_keys = host_keys_of(&db).await;
     host_keys
         .trust("example.invalid", 22, &ed25519_blob(1))
         .unwrap();
@@ -339,13 +339,21 @@ use uuid::Uuid;
 
 const LABEL: &str = "Previous data";
 
+/// The host-key store over the fixture's own database, as in the app (the keys
+/// and the rest of the data share one transaction scope).
+pub(super) async fn host_keys_of(db: &SqliteProfileStore) -> DatabaseHostKeyStore {
+    DatabaseHostKeyStore::load(db.security_store(tokio::runtime::Handle::current()))
+        .await
+        .unwrap()
+}
+
 pub(super) async fn empty_fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let db = SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
         .await
         .unwrap();
     mark_settings_moved(&db).await;
-    let host_keys = crate::test_support::database_host_keys(dir.path()).await;
+    let host_keys = host_keys_of(&db).await;
     let backup = db.backup_store();
     Fixture {
         dir,
@@ -481,12 +489,10 @@ pub(super) async fn seed(f: &Fixture, snap: &Snapshot) {
         data: snap.to_database(),
         archive_folder: None,
         now: now(),
-        pending_host_keys: serde_json::to_string(&snap.host_keys).unwrap(),
+        host_keys: super::import::host_key_records(&snap.host_keys).unwrap(),
     };
     f.backup.apply_import(&plan).await.unwrap();
-    complete_pending_host_keys(&f.backup, &f.host_keys)
-        .await
-        .unwrap();
+    f.host_keys.reload().await.unwrap();
 }
 
 /// The rows in a fixed order, to compare a built set with a read one.
@@ -569,8 +575,7 @@ async fn import_into_empty_installation_keeps_ids_and_creates_nothing_else() {
         .groups
         .iter()
         .any(|g| g.name.contains(LABEL)));
-    // The marker is gone and the host keys were written.
-    assert_eq!(b.backup.pending_host_keys().await.unwrap(), None);
+    // The host keys were written, in the store and in the database.
     assert_eq!(b.host_keys.entries().len(), 1);
 }
 
@@ -801,7 +806,14 @@ async fn failures_leave_the_database_unchanged() {
         assert!(matches!(err, BackupOpError::Store(_)), "{err:?}");
         assert_eq!(state(&local).await, before, "after failing at {step}");
         assert_eq!(local.host_keys.entries(), hk_before);
-        assert_eq!(local.backup.pending_host_keys().await.unwrap(), None);
+        // The database, not just the running store, kept the old keys: the
+        // host-key rows are written before the "replace" step fails.
+        let stored = host_keys_of(&local.db).await;
+        assert_eq!(
+            stored.entries(),
+            hk_before,
+            "database after failing at {step}"
+        );
     }
 
     // The safety backup cannot be written: abort before step 2.
@@ -853,10 +865,11 @@ async fn built_in_provider_extra_headers_import_and_list() {
     }
 }
 
-/// Test 16: a crash between commit and the host-key write is completed at the
-/// next start.
+/// Test 16 (issue #2036): an import replaces the host keys in its own
+/// transaction; the running store and a fresh load from the database both see
+/// them, and nothing is left over to complete at the next start.
 #[tokio::test(flavor = "multi_thread")]
-async fn pending_host_keys_are_completed_at_start() {
+async fn import_replaces_host_keys_in_the_transaction() {
     let f = empty_fixture().await;
     seed(&f, &build("O", 1, 1, 1)).await;
     let new = build("N", 1, 1, 1);
@@ -864,29 +877,23 @@ async fn pending_host_keys_are_completed_at_start() {
         data: new.to_database(),
         archive_folder: None,
         now: now(),
-        pending_host_keys: serde_json::to_string(&new.host_keys).unwrap(),
+        host_keys: super::import::host_key_records(&new.host_keys).unwrap(),
     };
     f.backup.apply_import(&plan).await.unwrap();
-    // "Crash": the file still holds the old keys, the marker is set, and the
-    // marker is not content.
-    assert_eq!(f.host_keys.entries().len(), 1);
+    // The database holds the new keys at once; the running store still holds
+    // the old ones until it reloads (what the import does after the commit).
+    let fresh = host_keys_of(&f.db).await;
+    assert_eq!(fresh.entries().len(), 1);
+    assert_eq!(fresh.entries()[0].0, "N.example.invalid");
     assert_eq!(f.host_keys.entries()[0].0, "O.example.invalid");
-    assert!(f.backup.pending_host_keys().await.unwrap().is_some());
+    f.host_keys.reload().await.unwrap();
+    assert_eq!(f.host_keys.entries(), fresh.entries());
+    // No marker is stored as a secret.
     assert!(state(&f)
         .await
         .secrets
         .iter()
         .all(|s| s.owner_ref.starts_with("server:") || s.owner_ref.starts_with("ai-provider:")));
-    // The next start: a fresh store over the same file.
-    let reloaded = crate::test_support::database_host_keys(f.dir.path()).await;
-    assert!(complete_pending_host_keys(&f.backup, &reloaded)
-        .await
-        .unwrap());
-    assert_eq!(reloaded.entries()[0].0, "N.example.invalid");
-    assert_eq!(f.backup.pending_host_keys().await.unwrap(), None);
-    assert!(!complete_pending_host_keys(&f.backup, &reloaded)
-        .await
-        .unwrap());
 }
 
 /// Tests 12 and U5/U6/S-3: every kind of bad content rejects the whole file
@@ -1418,11 +1425,9 @@ async fn apply_changes_inserts_updates_and_deletes_across_all_types() {
     cs.host_keys = vec![Change::Upsert(hk_new.clone()), Change::Delete(hk_old)];
     expected.host_keys = vec![hk_new];
 
-    let summary = apply_changes(&f.backup, &f.host_keys, &cs).await.unwrap();
-    assert!(!summary.host_keys_pending);
+    apply_changes(&f.backup, &f.host_keys, &cs).await.unwrap();
     let after = state(&f).await;
     assert_eq!(sorted(after), sorted(expected));
-    assert_eq!(f.backup.pending_host_keys().await.unwrap(), None);
     assert_eq!(f.host_keys.entries().len(), 1);
     let kinds = rx
         .recv_timeout(std::time::Duration::from_secs(10))
@@ -1550,7 +1555,6 @@ async fn invalid_change_sets_change_nothing() {
         assert!(matches!(err, BackupOpError::Invalid(_)), "{name}: {err:?}");
         assert_eq!(state(&f).await, before, "{name}");
         assert_eq!(f.host_keys.entries().len(), 1, "{name}");
-        assert_eq!(f.backup.pending_host_keys().await.unwrap(), None, "{name}");
     }
 }
 
@@ -1575,7 +1579,6 @@ async fn failure_inside_the_transaction_changes_nothing() {
             .unwrap_err();
         assert!(matches!(err, BackupOpError::Store(_)), "{err:?}");
         assert_eq!(state(&f).await, before, "after failing at {step}");
-        assert_eq!(f.backup.pending_host_keys().await.unwrap(), None);
     }
     apply_changes(&f.backup, &f.host_keys, &cs).await.unwrap();
     assert_ne!(state(&f).await, before);

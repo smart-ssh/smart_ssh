@@ -1679,7 +1679,6 @@
       "counts": "Visszaállítva: {{servers}} szerver, {{groups}} mappa, {{rules}} szabály, {{notes}} jegyzet, {{aiProviders}} AI-szolgáltató.",
       "safety": "Az előző adatok biztonsági mentése: {{path}}",
       "folder": "A korábbi szervereid a(z) “{{name}}” mappában vannak.",
-      "hostKeysPending": "A megbízható gazdakulcsok a következő indításkor egészülnek ki.",
       "done": "Kész"
     },
     "errors": {

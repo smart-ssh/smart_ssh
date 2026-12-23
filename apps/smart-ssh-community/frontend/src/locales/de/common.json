@@ -1679,7 +1679,6 @@
       "counts": "Wiederhergestellt: {{servers}} Server, {{groups}} Ordner, {{rules}} Regeln, {{notes}} Notizen, {{aiProviders}} KI-Anbieter.",
       "safety": "Sicherung deiner bisherigen Daten: {{path}}",
       "folder": "Deine bisherigen Server liegen im Ordner “{{name}}”.",
-      "hostKeysPending": "Die vertrauten Host-Keys werden beim nächsten Start ergänzt.",
       "done": "Fertig"
     },
     "errors": {

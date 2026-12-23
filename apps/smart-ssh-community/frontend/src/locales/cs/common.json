@@ -1705,7 +1705,6 @@
       "counts": "Obnoveno: serverů {{servers}}, složek {{groups}}, pravidel {{rules}}, poznámek {{notes}}, poskytovatelů AI {{aiProviders}}.",
       "safety": "Záloha předchozích dat: {{path}}",
       "folder": "Vaše předchozí servery jsou ve složce “{{name}}”.",
-      "hostKeysPending": "Důvěryhodné klíče hostitelů se doplní při příštím spuštění.",
       "done": "Hotovo"
     },
     "errors": {

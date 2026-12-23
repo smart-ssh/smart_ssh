@@ -17,10 +17,9 @@ use persistence_sqlite::{
 };
 use uuid::Uuid;
 
+use super::import::{host_key_records, reload_host_keys};
 use super::validate::validate;
-use super::{
-    complete_pending_host_keys, BackupOpError, HostKeyRow, Snapshot, SnapshotCounts, SnapshotToken,
-};
+use super::{BackupOpError, HostKeyRow, Snapshot, SnapshotCounts, SnapshotToken};
 use crate::host_key_store::DatabaseHostKeyStore;
 
 /// One per-entry operation: insert-or-update the whole entry, or delete it
@@ -58,9 +57,6 @@ pub struct ChangeSet {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ApplySummary {
     pub counts: SnapshotCounts,
-    /// The host keys could not be stored right after the commit; the
-    /// next start completes it (I5).
-    pub host_keys_pending: bool,
 }
 
 /// Reads all user data as one consistent snapshot: every table in a single
@@ -75,8 +71,8 @@ pub async fn read_snapshot(
 
 /// Applies `changes` in **one** database transaction. The content after the
 /// changes must pass the validation of the import; otherwise, and on any
-/// failure while writing, nothing changes. Host-key changes use the pending
-/// marker of the import. After the commit the data-change notification
+/// failure while writing, nothing changes. Host-key changes are written in
+/// the same transaction (I5) and the running store reloads after the commit. After the commit the data-change notification
 /// (views reload) fires for the affected kinds.
 pub async fn apply_changes(
     store: &SqliteBackupStore,
@@ -126,8 +122,8 @@ pub async fn apply_changes_expecting(
 }
 
 /// Shared body of the `apply_changes*` functions: computes the target
-/// content, validates it and writes it in one transaction, then completes the
-/// host keys.
+/// content, validates it and writes it in one transaction, then reloads the
+/// host-key store.
 async fn run(
     store: &SqliteBackupStore,
     host_keys: &DatabaseHostKeyStore,
@@ -160,32 +156,22 @@ async fn run(
                 }
                 let target = target_snapshot(current, changes, target_keys.clone());
                 validate(&target)?;
-                let pending = host_keys_changed
-                    .then(|| serde_json::to_string(&target.host_keys))
-                    .transpose()
-                    .map_err(|_| BackupOpError::HostKeys)?;
+                let records = host_keys_changed
+                    .then(|| host_key_records(&target.host_keys))
+                    .transpose()?;
                 counts = Some(target.counts());
-                Ok::<_, BackupOpError>((target.to_database(), pending))
+                Ok::<_, BackupOpError>((target.to_database(), records))
             },
             &chrono::Utc::now().to_rfc3339(),
             abort_after,
         )
         .await?;
 
-    let host_keys_pending = if host_keys_changed {
-        match complete_pending_host_keys(store, host_keys).await {
-            Ok(_) => false,
-            Err(err) => {
-                tracing::warn!(result = ?err, "host keys will be completed at the next start");
-                true
-            }
-        }
-    } else {
-        false
-    };
+    if host_keys_changed {
+        reload_host_keys(host_keys).await?;
+    }
     Ok(ApplySummary {
         counts: counts.unwrap_or_default(),
-        host_keys_pending,
     })
 }
 

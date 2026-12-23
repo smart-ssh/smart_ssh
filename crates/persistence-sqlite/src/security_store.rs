@@ -203,21 +203,7 @@ impl SqliteSecurityStore {
     /// Replaces every trusted key with `records` in one transaction.
     pub async fn replace_host_keys(&self, records: &[HostKeyRecord]) -> PersistenceResult<()> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query("DELETE FROM known_host_keys")
-            .execute(&mut *tx)
-            .await?;
-        for (host, port, algorithm, raw_key) in records {
-            sqlx::query(
-                "INSERT INTO known_host_keys (host, port, algorithm, raw_key) VALUES (?, ?, ?, ?) \
-                 ON CONFLICT(host, port, algorithm) DO UPDATE SET raw_key = excluded.raw_key",
-            )
-            .bind(host)
-            .bind(i64::from(*port))
-            .bind(algorithm)
-            .bind(raw_key)
-            .execute(&mut *tx)
-            .await?;
-        }
+        replace_host_keys_in(&mut tx, records).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -295,4 +281,28 @@ impl SqliteSecurityStore {
     pub fn set_settings_blocking(&self, settings: &[(&str, Value)]) -> PersistenceResult<()> {
         crate::runtime_bridge::block_on_io(&self.handle, self.set_settings(settings))
     }
+}
+
+/// Replaces every trusted key with `records` on the caller's connection, so
+/// the caller decides what shares the transaction (a backup import).
+pub(crate) async fn replace_host_keys_in(
+    conn: &mut sqlx::SqliteConnection,
+    records: &[HostKeyRecord],
+) -> PersistenceResult<()> {
+    sqlx::query("DELETE FROM known_host_keys")
+        .execute(&mut *conn)
+        .await?;
+    for (host, port, algorithm, raw_key) in records {
+        sqlx::query(
+            "INSERT INTO known_host_keys (host, port, algorithm, raw_key) VALUES (?, ?, ?, ?) \
+             ON CONFLICT(host, port, algorithm) DO UPDATE SET raw_key = excluded.raw_key",
+        )
+        .bind(host)
+        .bind(i64::from(*port))
+        .bind(algorithm)
+        .bind(raw_key)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
 }

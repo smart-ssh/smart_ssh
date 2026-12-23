@@ -15,12 +15,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::sqlite::SqlitePool;
 use sqlx::Row;
 use uuid::Uuid;
+
 use zeroize::Zeroize;
 
-/// The reserved `secrets` entry that holds the host keys of an import whose
-/// database transaction has committed but whose host-key file is not yet
-/// written (Spec 0109, I5). Device state: never part of a snapshot.
-pub const PENDING_HOST_KEYS_REF: &str = "app:pending_host_keys";
+use crate::security_store::{self, HostKeyRecord};
 
 /// Whether a `secrets` reference belongs to the backup content (C1): the
 /// credentials of servers and AI providers.
@@ -382,7 +380,7 @@ where
         for r in &rows {
             let owner_ref: String = r.get("ref");
             // Positive list: only credentials of servers and AI providers are
-            // content. `app:` entries (backup key, pending host keys) and
+            // content. `app:` entries (backup key) and
             // `mcp:` entries are device state (C2, I9).
             if owner_ref.starts_with(&local_prefix) || !is_content_secret_ref(&owner_ref) {
                 continue;
@@ -412,8 +410,9 @@ pub struct ImportPlan {
     pub archive_folder: Option<String>,
     /// Timestamp (RFC 3339) for the rows created for the archive.
     pub now: String,
-    /// JSON of the host keys to write after the commit (I5).
-    pub pending_host_keys: String,
+    /// The trusted host keys that replace the `known_host_keys` rows in the
+    /// same transaction (I5). Unique per host, port and algorithm.
+    pub host_keys: Vec<HostKeyRecord>,
 }
 
 /// Counts of what the archive step moved.
@@ -436,31 +435,11 @@ fn new_id() -> Uuid {
 }
 
 impl SqliteBackupStore {
-    /// The host keys of an import that committed but did not reach their
-    /// file yet (I5), if any.
-    pub async fn pending_host_keys(&self) -> Result<Option<String>, BackupStoreError> {
-        sqlx::query_scalar("SELECT value FROM secrets WHERE ref = ?")
-            .bind(PENDING_HOST_KEYS_REF)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(|e| kind(&e))
-    }
-
-    /// Removes the pending marker once the host-key file is written.
-    pub async fn clear_pending_host_keys(&self) -> Result<(), BackupStoreError> {
-        sqlx::query("DELETE FROM secrets WHERE ref = ?")
-            .bind(PENDING_HOST_KEYS_REF)
-            .execute(&self.pool)
-            .await
-            .map_err(|e| kind(&e))?;
-        Ok(())
-    }
-
     /// Replaces the local data with `plan.data` in **one** transaction (I5):
     /// the current servers and groups are first copied into the archive folder
     /// (when `plan.archive_folder` is set), then everything but the local
-    /// pseudo-server's rows and the device state is replaced. The pending
-    /// host-key marker is written in the same transaction.
+    /// pseudo-server's rows and the device state is replaced, and so are the
+    /// trusted host keys.
     pub async fn apply_import(
         &self,
         plan: &ImportPlan,
@@ -537,13 +516,10 @@ impl SqliteBackupStore {
             security_settings::replace(&mut *conn, settings).await?;
         }
 
-        upsert_secret(
-            &mut *conn,
-            PENDING_HOST_KEYS_REF,
-            &plan.pending_host_keys,
-            &plan.now,
-        )
-        .await?;
+        // The trusted host keys go in the same transaction: all or nothing.
+        security_store::replace_host_keys_in(&mut *conn, &plan.host_keys)
+            .await
+            .map_err(|_| BackupStoreError::Database("host keys"))?;
         if abort_after("replace") {
             return Err(BackupStoreError::Database("aborted"));
         }
@@ -568,7 +544,7 @@ impl SqliteBackupStore {
     /// Applies a change set in **one** transaction (issue #670). Inside the
     /// transaction the current content is read and handed to `build`, which
     /// returns the complete target content (and, if host keys change, the
-    /// JSON for the pending marker, I5) or refuses it. Rows are then
+    /// complete set of trusted keys, written in the same transaction, I5) or refuses it. Rows are then
     /// inserted, updated and deleted to make the tables equal the target; the
     /// pseudo-server's rows and the device state are never touched. Any
     /// failure, including `build`'s, rolls everything back.
@@ -577,7 +553,9 @@ impl SqliteBackupStore {
     /// transaction when it returns `true` (tests inject a failure there).
     pub async fn apply_changes_with<E>(
         &self,
-        build: impl FnOnce(&DatabaseSnapshot) -> Result<(DatabaseSnapshot, Option<String>), E>,
+        build: impl FnOnce(
+            &DatabaseSnapshot,
+        ) -> Result<(DatabaseSnapshot, Option<Vec<HostKeyRecord>>), E>,
         now: &str,
         abort_after: &mut (dyn FnMut(&'static str) -> bool + Send),
     ) -> Result<(), E>
@@ -591,14 +569,16 @@ impl SqliteBackupStore {
             .await
             .map_err(|e| kind(&e))?;
         let current = read_in(&mut *conn, &mut |_| async {}).await?;
-        let (target, pending_host_keys) = build(&current)?;
+        let (target, host_keys) = build(&current)?;
         write_difference(&mut *conn, &current, &target, now).await?;
         if abort_after("upsert") {
             return Err(BackupStoreError::Database("aborted").into());
         }
         delete_difference(&mut *conn, &current, &target).await?;
-        if let Some(json) = pending_host_keys {
-            upsert_secret(&mut *conn, PENDING_HOST_KEYS_REF, &json, now).await?;
+        if let Some(records) = &host_keys {
+            security_store::replace_host_keys_in(&mut *conn, records)
+                .await
+                .map_err(|_| BackupStoreError::Database("host keys"))?;
         }
         if abort_after("delete") {
             return Err(BackupStoreError::Database("aborted").into());

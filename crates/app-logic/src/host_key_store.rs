@@ -167,6 +167,26 @@ fn records_of(known: &KnownHostKeys) -> Vec<HostKeyRecord> {
         .collect()
 }
 
+/// The map for `entries`: one key per host, port and algorithm (the later
+/// entry wins).
+fn known_of_entries(entries: Vec<(String, u16, Vec<u8>)>) -> KnownHostKeys {
+    let mut map: KnownHostKeys = HashMap::new();
+    for (host, port, raw) in entries {
+        let algo = algorithm_key(&raw);
+        map.insert((host, port, algo), raw);
+    }
+    map
+}
+
+/// The rows to store for `entries` (Spec 0109, I5): the same set
+/// [`DatabaseHostKeyStore::replace_all`] would store, for a writer that puts
+/// them into its own transaction.
+pub(crate) fn records_of_entries(entries: Vec<(String, u16, Vec<u8>)>) -> Vec<HostKeyRecord> {
+    let mut records = records_of(&known_of_entries(entries));
+    records.sort();
+    records
+}
+
 impl DatabaseHostKeyStore {
     /// Lädt den Stand beim Start aus der Datenbank — bewusst nicht lazy, damit
     /// ein Lesefehler sofort auffällt statt erst beim ersten `connect()`.
@@ -211,11 +231,7 @@ impl DatabaseHostKeyStore {
     /// transaction (Spec 0109, I5). Memory changes only once the transaction
     /// committed, so a failed write leaves the old keys in force.
     pub fn replace_all(&self, entries: Vec<(String, u16, Vec<u8>)>) -> Result<(), SshError> {
-        let mut map: KnownHostKeys = HashMap::new();
-        for (host, port, raw) in entries {
-            let algo = algorithm_key(&raw);
-            map.insert((host, port, algo), raw);
-        }
+        let map = known_of_entries(entries);
         // Poison recovery: see the invariant on `known`. The recovered map is not
         // read, and it is replaced only after the database write succeeded.
         let mut known = lock_tolerating_poison(&self.known);
@@ -223,6 +239,26 @@ impl DatabaseHostKeyStore {
             .replace_host_keys_blocking(&records_of(&map))
             .map_err(|e| SshError::ChannelError(format!("Host-Keys nicht speicherbar: {e}")))?;
         *known = map;
+        Ok(())
+    }
+}
+
+impl DatabaseHostKeyStore {
+    /// Issue #2036: re-reads the trusted keys from the database after another
+    /// writer replaced them (a backup import or change set, Spec 0109, I5).
+    /// Memory changes only after a successful read.
+    pub async fn reload(&self) -> Result<(), SshError> {
+        let records = self
+            .db
+            .host_keys()
+            .await
+            .map_err(|e| SshError::ChannelError(format!("Host-Keys nicht ladbar: {e}")))?;
+        let mut map: KnownHostKeys = HashMap::new();
+        for (host, port, _algorithm, raw) in records {
+            map.insert((host, port, algorithm_key(&raw)), raw);
+        }
+        // Poison recovery: see the invariant on `known`.
+        *lock_tolerating_poison(&self.known) = map;
         Ok(())
     }
 }

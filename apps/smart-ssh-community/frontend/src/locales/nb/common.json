@@ -1679,7 +1679,6 @@
       "counts": "Gjenopprettet: {{servers}} servere, {{groups}} mapper, {{rules}} regler, {{notes}} notater, {{aiProviders}} AI-leverandører.",
       "safety": "Sikkerhetskopi av tidligere data: {{path}}",
       "folder": "De tidligere serverne dine ligger i mappen “{{name}}”.",
-      "hostKeysPending": "De klarerte vertsnøklene fullføres ved neste oppstart.",
       "done": "Ferdig"
     },
     "errors": {

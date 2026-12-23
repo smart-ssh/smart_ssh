@@ -111,7 +111,7 @@ async fn every_server_field_survives_create_backup_restore() {
                 data: snap.clone(),
                 archive_folder: None,
                 now: now.to_rfc3339(),
-                pending_host_keys: "[]".into(),
+                host_keys: Vec::new(),
             })
             .await
             .unwrap();

@@ -1692,7 +1692,6 @@
       "counts": "Ripristinati: {{servers}} server, {{groups}} cartelle, {{rules}} regole, {{notes}} note, {{aiProviders}} provider AI.",
       "safety": "Backup di sicurezza dei dati precedenti: {{path}}",
       "folder": "I tuoi server precedenti sono nella cartella “{{name}}”.",
-      "hostKeysPending": "Le chiavi host attendibili vengono completate al prossimo avvio.",
       "done": "Fatto"
     },
     "errors": {

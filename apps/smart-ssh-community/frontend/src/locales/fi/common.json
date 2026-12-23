@@ -1679,7 +1679,6 @@
       "counts": "Palautettu: {{servers}} palvelinta, {{groups}} kansiota, {{rules}} sääntöä, {{notes}} muistiinpanoa, {{aiProviders}} tekoälypalvelua.",
       "safety": "Aiempien tietojen turvakopio: {{path}}",
       "folder": "Aiemmat palvelimesi ovat kansiossa “{{name}}”.",
-      "hostKeysPending": "Luotetut isäntäavaimet täydennetään seuraavassa käynnistyksessä.",
       "done": "Valmis"
     },
     "errors": {

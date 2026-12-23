@@ -1679,7 +1679,6 @@
       "counts": "Gendannet: {{servers}} servere, {{groups}} mapper, {{rules}} regler, {{notes}} noter, {{aiProviders}} AI-udbydere.",
       "safety": "Sikkerhedskopi af dine tidligere data: {{path}}",
       "folder": "Dine tidligere servere ligger i mappen “{{name}}”.",
-      "hostKeysPending": "De betroede værtsnøgler fuldføres ved næste start.",
       "done": "Færdig"
     },
     "errors": {

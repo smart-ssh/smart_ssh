@@ -259,7 +259,6 @@ pub struct BackupImportSummaryDto {
     pub counts: BackupCountsDto,
     pub safety_backup: Option<String>,
     pub previous_data_folder: Option<String>,
-    pub host_keys_pending: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -285,7 +284,6 @@ fn summary_dto(s: ImportSummary) -> BackupImportSummaryDto {
         counts: s.counts.into(),
         safety_backup: s.safety_backup.map(|p| p.to_string_lossy().into_owned()),
         previous_data_folder: s.previous_data_folder,
-        host_keys_pending: s.host_keys_pending,
     }
 }
 
