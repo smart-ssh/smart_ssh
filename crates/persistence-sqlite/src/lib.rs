@@ -110,7 +110,6 @@ pub use backup_store::{
     is_content_secret_ref, AiProviderRow, ArchiveCounts, ArchiveOutcome, BackupStoreError,
     CopyMarked, CopyMarkerScope, DatabaseSnapshot, GroupRow, ImportPlan, NoteRevisionRow, RuleRow,
     SecretRow, SecuritySettingRow, ServerRow, SqliteBackupStore, TagRow, BACKUP_KEY_REF,
-    PENDING_HOST_KEYS_REF,
 };
 pub use chat_session_store::{
     ChatFileBackup, ChatSessionRemovalObserver, ChatSessionStoreError, ChatSessionSummary,

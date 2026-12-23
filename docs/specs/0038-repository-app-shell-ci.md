@@ -191,6 +191,11 @@ Geheimnis einfügt, die Entscheidung aber keine Bestätigung für ein eingefügt
 Geheimnis verlangt hat (etwa weil der Nutzer das Geheimnis erst bei offener Karte
 oder während der Wartezeit vor einem automatischen Lauf gespeichert hat); die
 Meldung nennt keinen Text. Der Vorschlag muss neu gestellt werden.
+Eine Änderung des Befehls im Bestätigungsdialog gilt nie als Bestätigung für ein
+eingefügtes Geheimnis: nur eine Bestätigung, die schon die ursprüngliche
+Entscheidung verlangt hat, gilt auch für den geänderten Text, und nur wenn dieser
+(oder seine Vorschau) ebenfalls ein Geheimnis einfügt. Die Meldung bei einer
+abgelehnten Aktion ist für Befehl und Dateischreibung dieselbe.
 
 **Struktur-Prüfung.** Ein umgewandeltes Kommando muss, wenn es vom
 freigegebenen abweicht, in dieselbe Anzahl Top-Level-Teilkommandos zerfallen

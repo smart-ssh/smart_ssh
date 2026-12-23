@@ -73,7 +73,7 @@ with no secrets (Spec 0090). Every step blocks:
   - Third-party license notices (`npm run generate-notices`, Spec 0099)
   - Frontend lint, tests and build (`npm run lint`, `npm test`, `npm run build`)
 - On Ubuntu only, a separate job: `cargo deny check licenses sources bans`,
-  `cargo audit`, and a check that every exemption in `.cargo/audit.toml`
+  `cargo audit` (both also for the `shell-syntax` fuzz lockfile), and a check that every exemption in `.cargo/audit.toml`
   still matches a current finding.
 - On Ubuntu only, browser tests (Playwright) and the real app startup tests
   (tauri-driver). The Linux system packages are installed by the local

@@ -110,7 +110,8 @@ pub(crate) async fn run_exec_probes(
 }
 
 /// Which shell runs the commands (`SshTransport::probe_command_shell`),
-/// asked under the connect's `deadline`. A check that hangs or finds no time
+/// asked under the given `deadline` (the connect's, or a fresh one for the
+/// command-shell re-probe on reconnect). A check that hangs or finds no time
 /// left counts as a shell the filter does not follow ([`CommandShell::Other`]),
 /// so commands keep needing confirmation.
 pub(crate) async fn command_shell(

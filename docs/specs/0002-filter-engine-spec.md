@@ -507,6 +507,7 @@ gegriffen hat (Spec 0009, Abschnitt 4).
   andere Gruppe verschoben oder gelöscht wurde), wird nichts gesendet und
   die KI erhält eine Meldung ohne den Text. Ein umgewandelter Befehl wird
   danach nur noch gegen die Hard-Blacklist geprüft; ein Treffer lehnt ab.
+  Die vollständige Regel steht in Spec 0038, „Bindung des Sendens“.
 
 ## 8. Grenzen
 

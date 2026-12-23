@@ -27,6 +27,14 @@ pub trait HostKeyStore: Send + Sync {
     fn stored_keys(&self, _host: &str, _port: u16) -> Vec<StoredHostKeyInfo> {
         Vec::new()
     }
+
+    /// `true` while the store cannot show what is stored (a reload after an
+    /// import failed): every `check` is then refused and the connect flow
+    /// tells the user to restart instead of showing a host key dialog.
+    /// Default: never.
+    fn restart_required(&self) -> bool {
+        false
+    }
 }
 
 /// Display-only description of one stored host key.

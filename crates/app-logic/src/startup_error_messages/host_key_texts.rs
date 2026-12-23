@@ -71,9 +71,9 @@ mod tests {
         }
     }
 
-    /// Spec 0109, I5: the same dialog is shown when completing the pending host
-    /// keys of an import fails (decode or write), so its first sentence must name
-    /// reading **or** saving as the failed step in every language. The stems are
+    /// The same dialog is shown when loading or moving the trusted host keys
+    /// fails, so its first sentence must name reading **or** saving as the
+    /// failed step in every language. The stems are
     /// the words for "read" and "save/write" in each language.
     #[test]
     fn host_key_database_failure_text_names_reading_or_saving_in_every_language() {

@@ -638,6 +638,7 @@
     "SSH_SESSION_CLOSED": "La connexion au serveur a été perdue. Reconnectez-vous pour continuer.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Connexion annulée car la clé d’hôte n’a pas été confirmée. Si vous faites confiance au serveur, reconnectez-vous et vérifiez l’empreinte.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "La demande de clé d’hôte est restée sans réponse à temps ; la clé n’a pas été approuvée. Reconnectez-vous.",
+    "HOST_KEYS_RESTART_REQUIRED": "Les clés d’hôte approuvées n’ont pas pu être rechargées après une importation. Redémarrez Smart SSH, puis réessayez.",
     "SSH_CONNECTION_ABANDONED": "Tentative de connexion annulée (p. ex. l’application a été rechargée pendant que la demande de clé d’hôte était ouverte). Reconnectez-vous.",
     "SSH_CONNECT_CANCELLED": "Connexion annulée.",
     "AI_AUTH_FAILED": "Échec de l’authentification auprès du fournisseur d’IA – vérifiez la clé d’API",
@@ -1713,7 +1714,7 @@
       "counts": "Restauré : {{servers}} serveurs, {{groups}} dossiers, {{rules}} règles, {{notes}} notes, {{aiProviders}} fournisseurs d’IA.",
       "safety": "Sauvegarde de sécurité de vos données précédentes : {{path}}",
       "folder": "Vos anciens serveurs sont dans le dossier « {{name}} ».",
-      "hostKeysPending": "Les clés d’hôte approuvées sont complétées au prochain démarrage.",
+      "hostKeysRestart": "Redémarrez Smart SSH pour que les clés d’hôte approuvées restaurées soient prises en compte. D’ici là, les connexions aux serveurs sont refusées.",
       "done": "Terminé"
     },
     "errors": {

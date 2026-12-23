@@ -855,8 +855,9 @@ impl Session {
     /// summary and system context parts stay untouched. The normal SFTP
     /// channel is emptied (it belonged to the old transport) and reopened
     /// from the new one at once, with the exec fallback of the connect
-    /// (issue #1666). Elevated state lives outside the session
-    /// and is dropped by the caller.
+    /// (issue #1666), and the command shell is probed again under a fresh
+    /// deadline. Elevated state lives outside the session and is dropped by
+    /// the caller.
     async fn replace_connection(
         &self,
         mut transport: Box<dyn SshTransport>,
@@ -865,7 +866,9 @@ impl Session {
         sudo_password: Option<secrecy::SecretString>,
     ) {
         *self.sftp.inner.lock().await = None;
-        self.safety.reprobe_command_shell(transport.as_mut()).await;
+        self.safety
+            .reprobe_command_shell(transport.as_mut(), self.capabilities().exec)
+            .await;
         self.transport.replace(transport).await;
         // One read feeds both: the password sent to `sudo -S` and the
         // redactor always agree.
@@ -1184,6 +1187,9 @@ mod test_setters;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_reconnect_shell;
 
 #[cfg(test)]
 mod tests_retry_sftp;

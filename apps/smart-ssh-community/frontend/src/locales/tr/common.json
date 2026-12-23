@@ -636,6 +636,7 @@
     "SSH_SESSION_CLOSED": "Sunucuyla bağlantı koptu. Devam etmek için yeniden bağlanın.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Ana makine anahtarı onaylanmadığı için bağlantı iptal edildi. Sunucuya güveniyorsanız yeniden bağlanın ve parmak izini doğrulayın.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Ana makine anahtarı istemi zamanında yanıtlanmadı; anahtara güvenilmedi. Yeniden bağlanın.",
+    "HOST_KEYS_RESTART_REQUIRED": "Güvenilen ana makine anahtarları içe aktarmadan sonra yeniden yüklenemedi. Smart SSH'yi yeniden başlatın ve tekrar deneyin.",
     "SSH_CONNECTION_ABANDONED": "Bağlantı denemesi iptal edildi (örn. ana makine anahtarı istemi açıkken uygulama yeniden yüklendi). Yeniden bağlanın.",
     "SSH_CONNECT_CANCELLED": "Bağlantı iptal edildi.",
     "AI_AUTH_FAILED": "Yapay zeka sağlayıcısıyla kimlik doğrulama başarısız – API anahtarını denetleyin",
@@ -1699,7 +1700,7 @@
       "counts": "Geri yüklendi: {{servers}} sunucu, {{groups}} klasör, {{rules}} kural, {{notes}} not, {{aiProviders}} yapay zekâ sağlayıcısı.",
       "safety": "Önceki verilerinizin güvenlik yedeği: {{path}}",
       "folder": "Önceki sunucularınız “{{name}}” klasöründe.",
-      "hostKeysPending": "Güvenilen ana makine anahtarları bir sonraki başlatmada tamamlanır.",
+      "hostKeysRestart": "Geri yüklenen güvenilir ana makine anahtarlarının geçerli olması için Smart SSH’yi yeniden başlatın. O zamana kadar sunucu bağlantıları reddedilir.",
       "done": "Bitti"
     },
     "errors": {

@@ -75,24 +75,30 @@ pub fn rejection_reason_text(reason: RejectionReason) -> String {
 
 impl Session {
     /// Like [`Session::reject_pending_confirmation`] (fail closed, same
-    /// channel as a click on "Reject"), but the rejection is booked as
-    /// `RejectionReason::Reconnect`. Never approves. Returns whether this
-    /// call discarded the confirmation.
+    /// channel as a click on "Reject"), but every open confirmation of the
+    /// session is booked as `RejectionReason::Reconnect` (issue #2109), not
+    /// only the one the tab indicator points at. Never approves. Returns
+    /// whether this call discarded at least one confirmation.
     pub fn discard_pending_confirmation_for_reconnect(
         &self,
         confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
     ) -> bool {
-        let Some(action_id) =
-            *ssh_manager_core::sync::lock_tolerating_poison(&self.conn.pending_action)
-        else {
-            return false;
-        };
-        match confirmations.resolve(&action_id, ActionUserDecision::DenyReconnect) {
-            Ok(()) => true,
-            Err(err) => {
-                tracing::debug!(error = %err, "pending confirmation already settled on reconnect");
-                false
+        // Snapshot, then resolve without holding the lock: a resolved
+        // waiter's guard takes the same lock when it drops.
+        let open: Vec<ActionId> =
+            ssh_manager_core::sync::lock_tolerating_poison(&self.conn.open_actions)
+                .iter()
+                .copied()
+                .collect();
+        let mut discarded = false;
+        for action_id in open {
+            match confirmations.resolve(&action_id, ActionUserDecision::DenyReconnect) {
+                Ok(()) => discarded = true,
+                Err(err) => {
+                    tracing::debug!(error = %err, "pending confirmation already settled on reconnect");
+                }
             }
         }
+        discarded
     }
 }

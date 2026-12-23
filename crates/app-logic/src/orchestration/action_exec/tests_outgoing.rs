@@ -770,16 +770,18 @@ pub(super) async fn first_proposal(session: &Session, emitter: &TestEmitter) -> 
         &confirmations,
     );
     tokio::pin!(turn);
+    let proposal = || {
+        emitter
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(n, _)| n == "chat-action-proposed")
+            .map(|(_, p)| p.clone())
+    };
     let watcher = async {
         loop {
-            let found = emitter
-                .events
-                .lock()
-                .unwrap()
-                .iter()
-                .find(|(n, _)| n == "chat-action-proposed")
-                .map(|(_, p)| p.clone());
-            if let Some(p) = found {
+            if let Some(p) = proposal() {
                 return p;
             }
             tokio::task::yield_now().await;
@@ -787,7 +789,12 @@ pub(super) async fn first_proposal(session: &Session, emitter: &TestEmitter) -> 
     };
     tokio::select! {
         p = watcher => p,
-        _ = &mut turn => panic!("turn ended without a proposal"),
+        // A turn that ends right after emitting the proposal wins the race
+        // against the watcher: the event is already there then.
+        _ = &mut turn => match proposal() {
+            Some(p) => p,
+            None => panic!("turn ended without a proposal"),
+        },
     }
 }
 
@@ -1865,6 +1872,37 @@ async fn test_mark_found_only_on_the_preview_is_carried_to_the_send() {
     assert_eq!(
         executed.lock().unwrap().as_slice(),
         ["cat hunter-preview-secret"],
+        "{}",
+        all_event_text(&emitter)
+    );
+}
+
+#[tokio::test]
+async fn test_edit_keeps_the_confirmation_when_only_the_edited_preview_is_marked() {
+    // The original and the edit carry no mark in their own text; both are
+    // marked through their preview. The original decision asked for the
+    // inserted-secret confirmation, so the edit keeps it and is sent.
+    let transport = MockSshTransport::default();
+    let executed = transport.executed_handle();
+    let mut session = test_session_allowing_everything(propose("cat X"), transport);
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
+    session.set_outgoing_transform_for_tests(Some(Arc::new(PreviewOnlyMark)));
+    let emitter = TestEmitter::default();
+
+    run_decided_turn_in(
+        &session,
+        &emitter,
+        &InMemoryProfileStore::default(),
+        || {},
+        ActionUserDecision::EditThenApprove {
+            command: "cat X2".to_string(),
+        },
+    )
+    .await;
+
+    assert_eq!(
+        executed.lock().unwrap().as_slice(),
+        ["cat hunter-preview-secret2"],
         "{}",
         all_event_text(&emitter)
     );

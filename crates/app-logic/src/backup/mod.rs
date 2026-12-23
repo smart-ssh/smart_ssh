@@ -13,6 +13,8 @@ pub(super) mod tests;
 #[cfg(test)]
 mod tests_delete_server;
 #[cfg(test)]
+mod tests_host_keys;
+#[cfg(test)]
 mod tests_security_settings;
 mod validate;
 
@@ -22,8 +24,8 @@ pub use changes::{
 };
 pub use export::{export_backup, export_backup_with, ExportSummary};
 pub use import::{
-    complete_pending_host_keys, open_backup, start_import, start_import_snapshot, ImportContext,
-    ImportPreview, ImportStart, ImportSummary, NoSessions, OpenSessions, PendingImport,
+    open_backup, start_import, start_import_snapshot, ImportContext, ImportPreview, ImportStart,
+    ImportSummary, NoSessions, OpenSessions, PendingImport,
 };
 pub use key::{BackupKey, BackupKeyStatus};
 pub use security_diff::{ChangeValue, SecurityChange};
@@ -47,8 +49,14 @@ pub enum BackupOpError {
     KeyUnreadable,
     /// The database read or write of the backup failed.
     Store(persistence_sqlite::BackupStoreError),
-    /// The trusted host keys could not be prepared (encoded/decoded) or written.
+    /// The trusted host keys could not be decoded before anything was
+    /// written, or writing them in the transaction failed (nothing changed).
     HostKeys,
+    /// The trusted host keys could not be reloaded after an import. Until the
+    /// app restarts, every later import (preview or run, also into empty
+    /// data), export and safety backup is refused with this error, because it
+    /// would lack the host keys: nothing was written.
+    HostKeysRestart,
     /// The file could not be written.
     Write,
     /// The backup file could not be read.
@@ -75,6 +83,9 @@ impl std::fmt::Display for BackupOpError {
             Self::KeyUnreadable => f.write_str("the stored backup key cannot be read"),
             Self::Store(e) => write!(f, "{e}"),
             Self::HostKeys => f.write_str("the trusted host keys could not be prepared or written"),
+            Self::HostKeysRestart => f.write_str(
+                "the trusted host keys could not be reloaded after an import (restart the app)",
+            ),
             Self::Write => f.write_str("the backup file could not be written"),
             Self::Read => f.write_str("the backup file could not be read"),
             Self::Invalid(what) => write!(f, "the backup content is not valid: {what}"),

@@ -1110,3 +1110,95 @@ async fn test_issue_2044_mcp_proposal_stays_open_in_the_app_and_can_be_approved(
         .expect("task ends normally");
     assert_eq!(executed.lock().unwrap().as_slice(), [TEST_COMMAND]);
 }
+
+/// Issue #2109: a reconnect rejects every open confirmation of the session
+/// (chat and MCP), each chat card is told, nothing runs, and a confirmation
+/// of another session stays open.
+#[tokio::test]
+async fn test_issue_2109_reconnect_rejects_every_open_confirmation_of_the_session() {
+    let (fixture, executed) = fixture_recording_execution();
+    let mut other = Fixture::new();
+    other.confirmations = fixture.confirmations.clone();
+    let other_task = other.spawn_proposal();
+    let other_id = other.await_pending_indicator().await;
+
+    let chat = fixture.spawn_proposal();
+    let chat_id = fixture.await_pending_indicator().await;
+    let mcp = fixture.spawn_mcp_proposal();
+    with_timeout("both confirmations should be open", async {
+        while lock_tolerating_poison(&fixture.session.conn.open_actions).len() < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    assert_eq!(
+        lock_tolerating_poison(&fixture.session.conn.open_actions).len(),
+        2
+    );
+
+    assert!(fixture
+        .session
+        .discard_pending_confirmation_for_reconnect(&fixture.confirmations));
+    with_timeout("chat confirmation not discarded", chat)
+        .await
+        .expect("task ends normally");
+    with_timeout("mcp confirmation not discarded", mcp)
+        .await
+        .expect("task ends normally");
+
+    assert!(executed.lock().unwrap().is_empty(), "an action ran");
+    assert!(lock_tolerating_poison(&fixture.session.conn.open_actions).is_empty());
+    {
+        let events = fixture.emitter.events.lock().unwrap();
+        let settled: Vec<_> = events
+            .iter()
+            .filter(|(name, _)| name == "action-confirmation-settled")
+            .collect();
+        assert_eq!(settled.len(), 2, "one settled event per confirmation");
+        assert!(settled.iter().all(|(_, p)| p["reason"] == "reconnect"));
+        assert!(settled
+            .iter()
+            .any(|(_, p)| p["actionId"] == chat_id.to_string()));
+    }
+
+    // Another session is untouched; a second reconnect finds nothing.
+    assert!(fixture.confirmations.contains(&other_id));
+    assert!(!fixture
+        .session
+        .discard_pending_confirmation_for_reconnect(&fixture.confirmations));
+    fixture
+        .confirmations
+        .resolve(&other_id, ActionUserDecision::Deny)
+        .expect("other session's confirmation still open");
+    with_timeout("other task did not end", other_task)
+        .await
+        .expect("task ends normally");
+    assert!(lock_tolerating_poison(&other.session.conn.open_actions).is_empty());
+}
+
+/// Issue #2109: the entry leaves the set when the wait is aborted.
+#[tokio::test]
+async fn test_issue_2109_open_action_entry_is_removed_when_the_wait_is_aborted() {
+    let fixture = Fixture::new();
+    let task = fixture.spawn_proposal();
+    fixture.await_pending_indicator().await;
+    assert_eq!(
+        lock_tolerating_poison(&fixture.session.conn.open_actions).len(),
+        1
+    );
+    task.abort();
+    let _ = with_timeout("aborted task did not end", task).await;
+    assert!(lock_tolerating_poison(&fixture.session.conn.open_actions).is_empty());
+}
+
+/// Issue #2109: an id that is still in the set but already settled (no
+/// registry entry any more) is skipped without error and does not count as
+/// a discarded confirmation.
+#[tokio::test]
+async fn test_issue_2109_reconnect_skips_an_already_settled_open_action() {
+    let fixture = Fixture::new();
+    lock_tolerating_poison(&fixture.session.conn.open_actions).insert(uuid::Uuid::new_v4());
+    assert!(!fixture
+        .session
+        .discard_pending_confirmation_for_reconnect(&fixture.confirmations));
+}
