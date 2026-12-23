@@ -427,6 +427,34 @@ mod tests {
         );
     }
 
+    /// Issue #2034: the allowlisted fatal host-key line must carry no error
+    /// text (it names the legacy file path); the detail line is not allowlisted.
+    #[test]
+    fn test_fatal_host_key_line_carries_no_error_text() {
+        let src = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../app-shell/src/lib.rs"),
+        )
+        .expect("read app-shell lib.rs");
+        let at = src
+            .find("\"fatal: host-key store failed to load\"")
+            .expect("emission site");
+        let stmt_start = src[..at].rfind("tracing::").expect("macro start");
+        let stmt = &src[stmt_start..at];
+        assert!(
+            !stmt.trim_start_matches("tracing::error!").contains("err"),
+            "allowlisted line has fields: {stmt}"
+        );
+
+        let detail = "host-key store failure detail";
+        assert!(!SAFE_LOG_MESSAGES.contains(&detail));
+        let lines = vec![json_log_line(
+            detail,
+            r#","error":"cannot read /home/u/.config/app/host_keys.json""#,
+        )];
+        let bundle = build_diagnostics_bundle(&base_input(), &lines, &DefaultOutputRedactor::new());
+        assert!(!bundle.contains("host_keys.json"), "{bundle}");
+    }
+
     /// Issue #688: the new escalation and injection-check lines are in the
     /// bundle and carry only their metadata fields.
     #[test]
