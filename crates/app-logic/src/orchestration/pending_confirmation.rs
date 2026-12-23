@@ -185,7 +185,7 @@ impl Drop for ConfirmationCleanup<'_> {
 /// Issue #107: Eine registrierte, noch nicht aufgelöste Bestätigung **ohne**
 /// Tab-Indikator — für app-weite Benachrichtigungen, die an keinen Tab
 /// gebunden sind (Notiz-Vorschlag beim Verbindungsende, Notiz-Kürzung).
-/// Setzt `Session::conn.pending_action` nie; hält dafür gar keine `Session`.
+/// Setzt `conn.pending_action` nie; hält dafür gar keine `Session`.
 ///
 /// Sonst gilt dasselbe wie für [`PendingConfirmation`]: an einen benannten
 /// Binding binden, und ab der Registrierung räumt `Drop` den
