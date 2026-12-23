@@ -10,6 +10,7 @@ import {
   pickBackupSafetyDir,
   startBackupImport,
 } from "../api/api";
+import { translateErrorCode } from "../api/errorCodes";
 import type {
   BackupCountsDto,
   BackupImportPreviewDto,
@@ -148,7 +149,10 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
   };
 
   const describe = (err: unknown) => {
-    const key = ERROR_KEYS[commandErrorCode(err) ?? ""];
+    const code = commandErrorCode(err) ?? "";
+    // The safety backup needs the running host-key store; its restart step has its own text.
+    if (code === "HOST_KEYS_RESTART_REQUIRED") return translateErrorCode(t, code, "");
+    const key = ERROR_KEYS[code];
     return key ? t(key) : t("backup.errors.failed");
   };
 
@@ -258,7 +262,7 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
           <p>{t("backup.summary.counts", { ...summary.counts })}</p>
           {summary.safetyBackup && <p>{t("backup.summary.safety", { path: summary.safetyBackup })}</p>}
           {summary.previousDataFolder && <p>{t("backup.summary.folder", { name: summary.previousDataFolder })}</p>}
-          {summary.hostKeysPending && <p>{t("backup.summary.hostKeysPending")}</p>}
+          {summary.hostKeysReloadFailed && <p>{t("backup.summary.hostKeysRestart")}</p>}
         </div>
       </DialogFrame>
     );
