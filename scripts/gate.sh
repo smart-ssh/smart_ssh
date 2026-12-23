@@ -125,7 +125,7 @@ stage_boundary() {
     exit 1
   fi
   rc=0
-  printf '%s\n' "$tree_output" | sed -n 1p | grep -qE 'crates[/\\]shell-syntax\)$' || rc=$?
+  printf '%s\n' "$tree_output" | sed -n 1p | grep -qE ' \(.*crates[/\\]shell-syntax\)$' || rc=$?
   if [ "$rc" -ne 0 ]; then
     echo "::error::first line of the cargo tree is not the crate at crates/shell-syntax (grep exit $rc) - boundary check (ADR 0176) could not run"
     exit 1
