@@ -30,7 +30,8 @@ fn test_sh_command_with_data_args_decodes_long_args_quickly() {
     // The byte-wise cut must be in force before the first command
     // substitution; otherwise a double-byte locale reads the appended `x` as
     // a trail byte and strips a different tail. The behaviour is checked under
-    // zsh and ksh93 in the test below; bash is covered by this order check.
+    // zsh, ksh93 and bash in the test below; this order check is the only
+    // check for the remaining shells.
     let c_pos = line.find("LC_ALL=C; export LC_ALL").expect(&line);
     assert!(c_pos < line.find("$(").unwrap(), "{line}");
     let rest = line.strip_prefix("/bin/sh -c ").unwrap();
@@ -775,9 +776,11 @@ fn test_safety_probe_production_script_flags_non_root_tree() {
 /// when the preceding byte is a lead byte, so a shell that cuts the sentinel
 /// per character would keep the `x`. The decoder pins `LC_ALL=C` first. The
 /// test generates such a locale in a temp dir (no system locale sources are
-/// needed) and runs the decoder under the shells that honour it. A shell or
-/// locale that is unavailable, or a locale that does not show the old bug
-/// (checked against the line without the pin), is skipped with a reason.
+/// needed) and runs the decoder under zsh, ksh93 and bash, which honour it.
+/// Locally, a shell or locale that is unavailable, or a locale that does not
+/// show the old bug (checked against the line without the pin), is skipped
+/// with a printed reason. In CI (`CI` set) the test fails when no shell was
+/// exercised, so a runner without the shells cannot pass silently.
 #[cfg(unix)]
 #[test]
 fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
@@ -844,7 +847,7 @@ fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
             .output()
     };
     let mut exercised = 0;
-    for shell in ["zsh", "ksh93"] {
+    for shell in ["zsh", "ksh93", "bash"] {
         // The shell must see the locale: `a 0xa4 x` is two characters there.
         let probe = "v=$(printf 'a\\244x'); echo ${#v}";
         match run(shell, &shell_single_quote(probe)) {
@@ -867,4 +870,9 @@ fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
         exercised += 1;
     }
     eprintln!("double-byte locale decoder check ran under {exercised} shell(s)");
+    let in_ci = std::env::var_os("CI").is_some_and(|v| !v.is_empty());
+    assert!(
+        !in_ci || exercised > 0,
+        "CI is set but no shell was exercised: install zsh and ksh93 on the runner"
+    );
 }

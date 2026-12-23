@@ -106,6 +106,16 @@ jobs:
         timeout-minutes: 22
         uses: ./.github/actions/linux-deps
 
+      # The double-byte locale test of the sudo write fallback runs the
+      # decoder under zsh and ksh93; without them it would skip (issue #2476).
+      - name: Install shells for the locale test
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zsh ksh
+          command -v zsh ksh93
+
       # The gate itself lives in `scripts/gate.sh` (one definition for local
       # runs and CI; every Cargo call uses `--locked`). Linux and macOS call
       # it per stage. Windows keeps the Cargo steps inline in the default
