@@ -352,3 +352,158 @@ fn activation_focuses_and_emits_the_tab_only_for_a_tab_request() {
     assert!(emitter.events.lock().unwrap().is_empty());
     assert_eq!(log.all().iter().filter(|c| *c == "focus").count(), 3);
 }
+
+mod android {
+    use super::super::android::{
+        notification_id, parse_event, AndroidBackend, Bridge, NoWindow, NotifyOnly, PluginEvent,
+        Posting,
+    };
+    use super::*;
+
+    #[derive(Default)]
+    struct FakeBridge(Mutex<Vec<String>>);
+    impl FakeBridge {
+        fn all(&self) -> Vec<String> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+    impl Bridge for Arc<FakeBridge> {
+        fn post(&self, p: Posting) {
+            self.0.lock().unwrap().push(format!(
+                "post:{}|{}|{}|{}|{}",
+                p.notification_id, p.request_id, p.title, p.body, p.channel_name
+            ));
+        }
+        fn cancel(&self, id: i32) {
+            self.0.lock().unwrap().push(format!("cancel:{id}"));
+        }
+        fn cancel_all(&self) {
+            self.0.lock().unwrap().push("cancel_all".into());
+        }
+    }
+
+    fn setup(
+        foreground: bool,
+    ) -> (
+        PendingRequestNotifications,
+        Arc<FakeBridge>,
+        Arc<Mutex<NoticeSettings>>,
+    ) {
+        let bridge = Arc::new(FakeBridge::default());
+        let settings = Arc::new(Mutex::new(NoticeSettings {
+            notify: true,
+            attention: true,
+            language: PromptLanguage::En,
+        }));
+        let n = PendingRequestNotifications::new(
+            Box::new(AndroidBackend::new(
+                Box::new(bridge.clone()),
+                Box::new(Fixed(settings.clone())),
+            )),
+            Box::new(NoWindow),
+            Box::new(NotifyOnly(Fixed(settings.clone()))),
+            foreground,
+        );
+        (n, bridge, settings)
+    }
+
+    #[test]
+    fn notification_id_is_stable_positive_and_never_the_service_id() {
+        let id = uuid::Uuid::new_v4();
+        assert_eq!(notification_id(id), notification_id(id));
+        assert_ne!(notification_id(id), notification_id(uuid::Uuid::new_v4()));
+        for id in [uuid::Uuid::nil(), uuid::Uuid::max(), uuid::Uuid::new_v4()] {
+            let n = notification_id(id);
+            assert!(n >= 0x4000_0000, "{n}");
+        }
+    }
+
+    #[test]
+    fn a_background_request_posts_with_kind_server_and_source_only() {
+        let (n, bridge, _) = setup(false);
+        let req = request(command(), RequestSource::AiChat, None);
+        n.request_pending(req.clone());
+        assert_eq!(
+            bridge.all(),
+            vec![format!(
+                "post:{}|{}|Smart SSH|Approval needed: command on web-01|Requests waiting for you",
+                notification_id(req.id),
+                req.id
+            )]
+        );
+    }
+
+    #[test]
+    fn the_channel_name_follows_the_ui_language() {
+        let (n, bridge, settings) = setup(false);
+        settings.lock().unwrap().language = PromptLanguage::De;
+        n.request_pending(request(command(), RequestSource::AiChat, None));
+        assert!(bridge.all()[0].ends_with("|Wartende Anfragen"));
+    }
+
+    #[test]
+    fn a_foreground_request_posts_nothing() {
+        let (n, bridge, _) = setup(true);
+        n.request_pending(request(command(), RequestSource::AiChat, None));
+        assert!(bridge.all().is_empty());
+    }
+
+    #[test]
+    fn notifications_off_posts_nothing() {
+        let (n, bridge, settings) = setup(false);
+        settings.lock().unwrap().notify = false;
+        n.request_pending(request(command(), RequestSource::AiChat, None));
+        assert!(bridge.all().is_empty());
+    }
+
+    #[test]
+    fn the_end_of_a_request_cancels_exactly_its_notification() {
+        let (n, bridge, _) = setup(false);
+        let req = request(command(), RequestSource::AiChat, None);
+        n.request_pending(req.clone());
+        n.request_ended(req.id);
+        assert_eq!(
+            bridge.all()[1..],
+            [format!("cancel:{}", notification_id(req.id))]
+        );
+    }
+
+    #[test]
+    fn coming_to_the_foreground_cancels_all_and_going_back_does_not() {
+        let (n, bridge, _) = setup(false);
+        n.set_foreground(true);
+        assert_eq!(bridge.all(), vec!["cancel_all"]);
+        n.set_foreground(false);
+        assert_eq!(bridge.all(), vec!["cancel_all"]);
+    }
+
+    #[test]
+    fn android_never_requests_attention() {
+        let (_, _, settings) = setup(false);
+        let source = NotifyOnly(Fixed(settings));
+        assert!(!source.current().attention);
+        assert!(source.current().notify);
+    }
+
+    #[test]
+    fn plugin_events_are_parsed() {
+        let id = uuid::Uuid::new_v4();
+        assert_eq!(
+            parse_event(r#"{"event":"foreground","value":false}"#),
+            Some(PluginEvent::Foreground(false))
+        );
+        assert_eq!(
+            parse_event(&format!(r#"{{"event":"activate","requestId":"{id}"}}"#)),
+            Some(PluginEvent::Tapped(id))
+        );
+        for bad in [
+            "",
+            "{}",
+            r#"{"event":"activate","requestId":"x"}"#,
+            r#"{"event":"foreground"}"#,
+            r#"{"event":"other"}"#,
+        ] {
+            assert_eq!(parse_event(bad), None, "{bad}");
+        }
+    }
+}

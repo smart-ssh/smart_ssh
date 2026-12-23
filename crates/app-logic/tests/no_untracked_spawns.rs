@@ -32,6 +32,7 @@ const ALLOWLIST: &[(&str, usize, &str)] = &[
     ("persistence-sqlite/src/runtime_bridge.rs", 1, "awaited (blocking-pool bridge, joined in the same function)"),
     ("app-shell/src/voice_input.rs", 1, "awaited (blocking device open)"),
     ("app-shell/src/android_service.rs", 1, "Android foreground-service call thread; blocks on a channel that lives for the process"),
+    ("app-shell/src/pending_request_notifications/android.rs", 1, "Android plugin call thread; blocks on a channel that lives for the process"),
     ("app-shell/src/commands/sftp/copy_content.rs", 2, "awaited"),
     ("app-shell/src/commands/sftp/download.rs", 1, "awaited"),
     ("app-shell/src/commands/sftp/edit_session.rs", 3, "awaited; plus the launcher reaper thread, detached on purpose (it ends with the launcher process and must outlive the report window)"),

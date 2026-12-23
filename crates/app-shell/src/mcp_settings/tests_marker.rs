@@ -395,3 +395,74 @@ async fn test_the_marker_notice_follows_a_start_that_could_not_store_it() {
     );
     stop(&mcp).await;
 }
+
+/// A settings sync that runs while a start renews the token waits for it and
+/// then reads the renewed token; it never puts the old one back as the live
+/// token. A sync with no start running still updates the live token.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_sync_during_a_renewing_start_does_not_restore_the_old_token() {
+    let _guard = lock_async().await;
+    let seeding = test_app();
+    let path = settings_store::settings_store_path(seeding.handle()).unwrap();
+    let _file = FileGuard::new(path);
+    drop(seeding);
+    let app = test_app();
+    let credentials = credentials_with_token();
+    let mcp = McpState {
+        token: mcp_server::SharedToken::new("stale-live-token"),
+        ..McpState::default()
+    };
+    assert_ne!(served_token(&mcp), OLD_TOKEN);
+
+    // A sync with no start running replaces the live token with the stored one.
+    sync_live_token_from(app.handle(), &mcp, &credentials, false)
+        .await
+        .unwrap();
+    assert_eq!(served_token(&mcp), OLD_TOKEN);
+
+    // A start holds the runtime lock while it renews.
+    let start = mcp.runtime.lock().await;
+    let mut sync = Box::pin(sync_live_token_from(
+        app.handle(),
+        &mcp,
+        &credentials,
+        false,
+    ));
+    for _ in 0..3 {
+        assert!(
+            futures::poll!(sync.as_mut()).is_pending(),
+            "the sync must wait for the start"
+        );
+        tokio::task::yield_now().await;
+    }
+    credentials
+        .set(
+            &CredentialRef::new(MCP_SERVER_TOKEN_REF.to_string()),
+            SecretString::from("new-token".to_string()),
+        )
+        .unwrap();
+    mcp.token.set("new-token".to_string());
+    drop(start);
+
+    sync.await.unwrap();
+    assert_eq!(served_token(&mcp), "new-token");
+    assert_eq!(stored_token(&credentials), "new-token");
+}
+
+/// After a renewing start, a sync keeps the served token, which is the stored
+/// one and the one the marker vouches for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_sync_after_a_renewing_start_keeps_the_vouched_token() {
+    let _guard = lock_async().await;
+    let credentials = credentials_with_token();
+    let (result, mcp, _addr, _file, app) = enable_after_restart(None, false, &credentials).await;
+    result.unwrap();
+    sync_live_token_from(app.handle(), &mcp, &credentials, false)
+        .await
+        .unwrap();
+    assert_eq!(served_token(&mcp), "new-token");
+    assert_eq!(stored_token(&credentials), "new-token");
+    let marker = SettingsCleanMarker { app: app.handle() };
+    assert!(is_vouched(&credentials, &marker, &served_token(&mcp)));
+    stop(&mcp).await;
+}

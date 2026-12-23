@@ -7,6 +7,12 @@
 /// All texts of one language.
 pub(super) struct Texts {
     pub(super) code: &'static str,
+    /// Name of the Android notification channel for pending requests.
+    #[cfg_attr(
+        not(any(target_os = "android", test)),
+        allow(dead_code, reason = "only the Android channel uses it")
+    )]
+    pub(super) channel_name: &'static str,
     pub(super) action: &'static str,
     pub(super) escalation: &'static str,
     pub(super) question: &'static str,
@@ -30,6 +36,7 @@ pub(super) fn english() -> &'static Texts {
 pub(super) const TEXTS: &[Texts] = &[
     Texts {
         code: "en",
+        channel_name: "Requests waiting for you",
         action: "Approval needed: {c} on {s}",
         escalation: "Approval needed after a safety re-check: {c} on {s}",
         question: "Question from the AI on {s}",
@@ -49,6 +56,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "de",
+        channel_name: "Wartende Anfragen",
         action: "Freigabe nötig: {c} auf {s}",
         escalation: "Freigabe nach erneuter Sicherheitsprüfung nötig: {c} auf {s}",
         question: "Frage der KI auf {s}",
@@ -68,6 +76,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "cs",
+        channel_name: "Čekající požadavky",
         action: "Vyžadováno schválení: {c} na {s}",
         escalation: "Vyžadováno schválení po opětovné bezpečnostní kontrole: {c} na {s}",
         question: "Otázka od AI na {s}",
@@ -87,6 +96,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "da",
+        channel_name: "Ventende anmodninger",
         action: "Godkendelse påkrævet: {c} på {s}",
         escalation: "Godkendelse påkrævet efter fornyet sikkerhedstjek: {c} på {s}",
         question: "Spørgsmål fra AI'en på {s}",
@@ -106,6 +116,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "el",
+        channel_name: "Αιτήματα σε αναμονή",
         action: "Απαιτείται έγκριση: {c} στο {s}",
         escalation: "Απαιτείται έγκριση μετά από νέο έλεγχο ασφαλείας: {c} στο {s}",
         question: "Ερώτηση από την AI στο {s}",
@@ -125,6 +136,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "es",
+        channel_name: "Solicitudes en espera",
         action: "Aprobación necesaria: {c} en {s}",
         escalation: "Aprobación necesaria tras una nueva comprobación de seguridad: {c} en {s}",
         question: "Pregunta de la IA en {s}",
@@ -144,6 +156,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "fi",
+        channel_name: "Odottavat pyynnöt",
         action: "Hyväksyntä tarvitaan: {c} palvelimella {s}",
         escalation: "Hyväksyntä tarvitaan uuden turvatarkistuksen jälkeen: {c} palvelimella {s}",
         question: "Tekoälyn kysymys palvelimella {s}",
@@ -163,6 +176,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "fr",
+        channel_name: "Demandes en attente",
         action: "Approbation requise : {c} sur {s}",
         escalation: "Approbation requise après un nouveau contrôle de sécurité : {c} sur {s}",
         question: "Question de l’IA sur {s}",
@@ -182,6 +196,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "hi",
+        channel_name: "प्रतीक्षारत अनुरोध",
         action: "अनुमोदन आवश्यक: {s} पर {c}",
         escalation: "सुरक्षा की दोबारा जाँच के बाद अनुमोदन आवश्यक: {s} पर {c}",
         question: "{s} पर AI का प्रश्न",
@@ -201,6 +216,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "hu",
+        channel_name: "Várakozó kérések",
         action: "Jóváhagyás szükséges: {c} itt: {s}",
         escalation: "Jóváhagyás szükséges az ismételt biztonsági ellenőrzés után: {c} itt: {s}",
         question: "Kérdés az MI-től itt: {s}",
@@ -220,6 +236,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "id",
+        channel_name: "Permintaan yang menunggu",
         action: "Persetujuan diperlukan: {c} di {s}",
         escalation: "Persetujuan diperlukan setelah pemeriksaan keamanan ulang: {c} di {s}",
         question: "Pertanyaan dari AI di {s}",
@@ -239,6 +256,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "it",
+        channel_name: "Richieste in attesa",
         action: "Approvazione necessaria: {c} su {s}",
         escalation: "Approvazione necessaria dopo un nuovo controllo di sicurezza: {c} su {s}",
         question: "Domanda dell’IA su {s}",
@@ -258,6 +276,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "ja",
+        channel_name: "待機中のリクエスト",
         action: "承認が必要です: {s} での{c}",
         escalation: "安全性の再チェック後に承認が必要です: {s} での{c}",
         question: "{s} で AI からの質問",
@@ -277,6 +296,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "ko",
+        channel_name: "대기 중인 요청",
         action: "승인 필요: {s}의 {c}",
         escalation: "안전 재확인 후 승인 필요: {s}의 {c}",
         question: "{s}에서 AI의 질문",
@@ -296,6 +316,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "nb",
+        channel_name: "Ventende forespørsler",
         action: "Godkjenning kreves: {c} på {s}",
         escalation: "Godkjenning kreves etter ny sikkerhetskontroll: {c} på {s}",
         question: "Spørsmål fra KI-en på {s}",
@@ -315,6 +336,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "nl",
+        channel_name: "Wachtende verzoeken",
         action: "Goedkeuring nodig: {c} op {s}",
         escalation: "Goedkeuring nodig na een nieuwe veiligheidscontrole: {c} op {s}",
         question: "Vraag van de AI op {s}",
@@ -334,6 +356,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "pl",
+        channel_name: "Oczekujące żądania",
         action: "Wymagane zatwierdzenie: {c} na {s}",
         escalation: "Wymagane zatwierdzenie po ponownej kontroli bezpieczeństwa: {c} na {s}",
         question: "Pytanie od AI na {s}",
@@ -353,6 +376,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "pt-BR",
+        channel_name: "Solicitações pendentes",
         action: "Aprovação necessária: {c} em {s}",
         escalation: "Aprovação necessária após uma nova verificação de segurança: {c} em {s}",
         question: "Pergunta da IA em {s}",
@@ -372,6 +396,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "ro",
+        channel_name: "Solicitări în așteptare",
         action: "Aprobare necesară: {c} pe {s}",
         escalation: "Aprobare necesară după o nouă verificare de securitate: {c} pe {s}",
         question: "Întrebare de la IA pe {s}",
@@ -391,6 +416,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "ru",
+        channel_name: "Ожидающие запросы",
         action: "Требуется подтверждение: {c} на {s}",
         escalation: "Требуется подтверждение после повторной проверки безопасности: {c} на {s}",
         question: "Вопрос от ИИ на {s}",
@@ -410,6 +436,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "sv",
+        channel_name: "Väntande förfrågningar",
         action: "Godkännande krävs: {c} på {s}",
         escalation: "Godkännande krävs efter en ny säkerhetskontroll: {c} på {s}",
         question: "Fråga från AI:n på {s}",
@@ -429,6 +456,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "tr",
+        channel_name: "Bekleyen istekler",
         action: "Onay gerekiyor: {s} üzerinde {c}",
         escalation: "Güvenlik yeniden kontrol edildikten sonra onay gerekiyor: {s} üzerinde {c}",
         question: "{s} üzerinde yapay zekâdan soru",
@@ -448,6 +476,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "uk",
+        channel_name: "Запити, що очікують",
         action: "Потрібне підтвердження: {c} на {s}",
         escalation: "Потрібне підтвердження після повторної перевірки безпеки: {c} на {s}",
         question: "Запитання від ШІ на {s}",
@@ -467,6 +496,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "vi",
+        channel_name: "Yêu cầu đang chờ",
         action: "Cần phê duyệt: {c} trên {s}",
         escalation: "Cần phê duyệt sau khi kiểm tra lại an toàn: {c} trên {s}",
         question: "Câu hỏi từ AI trên {s}",
@@ -486,6 +516,7 @@ pub(super) const TEXTS: &[Texts] = &[
     },
     Texts {
         code: "zh-Hans",
+        channel_name: "等待处理的请求",
         action: "需要批准：{s} 上的{c}",
         escalation: "安全复查后需要批准：{s} 上的{c}",
         question: "{s} 上来自 AI 的问题",
