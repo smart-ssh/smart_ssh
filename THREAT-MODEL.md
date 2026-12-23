@@ -548,11 +548,13 @@ In short:
   constant time. A successful start writes it; every bind attempt first
   replaces the key and removes the marker, and the server stays off when
   either fails. A missing, forged, replayed or foreign marker, e.g. after
-  the file was lost or restored, renews the token. It warns in the settings and,
-  at app start, in the activity center: a program on that port could
-  capture the token clients send
-  ([Spec 0028, §8a](docs/specs/0028-mcp-server-integration.md)). This is a
-  partial fix, see the accepted risks.
+  the file was lost or restored, renews the token. A failed bind warns in the
+  settings and, at app start, in the activity center: a program on that port
+  could capture the token clients send
+  ([Spec 0028, §8a](docs/specs/0028-mcp-server-integration.md)). Restoring the
+  whole data directory (database and settings together) brings back the old
+  key, marker and token as one consistent set; the marker does not detect
+  that. The marker is a partial fix, see the accepted risks.
 
 This is enforced by tests: the webview's Content Security Policy allows only
 `connect-src 'self' ipc:`, and only an allowlisted crate may depend on an
