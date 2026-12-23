@@ -294,11 +294,20 @@ jobs:
       - name: cargo deny check (licenses, sources, bans)
         run: cargo deny check licenses sources bans
 
+      # The `shell-syntax` fuzz project is a standalone cargo-fuzz project
+      # outside the workspace with its own committed lockfile (#2056); the
+      # calls above do not see it, so check it explicitly.
+      - name: cargo deny check, shell-syntax fuzz project (licenses, sources, bans)
+        run: cargo deny --manifest-path crates/shell-syntax/fuzz/Cargo.toml check licenses sources bans
+
       # Konfiguration: `.cargo/audit.toml` (der von cargo-audit selbst
       # automatisch erkannte Pfad, s. dortiger Kommentar zum Schema/zur
       # Pfad-Konvention).
       - name: cargo audit
         run: cargo audit
+
+      - name: cargo audit, shell-syntax fuzz project
+        run: cargo audit -f crates/shell-syntax/fuzz/Cargo.lock
 
       # Spec 0090, A4: eine Ausnahme in `.cargo/audit.toml`, die auf keinen
       # Befund im aktuellen Lockfile mehr trifft (weil ein Advisory
