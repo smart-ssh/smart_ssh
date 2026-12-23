@@ -168,7 +168,13 @@ Erklärung der Bestätigung (Eskalationsgründe wie Geheimnis-Pfad oder rotes
 Risiko, auch wenn nur die Vorschau sie auslöst). Ändert der Nutzer den Befehl im
 Bearbeitungsfeld, verschwindet die Zeile des vorgeschlagenen Textes, solange das
 Feld davon abweicht; stattdessen zeigt die Karte die Vorschau des bearbeiteten
-Textes (nichts, wenn es keine abweichende gibt). Die Vorschau geht nie an den KI-Anbieter oder in einen Prompt und läuft vor Anzeige durch den
+Textes (nichts, wenn es keine abweichende gibt). „Ausführen“ ist für einen
+bearbeiteten Befehl gesperrt, bis diese Vorschau berechnet ist (bei einem
+Fehler der Berechnung bleibt es gesperrt); die Bestätigung gilt genau für die
+gezeigte Vorschau: Weicht die beim Ausführen neu berechnete Vorschau davon ab,
+wird der Befehl abgelehnt und nicht ausgeführt. Die Karte eines wegen der
+Vorschau blockierten bearbeiteten Befehls zeigt die Vorschau und die strengere
+Bewertung. Die Vorschau geht nie an den KI-Anbieter oder in einen Prompt und läuft vor Anzeige durch den
 Redactor der Sitzung. Für `WriteRemoteFile`-Inhalt gibt es keine Vorschau. Ohne
 Umwandlung oder ohne Vorschau gibt es keine zweite Auswertung; Entscheidungen und
 Karte bleiben unverändert.

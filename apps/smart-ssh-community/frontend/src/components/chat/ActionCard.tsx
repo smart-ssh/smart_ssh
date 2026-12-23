@@ -395,9 +395,9 @@ export function ConfirmActionForm({
         </div>
       )}
       {previewUnsettled && !staging.failed && (
-        <p role="status" data-testid="edited-outgoing-preview-pending" className="text-xs text-fg-subtle">
+        <output data-testid="edited-outgoing-preview-pending" className="block text-xs text-fg-subtle">
           {t("actionCard.outgoingPreviewPending")}
-        </p>
+        </output>
       )}
       {initialCommand !== undefined && (
         <SegmentRules staging={staging} sessionId={sessionId} command={command} serverId={serverId} />
