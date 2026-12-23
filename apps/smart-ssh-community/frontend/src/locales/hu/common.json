@@ -767,7 +767,9 @@
     "startFailed": "Az MCP-szerver nem tudott elindulni.",
     "tokenRenewedAfterFailure": "A token megújult, és a szerver indulásakor ismét megújul, így egy elfogott másolat használhatatlan. A tokent csak akkor adja meg az MCP-klienseiben, amikor a szerver fut.",
     "tokenNotRenewedAfterFailure": "A tokent nem sikerült megújítani, ezért a szerver kikapcsolva marad. Újrapróbálkozáshoz kapcsolja ki, majd újra be.",
-    "tokenShownWhileRunning": "A token és a kliens konfigurációja akkor jelenik meg, amikor a szerver fut."
+    "tokenShownWhileRunning": "A token és a kliens konfigurációja akkor jelenik meg, amikor a szerver fut.",
+    "startFailedMarker": "Az MCP-kiszolgáló nem indult el: az alkalmazás nem tudta frissíteni a biztonsági jelölését (a beállításfájlban és a titkosított adatbázisban), ezért nem nyitotta meg a portot. Ellenőrizd, hogy mindkettőbe lehet írni, majd kapcsold ki és be a kiszolgálót.",
+    "markerNotStored": "Az MCP-kiszolgáló fut, de az alkalmazás nem tudta elmenteni a biztonsági jelölését (a beállításfájlba és a titkosított adatbázisba). A token a következő indításkor egyszer megújul; az MCP-kliensekhez ekkor az új token kell. Ellenőrizd, hogy mindkettőbe lehet írni."
   },
   "firstRunNotice": {
     "title": "Mielőtt elkezdi",

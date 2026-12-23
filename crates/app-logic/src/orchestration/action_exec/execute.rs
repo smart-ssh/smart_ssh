@@ -317,11 +317,17 @@ pub(crate) async fn emit_action_error(
     persist: bool,
 ) -> bool {
     emit_chat_error(emitter, session_id, message.clone(), code);
+    record_action_error(session, message, persist).await
+}
+
+/// The history half shared by every action-error emitter: the AI sees
+/// `ai_text` as an `ActionError` result. Always returns `true`.
+async fn record_action_error(session: &Session, ai_text: String, persist: bool) -> bool {
     push_history_scoped(
         session,
         ChatMessage {
             role: Role::ActionResult,
-            content: MessageContent::ActionError(message),
+            content: MessageContent::ActionError(ai_text),
         },
         persist,
     )
@@ -329,14 +335,56 @@ pub(crate) async fn emit_action_error(
     true
 }
 
+/// The shared redaction contract of the two emit helpers below: `name` (a
+/// path or command the server or the AI chose) is passed raw; the redacted
+/// form is returned and replaces `name` in the app's `message`, which names
+/// it for the UI.
+fn redact_name(session: &Session, message: &str, name: &str) -> (String, String) {
+    let redacted = session.redactor.redact_text(name);
+    let message = if name.is_empty() {
+        message.to_string()
+    } else {
+        message.replace(name, &redacted)
+    };
+    (message, redacted)
+}
+
+/// Like [`emit_action_error`] for an error that names a path (or another name
+/// the server or the AI chose) in the UI text. `message` names the raw `name`
+/// (redacted here); the AI gets `ai_message`, which names nothing: a name
+/// reaches the AI only as the `source` of a fence (Spec 0039, section 3).
+pub(crate) async fn emit_action_error_with_ai_text(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    (message, ai_message, name): (&str, &str, &str),
+    code: Option<&'static str>,
+    persist: bool,
+) -> bool {
+    let (message, _) = redact_name(session, message, name);
+    crate::events::emit_chat_error_with_details(
+        emitter,
+        session_id,
+        message,
+        code,
+        crate::events::ChatErrorDetails {
+            ai_text: Some(ai_message.to_string()),
+            ..Default::default()
+        },
+    );
+    record_action_error(session, ai_message.to_string(), persist).await
+}
+
 /// Spec 0039, Abschnitte 1, 3 und 5: like [`emit_action_error`] for an error
 /// whose text the server controls (an SFTP status message, sudo's stderr, a
 /// transport error). `message` is the app's own part: the UI form names the
 /// path or command, the AI form does not, because a name the server or the
 /// AI chose must not stand outside the fence; `source` names it inside.
-/// `server_text` is redacted and fenced as `<stderr>` with `source`.
-/// The session then counts as having read untrusted content, and the
-/// injection check runs as for command output.
+/// `server_text` is redacted and fenced as `<stderr>` with `source`. `source`
+/// is passed raw and redacted here, as are its occurrences in `message`. The
+/// session then counts as having read untrusted content, and the injection
+/// check runs as for command output.
+///
 /// `leftover_paths` (Issue #2365) are entries a failed cleanup may have left on
 /// the server; they travel in a structured field, and the UI names them from
 /// that field in its translated text, not from the redacted server text.
@@ -354,9 +402,11 @@ pub(crate) async fn emit_action_error_with_server_text(
 ) -> bool {
     use ssh_manager_core::ai::{fence_untrusted, UntrustedKind};
     let server_text = session.redactor.redact_text(server_text);
+    // The UI text names the source as well; it must not show a secret in it.
+    let (message, source) = redact_name(session, message, source);
     let ai_text = format!(
         "{ai_message}:\n{}",
-        fence_untrusted(UntrustedKind::CommandStderr, source, &server_text)
+        fence_untrusted(UntrustedKind::CommandStderr, &source, &server_text)
     );
     crate::events::emit_chat_error_with_details(
         emitter,
@@ -369,15 +419,7 @@ pub(crate) async fn emit_action_error_with_server_text(
             ..Default::default()
         },
     );
-    push_history_scoped(
-        session,
-        ChatMessage {
-            role: Role::ActionResult,
-            content: MessageContent::ActionError(ai_text),
-        },
-        persist,
-    )
-    .await;
+    record_action_error(session, ai_text, persist).await;
     session
         .safety
         .untrusted_content_ingested
@@ -479,7 +521,8 @@ impl PreparedCommand {
     }
 
     /// The markers and the stored password, when the command was rewritten
-    /// to read it. The transport writes it only after the prompt marker.
+    /// to read it. The transport writes it only once the prompt marker is the
+    /// whole last line of stderr.
     pub(super) fn sudo_feed(&self) -> Option<(&SudoMarkers, &secrecy::SecretString)> {
         self.wire_effective_command.as_ref()?;
         let password = self.sudo_password.as_deref()?;
@@ -907,7 +950,6 @@ impl CommandReport<'_> {
             &err,
         );
         let code = err.code();
-        let source = session.redactor.redact_text(&command);
         // Boxed like the SFTP errors: keeps the command future small.
         Box::pin(emit_action_error_with_server_text(
             session,
@@ -918,7 +960,7 @@ impl CommandReport<'_> {
                 &format!("Kommando '{command}' konnte nicht ausgeführt werden"),
                 "Kommando konnte nicht ausgeführt werden",
             ),
-            (&source, &err.to_string()),
+            (&command, &err.to_string()),
             Some(code),
             &[],
             self.persist,

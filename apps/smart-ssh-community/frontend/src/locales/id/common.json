@@ -764,7 +764,9 @@
     "startFailed": "Server MCP tidak dapat dimulai.",
     "tokenRenewedAfterFailure": "Token sudah diperbarui dan akan diperbarui lagi saat server dimulai, jadi salinan yang tertangkap tidak berguna. Masukkan token di klien MCP Anda hanya setelah server berjalan.",
     "tokenNotRenewedAfterFailure": "Token tidak dapat diperbarui, jadi server tetap nonaktif. Nonaktifkan lalu aktifkan lagi untuk mencoba ulang.",
-    "tokenShownWhileRunning": "Token dan konfigurasi klien muncul setelah server berjalan."
+    "tokenShownWhileRunning": "Token dan konfigurasi klien muncul setelah server berjalan.",
+    "startFailedMarker": "Server MCP tidak dapat dimulai: aplikasi tidak dapat memperbarui penanda keamanannya (di berkas pengaturan dan basis data terenkripsi), sehingga port tidak dibuka. Periksa apakah keduanya dapat ditulisi, lalu matikan dan nyalakan kembali server.",
+    "markerNotStored": "Server MCP berjalan, tetapi aplikasi tidak dapat menyimpan penanda keamanannya (di berkas pengaturan dan basis data terenkripsi). Token diperbarui sekali saat mulai berikutnya; klien MCP Anda lalu memerlukan token baru. Periksa apakah keduanya dapat ditulisi."
   },
   "firstRunNotice": {
     "title": "Sebelum Anda mulai",

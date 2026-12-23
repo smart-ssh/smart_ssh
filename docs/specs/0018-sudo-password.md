@@ -39,7 +39,8 @@ Zielserver abgelegt.
   automatisch eingespeist.
 - Das gespeicherte Sudo-Passwort dient zusätzlich dem Dateibrowser mit
   erhöhten Rechten (Spec 0067, A1): nur wenn sudo für `sftp-server` ein
-  Passwort verlangt, nur nach einem Prompt-Marker und ohne Passwort-Dialog.
+  Passwort verlangt, nur wenn der Prompt-Marker die ganze letzte Zeile von
+  stderr ist, und ohne Passwort-Dialog.
   Ebenso dient es dem rekursiven Löschen, chmod und chown dieses Browsers,
   die als ein sudo-Befehl auf dem Server laufen (Spec 0054, Teil 3): in der
   Form aus Abschnitt 5 (`sudo -v` mit Prompt-Marker, dann der Befehl mit
@@ -191,9 +192,9 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
     Senden endet mit dem ersten Byte auf der Standardausgabe, und der
     Fertig-Marker ist dieses Byte. Ein Prompt-Marker, den das gestartete
     Programm selbst ausgibt, kommt deshalb immer zu spät. Direkt nach dem
-    Senden wird die Standardeingabe geschlossen; erscheint der Prompt-Marker
-    nicht, wird nichts gesendet. Andere Teile einer Kommandozeile und das
-    Programm, das `sudo` startet, erhalten es nie.
+    Senden wird die Standardeingabe geschlossen; ist der Prompt-Marker nicht
+    die ganze letzte Zeile von stderr, wird nichts gesendet. Andere Teile einer
+    Kommandozeile und das Programm, das `sudo` startet, erhalten es nie.
   - **Start des erhöhten `sftp-server`** (Spec 0067): ein eigener Ablauf
     ohne `sudo -v` und ohne Fertig-Marker. Das Passwort wird einmal
     geschrieben, und nur, wenn der Prompt-Marker die ganze letzte Zeile der
