@@ -865,7 +865,9 @@ impl Session {
         sudo_password: Option<secrecy::SecretString>,
     ) {
         *self.sftp.inner.lock().await = None;
-        self.safety.reprobe_command_shell(transport.as_mut()).await;
+        self.safety
+            .reprobe_command_shell(transport.as_mut(), self.capabilities().exec)
+            .await;
         self.transport.replace(transport).await;
         // One read feeds both: the password sent to `sudo -S` and the
         // redactor always agree.
@@ -1184,6 +1186,9 @@ mod test_setters;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_reconnect_shell;
 
 #[cfg(test)]
 mod tests_retry_sftp;
