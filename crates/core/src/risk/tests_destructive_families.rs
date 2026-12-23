@@ -626,6 +626,8 @@ fn dd_after_cd_into_dev_stays_red_next_to_redirections_and_unknown_operands() {
         "cd>/dev/null dev && dd if=x of=sdb",
         "pushd>/dev/null dev && dd if=x of=sdb",
         "cd >;log dev && dd if=x of=sdb",
+        "cd >&- dev && dd if=x of=sdb",
+        "cd {fd}>/dev/null dev && dd if=x of=sdb",
     ] {
         assert_eq!(classify(c).server_risk, RiskLevel::Red, "{c}");
     }
@@ -651,7 +653,14 @@ fn credential_directory_behind_redirection_operators_with_ampersand_or_pipe() {
         "\\cd>/dev/null ~/.config && tar c gcloud",
         "\"pushd\">/dev/null ~/.config && tar c gcloud",
         "echo $'\\'' ; cd>/dev/null /etc/ssl && tar c private",
-        // a glob operand of the archive
+        // a closed descriptor, a named descriptor and a glob operand
+        "cd >&- /etc/ssl && tar c private",
+        "cd 2>&- ~/.config && tar c gcloud",
+        "cd <&- /etc/ssl && tar c private",
+        "tar c --directory 2>&- /etc/ssl private",
+        "tar cCf x.tgz {fd}>o /etc/ssl private",
+        "cd >/dev/null /etc/ssl && tar c priv?te",
+        "cd {fd}>/dev/null /etc/ssl && tar c private*",
         "cd 2>/dev/null /etc/ssl && tar c priv*",
         "tar c --directory 2>/dev/null /etc/ssl priv*",
         "pushd>/dev/null ~/.config && tar c gcloud",
@@ -665,6 +674,7 @@ fn credential_directory_behind_redirection_operators_with_ampersand_or_pipe() {
         "cd >&2 /tmp && tar c other",
         "cd >|log /tmp && tar c other",
         "cd &>/dev/null /tmp && tar c other",
+        "cd >&- /tmp && tar c other",
     ] {
         assert!(secret_path_read_reason(c).is_none(), "{c}");
     }

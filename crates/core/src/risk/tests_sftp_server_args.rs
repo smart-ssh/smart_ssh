@@ -280,3 +280,36 @@ fn a_redirection_between_the_prefix_and_sftp_server_stays_red() {
         );
     }
 }
+
+/// A redirection word that the shell hands to the program as input (here
+/// string, process substitution) can be code for a shell, and a quoted or
+/// escaped number before `>` is an argument, not a descriptor.
+#[test]
+fn redirection_words_keep_their_nested_code_and_quoted_numbers_stay_arguments() {
+    for command in [
+        "sh <<< 'sftp-server'",
+        "bash <<< \"sudo -n sftp-server\"",
+        "sudo bash <<< \"sftp-server -e\"",
+        "sh <<<sftp-server",
+        "sudo -n 2>/dev/null sh <<< 'exec sftp-server'",
+        // a quoted, escaped or empty-quote-glued number is no descriptor
+        "timeout '5'>/dev/null sftp-server",
+        "nice -n '10'>/dev/null sftp-server",
+        "nice -n \\1\\0>/dev/null sftp-server",
+        "nice -n ''10>/dev/null sftp-server",
+        "nice -n '{fd}'>/dev/null 10 sftp-server",
+    ] {
+        assert!(
+            matches!(
+                sftp_server_invocation_reason(command),
+                Some(CommandCheckFinding::Match(_))
+            ),
+            "{command}"
+        );
+        assert_eq!(
+            RuleBasedRiskClassifier.classify(command).server_risk,
+            RiskLevel::Red,
+            "not red: {command}"
+        );
+    }
+}

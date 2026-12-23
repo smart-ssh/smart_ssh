@@ -72,10 +72,11 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
         // prefix words and the program must not end the command position.
         // The word behind `&>` is both a redirection target (bash) and the
         // start of a new stage (dash), so it is still looked at below.
-        if word.redirection && !word.stage_start {
-            continue;
-        }
-        if at_command_position {
+        // Such a word is still looked at for the program name and for code
+        // it hands to a shell (`sh <<< "sftp-server"`); only its effect on
+        // the command position is skipped.
+        let skipped = word.redirection && !word.stage_start;
+        if at_command_position && !skipped {
             if let Some(state) = in_wrapper.as_mut() {
                 match state.step(&word.text, &mut skip_argument) {
                     WrapperStep::Skip => continue,
@@ -126,7 +127,7 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
                 return nested;
             }
         }
-        if at_command_position {
+        if at_command_position && !skipped {
             if word_name == "sudo" || word_name == "doas" {
                 in_sudo_options = Some(if word_name == "sudo" { "sudo" } else { "doas" });
             }

@@ -413,6 +413,9 @@ pub(super) struct ShellWord {
     /// davor geklebte Dateideskriptor-Zahl (`2>`). Die Shell entfernt diese
     /// Wörter vor dem Aufruf, sie sind keine Argumente des Programms.
     pub(super) redirection: bool,
+    /// A quote or backslash was part of the word: it is then no descriptor
+    /// number (`'2'>f` hands `2` to the program).
+    quoted: bool,
     /// Next to whitespace other than space, tab and newline (non-ASCII
     /// blanks, `\r`, `\v`, `\f`), which the shell does not split at: it may
     /// be one word with its neighbour.
@@ -482,10 +485,12 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
             None => match c {
                 '\'' | '"' => {
                     start_word(&mut current, &mut in_word, &mut next_stage);
+                    current.quoted = true;
                     quote = Some(c);
                 }
                 '\\' => {
                     start_word(&mut current, &mut in_word, &mut next_stage);
+                    current.quoted = true;
                     if let Some(next) = chars.next() {
                         current.text.push(next);
                     }
@@ -520,6 +525,7 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                     if in_word {
                         // `2>`, and the named descriptor of `{fd}>` (bash, zsh).
                         let fd_number = operator
+                            && !current.quoted
                             && !current.text.is_empty()
                             && (current.text.bytes().all(|b| b.is_ascii_digit())
                                 || (current.text.len() > 2
