@@ -205,6 +205,21 @@ ihn belegt), gilt:
   dem Update einmal; die MCP-Clients brauchen dann das neue Token. Erneuert der
   Nutzer das Token („Neu generieren") bei laufendem Server, gilt das neue Token
   sofort als unbedenklich.
+- Kann beim Start vor dem Binden der Schlüssel nicht ersetzt oder die
+  Markierung nicht entfernt werden, startet der Server nicht, und die
+  Warnung nennt genau diesen Grund (die App konnte ihre Sicherheitsmarkierung
+  nicht aktualisieren – sie liegt in der Einstellungsdatei, ihr Schlüssel in
+  der verschlüsselten Datenbank – und hat den Port deshalb nicht geöffnet;
+  prüfen, dass beides beschreibbar ist, Server aus- und wieder einschalten). Weil
+  der Server nie gebunden hat, ist das Token nicht gefährdet, und die Warnung
+  gibt keinen Token-Rat. Auch hier erscheint der Eintrag in der
+  Aktivitätsanzeige.
+- Kann die Markierung nach einem erfolgreichen Start nicht gespeichert
+  werden, läuft der Server weiter. Die Einstellungen zeigen dann, solange er
+  läuft, einen Hinweis, der Einstellungsdatei und verschlüsselte Datenbank
+  nennt: Das Token wird beim nächsten Start einmal erneuert, die MCP-Clients
+  brauchen dann das neue Token; prüfen, dass beides beschreibbar ist. Ein späterer Start entfernt
+  den Hinweis.
 - Schlägt eine Erneuerung fehl (Secret-Speicher schreibt nicht), startet
   der Server nicht mit dem alten Token: Der nächste Start versucht die
   Erneuerung erneut und bleibt aus, wenn sie wieder scheitert; die Warnung

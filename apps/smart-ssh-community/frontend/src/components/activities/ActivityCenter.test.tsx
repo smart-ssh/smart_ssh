@@ -263,6 +263,23 @@ describe("ActivityCenter", () => {
     expect(within(dialog).queryByText(/See Settings/)).toBeNull();
   });
 
+  it("names the settings file and database problem for a failed MCP start whose marker could not be updated (Spec 0028, §8a)", async () => {
+    renderCenter();
+    await emit(
+      activity({
+        kind: "mcp-server",
+        titleKey: "activities.mcpServerTitle",
+        state: "failed",
+        errorCode: "mcp_start_marker_failed",
+        errorMessage: "The MCP server could not start. See Settings > MCP server.",
+      }),
+    );
+    fireEvent.click(await screen.findByTestId("activity-center-button"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Einstellungsdatei und der verschlüsselten Datenbank/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Token/)).toBeNull();
+  });
+
   it("marks finished rows with check (succeeded) and warn (failed), running rows with the kind icon", async () => {
     renderCenter();
     await emit(activity({ id: "ok", state: "succeeded", done: 9, total: 9 }));

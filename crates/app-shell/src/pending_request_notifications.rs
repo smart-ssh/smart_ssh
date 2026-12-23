@@ -4,15 +4,17 @@
 //! The backend reports every pending request through
 //! `app_logic::pending_request_notifier::PendingRequestNotifier`. This module
 //! is the shared side: it follows whether the app is in the foreground, shows
-//! a notification (through a small [`NotificationBackend`]: the desktop
-//! notification plugin, or the Kotlin plugin on Android) and asks the OS for
-//! attention (desktop only). It only informs; a notification never
+//! a notification (through a small [`NotificationBackend`], one implementation
+//! per platform: the Kotlin plugin on Android, the native backends on Linux
+//! and Windows, the desktop notification plugin otherwise) and asks the OS
+//! for attention (desktop only). It only informs; a notification never
 //! approves or denies anything. Activation can only bring the window to the
 //! front and show the request's tab
-//! ([`PendingRequestNotifications::activate`]). On Android a tap calls it and
-//! a delivered notification is removed when its request ends or the app comes
-//! to the front (`android`); on desktop nothing calls it yet and the plugin
-//! cannot remove a delivered notification.
+//! ([`PendingRequestNotifications::activate`]). On Android a tap and on Linux
+//! and Windows a click calls it; a delivered notification is removed when its
+//! request ends or the app comes to the front (`android`, `linux`,
+//! `windows`). The plugin backend, which the desktop backends fall back to,
+//! can do neither on desktop.
 //!
 //! Everything here is independent of Tauri (window, notification and
 //! settings sit behind traits) so that it is tested without a window.
@@ -36,6 +38,23 @@ pub(crate) mod desktop;
 mod settings;
 mod text;
 
+/// Id → handle bookkeeping of the native backends.
+#[cfg(any(target_os = "linux", test))]
+mod handles;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(any(windows, test))]
+#[cfg_attr(
+    not(windows),
+    allow(
+        dead_code,
+        reason = "the Windows backend uses it; the tests cover it everywhere"
+    )
+)]
+mod toast_tag;
+#[cfg(windows)]
+mod windows;
+
 /// Managed Tauri state: the installed notifier.
 pub(crate) struct InstalledNotifier(pub(crate) std::sync::Arc<PendingRequestNotifications>);
 
@@ -48,11 +67,11 @@ pub(crate) fn install(app: &tauri::AppHandle) {
 }
 
 /// Brings the window to the front for the notification of request `id` and
-/// tells the frontend which tab to show. Android calls it on a tap; nothing
-/// triggers it from the desktop OS yet.
+/// tells the frontend which tab to show. Called on a tap (Android) or a click
+/// (the native Linux and Windows backends).
 #[cfg_attr(
-    not(target_os = "android"),
-    allow(dead_code, reason = "desktop click handling is follow-up work")
+    not(any(target_os = "android", target_os = "linux", windows)),
+    allow(dead_code, reason = "no native click handling on this OS")
 )]
 pub(crate) fn activate_pending_request(app: &tauri::AppHandle, id: PendingRequestId) {
     use tauri::Manager;
@@ -70,11 +89,12 @@ pub(crate) const NOTIFICATION_TITLE: &str = "Smart SSH";
 /// The OS notification itself. Calls never panic and never block for long.
 pub(crate) trait NotificationBackend: Send + Sync {
     fn show(&self, id: PendingRequestId, title: &str, body: &str);
-    /// Removes a delivered notification where the platform can; elsewhere a
-    /// logged no-op.
+    /// Removes a delivered notification where the platform can (the native
+    /// Linux and Windows backends); the plugin backend logs a no-op.
     fn remove(&self, id: PendingRequestId);
-    /// Removes every delivered notification of pending requests. A no-op on
-    /// desktop, where a delivered notification cannot be removed.
+    /// Removes every delivered notification of pending requests (the app
+    /// came to the front, so the user sees the requests themselves). A no-op
+    /// for the plugin backend on desktop.
     fn remove_all(&self);
 }
 
@@ -138,16 +158,20 @@ impl PendingRequestNotifications {
     /// the attention request and the delivered notifications: the user sees
     /// the requests in the app now.
     pub(crate) fn set_foreground(&self, foreground: bool) {
-        let clear = {
+        let (to_front, clear) = {
             let mut state = lock_tolerating_poison(&self.state);
+            let to_front = foreground && !state.foreground;
             state.foreground = foreground;
-            foreground && std::mem::take(&mut state.attention_on)
+            (
+                to_front,
+                foreground && std::mem::take(&mut state.attention_on),
+            )
         };
+        if to_front {
+            self.backend.remove_all();
+        }
         if clear {
             self.window.request_attention(false);
-        }
-        if foreground {
-            self.backend.remove_all();
         }
     }
 

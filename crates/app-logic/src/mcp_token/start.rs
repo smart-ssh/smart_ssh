@@ -155,7 +155,8 @@ fn rotate_key(tokens: &TokenSource<'_>) -> CommandResult<()> {
 /// matches. On a bind failure the token is renewed (database and live value)
 /// and the failure is stored in `mcp.start_failure` and returned. A
 /// successful start clears the failure and stores the marker for the token it
-/// serves.
+/// serves; when that write fails the server keeps running and
+/// `mcp.token_suspect` stays set.
 pub async fn start_server(
     mcp: &McpState,
     config: mcp_server::McpServerConfig,
@@ -183,6 +184,7 @@ pub async fn start_server(
             McpStartFailure {
                 port_in_use: false,
                 token_renewed: false,
+                marker_failed: false,
             },
         ));
     }
@@ -191,7 +193,8 @@ pub async fn start_server(
             mcp,
             McpStartFailure {
                 port_in_use: false,
-                token_renewed: must_renew,
+                token_renewed: false,
+                marker_failed: true,
             },
         ));
     }
@@ -212,6 +215,7 @@ pub async fn start_server(
                 McpStartFailure {
                     port_in_use,
                     token_renewed,
+                    marker_failed: false,
                 },
             ))
         }
@@ -263,6 +267,8 @@ fn mark_started(mcp: &McpState, tokens: &TokenSource<'_>) {
         mcp.token.get().expose_secret(),
     ) {
         Ok(()) => mcp.token_suspect.store(false, Ordering::SeqCst),
+        // `token_suspect` stays set; while the server runs the settings show
+        // it as the "marker not stored" notice (`build_dto`).
         Err(err) => tracing::warn!(
             origin = "mcp",
             code = err.code.unwrap_or("none"),
