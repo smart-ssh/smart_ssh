@@ -151,8 +151,9 @@ fn same_value(key: &str, a: Option<&Value>, b: Option<&Value>) -> bool {
 
 /// Every key whose stored value differs between `local` and `file`, in key
 /// order, plus the provider key when the second opinion stays on in `file`
-/// without a usable provider, even if its stored value is equal. A backup without the section (`file` is `None`) changes nothing,
-/// because the import then leaves the local settings alone.
+/// without a usable provider, even if its stored value is equal. A backup
+/// without the section (`file` is `None`) changes nothing, because the import
+/// then leaves the local settings alone.
 ///
 /// `local` is `None` when the local section cannot be read as settings (a
 /// stored value of the wrong shape); `stored` is then the raw stored content.
@@ -184,15 +185,7 @@ pub(super) fn security_changes(
         .into_iter()
         .filter_map(|k| {
             let value = change_value(k, file.get(k), providers);
-            // A second opinion that stays on without a usable provider gets
-            // no opinions at all, which drops a protection. This holds even
-            // when the stored value is unchanged, so the line is listed then.
-            let provider_lost = k == RISK_CLASSIFIER_PROVIDER_KEY
-                && second_opinion_on
-                && matches!(
-                    value,
-                    ChangeValue::NoProvider | ChangeValue::UnknownProvider
-                );
+            let provider_lost = provider_lost(k, second_opinion_on, &value);
             if !provider_lost && same_value(k, local.get(k), file.get(k)) {
                 return None;
             }
@@ -209,6 +202,19 @@ pub(super) fn security_changes(
         changes,
         local_unreadable,
     }
+}
+
+/// A second opinion that stays on without a usable provider (none selected, or
+/// an id the file has no provider for) gets no opinions at all, which drops a
+/// protection. This holds even when the stored value is unchanged, so the
+/// provider line is listed then.
+fn provider_lost(key: &str, second_opinion_on: bool, value: &ChangeValue) -> bool {
+    key == RISK_CLASSIFIER_PROVIDER_KEY
+        && second_opinion_on
+        && matches!(
+            value,
+            ChangeValue::NoProvider | ChangeValue::UnknownProvider
+        )
 }
 
 /// What the app acts on after the import, for display.
