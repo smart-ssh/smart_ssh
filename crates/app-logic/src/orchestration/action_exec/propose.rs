@@ -410,6 +410,7 @@ pub(super) async fn apply_escalations(
             &mut facts,
             session,
             &preview.text,
+            preview.assessment.as_ref(),
             transform_scope.as_ref(),
             shell,
         );

@@ -1666,6 +1666,7 @@ async fn test_edit_then_approve_executes_the_edited_command() {
                         &action_id,
                         ActionUserDecision::EditThenApprove {
                             command: "ls /var/log".to_string(),
+                            shown_preview: None,
                         },
                     )
                     .unwrap();

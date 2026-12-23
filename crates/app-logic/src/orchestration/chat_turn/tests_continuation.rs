@@ -1960,6 +1960,7 @@ async fn test_blocked_edit_escalates_allowed_later_action_of_same_response() {
                     vec![
                         ActionUserDecision::EditThenApprove {
                             command: "rm /tmp/x".to_string(),
+                            shown_preview: None,
                         },
                         ActionUserDecision::Deny,
                     ],

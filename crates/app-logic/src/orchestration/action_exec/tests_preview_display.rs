@@ -202,3 +202,164 @@ async fn test_confirmation_explanation_preview_is_redacted() {
     assert!(!shown.is_empty());
     assert!(!shown.contains(SECRET), "{shown}");
 }
+
+const RED_RISK: &str = "FILTER_RED_RISK_REQUIRES_CONFIRM";
+
+fn explained_codes(e: &crate::dto::ConfirmationExplanationDto) -> Vec<String> {
+    e.segments
+        .iter()
+        .flat_map(|s| s.reasons.iter().cloned())
+        .chain(
+            e.suggestions
+                .iter()
+                .flat_map(|s| s.verdict.reasons.iter().map(|r| r.code.clone())),
+        )
+        .collect()
+}
+
+/// A harmless original whose preview a rule denies or asks about is not shown
+/// as covered or as "would run automatically" (the decision keeps the
+/// stricter result of both texts).
+#[tokio::test]
+async fn test_explanation_and_suggestions_read_the_previews_rule_decision() {
+    let store = InMemoryProfileStore::default();
+    let explain = |command: &'static str, preview: Option<&'static str>| {
+        let store = &store;
+        async move {
+            let (session, _) = preview_session(command, preview);
+            crate::confirmation_explain::explain_confirmation(
+                &session,
+                store,
+                &[],
+                command,
+                Scope::Global,
+                None,
+            )
+            .await
+        }
+    };
+    let denied = explain("echo PLACEHOLDER", Some("DENIED")).await;
+    assert!(
+        denied
+            .segments
+            .iter()
+            .all(|s| s.state != crate::dto::SegmentCoverageState::Covered),
+        "{denied:?}"
+    );
+    assert!(
+        denied.suggestions.iter().all(|s| !s.verdict.auto_exec),
+        "{denied:?}"
+    );
+    // Unchanged without a differing preview: covered and automatic.
+    for preview in [None, Some("PLACEHOLDER")] {
+        let same = explain("echo PLACEHOLDER", preview).await;
+        assert!(
+            same.segments
+                .iter()
+                .all(|s| s.state == crate::dto::SegmentCoverageState::Covered),
+            "{same:?}"
+        );
+        assert!(
+            same.suggestions.iter().all(|s| s.verdict.auto_exec),
+            "{same:?}"
+        );
+    }
+}
+
+/// AC1, red-risk case: the original is harmless, its preview is rated red.
+#[tokio::test]
+async fn test_explanation_and_suggestions_read_a_red_risk_preview() {
+    let store = InMemoryProfileStore::default();
+    for red in ["iptables -F", "printenv"] {
+        let (mut session, _) = preview_session("echo PLACEHOLDER", None);
+        session
+            .set_outgoing_transform_for_tests(Some(super::tests_outgoing::PathPreview::whole(red)));
+        let explained = crate::confirmation_explain::explain_confirmation(
+            &session,
+            &store,
+            &[],
+            "echo PLACEHOLDER",
+            Scope::Global,
+            None,
+        )
+        .await;
+        let codes = explained_codes(&explained);
+        assert!(codes.iter().any(|c| c == RED_RISK), "{red}: {explained:?}");
+        assert!(
+            explained.suggestions.iter().all(|s| !s.verdict.auto_exec),
+            "{red}: {explained:?}"
+        );
+        // The segment-level lookup is judged the same way.
+        let seg = crate::confirmation_explain::explain_segment_rules_for_session(
+            &session,
+            &store,
+            "echo PLACEHOLDER",
+            0,
+            Scope::Global,
+            &[],
+        )
+        .await
+        .unwrap();
+        assert!(
+            seg.blocked_reasons.iter().any(|c| c == RED_RISK)
+                || seg.suggestions.iter().all(|s| !s.command_verdict.auto_exec),
+            "{red}: {seg:?}"
+        );
+    }
+}
+
+// --- Issue #2123: the edit is bound to the preview the card showed ---
+
+use super::tests_outgoing::run_edit_with_shown_preview;
+
+#[tokio::test]
+async fn test_edit_runs_only_with_the_preview_the_card_showed() {
+    let edit = "echo PLACEHOLDER";
+    let (ran, _) = run_edit_with_shown_preview(
+        PathPreview::new(Some("/tmp/ok")),
+        edit,
+        Some("echo /tmp/ok"),
+    )
+    .await;
+    assert_eq!(ran, vec![edit.to_string()]);
+    // No preview now and none shown: the same binding.
+    let (ran, _) = run_edit_with_shown_preview(PathPreview::new(None), edit, None).await;
+    assert_eq!(ran, vec![edit.to_string()]);
+    // Shown a different one, or none while there is one now, or one while
+    // there is none now: nothing runs and the card says why.
+    for (transform, shown) in [
+        (PathPreview::new(Some("/tmp/ok")), Some("echo /tmp/other")),
+        (PathPreview::new(Some("/tmp/ok")), None),
+        (PathPreview::new(None), Some("echo /tmp/ok")),
+    ] {
+        let (ran, proposals) = run_edit_with_shown_preview(transform, edit, shown).await;
+        assert!(ran.is_empty(), "{shown:?}: {ran:?}");
+        let card = proposals.last().unwrap();
+        assert_eq!(
+            card["decision"]["Deny"]["code"], "OUTGOING_PREVIEW_CHANGED",
+            "{card}"
+        );
+    }
+}
+
+/// The denied card of a blocked edit shows the preview and the stricter rating.
+#[tokio::test]
+async fn test_blocked_edit_card_shows_the_preview_and_its_rating() {
+    let rated = RuleBasedRiskClassifier.classify("echo DENIED; iptables -F");
+    assert_eq!(rated.server_risk, RiskLevel::Red, "test premise");
+    let (ran, proposals) = run_edit_with_shown_preview(
+        PathPreview::new(Some("DENIED; iptables -F")),
+        "echo PLACEHOLDER",
+        Some("echo DENIED; iptables -F"),
+    )
+    .await;
+    assert!(ran.is_empty());
+    let card = proposals.last().unwrap();
+    assert!(card["decision"]["Deny"].is_object(), "{card}");
+    assert_eq!(
+        card["outgoingPreview"], "echo DENIED; iptables -F",
+        "{card}"
+    );
+    let shown: RiskAssessment = serde_json::from_value(card["riskAssessment"].clone()).unwrap();
+    assert_eq!(shown.server_risk, RiskLevel::Red, "{card}");
+}

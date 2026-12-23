@@ -364,6 +364,7 @@ mod shell_bound_feed {
     async fn test_an_edited_proposal_is_not_fed_after_the_shell_changed() {
         let edit = || ActionUserDecision::EditThenApprove {
             command: "sudo ls -l".to_string(),
+            shown_preview: None,
         };
         let (calls, ran, noted) = Box::pin(run_with_shell_change(
             CommandShell::Posix,

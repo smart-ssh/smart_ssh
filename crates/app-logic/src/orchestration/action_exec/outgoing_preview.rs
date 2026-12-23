@@ -13,7 +13,9 @@ use ssh_manager_core::ai::OutputRedactor;
 use ssh_manager_core::filter::{EvalContext, EvaluationTrace};
 use ssh_manager_core::outgoing::ServerScope;
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
+use ssh_manager_core::risk::RiskAssessment;
 
+use super::risk::risk_assessment_for_action;
 use crate::session::Session;
 
 /// The preview of a command and its evaluation.
@@ -23,6 +25,9 @@ pub(super) struct OutgoingPreview {
     pub(super) text: String,
     /// Result of the filter engine for `text`.
     pub(super) evaluation: EvaluationTrace,
+    /// The rule-based risk rating of `text`, made once here and reused by the
+    /// escalation facts and the card badge (issue #2123).
+    pub(super) assessment: Option<RiskAssessment>,
 }
 
 impl OutgoingPreview {
@@ -65,7 +70,14 @@ pub(super) async fn evaluate_outgoing_preview(
                         .filter_engine
                         .evaluate_explained(&text, ctx)
                         .await;
-                    Some(OutgoingPreview { text, evaluation })
+                    let assessment = risk_assessment_for_action(&AiAction::SuggestCommand {
+                        command: text.clone(),
+                    });
+                    Some(OutgoingPreview {
+                        text,
+                        evaluation,
+                        assessment,
+                    })
                 }
                 None => None,
             }
@@ -84,15 +96,7 @@ pub(super) fn deciding_evaluation(
     preview: Option<&OutgoingPreview>,
 ) -> EvaluationTrace {
     match preview {
-        Some(p)
-            if original
-                .decision
-                .clone()
-                .stricter(p.evaluation.decision.clone())
-                != original.decision =>
-        {
-            p.evaluation.clone()
-        }
-        _ => original,
+        Some(p) => crate::confirmation_explain::stricter_trace(original, p.evaluation.clone()),
+        None => original,
     }
 }

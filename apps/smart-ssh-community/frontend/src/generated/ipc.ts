@@ -10,7 +10,7 @@ export type ActionOrigin = { "kind": "internal" } | { "kind": "mcp", clientName:
 
 export type ActionResultPayload = { "kind": "command", command: string, stdout: string, stderr: string, exitCode: number | null, cancelled: boolean, truncated: boolean, } | { "kind": "noteUpdate", summary: string, } | { "kind": "fileRead", path: string, content: string, } | { "kind": "fileWrite", path: string, backupPath: string | null, usedSudoPassword: boolean, };
 
-export type ActionUserDecision = { "decision": "approve" } | { "decision": "deny" } | { "decision": "editThenApprove", command: string, };
+export type ActionUserDecision = { "decision": "approve" } | { "decision": "deny" } | { "decision": "editThenApprove", command: string, shownPreview: string | null, };
 
 export type Activity = { id: string, kind: string, key: string, titleKey: string, titleParams: { [key in string]: string }, state: ActivityState, done: number, total: number | null, statusKey: string | null, errorCode: string | null, errorMessage: string | null, cancellable: boolean, resumable: boolean, startedAt: number, dismissed: boolean, };
 

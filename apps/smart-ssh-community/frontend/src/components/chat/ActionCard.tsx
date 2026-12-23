@@ -348,10 +348,13 @@ export function ConfirmActionForm({
   // Issue #2123: the preview of the edited text, once it has been explained.
   const editedPreview =
     isEdited && staging.explainedCommand === command ? staging.explanation?.outgoingPreview : null;
+  // The edit is confirmed against the preview shown for it: until it has been
+  // computed (or when that failed) there is nothing to confirm yet.
+  const previewUnsettled = isEdited && staging.explainedCommand !== command;
 
   const handleApprove = () => {
     if (initialCommand !== undefined && command !== initialCommand) {
-      onRespond(actionId, { decision: "editThenApprove", command });
+      onRespond(actionId, { decision: "editThenApprove", command, shownPreview: editedPreview ?? null });
     } else {
       onRespond(actionId, { decision: "approve" });
     }
@@ -380,15 +383,20 @@ export function ConfirmActionForm({
           />
         </label>
       )}
+      {initialCommand !== undefined && showsHiddenEscapes && (
+        <p id={hintId} className="-mt-2 text-xs text-warning-fg-soft">
+          {t("confirmDialog.hiddenCharsHint")}
+        </p>
+      )}
       {editedPreview && (
         <div data-testid="edited-outgoing-preview">
           <p className="text-label text-fg-subtle">{t("actionCard.outgoingPreview")}</p>
           <CommandBlock command={editedPreview} struck={false} />
         </div>
       )}
-      {initialCommand !== undefined && showsHiddenEscapes && (
-        <p id={hintId} className="-mt-2 text-xs text-warning-fg-soft">
-          {t("confirmDialog.hiddenCharsHint")}
+      {previewUnsettled && !staging.failed && (
+        <p role="status" data-testid="edited-outgoing-preview-pending" className="text-xs text-fg-subtle">
+          {t("actionCard.outgoingPreviewPending")}
         </p>
       )}
       {initialCommand !== undefined && (
@@ -428,6 +436,7 @@ export function ConfirmActionForm({
           <Button variant="bare"
             type="button"
             onClick={handleApprove}
+            disabled={previewUnsettled}
             className="text-label bg-success px-4 py-1.5 narrow:min-h-11 text-success-subtle hover:bg-success-strong focus-ring"
           >
             <Icon name="play" className="mr-1 inline align-text-bottom" />

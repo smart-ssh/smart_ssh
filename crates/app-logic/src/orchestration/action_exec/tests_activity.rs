@@ -263,6 +263,7 @@ async fn test_edited_then_confirmed_command_emits_both_proposals_under_one_actio
             &confirmations,
             ActionUserDecision::EditThenApprove {
                 command: "echo ok".to_string(),
+                shown_preview: None,
             }
         )
     );

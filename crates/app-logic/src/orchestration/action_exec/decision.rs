@@ -102,11 +102,18 @@ pub(super) async fn handle_user_decision(
             env.reject(&record, &action, deny_reason).await
         }
         ActionUserDecision::Approve => env.approve(&record, action, evaluated).await,
-        ActionUserDecision::EditThenApprove { command: edited } => {
-            env.edit_then_approve(action, edited, evaluated).await
+        ActionUserDecision::EditThenApprove {
+            command: edited,
+            shown_preview,
+        } => {
+            env.edit_then_approve(action, edited, shown_preview, evaluated)
+                .await
         }
     }
 }
+
+/// Deny code of an edit whose preview changed since the card showed it.
+pub(crate) const PREVIEW_CHANGED_CODE: &str = "OUTGOING_PREVIEW_CHANGED";
 
 /// Whether the user's/engine's decision on `action` is announced to the
 /// activity observers: commands and file writes (Spec 0057).
@@ -270,6 +277,7 @@ impl DecisionEnv<'_> {
         &self,
         action: AiAction,
         edited: String,
+        shown_preview: Option<String>,
         original: EvaluatedOutgoing,
     ) -> bool {
         // An edited command is bound to its own scope and preview (the
@@ -278,7 +286,12 @@ impl DecisionEnv<'_> {
         let mut evaluated = original;
         let effective_action = match &action {
             AiAction::SuggestCommand { .. } => match self
-                .reevaluate_edited(edited, evaluated.confirm_asked, evaluated.shell)
+                .reevaluate_edited(
+                    edited,
+                    shown_preview,
+                    evaluated.confirm_asked,
+                    evaluated.shell,
+                )
                 .await
             {
                 Some((edited_action, edited_evaluated)) => {
@@ -316,6 +329,7 @@ impl DecisionEnv<'_> {
     async fn reevaluate_edited(
         &self,
         edited: String,
+        shown_preview: Option<String>,
         original_confirm_asked: bool,
         decided_shell: Option<ssh_manager_core::ssh::CommandShell>,
     ) -> Option<(AiAction, EvaluatedOutgoing)> {
@@ -371,7 +385,39 @@ impl DecisionEnv<'_> {
                 Some(self.action_id),
             )
             .await;
-            self.report_blocked_edit(edited, reason, code).await;
+            self.report_blocked_edit(edited, reason, code, preview.as_ref())
+                .await;
+            return None;
+        }
+        // Issue #2123: the confirmation is for the preview the card showed. A
+        // different one now (a substitution value changed while the card was
+        // open) is not covered by it: refuse and let the user look again.
+        if preview.as_ref().map(|p| p.redacted_text(session)) != shown_preview {
+            self.earlier_rejection
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            let reason = "The text that would be sent changed since the preview was shown; \
+                          nothing was run. Propose the command again to see the current preview."
+                .to_string();
+            emit_activity_event(
+                session,
+                ledger_source_for_origin(self.origin),
+                LedgerEntryContent::Decision {
+                    outcome: LedgerDecisionOutcome::Rejected,
+                    reason: Some(reason.clone()),
+                    code: Some(PREVIEW_CHANGED_CODE.to_string()),
+                    matched_rule: None,
+                    matched_rule_origin: None,
+                },
+                Some(self.action_id),
+            )
+            .await;
+            self.report_blocked_edit(
+                edited,
+                reason,
+                PREVIEW_CHANGED_CODE.to_string(),
+                preview.as_ref(),
+            )
+            .await;
             return None;
         }
         emit_activity_event(
@@ -416,11 +462,20 @@ impl DecisionEnv<'_> {
 
     /// Spec 0021, Abschnitt 3, Fall 4: the blocked edit is shown as a denied
     /// proposal and recorded in the history like any filter-blocked proposal.
-    async fn report_blocked_edit(&self, edited: String, reason: String, code: String) {
+    ///
+    /// Issue #2123: the card shows the preview and the stricter rating of
+    /// both texts, like a proposal blocked by the filter.
+    async fn report_blocked_edit(
+        &self,
+        edited: String,
+        reason: String,
+        code: String,
+        preview: Option<&OutgoingPreview>,
+    ) {
         let blocked = AiAction::SuggestCommand {
             command: edited.clone(),
         };
-        let risk_assessment = risk_assessment_for_action(&blocked);
+        let risk_assessment = stricter_assessment(risk_assessment_for_action(&blocked), preview);
         emit_chat_action_proposed(
             self.emitter,
             ChatActionProposedPayload {
@@ -438,7 +493,7 @@ impl DecisionEnv<'_> {
                 risk_assessment,
                 origin: self.origin.clone(),
                 auto_exec_rules: Vec::new(),
-                outgoing_preview: None,
+                outgoing_preview: preview.map(|p| p.redacted_text(self.session)),
             },
         );
         push_history_scoped(

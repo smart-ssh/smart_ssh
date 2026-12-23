@@ -80,6 +80,52 @@ fn classify(trace: &EvaluationTrace) -> (SegmentCoverageState, Vec<String>) {
     }
 }
 
+/// The trace that decides when the filter looked at two texts of one command
+/// (the original and the outgoing transform's preview): the preview's if its
+/// decision is strictly stricter than the original's, else the original's.
+/// Decision, matched rule and reasons then describe one text.
+pub(crate) fn stricter_trace(
+    original: EvaluationTrace,
+    preview: EvaluationTrace,
+) -> EvaluationTrace {
+    if original.decision.clone().stricter(preview.decision.clone()) != original.decision {
+        preview
+    } else {
+        original
+    }
+}
+
+/// Issue #2123: evaluates `command` with `candidates` as extra rules and, when
+/// the transform has a differing `preview`, the preview the same way; the
+/// stricter trace is returned, like the decision path does.
+async fn evaluate_both(
+    evaluator: &dyn CommandEvaluator,
+    ctx: &EvalContext,
+    command: &str,
+    preview: Option<&str>,
+    candidates: &[Rule],
+) -> EvaluationTrace {
+    async fn one(
+        evaluator: &dyn CommandEvaluator,
+        ctx: &EvalContext,
+        text: &str,
+        candidates: &[Rule],
+    ) -> EvaluationTrace {
+        if candidates.is_empty() {
+            evaluator.evaluate_explained(text, ctx).await
+        } else {
+            evaluator
+                .evaluate_explained_with_candidates(text, ctx, candidates)
+                .await
+        }
+    }
+    let original = one(evaluator, ctx, command, candidates).await;
+    match preview {
+        Some(p) => stricter_trace(original, one(evaluator, ctx, p, candidates).await),
+        None => original,
+    }
+}
+
 /// Segment texts matching the traces; the whole command as one segment if the
 /// splitter and the trace disagree on the count.
 fn segment_texts(command: &str, count: usize) -> Vec<String> {
@@ -128,9 +174,10 @@ pub async fn explain(
     stored: &[RuleDto],
     scope: Scope,
     priority: Option<i32>,
+    preview: Option<&str>,
     escalation: &(dyn Fn(&str) -> Option<&'static str> + Sync),
 ) -> ConfirmationExplanationDto {
-    let trace = evaluator.evaluate_explained(command, ctx).await;
+    let trace = evaluate_both(evaluator, ctx, command, preview, &[]).await;
     let seg_traces = segment_traces(&trace);
     let texts = segment_texts(command, seg_traces.len());
 
@@ -193,9 +240,7 @@ pub async fn explain(
                 origin: RuleOrigin::User,
             })
             .collect();
-        let with = evaluator
-            .evaluate_explained_with_candidates(command, ctx, &candidates)
-            .await;
+        let with = evaluate_both(evaluator, ctx, command, preview, &candidates).await;
         let mut reasons = reasons_of_verdict(&with);
         let mut auto_exec = with.decision == Decision::AutoExec;
         if auto_exec {
@@ -264,6 +309,7 @@ pub async fn explain_segment_rules(
     segment_index: usize,
     scope: Scope,
     staged: &[StagedRuleDto],
+    preview: Option<&str>,
     escalation: &(dyn Fn(&str) -> Option<&'static str> + Sync),
 ) -> Result<SegmentRuleSuggestionsDto, crate::error::CommandError> {
     let mut staged_candidates: Vec<Rule> = Vec::new();
@@ -283,9 +329,7 @@ pub async fn explain_segment_rules(
         }));
     }
 
-    let base = evaluator
-        .evaluate_explained_with_candidates(command, ctx, &staged_candidates)
-        .await;
+    let base = evaluate_both(evaluator, ctx, command, preview, &staged_candidates).await;
     let seg_traces = segment_traces(&base);
     let texts = segment_texts(command, seg_traces.len());
     let (Some(seg_trace), Some(text)) = (seg_traces.get(segment_index), texts.get(segment_index))
@@ -337,9 +381,7 @@ pub async fn explain_segment_rules(
             &scope,
             0,
         ));
-        let with = evaluator
-            .evaluate_explained_with_candidates(command, ctx, &candidates)
-            .await;
+        let with = evaluate_both(evaluator, ctx, command, preview, &candidates).await;
 
         // Command verdict: only the engine's decision (plus escalation).
         let mut reasons = reasons_of_verdict(&with);
@@ -501,6 +543,10 @@ pub async fn explain_confirmation(
     } else {
         None
     };
+    // Issue #2123: the filter judges the preview as well as the command, so
+    // the explanation and the verdicts must too.
+    let preview =
+        crate::orchestration::outgoing_preview_text(session, transform_scope.as_ref(), command);
     let mut explanation = explain(
         session.safety.filter_engine.as_ref(),
         &ctx,
@@ -508,6 +554,7 @@ pub async fn explain_confirmation(
         stored,
         scope,
         priority,
+        preview.as_deref(),
         &|cmd| {
             crate::orchestration::state_independent_escalation_code(
                 session,
@@ -519,9 +566,7 @@ pub async fn explain_confirmation(
     .await;
     // Issue #2123: the card shows the preview of the text as it stands now
     // (an edited command), masked like the proposal's.
-    explanation.outgoing_preview =
-        crate::orchestration::outgoing_preview_text(session, transform_scope.as_ref(), command)
-            .map(|p| session.redactor.redact_text(&p));
+    explanation.outgoing_preview = preview.map(|p| session.redactor.redact_text(&p));
     explanation
 }
 
@@ -549,6 +594,8 @@ pub async fn explain_segment_rules_for_session(
     } else {
         None
     };
+    let preview =
+        crate::orchestration::outgoing_preview_text(session, transform_scope.as_ref(), command);
     explain_segment_rules(
         session.safety.filter_engine.as_ref(),
         &ctx,
@@ -556,6 +603,7 @@ pub async fn explain_segment_rules_for_session(
         segment_index,
         scope,
         staged,
+        preview.as_deref(),
         &|cmd| {
             crate::orchestration::state_independent_escalation_code(
                 session,
@@ -634,7 +682,17 @@ mod tests {
     ) -> ConfirmationExplanationDto {
         let stored: Vec<RuleDto> = rules.iter().map(dto).collect();
         let engine = FilterEngine::new(StaticStore(rules));
-        explain(&engine, &ctx(), command, &stored, scope, None, escalation).await
+        explain(
+            &engine,
+            &ctx(),
+            command,
+            &stored,
+            scope,
+            None,
+            None,
+            escalation,
+        )
+        .await
     }
 
     fn none(_: &str) -> Option<&'static str> {
@@ -975,7 +1033,7 @@ mod tests {
         staged: &[StagedRuleDto],
     ) -> Result<SegmentRuleSuggestionsDto, crate::error::CommandError> {
         let engine = FilterEngine::new(StaticStore(rules));
-        explain_segment_rules(&engine, &ctx(), command, index, scope, staged, &none).await
+        explain_segment_rules(&engine, &ctx(), command, index, scope, staged, None, &none).await
     }
 
     const CHAIN: &str = "echo a && ls -la /tmp && git status";
@@ -1074,6 +1132,7 @@ mod tests {
             1,
             Scope::Global,
             &[],
+            None,
             &esc,
         )
         .await

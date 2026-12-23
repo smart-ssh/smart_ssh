@@ -140,13 +140,13 @@ pub(super) fn merge_preview_facts(
     facts: &mut super::super::escalation::EscalationFacts,
     session: &Session,
     preview_text: &str,
+    assessment: Option<&RiskAssessment>,
     transform_scope: Option<&ssh_manager_core::outgoing::ServerScope>,
     shell: CommandShell,
 ) {
     let action = AiAction::SuggestCommand {
         command: preview_text.to_string(),
     };
-    let assessment = risk_assessment_for_action(&action);
     let super::super::escalation::EscalationFacts {
         secret_path,
         sftp_server,
@@ -162,13 +162,7 @@ pub(super) fn merge_preview_facts(
         earlier_rejection: _,
         server_tags_unavailable: _,
         shell_not_posix: _,
-    } = escalation_facts(
-        session,
-        &action,
-        assessment.as_ref(),
-        transform_scope,
-        shell,
-    );
+    } = escalation_facts(session, &action, assessment, transform_scope, shell);
     facts.secret_path = facts.secret_path.take().or(secret_path);
     facts.sftp_server = facts.sftp_server.take().or(sftp_server);
     facts.post_ingest_escalates |= post_ingest_escalates;
@@ -186,10 +180,7 @@ pub(super) fn stricter_assessment(
     original: Option<RiskAssessment>,
     preview: Option<&OutgoingPreview>,
 ) -> Option<RiskAssessment> {
-    stricter_of(
-        original,
-        preview.and_then(|p| risk_assessment_for_action(&p.action())),
-    )
+    stricter_of(original, preview.and_then(|p| p.assessment.clone()))
 }
 
 /// [`stricter_assessment`] on two assessments.
@@ -240,7 +231,17 @@ pub(crate) fn state_independent_escalation_code(
         shell,
     );
     if let Some(preview) = super::super::outgoing::preview_text(session, transform_scope, command) {
-        merge_preview_facts(&mut facts, session, &preview, transform_scope, shell);
+        let preview_assessment = risk_assessment_for_action(&AiAction::SuggestCommand {
+            command: preview.clone(),
+        });
+        merge_preview_facts(
+            &mut facts,
+            session,
+            &preview,
+            preview_assessment.as_ref(),
+            transform_scope,
+            shell,
+        );
     }
     super::super::escalation::escalate(Decision::AutoExec, &facts).code
 }
