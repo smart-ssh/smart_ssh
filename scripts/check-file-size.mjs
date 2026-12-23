@@ -45,8 +45,6 @@ export function isCounted(rel) {
   return true;
 }
 
-export { isTestFile };
-
 export function limitFor(rel) {
   return isTestFile(rel) ? TEST_LIMIT : PRODUCTION_LIMIT;
 }

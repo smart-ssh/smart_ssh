@@ -1,6 +1,6 @@
 // One definition of "test file" for the repository scripts (issue #2019).
 //
-// The union of the rules the scripts used before:
+// Union of the former check-file-size and check-threat-model-note rules:
 //  - any path below a `tests/` directory,
 //  - Rust test modules: `tests.rs`, `tests_*.rs`, `*_tests.rs` and the shared
 //    helper files in RUST_TEST_HELPERS,

@@ -644,6 +644,7 @@ export function checkRepo(root = REPO_ROOT) {
   const usedSites = new Set();
   for (const { file, src } of files) {
     rust.push(...parseCodeLists(src, consts, file));
+    // Test files per the shared helper (test-files.mjs) are not production call sites.
     if (!isTestFile(file)) rust.push(...parseWithCodeCalls(src, consts, file, COMPUTED_CODE_SITES, usedSites));
   }
   const testSrc = files.find((f) => f.file === TEST_FILE)?.src ?? fail(`${TEST_FILE} not found`);
