@@ -190,7 +190,7 @@ the proposed command or path text as is**, without redaction
   consent for one never covers the other, though both can name the same
   path): the checks run again, and the channel starts only if they report the
   same path, authentication and kind (or a safe result); any other unsafe
-  path, a switch between passwordless and password start (e.g. the sudo rule
+  path (a reported path that fails validation counts as an unsafe entry and is bound in escaped form), a switch between passwordless and password start (e.g. the sudo rule
   changed in between), another kind, or a consent missing one of the three
   parts, asks again before the stored password is sent. The consent is not stored anywhere and a
   pending dialog is dropped on a connection or mode change. Without a usable
