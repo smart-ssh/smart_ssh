@@ -103,7 +103,6 @@
       "hint": "Dove questa istanza memorizza i propri dati. Solo visualizzazione: il contenuto dei file non viene mostrato.",
       "database": "Database",
       "logs": "Log",
-      "hostKeys": "Chiavi host",
       "wrappingFile": "File della chiave della password principale",
       "mcpSettings": "Impostazioni MCP",
       "speechModels": "Modelli vocali",
@@ -456,7 +455,7 @@
       "exact": "Esatto: {{patterns}}",
       "exactPerSegment": "Esatto per parte: {{patterns}}",
       "pathScoped": "Stessa directory: {{patterns}}",
-      "lastArgOpen": "Qualsiasi ultimo argomento: {{patterns}}",
+      "lastArgOpen": "Qualsiasi altro argomento: {{patterns}}",
       "subcommand": "Tutte le chiamate a `{{names}}`: {{patterns}}",
       "tool": "Tutte le chiamate a `{{names}}`: {{patterns}}"
     },

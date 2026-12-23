@@ -260,7 +260,12 @@ pub(crate) async fn open_and_assemble(
                     ),
                 ),
             };
-            tracing::error!(error = %err, "fatal: host-key store failed to load");
+            // The allowlisted line (diagnostics export) carries only the fixed
+            // kind: the error text names the legacy file path. The detail goes
+            // on a line that is not on the allowlist and so stays out of the
+            // diagnostics bundle.
+            tracing::error!(kind = ?kind, "fatal: host-key store failed to load");
+            tracing::error!(error = %err, "host-key store failure detail");
             // Der Text steht schon fest, deshalb reist er als `detail` mit
             // (s. Kommentar beim Öffnen der Datenbank).
             return Err(app_logic::database_startup::StartupAbort::Fatal {

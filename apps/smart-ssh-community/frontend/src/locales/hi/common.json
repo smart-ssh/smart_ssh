@@ -103,7 +103,6 @@
       "hint": "यह इंस्टेंस अपना डेटा कहाँ रखता है। केवल प्रदर्शन के लिए — फ़ाइलों की सामग्री नहीं दिखाई जाती।",
       "database": "डेटाबेस",
       "logs": "लॉग",
-      "hostKeys": "होस्ट कुंजियाँ",
       "wrappingFile": "मास्टर पासवर्ड कुंजी फ़ाइल",
       "mcpSettings": "MCP सेटिंग्स",
       "speechModels": "वाक् मॉडल",
@@ -455,7 +454,7 @@
       "exact": "सटीक: {{patterns}}",
       "exactPerSegment": "प्रत्येक भाग के लिए सटीक: {{patterns}}",
       "pathScoped": "वही डायरेक्टरी: {{patterns}}",
-      "lastArgOpen": "कोई भी अंतिम आर्ग्युमेंट: {{patterns}}",
+      "lastArgOpen": "कोई भी आगे के आर्ग्युमेंट: {{patterns}}",
       "subcommand": "सभी `{{names}}` कॉल: {{patterns}}",
       "tool": "सभी `{{names}}` कॉल: {{patterns}}"
     },

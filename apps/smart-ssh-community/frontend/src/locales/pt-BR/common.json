@@ -103,7 +103,6 @@
       "hint": "Onde esta instância armazena os seus dados. Apenas exibição — o conteúdo dos arquivos não é mostrado.",
       "database": "Banco de dados",
       "logs": "Logs",
-      "hostKeys": "Chaves de host",
       "wrappingFile": "Arquivo de chave da senha mestra",
       "mcpSettings": "Configurações do MCP",
       "speechModels": "Modelos de fala",
@@ -456,7 +455,7 @@
       "exact": "Exato: {{patterns}}",
       "exactPerSegment": "Exato por parte: {{patterns}}",
       "pathScoped": "Mesmo diretório: {{patterns}}",
-      "lastArgOpen": "Qualquer último argumento: {{patterns}}",
+      "lastArgOpen": "Quaisquer outros argumentos: {{patterns}}",
       "subcommand": "Todas as chamadas de `{{names}}`: {{patterns}}",
       "tool": "Todas as chamadas de `{{names}}`: {{patterns}}"
     },

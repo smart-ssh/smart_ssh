@@ -39,7 +39,7 @@ const active = (targetUser = "root") => ({
   runningOperations: [],
   serverLogging: false,
   sudoAuth: null,
-  unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
+  unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null, unsafeSftpServerKind: null,
 });
 
 describe("useElevation", () => {
@@ -105,7 +105,7 @@ describe("useElevation", () => {
   });
 
   it("a pending unsafe prompt cannot start anything after a mode change", async () => {
-    vi.mocked(sftpElevationEnable).mockResolvedValue({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: "nopasswd" });
+    vi.mocked(sftpElevationEnable).mockResolvedValue({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: "nopasswd", unsafeSftpServerKind: "unsafeEntry" });
     const { result } = setup();
     await act(() => result.current.handleToggleElevation());
     const staleConfirm = result.current.confirmUnsafePrompt;
@@ -117,26 +117,39 @@ describe("useElevation", () => {
     expect(sftpElevationEnable).toHaveBeenCalledTimes(1);
   });
 
-  it("an unsafe sftp-server asks first; the consent is not remembered for the next start", async () => {
-    vi.mocked(sftpElevationEnable)
-      .mockResolvedValueOnce({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: "nopasswd" })
-      .mockResolvedValueOnce(active())
-      .mockResolvedValueOnce({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: "nopasswd" });
+  it("a confirmation result without a kind opens no prompt and starts nothing", async () => {
+    vi.mocked(sftpElevationEnable).mockResolvedValue({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: "nopasswd", unsafeSftpServerKind: null });
     const { result } = setup();
     await act(() => result.current.handleToggleElevation());
-    expect(result.current.unsafePrompt).toEqual({ targetUser: "root", path: "/p/sftp-server", sudoAuth: "nopasswd", sessionId: "s1", generation: expect.any(Number) });
+    expect(result.current.unsafePrompt).toBeNull();
+    expect(result.current.elevated).toBe(false);
+    expect(sftpElevationEnable).toHaveBeenCalledTimes(1);
+  });
+
+  it("an unsafe sftp-server asks first; the consent is not remembered for the next start", async () => {
+    vi.mocked(sftpElevationEnable)
+      .mockResolvedValueOnce({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: "nopasswd", unsafeSftpServerKind: "unsafeEntry" })
+      .mockResolvedValueOnce(active())
+      .mockResolvedValueOnce({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: "nopasswd", unsafeSftpServerKind: "unsafeEntry" });
+    const { result } = setup();
+    await act(() => result.current.handleToggleElevation());
+    expect(result.current.unsafePrompt).toEqual({ targetUser: "root", path: "/p/sftp-server", sudoAuth: "nopasswd", kind: "unsafeEntry", sessionId: "s1", generation: expect.any(Number) });
     expect(result.current.elevated).toBe(false);
     expect(result.current.elevationFailure).toBeNull();
 
     await act(() => result.current.confirmUnsafePrompt());
-    expect(sftpElevationEnable).toHaveBeenLastCalledWith("s1", "root", false, "/p/sftp-server", "nopasswd");
+    expect(sftpElevationEnable).toHaveBeenLastCalledWith("s1", "root", false, {
+      path: "/p/sftp-server",
+      sudoAuth: "nopasswd",
+      kind: "unsafeEntry",
+    });
     expect(result.current.unsafePrompt).toBeNull();
     expect(result.current.elevated).toBe(true);
 
     await act(() => result.current.handleToggleElevation()); // off
     expect(result.current.elevated).toBe(false);
     await act(() => result.current.handleToggleElevation()); // on again
-    expect(sftpElevationEnable).toHaveBeenLastCalledWith("s1", "root", false, null, null);
+    expect(sftpElevationEnable).toHaveBeenLastCalledWith("s1", "root", false, null);
     expect(result.current.unsafePrompt).not.toBeNull();
     expect(result.current.elevated).toBe(false);
   });

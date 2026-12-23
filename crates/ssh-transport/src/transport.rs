@@ -137,6 +137,8 @@ async fn drain_channel_ending(
     mut feed: Option<PasswordFeed>,
 ) -> Result<(ExecOutcome, DrainEnd), SshError> {
     let end;
+    // Issue #2023: `Some(wrote)` only for a command with a password feed.
+    let mut written = feed.is_some().then_some(false);
     let mut acc = ExecAccumulator::with_limit_and_sink(max_output_bytes, sink);
     loop {
         if acc.cap_reached() {
@@ -155,6 +157,7 @@ async fn drain_channel_ending(
                     ExecOutcome {
                         output: acc.into_output(),
                         cancelled: true,
+                        sudo_password_written: written,
                     },
                     DrainEnd::Stopped,
                 ));
@@ -170,7 +173,8 @@ async fn drain_channel_ending(
                         FeedStep::Wait => {}
                         FeedStep::Write => {
                             if let Some(pending) = feed.take() {
-                                let _ = channel.data_bytes(pending.into_line()).await;
+                                written =
+                                    Some(channel.data_bytes(pending.into_line()).await.is_ok());
                             }
                             let _ = channel.eof().await;
                         }
@@ -201,6 +205,7 @@ async fn drain_channel_ending(
         ExecOutcome {
             output: acc.into_output(),
             cancelled: false,
+            sudo_password_written: written,
         },
         end,
     ))

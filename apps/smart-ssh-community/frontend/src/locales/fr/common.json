@@ -103,7 +103,6 @@
       "hint": "Emplacement où cette instance stocke ses données. Affichage uniquement — le contenu des fichiers n’est pas affiché.",
       "database": "Base de données",
       "logs": "Journaux",
-      "hostKeys": "Clés d’hôte",
       "wrappingFile": "Fichier de clé du mot de passe principal",
       "mcpSettings": "Paramètres MCP",
       "speechModels": "Modèles vocaux",
@@ -456,7 +455,7 @@
       "exact": "Exact : {{patterns}}",
       "exactPerSegment": "Exact par partie : {{patterns}}",
       "pathScoped": "Même répertoire : {{patterns}}",
-      "lastArgOpen": "Dernier argument libre : {{patterns}}",
+      "lastArgOpen": "Tous les arguments suivants : {{patterns}}",
       "subcommand": "Tous les appels `{{names}}` : {{patterns}}",
       "tool": "Tous les appels `{{names}}` : {{patterns}}"
     },

@@ -10,7 +10,7 @@ use super::approval::ApprovedFileWrite;
 use ssh_manager_core::ai::{fence_untrusted, ChatMessage, MessageContent, Role, UntrustedKind};
 use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
-use ssh_manager_core::ssh::elevated::shell_single_quote;
+use ssh_manager_core::ssh::elevated::{sh_command_with_data_args, shell_single_quote};
 use ssh_manager_core::ssh::{CommandOutput, SshError};
 
 use crate::events::{emit_chat_action_result, ActionResultPayload, EventEmitter, PreviousFile};
@@ -18,7 +18,8 @@ use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
 use super::action_exec::{
-    check_for_injected_instructions, emit_action_error, emit_action_error_with_server_text,
+    check_for_injected_instructions, emit_action_error, emit_action_error_with_ai_text,
+    emit_action_error_with_server_text,
 };
 use super::chat_turn::{emit_activity_for_action, push_history_scoped};
 
@@ -190,6 +191,36 @@ async fn emit_sftp_error(
     .await
 }
 
+/// A file over [`MAX_READ_FILE_BYTES`] is not read. The app's message names
+/// the path (redacted by the emit helper); the AI's text names none
+/// (Spec 0039, section 3). `size` is known when `stat` reported it.
+async fn emit_too_large(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    path: &str,
+    size: Option<u64>,
+    persist: bool,
+) -> bool {
+    let limit = match size {
+        Some(size) => format!("{size} Bytes, Obergrenze {MAX_READ_FILE_BYTES} Bytes"),
+        None => format!("Obergrenze {MAX_READ_FILE_BYTES} Bytes"),
+    };
+    emit_action_error_with_ai_text(
+        session,
+        emitter,
+        session_id,
+        (
+            &format!("Datei '{path}' ist zu groß ({limit}) — wird nicht gelesen."),
+            &format!("Datei ist zu groß ({limit}) — wird nicht gelesen."),
+            path,
+        ),
+        None,
+        persist,
+    )
+    .await
+}
+
 /// Spec 0020, Abschnitt 4.1: liest die Datei per SFTP, lehnt sie über
 /// `MAX_READ_FILE_BYTES` mit klarer Meldung ab statt sie zu laden, läuft
 /// sonst durch denselben `OutputRedactor` wie Kommando-Output (Spec 0006,
@@ -255,18 +286,7 @@ pub(crate) async fn execute_read_remote_file(
     };
     if let Some(size) = size {
         if size > MAX_READ_FILE_BYTES {
-            return emit_action_error(
-                session,
-                emitter,
-                session_id,
-                format!(
-                    "Datei '{path}' ist zu groß ({size} Bytes, Obergrenze \
-                     {MAX_READ_FILE_BYTES} Bytes) — wird nicht gelesen."
-                ),
-                None,
-                persist,
-            )
-            .await;
+            return emit_too_large(session, emitter, session_id, &path, Some(size), persist).await;
         }
     }
 
@@ -288,18 +308,7 @@ pub(crate) async fn execute_read_remote_file(
 
     match raw {
         Ok(bytes) if bytes.len() as u64 > MAX_READ_FILE_BYTES => {
-            emit_action_error(
-                session,
-                emitter,
-                session_id,
-                format!(
-                    "Datei '{path}' ist zu groß (Obergrenze {MAX_READ_FILE_BYTES} Bytes) \
-                     — wird nicht gelesen."
-                ),
-                None,
-                persist,
-            )
-            .await
+            emit_too_large(session, emitter, session_id, &path, None, persist).await
         }
         Ok(bytes) => {
             // Activity record (Spec 0057): path, size and hash only — never
@@ -569,12 +578,12 @@ async fn write_via_sudo_fallback(
     old_size: Option<u64>,
     password: &secrecy::SecretString,
 ) -> Result<WriteDone, SshError> {
-    // The commands below go through the login shell of the server account,
-    // which `shell_single_quote` covers for every common shell except for
-    // control characters (csh/tcsh cannot quote them).
-    if path.chars().any(char::is_control) {
+    // The commands below carry the paths as octal digits (see
+    // `sh_command_with_data_args`), which every login shell reads the same
+    // way; only a NUL byte cannot be passed on.
+    if path.contains('\0') {
         return Err(SshError::ChannelError(
-            "Der Pfad enthält Steuerzeichen; erhöhtes Schreiben ist dafür nicht möglich".into(),
+            "Der Pfad enthält ein NUL-Zeichen; erhöhtes Schreiben ist dafür nicht möglich".into(),
         ));
     }
     let backup_path = if existed {
@@ -625,11 +634,10 @@ async fn write_via_sudo_fallback(
             })?;
     }
 
-    let install_cmd = under_posix_sh(&format!(
-        "sudo -S install -m {mode:o} -- {} {}",
-        shell_single_quote(&temp_name),
-        shell_single_quote(path)
-    ));
+    let install_cmd = sh_command_with_data_args(
+        &format!("sudo -S install -m {mode:o} -- \"$1\" \"$2\""),
+        &[&temp_name, path],
+    );
     let install_result = execute_privileged(approval, session, &install_cmd, password).await;
 
     // Temp-Datei aufräumen, unabhängig vom Ergebnis des `install`-Aufrufs.
@@ -790,13 +798,18 @@ pub(crate) async fn execute_write_remote_file(
                     ))
                     .await;
                 }
-                return emit_action_error(
+                return emit_action_error_with_ai_text(
                     session,
                     emitter,
                     session_id,
-                    format!(
-                        "Zugriff verweigert beim Schreiben von '{path}' — erhöhte Rechte nötig, \
-                         aber kein Sudo-Passwort für diesen Server hinterlegt."
+                    (
+                        &format!(
+                            "Zugriff verweigert beim Schreiben von '{path}' — erhöhte Rechte \
+                             nötig, aber kein Sudo-Passwort für diesen Server hinterlegt."
+                        ),
+                        "Zugriff verweigert beim Schreiben der Datei — erhöhte Rechte nötig, \
+                         aber kein Sudo-Passwort für diesen Server hinterlegt.",
+                        &path,
                     ),
                     code,
                     persist,

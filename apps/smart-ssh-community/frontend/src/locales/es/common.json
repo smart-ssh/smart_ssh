@@ -103,7 +103,6 @@
       "hint": "Dónde guarda sus datos esta instancia. Solo informativo: no se muestra el contenido de los archivos.",
       "database": "Base de datos",
       "logs": "Registros",
-      "hostKeys": "Claves de host",
       "wrappingFile": "Archivo de clave de la contraseña maestra",
       "mcpSettings": "Ajustes de MCP",
       "speechModels": "Modelos de voz",
@@ -456,7 +455,7 @@
       "exact": "Exacto: {{patterns}}",
       "exactPerSegment": "Exacto por parte: {{patterns}}",
       "pathScoped": "Mismo directorio: {{patterns}}",
-      "lastArgOpen": "Cualquier último argumento: {{patterns}}",
+      "lastArgOpen": "Cualquier argumento adicional: {{patterns}}",
       "subcommand": "Todas las llamadas a `{{names}}`: {{patterns}}",
       "tool": "Todas las llamadas a `{{names}}`: {{patterns}}"
     },

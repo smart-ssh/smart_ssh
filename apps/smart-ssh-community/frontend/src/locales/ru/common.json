@@ -103,7 +103,6 @@
       "hint": "Где этот экземпляр хранит данные. Только просмотр — содержимое файлов не показывается.",
       "database": "База данных",
       "logs": "Журналы",
-      "hostKeys": "Ключи хостов",
       "wrappingFile": "Файл ключа мастер-пароля",
       "mcpSettings": "Настройки MCP",
       "speechModels": "Речевые модели",
@@ -457,7 +456,7 @@
       "exact": "Точно: {{patterns}}",
       "exactPerSegment": "Точно по частям: {{patterns}}",
       "pathScoped": "Тот же каталог: {{patterns}}",
-      "lastArgOpen": "Любой последний аргумент: {{patterns}}",
+      "lastArgOpen": "Любые дальнейшие аргументы: {{patterns}}",
       "subcommand": "Все вызовы `{{names}}`: {{patterns}}",
       "tool": "Все вызовы `{{names}}`: {{patterns}}"
     },

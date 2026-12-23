@@ -317,11 +317,17 @@ pub(crate) async fn emit_action_error(
     persist: bool,
 ) -> bool {
     emit_chat_error(emitter, session_id, message.clone(), code);
+    record_action_error(session, message, persist).await
+}
+
+/// The history half shared by every action-error emitter: the AI sees
+/// `ai_text` as an `ActionError` result. Always returns `true`.
+async fn record_action_error(session: &Session, ai_text: String, persist: bool) -> bool {
     push_history_scoped(
         session,
         ChatMessage {
             role: Role::ActionResult,
-            content: MessageContent::ActionError(message),
+            content: MessageContent::ActionError(ai_text),
         },
         persist,
     )
@@ -329,14 +335,56 @@ pub(crate) async fn emit_action_error(
     true
 }
 
+/// The shared redaction contract of the two emit helpers below: `name` (a
+/// path or command the server or the AI chose) is passed raw; the redacted
+/// form is returned and replaces `name` in the app's `message`, which names
+/// it for the UI.
+fn redact_name(session: &Session, message: &str, name: &str) -> (String, String) {
+    let redacted = session.redactor.redact_text(name);
+    let message = if name.is_empty() {
+        message.to_string()
+    } else {
+        message.replace(name, &redacted)
+    };
+    (message, redacted)
+}
+
+/// Like [`emit_action_error`] for an error that names a path (or another name
+/// the server or the AI chose) in the UI text. `message` names the raw `name`
+/// (redacted here); the AI gets `ai_message`, which names nothing: a name
+/// reaches the AI only as the `source` of a fence (Spec 0039, section 3).
+pub(crate) async fn emit_action_error_with_ai_text(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    (message, ai_message, name): (&str, &str, &str),
+    code: Option<&'static str>,
+    persist: bool,
+) -> bool {
+    let (message, _) = redact_name(session, message, name);
+    crate::events::emit_chat_error_with_details(
+        emitter,
+        session_id,
+        message,
+        code,
+        crate::events::ChatErrorDetails {
+            ai_text: Some(ai_message.to_string()),
+            ..Default::default()
+        },
+    );
+    record_action_error(session, ai_message.to_string(), persist).await
+}
+
 /// Spec 0039, Abschnitte 1, 3 und 5: like [`emit_action_error`] for an error
 /// whose text the server controls (an SFTP status message, sudo's stderr, a
 /// transport error). `message` is the app's own part: the UI form names the
 /// path or command, the AI form does not, because a name the server or the
 /// AI chose must not stand outside the fence; `source` names it inside.
-/// `server_text` is redacted and fenced as `<stderr>` with `source`.
-/// The session then counts as having read untrusted content, and the
-/// injection check runs as for command output.
+/// `server_text` is redacted and fenced as `<stderr>` with `source`. `source`
+/// is passed raw and redacted here, as are its occurrences in `message`. The
+/// session then counts as having read untrusted content, and the injection
+/// check runs as for command output.
+///
 /// `leftover_paths` (Issue #2365) are entries a failed cleanup may have left on
 /// the server; they travel in a structured field, and the UI names them from
 /// that field in its translated text, not from the redacted server text.
@@ -354,9 +402,11 @@ pub(crate) async fn emit_action_error_with_server_text(
 ) -> bool {
     use ssh_manager_core::ai::{fence_untrusted, UntrustedKind};
     let server_text = session.redactor.redact_text(server_text);
+    // The UI text names the source as well; it must not show a secret in it.
+    let (message, source) = redact_name(session, message, source);
     let ai_text = format!(
         "{ai_message}:\n{}",
-        fence_untrusted(UntrustedKind::CommandStderr, source, &server_text)
+        fence_untrusted(UntrustedKind::CommandStderr, &source, &server_text)
     );
     crate::events::emit_chat_error_with_details(
         emitter,
@@ -369,15 +419,7 @@ pub(crate) async fn emit_action_error_with_server_text(
             ..Default::default()
         },
     );
-    push_history_scoped(
-        session,
-        ChatMessage {
-            role: Role::ActionResult,
-            content: MessageContent::ActionError(ai_text),
-        },
-        persist,
-    )
-    .await;
+    record_action_error(session, ai_text, persist).await;
     session
         .safety
         .untrusted_content_ingested
@@ -535,12 +577,19 @@ impl SudoFeedFacts {
 /// (unknown shell, non-POSIX shell syntax, `$'...'` quoting) or else the
 /// "not one simple call" reason. `None` when the command was cancelled or
 /// succeeded, did not start with `sudo`, no password is stored, the login is
-/// root, or sudo did ask.
+/// root, sudo did ask, or sudo passed its check without asking. `written` is
+/// the transport's own report (issue #2023) whether it wrote the password:
+/// `Some(true)` never gives the note; `Some(false)` gives the "no prompt" note
+/// unless the done marker line (the marker ending a stdout line, whatever
+/// precedes it) is in stdout (sudo passed its check). `None`
+/// (a transport that does not report it) falls back to looking for the markers
+/// in the output.
 pub(super) fn sudo_password_note(
     session: &Session,
     facts: &SudoFeedFacts,
     output: &CommandOutput,
     cancelled: bool,
+    written: Option<bool>,
 ) -> Option<&'static str> {
     if cancelled
         || output.exit_code == Some(0)
@@ -558,9 +607,17 @@ pub(super) fn sudo_password_note(
             None => Some(SUDO_NOTE_NOT_PLAIN),
         },
         Some((prompt, done)) => {
-            let asked = String::from_utf8_lossy(&output.stderr).contains(prompt.as_str());
-            let checked = String::from_utf8_lossy(&output.stdout).contains(done.as_str());
-            (!asked && !checked).then_some(SUDO_NOTE_NO_PROMPT)
+            let checked = done_marker_line(&output.stdout, done).is_some();
+            match written {
+                // sudo got past its check without a password (cached
+                // credentials, NOPASSWD): the failure is the command's own.
+                Some(false) => (!checked).then_some(SUDO_NOTE_NO_PROMPT),
+                Some(true) => None,
+                None => {
+                    let asked = String::from_utf8_lossy(&output.stderr).contains(prompt.as_str());
+                    (!asked && !checked).then_some(SUDO_NOTE_NO_PROMPT)
+                }
+            }
         }
     }
 }
@@ -578,14 +635,21 @@ impl SudoFeedFacts {
         let Some((_, done)) = &self.fed else {
             return;
         };
-        let line = format!("{done}\n");
-        if let Some(at) = stdout
-            .windows(line.len())
-            .position(|window| window == line.as_bytes())
-        {
-            stdout.drain(at..at + line.len());
+        if let Some(range) = done_marker_line(stdout, done) {
+            stdout.drain(range);
         }
     }
+}
+
+/// Byte range of the done marker plus its newline, wherever the marker starts
+/// in the line: a login shell may have written text without a newline just
+/// before the command, so the marker does not always start a line. The marker
+/// is unguessable per run (issue #2023).
+fn done_marker_line(stdout: &[u8], done: &str) -> Option<std::ops::Range<usize>> {
+    let line = format!("{done}\n");
+    let line = line.as_bytes();
+    let start = stdout.windows(line.len()).position(|w| w == line)?;
+    Some(start..start + line.len())
 }
 
 fn append_note(stderr: &mut Vec<u8>, note: &str) {
@@ -886,7 +950,6 @@ impl CommandReport<'_> {
             &err,
         );
         let code = err.code();
-        let source = session.redactor.redact_text(&command);
         // Boxed like the SFTP errors: keeps the command future small.
         Box::pin(emit_action_error_with_server_text(
             session,
@@ -897,7 +960,7 @@ impl CommandReport<'_> {
                 &format!("Kommando '{command}' konnte nicht ausgeführt werden"),
                 "Kommando konnte nicht ausgeführt werden",
             ),
-            (&source, &err.to_string()),
+            (&command, &err.to_string()),
             Some(code),
             &[],
             self.persist,
@@ -957,8 +1020,15 @@ pub(super) async fn execute_suggested_command(
         Ok(ExecOutcome {
             mut output,
             cancelled,
+            sudo_password_written,
         }) => {
-            if let Some(note) = sudo_password_note(session, &prepared_facts, &output, cancelled) {
+            if let Some(note) = sudo_password_note(
+                session,
+                &prepared_facts,
+                &output,
+                cancelled,
+                sudo_password_written,
+            ) {
                 append_note(&mut output.stderr, note);
             }
             prepared_facts.strip_done_marker(&mut output.stdout);

@@ -103,7 +103,6 @@
       "hint": "Var den här instansen lagrar sina data. Endast visning — filinnehåll visas inte.",
       "database": "Databas",
       "logs": "Loggar",
-      "hostKeys": "Värdnycklar",
       "wrappingFile": "Nyckelfil för huvudlösenord",
       "mcpSettings": "MCP-inställningar",
       "speechModels": "Talmodeller",
@@ -455,7 +454,7 @@
       "exact": "Exakt: {{patterns}}",
       "exactPerSegment": "Exakt per del: {{patterns}}",
       "pathScoped": "Samma katalog: {{patterns}}",
-      "lastArgOpen": "Valfritt sista argument: {{patterns}}",
+      "lastArgOpen": "Alla ytterligare argument: {{patterns}}",
       "subcommand": "Alla `{{names}}`-anrop: {{patterns}}",
       "tool": "Alla `{{names}}`-anrop: {{patterns}}"
     },

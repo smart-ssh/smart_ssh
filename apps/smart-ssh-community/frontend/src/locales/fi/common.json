@@ -103,7 +103,6 @@
       "hint": "Mihin tämä asennus tallentaa tietonsa. Vain näyttö – tiedostojen sisältöä ei näytetä.",
       "database": "Tietokanta",
       "logs": "Lokit",
-      "hostKeys": "Isäntäavaimet",
       "wrappingFile": "Pääsalasanan avaintiedosto",
       "mcpSettings": "MCP-asetukset",
       "speechModels": "Puhemallit",
@@ -455,7 +454,7 @@
       "exact": "Täsmälleen: {{patterns}}",
       "exactPerSegment": "Täsmälleen osittain: {{patterns}}",
       "pathScoped": "Sama hakemisto: {{patterns}}",
-      "lastArgOpen": "Mikä tahansa viimeinen argumentti: {{patterns}}",
+      "lastArgOpen": "Kaikki muut argumentit: {{patterns}}",
       "subcommand": "Kaikki `{{names}}`-kutsut: {{patterns}}",
       "tool": "Kaikki `{{names}}`-kutsut: {{patterns}}"
     },

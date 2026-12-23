@@ -68,15 +68,17 @@ fn window_in_foreground(app: &AppHandle) -> bool {
         && !window.is_minimized().unwrap_or(false)
 }
 
-/// The notification backend of this OS (Linux and Windows: native, with the
-/// plugin as fallback; elsewhere the plugin).
+/// The notification backend of this OS (Linux, macOS and Windows: native,
+/// with the plugin as fallback; elsewhere the plugin).
 fn notification_backend(app: &AppHandle) -> Box<dyn NotificationBackend> {
     let plugin = PluginBackend(app.clone());
     #[cfg(target_os = "linux")]
     return Box::new(super::linux::LinuxBackend::new(app.clone(), plugin));
     #[cfg(windows)]
     return Box::new(super::windows::WindowsBackend::new(app.clone(), plugin));
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    return super::macos::backend(app, plugin);
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     Box::new(plugin)
 }
 

@@ -103,7 +103,6 @@
       "hint": "Itt tárolja ez a példány az adatait. Csak megjelenítés – a fájltartalmak nem láthatók.",
       "database": "Adatbázis",
       "logs": "Naplók",
-      "hostKeys": "Gazdakulcsok",
       "wrappingFile": "Mesterjelszó-kulcsfájl",
       "mcpSettings": "MCP-beállítások",
       "speechModels": "Beszédmodellek",
@@ -455,7 +454,7 @@
       "exact": "Pontos: {{patterns}}",
       "exactPerSegment": "Pontos részenként: {{patterns}}",
       "pathScoped": "Ugyanaz a könyvtár: {{patterns}}",
-      "lastArgOpen": "Bármely utolsó argumentum: {{patterns}}",
+      "lastArgOpen": "Bármilyen további argumentum: {{patterns}}",
       "subcommand": "Az összes `{{names}}` hívás: {{patterns}}",
       "tool": "Az összes `{{names}}` hívás: {{patterns}}"
     },

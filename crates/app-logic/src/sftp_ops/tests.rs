@@ -214,6 +214,7 @@ impl TreeSftp {
             group: None,
             is_symlink: n.is_symlink,
             is_regular_file: Some(!n.is_dir && !n.is_symlink),
+            size_reported: true,
         }
     }
     fn missing(path: &str) -> SshError {
