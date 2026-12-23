@@ -214,3 +214,23 @@ async fn import_without_security_settings_removes_the_replaced_servers_from_the_
     f.backup.apply_import(&plan).await.unwrap();
     assert_eq!(allow_list(&f).await, serde_json::json!(["not-a-uuid"]));
 }
+
+/// While the move of the security settings is pending the allow list cannot
+/// be edited: a change set that removes a server fails and nothing is written.
+#[tokio::test(flavor = "multi_thread")]
+async fn change_set_delete_fails_while_the_settings_move_is_pending() {
+    let f = empty_fixture().await;
+    let snap = without_server_secrets(build("P", 2, 0, 0));
+    seed(&f, &snap).await;
+    f.db.security_store(tokio::runtime::Handle::current())
+        .reset_settings_move()
+        .await
+        .unwrap();
+    let cs = ChangeSet {
+        servers: vec![Change::Delete(snap.servers[1].id)],
+        ..Default::default()
+    };
+    assert!(apply_changes(&f.backup, &f.host_keys, &cs).await.is_err());
+    let read = read_snapshot(&f.backup, &f.host_keys).await.unwrap();
+    assert_eq!(read.servers.len(), 2);
+}
