@@ -1093,6 +1093,7 @@ async fn test_unsafe_question_comes_before_the_stop_prompt() {
     let consent = crate::elevated_sftp::UnsafeConsent {
         path: crate::test_support::elevation::PATH,
         sudo_auth: "nopasswd",
+        kind: "unsafeEntry",
     };
     let (probe, check) = crate::test_support::elevation::working_probes();
     let (mut t, log) = crate::test_support::elevation::transport(probe, check);

@@ -455,7 +455,7 @@
       "exact": "Exato: {{patterns}}",
       "exactPerSegment": "Exato por parte: {{patterns}}",
       "pathScoped": "Mesmo diretório: {{patterns}}",
-      "lastArgOpen": "Qualquer último argumento: {{patterns}}",
+      "lastArgOpen": "Quaisquer outros argumentos: {{patterns}}",
       "subcommand": "Todas as chamadas de `{{names}}`: {{patterns}}",
       "tool": "Todas as chamadas de `{{names}}`: {{patterns}}"
     },

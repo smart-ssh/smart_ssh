@@ -151,12 +151,19 @@ gilt dann für genau diesen Start. Scheitert eine Prüfung, kommt statt der
 Rückfrage zum Stoppen die Fehlermeldung. „Abbrechen“
 startet nichts und führt keinen sudo-Befehl aus. „Trotzdem starten“ wiederholt
 den Start einmal mit dieser Zustimmung; die App prüft dabei erneut und startet
-nur, wenn sie genau denselben unsicheren Pfad **und** dieselbe Anmeldeart bei
-sudo (ohne Passwort bzw. mit dem gespeicherten Passwort) meldet (dann mit der
-Warnung im Dateibrowser) oder der Pfad inzwischen sicher ist (dann ohne
-Warnung); meldet sie einen anderen unsicheren Pfad oder eine andere Anmeldeart
-(etwa weil sich die sudo-Regel inzwischen geändert hat), fragt die App erneut,
-und das gespeicherte Passwort wird nicht gesendet. Wechselt währenddessen
+nur, wenn sie genau denselben unsicheren Pfad, dieselbe Anmeldeart bei
+sudo (ohne Passwort bzw. mit dem gespeicherten Passwort) **und** dieselbe Art
+des Ergebnisses meldet (dann mit der Warnung im Dateibrowser) oder der Pfad
+inzwischen sicher ist (dann ohne Warnung). Die Art des Ergebnisses
+unterscheidet „die Prüfung ist gescheitert oder war nicht lesbar“ von „die
+Prüfung hat diesen Eintrag als unsicher gefunden“; beide können denselben Pfad
+nennen, und eine Zustimmung für das eine gilt nicht für das andere. Meldet die
+Prüfung einen anderen Pfad, eine andere Anmeldeart (etwa weil sich die
+sudo-Regel inzwischen geändert hat) oder eine andere Art des Ergebnisses, oder
+fehlt in der Zustimmung einer der drei Teile, fragt die App erneut, startet
+nichts, und das gespeicherte Passwort wird nicht gesendet. Ohne passende
+sudo-Regel und ohne gespeichertes Passwort bleibt es bei der Ablehnung ohne
+sudoers-Zeile, auch mit Zustimmung. Wechselt währenddessen
 die Verbindung oder der Modus, verfällt der offene Dialog. Die Zustimmung gilt für genau
 diesen einen Start und wird nirgends gespeichert; der nächste Start fragt
 erneut.

@@ -454,7 +454,7 @@
       "exact": "Nøyaktig: {{patterns}}",
       "exactPerSegment": "Nøyaktig per del: {{patterns}}",
       "pathScoped": "Samme katalog: {{patterns}}",
-      "lastArgOpen": "Vilkårlig siste argument: {{patterns}}",
+      "lastArgOpen": "Alle videre argumenter: {{patterns}}",
       "subcommand": "Alle `{{names}}`-kall: {{patterns}}",
       "tool": "Alle `{{names}}`-kall: {{patterns}}"
     },

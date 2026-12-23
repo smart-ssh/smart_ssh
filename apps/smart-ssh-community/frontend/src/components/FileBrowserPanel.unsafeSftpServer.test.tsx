@@ -113,7 +113,7 @@ describe("FileBrowserPanel unsafe sftp-server confirmation (Spec 0067, A3)", () 
     const unsafeResult = {
       warning: null, runningOperations: [], serverLogging: false, sudoAuth: null,
       active: false, targetUser: "root", sftpServerPath: "/usr/lib/openssh/sftp-server", failure: null,
-      unsafeSftpServerConfirmation: "/usr/lib/openssh", unsafeSftpServerAuth: "password",
+      unsafeSftpServerConfirmation: "/usr/lib/openssh", unsafeSftpServerAuth: "password", unsafeSftpServerKind: "checkFailed",
     };
     const openPrompt = async () => {
       vi.mocked(sftpElevationEnable).mockResolvedValue(unsafeResult);
@@ -165,6 +165,10 @@ describe("FileBrowserPanel unsafe sftp-server confirmation (Spec 0067, A3)", () 
       });
       await screen.findByRole("alert");
       expect(sftpElevationEnable).toHaveBeenCalledTimes(2);
-      expect(sftpElevationEnable).toHaveBeenLastCalledWith("session-1", "root", false, "/usr/lib/openssh", "password");
+      expect(sftpElevationEnable).toHaveBeenLastCalledWith("session-1", "root", false, {
+        path: "/usr/lib/openssh",
+        sudoAuth: "password",
+        kind: "checkFailed",
+      });
     });
 });

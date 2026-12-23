@@ -454,7 +454,7 @@
       "exact": "Tam: {{patterns}}",
       "exactPerSegment": "Parça başına tam: {{patterns}}",
       "pathScoped": "Aynı dizin: {{patterns}}",
-      "lastArgOpen": "Herhangi bir son argüman: {{patterns}}",
+      "lastArgOpen": "Sonraki tüm argümanlar: {{patterns}}",
       "subcommand": "Tüm `{{names}}` çağrıları: {{patterns}}",
       "tool": "Tüm `{{names}}` çağrıları: {{patterns}}"
     },

@@ -454,7 +454,7 @@
       "exact": "Ακριβές: {{patterns}}",
       "exactPerSegment": "Ακριβές ανά τμήμα: {{patterns}}",
       "pathScoped": "Ίδιος κατάλογος: {{patterns}}",
-      "lastArgOpen": "Οποιοδήποτε τελευταίο όρισμα: {{patterns}}",
+      "lastArgOpen": "Οποιαδήποτε επιπλέον ορίσματα: {{patterns}}",
       "subcommand": "Όλες οι κλήσεις `{{names}}`: {{patterns}}",
       "tool": "Όλες οι κλήσεις `{{names}}`: {{patterns}}"
     },
