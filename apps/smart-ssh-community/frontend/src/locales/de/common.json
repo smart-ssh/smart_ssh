@@ -636,7 +636,7 @@
     "SSH_SESSION_CLOSED": "Die Verbindung zum Server wurde unterbrochen. Erneut verbinden, um weiterzuarbeiten.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Verbindung abgebrochen, weil der Host-Key nicht bestätigt wurde. Wenn du dem Server vertraust: erneut verbinden und den Fingerprint prüfen.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Die Host-Key-Abfrage wurde nicht rechtzeitig beantwortet; der Key wurde nicht übernommen. Erneut verbinden.",
-    "HOST_KEYS_RESTART_REQUIRED": "Die gespeicherten Host-Keys konnten nach einem Import nicht neu geladen werden. Smart SSH neu starten, bevor Sie sich verbinden.",
+    "HOST_KEYS_RESTART_REQUIRED": "Die gespeicherten Host-Keys konnten nach einem Import nicht neu geladen werden. Starte Smart SSH neu, bevor du dich verbindest.",
     "SSH_CONNECTION_ABANDONED": "Verbindungsaufbau abgebrochen (z. B. durch ein Neuladen der App, während die Host-Key-Abfrage offen war). Erneut verbinden.",
     "SSH_CONNECT_CANCELLED": "Verbindung abgebrochen.",
     "AI_AUTH_FAILED": "Authentifizierung beim KI-Provider fehlgeschlagen – API-Key prüfen",

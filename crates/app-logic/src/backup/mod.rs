@@ -75,7 +75,7 @@ impl std::fmt::Display for BackupOpError {
             Self::Format(e) => write!(f, "{e}"),
             Self::KeyUnreadable => f.write_str("the stored backup key cannot be read"),
             Self::Store(e) => write!(f, "{e}"),
-            Self::HostKeys => f.write_str("the trusted host keys could not be prepared or written"),
+            Self::HostKeys => f.write_str("the trusted host keys could not be prepared or written, or they could not be reloaded after an import (restart the app)"),
             Self::Write => f.write_str("the backup file could not be written"),
             Self::Read => f.write_str("the backup file could not be read"),
             Self::Invalid(what) => write!(f, "the backup content is not valid: {what}"),

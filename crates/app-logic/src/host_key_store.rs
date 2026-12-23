@@ -429,6 +429,11 @@ impl HostKeyStore for DatabaseHostKeyStore {
         }
     }
 
+    /// `true` after a failed `reload`, see `reload_failed`.
+    fn restart_required(&self) -> bool {
+        self.reload_failed.load(Ordering::SeqCst)
+    }
+
     /// ERSETZT (statt anzuhängen) den gespeicherten Key für `(host, port,
     /// Algorithmus von `key`)`. Das ist der eigentliche Fix des
     /// unabhängigen Review-Passes: bestätigt der Nutzer einen `Mismatch`
@@ -440,10 +445,6 @@ impl HostKeyStore for DatabaseHostKeyStore {
     /// Key eines ANDEREN Algorithmus (bestätigt im `Mismatch`-Dialog) wird
     /// zusätzlich gespeichert (Koexistenz mehrerer Algorithmen bleibt
     /// erhalten, s. `key_algorithm`-Doc-Kommentar).
-    fn restart_required(&self) -> bool {
-        self.reload_failed.load(Ordering::SeqCst)
-    }
-
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError> {
         let mut known = lock_tolerating_poison(&self.known);
         if self.reload_failed.load(Ordering::SeqCst) {
