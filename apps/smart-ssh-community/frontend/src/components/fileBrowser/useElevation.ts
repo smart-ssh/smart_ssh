@@ -61,8 +61,8 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
   // Held only while the dialog is open — the consent is never remembered.
   const [unsafePrompt, setUnsafePrompt] = useState<UnsafePrompt | null>(null);
 
-  // A dialog opened on another connection must not start anything here.
   const lastUnsafeAuthRef = useRef<string | null>(null);
+  // A dialog opened on another connection must not start anything here.
   useEffect(() => {
     setUnsafePrompt(null);
     lastUnsafeAuthRef.current = null;
