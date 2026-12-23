@@ -103,7 +103,6 @@
       "hint": "此实例存放数据的位置。仅供显示——不会显示文件内容。",
       "database": "数据库",
       "logs": "日志",
-      "hostKeys": "主机密钥",
       "wrappingFile": "主密码密钥文件",
       "mcpSettings": "MCP 设置",
       "speechModels": "语音模型",

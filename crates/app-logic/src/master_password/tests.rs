@@ -1284,7 +1284,6 @@ fn test_t17_no_key_password_or_secret_in_the_log_or_the_diagnostics_bundle() {
             os_version: Some("15.1".to_string()),
             db_path: db.display().to_string(),
             log_dir: dir.path.display().to_string(),
-            host_key_path: dir.path.join("host_keys.json").display().to_string(),
             provider_types: Some(vec!["anthropic".to_string()]),
             server_count: Some(1),
         },

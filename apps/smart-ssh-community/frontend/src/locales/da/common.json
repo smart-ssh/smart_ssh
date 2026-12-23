@@ -103,7 +103,6 @@
       "hint": "Hvor denne instans gemmer sine data. Kun visning – filindhold vises ikke.",
       "database": "Database",
       "logs": "Logfiler",
-      "hostKeys": "Værtsnøgler",
       "wrappingFile": "Nøglefil til hovedadgangskode",
       "mcpSettings": "MCP-indstillinger",
       "speechModels": "Talemodeller",

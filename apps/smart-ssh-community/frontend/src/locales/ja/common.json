@@ -103,7 +103,6 @@
       "hint": "このインスタンスがデータを保存する場所です。表示のみで、ファイルの内容は表示されません。",
       "database": "データベース",
       "logs": "ログ",
-      "hostKeys": "ホストキー",
       "wrappingFile": "マスターパスワードの鍵ファイル",
       "mcpSettings": "MCP設定",
       "speechModels": "音声モデル",

@@ -158,7 +158,6 @@ pub struct DiagnosticsInput {
     pub os_version: Option<String>,
     pub db_path: String,
     pub log_dir: String,
-    pub host_key_path: String,
     /// Spec 0063 §2: "Provider-**Typen** (nicht Keys!)" — je konfiguriertem
     /// Provider nur `ProviderType::as_db_str()`, z. B. `["anthropic",
     /// "openai"]`. Absichtlich `Vec<String>`, kein `Vec<AiProviderConfig>`
@@ -208,8 +207,7 @@ pub fn build_diagnostics_bundle(
 
     out.push_str("## Datenpfade\n");
     out.push_str(&format!("Datenbank: {}\n", input.db_path));
-    out.push_str(&format!("Logs: {}\n", input.log_dir));
-    out.push_str(&format!("Host-Keys: {}\n\n", input.host_key_path));
+    out.push_str(&format!("Logs: {}\n\n", input.log_dir));
 
     out.push_str("## App-Zustand\n");
     out.push_str(&format!(
@@ -272,8 +270,6 @@ mod tests {
             os_version: Some("15.1".to_string()),
             db_path: "/Users/test/Library/Application Support/Smart SSH/smart-ssh.db".to_string(),
             log_dir: "/Users/test/Library/Logs/Smart SSH".to_string(),
-            host_key_path: "/Users/test/Library/Application Support/Smart SSH/host_keys.json"
-                .to_string(),
             provider_types: Some(vec!["anthropic".to_string()]),
             server_count: Some(3),
         }
@@ -288,7 +284,10 @@ mod tests {
         assert!(bundle.contains("aarch64"));
         assert!(bundle.contains("15.1"));
         assert!(bundle.contains("smart-ssh.db"));
-        assert!(bundle.contains("Smart SSH/host_keys.json") || bundle.contains("host_keys.json"));
+        // Issue #2034: the host keys live in the database; the bundle names
+        // no host-key file path.
+        assert!(!bundle.contains("host_keys.json"));
+        assert!(!bundle.contains("Host-Keys:"));
         assert!(bundle.contains("anthropic"));
         assert!(bundle.contains("Server: 3"));
     }

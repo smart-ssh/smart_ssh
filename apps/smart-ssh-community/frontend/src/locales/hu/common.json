@@ -103,7 +103,6 @@
       "hint": "Itt tárolja ez a példány az adatait. Csak megjelenítés – a fájltartalmak nem láthatók.",
       "database": "Adatbázis",
       "logs": "Naplók",
-      "hostKeys": "Gazdakulcsok",
       "wrappingFile": "Mesterjelszó-kulcsfájl",
       "mcpSettings": "MCP-beállítások",
       "speechModels": "Beszédmodellek",

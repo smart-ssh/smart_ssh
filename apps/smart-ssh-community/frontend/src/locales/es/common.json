@@ -103,7 +103,6 @@
       "hint": "Dónde guarda sus datos esta instancia. Solo informativo: no se muestra el contenido de los archivos.",
       "database": "Base de datos",
       "logs": "Registros",
-      "hostKeys": "Claves de host",
       "wrappingFile": "Archivo de clave de la contraseña maestra",
       "mcpSettings": "Ajustes de MCP",
       "speechModels": "Modelos de voz",
