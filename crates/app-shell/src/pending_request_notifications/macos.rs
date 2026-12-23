@@ -5,7 +5,7 @@
 //! builds) the center cannot be used (the OS aborts), so the plugin backend
 //! shows the notification instead.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 use app_logic::pending_request_notifier::PendingRequestId;
 use block2::{DynBlock, RcBlock};
@@ -19,6 +19,7 @@ use objc2_user_notifications::{
     UNNotificationRequest, UNNotificationResponse, UNUserNotificationCenter,
     UNUserNotificationCenterDelegate,
 };
+use ssh_manager_core::sync::lock_tolerating_poison;
 use tauri::AppHandle;
 
 use super::activate_pending_request;
@@ -39,30 +40,18 @@ pub(super) fn backend(app: &AppHandle, plugin: PluginBackend) -> Box<dyn Notific
         .setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     // The center holds its delegate weakly; this one lives as long as the app.
     std::mem::forget(delegate);
-    Box::new(CenterBackend::new(SystemCenter::default()))
+    Box::new(CenterBackend::new(SystemCenter))
 }
 
-struct SystemCenter {
-    /// The denial was logged already.
-    denied_logged: std::sync::Arc<AtomicBool>,
-}
-
-impl Default for SystemCenter {
-    fn default() -> Self {
-        Self {
-            denied_logged: std::sync::Arc::new(AtomicBool::new(false)),
-        }
-    }
-}
+#[derive(Default)]
+struct SystemCenter;
 
 impl Center for SystemCenter {
-    fn request_authorization(&self) {
-        let logged = self.denied_logged.clone();
+    fn request_authorization(&self, done: super::center::Done) {
+        let done = Mutex::new(Some(done));
         let handler = RcBlock::new(move |granted: Bool, _error: *mut NSError| {
-            // Once per run, without content (Spec 0094); the request flow and
-            // the Dock bounce are not affected.
-            if !granted.as_bool() && !logged.swap(true, Ordering::Relaxed) {
-                tracing::warn!("notification authorization was not granted");
+            if let Some(done) = lock_tolerating_poison(&done).take() {
+                done(granted.as_bool());
             }
         });
         UNUserNotificationCenter::currentNotificationCenter()
@@ -70,6 +59,12 @@ impl Center for SystemCenter {
                 UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
                 &handler,
             );
+    }
+
+    fn authorization_denied(&self) {
+        // Without content (Spec 0094); the request flow and the Dock bounce
+        // are not affected.
+        tracing::warn!("notification authorization was not granted");
     }
 
     fn add(&self, identifier: &str, title: &str, body: &str) {
