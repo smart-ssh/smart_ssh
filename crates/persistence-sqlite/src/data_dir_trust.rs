@@ -19,6 +19,8 @@ mod acl;
 mod create;
 #[cfg(any(windows, test))]
 mod rules;
+#[cfg(any(windows, test))]
+pub(crate) use rules::DaclRule;
 #[cfg(windows)]
 mod win_create;
 #[cfg(unix)]
@@ -270,51 +272,6 @@ fn current_uid() -> u32 {
     uid
 }
 
-/// ACE flag: the entry only applies to children of the folder, not to the
-/// folder itself.
-#[cfg(any(windows, test))]
-const ACE_INHERIT_ONLY: u8 = 0x08;
-
-/// Which Windows rule applies to a folder.
-#[cfg(any(windows, test))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DaclRule {
-    /// The data directory or the pointer file itself: any write right counts.
-    Leaf,
-    /// A folder on the way to it: only rights that let another user replace
-    /// or take over the entries below count (delete the folder or one of its
-    /// children, change the DACL or owner, generic write/all). "Create
-    /// files/folders" (e.g. Users on `C:\`) does not touch existing entries.
-    /// Inherit-only entries do not apply to the folder itself; what they
-    /// grant on the next folder down shows in that folder's own DACL, which is
-    /// checked too.
-    Ancestor,
-}
-
-/// Pure rule for one allow ACE of a folder's DACL held by a broad principal:
-/// whether it makes the folder untrusted under `rule`. `mask` is the ACE's
-/// access mask, `ace_flags` its flags byte.
-#[cfg(any(windows, test))]
-pub(crate) fn broad_allow_ace_refuses(rule: DaclRule, ace_flags: u8, mask: u32) -> bool {
-    const FILE_WRITE_DATA: u32 = 0x0002;
-    const FILE_APPEND_DATA: u32 = 0x0004;
-    const FILE_DELETE_CHILD: u32 = 0x0040;
-    const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
-    const DELETE: u32 = 0x0001_0000;
-    const WRITE_DAC: u32 = 0x0004_0000;
-    const WRITE_OWNER: u32 = 0x0008_0000;
-    const GENERIC_WRITE: u32 = 0x4000_0000;
-    const GENERIC_ALL: u32 = 0x1000_0000;
-    let replace =
-        FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL;
-    match rule {
-        DaclRule::Leaf => {
-            mask & (replace | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES) != 0
-        }
-        DaclRule::Ancestor => ace_flags & ACE_INHERIT_ONLY == 0 && mask & replace != 0,
-    }
-}
-
 /// A reparse point (symbolic link or junction) followed while resolving a
 /// path (Windows).
 #[cfg(windows)]
@@ -405,8 +362,8 @@ fn walk_path(path: &Path) -> std::io::Result<(std::path::PathBuf, Vec<FollowedLi
                         "the path prefix {text} names a device"
                     )));
                 }
-                if let Some(letter) = rules::prefix_drive_letter(&text) {
-                    windows_dacl::check_drive_is_local_volume(letter)?;
+                if let Some(name) = rules::prefix_dos_device_name(&text) {
+                    windows_dacl::check_dos_device_is_local_volume(&name)?;
                 }
                 resolved = PathBuf::from(p);
             }
@@ -872,17 +829,18 @@ pub(crate) mod windows_dacl {
         open_folder_no_follow(path).and_then(|dir| check_trusted_handle(&dir, DaclRule::Ancestor))
     }
 
-    /// Refuses a drive letter that is not a local volume (`subst`, mapped
-    /// network drive): the walk would judge the alias path, not the folder
-    /// behind it. Failing to query the drive is a refusal too.
-    pub(super) fn check_drive_is_local_volume(letter: char) -> std::io::Result<()> {
-        let name: Vec<u16> = format!("{letter}:").encode_utf16().chain(Some(0)).collect();
+    /// Refuses a DOS device name (drive letter, volume GUID, any alias) that
+    /// is not exactly a local volume (`subst`, mapped network drive, a folder
+    /// of a volume): the walk would judge the alias path, not the folder
+    /// behind it. Failing to query the device is a refusal too.
+    pub(super) fn check_dos_device_is_local_volume(letter: &str) -> std::io::Result<()> {
+        let name: Vec<u16> = letter.encode_utf16().chain(Some(0)).collect();
         let mut buf = vec![0u16; 1024];
         // SAFETY: `name` is NUL-terminated, `buf` has the given length.
         let written = unsafe { QueryDosDeviceW(name.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
         if written == 0 {
             return Err(std::io::Error::other(format!(
-                "cannot tell what the drive {letter}: is"
+                "cannot tell what the device {letter} is"
             )));
         }
         // The result is a list of NUL-separated strings; the first is the
@@ -893,7 +851,7 @@ pub(crate) mod windows_dacl {
             Ok(())
         } else {
             Err(std::io::Error::other(format!(
-                "the drive {letter}: is a substituted or network drive ({target})"
+                "{letter} is not a local volume ({target})"
             )))
         }
     }

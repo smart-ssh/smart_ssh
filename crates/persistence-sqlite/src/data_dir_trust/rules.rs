@@ -64,19 +64,59 @@ pub(crate) enum PrincipalClass {
     Named,
 }
 
+/// ACE flag: the entry only applies to children of the folder, not to the
+/// folder itself.
+const ACE_INHERIT_ONLY: u8 = 0x08;
+
+/// Which Windows rule applies to a folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DaclRule {
+    /// The data directory or the pointer file itself: any write right counts.
+    Leaf,
+    /// A folder on the way to it: only rights that let another user replace
+    /// or take over the entries below count (delete the folder or one of its
+    /// children, change the DACL or owner, generic write/all). "Create
+    /// files/folders" (e.g. Users on `C:\`) does not touch existing entries.
+    /// Inherit-only entries do not apply to the folder itself; what they
+    /// grant on the next folder down shows in that folder's own DACL, which is
+    /// checked too.
+    Ancestor,
+}
+
+/// Pure rule for one allow ACE of a folder's DACL held by a broad principal:
+/// whether it makes the folder untrusted under `rule`. `mask` is the ACE's
+/// access mask, `ace_flags` its flags byte.
+pub(crate) fn broad_allow_ace_refuses(rule: DaclRule, ace_flags: u8, mask: u32) -> bool {
+    const FILE_WRITE_DATA: u32 = 0x0002;
+    const FILE_APPEND_DATA: u32 = 0x0004;
+    const FILE_DELETE_CHILD: u32 = 0x0040;
+    const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+    const DELETE: u32 = 0x0001_0000;
+    const WRITE_DAC: u32 = 0x0004_0000;
+    const WRITE_OWNER: u32 = 0x0008_0000;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    const GENERIC_ALL: u32 = 0x1000_0000;
+    let replace =
+        FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL;
+    match rule {
+        DaclRule::Leaf => {
+            mask & (replace | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES) != 0
+        }
+        DaclRule::Ancestor => ace_flags & ACE_INHERIT_ONLY == 0 && mask & replace != 0,
+    }
+}
+
 /// Whether an allow ACE of `class` makes a folder untrusted under `rule`. A
 /// broad principal is judged by `rule`; a named principal only on a chain
 /// folder (`Ancestor`), by the same rights: it may be a group as large as the
 /// broad ones, and resolving group membership is not attempted. The leaf rule
 /// stays as it was for named principals.
-#[cfg(any(windows, test))]
 pub(crate) fn allow_ace_refuses(
-    rule: super::DaclRule,
+    rule: DaclRule,
     class: PrincipalClass,
     ace_flags: u8,
     mask: u32,
 ) -> bool {
-    use super::{broad_allow_ace_refuses, DaclRule};
     match (class, rule) {
         (PrincipalClass::Trusted, _) => false,
         (PrincipalClass::Broad, rule) => broad_allow_ace_refuses(rule, ace_flags, mask),
@@ -140,25 +180,39 @@ pub(crate) fn drive_relative_target(target: &str) -> bool {
     }
 }
 
-/// The drive letter a path prefix names (`C:`, `\\?\C:`), if any.
-pub(crate) fn prefix_drive_letter(prefix: &str) -> Option<char> {
-    let rest = prefix.strip_prefix("\\\\?\\").unwrap_or(prefix);
-    let mut chars = rest.chars();
-    match (chars.next(), chars.next(), chars.next()) {
-        (Some(letter), Some(':'), None) if letter.is_ascii_alphabetic() => {
-            Some(letter.to_ascii_uppercase())
+/// The DOS device name a path prefix goes through (`C:`, `\\?\D:`,
+/// `\\?\Volume{GUID}`, `\\?\ALIAS`), if any. A UNC prefix (`\\server\share`,
+/// `\\?\UNC\…`) names no DOS device and returns `None`; the device namespace
+/// (`\\.\`) is refused before this is asked.
+pub(crate) fn prefix_dos_device_name(prefix: &str) -> Option<String> {
+    let prefix = prefix.replace('/', "\\");
+    let name = match prefix.strip_prefix("\\\\?\\") {
+        Some(rest) => {
+            let unc = rest
+                .get(..4)
+                .is_some_and(|p| p.eq_ignore_ascii_case("UNC\\"));
+            if unc || rest.eq_ignore_ascii_case("UNC") {
+                return None;
+            }
+            rest
         }
-        _ => None,
-    }
+        None if prefix.starts_with("\\\\") => return None,
+        None => prefix.as_str(),
+    };
+    Some(name.to_owned())
 }
 
-/// Whether the DOS device target of a drive letter (`QueryDosDevice`) is a
-/// local volume. A `subst` drive (`\??\C:\folder`), a mapped network drive
-/// (`\Device\LanmanRedirector\…`, `\Device\Mup\…`) and anything else is an
-/// alias whose real folder is not the one the walk would judge.
+/// Whether the DOS device target of a name (`QueryDosDevice`) is exactly a
+/// local volume device (`\Device\HarddiskVolume3`). A `subst` drive
+/// (`\??\C:\folder`), a mapped network drive (`\Device\LanmanRedirector\…`,
+/// `\Device\Mup\…`), a folder below a volume device
+/// (`\Device\HarddiskVolume3\folder`) and anything else is an alias whose real
+/// folder is not the one the walk would judge.
 pub(crate) fn drive_target_is_local_volume(target: &str) -> bool {
-    const LOCAL: &str = "\\device\\harddisk";
+    const LOCAL: &str = "\\device\\harddiskvolume";
     target
         .get(..LOCAL.len())
-        .is_some_and(|p| p.eq_ignore_ascii_case(LOCAL))
+        .filter(|p| p.eq_ignore_ascii_case(LOCAL))
+        .and_then(|_| target.get(LOCAL.len()..))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }

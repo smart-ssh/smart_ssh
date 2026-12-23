@@ -1206,7 +1206,8 @@ mod unix {
 
 /// The Windows ACE rule is pure, so it is tested on every host.
 mod dacl_rule {
-    use crate::data_dir_trust::{broad_allow_ace_refuses, DaclRule};
+    use crate::data_dir_trust::rules::broad_allow_ace_refuses;
+    use crate::data_dir_trust::DaclRule;
 
     const FILE_WRITE_DATA: u32 = 0x0002;
     const FILE_APPEND_DATA: u32 = 0x0004;
@@ -1318,7 +1319,7 @@ mod dacl_rule {
 mod chain_rules {
     use crate::data_dir_trust::rules::{
         allow_ace_refuses, classify_ace, device_namespace_prefix, drive_relative_target,
-        drive_target_is_local_volume, prefix_drive_letter, reserved_component, AceKind,
+        drive_target_is_local_volume, prefix_dos_device_name, reserved_component, AceKind,
         PrincipalClass,
     };
     use crate::data_dir_trust::DaclRule;
@@ -1455,15 +1456,28 @@ mod chain_rules {
 
     #[test]
     fn test_drive_alias_is_not_a_local_volume() {
-        assert_eq!(prefix_drive_letter("c:"), Some('C'));
-        assert_eq!(prefix_drive_letter("\\\\?\\D:"), Some('D'));
-        assert_eq!(prefix_drive_letter("\\\\srv\\share"), None);
+        let name = |p: &str| prefix_dos_device_name(p);
+        assert_eq!(name("c:").as_deref(), Some("c:"));
+        assert_eq!(name("\\\\?\\D:").as_deref(), Some("D:"));
+        // Every non-UNC verbatim prefix goes through a DOS device lookup.
+        assert_eq!(name("\\\\?\\Volume{1-2}").as_deref(), Some("Volume{1-2}"));
+        assert_eq!(name("\\\\?\\ALIAS").as_deref(), Some("ALIAS"));
+        assert_eq!(name("//?/ALIAS").as_deref(), Some("ALIAS"));
+        assert_eq!(name("\\\\srv\\share"), None);
+        assert_eq!(name("\\\\?\\UNC\\srv\\share"), None);
+        assert_eq!(name("\\\\?\\unc"), None);
         assert!(drive_target_is_local_volume("\\Device\\HarddiskVolume3"));
         // subst, mapped network drive, anything unknown or empty.
         for alias in [
             "\\??\\C:\\folder",
             "\\Device\\LanmanRedirector\\;Z:000\\srv\\share",
             "\\Device\\Mup\\srv",
+            // A folder below a volume device is not the volume itself.
+            "\\Device\\HarddiskVolume3\\folder",
+            "\\Device\\HarddiskVolume3\\",
+            "\\Device\\HarddiskVolume",
+            "\\Device\\HarddiskVolume3x",
+            "\\Device\\HarddiskVolumeShadowCopy1",
             "",
             "\u{e4}\u{e4}",
         ] {
@@ -1496,6 +1510,9 @@ mod windows {
             let err = check_data_dir(&tmp.path().join(name)).unwrap_err();
             assert!(err.contains("reserved device name"), "{name}: {err}");
         }
+        // The same names through the device namespace are refused as devices.
+        let err = check_data_dir(std::path::Path::new("\\\\.\\nul")).unwrap_err();
+        assert!(err.contains("names a device"), "{err}");
     }
 
     #[test]
@@ -1520,7 +1537,7 @@ mod windows {
             .args([letter, "/d"])
             .status();
         let err = result.unwrap_err();
-        assert!(err.contains("substituted or network drive"), "{err}");
+        assert!(err.contains("not a local volume"), "{err}");
     }
 
     #[test]
@@ -1825,6 +1842,67 @@ mod windows {
             let err = check_data_dir(&link.join("data")).unwrap_err();
             assert!(err.contains("ends in a space or a dot"), "{err}");
         }
+    }
+
+    #[test]
+    fn test_link_with_a_drive_relative_target_is_refused() {
+        // `C:foo` means "foo in the current folder of drive C", which differs
+        // per process: it cannot be resolved to the folder that was checked.
+        let tmp = tempfile::tempdir().unwrap();
+        let link = tmp.path().join("link");
+        if let Err(e) = std::os::windows::fs::symlink_dir("C:foo", &link) {
+            skip_or_fail(&format!("cannot create the symlink: {e}"));
+            return;
+        }
+        let err = check_data_dir(&link.join("data")).unwrap_err();
+        assert!(err.contains("drive-relative target"), "{err}");
+    }
+
+    #[test]
+    fn test_missing_dir_under_a_parent_others_can_modify_is_refused_before_creating() {
+        use crate::data_dir_trust::win_create::check_existing_part;
+        // Users (broad) and a named principal (LOCAL SERVICE): both make the
+        // existing part untrusted, and nothing is created.
+        for sid in ["S-1-5-32-545", "S-1-5-19"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let parent = tmp.path().join("parent");
+            std::fs::create_dir(&parent).unwrap();
+            icacls(&[
+                parent.to_str().unwrap(),
+                "/grant",
+                &format!("*{sid}:(OI)(CI)(M)"),
+            ]);
+            let missing = parent.join("a").join("data");
+            let err = check_existing_part(&missing).unwrap_err();
+            assert!(
+                err.contains(&format!("the parent directory {}", parent.display())),
+                "{sid}: {err}"
+            );
+            assert!(!parent.join("a").exists(), "{sid}: a folder was created");
+        }
+    }
+
+    #[test]
+    fn test_missing_dir_under_a_trusted_parent_is_rooted_at_the_resolved_path() {
+        use crate::data_dir_trust::win_create::check_existing_part;
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = tmp.path().join("link");
+        junction(&link, &real);
+        let rooted = check_existing_part(&link.join("a").join("data")).expect("trusted parent");
+        assert_eq!(
+            std::fs::canonicalize(rooted.parent().unwrap().parent().unwrap()).unwrap(),
+            std::fs::canonicalize(&real).unwrap()
+        );
+        assert!(rooted.ends_with(std::path::Path::new("a").join("data")));
+        assert!(
+            !real.join("a").exists(),
+            "check_existing_part creates nothing"
+        );
+        // A `..` after a missing folder has an unknown target.
+        let err = check_existing_part(&real.join("a").join("..").join("data")).unwrap_err();
+        assert!(err.contains("\"..\""), "{err}");
     }
 
     #[test]
