@@ -534,10 +534,11 @@ impl SudoFeedFacts {
 /// (unknown shell, non-POSIX shell syntax, `$'...'` quoting) or else the
 /// "not one simple call" reason. `None` when the command was cancelled or
 /// succeeded, did not start with `sudo`, no password is stored, the login is
-/// root, or sudo did ask. `written` is the transport's own report (issue
+/// root, sudo did ask, or sudo passed its check without asking. `written` is the transport's own report (issue
 /// #2023) whether it accepted the prompt and wrote the password: `Some(false)`
-/// is the "no prompt" note whatever the output contains (the marker can sit in
-/// other output without being the whole last stderr line); `None` (a
+/// is the "no prompt" note whatever the prompt marker in the output says (it can
+/// sit there without being the whole last stderr line), unless the done marker
+/// shows that sudo passed its check; `None` (a
 /// transport that does not report it) falls back to looking for the markers
 /// in the output.
 pub(super) fn sudo_password_note(
@@ -562,12 +563,18 @@ pub(super) fn sudo_password_note(
             Some(ShellRefusal::DollarQuoting) => Some(SUDO_NOTE_DOLLAR_QUOTING),
             None => Some(SUDO_NOTE_NOT_PLAIN),
         },
-        Some(_) if written == Some(false) => Some(SUDO_NOTE_NO_PROMPT),
-        Some(_) if written == Some(true) => None,
         Some((prompt, done)) => {
-            let asked = String::from_utf8_lossy(&output.stderr).contains(prompt.as_str());
             let checked = String::from_utf8_lossy(&output.stdout).contains(done.as_str());
-            (!asked && !checked).then_some(SUDO_NOTE_NO_PROMPT)
+            match written {
+                // sudo got past its check without a password (cached
+                // credentials, NOPASSWD): the failure is the command's own.
+                Some(false) => (!checked).then_some(SUDO_NOTE_NO_PROMPT),
+                Some(true) => None,
+                None => {
+                    let asked = String::from_utf8_lossy(&output.stderr).contains(prompt.as_str());
+                    (!asked && !checked).then_some(SUDO_NOTE_NO_PROMPT)
+                }
+            }
         }
     }
 }
