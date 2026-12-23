@@ -20,7 +20,8 @@ fn test_sh_command_with_data_args_delivers_exact_bytes() {
 }
 
 /// A path near `PATH_MAX` decodes in linear time (it used to take minutes),
-/// and the helper has no name a shell predefines (mksh aliases `r`).
+/// the helper has no name a shell predefines (mksh aliases `r`), and
+/// `LC_ALL=C` is set before the first command substitution.
 #[test]
 fn test_sh_command_with_data_args_decodes_long_args_quickly() {
     let long = format!("/{}\n", "a".repeat(4094));
