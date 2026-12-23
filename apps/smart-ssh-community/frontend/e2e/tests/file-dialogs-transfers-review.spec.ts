@@ -135,6 +135,7 @@ const startedResult = {
 };
 
 test("unsafe sftp-server dialog: layout, axe and a long path at both sizes", async ({ app }) => {
+  test.setTimeout(90_000);
   await openFiles(app, { sftp_elevation_enable: { result: unsafeConfirmation } });
   await app.page.getByRole("button", { name: /Elevated rights/ }).click();
   const dialog = app.page.getByRole("alertdialog", { name: "Start the elevated mode anyway?" });

@@ -191,9 +191,11 @@ Prüfungen aus A1–A3 bleiben unverändert.
   Rechten“), **nie** standardmäßig an und **nicht gespeichert**: Nach
   Verbindungstrennung oder App-Neustart ist er wieder aus.
 - **Fokus** (Issue #2059): Der Umschalter bleibt während der Prüfung
-  fokussierbar (nur als nicht verfügbar markiert). Schließt einer der
-  Dialoge (Fehler, unsicherer sftp-server, Beenden), geht der Fokus zurück
-  auf ihn. Beginnt der Modus, wandert der Fokus auf „Erhöhte Rechte
+  fokussierbar (nur als nicht verfügbar markiert). Schließt der Fehler-
+  oder der unsichere-sftp-server-Dialog, geht der Fokus zurück auf ihn.
+  Bricht der Nutzer den Beenden-Dialog ab, bleibt der Fokus auf „Erhöhte
+  Rechte beenden“ im Banner; bestätigt er ihn, endet der Modus und der Fokus
+  wird nicht gesetzt. Beginnt der Modus, wandert der Fokus auf „Erhöhte Rechte
   beenden“ im Banner, aber nur, wenn er sonst verloren wäre; hat der Nutzer
   ihn währenddessen selbst gesetzt, bleibt er dort.
 - **Unübersehbare Kennzeichnung**, solange aktiv: farbiger Rahmen um den
