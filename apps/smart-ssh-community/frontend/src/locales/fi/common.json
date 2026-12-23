@@ -767,7 +767,9 @@
     "startFailed": "MCP-palvelin ei käynnistynyt.",
     "tokenRenewedAfterFailure": "Pääsytunniste uusittiin, ja se uusitaan uudelleen, kun palvelin käynnistyy, joten siepattu kopio on hyödytön. Syötä pääsytunniste MCP-asiakkaisiisi vasta, kun palvelin on käynnissä.",
     "tokenNotRenewedAfterFailure": "Pääsytunnistetta ei voitu uusia, joten palvelin pysyy pois päältä. Yritä uudelleen kytkemällä se pois päältä ja takaisin päälle.",
-    "tokenShownWhileRunning": "Pääsytunniste ja asiakkaan määritys näkyvät, kun palvelin on käynnissä."
+    "tokenShownWhileRunning": "Pääsytunniste ja asiakkaan määritys näkyvät, kun palvelin on käynnissä.",
+    "startFailedMarker": "MCP-palvelin ei käynnistynyt: sovellus ei voinut päivittää turvamerkintäänsä (asetustiedostossa ja salatussa tietokannassa), joten se ei avannut porttia. Tarkista, että molempiin voi kirjoittaa, ja kytke palvelin pois ja takaisin päälle.",
+    "markerNotStored": "MCP-palvelin on käynnissä, mutta sovellus ei voinut tallentaa turvamerkintäänsä (asetustiedostoon ja salattuun tietokantaan). Tunniste uusitaan kerran seuraavassa käynnistyksessä; MCP-asiakkaasi tarvitsevat silloin uuden tunnisteen. Tarkista, että molempiin voi kirjoittaa."
   },
   "firstRunNotice": {
     "title": "Ennen aloitusta",

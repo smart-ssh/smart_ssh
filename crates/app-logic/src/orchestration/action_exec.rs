@@ -15,7 +15,9 @@ mod risk;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use decide_proposed::{decide_proposed_command, ProposedCommandDecision};
-pub(crate) use execute::{emit_action_error, emit_action_error_with_server_text};
+pub(crate) use execute::{
+    emit_action_error, emit_action_error_with_ai_text, emit_action_error_with_server_text,
+};
 pub(crate) use injection::{
     announce_session_setup_notices, check_for_injected_instructions, INJECTION_REASON_MARKER,
 };

@@ -216,8 +216,8 @@ fn prepared(command: &str, password: Option<std::sync::Arc<SecretString>>) -> Pr
 }
 
 /// Spec 0018, Abschnitt 5: the stored sudo password is handed to the
-/// transport (which writes it after the prompt marker) only for a command
-/// that was rewritten to read it.
+/// transport (which writes it once the prompt marker is the whole last line)
+/// only for a command that was rewritten to read it.
 #[test]
 fn test_sudo_password_is_handed_over_only_with_the_stdin_flag() {
     let with_sudo = prepared("sudo ls", secret("pw"));
@@ -476,19 +476,83 @@ fn test_sudo_that_asked_or_passed_the_check_gets_no_note() {
     let mut checked = failed("ls: cannot access 'x'\n");
     checked.stdout = format!("{DONE}\n").into_bytes();
     for output in [asked, checked] {
-        assert_eq!(sudo_password_note(&session, &facts, &output, false), None);
+        assert_eq!(
+            sudo_password_note(&session, &facts, &output, false, None),
+            None
+        );
     }
     assert_eq!(
-        sudo_password_note(&session, &facts, &failed("pam: code:"), false),
+        sudo_password_note(&session, &facts, &failed("pam: code:"), false, None),
         Some(SUDO_NOTE_NO_PROMPT)
     );
     // Cancelled or succeeded: no note.
     assert_eq!(
-        sudo_password_note(&session, &facts, &failed("x"), true),
+        sudo_password_note(&session, &facts, &failed("x"), true, None),
         None
     );
     assert_eq!(
-        sudo_password_note(&session, &facts, &output(""), false),
+        sudo_password_note(&session, &facts, &output(""), false, None),
+        None
+    );
+}
+
+/// Issue #2023, whole path: the transport's report reaches the note in the
+/// result. A password that was written gets no note although the output has
+/// no prompt marker (which the old guess would have blamed on sudo).
+#[tokio::test]
+async fn test_sudo_written_report_suppresses_the_note_in_the_result() {
+    let transport = MockSshTransport::default()
+        .with_sudo_password_written(true)
+        .with_response(sudo_fed("sudo ls"), failed("Sorry, try again."));
+    let (events, _) = run_with_stored_password("sudo ls", transport, Some(false)).await;
+
+    let stderr = result_stderr(&events);
+    assert!(!stderr.contains(SUDO_NOTE_NO_PROMPT), "{stderr}");
+}
+
+/// Issue #2023: the transport's own report decides. The marker inside other
+/// output (not the whole last stderr line, so the password was not written)
+/// no longer hides the note; a written password never gets it.
+#[test]
+fn test_sudo_note_follows_the_transport_report_not_the_output() {
+    let mut session = test_session_allowing_everything(vec![], MockSshTransport::default());
+    session.set_sudo_password_for_tests(Some(SecretString::from("pw".to_string())));
+    let facts = SudoFeedFacts::of(&prepared("sudo ls", secret("pw")));
+    let echoed = failed(&format!("warning: no newline{MARKER}"));
+    assert_eq!(
+        sudo_password_note(&session, &facts, &echoed, false, Some(false)),
+        Some(SUDO_NOTE_NO_PROMPT)
+    );
+    // Unreported: the old guess from the output.
+    assert_eq!(
+        sudo_password_note(&session, &facts, &echoed, false, None),
+        None
+    );
+    // sudo passed its check without asking: the failure is the command's own.
+    let mut checked = failed("ls: cannot access 'x'\n");
+    checked.stdout = format!("{DONE}\n").into_bytes();
+    assert_eq!(
+        sudo_password_note(&session, &facts, &checked, false, Some(false)),
+        None
+    );
+    // The done marker followed by more text is not sudo's marker line.
+    let mut inside = failed("ls: cannot access 'x'\n");
+    inside.stdout = format!("{DONE} tail\n").into_bytes();
+    assert_eq!(
+        sudo_password_note(&session, &facts, &inside, false, Some(false)),
+        Some(SUDO_NOTE_NO_PROMPT)
+    );
+    // Text without a newline from the login shell before the marker: the
+    // marker still ends its line, sudo passed its check.
+    let mut after_text = failed("ls: cannot access 'x'\n");
+    after_text.stdout = format!("motd{DONE}\n").into_bytes();
+    assert_eq!(
+        sudo_password_note(&session, &facts, &after_text, false, Some(false)),
+        None
+    );
+    let normal = failed(&format!("{MARKER}\nSorry, try again.\n"));
+    assert_eq!(
+        sudo_password_note(&session, &facts, &normal, false, Some(true)),
         None
     );
 }
@@ -528,6 +592,16 @@ fn test_the_done_marker_is_stripped_from_the_output() {
     let mut stdout = format!("{DONE}\n").into_bytes();
     unfed.strip_done_marker(&mut stdout);
     assert_eq!(stdout, format!("{DONE}\n").into_bytes());
+}
+
+/// A login shell can print text without a newline before the command: the
+/// marker then ends that line and is still removed, the text stays.
+#[test]
+fn test_the_done_marker_after_text_on_the_same_line_is_stripped() {
+    let facts = SudoFeedFacts::of(&prepared("sudo ls", secret("pw")));
+    let mut stdout = format!("motd{DONE}\nfile-a\n").into_bytes();
+    facts.strip_done_marker(&mut stdout);
+    assert_eq!(stdout, b"motdfile-a\n");
 }
 
 /// Spec 0018, Abschnitt 9, with the shell check of the filter: on a session

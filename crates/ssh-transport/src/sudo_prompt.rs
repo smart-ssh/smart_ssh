@@ -37,9 +37,10 @@ impl StderrWatch {
     /// (the buffer ends with it, and it starts the buffer or a line). sudo
     /// writes the prompt and then waits for the password, so its prompt is
     /// always the last thing on stderr. A shell echoing or tracing the
-    /// command line carries `-p '<marker>'`: there the marker directly follows a
-    /// quote character, never a line start, so it does not count however the shell
-    /// splits its writes into chunks.
+    /// command line carries `-p '<marker>'` (`-p <marker>` once a tracing
+    /// shell has removed the quotes): the marker comes after other text on
+    /// its line (`-p `, a space or a quote), never at a line start, so it
+    /// does not count however the shell splits its writes into chunks.
     pub(crate) fn push(&mut self, data: &[u8]) -> bool {
         self.buf.push_str(&String::from_utf8_lossy(data));
         if self.buf.len() > MAX_STDERR {
@@ -78,8 +79,9 @@ impl StderrWatch {
     }
 }
 
-/// Reads channel messages until the marker is the whole last line of stderr. sudo exiting first
-/// (or the channel ending, or the timeout) is an error; nothing was written.
+/// Reads channel messages until the marker is the whole last line of stderr.
+/// sudo exiting first (or the channel ending, or the timeout) is an error;
+/// nothing was written.
 pub(crate) async fn wait_for_marker(
     channel: &mut ReplayChannel,
     watch: &mut StderrWatch,
@@ -135,7 +137,8 @@ pub(crate) struct PasswordFeed {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum FeedStep {
     Wait,
-    /// The marker is on stderr and nothing came on stdout before it.
+    /// The marker is the whole last line of stderr and nothing came on stdout
+    /// before it.
     Write,
     /// sudo did not ask (stdout came first, e.g. the done marker, or the
     /// command ended): close stdin without writing.
@@ -327,6 +330,41 @@ mod tests {
                 assert_eq!(f.step(&stderr_chunk(c)), FeedStep::Wait);
             }
         }
+    }
+
+    #[test]
+    fn unquoted_trace_line_never_yields_the_prompt_in_any_chunking() {
+        // `sh -x` prints the line after quote removal: the marker follows
+        // `-p `, in the middle or at the very end of the line.
+        for line in [
+            "+ sudo -S -p smart-ssh-sudo-abc: -v && printf x",
+            "+ sudo -S -p smart-ssh-sudo-abc:",
+        ] {
+            let bytes: Vec<&[u8]> = line.as_bytes().chunks(1).collect();
+            let words: Vec<&[u8]> = line.split_inclusive(' ').map(str::as_bytes).collect();
+            for chunks in [bytes, words, vec![line.as_bytes()]] {
+                let mut f = feed();
+                for c in chunks {
+                    assert_eq!(f.step(&stderr_chunk(c)), FeedStep::Wait);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn real_prompt_after_more_than_max_stderr_is_found() {
+        let noise = format!("{}\n", "x".repeat(100));
+        let rounds = MAX_STDERR / noise.len() + 5;
+        let mut w = StderrWatch::new("smart-ssh-sudo-abc:");
+        for _ in 0..rounds {
+            assert!(!w.push(noise.as_bytes()));
+        }
+        assert!(w.push(b"smart-ssh-sudo-abc:"));
+        let mut f = feed();
+        for _ in 0..rounds {
+            assert_eq!(f.step(&stderr_chunk(noise.as_bytes())), FeedStep::Wait);
+        }
+        assert_eq!(f.step(&stderr(b"smart-ssh-sudo-abc:")), FeedStep::Write);
     }
 
     fn feed() -> PasswordFeed {

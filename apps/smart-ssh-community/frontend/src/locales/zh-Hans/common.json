@@ -764,7 +764,9 @@
     "startFailed": "MCP 服务器无法启动。",
     "tokenRenewedAfterFailure": "令牌已更新，服务器启动时还会再次更新，被截获的副本已无用。请在服务器运行后再将令牌填入你的 MCP 客户端。",
     "tokenNotRenewedAfterFailure": "无法更新令牌，因此服务器保持关闭。请关闭后重新开启以重试。",
-    "tokenShownWhileRunning": "服务器运行后会显示令牌和客户端配置。"
+    "tokenShownWhileRunning": "服务器运行后会显示令牌和客户端配置。",
+    "startFailedMarker": "MCP 服务器无法启动：应用无法更新设置文件和加密数据库中的安全标记，因此没有打开端口。请检查两者是否可写，然后关闭并重新开启服务器。",
+    "markerNotStored": "MCP 服务器正在运行，但应用无法将其安全标记保存到设置文件和加密数据库。令牌将在下次启动时更新一次；之后你的 MCP 客户端需要使用新令牌。请检查两者是否可写。"
   },
   "firstRunNotice": {
     "title": "开始之前",
