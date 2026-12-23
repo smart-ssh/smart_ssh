@@ -168,10 +168,19 @@ impl SafetyState {
     }
 
     /// Records the shell of a new connection (reconnect). Not POSIX while the
-    /// probe runs.
-    pub(crate) async fn reprobe_command_shell(&self, transport: &mut dyn SshTransport) {
+    /// probe runs, and it stays so when the session cannot run commands
+    /// (`exec` false: no request is sent), when the probe does not answer
+    /// within `PROBE_TIMEOUT`, or when it fails.
+    pub(crate) async fn reprobe_command_shell(&self, transport: &mut dyn SshTransport, exec: bool) {
         self.store_command_shell(CommandShell::Other);
-        let shell = transport.probe_command_shell().await;
+        if !exec {
+            return;
+        }
+        let shell = crate::capability_probes::command_shell(
+            transport,
+            crate::check_deadline::CheckDeadline::start(),
+        )
+        .await;
         self.store_command_shell(shell);
     }
 }

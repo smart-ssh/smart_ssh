@@ -252,11 +252,16 @@ fn raw_key() -> Vec<u8> {
 struct RecordingStore {
     trusted: Mutex<Vec<(String, u16, Vec<u8>)>>,
     stored: Vec<ssh_manager_core::ssh::StoredHostKeyInfo>,
+    /// What `restart_required` answers.
+    restart_required: bool,
 }
 
 impl HostKeyStore for RecordingStore {
     fn check(&self, _host: &str, _port: u16, _key: &[u8]) -> HostKeyDecision {
         HostKeyDecision::Trusted
+    }
+    fn restart_required(&self) -> bool {
+        self.restart_required
     }
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError> {
         self.trusted
@@ -555,6 +560,25 @@ async fn test_flow_automatic_reconnect_stops_without_prompting() {
     assert!(fx.trusted().is_empty());
     assert!(fx.event_names().is_empty());
     assert!(!fx.confirmations.contains(&fx.session_id));
+}
+
+/// Issue #2036: while the store cannot show what is stored, neither the
+/// "changed key" dialog nor the trust prompt appears; the connect ends with the
+/// restart notice, interactive or not, and nothing is trusted.
+#[tokio::test]
+async fn test_flow_store_needing_a_restart_refuses_with_its_own_code() {
+    for interactive in [true, false] {
+        let mut fx = Fixture::new();
+        fx.store.restart_required = true;
+        let err = fx
+            .run(interactive, LONG, mismatch(), std::future::pending())
+            .await
+            .expect_err("no prompt while the store is unreadable");
+        assert_eq!(err.code, Some(HOST_KEYS_RESTART_REQUIRED));
+        assert!(fx.trusted().is_empty());
+        assert!(fx.event_names().is_empty(), "no dialog is opened");
+        assert!(!fx.confirmations.contains(&fx.session_id));
+    }
 }
 
 fn chain() -> Vec<(String, u16, String)> {

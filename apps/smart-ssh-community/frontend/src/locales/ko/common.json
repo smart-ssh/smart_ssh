@@ -633,6 +633,7 @@
     "SSH_SESSION_CLOSED": "서버와의 연결이 끊어졌습니다. 계속하려면 다시 연결하십시오.",
     "SSH_HOST_KEY_NOT_TRUSTED": "호스트 키가 확인되지 않아 연결이 취소되었습니다. 서버를 신뢰한다면 다시 연결하여 지문을 확인하십시오.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "호스트 키 확인 요청에 제때 응답하지 않아 키가 신뢰되지 않았습니다. 다시 연결하십시오.",
+    "HOST_KEYS_RESTART_REQUIRED": "가져오기 후 신뢰된 호스트 키를 다시 불러오지 못했습니다. Smart SSH를 다시 시작한 후 다시 시도하십시오.",
     "SSH_CONNECTION_ABANDONED": "연결 시도가 취소되었습니다(예: 호스트 키 확인 창이 열려 있는 동안 앱이 다시 로드됨). 다시 연결하십시오.",
     "SSH_CONNECT_CANCELLED": "연결이 취소되었습니다.",
     "AI_AUTH_FAILED": "AI 제공자 인증에 실패했습니다 – API 키를 확인하십시오",
@@ -1683,7 +1684,7 @@
       "counts": "복원됨: 서버 {{servers}}개, 폴더 {{groups}}개, 규칙 {{rules}}개, 메모 {{notes}}개, AI 제공자 {{aiProviders}}개.",
       "safety": "이전 데이터의 안전 백업: {{path}}",
       "folder": "이전 서버는 “{{name}}” 폴더에 있습니다.",
-      "hostKeysPending": "신뢰하는 호스트 키는 다음 시작 때 보완됩니다.",
+      "hostKeysRestart": "복원된 신뢰할 수 있는 호스트 키가 적용되도록 Smart SSH를 다시 시작하세요. 그때까지는 서버 연결이 거부됩니다.",
       "done": "완료"
     },
     "errors": {

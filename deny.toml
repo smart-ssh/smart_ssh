@@ -79,8 +79,14 @@ confidence-threshold = 0.8
 # BSD-3-Clause AND blessing AND WTFPL"). Both are permissive, no copyleft.
 # Maintainer decision (#1243): accepted for this crate only, not in the
 # general allow list (ADR 0135 mechanism).
+#
+# `NCSA` (University of Illinois/NCSA, MIT/BSD-style permissive, GPL-3.0
+# compatible), declared by `libfuzzer-sys` ("(MIT OR Apache-2.0) AND NCSA"),
+# which only the standalone fuzz project of `shell-syntax` uses (#2056).
+# Accepted for this crate only, not in the general allow list.
 exceptions = [
     { crate = "sqlcipher-src", allow = ["blessing", "WTFPL"] },
+    { crate = "libfuzzer-sys", allow = ["NCSA"] },
 ]
 
 [licenses.private]
