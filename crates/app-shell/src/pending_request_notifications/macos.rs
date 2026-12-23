@@ -11,7 +11,7 @@ use app_logic::pending_request_notifier::PendingRequestId;
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, ProtocolObject};
-use objc2::{define_class, msg_send, AnyThread};
+use objc2::{define_class, msg_send, AnyThread, DefinedClass};
 use objc2_foundation::{NSArray, NSBundle, NSError, NSObject, NSObjectProtocol, NSString};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
@@ -130,6 +130,7 @@ define_class!(
             completion_handler: &DynBlock<dyn Fn()>,
         ) {
             // SAFETY: a constant of the framework.
+            #[expect(unsafe_code, reason = "reads an extern static of the framework")]
             let default_action = unsafe { UNNotificationDefaultActionIdentifier };
             if *response.actionIdentifier() == *default_action {
                 let identifier = response.notification().request().identifier().to_string();
@@ -143,6 +144,7 @@ define_class!(
 );
 
 impl Delegate {
+    #[expect(unsafe_code, reason = "msg_send! of NSObject's init")]
     fn new(app: AppHandle) -> Retained<Self> {
         let this = Self::alloc().set_ivars(app);
         // SAFETY: `NSObject`'s designated initializer.
