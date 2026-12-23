@@ -95,7 +95,7 @@ stage_rust() {
 # `grep` exits 1 for "no match" (the good case) and above 1 for an error, which
 # must fail the check instead of reading as "nothing found".
 stage_boundary() {
-  local tree_output found rc ws_manifest root_manifest want first rest
+  local tree_output found rc ws_manifest root_manifest want first prefix rest
   step "app-logic is Tauri-free (Spec 0084, A3)"
   if ! tree_output="$(cargo tree -p app-logic -e normal,build,dev --all-features --locked --prefix none)"; then
     echo "::error::cargo tree -p app-logic failed - boundary check (Spec 0084 A3) could not run"
@@ -124,9 +124,14 @@ stage_boundary() {
     echo "::error::cargo tree for crates/shell-syntax failed - boundary check (ADR 0176) could not run"
     exit 1
   fi
-  # Both paths come from cargo itself and are compared as text after turning `\`
-  # into `/`, so a nested `crates/shell-syntax` elsewhere in the repo does not match.
-  if ! ws_manifest="$(cargo locate-project --workspace --message-format plain --locked)"; then
+  # Three values come from cargo itself and are compared as text after turning
+  # `\` into `/`: the workspace manifest as seen from inside the crate
+  # (`ws_manifest`), the manifest of the directory the gate runs in
+  # (`root_manifest`) and the first line of the tree (`first`). The first two
+  # must be equal, and `first` must be exactly `<name> v<version> (<root
+  # dir>/crates/shell-syntax)`, so a nested `crates/shell-syntax` elsewhere in
+  # the repo, or a line with anything else around the path, does not match.
+  if ! ws_manifest="$(cd "$ROOT/crates/shell-syntax" && cargo locate-project --workspace --message-format plain --locked)"; then
     echo "::error::cargo locate-project failed - boundary check (ADR 0176) could not run"
     exit 1
   fi
@@ -148,9 +153,16 @@ stage_boundary() {
   want="$(printf '%s' "$want" | tr '\\' '/')/crates/shell-syntax"
   first="${tree_output%%$'\n'*}"
   first="$(printf '%s' "$first" | tr '\\' '/')"
-  case "$first" in
-    *" ($want)") ;;
-    *)
+  prefix="${first% \($want\)}"
+  case "$prefix" in
+    *" "*" "* | *"("* | *")"*) prefix="" ;;
+  esac
+  case "$prefix" in
+    [!\ ]*" v"[!\ ]*) [ "$prefix ($want)" = "$first" ] || prefix="" ;;
+    *) prefix="" ;;
+  esac
+  case "$prefix" in
+    "")
       echo "::error::first line of the cargo tree is not the workspace crate at crates/shell-syntax ($first) - boundary check (ADR 0176) could not run"
       exit 1
       ;;
