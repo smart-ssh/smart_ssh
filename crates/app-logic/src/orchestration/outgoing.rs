@@ -100,8 +100,8 @@ pub(crate) struct EvaluatedOutgoing {
     pub(crate) preview: Option<String>,
     /// Whether the decision's escalation chain saw the transform mark the
     /// text or its preview (`requires_confirmation`, i.e. it would insert a
-    /// stored secret); carried out of that chain, not asked again. Checked against what the preparation
-    /// actually inserts, see [`prepare_for_send`].
+    /// stored secret); carried out of that chain, not asked again. Checked
+    /// against what the preparation actually inserts, see [`prepare_for_send`].
     pub(crate) confirm_asked: bool,
     /// The session's login-shell kind the decision (and its confirmation
     /// notice about the stored sudo password) was made under. The send is

@@ -123,6 +123,18 @@ describe("FileBrowserPanel unsafe sftp-server confirmation (Spec 0067, A3)", () 
       return screen.findByRole("alertdialog");
     };
 
+    it("names the sudo mode and marks a changed mode on the next dialog", async () => {
+      const dialog = await openPrompt();
+      expect(within(dialog).getByTestId("unsafe-sftp-server-auth")).toHaveTextContent(/gespeicherten sudo-Passwort/);
+      expect(within(dialog).queryByTestId("unsafe-sftp-server-auth-changed")).not.toBeInTheDocument();
+      vi.mocked(sftpElevationEnable).mockResolvedValue({ ...unsafeResult, unsafeSftpServerAuth: "nopasswd" });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Trotzdem starten" }));
+      await waitFor(() => expect(sftpElevationEnable).toHaveBeenCalledTimes(2));
+      const second = await screen.findByTestId("unsafe-sftp-server-auth-changed");
+      expect(second).toHaveTextContent(/gespeicherten sudo-Passwort/);
+      expect(screen.getByTestId("unsafe-sftp-server-auth")).toHaveTextContent(/ohne Passwort/);
+    });
+
     it("Cancel and Escape start nothing", { timeout: 15000 }, async () => {
       const dialog = await openPrompt();
       expect(sftpElevationEnable).toHaveBeenCalledTimes(1);
