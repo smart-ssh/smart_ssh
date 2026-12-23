@@ -1,10 +1,9 @@
 //! Redactor eines Servers und redigierte, gefencte Notizen für Empfänger
 //! außerhalb einer Sitzung (Issue #18).
 //!
-//! [`server_redactor`] ist der Bauplan des Session-Redactors, den bisher
-//! `app_shell::commands::connect` und `app_shell::commands::notes` je
-//! inline wiederholten: die eingebauten Muster plus das Sudo-Passwort
-//! dieses Servers, falls eines hinterlegt ist.
+//! [`server_redactor`] ist der Bauplan des Session-Redactors: die
+//! eingebauten Muster plus das Sudo-Passwort dieses Servers, falls eines
+//! hinterlegt ist.
 //!
 //! [`redacted_fenced_effective_notes`] liefert die effektiven Notizen eines
 //! Servers so, wie sie auch die eingebaute KI sieht: jeder Abschnitt
@@ -31,12 +30,11 @@ use crate::server_credentials::sudo_password_credential_ref;
 
 /// Der Redactor, den eine Sitzung zu `server_id` benutzt: eingebaute Muster
 /// plus das Sudo-Passwort dieses Servers als zusätzliches, regex-escaptes
-/// Muster (unabhängiger Review-Pass Spec 0018 — ohne dieses Muster kennt
-/// der Redactor das Passwort nicht, und ein `NOPASSWD`-Fall reicht es
-/// unredigiert durch). Kein hinterlegtes Passwort (oder ein Lesefehler des
-/// Schlüsselbunds) ist kein harter Fehler: dann nur die eingebauten Muster,
-/// wie bisher an allen Aufrufstellen. Ein Lesefehler (alles außer
-/// `NotFound`) wird dabei seit Issue #36 als `warn` protokolliert — s.
+/// Muster (Spec 0018 — ohne dieses Muster kennt der Redactor das Passwort nicht,
+/// und ein `NOPASSWD`-Fall reicht es unredigiert durch). Kein hinterlegtes
+/// Passwort (oder ein Lesefehler des Schlüsselbunds) ist kein harter
+/// Fehler: dann nur die eingebauten Muster. Ein Lesefehler (alles außer
+/// `NotFound`) wird dabei als `warn` protokolliert (Issue #36) — s.
 /// [`read_sudo_password_for_redaction`].
 pub fn server_redactor(
     credential_store: &dyn CredentialStore,
