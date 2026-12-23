@@ -1667,6 +1667,7 @@
         "off": "off",
         "unset": "default",
         "unknownProvider": "an unknown provider",
+        "providerNameInFile": "name given in the backup",
         "unreadable": "Your current security settings could not be read, so they could not be compared. Every setting this backup changes or removes is listed as possibly weaker.",
         "entries_one": "{{count}} entry",
         "entries_other": "{{count}} entries",

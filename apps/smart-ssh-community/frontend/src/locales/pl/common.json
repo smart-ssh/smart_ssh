@@ -1693,6 +1693,7 @@
         "off": "wyłączone",
         "unset": "domyślne",
         "unknownProvider": "nieznany dostawca",
+        "providerNameInFile": "nazwa podana w kopii zapasowej",
         "unreadable": "Nie udało się odczytać Twoich bieżących ustawień bezpieczeństwa, więc nie można ich było porównać. Każde ustawienie, które ta kopia zmienia lub usuwa, jest wymienione jako potencjalnie słabsze.",
         "entries_one": "{{count}} wpis",
         "entries_few": "{{count}} wpisy",

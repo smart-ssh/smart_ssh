@@ -1667,6 +1667,7 @@
         "off": "uit",
         "unset": "standaard",
         "unknownProvider": "een onbekende provider",
+        "providerNameInFile": "naam uit de back-up",
         "unreadable": "Je huidige beveiligingsinstellingen konden niet worden gelezen en zijn daarom niet vergeleken. Elke instelling die deze back-up wijzigt of verwijdert, staat als mogelijk zwakker in de lijst.",
         "entries_one": "{{count}} item",
         "entries_other": "{{count}} items",

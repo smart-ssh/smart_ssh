@@ -9,8 +9,10 @@
 //!
 //! What the user saw is what gets imported: the transaction re-reads the local
 //! data and refuses the import ([`BackupOpError::Conflict`]) when it is no
-//! longer empty where the preview said so, or when the stored security
-//! settings are no longer the ones the preview compared with.
+//! longer empty where no safety backup is written, when it differs from what
+//! the safety backup holds, or when the stored security settings are no longer
+//! the ones the preview compared with. Data that exists at the confirmation
+//! is saved in the safety backup and moved into a "Previous data" folder.
 
 use std::path::{Path, PathBuf};
 
@@ -19,12 +21,12 @@ use base64::Engine;
 use persistence_sqlite::{DatabaseSnapshot, ImportPlan, SecuritySettingRow, SqliteBackupStore};
 use ssh_manager_core::backup::{open, BackupSecret, MAX_FILE_BYTES};
 
+use super::export::export_with_token;
 use super::security_diff::{canonicalise_provider_id, security_changes, SecurityChange};
-use super::snapshot::stored_settings;
+use super::snapshot::{host_key_rows, stored_settings};
 use super::validate::validate;
 use super::{
-    export_backup, BackupOpError, HostKeyRow, SecuritySettingEntry, Snapshot, SnapshotCounts,
-    KNOWN_SECTIONS,
+    BackupOpError, HostKeyRow, SecuritySettingEntry, Snapshot, SnapshotCounts, KNOWN_SECTIONS,
 };
 use crate::host_key_store::DatabaseHostKeyStore;
 
@@ -104,9 +106,9 @@ pub struct ImportPreview {
     /// [`Self::security_changes`] lists every key the import changes or
     /// removes as possibly weaker instead of a real comparison.
     pub security_local_unreadable: bool,
-    /// The local data is not empty now. The confirmed import keeps the safety
-    /// backup whenever this was promised, and also when data has appeared
-    /// since (I4).
+    /// The local data was not empty when the preview was made. The confirmed
+    /// import keeps the safety backup whenever this was promised, and also when
+    /// data has appeared since (I4).
     pub needs_safety_backup: bool,
 }
 
@@ -327,12 +329,19 @@ impl PendingImport {
     ) -> Result<ImportSummary, BackupOpError> {
         // Step 1: a complete backup of the current state. Any failure,
         // including a missing backup key, ends the import here.
-        let safety_backup = if keep_previous {
+        let (safety_backup, backed_up) = if keep_previous {
             let path = safety_backup_path(ctx.safety_dir)?;
-            export_backup(ctx.store, ctx.host_keys, &path, ctx.writer_version).await?;
-            Some(path)
+            let (_, token) = export_with_token(
+                ctx.store,
+                ctx.host_keys,
+                &path,
+                ctx.writer_version,
+                &mut |_| {},
+            )
+            .await?;
+            (Some(path), Some(token))
         } else {
-            None
+            (None, None)
         };
         ctx.sessions.close_affected().await;
 
@@ -352,11 +361,17 @@ impl PendingImport {
             pending_host_keys: host_keys_json,
         };
         // The transaction re-reads the local data: where the preview said
-        // "nothing to save" it must still be empty, and the security settings
-        // must still be the ones the preview compared with.
+        // "nothing to save" it must still be empty, where a safety backup was
+        // written it must still hold exactly what that file holds, and the
+        // security settings must still be the ones the preview compared with.
         let previewed_settings = &self.previewed_settings;
         let precondition = |current: &DatabaseSnapshot| {
-            (keep_previous || db_is_empty(current))
+            let unchanged_since_backup = match &backed_up {
+                None => db_is_empty(current),
+                Some(token) => Snapshot::from_parts(current.clone(), host_key_rows(ctx.host_keys))
+                    .is_ok_and(|now| now.token() == *token),
+            };
+            unchanged_since_backup
                 && stored_settings(current).is_ok_and(|now| now == *previewed_settings)
         };
         let outcome = ctx

@@ -1680,6 +1680,7 @@
         "off": "désactivé",
         "unset": "par défaut",
         "unknownProvider": "un fournisseur inconnu",
+        "providerNameInFile": "nom indiqué dans la sauvegarde",
         "unreadable": "Vos paramètres de sécurité actuels n'ont pas pu être lus et n'ont donc pas pu être comparés. Chaque paramètre que cette sauvegarde modifie ou supprime est indiqué comme potentiellement plus faible.",
         "entries_one": "{{count}} entrée",
         "entries_many": "{{count}} d’entrées",

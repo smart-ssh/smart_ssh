@@ -1693,6 +1693,7 @@
         "off": "vypnuto",
         "unset": "výchozí",
         "unknownProvider": "neznámý poskytovatel",
+        "providerNameInFile": "název z zálohy",
         "unreadable": "Vaše aktuální bezpečnostní nastavení se nepodařilo přečíst, a proto je nebylo možné porovnat. Každé nastavení, které tato záloha mění nebo odstraňuje, je uvedeno jako možná slabší.",
         "entries_one": "{{count}} položka",
         "entries_few": "{{count}} položky",

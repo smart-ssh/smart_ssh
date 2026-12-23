@@ -1654,6 +1654,7 @@
         "off": "nonaktif",
         "unset": "bawaan",
         "unknownProvider": "penyedia yang tidak dikenal",
+        "providerNameInFile": "nama dalam cadangan",
         "unreadable": "Pengaturan keamanan Anda saat ini tidak dapat dibaca, sehingga tidak dapat dibandingkan. Setiap pengaturan yang diubah atau dihapus oleh cadangan ini tercantum sebagai kemungkinan lebih lemah.",
         "entries_other": "{{count}} entri",
         "keys": {

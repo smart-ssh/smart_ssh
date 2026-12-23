@@ -281,9 +281,11 @@ describe("BackupSettings", () => {
         "Switch off elevated rights after inactivity: Never (weaker)",
         "Confirmation timeout: default",
         "Enable MCP server: on (weaker)",
-        "Provider for the second opinion: “Local model”",
+        "Provider for the second opinion: Local model (name given in the backup)",
         "Tags of the local server: 1 entry (weaker)",
       ]);
+      // The name from the file is data in its own element, not app text.
+      expect(within(screen.getByRole("alertdialog")).getByText("Local model").tagName).toBe("CODE");
       expect(screen.queryByText(/Your current data is saved first to/)).toBeNull();
       expect(screen.queryByRole("button", { name: "Change…" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Replace data" }));
@@ -359,6 +361,33 @@ describe("BackupSettings", () => {
       await waitFor(() => expect(screen.queryByRole("button", { name: "Replace data" })).toBeNull());
       expect(screen.queryByText("Backup restored")).toBeNull();
       expect(api.confirmBackupImport).toHaveBeenCalledTimes(1);
+    });
+
+    it("#2033: the notice about unreadable current settings shows even when no key is listed", async () => {
+      vi.mocked(api.startBackupImport).mockResolvedValue({
+        imported: null,
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/d", needsSafetyBackup: true, securityChanges: [], securityLocalUnreadable: true },
+      });
+      renderSection();
+      await open();
+      const dialog = within(await screen.findByRole("alertdialog"));
+      expect(dialog.getByText(/could not be read, so they could not be compared/)).toBeTruthy();
+    });
+
+    it("#2033: after the import changed it goes back to the file step with Choose file again", async () => {
+      vi.mocked(api.startBackupImport).mockResolvedValue({
+        imported: null,
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/d", needsSafetyBackup: false, securityChanges: [], securityLocalUnreadable: false },
+      });
+      vi.mocked(api.confirmBackupImport).mockRejectedValueOnce({ message: "changed", code: "BACKUP_IMPORT_CHANGED" });
+      renderSection();
+      await open();
+      fireEvent.click(await screen.findByRole("button", { name: "Replace data" }));
+      const again = await screen.findByRole("button", { name: "Choose file again" });
+      expect(screen.getByText(/Choose the file and start the import again/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Replace data" })).toBeNull();
+      expect((screen.getByRole("button", { name: "Open backup" }) as HTMLButtonElement).disabled).toBe(true);
+      expect(again).toBeTruthy();
     });
 
     it("without a security section no security lines are shown", async () => {

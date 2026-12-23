@@ -1680,6 +1680,7 @@
         "off": "dezactivat",
         "unset": "implicit",
         "unknownProvider": "un furnizor necunoscut",
+        "providerNameInFile": "numele din copia de rezervă",
         "unreadable": "Setările tale de securitate actuale nu au putut fi citite, deci nu au putut fi comparate. Fiecare setare pe care această copie de rezervă o modifică sau o elimină este listată ca posibil mai slabă.",
         "entries_one": "{{count}} intrare",
         "entries_few": "{{count}} intrări",

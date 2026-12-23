@@ -1,5 +1,5 @@
 import type { TranslationKey } from "../i18nTypes";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   backupKeyStatus,
@@ -107,7 +107,7 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
     }
   };
 
-  const settingValue = (c: BackupSecurityChangeDto) => {
+  const settingValue = (c: BackupSecurityChangeDto): ReactNode => {
     switch (c.valueKind) {
       case "bool":
         return t(c.value === "true" ? "backup.confirm.security.on" : "backup.confirm.security.off");
@@ -116,8 +116,16 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
       case "unknownProvider":
         return t("backup.confirm.security.unknownProvider");
       case "text":
-        // A provider name from the backup, shown as a quoted name.
-        return c.key === "riskClassifierProviderId" ? `“${c.value ?? ""}”` : (c.value ?? "");
+        // A provider name comes from the file: it is shown as data in an
+        // element of its own and labelled, so it cannot pass as app text.
+        return c.key === "riskClassifierProviderId" ? (
+          <>
+            <code className="font-mono break-all">{c.value ?? ""}</code>{" "}
+            <span>({t("backup.confirm.security.providerNameInFile")})</span>
+          </>
+        ) : (
+          (c.value ?? "")
+        );
       case "none":
         return c.key === "riskClassifierProviderId"
           ? t("aiProvider.riskClassifierNoProvider")
@@ -200,8 +208,15 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
       setSummary(done);
     } catch (err) {
       // The local data changed since the preview and now needs a safety backup.
-      if (commandErrorCode(err) === "BACKUP_KEY_REQUIRED") setNeedsKey(true);
-      else setError(describe(err));
+      const code = commandErrorCode(err);
+      if (code === "BACKUP_KEY_REQUIRED") setNeedsKey(true);
+      else if (code === "BACKUP_IMPORT_CHANGED") {
+        // The pending import is gone: back to the file step, which offers
+        // "Choose file again".
+        setPreview(null);
+        setFileName("");
+        setPickError(describe(err));
+      } else setError(describe(err));
     } finally {
       setBusy(false);
     }
@@ -290,9 +305,9 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
             </tbody>
           </table>
           <p>{t("backup.confirm.sessions", { count: preview.openSessions })}</p>
-          {preview.securityChanges.length > 0 && (
+          {(preview.securityChanges.length > 0 || preview.securityLocalUnreadable) && (
             <div>
-              <p>{t("backup.confirm.security.heading")}</p>
+              {preview.securityChanges.length > 0 && <p>{t("backup.confirm.security.heading")}</p>}
               {preview.securityLocalUnreadable && (
                 <p className="text-danger-fg-soft">{t("backup.confirm.security.unreadable")}</p>
               )}

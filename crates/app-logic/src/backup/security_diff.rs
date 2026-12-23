@@ -4,7 +4,10 @@
 //! defaults play no part in *whether* a setting differs. They only decide
 //! whether a change relaxes protection, because a missing key is read with its
 //! default by the app. The second-opinion provider id is compared as a parsed
-//! UUID, the way the app reads it.
+//! UUID, the way the app reads it. When the local section cannot be read,
+//! nothing is compared and every key the import changes or removes is listed as
+//! possibly weaker. A second opinion that stays on without a usable provider
+//! counts as weaker too.
 
 use std::collections::BTreeMap;
 
@@ -30,7 +33,7 @@ const IDLE_ALLOWED: [u64; 5] = [5, 15, 30, 60, IDLE_NEVER];
 /// field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChangeValue {
-    /// The file has no value: the app reads its default.
+    /// The file has no (usable) value for this key: the app reads its default.
     Removed,
     Bool(bool),
     Number(u64),
@@ -71,14 +74,39 @@ pub struct SecurityDiff {
 /// The longest provider name shown in the confirmation, in characters.
 const MAX_NAME_CHARS: usize = 64;
 
+/// Quotation marks and bracket pairs that could make a name read as if the
+/// text around it were the app's own (ASCII, typographic, guillemets, CJK).
+fn is_quote_like(c: char) -> bool {
+    matches!(
+        c,
+        '"' | '\'' | '`' | '\u{00AB}' | '\u{00BB}' | '\u{2018}'..='\u{201F}'
+            | '\u{2039}' | '\u{203A}' | '\u{2E42}' | '\u{300C}'..='\u{300F}'
+            | '\u{301D}'..='\u{301F}' | '\u{FE41}'..='\u{FE44}' | '\u{FF02}'
+            | '\u{FF07}' | '\u{FF62}' | '\u{FF63}'
+    )
+}
+
+/// Combining marks (a mark can attach to the quote or text next to the name).
+fn is_combining(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0300}'..='\u{036F}'
+            | '\u{1AB0}'..='\u{1AFF}'
+            | '\u{1DC0}'..='\u{1DFF}'
+            | '\u{20D0}'..='\u{20FF}'
+            | '\u{FE20}'..='\u{FE2F}'
+    ) || unicode_normalization::char::canonical_combining_class(c) != 0
+}
+
 /// A provider name comes from the file and is untrusted: control, bidi and
-/// other invisible characters are dropped, whitespace runs collapse to one
-/// space and the length is capped. The frontend puts it in quotation marks.
+/// other invisible characters, quotation marks and combining marks are
+/// dropped, whitespace runs collapse to one space and the length is capped.
+/// The frontend shows it as data from the file in its own element.
 fn display_name(raw: &str) -> String {
     let mut out = String::new();
     let mut count = 0;
     for c in raw.chars().map(|c| if c.is_whitespace() { ' ' } else { c }) {
-        if c.is_control() || is_deceptive_unicode(c) {
+        if c.is_control() || is_deceptive_unicode(c) || is_quote_like(c) || is_combining(c) {
             continue;
         }
         if c == ' ' && (out.is_empty() || out.ends_with(' ')) {
@@ -149,13 +177,27 @@ pub(super) fn security_changes(
     let mut keys: Vec<&String> = local.keys().chain(file.keys()).collect();
     keys.sort();
     keys.dedup();
+    let second_opinion_on = effective_bool(file.get("riskClassifierEnabled"), false);
     let changes = keys
         .into_iter()
         .filter(|k| !same_value(k, local.get(*k), file.get(*k)))
-        .map(|k| SecurityChange {
-            key: k.clone(),
-            relaxing: local_unreadable || relaxes(k, local.get(k), file.get(k)),
-            value: change_value(k, file.get(k), providers),
+        .map(|k| {
+            let value = change_value(k, file.get(k), providers);
+            // A second opinion that stays on without a usable provider gets
+            // no opinions at all, which drops a protection.
+            let provider_lost = k == RISK_CLASSIFIER_PROVIDER_KEY
+                && second_opinion_on
+                && matches!(
+                    value,
+                    ChangeValue::NoProvider | ChangeValue::UnknownProvider
+                );
+            SecurityChange {
+                key: k.clone(),
+                relaxing: local_unreadable
+                    || provider_lost
+                    || relaxes(k, local.get(k), file.get(k)),
+                value,
+            }
         })
         .collect();
     SecurityDiff {
@@ -342,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn provider_and_confirm_timeout_changes_are_listed_but_not_marked() {
+    fn provider_and_confirm_timeout_changes_are_not_marked_while_the_second_opinion_is_off() {
         for (key, old, new) in [
             ("riskClassifierProviderId", json!("a"), json!("b")),
             ("riskClassifierProviderId", json!("a"), Value::Null),
@@ -352,6 +394,71 @@ mod tests {
             assert_eq!(c.len(), 1, "{key}");
             assert!(!c[0].relaxing, "{key}");
         }
+    }
+
+    #[test]
+    fn a_provider_the_second_opinion_is_left_without_is_marked_weaker() {
+        let id = Uuid::new_v4();
+        let l = vec![
+            e("riskClassifierEnabled", json!(true)),
+            e(RISK_CLASSIFIER_PROVIDER_KEY, json!(id.to_string())),
+        ];
+        let named = [provider(id, "P")];
+        let relaxing =
+            |file_provider: Option<Value>, enabled: Value, providers: &[AiProviderRow]| {
+                let mut f = vec![e("riskClassifierEnabled", enabled)];
+                f.extend(file_provider.map(|v| e(RISK_CLASSIFIER_PROVIDER_KEY, v)));
+                let d = security_changes(Some(&l), &l, Some(&f), providers);
+                d.changes
+                    .iter()
+                    .find(|c| c.key == RISK_CLASSIFIER_PROVIDER_KEY)
+                    .map(|c| c.relaxing)
+            };
+        let other = Uuid::new_v4().to_string();
+        // Stays on, but no usable provider: null, missing, an id the backup
+        // has no provider for, and something that is no id.
+        assert_eq!(relaxing(Some(Value::Null), json!(true), &named), Some(true));
+        assert_eq!(relaxing(None, json!(true), &named), Some(true));
+        assert_eq!(
+            relaxing(Some(json!(other)), json!(true), &named),
+            Some(true)
+        );
+        assert_eq!(relaxing(Some(json!("x")), json!(true), &named), Some(true));
+        // Another provider of the backup, or the second opinion off, is not a
+        // drop of this protection.
+        let id2 = Uuid::new_v4();
+        let both = [provider(id, "P"), provider(id2, "Q")];
+        assert_eq!(
+            relaxing(Some(json!(id2.to_string())), json!(true), &both),
+            Some(false)
+        );
+        assert_eq!(
+            relaxing(Some(Value::Null), json!(false), &named),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn a_provider_name_cannot_pose_as_text_of_the_app() {
+        let id = Uuid::new_v4();
+        let l: Vec<SecuritySettingEntry> = Vec::new();
+        let f = vec![e(RISK_CLASSIFIER_PROVIDER_KEY, json!(id.to_string()))];
+        let shown =
+            |name: &str| match security_changes(Some(&l), &l, Some(&f), &[provider(id, name)])
+                .changes
+                .remove(0)
+                .value
+            {
+                ChangeValue::Provider(n) => n,
+                other => panic!("provider expected, got {other:?}"),
+            };
+        // Each class: ASCII, typographic, guillemet and CJK quotes, and
+        // combining marks (plain, extended, supplement, symbols, half marks).
+        assert_eq!(shown("a\"b'c`d"), "abcd");
+        assert_eq!(shown("a\u{201C}b\u{2019}c\u{201E}d"), "abcd");
+        assert_eq!(shown("a\u{00AB}b\u{203A}c"), "abc");
+        assert_eq!(shown("a\u{300C}b\u{300F}c\u{FF02}d"), "abcd");
+        assert_eq!(shown("e\u{0301}\u{1AB0}\u{1DC0}\u{20D2}\u{FE20}x"), "ex");
     }
 
     #[test]

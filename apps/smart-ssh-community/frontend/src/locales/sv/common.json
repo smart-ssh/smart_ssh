@@ -1667,6 +1667,7 @@
         "off": "av",
         "unset": "standard",
         "unknownProvider": "en okänd leverantör",
+        "providerNameInFile": "namn som anges i säkerhetskopian",
         "unreadable": "Dina nuvarande säkerhetsinställningar kunde inte läsas och jämfördes därför inte. Varje inställning som den här säkerhetskopian ändrar eller tar bort visas som möjligen svagare.",
         "entries_one": "{{count}} post",
         "entries_other": "{{count}} poster",

@@ -507,6 +507,37 @@ async fn data_appearing_before_the_transaction_stops_an_import_without_a_safety_
     assert!(!safety.exists());
 }
 
+/// Review (TOCTOU, round 3): data saved while the safety backup is written is in
+/// no backup, so the import refuses instead of deleting it.
+#[tokio::test(flavor = "multi_thread")]
+async fn data_saved_after_the_safety_backup_was_read_stops_the_import() {
+    let (_a, file, code, _) = a_file_with_a_security_change().await;
+    let b = empty_fixture().await;
+    seed(&b, &build("L", 2, 1, 1)).await;
+    BackupKey::create_with_code(&b.backup).await.unwrap();
+    let safety = b.dir.path().join("safety");
+    let p = pending(
+        start_import(&ctx(&b, &safety), &file, code_secret(&code))
+            .await
+            .unwrap(),
+    );
+    assert!(p.preview().needs_safety_backup);
+    // The hook runs after the safety backup was written, before the transaction.
+    let later = build("M", 3, 2, 2);
+    let handle = tokio::runtime::Handle::current();
+    let hook = Hook(|| {
+        tokio::task::block_in_place(|| handle.block_on(seed(&b, &later)));
+    });
+    let mut c = ctx(&b, &safety);
+    c.sessions = &hook;
+    let err = p.confirm(&c).await.unwrap_err();
+    assert!(matches!(err, BackupOpError::Conflict), "{err:?}");
+    // The data saved in the window is still there and nothing was moved.
+    let now = state(&b).await;
+    assert_eq!(now.servers.len(), 3);
+    assert!(now.servers.iter().all(|s| s.name.starts_with('M')));
+}
+
 /// Review: the security settings the user confirmed are the ones the import
 /// replaces; when they changed since the preview, nothing is written.
 #[tokio::test(flavor = "multi_thread")]

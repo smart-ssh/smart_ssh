@@ -1667,6 +1667,7 @@
         "off": "fra",
         "unset": "standard",
         "unknownProvider": "en ukendt udbyder",
+        "providerNameInFile": "navn fra sikkerhedskopien",
         "unreadable": "Dine nuværende sikkerhedsindstillinger kunne ikke læses og blev derfor ikke sammenlignet. Hver indstilling, som denne sikkerhedskopi ændrer eller fjerner, vises som muligvis svagere.",
         "entries_one": "{{count}} post",
         "entries_other": "{{count}} poster",

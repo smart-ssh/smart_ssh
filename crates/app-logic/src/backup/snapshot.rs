@@ -127,6 +127,20 @@ pub(super) fn stored_settings(
     Ok(entries)
 }
 
+/// The trusted host keys in the form the backup stores them.
+pub(super) fn host_key_rows(host_keys: &DatabaseHostKeyStore) -> Vec<HostKeyRow> {
+    let b64 = base64::engine::general_purpose::STANDARD;
+    host_keys
+        .entries()
+        .into_iter()
+        .map(|(host, port, raw)| HostKeyRow {
+            host,
+            port,
+            raw_key: b64.encode(raw),
+        })
+        .collect()
+}
+
 impl Snapshot {
     /// The content token for optimistic-concurrency checks
     /// (`apply_changes_expecting`). Equal content gives an equal token
@@ -199,16 +213,7 @@ impl Snapshot {
         store: &SqliteBackupStore,
         host_keys: &DatabaseHostKeyStore,
     ) -> Result<(Snapshot, Vec<SecuritySettingEntry>), BackupOpError> {
-        let b64 = base64::engine::general_purpose::STANDARD;
-        let host_keys: Vec<HostKeyRow> = host_keys
-            .entries()
-            .into_iter()
-            .map(|(host, port, raw)| HostKeyRow {
-                host,
-                port,
-                raw_key: b64.encode(raw),
-            })
-            .collect();
+        let host_keys = host_key_rows(host_keys);
         let db = store.read_snapshot().await?;
         let stored = stored_settings(&db)?;
         Ok((Snapshot::from_parts(db, host_keys)?, stored))

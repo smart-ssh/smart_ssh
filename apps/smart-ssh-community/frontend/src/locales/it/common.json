@@ -1680,6 +1680,7 @@
         "off": "disattivo",
         "unset": "predefinito",
         "unknownProvider": "un provider sconosciuto",
+        "providerNameInFile": "nome indicato nel backup",
         "unreadable": "Le impostazioni di sicurezza attuali non hanno potuto essere lette e quindi non sono state confrontate. Ogni impostazione che questo backup modifica o rimuove è elencata come possibilmente più debole.",
         "entries_one": "{{count}} voce",
         "entries_many": "{{count}} di voci",

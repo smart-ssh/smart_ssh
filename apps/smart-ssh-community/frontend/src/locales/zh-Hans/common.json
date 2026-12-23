@@ -1654,6 +1654,7 @@
         "off": "关",
         "unset": "默认",
         "unknownProvider": "未知的提供商",
+        "providerNameInFile": "备份中给出的名称",
         "unreadable": "无法读取你当前的安全设置，因此无法进行比较。此备份更改或移除的每项设置都会列为可能更弱。",
         "entries_other": "{{count}} 项",
         "keys": {

@@ -1680,6 +1680,7 @@
         "off": "desactivado",
         "unset": "predeterminado",
         "unknownProvider": "un proveedor desconocido",
+        "providerNameInFile": "nombre indicado en la copia",
         "unreadable": "No se pudieron leer tus ajustes de seguridad actuales, así que no se pudieron comparar. Cada ajuste que esta copia cambia o elimina aparece como posiblemente más débil.",
         "entries_one": "{{count}} entrada",
         "entries_many": "{{count}} de entradas",

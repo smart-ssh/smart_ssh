@@ -1667,6 +1667,7 @@
         "off": "ki",
         "unset": "alapértelmezett",
         "unknownProvider": "ismeretlen szolgáltató",
+        "providerNameInFile": "a mentésben megadott név",
         "unreadable": "A jelenlegi biztonsági beállításaid nem voltak olvashatók, ezért nem lehetett összehasonlítani őket. A mentés által módosított vagy eltávolított összes beállítás lehetségesen gyengébbként szerepel.",
         "entries_one": "{{count}} bejegyzés",
         "entries_other": "{{count}} bejegyzés",

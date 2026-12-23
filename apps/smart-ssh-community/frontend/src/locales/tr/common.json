@@ -1667,6 +1667,7 @@
         "off": "kapalı",
         "unset": "varsayılan",
         "unknownProvider": "bilinmeyen bir sağlayıcı",
+        "providerNameInFile": "yedekte verilen ad",
         "unreadable": "Mevcut güvenlik ayarlarınız okunamadığı için karşılaştırılamadı. Bu yedeğin değiştirdiği veya kaldırdığı her ayar, olası şekilde daha zayıf olarak listelenir.",
         "entries_one": "{{count}} giriş",
         "entries_other": "{{count}} giriş",

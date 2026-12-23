@@ -1667,6 +1667,7 @@
         "off": "pois",
         "unset": "oletus",
         "unknownProvider": "tuntematon palveluntarjoaja",
+        "providerNameInFile": "varmuuskopion antama nimi",
         "unreadable": "Nykyisiä suojausasetuksiasi ei voitu lukea, joten niitä ei voitu verrata. Jokainen asetus, jonka tämä varmuuskopio muuttaa tai poistaa, on listattu mahdollisesti heikompana.",
         "entries_one": "{{count}} merkintä",
         "entries_other": "{{count}} merkintää",
