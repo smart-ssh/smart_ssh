@@ -294,18 +294,20 @@ pub(super) fn classify_env_option(word: &str) -> EnvOption {
 
 /// One step of the wrapper stripping in `parser`.
 pub(super) enum Strip {
-    /// What follows the stripped prefix; `cmd` itself if there is none.
+    /// The text that takes the place of the `env -S` option and its value;
+    /// the stripping reads it again.
     Rest(String),
-    /// `word` may become other words than it shows (an `env`/`sudo`
-    /// assignment `A=$x`, an `env -S` value with escapes), the command among
-    /// them; `rest` reads past it.
+    /// `word` may become other words than it shows (an `env -S` value with
+    /// a backslash, `#` or `$`), the command among them; `rest` is the text
+    /// that takes its place, as in `Rest`.
     Expanding { word: String, rest: String },
 }
 
 /// The arguments `env -S VALUE REST…` runs with, as text for the wrapper
 /// stripping: `\_` separates arguments like a space, `\c` ends the value and
-/// so does a `#` comment at the start of a word. Other escapes, a comment or
-/// `${…}` leave the command word unknown.
+/// so does a `#` comment at the start of a word. If the value contains any
+/// backslash, `#` or `$`, the command word is unknown (`Strip::Expanding`),
+/// whatever the text above made of it.
 pub(super) fn env_split_string(value: &str, rest: &str) -> Strip {
     let text = value
         .split("\\c")

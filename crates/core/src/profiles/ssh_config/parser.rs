@@ -157,7 +157,8 @@ pub struct SkippedDirective {
     pub line: u32,
     pub kind: SkippedKind,
     /// Zeile der `Host`-Direktive des Blocks, in dem die Zeile stand —
-    /// `None` für den Bereich vor dem ersten `Host` (§3.1.5 „je Block").
+    /// `None` für den Bereich vor dem ersten `Host` und in `Match`-Blöcken
+    /// (§3.1.5 „je Block").
     pub block_line: Option<u32>,
 }
 
@@ -333,12 +334,11 @@ pub fn parse_source(bytes: &[u8]) -> Result<FileParse, ValueTooLong> {
         let Some(known) = Known::from_keyword(&kw_lower) else {
             // §3.3 gilt für jede Zeile außer `Match` (die Zeile oben endet
             // mit `continue`, bevor eine Länge geprüft wird; eine überlange
-            // `Match`-Zeile bricht den Import also nicht ab). Der Vorspann
-            // sagt „Wird eine überschritten, bricht der Import ab", ohne
-            // Einschränkung. Die Prüfung steht deshalb nicht nur bei den
-            // übernommenen Direktiven, sondern auch in diesem Zweig für nicht
-            // übernommene Direktiven, damit
-            // `UnknownDirective <100 000 Zeichen>` abbricht.
+            // `Match`-Zeile bricht den Import also nicht ab). Die Prüfung
+            // steht deshalb nicht nur bei den übernommenen Direktiven,
+            // sondern auch in diesem Zweig für nicht übernommene
+            // Direktiven, damit `UnknownDirective <100 000 Zeichen>`
+            // abbricht.
             //
             // Gemessen wird der **Wert** (`rest`), nicht die Rohzeile: §3.3
             // spricht von der „Länge eines einzelnen Werts", und das

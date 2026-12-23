@@ -212,8 +212,8 @@ pub struct SkippedReport {
     pub line: u32,
     pub directive: SkippedKind,
     pub reason: SkipReason,
-    /// Bei einem `ProxyJump`-Fund: der betroffene Eintrag, damit die
-    /// Vorschau ihn am Profil anzeigen kann.
+    /// Bei einem `ProxyJump`-Fund oder einem ungültigen `Port`: der
+    /// betroffene Eintrag, damit die Vorschau ihn am Profil anzeigen kann.
     pub entry: Option<String>,
 }
 
@@ -364,9 +364,10 @@ pub fn build_plan(sources: &[ImportSource], inv: Inventory<'_>) -> ImportPlan {
                 line: s.line,
                 directive: s.kind.clone(),
                 // Der Parser trennt die Fälle nicht; „nicht ausgewertet"
-                // ist für die Anzeige dieselbe Aussage. Die übrigen Gründe
-                // (`InvalidValue`, `EmptyAlias`, `MixedWildcardBlock`,
-                // `ProxyJump`) setzt dieses Modul unten selbst.
+                // ist für die Anzeige dieselbe Aussage. `InvalidValue`,
+                // `EmptyAlias`, `MixedWildcardBlock` und `ProxyJump` setzt
+                // dieses Modul unten selbst, die `Include…`-Gründe der
+                // Aufrufer beim Einlesen der Dateien.
                 reason: SkipReason::Unsupported,
                 entry: None,
             });
@@ -403,7 +404,8 @@ pub fn build_plan(sources: &[ImportSource], inv: Inventory<'_>) -> ImportPlan {
             }
             let mut any = false;
             for clause in &block.clauses {
-                // §4.3: leerer Alias ⇒ kein Profil, Block gemeldet.
+                // §4.3: leerer Alias ⇒ kein Profil; hat der Block gar keinen
+                // Alias, wird er unten gemeldet.
                 if clause.pattern.is_empty() {
                     continue;
                 }
