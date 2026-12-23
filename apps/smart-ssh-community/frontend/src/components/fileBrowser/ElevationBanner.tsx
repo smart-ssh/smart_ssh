@@ -41,6 +41,10 @@ export function ElevationBanner({ elevatedUser, warningPath, serverLogging = fal
           ref={toggleOffRef}
           type="button"
           onClick={onToggleOff}
+          // The focus lands here while the user may still hold Enter from "Start anyway" in the dialog; a repeated key must not end the mode again at once (issue #2059). The A5 guard only covers dialogs.
+          onKeyDown={(event) => {
+            if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+          }}
           className="min-h-11 border border-surface-sunken/40 px-3 py-0.5 narrow:min-h-11 hover:bg-warning-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-surface-sunken"
         >
           {t("fileElevation.toggleOff")}

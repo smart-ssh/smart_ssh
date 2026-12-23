@@ -207,6 +207,26 @@ test.describe("focus returns to the elevation toggle", () => {
   }
 });
 
+test("holding Enter on \"Start anyway\" keeps the elevated mode on", async ({ app }) => {
+  await openFiles(app, { sftp_elevation_enable: { result: unsafeConfirmation } });
+  await toggle(app).click();
+  await expect(app.page.getByRole("alertdialog", { name: "Start the elevated mode anyway?" })).toBeVisible();
+  await app.setCommand("sftp_elevation_enable", { result: startedResult });
+  const start = app.page.getByRole("button", { name: "Start anyway", exact: true });
+  await start.focus();
+  // Two key-downs without a key-up: the second one is an auto-repeat that lands on the banner button.
+  await app.page.keyboard.down("Enter");
+  const endButton = app.page.getByRole("button", { name: "End elevated rights", exact: true });
+  await expect(endButton).toBeFocused();
+  await app.page.keyboard.down("Enter");
+  await app.page.keyboard.down("Enter");
+  await app.page.keyboard.up("Enter");
+  await expect(app.page.getByRole("dialog")).toHaveCount(0);
+  await expect(app.page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(endButton).toBeVisible();
+  await expect(endButton).toBeFocused();
+});
+
 test.describe("focus after the stop dialog opened from the banner", () => {
   const endButton = (app: AppDriver) => app.page.getByRole("button", { name: "End elevated rights", exact: true });
   for (const way of ["Cancel", "Escape"]) {
