@@ -116,6 +116,14 @@ stage_boundary() {
     echo "::error::shell-syntax has a normal dependency (ADR 0176 allows none) - see line(s) above"
     exit 1
   fi
+
+  # ADR 0176: no build script either (it would run arbitrary code at build time),
+  # whether the default `build.rs` or a `build = "..."` key in the manifest.
+  step "shell-syntax has no build script (ADR 0176)"
+  if [ -e crates/shell-syntax/build.rs ] || grep -Eq '^[[:space:]]*build[[:space:]]*=' crates/shell-syntax/Cargo.toml; then
+    echo "::error::shell-syntax has a build script (ADR 0176 allows none)"
+    exit 1
+  fi
 }
 
 stage_frontend() {

@@ -1,0 +1,89 @@
+# Clippy reads only the nearest clippy.toml, so the workspace settings are
+# repeated here (keep them in step with the root clippy.toml).
+allow-unwrap-in-tests = true
+allow-dbg-in-tests = true
+too-many-lines-threshold = 150
+cognitive-complexity-threshold = 30
+future-size-threshold = 16384
+
+# ADR 0176: the parser is a pure function of its input. No file, network,
+# process, environment, standard-stream or thread API. A test, bench or the
+# fuzz project that really needs one allows the single lint with a reason.
+disallowed-types = [
+    { path = "std::fs::File", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::OpenOptions", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::DirBuilder", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::DirEntry", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::ReadDir", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::net::TcpStream", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::net::TcpListener", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::net::UdpSocket", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::process::Command", reason = "shell-syntax starts no process (ADR 0176)" },
+    { path = "std::process::Child", reason = "shell-syntax starts no process (ADR 0176)" },
+    { path = "std::io::Stdin", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::io::Stdout", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::io::Stderr", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::thread::JoinHandle", reason = "shell-syntax starts no thread (ADR 0176)" },
+    { path = "std::thread::Builder", reason = "shell-syntax starts no thread (ADR 0176)" },
+]
+disallowed-methods = [
+    # std::fs
+    { path = "std::fs::read", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::read_to_string", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::read_dir", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::read_link", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::write", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::copy", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::rename", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::remove_file", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::remove_dir", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::remove_dir_all", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::create_dir", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::create_dir_all", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::metadata", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::symlink_metadata", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::canonicalize", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::hard_link", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::set_permissions", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::exists", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::File::open", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::File::create", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::File::create_new", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::fs::OpenOptions::new", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::path::Path::exists", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::path::Path::try_exists", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::path::Path::is_file", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::path::Path::is_dir", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::path::Path::canonicalize", reason = "shell-syntax does no I/O (ADR 0176)" },
+    # std::net
+    { path = "std::net::TcpStream::connect", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::net::TcpListener::bind", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::net::UdpSocket::bind", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::net::ToSocketAddrs::to_socket_addrs", reason = "name resolution is I/O (ADR 0176)" },
+    # std::process
+    { path = "std::process::Command::new", reason = "shell-syntax starts no process (ADR 0176)" },
+    { path = "std::process::exit", reason = "shell-syntax does not end the process (ADR 0176)" },
+    { path = "std::process::abort", reason = "shell-syntax does not end the process (ADR 0176)" },
+    # std::env
+    { path = "std::env::var", reason = "the parser must not read the environment (ADR 0176)" },
+    { path = "std::env::var_os", reason = "the parser must not read the environment (ADR 0176)" },
+    { path = "std::env::vars", reason = "the parser must not read the environment (ADR 0176)" },
+    { path = "std::env::vars_os", reason = "the parser must not read the environment (ADR 0176)" },
+    { path = "std::env::args", reason = "the parser must not read the environment (ADR 0176)" },
+    { path = "std::env::args_os", reason = "the parser must not read the environment (ADR 0176)" },
+    { path = "std::env::current_dir", reason = "the parser must not read the environment (ADR 0176)" },
+    { path = "std::env::set_current_dir", reason = "the parser must not change the environment (ADR 0176)" },
+    { path = "std::env::current_exe", reason = "the parser must not read the environment (ADR 0176)" },
+    { path = "std::env::temp_dir", reason = "the parser must not read the environment (ADR 0176)" },
+    { path = "std::env::home_dir", reason = "the parser must not read the environment (ADR 0176)" },
+    { path = "std::env::set_var", reason = "the parser must not change the environment (ADR 0176)" },
+    { path = "std::env::remove_var", reason = "the parser must not change the environment (ADR 0176)" },
+    # standard streams
+    { path = "std::io::stdin", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::io::stdout", reason = "shell-syntax does no I/O (ADR 0176)" },
+    { path = "std::io::stderr", reason = "shell-syntax does no I/O (ADR 0176)" },
+    # threads
+    { path = "std::thread::spawn", reason = "shell-syntax starts no thread (ADR 0176)" },
+    { path = "std::thread::scope", reason = "shell-syntax starts no thread (ADR 0176)" },
+    { path = "std::thread::sleep", reason = "shell-syntax does not wait (ADR 0176)" },
+]
