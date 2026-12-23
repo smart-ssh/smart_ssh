@@ -280,9 +280,11 @@ function lineOf(text, index) {
 
 const CODE_RE = /^[A-Z][A-Z0-9_]*$/;
 
-/** `const X: &str = "…";` items (any visibility). @returns {Map<string, string>} */
+/** `const X: &str = "…";` items (any visibility). @returns {ConstMap} */
 export function parseStrConsts(src) {
-  return new Map(strConstItems(src));
+  const consts = new ConstMap();
+  for (const [k, v] of strConstItems(src)) consts.add(k, v, "<source>");
+  return consts;
 }
 
 /** The same items as `parseStrConsts`, as `[name, value]` pairs (a name defined twice in a file stays twice). */
@@ -310,9 +312,14 @@ class ConstMap extends Map {
     this.set(name, value);
   }
 
-  get(name) {
+  /**
+   * The value of a constant looked up as a code (undefined if there is none).
+   * Only lookups through here make a clash of that name count in `clashes()`;
+   * `get`/`has` stay plain `Map` reads.
+   */
+  resolve(name) {
     this.#looked.add(name);
-    return super.get(name);
+    return this.get(name);
   }
 
   /** @returns {{ kind: string, name: string, where: string }[]} */
@@ -355,7 +362,7 @@ function resolveCode(expr, consts, where) {
   if (lit) return lit[1];
   const id = CONST_PATH_RE.exec(expr);
   if (!id) return null;
-  const value = consts.get(id[1]);
+  const value = consts.resolve(id[1]);
   if (value === undefined) fail(`${where}: constant \`${id[1]}\` is not a \`&str\` constant of the crates`);
   return value;
 }
@@ -416,7 +423,7 @@ export function parseTestCodes(src, consts, file = TEST_FILE) {
   let m;
   while ((m = re.exec(fn)) !== null) {
     const where = `${file}:${lineOf(body, start + m.index)}`;
-    const code = m[1] ?? (consts.has(m[2]) ? consts.get(m[2]) : null);
+    const code = m[1] ?? consts.resolve(m[2]) ?? null;
     if (code !== null) out.push({ code, where });
   }
   if (out.length === 0) fail(`${file}: no codes found in \`${TEST_FN}\``);
@@ -571,9 +578,11 @@ function fnBodies(src, name, file) {
  * Fails on a `match` arm of a mapping function whose result is neither a string
  * literal nor a `&str` constant (e.g. `E::X => inner.code()`): such an arm
  * hands out codes this check cannot see. `shape` is the function body with
- * strings blanked, `text` the same body with its strings.
+ * strings blanked, `text` the same body with its strings; `source` is the whole
+ * file (comments stripped) and `offset` where the body starts in it, so reported
+ * lines are file lines.
  */
-function checkArms(shape, text, fnName, consts, file) {
+function checkArms(shape, text, source, offset, fnName, consts, file) {
   const re = /=>/g;
   let m;
   while ((m = re.exec(shape)) !== null) {
@@ -600,7 +609,7 @@ function checkArms(shape, text, fnName, consts, file) {
       re.lastIndex = to;
     }
     const arm = text.slice(from, to).trim();
-    const where = `${file}:${lineOf(text, from)}`;
+    const where = `${file}:${lineOf(source, offset + from)}`;
     if (resolveCode(arm, consts, where) === null) {
       fail(`${where}: an arm of \`fn ${fnName}\` hands out \`${arm.replace(/\s+/g, " ")}\`, which is neither a string literal nor a \`&str\` constant; the check cannot see its codes (give the mapped type its own \`CODES\` list, or return literals here)`);
     }
@@ -616,12 +625,16 @@ function checkArms(shape, text, fnName, consts, file) {
 export function parseMappedCodes(src, fnName, consts, file) {
   const bodies = fnBodies(src, fnName, file);
   if (bodies.length !== 1) fail(`${file}: expected exactly one \`fn ${fnName}\` with a body, found ${bodies.length}`);
-  const text = stripRustComments(src).slice(bodies[0][0], bodies[0][1]);
-  checkArms(shapeOf(src).slice(bodies[0][0], bodies[0][1]), text, fnName, consts, file);
+  const source = stripRustComments(src);
+  const text = source.slice(bodies[0][0], bodies[0][1]);
+  checkArms(shapeOf(src).slice(bodies[0][0], bodies[0][1]), text, source, bodies[0][0], fnName, consts, file);
   const out = new Set();
   for (const m of text.matchAll(/"([A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+)"|\b([A-Z][A-Z0-9_]*)\b/g)) {
     if (m[1] !== undefined) out.add(m[1]);
-    else if (consts.has(m[2])) out.add(consts.get(m[2]));
+    else {
+      const value = consts.resolve(m[2]);
+      if (value !== undefined) out.add(value);
+    }
   }
   return out;
 }

@@ -177,13 +177,13 @@ describe("with_code calls", () => {
   });
   it("fails on a computed .or_code argument that is not listed", () => {
     const src = `fn f() { a().or_code(pick()); }`;
-    expect(() => parseWithCodeCalls(src, new Map(), "x.rs", {})).toThrow(
+    expect(() => parseWithCodeCalls(src, parseStrConsts(""), "x.rs", {})).toThrow(
       /or_code.*computed code.*x\.rs::pick\(\)/,
     );
   });
   it("fails on a computed code whose call site is not listed", () => {
     const src = `fn f() { CommandError::with_code(msg, code); }`;
-    expect(() => parseWithCodeCalls(src, new Map(), "x.rs", {})).toThrow(
+    expect(() => parseWithCodeCalls(src, parseStrConsts(""), "x.rs", {})).toThrow(
       /computed code.*x\.rs::code/,
     );
   });
@@ -301,7 +301,7 @@ describe("constants of one name", () => {
   });
   const lookedUp = (files: { file: string; src: string }[]) => {
     const consts = collectStrConsts(files);
-    consts.get("SAME");
+    consts.resolve("SAME");
     return consts.clashes();
   };
   it("fails when a looked-up name has two values, naming both files", () => {
@@ -353,6 +353,12 @@ describe("delegating arms", () => {
       /`fn map`.*`inner\.code\(\)`/,
     );
   });
+  it("reports the file line of a delegating arm", () => {
+    const delegating = src.replace('E::A => "X_ONE"', "E::A => inner.code()");
+    expect(() => parseMappedCodes(delegating, "map", consts, "x.rs")).toThrow(/^x\.rs:4: /);
+    const block = src.replace('{ "X_TWO" }', "{ other::code(&e) }");
+    expect(() => parseMappedCodes(block, "map", consts, "x.rs")).toThrow(/^x\.rs:5: /);
+  });
   it("fails on a delegating arm in a block", () => {
     const delegating = src.replace('{ "X_TWO" }', "{ other::code(&e) }");
     expect(() => parseMappedCodes(delegating, "map", consts, "x.rs")).toThrow(
@@ -376,14 +382,14 @@ describe("delegating arms", () => {
 describe("entries without mapping or callers", () => {
   it("fails when such an entry lists codes", () => {
     const site = { "x.rs::err.code()": { reason: "r", codes: ["SOME_CODE"] } };
-    const problems = checkMappings([], new Map(), site);
+    const problems = checkMappings([], parseStrConsts(""), site);
     expect(problems).toHaveLength(1);
     expect(problems[0].kind).toMatch(/neither `mapping` nor `callers`/);
     expect(problems[0].name).toBe("SOME_CODE");
   });
   it("passes with an empty list", () => {
     expect(
-      checkMappings([], new Map(), {
+      checkMappings([], parseStrConsts(""), {
         "x.rs::err.code()": { reason: "r", codes: [] },
       }),
     ).toEqual([]);
@@ -400,7 +406,7 @@ describe("messages and lines of code lists", () => {
         callers: { fn: "pick", arg: 1 },
       },
     };
-    const problems = checkMappings([{ file: "x.rs", src }], new Map(), site);
+    const problems = checkMappings([{ file: "x.rs", src }], parseStrConsts(""), site);
     expect(problems.map((p) => p.kind).join("\n")).toMatch(
       /a call of `pick` passes this code/,
     );
@@ -419,7 +425,7 @@ describe("messages and lines of code lists", () => {
       "];",
     ].join("\n");
     const lines = Object.fromEntries(
-      parseCodeLists(src, new Map(), "x.rs").map((c) => [c.code, c.where]),
+      parseCodeLists(src, parseStrConsts(""), "x.rs").map((c) => [c.code, c.where]),
     );
     expect(lines).toEqual({
       A_ONE: "x.rs:2",
@@ -430,7 +436,7 @@ describe("messages and lines of code lists", () => {
   it("reports a repeated item at its own line", () => {
     const src =
       'pub const CODES: &[&str] = &[\n    "A",\n    "B",\n    "A",\n];';
-    expect(parseCodeLists(src, new Map(), "x.rs").map((c) => c.where)).toEqual([
+    expect(parseCodeLists(src, parseStrConsts(""), "x.rs").map((c) => c.where)).toEqual([
       "x.rs:2",
       "x.rs:3",
       "x.rs:4",
@@ -440,14 +446,14 @@ describe("messages and lines of code lists", () => {
     expect(() =>
       parseCodeLists(
         'pub const CODES: [&str; 1] = ["A_ONE"];',
-        new Map(),
+        parseStrConsts(""),
         "x.rs",
       ),
     ).toThrow(/x\.rs:1.*unsupported/);
     expect(() =>
       parseCodeLists(
         'pub static CODES: &[&str] = &["A_ONE"];',
-        new Map(),
+        parseStrConsts(""),
         "x.rs",
       ),
     ).toThrow(/unsupported/);
@@ -456,7 +462,7 @@ describe("messages and lines of code lists", () => {
     expect(
       parseCodeLists(
         'const PREVIOUS_CODES: &str = "en de";',
-        new Map(),
+        parseStrConsts(""),
         "x.rs",
       ),
     ).toEqual([]);
