@@ -1285,13 +1285,22 @@ async fn test_consent_for_one_kind_does_not_cover_the_other_kind() {
 /// and no password is sent.
 #[tokio::test]
 async fn test_consent_does_not_cover_an_unsafe_report_with_an_invalid_path() {
-    for (report, consented_path, expected) in [
+    for (report, consented_path, consented_kind, expected) in [
         // Consent for the real path, report with a relative path.
-        ("UNSAFE relative/one\n", PATH, "relative/one"),
+        ("UNSAFE relative/one\n", PATH, "unsafeEntry", "relative/one"),
         // Consent for one invalid report, a different invalid report.
-        ("UNSAFE relative/two\n", "relative/one", "relative/two"),
+        (
+            "UNSAFE relative/two\n",
+            "relative/one",
+            "unsafeEntry",
+            "relative/two",
+        ),
         // Same, with a path that needs escaping.
-        ("UNSAFE /a\tb\n", "relative/one", "/a\\tb"),
+        ("UNSAFE /a\tb\n", "relative/one", "unsafeEntry", "/a\\tb"),
+        // A consent for a failed check of the checked path (the result a
+        // parser that drops invalid reports would give).
+        ("UNSAFE relative/one\n", PATH, "checkFailed", "relative/one"),
+        ("UNSAFE /a\tb\n", PATH, "checkFailed", "/a\\tb"),
     ] {
         for with_password in [false, true] {
             let (mut t, log) = if with_password {
@@ -1317,7 +1326,7 @@ async fn test_consent_does_not_cover_an_unsafe_report_with_an_invalid_path() {
                 Some(UnsafeConsent {
                     path: consented_path,
                     sudo_auth: auth,
-                    kind: "unsafeEntry",
+                    kind: consented_kind,
                 }),
                 &access(),
             )
