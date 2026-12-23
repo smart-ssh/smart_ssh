@@ -871,33 +871,37 @@ impl<'a> Lexer<'a> {
     /// later evaluate the subscript as arithmetic (a command in it runs) and
     /// redirect the descriptor it names; other shells read a word and then the
     /// redirection. The subscript is not parsed: a bounded flat scan (4096
-    /// bytes, up to the end of the line) refuses at any `}` directly followed
+    /// bytes, up to the end of the input) refuses at any `}` directly followed
     /// by `<` or `>` (not `<(`/`>(`), and also when the cap is reached
     /// (ADR 0184).
     fn refuse_subscripted_fd_name(&mut self) -> Res<()> {
         if self.peek() != Some(b'{') {
             return Ok(());
         }
-        let mut at = 1usize;
+        // Line continuations between `{`, the name and `[` are removed by the
+        // shell, so they are skipped here like any other byte of the name.
+        let skip_continuations = |mut at: usize| {
+            while self.peek_at(at) == Some(b'\\') && self.peek_at(at + 1) == Some(b'\n') {
+                at += 2;
+            }
+            at
+        };
+        let mut at = skip_continuations(1);
+        let name_start = at;
         while self
             .peek_at(at)
             .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
         {
-            at += 1;
+            at = skip_continuations(at + 1);
         }
-        if at == 1 || self.peek_at(at) != Some(b'[') {
+        if at == name_start || self.peek_at(at) != Some(b'[') {
             return Ok(());
         }
-        // A flat, bounded scan: the subscript may nest brackets, hold quotes
-        // or a command, so no attempt is made to parse it. Any `}` followed
-        // (after line continuations) by `<` or `>` on this line refuses; so
-        // does a scan that reaches the cap, which keeps the work per word
-        // constant and the whole lexer linear.
         const SCAN_CAP: usize = 4096;
         let mut i = at + 1;
         while i < SCAN_CAP {
             match self.peek_at(i) {
-                None | Some(b'\n') => return Ok(()),
+                None => return Ok(()),
                 Some(b'\\') if self.peek_at(i + 1) == Some(b'\n') => i += 1,
                 Some(b'}') => {
                     let mut j = i + 1;

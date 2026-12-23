@@ -449,6 +449,14 @@ fn a_subscripted_descriptor_name_is_refused() {
         "cmd {a[b[1]]}>f",
         "cmd {a[1]}\\\n>f",
         "cmd {a[$(id)]\\\n}>f",
+        // The subscript may span lines (quotes, substitutions).
+        "cmd {a[\"\n\"]}>f",
+        "cmd {a[$(id\n)]}>f",
+        "cmd {a[1\n]}>f",
+        // Continuations between `{`, the name and `[` are removed by the shell.
+        "cmd {\\\na[1]}>f",
+        "cmd {a\\\n[1]}>f",
+        "cmd {a\\\nb[1]}>f",
     ] {
         assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
     }
