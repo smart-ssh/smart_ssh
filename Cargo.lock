@@ -221,6 +221,7 @@ dependencies = [
  "futures",
  "libc",
  "mcp-server",
+ "notify-rust",
  "persistence-sqlite",
  "rand 0.10.2",
  "regex",
@@ -251,6 +252,7 @@ dependencies = [
  "tracing-subscriber",
  "unicode-normalization",
  "uuid",
+ "windows 0.61.3",
 ]
 
 [[package]]
