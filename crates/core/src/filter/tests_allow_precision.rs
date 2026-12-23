@@ -368,6 +368,26 @@ fn allow_glob_path_never_hides_expansion_in_a_removed_segment() {
     assert!(p.matches_for_user_rule("cat /var/log/a/*/../x", &RuleAction::Deny));
 }
 
+/// `..` must not eat the option prefix that is the first part of a relative
+/// token: `--file=/../ok/f` is one word for the shell, not a path below `.`.
+#[test]
+fn allow_glob_path_never_lets_dotdot_remove_an_option_prefix() {
+    let p = glob("cat ok/*");
+    assert!(allow(&p, "cat ok/f"));
+    for cmd in [
+        "cat --file=/../ok/f",
+        "cat -C/../ok/f",
+        "cat --file=/x/../../ok/f",
+    ] {
+        assert!(!allow(&p, cmd), "{cmd}");
+    }
+    let abs = glob("cat --file=/ok/*");
+    assert!(allow(&abs, "cat --file=/ok/f"));
+    assert!(!allow(&abs, "cat --file=/../ok/f"));
+    // Deny keeps the permissive matching.
+    assert!(p.matches_for_user_rule("cat --file=/../ok/f", &RuleAction::Deny));
+}
+
 #[test]
 fn allow_glob_wildcard_excludes_caret_and_word_initial_equals_and_percent() {
     let p = glob("cmd * x");

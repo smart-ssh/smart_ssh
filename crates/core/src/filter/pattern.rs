@@ -344,7 +344,8 @@ pub(super) fn path_shaped_tokens_contain_shell_metacharacters(cmd: &str) -> bool
 }
 
 /// Whether the lexical `..` resolution of a path-shaped token of `cmd` drops
-/// a segment that is not plain (see [`is_plain_allow_char`]). The narrowed
+/// a segment that is not plain (see [`is_plain_allow_char`]) or the first
+/// part of a relative token (which may be an option prefix, not a directory). The narrowed
 /// allow regex only sees the normalised command, so a segment such as `*` or
 /// `;x` in `/ok/*/../f` would vanish before it is checked, while the remote
 /// shell expands it first. For allow rules such a command never matches.
@@ -358,8 +359,13 @@ pub(super) fn path_shaped_tokens_drop_non_plain_segment(cmd: &str) -> bool {
                     "" | "." => {}
                     ".." => {
                         if matches!(stack.last(), Some(&last) if last != "..") {
+                            // The first part of a relative token is not
+                            // necessarily a directory: in `--file=/../x` the
+                            // shell sees one word and `--file=` is an option
+                            // prefix, so removing it changes the meaning.
+                            let first_of_relative = stack.len() == 1 && !token.starts_with('/');
                             let dropped = stack.pop().unwrap_or_default();
-                            if !dropped.chars().all(is_plain_allow_char) {
+                            if first_of_relative || !dropped.chars().all(is_plain_allow_char) {
                                 return true;
                             }
                         } else if !token.starts_with('/') {
