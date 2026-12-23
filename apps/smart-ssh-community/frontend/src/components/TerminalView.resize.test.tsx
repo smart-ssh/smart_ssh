@@ -157,7 +157,9 @@ describe("TerminalView resize reporting (#2020)", () => {
     process.on("unhandledRejection", unhandled);
     h.next = { cols: 90, rows: 20 };
     let rejectSend: (e: Error) => void = () => {};
-    terminalResize.mockImplementationOnce(() => new Promise<void>((_, rej) => (rejectSend = rej)));
+    terminalResize.mockImplementationOnce(
+      () => new Promise<void>((_, rej) => (rejectSend = rej)),
+    );
     fire();
     fire();
     expect(terminalResize).toHaveBeenCalledTimes(1);
@@ -167,5 +169,25 @@ describe("TerminalView resize reporting (#2020)", () => {
     });
     process.off("unhandledRejection", unhandled);
     expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  it("overlapping sends that settle out of order keep the newest size as sent (#2070)", async () => {
+    const { fire } = await mount();
+    const resolvers: (() => void)[] = [];
+    terminalResize.mockImplementation(
+      () => new Promise<void>((res) => resolvers.push(res)),
+    );
+    h.next = { cols: 100, rows: 30 };
+    fire();
+    h.next = { cols: 90, rows: 20 };
+    fire();
+    expect(terminalResize).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      resolvers[1]();
+      resolvers[0]();
+    });
+    terminalResize.mockImplementation((..._a: unknown[]) => Promise.resolve());
+    fire();
+    expect(terminalResize).toHaveBeenCalledTimes(2);
   });
 });

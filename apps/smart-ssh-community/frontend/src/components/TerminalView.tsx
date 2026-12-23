@@ -133,24 +133,29 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
       send(data);
     });
 
-    // Last size reported to the backend. A spurious window-change makes the
+    // Last size the backend accepted. A spurious window-change makes the
     // remote shell redraw its prompt and shift the visible text, so a resize
     // is only sent when cols/rows really differ from this.
     let lastSent: { cols: number; rows: number } | undefined;
-    // Size of the send still pending, so a tick during it does not repeat it.
+    // Size of the newest send still in flight, so a tick during it does not
+    // repeat it.
     let pending: { cols: number; rows: number } | undefined;
+    // Sends may overlap and settle out of order; only the newest one may
+    // update `pending`/`lastSent`.
+    let latestSend = 0;
     const sendSize = () => {
       const { cols, rows } = term;
-      // Recorded only once the backend accepted it: after a rejection the
-      // same size is sent again on the next observer tick.
+      const id = ++latestSend;
       pending = { cols, rows };
       return terminalResize(sessionId, cols, rows).then(
         () => {
+          if (id !== latestSend) return;
           pending = undefined;
           lastSent = { cols, rows };
         },
         (err) => {
-          pending = undefined;
+          // After a rejection the same size is sent again on the next tick.
+          if (id === latestSend) pending = undefined;
           throw err;
         },
       );
