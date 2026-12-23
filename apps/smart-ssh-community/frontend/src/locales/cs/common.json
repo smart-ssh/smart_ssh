@@ -1692,17 +1692,13 @@
         "on": "zapnuto",
         "off": "vypnuto",
         "unset": "výchozí",
-        "never": "nikdy",
-        "entries": "Položek: {{count}}",
+        "entries_one": "{{count}} položka",
+        "entries_few": "{{count}} položky",
+        "entries_many": "{{count}} položky",
+        "entries_other": "{{count}} položek",
         "keys": {
-          "redRiskAlwaysConfirm": "Vždy potvrzovat při červeném riziku",
-          "riskClassifierEnabled": "Druhý názor AI",
-          "riskClassifierProviderId": "Poskytovatel druhého názoru",
           "localServerTags": "Štítky místního serveru",
-          "elevatedIdleTimeoutMinutes": "Časový limit nečinnosti zvýšeného režimu (min)",
-          "mcpServerEnabled": "Server MCP",
-          "mcpServerAllowedServerIds": "Seznam povolených serverů MCP",
-          "mcpServerConfirmTimeoutSecs": "Časový limit potvrzení MCP (s)"
+          "mcpServerAllowedServerIds": "Seznam povolených serverů MCP"
         }
       },
       "sessions": "Otevřené relace, které budou zavřeny: {{count}}",

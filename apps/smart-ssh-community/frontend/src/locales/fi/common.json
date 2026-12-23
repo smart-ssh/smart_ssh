@@ -1666,17 +1666,11 @@
         "on": "päällä",
         "off": "pois",
         "unset": "oletus",
-        "never": "ei koskaan",
-        "entries": "{{count}} kohtaa",
+        "entries_one": "{{count}} merkintä",
+        "entries_other": "{{count}} merkintää",
         "keys": {
-          "redRiskAlwaysConfirm": "Vahvista aina punaisen riskin kohdalla",
-          "riskClassifierEnabled": "Tekoälyn toinen mielipide",
-          "riskClassifierProviderId": "Toisen mielipiteen tarjoaja",
           "localServerTags": "Paikallisen palvelimen tunnisteet",
-          "elevatedIdleTimeoutMinutes": "Korotetun tilan joutoaika (min)",
-          "mcpServerEnabled": "MCP-palvelin",
-          "mcpServerAllowedServerIds": "MCP-palvelimen sallittujen luettelo",
-          "mcpServerConfirmTimeoutSecs": "MCP-vahvistuksen aikaraja (s)"
+          "mcpServerAllowedServerIds": "MCP-palvelimen sallittujen luettelo"
         }
       },
       "sessions": "Suljettavat avoimet istunnot: {{count}}",

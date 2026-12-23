@@ -1666,17 +1666,11 @@
         "on": "चालू",
         "off": "बंद",
         "unset": "डिफ़ॉल्ट",
-        "never": "कभी नहीं",
-        "entries": "{{count}} प्रविष्टियाँ",
+        "entries_one": "{{count}} प्रविष्टि",
+        "entries_other": "{{count}} प्रविष्टियाँ",
         "keys": {
-          "redRiskAlwaysConfirm": "लाल जोखिम पर हमेशा पुष्टि करें",
-          "riskClassifierEnabled": "AI की दूसरी राय",
-          "riskClassifierProviderId": "दूसरी राय का प्रदाता",
           "localServerTags": "लोकल सर्वर के टैग",
-          "elevatedIdleTimeoutMinutes": "उन्नत मोड का निष्क्रियता समय (मिनट)",
-          "mcpServerEnabled": "MCP सर्वर",
-          "mcpServerAllowedServerIds": "MCP सर्वर की अनुमति सूची",
-          "mcpServerConfirmTimeoutSecs": "MCP पुष्टि की समय-सीमा (सेकंड)"
+          "mcpServerAllowedServerIds": "MCP सर्वर की अनुमति सूची"
         }
       },
       "sessions": "बंद होने वाले खुले सेशन: {{count}}",

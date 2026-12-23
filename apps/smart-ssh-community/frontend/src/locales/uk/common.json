@@ -1692,17 +1692,13 @@
         "on": "увімк.",
         "off": "вимк.",
         "unset": "типово",
-        "never": "ніколи",
-        "entries": "Записів: {{count}}",
+        "entries_one": "{{count}} запис",
+        "entries_few": "{{count}} записи",
+        "entries_many": "{{count}} записів",
+        "entries_other": "{{count}} запису",
         "keys": {
-          "redRiskAlwaysConfirm": "Завжди підтверджувати за червоного ризику",
-          "riskClassifierEnabled": "Друга думка ШІ",
-          "riskClassifierProviderId": "Постачальник другої думки",
           "localServerTags": "Теги локального сервера",
-          "elevatedIdleTimeoutMinutes": "Тайм-аут простою підвищеного режиму (хв)",
-          "mcpServerEnabled": "Сервер MCP",
-          "mcpServerAllowedServerIds": "Список дозволених серверів MCP",
-          "mcpServerConfirmTimeoutSecs": "Тайм-аут підтвердження MCP (с)"
+          "mcpServerAllowedServerIds": "Список дозволених серверів MCP"
         }
       },
       "sessions": "Відкритих сеансів, які буде закрито: {{count}}",

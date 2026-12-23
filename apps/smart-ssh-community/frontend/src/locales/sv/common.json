@@ -1666,17 +1666,11 @@
         "on": "på",
         "off": "av",
         "unset": "standard",
-        "never": "aldrig",
-        "entries": "{{count}} poster",
+        "entries_one": "{{count}} post",
+        "entries_other": "{{count}} poster",
         "keys": {
-          "redRiskAlwaysConfirm": "Bekräfta alltid vid röd risk",
-          "riskClassifierEnabled": "AI:s andra åsikt",
-          "riskClassifierProviderId": "Leverantör för andra åsikten",
           "localServerTags": "Taggar för den lokala servern",
-          "elevatedIdleTimeoutMinutes": "Tidsgräns för inaktivitet i förhöjt läge (min)",
-          "mcpServerEnabled": "MCP-server",
-          "mcpServerAllowedServerIds": "Tillåtelselista för MCP-server",
-          "mcpServerConfirmTimeoutSecs": "Tidsgräns för MCP-bekräftelse (s)"
+          "mcpServerAllowedServerIds": "Tillåtelselista för MCP-server"
         }
       },
       "sessions": "Öppna sessioner som stängs: {{count}}",

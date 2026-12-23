@@ -1666,17 +1666,11 @@
         "on": "açık",
         "off": "kapalı",
         "unset": "varsayılan",
-        "never": "asla",
-        "entries": "{{count}} giriş",
+        "entries_one": "{{count}} giriş",
+        "entries_other": "{{count}} giriş",
         "keys": {
-          "redRiskAlwaysConfirm": "Kırmızı riskte her zaman onayla",
-          "riskClassifierEnabled": "Yapay zekâ ikinci görüşü",
-          "riskClassifierProviderId": "İkinci görüş sağlayıcısı",
           "localServerTags": "Yerel sunucunun etiketleri",
-          "elevatedIdleTimeoutMinutes": "Yükseltilmiş mod boşta kalma süresi (dk)",
-          "mcpServerEnabled": "MCP sunucusu",
-          "mcpServerAllowedServerIds": "MCP sunucusu izin listesi",
-          "mcpServerConfirmTimeoutSecs": "MCP onay zaman aşımı (sn)"
+          "mcpServerAllowedServerIds": "MCP sunucusu izin listesi"
         }
       },
       "sessions": "Kapatılacak açık oturumlar: {{count}}",

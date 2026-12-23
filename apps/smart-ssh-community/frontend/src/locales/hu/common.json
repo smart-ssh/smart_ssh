@@ -1666,17 +1666,11 @@
         "on": "be",
         "off": "ki",
         "unset": "alapértelmezett",
-        "never": "soha",
-        "entries": "{{count}} elem",
+        "entries_one": "{{count}} bejegyzés",
+        "entries_other": "{{count}} bejegyzés",
         "keys": {
-          "redRiskAlwaysConfirm": "Piros kockázatnál mindig kérjen megerősítést",
-          "riskClassifierEnabled": "MI második vélemény",
-          "riskClassifierProviderId": "Második vélemény szolgáltatója",
           "localServerTags": "A helyi kiszolgáló címkéi",
-          "elevatedIdleTimeoutMinutes": "Emelt mód tétlenségi időkorlátja (perc)",
-          "mcpServerEnabled": "MCP-kiszolgáló",
-          "mcpServerAllowedServerIds": "MCP-kiszolgáló engedélyezési listája",
-          "mcpServerConfirmTimeoutSecs": "MCP-megerősítés időkorlátja (mp)"
+          "mcpServerAllowedServerIds": "MCP-kiszolgáló engedélyezési listája"
         }
       },
       "sessions": "Bezárásra kerülő nyitott munkamenetek: {{count}}",

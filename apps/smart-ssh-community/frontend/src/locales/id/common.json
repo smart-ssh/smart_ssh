@@ -1653,17 +1653,10 @@
         "on": "aktif",
         "off": "nonaktif",
         "unset": "bawaan",
-        "never": "tidak pernah",
-        "entries": "{{count}} entri",
+        "entries_other": "{{count}} entri",
         "keys": {
-          "redRiskAlwaysConfirm": "Selalu konfirmasi pada risiko merah",
-          "riskClassifierEnabled": "Pendapat kedua AI",
-          "riskClassifierProviderId": "Penyedia pendapat kedua",
           "localServerTags": "Tag server lokal",
-          "elevatedIdleTimeoutMinutes": "Batas waktu tidak aktif mode tinggi (menit)",
-          "mcpServerEnabled": "Server MCP",
-          "mcpServerAllowedServerIds": "Daftar izin server MCP",
-          "mcpServerConfirmTimeoutSecs": "Batas waktu konfirmasi MCP (detik)"
+          "mcpServerAllowedServerIds": "Daftar izin server MCP"
         }
       },
       "sessions": "Sesi terbuka yang akan ditutup: {{count}}",

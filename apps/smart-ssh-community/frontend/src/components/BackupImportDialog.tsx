@@ -36,17 +36,6 @@ const ERROR_KEYS: Record<string, TranslationKey> = {
 
 const COUNT_ROWS: (keyof BackupCountsDto)[] = ["servers", "groups", "rules", "notes", "aiProviders"];
 
-const SECURITY_KEYS = [
-  "redRiskAlwaysConfirm",
-  "riskClassifierEnabled",
-  "riskClassifierProviderId",
-  "localServerTags",
-  "elevatedIdleTimeoutMinutes",
-  "mcpServerEnabled",
-  "mcpServerAllowedServerIds",
-  "mcpServerConfirmTimeoutSecs",
-] as const;
-
 /** Spec 0109, §7: file → code or passphrase → counts confirmation → summary.
  * The secret is sent once and dropped from state right after the call. */
 export function BackupImportDialog({ onClose, onRestored }: Props) {
@@ -92,9 +81,29 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- opens the file picker once on mount
   }, []);
 
+  // The names as the settings screens show them; only the two lists have a
+  // text of their own.
   const settingName = (key: string) => {
-    const known = (SECURITY_KEYS as readonly string[]).includes(key);
-    return known ? t(`backup.confirm.security.keys.${key as (typeof SECURITY_KEYS)[number]}`) : key;
+    switch (key) {
+      case "redRiskAlwaysConfirm":
+        return t("aiProvider.redRiskAlwaysConfirmTitle");
+      case "riskClassifierEnabled":
+        return t("aiProvider.riskClassifierEnable");
+      case "riskClassifierProviderId":
+        return t("aiProvider.riskClassifierProvider");
+      case "elevatedIdleTimeoutMinutes":
+        return t("elevatedIdle.label");
+      case "mcpServerEnabled":
+        return t("mcpServer.enable");
+      case "mcpServerConfirmTimeoutSecs":
+        return t("mcpServer.confirmTimeoutLabel");
+      case "localServerTags":
+        return t("backup.confirm.security.keys.localServerTags");
+      case "mcpServerAllowedServerIds":
+        return t("backup.confirm.security.keys.mcpServerAllowedServerIds");
+      default:
+        return key;
+    }
   };
 
   const settingValue = (c: BackupSecurityChangeDto) => {
@@ -104,10 +113,22 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
       case "count":
         return t("backup.confirm.security.entries", { count: Number(c.value) });
       case "none":
-        return t("backup.confirm.security.unset");
+        return c.key === "riskClassifierProviderId"
+          ? t("aiProvider.riskClassifierNoProvider")
+          : t("backup.confirm.security.unset");
       default:
-        // 0 minutes is the stored value for "never".
-        if (c.key === "elevatedIdleTimeoutMinutes" && c.value === "0") return t("backup.confirm.security.never");
+        if (c.key === "elevatedIdleTimeoutMinutes") {
+          // The value the app acts on: 0 is "never", the rest is selectable.
+          const minutes = Number(c.value);
+          if (minutes === 0) return t("elevatedIdle.never");
+          if (minutes === 5) return t("elevatedIdle.minutes5");
+          if (minutes === 30) return t("elevatedIdle.minutes30");
+          if (minutes === 60) return t("elevatedIdle.minutes60");
+          return t("elevatedIdle.minutes15");
+        }
+        if (c.key === "mcpServerConfirmTimeoutSecs") {
+          return `${Math.max(1, Math.round(Number(c.value) / 60))} ${t("mcpServer.confirmTimeoutUnit")}`;
+        }
         return c.value ?? "";
     }
   };
@@ -172,7 +193,9 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
       finished.current = true;
       setSummary(done);
     } catch (err) {
-      setError(describe(err));
+      // The local data changed since the preview and now needs a safety backup.
+      if (commandErrorCode(err) === "BACKUP_KEY_REQUIRED") setNeedsKey(true);
+      else setError(describe(err));
     } finally {
       setBusy(false);
     }

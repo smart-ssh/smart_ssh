@@ -1666,17 +1666,11 @@
         "on": "til",
         "off": "fra",
         "unset": "standard",
-        "never": "aldrig",
-        "entries": "{{count}} poster",
+        "entries_one": "{{count}} post",
+        "entries_other": "{{count}} poster",
         "keys": {
-          "redRiskAlwaysConfirm": "Bekræft altid ved rød risiko",
-          "riskClassifierEnabled": "AI's second opinion",
-          "riskClassifierProviderId": "Udbyder til second opinion",
           "localServerTags": "Mærker på den lokale server",
-          "elevatedIdleTimeoutMinutes": "Inaktivitetsgrænse for forhøjet tilstand (min)",
-          "mcpServerEnabled": "MCP-server",
-          "mcpServerAllowedServerIds": "Tilladelsesliste for MCP-server",
-          "mcpServerConfirmTimeoutSecs": "Tidsgrænse for MCP-bekræftelse (s)"
+          "mcpServerAllowedServerIds": "Tilladelsesliste for MCP-server"
         }
       },
       "sessions": "Åbne sessioner, der lukkes: {{count}}",

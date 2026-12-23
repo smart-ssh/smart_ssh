@@ -18,6 +18,7 @@ use super::security_diff::{security_changes, SecurityChange};
 use super::validate::validate;
 use super::{export_backup, BackupOpError, HostKeyRow, Snapshot, SnapshotCounts, KNOWN_SECTIONS};
 use crate::host_key_store::DatabaseHostKeyStore;
+use crate::security_settings::RISK_CLASSIFIER_PROVIDER_KEY;
 
 /// The open terminal sessions (I8). Closing them is the caller's job because
 /// it needs the app shell (events, terminals); the import only asks.
@@ -91,8 +92,8 @@ pub struct ImportPreview {
     /// Security settings whose stored value the import changes; empty when
     /// the file has no security section (#2033).
     pub security_changes: Vec<SecurityChange>,
-    /// The local data is not empty: the confirmed import writes a safety
-    /// backup first (I4) and needs the backup key for it.
+    /// The local data is not empty now. For display only: the confirmed import
+    /// decides again on the data it finds then (I4).
     pub needs_safety_backup: bool,
 }
 
@@ -163,7 +164,7 @@ fn is_empty(c: &SnapshotCounts) -> bool {
 }
 
 /// Opens the file; imports directly into empty local data when no security
-/// setting changes, otherwise asks.
+/// setting changes (and the local ones could be compared), otherwise asks.
 pub async fn start_import(
     ctx: &ImportContext<'_>,
     file: &Path,
@@ -178,7 +179,7 @@ pub async fn start_import(
 
 /// Like [`start_import`] for a [`Snapshot`] the caller already holds in
 /// memory: validates it, then imports directly into empty local data (when no
-/// security setting changes) or returns [`ImportStart::NeedsConfirmation`]. Nothing is written to disk
+/// security setting changes and the local ones could be compared) or returns [`ImportStart::NeedsConfirmation`]. Nothing is written to disk
 /// by this function itself; a rejected snapshot changes no local data.
 pub async fn start_import_snapshot(
     ctx: &ImportContext<'_>,
@@ -209,10 +210,18 @@ async fn start_snapshot(
     validate(&snapshot)?;
     let current = Snapshot::read(ctx.store, ctx.host_keys).await?;
     let local = current.counts();
-    let security_changes = security_changes(
+    let mut security_changes = security_changes(
         current.security_settings.as_deref(),
         snapshot.security_settings.as_deref(),
     );
+    for c in &mut security_changes {
+        c.provider_name = provider_name(&snapshot, c);
+    }
+    // The local section cannot be read (e.g. a stored value of the wrong shape)
+    // while the file replaces it: nothing can be compared, so never import
+    // unseen.
+    let local_security_unknown =
+        current.security_settings.is_none() && snapshot.security_settings.is_some();
     let preview = ImportPreview {
         local,
         file: snapshot.counts(),
@@ -224,7 +233,7 @@ async fn start_snapshot(
     let pending = PendingImport { snapshot, preview };
     // I2, narrowed (#2033): a backup must not change a security setting
     // unseen, so empty local data skips the confirmation only when none changes.
-    if is_empty(&local) && pending.preview.security_changes.is_empty() {
+    if is_empty(&local) && pending.preview.security_changes.is_empty() && !local_security_unknown {
         return pending
             .run(ctx, false, &mut |_| false)
             .await
@@ -233,10 +242,33 @@ async fn start_snapshot(
     Ok(ImportStart::NeedsConfirmation(Box::new(pending)))
 }
 
+/// The name, in the backup, of the second-opinion provider a change selects.
+fn provider_name(snapshot: &Snapshot, change: &SecurityChange) -> Option<String> {
+    if change.key != RISK_CLASSIFIER_PROVIDER_KEY {
+        return None;
+    }
+    let id = change.new_value.as_ref()?.as_str()?;
+    snapshot
+        .ai_providers
+        .iter()
+        .find(|p| p.id.to_string() == id)
+        .map(|p| p.display_name.clone())
+}
+
 impl PendingImport {
     /// The numbers to show before the user confirms.
     pub fn preview(&self) -> &ImportPreview {
         &self.preview
+    }
+
+    /// Whether confirming now saves the current data first: decided on the
+    /// local data as it is now, not as it was at the preview (I4.1).
+    pub async fn needs_safety_backup_now(
+        &self,
+        ctx: &ImportContext<'_>,
+    ) -> Result<bool, BackupOpError> {
+        let current = Snapshot::read(ctx.store, ctx.host_keys).await?;
+        Ok(!is_empty(&current.counts()))
     }
 
     /// I4, I5: safety backup (when local data exists), then folder and
@@ -252,7 +284,7 @@ impl PendingImport {
         ctx: &ImportContext<'_>,
         abort_after: &mut (dyn FnMut(&'static str) -> bool + Send),
     ) -> Result<ImportSummary, BackupOpError> {
-        let keep_previous = self.preview.needs_safety_backup;
+        let keep_previous = self.needs_safety_backup_now(ctx).await?;
         let result = self.run(ctx, keep_previous, abort_after).await;
         if let Err(err) = &result {
             tracing::warn!(result = ?err, "backup import failed; local data unchanged");

@@ -1679,17 +1679,12 @@
         "on": "attivo",
         "off": "disattivo",
         "unset": "predefinito",
-        "never": "mai",
-        "entries": "{{count}} voci",
+        "entries_one": "{{count}} voce",
+        "entries_many": "{{count}} di voci",
+        "entries_other": "{{count}} voci",
         "keys": {
-          "redRiskAlwaysConfirm": "Conferma sempre in caso di rischio rosso",
-          "riskClassifierEnabled": "Seconda opinione dell’IA",
-          "riskClassifierProviderId": "Provider della seconda opinione",
           "localServerTags": "Tag del server locale",
-          "elevatedIdleTimeoutMinutes": "Timeout di inattività della modalità elevata (min)",
-          "mcpServerEnabled": "Server MCP",
-          "mcpServerAllowedServerIds": "Elenco consentiti del server MCP",
-          "mcpServerConfirmTimeoutSecs": "Timeout di conferma MCP (s)"
+          "mcpServerAllowedServerIds": "Elenco consentiti del server MCP"
         }
       },
       "sessions": "Sessioni aperte che verranno chiuse: {{count}}",

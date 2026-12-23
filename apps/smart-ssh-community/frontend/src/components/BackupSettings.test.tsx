@@ -258,6 +258,9 @@ describe("BackupSettings", () => {
             { key: "mcpServerAllowedServerIds", relaxing: true, valueKind: "count", value: "3" },
             { key: "elevatedIdleTimeoutMinutes", relaxing: true, valueKind: "number", value: "0" },
             { key: "mcpServerConfirmTimeoutSecs", relaxing: false, valueKind: "none", value: null },
+            { key: "mcpServerEnabled", relaxing: true, valueKind: "bool", value: "true" },
+            { key: "riskClassifierProviderId", relaxing: false, valueKind: "text", value: "Local model" },
+            { key: "localServerTags", relaxing: true, valueKind: "count", value: "1" },
           ],
         },
       });
@@ -274,14 +277,59 @@ describe("BackupSettings", () => {
       expect(items).toEqual([
         "Always confirm on red risk: off (weaker)",
         "MCP server allow list: 3 entries (weaker)",
-        "Elevated mode idle timeout (minutes): never (weaker)",
-        "MCP confirmation timeout (seconds): default",
+        "Switch off elevated rights after inactivity: Never (weaker)",
+        "Confirmation timeout: default",
+        "Enable MCP server: on (weaker)",
+        "Provider for the second opinion: Local model",
+        "Tags of the local server: 1 entry (weaker)",
       ]);
       expect(screen.queryByText(/Your current data is saved first to/)).toBeNull();
       expect(screen.queryByRole("button", { name: "Change…" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Replace data" }));
       expect(await screen.findByText("Backup restored")).toBeTruthy();
       expect(api.backupKeyStatus).not.toHaveBeenCalled();
+    });
+
+    it("#2033: shows the timeouts in minutes as the app applies them, and none-selected for a missing provider", async () => {
+      vi.mocked(api.startBackupImport).mockResolvedValue({
+        imported: null,
+        preview: {
+          local: { servers: 0, groups: 0, rules: 0, notes: 0, aiProviders: 0 },
+          file: FILE_COUNTS,
+          openSessions: 0,
+          safetyBackupDir: "/d",
+          needsSafetyBackup: false,
+          securityChanges: [
+            { key: "elevatedIdleTimeoutMinutes", relaxing: true, valueKind: "number", value: "60" },
+            { key: "mcpServerConfirmTimeoutSecs", relaxing: false, valueKind: "number", value: "300" },
+            { key: "riskClassifierProviderId", relaxing: false, valueKind: "none", value: null },
+          ],
+        },
+      });
+      renderSection();
+      await open();
+      await screen.findByText("This backup changes these security settings:");
+      const items = within(screen.getByRole("alertdialog")).getAllByRole("listitem").map((li) => li.textContent);
+      expect(items).toEqual([
+        "Switch off elevated rights after inactivity: 60 minutes (weaker)",
+        "Confirmation timeout: 5 minutes",
+        "Provider for the second opinion: (none selected)",
+      ]);
+    });
+
+    it("#2033: asks for the backup key when the local data now needs a safety backup", async () => {
+      vi.mocked(api.startBackupImport).mockResolvedValue({
+        imported: null,
+        preview: { local: COUNTS, file: FILE_COUNTS, openSessions: 0, safetyBackupDir: "/d", needsSafetyBackup: false, securityChanges: [] },
+      });
+      vi.mocked(api.confirmBackupImport).mockRejectedValueOnce({ message: "key", code: "BACKUP_KEY_REQUIRED" });
+      renderSection();
+      await open();
+      fireEvent.click(await screen.findByRole("button", { name: "Replace data" }));
+      // The key setup replaces the confirmation.
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Replace data" })).toBeNull());
+      expect(screen.queryByText("Backup restored")).toBeNull();
+      expect(api.confirmBackupImport).toHaveBeenCalledTimes(1);
     });
 
     it("without a security section no security lines are shown", async () => {

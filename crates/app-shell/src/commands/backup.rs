@@ -257,13 +257,15 @@ pub struct BackupImportPreviewDto {
 }
 
 /// One security setting the import changes (#2033). Only values of
-/// non-secret settings travel; lists are reduced to their length.
+/// non-secret settings travel; lists are reduced to their length and the
+/// second-opinion provider is shown by its name in the backup.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupSecurityChangeDto {
     pub key: String,
     pub relaxing: bool,
-    /// `bool`, `number`, `count`, `text` or `none` (removed or `null`).
+    /// `bool`, `number`, `count`, `text` (a provider name) or `none` (removed,
+    /// `null` or a provider the backup does not contain).
     pub value_kind: &'static str,
     pub value: Option<String>,
 }
@@ -280,7 +282,11 @@ fn security_change_dto(c: &SecurityChange) -> BackupSecurityChangeDto {
         Some(Value::Bool(b)) => ("bool", Some(b.to_string())),
         Some(Value::Number(n)) => ("number", Some(n.to_string())),
         Some(Value::Array(a)) => ("count", Some(a.len().to_string())),
-        Some(Value::String(t)) => ("text", Some(t.clone())),
+        // The only string setting is a provider id, shown as the name.
+        Some(Value::String(_)) => match &c.provider_name {
+            Some(name) => ("text", Some(name.clone())),
+            None => ("none", None),
+        },
         _ => ("none", None),
     };
     BackupSecurityChangeDto {
@@ -527,14 +533,21 @@ pub async fn confirm_backup_import(
     slot: State<'_, BackupImportSlot>,
 ) -> CommandResult<BackupImportSummaryDto> {
     // I4.1: without a backup key the safety backup cannot be written; the
-    // pending import stays so the user can set the key up and retry. Into
-    // empty local data there is nothing to save, so no key is needed.
-    let needs_safety_backup = slot
-        .pending
-        .lock()
-        .await
-        .as_ref()
-        .is_none_or(|p| p.preview().needs_safety_backup);
+    // pending import stays so the user can set the key up and retry. Whether
+    // there is anything to save is decided on the local data as it is now, not
+    // as it was at the preview.
+    let safety_dir = lock_tolerating_poison(&slot.safety_dir)
+        .clone()
+        .unwrap_or_else(|| default_safety_dir(&app));
+    let sessions = crate::sessions::AppOpenSessions::new(app.clone());
+    let ctx = import_context(&state, &safety_dir, &sessions);
+    let needs_safety_backup = match slot.pending.lock().await.as_ref() {
+        Some(p) => p
+            .needs_safety_backup_now(&ctx)
+            .await
+            .map_err(command_error)?,
+        None => true,
+    };
     let key_exists = BackupKey::status(&state.backup_store)
         .await
         .map_err(command_error)?
@@ -550,11 +563,7 @@ pub async fn confirm_backup_import(
     };
     // The pending import holds the decrypted content; the staged file is done.
     slot.clear_file();
-    let safety_dir = lock_tolerating_poison(&slot.safety_dir)
-        .take()
-        .unwrap_or_else(|| default_safety_dir(&app));
-    let sessions = crate::sessions::AppOpenSessions::new(app.clone());
-    let ctx = import_context(&state, &safety_dir, &sessions);
+    *lock_tolerating_poison(&slot.safety_dir) = None;
     let summary = pending.confirm(&ctx).await.map_err(command_error)?;
     apply_restored_security_settings(&app, &state).await;
     Ok(summary_dto(summary))
@@ -592,6 +601,7 @@ mod tests {
                 key: "k".into(),
                 relaxing: true,
                 new_value: value,
+                provider_name: Some("Local model".into()),
             })
         };
         let kinds = |v| {
@@ -610,9 +620,12 @@ mod tests {
             kinds(Some(serde_json::json!(["a-secret-looking-id", "b"]))),
             ("count", Some("2".into()), true)
         );
+        // The provider id never travels, only the name from the backup.
         assert_eq!(
-            kinds(Some(serde_json::json!("provider-1"))),
-            ("text", Some("provider-1".into()), true)
+            kinds(Some(serde_json::json!(
+                "0c9e2b0a-7e46-4c0e-9d0f-1f6a3f2f9c11"
+            ))),
+            ("text", Some("Local model".into()), true)
         );
         assert_eq!(kinds(Some(serde_json::Value::Null)), ("none", None, true));
         assert_eq!(kinds(None), ("none", None, true));

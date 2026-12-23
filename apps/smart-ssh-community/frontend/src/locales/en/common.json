@@ -1666,17 +1666,11 @@
         "on": "on",
         "off": "off",
         "unset": "default",
-        "never": "never",
-        "entries": "{{count}} entries",
+        "entries_one": "{{count}} entry",
+        "entries_other": "{{count}} entries",
         "keys": {
-          "redRiskAlwaysConfirm": "Always confirm on red risk",
-          "riskClassifierEnabled": "AI second opinion",
-          "riskClassifierProviderId": "Second-opinion provider",
           "localServerTags": "Tags of the local server",
-          "elevatedIdleTimeoutMinutes": "Elevated mode idle timeout (minutes)",
-          "mcpServerEnabled": "MCP server",
-          "mcpServerAllowedServerIds": "MCP server allow list",
-          "mcpServerConfirmTimeoutSecs": "MCP confirmation timeout (seconds)"
+          "mcpServerAllowedServerIds": "MCP server allow list"
         }
       },
       "sessions": "Open sessions that will be closed: {{count}}",

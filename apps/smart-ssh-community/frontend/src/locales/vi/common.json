@@ -1653,17 +1653,10 @@
         "on": "bật",
         "off": "tắt",
         "unset": "mặc định",
-        "never": "không bao giờ",
-        "entries": "{{count}} mục",
+        "entries_other": "{{count}} mục",
         "keys": {
-          "redRiskAlwaysConfirm": "Luôn xác nhận khi rủi ro đỏ",
-          "riskClassifierEnabled": "Ý kiến thứ hai của AI",
-          "riskClassifierProviderId": "Nhà cung cấp ý kiến thứ hai",
           "localServerTags": "Thẻ của máy chủ cục bộ",
-          "elevatedIdleTimeoutMinutes": "Thời gian chờ không hoạt động của chế độ nâng quyền (phút)",
-          "mcpServerEnabled": "Máy chủ MCP",
-          "mcpServerAllowedServerIds": "Danh sách cho phép của máy chủ MCP",
-          "mcpServerConfirmTimeoutSecs": "Thời gian chờ xác nhận MCP (giây)"
+          "mcpServerAllowedServerIds": "Danh sách cho phép của máy chủ MCP"
         }
       },
       "sessions": "Phiên đang mở sẽ bị đóng: {{count}}",

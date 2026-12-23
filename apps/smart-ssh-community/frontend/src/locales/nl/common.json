@@ -1666,17 +1666,11 @@
         "on": "aan",
         "off": "uit",
         "unset": "standaard",
-        "never": "nooit",
-        "entries": "{{count}} items",
+        "entries_one": "{{count}} item",
+        "entries_other": "{{count}} items",
         "keys": {
-          "redRiskAlwaysConfirm": "Altijd bevestigen bij rood risico",
-          "riskClassifierEnabled": "Second opinion van de AI",
-          "riskClassifierProviderId": "Aanbieder van de second opinion",
           "localServerTags": "Tags van de lokale server",
-          "elevatedIdleTimeoutMinutes": "Time-out bij inactiviteit van verhoogde modus (min)",
-          "mcpServerEnabled": "MCP-server",
-          "mcpServerAllowedServerIds": "Toegestane servers van MCP-server",
-          "mcpServerConfirmTimeoutSecs": "Time-out voor MCP-bevestiging (s)"
+          "mcpServerAllowedServerIds": "Toegestane servers van MCP-server"
         }
       },
       "sessions": "Open sessies die worden gesloten: {{count}}",

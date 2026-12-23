@@ -16,6 +16,9 @@ use crate::security_settings::LOCAL_SERVER_TAGS_KEY;
 const IDLE_NEVER: u64 = 0;
 /// Default idle timeout in minutes when nothing is stored.
 const IDLE_DEFAULT: u64 = 15;
+/// The timeouts the app accepts (and [`IDLE_NEVER`]); it reads any other
+/// stored value as [`IDLE_DEFAULT`].
+const IDLE_ALLOWED: [u64; 5] = [5, 15, 30, 60, IDLE_NEVER];
 
 /// One security setting whose value the import would change.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,13 +27,19 @@ pub struct SecurityChange {
     pub key: String,
     /// The change lowers a protection (see [`relaxes`]).
     pub relaxing: bool,
-    /// The value after the import; `None` when the file removes the key.
+    /// The value after the import as the app will act on it (the idle timeout
+    /// is shown as the app reads it); `None` when the file removes the key.
     pub new_value: Option<Value>,
+    /// For the second-opinion provider: the name of the provider in the
+    /// backup, filled in by the import. `None` for every other key.
+    pub provider_name: Option<String>,
 }
 
 /// Every key whose stored value differs between `local` and `file`, in key
 /// order. A backup without the section (`file` is `None`) changes nothing,
-/// because the import then leaves the local settings alone.
+/// because the import then leaves the local settings alone. When the local
+/// section is unknown (`local` is `None`), nothing can be compared: every key
+/// of the file is listed and marked as weaker.
 pub(super) fn security_changes(
     local: Option<&[SecuritySettingEntry]>,
     file: Option<&[SecuritySettingEntry]>,
@@ -43,17 +52,19 @@ pub(super) fn security_changes(
             .map(|e| (e.key.clone(), e.value.clone()))
             .collect()
     };
+    let local_unknown = local.is_none();
     let local = map(local.unwrap_or(&[]));
     let file = map(file);
     let mut keys: Vec<&String> = local.keys().chain(file.keys()).collect();
     keys.sort();
     keys.dedup();
     keys.into_iter()
-        .filter(|k| local.get(*k) != file.get(*k))
+        .filter(|k| local_unknown || local.get(*k) != file.get(*k))
         .map(|k| SecurityChange {
             key: k.clone(),
-            relaxing: relaxes(k, local.get(k), file.get(k)),
-            new_value: file.get(k).cloned(),
+            relaxing: local_unknown || relaxes(k, local.get(k), file.get(k)),
+            new_value: effective_value(k, file.get(k)),
+            provider_name: None,
         })
         .collect()
 }
@@ -68,11 +79,27 @@ fn string_set(v: Option<&Value>) -> Vec<&str> {
         .unwrap_or_default()
 }
 
+/// The idle timeout in minutes as the app reads it: a value that is not
+/// selectable counts as the default, never as a longer time.
+fn idle_minutes(v: Option<&Value>) -> u64 {
+    v.and_then(Value::as_u64)
+        .filter(|n| IDLE_ALLOWED.contains(n))
+        .unwrap_or(IDLE_DEFAULT)
+}
+
 /// Longer idle time ranks higher; "never" is the highest.
 fn idle_rank(v: Option<&Value>) -> u64 {
-    match v.and_then(Value::as_u64).unwrap_or(IDLE_DEFAULT) {
+    match idle_minutes(v) {
         IDLE_NEVER => u64::MAX,
         n => n,
+    }
+}
+
+/// What the app will act on after the import, for display.
+fn effective_value(key: &str, v: Option<&Value>) -> Option<Value> {
+    match (key, v) {
+        ("elevatedIdleTimeoutMinutes", Some(v)) => Some(Value::from(idle_minutes(Some(v)))),
+        _ => v.cloned(),
     }
 }
 
@@ -90,11 +117,10 @@ fn relaxes(key: &str, old: Option<&Value>, new: Option<&Value>) -> bool {
             let old = string_set(old);
             string_set(new).iter().any(|id| !old.contains(id))
         }
-        // A removed tag can switch tag-scoped rules off for the local server.
-        LOCAL_SERVER_TAGS_KEY => {
-            let new = string_set(new);
-            string_set(old).iter().any(|t| !new.contains(t))
-        }
+        // Tags decide which tag-scoped rules apply to the local server; an
+        // added tag can bring a rule that allows more, a removed one switches
+        // a rule off. Every change counts as weaker.
+        LOCAL_SERVER_TAGS_KEY => true,
         "elevatedIdleTimeoutMinutes" => idle_rank(new) > idle_rank(old),
         _ => false,
     }
@@ -155,7 +181,23 @@ mod tests {
                 false,
             ),
             ("localServerTags", json!(["prod"]), json!([]), true),
-            ("localServerTags", json!([]), json!(["prod"]), false),
+            ("localServerTags", json!([]), json!(["prod"]), true),
+            ("localServerTags", json!(["a"]), json!(["a", "b"]), true),
+            (
+                "localServerTags",
+                json!(["a", "b"]),
+                json!(["b", "a"]),
+                true,
+            ),
+            // A value the app does not offer is read as the default (15).
+            ("elevatedIdleTimeoutMinutes", json!(5), json!(7), true),
+            ("elevatedIdleTimeoutMinutes", json!(60), json!(7), false),
+            (
+                "elevatedIdleTimeoutMinutes",
+                json!(60),
+                json!(4_000_000_000u64),
+                false,
+            ),
             ("elevatedIdleTimeoutMinutes", json!(15), json!(0), true),
             ("elevatedIdleTimeoutMinutes", json!(15), json!(60), true),
             ("elevatedIdleTimeoutMinutes", json!(0), json!(5), false),
@@ -191,12 +233,41 @@ mod tests {
     }
 
     #[test]
-    fn a_reordered_list_is_a_change_that_does_not_relax() {
-        for key in ["localServerTags", "mcpServerAllowedServerIds"] {
-            let c = one(Some(json!(["a", "b"])), Some(json!(["b", "a"])), key);
-            assert_eq!(c.len(), 1, "{key}");
-            assert!(!c[0].relaxing, "{key}");
-        }
+    fn a_reordered_allow_list_is_a_change_that_does_not_relax() {
+        let c = one(
+            Some(json!(["a", "b"])),
+            Some(json!(["b", "a"])),
+            "mcpServerAllowedServerIds",
+        );
+        assert_eq!(c.len(), 1);
+        assert!(!c[0].relaxing);
+    }
+
+    #[test]
+    fn the_idle_timeout_is_shown_as_the_app_reads_it() {
+        let c = one(
+            Some(json!(60)),
+            Some(json!(7)),
+            "elevatedIdleTimeoutMinutes",
+        );
+        assert_eq!(c[0].new_value, Some(json!(15)));
+        let c = one(
+            Some(json!(60)),
+            Some(json!(0)),
+            "elevatedIdleTimeoutMinutes",
+        );
+        assert_eq!(c[0].new_value, Some(json!(0)));
+    }
+
+    #[test]
+    fn an_unknown_local_section_lists_every_key_as_weaker() {
+        let f = vec![
+            e("redRiskAlwaysConfirm", json!(true)),
+            e("mcpServerEnabled", json!(false)),
+        ];
+        let c = security_changes(None, Some(&f));
+        assert_eq!(c.len(), 2);
+        assert!(c.iter().all(|c| c.relaxing));
     }
 
     #[test]

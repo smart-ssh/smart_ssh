@@ -1653,17 +1653,10 @@
         "on": "オン",
         "off": "オフ",
         "unset": "既定",
-        "never": "なし",
-        "entries": "{{count}} 件",
+        "entries_other": "{{count}} 件",
         "keys": {
-          "redRiskAlwaysConfirm": "赤リスクでは常に確認する",
-          "riskClassifierEnabled": "AI によるセカンドオピニオン",
-          "riskClassifierProviderId": "セカンドオピニオンのプロバイダー",
           "localServerTags": "ローカルサーバーのタグ",
-          "elevatedIdleTimeoutMinutes": "昇格モードのアイドルタイムアウト(分)",
-          "mcpServerEnabled": "MCP サーバー",
-          "mcpServerAllowedServerIds": "MCP サーバーの許可リスト",
-          "mcpServerConfirmTimeoutSecs": "MCP 確認のタイムアウト(秒)"
+          "mcpServerAllowedServerIds": "MCP サーバーの許可リスト"
         }
       },
       "sessions": "閉じられる開いているセッション：{{count}}",

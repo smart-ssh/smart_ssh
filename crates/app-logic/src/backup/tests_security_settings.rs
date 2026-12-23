@@ -254,3 +254,118 @@ async fn unchanged_or_absent_security_settings_import_into_empty_data_at_once() 
         assert!(matches!(start, ImportStart::Imported(_)));
     }
 }
+
+/// A security change waits for the confirmation; the file `a` carries it.
+async fn a_file_with_a_security_change() -> (
+    Fixture,
+    std::path::PathBuf,
+    ssh_manager_core::backup::RecoveryCode,
+    Snapshot,
+) {
+    let a = empty_fixture().await;
+    let mut snap = build("A", 1, 1, 1);
+    snap.security_settings = Some(vec![setting("mcpServerEnabled", serde_json::json!(true))]);
+    seed(&a, &snap).await;
+    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+    let file = export_to(&a, "a.sshbackup").await;
+    (a, file, code, snap)
+}
+
+/// #2033, review: whether the previous data is saved (and the backup key
+/// needed) is decided at confirmation from the data then, not from the preview.
+#[tokio::test(flavor = "multi_thread")]
+async fn data_that_appeared_after_the_preview_is_saved_and_needs_the_backup_key() {
+    let (_a, file, code, _) = a_file_with_a_security_change().await;
+    let b = empty_fixture().await;
+    let safety = b.dir.path().join("safety");
+    let p = pending(
+        start_import(&ctx(&b, &safety), &file, code_secret(&code))
+            .await
+            .unwrap(),
+    );
+    assert!(!p.preview().needs_safety_backup);
+    assert!(!p.needs_safety_backup_now(&ctx(&b, &safety)).await.unwrap());
+    // Local data arrives between the preview and the confirmation.
+    let local = build("L", 2, 1, 1);
+    seed(&b, &local).await;
+    assert!(p.needs_safety_backup_now(&ctx(&b, &safety)).await.unwrap());
+    // No backup key on this device: the import ends without changing anything.
+    let err = p.confirm(&ctx(&b, &safety)).await.unwrap_err();
+    assert!(matches!(err, BackupOpError::KeyRequired), "{err:?}");
+    assert_eq!(state(&b).await.servers, {
+        let mut s = local.servers.clone();
+        s.sort_by_key(|x| x.id);
+        s
+    });
+}
+
+/// Same race with a backup key: the previous data is saved first.
+#[tokio::test(flavor = "multi_thread")]
+async fn data_that_appeared_after_the_preview_gets_a_safety_backup() {
+    let (_a, file, code, _) = a_file_with_a_security_change().await;
+    let b = empty_fixture().await;
+    let safety = b.dir.path().join("safety");
+    let p = pending(
+        start_import(&ctx(&b, &safety), &file, code_secret(&code))
+            .await
+            .unwrap(),
+    );
+    seed(&b, &build("L", 2, 1, 1)).await;
+    BackupKey::create_with_code(&b.backup).await.unwrap();
+    let summary = p.confirm(&ctx(&b, &safety)).await.unwrap();
+    assert!(summary.safety_backup.is_some());
+}
+
+/// #2033, review: when the local section cannot be read (a stored value of
+/// the wrong shape), nothing can be compared; the import never runs directly
+/// and lists every key of the file as weaker.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unreadable_local_section_never_imports_directly() {
+    let (_a, file, code, _) = a_file_with_a_security_change().await;
+    let b = empty_fixture().await;
+    sqlx_set_setting(&b, "redRiskAlwaysConfirm", "\"yes\"").await;
+    let safety = b.dir.path().join("safety");
+    let p = pending(
+        start_import(&ctx(&b, &safety), &file, code_secret(&code))
+            .await
+            .unwrap(),
+    );
+    assert!(p
+        .preview()
+        .security_changes
+        .iter()
+        .all(|c| c.relaxing && c.key == "mcpServerEnabled"));
+    assert_eq!(p.preview().security_changes.len(), 1);
+}
+
+/// #2033, review: the second-opinion provider is shown by its name from the
+/// backup; an id the backup does not contain has no name.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_provider_change_carries_the_name_from_the_backup() {
+    for (in_backup, name) in [(true, Some("A-ai")), (false, None)] {
+        let a = empty_fixture().await;
+        let mut snap = build("A", 1, 1, 1);
+        let id = if in_backup {
+            snap.ai_providers[0].id
+        } else {
+            uuid::Uuid::new_v4()
+        };
+        snap.security_settings = Some(vec![setting(
+            "riskClassifierProviderId",
+            serde_json::json!(id.to_string()),
+        )]);
+        seed(&a, &snap).await;
+        let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+        let file = export_to(&a, "a.sshbackup").await;
+        let b = empty_fixture().await;
+        let safety = b.dir.path().join("safety");
+        let p = pending(
+            start_import(&ctx(&b, &safety), &file, code_secret(&code))
+                .await
+                .unwrap(),
+        );
+        let c = &p.preview().security_changes;
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].provider_name.as_deref(), name);
+    }
+}

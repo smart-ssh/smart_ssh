@@ -1692,17 +1692,13 @@
         "on": "вкл.",
         "off": "выкл.",
         "unset": "по умолчанию",
-        "never": "никогда",
-        "entries": "Записей: {{count}}",
+        "entries_one": "{{count}} запись",
+        "entries_few": "{{count}} записи",
+        "entries_many": "{{count}} записей",
+        "entries_other": "{{count}} записи",
         "keys": {
-          "redRiskAlwaysConfirm": "Всегда подтверждать при красном риске",
-          "riskClassifierEnabled": "Второе мнение ИИ",
-          "riskClassifierProviderId": "Поставщик второго мнения",
           "localServerTags": "Теги локального сервера",
-          "elevatedIdleTimeoutMinutes": "Тайм-аут простоя повышенного режима (мин)",
-          "mcpServerEnabled": "Сервер MCP",
-          "mcpServerAllowedServerIds": "Список разрешённых серверов MCP",
-          "mcpServerConfirmTimeoutSecs": "Тайм-аут подтверждения MCP (с)"
+          "mcpServerAllowedServerIds": "Список разрешённых серверов MCP"
         }
       },
       "sessions": "Открытых сеансов, которые будут закрыты: {{count}}",

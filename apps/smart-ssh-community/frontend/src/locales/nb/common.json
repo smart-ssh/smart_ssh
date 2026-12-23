@@ -1666,17 +1666,11 @@
         "on": "på",
         "off": "av",
         "unset": "standard",
-        "never": "aldri",
-        "entries": "{{count}} oppføringer",
+        "entries_one": "{{count}} oppføring",
+        "entries_other": "{{count}} oppføringer",
         "keys": {
-          "redRiskAlwaysConfirm": "Bekreft alltid ved rød risiko",
-          "riskClassifierEnabled": "KI-ens second opinion",
-          "riskClassifierProviderId": "Leverandør for second opinion",
           "localServerTags": "Merker på den lokale serveren",
-          "elevatedIdleTimeoutMinutes": "Tidsavbrudd for inaktivitet i utvidet modus (min)",
-          "mcpServerEnabled": "MCP-server",
-          "mcpServerAllowedServerIds": "Tillatelsesliste for MCP-server",
-          "mcpServerConfirmTimeoutSecs": "Tidsavbrudd for MCP-bekreftelse (s)"
+          "mcpServerAllowedServerIds": "Tillatelsesliste for MCP-server"
         }
       },
       "sessions": "Åpne økter som lukkes: {{count}}",

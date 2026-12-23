@@ -1666,17 +1666,11 @@
         "on": "ενεργό",
         "off": "ανενεργό",
         "unset": "προεπιλογή",
-        "never": "ποτέ",
-        "entries": "{{count}} εγγραφές",
+        "entries_one": "{{count}} καταχώριση",
+        "entries_other": "{{count}} καταχωρίσεις",
         "keys": {
-          "redRiskAlwaysConfirm": "Πάντα επιβεβαίωση σε κόκκινο ρίσκο",
-          "riskClassifierEnabled": "Δεύτερη γνώμη AI",
-          "riskClassifierProviderId": "Πάροχος δεύτερης γνώμης",
           "localServerTags": "Ετικέτες του τοπικού διακομιστή",
-          "elevatedIdleTimeoutMinutes": "Χρονικό όριο αδράνειας ανυψωμένης λειτουργίας (λεπτά)",
-          "mcpServerEnabled": "Διακομιστής MCP",
-          "mcpServerAllowedServerIds": "Λίστα επιτρεπόμενων του διακομιστή MCP",
-          "mcpServerConfirmTimeoutSecs": "Χρονικό όριο επιβεβαίωσης MCP (δευτ.)"
+          "mcpServerAllowedServerIds": "Λίστα επιτρεπόμενων του διακομιστή MCP"
         }
       },
       "sessions": "Ανοιχτές συνεδρίες που θα κλείσουν: {{count}}",

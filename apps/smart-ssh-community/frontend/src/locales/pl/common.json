@@ -1692,17 +1692,13 @@
         "on": "włączone",
         "off": "wyłączone",
         "unset": "domyślne",
-        "never": "nigdy",
-        "entries": "Wpisów: {{count}}",
+        "entries_one": "{{count}} wpis",
+        "entries_few": "{{count}} wpisy",
+        "entries_many": "{{count}} wpisów",
+        "entries_other": "{{count}} wpisu",
         "keys": {
-          "redRiskAlwaysConfirm": "Zawsze potwierdzaj przy czerwonym ryzyku",
-          "riskClassifierEnabled": "Druga opinia AI",
-          "riskClassifierProviderId": "Dostawca drugiej opinii",
           "localServerTags": "Tagi serwera lokalnego",
-          "elevatedIdleTimeoutMinutes": "Limit bezczynności trybu podwyższonego (min)",
-          "mcpServerEnabled": "Serwer MCP",
-          "mcpServerAllowedServerIds": "Lista dozwolonych serwera MCP",
-          "mcpServerConfirmTimeoutSecs": "Limit czasu potwierdzenia MCP (s)"
+          "mcpServerAllowedServerIds": "Lista dozwolonych serwera MCP"
         }
       },
       "sessions": "Otwarte sesje do zamknięcia: {{count}}",
