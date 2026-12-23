@@ -31,7 +31,7 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Byte offsets of `name!` (optionally `name !`) used as a macro call.
+/// Whether `source` uses `name!` (optionally `name !`) as a macro call; `name !=` does not count.
 fn names_macro(source: &str, name: &str) -> bool {
     source.match_indices(name).any(|(at, _)| {
         let before_ok = source[..at]
@@ -67,11 +67,7 @@ fn detects_nested_and_plain_uses() {
     assert_eq!(found, ["a: env!", "b: include_str!", "c: option_env!"]);
 }
 
-// The one place that reads files at test time; it only reads this crate's sources.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "source guard reads the crate's own files (ADR 0176)"
-)]
+// The helpers and this test read only the crate's own sources.
 #[test]
 fn crate_sources_use_no_compile_time_io_macros() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));

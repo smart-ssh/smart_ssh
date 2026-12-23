@@ -4,7 +4,8 @@
 //! (ADR 0176). The crate has no normal dependency at all: no workspace crate, no
 //! async runtime, no UI or SSH library, nothing that does I/O. `scripts/gate.sh
 //! boundary` enforces the dependency and build-script part; `clippy.toml` in the
-//! crate forbids the `std` I/O, process, environment and thread APIs.
+//! crate forbids the `std` I/O, process, environment and thread APIs;
+//! `tests/no_compile_time_io.rs` covers the compile-time file and environment macros.
 //!
 //! # Tests, benchmark, fuzzing
 //!
