@@ -6,11 +6,12 @@
 // environment dependency (`# env-dep:` line: `env!`, `option_env!`) and on any input
 // that is not a regular `.rs` file of the crate (tracked, or untracked and not ignored) (`include_str!`,
 // `include_bytes!`, `include!`, `#[doc = include_str!(..)]`, whatever the spelling).
-// Dep-info only describes the configuration that was compiled, so the check runs the
-// dev profile with all features and all targets, the release profile with default
-// features and with no default features, and refuses every `cfg` predicate other than
-// `test`, `feature` and `debug_assertions`: platform-specific code cannot hide an
-// include from the host build.
+// Dep-info only describes the configuration that was compiled, so the check runs every
+// profile (dev, release) with every feature set (default, none, all) and all targets, and
+// refuses every `cfg` predicate other than `test`, `feature` and `debug_assertions`:
+// platform-specific code cannot hide an include from the host build (the Windows and
+// macOS standard libraries are not available to a Linux gate, so this part reads the
+// source after comments and literals are blanked, see `findCfgViolations`).
 // Usage: node scripts/check-shell-syntax-io.mjs [--root <repo>]
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -22,11 +23,12 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const CRATE_DIR = "crates/shell-syntax";
 
 /** `cargo check` configurations; dep-info differs per profile and feature set. */
-const CONFIGURATIONS = [
-  ["--all-targets", "--all-features"],
-  ["--release", "--all-targets"],
-  ["--release", "--lib", "--no-default-features"],
-];
+const CONFIGURATIONS = [];
+for (const profile of [[], ["--release"]]) {
+  for (const features of [[], ["--no-default-features"], ["--all-features"]]) {
+    CONFIGURATIONS.push([...profile, "--all-targets", ...features]);
+  }
+}
 
 /** Crate file names the dep-info format cannot carry unambiguously. */
 const UNSAFE_NAME = /[\u0000-\u001f\u007f\\:#]/;
@@ -62,7 +64,7 @@ export function listCrateFiles(root = REPO_ROOT, crateDir = CRATE_DIR) {
       problems.push(`crate path is not a regular file (symlink?): ${rel}`);
       continue;
     }
-    files.add(fs.realpathSync(abs));
+    files.add(fs.realpathSync.native(abs));
   }
   return { files, problems };
 }
@@ -90,7 +92,8 @@ function splitPrerequisites(text) {
 /**
  * Returns the problems of one dep-info file: every environment dependency, every
  * unknown `#` line and every input that is not a `.rs` file of `files` (the output of
- * `listCrateFiles`). Inputs are resolved against `root` and compared by realpath.
+ * `listCrateFiles`). Inputs are resolved against `root` by the operating system
+ * (`realpath(3)`), not lexically: `link/..` leaves the directory the link points to.
  */
 export function findViolations(depInfo, { files, root = REPO_ROOT } = {}) {
   const problems = [];
@@ -110,7 +113,7 @@ export function findViolations(depInfo, { files, root = REPO_ROOT } = {}) {
     for (const input of inputs) {
       let real;
       try {
-        real = fs.realpathSync(path.resolve(root, input));
+        real = fs.realpathSync.native(path.isAbsolute(input) ? input : `${path.resolve(root)}${path.sep}${input}`);
       } catch {
         problems.push(`input that is not an existing file: ${input}`);
         continue;
@@ -123,24 +126,86 @@ export function findViolations(depInfo, { files, root = REPO_ROOT } = {}) {
   return [...new Set(problems)];
 }
 
-/** Returns the `cfg` predicates of `source` that use anything but `test`, `feature`, `debug_assertions`. */
+/** Replaces comments, string literals and char literals with spaces (same length). */
+function blankNonCode(src) {
+  let out = "";
+  let i = 0;
+  const blank = (from, to) => {
+    out += src.slice(from, to).replace(/[^\n]/g, " ");
+  };
+  while (i < src.length) {
+    const rest = src.slice(i);
+    let m;
+    if (rest.startsWith("//")) {
+      const e = src.indexOf("\n", i);
+      const to = e === -1 ? src.length : e;
+      blank(i, to);
+      i = to;
+    } else if (rest.startsWith("/*")) {
+      let depth = 0;
+      let j = i;
+      do {
+        if (src.startsWith("/*", j)) (depth++, (j += 2));
+        else if (src.startsWith("*/", j)) (depth--, (j += 2));
+        else j++;
+      } while (depth > 0 && j < src.length);
+      blank(i, j);
+      i = j;
+    } else if ((m = /^b?r(#*)"/.exec(rest)) && !/[A-Za-z0-9_]/.test(src[i - 1] ?? "")) {
+      const close = `"${m[1]}`;
+      const e = src.indexOf(close, i + m[0].length);
+      const to = e === -1 ? src.length : e + close.length;
+      blank(i, to);
+      i = to;
+    } else if (src[i] === '"') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== '"') j += src[j] === "\\" ? 2 : 1;
+      blank(i, Math.min(j + 1, src.length));
+      i = Math.min(j + 1, src.length);
+    } else if ((m = /^'(?:\\(?:u\{[0-9a-fA-F_]*\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'/u.exec(rest))) {
+      blank(i, i + m[0].length);
+      i += m[0].length;
+    } else {
+      out += src[i++];
+    }
+  }
+  return out;
+}
+
+/**
+ * Returns the `cfg` predicates of `source` that use anything but `test`, `feature`,
+ * `debug_assertions`. The scan runs on the code with comments and literals blanked, so a
+ * comment between `cfg` and `(` changes nothing; a predicate built from a macro fragment
+ * (`$p`), `cfg_select!` and `cfg_match!` are refused, because the predicate they use is
+ * not in the text.
+ */
 export function findCfgViolations(source) {
+  const code = blankNonCode(source);
   const problems = [];
-  for (const m of source.matchAll(/\bcfg(?:_attr)?\s*!?\s*\(/g)) {
+  for (const m of code.matchAll(/(?<![A-Za-z0-9_])(?:r#)?(cfg_select|cfg_match|cfg_attr|cfg)(?![A-Za-z0-9_])\s*(!?)\s*(\()?/g)) {
+    const name = m[1];
+    if (name === "cfg_select" || name === "cfg_match") {
+      problems.push(`'${name}' (the predicate is not in the text)`);
+      continue;
+    }
+    if (!m[3]) {
+      // A bare `cfg` token (a macro argument, a re-export): its use cannot be followed.
+      problems.push(`'${name}' used without a predicate`);
+      continue;
+    }
     let depth = 1;
     let i = m.index + m[0].length;
     const start = i;
     let predicateEnd = -1;
-    for (; i < source.length && depth > 0; i++) {
-      const c = source[i];
+    for (; i < code.length && depth > 0; i++) {
+      const c = code[i];
       if (c === "(") depth++;
       else if (c === ")") depth--;
       else if (c === "," && depth === 1 && predicateEnd === -1) predicateEnd = i;
     }
-    const isAttr = m[0].startsWith("cfg_attr");
-    const predicate = source.slice(start, isAttr && predicateEnd !== -1 ? predicateEnd : i - 1);
-    const words = predicate.replace(/"(?:[^"\\]|\\.)*"/g, "").match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
-    for (const w of words) {
+    const predicate = code.slice(start, name === "cfg_attr" && predicateEnd !== -1 ? predicateEnd : i - 1);
+    if (predicate.includes("$")) problems.push(`cfg predicate built from a macro fragment: ${predicate.trim()}`);
+    for (const w of predicate.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []) {
       if (!ALLOWED_CFG_WORDS.has(w)) problems.push(`cfg predicate '${w}' (only test, feature, debug_assertions are allowed)`);
     }
   }
@@ -156,7 +221,7 @@ function depInfoFiles(cargoJson, crateRealDir) {
     if (msg.reason !== "compiler-artifact") continue;
     let src;
     try {
-      src = fs.realpathSync(msg.target.src_path);
+      src = fs.realpathSync.native(msg.target.src_path);
     } catch {
       continue;
     }
@@ -171,7 +236,7 @@ function depInfoFiles(cargoJson, crateRealDir) {
 
 /** Runs the whole check; returns `{ problems, depInfoCount }`. Throws when it cannot run. */
 export function runCheck(root = REPO_ROOT) {
-  const crateRealDir = fs.realpathSync(path.resolve(root, CRATE_DIR));
+  const crateRealDir = fs.realpathSync.native(path.resolve(root, CRATE_DIR));
   const { files, problems } = listCrateFiles(root);
   for (const file of files) {
     if (!file.endsWith(".rs")) continue;

@@ -19,6 +19,11 @@ const crate = path.join(work, "crates", "shell-syntax");
 fs.mkdirSync(path.join(crate, "src"), { recursive: true });
 fs.writeFileSync(path.join(crate, "src", "own.rs"), "pub const OWN: u8 = 1;\n");
 fs.writeFileSync(path.join(crate, "src", "data.txt"), "x");
+fs.writeFileSync(path.join(crate, "src", "own.txt"), "pub const T: u8 = 3;\n");
+fs.mkdirSync(path.join(crate, "src", "a"));
+fs.mkdirSync(path.join(work, "outside_dir", "sub"), { recursive: true });
+fs.writeFileSync(path.join(work, "outside_dir", "own.rs"), "pub const O: u8 = 4;\n");
+fs.writeFileSync(path.join(work, "out\u200bside.txt"), "z");
 fs.writeFileSync(path.join(work, "outside.rs"), "pub const OUT: u8 = 2;\n");
 fs.writeFileSync(path.join(work, "outside.txt"), "y");
 fs.writeFileSync(path.join(work, "Cargo.toml"), '[workspace]\nmembers = ["crates/shell-syntax"]\nresolver = "2"\n');
@@ -26,6 +31,7 @@ fs.writeFileSync(
   path.join(crate, "Cargo.toml"),
   '[package]\nname = "shell-syntax"\nversion = "0.0.0"\nedition = "2021"\n[lib]\nname = "shell_syntax"\npath = "src/lib.rs"\n[features]\nwork-counter = []\n',
 );
+const skipOnWindows = process.platform === "win32"; // symlink privileges, file names with \n, \\ and :
 const git = (...args: string[]) => execFileSync("git", args, { cwd: work, stdio: "ignore" });
 git("init", "-q");
 git("add", "-A");
@@ -83,6 +89,20 @@ describe("check-shell-syntax-io", () => {
     expect(check('#[doc = include_str!("../../../outside.txt")]\npub struct A;\n')).toHaveLength(1);
     expect(check('#![doc = include_str!("data.txt")]\n')).toHaveLength(1);
   });
+  it("flags include_str! through a renamed import", () => {
+    expect(check('use std::include_str as i;\nconst A: &str = i!("../../../outside.txt");')).toHaveLength(1);
+  });
+  it("flags include_str! with a comment before the '!'", () => {
+    expect(check('const A: &str = include_str /* c */ ! ("../../../outside.txt");')).toHaveLength(1);
+    expect(check('const A: &str = std::include_str // c\n ! ("../../../outside.txt");')).toHaveLength(1);
+  });
+  it("flags a file whose name has a Unicode format character", () => {
+    expect(check('const A: &str = include_str!("../../../out\u{200b}side.txt");')).toHaveLength(1);
+  });
+  it("flags a #[path] module in a nested inline module, outside the crate, and to a non-Rust file", () => {
+    expect(check('mod a {\n #[path = "../../../../outside.rs"]\n mod b;\n}\n')).toHaveLength(1);
+    expect(check('#[path = "own.txt"]\nmod t;\n')).toHaveLength(1);
+  });
   it("flags include_bytes! and include! of a foreign file", () => {
     expect(check('const A: &[u8] = include_bytes!("../../../outside.txt");')).toHaveLength(1);
     expect(check('include!("../../../outside.rs");')).toHaveLength(1);
@@ -108,7 +128,19 @@ describe("check-shell-syntax-io", () => {
       "unknown dep-info line: # something-new:foo",
     ]);
   });
-  it("resolves symlinked inputs instead of comparing the lexical path", () => {
+  it.skipIf(skipOnWindows)("resolves '..' after a symlinked directory physically", () => {
+    const link = path.join(crate, "src", "lnk");
+    fs.symlinkSync(path.join(work, "outside_dir", "sub"), link);
+    try {
+      // Lexically crates/shell-syntax/src/own.rs; physically outside_dir/own.rs.
+      expect(
+        findViolations("x.d: crates/shell-syntax/src/lnk/../own.rs\n", { files: crateFiles.files, root: work }),
+      ).toHaveLength(1);
+    } finally {
+      fs.rmSync(link);
+    }
+  });
+  it.skipIf(skipOnWindows)("resolves symlinked inputs instead of comparing the lexical path", () => {
     const link = path.join(crate, "src", "link.rs");
     fs.symlinkSync(path.join(work, "outside.rs"), link);
     try {
@@ -122,7 +154,7 @@ describe("check-shell-syntax-io", () => {
 });
 
 describe("crate file listing", () => {
-  it("fails on a symlink among the crate's files", () => {
+  it.skipIf(skipOnWindows)("fails on a symlink among the crate's files", () => {
     const link = path.join(crate, "src", "evil.rs");
     fs.symlinkSync(path.join(work, "outside.rs"), link);
     try {
@@ -131,7 +163,7 @@ describe("crate file listing", () => {
       fs.rmSync(link);
     }
   });
-  it.each(["a b#c.rs", "back\\slash.rs", "co:lon.rs", "new\nline.rs"])("fails on the file name %j", (name) => {
+  it.skipIf(skipOnWindows).each(["a b#c.rs", "back\\slash.rs", "co:lon.rs", "new\nline.rs"])("fails on the file name %j", (name) => {
     const file = path.join(crate, "src", name);
     fs.writeFileSync(file, "");
     try {
@@ -156,6 +188,22 @@ describe("cfg predicates", () => {
   ])("flags %j", (src) => {
     expect(findCfgViolations(src).length).toBeGreaterThan(0);
   });
+  it.each([
+    "#[cfg /* c */ (unix)]\nfn a() {}",
+    "#[cfg\n// c\n(unix)]\nfn a() {}",
+    "macro_rules! m { ($p:meta) => { #[cfg($p)] fn a() {} }; }\nm!(unix);",
+    'macro_rules! m { ($p:tt) => { #[cfg_attr($p, path = "x.rs")] mod a; }; }',
+    "cfg_select! { unix => { fn a() {} } _ => {} }",
+    "#[r#cfg(windows)]\nfn a() {}",
+    "#[cfg_attr(test, cfg(unix))]\nfn a() {}",
+    "use core::cfg;\n",
+  ])("flags the form %j", (src) => {
+    expect(findCfgViolations(src).length).toBeGreaterThan(0);
+  });
+  it("ignores cfg in comments, strings and raw strings", () => {
+    const src = '// cfg(unix)\n/* /* cfg(windows) */ */\nconst A: &str = "cfg(unix)";\nconst B: &str = r#"cfg(unix) " x"#;\nconst C: char = \'"\';\nfn f<\'a>(_: &\'a str) {}\n';
+    expect(findCfgViolations(src)).toEqual([]);
+  });
   it("ignores the words inside a string literal of the predicate", () => {
     expect(findCfgViolations('#[cfg(feature = "unix")]\nfn a() {}')).toEqual([]);
   });
@@ -172,12 +220,20 @@ describe("command line", () => {
   }, 120_000);
   it.each([
     ["release build only", '#[cfg(not(debug_assertions))]\npub const A: &str = include_str!("../../../outside.txt");\n'],
+    ["dev build with default features only", '#[cfg(all(debug_assertions, not(feature = "work-counter")))]\npub const A: &str = include_str!("../../../outside.txt");\n'],
+    ["release build with all features only", '#[cfg(all(not(debug_assertions), feature = "work-counter"))]\npub const A: &str = include_str!("../../../outside.txt");\n'],
     ["no-default-features build only", '#[cfg(not(feature = "work-counter"))]\npub const A: &str = include_str!("../../../outside.txt");\n'],
   ])("exits 1 for a read that exists in the %s", (_name, source) => {
     fs.writeFileSync(path.join(crate, "src", "lib.rs"), source);
     const r = spawnSync("node", [SCRIPT, "--root", work], { encoding: "utf8" });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("::error::shell-syntax:");
+  }, 120_000);
+  it("exits 1 for a platform cfg, in any spelling", () => {
+    fs.writeFileSync(path.join(crate, "src", "lib.rs"), "#[cfg /* c */ (unix)]\npub const A: u8 = 1;\n");
+    const r = spawnSync("node", [SCRIPT, "--root", work], { encoding: "utf8" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("cfg predicate 'unix'");
   }, 120_000);
   it("exits 0 with the success line for a clean crate", () => {
     fs.writeFileSync(path.join(crate, "src", "lib.rs"), "mod own;\n");
