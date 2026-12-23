@@ -243,8 +243,8 @@ jobs:
   # nicht-Matrix-Job auf `ubuntu-latest` (das Ergebnis hängt nicht vom
   # Betriebssystem ab, ein einzelner Lauf reicht).
   #
-  # Spec 0090, A2: beide Schritte unten (`cargo deny check licenses sources
-  # bans` und `cargo audit`) sind Pflichtschritte ohne `continue-on-error` —
+  # Spec 0090, A2: die vier Schritte unten (`cargo deny` und `cargo audit`,
+  # je für Workspace und Fuzz-Projekt) sind Pflichtschritte ohne `continue-on-error` —
   # ein Lizenz-, Herkunfts- oder Bann-Verstoß sowie jede nicht ausgenommene
   # Sicherheitslücke färben diesen Job rot. Hinweise (unmaintained/unsound)
   # und yanked-Crates bleiben sichtbare, nicht blockierende Warnungen (s.
@@ -294,11 +294,22 @@ jobs:
       - name: cargo deny check (licenses, sources, bans)
         run: cargo deny check licenses sources bans
 
+      # The `shell-syntax` fuzz project is a standalone cargo-fuzz project
+      # outside the workspace with its own committed lockfile (#2056); the
+      # calls above do not see it, so check it explicitly:
+      # `--locked` fails on a stale lockfile, `--config` uses the repo
+      # `deny.toml` regardless of the manifest location.
+      - name: cargo deny check, shell-syntax fuzz project (licenses, sources, bans)
+        run: cargo deny --locked --config deny.toml --manifest-path crates/shell-syntax/fuzz/Cargo.toml check licenses sources bans
+
       # Konfiguration: `.cargo/audit.toml` (der von cargo-audit selbst
       # automatisch erkannte Pfad, s. dortiger Kommentar zum Schema/zur
       # Pfad-Konvention).
       - name: cargo audit
         run: cargo audit
+
+      - name: cargo audit, shell-syntax fuzz project
+        run: cargo audit -f crates/shell-syntax/fuzz/Cargo.lock
 
       # Spec 0090, A4: eine Ausnahme in `.cargo/audit.toml`, die auf keinen
       # Befund im aktuellen Lockfile mehr trifft (weil ein Advisory
@@ -309,7 +320,7 @@ jobs:
       # dasselbe Lockfile — die JSON-Ausgabe zeigt dann jeden Befund, Lücken
       # UND Hinweise. Jede in `.cargo/audit.toml` eingetragene ID, die darin
       # nicht mehr vorkommt, ist eine überholte Ausnahme. Das Verbot aus A2
-      # (kein `continue-on-error`) gilt nur für die beiden Schritte oben,
+      # (kein `continue-on-error`) gilt nur für die vier Schritte oben (cargo deny und cargo audit, je für Workspace und Fuzz-Projekt),
       # nicht für diesen Zwischenaufruf: `cargo audit` endet hier
       # erwartungsgemäß mit Exit != 0 (RUSTSEC-2023-0071 hat keinen Fix) —
       # das ist kein Fehler dieses Schritts, ausgewertet wird ausschließlich

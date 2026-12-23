@@ -635,6 +635,7 @@
     "SSH_SESSION_CLOSED": "Anslutningen till servern bröts. Anslut igen för att fortsätta.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Anslutningen avbröts eftersom värdnyckeln inte bekräftades. Om du litar på servern, anslut igen och kontrollera fingeravtrycket.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Värdnyckelfrågan besvarades inte i tid; nyckeln godkändes inte. Anslut igen.",
+    "HOST_KEYS_RESTART_REQUIRED": "De betrodda värdnycklarna kunde inte läsas in igen efter en import. Starta om Smart SSH och försök igen.",
     "SSH_CONNECTION_ABANDONED": "Anslutningsförsöket avbröts (t.ex. appen lästes in på nytt medan värdnyckelfrågan var öppen). Anslut igen.",
     "SSH_CONNECT_CANCELLED": "Anslutningen avbröts.",
     "AI_AUTH_FAILED": "Autentiseringen hos AI-leverantören misslyckades – kontrollera API-nyckeln",
@@ -883,6 +884,10 @@
     "unsafeStartTitle": "Starta förhöjt läge ändå?",
     "unsafeStartBody": "Sökvägen till sftp-server ägs inte av root, är skrivbar för grupp eller andra eller kunde inte kontrolleras. Den som kan ersätta den (eller en mapp eller länk i sökvägen) blir root på servern när det förhöjda läget startar.",
     "unsafeStartConfirm": "Starta ändå",
+    "unsafeStartModeNopasswd": "utan lösenord (sudo tillåter redan kommandot)",
+    "unsafeStartModePassword": "med det sparade sudo-lösenordet",
+    "unsafeStartAuth": "Sudo-läge: {{mode}}.",
+    "unsafeStartAuthChanged": "Ändrat: den förra frågan i den här sessionen gällde ”{{mode}}”.",
     "failureTitle": "Förhöjda rättigheter är inte möjliga",
     "sudoersIntro": "Förhöjt läge kräver en lösenordsfri sudo-regel för sftp-server på servern. Den här raden passar den här servern och inloggningen:",
     "sudoersHowTo": "Lägg till den på servern, t.ex. med “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1693,7 +1698,7 @@
       "counts": "Återställt: {{servers}} servrar, {{groups}} mappar, {{rules}} regler, {{notes}} anteckningar, {{aiProviders}} AI-leverantörer.",
       "safety": "Säkerhetskopia av dina tidigare data: {{path}}",
       "folder": "Dina tidigare servrar finns i mappen “{{name}}”.",
-      "hostKeysPending": "De betrodda värdnycklarna kompletteras vid nästa start.",
+      "hostKeysRestart": "Starta om Smart SSH så att de återställda betrodda värdnycklarna börjar gälla. Tills dess nekas anslutningar till servrar.",
       "done": "Klart"
     },
     "errors": {

@@ -22,4 +22,16 @@ describe("ElevationBanner", () => {
     expect(onToggleOff).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert").textContent).toContain("fileElevation.banner");
   });
+
+  it("takes the focus when it was lost, but not when the user put it elsewhere", () => {
+    const { unmount } = render(<ElevationBanner elevatedUser="root" warningPath={null} onToggleOff={() => {}} />);
+    expect(screen.getByRole("button", { name: "fileElevation.toggleOff" })).toHaveFocus();
+    unmount();
+    const other = document.createElement("textarea");
+    document.body.appendChild(other);
+    other.focus();
+    render(<ElevationBanner elevatedUser="root" warningPath={null} onToggleOff={() => {}} />);
+    expect(other).toHaveFocus();
+    other.remove();
+  });
 });

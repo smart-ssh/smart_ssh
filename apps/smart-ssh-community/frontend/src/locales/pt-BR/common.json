@@ -637,6 +637,7 @@
     "SSH_SESSION_CLOSED": "A conexão com o servidor foi perdida. Reconecte para continuar.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Conexão cancelada porque a chave de host não foi confirmada. Se o senhor confia no servidor, conecte novamente e verifique a impressão digital.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "A solicitação de chave de host não foi respondida a tempo; a chave não foi considerada confiável. Conecte novamente.",
+    "HOST_KEYS_RESTART_REQUIRED": "Não foi possível recarregar as chaves de host confiáveis após uma importação. Reinicie o Smart SSH e tente novamente.",
     "SSH_CONNECTION_ABANDONED": "Tentativa de conexão cancelada (p. ex., o app foi recarregado com a solicitação de chave de host aberta). Conecte novamente.",
     "SSH_CONNECT_CANCELLED": "Conexão cancelada.",
     "AI_AUTH_FAILED": "Falha na autenticação com o provedor de IA – verifique a chave de API",
@@ -891,6 +892,10 @@
     "unsafeStartTitle": "Iniciar o modo elevado mesmo assim?",
     "unsafeStartBody": "O caminho do sftp-server não pertence ao root, é gravável pelo grupo ou por outros, ou não pôde ser verificado. Quem puder substituí-lo (ou uma pasta ou link do caminho) se torna root neste servidor quando o modo elevado é iniciado.",
     "unsafeStartConfirm": "Iniciar mesmo assim",
+    "unsafeStartModeNopasswd": "sem senha (o sudo já permite o comando)",
+    "unsafeStartModePassword": "com a senha do sudo salva",
+    "unsafeStartAuth": "Modo sudo: {{mode}}.",
+    "unsafeStartAuthChanged": "Alterado: a pergunta anterior nesta sessão era para “{{mode}}”.",
     "failureTitle": "Direitos elevados não são possíveis",
     "sudoersIntro": "O modo elevado precisa de uma regra de sudo sem senha para o sftp-server no servidor. Esta linha corresponde a este servidor e login:",
     "sudoersHowTo": "Adicione-a no servidor, p. ex., com “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1707,7 +1712,7 @@
       "counts": "Restaurado: {{servers}} servidores, {{groups}} pastas, {{rules}} regras, {{notes}} anotações, {{aiProviders}} provedores de IA.",
       "safety": "Backup de segurança dos dados anteriores: {{path}}",
       "folder": "Seus servidores anteriores estão na pasta “{{name}}”.",
-      "hostKeysPending": "As chaves de host confiáveis são completadas na próxima inicialização.",
+      "hostKeysRestart": "Reinicie o Smart SSH para que as chaves de host confiáveis restauradas passem a valer. Até lá, as conexões com servidores são recusadas.",
       "done": "Concluído"
     },
     "errors": {

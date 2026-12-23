@@ -122,7 +122,7 @@ fn assign_aliases(servers: &[&Server]) -> HashMap<ServerId, String> {
 /// ein Schlagwort kann wörtlich aus einer fremden Datei stammen (§3.1.3).
 /// Beides landet hier in einer `#`-Kommentarzeile; ein `\n`/`\r` darin
 /// würde die Zeile beenden und alles Folgende als **eigene, wirksame**
-/// Direktive erscheinen lassen (spec-reviewer-Fund, Runde 1). Dieselbe
+/// Direktive erscheinen lassen. Dieselbe
 /// [`strip_control_chars`], die `quote_value` für Direktivenwerte benutzt —
 /// eine Zeichenklasse, eine Funktion, nicht zwei, die auseinanderlaufen
 /// könnten.

@@ -633,6 +633,7 @@
     "SSH_SESSION_CLOSED": "Koneksi ke server terputus. Hubungkan kembali untuk melanjutkan.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Koneksi dibatalkan karena kunci host tidak dikonfirmasi. Jika Anda memercayai server, hubungkan lagi dan verifikasi sidik jarinya.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Permintaan kunci host tidak dijawab tepat waktu; kunci tidak dipercaya. Hubungkan lagi.",
+    "HOST_KEYS_RESTART_REQUIRED": "Kunci host tepercaya tidak dapat dimuat ulang setelah impor. Mulai ulang Smart SSH, lalu coba lagi.",
     "SSH_CONNECTION_ABANDONED": "Percobaan koneksi dibatalkan (mis. aplikasi dimuat ulang saat permintaan kunci host terbuka). Hubungkan lagi.",
     "SSH_CONNECT_CANCELLED": "Koneksi dibatalkan.",
     "AI_AUTH_FAILED": "Autentikasi dengan penyedia AI gagal – periksa kunci API",
@@ -875,6 +876,10 @@
     "unsafeStartTitle": "Tetap mulai mode tinggi?",
     "unsafeStartBody": "Jalur sftp-server tidak dimiliki root, dapat ditulis oleh grup atau pihak lain, atau tidak dapat diperiksa. Siapa pun yang dapat menggantinya (atau folder atau tautan pada jalurnya) menjadi root di server ini saat mode tinggi dimulai.",
     "unsafeStartConfirm": "Tetap mulai",
+    "unsafeStartModeNopasswd": "tanpa kata sandi (sudo sudah mengizinkan perintah)",
+    "unsafeStartModePassword": "dengan kata sandi sudo tersimpan",
+    "unsafeStartAuth": "Mode sudo: {{mode}}.",
+    "unsafeStartAuthChanged": "Berubah: pertanyaan sebelumnya di sesi ini untuk “{{mode}}”.",
     "failureTitle": "Hak tinggi tidak dimungkinkan",
     "sudoersIntro": "Mode hak tinggi memerlukan aturan sudo tanpa kata sandi untuk sftp-server di server. Baris ini cocok dengan server dan login ini:",
     "sudoersHowTo": "Tambahkan di server, mis. dengan “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1679,7 +1684,7 @@
       "counts": "Dipulihkan: {{servers}} server, {{groups}} folder, {{rules}} aturan, {{notes}} catatan, {{aiProviders}} penyedia AI.",
       "safety": "Cadangan pengaman data sebelumnya: {{path}}",
       "folder": "Server Anda sebelumnya ada di folder “{{name}}”.",
-      "hostKeysPending": "Kunci host tepercaya dilengkapi pada awal berikutnya.",
+      "hostKeysRestart": "Mulai ulang Smart SSH agar kunci host tepercaya yang dipulihkan berlaku. Sampai saat itu, koneksi ke server ditolak.",
       "done": "Selesai"
     },
     "errors": {

@@ -635,6 +635,7 @@
     "SSH_SESSION_CLOSED": "Die Verbindung zum Server wurde unterbrochen. Erneut verbinden, um weiterzuarbeiten.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Verbindung abgebrochen, weil der Host-Key nicht bestätigt wurde. Wenn du dem Server vertraust: erneut verbinden und den Fingerprint prüfen.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Die Host-Key-Abfrage wurde nicht rechtzeitig beantwortet; der Key wurde nicht übernommen. Erneut verbinden.",
+    "HOST_KEYS_RESTART_REQUIRED": "Die vertrauten Host-Keys konnten nach einem Import nicht neu geladen werden. Starte Smart SSH neu und versuche es dann erneut.",
     "SSH_CONNECTION_ABANDONED": "Verbindungsaufbau abgebrochen (z. B. durch ein Neuladen der App, während die Host-Key-Abfrage offen war). Erneut verbinden.",
     "SSH_CONNECT_CANCELLED": "Verbindung abgebrochen.",
     "AI_AUTH_FAILED": "Authentifizierung beim KI-Provider fehlgeschlagen – API-Key prüfen",
@@ -883,6 +884,10 @@
     "unsafeStartTitle": "Erhöhten Modus trotzdem starten?",
     "unsafeStartBody": "Der Pfad von sftp-server gehört nicht root, ist für Gruppe oder andere beschreibbar oder konnte nicht geprüft werden. Wer ihn (oder einen Ordner oder Link auf dem Pfad) austauschen kann, wird auf diesem Server zu root, sobald der erhöhte Modus startet.",
     "unsafeStartConfirm": "Trotzdem starten",
+    "unsafeStartModeNopasswd": "ohne Passwort (sudo erlaubt den Befehl bereits)",
+    "unsafeStartModePassword": "mit dem gespeicherten sudo-Passwort",
+    "unsafeStartAuth": "sudo-Modus: {{mode}}.",
+    "unsafeStartAuthChanged": "Geändert: Die vorige Rückfrage in dieser Sitzung galt für „{{mode}}“.",
     "failureTitle": "Erhöhte Rechte nicht möglich",
     "sudoersIntro": "Für den erhöhten Modus braucht der Server eine sudo-Regel ohne Passwort für sftp-server. Diese Zeile passt zu diesem Server und Login:",
     "sudoersHowTo": "Auf dem Server z. B. mit „sudo visudo -f /etc/sudoers.d/smart-ssh-sftp“ eintragen.",
@@ -1693,7 +1698,7 @@
       "counts": "Wiederhergestellt: {{servers}} Server, {{groups}} Ordner, {{rules}} Regeln, {{notes}} Notizen, {{aiProviders}} KI-Anbieter.",
       "safety": "Sicherung deiner bisherigen Daten: {{path}}",
       "folder": "Deine bisherigen Server liegen im Ordner “{{name}}”.",
-      "hostKeysPending": "Die vertrauten Host-Keys werden beim nächsten Start ergänzt.",
+      "hostKeysRestart": "Starte Smart SSH neu, damit die wiederhergestellten vertrauten Host-Keys gelten. Bis dahin werden Verbindungen zu Servern abgelehnt.",
       "done": "Fertig"
     },
     "errors": {

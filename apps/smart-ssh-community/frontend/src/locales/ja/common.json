@@ -633,6 +633,7 @@
     "SSH_SESSION_CLOSED": "サーバーとの接続が失われました。続行するには再接続してください。",
     "SSH_HOST_KEY_NOT_TRUSTED": "ホストキーが確認されなかったため、接続をキャンセルしました。サーバーを信頼できる場合は、もう一度接続してフィンガープリントを確認してください。",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "ホストキーの確認に時間内に応答がなかったため、鍵は信頼されませんでした。もう一度接続してください。",
+    "HOST_KEYS_RESTART_REQUIRED": "インポート後に信頼済みのホストキーを再読み込みできませんでした。Smart SSH を再起動してから、もう一度お試しください。",
     "SSH_CONNECTION_ABANDONED": "接続の試行をキャンセルしました（例: ホストキーの確認を開いている間にアプリが再読み込みされた場合）。もう一度接続してください。",
     "SSH_CONNECT_CANCELLED": "接続をキャンセルしました。",
     "AI_AUTH_FAILED": "AIプロバイダーでの認証に失敗しました – APIキーを確認してください",
@@ -875,6 +876,10 @@
     "unsafeStartTitle": "安全でない可能性がありますが、昇格モードを開始しますか？",
     "unsafeStartBody": "sftp-server のパスは、次のいずれかです。root の所有ではない、グループまたは他のユーザーが書き込み可能、確認できなかった。これ（またはパス上のフォルダーやリンク）を置き換えられる人は、昇格モードの開始時にこのサーバーで root になります。",
     "unsafeStartConfirm": "それでも開始する",
+    "unsafeStartModeNopasswd": "パスワードなし（sudo がすでにコマンドを許可）",
+    "unsafeStartModePassword": "保存済みの sudo パスワードを使用",
+    "unsafeStartAuth": "sudo モード: {{mode}}。",
+    "unsafeStartAuthChanged": "変更あり: このセッションの前回の確認は「{{mode}}」でした。",
     "failureTitle": "昇格した権限を利用できません",
     "sudoersIntro": "昇格モードには、サーバー上でsftp-serverに対するパスワードなしのsudoルールが必要です。次の行は、このサーバーとログインに対応しています:",
     "sudoersHowTo": "サーバー上で追加してください。例: 「sudo visudo -f /etc/sudoers.d/smart-ssh-sftp」",
@@ -1679,7 +1684,7 @@
       "counts": "復元済み：サーバー {{servers}} 件、フォルダー {{groups}} 件、ルール {{rules}} 件、メモ {{notes}} 件、AIプロバイダー {{aiProviders}} 件。",
       "safety": "以前のデータの安全バックアップ：{{path}}",
       "folder": "以前のサーバーはフォルダー “{{name}}” にあります。",
-      "hostKeysPending": "信頼済みホストキーは次回の起動時に補完されます。",
+      "hostKeysRestart": "復元した信頼済みホストキーを有効にするには、Smart SSH を再起動してください。それまでは、サーバーへの接続は拒否されます。",
       "done": "完了"
     },
     "errors": {
