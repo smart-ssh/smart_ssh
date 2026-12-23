@@ -413,9 +413,12 @@ pub trait SftpSession: Send {
         offset: u64,
         len: usize,
     ) -> Result<Vec<u8>, SshError>;
-    /// Issue #921: writes `data` to `path` at `offset`. With `truncate` the
-    /// file is created or emptied first (first chunk of an upload, also for
-    /// an empty file); without it the existing file is opened as is.
+    /// Issue #921: writes `data` to `path` at `offset`, opening the file by
+    /// name for this one call. With `truncate` the file is created or emptied
+    /// first; without it the existing file is opened as is. Nothing keeps two
+    /// calls on the same file: the upload does not use it but writes every
+    /// part through one handle ([`Self::create_file_exclusive_writer`],
+    /// [`Self::create_file_writer`], issue #2270).
     async fn write_range(
         &mut self,
         path: &str,
@@ -498,6 +501,17 @@ pub trait SftpSession: Send {
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError>;
+    /// Opens `path` for a full rewrite and keeps the handle open: SFTP `OPEN`
+    /// with CREATE|TRUNC|WRITE, so an existing file is emptied and a missing
+    /// one created. Like the exclusive writer, writes go through the handle,
+    /// never through a second open by name. Used by an upload whose overwrite
+    /// the user confirmed (issue #2270); without that confirmation callers use
+    /// [`create_file_exclusive_writer`](Self::create_file_exclusive_writer).
+    /// There is no fallback to another open mode when a server refuses this one.
+    async fn create_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError>;
     /// Löscht ein **leeres** Verzeichnis (SFTP `RMDIR`) — Gegenstück zu
     /// `remove()`, das nur auf Dateien wirkt (Spec 0054, Teil 3: rekursives
     /// Ordner-Löschen im Aufrufer baut darauf auf, indem zuerst alle
@@ -517,8 +531,8 @@ pub trait SftpSession: Send {
     async fn set_owner(&mut self, path: &str, uid: u32, gid: u32) -> Result<(), SshError>;
 }
 
-/// Handle of a file created by
-/// [`SftpSession::create_file_exclusive_writer`] (issue #1785).
+/// Handle of a file opened by [`SftpSession::create_file_exclusive_writer`]
+/// (issue #1785) or [`SftpSession::create_file_writer`] (issue #2270).
 #[async_trait]
 pub trait ExclusiveFileWriter: Send {
     /// Writes `data` at `offset` through the open handle.

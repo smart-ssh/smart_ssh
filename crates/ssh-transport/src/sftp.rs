@@ -73,7 +73,8 @@ impl RusshSftpSession {
     }
 }
 
-/// Writer over the handle of an exclusively created file (issue #1785).
+/// Writer over the handle of an exclusively created file (issue #1785) or of
+/// a file opened for a full rewrite (issue #2270).
 struct RusshExclusiveWriter {
     file: RusshFile,
     session: SessionProbe,
@@ -716,6 +717,23 @@ impl SftpSession for RusshSftpSession {
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
         let file = self.open_exclusive(path).await?;
+        Ok(Box::new(RusshExclusiveWriter {
+            file,
+            session: self.session.clone(),
+            path: path.to_string(),
+        }))
+    }
+
+    async fn create_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        // `create()` is CREATE|TRUNCATE|WRITE, as in `write_file`.
+        let file = self
+            .inner
+            .create(path)
+            .await
+            .map_err(|e| self.map_error(path, e))?;
         Ok(Box::new(RusshExclusiveWriter {
             file,
             session: self.session.clone(),

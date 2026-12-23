@@ -146,6 +146,12 @@ function TransferRow({
             {transfer.fileName}: {translateErrorCode(t, transfer.errorCode, transfer.error)}
             {transfer.entriesDone !== undefined &&
               ` — ${t("fileBrowser.entriesChanged", { count: transfer.entriesDone })}`}
+            {transfer.incompleteRemotePath && (
+              <span className="text-warning-fg-soft">
+                {" "}
+                {t("fileBrowser.transferIncomplete", { path: transfer.incompleteRemotePath })}
+              </span>
+            )}
           </>
         }
         action={dismissButton}

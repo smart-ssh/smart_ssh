@@ -376,6 +376,31 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   oder Drag-and-Drop. Überschreibt der Upload eine bestehende Datei, zeigt
   die App eine **Diff-Vorschau** (Spec 0020, Abschnitt 4.2); ist eine Seite
   zu groß oder keine Textdatei, zeigt sie stattdessen einen Größenvergleich.
+  - **Neue Dateien entstehen exklusiv:** Der Upload legt das Ziel nur an, wenn
+    der Name frei ist. Hat jemand den Namen seit der Prüfung belegt, wird
+    nichts überschrieben; die App zeigt dann die Überschreib-Vorschau. Nur
+    nach „Überschreiben“ ersetzt der Upload die Datei. Als belegt gilt jeder
+    Eintrag unter dem Namen, auch ein Link (er wird nicht verfolgt); frei ist
+    der Name nur, wenn der Server „nicht vorhanden“ meldet. Jeder andere
+    Fehler der Prüfung wird gemeldet, nicht als „frei“ gewertet.
+  - Eine Datei wird über **einen** Dateizugriff geschrieben, auch wenn sie in
+    mehreren Teilen übertragen wird. Im erhöhten Modus wird vor jedem Teil
+    erneut geprüft, ob die erhöhten Rechte noch gelten.
+  - Bricht der Nutzer ab oder scheitert der Upload, wird die unvollständige
+    Datei entfernt, aber nur, wenn dieser Upload sie angelegt hat **und** der
+    Pfad noch zu dieser Datei führt: Ist ein Ordner darüber durch einen Link
+    ersetzt worden oder der Name selbst ein Link oder Ordner geworden, wird
+    nichts entfernt. Ebenso bleibt die Datei, wenn ein anderer Nutzer einen
+    Ordner darüber austauschen könnte: Jeder Ordner von `/` an muss root oder
+    dem Besitzer der Datei gehören und darf für Gruppe und Andere nicht
+    beschreibbar sein (ein Ordner mit Sticky-Bit ausgenommen); meldet der Server
+    Besitzer oder Rechte nicht, gilt das als nicht erfüllt. Eine bestätigt überschriebene Datei bleibt. In jedem Fall,
+    in dem die unvollständige Datei bleibt (auch bei einem Fehler, nicht nur
+    beim Abbruch), nennt die Zeile ihren Pfad. Im erhöhten Modus werden der
+    Upload und das Entfernen der Teildatei protokolliert, unter dem Nutzer, mit
+    dem die Datei geöffnet wurde.
+  - Wird das Anlegen abgelehnt, weil der Name inzwischen vergeben ist, entsteht
+    keine Übertragungszeile; die App zeigt nur die Überschreib-Vorschau.
 - **Ordner hochladen:** ein lokaler Ordner samt Unterordnern in den aktuellen
   Remote-Ordner, über den Eintrag „Ordner hochladen“ neben „Hochladen“ oder
   per Drag-and-Drop. Der Inhalt landet in
@@ -395,6 +420,15 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     werden wiederverwendet. Liegt an einem Zielpfad eine Datei statt eines
     Ordners (oder umgekehrt), schlägt dieser Eintrag fehl. Dateien, die es auf
     dem Server noch nicht gibt, brauchen keine Bestätigung.
+    Ein Link an einem Ordnerpfad (auch am Zielordner) wird nicht verfolgt,
+    sondern gilt als Konflikt mit einer Datei; darunter wird nichts
+    geschrieben. Wird ein Ordner während des Uploads durch einen Link ersetzt, wird
+    nichts mehr darin angelegt: Die Datei bzw. der Unterordner gilt als
+    fehlgeschlagen. Jede Datei wird wie beim Einzel-Upload exklusiv angelegt; überschrieben
+    werden nur Dateien aus der bestätigten Liste. Hat jemand eine Datei nach
+    der Bestätigung angelegt, wird sie nicht überschrieben, sondern als
+    übersprungen bzw. fehlgeschlagen gemeldet. Scheitert die Prüfung auf
+    Vorhandensein, wird diese Datei nicht hochgeladen und der Fehler genannt.
   - **Symbolische Links** unterhalb des Ordners werden nie verfolgt: Sie
     werden übersprungen und in der Zusammenfassung genannt. Dasselbe gilt für
     Einträge, die keine normale Datei und kein Ordner sind, für Einträge

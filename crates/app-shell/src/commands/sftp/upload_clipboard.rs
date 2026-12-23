@@ -1,5 +1,10 @@
 use super::*;
 
+/// Issue #2270: without `overwrite` the upload only ever creates a new file:
+/// a name that is taken (also one that appeared after the frontend's
+/// `sftp_exists`) ends with `SSH_SFTP_ALREADY_EXISTS` and changes nothing.
+/// `overwrite` is sent once the user confirmed the overwrite preview.
+///
 /// Issue #89: `local_path` comes from the webview and proves nothing on its
 /// own — the webview also renders AI-generated content. It is read only if
 /// it lies inside a grant of this session (native open dialog via
@@ -19,8 +24,10 @@ pub async fn sftp_upload(
     session_id: SessionId,
     local_path: String,
     remote_path: String,
+    overwrite: Option<bool>,
     elevated_user: Option<String>,
 ) -> CommandResult<()> {
+    let overwrite = overwrite.unwrap_or(false);
     let edit_root = crate::edit_copies::instance_root();
     let local_path = authorize_local_path(
         &state.sessions,
@@ -43,6 +50,7 @@ pub async fn sftp_upload(
                 session_id,
                 &local_path,
                 &remote_path,
+                overwrite,
             )
             .await
         },
@@ -342,6 +350,7 @@ pub(super) async fn upload_impl(
     session_id: SessionId,
     local_path: &GrantedLocalPath,
     remote_path: &str,
+    overwrite: bool,
 ) -> CommandResult<()> {
     // Issue #622: in Stücken, mit Fortschritt und Abbruch — s. `transfer`.
     let transfer_id = Uuid::new_v4();
@@ -354,6 +363,14 @@ pub(super) async fn upload_impl(
         op: guard.handle(),
         folder: false,
     };
-    upload_file(&run, transfer_id, local_path.as_path(), remote_path, 0).await?;
+    upload_file(
+        &run,
+        transfer_id,
+        local_path.as_path(),
+        remote_path,
+        0,
+        overwrite,
+    )
+    .await?;
     Ok(())
 }

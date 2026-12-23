@@ -393,6 +393,13 @@ impl SftpSession for TreeSftp {
     {
         unreachable!()
     }
+    async fn create_file_writer(
+        &mut self,
+        _: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
+    {
+        unreachable!()
+    }
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
         let path = &self.resolve(path, false);
         self.log.lock().unwrap().push(format!("remove_dir {path}"));

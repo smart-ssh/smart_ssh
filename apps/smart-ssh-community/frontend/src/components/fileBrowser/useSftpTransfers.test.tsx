@@ -148,14 +148,28 @@ describe("useSftpTransfers", () => {
   it("keeps a failed transfer with its error", () => {
     const { result } = setup();
     start("s1", "a");
-    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "failed", error: "boom", errorCode: null }, entriesDone: null }));
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "failed", error: "boom", errorCode: null, incompleteRemotePath: null }, entriesDone: null }));
     expect(result.current.transfers[0].error).toBe("boom");
+  });
+
+  it("keeps the incomplete remote path of a failed upload (issue #2270)", () => {
+    const { result } = setup();
+    start("s1", "a");
+    act(() =>
+      finished({
+        sessionId: "s1",
+        transferId: "a",
+        end: { state: "failed", error: "boom", errorCode: null, incompleteRemotePath: "/t/a.txt" },
+        entriesDone: null,
+      }),
+    );
+    expect(result.current.transfers[0].incompleteRemotePath).toBe("/t/a.txt");
   });
 
   it.each(["", "   "])("shows a generic error for a failed transfer with the empty error text %j", (error) => {
     const { result } = setup();
     start("s1", "a");
-    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "failed", error, errorCode: null }, entriesDone: null }));
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "failed", error, errorCode: null, incompleteRemotePath: null }, entriesDone: null }));
     expect(result.current.transfers[0].error).toBe(testI18n.t("fileBrowser.transferFailed"));
   });
 
@@ -197,7 +211,7 @@ describe("useSftpTransfers", () => {
     expect(sftpUpload).not.toHaveBeenCalled();
     await act(async () => result.current.handleConfirmUpload());
     expect(result.current.uploadConflict).toBeNull();
-    expect(sftpUpload).toHaveBeenCalledWith("s1", "/tmp/f.txt", "/home/u/f.txt", null);
+    expect(sftpUpload).toHaveBeenCalledWith("s1", "/tmp/f.txt", "/home/u/f.txt", null, true);
   });
 
   it("cancelling the conflict does not upload", async () => {
@@ -228,7 +242,7 @@ describe("useSftpTransfers", () => {
         finished({
           sessionId: "s1",
           transferId: id,
-          end: error === null ? { state: "finished" } : { state: "failed", error, errorCode: null },
+          end: error === null ? { state: "finished" } : { state: "failed", error, errorCode: null, incompleteRemotePath: null },
           entriesDone: null,
         }),
       );
@@ -298,6 +312,7 @@ describe("useSftpTransfers", () => {
           state: "failed",
           error: "/srv/t/x führt nicht mehr an dieselbe Stelle",
           errorCode: "SSH_SFTP_TREE_CHANGED",
+          incompleteRemotePath: null,
         },
         entriesDone: 4,
       }),

@@ -70,6 +70,7 @@ fn spawn_upload(
                 session_id,
                 &granted,
                 remote,
+                false,
             )
             .await
         },
@@ -964,6 +965,113 @@ async fn test_921_revocation_between_chunks_reads_no_further_chunk() {
     assert!(part_files(dir.path()).is_empty(), "no temp file is left");
 }
 
+/// Issue #2270: the elevated mode ends between two parts of an upload; no
+/// further part is written (the per-part channel check stops the transfer; the
+/// writer's own check is covered by the test below).
+#[tokio::test]
+async fn test_2270_revocation_between_parts_writes_no_further_part() {
+    let elevated = GatedSftp::small_tree(0);
+    elevated.pause_after_chunk(1);
+    let s = setup(Box::new(elevated.clone())).await;
+    let slot = s.slot();
+    let emitter = Arc::new(app_logic::events::TestEmitter::default());
+    let dir = tempfile::tempdir().unwrap();
+    let local = dir.path().join("up.bin");
+    std::fs::write(&local, three_chunk_content()).unwrap();
+    let upload = spawn_upload(&s, &emitter, local, "/t/up.bin");
+    elevated.wait_until_chunk_paused().await;
+
+    s.registry.remove_session(&s.sessions, s.session_id);
+    s.wait_until_revoked(&slot).await;
+    elevated.release_chunk();
+
+    assert_inactive(join(upload, &elevated).await);
+    assert_eq!(elevated.chunks(), 1, "no part after the revocation");
+    assert!(
+        elevated.ops().iter().all(|o| !o.starts_with("write_range")),
+        "{:?}",
+        elevated.ops()
+    );
+}
+
+/// Issue #2270: a writer of the elevated channel checks before every write,
+/// not only when it is opened: once the mode is revoked, the next write is
+/// refused and reaches nothing — also in the window after the transfer's own
+/// stop check.
+#[tokio::test]
+async fn test_2270_an_elevated_writer_refuses_a_write_after_the_revocation() {
+    let elevated = GatedSftp::small_tree(0);
+    let s = setup(Box::new(elevated.clone())).await;
+    let slot = s.slot();
+    let channel = s.elevated_channel();
+    let mut guard = lock_browser_sftp(&s.session, &channel).await;
+    let mut sftp = guard.sftp().await.unwrap();
+    let mut writer = sftp.create_file_writer("/t/w.bin").await.unwrap();
+    writer.write(0, b"first").await.unwrap();
+
+    s.registry.remove_session(&s.sessions, s.session_id);
+    s.wait_until_revoked(&slot).await;
+
+    writer.write(5, b"second").await.expect_err("revoked");
+    assert_eq!(elevated.content("/t/w.bin").unwrap(), b"first");
+}
+
+/// Issue #2270: the SFTP lock is free between two parts, so another action
+/// (a listing, an AI read) completes while the upload is still running.
+#[tokio::test]
+async fn test_2270_another_sftp_action_runs_between_two_parts() {
+    let normal = GatedSftp::small_tree(0);
+    normal.pause_after_chunk(1);
+    let s = setup(Box::new(GatedSftp::small_tree(0))).await;
+    s.session.set_sftp_for_tests(Box::new(normal.clone())).await;
+    let emitter = Arc::new(app_logic::events::TestEmitter::default());
+    let dir = tempfile::tempdir().unwrap();
+    let local = dir.path().join("up.bin");
+    std::fs::write(&local, three_chunk_content()).unwrap();
+    let em = emitter.clone();
+    let session_id = s.session_id;
+    let granted = app_logic::local_path_grants::GrantedLocalPath::unchecked_for_tests(local);
+    let upload = spawn_command(
+        s.session.clone(),
+        s.normal_channel(),
+        move |session, channel| async move {
+            upload_impl(
+                em.as_ref(),
+                &session,
+                &channel,
+                session_id,
+                &granted,
+                "/t/up.bin",
+                false,
+            )
+            .await
+        },
+    );
+    // The mock holds the lock while it serves part 1. A listing queues up
+    // behind it and must complete before the upload ends: the lock is taken
+    // per part, not for the whole upload.
+    normal.wait_until_chunk_paused().await;
+    let (list, list_queued) = spawn_queued({
+        let (session, channel) = (s.session.clone(), s.normal_channel());
+        async move { list_impl(&session, &channel, "/t").await }
+    });
+    list_queued.await.expect("listing reached the lock");
+    assert!(!list.is_finished());
+    normal.release_chunk();
+    expect_within("the listing completes", || normal.describe(), list)
+        .await
+        .unwrap()
+        .expect("listing works");
+    join(upload, &normal).await.expect("upload works");
+    let ops = normal.ops();
+    let last_part = ops
+        .iter()
+        .rposition(|o| o.starts_with("write_range /t/up.bin"))
+        .expect("last part written");
+    assert!(op_index(&ops, "list_dir /t") < last_part, "{ops:?}");
+    assert_eq!(normal.content("/t/up.bin").unwrap(), three_chunk_content());
+}
+
 /// A stopped upload with several chunks writes in ranges and an empty file is
 /// still created.
 #[tokio::test]
@@ -994,6 +1102,7 @@ async fn test_921_upload_writes_chunk_by_chunk_and_creates_empty_files() {
                     session_id,
                     &granted,
                     remote,
+                    false,
                 )
                 .await
             },
@@ -1084,4 +1193,70 @@ async fn test_elevated_recursive_operations_stop_when_a_folder_becomes_a_link() 
         assert_eq!(elevated.permissions("/t/sub/c.txt"), Some(0o644), "{op}");
         assert!(s.normal.calls().is_empty(), "{op}: {:?}", s.normal.calls());
     }
+}
+
+/// Issue #2270: an elevated upload that is cancelled writes one audit line for
+/// the upload and one for the removal of its partial file, each with the
+/// target user.
+#[tokio::test]
+async fn test_2270_a_cancelled_elevated_upload_audits_the_upload_and_the_removal() {
+    let elevated = GatedSftp::small_tree(0);
+    elevated.pause_after_chunk(1);
+    let s = setup(Box::new(elevated.clone())).await;
+    let (logs, _capture) = capture_logs();
+    let emitter = Arc::new(app_logic::events::TestEmitter::default());
+    let dir = tempfile::tempdir().unwrap();
+    let local = dir.path().join("up.bin");
+    std::fs::write(&local, three_chunk_content()).unwrap();
+    let upload = spawn_upload(&s, &emitter, local, "/t/up.bin");
+    elevated.wait_until_chunk_paused().await;
+    let id: uuid::Uuid = s.registry.ops().running_elevated(s.session_id)[0]
+        .id
+        .parse()
+        .unwrap();
+    s.registry.ops().cancel(s.session_id, id);
+    elevated.release_chunk();
+    join(upload, &elevated).await.expect_err("cancelled");
+
+    for (action, ok) in [("upload", "false"), ("remove partial upload", "true")] {
+        let lines = logs.audit_lines(action, "/t/up.bin");
+        assert_eq!(lines.len(), 1, "{action}: {lines:?}");
+        assert_eq!(lines[0].get("ok").map(String::as_str), Some(ok), "{action}");
+        assert_eq!(
+            lines[0].get("target_user").map(String::as_str),
+            Some("root"),
+            "{action}"
+        );
+    }
+}
+
+/// Issue #2270: a revocation of the channel between two parts of an elevated
+/// upload still leaves the upload's audit line with the target user the
+/// upload was opened under. Only the channel is revoked (the session and its
+/// operation stay), so the second part fails on the revoked channel and the
+/// line cannot come from anything looked up per part.
+#[tokio::test]
+async fn test_2270_a_revoked_elevated_upload_keeps_its_audit_line_with_the_opening_user() {
+    let elevated = GatedSftp::small_tree(0);
+    elevated.pause_after_chunk(1);
+    let s = setup(Box::new(elevated.clone())).await;
+    let slot = s.slot();
+    let (logs, _capture) = capture_logs();
+    let emitter = Arc::new(app_logic::events::TestEmitter::default());
+    let dir = tempfile::tempdir().unwrap();
+    let local = dir.path().join("up.bin");
+    std::fs::write(&local, three_chunk_content()).unwrap();
+    let upload = spawn_upload(&s, &emitter, local, "/t/up.bin");
+    elevated.wait_until_chunk_paused().await;
+    slot.mark_revoked();
+    elevated.release_chunk();
+    join(upload, &elevated).await.expect_err("revoked");
+
+    let lines = logs.audit_lines("upload", "/t/up.bin");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0].get("ok").map(String::as_str), Some("false"));
+    assert_eq!(
+        lines[0].get("target_user").map(String::as_str),
+        Some("root")
+    );
 }

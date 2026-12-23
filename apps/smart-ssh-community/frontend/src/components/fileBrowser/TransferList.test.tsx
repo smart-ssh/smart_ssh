@@ -60,6 +60,12 @@ describe("TransferList rows", () => {
     expect(onDismiss).toHaveBeenCalledWith("t1");
   });
 
+  it("names the incomplete remote file of a failed upload (issue #2270)", () => {
+    renderList([transfer({ error: "disk full", incompleteRemotePath: "/tmp/a.txt" })]);
+    expect(screen.getByText(/a\.txt: disk full/)).toBeInTheDocument();
+    expect(screen.getByText(L("fileBrowser.transferIncomplete", { path: "/tmp/a.txt" }), { exact: false })).toBeInTheDocument();
+  });
+
   it("shows progress of a running transfer and cancels it", () => {
     renderList([transfer({ bytesDone: 50 })]);
     expect(screen.getByText(L("fileBrowser.transferUpload", { name: "a.txt" }), { exact: false })).toBeInTheDocument();

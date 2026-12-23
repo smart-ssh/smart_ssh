@@ -67,6 +67,32 @@ struct Entry {
 #[derive(Clone)]
 struct GatedSftp(Arc<Gate>);
 
+/// Writer of [`GatedSftp`]: the first write is recorded like the former
+/// creating `write_range`, later ones as `write_range`, so the op lists and
+/// pause points of the upload tests keep their shape.
+struct GatedWriter {
+    sftp: GatedSftp,
+    path: String,
+    first: bool,
+}
+
+#[async_trait::async_trait]
+impl ssh_manager_core::ssh::ExclusiveFileWriter for GatedWriter {
+    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {
+        let op = if std::mem::take(&mut self.first) {
+            "write_file_chunked"
+        } else {
+            "write_range"
+        };
+        self.sftp.record(format!("{op} {}", self.path)).await;
+        self.sftp.write_at(&self.path, offset, data, false).await
+    }
+
+    async fn finish(self: Box<Self>) -> Result<(), SshError> {
+        Ok(())
+    }
+}
+
 struct Gate {
     entries: StdMutex<BTreeMap<String, Entry>>,
     ops: StdMutex<Vec<String>>,
@@ -376,11 +402,46 @@ impl GatedSftp {
         }
     }
 
+    /// The effect of one write on the stored file (and the chunk gate).
+    async fn write_at(
+        &self,
+        path: &str,
+        offset: u64,
+        data: &[u8],
+        truncate: bool,
+    ) -> Result<(), SshError> {
+        {
+            let mut entries = self.0.entries.lock().unwrap();
+            if truncate {
+                entries.insert(
+                    path.to_string(),
+                    Entry {
+                        is_dir: false,
+                        permissions: 0o644,
+                        content: Vec::new(),
+                        symlink: false,
+                    },
+                );
+            }
+            let entry = entries
+                .get_mut(path)
+                .ok_or_else(|| SshError::ChannelError(format!("Datei nicht gefunden: {path}")))?;
+            let start = offset as usize;
+            entry.content.resize(start.max(entry.content.len()), 0);
+            entry.content.truncate(start);
+            entry.content.extend_from_slice(data);
+        }
+        if !data.is_empty() {
+            self.after_chunk(data.len()).await;
+        }
+        Ok(())
+    }
+
     fn entry(&self, path: &str) -> Result<RemoteEntry, SshError> {
         let entries = self.0.entries.lock().unwrap();
         let entry = entries
             .get(path)
-            .ok_or_else(|| SshError::ChannelError(format!("Datei nicht gefunden: {path}")))?;
+            .ok_or_else(|| SshError::SftpNoSuchFile(format!("Datei nicht gefunden: {path}")))?;
         Ok(remote_entry(path, entry))
     }
 }
@@ -393,7 +454,7 @@ fn remote_entry(path: &str, entry: &Entry) -> RemoteEntry {
         size: entry.content.len() as u64,
         permissions: entry.permissions,
         modified: None,
-        uid: None,
+        uid: Some(0),
         gid: None,
         owner: None,
         group: None,
@@ -574,31 +635,7 @@ impl SftpSession for GatedSftp {
         } else {
             self.record(format!("write_range {path}")).await;
         }
-        {
-            let mut entries = self.0.entries.lock().unwrap();
-            if truncate {
-                entries.insert(
-                    path.to_string(),
-                    Entry {
-                        is_dir: false,
-                        permissions: 0o644,
-                        content: Vec::new(),
-                        symlink: false,
-                    },
-                );
-            }
-            let entry = entries
-                .get_mut(path)
-                .ok_or_else(|| SshError::ChannelError(format!("Datei nicht gefunden: {path}")))?;
-            let start = offset as usize;
-            entry.content.resize(start.max(entry.content.len()), 0);
-            entry.content.truncate(start);
-            entry.content.extend_from_slice(data);
-        }
-        if !data.is_empty() {
-            self.after_chunk(data.len()).await;
-        }
-        Ok(())
+        self.write_at(path, offset, data, truncate).await
     }
 
     async fn stat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
@@ -714,10 +751,28 @@ impl SftpSession for GatedSftp {
 
     async fn create_file_exclusive_writer(
         &mut self,
-        _: &str,
+        path: &str,
     ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
     {
-        unreachable!()
+        self.create_file_exclusive(path).await?;
+        Ok(Box::new(GatedWriter {
+            sftp: self.clone(),
+            path: path.to_string(),
+            first: true,
+        }))
+    }
+    async fn create_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
+    {
+        self.record(format!("create_file_writer {path}")).await;
+        self.write_at(path, 0, &[], true).await?;
+        Ok(Box::new(GatedWriter {
+            sftp: self.clone(),
+            path: path.to_string(),
+            first: true,
+        }))
     }
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
         self.record(format!("remove_dir {path}")).await;
@@ -1794,6 +1849,7 @@ async fn test_t8_a_revoked_upload_reports_the_same_text_in_its_event_as_in_its_r
                 session_id,
                 &local_path,
                 "/t/a.txt",
+                false,
             )
             .await
         },
@@ -1934,67 +1990,7 @@ async fn test_t9_a_transfer_finished_before_the_revocation_still_reports_success
     );
 }
 
-// --- Issue #570: „Neue Datei" / „Neuer Ordner" im Dateibrowser -------------
-
-/// Erhöhter Modus: „Neue Datei" läuft auf dem erhöhten Kanal (nie auf dem
-/// normalen), schreibt genau eine Audit-Zeile mit dem Ziel-Nutzer und legt
-/// eine leere Datei an.
-#[tokio::test]
-async fn test_create_file_runs_elevated_and_is_audited() {
-    let elevated = GatedSftp::small_tree(0);
-    let s = setup(Box::new(elevated.clone())).await;
-    let (logs, _capture) = capture_logs();
-
-    create_file_impl(&s.session, &s.elevated_channel(), "/t/new.txt")
-        .await
-        .expect("anlegen gelingt");
-
-    assert!(elevated.exists("/t/new.txt"));
-    assert_eq!(
-        elevated.0.entries.lock().unwrap()["/t/new.txt"].content,
-        Vec::<u8>::new()
-    );
-    assert!(
-        s.normal.calls().is_empty(),
-        "kein Rückfall auf den normalen Kanal"
-    );
-    let lines = logs.audit_lines("create_file", "/t/new.txt");
-    assert_eq!(lines.len(), 1, "genau eine Audit-Zeile, war: {lines:?}");
-    assert_eq!(lines[0].get("ok").map(String::as_str), Some("true"));
-    assert_eq!(
-        lines[0].get("target_user").map(String::as_str),
-        Some("root")
-    );
-}
-
-/// Ein vorhandener Name wird nie überschrieben — weder bei „Neue Datei" noch
-/// bei „Neuer Ordner" (Datei oder Ordner als Ziel).
-#[tokio::test]
-async fn test_create_file_and_mkdir_never_overwrite_an_existing_name() {
-    let elevated = GatedSftp::small_tree(0);
-    let s = setup(Box::new(elevated.clone())).await;
-
-    for path in ["/t/a.txt", "/t/sub"] {
-        let err = create_file_impl(&s.session, &s.elevated_channel(), path)
-            .await
-            .expect_err("vorhandener Name");
-        assert_eq!(err.code, Some("SSH_SFTP_ALREADY_EXISTS"), "{path}");
-        let err = mkdir_impl(&s.session, &s.elevated_channel(), path)
-            .await
-            .expect_err("vorhandener Name");
-        assert_eq!(err.code, Some("SSH_SFTP_ALREADY_EXISTS"), "{path}");
-    }
-    assert_eq!(
-        elevated.0.entries.lock().unwrap()["/t/a.txt"].content,
-        b"ROOT-INHALT".to_vec(),
-        "der Inhalt der vorhandenen Datei bleibt unverändert"
-    );
-    assert!(
-        !elevated.ops().iter().any(|o| o.starts_with("create_dir")),
-        "mkdir auf vorhandenem Namen ruft create_dir nicht auf"
-    );
-}
-
 mod tests_counting;
+mod tests_create;
 mod tests_sudo_auth;
 mod tests_transfers;

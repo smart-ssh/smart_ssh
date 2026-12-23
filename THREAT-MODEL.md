@@ -654,6 +654,27 @@ Commands you type yourself in the terminal, and actions you trigger by hand
 in the file browser, are yours and do not pass the filter
 ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).
 
+File-browser uploads create a new remote file exclusively (SFTP create with
+exclusive flag) and only replace an existing one after the user confirmed the
+overwrite; the existence check uses `lstat`, so a link counts as taken and only
+"no such file" counts as free. One writer handle serves the whole upload, and
+the elevated channel re-checks its revocation before every write. A folder
+the folder upload creates or reuses is checked with `lstat` and a link there is
+a conflict; before every file is created in a folder and every subfolder is
+created, that folder is checked again (same canonical path as when it was
+created or checked, or, where the server does not resolve links, an `lstat`
+chain without a link), so a folder that became a link afterwards is not written
+through. The create itself is a separate request: a folder that another user
+swaps in exactly that moment is not covered. After a stop or failure the
+partial file is removed only if the upload created it and nobody else can swap
+what the name leads to between the checks and the removal (a separate
+request): every folder from `/` down is no link, is owned by root or the owner
+of the file, and is not writable by group or others (a sticky folder aside),
+and the name itself is still a regular file. Otherwise, also when the server
+reports no owner or mode, the file stays and the transfer row names it. An
+elevated upload and its removal are audited under the
+user the file was opened with.
+
 An extension of an embedding application has one more server-mutating path
 outside the filter, of the same class as a manual file-browser action: it can
 remove one backup file the chat made before an AI overwrite

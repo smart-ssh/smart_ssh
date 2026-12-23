@@ -95,8 +95,10 @@ Review-Priorität: erhöht für A3 (Sitzungsaufbau, normaler Kanal), sonst norma
 - **A5.4** Jede laufende Übertragung hat einen Abbrechen-Knopf. Abbrechen
   beendet sie nach dem laufenden Stück (bei einem Ordner den ganzen Ordner); die
   Zeile zeigt „abgebrochen“, keine Fehlermeldung, kein Fehler-Toast. Eine
-  Teildatei lokal wird gelöscht; eine Teildatei auf dem Server wird entfernt,
-  gelingt das nicht, nennt die Zeile den unvollständigen Pfad. Dasselbe gilt
+  Teildatei lokal wird gelöscht; eine Teildatei auf dem Server wird nur
+  entfernt, wenn der Upload sie selbst angelegt hat und der Pfad noch zu ihr
+  führt (Spec 0054, Teil 3); sonst und wenn das Entfernen nicht gelingt, nennt
+  die Zeile den unvollständigen Pfad, auch nach einem Fehler. Dasselbe gilt
   mit „gestoppt“, wenn der Nutzer das Beenden des erhöhten Modus bestätigt
   (Spec 0085 A1.3).
 - **A5.5** Eine laufende Übertragung hält den SFTP-Kanal der Sitzung nur für
