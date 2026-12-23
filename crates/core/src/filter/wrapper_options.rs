@@ -294,8 +294,8 @@ pub(super) fn classify_env_option(word: &str) -> EnvOption {
 
 /// One step of the wrapper stripping in `parser`.
 pub(super) enum Strip {
-    /// The text that takes the place of the `env -S` option and its value;
-    /// the stripping reads it again.
+    /// The rewritten command text (`env`, the split value, then the rest of
+    /// the command); the stripping reads it again.
     Rest(String),
     /// `word` may become other words than it shows (an `env -S` value with
     /// a backslash, `#` or `$`), the command among them; `rest` is the text
