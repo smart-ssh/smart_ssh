@@ -521,7 +521,8 @@ impl PreparedCommand {
     }
 
     /// The markers and the stored password, when the command was rewritten
-    /// to read it. The transport writes it only after the prompt marker.
+    /// to read it. The transport writes it only once the prompt marker is the
+    /// whole last line of stderr.
     pub(super) fn sudo_feed(&self) -> Option<(&SudoMarkers, &secrecy::SecretString)> {
         self.wire_effective_command.as_ref()?;
         let password = self.sudo_password.as_deref()?;

@@ -42,7 +42,7 @@ use super::pending_confirmation::RegisteredConfirmation;
 use crate::pending_request_notifier::{
     begin_request, PendingRequestKind, PendingRequestNotifier, RequestSource,
 };
-use crate::second_opinion::{collect_session_side_call_text, collect_side_call_text, SideCallEnd};
+use crate::side_call::{collect_session_side_call_text, collect_side_call_text, SideCallEnd};
 
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]

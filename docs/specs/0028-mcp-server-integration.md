@@ -205,6 +205,21 @@ ihn belegt), gilt:
   dem Update einmal; die MCP-Clients brauchen dann das neue Token. Erneuert der
   Nutzer das Token („Neu generieren") bei laufendem Server, gilt das neue Token
   sofort als unbedenklich.
+- Kann beim Start vor dem Binden der Schlüssel nicht ersetzt oder die
+  Markierung nicht entfernt werden, startet der Server nicht, und die
+  Warnung nennt genau diesen Grund (die App konnte ihre Sicherheitsmarkierung
+  nicht aktualisieren – sie liegt in der Einstellungsdatei, ihr Schlüssel in
+  der verschlüsselten Datenbank – und hat den Port deshalb nicht geöffnet;
+  prüfen, dass beides beschreibbar ist, Server aus- und wieder einschalten). Weil
+  der Server nie gebunden hat, ist das Token nicht gefährdet, und die Warnung
+  gibt keinen Token-Rat. Auch hier erscheint der Eintrag in der
+  Aktivitätsanzeige.
+- Kann die Markierung nach einem erfolgreichen Start nicht gespeichert
+  werden, läuft der Server weiter. Die Einstellungen zeigen dann, solange er
+  läuft, einen Hinweis, der Einstellungsdatei und verschlüsselte Datenbank
+  nennt: Das Token wird beim nächsten Start einmal erneuert, die MCP-Clients
+  brauchen dann das neue Token; prüfen, dass beides beschreibbar ist. Ein späterer Start entfernt
+  den Hinweis.
 - Schlägt eine Erneuerung fehl (Secret-Speicher schreibt nicht), startet
   der Server nicht mit dem alten Token: Der nächste Start versucht die
   Erneuerung erneut und bleibt aus, wenn sie wieder scheitert; die Warnung
@@ -473,11 +488,12 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   Wildcard-Adresse mit demselben Port gelingt, umfasst dann aber alle
   Schnittstellen außer `127.0.0.1` und erhält keine Verbindung, die an den
   Endpunkt geht.
-- Ein Klick auf die OS-Benachrichtigung zeigt den MCP-Tab noch nicht gezielt;
-  was er bewirkt, bestimmt das Betriebssystem (Spec 0119, §3).
+- Auf dem Desktop zeigt ein Klick auf die OS-Benachrichtigung den MCP-Tab noch
+  nicht gezielt; was er bewirkt, bestimmt das Betriebssystem. Auf Android öffnet
+  ein Tipp den Tab der Anfrage (Spec 0119, §3).
 - Eine erledigte Benachrichtigung bleibt im Benachrichtigungscenter stehen
-  (Spec 0119, §2). Auf Android gibt es keine OS-Benachrichtigung für
-  wartende MCP-Aktionen.
+  (Spec 0119, §2). Das gilt für den Desktop; auf Android bleibt die
+  Benachrichtigung nach Spec 0119 nicht stehen, sondern wird zurückgenommen.
 - Während die Verbindung auf eine Host-Key-Entscheidung wartet, meldet die
   App den Host-Key nach Spec 0119 (Art „Host-Key“, mit dem Tab des
   Verbindungsaufbaus).
