@@ -373,6 +373,22 @@ async fn test_written_file_event_says_whether_the_base_was_verified() {
     );
 }
 
+/// A proposal for which nothing was readable is written as before.
+#[tokio::test]
+async fn test_write_without_a_readable_base_is_not_refused() {
+    let sftp = MockSftpSession::new().with_file(PATH, b"old".to_vec());
+    // Only the stat of the proposal fails; the later ones work.
+    let _ = sftp.clone().with_stat_failure_after(PATH, 0);
+    let events = run_with_change(
+        &write_session(&sftp),
+        &InMemoryProfileStore::default(),
+        || async {},
+    )
+    .await;
+    assert!(error_event(&events).is_none(), "{events:?}");
+    assert_eq!(sftp.file_content(PATH), Some(b"new".to_vec()));
+}
+
 #[tokio::test]
 async fn test_refused_note_update_is_recorded_and_marks_the_reply() {
     let (session, store, id) = note_session();

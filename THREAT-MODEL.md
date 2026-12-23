@@ -723,8 +723,11 @@ An approved file write or note update is bound to the state you reviewed:
 the target's content (or size and modification time) is recorded when the
 preview is built and compared again right before writing. If it changed or
 appeared in between, the action is refused with a notice; the check can only
-refuse, never allow more, and when nothing can be compared the previous
-behaviour applies.
+refuse, never allow more. It fails closed: a note, or a file whose base was
+read at the preview, that cannot be read or compared at approval is refused,
+and the write path compares the hash of the bytes it backs up with the
+reviewed one right before replacing the file. Only a file proposal for which
+nothing was readable at the preview is written as before.
 
 ### Provider notices and provider confirmations
 

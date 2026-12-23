@@ -73,7 +73,8 @@ impl ProposalBase {
     /// Whether the file the write path just read (`existed`, and the hash of
     /// the bytes it backed up or hashed, where it could read them) differs
     /// from what the user reviewed. A hash that is missing on either side is
-    /// no difference: the `stat` comparison before the write covers that case.
+    /// no difference here; only the earlier `stat`/size comparison covers that
+    /// case, so a change between that comparison and this read stays open.
     pub(crate) fn differs_from_read_content(
         &self,
         existed: bool,
@@ -99,8 +100,10 @@ impl ProposalBase {
 pub(crate) enum BaseCheck {
     /// The target still is what the user reviewed.
     Unchanged,
-    /// Nothing comparable is known on one side; the write proceeds as it did
-    /// before #2110 and a file write's ledger entry says it was not verified.
+    /// The proposal had no base (nothing was readable when it was made), or
+    /// neither a hash nor a size is known on both sides: the write proceeds as
+    /// it did before #2110 and a file write's ledger entry says it was not
+    /// verified.
     NotVerifiable,
     /// The target differs from what the user reviewed: do not write.
     Changed,

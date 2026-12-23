@@ -1064,6 +1064,46 @@ mod hash_tests {
         assert!(matches!(step, Ok(WriteStep::Written(_))));
         assert_eq!(sftp.file_content("/f"), Some(b"new".to_vec()));
     }
+
+    /// Issue #2110: the sudo fallback compares the hash it reads before
+    /// copying or installing anything.
+    #[tokio::test]
+    async fn test_sudo_path_refuses_content_that_differs_from_the_reviewed_one() {
+        use crate::orchestration::approval::ApprovedFileWrite;
+        use crate::orchestration::outgoing::EvaluatedOutgoing;
+        use crate::orchestration::proposal_base::{FileIdentity, ProposalBase};
+        let session = crate::orchestration::test_support::test_session_allowing_everything(
+            vec![],
+            crate::orchestration::test_support::MockSshTransport::default(),
+        );
+        let sftp = MockSftpSession::new().with_file("/f", b"old".to_vec());
+        session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+        let reviewed = ProposalBase::File(FileIdentity {
+            size: Some(3),
+            modified: None,
+            sha256: Some(sha256_hex(b"was")),
+        });
+        let approval =
+            ApprovedFileWrite::new("/f".into(), "new".into(), EvaluatedOutgoing::default());
+        let step = write_via_sudo_fallback(
+            &approval,
+            &session,
+            "/f",
+            "new",
+            true,
+            Some(0o644),
+            Some(3),
+            &secrecy::SecretString::from("pw".to_string()),
+            &reviewed,
+        )
+        .await;
+        assert!(matches!(step, Ok(WriteStep::BaseChanged)));
+        assert_eq!(
+            sftp.paths(),
+            vec!["/f".to_string()],
+            "no copy, no temp file"
+        );
+    }
 }
 
 #[cfg(test)]
