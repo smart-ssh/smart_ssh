@@ -13,7 +13,9 @@ use super::{InstalledNotifier, MainWindow, NotificationBackend, PendingRequestNo
 
 const MAIN_WINDOW: &str = "main";
 
-struct PluginBackend(AppHandle);
+/// The notification plugin: shows a notification, cannot remove or
+/// observe one on desktop. The fallback of the native backends.
+pub(super) struct PluginBackend(pub(super) AppHandle);
 
 impl NotificationBackend for PluginBackend {
     fn show(&self, id: PendingRequestId, title: &str, body: &str) {
@@ -66,6 +68,18 @@ fn window_in_foreground(app: &AppHandle) -> bool {
         && !window.is_minimized().unwrap_or(false)
 }
 
+/// The notification backend of this OS (Linux and Windows: native, with the
+/// plugin as fallback; elsewhere the plugin).
+fn notification_backend(app: &AppHandle) -> Box<dyn NotificationBackend> {
+    let plugin = PluginBackend(app.clone());
+    #[cfg(target_os = "linux")]
+    return Box::new(super::linux::LinuxBackend::new(app.clone(), plugin));
+    #[cfg(windows)]
+    return Box::new(super::windows::WindowsBackend::new(app.clone(), plugin));
+    #[cfg(not(any(target_os = "linux", windows)))]
+    Box::new(plugin)
+}
+
 /// Installs the desktop notifier into the app state's hub, once the state is
 /// managed (keychain mode: at setup; password mode: right after the unlock).
 pub(crate) fn install(app: &AppHandle) {
@@ -76,7 +90,7 @@ pub(crate) fn install(app: &AppHandle) {
         return;
     }
     let notifier = Arc::new(PendingRequestNotifications::new(
-        Box::new(PluginBackend(app.clone())),
+        notification_backend(app),
         Box::new(TauriWindow(app.clone())),
         Box::new(StoreSettings(app.clone())),
         window_in_foreground(app),
