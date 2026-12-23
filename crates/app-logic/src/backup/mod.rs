@@ -52,9 +52,10 @@ pub enum BackupOpError {
     /// The trusted host keys could not be decoded before anything was
     /// written, or writing them in the transaction failed (nothing changed).
     HostKeys,
-    /// The trusted host keys could not be reloaded, so an import (preview or
-    /// run, also into empty data), export or safety backup would lack them:
-    /// nothing was written; restart the app first.
+    /// The trusted host keys could not be reloaded after an import. Until the
+    /// app restarts, every later import (preview or run, also into empty
+    /// data), export and safety backup is refused with this error, because it
+    /// would lack the host keys: nothing was written.
     HostKeysRestart,
     /// The file could not be written.
     Write,
