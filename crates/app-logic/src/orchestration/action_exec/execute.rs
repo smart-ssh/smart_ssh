@@ -537,7 +537,8 @@ impl SudoFeedFacts {
 /// root, sudo did ask, or sudo passed its check without asking. `written` is
 /// the transport's own report (issue #2023) whether it wrote the password:
 /// `Some(true)` never gives the note; `Some(false)` gives the "no prompt" note
-/// unless the done marker is a whole stdout line (sudo passed its check). `None`
+/// unless the done marker line (the marker ending a stdout line, whatever
+/// precedes it) is in stdout (sudo passed its check). `None`
 /// (a transport that does not report it) falls back to looking for the markers
 /// in the output.
 pub(super) fn sudo_password_note(
