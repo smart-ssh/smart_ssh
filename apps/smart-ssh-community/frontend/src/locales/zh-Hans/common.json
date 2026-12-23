@@ -875,6 +875,10 @@
     "unsafeStartTitle": "仍要启动提权模式吗？",
     "unsafeStartBody": "sftp-server 的路径不属于 root、可被组或其他用户写入，或无法检查。能够替换它（或路径上的文件夹或链接）的人，会在提权模式启动时成为此服务器上的 root。",
     "unsafeStartConfirm": "仍然启动",
+    "unsafeStartModeNopasswd": "无密码（sudo 已允许该命令）",
+    "unsafeStartModePassword": "使用已保存的 sudo 密码",
+    "unsafeStartAuth": "sudo 模式：{{mode}}。",
+    "unsafeStartAuthChanged": "已变更：本会话上一次提问针对的是“{{mode}}”。",
     "failureTitle": "无法提权",
     "sudoersIntro": "提权模式需要服务器上有针对 sftp-server 的免密码 sudo 规则。下面这一行适用于此服务器和此登录：",
     "sudoersHowTo": "请在服务器上添加它，例如使用“sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”。",
@@ -1646,6 +1650,20 @@
       "what": "数据",
       "local": "当前",
       "file": "备份",
+      "security": {
+        "heading": "此备份会更改以下安全设置:",
+        "weaker": "更弱",
+        "on": "开",
+        "off": "关",
+        "unset": "默认",
+        "unknownProvider": "未知的提供商",
+        "providerNameInFile": "备份中给出的名称",
+        "unreadable": "无法读取你当前的安全设置，因此无法进行比较。此备份更改或移除的每项设置都会列为可能更弱。",
+        "entries_other": "{{count}} 项",
+        "keys": {
+          "localServerTags": "本地服务器的标签"
+        }
+      },
       "sessions": "将被关闭的打开会话：{{count}}",
       "safety": "当前数据会先保存到 {{dir}}。你的服务器会移到带今天日期的新文件夹“Previous data”中。",
       "pickDirTitle": "选择安全备份的文件夹",
@@ -1673,6 +1691,7 @@
       "typo": "恢复码中有拼写错误。",
       "notBackup": "这不是 Smart SSH 备份文件。ssh_config 格式的服务器列表请从服务器列表导入。",
       "newerVersion": "此备份由更新版本的 Smart SSH 创建。请更新应用后重试。",
+      "importChanged": "对话框打开期间，你的数据或安全设置已更改，因此没有导入任何内容。请重新选择文件并再次开始导入。",
       "failed": "操作失败。未更改任何内容。"
     }
   },

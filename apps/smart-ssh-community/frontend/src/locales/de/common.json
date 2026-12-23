@@ -883,6 +883,10 @@
     "unsafeStartTitle": "Erhöhten Modus trotzdem starten?",
     "unsafeStartBody": "Der Pfad von sftp-server gehört nicht root, ist für Gruppe oder andere beschreibbar oder konnte nicht geprüft werden. Wer ihn (oder einen Ordner oder Link auf dem Pfad) austauschen kann, wird auf diesem Server zu root, sobald der erhöhte Modus startet.",
     "unsafeStartConfirm": "Trotzdem starten",
+    "unsafeStartModeNopasswd": "ohne Passwort (sudo erlaubt den Befehl bereits)",
+    "unsafeStartModePassword": "mit dem gespeicherten sudo-Passwort",
+    "unsafeStartAuth": "sudo-Modus: {{mode}}.",
+    "unsafeStartAuthChanged": "Geändert: Die vorige Rückfrage in dieser Sitzung galt für „{{mode}}“.",
     "failureTitle": "Erhöhte Rechte nicht möglich",
     "sudoersIntro": "Für den erhöhten Modus braucht der Server eine sudo-Regel ohne Passwort für sftp-server. Diese Zeile passt zu diesem Server und Login:",
     "sudoersHowTo": "Auf dem Server z. B. mit „sudo visudo -f /etc/sudoers.d/smart-ssh-sftp“ eintragen.",
@@ -1659,6 +1663,21 @@
       "what": "Daten",
       "local": "Jetzt",
       "file": "Sicherung",
+      "security": {
+        "heading": "Dieses Backup ändert diese Sicherheitseinstellungen:",
+        "weaker": "schwächer",
+        "on": "an",
+        "off": "aus",
+        "unset": "Standard",
+        "unknownProvider": "ein unbekannter Anbieter",
+        "providerNameInFile": "Name aus dem Backup",
+        "unreadable": "Deine aktuellen Sicherheitseinstellungen konnten nicht gelesen werden und wurden deshalb nicht verglichen. Jede Einstellung, die dieses Backup ändert oder entfernt, steht als möglicherweise schwächer in der Liste.",
+        "entries_one": "{{count}} Eintrag",
+        "entries_other": "{{count}} Einträge",
+        "keys": {
+          "localServerTags": "Tags des lokalen Servers"
+        }
+      },
       "sessions": "Offene Sitzungen, die geschlossen werden: {{count}}",
       "safety": "Deine aktuellen Daten werden zuerst unter {{dir}} gesichert. Deine Server kommen in einen neuen Ordner “Previous data” mit dem heutigen Datum.",
       "pickDirTitle": "Ordner für die Sicherheitskopie wählen",
@@ -1686,6 +1705,7 @@
       "typo": "Der Code enthält einen Tippfehler.",
       "notBackup": "Das ist keine Smart SSH-Backup-Datei. Serverlisten im ssh_config-Format importierst du über die Serverliste.",
       "newerVersion": "Dieses Backup stammt aus einer neueren Version von Smart SSH. Aktualisiere die App und versuche es erneut.",
+      "importChanged": "Deine Daten oder Sicherheitseinstellungen haben sich geändert, während der Dialog offen war. Es wurde nichts importiert. Wähle die Datei erneut und starte den Import noch einmal.",
       "failed": "Der Vorgang ist fehlgeschlagen. Es wurde nichts geändert."
     }
   },

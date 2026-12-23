@@ -883,6 +883,10 @@
     "unsafeStartTitle": "Verhoogde modus toch starten?",
     "unsafeStartBody": "Het sftp-server-pad is niet van root, is schrijfbaar voor groep of anderen, of kon niet worden gecontroleerd. Wie het (of een map of link in het pad) kan vervangen, wordt root op deze server zodra de verhoogde modus start.",
     "unsafeStartConfirm": "Toch starten",
+    "unsafeStartModeNopasswd": "zonder wachtwoord (sudo staat de opdracht al toe)",
+    "unsafeStartModePassword": "met het opgeslagen sudo-wachtwoord",
+    "unsafeStartAuth": "Sudo-modus: {{mode}}.",
+    "unsafeStartAuthChanged": "Gewijzigd: de vorige vraag in deze sessie ging over “{{mode}}”.",
     "failureTitle": "Verhoogde rechten niet mogelijk",
     "sudoersIntro": "De verhoogde modus vereist op de server een sudo-regel zonder wachtwoord voor sftp-server. Deze regel past bij deze server en aanmelding:",
     "sudoersHowTo": "Voeg die op de server toe, bijv. met “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1659,6 +1663,21 @@
       "what": "Gegevens",
       "local": "Nu",
       "file": "Back-up",
+      "security": {
+        "heading": "Deze back-up wijzigt deze beveiligingsinstellingen:",
+        "weaker": "zwakker",
+        "on": "aan",
+        "off": "uit",
+        "unset": "standaard",
+        "unknownProvider": "een onbekende provider",
+        "providerNameInFile": "naam uit de back-up",
+        "unreadable": "Je huidige beveiligingsinstellingen konden niet worden gelezen en zijn daarom niet vergeleken. Elke instelling die deze back-up wijzigt of verwijdert, staat als mogelijk zwakker in de lijst.",
+        "entries_one": "{{count}} item",
+        "entries_other": "{{count}} items",
+        "keys": {
+          "localServerTags": "Tags van de lokale server"
+        }
+      },
       "sessions": "Open sessies die worden gesloten: {{count}}",
       "safety": "Je huidige gegevens worden eerst opgeslagen in {{dir}}. Je servers gaan naar een nieuwe map “Previous data” met de datum van vandaag.",
       "pickDirTitle": "Kies een map voor de veiligheidsback-up",
@@ -1686,6 +1705,7 @@
       "typo": "De code bevat een typefout.",
       "notBackup": "Dit is geen Smart SSH-back-upbestand. Serverlijsten in ssh_config-indeling importeer je via de serverlijst.",
       "newerVersion": "Deze back-up is gemaakt met een nieuwere versie van Smart SSH. Werk de app bij en probeer het opnieuw.",
+      "importChanged": "Je gegevens of beveiligingsinstellingen zijn gewijzigd terwijl het dialoogvenster openstond, dus er is niets geïmporteerd. Kies het bestand opnieuw en start de import opnieuw.",
       "failed": "De bewerking is mislukt. Er is niets gewijzigd."
     }
   },

@@ -15,6 +15,7 @@ use std::path::Path;
 
 use credentials_keyring::KeychainUnavailableReason;
 use persistence_sqlite::ConnectFailureKind;
+use ssh_manager_core::filter::is_deceptive_unicode;
 
 pub use crate::startup_texts::Language;
 use crate::startup_texts::{language_for_locale, plain, render};
@@ -98,24 +99,20 @@ pub(crate) fn sanitize_path_for_display(path: &Path) -> String {
 }
 
 /// Gemeinsamer Anzeige-Bereiniger (Spec 0071, X1): ersetzt jedes
-/// Steuerzeichen **sowie** U+2028/U+2029 (Zeilen-/Absatztrenner), U+200E/
-/// U+200F und die Bidi-Steuerzeichen U+202A–U+202E und U+2066–U+2069
-/// durch `?`. Sonst könnten sie einen Text optisch auf einer neuen Zeile
-/// fortsetzen oder umkehren. Gewöhnliche Nicht-ASCII-Zeichen bleiben.
+/// Steuerzeichen sowie jedes Zeichen, das das Filter als täuschend
+/// unsichtbar oder leer darstellend einstuft
+/// (`ssh_manager_core::filter::is_deceptive_unicode`: u. a. U+2028/U+2029,
+/// Leerraum außerhalb von ASCII, Bidi-Steuerzeichen, Zero-Width-Zeichen,
+/// Word Joiner, BOM, Soft Hyphen, Variation Selectors, Tag-Zeichen, die
+/// übrigen unsichtbaren Formatzeichen und die leer gezeichneten wie U+2800)
+/// durch `?`. Es gibt bewusst keine zweite, engere Liste. Sonst könnten solche
+/// Zeichen einen Text optisch auf einer neuen Zeile fortsetzen, umkehren oder
+/// anders aussehen lassen, als er ist. Sichtbare Zeichen (Buchstaben, Ziffern,
+/// CJK, RTL-Buchstaben) bleiben.
 pub(crate) fn sanitize_text_for_display(text: &str) -> String {
     text.chars()
         .map(|c| {
-            if c.is_control()
-                || matches!(
-                    c,
-                    '\u{2028}'
-                        | '\u{2029}'
-                        | '\u{200E}'
-                        | '\u{200F}'
-                        | '\u{202A}'..='\u{202E}'
-                        | '\u{2066}'..='\u{2069}'
-                )
-            {
+            if c.is_control() || is_deceptive_unicode(c) {
                 '?'
             } else {
                 c
@@ -624,9 +621,53 @@ mod tests {
         }
     }
 
+    /// Every code point of the shared hidden-character list (the one the filter
+    /// and the frontend use) is replaced, in the text sanitiser, the path
+    /// sanitiser and every language's finished text.
+    #[test]
+    fn test_sanitize_for_display_neutralises_every_hidden_code_point() {
+        let mut checked = 0;
+        for l in include_str!("../../core/tests/fixtures/hidden_code_points.txt")
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        {
+            let (a, b) = match l.split_once('-') {
+                Some((a, b)) => (a, b),
+                None => (l.trim(), l.trim()),
+            };
+            let (a, b) = (
+                u32::from_str_radix(a, 16).unwrap(),
+                u32::from_str_radix(b, 16).unwrap(),
+            );
+            for cp in a..=b {
+                let Some(c) = char::from_u32(cp) else {
+                    continue;
+                };
+                checked += 1;
+                assert_eq!(
+                    sanitize_text_for_display(&format!("a{c}b")),
+                    "a?b",
+                    "U+{cp:04X}"
+                );
+                let path = format!("/tmp/x{c}y");
+                assert_eq!(sanitize_path_for_display(Path::new(&path)), "/tmp/x?y");
+                // Tag characters are many; the language texts are checked for
+                // a sample of each range's ends to keep the test fast.
+                if cp == a || cp == b {
+                    for language in Language::ALL {
+                        let text = legacy_host_key_file_failure_text(Path::new(&path), language);
+                        assert!(!text.message.contains(c), "{language:?} U+{cp:04X}");
+                        assert!(text.message.contains("/tmp/x?y"), "{language:?} U+{cp:04X}");
+                    }
+                }
+            }
+        }
+        assert!(checked > 100, "fixture not read: {checked}");
+    }
+
     #[test]
     fn test_sanitize_for_display_keeps_ordinary_non_ascii() {
-        let s = "/home/jörg/é/日本語/ß";
+        let s = "/home/jörg/é/日本語/ß/müller/山田/مرحبا/שלום";
         assert_eq!(sanitize_text_for_display(s), s);
         assert_eq!(sanitize_path_for_display(Path::new(s)), s);
     }

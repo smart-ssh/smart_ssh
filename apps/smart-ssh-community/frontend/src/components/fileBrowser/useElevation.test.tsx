@@ -133,7 +133,7 @@ describe("useElevation", () => {
       .mockResolvedValueOnce({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: "nopasswd", unsafeSftpServerKind: "unsafeEntry" });
     const { result } = setup();
     await act(() => result.current.handleToggleElevation());
-    expect(result.current.unsafePrompt).toEqual({ targetUser: "root", path: "/p/sftp-server", sudoAuth: "nopasswd", kind: "unsafeEntry", sessionId: "s1", generation: expect.any(Number) });
+    expect(result.current.unsafePrompt).toEqual({ targetUser: "root", path: "/p/sftp-server", sudoAuth: "nopasswd", previousSudoAuth: null, kind: "unsafeEntry", sessionId: "s1", generation: expect.any(Number) });
     expect(result.current.elevated).toBe(false);
     expect(result.current.elevationFailure).toBeNull();
 
@@ -152,6 +152,89 @@ describe("useElevation", () => {
     expect(sftpElevationEnable).toHaveBeenLastCalledWith("s1", "root", false, null);
     expect(result.current.unsafePrompt).not.toBeNull();
     expect(result.current.elevated).toBe(false);
+  });
+
+  it("a second unsafe prompt in the session carries the mode of the previous one", async () => {
+    const unsafe = (auth: string) => ({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: auth, unsafeSftpServerKind: "unsafeEntry" });
+    vi.mocked(sftpElevationEnable)
+      .mockResolvedValueOnce(unsafe("nopasswd"))
+      .mockResolvedValueOnce(unsafe("password"));
+    const { result } = setup();
+    await act(() => result.current.handleToggleElevation());
+    expect(result.current.unsafePrompt?.previousSudoAuth).toBeNull();
+    await act(() => result.current.confirmUnsafePrompt());
+    expect(result.current.unsafePrompt).toMatchObject({ sudoAuth: "password", previousSudoAuth: "nopasswd" });
+  });
+
+  it("the unsafe question comes before the stop prompt, and its consent goes along when the stop is confirmed", async () => {
+    const running = [{ id: "t1" }] as never;
+    vi.mocked(sftpElevationEnable)
+      .mockResolvedValueOnce({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: "nopasswd", unsafeSftpServerKind: "unsafeEntry" })
+      .mockResolvedValueOnce({ ...active(), runningOperations: running })
+      .mockResolvedValueOnce(active("www-data"));
+    const { result } = setup();
+    await act(() => result.current.handleToggleElevation("www-data"));
+    expect(result.current.unsafePrompt).not.toBeNull();
+    expect(result.current.stopPrompt).toBeNull();
+
+    await act(() => result.current.confirmUnsafePrompt());
+    expect(result.current.stopPrompt?.action).toEqual({
+      kind: "switch",
+      targetUser: "www-data",
+      unsafeConsent: { path: "/p/sftp-server", sudoAuth: "nopasswd", kind: "unsafeEntry" },
+    });
+    await act(() => result.current.confirmStopPrompt());
+    expect(sftpElevationEnable).toHaveBeenLastCalledWith("s1", "www-data", true, { path: "/p/sftp-server", sudoAuth: "nopasswd", kind: "unsafeEntry" });
+    expect(result.current.elevated).toBe(true);
+  });
+
+  it("a stop prompt does not survive a change of connection", async () => {
+    vi.mocked(sftpElevationEnable).mockResolvedValueOnce({ ...active(), runningOperations: [{ id: "t1" }] as never });
+    const { result, rerender } = renderHook(({ id }) => useElevation(id, { onElevationChange, reload }), {
+      initialProps: { id: "s1" },
+      wrapper: ({ children }) => <I18nextProvider i18n={testI18n}>{children}</I18nextProvider>,
+    });
+    await act(() => result.current.handleToggleElevation("www-data"));
+    expect(result.current.stopPrompt).not.toBeNull();
+    rerender({ id: "s2" });
+    await waitFor(() => expect(result.current.stopPrompt).toBeNull());
+    vi.mocked(sftpElevationEnable).mockClear();
+    await act(() => result.current.confirmStopPrompt());
+    expect(sftpElevationEnable).not.toHaveBeenCalled();
+  });
+
+  it("an open stop prompt is dropped when the mode ends meanwhile", async () => {
+    vi.mocked(sftpElevationEnable).mockResolvedValue(active());
+    const { result } = setup();
+    await act(() => result.current.handleToggleElevation());
+    vi.mocked(sftpElevationDisable).mockResolvedValue({ disabled: false, runningOperations: [{ id: "t1" }] as never });
+    await act(() => result.current.handleToggleElevation());
+    expect(result.current.stopPrompt?.action).toEqual({ kind: "disable" });
+    act(() => revoked({ sessionId: "s1" }));
+    expect(result.current.elevated).toBe(false);
+    expect(result.current.stopPrompt).toBeNull();
+    vi.mocked(sftpElevationDisable).mockClear();
+    await act(() => result.current.confirmStopPrompt());
+    expect(sftpElevationDisable).not.toHaveBeenCalledWith("s1", true);
+  });
+
+  it("a stop prompt that arrives after the mode changed is not shown", async () => {
+    let resolveEnable!: (v: ReturnType<typeof active>) => void;
+    vi.mocked(sftpElevationEnable).mockReturnValueOnce(new Promise((r) => { resolveEnable = r; }));
+    const { result } = setup();
+    let pending!: Promise<void>;
+    act(() => { pending = result.current.handleToggleElevation("www-data"); });
+    act(() => revoked({ sessionId: "s1" })); // no-op while not elevated
+    await act(async () => {
+      // a mode change (generation bump) while the enable call is in flight
+      vi.mocked(sftpElevationEnable).mockResolvedValueOnce(active());
+      await result.current.handleToggleElevation("root");
+    });
+    await act(async () => {
+      resolveEnable({ ...active(), runningOperations: [{ id: "t1" }] as never });
+      await pending;
+    });
+    expect(result.current.stopPrompt).toBeNull();
   });
 
   it("an enable call that throws becomes a checkFailed failure", async () => {
