@@ -668,14 +668,24 @@ fn extended_secret_read_reason_in(
             ));
         }
 
-        let Some(reader) = words.iter().position(|word| is_read_command(&word.text)) else {
+        // Every read command of the segment gets the archive and bulk-read
+        // checks, not only the first one (`gtar --version; grep -r …`).
+        let readers: Vec<usize> = words
+            .iter()
+            .enumerate()
+            .filter(|(_, word)| is_read_command(&word.text))
+            .map(|(index, _)| index)
+            .collect();
+        let Some(&reader) = readers.first() else {
             continue;
         };
         if let Some(reason) = concrete {
             return Some(CommandCheckFinding::Match(reason));
         }
-        let reader_name = words[reader].text.rsplit('/').next().unwrap_or("");
-        if ARCHIVE_COMMANDS.contains(&reader_name)
+        let reads_with_archiver = readers.iter().any(|&index| {
+            ARCHIVE_COMMANDS.contains(&words[index].text.rsplit('/').next().unwrap_or(""))
+        });
+        if reads_with_archiver
             && archives_secret_directory(
                 &words,
                 cd_prefixes.as_deref().unwrap_or(&[]),
@@ -686,7 +696,7 @@ fn extended_secret_read_reason_in(
                 "Packt oder überträgt ein Verzeichnis mit Zugangsdaten",
             ));
         }
-        if is_bulk_read(&words, reader) {
+        if readers.iter().any(|&index| is_bulk_read(&words, index)) {
             return Some(CommandCheckFinding::Match(
                 "Liest Dateien rekursiv bzw. per -exec/xargs – Inhalt nicht vorab prüfbar",
             ));
@@ -796,9 +806,9 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
     let mut quote: Option<char> = None;
     let mut chars = segment.chars();
     // The previous character was a `<`/`>` (so a glued `!` is part of it).
-    let mut after_operator = false;
+    let mut after_operator: Option<char> = None;
     while let Some(c) = chars.next() {
-        let glued_to_operator = std::mem::take(&mut after_operator);
+        let glued_to_operator = after_operator.take();
         match quote {
             Some('\'') => {
                 if c == '\'' {
@@ -832,6 +842,22 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                         current.text.push(next);
                     }
                 }
+                // `>&`, `<&`, `>|`, `>;` (ksh93) and `&>`: the `&`, `|` or `;`
+                // belongs to the redirection operator (so does a `!` after
+                // it), it neither ends the stage nor the redirection.
+                '&' | '|' | ';'
+                    if matches!((glued_to_operator, c), (Some('>'), _) | (Some('<'), '&')) =>
+                {
+                    after_operator = glued_to_operator;
+                }
+                '&' if chars.clone().next() == Some('>') => {
+                    if in_word {
+                        current.redirection = redirect_next;
+                        redirect_next = false;
+                        words.push(std::mem::take(&mut current));
+                        in_word = false;
+                    }
+                }
                 c if c.is_whitespace() || matches!(c, '<' | '>' | '|' | ';' | '&' | '(' | ')') => {
                     let operator = matches!(c, '<' | '>');
                     let unsure_blank = c.is_whitespace() && !matches!(c, ' ' | '\t' | '\n');
@@ -839,9 +865,16 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                         current.split_unsure = true;
                     }
                     if in_word {
+                        // `2>`, and the named descriptor of `{fd}>` (bash, zsh).
                         let fd_number = operator
                             && !current.text.is_empty()
-                            && current.text.bytes().all(|b| b.is_ascii_digit());
+                            && (current.text.bytes().all(|b| b.is_ascii_digit())
+                                || (current.text.len() > 2
+                                    && current.text.starts_with('{')
+                                    && current.text.ends_with('}')
+                                    && current.text[1..current.text.len() - 1]
+                                        .chars()
+                                        .all(|c| c.is_alphanumeric() || c == '_')));
                         current.redirection = redirect_next || fd_number;
                         redirect_next = false;
                         words.push(std::mem::take(&mut current));
@@ -850,7 +883,7 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                     }
                     if operator {
                         redirect_next = true;
-                        after_operator = true;
+                        after_operator = Some(c);
                     } else if matches!(c, ';' | '(' | ')') {
                         redirect_next = false;
                     }
@@ -859,7 +892,7 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                     }
                 }
                 // zsh `>! target` / `>>! target`: the `!` belongs to the operator.
-                '!' if glued_to_operator => continue,
+                '!' if glued_to_operator.is_some() => continue,
                 _ => {
                     start_word(&mut current, &mut in_word, &mut next_stage);
                     if matches!(c, '*' | '?' | '[' | '{') {
@@ -1124,8 +1157,17 @@ fn glob_reads_private_key(segment: &str) -> bool {
 /// Ziel bzw. `~` das Home-Verzeichnis. `None`, wenn ein Ziel nicht prüfbar
 /// ist (Variable, Platzhalter, Kommando-Substitution).
 pub(super) fn cd_prefixes(command: &str) -> Option<Vec<String>> {
+    let (prefixes, complete) = cd_prefixes_found(command);
+    complete.then_some(prefixes)
+}
+
+/// Everything [`cd_prefixes`] finds, and whether every operand could be
+/// assessed. A caller that only needs a hit (`cd_into_dev`) keeps what one
+/// reading finds even when another operand cannot be assessed.
+pub(super) fn cd_prefixes_found(command: &str) -> (Vec<String>, bool) {
     let mut prefixes = Vec::new();
-    for segment in segment_command(command) {
+    let mut complete = true;
+    for segment in segment_command(&without_glued_redirection_operators(command)) {
         // Through the wrapper/assignment resolver, so `builtin cd x` and
         // `FOO=1 cd x` count like `cd x`.
         let words = shell_words(&resolve_effective_command(&segment.to_lowercase()));
@@ -1133,29 +1175,26 @@ pub(super) fn cd_prefixes(command: &str) -> Option<Vec<String>> {
         if !matches!(first.text.as_str(), "cd" | "pushd") {
             continue;
         }
-        // Read both ways: the first operand with the redirection words (as
-        // before) and the first operand behind them (the shell removes them
-        // before `cd` runs), so a redirection never hides the target.
+        // Read both ways: the first operand with the redirection words and the
+        // first operand behind them (the shell removes them before `cd`
+        // runs), so a redirection never hides the target.
         let operand = |skip_redirections: bool| {
-            words[1..].iter().find(|word| {
+            (1..words.len()).find(|&index| {
+                let word = &words[index];
                 (!word.text.starts_with('-') || word.text == "-")
                     && !(skip_redirections && word.redirection)
             })
         };
-        let first = operand(false);
+        let mut targets = vec![operand(false)];
         let behind_redirections = operand(true);
-        let mut targets = vec![first];
-        if !std::ptr::eq(
-            first.map_or(std::ptr::null(), |w| w as *const ShellWord),
-            behind_redirections.map_or(std::ptr::null(), |w| w as *const ShellWord),
-        ) {
+        if behind_redirections != targets[0] {
             targets.push(behind_redirections);
         }
-        for target in targets {
+        for target in targets.into_iter().map(|index| index.map(|i| &words[i])) {
             match target {
                 None => prefixes.push("~/".to_string()),
                 Some(word) if word.expands || word.unquoted_glob || word.text.contains('`') => {
-                    return None;
+                    complete = false;
                 }
                 Some(word) if word.text == "~" => prefixes.push("~/".to_string()),
                 Some(word) if word.text == "-" => {}
@@ -1177,8 +1216,74 @@ pub(super) fn cd_prefixes(command: &str) -> Option<Vec<String>> {
         prefixes.sort();
         prefixes.dedup();
         if prefixes.len() > 64 {
-            return None;
+            return (prefixes, false);
         }
     }
-    Some(prefixes)
+    (prefixes, complete)
+}
+
+/// `command` without the `&`, `|` or `;` that is part of a redirection
+/// operator and with a redirection split off `cd`/`pushd` (`>&2`, `<&3`, `>|f`, `>;f`, `&>f`, `&>>f`), outside quotes: the
+/// command splitter would cut a `cd` there, and the operand behind the
+/// operator would be read as another command.
+fn without_glued_redirection_operators(command: &str) -> String {
+    let mut out = String::with_capacity(command.len());
+    let mut quote: Option<char> = None;
+    let mut previous = '\0';
+    let mut chars = command.chars().peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                } else if c == '\\' && q == '"' {
+                    out.push(c);
+                    if let Some(next) = chars.next() {
+                        out.push(next);
+                    }
+                    previous = c;
+                    continue;
+                }
+            }
+            None => match c {
+                '\'' | '"' => quote = Some(c),
+                '\\' => {
+                    out.push(c);
+                    if let Some(next) = chars.next() {
+                        out.push(next);
+                    }
+                    previous = c;
+                    continue;
+                }
+                '&' | '|' | ';' if matches!(previous, '<' | '>') => {
+                    // Keep the `!` of `>&!` glued to the operator.
+                    previous = c;
+                    continue;
+                }
+                '&' if chars.peek() == Some(&'>') => {
+                    out.push(' ');
+                    previous = c;
+                    continue;
+                }
+                // A redirection glued to `cd`/`pushd` (`cd>/dev/null dir`)
+                // would be read as another program name.
+                '<' | '>'
+                    if {
+                        let word_start = out
+                            .rfind(|c: char| {
+                                c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')')
+                            })
+                            .map_or(0, |index| index + 1);
+                        matches!(out[word_start..].to_lowercase().as_str(), "cd" | "pushd")
+                    } =>
+                {
+                    out.push(' ');
+                }
+                _ => {}
+            },
+        }
+        out.push(c);
+        previous = c;
+    }
+    out
 }

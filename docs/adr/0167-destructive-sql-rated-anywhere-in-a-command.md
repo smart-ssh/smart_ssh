@@ -100,12 +100,17 @@ behind a wrapper) are tracked in their own follow-up issue. The filter engine
 still applies to all of them.
 
 The secret-directory archive check reads its directory words both ways: with
-the shell redirection words and without them. A redirection before the value of
-a dashed `-C` / `--directory`, between `cd` and its operand, or between `tar`
-and its dash-less bundle (several in a row included) therefore does not hide
-the directory, and `gtar` is handled like `tar`. The result is never milder than
-reading every word. Work budget and the limit of candidate directories are
-unchanged.
+the shell redirection words and without them, and keeps what either reading
+finds. A redirection before the value of `-C` / `--directory`, between `cd` and
+its operand, or between `tar` and its dash-less bundle (several in a row
+included) therefore does not hide the directory, and `gtar` is handled like
+`tar`. A redirection operator that contains `&`, `|` or `;` (`>&2`, `>|f`,
+`&>f`, ksh93 `>;f`), a named descriptor (`{fd}>f`) and a redirection glued to
+`cd`/`pushd` do not cut the `cd` either. Every read command of a segment gets
+the archive and bulk-read checks, not only the first. The first reading of an
+operand that cannot be assessed (a variable, a glob) still makes the check ask;
+the other reading is still evaluated. Work budget and the limit of candidate
+directories are unchanged.
 
 Archive/transfer commands that pack a whole credential directory are followed
 through `cd` steps and `tar` directory options (`-C`, `--directory`, option

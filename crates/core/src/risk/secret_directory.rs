@@ -153,6 +153,21 @@ fn bundle_argument_window(words: &[ShellWord], letters: usize) -> Vec<&str> {
     window
 }
 
+/// Is `words[index]` the first argument of `tar`/`gtar`, either right behind
+/// the archiver or behind redirection words that stand between them?
+fn follows_archiver(words: &[ShellWord], index: usize) -> bool {
+    let is_archiver =
+        |word: &ShellWord| matches!(word.text.rsplit('/').next().unwrap_or(""), "tar" | "gtar");
+    index.checked_sub(1).is_some_and(|previous| {
+        is_archiver(&words[previous])
+            || (!words[index].redirection
+                && words[..index]
+                    .iter()
+                    .rposition(|word| !word.redirection)
+                    .is_some_and(|archiver| is_archiver(&words[archiver])))
+    })
+}
+
 /// Directory values a tar-style word hands out. Words are lower-cased, so
 /// `-C` shows as `-c`. Covers `-C dir`, a glued `-Cdir`, the letter anywhere
 /// in an option cluster (`-czCf dir …`, `-cC`), `--directory dir` and
@@ -188,19 +203,7 @@ fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
         }
     } else if let Some(cluster) = text.strip_prefix('-').or_else(|| {
         // Only `tar`/`gtar` read their first argument as option letters.
-        // Read both ways: right behind the archiver, or behind redirection
-        // words that stand between it and the bundle.
-        let is_archiver =
-            |word: &ShellWord| matches!(word.text.rsplit('/').next().unwrap_or(""), "tar" | "gtar");
-        let behind_archiver = index.checked_sub(1).is_some_and(|previous| {
-            is_archiver(&words[previous])
-                || (!words[index].redirection
-                    && words[..index]
-                        .iter()
-                        .rposition(|word| !word.redirection)
-                        .is_some_and(|archiver| is_archiver(&words[archiver])))
-        });
-        behind_archiver.then_some(text)
+        follows_archiver(words, index).then_some(text)
     }) {
         let dashed = text.starts_with('-');
         if dashed {

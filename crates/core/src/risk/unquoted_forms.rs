@@ -2,7 +2,7 @@
 //! (issue #1725, ADR 0167): text without quotes and backslashes, and `dd`
 //! writing a block device through a relative path after a `cd`.
 
-use super::classifier::cd_prefixes;
+use super::classifier::cd_prefixes_found;
 use super::patterns::{best_match, server_risk_patterns};
 use super::sql_statement::{destructive_sql, SQL_DESTRUCTIVE_REASON};
 use super::types::RiskLevel;
@@ -34,12 +34,13 @@ fn unquoted_forms(segments: &[String]) -> std::collections::BTreeSet<String> {
 /// command may have set (`HOME=/dev cd`), so it counts when the command
 /// assigns `HOME`. Used for relative `dd` targets (issue #1725).
 pub(super) fn cd_into_dev(command: &str) -> bool {
-    cd_prefixes(command).is_some_and(|prefixes| {
-        prefixes
-            .iter()
-            .any(|p| p.split('/').any(|component| component == "dev"))
-            || (command.to_lowercase().contains("home=") && prefixes.iter().any(|p| p == "~/"))
-    })
+    // Whatever a reading finds counts, also when another operand cannot be
+    // assessed (`cd >&2 dev` next to `cd $x`).
+    let (prefixes, _) = cd_prefixes_found(command);
+    prefixes
+        .iter()
+        .any(|p| p.split('/').any(|component| component == "dev"))
+        || (command.to_lowercase().contains("home=") && prefixes.iter().any(|p| p == "~/"))
 }
 
 /// Issue #1725: `cd /dev && dd if=x of=sdb` writes a block device through a

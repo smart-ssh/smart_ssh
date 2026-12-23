@@ -549,15 +549,15 @@ fn a_large_bracket_glob_word_is_followed_or_asked_quickly() {
 #[test]
 fn redirections_next_to_the_directory_do_not_hide_a_credential_directory() {
     for c in [
-        // before the value of a dashed `--directory` / `-C`
+        // before the value of `--directory` (and its prefixes)
         "tar c --directory >/dev/null /etc/ssl private",
         "tar c --directory 2>/dev/null /etc/ssl private",
         "tar c --directory </dev/null /etc/ssl private",
         "tar c --directory 2>/dev/null 2>&1 /etc/ssl private",
-        "tar c -C >/dev/null /etc/ssl private",
-        "tar c -C 2>/dev/null /etc/ssl private",
-        "tar c -C </dev/null ~/.config gcloud",
-        "tar c -C 2>/dev/null >/dev/null ~/.config gcloud",
+        "tar c --dir 2>/dev/null /etc/ssl private",
+        "tar c --directory 2>/dev/null ~/.config gcloud",
+        "tar c --direct </dev/null ~/.config gcloud",
+        "tar c --directory 2>/dev/null >/dev/null ~/.config gcloud",
         "gtar c --directory 2>/dev/null /etc/ssl private",
         "gtar cCf x.tgz ~/.config gcloud",
         // between `cd` and its operand
@@ -577,7 +577,7 @@ fn redirections_next_to_the_directory_do_not_hide_a_credential_directory() {
     }
     for c in [
         "tar c --directory 2>/dev/null /tmp other",
-        "tar c -C 2>/dev/null /tmp other",
+        "tar c --dir 2>/dev/null /tmp other",
         "cd 2>/dev/null /tmp && tar c other",
         "cd >/dev/null 2>&1 /tmp && tar c other",
         "tar 2>/dev/null cCf x.tgz /tmp other",
@@ -606,4 +606,74 @@ fn gtar_is_rated_like_tar() {
             "{c}"
         );
     }
+}
+
+// Issue #2263: a `cd` operand that cannot be assessed does not drop a `dev`
+// operand found by the other reading, and redirection operators with `&`,
+// `|` or `;` do not cut the `cd`.
+#[test]
+fn dd_after_cd_into_dev_stays_red_next_to_redirections_and_unknown_operands() {
+    for c in [
+        "cd 2>/dev/null dev && dd if=x of=sdb",
+        "cd >/dev/null $x dev && dd if=x of=sdb",
+        "cd >$x dev && dd if=x of=sdb",
+        "cd >&2 dev && dd if=x of=sdb",
+        "cd >|log dev && dd if=x of=sdb",
+        "cd &>/dev/null dev && dd if=x of=sdb",
+        "cd &>>log dev && dd if=x of=sdb",
+        "cd 2>&1 dev && dd if=x of=sdb",
+        "cd>/dev/null dev && dd if=x of=sdb",
+        "pushd>/dev/null dev && dd if=x of=sdb",
+        "cd >;log dev && dd if=x of=sdb",
+    ] {
+        assert_eq!(classify(c).server_risk, RiskLevel::Red, "{c}");
+    }
+    assert_ne!(
+        classify("cd >&2 /tmp && dd if=x of=img").server_risk,
+        RiskLevel::Red
+    );
+}
+
+#[test]
+fn credential_directory_behind_redirection_operators_with_ampersand_or_pipe() {
+    for c in [
+        "cd >&2 /etc/ssl && tar c private",
+        "cd 2>&1 /etc/ssl && tar c private",
+        "cd >|log /etc/ssl && tar c private",
+        "cd &>/dev/null /etc/ssl && tar c private",
+        "cd &>>log ~/.config && tar c gcloud",
+        "cd >&! /dev/null /etc/ssl && tar c private",
+        "cd >;log /etc/ssl && tar c private",
+        "cd>/dev/null /etc/ssl && tar c private",
+        "pushd>/dev/null ~/.config && tar c gcloud",
+        "cd {fd}>/dev/null /etc/ssl && tar c private",
+        "tar c --directory {fd}>/dev/null /etc/ssl private",
+        "tar c --directory >&! /dev/null /etc/ssl private",
+        "tar c -C >;log /etc/ssl private",
+        "tar >&! /dev/null cCf x.tgz /etc/ssl private",
+    ] {
+        assert!(secret_path_read_reason(c).is_some(), "{c}");
+    }
+    for c in [
+        "cd >&2 /tmp && tar c other",
+        "cd >|log /tmp && tar c other",
+        "cd &>/dev/null /tmp && tar c other",
+    ] {
+        assert!(secret_path_read_reason(c).is_none(), "{c}");
+    }
+}
+
+#[test]
+fn every_read_command_of_a_segment_is_checked() {
+    // The first read command of the segment is not the one that reads
+    // recursively or archives.
+    for c in [
+        "gtar tf x.tgz rg key .",
+        "gtar tf x.tgz grep -r key .",
+        "cat notes tar cf - ~/.ssh",
+        "env gtar --version tar c -C 2>/dev/null /etc/ssl private",
+    ] {
+        assert!(secret_path_read_reason(c).is_some(), "{c}");
+    }
+    assert!(secret_path_read_reason("gtar tf x.tgz cat notes.txt").is_none());
 }
