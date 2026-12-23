@@ -155,6 +155,9 @@ mod tests_decide;
 mod tests_outgoing;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
+mod tests_preview_display;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_pending_confirmation;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.

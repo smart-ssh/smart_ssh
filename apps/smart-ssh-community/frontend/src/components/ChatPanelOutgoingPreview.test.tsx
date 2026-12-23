@@ -1,9 +1,10 @@
 // Issue #1855: a confirmation card shows the text an outgoing transform will
 // send, labelled, next to the original command, and only when it differs.
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
 import { testI18n } from "../testI18n";
+import { explainConfirmation } from "../api/api";
 import { ChatItemView, type ChatItem } from "./ChatPanel";
 
 vi.mock("../api/api", async () => (await import("../test/apiMock")).createApiMock({}));
@@ -79,5 +80,63 @@ describe("outgoing preview on the confirmation card (issue #1855)", () => {
       expect(screen.queryByTestId("outgoing-preview")).toBeNull();
       unmount();
     }
+  });
+});
+
+describe("outgoing preview of an automatic run and of an edit (issue #2123)", () => {
+  const autoRun: ActionItem = { ...item("cat /etc/shadow"), decision: "AutoExec" };
+
+  it("shows the preview on an automatically run card when it differs", () => {
+    renderItem(autoRun);
+    expect(screen.getByTestId("outgoing-preview").textContent).toContain("cat /etc/shadow");
+    const { unmount } = renderItem({ ...autoRun, outgoingPreview: null });
+    expect(screen.getAllByTestId("outgoing-preview")).toHaveLength(1);
+    unmount();
+  });
+
+  it("replaces the old preview line by the preview of the edited text", async () => {
+    vi.mocked(explainConfirmation).mockImplementation((_session, command) =>
+      Promise.resolve({
+        segments: [],
+        suggestions: [],
+        outgoingPreview: command === "cat PLACEHOLDER" ? "cat /etc/shadow" : `edited:${command}`,
+      }),
+    );
+    renderItem(item("cat /etc/shadow"));
+    expect(screen.getByTestId("outgoing-preview")).toBeTruthy();
+    expect(screen.queryByTestId("edited-outgoing-preview")).toBeNull();
+
+    fireEvent.change(screen.getByRole("textbox", { name: /editierbar/ }), {
+      target: { value: "cat NEW" },
+    });
+    // The proposal's line is gone at once, the edit's own appears once explained.
+    expect(screen.queryByTestId("outgoing-preview")).toBeNull();
+    const edited = await screen.findByTestId("edited-outgoing-preview");
+    expect(edited.textContent).toContain("edited:cat NEW");
+    expect(edited.textContent).not.toContain("/etc/shadow");
+
+    // Back to the proposed text: the original line returns.
+    fireEvent.change(screen.getByRole("textbox", { name: /editierbar/ }), {
+      target: { value: "cat PLACEHOLDER" },
+    });
+    expect(await screen.findByTestId("outgoing-preview")).toBeTruthy();
+    expect(screen.queryByTestId("edited-outgoing-preview")).toBeNull();
+  });
+
+  it("shows no preview for an edit the transform leaves unchanged", async () => {
+    vi.mocked(explainConfirmation).mockResolvedValue({
+      segments: [],
+      suggestions: [],
+      outgoingPreview: null,
+    });
+    renderItem(item("cat /etc/shadow"));
+    fireEvent.change(screen.getByRole("textbox", { name: /editierbar/ }), {
+      target: { value: "ls" },
+    });
+    await waitFor(() => {
+      expect(explainConfirmation).toHaveBeenCalledWith("session-1", "ls", "Global");
+      expect(screen.queryByTestId("outgoing-preview")).toBeNull();
+      expect(screen.queryByTestId("edited-outgoing-preview")).toBeNull();
+    });
   });
 });

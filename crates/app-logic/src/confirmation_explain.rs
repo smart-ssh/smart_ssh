@@ -8,6 +8,7 @@
 //! escalations; there is no second parser and no second matcher here. Nothing
 //! is stored.
 
+use ssh_manager_core::ai::OutputRedactor;
 use ssh_manager_core::filter::{
     scope_applies, split_top_level_segments, Decision, EffectiveScope, EvalContext,
     EvaluationTrace, Rule, RuleAction, RuleId, RuleOrigin, Scope, TraceKind,
@@ -215,6 +216,7 @@ pub async fn explain(
     ConfirmationExplanationDto {
         segments,
         suggestions,
+        outgoing_preview: None,
     }
 }
 
@@ -499,7 +501,7 @@ pub async fn explain_confirmation(
     } else {
         None
     };
-    explain(
+    let mut explanation = explain(
         session.safety.filter_engine.as_ref(),
         &ctx,
         command,
@@ -514,7 +516,13 @@ pub async fn explain_confirmation(
             )
         },
     )
-    .await
+    .await;
+    // Issue #2123: the card shows the preview of the text as it stands now
+    // (an edited command), masked like the proposal's.
+    explanation.outgoing_preview =
+        crate::orchestration::outgoing_preview_text(session, transform_scope.as_ref(), command)
+            .map(|p| session.redactor.redact_text(&p));
+    explanation
 }
 
 /// [`explain_segment_rules`] for a pending command of `session`. Server and

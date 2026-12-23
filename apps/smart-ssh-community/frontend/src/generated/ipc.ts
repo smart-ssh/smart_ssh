@@ -104,7 +104,7 @@ export type ChatTextDeltaPayload = { sessionId: string, delta: string, };
 
 export type ChatWebActivityPayload = { sessionId: string, activityId: string, activity: WebActivityDto, };
 
-export type ConfirmationExplanationDto = { segments: Array<SegmentCoverageDto>, suggestions: Array<ExplainedSuggestionDto>, };
+export type ConfirmationExplanationDto = { segments: Array<SegmentCoverageDto>, suggestions: Array<ExplainedSuggestionDto>, outgoingPreview: string | null, };
 
 export type ConfirmationSettledReason = "reconnect" | "timeout";
 

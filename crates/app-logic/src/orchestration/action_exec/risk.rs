@@ -139,11 +139,13 @@ pub(super) fn escalation_facts(
 pub(super) fn merge_preview_facts(
     facts: &mut super::super::escalation::EscalationFacts,
     session: &Session,
-    preview: &OutgoingPreview,
+    preview_text: &str,
     transform_scope: Option<&ssh_manager_core::outgoing::ServerScope>,
     shell: CommandShell,
 ) {
-    let action = preview.action();
+    let action = AiAction::SuggestCommand {
+        command: preview_text.to_string(),
+    };
     let assessment = risk_assessment_for_action(&action);
     let super::super::escalation::EscalationFacts {
         secret_path,
@@ -177,10 +179,43 @@ pub(super) fn merge_preview_facts(
     facts.red_risk_reason = facts.red_risk_reason.take().or(red_risk_reason);
 }
 
+/// Issue #2123: the stricter of two rule-based assessments, per axis (the
+/// higher level with its own reason; the original's on a tie). Escalation
+/// only: the result is never milder than either input.
+pub(super) fn stricter_assessment(
+    original: Option<RiskAssessment>,
+    preview: Option<&OutgoingPreview>,
+) -> Option<RiskAssessment> {
+    stricter_of(
+        original,
+        preview.and_then(|p| risk_assessment_for_action(&p.action())),
+    )
+}
+
+/// [`stricter_assessment`] on two assessments.
+pub(super) fn stricter_of(
+    original: Option<RiskAssessment>,
+    preview: Option<RiskAssessment>,
+) -> Option<RiskAssessment> {
+    let (Some(mut merged), Some(preview)) = (original.clone(), preview) else {
+        return original;
+    };
+    if preview.server_risk > merged.server_risk {
+        merged.server_risk = preview.server_risk;
+        merged.server_risk_reason = preview.server_risk_reason;
+    }
+    if preview.data_risk > merged.data_risk {
+        merged.data_risk = preview.data_risk;
+        merged.data_risk_reason = preview.data_risk_reason;
+    }
+    Some(merged)
+}
+
 /// Issue #596: the escalation code that does not depend on the user's choice,
 /// for the verdict of a rule suggestion: the code of the step that would turn
 /// an `AutoExec` into a `Confirm` for `command` (chat origin, no earlier
-/// rejection), or `None`. Runs the same [`escalate`](super::super::escalation::escalate)
+/// rejection), or `None`. Issue #2123: the transform's filter preview of
+/// `command` is read like the original text (escalation only). Runs the same [`escalate`](super::super::escalation::escalate)
 /// as the decision path, so the codes are identical (an injection suspicion
 /// shows the injection code for a secret-path hit, like the main chain). It
 /// never consumes a one-shot flag: the returned `Escalation` is only read.
@@ -193,13 +228,17 @@ pub(crate) fn state_independent_escalation_code(
         command: command.to_string(),
     };
     let risk_assessment = risk_assessment_for_action(&action);
-    let facts = escalation_facts(
+    let shell = session.safety.command_shell();
+    let mut facts = escalation_facts(
         session,
         &action,
         risk_assessment.as_ref(),
         transform_scope,
-        session.safety.command_shell(),
+        shell,
     );
+    if let Some(preview) = super::super::outgoing::preview_text(session, transform_scope, command) {
+        merge_preview_facts(&mut facts, session, &preview, transform_scope, shell);
+    }
     super::super::escalation::escalate(Decision::AutoExec, &facts).code
 }
 

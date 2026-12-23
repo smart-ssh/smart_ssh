@@ -36,6 +36,9 @@ const rowKey = (s: SegmentCoverageDto) => `${s.index}:${s.text}`;
 export function useRuleStaging(sessionId: string, command: string, enabled = true) {
   const { t } = useTranslation();
   const [explanation, setExplanation] = useState<ConfirmationExplanationDto | null>(null);
+  // The command `explanation` was loaded for: while an edit is being
+  // explained, the previous answer must not be shown for the new text.
+  const [explainedCommand, setExplainedCommand] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [staged, setStaged] = useState<Record<string, StagedEntry>>({});
   const [saving, setSaving] = useState(false);
@@ -48,6 +51,7 @@ export function useRuleStaging(sessionId: string, command: string, enabled = tru
       .then((r) => {
         if (stale) return;
         setExplanation(r);
+        setExplainedCommand(command);
         setFailed(false);
         // An edited command can drop or change sub-commands: forget rules
         // staged for rows that no longer exist.
@@ -60,6 +64,7 @@ export function useRuleStaging(sessionId: string, command: string, enabled = tru
         // The backend logs the error; the card says the lookup failed.
         if (!stale) {
           setExplanation(null);
+          setExplainedCommand(null);
           setFailed(true);
         }
       });
@@ -102,7 +107,7 @@ export function useRuleStaging(sessionId: string, command: string, enabled = tru
       .finally(() => setSaving(false));
   };
 
-  return { explanation, failed, staged, unsavedCount: unsaved.length, saving, saveError, stage, unstage, save };
+  return { explanation, explainedCommand, failed, staged, unsavedCount: unsaved.length, saving, saveError, stage, unstage, save };
 }
 
 /** What `useRuleStaging` returns; passed to `SegmentRules`. */

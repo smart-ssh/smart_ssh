@@ -108,7 +108,7 @@ fn propose(command: &str) -> Vec<AiEvent> {
 
 /// Runs a chat turn and approves the confirmation if the action needs one
 /// (a command the filter lets through needs none).
-async fn run_approved_turn(session: &Session, emitter: &TestEmitter) {
+pub(super) async fn run_approved_turn(session: &Session, emitter: &TestEmitter) {
     run_approved_turn_after(session, emitter, || {}).await;
 }
 
@@ -1035,7 +1035,7 @@ pub(super) struct PathPreview {
 }
 
 impl PathPreview {
-    fn new(preview: Option<&'static str>) -> Arc<Self> {
+    pub(super) fn new(preview: Option<&'static str>) -> Arc<Self> {
         Arc::new(Self {
             preview,
             whole: false,
@@ -1098,7 +1098,10 @@ impl PolicyStore for AllowExceptDenied {
     }
 }
 
-fn preview_session(command: &str, preview: Option<&'static str>) -> (Session, Arc<PathPreview>) {
+pub(super) fn preview_session(
+    command: &str,
+    preview: Option<&'static str>,
+) -> (Session, Arc<PathPreview>) {
     let mut session =
         test_session_allowing_everything(propose(command), MockSshTransport::default());
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
@@ -1107,7 +1110,7 @@ fn preview_session(command: &str, preview: Option<&'static str>) -> (Session, Ar
     (session, transform)
 }
 
-const SECRET_PATH: &str = "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM";
+pub(super) const SECRET_PATH: &str = "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM";
 
 #[tokio::test]
 async fn test_preview_with_secret_path_turns_auto_exec_into_confirm() {

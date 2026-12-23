@@ -59,6 +59,8 @@ export function ActionCard({
     item.result.kind !== "fileWrite" && !item.result.cancelled
       ? (item.result.exitCode ?? "—")
       : null;
+  // Issue #2123: the proposal's preview describes the proposed text only.
+  const [commandEdited, setCommandEdited] = useState(false);
   const needsConfirmation = !item.responded && typeof item.decision === "object" && "Confirm" in item.decision;
 
   return (
@@ -131,10 +133,12 @@ export function ActionCard({
           struck={Boolean(settled || rejectedByUser || blockedByFilter)}
         />
       )}
-      {item.outgoingPreview && needsConfirmation && !settled && (
+      {item.outgoingPreview && !commandEdited && !settled && (needsConfirmation || item.decision === "AutoExec") && (
         // Issue #1855: the text the user confirms is the one with the
-        // substitutions applied; both are evaluated by the filter. Only while the
-        // card waits for the answer; afterwards the original is the record.
+        // substitutions applied; both are evaluated by the filter. While the
+        // card waits for the answer and on an automatic run (issue #2123);
+        // after a confirmation the original is the record. Hidden while the
+        // field holds an edit: the form then shows the edit's own preview.
         <div className="mt-2" data-testid="outgoing-preview">
           <p className="text-label text-fg-subtle">{t("actionCard.outgoingPreview")}</p>
           <CommandBlock command={item.outgoingPreview} struck={false} />
@@ -230,6 +234,7 @@ export function ActionCard({
           actionId={item.actionId}
           initialCommand={command}
           onRespond={onRespond}
+          onEditedChange={setCommandEdited}
           serverId={serverId}
           sessionId={sessionId}
         />
@@ -311,12 +316,15 @@ export function ConfirmActionForm({
   actionId,
   initialCommand,
   onRespond,
+  onEditedChange,
   serverId,
   sessionId,
 }: {
   actionId: string;
   sessionId: string;
   initialCommand?: string;
+  /** Told whether the field differs from the proposed command. */
+  onEditedChange?: (edited: boolean) => void;
   onRespond: (actionId: string, decision: ActionUserDecision) => void;
   serverId: string;
 }) {
@@ -333,6 +341,13 @@ export function ConfirmActionForm({
   const showsHiddenEscapes = hiddenEscapes.some((escape) => edited.includes(escape));
   const hintId = useId();
   const staging = useRuleStaging(sessionId, command, initialCommand !== undefined);
+  const isEdited = initialCommand !== undefined && command !== initialCommand;
+  useEffect(() => {
+    onEditedChange?.(isEdited);
+  }, [isEdited, onEditedChange]);
+  // Issue #2123: the preview of the edited text, once it has been explained.
+  const editedPreview =
+    isEdited && staging.explainedCommand === command ? staging.explanation?.outgoingPreview : null;
 
   const handleApprove = () => {
     if (initialCommand !== undefined && command !== initialCommand) {
@@ -364,6 +379,12 @@ export function ConfirmActionForm({
             className="w-full border border-warning-border-strong/50 bg-surface-sunken px-3 py-2 font-mono text-sm break-all text-fg"
           />
         </label>
+      )}
+      {editedPreview && (
+        <div data-testid="edited-outgoing-preview">
+          <p className="text-label text-fg-subtle">{t("actionCard.outgoingPreview")}</p>
+          <CommandBlock command={editedPreview} struck={false} />
+        </div>
       )}
       {initialCommand !== undefined && showsHiddenEscapes && (
         <p id={hintId} className="-mt-2 text-xs text-warning-fg-soft">
