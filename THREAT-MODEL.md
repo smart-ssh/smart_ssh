@@ -189,7 +189,10 @@ the proposed command or path text as is**, without redaction
   the channel starts only if they report the same unsafe path and the same
   authentication (or a safe result); any other unsafe path, or a switch
   between passwordless and password start (e.g. the sudo rule changed in
-  between), asks again before the stored password is sent. The consent is not stored anywhere and a
+  between), asks again before the stored password is sent. When elevated
+  operations are still running, these read-only checks and the consent question
+  come before the question about stopping them, so cancelling the unsafe
+  question stops nothing. The consent is not stored anywhere and a
   pending dialog is dropped on a connection or mode change. Without a usable
   sudo rule or stored password an unsafe path still refuses with no sudoers
   line, and a started unsafe channel keeps its warning in the file browser.

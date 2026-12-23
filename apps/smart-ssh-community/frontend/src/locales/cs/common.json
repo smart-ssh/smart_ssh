@@ -868,7 +868,6 @@
     "toggleOff": "Ukončit zvýšená práva",
     "stopTitle": "Ukončit zvýšená oprávnění?",
     "stopBody": "Tyto operace stále probíhají. Ukončením zvýšených oprávnění se zastaví.",
-    "stopUnsafeHint": "Pokud poté kontrola sftp-server selže, může před spuštěním zvýšeného režimu následovat druhý dotaz. Jeho zrušení zastavené operace znovu nespustí.",
     "opDownload": "Stahování",
     "opUpload": "Nahrávání",
     "opDelete": "Mazání",

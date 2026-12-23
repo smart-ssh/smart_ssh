@@ -852,7 +852,6 @@
     "toggleOff": "Avsluta förhöjda rättigheter",
     "stopTitle": "Avsluta förhöjda rättigheter?",
     "stopBody": "De här åtgärderna pågår fortfarande. Om du avslutar förhöjda rättigheter stoppas de.",
-    "stopUnsafeHint": "Om kontrollen av sftp-server sedan misslyckas kan en andra fråga följa innan det förhöjda läget startar. Avbryter du den startas de stoppade åtgärderna inte om.",
     "opDownload": "Nedladdning",
     "opUpload": "Uppladdning",
     "opDelete": "Borttagning",

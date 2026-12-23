@@ -860,7 +860,6 @@
     "toggleOff": "Încheie drepturile ridicate",
     "stopTitle": "Încheiați drepturile ridicate?",
     "stopBody": "Aceste operații încă rulează. Încheierea drepturilor ridicate le oprește.",
-    "stopUnsafeHint": "Dacă apoi verificarea sftp-server eșuează, poate urma o a doua întrebare înainte de pornirea modului elevat. Anularea ei nu repornește operațiile oprite.",
     "opDownload": "Descărcare",
     "opUpload": "Încărcare",
     "opDelete": "Ștergere",

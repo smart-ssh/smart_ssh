@@ -852,7 +852,6 @@
     "toggleOff": "Yükseltilmiş hakları sonlandır",
     "stopTitle": "Yükseltilmiş haklar sonlandırılsın mı?",
     "stopBody": "Bu işlemler hâlâ çalışıyor. Yükseltilmiş hakları sonlandırmak onları durdurur.",
-    "stopUnsafeHint": "Ardından sftp-server denetimi başarısız olursa, yükseltilmiş mod başlamadan önce ikinci bir soru gelebilir. Onu iptal etmek durdurulan işlemleri yeniden başlatmaz.",
     "opDownload": "İndirme",
     "opUpload": "Yükleme",
     "opDelete": "Silme",

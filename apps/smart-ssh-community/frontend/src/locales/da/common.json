@@ -852,7 +852,6 @@
     "toggleOff": "Afslut forhøjede rettigheder",
     "stopTitle": "Afslut forhøjede rettigheder?",
     "stopBody": "Disse handlinger kører stadig. Hvis du afslutter forhøjede rettigheder, stoppes de.",
-    "stopUnsafeHint": "Hvis kontrollen af sftp-server derefter fejler, kan et andet spørgsmål følge, før den forhøjede tilstand starter. Annullerer du det, genstartes de stoppede handlinger ikke.",
     "opDownload": "Overførsel ned",
     "opUpload": "Overførsel op",
     "opDelete": "Sletning",

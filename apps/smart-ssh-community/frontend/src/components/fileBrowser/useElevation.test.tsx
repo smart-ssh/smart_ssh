@@ -153,6 +153,28 @@ describe("useElevation", () => {
     expect(result.current.unsafePrompt).toMatchObject({ sudoAuth: "password", previousSudoAuth: "nopasswd" });
   });
 
+  it("the unsafe question comes before the stop prompt, and its consent goes along when the stop is confirmed", async () => {
+    const running = [{ id: "t1" }] as never;
+    vi.mocked(sftpElevationEnable)
+      .mockResolvedValueOnce({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: "nopasswd" })
+      .mockResolvedValueOnce({ ...active(), runningOperations: running })
+      .mockResolvedValueOnce(active("www-data"));
+    const { result } = setup();
+    await act(() => result.current.handleToggleElevation("www-data"));
+    expect(result.current.unsafePrompt).not.toBeNull();
+    expect(result.current.stopPrompt).toBeNull();
+
+    await act(() => result.current.confirmUnsafePrompt());
+    expect(result.current.stopPrompt?.action).toEqual({
+      kind: "switch",
+      targetUser: "www-data",
+      unsafeConsent: { path: "/p/sftp-server", sudoAuth: "nopasswd" },
+    });
+    await act(() => result.current.confirmStopPrompt());
+    expect(sftpElevationEnable).toHaveBeenLastCalledWith("s1", "www-data", true, "/p/sftp-server", "nopasswd");
+    expect(result.current.elevated).toBe(true);
+  });
+
   it("an enable call that throws becomes a checkFailed failure", async () => {
     vi.mocked(sftpElevationEnable).mockRejectedValue("net down");
     const { result } = setup();

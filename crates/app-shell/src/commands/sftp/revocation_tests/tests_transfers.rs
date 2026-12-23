@@ -1085,3 +1085,117 @@ async fn test_elevated_recursive_operations_stop_when_a_folder_becomes_a_link() 
         assert!(s.normal.calls().is_empty(), "{op}: {:?}", s.normal.calls());
     }
 }
+
+/// Spec 0067, A3: the `sftp-server` and sudo checks run before the question
+/// about running operations, so Cancel on the unsafe question stops nothing.
+#[tokio::test]
+async fn test_unsafe_question_comes_before_the_stop_prompt() {
+    let consent = crate::elevated_sftp::UnsafeConsent {
+        path: crate::test_support::elevation::PATH,
+        sudo_auth: "nopasswd",
+    };
+    let (probe, check) = crate::test_support::elevation::working_probes();
+    let (mut t, log) = crate::test_support::elevation::transport(probe, check);
+    t.safety = crate::test_support::elevation::output(
+        0,
+        &format!("UNSAFE {}\n", crate::test_support::elevation::PATH),
+        "",
+    );
+    let f = crate::test_support::elevation::fixture(Box::new(t));
+    crate::elevated_sftp::enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        None,
+        false,
+        Some(consent),
+        &crate::test_support::elevation::access(),
+    )
+    .await
+    .unwrap();
+    let slot = f
+        .registry
+        .slot(f.session_id, &crate::test_support::elevation::access())
+        .unwrap();
+    let channel = BrowserChannel::for_tests(&f.registry, f.session_id, Some("root".to_string()));
+    let _op = channel.register_op(uuid::Uuid::new_v4(), crate::file_ops::OpKind::Delete, "/t");
+    let execs_before = log.lock().unwrap().len();
+
+    // Not yet consented: the unsafe question, not the list of operations.
+    let asked = crate::elevated_sftp::enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        None,
+        false,
+        None,
+        &crate::test_support::elevation::access(),
+    )
+    .await
+    .unwrap();
+    assert!(asked.running_operations.is_empty(), "{asked:?}");
+    assert_eq!(
+        asked.unsafe_sftp_server_confirmation.as_deref(),
+        Some(crate::test_support::elevation::PATH)
+    );
+    assert!(!slot.is_revoked(), "asking stops nothing");
+    assert!(log.lock().unwrap().len() > execs_before, "checks ran");
+    assert!(!log.lock().unwrap()[execs_before..]
+        .iter()
+        .any(|c| c.starts_with("sftp-exec:")));
+
+    // Consented, stop not yet confirmed: now the list.
+    let listed = crate::elevated_sftp::enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        None,
+        false,
+        Some(consent),
+        &crate::test_support::elevation::access(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(listed.running_operations.len(), 1, "{listed:?}");
+    assert!(listed.unsafe_sftp_server_confirmation.is_none());
+    assert!(!slot.is_revoked());
+}
+
+/// A failing check ends the attempt before the stop prompt: nothing to stop
+/// for when starting is not going to work.
+#[tokio::test]
+async fn test_failing_check_comes_before_the_stop_prompt() {
+    let (probe, check) = crate::test_support::elevation::working_probes();
+    let (t, _log) = crate::test_support::elevation::transport(probe, check);
+    let f = crate::test_support::elevation::fixture(Box::new(t));
+    crate::elevated_sftp::enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        None,
+        false,
+        None,
+        &crate::test_support::elevation::access(),
+    )
+    .await
+    .unwrap();
+    let channel = BrowserChannel::for_tests(&f.registry, f.session_id, Some("root".to_string()));
+    let _op = channel.register_op(uuid::Uuid::new_v4(), crate::file_ops::OpKind::Delete, "/t");
+
+    let result = crate::elevated_sftp::enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        Some("bad user"),
+        false,
+        None,
+        &crate::test_support::elevation::access(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        result.failure.map(|failure| failure.kind),
+        Some(app_logic::dto::ElevationFailureKind::InvalidUser)
+    );
+    assert!(result.running_operations.is_empty());
+}

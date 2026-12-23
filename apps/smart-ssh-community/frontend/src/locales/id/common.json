@@ -844,7 +844,6 @@
     "toggleOff": "Akhiri hak tinggi",
     "stopTitle": "Akhiri hak tinggi?",
     "stopBody": "Operasi ini masih berjalan. Mengakhiri hak tinggi akan menghentikannya.",
-    "stopUnsafeHint": "Jika pemeriksaan sftp-server kemudian gagal, pertanyaan kedua dapat menyusul sebelum mode tinggi dimulai. Membatalkannya tidak memulai ulang operasi yang dihentikan.",
     "opDownload": "Unduhan",
     "opUpload": "Unggahan",
     "opDelete": "Penghapusan",

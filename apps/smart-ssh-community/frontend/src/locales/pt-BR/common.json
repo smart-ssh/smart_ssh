@@ -860,7 +860,6 @@
     "toggleOff": "Encerrar direitos elevados",
     "stopTitle": "Encerrar os direitos elevados?",
     "stopBody": "Estas operações ainda estão em andamento. Encerrar os direitos elevados as interrompe.",
-    "stopUnsafeHint": "Se a verificação do sftp-server falhar depois, uma segunda pergunta pode vir antes de iniciar o modo elevado. Cancelá-la não reinicia as operações interrompidas.",
     "opDownload": "Baixando",
     "opUpload": "Enviando",
     "opDelete": "Exclusão",

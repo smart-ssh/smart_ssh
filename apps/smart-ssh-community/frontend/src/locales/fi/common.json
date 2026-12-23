@@ -852,7 +852,6 @@
     "toggleOff": "Lopeta korotetut oikeudet",
     "stopTitle": "Lopetetaanko korotetut oikeudet?",
     "stopBody": "Nämä toiminnot ovat vielä käynnissä. Korotettujen oikeuksien lopettaminen pysäyttää ne.",
-    "stopUnsafeHint": "Jos sftp-serverin tarkistus epäonnistuu sen jälkeen, ennen korotetun tilan käynnistystä voi tulla toinen kysymys. Sen peruuttaminen ei käynnistä pysäytettyjä toimintoja uudelleen.",
     "opDownload": "Lataus",
     "opUpload": "Lähetys",
     "opDelete": "Poisto",

@@ -852,7 +852,6 @@
     "toggleOff": "Avslutt utvidede rettigheter",
     "stopTitle": "Avslutte utvidede rettigheter?",
     "stopBody": "Disse operasjonene pågår fortsatt. Hvis du avslutter utvidede rettigheter, stoppes de.",
-    "stopUnsafeHint": "Hvis kontrollen av sftp-server deretter mislykkes, kan et andre spørsmål følge før den forhøyde modusen starter. Avbryter du det, startes de stoppede operasjonene ikke på nytt.",
     "opDownload": "Nedlasting",
     "opUpload": "Opplasting",
     "opDelete": "Sletting",

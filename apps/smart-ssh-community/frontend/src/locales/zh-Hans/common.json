@@ -844,7 +844,6 @@
     "toggleOff": "结束提权",
     "stopTitle": "结束提权？",
     "stopBody": "这些操作仍在运行。结束提权会将其停止。",
-    "stopUnsafeHint": "如果随后 sftp-server 检查失败，在提升模式启动前可能还会再询问一次。取消该询问不会重新启动已停止的操作。",
     "opDownload": "下载",
     "opUpload": "上传",
     "opDelete": "删除",

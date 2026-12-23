@@ -844,7 +844,6 @@
     "toggleOff": "상승된 권한 종료",
     "stopTitle": "상승 권한을 종료할까요?",
     "stopBody": "이 작업들은 아직 실행 중입니다. 상승 권한을 종료하면 중지됩니다.",
-    "stopUnsafeHint": "이후 sftp-server 확인이 실패하면 상승 모드가 시작되기 전에 두 번째 질문이 나올 수 있습니다. 그 질문을 취소해도 중지된 작업은 다시 시작되지 않습니다.",
     "opDownload": "다운로드",
     "opUpload": "업로드",
     "opDelete": "삭제",

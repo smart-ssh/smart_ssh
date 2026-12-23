@@ -130,7 +130,6 @@ export function FileBrowserDialogs({
       {stopPrompt && (
         <StopPromptDialog
           operations={stopPrompt.operations}
-          mayAskUnsafe={stopPrompt.action.kind === "switch"}
           onCancel={() => elevationState.setStopPrompt(null)}
           onConfirm={elevationState.confirmStopPrompt}
         />

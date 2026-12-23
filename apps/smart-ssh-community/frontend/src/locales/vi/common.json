@@ -844,7 +844,6 @@
     "toggleOff": "Kết thúc quyền nâng cao",
     "stopTitle": "Kết thúc quyền nâng cao?",
     "stopBody": "Các thao tác này vẫn đang chạy. Kết thúc quyền nâng cao sẽ dừng chúng.",
-    "stopUnsafeHint": "Nếu sau đó kiểm tra sftp-server thất bại, có thể có câu hỏi thứ hai trước khi chế độ nâng quyền bắt đầu. Hủy câu hỏi đó không khởi động lại các thao tác đã dừng.",
     "opDownload": "Tải xuống",
     "opUpload": "Tải lên",
     "opDelete": "Xóa",

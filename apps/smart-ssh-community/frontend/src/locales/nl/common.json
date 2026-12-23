@@ -852,7 +852,6 @@
     "toggleOff": "Verhoogde rechten beëindigen",
     "stopTitle": "Verhoogde rechten beëindigen?",
     "stopBody": "Deze bewerkingen lopen nog. Als je de verhoogde rechten beëindigt, worden ze gestopt.",
-    "stopUnsafeHint": "Mislukt daarna de controle van sftp-server, dan kan er vóór de start van de verhoogde modus een tweede vraag volgen. Annuleren daarvan start de gestopte bewerkingen niet opnieuw.",
     "opDownload": "Downloaden",
     "opUpload": "Uploaden",
     "opDelete": "Verwijderen",

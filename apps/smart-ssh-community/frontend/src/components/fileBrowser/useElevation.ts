@@ -22,7 +22,14 @@ export interface UnsafePrompt {
 export interface StopPrompt {
   operations: RunningOperationDto[];
   /** What to do after the user confirmed. */
-  action: { kind: "disable" } | { kind: "switch"; targetUser: string };
+  action:
+    | { kind: "disable" }
+    | {
+        kind: "switch";
+        targetUser: string;
+        /** The unsafe-sftp-server consent already given for this start (Spec 0067, A3): the question comes before this prompt and is not asked again. */
+        unsafeConsent: { path: string; sudoAuth: string } | null;
+      };
 }
 
 interface UseElevationOptions {
@@ -166,7 +173,7 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
       if (result.runningOperations && result.runningOperations.length > 0) {
         setStopPrompt({
           operations: result.runningOperations,
-          action: { kind: "switch", targetUser },
+          action: { kind: "switch", targetUser, unsafeConsent: confirmedUnsafeSftpServer },
         });
         return;
       }
@@ -255,7 +262,7 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
       updateElevation(null, true);
       reloadRef.current(null);
     } else {
-      await enableElevation(prompt.action.targetUser, true);
+      await enableElevation(prompt.action.targetUser, true, prompt.action.unsafeConsent);
     }
   };
 

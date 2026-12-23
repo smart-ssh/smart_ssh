@@ -868,7 +868,6 @@
     "toggleOff": "Zakończ podwyższone uprawnienia",
     "stopTitle": "Zakończyć podwyższone uprawnienia?",
     "stopBody": "Te operacje nadal trwają. Zakończenie podwyższonych uprawnień je zatrzyma.",
-    "stopUnsafeHint": "Jeśli potem sprawdzenie sftp-server się nie powiedzie, przed startem trybu podwyższonego może pojawić się drugie pytanie. Jego anulowanie nie wznawia zatrzymanych operacji.",
     "opDownload": "Pobieranie",
     "opUpload": "Wysyłanie",
     "opDelete": "Usuwanie",

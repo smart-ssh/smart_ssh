@@ -636,6 +636,20 @@ pub(crate) async fn enable(
     let running = ctx.registry.ops().running_elevated(ctx.session_id);
     if !running.is_empty() {
         if !confirm_stop {
+            // The checks stop nothing, so a failure or the unsafe
+            // `sftp-server` question comes before the stop prompt: Cancel on
+            // that question leaves the running operations alone.
+            if let Checked::Done(result) = check_before_start(
+                ctx,
+                login,
+                override_path,
+                requested_user,
+                confirmed_unsafe_sftp_server,
+            )
+            .await?
+            {
+                return Ok(result);
+            }
             return Ok(ElevationResultDto {
                 active: true,
                 target_user,
@@ -665,7 +679,6 @@ pub(crate) async fn enable(
 /// [`enable`] ohne die Prüfung auf laufende Operationen (Issue #622). Der
 /// bisherige Kanal wird ohne Rücksicht auf sie widerrufen — die Widerrufs-
 /// Tests (Spec 0084/0085) prüfen damit den Mechanismus selbst.
-#[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
 pub(crate) async fn enable_after_confirmation(
     ctx: &ElevationContext<'_>,
     login: &str,
@@ -674,50 +687,95 @@ pub(crate) async fn enable_after_confirmation(
     confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
+    match check_before_start(
+        ctx,
+        login,
+        override_path,
+        requested_user,
+        confirmed_unsafe_sftp_server,
+    )
+    .await?
+    {
+        Checked::Done(result) => Ok(result),
+        Checked::Ready(ready) => start_elevated(ctx, login, ready, access).await,
+    }
+}
+
+/// What the `sftp-server` and sudo checks of [`check_before_start`] came to.
+enum Checked {
+    /// The checks end the attempt: a failure, or the question whether to
+    /// start with an unsafe `sftp-server`.
+    Done(ElevationResultDto),
+    /// Everything allows starting; nothing has been opened yet.
+    Ready(ReadyToStart),
+}
+
+/// The result of the checks that [`start_elevated`] opens the channel from.
+struct ReadyToStart {
+    path: String,
+    target_user: String,
+    use_password: bool,
+    nopasswd_logging: bool,
+    unsafe_path: Option<String>,
+    stored_password: Option<std::sync::Arc<secrecy::SecretBox<str>>>,
+}
+
+/// The checks of Spec 0067, A1–A3 up to and including the unsafe-`sftp-server`
+/// consent gate. They run as plain commands on the session transport and
+/// neither open nor stop anything, so [`enable`] can run them before it asks
+/// about running operations.
+#[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
+async fn check_before_start(
+    ctx: &ElevationContext<'_>,
+    login: &str,
+    override_path: Option<&str>,
+    requested_user: Option<&str>,
+    confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
+) -> CommandResult<Checked> {
     let session = ctx.session;
     let target_user = resolve_target_user(requested_user).to_string();
     if !is_valid_target_user(&target_user) {
-        return failure(
+        return Ok(Checked::Done(failure(
             &target_user,
             None,
             ElevationFailureKind::InvalidUser,
             None,
             None,
-        );
+        )?));
     }
 
     let path = match override_path {
         Some(path) if is_plausible_sftp_server_path(path) => path.to_string(),
         Some(_) => {
-            return failure(
+            return Ok(Checked::Done(failure(
                 &target_user,
                 None,
                 ElevationFailureKind::InvalidPath,
                 None,
                 None,
-            );
+            )?));
         }
         None => match run_probe(session, &sftp_server_probe_command()).await {
             Ok(output) => match parse_sftp_server_probe(&output) {
                 Some(path) => path,
                 None => {
-                    return failure(
+                    return Ok(Checked::Done(failure(
                         &target_user,
                         None,
                         ElevationFailureKind::SftpServerNotFound,
                         None,
                         None,
-                    );
+                    )?));
                 }
             },
             Err(detail) => {
-                return failure(
+                return Ok(Checked::Done(failure(
                     &target_user,
                     None,
                     ElevationFailureKind::CheckFailed,
                     None,
                     Some(detail),
-                );
+                )?));
             }
         },
     };
@@ -769,58 +827,58 @@ pub(crate) async fn enable_after_confirmation(
         SudoCheck::PasswordRequired | SudoCheck::NotAllowed if unsafe_path.is_some() => {
             // Keine sudoers-Zeile für ein Binary, das ein anderer Nutzer
             // austauschen könnte.
-            return failure(
+            return Ok(Checked::Done(failure(
                 &target_user,
                 path_for_dto,
                 ElevationFailureKind::SftpServerUnsafe,
                 None,
                 unsafe_path,
-            );
+            )?));
         }
         SudoCheck::PasswordRequired => {
-            return failure(
+            return Ok(Checked::Done(failure(
                 &target_user,
                 path_for_dto,
                 ElevationFailureKind::PasswordRequired,
                 sudoers(),
                 None,
-            );
+            )?));
         }
         SudoCheck::NotAllowed => {
-            return failure(
+            return Ok(Checked::Done(failure(
                 &target_user,
                 path_for_dto,
                 ElevationFailureKind::NotAllowed,
                 sudoers(),
                 None,
-            );
+            )?));
         }
         SudoCheck::RequireTty => {
-            return failure(
+            return Ok(Checked::Done(failure(
                 &target_user,
                 path_for_dto,
                 ElevationFailureKind::RequireTty,
                 None,
                 None,
-            );
+            )?));
         }
         SudoCheck::SudoMissing => {
-            return failure(
+            return Ok(Checked::Done(failure(
                 &target_user,
                 path_for_dto,
                 ElevationFailureKind::SudoMissing,
                 None,
                 None,
-            );
+            )?));
         }
         SudoCheck::Failed(detail) => {
-            return failure(
+            return Ok(Checked::Done(failure(
                 &target_user,
                 path_for_dto,
                 ElevationFailureKind::CheckFailed,
                 None,
                 Some(detail),
-            );
+            )?));
         }
     }
 
@@ -837,7 +895,7 @@ pub(crate) async fn enable_after_confirmation(
                 sudo_auth,
             })
     }) {
-        return Ok(ElevationResultDto {
+        return Ok(Checked::Done(ElevationResultDto {
             active: false,
             target_user,
             sftp_server_path: path_for_dto,
@@ -848,9 +906,37 @@ pub(crate) async fn enable_after_confirmation(
             sudo_auth: None,
             unsafe_sftp_server_confirmation: Some(unsafe_path.clone()),
             unsafe_sftp_server_auth: Some(sudo_auth),
-        });
+        }));
     }
+    Ok(Checked::Ready(ReadyToStart {
+        path,
+        target_user,
+        use_password,
+        nopasswd_logging,
+        unsafe_path,
+        stored_password,
+    }))
+}
 
+/// Opens the elevated channel after [`check_before_start`] said it may.
+async fn start_elevated(
+    ctx: &ElevationContext<'_>,
+    login: &str,
+    ready: ReadyToStart,
+    access: &BrowserAccess,
+) -> CommandResult<ElevationResultDto> {
+    let session = ctx.session;
+    let ReadyToStart {
+        path,
+        target_user,
+        use_password,
+        nopasswd_logging,
+        unsafe_path,
+        stored_password,
+    } = ready;
+    let path_for_dto = Some(path.clone());
+    let sudoers = || sudoers_line(login, &path, &target_user);
+    let sudo_auth = if use_password { "password" } else { "nopasswd" };
     let opened = if use_password {
         open_with_password(session, &path, &target_user, stored_password.as_deref()).await
     } else {

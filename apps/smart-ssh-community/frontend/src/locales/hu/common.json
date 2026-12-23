@@ -852,7 +852,6 @@
     "toggleOff": "Emelt jogok befejezése",
     "stopTitle": "Megszünteti a megemelt jogosultságot?",
     "stopBody": "Ezek a műveletek még futnak. A megemelt jogosultság megszüntetése leállítja őket.",
-    "stopUnsafeHint": "Ha ezután az sftp-server ellenőrzése sikertelen, a megemelt mód indítása előtt második kérdés következhet. Ennek megszakítása nem indítja újra a leállított műveleteket.",
     "opDownload": "Letöltés",
     "opUpload": "Feltöltés",
     "opDelete": "Törlés",
