@@ -535,12 +535,20 @@ fn test_sudo_note_follows_the_transport_report_not_the_output() {
         sudo_password_note(&session, &facts, &checked, false, Some(false)),
         None
     );
-    // The done marker inside other output is not sudo's marker line.
+    // The done marker followed by more text is not sudo's marker line.
     let mut inside = failed("ls: cannot access 'x'\n");
-    inside.stdout = format!("echo {DONE}\n{DONE} tail\n").into_bytes();
+    inside.stdout = format!("{DONE} tail\n").into_bytes();
     assert_eq!(
         sudo_password_note(&session, &facts, &inside, false, Some(false)),
         Some(SUDO_NOTE_NO_PROMPT)
+    );
+    // Text without a newline from the login shell before the marker: the
+    // marker still ends its line, sudo passed its check.
+    let mut after_text = failed("ls: cannot access 'x'\n");
+    after_text.stdout = format!("motd{DONE}\n").into_bytes();
+    assert_eq!(
+        sudo_password_note(&session, &facts, &after_text, false, Some(false)),
+        None
     );
     let normal = failed(&format!("{MARKER}\nSorry, try again.\n"));
     assert_eq!(
@@ -584,6 +592,16 @@ fn test_the_done_marker_is_stripped_from_the_output() {
     let mut stdout = format!("{DONE}\n").into_bytes();
     unfed.strip_done_marker(&mut stdout);
     assert_eq!(stdout, format!("{DONE}\n").into_bytes());
+}
+
+/// A login shell can print text without a newline before the command: the
+/// marker then ends that line and is still removed, the text stays.
+#[test]
+fn test_the_done_marker_after_text_on_the_same_line_is_stripped() {
+    let facts = SudoFeedFacts::of(&prepared("sudo ls", secret("pw")));
+    let mut stdout = format!("motd{DONE}\nfile-a\n").into_bytes();
+    facts.strip_done_marker(&mut stdout);
+    assert_eq!(stdout, b"motdfile-a\n");
 }
 
 /// Spec 0018, Abschnitt 9, with the shell check of the filter: on a session

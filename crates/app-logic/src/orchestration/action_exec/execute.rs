@@ -597,23 +597,15 @@ impl SudoFeedFacts {
     }
 }
 
-/// Byte range of the done marker as a whole stdout line (with its newline).
-/// The marker inside other output does not count: it would hide the "no
-/// prompt" note although sudo never passed its check (issue #2023).
+/// Byte range of the done marker plus its newline, wherever the marker starts
+/// in the line: a login shell may have written text without a newline just
+/// before the command, so the marker does not always start a line. The marker
+/// is unguessable per run (issue #2023).
 fn done_marker_line(stdout: &[u8], done: &str) -> Option<std::ops::Range<usize>> {
     let line = format!("{done}\n");
-    let mut start = 0;
-    while start < stdout.len() {
-        let end = stdout[start..]
-            .iter()
-            .position(|b| *b == b'\n')
-            .map_or(stdout.len(), |n| start + n + 1);
-        if &stdout[start..end] == line.as_bytes() {
-            return Some(start..end);
-        }
-        start = end;
-    }
-    None
+    let line = line.as_bytes();
+    let start = stdout.windows(line.len()).position(|w| w == line)?;
+    Some(start..start + line.len())
 }
 
 fn append_note(stderr: &mut Vec<u8>, note: &str) {
