@@ -114,8 +114,8 @@ stage_boundary() {
   fi
 
   # The crate is selected by manifest path, so a renamed package cannot dodge the
-  # check; the first line must be the crate at `crates/shell-syntax` (the path is
-  # printed with `/` or `\`). Every other line fails, whatever its name, source
+  # check; the first line must be exactly `<name> v<version> (<root>/crates/shell-syntax)`
+  # (the path is printed with `/` or `\`). Every other line fails, whatever its name, source
   # (path, git, registry) or OS, so neither a workspace crate nor a third-party
   # crate pulled in by feature unification can slip in. All features and all
   # targets, so a feature-gated or target-specific dependency is seen too.
