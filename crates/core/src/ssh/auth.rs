@@ -13,21 +13,19 @@ use super::error::{SecretKind, SshError};
 /// **Die Nutzlast von [`CredentialError::Backend`] endet hier.** Sie geht
 /// nur in eine `debug`-Zeile (A7; Spec 0094 nimmt Schlüsselbund-Fehlerwerte
 /// aus) und **nicht** in den `SshError` — dessen
-/// [`SshError::CredentialStoreFailed`] hat dafür gar kein Feld. Vorher stand
-/// sie über `format!("Passwort: {e}")` in der Meldung und reiste von dort
-/// unverändert bis ins Frontend (BL-0206).
+/// [`SshError::CredentialStoreFailed`] hat dafür gar kein Feld.
 ///
-/// **`NotFound` bleibt, wie es war** (A4 letzter Satz, Spec 0071 A14/I4):
-/// dieselbe Variante, dieselbe Meldung Zeichen für Zeichen, derselbe Code
-/// `SSH_CREDENTIAL_RESOLUTION_FAILED`. „Kein Eintrag" ist eine fachliche
+/// **`NotFound` bleibt eine eigene Meldung** (A4 letzter Satz, Spec 0071 A14/I4):
+/// eine eigene Variante ([`SshError::CredentialResolutionFailed`]) mit dem
+/// Code `SSH_CREDENTIAL_RESOLUTION_FAILED`. „Kein Eintrag" ist eine fachliche
 /// Aussage und keine Störung des Schlüsselbunds.
 fn credential_lookup_error(err: CredentialError, secret: SecretKind) -> SshError {
     match err {
         CredentialError::Backend(payload) => {
             // Durch den Redactor, obwohl A7 Schlüsselbund-Fehlerwerte von
             // Spec 0094 ausnimmt und die vermessenen Stores (§1) ihre
-            // Nutzlast nicht aus dem abgelehnten Wert bilden
-            // (spec-reviewer Runde 1). Begründung: A5 erklärt genau diese
+            // Nutzlast nicht aus dem abgelehnten Wert bilden.
+            // Begründung: A5 erklärt genau diese
             // Nutzlast für unzustellbar, und ein Log ist eine Datensenke.
             // Spiegelt ein künftiger Store den Wert doch in seiner Meldung,
             // steht er sonst bei `RUST_LOG=debug` im Klartext in der Datei.
@@ -42,7 +40,7 @@ fn credential_lookup_error(err: CredentialError, secret: SecretKind) -> SshError
             );
             SshError::CredentialStoreFailed { secret, hop: None }
         }
-        // **Ausdrücklich `NotFound`, kein Catch-all** (spec-reviewer Runde 1):
+        // **Ausdrücklich `NotFound`, kein Catch-all**:
         // Käme eine dritte `CredentialError`-Variante hinzu, reichte ein
         // Catch-all ihre Nutzlast stillschweigend in die Meldung und damit
         // ans Frontend — genau der Zustand, den A5 abschafft. So scheitert
@@ -192,8 +190,8 @@ impl std::error::Error for KeyFileError {}
 
 /// Die äußere Grenze zum Dateisystem (Spec 0076, §4.2) — `core` liest
 /// keine Datei selbst, so wie es auch keine SSH-Verbindung selbst aufbaut.
-/// Die konkrete Umsetzung liegt in `app-shell`, in Tests steht eine
-/// Attrappe ([`super::mock::MockKeyFileReader`]).
+/// Die konkrete Umsetzung liegt in `app-logic` (`key_files::OsKeyFileReader`), in Tests steht eine
+/// Attrappe (`MockKeyFileReader`).
 ///
 /// Kein `Send + Sync`-Bound am Trait selbst — dasselbe Vorgehen wie bei
 /// [`CredentialStore`]: der Bound wird erst am Objekttyp der Aufrufstelle

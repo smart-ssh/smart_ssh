@@ -44,7 +44,7 @@ use crate::fallback::{
     fallback_system_prompt_addition, parse_fallback_response, parse_incomplete_fallback_response,
 };
 use crate::request_logging::{
-    log_cache_usage, log_outgoing_context, log_provider_transport_error, log_stop_reason,
+    log_outgoing_context, log_provider_transport_error, log_request_usage, log_stop_reason,
     log_text_delta_summary, log_tool_call_fragment,
 };
 use crate::sse::{build_http_client, SseFrame};
@@ -786,7 +786,6 @@ impl AnthropicStreamState {
                     self.usage.response_model = Some(model);
                 }
                 if let Some(usage) = data.get("message").and_then(|m| m.get("usage")) {
-                    log_cache_usage(self.request_id, "anthropic", usage);
                     crate::usage::merge_anthropic(&mut self.usage, usage);
                     // Issue #601: reale Eingabegröße für die Kompaktierung.
                     let field = |n: &str| usage.get(n).and_then(Value::as_u64).unwrap_or(0);
@@ -913,6 +912,7 @@ impl AnthropicStreamState {
             }
             let usage = std::mem::take(&mut self.usage);
             if !usage.is_empty() {
+                log_request_usage(self.request_id, "anthropic", &usage);
                 events.push(RawEvent::Public(AiEvent::RequestUsage(usage)));
             }
             events.push(RawEvent::Public(AiEvent::Refused));
@@ -951,6 +951,7 @@ impl AnthropicStreamState {
         // Issue #609: usage once per request, before the terminal event.
         let usage = std::mem::take(&mut self.usage);
         if !usage.is_empty() {
+            log_request_usage(self.request_id, "anthropic", &usage);
             events.push(RawEvent::Public(AiEvent::RequestUsage(usage)));
         }
         // Spec 0065, Teil 2: kein Tool-Call betroffen (sonst wäre oben schon

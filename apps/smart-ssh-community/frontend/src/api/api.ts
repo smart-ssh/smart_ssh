@@ -16,6 +16,7 @@ import type {
   DownloadResultDto,
   ElevationDisableDto,
   ElevationResultDto,
+  UnsafeSftpServerConsentDto,
   DeleteServerResult,
   DeleteUnusableServerResult,
   DocumentFormat,
@@ -250,8 +251,10 @@ export const getChatResync = (sessionId: string) =>
 export const getChatHistory = (sessionId: string) =>
   invoke<ChatHistoryEntryDto[]>("get_chat_history", { sessionId });
 
-export const confirmHostKey = (sessionId: string, decision: HostKeyUserDecision) =>
-  invoke<void>("confirm_host_key", { sessionId, decision });
+/** Issue #2364: `promptId` is the id of the answered dialog; the backend
+ * refuses (`HOST_KEY_PROMPT_SUPERSEDED`) an answer to a replaced prompt. */
+export const confirmHostKey = (sessionId: string, promptId: number, decision: HostKeyUserDecision) =>
+  invoke<void>("confirm_host_key", { sessionId, promptId, decision });
 
 /** Issue #1185: the answers to a login prompt. They are secrets and go
  * only through this call; the caller keeps no copy. */
@@ -894,24 +897,24 @@ export const getAppInfo = () => invoke<AppInfoDto>("get_app_info");
 
 /** Spec 0067, A1–A3: erhöhten Dateibrowser-Kanal einschalten (`sudo -n
  * <sftp-server>`). Ein Fehlschlag kommt als `failure`, nicht als Exception.
- * Meldet die Prüfung von `sftp-server` einen unsicheren Pfad, startet nichts
- * (`unsafeSftpServerConfirmation`), bis der Aufruf mit `confirmedUnsafeSftpServer` (genau der gemeldete Pfad)
- * und `confirmedUnsafeSftpServerAuth` (der gemeldete `unsafeSftpServerAuth`)
- * wiederholt wird — die Zustimmung gilt nur für diesen einen Aufruf und nur,
- * wenn die Prüfung wieder denselben Pfad und denselben sudo-Anmeldemodus meldet. */
+ * Hat die Prüfung von `sftp-server` den Pfad nicht freigegeben, startet nichts
+ * (`unsafeSftpServerConfirmation`), bis der Aufruf mit `confirmedUnsafeSftpServer`
+ * wiederholt wird: genau die gemeldeten Werte `unsafeSftpServerConfirmation`
+ * (`path`), `unsafeSftpServerAuth` (`sudoAuth`) und `unsafeSftpServerKind`
+ * (`kind`). Die Zustimmung gilt nur für diesen einen Aufruf und nur, wenn die
+ * Prüfung wieder denselben Pfad, sudo-Anmeldemodus und dieselbe Art des
+ * Ergebnisses meldet; ein fehlender Teil ist keine Zustimmung. */
 export const sftpElevationEnable = (
   sessionId: string,
   targetUser: string | null,
   confirmStop = false,
-  confirmedUnsafeSftpServer: string | null = null,
-  confirmedUnsafeSftpServerAuth: string | null = null,
+  confirmedUnsafeSftpServer: UnsafeSftpServerConsentDto | null = null,
 ) =>
   invoke<ElevationResultDto>("sftp_elevation_enable", {
     sessionId,
     targetUser,
     confirmStop,
     confirmedUnsafeSftpServer,
-    confirmedUnsafeSftpServerAuth,
   });
 
 /** Issue #622: without `confirmStop`, running elevated operations are listed

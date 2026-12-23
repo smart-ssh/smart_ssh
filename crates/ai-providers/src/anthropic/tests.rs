@@ -324,10 +324,9 @@ fn frame(event: &str, data: &str) -> Result<SseFrame, reqwest::Error> {
     })
 }
 
-/// Spec 0064, Teil 5: der eigentliche Testfall aus der Spec — die
-/// `usage`-Cache-Felder aus `message_start` müssen geloggt werden, über
-/// den echten SSE-Parsing-Pfad (nicht nur den isolierten
-/// `log_cache_usage`-Aufruf).
+/// Spec 0064, Teil 5: die `usage`-Cache-Felder aus `message_start` stehen in
+/// der Usage-Zeile am Antwortende, über den echten SSE-Parsing-Pfad (nicht
+/// nur den isolierten `log_request_usage`-Aufruf).
 #[tokio::test]
 async fn test_message_start_cache_usage_fields_are_logged() {
     crate::test_support::install_test_subscriber_once();
@@ -363,9 +362,8 @@ async fn test_message_start_cache_usage_fields_are_logged() {
         ]
     );
     let log_text = crate::test_support::log_buffer_text();
-    assert!(log_text.contains("cache_creation_input_tokens"));
-    assert!(log_text.contains("5120"));
-    assert!(log_text.contains("cache_read_input_tokens"));
+    assert!(log_text.contains("\"cache_write_tokens\":5120"));
+    assert!(log_text.contains("\"cache_read_tokens\":0"));
     assert!(log_text.contains(&request_id.to_string()));
 }
 
@@ -406,7 +404,7 @@ async fn test_message_start_cache_read_hit_is_logged() {
         ]
     );
     let log_text = crate::test_support::log_buffer_text();
-    assert!(log_text.contains("\"cache_read_input_tokens\":5120"));
+    assert!(log_text.contains("\"cache_read_tokens\":5120"));
 }
 
 /// der eigentliche Testfall aus der Spec — ein
@@ -1900,3 +1898,6 @@ fn test_note_update_result_is_separate_block_from_queued_user_text() {
 
 #[path = "tests_history_cache.rs"]
 mod history_cache;
+
+#[path = "tests_usage.rs"]
+mod usage;

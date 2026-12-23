@@ -219,7 +219,7 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    gelinkt. Die App prüft über SFTP vor dem Linken, dass der Backup-Name
    noch frei ist, und danach, dass er eine reguläre Datei ist, die mit der
    Zwischenkopie in Größe, Rechten, Eigentümer, Gruppe und Änderungszeit
-   übereinstimmt; fehlt dem Eintrag der Dateityp, der Eigentümer, die Gruppe
+   übereinstimmt; fehlt dem Eintrag der Dateityp, die Größe, der Eigentümer, die Gruppe
    oder die Änderungszeit (bei Backup-Name oder Zwischenkopie), gilt die
    Prüfung als fehlgeschlagen. Da `ln` ohne `-T` läuft, kann es den Link als Eintrag in einem
    Verzeichnis am Backup-Namen anlegen, wenn dieses Verzeichnis nach der

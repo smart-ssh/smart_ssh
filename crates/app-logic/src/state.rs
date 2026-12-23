@@ -247,8 +247,14 @@ pub struct McpStartFailure {
     /// The port was taken by another program.
     pub port_in_use: bool,
     /// The token was renewed; `false` when renewal failed or no renewal was
-    /// needed (then the server stays off, see `start_server`).
+    /// needed (then the server stays off, see `start_server`), and `false`
+    /// when `marker_failed` is set.
     pub token_renewed: bool,
+    /// The clean marker could not be rotated or removed, so the server did
+    /// not bind (fail closed). `port_in_use` and `token_renewed` do not apply
+    /// then and are `false`; a start renews the token before the marker step,
+    /// so the token itself may still have been renewed.
+    pub marker_failed: bool,
 }
 
 /// Live state of the local MCP server (Spec 0028), kept apart from the

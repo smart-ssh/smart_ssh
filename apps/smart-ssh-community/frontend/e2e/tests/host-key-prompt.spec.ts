@@ -42,6 +42,8 @@ test("host key prompt: shows the key, accepts nothing without a click, Reject le
   const decisions = await app.calls("confirm_host_key");
   expect(decisions).toHaveLength(1);
   expect(decisions[0].args.decision).toEqual({ decision: "reject" });
+  // Issue #2364: the answer names the prompt it was given for.
+  expect(typeof decisions[0].args.promptId).toBe("number");
 
   // The connection is not established: the tab shows the error, no session.
   await expect(page.getByText("Host key was rejected")).toBeVisible();

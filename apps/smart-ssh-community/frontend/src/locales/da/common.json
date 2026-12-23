@@ -103,7 +103,6 @@
       "hint": "Hvor denne instans gemmer sine data. Kun visning – filindhold vises ikke.",
       "database": "Database",
       "logs": "Logfiler",
-      "hostKeys": "Værtsnøgler",
       "wrappingFile": "Nøglefil til hovedadgangskode",
       "mcpSettings": "MCP-indstillinger",
       "speechModels": "Talemodeller",
@@ -734,6 +733,8 @@
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navn findes allerede",
     "SSH_SFTP_TREE_CHANGED": "Mappen ændrede sig, mens handlingen kørte (en mappe i den blev erstattet); den stoppede der. Tjek mappen, og kør derefter handlingen igen",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større end den rapporterede størrelse (f.eks. en specialfil under /proc); sikkerhedskopien blev afbrudt, og filen er ikke ændret",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. En midlertidig kopi kunne ikke fjernes og ligger måske stadig på serveren: {{paths}}. Kontrollér den, og slet den derefter selv.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Midlertidige kopier kunne ikke fjernes og ligger måske stadig på serveren: {{paths}}. Kontrollér dem, og slet dem derefter selv.",
     "SSH_SFTP_BACKUP_CHANGED": "Filen blev ændret under sikkerhedskopieringen, så kopieringen blev afbrudt, og filen blev ikke skrevet",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøglefilen blev ikke fundet på denne enhed",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er fælles med serveren. Dens SSH-software er for gammel eller for streng. Opdater den, eller aktiver moderne algoritmer.",
@@ -765,7 +766,9 @@
     "startFailed": "MCP-serveren kunne ikke starte.",
     "tokenRenewedAfterFailure": "Tokenet blev fornyet og fornyes igen, når serveren starter, så en opfanget kopi er værdiløs. Indtast først tokenet i dine MCP-klienter, når serveren kører.",
     "tokenNotRenewedAfterFailure": "Tokenet kunne ikke fornyes, så serveren forbliver slået fra. Slå den fra og til igen for at prøve igen.",
-    "tokenShownWhileRunning": "Tokenet og klientkonfigurationen vises, når serveren kører."
+    "tokenShownWhileRunning": "Tokenet og klientkonfigurationen vises, når serveren kører.",
+    "startFailedMarker": "MCP-serveren kunne ikke starte: Appen kunne ikke opdatere sin sikkerhedsmarkering (i indstillingsfilen og den krypterede database) og åbnede derfor ikke porten. Kontrollér, at begge kan skrives til, og sluk og tænd serveren igen.",
+    "markerNotStored": "MCP-serveren kører, men appen kunne ikke gemme sin sikkerhedsmarkering (i indstillingsfilen og den krypterede database). Tokenet fornyes én gang ved næste start; dine MCP-klienter skal så bruge det nye token. Kontrollér, at begge kan skrives til."
   },
   "firstRunNotice": {
     "title": "Før du starter",
@@ -1536,6 +1539,11 @@
     "notifyHint": "Når vinduet er i baggrunden, og noget venter på dig (godkendelse, adgangskode, værtsnøgle, spørgsmål), vises en systemnotifikation.",
     "attention": "Hop/blink med app-ikonet ved ventende anmodninger",
     "attentionHint": "Dock-ikonet hopper, proceslinjeknappen blinker, eller vinduet får en hastemarkering, indtil du vender tilbage."
+  },
+  "noteSuggestionSetting": {
+    "label": "Notatforslag",
+    "onDisconnect": "Foreslå notatændringer, når en fane lukkes",
+    "onDisconnectHint": "Hvis der er kørt kommandoer i en fane, spørger lukningen AI’en, om servernotatet skal opdateres. Gælder fra næste lukning."
   },
   "voice": {
     "start": "Start stemmeinput",

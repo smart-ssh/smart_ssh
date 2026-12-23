@@ -29,6 +29,7 @@ pub struct AuthPromptItem {
     pub echo: bool,
 }
 
+/// What the server asked for: a keyboard-interactive exchange or a plain password.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthPromptKind {
     KeyboardInteractive {
@@ -49,6 +50,7 @@ pub struct AuthPromptRequest {
 }
 
 impl AuthPromptRequest {
+    /// Request for the password of `hop`.
     pub fn password(hop: impl Into<String>) -> Self {
         Self {
             hop: hop.into(),
@@ -114,6 +116,7 @@ pub struct PromptCancelled;
 /// (exactly one for [`AuthPromptKind::Password`]).
 #[async_trait]
 pub trait AuthPrompter: Send + Sync {
+    /// Shows `request` to the user; returns one answer per prompt or [`PromptCancelled`].
     async fn prompt(
         &self,
         request: AuthPromptRequest,

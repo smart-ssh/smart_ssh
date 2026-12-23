@@ -43,6 +43,8 @@ pub const DEFAULT_SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 /// At most one `warn` per this interval when the connection limit is hit.
 const LIMIT_WARN_INTERVAL: Duration = Duration::from_secs(60);
 
+/// Where the listener binds and how long a tool call waits for the user's
+/// confirmation (Spec 0028, §7, §8).
 #[derive(Debug, Clone)]
 pub struct McpServerConfig {
     pub bind_addr: SocketAddr,
@@ -91,9 +93,10 @@ impl McpServerHandle {
     /// Beendet den HTTP-Listener und wartet, bis er tatsächlich
     /// geschlossen ist — höchstens `shutdown_grace` lang graceful, danach
     /// werden Server- und alle Verbindungs-Tasks abgebrochen, sodass der
-    /// Port frei ist, wenn die Funktion zurückkehrt. Laufende `propose_action`-Aufrufe im Hintergrund
-    /// (Spec 0028, Abschnitt 7) sind davon unabhängig — sie werden über den
-    /// `McpBackend`, nicht über diesen Server-Prozess, zu Ende geführt.
+    /// Port frei ist, wenn die Funktion zurückkehrt. Laufende
+    /// `propose_action`-Aufrufe im Hintergrund (Spec 0028, Abschnitt 7) sind
+    /// davon unabhängig — sie werden über den `McpBackend`, nicht über
+    /// diesen Server-Prozess, zu Ende geführt.
     pub async fn shutdown(self) {
         self.shutdown.cancel();
         let mut join_handle = self.join_handle;

@@ -103,7 +103,6 @@
       "hint": "Dove questa istanza memorizza i propri dati. Solo visualizzazione: il contenuto dei file non viene mostrato.",
       "database": "Database",
       "logs": "Log",
-      "hostKeys": "Chiavi host",
       "wrappingFile": "File della chiave della password principale",
       "mcpSettings": "Impostazioni MCP",
       "speechModels": "Modelli vocali",
@@ -736,6 +735,9 @@
     "SSH_SFTP_ALREADY_EXISTS": "Esiste già un file o una cartella con questo nome",
     "SSH_SFTP_TREE_CHANGED": "La cartella è cambiata durante l’azione (una cartella al suo interno è stata sostituita); l’azione si è fermata lì. Controlla la cartella, poi esegui di nuovo l’azione",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Il file è più grande della dimensione dichiarata (ad es. un file speciale in /proc); il backup è stato interrotto e il file non è stato modificato",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. Una copia temporanea non è stata rimossa e potrebbe essere ancora sul server: {{paths}}. Controllala, poi eliminala tu stesso.",
+    "LEFTOVER_ON_SERVER_many": "{{error}}. Alcune copie temporanee non sono state rimosse e potrebbero essere ancora sul server: {{paths}}. Controllale, poi eliminale tu stesso.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Alcune copie temporanee non sono state rimosse e potrebbero essere ancora sul server: {{paths}}. Controllale, poi eliminale tu stesso.",
     "SSH_SFTP_BACKUP_CHANGED": "Il file è cambiato durante il backup, quindi il backup è stato interrotto e il file non è stato scritto",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "File della chiave non trovato su questo dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni.",
@@ -767,7 +769,9 @@
     "startFailed": "Impossibile avviare il server MCP.",
     "tokenRenewedAfterFailure": "Il token è stato rinnovato e verrà rinnovato di nuovo all'avvio del server, quindi una copia intercettata è inutile. Inserisci il token nei tuoi client MCP solo quando il server è in esecuzione.",
     "tokenNotRenewedAfterFailure": "Impossibile rinnovare il token, quindi il server resta spento. Disattivalo e riattivalo per riprovare.",
-    "tokenShownWhileRunning": "Il token e la configurazione del client compaiono quando il server è in esecuzione."
+    "tokenShownWhileRunning": "Il token e la configurazione del client compaiono quando il server è in esecuzione.",
+    "startFailedMarker": "Il server MCP non si è avviato: l’app non ha potuto aggiornare il suo indicatore di sicurezza (nel file delle impostazioni e nel database cifrato) e non ha quindi aperto la porta. Controlla che si possa scrivere in entrambi, poi spegni e riaccendi il server.",
+    "markerNotStored": "Il server MCP è in esecuzione, ma l’app non ha potuto salvare il suo indicatore di sicurezza (nel file delle impostazioni e nel database cifrato). Il token viene rinnovato una volta al prossimo avvio; i tuoi client MCP avranno allora bisogno del nuovo token. Controlla che si possa scrivere in entrambi."
   },
   "firstRunNotice": {
     "title": "Prima di iniziare",
@@ -1548,6 +1552,11 @@
     "notifyHint": "Quando la finestra è in secondo piano e qualcosa attende te (approvazione, password, chiave host, domanda), compare una notifica di sistema.",
     "attention": "Fai rimbalzare/lampeggiare l’icona dell’app per le richieste in attesa",
     "attentionHint": "L’icona del Dock rimbalza, il pulsante nella barra delle applicazioni lampeggia o la finestra riceve un avviso di urgenza finché non torni."
+  },
+  "noteSuggestionSetting": {
+    "label": "Suggerimenti per le note",
+    "onDisconnect": "Suggerisci modifiche alla nota alla chiusura di una scheda",
+    "onDisconnectHint": "Se in una scheda sono stati eseguiti comandi, chiuderla chiede all’IA se la nota del server vada aggiornata. Vale dalla prossima chiusura."
   },
   "voice": {
     "start": "Avvia input vocale",

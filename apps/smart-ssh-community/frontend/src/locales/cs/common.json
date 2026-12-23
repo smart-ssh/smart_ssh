@@ -103,7 +103,6 @@
       "hint": "Kde tato instance ukládá svá data. Pouze zobrazení — obsah souborů se nezobrazuje.",
       "database": "Databáze",
       "logs": "Logy",
-      "hostKeys": "Klíče hostitelů",
       "wrappingFile": "Soubor klíče hlavního hesla",
       "mcpSettings": "Nastavení MCP",
       "speechModels": "Řečové modely",
@@ -738,6 +737,10 @@
     "SSH_SFTP_ALREADY_EXISTS": "Soubor nebo složka s tímto názvem již existuje",
     "SSH_SFTP_TREE_CHANGED": "Složka se během akce změnila (složka uvnitř byla nahrazena); akce se tam zastavila. Zkontrolujte složku a pak akci spusťte znovu",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Soubor je větší než jeho hlášená velikost (např. speciální soubor v /proc); záloha byla přerušena a soubor nebyl změněn",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. Dočasnou kopii se nepodařilo odstranit a možná zůstala na serveru: {{paths}}. Zkontrolujte ji a poté ji sami smažte.",
+    "LEFTOVER_ON_SERVER_few": "{{error}}. Dočasné kopie se nepodařilo odstranit a možná zůstaly na serveru: {{paths}}. Zkontrolujte je a poté je sami smažte.",
+    "LEFTOVER_ON_SERVER_many": "{{error}}. Dočasné kopie se nepodařilo odstranit a možná zůstaly na serveru: {{paths}}. Zkontrolujte je a poté je sami smažte.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Dočasné kopie se nepodařilo odstranit a možná zůstaly na serveru: {{paths}}. Zkontrolujte je a poté je sami smažte.",
     "SSH_SFTP_BACKUP_CHANGED": "Soubor se během zálohování změnil, proto bylo zálohování přerušeno a soubor nebyl zapsán",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Soubor s klíčem nebyl na tomto zařízení nalezen",
     "SSH_NO_COMMON_ALGORITHM": "Se serverem nemáte žádný společný algoritmus SSH. Jeho software SSH je příliš starý nebo příliš přísný. Aktualizujte jej nebo povolte moderní algoritmy.",
@@ -769,7 +772,9 @@
     "startFailed": "MCP server se nepodařilo spustit.",
     "tokenRenewedAfterFailure": "Token byl obnoven a při spuštění serveru se obnoví znovu, takže zachycená kopie je k ničemu. Do MCP klientů zadejte token až ve chvíli, kdy server běží.",
     "tokenNotRenewedAfterFailure": "Token se nepodařilo obnovit, proto server zůstane vypnutý. Pro nový pokus ho vypněte a znovu zapněte.",
-    "tokenShownWhileRunning": "Token a konfigurace klienta se zobrazí, jakmile server poběží."
+    "tokenShownWhileRunning": "Token a konfigurace klienta se zobrazí, jakmile server poběží.",
+    "startFailedMarker": "MCP server se nespustil: aplikace nemohla aktualizovat svou bezpečnostní značku (v souboru nastavení a šifrované databázi), a proto neotevřela port. Zkontrolujte, zda lze zapisovat do obou, a pak server vypněte a znovu zapněte.",
+    "markerNotStored": "MCP server běží, ale aplikace nemohla uložit svou bezpečnostní značku (do souboru nastavení a šifrované databáze). Token se při příštím spuštění jednou obnoví; vaši klienti MCP pak budou potřebovat nový token. Zkontrolujte, zda lze zapisovat do obou."
   },
   "firstRunNotice": {
     "title": "Než začnete",
@@ -1560,6 +1565,11 @@
     "notifyHint": "Když je okno na pozadí a něco čeká na vás (schválení, heslo, klíč hostitele, otázka), zobrazí se systémové oznámení.",
     "attention": "Při čekajících požadavcích rozskákat/rozblikat ikonu aplikace",
     "attentionHint": "Ikona v Docku poskakuje, tlačítko na hlavním panelu bliká nebo okno dostane příznak naléhavosti, dokud se nevrátíte."
+  },
+  "noteSuggestionSetting": {
+    "label": "Návrhy poznámek",
+    "onDisconnect": "Navrhovat změny poznámky při zavření karty",
+    "onDisconnectHint": "Pokud byly v kartě spuštěny příkazy, zavření se zeptá AI, zda aktualizovat poznámku serveru. Platí od příštího zavření."
   },
   "voice": {
     "start": "Spustit hlasový vstup",

@@ -103,7 +103,6 @@
       "hint": "Gdzie ta instancja przechowuje swoje dane. Tylko podgląd — zawartość plików nie jest pokazywana.",
       "database": "Baza danych",
       "logs": "Dzienniki",
-      "hostKeys": "Klucze hostów",
       "wrappingFile": "Plik klucza hasła głównego",
       "mcpSettings": "Ustawienia MCP",
       "speechModels": "Modele mowy",
@@ -738,6 +737,10 @@
     "SSH_SFTP_ALREADY_EXISTS": "Plik lub folder o tej nazwie już istnieje",
     "SSH_SFTP_TREE_CHANGED": "Folder zmienił się w trakcie działania (folder w nim został zastąpiony); działanie zatrzymało się w tym miejscu. Sprawdź folder, a potem uruchom działanie ponownie",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Plik jest większy niż zgłoszony rozmiar (np. plik specjalny w /proc); kopia zapasowa została przerwana, a plik nie został zmieniony",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. Nie udało się usunąć tymczasowej kopii i może nadal znajdować się na serwerze: {{paths}}. Sprawdź ją, a potem usuń samodzielnie.",
+    "LEFTOVER_ON_SERVER_few": "{{error}}. Nie udało się usunąć tymczasowych kopii i mogą nadal znajdować się na serwerze: {{paths}}. Sprawdź je, a potem usuń samodzielnie.",
+    "LEFTOVER_ON_SERVER_many": "{{error}}. Nie udało się usunąć tymczasowych kopii i mogą nadal znajdować się na serwerze: {{paths}}. Sprawdź je, a potem usuń samodzielnie.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Nie udało się usunąć tymczasowych kopii i mogą nadal znajdować się na serwerze: {{paths}}. Sprawdź je, a potem usuń samodzielnie.",
     "SSH_SFTP_BACKUP_CHANGED": "Plik zmienił się podczas tworzenia kopii zapasowej; kopię przerwano, a plik nie został zapisany",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nie znaleziono pliku klucza na tym urządzeniu",
     "SSH_NO_COMMON_ALGORITHM": "Brak wspólnego algorytmu SSH z serwerem. Jego oprogramowanie SSH jest zbyt stare lub zbyt restrykcyjne. Zaktualizuj je lub włącz nowoczesne algorytmy.",
@@ -769,7 +772,9 @@
     "startFailed": "Nie udało się uruchomić serwera MCP.",
     "tokenRenewedAfterFailure": "Token został odnowiony i zostanie odnowiony ponownie przy starcie serwera, więc przechwycona kopia jest bezużyteczna. Wpisz token w swoich klientach MCP dopiero wtedy, gdy serwer działa.",
     "tokenNotRenewedAfterFailure": "Nie udało się odnowić tokenu, więc serwer pozostaje wyłączony. Aby spróbować ponownie, wyłącz go i włącz jeszcze raz.",
-    "tokenShownWhileRunning": "Token i konfiguracja klienta pojawią się, gdy serwer będzie działał."
+    "tokenShownWhileRunning": "Token i konfiguracja klienta pojawią się, gdy serwer będzie działał.",
+    "startFailedMarker": "Serwer MCP nie uruchomił się: aplikacja nie mogła zaktualizować swojego znacznika bezpieczeństwa (w pliku ustawień i zaszyfrowanej bazie danych), więc nie otworzyła portu. Sprawdź, czy do obu można zapisywać, a potem wyłącz i włącz serwer ponownie.",
+    "markerNotStored": "Serwer MCP działa, ale aplikacja nie mogła zapisać swojego znacznika bezpieczeństwa (w pliku ustawień i zaszyfrowanej bazie danych). Token zostanie raz odnowiony przy następnym uruchomieniu; klienci MCP będą wtedy potrzebować nowego tokenu. Sprawdź, czy do obu można zapisywać."
   },
   "firstRunNotice": {
     "title": "Zanim zaczniesz",
@@ -1560,6 +1565,11 @@
     "notifyHint": "Gdy okno jest w tle, a coś czeka na Ciebie (zatwierdzenie, hasło, klucz hosta, pytanie), pojawia się powiadomienie systemowe.",
     "attention": "Podskakująca/migająca ikona aplikacji przy oczekujących prośbach",
     "attentionHint": "Ikona w Docku podskakuje, przycisk na pasku zadań miga lub okno dostaje oznaczenie pilności, dopóki nie wrócisz."
+  },
+  "noteSuggestionSetting": {
+    "label": "Sugestie notatek",
+    "onDisconnect": "Proponuj zmiany notatki po zamknięciu karty",
+    "onDisconnectHint": "Jeśli w karcie wykonano polecenia, jej zamknięcie pyta AI, czy notatkę serwera zaktualizować. Działa od następnego zamknięcia."
   },
   "voice": {
     "start": "Rozpocznij wprowadzanie głosowe",

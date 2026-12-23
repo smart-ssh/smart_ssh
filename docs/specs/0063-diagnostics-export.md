@@ -30,7 +30,8 @@ Weitergeben durchzusehen ist.
 - **System:** Betriebssystem, Architektur und, soweit ermittelbar, die
   Betriebssystemversion; sonst „unbekannt". Eine fehlende Betriebssystem-
   version bricht den Export nicht ab.
-- **Datenpfade:** Datenbank, Log-Ordner und Host-Key-Speicher.
+- **Datenpfade:** Datenbank und Log-Ordner. Die Host-Keys liegen in der Datenbank und haben
+  keinen eigenen Pfad; der Export nennt keine Host-Key-Datei.
 - **App-Zustand:** nur die **Typen** der konfigurierten KI-Provider (z. B.
   „anthropic") und die **Anzahl** der Server. Konnte ein Wert nicht gelesen
   werden, steht „unbekannt (Fehler beim Lesen)" — das ist etwas anderes als

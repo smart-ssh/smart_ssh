@@ -9,7 +9,9 @@
 //! - Datenbank: [`persistence_sqlite::default_db_path`] (inkl.
 //!   `SMART_SSH_DATA_DIR` und Debug-Suffix, ADR 0032)
 //! - Logs: [`crate::logging::default_log_dir`]
-//! - Host-Keys: [`crate::startup_error_messages::legacy_host_keys_path`]
+//! - Host-Keys und Sicherheitseinstellungen liegen in der verschlüsselten
+//!   Datenbank (Spec 0101, A12.1) und haben keinen eigenen Eintrag; die alte
+//!   `host_keys.json` wird nur beim einmaligen Umzug gelesen.
 //! - Verpackungsdatei des Master-Passworts:
 //!   [`crate::master_password::wrapping_file_path`]
 //! - Speech models: [`speech_models_dir`] (issue #1313).
@@ -28,7 +30,6 @@ use serde::Serialize;
 /// in Beschriftungen; [`open_folder_target`] sucht über sie den Ordner.
 pub const DATABASE: &str = "database";
 pub const LOGS: &str = "logs";
-pub const HOST_KEYS: &str = "hostKeys";
 pub const WRAPPING_FILE: &str = "wrappingFile";
 pub const MCP_SETTINGS: &str = "mcpSettings";
 pub const SPEECH_MODELS: &str = "speechModels";
@@ -108,11 +109,6 @@ pub fn data_paths_for(
     let mut entries = vec![
         builtin(DATABASE, db_path.to_path_buf(), false),
         builtin(LOGS, log_dir.to_path_buf(), true),
-        builtin(
-            HOST_KEYS,
-            crate::startup_error_messages::legacy_host_keys_path(db_path),
-            false,
-        ),
         builtin(
             WRAPPING_FILE,
             crate::master_password::wrapping_file_path(db_path),
@@ -223,32 +219,24 @@ mod tests {
 
         assert_eq!(
             ids(&entries),
-            vec![
-                DATABASE,
-                LOGS,
-                HOST_KEYS,
-                WRAPPING_FILE,
-                MCP_SETTINGS,
-                SPEECH_MODELS
-            ]
+            vec![DATABASE, LOGS, WRAPPING_FILE, MCP_SETTINGS, SPEECH_MODELS]
         );
         assert_eq!(entries[0].path, db);
         assert_eq!(entries[1].path, PathBuf::from("/logs"));
         assert!(entries[1].is_directory);
         assert_eq!(
             entries[2].path,
-            crate::startup_error_messages::legacy_host_keys_path(&db)
-        );
-        assert_eq!(entries[2].path, PathBuf::from("/data/host_keys.json"));
-        assert_eq!(
-            entries[3].path,
             crate::master_password::wrapping_file_path(&db)
         );
         assert_eq!(
-            entries[3].path,
+            entries[2].path,
             PathBuf::from("/data/smart-ssh.db.master-key")
         );
-        assert_eq!(entries[4].path, PathBuf::from("/cfg/settings.json"));
+        assert_eq!(entries[3].path, PathBuf::from("/cfg/settings.json"));
+        // Issue #2034: the host keys live in the database; no entry names
+        // the legacy file.
+        assert!(entries.iter().all(|e| e.id != "hostKeys"));
+        assert!(entries.iter().all(|e| !e.path.ends_with("host_keys.json")));
         assert!(entries.iter().all(|e| e.label.is_none()));
     }
 
@@ -261,7 +249,7 @@ mod tests {
             Path::new("/sm"),
             &[],
         );
-        assert_eq!(base.len(), 6);
+        assert_eq!(base.len(), 5);
 
         let extra = [ExtraDataPath {
             id: "license".into(),
@@ -276,7 +264,7 @@ mod tests {
             Path::new("/sm"),
             &extra,
         );
-        assert_eq!(with_extra.len(), 7);
+        assert_eq!(with_extra.len(), 6);
         let last = with_extra.last().unwrap();
         assert_eq!(last.id, "license");
         assert_eq!(last.label.as_deref(), Some("License file"));
@@ -294,10 +282,6 @@ mod tests {
         );
         assert_eq!(
             open_folder_target(&entries, DATABASE).unwrap(),
-            PathBuf::from("/d")
-        );
-        assert_eq!(
-            open_folder_target(&entries, HOST_KEYS).unwrap(),
             PathBuf::from("/d")
         );
         assert_eq!(
@@ -361,8 +345,8 @@ mod tests {
         }
     }
 
-    /// Issue #16, AC 2: Mit `SMART_SSH_DATA_DIR` zeigen Datenbank,
-    /// Host-Keys und Verpackungsdatei in das Override-Verzeichnis.
+    /// Issue #16, AC 2: Mit `SMART_SSH_DATA_DIR` zeigen Datenbank
+    /// und Verpackungsdatei in das Override-Verzeichnis.
     #[test]
     fn test_effective_paths_follow_smart_ssh_data_dir_override() {
         let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -387,7 +371,6 @@ mod tests {
         };
 
         assert_eq!(path_of(DATABASE), dir.path().join("smart-ssh.db"));
-        assert_eq!(path_of(HOST_KEYS), dir.path().join("host_keys.json"));
         assert_eq!(
             path_of(WRAPPING_FILE),
             dir.path().join("smart-ssh.db.master-key")

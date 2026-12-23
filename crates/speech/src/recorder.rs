@@ -44,42 +44,43 @@ impl Default for LiveConfig {
 /// only grow, across recordings too.
 pub type PartialCallback = Arc<dyn Fn(u64, String) + Send + Sync>;
 
-/// One model instance for the passes of one recording.
-enum Engine {
+/// The model for the passes of one recording: loaded once when the
+/// transcriber keeps a session, else called with the model path every time.
+enum ModelRunner {
     Session(Box<dyn TranscribeSession>),
     PerCall(Arc<dyn Transcriber>, PathBuf),
 }
 
-impl Engine {
+impl ModelRunner {
     fn open(transcriber: &Arc<dyn Transcriber>, model: &Path) -> Result<Self, TranscribeError> {
         Ok(match transcriber.open_session(model)? {
-            Some(s) => Engine::Session(s),
-            None => Engine::PerCall(Arc::clone(transcriber), model.to_path_buf()),
+            Some(s) => ModelRunner::Session(s),
+            None => ModelRunner::PerCall(Arc::clone(transcriber), model.to_path_buf()),
         })
     }
 
     fn run(&self, samples: &[f32], language: Option<&str>) -> Result<String, TranscribeError> {
         match self {
-            Engine::Session(s) => s.transcribe(samples, language),
-            Engine::PerCall(t, m) => t.transcribe(m, samples, language),
+            ModelRunner::Session(s) => s.transcribe(samples, language),
+            ModelRunner::PerCall(t, m) => t.transcribe(m, samples, language),
         }
     }
 }
 
-type EngineSlot = Arc<Mutex<Option<Arc<Engine>>>>;
+type RunnerSlot = Arc<Mutex<Option<Arc<ModelRunner>>>>;
 
-fn engine_from(
-    slot: &EngineSlot,
+fn runner_from(
+    slot: &RunnerSlot,
     transcriber: &Arc<dyn Transcriber>,
     model: &Path,
-) -> Result<Arc<Engine>, TranscribeError> {
-    // The slot only ever holds `None` or a complete `Arc<Engine>`, so a value
+) -> Result<Arc<ModelRunner>, TranscribeError> {
+    // The slot only ever holds `None` or a complete `Arc<ModelRunner>`, so a value
     // recovered from a poisoned lock is consistent.
     let mut g = lock_tolerating_poison(slot);
     if let Some(e) = &*g {
         return Ok(Arc::clone(e));
     }
-    let e = Arc::new(Engine::open(transcriber, model)?);
+    let e = Arc::new(ModelRunner::open(transcriber, model)?);
     *g = Some(Arc::clone(&e));
     Ok(e)
 }
@@ -92,13 +93,20 @@ fn join_text(a: &str, b: &str) -> String {
     }
 }
 
+/// Why starting, stopping or transcribing a recording failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordError {
+    /// No model is ready, so the device stays closed.
     NoModel,
+    /// No input device, or one that could not be opened.
     NoDevice,
+    /// The system denied microphone access.
     PermissionDenied,
+    /// Loading the model or recognition failed.
     TranscriptionFailed,
+    /// A recording is starting, running or being transcribed.
     AlreadyRecording,
+    /// There is no recording to stop.
     NotRecording,
 }
 
@@ -137,6 +145,7 @@ pub enum RecorderState {
     Finished,
 }
 
+/// Called after every change of the [`RecorderState`].
 pub type StateCallback = Arc<dyn Fn(RecorderState) + Send + Sync>;
 
 type Outcome = Result<String, RecordError>;
@@ -149,7 +158,7 @@ struct Active {
     started: Instant,
     timer: JoinHandle<()>,
     live: JoinHandle<()>,
-    engine: EngineSlot,
+    runner: RunnerSlot,
 }
 
 enum State {
@@ -178,10 +187,13 @@ struct Inner {
     next_id: Mutex<u64>,
 }
 
+/// Records one utterance at a time and transcribes it on `stop`. Cheap to
+/// clone; the clones share the state.
 #[derive(Clone)]
 pub struct Recorder(Arc<Inner>);
 
 impl Recorder {
+    /// A recorder without live provisional text.
     pub fn new(
         source: Arc<dyn AudioSource>,
         transcriber: Arc<dyn Transcriber>,
@@ -224,9 +236,9 @@ impl Recorder {
         }))
     }
 
-    /// Opens the device and starts capturing. `model` is the verified model
-    /// file, or `None` when no model is ready: then the device stays closed.
-    /// `language` is `None` for auto-detection.
+    /// Opens the device and starts capturing. `model` is the directory of the
+    /// verified model, or `None` when no model is ready: then the device
+    /// stays closed. `language` is `None` for auto-detection.
     pub fn start(
         &self,
         model: Option<PathBuf>,
@@ -273,12 +285,12 @@ impl Recorder {
             tokio::time::sleep(max).await;
             this.auto_stop(id).await;
         });
-        let engine: EngineSlot = Arc::new(Mutex::new(None));
+        let runner: RunnerSlot = Arc::new(Mutex::new(None));
         let this = self.clone();
-        let (live_model, live_language, live_engine) =
-            (model.clone(), language.clone(), Arc::clone(&engine));
+        let (live_model, live_language, live_runner) =
+            (model.clone(), language.clone(), Arc::clone(&runner));
         let live = inner.runtime.spawn(async move {
-            this.live_loop(id, live_model, live_language, live_engine)
+            this.live_loop(id, live_model, live_language, live_runner)
                 .await;
         });
         *state = State::Recording(Active {
@@ -289,7 +301,7 @@ impl Recorder {
             started: Instant::now(),
             timer,
             live,
-            engine,
+            runner,
         });
         drop(state);
         (inner.on_state)(RecorderState::Recording);
@@ -387,7 +399,8 @@ impl Recorder {
         }
     }
 
-    /// Discards the recording; nothing is transcribed or returned.
+    /// Discards the recording (also one that is still starting or being
+    /// transcribed); nothing is transcribed or returned.
     pub fn cancel(&self) {
         let inner = &self.0;
         let old = std::mem::replace(&mut *lock_tolerating_poison(&inner.state), State::Idle);
@@ -400,6 +413,8 @@ impl Recorder {
         (inner.on_state)(RecorderState::Idle);
     }
 
+    /// Stops at the maximum length and keeps the result as `Finished` for
+    /// the next `stop`. Does nothing if recording `id` is no longer running.
     async fn auto_stop(&self, id: u64) {
         let inner = &self.0;
         let (tx, rx) = watch::channel(None);
@@ -437,7 +452,7 @@ impl Recorder {
     /// provisional text. At most one pass is in flight: the next one starts
     /// after the previous finished. Audio older than the window is
     /// recognised once in chunks and kept as fixed text.
-    async fn live_loop(&self, id: u64, model: PathBuf, language: Option<String>, slot: EngineSlot) {
+    async fn live_loop(&self, id: u64, model: PathBuf, language: Option<String>, slot: RunnerSlot) {
         let inner = &self.0;
         let window = (inner.live.window.as_secs_f64() * TARGET_RATE as f64) as usize;
         let chunk = window / 5 * 4;
@@ -464,12 +479,12 @@ impl Recorder {
             let res = tokio::task::spawn_blocking(move || {
                 let mut fixed = f_in;
                 let mut offset = o_in;
-                let engine = match engine_from(&sl, &transcriber, &m) {
+                let runner = match runner_from(&sl, &transcriber, &m) {
                     Ok(e) => e,
                     Err(_) => return Err((fixed, offset)),
                 };
                 while window > 0 && samples.len() - offset > window {
-                    match engine.run(&samples[offset..offset + chunk], l.as_deref()) {
+                    match runner.run(&samples[offset..offset + chunk], l.as_deref()) {
                         Ok(t) => {
                             fixed = join_text(&fixed, &t);
                             offset += chunk;
@@ -477,7 +492,7 @@ impl Recorder {
                         Err(_) => return Err((fixed, offset)),
                     }
                 }
-                match engine.run(&samples[offset..], l.as_deref()) {
+                match runner.run(&samples[offset..], l.as_deref()) {
                     Ok(t) => Ok((join_text(&fixed, &t), fixed, offset)),
                     Err(_) => Err((fixed, offset)),
                 }
@@ -516,6 +531,7 @@ impl Recorder {
         }
     }
 
+    /// Finishes the capture and recognises all of it on a blocking thread.
     async fn transcribe(&self, active: Active) -> Outcome {
         let transcriber = Arc::clone(&self.0.transcriber);
         let Active {
@@ -524,7 +540,7 @@ impl Recorder {
             language,
             started,
             live,
-            engine,
+            runner,
             ..
         } = active;
         live.abort();
@@ -535,7 +551,7 @@ impl Recorder {
             if samples.len() < (TARGET_RATE / 10) as usize {
                 return (secs, Ok(String::new()));
             }
-            let text = engine_from(&engine, &transcriber, &model)
+            let text = runner_from(&runner, &transcriber, &model)
                 .and_then(|e| e.run(&samples, language.as_deref()))
                 .map_err(|_| RecordError::TranscriptionFailed);
             (secs, text)

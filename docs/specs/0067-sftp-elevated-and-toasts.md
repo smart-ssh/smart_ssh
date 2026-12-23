@@ -45,10 +45,10 @@ Passwort-Dialog im Dateibrowser gibt es nicht.
   als ganze letzte Zeile ansteht (nicht, wenn eine Shell die Kommandozeile mit
   dem Marker ausgibt), und schreibt erst dann das gespeicherte Passwort samt
   Zeilenumbruch, genau einmal; danach beginnt der SFTP-Handshake auf
-  demselben Kanal. Erscheint der Marker nicht rechtzeitig (z. B. weil eine
+  demselben Kanal. Steht der Marker nicht rechtzeitig als ganze letzte Zeile an (z. B. weil eine
   Regel oder ein Zeitstempel die Abfrage überspringt), wird der Kanal
   geschlossen und die Aktivierung scheitert — es ist dann kein
-  Passwort-Byte gesendet worden. Erscheint der Marker ein zweites Mal
+  Passwort-Byte gesendet worden. Steht der Marker ein zweites Mal an
   (falsches Passwort), wird der Kanal geschlossen und gemeldet, dass das
   gespeicherte Sudo-Passwort abgelehnt wurde; ein erneuter Versuch mit
   demselben Passwort findet nicht statt. Meldet sudo für den Aufruf mit
@@ -142,12 +142,19 @@ ersetzen kann, beim Start des erhöhten Modus root wird. Die Schaltflächen sind
 „Abbrechen“ (vorausgewählt, auch Escape) und „Trotzdem starten“. „Abbrechen“
 startet nichts und führt keinen sudo-Befehl aus. „Trotzdem starten“ wiederholt
 den Start einmal mit dieser Zustimmung; die App prüft dabei erneut und startet
-nur, wenn sie genau denselben unsicheren Pfad **und** dieselbe Anmeldeart bei
-sudo (ohne Passwort bzw. mit dem gespeicherten Passwort) meldet (dann mit der
-Warnung im Dateibrowser) oder der Pfad inzwischen sicher ist (dann ohne
-Warnung); meldet sie einen anderen unsicheren Pfad oder eine andere Anmeldeart
-(etwa weil sich die sudo-Regel inzwischen geändert hat), fragt die App erneut,
-und das gespeicherte Passwort wird nicht gesendet. Wechselt währenddessen
+nur, wenn sie genau denselben unsicheren Pfad, dieselbe Anmeldeart bei
+sudo (ohne Passwort bzw. mit dem gespeicherten Passwort) **und** dieselbe Art
+des Ergebnisses meldet (dann mit der Warnung im Dateibrowser) oder der Pfad
+inzwischen sicher ist (dann ohne Warnung). Die Art des Ergebnisses
+unterscheidet „die Prüfung ist gescheitert oder war nicht lesbar“ von „die
+Prüfung hat diesen Eintrag als unsicher gefunden“; beide können denselben Pfad
+nennen, und eine Zustimmung für das eine gilt nicht für das andere. Meldet die
+Prüfung einen anderen Pfad, eine andere Anmeldeart (etwa weil sich die
+sudo-Regel inzwischen geändert hat) oder eine andere Art des Ergebnisses, oder
+fehlt in der Zustimmung einer der drei Teile, fragt die App erneut, startet
+nichts, und das gespeicherte Passwort wird nicht gesendet. Ohne passende
+sudo-Regel und ohne gespeichertes Passwort bleibt es bei der Ablehnung ohne
+sudoers-Zeile, auch mit Zustimmung. Wechselt währenddessen
 die Verbindung oder der Modus, verfällt der offene Dialog. Die Zustimmung gilt für genau
 diesen einen Start und wird nirgends gespeichert; der nächste Start fragt
 erneut.
@@ -330,9 +337,9 @@ erscheint nie.
   gekennzeichnet.
 - KI und MCP erreichen den erhöhten Kanal nie.
 - Ein Sudo-Passwort wird nur verwendet, wenn es im Server-Profil gespeichert
-  ist, sudo es ausdrücklich verlangt, und nur nach dem Prompt-Marker, genau
-  einmal. Sonst gilt `sudo -n`; fehlende Berechtigung scheitert sofort und
-  verständlich, nie durch Hängen.
+  ist, sudo es ausdrücklich verlangt, und nur, wenn der Prompt-Marker die
+  ganze letzte Zeile von stderr ist, genau einmal. Sonst gilt `sudo -n`;
+  fehlende Berechtigung scheitert sofort und verständlich, nie durch Hängen.
 - Das Audit des Einschaltens nennt, wie sudo authentifiziert hat
   (`nopasswd` oder `password`), nie das Passwort.
 - „Lokal öffnen“ lädt eine im erhöhten Modus geöffnete Datei nur erhöht

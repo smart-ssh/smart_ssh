@@ -690,8 +690,8 @@ async fn test_start_waits_for_the_device_outside_the_state_lock() {
 }
 
 #[test]
-fn engine_from_recovers_from_a_poisoned_slot() {
-    let slot: EngineSlot = Arc::new(Mutex::new(None));
+fn runner_from_recovers_from_a_poisoned_slot() {
+    let slot: RunnerSlot = Arc::new(Mutex::new(None));
     let poisoner = Arc::clone(&slot);
     let _ = std::thread::spawn(move || {
         let _g = poisoner.lock().unwrap();
@@ -701,7 +701,7 @@ fn engine_from_recovers_from_a_poisoned_slot() {
     assert!(slot.is_poisoned());
 
     let transcriber: Arc<dyn Transcriber> = Arc::new(FakeTranscriber::default());
-    let first = engine_from(&slot, &transcriber, Path::new("m.bin")).expect("engine");
-    let second = engine_from(&slot, &transcriber, Path::new("m.bin")).expect("engine");
+    let first = runner_from(&slot, &transcriber, Path::new("m.bin")).expect("engine");
+    let second = runner_from(&slot, &transcriber, Path::new("m.bin")).expect("engine");
     assert!(Arc::ptr_eq(&first, &second), "opened once");
 }

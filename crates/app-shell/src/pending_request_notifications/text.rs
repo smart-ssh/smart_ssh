@@ -1,6 +1,7 @@
 //! The notification text: kind, server name and source — never content.
 //! Every UI language has its own wording (`translations`).
 
+#[cfg(any(not(target_os = "android"), test))]
 use std::borrow::Cow;
 
 use app_logic::pending_request_notifier::{
@@ -121,14 +122,22 @@ pub(crate) fn notification_body(language: PromptLanguage, request: &PendingReque
     )
 }
 
+/// The name of the Android notification channel, in the UI language.
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn channel_name(language: PromptLanguage) -> &'static str {
+    texts(language).channel_name
+}
+
 /// The body for the freedesktop notification service, which renders a
 /// small markup language (`<b>`, `<a href>`, …) in the body. A server or
 /// client name is untrusted text, so markup characters are escaped there;
 /// other platforms show the body as it is.
+#[cfg(any(not(target_os = "android"), test))]
 pub(crate) fn body_for_platform(body: &str) -> Cow<'_, str> {
     escape_markup_if(cfg!(target_os = "linux"), body)
 }
 
+#[cfg(any(not(target_os = "android"), test))]
 fn escape_markup_if(escape: bool, body: &str) -> Cow<'_, str> {
     if !escape || !body.contains(['&', '<', '>']) {
         return Cow::Borrowed(body);
@@ -219,6 +228,7 @@ mod tests {
             for template in [t.question, t.note, t.host_key, t.auth] {
                 assert!(template.contains("{s}"), "{code}");
             }
+            assert!(!t.channel_name.is_empty(), "{code}");
             assert!(t.via_named.ends_with("{n}"), "{code}");
             assert_eq!(t.via_named.matches("{n}").count(), 1, "{code}");
             assert!(!t.via_anonymous.contains("{n}"), "{code}");

@@ -22,15 +22,14 @@ import { UnusableServerPanel } from "./UnusableServerPanel";
 import { copyName } from "../lib/copyName";
 
 interface ManagementViewProps {
-  /** Spec 0057, §4.2 (Etappe 4): "Mache ich selbst" im Kürzungs-Vorschlags-
+  /** Spec 0057, §4.2: "Mache ich selbst" im Kürzungs-Vorschlags-
    * Dialog (`NoteShrinkSuggestionToast`, gemountet außerhalb dieser
    * Komponente) springt direkt zur Server-Bearbeitung eines bestimmten
    * Servers — übergeben von `App.tsx` über den `navigationBus`. `null`/
    * `undefined` im Normalfall (regulärer Aufruf über die Navigation). */
   initialSelection?: Selection | null;
-  /** spec-reviewer-Fund (Review dieses Schritts): ohne diesen Rückkanal
-   * bliebe `initialSelection` in `App.tsx` dauerhaft gesetzt — ein SPÄTERER
-   * manueller Wechsel auf "Verwalten" (nach Verlassen und Zurückkommen,
+  /** Ohne diesen Rückkanal bliebe `initialSelection` in `App.tsx`
+   * dauerhaft gesetzt — ein SPÄTERER manueller Wechsel auf "Verwalten" (nach Verlassen und Zurückkommen,
    * `ManagementView` wird dabei unmounted) würde denselben Server erneut
    * aufspringen lassen, obwohl der Nutzer längst etwas anderes wollte.
    * Einmalig aufgerufen, sobald `initialSelection` tatsächlich übernommen
@@ -121,7 +120,7 @@ export function ManagementView({
   // Issue #63: neuer Ort des gerade geöffneten Elements nach einem
   // erfolgreichen Verschieben per Drag-and-drop. `ServerForm`/`GroupForm`
   // übernehmen daraus nur das Gruppen- bzw. Übergruppen-Feld, alle übrigen
-  // ungespeicherten Eingaben bleiben stehen (kein Remount mehr, s. Issue
+  // ungespeicherten Eingaben bleiben stehen (kein Remount, s. Issue
   // #48). Ohne diese Übernahme stünde im Formular noch die alte Gruppe,
   // und ein späteres Speichern würde das Verschieben still rückgängig
   // machen. Jedes Verschieben erzeugt ein neues Objekt, damit das Formular
@@ -347,9 +346,8 @@ export function ManagementView({
             ) : null;
           })()}
         {!selection && !narrow && (
-          // Spec 0072, Teil 3 (BL-0202): dieser Platzhaltertext stand fest
-          // deutsch da und erschien so auch in der englischen Oberfläche —
-          // lag außerhalb des Dateisatzes von Spec 0069.
+          // Translated like all other texts, so the empty state follows the
+          // UI language (Spec 0072).
           <p className="p-4 text-sm text-fg-subtle">
             {t("management.emptyState")}
           </p>

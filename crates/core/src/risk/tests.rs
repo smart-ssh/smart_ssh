@@ -256,11 +256,9 @@ fn test_sftp_pseudo_command_on_unremarkable_path_yields_no_data_risk() {
 
 // --- Unabhängiger Review-Pass, Spec 0026 --------------------------------
 
-/// Ohne Längenschranke rekursiert `segment_command` unbegrenzt tief pro
-/// `$(...)`-Verschachtelung und stürzt den Prozess per Stack-Overflow ab
-/// (empirisch verifiziert). Ein Kommando über der Filter-Engine-eigenen
-/// Längenschranke darf den Klassifizierer nicht zum Absturz bringen — ein
-/// unklassifiziertes Ergebnis ist der akzeptable Fail-safe.
+/// Ein Kommando über der Filter-Engine-eigenen Längenschranke mit tausenden
+/// verschachtelten `$(` darf den Klassifizierer nicht zum Absturz bringen;
+/// es wird über `overlong_parts` bewertet, ohne als Ganzes geparst zu werden.
 #[test]
 fn test_classify_does_not_crash_on_oversized_deeply_nested_command() {
     let deeply_nested = "$(".repeat(20_000);

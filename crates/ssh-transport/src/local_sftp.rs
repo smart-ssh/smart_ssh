@@ -152,6 +152,46 @@ impl LocalFileSession {
 struct LocalExclusiveWriter {
     file: tokio::fs::File,
     path: String,
+    /// Test seam (issue #2336): a real file system cannot be made to fail
+    /// on sync in a unit test, so a test injects the error kind here.
+    #[cfg(test)]
+    sync_error: Option<std::io::ErrorKind>,
+    /// Test seam (issue #2336): the descriptor is closed for real, then this
+    /// error kind is reported instead of the close result.
+    #[cfg(test)]
+    close_error: Option<std::io::ErrorKind>,
+}
+
+/// Closes `file` and returns the close result. `Drop` would swallow an error
+/// reported by close (quota or I/O errors on network and FUSE file systems),
+/// and that must fail the backup. The descriptor is released even on error,
+/// so there is no retry (a second close could hit a reused descriptor).
+#[cfg(unix)]
+#[expect(unsafe_code, reason = "libc::close to observe its result")]
+fn close_reporting_errors(file: std::fs::File) -> std::io::Result<()> {
+    use std::os::fd::IntoRawFd;
+    let fd = file.into_raw_fd();
+    // SAFETY: `fd` was just taken out of the owning `File`, so nothing else
+    // closes it; it is closed exactly once here.
+    if unsafe { libc::close(fd) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(windows)]
+#[expect(unsafe_code, reason = "CloseHandle to observe its result")]
+fn close_reporting_errors(file: std::fs::File) -> std::io::Result<()> {
+    use std::os::windows::io::IntoRawHandle;
+    let handle = file.into_raw_handle();
+    // SAFETY: `handle` was just taken out of the owning `File`, so nothing
+    // else closes it; it is closed exactly once here.
+    if unsafe { windows_sys::Win32::Foundation::CloseHandle(handle.cast()) } != 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
 }
 
 #[async_trait]
@@ -170,7 +210,24 @@ impl ExclusiveFileWriter for LocalExclusiveWriter {
 
     async fn finish(mut self: Box<Self>) -> Result<(), SshError> {
         use tokio::io::AsyncWriteExt;
-        self.file.flush().await.map_err(|e| io_err(&self.path, e))
+        // Network and FUSE file systems often report quota or I/O errors only
+        // on sync or close, so both steps must fail the backup (issue #2336).
+        self.file.flush().await.map_err(|e| io_err(&self.path, e))?;
+        let synced = self.file.sync_all().await;
+        #[cfg(test)]
+        let synced = match self.sync_error {
+            Some(kind) => Err(std::io::Error::from(kind)),
+            None => synced,
+        };
+        synced.map_err(|e| io_err(&self.path, e))?;
+        let file = self.file.into_std().await;
+        let closed = close_reporting_errors(file);
+        #[cfg(test)]
+        let closed = match self.close_error {
+            Some(kind) => closed.and(Err(std::io::Error::from(kind))),
+            None => closed,
+        };
+        closed.map_err(|e| io_err(&self.path, e))
     }
 }
 
@@ -195,6 +252,7 @@ fn local_entry(name: String, path: String, metadata: &std::fs::Metadata) -> Remo
         group: None,
         is_symlink: metadata.file_type().is_symlink(),
         is_regular_file: Some(metadata.is_file()),
+        size_reported: true,
     }
 }
 
@@ -439,6 +497,10 @@ impl SftpSession for LocalFileSession {
         Ok(Box::new(LocalExclusiveWriter {
             file,
             path: path.to_string(),
+            #[cfg(test)]
+            sync_error: None,
+            #[cfg(test)]
+            close_error: None,
         }))
     }
 
@@ -784,6 +846,52 @@ mod tests {
                 b"abcdexyz"
             );
         }
+    }
+
+    /// Issue #2336: an error reported by the sync step fails `finish()` and
+    /// names the path.
+    #[tokio::test]
+    async fn test_exclusive_writer_finish_reports_sync_error_naming_the_path() {
+        let home = tempfile::tempdir().unwrap();
+        let file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(home.path().join("backup.bin"))
+            .await
+            .unwrap();
+        let mut writer = Box::new(LocalExclusiveWriter {
+            file,
+            path: "backup.bin".to_string(),
+            sync_error: Some(std::io::ErrorKind::StorageFull),
+            close_error: None,
+        });
+        writer.write(0, b"abc").await.unwrap();
+        let err = writer.finish().await.unwrap_err();
+        assert_eq!(err.code(), "SSH_CHANNEL_ERROR");
+        assert!(err.to_string().contains("backup.bin"), "{err}");
+    }
+
+    /// Issue #2336: an error reported when the descriptor is closed fails
+    /// `finish()` and names the path.
+    #[tokio::test]
+    async fn test_exclusive_writer_finish_reports_close_error_naming_the_path() {
+        let home = tempfile::tempdir().unwrap();
+        let file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(home.path().join("backup.bin"))
+            .await
+            .unwrap();
+        let mut writer = Box::new(LocalExclusiveWriter {
+            file,
+            path: "backup.bin".to_string(),
+            sync_error: None,
+            close_error: Some(std::io::ErrorKind::StorageFull),
+        });
+        writer.write(0, b"abc").await.unwrap();
+        let err = writer.finish().await.unwrap_err();
+        assert_eq!(err.code(), "SSH_CHANNEL_ERROR");
+        assert!(err.to_string().contains("backup.bin"), "{err}");
     }
 
     /// Issue #10: write, read, stat, rename, create/remove dir and delete

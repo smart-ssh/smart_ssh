@@ -103,7 +103,6 @@
       "hint": "Waar deze installatie haar gegevens opslaat. Alleen weergave — bestandsinhoud wordt niet getoond.",
       "database": "Database",
       "logs": "Logboeken",
-      "hostKeys": "Hostsleutels",
       "wrappingFile": "Sleutelbestand hoofdwachtwoord",
       "mcpSettings": "MCP-instellingen",
       "speechModels": "Spraakmodellen",
@@ -734,6 +733,8 @@
     "SSH_SFTP_ALREADY_EXISTS": "Er bestaat al een bestand of map met deze naam",
     "SSH_SFTP_TREE_CHANGED": "De map is tijdens de actie gewijzigd (een map erin is vervangen); de actie is daar gestopt. Controleer de map en voer de actie daarna opnieuw uit",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Het bestand is groter dan de opgegeven grootte (bijv. een speciaal bestand onder /proc); de back-up is afgebroken en het bestand is niet gewijzigd",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. Een tijdelijke kopie kon niet worden verwijderd en staat mogelijk nog op de server: {{paths}}. Controleer haar en verwijder haar daarna zelf.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Tijdelijke kopieën konden niet worden verwijderd en staan mogelijk nog op de server: {{paths}}. Controleer ze en verwijder ze daarna zelf.",
     "SSH_SFTP_BACKUP_CHANGED": "Het bestand is tijdens de back-up gewijzigd; de back-up is afgebroken en het bestand is niet geschreven",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Sleutelbestand niet gevonden op dit apparaat",
     "SSH_NO_COMMON_ALGORITHM": "Geen SSH-algoritme gemeenschappelijk met de server. De SSH-software is te oud of te streng. Werk deze bij of schakel moderne algoritmen in.",
@@ -765,7 +766,9 @@
     "startFailed": "De MCP-server kon niet starten.",
     "tokenRenewedAfterFailure": "Het token is vernieuwd en wordt opnieuw vernieuwd wanneer de server start, dus een onderschepte kopie is waardeloos. Vul het token pas in je MCP-clients in als de server draait.",
     "tokenNotRenewedAfterFailure": "Het token kon niet worden vernieuwd, dus de server blijft uit. Zet hem uit en weer aan om het opnieuw te proberen.",
-    "tokenShownWhileRunning": "Het token en de clientconfiguratie verschijnen zodra de server draait."
+    "tokenShownWhileRunning": "Het token en de clientconfiguratie verschijnen zodra de server draait.",
+    "startFailedMarker": "De MCP-server kon niet starten: de app kon haar veiligheidsmarkering (in het instellingenbestand en de versleutelde database) niet bijwerken en opende de poort daarom niet. Controleer of beide beschrijfbaar zijn en zet de server uit en weer aan.",
+    "markerNotStored": "De MCP-server draait, maar de app kon haar veiligheidsmarkering (in het instellingenbestand en de versleutelde database) niet bewaren. Het token wordt bij de volgende start één keer vernieuwd; je MCP-clients hebben dan het nieuwe token nodig. Controleer of beide beschrijfbaar zijn."
   },
   "firstRunNotice": {
     "title": "Voordat u begint",
@@ -1536,6 +1539,11 @@
     "notifyHint": "Als het venster op de achtergrond staat en er iets op jou wacht (goedkeuring, wachtwoord, hostsleutel, vraag), verschijnt een systeemmelding.",
     "attention": "App-pictogram laten springen/knipperen bij wachtende verzoeken",
     "attentionHint": "Het Dock-pictogram springt, de taakbalkknop knippert of het venster krijgt een urgentiesignaal tot je terugkeert."
+  },
+  "noteSuggestionSetting": {
+    "label": "Notitiesuggesties",
+    "onDisconnect": "Notitiewijzigingen voorstellen bij het sluiten van een tabblad",
+    "onDisconnectHint": "Als in een tabblad opdrachten zijn uitgevoerd, vraagt het sluiten de AI of de servernotitie moet worden bijgewerkt. Geldt vanaf de volgende keer sluiten."
   },
   "voice": {
     "start": "Spraakinvoer starten",

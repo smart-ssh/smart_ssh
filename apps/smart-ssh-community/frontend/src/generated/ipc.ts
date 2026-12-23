@@ -76,9 +76,9 @@ export type ChatContextUsagePayload = { sessionId: string, inputTokens: number, 
 
 export type ChatDocumentGeneratedPayload = { sessionId: string, actionId: string, title: string, contentMarkdown: string, };
 
-export type ChatErrorDetails = { providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, aiText: string | null, };
+export type ChatErrorDetails = { providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, leftoverPaths: Array<string> | null, aiText: string | null, };
 
-export type ChatErrorPayload = { sessionId: string, message: string, code: string | null, providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, aiText: string | null, };
+export type ChatErrorPayload = { sessionId: string, message: string, code: string | null, providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, leftoverPaths: Array<string> | null, aiText: string | null, };
 
 export type ChatHistoryEntryDto = { "type": "text", role: ChatHistoryRoleDto, text: string, } | { "type": "commandResult", role: ChatHistoryRoleDto, command: string, stdout: string, stderr: string, exitCode: number | null, cancelled: boolean, truncated: boolean, } | { "type": "actionRejected", role: ChatHistoryRoleDto, command: string, reason: string, } | { "type": "webActivity", role: ChatHistoryRoleDto, activity: WebActivityDto, } | { "type": "providerActivity", role: ChatHistoryRoleDto, activity: ProviderActivityDto, } | { "type": "extensionParts", role: ChatHistoryRoleDto, items: Array<ChatHistoryExtensionPartDto>, } | { "type": "question", role: ChatHistoryRoleDto, questionId: string, question: string, options: Array<QuestionOptionDto>, multiSelect: boolean, };
 
@@ -158,7 +158,7 @@ export type ElevationFailureDto = { kind: ElevationFailureKind, sudoersLine: str
 
 export type ElevationFailureKind = "unsupported" | "invalidUser" | "invalidPath" | "sftpServerNotFound" | "sftpServerUnsafe" | "passwordRequired" | "wrongSudoPassword" | "notAllowed" | "requireTty" | "sudoMissing" | "checkFailed" | "startFailed" | "disabledForServer";
 
-export type ElevationResultDto = { active: boolean, targetUser: string, sftpServerPath: string | null, failure: ElevationFailureDto | null, warning: ElevationWarningDto | null, runningOperations: Array<RunningOperationDto>, serverLogging: boolean, sudoAuth: string | null, unsafeSftpServerConfirmation: string | null, unsafeSftpServerAuth: string | null, };
+export type ElevationResultDto = { active: boolean, targetUser: string, sftpServerPath: string | null, failure: ElevationFailureDto | null, warning: ElevationWarningDto | null, runningOperations: Array<RunningOperationDto>, serverLogging: boolean, sudoAuth: string | null, unsafeSftpServerConfirmation: string | null, unsafeSftpServerAuth: string | null, unsafeSftpServerKind: string | null, };
 
 export type ElevationWarningDto = { kind: ElevationWarningKind, path: string, };
 
@@ -347,6 +347,8 @@ export type TestConnectionResult = { "kind": "success" } | { "kind": "authentica
 export type TierId = string;
 
 export type TraceKind = "Segment" | "Substitution" | "EmbeddedCode";
+
+export type UnsafeSftpServerConsentDto = { path: string | null, sudoAuth: string | null, kind: string | null, };
 
 export type UnusableReasonDto = "unknown_auth_method" | "unreadable_auth_method";
 

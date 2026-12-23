@@ -106,10 +106,10 @@ fn pw_command(dir: &str) -> String {
     format!("sudo -S -k -p '{MARKER}' /{dir}/sftp-server")
 }
 
-/// Issue #1191: the password is written after the marker, exactly once, and
-/// SFTP then runs on the same channel.
+/// Issue #1191: the password is written once the marker is the whole last
+/// line, exactly once, and SFTP then runs on the same channel.
 #[tokio::test]
-async fn test_sudo_password_path_writes_password_once_after_marker() {
+async fn test_sudo_password_path_writes_password_once_marker_is_last_line() {
     let server = RunningTestServer::start().await;
     std::fs::create_dir(sftp_local_path(&server, "/elevated")).unwrap();
     std::fs::write(
@@ -232,6 +232,21 @@ async fn test_ai_command_gets_the_password_only_at_the_prompt_then_eof() {
     assert_eq!(outcome.output.stdout, format!("{DONE}\nran\n").into_bytes());
     assert_eq!(outcome.output.exit_code, Some(0));
     assert_eq!(server.sudo_stdin.lock().unwrap().as_slice(), b"secret\n");
+    assert_eq!(outcome.sudo_password_written, Some(true));
+}
+
+/// Issue #2023: stderr text without a newline right before the prompt: the
+/// marker is not the whole last line, so nothing is written and the result
+/// says so (the marker is in the output all the same).
+#[tokio::test]
+async fn test_ai_command_with_text_glued_to_the_prompt_reports_not_written() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+
+    let outcome = run_ai_command(transport.as_mut(), "glued").await;
+    assert!(server.sudo_stdin.lock().unwrap().is_empty());
+    assert_eq!(outcome.sudo_password_written, Some(false));
+    assert!(String::from_utf8_lossy(&outcome.output.stderr).contains(MARKER));
 }
 
 /// Spec 0018: when sudo does not ask (cached credentials, NOPASSWD), not one
@@ -244,6 +259,7 @@ async fn test_ai_command_without_prompt_gets_no_password() {
     let outcome = run_ai_command(transport.as_mut(), "noprompt").await;
     assert_eq!(outcome.output.stdout, format!("{DONE}\nran\n").into_bytes());
     assert!(server.sudo_stdin.lock().unwrap().is_empty());
+    assert_eq!(outcome.sudo_password_written, Some(false));
 }
 
 /// Spec 0018: the started command prints the prompt marker itself (sudo did
@@ -298,6 +314,79 @@ async fn test_refused_exec_request_is_exec_unavailable() {
     .expect("a refused exec must not hang");
     let err = res.expect_err("refused exec must fail");
     assert_eq!(err.code(), "SSH_EXEC_UNAVAILABLE", "{err:?}");
+}
+
+/// Issue #2329: for the elevated recursive command, output before a refusal
+/// means the command may have run, so the start fails with something other
+/// than `SSH_EXEC_UNAVAILABLE`, which a caller reads as "nothing ran".
+#[tokio::test]
+async fn test_elevated_exec_refused_after_output_is_not_exec_unavailable() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.start_exec_elevated("output-then-refused", None),
+    )
+    .await
+    .expect("a refused exec must not hang");
+    let err = res.err().expect("refused exec must fail");
+    assert_eq!(err.code(), "SSH_CHANNEL_ERROR", "{err:?}");
+}
+
+/// Issue #2329: every other caller keeps `SSH_EXEC_UNAVAILABLE` for the same
+/// refusal.
+#[tokio::test]
+async fn test_plain_exec_refused_after_output_stays_exec_unavailable() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.start_exec("output-then-refused", None),
+    )
+    .await
+    .expect("a refused exec must not hang");
+    let err = res.err().expect("refused exec must fail");
+    assert_eq!(err.code(), "SSH_EXEC_UNAVAILABLE", "{err:?}");
+}
+
+async fn run_status_then_disconnect(elevated: bool) -> Result<ExecOutcome, SshError> {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let started = if elevated {
+        transport
+            .start_exec_elevated("status-then-disconnect", None)
+            .await
+    } else {
+        transport.start_exec("status-then-disconnect", None).await
+    };
+    let running = started
+        .unwrap()
+        .expect("the SSH transport supports the split start");
+    let (_cancel_tx, cancel) = tokio::sync::oneshot::channel();
+    let (sink, _chunks) = exec_output_channel();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        running.run(cancel, sink),
+    )
+    .await
+    .expect("the ended session ends the run")
+}
+
+/// Issue #2329: for the elevated recursive command, a result whose channel
+/// the server never closed (the session ended after the exit status) is an
+/// error of the running command, not a complete result.
+#[tokio::test]
+async fn test_elevated_exec_without_channel_close_is_an_error() {
+    let res = run_status_then_disconnect(true).await;
+    assert!(res.is_err(), "{res:?}");
+}
+
+/// Issue #2329: every other caller keeps what arrived before the session
+/// went away.
+#[tokio::test]
+async fn test_plain_exec_without_channel_close_keeps_its_output() {
+    let res = run_status_then_disconnect(false).await;
+    assert!(res.is_ok(), "{res:?}");
 }
 
 /// Issue #1665: a refused shell request fails `open_shell` with

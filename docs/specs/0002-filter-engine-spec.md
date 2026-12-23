@@ -197,8 +197,9 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `Confirm`; Deny-Regeln und die Hard-Blacklist gelten für die Lesart der
    Shell und für den am `\r` getrennten Text, das strengere Ergebnis
    gewinnt. Die Bestätigungskarte und ihr Bearbeitungsfeld zeigen solche
-   Zeichen, ebenso Leerraum außerhalb von ASCII und unsichtbare
-   Formatzeichen, als sichtbares Escape (`\r`, `\u200b`), nie als
+   Zeichen, ebenso Leerraum außerhalb von ASCII, unsichtbare
+   Formatzeichen und leer dargestellte Zeichen (U+2800, U+FFFC,
+   U+1BCA0–U+1BCA3, U+16FE4, U+1D159), als sichtbares Escape (`\r`, `\u200b`), nie als
    Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis, dass
    bearbeitet gesendet wird, was im Feld steht; er verschwindet, sobald keine
    dieser Escapes mehr im Feld stehen. Bleibt das Feld unverändert, läuft das Original; ein
@@ -408,7 +409,7 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      Backticks, `<(…)` oder `${…}` hineingeteilt. Es gibt kein Layout
      (`None`), wenn die Zerlegung oben kein Ergebnis liefert (leer, Here-Doc,
      komplexes `bash -c`, Steuerzeichen, unausgeglichene Quotes/Klammern),
-     wenn der Befehl unsichtbare Unicode-Zeichen, Unicode-Leerraum, Bidi-Steuerzeichen oder ANSI-C-Quoting mit Escapes enthält, wenn der Lexer Escapes, Zeilenfortsetzungen, Kommentare oder eine
+     wenn der Befehl unsichtbare Unicode-Zeichen (auch U+2800, U+FFFC, U+1BCA0–U+1BCA3, U+16FE4 und U+1D159), Unicode-Leerraum, Bidi-Steuerzeichen oder ANSI-C-Quoting mit Escapes enthält, wenn der Lexer Escapes, Zeilenfortsetzungen, Kommentare oder eine
      ungültige `${…}`-Substitution meldet, wenn der kanonische Text vom
      Original abweicht, wenn ein leeres Teilkommando entstünde (`;;`) oder
      wenn nur eine Zeile herauskäme. Die Zeilen decken sich mit der Zerlegung
@@ -441,7 +442,7 @@ Verbindungs-Tags ohne Bestätigung.
 Beim Verbinden bestimmt die App einmal, welche Shell die Kommandos der
 Sitzung ausführt: über ein festes internes Kommando, das nicht durch den
 Filter läuft, oder, beim lokalen Pseudo-Server, über dessen Transport
-(`sh -c` unter Unix, `cmd /C` unter Windows). Nur unter `sh`, `bash`, `dash`,
+(`sh -c` unter Unix, `cmd /S /C` unter Windows). Nur unter `sh`, `bash`, `dash`,
 `ksh`, `ash` (auch BusyBox), `mksh` und `posh` darf ein Kommando automatisch
 laufen. Unter jeder anderen Shell
 (zsh, fish, csh, `cmd.exe`, PowerShell, …), und wenn sich die Shell nicht
@@ -451,6 +452,12 @@ Bestätigung (`FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM`); ein `Deny` bleibt
 nicht betroffen (ein Schreiben über das hinterlegte Sudo-Passwort verlangt
 ohnehin immer eine Bestätigung). Bei einer Wiederverbindung wird die Shell
 der neuen Verbindung erneut bestimmt.
+
+Ein von der KI vorgeschlagenes Kommando läuft nur auf der Art von Login-Shell,
+unter der darüber entschieden wurde: Ändert sich die Art bis zum Start (etwa
+nach einer Wiederverbindung), oder ist keine bekannt, läuft das Kommando nicht,
+und das Ergebnis nennt den Grund und bittet darum, es erneut anzufordern. Das
+gilt für automatische Läufe, bestätigte und bearbeitete Kommandos (Spec 0018).
 
 Die Regeln kommen aus einer austauschbaren Quelle. Tests und die laufende
 App nutzen dieselbe Auswertung, nur mit anderer Quelle; die Logik hängt

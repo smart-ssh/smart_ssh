@@ -80,8 +80,8 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
     // xterm.js liest weder CSS-Custom-Properties noch die `font-mono`-
     // Tailwind-Utility — Schrift und Farben müssen hier explizit dieselben
     // Werte wie das Theme in `index.css` bekommen (Design-Import, Abschnitt
-    // 1b: Terminal-Panel). `fontFamily` fehlte bisher komplett (xterm fiel
-    // auf seinen eigenen Mono-Stack zurück, nicht JetBrains Mono).
+    // 1b: Terminal-Panel). Ohne `fontFamily` fiele xterm
+    // auf seinen eigenen Mono-Stack zurück, nicht JetBrains Mono.
     const term = new XTerm({
       convertEol: true,
       fontSize: 13,

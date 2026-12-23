@@ -81,13 +81,24 @@ fn marker_matches(key: &SecretString, token: &str, marker: &str) -> bool {
     marker_mac(key, token).verify_slice(&bytes).is_ok()
 }
 
+/// Strict lowercase hex (`[0-9a-f]`, even length), the form `marker_for` writes.
 fn decode_hex(text: &str) -> Option<Vec<u8>> {
-    if !text.is_ascii() || !text.len().is_multiple_of(2) {
+    fn nibble(digit: u8) -> Option<u8> {
+        match digit {
+            b'0'..=b'9' => Some(digit - b'0'),
+            b'a'..=b'f' => Some(digit - b'a' + 10),
+            _ => None,
+        }
+    }
+    let digits = text.as_bytes();
+    if !digits.len().is_multiple_of(2) {
         return None;
     }
-    (0..text.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok())
+    digits
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| Some(nibble(pair[0])? << 4 | nibble(pair[1])?))
         .collect()
 }
 
@@ -144,7 +155,8 @@ fn rotate_key(tokens: &TokenSource<'_>) -> CommandResult<()> {
 /// matches. On a bind failure the token is renewed (database and live value)
 /// and the failure is stored in `mcp.start_failure` and returned. A
 /// successful start clears the failure and stores the marker for the token it
-/// serves.
+/// serves; when that write fails the server keeps running and
+/// `mcp.token_suspect` stays set.
 pub async fn start_server(
     mcp: &McpState,
     config: mcp_server::McpServerConfig,
@@ -172,6 +184,7 @@ pub async fn start_server(
             McpStartFailure {
                 port_in_use: false,
                 token_renewed: false,
+                marker_failed: false,
             },
         ));
     }
@@ -180,7 +193,8 @@ pub async fn start_server(
             mcp,
             McpStartFailure {
                 port_in_use: false,
-                token_renewed: must_renew,
+                token_renewed: false,
+                marker_failed: true,
             },
         ));
     }
@@ -201,6 +215,7 @@ pub async fn start_server(
                 McpStartFailure {
                     port_in_use,
                     token_renewed,
+                    marker_failed: false,
                 },
             ))
         }
@@ -252,6 +267,8 @@ fn mark_started(mcp: &McpState, tokens: &TokenSource<'_>) {
         mcp.token.get().expose_secret(),
     ) {
         Ok(()) => mcp.token_suspect.store(false, Ordering::SeqCst),
+        // `token_suspect` stays set; while the server runs the settings show
+        // it as the "marker not stored" notice (`build_dto`).
         Err(err) => tracing::warn!(
             origin = "mcp",
             code = err.code.unwrap_or("none"),

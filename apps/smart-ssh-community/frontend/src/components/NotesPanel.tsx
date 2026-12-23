@@ -19,10 +19,9 @@ interface NotesPanelProps {
   /** Nach erfolgreichem Speichern/Rollback — Elternformular lädt den
    * Server/die Gruppe neu, damit `currentNotes` aktuell bleibt. */
   onNotesChanged: () => void;
-  /** Spec 0058, Teil 2 (Etappe-4-Review-Fund): "Mache ich selbst" im
-   * Kürzungs-Vorschlags-Dialog öffnete bisher nur das Server-Formular, ohne
-   * zum Notizfeld zu scrollen/es zu fokussieren — der Nutzer musste es
-   * erst suchen. `true` genau dann, wenn dieses Formular DESHALB geöffnet
+  /** Spec 0058, Teil 2: "Mache ich selbst" im
+   * Kürzungs-Vorschlags-Dialog öffnet das Server-Formular und scrollt zum
+   * Notizfeld bzw. fokussiert es. `true` genau dann, wenn dieses Formular DESHALB geöffnet
    * wurde (einmalig beim Mounten ausgewertet, s. Effekt unten); Default
    * `false` für den regulären Aufruf über die Sidebar-Navigation. */
   autoFocus?: boolean;
@@ -46,7 +45,7 @@ export function NotesPanel({ target, currentNotes, onNotesChanged, autoFocus = f
   // gleichzeitig möglich — standardmäßig leer (alles eingeklappt).
   const [expandedRevisionIds, setExpandedRevisionIds] = useState<Set<string>>(new Set());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  // Spec 0058, Teil 1 (Etappe 5): Der Hinweis erscheint für Server und
+  // Spec 0058, Teil 1: Der Hinweis erscheint für Server und
   // Gruppen; "jetzt zusammenfassen" nur für Server,
   // `NoteTargetSelector::CurrentServer` kennt keine Gruppen-Variante (s. `orchestration::execute_note_shrink_request`).
   const largeNote = useLargeNote("Server" in target ? target.Server : null, draft);
@@ -61,8 +60,7 @@ export function NotesPanel({ target, currentNotes, onNotesChanged, autoFocus = f
       textareaRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       // `preventScroll`: `scrollIntoView({ behavior: "smooth" })` direkt
       // darüber startet ein animiertes Scrollen, das ein nachfolgendes
-      // `.focus()` ohne dieses Flag sofort (unanimiert) abbrechen würde
-      // (spec-reviewer-Fund, Review dieses Schritts).
+      // `.focus()` ohne dieses Flag sofort (unanimiert) abbrechen würde.
       textareaRef.current?.focus({ preventScroll: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- focus the note once on mount
