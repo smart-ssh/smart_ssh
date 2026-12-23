@@ -265,6 +265,8 @@ pub async fn compute_delete_server_result(
 /// `#[tauri::command]`-Handler, der `State<'_, AppState>` braucht und in
 /// keinem Unit-Test erreichbar wäre; genau dieselbe Funktion läuft in
 /// Produktion und im Test.
+/// Issue #2082: with `confirm`, the server's id also leaves the MCP allow
+/// list first; a failure there aborts the delete.
 pub async fn delete_server(
     store: &dyn ProfileStore,
     credential_store: &(dyn CredentialStore + Send + Sync),
@@ -331,6 +333,7 @@ pub async fn list_unusable_servers(
 /// Ein **nutzbarer** Server wird hier abgelehnt: Für ihn gilt
 /// [`delete_server`], das seine Secrets aus der gelesenen Anmeldeart
 /// bestimmt. So kann dieser Weg nie zu einem lesbaren Server führen.
+/// Issue #2082: with `confirm`, the id also leaves the MCP allow list first.
 pub async fn delete_unusable_server(
     store: &dyn ProfileStore,
     credential_store: &(dyn CredentialStore + Send + Sync),
