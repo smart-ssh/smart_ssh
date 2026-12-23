@@ -601,6 +601,14 @@ pub async fn cancel_backup_import(slot: State<'_, BackupImportSlot>) -> CommandR
 mod tests {
     use super::*;
 
+    /// #2036: a backup operation that needs a restart of the host-key store
+    /// reaches the frontend under the code it shows the restart notice for.
+    #[test]
+    fn test_host_keys_restart_maps_to_its_own_code() {
+        let err = command_error(BackupOpError::HostKeysRestart);
+        assert_eq!(err.code, Some("HOST_KEYS_RESTART_REQUIRED"));
+    }
+
     /// #2033: an import into empty data needs no backup key; one that saves
     /// the previous data does.
     #[test]

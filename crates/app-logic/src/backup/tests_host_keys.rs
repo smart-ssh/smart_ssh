@@ -4,7 +4,7 @@
 use persistence_sqlite::{GroupRow, ImportPlan, SqliteProfileStore};
 
 use super::tests::{
-    build, code_secret, ctx, empty_fixture, export_to, host_keys_of, seed, state, Fixture,
+    build, code_secret, ctx, empty_fixture, export_to, host_keys_of, pending, seed, state, Fixture,
 };
 use super::*;
 use crate::host_key_store::DatabaseHostKeyStore;
@@ -264,4 +264,82 @@ fn snap_group(s: &Snapshot) -> GroupRow {
     let mut g = s.groups[0].clone();
     g.name = "renamed".into();
     g
+}
+
+/// Starting an import reads the local data, host keys included: while the
+/// store cannot show them, the start is refused (a preview, and an import into
+/// empty local data), not run on a map that lacks them.
+#[tokio::test(flavor = "multi_thread")]
+async fn start_import_is_refused_while_the_store_needs_a_restart() {
+    let a = empty_fixture().await;
+    seed(&a, &build("A", 1, 1, 1)).await;
+    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+    let file = export_to(&a, "a.sshbackup").await;
+
+    let b = empty_fixture().await;
+    let old = blob("ssh-ed25519", 4);
+    let degraded = degraded_store(&b, &old).await;
+    let safety = b.dir.path().join("safety");
+    let mut c = ctx(&b, &safety);
+    c.host_keys = &degraded;
+
+    let err = start_import(&c, &file, code_secret(&code))
+        .await
+        .expect_err("empty local data is not imported blindly");
+    assert!(matches!(err, BackupOpError::HostKeysRestart));
+    assert_eq!(
+        state(&b).await.counts(),
+        state(&empty_fixture().await).await.counts()
+    );
+}
+
+/// Closes the sessions by making the host-key store lose its keys, as a
+/// failed reload would while the import runs.
+struct DegradeOnClose<'a>(&'a DatabaseHostKeyStore, &'a Fixture);
+
+#[async_trait::async_trait]
+impl OpenSessions for DegradeOnClose<'_> {
+    fn affected(&self) -> usize {
+        0
+    }
+    async fn close_affected(&self) {
+        self.1
+            .db
+            .security_store(tokio::runtime::Handle::current())
+            .break_host_key_reads_for_tests()
+            .await;
+        assert!(self.0.reload().await.is_err());
+    }
+}
+
+/// The transaction compares the local data with the safety backup, host keys
+/// included: when the store needs a restart by then it cannot show them, which
+/// counts as changed and nothing is replaced.
+#[tokio::test(flavor = "multi_thread")]
+async fn confirmed_import_is_refused_when_the_store_needs_a_restart_meanwhile() {
+    let a = empty_fixture().await;
+    seed(&a, &build("A", 2, 2, 2)).await;
+    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+    let file = export_to(&a, "a.sshbackup").await;
+
+    let b = empty_fixture().await;
+    seed(&b, &build("B", 1, 1, 1)).await;
+    BackupKey::create_with_code(&b.backup).await.unwrap();
+    let before = state(&b).await.counts();
+    let safety = b.dir.path().join("safety");
+    let sessions = DegradeOnClose(&b.host_keys, &b);
+    let mut c = ctx(&b, &safety);
+    c.sessions = &sessions;
+
+    let p = pending(start_import(&c, &file, code_secret(&code)).await.unwrap());
+    let err = p
+        .confirm(&c)
+        .await
+        .expect_err("the precondition cannot compare the host keys");
+    assert!(matches!(err, BackupOpError::Conflict), "{err:?}");
+    b.db.security_store(tokio::runtime::Handle::current())
+        .restore_host_key_reads_for_tests()
+        .await;
+    b.host_keys.reload().await.unwrap();
+    assert_eq!(state(&b).await.counts(), before, "local data unchanged");
 }
