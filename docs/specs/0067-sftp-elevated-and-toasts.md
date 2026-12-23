@@ -330,8 +330,8 @@ erscheint nie.
   gekennzeichnet.
 - KI und MCP erreichen den erhöhten Kanal nie.
 - Ein Sudo-Passwort wird nur verwendet, wenn es im Server-Profil gespeichert
-  ist, sudo es ausdrücklich verlangt, und nur nach dem Prompt-Marker, genau
-  einmal. Sonst gilt `sudo -n`; fehlende Berechtigung scheitert sofort und
+  ist, sudo es ausdrücklich verlangt, und nur, wenn der Prompt-Marker die
+  ganze letzte Zeile von stderr ist, genau einmal. Sonst gilt `sudo -n`; fehlende Berechtigung scheitert sofort und
   verständlich, nie durch Hängen.
 - Das Audit des Einschaltens nennt, wie sudo authentifiziert hat
   (`nopasswd` oder `password`), nie das Passwort.
