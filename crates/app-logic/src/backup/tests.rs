@@ -1579,6 +1579,13 @@ async fn failure_inside_the_transaction_changes_nothing() {
             .unwrap_err();
         assert!(matches!(err, BackupOpError::Store(_)), "{err:?}");
         assert_eq!(state(&f).await, before, "after failing at {step}");
+        // The database rows, not just the running store (the host-key write
+        // precedes the "delete" step).
+        assert_eq!(
+            host_keys_of(&f.db).await.entries(),
+            f.host_keys.entries(),
+            "database host keys after failing at {step}"
+        );
     }
     apply_changes(&f.backup, &f.host_keys, &cs).await.unwrap();
     assert_ne!(state(&f).await, before);

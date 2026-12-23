@@ -72,8 +72,8 @@ pub async fn read_snapshot(
 /// Applies `changes` in **one** database transaction. The content after the
 /// changes must pass the validation of the import; otherwise, and on any
 /// failure while writing, nothing changes. Host-key changes are written in
-/// the same transaction (I5) and the running store reloads after the commit. After the commit the data-change notification
-/// (views reload) fires for the affected kinds.
+/// the same transaction (I5) and the running store reloads after the commit.
+/// The data-change notification (views reload) fires for the affected kinds.
 pub async fn apply_changes(
     store: &SqliteBackupStore,
     host_keys: &DatabaseHostKeyStore,

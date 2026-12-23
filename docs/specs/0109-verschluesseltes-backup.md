@@ -181,7 +181,7 @@ Pflicht, weil ERHÖHT. Kennungen sind stabil.
 13. **Strenges Lesen und Grenzen.** Doppelte Schlüssel, unbekannte Felder, ungültige UUID, Verweis auf einen fehlenden Server, Schleife in Jump-Host-Kette und im Gruppenbaum, doppelte ID, Längen und Zahlen über F12, eine „Zip-Bomb"-artige Längenangabe, Verschachtelung über 32: jeweils abgelehnt ohne Panic und ohne nennenswerten Speicher; ein Fuzz-Lauf über Kopf und Abschnitts-Rahmen stürzt nie ab.
 14. **Master-Passwort-Modus.** Export und Import laufen im entsperrten Master-Passwort-Modus; im gesperrten Zustand sind sie nicht erreichbar. Der Backup-Schlüssel ist nach Neustart noch da, in keiner Backup-Datei.
 15. **Backup-Schlüssel getrennt.** Weder Datenbank- noch Wurzelschlüssel noch Backup-Schlüssel stehen in der Datei; ein Import ändert den Backup-Schlüssel nicht.
-16. **Host-Keys atomar.** Wird der Prozess nach dem Commit, aber vor dem Schreiben der Host-Keys in ihren Speicher beendet, schließt der nächste Start die Übernahme ab, bevor eine Verbindung entsteht.
+16. **Host-Keys atomar.** Die Host-Keys werden in der Import-Transaktion ersetzt. Bei Abbruch oder Fehler davor bleiben die alten unverändert, nie eine Mischung aus alten und neuen; der laufende Host-Key-Speicher lädt nach dem Abschluss neu.
 17. **UI-Trennung.** Der Hinweis im ssh_config-Export erscheint auf Deutsch und Englisch; Titel und Ort beider Funktionen unterscheiden sich; eine Backup-Datei im ssh_config-Import und umgekehrt wird abgelehnt.
 18. **Erster Export.** Ohne Bestätigung „Code notiert" wird nichts geschrieben; der Code ist danach nicht mehr abrufbar; eine Passphrase unter 12 Zeichen wird abgelehnt.
 19. **Logs.** Nach Export und Import enthält das Log weder Code noch Passphrase noch Inhalte.

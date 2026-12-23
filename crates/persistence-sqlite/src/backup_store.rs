@@ -15,7 +15,6 @@ use serde::{Deserialize, Serialize};
 use sqlx::sqlite::SqlitePool;
 use sqlx::Row;
 use uuid::Uuid;
-
 use zeroize::Zeroize;
 
 use crate::security_store::{self, HostKeyRecord};
