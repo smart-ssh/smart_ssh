@@ -843,9 +843,9 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
 }
 
 /// Issue #1735: the privileged backup must not overwrite or write through
-/// whatever already sits at the backup name. It copies to a random sibling,
-/// links it to the backup name without `-f` (fails on an existing name), and
-/// removes the sibling; a failing `ln` fails the write before `install`.
+/// whatever already sits at the backup name. It copies into a private directory
+/// at a random sibling name, links the copy to the backup name without `-f`
+/// (fails on an existing name), and removes the copy and the directory; a failing `ln` fails the write before `install`.
 #[tokio::test]
 async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
     let path = "/etc/nginx/nginx.conf";

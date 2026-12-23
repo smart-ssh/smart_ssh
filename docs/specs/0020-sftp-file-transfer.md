@@ -214,8 +214,10 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
 4. Das Backup aus 4.2, Punkt 4 entsteht in diesem Fall ebenfalls mit Sudo
    (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre. Auch
    hier wird ein schon vorhandener Name oder Symlink am Backup-Pfad nie
-   überschrieben oder durchgeschrieben: Die Kopie entsteht zuerst unter einem
-   zufälligen Namen und wird dann ohne Überschreiben auf den Backup-Namen
+   überschrieben oder durchgeschrieben: Die Kopie entsteht zuerst in einem neuen,
+   exklusiv angelegten Verzeichnis unter einem zufälligen Namen (existiert
+   dort schon irgendein Eintrag, bricht das Backup ab und lässt ihn
+   unangetastet; Kopie und Verzeichnis werden danach entfernt) und wird dann ohne Überschreiben auf den Backup-Namen
    gelinkt. Die App prüft über SFTP vor dem Linken, dass der Backup-Name
    noch frei ist, und danach, dass er eine reguläre Datei ist, die mit der
    Zwischenkopie in Größe, Rechten, Eigentümer, Gruppe und Änderungszeit

@@ -214,7 +214,7 @@ async fn test_sudo_backup_existing_private_dir_name_fails_closed_without_cleanup
         error["message"]
             .as_str()
             .unwrap()
-            .contains("already exists"),
+            .contains("private directory"),
         "{error}"
     );
     for forbidden in ["ln -n", "rm -f", "rmdir", "install"] {

@@ -22,8 +22,8 @@ const EXIT_FILE_SIZE_LIMIT: i32 = 153;
 const ULIMIT_BLOCK_BYTES: u64 = 512;
 
 /// Exit status the copy script reports when `mkdir` of the private directory
-/// failed because something already sits at its name. Nothing was created
-/// then, so the cleanup must not touch that name.
+/// failed, most likely because something already sits at its name. Nothing was
+/// created then, so the cleanup must not touch that name.
 const EXIT_PRIVATE_DIR_EXISTS: i32 = 154;
 
 /// The privileged copy of `path` to `tmp`, a file inside the new directory
@@ -117,8 +117,9 @@ fn is_cp_copy_error_too_large(stderr: &str, tmp: &str) -> bool {
 /// matches the sibling in size, mode, owner, group and modification time
 /// (SFTP has no inode, so this is the strongest identity check available).
 /// Anything else, or a failed check, fails the backup, and a stray entry
-/// inside a directory is removed. The sibling is removed whether or not the
-/// copy, the link or the checks succeeded; the first error wins. An entry
+/// inside a directory is removed. The copy and its directory are removed
+/// whether or not the copy, the link or the checks succeeded (after a failed
+/// `mkdir` nothing is removed); the first error wins. An entry
 /// whose removal fails is named in the error (`SshError::LeftoverOnServer`),
 /// which keeps the code of the first error. The copy is bounded by `old_size`
 /// (see [`privileged_copy_command`]); hitting that bound fails with
@@ -140,7 +141,7 @@ pub(super) async fn copy_to_backup_via_sudo(
         // Something else owns the directory name: report it and clean up nothing.
         Ok(output) if output.exit_code == Some(EXIT_PRIVATE_DIR_EXISTS) => {
             return Err(SshError::ChannelError(format!(
-                "Backup aborted: '{dir}' already exists; the file was not changed"
+                "Backup aborted: could not create the private directory '{dir}' (it may already exist); the file was not changed"
             )));
         }
         Ok(output) if output.exit_code != Some(0) && hit_file_size_limit(&output, &tmp) => {
