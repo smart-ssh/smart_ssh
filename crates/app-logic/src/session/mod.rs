@@ -855,8 +855,9 @@ impl Session {
     /// summary and system context parts stay untouched. The normal SFTP
     /// channel is emptied (it belonged to the old transport) and reopened
     /// from the new one at once, with the exec fallback of the connect
-    /// (issue #1666). Elevated state lives outside the session
-    /// and is dropped by the caller.
+    /// (issue #1666), and the command shell is probed again under a fresh
+    /// deadline. Elevated state lives outside the session and is dropped by
+    /// the caller.
     async fn replace_connection(
         &self,
         mut transport: Box<dyn SshTransport>,
