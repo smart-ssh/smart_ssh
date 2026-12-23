@@ -95,7 +95,7 @@ stage_rust() {
 # `grep` exits 1 for "no match" (the good case) and above 1 for an error, which
 # must fail the check instead of reading as "nothing found".
 stage_boundary() {
-  local tree_output found rc
+  local tree_output found rc ws_manifest want first rest
   step "app-logic is Tauri-free (Spec 0084, A3)"
   if ! tree_output="$(cargo tree -p app-logic -e normal,build,dev --all-features --locked --prefix none)"; then
     echo "::error::cargo tree -p app-logic failed - boundary check (Spec 0084 A3) could not run"
@@ -124,14 +124,33 @@ stage_boundary() {
     echo "::error::cargo tree for crates/shell-syntax failed - boundary check (ADR 0176) could not run"
     exit 1
   fi
-  rc=0
-  printf '%s\n' "$tree_output" | sed -n 1p | grep -qE ' \(.*crates[/\\]shell-syntax\)$' || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    echo "::error::first line of the cargo tree is not the crate at crates/shell-syntax (grep exit $rc) - boundary check (ADR 0176) could not run"
+  # Both paths come from cargo itself and are compared as text after turning `\`
+  # into `/`, so a nested `crates/shell-syntax` elsewhere in the repo does not match.
+  if ! ws_manifest="$(cargo locate-project --workspace --message-format plain --locked)"; then
+    echo "::error::cargo locate-project failed - boundary check (ADR 0176) could not run"
     exit 1
   fi
+  want="${ws_manifest%/Cargo.toml}"
+  want="${want%\\Cargo.toml}"
+  want="$(printf '%s' "$want" | tr '\\' '/')/crates/shell-syntax"
+  first="${tree_output%%$'\n'*}"
+  first="$(printf '%s' "$first" | tr '\\' '/')"
+  case "$first" in
+    *" ($want)") ;;
+    *)
+      echo "::error::first line of the cargo tree is not the workspace crate at crates/shell-syntax ($first) - boundary check (ADR 0176) could not run"
+      exit 1
+      ;;
+  esac
+  # Everything after the first line is a dependency. Dropping the line by
+  # parameter expansion (not a pipeline stage) keeps a tool failure from reading
+  # as "nothing found".
+  case "$tree_output" in
+    *$'\n'*) rest="${tree_output#*$'\n'}" ;;
+    *) rest="" ;;
+  esac
   rc=0
-  found="$(printf '%s\n' "$tree_output" | sed 1d | grep -E '.')" || rc=$?
+  found="$(printf '%s' "$rest" | grep -E '.')" || rc=$?
   if [ "$rc" -gt 1 ]; then
     echo "::error::grep failed (exit $rc) - boundary check (ADR 0176) could not run"
     exit 1
