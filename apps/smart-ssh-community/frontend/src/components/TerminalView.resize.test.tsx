@@ -190,4 +190,26 @@ describe("TerminalView resize reporting (#2020)", () => {
     fire();
     expect(terminalResize).toHaveBeenCalledTimes(2);
   });
+
+  it("an older send rejecting while a newer one is in flight does not clear its pending guard (#2070)", async () => {
+    const { fire } = await mount();
+    const settlers: { res: () => void; rej: (e: Error) => void }[] = [];
+    terminalResize.mockImplementation(
+      () => new Promise<void>((res, rej) => settlers.push({ res, rej })),
+    );
+    h.next = { cols: 100, rows: 30 };
+    fire();
+    h.next = { cols: 90, rows: 20 };
+    fire();
+    expect(terminalResize).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      settlers[0].rej(new Error("gone"));
+    });
+    fire();
+    expect(terminalResize).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      settlers[1].res();
+    });
+    terminalResize.mockImplementation((..._a: unknown[]) => Promise.resolve());
+  });
 });
