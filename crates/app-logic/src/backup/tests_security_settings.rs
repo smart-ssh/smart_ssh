@@ -369,3 +369,31 @@ async fn the_provider_change_carries_the_name_from_the_backup() {
         assert_eq!(c[0].provider_name.as_deref(), name);
     }
 }
+
+/// #2033, review: a file whose security section is empty lists nothing, yet
+/// replaces the local section; if that cannot be read, the import still waits
+/// for the confirmation, and with a readable section it runs at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_empty_file_section_over_an_unreadable_local_one_still_asks() {
+    let a = empty_fixture().await;
+    let mut snap = build("A", 1, 1, 1);
+    snap.security_settings = Some(vec![]);
+    seed(&a, &snap).await;
+    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+    let file = write_file(&a, &snap, "empty-section.sshbackup").await;
+
+    let unreadable = empty_fixture().await;
+    sqlx_set_setting(&unreadable, "redRiskAlwaysConfirm", "\"yes\"").await;
+    let safety = unreadable.dir.path().join("safety");
+    let start = start_import(&ctx(&unreadable, &safety), &file, code_secret(&code))
+        .await
+        .unwrap();
+    assert!(matches!(start, ImportStart::NeedsConfirmation(_)));
+
+    let readable = empty_fixture().await;
+    let safety = readable.dir.path().join("safety");
+    let start = start_import(&ctx(&readable, &safety), &file, code_secret(&code))
+        .await
+        .unwrap();
+    assert!(matches!(start, ImportStart::Imported(_)));
+}

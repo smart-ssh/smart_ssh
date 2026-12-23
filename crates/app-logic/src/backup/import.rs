@@ -179,8 +179,9 @@ pub async fn start_import(
 
 /// Like [`start_import`] for a [`Snapshot`] the caller already holds in
 /// memory: validates it, then imports directly into empty local data (when no
-/// security setting changes and the local ones could be compared) or returns [`ImportStart::NeedsConfirmation`]. Nothing is written to disk
-/// by this function itself; a rejected snapshot changes no local data.
+/// security setting changes and the local ones could be compared) or returns
+/// [`ImportStart::NeedsConfirmation`]. Nothing is written to disk by this
+/// function itself; a rejected snapshot changes no local data.
 pub async fn start_import_snapshot(
     ctx: &ImportContext<'_>,
     snapshot: Snapshot,
