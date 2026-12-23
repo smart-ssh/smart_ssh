@@ -48,18 +48,19 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
     // A number or `{name}` before a redirection is a descriptor in some
     // shells and an argument in others (`nice -n 10>f sftp-server` hands the
     // program name to `-n` only in the second reading), and the kinds
-    // (quoted, several digits, `{name}`) are decided independently: walk
-    // every subset of the kinds present, any finding counts.
+    // (quoted, several digits, `{name}` by kind of name) are decided
+    // independently: walk every subset of the kinds present, a finding ends
+    // the walk.
     let present = words.iter().fold(0, |kinds, word| kinds | word.fd_class);
-    (0..=FD_ALL)
-        .filter(|kinds| kinds & !present == 0)
-        .map(|kinds| walk_words(&words, kinds, depth, strict))
-        .reduce(|a, b| match (a, b) {
-            (WordCheck::Found, _) | (_, WordCheck::Found) => WordCheck::Found,
-            (WordCheck::TooDeep, _) | (_, WordCheck::TooDeep) => WordCheck::TooDeep,
-            _ => WordCheck::Clean,
-        })
-        .unwrap_or(WordCheck::Clean)
+    let mut result = WordCheck::Clean;
+    for kinds in (0..=FD_ALL).filter(|kinds| kinds & !present == 0) {
+        match walk_words(&words, kinds, depth, strict) {
+            WordCheck::Found => return WordCheck::Found,
+            WordCheck::TooDeep => result = WordCheck::TooDeep,
+            WordCheck::Clean => {}
+        }
+    }
+    result
 }
 
 /// One reading of the words of a command (see [`sftp_server_word_check_mode`]):

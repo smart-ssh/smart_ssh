@@ -405,3 +405,34 @@ fn word_walk_reads_each_kind_of_descriptor_word_on_its_own() {
         );
     }
 }
+
+/// One shell reads `{name}` words of different kinds of name (ASCII
+/// identifier, non-ASCII name, leading digit) differently, so the kinds are
+/// walked independently of each other and of the other doubtful words.
+#[test]
+fn word_walk_reads_each_kind_of_named_descriptor_on_its_own() {
+    for command in [
+        // the ASCII name is a descriptor, the non-ASCII one is `-u`'s value
+        "sudo -u {fd}>/dev/null {é}>/dev/null sftp-server",
+        // the other way round
+        "sudo -u {é}>/dev/null {fd}>/dev/null sftp-server",
+        "sudo -u {fd}>/dev/null {1a}>/dev/null sftp-server",
+        "sudo -u {1a}>/dev/null {fd}>/dev/null sftp-server",
+        "sudo -u {é}>/dev/null {1a}>/dev/null sftp-server",
+        "sudo -u {1a}>/dev/null {é}>/dev/null sftp-server",
+        // three kinds of name and a number in one command
+        "sudo -u {1a}>/dev/null {fd}>/dev/null {é}>/dev/null 10>/dev/null sftp-server",
+        "sudo -u 10>/dev/null {é}>/dev/null {fd}>/dev/null {1a}>/dev/null sftp-server",
+    ] {
+        assert_eq!(
+            super::sftp_word_check::sftp_server_word_check_for_tests(command),
+            "found",
+            "{command}"
+        );
+        assert_eq!(
+            RuleBasedRiskClassifier.classify(command).server_risk,
+            RiskLevel::Red,
+            "not red: {command}"
+        );
+    }
+}
