@@ -143,7 +143,8 @@ Betriebssystem ab).
   jede nicht ausgenommene Sicherheitslücke färben den Job rot. Hinweise
   (`unmaintained`, `unsound`) und zurückgezogene Crate-Versionen (yanked)
   bleiben sichtbare Warnungen im Protokoll und blockieren nicht. Kein
-  Schritt darf seinen Fehlschlag verschlucken.
+  Schritt darf seinen Fehlschlag verschlucken. Beide Prüfungen laufen auch
+  für das Fuzz-Projekt von `shell-syntax` mit seinem eigenen Lockfile.
 - **A12 — Erlaubte Lizenzen.** Erlaubt sind nur Lizenzen auf einer festen
   Liste (permissive Lizenzen wie MIT, Apache-2.0, BSD, ISC, Zlib, Unicode).
   GPL, AGPL und LGPL stehen nicht darauf: Ein solcher Fund ist rot und
@@ -154,7 +155,8 @@ Betriebssystem ab).
   `check-license-compat`.
   Die Lizenzen `blessing` und WTFPL sind nur für die gebündelte
   SQLCipher-Quelle (`sqlcipher-src`) als Einzel-Ausnahme erlaubt, nicht
-  allgemein.
+  allgemein. Ebenso ist NCSA nur für `libfuzzer-sys` erlaubt, das nur das
+  Fuzz-Projekt von `shell-syntax` nutzt.
   Die Liste gilt für
   Drittabhängigkeiten, nicht für die eigenen, unveröffentlichten Crates des
   Workspace. Dieselbe Liste gilt auch für die Drittlizenzen des Frontends

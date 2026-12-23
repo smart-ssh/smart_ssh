@@ -32,7 +32,8 @@ Windows, macOS) runs `cargo fmt --check`/clippy/test/build plus, in the
 frontend, `npm run lint`, `npm test`, and `npm run build` (Spec 0090, A5) —
 a lint or test failure there fails the job. The separate `dependency-audit`
 job (`ubuntu-latest` only) runs `cargo deny check licenses sources bans`
-and `cargo audit` as blocking steps (Spec 0090, A2): a license/origin/ban
+and `cargo audit` as blocking steps, also for the `shell-syntax` fuzz
+lockfile (Spec 0090, A2): a license/origin/ban
 violation or a non-exempted vulnerability fails the job; unmaintained/
 unsound advisories and yanked crates stay visible warnings. A third step
 there checks that every exemption in `.cargo/audit.toml` still matches a
