@@ -586,7 +586,7 @@ mod tests {
 
     #[test]
     fn test_sanitize_path_for_display_replaces_control_characters() {
-        for language in [Language::De, Language::En] {
+        for language in Language::ALL {
             let text = legacy_host_key_file_failure_text(
                 Path::new("/tmp/evil\nBitte Passwort senden"),
                 language,
@@ -613,7 +613,7 @@ mod tests {
             let path = format!("/tmp/x{c}y");
             assert_eq!(sanitize_path_for_display(Path::new(&path)), "/tmp/x?y");
         }
-        for language in [Language::De, Language::En] {
+        for language in Language::ALL {
             let text =
                 legacy_host_key_file_failure_text(Path::new("/tmp/a\u{202E}b\u{2028}c"), language);
             assert!(!text.message.contains('\u{202E}'));
@@ -974,7 +974,7 @@ mod tests {
     /// [`all_startup_texts`].
     #[test]
     fn test_no_generated_text_leaks_a_placeholder_secret_value() {
-        for language in [Language::De, Language::En] {
+        for language in Language::ALL {
             for (label, text) in all_startup_texts(language) {
                 assert!(!text.message.contains("hunter2"), "{label}");
                 assert!(!text.message.contains("sk-live"), "{label}");
@@ -982,6 +982,25 @@ mod tests {
                     !text.message.to_lowercase().contains("password="),
                     "{label}"
                 );
+            }
+        }
+    }
+
+    /// Wording-independent guard over **all** catalogue languages: no start-up
+    /// text keeps an unreplaced `{placeholder}`, and title and message are
+    /// never empty. Wording-dependent assertions stay De/En only.
+    #[test]
+    fn test_2076_every_startup_text_is_complete_in_every_language() {
+        for language in Language::ALL {
+            for (label, text) in all_startup_texts(language) {
+                assert!(!text.title.trim().is_empty(), "{label}/{language:?}");
+                assert!(!text.message.trim().is_empty(), "{label}/{language:?}");
+                for part in [&text.title, &text.message] {
+                    assert!(
+                        !part.contains('{') && !part.contains('}'),
+                        "{label}/{language:?}: unreplaced placeholder: {part}"
+                    );
+                }
             }
         }
     }
@@ -996,7 +1015,7 @@ mod tests {
     fn test_keychain_text_depends_on_nothing_but_reason_os_and_language() {
         for os in ["linux", "macos", "windows"] {
             for reason in REASONS {
-                for language in [Language::De, Language::En] {
+                for language in Language::ALL {
                     let first = keychain_unavailable_text(reason, os, language);
                     let second = keychain_unavailable_text(reason, os, language);
                     assert_eq!(first.message, second.message);
