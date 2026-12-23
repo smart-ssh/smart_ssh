@@ -456,7 +456,7 @@
       "exact": "Přesně: {{patterns}}",
       "exactPerSegment": "Přesně po částech: {{patterns}}",
       "pathScoped": "Stejný adresář: {{patterns}}",
-      "lastArgOpen": "Libovolný poslední argument: {{patterns}}",
+      "lastArgOpen": "Libovolné další argumenty: {{patterns}}",
       "subcommand": "Všechna volání `{{names}}`: {{patterns}}",
       "tool": "Všechna volání `{{names}}`: {{patterns}}"
     },

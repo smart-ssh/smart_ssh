@@ -93,6 +93,10 @@ gespeicherte ungültige Regel bleibt wirkungslos, wird aber sichtbar gemacht
     zusätzlich der strenge Zweig mit normalisierten Pfaden und ohne `/` für `*`.
   - Exakt ist immer gültig.
 
+  Die genauere Abgleichsform einer Allow-Regel (Spec 0002, Abschnitt 2) ist
+  keine weitere Übersetzung, die ein Muster ungültig macht: Was als Deny-/
+  Confirm-Muster gültig ist, bleibt gültig.
+
   Der Fehler trägt den Fehlertext der Bibliothek.
 - **3.1.2** Anlegen und Ändern einer Regel prüfen das Muster, **bevor**
   geschrieben wird. Bei einem Fehler wird nichts gespeichert (Anlegen), und die

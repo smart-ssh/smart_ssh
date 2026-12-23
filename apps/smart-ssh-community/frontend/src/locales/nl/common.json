@@ -454,7 +454,7 @@
       "exact": "Precies: {{patterns}}",
       "exactPerSegment": "Precies per onderdeel: {{patterns}}",
       "pathScoped": "Zelfde map: {{patterns}}",
-      "lastArgOpen": "Elk laatste argument: {{patterns}}",
+      "lastArgOpen": "Alle verdere argumenten: {{patterns}}",
       "subcommand": "Alle `{{names}}`-aanroepen: {{patterns}}",
       "tool": "Alle `{{names}}`-aanroepen: {{patterns}}"
     },
