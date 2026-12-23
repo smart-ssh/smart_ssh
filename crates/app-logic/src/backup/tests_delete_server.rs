@@ -215,6 +215,44 @@ async fn import_without_security_settings_removes_the_replaced_servers_from_the_
     assert_eq!(allow_list(&f).await, serde_json::json!(["not-a-uuid"]));
 }
 
+/// An import whose file carries an allow list drops every id without a server
+/// in the imported result (also one that was never a local server and any
+/// spelling), keeps the ids of imported servers and other entries. Fails when
+/// the list is written as the file has it.
+#[tokio::test(flavor = "multi_thread")]
+async fn import_with_security_settings_drops_ids_without_an_imported_server() {
+    let f = empty_fixture().await;
+    let snap = without_server_secrets(build("Q", 1, 0, 0));
+    seed(&f, &snap).await;
+    let mut incoming = without_server_secrets(build("R", 1, 0, 0));
+    let (kept, unknown) = (incoming.servers[0].id, uuid::Uuid::new_v4());
+    incoming.security_settings = Some(vec![SecuritySettingEntry {
+        key: "mcpServerAllowedServerIds".into(),
+        value: serde_json::json!([
+            snap.servers[0].id.to_string().to_uppercase(),
+            unknown.to_string(),
+            kept.to_string(),
+            uuid::Uuid::nil().to_string(),
+            "not-a-uuid"
+        ]),
+    }]);
+    let plan = persistence_sqlite::ImportPlan {
+        data: incoming.to_database(),
+        archive_folder: None,
+        now: chrono::Utc::now().to_rfc3339(),
+        pending_host_keys: serde_json::to_string(&incoming.host_keys).unwrap(),
+    };
+    f.backup.apply_import(&plan).await.unwrap();
+    assert_eq!(
+        allow_list(&f).await,
+        serde_json::json!([
+            kept.to_string(),
+            uuid::Uuid::nil().to_string(),
+            "not-a-uuid"
+        ])
+    );
+}
+
 /// While the move of the security settings is pending the allow list cannot
 /// be edited: a change set that removes a server fails and nothing is written.
 #[tokio::test(flavor = "multi_thread")]

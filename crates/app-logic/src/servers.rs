@@ -260,7 +260,9 @@ pub async fn compute_delete_server_result(
 /// `tauri::State` — `commands::delete_server` ruft sie nach dem
 /// lokalen-Pseudo-Server-Ausschluss (vor jedem Store-Zugriff) auf und
 /// räumt danach nach einem bestätigten Löschen den Eintrag in den
-/// UI-Einstellungen „Hinweis ausgeblendet“ ab. Die
+/// UI-Einstellungen „Hinweis ausgeblendet“ und die Kennung in der laufenden
+/// MCP-Freigabeliste ab (die gespeicherte Liste bereinigt diese Funktion
+/// selbst, siehe unten). Die
 /// "ohne Bestätigung wird nichts gelöscht"-Garantie liegt hier und nicht im
 /// `#[tauri::command]`-Handler, der `State<'_, AppState>` braucht und in
 /// keinem Unit-Test erreichbar wäre; genau dieselbe Funktion läuft in

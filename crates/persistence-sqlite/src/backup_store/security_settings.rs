@@ -1,7 +1,6 @@
 //! The security settings in a backup snapshot (Spec 0109, C1).
 
 use sqlx::Row;
-use uuid::Uuid;
 
 use super::{kind, BackupStoreError};
 
@@ -73,57 +72,30 @@ pub(super) async fn replace(
     Ok(())
 }
 
-/// Key of the MCP allow list (a JSON array of server ids).
-const MCP_ALLOWED_SERVERS_KEY: &str = "mcpServerAllowedServerIds";
-
-/// Removes the ids of servers that leave the database from the MCP allow list
-/// (inside the caller's transaction), so a server restored later under the
-/// same id is not exposed to MCP clients without a new decision. Entries are
-/// matched on the parsed id; other entries stay as stored. Only narrows. While
-/// the move of the settings into the table is pending the list cannot be
-/// edited, which is an error rather than "nothing to do".
+/// Removes the ids of servers a change set deletes from the MCP allow list.
 pub(super) async fn forget_servers(
     conn: &mut sqlx::SqliteConnection,
-    removed: &[Uuid],
+    removed: &[uuid::Uuid],
 ) -> Result<(), BackupStoreError> {
-    if removed.is_empty() {
-        return Ok(());
-    }
-    if !moved(&mut *conn).await? {
-        return Err(BackupStoreError::Database(
-            "security settings not moved yet",
-        ));
-    }
-    let stored: Option<String> =
-        sqlx::query_scalar("SELECT value FROM security_settings WHERE key = ?")
-            .bind(MCP_ALLOWED_SERVERS_KEY)
-            .fetch_optional(&mut *conn)
+    crate::security_store::forget_servers(conn, removed)
+        .await
+        .map_err(|e| kind(&e))
+}
+
+/// After an import's rows are written: the MCP allow list names only servers
+/// of the imported result. Without a settings section in the file the local
+/// list stays, so replacing servers needs the settings move to be done.
+pub(super) async fn forget_missing_servers(
+    conn: &mut sqlx::SqliteConnection,
+    had_section: bool,
+    replaced_servers: bool,
+) -> Result<(), BackupStoreError> {
+    if !had_section && replaced_servers {
+        crate::security_store::ensure_settings_moved(&mut *conn)
             .await
             .map_err(|e| kind(&e))?;
-    let Some(Ok(serde_json::Value::Array(entries))) = stored
-        .as_deref()
-        .map(serde_json::from_str::<serde_json::Value>)
-    else {
-        return Ok(());
-    };
-    let kept: Vec<serde_json::Value> = entries
-        .iter()
-        .filter(|entry| {
-            entry
-                .as_str()
-                .and_then(|s| Uuid::parse_str(s).ok())
-                .is_none_or(|id| !removed.contains(&id))
-        })
-        .cloned()
-        .collect();
-    if kept.len() == entries.len() {
-        return Ok(());
     }
-    sqlx::query("UPDATE security_settings SET value = ? WHERE key = ?")
-        .bind(serde_json::Value::Array(kept).to_string())
-        .bind(MCP_ALLOWED_SERVERS_KEY)
-        .execute(&mut *conn)
+    crate::security_store::forget_missing_servers(conn)
         .await
-        .map_err(|e| kind(&e))?;
-    Ok(())
+        .map_err(|e| kind(&e))
 }

@@ -73,67 +73,28 @@ pub fn is_valid_setting(key: &str, value: &Value) -> bool {
                     .as_str()
                     .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok())
         }
-        LOCAL_SERVER_TAGS_KEY | "mcpServerAllowedServerIds" => string_array(value),
+        LOCAL_SERVER_TAGS_KEY | MCP_ALLOWED_SERVERS_KEY => string_array(value),
         "elevatedIdleTimeoutMinutes" | "mcpServerConfirmTimeoutSecs" => small_int(value),
         _ => false,
     }
 }
 
-/// Key of the MCP allow list (a JSON array of server ids).
-pub const MCP_ALLOWED_SERVERS_KEY: &str = "mcpServerAllowedServerIds";
-
 /// Error code of a failed read or write of a security setting.
 pub const SETTINGS_FAILED: &str = "SECURITY_SETTINGS_FAILED";
 
-/// Removes `id` from the MCP allow list when its server is deleted, so a
-/// server restored later under the same id is not exposed to MCP clients
-/// without a new decision. Entries are matched on the parsed id, so every
-/// UUID spelling (upper case, braces, `urn:uuid:`, without hyphens) goes.
-/// Other entries are kept as stored; nothing is written when the id is not
-/// on the list. Only ever narrows the allow list.
-///
-/// A failure is an error, never "nothing to do": a database that cannot be
-/// read or a move out of `settings.json` that has not finished means the
-/// list cannot be trusted.
+pub use persistence_sqlite::MCP_ALLOWED_SERVERS_KEY;
+
+/// Removes `id` from the stored MCP allow list when its server is deleted, so
+/// a server restored later under the same id is not exposed to MCP clients
+/// without a new decision. A failure is an error, never "nothing to do": a
+/// database that cannot be read or a move out of `settings.json` that has not
+/// finished means the list cannot be trusted.
 pub async fn forget_allowed_server(
     db: &SqliteSecurityStore,
     id: ssh_manager_core::shared::ServerId,
 ) -> CommandResult<()> {
     use crate::error::ResultCodeExt;
-    if !db
-        .migration_state()
-        .await
-        .or_code(SETTINGS_FAILED)?
-        .settings_done
-    {
-        return Err(crate::error::CommandError::with_code(
-            "the security settings are not moved into the database yet",
-            SETTINGS_FAILED,
-        ));
-    }
-    let Some(Value::Array(entries)) = db
-        .get_setting(MCP_ALLOWED_SERVERS_KEY)
-        .await
-        .or_code(SETTINGS_FAILED)?
-    else {
-        return Ok(());
-    };
-    let kept: Vec<Value> = entries
-        .iter()
-        .filter(|entry| {
-            entry
-                .as_str()
-                .and_then(|s| uuid::Uuid::parse_str(s).ok())
-                .is_none_or(|parsed| parsed != id.0)
-        })
-        .cloned()
-        .collect();
-    if kept.len() == entries.len() {
-        return Ok(());
-    }
-    db.set_settings(&[(MCP_ALLOWED_SERVERS_KEY, Value::Array(kept))])
-        .await
-        .or_code(SETTINGS_FAILED)
+    db.forget_servers(&[id.0]).await.or_code(SETTINGS_FAILED)
 }
 
 /// What the move does with a value of the wrong shape: `true` fails the move

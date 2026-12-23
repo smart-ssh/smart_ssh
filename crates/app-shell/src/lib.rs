@@ -1012,6 +1012,9 @@ pub(crate) fn spawn_post_startup_tasks(app: &tauri::AppHandle) {
             }));
     }
 
+    // Issue #2082: the live MCP allow list follows committed server changes.
+    crate::mcp_settings::follow_server_changes(app);
+
     let app = app.clone();
     // Spec 0034, Abschnitt 5: Aufräum-Job beim App-Start.
     let handle_for_retention = app.clone();
