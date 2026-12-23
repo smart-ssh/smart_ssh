@@ -63,6 +63,7 @@ pub trait SshTransport: Send + Sync {
         Ok(ExecOutcome {
             output: self.execute(command).await?,
             cancelled: false,
+            sudo_password_written: None,
         })
     }
     /// Wie [`execute_with_stdin`](Self::execute_with_stdin), aber abbrechbar
@@ -77,6 +78,7 @@ pub trait SshTransport: Send + Sync {
         Ok(ExecOutcome {
             output: self.execute_with_stdin(command, stdin).await?,
             cancelled: false,
+            sudo_password_written: None,
         })
     }
     /// Like [`execute_cancellable`](Self::execute_cancellable) /

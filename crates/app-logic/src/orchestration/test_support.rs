@@ -119,6 +119,8 @@ pub(crate) struct MockSshTransport {
     /// wartet für sie ausschließlich auf `cancel`, statt sofort
     /// zurückzukehren.
     never_completing: std::collections::HashSet<String>,
+    /// Issue #2023: what the password feed reports (`None`: nothing).
+    sudo_written: Option<bool>,
     /// Spec 0102: jedes an `execute` übergebene Kommando, wörtlich — damit
     /// ein Test prüfen kann, dass der KI-Ausführungspfad das Kommando nicht
     /// verändert (z. B. kein vorangestelltes `cd`).
@@ -175,6 +177,12 @@ impl MockSshTransport {
         delay: std::time::Duration,
     ) -> Self {
         self.delays.insert(command.into(), delay);
+        self
+    }
+
+    /// Makes the password feed report whether the password was written.
+    pub(crate) fn with_sudo_password_written(mut self, written: bool) -> Self {
+        self.sudo_written = Some(written);
         self
     }
 
@@ -236,11 +244,13 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
                     truncated: false,
                 },
                 cancelled: true,
+                sudo_password_written: None,
             });
         }
         Ok(ssh_manager_core::ssh::ExecOutcome {
             output: self.execute(command).await?,
             cancelled: false,
+            sudo_password_written: None,
         })
     }
 
@@ -307,7 +317,10 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
             .unwrap()
             .push((command.clone(), line));
         let output = self.execute(&command).await;
-        Ok(Some(Box::new(FinishedExec(Some(output)))))
+        Ok(Some(Box::new(FinishedExec(
+            Some(output),
+            self.sudo_written,
+        ))))
     }
 
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
@@ -356,7 +369,7 @@ pub(crate) fn sudo_fed_other_shell(command: &str) -> String {
 }
 
 /// A command whose result is already known.
-struct FinishedExec(Option<Result<CommandOutput, SshError>>);
+struct FinishedExec(Option<Result<CommandOutput, SshError>>, Option<bool>);
 
 #[async_trait]
 impl ssh_manager_core::ssh::RunningExec for FinishedExec {
@@ -368,6 +381,7 @@ impl ssh_manager_core::ssh::RunningExec for FinishedExec {
         Ok(ssh_manager_core::ssh::ExecOutcome {
             output: self.0.take().expect("run once")?,
             cancelled: false,
+            sudo_password_written: self.1,
         })
     }
 }
@@ -400,6 +414,7 @@ impl ssh_manager_core::ssh::RunningExec for NeverCompletingExec {
                 truncated: false,
             },
             cancelled: true,
+            sudo_password_written: None,
         })
     }
 }

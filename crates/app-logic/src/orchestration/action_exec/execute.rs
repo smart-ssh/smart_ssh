@@ -577,12 +577,19 @@ impl SudoFeedFacts {
 /// (unknown shell, non-POSIX shell syntax, `$'...'` quoting) or else the
 /// "not one simple call" reason. `None` when the command was cancelled or
 /// succeeded, did not start with `sudo`, no password is stored, the login is
-/// root, or sudo did ask.
+/// root, sudo did ask, or sudo passed its check without asking. `written` is
+/// the transport's own report (issue #2023) whether it wrote the password:
+/// `Some(true)` never gives the note; `Some(false)` gives the "no prompt" note
+/// unless the done marker line (the marker ending a stdout line, whatever
+/// precedes it) is in stdout (sudo passed its check). `None`
+/// (a transport that does not report it) falls back to looking for the markers
+/// in the output.
 pub(super) fn sudo_password_note(
     session: &Session,
     facts: &SudoFeedFacts,
     output: &CommandOutput,
     cancelled: bool,
+    written: Option<bool>,
 ) -> Option<&'static str> {
     if cancelled
         || output.exit_code == Some(0)
@@ -600,9 +607,17 @@ pub(super) fn sudo_password_note(
             None => Some(SUDO_NOTE_NOT_PLAIN),
         },
         Some((prompt, done)) => {
-            let asked = String::from_utf8_lossy(&output.stderr).contains(prompt.as_str());
-            let checked = String::from_utf8_lossy(&output.stdout).contains(done.as_str());
-            (!asked && !checked).then_some(SUDO_NOTE_NO_PROMPT)
+            let checked = done_marker_line(&output.stdout, done).is_some();
+            match written {
+                // sudo got past its check without a password (cached
+                // credentials, NOPASSWD): the failure is the command's own.
+                Some(false) => (!checked).then_some(SUDO_NOTE_NO_PROMPT),
+                Some(true) => None,
+                None => {
+                    let asked = String::from_utf8_lossy(&output.stderr).contains(prompt.as_str());
+                    (!asked && !checked).then_some(SUDO_NOTE_NO_PROMPT)
+                }
+            }
         }
     }
 }
@@ -620,14 +635,21 @@ impl SudoFeedFacts {
         let Some((_, done)) = &self.fed else {
             return;
         };
-        let line = format!("{done}\n");
-        if let Some(at) = stdout
-            .windows(line.len())
-            .position(|window| window == line.as_bytes())
-        {
-            stdout.drain(at..at + line.len());
+        if let Some(range) = done_marker_line(stdout, done) {
+            stdout.drain(range);
         }
     }
+}
+
+/// Byte range of the done marker plus its newline, wherever the marker starts
+/// in the line: a login shell may have written text without a newline just
+/// before the command, so the marker does not always start a line. The marker
+/// is unguessable per run (issue #2023).
+fn done_marker_line(stdout: &[u8], done: &str) -> Option<std::ops::Range<usize>> {
+    let line = format!("{done}\n");
+    let line = line.as_bytes();
+    let start = stdout.windows(line.len()).position(|w| w == line)?;
+    Some(start..start + line.len())
 }
 
 fn append_note(stderr: &mut Vec<u8>, note: &str) {
@@ -998,8 +1020,15 @@ pub(super) async fn execute_suggested_command(
         Ok(ExecOutcome {
             mut output,
             cancelled,
+            sudo_password_written,
         }) => {
-            if let Some(note) = sudo_password_note(session, &prepared_facts, &output, cancelled) {
+            if let Some(note) = sudo_password_note(
+                session,
+                &prepared_facts,
+                &output,
+                cancelled,
+                sudo_password_written,
+            ) {
                 append_note(&mut output.stderr, note);
             }
             prepared_facts.strip_done_marker(&mut output.stdout);
