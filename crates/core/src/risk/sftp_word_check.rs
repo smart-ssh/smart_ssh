@@ -1,7 +1,7 @@
 //! Quote-aware word check for `sftp-server` invocations (Issues #1208,
 //! #1230, #1232).
 
-use super::secret_read::{shell_words, ShellWord, FD_ALL, RESHELL_COMMANDS};
+use super::secret_read::{shell_words, ShellWord, RESHELL_COMMANDS};
 use super::wrapper_state::{WrapperState, WrapperStep};
 use crate::filter::{classify_sudo_option, SudoOption};
 
@@ -47,14 +47,35 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
     let words = shell_words(command);
     // A number or `{name}` before a redirection is a descriptor in some
     // shells and an argument in others (`nice -n 10>f sftp-server` hands the
-    // program name to `-n` only in the second reading), and the kinds
-    // (quoted, several digits, `{name}` by kind of name) are decided
-    // independently: walk every subset of the kinds present, a finding ends
-    // the walk.
-    let present = words.iter().fold(0, |kinds, word| kinds | word.fd_class);
+    // program name to `-n` only in the second reading), and each shell
+    // decides every such word on its own (by its name, which shells accept
+    // differently): walk every combination of readings of the distinct
+    // doubtful words, a finding ends the walk. More distinct words than the
+    // cap cannot be covered, so the command is not assessable.
+    let mut distinct: Vec<(&str, bool)> = Vec::new();
+    for word in words.iter().filter(|w| w.doubtful_fd) {
+        let key = (word.text.as_str(), word.quoted);
+        if !distinct.contains(&key) {
+            distinct.push(key);
+        }
+    }
+    if distinct.len() > MAX_DOUBTFUL_WORDS {
+        return WordCheck::TooDeep;
+    }
     let mut result = WordCheck::Clean;
-    for kinds in (0..=FD_ALL).filter(|kinds| kinds & !present == 0) {
-        match walk_words(&words, kinds, depth, strict) {
+    for readings in 0u32..(1 << distinct.len()) {
+        let skipped: Vec<bool> = words
+            .iter()
+            .map(|word| {
+                word.redirection
+                    || (word.doubtful_fd
+                        && distinct
+                            .iter()
+                            .position(|key| *key == (word.text.as_str(), word.quoted))
+                            .is_some_and(|bit| readings >> bit & 1 == 1))
+            })
+            .collect();
+        match walk_words(&words, &skipped, depth, strict) {
             WordCheck::Found => return WordCheck::Found,
             WordCheck::TooDeep => result = WordCheck::TooDeep,
             WordCheck::Clean => {}
@@ -63,9 +84,17 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
     result
 }
 
+/// Most distinct doubtful descriptor words read independently (2^n walks).
+const MAX_DOUBTFUL_WORDS: usize = 6;
+
 /// One reading of the words of a command (see [`sftp_server_word_check_mode`]):
-/// the doubtful descriptors of the kinds in `fd_kinds` are redirection words.
-fn walk_words(words: &[ShellWord], fd_kinds: u8, depth: usize, strict: bool) -> WordCheck {
+/// `skipped[i]` says whether word `i` is read as a redirection word.
+fn walk_words(
+    words: &[ShellWord],
+    skipped_words: &[bool],
+    depth: usize,
+    strict: bool,
+) -> WordCheck {
     let lower_texts: Vec<String> = words.iter().map(|w| w.text.to_lowercase()).collect();
     let name = |text: &str| text.rsplit('/').next().unwrap_or("").to_string();
     let has_reshell = lower_texts
@@ -96,7 +125,7 @@ fn walk_words(words: &[ShellWord], fd_kinds: u8, depth: usize, strict: bool) -> 
         // Such a word is still looked at for the program name and for code
         // it hands to a shell (`sh <<< "sftp-server"`); only its effect on
         // the command position is skipped.
-        let is_redirection = word.skipped_in(fd_kinds);
+        let is_redirection = skipped_words[idx];
         let skipped = is_redirection && !word.stage_start;
         if at_command_position && !skipped {
             if let Some(state) = in_wrapper.as_mut() {

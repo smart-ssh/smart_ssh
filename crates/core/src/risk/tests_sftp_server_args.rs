@@ -235,7 +235,7 @@ fn test_single_word_nested_code_string_mentions_stay_harmless() {
 
 /// Bash reads `&>f` as one redirection, a POSIX shell such as dash as `&`
 /// followed by `>f`: both readings stay, so the word behind the operator keeps
-/// the stage start it had before `&>` was recognised.
+/// so the word behind the operator is still read as the start of a new stage.
 #[test]
 fn an_ampersand_redirection_keeps_the_stage_start_reading() {
     for command in ["true &> sftp-server", "true &>> sftp-server"] {
@@ -435,4 +435,69 @@ fn word_walk_reads_each_kind_of_named_descriptor_on_its_own() {
             "not red: {command}"
         );
     }
+}
+
+/// Shells accept different names for `{name}>` (non-ASCII, a leading digit,
+/// `a.b`, `a[1]`), so every distinct `{...}` word before a redirection is
+/// read on its own, whatever is inside the braces. `>&-` has no file target
+/// that another rule would rate.
+#[test]
+fn word_walk_reads_each_distinct_braced_word_on_its_own() {
+    for command in [
+        "sudo -u {fd}>&- {a.b}>&- sftp-server",
+        "sudo -u {a.b}>&- {fd}>&- sftp-server",
+        "sudo -u {a[1]}>&- {fd}>&- sftp-server",
+        "sudo -u {fd}>&- {a[1]}>&- sftp-server",
+        "sudo -u {é}>&- {ß}>&- sftp-server",
+        "sudo -u {ß}>&- {é}>&- sftp-server",
+        "sudo -u {é}>&- {fd}>&- sftp-server",
+        "sudo -u {fd}>&- {é}>&- sftp-server",
+        "sudo -u {1a}>&- {é}>&- sftp-server",
+        "sudo -u {fd}>&- '2'>&- 10>&- sftp-server",
+        "sudo -u 10>&- {fd}>&- sftp-server",
+        "sudo -u {fd}>&- 10>&- sftp-server",
+        "sudo -u '2'>&- {fd}>&- sftp-server",
+        "sudo -u {fd}>&- '2'>&- sftp-server",
+        "nohup {my_fd}>&- sftp-server",
+        "sudo {a.b}>&- sftp-server",
+    ] {
+        assert_eq!(
+            super::sftp_word_check::sftp_server_word_check_for_tests(command),
+            "found",
+            "{command}"
+        );
+        assert_eq!(
+            RuleBasedRiskClassifier.classify(command).server_risk,
+            RiskLevel::Red,
+            "not red: {command}"
+        );
+    }
+}
+
+/// More distinct doubtful words than the walk can cover are not assessable
+/// (the command then asks); repeats of one word share a reading and do not
+/// count again, so a clean command with many of them stays clean.
+#[test]
+fn word_walk_fails_safe_beyond_the_cap_of_doubtful_words() {
+    let many = (0..7)
+        .map(|i| format!("{{f{i}}}>&-"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert_eq!(
+        super::sftp_word_check::sftp_server_word_check_for_tests(&format!("ls {many}")),
+        "too deep"
+    );
+    let repeated = "{fd}>&- ".repeat(40);
+    assert_eq!(
+        super::sftp_word_check::sftp_server_word_check_for_tests(&format!("ls {repeated}")),
+        "clean"
+    );
+    let six = (0..6)
+        .map(|i| format!("{{f{i}}}>&-"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert_eq!(
+        super::sftp_word_check::sftp_server_word_check_for_tests(&format!("ls {six}")),
+        "clean"
+    );
 }

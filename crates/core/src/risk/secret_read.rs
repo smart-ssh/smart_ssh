@@ -414,50 +414,27 @@ pub(super) struct ShellWord {
     /// Wörter vor dem Aufruf, sie sind keine Argumente des Programms.
     pub(super) redirection: bool,
     /// A number or `{name}` right before `<`/`>` that only some shells read as
-    /// a descriptor (a quoted one, a number of several digits, `{name}`);
-    /// the others hand it to the program as an argument. This is the kind of
-    /// doubtful descriptor it is (`FD_*` bit), `0` for any other word.
+    /// a descriptor (a quoted number, a number of several digits, any
+    /// `{...}` word whatever is inside the braces: shells differ on which
+    /// names they accept); the others hand it to the program as an argument.
     /// `redirection` stays `false` for it: callers read it both ways
-    /// ([`ShellWord::skipped`]). Real shells read the kinds independently of
-    /// each other (one shell reads `{a}` as a descriptor and `{é}` as an
-    /// argument), so the `sftp-server` walk tries every subset of the kinds present (two
-    /// words of one kind share a reading); callers that read only "all" or
-    /// "none" (`skipped`) do not see the mixes.
-    pub(super) fd_class: u8,
+    /// ([`ShellWord::skipped`]). The shells decide each such word on its own,
+    /// so the `sftp-server` walk reads each distinct one separately.
+    pub(super) doubtful_fd: bool,
     /// A quote or backslash was part of the word: it is then a descriptor
     /// only in some shells (see `fd_class`; `'2'>f` hands `2` to the program).
-    quoted: bool,
+    pub(super) quoted: bool,
     /// Next to whitespace other than space, tab and newline (non-ASCII
     /// blanks, `\r`, `\v`, `\f`), which the shell does not split at: it may
     /// be one word with its neighbour.
     split_unsure: bool,
 }
 
-/// A quoted number before `<`/`>` (`'2'>f`).
-pub(super) const FD_QUOTED: u8 = 1;
-/// An unquoted number of several digits (`10>f`).
-pub(super) const FD_MULTI_DIGIT: u8 = 2;
-/// A named descriptor whose name is an ASCII identifier (`{fd}>f`).
-pub(super) const FD_NAMED_ASCII: u8 = 4;
-/// A named descriptor with a non-ASCII name (`{é}>f`); shells differ on it.
-pub(super) const FD_NAMED_UNICODE: u8 = 8;
-/// A named descriptor whose name starts with a digit (`{1a}>f`).
-pub(super) const FD_NAMED_DIGIT: u8 = 16;
-/// Every kind of doubtful descriptor.
-pub(super) const FD_ALL: u8 =
-    FD_QUOTED | FD_MULTI_DIGIT | FD_NAMED_ASCII | FD_NAMED_UNICODE | FD_NAMED_DIGIT;
-
 impl ShellWord {
     /// Is this word removed before the program runs? `wide` also counts the
-    /// words only some shells read as a descriptor (`fd_class`).
+    /// words only some shells read as a descriptor (`doubtful_fd`).
     pub(super) fn skipped(&self, wide: bool) -> bool {
-        self.skipped_in(if wide { FD_ALL } else { 0 })
-    }
-
-    /// Same for one reading of the doubtful descriptors: those whose kind is
-    /// in `kinds` (`FD_*` bits) are descriptors, the others arguments.
-    pub(super) fn skipped_in(&self, kinds: u8) -> bool {
-        self.redirection || self.fd_class & kinds != 0
+        self.redirection || (wide && self.doubtful_fd)
     }
 
     /// Reaches the program as an argument for sure: a plain literal word that
@@ -469,29 +446,10 @@ impl ShellWord {
     /// plain literal.
     pub(super) fn certainly_an_argument(&self) -> bool {
         !(self.redirection
-            || self.fd_class != 0
+            || self.doubtful_fd
             || self.unquoted_glob
             || self.expands
             || self.split_unsure)
-    }
-}
-
-/// The `FD_*` kind of a word that is doubtful as a descriptor, else `0`.
-fn fd_class(word: &ShellWord, looks_like_fd: bool, sure_fd: bool) -> u8 {
-    if !looks_like_fd || sure_fd {
-        0
-    } else if word.quoted {
-        FD_QUOTED
-    } else if let Some(name) = word.text.strip_prefix('{') {
-        if !name.is_ascii() {
-            FD_NAMED_UNICODE
-        } else if name.starts_with(|c: char| c.is_ascii_digit()) {
-            FD_NAMED_DIGIT
-        } else {
-            FD_NAMED_ASCII
-        }
-    } else {
-        FD_MULTI_DIGIT
     }
 }
 
@@ -567,7 +525,7 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                 // `&>f`: bash reads it as one redirection, a POSIX shell such
                 // as dash as `&` (ends the stage) followed by `>f`. Both
                 // readings are kept: the word ends here and a new stage is
-                // flagged, as it was before this operator was recognised.
+                // flagged (stage start), as for any `&`.
                 '&' if chars.clone().next() == Some('>') => {
                     if in_word {
                         current.redirection = redirect_next;
@@ -586,21 +544,19 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                     if in_word {
                         // `2>` is a descriptor in every shell. A quoted
                         // number, a number of several digits and the named
-                        // descriptor `{fd}>` (bash, zsh) only in some.
+                        // descriptor `{fd}>` (bash, zsh, ksh93; each accepts other
+                        // names) only in some.
                         let looks_like_fd = operator
                             && !current.text.is_empty()
                             && (current.text.bytes().all(|b| b.is_ascii_digit())
                                 || (current.text.len() > 2
                                     && current.text.starts_with('{')
-                                    && current.text.ends_with('}')
-                                    && current.text[1..current.text.len() - 1]
-                                        .chars()
-                                        .all(|c| c.is_alphanumeric() || c == '_')));
+                                    && current.text.ends_with('}')));
                         let sure_fd = looks_like_fd
                             && !current.quoted
                             && current.text.len() == 1
                             && current.text.bytes().all(|b| b.is_ascii_digit());
-                        current.fd_class = fd_class(&current, looks_like_fd, sure_fd);
+                        current.doubtful_fd = looks_like_fd && !sure_fd;
                         current.redirection = redirect_next || sure_fd;
                         redirect_next = false;
                         words.push(std::mem::take(&mut current));
