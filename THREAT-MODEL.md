@@ -753,9 +753,15 @@ or bracket can still pass, so the client name is always the last thing of the
 text (no closing quote or app text after it) and cannot imitate the end of its
 own quote (ADR 0177); the length is capped, and on Linux, where the notification service renders markup,
 `&`, `<` and `>` are escaped. A notification has no actions: it cannot approve,
-deny or answer anything. On desktop it is only shown: a delivered notification
-stays in the notification centre after the request is over, and a click is not
-yet routed to the app. On Android a tap opens the app with the request id as
+deny or answer anything. On Linux and Windows the app removes a delivered
+notification when its request ends or the window comes to the front, and a
+click is routed to the app; it can only focus the window and show the
+request's tab (the notification offers no other action). The Linux backend
+talks to the freedesktop notification service on the user's session bus and
+the Windows backend to the WinRT toast API; both are local, add no network
+connection and send only the cleaned text above. Without a usable service the
+plugin shows the notification as before (no removal, no click routing). On
+Android a tap opens the app with the request id as
 an extra of the launch intent (a `PendingIntent` that is immutable and
 belongs to this app only); the id is parsed as a UUID and can only focus the
 app and show the tab of a request that is still pending, an unknown id does

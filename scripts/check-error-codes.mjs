@@ -12,11 +12,14 @@
 //              fails the check unless its site is listed in COMPUTED_CODE_SITES.
 //              An entry's codes must equal the literals and constants of its
 //              `mapping` function, or the code arguments of the calls of its
-//              `callers` function; an entry with neither and `codes: []` (the
+//              `callers` function; an entry with neither must have `codes: []` (the
 //              `err.code()` sites) is trusted: the code comes from the error
 //              type's own `CODES` list, which part (a) already covers.
 //              Constants resolve through the `const X: &str = "…";` items of
-//              all crates (one map; names are expected to be unique).
+//              all crates (one map by name; two constants of one name with
+//              different values fail the check). A `match` arm of a mapping
+//              function that is neither a literal nor a constant (a delegating
+//              call) fails too.
 //   Mentioned — every `"CODE"` string literal in the crates' non-test Rust files.
 //              Only used to detect a frontend code that no Rust file names any
 //              more; it does not demand a frontend entry.
@@ -277,14 +280,73 @@ function lineOf(text, index) {
 
 const CODE_RE = /^[A-Z][A-Z0-9_]*$/;
 
-/** `const X: &str = "…";` items (any visibility). @returns {Map<string, string>} */
+/** `const X: &str = "…";` items (any visibility). @returns {ConstMap} */
 export function parseStrConsts(src) {
+  const consts = new ConstMap();
+  for (const [k, v] of strConstItems(src)) consts.add(k, v, "<source>");
+  return consts;
+}
+
+/** The same items as `parseStrConsts`, as `[name, value]` pairs (a name defined twice in a file stays twice). */
+function strConstItems(src) {
   const body = stripRustComments(src);
-  const map = new Map();
   const re = /\bconst\s+([A-Z][A-Z0-9_]*)\s*:\s*&(?:'static\s+)?str\s*=\s*"([^"\\]*)"\s*;/g;
-  let m;
-  while ((m = re.exec(body)) !== null) map.set(m[1], m[2]);
-  return map;
+  return [...body.matchAll(re)].map((m) => [m[1], m[2]]);
+}
+
+/**
+ * `&str` constants by name. Two constants of one name with different values
+ * (in different crates or files) cannot both be what a name resolves to, and
+ * the last file read would silently win. Most such names are unrelated test
+ * fixtures, so a clash only counts once the name is looked up as a code:
+ * `clashes()` lists those, naming both files.
+ */
+class ConstMap extends Map {
+  #origins = new Map(); // name -> [{ file, value }] (distinct values only)
+  #looked = new Set();
+
+  add(name, value, file) {
+    const seen = this.#origins.get(name) ?? [];
+    if (!seen.some((o) => o.value === value)) seen.push({ file, value });
+    this.#origins.set(name, seen);
+    this.set(name, value);
+  }
+
+  /**
+   * The value of a constant looked up as a code (undefined if there is none).
+   * Only lookups through here make a clash of that name count in `clashes()`;
+   * `get`/`has` stay plain `Map` reads.
+   */
+  resolve(name) {
+    this.#looked.add(name);
+    return this.get(name);
+  }
+
+  /** @returns {{ kind: string, name: string, where: string }[]} */
+  clashes() {
+    const out = [];
+    for (const name of this.#looked) {
+      const seen = this.#origins.get(name);
+      if (seen === undefined || seen.length < 2) continue;
+      out.push({
+        kind: `\`&str\` constants of the same name with different values (${seen.map((o) => `\`${o.value}\` in ${o.file}`).join(", ")}); rename one, the check resolves constants by name`,
+        name,
+        where: seen[seen.length - 1].file,
+      });
+    }
+    return out;
+  }
+}
+
+/**
+ * The `&str` constants of all files in one map (constants resolve by name).
+ * @param {{ file: string, src: string }[]} files
+ * @returns {ConstMap}
+ */
+export function collectStrConsts(files) {
+  const consts = new ConstMap();
+  for (const { file, src } of files) for (const [k, v] of strConstItems(src)) consts.add(k, v, file);
+  return consts;
 }
 
 const LITERAL_RE = /^"([^"\\]*)"$/;
@@ -300,19 +362,21 @@ function resolveCode(expr, consts, where) {
   if (lit) return lit[1];
   const id = CONST_PATH_RE.exec(expr);
   if (!id) return null;
-  const value = consts.get(id[1]);
+  const value = consts.resolve(id[1]);
   if (value === undefined) fail(`${where}: constant \`${id[1]}\` is not a \`&str\` constant of the crates`);
   return value;
 }
 
 /** Items of a Rust list body: string literals and (paths to) constants. */
-function listItems(body, consts, file, baseLine, text) {
+function listItems(body, consts, file, baseLine) {
   const out = [];
+  let offset = 0;
   for (const raw of body.split(",")) {
+    const start = offset + (raw.length - raw.trimStart().length);
+    offset += raw.length + 1;
     const item = raw.trim();
     if (item === "") continue;
-    const line = baseLine + (text.slice(0, text.indexOf(raw)).match(/\n/g)?.length ?? 0);
-    const where = `${file}:${line}`;
+    const where = `${file}:${baseLine + (body.slice(0, start).match(/\n/g)?.length ?? 0)}`;
     const code = resolveCode(item, consts, where);
     if (code === null) fail(`${where}: unreadable item in a code list: ${JSON.stringify(item)}`);
     out.push({ code, where });
@@ -320,15 +384,28 @@ function listItems(body, consts, file, baseLine, text) {
   return out;
 }
 
-/** Codes of all `CODES` lists in one Rust file. @returns {{ code: string, where: string }[]} */
+/**
+ * Codes of all `CODES` lists in one Rust file. Only `const … CODES: &[…] = &[ … ]`
+ * is read; any other `const`/`static` item named `…CODES` (an array type, a
+ * `static`) fails instead of being skipped.
+ * @returns {{ code: string, where: string }[]}
+ */
 export function parseCodeLists(src, consts, file) {
   const body = stripRustComments(src);
-  const re = /\bconst\s+[A-Z_]*CODES\s*:\s*&[^=;]*?=\s*&\s*\[([^\]]*)\]/g;
+  const supported = /\bconst\s+[A-Z_]*CODES\s*:\s*&[^=;]*?=\s*&\s*\[([^\]]*)\]/y;
   const out = [];
-  let m;
-  while ((m = re.exec(body)) !== null) {
+  const decl = /\b(?:const|static)\s+(?:mut\s+)?[A-Z_]*CODES\s*:/g;
+  let d;
+  while ((d = decl.exec(body)) !== null) {
+    supported.lastIndex = d.index;
+    const m = supported.exec(body);
+    // A plain `&str` item named `…CODES` is not a list.
+    if (m === null && !/^[^=;]*\[/.test(body.slice(d.index + d[0].length))) continue;
+    if (m === null) {
+      fail(`${file}:${lineOf(body, d.index)}: unsupported \`CODES\` item; write it as \`const CODES: &[&str] = &[ … ]\` so the check can read it`);
+    }
     const start = m.index + m[0].indexOf("[") + 1;
-    out.push(...listItems(m[1], consts, file, lineOf(body, start), m[1]));
+    out.push(...listItems(m[1], consts, file, lineOf(body, start)));
   }
   return out;
 }
@@ -346,7 +423,7 @@ export function parseTestCodes(src, consts, file = TEST_FILE) {
   let m;
   while ((m = re.exec(fn)) !== null) {
     const where = `${file}:${lineOf(body, start + m.index)}`;
-    const code = m[1] ?? (consts.has(m[2]) ? consts.get(m[2]) : null);
+    const code = m[1] ?? consts.resolve(m[2]) ?? null;
     if (code !== null) out.push({ code, where });
   }
   if (out.length === 0) fail(`${file}: no codes found in \`${TEST_FN}\``);
@@ -498,6 +575,48 @@ function fnBodies(src, name, file) {
 }
 
 /**
+ * Fails on a `match` arm of a mapping function whose result is neither a string
+ * literal nor a `&str` constant (e.g. `E::X => inner.code()`): such an arm
+ * hands out codes this check cannot see. `shape` is the function body with
+ * strings blanked, `text` the same body with its strings; `source` is the whole
+ * file (comments stripped) and `offset` where the body starts in it, so reported
+ * lines are file lines.
+ */
+function checkArms(shape, text, source, offset, fnName, consts, file) {
+  const re = /=>/g;
+  let m;
+  while ((m = re.exec(shape)) !== null) {
+    let i = m.index + 2;
+    while (/\s/.test(text[i] ?? "")) i++; // `shape` has blanked strings, so skip on `text`
+    let from = i;
+    let to;
+    if (shape[i] === "{") {
+      const end = matchingClose(shape, i);
+      if (end === -1) fail(`${file}: unclosed block in an arm of \`fn ${fnName}\``);
+      from = i + 1;
+      to = end - 1;
+      re.lastIndex = end;
+    } else {
+      let depth = 0;
+      for (to = i; to < shape.length; to++) {
+        const c = shape[to];
+        if ("([{".includes(c)) depth++;
+        else if (")]}".includes(c)) {
+          if (depth === 0) break;
+          depth--;
+        } else if (c === "," && depth === 0) break;
+      }
+      re.lastIndex = to;
+    }
+    const arm = text.slice(from, to).trim();
+    const where = `${file}:${lineOf(source, offset + from)}`;
+    if (resolveCode(arm, consts, where) === null) {
+      fail(`${where}: an arm of \`fn ${fnName}\` hands out \`${arm.replace(/\s+/g, " ")}\`, which is neither a string literal nor a \`&str\` constant; the check cannot see its codes (give the mapped type its own \`CODES\` list, or return literals here)`);
+    }
+  }
+}
+
+/**
  * Codes a mapping function can hand out: its string literals that look like a
  * code (`SOME_CODE`, `some_code`) and the `&str` constants it names.
  * Fails when the function is missing or not unique in the file.
@@ -506,11 +625,16 @@ function fnBodies(src, name, file) {
 export function parseMappedCodes(src, fnName, consts, file) {
   const bodies = fnBodies(src, fnName, file);
   if (bodies.length !== 1) fail(`${file}: expected exactly one \`fn ${fnName}\` with a body, found ${bodies.length}`);
-  const text = stripRustComments(src).slice(bodies[0][0], bodies[0][1]);
+  const source = stripRustComments(src);
+  const text = source.slice(bodies[0][0], bodies[0][1]);
+  checkArms(shapeOf(src).slice(bodies[0][0], bodies[0][1]), text, source, bodies[0][0], fnName, consts, file);
   const out = new Set();
   for (const m of text.matchAll(/"([A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+)"|\b([A-Z][A-Z0-9_]*)\b/g)) {
     if (m[1] !== undefined) out.add(m[1]);
-    else if (consts.has(m[2])) out.add(consts.get(m[2]));
+    else {
+      const value = consts.resolve(m[2]);
+      if (value !== undefined) out.add(value);
+    }
   }
   return out;
 }
@@ -594,18 +718,25 @@ export function parseCallerCodes(src, fnName, arg, consts, file) {
 export function checkMappings(files, consts, computedSites = COMPUTED_CODE_SITES) {
   const problems = [];
   for (const [key, site] of Object.entries(computedSites)) {
-    if (!site.mapping && !site.callers) continue;
+    if (!site.mapping && !site.callers) {
+      if (site.codes.length > 0) {
+        problems.push({ kind: `COMPUTED_CODE_SITES entry \`${key}\` has neither \`mapping\` nor \`callers\` but lists codes (nothing checks them; add one of the two, or use \`codes: []\`)`, name: site.codes.join(", "), where: SELF });
+      }
+      continue;
+    }
     const file = site.mapping ? site.mapping.file : key.slice(0, key.indexOf("::"));
     const fn = site.mapping ? site.mapping.fn : site.callers.fn;
     const src = files.find((f) => f.file === file)?.src;
     if (src === undefined) fail(`${SELF}: COMPUTED_CODE_SITES entry \`${key}\` names the missing file \`${file}\``);
     const actual = site.mapping ? parseMappedCodes(src, fn, consts, file) : parseCallerCodes(src, fn, site.callers.arg, consts, file);
     const listed = new Set(site.codes);
+    const source = site.mapping ? `\`${fn}\` hands out this code` : `a call of \`${fn}\` passes this code`;
+    const gone = site.mapping ? `\`${fn}\` does not hand out` : `no call of \`${fn}\` passes`;
     for (const c of actual) {
-      if (!listed.has(c)) problems.push({ kind: `\`${fn}\` hands out this code but the COMPUTED_CODE_SITES entry \`${key}\` does not list it`, name: c, where: file });
+      if (!listed.has(c)) problems.push({ kind: `${source} but the COMPUTED_CODE_SITES entry \`${key}\` does not list it`, name: c, where: file });
     }
     for (const c of listed) {
-      if (!actual.has(c)) problems.push({ kind: `COMPUTED_CODE_SITES entry \`${key}\` lists a code that \`${fn}\` does not hand out`, name: c, where: SELF });
+      if (!actual.has(c)) problems.push({ kind: `COMPUTED_CODE_SITES entry \`${key}\` lists a code that ${gone}`, name: c, where: SELF });
     }
   }
   return problems;
@@ -638,8 +769,7 @@ export function checkRepo(root = REPO_ROOT) {
     file: path.relative(root, full).split(path.sep).join("/"),
     src: fs.readFileSync(full, "utf8"),
   }));
-  const consts = new Map();
-  for (const { src } of files) for (const [k, v] of parseStrConsts(src)) consts.set(k, v);
+  const consts = collectStrConsts(files);
   const rust = [];
   const usedSites = new Set();
   for (const { file, src } of files) {
@@ -659,6 +789,7 @@ export function checkRepo(root = REPO_ROOT) {
   for (const key of Object.keys(COMPUTED_CODE_SITES)) {
     if (!usedSites.has(key)) problems.push({ kind: "stale COMPUTED_CODE_SITES entry (no such `with_code`/`or_code` call)", name: key, where: SELF });
   }
+  problems.push(...consts.clashes());
   return { problems, counts: { rust: distinct.size, frontend: frontend.length } };
 }
 

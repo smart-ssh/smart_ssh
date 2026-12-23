@@ -27,8 +27,8 @@ impl NotificationBackend for FakeBackend {
     fn show(&self, _id: PendingRequestId, title: &str, body: &str) {
         self.0.push(format!("show:{title}|{body}"));
     }
-    fn remove(&self, _id: PendingRequestId) {
-        self.0.push("remove".into());
+    fn remove(&self, id: PendingRequestId) {
+        self.0.push(format!("remove:{id}"));
     }
     fn remove_all(&self) {
         self.0.push("remove_all".into());
@@ -351,6 +351,44 @@ fn activation_focuses_and_emits_the_tab_only_for_a_tab_request() {
     n.activate(uuid::Uuid::new_v4(), &emitter);
     assert!(emitter.events.lock().unwrap().is_empty());
     assert_eq!(log.all().iter().filter(|c| *c == "focus").count(), 3);
+}
+
+#[test]
+fn coming_to_the_front_removes_all_delivered_notifications_once() {
+    let (n, log, _) = setup(false);
+    n.request_pending(request(command(), RequestSource::AiChat, None));
+    let removals = || log.all().iter().filter(|c| *c == "remove_all").count();
+    assert_eq!(removals(), 0);
+    n.set_foreground(true);
+    assert_eq!(removals(), 1);
+    n.set_foreground(true);
+    assert_eq!(removals(), 1, "already in front: no repeated removal");
+    n.set_foreground(false);
+    assert_eq!(removals(), 1, "leaving the front removes nothing");
+    n.set_foreground(true);
+    assert_eq!(removals(), 2);
+}
+
+#[test]
+fn an_ended_request_removes_only_its_own_notification() {
+    let (n, log, _) = setup(false);
+    let (a, b) = (
+        request(command(), RequestSource::AiChat, None),
+        request(command(), RequestSource::AiChat, None),
+    );
+    let (ia, ib) = (a.id, b.id);
+    n.request_pending(a);
+    n.request_pending(b);
+    assert!(!log.all().iter().any(|c| c.starts_with("remove")));
+    n.request_ended(ia);
+    let removed: Vec<_> = log
+        .all()
+        .into_iter()
+        .filter(|c| c.starts_with("remove"))
+        .collect();
+    assert_eq!(removed, [format!("remove:{ia}")]);
+    n.request_ended(ib);
+    assert!(log.all().contains(&format!("remove:{ib}")));
 }
 
 mod android {

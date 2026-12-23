@@ -49,6 +49,14 @@ uuid = { workspace = true, features = ["v4", "serde"] }
 # descriptors (already in the tree through `tauri-plugin-dialog`).
 tauri-plugin-fs = { workspace = true }
 
+# Issue #1710: native pending-request notifications. Both are already in the
+# tree through `tauri-plugin-notification`.
+[target.'cfg(target_os = "linux")'.dependencies]
+notify-rust = { version = "4.18", default-features = false, features = ["z"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications"] }
+
 [target.'cfg(not(target_os = "android"))'.dependencies]
 # Issue #358: file references on the system clipboard (macOS/Windows/X11/Wayland).
 clipboard-rs = { version = "0.3.5", default-features = false }
