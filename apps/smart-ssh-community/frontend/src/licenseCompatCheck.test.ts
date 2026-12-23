@@ -192,9 +192,10 @@ describe("check-license-compat", () => {
       ).toEqual([{ crate: "x", allow: ["MIT"] }]);
     });
 
-    it("returns the sqlcipher-src entry of the repo deny.toml", () => {
+    it("returns the entries of the repo deny.toml", () => {
       expect(parseExceptions(path.resolve(__dirname, "../../../../deny.toml"))).toEqual([
         { crate: "sqlcipher-src", allow: ["blessing", "WTFPL"] },
+        { crate: "libfuzzer-sys", allow: ["NCSA"] },
       ]);
     });
 
