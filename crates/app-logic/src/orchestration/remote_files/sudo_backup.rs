@@ -32,22 +32,37 @@ const EXIT_PRIVATE_DIR_EXISTS: i32 = 154;
 const EXIT_PRIVATE_DIR_REPLACED: i32 = 155;
 
 /// Shell prefix that enters the directory `$1` and proceeds only if the
-/// directory entered is owned by the effective user (root under `sudo`). A
-/// directory that another user created or swapped in is not; `cd -P` resolves a
-/// symlink once, so the checked directory is the one all following relative
-/// names refer to.
-const ENTER_OWN_DIR: &str = "cd -P -- \"$1\" && [ -O . ]";
+/// directory entered is the kind of directory the copy step creates: owned by
+/// the effective user (root under `sudo`), of mode 711 apart from special bits
+/// (no read or write for group and other, owner may do all), and a real
+/// directory. Ownership alone does not prove that: another user can swap in a
+/// symlink to a root-owned directory that others may write to (`/tmp`) and
+/// plant entries there. `cd -P` resolves a symlink once, so the checked
+/// directory is the one all following relative names refer to; the checks run
+/// on `.`, not on a path that could be swapped again.
+const ENTER_OWN_DIR: &str = "cd -P -- \"$1\" && [ -O . ] && \
+     [ -n \"$(find . -prune -type d -perm -700 ! -perm -004 ! -perm -002 ! -perm -040 ! -perm -020)\" ]";
+
+/// Shell test that the directory entered holds nothing yet (`find` prints
+/// every entry below `.` but not `.` itself). Only the owner can add entries to
+/// a directory of the mode checked by [`ENTER_OWN_DIR`], so it stays empty.
+const DIR_IS_EMPTY: &str = "[ -z \"$(find . ! -name . -prune)\" ]";
+
+/// Shell test that the copy `$2` in the entered directory is a regular file and
+/// not a symlink (`-f` follows links, so `-L` is tested too).
+const COPY_IS_REGULAR_FILE: &str = "[ -f \"$2\" ] && [ ! -L \"$2\" ]";
 
 /// The privileged copy of `path` to `name`, a file inside the new directory
 /// `dir`. `mkdir` creates the directory exclusively (it fails on any existing
 /// entry, a symlink included, and never follows one), and only root can create
 /// entries in it (mode 711: the SFTP user may look up the known name, nobody
 /// else may create anything). The script then enters the directory and checks
-/// that root owns it, so a directory swapped in after `mkdir` (possible where
-/// other users may rename entries of the parent) is never written to: `cp -p`
-/// writes the relative `name` into the working directory. A failed `mkdir` ends
-/// the script with [`EXIT_PRIVATE_DIR_EXISTS`], a foreign directory with
-/// [`EXIT_PRIVATE_DIR_REPLACED`]. A relative `path` is made absolute first.
+/// that root owns it, that its mode is the one `mkdir` set and that it is empty,
+/// so a directory swapped in after `mkdir` (possible where other users may
+/// rename entries of the parent) is never written to: `cp -p` writes the
+/// relative `name` into the working directory, which nobody else can write to.
+/// A failed `mkdir` ends the script with [`EXIT_PRIVATE_DIR_EXISTS`], a foreign
+/// directory with [`EXIT_PRIVATE_DIR_REPLACED`]. A relative `path` is made absolute first.
 /// With a known `old_size` the copy runs under `ulimit -f` of `old_size` plus
 /// one probe byte (rounded up to whole blocks), so a file that grew or is
 /// endless cannot fill the disk; without one nothing bounds it. Paths are
@@ -73,7 +88,7 @@ fn privileged_copy_command(path: &str, dir: &str, name: &str, old_size: Option<u
     format!(
         "sudo -S sh -c '{limit}src=$3; case \"$src\" in /*) ;; *) src=$PWD/$src;; esac; \
          {{ mkdir -m 711 -- \"$1\" || exit {EXIT_PRIVATE_DIR_EXISTS}; }} && \
-         {{ {ENTER_OWN_DIR} || exit {EXIT_PRIVATE_DIR_REPLACED}; }} && \
+         {{ {ENTER_OWN_DIR} && {DIR_IS_EMPTY} || exit {EXIT_PRIVATE_DIR_REPLACED}; }} && \
          cp -p -- \"$src\" \"$2\"; exit $?' sh {dir} {name} {path}"
     )
 }
@@ -130,11 +145,16 @@ fn is_cp_copy_error_too_large(stderr: &str, tmp: &str) -> bool {
 /// `-T`, which BSD and macOS lack) from the copy to `backup`, then removal of
 /// the copy and its directory.
 /// Every privileged step enters the private directory and checks that root owns
-/// it before it touches the relative copy name ([`ENTER_OWN_DIR`]), so a
-/// directory that another user swaps in where the parent allows renaming is
-/// not written to, linked from or cleaned. Only the final `rmdir` and the
-/// `ln` target `backup` resolve a path again; `rmdir` removes nothing but an
-/// empty directory, and `backup` is the name the user asked for.
+/// it and that it has the mode `mkdir` gave it ([`ENTER_OWN_DIR`]); the copy
+/// step also that it is empty, the link and the cleanup that the copy is a
+/// regular file and no symlink. A directory that another user swaps in where
+/// the parent allows renaming (or a symlink to a root-owned directory that
+/// others may write to) fails these checks and is not written to, linked from
+/// or cleaned. What guarantees that `backup` holds the copy is the `ln` inside
+/// that checked directory; the SFTP check below reads the copy through its path
+/// again and can only turn a swap into a failure. Only the final `rmdir` and
+/// the `ln` target `backup` resolve a path again; `rmdir` removes nothing but
+/// an empty directory, and `backup` is the name the user asked for.
 /// `ln` without `-f` fails on an existing file or symlink and `-n` keeps it
 /// from descending into a symlink to a directory. Without `-T` an existing
 /// real directory is not refused but receives the link as an entry named like
@@ -238,11 +258,15 @@ async fn remove_copy_and_dir(
 
 /// Removes the copy `$2` inside the private directory `$1` and then the
 /// directory. A directory that does not exist is nothing to remove; one that
-/// root does not own is left alone and fails ([`ENTER_OWN_DIR`]).
+/// root does not own or that does not look like the private directory is left
+/// alone and fails ([`ENTER_OWN_DIR`]), and so is a copy that is neither
+/// missing nor a regular file.
 fn remove_copy_and_dir_command(dir: &str, name: &str) -> String {
     format!(
         "sudo -S sh -c '[ -e \"$1\" ] || [ -L \"$1\" ] || exit 0; \
-         here=$PWD; {ENTER_OWN_DIR} && rm -f -- \"$2\" && cd -- \"$here\" && rmdir -- \"$1\"' sh {} {}",
+         here=$PWD; {ENTER_OWN_DIR} && \
+         {{ {{ [ ! -e \"$2\" ] && [ ! -L \"$2\" ]; }} || {{ {COPY_IS_REGULAR_FILE}; }}; }} && \
+         rm -f -- \"$2\" && cd -- \"$here\" && rmdir -- \"$1\"' sh {} {}",
         shell_single_quote(dir),
         shell_single_quote(name)
     )
@@ -250,11 +274,12 @@ fn remove_copy_and_dir_command(dir: &str, name: &str) -> String {
 
 /// The `ln` of the copy `$2` in the private directory `$1` to the backup name
 /// `$3` (made absolute before entering), entered and checked like the other
-/// steps ([`ENTER_OWN_DIR`]).
+/// steps ([`ENTER_OWN_DIR`]); the copy must be a regular file, so `ln` cannot
+/// link a symlink or a foreign file under that name.
 fn link_command(dir: &str, name: &str, backup: &str) -> String {
     format!(
         "sudo -S sh -c 'b=$3; case \"$b\" in /*) ;; *) b=$PWD/$b;; esac; \
-         {ENTER_OWN_DIR} && ln -n -- \"$2\" \"$b\"' sh {} {} {}",
+         {ENTER_OWN_DIR} && {COPY_IS_REGULAR_FILE} && ln -n -- \"$2\" \"$b\"' sh {} {} {}",
         shell_single_quote(dir),
         shell_single_quote(name),
         shell_single_quote(backup)
@@ -362,7 +387,7 @@ mod tests {
             cmd,
             "sudo -S sh -c 'ulimit -f 2 && src=$3; case \"$src\" in /*) ;; *) src=$PWD/$src;; esac; \
              { mkdir -m 711 -- \"$1\" || exit 154; } && \
-             { cd -P -- \"$1\" && [ -O . ] || exit 155; } && \
+             { cd -P -- \"$1\" && [ -O . ] && [ -n \"$(find . -prune -type d -perm -700 ! -perm -004 ! -perm -002 ! -perm -040 ! -perm -020)\" ] && [ -z \"$(find . ! -name . -prune)\" ] || exit 155; } && \
              cp -p -- \"$src\" \"$2\"; exit $?' sh '/etc/it'\\''s a file.bak.1' 'copy.1' '/etc/it'\\''s a file'"
         );
         assert!(privileged_copy_command("/f", "/d", "t", Some(0)).contains("ulimit -f 1 &&"));
@@ -585,6 +610,14 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// Creates `dir` with the mode the copy step gives the private directory.
+    #[cfg(unix)]
+    fn make_private_dir(dir: &std::path::Path) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o711)).unwrap();
+    }
+
     /// Runs a privileged-step command line without `sudo -S` in the real shell.
     #[cfg(unix)]
     fn run_step(cmd: &str) -> Option<i32> {
@@ -644,6 +677,73 @@ mod tests {
         assert!(kept, "the planted entry was not removed");
     }
 
+    /// Issue #2029: a symlink swapped in for the private directory that points
+    /// at a directory the user owns but others may write to (standing in for
+    /// `/tmp`) passes the ownership check; the mode check stops all three
+    /// steps. Without it the copy would be written into that directory, and the
+    /// link made from and the removal done to a regular file planted there.
+    #[cfg(unix)]
+    #[test]
+    fn test_privileged_steps_refuse_a_directory_with_the_wrong_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        for mode in [0o777, 0o755, 0o770] {
+            let root = std::env::temp_dir().join(format!("smartssh-2029-{}", Uuid::new_v4()));
+            let wide = root.join("wide");
+            std::fs::create_dir_all(&wide).unwrap();
+            let src = root.join("src");
+            std::fs::write(&src, b"data").unwrap();
+            let swapped = root.join("d");
+            std::os::unix::fs::symlink(&wide, &swapped).unwrap();
+            std::fs::set_permissions(&wide, std::fs::Permissions::from_mode(mode)).unwrap();
+            let (d, backup) = (swapped.to_str().unwrap(), root.join("backup"));
+            let b = backup.to_str().unwrap();
+            // `mkdir` already ran in the real flow: replace it by a no-op.
+            let copy = privileged_copy_command(src.to_str().unwrap(), d, "copy", Some(4))
+                .replace("mkdir -m 711 -- \"$1\"", "true");
+            assert!(copy.contains("true ||"), "{copy}");
+            let code = run_step(&copy);
+            let copied = wide.join("copy").exists();
+            // The copy step wrote nothing; now plant a regular file for the others.
+            std::fs::write(wide.join("planted"), b"x").unwrap();
+            let link = run_step(&link_command(d, "planted", b));
+            let remove = run_step(&remove_copy_and_dir_command(d, "planted"));
+            let (linked, kept) = (backup.exists(), wide.join("planted").exists());
+            std::fs::set_permissions(&wide, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::remove_dir_all(&root).unwrap();
+            assert_eq!(code, Some(EXIT_PRIVATE_DIR_REPLACED), "{mode:o}");
+            assert!(!copied, "{mode:o}: nothing copied into the directory");
+            assert_ne!(link, Some(0), "{mode:o}");
+            assert_ne!(remove, Some(0), "{mode:o}");
+            assert!(!linked && kept, "{mode:o}");
+        }
+    }
+
+    /// Issue #2029: a directory with the right owner and mode that already
+    /// holds an entry is not the one `mkdir` just made: nothing is copied into
+    /// it, so the entry at the copy name is not written through.
+    #[cfg(unix)]
+    #[test]
+    fn test_privileged_copy_command_refuses_a_non_empty_directory() {
+        let root = std::env::temp_dir().join(format!("smartssh-2029-{}", Uuid::new_v4()));
+        let dir = root.join("d");
+        make_private_dir(&dir);
+        let victim = root.join("victim");
+        std::fs::write(&victim, b"precious").unwrap();
+        std::os::unix::fs::symlink(&victim, dir.join("copy")).unwrap();
+        let copy = privileged_copy_command(
+            victim.to_str().unwrap(),
+            dir.to_str().unwrap(),
+            "copy",
+            Some(8),
+        )
+        .replace("mkdir -m 711 -- \"$1\"", "true");
+        let code = run_step(&copy);
+        let data = std::fs::read(&victim).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(code, Some(EXIT_PRIVATE_DIR_REPLACED));
+        assert_eq!(data, b"precious");
+    }
+
     /// Issue #2029: in the own directory the link is made and the cleanup
     /// removes the copy and the directory; a directory that is gone is fine.
     #[cfg(unix)]
@@ -651,7 +751,7 @@ mod tests {
     fn test_privileged_steps_work_in_own_directory() {
         let root = std::env::temp_dir().join(format!("smartssh-2029-{}", Uuid::new_v4()));
         let dir = root.join("d");
-        std::fs::create_dir_all(&dir).unwrap();
+        make_private_dir(&dir);
         std::fs::write(dir.join("copy"), b"x").unwrap();
         let (d, backup) = (dir.to_str().unwrap(), root.join("backup"));
         let b = backup.to_str().unwrap();
@@ -663,6 +763,39 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// Issue #2029: a symlink or a directory at the copy name inside an
+    /// otherwise matching directory is neither linked nor removed.
+    #[cfg(unix)]
+    #[test]
+    fn test_privileged_steps_refuse_a_copy_that_is_not_a_regular_file() {
+        let root = std::env::temp_dir().join(format!("smartssh-2029-{}", Uuid::new_v4()));
+        let dir = root.join("d");
+        make_private_dir(&dir);
+        let victim = root.join("victim");
+        std::fs::write(&victim, b"x").unwrap();
+        let d = dir.to_str().unwrap();
+        let backup = root.join("backup");
+        let b = backup.to_str().unwrap();
+        for plant in [true, false] {
+            let entry = dir.join("copy");
+            if plant {
+                std::os::unix::fs::symlink(&victim, &entry).unwrap();
+            } else {
+                std::fs::create_dir(&entry).unwrap();
+            }
+            assert_ne!(run_step(&link_command(d, "copy", b)), Some(0));
+            assert_ne!(run_step(&remove_copy_and_dir_command(d, "copy")), Some(0));
+            let (linked, kept) = (backup.exists(), std::fs::symlink_metadata(&entry).is_ok());
+            assert!(!linked && kept, "symlink: {plant}");
+            if plant {
+                std::fs::remove_file(&entry).unwrap();
+            } else {
+                std::fs::remove_dir(&entry).unwrap();
+            }
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     /// Issue #2029: relative names work from the working directory of the
     /// shell: the link target is not resolved inside the private directory and
     /// the cleanup finds its way back out before it removes the directory.
@@ -670,7 +803,7 @@ mod tests {
     #[test]
     fn test_privileged_steps_accept_relative_paths() {
         let root = std::env::temp_dir().join(format!("smartssh-2029-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(root.join("d")).unwrap();
+        make_private_dir(&root.join("d"));
         std::fs::write(root.join("d/copy"), b"x").unwrap();
         assert_eq!(
             run_step_in(&link_command("d", "copy", "backup"), &root),
