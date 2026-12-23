@@ -635,6 +635,7 @@
     "SSH_SESSION_CLOSED": "The connection to the server was lost. Reconnect to continue.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Connection cancelled because the host key wasn't confirmed. If you trust the server, connect again and verify the fingerprint.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "The host key prompt wasn't answered in time; the key was not trusted. Connect again.",
+    "HOST_KEYS_RESTART_REQUIRED": "The trusted host keys could not be reloaded after an import. Restart Smart SSH, then try again.",
     "SSH_CONNECTION_ABANDONED": "Connection attempt cancelled (e.g. the app reloaded while the host key prompt was open). Connect again.",
     "SSH_CONNECT_CANCELLED": "Connection cancelled.",
     "AI_AUTH_FAILED": "Authentication with the AI provider failed – check the API key",
@@ -883,6 +884,10 @@
     "unsafeStartTitle": "Start the elevated mode anyway?",
     "unsafeStartBody": "The sftp-server path is not owned by root, is writable by group or others, or could not be checked. Anyone who can replace it, or a folder or link on its path, becomes root on this server when the elevated mode starts.",
     "unsafeStartConfirm": "Start anyway",
+    "unsafeStartModeNopasswd": "without a password (sudo already allows the command)",
+    "unsafeStartModePassword": "with the stored sudo password",
+    "unsafeStartAuth": "Sudo mode: {{mode}}.",
+    "unsafeStartAuthChanged": "Changed: the previous question in this session was for “{{mode}}”.",
     "failureTitle": "Elevated rights not possible",
     "sudoersIntro": "Elevated mode needs a sudo rule without password for sftp-server on the server. This line matches this server and login:",
     "sudoersHowTo": "Add it on the server, e.g. with “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1659,6 +1664,21 @@
       "what": "Data",
       "local": "Now",
       "file": "Backup",
+      "security": {
+        "heading": "This backup changes these security settings:",
+        "weaker": "weaker",
+        "on": "on",
+        "off": "off",
+        "unset": "default",
+        "unknownProvider": "an unknown provider",
+        "providerNameInFile": "name given in the backup",
+        "unreadable": "Your current security settings could not be read, so they could not be compared. Every setting this backup changes or removes is listed as possibly weaker.",
+        "entries_one": "{{count}} entry",
+        "entries_other": "{{count}} entries",
+        "keys": {
+          "localServerTags": "Tags of the local server"
+        }
+      },
       "sessions": "Open sessions that will be closed: {{count}}",
       "safety": "Your current data is saved first to {{dir}}. Your current servers move to a new folder named “Previous data” with today’s date.",
       "pickDirTitle": "Choose a folder for the safety backup",
@@ -1678,7 +1698,7 @@
       "counts": "Restored: {{servers}} servers, {{groups}} folders, {{rules}} rules, {{notes}} notes, {{aiProviders}} AI providers.",
       "safety": "Safety backup of your previous data: {{path}}",
       "folder": "Your previous servers are in the folder “{{name}}”.",
-      "hostKeysPending": "The trusted host keys are completed at the next start.",
+      "hostKeysRestart": "Restart Smart SSH so that the restored trusted host keys take effect. Until then, connections to servers are refused.",
       "done": "Done"
     },
     "errors": {
@@ -1686,6 +1706,7 @@
       "typo": "The code contains a typo.",
       "notBackup": "This is not a Smart SSH backup file. Server lists in ssh_config format are imported from the server list.",
       "newerVersion": "This backup was made by a newer version of Smart SSH. Update the app and try again.",
+      "importChanged": "Your data or security settings changed while the dialog was open, so nothing was imported. Choose the file and start the import again.",
       "failed": "The operation failed. Nothing was changed."
     }
   },

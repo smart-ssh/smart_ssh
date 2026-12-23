@@ -633,6 +633,7 @@
     "SSH_SESSION_CLOSED": "Đã mất kết nối tới máy chủ. Hãy kết nối lại để tiếp tục.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Kết nối đã bị hủy vì khóa máy chủ chưa được xác nhận. Nếu tin cậy máy chủ, hãy kết nối lại và kiểm tra vân tay khóa.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Yêu cầu khóa máy chủ không được trả lời kịp thời; khóa chưa được tin cậy. Hãy kết nối lại.",
+    "HOST_KEYS_RESTART_REQUIRED": "Không thể tải lại các khóa máy chủ đáng tin cậy sau khi nhập. Hãy khởi động lại Smart SSH rồi thử lại.",
     "SSH_CONNECTION_ABANDONED": "Lần thử kết nối đã bị hủy (ví dụ ứng dụng tải lại khi hộp thoại khóa máy chủ đang mở). Hãy kết nối lại.",
     "SSH_CONNECT_CANCELLED": "Đã hủy kết nối.",
     "AI_AUTH_FAILED": "Xác thực với nhà cung cấp AI thất bại – hãy kiểm tra khóa API",
@@ -875,6 +876,10 @@
     "unsafeStartTitle": "Vẫn bắt đầu chế độ nâng quyền?",
     "unsafeStartBody": "Đường dẫn sftp-server không thuộc sở hữu của root, cho phép nhóm hoặc người khác ghi, hoặc không thể kiểm tra. Ai có thể thay thế nó (hoặc một thư mục hay liên kết trên đường dẫn) sẽ trở thành root trên máy chủ này khi chế độ nâng quyền bắt đầu.",
     "unsafeStartConfirm": "Vẫn bắt đầu",
+    "unsafeStartModeNopasswd": "không có mật khẩu (sudo đã cho phép lệnh)",
+    "unsafeStartModePassword": "với mật khẩu sudo đã lưu",
+    "unsafeStartAuth": "Chế độ sudo: {{mode}}.",
+    "unsafeStartAuthChanged": "Đã thay đổi: câu hỏi trước trong phiên này dành cho “{{mode}}”.",
     "failureTitle": "Không thể dùng quyền nâng cao",
     "sudoersIntro": "Chế độ nâng cao cần một quy tắc sudo không mật khẩu cho sftp-server trên máy chủ. Dòng này phù hợp với máy chủ và tài khoản đăng nhập này:",
     "sudoersHowTo": "Thêm nó trên máy chủ, ví dụ bằng “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1646,6 +1651,20 @@
       "what": "Dữ liệu",
       "local": "Hiện tại",
       "file": "Sao lưu",
+      "security": {
+        "heading": "Bản sao lưu này thay đổi các cài đặt bảo mật sau:",
+        "weaker": "yếu hơn",
+        "on": "bật",
+        "off": "tắt",
+        "unset": "mặc định",
+        "unknownProvider": "một nhà cung cấp không xác định",
+        "providerNameInFile": "tên ghi trong bản sao lưu",
+        "unreadable": "Không thể đọc cài đặt bảo mật hiện tại của bạn nên không thể so sánh. Mọi cài đặt mà bản sao lưu này thay đổi hoặc xóa đều được liệt kê là có thể yếu hơn.",
+        "entries_other": "{{count}} mục",
+        "keys": {
+          "localServerTags": "Thẻ của máy chủ cục bộ"
+        }
+      },
       "sessions": "Phiên đang mở sẽ bị đóng: {{count}}",
       "safety": "Dữ liệu hiện tại được lưu trước vào {{dir}}. Máy chủ của bạn chuyển vào thư mục mới “Previous data” kèm ngày hôm nay.",
       "pickDirTitle": "Chọn thư mục cho bản sao lưu an toàn",
@@ -1665,7 +1684,7 @@
       "counts": "Đã khôi phục: {{servers}} máy chủ, {{groups}} thư mục, {{rules}} quy tắc, {{notes}} ghi chú, {{aiProviders}} nhà cung cấp AI.",
       "safety": "Bản sao lưu an toàn của dữ liệu trước đó: {{path}}",
       "folder": "Các máy chủ trước đây của bạn nằm trong thư mục “{{name}}”.",
-      "hostKeysPending": "Khóa máy chủ tin cậy sẽ được bổ sung ở lần khởi động tiếp theo.",
+      "hostKeysRestart": "Hãy khởi động lại Smart SSH để các khóa máy chủ tin cậy đã khôi phục có hiệu lực. Cho đến lúc đó, các kết nối tới máy chủ bị từ chối.",
       "done": "Xong"
     },
     "errors": {
@@ -1673,6 +1692,7 @@
       "typo": "Mã có lỗi chính tả.",
       "notBackup": "Đây không phải tệp sao lưu Smart SSH. Danh sách máy chủ định dạng ssh_config được nhập từ danh sách máy chủ.",
       "newerVersion": "Bản sao lưu này do phiên bản Smart SSH mới hơn tạo ra. Hãy cập nhật ứng dụng rồi thử lại.",
+      "importChanged": "Dữ liệu hoặc cài đặt bảo mật của bạn đã thay đổi khi hộp thoại đang mở nên không có gì được nhập. Hãy chọn lại tệp và bắt đầu nhập lại.",
       "failed": "Thao tác thất bại. Không có gì thay đổi."
     }
   },

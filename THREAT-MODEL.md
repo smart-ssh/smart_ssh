@@ -192,7 +192,10 @@ the proposed command or path text as is**, without redaction
   same path, authentication and kind (or a safe result); any other unsafe
   path (a reported path that fails validation counts as an unsafe entry and is bound in escaped form), a switch between passwordless and password start (e.g. the sudo rule
   changed in between), another kind, or a consent missing one of the three
-  parts, asks again before the stored password is sent. The consent is not stored anywhere and a
+  parts, asks again before the stored password is sent. When elevated
+  operations are still running, these read-only checks and the consent question
+  come before the question about stopping them, so cancelling the unsafe
+  question stops nothing. The consent is not stored anywhere and a
   pending dialog is dropped on a connection or mode change. Without a usable
   sudo rule or stored password an unsafe path still refuses with no sudoers
   line, and a started unsafe channel keeps its warning in the file browser.
@@ -209,12 +212,14 @@ the proposed command or path text as is**, without redaction
   revokes a running channel at once. It only restricts; it never lifts a check.
   Commands the app itself builds and runs over the exec channel either
   contain only values from a fixed safe character set (the sudo check, the
-  start of `sftp-server`) or run under `/bin/sh -c` (the sudo write fallback,
-  the probes of the elevated file browser), with every value quoted so that
-  sh, bash, zsh, csh/tcsh and fish read it the same way; the login shell of
-  the account then only passes one quoted word on. A file path with control characters is refused before the
-  write fallback runs ([Spec 0020](docs/specs/0020-sftp-file-transfer.md),
-  §4.3).
+  start of `sftp-server`) or run under `/bin/sh -c`. The probes of the elevated file
+  browser quote every value so that sh, bash, zsh, csh/tcsh and fish read it
+  the same way. The sudo write fallback passes its file paths as octal digits
+  after a fixed script, which `/bin/sh` decodes into positional arguments, so
+  no path text reaches the login shell at all (newlines and `!` stay data
+  for csh/tcsh/fish) and a path starting with `-` follows `--`. Only a path
+  with a NUL byte is refused before the fallback runs
+  ([Spec 0020](docs/specs/0020-sftp-file-transfer.md), §4.3).
 
 - **Connect-time capability probes (issue #1666).** Without an SFTP
   subsystem the connect and the reconnect start a non-elevated `sftp-server`
@@ -403,7 +408,7 @@ the start stops with the data directory error dialog. An instance with such an o
 | Secrets: SSH passwords, private keys, passphrases, certificates, sudo passwords, AI API keys, MCP token | Database `smart-ssh.db`, table `secrets` | Whole file encrypted with SQLCipher |
 | Database key (root key) | OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) — **or**, if you set a master password, a key file `smart-ssh.db.master-key` next to the database | Keychain: protected by the OS. Key file: root key wrapped with ChaCha20-Poly1305 under a key derived from your master password with Argon2id |
 | Known host keys | Database `smart-ssh.db`, table `known_host_keys` | Whole file encrypted with SQLCipher (a former `host_keys.json` is moved in once and removed) |
-| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server) | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token) as an optional, strictly validated section |
+| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server) | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token) as an optional, strictly validated section; an import replaces them wholesale, so it first lists every changed setting (weakening ones marked) and always asks for confirmation when one changes or the local settings cannot be read to compare, even into empty local data; when the local section cannot be read, every key the import changes or removes is listed as possibly weaker; a second opinion that stays on without a usable provider (none selected, or an id with no provider in the file) is marked weaker; the provider name in the confirmation comes from the file and is untrusted (control, invisible, quotation and combining characters removed, capped, shown as labelled data in its own element); the import transaction refuses when the local data differs from what the safety backup holds, so settings and data saved while the backup is written are never replaced unsaved (the host keys are replaced inside the same transaction; a store that cannot show its keys counts as changed, so the import is refused, and starting an import is refused while the host-key store needs a restart, see #2036) ([Spec 0109](docs/specs/0109-verschluesseltes-backup.md), I3a) |
 | Other app settings (language, layout, …) | `settings.json` | Plaintext, no secrets and nothing that changes a confirmation; the MCP token is not stored here, only a marker bound to it that cannot be made without a key from the encrypted store |
 | Logs | Log directory | Plaintext; no content at the default level (see below) |
 | Edit copies of remote files you open in a local editor | User cache directory, one folder per data directory and session | Plaintext; owner-only permissions on Unix; removed when editing ends, the session disconnects, and at startup |
@@ -572,8 +577,11 @@ HTTP client
 connection pauses and shows the fingerprint until you confirm it. A changed
 host key is a hard stop with a strong warning; for a host with stored keys,
 a key of another type counts as changed, never as unknown, and the warning
-names the stored keys. Algorithms of stored keys are offered first
-([Spec 0005](docs/specs/0005-ssh-module.md),
+names the stored keys. If the stored keys cannot be reloaded after a backup
+import, every host is refused (never shown as unknown) and exports, safety
+backups and the start of an import (preview, also into empty data) are refused,
+until the app restarts. Algorithms of stored keys are
+offered first ([Spec 0005](docs/specs/0005-ssh-module.md),
 [Spec 0100](docs/specs/0100-host-key-dialog-keyboard.md)).
 
 ---

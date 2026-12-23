@@ -1064,12 +1064,25 @@ export interface BackupImportPreviewDto {
   file: BackupCountsDto;
   openSessions: number;
   safetyBackupDir: string;
+  /** False when local data is empty: nothing to save, no backup key needed. */
+  needsSafetyBackup: boolean;
+  /** Security settings the backup changes (#2033); empty without the section. */
+  securityChanges: BackupSecurityChangeDto[];
+  /** The local settings could not be read: every key the backup changes or removes is listed as weaker. */
+  securityLocalUnreadable: boolean;
+}
+export interface BackupSecurityChangeDto {
+  key: string;
+  /** The change lowers a protection. */
+  relaxing: boolean;
+  valueKind: "bool" | "number" | "count" | "text" | "unknownProvider" | "none";
+  value: string | null;
 }
 export interface BackupImportSummaryDto {
   counts: BackupCountsDto;
   safetyBackup: string | null;
   previousDataFolder: string | null;
-  hostKeysPending: boolean;
+  hostKeysReloadFailed: boolean;
 }
 export interface BackupImportStartDto {
   imported: BackupImportSummaryDto | null;

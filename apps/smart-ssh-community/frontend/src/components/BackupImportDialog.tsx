@@ -1,5 +1,5 @@
 import type { TranslationKey } from "../i18nTypes";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   backupKeyStatus,
@@ -10,7 +10,13 @@ import {
   pickBackupSafetyDir,
   startBackupImport,
 } from "../api/api";
-import type { BackupCountsDto, BackupImportPreviewDto, BackupImportSummaryDto } from "../api/api";
+import { translateErrorCode } from "../api/errorCodes";
+import type {
+  BackupCountsDto,
+  BackupImportPreviewDto,
+  BackupImportSummaryDto,
+  BackupSecurityChangeDto,
+} from "../api/api";
 import { platformCapabilities, usePlatform } from "../lib/platform";
 import { TECHNICAL_INPUT_PROPS } from "../lib/technicalInputProps";
 import { Button, DialogFrame, Field, FIELD_CONTROL_CLASS, Icon } from "./ui";
@@ -27,6 +33,7 @@ const ERROR_KEYS: Record<string, TranslationKey> = {
   BACKUP_CODE_TYPO: "backup.errors.typo",
   BACKUP_NOT_A_BACKUP: "backup.errors.notBackup",
   BACKUP_NEWER_VERSION: "backup.errors.newerVersion",
+  BACKUP_IMPORT_CHANGED: "backup.errors.importChanged",
 };
 
 const COUNT_ROWS: (keyof BackupCountsDto)[] = ["servers", "groups", "rules", "notes", "aiProviders"];
@@ -76,8 +83,76 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- opens the file picker once on mount
   }, []);
 
+  // The names as the settings screens show them; only the local server's
+  // tags have a text of their own.
+  const settingName = (key: string) => {
+    switch (key) {
+      case "redRiskAlwaysConfirm":
+        return t("aiProvider.redRiskAlwaysConfirmTitle");
+      case "riskClassifierEnabled":
+        return t("aiProvider.riskClassifierEnable");
+      case "riskClassifierProviderId":
+        return t("aiProvider.riskClassifierProvider");
+      case "elevatedIdleTimeoutMinutes":
+        return t("elevatedIdle.label");
+      case "mcpServerEnabled":
+        return t("mcpServer.enable");
+      case "mcpServerConfirmTimeoutSecs":
+        return t("mcpServer.confirmTimeoutLabel");
+      case "localServerTags":
+        return t("backup.confirm.security.keys.localServerTags");
+      case "mcpServerAllowedServerIds":
+        return t("mcpServer.allowListLabel");
+      default:
+        return key;
+    }
+  };
+
+  const settingValue = (c: BackupSecurityChangeDto): ReactNode => {
+    switch (c.valueKind) {
+      case "bool":
+        return t(c.value === "true" ? "backup.confirm.security.on" : "backup.confirm.security.off");
+      case "count":
+        return t("backup.confirm.security.entries", { count: Number(c.value) });
+      case "unknownProvider":
+        return t("backup.confirm.security.unknownProvider");
+      case "text":
+        // A provider name comes from the file: it is shown as data in an
+        // element of its own and labelled, so it cannot pass as app text.
+        return c.key === "riskClassifierProviderId" ? (
+          <>
+            <code className="font-mono break-all">{c.value ?? ""}</code>{" "}
+            <span>({t("backup.confirm.security.providerNameInFile")})</span>
+          </>
+        ) : (
+          (c.value ?? "")
+        );
+      case "none":
+        return c.key === "riskClassifierProviderId"
+          ? t("aiProvider.riskClassifierNoProvider")
+          : t("backup.confirm.security.unset");
+      default:
+        if (c.key === "elevatedIdleTimeoutMinutes") {
+          // The value the app acts on: 0 is "never", the rest is selectable.
+          const minutes = Number(c.value);
+          if (minutes === 0) return t("elevatedIdle.never");
+          if (minutes === 5) return t("elevatedIdle.minutes5");
+          if (minutes === 30) return t("elevatedIdle.minutes30");
+          if (minutes === 60) return t("elevatedIdle.minutes60");
+          return t("elevatedIdle.minutes15");
+        }
+        if (c.key === "mcpServerConfirmTimeoutSecs") {
+          return `${Math.max(1, Math.round(Number(c.value) / 60))} ${t("mcpServer.confirmTimeoutUnit")}`;
+        }
+        return c.value ?? "";
+    }
+  };
+
   const describe = (err: unknown) => {
-    const key = ERROR_KEYS[commandErrorCode(err) ?? ""];
+    const code = commandErrorCode(err) ?? "";
+    // The safety backup needs the running host-key store; its restart step has its own text.
+    if (code === "HOST_KEYS_RESTART_REQUIRED") return translateErrorCode(t, code, "");
+    const key = ERROR_KEYS[code];
     return key ? t(key) : t("backup.errors.failed");
   };
 
@@ -128,7 +203,7 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
     setError(null);
     try {
       // I4.1: the safety backup needs the device's backup key.
-      if (!(await backupKeyStatus()).exists) {
+      if (preview?.needsSafetyBackup !== false && !(await backupKeyStatus()).exists) {
         setNeedsKey(true);
         return;
       }
@@ -136,7 +211,16 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
       finished.current = true;
       setSummary(done);
     } catch (err) {
-      setError(describe(err));
+      // The local data changed since the preview and now needs a safety backup.
+      const code = commandErrorCode(err);
+      if (code === "BACKUP_KEY_REQUIRED") setNeedsKey(true);
+      else if (code === "BACKUP_IMPORT_CHANGED") {
+        // The pending import is gone: back to the file step, which offers
+        // "Choose file again".
+        setPreview(null);
+        setFileName("");
+        setPickError(describe(err));
+      } else setError(describe(err));
     } finally {
       setBusy(false);
     }
@@ -178,7 +262,7 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
           <p>{t("backup.summary.counts", { ...summary.counts })}</p>
           {summary.safetyBackup && <p>{t("backup.summary.safety", { path: summary.safetyBackup })}</p>}
           {summary.previousDataFolder && <p>{t("backup.summary.folder", { name: summary.previousDataFolder })}</p>}
-          {summary.hostKeysPending && <p>{t("backup.summary.hostKeysPending")}</p>}
+          {summary.hostKeysReloadFailed && <p>{t("backup.summary.hostKeysRestart")}</p>}
         </div>
       </DialogFrame>
     );
@@ -225,8 +309,24 @@ export function BackupImportDialog({ onClose, onRestored }: Props) {
             </tbody>
           </table>
           <p>{t("backup.confirm.sessions", { count: preview.openSessions })}</p>
-          <p>{t("backup.confirm.safety", { dir: preview.safetyBackupDir })}</p>
-          {folderPicker && (
+          {(preview.securityChanges.length > 0 || preview.securityLocalUnreadable) && (
+            <div>
+              {preview.securityChanges.length > 0 && <p>{t("backup.confirm.security.heading")}</p>}
+              {preview.securityLocalUnreadable && (
+                <p className="text-danger-fg-soft">{t("backup.confirm.security.unreadable")}</p>
+              )}
+              <ul className="list-disc pl-5">
+                {preview.securityChanges.map((c) => (
+                  <li key={c.key} className={c.relaxing ? "text-danger-fg-soft" : undefined}>
+                    {settingName(c.key)}: {settingValue(c)}
+                    {c.relaxing && <strong> ({t("backup.confirm.security.weaker")})</strong>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {preview.needsSafetyBackup && <p>{t("backup.confirm.safety", { dir: preview.safetyBackupDir })}</p>}
+          {folderPicker && preview.needsSafetyBackup && (
             <Button type="button" onClick={() => void changeSafetyDir()} disabled={busy}>
               {t("backup.confirm.changeSafetyDir")}
             </Button>

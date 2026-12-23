@@ -639,6 +639,7 @@
     "SSH_SESSION_CLOSED": "Utracono połączenie z serwerem. Połącz się ponownie, aby kontynuować.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Połączenie anulowane, ponieważ klucz hosta nie został potwierdzony. Jeśli ufasz serwerowi, połącz się ponownie i zweryfikuj odcisk klucza.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Na pytanie o klucz hosta nie odpowiedziano na czas; klucz nie został uznany za zaufany. Połącz się ponownie.",
+    "HOST_KEYS_RESTART_REQUIRED": "Nie udało się ponownie wczytać zaufanych kluczy hosta po imporcie. Uruchom Smart SSH ponownie i spróbuj jeszcze raz.",
     "SSH_CONNECTION_ABANDONED": "Próba połączenia anulowana (np. aplikacja przeładowała się przy otwartym pytaniu o klucz hosta). Połącz się ponownie.",
     "SSH_CONNECT_CANCELLED": "Połączenie anulowane.",
     "AI_AUTH_FAILED": "Uwierzytelnianie u dostawcy AI nie powiodło się – sprawdź klucz API",
@@ -899,6 +900,10 @@
     "unsafeStartTitle": "Uruchomić tryb podwyższony mimo to?",
     "unsafeStartBody": "Ścieżka sftp-server nie należy do roota, jest zapisywalna dla grupy lub innych albo nie dało się jej sprawdzić. Kto może ją (lub folder albo link na tej ścieżce) podmienić, zostaje rootem na tym serwerze, gdy tryb podwyższony się uruchomi.",
     "unsafeStartConfirm": "Uruchom mimo to",
+    "unsafeStartModeNopasswd": "bez hasła (sudo już zezwala na polecenie)",
+    "unsafeStartModePassword": "z zapisanym hasłem sudo",
+    "unsafeStartAuth": "Tryb sudo: {{mode}}.",
+    "unsafeStartAuthChanged": "Zmieniono: poprzednie pytanie w tej sesji dotyczyło trybu „{{mode}}”.",
     "failureTitle": "Podwyższone uprawnienia niemożliwe",
     "sudoersIntro": "Tryb podwyższony wymaga na serwerze reguły sudo bez hasła dla sftp-server. Ta linia pasuje do tego serwera i loginu:",
     "sudoersHowTo": "Dodaj ją na serwerze, np. przez „sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1685,6 +1690,23 @@
       "what": "Dane",
       "local": "Teraz",
       "file": "Kopia",
+      "security": {
+        "heading": "Ta kopia zapasowa zmienia te ustawienia bezpieczeństwa:",
+        "weaker": "słabsze",
+        "on": "włączone",
+        "off": "wyłączone",
+        "unset": "domyślne",
+        "unknownProvider": "nieznany dostawca",
+        "providerNameInFile": "nazwa podana w kopii zapasowej",
+        "unreadable": "Nie udało się odczytać Twoich bieżących ustawień bezpieczeństwa, więc nie można ich było porównać. Każde ustawienie, które ta kopia zmienia lub usuwa, jest wymienione jako potencjalnie słabsze.",
+        "entries_one": "{{count}} wpis",
+        "entries_few": "{{count}} wpisy",
+        "entries_many": "{{count}} wpisów",
+        "entries_other": "{{count}} wpisu",
+        "keys": {
+          "localServerTags": "Tagi serwera lokalnego"
+        }
+      },
       "sessions": "Otwarte sesje do zamknięcia: {{count}}",
       "safety": "Bieżące dane są najpierw zapisywane w {{dir}}. Serwery trafiają do nowego folderu “Previous data” z dzisiejszą datą.",
       "pickDirTitle": "Wybierz folder na kopię zapasową",
@@ -1704,7 +1726,7 @@
       "counts": "Przywrócono: serwery {{servers}}, foldery {{groups}}, reguły {{rules}}, notatki {{notes}}, dostawcy AI {{aiProviders}}.",
       "safety": "Kopia bezpieczeństwa poprzednich danych: {{path}}",
       "folder": "Poprzednie serwery są w folderze “{{name}}”.",
-      "hostKeysPending": "Zaufane klucze hostów zostaną uzupełnione przy następnym uruchomieniu.",
+      "hostKeysRestart": "Uruchom Smart SSH ponownie, aby przywrócone zaufane klucze hostów zaczęły obowiązywać. Do tego czasu połączenia z serwerami są odrzucane.",
       "done": "Gotowe"
     },
     "errors": {
@@ -1712,6 +1734,7 @@
       "typo": "Kod zawiera literówkę.",
       "notBackup": "To nie jest plik kopii Smart SSH. Listy serwerów w formacie ssh_config importuje się z listy serwerów.",
       "newerVersion": "Tę kopię utworzyła nowsza wersja Smart SSH. Zaktualizuj aplikację i spróbuj ponownie.",
+      "importChanged": "Twoje dane lub ustawienia bezpieczeństwa zmieniły się, gdy okno było otwarte, więc nic nie zostało zaimportowane. Wybierz plik ponownie i rozpocznij import od nowa.",
       "failed": "Operacja nie powiodła się. Nic nie zmieniono."
     }
   },

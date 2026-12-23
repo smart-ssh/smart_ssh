@@ -282,6 +282,7 @@ mod code_tests {
             "AI_NO_ACTIVE_PROVIDER",
             "SSH_HOST_KEY_NOT_TRUSTED",
             "SSH_HOST_KEY_CONFIRM_TIMEOUT",
+            "HOST_KEYS_RESTART_REQUIRED",
             // Spec 0069, Teil A5:
             "SSH_CONNECTION_ABANDONED",
             // Issue #546: the user cancelled a running connect.

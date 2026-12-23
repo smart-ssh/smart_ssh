@@ -135,4 +135,105 @@ describe("TerminalView resize reporting (#2020)", () => {
     expect(terminalResize).toHaveBeenCalledTimes(1);
     expect(terminalResize).toHaveBeenCalledWith("s1", 100, 30);
   });
+
+  it("a rejected resize is sent again at the same size on the next tick (#2070)", async () => {
+    const { fire } = await mount();
+    h.next = { cols: 100, rows: 30 };
+    terminalResize.mockRejectedValueOnce(new Error("gone"));
+    fire();
+    await waitFor(() => expect(terminalResize).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    fire();
+    await waitFor(() => expect(terminalResize).toHaveBeenCalledTimes(2));
+    expect(terminalResize).toHaveBeenLastCalledWith("s1", 100, 30);
+    await act(async () => {});
+    fire();
+    expect(terminalResize).toHaveBeenCalledTimes(2);
+  });
+
+  it("ticks at a new size while the send is pending do not reject unhandled (#2070)", async () => {
+    const { fire } = await mount();
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    h.next = { cols: 90, rows: 20 };
+    let rejectSend: (e: Error) => void = () => {};
+    terminalResize.mockImplementationOnce(
+      () => new Promise<void>((_, rej) => (rejectSend = rej)),
+    );
+    fire();
+    fire();
+    expect(terminalResize).toHaveBeenCalledTimes(1);
+    rejectSend(new Error("gone"));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  it("overlapping sends that settle out of order keep the newest size as sent (#2070)", async () => {
+    const { fire } = await mount();
+    const resolvers: (() => void)[] = [];
+    terminalResize.mockImplementation(
+      () => new Promise<void>((res) => resolvers.push(res)),
+    );
+    h.next = { cols: 100, rows: 30 };
+    fire();
+    h.next = { cols: 90, rows: 20 };
+    fire();
+    expect(terminalResize).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      resolvers[1]();
+      resolvers[0]();
+    });
+    terminalResize.mockImplementation((..._a: unknown[]) => Promise.resolve());
+    fire();
+    expect(terminalResize).toHaveBeenCalledTimes(2);
+  });
+
+  it("an older send rejecting while a newer one is in flight does not clear its pending guard (#2070)", async () => {
+    const { fire } = await mount();
+    const settlers: { res: () => void; rej: (e: Error) => void }[] = [];
+    terminalResize.mockImplementation(
+      () => new Promise<void>((res, rej) => settlers.push({ res, rej })),
+    );
+    h.next = { cols: 100, rows: 30 };
+    fire();
+    h.next = { cols: 90, rows: 20 };
+    fire();
+    expect(terminalResize).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      settlers[0].rej(new Error("gone"));
+    });
+    fire();
+    expect(terminalResize).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      settlers[1].res();
+    });
+    terminalResize.mockImplementation((..._a: unknown[]) => Promise.resolve());
+  });
+
+  it("older accepted, newest rejected, back to the start size sends terminal_resize (#2070)", async () => {
+    const { fire } = await mount();
+    const settlers: { res: () => void; rej: (e: Error) => void }[] = [];
+    terminalResize.mockImplementation(
+      () => new Promise<void>((res, rej) => settlers.push({ res, rej })),
+    );
+    h.next = { cols: 100, rows: 30 };
+    fire();
+    h.next = { cols: 90, rows: 20 };
+    fire();
+    await act(async () => {
+      settlers[0].res();
+    });
+    await act(async () => {
+      settlers[1].rej(new Error("gone"));
+    });
+    // The remote PTY is at 100x30; going back to the start size must be sent.
+    h.next = { cols: 80, rows: 24 };
+    fire();
+    expect(terminalResize).toHaveBeenCalledTimes(3);
+    expect(terminalResize).toHaveBeenLastCalledWith("s1", 80, 24);
+    terminalResize.mockImplementation((..._a: unknown[]) => Promise.resolve());
+  });
 });

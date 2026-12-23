@@ -637,6 +637,7 @@
     "SSH_SESSION_CLOSED": "La connexion au serveur a été perdue. Reconnectez-vous pour continuer.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Connexion annulée car la clé d’hôte n’a pas été confirmée. Si vous faites confiance au serveur, reconnectez-vous et vérifiez l’empreinte.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "La demande de clé d’hôte est restée sans réponse à temps ; la clé n’a pas été approuvée. Reconnectez-vous.",
+    "HOST_KEYS_RESTART_REQUIRED": "Les clés d’hôte approuvées n’ont pas pu être rechargées après une importation. Redémarrez Smart SSH, puis réessayez.",
     "SSH_CONNECTION_ABANDONED": "Tentative de connexion annulée (p. ex. l’application a été rechargée pendant que la demande de clé d’hôte était ouverte). Reconnectez-vous.",
     "SSH_CONNECT_CANCELLED": "Connexion annulée.",
     "AI_AUTH_FAILED": "Échec de l’authentification auprès du fournisseur d’IA – vérifiez la clé d’API",
@@ -891,6 +892,10 @@
     "unsafeStartTitle": "Démarrer quand même le mode élevé ?",
     "unsafeStartBody": "Le chemin de sftp-server n’appartient pas à root, est modifiable par le groupe ou les autres, ou n’a pas pu être vérifié. Quiconque peut le remplacer (ou un dossier ou lien de son chemin) devient root sur ce serveur au démarrage du mode élevé.",
     "unsafeStartConfirm": "Démarrer quand même",
+    "unsafeStartModeNopasswd": "sans mot de passe (sudo autorise déjà la commande)",
+    "unsafeStartModePassword": "avec le mot de passe sudo enregistré",
+    "unsafeStartAuth": "Mode sudo : {{mode}}.",
+    "unsafeStartAuthChanged": "Modifié : la question précédente de cette session portait sur « {{mode}} ».",
     "failureTitle": "Droits élevés impossibles",
     "sudoersIntro": "Le mode élevé nécessite sur le serveur une règle sudo sans mot de passe pour sftp-server. Cette ligne correspond à ce serveur et à cette connexion :",
     "sudoersHowTo": "Ajoutez-la sur le serveur, p. ex. avec « sudo visudo -f /etc/sudoers.d/smart-ssh-sftp ».",
@@ -1672,6 +1677,22 @@
       "what": "Données",
       "local": "Actuel",
       "file": "Sauvegarde",
+      "security": {
+        "heading": "Cette sauvegarde modifie ces paramètres de sécurité :",
+        "weaker": "plus faible",
+        "on": "activé",
+        "off": "désactivé",
+        "unset": "par défaut",
+        "unknownProvider": "un fournisseur inconnu",
+        "providerNameInFile": "nom indiqué dans la sauvegarde",
+        "unreadable": "Vos paramètres de sécurité actuels n'ont pas pu être lus et n'ont donc pas pu être comparés. Chaque paramètre que cette sauvegarde modifie ou supprime est indiqué comme potentiellement plus faible.",
+        "entries_one": "{{count}} entrée",
+        "entries_many": "{{count}} d’entrées",
+        "entries_other": "{{count}} entrées",
+        "keys": {
+          "localServerTags": "Étiquettes du serveur local"
+        }
+      },
       "sessions": "Sessions ouvertes qui seront fermées : {{count}}",
       "safety": "Vos données actuelles sont d’abord enregistrées dans {{dir}}. Vos serveurs vont dans un nouveau dossier « Previous data » portant la date du jour.",
       "pickDirTitle": "Choisir un dossier pour la sauvegarde de sécurité",
@@ -1691,7 +1712,7 @@
       "counts": "Restauré : {{servers}} serveurs, {{groups}} dossiers, {{rules}} règles, {{notes}} notes, {{aiProviders}} fournisseurs d’IA.",
       "safety": "Sauvegarde de sécurité de vos données précédentes : {{path}}",
       "folder": "Vos anciens serveurs sont dans le dossier « {{name}} ».",
-      "hostKeysPending": "Les clés d’hôte approuvées sont complétées au prochain démarrage.",
+      "hostKeysRestart": "Redémarrez Smart SSH pour que les clés d’hôte approuvées restaurées soient prises en compte. D’ici là, les connexions aux serveurs sont refusées.",
       "done": "Terminé"
     },
     "errors": {
@@ -1699,6 +1720,7 @@
       "typo": "Le code contient une faute de frappe.",
       "notBackup": "Ce n’est pas un fichier de sauvegarde Smart SSH. Les listes de serveurs au format ssh_config s’importent depuis la liste des serveurs.",
       "newerVersion": "Cette sauvegarde provient d’une version plus récente de Smart SSH. Mettez l’application à jour et réessayez.",
+      "importChanged": "Vos données ou vos paramètres de sécurité ont changé pendant que la boîte de dialogue était ouverte ; rien n'a été importé. Choisissez de nouveau le fichier et relancez l'importation.",
       "failed": "L’opération a échoué. Rien n’a été modifié."
     }
   },

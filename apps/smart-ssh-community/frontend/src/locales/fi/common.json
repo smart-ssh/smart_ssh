@@ -635,6 +635,7 @@
     "SSH_SESSION_CLOSED": "Yhteys palvelimeen katkesi. Yhdistä uudelleen jatkaaksesi.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Yhteys peruttiin, koska isäntäavainta ei vahvistettu. Jos luotat palvelimeen, yhdistä uudelleen ja tarkista sormenjälki.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Isäntäavainkyselyyn ei vastattu ajoissa; avaimeen ei luotettu. Yhdistä uudelleen.",
+    "HOST_KEYS_RESTART_REQUIRED": "Luotettuja isäntäavaimia ei voitu ladata uudelleen tuonnin jälkeen. Käynnistä Smart SSH uudelleen ja yritä sitten uudelleen.",
     "SSH_CONNECTION_ABANDONED": "Yhteysyritys peruttiin (esim. sovellus latautui uudelleen isäntäavainkyselyn ollessa auki). Yhdistä uudelleen.",
     "SSH_CONNECT_CANCELLED": "Yhteys peruutettiin.",
     "AI_AUTH_FAILED": "Todennus tekoälyn palveluntarjoajalle epäonnistui – tarkista API-avain",
@@ -883,6 +884,10 @@
     "unsafeStartTitle": "Käynnistetäänkö korotettu tila silti?",
     "unsafeStartBody": "sftp-serverin polku ei ole rootin omistama, ryhmä tai muut voivat kirjoittaa siihen, tai sitä ei voitu tarkistaa. Kuka tahansa, joka voi korvata sen (tai kansion tai linkin polulla), tulee rootiksi tällä palvelimella, kun korotettu tila käynnistyy.",
     "unsafeStartConfirm": "Käynnistä silti",
+    "unsafeStartModeNopasswd": "ilman salasanaa (sudo sallii komennon jo)",
+    "unsafeStartModePassword": "tallennetulla sudo-salasanalla",
+    "unsafeStartAuth": "Sudo-tila: {{mode}}.",
+    "unsafeStartAuthChanged": "Muuttunut: tämän istunnon edellinen kysymys koski tilaa ”{{mode}}”.",
     "failureTitle": "Korotetut oikeudet eivät ole mahdollisia",
     "sudoersIntro": "Korotettu tila tarvitsee palvelimella salasanattoman sudo-säännön sftp-serverille. Tämä rivi sopii tähän palvelimeen ja kirjautumiseen:",
     "sudoersHowTo": "Lisää se palvelimelle, esim. komennolla “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1659,6 +1664,21 @@
       "what": "Tiedot",
       "local": "Nyt",
       "file": "Varmuuskopio",
+      "security": {
+        "heading": "Tämä varmuuskopio muuttaa näitä suojausasetuksia:",
+        "weaker": "heikompi",
+        "on": "päällä",
+        "off": "pois",
+        "unset": "oletus",
+        "unknownProvider": "tuntematon palveluntarjoaja",
+        "providerNameInFile": "varmuuskopion antama nimi",
+        "unreadable": "Nykyisiä suojausasetuksiasi ei voitu lukea, joten niitä ei voitu verrata. Jokainen asetus, jonka tämä varmuuskopio muuttaa tai poistaa, on listattu mahdollisesti heikompana.",
+        "entries_one": "{{count}} merkintä",
+        "entries_other": "{{count}} merkintää",
+        "keys": {
+          "localServerTags": "Paikallisen palvelimen tunnisteet"
+        }
+      },
       "sessions": "Suljettavat avoimet istunnot: {{count}}",
       "safety": "Nykyiset tiedot tallennetaan ensin kohteeseen {{dir}}. Palvelimesi siirtyvät uuteen kansioon “Previous data” tämän päivän päiväyksellä.",
       "pickDirTitle": "Valitse kansio turvavarmuuskopiolle",
@@ -1678,7 +1698,7 @@
       "counts": "Palautettu: {{servers}} palvelinta, {{groups}} kansiota, {{rules}} sääntöä, {{notes}} muistiinpanoa, {{aiProviders}} tekoälypalvelua.",
       "safety": "Aiempien tietojen turvakopio: {{path}}",
       "folder": "Aiemmat palvelimesi ovat kansiossa “{{name}}”.",
-      "hostKeysPending": "Luotetut isäntäavaimet täydennetään seuraavassa käynnistyksessä.",
+      "hostKeysRestart": "Käynnistä Smart SSH uudelleen, jotta palautetut luotetut isäntäavaimet tulevat voimaan. Siihen asti yhteydet palvelimiin hylätään.",
       "done": "Valmis"
     },
     "errors": {
@@ -1686,6 +1706,7 @@
       "typo": "Koodissa on kirjoitusvirhe.",
       "notBackup": "Tämä ei ole Smart SSH -varmuuskopiotiedosto. ssh_config-muotoiset palvelinluettelot tuodaan palvelinluettelosta.",
       "newerVersion": "Tämän varmuuskopion on tehnyt uudempi Smart SSH -versio. Päivitä sovellus ja yritä uudelleen.",
+      "importChanged": "Tietosi tai suojausasetuksesi muuttuivat valintaikkunan ollessa auki, joten mitään ei tuotu. Valitse tiedosto uudelleen ja aloita tuonti alusta.",
       "failed": "Toiminto epäonnistui. Mitään ei muutettu."
     }
   },

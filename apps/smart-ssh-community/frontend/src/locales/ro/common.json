@@ -637,6 +637,7 @@
     "SSH_SESSION_CLOSED": "Conexiunea cu serverul s-a pierdut. Reconectați-vă pentru a continua.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Conexiune anulată deoarece cheia de host nu a fost confirmată. Dacă aveți încredere în server, conectați-vă din nou și verificați amprenta.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Solicitarea pentru cheia de host nu a primit răspuns la timp; cheia nu a fost acceptată. Conectați-vă din nou.",
+    "HOST_KEYS_RESTART_REQUIRED": "Cheile de gazdă de încredere nu au putut fi reîncărcate după un import. Reporniți Smart SSH, apoi încercați din nou.",
     "SSH_CONNECTION_ABANDONED": "Încercarea de conectare a fost anulată (de ex. aplicația s-a reîncărcat cât timp solicitarea cheii de host era deschisă). Conectați-vă din nou.",
     "SSH_CONNECT_CANCELLED": "Conexiune anulată.",
     "AI_AUTH_FAILED": "Autentificarea la furnizorul de IA a eșuat – verificați cheia API",
@@ -891,6 +892,10 @@
     "unsafeStartTitle": "Porniți totuși modul elevat?",
     "unsafeStartBody": "Calea sftp-server nu aparține lui root, poate fi scrisă de grup sau de alții ori nu a putut fi verificată. Cine o poate înlocui (sau un dosar ori o legătură de pe cale) devine root pe acest server când pornește modul elevat.",
     "unsafeStartConfirm": "Pornește totuși",
+    "unsafeStartModeNopasswd": "fără parolă (sudo permite deja comanda)",
+    "unsafeStartModePassword": "cu parola sudo salvată",
+    "unsafeStartAuth": "Mod sudo: {{mode}}.",
+    "unsafeStartAuthChanged": "Modificat: întrebarea anterioară din această sesiune era pentru „{{mode}}”.",
     "failureTitle": "Drepturile ridicate nu sunt posibile",
     "sudoersIntro": "Modul cu drepturi ridicate necesită pe server o regulă sudo fără parolă pentru sftp-server. Această linie corespunde acestui server și acestei autentificări:",
     "sudoersHowTo": "Adăugați-o pe server, de ex. cu „sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1672,6 +1677,22 @@
       "what": "Date",
       "local": "Acum",
       "file": "Copie",
+      "security": {
+        "heading": "Această copie de rezervă modifică aceste setări de securitate:",
+        "weaker": "mai slab",
+        "on": "activat",
+        "off": "dezactivat",
+        "unset": "implicit",
+        "unknownProvider": "un furnizor necunoscut",
+        "providerNameInFile": "numele din copia de rezervă",
+        "unreadable": "Setările tale de securitate actuale nu au putut fi citite, deci nu au putut fi comparate. Fiecare setare pe care această copie de rezervă o modifică sau o elimină este listată ca posibil mai slabă.",
+        "entries_one": "{{count}} intrare",
+        "entries_few": "{{count}} intrări",
+        "entries_other": "{{count}} de intrări",
+        "keys": {
+          "localServerTags": "Etichetele serverului local"
+        }
+      },
       "sessions": "Sesiuni deschise care vor fi închise: {{count}}",
       "safety": "Datele curente se salvează mai întâi în {{dir}}. Serverele dvs. se mută într-un folder nou numit “Previous data”, cu data de azi.",
       "pickDirTitle": "Alege un folder pentru copia de siguranță",
@@ -1691,7 +1712,7 @@
       "counts": "Restaurat: {{servers}} servere, {{groups}} foldere, {{rules}} reguli, {{notes}} notițe, {{aiProviders}} furnizori AI.",
       "safety": "Copie de siguranță a datelor anterioare: {{path}}",
       "folder": "Serverele dvs. anterioare sunt în folderul “{{name}}”.",
-      "hostKeysPending": "Cheile de gazdă de încredere se completează la următoarea pornire.",
+      "hostKeysRestart": "Reporniți Smart SSH pentru ca cheile de gazdă de încredere restaurate să fie aplicate. Până atunci, conexiunile la servere sunt refuzate.",
       "done": "Gata"
     },
     "errors": {
@@ -1699,6 +1720,7 @@
       "typo": "Codul conține o greșeală de scriere.",
       "notBackup": "Acesta nu este un fișier de copie Smart SSH. Listele de servere în format ssh_config se importă din lista de servere.",
       "newerVersion": "Această copie a fost creată de o versiune mai nouă a Smart SSH. Actualizați aplicația și încercați din nou.",
+      "importChanged": "Datele sau setările tale de securitate s-au schimbat cât timp dialogul era deschis, deci nu s-a importat nimic. Alege din nou fișierul și pornește din nou importul.",
       "failed": "Operația a eșuat. Nu s-a schimbat nimic."
     }
   },
