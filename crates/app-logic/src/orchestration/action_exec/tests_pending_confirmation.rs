@@ -1081,6 +1081,7 @@ async fn test_issue_2044_chat_proposal_is_denied_as_timeout_after_three_days() {
 
     assert!(executed.lock().unwrap().is_empty(), "never executed");
     assert!(!fixture.confirmations.contains(&action_id));
+    assert!(lock_tolerating_poison(&fixture.session.conn.open_actions).is_empty());
     let history = fixture.session.ai.context.lock().await.history.clone();
     assert!(history.iter().any(|m| matches!(
         &m.content,
@@ -1196,8 +1197,126 @@ async fn test_issue_2109_open_action_entry_is_removed_when_the_wait_is_aborted()
 #[tokio::test]
 async fn test_issue_2109_reconnect_skips_an_already_settled_open_action() {
     let fixture = Fixture::new();
-    lock_tolerating_poison(&fixture.session.conn.open_actions).insert(uuid::Uuid::new_v4());
+    lock_tolerating_poison(&fixture.session.conn.open_actions).insert(
+        uuid::Uuid::new_v4(),
+        crate::session::ConfirmationOrigin::Chat,
+    );
     assert!(!fixture
         .session
         .discard_pending_confirmation_for_reconnect(&fixture.confirmations));
+}
+
+/// Opens one chat and one MCP confirmation on `fixture`'s session.
+async fn open_chat_and_mcp(
+    fixture: &Fixture,
+) -> (
+    tokio::task::JoinHandle<bool>,
+    tokio::task::JoinHandle<bool>,
+    ActionId,
+) {
+    let chat = fixture.spawn_proposal();
+    let chat_id = fixture.await_pending_indicator().await;
+    let mcp = fixture.spawn_mcp_proposal();
+    with_timeout("both confirmations should be open", async {
+        while lock_tolerating_poison(&fixture.session.conn.open_actions).len() < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    (chat, mcp, chat_id)
+}
+
+/// Issue #2502: closing a session rejects every open confirmation (chat and
+/// MCP), nothing runs, another session's confirmation stays open. Fails
+/// against the single-slot code (only the tab-indicator id was rejected).
+#[tokio::test]
+async fn test_issue_2502_close_rejects_every_open_confirmation_of_the_session() {
+    let (fixture, executed) = fixture_recording_execution();
+    let manager = fixture.manager();
+    let mcp_sessions = crate::mcp_sessions::McpSessionRegistry::new();
+    let mut other = Fixture::new();
+    other.confirmations = fixture.confirmations.clone();
+    let other_task = other.spawn_proposal();
+    let other_id = other.await_pending_indicator().await;
+    let (chat, mcp, _) = open_chat_and_mcp(&fixture).await;
+
+    close_like_disconnect(&fixture, &manager, &mcp_sessions);
+
+    with_timeout("chat confirmation not rejected", chat)
+        .await
+        .expect("task ends normally");
+    with_timeout("mcp confirmation not rejected", mcp)
+        .await
+        .expect("task ends normally");
+    assert!(executed.lock().unwrap().is_empty(), "an action ran");
+    assert!(lock_tolerating_poison(&fixture.session.conn.open_actions).is_empty());
+    assert!(fixture.confirmations.contains(&other_id));
+    fixture
+        .confirmations
+        .resolve(&other_id, ActionUserDecision::Deny)
+        .expect("other session's confirmation still open");
+    with_timeout("other task did not end", other_task)
+        .await
+        .expect("task ends normally");
+}
+
+/// Issue #2502: ending an MCP session rejects only its own confirmations;
+/// the chat's confirmation on the same session stays open.
+#[tokio::test]
+async fn test_issue_2502_end_session_rejects_only_the_mcp_confirmations() {
+    let (fixture, executed) = fixture_recording_execution();
+    let mcp_sessions = crate::mcp_sessions::McpSessionRegistry::new();
+    let key = crate::mcp_sessions::McpSessionKey::new(
+        ssh_manager_core::shared::ServerId::new(),
+        Some("Claude Code"),
+    );
+    mcp_sessions.register(&key, fixture.session_id).unwrap();
+    let (chat, mcp, chat_id) = open_chat_and_mcp(&fixture).await;
+
+    assert!(mcp_sessions.end_session(
+        fixture.session_id,
+        Some(&fixture.session),
+        fixture.confirmations.as_ref()
+    ));
+
+    with_timeout("mcp confirmation not rejected", mcp)
+        .await
+        .expect("task ends normally");
+    assert!(
+        fixture.confirmations.contains(&chat_id),
+        "chat's was rejected"
+    );
+    assert!(!chat.is_finished());
+    assert!(executed.lock().unwrap().is_empty());
+
+    fixture
+        .confirmations
+        .resolve(&chat_id, ActionUserDecision::Deny)
+        .expect("chat confirmation still open");
+    with_timeout("chat task did not end", chat)
+        .await
+        .expect("task ends normally");
+}
+
+/// Issue #2502: a stale id in the set neither errors nor stops the live id
+/// from being rejected.
+#[tokio::test]
+async fn test_issue_2502_close_skips_a_stale_id_and_rejects_the_live_one() {
+    let (fixture, executed) = fixture_recording_execution();
+    let task = fixture.spawn_proposal();
+    fixture.await_pending_indicator().await;
+    for _ in 0..8 {
+        lock_tolerating_poison(&fixture.session.conn.open_actions).insert(
+            uuid::Uuid::new_v4(),
+            crate::session::ConfirmationOrigin::Chat,
+        );
+    }
+
+    assert!(fixture
+        .session
+        .reject_pending_confirmation(fixture.confirmations.as_ref()));
+    with_timeout("live confirmation not rejected", task)
+        .await
+        .expect("task ends normally");
+    assert!(executed.lock().unwrap().is_empty());
 }

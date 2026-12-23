@@ -8,7 +8,7 @@ use ssh_manager_core::ai::RejectionReason;
 use crate::confirmation::ConfirmationRegistry;
 use crate::dto::ActionUserDecision;
 use crate::events::EventEmitter;
-use crate::session::Session;
+use crate::session::{ConfirmationOrigin, Session};
 use crate::state::{ActionId, SessionId};
 
 /// Why the backend settled a pending confirmation on its own.
@@ -83,22 +83,36 @@ impl Session {
         &self,
         confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
     ) -> bool {
-        // Snapshot, then resolve without holding the lock: a resolved
-        // waiter's guard takes the same lock when it drops.
+        self.settle_open_confirmations(confirmations, None, || ActionUserDecision::DenyReconnect)
+    }
+
+    /// The one walk over `conn.open_actions` for close and reconnect (issues
+    /// #2109, #2502); only the decision differs. `only` limits it to one
+    /// origin. Snapshots the set and releases the lock before resolving: a
+    /// resolved waiter's guard takes the same lock when it drops. An id that
+    /// is already settled is skipped and does not stop the others. `decision`
+    /// must never be an approval.
+    pub(crate) fn settle_open_confirmations(
+        &self,
+        confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
+        only: Option<ConfirmationOrigin>,
+        decision: impl Fn() -> ActionUserDecision,
+    ) -> bool {
         let open: Vec<ActionId> =
             ssh_manager_core::sync::lock_tolerating_poison(&self.conn.open_actions)
                 .iter()
-                .copied()
+                .filter(|(_, origin)| only.is_none_or(|o| o == **origin))
+                .map(|(id, _)| *id)
                 .collect();
-        let mut discarded = false;
+        let mut settled = false;
         for action_id in open {
-            match confirmations.resolve(&action_id, ActionUserDecision::DenyReconnect) {
-                Ok(()) => discarded = true,
+            match confirmations.resolve(&action_id, decision()) {
+                Ok(()) => settled = true,
                 Err(err) => {
-                    tracing::debug!(error = %err, "pending confirmation already settled on reconnect");
+                    tracing::debug!(error = %err, "pending confirmation already settled");
                 }
             }
         }
-        discarded
+        settled
     }
 }
