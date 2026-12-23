@@ -243,8 +243,8 @@ jobs:
   # nicht-Matrix-Job auf `ubuntu-latest` (das Ergebnis hängt nicht vom
   # Betriebssystem ab, ein einzelner Lauf reicht).
   #
-  # Spec 0090, A2: beide Schritte unten (`cargo deny check licenses sources
-  # bans` und `cargo audit`) sind Pflichtschritte ohne `continue-on-error` —
+  # Spec 0090, A2: die vier Schritte unten (`cargo deny` und `cargo audit`,
+  # je für Workspace und Fuzz-Projekt) sind Pflichtschritte ohne `continue-on-error` —
   # ein Lizenz-, Herkunfts- oder Bann-Verstoß sowie jede nicht ausgenommene
   # Sicherheitslücke färben diesen Job rot. Hinweise (unmaintained/unsound)
   # und yanked-Crates bleiben sichtbare, nicht blockierende Warnungen (s.
@@ -297,8 +297,8 @@ jobs:
       # The `shell-syntax` fuzz project is a standalone cargo-fuzz project
       # outside the workspace with its own committed lockfile (#2056); the
       # calls above do not see it, so check it explicitly:
-      # `--locked` fails on a stale lockfile, `--config` pins the repo
-      # `deny.toml` (no upward lookup).
+      # `--locked` fails on a stale lockfile, `--config` uses the repo
+      # `deny.toml` regardless of the manifest location.
       - name: cargo deny check, shell-syntax fuzz project (licenses, sources, bans)
         run: cargo deny --locked --config deny.toml --manifest-path crates/shell-syntax/fuzz/Cargo.toml check licenses sources bans
 

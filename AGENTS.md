@@ -35,7 +35,7 @@ job (`ubuntu-latest` only) runs `cargo deny check licenses sources bans`
 and `cargo audit` as blocking steps, also for the `shell-syntax` fuzz
 lockfile (Spec 0090, A2): a license/origin/ban
 violation or a non-exempted vulnerability fails the job; unmaintained/
-unsound advisories and yanked crates stay visible warnings. A third step
+unsound advisories and yanked crates stay visible warnings. A further step
 there checks that every exemption in `.cargo/audit.toml` still matches a
 current finding (Spec 0090, A4) — a stale exemption (e.g. for a withdrawn
 advisory) fails the job too.
