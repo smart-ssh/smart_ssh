@@ -103,7 +103,6 @@
       "hint": "Where this instance stores its data. Display only — file contents are not shown.",
       "database": "Database",
       "logs": "Logs",
-      "hostKeys": "Host keys",
       "wrappingFile": "Master password key file",
       "mcpSettings": "MCP settings",
       "speechModels": "Speech models",

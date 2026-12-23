@@ -103,7 +103,6 @@
       "hint": "Gdzie ta instancja przechowuje swoje dane. Tylko podgląd — zawartość plików nie jest pokazywana.",
       "database": "Baza danych",
       "logs": "Dzienniki",
-      "hostKeys": "Klucze hostów",
       "wrappingFile": "Plik klucza hasła głównego",
       "mcpSettings": "Ustawienia MCP",
       "speechModels": "Modele mowy",

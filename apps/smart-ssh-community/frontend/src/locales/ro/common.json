@@ -103,7 +103,6 @@
       "hint": "Unde își stochează această instanță datele. Doar afișare — conținutul fișierelor nu este arătat.",
       "database": "Bază de date",
       "logs": "Jurnale",
-      "hostKeys": "Chei de host",
       "wrappingFile": "Fișierul cheii parolei principale",
       "mcpSettings": "Setări MCP",
       "speechModels": "Modele vocale",

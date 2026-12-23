@@ -103,7 +103,6 @@
       "hint": "Waar deze installatie haar gegevens opslaat. Alleen weergave — bestandsinhoud wordt niet getoond.",
       "database": "Database",
       "logs": "Logboeken",
-      "hostKeys": "Hostsleutels",
       "wrappingFile": "Sleutelbestand hoofdwachtwoord",
       "mcpSettings": "MCP-instellingen",
       "speechModels": "Spraakmodellen",

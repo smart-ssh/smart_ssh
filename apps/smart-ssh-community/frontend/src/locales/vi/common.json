@@ -103,7 +103,6 @@
       "hint": "Nơi phiên bản này lưu dữ liệu. Chỉ để hiển thị — nội dung tệp không được hiện ra.",
       "database": "Cơ sở dữ liệu",
       "logs": "Nhật ký",
-      "hostKeys": "Khóa máy chủ",
       "wrappingFile": "Tệp khóa của mật khẩu chính",
       "mcpSettings": "Cài đặt MCP",
       "speechModels": "Mô hình giọng nói",

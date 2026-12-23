@@ -103,7 +103,6 @@
       "hint": "Mihin tämä asennus tallentaa tietonsa. Vain näyttö – tiedostojen sisältöä ei näytetä.",
       "database": "Tietokanta",
       "logs": "Lokit",
-      "hostKeys": "Isäntäavaimet",
       "wrappingFile": "Pääsalasanan avaintiedosto",
       "mcpSettings": "MCP-asetukset",
       "speechModels": "Puhemallit",

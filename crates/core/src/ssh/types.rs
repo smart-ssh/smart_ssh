@@ -144,6 +144,9 @@ pub struct RemoteEntry {
     /// `None` when the server reported no file type, which callers that need a
     /// regular file must treat as a failure.
     pub is_regular_file: Option<bool>,
+    /// The server reported a size. When it did not, `size` is 0; callers that
+    /// compare sizes as an identity check must treat `false` as a failure.
+    pub size_reported: bool,
 }
 
 /// Ergebnis einer Host-Key-Prüfung, Trust-on-First-Use (Spec 0005,
