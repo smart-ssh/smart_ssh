@@ -86,6 +86,7 @@ impl<'a> PendingConfirmation<'a> {
         }
         let RegisteredConfirmation { registry, receiver } =
             RegisteredConfirmation::register(registry, action_id);
+        lock_tolerating_poison(&session.conn.open_actions).insert(action_id);
         Ok(Self {
             cleanup: ConfirmationCleanup {
                 session,
@@ -159,6 +160,7 @@ impl Drop for ConfirmationCleanup<'_> {
                 .mcp_confirmation_claim
                 .store(false, std::sync::atomic::Ordering::SeqCst);
         }
+        lock_tolerating_poison(&self.session.conn.open_actions).remove(&self.registry.action_id);
         {
             // Spec 0088, §4: nur den EIGENEN Indikator löschen. MCP und Chat
             // teilen sich eine `Session`; steht dort inzwischen die
