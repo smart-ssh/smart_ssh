@@ -46,7 +46,9 @@ When you chat in a session, the active AI provider receives:
   status message, sudo's error output, a connection error) is redacted and
   fenced like command output, marks the session as having read untrusted
   content and goes through the optional injection check. External MCP
-  tools receive the error in the same fenced form.
+  tools receive the error in the same fenced form. The error texts of
+  file actions without server text (file too large, no sudo password stored)
+  name no path for the AI; the app's message shows the path redacted.
 - **The commands themselves** that the AI proposed or that you approved.
 
 Structurally, a provider only accepts a `RedactedContext`
