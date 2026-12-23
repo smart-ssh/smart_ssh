@@ -341,7 +341,7 @@ class ConstMap extends Map {
 /**
  * The `&str` constants of all files in one map (constants resolve by name).
  * @param {{ file: string, src: string }[]} files
- * @returns {Map<string, string> & { clashes(): { kind: string, name: string, where: string }[] }}
+ * @returns {ConstMap}
  */
 export function collectStrConsts(files) {
   const consts = new ConstMap();
