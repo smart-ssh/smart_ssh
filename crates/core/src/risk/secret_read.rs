@@ -420,8 +420,9 @@ pub(super) struct ShellWord {
     /// `redirection` stays `false` for it: callers read it both ways
     /// ([`ShellWord::skipped`]). Real shells read the kinds independently of
     /// each other (one shell reads `{a}` as a descriptor and `{é}` as an
-    /// argument), so a walk over every subset of the kinds present sees every
-    /// mix of those readings; two words of one kind always share a reading.
+    /// argument), so the `sftp-server` walk tries every subset of the kinds present (two
+    /// words of one kind share a reading); callers that read only "all" or
+    /// "none" (`skipped`) do not see the mixes.
     pub(super) fd_class: u8,
     /// A quote or backslash was part of the word: it is then a descriptor
     /// only in some shells (see `fd_class`; `'2'>f` hands `2` to the program).
