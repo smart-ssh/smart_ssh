@@ -761,6 +761,13 @@ fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
     let dir = std::env::temp_dir().join(format!("smart-ssh-locale-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    struct RemoveOnDrop(std::path::PathBuf);
+    impl Drop for RemoveOnDrop {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = RemoveOnDrop(dir.clone());
     // Single bytes 0x20..0x7e are ASCII; `0xa4 0x40..0x7e` is one character,
     // which makes the sentinel `x` (0x78) a trail byte after a lead byte.
     let mut charmap = String::from(
@@ -794,7 +801,6 @@ fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
         .output();
     if !matches!(&built, Ok(o) if dir.join("dbl/LC_CTYPE").exists() || o.status.success()) {
         eprintln!("skipped: localedef cannot generate a double-byte locale");
-        let _ = std::fs::remove_dir_all(&dir);
         return;
     }
 
@@ -837,5 +843,4 @@ fn test_sh_command_with_data_args_is_independent_of_a_double_byte_locale() {
         exercised += 1;
     }
     eprintln!("double-byte locale decoder check ran under {exercised} shell(s)");
-    let _ = std::fs::remove_dir_all(&dir);
 }
