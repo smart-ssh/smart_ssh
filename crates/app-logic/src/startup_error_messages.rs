@@ -98,30 +98,47 @@ pub(crate) fn sanitize_path_for_display(path: &Path) -> String {
 }
 
 /// Gemeinsamer Anzeige-Bereiniger (Spec 0071, X1): ersetzt jedes
-/// Steuerzeichen **sowie** U+2028/U+2029 (Zeilen-/Absatztrenner), U+200E/
-/// U+200F und die Bidi-Steuerzeichen U+202A–U+202E und U+2066–U+2069
-/// durch `?`. Sonst könnten sie einen Text optisch auf einer neuen Zeile
-/// fortsetzen oder umkehren. Gewöhnliche Nicht-ASCII-Zeichen bleiben.
+/// Steuerzeichen **sowie** U+2028/U+2029 (Zeilen-/Absatztrenner) und jedes
+/// unsichtbare Formatzeichen (Unicode `Default_Ignorable_Code_Point`, als
+/// explizite Bereichsliste ohne Abhängigkeit; darunter Bidi-Steuerzeichen,
+/// Zero-Width-Zeichen, Word Joiner, BOM, Soft Hyphen, Variation Selectors
+/// und Tag-Zeichen) durch `?`. Sonst könnten sie einen Text optisch auf einer
+/// neuen Zeile fortsetzen, umkehren oder anders aussehen lassen, als er ist.
+/// Sichtbare Zeichen (Buchstaben, Ziffern, CJK, RTL-Buchstaben) bleiben.
 pub(crate) fn sanitize_text_for_display(text: &str) -> String {
     text.chars()
         .map(|c| {
-            if c.is_control()
-                || matches!(
-                    c,
-                    '\u{2028}'
-                        | '\u{2029}'
-                        | '\u{200E}'
-                        | '\u{200F}'
-                        | '\u{202A}'..='\u{202E}'
-                        | '\u{2066}'..='\u{2069}'
-                )
-            {
+            if c.is_control() || is_invisible_format_char(c) {
                 '?'
             } else {
                 c
             }
         })
         .collect()
+}
+
+/// U+2028/U+2029 plus die Unicode-Eigenschaft `Default_Ignorable_Code_Point`.
+fn is_invisible_format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF0}'..='\u{FFF8}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0000}'..='\u{E0FFF}'
+    )
 }
 
 /// Spec 0059, Fälle 1/2/4 — baut den Dialogtext aus einer bereits
@@ -625,8 +642,42 @@ mod tests {
     }
 
     #[test]
+    fn test_sanitize_for_display_neutralises_invisible_default_ignorables() {
+        for c in [
+            '\u{200B}',
+            '\u{200C}',
+            '\u{200D}',
+            '\u{2060}',
+            '\u{2061}',
+            '\u{2062}',
+            '\u{2063}',
+            '\u{2064}',
+            '\u{FEFF}',
+            '\u{061C}',
+            '\u{180E}',
+            '\u{00AD}',
+            '\u{FE00}',
+            '\u{FE0F}',
+            '\u{E0100}',
+            '\u{E0001}',
+            '\u{034F}',
+            '\u{3164}',
+        ] {
+            assert_eq!(sanitize_text_for_display(&format!("a{c}b")), "a?b", "{c:?}");
+            let path = format!("/tmp/x{c}y");
+            assert_eq!(sanitize_path_for_display(Path::new(&path)), "/tmp/x?y");
+        }
+        for language in Language::ALL {
+            let text =
+                legacy_host_key_file_failure_text(Path::new("/tmp/a\u{200B}b\u{FEFF}c"), language);
+            assert!(!text.message.contains('\u{200B}'), "{language:?}");
+            assert!(!text.message.contains('\u{FEFF}'), "{language:?}");
+        }
+    }
+
+    #[test]
     fn test_sanitize_for_display_keeps_ordinary_non_ascii() {
-        let s = "/home/jörg/é/日本語/ß";
+        let s = "/home/jörg/é/日本語/ß/müller/山田/مرحبا/שלום";
         assert_eq!(sanitize_text_for_display(s), s);
         assert_eq!(sanitize_path_for_display(Path::new(s)), s);
     }
