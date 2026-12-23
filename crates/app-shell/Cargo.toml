@@ -54,6 +54,15 @@ tauri-plugin-fs = { workspace = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 notify-rust = { version = "4.18", default-features = false, features = ["z"] }
 
+# Issue #1711: `UNUserNotificationCenter` for pending-request notifications on
+# macOS (delivered notifications can be removed, clicks are reported). All of
+# them are already in the tree through Tauri and the notification plugin.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { version = "0.6", default-features = false }
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSError", "NSString"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNUserNotificationCenter"] }
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications"] }
 
