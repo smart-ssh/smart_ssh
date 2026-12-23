@@ -662,16 +662,19 @@ mod tests {
             '\u{E0001}',
             '\u{034F}',
             '\u{3164}',
+            '\u{1160}',
+            '\u{17B4}',
+            '\u{FFA0}',
+            '\u{E0FFF}',
         ] {
             assert_eq!(sanitize_text_for_display(&format!("a{c}b")), "a?b", "{c:?}");
             let path = format!("/tmp/x{c}y");
             assert_eq!(sanitize_path_for_display(Path::new(&path)), "/tmp/x?y");
-        }
-        for language in Language::ALL {
-            let text =
-                legacy_host_key_file_failure_text(Path::new("/tmp/a\u{200B}b\u{FEFF}c"), language);
-            assert!(!text.message.contains('\u{200B}'), "{language:?}");
-            assert!(!text.message.contains('\u{FEFF}'), "{language:?}");
+            for language in Language::ALL {
+                let text = legacy_host_key_file_failure_text(Path::new(&path), language);
+                assert!(!text.message.contains(c), "{language:?} {c:?}");
+                assert!(text.message.contains("/tmp/x?y"), "{language:?} {c:?}");
+            }
         }
     }
 

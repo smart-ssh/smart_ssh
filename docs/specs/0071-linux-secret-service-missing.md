@@ -273,8 +273,11 @@ wird, nicht *ob* gestartet wird.
 - **X1** Ein Steuerzeichen in der Umgebung (`\n`/`\r` in der Bus-Adresse) setzt
   den Dialogtext nicht optisch fort; bevorzugt wird der Wert gar nicht
   ausgegeben. Die Bereinigung ersetzt außer Steuerzeichen auch Zeilen- und
-  Absatztrenner (U+2028, U+2029) und Textrichtungs-Steuerzeichen (U+200E,
-  U+200F, U+202A–U+202E, U+2066–U+2069) durch `?`; gewöhnliche
+  Absatztrenner (U+2028, U+2029), Textrichtungs-Steuerzeichen (U+200E,
+  U+200F, U+202A–U+202E, U+2066–U+2069) und jedes weitere unsichtbare
+  Formatzeichen (Unicode `Default_Ignorable_Code_Point`, z. B. Zero-Width-
+  Zeichen U+200B–U+200D, U+2060–U+2064, U+FEFF, U+061C, U+180E, U+00AD,
+  Variation Selectors) durch `?`; gewöhnliche
   Nicht-ASCII-Zeichen bleiben unverändert. Dasselbe gilt für Dateinamen in den
   Wahldialogen und für Nutzereingaben, die ein Serverformular als ungültig
   zitiert (Pfad des SFTP-Servers, Startverzeichnis).
