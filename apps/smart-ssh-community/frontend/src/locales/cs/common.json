@@ -103,7 +103,6 @@
       "hint": "Kde tato instance ukládá svá data. Pouze zobrazení — obsah souborů se nezobrazuje.",
       "database": "Databáze",
       "logs": "Logy",
-      "hostKeys": "Klíče hostitelů",
       "wrappingFile": "Soubor klíče hlavního hesla",
       "mcpSettings": "Nastavení MCP",
       "speechModels": "Řečové modely",

@@ -480,7 +480,7 @@ export interface McpStartFailure {
 /** Von `app_logic::data_paths::DataPathEntryDto` (Issue #16): ein
  * wirksamer Datenpfad der laufenden Instanz. Nur der Pfad, nie Inhalt. */
 export interface DataPathEntryDto {
-  /** Stabiler Bezeichner (`database`, `logs`, `hostKeys`, `wrappingFile`,
+  /** Stabiler Bezeichner (`database`, `logs`, `wrappingFile`,
    * `mcpSettings` oder ein Eintrag einer Edition). */
   id: string;
   /** `null` für eingebaute Einträge (Beschriftung aus dem

@@ -103,7 +103,6 @@
       "hint": "Hvor denne installasjonen lagrer dataene sine. Kun visning – filinnhold vises ikke.",
       "database": "Database",
       "logs": "Logger",
-      "hostKeys": "Vertsnøkler",
       "wrappingFile": "Nøkkelfil for hovedpassord",
       "mcpSettings": "MCP-innstillinger",
       "speechModels": "Talemodeller",

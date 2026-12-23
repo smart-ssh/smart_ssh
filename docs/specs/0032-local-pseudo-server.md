@@ -68,7 +68,9 @@ gemeinsame Transport-Schnittstelle arbeitet (Spec 0005, Abschnitt 2).
   gelten auch hier.
 - **Keine Notiz-Historie.** Anders als bei einem Server gibt es für Localhost
   nur den aktuellen Stand der Notiz, keine Versionen und kein Zurücksetzen.
-  Notizen und Tags liegen in den App-Einstellungen (ADR 0026).
+  Die Notiz liegt in den App-Einstellungen (ADR 0026), die Tags liegen in
+  den Sicherheitseinstellungen in der verschlüsselten Datenbank (Spec 0101,
+  A12.1).
 - **Kein gespeicherter Chat-Verlauf.** Eine Localhost-Sitzung legt keine
   gespeicherte Chat-Sitzung an und ist nicht wiederaufnehmbar (ADR 0030).
 - **Feste Eskalationsstufe.** Die Stufe für Folgeaktionen nach gelesenem
