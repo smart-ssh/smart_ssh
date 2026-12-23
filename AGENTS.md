@@ -335,7 +335,10 @@ places Tauri and the build actually read it: `apps/smart-ssh-community/
 tauri.conf.json` (`version`), the workspace `Cargo.toml`
 (`[workspace.package].version`, inherited by every crate via
 `version.workspace = true`), the internal path-dependency version pins in
-the root `Cargo.toml` `[workspace.dependencies]` entries for the internal crates (e.g. `ssh-manager-core = { version = "0.7.0", path = "crates/core" }` — these must match the workspace version or the workspace fails to build, since Cargo's default caret requirement on a 0.x version only matches that patch range), and the frontend
+the root `Cargo.toml` `[workspace.dependencies]` entries for the internal crates (e.g. `ssh-manager-core = { version = "0.7.0", path = "crates/core" }` — these must match the workspace version or the workspace fails to build, since Cargo's default caret requirement on a 0.x version only matches that patch range), the fuzz lockfile
+`crates/shell-syntax/fuzz/Cargo.lock` (records the `shell-syntax` version; refresh it with
+`cargo update -p shell-syntax --manifest-path crates/shell-syntax/fuzz/Cargo.toml`, CI checks it with
+`--locked`), and the frontend
 `package.json`/`package-lock.json` (bump both together via `npm version
 X.Y.Z --no-git-tag-version` from `apps/smart-ssh-community/frontend/`,
 not by hand-editing, so the lockfile stays consistent).

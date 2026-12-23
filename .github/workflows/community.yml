@@ -296,9 +296,11 @@ jobs:
 
       # The `shell-syntax` fuzz project is a standalone cargo-fuzz project
       # outside the workspace with its own committed lockfile (#2056); the
-      # calls above do not see it, so check it explicitly.
+      # calls above do not see it, so check it explicitly:
+      # `--locked` fails on a stale lockfile, `--config` pins the repo
+      # `deny.toml` (no upward lookup).
       - name: cargo deny check, shell-syntax fuzz project (licenses, sources, bans)
-        run: cargo deny --manifest-path crates/shell-syntax/fuzz/Cargo.toml check licenses sources bans
+        run: cargo deny --locked --config deny.toml --manifest-path crates/shell-syntax/fuzz/Cargo.toml check licenses sources bans
 
       # Konfiguration: `.cargo/audit.toml` (der von cargo-audit selbst
       # automatisch erkannte Pfad, s. dortiger Kommentar zum Schema/zur
