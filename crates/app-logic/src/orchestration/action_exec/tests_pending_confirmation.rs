@@ -1189,3 +1189,15 @@ async fn test_issue_2109_open_action_entry_is_removed_when_the_wait_is_aborted()
     let _ = with_timeout("aborted task did not end", task).await;
     assert!(lock_tolerating_poison(&fixture.session.conn.open_actions).is_empty());
 }
+
+/// Issue #2109: an id that is still in the set but already settled (no
+/// registry entry any more) is skipped without error and does not count as
+/// a discarded confirmation.
+#[tokio::test]
+async fn test_issue_2109_reconnect_skips_an_already_settled_open_action() {
+    let fixture = Fixture::new();
+    lock_tolerating_poison(&fixture.session.conn.open_actions).insert(uuid::Uuid::new_v4());
+    assert!(!fixture
+        .session
+        .discard_pending_confirmation_for_reconnect(&fixture.confirmations));
+}
