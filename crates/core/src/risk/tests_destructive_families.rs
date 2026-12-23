@@ -620,6 +620,8 @@ fn dd_after_cd_into_dev_stays_red_next_to_redirections_and_unknown_operands() {
         "cd >&2 dev && dd if=x of=sdb",
         "cd >|log dev && dd if=x of=sdb",
         "cd &>>log dev && dd if=x of=sdb",
+        "cd &>/dev/null dev && dd if=x of=sdb",
+        "cd >/dev/null $x dev && dd if=x of=sdb",
         "cd 2>&1 dev && dd if=x of=sdb",
         "cd>/dev/null dev && dd if=x of=sdb",
         "pushd>/dev/null dev && dd if=x of=sdb",

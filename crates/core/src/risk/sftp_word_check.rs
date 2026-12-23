@@ -67,6 +67,14 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
             in_wrapper = None;
             skip_argument = false;
         }
+        // The shell removes redirection words before it runs the program
+        // (`true &>/dev/null >/dev/null sftp-server`), so one between the
+        // prefix words and the program must not end the command position.
+        // The word behind `&>` is both a redirection target (bash) and the
+        // start of a new stage (dash), so it is still looked at below.
+        if word.redirection && !word.stage_start {
+            continue;
+        }
         if at_command_position {
             if let Some(state) = in_wrapper.as_mut() {
                 match state.step(&word.text, &mut skip_argument) {
@@ -133,6 +141,13 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
                 in_wrapper = Some(state);
             }
             at_command_position = is_prefix;
+        }
+        if word.redirection && word.stage_start {
+            // Dash reading of `&>f`: `f` is a redirection target, the
+            // command position of the new stage is still ahead.
+            at_command_position = true;
+            in_sudo_options = None;
+            in_wrapper = None;
         }
     }
     WordCheck::Clean

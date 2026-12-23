@@ -248,3 +248,35 @@ fn an_ampersand_redirection_keeps_the_stage_start_reading() {
         );
     }
 }
+
+/// A second redirection between `&>f` (read by a POSIX shell as `&` and
+/// `>f`) and the program must not hide `sftp-server`: the shell removes the
+/// redirection words before it runs the program.
+#[test]
+fn a_redirection_between_the_prefix_and_sftp_server_stays_red() {
+    for command in [
+        "true &>/dev/null >/dev/null sftp-server",
+        "true &>/dev/null 2>/dev/null sftp-server",
+        "true &>>log >/dev/null sftp-server -l INFO",
+        "&>/dev/null >/dev/null sftp-server",
+        "sudo &>/dev/null >/dev/null sftp-server",
+        "sudo -n >/dev/null 2>&1 sftp-server",
+        "sudo >/dev/null -n sftp-server",
+        "env X=1 </dev/null >/dev/null sftp-server",
+        "nice -n 10 2>/dev/null sftp-server",
+        "true &>/dev/null >/dev/null /usr/lib/openssh/sftp-server",
+    ] {
+        assert!(
+            matches!(
+                sftp_server_invocation_reason(command),
+                Some(CommandCheckFinding::Match(_))
+            ),
+            "{command}"
+        );
+        assert_eq!(
+            RuleBasedRiskClassifier.classify(command).server_risk,
+            RiskLevel::Red,
+            "not red: {command}"
+        );
+    }
+}
