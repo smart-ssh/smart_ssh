@@ -111,6 +111,12 @@ keine Verbindung auf und brauchen keine Bestätigung.
   Auch der lokale Pseudo-Server „Localhost" lässt sich freigeben und wird
   dann wie jeder andere gelistet; die Liste weist darauf hin, dass dann
   Befehle auf diesem Computer laufen (Spec 0032, Abschnitt 5).
+  Wird ein Server gelöscht, verschwindet er auch aus der Liste (ebenso
+  durch einen Änderungssatz oder einen Backup-Import, der ihn entfernt). Ein
+  später wiederhergestellter Server ist daher nicht freigegeben, auch nicht
+  unter derselben Kennung; er muss neu ausgewählt werden. Lässt sich die
+  Liste nicht aktualisieren, wird der Server nicht gelöscht und der Fehler
+  angezeigt.
 - **Herkunft sichtbar.** Eine Aktionskarte aus MCP trägt ein
   Herkunfts-Abzeichen „Externes Tool (MCP)" mit dem Namen des Clients
   (§9a) statt des Namens des KI-Anbieters. Der Nutzer erkennt immer, ob

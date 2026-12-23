@@ -522,6 +522,10 @@ impl SqliteBackupStore {
         // carries them (an older backup leaves the local ones alone).
         if let Some(settings) = &plan.data.security_settings {
             security_settings::replace(&mut *conn, settings).await?;
+        } else {
+            // The current servers are gone: their ids leave the MCP allow list.
+            let removed: Vec<Uuid> = current.servers.iter().map(|s| s.id).collect();
+            security_settings::forget_servers(&mut *conn, &removed).await?;
         }
 
         upsert_secret(
@@ -584,6 +588,14 @@ impl SqliteBackupStore {
             return Err(BackupStoreError::Database("aborted").into());
         }
         delete_difference(&mut *conn, &current, &target).await?;
+        let kept: std::collections::HashSet<Uuid> = target.servers.iter().map(|s| s.id).collect();
+        let removed: Vec<Uuid> = current
+            .servers
+            .iter()
+            .map(|s| s.id)
+            .filter(|id| !kept.contains(id))
+            .collect();
+        security_settings::forget_servers(&mut *conn, &removed).await?;
         if let Some(json) = pending_host_keys {
             upsert_secret(&mut *conn, PENDING_HOST_KEYS_REF, &json, now).await?;
         }

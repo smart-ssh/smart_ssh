@@ -1870,6 +1870,36 @@ async fn test_2082_unavailable_settings_fail_the_delete_and_keep_the_server() {
     assert!(store.get_server(&target.id).await.is_ok());
 }
 
+/// A write that fails while the id is on the list reports the failure and the
+/// server stays (deleting it would leave its id allowed).
+#[tokio::test(flavor = "multi_thread")]
+async fn test_2082_failed_allow_list_write_fails_the_delete_and_keeps_the_server() {
+    let (_dir, sec) = security_store().await;
+    let target = ServerBuilder::new().name("target").build();
+    let store = InMemoryProfileStore::new().with_server(target.clone());
+    sec.set_settings(&[(
+        "mcpServerAllowedServerIds",
+        serde_json::json!([target.id.0.to_string()]),
+    )])
+    .await
+    .unwrap();
+    sec.fail_inserts_into("security_settings").await.unwrap();
+
+    let err = delete_server(
+        &store,
+        &InMemoryCredentialStore::new(),
+        &sec,
+        target.id,
+        true,
+        None,
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(err.code, Some("SECURITY_SETTINGS_FAILED"));
+    assert!(store.get_server(&target.id).await.is_ok());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn test_2082_delete_unusable_server_removes_its_id_from_the_allow_list() {
     let (_dir, sec) = security_store().await;

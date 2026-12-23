@@ -29,7 +29,7 @@ use ssh_manager_core::profiles::CredentialStore;
 
 const ENABLED_KEY: &str = "mcpServerEnabled";
 const TOKEN_KEY: &str = "mcpServerToken";
-const ALLOWED_SERVERS_KEY: &str = "mcpServerAllowedServerIds";
+use app_logic::security_settings::MCP_ALLOWED_SERVERS_KEY as ALLOWED_SERVERS_KEY;
 /// Spec 0028, §8a: hash of the token a successful start served; absent while
 /// the token is not vouched for.
 const TOKEN_CLEAN_KEY: &str = "mcpServerTokenClean";
