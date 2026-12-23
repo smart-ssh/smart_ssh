@@ -234,7 +234,7 @@ fn test_single_word_nested_code_string_mentions_stay_harmless() {
 }
 
 /// Bash reads `&>f` as one redirection, a POSIX shell such as dash as `&`
-/// followed by `>f`: both readings stay, so the word behind the operator keeps
+/// followed by `>f`: both readings stay,
 /// so the word behind the operator is still read as the start of a new stage.
 #[test]
 fn an_ampersand_redirection_keeps_the_stage_start_reading() {
@@ -378,7 +378,7 @@ fn word_walk_reads_shell_dependent_descriptor_words_both_ways() {
     }
 }
 
-/// Real shells decide the kinds of doubtful descriptor words (quoted number,
+/// Real shells decide each distinct doubtful descriptor word (quoted number,
 /// several digits, `{name}`) independently, so one command can read them
 /// differently. Neither "all descriptors" nor "all arguments" finds these.
 #[test]
@@ -406,9 +406,9 @@ fn word_walk_reads_each_kind_of_descriptor_word_on_its_own() {
     }
 }
 
-/// One shell reads `{name}` words of different kinds of name (ASCII
-/// identifier, non-ASCII name, leading digit) differently, so the kinds are
-/// walked independently of each other and of the other doubtful words.
+/// Shells read `{name}` words with different names (ASCII identifier,
+/// non-ASCII name, leading digit) differently, so each distinct word is
+/// walked independently of the others.
 #[test]
 fn word_walk_reads_each_kind_of_named_descriptor_on_its_own() {
     for command in [

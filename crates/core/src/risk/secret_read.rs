@@ -422,7 +422,7 @@ pub(super) struct ShellWord {
     /// so the `sftp-server` walk reads each distinct one separately.
     pub(super) doubtful_fd: bool,
     /// A quote or backslash was part of the word: it is then a descriptor
-    /// only in some shells (see `fd_class`; `'2'>f` hands `2` to the program).
+    /// only in some shells (see `doubtful_fd`; `'2'>f` hands `2` to the program).
     pub(super) quoted: bool,
     /// Next to whitespace other than space, tab and newline (non-ASCII
     /// blanks, `\r`, `\v`, `\f`), which the shell does not split at: it may
