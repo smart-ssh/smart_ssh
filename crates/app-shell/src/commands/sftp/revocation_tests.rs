@@ -24,12 +24,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 
 use async_trait::async_trait;
-use tokio::sync::Notify;
-
 use ssh_manager_core::ssh::mock::MockSftpSession;
 use ssh_manager_core::ssh::{
     CommandOutput, InteractiveShell, PtySize, RemoteEntry, SftpSession, SshError, SshTransport,
 };
+use tokio::sync::Notify;
 
 use app_logic::session::{Session, SessionManager};
 use app_logic::state::SessionId;
@@ -400,6 +399,7 @@ fn remote_entry(path: &str, entry: &Entry) -> RemoteEntry {
         group: None,
         is_symlink: entry.symlink,
         is_regular_file: Some(!entry.is_dir && !entry.symlink),
+        size_reported: true,
     }
 }
 

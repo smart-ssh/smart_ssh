@@ -125,6 +125,7 @@ mod tests {
             group: None,
             is_symlink: false,
             is_regular_file: Some(true),
+            size_reported: true,
         }
     }
 
