@@ -54,7 +54,8 @@ pub enum ChangeValue {
 pub struct SecurityChange {
     /// The settings key, never a secret (the MCP token is not a setting).
     pub key: String,
-    /// The change lowers a protection (see [`relaxes`]).
+    /// The change lowers a protection (see [`relaxes`]), leaves the second
+    /// opinion without a provider, or the local section was unreadable.
     pub relaxing: bool,
     /// The value after the import as the app will act on it (the idle timeout
     /// is shown as the app reads it).
@@ -180,24 +181,27 @@ pub(super) fn security_changes(
     let second_opinion_on = effective_bool(file.get("riskClassifierEnabled"), false);
     let changes = keys
         .into_iter()
-        .filter(|k| !same_value(k, local.get(*k), file.get(*k)))
-        .map(|k| {
+        .filter_map(|k| {
             let value = change_value(k, file.get(k), providers);
             // A second opinion that stays on without a usable provider gets
-            // no opinions at all, which drops a protection.
+            // no opinions at all, which drops a protection. This holds even
+            // when the stored value is unchanged, so the line is listed then.
             let provider_lost = k == RISK_CLASSIFIER_PROVIDER_KEY
                 && second_opinion_on
                 && matches!(
                     value,
                     ChangeValue::NoProvider | ChangeValue::UnknownProvider
                 );
-            SecurityChange {
+            if !provider_lost && same_value(k, local.get(k), file.get(k)) {
+                return None;
+            }
+            Some(SecurityChange {
                 key: k.clone(),
                 relaxing: local_unreadable
                     || provider_lost
                     || relaxes(k, local.get(k), file.get(k)),
                 value,
-            }
+            })
         })
         .collect();
     SecurityDiff {
@@ -394,6 +398,24 @@ mod tests {
             assert_eq!(c.len(), 1, "{key}");
             assert!(!c[0].relaxing, "{key}");
         }
+    }
+
+    #[test]
+    fn an_unchanged_provider_id_the_backup_has_no_provider_for_is_listed_as_weaker() {
+        let id = Uuid::new_v4();
+        let s = vec![
+            e("riskClassifierEnabled", json!(true)),
+            e(RISK_CLASSIFIER_PROVIDER_KEY, json!(id.to_string())),
+        ];
+        // Same id on both sides, but the backup has no such provider.
+        let d = security_changes(Some(&s), &s, Some(&s), &[]);
+        assert_eq!(d.changes.len(), 1);
+        assert_eq!(d.changes[0].key, RISK_CLASSIFIER_PROVIDER_KEY);
+        assert!(d.changes[0].relaxing);
+        assert_eq!(d.changes[0].value, ChangeValue::UnknownProvider);
+        // With the provider in the backup, nothing changes.
+        let d = security_changes(Some(&s), &s, Some(&s), &[provider(id, "P")]);
+        assert!(d.changes.is_empty());
     }
 
     #[test]
