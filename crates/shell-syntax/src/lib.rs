@@ -3,7 +3,10 @@
 //! One parser for the filter, the risk classifier and the display of commands
 //! (ADR 0176). The crate has no normal dependency at all: no workspace crate, no
 //! async runtime, no UI or SSH library, nothing that does I/O. `scripts/gate.sh
-//! boundary` enforces this.
+//! boundary` enforces the dependency and build-script part; `clippy.toml` in the
+//! crate forbids the `std` I/O, process, environment and thread APIs;
+//! `scripts/check-shell-syntax-io.mjs` (run by the same stage) reads the compiler's dep-info and
+//! fails on any environment dependency or input file other than the crate's own `.rs` sources, and on `cfg` predicates its dep-info cannot show.
 //!
 //! # Tests, benchmark, fuzzing
 //!
