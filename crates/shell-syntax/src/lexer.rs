@@ -870,9 +870,10 @@ impl<'a> Lexer<'a> {
     /// `{name[subscript]}` directly before a redirect operator: bash 5.2 and
     /// later evaluate the subscript as arithmetic (a command in it runs) and
     /// redirect the descriptor it names; other shells read a word and then the
-    /// redirection. Every such form is refused (ADR 0184); the subscript is
-    /// read the way a parameter subscript is, so a form whose text cannot be
-    /// read is left to the word lexer, which reads the same text and refuses it.
+    /// redirection. The subscript is not parsed: a bounded flat scan (4096
+    /// bytes, up to the end of the line) refuses at any `}` directly followed
+    /// by `<` or `>` (not `<(`/`>(`), and also when the cap is reached
+    /// (ADR 0184).
     fn refuse_subscripted_fd_name(&mut self) -> Res<()> {
         if self.peek() != Some(b'{') {
             return Ok(());
