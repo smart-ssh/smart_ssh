@@ -26,12 +26,28 @@ const ULIMIT_BLOCK_BYTES: u64 = 512;
 /// created then, so the cleanup must not touch that name.
 const EXIT_PRIVATE_DIR_EXISTS: i32 = 154;
 
-/// The privileged copy of `path` to `tmp`, a file inside the new directory
+/// Exit status the copy script reports when the entered directory is not owned
+/// by root: another user replaced the directory between `mkdir` and `cd`. The
+/// directory is not ours, so nothing is copied and nothing is cleaned up.
+const EXIT_PRIVATE_DIR_REPLACED: i32 = 155;
+
+/// Shell prefix that enters the directory `$1` and proceeds only if the
+/// directory entered is owned by the effective user (root under `sudo`). A
+/// directory that another user created or swapped in is not; `cd -P` resolves a
+/// symlink once, so the checked directory is the one all following relative
+/// names refer to.
+const ENTER_OWN_DIR: &str = "cd -P -- \"$1\" && [ -O . ]";
+
+/// The privileged copy of `path` to `name`, a file inside the new directory
 /// `dir`. `mkdir` creates the directory exclusively (it fails on any existing
 /// entry, a symlink included, and never follows one), and only root can create
 /// entries in it (mode 711: the SFTP user may look up the known name, nobody
-/// else may create anything), so `cp -p` never writes through a pre-planted
-/// entry. A failed `mkdir` ends the script with [`EXIT_PRIVATE_DIR_EXISTS`].
+/// else may create anything). The script then enters the directory and checks
+/// that root owns it, so a directory swapped in after `mkdir` (possible where
+/// other users may rename entries of the parent) is never written to: `cp -p`
+/// writes the relative `name` into the working directory. A failed `mkdir` ends
+/// the script with [`EXIT_PRIVATE_DIR_EXISTS`], a foreign directory with
+/// [`EXIT_PRIVATE_DIR_REPLACED`]. A relative `path` is made absolute first.
 /// With a known `old_size` the copy runs under `ulimit -f` of `old_size` plus
 /// one probe byte (rounded up to whole blocks), so a file that grew or is
 /// endless cannot fill the disk; without one nothing bounds it. Paths are
@@ -40,11 +56,11 @@ const EXIT_PRIVATE_DIR_EXISTS: i32 = 154;
 /// otherwise exec it), so a `SIGXFSZ` death surfaces as exit status 153 rather
 /// than as a signal exit without a code.
 /// The caller runs it under [`under_posix_sh`], like every command here.
-fn privileged_copy_command(path: &str, dir: &str, tmp: &str, old_size: Option<u64>) -> String {
-    let (path, dir, tmp) = (
+fn privileged_copy_command(path: &str, dir: &str, name: &str, old_size: Option<u64>) -> String {
+    let (path, dir, name) = (
         shell_single_quote(path),
         shell_single_quote(dir),
-        shell_single_quote(tmp),
+        shell_single_quote(name),
     );
     let limit = match old_size {
         Some(size) => format!(
@@ -53,8 +69,12 @@ fn privileged_copy_command(path: &str, dir: &str, tmp: &str, old_size: Option<u6
         ),
         None => String::new(),
     };
+    // Positional arguments: the directory ($1), the name ($2), the source ($3).
     format!(
-        "sudo -S sh -c '{limit}{{ mkdir -m 711 -- \"$3\" || exit {EXIT_PRIVATE_DIR_EXISTS}; }} && cp -p -- \"$1\" \"$2\"; exit $?' sh {path} {tmp} {dir}"
+        "sudo -S sh -c '{limit}src=$3; case \"$src\" in /*) ;; *) src=$PWD/$src;; esac; \
+         {{ mkdir -m 711 -- \"$1\" || exit {EXIT_PRIVATE_DIR_EXISTS}; }} && \
+         {{ {ENTER_OWN_DIR} || exit {EXIT_PRIVATE_DIR_REPLACED}; }} && \
+         cp -p -- \"$src\" \"$2\"; exit $?' sh {dir} {name} {path}"
     )
 }
 
@@ -105,26 +125,32 @@ fn is_cp_copy_error_too_large(stderr: &str, tmp: &str) -> bool {
 /// Copies `path` to `backup` as root without ever overwriting or writing
 /// through whatever already sits at the backup name or at the intermediate
 /// names: `cp -p` into a file in a private directory that `mkdir` creates
-/// exclusively at a random sibling name (a failed `mkdir` fails the backup
-/// and leaves that entry alone), then a hard link (`ln -n`, no `-f`, no `-T`, which BSD and
-/// macOS lack) from the copy to `backup`, then `rm -f` of the copy and `rmdir`
-/// of its directory.
+/// exclusively at a random name next to `backup` (a failed `mkdir` fails the
+/// backup and leaves that entry alone), then a hard link (`ln -n`, no `-f`, no
+/// `-T`, which BSD and macOS lack) from the copy to `backup`, then removal of
+/// the copy and its directory.
+/// Every privileged step enters the private directory and checks that root owns
+/// it before it touches the relative copy name ([`ENTER_OWN_DIR`]), so a
+/// directory that another user swaps in where the parent allows renaming is
+/// not written to, linked from or cleaned. Only the final `rmdir` and the
+/// `ln` target `backup` resolve a path again; `rmdir` removes nothing but an
+/// empty directory, and `backup` is the name the user asked for.
 /// `ln` without `-f` fails on an existing file or symlink and `-n` keeps it
 /// from descending into a symlink to a directory. Without `-T` an existing
 /// real directory is not refused but receives the link as an entry named like
-/// the sibling. So before `ln` the backup name must not exist over SFTP, and
+/// the copy. So before `ln` the backup name must not exist over SFTP, and
 /// after `ln` it must be a regular file (`lstat`, no symlink following) that
-/// matches the sibling in size, mode, owner, group and modification time
+/// matches the copy in size, mode, owner, group and modification time
 /// (SFTP has no inode, so this is the strongest identity check available).
 /// Anything else, or a failed check, fails the backup, and a stray entry
 /// inside a directory is removed. The copy and its directory are removed
 /// whether or not the copy, the link or the checks succeeded (after a failed
-/// `mkdir` nothing is removed); the first error wins. An entry
-/// whose removal fails is named in the error (`SshError::LeftoverOnServer`),
-/// which keeps the code of the first error. The copy is bounded by `old_size`
-/// (see [`privileged_copy_command`]); hitting that bound fails with
-/// `SftpBackupSizeMismatch`. Needs a file system that allows hard links;
-/// otherwise the backup, and with it the write, fails.
+/// `mkdir` or a foreign directory nothing is removed); the first error wins. An
+/// entry whose removal fails is named in the error
+/// (`SshError::LeftoverOnServer`), which keeps the code of the first error. The
+/// copy is bounded by `old_size` (see [`privileged_copy_command`]); hitting
+/// that bound fails with `SftpBackupSizeMismatch`. Needs a file system that
+/// allows hard links; otherwise the backup, and with it the write, fails.
 pub(super) async fn copy_to_backup_via_sudo(
     approval: &ApprovedFileWrite,
     session: &Session,
@@ -135,8 +161,8 @@ pub(super) async fn copy_to_backup_via_sudo(
 ) -> Result<(), SshError> {
     let id = Uuid::new_v4().simple();
     let dir = format!("{backup}.{id}");
-    let tmp = format!("{dir}/copy.{id}");
-    let cp_cmd = under_posix_sh(&privileged_copy_command(path, &dir, &tmp, old_size));
+    let name = format!("copy.{id}");
+    let cp_cmd = under_posix_sh(&privileged_copy_command(path, &dir, &name, old_size));
     let copied = match run_privileged(approval, session, &cp_cmd, password).await {
         // Something else owns the directory name: report it and clean up nothing.
         Ok(output) if output.exit_code == Some(EXIT_PRIVATE_DIR_EXISTS) => {
@@ -144,7 +170,13 @@ pub(super) async fn copy_to_backup_via_sudo(
                 "Backup aborted: could not create the private directory '{dir}' (it may already exist); the file was not changed"
             )));
         }
-        Ok(output) if output.exit_code != Some(0) && hit_file_size_limit(&output, &tmp) => {
+        // The directory is not ours any more: do not touch it again.
+        Ok(output) if output.exit_code == Some(EXIT_PRIVATE_DIR_REPLACED) => {
+            return Err(SshError::ChannelError(format!(
+                "Backup aborted: the private directory '{dir}' was replaced by another user; the file was not changed"
+            )));
+        }
+        Ok(output) if output.exit_code != Some(0) && hit_file_size_limit(&output, &name) => {
             Err(backup_size_mismatch(path))
         }
         Ok(output) => privileged_exit_result(&output),
@@ -152,7 +184,7 @@ pub(super) async fn copy_to_backup_via_sudo(
     };
     let mut stray = None;
     let linked = match copied {
-        Ok(()) => match link_and_verify(approval, session, backup, &tmp, password).await {
+        Ok(()) => match link_and_verify(approval, session, backup, &dir, &name, password).await {
             Ok(()) => Ok(()),
             Err((e, s)) => {
                 stray = s;
@@ -161,17 +193,8 @@ pub(super) async fn copy_to_backup_via_sudo(
         },
         Err(e) => Err(e),
     };
-    let rm_cmd = under_posix_sh(&format!("sudo -S rm -f -- {}", shell_single_quote(&tmp)));
-    let removed = execute_privileged(approval, session, &rm_cmd, password).await;
-    // The directory is ours (`mkdir` created it); it is empty after the copy
-    // was removed, and `rmdir` refuses anything else.
-    let dir_removed = match &removed {
-        Ok(()) => {
-            let cmd = under_posix_sh(&format!("sudo -S rmdir -- {}", shell_single_quote(&dir)));
-            execute_privileged(approval, session, &cmd, password).await
-        }
-        Err(_) => Ok(()),
-    };
+    let (removed, mut leftover) =
+        remove_copy_and_dir(approval, session, &dir, &name, password).await;
     let stray_removed = match &stray {
         Some(stray) => {
             let cmd = under_posix_sh(&format!("sudo -S rm -f -- {}", shell_single_quote(stray)));
@@ -181,21 +204,10 @@ pub(super) async fn copy_to_backup_via_sudo(
     };
     // A failed removal must not vanish behind the error that came first: the
     // entry is still on the server, so the error names it and keeps its code.
-    let mut leftover = Vec::new();
-    if removed.is_err() {
-        leftover.push(tmp);
-        leftover.push(dir);
-    } else if dir_removed.is_err() {
-        leftover.push(dir);
-    }
     if let (Some(stray), Err(_)) = (stray, &stray_removed) {
         leftover.push(stray);
     }
-    let first = linked
-        .err()
-        .or(removed.err())
-        .or(dir_removed.err())
-        .or(stray_removed.err());
+    let first = linked.err().or(removed.err()).or(stray_removed.err());
     match first {
         None => Ok(()),
         Some(cause) if leftover.is_empty() => Err(cause),
@@ -206,7 +218,48 @@ pub(super) async fn copy_to_backup_via_sudo(
     }
 }
 
-/// Checks that `backup` is free, links `tmp` to it and checks that the name
+/// Removes the copy and its private directory in one privileged step. Returns
+/// its result and the paths still on the server if it failed.
+async fn remove_copy_and_dir(
+    approval: &ApprovedFileWrite,
+    session: &Session,
+    dir: &str,
+    name: &str,
+    password: &secrecy::SecretString,
+) -> (Result<(), SshError>, Vec<String>) {
+    let cmd = under_posix_sh(&remove_copy_and_dir_command(dir, name));
+    let result = execute_privileged(approval, session, &cmd, password).await;
+    let leftover = match &result {
+        Ok(()) => Vec::new(),
+        Err(_) => vec![format!("{dir}/{name}"), dir.to_string()],
+    };
+    (result, leftover)
+}
+
+/// Removes the copy `$2` inside the private directory `$1` and then the
+/// directory. A directory that does not exist is nothing to remove; one that
+/// root does not own is left alone and fails ([`ENTER_OWN_DIR`]).
+fn remove_copy_and_dir_command(dir: &str, name: &str) -> String {
+    format!(
+        "sudo -S sh -c '[ -e \"$1\" ] || [ -L \"$1\" ] || exit 0; \
+         here=$PWD; {ENTER_OWN_DIR} && rm -f -- \"$2\" && cd -- \"$here\" && rmdir -- \"$1\"' sh {} {}",
+        shell_single_quote(dir),
+        shell_single_quote(name)
+    )
+}
+
+/// The `ln` of the copy `$2` in the private directory `$1` to the backup name
+/// `$3`, entered and checked like the other steps ([`ENTER_OWN_DIR`]).
+fn link_command(dir: &str, name: &str, backup: &str) -> String {
+    format!(
+        "sudo -S sh -c '{ENTER_OWN_DIR} && ln -n -- \"$2\" \"$3\"' sh {} {} {}",
+        shell_single_quote(dir),
+        shell_single_quote(name),
+        shell_single_quote(backup)
+    )
+}
+
+/// Checks that `backup` is free, links the copy to it and checks that the name
 /// now holds that link. On failure the error comes with the path of an entry
 /// that `ln` may have left inside a directory at `backup`, for the caller to
 /// remove.
@@ -214,11 +267,11 @@ async fn link_and_verify(
     approval: &ApprovedFileWrite,
     session: &Session,
     backup: &str,
-    tmp: &str,
+    dir: &str,
+    name: &str,
     password: &secrecy::SecretString,
 ) -> Result<(), (SshError, Option<String>)> {
-    let sibling_name = tmp.rsplit('/').next().unwrap_or(tmp);
-    let stray = format!("{backup}/{sibling_name}");
+    let stray = format!("{backup}/{name}");
     // A successful `lstat` means something is there; a failure is the normal
     // "not found" (SFTP cannot tell it apart from other errors), and `ln -n`
     // refuses an existing file or symlink on its own.
@@ -230,20 +283,17 @@ async fn link_and_verify(
             None,
         ));
     }
-    let ln_cmd = under_posix_sh(&format!(
-        "sudo -S ln -n -- {} {}",
-        shell_single_quote(tmp),
-        shell_single_quote(backup)
-    ));
+    let ln_cmd = under_posix_sh(&link_command(dir, name, backup));
     execute_privileged(approval, session, &ln_cmd, password)
         .await
         .map_err(|e| (e, None))?;
     // `ln` ran, so the link may sit inside a directory: every failure from
     // here on names the possible stray entry.
+    let copy = format!("{dir}/{name}");
     let verified = {
         let mut guard = session.lock_sftp().await;
         match guard.sftp_or_err() {
-            Ok(sftp) => verify_link(sftp, backup, tmp).await,
+            Ok(sftp) => verify_link(sftp, backup, &copy).await,
             Err(e) => Err(e),
         }
     };
@@ -255,7 +305,7 @@ async fn lstat_backup(session: &Session, path: &str) -> Result<RemoteEntry, SshE
     guard.sftp_or_err()?.lstat(path).await
 }
 
-/// `backup` and the sibling `tmp` must both be regular files with the same
+/// `backup` and the copy `tmp` must both be regular files with the same
 /// size, mode, owner, group and modification time; a missing file type or a
 /// missing owner, group or modification time counts as a failure.
 async fn verify_link(sftp: &mut dyn SftpSession, backup: &str, tmp: &str) -> Result<(), SshError> {
@@ -272,17 +322,17 @@ async fn verify_link(sftp: &mut dyn SftpSession, backup: &str, tmp: &str) -> Res
             "'{backup}' already exists and is not a regular file"
         )));
     }
-    let sibling = sftp.lstat(tmp).await.map_err(|e| {
+    let copy = sftp.lstat(tmp).await.map_err(|e| {
         aborted(format!(
             "could not verify that '{backup}' is the new backup copy ({e})"
         ))
     })?;
-    let same = sibling.is_regular_file == Some(true)
-        && link.size == sibling.size
-        && link.permissions == sibling.permissions
-        && matches!((link.uid, sibling.uid), (Some(a), Some(b)) if a == b)
-        && matches!((link.gid, sibling.gid), (Some(a), Some(b)) if a == b)
-        && matches!((link.modified, sibling.modified), (Some(a), Some(b)) if a == b);
+    let same = copy.is_regular_file == Some(true)
+        && link.size == copy.size
+        && link.permissions == copy.permissions
+        && matches!((link.uid, copy.uid), (Some(a), Some(b)) if a == b)
+        && matches!((link.gid, copy.gid), (Some(a), Some(b)) if a == b)
+        && matches!((link.modified, copy.modified), (Some(a), Some(b)) if a == b);
     if same {
         Ok(())
     } else {
@@ -297,34 +347,33 @@ mod tests {
     use super::*;
 
     /// Issue #1781: the limit is `old_size` plus one probe byte in whole
-    /// blocks; both paths are single-quoted positional arguments.
+    /// blocks; the paths are single-quoted positional arguments.
     #[test]
     fn test_privileged_copy_command_has_limit_and_quotes_paths() {
         let cmd = privileged_copy_command(
             "/etc/it's a file",
             "/etc/it's a file.bak.1",
-            "/etc/it's a file.bak.1/copy.1",
+            "copy.1",
             Some(512),
         );
         assert_eq!(
             cmd,
-            "sudo -S sh -c 'ulimit -f 2 && { mkdir -m 711 -- \"$3\" || exit 154; } && \
-             cp -p -- \"$1\" \"$2\"; exit $?' sh '/etc/it'\\''s a file' \
-             '/etc/it'\\''s a file.bak.1/copy.1' '/etc/it'\\''s a file.bak.1'"
+            "sudo -S sh -c 'ulimit -f 2 && src=$3; case \"$src\" in /*) ;; *) src=$PWD/$src;; esac; \
+             { mkdir -m 711 -- \"$1\" || exit 154; } && \
+             { cd -P -- \"$1\" && [ -O . ] || exit 155; } && \
+             cp -p -- \"$src\" \"$2\"; exit $?' sh '/etc/it'\\''s a file.bak.1' 'copy.1' '/etc/it'\\''s a file'"
         );
-        assert!(privileged_copy_command("/f", "/d", "/d/t", Some(0)).contains("ulimit -f 1 &&"));
-        assert!(privileged_copy_command("/f", "/d", "/d/t", Some(511)).contains("ulimit -f 1 &&"));
+        assert!(privileged_copy_command("/f", "/d", "t", Some(0)).contains("ulimit -f 1 &&"));
+        assert!(privileged_copy_command("/f", "/d", "t", Some(511)).contains("ulimit -f 1 &&"));
     }
 
     /// Issue #1781: without a known size there is no `ulimit`; the copy still
     /// starts with the exclusive `mkdir` (issue #2029).
     #[test]
     fn test_privileged_copy_command_without_size_is_unbounded() {
-        assert_eq!(
-            privileged_copy_command("/f", "/d", "/d/t", None),
-            "sudo -S sh -c '{ mkdir -m 711 -- \"$3\" || exit 154; } && \
-             cp -p -- \"$1\" \"$2\"; exit $?' sh '/f' '/d/t' '/d'"
-        );
+        let cmd = privileged_copy_command("/f", "/d", "t", None);
+        assert!(cmd.starts_with("sudo -S sh -c 'src=$3;"), "{cmd}");
+        assert!(!cmd.contains("ulimit"), "{cmd}");
     }
 
     /// Restores `SIGXFSZ` to its default action: the test runner may have
@@ -348,15 +397,13 @@ mod tests {
     /// runs before spawning.
     #[cfg(unix)]
     fn run_endless_copy(shell: &[&str]) {
-        let dir = std::env::temp_dir().join(format!("smartssh-1781-{}", Uuid::new_v4()));
-        std::fs::create_dir(&dir).unwrap();
-        let root = dir;
-        let (dir, tmp) = (root.join("d"), root.join("d").join("copy"));
-        let dst = tmp.clone();
+        let root = std::env::temp_dir().join(format!("smartssh-1781-{}", Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let dst = root.join("d").join("copy");
         let cmd = privileged_copy_command(
             "/dev/zero",
-            dir.to_str().unwrap(),
-            tmp.to_str().unwrap(),
+            root.join("d").to_str().unwrap(),
+            "copy",
             Some(0),
         );
         let script = cmd.strip_prefix("sudo -S sh ").unwrap();
@@ -473,11 +520,10 @@ mod tests {
         std::fs::write(&victim, b"precious").unwrap();
         let dir = root.join("d");
         setup(&dir, &victim);
-        let tmp = dir.join("copy");
         let cmd = privileged_copy_command(
             src.to_str().unwrap(),
             dir.to_str().unwrap(),
-            tmp.to_str().unwrap(),
+            "copy",
             Some(4),
         );
         let script = cmd.strip_prefix("sudo -S sh ").unwrap();
@@ -520,8 +566,8 @@ mod tests {
         }
     }
 
-    /// Issue #2029: with a free name the copy lands in the new directory with
-    /// the source's mode.
+    /// Issue #2029: with a free name the copy lands in the new directory, which
+    /// only its owner may write to.
     #[cfg(unix)]
     #[test]
     fn test_privileged_copy_command_copies_into_new_directory() {
@@ -534,6 +580,78 @@ mod tests {
             .permissions()
             .mode();
         assert_eq!(mode & 0o777, 0o711);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Runs a privileged-step command line without `sudo -S` in the real shell.
+    #[cfg(unix)]
+    fn run_step(cmd: &str) -> Option<i32> {
+        let script = cmd.strip_prefix("sudo -S ").unwrap();
+        std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("exec {script}"))
+            .status()
+            .unwrap()
+            .code()
+    }
+
+    /// A directory the current user does not own but may write to, standing in
+    /// for one that another user swapped in for the private directory (root
+    /// owns the real one): a root test run hands a scratch directory to
+    /// `nobody`, anyone else uses the sticky `/tmp`.
+    #[cfg(unix)]
+    fn foreign_dir(scratch: &std::path::Path) -> std::path::PathBuf {
+        use std::os::unix::fs::MetadataExt;
+        let dir = scratch.join("foreign");
+        std::fs::create_dir(&dir).unwrap();
+        if std::fs::metadata(&dir).unwrap().uid() == 0 {
+            std::os::unix::fs::chown(&dir, Some(65534), None).unwrap();
+            dir
+        } else {
+            "/tmp".into()
+        }
+    }
+
+    /// Issue #2029: the link and the cleanup step act only inside a directory
+    /// owned by the user running them; in a replaced one nothing is linked and
+    /// the planted entry is not removed. Without the check both would succeed
+    /// on the planted file.
+    #[cfg(unix)]
+    #[test]
+    fn test_privileged_steps_refuse_a_replaced_directory() {
+        let root = std::env::temp_dir().join(format!("smartssh-2029-{}", Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let foreign = foreign_dir(&root);
+        let name = format!("smartssh-2029-{}", Uuid::new_v4());
+        let planted = foreign.join(&name);
+        std::fs::write(&planted, b"x").unwrap();
+        let backup = root.join("backup");
+        let (d, b) = (foreign.to_str().unwrap(), backup.to_str().unwrap());
+        assert_ne!(run_step(&link_command(d, &name, b)), Some(0));
+        assert_ne!(run_step(&remove_copy_and_dir_command(d, &name)), Some(0));
+        let (linked, kept) = (backup.exists(), planted.exists());
+        std::fs::remove_file(&planted).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(!linked, "nothing linked in the foreign directory");
+        assert!(kept, "the planted entry was not removed");
+    }
+
+    /// Issue #2029: in the own directory the link is made and the cleanup
+    /// removes the copy and the directory; a directory that is gone is fine.
+    #[cfg(unix)]
+    #[test]
+    fn test_privileged_steps_work_in_own_directory() {
+        let root = std::env::temp_dir().join(format!("smartssh-2029-{}", Uuid::new_v4()));
+        let dir = root.join("d");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("copy"), b"x").unwrap();
+        let (d, backup) = (dir.to_str().unwrap(), root.join("backup"));
+        let b = backup.to_str().unwrap();
+        assert_eq!(run_step(&link_command(d, "copy", b)), Some(0));
+        assert_eq!(std::fs::read(&backup).unwrap(), b"x");
+        assert_eq!(run_step(&remove_copy_and_dir_command(d, "copy")), Some(0));
+        assert!(!dir.exists() && backup.exists());
+        assert_eq!(run_step(&remove_copy_and_dir_command(d, "copy")), Some(0));
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

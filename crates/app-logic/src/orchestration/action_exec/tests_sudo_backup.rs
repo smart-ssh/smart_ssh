@@ -27,9 +27,9 @@ async fn sudo_write_with_lstat(
     let path = "/etc/nginx/nginx.conf";
     let transport = MockSshTransport::default()
         .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''cd -P -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''[ -e ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
-        .with_prefix_response("/bin/sh -c 'sudo -S rmdir -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
@@ -132,7 +132,7 @@ fn assert_backup_refused(run: &SudoWriteRun, message_part: &str) {
         .iter()
         .filter(|c| c.starts_with("sudo -S rm -f -- "))
         .collect();
-    assert_eq!(rms.len(), 2, "sibling and stray link removed: {rms:?}");
+    assert_eq!(rms.len(), 1, "stray link removed: {rms:?}");
 }
 
 /// Issue #1787: if `lstat` of the backup name fails after `ln`, a directory
@@ -197,7 +197,7 @@ async fn test_sudo_fallback_backup_name_present_before_ln_fails_without_ln() {
     })
     .await;
     assert!(
-        !run.commands.iter().any(|c| c.starts_with("sudo -S ln ")),
+        !run.commands.iter().any(|c| c.contains(" ln -n -- ")),
         "{:?}",
         run.commands
     );
@@ -221,9 +221,9 @@ async fn test_sudo_fallback_backup_without_ln_t_succeeds_for_a_regular_file() {
     })
     .await
     .commands;
-    let ln = calls.iter().find(|c| c.starts_with("sudo -S ln ")).unwrap();
+    let ln = calls.iter().find(|c| c.contains(" ln -n -- ")).unwrap();
     assert!(
-        ln.starts_with("sudo -S ln -n -- '") && !ln.contains("-nT"),
+        ln.starts_with("sudo -S sh -c 'cd -P -- ") && !ln.contains("-nT"),
         "{ln}"
     );
     assert!(
@@ -234,7 +234,11 @@ async fn test_sudo_fallback_backup_without_ln_t_succeeds_for_a_regular_file() {
         .iter()
         .filter(|c| c.starts_with("sudo -S rm -f -- "))
         .count();
-    assert_eq!(rms, 1, "only the sibling is removed: {calls:?}");
+    assert_eq!(rms, 0, "no stray link to remove: {calls:?}");
+    assert!(
+        calls.iter().any(|c| c.contains("rmdir --")),
+        "copy and directory removed: {calls:?}"
+    );
 }
 
 /// Issue #1787: `ln` runs without `-T`, so a directory at the backup name that
@@ -248,16 +252,15 @@ async fn test_sudo_fallback_backup_into_a_directory_fails_and_removes_the_stray_
         .iter()
         .find(|c| c.starts_with("sudo -S sh -c 'ulimit -f "))
         .unwrap();
-    let tmp = cp.rsplit(' ').nth(1).unwrap().trim_matches('\'');
-    let name = tmp.rsplit('/').next().unwrap();
-    assert!(
-        calls.iter().any(|c| c.starts_with("sudo -S rm -f -- ")
-            && c.contains(tmp)
-            && !c.contains(&format!("/{name}/"))),
-        "sibling removed: {calls:?}"
-    );
-    let dir = tmp.rsplit_once('/').unwrap().0;
+    let mut args = cp.rsplit(' ').map(|a| a.trim_matches('\''));
+    let (_, name, dir) = (args.next(), args.next().unwrap(), args.next().unwrap());
     let backup = dir.rsplit_once('.').unwrap().0;
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.contains("rm -f -- \"$2\"") && c.contains(name) && c.contains(dir)),
+        "copy and directory removed: {calls:?}"
+    );
     assert!(
         calls
             .iter()

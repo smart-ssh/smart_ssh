@@ -26,17 +26,7 @@ async fn sudo_backup_error(
 /// Like [`sudo_backup_error`]; with `backup_is_dir` the backup name is a
 /// directory once `ln` has run, so the link lands inside it as a stray entry.
 async fn sudo_backup_error_in(
-    steps: (StepExit, StepExit, StepExit),
-    backup_is_dir: bool,
-) -> (serde_json::Value, Vec<String>) {
-    sudo_backup_error_full(steps, StepExit(0), backup_is_dir).await
-}
-
-/// Like [`sudo_backup_error_in`] with the exit status of the `rmdir` of the
-/// private directory.
-async fn sudo_backup_error_full(
     (cp_exit, ln_exit, rm_exit): (StepExit, StepExit, StepExit),
-    rmdir_exit: StepExit,
     backup_is_dir: bool,
 ) -> (serde_json::Value, Vec<String>) {
     let path = "/etc/grows";
@@ -61,14 +51,18 @@ async fn sudo_backup_error_full(
             "/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ",
             step(cp_exit, "cp: failed"),
         )
-        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", step(ln_exit, "ln: failed"))
         .with_prefix_response(
-            "/bin/sh -c 'sudo -S rm -f -- ",
+            "/bin/sh -c 'sudo -S sh -c '\\''cd -P -- ",
+            step(ln_exit, "ln: failed"),
+        )
+        // The removal of the copy and its directory, and of a stray link.
+        .with_prefix_response(
+            "/bin/sh -c 'sudo -S sh -c '\\''[ -e ",
             step(rm_exit, "rm: connection lost"),
         )
         .with_prefix_response(
-            "/bin/sh -c 'sudo -S rmdir -- ",
-            step(rmdir_exit, "rmdir: connection lost"),
+            "/bin/sh -c 'sudo -S rm -f -- ",
+            step(rm_exit, "rm: connection lost"),
         );
     let executed = transport.executed_handle();
     let mut session = session_allowing_all(transport);
@@ -188,21 +182,6 @@ async fn test_sudo_backup_stray_link_with_failed_removals_names_both_entries() {
     assert_eq!(paths[2], format!("{backup}/{name}"), "{paths:?}");
 }
 
-/// Issue #2029: the copy was removed but the private directory was not: only
-/// the directory is named.
-#[tokio::test]
-async fn test_sudo_backup_failed_rmdir_names_the_directory() {
-    let (error, _) =
-        sudo_backup_error_full((StepExit(1), StepExit(0), StepExit(0)), StepExit(1), false).await;
-    let paths = leftover_paths(&error);
-    assert_eq!(paths.len(), 1, "{error}");
-    assert!(
-        paths[0].starts_with("/etc/grows.smartssh-backup-"),
-        "{paths:?}"
-    );
-    assert!(!paths[0].contains("/copy."), "{paths:?}");
-}
-
 /// Issue #2029: if `mkdir` finds something at the directory name (exit 154),
 /// the write stops before any link, removal or privileged write, and nothing
 /// is cleaned up, so the existing entry stays.
@@ -215,6 +194,25 @@ async fn test_sudo_backup_existing_private_dir_name_fails_closed_without_cleanup
             .as_str()
             .unwrap()
             .contains("private directory"),
+        "{error}"
+    );
+    for forbidden in ["ln -n", "rm -f", "rmdir", "install"] {
+        assert!(
+            !commands.iter().any(|c| c.contains(forbidden)),
+            "{forbidden}: {commands:?}"
+        );
+    }
+}
+
+/// Issue #2029: if the directory that `mkdir` created is not owned by root any
+/// more when the script enters it (exit 155), the write stops and nothing is
+/// cleaned up, so no step acts on the foreign directory.
+#[tokio::test]
+async fn test_sudo_backup_replaced_private_dir_fails_closed_without_cleanup() {
+    let (error, commands) = sudo_backup_error((StepExit(155), StepExit(0), StepExit(0))).await;
+    assert!(error.get("leftoverPaths").is_none(), "{error}");
+    assert!(
+        error["message"].as_str().unwrap().contains("replaced"),
         "{error}"
     );
     for forbidden in ["ln -n", "rm -f", "rmdir", "install"] {
