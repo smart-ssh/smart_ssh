@@ -83,8 +83,9 @@ async fn import_reload_failure_is_a_summary_and_fails_closed() {
     assert!(dead.stored_keys("old.example.invalid", 22).is_empty());
 }
 
-/// A store over the fixture's own database whose reads fail until `restore`
-/// is called on the returned guard's store (the keys stay in the file).
+/// A store over the fixture's own database whose host key reads fail until
+/// `restore_host_key_reads_for_tests` is called on the security store and the
+/// store reloads (the keys stay in the file).
 async fn degraded_store(f: &Fixture, old: &[u8]) -> DatabaseHostKeyStore {
     let security = f.db.security_store(tokio::runtime::Handle::current());
     let store = DatabaseHostKeyStore::load(security.clone()).await.unwrap();
