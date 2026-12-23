@@ -13,7 +13,7 @@ const ops = [
   { id: "2", kind: "delete", path: "/var/log/old", bytesDone: null, bytesTotal: null, filesDone: 12, filesTotal: 40 },
 ];
 
-async function openFiles(app: AppDriver, commands: Record<string, { result: unknown } | { error: unknown }>) {
+async function openFiles(app: AppDriver, commands: Record<string, { result: unknown } | { error: unknown } | { hold: true }>) {
   await app.launch({ ...populated(), commands: { sftp_list: { result: [] }, ...commands } });
   await openSession(app, "db-primary");
   await app.page.getByRole("button", { name: /^Files/ }).click();
@@ -204,4 +204,30 @@ test.describe("focus returns to the elevation toggle", () => {
       });
     }
   }
+});
+
+test.describe("focus while the elevation check is still running", () => {
+  test("the toggle keeps the focus, so the failure dialog returns it there", async ({ app }) => {
+    await openFiles(app, { sftp_elevation_enable: { hold: true } });
+    await toggle(app).click();
+    // While the check runs the button's name is "Enabling…".
+    const busy = app.page.getByRole("group", { name: "Elevated rights" }).getByRole("button").first();
+    await expect(busy).toHaveAttribute("aria-disabled", "true");
+    await expect(busy).toBeFocused();
+    await app.release("sftp_elevation_enable", { result: failureResult });
+    await expect(app.page.getByRole("dialog", { name: "Elevated rights not possible" })).toBeVisible();
+    await app.page.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(app.page.getByRole("dialog")).toHaveCount(0);
+    await expect(toggle(app)).toBeFocused();
+  });
+
+  test("a focus the user moved elsewhere stays when the mode starts", async ({ app }) => {
+    await openFiles(app, { sftp_elevation_enable: { hold: true } });
+    await toggle(app).click();
+    const other = app.page.getByRole("button", { name: "Refresh" }).first();
+    await other.focus();
+    await app.release("sftp_elevation_enable", { result: { ...startedResult, sftpServerPath: null } });
+    await expect(app.page.getByRole("button", { name: "End elevated rights", exact: true })).toBeVisible();
+    await expect(other).toBeFocused();
+  });
 });

@@ -22,9 +22,11 @@ interface ElevationBannerProps {
 export function ElevationBanner({ elevatedUser, warningPath, serverLogging = false, serverId, passwordless = false, onToggleOff }: ElevationBannerProps) {
   const { t } = useTranslation();
   const toggleOffRef = useRef<HTMLButtonElement>(null);
-  // The banner appears only because the user just started the elevated mode, which removes the "Elevated rights" button they used (and, after "Start anyway", the dialog that returned focus there). Without this the focus would fall back to the page body (issue #2059).
+  // The banner appears only because the user just started the elevated mode, which removes the "Elevated rights" button they used (and, after "Start anyway", the dialog that returned focus there). Without this the focus would fall back to the page body (issue #2059), but a focus the user placed elsewhere stays.
   useEffect(() => {
-    toggleOffRef.current?.focus();
+    // Only when the focus was lost: the user may have moved it elsewhere while the check ran.
+    const active = document.activeElement;
+    if (!active || active === document.body) toggleOffRef.current?.focus();
   }, []);
   return (
     <>
