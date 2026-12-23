@@ -455,7 +455,7 @@
       "exact": "Identic: {{patterns}}",
       "exactPerSegment": "Identic pe părți: {{patterns}}",
       "pathScoped": "Același director: {{patterns}}",
-      "lastArgOpen": "Orice ultim argument: {{patterns}}",
+      "lastArgOpen": "Orice alte argumente: {{patterns}}",
       "subcommand": "Toate apelurile `{{names}}`: {{patterns}}",
       "tool": "Toate apelurile `{{names}}`: {{patterns}}"
     },
@@ -1672,6 +1672,22 @@
       "what": "Date",
       "local": "Acum",
       "file": "Copie",
+      "security": {
+        "heading": "Această copie de rezervă modifică aceste setări de securitate:",
+        "weaker": "mai slab",
+        "on": "activat",
+        "off": "dezactivat",
+        "unset": "implicit",
+        "unknownProvider": "un furnizor necunoscut",
+        "providerNameInFile": "numele din copia de rezervă",
+        "unreadable": "Setările tale de securitate actuale nu au putut fi citite, deci nu au putut fi comparate. Fiecare setare pe care această copie de rezervă o modifică sau o elimină este listată ca posibil mai slabă.",
+        "entries_one": "{{count}} intrare",
+        "entries_few": "{{count}} intrări",
+        "entries_other": "{{count}} de intrări",
+        "keys": {
+          "localServerTags": "Etichetele serverului local"
+        }
+      },
       "sessions": "Sesiuni deschise care vor fi închise: {{count}}",
       "safety": "Datele curente se salvează mai întâi în {{dir}}. Serverele dvs. se mută într-un folder nou numit “Previous data”, cu data de azi.",
       "pickDirTitle": "Alege un folder pentru copia de siguranță",
@@ -1699,6 +1715,7 @@
       "typo": "Codul conține o greșeală de scriere.",
       "notBackup": "Acesta nu este un fișier de copie Smart SSH. Listele de servere în format ssh_config se importă din lista de servere.",
       "newerVersion": "Această copie a fost creată de o versiune mai nouă a Smart SSH. Actualizați aplicația și încercați din nou.",
+      "importChanged": "Datele sau setările tale de securitate s-au schimbat cât timp dialogul era deschis, deci nu s-a importat nimic. Alege din nou fișierul și pornește din nou importul.",
       "failed": "Operația a eșuat. Nu s-a schimbat nimic."
     }
   },

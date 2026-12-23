@@ -453,7 +453,7 @@
       "exact": "完全一致: {{patterns}}",
       "exactPerSegment": "パートごとに完全一致: {{patterns}}",
       "pathScoped": "同じディレクトリ: {{patterns}}",
-      "lastArgOpen": "最後の引数は任意: {{patterns}}",
+      "lastArgOpen": "以降の引数は任意: {{patterns}}",
       "subcommand": "`{{names}}` のすべての呼び出し: {{patterns}}",
       "tool": "`{{names}}` のすべての呼び出し: {{patterns}}"
     },
@@ -1646,6 +1646,20 @@
       "what": "データ",
       "local": "現在",
       "file": "バックアップ",
+      "security": {
+        "heading": "このバックアップは次のセキュリティ設定を変更します:",
+        "weaker": "弱くなる",
+        "on": "オン",
+        "off": "オフ",
+        "unset": "既定",
+        "unknownProvider": "不明なプロバイダー",
+        "providerNameInFile": "バックアップ内の名前",
+        "unreadable": "現在のセキュリティ設定を読み取れなかったため、比較できませんでした。このバックアップが変更または削除する設定はすべて、弱くなる可能性があるものとして表示されます。",
+        "entries_other": "{{count}} 件",
+        "keys": {
+          "localServerTags": "ローカルサーバーのタグ"
+        }
+      },
       "sessions": "閉じられる開いているセッション：{{count}}",
       "safety": "現在のデータは先に {{dir}} に保存されます。現在のサーバーは、今日の日付が付いた新しいフォルダー “Previous data” に移動します。",
       "pickDirTitle": "安全バックアップの保存先フォルダーを選択",
@@ -1673,6 +1687,7 @@
       "typo": "コードに入力ミスがあります。",
       "notBackup": "Smart SSH のバックアップファイルではありません。ssh_config 形式のサーバー一覧は、サーバー一覧からインポートします。",
       "newerVersion": "このバックアップは、より新しいバージョンの Smart SSH で作成されました。アプリを更新して再試行してください。",
+      "importChanged": "ダイアログを開いている間にデータまたはセキュリティ設定が変更されたため、何もインポートされませんでした。ファイルを選び直して、もう一度インポートを開始してください。",
       "failed": "操作に失敗しました。何も変更されていません。"
     }
   },

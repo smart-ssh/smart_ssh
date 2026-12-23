@@ -101,6 +101,7 @@ export type {
   TestConnectionResult,
   TierId,
   TraceKind,
+  UnsafeSftpServerConsentDto,
   UnusableReasonDto,
   UnusableServerDto,
   VerdictReasonDto,
