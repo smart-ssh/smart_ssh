@@ -474,6 +474,12 @@ Nach Themen:
   `BackupOpError`, `OpenSessions`, `NoSessions`, `BackupKey`, `ImportContext`,
   `ImportPreview`, `ImportStart`, `ImportSummary`, `PendingImport`,
   `SnapshotCounts`, `open_backup`, `FileHostKeyStore`.
+- **Identität eines Host-Keys:** `algorithm_key(raw_key)` liefert den
+  SSH-Algorithmusnamen vom Anfang des Key-Blobs, bei einem nicht lesbaren Blob
+  einen festen Platzhalter. Er ist die Identität eines vertrauten Keys („ein
+  Key je Host, Port und Algorithmus“), wie sie der Kern beim Speichern und beim
+  Zusammenführen einer Sicherung nutzt; kein Anzeigetext und keine
+  Vertrauensentscheidung (die bleibt im Host-Key-Speicher).
 - **Backups eines Chats (Issue #1953, Spec 0020 §4.2):** Auflisten und Entfernen
   der Backups, die ein Chat auf dem Server angelegt hat. `ext::list_chat_file_backups(state,
   chat_session_id)` liefert die Einträge (`ChatFileBackup`: Id, Original-Pfad,
