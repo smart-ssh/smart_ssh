@@ -466,6 +466,7 @@ async fn hash_old_content(
 /// nur `stat` bzw. Nicht-Existenz) gegen die geprüfte Vorschau verglichen
 /// (`differs_from_read`); bei Abweichung wird ein angelegtes Backup wieder
 /// entfernt und nicht geschrieben. Ein
+/// `SshError::SftpPermissionDenied` an beliebiger Stelle signalisiert dem
 /// Aufrufer, dass Abschnitt 4.3 (Sudo-Rechte-Fallback) greifen sollte.
 async fn write_via_sftp_with_backup(
     session: &Session,
