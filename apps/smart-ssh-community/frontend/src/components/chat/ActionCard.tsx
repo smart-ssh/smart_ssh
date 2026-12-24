@@ -324,12 +324,13 @@ export function ConfirmActionForm({
   const { t } = useTranslation();
   // The field shows hidden characters as escapes (`\r`), like the card: a
   // textarea would draw a carriage return as a line break. Unchanged, the
-  // original command is approved; an edit sends the text as shown.
+  // original command is approved; an edit sends the text as shown, unless it still
+  // holds a hidden character or a leftover escape (then Execute is blocked).
   const shownCommand = escapeHiddenChars(initialCommand ?? "");
   const [edited, setEdited] = useState(shownCommand);
   const command = initialCommand !== undefined && edited === shownCommand ? initialCommand : edited;
   // The hint stays while the field still holds an escape made from a hidden
-  // character: those are sent as typed text once the command is edited.
+  // character: an edited command that still holds one cannot be run.
   const hiddenEscapes = [...(initialCommand ?? "").matchAll(HIDDEN_CHARS)].map((m) => hiddenCharEscape(m[0]));
   const showsHiddenEscapes = hiddenEscapes.some((escape) => edited.includes(escape));
   // Text typed or pasted later can hold raw hidden characters too. An edited
