@@ -147,7 +147,7 @@ async fn run_approved_turn_in(
 }
 
 /// [`run_approved_turn_in`] with another decision on the card.
-async fn run_decided_turn_in(
+pub(super) async fn run_decided_turn_in(
     session: &Session,
     emitter: &TestEmitter,
     profile_store: &InMemoryProfileStore,
@@ -191,7 +191,7 @@ async fn run_decided_turn_in(
     }
 }
 
-fn all_event_text(emitter: &TestEmitter) -> String {
+pub(super) fn all_event_text(emitter: &TestEmitter) -> String {
     format!("{:?}", emitter.events.lock().unwrap())
 }
 
@@ -1418,6 +1418,7 @@ async fn test_command_bound_to_no_preview_is_refused_once_a_preview_appears() {
             scope: Some(scope.clone()),
             preview: preview.map(str::to_string),
             confirm_asked: false,
+            confirmed_secrets: None,
             shell: None,
             sudo_password_decided: false,
         };

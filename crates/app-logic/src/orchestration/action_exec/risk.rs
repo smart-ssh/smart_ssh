@@ -273,6 +273,28 @@ pub(super) fn transform_requires_confirmation(
     }
 }
 
+/// Issue #2260: the stored secrets the transform names for the text of
+/// `action` (and, for a command, its preview); what the decision's
+/// confirmation covers. `None` when the transform names none.
+pub(super) fn transform_named_secrets(
+    session: &Session,
+    scope: Option<&ssh_manager_core::outgoing::ServerScope>,
+    action: &AiAction,
+    preview: Option<&str>,
+) -> Option<ssh_manager_core::outgoing::SecretIds> {
+    use crate::orchestration::outgoing::named_secrets;
+    use ssh_manager_core::outgoing::OutgoingKind;
+    match action {
+        AiAction::SuggestCommand { command } => {
+            named_secrets(session, scope, OutgoingKind::Command, command, preview)
+        }
+        AiAction::WriteRemoteFile { content, .. } => {
+            named_secrets(session, scope, OutgoingKind::FileContent, content, None)
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn risk_assessment_for_action(action: &AiAction) -> Option<RiskAssessment> {
     let pseudo_command = pseudo_command_for_risk_classification(action)?;
     Some(RuleBasedRiskClassifier.classify(&pseudo_command))
