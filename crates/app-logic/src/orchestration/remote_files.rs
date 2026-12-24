@@ -469,8 +469,9 @@ async fn hash_old_content(
 /// die Datei existiert) + eigentliches Schreiben, in dieser Reihenfolge
 /// (Spec 0020, Abschnitt 4.2, Punkt 4: "vor jedem Überschreiben"). Gibt den
 /// Backup-Pfad sowie Größe und Hash der gesicherten Bytes zurück, falls ein
-/// Backup angelegt wurde. Vor dem Backup wird die gelesene Datei gegen die
-/// geprüfte Vorschau verglichen (`differs_from_read`); bei Abweichung wird
+/// Backup angelegt wurde. Nach dem Anlegen des Backups werden dessen Hash
+/// (und `stat`) gegen die geprüfte Vorschau verglichen
+/// (`differs_from_read`); bei Abweichung wird das Backup wieder entfernt und
 /// nicht geschrieben. Ein
 /// `SshError::SftpPermissionDenied` an beliebiger Stelle signalisiert dem
 /// Aufrufer, dass Abschnitt 4.3 (Sudo-Rechte-Fallback) greifen sollte.
