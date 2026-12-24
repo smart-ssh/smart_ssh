@@ -25,6 +25,18 @@ pub fn is_content_secret_ref(owner_ref: &str) -> bool {
     owner_ref.starts_with("server:") || owner_ref.starts_with("ai-provider:")
 }
 
+/// The owner a `secrets` reference names: the kind before the first colon and
+/// the UUID in the segment after it, parsed with `Uuid::parse_str`.
+/// The deletion of an AI provider uses this rule to find its keys. It is
+/// deliberately wider than what backup validation keeps for an AI provider
+/// (Spec 0109 C5: exactly `ai-provider:<id>`), so a delete removes at least
+/// everything validation treats as owned, plus any other spelling of the id.
+pub(crate) fn secret_owner(owner_ref: &str) -> Option<(&str, Uuid)> {
+    let (kind, rest) = owner_ref.split_once(':')?;
+    let owner = Uuid::parse_str(rest.split(':').next().unwrap_or("")).ok()?;
+    Some((kind, owner))
+}
+
 /// The reserved `secrets` entry that holds the backup key (K4).
 pub const BACKUP_KEY_REF: &str = "app:backup_key";
 
