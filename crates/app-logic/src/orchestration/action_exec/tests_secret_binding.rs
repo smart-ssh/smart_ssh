@@ -286,3 +286,115 @@ async fn test_a_preparation_that_names_secrets_the_decision_did_not_is_refused()
     .await;
     assert_eq!(sftp.file_content("/tmp/f"), None);
 }
+
+/// The query names `queried`; the preparation inserts one value per
+/// `inserted` identifier and one value that no identifier covers if `loose`.
+struct Fixed {
+    queried: Option<&'static [&'static str]>,
+    inserted: &'static [&'static str],
+    loose: bool,
+}
+
+#[async_trait]
+impl OutgoingTransform for Fixed {
+    async fn prepare_outgoing(
+        &self,
+        _: &ServerScope,
+        _: OutgoingKind,
+        text: &str,
+    ) -> Result<Prepared, Rejection> {
+        let mut values: Vec<SecretString> = self
+            .inserted
+            .iter()
+            .map(|id| SecretString::from(format!("hunter-{id}-value")))
+            .collect();
+        if self.loose {
+            values.push(SecretString::from("hunter-loose-value".to_string()));
+        }
+        Ok(Prepared::new(text.to_string(), values).with_secret_ids(set(self.inserted)))
+    }
+
+    fn requires_confirmation(&self, _: &ServerScope, _: OutgoingKind, _: &str) -> bool {
+        true
+    }
+
+    fn secret_ids(&self, _: &ServerScope, _: OutgoingKind, _: &str) -> Option<SecretIds> {
+        self.queried.map(set)
+    }
+}
+
+async fn run_fixed(t: Fixed) -> (Vec<String>, String) {
+    let transport = MockSshTransport::default();
+    let executed = transport.executed_handle();
+    let mut session = test_session_allowing_everything(propose(command("cat x")), transport);
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
+    session.set_outgoing_transform_for_tests(Some(Arc::new(t)));
+    let emitter = TestEmitter::default();
+    run_decided_turn_in(
+        &session,
+        &emitter,
+        &InMemoryProfileStore::default(),
+        || {},
+        ActionUserDecision::Approve,
+    )
+    .await;
+    let shown = all_event_text(&emitter);
+    let ran = executed.lock().unwrap().clone();
+    (ran, shown)
+}
+
+#[tokio::test]
+async fn test_values_inserted_under_an_empty_identifier_set_are_refused() {
+    let (ran, shown) = run_fixed(Fixed {
+        queried: Some(&["A"]),
+        inserted: &[],
+        loose: true,
+    })
+    .await;
+    assert_refused(&ran, &shown);
+}
+
+#[tokio::test]
+async fn test_a_named_secret_outside_the_decision_is_refused_next_to_an_unattributed_one() {
+    // A composite whose second member inserts without naming must still
+    // refuse the named secret the decision did not cover.
+    let t = ssh_manager_core::outgoing::CompositeOutgoingTransform::new(vec![
+        Arc::new(Fixed {
+            queried: Some(&["A"]),
+            inserted: &["B"],
+            loose: false,
+        }),
+        Arc::new(Fixed {
+            queried: Some(&["A"]),
+            inserted: &[],
+            loose: true,
+        }),
+    ]);
+    let transport = MockSshTransport::default();
+    let executed = transport.executed_handle();
+    let mut session = test_session_allowing_everything(propose(command("cat x")), transport);
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
+    session.set_outgoing_transform_for_tests(Some(Arc::new(t)));
+    let emitter = TestEmitter::default();
+    run_decided_turn_in(
+        &session,
+        &emitter,
+        &InMemoryProfileStore::default(),
+        || {},
+        ActionUserDecision::Approve,
+    )
+    .await;
+    assert_refused(&executed.lock().unwrap().clone(), &all_event_text(&emitter));
+}
+
+#[tokio::test]
+async fn test_a_named_secret_is_refused_under_the_yes_no_fallback() {
+    // The query answers `None`; the preparation names a secret next to a loose one.
+    let (ran, shown) = run_fixed(Fixed {
+        queried: None,
+        inserted: &["B"],
+        loose: true,
+    })
+    .await;
+    assert_refused(&ran, &shown);
+}

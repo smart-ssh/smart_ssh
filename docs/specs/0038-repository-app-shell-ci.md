@@ -202,7 +202,15 @@ Entscheidung keine benannt hat, sendet die App ebenfalls nichts. Weniger
 Geheimnisse als bestätigt sind erlaubt. Benennt die Umwandlung keine Geheimnisse, bleibt es bei der Ja/Nein-
 Bestätigung. Kennungen erscheinen in keiner Meldung, keinem Log und keinem
 KI-Kontext. Das gilt für Befehle und Dateiinhalte gleichermaßen; mehrere
-verkettete Umwandlungen nennen die vereinigte Menge.
+verkettete Umwandlungen nennen die vereinigte Menge. Eine Kennung bezeichnet
+genau ein gespeichertes Geheimnis, ist über alle Bereiche hinweg eindeutig und
+bleibt gültig, solange dieses Geheimnis gespeichert ist; sie wird nie für ein
+anderes Geheimnis wiederverwendet. Werte, die unter einer leeren Menge eingefügt
+werden, und Werte, die ein Glied einer Verkettung ohne Kennung einfügt, gelten
+als nicht benannt: wurde eine Menge bestätigt, sendet die App nichts. Ein
+benanntes Geheimnis außerhalb der bestätigten Menge wird auch dann nicht
+gesendet, wenn die Entscheidung keine Menge benannt hat (keine Menge zählt als
+leer).
 Eine Änderung des Befehls im Bestätigungsdialog gilt nie als Bestätigung für ein
 eingefügtes Geheimnis: nur eine Bestätigung, die schon die ursprüngliche
 Entscheidung verlangt hat, gilt auch für den geänderten Text, und nur wenn dieser

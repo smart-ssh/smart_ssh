@@ -100,6 +100,8 @@ pub struct Prepared {
     text: SecretString,
     secrets: Vec<SecretString>,
     secret_ids: Option<SecretIds>,
+    /// Set by a composite when a member inserted secrets it did not name.
+    unattributed: bool,
 }
 
 impl Prepared {
@@ -109,21 +111,35 @@ impl Prepared {
             text: SecretString::from(text),
             secrets,
             secret_ids: None,
+            unattributed: false,
         }
     }
 
     /// Names the stored secrets that were really inserted. A transform that
-    /// answers [`OutgoingTransform::secret_ids`] must name them here too; the
-    /// send is refused for a secret the decision did not name.
+    /// answers [`OutgoingTransform::secret_ids`] must name them here too, one
+    /// identifier per inserted stored secret; the send is refused for a secret
+    /// the decision did not name. Values inserted under an empty set count as
+    /// unattributed ([`Prepared::unattributed`]).
     pub fn with_secret_ids(mut self, ids: SecretIds) -> Self {
         self.secret_ids = Some(ids);
         self
     }
 
-    /// The identifiers of the inserted stored secrets; `None` if the
-    /// transform names none (the default of [`Prepared::new`]).
+    /// The identifiers of the inserted stored secrets that were named; `None`
+    /// if the transform names none (the default of [`Prepared::new`]).
     pub fn secret_ids(&self) -> Option<&SecretIds> {
         self.secret_ids.as_ref()
+    }
+
+    /// Whether secret values were inserted that no identifier covers: the
+    /// preparation named none (or an empty set) for the values it inserted, or
+    /// a member of a composite did. Such a send is refused whenever the
+    /// decision named a set; [`Prepared::secret_ids`] then holds only the
+    /// identifiers that were named.
+    pub fn unattributed(&self) -> bool {
+        self.unattributed
+            || (!self.secrets.is_empty()
+                && self.secret_ids.as_ref().is_none_or(SecretIds::is_empty))
     }
 
     /// The text to send.
@@ -182,10 +198,15 @@ pub trait OutgoingTransform: Send + Sync {
 
     /// Pure query: the stored secrets `prepare_outgoing` would insert into
     /// `text`, as stable identifiers (no secret value, no name shown to the
-    /// user). The decision records the set; at send time nothing is sent if
-    /// the preparation inserted a secret that is not in it (fewer are fine),
+    /// user). An identifier denotes one stored secret: it is unique per stored
+    /// secret across all scopes and stays valid for as long as that secret is
+    /// stored (a deleted secret's identifier is never reused for another). A
+    /// transform that implements the query answers `Some` (possibly empty) for
+    /// every text. The decision records the set; at send time nothing is sent
+    /// if the preparation inserted a secret that is not in it (fewer are fine),
     /// or inserted secrets without naming them via
-    /// [`Prepared::with_secret_ids`]. No side effects; synchronous.
+    /// [`Prepared::with_secret_ids`] (see [`Prepared::unattributed`]).
+    /// No side effects; synchronous.
     /// Default: `None` (the transform names no secrets; the core only keeps
     /// the yes/no of [`requires_confirmation`](Self::requires_confirmation)).
     fn secret_ids(
@@ -262,23 +283,24 @@ impl OutgoingTransform for CompositeOutgoingTransform {
         let mut current = SecretString::from(text.to_string());
         let mut secrets: Vec<SecretString> = Vec::new();
         let mut ids: Option<SecretIds> = None;
-        // A transform inserted secrets without naming them: the joined result
-        // cannot name every inserted secret, so it names none (and a decision
-        // that named secrets refuses it).
+        // A member inserted secrets without naming them: the flag is carried
+        // beside the identifiers that were named, so a named secret outside the
+        // decision's set is still refused when another member is unattributed.
         let mut unattributed = false;
         for transform in &self.transforms {
             let prepared = transform
                 .prepare_outgoing(scope, kind, current.expose_secret())
                 .await?;
+            unattributed |= prepared.unattributed();
             current = prepared.text;
-            unattributed |= prepared.secret_ids.is_none() && !prepared.secrets.is_empty();
             ids = join_secret_ids(ids, prepared.secret_ids);
             secrets.extend(prepared.secrets);
         }
         Ok(Prepared {
             text: current,
             secrets,
-            secret_ids: if unattributed { None } else { ids },
+            secret_ids: ids,
+            unattributed,
         })
     }
 
@@ -680,7 +702,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_composite_unnamed_secrets_next_to_named_ones_name_nothing() {
+    async fn test_composite_carries_named_ids_and_the_unattributed_flag_separately() {
         let c = CompositeOutgoingTransform::new(vec![
             Arc::new(Naming(&["a"])),
             Step::new("x", "y", "s") as Arc<dyn OutgoingTransform>,
@@ -689,8 +711,22 @@ mod tests {
             .prepare_outgoing(&scope(), OutgoingKind::Command, "x")
             .await
             .unwrap();
-        assert_eq!(out.secret_ids(), None);
+        assert_eq!(out.secret_ids(), Some(&ids(&["a"])));
+        assert!(out.unattributed());
         assert!(!out.secrets().is_empty());
+    }
+
+    #[test]
+    fn test_values_under_an_empty_set_are_unattributed() {
+        let v = vec![SecretString::from("v".to_string())];
+        assert!(Prepared::new("t".into(), v.clone()).unattributed());
+        assert!(Prepared::new("t".into(), v.clone())
+            .with_secret_ids(ids(&[]))
+            .unattributed());
+        assert!(!Prepared::new("t".into(), v)
+            .with_secret_ids(ids(&["a"]))
+            .unattributed());
+        assert!(!Prepared::new("t".into(), vec![]).unattributed());
     }
 
     #[test]
