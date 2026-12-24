@@ -276,6 +276,14 @@ impl Snapshot {
         Ok(snapshot)
     }
 
+    /// Runs the credential limits on the content as read, then leaves out the
+    /// entries of [`Self::leave_out_unowned_provider_keys`].
+    pub(super) fn limit_then_leave_out_unowned(&mut self) -> Result<(), BackupOpError> {
+        super::validate::validate_secret_limits(self)?;
+        self.leave_out_unowned_provider_keys();
+        Ok(())
+    }
+
     /// Leaves out every `ai-provider:` entry that is not exactly
     /// `ai-provider:<id>` of a provider in this snapshot (Spec 0109, C5).
     /// Nothing uses such an entry, and it must neither fail an export nor a

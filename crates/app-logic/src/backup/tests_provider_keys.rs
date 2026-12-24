@@ -14,6 +14,13 @@ fn stray_owners(ai: Uuid) -> Vec<String> {
         format!("ai-provider:{}", Uuid::new_v4()),
         format!("ai-provider:{ai}:extra"),
         format!("ai-provider:{ai} "),
+        "ai-provider:".to_string(),
+        "ai-provider:not-a-uuid".to_string(),
+        format!("ai-provider:{ai}:"),
+        format!("ai-provider:{}", ai.to_string().to_uppercase()),
+        format!("ai-provider:{}", ai.simple()),
+        format!("ai-provider:{{{ai}}}"),
+        format!("ai-provider:{ai}\n"),
     ]
 }
 
@@ -55,7 +62,7 @@ fn rename_group(base: &Snapshot) -> ChangeSet {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn export_and_import_work_with_a_stray_entry_in_the_data() {
-    for kind in 0..3 {
+    for kind in 0..stray_owners(Uuid::nil()).len() {
         let (f, snap, owner) = seeded_with_stray(kind).await;
         assert!(stored_refs(&f).await.contains(&owner));
         let code = BackupKey::create_with_code(&f.backup).await.unwrap();
@@ -73,7 +80,7 @@ async fn export_and_import_work_with_a_stray_entry_in_the_data() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_set_removes_the_stray_entry_and_expecting_still_matches() {
-    for kind in 0..3 {
+    for kind in 0..stray_owners(Uuid::nil()).len() {
         let (f, snap, owner) = seeded_with_stray(kind).await;
         let read = state(&f).await;
         assert_eq!(read.secrets.len(), snap.secrets.len(), "{owner}");
@@ -88,7 +95,7 @@ async fn a_change_set_removes_the_stray_entry_and_expecting_still_matches() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_set_that_brings_a_stray_entry_is_applied_without_it() {
-    for kind in 0..3 {
+    for kind in 0..stray_owners(Uuid::nil()).len() {
         let f = empty_fixture().await;
         let snap = build("P", 2, 1, 1);
         seed(&f, &snap).await;
@@ -103,7 +110,7 @@ async fn a_change_set_that_brings_a_stray_entry_is_applied_without_it() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_with_a_stray_entry_is_imported_without_it() {
-    for kind in 0..3 {
+    for kind in 0..stray_owners(Uuid::nil()).len() {
         let a = empty_fixture().await;
         let code = BackupKey::create_with_code(&a.backup).await.unwrap();
         let mut snap = build("P", 2, 1, 1);
@@ -187,4 +194,57 @@ fn validation_refuses_an_entry_that_only_starts_with_a_provider_id() {
 
 fn build_plain() -> Snapshot {
     build("P", 2, 1, 1)
+}
+
+/// The key of an extension-kind provider that has one stays (AC 7).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_key_of_an_extension_provider_stays() {
+    let f = empty_fixture().await;
+    let mut snap = build("P", 1, 1, 1);
+    let mut ai = snap.ai_providers[0].clone();
+    ai.id = Uuid::new_v4();
+    ai.provider_type = "extension".into();
+    ai.is_active = false;
+    ai.extension_kind = Some("acme".into());
+    ai.extension_settings = Some("{}".into());
+    ai.credential_ref = Some(format!("ai-provider:{}", ai.id));
+    let key = format!("ai-provider:{}", ai.id);
+    snap.ai_providers.push(ai);
+    snap.secrets.push(SecretRow {
+        owner_ref: key.clone(),
+        value: "ext-key".into(),
+    });
+    seed(&f, &snap).await;
+    let read = state(&f).await;
+    apply_changes_expecting(&f.backup, &f.host_keys, &rename_group(&read), &read.token())
+        .await
+        .unwrap();
+    assert!(stored_refs(&f).await.contains(&key));
+    let mut copy = snap.clone();
+    copy.limit_then_leave_out_unowned().unwrap();
+    assert_eq!(copy.secrets.len(), snap.secrets.len());
+}
+
+/// The limits run on the content as read, before entries are left out
+/// (Spec 0109, F12/U3): padding with stray entries does not get past them.
+#[test]
+fn the_limits_apply_to_stray_entries_too() {
+    let base = build_plain();
+    let ai = base.ai_providers[0].id;
+
+    let mut dup = base.clone();
+    dup.secrets.push(stray("ai-provider:dup"));
+    dup.secrets.push(stray("ai-provider:dup"));
+    assert!(dup.limit_then_leave_out_unowned().is_err());
+
+    let mut long = base.clone();
+    long.secrets
+        .push(stray(&format!("ai-provider:{ai}{}", "x".repeat(70_000))));
+    assert!(long.limit_then_leave_out_unowned().is_err());
+
+    let mut many = base;
+    for i in 0..50_001 {
+        many.secrets.push(stray(&format!("ai-provider:stray-{i}")));
+    }
+    assert!(many.limit_then_leave_out_unowned().is_err());
 }

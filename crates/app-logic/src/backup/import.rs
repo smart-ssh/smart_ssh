@@ -175,7 +175,7 @@ pub async fn open_backup(path: &Path, secret: BackupSecret) -> Result<Snapshot, 
     .await
     .map_err(|_| BackupOpError::Read)??;
     let mut snapshot = snapshot;
-    snapshot.leave_out_unowned_provider_keys();
+    snapshot.limit_then_leave_out_unowned()?;
     validate(&snapshot)?;
     Ok(snapshot)
 }
@@ -239,7 +239,7 @@ async fn start_snapshot(
     ctx: &ImportContext<'_>,
     mut snapshot: Snapshot,
 ) -> Result<ImportStart, BackupOpError> {
-    snapshot.leave_out_unowned_provider_keys();
+    snapshot.limit_then_leave_out_unowned()?;
     validate(&snapshot)?;
     if let Some(file) = snapshot.security_settings.as_deref_mut() {
         // The app reads the provider id as a UUID: store the one form it

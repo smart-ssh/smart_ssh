@@ -42,8 +42,10 @@ pub enum Change<Entry, Key> {
 ///
 /// Deleting a server also removes its tags, notes with revisions, credentials
 /// (`server:<id>:…`) and the rules bound to it, as the UI delete does; chat
-/// history goes with it through the schema. Any other entry that still refers
-/// to something that no longer exists makes the whole set fail.
+/// history goes with it through the schema; deleting an AI provider likewise
+/// removes its key, and a key that belongs to no provider is left out. Any
+/// other entry that still refers to something that no longer exists makes the
+/// whole set fail.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct ChangeSet {
     pub groups: Vec<Change<GroupRow, Uuid>>,
@@ -154,7 +156,7 @@ async fn run(
                     return Err(BackupOpError::Conflict);
                 }
                 let mut target = target_snapshot(current, changes, target_keys);
-                target.leave_out_unowned_provider_keys();
+                target.limit_then_leave_out_unowned()?;
                 validate(&target)?;
                 let records = host_keys_changed
                     .then(|| host_key_records(&target.host_keys))

@@ -128,6 +128,27 @@ fn own_refs(auth: &AuthMethod, server: Uuid) -> bool {
     }
 }
 
+/// The limits that apply to the credentials as read, before entries that
+/// belong to no AI provider are left out: count, length and uniqueness
+/// (Spec 0109, F12/U3). A file must not get past them by padding with such
+/// entries.
+pub(crate) fn validate_secret_limits(s: &Snapshot) -> Result<(), BackupOpError> {
+    ensure(s.secrets.len() <= MAX_SECRETS, "too many credentials")?;
+    let mut seen = HashSet::new();
+    for sec in &s.secrets {
+        ensure(
+            sec.owner_ref.len() <= MAX_TEXT,
+            "a text exceeds the length limit",
+        )?;
+        long_text(&sec.value)?;
+        ensure(
+            seen.insert(sec.owner_ref.as_str()),
+            "a credential occurs twice",
+        )?;
+    }
+    Ok(())
+}
+
 /// Validates the whole snapshot: size limits, unique ids, references between
 /// entries, per-type value shapes, credential ownership. The first violation
 /// rejects the file.
@@ -361,6 +382,10 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
     }
 
     // Secrets belong to an existing owner.
+    let provider_owner_refs: HashSet<String> = provider_ids
+        .iter()
+        .map(|id| format!("ai-provider:{id}"))
+        .collect();
     let mut secret_seen = HashSet::new();
     for sec in &s.secrets {
         ensure(
@@ -378,9 +403,7 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
             .ok_or_else(|| bad("a credential has an unknown owner"))?;
         let known = if kind == "ai-provider" {
             // Exact: only `ai-provider:<id>` of a provider in the data.
-            provider_ids
-                .iter()
-                .any(|id| sec.owner_ref == format!("ai-provider:{id}"))
+            provider_owner_refs.contains(sec.owner_ref.as_str())
         } else {
             let owner = rest.split(':').next().unwrap_or("");
             let owner =
