@@ -80,8 +80,8 @@ pub async fn list(
         .collect())
 }
 
-/// Validates and creates a config; its API key (if any) goes to the credential
-/// store first, and is removed again if the database insert fails.
+/// Validates and creates a config; the row is written first, then its API key
+/// (if any). If the key cannot be stored, the row is removed again.
 pub async fn add(
     store: &SqliteAiProviderStore,
     credentials: &(dyn CredentialStore + Sync),

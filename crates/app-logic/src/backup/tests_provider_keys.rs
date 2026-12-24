@@ -226,25 +226,51 @@ async fn the_key_of_an_extension_provider_stays() {
 }
 
 /// The limits run on the content as read, before entries are left out
-/// (Spec 0109, F12/U3): padding with stray entries does not get past them.
-#[test]
-fn the_limits_apply_to_stray_entries_too() {
+/// (Spec 0109, F12/U3): padding with stray entries does not get past them, on
+/// the real import and change-set paths.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_limits_apply_to_stray_entries_on_import_and_change_sets() {
     let base = build_plain();
     let ai = base.ai_providers[0].id;
+    let mut padded: Vec<Snapshot> = Vec::new();
 
     let mut dup = base.clone();
     dup.secrets.push(stray("ai-provider:dup"));
     dup.secrets.push(stray("ai-provider:dup"));
-    assert!(dup.limit_then_leave_out_unowned().is_err());
+    padded.push(dup);
 
     let mut long = base.clone();
     long.secrets
         .push(stray(&format!("ai-provider:{ai}{}", "x".repeat(70_000))));
-    assert!(long.limit_then_leave_out_unowned().is_err());
+    padded.push(long);
 
     let mut many = base;
     for i in 0..50_001 {
         many.secrets.push(stray(&format!("ai-provider:stray-{i}")));
     }
-    assert!(many.limit_then_leave_out_unowned().is_err());
+    padded.push(many);
+
+    for (n, snap) in padded.into_iter().enumerate() {
+        let b = empty_fixture().await;
+        let safety = b.dir.path().join("safety");
+        assert!(
+            start_import_snapshot(&ctx(&b, &safety), snap.clone())
+                .await
+                .is_err(),
+            "snapshot {n}"
+        );
+        assert!(state(&b).await.secrets.is_empty(), "snapshot {n}");
+    }
+
+    // A change set that brings a too long stray entry is refused as well.
+    let f = empty_fixture().await;
+    let snap = build_plain();
+    seed(&f, &snap).await;
+    let mut cs = rename_group(&snap);
+    cs.secrets.push(Change::Upsert(stray(&format!(
+        "ai-provider:{}{}",
+        snap.ai_providers[0].id,
+        "x".repeat(70_000)
+    ))));
+    assert!(apply_changes(&f.backup, &f.host_keys, &cs).await.is_err());
 }
