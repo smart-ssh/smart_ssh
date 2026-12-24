@@ -187,7 +187,8 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   bearbeitetes Kommando erhält das Passwort nur, wenn schon der Dialog es
   angekündigt hat und es noch hinterlegt ist. Hinweis und tatsächliche
   Verwendung stimmen so immer überein; die Bindung kann das Passwort nur
-  zurückhalten, nie hinzufügen. Der Nutzer fordert das Kommando danach neu
+  zurückhalten, nie hinzufügen. Nur das Vorhandensein zählt, nicht
+  der Wert: Ein geändertes Passwort ändert daran nichts. Der Nutzer fordert das Kommando danach neu
   an.
 
 ## 8. Sicherheitszusagen

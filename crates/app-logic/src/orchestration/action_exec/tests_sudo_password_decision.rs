@@ -202,8 +202,13 @@ async fn send(decided: bool, now: bool) -> (bool, Option<&'static str>) {
     )
 }
 
+/// `send(false, true)` is also the edit case: a password stored the whole
+/// time, but the confirmed card (or the edit evaluated from it) did not hand
+/// it to a command, so the note must not claim it was missing then.
 #[tokio::test]
 async fn test_the_note_names_a_password_that_was_not_there_at_the_decision() {
+    assert!(!SUDO_NOTE_PASSWORD_NOT_DECIDED.contains("no sudo password was stored"));
+    assert!(SUDO_NOTE_PASSWORD_NOT_DECIDED.contains("edited"));
     assert_eq!(send(true, true).await, (true, None));
     assert_eq!(
         send(false, true).await,
