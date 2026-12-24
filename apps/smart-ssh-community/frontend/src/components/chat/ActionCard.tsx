@@ -417,20 +417,22 @@ export function ConfirmActionForm({
         </label>
       )}
       {/* The live region exists before its text does, so a screen reader
-       * announces the text when it appears. Only the shown text pulls up
+       * announces the text when it appears. Only the shown lines pull up
        * towards the field, so an empty region adds no gap. */}
       {initialCommand !== undefined && (
         <output id={hintId} className="block">
           {(showsHiddenEscapes || hasRawHidden) && (
-            <p className="-mt-2 text-xs text-warning-fg-soft">{t("confirmDialog.hiddenCharsHint")}</p>
-          )}
-          {hasRawHidden && (
-            <p
-              data-testid="edited-command-escaped"
-              className="-mt-2 font-mono text-xs break-all text-fg"
-            >
-              <CommandText text={edited} />
-            </p>
+            <div className="-mt-2 space-y-1">
+              <p className="text-xs text-warning-fg-soft">{t("confirmDialog.hiddenCharsHint")}</p>
+              {hasRawHidden && (
+                <p
+                  data-testid="edited-command-escaped"
+                  className="font-mono text-xs break-all text-fg"
+                >
+                  <CommandText text={edited} />
+                </p>
+              )}
+            </div>
           )}
         </output>
       )}
