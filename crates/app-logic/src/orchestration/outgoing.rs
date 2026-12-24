@@ -315,17 +315,18 @@ async fn prepare_in_scope(
     // Fail closed: secrets inserted without identifiers, or one that is not in
     // the set, are refused; a preparation that names a set the decision did
     // not (the query answered `None`) is refused as well.
-    match (evaluated.confirmed_secrets.as_ref(), prepared.secret_ids()) {
-        (Some(_), None) if !prepared.secrets().is_empty() => {
+    // No decided set counts as the empty set for the identifiers that were
+    // named; inserted secrets without identifiers are refused whenever the
+    // decision named a set (without one, the yes/no confirmation stands).
+    let decided = evaluated.confirmed_secrets.as_ref();
+    if let Some(inserted) = prepared.secret_ids() {
+        let covered = decided.is_some_and(|d| inserted.is_subset(d));
+        if !inserted.is_empty() && !covered {
             return Err(SECRET_NOT_CONFIRMED_MESSAGE.to_string());
         }
-        (Some(decided), Some(inserted)) if !inserted.is_subset(decided) => {
-            return Err(SECRET_NOT_CONFIRMED_MESSAGE.to_string());
-        }
-        (None, Some(inserted)) if !inserted.is_empty() => {
-            return Err(SECRET_NOT_CONFIRMED_MESSAGE.to_string());
-        }
-        _ => {}
+    }
+    if decided.is_some() && prepared.unattributed() {
+        return Err(SECRET_NOT_CONFIRMED_MESSAGE.to_string());
     }
     // Before the command starts, so its own output is already masked.
     session.redactor.add_secret_values(prepared.secrets());
