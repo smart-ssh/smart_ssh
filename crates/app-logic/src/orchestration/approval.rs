@@ -4,7 +4,7 @@
 //! confirmed file write) can only be created inside `orchestration`: on the
 //! auto-run branch after `escalate()` returned `AutoExec`, and after the
 //! user approved (including an edited command that passed the
-//! re-evaluation). `execute_suggested_command` and `execute_privileged`
+//! re-evaluation). `run_suggested_command` and `execute_privileged`
 //! accept nothing else, so a command text cannot reach the SSH transport
 //! from this path without an approval. The guard test
 //! `exec_call_sites_are_allowlisted_and_not_stale` (in `tests_exec_guard.rs`) covers new call sites
@@ -47,7 +47,8 @@ pub struct ApprovedCommand {
 /// moment, with the command slot and the transport lock (or the SFTP lock)
 /// held: the server must still be readable with the tags the filter decision
 /// was made under. A user-approved action has none (the user saw and
-/// approved it). The check only stops a run: the executor then reports
+/// approved it). A passing check also records the "auto approved" entry
+/// (`check_and_record_approval`). The check only stops a run: the executor then reports
 /// [`ActionRun::ScopeLost`]; nothing was sent to the server.
 #[derive(Debug, Clone)]
 pub(super) struct AutoScope {
@@ -89,8 +90,9 @@ impl AutoScope {
 
     /// Reads the server again. `false` when it is unreadable or its tags
     /// differ from the evaluation's; otherwise the automatic approval is
-    /// recorded and `true` returned.
-    pub(super) async fn holds(
+    /// recorded and `true` returned. Despite the question form this writes:
+    /// call it only right before the send.
+    pub(super) async fn check_and_record_approval(
         &self,
         session: &crate::session::Session,
         profile_store: &dyn ssh_manager_core::profiles::ProfileStore,

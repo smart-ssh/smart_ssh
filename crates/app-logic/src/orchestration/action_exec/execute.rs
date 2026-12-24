@@ -15,7 +15,8 @@ use super::super::notes::execute_note_update;
 use super::super::remote_files::under_posix_sh;
 use super::super::remote_files::{execute_read_remote_file, execute_write_remote_file};
 
-/// Gibt zurück, ob der KI ein Ergebnis im Kontext hinterlegt wurde. Das gilt
+/// Gibt `ActionRun::Finished(true)` zurück, wenn der KI ein Ergebnis im
+/// Kontext hinterlegt wurde (`ScopeLost`: nichts gesendet, nichts gemeldet). Das gilt
 /// auch für einen Fehlschlag (`SshError`/`ProfileError`): er wird als
 /// `ActionError` aufgezeichnet (`emit_action_error`), damit die KI in der
 /// automatischen Folgerunde (s. Moduldoc) etwas Neues erfährt statt
@@ -711,7 +712,8 @@ pub(super) enum RunFailure {
     /// nothing was sent to the server.
     ShellChanged,
     /// An automatic run whose server scope (tags) is not the evaluated one
-    /// any more (issue #2258); nothing was sent. The caller escalates.
+    /// any more (issue #2258); nothing was sent. The caller asks the user instead,
+    /// or skips the action after a Stop.
     ScopeLost,
     Transport(ssh_manager_core::ssh::SshError),
 }
@@ -785,7 +787,10 @@ async fn run_prepared_command(
             return Err(RunFailure::ShellChanged);
         }
         if let Some((scope, profile_store)) = scope {
-            if !scope.holds(session, profile_store).await {
+            if !scope
+                .check_and_record_approval(session, profile_store)
+                .await
+            {
                 return Err(RunFailure::ScopeLost);
             }
         }
@@ -1056,8 +1061,8 @@ pub(super) async fn run_suggested_command(
             true
         }
         Err(RunFailure::Transport(err)) => report.failure(command, err).await,
-        // Nothing was sent and nothing is reported: `run_approved` asks the
-        // user instead (issue #2258).
+        // Nothing was sent and nothing is reported: the caller asks the
+        // user instead, or skips the action after a Stop (issue #2258).
         Err(RunFailure::ScopeLost) => return ActionRun::ScopeLost,
         // Nothing reached the server: no ledger entry for an execution.
         Err(RunFailure::ShellChanged) => {

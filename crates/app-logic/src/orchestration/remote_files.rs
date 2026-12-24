@@ -230,7 +230,7 @@ pub(crate) async fn execute_read_remote_file(
     persist: bool,
     ledger_source: LedgerSource,
     // Issue #2258: set for an automatic run, re-checked with the SFTP lock
-    // held; a lost scope sends and reports nothing (the caller escalates).
+    // held; a lost scope sends and reports nothing (the caller asks the user, or skips after a Stop).
     scope: Option<&AutoScope>,
     profile_store: &dyn ProfileStore,
 ) -> ActionRun {
@@ -256,7 +256,10 @@ pub(crate) async fn execute_read_remote_file(
     let size = {
         let mut guard = session.lock_sftp().await;
         if let Some(scope) = scope {
-            if !scope.holds(session, profile_store).await {
+            if !scope
+                .check_and_record_approval(session, profile_store)
+                .await
+            {
                 return ActionRun::ScopeLost;
             }
         }
@@ -302,7 +305,10 @@ pub(crate) async fn execute_read_remote_file(
     let raw = {
         let mut guard = session.lock_sftp().await;
         if let Some(scope) = scope {
-            if !scope.holds(session, profile_store).await {
+            if !scope
+                .check_and_record_approval(session, profile_store)
+                .await
+            {
                 return ActionRun::ScopeLost;
             }
         }
@@ -506,7 +512,7 @@ async fn write_via_sftp_with_backup(
 
 /// Führt `command` mit dem hinterlegten Sudo-Passwort über Stdin aus (Spec
 /// 0018, Abschnitt 5) und wertet den Exit-Code aus — anders als
-/// `execute_suggested_command` (das den rohen Output unabhängig vom
+/// `run_suggested_command` (das den rohen Output unabhängig vom
 /// Exit-Code als Kommando-Ergebnis zurückgibt) braucht dieser interne
 /// Aufbauschritt ein hartes Erfolg/Fehlschlag-Signal.
 async fn execute_privileged(

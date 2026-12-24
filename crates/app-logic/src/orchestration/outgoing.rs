@@ -3,7 +3,7 @@
 //! [`prepare_for_send`] runs the edition's [`OutgoingTransform`] on the final
 //! approved text, bound to what the decision evaluated. It is called only from
 //! the two execution functions of AI and MCP actions
-//! (`execute_suggested_command`, `execute_write_remote_file`),
+//! (`run_suggested_command`, `execute_write_remote_file`),
 //! never on user terminal input. The prepared text is returned to the caller
 //! as a [`SecretString`] and must go to the transport call only: not into an
 //! event, the history, the ledger or a log line.
