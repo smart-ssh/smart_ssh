@@ -7,9 +7,12 @@ use std::time::Duration;
 /// Läuft, bis `shell.read()` EOF liefert (leerer Chunk, s.
 /// `ssh_transport::RusshShell::read`), ein Lesefehler auftritt, oder der
 /// Sender-Teil des Kommando-Kanals gedroppt wird (Session verworfen).
+/// `opened_on` is the connection the shell was opened on, captured before
+/// the shell was opened (issue #2219).
 pub fn spawn_terminal_actor(
     session_id: SessionId,
     session: Arc<Session>,
+    opened_on: OpenedOn,
     shell: Box<dyn ssh_manager_core::ssh::InteractiveShell>,
     commands: mpsc::Receiver<TerminalCommand>,
     emitter: Arc<dyn EventEmitter>,
@@ -18,6 +21,7 @@ pub fn spawn_terminal_actor(
     spawn_terminal_actor_with_idle(
         session_id,
         session,
+        opened_on,
         shell,
         commands,
         emitter,
@@ -28,9 +32,11 @@ pub fn spawn_terminal_actor(
 
 /// Like [`spawn_terminal_actor`] with an injected wake-lock tracker (seam
 /// for tests, issue #784).
+#[allow(clippy::too_many_arguments)] // every argument is a distinct collaborator of the actor
 pub fn spawn_terminal_actor_with_idle(
     session_id: SessionId,
     session: Arc<Session>,
+    opened_on: OpenedOn,
     mut shell: Box<dyn ssh_manager_core::ssh::InteractiveShell>,
     mut commands: mpsc::Receiver<TerminalCommand>,
     emitter: Arc<dyn EventEmitter>,
@@ -40,9 +46,9 @@ pub fn spawn_terminal_actor_with_idle(
     // Issue #1666: a shell that ends right after it opened, before any input,
     // is a server without a usable shell, not a lost connection.
     session.capabilities.reset_input();
-    // Issue #2130: the connection this shell was opened on; the verdict on an
-    // early end must not look at a transport a reconnect put in place later.
-    let opened_on = OpenedOn::capture(&session);
+    // Issue #2130: the verdict on an early end must not look at a transport a
+    // reconnect put in place later; `opened_on` was taken before the shell
+    // was opened, so a reconnect during the open is covered too (issue #2219).
     let opened_at = tokio::time::Instant::now();
     // Issue #881: runs in the session scope; closing the session cancels it
     // (no further output event, no status event — the close path emits its
@@ -150,8 +156,9 @@ pub fn spawn_terminal_actor_with_idle(
 enum TerminalEnd {
     /// The command sender was dropped on purpose (`disconnect` emptied
     /// `session.terminal` and already sent the status event itself), or the
-    /// shell's connection was replaced by a reconnect (issue #2130); no
-    /// event, as the new connection is healthy.
+    /// shell's connection was replaced by a reconnect (issue #2130) or closed
+    /// on purpose (issue #2219); no event, as the new connection is healthy
+    /// or the close path reports itself.
     Dropped,
     /// The shell ended at once on a live connection (issue #1666): taken as
     /// "the server offers no usable shell", but only a guess — the verdict is
@@ -174,16 +181,27 @@ fn ended_at_once(session: &Session, opened_at: tokio::time::Instant) -> bool {
     opened_at.elapsed() < SHELL_ENDS_AT_ONCE && !session.capabilities.input_seen()
 }
 
-/// The connection a shell was opened on (issue #2130).
-struct OpenedOn {
+/// The connection a shell was opened on (issue #2130). Get it from
+/// [`Session::open_shell_on`] (captured under the transport lock the open
+/// holds) and hand it to [`spawn_terminal_actor`] (issue #2219).
+pub struct OpenedOn {
     /// Loss signal of that connection's transport; `None` for a transport
     /// that cannot tell.
     loss_watch: Option<ssh_manager_core::ssh::ConnectionLossWatch>,
     epoch: u64,
 }
 
+impl SessionTransport {
+    /// `true` once the connection of `epoch` is gone: the transport was
+    /// closed on purpose or a reconnect replaced it (issue #565). The signals
+    /// of such a connection are not the current one's.
+    pub(crate) fn replaced_since(&self, epoch: u64) -> bool {
+        self.is_closed() || self.epoch() != epoch
+    }
+}
+
 impl OpenedOn {
-    fn capture(session: &Session) -> Self {
+    pub fn capture(session: &Session) -> Self {
         Self {
             loss_watch: session.transport.loss_watch(),
             epoch: session.transport.epoch(),
@@ -193,8 +211,8 @@ impl OpenedOn {
     /// `true` once that connection was replaced by a reconnect or the
     /// session's transport was closed on purpose; the signals of such a
     /// connection are not the current one's (issue #565).
-    fn replaced(&self, session: &Session) -> bool {
-        session.transport.is_closed() || session.transport.epoch() != self.epoch
+    pub(crate) fn replaced(&self, session: &Session) -> bool {
+        session.transport.replaced_since(self.epoch)
     }
 
     /// Whether that connection is still up, was replaced, or reported its

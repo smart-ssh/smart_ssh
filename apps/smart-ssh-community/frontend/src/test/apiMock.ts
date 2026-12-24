@@ -37,7 +37,7 @@ function defaultImplementations(): Partial<Record<keyof ApiModule, unknown>> {
     listPromptHistory: vi.fn(() => Promise.resolve([])),
     startNewChat: vi.fn(() => Promise.resolve("new-chat-id")),
     explainConfirmation: vi.fn(() =>
-      Promise.resolve({ segments: [], suggestions: [] }),
+      Promise.resolve({ segments: [], suggestions: [], outgoingPreview: null, outgoingPreviewToken: null }),
     ),
     continueTruncatedResponse: vi.fn(() => Promise.resolve()),
     respondToAction: vi.fn(() => Promise.resolve()),

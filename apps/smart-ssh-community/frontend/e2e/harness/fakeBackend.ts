@@ -245,7 +245,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
       }
       return lines;
     },
-    explain_confirmation: () => ({ segments: [], suggestions: [] }),
+    explain_confirmation: () => ({ segments: [], suggestions: [], outgoingPreview: null, outgoingPreviewToken: null }),
     create_quick_rules_batch: () => [],
     // Issue #1620: like the real command, a copy with a fresh id in the same group.
     duplicate_server: ({ sourceId, name }) => {
