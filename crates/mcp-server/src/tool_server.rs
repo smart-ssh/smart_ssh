@@ -480,7 +480,8 @@ impl SmartSshMcpServer {
         let (result_tx, join_handle) = tokio::sync::oneshot::channel();
         // Issue #1630: fires when the action is approved and starts running;
         // from then on the confirmation timeout no longer applies.
-        let (approved_tx, approved_rx, live_sink, instance_rx) = approval_channel();
+        let (approved_tx, approved_rx, live_sink, instance_rx) =
+            approval_channel(self.extensions.open_sessions());
         // Issue #1632: the final result also goes to the handle of an
         // approved command, which an extension may keep after the call.
         let (published_tx, published_rx) = tokio::sync::watch::channel(None);

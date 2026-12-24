@@ -118,10 +118,9 @@ async fn test_close_removes_only_the_tasks_of_the_closing_instance() {
     assert!(set.task_status(&new, &new_task.task_id).await.is_some());
 }
 
-/// Issue #2224: a task without an instance goes with its key; a task
-/// answered after its instance closed is not kept.
+/// Issue #2224: a task without an instance goes with its key.
 #[tokio::test(start_paused = true)]
-async fn test_close_removes_instanceless_tasks_and_refuses_late_ones() {
+async fn test_close_removes_instanceless_tasks() {
     let (set, _ext, ctx, pending) = ttl_set(None);
     let none_task = set.answer_as_task(&ctx, &pending).await.unwrap();
     let inst = ctx
@@ -129,8 +128,136 @@ async fn test_close_removes_instanceless_tasks_and_refuses_late_ones() {
         .with_session_instance(Some(McpSessionInstance::new(7)));
     set.notify_session_closed(&inst).await;
     assert!(set.task_status(&ctx, &none_task.task_id).await.is_none());
-    assert!(set.answer_as_task(&inst, &pending).await.is_none());
     assert_eq!(set.task_count(), 0);
+}
+
+/// Answers once the test opens the gate, so a session can close while the
+/// extension still answers.
+struct GatedExt(tokio::sync::Notify);
+
+#[async_trait]
+impl McpExtension for GatedExt {
+    async fn answer_as_task(
+        &self,
+        _ctx: McpCallContext,
+        _pending: PendingCommand,
+    ) -> Option<TaskAnswer> {
+        self.0.notified().await;
+        Some(TaskAnswer::new(Task::new(
+            "late",
+            rmcp::model::TaskStatus::Working,
+            "x",
+            "x",
+        )))
+    }
+    async fn task_status(&self, _ctx: McpCallContext, task_id: &str) -> Option<DetailedTask> {
+        Some(DetailedTask::new(
+            Task::new(task_id, rmcp::model::TaskStatus::Working, "x", "x"),
+            rmcp::model::TaskPayload::Working,
+        ))
+    }
+}
+
+/// The call of session `id` holds it (as `session_acquired` does); the
+/// returned receiver keeps the hold alive.
+fn call_in_session(
+    set: &ExtensionSet,
+    id: u128,
+) -> (ApprovalSignal, InstanceReceiver, McpCallContext) {
+    let (signal, _rx, _sink, instance_rx) = approval_channel(set.open_sessions());
+    let instance = McpSessionInstance::new(id);
+    signal.session_acquired(instance, || true);
+    let ctx = McpCallContext::new(McpSessionKey::new(None, Some("c")), Some("c".into()))
+        .with_session_instance(Some(instance))
+        .with_tasks_announced(true);
+    (signal, instance_rx, ctx)
+}
+
+fn gated_set() -> (Arc<ExtensionSet>, Arc<GatedExt>, PendingCommand) {
+    let ext = Arc::new(GatedExt(tokio::sync::Notify::new()));
+    let set = Arc::new(ExtensionSet::new(vec![ext.clone()]));
+    let (_tx, rx) = watch::channel(None);
+    (set, ext, PendingCommand::new(rx))
+}
+
+async fn close_instance(set: &ExtensionSet, id: u128) {
+    let ctx = McpCallContext::new(McpSessionKey::new(None, Some("c")), Some("c".into()))
+        .with_session_instance(Some(McpSessionInstance::new(id)));
+    set.notify_session_closed(&ctx).await;
+}
+
+/// Issue #2281: the session of the call closes while the extension still
+/// answers, then more than 256 other sessions close; no task is kept.
+#[tokio::test(start_paused = true)]
+async fn test_late_task_of_a_closed_session_is_refused_after_many_other_closes() {
+    for others in [0u128, 300] {
+        let (set, ext, pending) = gated_set();
+        let (_signal, _rx, ctx) = call_in_session(&set, 1);
+        let answer = set.answer_as_task(&ctx, &pending);
+        let close = async {
+            close_instance(&set, 1).await;
+            for other in 0..others {
+                close_instance(&set, 1_000 + other).await;
+            }
+            ext.0.notify_one();
+        };
+        let (task, ()) = tokio::join!(answer, close);
+        assert!(task.is_none(), "others = {others}");
+        assert_eq!(set.task_count(), 0);
+    }
+}
+
+/// Issue #2281: the session closed (and was notified) before the call
+/// registered it; the registration finds it gone and no task is kept.
+#[tokio::test(start_paused = true)]
+async fn test_late_task_of_a_session_closed_before_registration_is_refused() {
+    let (set, ext, pending) = gated_set();
+    close_instance(&set, 1).await;
+    let (signal, _rx, _sink, _instance_rx) = approval_channel(set.open_sessions());
+    let instance = McpSessionInstance::new(1);
+    signal.session_acquired(instance, || false);
+    let ctx = McpCallContext::new(McpSessionKey::new(None, Some("c")), Some("c".into()))
+        .with_session_instance(Some(instance))
+        .with_tasks_announced(true);
+    ext.0.notify_one();
+    assert!(set.answer_as_task(&ctx, &pending).await.is_none());
+    assert_eq!(set.task_count(), 0);
+}
+
+/// Issue #2281: a task of a session that is still open is kept, also after
+/// more than 256 other sessions closed.
+#[tokio::test(start_paused = true)]
+async fn test_task_of_an_open_session_is_kept_after_many_other_closes() {
+    let (set, ext, pending) = gated_set();
+    let (_signal, _rx, ctx) = call_in_session(&set, 1);
+    let answer = set.answer_as_task(&ctx, &pending);
+    let close = async {
+        for other in 0..300u128 {
+            close_instance(&set, 1_000 + other).await;
+        }
+        ext.0.notify_one();
+    };
+    let (task, ()) = tokio::join!(answer, close);
+    let task = task.unwrap();
+    assert!(set.task_status(&ctx, &task.task_id).await.is_some());
+}
+
+/// Issue #2281: nothing about opened and closed sessions is left once their
+/// calls are over.
+#[tokio::test(start_paused = true)]
+async fn test_nothing_is_remembered_about_finished_sessions() {
+    let (set, _ext, _pending) = gated_set();
+    for id in 0..1_000u128 {
+        let (signal, rx, _ctx) = call_in_session(&set, id);
+        close_instance(&set, id).await;
+        drop(signal);
+        drop(rx);
+    }
+    // Closes of sessions no call holds are not remembered either.
+    for id in 5_000..5_300u128 {
+        close_instance(&set, id).await;
+    }
+    assert!(lock_tolerating_poison(&set.open_sessions().0).is_empty());
 }
 
 /// Issue #1660: a task without ttl stays until the session closes.
@@ -246,7 +373,7 @@ async fn test_task_hook_panics_log_a_warning_without_payload() {
 }
 
 fn approved() -> (ApprovedCommand, watch::Sender<Option<PublishedOutcome>>) {
-    let (_signal, _rx, sink, _) = approval_channel();
+    let (_signal, _rx, sink, _) = approval_channel(Arc::default());
     let (tx, rx) = watch::channel(None);
     let cancel: CancelFn = Arc::new(|| {});
     (ApprovedCommand::new(Uuid::new_v4(), sink, rx, cancel), tx)
