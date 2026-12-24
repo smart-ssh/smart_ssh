@@ -109,6 +109,18 @@ Regeln nicht geladen werden konnten. Deny-Regeln, die sich laden ließen, und
 die Hard-Blacklist gelten unverändert und gewinnen; der Ausfall senkt nie
 eine Entscheidung.
 
+Ein vom Nutzer bearbeitetes Kommando wird mit denselben Lesezugriffen
+ausgewertet wie ein neuer Vorschlag (Abschnitt 5). Sind die Regeln nicht
+ladbar, lässt sich der Server nicht lesen oder nicht mehr finden, oder ändern
+sich seine Tags während der Auswertung, läuft das bearbeitete Kommando nicht:
+Der Klick auf „Ausführen“ ersetzt diese Prüfung nicht. Nutzer und KI erhalten
+einen Hinweis mit dem Grund (`FILTER_RULES_UNAVAILABLE` bzw.
+`FILTER_SERVER_TAGS_UNAVAILABLE`), dass das Kommando erneut vorgeschlagen
+werden kann; er wird wie eine blockierte Bearbeitung festgehalten. Das gilt
+auch für die Vorschau des Textes nach einer Umwandlung. Ein `Deny` blockiert
+weiter, jedes andere `Confirm` gilt durch den Klick als bestätigt. Der lokale
+Pseudo-Server hat keine gespeicherte Zeile und läuft weiter.
+
 ## 4. Zerlegung und Schutz vor Verkettung
 
 Dies ist der sicherheitskritischste Teil. Ein Vorschlag wie
@@ -480,6 +492,10 @@ unter der darüber entschieden wurde: Ändert sich die Art bis zum Start (etwa
 nach einer Wiederverbindung), oder ist keine bekannt, läuft das Kommando nicht,
 und das Ergebnis nennt den Grund und bittet darum, es erneut anzufordern. Das
 gilt für automatische Läufe, bestätigte und bearbeitete Kommandos (Spec 0018).
+
+Auch ein bearbeitetes Kommando wird mit den aktuellen Tags des Servers
+ausgewertet, die vor und nach der Auswertung gelesen werden; Abschnitt 3.4
+beschreibt, wann es deshalb nicht läuft.
 
 Die Regeln kommen aus einer austauschbaren Quelle. Tests und die laufende
 App nutzen dieselbe Auswertung, nur mit anderer Quelle; die Logik hängt

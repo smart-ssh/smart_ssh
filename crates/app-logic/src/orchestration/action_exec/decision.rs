@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use ssh_manager_core::ai::{ChatMessage, MessageContent, RejectionReason, Role};
 use ssh_manager_core::audit::{LedgerDecisionOutcome, LedgerEntryContent, LedgerSource};
-use ssh_manager_core::filter::{Decision, EvalContext, RuleId, RuleOrigin};
+use ssh_manager_core::filter::{Decision, RuleId, RuleOrigin};
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
 
 use crate::dto::{ActionOrigin, ActionUserDecision};
@@ -14,6 +14,7 @@ use crate::state::{ActionId, SessionId};
 
 use super::super::approval::ApprovedAction;
 use super::super::chat_turn::{emit_activity_event, ledger_source_for_origin, push_history_scoped};
+use super::super::escalation::SERVER_TAGS_UNAVAILABLE_CODE;
 
 /// The approval report for an action, handed to the decision step instead of
 /// being sent when the user clicks: only this step knows whether the action
@@ -113,6 +114,15 @@ pub(super) async fn handle_user_decision(
 }
 
 /// Deny code of an edit whose preview changed since the card showed it.
+/// Code of the engine's `Confirm` (and check) for a rule set that could not be
+/// read (Spec 0002, section 3.4).
+const RULES_UNAVAILABLE_CODE: &str = "FILTER_RULES_UNAVAILABLE";
+const EDIT_SERVER_DATA_UNAVAILABLE_REASON: &str =
+    "The server's current data could not be read or changed while the edited command was \
+     checked; nothing was run. The command can be proposed again.";
+const EDIT_RULES_UNAVAILABLE_REASON: &str =
+    "The filter rules could not be read for the edited command; nothing was run. The command \
+     can be proposed again.";
 pub(crate) const PREVIEW_CHANGED_CODE: &str = "OUTGOING_PREVIEW_CHANGED";
 
 /// Whether the user's/engine's decision on `action` is announced to the
@@ -323,9 +333,11 @@ impl DecisionEnv<'_> {
     }
 
     /// An edited command must not bypass the check: it goes through the
-    /// filter engine again. Only a hard `Deny` overrides the user's approval;
-    /// a repeated `Confirm` does not, since the click on "run" in the edit
-    /// dialog *is* the required confirmation. Returns the action to run with
+    /// filter engine again, with the same server reads as a new proposal.
+    /// Only a hard `Deny` overrides the user's approval; a repeated `Confirm`
+    /// does not, since the click on "run" in the edit dialog *is* the required
+    /// confirmation. Unreadable or changed server data and unreadable rules
+    /// refuse the edit (issue #2262). Returns the action to run with
     /// what was evaluated for it about the outgoing transform, or `None` when it was
     /// blocked or refused because its preview differs from the one the card
     /// showed (already reported).
@@ -348,20 +360,12 @@ impl DecisionEnv<'_> {
             Some(self.action_id),
         )
         .await;
-        // A store failure is logged by the lookup; only `Deny` matters in
-        // this re-evaluation, so the frozen tags stay in use (issue #843).
-        let (tags, _tags_unavailable) = server_tags_lookup(session, self.profile_store).await;
-        let ctx = EvalContext {
-            server_id: session.server_id,
-            tags,
-        };
-        let re_evaluation = session
-            .safety
-            .filter_engine
-            .evaluate_explained(&edited, &ctx)
-            .await;
+        // The same evaluation as for a new proposal: the server row is read
+        // before and after the rules (issues #1952, #2104).
+        let (re_evaluation, mut server_data_lost, ctx) =
+            evaluate_for_server(session, self.profile_store, &edited).await;
         // Issue #1855: the transform's preview of the edited text is held to
-        // the same rule; only a `Deny` of either text blocks the edit.
+        // the same rule.
         let (transform_scope, preview) = Box::pin(evaluate_outgoing_preview(
             session,
             self.profile_store,
@@ -371,25 +375,55 @@ impl DecisionEnv<'_> {
             Some(&ctx),
         ))
         .await;
+        // The preview's scope lookup and rule read come after the first
+        // bracket, so the row is read once more.
+        if preview.is_some() {
+            server_data_lost |=
+                !server_scope_still_holds(session, self.profile_store, Some(&ctx.tags)).await;
+        }
+        let rules_unavailable = re_evaluation
+            .checks
+            .iter()
+            .any(|c| c == RULES_UNAVAILABLE_CODE)
+            || preview.as_ref().is_some_and(|p| {
+                p.evaluation
+                    .checks
+                    .iter()
+                    .any(|c| c == RULES_UNAVAILABLE_CODE)
+            });
         let blocking = deciding_evaluation(re_evaluation, preview.as_ref());
         if let Decision::Deny { reason, code } = blocking.decision {
-            self.earlier_rejection
-                .store(true, std::sync::atomic::Ordering::SeqCst);
-            emit_activity_event(
-                session,
-                ledger_source_for_origin(self.origin),
-                LedgerEntryContent::Decision {
-                    outcome: LedgerDecisionOutcome::Rejected,
-                    reason: Some(reason.clone()),
-                    code: Some(code.clone()),
-                    matched_rule: blocking.matched_rule,
-                    matched_rule_origin: blocking.matched_rule_origin,
-                },
-                Some(self.action_id),
+            self.refuse_edit(
+                edited,
+                reason,
+                code,
+                (blocking.matched_rule, blocking.matched_rule_origin),
+                preview.as_ref(),
             )
             .await;
-            self.report_blocked_edit(edited, reason, code, preview.as_ref())
-                .await;
+            return None;
+        }
+        // Fail closed (issue #2262): without readable server data or rules the
+        // click on "run" does not cover the edit; the AI can propose it again.
+        let unavailable = if server_data_lost {
+            Some((
+                EDIT_SERVER_DATA_UNAVAILABLE_REASON,
+                SERVER_TAGS_UNAVAILABLE_CODE,
+            ))
+        } else if rules_unavailable {
+            Some((EDIT_RULES_UNAVAILABLE_REASON, RULES_UNAVAILABLE_CODE))
+        } else {
+            None
+        };
+        if let Some((reason, code)) = unavailable {
+            self.refuse_edit(
+                edited,
+                reason.to_string(),
+                code.to_string(),
+                (None, None),
+                preview.as_ref(),
+            )
+            .await;
             return None;
         }
         // Issue #2123: the confirmation is for the preview the card showed. A
@@ -398,28 +432,14 @@ impl DecisionEnv<'_> {
         // comparison is on the raw text (through its token), so a change
         // inside a masked span counts too.
         if preview.as_ref().map(|p| preview_token(&p.text)) != shown_preview_token {
-            self.earlier_rejection
-                .store(true, std::sync::atomic::Ordering::SeqCst);
             let reason = "The text that would be sent changed since the preview was shown; \
                           nothing was run. Check the new preview and run the command again."
                 .to_string();
-            emit_activity_event(
-                session,
-                ledger_source_for_origin(self.origin),
-                LedgerEntryContent::Decision {
-                    outcome: LedgerDecisionOutcome::Rejected,
-                    reason: Some(reason.clone()),
-                    code: Some(PREVIEW_CHANGED_CODE.to_string()),
-                    matched_rule: None,
-                    matched_rule_origin: None,
-                },
-                Some(self.action_id),
-            )
-            .await;
-            self.report_blocked_edit(
+            self.refuse_edit(
                 edited,
                 reason,
                 PREVIEW_CHANGED_CODE.to_string(),
+                (None, None),
                 preview.as_ref(),
             )
             .await;
@@ -461,6 +481,35 @@ impl DecisionEnv<'_> {
                 shell: decided_shell,
             },
         ))
+    }
+
+    /// Records a refused edit (the rejection flag, the ledger decision) and
+    /// reports it like a blocked proposal.
+    async fn refuse_edit(
+        &self,
+        edited: String,
+        reason: String,
+        code: String,
+        matched: (Option<RuleId>, Option<RuleOrigin>),
+        preview: Option<&OutgoingPreview>,
+    ) {
+        self.earlier_rejection
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        emit_activity_event(
+            self.session,
+            ledger_source_for_origin(self.origin),
+            LedgerEntryContent::Decision {
+                outcome: LedgerDecisionOutcome::Rejected,
+                reason: Some(reason.clone()),
+                code: Some(code.clone()),
+                matched_rule: matched.0,
+                matched_rule_origin: matched.1,
+            },
+            Some(self.action_id),
+        )
+        .await;
+        self.report_blocked_edit(edited, reason, code, preview)
+            .await;
     }
 
     /// Spec 0021, Abschnitt 3, Fall 4: the blocked edit is shown as a denied

@@ -401,7 +401,7 @@ pub(super) fn pseudo_command_for_risk_classification(action: &AiAction) -> Optio
 /// reporting the row as unavailable, or the second read returning other tags
 /// than the first (issue #2104), makes the result `unavailable`. Also
 /// returns the context the evaluation used.
-async fn evaluate_for_server(
+pub(super) async fn evaluate_for_server(
     session: &Session,
     profile_store: &dyn ProfileStore,
     command: &str,
