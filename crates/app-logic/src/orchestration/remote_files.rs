@@ -3,7 +3,7 @@
 
 use uuid::Uuid;
 
-use super::approval::{ApprovedFileWrite, AutoScope};
+use super::approval::{ActionRun, ApprovedFileWrite, AutoScope};
 
 use ssh_manager_core::ai::{fence_untrusted, ChatMessage, MessageContent, Role, UntrustedKind};
 use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
@@ -233,18 +233,20 @@ pub(crate) async fn execute_read_remote_file(
     // held; a lost scope sends and reports nothing (the caller escalates).
     scope: Option<&AutoScope>,
     profile_store: &dyn ProfileStore,
-) -> bool {
+) -> ActionRun {
     if let Err(err) = ensure_sftp_open(session).await {
-        return emit_sftp_error(
-            session,
-            emitter,
-            (session_id, action_id),
-            SFTP_OPEN_FAILED,
-            &path,
-            &err,
-            persist,
-        )
-        .await;
+        return ActionRun::Finished(
+            emit_sftp_error(
+                session,
+                emitter,
+                (session_id, action_id),
+                SFTP_OPEN_FAILED,
+                &path,
+                &err,
+                persist,
+            )
+            .await,
+        );
     }
 
     // Größenprüfung vor dem eigentlichen Lesen — ein fehlgeschlagenes
@@ -255,7 +257,7 @@ pub(crate) async fn execute_read_remote_file(
         let mut guard = session.lock_sftp().await;
         if let Some(scope) = scope {
             if !scope.holds(session, profile_store).await {
-                return false;
+                return ActionRun::ScopeLost;
             }
         }
         // Spec 0088, A3.2: `sftp_or_err` statt `expect` — wäre der Kanal
@@ -276,20 +278,24 @@ pub(crate) async fn execute_read_remote_file(
     let size = match size {
         Ok(size) => size,
         Err(err) => {
-            return emit_sftp_channel_error(
-                session,
-                emitter,
-                (session_id, action_id),
-                &path,
-                err,
-                persist,
-            )
-            .await
+            return ActionRun::Finished(
+                emit_sftp_channel_error(
+                    session,
+                    emitter,
+                    (session_id, action_id),
+                    &path,
+                    err,
+                    persist,
+                )
+                .await,
+            );
         }
     };
     if let Some(size) = size {
         if size > MAX_READ_FILE_BYTES {
-            return emit_too_large(session, emitter, session_id, &path, Some(size), persist).await;
+            return ActionRun::Finished(
+                emit_too_large(session, emitter, session_id, &path, Some(size), persist).await,
+            );
         }
     }
 
@@ -297,7 +303,7 @@ pub(crate) async fn execute_read_remote_file(
         let mut guard = session.lock_sftp().await;
         if let Some(scope) = scope {
             if !scope.holds(session, profile_store).await {
-                return false;
+                return ActionRun::ScopeLost;
             }
         }
         match guard.sftp_or_err() {
@@ -314,7 +320,7 @@ pub(crate) async fn execute_read_remote_file(
         }
     };
 
-    match raw {
+    ActionRun::Finished(match raw {
         Ok(bytes) if bytes.len() as u64 > MAX_READ_FILE_BYTES => {
             emit_too_large(session, emitter, session_id, &path, None, persist).await
         }
@@ -401,7 +407,7 @@ pub(crate) async fn execute_read_remote_file(
             )
             .await
         }
-    }
+    })
 }
 
 mod backup_copy;

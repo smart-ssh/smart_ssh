@@ -9,7 +9,7 @@ use crate::events::{emit_chat_action_result, emit_chat_error, ActionResultPayloa
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
-use super::super::approval::{ApprovedAction, ApprovedCommand, AutoScope};
+use super::super::approval::{ActionRun, ApprovedAction, ApprovedCommand, AutoScope};
 use super::super::chat_turn::{emit_activity_event, push_history_scoped};
 use super::super::notes::execute_note_update;
 use super::super::remote_files::under_posix_sh;
@@ -40,10 +40,10 @@ pub(super) async fn execute_action(
     // Issue #1561: the action's `ActionOrigin` is MCP. Not derivable from
     // `ledger_source`: a confirmed/edited MCP command runs as `User`.
     from_mcp: bool,
-) -> bool {
+) -> ActionRun {
     let (action, scope) = match action {
         ApprovedAction::Command(command) => {
-            return execute_suggested_command(
+            return run_suggested_command(
                 session,
                 session_id,
                 action_id,
@@ -57,18 +57,20 @@ pub(super) async fn execute_action(
             .await;
         }
         ApprovedAction::FileWrite(approved) => {
-            return execute_write_remote_file(
-                session,
-                session_id,
-                action_id,
-                approved,
-                emitter,
-                profile_store,
-                persist,
-                sudo_fallback_announced,
-                ledger_source,
-            )
-            .await;
+            return ActionRun::Finished(
+                execute_write_remote_file(
+                    session,
+                    session_id,
+                    action_id,
+                    approved,
+                    emitter,
+                    profile_store,
+                    persist,
+                    sudo_fallback_announced,
+                    ledger_source,
+                )
+                .await,
+            );
         }
         ApprovedAction::Other(action, scope) => (action, scope),
     };
@@ -76,7 +78,7 @@ pub(super) async fn execute_action(
         AiAction::ProposeNoteUpdate {
             target,
             new_content,
-        } => {
+        } => ActionRun::Finished(
             execute_note_update(
                 session,
                 session_id,
@@ -87,8 +89,8 @@ pub(super) async fn execute_action(
                 profile_store,
                 persist,
             )
-            .await
-        }
+            .await,
+        ),
         AiAction::GenerateDocument { .. } => {
             unreachable!("GenerateDocument braucht nie eine Bestätigung, s. evaluate_action")
         }
@@ -984,7 +986,7 @@ impl CommandReport<'_> {
 }
 
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
-pub(super) async fn execute_suggested_command(
+pub(super) async fn run_suggested_command(
     session: &Session,
     session_id: SessionId,
     action_id: ActionId,
@@ -994,7 +996,7 @@ pub(super) async fn execute_suggested_command(
     persist: bool,
     ledger_source: LedgerSource,
     from_mcp: bool,
-) -> bool {
+) -> ActionRun {
     let prepared = match prepare_command(
         session,
         profile_store,
@@ -1005,7 +1007,9 @@ pub(super) async fn execute_suggested_command(
     {
         Ok(prepared) => prepared,
         Err(message) => {
-            return emit_action_error(session, emitter, session_id, message, None, persist).await;
+            return ActionRun::Finished(
+                emit_action_error(session, emitter, session_id, message, None, persist).await,
+            );
         }
     };
     let (raw_outcome, waiting_for_input) = run_prepared_command(
@@ -1031,7 +1035,7 @@ pub(super) async fn execute_suggested_command(
         persist,
         ledger_source,
     };
-    match raw_outcome {
+    ActionRun::Finished(match raw_outcome {
         Ok(ExecOutcome {
             mut output,
             cancelled,
@@ -1054,7 +1058,7 @@ pub(super) async fn execute_suggested_command(
         Err(RunFailure::Transport(err)) => report.failure(command, err).await,
         // Nothing was sent and nothing is reported: `run_approved` asks the
         // user instead (issue #2258).
-        Err(RunFailure::ScopeLost) => false,
+        Err(RunFailure::ScopeLost) => return ActionRun::ScopeLost,
         // Nothing reached the server: no ledger entry for an execution.
         Err(RunFailure::ShellChanged) => {
             emit_action_error(
@@ -1067,5 +1071,34 @@ pub(super) async fn execute_suggested_command(
             )
             .await
         }
-    }
+    })
+}
+
+/// [`run_suggested_command`] for tests that do not bind a scope.
+#[cfg(test)]
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
+pub(super) async fn execute_suggested_command(
+    session: &Session,
+    session_id: SessionId,
+    action_id: ActionId,
+    approved: ApprovedCommand,
+    emitter: &dyn EventEmitter,
+    profile_store: &dyn ProfileStore,
+    persist: bool,
+    ledger_source: LedgerSource,
+    from_mcp: bool,
+) -> bool {
+    run_suggested_command(
+        session,
+        session_id,
+        action_id,
+        approved,
+        emitter,
+        profile_store,
+        persist,
+        ledger_source,
+        from_mcp,
+    )
+    .await
+    .finished()
 }

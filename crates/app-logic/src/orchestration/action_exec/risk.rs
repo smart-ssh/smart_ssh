@@ -457,3 +457,76 @@ pub(super) async fn evaluate_action(
         }
     }
 }
+
+/// Aktuelle Tags des Servers dieser Session, für die Filter-Engine-Auswertung
+/// (`EvalContext::tags`) — bevorzugt frisch aus dem `ProfileStore` gelesen
+/// (Tags können sich seit Sitzungsbeginn geändert haben), fällt auf die bei
+/// `connect()` eingefrorene Kopie zurück, falls der Server nicht mehr
+/// auflösbar ist oder der Store einen Fehler liefert (s. [`server_tags_lookup`]).
+pub(super) async fn tags_for_session(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+) -> Vec<String> {
+    server_tags_lookup(session, profile_store).await.0
+}
+
+/// [`tags_for_session`] plus whether the server's data could not be read
+/// (issue #843): a store error, or a missing row of a server other than the
+/// local pseudo-server (deleted during the session, issue #1952). Both keep
+/// the frozen tags but are reported, so the caller can escalate. A missing row
+/// of the local pseudo-server is normal and silent.
+/// Logs the server id and error kind only.
+pub(super) async fn server_tags_lookup(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+) -> (Vec<String>, bool) {
+    match profile_store.get_server(&session.server_id).await {
+        Ok(server) => (server.tags, false),
+        // The local pseudo-server has no row. For any other server a missing
+        // row means it was deleted while the session was open: its
+        // server-scoped rules went with it, so an auto run could slip past a
+        // Deny rule that existed at connect time (issue #1952). Fail closed.
+        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => (
+            session.tags.clone(),
+            !crate::dto::is_local(session.server_id),
+        ),
+        Err(_) => {
+            // Error kind only, never the message (ADR 0086).
+            tracing::warn!(
+                server_id = %session.server_id.0,
+                error_kind = "store_error",
+                "server tags could not be read — rules use the tags from connect time"
+            );
+            (session.tags.clone(), true)
+        }
+    }
+}
+
+/// Issue #696: the rules behind an automatic run, from the trace of the
+/// evaluation that made the decision (see `confirmation_explain::auto_exec_rules`).
+pub(super) async fn auto_exec_rules_for(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    action: &AiAction,
+    evaluation: &EvaluationTrace,
+) -> Vec<crate::dto::AutoExecRuleDto> {
+    // Only actions that can auto-run carry rule matches: notes always
+    // confirm and file writes are downgraded to `Confirm` (`evaluate_action`).
+    if !matches!(
+        action,
+        AiAction::SuggestCommand { .. } | AiAction::ReadRemoteFile { .. }
+    ) {
+        return Vec::new();
+    }
+    let tags = tags_for_session(session, profile_store).await;
+    let ctx = EvalContext {
+        server_id: session.server_id,
+        tags,
+    };
+    crate::confirmation_explain::auto_exec_rules(
+        session.safety.filter_engine.as_ref(),
+        &ctx,
+        evaluation,
+    )
+    .await
+}

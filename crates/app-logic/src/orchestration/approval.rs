@@ -10,7 +10,10 @@
 //! `exec_call_sites_are_allowlisted_and_not_stale` (in `tests_exec_guard.rs`) covers new call sites
 //! elsewhere.
 
+use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
 use ssh_manager_core::profiles::AiAction;
+
+use crate::state::ActionId;
 
 use super::outgoing::EvaluatedOutgoing;
 
@@ -44,46 +47,73 @@ pub struct ApprovedCommand {
 /// moment, with the command slot and the transport lock (or the SFTP lock)
 /// held: the server must still be readable with the tags the filter decision
 /// was made under. A user-approved action has none (the user saw and
-/// approved it). The check only stops a run: `lost` tells the caller to take
-/// the confirmation path instead; nothing was sent to the server.
+/// approved it). The check only stops a run: the executor then reports
+/// [`ActionRun::ScopeLost`]; nothing was sent to the server.
 #[derive(Debug, Clone)]
 pub(super) struct AutoScope {
     /// The tags of the evaluation; `None` (no evaluation context) only
     /// checks that the server is readable.
     tags: Option<Vec<String>>,
-    lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The "auto approved" entry of the activity log and ledger. It is
+    /// recorded here, once the scope holds and right before the send, so an
+    /// action that is turned into a confirmation never carries one.
+    approval: Option<(LedgerSource, LedgerEntryContent, ActionId)>,
+}
+
+/// How an executed action ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ActionRun {
+    /// The action ran (or failed in a way that was reported); `true` when a
+    /// result for the AI was recorded.
+    Finished(bool),
+    /// An automatic run whose [`AutoScope`] no longer holds: nothing was sent
+    /// and nothing was reported. The caller decides what happens instead.
+    ScopeLost,
+}
+
+impl ActionRun {
+    /// The result flag of a run that cannot lose its scope (a user-approved
+    /// action has none); a lost scope sent nothing and recorded no result.
+    pub(super) fn finished(self) -> bool {
+        matches!(self, Self::Finished(true))
+    }
 }
 
 impl AutoScope {
-    pub(super) fn new(tags: Option<Vec<String>>) -> Self {
-        Self {
-            tags,
-            lost: std::sync::Arc::default(),
-        }
+    pub(super) fn new(
+        tags: Option<Vec<String>>,
+        approval: Option<(LedgerSource, LedgerEntryContent, ActionId)>,
+    ) -> Self {
+        Self { tags, approval }
     }
 
-    /// Reads the server again. `false` (and `lost()` from then on) when the
-    /// server is unreadable or its tags differ from the evaluation's.
+    /// Reads the server again. `false` when it is unreadable or its tags
+    /// differ from the evaluation's; otherwise the automatic approval is
+    /// recorded and `true` returned.
     pub(super) async fn holds(
         &self,
         session: &crate::session::Session,
         profile_store: &dyn ssh_manager_core::profiles::ProfileStore,
     ) -> bool {
-        let holds = super::action_exec::server_scope_still_holds(
+        if !super::action_exec::server_scope_still_holds(
             session,
             profile_store,
             self.tags.as_deref(),
         )
-        .await;
-        if !holds {
-            self.lost.store(true, std::sync::atomic::Ordering::SeqCst);
+        .await
+        {
+            return false;
         }
-        holds
-    }
-
-    /// Whether a [`Self::holds`] call failed.
-    pub(super) fn lost(&self) -> bool {
-        self.lost.load(std::sync::atomic::Ordering::SeqCst)
+        if let Some((source, content, action_id)) = &self.approval {
+            super::chat_turn::emit_activity_event(
+                session,
+                *source,
+                content.clone(),
+                Some(*action_id),
+            )
+            .await;
+        }
+        true
     }
 }
 

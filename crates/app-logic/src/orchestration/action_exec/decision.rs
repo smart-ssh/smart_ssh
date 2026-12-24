@@ -212,6 +212,8 @@ impl DecisionEnv<'_> {
             matches!(self.origin, ActionOrigin::Mcp { .. }),
         )
         .await
+        // A user-approved action carries no scope, so it cannot be lost.
+        .finished()
     }
 
     /// Spec 0021, Abschnitt 3, Fall 3: tell the AI that the human (or the

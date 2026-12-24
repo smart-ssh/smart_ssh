@@ -27,8 +27,8 @@ pub(crate) use risk::{server_scope_still_holds, state_independent_escalation_cod
 
 // Sibling items reach each other (and the test modules) through this module.
 use self::{
-    decision::*, execute::*, injection::*, logging::*, outgoing_preview::*, propose::*,
-    rejected_action::*, risk::*,
+    decision::*, execute::*, injection::*, logging::*, outgoing_preview::*, rejected_action::*,
+    risk::*,
 };
 use super::outgoing::EvaluatedOutgoing;
 use super::pending_confirmation::PendingConfirmation;

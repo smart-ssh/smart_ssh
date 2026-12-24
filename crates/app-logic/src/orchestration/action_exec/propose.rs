@@ -21,7 +21,7 @@ use crate::pending_request_notifier::{
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
-use super::super::approval::{ApprovedAction, AutoScope};
+use super::super::approval::{ActionRun, ApprovedAction, AutoScope};
 use super::super::chat_turn::{
     emit_activity_event, ledger_source_for_origin, push_history_scoped, wait_for_ai_request_slot,
     wait_for_rate_limit_budget, PENDING_ACTION_CONFIRM_TIMEOUT,
@@ -216,7 +216,7 @@ pub(crate) async fn handle_action_proposed(
                 matched_rule_origin,
                 uses_password,
                 evaluated,
-                AutoScope::new(eval_ctx.map(|c| c.tags)),
+                eval_ctx.map(|c| c.tags),
                 proposed_payload,
             )
             .await
@@ -775,11 +775,13 @@ fn begin_confirmation_request(
 /// Step 7a — run an auto-approved action. Input: the action that survived all
 /// escalations. Output: whether a result for the AI was recorded (see
 /// `execute_action`). Safety property: for commands and file writes the ledger
-/// entry "auto approved" precedes execution; this path builds its `ApprovedAction` only through
-/// `from_auto_exec` (the user-approval path in `decision.rs` uses
+/// entry "auto approved" precedes the send (a command records it under the
+/// run's locks, see `AutoScope`); this path builds its `ApprovedAction` only
+/// through `from_auto_exec` (the user-approval path in `decision.rs` uses
 /// `from_user_approval`). The run re-checks the server scope with the command
 /// slot and the transport lock (or the SFTP lock) held; when it is lost,
-/// nothing was sent and the action takes the confirmation path with
+/// nothing was sent and no automatic approval was recorded. A Stop since then
+/// skips the action; otherwise it takes the confirmation path with
 /// `FILTER_SERVER_TAGS_UNAVAILABLE` (issue #2258).
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 async fn run_approved(
@@ -789,12 +791,15 @@ async fn run_approved(
     matched_rule_origin: Option<ssh_manager_core::filter::RuleOrigin>,
     uses_password: bool,
     evaluated: EvaluatedOutgoing,
-    scope: AutoScope,
+    tags: Option<Vec<String>>,
     proposed_payload: Option<serde_json::Value>,
 ) -> bool {
-    if records_decision(&action) {
-        emit_activity_event(
-            ctx.session,
+    // The "auto approved" entry precedes the send. For a command it is
+    // recorded by the scope check itself, once the scope holds with the locks
+    // held, so an action turned into a confirmation never carries one; a file
+    // write has no in-lock check and records it up front.
+    let approval = records_decision(&action).then(|| {
+        (
             ledger_source_for_origin(&ctx.origin),
             LedgerEntryContent::Decision {
                 outcome: LedgerDecisionOutcome::AutoApproved,
@@ -803,15 +808,25 @@ async fn run_approved(
                 matched_rule: matched_rule.clone(),
                 matched_rule_origin,
             },
-            Some(ctx.action_id),
+            ctx.action_id,
         )
-        .await;
+    });
+    let (scope_approval, up_front) = match &action {
+        AiAction::SuggestCommand { .. } => (approval, None),
+        _ => (None, approval),
+    };
+    if let Some((source, content, action_id)) = up_front {
+        emit_activity_event(ctx.session, source, content, Some(action_id)).await;
     }
-    let executed = execute_action(
+    let run = execute_action(
         ctx.session,
         ctx.session_id,
         ctx.action_id,
-        ApprovedAction::from_auto_exec(action.clone(), evaluated.clone(), scope.clone()),
+        ApprovedAction::from_auto_exec(
+            action.clone(),
+            evaluated.clone(),
+            AutoScope::new(tags, scope_approval),
+        ),
         ctx.emitter,
         ctx.profile_store,
         ctx.persist,
@@ -820,9 +835,43 @@ async fn run_approved(
         ctx.is_mcp(),
     )
     .await;
-    if !scope.lost() {
-        return executed;
-    }
+    let ActionRun::Finished(executed) = run else {
+        // Nothing was sent. A Stop during the lock wait still means "run
+        // nothing more by itself": no confirmation either.
+        if auto_exec_stopped(ctx) {
+            return skip_auto_exec_after_stop(
+                ctx.session,
+                ctx.session_id,
+                ctx.action_id,
+                &action,
+                ctx.emitter,
+                ctx.persist,
+            )
+            .await;
+        }
+        return confirm_after_scope_loss(
+            ctx,
+            action,
+            (matched_rule, matched_rule_origin),
+            uses_password,
+            evaluated,
+            proposed_payload,
+        )
+        .await;
+    };
+    executed
+}
+
+/// The server scope was lost under the run's locks (issue #2258): asks the
+/// user with `FILTER_SERVER_TAGS_UNAVAILABLE` instead.
+async fn confirm_after_scope_loss(
+    ctx: &ProposeCtx<'_>,
+    action: AiAction,
+    matched: MatchedRule,
+    uses_password: bool,
+    evaluated: EvaluatedOutgoing,
+    proposed_payload: Option<serde_json::Value>,
+) -> bool {
     let Ok(PreparedDecision::Confirm {
         reason,
         code,
@@ -844,7 +893,7 @@ async fn run_approved(
         pending,
         notice,
         (reason, code),
-        (matched_rule, matched_rule_origin),
+        matched,
         uses_password,
         evaluated,
     )
@@ -1041,79 +1090,6 @@ pub async fn handle_mcp_action_proposed(
         ActionOrigin::Mcp { client_name },
         // Ein MCP-Aufruf ist genau eine Aktion — keine Nachbar-Aktionen.
         &std::sync::atomic::AtomicBool::new(false),
-    )
-    .await
-}
-
-/// Aktuelle Tags des Servers dieser Session, für die Filter-Engine-Auswertung
-/// (`EvalContext::tags`) — bevorzugt frisch aus dem `ProfileStore` gelesen
-/// (Tags können sich seit Sitzungsbeginn geändert haben), fällt auf die bei
-/// `connect()` eingefrorene Kopie zurück, falls der Server nicht mehr
-/// auflösbar ist oder der Store einen Fehler liefert (s. [`server_tags_lookup`]).
-pub(super) async fn tags_for_session(
-    session: &Session,
-    profile_store: &dyn ProfileStore,
-) -> Vec<String> {
-    server_tags_lookup(session, profile_store).await.0
-}
-
-/// [`tags_for_session`] plus whether the server's data could not be read
-/// (issue #843): a store error, or a missing row of a server other than the
-/// local pseudo-server (deleted during the session, issue #1952). Both keep
-/// the frozen tags but are reported, so the caller can escalate. A missing row
-/// of the local pseudo-server is normal and silent.
-/// Logs the server id and error kind only.
-pub(super) async fn server_tags_lookup(
-    session: &Session,
-    profile_store: &dyn ProfileStore,
-) -> (Vec<String>, bool) {
-    match profile_store.get_server(&session.server_id).await {
-        Ok(server) => (server.tags, false),
-        // The local pseudo-server has no row. For any other server a missing
-        // row means it was deleted while the session was open: its
-        // server-scoped rules went with it, so an auto run could slip past a
-        // Deny rule that existed at connect time (issue #1952). Fail closed.
-        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => (
-            session.tags.clone(),
-            !crate::dto::is_local(session.server_id),
-        ),
-        Err(_) => {
-            // Error kind only, never the message (ADR 0086).
-            tracing::warn!(
-                server_id = %session.server_id.0,
-                error_kind = "store_error",
-                "server tags could not be read — rules use the tags from connect time"
-            );
-            (session.tags.clone(), true)
-        }
-    }
-}
-
-/// Issue #696: the rules behind an automatic run, from the trace of the
-/// evaluation that made the decision (see `confirmation_explain::auto_exec_rules`).
-pub(super) async fn auto_exec_rules_for(
-    session: &Session,
-    profile_store: &dyn ProfileStore,
-    action: &AiAction,
-    evaluation: &EvaluationTrace,
-) -> Vec<crate::dto::AutoExecRuleDto> {
-    // Only actions that can auto-run carry rule matches: notes always
-    // confirm and file writes are downgraded to `Confirm` (`evaluate_action`).
-    if !matches!(
-        action,
-        AiAction::SuggestCommand { .. } | AiAction::ReadRemoteFile { .. }
-    ) {
-        return Vec::new();
-    }
-    let tags = tags_for_session(session, profile_store).await;
-    let ctx = EvalContext {
-        server_id: session.server_id,
-        tags,
-    };
-    crate::confirmation_explain::auto_exec_rules(
-        session.safety.filter_engine.as_ref(),
-        &ctx,
-        evaluation,
     )
     .await
 }
