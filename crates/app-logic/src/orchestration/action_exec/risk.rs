@@ -1,9 +1,10 @@
 use super::*;
 
 use ssh_manager_core::filter::{
-    exceeds_command_length_limit, Decision, DEFAULT_MAX_COMMAND_LENGTH,
+    exceeds_command_length_limit, Decision, EvalContext, EvaluationTrace,
+    DEFAULT_MAX_COMMAND_LENGTH,
 };
-use ssh_manager_core::profiles::{AiAction, PostIngestPolicy};
+use ssh_manager_core::profiles::{AiAction, PostIngestPolicy, ProfileStore};
 use ssh_manager_core::risk::{RiskAssessment, RiskLevel, RuleBasedRiskClassifier};
 use ssh_manager_core::ssh::CommandShell;
 
@@ -391,4 +392,185 @@ pub(super) fn pseudo_command_for_risk_classification(action: &AiAction) -> Optio
         | AiAction::GenerateDocument { .. }
         | AiAction::AskUser { .. } => None,
     }
+}
+
+/// Evaluates `command` against the filter engine with the server's current
+/// tags. The server row is read before the rules (tags) and again after the
+/// evaluation: a delete that commits in between would otherwise let the
+/// decision rest on rules that were already gone (issue #1952). Either read
+/// reporting the row as unavailable, or the second read returning other tags
+/// than the first (issue #2104), makes the result `unavailable`. Also
+/// returns the context the evaluation used.
+async fn evaluate_for_server(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    command: &str,
+) -> (EvaluationTrace, bool, EvalContext) {
+    let (tags, before_unavailable) = server_tags_lookup(session, profile_store).await;
+    let ctx = EvalContext {
+        server_id: session.server_id,
+        tags,
+    };
+    let trace = session
+        .safety
+        .filter_engine
+        .evaluate_explained(command, &ctx)
+        .await;
+    let still_holds = server_scope_still_holds(session, profile_store, Some(&ctx.tags)).await;
+    (trace, before_unavailable || !still_holds, ctx)
+}
+
+/// Re-reads the server after the rules were read (issues #1952, #2104):
+/// `true` only when the row is still readable and its tags equal `used_tags`,
+/// the tags the evaluation ran with. A different tag list means tags and rules
+/// may have changed together, so the rules saw a scope the tags did not
+/// describe; the caller treats that like unavailable server data (escalates).
+/// `used_tags == None` (no evaluation context) only checks readability.
+pub(crate) async fn server_scope_still_holds(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    used_tags: Option<&[String]>,
+) -> bool {
+    let (tags, unavailable) = server_tags_lookup(session, profile_store).await;
+    !unavailable && used_tags.is_none_or(|used| used == tags.as_slice())
+}
+
+/// `AiAction::SuggestCommand` läuft durch die Filter-Engine;
+/// `AiAction::ProposeNoteUpdate` verlangt **immer** eine Bestätigung,
+/// unabhängig von der Filter-Engine (Spec 0003, Abschnitt 5.2 — explizit
+/// wiederholt in Spec 0007, Abschnitt 6, letzter Punkt). `ReadRemoteFile`/
+/// `WriteRemoteFile` laufen ebenfalls durch die Filter-Engine (Spec 0020,
+/// Abschnitt 4.1/4.2, Punkt 1) — `WriteRemoteFile` bekommt dabei aber nie
+/// `AutoExec` (Abschnitt 4.2, Punkt 2: "Auch bei einer Allow-Regel wird nie
+/// ohne Anzeige geschrieben").
+pub(super) async fn evaluate_action(
+    session: &Session,
+    action: &AiAction,
+    profile_store: &dyn ProfileStore,
+) -> (EvaluationTrace, bool, Option<EvalContext>) {
+    match action {
+        AiAction::SuggestCommand { command } => {
+            let (trace, tags_unavailable, ctx) =
+                evaluate_for_server(session, profile_store, command).await;
+            (trace, tags_unavailable, Some(ctx))
+        }
+        AiAction::ProposeNoteUpdate { .. } => (
+            EvaluationTrace {
+                decision: Decision::Confirm {
+                    reason: "Notiz-Aktualisierungen erfordern immer eine manuelle Bestätigung"
+                        .to_string(),
+                    code: "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM".to_string(),
+                },
+                matched_rule: None,
+                matched_rule_origin: None,
+                matched_hard_blacklist_entry: None,
+                sub_command_traces: Vec::new(),
+                kind: Default::default(),
+                segment_index: None,
+                checks: Vec::new(),
+            },
+            false,
+            None,
+        ),
+        AiAction::GenerateDocument { .. } => unreachable!(
+            "GenerateDocument wird bereits in run_one_round abgefangen \
+             (Spec 0012: kein Filter-Engine-/Bestätigungspfad) und erreicht \
+             evaluate_action nie"
+        ),
+        AiAction::AskUser { .. } => unreachable!(
+            "AskUser is intercepted in run_one_round (issue #545: no filter/confirmation path) \
+             and never reaches evaluate_action"
+        ),
+        AiAction::ReadRemoteFile { path } => {
+            let (trace, tags_unavailable, ctx) =
+                evaluate_for_server(session, profile_store, &sftp_read_pseudo_command(path)).await;
+            (trace, tags_unavailable, Some(ctx))
+        }
+        AiAction::WriteRemoteFile { path, .. } => {
+            let (mut trace, tags_unavailable, ctx) =
+                evaluate_for_server(session, profile_store, &sftp_write_pseudo_command(path)).await;
+            if matches!(trace.decision, Decision::AutoExec) {
+                trace.decision = Decision::Confirm {
+                    reason: "Dateischreibvorgänge werden immer zur Bestätigung angezeigt \
+                             (Spec 0020, Abschnitt 4.2)"
+                        .to_string(),
+                    code: "FILTER_FILE_WRITE_REQUIRES_CONFIRM".to_string(),
+                };
+            }
+            (trace, tags_unavailable, Some(ctx))
+        }
+    }
+}
+
+/// Aktuelle Tags des Servers dieser Session, für die Filter-Engine-Auswertung
+/// (`EvalContext::tags`) — bevorzugt frisch aus dem `ProfileStore` gelesen
+/// (Tags können sich seit Sitzungsbeginn geändert haben), fällt auf die bei
+/// `connect()` eingefrorene Kopie zurück, falls der Server nicht mehr
+/// auflösbar ist oder der Store einen Fehler liefert (s. [`server_tags_lookup`]).
+pub(super) async fn tags_for_session(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+) -> Vec<String> {
+    server_tags_lookup(session, profile_store).await.0
+}
+
+/// [`tags_for_session`] plus whether the server's data could not be read
+/// (issue #843): a store error, or a missing row of a server other than the
+/// local pseudo-server (deleted during the session, issue #1952). Both keep
+/// the frozen tags but are reported, so the caller can escalate. A missing row
+/// of the local pseudo-server is normal and silent.
+/// Logs the server id and error kind only.
+pub(super) async fn server_tags_lookup(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+) -> (Vec<String>, bool) {
+    match profile_store.get_server(&session.server_id).await {
+        Ok(server) => (server.tags, false),
+        // The local pseudo-server has no row. For any other server a missing
+        // row means it was deleted while the session was open: its
+        // server-scoped rules went with it, so an auto run could slip past a
+        // Deny rule that existed at connect time (issue #1952). Fail closed.
+        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => (
+            session.tags.clone(),
+            !crate::dto::is_local(session.server_id),
+        ),
+        Err(_) => {
+            // Error kind only, never the message (ADR 0086).
+            tracing::warn!(
+                server_id = %session.server_id.0,
+                error_kind = "store_error",
+                "server tags could not be read — rules use the tags from connect time"
+            );
+            (session.tags.clone(), true)
+        }
+    }
+}
+
+/// Issue #696: the rules behind an automatic run, from the trace of the
+/// evaluation that made the decision (see `confirmation_explain::auto_exec_rules`).
+pub(super) async fn auto_exec_rules_for(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    action: &AiAction,
+    evaluation: &EvaluationTrace,
+) -> Vec<crate::dto::AutoExecRuleDto> {
+    // Only actions that can auto-run carry rule matches: notes always
+    // confirm and file writes are downgraded to `Confirm` (`evaluate_action`).
+    if !matches!(
+        action,
+        AiAction::SuggestCommand { .. } | AiAction::ReadRemoteFile { .. }
+    ) {
+        return Vec::new();
+    }
+    let tags = tags_for_session(session, profile_store).await;
+    let ctx = EvalContext {
+        server_id: session.server_id,
+        tags,
+    };
+    crate::confirmation_explain::auto_exec_rules(
+        session.safety.filter_engine.as_ref(),
+        &ctx,
+        evaluation,
+    )
+    .await
 }

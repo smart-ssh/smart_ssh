@@ -97,6 +97,9 @@ struct Inner {
     /// stored files (for names the test cannot predict, e.g. a link made by a
     /// privileged `ln`).
     lstat_rules: Vec<LstatRule>,
+    /// Runs at the start of every `stat` (something else changing between the
+    /// size check and the read of a file).
+    on_stat: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// Answer of an `lstat` rule for a path, or `None` if the rule does not apply.
@@ -357,6 +360,13 @@ impl MockSftpSession {
         lock_tolerating_poison(&self.inner)
             .replace_after_reads
             .insert(path.into(), (n, content.into(), Change::InPlace));
+        self
+    }
+
+    /// Runs `hook` at the start of every `stat` call, outside the mock's own
+    /// lock.
+    pub fn with_on_stat(self, hook: impl Fn() + Send + Sync + 'static) -> Self {
+        lock_tolerating_poison(&self.inner).on_stat = Some(Arc::new(hook));
         self
     }
 
@@ -837,6 +847,10 @@ impl SftpSession for MockSftpSession {
     }
 
     async fn stat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
+        let on_stat = lock_tolerating_poison(&self.inner).on_stat.clone();
+        if let Some(hook) = on_stat {
+            hook();
+        }
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("stat {path}"));
         if let Some(budget) = inner.stat_budget.get_mut(path) {

@@ -16,6 +16,7 @@
 //!   second-opinion provider can therefore be stricter in the real path than
 //!   the decision returned here.
 
+use super::propose::{apply_escalations, ProposeCtx};
 use ssh_manager_core::filter::Decision;
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
 
