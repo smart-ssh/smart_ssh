@@ -513,7 +513,27 @@ Nach Themen:
   Host-Key-Entscheidung wartet, einmal, sortiert) und
   `rebuild_redactors_for_open_sessions` (baut den Redactor jedes dieser
   Server neu, keines anderen; bekannte Geheimnisse erweitern den
-  Redactor nur).
+  Redactor nur). **Reihenfolge:** Überlappen sich zwei Neuaufbauten
+  desselben Servers, setzt sich der später gestartete durch: ein Neuaufbau,
+  der seine Geheimnisse vor dem eines schon angewendeten gelesen hat, wird
+  verworfen, auch wenn er zuletzt fertig wird. Ein verworfener Neuaufbau
+  übernimmt sein Ergebnis nicht und lässt „Redaction unvollständig“
+  unverändert; seine Geheimnisse und das Sudo-Passwort, das er selbst gelesen
+  hat, erweitern die bekannte Menge aber trotzdem: der Redactor wird aus dem
+  Sudo-Passwort, aus dem das bisherige Muster gebaut war, und der Vereinigung
+  der bisherigen und dieser Geheimnisse neu gebaut, es wird also nie weniger
+  maskiert. Das Muster und das Sudo-Passwort, aus dem es gebaut wurde, werden
+  immer gemeinsam ausgetauscht; auch nach einem Wiederverbinden oder
+  Neuaufbau, dessen Lesen des Sudo-Passworts scheiterte (das Muster behält
+  dann das, aus dem das bisherige gebaut war, und das beim Verbinden
+  gespeicherte Passwort der Sitzung bleibt zusätzlich maskiert), bleibt das
+  maskiert, was das Muster maskiert. Eine Sitzung, die gerade erst
+  registriert wurde, liest die bekannten Geheimnisse der Erweiterung direkt
+  danach noch einmal (Bereich wie bei einem Neuaufbau) und baut ihren Redactor
+  auf dieselbe Weise neu, nie mit weniger als vorher; bei unvollständigem
+  Lesen oder einem Geheimnis, das sich nicht übersetzen lässt, wird „Redaction
+  unvollständig“ gesetzt. Ein Geheimnis, das zwischen dem Lesen beim
+  Verbinden und der Registrierung dazukam, wird also maskiert.
 - **Testhilfen:** `ext::test_support` (nur mit `test-support`); sie nennt auch
   `SessionManager` und `Session`, damit Tests einer Erweiterung die Menge
   offener Sitzungen aufbauen können. Außerdem enthält sie einen Einstieg, der

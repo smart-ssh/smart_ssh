@@ -572,7 +572,7 @@ pub async fn build_session(
         transport: crate::session::SessionTransport::new(transport),
         server_id,
         tags: server.tags,
-        redactor: crate::session::SwappableRedactor::new(redactor),
+        redactor: crate::session::SwappableRedactor::new(redactor, sudo_password.clone()),
         ai: AiConfig {
             provider: ai_provider,
             provider_confirmations: Default::default(),
@@ -660,19 +660,26 @@ pub async fn build_session(
     })
 }
 
+/// What a reconnect swaps in (Spec 0105).
+pub struct ReconnectRedaction {
+    pub redactor: Box<dyn ssh_manager_core::ai::OutputRedactor>,
+    /// The sudo password the redactor's patterns were built from; after a
+    /// failed read it is the session's previous one, not `sudo_password`.
+    pub pattern_sudo: Option<secrecy::SecretString>,
+    /// "Redaction incomplete"; raised when the redactor is swapped in.
+    pub incomplete: bool,
+    /// The freshly read sudo password the session stores.
+    pub sudo_password: Option<secrecy::SecretString>,
+}
+
 /// Reconnect (Spec 0105): the sudo password is read again so the redactor
-/// knows the current value. Returns the new redactor, whether it is "redaction incomplete" and the sudo
-/// password; the flag is raised when the redactor is swapped in.
+/// knows the current value.
 pub async fn redaction_for_reconnect(
     state: &AppState,
     session: &Session,
     server_id: ServerId,
     scope_lookup: &ScopeLookup,
-) -> (
-    Box<dyn ssh_manager_core::ai::OutputRedactor>,
-    bool,
-    Option<secrecy::SecretString>,
-) {
+) -> ReconnectRedaction {
     let sudo = crate::server_redaction::read_sudo_password_checked_async(
         state.credential_store.clone(),
         server_id,
@@ -686,14 +693,19 @@ pub async fn redaction_for_reconnect(
         state.session_extension.as_deref(),
         scope_lookup.scope.as_ref(),
     );
-    let (redactor, incomplete) = crate::session_extension::redactor_for_reconnect(
+    let (redactor, pattern_sudo, incomplete) = crate::session_extension::redactor_for_reconnect(
         session,
         &sudo,
         scope_lookup,
         &extension_secrets,
         extension_incomplete,
     );
-    (redactor, incomplete, sudo.0)
+    ReconnectRedaction {
+        redactor,
+        pattern_sudo,
+        incomplete,
+        sudo_password: sudo.0,
+    }
 }
 
 #[cfg(test)]
