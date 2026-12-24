@@ -339,6 +339,14 @@ pub struct ConfirmationExplanationDto {
     /// Leer bei einem Teilkommando ohne regelunabhängigen Grund.
     pub segments: Vec<SegmentCoverageDto>,
     pub suggestions: Vec<ExplainedSuggestionDto>,
+    /// Issue #2123: the outgoing transform's filter preview of the explained
+    /// command, with secret values masked; `None` without a transform or when
+    /// it equals the command. Only shown to the user, never sent to the AI.
+    pub outgoing_preview: Option<String>,
+    /// Issue #2123: opaque token of the raw preview behind `outgoing_preview`
+    /// (which masks secrets); sent back with an edit so it is bound to the
+    /// preview as it was. `None` exactly when `outgoing_preview` is.
+    pub outgoing_preview_token: Option<String>,
 }
 
 // --- Issue #1356: rule suggestions per segment ---------------------------
