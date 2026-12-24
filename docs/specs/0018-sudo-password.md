@@ -178,6 +178,17 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   weiterhin für jedes Kommando, das mit `sudo` oder `doas` beginnt, solange
   ein Sudo-Passwort hinterlegt ist, auch wenn es das Passwort nach Abschnitt 5
   nicht erhält.
+- Das hinterlegte Passwort wird nur verwendet, wenn es bereits hinterlegt war,
+  als über das Kommando entschieden wurde (Hinweis im Bestätigungsdialog und
+  automatische Ausführung). Wird es erst danach hinterlegt (etwa weil eine
+  neue Verbindung es neu lädt), läuft das Kommando ohne Passwort, auch nach
+  der Bestätigung durch den Nutzer; das Ergebnis nennt den Grund. Wurde es
+  seither entfernt, läuft das Kommando ebenfalls ohne. Ein vom Nutzer
+  bearbeitetes Kommando erhält das Passwort nur, wenn schon der Dialog es
+  angekündigt hat und es noch hinterlegt ist. Hinweis und tatsächliche
+  Verwendung stimmen so immer überein; die Bindung kann das Passwort nur
+  zurückhalten, nie hinzufügen. Der Nutzer fordert das Kommando danach neu
+  an.
 
 ## 8. Sicherheitszusagen
 

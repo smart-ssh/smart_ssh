@@ -1045,6 +1045,11 @@ Risks we know about and accept, with the reason.
   completion on the server (best effort, not guaranteed); what it did stays
   done. The recursive command is one more caller of
   the stored sudo password (Spec 0018, sections 5 and 8).
+  The AI command path binds the feed to the decision (Spec 0018, section 7):
+  the decision records whether a stored password was present, and the run
+  feeds it only then, so a password loaded by a reconnect after the
+  confirmation (or the automatic-run check) is not handed to a command that
+  was judged without it. The binding can only withhold the password.
   Accepted because only someone who can already write inside the tree can
   use it; mitigation: do not run recursive actions on folders that other
   users can write to without elevated rights.

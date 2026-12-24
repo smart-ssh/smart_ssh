@@ -144,6 +144,7 @@ pub(crate) async fn handle_action_proposed(
         preview: preview.as_ref().map(|p| p.text.clone()),
         confirm_asked: escalated.transform_marks_text,
         shell: Some(escalated.shell),
+        sudo_password_decided: uses_password,
     };
 
     // Spec 0088, A1.2/A1.4: registration stays BEFORE the awaits for preview

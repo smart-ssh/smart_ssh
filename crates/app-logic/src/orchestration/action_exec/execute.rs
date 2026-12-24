@@ -469,16 +469,25 @@ impl PreparedCommand {
     /// is known, nothing is rewritten and the refusal is reported as a
     /// non-POSIX shell (fail closed; this only ever removes feeding). A real
     /// run is stopped earlier by `run_prepared_command` (#2328).
+    ///
+    /// `password_decided` is whether the decision handed the stored password
+    /// to a command (issue #2259, Spec 0018, section 7): without it the
+    /// password stored now is dropped, so a password that arrived after the
+    /// confirmation (a reconnect that loaded it) is never fed. Like the
+    /// shell binding, this only ever removes feeding.
     pub(super) fn new(
         command: String,
         wire_command: Option<secrecy::SecretString>,
         sudo_password: Option<std::sync::Arc<secrecy::SecretString>>,
+        password_decided: bool,
         markers: SudoMarkers,
         decided: Option<CommandShell>,
         current: CommandShell,
     ) -> Self {
         use secrecy::ExposeSecret;
         let bound = decided.filter(|decided| *decided == current);
+        let password_arrived = sudo_password.is_some() && !password_decided;
+        let sudo_password = sudo_password.filter(|_| password_decided);
         let effective_command = bound
             .zip(sudo_password.as_ref())
             .and_then(|(shell, _)| command_with_stdin_password_flag(&command, &markers, shell));
@@ -492,7 +501,9 @@ impl PreparedCommand {
         let effective_command = effective_command.filter(|_| wire_effective_command.is_some());
         let shell_refusal = ssh_manager_core::filter::is_plain_sudo_invocation(&command)
             .then(|| match bound {
-                Some(shell) if feeds_on_shell(&command, shell) => None,
+                Some(shell) if feeds_on_shell(&command, shell) => {
+                    password_arrived.then_some(ShellRefusal::PasswordNotDecided)
+                }
                 Some(CommandShell::Other) => Some(ShellRefusal::UnknownShell),
                 Some(_) if has_dollar_quoting(&command) => Some(ShellRefusal::DollarQuoting),
                 _ => Some(ShellRefusal::ShellSyntax),
@@ -560,6 +571,8 @@ enum ShellRefusal {
     /// A POSIX shell, but the call has `$'…'` / `$"…"` quoting, which bash
     /// and dash read differently.
     DollarQuoting,
+    /// The password was stored only after the command was checked (issue #2259).
+    PasswordNotDecided,
 }
 
 impl SudoFeedFacts {
@@ -609,6 +622,7 @@ pub(super) fn sudo_password_note(
             Some(ShellRefusal::UnknownShell) => Some(SUDO_NOTE_UNKNOWN_SHELL),
             Some(ShellRefusal::ShellSyntax) => Some(SUDO_NOTE_OTHER_SHELL),
             Some(ShellRefusal::DollarQuoting) => Some(SUDO_NOTE_DOLLAR_QUOTING),
+            Some(ShellRefusal::PasswordNotDecided) => Some(SUDO_NOTE_PASSWORD_NOT_DECIDED),
             None => Some(SUDO_NOTE_NOT_PLAIN),
         },
         Some((prompt, done)) => {
@@ -631,6 +645,7 @@ pub(super) const SUDO_NOTE_NOT_PLAIN: &str = "smart-ssh: the stored sudo passwor
 pub(super) const SUDO_NOTE_OTHER_SHELL: &str = "smart-ssh: the login shell of this server is not a POSIX shell, so the stored sudo password is only handed to a `sudo ...` call without any of & | ; \\ # ( ) $ < > ! ^ % = ~, a backtick or a line break after `sudo`, also inside quotes. This command ran without it.";
 pub(super) const SUDO_NOTE_DOLLAR_QUOTING: &str = "smart-ssh: the command uses `$'...'` or `$\"...\"` quoting, which bash and dash read differently, so the stored sudo password is not sent. Use plain single or double quotes. This command ran without it.";
 pub(super) const SUDO_NOTE_UNKNOWN_SHELL: &str = "smart-ssh: smart-ssh could not recognise the login shell of this server (it is not sh, bash, dash, ksh, ash, mksh, posh, fish, csh, tcsh or zsh), so the stored sudo password is not sent there. This command ran without it.";
+pub(super) const SUDO_NOTE_PASSWORD_NOT_DECIDED: &str = "smart-ssh: no sudo password was stored when this command was checked, so the stored sudo password is not sent. This command ran without it. Request the command again to use it.";
 pub(super) const SUDO_NOTE_NO_PROMPT: &str = "smart-ssh: sudo did not show its usual password prompt in time, so the stored sudo password was not sent. For a redirection or several steps as root, use one plain call such as `sudo sh -c '...'`, or the file-write tool.";
 
 impl SudoFeedFacts {
@@ -696,6 +711,7 @@ pub(super) async fn prepare_command(
         command,
         wire_command,
         sudo_password,
+        evaluated.sudo_password_decided,
         SudoMarkers::new(),
         evaluated.shell,
         session.safety.command_shell(),

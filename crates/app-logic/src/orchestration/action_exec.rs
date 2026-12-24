@@ -201,6 +201,10 @@ mod tests_server_tags;
 mod tests_command_shell;
 
 #[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_sudo_password_decision;
+
+#[cfg(test)]
 mod tests_path_normalisation;
 
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.

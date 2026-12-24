@@ -154,6 +154,12 @@ pub(crate) struct EvaluatedOutgoing {
     /// `None` (a binding built without a decision), the command is not run
     /// (and so no password is fed).
     pub(crate) shell: Option<ssh_manager_core::ssh::CommandShell>,
+    /// Whether the stored sudo password was handed over to a command at the
+    /// decision (its confirmation notice said so; Spec 0018, section 7). The
+    /// send is bound to it: a password stored only after the decision is not
+    /// fed, see [`PreparedCommand::new`]. It can only keep the password back,
+    /// never add one; the default `false` feeds nothing.
+    pub(crate) sudo_password_decided: bool,
 }
 
 /// `Ok(None)`: no transform registered, send the original text unchanged.
@@ -204,6 +210,7 @@ pub(crate) async fn current_binding(
     if session.safety.outgoing_transform.is_none() {
         return EvaluatedOutgoing {
             shell: Some(session.safety.command_shell()),
+            sudo_password_decided: session.safety.sudo_password.is_some(),
             ..EvaluatedOutgoing::default()
         };
     }
@@ -221,6 +228,7 @@ pub(crate) async fn current_binding(
         preview,
         confirm_asked,
         shell: Some(session.safety.command_shell()),
+        sudo_password_decided: session.safety.sudo_password.is_some(),
     }
 }
 
