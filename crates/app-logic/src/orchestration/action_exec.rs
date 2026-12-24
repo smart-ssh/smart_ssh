@@ -23,7 +23,7 @@ pub(crate) use injection::{
 };
 pub(crate) use propose::handle_action_proposed;
 pub use propose::{handle_mcp_action_proposed, ApprovalObserver, NoApprovalObserver};
-pub(crate) use risk::state_independent_escalation_code;
+pub(crate) use risk::{server_scope_still_holds, state_independent_escalation_code};
 
 // Sibling items reach each other (and the test modules) through this module.
 use self::{

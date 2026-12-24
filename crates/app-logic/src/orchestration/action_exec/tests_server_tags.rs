@@ -778,3 +778,181 @@ mod after_second_opinion {
         assert_eq!(count(&events, "chat-action-result"), 1, "{events:?}");
     }
 }
+
+// --- Issue #2258: the scope is checked again with the lock held -------------
+
+/// The automatic run waits for the transport lock (command) or the SFTP lock
+/// (file read) after the last check of the decision. The tags change while the
+/// lock is held by someone else; nothing may be sent then, and the action
+/// takes the confirmation path.
+mod with_the_lock_held {
+    use std::sync::Arc;
+
+    use ssh_manager_core::profiles::ProfileStore;
+    use ssh_manager_core::ssh::mock::MockSftpSession;
+
+    use super::*;
+
+    const PATH: &str = "/etc/app.conf";
+
+    #[derive(Clone, Copy)]
+    enum Held {
+        Transport,
+        Sftp,
+    }
+
+    struct Outcome {
+        events: Vec<(String, serde_json::Value)>,
+        sent: usize,
+    }
+
+    fn count(events: &[(String, serde_json::Value)], name: &str) -> usize {
+        events.iter().filter(|(n, _)| n == name).count()
+    }
+
+    async fn run(held: Held, change_tags: bool, click: ActionUserDecision) -> Outcome {
+        let mut server = ssh_manager_core::testing::ServerBuilder::new().build();
+        server.tags = vec!["old-tag".to_string()];
+        let id = server.id;
+        let store = Arc::new(InMemoryProfileStore::default().with_server(server.clone()));
+        let transport = MockSshTransport::default().with_response(CMD, output("ok"));
+        let executed = transport.executed_handle();
+        let mut session = test_session_allowing_everything(vec![AiEvent::Done], transport);
+        session.set_server_id_for_tests(id);
+        session
+            .set_sftp_for_tests(Box::new(
+                MockSftpSession::new().with_file(PATH, b"data".to_vec()),
+            ))
+            .await;
+        let action = match held {
+            Held::Transport => AiAction::SuggestCommand {
+                command: CMD.to_string(),
+            },
+            Held::Sftp => AiAction::ReadRemoteFile {
+                path: PATH.to_string(),
+            },
+        };
+        let emitter = TestEmitter::default();
+        let confirmations = ConfirmationRegistry::new();
+        let handled = handle_action_proposed(
+            &session,
+            Uuid::new_v4(),
+            action,
+            &emitter,
+            &NoApprovalObserver,
+            store.as_ref(),
+            &confirmations,
+            ActionOrigin::Internal,
+            test_fresh_rejection_flag(),
+        );
+        // Held from before the proposal: the decision's own checks pass, then
+        // the run waits for the lock.
+        let mut transport_guard = None;
+        let mut sftp_guard = None;
+        match held {
+            Held::Transport => transport_guard = Some(session.transport.lock().await),
+            Held::Sftp => sftp_guard = Some(session.lock_sftp().await),
+        }
+        let driver = async {
+            // Single-threaded runtime: once the proposal shows, the call is
+            // parked on the lock or about to be.
+            while count(&emitter.events.lock().unwrap(), "chat-action-proposed") == 0 {
+                tokio::task::yield_now().await;
+            }
+            for _ in 0..50 {
+                tokio::task::yield_now().await;
+            }
+            let seen = emitter.events.lock().unwrap().clone();
+            assert_eq!(
+                count(&seen, "chat-action-result"),
+                0,
+                "the run must still wait for the lock: {seen:?}"
+            );
+            if change_tags {
+                let mut changed = server.clone();
+                changed.tags = vec!["new-tag".to_string()];
+                store.update_server(&changed).await.unwrap();
+            }
+            drop((transport_guard, sftp_guard));
+            if !change_tags {
+                return;
+            }
+            loop {
+                let escalated = emitter
+                    .events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find(|(n, _)| n == "action-decision-escalated")
+                    .map(|(_, p)| p.clone());
+                if let Some(p) = escalated {
+                    assert_eq!(p["code"], "FILTER_SERVER_TAGS_UNAVAILABLE", "{p}");
+                    confirmations
+                        .resolve(&p["actionId"].as_str().unwrap().parse().unwrap(), click)
+                        .expect("registered before the event (Spec 0092, A3.2)");
+                    return;
+                }
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::join!(handled, driver)
+        })
+        .await
+        .unwrap_or_else(|_| panic!("must finish: {:?}", emitter.events.lock().unwrap()));
+        let events = emitter.events.lock().unwrap().clone();
+        let sent = executed.lock().unwrap().len();
+        Outcome { events, sent }
+    }
+
+    #[tokio::test]
+    async fn test_tags_changed_while_waiting_for_the_transport_lock_sends_nothing() {
+        let out = Box::pin(run(Held::Transport, true, ActionUserDecision::Deny)).await;
+        assert_eq!(out.sent, 0, "{:?}", out.events);
+        assert_eq!(count(&out.events, "action-decision-escalated"), 1);
+        assert_eq!(
+            count(&out.events, "chat-action-result"),
+            0,
+            "{:?}",
+            out.events
+        );
+    }
+
+    #[tokio::test]
+    async fn test_tags_changed_while_waiting_for_the_transport_lock_can_be_approved() {
+        let out = Box::pin(run(Held::Transport, true, ActionUserDecision::Approve)).await;
+        assert_eq!(out.sent, 1, "{:?}", out.events);
+        assert_eq!(
+            count(&out.events, "chat-action-result"),
+            1,
+            "{:?}",
+            out.events
+        );
+    }
+
+    #[tokio::test]
+    async fn test_tags_changed_while_waiting_for_the_sftp_lock_reads_nothing() {
+        let out = Box::pin(run(Held::Sftp, true, ActionUserDecision::Deny)).await;
+        assert_eq!(count(&out.events, "action-decision-escalated"), 1);
+        assert_eq!(
+            count(&out.events, "chat-action-result"),
+            0,
+            "{:?}",
+            out.events
+        );
+    }
+
+    #[tokio::test]
+    async fn test_unchanged_tags_run_after_the_wait_for_either_lock() {
+        for held in [Held::Transport, Held::Sftp] {
+            let out = Box::pin(run(held, false, ActionUserDecision::Deny)).await;
+            assert_eq!(count(&out.events, "action-decision-escalated"), 0);
+            assert_eq!(
+                count(&out.events, "chat-action-result"),
+                1,
+                "{:?}",
+                out.events
+            );
+        }
+    }
+}

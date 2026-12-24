@@ -3,7 +3,7 @@
 
 use uuid::Uuid;
 
-use super::approval::ApprovedFileWrite;
+use super::approval::{ApprovedFileWrite, AutoScope};
 
 use ssh_manager_core::ai::{fence_untrusted, ChatMessage, MessageContent, Role, UntrustedKind};
 use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
@@ -220,6 +220,7 @@ async fn emit_too_large(
 /// Abschnitt 5) — als `CommandOutput` mit leerem `stderr` "verpackt", um die
 /// bestehende Redactor-Schnittstelle wiederzuverwenden, statt eine zweite,
 /// nur für Dateiinhalte zuständige Methode einzuführen.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub(crate) async fn execute_read_remote_file(
     session: &Session,
     session_id: SessionId,
@@ -228,6 +229,10 @@ pub(crate) async fn execute_read_remote_file(
     emitter: &dyn EventEmitter,
     persist: bool,
     ledger_source: LedgerSource,
+    // Issue #2258: set for an automatic run, re-checked with the SFTP lock
+    // held; a lost scope sends and reports nothing (the caller escalates).
+    scope: Option<&AutoScope>,
+    profile_store: &dyn ProfileStore,
 ) -> bool {
     if let Err(err) = ensure_sftp_open(session).await {
         return emit_sftp_error(
@@ -248,6 +253,11 @@ pub(crate) async fn execute_read_remote_file(
     // schlicht übersprungen statt den ganzen Aufruf scheitern zu lassen.
     let size = {
         let mut guard = session.lock_sftp().await;
+        if let Some(scope) = scope {
+            if !scope.holds(session, profile_store).await {
+                return false;
+            }
+        }
         // Spec 0088, A3.2: `sftp_or_err` statt `expect` — wäre der Kanal
         // wider Erwarten leer, endet die Aktion mit einem Fehler im Chat
         // statt mit einem Panic mitten im Chat-Turn.
@@ -285,6 +295,11 @@ pub(crate) async fn execute_read_remote_file(
 
     let raw = {
         let mut guard = session.lock_sftp().await;
+        if let Some(scope) = scope {
+            if !scope.holds(session, profile_store).await {
+                return false;
+            }
+        }
         match guard.sftp_or_err() {
             // Issue #1550: capped even when `stat` failed or reported 0
             // (special files such as /dev/zero); +1 detects "over the limit".

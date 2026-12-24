@@ -21,7 +21,7 @@ use crate::pending_request_notifier::{
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
-use super::super::approval::ApprovedAction;
+use super::super::approval::{ApprovedAction, AutoScope};
 use super::super::chat_turn::{
     emit_activity_event, ledger_source_for_origin, push_history_scoped, wait_for_ai_request_slot,
     wait_for_rate_limit_budget, PENDING_ACTION_CONFIRM_TIMEOUT,
@@ -189,7 +189,7 @@ pub(crate) async fn handle_action_proposed(
         prepared,
         &second_opinion,
         server_scope_lost,
-        proposed_payload,
+        proposed_payload.clone(),
     ) else {
         return report_confirmation_conflict(&ctx).await;
     };
@@ -216,6 +216,8 @@ pub(crate) async fn handle_action_proposed(
                 matched_rule_origin,
                 uses_password,
                 evaluated,
+                AutoScope::new(eval_ctx.map(|c| c.tags)),
+                proposed_payload,
             )
             .await
         }
@@ -711,6 +713,19 @@ fn escalate_after_second_opinion<'a>(
     }) else {
         return Ok(prepared);
     };
+    escalate_to_confirmation(ctx, action, reason, code, proposed_payload)
+}
+
+/// Turns an automatic run into a confirmation: the confirmation is
+/// registered BEFORE the escalation event (A3.2). `Err` when another MCP
+/// confirmation is pending.
+fn escalate_to_confirmation<'a>(
+    ctx: &ProposeCtx<'a>,
+    action: &AiAction,
+    reason: String,
+    code: String,
+    proposed_payload: Option<serde_json::Value>,
+) -> Result<PreparedDecision<'a>, ()> {
     let pending = PendingConfirmation::register(
         ctx.session,
         ctx.action_confirmations,
@@ -762,7 +777,11 @@ fn begin_confirmation_request(
 /// `execute_action`). Safety property: for commands and file writes the ledger
 /// entry "auto approved" precedes execution; this path builds its `ApprovedAction` only through
 /// `from_auto_exec` (the user-approval path in `decision.rs` uses
-/// `from_user_approval`).
+/// `from_user_approval`). The run re-checks the server scope with the command
+/// slot and the transport lock (or the SFTP lock) held; when it is lost,
+/// nothing was sent and the action takes the confirmation path with
+/// `FILTER_SERVER_TAGS_UNAVAILABLE` (issue #2258).
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
 async fn run_approved(
     ctx: &ProposeCtx<'_>,
     action: AiAction,
@@ -770,6 +789,8 @@ async fn run_approved(
     matched_rule_origin: Option<ssh_manager_core::filter::RuleOrigin>,
     uses_password: bool,
     evaluated: EvaluatedOutgoing,
+    scope: AutoScope,
+    proposed_payload: Option<serde_json::Value>,
 ) -> bool {
     if records_decision(&action) {
         emit_activity_event(
@@ -779,24 +800,53 @@ async fn run_approved(
                 outcome: LedgerDecisionOutcome::AutoApproved,
                 reason: None,
                 code: None,
-                matched_rule,
+                matched_rule: matched_rule.clone(),
                 matched_rule_origin,
             },
             Some(ctx.action_id),
         )
         .await;
     }
-    execute_action(
+    let executed = execute_action(
         ctx.session,
         ctx.session_id,
         ctx.action_id,
-        ApprovedAction::from_auto_exec(action, evaluated),
+        ApprovedAction::from_auto_exec(action.clone(), evaluated.clone(), scope.clone()),
         ctx.emitter,
         ctx.profile_store,
         ctx.persist,
         ledger_source_for_origin(&ctx.origin),
         uses_password,
         ctx.is_mcp(),
+    )
+    .await;
+    if !scope.lost() {
+        return executed;
+    }
+    let Ok(PreparedDecision::Confirm {
+        reason,
+        code,
+        pending,
+        notice,
+    }) = escalate_to_confirmation(
+        ctx,
+        &action,
+        SERVER_TAGS_UNAVAILABLE_REASON.to_string(),
+        SERVER_TAGS_UNAVAILABLE_CODE.to_string(),
+        proposed_payload,
+    )
+    else {
+        return report_confirmation_conflict(ctx).await;
+    };
+    await_confirmation(
+        ctx,
+        action,
+        pending,
+        notice,
+        (reason, code),
+        (matched_rule, matched_rule_origin),
+        uses_password,
+        evaluated,
     )
     .await
 }

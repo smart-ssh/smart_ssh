@@ -9,7 +9,7 @@ use crate::events::{emit_chat_action_result, emit_chat_error, ActionResultPayloa
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
-use super::super::approval::{ApprovedAction, ApprovedCommand};
+use super::super::approval::{ApprovedAction, ApprovedCommand, AutoScope};
 use super::super::chat_turn::{emit_activity_event, push_history_scoped};
 use super::super::notes::execute_note_update;
 use super::super::remote_files::under_posix_sh;
@@ -41,7 +41,7 @@ pub(super) async fn execute_action(
     // `ledger_source`: a confirmed/edited MCP command runs as `User`.
     from_mcp: bool,
 ) -> bool {
-    let action = match action {
+    let (action, scope) = match action {
         ApprovedAction::Command(command) => {
             return execute_suggested_command(
                 session,
@@ -70,7 +70,7 @@ pub(super) async fn execute_action(
             )
             .await;
         }
-        ApprovedAction::Other(action) => action,
+        ApprovedAction::Other(action, scope) => (action, scope),
     };
     match action {
         AiAction::ProposeNoteUpdate {
@@ -104,6 +104,8 @@ pub(super) async fn execute_action(
                 emitter,
                 persist,
                 ledger_source,
+                scope.as_ref(),
+                profile_store,
             )
             .await
         }
@@ -706,6 +708,9 @@ pub(super) enum RunFailure {
     /// The login shell kind is not the decided one (or none was decided);
     /// nothing was sent to the server.
     ShellChanged,
+    /// An automatic run whose server scope (tags) is not the evaluated one
+    /// any more (issue #2258); nothing was sent. The caller escalates.
+    ScopeLost,
     Transport(ssh_manager_core::ssh::SshError),
 }
 
@@ -719,8 +724,11 @@ impl From<ssh_manager_core::ssh::SshError> for RunFailure {
 /// Also returns the "waiting for input" flag set by the live forwarder.
 /// `decided` is the shell kind of the decision: with the command slot and the
 /// transport lock held, right before the exec request, it is compared with the
-/// current one; any difference (or none decided) stops the run. The check can
+/// current one; any difference (or none decided) stops the run. For an
+/// automatic run (`scope` set) the server's tags are re-read at the same place
+/// and compared with those of the evaluation (issue #2258). The checks can
 /// only stop a run.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
 async fn run_prepared_command(
     session: &Session,
     session_id: SessionId,
@@ -729,6 +737,7 @@ async fn run_prepared_command(
     prepared: &PreparedCommand,
     decided: Option<CommandShell>,
     from_mcp: bool,
+    scope: Option<(&AutoScope, &dyn ProfileStore)>,
 ) -> (
     Result<ExecOutcome, RunFailure>,
     std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -772,6 +781,11 @@ async fn run_prepared_command(
         let mut transport = session.transport.lock().await;
         if decided != Some(session.safety.command_shell()) {
             return Err(RunFailure::ShellChanged);
+        }
+        if let Some((scope, profile_store)) = scope {
+            if !scope.holds(session, profile_store).await {
+                return Err(RunFailure::ScopeLost);
+            }
         }
         // Spec 0018, Abschnitt 5: the password goes only to sudo's own
         // prompt. A transport that cannot wait for it never gets it; stdin
@@ -1002,6 +1016,7 @@ pub(super) async fn execute_suggested_command(
         &prepared,
         approved.evaluated().shell,
         from_mcp,
+        approved.scope().map(|scope| (scope, profile_store)),
     )
     .await;
     let prepared_facts = SudoFeedFacts::of(&prepared);
@@ -1037,6 +1052,9 @@ pub(super) async fn execute_suggested_command(
             true
         }
         Err(RunFailure::Transport(err)) => report.failure(command, err).await,
+        // Nothing was sent and nothing is reported: `run_approved` asks the
+        // user instead (issue #2258).
+        Err(RunFailure::ScopeLost) => false,
         // Nothing reached the server: no ledger entry for an execution.
         Err(RunFailure::ShellChanged) => {
             emit_action_error(

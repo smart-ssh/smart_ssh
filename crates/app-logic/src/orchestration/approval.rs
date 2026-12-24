@@ -36,6 +36,55 @@ pub struct ApprovedCommand {
     /// Issue #1855: what the decision evaluated about the outgoing transform.
     /// The send step refuses when the scope or preview is another one now.
     evaluated: EvaluatedOutgoing,
+    /// Issue #2258: set only for an automatic run (see [`AutoScope`]).
+    scope: Option<AutoScope>,
+}
+
+/// Issue #2258: what an automatic run is bound to once more at the last
+/// moment, with the command slot and the transport lock (or the SFTP lock)
+/// held: the server must still be readable with the tags the filter decision
+/// was made under. A user-approved action has none (the user saw and
+/// approved it). The check only stops a run: `lost` tells the caller to take
+/// the confirmation path instead; nothing was sent to the server.
+#[derive(Debug, Clone)]
+pub(super) struct AutoScope {
+    /// The tags of the evaluation; `None` (no evaluation context) only
+    /// checks that the server is readable.
+    tags: Option<Vec<String>>,
+    lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl AutoScope {
+    pub(super) fn new(tags: Option<Vec<String>>) -> Self {
+        Self {
+            tags,
+            lost: std::sync::Arc::default(),
+        }
+    }
+
+    /// Reads the server again. `false` (and `lost()` from then on) when the
+    /// server is unreadable or its tags differ from the evaluation's.
+    pub(super) async fn holds(
+        &self,
+        session: &crate::session::Session,
+        profile_store: &dyn ssh_manager_core::profiles::ProfileStore,
+    ) -> bool {
+        let holds = super::action_exec::server_scope_still_holds(
+            session,
+            profile_store,
+            self.tags.as_deref(),
+        )
+        .await;
+        if !holds {
+            self.lost.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        holds
+    }
+
+    /// Whether a [`Self::holds`] call failed.
+    pub(super) fn lost(&self) -> bool {
+        self.lost.load(std::sync::atomic::Ordering::SeqCst)
+    }
 }
 
 impl ApprovedCommand {
@@ -55,7 +104,22 @@ impl ApprovedCommand {
     /// A command together with what its decision evaluated about the
     /// outgoing transform.
     pub(super) fn with_evaluated(command: String, evaluated: EvaluatedOutgoing) -> Self {
-        Self { command, evaluated }
+        Self {
+            command,
+            evaluated,
+            scope: None,
+        }
+    }
+
+    /// Binds the command to the scope of an automatic run (issue #2258).
+    fn bound_to(mut self, scope: Option<AutoScope>) -> Self {
+        self.scope = scope;
+        self
+    }
+
+    /// The scope to re-check right before sending (automatic run only).
+    pub(super) fn scope(&self) -> Option<&AutoScope> {
+        self.scope.as_ref()
     }
 
     /// What the decision evaluated about the outgoing transform (issue #1855).
@@ -113,31 +177,37 @@ pub(super) enum ApprovedAction {
     FileWrite(ApprovedFileWrite),
     /// Every other action type (notes, file read, ...), which does not
     /// reach the transport as a command.
-    Other(AiAction),
+    ///
+    /// The scope is set for an automatic run (issue #2258).
+    Other(AiAction, Option<AutoScope>),
 }
 
 impl ApprovedAction {
     /// Auto-run branch: call only after `escalate()` returned `AutoExec`.
-    pub(super) fn from_auto_exec(action: AiAction, evaluated: EvaluatedOutgoing) -> Self {
-        Self::wrap(action, evaluated)
+    pub(super) fn from_auto_exec(
+        action: AiAction,
+        evaluated: EvaluatedOutgoing,
+        scope: AutoScope,
+    ) -> Self {
+        Self::wrap(action, evaluated, Some(scope))
     }
 
     /// The user approved the action (also an edited command that passed
     /// the re-evaluation).
     pub(super) fn from_user_approval(action: AiAction, evaluated: EvaluatedOutgoing) -> Self {
-        Self::wrap(action, evaluated)
+        Self::wrap(action, evaluated, None)
     }
 
     /// `evaluated` binds the send of a command or file write (issue #1855).
-    fn wrap(action: AiAction, evaluated: EvaluatedOutgoing) -> Self {
+    fn wrap(action: AiAction, evaluated: EvaluatedOutgoing, scope: Option<AutoScope>) -> Self {
         match action {
             AiAction::SuggestCommand { command } => {
-                Self::Command(ApprovedCommand::with_evaluated(command, evaluated))
+                Self::Command(ApprovedCommand::with_evaluated(command, evaluated).bound_to(scope))
             }
             AiAction::WriteRemoteFile { path, content } => {
                 Self::FileWrite(ApprovedFileWrite::new(path, content, evaluated))
             }
-            other => Self::Other(other),
+            other => Self::Other(other, scope),
         }
     }
 }

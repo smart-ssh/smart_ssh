@@ -382,7 +382,7 @@ async fn evaluate_for_server(
 /// may have changed together, so the rules saw a scope the tags did not
 /// describe; the caller treats that like unavailable server data (escalates).
 /// `used_tags == None` (no evaluation context) only checks readability.
-pub(super) async fn server_scope_still_holds(
+pub(crate) async fn server_scope_still_holds(
     session: &Session,
     profile_store: &dyn ProfileStore,
     used_tags: Option<&[String]>,
