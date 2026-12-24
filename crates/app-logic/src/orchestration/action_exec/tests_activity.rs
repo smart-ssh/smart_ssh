@@ -1083,6 +1083,26 @@ async fn confirmed_write_with_size(
     let _ = sftp
         .clone()
         .with_lstat_prefix(format!("{path}.smartssh-backup-"), false, false);
+    // `cp -p` keeps size and modification time, which the write compares with
+    // the reviewed ones before `install` (a copy without them is refused).
+    // Only the sudo fallback compares the copy; the probe would also use up the
+    // counted `stat`/read answers of the other tests.
+    let (copy, modified) = if !sudo {
+        (Vec::new(), None)
+    } else {
+        use ssh_manager_core::ssh::SftpSession;
+        let mut probe = sftp.clone();
+        let entry = probe.lstat(path).await.ok();
+        let content = sftp.file_content(path).unwrap_or_default();
+        (content, entry.and_then(|e| e.modified))
+    };
+    if sudo {
+        let _ = sftp.clone().with_file_created_at_first_lstat(
+            format!("{path}.smartssh-backup-"),
+            copy,
+            modified,
+        );
+    }
     let transport = MockSshTransport::default()
         .with_prefix_response(
             "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''ulimit -f ",
