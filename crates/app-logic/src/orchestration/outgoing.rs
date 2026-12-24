@@ -312,12 +312,11 @@ async fn prepare_in_scope(
         return Err(SECRET_NOT_CONFIRMED_MESSAGE.to_string());
     }
     // Issue #2260: the confirmation covers the secrets the decision named.
-    // Fail closed: secrets inserted without identifiers, or one that is not in
-    // the set, are refused; a preparation that names a set the decision did
-    // not (the query answered `None`) is refused as well.
-    // No decided set counts as the empty set for the identifiers that were
-    // named; inserted secrets without identifiers are refused whenever the
-    // decision named a set (without one, the yes/no confirmation stands).
+    // Fail closed: a non-empty set of named identifiers must lie within the
+    // decided set (no decided set counts as empty, so a transform whose query
+    // answered `None` cannot name one), and values inserted without
+    // identifiers are refused whenever a set was decided (without one, the
+    // yes/no confirmation stands).
     let decided = evaluated.confirmed_secrets.as_ref();
     if let Some(inserted) = prepared.secret_ids() {
         let covered = decided.is_some_and(|d| inserted.is_subset(d));

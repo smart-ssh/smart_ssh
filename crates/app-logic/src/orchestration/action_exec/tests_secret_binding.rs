@@ -356,16 +356,16 @@ async fn test_values_inserted_under_an_empty_identifier_set_are_refused() {
 
 #[tokio::test]
 async fn test_a_named_secret_outside_the_decision_is_refused_next_to_an_unattributed_one() {
-    // A composite whose second member inserts without naming must still
-    // refuse the named secret the decision did not cover.
+    // The decision named no set, so only the named-outside-the-set rule can
+    // refuse; the unnamed second member must not hide the named one.
     let t = ssh_manager_core::outgoing::CompositeOutgoingTransform::new(vec![
         Arc::new(Fixed {
-            queried: Some(&["A"]),
+            queried: None,
             inserted: &["B"],
             loose: false,
         }),
         Arc::new(Fixed {
-            queried: Some(&["A"]),
+            queried: None,
             inserted: &[],
             loose: true,
         }),
