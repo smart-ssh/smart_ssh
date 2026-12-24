@@ -207,7 +207,9 @@ genau ein gespeichertes Geheimnis, ist über alle Bereiche hinweg eindeutig und
 bleibt gültig, solange dieses Geheimnis gespeichert ist; sie wird nie für ein
 anderes Geheimnis wiederverwendet. Werte, die unter einer leeren Menge eingefügt
 werden, und Werte, die ein Glied einer Verkettung ohne Kennung einfügt, gelten
-als nicht benannt: wurde eine Menge bestätigt, sendet die App nichts. Ein
+als nicht benannt: wurde eine Menge bestätigt, sendet die App nichts. Die
+Bestätigung bindet Kennungen, nicht Werte: ändert sich der Wert eines bestätigten
+Geheimnisses vor dem Senden, bleibt das Senden gedeckt. Ein
 benanntes Geheimnis außerhalb der bestätigten Menge wird auch dann nicht
 gesendet, wenn die Entscheidung keine Menge benannt hat (keine Menge zählt als
 leer).
