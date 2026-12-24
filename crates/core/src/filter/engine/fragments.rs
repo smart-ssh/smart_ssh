@@ -149,10 +149,12 @@ impl<S: PolicyStore> FilterEngine<S> {
     /// without trailing blanks and comment, evaluated like any command if it
     /// fits the limit, and pieces of the rest matched against the rules and
     /// the hard blacklist. Only a `Deny` or a blacklist hit is taken over.
+    /// `rules_unavailable` adds the check for an unreadable rule set.
     pub(super) fn evaluate_overlong_explained(
         &self,
         command: &str,
         rules: &[Rule],
+        rules_unavailable: bool,
     ) -> EvaluationTrace {
         let limit = self.max_command_length;
         let trace = EvaluationTrace {
@@ -178,7 +180,12 @@ impl<S: PolicyStore> FilterEngine<S> {
             .iter()
             .enumerate()
             .map(|(index, piece)| matched_fragment_trace(piece, rules, offset + index));
-        escalate_by_fragments(trace, head.into_iter().chain(pieces))
+        let mut trace = escalate_by_fragments(trace, head.into_iter().chain(pieces));
+        // An unreadable rule set is reported here too, not only on the parsed path.
+        if rules_unavailable {
+            push_check(&mut trace.checks, FILTER_RULES_UNAVAILABLE);
+        }
+        trace
     }
 }
 

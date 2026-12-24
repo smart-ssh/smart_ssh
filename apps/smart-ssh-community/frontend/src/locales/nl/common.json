@@ -739,6 +739,8 @@
     "LEFTOVER_ON_SERVER_other": "{{error}}. Tijdelijke kopieën konden niet worden verwijderd en staan mogelijk nog op de server: {{paths}}. Controleer ze en verwijder ze daarna zelf.",
     "SSH_SFTP_BACKUP_CHANGED": "Het bestand is tijdens de back-up gewijzigd; de back-up is afgebroken en het bestand is niet geschreven",
     "OUTGOING_PREVIEW_CHANGED": "De tekst die verstuurd zou worden is veranderd nadat het voorbeeld werd getoond, dus er is niets uitgevoerd. Bekijk het nieuwe voorbeeld en voer de opdracht opnieuw uit.",
+    "EDIT_RULES_UNAVAILABLE": "De filterregels konden niet worden gelezen voor de bewerkte opdracht, dus er is niets uitgevoerd. De opdracht kan opnieuw worden voorgesteld.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "De actuele servergegevens konden niet worden gelezen of veranderden tijdens de controle van de bewerkte opdracht, dus er is niets uitgevoerd. De opdracht kan opnieuw worden voorgesteld.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Sleutelbestand niet gevonden op dit apparaat",
     "SSH_NO_COMMON_ALGORITHM": "Geen SSH-algoritme gemeenschappelijk met de server. De SSH-software is te oud of te streng. Werk deze bij of schakel moderne algoritmen in.",
     "EDIT_COPY_PROGRAM_REFUSED": "Dit programma kan niet voor een bestandstype worden gebruikt: het is een shell, interpreter, terminal, planner of starter, een script dat door een interpreter wordt uitgevoerd of geen programmabestand, staat in de eigen mappen van de app of de downloadmap, of is niet gevonden. Kies een andere toepassing onder Instellingen → Bestanden.",

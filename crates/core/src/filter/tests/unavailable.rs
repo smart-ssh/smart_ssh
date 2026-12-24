@@ -54,6 +54,14 @@ async fn test_unavailable_store_never_auto_executes() {
     assert!(trace.checks.iter().any(|c| c == "FILTER_RULES_UNAVAILABLE"));
 }
 
+/// The over-length path returns early but still reports the unreadable rules.
+#[tokio::test]
+async fn test_unavailable_store_is_reported_for_an_overlong_command() {
+    let engine = FilterEngine::with_max_command_length(UnavailableStore(vec![]), 3);
+    let trace = engine.evaluate_explained("ls -la", &ctx("s", &[])).await;
+    assert!(trace.checks.iter().any(|c| c == "FILTER_RULES_UNAVAILABLE"));
+}
+
 #[tokio::test]
 async fn test_unavailable_store_ignores_allow_candidates() {
     let engine = FilterEngine::new(UnavailableStore(vec![]));

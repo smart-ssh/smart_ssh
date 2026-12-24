@@ -739,6 +739,8 @@
     "LEFTOVER_ON_SERVER_other": "{{error}}. Ideiglenes másolatokat nem sikerült eltávolítani, ezért lehet, hogy még a szerveren vannak: {{paths}}. Ellenőrizze, majd törölje őket saját kezűleg.",
     "SSH_SFTP_BACKUP_CHANGED": "A fájl megváltozott a mentés közben, ezért a mentés megszakadt, és a fájl nem lett írva",
     "OUTGOING_PREVIEW_CHANGED": "A elküldendő szöveg megváltozott az előnézet megjelenítése után, ezért semmi sem futott le. Ellenőrizd az új előnézetet, és futtasd újra a parancsot.",
+    "EDIT_RULES_UNAVAILABLE": "A szűrőszabályokat nem sikerült beolvasni a szerkesztett parancshoz, ezért semmi sem futott le. A parancs újra javasolható.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "A kiszolgáló aktuális adatait nem sikerült beolvasni, vagy megváltoztak a szerkesztett parancs ellenőrzése közben, ezért semmi sem futott le. A parancs újra javasolható.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "A kulcsfájl nem található ezen az eszközön",
     "SSH_NO_COMMON_ALGORITHM": "Nincs közös SSH-algoritmus a szerverrel. Az SSH-szoftvere túl régi vagy túl szigorú. Frissítse, vagy engedélyezzen modern algoritmusokat.",
     "EDIT_COPY_PROGRAM_REFUSED": "Ez a program nem használható fájltípushoz: parancsértelmező, értelmező, terminál, ütemező vagy indító, értelmező által futtatott szkript vagy nem programfájl, az alkalmazás saját mappáiban vagy a letöltési mappában van, vagy nem található. Válasszon másik alkalmazást itt: Beállítások → Fájlok.",

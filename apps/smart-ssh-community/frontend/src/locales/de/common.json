@@ -739,6 +739,8 @@
     "LEFTOVER_ON_SERVER_other": "{{error}}. Temporäre Kopien ließen sich nicht entfernen und liegen womöglich noch auf dem Server: {{paths}}. Prüfe sie und lösche sie dann selbst.",
     "SSH_SFTP_BACKUP_CHANGED": "Die Datei hat sich während der Sicherung geändert; die Sicherung wurde abgebrochen, die Datei wurde nicht geschrieben",
     "OUTGOING_PREVIEW_CHANGED": "Der Text, der gesendet würde, hat sich seit der Anzeige der Vorschau geändert, deshalb wurde nichts ausgeführt. Prüfe die neue Vorschau und führe den Befehl erneut aus.",
+    "EDIT_RULES_UNAVAILABLE": "Die Filterregeln konnten für den bearbeiteten Befehl nicht gelesen werden, deshalb wurde nichts ausgeführt. Der Befehl kann erneut vorgeschlagen werden.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Die aktuellen Serverdaten konnten nicht gelesen werden oder haben sich während der Prüfung des bearbeiteten Befehls geändert, deshalb wurde nichts ausgeführt. Der Befehl kann erneut vorgeschlagen werden.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Schlüsseldatei auf diesem Gerät nicht gefunden",
     "SSH_NO_COMMON_ALGORITHM": "Kein gemeinsamer SSH-Algorithmus mit dem Server. Dessen SSH-Software ist zu alt oder zu streng konfiguriert. Aktualisiere sie oder aktiviere moderne Algorithmen.",
     "EDIT_COPY_PROGRAM_REFUSED": "Dieses Programm kann nicht für einen Dateityp verwendet werden: Es ist eine Shell, ein Interpreter, ein Terminal, ein Planer oder Starter, ein von einem Interpreter ausgeführtes Skript oder keine Programmdatei, liegt in den eigenen Ordnern der App oder im Download-Ordner oder wurde nicht gefunden. Wähle unter Einstellungen → Dateien ein anderes Programm.",

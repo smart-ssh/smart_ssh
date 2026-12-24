@@ -736,6 +736,8 @@
     "LEFTOVER_ON_SERVER_other": "{{error}}。临时副本删除失败，可能仍留在服务器上：{{paths}}。请检查后自行删除。",
     "SSH_SFTP_BACKUP_CHANGED": "备份期间文件发生了变化，因此备份已中止，文件未被写入",
     "OUTGOING_PREVIEW_CHANGED": "显示预览之后，将要发送的文本发生了变化，因此没有运行任何内容。请查看新的预览，然后再次运行该命令。",
+    "EDIT_RULES_UNAVAILABLE": "无法读取编辑后命令所需的过滤规则，因此没有运行任何内容。该命令可以重新提议。",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "无法读取服务器的当前数据，或其在检查编辑后的命令时发生了变化，因此没有运行任何内容。该命令可以重新提议。",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "此设备上找不到密钥文件",
     "SSH_NO_COMMON_ALGORITHM": "与服务器没有共同的 SSH 算法。其 SSH 软件过旧或限制过严。请更新，或启用现代算法。",
     "EDIT_COPY_PROGRAM_REFUSED": "此程序不能用于文件类型：它是 shell、解释器、终端、计划任务程序或启动器，是由解释器运行的脚本或不是程序文件，位于应用自己的文件夹或下载文件夹中，或未找到。请在设置 → 文件中选择其他应用。",

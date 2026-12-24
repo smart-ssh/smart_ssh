@@ -3,6 +3,7 @@
 // Warnung."
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -21,6 +22,7 @@ import {
   updateAiProvider,
 } from "../api/api";
 import type { AiProviderConfigDto } from "../api/types";
+import { registerAiProviderKind, resetRegistryForTests } from "../extensions/registry";
 import { testI18n } from "../testI18n";
 import { AiProviderSettings } from "./AiProviderSettings";
 
@@ -1556,5 +1558,149 @@ describe("AiProviderSettings provider grid and risk switches (issue #1377)", () 
     });
     fireEvent.click(redRisk);
     await waitFor(() => expect(saveRedRiskAlwaysConfirm).toHaveBeenCalledWith(true));
+  });
+
+  describe("risk-classifier roleNotice", () => {
+    const extProvider = (id: string, kind: string) =>
+      ollamaProvider({
+        id,
+        providerType: "extension",
+        displayName: `Ext ${id}`,
+        extensionKind: kind,
+        extensionSettings: {},
+      });
+    const register = (roleNotice?: string | ((p: { providerId: string }) => React.ReactNode)) =>
+      registerAiProviderKind({
+        id: "ext",
+        label: "Ext",
+        needsCredential: false,
+        defaultSettings: {},
+        SettingsForm: () => null,
+        roleNotice: roleNotice as never,
+      });
+    async function mountWith(selectedId: string | null, providers: AiProviderConfigDto[]) {
+      const risk = await import("../settings/riskSettings");
+      vi.mocked(risk.loadRiskClassifierSettings).mockResolvedValueOnce({
+        enabled: true,
+        providerId: selectedId,
+      });
+      vi.mocked(listAiProviders).mockResolvedValue(providers);
+      renderForm();
+      return screen.findByRole("combobox", {
+        name: testI18n.t("aiProvider.riskClassifierProvider"),
+      });
+    }
+
+    beforeEach(() => resetRegistryForTests());
+
+    it("shows a string notice as text below the select and drops it when another provider is chosen", async () => {
+      register("<b>Sends the raw command</b>");
+      const select = await mountWith("e1", [extProvider("e1", "ext"), ollamaProvider()]);
+      const note = await screen.findByRole("note");
+      expect(note.textContent).toBe("<b>Sends the raw command</b>");
+      expect(note.querySelector("b")).toBeNull();
+      expect(select.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      fireEvent.change(select, { target: { value: "existing-ollama" } });
+      await waitFor(() => expect(screen.queryByRole("note")).toBeNull());
+      fireEvent.change(select, { target: { value: "e1" } });
+      expect(await screen.findByRole("note")).toBeTruthy();
+      fireEvent.change(select, { target: { value: "" } });
+      await waitFor(() => expect(screen.queryByRole("note")).toBeNull());
+    });
+
+    it("renders a component notice with the selected provider id", async () => {
+      register(({ providerId }) => <span>notice for {providerId}</span>);
+      await mountWith("e1", [extProvider("e1", "ext")]);
+      const note = await screen.findByRole("note");
+      expect(within(note).getByText("notice for e1")).toBeTruthy();
+    });
+
+    it("keeps the select usable and saving working when a component notice throws", async () => {
+      const { saveRiskClassifierSettings } = await import("../settings/riskSettings");
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      register(() => {
+        throw new Error("boom");
+      });
+      const select = await mountWith("e1", [extProvider("e1", "ext"), ollamaProvider()]);
+      await waitFor(() => expect(errSpy).toHaveBeenCalled());
+      expect(select.isConnected).toBe(true);
+      fireEvent.change(select, { target: { value: "existing-ollama" } });
+      await waitFor(() =>
+        expect(saveRiskClassifierSettings).toHaveBeenLastCalledWith({
+          enabled: true,
+          providerId: "existing-ollama",
+        }),
+      );
+      errSpy.mockRestore();
+    });
+
+    it("renders the notice again after a failure once another provider is selected", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      register(({ providerId }) => {
+        if (providerId === "e1") throw new Error("boom");
+        return <span>notice for {providerId}</span>;
+      });
+      const select = await mountWith("e1", [extProvider("e1", "ext"), extProvider("e2", "ext")]);
+      await waitFor(() => {
+        expect(errSpy).toHaveBeenCalled();
+        expect(screen.queryByText("notice for e1")).toBeNull();
+      });
+      fireEvent.change(select, { target: { value: "e2" } });
+      expect(await screen.findByText("notice for e2")).toBeTruthy();
+      errSpy.mockRestore();
+    });
+
+    it("shows no notice without a roleNotice", async () => {
+      register();
+      await mountWith("e1", [extProvider("e1", "ext")]);
+      await screen.findByRole("combobox", { name: testI18n.t("aiProvider.riskClassifierProvider") });
+      expect(screen.queryByRole("note")).toBeNull();
+    });
+
+    it("shows no notice for a built-in provider even if its kind field matches a registered kind", async () => {
+      register("must not show");
+      await mountWith("existing-ollama", [
+        ollamaProvider({ extensionKind: "ext" }),
+      ]);
+      await screen.findByRole("combobox", { name: testI18n.t("aiProvider.riskClassifierProvider") });
+      expect(screen.queryByRole("note")).toBeNull();
+    });
+
+    it("shows no notice while the risk classifier is switched off", async () => {
+      register("must not show");
+      const risk = await import("../settings/riskSettings");
+      vi.mocked(risk.loadRiskClassifierSettings).mockResolvedValueOnce({
+        enabled: false,
+        providerId: "e1",
+      });
+      vi.mocked(listAiProviders).mockResolvedValue([extProvider("e1", "ext")]);
+      renderForm();
+      await screen.findByRole("checkbox", { name: testI18n.t("aiProvider.riskClassifierEnable") });
+      await screen.findByText("Ext e1");
+      expect(screen.queryByRole("combobox", { name: testI18n.t("aiProvider.riskClassifierProvider") })).toBeNull();
+      expect(screen.queryByRole("note")).toBeNull();
+    });
+
+    it("leaves the selectable options and the saved value unchanged by a notice", async () => {
+      const { saveRiskClassifierSettings } = await import("../settings/riskSettings");
+      const options = async () => {
+        const select = await mountWith("e1", [extProvider("e1", "ext"), ollamaProvider()]);
+        const opts = Array.from(select.querySelectorAll("option")).map((o) => [o.value, o.disabled]);
+        fireEvent.change(select, { target: { value: "existing-ollama" } });
+        await waitFor(() =>
+          expect(saveRiskClassifierSettings).toHaveBeenLastCalledWith({
+            enabled: true,
+            providerId: "existing-ollama",
+          }),
+        );
+        return opts;
+      };
+      register();
+      const without = await options();
+      cleanup();
+      resetRegistryForTests();
+      register("note");
+      expect(await options()).toEqual(without);
+    });
   });
 });

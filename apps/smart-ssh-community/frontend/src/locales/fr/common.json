@@ -742,6 +742,8 @@
     "LEFTOVER_ON_SERVER_other": "{{error}}. Des copies temporaires n'ont pas pu être supprimées et se trouvent peut-être encore sur le serveur : {{paths}}. Vérifiez-les, puis supprimez-les vous-même.",
     "SSH_SFTP_BACKUP_CHANGED": "Le fichier a changé pendant la sauvegarde ; la sauvegarde a été interrompue, le fichier n'a pas été écrit",
     "OUTGOING_PREVIEW_CHANGED": "Le texte qui serait envoyé a changé depuis l'affichage de l'aperçu, donc rien n'a été exécuté. Vérifiez le nouvel aperçu et relancez la commande.",
+    "EDIT_RULES_UNAVAILABLE": "Les règles de filtrage n'ont pas pu être lues pour la commande modifiée, donc rien n'a été exécuté. La commande peut être proposée à nouveau.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Les données actuelles du serveur n'ont pas pu être lues ou ont changé pendant la vérification de la commande modifiée, donc rien n'a été exécuté. La commande peut être proposée à nouveau.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Fichier de clé introuvable sur cet appareil",
     "SSH_NO_COMMON_ALGORITHM": "Aucun algorithme SSH en commun avec le serveur. Son logiciel SSH est trop ancien ou trop restrictif. Mettez-le à jour ou activez des algorithmes modernes.",
     "EDIT_COPY_PROGRAM_REFUSED": "Ce programme ne peut pas servir pour un type de fichier : c'est un shell, un interpréteur, un terminal, un planificateur ou un lanceur, un script exécuté par un interpréteur ou un fichier qui n'est pas un programme, il se trouve dans les dossiers de l'application ou le dossier de téléchargement, ou il est introuvable. Choisissez une autre application dans Paramètres → Fichiers.",
