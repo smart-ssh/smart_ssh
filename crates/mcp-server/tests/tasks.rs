@@ -146,6 +146,8 @@ struct TaskExt {
     panic_answer: bool,
     panic_status: bool,
     panic_cancel: bool,
+    /// Issue #2281: the answer waits until the test releases it.
+    answer_gate: Option<Arc<Notify>>,
 }
 
 #[async_trait]
@@ -159,6 +161,9 @@ impl McpExtension for TaskExt {
             let mut st = self.state.lock().unwrap();
             st.answered_calls += 1;
             st.answer_ctx.push(ctx);
+        }
+        if let Some(gate) = &self.answer_gate {
+            gate.notified().await;
         }
         if self.panic_answer {
             panic!("secret-panic-payload");
@@ -348,6 +353,7 @@ fn ext(answer: bool) -> (TaskExt, Arc<Mutex<State>>) {
             panic_answer: false,
             panic_status: false,
             panic_cancel: false,
+            answer_gate: None,
         },
         state,
     )
@@ -599,6 +605,46 @@ async fn test_task_of_a_closed_session_is_not_found_and_the_extension_is_not_cal
     }
     finish.notify_waiters();
     client.cancel().await.ok();
+    handle.shutdown().await;
+}
+
+/// Issue #2281: through the real tool-call path, a task the extension offers
+/// after the session of the call closed is not given to the client, however
+/// many other sessions closed meanwhile; the call goes on as without tasks.
+#[tokio::test]
+async fn test_task_offered_after_the_session_closed_is_not_given_to_the_client() {
+    let (mut e, state) = ext(true);
+    let release = Arc::new(Notify::new());
+    e.answer_gate = Some(release.clone());
+    let (handle, addr, finish, _gate, set) =
+        start_server_set(vec![e], Duration::from_secs(30)).await;
+    let client = Arc::new(connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await);
+    let call = {
+        let client = client.clone();
+        tokio::spawn(async move { client.call_tool_once(propose("run")).await })
+    };
+    let ctx = loop {
+        if let Some(ctx) = state.lock().unwrap().answer_ctx.last().cloned() {
+            break ctx;
+        }
+        tokio::task::yield_now().await;
+    };
+    set.notify_session_closed(&ctx).await;
+    for other in 0..300u128 {
+        let other_ctx = ctx
+            .clone()
+            .with_session_instance(Some(McpSessionInstance::new(1_000 + other)));
+        set.notify_session_closed(&other_ctx).await;
+    }
+    release.notify_one();
+    // The approved command runs on without a task until it finishes.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    finish.notify_waiters();
+    let response = call.await.unwrap().unwrap();
+    assert!(
+        !matches!(response, CallToolResponse::Task(_)),
+        "got {response:?}"
+    );
     handle.shutdown().await;
 }
 
