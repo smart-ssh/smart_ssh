@@ -314,10 +314,11 @@ impl SqliteProfileStore {
         // never had a `settings.json` or `host_keys.json` that belongs to it:
         // whatever such a file holds was written without this database's key
         // (Spec 0101, A12.1). All move markers are therefore created as
-        // "done" in one transaction before the first migration, so no crash
-        // window leaves a new database that would adopt those files. Only the
+        // "done" in one transaction before the first migration, together with
+        // the "programs settled" row, so no crash window leaves a new database
+        // that would adopt those files. Only the
         // encrypted start-up path does this (`probe_readable`).
-        let created_new = close_on_error(
+        close_on_error(
             &pool,
             Self::mark_new_database_moved(&pool, probe_readable).await,
         )
@@ -334,11 +335,7 @@ impl SqliteProfileStore {
         // (s. [`Self::close`]). Der Fehler selbst bleibt unverändert, damit
         // `classify` (z. B. `SchemaTooNew`) dasselbe Ergebnis liefert.
         // Ein künftiger Fehlerweg nach dem Pool-Aufbau folgt derselben Regel.
-        close_on_error(
-            &pool,
-            crate::security_store::migrate_and_seed(&pool, created_new).await,
-        )
-        .await?;
+        close_on_error(&pool, sqlx::migrate!().run(&pool).await).await?;
         tracing::info!("database migrations complete");
 
         Ok(Self {
@@ -354,14 +351,16 @@ impl SqliteProfileStore {
     /// same as in migration 0034
     /// (`tests_encryption::test_1719_the_marker_table_of_a_new_database_matches_migration_0034`
     /// compares the two). The marker is checkpointed into the main file, so
-    /// removing a leftover `-wal` does not bring the move back. Returns
-    /// whether the database is new.
+    /// removing a leftover `-wal` does not bring the move back. The same
+    /// transaction records that the program per file type is settled
+    /// (`security_programs_settled`, migration 0040), so the start-up never
+    /// adopts that entry of a `settings.json` written without this key.
     pub(crate) async fn mark_new_database_moved(
         pool: &SqlitePool,
         encrypted_startup: bool,
-    ) -> PersistenceResult<bool> {
+    ) -> PersistenceResult<()> {
         if !encrypted_startup {
-            return Ok(false);
+            return Ok(());
         }
         let mut tx = pool.begin().await?;
         let has_history: i64 = sqlx::query_scalar(
@@ -385,12 +384,13 @@ impl SqliteProfileStore {
             )
             .execute(&mut *tx)
             .await?;
+            crate::security_store::mark_programs_settled(&mut tx).await?;
         }
         tx.commit().await?;
         if has_history == 0 {
             crate::security_store::checkpoint_truncate(pool).await?;
         }
-        Ok(has_history == 0)
+        Ok(())
     }
 
     /// Spec 0059 (fataler Startfehler-Dialog), Fall 1: die höchste

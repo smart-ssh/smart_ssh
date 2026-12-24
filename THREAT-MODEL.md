@@ -842,10 +842,15 @@ Risks we know about and accept, with the reason.
   an accepted, resolved path. A program entered by hand before that change
   is moved from `settings.json` into the database once, at start-up, and the
   file is never read for it again. The move reads the file from disk, not the
-  store plugin's cache, and runs before the webview can load (keychain mode)
-  or, with a master password, before the gate opens and the store plugin is
-  registered; a database created empty starts with no program, so it takes
-  nothing from a file written without its key (a party that can write the
+  store plugin's cache. It runs in the setup before any backend reader
+  (keychain mode; the webview may already be loading, so a write by the page
+  in that window is judged like any other value) or, with a master password,
+  before the gate opens and before the store plugin is registered (the file
+  is then only read; the entries it still holds are removed once the plugin
+  exists). A database created empty records, in the transaction that sets its
+  move markers, that the programs are settled, so an interrupted first open
+  cannot make the next start take anything from a file written without its
+  key (a party that can write the
   file on disk before the first start of an existing database can still
   plant one, which the checks below judge like any other); the backend
   judges the program on every use too: a bare name is resolved through the search

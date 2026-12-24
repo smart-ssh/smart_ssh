@@ -1517,66 +1517,104 @@ async fn test_1719_marking_a_new_database_checkpoints_without_autocheckpoint() {
     pool.close().await;
 }
 
-/// Issue #2111: a database created empty starts with "no program per file
-/// type", so the start-up has nothing to adopt from a `settings.json` written
-/// without the key; an existing database is not touched.
+/// Issue #2111: a database created empty is settled for the programs per file
+/// type in the same transaction as its move markers, so an interrupted first
+/// open cannot make the next start adopt a `settings.json` entry written
+/// without the key. An existing database is not settled.
 #[tokio::test(flavor = "multi_thread")]
-async fn test_2111_a_new_database_starts_with_an_empty_program_list() {
+async fn test_2111_a_new_database_is_settled_with_the_markers_and_an_old_one_is_not() {
     let dir = tempfile::tempdir().expect("Temp-Verzeichnis");
-    let db_path = dir.path().join("smart-ssh.db");
     let key = test_key();
+    // The marking alone, before any migration ran: the settled row is there.
+    let options = crate::encryption::encrypted_connect_options(&dir.path().join("a.db"), &key);
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .expect("anlegbar");
+    SqliteProfileStore::mark_new_database_moved(&pool, true)
+        .await
+        .expect("markiert");
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM security_programs_settled")
+        .fetch_one(&pool)
+        .await
+        .expect("the row is written with the markers");
+    assert_eq!(rows, 1);
+    pool.close().await;
+
+    let db_path = dir.path().join("smart-ssh.db");
     let store = SqliteProfileStore::connect_encrypted(&db_path, &key)
         .await
         .expect("anlegbar");
     let security = store.security_store(tokio::runtime::Handle::current());
-    assert_eq!(
-        security
-            .get_setting(crate::FILE_TYPE_PROGRAMS_KEY)
-            .await
-            .unwrap(),
-        Some(serde_json::json!({}))
-    );
-    security
-        .set_settings(&[(
-            crate::FILE_TYPE_PROGRAMS_KEY,
-            serde_json::json!({".conf": "/usr/bin/code"}),
-        )])
-        .await
-        .unwrap();
-    store.close().await;
-    let store = SqliteProfileStore::connect_encrypted(&db_path, &key)
-        .await
-        .expect("öffnenbar");
-    let security = store.security_store(tokio::runtime::Handle::current());
-    assert_eq!(
-        security
-            .get_setting(crate::FILE_TYPE_PROGRAMS_KEY)
-            .await
-            .unwrap(),
-        Some(serde_json::json!({".conf": "/usr/bin/code"})),
-        "a reopened database keeps its value"
-    );
-    // An existing database without the value (one from before the setting)
-    // stays without it: the start-up may still adopt a legacy file value.
-    sqlx::query("DELETE FROM security_settings WHERE key = ?")
-        .bind(crate::FILE_TYPE_PROGRAMS_KEY)
-        .execute(&store.pool)
-        .await
-        .unwrap();
-    store.close().await;
-    let store = SqliteProfileStore::connect_encrypted(&db_path, &key)
-        .await
-        .expect("öffnenbar");
-    let security = store.security_store(tokio::runtime::Handle::current());
+    assert!(security.programs_settled().await.unwrap());
     assert_eq!(
         security
             .get_setting(crate::FILE_TYPE_PROGRAMS_KEY)
             .await
             .unwrap(),
         None,
-        "an existing database is not seeded"
+        "no value is needed: the settled row says there is nothing to adopt"
     );
     store.close().await;
+
+    // A database from before the setting: migrations up to 0039 only.
+    let old_path = dir.path().join("old.db");
+    {
+        let mut conn = sqlx::SqliteConnection::connect_with(
+            &crate::encryption::encrypted_connect_options(&old_path, &key),
+        )
+        .await
+        .expect("creates the encrypted file");
+        let migrator = sqlx::migrate!();
+        let upto_0039: Vec<_> = migrator
+            .iter()
+            .filter(|m| m.version <= 39)
+            .cloned()
+            .collect();
+        sqlx::migrate::Migrator {
+            migrations: upto_0039.into(),
+            ..sqlx::migrate::Migrator::DEFAULT
+        }
+        .run(&mut conn)
+        .await
+        .expect("history up to 0039 applies");
+        conn.close().await.expect("closes");
+    }
+    let old = SqliteProfileStore::connect_encrypted(&old_path, &key)
+        .await
+        .expect("öffnenbar");
+    assert!(
+        !old.security_store(tokio::runtime::Handle::current())
+            .programs_settled()
+            .await
+            .unwrap(),
+        "an existing database may still adopt the legacy value"
+    );
+    old.close().await;
+}
+
+/// The "programs settled" table is defined twice (migration 0040 and
+/// `mark_new_database_moved`); `IF NOT EXISTS` would hide a drift.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_2111_the_settled_table_of_a_new_database_matches_migration_0040() {
+    async fn sql(store: &SqliteProfileStore) -> String {
+        sqlx::query_scalar(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'security_programs_settled'",
+        )
+        .fetch_one(&store.pool)
+        .await
+        .map(|sql: String| sql.split_whitespace().collect::<Vec<_>>().join(" "))
+        .expect("table exists")
+    }
+    let dir = tempfile::tempdir().expect("Temp-Verzeichnis");
+    let new_db = SqliteProfileStore::connect_encrypted(&dir.path().join("new.db"), &test_key())
+        .await
+        .expect("anlegbar");
+    let migrated = SqliteProfileStore::connect_plaintext(&dir.path().join("m.db"))
+        .await
+        .expect("anlegbar");
+    assert_eq!(sql(&new_db).await, sql(&migrated).await);
 }
 
 /// The marker states of an opened store, as `(settings, host keys, MCP token)`.

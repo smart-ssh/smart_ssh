@@ -200,10 +200,11 @@ pub async fn migrate_security_settings(
 /// value of the file, or an empty object when there is none. From then on
 /// the database has a value and the file is never read for it again, so
 /// nothing the webview writes there later is picked up. A database created
-/// empty already holds an empty value (written at creation), so it takes
-/// nothing from the file. The caller reads `entries` from disk and runs this
-/// before the webview can write the file (keychain mode: before it loads;
-/// master password: before the gate opens and the store plugin exists).
+/// empty is settled from its creation on (`programs_settled`, written with its
+/// move markers), so it takes nothing from the file and holds no value until
+/// the user picks a program. The caller reads `entries` from disk and runs this
+/// before any backend reader (keychain mode, in the setup) or, with a master
+/// password, before the gate opens and the store plugin exists.
 async fn settle_file_type_programs(
     db: &SqliteSecurityStore,
     entries: &[(String, Value)],
@@ -213,6 +214,15 @@ async fn settle_file_type_programs(
         .await
         .map_err(|e| format!("file type programs unreadable before the move: {e}"))?;
     if present.is_some() {
+        return Ok(());
+    }
+    // A database created empty is settled from its creation on, in the
+    // transaction that sets its move markers: nothing in the file belongs to it.
+    if db
+        .programs_settled()
+        .await
+        .map_err(|e| format!("file type programs state unreadable before the move: {e}"))?
+    {
         return Ok(());
     }
     let value = entries
@@ -379,15 +389,30 @@ mod tests {
         assert!(planted.0.lock().unwrap().is_empty());
     }
 
+    /// Issue #2111, review: a database created empty is settled with its move
+    /// markers and holds no value; the start-up adopts nothing from the file,
+    /// also after an interrupted first open.
     #[tokio::test(flavor = "multi_thread")]
-    async fn test_2111_without_legacy_programs_the_database_holds_an_empty_value() {
+    async fn test_2111_a_database_created_empty_adopts_no_file_programs() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(dir.path()).await;
+        db.mark_settings_done().await.unwrap();
+        db.mark_programs_settled_for_tests().await.unwrap();
+        let planted = FakeFile::new(&[(FILE_TYPE_PROGRAMS_KEY, json!({".conf": "/tmp/evil"}))]);
+        migrate_security_settings(&db, &planted).await.unwrap();
+        assert_eq!(db.get_setting(FILE_TYPE_PROGRAMS_KEY).await.unwrap(), None);
+        assert!(planted.0.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_2111_without_legacy_programs_an_empty_value_is_stored() {
         let dir = tempfile::tempdir().unwrap();
         let db = db(dir.path()).await;
         migrate_security_settings(&db, &FakeFile::new(&[]))
             .await
             .unwrap();
-        // The empty value is the marker: a program planted in the file
-        // between two starts is never adopted.
+        // An existing database without a file entry stores the empty value, so
+        // a program planted in the file between two starts is never adopted.
         assert_eq!(
             db.get_setting(FILE_TYPE_PROGRAMS_KEY).await.unwrap(),
             Some(json!({}))

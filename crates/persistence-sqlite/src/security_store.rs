@@ -62,34 +62,19 @@ pub(crate) async fn checkpoint_truncate(pool: &SqlitePool) -> PersistenceResult<
 /// locally" (Spec 0054, part 5).
 pub const FILE_TYPE_PROGRAMS_KEY: &str = "fileTypeDefaultApps";
 
-/// Runs the migrations. A new database then also starts with "no program per
-/// file type": its move markers are all set, so without a stored value the
-/// start-up would take over a `settings.json` entry that was written without
-/// this database's key.
-pub(crate) async fn migrate_and_seed(
-    pool: &SqlitePool,
-    created_new: bool,
+/// Creates `security_programs_settled` with its row inside the transaction
+/// that marks a new database (store.rs). Same definition as migration 0040; a
+/// test compares the two.
+pub(crate) async fn mark_programs_settled(
+    tx: &mut sqlx::SqliteConnection,
 ) -> PersistenceResult<()> {
-    sqlx::migrate!().run(pool).await?;
-    seed_empty_file_type_programs(pool, created_new).await
-}
-
-/// Stores "no program for any file type" in a database that was just
-/// created (`created_new`), unless a value is there. Runs after the migrations (the table
-/// exists then). Without it, the first start would treat the missing value as
-/// a legacy `settings.json` entry to adopt.
-pub(crate) async fn seed_empty_file_type_programs(
-    pool: &SqlitePool,
-    created_new: bool,
-) -> PersistenceResult<()> {
-    if !created_new {
-        return Ok(());
-    }
-    sqlx::query("INSERT OR IGNORE INTO security_settings (key, value) VALUES (?, '{}')")
-        .bind(FILE_TYPE_PROGRAMS_KEY)
-        .execute(pool)
+    sqlx::query("CREATE TABLE IF NOT EXISTS security_programs_settled (id INTEGER PRIMARY KEY CHECK (id = 1))")
+        .execute(&mut *tx)
         .await?;
-    checkpoint_truncate(pool).await
+    sqlx::query("INSERT OR IGNORE INTO security_programs_settled (id) VALUES (1)")
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
 }
 
 impl SqliteSecurityStore {
@@ -134,6 +119,17 @@ impl SqliteSecurityStore {
             host_keys_done: row.get::<i64, _>("host_keys_done") != 0,
             mcp_token_done: row.get::<i64, _>("mcp_token_done") != 0,
         })
+    }
+
+    /// Whether the program per file type is settled without a legacy file: a
+    /// database created empty carries the row from its creation on (written
+    /// with the move markers, in one transaction). Without the row, the
+    /// start-up may take over the entry of `settings.json` once.
+    pub async fn programs_settled(&self) -> PersistenceResult<bool> {
+        let row = sqlx::query("SELECT COUNT(*) AS n FROM security_programs_settled WHERE id = 1")
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(row.get::<i64, _>("n") != 0)
     }
 
     pub async fn mark_settings_done(&self) -> PersistenceResult<()> {
@@ -253,6 +249,16 @@ impl SqliteSecurityStore {
             .execute(&self.pool)
             .await?;
         sqlx::query("UPDATE security_data_migration SET settings_done = 0 WHERE id = 1")
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Test-only: the state of a database created empty (see
+    /// [`Self::programs_settled`]).
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn mark_programs_settled_for_tests(&self) -> PersistenceResult<()> {
+        sqlx::query("INSERT OR IGNORE INTO security_programs_settled (id) VALUES (1)")
             .execute(&self.pool)
             .await?;
         Ok(())
