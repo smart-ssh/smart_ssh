@@ -258,3 +258,31 @@ async fn test_the_same_rule_holds_for_the_content_of_a_file_write() {
         );
     }
 }
+
+#[tokio::test]
+async fn test_a_preparation_that_names_secrets_the_decision_did_not_is_refused() {
+    // The query answers `None` (the default), the preparation names a set.
+    let t = Letters::new(false, true);
+    let (ran, shown) = run("cat A", &t, || {}, ActionUserDecision::Approve).await;
+    assert_refused(&ran, &shown);
+
+    let mut session = test_session_allowing_everything(
+        propose(AiAction::WriteRemoteFile {
+            path: "/tmp/f".to_string(),
+            content: "token=A".to_string(),
+        }),
+        MockSshTransport::default(),
+    );
+    session.set_outgoing_transform_for_tests(Some(t.clone()));
+    let sftp = MockSftpSession::new();
+    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+    run_decided_turn_in(
+        &session,
+        &TestEmitter::default(),
+        &InMemoryProfileStore::default(),
+        || {},
+        ActionUserDecision::Approve,
+    )
+    .await;
+    assert_eq!(sftp.file_content("/tmp/f"), None);
+}

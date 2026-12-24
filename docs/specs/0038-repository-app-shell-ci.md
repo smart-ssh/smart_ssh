@@ -197,8 +197,9 @@ Benennt die Umwandlung die gespeicherten Geheimnisse, die sie in einen Text
 einfügen würde (als stabile Kennungen, nie als Werte), gilt die Bestätigung genau
 für diese Menge: fügt die Umwandlung beim Senden ein Geheimnis ein, das nicht in
 der Menge der Entscheidung steht, oder fügt sie Geheimnisse ohne Kennungen ein,
-sendet die App nichts (dieselbe Meldung). Weniger Geheimnisse als bestätigt sind
-erlaubt. Benennt die Umwandlung keine Geheimnisse, bleibt es bei der Ja/Nein-
+sendet die App nichts (dieselbe Meldung). Nennt die Vorbereitung Geheimnisse, obwohl die
+Entscheidung keine benannt hat, sendet die App ebenfalls nichts. Weniger
+Geheimnisse als bestätigt sind erlaubt. Benennt die Umwandlung keine Geheimnisse, bleibt es bei der Ja/Nein-
 Bestätigung. Kennungen erscheinen in keiner Meldung, keinem Log und keinem
 KI-Kontext. Das gilt für Befehle und Dateiinhalte gleichermaßen; mehrere
 verkettete Umwandlungen nennen die vereinigte Menge.
