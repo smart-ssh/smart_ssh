@@ -26,10 +26,10 @@ pub async fn list_ai_providers(
 }
 
 /// Spec 0007, Abschnitt 8.2: Backend generiert eine neue `ProviderId`,
-/// speichert `api_key` zuerst über den `CredentialStore`, danach erst die
-/// restlichen Felder in `ai_provider_configs`. The logic (trimming, the
+/// legt zuerst die Felder in `ai_provider_configs` an und speichert danach
+/// `api_key` über den `CredentialStore`. The logic (trimming, the
 /// `max_tokens` validation, the extension kind checks of issue #1637 and the
-/// rollback of an orphaned credential) lives in
+/// removal of the row when the key cannot be stored) lives in
 /// `app_logic::ai_provider_management`, where it is tested.
 #[tauri::command]
 pub async fn add_ai_provider(
