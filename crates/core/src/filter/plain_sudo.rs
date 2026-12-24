@@ -116,9 +116,12 @@ fn short_cluster_reads_password(word: &str) -> bool {
 ///   the shell's quote reading, so they are refused anywhere;
 /// - `^` is a glob operator in tcsh (and zsh with `extendedglob`) and a
 ///   redirection in fish 3.0 to 3.2;
-/// - `%` starts a process expansion in fish.
+/// - `%` starts a process expansion in fish;
+/// - `?` is the no-clobber redirection `>?` in fish 3.x and a single-character
+///   wildcard in fish 3.x, csh, tcsh and zsh.
 const OTHER_SHELL_SPECIAL: &[char] = &[
     '&', '|', ';', '\\', '#', '(', ')', '`', '$', '<', '>', '!', '\n', '\r', '=', '~', '^', '%',
+    '?',
 ];
 
 /// Spec 0018, Abschnitt 5 and 9: whether `command`, a plain `sudo` call by
@@ -174,7 +177,7 @@ mod tests {
     fn other_shells_refuse_every_special_character_individually() {
         for c in [
             '&', '|', ';', '\\', '#', '(', ')', '$', '<', '>', '!', '`', '\n', '\r', '=', '~', '^',
-            '%',
+            '%', '?',
         ] {
             let command = format!("sudo echo a{c}b");
             assert!(!is_plain_sudo_for_other_shells(&command), "{c:?}");

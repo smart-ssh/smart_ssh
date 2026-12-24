@@ -122,7 +122,7 @@ the proposed command or path text as is**, without redaction
   transport lock held, right before the exec request, the decided shell kind is compared with the current one, and a difference (or none decided) ends the
   command with a note instead (fail closed; the check can only stop a run). On a recognised non-POSIX login shell
   (fish, csh, tcsh, zsh), only a call with none of the characters such a
-  shell may read as syntax or expand after `sudo` (`& | ; \ # ( ) $ < > ! ^ %
+  shell may read as syntax or expand after `sudo` (`& | ; \ # ( ) $ < > ! ^ % ?
   = ~`, a backtick, a line break), even inside quotes, gets the password.
   fish is recognised only from an empty shell name plus a version number reported by the server,
   never from a shell that names itself. The transport writes the password once, only if the prompt
