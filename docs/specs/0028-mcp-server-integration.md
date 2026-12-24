@@ -352,7 +352,7 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   wie die Live-Anzeige, Spec 0106), das spätere Endergebnis (geschwärzt und
   gefenct wie beim eingebauten Tool), das Ende des Kommandos als strukturierte
   Angabe und das Abbrechen (derselbe Weg wie der Stopp-Knopf, Spec 0027). Die
-  strukturierte Angabe nennt die Art des Endes – beendet (mit dem Exit-Code),
+  strukturierte Angabe nennt die Art des Endes – beendet (mit dem Exit-Code, sofern der Lauf einen meldet; ein Lauf, den die App an der Ausgabegrenze stoppt, oder dessen Verbindung ohne Status endet, gilt als beendet ohne Exit-Code),
   vom Nutzer abgebrochen (nie mit Exit-Code), Zeitüberschreitung des Servers
   oder ohne Ergebnis (Fehler vor oder während des Laufs, geschlossene
   Sitzung) – und kommt nicht aus dem Ergebnistext; sie enthält weder Ausgabe

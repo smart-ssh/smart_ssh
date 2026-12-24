@@ -111,6 +111,16 @@ fn test_command_end_details_per_kind() {
     assert_eq!(details_of(&failing), completed(Some(127)));
     let no_status = capture_command_end(&[result(serde_json::Value::Null, false)]);
     assert_eq!(details_of(&no_status), completed(None));
+    // A run stopped at the output cap has a result but no status: it is
+    // reported as Completed without an exit code (documented on CommandEnd).
+    let capped = capture_command_end(&[(
+        "chat-action-result",
+        serde_json::json!({"result": {
+            "kind": "command", "command": "yes", "stdout": "y", "stderr": "",
+            "exitCode": null, "cancelled": false, "truncated": true,
+        }}),
+    )]);
+    assert_eq!(details_of(&capped), completed(None));
     // A cancel wins and has no exit code, whatever the payload says.
     let cancelled = capture_command_end(&[result(serde_json::json!(3), true)]);
     assert_eq!(
@@ -139,6 +149,33 @@ fn test_command_end_details_per_kind() {
     assert_eq!(end(&timed_out), Some((None, CommandEnd::TimedOut)));
     assert_eq!(end(&failed), Some((None, CommandEnd::Failed)));
     assert_eq!(end(&before_start), Some((None, CommandEnd::Failed)));
+}
+
+/// Issue #1740: the real timeout error carries the code and the fenced
+/// `aiText`; an unfenced notice with another code before it must not hide it.
+#[test]
+fn test_fenced_timeout_error_is_timed_out() {
+    let timeout = ssh_manager_core::ssh::SshError::Timeout.code();
+    let fenced = (
+        "chat-error",
+        serde_json::json!({"message": "timed out", "code": timeout,
+            "aiText": "<stderr>timed out</stderr>"}),
+    );
+    let notice = (
+        "chat-error",
+        serde_json::json!({"message": "notice", "code": "SSH_CHANNEL_ERROR"}),
+    );
+    for events in [vec![fenced.clone()], vec![notice.clone(), fenced.clone()]] {
+        let outcome = capture_command_end(&events);
+        let ActionOutcome::Failed { message, .. } = &outcome else {
+            panic!("{outcome:?}")
+        };
+        assert_eq!(message, "<stderr>timed out</stderr>");
+        assert_eq!(
+            details_of(&outcome).map(|d| (d.exit_code, d.end)),
+            Some((None, CommandEnd::TimedOut))
+        );
+    }
 }
 
 /// Issue #1740: a file action reports no command details.

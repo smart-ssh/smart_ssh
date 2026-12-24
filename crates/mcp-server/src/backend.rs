@@ -92,7 +92,10 @@ pub struct CommandOutcomeDetails {
 /// The way a shell command ended (see [`CommandOutcomeDetails`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandEnd {
-    /// The command ran to its end; `exit_code` says how it went.
+    /// The command produced a result; `exit_code` says how it went. It is
+    /// `None` when the result has no status: a run the app stopped at the
+    /// output cap, or one whose SSH stream ended without a status (a signal).
+    /// Those runs are not told apart from a normal end here.
     Completed,
     /// The user stopped it (the app's stop button or
     /// [`ApprovedCommand::cancel`](crate::extension::ApprovedCommand::cancel)).

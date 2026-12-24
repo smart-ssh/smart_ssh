@@ -371,7 +371,8 @@ impl ApprovedCommand {
         match done.as_ref() {
             Some(Ok(ActionOutcome::Approved { details, .. })) => {
                 // A backend that reports none for a result it produced:
-                // the command ran to its end, without a known code.
+                // a result without a known code, as for any run that ended
+                // without an exit status.
                 details.unwrap_or(CommandOutcomeDetails {
                     exit_code: None,
                     end: CommandEnd::Completed,
