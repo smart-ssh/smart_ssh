@@ -50,7 +50,15 @@ struct Run {
 /// confirmation (the run waits for the command slot, the password changes
 /// meanwhile); otherwise the user answers `decision` after the change.
 async fn run(at_decision: bool, at_run: bool, auto: bool, decision: ActionUserDecision) -> Run {
-    run_command(SUDO, false, at_decision, at_run, auto, decision).await
+    Box::pin(run_command(
+        SUDO,
+        false,
+        at_decision,
+        at_run,
+        auto,
+        decision,
+    ))
+    .await
 }
 
 fn failing() -> CommandOutput {
