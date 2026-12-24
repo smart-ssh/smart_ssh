@@ -144,8 +144,10 @@ pub struct ChatActionProposedPayload {
     pub auto_exec_rules: Vec<AutoExecRuleDto>,
     /// Issue #1855: only set for a command when an outgoing transform returned
     /// a preview that differs from the original text — what will be sent with
-    /// the non-secret substitutions applied ("Will run as:"). Passed through
-    /// the session redactor; never sent to the AI.
+    /// the non-secret substitutions applied ("Will run as:"), on a confirmation
+    /// card and on an automatic run (issue #2123). Passed through the session
+    /// redactor; never sent to the AI. The preview of an edited command comes
+    /// from `ConfirmationExplanationDto::outgoing_preview`.
     pub outgoing_preview: Option<String>,
 }
 

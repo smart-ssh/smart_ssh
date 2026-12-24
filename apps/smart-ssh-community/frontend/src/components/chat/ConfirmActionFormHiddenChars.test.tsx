@@ -1,6 +1,6 @@
 // The edit field of the confirmation shows hidden characters as escapes,
 // like the card: a textarea would draw a carriage return as a line break.
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { testI18n } from "../../testI18n";
@@ -35,12 +35,18 @@ describe("ConfirmActionForm with hidden characters", () => {
     expect(onRespond).toHaveBeenCalledWith("a1", { decision: "approve" });
   });
 
-  it("sends an edited command as shown", () => {
+  it("sends an edited command as shown", async () => {
     const onRespond = renderForm();
     const field = screen.getByRole("textbox", { name: "Command — editable" });
     fireEvent.change(field, { target: { value: "find /srv -name a\\recho" } });
+    // Execute waits until the explanation of the edit (and its preview) is in.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Execute" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Execute" }));
-    expect(onRespond).toHaveBeenCalledWith("a1", { decision: "editThenApprove", command: "find /srv -name a\\recho" });
+    expect(onRespond).toHaveBeenCalledWith("a1", {
+      decision: "editThenApprove",
+      command: "find /srv -name a\\recho",
+      shownPreviewToken: null,
+    });
   });
 
   it("drops the hint once the escapes are gone from the field", () => {
