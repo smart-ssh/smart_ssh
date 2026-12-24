@@ -185,7 +185,9 @@ Konfiguration beschreiben die Specs 0025, 0050, 0065 und 0072.
   werden in einer Transaktion der App-Datenbank geschrieben: Scheitert eines,
   bleibt beides unverändert. Eine unbekannte oder zwischenzeitlich gelöschte
   Kennung scheitert sauber ohne gespeicherten Key; ein leeres Key-Feld lässt
-  den gespeicherten Key unangetastet. Ein Key, der nach dem Trimmen leer ist, zählt als leer
+  den gespeicherten Key unangetastet. Ein Anbieter ohne gespeicherten
+  Key-Verweis (Erweiterungs-Art) nimmt keinen Key an; die Änderung scheitert
+  dann ohne Wirkung. Ein Key, der nach dem Trimmen leer ist, zählt als leer
   (Spec 0073).
 - **Löschen:** Konfiguration und alle Keys dieses Anbieters werden
   gemeinsam entfernt (`ai-provider:{Kennung}` und `ai-provider:{Kennung}:…`,

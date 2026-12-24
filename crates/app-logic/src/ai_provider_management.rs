@@ -150,7 +150,7 @@ pub async fn update(
     let api_key = config.api_key.clone();
     // The fields and a new key are written in one database transaction
     // (ADR 0178): either both change or neither does.
-    // The store writes it to the reference stored in the row it updates.
+    // The store writes a new key to the reference stored in the row it updates.
     let new_key = (!api_key.is_empty() && has_credential).then(|| SecretString::from(api_key));
     store
         .update_fields(&config.into_update(id), new_key.as_ref())

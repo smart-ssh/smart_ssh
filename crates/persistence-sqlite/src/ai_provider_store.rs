@@ -951,6 +951,26 @@ mod tests {
         assert_eq!(secret_value(&store, &r).await, None);
     }
 
+    // Issue #2264: the key lands under the reference stored in the row.
+    #[tokio::test]
+    async fn test_update_writes_the_key_to_the_stored_reference() {
+        let store = in_memory_ai_provider_store().await;
+        let config = make_config("Stored");
+        store.create(&config).await.unwrap();
+        let stored = config.credential_ref.clone().unwrap();
+        let canonical = CredentialRef::new(format!("ai-provider:{}", config.id.0));
+        assert_ne!(stored, canonical);
+
+        let key = SecretString::from("k".to_string());
+        store
+            .update_fields(&update_for(&config, "After"), Some(&key))
+            .await
+            .unwrap();
+
+        assert_eq!(secret_value(&store, &stored).await.as_deref(), Some("k"));
+        assert_eq!(secret_value(&store, &canonical).await, None);
+    }
+
     // Issue #2264: a provider without a stored reference cannot take a key,
     // and the field change is rolled back with it.
     #[tokio::test]
