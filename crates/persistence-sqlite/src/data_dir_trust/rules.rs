@@ -162,10 +162,27 @@ pub(crate) fn reserved_component(name: &str) -> bool {
     false
 }
 
-/// Whether a prefix is the device namespace (`\\.\`), which reaches devices
-/// instead of folders.
+fn is_separator(c: char) -> bool {
+    matches!(c, '\\' | '/')
+}
+
+/// Splits a prefix that starts with two separators (of either kind, as Win32
+/// accepts both) into its first component and the rest.
+fn after_double_separator(prefix: &str) -> Option<(&str, &str)> {
+    let mut chars = prefix.chars();
+    match (chars.next(), chars.next()) {
+        (Some(a), Some(b)) if is_separator(a) && is_separator(b) => {
+            let rest = &prefix[2..];
+            Some(rest.split_once(is_separator).unwrap_or((rest, "")))
+        }
+        _ => None,
+    }
+}
+
+/// Whether a prefix is the device namespace (`\\.\`, in any mix of `\` and
+/// `/`), which reaches devices instead of folders.
 pub(crate) fn device_namespace_prefix(prefix: &str) -> bool {
-    prefix.starts_with("\\\\.\\") || prefix.starts_with("//./")
+    after_double_separator(prefix).is_some_and(|(first, _)| first == ".")
 }
 
 /// Whether a link target is drive-relative (`C:foo`, `C:`): it depends on the
@@ -182,48 +199,77 @@ pub(crate) fn drive_relative_target(target: &str) -> bool {
 }
 
 /// The DOS device name a path prefix goes through (`C:`, `\\?\D:`,
-/// `\\?\Volume{GUID}`), exactly as Windows opens it, if any. A UNC prefix
-/// (`\\server\share`, `\\?\UNC\…`) names no DOS device and returns `Ok(None)`; the
-/// device namespace (`\\.\`) is not judged here, callers refuse it first.
-/// A verbatim name is passed to the object manager unchanged, so only a
-/// conservative character set (letters, digits, `_`, `-`, `{`, `}`) is
-/// accepted; anything else, a verbatim prefix written with `/` (which Windows
-/// does not treat as verbatim) and an empty name do not map one-to-one onto
-/// the name that would be queried and are refused.
+/// `\\?\Volume{GUID}`), exactly as Windows opens it, if any. The decision is
+/// on the kind of the prefix, and only these kinds are accepted: a drive
+/// (`C:`), a verbatim drive (`\\?\C:`), a plain verbatim name
+/// (`\\?\Volume{GUID}`: letters, digits, `_`, `-`, `{`, `}`, passed to the
+/// object manager unchanged) and a UNC share (`\\server\share`,
+/// `\\?\UNC\server\share`, the only kinds that name no DOS device and return
+/// `Ok(None)`). Every other kind is refused, in particular any prefix that
+/// starts with two separators and then `?` but is not spelled exactly
+/// `\\?\` (Windows does not treat it as verbatim, so it would be queried
+/// under another name), the device namespace (`\\.\`, also refused earlier
+/// by callers), a drive-relative or otherwise malformed drive and an empty
+/// name.
 pub(crate) fn prefix_dos_device_name(prefix: &str) -> Result<Option<String>, String> {
-    if let Some(rest) = prefix.strip_prefix("\\\\?\\") {
-        let unc = rest
+    let refuse = |why: &str| Err(format!("the path prefix {prefix} {why}"));
+    let Some((first, rest)) = after_double_separator(prefix) else {
+        return if is_drive(prefix) {
+            Ok(Some(prefix.to_owned()))
+        } else {
+            refuse("is not a drive, a verbatim name or a UNC share")
+        };
+    };
+    if first == "?" {
+        let Some(name) = prefix.strip_prefix("\\\\?\\") else {
+            return refuse("mixes verbatim and forward slashes");
+        };
+        if let Some(share) = name
             .get(..4)
-            .is_some_and(|p| p.eq_ignore_ascii_case("UNC\\"));
-        if unc || rest.eq_ignore_ascii_case("UNC") {
-            return Ok(None);
+            .filter(|p| p.eq_ignore_ascii_case("UNC\\"))
+            .and_then(|_| name.get(4..))
+        {
+            return if is_server_share(share) {
+                Ok(None)
+            } else {
+                refuse("is not a UNC share")
+            };
         }
-        let mut chars = rest.chars();
-        let drive = matches!(
-            (chars.next(), chars.next(), chars.next()),
-            (Some(l), Some(':'), None) if l.is_ascii_alphabetic()
-        );
-        let plain = !rest.is_empty()
-            && rest
+        let plain = !name.is_empty()
+            && name
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '{' | '}'));
-        return if drive || plain {
-            Ok(Some(rest.to_owned()))
+        return if is_drive(name) || plain {
+            Ok(Some(name.to_owned()))
         } else {
-            Err(format!(
-                "the verbatim path prefix {prefix} names no plain DOS device"
-            ))
+            refuse("names no plain DOS device")
         };
     }
-    if prefix.starts_with("//?/") || prefix.starts_with("\\\\?/") || prefix.starts_with("/\\?\\") {
-        return Err(format!(
-            "the path prefix {prefix} mixes verbatim and forward slashes"
-        ));
+    if first == "." {
+        return refuse("names a device");
     }
-    if prefix.starts_with("\\\\") || prefix.starts_with("//") {
-        return Ok(None);
+    if is_server_share(&prefix[2..]) && !first.is_empty() && !rest.is_empty() {
+        Ok(None)
+    } else {
+        refuse("is not a UNC share")
     }
-    Ok(Some(prefix.to_owned()))
+}
+
+fn is_drive(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!(
+        (chars.next(), chars.next(), chars.next()),
+        (Some(l), Some(':'), None) if l.is_ascii_alphabetic()
+    )
+}
+
+/// `server<sep>share`, both non-empty, nothing after.
+fn is_server_share(text: &str) -> bool {
+    let mut parts = text.split(is_separator);
+    matches!(
+        (parts.next(), parts.next(), parts.next()),
+        (Some(server), Some(share), None) if !server.is_empty() && !share.is_empty()
+    )
 }
 
 /// Whether the DOS device target of a name (`QueryDosDevice`) is exactly a

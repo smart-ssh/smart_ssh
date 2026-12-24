@@ -240,6 +240,9 @@ mod chain_rules {
     fn test_device_namespace_and_drive_relative_target() {
         assert!(device_namespace_prefix("\\\\.\\C:"));
         assert!(!device_namespace_prefix("\\\\?\\C:"));
+        for mixed in ["//./C:", "\\\\./C:", "/\\.\\C:", "\\/.\\C:"] {
+            assert!(device_namespace_prefix(mixed), "{mixed}");
+        }
         for bad in ["C:foo", "c:", "D:..\\x", "C:foo\\bar"] {
             assert!(drive_relative_target(bad), "{bad}");
         }
@@ -258,7 +261,8 @@ mod chain_rules {
         assert_eq!(name("\\\\srv\\share"), None);
         assert_eq!(name("//srv/share"), None);
         assert_eq!(name("\\\\?\\UNC\\srv\\share"), None);
-        assert_eq!(name("\\\\?\\unc"), None);
+        assert_eq!(name("\\\\?\\unc").as_deref(), Some("unc"));
+        assert_eq!(name("//srv\\share").as_deref(), None);
         // A name that would not be queried one-to-one is refused.
         for bad in [
             "\\\\?\\",
@@ -270,6 +274,25 @@ mod chain_rules {
             "//?/ALIAS",
             "//?/C:",
             "\\\\?/C:",
+            "/\\?\\C:",
+            "/\\?/C:",
+            "\\\\?/UNC/srv/share",
+            "//?\\C:",
+            "\\\\.\\C:",
+            "//./C:",
+            "\\\\./C:",
+            "/\\.\\C:",
+            "\\\\\\srv\\share",
+            "\\\\srv",
+            "\\\\srv\\",
+            "\\\\srv\\share\\more",
+            "\\\\?\\UNC\\srv",
+            "\\\\?\\UNC\\srv\\share\\x",
+            "C:x",
+            "C:\\",
+            "1:",
+            "",
+            "srv",
         ] {
             assert!(prefix_dos_device_name(bad).is_err(), "{bad}");
         }
