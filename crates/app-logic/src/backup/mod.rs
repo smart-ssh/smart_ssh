@@ -15,6 +15,8 @@ mod tests_delete_server;
 #[cfg(test)]
 mod tests_host_keys;
 #[cfg(test)]
+mod tests_provider_keys;
+#[cfg(test)]
 mod tests_security_settings;
 mod validate;
 
