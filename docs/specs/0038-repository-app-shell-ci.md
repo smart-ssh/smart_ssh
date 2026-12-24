@@ -170,8 +170,10 @@ Bearbeitungsfeld, verschwindet die Zeile des vorgeschlagenen Textes, solange das
 Feld davon abweicht; stattdessen zeigt die Karte die Vorschau des bearbeiteten
 Textes (nichts, wenn es keine abweichende gibt). „Ausführen“ ist für einen
 bearbeiteten Befehl gesperrt, bis diese Vorschau berechnet ist (bei einem
-Fehler der Berechnung bleibt es gesperrt); die Bestätigung gilt genau für die
-gezeigte Vorschau: Weicht die beim Ausführen neu berechnete Vorschau davon ab,
+Fehler der Berechnung bleibt es gesperrt, und die Karte nennt den nächsten
+Schritt: den Befehl erneut bearbeiten oder ablehnen); eine leere Vorschau wird
+ausdrücklich als „(leerer Text)“ gezeigt; die Bestätigung gilt genau für die
+gezeigte Vorschau, auch hinter maskierten Werten: Weicht die beim Ausführen neu berechnete Vorschau davon ab,
 wird der Befehl abgelehnt und nicht ausgeführt. Die Karte eines wegen der
 Vorschau blockierten bearbeiteten Befehls zeigt die Vorschau und die strengere
 Bewertung. Die Vorschau geht nie an den KI-Anbieter oder in einen Prompt und läuft vor Anzeige durch den

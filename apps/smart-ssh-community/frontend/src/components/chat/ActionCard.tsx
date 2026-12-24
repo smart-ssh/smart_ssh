@@ -311,7 +311,6 @@ export function RunningCommandIndicator({
   );
 }
 
-/** Confirmation form of a pending action: editable command (with staged filter rules) and Deny/Execute; calls `onRespond` with `deny`, `approve` or `editThenApprove`. */
 /** The text a transform would send. An empty one is shown as such: hiding it
  * would leave the card looking as if it had no preview. */
 function PreviewText({ text }: { text: string }) {
@@ -322,6 +321,7 @@ function PreviewText({ text }: { text: string }) {
   return <CommandBlock command={text} struck={false} />;
 }
 
+/** Confirmation form of a pending action: editable command (with staged filter rules) and Deny/Execute; calls `onRespond` with `deny`, `approve` or `editThenApprove`. */
 export function ConfirmActionForm({
   actionId,
   initialCommand,
