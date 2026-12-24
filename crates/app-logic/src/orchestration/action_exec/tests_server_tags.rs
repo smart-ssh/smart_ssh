@@ -836,6 +836,7 @@ mod with_the_lock_held {
     struct Outcome {
         events: Vec<(String, serde_json::Value)>,
         sent: usize,
+        sftp_calls: Vec<String>,
         /// The decisions of the activity log (and ledger), in order.
         decisions: Vec<ActivityDecisionOutcome>,
     }
@@ -863,11 +864,8 @@ mod with_the_lock_held {
         let executed = transport.executed_handle();
         let mut session = test_session_allowing_everything(vec![AiEvent::Done], transport);
         session.set_server_id_for_tests(id);
-        session
-            .set_sftp_for_tests(Box::new(
-                MockSftpSession::new().with_file(PATH, b"data".to_vec()),
-            ))
-            .await;
+        let sftp = MockSftpSession::new().with_file(PATH, b"data".to_vec());
+        session.set_sftp_for_tests(Box::new(sftp.clone())).await;
         let (session, activity) = observed(session);
         let action = match held {
             Held::Transport => AiAction::SuggestCommand {
@@ -968,6 +966,7 @@ mod with_the_lock_held {
         Outcome {
             events,
             sent,
+            sftp_calls: sftp.calls(),
             decisions,
         }
     }
@@ -1000,6 +999,7 @@ mod with_the_lock_held {
     #[tokio::test]
     async fn test_tags_changed_while_waiting_for_the_sftp_lock_reads_nothing() {
         let out = Box::pin(run(Held::Sftp, true, ActionUserDecision::Deny)).await;
+        assert!(out.sftp_calls.is_empty(), "{:?}", out.sftp_calls);
         assert_eq!(count(&out.events, "action-decision-escalated"), 1);
         assert_eq!(
             count(&out.events, "chat-action-result"),

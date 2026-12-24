@@ -796,8 +796,8 @@ async fn run_approved(
 ) -> bool {
     // The "auto approved" entry precedes the send. For a command it is
     // recorded by the scope check itself, once the scope holds with the locks
-    // held, so an action turned into a confirmation never carries one; a file
-    // write has no in-lock check and records it up front.
+    // held, so an action turned into a confirmation never carries one; any
+    // other action that records a decision does it up front.
     let approval = records_decision(&action).then(|| {
         (
             ledger_source_for_origin(&ctx.origin),
