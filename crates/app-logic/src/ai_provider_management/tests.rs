@@ -574,13 +574,12 @@ async fn test_update_of_a_deleted_provider_is_not_found_and_stores_no_key() {
     assert!(creds.get(&credential_ref_for(id)).is_err());
 }
 
-/// Counterpart of the interleaving test that failed on the old two-step
-/// update (row written, then key through the credential store, so a delete in
-/// between left an orphaned key): the key now only ever lands in the same
-/// transaction as the row, so after a delete — before or after the update —
-/// neither the provider nor its key exists.
+/// Outcome check: after a delete, with or without a following update, neither
+/// the provider nor its key exists. Atomicity of the row and key writes is
+/// proven in `persistence-sqlite` by
+/// `test_update_with_failing_key_write_changes_nothing`.
 #[tokio::test(flavor = "multi_thread")]
-async fn test_update_never_leaves_a_key_for_a_provider_deleted_meanwhile() {
+async fn test_update_after_delete_leaves_no_key() {
     let (_d, db) = db().await;
     let store = db.ai_provider_store();
     let creds = db.credential_store(tokio::runtime::Handle::current());
