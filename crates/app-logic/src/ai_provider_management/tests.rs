@@ -566,7 +566,7 @@ impl CredentialStore for ChangeSetAfterSet<'_> {
 /// Issue #2272: a change set between the key write and the row write must not
 /// drop the new key as unowned; the row is written first.
 #[tokio::test(flavor = "multi_thread")]
-async fn test_add_survives_a_change_set_between_its_two_writes() {
+async fn test_add_writes_the_row_first_so_a_change_set_between_the_writes_keeps_the_key() {
     let (_d, db) = db().await;
     let store = db.ai_provider_store();
     let creds = db.credential_store(tokio::runtime::Handle::current());
@@ -576,4 +576,46 @@ async fn test_add_survives_a_change_set_between_its_two_writes() {
     };
     let id = add_acme_with_key(&store, &wrapped).await;
     assert!(creds.get(&credential_ref_for(id)).is_ok());
+}
+
+/// A credential store whose `set` always fails.
+struct FailingSet;
+
+impl CredentialStore for FailingSet {
+    fn get(&self, r: &ssh_manager_core::profiles::CredentialRef) -> CredentialResult<SecretString> {
+        Err(ssh_manager_core::profiles::CredentialError::NotFound(
+            r.clone(),
+        ))
+    }
+    fn set(
+        &self,
+        _r: &ssh_manager_core::profiles::CredentialRef,
+        _value: SecretString,
+    ) -> CredentialResult<()> {
+        Err(ssh_manager_core::profiles::CredentialError::Backend(
+            "store refused".into(),
+        ))
+    }
+    fn delete(&self, _r: &ssh_manager_core::profiles::CredentialRef) -> CredentialResult<()> {
+        Ok(())
+    }
+}
+
+/// Spec 0007: when the key cannot be stored, `add` fails and leaves no
+/// provider row behind (the row is written first and removed again).
+#[tokio::test(flavor = "multi_thread")]
+async fn test_add_removes_the_row_when_storing_the_key_fails() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let acme = Acme::arc(true);
+    let result = add(
+        &store,
+        &FailingSet,
+        &registry(&acme),
+        input("acme", serde_json::json!({"region": "eu"}), "key-1"),
+    )
+    .await;
+    assert!(result.is_err());
+    let rows = list(&store, &registry(&acme)).await.unwrap();
+    assert!(rows.is_empty(), "no provider row is left behind");
 }

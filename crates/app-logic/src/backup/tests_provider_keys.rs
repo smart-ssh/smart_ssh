@@ -21,6 +21,9 @@ fn stray_owners(ai: Uuid) -> Vec<String> {
         format!("ai-provider:{}", ai.simple()),
         format!("ai-provider:{{{ai}}}"),
         format!("ai-provider:{ai}\n"),
+        format!("ai-provider:{ai}\t"),
+        format!("ai-provider:urn:uuid:{ai}"),
+        format!("ai-provider::{ai}"),
     ]
 }
 
@@ -190,39 +193,50 @@ fn validation_refuses_an_entry_that_only_starts_with_a_provider_id() {
     assert!(super::validate::validate(&snap).is_ok());
     snap.secrets.push(stray(&format!("ai-provider:{ai}:extra")));
     assert!(super::validate::validate(&snap).is_err());
+    // Another case of the kind is not a provider key at all: refused too.
+    snap.secrets.pop();
+    snap.secrets.push(stray(&format!("AI-PROVIDER:{ai}")));
+    assert!(super::validate::validate(&snap).is_err());
 }
 
 fn build_plain() -> Snapshot {
     build("P", 2, 1, 1)
 }
 
-/// The key of an extension-kind provider that has one stays (AC 7).
+/// The key of an extension-kind provider stays (AC 7), with and without a
+/// credential reference on the provider row.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_key_of_an_extension_provider_stays() {
-    let f = empty_fixture().await;
-    let mut snap = build("P", 1, 1, 1);
-    let mut ai = snap.ai_providers[0].clone();
-    ai.id = Uuid::new_v4();
-    ai.provider_type = "extension".into();
-    ai.is_active = false;
-    ai.extension_kind = Some("acme".into());
-    ai.extension_settings = Some("{}".into());
-    ai.credential_ref = Some(format!("ai-provider:{}", ai.id));
-    let key = format!("ai-provider:{}", ai.id);
-    snap.ai_providers.push(ai);
-    snap.secrets.push(SecretRow {
-        owner_ref: key.clone(),
-        value: "ext-key".into(),
-    });
-    seed(&f, &snap).await;
-    let read = state(&f).await;
-    apply_changes_expecting(&f.backup, &f.host_keys, &rename_group(&read), &read.token())
-        .await
-        .unwrap();
-    assert!(stored_refs(&f).await.contains(&key));
-    let mut copy = snap.clone();
-    copy.limit_then_leave_out_unowned().unwrap();
-    assert_eq!(copy.secrets.len(), snap.secrets.len());
+    for with_ref in [true, false] {
+        let f = empty_fixture().await;
+        let mut snap = build("P", 1, 1, 1);
+        let mut ai = snap.ai_providers[0].clone();
+        ai.id = Uuid::new_v4();
+        ai.provider_type = "extension".into();
+        ai.is_active = false;
+        ai.extension_kind = Some("acme".into());
+        ai.extension_settings = Some("{}".into());
+        let key = format!("ai-provider:{}", ai.id);
+        ai.credential_ref = with_ref.then(|| key.clone());
+        snap.ai_providers.push(ai);
+        snap.secrets.push(SecretRow {
+            owner_ref: key.clone(),
+            value: "ext-key".into(),
+        });
+        seed(&f, &snap).await;
+        let read = state(&f).await;
+        apply_changes_expecting(&f.backup, &f.host_keys, &rename_group(&read), &read.token())
+            .await
+            .unwrap();
+        assert!(stored_refs(&f).await.contains(&key), "with_ref {with_ref}");
+        let mut copy = snap.clone();
+        copy.limit_then_leave_out_unowned().unwrap();
+        assert_eq!(
+            copy.secrets.len(),
+            snap.secrets.len(),
+            "with_ref {with_ref}"
+        );
+    }
 }
 
 /// The limits run on the content as read, before entries are left out
@@ -243,6 +257,13 @@ async fn the_limits_apply_to_stray_entries_on_import_and_change_sets() {
     long.secrets
         .push(stray(&format!("ai-provider:{ai}{}", "x".repeat(70_000))));
     padded.push(long);
+
+    let mut big = base.clone();
+    big.secrets.push(SecretRow {
+        owner_ref: format!("ai-provider:{ai}:extra"),
+        value: "x".repeat(4 * 1024 * 1024 + 1),
+    });
+    padded.push(big);
 
     let mut many = base;
     for i in 0..50_001 {
@@ -272,5 +293,13 @@ async fn the_limits_apply_to_stray_entries_on_import_and_change_sets() {
         snap.ai_providers[0].id,
         "x".repeat(70_000)
     ))));
+    assert!(apply_changes(&f.backup, &f.host_keys, &cs).await.is_err());
+
+    // So is one whose stray entry has a too long value.
+    let mut cs = rename_group(&snap);
+    cs.secrets.push(Change::Upsert(SecretRow {
+        owner_ref: format!("ai-provider:{}:extra", snap.ai_providers[0].id),
+        value: "x".repeat(4 * 1024 * 1024 + 1),
+    }));
     assert!(apply_changes(&f.backup, &f.host_keys, &cs).await.is_err());
 }

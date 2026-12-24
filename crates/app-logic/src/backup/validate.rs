@@ -158,7 +158,7 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
     ensure(s.groups.len() <= MAX_GROUPS, "too many folders")?;
     ensure(s.rules.len() <= MAX_RULES, "too many rules")?;
     ensure(s.notes.len() <= MAX_NOTES, "too many note revisions")?;
-    ensure(s.secrets.len() <= MAX_SECRETS, "too many credentials")?;
+    validate_secret_limits(s)?;
     ensure(
         s.ai_providers.len() <= MAX_AI_PROVIDERS,
         "too many providers",
@@ -386,17 +386,7 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
         .iter()
         .map(|id| format!("ai-provider:{id}"))
         .collect();
-    let mut secret_seen = HashSet::new();
     for sec in &s.secrets {
-        ensure(
-            sec.owner_ref.len() <= MAX_TEXT,
-            "a text exceeds the length limit",
-        )?;
-        long_text(&sec.value)?;
-        ensure(
-            secret_seen.insert(sec.owner_ref.as_str()),
-            "a credential occurs twice",
-        )?;
         let (kind, rest) = sec
             .owner_ref
             .split_once(':')
