@@ -1224,20 +1224,19 @@ mod windows {
     #[test]
     fn test_reserved_device_name_in_path_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
-        for name in ["nul", "COM1.txt", "x::$INDEX_ALLOCATION"] {
+        for name in ["nul", "COM1.txt", "dir::$INDEX_ALLOCATION"] {
             let err = check_data_dir(&tmp.path().join(name)).unwrap_err();
             // `std::path::absolute` maps a last segment that is a device name
-            // to the `\\.\` namespace, which is refused as a device. It also
-            // reads `x::$INDEX_ALLOCATION` as the drive `X:` plus a relative
-            // part, so the walk refuses it as a drive that is no local volume
-            // (or does not exist); every spelling is a refusal.
-            assert!(
-                err.contains("reserved device name")
-                    || err.contains("names a device")
-                    || err.contains("cannot tell what the device")
-                    || err.contains("is not a local volume"),
-                "{name}: {err}"
-            );
+            // to the `\\.\` namespace, which is refused as a device; the
+            // other names reach the component rule.
+            if name == "nul" {
+                assert!(
+                    err.contains("reserved device name") || err.contains("names a device"),
+                    "{name}: {err}"
+                );
+            } else {
+                assert!(err.contains("reserved device name"), "{name}: {err}");
+            }
         }
         // The same names through the device namespace are refused as devices.
         let err = check_data_dir(std::path::Path::new("\\\\.\\nul")).unwrap_err();
