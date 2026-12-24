@@ -34,7 +34,9 @@ pub async fn open_terminal(
     // Standardgröße, bis das Frontend die tatsächliche Terminal-Größe
     // per `terminal_resize` meldet (Spec 0007 Abschnitt 4 sieht für
     // `open_terminal` selbst keinen Größen-Parameter vor).
-    let (shell, start) =
+    // Issue #2219: the connection is captured under the lock the shell open
+    // holds, so a reconnect landing during the open cannot adopt the old shell.
+    let (shell, start, opened_on) =
         open_shell_in_start_directory(&session, PtySize { cols: 80, rows: 24 }).await?;
 
     let (tx, rx) = mpsc::channel(app_logic::session::TERMINAL_COMMAND_CAPACITY);
@@ -42,6 +44,7 @@ pub async fn open_terminal(
     spawn_terminal_actor(
         session_id,
         Arc::clone(&session),
+        opened_on,
         shell,
         rx,
         Arc::new(TauriEventEmitter(app.clone())) as Arc<dyn EventEmitter>,

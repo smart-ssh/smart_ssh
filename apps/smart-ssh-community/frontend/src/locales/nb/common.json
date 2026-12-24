@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Angi et lokalt program per filtype som brukes til “Åpne lokalt”. Uten oppføring brukes operativsystemets standardprogram.",
     "extensionLabel": "Filendelse",
-    "appPathPlaceholder": "Sti til program",
-    "browse": "Bla gjennom…",
+    "chooseProgram": "Velg program…",
     "remove": "Fjern rad",
     "addRow": "+ Tilordning",
-    "save": "Lagre",
-    "saved": "Lagret!",
-    "saveFailed": "Lagring mislyktes.",
     "loadFailed": "Kunne ikke laste filtypetilordningene.",
-    "pickAppTitle": "Velg program"
+    "pickAppTitle": "Velg program",
+    "invalidExtension": "Skriv inn én filendelse som .conf – uten mellomrom, skråstreker eller flere punktum."
   },
   "featureLocked": {
     "title": "Denne funksjonen krever en betalt plan",
@@ -440,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",
-    "hiddenCharsHint": "Inneholder skjulte tegn som vises som escape-sekvenser; ved redigering sendes de slik de står.",
+    "hiddenCharsHint": "Inneholder skjulte tegn vist som escape-sekvenser. Fjern dem etter en endring for å kjøre kommandoen.",
+    "hiddenCharsBlocked": "Den redigerte kommandoen inneholder skjulte tegn eller deres escape-sekvenser: {{escapes}}. Fjern dem for å kjøre den.",
     "execute": "Kjør",
     "deny": "Nekt",
     "scopeThisServer": "Denne serveren",

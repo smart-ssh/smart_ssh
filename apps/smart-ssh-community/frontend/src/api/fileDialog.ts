@@ -18,7 +18,7 @@ export async function pickAndReadTextFile(title: string): Promise<string | null>
  * nicht um Dateiinhalt (`AuthMethod::IdentityFile { path }` speichert den
  * Pfad, wie der Nutzer ihn angibt, s. Spec 0076 A-1/§4.4). Der Aufruf bleibt
  * deshalb im Webview, wie bei anderen reinen Pfad-Auswahlen dieser App
- * (`FileTypeSettings.tsx`, `FileBrowserPanel.tsx`) — kein Backend-Umweg
+ * (`FileBrowserPanel.tsx`) — kein Backend-Umweg
  * nötig, weil hier nie Dateiinhalt zurückkommt, an dem sich die
  * `read_credential_file`-Begründung (Pfad bleibt beim Backend) festmachen
  * würde. `null`, falls der Dialog abgebrochen wurde.

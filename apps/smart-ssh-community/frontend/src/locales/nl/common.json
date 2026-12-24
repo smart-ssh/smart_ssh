@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Stel per bestandsextensie een lokale toepassing in voor \"Lokaal openen\". Zonder vermelding wordt de standaardtoepassing van het besturingssysteem gebruikt.",
     "extensionLabel": "Bestandsextensie",
-    "appPathPlaceholder": "Pad naar toepassing",
-    "browse": "Bladeren…",
+    "chooseProgram": "Programma kiezen…",
     "remove": "Rij verwijderen",
     "addRow": "+ Koppeling",
-    "save": "Opslaan",
-    "saved": "Opgeslagen!",
-    "saveFailed": "Opslaan mislukt.",
     "loadFailed": "Bestandstypekoppelingen konden niet worden geladen.",
-    "pickAppTitle": "Toepassing kiezen"
+    "pickAppTitle": "Toepassing kiezen",
+    "invalidExtension": "Voer één extensie in zoals .conf, zonder spaties, schuine strepen of extra punten."
   },
   "featureLocked": {
     "title": "Deze functie vereist een betaald abonnement",
@@ -440,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Opdracht — bewerkbaar",
-    "hiddenCharsHint": "Bevat verborgen tekens die als escape worden getoond; bij bewerken worden ze verzonden zoals ze er staan.",
+    "hiddenCharsHint": "Bevat verborgen tekens die als escape worden getoond. Verwijder ze na een wijziging om het commando uit te voeren.",
+    "hiddenCharsBlocked": "Het bewerkte commando bevat verborgen tekens of hun escapes: {{escapes}}. Verwijder ze om het uit te voeren.",
     "execute": "Uitvoeren",
     "deny": "Weigeren",
     "scopeThisServer": "Deze server",

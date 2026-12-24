@@ -147,6 +147,8 @@ pub use paths::{
 };
 pub use policy_store::{PolicyStoreError, SqlitePolicyStore, StoredRule};
 pub use prompt_history_store::{PromptHistoryStoreError, SqlitePromptHistoryStore};
-pub use security_store::{HostKeyRecord, SecurityMigrationState, SqliteSecurityStore};
+pub use security_store::{
+    HostKeyRecord, SecurityMigrationState, SqliteSecurityStore, FILE_TYPE_PROGRAMS_KEY,
+};
 pub use store::SqliteProfileStore;
 pub use time_zone::{device_time_zone_source, TimeZoneSource};

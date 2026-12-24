@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Lege pro Dateiendung ein lokales Programm fest, das beim \"Lokal öffnen\" verwendet wird. Ohne Eintrag wird das Standardprogramm des Betriebssystems genutzt.",
     "extensionLabel": "Dateiendung",
-    "appPathPlaceholder": "Pfad zum Programm",
-    "browse": "Durchsuchen…",
+    "chooseProgram": "Programm wählen…",
     "remove": "Zeile entfernen",
     "addRow": "+ Zuordnung",
-    "save": "Speichern",
-    "saved": "Gespeichert!",
-    "saveFailed": "Speichern fehlgeschlagen.",
     "loadFailed": "Dateityp-Zuordnungen konnten nicht geladen werden.",
-    "pickAppTitle": "Programm auswählen"
+    "pickAppTitle": "Programm auswählen",
+    "invalidExtension": "Gib genau eine Endung wie .conf ein – ohne Leerzeichen, Schrägstriche oder weitere Punkte."
   },
   "featureLocked": {
     "title": "Diese Funktion erfordert einen kostenpflichtigen Plan",
@@ -440,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando — editierbar",
-    "hiddenCharsHint": "Enthält versteckte Zeichen, die als Escape angezeigt werden; beim Bearbeiten werden sie so gesendet, wie sie dastehen.",
+    "hiddenCharsHint": "Enthält versteckte Zeichen, die als Escape angezeigt werden. Nach einer Änderung müssen sie entfernt werden, damit das Kommando läuft.",
+    "hiddenCharsBlocked": "Das bearbeitete Kommando enthält versteckte Zeichen oder deren Escapes: {{escapes}}. Entferne sie, um es auszuführen.",
     "execute": "Ausführen",
     "deny": "Ablehnen",
     "scopeThisServer": "Dieser Server",

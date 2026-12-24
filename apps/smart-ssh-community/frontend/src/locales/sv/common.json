@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Ange ett lokalt program per filändelse som ska användas för \"Öppna lokalt\". Utan post används operativsystemets standardprogram.",
     "extensionLabel": "Filändelse",
-    "appPathPlaceholder": "Sökväg till program",
-    "browse": "Bläddra…",
+    "chooseProgram": "Välj program…",
     "remove": "Ta bort rad",
     "addRow": "+ Koppling",
-    "save": "Spara",
-    "saved": "Sparat!",
-    "saveFailed": "Det gick inte att spara.",
     "loadFailed": "Det gick inte att läsa in filtypskopplingarna.",
-    "pickAppTitle": "Välj program"
+    "pickAppTitle": "Välj program",
+    "invalidExtension": "Ange en enda filändelse som .conf – utan blanksteg, snedstreck eller fler punkter."
   },
   "featureLocked": {
     "title": "Den här funktionen kräver en betald plan",
@@ -440,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando — redigerbart",
-    "hiddenCharsHint": "Innehåller dolda tecken som visas som escape-sekvenser; vid redigering skickas de som de står.",
+    "hiddenCharsHint": "Innehåller dolda tecken som visas som escape-sekvenser. Ta bort dem efter en ändring för att köra kommandot.",
+    "hiddenCharsBlocked": "Det ändrade kommandot innehåller dolda tecken eller deras escape-sekvenser: {{escapes}}. Ta bort dem för att köra det.",
     "execute": "Kör",
     "deny": "Neka",
     "scopeThisServer": "Den här servern",

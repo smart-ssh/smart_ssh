@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Fájlkiterjesztésenként megadható egy helyi alkalmazás a \"Megnyitás helyben\" művelethez. Bejegyzés nélkül az operációs rendszer alapértelmezett alkalmazása indul.",
     "extensionLabel": "Fájlkiterjesztés",
-    "appPathPlaceholder": "Az alkalmazás útvonala",
-    "browse": "Tallózás…",
+    "chooseProgram": "Program kiválasztása…",
     "remove": "Sor eltávolítása",
     "addRow": "+ Hozzárendelés",
-    "save": "Mentés",
-    "saved": "Mentve!",
-    "saveFailed": "A mentés sikertelen.",
     "loadFailed": "A fájltípus-hozzárendelések nem tölthetők be.",
-    "pickAppTitle": "Alkalmazás kiválasztása"
+    "pickAppTitle": "Alkalmazás kiválasztása",
+    "invalidExtension": "Adj meg egyetlen kiterjesztést, például .conf – szóköz, perjel és további pont nélkül."
   },
   "featureLocked": {
     "title": "Ehhez a funkcióhoz fizetős csomag szükséges",
@@ -440,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Parancs – szerkeszthető",
-    "hiddenCharsHint": "Rejtett karaktereket tartalmaz, amelyek escape-sorozatként jelennek meg; szerkesztéskor úgy küldjük el őket, ahogy írva vannak.",
+    "hiddenCharsHint": "Rejtett karaktereket tartalmaz, amelyek escape-szekvenciaként jelennek meg. Szerkesztés után távolítsa el őket a parancs futtatásához.",
+    "hiddenCharsBlocked": "A szerkesztett parancs rejtett karaktereket vagy azok escape-szekvenciáit tartalmazza: {{escapes}}. Távolítsa el őket a futtatáshoz.",
     "execute": "Végrehajtás",
     "deny": "Tiltás",
     "scopeThisServer": "Ez a szerver",

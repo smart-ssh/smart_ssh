@@ -177,7 +177,8 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
         ensure(settings.len() <= 64, "too many security settings")?;
         for e in settings {
             ensure(
-                crate::security_settings::is_valid_setting(&e.key, &e.value),
+                crate::security_settings::is_valid_setting(&e.key, &e.value)
+                    && e.key != crate::security_settings::FILE_TYPE_PROGRAMS_KEY,
                 "a security setting is not valid",
             )?;
         }

@@ -244,12 +244,20 @@ Nicht-Ziele:
 - **A12.1** Die Sicherheitseinstellungen (rote Befehle immer bestätigen,
   Risiko-Zweitmeinung, MCP-Schalter, freigegebene Server und
   Bestätigungs-Timeout, Leerlauf-Timeout der erhöhten Dateiübertragung, Tags
-  des lokalen Pseudo-Servers) und die vertrauten Host-Keys liegen in der
-  Datenbank. Einmalig beim Upgrade werden sie aus `settings.json` bzw.
-  `host_keys.json` geschrieben, zurückgelesen und verglichen, dann erst in
-  der Datei entfernt und als „umgezogen" in der Datenbank vermerkt; scheitert
+  des lokalen Pseudo-Servers, Programm je Dateiendung für „Lokal öffnen“,
+  Spec 0054 Teil 5) und die vertrauten Host-Keys liegen in der Datenbank. Das
+  Programm je Dateiendung wird auch dann noch einmalig aus `settings.json`
+  übernommen, wenn der Umzug der übrigen Einstellungen schon vermerkt ist;
+  danach wird die Datei dafür nie wieder gelesen. Einmalig beim Upgrade werden sie aus `settings.json` bzw.
+  `host_keys.json` geschrieben, zurückgelesen und verglichen, als
+  „umgezogen" in der Datenbank vermerkt und erst danach (sobald das
+  Store-Plugin da ist) in der Datei entfernt; scheitert
   ein Schritt davor, bleibt die Datei unverändert und es wird beim nächsten
-  Start erneut versucht. Nach dem Vermerk wird ein solcher Wert bzw. eine
+  Start erneut versucht. Bis ein Start den Umzug abschließt, sind
+  die Einstellungen nicht verfügbar (siehe unten: es gilt jeweils die sichere
+  Richtung), und die Datei bleibt die einzige Quelle; eine ungeprüfte
+  Änderung der Datei in dieser Zeit wird beim Umzug wie jeder andere Wert
+  geprüft. Nach dem Vermerk wird ein solcher Wert bzw. eine
   `host_keys.json` nie mehr gelesen (nur einmal als Warnung ohne Werte
   gemeldet und entfernt). Ein Lesefehler der Datenbank ist ein Fehler, nie
   „keine Einstellung" oder „kein bekannter Host": Rote Befehle verlangen dann
@@ -258,12 +266,13 @@ Nicht-Ziele:
   Sind die Tags des lokalen Pseudo-Servers nicht lesbar, zeigt die
   Serverliste den lokalen Eintrag ohne Tags (die entfernten Server bleiben
   sichtbar); Regeln, die von den Tags abhängen, scheitern weiterhin. Im
-  Master-Passwort-Modus läuft der Umzug nach dem Entsperren. Solange der Umzug
+  Master-Passwort-Modus läuft der Umzug nach dem Entsperren, noch bevor die
+  Oberfläche Befehle senden kann. Solange der Umzug
   aussteht, gelten die sichersten Werte (rote Befehle verlangen Bestätigung,
   Zweitmeinung nicht verfügbar); eine nicht lesbare `settings.json` lässt ihn
   ausstehen, und ein schon in der Datenbank stehender Wert wird nie von einem
   Wert aus der Datei überschrieben. Eine neu angelegte Datenbank (erster
-  Start, „neu beginnen") beginnt mit allen Vermerken (Einstellungen, Host-Keys, MCP-Token) auf
+  Start, „neu beginnen") beginnt mit allen Vermerken (Einstellungen, Host-Keys, MCP-Token, Programme je Dateiendung) auf
   „umgezogen", gesetzt vor der ersten Migration: eine
   vorhandene `settings.json`/`host_keys.json` wird dort nie gelesen, nur
   gemeldet und entfernt. Jede Sicherheitseinstellung wird beim
