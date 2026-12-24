@@ -1,7 +1,8 @@
 //! Issue #1725: more destructive command families are red, more credential
 //! files count as secret paths. One positive and one near-miss per family.
 
-use super::classifier::{secret_path_read_reason, RuleBasedRiskClassifier};
+use super::classifier::RuleBasedRiskClassifier;
+use super::secret_read::secret_path_read_reason;
 use super::types::RiskLevel;
 
 fn classify(command: &str) -> super::types::RiskAssessment {
@@ -542,5 +543,179 @@ fn a_large_bracket_glob_word_is_followed_or_asked_quickly() {
     let started = std::time::Instant::now();
     assert!(secret_path_read_reason(&format!("tar czf x.tgz ~/{word}")).is_some());
     assert!(secret_path_read_reason(&format!("cd ~ && tar czf x.tgz {word}")).is_some());
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+}
+
+// Issue #2263: redirection words next to the directory do not hide it.
+#[test]
+fn redirections_next_to_the_directory_do_not_hide_a_credential_directory() {
+    for c in [
+        // before the value of `--directory` (and its prefixes)
+        "tar c --directory >/dev/null /etc/ssl private",
+        "tar c --directory 2>/dev/null /etc/ssl private",
+        "tar c --directory </dev/null /etc/ssl private",
+        "tar c --directory 2>/dev/null 2>&1 /etc/ssl private",
+        "tar c --dir 2>/dev/null /etc/ssl private",
+        "tar c --directory 2>/dev/null ~/.config gcloud",
+        "tar c --direct </dev/null ~/.config gcloud",
+        "tar c --directory 2>/dev/null >/dev/null ~/.config gcloud",
+        "gtar c --directory 2>/dev/null /etc/ssl private",
+        "gtar cCf x.tgz ~/.config gcloud",
+        // between `cd` and its operand
+        "cd >/dev/null /etc/ssl && tar c private",
+        "cd 2>/dev/null /etc/ssl && tar c private",
+        "cd </dev/null ~/.config && tar c gcloud",
+        "cd 2>/dev/null >/dev/null ~/.config && tar c gcloud",
+        "pushd 2>/dev/null ~/.config && tar c gcloud",
+        // between `tar` and its dash-less bundle
+        "tar >/dev/null cCf x.tgz /etc/ssl private",
+        "tar 2>/dev/null cCf x.tgz /etc/ssl private",
+        "tar </dev/null cCf x.tgz ~/.config gcloud",
+        "tar 2>/dev/null >/dev/null cCf x.tgz /etc/ssl private",
+        "gtar 2>/dev/null cCf x.tgz /etc/ssl private",
+    ] {
+        assert!(secret_path_read_reason(c).is_some(), "{c}");
+    }
+    for c in [
+        "tar c --directory 2>/dev/null /tmp other",
+        "tar c --dir 2>/dev/null /tmp other",
+        "cd 2>/dev/null /tmp && tar c other",
+        "cd >/dev/null 2>&1 /tmp && tar c other",
+        "tar 2>/dev/null cCf x.tgz /tmp other",
+        "tar 2>/tmp/cache.log czf x.tgz a b",
+        "gtar 2>/dev/null czf x.tgz a b",
+    ] {
+        assert!(secret_path_read_reason(c).is_none(), "{c}");
+    }
+}
+
+#[test]
+fn gtar_is_rated_like_tar() {
+    for c in [
+        "tar cf - ~/.ssh",
+        "tar -C ~ -c .ssh",
+        "tar cCf x.tgz ~ .ssh",
+        "tar c --directory /etc/ssl private",
+        "cd ~/.config && tar c gcloud",
+        "tar czf x.tgz a b c",
+        "tar cCf x.tgz /tmp other",
+    ] {
+        let gnu = c.replacen("tar", "gtar", 1).replace("&& tar", "&& gtar");
+        assert_eq!(
+            secret_path_read_reason(c).is_some(),
+            secret_path_read_reason(&gnu).is_some(),
+            "{c}"
+        );
+    }
+}
+
+// Issue #2263: a `cd` operand that cannot be assessed does not drop a `dev`
+// operand found by the other reading, and redirection operators with `&`,
+// `|` or `;` do not cut the `cd`.
+#[test]
+fn dd_after_cd_into_dev_stays_red_next_to_redirections_and_unknown_operands() {
+    for c in [
+        "cd 2>/dev/null dev && dd if=x of=sdb",
+        "cd >$x dev && dd if=x of=sdb",
+        "cd >&2 dev && dd if=x of=sdb",
+        "cd >|log dev && dd if=x of=sdb",
+        "cd &>>log dev && dd if=x of=sdb",
+        "cd &>/dev/null dev && dd if=x of=sdb",
+        "cd >/dev/null $x dev && dd if=x of=sdb",
+        "cd 2>&1 dev && dd if=x of=sdb",
+        "cd>/dev/null dev && dd if=x of=sdb",
+        "pushd>/dev/null dev && dd if=x of=sdb",
+        "cd >;log dev && dd if=x of=sdb",
+        "cd >&- dev && dd if=x of=sdb",
+        "cd {fd}>/dev/null dev && dd if=x of=sdb",
+        // a glob operand in one reading keeps the `dev` of the other
+        "cd >*.log dev && dd if=x of=sdb",
+        "cd >l?g dev && dd if=x of=sdb",
+    ] {
+        assert_eq!(classify(c).server_risk, RiskLevel::Red, "{c}");
+    }
+    assert_ne!(
+        classify("cd >&2 /tmp && dd if=x of=img").server_risk,
+        RiskLevel::Red
+    );
+}
+
+#[test]
+fn credential_directory_behind_redirection_operators_with_ampersand_or_pipe() {
+    for c in [
+        "cd >&2 /etc/ssl && tar c private",
+        "cd 2>&1 /etc/ssl && tar c private",
+        "cd >|log /etc/ssl && tar c private",
+        "cd &>/dev/null /etc/ssl && tar c private",
+        "cd &>>log ~/.config && tar c gcloud",
+        "cd >&! /dev/null /etc/ssl && tar c private",
+        "cd >;log /etc/ssl && tar c private",
+        "cd>/dev/null /etc/ssl && tar c private",
+        // the command word is compared unquoted, and `$'...'` is tracked
+        "'cd'>/dev/null /etc/ssl && tar c private",
+        "\\cd>/dev/null ~/.config && tar c gcloud",
+        "\"pushd\">/dev/null ~/.config && tar c gcloud",
+        "echo $'\\'' ; cd>/dev/null /etc/ssl && tar c private",
+        // a closed descriptor, a named descriptor and a glob operand
+        "cd >&- /etc/ssl && tar c private",
+        "cd 2>&- ~/.config && tar c gcloud",
+        "cd <&- /etc/ssl && tar c private",
+        "tar c --directory 2>&- /etc/ssl private",
+        "tar cCf x.tgz {fd}>o /etc/ssl private",
+        "tar {my_fd}>&- cCf x.tgz /etc/ssl private",
+        "tar cCf x.tgz {my_fd}>&- ~/.config gcloud",
+        // a quoted or multi-digit number before a redirection: both readings
+        "tar -C '2'>/dev/null /etc/ssl private",
+        "tar -C 10>/dev/null /etc/ssl private",
+        "tar --directory '2'>/dev/null /etc/ssl private",
+        "cd 10>/dev/null /etc/ssl && tar c private",
+        "cd '2'>/dev/null /etc/ssl && tar c private",
+        "tar '2'>/dev/null cCf x.tgz /etc/ssl private",
+        "tar 10>/dev/null cCf x.tgz /etc/ssl private",
+        "cd >/dev/null /etc/ssl && tar c priv?te",
+        "cd {fd}>/dev/null /etc/ssl && tar c private*",
+        "cd 2>/dev/null /etc/ssl && tar c priv*",
+        "tar c --directory 2>/dev/null /etc/ssl priv*",
+        "pushd>/dev/null ~/.config && tar c gcloud",
+        "tar c --directory {fd}>/dev/null /etc/ssl private",
+        "tar c --directory >&! /dev/null /etc/ssl private",
+        "tar >&! /dev/null cCf x.tgz /etc/ssl private",
+    ] {
+        assert!(secret_path_read_reason(c).is_some(), "{c}");
+    }
+    for c in [
+        "cd >&2 /tmp && tar c other",
+        "cd >|log /tmp && tar c other",
+        "cd &>/dev/null /tmp && tar c other",
+        "cd >&- /tmp && tar c other",
+    ] {
+        assert!(secret_path_read_reason(c).is_none(), "{c}");
+    }
+}
+
+#[test]
+fn every_read_command_of_a_segment_is_checked() {
+    // The first read command of the segment is not the one that reads
+    // recursively or archives.
+    assert!(secret_path_read_reason("cat notes tar cf - ~/.ssh").is_some());
+    assert!(secret_path_read_reason("gtar tf x.tgz cat notes.txt").is_none());
+}
+
+#[test]
+fn a_redirection_after_a_multibyte_blank_is_read_without_panicking() {
+    for c in [
+        "echo\u{85}x>y",
+        "cd\u{a0}>&2 dev",
+        "é>&2 cd>x dev && dd of=sdb",
+    ] {
+        let _ = classify(c);
+    }
+}
+
+#[test]
+fn a_long_command_with_many_redirection_operators_is_scanned_in_linear_time() {
+    let command = format!("cd {}", "a>".repeat(100_000));
+    let started = std::time::Instant::now();
+    let _ = super::secret_read::cd_prefixes_found(&command);
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
 }

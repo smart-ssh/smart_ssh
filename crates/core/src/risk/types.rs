@@ -49,3 +49,29 @@ pub struct RiskAssessment {
     /// Lade-Indikator, solange eine aktivierte Zweitmeinung noch aussteht).
     pub ai_reviewed: bool,
 }
+
+/// Ergebnis der Secret-Pfad- bzw. `sftp-server`-Prüfung (Issue #109).
+/// Beide Varianten eskalieren gleich (`AutoExec` → `Confirm`); sie
+/// unterscheiden nur den Grund, den der Bestätigungsdialog nennt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandCheckFinding {
+    /// Die Prüfung hat einen Treffer gefunden.
+    Match(&'static str),
+    /// Das Kommando ließ sich nicht prüfen (Längen- oder
+    /// Verschachtelungsgrenze) — fail-safe wie ein Treffer behandelt.
+    NotAssessable(&'static str),
+}
+
+impl CommandCheckFinding {
+    /// Die deutsche Begründung, unabhängig von der Variante.
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::Match(reason) | Self::NotAssessable(reason) => reason,
+        }
+    }
+
+    /// `true`, wenn das Kommando nicht geprüft werden konnte.
+    pub fn is_not_assessable(&self) -> bool {
+        matches!(self, Self::NotAssessable(_))
+    }
+}

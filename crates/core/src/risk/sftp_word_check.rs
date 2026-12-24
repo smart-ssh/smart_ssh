@@ -1,7 +1,7 @@
 //! Quote-aware word check for `sftp-server` invocations (Issues #1208,
 //! #1230, #1232).
 
-use super::classifier::{shell_words, RESHELL_COMMANDS};
+use super::secret_read::{shell_words, ShellWord, RESHELL_COMMANDS};
 use super::wrapper_state::{WrapperState, WrapperStep};
 use crate::filter::{classify_sudo_option, SudoOption};
 
@@ -45,6 +45,56 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
     }
     // Original case (sudo options are case-sensitive); comparisons lowercase.
     let words = shell_words(command);
+    // A number or `{name}` before a redirection is a descriptor in some
+    // shells and an argument in others (`nice -n 10>f sftp-server` hands the
+    // program name to `-n` only in the second reading), and each shell
+    // decides every such word on its own (by its name, which shells accept
+    // differently): walk every combination of readings of the distinct
+    // doubtful words, a finding ends the walk. More distinct words than the
+    // cap cannot be covered, so the command is not assessable.
+    let mut distinct: Vec<(&str, bool)> = Vec::new();
+    for word in words.iter().filter(|w| w.doubtful_fd) {
+        let key = (word.text.as_str(), word.quoted);
+        if !distinct.contains(&key) {
+            distinct.push(key);
+        }
+    }
+    if distinct.len() > MAX_DOUBTFUL_WORDS {
+        return WordCheck::TooDeep;
+    }
+    let mut result = WordCheck::Clean;
+    for readings in 0u32..(1 << distinct.len()) {
+        let skipped: Vec<bool> = words
+            .iter()
+            .map(|word| {
+                word.redirection
+                    || (word.doubtful_fd
+                        && distinct
+                            .iter()
+                            .position(|key| *key == (word.text.as_str(), word.quoted))
+                            .is_some_and(|bit| readings >> bit & 1 == 1))
+            })
+            .collect();
+        match walk_words(&words, &skipped, depth, strict) {
+            WordCheck::Found => return WordCheck::Found,
+            WordCheck::TooDeep => result = WordCheck::TooDeep,
+            WordCheck::Clean => {}
+        }
+    }
+    result
+}
+
+/// Most distinct doubtful descriptor words read independently (2^n walks).
+const MAX_DOUBTFUL_WORDS: usize = 6;
+
+/// One reading of the words of a command (see [`sftp_server_word_check_mode`]):
+/// `skipped[i]` says whether word `i` is read as a redirection word.
+fn walk_words(
+    words: &[ShellWord],
+    skipped_words: &[bool],
+    depth: usize,
+    strict: bool,
+) -> WordCheck {
     let lower_texts: Vec<String> = words.iter().map(|w| w.text.to_lowercase()).collect();
     let name = |text: &str| text.rsplit('/').next().unwrap_or("").to_string();
     let has_reshell = lower_texts
@@ -67,7 +117,17 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
             in_wrapper = None;
             skip_argument = false;
         }
-        if at_command_position {
+        // The shell removes redirection words before it runs the program
+        // (`true &>/dev/null >/dev/null sftp-server`), so one between the
+        // prefix words and the program must not end the command position.
+        // The word behind `&>` is both a redirection target (bash) and the
+        // start of a new stage (dash), so it is still looked at below.
+        // Such a word is still looked at for the program name and for code
+        // it hands to a shell (`sh <<< "sftp-server"`); only its effect on
+        // the command position is skipped.
+        let is_redirection = skipped_words[idx];
+        let skipped = is_redirection && !word.stage_start;
+        if at_command_position && !skipped {
             if let Some(state) = in_wrapper.as_mut() {
                 match state.step(&word.text, &mut skip_argument) {
                     WrapperStep::Skip => continue,
@@ -118,7 +178,7 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
                 return nested;
             }
         }
-        if at_command_position {
+        if at_command_position && !skipped {
             if word_name == "sudo" || word_name == "doas" {
                 in_sudo_options = Some(if word_name == "sudo" { "sudo" } else { "doas" });
             }
@@ -133,6 +193,13 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
                 in_wrapper = Some(state);
             }
             at_command_position = is_prefix;
+        }
+        if is_redirection && word.stage_start {
+            // Dash reading of `&>f`: `f` is a redirection target, the
+            // command position of the new stage is still ahead.
+            at_command_position = true;
+            in_sudo_options = None;
+            in_wrapper = None;
         }
     }
     WordCheck::Clean

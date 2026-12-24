@@ -1976,7 +1976,7 @@ fn test_upper_case_sudo_option_does_not_hide_the_command() {
 /// hard blacklist see it; the two lists cannot drift apart.
 #[test]
 fn test_reshell_commands_are_unwrapped_by_the_filter() {
-    let missing: Vec<&str> = super::classifier::RESHELL_COMMANDS
+    let missing: Vec<&str> = super::secret_read::RESHELL_COMMANDS
         .iter()
         .copied()
         .filter(|program| !crate::filter::runs_given_commands(program))
