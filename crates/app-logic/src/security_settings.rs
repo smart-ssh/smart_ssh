@@ -315,6 +315,22 @@ mod tests {
         Ok(())
     }
 
+    /// The move hands the keys it found back for removal, before and after the
+    /// marker, and touches no file itself.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_2111_the_move_returns_the_keys_found_in_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(dir.path()).await;
+        let file = FakeFile::new(&[("redRiskAlwaysConfirm", json!(false))]);
+
+        let first = migrate_security_settings(&db, &file).await.unwrap();
+        let again = migrate_security_settings(&db, &file).await.unwrap();
+
+        assert_eq!(first, vec!["redRiskAlwaysConfirm".to_string()]);
+        assert_eq!(again, first, "after the marker the key is returned too");
+        assert_eq!(file.0.lock().unwrap().len(), 1, "the move removes nothing");
+    }
+
     async fn db(dir: &std::path::Path) -> SqliteSecurityStore {
         SqliteProfileStore::connect_plaintext(&dir.join("db.sqlite"))
             .await

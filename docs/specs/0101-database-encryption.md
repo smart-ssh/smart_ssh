@@ -249,8 +249,9 @@ Nicht-Ziele:
   Programm je Dateiendung wird auch dann noch einmalig aus `settings.json`
   übernommen, wenn der Umzug der übrigen Einstellungen schon vermerkt ist;
   danach wird die Datei dafür nie wieder gelesen. Einmalig beim Upgrade werden sie aus `settings.json` bzw.
-  `host_keys.json` geschrieben, zurückgelesen und verglichen, dann erst in
-  der Datei entfernt und als „umgezogen" in der Datenbank vermerkt; scheitert
+  `host_keys.json` geschrieben, zurückgelesen und verglichen, als
+  „umgezogen" in der Datenbank vermerkt und erst danach (sobald das
+  Store-Plugin da ist) in der Datei entfernt; scheitert
   ein Schritt davor, bleibt die Datei unverändert und es wird beim nächsten
   Start erneut versucht. Bis ein Start den Umzug abschließt, sind
   die Einstellungen nicht verfügbar (siehe unten: es gilt jeweils die sichere
