@@ -573,3 +573,32 @@ async fn test_update_of_a_deleted_provider_is_not_found_and_stores_no_key() {
     assert_eq!(code(&err), "AI_PROVIDER_NOT_FOUND");
     assert!(creds.get(&credential_ref_for(id)).is_err());
 }
+
+/// Counterpart of the interleaving test that failed on the old two-step
+/// update (row written, then key through the credential store, so a delete in
+/// between left an orphaned key): the key now only ever lands in the same
+/// transaction as the row, so after a delete — before or after the update —
+/// neither the provider nor its key exists.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_update_never_leaves_a_key_for_a_provider_deleted_meanwhile() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = db.credential_store(tokio::runtime::Handle::current());
+    let kinds = registry(&Acme::arc(true));
+    let id = add_acme_with_key(&store, &creds).await;
+    let new = || input("acme", serde_json::json!({"region": "us"}), "key-2");
+
+    update(&store, &kinds, id, new()).await.unwrap();
+    delete(&store, id).await.unwrap();
+    assert!(store.get(&id).await.is_err());
+    assert!(
+        creds.get(&credential_ref_for(id)).is_err(),
+        "no orphaned key"
+    );
+
+    assert!(update(&store, &kinds, id, new()).await.is_err());
+    assert!(
+        creds.get(&credential_ref_for(id)).is_err(),
+        "no key after a late update"
+    );
+}
