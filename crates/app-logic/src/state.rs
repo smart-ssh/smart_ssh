@@ -160,11 +160,11 @@ pub struct AppState {
     /// and on platforms without one it does nothing.
     pub pending_request_hub: Arc<crate::pending_request_notifier::DeferredPendingRequestNotifier>,
     /// Spec 0027: ein Eintrag pro aktuell laufendem, abbrechbarem
-    /// `SuggestCommand`-Aufruf (`execute_suggested_command` registriert vor
+    /// `SuggestCommand`-Aufruf (`run_suggested_command` registriert vor
     /// `execute_cancellable`, `commands::cancel_running_command` löst auf).
     /// Denselben generischen Typ wiederverwendet wie die beiden Registries
     /// oben — hier trägt der Wert keine Nutzdaten (`()`), nur "jetzt
-    /// abbrechen". `Arc`, weil `Session` (die `execute_suggested_command`
+    /// abbrechen". `Arc`, weil `Session` (die `run_suggested_command`
     /// tatsächlich aufruft) sich bei `connect()` einen eigenen, billigen
     /// Klon hält, statt dass jede Aufrufkette bis dorthin extra
     /// `AppState` durchreichen müsste (dieselbe Begründung wie bei

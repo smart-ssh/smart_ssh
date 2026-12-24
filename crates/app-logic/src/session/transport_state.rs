@@ -35,7 +35,7 @@ pub struct TransportState {
     pub auto_reconnect: crate::auto_reconnect::AutoReconnectState,
     /// Spec 0027: derselbe `Arc` wie `AppState.running_command_
     /// cancellations` — ein billiger Klon bei `connect()`, damit
-    /// `orchestration::execute_suggested_command` (die nur `&Session`
+    /// `orchestration::run_suggested_command` (die nur `&Session`
     /// bekommt, kein `AppState`) einen laufenden Abbruch registrieren kann,
     /// ohne die Signaturen von `run_chat_turn`/`run_one_round`/
     /// `handle_action_proposed` anfassen zu müssen (s. Doc-Kommentar auf

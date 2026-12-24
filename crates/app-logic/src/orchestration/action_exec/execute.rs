@@ -9,13 +9,14 @@ use crate::events::{emit_chat_action_result, emit_chat_error, ActionResultPayloa
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
-use super::super::approval::{ApprovedAction, ApprovedCommand};
+use super::super::approval::{ActionRun, ApprovedAction, ApprovedCommand, AutoScope};
 use super::super::chat_turn::{emit_activity_event, push_history_scoped};
 use super::super::notes::execute_note_update;
 use super::super::remote_files::under_posix_sh;
 use super::super::remote_files::{execute_read_remote_file, execute_write_remote_file};
 
-/// Gibt zurück, ob der KI ein Ergebnis im Kontext hinterlegt wurde. Das gilt
+/// Gibt `ActionRun::Finished(true)` zurück, wenn der KI ein Ergebnis im
+/// Kontext hinterlegt wurde (`ScopeLost`: nichts gesendet, nichts gemeldet). Das gilt
 /// auch für einen Fehlschlag (`SshError`/`ProfileError`): er wird als
 /// `ActionError` aufgezeichnet (`emit_action_error`), damit die KI in der
 /// automatischen Folgerunde (s. Moduldoc) etwas Neues erfährt statt
@@ -40,10 +41,10 @@ pub(super) async fn execute_action(
     // Issue #1561: the action's `ActionOrigin` is MCP. Not derivable from
     // `ledger_source`: a confirmed/edited MCP command runs as `User`.
     from_mcp: bool,
-) -> bool {
-    let action = match action {
+) -> ActionRun {
+    let (action, scope) = match action {
         ApprovedAction::Command(command) => {
-            return execute_suggested_command(
+            return run_suggested_command(
                 session,
                 session_id,
                 action_id,
@@ -57,26 +58,28 @@ pub(super) async fn execute_action(
             .await;
         }
         ApprovedAction::FileWrite(approved) => {
-            return execute_write_remote_file(
-                session,
-                session_id,
-                action_id,
-                approved,
-                emitter,
-                profile_store,
-                persist,
-                sudo_fallback_announced,
-                ledger_source,
-            )
-            .await;
+            return ActionRun::Finished(
+                execute_write_remote_file(
+                    session,
+                    session_id,
+                    action_id,
+                    approved,
+                    emitter,
+                    profile_store,
+                    persist,
+                    sudo_fallback_announced,
+                    ledger_source,
+                )
+                .await,
+            );
         }
-        ApprovedAction::Other(action) => action,
+        ApprovedAction::Other(action, scope) => (action, scope),
     };
     match action {
         AiAction::ProposeNoteUpdate {
             target,
             new_content,
-        } => {
+        } => ActionRun::Finished(
             execute_note_update(
                 session,
                 session_id,
@@ -87,8 +90,8 @@ pub(super) async fn execute_action(
                 profile_store,
                 persist,
             )
-            .await
-        }
+            .await,
+        ),
         AiAction::GenerateDocument { .. } => {
             unreachable!("GenerateDocument braucht nie eine Bestätigung, s. evaluate_action")
         }
@@ -104,6 +107,8 @@ pub(super) async fn execute_action(
                 emitter,
                 persist,
                 ledger_source,
+                scope.as_ref(),
+                profile_store,
             )
             .await
         }
@@ -706,6 +711,10 @@ pub(super) enum RunFailure {
     /// The login shell kind is not the decided one (or none was decided);
     /// nothing was sent to the server.
     ShellChanged,
+    /// An automatic run whose server scope (tags) is not the evaluated one
+    /// any more (issue #2258); nothing was sent. The caller asks the user instead,
+    /// or skips the action after a Stop.
+    ScopeLost,
     Transport(ssh_manager_core::ssh::SshError),
 }
 
@@ -719,8 +728,11 @@ impl From<ssh_manager_core::ssh::SshError> for RunFailure {
 /// Also returns the "waiting for input" flag set by the live forwarder.
 /// `decided` is the shell kind of the decision: with the command slot and the
 /// transport lock held, right before the exec request, it is compared with the
-/// current one; any difference (or none decided) stops the run. The check can
+/// current one; any difference (or none decided) stops the run. For an
+/// automatic run (`scope` set) the server's tags are re-read at the same place
+/// and compared with those of the evaluation (issue #2258). The checks can
 /// only stop a run.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
 async fn run_prepared_command(
     session: &Session,
     session_id: SessionId,
@@ -729,6 +741,7 @@ async fn run_prepared_command(
     prepared: &PreparedCommand,
     decided: Option<CommandShell>,
     from_mcp: bool,
+    scope: Option<(&AutoScope, &dyn ProfileStore)>,
 ) -> (
     Result<ExecOutcome, RunFailure>,
     std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -772,6 +785,14 @@ async fn run_prepared_command(
         let mut transport = session.transport.lock().await;
         if decided != Some(session.safety.command_shell()) {
             return Err(RunFailure::ShellChanged);
+        }
+        if let Some((scope, profile_store)) = scope {
+            if !scope
+                .check_and_record_approval(session, profile_store)
+                .await
+            {
+                return Err(RunFailure::ScopeLost);
+            }
         }
         // Spec 0018, Abschnitt 5: the password goes only to sudo's own
         // prompt. A transport that cannot wait for it never gets it; stdin
@@ -970,7 +991,7 @@ impl CommandReport<'_> {
 }
 
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
-pub(super) async fn execute_suggested_command(
+pub(super) async fn run_suggested_command(
     session: &Session,
     session_id: SessionId,
     action_id: ActionId,
@@ -980,7 +1001,7 @@ pub(super) async fn execute_suggested_command(
     persist: bool,
     ledger_source: LedgerSource,
     from_mcp: bool,
-) -> bool {
+) -> ActionRun {
     let prepared = match prepare_command(
         session,
         profile_store,
@@ -991,7 +1012,9 @@ pub(super) async fn execute_suggested_command(
     {
         Ok(prepared) => prepared,
         Err(message) => {
-            return emit_action_error(session, emitter, session_id, message, None, persist).await;
+            return ActionRun::Finished(
+                emit_action_error(session, emitter, session_id, message, None, persist).await,
+            );
         }
     };
     let (raw_outcome, waiting_for_input) = run_prepared_command(
@@ -1002,6 +1025,7 @@ pub(super) async fn execute_suggested_command(
         &prepared,
         approved.evaluated().shell,
         from_mcp,
+        approved.scope().map(|scope| (scope, profile_store)),
     )
     .await;
     let prepared_facts = SudoFeedFacts::of(&prepared);
@@ -1016,7 +1040,7 @@ pub(super) async fn execute_suggested_command(
         persist,
         ledger_source,
     };
-    match raw_outcome {
+    ActionRun::Finished(match raw_outcome {
         Ok(ExecOutcome {
             mut output,
             cancelled,
@@ -1037,6 +1061,9 @@ pub(super) async fn execute_suggested_command(
             true
         }
         Err(RunFailure::Transport(err)) => report.failure(command, err).await,
+        // Nothing was sent and nothing is reported: the caller asks the
+        // user instead, or skips the action after a Stop (issue #2258).
+        Err(RunFailure::ScopeLost) => return ActionRun::ScopeLost,
         // Nothing reached the server: no ledger entry for an execution.
         Err(RunFailure::ShellChanged) => {
             emit_action_error(
@@ -1049,5 +1076,34 @@ pub(super) async fn execute_suggested_command(
             )
             .await
         }
-    }
+    })
+}
+
+/// [`run_suggested_command`] for tests that do not bind a scope.
+#[cfg(test)]
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
+pub(super) async fn execute_suggested_command(
+    session: &Session,
+    session_id: SessionId,
+    action_id: ActionId,
+    approved: ApprovedCommand,
+    emitter: &dyn EventEmitter,
+    profile_store: &dyn ProfileStore,
+    persist: bool,
+    ledger_source: LedgerSource,
+    from_mcp: bool,
+) -> bool {
+    run_suggested_command(
+        session,
+        session_id,
+        action_id,
+        approved,
+        emitter,
+        profile_store,
+        persist,
+        ledger_source,
+        from_mcp,
+    )
+    .await
+    .finished()
 }
