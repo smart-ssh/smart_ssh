@@ -438,7 +438,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Comandă — editabilă",
-    "hiddenCharsHint": "Conține caractere ascunse afișate ca secvențe escape; la editare, sunt trimise așa cum sunt scrise.",
+    "hiddenCharsHint": "Conține caractere ascunse afișate ca secvențe escape. După o modificare, elimină-le pentru a rula comanda.",
+    "hiddenCharsBlocked": "Comanda modificată conține caractere ascunse sau secvențele lor escape: {{escapes}}. Elimină-le pentru a o rula.",
     "execute": "Execută",
     "deny": "Refuză",
     "scopeThisServer": "Acest server",

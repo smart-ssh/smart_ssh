@@ -437,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",
-    "hiddenCharsHint": "Indeholder skjulte tegn, der vises som escape-sekvenser; ved redigering sendes de som skrevet.",
+    "hiddenCharsHint": "Indeholder skjulte tegn vist som escape-sekvenser. Fjern dem efter en ændring for at køre kommandoen.",
+    "hiddenCharsBlocked": "Den redigerede kommando indeholder skjulte tegn eller deres escape-sekvenser: {{escapes}}. Fjern dem for at køre den.",
     "execute": "Udfør",
     "deny": "Forbyd",
     "scopeThisServer": "Denne server",

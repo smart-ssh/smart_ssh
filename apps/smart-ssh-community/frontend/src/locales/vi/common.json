@@ -436,7 +436,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Lệnh — có thể chỉnh sửa",
-    "hiddenCharsHint": "Chứa ký tự ẩn được hiển thị dưới dạng chuỗi thoát; khi chỉnh sửa, chúng được gửi đúng như đã viết.",
+    "hiddenCharsHint": "Chứa ký tự ẩn được hiển thị dưới dạng chuỗi escape. Sau khi sửa, hãy xóa chúng để chạy lệnh.",
+    "hiddenCharsBlocked": "Lệnh đã sửa chứa ký tự ẩn hoặc chuỗi escape của chúng: {{escapes}}. Hãy xóa chúng để chạy lệnh.",
     "execute": "Thực thi",
     "deny": "Từ chối",
     "scopeThisServer": "Máy chủ này",

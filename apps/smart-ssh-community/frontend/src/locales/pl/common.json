@@ -439,7 +439,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Polecenie — do edycji",
-    "hiddenCharsHint": "Zawiera ukryte znaki pokazane jako sekwencje escape; po edycji zostaną wysłane tak, jak są zapisane.",
+    "hiddenCharsHint": "Zawiera ukryte znaki pokazane jako sekwencje ucieczki. Po edycji usuń je, aby uruchomić polecenie.",
+    "hiddenCharsBlocked": "Edytowane polecenie zawiera ukryte znaki lub ich sekwencje ucieczki: {{escapes}}. Usuń je, aby je uruchomić.",
     "execute": "Wykonaj",
     "deny": "Odmów",
     "scopeThisServer": "Ten serwer",

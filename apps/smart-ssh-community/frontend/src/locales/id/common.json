@@ -436,7 +436,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Perintah — dapat diubah",
-    "hiddenCharsHint": "Berisi karakter tersembunyi yang ditampilkan sebagai escape; jika diedit, karakter itu dikirim sesuai yang tertulis.",
+    "hiddenCharsHint": "Berisi karakter tersembunyi yang ditampilkan sebagai urutan escape. Setelah mengedit, hapus agar perintah dapat dijalankan.",
+    "hiddenCharsBlocked": "Perintah yang diedit berisi karakter tersembunyi atau urutan escape-nya: {{escapes}}. Hapus agar dapat dijalankan.",
     "execute": "Jalankan",
     "deny": "Tolak",
     "scopeThisServer": "Server Ini",
