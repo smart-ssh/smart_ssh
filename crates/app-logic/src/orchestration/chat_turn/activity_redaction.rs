@@ -47,6 +47,7 @@ pub(super) fn redact_activity_content(
             sha256_before,
             sha256_after,
             sudo,
+            base_verified,
         } => LedgerEntryContent::FileWritten {
             path: redactor.redact_text(&path),
             backup_path: backup_path.map(|b| redactor.redact_text(&b)),
@@ -55,6 +56,7 @@ pub(super) fn redact_activity_content(
             sha256_before,
             sha256_after,
             sudo,
+            base_verified,
         },
         LedgerEntryContent::Connection { event, detail } => LedgerEntryContent::Connection {
             event,

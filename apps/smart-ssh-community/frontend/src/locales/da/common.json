@@ -627,6 +627,8 @@
     "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP er ikke tilgængelig på denne server, som er sat til “Kun filoverførsel”. Slå indstillingen fra i serverindstillingerne for at bruge terminalen.",
     "ACTION_EXEC_MISSING": "Denne server tillader ikke kørsel af kommandoer. AI'ens kommando blev ikke kørt.",
     "ACTION_SFTP_MISSING": "Denne server tilbyder ingen filadgang (SFTP). AI'ens filhandling blev ikke udført.",
+    "ACTION_BASE_CHANGED_FILE": "Filen er ændret, siden du gennemgik den, så den blev ikke skrevet. Gennemgå den igen, og bed om et nyt forslag.",
+    "ACTION_BASE_CHANGED_NOTE": "Noten er ændret, siden du gennemgik den, så den blev ikke opdateret. Gennemgå den igen, og bed om et nyt forslag.",
     "SSH_TIMEOUT": "Serveren svarer ikke. Kontrollér adresse, port og firewall, og opret derefter forbindelse igen.",
     "SSH_JUMP_HOST_CYCLE": "Cirkulær jump-vært-kæde registreret",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Legitimationsoplysninger kunne ikke opløses",

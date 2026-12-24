@@ -2,6 +2,7 @@
 //! Abschnitt 6 ff.) — s. Moduldoc in `orchestration.rs` für den
 //! vollständigen Kontext.
 
+mod capability;
 #[cfg(any(test, feature = "test-support"))]
 mod decide_proposed;
 mod decision;
@@ -129,6 +130,8 @@ mod tests_chat_file_backups;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_files_and_ledger;
+#[cfg(test)]
+mod tests_proposal_base;
 #[cfg(test)]
 mod tests_sudo_backup;
 #[cfg(test)]

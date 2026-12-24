@@ -38,6 +38,7 @@ use super::chat_turn::{
     wait_for_rate_limit_budget, PENDING_ACTION_CONFIRM_TIMEOUT, SIDE_CALL_MAX_TOKENS,
 };
 use super::pending_confirmation::RegisteredConfirmation;
+use super::proposal_base::{BaseCheck, ProposalBase};
 use crate::pending_request_notifier::{
     begin_request, PendingRequestKind, PendingRequestNotifier, RequestSource,
 };
@@ -51,11 +52,18 @@ mod tests;
 #[cfg(test)]
 mod tests_note_result;
 
+#[cfg(test)]
+mod tests_note_base;
+
 mod disconnect_gate;
 use disconnect_gate::disconnect_request_allowed;
+use disconnect_gate::proposal_equals_stored_note;
 pub use disconnect_gate::{DisconnectNoteSuggestion, LocalNotes};
 mod note_result;
 use note_result::record_note_update_for_model;
+mod note_base;
+use note_base::{check_note_base, note_base_of_shown, refuse_changed_note};
+pub(crate) use note_base::{read_note_base, NoteRefusal};
 mod shrink;
 pub use shrink::{execute_note_shrink_request, NoteShrinkTarget, ProfileStoreNoteShrinkTarget};
 #[cfg(test)]
@@ -193,6 +201,9 @@ pub(crate) async fn execute_note_update(
     emitter: &dyn EventEmitter,
     profile_store: &dyn ProfileStore,
     persist: bool,
+    // Issue #2110: the note the user reviewed the proposal against.
+    reviewed: &ProposalBase,
+    refusal: &NoteRefusal<'_>,
 ) -> bool {
     let target = match resolve_note_target(target_selector, session.server_id, profile_store).await
     {
@@ -210,6 +221,11 @@ pub(crate) async fn execute_note_update(
             .await;
         }
     };
+
+    if check_note_base(reviewed, target, profile_store).await == BaseCheck::Changed {
+        return refuse_changed_note(session, emitter, session_id, action_id, persist, refusal)
+            .await;
+    }
 
     match persist_note_revision(
         profile_store,
@@ -738,26 +754,6 @@ fn disconnect_completion_instruction(language: PromptLanguage) -> String {
     }
 }
 
-/// Issue #2120: whether a note proposal changes nothing. The local
-/// pseudo-server has no row; its note comes with the options. A proposal that
-/// only echoes a note containing a redactable value comes back redacted, so
-/// the redacted stored text counts as the same note.
-fn proposal_equals_stored_note(
-    session: &Session,
-    options: &DisconnectNoteSuggestion,
-    target: &NoteTargetSelector,
-    previewed_note: Option<&str>,
-    redacted_proposed: &str,
-) -> bool {
-    let stored = match (&options.local_notes, target) {
-        (Some(local), NoteTargetSelector::CurrentServer) => local.notes.as_deref(),
-        _ => previewed_note,
-    };
-    stored.is_some_and(|stored| {
-        stored == redacted_proposed || session.redactor.redact_text(stored) == redacted_proposed
-    })
-}
-
 /// Spec 0010: nach `disconnect()` aufgerufen (`app_shell::commands::disconnect`,
 /// als eigener `tokio::spawn`-Task — läuft nicht blockierend für den
 /// eigentlichen Trennvorgang, der zu diesem Zeitpunkt bereits abgeschlossen
@@ -960,6 +956,11 @@ pub async fn suggest_note_update_on_disconnect(
         );
         return false;
     }
+    // Issue #2110: the base is the note text the card shows, not a second read.
+    let reviewed = match previous_note_content.as_deref() {
+        Some(shown) => note_base_of_shown(target, session, profile_store, shown).await,
+        None => ProposalBase::Unknown,
+    };
     emit_note_update_suggested(
         emitter,
         session_id,
@@ -1022,6 +1023,12 @@ pub async fn suggest_note_update_on_disconnect(
                 emitter,
                 profile_store,
                 true,
+                &reviewed,
+                &NoteRefusal {
+                    ledger_source: LedgerSource::User,
+                    earlier_rejection: &std::sync::atomic::AtomicBool::new(false),
+                    toast: true,
+                },
             )
             .await;
         }

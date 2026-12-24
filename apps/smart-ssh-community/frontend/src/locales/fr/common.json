@@ -629,6 +629,8 @@
     "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP n’est pas disponible sur ce serveur, réglé sur « Transfert de fichiers uniquement ». Désactivez ce réglage dans les paramètres du serveur pour utiliser le terminal.",
     "ACTION_EXEC_MISSING": "Ce serveur n'autorise pas l'exécution de commandes. La commande de l'IA n'a pas été exécutée.",
     "ACTION_SFTP_MISSING": "Ce serveur n'offre pas d'accès aux fichiers (SFTP). L'action sur fichier de l'IA n'a pas été exécutée.",
+    "ACTION_BASE_CHANGED_FILE": "Le fichier a changé depuis votre relecture ; il n'a donc pas été écrit. Relisez-le et demandez une nouvelle proposition.",
+    "ACTION_BASE_CHANGED_NOTE": "La note a changé depuis votre relecture ; elle n'a donc pas été mise à jour. Relisez-la et demandez une nouvelle proposition.",
     "SSH_TIMEOUT": "Le serveur ne répond pas. Vérifiez l’adresse, le port et le pare-feu, puis reconnectez-vous.",
     "SSH_JUMP_HOST_CYCLE": "Chaîne d’hôtes de rebond cyclique détectée",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Échec de la résolution des identifiants",

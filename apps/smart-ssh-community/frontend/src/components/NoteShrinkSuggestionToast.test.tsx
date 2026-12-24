@@ -5,10 +5,10 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { i18n as I18n } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { onNoteShrinkSuggested } from "../api/events";
+import { onNoteShrinkFailed, onNoteShrinkSuggested } from "../api/events";
 import { publishRequestServerNoteEdit } from "../buses/navigationBus";
 import { testI18n } from "../testI18n";
-import type { NoteShrinkSuggestedEvent } from "../api/types";
+import type { NoteShrinkFailedEvent, NoteShrinkSuggestedEvent } from "../api/types";
 import {
   NoteShrinkSuggestionToast,
   resetSnoozedNoteShrinkServersForTests,
@@ -56,6 +56,35 @@ async function renderToastAndCaptureEmit(i18n: I18n = testI18n) {
   const emit = (event: NoteShrinkSuggestedEvent) => act(() => handler!(event));
   return { ...view, emit };
 }
+
+describe("NoteShrinkSuggestionToast failure notice (issue #2110)", () => {
+  it("shows the translation of the error code instead of the backend text", async () => {
+    let failed: ((event: NoteShrinkFailedEvent) => void) | null = null;
+    vi.mocked(onNoteShrinkFailed).mockImplementation((h) => {
+      failed = h;
+      return Promise.resolve(() => {});
+    });
+    render(
+      <I18nextProvider i18n={testI18n}>
+        <NoteShrinkSuggestionToast />
+      </I18nextProvider>,
+    );
+    await waitFor(() => expect(failed).not.toBeNull());
+    act(() =>
+      failed!({
+        serverId: "server-a",
+        message: "backend text",
+        code: "ACTION_BASE_CHANGED_NOTE",
+      }),
+    );
+    expect(
+      await screen.findByText(testI18n.t("errors.ACTION_BASE_CHANGED_NOTE")),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("backend text")).toBeNull();
+    act(() => failed!({ serverId: "server-a", message: "plain text", code: null }));
+    expect(await screen.findByText("plain text")).toBeInTheDocument();
+  });
+});
 
 const serverA: NoteShrinkSuggestedEvent = { serverId: "server-a", serverName: "Server A" };
 const serverB: NoteShrinkSuggestedEvent = { serverId: "server-b", serverName: "Server B" };

@@ -725,6 +725,26 @@ your click is the confirmation: the edited text passes the filter engine
 again, but not the red-risk check
 ([ADR 0084](docs/adr/0084-red-risk-requires-confirm.md), §7–§8).
 
+An approved file write or note update is bound to the state you reviewed:
+the target's content hash (where the file was readable and within the preview
+cap), or else its size and modification time, is recorded when the preview is
+built and compared again right before writing. If the target changed or
+appeared in between, the action is refused with a notice; the check can only
+refuse, never allow more. It fails closed: a note, or a file whose base was
+read at the preview, that cannot be read or compared at approval is refused.
+A reviewed content hash is only confirmed by a hash: a file that is no longer
+readable (or now exceeds the cap) is refused, never compared by size and
+modification time instead. The write path compares the hash of the bytes it
+backs up with the reviewed one right before replacing the file; on the sudo
+path it hashes the privileged backup copy right before `install` and compares
+that one, and without a hash on either side it compares the `stat` size and
+modification time of that privileged copy (`cp -p` keeps them; a copy without a
+modification time against a reviewed one is refused) with the reviewed ones,
+so a root-only file changed after the write flow's own `stat` is refused too. Two cases are written
+as before and shown as not verified: a file proposal for which nothing was
+readable at the preview, and a file for which the server reports no size and
+no hash could be taken.
+
 ### Provider notices and provider confirmations
 
 An AI provider contributed by the embedding application can show activity

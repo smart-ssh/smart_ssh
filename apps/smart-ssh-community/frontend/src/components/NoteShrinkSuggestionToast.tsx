@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commandErrorMessage, requestNoteShrink } from "../api/api";
+import { translateErrorCode } from "../api/errorCodes";
 import { onNoteShrinkFailed, onNoteShrinkSuggested } from "../api/events";
 import { publishRequestServerNoteEdit } from "../buses/navigationBus";
 import { Button, Icon } from "./ui";
@@ -13,6 +14,8 @@ interface PendingShrinkSuggestion {
 interface ShrinkFailure {
   id: string;
   message: string;
+  /** Error code of the failure; its translation replaces `message`. */
+  code?: string | null;
 }
 
 /**
@@ -74,7 +77,10 @@ export function NoteShrinkSuggestionToast() {
       ]);
     });
     const unlistenFailed = onNoteShrinkFailed((event) => {
-      setFailures((prev) => [...prev, { id: crypto.randomUUID(), message: event.message }]);
+      setFailures((prev) => [
+        ...prev,
+        { id: crypto.randomUUID(), message: event.message, code: event.code },
+      ]);
     });
     return () => {
       unlistenSuggested.then((fn) => fn());
@@ -166,7 +172,7 @@ export function NoteShrinkSuggestionToast() {
           className="flex items-start justify-between gap-2 border border-danger-subtle-hover bg-danger-subtle p-3 text-sm"
         >
           <p role="alert" className="min-w-0 break-words text-danger-fg-softer">
-            {failure.message}
+            {translateErrorCode(t, failure.code, failure.message)}
           </p>
           <Button
             variant="danger"

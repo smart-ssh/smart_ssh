@@ -13,6 +13,7 @@
 use ssh_manager_core::profiles::AiAction;
 
 use super::outgoing::EvaluatedOutgoing;
+use super::proposal_base::ProposalBase;
 
 /// A command text that was shown to and approved by the user (or allowed
 /// by a rule that resolved to auto-run).
@@ -113,7 +114,7 @@ pub(super) enum ApprovedAction {
     FileWrite(ApprovedFileWrite),
     /// Every other action type (notes, file read, ...), which does not
     /// reach the transport as a command.
-    Other(AiAction),
+    Other(AiAction, ProposalBase),
 }
 
 impl ApprovedAction {
@@ -137,7 +138,7 @@ impl ApprovedAction {
             AiAction::WriteRemoteFile { path, content } => {
                 Self::FileWrite(ApprovedFileWrite::new(path, content, evaluated))
             }
-            other => Self::Other(other),
+            other => Self::Other(other, evaluated.base),
         }
     }
 }

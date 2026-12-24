@@ -627,6 +627,8 @@
     "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP is niet beschikbaar op deze server, die op “Alleen bestandsoverdracht” staat. Zet die instelling uit in de serverinstellingen om de terminal te gebruiken.",
     "ACTION_EXEC_MISSING": "Deze server staat het uitvoeren van opdrachten niet toe. De opdracht van de AI is niet uitgevoerd.",
     "ACTION_SFTP_MISSING": "Deze server biedt geen bestandstoegang (SFTP). De bestandsactie van de AI is niet uitgevoerd.",
+    "ACTION_BASE_CHANGED_FILE": "Het bestand is gewijzigd sinds je het bekeek, dus het is niet geschreven. Bekijk het opnieuw en vraag om een nieuw voorstel.",
+    "ACTION_BASE_CHANGED_NOTE": "De notitie is gewijzigd sinds je die bekeek, dus ze is niet bijgewerkt. Bekijk haar opnieuw en vraag om een nieuw voorstel.",
     "SSH_TIMEOUT": "De server reageert niet. Controleer adres, poort en firewall en verbind opnieuw.",
     "SSH_JUMP_HOST_CYCLE": "Cyclische jumphost-keten gedetecteerd",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Inloggegevens ophalen mislukt",

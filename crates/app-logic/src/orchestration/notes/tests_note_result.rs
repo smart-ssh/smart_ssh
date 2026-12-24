@@ -98,6 +98,12 @@ async fn test_approved_note_update_pushes_tagged_result_and_refreshes_system_pro
         &emitter,
         &profile_store,
         false,
+        &read_note_base(NoteTargetSelector::CurrentServer, &session, &profile_store).await,
+        &NoteRefusal {
+            ledger_source: ssh_manager_core::audit::LedgerSource::Ai,
+            earlier_rejection: &std::sync::atomic::AtomicBool::new(false),
+            toast: false,
+        },
     )
     .await;
     assert!(ok);

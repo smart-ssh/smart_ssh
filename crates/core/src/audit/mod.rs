@@ -122,6 +122,11 @@ pub enum LedgerEntryContent {
         sha256_after: Option<String>,
         /// Whether the sudo fallback was used for this write.
         sudo: bool,
+        /// Issue #2110: the target was compared with what the user reviewed
+        /// and was unchanged. `false` where it could not be compared (the
+        /// target was not readable, or the entry predates the check).
+        #[serde(default)]
+        base_verified: bool,
     },
     /// A connection event of the recorded session (issue #1447).
     Connection {

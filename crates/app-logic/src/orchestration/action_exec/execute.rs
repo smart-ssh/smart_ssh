@@ -11,7 +11,7 @@ use crate::state::{ActionId, SessionId};
 
 use super::super::approval::{ApprovedAction, ApprovedCommand};
 use super::super::chat_turn::{emit_activity_event, push_history_scoped};
-use super::super::notes::execute_note_update;
+use super::super::notes::{execute_note_update, NoteRefusal};
 use super::super::remote_files::under_posix_sh;
 use super::super::remote_files::{execute_read_remote_file, execute_write_remote_file};
 
@@ -40,8 +40,10 @@ pub(super) async fn execute_action(
     // Issue #1561: the action's `ActionOrigin` is MCP. Not derivable from
     // `ledger_source`: a confirmed/edited MCP command runs as `User`.
     from_mcp: bool,
+    // Set when the action is refused after approval (issue #2110).
+    earlier_rejection: &std::sync::atomic::AtomicBool,
 ) -> bool {
-    let action = match action {
+    let (action, base) = match action {
         ApprovedAction::Command(command) => {
             return execute_suggested_command(
                 session,
@@ -67,10 +69,11 @@ pub(super) async fn execute_action(
                 persist,
                 sudo_fallback_announced,
                 ledger_source,
+                earlier_rejection,
             )
             .await;
         }
-        ApprovedAction::Other(action) => action,
+        ApprovedAction::Other(action, base) => (action, base),
     };
     match action {
         AiAction::ProposeNoteUpdate {
@@ -86,6 +89,12 @@ pub(super) async fn execute_action(
                 emitter,
                 profile_store,
                 persist,
+                &base,
+                &NoteRefusal {
+                    ledger_source,
+                    earlier_rejection,
+                    toast: false,
+                },
             )
             .await
         }

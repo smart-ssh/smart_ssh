@@ -637,6 +637,7 @@ async fn test_activity_events_redact_fake_secret_in_file_paths() {
             sha256_before: None,
             sha256_after: None,
             sudo: false,
+            base_verified: false,
         },
     ] {
         super::super::chat_turn::emit_activity_for_action(

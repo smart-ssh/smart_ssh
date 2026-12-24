@@ -629,6 +629,8 @@
     "FILE_TRANSFER_ONLY_SFTP_FAILED": "O SFTP não está disponível neste servidor, configurado como “Somente transferência de arquivos”. Desative essa opção nas configurações do servidor para usar o terminal.",
     "ACTION_EXEC_MISSING": "Este servidor não permite executar comandos. O comando da IA não foi executado.",
     "ACTION_SFTP_MISSING": "Este servidor não oferece acesso a arquivos (SFTP). A ação de arquivo da IA não foi executada.",
+    "ACTION_BASE_CHANGED_FILE": "O arquivo mudou desde que você o revisou, então não foi gravado. Revise-o novamente e peça uma nova proposta.",
+    "ACTION_BASE_CHANGED_NOTE": "A nota mudou desde que você a revisou, então não foi atualizada. Revise-a novamente e peça uma nova proposta.",
     "SSH_TIMEOUT": "O servidor não está respondendo. Verifique o endereço, a porta e o firewall e conecte novamente.",
     "SSH_JUMP_HOST_CYCLE": "Cadeia cíclica de hosts de salto detectada",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Falha ao resolver as credenciais",

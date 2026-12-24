@@ -220,7 +220,7 @@ export type NoteEditorDto = { "kind": "user" } | { "kind": "ai", provider: strin
 
 export type NoteRevisionDto = { id: string, content: string, editedBy: NoteEditorDto, createdAt: string, };
 
-export type NoteShrinkFailedPayload = { serverId: ServerId, message: string, };
+export type NoteShrinkFailedPayload = { serverId: ServerId, message: string, code: string | null, };
 
 export type NoteShrinkSucceededPayload = { serverId: ServerId, };
 

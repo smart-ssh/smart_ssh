@@ -631,6 +631,8 @@
     "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP nie jest dostępny na tym serwerze, który ma ustawienie „Tylko transfer plików”. Wyłącz to ustawienie w ustawieniach serwera, aby używać terminala.",
     "ACTION_EXEC_MISSING": "Ten serwer nie zezwala na wykonywanie poleceń. Polecenie od AI nie zostało wykonane.",
     "ACTION_SFTP_MISSING": "Ten serwer nie oferuje dostępu do plików (SFTP). Operacja na pliku od AI nie została wykonana.",
+    "ACTION_BASE_CHANGED_FILE": "Plik zmienił się od Twojego przeglądu, więc nie został zapisany. Przejrzyj go ponownie i poproś o nową propozycję.",
+    "ACTION_BASE_CHANGED_NOTE": "Notatka zmieniła się od Twojego przeglądu, więc nie została zaktualizowana. Przejrzyj ją ponownie i poproś o nową propozycję.",
     "SSH_TIMEOUT": "Serwer nie odpowiada. Sprawdź adres, port i zaporę, a potem połącz się ponownie.",
     "SSH_JUMP_HOST_CYCLE": "Wykryto cykliczny łańcuch hostów pośredniczących",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Nie udało się ustalić danych uwierzytelniających",

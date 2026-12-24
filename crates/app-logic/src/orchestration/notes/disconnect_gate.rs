@@ -1,8 +1,10 @@
 //! Issue #2120: the conditions under which closing a tab may send the note
 //! suggestion request to the AI provider.
 
+use ssh_manager_core::ai::OutputRedactor;
 use ssh_manager_core::profiles::ProfileStore;
 
+use super::NoteTargetSelector;
 use crate::session::Session;
 
 /// Issue #2120: what `disconnect()` knows about the closed session before the
@@ -87,4 +89,24 @@ pub(super) async fn disconnect_request_allowed(
     };
     // A failed reload is logged there, once.
     super::note_result::reload_session_note_context(session, profile_store, local_sections).await
+}
+
+/// Issue #2120: whether a note proposal changes nothing. The local
+/// pseudo-server has no row; its note comes with the options. A proposal that
+/// only echoes a note containing a redactable value comes back redacted, so
+/// the redacted stored text counts as the same note.
+pub(super) fn proposal_equals_stored_note(
+    session: &Session,
+    options: &DisconnectNoteSuggestion,
+    target: &NoteTargetSelector,
+    previewed_note: Option<&str>,
+    redacted_proposed: &str,
+) -> bool {
+    let stored = match (&options.local_notes, target) {
+        (Some(local), NoteTargetSelector::CurrentServer) => local.notes.as_deref(),
+        _ => previewed_note,
+    };
+    stored.is_some_and(|stored| {
+        stored == redacted_proposed || session.redactor.redact_text(stored) == redacted_proposed
+    })
 }

@@ -154,6 +154,9 @@ pub(crate) struct EvaluatedOutgoing {
     /// `None` (a binding built without a decision), the command is not run
     /// (and so no password is fed).
     pub(crate) shell: Option<ssh_manager_core::ssh::CommandShell>,
+    /// Issue #2110: the file or note the proposal was made against; the
+    /// write is refused when the target differs from it by then.
+    pub(crate) base: super::proposal_base::ProposalBase,
 }
 
 /// `Ok(None)`: no transform registered, send the original text unchanged.
@@ -221,6 +224,7 @@ pub(crate) async fn current_binding(
         preview,
         confirm_asked,
         shell: Some(session.safety.command_shell()),
+        base: Default::default(),
     }
 }
 

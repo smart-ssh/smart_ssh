@@ -161,7 +161,7 @@ pub(super) async fn copy_to_backup_via_sudo(
 }
 
 /// `rm -f` of `path` as root; the path travels as data.
-async fn remove_via_sudo(
+pub(super) async fn remove_via_sudo(
     approval: &ApprovedFileWrite,
     session: &Session,
     path: &str,

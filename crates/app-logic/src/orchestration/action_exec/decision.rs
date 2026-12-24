@@ -217,6 +217,7 @@ impl DecisionEnv<'_> {
             source,
             self.sudo_fallback_announced,
             matches!(self.origin, ActionOrigin::Mcp { .. }),
+            self.earlier_rejection,
         )
         .await
     }
@@ -457,6 +458,8 @@ impl DecisionEnv<'_> {
                 preview: preview.map(|p| p.text),
                 // The shell the user's confirmation card was made under.
                 shell: decided_shell,
+                // Only a command can be edited; it has no base.
+                base: Default::default(),
             },
         ))
     }

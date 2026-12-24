@@ -312,6 +312,7 @@ impl Session {
                 sha256_before,
                 sha256_after,
                 sudo,
+                base_verified,
             } => {
                 let Some(action_id) = action else {
                     return missing_action_id();
@@ -325,6 +326,7 @@ impl Session {
                     sha256_before: sha256_before.clone(),
                     sha256_after: sha256_after.clone(),
                     sudo: *sudo,
+                    base_verified: *base_verified,
                 }
             }
             // Replaced by SessionStarted/SessionEnded; no content at all.

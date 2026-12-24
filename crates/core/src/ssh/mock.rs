@@ -63,9 +63,9 @@ struct Inner {
     /// Issue #1714: `stat` size override per path (a file that is larger than
     /// reported, like a grown log or an endless special file).
     reported_sizes: HashMap<String, u64>,
-    /// Issue #1791: `stat` size reported once, by the next `stat` of the path
-    /// only (the file changing between two `stat` calls).
-    first_stat_sizes: HashMap<String, u64>,
+    /// Issues #1791 and #2110: per path, how many `stat`s pass first; the next
+    /// one reports the size once (the file changing between two `stat` calls).
+    first_stat_sizes: HashMap<String, (usize, u64)>,
     /// Issue #1714: path -> number of `read_range` calls that still succeed.
     read_range_budget: HashMap<String, usize>,
     /// Like `read_range_budget`, but the failure is no permission error.
@@ -97,6 +97,10 @@ struct Inner {
     /// stored files (for names the test cannot predict, e.g. a link made by a
     /// privileged `ln`).
     lstat_rules: Vec<LstatRule>,
+    /// Issue #2110: files that come into being at the first `lstat` of a path
+    /// with the given prefix (the copy a privileged `cp` makes), see
+    /// [`MockSftpSession::with_file_created_at_first_lstat`].
+    late_files: Vec<(String, MockFile)>,
 }
 
 /// Answer of an `lstat` rule for a path, or `None` if the rule does not apply.
@@ -220,6 +224,22 @@ impl MockSftpSession {
         self
     }
 
+    /// Issue #2110: replaces the content of `path` the way a rewrite within
+    /// the same second does: the modification time stays, the size follows.
+    pub fn replace_content_keeping_mtime(&self, path: &str, content: impl Into<Vec<u8>>) {
+        if let Some(f) = lock_tolerating_poison(&self.inner).files.get_mut(path) {
+            f.content = content.into();
+        }
+    }
+
+    /// Issue #2110: moves the modification time of `path` forward and leaves
+    /// the content alone (`touch`).
+    pub fn touch(&self, path: &str) {
+        if let Some(f) = lock_tolerating_poison(&self.inner).files.get_mut(path) {
+            f.modified = Some(Utc::now() + chrono::Duration::seconds(60));
+        }
+    }
+
     /// Makes writes to `path` (`write_file`, `write_file_chunked`, `write_range`,
     /// `create_file_exclusive`) fail with `SshError::SftpPermissionDenied`.
     pub fn with_permission_denied(self, path: impl Into<String>) -> Self {
@@ -258,9 +278,15 @@ impl MockSftpSession {
     /// Issue #1791: only the next `stat` of `path` reports `size`; later ones
     /// report the `with_reported_size` override, or else the real size.
     pub fn with_first_stat_size(self, path: impl Into<String>, size: u64) -> Self {
+        self.with_stat_size_after(path, 0, size)
+    }
+
+    /// Like [`Self::with_first_stat_size`], but only the `stat` after `skip`
+    /// earlier ones of `path` reports `size`.
+    pub fn with_stat_size_after(self, path: impl Into<String>, skip: usize, size: u64) -> Self {
         lock_tolerating_poison(&self.inner)
             .first_stat_sizes
-            .insert(path.into(), size);
+            .insert(path.into(), (skip, size));
         self
     }
 
@@ -453,6 +479,27 @@ impl MockSftpSession {
             }
             Some(Ok(lstat_entry(path, is_dir, is_symlink)))
         })
+    }
+
+    /// Issue #2110: the first `lstat` of a path starting with `prefix` creates
+    /// that path with `content` and `modified` (a privileged `cp -p` that has
+    /// just run, whose result the mock transport cannot produce); the `lstat`
+    /// itself still answers from the rules and stored files.
+    pub fn with_file_created_at_first_lstat(
+        self,
+        prefix: impl Into<String>,
+        content: impl Into<Vec<u8>>,
+        modified: Option<DateTime<Utc>>,
+    ) -> Self {
+        lock_tolerating_poison(&self.inner).late_files.push((
+            prefix.into(),
+            MockFile {
+                content: content.into(),
+                permissions: 0o644,
+                modified,
+            },
+        ));
+        self
     }
 
     /// Adds an `lstat` rule (see [`LstatRule`]); rules are asked in the order
@@ -866,10 +913,15 @@ impl SftpSession for MockSftpSession {
                 size_reported: true,
             });
         }
-        let reported = inner
-            .first_stat_sizes
-            .remove(path)
-            .or_else(|| inner.reported_sizes.get(path).copied());
+        let first = match inner.first_stat_sizes.get_mut(path) {
+            Some((skip, _)) if *skip > 0 => {
+                *skip -= 1;
+                None
+            }
+            Some(_) => inner.first_stat_sizes.remove(path).map(|(_, size)| size),
+            None => None,
+        };
+        let reported = first.or_else(|| inner.reported_sizes.get(path).copied());
         inner
             .files
             .get(path)
@@ -898,6 +950,14 @@ impl SftpSession for MockSftpSession {
     async fn lstat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("lstat {path}"));
+        if let Some(at) = inner
+            .late_files
+            .iter()
+            .position(|(prefix, _)| path.starts_with(prefix.as_str()))
+        {
+            let (_, file) = inner.late_files.remove(at);
+            inner.files.insert(path.to_string(), file);
+        }
         if let Some(answer) = inner.lstat_rules.iter().find_map(|rule| rule(path)) {
             return answer;
         }
