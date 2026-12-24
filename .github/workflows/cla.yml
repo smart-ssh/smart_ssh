@@ -1,7 +1,7 @@
 # CLA check for pull requests (see CLA.md and CONTRIBUTING.md).
 #
 # pull_request_target runs with the base repository's permissions so the bot can
-# comment and set a status on pull requests from forks. This workflow never
+# comment on pull requests from forks. This workflow never
 # checks out or runs code from the pull request, which is the case GitHub's
 # documentation names as acceptable for this event.
 #
@@ -12,17 +12,16 @@
 # for the events pull_request_target and issue_comment. Without it, no change to
 # this file can make the workflow start.
 #
-# Allowlist: the action matches the login that GraphQL reports for a commit
-# author. For GitHub App accounts that login has no "[bot]" suffix, so the
-# wildcard `*[bot]` alone does not match; the repository's apps are listed by
-# exact login as well. Exact names, not `smart-ssh-*`: the action's wildcard
-# match is an unanchored regular expression.
+# Allowlist: the action compares the commit author login, which GraphQL reports
+# with the "[bot]" suffix for GitHub App accounts, against the patterns below.
+# It escapes them, so `*[bot]` matches those app accounts and no per-app entry
+# is needed. Exact app names must not be listed: they never match a "[bot]"
+# login, and as ordinary logins anyone could register them to skip the CLA.
 #
 # Permissions:
 #   contents: write       store signatures/cla.json on the cla-signatures branch
 #   pull-requests: write  comment on the pull request asking for a signature
 #   actions: write        re-run the check after a signature comment
-#   statuses: write       set the commit status of the CLA check
 name: CLA
 
 on:
@@ -35,7 +34,6 @@ permissions:
   contents: write
   pull-requests: write
   actions: write
-  statuses: write
 
 jobs:
   cla:
@@ -57,4 +55,4 @@ jobs:
           path-to-signatures: signatures/cla.json
           path-to-document: https://github.com/smart-ssh/smart_ssh/blob/develop/CLA.md
           branch: cla-signatures
-          allowlist: brokoskokoli,*[bot],smart-ssh-coder,smart-ssh-coordinator,smart-ssh-reviewer,smart-ssh-maintainer,smart-ssh-planner
+          allowlist: brokoskokoli,*[bot]
