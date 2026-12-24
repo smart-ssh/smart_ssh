@@ -85,11 +85,13 @@ impl McpBackend for Backend {
                 });
                 self.finish.notified().await;
                 Ok(ActionOutcome::Approved {
+                    details: None,
                     summary: "finished".into(),
                 })
             }
             AiAction::SuggestCommand { command } if command == "fail" => {
                 Ok(ActionOutcome::Failed {
+                    details: None,
                     message: "broke".into(),
                 })
             }
@@ -100,10 +102,12 @@ impl McpBackend for Backend {
                 });
                 self.finish.notified().await;
                 Ok(ActionOutcome::Approved {
+                    details: None,
                     summary: "finished".into(),
                 })
             }
             _ => Ok(ActionOutcome::Approved {
+                details: None,
                 summary: "other".into(),
             }),
         }

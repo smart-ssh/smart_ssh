@@ -388,6 +388,7 @@ async fn test_hook_awaiting_outcome_beyond_ten_seconds() {
         let publisher = tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(30)).await;
             let _ = tx.send(Some(Ok(ActionOutcome::Approved {
+                details: None,
                 summary: "done".into(),
             })));
             tx
@@ -408,4 +409,84 @@ async fn test_panic_contained_with_non_default_timeout() {
         panic_after: true,
     };
     assert!(run(w).await.is_none());
+}
+
+/// Issue #1740: the structured end is read from the typed `details`, not
+/// from the formatted text; the text is the same with and without it.
+#[tokio::test]
+async fn test_outcome_details_do_not_depend_on_the_text() {
+    let end = |outcome: ActionOutcome| async move {
+        let (cmd, tx) = approved();
+        tx.send_replace(Some(Ok(outcome)));
+        cmd.outcome_details().await
+    };
+    let d = |exit_code, end| CommandOutcomeDetails { exit_code, end };
+    // Text says "Exit-Code: 0", the details say 7.
+    let completed = end(ActionOutcome::Approved {
+        summary: "Exit-Code: 0".into(),
+        details: Some(d(Some(7), CommandEnd::Completed)),
+    })
+    .await;
+    assert_eq!(completed, d(Some(7), CommandEnd::Completed));
+    // The same text, another end.
+    let cancelled = end(ActionOutcome::Approved {
+        summary: "Exit-Code: 0".into(),
+        details: Some(d(None, CommandEnd::Cancelled)),
+    })
+    .await;
+    assert_eq!(cancelled, d(None, CommandEnd::Cancelled));
+    let timed_out = end(ActionOutcome::Failed {
+        message: "x".into(),
+        details: Some(d(None, CommandEnd::TimedOut)),
+    })
+    .await;
+    assert_eq!(timed_out, d(None, CommandEnd::TimedOut));
+    // A backend that reports no details for a result it produced.
+    let unreported = end(ActionOutcome::Approved {
+        summary: "x".into(),
+        details: None,
+    })
+    .await;
+    assert_eq!(unreported, d(None, CommandEnd::Completed));
+    for no_result in [
+        ActionOutcome::Failed {
+            message: "x".into(),
+            details: None,
+        },
+        ActionOutcome::Rejected { reason: "x".into() },
+    ] {
+        assert_eq!(end(no_result).await, d(None, CommandEnd::Failed));
+    }
+    // Lookup error and a dropped publisher.
+    let (cmd, tx) = approved();
+    tx.send_replace(Some(Err(LookupError::UnknownServer)));
+    assert_eq!(cmd.outcome_details().await, d(None, CommandEnd::Failed));
+    let (cmd, tx) = approved();
+    drop(tx);
+    assert_eq!(cmd.outcome_details().await, d(None, CommandEnd::Failed));
+}
+
+/// Issue #1740: the formatted result does not change with the details.
+#[tokio::test]
+async fn test_outcome_text_is_the_same_with_and_without_details() {
+    let text = |details| async move {
+        let (cmd, tx) = approved();
+        tx.send_replace(Some(Ok(ActionOutcome::Approved {
+            summary: "Exit-Code: 1\n\nout".into(),
+            details,
+        })));
+        format!("{:?}", cmd.outcome().await)
+    };
+    let with = Some(CommandOutcomeDetails {
+        exit_code: Some(1),
+        end: CommandEnd::Completed,
+    });
+    let plain = text(None).await;
+    assert_eq!(plain, text(with).await);
+    // Fixed expectation: the text carries the summary and nothing of the details.
+    assert!(plain.contains("Exit-Code: 1"), "{plain}");
+    assert!(
+        !plain.contains("Completed") && !plain.contains("exit_code"),
+        "{plain}"
+    );
 }

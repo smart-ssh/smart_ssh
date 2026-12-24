@@ -18,7 +18,7 @@ use ssh_manager_core::sync::lock_tolerating_poison;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
-use crate::backend::{ActionOutcome, LookupError};
+use crate::backend::{ActionOutcome, CommandEnd, CommandOutcomeDetails, LookupError};
 use tokio::sync::{broadcast, oneshot, watch};
 use uuid::Uuid;
 
@@ -347,6 +347,43 @@ impl ApprovedCommand {
             Err(_) => internal_error(),
         };
         result
+    }
+
+    /// How the command ended as plain values (issue #1740): the same moment
+    /// as [`outcome`](Self::outcome), but read from typed fields the app set
+    /// where the result was produced, so it does not depend on the wording
+    /// of the formatted text. Contains no output and no server data.
+    ///
+    /// After a [`cancel`](Self::cancel) that took effect it is
+    /// [`CommandEnd::Cancelled`] without an exit code. Everything that gave
+    /// no result (rejection, error, session closed, internal error) is
+    /// [`CommandEnd::Failed`] unless the server timed out
+    /// ([`CommandEnd::TimedOut`]).
+    pub async fn outcome_details(&self) -> CommandOutcomeDetails {
+        let failed = CommandOutcomeDetails {
+            exit_code: None,
+            end: CommandEnd::Failed,
+        };
+        let mut rx = self.inner.outcome.clone();
+        let Ok(done) = rx.wait_for(Option::is_some).await else {
+            return failed;
+        };
+        match done.as_ref() {
+            Some(Ok(ActionOutcome::Approved { details, .. })) => {
+                // A backend that reports none for a result it produced:
+                // a result without a known code, as for any run that ended
+                // without an exit status.
+                details.unwrap_or(CommandOutcomeDetails {
+                    exit_code: None,
+                    end: CommandEnd::Completed,
+                })
+            }
+            Some(Ok(ActionOutcome::Failed {
+                details: Some(details),
+                ..
+            })) => *details,
+            _ => failed,
+        }
     }
 
     /// Stops the command like the app's stop button (Spec 0027). No effect

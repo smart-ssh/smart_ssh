@@ -43,6 +43,7 @@ impl MockBackend {
         Self {
             unknown: true,
             ..Self::new(ActionOutcome::Approved {
+                details: None,
                 summary: String::new(),
             })
         }
@@ -118,6 +119,7 @@ fn some_id() -> String {
 #[tokio::test]
 async fn test_propose_command_maps_to_suggest_command_action() {
     let backend = MockBackend::new(ActionOutcome::Approved {
+        details: None,
         summary: "ok".to_string(),
     });
     let recorded = backend.recorded.clone();
@@ -147,6 +149,7 @@ async fn test_propose_command_maps_to_suggest_command_action() {
 #[tokio::test]
 async fn test_read_remote_file_maps_to_read_remote_file_action() {
     let backend = MockBackend::new(ActionOutcome::Approved {
+        details: None,
         summary: "ok".to_string(),
     });
     let recorded = backend.recorded.clone();
@@ -174,6 +177,7 @@ async fn test_read_remote_file_maps_to_read_remote_file_action() {
 #[tokio::test]
 async fn test_write_remote_file_maps_to_write_remote_file_action() {
     let backend = MockBackend::new(ActionOutcome::Approved {
+        details: None,
         summary: "ok".to_string(),
     });
     let recorded = backend.recorded.clone();
@@ -203,6 +207,7 @@ async fn test_write_remote_file_maps_to_write_remote_file_action() {
 #[tokio::test]
 async fn test_propose_note_update_maps_to_current_server_target() {
     let backend = MockBackend::new(ActionOutcome::Approved {
+        details: None,
         summary: "ok".to_string(),
     });
     let recorded = backend.recorded.clone();
@@ -268,6 +273,7 @@ async fn test_unknown_server_yields_unbekannter_server_not_access_denied() {
 #[tokio::test(start_paused = true)]
 async fn test_confirm_timeout_returns_timeout_message_without_cancelling_backend_call() {
     let backend = MockBackend::new(ActionOutcome::Approved {
+        details: None,
         summary: "zu spät".to_string(),
     })
     .with_delay(Duration::from_millis(150));
@@ -311,6 +317,7 @@ async fn test_confirm_timeout_returns_timeout_message_without_cancelling_backend
 async fn test_approved_action_running_longer_than_confirm_timeout_returns_outcome() {
     let release = Arc::new(tokio::sync::Notify::new());
     let mut backend = MockBackend::new(ActionOutcome::Approved {
+        details: None,
         summary: "echtes Ergebnis".to_string(),
     });
     backend.approve_then_wait = Some(release.clone());
@@ -344,6 +351,7 @@ async fn test_approved_action_running_longer_than_confirm_timeout_returns_outcom
 #[tokio::test]
 async fn test_list_servers_returns_configured_servers() {
     let backend = MockBackend::new(ActionOutcome::Approved {
+        details: None,
         summary: String::new(),
     })
     .with_servers(vec![ServerSummary {
@@ -376,6 +384,7 @@ async fn test_get_server_notes_unknown_server_yields_unbekannter_server() {
 async fn test_get_server_notes_success() {
     let (server, _) = server(
         MockBackend::new(ActionOutcome::Approved {
+            details: None,
             summary: String::new(),
         }),
         Duration::from_secs(5),
@@ -420,6 +429,7 @@ async fn test_t7_0094_successful_mcp_call_logs_no_output_at_info() {
     let _guard = crate::test_support::start_recording();
 
     let backend = MockBackend::new(ActionOutcome::Approved {
+        details: None,
         summary: format!("verbunden als {SECRET_0094}"),
     });
     let (server, _) = server(backend, Duration::from_secs(5));
@@ -466,6 +476,7 @@ async fn test_t7_0094_failed_mcp_call_logs_no_command_text_at_info() {
     let _guard = crate::test_support::start_recording();
 
     let backend = MockBackend::new(ActionOutcome::Failed {
+        details: None,
         message: format!(
             "Kommando '{}' konnte nicht ausgeführt werden: Verbindung abgebrochen",
             secret_command_0094()
@@ -511,6 +522,7 @@ async fn test_t9_0094_outcome_moves_to_a_redacted_debug_line() {
     let _guard = crate::test_support::start_recording();
 
     let backend = MockBackend::new(ActionOutcome::Approved {
+        details: None,
         summary: format!("connect --password={SECRET_0094} ok"),
     });
     let (server, _) = server(backend, Duration::from_secs(5));
@@ -592,6 +604,7 @@ async fn test_extension_tool_call_is_logged_without_content_and_collision_warns(
         "collision warning missing: {warned:?}"
     );
     let backend = Arc::new(MockBackend::new(ActionOutcome::Approved {
+        details: None,
         summary: String::new(),
     }));
     let server = SmartSshMcpServer::with_extensions(backend, Duration::from_secs(5), set);
@@ -644,6 +657,7 @@ async fn test_oversized_client_name_is_logged_in_its_normalised_form() {
     let _guard = crate::test_support::start_recording();
 
     let backend = MockBackend::new(ActionOutcome::Approved {
+        details: None,
         summary: "ok".into(),
     });
     let (server, _) = server(backend, Duration::from_secs(5));
@@ -683,6 +697,7 @@ async fn test_get_server_notes_with_an_oversized_id_logs_no_id_text() {
     let _guard = crate::test_support::start_recording();
 
     let backend = MockBackend::new(ActionOutcome::Approved {
+        details: None,
         summary: "ok".into(),
     });
     let (server, _) = server(backend, Duration::from_secs(5));
@@ -704,4 +719,40 @@ async fn test_get_server_notes_with_an_oversized_id_logs_no_id_text() {
     assert!(lines
         .iter()
         .any(|l| l.contains("get_server_notes") && l.contains("\"server_id\":\"invalid\"")));
+}
+
+/// Issue #1740: the tool result of `propose_command` does not change with the
+/// structured details of the outcome (default path byte-identical).
+#[test]
+fn test_tool_result_is_identical_with_and_without_details() {
+    let result = |details| {
+        serde_json::to_string(&outcome_to_tool_result(ActionOutcome::Approved {
+            summary: "Exit-Code: 2\n\nout".to_string(),
+            details,
+        }))
+        .unwrap()
+    };
+    let with = Some(crate::CommandOutcomeDetails {
+        exit_code: Some(2),
+        end: crate::CommandEnd::Completed,
+    });
+    let plain = result(None);
+    assert_eq!(plain, result(with));
+    assert!(plain.contains("Exit-Code: 2"), "{plain}");
+    assert!(!plain.contains("Completed"), "{plain}");
+    let failed = |details| {
+        serde_json::to_string(&outcome_to_tool_result(ActionOutcome::Failed {
+            message: "boom".to_string(),
+            details,
+        }))
+        .unwrap()
+    };
+    let timed_out = Some(crate::CommandOutcomeDetails {
+        exit_code: None,
+        end: crate::CommandEnd::TimedOut,
+    });
+    let plain = failed(None);
+    assert_eq!(plain, failed(timed_out));
+    assert!(plain.contains("boom"), "{plain}");
+    assert!(!plain.contains("TimedOut"), "{plain}");
 }
