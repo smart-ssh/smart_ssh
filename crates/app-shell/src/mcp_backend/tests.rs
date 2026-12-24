@@ -111,7 +111,7 @@ fn test_command_end_details_per_kind() {
     assert_eq!(details_of(&failing), completed(Some(127)));
     let no_status = capture_command_end(&[result(serde_json::Value::Null, false)]);
     assert_eq!(details_of(&no_status), completed(None));
-    // Any result without a status (a run stopped at the output cap, a stream
+    // Any result without a status (typically a run stopped at the output cap, a stream
     // that ended without one) is Completed without an exit code, with or
     // without the `truncated` flag the payload may carry.
     let capped = capture_command_end(&[(
@@ -122,6 +122,15 @@ fn test_command_end_details_per_kind() {
         }}),
     )]);
     assert_eq!(details_of(&capped), completed(None));
+    // A capped run may still carry a code (local pseudo-server): it is kept.
+    let capped_with_code = capture_command_end(&[(
+        "chat-action-result",
+        serde_json::json!({"result": {
+            "kind": "command", "command": "yes", "stdout": "y", "stderr": "",
+            "exitCode": 137, "cancelled": false, "truncated": true,
+        }}),
+    )]);
+    assert_eq!(details_of(&capped_with_code), completed(Some(137)));
     // A cancel wins and has no exit code, whatever the payload says.
     let cancelled = capture_command_end(&[result(serde_json::json!(3), true)]);
     assert_eq!(

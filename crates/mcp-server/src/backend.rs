@@ -84,7 +84,7 @@ pub enum ActionOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CommandOutcomeDetails {
     /// The exit code the command reported; `None` unless it
-    /// [`Completed`](CommandEnd::Completed) with one (a signal, no status).
+    /// [`Completed`](CommandEnd::Completed) with one (no status).
     pub exit_code: Option<i64>,
     pub end: CommandEnd,
 }
@@ -93,9 +93,12 @@ pub struct CommandOutcomeDetails {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandEnd {
     /// The command produced a result; `exit_code` says how it went. It is
-    /// `None` when the result has no status: a run the app stopped at the
-    /// output cap, or one whose SSH stream ended without a status (a signal).
-    /// Those runs are not told apart from a normal end here.
+    /// `None` when the result has no status: typically a run the app stopped
+    /// at the output cap, or one whose SSH stream ended without a status. A
+    /// run stopped at the cap can still carry a code (the local pseudo-server
+    /// reports the status of the killed process on some platforms). Such runs
+    /// are not told apart from a normal end here; the result text says when
+    /// the output was truncated.
     Completed,
     /// The user stopped it (the app's stop button or
     /// [`ApprovedCommand::cancel`](crate::extension::ApprovedCommand::cancel)).
