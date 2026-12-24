@@ -198,11 +198,13 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    Schreiben nicht mehr lesbar oder prüfbar, wird nicht geschrieben (kein
    Ausweichen auf Größe und Änderungszeit). Beim Schreiben mit Sudo gilt das auch
    für die Sicherungskopie, die als Letztes vor dem Ersetzen entsteht: Ist
-   die Datei nur für root lesbar, vergleicht der Ablauf deren Größe und
-   Änderungszeit mit der Vorschau; meldet die Kopie keine Änderungszeit, wird
-   nicht geschrieben. Ungeprüft bleibt ein Schreiben in zwei Fällen: War bei
-   der Vorschau nichts feststellbar, gilt das Verhalten wie bisher; ebenso,
-   wenn der Server für die Datei keine Größe meldet und kein Inhalt lesbar ist. Die Ablehnung steht im Aktivitätsprotokoll als
+   ihr Inhalt nicht lesbar (etwa weil die Datei nur für root lesbar ist),
+   vergleicht der Ablauf deren Größe und Änderungszeit mit der Vorschau; meldet
+   die Kopie keine Änderungszeit, obwohl die Vorschau eine hatte, wird nicht
+   geschrieben. Ungeprüft bleibt ein Schreiben in zwei Fällen: War bei der
+   Vorschau nichts feststellbar, gilt das Verhalten wie bisher; ebenso, wenn
+   der Server für die Datei keine Größe meldet und kein Inhalt lesbar ist.
+   Die Ablehnung steht im Aktivitätsprotokoll als
    fehlgeschlagenes Schreiben, spätere Aktionen derselben KI-Antwort
    brauchen danach eine Bestätigung; ein erfolgreiches Schreiben vermerkt, ob
    die Prüfung möglich war.
