@@ -557,3 +557,215 @@ fn test_redaction_incomplete_notice_is_sent_once() {
     announce_session_setup_notices(&session, Uuid::new_v4(), &emitter);
     assert_eq!(count(&emitter), 1);
 }
+
+// --- Issue #2258: the scope is checked again after the second opinion -------
+
+mod after_second_opinion {
+    use std::sync::Arc;
+
+    use ssh_manager_core::ai::{AiProvider, RedactedContext};
+    use ssh_manager_core::profiles::ProfileStore;
+    use tokio::sync::Notify;
+
+    use super::*;
+
+    /// Answers a harmless verdict, but only once the test releases it: the
+    /// server can be changed provably while the second opinion is pending.
+    struct GatedProvider {
+        entered: Arc<Notify>,
+        release: Arc<Notify>,
+    }
+
+    impl AiProvider for GatedProvider {
+        fn send(
+            &self,
+            _context: RedactedContext,
+        ) -> std::pin::Pin<Box<dyn futures::Stream<Item = AiEvent> + Send>> {
+            let entered = self.entered.clone();
+            let release = self.release.clone();
+            Box::pin(futures::stream::once(async move {
+                entered.notify_one();
+                release.notified().await;
+                AiEvent::TextDelta("yellow: harmless".to_string())
+            }))
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum Change {
+        None,
+        Tags,
+        Delete,
+    }
+
+    struct Outcome {
+        events: Vec<(String, serde_json::Value)>,
+        escalated: bool,
+    }
+
+    fn count(events: &[(String, serde_json::Value)], name: &str) -> usize {
+        events.iter().filter(|(n, _)| n == name).count()
+    }
+
+    /// Proposes `CMD` on a stored server with a pending second opinion; applies
+    /// `change` (and a stop if `stop`) while it waits. After an escalation the
+    /// confirmation is answered with `click` right when the event arrives.
+    async fn run(change: Change, stop: bool, click: ActionUserDecision) -> Outcome {
+        let mut server = ssh_manager_core::testing::ServerBuilder::new().build();
+        server.tags = vec!["old-tag".to_string()];
+        let id = server.id;
+        let store = Arc::new(InMemoryProfileStore::default().with_server(server.clone()));
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let mut session = test_session_allowing_everything(
+            vec![AiEvent::Done],
+            MockSshTransport::default().with_response(CMD, output("ok")),
+        );
+        session.set_server_id_for_tests(id);
+        session.set_risk_second_opinion_provider_for_tests(Some(Box::new(GatedProvider {
+            entered: entered.clone(),
+            release: release.clone(),
+        })));
+        session.set_risk_second_opinion_budget_for_tests(Some(Arc::new(
+            ai_providers::ProviderBudgetGuard::new(),
+        )));
+        let emitter = TestEmitter::default();
+        let confirmations = ConfirmationRegistry::new();
+        let handled = handle_action_proposed(
+            &session,
+            Uuid::new_v4(),
+            AiAction::SuggestCommand {
+                command: CMD.to_string(),
+            },
+            &emitter,
+            &NoApprovalObserver,
+            store.as_ref(),
+            &confirmations,
+            ActionOrigin::Internal,
+            test_fresh_rejection_flag(),
+        );
+        let driver = async {
+            entered.notified().await;
+            match change {
+                Change::None => {}
+                Change::Tags => {
+                    let mut changed = server.clone();
+                    changed.tags = vec!["new-tag".to_string()];
+                    store.update_server(&changed).await.unwrap();
+                }
+                Change::Delete => {
+                    store.delete_server(&id).await.unwrap();
+                }
+            }
+            if stop {
+                session.request_auto_continue_stop();
+            }
+            release.notify_one();
+            if matches!(change, Change::None) || stop {
+                return;
+            }
+            loop {
+                let escalated = emitter
+                    .events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find(|(n, _)| n == "action-decision-escalated")
+                    .map(|(_, p)| p.clone());
+                if let Some(p) = escalated {
+                    assert_eq!(p["code"], "FILTER_SERVER_TAGS_UNAVAILABLE", "{p}");
+                    confirmations
+                        .resolve(&p["actionId"].as_str().unwrap().parse().unwrap(), click)
+                        .expect("registered before the event (Spec 0092, A3.2)");
+                    return;
+                }
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::join!(handled, driver)
+        })
+        .await
+        .expect("must finish");
+        let events = emitter.events.lock().unwrap().clone();
+        let escalated = count(&events, "action-decision-escalated") == 1;
+        Outcome { events, escalated }
+    }
+
+    #[tokio::test]
+    async fn test_tags_changed_while_second_opinion_pending_needs_confirmation() {
+        let out = run(Change::Tags, false, ActionUserDecision::Deny).await;
+        assert!(out.escalated, "{:?}", out.events);
+        assert_eq!(
+            count(&out.events, "chat-action-result"),
+            0,
+            "{:?}",
+            out.events
+        );
+    }
+
+    #[tokio::test]
+    async fn test_server_deleted_while_second_opinion_pending_needs_confirmation() {
+        let out = run(Change::Delete, false, ActionUserDecision::Deny).await;
+        assert!(out.escalated, "{:?}", out.events);
+        assert_eq!(
+            count(&out.events, "chat-action-result"),
+            0,
+            "{:?}",
+            out.events
+        );
+    }
+
+    #[tokio::test]
+    async fn test_scope_escalation_can_be_approved_right_after_the_event() {
+        let out = run(Change::Tags, false, ActionUserDecision::Approve).await;
+        assert!(out.escalated, "{:?}", out.events);
+        assert_eq!(
+            count(&out.events, "chat-action-result"),
+            1,
+            "{:?}",
+            out.events
+        );
+    }
+
+    #[tokio::test]
+    async fn test_unchanged_server_runs_after_second_opinion_without_dialog() {
+        let out = run(Change::None, false, ActionUserDecision::Deny).await;
+        assert!(!out.escalated, "{:?}", out.events);
+        assert_eq!(
+            count(&out.events, "chat-action-result"),
+            1,
+            "{:?}",
+            out.events
+        );
+    }
+
+    #[tokio::test]
+    async fn test_stop_during_the_wait_skips_without_confirmation() {
+        let out = run(Change::Tags, true, ActionUserDecision::Deny).await;
+        assert!(!out.escalated, "{:?}", out.events);
+        let (_, result) = out
+            .events
+            .iter()
+            .find(|(n, _)| n == "chat-action-result")
+            .expect("skipped action is reported as cancelled");
+        assert_eq!(result["result"]["cancelled"], serde_json::json!(true));
+    }
+
+    /// Without a second opinion nothing waits, so an unchanged server runs as before.
+    #[tokio::test]
+    async fn test_unchanged_server_without_second_opinion_runs() {
+        let mut server = ssh_manager_core::testing::ServerBuilder::new().build();
+        server.tags = vec!["t".to_string()];
+        let id = server.id;
+        let store = InMemoryProfileStore::default().with_server(server);
+        let mut session = test_session_allowing_everything(
+            vec![AiEvent::Done],
+            MockSshTransport::default().with_response(CMD, output("ok")),
+        );
+        session.set_server_id_for_tests(id);
+        let events = propose_on(&session, &store).await;
+        assert_eq!(proposed_decision(&events), serde_json::json!("AutoExec"));
+        assert_eq!(count(&events, "chat-action-result"), 1, "{events:?}");
+    }
+}

@@ -439,6 +439,17 @@ lesbarer Server: Bestätigung statt automatischer Ausführung; ein `Deny` bleibt
 `Deny`. Nur der lokale Pseudo-Server hat keine Zeile und behält die
 Verbindungs-Tags ohne Bestätigung.
 
+Dieselbe Prüfung läuft ein letztes Mal unmittelbar vor einer automatischen
+Ausführung, also nach einer eventuell wartenden KI-Zweitmeinung: Ist der Server
+dann nicht mehr lesbar (gelöscht) oder haben sich seine Tags gegenüber der
+Auswertung geändert, wird die Aktion nicht automatisch ausgeführt, sondern wie
+eine Eskalation nach der Zweitmeinung zur Bestätigung
+(`FILTER_SERVER_TAGS_UNAVAILABLE`, vor dem Ereignis registriert, auch für MCP).
+Das gilt für jede Aktion, die automatisch laufen könnte. Die Prüfung verschärft
+nur: `Confirm` und `Deny` bleiben, und ein Stopp der automatischen Ausführung
+hat Vorrang (keine Bestätigung). Hat die Zweitmeinung selbst eskaliert, gilt
+deren Code. Ohne Änderung am Server ändert sich nichts.
+
 Beim Verbinden bestimmt die App einmal, welche Shell die Kommandos der
 Sitzung ausführt: über ein festes internes Kommando, das nicht durch den
 Filter läuft, oder, beim lokalen Pseudo-Server, über dessen Transport

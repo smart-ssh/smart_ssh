@@ -311,7 +311,9 @@ time and an action that would run automatically asks for confirmation
 (`FILTER_SERVER_TAGS_UNAVAILABLE`) — never the other way. The same holds when
 the session's server row is gone (the server was deleted during the session and
 took its server-scoped rules with it); only the local pseudo-server has no row
-by design
+by design. The same check runs once more right before an automatic run, after a
+waiting second opinion: a server that was deleted or whose tags changed in the
+meantime turns the run into a confirmation (it only escalates)
 ([`crates/app-logic/src/session_extension.rs`](crates/app-logic/src/session_extension.rs),
 [`crates/app-logic/src/orchestration/escalation.rs`](crates/app-logic/src/orchestration/escalation.rs)).
 

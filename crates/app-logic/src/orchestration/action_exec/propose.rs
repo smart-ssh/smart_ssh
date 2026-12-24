@@ -26,6 +26,7 @@ use super::super::chat_turn::{
     emit_activity_event, ledger_source_for_origin, push_history_scoped, wait_for_ai_request_slot,
     wait_for_rate_limit_budget, PENDING_ACTION_CONFIRM_TIMEOUT,
 };
+use super::super::escalation::{SERVER_TAGS_UNAVAILABLE_CODE, SERVER_TAGS_UNAVAILABLE_REASON};
 use super::super::notes::note_target_preview_for_action;
 use super::super::pending_confirmation::{
     PendingConfirmation, ANOTHER_CONFIRMATION_PENDING_MESSAGE,
@@ -170,9 +171,26 @@ pub(crate) async fn handle_action_proposed(
 
     let second_opinion = run_second_opinion(&ctx, &action, risk_assessment).await;
 
-    let Ok(prepared) =
-        escalate_after_second_opinion(&ctx, &action, prepared, &second_opinion, proposed_payload)
-    else {
+    // Issue #2258: the second opinion can take seconds; right before an
+    // automatic run the server must still be readable with the tags the
+    // evaluation used. Skipped when nothing could start by itself.
+    let server_scope_lost = matches!(prepared, PreparedDecision::AutoExec)
+        && !auto_exec_stopped(&ctx)
+        && !server_scope_still_holds(
+            session,
+            profile_store,
+            eval_ctx.as_ref().map(|c| c.tags.as_slice()),
+        )
+        .await;
+
+    let Ok(prepared) = escalate_after_second_opinion(
+        &ctx,
+        &action,
+        prepared,
+        &second_opinion,
+        server_scope_lost,
+        proposed_payload,
+    ) else {
         return report_confirmation_conflict(&ctx).await;
     };
 
@@ -660,7 +678,8 @@ fn auto_exec_stopped(ctx: &ProposeCtx<'_>) -> bool {
 }
 
 /// Step 6 — escalate after the second opinion (Spec 0092, A3). Input: the
-/// prepared decision and the second-opinion outcome. Output: the same
+/// prepared decision, the second-opinion outcome and whether the server
+/// scope was lost while waiting (issue #2258). Output: the same
 /// decision or a `Confirm` (`Err` when another MCP confirmation is pending).
 /// Safety property: only `AutoExec` can change, only to `Confirm`. Order:
 /// `register` BEFORE the escalation event (A3.2).
@@ -669,14 +688,27 @@ fn escalate_after_second_opinion<'a>(
     action: &AiAction,
     prepared: PreparedDecision<'a>,
     outcome: &SecondOpinionOutcome,
+    server_scope_lost: bool,
     proposed_payload: Option<serde_json::Value>,
 ) -> Result<PreparedDecision<'a>, ()> {
+    let is_auto_exec = matches!(prepared, PreparedDecision::AutoExec);
+    let stopped = auto_exec_stopped(ctx);
+    // The second opinion's finding keeps its code; the server check (issue
+    // #2258) only applies when the second opinion found nothing.
     let Some((reason, code)) = second_opinion_escalation(
         ctx.session.safety.red_risk_always_confirm,
         outcome,
-        matches!(prepared, PreparedDecision::AutoExec),
-        auto_exec_stopped(ctx),
-    ) else {
+        is_auto_exec,
+        stopped,
+    )
+    .or_else(|| {
+        (server_scope_lost && is_auto_exec && !stopped).then(|| {
+            (
+                SERVER_TAGS_UNAVAILABLE_REASON.to_string(),
+                SERVER_TAGS_UNAVAILABLE_CODE.to_string(),
+            )
+        })
+    }) else {
         return Ok(prepared);
     };
     let pending = PendingConfirmation::register(
