@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Defina una aplicación local por extensión de archivo para “Abrir localmente”. Sin entrada se usa la aplicación predeterminada del sistema operativo.",
     "extensionLabel": "Extensión de archivo",
-    "appPathPlaceholder": "Ruta de la aplicación",
-    "browse": "Examinar…",
+    "chooseProgram": "Elegir programa…",
     "remove": "Quitar fila",
     "addRow": "+ Asignación",
-    "save": "Guardar",
-    "saved": "¡Guardado!",
-    "saveFailed": "Error al guardar.",
     "loadFailed": "No se pudieron cargar las asignaciones de tipos de archivo.",
-    "pickAppTitle": "Seleccionar aplicación"
+    "pickAppTitle": "Seleccionar aplicación",
+    "invalidExtension": "Introduce una sola extensión como .conf, sin espacios, barras ni más puntos."
   },
   "featureLocked": {
     "title": "Esta función requiere un plan de pago",

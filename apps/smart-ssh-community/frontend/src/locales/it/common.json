@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Imposti un'applicazione locale per ciascuna estensione di file da usare con \"Apri localmente\". Senza una voce viene usata l'applicazione predefinita del sistema operativo.",
     "extensionLabel": "Estensione del file",
-    "appPathPlaceholder": "Percorso dell'applicazione",
-    "browse": "Sfoglia…",
+    "chooseProgram": "Scegli programma…",
     "remove": "Rimuovi riga",
     "addRow": "+ Associazione",
-    "save": "Salva",
-    "saved": "Salvato!",
-    "saveFailed": "Salvataggio non riuscito.",
     "loadFailed": "Impossibile caricare le associazioni dei tipi di file.",
-    "pickAppTitle": "Seleziona applicazione"
+    "pickAppTitle": "Seleziona applicazione",
+    "invalidExtension": "Inserisci una sola estensione come .conf, senza spazi, barre o altri punti."
   },
   "featureLocked": {
     "title": "Questa funzione richiede un piano a pagamento",

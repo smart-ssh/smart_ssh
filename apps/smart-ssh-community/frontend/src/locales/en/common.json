@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Set a local application per file extension to use for \"Open locally\". Without an entry, the operating system default application is used.",
     "extensionLabel": "File extension",
-    "appPathPlaceholder": "Path to application",
-    "browse": "Browse…",
+    "chooseProgram": "Choose program…",
     "remove": "Remove row",
     "addRow": "+ Mapping",
-    "save": "Save",
-    "saved": "Saved!",
-    "saveFailed": "Failed to save.",
     "loadFailed": "Could not load file type mappings.",
-    "pickAppTitle": "Select application"
+    "pickAppTitle": "Select application",
+    "invalidExtension": "Enter a single extension such as .conf – no spaces, slashes or further dots."
   },
   "featureLocked": {
     "title": "This feature requires a paid plan",

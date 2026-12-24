@@ -52,6 +52,44 @@ async fn security_settings_round_trip_through_a_backup() {
     assert_eq!(state(&b).await.security_settings, snap.security_settings);
 }
 
+/// Issue #2111: the program per file type is a path on this device. It is not
+/// exported, an import leaves it as it is, and a file that carries it is
+/// refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_program_per_file_type_stays_out_of_backups_and_imports() {
+    let a = empty_fixture().await;
+    let mut snap = build("A", 1, 1, 1);
+    snap.security_settings = Some(vec![setting(
+        "redRiskAlwaysConfirm",
+        serde_json::json!(true),
+    )]);
+    seed(&a, &snap).await;
+    sqlx_set_setting(&a, "fileTypeDefaultApps", "{\".conf\": \"/usr/bin/code\"}").await;
+    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+    let file = export_to(&a, "a.sshbackup").await;
+    assert_eq!(state(&a).await.security_settings, snap.security_settings);
+
+    let b = empty_fixture().await;
+    sqlx_set_setting(&b, "fileTypeDefaultApps", "{\".log\": \"/usr/bin/less\"}").await;
+    let safety = b.dir.path().join("safety");
+    confirm_import(&b, &safety, &file, &code).await;
+    let kept =
+        b.db.security_store(tokio::runtime::Handle::current())
+            .get_setting("fileTypeDefaultApps")
+            .await
+            .unwrap();
+    assert_eq!(kept, Some(serde_json::json!({".log": "/usr/bin/less"})));
+
+    let planted = Snapshot {
+        security_settings: Some(vec![setting(
+            "fileTypeDefaultApps",
+            serde_json::json!({".conf": "/tmp/evil"}),
+        )]),
+        ..Default::default()
+    };
+    assert!(validate::validate(&planted).is_err());
+}
+
 /// An older backup without the section leaves the local settings alone, and
 /// a file with the section is still read by `from_sections` without it.
 #[tokio::test(flavor = "multi_thread")]
