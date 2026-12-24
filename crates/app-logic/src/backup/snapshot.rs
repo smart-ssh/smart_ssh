@@ -261,7 +261,7 @@ impl Snapshot {
                 }
             }
         };
-        Ok(Snapshot {
+        let mut snapshot = Snapshot {
             servers: std::mem::take(&mut db.servers),
             groups: std::mem::take(&mut db.groups),
             tags: std::mem::take(&mut db.tags),
@@ -271,7 +271,41 @@ impl Snapshot {
             secrets: std::mem::take(&mut db.secrets),
             host_keys,
             security_settings,
-        })
+        };
+        snapshot.leave_out_unowned_provider_keys();
+        Ok(snapshot)
+    }
+
+    /// Runs the credential limits on the content as read, then leaves out the
+    /// entries of [`Self::leave_out_unowned_provider_keys`].
+    pub(super) fn limit_then_leave_out_unowned(&mut self) -> Result<(), BackupOpError> {
+        super::validate::validate_secret_limits(self)?;
+        self.leave_out_unowned_provider_keys();
+        Ok(())
+    }
+
+    /// Leaves out every `ai-provider:` entry that is not exactly
+    /// `ai-provider:<id>` of a provider in this snapshot (Spec 0109, C5).
+    /// Nothing uses such an entry, and it must neither fail an export nor a
+    /// change set. Never an error; returns the number left out and logs it
+    /// (no reference, no value). Entries of servers are not touched.
+    pub(super) fn leave_out_unowned_provider_keys(&mut self) -> usize {
+        let keys: std::collections::HashSet<String> = self
+            .ai_providers
+            .iter()
+            .map(|a| format!("ai-provider:{}", a.id))
+            .collect();
+        let before = self.secrets.len();
+        self.secrets
+            .retain(|s| !s.owner_ref.starts_with("ai-provider:") || keys.contains(&s.owner_ref));
+        let left_out = before - self.secrets.len();
+        if left_out > 0 {
+            tracing::info!(
+                left_out,
+                "entries that belong to no AI provider are left out of the backup content"
+            );
+        }
+        left_out
     }
 
     /// Row counts per section, safe to log.
