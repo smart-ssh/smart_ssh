@@ -22,7 +22,7 @@ use tokio::sync::oneshot;
 use crate::confirmation::{ConfirmationRegistry, RegistrationGeneration};
 use crate::dto::ActionUserDecision;
 use crate::pending_request_notifier::PendingRequestGuard;
-use crate::session::Session;
+use crate::session::{ConfirmationOrigin, Session};
 use crate::state::ActionId;
 use ssh_manager_core::sync::lock_tolerating_poison;
 
@@ -88,7 +88,14 @@ impl<'a> PendingConfirmation<'a> {
         }
         let RegisteredConfirmation { registry, receiver } =
             RegisteredConfirmation::register(registry, action_id);
-        lock_tolerating_poison(&session.conn.open_actions).insert(action_id);
+        lock_tolerating_poison(&session.conn.open_actions).insert(
+            action_id,
+            if exclusive {
+                ConfirmationOrigin::Mcp
+            } else {
+                ConfirmationOrigin::Chat
+            },
+        );
         Ok(Self {
             cleanup: ConfirmationCleanup {
                 session,
