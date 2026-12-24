@@ -200,10 +200,18 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Zeichen, ebenso Leerraum außerhalb von ASCII, unsichtbare
    Formatzeichen und leer dargestellte Zeichen (U+2800, U+FFFC,
    U+1BCA0–U+1BCA3, U+16FE4, U+1D159), als sichtbares Escape (`\r`, `\u200b`), nie als
-   Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis, dass
-   bearbeitet gesendet wird, was im Feld steht; er verschwindet, sobald keine
-   dieser Escapes mehr im Feld stehen. Bleibt das Feld unverändert, läuft das Original; ein
-   bearbeitetes Kommando wird so gesendet, wie es im Feld steht.
+   Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis; er
+   verschwindet, sobald keine dieser Escapes mehr im Feld stehen. Bleibt das
+   Feld unverändert, läuft das Original. Gelangt später ein verstecktes Zeichen
+   ins Feld (etwa durch Einfügen), zeigt die Karte unter dem Feld das bearbeitete
+   Kommando mit sichtbaren Escapes und einem Text, dass es versteckte Zeichen
+   enthält; ein Screenreader bekommt den Text, sobald er erscheint. Solange das
+   bearbeitete Kommando ein solches Zeichen oder einen Escape enthält, der vom
+   vorgeschlagenen Kommando stammt, ist „Ausführen“ gesperrt und der Text sagt,
+   was zu entfernen ist; „Ablehnen“ geht immer. Vom Nutzer getippte Escapes sind
+   gewöhnlicher Text, außer sie sind gleich einem Escape des vorgeschlagenen
+   Kommandos. Das Feld ändert getippten oder eingefügten Text nie selbst; ein
+   bearbeitetes Kommando ohne solche Zeichen wird so gesendet, wie es im Feld steht.
    Den Pfad einer Lese- oder Schreibaktion für eine entfernte Datei zeigt die
    Bestätigungskarte genauso mit sichtbaren Escapes, getrennt vom Titel in Normalschreibung
    (Groß-/Kleinschreibung und Leerzeichen bleiben erhalten, Schreibrichtung

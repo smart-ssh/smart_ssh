@@ -439,7 +439,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Příkaz — lze upravit",
-    "hiddenCharsHint": "Obsahuje skryté znaky zobrazené jako escape sekvence; při úpravě se odešlou tak, jak jsou napsané.",
+    "hiddenCharsHint": "Obsahuje skryté znaky zobrazené jako escape sekvence. Po úpravě je odstraňte, aby šel příkaz spustit.",
+    "hiddenCharsBlocked": "Upravený příkaz obsahuje skryté znaky nebo jejich escape sekvence. Odstraňte je, aby šel spustit.",
     "execute": "Provést",
     "deny": "Zamítnout",
     "scopeThisServer": "Tento server",

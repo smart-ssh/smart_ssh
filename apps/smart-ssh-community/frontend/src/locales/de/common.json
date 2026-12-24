@@ -437,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando — editierbar",
-    "hiddenCharsHint": "Enthält versteckte Zeichen, die als Escape angezeigt werden; beim Bearbeiten werden sie so gesendet, wie sie dastehen.",
+    "hiddenCharsHint": "Enthält versteckte Zeichen, die als Escape angezeigt werden. Nach einer Änderung müssen sie entfernt werden, damit das Kommando läuft.",
+    "hiddenCharsBlocked": "Das bearbeitete Kommando enthält versteckte Zeichen oder deren Escapes. Entferne sie, um es auszuführen.",
     "execute": "Ausführen",
     "deny": "Ablehnen",
     "scopeThisServer": "Dieser Server",

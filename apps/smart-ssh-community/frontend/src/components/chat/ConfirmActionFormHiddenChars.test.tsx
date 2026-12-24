@@ -3,6 +3,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { clickDisabled } from "../../test/clickDisabled";
 import { testI18n } from "../../testI18n";
 import { ConfirmActionForm } from "./ActionCard";
 
@@ -29,18 +30,31 @@ describe("ConfirmActionForm with hidden characters", () => {
     const field = screen.getByRole("textbox", { name: "Command — editable" });
     expect((field as HTMLTextAreaElement).value).toBe("find /srv -name a\\recho -o -print");
     expect(field).toHaveAccessibleDescription(
-      "Contains hidden characters shown as escapes; editing sends them as typed text.",
+      "Contains hidden characters shown as escapes. After an edit, remove them to run the command.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Execute" }));
     expect(onRespond).toHaveBeenCalledWith("a1", { decision: "approve" });
   });
 
-  it("sends an edited command as shown", () => {
+  it("cannot run an edited command that still holds the escape, but Deny works", () => {
     const onRespond = renderForm();
     const field = screen.getByRole("textbox", { name: "Command — editable" });
-    fireEvent.change(field, { target: { value: "find /srv -name a\\recho" } });
+    fireEvent.change(field, { target: { value: "find /srv -name a\\recho -print" } });
+    const execute = screen.getByRole("button", { name: "Execute" });
+    expect(execute).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Remove them to run it");
+    clickDisabled(execute);
+    expect(onRespond).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Deny" }));
+    expect(onRespond).toHaveBeenCalledWith("a1", { decision: "deny" });
+  });
+
+  it("sends an edited command once the escape is removed", () => {
+    const onRespond = renderForm();
+    const field = screen.getByRole("textbox", { name: "Command — editable" });
+    fireEvent.change(field, { target: { value: "find /srv -name a" } });
     fireEvent.click(screen.getByRole("button", { name: "Execute" }));
-    expect(onRespond).toHaveBeenCalledWith("a1", { decision: "editThenApprove", command: "find /srv -name a\\recho" });
+    expect(onRespond).toHaveBeenCalledWith("a1", { decision: "editThenApprove", command: "find /srv -name a" });
   });
 
   it("drops the hint once the escapes are gone from the field", () => {
@@ -49,5 +63,34 @@ describe("ConfirmActionForm with hidden characters", () => {
     expect(screen.getByText(/hidden characters/)).toBeVisible();
     fireEvent.change(field, { target: { value: "find /srv -name a" } });
     expect(screen.queryByText(/hidden characters/)).toBeNull();
+  });
+
+  it("shows pasted hidden characters as escapes, disables Execute and re-enables it after removal", () => {
+    const onRespond = renderForm();
+    const field = screen.getByRole("textbox", { name: "Command — editable" });
+    fireEvent.change(field, { target: { value: "ls a\u200bb" } });
+    expect(screen.getByTestId("edited-command-escaped")).toHaveTextContent("ls a\\u200bb");
+    expect(screen.getByRole("status")).toHaveTextContent("hidden characters or their escapes");
+    expect(screen.getByRole("button", { name: "Execute" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Deny" }));
+    expect(onRespond).toHaveBeenCalledWith("a1", { decision: "deny" });
+    fireEvent.change(field, { target: { value: "ls ab" } });
+    expect(screen.queryByTestId("edited-command-escaped")).toBeNull();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.getByRole("button", { name: "Execute" })).toBeEnabled();
+  });
+
+  it("treats an escape the user typed in a command without hidden characters as plain text", () => {
+    const onRespond = vi.fn();
+    render(
+      <I18nextProvider i18n={testI18n}>
+        <ConfirmActionForm actionId="a1" sessionId="s1" serverId="srv-1" initialCommand="ls" onRespond={onRespond} />
+      </I18nextProvider>,
+    );
+    const field = screen.getByRole("textbox", { name: "Command — editable" });
+    fireEvent.change(field, { target: { value: "echo \\r" } });
+    expect(screen.getByRole("button", { name: "Execute" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Execute" }));
+    expect(onRespond).toHaveBeenCalledWith("a1", { decision: "editThenApprove", command: "echo \\r" });
   });
 });

@@ -437,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Komut — düzenlenebilir",
-    "hiddenCharsHint": "Kaçış dizisi olarak gösterilen gizli karakterler içeriyor; düzenlerseniz yazıldıkları gibi gönderilir.",
+    "hiddenCharsHint": "Kaçış dizileri olarak gösterilen gizli karakterler içeriyor. Düzenledikten sonra komutu çalıştırmak için bunları kaldırın.",
+    "hiddenCharsBlocked": "Düzenlenen komut gizli karakterler veya kaçış dizilerini içeriyor. Çalıştırmak için bunları kaldırın.",
     "execute": "Çalıştır",
     "deny": "Reddet",
     "scopeThisServer": "Bu sunucu",

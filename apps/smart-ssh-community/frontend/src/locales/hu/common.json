@@ -437,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Parancs – szerkeszthető",
-    "hiddenCharsHint": "Rejtett karaktereket tartalmaz, amelyek escape-sorozatként jelennek meg; szerkesztéskor úgy küldjük el őket, ahogy írva vannak.",
+    "hiddenCharsHint": "Rejtett karaktereket tartalmaz, amelyek escape-szekvenciaként jelennek meg. Szerkesztés után távolítsa el őket a parancs futtatásához.",
+    "hiddenCharsBlocked": "A szerkesztett parancs rejtett karaktereket vagy azok escape-szekvenciáit tartalmazza. Távolítsa el őket a futtatáshoz.",
     "execute": "Végrehajtás",
     "deny": "Tiltás",
     "scopeThisServer": "Ez a szerver",

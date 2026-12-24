@@ -437,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Command — editable",
-    "hiddenCharsHint": "Contains hidden characters shown as escapes; editing sends them as typed text.",
+    "hiddenCharsHint": "Contains hidden characters shown as escapes. After an edit, remove them to run the command.",
+    "hiddenCharsBlocked": "The edited command contains hidden characters or their escapes. Remove them to run it.",
     "execute": "Execute",
     "deny": "Deny",
     "scopeThisServer": "This Server",

@@ -16,6 +16,7 @@ import { AutoExecRulesLine } from "../AutoExecRulesLine";
 import { InjectionCheckStatus } from "../InjectionCheckStatus";
 import { TECHNICAL_INPUT_PROPS } from "../../lib/technicalInputProps";
 import { StatusSquare } from "../ui/StatusSquare";
+import { CommandText } from "./CommandText";
 import { escapeHiddenChars, HIDDEN_CHARS, hiddenCharEscape } from "../../lib/hiddenChars";
 
 /** Card for an AI-proposed or MCP-submitted action: command, risk and decision badges, confirmation form, live and final result. */
@@ -331,10 +332,18 @@ export function ConfirmActionForm({
   // character: those are sent as typed text once the command is edited.
   const hiddenEscapes = [...(initialCommand ?? "").matchAll(HIDDEN_CHARS)].map((m) => hiddenCharEscape(m[0]));
   const showsHiddenEscapes = hiddenEscapes.some((escape) => edited.includes(escape));
+  // Text typed or pasted later can hold raw hidden characters too. An edited
+  // command with either is not sent: what runs must be what the user sees.
+  const editedShown = escapeHiddenChars(edited);
+  const hasRawHidden = editedShown !== edited;
+  const isEdited = edited !== shownCommand;
+  const blocked = initialCommand !== undefined && isEdited && (hasRawHidden || showsHiddenEscapes);
   const hintId = useId();
   const staging = useRuleStaging(sessionId, command, initialCommand !== undefined);
 
   const handleApprove = () => {
+    if (blocked) return;
+
     if (initialCommand !== undefined && command !== initialCommand) {
       onRespond(actionId, { decision: "editThenApprove", command });
     } else {
@@ -360,16 +369,23 @@ export function ConfirmActionForm({
             value={edited}
             onChange={(e) => setEdited(e.target.value)}
             rows={2}
-            aria-describedby={showsHiddenEscapes ? hintId : undefined}
+            aria-describedby={showsHiddenEscapes || hasRawHidden ? hintId : undefined}
             className="w-full border border-warning-border-strong/50 bg-surface-sunken px-3 py-2 font-mono text-sm break-all text-fg"
           />
         </label>
       )}
-      {initialCommand !== undefined && showsHiddenEscapes && (
-        <p id={hintId} className="-mt-2 text-xs text-warning-fg-soft">
-          {t("confirmDialog.hiddenCharsHint")}
-        </p>
-      )}
+      {/* The live region exists before its text does, so a screen reader
+       * announces the text when it appears. */}
+      <output id={hintId} className="-mt-2 block space-y-1 text-xs text-warning-fg-soft">
+        {initialCommand !== undefined && (showsHiddenEscapes || hasRawHidden) && (
+          <p>{blocked ? t("confirmDialog.hiddenCharsBlocked") : t("confirmDialog.hiddenCharsHint")}</p>
+        )}
+        {initialCommand !== undefined && hasRawHidden && (
+          <p data-testid="edited-command-escaped" className="font-mono break-all text-fg">
+            <CommandText text={edited} />
+          </p>
+        )}
+      </output>
       {initialCommand !== undefined && (
         <SegmentRules staging={staging} sessionId={sessionId} command={command} serverId={serverId} />
       )}
@@ -407,7 +423,8 @@ export function ConfirmActionForm({
           <Button variant="bare"
             type="button"
             onClick={handleApprove}
-            className="text-label bg-success px-4 py-1.5 narrow:min-h-11 text-success-subtle hover:bg-success-strong focus-ring"
+            disabled={blocked}
+            className="text-label bg-success px-4 py-1.5 narrow:min-h-11 text-success-subtle hover:bg-success-strong focus-ring disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Icon name="play" className="mr-1 inline align-text-bottom" />
             {t("confirmDialog.execute")}

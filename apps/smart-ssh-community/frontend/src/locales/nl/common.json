@@ -437,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Opdracht — bewerkbaar",
-    "hiddenCharsHint": "Bevat verborgen tekens die als escape worden getoond; bij bewerken worden ze verzonden zoals ze er staan.",
+    "hiddenCharsHint": "Bevat verborgen tekens die als escape worden getoond. Verwijder ze na een wijziging om het commando uit te voeren.",
+    "hiddenCharsBlocked": "Het bewerkte commando bevat verborgen tekens of hun escapes. Verwijder ze om het uit te voeren.",
     "execute": "Uitvoeren",
     "deny": "Weigeren",
     "scopeThisServer": "Deze server",
