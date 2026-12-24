@@ -729,9 +729,16 @@ again, but not the red-risk check
 
 An AI provider contributed by the embedding application can show activity
 notices in the chat and ask the user a question while its answer streams.
-Both are untrusted display text: control characters are stripped, lengths are
-capped and the text is redacted before it is shown or stored, and it is only
-rendered as plain text. Stored notices are never sent back to a model. A
+Both are untrusted display text: the text is redacted first, in every view the
+redactor knows of an escape sequence (the sequence replaced by a space, removed
+without a trace, and the text with only its control characters dropped), then
+control characters are stripped and the result is redacted once more; lengths
+are capped and it is only rendered as plain text. A confirmation counts as not
+fully visible when redaction, a length limit or a removed escape sequence
+changed what the user sees. Only plain styling and cursor codes (numeric
+parameters, a final such as `m`, `K` or `H`) and a character-set designation
+count as invisible; any other sequence, such as a title, a sequence with a
+punctuation final or an unterminated one, sets the flag. Stored notices are never sent back to a model. A
 provider confirmation is not an action proposal: it never reaches the filter
 engine and cannot run anything on a server. Its answer (`answer_provider_confirmation`)
 goes only to the provider that asked; unanswered, malformed, side-call or

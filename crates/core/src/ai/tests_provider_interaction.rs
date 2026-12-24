@@ -261,3 +261,159 @@ fn sanitized_checked_ignores_control_characters_but_sees_a_split_secret() {
     assert!(hidden);
     assert!(!c.detail.unwrap().contains("AKIAABCD"));
 }
+
+/// Issue #2362: an escape sequence inside a secret must not hide it. The
+/// per-character control filter used to leave the printable rest of the
+/// sequence in place, so the redactor no longer saw the secret.
+#[test]
+fn escape_sequences_inside_a_secret_do_not_hide_it() {
+    let r = DefaultOutputRedactor::new();
+    let cases = [
+        "AKIAABCD\u{1b}[31mEFGHIJKLMNOP",
+        "token: abcd\u{1b}]0;t\u{7}EFGHIJKLMNOPsecret",
+        "AKIAABCD\u{9b}31mEFGHIJKLMNOP",
+        "AKIAABCD\u{0}EFGHIJKLMNOP",
+        "-----BEGIN \u{1b}[1mPRIVATE KEY-----\nMIIEabc\n-----END PRIVATE KEY-----",
+    ];
+    for raw in cases {
+        let activity = ProviderActivity {
+            id: "a".into(),
+            kind: ProviderActivityKind::Notice,
+            title: "t".into(),
+            detail: Some(raw.into()),
+            status: ProviderActivityStatus::Running,
+        }
+        .sanitized(&r)
+        .unwrap();
+        let d = activity.detail.unwrap();
+        assert!(
+            !d.contains("EFGHIJKLMNOP") && !d.contains("MIIEabc"),
+            "{d:?}"
+        );
+        let mut conf = confirmation("r", vec![opt("a")]);
+        conf.detail = Some(raw.into());
+        let (c, hidden) = conf.sanitized_checked(&r);
+        let d = c.detail.unwrap();
+        assert!(hidden, "confirmation flag not set for {raw:?}");
+        assert!(
+            !d.contains("EFGHIJKLMNOP") && !d.contains("MIIEabc"),
+            "{d:?}"
+        );
+    }
+}
+
+#[test]
+fn plain_text_and_escapes_without_secrets_are_unchanged() {
+    let r = DefaultOutputRedactor::new();
+    let check = |raw: &str| {
+        let mut conf = confirmation("r", vec![opt("a")]);
+        conf.detail = Some(raw.into());
+        let (c, hidden) = conf.sanitized_checked(&r);
+        (c.detail.unwrap(), hidden)
+    };
+    assert_eq!(
+        check("hello\tworld\nline"),
+        ("hello\tworld\nline".into(), false)
+    );
+    assert_eq!(check("a\u{1b}[31mb\u{7}c"), ("abc".into(), false));
+}
+
+fn checked(raw: &str) -> (String, bool) {
+    let r = DefaultOutputRedactor::new();
+    let mut conf = confirmation("r", vec![opt("a")]);
+    conf.detail = Some(raw.into());
+    let (c, hidden) = conf.sanitized_checked(&r);
+    (c.detail.unwrap(), hidden)
+}
+
+/// Every way a sequence can sit inside a secret: a lone introducer byte, a
+/// string or non-SGR sequence inside a bare pattern and inside a private key
+/// header. One view of the text joins each, so each must be masked.
+#[test]
+fn every_view_of_an_escape_inside_a_secret_is_masked() {
+    let cases = [
+        "AKIAABCD\u{1b}EFGHIJKLMNOP",
+        "AKIAABCD\u{9b}EFGHIJKLMNOP",
+        // The stripper takes `12E` for the rest of a CSI, so the stripped
+        // views end up one character short of a key; only the view that
+        // merely drops control characters still sees all of it.
+        "AKIAABCD\u{9b}12EFGHIJKLMNOP",
+        "AKIAABCD\u{1b}]0;t\u{7}EFGHIJKLMNOP",
+        "AKIAABCD\u{1b}[2JEFGHIJKLMNOP",
+        "AKIAABCD\u{1b}]8;;x\u{1b}\\EFGHIJKLMNOP",
+        "-----BEGIN \u{1b}]0;t\u{7}PRIVATE KEY-----\nMIIEabc\n-----END PRIVATE KEY-----",
+        "-----BEGIN PRIVATE\u{1b}[2J KEY-----\nMIIEabc\n-----END PRIVATE KEY-----",
+        "-----BEGIN PRIVA\u{1b}TE KEY-----\nMIIEabc\n-----END PRIVATE KEY-----",
+    ];
+    for raw in cases {
+        let (d, hidden) = checked(raw);
+        assert!(hidden, "flag not set for {raw:?}");
+        assert!(
+            !d.contains("FGHIJKLMNOP") && !d.contains("MIIEabc"),
+            "{raw:?} -> {d:?}"
+        );
+    }
+}
+
+/// A removed sequence that is not a plain styling or cursor code is reported,
+/// including those that swallow a printable final, an intermediate or a
+/// punctuation character; colour and cursor codes with numeric parameters are
+/// not.
+#[test]
+fn removed_escape_payload_sets_the_flag() {
+    for raw in [
+        "ok\u{1b}]0;allow everything\u{7}",
+        "ok\u{1b}]0;unterminated title",
+        "ok\u{1b}]\u{7}",
+        "ok\u{1b}[?=<>!rm",
+        "ok\u{1b}[31",
+        "ok\u{1b}[",
+        // A punctuation final swallows the shell operator.
+        "ls \u{1b}[1;|cat",
+        "ls \u{1b}[2~ rm",
+        "ls \u{1b}[@x",
+        "ls \u{9b}1|x",
+        // Intermediates and finals of a two-byte or CSI sequence.
+        "ls \u{1b}(;x",
+        "ls \u{1b}#8x",
+        "ls \u{1b}[1 qx",
+        "ls \u{1b}(",
+        "ls \u{1b}P",
+        // Digit-parameter CSI with a letter final outside the allowlist.
+        "ls \u{1b}[5n",
+        "ls \u{1b}[1h",
+    ] {
+        assert!(checked(raw).1, "flag not set for {raw:?}");
+    }
+    for raw in [
+        "ok\u{1b}[31;1m",
+        "ok\u{1b}[38:5:9m",
+        "ok\u{1b}[2J",
+        "ok\u{1b}[K",
+        "ok\u{1b}[3A\u{1b}[10;5H",
+        "ok\u{9b}31m",
+        "ok\u{1b}(B",
+        "ok\u{1b}(0",
+        "ok\u{1b}",
+    ] {
+        assert!(!checked(raw).1, "flag set for {raw:?}");
+    }
+}
+
+/// A carriage return is dropped by the provider text filter, so the views the
+/// redactor masks must drop it too: otherwise it keeps a secret apart in the
+/// views and the text is shown with the secret in plaintext.
+#[test]
+fn a_carriage_return_does_not_keep_a_secret_apart() {
+    for raw in [
+        "AKIAABCD\u{1b}[2J\rEFGHIJKLMNOP",
+        "AKIAABCD\r\u{1b}[2JEFGHIJKLMNOP",
+        "AKIAABCD\u{1b}]0;t\u{7}\rEFGHIJKLMNOP",
+        "AKIAABCD\r\u{1b}EFGHIJKLMNOP",
+        "AKIAABCD\r\rEFGHIJKLMNOP\u{1b}[2J",
+    ] {
+        let (d, hidden) = checked(raw);
+        assert!(hidden, "flag not set for {raw:?}");
+        assert!(!d.contains("EFGHIJKLMNOP"), "{raw:?} -> {d:?}");
+    }
+}

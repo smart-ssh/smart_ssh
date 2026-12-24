@@ -87,18 +87,39 @@ pub enum ConfirmationOutcome {
     Cancelled,
 }
 
-/// Strips control characters first, then redacts, then truncates: stripping
-/// after redaction would join a secret that a control character split, and
-/// truncating before it would leave half a secret that no pattern matches.
-/// The flag is `true` when redaction or the length limit changed the text;
-/// stripping control characters alone does not hide content and does not set it.
+/// Redacts, then strips control characters, then truncates; truncating before
+/// redaction would leave half a secret that no pattern matches.
+///
+/// Control characters can split a secret in two ways, so both views count:
+/// the raw text goes through the redactor first (it understands whole escape
+/// sequences and masks what every view of them shows, see
+/// [`super::terminal_escapes::redact_escaped`]), and the result is stripped
+/// and redacted once more (a plain control character such as NUL inside a
+/// secret joins it only after stripping). A text without control characters
+/// takes a single pass.
+/// The flag is `true` when redaction or the length limit changed the text, or
+/// when a removed escape sequence was more than a plain styling or cursor code
+/// (an OSC title, a CSI with a punctuation final, an unterminated sequence):
+/// the user then does not see everything the provider sent. Removing colour
+/// codes and control characters alone does not set it.
 fn redact_limit_checked(text: &str, max: usize, redactor: &dyn OutputRedactor) -> (String, bool) {
-    let stripped: String = text
-        .chars()
-        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
-        .collect();
-    let redacted = redactor.redact_text(&stripped);
-    let redaction_changed = redacted != stripped;
+    let keep = super::terminal_escapes::keeps_in_provider_text;
+    let (redacted, redaction_changed) = if text.chars().all(keep) {
+        let redacted = redactor.redact_text(text);
+        let changed = redacted != text;
+        (redacted, changed)
+    } else {
+        let (stripped, hides) = super::terminal_escapes::strip_checked(text);
+        let clean: String = stripped.chars().filter(|&c| keep(c)).collect();
+        let first: String = redactor
+            .redact_text(text)
+            .chars()
+            .filter(|&c| keep(c))
+            .collect();
+        let redacted = redactor.redact_text(&first);
+        let changed = redacted != clean || hides;
+        (redacted, changed)
+    };
     if redacted.chars().count() <= max {
         (redacted, redaction_changed)
     } else {
@@ -172,8 +193,9 @@ impl ProviderConfirmation {
 
     /// Same result as [`Self::sanitized`], plus a flag that is `true` when
     /// redaction changed or a length limit cut the title, the detail or an
-    /// option label, i.e. the user does not see everything the provider sent.
-    /// Stripping control characters alone does not set it. An integration can
+    /// option label, or a removed escape sequence was more than a plain styling or
+    /// cursor code, i.e. the user does not see everything the provider sent.
+    /// Stripping control characters and colour codes alone does not set it. An integration can
     /// use it to refuse an "allow" choice for a request that is not fully
     /// visible.
     pub fn sanitized_checked(self, redactor: &dyn OutputRedactor) -> (Self, bool) {
