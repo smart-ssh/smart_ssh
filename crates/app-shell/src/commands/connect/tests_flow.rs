@@ -828,7 +828,12 @@ async fn test_pending_confirmation_at_drop_is_rejected_not_executed_after_reconn
     let action_id = uuid::Uuid::new_v4();
     let waiting = fx.state.pending_action_confirmations.register(action_id);
     *session.conn.pending_action.lock().unwrap() = Some(action_id);
-    session.conn.open_actions.lock().unwrap().insert(action_id);
+    session
+        .conn
+        .open_actions
+        .lock()
+        .unwrap()
+        .insert(action_id, app_logic::session::ConfirmationOrigin::Chat);
     connector.push(connected(&Arc::new(AtomicBool::new(false))));
     let (elevated, grants) = registry_pair();
 
