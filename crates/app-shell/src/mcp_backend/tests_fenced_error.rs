@@ -77,7 +77,7 @@ async fn test_a_server_error_reaches_the_mcp_client_fenced() {
     )
     .await;
 
-    let ActionOutcome::Failed { message } = capture.into_outcome(false) else {
+    let ActionOutcome::Failed { message, .. } = capture.into_outcome(false) else {
         panic!("expected Failed: {}", render_events(&emitter.inner));
     };
     assert!(

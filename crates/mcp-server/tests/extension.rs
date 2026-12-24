@@ -65,7 +65,7 @@ impl McpBackend for Backend {
                 tokio::select! {
                     () = self.finish.notified() => {}
                     () = self.cancelled.notified() => {
-                        return Ok(ActionOutcome::Approved { summary: "cancelled".into() });
+                        return Ok(ActionOutcome::Approved { details: None, summary: "cancelled".into() });
                     }
                 }
                 sink.send(LiveOutputChunk {
@@ -74,10 +74,12 @@ impl McpBackend for Backend {
                     truncated: false,
                 });
                 Ok(ActionOutcome::Approved {
+                    details: None,
                     summary: "finished".into(),
                 })
             }
             _ => Ok(ActionOutcome::Approved {
+                details: None,
                 summary: "other".into(),
             }),
         }

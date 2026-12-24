@@ -58,7 +58,11 @@ pub enum ActionOutcome {
     /// für den MCP-Client lesbare Ergebnistext (Kommando-Output,
     /// Datei-Inhalt, Schreib-Zusammenfassung, Notiz-Zusammenfassung — je
     /// nach `AiAction`-Variante).
-    Approved { summary: String },
+    Approved {
+        summary: String,
+        /// How a shell command ended; `None` for the other actions.
+        details: Option<CommandOutcomeDetails>,
+    },
     /// Vom Nutzer abgelehnt.
     Rejected { reason: String },
     /// Von der Filter-Engine automatisch blockiert (`Decision::Deny`); der
@@ -66,7 +70,39 @@ pub enum ActionOutcome {
     Denied { reason: String },
     /// Genehmigt, aber die eigentliche Ausführung ist fehlgeschlagen (z. B.
     /// SFTP-Fehler, SSH-Verbindungsfehler).
-    Failed { message: String },
+    Failed {
+        message: String,
+        /// Set for a shell command whose run produced no result (timeout,
+        /// error before or while running); `None` for the other actions.
+        details: Option<CommandOutcomeDetails>,
+    },
+}
+
+/// How a shell command ended, as plain values (issue #1740). Content-free by
+/// construction: no output, no command text, no server data, so it is safe
+/// to log and to hand to an extension next to the formatted result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandOutcomeDetails {
+    /// The exit code the command reported; `None` unless it
+    /// [`Completed`](CommandEnd::Completed) with one (a signal, no status).
+    pub exit_code: Option<i64>,
+    pub end: CommandEnd,
+}
+
+/// The way a shell command ended (see [`CommandOutcomeDetails`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandEnd {
+    /// The command ran to its end; `exit_code` says how it went.
+    Completed,
+    /// The user stopped it (the app's stop button or
+    /// [`ApprovedCommand::cancel`](crate::extension::ApprovedCommand::cancel)).
+    /// Never has an exit code, its output is incomplete.
+    Cancelled,
+    /// The server did not answer in time; the command has no result.
+    TimedOut,
+    /// No result: the command could not be run or its run broke off (error
+    /// before the start, lost connection, session closed).
+    Failed,
 }
 
 impl ActionOutcome {
@@ -95,11 +131,11 @@ impl ActionOutcome {
     /// wie an den übrigen Stellen dieser Spec.
     pub fn text_len(&self) -> usize {
         match self {
-            ActionOutcome::Approved { summary } => summary.chars().count(),
+            ActionOutcome::Approved { summary, .. } => summary.chars().count(),
             ActionOutcome::Rejected { reason } | ActionOutcome::Denied { reason } => {
                 reason.chars().count()
             }
-            ActionOutcome::Failed { message } => message.chars().count(),
+            ActionOutcome::Failed { message, .. } => message.chars().count(),
         }
     }
 }

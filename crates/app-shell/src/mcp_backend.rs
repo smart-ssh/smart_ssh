@@ -11,7 +11,9 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, Manager};
 
-use mcp_server::{ActionOutcome, LookupError, McpBackend, ServerSummary};
+use mcp_server::{
+    ActionOutcome, CommandEnd, CommandOutcomeDetails, LookupError, McpBackend, ServerSummary,
+};
 use ssh_manager_core::ai::{fence_untrusted, UntrustedKind};
 use ssh_manager_core::profiles::AiAction;
 use ssh_manager_core::shared::ServerId;
@@ -205,12 +207,14 @@ impl McpBackend for AppMcpBackend {
                 // Client, nichts wurde ausgeführt.
                 Err(EnsureMcpSessionError::Closed) => {
                     return Ok(ActionOutcome::Failed {
+                        details: None,
                         message: MCP_SESSION_CLOSED_MESSAGE.to_string(),
                     });
                 }
                 Err(EnsureMcpSessionError::Unavailable) => return Err(LookupError::UnknownServer),
                 Err(EnsureMcpSessionError::LimitReached) => {
                     return Ok(ActionOutcome::Failed {
+                        details: None,
                         message: MCP_SESSION_LIMIT_MESSAGE.to_string(),
                     });
                 }
@@ -262,6 +266,7 @@ impl McpBackend for AppMcpBackend {
         );
         let closed = || {
             Ok(ActionOutcome::Failed {
+                details: None,
                 message: MCP_SESSION_CLOSED_MESSAGE.to_string(),
             })
         };
@@ -334,13 +339,20 @@ struct CaptureEmitter<'a> {
     inner: &'a dyn EventEmitter,
     decision: std::sync::Mutex<Option<serde_json::Value>>,
     result: std::sync::Mutex<Option<serde_json::Value>>,
-    /// The error for the client and whether it is the fenced form.
-    error: std::sync::Mutex<Option<(String, bool)>>,
+    /// The error for the client, whether it is the fenced form and the
+    /// error code of the event.
+    error: std::sync::Mutex<Option<CapturedError>>,
     /// Fired once on approval (issue #1630), see `ApprovalObserver::action_approved`.
     approved: std::sync::Mutex<Option<mcp_server::ApprovalSignal>>,
     /// Issue #1632: set for a shell command only — feeds the handle of the
     /// approved command (live output, cancel through the app's stop path).
     command: Option<CommandFeed>,
+}
+
+struct CapturedError {
+    text: String,
+    fenced: bool,
+    code: Option<String>,
 }
 
 struct CommandFeed {
@@ -403,13 +415,23 @@ impl<'a> CaptureEmitter<'a> {
     /// `session_closed`: die MCP-Sitzung wurde in der App geschlossen,
     /// während die Aktion lief (Spec 0104, §5).
     fn into_outcome(self, session_closed: bool) -> ActionOutcome {
+        let is_command = self.command.is_some();
         if let Some(result) = self.result.into_inner().expect("Mutex vergiftet") {
             return ActionOutcome::Approved {
+                details: command_result_details(&result),
                 summary: format_action_result(&result),
             };
         }
-        if let Some((message, _)) = self.error.into_inner().expect("Mutex vergiftet") {
-            return ActionOutcome::Failed { message };
+        if let Some(error) = self.error.into_inner().expect("Mutex vergiftet") {
+            let end = if error.code.as_deref() == Some(SSH_TIMEOUT_CODE) {
+                CommandEnd::TimedOut
+            } else {
+                CommandEnd::Failed
+            };
+            return ActionOutcome::Failed {
+                message: error.text,
+                details: command_failure_details(is_command, end),
+            };
         }
         let decision = self.decision.into_inner().expect("Mutex vergiftet");
         if let Some(deny_reason) = decision.as_ref().and_then(|d| d.get("Deny")?.get("reason")) {
@@ -420,6 +442,7 @@ impl<'a> CaptureEmitter<'a> {
         }
         if session_closed {
             return ActionOutcome::Failed {
+                details: command_failure_details(is_command, CommandEnd::Failed),
                 message: MCP_SESSION_CLOSED_MESSAGE.to_string(),
             };
         }
@@ -469,13 +492,22 @@ impl EventEmitter for CaptureEmitter<'_> {
                 // last error counts.
                 let fenced = payload["aiText"].as_str();
                 let mut error = lock_tolerating_poison(&self.error);
-                let holds_fenced = error.as_ref().is_some_and(|(_, f)| *f);
+                let holds_fenced = error.as_ref().is_some_and(|e| e.fenced);
+                let code = payload["code"].as_str().map(str::to_string);
                 if let Some(text) = fenced {
                     if !holds_fenced {
-                        *error = Some((text.to_string(), true));
+                        *error = Some(CapturedError {
+                            text: text.to_string(),
+                            fenced: true,
+                            code,
+                        });
                     }
                 } else if let (false, Some(text)) = (holds_fenced, payload["message"].as_str()) {
-                    *error = Some((text.to_string(), false));
+                    *error = Some(CapturedError {
+                        text: text.to_string(),
+                        fenced: false,
+                        code,
+                    });
                 }
             }
             _ => {}
@@ -515,6 +547,39 @@ impl ApprovalObserver for CaptureEmitter<'_> {
             signal.approve(command.unwrap_or(mcp_server::Approval::Other));
         }
     }
+}
+
+/// Error code of a command whose server did not answer in time
+/// (`SshError::Timeout`, `ssh-transport`).
+const SSH_TIMEOUT_CODE: &str = "SSH_TIMEOUT";
+
+/// The structured end of a command from its `chat-action-result` payload
+/// (issue #1740), read from the typed fields, never from the formatted text.
+/// `None` for any other action. A cancel wins over an exit code, as in
+/// [`format_action_result`].
+fn command_result_details(result: &serde_json::Value) -> Option<CommandOutcomeDetails> {
+    if result["kind"].as_str() != Some("command") {
+        return None;
+    }
+    Some(if result["cancelled"].as_bool().unwrap_or(false) {
+        CommandOutcomeDetails {
+            exit_code: None,
+            end: CommandEnd::Cancelled,
+        }
+    } else {
+        CommandOutcomeDetails {
+            exit_code: result["exitCode"].as_i64(),
+            end: CommandEnd::Completed,
+        }
+    })
+}
+
+/// A command that produced no result ended without an exit code.
+fn command_failure_details(is_command: bool, end: CommandEnd) -> Option<CommandOutcomeDetails> {
+    is_command.then_some(CommandOutcomeDetails {
+        exit_code: None,
+        end,
+    })
 }
 
 /// Wandelt den `result`-Wert eines `chat-action-result`-Events
@@ -656,6 +721,96 @@ mod tests {
         assert!(text.starts_with("Exit-Code: 1\n\n"));
         assert!(text.contains("<stdout>\n<source>false</source>\n\n</stdout>"));
         assert!(text.ends_with("<stderr>\n<source>false</source>\nboom\n</stderr>"));
+    }
+
+    fn capture_command_end(events: &[(&str, serde_json::Value)]) -> ActionOutcome {
+        let inner = TestEmitter::default();
+        let cancellations = Arc::new(app_logic::confirmation::ConfirmationRegistry::new());
+        let capture = CaptureEmitter::new(
+            &inner,
+            mcp_server::ApprovalSignal::channel().0,
+            Some(cancellations),
+        );
+        for (event, payload) in events {
+            capture.emit_event(event, payload.clone());
+        }
+        capture.into_outcome(false)
+    }
+
+    fn details_of(outcome: &ActionOutcome) -> Option<CommandOutcomeDetails> {
+        match outcome {
+            ActionOutcome::Approved { details, .. } | ActionOutcome::Failed { details, .. } => {
+                *details
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// Issue #1740: every way a command ends maps to its own structured end,
+    /// set from the typed payload fields; the formatted text stays as it was.
+    #[test]
+    fn test_command_end_details_per_kind() {
+        let result = |exit: serde_json::Value, cancelled: bool| {
+            (
+                "chat-action-result",
+                serde_json::json!({"result": {
+                    "kind": "command", "command": "ls", "stdout": "Exit-Code: 99", "stderr": "",
+                    "exitCode": exit, "cancelled": cancelled,
+                }}),
+            )
+        };
+        let completed = |code| {
+            Some(CommandOutcomeDetails {
+                exit_code: code,
+                end: CommandEnd::Completed,
+            })
+        };
+        let ok = capture_command_end(&[result(serde_json::json!(0), false)]);
+        assert_eq!(details_of(&ok), completed(Some(0)));
+        let failing = capture_command_end(&[result(serde_json::json!(127), false)]);
+        assert_eq!(details_of(&failing), completed(Some(127)));
+        let no_status = capture_command_end(&[result(serde_json::Value::Null, false)]);
+        assert_eq!(details_of(&no_status), completed(None));
+        // A cancel wins and has no exit code, whatever the payload says.
+        let cancelled = capture_command_end(&[result(serde_json::json!(3), true)]);
+        assert_eq!(
+            details_of(&cancelled),
+            Some(CommandOutcomeDetails {
+                exit_code: None,
+                end: CommandEnd::Cancelled
+            })
+        );
+        // The formatted text is unchanged by the details.
+        let ActionOutcome::Approved { summary, .. } = &failing else {
+            panic!()
+        };
+        assert!(summary.starts_with("Exit-Code: 127\n\n"), "{summary}");
+
+        let error = |code: serde_json::Value| {
+            (
+                "chat-error",
+                serde_json::json!({"message": "boom", "code": code}),
+            )
+        };
+        let timed_out = capture_command_end(&[error(serde_json::json!("SSH_TIMEOUT"))]);
+        let failed = capture_command_end(&[error(serde_json::json!("SSH_CHANNEL_ERROR"))]);
+        let before_start = capture_command_end(&[error(serde_json::Value::Null)]);
+        let end = |o: &ActionOutcome| details_of(o).map(|d| (d.exit_code, d.end));
+        assert_eq!(end(&timed_out), Some((None, CommandEnd::TimedOut)));
+        assert_eq!(end(&failed), Some((None, CommandEnd::Failed)));
+        assert_eq!(end(&before_start), Some((None, CommandEnd::Failed)));
+    }
+
+    /// Issue #1740: a file action reports no command details.
+    #[test]
+    fn test_non_command_results_carry_no_command_details() {
+        let inner = TestEmitter::default();
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
+        capture.emit_event(
+            "chat-action-result",
+            serde_json::json!({"result": {"kind": "fileRead", "path": "/a", "content": "x"}}),
+        );
+        assert_eq!(details_of(&capture.into_outcome(false)), None);
     }
 
     #[test]
@@ -867,7 +1022,7 @@ mod tests {
             serde_json::json!({ "result": { "kind": "noteUpdate", "summary": "erledigt" } }),
         );
         match capture.into_outcome(false) {
-            ActionOutcome::Approved { summary } => assert_eq!(summary, "erledigt"),
+            ActionOutcome::Approved { summary, .. } => assert_eq!(summary, "erledigt"),
             other => panic!("erwartete Approved, war: {other:?}"),
         }
     }
@@ -1010,7 +1165,7 @@ mod tests {
             serde_json::json!({ "sessionId": "x", "message": "SFTP-Fehler: No such file" }),
         );
         match capture.into_outcome(false) {
-            ActionOutcome::Failed { message } => assert!(message.contains("No such file")),
+            ActionOutcome::Failed { message, .. } => assert!(message.contains("No such file")),
             other => panic!("erwartete Failed, war: {other:?}"),
         }
     }
@@ -1043,7 +1198,7 @@ mod tests {
             serde_json::json!({ "sessionId": "x", "message": "check unavailable" }),
         );
         match capture.into_outcome(false) {
-            ActionOutcome::Failed { message } => {
+            ActionOutcome::Failed { message, .. } => {
                 assert_eq!(message, "Lesen fehlgeschlagen:\n<stderr>denied</stderr>");
             }
             other => panic!("erwartete Failed, war: {other:?}"),
@@ -1069,7 +1224,7 @@ mod tests {
             serde_json::json!({ "sessionId": "x", "message": "SFTP-Fehler: No such file" }),
         );
         match capture.into_outcome(false) {
-            ActionOutcome::Failed { message } => assert!(message.contains("No such file")),
+            ActionOutcome::Failed { message, .. } => assert!(message.contains("No such file")),
             other => panic!("erwartete Failed, war: {other:?}"),
         }
     }
@@ -1119,7 +1274,7 @@ mod tests {
             serde_json::json!({ "decision": { "Confirm": { "reason": "r", "code": "c" } } }),
         );
         match capture.into_outcome(true) {
-            ActionOutcome::Failed { message } => {
+            ActionOutcome::Failed { message, .. } => {
                 assert_eq!(message, MCP_SESSION_CLOSED_MESSAGE);
             }
             other => panic!("erwartete Failed, war: {other:?}"),

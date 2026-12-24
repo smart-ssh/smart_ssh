@@ -58,6 +58,7 @@ impl McpBackend for Backend {
         });
         self.finish.notified().await;
         Ok(ActionOutcome::Approved {
+            details: None,
             summary: "finished".into(),
         })
     }
