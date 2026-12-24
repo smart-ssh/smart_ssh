@@ -19,6 +19,7 @@
 //! aufzumachen.
 
 use chrono::{DateTime, Utc};
+use secrecy::{ExposeSecret, SecretString};
 use sqlx::sqlite::SqlitePool;
 use sqlx::Row;
 use ssh_manager_core::data_change::{DataChangeNotifier, DataKind};
@@ -250,9 +251,9 @@ impl SqliteAiProviderStore {
     }
 
     /// Einzelabfrage (`NotFound`, wenn `id` fehlt) — genutzt von
-    /// `app_logic::ai_provider_management::delete`, um den `credential_ref`
-    /// der zu löschenden Konfiguration zu kennen, ohne die komplette Liste zu
-    /// laden. Das Aktiv-Löschverbot (Spec 0007 Abschnitt 8.2) prüft
+    /// `app_logic::ai_provider_management::update`, um die bestehende
+    /// Konfiguration zu prüfen, ohne die komplette Liste zu laden. Das
+    /// Aktiv-Löschverbot (Spec 0007 Abschnitt 8.2) prüft
     /// [`Self::delete`] selbst, atomar.
     pub async fn get(&self, id: &ProviderId) -> Result<AiProviderConfig, AiProviderStoreError> {
         let row = sqlx::query(
@@ -311,10 +312,17 @@ impl SqliteAiProviderStore {
     /// Aktualisiert die in [`AiProviderConfigUpdate`] genannten Felder.
     /// Rührt weder `credential_ref` noch `is_active` an (s. Doc-Kommentar
     /// dort). `NotFound`, wenn `update.id` fehlt.
+    ///
+    /// With `new_key` (reference and value) the key is written in the same
+    /// transaction and only when the row exists (issue #2264, ADR 0178): if
+    /// either statement fails, neither is changed. Without it the stored key
+    /// stays as it is. Observers are told after the commit only.
     pub async fn update_fields(
         &self,
         update: &AiProviderConfigUpdate,
+        new_key: Option<(&CredentialRef, &SecretString)>,
     ) -> Result<(), AiProviderStoreError> {
+        let mut tx = self.pool.begin().await.map_err(backend_err)?;
         let result = sqlx::query(
             "UPDATE ai_provider_configs SET provider_type = ?, display_name = ?, base_url = ?, \
              model = ?, supports_native_tool_calling = ?, extra_headers = ?, \
@@ -334,14 +342,33 @@ impl SqliteAiProviderStore {
         .bind(encode_extension_settings(&update.extension_settings))
         .bind(update.updated_at.to_rfc3339())
         .bind(update.id.0.to_string())
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(backend_err)?;
 
         if result.rows_affected() == 0 {
             return Err(AiProviderStoreError::NotFound(update.id));
         }
+        if let Some((r, value)) = new_key {
+            // `expose_secret` only here: the value goes straight into a bound
+            // parameter, never into a message.
+            sqlx::query(
+                "INSERT INTO secrets (ref, value, updated_at) VALUES (?, ?, ?) \
+                 ON CONFLICT(ref) DO UPDATE SET value = excluded.value, \
+                 updated_at = excluded.updated_at",
+            )
+            .bind(r.as_str())
+            .bind(value.expose_secret())
+            .bind(update.updated_at.to_rfc3339())
+            .execute(&mut *tx)
+            .await
+            .map_err(backend_err)?;
+        }
+        tx.commit().await.map_err(backend_err)?;
         self.data_changes.notify(DataKind::AiProviders);
+        if new_key.is_some() {
+            self.data_changes.notify(DataKind::Secrets);
+        }
         Ok(())
     }
 
@@ -390,7 +417,7 @@ impl SqliteAiProviderStore {
         Ok(())
     }
 
-    /// Löscht `id` samt seinem API-Schlüssel `credential` in **einer**
+    /// Löscht `id` samt seinen API-Schlüsseln in **einer**
     /// Transaktion (ADR 0178) — schlägt mit
     /// [`AiProviderStoreError::ActiveProviderDeletionForbidden`] fehl, wenn
     /// der Provider gerade aktiv ist (Spec 0007, Abschnitt 8.2: als
@@ -402,20 +429,25 @@ impl SqliteAiProviderStore {
     /// schieben. Nur wenn nichts gelöscht wurde, unterscheidet ein
     /// anschließendes `SELECT` zwischen unbekannt und aktiv.
     ///
-    /// Die Secrets-Zeile liegt in derselben Datenbank (s.
-    /// `crate::credential_store`) und wird in derselben Transaktion
+    /// Die Secrets-Zeilen (`ai-provider:<id>` und die in der Zeile gespeicherte
+    /// Referenz, je exakt verglichen) liegen in derselben Datenbank (s.
+    /// `crate::credential_store`) und werden in derselben Transaktion
     /// entfernt: Schlägt eines von beidem fehl, bleibt beides stehen. Ein
     /// fehlender Schlüssel ist kein Fehler (idempotent wie
     /// `CredentialStore::delete`). Ein `CredentialStore` außerhalb der
     /// Datenbank erreicht dieser Aufruf nicht; Provider-Schlüssel liegen in
     /// der Datenbank (ADR 0178).
-    pub async fn delete(
-        &self,
-        id: &ProviderId,
-        credential: Option<&CredentialRef>,
-    ) -> Result<(), AiProviderStoreError> {
+    pub async fn delete(&self, id: &ProviderId) -> Result<(), AiProviderStoreError> {
         let id_str = id.0.to_string();
         let mut tx = self.pool.begin().await.map_err(backend_err)?;
+        // Read inside the transaction (issue #2264): the stored reference
+        // cannot change between the read and the delete.
+        let stored_ref: Option<Option<String>> =
+            sqlx::query_scalar("SELECT credential_ref FROM ai_provider_configs WHERE id = ?")
+                .bind(&id_str)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(backend_err)?;
         let deleted =
             sqlx::query("DELETE FROM ai_provider_configs WHERE id = ? AND is_active = FALSE")
                 .bind(&id_str)
@@ -424,16 +456,17 @@ impl SqliteAiProviderStore {
                 .map_err(backend_err)?
                 .rows_affected();
         if deleted > 0 {
-            let mut secret_removed = false;
-            if let Some(r) = credential {
-                secret_removed = sqlx::query("DELETE FROM secrets WHERE ref = ?")
-                    .bind(r.as_str())
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(backend_err)?
-                    .rows_affected()
-                    > 0;
-            }
+            // Exact comparison: the canonical reference of this id and the
+            // one stored in the row, never a prefix.
+            let canonical = format!("ai-provider:{id_str}");
+            let secret_removed = sqlx::query("DELETE FROM secrets WHERE ref = ? OR ref = ?")
+                .bind(&canonical)
+                .bind(stored_ref.flatten())
+                .execute(&mut *tx)
+                .await
+                .map_err(backend_err)?
+                .rows_affected()
+                > 0;
             tx.commit().await.map_err(backend_err)?;
             self.data_changes.notify(DataKind::AiProviders);
             if secret_removed {
@@ -441,13 +474,7 @@ impl SqliteAiProviderStore {
             }
             return Ok(());
         }
-        let exists: Option<bool> =
-            sqlx::query_scalar("SELECT is_active FROM ai_provider_configs WHERE id = ?")
-                .bind(&id_str)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(backend_err)?;
-        match exists {
+        match stored_ref {
             None => Err(AiProviderStoreError::NotFound(*id)),
             Some(_) => Err(AiProviderStoreError::ActiveProviderDeletionForbidden(*id)),
         }
@@ -527,7 +554,7 @@ mod tests {
             extension_settings: None,
             updated_at: Utc::now(),
         };
-        store.update_fields(&update).await.unwrap();
+        store.update_fields(&update, None).await.unwrap();
 
         let listed = store.list().await.unwrap();
         assert_eq!(listed[0].display_name, "Nachher");
@@ -583,7 +610,7 @@ mod tests {
             extension_settings: None,
             updated_at: Utc::now(),
         };
-        store.update_fields(&update).await.unwrap();
+        store.update_fields(&update, None).await.unwrap();
         assert_eq!(
             store.get(&config.id).await.unwrap().max_tokens_override,
             Some(32_000)
@@ -593,7 +620,7 @@ mod tests {
         // (nicht an `Some` "hängen bleiben").
         update.max_tokens_override = None;
         update.updated_at = Utc::now();
-        store.update_fields(&update).await.unwrap();
+        store.update_fields(&update, None).await.unwrap();
         assert_eq!(
             store.get(&config.id).await.unwrap().max_tokens_override,
             None
@@ -624,12 +651,12 @@ mod tests {
             extension_settings: None,
             updated_at: Utc::now(),
         };
-        store.update_fields(&update).await.unwrap();
+        store.update_fields(&update, None).await.unwrap();
         assert!(!store.get(&config.id).await.unwrap().web_research_enabled);
         assert!(!store.list().await.unwrap()[0].web_research_enabled);
 
         update.web_research_enabled = true;
-        store.update_fields(&update).await.unwrap();
+        store.update_fields(&update, None).await.unwrap();
         assert!(store.get(&config.id).await.unwrap().web_research_enabled);
     }
 
@@ -675,7 +702,7 @@ mod tests {
             updated_at: Utc::now(),
         };
 
-        let result = store.update_fields(&update).await;
+        let result = store.update_fields(&update, None).await;
 
         assert!(matches!(result, Err(AiProviderStoreError::NotFound(_))));
     }
@@ -724,7 +751,7 @@ mod tests {
         let config = make_config("Löschbar");
         store.create(&config).await.unwrap();
 
-        store.delete(&config.id, None).await.unwrap();
+        store.delete(&config.id).await.unwrap();
 
         assert!(store.list().await.unwrap().is_empty());
     }
@@ -736,7 +763,7 @@ mod tests {
         store.create(&config).await.unwrap();
         store.set_active(&config.id, Utc::now()).await.unwrap();
 
-        let result = store.delete(&config.id, None).await;
+        let result = store.delete(&config.id).await;
 
         assert_eq!(
             result,
@@ -761,7 +788,7 @@ mod tests {
         // The activation lands after the caller's listing, before the delete.
         store.set_active(&config.id, Utc::now()).await.unwrap();
 
-        let result = store.delete(&config.id, None).await;
+        let result = store.delete(&config.id).await;
 
         assert_eq!(
             result,
@@ -784,8 +811,8 @@ mod tests {
             store.create(&config).await.unwrap();
             insert_secret(&store, &r).await;
             let (s1, s2) = (store.clone(), store.clone());
-            let (id, r2) = (config.id, r.clone());
-            let del = tokio::spawn(async move { s1.delete(&id, Some(&r2)).await });
+            let id = config.id;
+            let del = tokio::spawn(async move { s1.delete(&id).await });
             let act = tokio::spawn(async move { s2.set_active(&id, Utc::now()).await });
             let (del, act) = (del.await.unwrap(), act.await.unwrap());
 
@@ -824,7 +851,7 @@ mod tests {
         let r = CredentialRef::new(format!("ai-provider:{}", config.id.0));
         insert_secret(&store, &r).await;
 
-        store.delete(&config.id, Some(&r)).await.unwrap();
+        store.delete(&config.id).await.unwrap();
 
         assert_eq!(secret_count(&store, &r).await, 0);
         assert!(store.get(&config.id).await.is_err());
@@ -839,7 +866,7 @@ mod tests {
         let r = CredentialRef::new(format!("ai-provider:{}", config.id.0));
         insert_secret(&store, &r).await;
 
-        let result = store.delete(&config.id, Some(&r)).await;
+        let result = store.delete(&config.id).await;
 
         assert_eq!(
             result,
@@ -850,11 +877,130 @@ mod tests {
         assert_eq!(secret_count(&store, &r).await, 1);
     }
 
+    fn update_for(config: &AiProviderConfig, name: &str) -> AiProviderConfigUpdate {
+        AiProviderConfigUpdate {
+            id: config.id,
+            provider_type: config.provider_type,
+            display_name: name.to_string(),
+            base_url: None,
+            model: config.model.clone(),
+            supports_native_tool_calling: true,
+            extra_headers: Vec::new(),
+            attestation_url: None,
+            max_tokens_override: None,
+            web_research_enabled: true,
+            extension_kind: None,
+            extension_settings: None,
+            updated_at: Utc::now(),
+        }
+    }
+
+    async fn secret_value(store: &SqliteAiProviderStore, r: &CredentialRef) -> Option<String> {
+        sqlx::query_scalar("SELECT value FROM secrets WHERE ref = ?")
+            .bind(r.as_str())
+            .fetch_optional(&store.pool)
+            .await
+            .unwrap()
+    }
+
+    // Issue #2264: the key write fails, so the fields stay as they were.
+    #[tokio::test]
+    async fn test_update_with_failing_key_write_changes_nothing() {
+        let store = in_memory_ai_provider_store().await;
+        let config = make_config("Before");
+        store.create(&config).await.unwrap();
+        let r = CredentialRef::new(format!("ai-provider:{}", config.id.0));
+        sqlx::query(
+            "CREATE TRIGGER no_secret_writes BEFORE INSERT ON secrets \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        )
+        .execute(&store.pool)
+        .await
+        .unwrap();
+
+        let key = SecretString::from("new-key".to_string());
+        let result = store
+            .update_fields(&update_for(&config, "After"), Some((&r, &key)))
+            .await;
+
+        assert!(result.is_err());
+        assert_eq!(store.get(&config.id).await.unwrap().display_name, "Before");
+        assert_eq!(secret_value(&store, &r).await, None);
+    }
+
+    // Issue #2264: the row is gone when the update writes: not found, no key.
+    #[tokio::test]
+    async fn test_update_of_a_deleted_provider_stores_no_key() {
+        let store = in_memory_ai_provider_store().await;
+        let config = make_config("Gone");
+        store.create(&config).await.unwrap();
+        store.delete(&config.id).await.unwrap();
+        let r = CredentialRef::new(format!("ai-provider:{}", config.id.0));
+
+        let key = SecretString::from("late-key".to_string());
+        let result = store
+            .update_fields(&update_for(&config, "Late"), Some((&r, &key)))
+            .await;
+
+        assert_eq!(result, Err(AiProviderStoreError::NotFound(config.id)));
+        assert_eq!(secret_value(&store, &r).await, None);
+    }
+
+    #[tokio::test]
+    async fn test_update_with_key_changes_both_and_without_key_keeps_it() {
+        let store = in_memory_ai_provider_store().await;
+        let config = make_config("One");
+        store.create(&config).await.unwrap();
+        let r = CredentialRef::new(format!("ai-provider:{}", config.id.0));
+        insert_secret(&store, &r).await;
+
+        let key = SecretString::from("rotated".to_string());
+        store
+            .update_fields(&update_for(&config, "Two"), Some((&r, &key)))
+            .await
+            .unwrap();
+        assert_eq!(store.get(&config.id).await.unwrap().display_name, "Two");
+        assert_eq!(secret_value(&store, &r).await.as_deref(), Some("rotated"));
+
+        store
+            .update_fields(&update_for(&config, "Three"), None)
+            .await
+            .unwrap();
+        assert_eq!(store.get(&config.id).await.unwrap().display_name, "Three");
+        assert_eq!(secret_value(&store, &r).await.as_deref(), Some("rotated"));
+    }
+
+    // Issue #2264: every secret of this provider goes, nothing of others.
+    #[tokio::test]
+    async fn test_delete_removes_all_secrets_of_the_provider_and_no_others() {
+        let store = in_memory_ai_provider_store().await;
+        let config = make_config("Mine");
+        let other = make_config("Other");
+        store.create(&config).await.unwrap();
+        store.create(&other).await.unwrap();
+        let canonical = CredentialRef::new(format!("ai-provider:{}", config.id.0));
+        let stored = config.credential_ref.clone().unwrap();
+        let other_canonical = CredentialRef::new(format!("ai-provider:{}", other.id.0));
+        let near = CredentialRef::new(format!("ai-provider:{}x", config.id.0));
+        let server = CredentialRef::new("server:1");
+        for r in [&canonical, &stored, &other_canonical, &near, &server] {
+            insert_secret(&store, r).await;
+        }
+
+        store.delete(&config.id).await.unwrap();
+
+        assert_eq!(secret_count(&store, &canonical).await, 0);
+        assert_eq!(secret_count(&store, &stored).await, 0);
+        for r in [&other_canonical, &near, &server] {
+            assert_eq!(secret_count(&store, r).await, 1);
+        }
+    }
+
     #[tokio::test]
     async fn test_delete_unknown_id_yields_not_found() {
         let store = in_memory_ai_provider_store().await;
 
-        let result = store.delete(&ProviderId::new(), None).await;
+        let result = store.delete(&ProviderId::new()).await;
 
         assert!(matches!(result, Err(AiProviderStoreError::NotFound(_))));
     }

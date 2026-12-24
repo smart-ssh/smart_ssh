@@ -179,7 +179,7 @@ async fn ai_providers_notify_after_create_activate_delete() {
     let other = provider();
     providers.create(&other).await.unwrap();
     got(&rx);
-    providers.delete(&other.id, None).await.unwrap();
+    providers.delete(&other.id).await.unwrap();
     assert_eq!(got(&rx), kinds(&[DataKind::AiProviders]));
 }
 

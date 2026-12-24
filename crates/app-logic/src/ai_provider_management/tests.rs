@@ -123,7 +123,6 @@ async fn test_add_list_update_activate_delete_extension_config() {
 
     update(
         &store,
-        &creds,
         &kinds,
         id,
         input("acme", serde_json::json!({"region": "us"}), ""),
@@ -348,9 +347,7 @@ async fn test_update_cannot_switch_between_builtin_and_extension() {
     to_builtin.provider_type = ProviderType::Ollama;
     to_builtin.extension_kind = None;
     to_builtin.extension_settings = None;
-    let err = update(&store, &creds, &kinds, id, to_builtin)
-        .await
-        .unwrap_err();
+    let err = update(&store, &kinds, id, to_builtin).await.unwrap_err();
     assert_eq!(code(&err), AI_PROVIDER_EXTENSION_INVALID);
 }
 
@@ -518,4 +515,61 @@ async fn test_failing_key_delete_keeps_provider_and_key_and_backup_validates() {
     )
     .await
     .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_update_with_new_key_changes_both_and_without_keeps_the_key() {
+    use secrecy::ExposeSecret;
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = db.credential_store(tokio::runtime::Handle::current());
+    let kinds = registry(&Acme::arc(true));
+    let id = add_acme_with_key(&store, &creds).await;
+    let key = || creds.get(&credential_ref_for(id)).unwrap();
+
+    update(
+        &store,
+        &kinds,
+        id,
+        input("acme", serde_json::json!({"region": "us"}), "key-2"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(key().expose_secret(), "key-2");
+    assert_eq!(
+        store.get(&id).await.unwrap().extension_settings,
+        Some(serde_json::json!({"region": "us"}))
+    );
+
+    update(
+        &store,
+        &kinds,
+        id,
+        input("acme", serde_json::json!({"region": "ap"}), ""),
+    )
+    .await
+    .unwrap();
+    assert_eq!(key().expose_secret(), "key-2");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_update_of_a_deleted_provider_is_not_found_and_stores_no_key() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = db.credential_store(tokio::runtime::Handle::current());
+    let kinds = registry(&Acme::arc(true));
+    let id = add_acme_with_key(&store, &creds).await;
+    delete(&store, id).await.unwrap();
+
+    let err = update(
+        &store,
+        &kinds,
+        id,
+        input("acme", serde_json::json!({"region": "us"}), "late"),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(code(&err), "AI_PROVIDER_NOT_FOUND");
+    assert!(creds.get(&credential_ref_for(id)).is_err());
 }

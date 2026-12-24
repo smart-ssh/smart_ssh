@@ -3,7 +3,7 @@
 //! commands in `app_shell::commands::ai_providers` are thin wrappers around
 //! these functions, which take the stores explicitly so they can be tested.
 
-use persistence_sqlite::{AiProviderConfig, SqliteAiProviderStore};
+use persistence_sqlite::SqliteAiProviderStore;
 use secrecy::SecretString;
 use ssh_manager_core::ai::{ProviderId, ProviderType};
 use ssh_manager_core::profiles::CredentialStore;
@@ -125,7 +125,6 @@ pub async fn add(
 /// one; an empty one keeps it.
 pub async fn update(
     store: &SqliteAiProviderStore,
-    credentials: &(dyn CredentialStore + Sync),
     kinds: &AiProviderKindRegistry,
     id: ProviderId,
     config: AiProviderConfigInput,
@@ -148,16 +147,17 @@ pub async fn update(
         ));
     }
     let api_key = config.api_key.clone();
+    // The fields and a new key are written in one database transaction
+    // (ADR 0178): either both change or neither does.
+    let credential_ref = credential_ref_for(id);
+    let new_key = (!api_key.is_empty() && has_credential).then(|| SecretString::from(api_key));
     store
-        .update_fields(&config.into_update(id))
+        .update_fields(
+            &config.into_update(id),
+            new_key.as_ref().map(|key| (&credential_ref, key)),
+        )
         .await
-        .store_err()?;
-    if !api_key.is_empty() && has_credential {
-        credentials
-            .set(&credential_ref_for(id), SecretString::from(api_key))
-            .map_err(secret_store_error)?;
-    }
-    Ok(())
+        .store_err()
 }
 
 /// Deletes a config. Also works for a config whose extension kind is not
@@ -171,11 +171,7 @@ pub async fn update(
 /// transaction would reopen the window in which a concurrent activation can
 /// leave an active provider without its key.
 pub async fn delete(store: &SqliteAiProviderStore, id: ProviderId) -> CommandResult<()> {
-    let existing: AiProviderConfig = store.get(&id).await.store_err()?;
-    store
-        .delete(&id, existing.credential_ref.as_ref())
-        .await
-        .store_err()
+    store.delete(&id).await.store_err()
 }
 
 #[cfg(test)]

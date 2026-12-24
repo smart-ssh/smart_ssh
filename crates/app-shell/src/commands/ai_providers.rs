@@ -46,8 +46,9 @@ pub async fn add_ai_provider(
 }
 
 /// Spec 0007, Abschnitt 8.2: leeres `api_key`-Feld heißt "Credential
-/// unverändert lassen", nicht "löschen"; erst die DB-Metadaten, dann (nur bei
-/// nicht-leerem `api_key`) das Credential.
+/// unverändert lassen", nicht "löschen"; DB-Metadaten und (nur bei
+/// nicht-leerem `api_key`) das Credential — beides in einer Transaktion
+/// (ADR 0178).
 #[tauri::command]
 pub async fn update_ai_provider(
     state: State<'_, AppState>,
@@ -56,7 +57,6 @@ pub async fn update_ai_provider(
 ) -> CommandResult<()> {
     ai_provider_management::update(
         &state.ai_provider_store,
-        state.credential_store.as_ref(),
         &state.ai_provider_kinds,
         id,
         config,
