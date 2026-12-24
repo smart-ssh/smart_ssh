@@ -362,7 +362,9 @@ fn walk_path(path: &Path) -> std::io::Result<(std::path::PathBuf, Vec<FollowedLi
                         "the path prefix {text} names a device"
                     )));
                 }
-                if let Some(name) = rules::prefix_dos_device_name(&text) {
+                if let Some(name) =
+                    rules::prefix_dos_device_name(&text).map_err(std::io::Error::other)?
+                {
                     windows_dacl::check_dos_device_is_local_volume(&name)?;
                 }
                 resolved = PathBuf::from(p);
@@ -836,7 +838,7 @@ pub(crate) mod windows_dacl {
     pub(super) fn check_dos_device_is_local_volume(name: &str) -> std::io::Result<()> {
         let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
         let mut buf = vec![0u16; 1024];
-        // SAFETY: `name` is NUL-terminated, `buf` has the given length.
+        // SAFETY: `wide` is NUL-terminated, `buf` has the given length.
         let written = unsafe { QueryDosDeviceW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
         if written == 0 {
             return Err(std::io::Error::other(format!(

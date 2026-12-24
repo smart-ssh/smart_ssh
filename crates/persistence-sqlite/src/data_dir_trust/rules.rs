@@ -109,8 +109,9 @@ pub(crate) fn broad_allow_ace_refuses(rule: DaclRule, ace_flags: u8, mask: u32) 
 /// Whether an allow ACE of `class` makes a folder untrusted under `rule`. A
 /// broad principal is judged by `rule`; a named principal only on a chain
 /// folder (`Ancestor`), by the same rights: it may be a group as large as the
-/// broad ones, and resolving group membership is not attempted. The leaf rule
-/// stays as it was for named principals.
+/// broad ones, and resolving group membership is not attempted. For a named
+/// principal the leaf rule does not apply (the leaf is judged by owner and
+/// broad principals only).
 pub(crate) fn allow_ace_refuses(
     rule: DaclRule,
     class: PrincipalClass,
@@ -181,25 +182,48 @@ pub(crate) fn drive_relative_target(target: &str) -> bool {
 }
 
 /// The DOS device name a path prefix goes through (`C:`, `\\?\D:`,
-/// `\\?\Volume{GUID}`, `\\?\ALIAS`), if any. A UNC prefix (`\\server\share`,
-/// `\\?\UNC\…`) names no DOS device and returns `None`; the device namespace
-/// (`\\.\`) is not judged here; callers refuse it first.
-pub(crate) fn prefix_dos_device_name(prefix: &str) -> Option<String> {
-    let prefix = prefix.replace('/', "\\");
-    let name = match prefix.strip_prefix("\\\\?\\") {
-        Some(rest) => {
-            let unc = rest
-                .get(..4)
-                .is_some_and(|p| p.eq_ignore_ascii_case("UNC\\"));
-            if unc || rest.eq_ignore_ascii_case("UNC") {
-                return None;
-            }
-            rest
+/// `\\?\Volume{GUID}`), exactly as Windows opens it, if any. A UNC prefix
+/// (`\\server\share`, `\\?\UNC\…`) names no DOS device and returns `Ok(None)`; the
+/// device namespace (`\\.\`) is not judged here, callers refuse it first.
+/// A verbatim name is passed to the object manager unchanged, so only a
+/// conservative character set (letters, digits, `_`, `-`, `{`, `}`) is
+/// accepted; anything else, a verbatim prefix written with `/` (which Windows
+/// does not treat as verbatim) and an empty name do not map one-to-one onto
+/// the name that would be queried and are refused.
+pub(crate) fn prefix_dos_device_name(prefix: &str) -> Result<Option<String>, String> {
+    if let Some(rest) = prefix.strip_prefix("\\\\?\\") {
+        let unc = rest
+            .get(..4)
+            .is_some_and(|p| p.eq_ignore_ascii_case("UNC\\"));
+        if unc || rest.eq_ignore_ascii_case("UNC") {
+            return Ok(None);
         }
-        None if prefix.starts_with("\\\\") => return None,
-        None => prefix.as_str(),
-    };
-    Some(name.to_owned())
+        let mut chars = rest.chars();
+        let drive = matches!(
+            (chars.next(), chars.next(), chars.next()),
+            (Some(l), Some(':'), None) if l.is_ascii_alphabetic()
+        );
+        let plain = !rest.is_empty()
+            && rest
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '{' | '}'));
+        return if drive || plain {
+            Ok(Some(rest.to_owned()))
+        } else {
+            Err(format!(
+                "the verbatim path prefix {prefix} names no plain DOS device"
+            ))
+        };
+    }
+    if prefix.starts_with("//?/") || prefix.starts_with("\\\\?/") || prefix.starts_with("/\\?\\") {
+        return Err(format!(
+            "the path prefix {prefix} mixes verbatim and forward slashes"
+        ));
+    }
+    if prefix.starts_with("\\\\") || prefix.starts_with("//") {
+        return Ok(None);
+    }
+    Ok(Some(prefix.to_owned()))
 }
 
 /// Whether the DOS device target of a name (`QueryDosDevice`) is exactly a

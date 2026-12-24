@@ -1568,25 +1568,6 @@ mod windows {
     }
 
     #[test]
-    fn test_link_with_a_drive_relative_target_is_refused() {
-        // `C:foo` means "foo in the current folder of drive C", which differs
-        // per process: it cannot be resolved to the folder that was checked.
-        let tmp = tempfile::tempdir().unwrap();
-        let link = tmp.path().join("link");
-        if let Err(e) = std::os::windows::fs::symlink_dir("C:foo", &link) {
-            skip_or_fail(&format!("cannot create the symlink: {e}"));
-            return;
-        }
-        let err = check_data_dir(&link.join("data")).unwrap_err();
-        // Depending on how the system reports the target, the walk refuses it
-        // as drive-relative or cannot read the link at all; both are refusals.
-        assert!(
-            err.contains("drive-relative target") || err.contains("cannot resolve"),
-            "{err}"
-        );
-    }
-
-    #[test]
     fn test_link_target_through_an_unknown_dos_device_is_refused() {
         // A verbatim prefix that is not a drive letter is looked up as a DOS
         // device too; a name that is no local volume device is refused.

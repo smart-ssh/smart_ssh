@@ -250,16 +250,29 @@ mod chain_rules {
 
     #[test]
     fn test_drive_alias_is_not_a_local_volume() {
-        let name = |p: &str| prefix_dos_device_name(p);
+        let name = |p: &str| prefix_dos_device_name(p).unwrap();
         assert_eq!(name("c:").as_deref(), Some("c:"));
         assert_eq!(name("\\\\?\\D:").as_deref(), Some("D:"));
-        // Every non-UNC verbatim prefix goes through a DOS device lookup.
         assert_eq!(name("\\\\?\\Volume{1-2}").as_deref(), Some("Volume{1-2}"));
         assert_eq!(name("\\\\?\\ALIAS").as_deref(), Some("ALIAS"));
-        assert_eq!(name("//?/ALIAS").as_deref(), Some("ALIAS"));
         assert_eq!(name("\\\\srv\\share"), None);
+        assert_eq!(name("//srv/share"), None);
         assert_eq!(name("\\\\?\\UNC\\srv\\share"), None);
         assert_eq!(name("\\\\?\\unc"), None);
+        // A name that would not be queried one-to-one is refused.
+        for bad in [
+            "\\\\?\\",
+            "\\\\?\\ALIAS.",
+            "\\\\?\\ALIAS ",
+            "\\\\?\\A/B",
+            "\\\\?\\C:x",
+            "\\\\?\\Vol\u{e4}",
+            "//?/ALIAS",
+            "//?/C:",
+            "\\\\?/C:",
+        ] {
+            assert!(prefix_dos_device_name(bad).is_err(), "{bad}");
+        }
         assert!(drive_target_is_local_volume("\\Device\\HarddiskVolume3"));
         // subst, mapped network drive, anything unknown or empty.
         for alias in [
