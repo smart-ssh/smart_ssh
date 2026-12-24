@@ -10,6 +10,7 @@ use super::wrapper_options::PASSTHROUGH_WRAPPERS;
 
 mod builtin_code;
 mod program_options;
+mod stdin_path;
 
 #[cfg(test)]
 pub(super) use builtin_code::DeferredCode;
@@ -373,11 +374,16 @@ pub(crate) fn extract_shell_c_style_codes(cmd: &str) -> Vec<String> {
     if codes.is_empty() {
         return codes;
     }
-    if let Some(ProgramSource::Code(found)) = program_source(&normalize_whitespace(cmd)) {
+    if let Some(source) = program_source(&normalize_whitespace(cmd)) {
         // With the shell commands the code of an interpreter passes to
         // `system()` and the like (`command_runners`).
         let resolved = [resolve_effective_command(&normalize_whitespace(cmd))];
-        for code in found.into_iter().chain(runner_commands(&resolved).codes) {
+        for code in source
+            .codes()
+            .iter()
+            .cloned()
+            .chain(runner_commands(&resolved).codes)
+        {
             if !codes.contains(&code) {
                 codes.push(code);
             }
@@ -471,7 +477,7 @@ fn extract_here_string_code(cmd: &str) -> Option<String> {
         return None;
     }
     match program_source(&target) {
-        Some(ProgramSource::Stdin) => Some(code),
+        Some(ProgramSource::Stdin | ProgramSource::CodeAndStdin(_)) => Some(code),
         _ => None,
     }
 }

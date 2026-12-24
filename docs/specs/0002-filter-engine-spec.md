@@ -345,6 +345,35 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Eingabe-Umleitungen, ein Here-String-Wort mit `$`- oder
    Backtick-Expansion, ein Ziel, das keine von stdin lesende Shell ist),
    bleibt es bei `Confirm`.
+
+   Wann eine Shell oder ein Interpreter sein Programm von der
+   Standardeingabe liest, erkennt der Filter in jeder Schreibweise und
+   verlangt dafür mindestens `Confirm`: den Optionsbuchstaben für die
+   Standardeingabe (`-s`) in jedem Optionsbündel der Shell, auch mit `+`
+   (`bash +s`, `bash -xs`); den interaktiven Modus von Python (`-i`, allein
+   und im Bündel: `python3 -i`, `python3 -iu`), Node (`-i`,
+   `--interactive`) und PHP (`-a`); `csh -t` und `csh -i`; den Debugger von Perl
+   (`perl -d`) und Python-Module, die Befehle von der Standardeingabe lesen
+   (`python3 -m pdb`, `-m code`, `-m asyncio`, `-m sqlite3`); und einen Pfad, der die Standardeingabe
+   benennt (`-`, `/dev/stdin`, `/dev/fd/N`, `/proc/…/fd/N`), auch bei
+   `source` und `.`. Ein Pfad wird allein als Text normalisiert, ohne
+   Dateisystemzugriff: Mehrfach-Schrägstriche und `.` fallen weg, `..`
+   entfernt die Komponente davor (`//dev/./stdin`, `/dev/fd/../stdin`). Es
+   zählt auch der Pfad, wie er geschrieben ist (ein `..` hinter
+   `/dev/fd/` bleibt Standardeingabe). Ein relatives Wort mit führendem
+   `..`, ein Wort hinter dem Home-Verzeichnis (`~/../..`, `$HOME/..`) und
+   `/proc/<pid>/root` oder `/proc/<pid>/cwd` können zur Wurzel führen; die
+   Auflösung beginnt dort neu an der Wurzel. Ein führendes `--` bei
+   `source` und `.` beendet deren Optionen. Ein
+   Skriptpfad mit Platzhaltern (`*`, `?`, `[…]`, `{a,b}`, erweiterte Muster
+   wie `@(a|b)`), der für einen dieser Namen stehen kann (`/dev/std*`,
+   `/dev/fd/[0-9]`, `/proc/*/task/*/fd/0`, `[[:digit:]]`, ein Ausdruck
+   wie `$x` im Muster), zählt ebenfalls als Standardeingabe; ein Muster, das
+   zu aufwendig auszuwerten wäre, und ein überlanges Wort zählen ebenfalls. Steht zusätzlich
+   Code in einem Argument (`python3 -i -c "…"`), wird dieser Code wie sonst
+   als eigenes Kommando geprüft (ein `Deny` darauf bleibt `Deny`), und der
+   Aufruf braucht mindestens `Confirm`. Ein Here-String für einen solchen
+   Aufruf einer Shell wird wie bei den übrigen Schreibweisen geprüft.
 7. **Begrenzungen als Absturzschutz.** Vor dem Zerlegen wird die Länge
    geprüft (Standardgrenze 16384 Bytes). Gemessen wird in Bytes der
    UTF-8-Kodierung, nicht in Zeichen: Ein Kommando mit Mehrbyte-Zeichen

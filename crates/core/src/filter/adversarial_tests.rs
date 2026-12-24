@@ -1669,6 +1669,7 @@ mod arithmetic;
 mod carriage_return;
 mod env_assignments;
 mod shell_lexing;
+mod stdin_program_source;
 mod sudo_options;
 mod target_shells;
 mod tests_execution_wrappers;

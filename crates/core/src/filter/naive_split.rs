@@ -182,8 +182,8 @@ pub(super) fn with_inner_pieces(
 fn inner_pieces(piece: &str) -> Vec<String> {
     use super::parser;
     let mut inner = parser::strip_substitutions(piece).1;
-    if let Some(parser::ProgramSource::Code(codes)) = parser::program_source(piece) {
-        inner.extend(codes);
+    if let Some(source) = parser::program_source(piece) {
+        inner.extend(source.codes().iter().cloned());
     }
     inner.extend(parser::eval_code(piece));
     let body = piece

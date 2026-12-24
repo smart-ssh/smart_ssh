@@ -576,34 +576,21 @@ impl<S: PolicyStore> FilterEngine<S> {
             );
         }
         let mut code_traces: Vec<EvaluationTrace> = Vec::new();
-        match parser::program_source_in_forms(&original_literal, &resolved_forms) {
-            Some(parser::ProgramSource::Stdin) => opaque_reasons.push(
-                "Shell/Interpreter liest sein Programm von der Standardeingabe \
-                 (z. B. `... | sh`), der Inhalt ist nicht prüfbar",
-            ),
-            Some(parser::ProgramSource::Opaque) => opaque_reasons.push(
-                "Shell/Interpreter-Aufruf mit Optionen, die nicht sicher ausgewertet \
-                 werden konnten",
-            ),
-            Some(parser::ProgramSource::Code(codes)) => {
-                opaque_reasons.push(
-                    "Shell/Interpreter führt Code aus einem Argument aus \
-                     (`-c`, `-e`, ...)",
-                );
-                // Like the whole-command `bash -c "..."` path in
-                // `evaluate_parsed_explained`: the code is evaluated as a
-                // command of its own, so a `Deny` rule still bites behind
-                // `ls; ksh -c "..."` or `bash -e -c "..."`.
-                code_traces.extend(codes.iter().filter(|code| !code.trim().is_empty()).map(
-                    |code| {
+        if let Some(source) = parser::program_source_in_forms(&original_literal, &resolved_forms) {
+            opaque_reasons.extend(source.opaque_reason());
+            // The code is its own command: a `Deny` bites behind `ls; ksh -c "..."`.
+            code_traces.extend(
+                source
+                    .codes()
+                    .iter()
+                    .filter(|code| !code.trim().is_empty())
+                    .map(|code| {
                         as_kind(
                             self.evaluate_parsed_explained(code, rules, depth + 1),
                             TraceKind::EmbeddedCode,
                         )
-                    },
-                ));
-            }
-            Some(parser::ProgramSource::Operand) | None => {}
+                    }),
+            );
         }
         // `watch …`, `su -c …`, `find -exec …`, `ssh host …` and the like:
         // the command line they run is evaluated as a command of its own,
