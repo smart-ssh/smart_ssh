@@ -218,7 +218,18 @@ impl McpBackend for AppMcpBackend {
 
         // Issue #2224: tell the tool call which opened session this is, so
         // the extension hooks of this call all carry the same instance.
-        approved.session_acquired(mcp_server::McpSessionInstance::new(session_id.as_u128()));
+        // A close that finished before this call registered its session is
+        // seen through the app's own session state (issue #2281).
+        approved.session_acquired(
+            mcp_server::McpSessionInstance::new(session_id.as_u128()),
+            || {
+                self.app
+                    .state::<AppState>()
+                    .mcp
+                    .sessions
+                    .is_mcp_session(session_id)
+            },
+        );
 
         // Issue #881: the action runs as a task of the *session* scope, so
         // closing the session cancels it. Cancellation drops the future and

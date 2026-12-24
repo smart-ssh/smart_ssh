@@ -58,7 +58,9 @@ impl McpBackend for Backend {
         // Like the app: the session is acquired before anything is decided
         // (except for a call that never gets one).
         if !matches!(&action, AiAction::SuggestCommand { command } if command == "no-session") {
-            approved.session_acquired(McpSessionInstance::new(7));
+            // "closed-session": the session closed before the call registered it.
+            let open = !matches!(&action, AiAction::SuggestCommand { command } if command == "closed-session");
+            approved.session_acquired(McpSessionInstance::new(7), || open);
         }
         match action {
             AiAction::SuggestCommand { command } if command == "no-session" => {
@@ -77,7 +79,9 @@ impl McpBackend for Backend {
                     reason: "blocked".into(),
                 })
             }
-            AiAction::SuggestCommand { command } if command == "gated" => {
+            AiAction::SuggestCommand { command }
+                if command == "gated" || command == "closed-session" =>
+            {
                 self.gate.notified().await;
                 approved.approve(Approval::Command {
                     action_id: Uuid::nil(),
@@ -637,6 +641,34 @@ async fn test_task_offered_after_the_session_closed_is_not_given_to_the_client()
         set.notify_session_closed(&other_ctx).await;
     }
     release.notify_one();
+    // The approved command runs on without a task until it finishes.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    finish.notify_waiters();
+    let response = call.await.unwrap().unwrap();
+    assert!(
+        !matches!(response, CallToolResponse::Task(_)),
+        "got {response:?}"
+    );
+    handle.shutdown().await;
+}
+
+/// Issue #2281: a session that closed before the call registered it (so the
+/// close notification found nothing) gets no task either; the extension's
+/// answer is dropped and the call goes on as without tasks.
+#[tokio::test]
+async fn test_task_of_a_session_closed_before_the_call_registered_it_is_not_given() {
+    let (e, state) = ext(true);
+    let (handle, addr, finish, gate, _set) =
+        start_server_set(vec![e], Duration::from_secs(30)).await;
+    let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
+    let call = tokio::spawn(async move { client.call_tool_once(propose("closed-session")).await });
+    loop {
+        if state.lock().unwrap().answered_calls > 0 {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    gate.notify_one();
     // The approved command runs on without a task until it finishes.
     tokio::time::sleep(Duration::from_millis(200)).await;
     finish.notify_waiters();

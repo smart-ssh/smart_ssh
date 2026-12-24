@@ -164,9 +164,9 @@ fn call_in_session(
     set: &ExtensionSet,
     id: u128,
 ) -> (ApprovalSignal, InstanceReceiver, McpCallContext) {
-    let (signal, _rx, _sink, instance_rx) = approval_channel(Some(set.open_sessions()));
+    let (signal, _rx, _sink, instance_rx) = approval_channel(set.open_sessions());
     let instance = McpSessionInstance::new(id);
-    signal.session_acquired(instance);
+    signal.session_acquired(instance, || true);
     let ctx = McpCallContext::new(McpSessionKey::new(None, Some("c")), Some("c".into()))
         .with_session_instance(Some(instance))
         .with_tasks_announced(true);
@@ -205,6 +205,23 @@ async fn test_late_task_of_a_closed_session_is_refused_after_many_other_closes()
         assert!(task.is_none(), "others = {others}");
         assert_eq!(set.task_count(), 0);
     }
+}
+
+/// Issue #2281: the session closed (and was notified) before the call
+/// registered it; the registration finds it gone and no task is kept.
+#[tokio::test(start_paused = true)]
+async fn test_late_task_of_a_session_closed_before_registration_is_refused() {
+    let (set, ext, pending) = gated_set();
+    close_instance(&set, 1).await;
+    let (signal, _rx, _sink, _instance_rx) = approval_channel(set.open_sessions());
+    let instance = McpSessionInstance::new(1);
+    signal.session_acquired(instance, || false);
+    let ctx = McpCallContext::new(McpSessionKey::new(None, Some("c")), Some("c".into()))
+        .with_session_instance(Some(instance))
+        .with_tasks_announced(true);
+    ext.0.notify_one();
+    assert!(set.answer_as_task(&ctx, &pending).await.is_none());
+    assert_eq!(set.task_count(), 0);
 }
 
 /// Issue #2281: a task of a session that is still open is kept, also after
@@ -356,7 +373,7 @@ async fn test_task_hook_panics_log_a_warning_without_payload() {
 }
 
 fn approved() -> (ApprovedCommand, watch::Sender<Option<PublishedOutcome>>) {
-    let (_signal, _rx, sink, _) = approval_channel(None);
+    let (_signal, _rx, sink, _) = approval_channel(Arc::default());
     let (tx, rx) = watch::channel(None);
     let cancel: CancelFn = Arc::new(|| {});
     (ApprovedCommand::new(Uuid::new_v4(), sink, rx, cancel), tx)

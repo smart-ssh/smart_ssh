@@ -192,14 +192,14 @@ pub struct ApprovalSignal {
     live: LiveOutputSink,
     instance: watch::Sender<Option<AcquiredSession>>,
     /// Where the acquired session is registered while this call lives.
-    sessions: Option<Arc<OpenSessions>>,
+    sessions: Arc<OpenSessions>,
 }
 
 impl ApprovalSignal {
     /// A signal and the receiver of its approval (for the caller of
     /// `propose_action`, and for tests of backends).
     pub fn channel() -> (Self, oneshot::Receiver<Approval>) {
-        let (signal, rx, _, _) = approval_channel(None);
+        let (signal, rx, _, _) = approval_channel(Arc::default());
         (signal, rx)
     }
 
@@ -208,14 +208,15 @@ impl ApprovalSignal {
     /// approves; otherwise the hooks of this call see no instance. A call
     /// that announced tasks is answered as a task only after this, and only
     /// while its confirmation timeout runs; without it the call goes on as
-    /// without tasks.
-    pub fn session_acquired(&self, instance: McpSessionInstance) {
-        // Registered here, before the backend can close the session, so a
-        // close never falls between acquiring and registering.
-        let registration = self
-            .sessions
-            .as_ref()
-            .map(|sessions| Arc::new(OpenSessions::register(sessions, instance)));
+    /// without tasks. `is_open` tells whether the session is still open; it
+    /// is asked after the session is registered, so a close that finished
+    /// before the registration (and so was not seen by it) is caught here and
+    /// one that finishes later is seen by the registration.
+    pub fn session_acquired(&self, instance: McpSessionInstance, is_open: impl FnOnce() -> bool) {
+        let registration = Arc::new(OpenSessions::register(&self.sessions, instance));
+        if !is_open() {
+            self.sessions.mark_closed(instance);
+        }
         self.instance.send_replace(Some(AcquiredSession {
             instance,
             _registration: registration,
@@ -235,7 +236,7 @@ impl ApprovalSignal {
 
 /// Creates the channel pair for one tool call.
 pub(crate) fn approval_channel(
-    sessions: Option<Arc<OpenSessions>>,
+    sessions: Arc<OpenSessions>,
 ) -> (
     ApprovalSignal,
     oneshot::Receiver<Approval>,
@@ -268,7 +269,7 @@ pub(crate) struct InstanceReceiver(watch::Receiver<Option<AcquiredSession>>);
 #[derive(Clone)]
 struct AcquiredSession {
     instance: McpSessionInstance,
-    _registration: Option<Arc<SessionRegistration>>,
+    _registration: Arc<SessionRegistration>,
 }
 
 impl InstanceReceiver {
