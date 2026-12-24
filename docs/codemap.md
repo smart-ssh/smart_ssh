@@ -44,7 +44,7 @@ here, update this file in the same change.
 5. Filter engine: `crates/core/src/filter/engine.rs` — `FilterEngine::evaluate` (a rule-based deny ends the path).
 6. Risk classifier: `crates/core/src/risk/classifier.rs` — `RuleBasedRiskClassifier`; the AI second opinion (escalation only) is `crates/app-logic/src/second_opinion.rs` — `fetch_second_opinion_with_usage`.
 7. Confirmation: `crates/app-logic/src/orchestration/action_exec/decision.rs` — `handle_user_decision`, waiting on `crates/app-logic/src/confirmation.rs` — `ConfirmationRegistry`; the user answer enters through `crates/app-shell/src/commands/chat.rs`.
-8. Execution: `crates/app-logic/src/orchestration/action_exec/execute.rs` — `execute_action`, `execute_suggested_command`, which call `crates/core/src/ssh/transport.rs` — `SshTransport`; the output is redacted (`crates/core/src/ai/redactor.rs` — `OutputRedactor`) before it is stored or sent to the AI.
+8. Execution: `crates/app-logic/src/orchestration/action_exec/execute.rs` — `execute_action`, `run_suggested_command`, which call `crates/core/src/ssh/transport.rs` — `SshTransport`; the output is redacted (`crates/core/src/ai/redactor.rs` — `OutputRedactor`) before it is stored or sent to the AI.
 9. Transport: `crates/ssh-transport/src/transport.rs` — `RusshTransport` (or `crates/ssh-transport/src/local.rs` — `LocalTransport`).
 
 External MCP clients enter at step 4 through `crates/app-logic/src/orchestration/action_exec/propose.rs` — `handle_mcp_action_proposed`.
