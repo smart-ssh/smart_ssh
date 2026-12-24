@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Lege pro Dateiendung ein lokales Programm fest, das beim \"Lokal öffnen\" verwendet wird. Ohne Eintrag wird das Standardprogramm des Betriebssystems genutzt.",
     "extensionLabel": "Dateiendung",
-    "appPathPlaceholder": "Pfad zum Programm",
-    "browse": "Durchsuchen…",
+    "chooseProgram": "Programm wählen…",
     "remove": "Zeile entfernen",
     "addRow": "+ Zuordnung",
-    "save": "Speichern",
-    "saved": "Gespeichert!",
-    "saveFailed": "Speichern fehlgeschlagen.",
     "loadFailed": "Dateityp-Zuordnungen konnten nicht geladen werden.",
-    "pickAppTitle": "Programm auswählen"
+    "pickAppTitle": "Programm auswählen",
+    "invalidExtension": "Gib genau eine Endung wie .conf ein – ohne Leerzeichen, Schrägstriche oder weitere Punkte."
   },
   "featureLocked": {
     "title": "Diese Funktion erfordert einen kostenpflichtigen Plan",

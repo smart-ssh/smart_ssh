@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Tetapkan aplikasi lokal untuk setiap ekstensi berkas yang digunakan pada \"Buka secara lokal\". Tanpa entri, aplikasi bawaan sistem operasi akan digunakan.",
     "extensionLabel": "Ekstensi berkas",
-    "appPathPlaceholder": "Jalur ke aplikasi",
-    "browse": "Telusuri…",
+    "chooseProgram": "Pilih program…",
     "remove": "Hapus baris",
     "addRow": "+ Pemetaan",
-    "save": "Simpan",
-    "saved": "Tersimpan!",
-    "saveFailed": "Gagal menyimpan.",
     "loadFailed": "Tidak dapat memuat pemetaan jenis berkas.",
-    "pickAppTitle": "Pilih aplikasi"
+    "pickAppTitle": "Pilih aplikasi",
+    "invalidExtension": "Masukkan satu ekstensi seperti .conf, tanpa spasi, garis miring, atau titik lain."
   },
   "featureLocked": {
     "title": "Fitur ini memerlukan paket berbayar",

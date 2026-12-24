@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Définissez une application locale par extension de fichier pour « Ouvrir localement ». Sans entrée, l’application par défaut du système d’exploitation est utilisée.",
     "extensionLabel": "Extension de fichier",
-    "appPathPlaceholder": "Chemin de l’application",
-    "browse": "Parcourir…",
+    "chooseProgram": "Choisir un programme…",
     "remove": "Supprimer la ligne",
     "addRow": "+ Association",
-    "save": "Enregistrer",
-    "saved": "Enregistré !",
-    "saveFailed": "Échec de l’enregistrement.",
     "loadFailed": "Impossible de charger les associations de types de fichiers.",
-    "pickAppTitle": "Sélectionner l’application"
+    "pickAppTitle": "Sélectionner l’application",
+    "invalidExtension": "Saisissez une seule extension comme .conf – sans espaces, barres obliques ni autres points."
   },
   "featureLocked": {
     "title": "Cette fonction nécessite une offre payante",

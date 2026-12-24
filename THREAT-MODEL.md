@@ -408,7 +408,7 @@ the start stops with the data directory error dialog. An instance with such an o
 | Secrets: SSH passwords, private keys, passphrases, certificates, sudo passwords, AI API keys, MCP token | Database `smart-ssh.db`, table `secrets` | Whole file encrypted with SQLCipher |
 | Database key (root key) | OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) — **or**, if you set a master password, a key file `smart-ssh.db.master-key` next to the database | Keychain: protected by the OS. Key file: root key wrapped with ChaCha20-Poly1305 under a key derived from your master password with Argon2id |
 | Known host keys | Database `smart-ssh.db`, table `known_host_keys` | Whole file encrypted with SQLCipher (a former `host_keys.json` is moved in once and removed) |
-| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server) | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token) as an optional, strictly validated section; an import replaces them wholesale, so it first lists every changed setting (weakening ones marked) and always asks for confirmation when one changes or the local settings cannot be read to compare, even into empty local data; when the local section cannot be read, every key the import changes or removes is listed as possibly weaker; a second opinion that stays on without a usable provider (none selected, or an id with no provider in the file) is marked weaker; the provider name in the confirmation comes from the file and is untrusted (control, invisible, quotation and combining characters removed, capped, shown as labelled data in its own element); the import transaction refuses when the local data differs from what the safety backup holds, so settings and data saved while the backup is written are never replaced unsaved (the host keys are replaced inside the same transaction; a store that cannot show its keys counts as changed, so the import is refused, and starting an import is refused while the host-key store needs a restart, see #2036) ([Spec 0109](docs/specs/0109-verschluesseltes-backup.md), I3a) |
+| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server, program per file type for "Open locally") | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token and without the program per file type, which is a path on this device: an import leaves it as it is and refuses a file that carries it) as an optional, strictly validated section; an import replaces them wholesale, so it first lists every changed setting (weakening ones marked) and always asks for confirmation when one changes or the local settings cannot be read to compare, even into empty local data; when the local section cannot be read, every key the import changes or removes is listed as possibly weaker; a second opinion that stays on without a usable provider (none selected, or an id with no provider in the file) is marked weaker; the provider name in the confirmation comes from the file and is untrusted (control, invisible, quotation and combining characters removed, capped, shown as labelled data in its own element); the import transaction refuses when the local data differs from what the safety backup holds, so settings and data saved while the backup is written are never replaced unsaved (the host keys are replaced inside the same transaction; a store that cannot show its keys counts as changed, so the import is refused, and starting an import is refused while the host-key store needs a restart, see #2036) ([Spec 0109](docs/specs/0109-verschluesseltes-backup.md), I3a) |
 | Other app settings (language, layout, …) | `settings.json` | Plaintext, no secrets and nothing that changes a confirmation; the MCP token is not stored here, only a marker bound to it that cannot be made without a key from the encrypted store |
 | Logs | Log directory | Plaintext; no content at the default level (see below) |
 | Edit copies of remote files you open in a local editor | User cache directory, one folder per data directory and session | Plaintext; owner-only permissions on Unix; removed when editing ends, the session disconnects, and at startup |
@@ -831,8 +831,32 @@ Risks we know about and accept, with the reason.
   settings opens it. The backend opens the copy itself, derives the type
   again from the name on disk and reads the application set for it from the
   settings. The webview names only the copy to this command and has no
-  permission to open paths, but it can change the stored settings; the backend
-  therefore judges the program: a bare name is resolved through the search
+  permission to open paths. It cannot write the stored program either
+  (issue #2111): the programs live in the security settings of the encrypted
+  database, not in `settings.json` (the store plugin lets the webview write
+  that file, and it writes every store it has loaded when the app exits),
+  `set_ui_preference` refuses `fileTypeDefaultApps`, and the
+  program is set only by the backend command `pick_file_type_program`, which
+  opens the native file dialog itself (the webview passes an extension and a
+  title, never a path), applies the check below to the choice and stores only
+  an accepted, resolved path. A program entered by hand before that change
+  is moved from `settings.json` into the database once, at start-up, and the
+  file is never read for it again. The move reads the file from disk, not the
+  store plugin's cache. It runs in the setup before any backend reader
+  (keychain mode; the webview may already be loading, so a write by the page
+  in that window is judged like any other value) or, with a master password,
+  before the gate opens and before the store plugin is registered (the file
+  is then only read; the entries it still holds are removed once the plugin
+  exists). If the move fails for an existing database, the marker stays unset and the
+  move is retried at every start; until it succeeds the settings are unavailable (every reader
+  takes its fail-safe direction) and `settings.json` stays the only source, so a value written
+  there in that window is judged by the move like any other. A database created empty records, in the transaction that sets its
+  move markers, that the programs are settled, so an interrupted first open
+  cannot make the next start take anything from a file written without its
+  key (a party that can write the
+  file on disk before the first start of an existing database can still
+  plant one, which the checks below judge like any other); the backend
+  judges the program on every use too: a bare name is resolved through the search
   path, a symlink is followed, and the file it leads to is judged as well as
   the name that was set. The program is refused when it is a shell, script
   interpreter, scheduler, terminal, loader or launcher (including versioned
@@ -850,7 +874,7 @@ Risks we know about and accept, with the reason.
   setting. The name check is a deny list and cannot be complete: a program
   that is not listed and that runs, installs or forwards what it is given
   (for example a plugin host or a custom wrapper binary) is accepted if the
-  user or the webview sets it; the list names programs by file name only, so
+  user chooses it in the picker; the list names programs by file name only, so
   a copy of a listed program under another name passes the name check.
   A class id as extension counts as a program type on Windows and
   WSL. An extension with characters outside ASCII

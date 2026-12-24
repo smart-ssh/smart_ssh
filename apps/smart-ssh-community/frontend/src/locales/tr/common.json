@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "\"Yerel olarak aç\" için her dosya uzantısına bir yerel uygulama atayın. Girdi yoksa işletim sisteminin varsayılan uygulaması kullanılır.",
     "extensionLabel": "Dosya uzantısı",
-    "appPathPlaceholder": "Uygulama yolu",
-    "browse": "Gözat…",
+    "chooseProgram": "Program seç…",
     "remove": "Satırı kaldır",
     "addRow": "+ Eşleme",
-    "save": "Kaydet",
-    "saved": "Kaydedildi!",
-    "saveFailed": "Kaydedilemedi.",
     "loadFailed": "Dosya türü eşlemeleri yüklenemedi.",
-    "pickAppTitle": "Uygulama seç"
+    "pickAppTitle": "Uygulama seç",
+    "invalidExtension": "Tek bir uzantı girin, örneğin .conf – boşluk, eğik çizgi veya başka nokta olmadan."
   },
   "featureLocked": {
     "title": "Bu özellik ücretli plan gerektirir",
