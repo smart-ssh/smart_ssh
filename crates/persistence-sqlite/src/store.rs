@@ -334,7 +334,11 @@ impl SqliteProfileStore {
         // (s. [`Self::close`]). Der Fehler selbst bleibt unverändert, damit
         // `classify` (z. B. `SchemaTooNew`) dasselbe Ergebnis liefert.
         // Ein künftiger Fehlerweg nach dem Pool-Aufbau folgt derselben Regel.
-        close_on_error(&pool, Self::migrate_and_seed(&pool, created_new).await).await?;
+        close_on_error(
+            &pool,
+            crate::security_store::migrate_and_seed(&pool, created_new).await,
+        )
+        .await?;
         tracing::info!("database migrations complete");
 
         Ok(Self {
@@ -342,15 +346,6 @@ impl SqliteProfileStore {
             chat_removal: Default::default(),
             data_changes: Default::default(),
         })
-    }
-
-    /// Runs the migrations. A new database then also starts with "no program
-    /// per file type": its move markers are all set, so without a stored
-    /// value the start-up would take over a `settings.json` entry that was
-    /// written without this database's key.
-    async fn migrate_and_seed(pool: &SqlitePool, created_new: bool) -> PersistenceResult<()> {
-        sqlx::migrate!().run(pool).await?;
-        crate::security_store::seed_empty_file_type_programs(pool, created_new).await
     }
 
     /// Creates `security_data_migration` with all flags set when the database

@@ -62,6 +62,18 @@ pub(crate) async fn checkpoint_truncate(pool: &SqlitePool) -> PersistenceResult<
 /// locally" (Spec 0054, part 5).
 pub const FILE_TYPE_PROGRAMS_KEY: &str = "fileTypeDefaultApps";
 
+/// Runs the migrations. A new database then also starts with "no program per
+/// file type": its move markers are all set, so without a stored value the
+/// start-up would take over a `settings.json` entry that was written without
+/// this database's key.
+pub(crate) async fn migrate_and_seed(
+    pool: &SqlitePool,
+    created_new: bool,
+) -> PersistenceResult<()> {
+    sqlx::migrate!().run(pool).await?;
+    seed_empty_file_type_programs(pool, created_new).await
+}
+
 /// Stores "no program for any file type" in a database that was just
 /// created (`created_new`), unless a value is there. Runs after the migrations (the table
 /// exists then). Without it, the first start would treat the missing value as
