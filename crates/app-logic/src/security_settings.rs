@@ -118,7 +118,9 @@ pub trait LegacySettingsFile: Sync {
 ///   is retried at the next start. A file that exists but cannot be read is
 ///   such a failure (the [`LegacySettingsFile`] reports it as an error), so
 ///   a damaged file never counts as "nothing to move".
-/// - Marker set: the file is **never** used as a source. Security keys found
+/// - Marker set: the file is **never** used as a source, except for
+///   `fileTypeDefaultApps`, which [`settle_file_type_programs`] takes over
+///   once if the database has none yet. Security keys found
 ///   in it are reported once at `warn` (key names only, no values) and
 ///   removed; a failed removal is retried at the next start.
 pub async fn migrate_security_settings(
