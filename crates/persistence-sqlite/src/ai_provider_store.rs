@@ -314,10 +314,11 @@ impl SqliteAiProviderStore {
     /// Rührt weder `credential_ref` noch `is_active` an (s. Doc-Kommentar
     /// dort). `NotFound`, wenn `update.id` fehlt.
     ///
-    /// With `new_key` the key is written in the same transaction, to the
-    /// reference stored in the updated row, and only when the row exists
-    /// (issue #2264, ADR 0178): if either statement fails, or the row has no
-    /// reference, neither is changed. Without it the stored key stays as it
+    /// With `new_key` the key is written in the same transaction, only to the
+    /// provider's own reference `ai-provider:<id>` and only when the updated
+    /// row stores exactly that (issue #2264, ADR 0178): if either statement
+    /// fails, or the row has no reference or a foreign one, neither is
+    /// changed. Without it the stored key stays as it
     /// is. Observers are told after the commit only.
     pub async fn update_fields(
         &self,
@@ -446,8 +447,9 @@ impl SqliteAiProviderStore {
     /// schieben. Nur wenn nichts gelöscht wurde, unterscheidet ein
     /// anschließendes `SELECT` zwischen unbekannt und aktiv.
     ///
-    /// Die Secrets-Zeilen (`ai-provider:<id>` und `ai-provider:<id>:…`, wie die
-    /// Backup-Validierung den Besitzer bestimmt) liegen in derselben Datenbank (s.
+    /// Die Secrets-Zeilen (`ai-provider:<uuid>` und `ai-provider:<uuid>:…`, wie die
+    /// Backup-Validierung den Besitzer bestimmt: die UUID wird geparst, jede
+    /// akzeptierte Schreibweise zählt, s. `secret_owner`) liegen in derselben Datenbank (s.
     /// `crate::credential_store`) und werden in derselben Transaktion
     /// entfernt: Schlägt eines von beidem fehl, bleibt beides stehen. Ein
     /// fehlender Schlüssel ist kein Fehler (idempotent wie
