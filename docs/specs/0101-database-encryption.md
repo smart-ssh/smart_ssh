@@ -267,7 +267,7 @@ Nicht-Ziele:
   Zweitmeinung nicht verfügbar); eine nicht lesbare `settings.json` lässt ihn
   ausstehen, und ein schon in der Datenbank stehender Wert wird nie von einem
   Wert aus der Datei überschrieben. Eine neu angelegte Datenbank (erster
-  Start, „neu beginnen") beginnt mit allen Vermerken (Einstellungen, Host-Keys, MCP-Token) auf
+  Start, „neu beginnen") beginnt mit allen Vermerken (Einstellungen, Host-Keys, MCP-Token, Programme je Dateiendung) auf
   „umgezogen", gesetzt vor der ersten Migration: eine
   vorhandene `settings.json`/`host_keys.json` wird dort nie gelesen, nur
   gemeldet und entfernt. Jede Sicherheitseinstellung wird beim
