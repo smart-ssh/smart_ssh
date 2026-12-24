@@ -1556,6 +1556,26 @@ async fn test_2111_a_new_database_starts_with_an_empty_program_list() {
         Some(serde_json::json!({".conf": "/usr/bin/code"})),
         "a reopened database keeps its value"
     );
+    // An existing database without the value (one from before the setting)
+    // stays without it: the start-up may still adopt a legacy file value.
+    sqlx::query("DELETE FROM security_settings WHERE key = ?")
+        .bind(crate::FILE_TYPE_PROGRAMS_KEY)
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    store.close().await;
+    let store = SqliteProfileStore::connect_encrypted(&db_path, &key)
+        .await
+        .expect("öffnenbar");
+    let security = store.security_store(tokio::runtime::Handle::current());
+    assert_eq!(
+        security
+            .get_setting(crate::FILE_TYPE_PROGRAMS_KEY)
+            .await
+            .unwrap(),
+        None,
+        "an existing database is not seeded"
+    );
     store.close().await;
 }
 

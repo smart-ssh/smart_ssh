@@ -261,7 +261,8 @@ Nicht-Ziele:
   Sind die Tags des lokalen Pseudo-Servers nicht lesbar, zeigt die
   Serverliste den lokalen Eintrag ohne Tags (die entfernten Server bleiben
   sichtbar); Regeln, die von den Tags abhängen, scheitern weiterhin. Im
-  Master-Passwort-Modus läuft der Umzug nach dem Entsperren. Solange der Umzug
+  Master-Passwort-Modus läuft der Umzug nach dem Entsperren, noch bevor die
+  Oberfläche Befehle senden kann. Solange der Umzug
   aussteht, gelten die sichersten Werte (rote Befehle verlangen Bestätigung,
   Zweitmeinung nicht verfügbar); eine nicht lesbare `settings.json` lässt ihn
   ausstehen, und ein schon in der Datenbank stehender Wert wird nie von einem

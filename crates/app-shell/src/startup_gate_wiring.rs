@@ -284,6 +284,25 @@ fn body_range(source: &str, signature: &str) -> std::ops::Range<usize> {
     start..end
 }
 
+/// Issue #2111: the move of the security settings runs before the gate opens
+/// and before the store plugin is registered, so the webview cannot write
+/// `settings.json` ahead of it. The order is the property, not a call;
+/// checked on the source with the same known price as the test above.
+#[test]
+fn test_2111_the_security_settings_move_precedes_the_gate_and_the_store_plugin() {
+    let source = include_str!("commands/master_password.rs");
+    let range = body_range(source, "async fn assemble_and_open_the_gate(");
+    let body = &source[range];
+    let position = |needle: &str| {
+        body.find(needle)
+            .unwrap_or_else(|| panic!("`{needle}` fehlt in assemble_and_open_the_gate"))
+    };
+    let moved = position("security_settings::move_after_unlock(");
+    assert!(moved < position("gate.unlock()"));
+    assert!(moved < position("register_unlocked_plugins(app)"));
+    assert!(position("register_unlocked_plugins(app)") < position("finish_after_unlock("));
+}
+
 /// Klarstellung 10c: **Die Aufschiebung der Plugins hat einen eigenen
 /// Test** — nach demselben Maßstab wie
 /// [`test_t18_the_gate_is_wired_in_front_of_the_generated_dispatcher`].
