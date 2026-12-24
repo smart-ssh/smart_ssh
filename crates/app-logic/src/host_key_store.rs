@@ -290,7 +290,8 @@ fn sorted_entries(known: &KnownHostKeys) -> Vec<(String, u16, Vec<u8>)> {
 /// the user, a database failure cannot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostKeyMoveError {
-    /// The old `host_keys.json` exists but cannot be read or parsed.
+    /// The old `host_keys.json` exists but cannot be read or parsed, or whether it
+    /// exists cannot be determined (an access error other than "not found").
     LegacyFile(String),
     /// The database could not be read or written.
     Database(String),
@@ -311,7 +312,9 @@ impl std::fmt::Display for HostKeyMoveError {
 /// Marke „erledigt" setzen, erst dann die Datei entfernen. Scheitert etwas vor
 /// der Marke, bleibt die Datei unverändert und der nächste Start versucht es
 /// erneut. Ist die Marke gesetzt, wird die Datei **nie** gelesen; eine
-/// vorhandene wird einmal mit `warn` gemeldet (ohne Inhalt) und entfernt.
+/// vorhandene wird einmal mit `warn` gemeldet (ohne Inhalt) und entfernt; ist
+/// sie unzugänglich, wird sie ignoriert. Ohne Marke zählt nur ein echtes „nicht
+/// gefunden" als abwesend, jeder andere Zugriffsfehler ergibt `LegacyFile`.
 ///
 /// Muss vor [`DatabaseHostKeyStore::load`] laufen.
 pub async fn migrate_legacy_host_keys(
@@ -321,8 +324,14 @@ pub async fn migrate_legacy_host_keys(
     let state: SecurityMigrationState = db.migration_state().await.map_err(|e| {
         HostKeyMoveError::Database(format!("Zustand des Host-Key-Umzugs nicht lesbar: {e}"))
     })?;
+    // `Path::exists` maps every error to `false`; only a real "not found" may
+    // count as absent. Any other error (permissions, a path component that is
+    // not a directory) must not look like an empty trust store.
+    let legacy_exists = std::fs::exists(legacy_path);
     if state.host_keys_done {
-        if legacy_path.exists() {
+        // Marker set: the file is never read, so an inaccessible one is left
+        // alone and is no error.
+        if matches!(legacy_exists, Ok(true)) {
             tracing::warn!(
                 "a host_keys.json file was found after the host keys moved into the database; it is ignored and removed (Spec 0101, A12.1)"
             );
@@ -330,7 +339,12 @@ pub async fn migrate_legacy_host_keys(
         }
         return Ok(());
     }
-    if !legacy_path.exists() {
+    let legacy_exists = legacy_exists.map_err(|e| {
+        HostKeyMoveError::LegacyFile(format!(
+            "Host-Key-Datei {legacy_path:?} ist nicht zugreifbar: {e}"
+        ))
+    })?;
+    if !legacy_exists {
         return db.mark_host_keys_done().await.map_err(|e| {
             HostKeyMoveError::Database(format!("Host-Key-Umzug nicht markierbar: {e}"))
         });
@@ -993,6 +1007,61 @@ mod database_tests {
             assert!(path.exists());
             assert!(!db.migration_state().await.unwrap().host_keys_done);
         }
+    }
+
+    /// Issue #2157: a legacy path whose existence cannot be determined is not
+    /// "absent": the move stays pending and the next run imports normally.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_2157_inaccessible_legacy_file_leaves_move_pending() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("legacy");
+        std::fs::create_dir(&sub).unwrap();
+        let path = sub.join("host_keys.json");
+        let key = fake_key("ssh-ed25519", "a");
+        write_legacy(&path, &[("a.invalid", 22, &key)]);
+        let db = security_store(dir.path()).await;
+        std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::exists(&path).is_ok() {
+            // Running as root: the permission bits do not apply.
+            std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o755)).unwrap();
+            return;
+        }
+
+        let result = migrate_legacy_host_keys(&db, &path).await;
+
+        std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(matches!(result, Err(HostKeyMoveError::LegacyFile(_))));
+        assert!(!db.migration_state().await.unwrap().host_keys_done);
+        assert!(db.host_keys().await.unwrap().is_empty());
+
+        migrate_legacy_host_keys(&db, &path).await.unwrap();
+        assert!(db.migration_state().await.unwrap().host_keys_done);
+        let store = DatabaseHostKeyStore::load(db).await.unwrap();
+        assert_eq!(store.check("a.invalid", 22, &key), HostKeyDecision::Trusted);
+    }
+
+    /// Issue #2157, also as root: a parent that is a file makes the metadata
+    /// lookup fail with a non-"not found" error. Unix only: Windows may report
+    /// "path not found" there.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_2157_unresolvable_legacy_path_leaves_move_pending() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocker = dir.path().join("blocker");
+        std::fs::write(&blocker, b"x").unwrap();
+        let path = blocker.join("host_keys.json");
+        let db = security_store(dir.path()).await;
+
+        let result = migrate_legacy_host_keys(&db, &path).await;
+
+        assert!(matches!(result, Err(HostKeyMoveError::LegacyFile(_))));
+        assert!(!db.migration_state().await.unwrap().host_keys_done);
+
+        // Marker set: an inaccessible path is neither read nor an error.
+        db.mark_host_keys_done().await.unwrap();
+        migrate_legacy_host_keys(&db, &path).await.unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
