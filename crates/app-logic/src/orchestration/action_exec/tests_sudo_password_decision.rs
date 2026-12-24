@@ -39,6 +39,7 @@ fn pw() -> secrecy::SecretString {
 /// What a run of `SUDO` did: stdin hand-overs, commands that reached the
 /// transport and the notice of the proposal.
 struct Run {
+    stderr: String,
     stdin_calls: usize,
     ran: usize,
     notice: Option<bool>,
@@ -49,15 +50,39 @@ struct Run {
 /// confirmation (the run waits for the command slot, the password changes
 /// meanwhile); otherwise the user answers `decision` after the change.
 async fn run(at_decision: bool, at_run: bool, auto: bool, decision: ActionUserDecision) -> Run {
+    run_command(SUDO, false, at_decision, at_run, auto, decision).await
+}
+
+fn failing() -> CommandOutput {
+    CommandOutput {
+        stdout: vec![],
+        stderr: b"sudo: a password is required\n".to_vec(),
+        exit_code: Some(1),
+        truncated: false,
+    }
+}
+
+/// As [`run`] for a chosen `proposed` command; `fail` makes every command
+/// exit with 1 so that the result carries the sudo password note.
+async fn run_command(
+    proposed: &str,
+    fail: bool,
+    at_decision: bool,
+    at_run: bool,
+    auto: bool,
+    decision: ActionUserDecision,
+) -> Run {
+    let reply = || if fail { failing() } else { output("ok") };
     let transport = MockSshTransport::default()
-        .with_response(SUDO, output("ok"))
-        .with_response("sudo ls -l", output("ok"));
+        .with_response(proposed, reply())
+        .with_response(SUDO, reply())
+        .with_response("sudo ls -l", reply());
     let stdin_calls = transport.stdin_calls_handle();
     let executed = transport.executed_handle();
     let mut session = test_session_allowing_everything(
         vec![
             AiEvent::ActionProposed(AiAction::SuggestCommand {
-                command: SUDO.to_string(),
+                command: proposed.to_string(),
             }),
             AiEvent::Done,
         ],
@@ -113,9 +138,18 @@ async fn run(at_decision: bool, at_run: bool, auto: bool, decision: ActionUserDe
         .iter()
         .find(|(name, _)| name == "chat-action-proposed")
         .and_then(|(_, p)| p["usesStoredSudoPassword"].as_bool());
+    let stderr = emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(name, _)| name == "chat-action-result")
+        .and_then(|(_, p)| p["result"]["stderr"].as_str().map(str::to_string))
+        .unwrap_or_default();
     let stdin_calls = stdin_calls.lock().unwrap().len();
     let ran = executed.lock().unwrap().len();
     Run {
+        stderr,
         stdin_calls,
         ran,
         notice,
@@ -202,9 +236,8 @@ async fn send(decided: bool, now: bool) -> (bool, Option<&'static str>) {
     )
 }
 
-/// `send(false, true)` is also the edit case: a password stored the whole
-/// time, but the confirmed card (or the edit evaluated from it) did not hand
-/// it to a command, so the note must not claim it was missing then.
+/// `send(false, true)`: a password stored the whole time, but the decision did
+/// not hand it to a command, so the note must not claim it was missing then.
 #[tokio::test]
 async fn test_the_note_names_a_password_that_was_not_there_at_the_decision() {
     assert!(!SUDO_NOTE_PASSWORD_NOT_DECIDED.contains("no sudo password was stored"));
@@ -217,4 +250,50 @@ async fn test_the_note_names_a_password_that_was_not_there_at_the_decision() {
     // Gone since the decision: nothing stored, so no note about it either.
     assert_eq!(send(true, false).await, (false, None));
     assert_eq!(send(false, false).await, (false, None));
+}
+
+/// Automatic run: the password arrives after the check, the command fails;
+/// the note speaks of the check, not of a confirmation that never happened.
+#[tokio::test]
+async fn test_a_failing_automatic_run_gets_the_not_decided_note() {
+    let r = Box::pin(run_command(
+        SUDO,
+        true,
+        false,
+        true,
+        true,
+        ActionUserDecision::Approve,
+    ))
+    .await;
+    assert_eq!((r.ran, r.stdin_calls), (1, 0));
+    assert!(
+        r.stderr
+            .ends_with(&format!("{SUDO_NOTE_PASSWORD_NOT_DECIDED}\n")),
+        "{}",
+        r.stderr
+    );
+    assert!(!SUDO_NOTE_PASSWORD_NOT_DECIDED.contains("confirmation"));
+}
+
+/// Edit flow: a password stored throughout, a card that was not one plain
+/// call (so it announced nothing), edited to a plain `sudo` call and approved.
+#[tokio::test]
+async fn test_an_edit_of_an_unannounced_card_into_a_plain_call_is_not_fed() {
+    let r = Box::pin(run_command(
+        "sudo ls | cat",
+        true,
+        true,
+        true,
+        false,
+        edit(),
+    ))
+    .await;
+    assert_eq!(r.notice, Some(false));
+    assert_eq!((r.ran, r.stdin_calls), (1, 0));
+    assert!(
+        r.stderr
+            .ends_with(&format!("{SUDO_NOTE_PASSWORD_NOT_DECIDED}\n")),
+        "{}",
+        r.stderr
+    );
 }

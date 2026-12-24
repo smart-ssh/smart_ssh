@@ -463,8 +463,9 @@ pub(super) struct PreparedCommand {
 
 impl PreparedCommand {
     /// Pure part of the preparation: derive the sudo-rewritten variants. The
-    /// password is used only when it was present at the decision (below) and both the shown and the sent command are one
-    /// simple `sudo` call, and only on the shell the decision (and with it the
+    /// password is used only when the decision handed it over (see
+    /// `password_decided` below) and both the shown and the sent command are
+    /// one simple `sudo` call, and only on the shell the decision (and with it the
     /// confirmation notice) was made under: `decided` is that shell, `current`
     /// the one the session reports now. If they differ, or no decision shell
     /// is known, nothing is rewritten and the refusal is reported as a
@@ -575,8 +576,8 @@ enum FeedRefusal {
     DollarQuoting,
     /// The decision did not hand the stored password over (issue #2259): it
     /// was stored only afterwards, or the confirmed card (or an edit of it)
-    /// did not announce it, or the login was root then. The note names no
-    /// single cause because the decision does not record which one it was.
+    /// did not announce it. The note names no single cause because the
+    /// decision does not record which one it was.
     PasswordNotDecided,
 }
 
@@ -597,8 +598,8 @@ impl SudoFeedFacts {
 /// password did not help: the command was not one simple `sudo` call, or
 /// sudo did not ask with its usual prompt (e.g. a PAM module with its own
 /// prompt). When the password was not fed, the note names the shell refusal
-/// (unknown shell, non-POSIX shell syntax, `$'...'` quoting) or else the
-/// "not one simple call" reason. `None` when the command was cancelled or
+/// (unknown shell, non-POSIX shell syntax, `$'...'` quoting), the password the
+/// decision did not hand over, or else the "not one simple call" reason. `None` when the command was cancelled or
 /// succeeded, did not start with `sudo`, no password is stored, the login is
 /// root, sudo did ask, or sudo passed its check without asking. `written` is
 /// the transport's own report (issue #2023) whether it wrote the password:
@@ -650,7 +651,7 @@ pub(super) const SUDO_NOTE_NOT_PLAIN: &str = "smart-ssh: the stored sudo passwor
 pub(super) const SUDO_NOTE_OTHER_SHELL: &str = "smart-ssh: the login shell of this server is not a POSIX shell, so the stored sudo password is only handed to a `sudo ...` call without any of & | ; \\ # ( ) $ < > ! ^ % = ~, a backtick or a line break after `sudo`, also inside quotes. This command ran without it.";
 pub(super) const SUDO_NOTE_DOLLAR_QUOTING: &str = "smart-ssh: the command uses `$'...'` or `$\"...\"` quoting, which bash and dash read differently, so the stored sudo password is not sent. Use plain single or double quotes. This command ran without it.";
 pub(super) const SUDO_NOTE_UNKNOWN_SHELL: &str = "smart-ssh: smart-ssh could not recognise the login shell of this server (it is not sh, bash, dash, ksh, ash, mksh, posh, fish, csh, tcsh or zsh), so the stored sudo password is not sent there. This command ran without it.";
-pub(super) const SUDO_NOTE_PASSWORD_NOT_DECIDED: &str = "smart-ssh: the confirmation of this command did not include the stored sudo password (it was not stored then, or the command was edited), so the password is not sent. This command ran without it. Request the command again to use it.";
+pub(super) const SUDO_NOTE_PASSWORD_NOT_DECIDED: &str = "smart-ssh: when this command was checked, the stored sudo password was not part of it (it was stored only afterwards, or the command was edited), so the password is not sent. This command ran without it. Request the command again to use it.";
 pub(super) const SUDO_NOTE_NO_PROMPT: &str = "smart-ssh: sudo did not show its usual password prompt in time, so the stored sudo password was not sent. For a redirection or several steps as root, use one plain call such as `sudo sh -c '...'`, or the file-write tool.";
 
 impl SudoFeedFacts {
