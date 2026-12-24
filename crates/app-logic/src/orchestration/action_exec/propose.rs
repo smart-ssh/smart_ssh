@@ -198,6 +198,8 @@ pub(crate) async fn handle_action_proposed(
 
     let matched_rule = evaluation.matched_rule.clone();
     let matched_rule_origin = evaluation.matched_rule_origin;
+    // The two long-running branches are boxed so the proposal's future stays
+    // below the large-future limit.
     match prepared {
         PreparedDecision::AutoExec if auto_exec_stopped(&ctx) => {
             skip_auto_exec_after_stop(
@@ -211,7 +213,7 @@ pub(crate) async fn handle_action_proposed(
             .await
         }
         PreparedDecision::AutoExec => {
-            run_approved(
+            Box::pin(run_approved(
                 &ctx,
                 action,
                 matched_rule,
@@ -220,7 +222,7 @@ pub(crate) async fn handle_action_proposed(
                 evaluated,
                 eval_ctx.map(|c| c.tags),
                 proposed_payload,
-            )
+            ))
             .await
         }
         PreparedDecision::Deny { reason, code } => {
@@ -240,7 +242,7 @@ pub(crate) async fn handle_action_proposed(
             pending,
             notice,
         } => {
-            await_confirmation(
+            Box::pin(await_confirmation(
                 &ctx,
                 action,
                 pending,
@@ -249,7 +251,7 @@ pub(crate) async fn handle_action_proposed(
                 (matched_rule, matched_rule_origin),
                 uses_password,
                 evaluated,
-            )
+            ))
             .await
         }
     }
