@@ -416,6 +416,24 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
       (ollamaProbe.status === "unreachable" &&
         providers.length === 0));
 
+  const noticeKind = (() => {
+    const selected = providers.find((p) => p.id === riskClassifierProviderId);
+    if (!selected || selected.providerType !== "extension") return undefined;
+    return registeredKinds.find((k) => k.id === selected.extensionKind);
+  })();
+  const RoleNotice = noticeKind?.roleNotice;
+  /** Informational only (supplied by the kind); nothing here feeds a decision. */
+  const riskClassifierNotice =
+    RoleNotice && riskClassifierProviderId ? (
+      <div role="note" className="mt-2 pl-11 text-xs text-fg-subtle">
+        {typeof RoleNotice === "string" ? (
+          <p>{RoleNotice}</p>
+        ) : (
+          <RoleNotice providerId={riskClassifierProviderId} />
+        )}
+      </div>
+    ) : null;
+
   return (
     <div>
       <SettingsSectionAction>{addButton}</SettingsSectionAction>
@@ -578,6 +596,7 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
             )}
           </Field>
         )}
+        {riskClassifierEnabled && riskClassifierNotice}
 
         {/* Spec 0092, A1.4: independent of the second opinion above (rule-based
          * red works without it), separated by a 1 px rule inside the card. */}

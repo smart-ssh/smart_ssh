@@ -54,6 +54,19 @@ Das Anbieter-Formular und sein Optionsbereich sind klar gegliedert:
   als aufpoppende Fremd-Elemente.
 - Es ändert sich nur die Darstellung, nicht die Anbieter-Logik.
 
+## Teil 4: Hinweis einer Anbieterart neben der Anbieterwahl der Risiko-Zweitmeinung
+
+Eine Anbieterart, die die einbettende Anwendung beisteuert, kann einen kurzen
+Hinweis mitgeben (Text oder eine eigene Komponente). Die Einstellungen zeigen
+ihn direkt unter der Anbieterauswahl der Risiko-Zweitmeinung, solange ein
+Anbieter dieser Art ausgewählt ist, als Notiz für
+Hilfstechnik ausgezeichnet. Bei einem anderen oder keinem Anbieter, bei eingebauten
+Anbieterarten und bei Arten ohne Hinweis erscheint nichts. Ein Text wird als
+Text dargestellt, nicht als HTML. Der Hinweis ist rein informativ: Er ändert
+nicht, welche Anbieter wählbar sind, blockiert oder verändert das Speichern
+nicht und beeinflusst weder Filter, Risikoeinstufung noch Bestätigung.
+Im Anbieter-Listeneintrag erscheint er nicht.
+
 ## Akzeptanzfälle
 
 - Falscher Präfix zeigt den Hinweis, Speichern bleibt möglich;
@@ -61,3 +74,4 @@ Das Anbieter-Formular und sein Optionsbereich sind klar gegliedert:
 - Gültiger, falscher und unerreichbarer Key liefern je ihr eigenes
   Ergebnis.
 - Ohne Basis-URL geht kein Token an `api.openai.com`.
+- Ein Hinweis einer Anbieterart erscheint unter der Auswahl der Risiko-Zweitmeinung, solange ein Anbieter dieser Art gewählt ist, und verschwindet bei anderer oder leerer Wahl; Auswahl und Speichern bleiben gleich.
