@@ -183,6 +183,52 @@ async fn ai_providers_notify_after_create_activate_delete() {
     assert_eq!(got(&rx), kinds(&[DataKind::AiProviders]));
 }
 
+#[tokio::test]
+async fn ai_provider_update_notifies_after_commit_only() {
+    use crate::AiProviderConfigUpdate;
+    let (store, rx) = store().await;
+    let providers = store.ai_provider_store();
+    let p = provider();
+    providers.create(&p).await.unwrap();
+    got(&rx);
+    let update = AiProviderConfigUpdate {
+        id: p.id,
+        provider_type: p.provider_type,
+        display_name: "changed".into(),
+        base_url: None,
+        model: p.model.clone(),
+        supports_native_tool_calling: true,
+        extra_headers: Vec::new(),
+        attestation_url: None,
+        max_tokens_override: None,
+        web_research_enabled: true,
+        extension_kind: None,
+        extension_settings: None,
+        updated_at: Utc::now(),
+    };
+    let r = CredentialRef::new(format!("ai-provider:{}", p.id.0));
+    let key = SecretString::from("k".to_string());
+
+    providers.update_fields(&update, None).await.unwrap();
+    assert_eq!(got(&rx), kinds(&[DataKind::AiProviders]));
+    providers
+        .update_fields(&update, Some((&r, &key)))
+        .await
+        .unwrap();
+    assert_eq!(got(&rx), kinds(&[DataKind::AiProviders, DataKind::Secrets]));
+
+    // A missing row changes nothing and tells nobody.
+    let missing = AiProviderConfigUpdate {
+        id: ssh_manager_core::ai::ProviderId::new(),
+        ..update
+    };
+    assert!(providers
+        .update_fields(&missing, Some((&r, &key)))
+        .await
+        .is_err());
+    silent(&rx);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn secrets_notify_after_set_and_delete() {
     let (store, rx) = store().await;

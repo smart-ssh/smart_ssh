@@ -122,7 +122,8 @@ pub async fn add(
 }
 
 /// Validates and updates a config. A non-empty API key replaces the stored
-/// one; an empty one keeps it.
+/// one; an empty one keeps it. The fields and a new key are written in one
+/// database transaction (ADR 0178).
 pub async fn update(
     store: &SqliteAiProviderStore,
     kinds: &AiProviderKindRegistry,
