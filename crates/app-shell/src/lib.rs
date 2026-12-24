@@ -41,11 +41,14 @@ pub use local_file::{platform_opener, Access, LocalFileHandle, NoUriOpener, UriO
 pub mod activities;
 /// Issue #1953: the extension API to remove a backup a chat remembers.
 pub mod chat_backups;
+#[cfg(feature = "dialog-ban-fixture")]
+mod dialog_ban_fixture;
 mod local_server;
 mod mcp_backend;
 /// Issue #1632: the MCP extension API (Spec 0028, §11), registered in `Wiring::mcp_extensions`.
 pub mod mcp_extension;
 mod mcp_settings;
+mod native_dialog;
 mod navigation_guard;
 mod pending_request_notifications;
 mod required_plugins;
@@ -901,6 +904,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::pick_file_type_program,
             commands::remove_file_type_program,
             commands::claim_clipboard_files,
+            native_dialog::confirm_native_dialog,
             commands::sftp_delete,
             commands::sftp_cancel_transfer,
             commands::sftp_delete_preview,

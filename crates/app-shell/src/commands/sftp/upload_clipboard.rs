@@ -236,6 +236,23 @@ pub(super) fn paste_dialog_message(
     message
 }
 
+/// The paste confirmation as handed to the shared dialog function, which is
+/// what protects a `%` in a file name or the target folder.
+pub(super) fn paste_confirm_request(
+    texts: &ClipboardPasteDialogTexts,
+    files: &[std::path::PathBuf],
+    target_dir: &str,
+) -> crate::native_dialog::ConfirmRequest {
+    crate::native_dialog::ConfirmRequest {
+        title: texts.title.clone(),
+        message: paste_dialog_message(texts, files, target_dir),
+        ok_label: texts.confirm_label.clone(),
+        cancel_label: texts.cancel_label.clone(),
+        // The paste dialog has always used the library's default icon.
+        kind: crate::native_dialog::ConfirmKind::Info,
+    }
+}
+
 /// Core of [`claim_clipboard_files`]: nothing is granted unless `confirm`
 /// returns `true` (the user clicked the native dialog's confirm button) and
 /// the session still exists. `None` = nothing on the clipboard; `Some(empty)`
@@ -280,8 +297,6 @@ pub async fn claim_clipboard_files(
     target_dir: String,
     texts: ClipboardPasteDialogTexts,
 ) -> CommandResult<Option<Vec<String>>> {
-    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-
     app_logic::session::require_session(&state.sessions, session_id)?;
     let files = clipboard.get_files().map_err(|err| {
         tracing::debug!(error = %err, "clipboard could not be read for paste");
@@ -293,20 +308,12 @@ pub async fn claim_clipboard_files(
         session_id,
         files,
         |files| async move {
-            let message = paste_dialog_message(&texts, &files, &target_dir);
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            app.dialog()
-                .message(message)
-                .title(&texts.title)
-                .buttons(MessageDialogButtons::OkCancelCustom(
-                    texts.confirm_label.clone(),
-                    texts.cancel_label.clone(),
-                ))
-                .show(move |confirmed| {
-                    let _ = tx.send(confirmed);
-                });
-            // A dialog that vanishes without an answer counts as cancel.
-            rx.await.unwrap_or(false)
+            crate::native_dialog::show_confirm_dialog(
+                &app,
+                paste_confirm_request(&texts, &files, &target_dir),
+                None,
+            )
+            .await
         },
     )
     .await

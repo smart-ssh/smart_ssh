@@ -870,6 +870,31 @@ fn test_paste_dialog_lists_files_and_target() {
     assert!(m.contains("and 2 more") && m.contains("Target: /srv/www"));
 }
 
+#[test]
+fn test_paste_confirmation_text_with_percent_goes_through_the_shared_dialog_request() {
+    let texts = ClipboardPasteDialogTexts {
+        title: "t".into(),
+        intro: "Upload?".into(),
+        target_label: "Target".into(),
+        more_label: "and {count} more".into(),
+        confirm_label: "Upload".into(),
+        cancel_label: "Cancel".into(),
+    };
+    let files = vec![std::path::PathBuf::from("/x/100%.txt")];
+    let request = paste_confirm_request(&texts, &files, "/srv/50%/www");
+    assert_eq!(request.ok_label, "Upload");
+    assert_eq!(request.cancel_label, "Cancel");
+    // The paste dialog keeps the library default icon it always had.
+    assert_eq!(request.kind, crate::native_dialog::ConfirmKind::Info);
+    assert!(request.message.contains("100%.txt") && request.message.contains("/srv/50%/www"));
+    // The shared function's dialog text is built from this request.
+    let shown = crate::native_dialog::dialog_parts(&request).description;
+    #[cfg(target_os = "linux")]
+    assert!(shown.contains("100%%.txt") && shown.contains("/srv/50%%/www"));
+    #[cfg(not(target_os = "linux"))]
+    assert_eq!(shown, request.message);
+}
+
 // Issue #679: the in-app editor (Android) reads and writes only a file inside
 // this session's own edit-copy directory.
 

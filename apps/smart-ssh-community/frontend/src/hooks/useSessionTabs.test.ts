@@ -7,9 +7,8 @@
 // NACH dem Vorschlag auf Rot hebt (A3.1) — und "Tab schließen" würde die
 // wartende Bestätigung nicht ablehnen.
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { confirm } from "@tauri-apps/plugin-dialog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { connect, disconnect, listServers, listSessions, respondToAction } from "../api/api";
+import { confirmNativeDialog, connect, disconnect, listServers, listSessions, respondToAction } from "../api/api";
 import {
   onActionDecisionEscalated,
   onChatActionProposed,
@@ -48,7 +47,6 @@ vi.mock("../api/events", () => ({
   onPendingRequestActivated: vi.fn(() => Promise.resolve(() => {})),
 }));
 
-vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn() }));
 
 // `requestCloseTab` fragt bei einer wartenden Aktion nach (Spec 0017,
 // Abschnitt 6).
@@ -131,10 +129,13 @@ describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
 
     // Issue #116: Die Rückfrage kommt aus der i18n-Schicht (deutsche
     // Testsprache), mit dem Servernamen eingesetzt.
-    expect(confirm).toHaveBeenCalledWith(
-      'Für "prod-db" wartet noch eine Bestätigung. Tab wirklich schließen? Die wartende Aktion gilt dann als abgelehnt.',
-      { title: "Tab „prod-db“ schließen", kind: "warning", okLabel: "OK", cancelLabel: "Abbrechen" },
-    );
+    expect(confirmNativeDialog).toHaveBeenCalledWith({
+      title: "Tab „prod-db“ schließen",
+      message:
+        'Für "prod-db" wartet noch eine Bestätigung. Tab wirklich schließen? Die wartende Aktion gilt dann als abgelehnt.',
+      okLabel: "OK",
+      cancelLabel: "Abbrechen",
+    });
     expect(respondToAction).toHaveBeenCalledTimes(1);
     expect(respondToAction).toHaveBeenCalledWith("session-1", "action-1", { decision: "deny" });
     expect(disconnect).toHaveBeenCalledWith("session-1");
@@ -158,7 +159,7 @@ describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
       await result.current.requestCloseTab("session-1");
     });
 
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirmNativeDialog).toHaveBeenCalledTimes(1);
     expect(respondToAction).not.toHaveBeenCalled();
     expect(disconnect).not.toHaveBeenCalled();
     expect(result.current.tabs.map((t) => t.sessionId)).toEqual(["session-1"]);
@@ -166,7 +167,7 @@ describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
   });
 
   it("keeps the tab when the confirmation dialog cannot be shown", async () => {
-    vi.mocked(confirm).mockRejectedValue(new Error("dialog unavailable"));
+    vi.mocked(confirmNativeDialog).mockRejectedValue(new Error("dialog unavailable"));
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     let handler: ((event: { sessionId: string; actionId: string; reason: string; code: string }) => void) | null =
       null;

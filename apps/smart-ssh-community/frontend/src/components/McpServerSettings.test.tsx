@@ -1,8 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { confirm } from "@tauri-apps/plugin-dialog";
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getMcpServerSettings, listServers, regenerateMcpServerToken } from "../api/api";
+import { confirmNativeDialog, getMcpServerSettings, listServers, regenerateMcpServerToken } from "../api/api";
 import { afterConfirmDialog, answerConfirmDialog } from "../test/desktopConfirm";
 import { testI18n } from "../testI18n";
 import { McpServerSettings } from "./McpServerSettings";
@@ -18,7 +17,6 @@ vi.mock("../api/api", async () =>
   }),
 );
 
-vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn() }));
 
 const settings = {
   enabled: true,
@@ -124,10 +122,13 @@ describe("McpServerSettings token regeneration asks first (Spec 0028, section 9)
     renderIt();
     fireEvent.click(await screen.findByRole("button", { name: "Token neu generieren" }));
     await afterConfirmDialog();
-    expect(confirm).toHaveBeenCalledWith(
-      "Neues Token generieren? Das alte Token wird sofort ungültig — bereits konfigurierte externe Clients müssen den neuen Wert eintragen.",
-      { title: "Token neu generieren", kind: "warning", okLabel: "OK", cancelLabel: "Abbrechen" },
-    );
+    expect(confirmNativeDialog).toHaveBeenCalledWith({
+      title: "Token neu generieren",
+      message:
+        "Neues Token generieren? Das alte Token wird sofort ungültig — bereits konfigurierte externe Clients müssen den neuen Wert eintragen.",
+      okLabel: "OK",
+      cancelLabel: "Abbrechen",
+    });
     expect(regenerateMcpServerToken).not.toHaveBeenCalled();
   });
 
@@ -138,9 +139,9 @@ describe("McpServerSettings token regeneration asks first (Spec 0028, section 9)
       renderIt();
       fireEvent.click(await screen.findByRole("button", { name: "Régénérer le jeton" }));
       await afterConfirmDialog();
-      expect(confirm).toHaveBeenCalledWith(expect.any(String), {
+      expect(confirmNativeDialog).toHaveBeenCalledWith({
         title: "Régénérer le jeton",
-        kind: "warning",
+        message: expect.any(String),
         okLabel: "OK",
         cancelLabel: "Annuler",
       });

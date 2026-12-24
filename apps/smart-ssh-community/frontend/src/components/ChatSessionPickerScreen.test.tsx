@@ -1,8 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { confirm } from "@tauri-apps/plugin-dialog";
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { deleteChatSession } from "../api/api";
+import { confirmNativeDialog, deleteChatSession } from "../api/api";
 import { afterConfirmDialog, answerConfirmDialog } from "../test/desktopConfirm";
 import { testI18n } from "../testI18n";
 import { ChatSessionPickerScreen } from "./ChatSessionPickerScreen";
@@ -14,7 +13,6 @@ vi.mock("../api/api", async () =>
   }),
 );
 
-vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn() }));
 
 const session = {
   sessionId: "chat-1",
@@ -51,10 +49,12 @@ describe("ChatSessionPickerScreen delete asks first (Spec 0034, section 6)", () 
     const onSessionsChanged = renderIt();
     fireEvent.click(screen.getByRole("button", { name: "Löschen" }));
     await afterConfirmDialog();
-    expect(confirm).toHaveBeenCalledWith(
-      "Diese Unterhaltung endgültig löschen? Das kann nicht rückgängig gemacht werden.",
-      { title: "Löschen", kind: "warning", okLabel: "OK", cancelLabel: "Abbrechen" },
-    );
+    expect(confirmNativeDialog).toHaveBeenCalledWith({
+      title: "Löschen",
+      message: "Diese Unterhaltung endgültig löschen? Das kann nicht rückgängig gemacht werden.",
+      okLabel: "OK",
+      cancelLabel: "Abbrechen",
+    });
     expect(deleteChatSession).not.toHaveBeenCalled();
     expect(onSessionsChanged).not.toHaveBeenCalled();
   });

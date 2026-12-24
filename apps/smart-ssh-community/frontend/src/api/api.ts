@@ -698,6 +698,19 @@ export const clipboardWriteText = (text: string) =>
   invoke<void>("clipboard_write_text", { text });
 export const clipboardHasFiles = () => invoke<boolean>("clipboard_has_files");
 
+/** Texts of the native confirmation dialog (plain text, already translated). */
+export interface ConfirmDialogRequest {
+  title: string;
+  message: string;
+  okLabel: string;
+  cancelLabel: string;
+}
+
+/** Shows the native confirmation; `true` only after OK. Use `confirmAction`
+ * from `confirmDialog.ts` instead of calling this directly. */
+export const confirmNativeDialog = (request: ConfirmDialogRequest) =>
+  invoke<boolean>("confirm_native_dialog", { request });
+
 /** Wording of the native paste confirmation (the backend adds the file list
  * and the target directory; `{count}` in `moreLabel` is replaced). */
 export interface ClipboardPasteDialogTexts {
