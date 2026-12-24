@@ -1298,6 +1298,58 @@ async fn test_issue_2502_end_session_rejects_only_the_mcp_confirmations() {
         .expect("task ends normally");
 }
 
+/// Issue #2502: same as above with the opposite opening order, so the chat
+/// confirmation is the one that holds the tab indicator last. Fails against
+/// the single-slot code (it rejected the indicator's chat confirmation).
+#[tokio::test]
+async fn test_issue_2502_end_session_spares_a_chat_confirmation_holding_the_indicator() {
+    let (fixture, executed) = fixture_recording_execution();
+    let mcp_sessions = crate::mcp_sessions::McpSessionRegistry::new();
+    let key = crate::mcp_sessions::McpSessionKey::new(
+        ssh_manager_core::shared::ServerId::new(),
+        Some("Claude Code"),
+    );
+    mcp_sessions.register(&key, fixture.session_id).unwrap();
+    let mcp = fixture.spawn_mcp_proposal();
+    let mcp_id = fixture.await_pending_indicator().await;
+    let chat = fixture.spawn_proposal();
+    with_timeout("both confirmations should be open", async {
+        while lock_tolerating_poison(&fixture.session.conn.open_actions).len() < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    let chat_id = lock_tolerating_poison(&fixture.session.conn.open_actions)
+        .keys()
+        .copied()
+        .find(|id| *id != mcp_id)
+        .expect("chat id");
+
+    assert!(mcp_sessions.end_session(
+        fixture.session_id,
+        Some(&fixture.session),
+        fixture.confirmations.as_ref()
+    ));
+
+    with_timeout("mcp confirmation not rejected", mcp)
+        .await
+        .expect("task ends normally");
+    assert!(
+        fixture.confirmations.contains(&chat_id),
+        "chat's was rejected"
+    );
+    assert!(!chat.is_finished());
+    assert!(executed.lock().unwrap().is_empty());
+
+    fixture
+        .confirmations
+        .resolve(&chat_id, ActionUserDecision::Deny)
+        .expect("chat confirmation still open");
+    with_timeout("chat task did not end", chat)
+        .await
+        .expect("task ends normally");
+}
+
 /// Issue #2502: a stale id in the set neither errors nor stops the live id
 /// from being rejected.
 #[tokio::test]

@@ -77,7 +77,8 @@ impl Session {
     /// Like [`Session::reject_pending_confirmation`] (fail closed, same
     /// channel as a click on "Reject"), but every open confirmation of the
     /// session is booked as `RejectionReason::Reconnect` (issue #2109), not
-    /// only the one the tab indicator points at. Never approves. Returns
+    /// only the one the tab indicator points at. Close walks every open
+    /// confirmation too (issue #2502), with the user's rejection. Never approves. Returns
     /// whether this call discarded at least one confirmation.
     pub fn discard_pending_confirmation_for_reconnect(
         &self,

@@ -1081,8 +1081,9 @@ impl Session {
 /// sitzungsunabhängige Ablehnen. So ist eine MCP-Sitzung bereits
 /// ausgetragen, wenn ihre wartende Aktion aufwacht, und der MCP-Client
 /// bekommt weiter "Sitzung geschlossen" statt "vom Nutzer abgelehnt"
-/// (Spec 0104, Abschnitt 5). Für eine MCP-Sitzung ist der zweite Schritt
-/// dann ein No-op; für eine Nutzer-Sitzung ist er der einzige.
+/// (Spec 0104, Abschnitt 5). Der zweite Schritt lehnt alles ab, was nach dem
+/// ersten noch offen ist: bei einer Nutzer-Sitzung alle Bestätigungen, bei
+/// einer MCP-Sitzung die des Chats.
 pub fn reject_pending_confirmation_on_close(
     session_id: SessionId,
     session: Option<&Session>,
