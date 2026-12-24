@@ -1641,7 +1641,10 @@ describe("AiProviderSettings provider grid and risk switches (issue #1377)", () 
         return <span>notice for {providerId}</span>;
       });
       const select = await mountWith("e1", [extProvider("e1", "ext"), extProvider("e2", "ext")]);
-      await waitFor(() => expect(errSpy).toHaveBeenCalled());
+      await waitFor(() => {
+        expect(errSpy).toHaveBeenCalled();
+        expect(screen.queryByText("notice for e1")).toBeNull();
+      });
       fireEvent.change(select, { target: { value: "e2" } });
       expect(await screen.findByText("notice for e2")).toBeTruthy();
       errSpy.mockRestore();
