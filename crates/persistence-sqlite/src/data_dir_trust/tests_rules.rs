@@ -252,6 +252,28 @@ mod chain_rules {
     }
 
     #[test]
+    fn test_every_separator_mix_of_the_verbatim_and_device_prefixes() {
+        let seps = ['\\', '/'];
+        for mark in ['?', '.'] {
+            for s1 in seps {
+                for s2 in seps {
+                    for s3 in seps {
+                        let prefix = format!("{s1}{s2}{mark}{s3}C:");
+                        let canonical_verbatim = mark == '?' && prefix.chars().all(|c| c != '/');
+                        assert_eq!(device_namespace_prefix(&prefix), mark == '.', "{prefix}");
+                        let name = prefix_dos_device_name(&prefix);
+                        if canonical_verbatim {
+                            assert_eq!(name.unwrap().as_deref(), Some("C:"), "{prefix}");
+                        } else {
+                            assert!(name.is_err(), "{prefix}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn test_drive_alias_is_not_a_local_volume() {
         let name = |p: &str| prefix_dos_device_name(p).unwrap();
         assert_eq!(name("c:").as_deref(), Some("c:"));
