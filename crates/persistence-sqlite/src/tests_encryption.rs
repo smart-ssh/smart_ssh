@@ -1542,6 +1542,24 @@ async fn test_2111_a_new_database_is_settled_with_the_markers_and_an_old_one_is_
     assert_eq!(rows, 1);
     pool.close().await;
 
+    // The first open was interrupted after the marking, before the
+    // migrations: the reopen through the normal path keeps the database
+    // settled and moved.
+    let interrupted = SqliteProfileStore::connect_encrypted(&dir.path().join("a.db"), &key)
+        .await
+        .expect("reopens after the interrupted first open");
+    assert_eq!(move_markers(&interrupted).await, (true, true, true));
+    let security = interrupted.security_store(tokio::runtime::Handle::current());
+    assert!(security.programs_settled().await.unwrap());
+    assert_eq!(
+        security
+            .get_setting(crate::FILE_TYPE_PROGRAMS_KEY)
+            .await
+            .unwrap(),
+        None
+    );
+    interrupted.close().await;
+
     let db_path = dir.path().join("smart-ssh.db");
     let store = SqliteProfileStore::connect_encrypted(&db_path, &key)
         .await
@@ -1595,7 +1613,7 @@ async fn test_2111_a_new_database_is_settled_with_the_markers_and_an_old_one_is_
 }
 
 /// The "programs settled" table is defined twice (migration 0040 and
-/// `mark_new_database_moved`); `IF NOT EXISTS` would hide a drift.
+/// `security_store::mark_programs_settled`, called by `mark_new_database_moved`); `IF NOT EXISTS` would hide a drift.
 #[tokio::test(flavor = "multi_thread")]
 async fn test_2111_the_settled_table_of_a_new_database_matches_migration_0040() {
     async fn sql(store: &SqliteProfileStore) -> String {

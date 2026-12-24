@@ -252,7 +252,11 @@ Nicht-Ziele:
   `host_keys.json` geschrieben, zurückgelesen und verglichen, dann erst in
   der Datei entfernt und als „umgezogen" in der Datenbank vermerkt; scheitert
   ein Schritt davor, bleibt die Datei unverändert und es wird beim nächsten
-  Start erneut versucht. Nach dem Vermerk wird ein solcher Wert bzw. eine
+  Start erneut versucht. Bis ein Start den Umzug abschließt, sind
+  die Einstellungen nicht verfügbar (siehe unten: es gilt jeweils die sichere
+  Richtung), und die Datei bleibt die einzige Quelle; eine ungeprüfte
+  Änderung der Datei in dieser Zeit wird beim Umzug wie jeder andere Wert
+  geprüft. Nach dem Vermerk wird ein solcher Wert bzw. eine
   `host_keys.json` nie mehr gelesen (nur einmal als Warnung ohne Werte
   gemeldet und entfernt). Ein Lesefehler der Datenbank ist ein Fehler, nie
   „keine Einstellung" oder „kein bekannter Host": Rote Befehle verlangen dann

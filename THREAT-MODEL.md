@@ -847,7 +847,10 @@ Risks we know about and accept, with the reason.
   in that window is judged like any other value) or, with a master password,
   before the gate opens and before the store plugin is registered (the file
   is then only read; the entries it still holds are removed once the plugin
-  exists). A database created empty records, in the transaction that sets its
+  exists). If the move fails for an existing database, the marker stays unset and the
+  move is retried at every start; until it succeeds the settings are unavailable (every reader
+  takes its fail-safe direction) and `settings.json` stays the only source, so a value written
+  there in that window is judged by the move like any other. A database created empty records, in the transaction that sets its
   move markers, that the programs are settled, so an interrupted first open
   cannot make the next start take anything from a file written without its
   key (a party that can write the

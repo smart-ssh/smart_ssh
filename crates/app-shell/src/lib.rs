@@ -1108,7 +1108,8 @@ pub(crate) fn register_unlocked_plugins(app: &tauri::AppHandle) {
         app.plugin(tauri_plugin_fs::init()),
         app.plugin(tauri_plugin_dialog::init()),
         app.plugin(tauri_plugin_opener::init()),
-        app.plugin(tauri_plugin_store::Builder::new().build()),
+        app.plugin(tauri_plugin_store::Builder::new().build())
+            .inspect(|()| security_settings::mark_store_plugin_registered(app)),
         app.plugin(tauri_plugin_os::init()),
         app.plugin(tauri_plugin_notification::init()),
         app.plugin(microphone_plugin()),

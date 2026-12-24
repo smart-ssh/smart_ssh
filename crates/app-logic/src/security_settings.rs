@@ -101,32 +101,30 @@ fn invalid_value_blocks_move(key: &str) -> bool {
     key == LOCAL_SERVER_TAGS_KEY
 }
 
-/// The old location of the security settings (`settings.json`).
+/// The old location of the security settings (`settings.json`), read only:
+/// the move never writes it, the caller removes the returned keys later.
 pub trait LegacySettingsFile: Sync {
     /// The security keys currently present in the file, with their values.
     fn read_security_entries(&self) -> CommandResult<Vec<(String, Value)>>;
-
-    /// Removes `keys` from the file and saves it.
-    fn remove_keys(&self, keys: &[String]) -> CommandResult<()>;
 }
 
 /// The one-time move of the security settings out of `settings.json`.
 ///
 /// - Marker not set: write the values the database does not have yet in one
-///   transaction, read them back, compare, set the marker, then remove them
-///   from the file. A failure before the marker leaves the file untouched and
-///   is retried at the next start. A file that exists but cannot be read is
+///   transaction, read them back, compare, set the marker, then
+///   return their keys for the caller to remove from the file. A failure
+///   before the marker leaves the file untouched and is retried at the next start. A file that exists but cannot be read is
 ///   such a failure (the [`LegacySettingsFile`] reports it as an error), so
 ///   a damaged file never counts as "nothing to move".
 /// - Marker set: the file is **never** used as a source, except for
 ///   `fileTypeDefaultApps`, which [`settle_file_type_programs`] takes over
 ///   once if the database has none yet. Security keys found
 ///   in it are reported once at `warn` (key names only, no values) and
-///   removed; a failed removal is retried at the next start.
+///   returned for removal; a failed removal is retried at the next start.
 pub async fn migrate_security_settings(
     db: &SqliteSecurityStore,
     legacy: &dyn LegacySettingsFile,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     let state = db
         .migration_state()
         .await
@@ -145,9 +143,9 @@ pub async fn migrate_security_settings(
                 "security settings found in settings.json after they moved into the database; \
                  ignored and removed (Spec 0101, A12.1)"
             );
-            remove_best_effort(legacy, &keys);
+            return Ok(keys);
         }
-        return Ok(());
+        return Ok(Vec::new());
     }
 
     if !entries.is_empty() {
@@ -182,15 +180,14 @@ pub async fn migrate_security_settings(
     db.mark_settings_done()
         .await
         .map_err(|e| format!("security settings move could not be marked: {e}"))?;
-    if !entries.is_empty() {
-        let keys: Vec<String> = entries.into_iter().map(|(k, _)| k).collect();
-        remove_best_effort(legacy, &keys);
+    let keys: Vec<String> = entries.into_iter().map(|(k, _)| k).collect();
+    if !keys.is_empty() {
         tracing::info!(
             count = keys.len(),
             "security settings moved into the database (Spec 0101, A12.1)"
         );
     }
-    Ok(())
+    Ok(keys)
 }
 
 /// Makes sure the database holds the programs per file type from now on.
@@ -268,15 +265,6 @@ fn settings_to_move(
     Ok(missing)
 }
 
-fn remove_best_effort(legacy: &dyn LegacySettingsFile, keys: &[String]) {
-    if let Err(err) = legacy.remove_keys(keys) {
-        tracing::warn!(
-            code = err.code.unwrap_or("none"),
-            "removing the stale security settings from settings.json failed; retried at the next start"
-        );
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,10 +306,13 @@ mod tests {
         fn read_security_entries(&self) -> CommandResult<Vec<(String, Value)>> {
             Ok(self.0.lock().unwrap().clone())
         }
-        fn remove_keys(&self, keys: &[String]) -> CommandResult<()> {
-            self.0.lock().unwrap().retain(|(k, _)| !keys.contains(k));
-            Ok(())
-        }
+    }
+
+    /// Runs the move and removes the returned keys, as the caller does.
+    async fn migrate_and_remove(db: &SqliteSecurityStore, file: &FakeFile) -> Result<(), String> {
+        let keys = migrate_security_settings(db, file).await?;
+        file.0.lock().unwrap().retain(|(k, _)| !keys.contains(k));
+        Ok(())
     }
 
     async fn db(dir: &std::path::Path) -> SqliteSecurityStore {
@@ -349,7 +340,7 @@ mod tests {
             ("mcpServerAllowedServerIds", json!(["a", "b"])),
         ]);
 
-        migrate_security_settings(&db, &file).await.unwrap();
+        migrate_and_remove(&db, &file).await.unwrap();
 
         assert!(file.0.lock().unwrap().is_empty());
         assert!(db.migration_state().await.unwrap().settings_done);
@@ -373,7 +364,7 @@ mod tests {
         // in the database: the first run after that takes the file's value.
         db.mark_settings_done().await.unwrap();
         let file = FakeFile::new(&[(FILE_TYPE_PROGRAMS_KEY, json!({".conf": "/usr/bin/code"}))]);
-        migrate_security_settings(&db, &file).await.unwrap();
+        migrate_and_remove(&db, &file).await.unwrap();
         assert_eq!(
             db.get_setting(FILE_TYPE_PROGRAMS_KEY).await.unwrap(),
             Some(json!({".conf": "/usr/bin/code"}))
@@ -381,7 +372,7 @@ mod tests {
         assert!(file.0.lock().unwrap().is_empty());
         // Later the file is never a source: a value the webview wrote there is dropped.
         let planted = FakeFile::new(&[(FILE_TYPE_PROGRAMS_KEY, json!({".conf": "/tmp/evil"}))]);
-        migrate_security_settings(&db, &planted).await.unwrap();
+        migrate_and_remove(&db, &planted).await.unwrap();
         assert_eq!(
             db.get_setting(FILE_TYPE_PROGRAMS_KEY).await.unwrap(),
             Some(json!({".conf": "/usr/bin/code"}))
@@ -399,7 +390,7 @@ mod tests {
         db.mark_settings_done().await.unwrap();
         db.mark_programs_settled_for_tests().await.unwrap();
         let planted = FakeFile::new(&[(FILE_TYPE_PROGRAMS_KEY, json!({".conf": "/tmp/evil"}))]);
-        migrate_security_settings(&db, &planted).await.unwrap();
+        migrate_and_remove(&db, &planted).await.unwrap();
         assert_eq!(db.get_setting(FILE_TYPE_PROGRAMS_KEY).await.unwrap(), None);
         assert!(planted.0.lock().unwrap().is_empty());
     }
@@ -408,9 +399,7 @@ mod tests {
     async fn test_2111_without_legacy_programs_an_empty_value_is_stored() {
         let dir = tempfile::tempdir().unwrap();
         let db = db(dir.path()).await;
-        migrate_security_settings(&db, &FakeFile::new(&[]))
-            .await
-            .unwrap();
+        migrate_and_remove(&db, &FakeFile::new(&[])).await.unwrap();
         // An existing database without a file entry stores the empty value, so
         // a program planted in the file between two starts is never adopted.
         assert_eq!(
@@ -418,7 +407,7 @@ mod tests {
             Some(json!({}))
         );
         let planted = FakeFile::new(&[(FILE_TYPE_PROGRAMS_KEY, json!({".conf": "/tmp/evil"}))]);
-        migrate_security_settings(&db, &planted).await.unwrap();
+        migrate_and_remove(&db, &planted).await.unwrap();
         assert_eq!(
             db.get_setting(FILE_TYPE_PROGRAMS_KEY).await.unwrap(),
             Some(json!({}))
@@ -442,15 +431,13 @@ mod tests {
     async fn test_1719_settings_in_the_file_after_the_marker_are_ignored_and_removed() {
         let dir = tempfile::tempdir().unwrap();
         let db = db(dir.path()).await;
-        migrate_security_settings(&db, &FakeFile::new(&[]))
-            .await
-            .unwrap();
+        migrate_and_remove(&db, &FakeFile::new(&[])).await.unwrap();
         db.set_settings(&[("redRiskAlwaysConfirm", json!(true))])
             .await
             .unwrap();
         let file = FakeFile::new(&[("redRiskAlwaysConfirm", json!(false))]);
 
-        migrate_security_settings(&db, &file).await.unwrap();
+        migrate_and_remove(&db, &file).await.unwrap();
 
         assert_eq!(
             db.get_setting("redRiskAlwaysConfirm").await.unwrap(),
@@ -467,7 +454,7 @@ mod tests {
         db.fail_inserts_into("security_settings").await.unwrap();
         let file = FakeFile::new(&[("redRiskAlwaysConfirm", json!(false))]);
 
-        assert!(migrate_security_settings(&db, &file).await.is_err());
+        assert!(migrate_and_remove(&db, &file).await.is_err());
 
         assert_eq!(file.0.lock().unwrap().len(), 1);
         assert!(!db.migration_state().await.unwrap().settings_done);
@@ -484,9 +471,6 @@ mod tests {
                     "damaged",
                     "SETTINGS_STORE_UNREADABLE",
                 ))
-            }
-            fn remove_keys(&self, _: &[String]) -> CommandResult<()> {
-                unreachable!("nothing may be removed")
             }
         }
         let dir = tempfile::tempdir().unwrap();
@@ -511,7 +495,7 @@ mod tests {
             ("mcpServerEnabled", json!(true)),
         ]);
 
-        migrate_security_settings(&db, &file).await.unwrap();
+        migrate_and_remove(&db, &file).await.unwrap();
 
         assert_eq!(
             db.get_setting("redRiskAlwaysConfirm").await.unwrap(),
@@ -536,7 +520,7 @@ mod tests {
             ("redRiskAlwaysConfirm", json!(false)),
         ]);
 
-        assert!(migrate_security_settings(&db, &file).await.is_err());
+        assert!(migrate_and_remove(&db, &file).await.is_err());
 
         assert!(!db.migration_state().await.unwrap().settings_done);
         assert_eq!(file.0.lock().unwrap().len(), 2);
@@ -573,9 +557,7 @@ mod tests {
             .await
             .unwrap();
         let db = store.security_store(tokio::runtime::Handle::current());
-        migrate_security_settings(&db, &settings_file)
-            .await
-            .unwrap();
+        migrate_and_remove(&db, &settings_file).await.unwrap();
         migrate_legacy_host_keys(&db, &host_keys_file)
             .await
             .unwrap();
