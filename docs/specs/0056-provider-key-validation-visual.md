@@ -65,7 +65,8 @@ Anbieterarten und bei Arten ohne Hinweis erscheint nichts. Ein Text wird als
 Text dargestellt, nicht als HTML. Der Hinweis ist rein informativ: Er ändert
 nicht, welche Anbieter wählbar sind, blockiert oder verändert das Speichern
 nicht und beeinflusst weder Filter, Risikoeinstufung noch Bestätigung.
-Im Anbieter-Listeneintrag erscheint er nicht.
+Er erscheint nur, solange die Risiko-Zweitmeinung eingeschaltet ist, und nicht im
+Anbieter-Listeneintrag.
 
 ## Akzeptanzfälle
 

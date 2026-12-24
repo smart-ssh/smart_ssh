@@ -1615,10 +1615,34 @@ describe("AiProviderSettings provider grid and risk switches (issue #1377)", () 
       expect(within(note).getByText("notice for e1")).toBeTruthy();
     });
 
-    it("shows no notice without a roleNotice or for a built-in kind", async () => {
+    it("shows no notice without a roleNotice", async () => {
       register();
-      await mountWith("e1", [extProvider("e1", "ext"), ollamaProvider()]);
+      await mountWith("e1", [extProvider("e1", "ext")]);
       await screen.findByRole("combobox", { name: testI18n.t("aiProvider.riskClassifierProvider") });
+      expect(screen.queryByRole("note")).toBeNull();
+    });
+
+    it("shows no notice for a built-in provider even if its kind field matches a registered kind", async () => {
+      register("must not show");
+      await mountWith("existing-ollama", [
+        ollamaProvider({ extensionKind: "ext" }),
+      ]);
+      await screen.findByRole("combobox", { name: testI18n.t("aiProvider.riskClassifierProvider") });
+      expect(screen.queryByRole("note")).toBeNull();
+    });
+
+    it("shows no notice while the risk classifier is switched off", async () => {
+      register("must not show");
+      const risk = await import("../settings/riskSettings");
+      vi.mocked(risk.loadRiskClassifierSettings).mockResolvedValueOnce({
+        enabled: false,
+        providerId: "e1",
+      });
+      vi.mocked(listAiProviders).mockResolvedValue([extProvider("e1", "ext")]);
+      renderForm();
+      await screen.findByRole("checkbox", { name: testI18n.t("aiProvider.riskClassifierEnable") });
+      await screen.findByText("Ext e1");
+      expect(screen.queryByRole("combobox", { name: testI18n.t("aiProvider.riskClassifierProvider") })).toBeNull();
       expect(screen.queryByRole("note")).toBeNull();
     });
 
