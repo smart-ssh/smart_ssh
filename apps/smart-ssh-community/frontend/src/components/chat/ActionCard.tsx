@@ -60,6 +60,8 @@ export function ActionCard({
     item.result.kind !== "fileWrite" && !item.result.cancelled
       ? (item.result.exitCode ?? "—")
       : null;
+  // Issue #2123: the proposal's preview describes the proposed text only.
+  const [commandEdited, setCommandEdited] = useState(false);
   const needsConfirmation = !item.responded && typeof item.decision === "object" && "Confirm" in item.decision;
 
   return (
@@ -132,13 +134,15 @@ export function ActionCard({
           struck={Boolean(settled || rejectedByUser || blockedByFilter)}
         />
       )}
-      {item.outgoingPreview && needsConfirmation && !settled && (
+      {item.outgoingPreview != null && !commandEdited && !settled && (needsConfirmation || item.decision === "AutoExec") && (
         // Issue #1855: the text the user confirms is the one with the
-        // substitutions applied; both are evaluated by the filter. Only while the
-        // card waits for the answer; afterwards the original is the record.
+        // substitutions applied; both are evaluated by the filter. While the
+        // card waits for the answer and on an automatic run (issue #2123);
+        // after a confirmation the original is the record. Hidden while the
+        // field holds an edit: the form then shows the edit's own preview.
         <div className="mt-2" data-testid="outgoing-preview">
           <p className="text-label text-fg-subtle">{t("actionCard.outgoingPreview")}</p>
-          <CommandBlock command={item.outgoingPreview} struck={false} />
+          <PreviewText text={item.outgoingPreview} />
         </div>
       )}
       {item.usesStoredSudoPassword && (
@@ -231,6 +235,7 @@ export function ActionCard({
           actionId={item.actionId}
           initialCommand={command}
           onRespond={onRespond}
+          onEditedChange={setCommandEdited}
           serverId={serverId}
           sessionId={sessionId}
         />
@@ -307,17 +312,30 @@ export function RunningCommandIndicator({
   );
 }
 
+/** The text a transform would send. An empty one is shown as such: hiding it
+ * would leave the card looking as if it had no preview. */
+function PreviewText({ text }: { text: string }) {
+  const { t } = useTranslation();
+  if (text === "") {
+    return <p className="text-xs text-fg-subtle italic">{t("actionCard.outgoingPreviewEmpty")}</p>;
+  }
+  return <CommandBlock command={text} struck={false} />;
+}
+
 /** Confirmation form of a pending action: editable command (with staged filter rules) and Deny/Execute; calls `onRespond` with `deny`, `approve` or `editThenApprove`. */
 export function ConfirmActionForm({
   actionId,
   initialCommand,
   onRespond,
+  onEditedChange,
   serverId,
   sessionId,
 }: {
   actionId: string;
   sessionId: string;
   initialCommand?: string;
+  /** Told whether the field differs from the proposed command. */
+  onEditedChange?: (edited: boolean) => void;
   onRespond: (actionId: string, decision: ActionUserDecision) => void;
   serverId: string;
 }) {
@@ -337,16 +355,29 @@ export function ConfirmActionForm({
   // command with either is not sent: what runs must be what the user sees.
   const editedShown = escapeHiddenChars(edited);
   const hasRawHidden = editedShown !== edited;
-  const isEdited = edited !== shownCommand;
-  const blocked = initialCommand !== undefined && isEdited && (hasRawHidden || showsHiddenEscapes);
+  const isEdited = initialCommand !== undefined && command !== initialCommand;
+  const blocked = isEdited && (hasRawHidden || showsHiddenEscapes);
   const hintId = useId();
   const staging = useRuleStaging(sessionId, command, initialCommand !== undefined);
+  useEffect(() => {
+    onEditedChange?.(isEdited);
+  }, [isEdited, onEditedChange]);
+  // Issue #2123: the preview of the edited text, once it has been explained.
+  const editedExplanation = isEdited && staging.explainedCommand === command ? staging.explanation : null;
+  const editedPreview = editedExplanation?.outgoingPreview ?? null;
+  // The edit is confirmed against the preview shown for it: until it has been
+  // computed (or when that failed) there is nothing to confirm yet.
+  const previewUnsettled = isEdited && staging.explainedCommand !== command;
 
   const handleApprove = () => {
-    if (blocked) return;
+    if (blocked || previewUnsettled) return;
 
     if (initialCommand !== undefined && command !== initialCommand) {
-      onRespond(actionId, { decision: "editThenApprove", command });
+      onRespond(actionId, {
+        decision: "editThenApprove",
+        command,
+        shownPreviewToken: editedExplanation?.outgoingPreviewToken ?? null,
+      });
     } else {
       onRespond(actionId, { decision: "approve" });
     }
@@ -387,6 +418,24 @@ export function ConfirmActionForm({
           </p>
         )}
       </output>
+      {editedPreview !== null && (
+        <div data-testid="edited-outgoing-preview">
+          <p className="text-label text-fg-subtle">{t("actionCard.outgoingPreview")}</p>
+          <PreviewText text={editedPreview} />
+        </div>
+      )}
+      {previewUnsettled && staging.failed && (
+        // The lookup of the edit's preview failed: Execute stays disabled, so
+        // the card says what to do instead of leaving the user guessing.
+        <p role="alert" data-testid="edited-outgoing-preview-failed" className="text-xs text-warning-fg-soft">
+          {t("actionCard.outgoingPreviewFailed")}
+        </p>
+      )}
+      {previewUnsettled && !staging.failed && (
+        <output data-testid="edited-outgoing-preview-pending" className="block text-xs text-fg-subtle">
+          {t("actionCard.outgoingPreviewPending")}
+        </output>
+      )}
       {initialCommand !== undefined && (
         <SegmentRules staging={staging} sessionId={sessionId} command={command} serverId={serverId} />
       )}
@@ -424,7 +473,7 @@ export function ConfirmActionForm({
           <Button variant="bare"
             type="button"
             onClick={handleApprove}
-            disabled={blocked}
+            disabled={blocked || previewUnsettled}
             className="text-label bg-success px-4 py-1.5 narrow:min-h-11 text-success-subtle hover:bg-success-strong focus-ring disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Icon name="play" className="mr-1 inline align-text-bottom" />
