@@ -407,13 +407,6 @@ impl SessionTransport {
         self.epoch.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    /// `true` once the connection of `epoch` is gone: the transport was
-    /// closed on purpose or a reconnect replaced it (issue #565). The signals
-    /// of such a connection are not the current one's.
-    pub(crate) fn replaced_since(&self, epoch: u64) -> bool {
-        self.is_closed() || self.epoch() != epoch
-    }
-
     pub fn is_closed(&self) -> bool {
         self.closed.load(std::sync::atomic::Ordering::SeqCst)
     }

@@ -191,6 +191,15 @@ pub struct OpenedOn {
     epoch: u64,
 }
 
+impl SessionTransport {
+    /// `true` once the connection of `epoch` is gone: the transport was
+    /// closed on purpose or a reconnect replaced it (issue #565). The signals
+    /// of such a connection are not the current one's.
+    pub(crate) fn replaced_since(&self, epoch: u64) -> bool {
+        self.is_closed() || self.epoch() != epoch
+    }
+}
+
 impl OpenedOn {
     pub fn capture(session: &Session) -> Self {
         Self {
