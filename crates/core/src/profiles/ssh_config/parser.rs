@@ -2,7 +2,7 @@
 //!
 //! **Liest keine Dateien.** Er bekommt Bytes und gibt Blöcke, `Include`-
 //! Rohwerte und nicht übernommene Direktivennamen zurück; wer die Bytes
-//! beschafft und `Include` auflöst, ist `app-shell` (§4.1). Damit bleibt
+//! beschafft und `Include` auflöst, ist `app-logic` (§4.1). Damit bleibt
 //! die Auflösung dort, wo Tiefe, Schleifenerkennung und Gesamtgrenzen
 //! durchgesetzt werden, und dieses Modul ist ohne Dateisystem prüfbar.
 //!
@@ -16,8 +16,8 @@ use super::pattern::HostClause;
 use crate::profiles::INVISIBLE_CREDENTIAL_EDGE_CHARS;
 
 /// §3.3: Länge eines einzelnen Werts. Wird sie überschritten, bricht der
-/// **ganze** Import ab (§3.1.13) — anders als eine unbekannte Direktive,
-/// die nur gemeldet wird.
+/// **ganze** Import ab (§3.1.13), bei jeder Zeile außer `Match` — auch bei
+/// einer nicht übernommenen Direktive, die sonst nur gemeldet wird.
 pub const MAX_VALUE_CHARS: usize = 4_096;
 
 /// Die Direktiven aus §3.1.2, die wir tatsächlich übernehmen.
@@ -144,7 +144,7 @@ pub struct Value {
 }
 
 /// Eine `Include`-Direktive — als **Rohwert**. Auflösen ist Sache von
-/// `app-shell` (§4.1).
+/// `app-logic` (§4.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IncludeDirective {
     pub raw: String,
@@ -157,7 +157,8 @@ pub struct SkippedDirective {
     pub line: u32,
     pub kind: SkippedKind,
     /// Zeile der `Host`-Direktive des Blocks, in dem die Zeile stand —
-    /// `None` für den Bereich vor dem ersten `Host` (§3.1.5 „je Block").
+    /// `None` für den Bereich vor dem ersten `Host` und in `Match`-Blöcken
+    /// (§3.1.5 „je Block").
     pub block_line: Option<u32>,
 }
 
@@ -185,7 +186,7 @@ pub struct ParsedFile {
     pub blocks: Vec<HostBlock>,
     pub includes: Vec<IncludeDirective>,
     pub skipped: Vec<SkippedDirective>,
-    /// Für die Gesamtgrenze aus §3.3, die `app-shell` über alle Dateien
+    /// Für die Gesamtgrenze aus §3.3, die `app-logic` über alle Dateien
     /// zieht.
     pub line_count: u32,
 }
@@ -331,12 +332,13 @@ pub fn parse_source(bytes: &[u8]) -> Result<FileParse, ValueTooLong> {
         }
 
         let Some(known) = Known::from_keyword(&kw_lower) else {
-            // §3.3 gilt **unbedingt**, nicht nur für die sieben übernommenen
-            // Direktiven: Der Vorspann sagt „Wird eine überschritten, bricht
-            // der Import ab", ohne Einschränkung. Vorher stand die Prüfung
-            // ausschließlich hinter diesem Filter, sodass
-            // `UnknownDirective <100 000 Zeichen>` durchlief
-            // (Review-Runde 1).
+            // §3.3 gilt für jede Zeile außer `Match` (die Zeile oben endet
+            // mit `continue`, bevor eine Länge geprüft wird; eine überlange
+            // `Match`-Zeile bricht den Import also nicht ab). Die Prüfung
+            // steht deshalb nicht nur bei den übernommenen Direktiven,
+            // sondern auch in diesem Zweig für nicht übernommene
+            // Direktiven, damit `UnknownDirective <100 000 Zeichen>`
+            // abbricht.
             //
             // Gemessen wird der **Wert** (`rest`), nicht die Rohzeile: §3.3
             // spricht von der „Länge eines einzelnen Werts", und das
@@ -411,7 +413,7 @@ pub fn parse_source(bytes: &[u8]) -> Result<FileParse, ValueTooLong> {
                 });
             }
             Known::Include => {
-                // Rohwert; auflösen ist Sache von `app-shell` (§4.1).
+                // Rohwert; auflösen ist Sache von `app-logic` (§4.1).
                 // Mehrere Pfade in einer Zeile sind erlaubt.
                 for w in &words {
                     file.includes.push(IncludeDirective {
@@ -429,8 +431,8 @@ pub fn parse_source(bytes: &[u8]) -> Result<FileParse, ValueTooLong> {
             }
             other => {
                 // Werte gelten nur innerhalb eines `Host`-Blocks. Was davor
-                // steht, ist OpenSSHs impliziter globaler Bereich; den
-                // werten wir nicht aus und melden ihn als nicht übernommen,
+                // steht (OpenSSHs impliziter globaler Bereich) oder in einem
+                // `Match`-Block, werten wir nicht aus und melden ihn als nicht übernommen,
                 // statt ihn stillschweigend fallen zu lassen (§3.1.5).
                 let Some(block) = current.as_mut() else {
                     file.skipped.push(SkippedDirective {

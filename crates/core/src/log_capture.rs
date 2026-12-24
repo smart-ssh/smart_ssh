@@ -1,4 +1,4 @@
-//! Recording of `tracing` events for the unit tests of this crate (issue #1336).
+//! Recording of `tracing` events for the unit tests of this crate.
 //!
 //! **One** global subscriber per test process, writing into a thread-local
 //! buffer. No test of this binary may install a scoped dispatcher
@@ -11,21 +11,16 @@
 //! Aufzeichnung der `tracing`-Ereignisse dieser Testsuite.
 //!
 //! Dasselbe Muster wie `ai_providers::test_support` (dort steht die
-//! ausführliche Begründung; Spec 0086, A4.2: hier stand zusätzlich der Name
-//! eines `app-shell`-Moduls, das es nicht gibt): **ein** globaler Subscriber
-//! pro Testprozess
+//! ausführliche Begründung): **ein** globaler Subscriber pro Testprozess
 //! (`Once`), der in einen thread-lokalen Puffer schreibt — mehrere
 //! `set_global_default`-Aufrufe im selben Testbinary gewinnen sonst nur beim
 //! ersten, und die übrigen Tests sähen nie ihre eigenen Zeilen.
 //!
-//! **Spec 0094, §7:** Aufgezeichnet wird auf `TRACE`, nicht mehr nur auf
-//! `ERROR`. Vorher begrenzte `with_max_level(Level::ERROR)` die Aufnahme,
-//! damit T-A10 (eine Aussage über ERROR-Ereignisse) nicht versehentlich das
-//! INFO-Ereignis von `evaluate_explained` mitlas. Spec 0094 braucht
-//! genau die andere Richtung: Aussagen darüber, was auf `info` **nicht** und
-//! auf `debug` **doch** steht, sind nur möglich, wenn beide Level im Puffer
-//! landen. Gefiltert wird deshalb beim Lesen —
-//! [`recorded_error_events`] für T-A10, [`lines_at_info_or_above`] und
+//! **Spec 0094, §7:** Aufgezeichnet wird auf `TRACE`. Spec 0094 trifft
+//! Aussagen darüber, was auf `info` **nicht** und auf `debug` **doch**
+//! steht; das ist nur möglich, wenn beide Level im Puffer landen. Gefiltert
+//! wird deshalb beim Lesen — [`recorded_error_events`] für T-A10 (eine
+//! Aussage nur über ERROR-Ereignisse), [`lines_at_info_or_above`] und
 //! [`debug_lines`] für T1–T3.
 
 thread_local! {
@@ -68,7 +63,7 @@ pub(crate) fn start_recording() {
         let _ = tracing::subscriber::set_global_default(subscriber);
         // Callsites, die vor dieser Zeile (noch ohne Subscriber) getroffen
         // wurden, werden sonst unter Umständen als „nicht interessiert"
-        // zwischengespeichert (Issue #1336).
+        // zwischengespeichert.
         tracing::callsite::rebuild_interest_cache();
     });
     BUFFER.with(|b| b.borrow_mut().clear());
@@ -86,9 +81,8 @@ pub(crate) fn recorded_lines() -> Vec<String> {
     })
 }
 
-/// Nur die ERROR-Ereignisse (Spec 0077, T-A10). Vor Spec 0094 ergab sich
-/// das aus `with_max_level(ERROR)`; jetzt wird beim Lesen gefiltert,
-/// damit dieselbe Aussage gilt, obwohl der Puffer alle Level trägt.
+/// Nur die ERROR-Ereignisse (Spec 0077, T-A10); der Puffer trägt alle Level,
+/// gefiltert wird beim Lesen.
 pub(crate) fn recorded_error_events() -> Vec<String> {
     lines_at_levels(&["ERROR"])
 }

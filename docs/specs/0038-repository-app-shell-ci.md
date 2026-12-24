@@ -159,9 +159,24 @@ die Vorschauen in der Reihenfolge der Registrierung hintereinander. Weicht die
 Vorschau vom Original ab, wertet der Kern beide mit Filter und Eskalationskette
 aus (Spec 0002, Abschnitt 7); die strengere Entscheidung gilt, auch für einen
 bearbeiteten Befehl (dort blockiert ein Deny von Original oder Vorschau). Die
-Bestätigungskarte zeigt die Vorschau zusätzlich zum Original („Wird ausgeführt
-als:“), damit der Nutzer den ersetzten Pfad sieht, den er bestätigt. Die Vorschau
-geht nie an den KI-Anbieter oder in einen Prompt und läuft vor Anzeige durch den
+Bestätigungskarte und die Karte eines automatisch ausgeführten Befehls zeigen
+die Vorschau zusätzlich zum Original („Wird ausgeführt als:“), damit der Nutzer
+den ersetzten Pfad sieht. Überall, wo ein Befehl bewertet oder erklärt wird,
+gilt das Strengere aus Original und Vorschau, nie das Mildere: das Risiko-Badge
+der Karte (je Achse die höhere Stufe), der Regelvorschlag-Hinweis und die
+Erklärung der Bestätigung (Eskalationsgründe wie Geheimnis-Pfad oder rotes
+Risiko, auch wenn nur die Vorschau sie auslöst). Ändert der Nutzer den Befehl im
+Bearbeitungsfeld, verschwindet die Zeile des vorgeschlagenen Textes, solange das
+Feld davon abweicht; stattdessen zeigt die Karte die Vorschau des bearbeiteten
+Textes (nichts, wenn es keine abweichende gibt). „Ausführen“ ist für einen
+bearbeiteten Befehl gesperrt, bis diese Vorschau berechnet ist (bei einem
+Fehler der Berechnung bleibt es gesperrt, und die Karte nennt den nächsten
+Schritt: den Befehl erneut bearbeiten oder ablehnen); eine leere Vorschau wird
+ausdrücklich als „(leerer Text)“ gezeigt; die Bestätigung gilt genau für die
+gezeigte Vorschau, auch hinter maskierten Werten: Weicht die beim Ausführen neu berechnete Vorschau davon ab,
+wird der Befehl abgelehnt und nicht ausgeführt. Die Karte eines wegen der
+Vorschau blockierten bearbeiteten Befehls zeigt die Vorschau und die strengere
+Bewertung. Die Vorschau geht nie an den KI-Anbieter oder in einen Prompt und läuft vor Anzeige durch den
 Redactor der Sitzung. Für `WriteRemoteFile`-Inhalt gibt es keine Vorschau. Ohne
 Umwandlung oder ohne Vorschau gibt es keine zweite Auswertung; Entscheidungen und
 Karte bleiben unverändert.
@@ -178,6 +193,11 @@ Geheimnis einfügt, die Entscheidung aber keine Bestätigung für ein eingefügt
 Geheimnis verlangt hat (etwa weil der Nutzer das Geheimnis erst bei offener Karte
 oder während der Wartezeit vor einem automatischen Lauf gespeichert hat); die
 Meldung nennt keinen Text. Der Vorschlag muss neu gestellt werden.
+Eine Änderung des Befehls im Bestätigungsdialog gilt nie als Bestätigung für ein
+eingefügtes Geheimnis: nur eine Bestätigung, die schon die ursprüngliche
+Entscheidung verlangt hat, gilt auch für den geänderten Text, und nur wenn dieser
+(oder seine Vorschau) ebenfalls ein Geheimnis einfügt. Die Meldung bei einer
+abgelehnten Aktion ist für Befehl und Dateischreibung dieselbe.
 
 **Struktur-Prüfung.** Ein umgewandeltes Kommando muss, wenn es vom
 freigegebenen abweicht, in dieselbe Anzahl Top-Level-Teilkommandos zerfallen
@@ -454,6 +474,12 @@ Nach Themen:
   `BackupOpError`, `OpenSessions`, `NoSessions`, `BackupKey`, `ImportContext`,
   `ImportPreview`, `ImportStart`, `ImportSummary`, `PendingImport`,
   `SnapshotCounts`, `open_backup`, `FileHostKeyStore`.
+- **Identität eines Host-Keys:** `algorithm_key(raw_key)` liefert den
+  SSH-Algorithmusnamen vom Anfang des Key-Blobs, bei einem nicht lesbaren Blob
+  einen festen Platzhalter. Er ist die Identität eines vertrauten Keys („ein
+  Key je Host, Port und Algorithmus“), wie sie der Kern beim Speichern und beim
+  Zusammenführen einer Sicherung nutzt; kein Anzeigetext und keine
+  Vertrauensentscheidung (die bleibt im Host-Key-Speicher).
 - **Backups eines Chats (Issue #1953, Spec 0020 §4.2):** Auflisten und Entfernen
   der Backups, die ein Chat auf dem Server angelegt hat. `ext::list_chat_file_backups(state,
   chat_session_id)` liefert die Einträge (`ChatFileBackup`: Id, Original-Pfad,

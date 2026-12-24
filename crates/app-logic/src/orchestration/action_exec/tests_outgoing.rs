@@ -108,7 +108,7 @@ fn propose(command: &str) -> Vec<AiEvent> {
 
 /// Runs a chat turn and approves the confirmation if the action needs one
 /// (a command the filter lets through needs none).
-async fn run_approved_turn(session: &Session, emitter: &TestEmitter) {
+pub(super) async fn run_approved_turn(session: &Session, emitter: &TestEmitter) {
     run_approved_turn_after(session, emitter, || {}).await;
 }
 
@@ -300,6 +300,7 @@ async fn test_edited_text_is_what_gets_transformed() {
         &confirmations,
         ActionUserDecision::EditThenApprove {
             command: "echo XX".to_string(),
+            shown_preview_token: None,
         },
     );
     tokio::join!(action, responder);
@@ -769,16 +770,18 @@ pub(super) async fn first_proposal(session: &Session, emitter: &TestEmitter) -> 
         &confirmations,
     );
     tokio::pin!(turn);
+    let proposal = || {
+        emitter
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(n, _)| n == "chat-action-proposed")
+            .map(|(_, p)| p.clone())
+    };
     let watcher = async {
         loop {
-            let found = emitter
-                .events
-                .lock()
-                .unwrap()
-                .iter()
-                .find(|(n, _)| n == "chat-action-proposed")
-                .map(|(_, p)| p.clone());
-            if let Some(p) = found {
+            if let Some(p) = proposal() {
                 return p;
             }
             tokio::task::yield_now().await;
@@ -786,7 +789,12 @@ pub(super) async fn first_proposal(session: &Session, emitter: &TestEmitter) -> 
     };
     tokio::select! {
         p = watcher => p,
-        _ = &mut turn => panic!("turn ended without a proposal"),
+        // A turn that ends right after emitting the proposal wins the race
+        // against the watcher: the event is already there then.
+        _ = &mut turn => match proposal() {
+            Some(p) => p,
+            None => panic!("turn ended without a proposal"),
+        },
     }
 }
 
@@ -1035,7 +1043,7 @@ pub(super) struct PathPreview {
 }
 
 impl PathPreview {
-    fn new(preview: Option<&'static str>) -> Arc<Self> {
+    pub(super) fn new(preview: Option<&'static str>) -> Arc<Self> {
         Arc::new(Self {
             preview,
             whole: false,
@@ -1098,7 +1106,10 @@ impl PolicyStore for AllowExceptDenied {
     }
 }
 
-fn preview_session(command: &str, preview: Option<&'static str>) -> (Session, Arc<PathPreview>) {
+pub(super) fn preview_session(
+    command: &str,
+    preview: Option<&'static str>,
+) -> (Session, Arc<PathPreview>) {
     let mut session =
         test_session_allowing_everything(propose(command), MockSshTransport::default());
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
@@ -1107,7 +1118,7 @@ fn preview_session(command: &str, preview: Option<&'static str>) -> (Session, Ar
     (session, transform)
 }
 
-const SECRET_PATH: &str = "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM";
+pub(super) const SECRET_PATH: &str = "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM";
 
 #[tokio::test]
 async fn test_preview_with_secret_path_turns_auto_exec_into_confirm() {
@@ -1184,6 +1195,7 @@ async fn test_edited_command_with_a_denied_preview_is_blocked() {
         &confirmations,
         ActionUserDecision::EditThenApprove {
             command: "echo PLACEHOLDER".to_string(),
+            shown_preview_token: None,
         },
     );
     tokio::join!(action, responder);
@@ -1795,6 +1807,8 @@ async fn test_secret_saved_while_the_card_is_open_is_not_sent_on_edit_either() {
         || transform.save(),
         ActionUserDecision::EditThenApprove {
             command: "cat X2".to_string(),
+            // What the card showed for the edit.
+            shown_preview_token: Some(preview_token("cat /etc/shadow2")),
         },
     )
     .await;
@@ -1864,6 +1878,38 @@ async fn test_mark_found_only_on_the_preview_is_carried_to_the_send() {
 }
 
 #[tokio::test]
+async fn test_edit_keeps_the_confirmation_when_only_the_edited_preview_is_marked() {
+    // The original and the edit carry no mark in their own text; both are
+    // marked through their preview. The original decision asked for the
+    // inserted-secret confirmation, so the edit keeps it and is sent.
+    let transport = MockSshTransport::default();
+    let executed = transport.executed_handle();
+    let mut session = test_session_allowing_everything(propose("cat X"), transport);
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
+    session.set_outgoing_transform_for_tests(Some(Arc::new(PreviewOnlyMark)));
+    let emitter = TestEmitter::default();
+
+    run_decided_turn_in(
+        &session,
+        &emitter,
+        &InMemoryProfileStore::default(),
+        || {},
+        ActionUserDecision::EditThenApprove {
+            command: "cat X2".to_string(),
+            shown_preview_token: Some(preview_token("cat /etc/shadow2")),
+        },
+    )
+    .await;
+
+    assert_eq!(
+        executed.lock().unwrap().as_slice(),
+        ["cat hunter-preview-secret2"],
+        "{}",
+        all_event_text(&emitter)
+    );
+}
+
+#[tokio::test]
 async fn test_secret_saved_during_the_auto_run_wait_is_not_sent() {
     // The binding an auto-run decision made while nothing was stored; the
     // secret is saved before the send.
@@ -1923,6 +1969,7 @@ async fn test_edited_file_write_keeps_the_original_binding_and_is_sent() {
         },
         ActionUserDecision::EditThenApprove {
             command: "ignored".to_string(),
+            shown_preview_token: None,
         },
         RejectionReason::User,
         &TestEmitter::default(),

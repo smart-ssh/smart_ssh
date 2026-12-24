@@ -21,7 +21,7 @@ use tokio::sync::OnceCell;
 use ssh_manager_core::profiles::{start_directory_cd_command, start_directory_sftp_path};
 use ssh_manager_core::ssh::{InteractiveShell, PtySize, SshError};
 
-use crate::session::Session;
+use crate::session::{OpenedOn, Session};
 
 /// Ergebnis der einmaligen Prüfung des Startverzeichnisses einer Sitzung.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,12 +157,13 @@ pub struct TerminalStartDto {
 /// wird in den Capabilities der Sitzung vermerkt. Ein fehlendes
 /// Startverzeichnis ist kein Fehler, sondern ein Hinweis im Ergebnis;
 /// scheitert das Schreiben der `cd`-Zeile, bleibt die Shell im Home und es
-/// wird nur protokolliert.
+/// wird nur protokolliert. Das Ergebnis trägt auch die Verbindung, auf der
+/// die Shell geöffnet wurde (issue #2219).
 pub async fn open_shell_in_start_directory(
     session: &Session,
     size: PtySize,
-) -> Result<(Box<dyn InteractiveShell>, TerminalStartDto), SshError> {
-    let mut shell = session.open_shell(size).await?;
+) -> Result<(Box<dyn InteractiveShell>, TerminalStartDto, OpenedOn), SshError> {
+    let (mut shell, opened_on) = session.open_shell_on(size).await?;
     // Sperrreihenfolge: docs/architecture.md, "Lock hierarchy of a session".
     // Erst nach dem Öffnen: die Prüfung braucht den Transport-Lock für den
     // SFTP-Kanal selbst, und der Hinweis soll nur verbraucht werden, wenn es
@@ -177,7 +178,7 @@ pub async fn open_shell_in_start_directory(
             );
         }
     }
-    Ok((shell, TerminalStartDto { missing_directory }))
+    Ok((shell, TerminalStartDto { missing_directory }, opened_on))
 }
 
 /// Für den Dateibrowser: Startpfad und ggf. der einmalige Hinweis.
@@ -455,7 +456,7 @@ mod tests {
             Some(stub(&["/srv/it's my app"], &[])),
         )
         .await;
-        let (_shell, dto) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
+        let (_shell, dto, _) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
         assert_eq!(written_text(&written), "cd -- '/srv/it'\\''s my app'\r");
         assert_eq!(dto.missing_directory, None);
     }
@@ -463,7 +464,7 @@ mod tests {
     #[tokio::test]
     async fn terminal_without_start_directory_writes_nothing() {
         let (session, written) = session_recording(None, Some(stub(&[], &[]))).await;
-        let (_shell, dto) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
+        let (_shell, dto, _) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
         assert_eq!(written_text(&written), "");
         assert_eq!(dto.missing_directory, None);
     }
@@ -471,11 +472,11 @@ mod tests {
     #[tokio::test]
     async fn terminal_with_missing_start_directory_stays_home_and_reports_it_once() {
         let (session, written) = session_recording(Some("/gone"), Some(stub(&[], &[]))).await;
-        let (_shell, dto) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
+        let (_shell, dto, _) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
         assert_eq!(written_text(&written), "");
         assert_eq!(dto.missing_directory.as_deref(), Some("/gone"));
         // Ein zweites Terminal (z. B. nach Neuladen) zeigt keinen zweiten Hinweis.
-        let (_shell, dto) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
+        let (_shell, dto, _) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
         assert_eq!(dto.missing_directory, None);
     }
 
@@ -506,7 +507,7 @@ mod tests {
             session_recording(Some("/srv/X"), Some(stub(&["/srv/X"], &[]))).await;
         let transform = Arc::new(Counting(StdMutex::new(0)));
         session.set_outgoing_transform_for_tests(Some(transform.clone()));
-        let (_shell, _dto) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
+        let (_shell, _dto, _) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
         assert_eq!(written_text(&written), "cd -- '/srv/X'\r");
         assert_eq!(*transform.0.lock().unwrap(), 0);
     }

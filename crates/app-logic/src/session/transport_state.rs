@@ -51,6 +51,13 @@ pub struct TransportState {
     /// `SessionManager` entfernt wurde, und ist als App-weite Benachrichtigung
     /// (`note-update-suggested`) ohnehin nie an einen Tab gebunden.
     pub pending_action: StdMutex<Option<ActionId>>,
+    /// Issue #2109: every action confirmation currently open on this
+    /// session (chat and MCP share it), inserted at registration with its
+    /// origin and removed by the `PendingConfirmation` guard on any exit.
+    /// A reconnect or a close rejects all of them (issue #2502); ending an
+    /// MCP session only those of origin `Mcp`. `pending_action` stays the
+    /// single tab-bar indicator.
+    pub open_actions: StdMutex<std::collections::HashMap<ActionId, ConfirmationOrigin>>,
     /// Spec 0066, §2: ob gerade ein Chat-Turn läuft, und welche
     /// Nutzer-Nachrichten währenddessen eingereiht wurden. Beides unter
     /// EINEM Lock, damit keine Nachricht zwischen "Warteschlange leer" und
@@ -78,4 +85,12 @@ pub struct TransportState {
     /// continuation count. Set only in the confirmation path, never from
     /// AI, tool or command output.
     pub user_decided_in_turn: std::sync::atomic::AtomicBool,
+}
+
+/// Issue #2502: who proposed an open action confirmation, so that ending
+/// an MCP session rejects only its own and not the chat's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfirmationOrigin {
+    Chat,
+    Mcp,
 }

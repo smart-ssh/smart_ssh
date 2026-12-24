@@ -364,6 +364,15 @@ mod tests {
         let action_id = uuid::Uuid::new_v4();
         let rx = rig.confirmations.register(action_id);
         *rig.f.session.conn.pending_action.lock().unwrap() = Some(action_id);
+        // Close rejects every open confirmation (issue #2502), so the
+        // waiter must be registered where the real guard registers it.
+        rig.f
+            .session
+            .conn
+            .open_actions
+            .lock()
+            .unwrap()
+            .insert(action_id, app_logic::session::ConfirmationOrigin::Chat);
         (rig, slot, op, rx)
     }
 
@@ -917,6 +926,7 @@ mod tests {
         app_logic::session::spawn_terminal_actor(
             id,
             rig.f.session.clone(),
+            app_logic::session::OpenedOn::capture(&rig.f.session),
             Box::new(ChannelShell(chunk_rx)),
             cmd_rx,
             actor_events.clone(),
@@ -963,6 +973,7 @@ mod tests {
         app_logic::session::spawn_terminal_actor(
             id,
             rig.f.session.clone(),
+            app_logic::session::OpenedOn::capture(&rig.f.session),
             Box::new(ChannelShell(chunk_rx)),
             cmd_rx,
             events.clone(),

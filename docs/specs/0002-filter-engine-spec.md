@@ -500,13 +500,14 @@ gegriffen hat (Spec 0009, Abschnitt 4).
   Regeln, demselben Kontext und derselben Eskalationskette aus; es gilt die
   strengere Entscheidung. Ein Treffer der Vorschau auf eine Deny-Regel lehnt
   ab, ein Fund der Vorschau (Geheimnis-Pfad, `sftp-server`, rotes Risiko)
-  verlangt Bestätigung mit dem üblichen Code. Die Vorschau senkt nie die
+  verlangt Bestätigung mit dem üblichen Code (ebenso im Regelvorschlag-Hinweis und in der Erklärung der Bestätigung; das Risiko-Badge zeigt je Achse die höhere Stufe, Spec 0038). Die Vorschau senkt nie die
   Entscheidung des Originals. Beim Senden wird die Vorschau mit dem dann
   aktuellen Server-Bezug (Gruppe, Tags) erneut ermittelt; weicht sie von
   der ausgewerteten ab (etwa weil der Server nach der Entscheidung in eine
   andere Gruppe verschoben oder gelöscht wurde), wird nichts gesendet und
   die KI erhält eine Meldung ohne den Text. Ein umgewandelter Befehl wird
   danach nur noch gegen die Hard-Blacklist geprüft; ein Treffer lehnt ab.
+  Die vollständige Regel steht in Spec 0038, „Bindung des Sendens“.
 
 ## 8. Grenzen
 

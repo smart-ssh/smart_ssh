@@ -300,6 +300,7 @@ async fn test_confirmed_mcp_command_is_not_user_activity() {
     assert!(!running_command_is_user_activity(mcp.clone(), ActionUserDecision::Approve).await);
     let edited = ActionUserDecision::EditThenApprove {
         command: "journalctl -f".to_string(),
+        shown_preview_token: None,
     };
     assert!(!running_command_is_user_activity(mcp, edited).await);
     // Control: a command of the internal chat flow does count.
@@ -365,6 +366,7 @@ async fn test_no_input_marker_reaches_any_event() {
     crate::session::spawn_terminal_actor(
         Uuid::new_v4(),
         Arc::clone(&session),
+        crate::session::OpenedOn::capture(&session),
         Box::new(SilentShell),
         rx,
         Arc::new(TestEmitter::default()),
