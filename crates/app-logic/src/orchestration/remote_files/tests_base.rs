@@ -237,3 +237,143 @@ async fn test_sudo_path_refuses_when_the_backup_copy_does_not_confirm_the_hash()
         "{sent:?}"
     );
 }
+
+/// A transport that answers the privileged commands of the sudo write.
+fn sudo_write_transport() -> crate::orchestration::test_support::MockSshTransport {
+    use crate::orchestration::test_support::{output, MockSshTransport};
+    MockSshTransport::default()
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''ulimit -f ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S ln -n -- ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S rm -f -- ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S install -m ",
+            output(""),
+        )
+}
+
+/// Runs the sudo write of `/f` (readable over SFTP only if given) for `reviewed`, with
+/// `copy` as what the privileged copy left at the backup name; returns the step
+/// and the commands sent.
+async fn sudo_write_with_copy(
+    reviewed: crate::orchestration::proposal_base::ProposalBase,
+    stat: StatRead,
+    readable_original: Option<&[u8]>,
+    copy: (&[u8], Option<chrono::DateTime<chrono::Utc>>),
+) -> (Result<WriteStep, SshError>, Vec<String>) {
+    use crate::orchestration::approval::ApprovedFileWrite;
+    use crate::orchestration::outgoing::EvaluatedOutgoing;
+    let transport = sudo_write_transport();
+    let executed = transport.executed_handle();
+    let session =
+        crate::orchestration::test_support::test_session_allowing_everything(vec![], transport);
+    let mut sftp = MockSftpSession::new();
+    if let Some(original) = readable_original {
+        sftp = sftp.with_file("/f", original.to_vec());
+    }
+    // The link check sees a regular file at the backup name and the sibling.
+    let sftp = sftp.with_lstat_prefix("/f.smartssh-backup-".to_string(), false, false);
+    let sftp =
+        sftp.with_file_created_at_first_lstat("/f.smartssh-backup-", copy.0.to_vec(), copy.1);
+    session.set_sftp_for_tests(Box::new(sftp)).await;
+    let approval = ApprovedFileWrite::new("/f".into(), "new".into(), EvaluatedOutgoing::default());
+    let step = write_via_sudo_fallback(
+        &approval,
+        &session,
+        "/f",
+        "new",
+        true,
+        Some(0o644),
+        Some(3),
+        &secrecy::SecretString::from("pw".to_string()),
+        stat,
+        &reviewed,
+    )
+    .await;
+    let sent = executed.lock().unwrap().clone();
+    (step, sent)
+}
+
+/// Issue #2110: a backup copy that SFTP can read but whose bytes differ from
+/// the reviewed hash stops the sudo write; the copy is removed.
+#[tokio::test]
+async fn test_sudo_path_refuses_a_readable_copy_with_different_bytes() {
+    use crate::orchestration::proposal_base::{FileIdentity, ProposalBase};
+    let reviewed = ProposalBase::File(FileIdentity {
+        size: Some(3),
+        modified: None,
+        sha256: Some(sha256_hex(b"old")),
+    });
+    let (step, sent) =
+        sudo_write_with_copy(reviewed, (Some(3), None), Some(b"old"), (b"xyz", None)).await;
+    assert!(matches!(step, Ok(WriteStep::BaseChanged)));
+    assert!(sent.iter().any(|c| c.contains("sudo -S rm -f")), "{sent:?}");
+    assert!(
+        !sent.iter().any(|c| c.contains("sudo -S install")),
+        "{sent:?}"
+    );
+    let reviewed = ProposalBase::File(FileIdentity {
+        size: Some(3),
+        modified: None,
+        sha256: Some(sha256_hex(b"old")),
+    });
+    let (step, sent) =
+        sudo_write_with_copy(reviewed, (Some(3), None), Some(b"old"), (b"old", None)).await;
+    assert!(matches!(step, Ok(WriteStep::Written(_))));
+    assert!(
+        sent.iter().any(|c| c.contains("sudo -S install")),
+        "{sent:?}"
+    );
+}
+
+/// Issue #2110: with no reviewed hash (a root-only file) the size and
+/// modification time of the privileged copy are compared right before
+/// `install`; a copy that differs, or reports no modification time against a
+/// reviewed one, stops the write.
+#[tokio::test]
+async fn test_sudo_path_compares_the_copys_stat_when_nothing_was_hashed() {
+    use crate::orchestration::proposal_base::{FileIdentity, ProposalBase};
+    let t0 = chrono::DateTime::UNIX_EPOCH + chrono::Duration::seconds(1000);
+    let reviewed = || {
+        ProposalBase::File(FileIdentity {
+            size: Some(3),
+            modified: Some(t0),
+            sha256: None,
+        })
+    };
+    let stat = (Some(3), Some(t0));
+    let changed = [
+        ("size", (&b"oldx"[..], Some(t0))),
+        (
+            "mtime",
+            (&b"old"[..], Some(t0 + chrono::Duration::seconds(5))),
+        ),
+        ("no mtime", (&b"old"[..], None)),
+    ];
+    for (what, copy) in changed {
+        let (step, sent) = sudo_write_with_copy(reviewed(), stat, None, copy).await;
+        assert!(matches!(step, Ok(WriteStep::BaseChanged)), "{what}");
+        assert!(
+            sent.iter().any(|c| c.contains("sudo -S rm -f")),
+            "{what}: {sent:?}"
+        );
+        assert!(
+            !sent.iter().any(|c| c.contains("sudo -S install")),
+            "{what}: {sent:?}"
+        );
+    }
+    let (step, sent) = sudo_write_with_copy(reviewed(), stat, None, (b"old", Some(t0))).await;
+    assert!(matches!(step, Ok(WriteStep::Written(_))));
+    assert!(
+        sent.iter().any(|c| c.contains("sudo -S install")),
+        "{sent:?}"
+    );
+}

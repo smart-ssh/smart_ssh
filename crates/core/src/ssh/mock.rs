@@ -97,6 +97,10 @@ struct Inner {
     /// stored files (for names the test cannot predict, e.g. a link made by a
     /// privileged `ln`).
     lstat_rules: Vec<LstatRule>,
+    /// Issue #2110: files that come into being at the first `lstat` of a path
+    /// with the given prefix (the copy a privileged `cp` makes), see
+    /// [`MockSftpSession::with_file_created_at_first_lstat`].
+    late_files: Vec<(String, MockFile)>,
 }
 
 /// Answer of an `lstat` rule for a path, or `None` if the rule does not apply.
@@ -475,6 +479,27 @@ impl MockSftpSession {
             }
             Some(Ok(lstat_entry(path, is_dir, is_symlink)))
         })
+    }
+
+    /// Issue #2110: the first `lstat` of a path starting with `prefix` creates
+    /// that path with `content` and `modified` (a privileged `cp -p` that has
+    /// just run, whose result the mock transport cannot produce); the `lstat`
+    /// itself still answers from the rules and stored files.
+    pub fn with_file_created_at_first_lstat(
+        self,
+        prefix: impl Into<String>,
+        content: impl Into<Vec<u8>>,
+        modified: Option<DateTime<Utc>>,
+    ) -> Self {
+        lock_tolerating_poison(&self.inner).late_files.push((
+            prefix.into(),
+            MockFile {
+                content: content.into(),
+                permissions: 0o644,
+                modified,
+            },
+        ));
+        self
     }
 
     /// Adds an `lstat` rule (see [`LstatRule`]); rules are asked in the order
@@ -925,6 +950,14 @@ impl SftpSession for MockSftpSession {
     async fn lstat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("lstat {path}"));
+        if let Some(at) = inner
+            .late_files
+            .iter()
+            .position(|(prefix, _)| path.starts_with(prefix.as_str()))
+        {
+            let (_, file) = inner.late_files.remove(at);
+            inner.files.insert(path.to_string(), file);
+        }
         if let Some(answer) = inner.lstat_rules.iter().find_map(|rule| rule(path)) {
             return answer;
         }

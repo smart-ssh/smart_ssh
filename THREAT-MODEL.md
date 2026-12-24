@@ -732,7 +732,9 @@ modification time instead. The write path compares the hash of the bytes it
 backs up with the reviewed one right before replacing the file; on the sudo
 path it hashes the privileged backup copy right before `install` and compares
 that one, and without a hash on either side it compares the `stat` size and
-modification time it just read with the reviewed ones. Two cases are written
+modification time of that privileged copy (`cp -p` keeps them; a copy without a
+modification time against a reviewed one is refused) with the reviewed ones,
+so a root-only file changed after the write flow's own `stat` is refused too. Two cases are written
 as before and shown as not verified: a file proposal for which nothing was
 readable at the preview, and a file for which the server reports no size and
 no hash could be taken.

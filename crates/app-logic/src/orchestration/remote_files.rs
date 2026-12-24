@@ -664,21 +664,32 @@ async fn write_via_sudo_fallback(
 
     if let Some(backup) = &backup_path {
         copy_to_backup_via_sudo(approval, session, path, backup, old_size, password).await?;
-        // The copy is the last look at the old content: its hash (where SFTP
-        // can read it) is compared with the reviewed one right before
-        // `install`. A reviewed hash that the copy cannot confirm stops the
-        // write; without one, the `stat` of the write flow was compared above.
-        let copy_hash = {
+        // The copy is the last look at the old content, taken by root: its
+        // hash (where SFTP can read it) and its `stat` (`cp -p` keeps size and
+        // modification time) are compared with the reviewed identity right
+        // before `install`. A reviewed hash that the copy cannot confirm stops
+        // the write; without one, the copy's size and modification time must
+        // match the reviewed ones, so a root-only file that changed after
+        // the write flow's `stat` is caught too. A copy that reports no
+        // modification time cannot match a reviewed one: the write is refused.
+        let (copy_hash, copy_stat) = {
             let mut guard = session.lock_sftp().await;
             match guard.sftp() {
-                Some(sftp) => match hash_old_content(sftp, backup, old_size.unwrap_or(0)).await {
-                    OldContentHash::Hash(hash) => Some(hash),
-                    OldContentHash::Unreadable | OldContentHash::Exceeded => None,
-                },
-                None => None,
+                Some(sftp) => {
+                    let hash = match hash_old_content(sftp, backup, old_size.unwrap_or(0)).await {
+                        OldContentHash::Hash(hash) => Some(hash),
+                        OldContentHash::Unreadable | OldContentHash::Exceeded => None,
+                    };
+                    let copy_stat: StatRead = match sftp.stat(backup).await {
+                        Ok(entry) => (entry.size_reported.then_some(entry.size), entry.modified),
+                        Err(_) => (None, None),
+                    };
+                    (hash, copy_stat)
+                }
+                None => (None, (None, None)),
             }
         };
-        if reviewed.differs_from_read(&read(existed, copy_hash.as_deref(), stat)) {
+        if reviewed.differs_from_read(&read(existed, copy_hash.as_deref(), copy_stat)) {
             // Nothing is replaced: best effort to drop the copy just made.
             let _ = sudo_backup::remove_via_sudo(approval, session, backup, password).await;
             return Ok(WriteStep::BaseChanged);
