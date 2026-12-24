@@ -104,7 +104,8 @@ pub enum CommandEnd {
     /// The server did not answer in time; the command has no result.
     TimedOut,
     /// No result: the command could not be run or its run broke off (error
-    /// before the start, lost connection, session closed).
+    /// before the start, a connection lost before any result, session
+    /// closed). A result without a status is [`Completed`](Self::Completed).
     Failed,
 }
 

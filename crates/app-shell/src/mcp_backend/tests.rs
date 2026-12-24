@@ -111,8 +111,9 @@ fn test_command_end_details_per_kind() {
     assert_eq!(details_of(&failing), completed(Some(127)));
     let no_status = capture_command_end(&[result(serde_json::Value::Null, false)]);
     assert_eq!(details_of(&no_status), completed(None));
-    // A run stopped at the output cap has a result but no status: it is
-    // reported as Completed without an exit code (documented on CommandEnd).
+    // Any result without a status (a run stopped at the output cap, a stream
+    // that ended without one) is Completed without an exit code, with or
+    // without the `truncated` flag the payload may carry.
     let capped = capture_command_end(&[(
         "chat-action-result",
         serde_json::json!({"result": {
