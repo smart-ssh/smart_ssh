@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Imposti un'applicazione locale per ciascuna estensione di file da usare con \"Apri localmente\". Senza una voce viene usata l'applicazione predefinita del sistema operativo.",
     "extensionLabel": "Estensione del file",
-    "appPathPlaceholder": "Percorso dell'applicazione",
-    "browse": "Sfoglia…",
+    "chooseProgram": "Scegli programma…",
     "remove": "Rimuovi riga",
     "addRow": "+ Associazione",
-    "save": "Salva",
-    "saved": "Salvato!",
-    "saveFailed": "Salvataggio non riuscito.",
     "loadFailed": "Impossibile caricare le associazioni dei tipi di file.",
-    "pickAppTitle": "Seleziona applicazione"
+    "pickAppTitle": "Seleziona applicazione",
+    "invalidExtension": "Inserisci una sola estensione come .conf, senza spazi, barre o altri punti."
   },
   "featureLocked": {
     "title": "Questa funzione richiede un piano a pagamento",
@@ -405,6 +402,9 @@
     "expiredTimeout": "Nessuna risposta in tempo, scartata. Non è stato eseguito nulla.",
     "expiredUnknown": "Questa richiesta non è più in sospeso. Non è stato eseguito nulla.",
     "outgoingPreview": "Verrà eseguito come",
+    "outgoingPreviewPending": "Verifica di ciò che verrà eseguito…",
+    "outgoingPreviewEmpty": "(testo vuoto)",
+    "outgoingPreviewFailed": "Impossibile verificare cosa verrà eseguito. Modifica di nuovo il comando per riprovare, oppure rifiutalo.",
     "usesStoredSudoPassword": "Eseguito con la password sudo memorizzata.",
     "writeMayUseStoredSudoPassword": "Se manca il permesso di scrittura, l'app scrive con la password sudo memorizzata (sudo).",
     "takeIntoNote": "Inserisci nella nota",
@@ -438,7 +438,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Comando — modificabile",
-    "hiddenCharsHint": "Contiene caratteri nascosti mostrati come sequenze di escape; modificando, vengono inviati così come sono scritti.",
+    "hiddenCharsHint": "Contiene caratteri nascosti mostrati come sequenze di escape. Dopo una modifica, rimuovili per eseguire il comando.",
+    "hiddenCharsBlocked": "Il comando modificato contiene caratteri nascosti o le loro sequenze di escape: {{escapes}}. Rimuovili per eseguirlo.",
     "execute": "Esegui",
     "deny": "Nega",
     "scopeThisServer": "Questo server",
@@ -740,6 +741,7 @@
     "LEFTOVER_ON_SERVER_many": "{{error}}. Alcune copie temporanee non sono state rimosse e potrebbero essere ancora sul server: {{paths}}. Controllale, poi eliminale tu stesso.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Alcune copie temporanee non sono state rimosse e potrebbero essere ancora sul server: {{paths}}. Controllale, poi eliminale tu stesso.",
     "SSH_SFTP_BACKUP_CHANGED": "Il file è cambiato durante il backup, quindi il backup è stato interrotto e il file non è stato scritto",
+    "OUTGOING_PREVIEW_CHANGED": "Il testo che verrebbe inviato è cambiato dopo la comparsa dell'anteprima, quindi non è stato eseguito nulla. Controlla la nuova anteprima ed esegui di nuovo il comando.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "File della chiave non trovato su questo dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni.",
     "EDIT_COPY_PROGRAM_REFUSED": "Questo programma non può essere usato per un tipo di file: è una shell, un interprete, un terminale, un pianificatore o un launcher, è uno script eseguito da un interprete o non è un file di programma, si trova nelle cartelle dell'app o nella cartella dei download, oppure non è stato trovato. Scegli un'altra applicazione in Impostazioni → File.",

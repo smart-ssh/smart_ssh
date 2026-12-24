@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Đặt một ứng dụng cục bộ cho từng phần mở rộng tệp để dùng với \"Mở cục bộ\". Nếu không có mục nào, ứng dụng mặc định của hệ điều hành sẽ được dùng.",
     "extensionLabel": "Phần mở rộng tệp",
-    "appPathPlaceholder": "Đường dẫn đến ứng dụng",
-    "browse": "Duyệt…",
+    "chooseProgram": "Chọn chương trình…",
     "remove": "Xóa dòng",
     "addRow": "+ Ánh xạ",
-    "save": "Lưu",
-    "saved": "Đã lưu!",
-    "saveFailed": "Lưu thất bại.",
     "loadFailed": "Không thể tải ánh xạ loại tệp.",
-    "pickAppTitle": "Chọn ứng dụng"
+    "pickAppTitle": "Chọn ứng dụng",
+    "invalidExtension": "Nhập một phần mở rộng như .conf, không có dấu cách, dấu gạch chéo hoặc dấu chấm khác."
   },
   "featureLocked": {
     "title": "Tính năng này cần gói trả phí",
@@ -403,6 +400,9 @@
     "expiredTimeout": "Không trả lời kịp thời và đã bị bỏ. Không có gì được chạy.",
     "expiredUnknown": "Yêu cầu này không còn chờ xử lý. Không có gì được chạy.",
     "outgoingPreview": "Sẽ chạy dưới dạng",
+    "outgoingPreviewPending": "Đang kiểm tra những gì sẽ chạy…",
+    "outgoingPreviewEmpty": "(văn bản trống)",
+    "outgoingPreviewFailed": "Không kiểm tra được lệnh sẽ chạy gì. Hãy sửa lại lệnh để thử lại, hoặc từ chối.",
     "usesStoredSudoPassword": "Chạy bằng mật khẩu sudo đã lưu.",
     "writeMayUseStoredSudoPassword": "Nếu thiếu quyền ghi, ứng dụng sẽ ghi bằng mật khẩu sudo đã lưu (sudo).",
     "takeIntoNote": "Đưa vào ghi chú",
@@ -436,7 +436,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Lệnh — có thể chỉnh sửa",
-    "hiddenCharsHint": "Chứa ký tự ẩn được hiển thị dưới dạng chuỗi thoát; khi chỉnh sửa, chúng được gửi đúng như đã viết.",
+    "hiddenCharsHint": "Chứa ký tự ẩn được hiển thị dưới dạng chuỗi escape. Sau khi sửa, hãy xóa chúng để chạy lệnh.",
+    "hiddenCharsBlocked": "Lệnh đã sửa chứa ký tự ẩn hoặc chuỗi escape của chúng: {{escapes}}. Hãy xóa chúng để chạy lệnh.",
     "execute": "Thực thi",
     "deny": "Từ chối",
     "scopeThisServer": "Máy chủ này",
@@ -734,6 +735,7 @@
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tệp lớn hơn kích thước được báo cáo (ví dụ tệp đặc biệt trong /proc); đã hủy sao lưu và tệp không bị thay đổi",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Không xóa được bản sao tạm thời nên có thể vẫn còn trên máy chủ: {{paths}}. Hãy kiểm tra rồi tự xóa.",
     "SSH_SFTP_BACKUP_CHANGED": "Tệp đã thay đổi trong lúc sao lưu nên quá trình sao lưu bị hủy và tệp không được ghi",
+    "OUTGOING_PREVIEW_CHANGED": "Văn bản sẽ được gửi đã thay đổi sau khi bản xem trước được hiển thị, nên không có gì được chạy. Hãy kiểm tra bản xem trước mới và chạy lại lệnh.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Không tìm thấy tệp khóa trên thiết bị này",
     "SSH_NO_COMMON_ALGORITHM": "Không có thuật toán SSH chung với máy chủ. Phần mềm SSH của nó quá cũ hoặc quá hạn chế. Hãy cập nhật hoặc bật các thuật toán hiện đại.",
     "EDIT_COPY_PROGRAM_REFUSED": "Không thể dùng chương trình này cho một loại tệp: đó là shell, trình thông dịch, terminal, trình lập lịch hoặc trình khởi chạy, là tập lệnh do trình thông dịch chạy hoặc không phải tệp chương trình, nằm trong thư mục riêng của ứng dụng hoặc thư mục tải xuống, hoặc không tìm thấy. Hãy chọn ứng dụng khác trong Cài đặt → Tệp.",

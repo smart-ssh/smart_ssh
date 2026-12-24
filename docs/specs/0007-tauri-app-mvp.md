@@ -177,9 +177,9 @@ Konfiguration beschreiben die Specs 0025, 0050, 0065 und 0072.
 - Die Oberfläche bekommt eine Konfiguration **ohne** API-Key zurück. Der Key
   geht nie zurück an die Oberfläche.
 - **Anlegen:** Das Backend vergibt eine neue Kennung, leitet daraus den
-  Verweis auf den Key ab (`ai-provider:{Kennung}`), speichert den Key in der
-  Credential-Ablage und danach erst die übrigen Felder. Scheitert das
-  Speichern der Felder, wird der gerade abgelegte Key wieder entfernt.
+  Verweis auf den Key ab (`ai-provider:{Kennung}`), legt zuerst die Felder an
+  und speichert danach den Key in der Credential-Ablage. Scheitert das
+  Speichern des Keys, wird der Anbieter wieder entfernt.
 - **Ändern:** Ein leeres Key-Feld heißt „Key unverändert lassen", nicht „auf
   leer setzen". Zuerst werden die Felder aktualisiert (unbekannte Kennung
   scheitert sauber), nur bei nicht leerem Key wird danach der Key

@@ -5,8 +5,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use persistence_sqlite::SqliteProfileStore;
+use secrecy::SecretString;
 use ssh_manager_core::ai::{AiProvider, ProviderType};
-use ssh_manager_core::profiles::CredentialStore;
+use ssh_manager_core::profiles::{CredentialResult, CredentialStore};
 
 use super::*;
 use crate::ai_provider_factory::{build_ai_provider_from_config, AiProviderBuildError};
@@ -518,4 +519,103 @@ async fn test_failing_key_delete_keeps_provider_and_key_and_backup_validates() {
     )
     .await
     .unwrap();
+}
+
+/// Runs a backup change set right after the key is stored, i.e. in the window
+/// between the two writes of `add`.
+struct ChangeSetAfterSet<'a> {
+    inner: &'a (dyn CredentialStore + Sync),
+    db: &'a SqliteProfileStore,
+}
+
+impl CredentialStore for ChangeSetAfterSet<'_> {
+    fn get(&self, r: &ssh_manager_core::profiles::CredentialRef) -> CredentialResult<SecretString> {
+        self.inner.get(r)
+    }
+    fn set(
+        &self,
+        r: &ssh_manager_core::profiles::CredentialRef,
+        value: SecretString,
+    ) -> CredentialResult<()> {
+        self.inner.set(r, value)?;
+        let host_keys = tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current().block_on(async {
+                let host_keys = crate::host_key_store::DatabaseHostKeyStore::load(
+                    self.db.security_store(tokio::runtime::Handle::current()),
+                )
+                .await
+                .unwrap();
+                crate::backup::apply_changes(
+                    &self.db.backup_store(),
+                    &host_keys,
+                    &crate::backup::ChangeSet::default(),
+                )
+                .await
+                .unwrap();
+                host_keys
+            })
+        });
+        drop(host_keys);
+        Ok(())
+    }
+    fn delete(&self, r: &ssh_manager_core::profiles::CredentialRef) -> CredentialResult<()> {
+        self.inner.delete(r)
+    }
+}
+
+/// Issue #2272: a change set between the key write and the row write must not
+/// drop the new key as unowned; the row is written first.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_add_writes_the_row_first_so_a_change_set_between_the_writes_keeps_the_key() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = db.credential_store(tokio::runtime::Handle::current());
+    let wrapped = ChangeSetAfterSet {
+        inner: &creds,
+        db: &db,
+    };
+    let id = add_acme_with_key(&store, &wrapped).await;
+    assert!(creds.get(&credential_ref_for(id)).is_ok());
+}
+
+/// A credential store whose `set` always fails.
+struct FailingSet;
+
+impl CredentialStore for FailingSet {
+    fn get(&self, r: &ssh_manager_core::profiles::CredentialRef) -> CredentialResult<SecretString> {
+        Err(ssh_manager_core::profiles::CredentialError::NotFound(
+            r.clone(),
+        ))
+    }
+    fn set(
+        &self,
+        _r: &ssh_manager_core::profiles::CredentialRef,
+        _value: SecretString,
+    ) -> CredentialResult<()> {
+        Err(ssh_manager_core::profiles::CredentialError::Backend(
+            "store refused".into(),
+        ))
+    }
+    fn delete(&self, _r: &ssh_manager_core::profiles::CredentialRef) -> CredentialResult<()> {
+        Ok(())
+    }
+}
+
+/// Spec 0007: when the key cannot be stored, `add` fails and leaves no
+/// provider row behind (the row is written first and removed again).
+#[tokio::test(flavor = "multi_thread")]
+async fn test_add_removes_the_row_when_storing_the_key_fails() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let acme = Acme::arc(true);
+    let result = add(
+        &store,
+        &FailingSet,
+        &registry(&acme),
+        input("acme", serde_json::json!({"region": "eu"}), "key-1"),
+    )
+    .await;
+    assert!(result.is_err());
+    let rows = list(&store, &registry(&acme)).await.unwrap();
+    assert!(rows.is_empty(), "no provider row is left behind");
 }

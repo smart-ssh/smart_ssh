@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Set a local application per file extension to use for \"Open locally\". Without an entry, the operating system default application is used.",
     "extensionLabel": "File extension",
-    "appPathPlaceholder": "Path to application",
-    "browse": "Browse…",
+    "chooseProgram": "Choose program…",
     "remove": "Remove row",
     "addRow": "+ Mapping",
-    "save": "Save",
-    "saved": "Saved!",
-    "saveFailed": "Failed to save.",
     "loadFailed": "Could not load file type mappings.",
-    "pickAppTitle": "Select application"
+    "pickAppTitle": "Select application",
+    "invalidExtension": "Enter a single extension such as .conf – no spaces, slashes or further dots."
   },
   "featureLocked": {
     "title": "This feature requires a paid plan",
@@ -404,6 +401,9 @@
     "expiredTimeout": "Not answered in time and discarded. Nothing was run.",
     "expiredUnknown": "This request is no longer pending. Nothing was run.",
     "outgoingPreview": "Will run as",
+    "outgoingPreviewPending": "Checking what will run…",
+    "outgoingPreviewEmpty": "(empty text)",
+    "outgoingPreviewFailed": "Could not check what will run. Edit the command again to retry, or deny it.",
     "usesStoredSudoPassword": "Runs using the stored sudo password.",
     "writeMayUseStoredSudoPassword": "If write permission is missing, the app writes using the stored sudo password (sudo).",
     "takeIntoNote": "Take into note",
@@ -437,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Command — editable",
-    "hiddenCharsHint": "Contains hidden characters shown as escapes; editing sends them as typed text.",
+    "hiddenCharsHint": "Contains hidden characters shown as escapes. After an edit, remove them to run the command.",
+    "hiddenCharsBlocked": "The edited command contains hidden characters or their escapes: {{escapes}}. Remove them to run it.",
     "execute": "Execute",
     "deny": "Deny",
     "scopeThisServer": "This Server",
@@ -737,6 +738,7 @@
     "LEFTOVER_ON_SERVER_one": "{{error}}. Removing a temporary copy failed, so it may still be on the server: {{paths}}. Check it, then delete it yourself.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Removing temporary copies failed, so they may still be on the server: {{paths}}. Check them, then delete them yourself.",
     "SSH_SFTP_BACKUP_CHANGED": "The file changed while it was being backed up, so the backup was aborted and the file was not written",
+    "OUTGOING_PREVIEW_CHANGED": "The text that would be sent changed after the preview was shown, so nothing was run. Check the new preview and run the command again.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Key file not found on this device",
     "SSH_NO_COMMON_ALGORITHM": "No SSH algorithm in common with the server. Its SSH software is too old or too restrictive. Update it or enable modern algorithms.",
     "EDIT_COPY_PROGRAM_REFUSED": "This program cannot be used for a file type: it is a shell, interpreter, terminal, scheduler or launcher, is a script run by an interpreter or not a program file, is in the app's own folders or the download folder, or was not found. Choose another application under Settings → Files.",

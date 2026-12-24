@@ -19,3 +19,4 @@ Deleting an AI provider used to read the provider, check that it is not active, 
 
 - A failed delete changes nothing, so the error text "Nothing was changed" is true.
 - The store knows the name of the `secrets` table; a change to that table must keep `delete` in step.
+- Since #2272 (Spec 0109, C5) a key without a provider is left out of backups and change sets instead of failing them, and the next successful change set removes it from the database.

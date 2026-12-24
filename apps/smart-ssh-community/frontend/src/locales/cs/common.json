@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Nastavte místní aplikaci pro každou příponu souboru, která se použije u „Otevřít lokálně“. Bez záznamu se použije výchozí aplikace operačního systému.",
     "extensionLabel": "Přípona souboru",
-    "appPathPlaceholder": "Cesta k aplikaci",
-    "browse": "Procházet…",
+    "chooseProgram": "Vybrat program…",
     "remove": "Odebrat řádek",
     "addRow": "+ Přiřazení",
-    "save": "Uložit",
-    "saved": "Uloženo!",
-    "saveFailed": "Uložení selhalo.",
     "loadFailed": "Přiřazení typů souborů se nepodařilo načíst.",
-    "pickAppTitle": "Vybrat aplikaci"
+    "pickAppTitle": "Vybrat aplikaci",
+    "invalidExtension": "Zadejte jednu příponu, např. .conf – bez mezer, lomítek a dalších teček."
   },
   "featureLocked": {
     "title": "Tato funkce vyžaduje placený tarif",
@@ -406,6 +403,9 @@
     "expiredTimeout": "Včas nepotvrzeno a zahozeno. Nic se nespustilo.",
     "expiredUnknown": "Tento požadavek už nečeká na rozhodnutí. Nic se nespustilo.",
     "outgoingPreview": "Spustí se jako",
+    "outgoingPreviewPending": "Kontroluje se, co se spustí…",
+    "outgoingPreviewEmpty": "(prázdný text)",
+    "outgoingPreviewFailed": "Nepodařilo se ověřit, co se spustí. Upravte příkaz znovu a zkuste to znovu, nebo jej zamítněte.",
     "usesStoredSudoPassword": "Běží s použitím uloženého hesla sudo.",
     "writeMayUseStoredSudoPassword": "Chybí-li oprávnění k zápisu, aplikace zapíše s použitím uloženého hesla sudo (sudo).",
     "takeIntoNote": "Převzít do poznámky",
@@ -439,7 +439,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Příkaz — lze upravit",
-    "hiddenCharsHint": "Obsahuje skryté znaky zobrazené jako escape sekvence; při úpravě se odešlou tak, jak jsou napsané.",
+    "hiddenCharsHint": "Obsahuje skryté znaky zobrazené jako escape sekvence. Po úpravě je odstraňte, aby šel příkaz spustit.",
+    "hiddenCharsBlocked": "Upravený příkaz obsahuje skryté znaky nebo jejich escape sekvence: {{escapes}}. Odstraňte je, aby šel spustit.",
     "execute": "Provést",
     "deny": "Zamítnout",
     "scopeThisServer": "Tento server",
@@ -743,6 +744,7 @@
     "LEFTOVER_ON_SERVER_many": "{{error}}. Dočasné kopie se nepodařilo odstranit a možná zůstaly na serveru: {{paths}}. Zkontrolujte je a poté je sami smažte.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Dočasné kopie se nepodařilo odstranit a možná zůstaly na serveru: {{paths}}. Zkontrolujte je a poté je sami smažte.",
     "SSH_SFTP_BACKUP_CHANGED": "Soubor se během zálohování změnil, proto bylo zálohování přerušeno a soubor nebyl zapsán",
+    "OUTGOING_PREVIEW_CHANGED": "Text, který by se odeslal, se po zobrazení náhledu změnil, proto se nic nespustilo. Zkontrolujte nový náhled a spusťte příkaz znovu.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Soubor s klíčem nebyl na tomto zařízení nalezen",
     "SSH_NO_COMMON_ALGORITHM": "Se serverem nemáte žádný společný algoritmus SSH. Jeho software SSH je příliš starý nebo příliš přísný. Aktualizujte jej nebo povolte moderní algoritmy.",
     "EDIT_COPY_PROGRAM_REFUSED": "Tento program nelze použít pro typ souboru: je to shell, interpret, terminál, plánovač nebo spouštěč, skript spouštěný interpretem nebo není programový soubor, leží ve vlastních složkách aplikace nebo ve složce stažených souborů, nebo nebyl nalezen. Vyberte jinou aplikaci v části Nastavení → Soubory.",

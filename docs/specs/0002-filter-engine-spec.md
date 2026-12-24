@@ -200,10 +200,18 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Zeichen, ebenso Leerraum außerhalb von ASCII, unsichtbare
    Formatzeichen und leer dargestellte Zeichen (U+2800, U+FFFC,
    U+1BCA0–U+1BCA3, U+16FE4, U+1D159), als sichtbares Escape (`\r`, `\u200b`), nie als
-   Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis, dass
-   bearbeitet gesendet wird, was im Feld steht; er verschwindet, sobald keine
-   dieser Escapes mehr im Feld stehen. Bleibt das Feld unverändert, läuft das Original; ein
-   bearbeitetes Kommando wird so gesendet, wie es im Feld steht.
+   Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis; er
+   verschwindet, sobald keine dieser Escapes mehr im Feld stehen. Bleibt das
+   Feld unverändert, läuft das Original. Gelangt später ein verstecktes Zeichen
+   ins Feld (etwa durch Einfügen), zeigt die Karte unter dem Feld das bearbeitete
+   Kommando mit sichtbaren Escapes und einem Text, dass es versteckte Zeichen
+   enthält; ein Screenreader bekommt den Text, sobald er erscheint. Solange das
+   bearbeitete Kommando ein solches Zeichen oder einen Escape enthält, der vom
+   vorgeschlagenen Kommando stammt, ist „Ausführen“ gesperrt und der Text sagt,
+   was zu entfernen ist; „Ablehnen“ geht immer. Vom Nutzer getippte Escapes sind
+   gewöhnlicher Text, außer sie sind gleich einem Escape des vorgeschlagenen
+   Kommandos. Das Feld ändert getippten oder eingefügten Text nie selbst; ein
+   bearbeitetes Kommando ohne solche Zeichen wird so gesendet, wie es im Feld steht.
    Den Pfad einer Lese- oder Schreibaktion für eine entfernte Datei zeigt die
    Bestätigungskarte genauso mit sichtbaren Escapes, getrennt vom Titel in Normalschreibung
    (Groß-/Kleinschreibung und Leerzeichen bleiben erhalten, Schreibrichtung
@@ -514,7 +522,7 @@ gegriffen hat (Spec 0009, Abschnitt 4).
   Regeln, demselben Kontext und derselben Eskalationskette aus; es gilt die
   strengere Entscheidung. Ein Treffer der Vorschau auf eine Deny-Regel lehnt
   ab, ein Fund der Vorschau (Geheimnis-Pfad, `sftp-server`, rotes Risiko)
-  verlangt Bestätigung mit dem üblichen Code. Die Vorschau senkt nie die
+  verlangt Bestätigung mit dem üblichen Code (ebenso im Regelvorschlag-Hinweis und in der Erklärung der Bestätigung; das Risiko-Badge zeigt je Achse die höhere Stufe, Spec 0038). Die Vorschau senkt nie die
   Entscheidung des Originals. Beim Senden wird die Vorschau mit dem dann
   aktuellen Server-Bezug (Gruppe, Tags) erneut ermittelt; weicht sie von
   der ausgewerteten ab (etwa weil der Server nach der Entscheidung in eine

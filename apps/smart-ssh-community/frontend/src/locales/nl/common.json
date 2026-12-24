@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Stel per bestandsextensie een lokale toepassing in voor \"Lokaal openen\". Zonder vermelding wordt de standaardtoepassing van het besturingssysteem gebruikt.",
     "extensionLabel": "Bestandsextensie",
-    "appPathPlaceholder": "Pad naar toepassing",
-    "browse": "Bladeren…",
+    "chooseProgram": "Programma kiezen…",
     "remove": "Rij verwijderen",
     "addRow": "+ Koppeling",
-    "save": "Opslaan",
-    "saved": "Opgeslagen!",
-    "saveFailed": "Opslaan mislukt.",
     "loadFailed": "Bestandstypekoppelingen konden niet worden geladen.",
-    "pickAppTitle": "Toepassing kiezen"
+    "pickAppTitle": "Toepassing kiezen",
+    "invalidExtension": "Voer één extensie in zoals .conf, zonder spaties, schuine strepen of extra punten."
   },
   "featureLocked": {
     "title": "Deze functie vereist een betaald abonnement",
@@ -404,6 +401,9 @@
     "expiredTimeout": "Niet op tijd beantwoord en verworpen. Er is niets uitgevoerd.",
     "expiredUnknown": "Dit verzoek staat niet meer open. Er is niets uitgevoerd.",
     "outgoingPreview": "Wordt uitgevoerd als",
+    "outgoingPreviewPending": "Controleert wat er wordt uitgevoerd…",
+    "outgoingPreviewEmpty": "(lege tekst)",
+    "outgoingPreviewFailed": "Wat er wordt uitgevoerd kon niet worden gecontroleerd. Bewerk de opdracht opnieuw om het nogmaals te proberen, of weiger hem.",
     "usesStoredSudoPassword": "Wordt uitgevoerd met het opgeslagen sudo-wachtwoord.",
     "writeMayUseStoredSudoPassword": "Ontbreekt de schrijfrechten, dan schrijft de app met het opgeslagen sudo-wachtwoord (sudo).",
     "takeIntoNote": "In notitie opnemen",
@@ -437,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Opdracht — bewerkbaar",
-    "hiddenCharsHint": "Bevat verborgen tekens die als escape worden getoond; bij bewerken worden ze verzonden zoals ze er staan.",
+    "hiddenCharsHint": "Bevat verborgen tekens die als escape worden getoond. Verwijder ze na een wijziging om het commando uit te voeren.",
+    "hiddenCharsBlocked": "Het bewerkte commando bevat verborgen tekens of hun escapes: {{escapes}}. Verwijder ze om het uit te voeren.",
     "execute": "Uitvoeren",
     "deny": "Weigeren",
     "scopeThisServer": "Deze server",
@@ -737,6 +738,7 @@
     "LEFTOVER_ON_SERVER_one": "{{error}}. Een tijdelijke kopie kon niet worden verwijderd en staat mogelijk nog op de server: {{paths}}. Controleer haar en verwijder haar daarna zelf.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Tijdelijke kopieën konden niet worden verwijderd en staan mogelijk nog op de server: {{paths}}. Controleer ze en verwijder ze daarna zelf.",
     "SSH_SFTP_BACKUP_CHANGED": "Het bestand is tijdens de back-up gewijzigd; de back-up is afgebroken en het bestand is niet geschreven",
+    "OUTGOING_PREVIEW_CHANGED": "De tekst die verstuurd zou worden is veranderd nadat het voorbeeld werd getoond, dus er is niets uitgevoerd. Bekijk het nieuwe voorbeeld en voer de opdracht opnieuw uit.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Sleutelbestand niet gevonden op dit apparaat",
     "SSH_NO_COMMON_ALGORITHM": "Geen SSH-algoritme gemeenschappelijk met de server. De SSH-software is te oud of te streng. Werk deze bij of schakel moderne algoritmen in.",
     "EDIT_COPY_PROGRAM_REFUSED": "Dit programma kan niet voor een bestandstype worden gebruikt: het is een shell, interpreter, terminal, planner of starter, een script dat door een interpreter wordt uitgevoerd of geen programmabestand, staat in de eigen mappen van de app of de downloadmap, of is niet gevonden. Kies een andere toepassing onder Instellingen → Bestanden.",

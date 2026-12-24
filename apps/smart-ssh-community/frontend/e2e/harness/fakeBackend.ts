@@ -61,6 +61,11 @@ function commandError(message: string, code: string | null = null): { message: s
   return { message, code };
 }
 
+/** The stored form of a file extension (lower case, leading dot). */
+function fileTypeKey(extension: unknown): string {
+  return `.${String(extension).trim().toLowerCase().replace(/^\./, "")}`;
+}
+
 function loadModel(fixture: FakeBackendFixture): Model {
   const saved = sessionStorage.getItem(PERSIST_KEY);
   if (saved) return JSON.parse(saved) as Model;
@@ -168,6 +173,27 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
       return null;
     },
 
+    // Issue #2111: the backend opens the program picker and writes the setting.
+    // The fake "picks" a fixed program; a test overrides the command for a
+    // cancelled or a refused pick.
+    list_file_type_programs: () => store.fileTypeDefaultApps ?? {},
+    pick_file_type_program: ({ extension }) => {
+      const program = "/usr/bin/gedit";
+      store.fileTypeDefaultApps = {
+        ...((store.fileTypeDefaultApps as Record<string, string> | undefined) ?? {}),
+        [fileTypeKey(extension)]: program,
+      };
+      persist();
+      return program;
+    },
+    remove_file_type_program: ({ extension }) => {
+      const apps = { ...((store.fileTypeDefaultApps as Record<string, string> | undefined) ?? {}) };
+      delete apps[fileTypeKey(extension)];
+      store.fileTypeDefaultApps = apps;
+      persist();
+      return null;
+    },
+
     // --- Start-up and window chrome --------------------------------------
     get_startup_state: () => ({
       screen: "unlocked",
@@ -219,7 +245,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
       }
       return lines;
     },
-    explain_confirmation: () => ({ segments: [], suggestions: [] }),
+    explain_confirmation: () => ({ segments: [], suggestions: [], outgoingPreview: null, outgoingPreviewToken: null }),
     create_quick_rules_batch: () => [],
     // Issue #1620: like the real command, a copy with a fresh id in the same group.
     duplicate_server: ({ sourceId, name }) => {

@@ -113,6 +113,9 @@ pub(crate) use copy_content::*;
 mod edit_session;
 pub(crate) use edit_session::*;
 
+mod file_type_program;
+pub(crate) use file_type_program::*;
+
 #[cfg(test)]
 mod tests_mutation;
 
