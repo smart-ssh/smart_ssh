@@ -49,6 +49,18 @@ fn counter_detects_new_exceptions() {
 }
 
 #[test]
+fn exception_after_an_out_of_line_test_module_is_counted() {
+    let src = "#[cfg(test)]\nmod tests;\n\n#[expect(clippy::too_many_lines, reason = \"x\")]\nfn big() {}\n";
+    assert_eq!(count(&production_code(src)), (1, vec![]));
+}
+
+#[test]
+fn exception_after_an_inline_test_module_in_the_middle_is_counted() {
+    let src = "fn a() {}\n#[cfg(test)]\nmod tests {\n    #[expect(clippy::too_many_lines, reason = \"t\")]\n    fn t() {}\n}\n\n#[expect(clippy::cognitive_complexity, reason = \"x\")]\nfn big() {}\n";
+    assert_eq!(count(&production_code(src)), (1, vec![]));
+}
+
+#[test]
 fn production_exceptions_only_fall() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut files = Vec::new();
