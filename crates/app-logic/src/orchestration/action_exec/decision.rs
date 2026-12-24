@@ -113,9 +113,8 @@ pub(super) async fn handle_user_decision(
     }
 }
 
-/// Deny code of an edit whose preview changed since the card showed it.
-/// Code of the engine's `Confirm` (and check) for a rule set that could not be
-/// read (Spec 0002, section 3.4).
+/// Code of the engine's `Confirm` and check for a rule set that could not be
+/// read (Spec 0002, section 3.4); `core` keeps its own constant private.
 const RULES_UNAVAILABLE_CODE: &str = "FILTER_RULES_UNAVAILABLE";
 const EDIT_SERVER_DATA_UNAVAILABLE_REASON: &str =
     "The server's current data could not be read or changed while the edited command was \
@@ -123,6 +122,7 @@ const EDIT_SERVER_DATA_UNAVAILABLE_REASON: &str =
 const EDIT_RULES_UNAVAILABLE_REASON: &str =
     "The filter rules could not be read for the edited command; nothing was run. The command \
      can be proposed again.";
+/// Deny code of an edit whose preview changed since the card showed it.
 pub(crate) const PREVIEW_CHANGED_CODE: &str = "OUTGOING_PREVIEW_CHANGED";
 
 /// Whether the user's/engine's decision on `action` is announced to the
