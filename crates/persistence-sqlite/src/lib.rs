@@ -107,10 +107,9 @@ pub use ai_provider_store::{
     AiProviderConfig, AiProviderConfigUpdate, AiProviderStoreError, SqliteAiProviderStore,
 };
 pub use backup_store::{
-    is_content_secret_ref, secret_owner, AiProviderRow, ArchiveCounts, ArchiveOutcome,
-    BackupStoreError, CopyMarked, CopyMarkerScope, DatabaseSnapshot, GroupRow, ImportPlan,
-    NoteRevisionRow, RuleRow, SecretRow, SecuritySettingRow, ServerRow, SqliteBackupStore, TagRow,
-    BACKUP_KEY_REF,
+    is_content_secret_ref, AiProviderRow, ArchiveCounts, ArchiveOutcome, BackupStoreError,
+    CopyMarked, CopyMarkerScope, DatabaseSnapshot, GroupRow, ImportPlan, NoteRevisionRow, RuleRow,
+    SecretRow, SecuritySettingRow, ServerRow, SqliteBackupStore, TagRow, BACKUP_KEY_REF,
 };
 pub use chat_session_store::{
     ChatFileBackup, ChatSessionRemovalObserver, ChatSessionStoreError, ChatSessionSummary,

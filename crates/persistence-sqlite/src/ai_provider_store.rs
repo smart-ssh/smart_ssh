@@ -988,10 +988,11 @@ mod tests {
         assert_ne!(secret_value(&store, &foreign).await.as_deref(), Some("k"));
     }
 
-    // Issue #2264: delete uses the ownership rule of backup validation, so
-    // every spelling of the UUID that validation assigns to the provider goes.
+    // Issue #2264: delete uses `secret_owner`, which is wider than backup
+    // validation (Spec 0109 C5), so every spelling of the UUID it assigns to
+    // the provider goes.
     #[tokio::test]
-    async fn test_delete_removes_every_spelling_validation_assigns_to_the_provider() {
+    async fn test_delete_removes_every_spelling_secret_owner_assigns_to_the_provider() {
         let store = in_memory_ai_provider_store().await;
         let config = make_owned_config("Mine");
         let other = make_owned_config("Other");
@@ -1008,7 +1009,7 @@ mod tests {
             assert_eq!(
                 secret_owner(spelling),
                 Some(("ai-provider", id)),
-                "validation assigns {spelling} to the provider"
+                "secret_owner assigns {spelling} to the provider"
             );
             insert_secret(&store, &CredentialRef::new(spelling.clone())).await;
         }

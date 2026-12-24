@@ -31,7 +31,7 @@ pub fn is_content_secret_ref(owner_ref: &str) -> bool {
 /// deliberately wider than what backup validation keeps for an AI provider
 /// (Spec 0109 C5: exactly `ai-provider:<id>`), so a delete removes at least
 /// everything validation treats as owned, plus any other spelling of the id.
-pub fn secret_owner(owner_ref: &str) -> Option<(&str, Uuid)> {
+pub(crate) fn secret_owner(owner_ref: &str) -> Option<(&str, Uuid)> {
     let (kind, rest) = owner_ref.split_once(':')?;
     let owner = Uuid::parse_str(rest.split(':').next().unwrap_or("")).ok()?;
     Some((kind, owner))
