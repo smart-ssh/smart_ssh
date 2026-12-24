@@ -440,7 +440,7 @@
   "confirmDialog": {
     "editableCommand": "명령 — 편집 가능",
     "hiddenCharsHint": "숨겨진 문자가 이스케이프로 표시됩니다. 편집한 뒤에는 명령을 실행하려면 이를 제거하세요.",
-    "hiddenCharsBlocked": "편집한 명령에 숨겨진 문자 또는 그 이스케이프가 있습니다. 실행하려면 제거하세요.",
+    "hiddenCharsBlocked": "편집한 명령에 숨겨진 문자 또는 그 이스케이프가 있습니다: {{escapes}}. 실행하려면 제거하세요.",
     "execute": "실행",
     "deny": "거부",
     "scopeThisServer": "이 서버",

@@ -442,7 +442,7 @@
   "confirmDialog": {
     "editableCommand": "Commande — modifiable",
     "hiddenCharsHint": "Contient des caractères cachés affichés comme séquences d'échappement. Après une modification, supprimez-les pour exécuter la commande.",
-    "hiddenCharsBlocked": "La commande modifiée contient des caractères cachés ou leurs séquences d'échappement. Supprimez-les pour l'exécuter.",
+    "hiddenCharsBlocked": "La commande modifiée contient des caractères cachés ou leurs séquences d'échappement: {{escapes}}. Supprimez-les pour l'exécuter.",
     "execute": "Exécuter",
     "deny": "Refuser",
     "scopeThisServer": "Ce serveur",

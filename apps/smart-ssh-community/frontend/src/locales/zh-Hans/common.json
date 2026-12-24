@@ -440,7 +440,7 @@
   "confirmDialog": {
     "editableCommand": "命令——可编辑",
     "hiddenCharsHint": "包含以转义序列显示的隐藏字符。编辑后，请先删除它们才能运行命令。",
-    "hiddenCharsBlocked": "编辑后的命令包含隐藏字符或其转义序列。请删除后再运行。",
+    "hiddenCharsBlocked": "编辑后的命令包含隐藏字符或其转义序列: {{escapes}}。请删除后再运行。",
     "execute": "执行",
     "deny": "拒绝",
     "scopeThisServer": "此服务器",

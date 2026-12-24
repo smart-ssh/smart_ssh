@@ -442,7 +442,7 @@
   "confirmDialog": {
     "editableCommand": "Comando — editável",
     "hiddenCharsHint": "Contém caracteres ocultos mostrados como sequências de escape. Após editar, remova-os para executar o comando.",
-    "hiddenCharsBlocked": "O comando editado contém caracteres ocultos ou suas sequências de escape. Remova-os para executá-lo.",
+    "hiddenCharsBlocked": "O comando editado contém caracteres ocultos ou suas sequências de escape: {{escapes}}. Remova-os para executá-lo.",
     "execute": "Executar",
     "deny": "Negar",
     "scopeThisServer": "Este servidor",

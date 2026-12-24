@@ -443,7 +443,7 @@
   "confirmDialog": {
     "editableCommand": "Příkaz — lze upravit",
     "hiddenCharsHint": "Obsahuje skryté znaky zobrazené jako escape sekvence. Po úpravě je odstraňte, aby šel příkaz spustit.",
-    "hiddenCharsBlocked": "Upravený příkaz obsahuje skryté znaky nebo jejich escape sekvence. Odstraňte je, aby šel spustit.",
+    "hiddenCharsBlocked": "Upravený příkaz obsahuje skryté znaky nebo jejich escape sekvence: {{escapes}}. Odstraňte je, aby šel spustit.",
     "execute": "Provést",
     "deny": "Zamítnout",
     "scopeThisServer": "Tento server",

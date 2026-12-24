@@ -42,7 +42,9 @@ describe("ConfirmActionForm with hidden characters", () => {
     fireEvent.change(field, { target: { value: "find /srv -name a\\recho -print" } });
     const execute = screen.getByRole("button", { name: "Execute" });
     expect(execute).toBeDisabled();
-    expect(screen.getAllByRole("status")[0]).toHaveTextContent("Remove them to run it");
+    expect(execute).toHaveAccessibleDescription(
+      "The edited command contains hidden characters or their escapes: \\r. Remove them to run it.",
+    );
     clickDisabled(execute);
     expect(onRespond).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Deny" }));
@@ -75,13 +77,18 @@ describe("ConfirmActionForm with hidden characters", () => {
     const field = screen.getByRole("textbox", { name: "Command — editable" });
     fireEvent.change(field, { target: { value: "ls a\u200bb" } });
     expect(screen.getByTestId("edited-command-escaped")).toHaveTextContent("ls a\\u200bb");
-    expect(screen.getAllByRole("status")[0]).toHaveTextContent("hidden characters or their escapes");
-    expect(screen.getByRole("button", { name: "Execute" })).toBeDisabled();
+    const execute = screen.getByRole("button", { name: "Execute" });
+    expect(execute).toBeDisabled();
+    // The reason sits beside Execute, is linked to it and names the escape.
+    expect(execute).toHaveAccessibleDescription(
+      "The edited command contains hidden characters or their escapes: \\u200b. Remove them to run it.",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Deny" }));
     expect(onRespond).toHaveBeenCalledWith("a1", { decision: "deny" });
     fireEvent.change(field, { target: { value: "ls ab" } });
     expect(screen.queryByTestId("edited-command-escaped")).toBeNull();
     expect(screen.getAllByRole("status")[0]).toBeEmptyDOMElement();
+    expect(screen.getByRole("button", { name: "Execute" })).not.toHaveAccessibleDescription();
     await waitFor(() => expect(screen.getByRole("button", { name: "Execute" })).toBeEnabled());
   });
 

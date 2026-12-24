@@ -440,7 +440,7 @@
   "confirmDialog": {
     "editableCommand": "コマンド — 編集可能",
     "hiddenCharsHint": "非表示文字がエスケープとして表示されています。編集後は、コマンドを実行するためにこれらを削除してください。",
-    "hiddenCharsBlocked": "編集したコマンドに非表示文字またはそのエスケープが含まれています。実行するには削除してください。",
+    "hiddenCharsBlocked": "編集したコマンドに非表示文字またはそのエスケープが含まれています: {{escapes}}。実行するには削除してください。",
     "execute": "実行",
     "deny": "拒否",
     "scopeThisServer": "このサーバー",

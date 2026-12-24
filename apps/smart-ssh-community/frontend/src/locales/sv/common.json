@@ -441,7 +441,7 @@
   "confirmDialog": {
     "editableCommand": "Kommando — redigerbart",
     "hiddenCharsHint": "Innehåller dolda tecken som visas som escape-sekvenser. Ta bort dem efter en ändring för att köra kommandot.",
-    "hiddenCharsBlocked": "Det ändrade kommandot innehåller dolda tecken eller deras escape-sekvenser. Ta bort dem för att köra det.",
+    "hiddenCharsBlocked": "Det ändrade kommandot innehåller dolda tecken eller deras escape-sekvenser: {{escapes}}. Ta bort dem för att köra det.",
     "execute": "Kör",
     "deny": "Neka",
     "scopeThisServer": "Den här servern",

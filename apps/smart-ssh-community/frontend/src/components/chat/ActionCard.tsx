@@ -357,7 +357,17 @@ export function ConfirmActionForm({
   const hasRawHidden = editedShown !== edited;
   const isEdited = initialCommand !== undefined && command !== initialCommand;
   const blocked = isEdited && (hasRawHidden || showsHiddenEscapes);
+  // The escapes still in the field, named in the text beside Execute.
+  const leftoverEscapes = blocked
+    ? [
+        ...new Set([
+          ...hiddenEscapes.filter((escape) => edited.includes(escape)),
+          ...[...edited.matchAll(HIDDEN_CHARS)].map((m) => hiddenCharEscape(m[0])),
+        ]),
+      ]
+    : [];
   const hintId = useId();
+  const blockedId = useId();
   const staging = useRuleStaging(sessionId, command, initialCommand !== undefined);
   useEffect(() => {
     onEditedChange?.(isEdited);
@@ -407,17 +417,23 @@ export function ConfirmActionForm({
         </label>
       )}
       {/* The live region exists before its text does, so a screen reader
-       * announces the text when it appears. */}
-      <output id={hintId} className="-mt-2 block space-y-1 text-xs text-warning-fg-soft">
-        {initialCommand !== undefined && (showsHiddenEscapes || hasRawHidden) && (
-          <p>{blocked ? t("confirmDialog.hiddenCharsBlocked") : t("confirmDialog.hiddenCharsHint")}</p>
-        )}
-        {initialCommand !== undefined && hasRawHidden && (
-          <p data-testid="edited-command-escaped" className="font-mono break-all text-fg">
-            <CommandText text={edited} />
-          </p>
-        )}
-      </output>
+       * announces the text when it appears. Only the shown text pulls up
+       * towards the field, so an empty region adds no gap. */}
+      {initialCommand !== undefined && (
+        <output id={hintId} className="block">
+          {!blocked && (showsHiddenEscapes || hasRawHidden) && (
+            <p className="-mt-2 text-xs text-warning-fg-soft">{t("confirmDialog.hiddenCharsHint")}</p>
+          )}
+          {hasRawHidden && (
+            <p
+              data-testid="edited-command-escaped"
+              className="-mt-2 font-mono text-xs break-all text-fg"
+            >
+              <CommandText text={edited} />
+            </p>
+          )}
+        </output>
+      )}
       {editedPreview !== null && (
         <div data-testid="edited-outgoing-preview">
           <p className="text-label text-fg-subtle">{t("actionCard.outgoingPreview")}</p>
@@ -440,6 +456,11 @@ export function ConfirmActionForm({
         <SegmentRules staging={staging} sessionId={sessionId} command={command} serverId={serverId} />
       )}
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+        {blocked && (
+          <p id={blockedId} role="alert" className="w-full text-xs text-warning-fg-soft">
+            {t("confirmDialog.hiddenCharsBlocked", { escapes: leftoverEscapes.join(" ") })}
+          </p>
+        )}
         {canSaveRules && (
           <Button
             size="sm"
@@ -474,6 +495,7 @@ export function ConfirmActionForm({
             type="button"
             onClick={handleApprove}
             disabled={blocked || previewUnsettled}
+            aria-describedby={blocked ? blockedId : undefined}
             className="text-label bg-success px-4 py-1.5 narrow:min-h-11 text-success-subtle hover:bg-success-strong focus-ring disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Icon name="play" className="mr-1 inline align-text-bottom" />
