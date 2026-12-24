@@ -193,10 +193,31 @@ Geheimnis einfügt, die Entscheidung aber keine Bestätigung für ein eingefügt
 Geheimnis verlangt hat (etwa weil der Nutzer das Geheimnis erst bei offener Karte
 oder während der Wartezeit vor einem automatischen Lauf gespeichert hat); die
 Meldung nennt keinen Text. Der Vorschlag muss neu gestellt werden.
+Benennt die Umwandlung die gespeicherten Geheimnisse, die sie in einen Text
+einfügen würde (als stabile Kennungen, nie als Werte), gilt die Bestätigung genau
+für diese Menge: fügt die Umwandlung beim Senden ein Geheimnis ein, das nicht in
+der Menge der Entscheidung steht, oder fügt sie Geheimnisse ohne Kennungen ein,
+sendet die App nichts (dieselbe Meldung). Nennt die Vorbereitung Geheimnisse, obwohl die
+Entscheidung keine benannt hat, sendet die App ebenfalls nichts. Weniger
+Geheimnisse als bestätigt sind erlaubt. Benennt die Umwandlung keine Geheimnisse, bleibt es bei der Ja/Nein-
+Bestätigung. Kennungen erscheinen in keiner Meldung, keinem Log und keinem
+KI-Kontext. Das gilt für Befehle und Dateiinhalte gleichermaßen; mehrere
+verkettete Umwandlungen nennen die vereinigte Menge. Eine Kennung bezeichnet
+genau ein gespeichertes Geheimnis, ist über alle Bereiche hinweg eindeutig und
+bleibt gültig, solange dieses Geheimnis gespeichert ist; sie wird nie für ein
+anderes Geheimnis wiederverwendet. Werte, die unter einer leeren Menge eingefügt
+werden, und Werte, die ein Glied einer Verkettung ohne Kennung einfügt, gelten
+als nicht benannt: wurde eine Menge bestätigt, sendet die App nichts. Die
+Bestätigung bindet Kennungen, nicht Werte: ändert sich der Wert eines bestätigten
+Geheimnisses vor dem Senden, bleibt das Senden gedeckt. Ein
+benanntes Geheimnis außerhalb der bestätigten Menge wird auch dann nicht
+gesendet, wenn die Entscheidung keine Menge benannt hat (keine Menge zählt als
+leer).
 Eine Änderung des Befehls im Bestätigungsdialog gilt nie als Bestätigung für ein
 eingefügtes Geheimnis: nur eine Bestätigung, die schon die ursprüngliche
 Entscheidung verlangt hat, gilt auch für den geänderten Text, und nur wenn dieser
-(oder seine Vorschau) ebenfalls ein Geheimnis einfügt. Die Meldung bei einer
+(oder seine Vorschau) ebenfalls ein Geheimnis einfügt. Ein Geheimnis, das nur der
+geänderte Text verwendet, gilt nicht als bestätigt. Die Meldung bei einer
 abgelehnten Aktion ist für Befehl und Dateischreibung dieselbe.
 
 **Struktur-Prüfung.** Ein umgewandeltes Kommando muss, wenn es vom

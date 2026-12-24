@@ -143,6 +143,7 @@ pub(crate) async fn handle_action_proposed(
         scope: escalated.transform_scope.clone(),
         preview: preview.as_ref().map(|p| p.text.clone()),
         confirm_asked: escalated.transform_marks_text,
+        confirmed_secrets: escalated.confirmed_secrets.clone(),
         shell: Some(escalated.shell),
         sudo_password_decided: uses_password,
     };
@@ -197,6 +198,8 @@ pub(crate) async fn handle_action_proposed(
 
     let matched_rule = evaluation.matched_rule.clone();
     let matched_rule_origin = evaluation.matched_rule_origin;
+    // The two long-running branches are boxed so the proposal's future stays
+    // below the large-future limit.
     match prepared {
         PreparedDecision::AutoExec if auto_exec_stopped(&ctx) => {
             skip_auto_exec_after_stop(
@@ -210,7 +213,7 @@ pub(crate) async fn handle_action_proposed(
             .await
         }
         PreparedDecision::AutoExec => {
-            run_approved(
+            Box::pin(run_approved(
                 &ctx,
                 action,
                 matched_rule,
@@ -219,7 +222,7 @@ pub(crate) async fn handle_action_proposed(
                 evaluated,
                 eval_ctx.map(|c| c.tags),
                 proposed_payload,
-            )
+            ))
             .await
         }
         PreparedDecision::Deny { reason, code } => {
@@ -239,7 +242,7 @@ pub(crate) async fn handle_action_proposed(
             pending,
             notice,
         } => {
-            await_confirmation(
+            Box::pin(await_confirmation(
                 &ctx,
                 action,
                 pending,
@@ -248,7 +251,7 @@ pub(crate) async fn handle_action_proposed(
                 (matched_rule, matched_rule_origin),
                 uses_password,
                 evaluated,
-            )
+            ))
             .await
         }
     }
@@ -328,6 +331,9 @@ pub(super) struct Escalated {
     /// Issue #1855: whether the transform marked the original or its preview
     /// (inserts a stored secret). The very value the escalation chain used.
     transform_marks_text: bool,
+    /// Issue #2260: the stored secrets the transform named for the text or its
+    /// preview; what the confirmation covers.
+    confirmed_secrets: Option<ssh_manager_core::outgoing::SecretIds>,
     /// The shell kind read once for the whole decision (facts, `uses_password`); bound to the send.
     shell: CommandShell,
 }
@@ -437,6 +443,12 @@ pub(super) async fn apply_escalations(
         );
     }
     let transform_marks_text = facts.transform_marks_text;
+    let confirmed_secrets = super::risk::transform_named_secrets(
+        session,
+        transform_scope.as_ref(),
+        action,
+        preview.as_ref().map(|p| p.text.as_str()),
+    );
     facts.mcp_origin = ctx.is_mcp();
     facts.server_tags_unavailable = server_tags_unavailable;
     facts.earlier_rejection = ctx
@@ -472,6 +484,7 @@ pub(super) async fn apply_escalations(
         preview,
         transform_scope,
         transform_marks_text,
+        confirmed_secrets,
     }
 }
 
