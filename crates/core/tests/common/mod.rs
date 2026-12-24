@@ -141,10 +141,13 @@ pub fn production_code(src: &str) -> String {
 
 #[test]
 fn inline_test_module_at_the_end_is_excluded() {
-    let src = "fn p() {}\n#[cfg(test)]\nmod tests {\n    fn t() { let x = \"}\"; }\n}\n";
+    let src =
+        "fn p() {}\n#[cfg(test)]\nmod tests {\n    fn t() { let x = \"}\"; }\n}\nfn after() {}\n";
     let prod = production_code(src);
-    assert!(prod.contains("fn p()"));
+    assert!(prod.contains("fn p()") && prod.contains("fn after()"));
     assert!(!prod.contains("fn t()"));
+    // The `}` inside the string must not end the module early.
+    assert_eq!(prod.lines().filter(|l| l.trim() == "}").count(), 0);
 }
 
 #[test]

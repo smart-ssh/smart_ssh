@@ -2,8 +2,8 @@
 //! code never refers to the removed tables, columns or stores again.
 //!
 //! Excluded (shared helper `common/mod.rs`): the body of inline test modules,
-//! `tests/` directories, `*_tests.rs`, `tests_*.rs`, `tests.rs` and `test_support*`
-//! files. SQL migrations are not Rust files and are not scanned.
+//! `tests/` directories, `*_tests.rs`, `tests_*.rs`, `tests.rs`, `test_support*`
+//! files and this file itself. SQL migrations are not Rust files and are not scanned.
 
 mod common;
 
