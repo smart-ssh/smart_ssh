@@ -206,6 +206,9 @@ pub trait OutgoingTransform: Send + Sync {
     /// if the preparation inserted a secret that is not in it (fewer are fine),
     /// or inserted secrets without naming them via
     /// [`Prepared::with_secret_ids`] (see [`Prepared::unattributed`]).
+    /// The confirmation binds identifiers, not values: if the value stored
+    /// under a confirmed identifier changes before the send, the send stays
+    /// covered (the user confirmed the use of that secret, not one value).
     /// No side effects; synchronous.
     /// Default: `None` (the transform names no secrets; the core only keeps
     /// the yes/no of [`requires_confirmation`](Self::requires_confirmation)).
