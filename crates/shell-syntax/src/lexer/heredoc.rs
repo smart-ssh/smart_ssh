@@ -60,7 +60,11 @@ fn is_substitution(kind: &PartKind) -> bool {
     matches!(
         kind,
         PartKind::CommandSubstitution(_)
+            | PartKind::CommandSubstitutionTree(_)
             | PartKind::Backticks(_)
+            | PartKind::BackticksTree(_)
+            | PartKind::ProcessSubstitutionTree { .. }
+            | PartKind::FunctionSubstitutionTree { .. }
             | PartKind::Arithmetic(_)
             | PartKind::ProcessSubstitution { .. }
             | PartKind::Parameter(_)
@@ -160,7 +164,7 @@ impl Lexer<'_> {
         // list is the innermost one; at the top level only a `)` counts, and
         // only once a `(` was read.
         let closers: &[char] = match self.closer {
-            None if self.paren_seen => &[')'],
+            None if self.in_subshell() => &[')'],
             None => return Ok(()),
             Some(_) => &[')', '}', '`'],
         };
@@ -194,9 +198,9 @@ impl Lexer<'_> {
         while let Some(byte) = self.peek() {
             let at = self.pos;
             match byte {
-                b'\\' => parts.push(self.quoted_escape()?),
+                b'\\' => self.push_part(&mut parts, Self::quoted_escape)?,
                 b'$' => self.dollar(Ctx::HereDoc, &mut parts)?,
-                b'`' => parts.push(self.backticks()?),
+                b'`' => self.push_part(&mut parts, Self::backticks)?,
                 _ => {
                     self.bump();
                     while self

@@ -3,8 +3,12 @@
 use super::list::Closer;
 use super::word::{part, push_literal};
 use super::{Lexer, Res};
+use crate::ast::Program;
 use crate::span::Span;
-use crate::token::{LexError, ParamOp, ParamOpKind, ParamPrefix, Parameter, PartKind, WordPart};
+use crate::token::{
+    hides_arithmetic_code, LexError, ParamOp, ParamOpKind, ParamPrefix, Parameter, PartKind,
+    WordPart,
+};
 
 /// Where a `$` stands; decides which forms start a quote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,10 +47,14 @@ impl Lexer<'_> {
         let read = match next {
             Some(b'(') if self.peek_at(2) == Some(b'(') => self.arithmetic()?,
             Some(b'(') => self.command_substitution()?,
-            Some(b'{') => self.nested(|lexer| lexer.braced_expansion(ctx))?,
+            Some(b'{') => self.nested(|lexer| lexer.outside_quotes(|l| l.braced_expansion(ctx)))?,
             // DIALECT: only bash reads `$[…]` as arithmetic; dash, ksh93,
             // mksh, posh, ash and bash 3.2 in POSIX mode read other words, so
-            // the end of the expansion differs.
+            // the end of the expansion differs. The parser reads it when no
+            // character in it can end a command for those shells.
+            Some(b'[') if self.parse.is_some() => {
+                self.nested(|lexer| lexer.outside_quotes(Lexer::bracket_arithmetic))?
+            }
             Some(b'[') => return Err(LexError::AmbiguousConstruct),
             // DIALECT: only bash reads `$'…'` inside `"${…}"` (`extquote`);
             // elsewhere the shells disagree about where it ends.
@@ -105,20 +113,33 @@ impl Lexer<'_> {
 
     // ---- substitutions -------------------------------------------------------
 
-    /// `$(…)`: the tokens inside, in the same pass.
+    /// `$(…)`: the tokens inside (a `Program` in parser mode), in the same pass.
     fn command_substitution(&mut self) -> Res<WordPart> {
         let start = self.pos;
         self.bump_n(2);
         self.refuse_continuation_before(|b| b == b'(')?;
+        if self.parse.is_some() {
+            let program = self.nested(|lexer| lexer.list_tree(Closer::Paren))?;
+            let kind = PartKind::CommandSubstitutionTree(Box::new(program));
+            return Ok(part(kind, start, self.pos));
+        }
         let tokens = self.nested(|lexer| lexer.list(Closer::Paren))?;
         Ok(part(PartKind::CommandSubstitution(tokens), start, self.pos))
     }
 
-    /// `<(…)` and `>(…)`, the cursor on `<` or `>`.
+    /// `<(…)` and `>(…)` (a `Program` in parser mode), the cursor on `<` or `>`.
     pub(super) fn process_substitution(&mut self) -> Res<WordPart> {
         let start = self.pos;
         let input = self.bump() == Some(b'<');
         self.bump();
+        if self.parse.is_some() {
+            let program = self.nested(|lexer| lexer.list_tree(Closer::Paren))?;
+            let kind = PartKind::ProcessSubstitutionTree {
+                input,
+                program: Box::new(program),
+            };
+            return Ok(part(kind, start, self.pos));
+        }
         let tokens = self.nested(|lexer| lexer.list(Closer::Paren))?;
         Ok(part(
             PartKind::ProcessSubstitution { input, tokens },
@@ -130,8 +151,11 @@ impl Lexer<'_> {
     /// `` `…` ``. The shell finds the closing backtick first (a backslash
     /// escapes the next character), then reads the text inside as a command
     /// list; so the text is read a second time here, bounded to that range.
-    /// A backslash inside is refused ([`LexError::EscapedBackticks`]): the
-    /// shell removes it before reading, which the spans cannot express.
+    /// In tokenizer-only mode a backslash inside is refused
+    /// ([`LexError::EscapedBackticks`]): the shell removes it before reading,
+    /// which the spans cannot express. In parser mode the text is unescaped
+    /// and parsed by `backticks_tree`, and its spans are mapped back; inside
+    /// a here-document body it is refused as well.
     pub(super) fn backticks(&mut self) -> Res<WordPart> {
         let start = self.pos;
         self.bump();
@@ -150,16 +174,58 @@ impl Lexer<'_> {
                 Some(_) => {}
             }
         }
+        let after = self.pos;
+        if self.parse.is_some() {
+            let program =
+                self.nested(|lexer| lexer.backticks_tree(inner_start, after - 1, has_escape))?;
+            let kind = PartKind::BackticksTree(Box::new(program));
+            return Ok(part(kind, start, self.pos));
+        }
         if has_escape {
             return Err(LexError::EscapedBackticks);
         }
-        let after = self.pos;
         let tokens = self.nested(|lexer| {
             lexer.reread(inner_start, after - 1, after, |lexer| {
                 lexer.list(Closer::Backticks)
             })
         })?;
         Ok(part(PartKind::Backticks(tokens), start, self.pos))
+    }
+
+    /// The commands between two backticks, `from..to` of the input, as a
+    /// tree. The shell removes the backslashes before `$`, `` ` ``, `\` (and
+    /// `"` inside double quotes) before it reads them, so a text with one is
+    /// parsed after that and its spans are mapped back into the input.
+    fn backticks_tree(&mut self, from: usize, to: usize, has_escape: bool) -> Res<Program> {
+        let after = to + 1;
+        if !has_escape {
+            return self.reread(from, to, after, |lexer| lexer.list_tree(Closer::Backticks));
+        }
+        // The shells read the backslashes in a here-document body differently
+        // (DIALECT, #1988): the text is not read at all.
+        if self.heredoc_depth > 0 {
+            return Err(LexError::EscapedBackticks);
+        }
+        let (text, map) = unescape_backticks(&self.input[from..to], from, self.in_double_quotes)?;
+        let mut child = self.child(&text);
+        let result = child.list_tree(Closer::Backticks);
+        self.work += child.work();
+        let mut program = result?;
+        crate::ast::walk::map_spans(&mut program, &mut |span| map.map(span));
+        Ok(program)
+    }
+
+    /// Runs `read` as the shell reads the inside of a parameter expansion, a
+    /// subscript or an arithmetic expansion: not as part of the enclosing
+    /// double quotes, so a backslash before `"` in backticks stays.
+    fn outside_quotes<T>(&mut self, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+        let saved = std::mem::replace(&mut self.in_double_quotes, false);
+        let saved_nest = self.nest;
+        self.nest.brace_in_quotes = saved;
+        let result = read(self);
+        self.in_double_quotes = saved;
+        self.nest = saved_nest;
+        result
     }
 
     // ---- arithmetic -------------------------------------------------------------
@@ -171,12 +237,18 @@ impl Lexer<'_> {
     fn arithmetic(&mut self) -> Res<WordPart> {
         let start = self.pos;
         let parts = self.nested(|lexer| {
-            lexer.bump_n(3);
-            let parts = lexer.arithmetic_body()?;
-            lexer.bump_n(2);
-            Ok(parts)
+            lexer.outside_quotes(|lexer| {
+                lexer.bump_n(3);
+                let parts = lexer.arithmetic_body()?;
+                lexer.bump_n(2);
+                Ok(parts)
+            })
         });
         match parts {
+            // The value of an expansion in it is evaluated again.
+            Ok(parts) if hides_arithmetic_code(&parts, self.input) => {
+                Err(LexError::AmbiguousConstruct)
+            }
             Ok(parts) => Ok(part(PartKind::Arithmetic(parts), start, self.pos)),
             Err(LexError::UnterminatedArithmetic) => Err(LexError::AmbiguousConstruct),
             Err(other) => Err(other),
@@ -215,9 +287,9 @@ impl Lexer<'_> {
                     self.bump();
                     push_literal(&mut parts, at, self.pos);
                 }
-                b'\\' => parts.push(self.escape()?),
-                b'"' => parts.push(self.double_quoted(false)?),
-                b'`' => parts.push(self.backticks()?),
+                b'\\' => self.push_part(&mut parts, Self::escape)?,
+                b'"' => self.push_part(&mut parts, |lexer| lexer.double_quoted(false))?,
+                b'`' => self.push_part(&mut parts, Self::backticks)?,
                 b'$' => self.dollar(Ctx::Quoted, &mut parts)?,
                 // DIALECT: the shells pair single quotes in an expression to
                 // find its end, or reject them; the tokenizer does not tell
@@ -239,20 +311,105 @@ impl Lexer<'_> {
         }
     }
 
+    /// `$[…]` (parser mode), the cursor on the `$`. The shells that do not
+    /// read it as arithmetic read the text as words, so a character that ends
+    /// a command or opens a redirection or group there is refused.
+    fn bracket_arithmetic(&mut self) -> Res<WordPart> {
+        let start = self.pos;
+        self.bump_n(2);
+        let mut parts = Vec::new();
+        let mut depth = 0usize;
+        loop {
+            let Some(byte) = self.peek() else {
+                return Err(LexError::AmbiguousConstruct);
+            };
+            let at = self.pos;
+            match byte {
+                b']' if depth == 0 => break,
+                b']' => {
+                    depth -= 1;
+                    self.bump();
+                    push_literal(&mut parts, at, self.pos);
+                }
+                b'[' => {
+                    depth += 1;
+                    self.bump();
+                    push_literal(&mut parts, at, self.pos);
+                }
+                b'"' => self.push_part(&mut parts, |lexer| lexer.double_quoted(false))?,
+                b'`' => self.push_part(&mut parts, Self::backticks)?,
+                b'$' => self.dollar(Ctx::Quoted, &mut parts)?,
+                b'\\' | b'\'' | b';' | b'&' | b'|' | b'\n' | b'(' | b')' | b'<' | b'>' => {
+                    return Err(LexError::AmbiguousConstruct);
+                }
+                _ => {
+                    self.bump();
+                    while self.peek().is_some_and(|b| {
+                        !matches!(
+                            b,
+                            b'\\'
+                                | b'"'
+                                | b'`'
+                                | b'$'
+                                | b'\''
+                                | b'['
+                                | b']'
+                                | b';'
+                                | b'&'
+                                | b'|'
+                                | b'\n'
+                                | b'('
+                                | b')'
+                                | b'<'
+                                | b'>'
+                        )
+                    }) {
+                        self.bump();
+                    }
+                    push_literal(&mut parts, at, self.pos);
+                }
+            }
+        }
+        self.bump();
+        if hides_arithmetic_code(&parts, self.input) {
+            return Err(LexError::AmbiguousConstruct);
+        }
+        Ok(part(PartKind::Arithmetic(parts), start, self.pos))
+    }
+
+    /// `${ …; }` and `${| …; }` (parser mode), the cursor on the blank or
+    /// the `|` after the brace. The body is a command list that a `}` at the
+    /// start of a command ends. A shell that does not know the form reads a
+    /// bad substitution and runs nothing, so every command read here is one
+    /// that some shell runs.
+    fn function_substitution(&mut self, start: usize) -> Res<WordPart> {
+        let reply = self.bump_if(b'|');
+        let program = self.list_tree(Closer::Brace)?;
+        let kind = PartKind::FunctionSubstitutionTree {
+            reply,
+            program: Box::new(program),
+        };
+        Ok(part(kind, start, self.pos))
+    }
+
     // ---- ${…} ----------------------------------------------------------------------
 
     /// `${…}`: a parameter expansion or, when a blank or `|` follows the
-    /// brace, a function substitution (refused).
+    /// brace, a function substitution (a tree in parser mode, refused when the
+    /// tokenizer runs alone).
     fn braced_expansion(&mut self, ctx: Ctx) -> Res<WordPart> {
         let start = self.pos;
         self.bump_n(2);
-        // Function substitutions (`${ cmd; }`, `${| cmd; }`) are refused as a
-        // class: bash 5.3, mksh and ksh93 run them, other shells read a bad
+        // In tokenizer-only mode, function substitutions (`${ cmd; }`,
+        // `${| cmd; }`) are refused as a class: bash 5.3, mksh and ksh93 run them, other shells read a bad
         // substitution, and where the body ends differs (a `}` after a
         // compound command or as a word, the first `}` for shells without them).
         // A continuation in between is removed by the shell first.
         self.refuse_continuation_before(|b| matches!(b, b' ' | b'\t' | b'\n' | b'|'))?;
         if matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'|')) {
+            if self.parse.is_some() {
+                return self.function_substitution(start);
+            }
             return Err(LexError::AmbiguousConstruct);
         }
         let mut prefix = ParamPrefix::None;
@@ -286,6 +443,10 @@ impl Lexer<'_> {
         };
         let subscript = if self.bump_if(b'[') {
             let parts = self.parameter_argument(b']', arg_ctx)?;
+            // An indexed array evaluates the subscript as arithmetic.
+            if hides_arithmetic_code(&parts, self.input) {
+                return Err(LexError::AmbiguousConstruct);
+            }
             self.bump();
             Some(parts)
         } else {
@@ -299,6 +460,14 @@ impl Lexer<'_> {
         } else {
             return Err(LexError::InvalidParameter);
         };
+        // The offset and length of `${name:offset:length}` are arithmetic.
+        if op
+            .as_ref()
+            .is_some_and(|op| op.kind == ParamOpKind::Substring)
+            && hides_arithmetic_code(&arg, self.input)
+        {
+            return Err(LexError::AmbiguousConstruct);
+        }
         self.bump();
         Ok(part(
             PartKind::Parameter(Parameter {
@@ -410,17 +579,19 @@ impl Lexer<'_> {
             let at = self.pos;
             match byte {
                 _ if byte == terminator => return Ok(parts),
-                b'\\' if ctx.quoted() => parts.push(self.quoted_escape()?),
-                b'\\' => parts.push(self.escape()?),
-                b'\'' if !ctx.quoted() => parts.push(self.single_quoted()?),
+                b'\\' if ctx.quoted() => self.push_part(&mut parts, Self::quoted_escape)?,
+                b'\\' => self.push_part(&mut parts, Self::escape)?,
+                b'\'' if !ctx.quoted() => self.push_part(&mut parts, Self::single_quoted)?,
                 // DIALECT: bash 3.2 and zsh run the substitution inside the
                 // single quotes; the other shells quote.
                 b'\'' => return Err(LexError::AmbiguousConstruct),
-                b'"' => parts.push(self.nested(|lexer| lexer.double_quoted(false))?),
-                b'`' => parts.push(self.backticks()?),
+                b'"' => self.push_part(&mut parts, |lexer| {
+                    lexer.nested(|lexer| lexer.double_quoted(false))
+                })?,
+                b'`' => self.push_part(&mut parts, Self::backticks)?,
                 b'$' => self.dollar(ctx, &mut parts)?,
                 b'<' | b'>' if !ctx.quoted() && self.peek_at(1) == Some(b'(') => {
-                    parts.push(self.process_substitution()?);
+                    self.push_part(&mut parts, Self::process_substitution)?;
                 }
                 _ => {
                     self.bump();
@@ -436,4 +607,57 @@ impl Lexer<'_> {
             }
         }
     }
+}
+
+/// Maps byte offsets of an unescaped backtick text to the input.
+pub(super) struct BacktickMap {
+    /// Offset in the input where each byte of the text starts, and one more
+    /// entry for the end of the text.
+    starts: Vec<usize>,
+    /// Offset in the input where each byte of the text ends; entry `i` is the
+    /// end of the first `i` bytes.
+    ends: Vec<usize>,
+}
+
+impl BacktickMap {
+    pub(super) fn map(&self, span: Span) -> Span {
+        let at =
+            |list: &[usize], index: usize| list.get(index).or(list.last()).copied().unwrap_or(0);
+        let start = at(&self.starts, span.start);
+        if span.end <= span.start {
+            return Span::new(start, start);
+        }
+        Span::new(start, at(&self.ends, span.end).max(start))
+    }
+}
+
+/// Removes the backslash before `$`, `` ` `` and `\` (and `"` when the
+/// backticks stand inside double quotes), as the shell does before it reads
+/// the command; `base` is where `content` starts in the input.
+fn unescape_backticks(content: &str, base: usize, in_quotes: bool) -> Res<(String, BacktickMap)> {
+    let bytes = content.as_bytes();
+    let mut text = Vec::with_capacity(bytes.len());
+    let mut starts = Vec::with_capacity(bytes.len() + 1);
+    let mut ends = vec![base];
+    let mut at = 0;
+    while at < bytes.len() {
+        let escapes = bytes[at] == b'\\'
+            && bytes
+                .get(at + 1)
+                .is_some_and(|b| matches!(b, b'$' | b'`' | b'\\') || (in_quotes && *b == b'"'));
+        let (byte, width) = if escapes {
+            (bytes[at + 1], 2)
+        } else {
+            (bytes[at], 1)
+        };
+        text.push(byte);
+        starts.push(base + at);
+        ends.push(base + at + width);
+        at += width;
+    }
+    starts.push(base + bytes.len());
+    // Only whole characters are copied or replaced by an ASCII byte, so the
+    // text is valid UTF-8; if it is not, the text is not read.
+    let text = String::from_utf8(text).map_err(|_| LexError::AmbiguousConstruct)?;
+    Ok((text, BacktickMap { starts, ends }))
 }

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted · Issue: #1986 (epic #1983)
+Accepted · Issue: #1986 (epic #1983) · partly superseded for the parser by ADR 0184
 
 ## Context
 

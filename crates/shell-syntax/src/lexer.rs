@@ -21,15 +21,18 @@
 //!
 //! Where the shell would read another command than the tokenizer (a line
 //! continuation inside an operator, constructs the list driver cannot follow)
-//! the tokenizer reports an `Error` token instead (ADR 0179 lists every
-//! refusal class; function substitutions `${ …; }`, `$[…]`, `&>`, a `(` glued
-//! to word text or outside a command position, and a `#` glued to a
-//! redirection operator are refused as whole classes).
+//! the tokenizer reports an `Error` token instead. ADR 0179 lists the refusal
+//! classes of the tokenizer alone. The parser lifts those for `f()`,
+//! `name=(…)` and `case (a)` and the compound commands in nested lists
+//! (ADR 0184); function substitutions `${ …; }` and `$[…]` are read as
+//! trees, too. `&>`, a `(` glued to word text or outside a command position,
+//! and a `#` glued to a redirection operator stay refused as whole classes.
 //!
 //! Nested substitutions are tokenized in the same pass: a word part holds the
-//! tokens inside `$(…)`, `<(…)` and `` `…` ``; a small list driver
-//! ([`list`]) tracks command position; compound commands in nested lists are
-//! refused (ADR 0179).
+//! tokens inside `$(…)`, `<(…)` and `` `…` `` (a `Program` in parser mode); a
+//! small list driver ([`list`]) tracks command position; when the tokenizer
+//! runs alone, compound commands in nested lists are refused (ADR 0179).
+//! The parser reads them (ADR 0184).
 //!
 //! Where the shell dialects diverge the code says `DIALECT` (sub-issue #1988);
 //! the list is not complete (see `dialect.rs`).
@@ -215,6 +218,37 @@ pub struct Lexer<'a> {
     /// because the shells disagree on `>#x` (a syntax error in most, a seek
     /// operator in ksh93) and none reads a comment there.
     redirect_end: Option<usize>,
+    /// Set when a parser drives the cursor: nested lists are read as trees.
+    parse: Option<ParseState>,
+    /// What the enclosing text tells the list or expansion read now; saved
+    /// and restored as one unit around each nesting level.
+    nest: Nesting,
+    /// Inside `"…"`: a backslash before `"` in backticks is removed too.
+    in_double_quotes: bool,
+    /// Subshells the parser is inside of (in parser mode this stands in for
+    /// `paren_seen`).
+    subshells: usize,
+}
+
+/// The facts about the enclosing text that a nested list or expansion needs.
+#[derive(Debug, Clone, Copy, Default)]
+struct Nesting {
+    /// A here-document of an enclosing line waits for its body (parser mode):
+    /// a newline inside the nested list read now is refused, because the
+    /// shells disagree where the body starts.
+    outer_heredocs: bool,
+    /// The text being read began inside `"…"` (set by `outside_quotes`, for
+    /// every expansion read there). A nested list keeps it only for a
+    /// `${ …; }` body: a `"` right after the `}` that closes that body ends
+    /// the enclosing quotes, not a word.
+    brace_in_quotes: bool,
+}
+
+/// What the parser lets the cursor know: the nesting budget.
+#[derive(Debug, Clone, Copy)]
+struct ParseState {
+    max_depth: usize,
+    depth: usize,
 }
 
 impl<'a> Lexer<'a> {
@@ -237,6 +271,97 @@ impl<'a> Lexer<'a> {
             paren_seen: false,
             position: Position::default(),
             redirect_end: None,
+            parse: None,
+            nest: Nesting::default(),
+            in_double_quotes: false,
+            subshells: 0,
+        }
+    }
+
+    /// A cursor for the parser: substitutions are read as trees, a `(` glued
+    /// to the first word of a command is left to the parser (function names,
+    /// array assignments) and `&>` is a redirection. `depth` of `max_depth`
+    /// nested commands and substitutions are allowed.
+    pub(crate) fn for_parser(
+        input: &'a str,
+        dialects: DialectSet,
+        max_depth: usize,
+        depth: usize,
+    ) -> Self {
+        let mut lexer = Self::new(input, dialects);
+        lexer.parse = Some(ParseState { max_depth, depth });
+        lexer
+    }
+
+    /// A cursor over `text`, which the shell derives from this cursor's input
+    /// (the unescaped body of backticks). It carries the whole nesting state,
+    /// so a nesting level that goes through it counts against the same caps;
+    /// the caller adds its [`Lexer::work`] back.
+    pub(crate) fn child<'t>(&self, text: &'t str) -> Lexer<'t> {
+        Lexer {
+            depth: self.depth,
+            heredoc_depth: self.heredoc_depth,
+            parse: self.parse,
+            subshells: self.subshells,
+            closer: self.closer,
+            position: self.position,
+            nest: Nesting {
+                outer_heredocs: self.nest.outer_heredocs || !self.pending.is_empty(),
+                brace_in_quotes: false,
+            },
+            ..Lexer::new(text, self.dialects)
+        }
+    }
+
+    /// Tells the cursor whether the next token starts a command.
+    pub(crate) fn set_command_start(&mut self, command_start: bool) {
+        self.position = Position { command_start };
+    }
+
+    /// The next byte without consuming it or skipping blanks.
+    pub(crate) fn peek_raw(&self) -> Option<u8> {
+        self.peek()
+    }
+
+    /// Consumes one byte (the parser reads `((` this way).
+    pub(crate) fn bump_raw(&mut self) {
+        self.bump();
+    }
+
+    /// The parser is inside a subshell `( … )` (or not any more).
+    pub(crate) fn set_subshells(&mut self, open: usize) {
+        self.subshells = open;
+    }
+
+    pub(crate) fn subshells(&self) -> usize {
+        self.subshells
+    }
+
+    /// Whether a subshell may be open: the parser knows; the tokenizer alone
+    /// assumes one once it read a `(`.
+    fn in_subshell(&self) -> bool {
+        if self.parse.is_some() {
+            self.subshells > 0
+        } else {
+            self.paren_seen
+        }
+    }
+
+    /// Enters one nesting level; false when the cap is exceeded.
+    pub(crate) fn enter_nesting(&mut self) -> bool {
+        match &mut self.parse {
+            Some(state) if state.depth >= state.max_depth => false,
+            Some(state) => {
+                state.depth += 1;
+                true
+            }
+            None => true,
+        }
+    }
+
+    pub(crate) fn leave_nesting(&mut self) {
+        if let Some(state) = &mut self.parse {
+            state.depth = state.depth.saturating_sub(1);
         }
     }
 
@@ -261,9 +386,8 @@ impl<'a> Lexer<'a> {
         self.input
     }
 
-    /// Bytes consumed so far (re-reads count again).
-    #[cfg(any(test, feature = "work-counter"))]
-    pub fn work(&self) -> usize {
+    /// Bytes consumed so far (re-reads count again, also in child cursors).
+    pub(crate) fn work(&self) -> usize {
         self.work
     }
 
@@ -447,6 +571,7 @@ impl<'a> Lexer<'a> {
             };
             self.refuse_continued_word_start()?;
             let fd = if matches!(byte, b'0'..=b'9' | b'{') {
+                self.refuse_subscripted_fd_name()?;
                 self.fd_prefix()?
             } else {
                 None
@@ -474,6 +599,8 @@ impl<'a> Lexer<'a> {
                     // zsh, ksh93 and mksh; POSIX shells (dash, posh, ash,
                     // bash 3.2 in POSIX mode) read `&` and then `> file`, so
                     // the next word is a command there and an argument here.
+                    // The parser refuses it, too, until #1988 reads it per
+                    // dialect.
                     return Err(LexError::AmbiguousConstruct);
                 }
                 b'(' if !self.position.command_start => {
@@ -492,27 +619,10 @@ impl<'a> Lexer<'a> {
                     self.bump_n(len);
                     TokenKind::Redirect(self.redirect(Some(fd))?)
                 }
-                _ => {
-                    let word = self.word()?;
-                    if self.pos == start {
-                        // No byte consumed: refuse instead of looping.
-                        return Err(LexError::AmbiguousConstruct);
-                    }
-                    if word
-                        .parts
-                        .iter()
-                        .all(|p| matches!(p.kind, crate::token::PartKind::LineContinuation))
-                    {
-                        // `\<newline>` between words is blank space.
-                        continue;
-                    }
-                    self.refuse_hidden_reserved_word(&word)?;
-                    self.after_word(&word)?;
-                    match self.brace_operator(&word, mode) {
-                        Some(op) => TokenKind::Operator(op),
-                        None => TokenKind::Word(word),
-                    }
-                }
+                _ => match self.word_token(start, mode)? {
+                    Some(kind) => kind,
+                    None => continue,
+                },
             };
             if self.expect_delimiter.is_some() && !matches!(kind, TokenKind::Word(_)) {
                 // `<<` followed by an operator, a redirection or a newline:
@@ -530,6 +640,33 @@ impl<'a> Lexer<'a> {
             }
             return Ok(self.make(kind, start));
         }
+    }
+
+    /// The word (or the `{`/`}` operator) at the cursor; `None` when it was
+    /// only a line continuation between words. A function of its own so that
+    /// the word's temporaries are not part of the frame of `token`, which
+    /// every nested substitution passes through.
+    #[inline(never)]
+    fn word_token(&mut self, start: usize, mode: Mode<'_>) -> Res<Option<TokenKind>> {
+        let word = self.word()?;
+        if self.pos == start {
+            // No byte consumed: refuse instead of looping.
+            return Err(LexError::AmbiguousConstruct);
+        }
+        if word
+            .parts
+            .iter()
+            .all(|p| matches!(p.kind, crate::token::PartKind::LineContinuation))
+        {
+            // `\<newline>` between words is blank space.
+            return Ok(None);
+        }
+        self.refuse_hidden_reserved_word(&word)?;
+        self.after_word(&word)?;
+        Ok(Some(match self.brace_operator(&word, mode) {
+            Some(op) => TokenKind::Operator(op),
+            None => TokenKind::Word(word),
+        }))
     }
 
     fn make(&self, kind: TokenKind, start: usize) -> Token {
@@ -728,6 +865,60 @@ impl<'a> Lexer<'a> {
         };
         self.redirect_end = Some(self.pos);
         Ok(Redirect { op, fd })
+    }
+
+    /// `{name[subscript]}` directly before a redirect operator: bash 5.2 and
+    /// later evaluate the subscript as arithmetic (a command in it runs) and
+    /// redirect the descriptor it names; other shells read a word and then the
+    /// redirection. The subscript is not parsed: a bounded flat scan (4096
+    /// bytes, up to the end of the input) refuses at any `}` directly followed
+    /// by `<` or `>` (not `<(`/`>(`), and also when the cap is reached
+    /// (ADR 0184).
+    fn refuse_subscripted_fd_name(&mut self) -> Res<()> {
+        if self.peek() != Some(b'{') {
+            return Ok(());
+        }
+        // Line continuations between `{`, the name and `[` are removed by the
+        // shell, so they are skipped here like any other byte of the name.
+        let skip_continuations = |mut at: usize| {
+            while self.peek_at(at) == Some(b'\\') && self.peek_at(at + 1) == Some(b'\n') {
+                at += 2;
+            }
+            at
+        };
+        let mut at = skip_continuations(1);
+        let name_start = at;
+        while self
+            .peek_at(at)
+            .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            at = skip_continuations(at + 1);
+        }
+        if at == name_start || self.peek_at(at) != Some(b'[') {
+            return Ok(());
+        }
+        const SCAN_CAP: usize = 4096;
+        let mut i = at + 1;
+        while i < SCAN_CAP {
+            match self.peek_at(i) {
+                None => return Ok(()),
+                Some(b'\\') if self.peek_at(i + 1) == Some(b'\n') => i += 1,
+                Some(b'}') => {
+                    let mut j = i + 1;
+                    while self.peek_at(j) == Some(b'\\') && self.peek_at(j + 1) == Some(b'\n') {
+                        j += 2;
+                    }
+                    if matches!(self.peek_at(j), Some(b'<' | b'>'))
+                        && self.peek_at(j + 1) != Some(b'(')
+                    {
+                        return Err(LexError::AmbiguousConstruct);
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        Err(LexError::AmbiguousConstruct)
     }
 
     /// Digits or `{name}` directly before `<` or `>`: the descriptor and the

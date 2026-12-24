@@ -4,6 +4,7 @@
 //! boundaries. Tokens plus the blanks (space, tab) and line continuations
 //! between them cover the input exactly.
 
+use crate::ast::Program;
 use crate::Span;
 
 /// One token of the command text.
@@ -84,10 +85,23 @@ pub enum PartKind {
     /// `` `…` `` without a backslash inside; the tokens inside. With a
     /// backslash the tokenizer reports [`LexError::EscapedBackticks`].
     Backticks(Vec<Token>),
-    /// `$((…))`; the parts of the expression.
+    /// `$((…))`; the parts of the expression. The parser also reads `$[…]`
+    /// this way (its span starts with `$[`).
     Arithmetic(Vec<WordPart>),
     /// `<(…)` (`input`) or `>(…)`; the tokens inside.
     ProcessSubstitution { input: bool, tokens: Vec<Token> },
+    /// `$(…)` read by the parser: the commands inside, as a tree. The
+    /// tokenizer alone ([`Lexer::tokenize`](crate::Lexer::tokenize)) returns
+    /// [`PartKind::CommandSubstitution`] instead.
+    CommandSubstitutionTree(Box<Program>),
+    /// `` `…` `` read by the parser: the commands inside (after the shell
+    /// removed the backslashes), as a tree with spans into the input.
+    BackticksTree(Box<Program>),
+    /// `<(…)` or `>(…)` read by the parser.
+    ProcessSubstitutionTree { input: bool, program: Box<Program> },
+    /// `${ …; }` (the value is the output) or `${| …; }` (`reply`: the value
+    /// is `REPLY`), read by the parser only.
+    FunctionSubstitutionTree { reply: bool, program: Box<Program> },
     /// `~` or `~user` at the start of a word.
     Tilde,
     /// One of `*`, `?`, `[`.
@@ -275,15 +289,18 @@ pub enum LexError {
     LineContinuation,
     /// A construct whose end the tokenizer cannot find with the shell's rules
     /// inside a nested list (`((…))`, `[[ … ]]`, extended glob groups,
-    /// `function` and `coproc`), or that bash reads depending on options.
+    /// `function` and `coproc`), that bash reads depending on options, or an
+    /// arithmetic text (`$((…))`, `$[…]`, a substring offset or length or a
+    /// subscript of `${…}`) that hides a command in an expansion or a quoted
+    /// value (ADR 0184).
     AmbiguousConstruct,
     /// A here-document delimiter whose text the tokenizer cannot compute as
     /// the shell does (`$'\n'` escapes, expansions inside the word).
     AmbiguousHereDocDelimiter,
     /// A backtick substitution with a backslash inside. The shell removes the
     /// backslashes before it reads the command, so the text has other byte
-    /// offsets than the input; until the parser decodes it (#1987) the
-    /// tokenizer refuses it instead of returning a part without tokens.
+    /// offsets than the input. The tokenizer alone refuses it instead of
+    /// returning a part without tokens; the parser decodes it (ADR 0184).
     EscapedBackticks,
 }
 
@@ -317,4 +334,52 @@ pub enum FlagKind {
     NonAsciiWhitespace,
     /// An invisible format character (zero-width, bidi control, BOM, …).
     InvisibleFormat,
+}
+
+/// Whether `parts`, which the shell evaluates as arithmetic, can hide a
+/// command from the tree (ADR 0184). The value of an expansion is evaluated
+/// again, and a subscript in it can run a command that no static text shows.
+/// So the text must hold no more than digits, names, operators and plain
+/// variable references: an expansion other than `$name`, `${name}`, `${#name}`
+/// or an arithmetic expansion (read and checked itself) hides code, and so do
+/// quoted or escaped text with a `[`, `$` or backtick, and a `$'…'` string
+/// with a backslash escape (`$'\x5b'` is a `[` that the text does not show).
+/// Every arithmetic context asks this one question: the operands of `${…}`,
+/// subscripts, `$((…))`, `$[…]`, `((…))`, `for ((…))` and `[[ … -eq … ]]`.
+pub(crate) fn hides_arithmetic_code(parts: &[WordPart], input: &str) -> bool {
+    hides_code(parts, input, false)
+}
+
+fn hides_code(parts: &[WordPart], input: &str, quoted: bool) -> bool {
+    parts.iter().any(|part| match &part.kind {
+        PartKind::Parameter(parameter) => match parameter.prefix {
+            // The length is a number. A subscript was checked when it was read.
+            ParamPrefix::Length => parameter.op.is_some(),
+            ParamPrefix::None => parameter.subscript.is_some() || parameter.op.is_some(),
+            ParamPrefix::Indirect => true,
+        },
+        PartKind::DoubleQuoted(inner) | PartKind::LocaleQuoted(inner) => {
+            hides_code(inner, input, true)
+        }
+        PartKind::AnsiCQuoted => part
+            .span
+            .slice(input)
+            // Without the `$'` that opens it.
+            .is_none_or(|text| text.contains('\\') || has_code_byte(text.get(2..).unwrap_or(""))),
+        PartKind::SingleQuoted | PartKind::Escape => {
+            part.span.slice(input).is_none_or(has_code_byte)
+        }
+        PartKind::Literal => quoted && part.span.slice(input).is_none_or(has_code_byte),
+        // Refused when it was read, unless its text is plain itself.
+        PartKind::Arithmetic(_) => false,
+        PartKind::LineContinuation
+        | PartKind::Tilde
+        | PartKind::Glob
+        | PartKind::BraceExpansion => false,
+        _ => true,
+    })
+}
+
+fn has_code_byte(text: &str) -> bool {
+    text.bytes().any(|b| matches!(b, b'[' | b'$' | b'`'))
 }

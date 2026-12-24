@@ -173,7 +173,7 @@ fn braced_parameter_operators() {
 
 #[test]
 fn parameter_prefix_subscript_and_special_names() {
-    let input = "${#a} ${!a} ${a[1]} ${#} ${!a*} ${a[$((1))]:-x}";
+    let input = "${#a} ${!a} ${a[1]} ${#} ${!a*} ${a[$i]:-x}";
     let w = words(input);
     let param = |i: usize| match &w[i].parts[0].kind {
         PartKind::Parameter(p) => p.clone(),
@@ -189,7 +189,7 @@ fn parameter_prefix_subscript_and_special_names() {
     );
     assert!(matches!(
         param(5).subscript.as_ref().map(|s| &s[0].kind),
-        Some(PartKind::Arithmetic(_))
+        Some(PartKind::Parameter(_))
     ));
 }
 
@@ -295,7 +295,7 @@ fn backticks_with_a_backslash_are_an_error_in_every_context() {
 
 #[test]
 fn arithmetic_expansions() {
-    let input = "echo $((1 + (2*3))) $(( $(echo 1) ))";
+    let input = "echo $((1 + (2*3))) $(( $n + 1 ))";
     let w = words(input);
     assert!(matches!(&w[1].parts[0].kind, PartKind::Arithmetic(_)));
     let PartKind::Arithmetic(inner) = &w[2].parts[0].kind else {
@@ -303,7 +303,16 @@ fn arithmetic_expansions() {
     };
     assert!(inner
         .iter()
-        .any(|p| matches!(p.kind, PartKind::CommandSubstitution(_))));
+        .any(|p| matches!(p.kind, PartKind::Parameter(_))));
+    // The value of a substitution in it is evaluated again, and can hold a
+    // subscript with a command: refused (ADR 0184).
+    for input in [
+        "echo $(( $(echo 1) ))",
+        "echo $[ $(echo 1) ]",
+        "echo $(( ${x:-1} ))",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
 }
 
 #[test]
@@ -422,6 +431,53 @@ fn every_redirection() {
             RedirectOp::HereString,
         ]
     );
+}
+
+#[test]
+fn a_subscripted_descriptor_name_is_refused() {
+    // bash 5.2+ evaluates the subscript as arithmetic and redirects the
+    // descriptor; other shells read a word and then the redirection.
+    for input in [
+        "cmd {a[1]}>f",
+        "cmd {a[$(id)]}>f",
+        "cmd {a[`id`]}<f",
+        "cmd {a[x y]}>>f",
+        "cmd {a[1]}>&2",
+        "cmd {a[1]}<<E",
+        "cmd {a[$(}>f",
+        "cmd {a[1}>f x",
+        "cmd {a[b[1]]}>f",
+        "cmd {a[1]}\\\n>f",
+        "cmd {a[$(id)]\\\n}>f",
+        // The subscript may span lines (quotes, substitutions).
+        "cmd {a[\"\n\"]}>f",
+        "cmd {a[$(id\n)]}>f",
+        "cmd {a[1\n]}>f",
+        // Continuations between `{`, the name and `[` are removed by the shell.
+        "cmd {\\\na[1]}>f",
+        "cmd {a\\\n[1]}>f",
+        "cmd {a\\\nb[1]}>f",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    // No operator after it, or no closing bracket: an ordinary word.
+    for input in ["echo {a[1]}", "echo {a[1]}x>f", "echo {a[1]} \n>f"] {
+        assert!(
+            !lex(input)
+                .tokens
+                .iter()
+                .any(|t| matches!(t.kind, TokenKind::Error(_))),
+            "{input:?}"
+        );
+    }
+}
+
+#[test]
+fn a_subscripted_descriptor_scan_is_bounded() {
+    // Repeated and nested unclosed forms stay linear: each word scans at
+    // most a constant number of bytes, and a scan that hits the cap refuses.
+    let long = format!("cmd {{a[{}", "{a[".repeat(20_000));
+    assert_eq!(error_of(&long), LexError::AmbiguousConstruct);
 }
 
 #[test]
