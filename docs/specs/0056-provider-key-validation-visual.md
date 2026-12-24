@@ -66,7 +66,9 @@ Text dargestellt, nicht als HTML. Der Hinweis ist rein informativ: Er ändert
 nicht, welche Anbieter wählbar sind, blockiert oder verändert das Speichern
 nicht und beeinflusst weder Filter, Risikoeinstufung noch Bestätigung.
 Er erscheint nur, solange die Risiko-Zweitmeinung eingeschaltet ist, und nicht im
-Anbieter-Listeneintrag.
+Anbieter-Listeneintrag. Schlägt die Darstellung eines Komponenten-Hinweises fehl,
+bleibt der Hinweis leer; Auswahl und Speichern funktionieren weiter, und bei einem
+anderen gewählten Anbieter wird er erneut versucht.
 
 ## Akzeptanzfälle
 

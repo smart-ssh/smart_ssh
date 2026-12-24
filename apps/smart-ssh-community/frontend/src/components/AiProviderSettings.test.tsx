@@ -1634,6 +1634,19 @@ describe("AiProviderSettings provider grid and risk switches (issue #1377)", () 
       errSpy.mockRestore();
     });
 
+    it("renders the notice again after a failure once another provider is selected", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      register(({ providerId }) => {
+        if (providerId === "e1") throw new Error("boom");
+        return <span>notice for {providerId}</span>;
+      });
+      const select = await mountWith("e1", [extProvider("e1", "ext"), extProvider("e2", "ext")]);
+      await waitFor(() => expect(errSpy).toHaveBeenCalled());
+      fireEvent.change(select, { target: { value: "e2" } });
+      expect(await screen.findByText("notice for e2")).toBeTruthy();
+      errSpy.mockRestore();
+    });
+
     it("shows no notice without a roleNotice", async () => {
       register();
       await mountWith("e1", [extProvider("e1", "ext")]);
