@@ -441,6 +441,13 @@ async fn test_outcome_details_do_not_depend_on_the_text() {
     })
     .await;
     assert_eq!(timed_out, d(None, CommandEnd::TimedOut));
+    // A backend that reports no details for a result it produced.
+    let unreported = end(ActionOutcome::Approved {
+        summary: "x".into(),
+        details: None,
+    })
+    .await;
+    assert_eq!(unreported, d(None, CommandEnd::Completed));
     for no_result in [
         ActionOutcome::Failed {
             message: "x".into(),

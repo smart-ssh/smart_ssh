@@ -1281,6 +1281,28 @@ mod tests {
         }
     }
 
+    /// Issue #1740: a command whose session closed has no result and ends
+    /// as `Failed`; an action that is no command carries no details.
+    #[test]
+    fn test_session_closed_details_only_for_a_command() {
+        let inner = TestEmitter::default();
+        let cancellations = Arc::new(app_logic::confirmation::ConfirmationRegistry::new());
+        let command = CaptureEmitter::new(
+            &inner,
+            mcp_server::ApprovalSignal::channel().0,
+            Some(cancellations),
+        );
+        assert_eq!(
+            details_of(&command.into_outcome(true)),
+            Some(CommandOutcomeDetails {
+                exit_code: None,
+                end: CommandEnd::Failed
+            })
+        );
+        let other = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
+        assert_eq!(details_of(&other.into_outcome(true)), None);
+    }
+
     /// Ein Ergebnis oder ein Filter-`Deny`, das vor dem Schließen schon
     /// feststand, wird durch das Schließen nicht umgedeutet.
     #[test]

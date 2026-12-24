@@ -720,3 +720,33 @@ async fn test_get_server_notes_with_an_oversized_id_logs_no_id_text() {
         .iter()
         .any(|l| l.contains("get_server_notes") && l.contains("\"server_id\":\"invalid\"")));
 }
+
+/// Issue #1740: the tool result of `propose_command` does not change with the
+/// structured details of the outcome (default path byte-identical).
+#[test]
+fn test_tool_result_is_identical_with_and_without_details() {
+    let result = |details| {
+        serde_json::to_string(&outcome_to_tool_result(ActionOutcome::Approved {
+            summary: "Exit-Code: 2\n\nout".to_string(),
+            details,
+        }))
+        .unwrap()
+    };
+    let with = Some(crate::CommandOutcomeDetails {
+        exit_code: Some(2),
+        end: crate::CommandEnd::Completed,
+    });
+    assert_eq!(result(None), result(with));
+    let failed = |details| {
+        serde_json::to_string(&outcome_to_tool_result(ActionOutcome::Failed {
+            message: "boom".to_string(),
+            details,
+        }))
+        .unwrap()
+    };
+    let timed_out = Some(crate::CommandOutcomeDetails {
+        exit_code: None,
+        end: crate::CommandEnd::TimedOut,
+    });
+    assert_eq!(failed(None), failed(timed_out));
+}
