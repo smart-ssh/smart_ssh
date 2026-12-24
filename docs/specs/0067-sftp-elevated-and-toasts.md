@@ -206,6 +206,16 @@ Prüfungen aus A1–A3 bleiben unverändert.
 - **Expliziter Umschalter** je Dateibrowser-Ansicht („Mit erhöhten
   Rechten“), **nie** standardmäßig an und **nicht gespeichert**: Nach
   Verbindungstrennung oder App-Neustart ist er wieder aus.
+- **Fokus** (Issue #2059): Der Umschalter bleibt während der Prüfung
+  fokussierbar (nur als nicht verfügbar markiert). Schließt der Fehler-
+  oder der unsichere-sftp-server-Dialog, geht der Fokus zurück auf ihn.
+  Bricht der Nutzer den Beenden-Dialog ab, geht der Fokus dorthin zurück,
+  wo der Dialog geöffnet wurde: auf den Umschalter, wenn er über ihn kam,
+  auf „Erhöhte Rechte beenden“, wenn er über das Banner kam; bestätigt er
+  ihn, endet der Modus und der Fokus wird nicht gesetzt. Beginnt der Modus, wandert der Fokus auf „Erhöhte Rechte
+  beenden“ im Banner, aber nur, wenn er sonst verloren wäre; hat der Nutzer
+  ihn währenddessen selbst gesetzt, bleibt er dort. Eine dabei gehaltene Enter- oder
+  Leertaste (Wiederholung) beendet den Modus nicht sofort wieder.
 - **Unübersehbare Kennzeichnung**, solange aktiv: farbiger Rahmen um den
   Browser und ein Banner „Erhöhte Rechte: root“ (bzw. Zielnutzer). Die
   Kennzeichnung bleibt auch bei verborgener Dateien-Ansicht sichtbar.

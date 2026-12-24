@@ -7,16 +7,16 @@
 //! Direktiven. Es legt nichts an.
 //!
 //! Der Plan ist zugleich die Vorschau (§3.1.7) und das, was bestätigt
-//! ausgeführt wird. Genau deshalb liegt er hier und nicht in `app-shell`:
+//! ausgeführt wird. Genau deshalb liegt er hier und nicht in `app-logic`:
 //! Wären es zwei Objekte, liefen Vorschau und Ergebnis früher oder später
 //! auseinander.
 //!
 //! Wer die Dateien beschafft und `Include` auflöst — mit Tiefe,
-//! Schleifenerkennung und den Gesamtgrenzen aus §3.3 — ist `app-shell`
+//! Schleifenerkennung und den Gesamtgrenzen aus §3.3 — ist `app-logic`
 //! (§4.1). Diese Trennung ist der Grund, warum die Rekursion überhaupt
 //! begrenzbar ist (§4.1).
 //!
-//! **Eigener Parser, keine Abhängigkeit** (§4.2, ADR 0074 und §4.2): Die
+//! **Eigener Parser, keine Abhängigkeit** (§4.2, ADR 0074): Die
 //! Messung aus ADR 0074 hat `ssh2-config` 0.7.2 verworfen — unter anderem,
 //! weil sie keine Zeilennummern liefert (§3.1.5), `Include` selbst gegen
 //! `$HOME/.ssh` auflöst und einen `Match`-Block in den vorhergehenden
@@ -24,8 +24,8 @@
 //!
 //! Die **Gegenrichtung** — Profile nach `ssh_config` schreiben (§3.2) —
 //! liegt in [`export`]. Beide Richtungen teilen sich [`quoting`]: welche
-//! Zeichen ein Wert quoten braucht, ist eine Eigenschaft des Formats, nicht
-//! der Leserichtung (§4.2 (Zitier- und Trennerregeln)).
+//! Zeichen ein Wert quotiert werden muss, ist eine Eigenschaft des Formats, nicht
+//! der Leserichtung (§4.2, Zitier- und Trennerregeln).
 
 pub mod export;
 pub mod parser;

@@ -53,10 +53,13 @@ export function ElevationControls({
     >
       <Button
         variant="bare"
-        onClick={() => onToggleElevation("root")}
-        disabled={enablingElevation}
+        onClick={() => {
+          if (!enablingElevation) onToggleElevation("root");
+        }}
+        // Not `disabled`: a disabled button loses the focus, and the dialogs that follow the check could then not give it back (issue #2059).
+        aria-disabled={enablingElevation || undefined}
         title={t("fileElevation.toggleTitle")}
-        className={`${WARNING_OUTLINE} gap-1.5 px-3.5`}
+        className={`${WARNING_OUTLINE} gap-1.5 px-3.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
       >
         {enablingElevation ? t("fileElevation.enabling") : <><Icon name="lock" />{t("fileElevation.toggle")}</>}
       </Button>

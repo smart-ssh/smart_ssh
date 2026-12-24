@@ -127,18 +127,25 @@ pub(super) fn stored_settings(
     Ok(entries)
 }
 
-/// The trusted host keys in the form the backup stores them.
-pub(super) fn host_key_rows(host_keys: &DatabaseHostKeyStore) -> Vec<HostKeyRow> {
+/// The trusted host keys in the form the backup stores them. While the store
+/// cannot show what is stored, its map is empty although keys exist: a backup
+/// built from it would silently lack them, so this refuses
+/// (`entries_unless_restart_required` checks under the same lock as the read).
+pub(super) fn host_key_rows(
+    host_keys: &DatabaseHostKeyStore,
+) -> Result<Vec<HostKeyRow>, BackupOpError> {
     let b64 = base64::engine::general_purpose::STANDARD;
-    host_keys
-        .entries()
+    let entries = host_keys
+        .entries_unless_restart_required()
+        .ok_or(BackupOpError::HostKeysRestart)?;
+    Ok(entries
         .into_iter()
         .map(|(host, port, raw)| HostKeyRow {
             host,
             port,
             raw_key: b64.encode(raw),
         })
-        .collect()
+        .collect())
 }
 
 impl Snapshot {
@@ -213,7 +220,7 @@ impl Snapshot {
         store: &SqliteBackupStore,
         host_keys: &DatabaseHostKeyStore,
     ) -> Result<(Snapshot, Vec<SecuritySettingEntry>), BackupOpError> {
-        let host_keys = host_key_rows(host_keys);
+        let host_keys = host_key_rows(host_keys)?;
         let db = store.read_snapshot().await?;
         let stored = stored_settings(&db)?;
         Ok((Snapshot::from_parts(db, host_keys)?, stored))

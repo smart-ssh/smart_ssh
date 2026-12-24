@@ -632,6 +632,7 @@
     "SSH_SESSION_CLOSED": "Forbindelsen til serveren gik tabt. Opret forbindelse igen for at fortsætte.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Forbindelsen blev annulleret, fordi værtsnøglen ikke blev bekræftet. Stoler du på serveren, så opret forbindelse igen og kontrollér fingeraftrykket.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Forespørgslen om værtsnøglen blev ikke besvaret i tide; nøglen blev ikke betroet. Opret forbindelse igen.",
+    "HOST_KEYS_RESTART_REQUIRED": "De betroede værtsnøgler kunne ikke genindlæses efter en import. Genstart Smart SSH, og prøv igen.",
     "SSH_CONNECTION_ABANDONED": "Forbindelsesforsøget blev annulleret (f.eks. fordi appen blev genindlæst, mens forespørgslen om værtsnøglen var åben). Opret forbindelse igen.",
     "SSH_CONNECT_CANCELLED": "Forbindelsen blev annulleret.",
     "AI_AUTH_FAILED": "Godkendelse hos AI-udbyderen mislykkedes – kontrollér API-nøglen",
@@ -1694,7 +1695,7 @@
       "counts": "Gendannet: {{servers}} servere, {{groups}} mapper, {{rules}} regler, {{notes}} noter, {{aiProviders}} AI-udbydere.",
       "safety": "Sikkerhedskopi af dine tidligere data: {{path}}",
       "folder": "Dine tidligere servere ligger i mappen “{{name}}”.",
-      "hostKeysPending": "De betroede værtsnøgler fuldføres ved næste start.",
+      "hostKeysRestart": "Genstart Smart SSH, så de gendannede betroede værtsnøgler træder i kraft. Indtil da afvises forbindelser til servere.",
       "done": "Færdig"
     },
     "errors": {
