@@ -481,5 +481,12 @@ async fn test_outcome_text_is_the_same_with_and_without_details() {
         exit_code: Some(1),
         end: CommandEnd::Completed,
     });
-    assert_eq!(text(None).await, text(with).await);
+    let plain = text(None).await;
+    assert_eq!(plain, text(with).await);
+    // Fixed expectation: the text carries the summary and nothing of the details.
+    assert!(plain.contains("Exit-Code: 1"), "{plain}");
+    assert!(
+        !plain.contains("Completed") && !plain.contains("exit_code"),
+        "{plain}"
+    );
 }

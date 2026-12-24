@@ -736,7 +736,10 @@ fn test_tool_result_is_identical_with_and_without_details() {
         exit_code: Some(2),
         end: crate::CommandEnd::Completed,
     });
-    assert_eq!(result(None), result(with));
+    let plain = result(None);
+    assert_eq!(plain, result(with));
+    assert!(plain.contains("Exit-Code: 2"), "{plain}");
+    assert!(!plain.contains("Completed"), "{plain}");
     let failed = |details| {
         serde_json::to_string(&outcome_to_tool_result(ActionOutcome::Failed {
             message: "boom".to_string(),
@@ -748,5 +751,8 @@ fn test_tool_result_is_identical_with_and_without_details() {
         exit_code: None,
         end: crate::CommandEnd::TimedOut,
     });
-    assert_eq!(failed(None), failed(timed_out));
+    let plain = failed(None);
+    assert_eq!(plain, failed(timed_out));
+    assert!(plain.contains("boom"), "{plain}");
+    assert!(!plain.contains("TimedOut"), "{plain}");
 }
