@@ -416,10 +416,8 @@ impl SessionTransport {
     /// [`Session::replace_connection`] calls this, so transport and the
     /// normal SFTP channel are always replaced together.
     async fn replace(&self, transport: Box<dyn SshTransport>) {
-        // Swap watch, transport, epoch and `closed` while holding the
-        // transport lock: `Session::open_shell_on` captures its connection
-        // under the same lock, so it sees either the old or the new
-        // connection entirely (issue #2219).
+        // Swap everything under the transport lock, which `open_shell_on`
+        // also holds when it captures its connection (issue #2219).
         let mut inner = self.inner.lock().await;
         *lock_tolerating_poison(&self.loss_watch) = transport.connection_loss_watch();
         *inner = transport;

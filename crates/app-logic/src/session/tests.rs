@@ -1626,8 +1626,7 @@ mod shell_ends_at_once {
     }
 
     /// Issue #2219: a reconnect queued on the transport lock ahead of the shell
-    /// open is complete before the open captures its connection, so the shell
-    /// of the new connection is not counted as replaced.
+    /// open is complete before the open captures its connection.
     #[tokio::test(start_paused = true)]
     async fn test_shell_opened_behind_a_queued_reconnect_is_on_the_new_connection() {
         let session = Arc::new(dummy_session(ServerId::new()));
@@ -1661,9 +1660,8 @@ mod shell_ends_at_once {
         assert!(!opened_on.replaced(&session));
     }
 
-    /// Issue #2219: a reconnect landing between the connection snapshot (taken
-    /// before the shell opens) and the actor spawn must not make the old
-    /// shell count against the new connection.
+    /// Issue #2219: a reconnect between the connection snapshot and the actor
+    /// spawn must not make the old shell (EOF at once) count against the new one.
     #[tokio::test(start_paused = true)]
     async fn test_reconnect_between_shell_open_and_actor_spawn_is_not_adopted() {
         let session = Arc::new(dummy_session(ServerId::new()));
@@ -1696,7 +1694,6 @@ mod shell_ends_at_once {
             emitter.clone(),
             &test_scope(),
         );
-        // The old shell hits EOF at once.
         drop(shell_out);
         let _ = ended.await;
         assert_eq!(session.capabilities().shell, ShellCapability::Unknown);
