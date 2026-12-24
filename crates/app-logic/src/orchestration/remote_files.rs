@@ -459,13 +459,13 @@ async fn hash_old_content(
 
 /// Regulärer (nicht-privilegierter) Schreibversuch per SFTP: Backup (falls
 /// die Datei existiert) + eigentliches Schreiben, in dieser Reihenfolge
-/// (Spec 0020, Abschnitt 4.2, Punkt 4: "vor jedem Überschreiben"). Gibt den
-/// Backup-Pfad sowie Größe und Hash der gesicherten Bytes zurück, falls ein
-/// Backup angelegt wurde. Nach dem Anlegen des Backups werden dessen Hash
-/// (und `stat`) gegen die geprüfte Vorschau verglichen
-/// (`differs_from_read`); bei Abweichung wird das Backup wieder entfernt und
-/// nicht geschrieben. Ein
-/// `SshError::SftpPermissionDenied` an beliebiger Stelle signalisiert dem
+/// (Spec 0020, Abschnitt 4.2, Punkt 4: "vor jedem Überschreiben"). Gibt
+/// `WriteStep::Written` mit Backup-Pfad, Größe und Hash der gesicherten Bytes
+/// zurück (falls ein Backup angelegt wurde) oder `WriteStep::BaseChanged`.
+/// Vor dem Schreiben wird der Hash der gesicherten Bytes (Backup-Lesung, sonst
+/// nur `stat` bzw. Nicht-Existenz) gegen die geprüfte Vorschau verglichen
+/// (`differs_from_read`); bei Abweichung wird ein angelegtes Backup wieder
+/// entfernt und nicht geschrieben. Ein
 /// Aufrufer, dass Abschnitt 4.3 (Sudo-Rechte-Fallback) greifen sollte.
 async fn write_via_sftp_with_backup(
     session: &Session,
