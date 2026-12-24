@@ -611,6 +611,15 @@ mod after_second_opinion {
     /// `change` (and a stop if `stop`) while it waits. After an escalation the
     /// confirmation is answered with `click` right when the event arrives.
     async fn run(change: Change, stop: bool, click: ActionUserDecision) -> Outcome {
+        run_as(change, stop, click, ActionOrigin::Internal).await
+    }
+
+    async fn run_as(
+        change: Change,
+        stop: bool,
+        click: ActionUserDecision,
+        origin: ActionOrigin,
+    ) -> Outcome {
         let mut server = ssh_manager_core::testing::ServerBuilder::new().build();
         server.tags = vec!["old-tag".to_string()];
         let id = server.id;
@@ -641,7 +650,7 @@ mod after_second_opinion {
             &NoApprovalObserver,
             store.as_ref(),
             &confirmations,
-            ActionOrigin::Internal,
+            origin,
             test_fresh_rejection_flag(),
         );
         let driver = async {
