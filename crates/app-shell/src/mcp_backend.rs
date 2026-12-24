@@ -423,11 +423,12 @@ impl<'a> CaptureEmitter<'a> {
             };
         }
         if let Some(error) = self.error.into_inner().expect("Mutex vergiftet") {
-            let end = if error.code.as_deref() == Some(SSH_TIMEOUT_CODE) {
-                CommandEnd::TimedOut
-            } else {
-                CommandEnd::Failed
-            };
+            let end =
+                if error.code.as_deref() == Some(ssh_manager_core::ssh::SshError::Timeout.code()) {
+                    CommandEnd::TimedOut
+                } else {
+                    CommandEnd::Failed
+                };
             return ActionOutcome::Failed {
                 message: error.text,
                 details: command_failure_details(is_command, end),
@@ -548,10 +549,6 @@ impl ApprovalObserver for CaptureEmitter<'_> {
         }
     }
 }
-
-/// Error code of a command whose server did not answer in time
-/// (`SshError::Timeout`, `ssh-transport`).
-const SSH_TIMEOUT_CODE: &str = "SSH_TIMEOUT";
 
 /// The structured end of a command from its `chat-action-result` payload
 /// (issue #1740), read from the typed fields, never from the formatted text.
