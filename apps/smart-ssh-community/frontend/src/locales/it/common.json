@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Imposti un'applicazione locale per ciascuna estensione di file da usare con \"Apri localmente\". Senza una voce viene usata l'applicazione predefinita del sistema operativo.",
     "extensionLabel": "Estensione del file",
-    "appPathPlaceholder": "Percorso dell'applicazione",
-    "browse": "Sfoglia…",
+    "chooseProgram": "Scegli programma…",
     "remove": "Rimuovi riga",
     "addRow": "+ Associazione",
-    "save": "Salva",
-    "saved": "Salvato!",
-    "saveFailed": "Salvataggio non riuscito.",
     "loadFailed": "Impossibile caricare le associazioni dei tipi di file.",
-    "pickAppTitle": "Seleziona applicazione"
+    "pickAppTitle": "Seleziona applicazione",
+    "invalidExtension": "Inserisci una sola estensione come .conf, senza spazi, barre o altri punti."
   },
   "featureLocked": {
     "title": "Questa funzione richiede un piano a pagamento",
@@ -441,7 +438,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Comando — modificabile",
-    "hiddenCharsHint": "Contiene caratteri nascosti mostrati come sequenze di escape; modificando, vengono inviati così come sono scritti.",
+    "hiddenCharsHint": "Contiene caratteri nascosti mostrati come sequenze di escape. Dopo una modifica, rimuovili per eseguire il comando.",
+    "hiddenCharsBlocked": "Il comando modificato contiene caratteri nascosti o le loro sequenze di escape: {{escapes}}. Rimuovili per eseguirlo.",
     "execute": "Esegui",
     "deny": "Nega",
     "scopeThisServer": "Questo server",

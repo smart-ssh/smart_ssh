@@ -4,10 +4,13 @@
 // dort separat getestet) — hier geht es nur um "pro Typ gesetzt": die
 // Einstellungs-UI selbst.
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { open } from "@tauri-apps/plugin-dialog";
 import { I18nextProvider } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
-import { loadFileTypeApps, saveFileTypeApps } from "../settings/fileTypeSettings";
+import {
+  loadFileTypeApps,
+  pickFileTypeProgram,
+  removeFileTypeProgram,
+} from "../settings/fileTypeSettings";
 import { testI18n } from "../testI18n";
 import { FileTypeSettings } from "./FileTypeSettings";
 
@@ -16,13 +19,10 @@ vi.mock("../settings/fileTypeSettings", async (importOriginal) => {
   return {
     ...actual,
     loadFileTypeApps: vi.fn(),
-    saveFileTypeApps: vi.fn(),
+    pickFileTypeProgram: vi.fn(),
+    removeFileTypeProgram: vi.fn(),
   };
 });
-
-vi.mock("@tauri-apps/plugin-dialog", () => ({
-  open: vi.fn(),
-}));
 
 function renderSettings() {
   return render(
@@ -41,51 +41,117 @@ async function settleInitialLoad() {
   });
 }
 
-describe("FileTypeSettings (Spec 0054, Teil 5)", () => {
-  it("shows previously saved mappings", async () => {
+async function addDraftRow(extension: string) {
+  fireEvent.click(screen.getByText("+ Zuordnung"));
+  fireEvent.change(screen.getByPlaceholderText(".conf"), { target: { value: extension } });
+}
+
+describe("FileTypeSettings (Spec 0054, Teil 5; issue #2111)", () => {
+  it("shows previously stored programs as text, without a path input", async () => {
     vi.mocked(loadFileTypeApps).mockResolvedValue({ ".conf": "/usr/bin/code" });
 
     renderSettings();
 
-    expect(await screen.findByDisplayValue(".conf")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("/usr/bin/code")).toBeInTheDocument();
+    expect(await screen.findByText("/usr/bin/code")).toBeInTheDocument();
+    expect(screen.getByText(".conf")).toBeInTheDocument();
+    // Only the extension of a new row is a text field; there is none for a program.
+    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
   });
 
-  it("adds a row, fills it in, and saves a normalized extension", async () => {
+  it("'Programm wählen…' stores the program the backend picked, for the normalized extension", async () => {
     vi.mocked(loadFileTypeApps).mockResolvedValue({});
-    vi.mocked(saveFileTypeApps).mockResolvedValue(undefined);
+    vi.mocked(pickFileTypeProgram).mockResolvedValue("/usr/bin/less");
+    renderSettings();
+    await settleInitialLoad();
 
+    await addDraftRow("LOG");
+    fireEvent.click(screen.getByText("Programm wählen…"));
+
+    expect(await screen.findByText("/usr/bin/less")).toBeInTheDocument();
+    expect(pickFileTypeProgram).toHaveBeenCalledWith(".log", expect.any(String));
+    expect(screen.getByText(".log")).toBeInTheDocument();
+  });
+
+  it("a second draft row of the same extension is dropped when the first one gets its program", async () => {
+    vi.mocked(loadFileTypeApps).mockResolvedValue({});
+    vi.mocked(pickFileTypeProgram).mockResolvedValue("/usr/bin/less");
     renderSettings();
     await settleInitialLoad();
 
     fireEvent.click(screen.getByText("+ Zuordnung"));
-    const extensionInput = screen.getByPlaceholderText(".conf");
-    fireEvent.change(extensionInput, { target: { value: "LOG" } });
-    const pathInput = screen.getByPlaceholderText("Pfad zum Programm");
-    fireEvent.change(pathInput, { target: { value: "/usr/bin/less" } });
+    fireEvent.click(screen.getByText("+ Zuordnung"));
+    const inputs = screen.getAllByPlaceholderText(".conf");
+    fireEvent.change(inputs[0], { target: { value: "log" } });
+    fireEvent.change(inputs[1], { target: { value: "LOG" } });
+    fireEvent.click(screen.getAllByText("Programm wählen…")[0]);
 
-    fireEvent.click(screen.getByText("Speichern"));
-
-    await waitFor(() =>
-      expect(saveFileTypeApps).toHaveBeenCalledWith({ ".log": "/usr/bin/less" }),
-    );
-    expect(await screen.findByText("Gespeichert!")).toBeVisible();
+    expect(await screen.findByText("/usr/bin/less")).toBeInTheDocument();
+    expect(screen.getAllByTestId("file-type-program")).toHaveLength(1);
+    expect(screen.queryAllByPlaceholderText(".conf")).toHaveLength(0);
   });
 
-  it("drops incomplete rows (only an extension or only a path) silently on save", async () => {
+  it("an extension the backend would refuse shows a translated hint and cannot be chosen", async () => {
     vi.mocked(loadFileTypeApps).mockResolvedValue({});
-    vi.mocked(saveFileTypeApps).mockResolvedValue(undefined);
+    vi.mocked(pickFileTypeProgram).mockClear();
+    renderSettings();
+    await settleInitialLoad();
 
+    await addDraftRow("tar.gz");
+    const hint = await screen.findByText(/Gib genau eine Endung/);
+    expect(hint).toHaveAttribute("role", "alert");
+    expect(screen.getByPlaceholderText(".conf")).toHaveAttribute("aria-describedby", hint.id);
+    expect(screen.getByText("Programm wählen…").closest("button")).toBeDisabled();
+    expect(pickFileTypeProgram).not.toHaveBeenCalled();
+  });
+
+  it("a stored program of an extension that cannot be entered today can be re-chosen", async () => {
+    vi.mocked(loadFileTypeApps).mockResolvedValue({ ".tar.gz": "/usr/bin/old" });
+    vi.mocked(pickFileTypeProgram).mockResolvedValue("/usr/bin/new");
+    renderSettings();
+    await screen.findByText("/usr/bin/old");
+
+    fireEvent.click(screen.getByText("Programm wählen…"));
+    expect(await screen.findByText("/usr/bin/new")).toBeInTheDocument();
+    expect(pickFileTypeProgram).toHaveBeenCalledWith(".tar.gz", expect.any(String));
+  });
+
+  it("cancelling the picker leaves the row unchanged", async () => {
+    vi.mocked(loadFileTypeApps).mockResolvedValue({ ".conf": "/usr/bin/code" });
+    vi.mocked(pickFileTypeProgram).mockResolvedValue(null);
+    renderSettings();
+    await screen.findByText("/usr/bin/code");
+
+    fireEvent.click(screen.getByText("Programm wählen…"));
+
+    await waitFor(() => expect(pickFileTypeProgram).toHaveBeenCalled());
+    expect(await screen.findByText("/usr/bin/code")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the translated error for a refused program and keeps the row without a program", async () => {
+    vi.mocked(loadFileTypeApps).mockResolvedValue({});
+    vi.mocked(pickFileTypeProgram).mockRejectedValue({
+      message: "refused",
+      code: "EDIT_COPY_PROGRAM_REFUSED",
+    });
+    renderSettings();
+    await settleInitialLoad();
+
+    await addDraftRow("sh");
+    fireEvent.click(screen.getByText("Programm wählen…"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Dieses Programm kann nicht/);
+    expect(screen.getByDisplayValue("sh")).toBeInTheDocument();
+  });
+
+  it("needs an extension before a program can be chosen", async () => {
+    vi.mocked(loadFileTypeApps).mockResolvedValue({});
     renderSettings();
     await settleInitialLoad();
 
     fireEvent.click(screen.getByText("+ Zuordnung"));
-    fireEvent.change(screen.getByPlaceholderText(".conf"), { target: { value: ".conf" } });
-    // Pfad bleibt leer.
 
-    fireEvent.click(screen.getByText("Speichern"));
-
-    await waitFor(() => expect(saveFileTypeApps).toHaveBeenCalledWith({}));
+    expect(screen.getByText("Programm wählen…").closest("button")).toBeDisabled();
   });
 
   it("renders the remove buttons icon-only, keeping the accessible name", async () => {
@@ -98,33 +164,33 @@ describe("FileTypeSettings (Spec 0054, Teil 5)", () => {
     }
   });
 
-  it("removes a row without touching the others", async () => {
+  it("removes a stored row through the backend without touching the others", async () => {
     vi.mocked(loadFileTypeApps).mockResolvedValue({
       ".conf": "/usr/bin/code",
       ".log": "/usr/bin/less",
     });
-    vi.mocked(saveFileTypeApps).mockResolvedValue(undefined);
-
+    vi.mocked(removeFileTypeProgram).mockResolvedValue(undefined);
     renderSettings();
-    await screen.findByDisplayValue(".conf");
+    await screen.findByText(".conf");
 
-    const removeButtons = screen.getAllByTitle("Zeile entfernen");
-    fireEvent.click(removeButtons[0]);
+    fireEvent.click(screen.getAllByTitle("Zeile entfernen")[0]);
 
-    expect(screen.queryByDisplayValue(".conf")).not.toBeInTheDocument();
-    expect(screen.getByDisplayValue(".log")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(".conf")).not.toBeInTheDocument());
+    expect(removeFileTypeProgram).toHaveBeenCalledWith(".conf");
+    expect(screen.getByText(".log")).toBeInTheDocument();
   });
 
-  it("'Durchsuchen…' fills the path field from the native file dialog", async () => {
-    vi.mocked(loadFileTypeApps).mockResolvedValue({ ".conf": "" });
-    vi.mocked(open).mockResolvedValue("/Applications/Code.app");
-
+  it("removes a draft row without calling the backend", async () => {
+    vi.mocked(loadFileTypeApps).mockResolvedValue({});
+    vi.mocked(removeFileTypeProgram).mockClear();
     renderSettings();
-    await screen.findByDisplayValue(".conf");
+    await settleInitialLoad();
 
-    fireEvent.click(screen.getByText("Durchsuchen…"));
+    await addDraftRow("md");
+    fireEvent.click(screen.getByTitle("Zeile entfernen"));
 
-    expect(await screen.findByDisplayValue("/Applications/Code.app")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("md")).not.toBeInTheDocument();
+    expect(removeFileTypeProgram).not.toHaveBeenCalled();
   });
 
   it("shows a visible error instead of crashing when loading fails", async () => {

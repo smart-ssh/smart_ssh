@@ -447,9 +447,9 @@ impl SqliteAiProviderStore {
     /// schieben. Nur wenn nichts gelöscht wurde, unterscheidet ein
     /// anschließendes `SELECT` zwischen unbekannt und aktiv.
     ///
-    /// Die Secrets-Zeilen (`ai-provider:<uuid>` und `ai-provider:<uuid>:…`, wie die
-    /// Backup-Validierung den Besitzer bestimmt: die UUID wird geparst, jede
-    /// akzeptierte Schreibweise zählt, s. `secret_owner`) liegen in derselben Datenbank (s.
+    /// Die Secrets-Zeilen (`ai-provider:<uuid>` und `ai-provider:<uuid>:…`; die UUID wird
+    /// geparst, jede akzeptierte Schreibweise zählt, s. `secret_owner`; das
+    /// ist mindestens, was die Backup-Validierung dem Anbieter zuordnet) liegen in derselben Datenbank (s.
     /// `crate::credential_store`) und werden in derselben Transaktion
     /// entfernt: Schlägt eines von beidem fehl, bleibt beides stehen. Ein
     /// fehlender Schlüssel ist kein Fehler (idempotent wie
@@ -475,9 +475,10 @@ impl SqliteAiProviderStore {
                 .map_err(backend_err)?
                 .rows_affected();
         if deleted > 0 {
-            // The ownership rule of backup validation (`secret_owner`): a
-            // reference `ai-provider:<uuid>[:…]` belongs to this provider
-            // whatever spelling of the UUID it uses. The references are read
+            // `secret_owner`: a reference `ai-provider:<uuid>[:…]` belongs to
+            // this provider whatever spelling of the UUID it uses. This is a
+            // superset of what backup validation keeps (Spec 0109 C5, exactly
+            // `ai-provider:<id>`), so nothing validation treats as owned stays. The references are read
             // and removed inside this transaction.
             let refs: Vec<String> =
                 sqlx::query_scalar("SELECT ref FROM secrets WHERE ref LIKE 'ai-provider:%'")

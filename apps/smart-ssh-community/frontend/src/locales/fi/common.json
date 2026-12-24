@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Määritä paikallinen sovellus tiedostopäätettä kohti käytettäväksi toiminnolle \"Avaa paikallisesti\". Ilman merkintää käytetään käyttöjärjestelmän oletussovellusta.",
     "extensionLabel": "Tiedostopääte",
-    "appPathPlaceholder": "Sovelluksen polku",
-    "browse": "Selaa…",
+    "chooseProgram": "Valitse ohjelma…",
     "remove": "Poista rivi",
     "addRow": "+ Yhdistäminen",
-    "save": "Tallenna",
-    "saved": "Tallennettu!",
-    "saveFailed": "Tallennus epäonnistui.",
     "loadFailed": "Tiedostotyyppien yhdistämisiä ei voitu ladata.",
-    "pickAppTitle": "Valitse sovellus"
+    "pickAppTitle": "Valitse sovellus",
+    "invalidExtension": "Anna yksi tiedostopääte, kuten .conf – ilman välilyöntejä, vinoviivoja tai muita pisteitä."
   },
   "featureLocked": {
     "title": "Ominaisuus vaatii maksullisen tilauksen",
@@ -440,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Komento – muokattavissa",
-    "hiddenCharsHint": "Sisältää piilotettuja merkkejä, jotka näytetään koodinvaihtomerkintöinä; muokattaessa ne lähetetään kirjoitetussa muodossa.",
+    "hiddenCharsHint": "Sisältää piilotettuja merkkejä, jotka näytetään escape-merkintöinä. Muokkauksen jälkeen poista ne, jotta komento voidaan suorittaa.",
+    "hiddenCharsBlocked": "Muokattu komento sisältää piilotettuja merkkejä tai niiden escape-merkintöjä: {{escapes}}. Poista ne suorittaaksesi sen.",
     "execute": "Suorita",
     "deny": "Estä",
     "scopeThisServer": "Tämä palvelin",

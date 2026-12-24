@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Définissez une application locale par extension de fichier pour « Ouvrir localement ». Sans entrée, l’application par défaut du système d’exploitation est utilisée.",
     "extensionLabel": "Extension de fichier",
-    "appPathPlaceholder": "Chemin de l’application",
-    "browse": "Parcourir…",
+    "chooseProgram": "Choisir un programme…",
     "remove": "Supprimer la ligne",
     "addRow": "+ Association",
-    "save": "Enregistrer",
-    "saved": "Enregistré !",
-    "saveFailed": "Échec de l’enregistrement.",
     "loadFailed": "Impossible de charger les associations de types de fichiers.",
-    "pickAppTitle": "Sélectionner l’application"
+    "pickAppTitle": "Sélectionner l’application",
+    "invalidExtension": "Saisissez une seule extension comme .conf – sans espaces, barres obliques ni autres points."
   },
   "featureLocked": {
     "title": "Cette fonction nécessite une offre payante",
@@ -441,7 +438,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Commande — modifiable",
-    "hiddenCharsHint": "Contient des caractères cachés affichés comme séquences d'échappement ; si vous modifiez, ils sont envoyés tels qu'ils sont écrits.",
+    "hiddenCharsHint": "Contient des caractères cachés affichés comme séquences d'échappement. Après une modification, supprimez-les pour exécuter la commande.",
+    "hiddenCharsBlocked": "La commande modifiée contient des caractères cachés ou leurs séquences d'échappement: {{escapes}}. Supprimez-les pour l'exécuter.",
     "execute": "Exécuter",
     "deny": "Refuser",
     "scopeThisServer": "Ce serveur",

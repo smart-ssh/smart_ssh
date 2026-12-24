@@ -177,9 +177,9 @@ Konfiguration beschreiben die Specs 0025, 0050, 0065 und 0072.
 - Die Oberfläche bekommt eine Konfiguration **ohne** API-Key zurück. Der Key
   geht nie zurück an die Oberfläche.
 - **Anlegen:** Das Backend vergibt eine neue Kennung, leitet daraus den
-  Verweis auf den Key ab (`ai-provider:{Kennung}`), speichert den Key in der
-  Credential-Ablage und danach erst die übrigen Felder. Scheitert das
-  Speichern der Felder, wird der gerade abgelegte Key wieder entfernt.
+  Verweis auf den Key ab (`ai-provider:{Kennung}`), legt zuerst die Felder an
+  und speichert danach den Key in der Credential-Ablage. Scheitert das
+  Speichern des Keys, wird der Anbieter wieder entfernt.
 - **Ändern:** Ein leeres Key-Feld heißt „Key unverändert lassen", nicht „auf
   leer setzen". Die Felder und – nur bei nicht leerem Key – der neue Key
   werden in einer Transaktion der App-Datenbank geschrieben: Scheitert eines,
@@ -192,8 +192,8 @@ Konfiguration beschreiben die Specs 0025, 0050, 0065 und 0072.
   (Spec 0073).
 - **Löschen:** Konfiguration und alle Keys dieses Anbieters werden
   gemeinsam entfernt (`ai-provider:{Kennung}` und `ai-provider:{Kennung}:…`,
-  in jeder Schreibweise der Kennung, die die Backup-Prüfung akzeptiert, also
-  was sie dem Anbieter zuordnet): Alles geschieht in einer
+  in jeder Schreibweise der Kennung; das umfasst mindestens alles, was die
+  Backup-Prüfung dem Anbieter zuordnet, Spec 0109 C5): Alles geschieht in einer
   Transaktion der App-Datenbank – scheitert etwas, bleibt alles bestehen.
 - **Der aktive Anbieter lässt sich nicht löschen.** Der Löschversuch scheitert
   mit klarer Fehlermeldung, ohne dass Konfiguration oder Key verändert werden

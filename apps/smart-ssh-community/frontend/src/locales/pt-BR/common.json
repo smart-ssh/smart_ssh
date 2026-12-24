@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Defina um aplicativo local por extensão de arquivo para usar em \"Abrir localmente\". Sem uma entrada, é usado o aplicativo padrão do sistema operacional.",
     "extensionLabel": "Extensão do arquivo",
-    "appPathPlaceholder": "Caminho do aplicativo",
-    "browse": "Procurar…",
+    "chooseProgram": "Escolher programa…",
     "remove": "Remover linha",
     "addRow": "+ Associação",
-    "save": "Salvar",
-    "saved": "Salvo!",
-    "saveFailed": "Falha ao salvar.",
     "loadFailed": "Não foi possível carregar as associações de tipos de arquivo.",
-    "pickAppTitle": "Selecionar aplicativo"
+    "pickAppTitle": "Selecionar aplicativo",
+    "invalidExtension": "Informe uma única extensão como .conf, sem espaços, barras ou outros pontos."
   },
   "featureLocked": {
     "title": "Este recurso requer um plano pago",
@@ -441,7 +438,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Comando — editável",
-    "hiddenCharsHint": "Contém caracteres ocultos exibidos como sequências de escape; ao editar, eles são enviados como estão escritos.",
+    "hiddenCharsHint": "Contém caracteres ocultos mostrados como sequências de escape. Após editar, remova-os para executar o comando.",
+    "hiddenCharsBlocked": "O comando editado contém caracteres ocultos ou suas sequências de escape: {{escapes}}. Remova-os para executá-lo.",
     "execute": "Executar",
     "deny": "Negar",
     "scopeThisServer": "Este servidor",

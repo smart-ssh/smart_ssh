@@ -61,6 +61,11 @@ function commandError(message: string, code: string | null = null): { message: s
   return { message, code };
 }
 
+/** The stored form of a file extension (lower case, leading dot). */
+function fileTypeKey(extension: unknown): string {
+  return `.${String(extension).trim().toLowerCase().replace(/^\./, "")}`;
+}
+
 function loadModel(fixture: FakeBackendFixture): Model {
   const saved = sessionStorage.getItem(PERSIST_KEY);
   if (saved) return JSON.parse(saved) as Model;
@@ -164,6 +169,27 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     // preferences (the fake accepts any key, validation is Rust-tested).
     set_ui_preference: ({ key, value }) => {
       store[key as string] = value;
+      persist();
+      return null;
+    },
+
+    // Issue #2111: the backend opens the program picker and writes the setting.
+    // The fake "picks" a fixed program; a test overrides the command for a
+    // cancelled or a refused pick.
+    list_file_type_programs: () => store.fileTypeDefaultApps ?? {},
+    pick_file_type_program: ({ extension }) => {
+      const program = "/usr/bin/gedit";
+      store.fileTypeDefaultApps = {
+        ...((store.fileTypeDefaultApps as Record<string, string> | undefined) ?? {}),
+        [fileTypeKey(extension)]: program,
+      };
+      persist();
+      return program;
+    },
+    remove_file_type_program: ({ extension }) => {
+      const apps = { ...((store.fileTypeDefaultApps as Record<string, string> | undefined) ?? {}) };
+      delete apps[fileTypeKey(extension)];
+      store.fileTypeDefaultApps = apps;
       persist();
       return null;
     },

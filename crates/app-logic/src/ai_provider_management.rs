@@ -80,8 +80,8 @@ pub async fn list(
         .collect())
 }
 
-/// Validates and creates a config; its API key (if any) goes to the credential
-/// store first, and is removed again if the database insert fails.
+/// Validates and creates a config; the row is written first, then its API key
+/// (if any). If the key cannot be stored, the row is removed again.
 pub async fn add(
     store: &SqliteAiProviderStore,
     credentials: &(dyn CredentialStore + Sync),
@@ -104,19 +104,22 @@ pub async fn add(
     }
     let id = ProviderId::new();
     let credential_ref = credential_ref_for(id);
-    if has_credential {
-        credentials
-            .set(&credential_ref, SecretString::from(config.api_key.clone()))
-            .map_err(secret_store_error)?;
-    }
+    let config_key = config.api_key.clone();
     let new_config = config.into_new_config_with_credential(id, has_credential);
-    if let Err(err) = store.create(&new_config).await {
-        // Best effort: do not leave an orphaned credential behind; the
-        // database error is the one worth reporting.
-        if has_credential {
-            let _ = credentials.delete(&credential_ref);
+    // The row first, then the key: a backup import or change set that runs in
+    // between must see a provider that owns the key, never a key without one
+    // (it would be left out as unowned).
+    store
+        .create(&new_config)
+        .await
+        .map_err(CommandError::from)?;
+    if has_credential {
+        if let Err(err) = credentials.set(&credential_ref, SecretString::from(config_key)) {
+            // Best effort: do not leave a provider without its key behind; the
+            // key error is the one worth reporting.
+            let _ = store.delete(&id).await;
+            return Err(secret_store_error(err));
         }
-        return Err(CommandError::from(err));
     }
     Ok(id)
 }

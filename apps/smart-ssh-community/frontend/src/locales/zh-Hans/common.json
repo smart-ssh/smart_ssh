@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "为每种文件扩展名指定一个本地应用程序，用于“在本地打开”。没有对应条目时，将使用操作系统的默认应用程序。",
     "extensionLabel": "文件扩展名",
-    "appPathPlaceholder": "应用程序路径",
-    "browse": "浏览…",
+    "chooseProgram": "选择程序…",
     "remove": "移除此行",
     "addRow": "+ 映射",
-    "save": "保存",
-    "saved": "已保存！",
-    "saveFailed": "保存失败。",
     "loadFailed": "无法加载文件类型映射。",
-    "pickAppTitle": "选择应用程序"
+    "pickAppTitle": "选择应用程序",
+    "invalidExtension": "请输入单个扩展名,如 .conf,不含空格、斜杠或其他点。"
   },
   "featureLocked": {
     "title": "此功能需要付费套餐",
@@ -439,7 +436,8 @@
   },
   "confirmDialog": {
     "editableCommand": "命令——可编辑",
-    "hiddenCharsHint": "包含以转义形式显示的隐藏字符；编辑后会按显示的文本发送。",
+    "hiddenCharsHint": "包含以转义序列显示的隐藏字符。编辑后，请先删除它们才能运行命令。",
+    "hiddenCharsBlocked": "编辑后的命令包含隐藏字符或其转义序列: {{escapes}}。请删除后再运行。",
     "execute": "执行",
     "deny": "拒绝",
     "scopeThisServer": "此服务器",

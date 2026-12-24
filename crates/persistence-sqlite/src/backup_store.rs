@@ -26,10 +26,11 @@ pub fn is_content_secret_ref(owner_ref: &str) -> bool {
 }
 
 /// The owner a `secrets` reference names: the kind before the first colon and
-/// the UUID in the segment after it, parsed the way a backup is validated.
-/// Backup validation, the import and the deletion of an AI provider all use
-/// this one rule, so a credential that validation assigns to an owner is also
-/// removed with that owner (every spelling `Uuid::parse_str` accepts).
+/// the UUID in the segment after it, parsed with `Uuid::parse_str`.
+/// The deletion of an AI provider uses this rule to find its keys. It is
+/// deliberately wider than what backup validation keeps for an AI provider
+/// (Spec 0109 C5: exactly `ai-provider:<id>`), so a delete removes at least
+/// everything validation treats as owned, plus any other spelling of the id.
 pub fn secret_owner(owner_ref: &str) -> Option<(&str, Uuid)> {
     let (kind, rest) = owner_ref.split_once(':')?;
     let owner = Uuid::parse_str(rest.split(':').next().unwrap_or("")).ok()?;

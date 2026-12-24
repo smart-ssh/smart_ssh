@@ -416,8 +416,11 @@ impl SessionTransport {
     /// [`Session::replace_connection`] calls this, so transport and the
     /// normal SFTP channel are always replaced together.
     async fn replace(&self, transport: Box<dyn SshTransport>) {
+        // Swap everything under the transport lock, which `open_shell_on`
+        // also holds when it captures its connection (issue #2219).
+        let mut inner = self.inner.lock().await;
         *lock_tolerating_poison(&self.loss_watch) = transport.connection_loss_watch();
-        *self.inner.lock().await = transport;
+        *inner = transport;
         self.epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.closed
             .store(false, std::sync::atomic::Ordering::SeqCst);
@@ -1104,7 +1107,7 @@ pub(crate) use capabilities::SessionCapabilitiesChangedPayload;
 pub use capabilities::{
     spawn_capabilities_watch, CapabilityState, SessionCapabilities, ShellCapability,
 };
-pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle};
+pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle, OpenedOn};
 
 /// Issue #353: the one status transition for every way a connection can end
 /// unexpectedly (terminal EOF, keepalive timeout, any other loss the
@@ -1176,7 +1179,7 @@ pub fn spawn_connection_watch(
             return;
         };
         // Issue #565: a replaced transport's signal is not this connection's.
-        if session.transport.is_closed() || session.transport.epoch() != epoch {
+        if session.transport.replaced_since(epoch) {
             return;
         }
         report_connection_lost(session_id, &session, emitter.as_ref(), loss.reason).await;

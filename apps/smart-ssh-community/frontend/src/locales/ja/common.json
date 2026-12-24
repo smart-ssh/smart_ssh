@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "「ローカルで開く」で使用するローカルアプリケーションを、ファイル拡張子ごとに設定します。登録がない場合は、オペレーティングシステムの既定のアプリケーションが使用されます。",
     "extensionLabel": "ファイル拡張子",
-    "appPathPlaceholder": "アプリケーションのパス",
-    "browse": "参照…",
+    "chooseProgram": "プログラムを選択…",
     "remove": "行を削除",
     "addRow": "+ 関連付け",
-    "save": "保存",
-    "saved": "保存しました！",
-    "saveFailed": "保存に失敗しました。",
     "loadFailed": "ファイルタイプの関連付けを読み込めませんでした。",
-    "pickAppTitle": "アプリケーションを選択"
+    "pickAppTitle": "アプリケーションを選択",
+    "invalidExtension": ".conf のような拡張子を 1 つだけ入力してください(空白、スラッシュ、追加のドットは不可)。"
   },
   "featureLocked": {
     "title": "この機能には有料プランが必要です",
@@ -439,7 +436,8 @@
   },
   "confirmDialog": {
     "editableCommand": "コマンド — 編集可能",
-    "hiddenCharsHint": "非表示の文字がエスケープとして表示されています。編集すると、表示どおりの文字として送信されます。",
+    "hiddenCharsHint": "非表示文字がエスケープとして表示されています。編集後は、コマンドを実行するためにこれらを削除してください。",
+    "hiddenCharsBlocked": "編集したコマンドに非表示文字またはそのエスケープが含まれています: {{escapes}}。実行するには削除してください。",
     "execute": "実行",
     "deny": "拒否",
     "scopeThisServer": "このサーバー",

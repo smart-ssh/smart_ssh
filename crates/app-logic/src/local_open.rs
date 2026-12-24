@@ -148,6 +148,18 @@ pub fn program_type_on(os: DesktopOs, file_name: &str) -> Option<String> {
         })
 }
 
+/// A stored `fileTypeDefaultApps` key the way [`configured_app_on`] reads
+/// it: trimmed, lower case, with a leading dot. Whoever changes a stored
+/// entry compares keys through this, so both agree on which entry is meant.
+pub fn canonical_file_type_key(stored: &str) -> String {
+    let stored = stored.trim().to_lowercase();
+    if stored.starts_with('.') {
+        stored
+    } else {
+        format!(".{stored}")
+    }
+}
+
 /// The program the user set (Settings › Files) for the type of
 /// `file_name`, looked up in `apps` (the stored `fileTypeDefaultApps`
 /// object: extension with leading dot → program path). A program type is
@@ -171,14 +183,8 @@ pub fn configured_app_on(
         (key.len() > 1).then(|| key.to_lowercase())
     })?;
     apps.as_object()?.iter().find_map(|(stored, program)| {
-        let stored = stored.trim().to_lowercase();
-        let stored = if stored.starts_with('.') {
-            stored
-        } else {
-            format!(".{stored}")
-        };
         let program = program.as_str()?.trim();
-        (stored == key && !program.is_empty()).then(|| program.to_string())
+        (canonical_file_type_key(stored) == key && !program.is_empty()).then(|| program.to_string())
     })
 }
 

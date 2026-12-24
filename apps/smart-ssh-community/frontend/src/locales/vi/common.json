@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Đặt một ứng dụng cục bộ cho từng phần mở rộng tệp để dùng với \"Mở cục bộ\". Nếu không có mục nào, ứng dụng mặc định của hệ điều hành sẽ được dùng.",
     "extensionLabel": "Phần mở rộng tệp",
-    "appPathPlaceholder": "Đường dẫn đến ứng dụng",
-    "browse": "Duyệt…",
+    "chooseProgram": "Chọn chương trình…",
     "remove": "Xóa dòng",
     "addRow": "+ Ánh xạ",
-    "save": "Lưu",
-    "saved": "Đã lưu!",
-    "saveFailed": "Lưu thất bại.",
     "loadFailed": "Không thể tải ánh xạ loại tệp.",
-    "pickAppTitle": "Chọn ứng dụng"
+    "pickAppTitle": "Chọn ứng dụng",
+    "invalidExtension": "Nhập một phần mở rộng như .conf, không có dấu cách, dấu gạch chéo hoặc dấu chấm khác."
   },
   "featureLocked": {
     "title": "Tính năng này cần gói trả phí",
@@ -439,7 +436,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Lệnh — có thể chỉnh sửa",
-    "hiddenCharsHint": "Chứa ký tự ẩn được hiển thị dưới dạng chuỗi thoát; khi chỉnh sửa, chúng được gửi đúng như đã viết.",
+    "hiddenCharsHint": "Chứa ký tự ẩn được hiển thị dưới dạng chuỗi escape. Sau khi sửa, hãy xóa chúng để chạy lệnh.",
+    "hiddenCharsBlocked": "Lệnh đã sửa chứa ký tự ẩn hoặc chuỗi escape của chúng: {{escapes}}. Hãy xóa chúng để chạy lệnh.",
     "execute": "Thực thi",
     "deny": "Từ chối",
     "scopeThisServer": "Máy chủ này",

@@ -192,7 +192,7 @@ describe("outgoing preview of an automatic run and of an edit (issue #2123)", ()
     renderItem({ ...item(null), action: { SuggestCommand: { command: "cat a\rb" } } });
     fireEvent.change(editField(), { target: { value: "cat a\\rb NEW" } });
     const preview = await screen.findByTestId("edited-outgoing-preview");
-    const hint = screen.getByText(/Enthält versteckte Zeichen/);
+    const hint = screen.getAllByRole("status")[0];
     expect(hint.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   it("shows an empty preview visibly instead of hiding it", async () => {
