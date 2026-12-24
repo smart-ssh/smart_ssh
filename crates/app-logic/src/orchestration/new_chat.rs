@@ -50,7 +50,7 @@ fn busy_error() -> CommandError {
 }
 
 fn is_confirmation_open(session: &Session) -> bool {
-    ssh_manager_core::sync::lock_tolerating_poison(&session.conn.pending_action).is_some()
+    !ssh_manager_core::sync::lock_tolerating_poison(&session.conn.open_actions).is_empty()
         || session
             .safety
             .mcp_confirmation_claim
@@ -598,7 +598,12 @@ mod tests {
         for pending in [false, true] {
             let (session, store, old_id, _tmp) = persisted_session().await;
             if pending {
-                *session.conn.pending_action.lock().unwrap() = Some(Uuid::new_v4());
+                session
+                    .conn
+                    .open_actions
+                    .lock()
+                    .unwrap()
+                    .insert(Uuid::new_v4(), crate::session::ConfirmationOrigin::Chat);
             } else {
                 session.conn.chat_turn.lock().unwrap().running = true;
             }
