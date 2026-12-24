@@ -153,7 +153,8 @@ async fn run(
                 if expected.is_some_and(|t| *t != current.token()) {
                     return Err(BackupOpError::Conflict);
                 }
-                let target = target_snapshot(current, changes, target_keys);
+                let mut target = target_snapshot(current, changes, target_keys);
+                target.leave_out_unowned_provider_keys();
                 validate(&target)?;
                 let records = host_keys_changed
                     .then(|| host_key_records(&target.host_keys))

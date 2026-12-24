@@ -376,12 +376,16 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
             .owner_ref
             .split_once(':')
             .ok_or_else(|| bad("a credential has an unknown owner"))?;
-        let owner = rest.split(':').next().unwrap_or("");
-        let owner = Uuid::parse_str(owner).map_err(|_| bad("a credential has an unknown owner"))?;
-        let known = match kind {
-            "server" => server_ids.contains(&owner),
-            "ai-provider" => provider_ids.contains(&owner),
-            _ => false,
+        let known = if kind == "ai-provider" {
+            // Exact: only `ai-provider:<id>` of a provider in the data.
+            provider_ids
+                .iter()
+                .any(|id| sec.owner_ref == format!("ai-provider:{id}"))
+        } else {
+            let owner = rest.split(':').next().unwrap_or("");
+            let owner =
+                Uuid::parse_str(owner).map_err(|_| bad("a credential has an unknown owner"))?;
+            kind == "server" && server_ids.contains(&owner)
         };
         ensure(known, "a credential has an unknown owner")?;
     }
