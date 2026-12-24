@@ -693,6 +693,7 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risikoen er vurdert som rød, eller kunne ikke vurderes pålitelig (f.eks. for lang) – krever alltid bekreftelse",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Notatoppdateringer krever alltid bekreftelse",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Filskriving krever alltid bekreftelse",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Filstien er ikke en vanlig absolutt sti og krever alltid bekreftelse",
     "GROUP_SELF_PARENT": "En gruppe kan ikke være sin egen overordnede gruppe",
     "GROUP_CYCLE_DETECTED": "Syklus: den valgte overordnede gruppen er en undergruppe av denne gruppen",
     "SERVER_PASSWORD_REQUIRED": "Passord er påkrevd",

@@ -693,6 +693,7 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "जोखिम लाल आँका गया, या भरोसेमंद ढंग से आँका नहीं जा सका (जैसे बहुत लंबा) – हमेशा पुष्टि आवश्यक",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "नोट अपडेट के लिए हमेशा पुष्टि आवश्यक है",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "फ़ाइल लिखने के लिए हमेशा पुष्टि आवश्यक है",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "फ़ाइल पथ सामान्य निरपेक्ष पथ नहीं है, इसलिए हमेशा पुष्टि आवश्यक है",
     "GROUP_SELF_PARENT": "कोई समूह अपना ही मूल समूह नहीं हो सकता",
     "GROUP_CYCLE_DETECTED": "चक्र: चुना गया मूल समूह इस समूह का उप-समूह है",
     "SERVER_PASSWORD_REQUIRED": "पासवर्ड आवश्यक है",

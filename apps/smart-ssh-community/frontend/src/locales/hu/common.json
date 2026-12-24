@@ -693,6 +693,7 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "A kockázat piros, vagy nem értékelhető megbízhatóan (pl. túl hosszú) – mindig megerősítés szükséges",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "A jegyzetfrissítések mindig megerősítést igényelnek",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "A fájlírások mindig megerősítést igényelnek",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "A fájl elérési útja nem egyszerű abszolút útvonal, ezért mindig megerősítést igényel",
     "GROUP_SELF_PARENT": "A csoport nem lehet a saját szülőcsoportja",
     "GROUP_CYCLE_DETECTED": "Kör: a kiválasztott szülőcsoport ennek a csoportnak az alcsoportja",
     "SERVER_PASSWORD_REQUIRED": "A jelszó megadása kötelező",

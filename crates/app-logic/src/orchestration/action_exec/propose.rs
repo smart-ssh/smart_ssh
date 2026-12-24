@@ -1179,13 +1179,15 @@ pub(super) async fn evaluate_action(
              and never reaches evaluate_action"
         ),
         AiAction::ReadRemoteFile { path } => {
-            let (trace, tags_unavailable, ctx) =
+            let (mut trace, tags_unavailable, ctx) =
                 evaluate_for_server(session, profile_store, &sftp_read_pseudo_command(path)).await;
+            require_confirm_for_unplain_path(&mut trace, path);
             (trace, tags_unavailable, Some(ctx))
         }
         AiAction::WriteRemoteFile { path, .. } => {
             let (mut trace, tags_unavailable, ctx) =
                 evaluate_for_server(session, profile_store, &sftp_write_pseudo_command(path)).await;
+            require_confirm_for_unplain_path(&mut trace, path);
             if matches!(trace.decision, Decision::AutoExec) {
                 trace.decision = Decision::Confirm {
                     reason: "Dateischreibvorgänge werden immer zur Bestätigung angezeigt \

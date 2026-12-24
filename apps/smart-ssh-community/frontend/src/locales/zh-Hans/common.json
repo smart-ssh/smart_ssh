@@ -691,6 +691,7 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "风险被评为红色，或无法可靠评估（例如过长）——始终需要确认",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "更新备注始终需要确认",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "写入文件始终需要确认",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "文件路径不是普通的绝对路径，因此始终需要确认",
     "GROUP_SELF_PARENT": "分组不能成为它自己的上级分组",
     "GROUP_CYCLE_DETECTED": "存在循环：所选的上级分组是此分组的子分组",
     "SERVER_PASSWORD_REQUIRED": "必须填写密码",

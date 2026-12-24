@@ -697,6 +697,7 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Ryzyko ocenione jako czerwone lub nie dało się go rzetelnie ocenić (np. zbyt długie) – zawsze wymaga potwierdzenia",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Aktualizacje notatek zawsze wymagają potwierdzenia",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Zapisy plików zawsze wymagają potwierdzenia",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Ścieżka pliku nie jest zwykłą ścieżką bezwzględną i zawsze wymaga potwierdzenia",
     "GROUP_SELF_PARENT": "Grupa nie może być własną grupą nadrzędną",
     "GROUP_CYCLE_DETECTED": "Cykl: wybrana grupa nadrzędna jest podgrupą tej grupy",
     "SERVER_PASSWORD_REQUIRED": "Hasło jest wymagane",

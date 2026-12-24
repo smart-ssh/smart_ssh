@@ -695,6 +695,7 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risque évalué comme rouge, ou n’ayant pas pu être évalué de façon fiable (p. ex. trop long) – exige toujours une confirmation",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Les mises à jour de notes exigent toujours une confirmation",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Les écritures de fichiers exigent toujours une confirmation",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Le chemin du fichier n’est pas un chemin absolu simple et exige toujours une confirmation",
     "GROUP_SELF_PARENT": "Un groupe ne peut pas être son propre groupe parent",
     "GROUP_CYCLE_DETECTED": "Cycle : le groupe parent sélectionné est un sous-groupe de ce groupe",
     "SERVER_PASSWORD_REQUIRED": "Le mot de passe est requis",

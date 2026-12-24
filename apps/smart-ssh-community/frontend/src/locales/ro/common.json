@@ -695,6 +695,7 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risc evaluat ca roșu sau care nu a putut fi evaluat fiabil (de ex. prea lung) – necesită întotdeauna confirmare",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Actualizările notițelor necesită întotdeauna confirmare",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Scrierile de fișiere necesită întotdeauna confirmare",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Calea fișierului nu este o cale absolută simplă și necesită întotdeauna confirmare",
     "GROUP_SELF_PARENT": "Un grup nu poate fi propriul grup părinte",
     "GROUP_CYCLE_DETECTED": "Ciclu: grupul părinte selectat este un subgrup al acestui grup",
     "SERVER_PASSWORD_REQUIRED": "Parola este obligatorie",

@@ -691,6 +691,7 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risiko dinilai merah, atau tidak dapat dinilai dengan andal (mis. terlalu panjang) – selalu memerlukan konfirmasi",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Pembaruan catatan selalu memerlukan konfirmasi",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Penulisan berkas selalu memerlukan konfirmasi",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Jalur berkas bukan jalur absolut biasa, sehingga selalu memerlukan konfirmasi",
     "GROUP_SELF_PARENT": "Grup tidak dapat menjadi grup induknya sendiri",
     "GROUP_CYCLE_DETECTED": "Siklus: grup induk yang dipilih adalah subgrup dari grup ini",
     "SERVER_PASSWORD_REQUIRED": "Kata sandi wajib diisi",

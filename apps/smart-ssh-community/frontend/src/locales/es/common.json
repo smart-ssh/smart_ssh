@@ -695,6 +695,7 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Riesgo evaluado como rojo o no evaluable de forma fiable (p. ej. por ser demasiado largo): siempre requiere confirmación",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Las actualizaciones de notas siempre requieren confirmación",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Las escrituras de archivos siempre requieren confirmación",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "La ruta del archivo no es una ruta absoluta simple, por lo que siempre requiere confirmación",
     "GROUP_SELF_PARENT": "Un grupo no puede ser su propio grupo superior",
     "GROUP_CYCLE_DETECTED": "Ciclo: el grupo superior seleccionado es un subgrupo de este grupo",
     "SERVER_PASSWORD_REQUIRED": "La contraseña es obligatoria",
