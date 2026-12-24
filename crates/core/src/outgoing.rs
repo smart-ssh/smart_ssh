@@ -11,6 +11,7 @@
 //! prepared text exists only for the transport call, so [`Prepared`] never
 //! shows it in `Debug`.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -42,12 +43,63 @@ pub struct ServerScope {
     pub tags: Vec<String>,
 }
 
+/// Stable identifiers of stored secrets (never their values). A transform names
+/// the secrets a text would use ([`OutgoingTransform::secret_ids`]) and the
+/// ones a preparation really inserted ([`Prepared::with_secret_ids`]); the core
+/// compares the two sets. `Debug` shows only the count, so an identifier
+/// reaches no log.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct SecretIds(BTreeSet<String>);
+
+impl SecretIds {
+    /// The set of the given identifiers.
+    pub fn new(ids: impl IntoIterator<Item = String>) -> Self {
+        Self(ids.into_iter().collect())
+    }
+
+    /// Whether every identifier of `self` is also in `other`.
+    pub fn is_subset(&self, other: &SecretIds) -> bool {
+        self.0.is_subset(&other.0)
+    }
+
+    /// The identifiers in both sets.
+    pub fn intersection(&self, other: &SecretIds) -> SecretIds {
+        SecretIds(self.0.intersection(&other.0).cloned().collect())
+    }
+
+    /// The identifiers in either set.
+    pub fn union(&self, other: &SecretIds) -> SecretIds {
+        SecretIds(self.0.union(&other.0).cloned().collect())
+    }
+
+    /// Whether the set is empty.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl std::fmt::Debug for SecretIds {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SecretIds({})", self.0.len())
+    }
+}
+
+/// Joins two optional named sets: `None` (not named) only if neither names.
+pub fn join_secret_ids(a: Option<SecretIds>, b: Option<SecretIds>) -> Option<SecretIds> {
+    match (a, b) {
+        (None, None) => None,
+        (Some(x), None) | (None, Some(x)) => Some(x),
+        (Some(x), Some(y)) => Some(x.union(&y)),
+    }
+}
+
 /// The result of a transform: the text to send and the secret values it
 /// inserted. The secret values are added to the session's redactor before the
 /// command starts. `Debug` shows neither the text nor the values.
 pub struct Prepared {
     text: SecretString,
     secrets: Vec<SecretString>,
+    secret_ids: Option<SecretIds>,
 }
 
 impl Prepared {
@@ -56,7 +108,22 @@ impl Prepared {
         Self {
             text: SecretString::from(text),
             secrets,
+            secret_ids: None,
         }
+    }
+
+    /// Names the stored secrets that were really inserted. A transform that
+    /// answers [`OutgoingTransform::secret_ids`] must name them here too; the
+    /// send is refused for a secret the decision did not name.
+    pub fn with_secret_ids(mut self, ids: SecretIds) -> Self {
+        self.secret_ids = Some(ids);
+        self
+    }
+
+    /// The identifiers of the inserted stored secrets; `None` if the
+    /// transform names none (the default of [`Prepared::new`]).
+    pub fn secret_ids(&self) -> Option<&SecretIds> {
+        self.secret_ids.as_ref()
     }
 
     /// The text to send.
@@ -75,6 +142,7 @@ impl std::fmt::Debug for Prepared {
         f.debug_struct("Prepared")
             .field("text", &"[REDACTED]")
             .field("secrets", &self.secrets.len())
+            .field("secret_ids", &self.secret_ids)
             .finish()
     }
 }
@@ -110,6 +178,23 @@ pub trait OutgoingTransform: Send + Sync {
         _text: &str,
     ) -> bool {
         false
+    }
+
+    /// Pure query: the stored secrets `prepare_outgoing` would insert into
+    /// `text`, as stable identifiers (no secret value, no name shown to the
+    /// user). The decision records the set; at send time nothing is sent if
+    /// the preparation inserted a secret that is not in it (fewer are fine),
+    /// or inserted secrets without naming them via
+    /// [`Prepared::with_secret_ids`]. No side effects; synchronous.
+    /// Default: `None` (the transform names no secrets; the core only keeps
+    /// the yes/no of [`requires_confirmation`](Self::requires_confirmation)).
+    fn secret_ids(
+        &self,
+        _scope: &ServerScope,
+        _kind: OutgoingKind,
+        _text: &str,
+    ) -> Option<SecretIds> {
+        None
     }
 
     /// Pure query: the text this transform will send for `text`, with every
@@ -176,16 +261,24 @@ impl OutgoingTransform for CompositeOutgoingTransform {
     ) -> Result<Prepared, Rejection> {
         let mut current = SecretString::from(text.to_string());
         let mut secrets: Vec<SecretString> = Vec::new();
+        let mut ids: Option<SecretIds> = None;
+        // A transform inserted secrets without naming them: the joined result
+        // cannot name every inserted secret, so it names none (and a decision
+        // that named secrets refuses it).
+        let mut unattributed = false;
         for transform in &self.transforms {
             let prepared = transform
                 .prepare_outgoing(scope, kind, current.expose_secret())
                 .await?;
             current = prepared.text;
+            unattributed |= prepared.secret_ids.is_none() && !prepared.secrets.is_empty();
+            ids = join_secret_ids(ids, prepared.secret_ids);
             secrets.extend(prepared.secrets);
         }
         Ok(Prepared {
             text: current,
             secrets,
+            secret_ids: if unattributed { None } else { ids },
         })
     }
 
@@ -209,6 +302,25 @@ impl OutgoingTransform for CompositeOutgoingTransform {
             }
         }
         false
+    }
+
+    /// The joined set of the transforms (`None` if none names secrets).
+    /// Each is asked like in `requires_confirmation`: about the given text
+    /// and, for commands, about the chained preview of its predecessors.
+    fn secret_ids(&self, scope: &ServerScope, kind: OutgoingKind, text: &str) -> Option<SecretIds> {
+        let mut current: Option<String> = None;
+        let mut joined: Option<SecretIds> = None;
+        for transform in &self.transforms {
+            let input = current.as_deref().unwrap_or(text);
+            joined = join_secret_ids(joined, transform.secret_ids(scope, kind, text));
+            joined = join_secret_ids(joined, transform.secret_ids(scope, kind, input));
+            if kind == OutgoingKind::Command {
+                if let Some(preview) = transform.filter_preview(scope, kind, input) {
+                    current = Some(preview);
+                }
+            }
+        }
+        joined
     }
 
     /// Chains the previews in registration order: transform *n+1* gets the
@@ -508,5 +620,84 @@ mod tests {
         let shown = format!("{prepared:?}");
         assert!(!shown.contains("hunter2"), "{shown}");
         assert!(!shown.contains("echo"), "{shown}");
+    }
+
+    /// Names the secrets of its text: `ids` for the query and for the prepare.
+    struct Naming(&'static [&'static str]);
+
+    #[async_trait]
+    impl OutgoingTransform for Naming {
+        async fn prepare_outgoing(
+            &self,
+            _: &ServerScope,
+            _: OutgoingKind,
+            text: &str,
+        ) -> Result<Prepared, Rejection> {
+            Ok(Prepared::new(
+                text.to_string(),
+                self.0
+                    .iter()
+                    .map(|_| SecretString::from("v".to_string()))
+                    .collect(),
+            )
+            .with_secret_ids(ids(self.0)))
+        }
+        fn secret_ids(&self, _: &ServerScope, _: OutgoingKind, _: &str) -> Option<SecretIds> {
+            Some(ids(self.0))
+        }
+    }
+
+    fn ids(list: &[&str]) -> SecretIds {
+        SecretIds::new(list.iter().map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn test_secret_ids_default_is_none() {
+        assert_eq!(
+            NoPreview.secret_ids(&scope(), OutgoingKind::Command, "x"),
+            None
+        );
+        let c = CompositeOutgoingTransform::new(vec![Arc::new(NoPreview)]);
+        assert_eq!(c.secret_ids(&scope(), OutgoingKind::Command, "x"), None);
+    }
+
+    #[tokio::test]
+    async fn test_composite_joins_secret_ids_of_query_and_prepare() {
+        let c = CompositeOutgoingTransform::new(vec![
+            Arc::new(Naming(&["a", "b"])),
+            Arc::new(NoPreview),
+            Arc::new(Naming(&["b", "c"])),
+        ]);
+        assert_eq!(
+            c.secret_ids(&scope(), OutgoingKind::Command, "x"),
+            Some(ids(&["a", "b", "c"]))
+        );
+        let out = c
+            .prepare_outgoing(&scope(), OutgoingKind::Command, "x")
+            .await
+            .unwrap();
+        assert_eq!(out.secret_ids(), Some(&ids(&["a", "b", "c"])));
+    }
+
+    #[tokio::test]
+    async fn test_composite_unnamed_secrets_next_to_named_ones_name_nothing() {
+        let c = CompositeOutgoingTransform::new(vec![
+            Arc::new(Naming(&["a"])),
+            Step::new("x", "y", "s") as Arc<dyn OutgoingTransform>,
+        ]);
+        let out = c
+            .prepare_outgoing(&scope(), OutgoingKind::Command, "x")
+            .await
+            .unwrap();
+        assert_eq!(out.secret_ids(), None);
+        assert!(!out.secrets().is_empty());
+    }
+
+    #[test]
+    fn test_debug_of_secret_ids_shows_no_identifier() {
+        let shown = format!("{:?}", ids(&["db-prod-password"]));
+        assert!(!shown.contains("db-prod"), "{shown}");
+        let prepared = Prepared::new("t".into(), vec![]).with_secret_ids(ids(&["db-prod"]));
+        assert!(!format!("{prepared:?}").contains("db-prod"));
     }
 }
