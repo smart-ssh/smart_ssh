@@ -21,8 +21,8 @@ export interface FileTypeAppSettings {
   [extension: string]: string;
 }
 
-/** Normalisiert eine vom Nutzer eingegebene Endung auf das im Store
- * verwendete Format (klein geschrieben, mit führendem Punkt) — sowohl
+/** Normalisiert eine vom Nutzer eingegebene Endung auf das gespeicherte
+ * Format (klein geschrieben, mit führendem Punkt) — sowohl
  * `"conf"` als auch `".CONF"` sollen auf denselben Schlüssel treffen. */
 export function normalizeExtension(extension: string): string {
   const trimmed = extension.trim().toLowerCase();

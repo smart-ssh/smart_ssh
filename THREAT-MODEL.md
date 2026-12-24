@@ -840,10 +840,14 @@ Risks we know about and accept, with the reason.
   opens the native file dialog itself (the webview passes an extension and a
   title, never a path), applies the check below to the choice and stores only
   an accepted, resolved path. A program entered by hand before that change
-  is moved from `settings.json` into the database once, at start-up before
-  the webview loads, and the file is never read for it again (a party that
-  can write the file before that first start can still plant one, which the
-  checks below judge like any other); the backend
+  is moved from `settings.json` into the database once, at start-up, and the
+  file is never read for it again. The move reads the file from disk, not the
+  store plugin's cache, and runs before the webview can load (keychain mode)
+  or, with a master password, before the gate opens and the store plugin is
+  registered; a database created empty starts with no program, so it takes
+  nothing from a file written without its key (a party that can write the
+  file on disk before the first start of an existing database can still
+  plant one, which the checks below judge like any other); the backend
   judges the program on every use too: a bare name is resolved through the search
   path, a symlink is followed, and the file it leads to is judged as well as
   the name that was set. The program is refused when it is a shell, script

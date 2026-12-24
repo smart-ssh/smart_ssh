@@ -1517,6 +1517,48 @@ async fn test_1719_marking_a_new_database_checkpoints_without_autocheckpoint() {
     pool.close().await;
 }
 
+/// Issue #2111: a database created empty starts with "no program per file
+/// type", so the start-up has nothing to adopt from a `settings.json` written
+/// without the key; an existing database is not touched.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_2111_a_new_database_starts_with_an_empty_program_list() {
+    let dir = tempfile::tempdir().expect("Temp-Verzeichnis");
+    let db_path = dir.path().join("smart-ssh.db");
+    let key = test_key();
+    let store = SqliteProfileStore::connect_encrypted(&db_path, &key)
+        .await
+        .expect("anlegbar");
+    let security = store.security_store(tokio::runtime::Handle::current());
+    assert_eq!(
+        security
+            .get_setting(crate::FILE_TYPE_PROGRAMS_KEY)
+            .await
+            .unwrap(),
+        Some(serde_json::json!({}))
+    );
+    security
+        .set_settings(&[(
+            crate::FILE_TYPE_PROGRAMS_KEY,
+            serde_json::json!({".conf": "/usr/bin/code"}),
+        )])
+        .await
+        .unwrap();
+    store.close().await;
+    let store = SqliteProfileStore::connect_encrypted(&db_path, &key)
+        .await
+        .expect("öffnenbar");
+    let security = store.security_store(tokio::runtime::Handle::current());
+    assert_eq!(
+        security
+            .get_setting(crate::FILE_TYPE_PROGRAMS_KEY)
+            .await
+            .unwrap(),
+        Some(serde_json::json!({".conf": "/usr/bin/code"})),
+        "a reopened database keeps its value"
+    );
+    store.close().await;
+}
+
 /// The marker states of an opened store, as `(settings, host keys, MCP token)`.
 async fn move_markers(store: &SqliteProfileStore) -> (bool, bool, bool) {
     let state = store

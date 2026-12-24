@@ -317,7 +317,7 @@ impl SqliteProfileStore {
         // "done" in one transaction before the first migration, so no crash
         // window leaves a new database that would adopt those files. Only the
         // encrypted start-up path does this (`probe_readable`).
-        close_on_error(
+        let created_new = close_on_error(
             &pool,
             Self::mark_new_database_moved(&pool, probe_readable).await,
         )
@@ -334,7 +334,7 @@ impl SqliteProfileStore {
         // (s. [`Self::close`]). Der Fehler selbst bleibt unverändert, damit
         // `classify` (z. B. `SchemaTooNew`) dasselbe Ergebnis liefert.
         // Ein künftiger Fehlerweg nach dem Pool-Aufbau folgt derselben Regel.
-        close_on_error(&pool, sqlx::migrate!().run(&pool).await).await?;
+        close_on_error(&pool, Self::migrate_and_seed(&pool, created_new).await).await?;
         tracing::info!("database migrations complete");
 
         Ok(Self {
@@ -344,19 +344,29 @@ impl SqliteProfileStore {
         })
     }
 
+    /// Runs the migrations. A new database then also starts with "no program
+    /// per file type": its move markers are all set, so without a stored
+    /// value the start-up would take over a `settings.json` entry that was
+    /// written without this database's key.
+    async fn migrate_and_seed(pool: &SqlitePool, created_new: bool) -> PersistenceResult<()> {
+        sqlx::migrate!().run(pool).await?;
+        crate::security_store::seed_empty_file_type_programs(pool, created_new).await
+    }
+
     /// Creates `security_data_migration` with all flags set when the database
     /// has no migration history yet (see the call site). Migration 0034
     /// leaves an existing table and row alone. The table definition is the
     /// same as in migration 0034
     /// (`tests_encryption::test_1719_the_marker_table_of_a_new_database_matches_migration_0034`
     /// compares the two). The marker is checkpointed into the main file, so
-    /// removing a leftover `-wal` does not bring the move back.
+    /// removing a leftover `-wal` does not bring the move back. Returns
+    /// whether the database is new.
     pub(crate) async fn mark_new_database_moved(
         pool: &SqlitePool,
         encrypted_startup: bool,
-    ) -> PersistenceResult<()> {
+    ) -> PersistenceResult<bool> {
         if !encrypted_startup {
-            return Ok(());
+            return Ok(false);
         }
         let mut tx = pool.begin().await?;
         let has_history: i64 = sqlx::query_scalar(
@@ -385,7 +395,7 @@ impl SqliteProfileStore {
         if has_history == 0 {
             crate::security_store::checkpoint_truncate(pool).await?;
         }
-        Ok(())
+        Ok(has_history == 0)
     }
 
     /// Spec 0059 (fataler Startfehler-Dialog), Fall 1: die höchste

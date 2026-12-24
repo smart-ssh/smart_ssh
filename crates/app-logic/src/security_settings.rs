@@ -28,7 +28,7 @@ pub const SECURITY_KEYS: &[&str] = &[
 /// The program per file type for "Open locally" (Spec 0054, part 5): object
 /// of extension → program path. A program that is started, so it lives with
 /// the security settings and is set only by the backend picker.
-pub const FILE_TYPE_PROGRAMS_KEY: &str = "fileTypeDefaultApps";
+pub const FILE_TYPE_PROGRAMS_KEY: &str = persistence_sqlite::FILE_TYPE_PROGRAMS_KEY;
 
 /// The provider id of the AI second opinion (`null` = none selected).
 pub const RISK_CLASSIFIER_PROVIDER_KEY: &str = "riskClassifierProviderId";
@@ -199,8 +199,11 @@ pub async fn migrate_security_settings(
 /// 5), so the first run that finds none in the database takes the valid
 /// value of the file, or an empty object when there is none. From then on
 /// the database has a value and the file is never read for it again, so
-/// nothing the webview writes there later is picked up. The caller runs this
-/// at start-up, before the webview can load.
+/// nothing the webview writes there later is picked up. A database created
+/// empty already holds an empty value (written at creation), so it takes
+/// nothing from the file. The caller reads `entries` from disk and runs this
+/// before the webview can write the file (keychain mode: before it loads;
+/// master password: before the gate opens and the store plugin exists).
 async fn settle_file_type_programs(
     db: &SqliteSecurityStore,
     entries: &[(String, Value)],

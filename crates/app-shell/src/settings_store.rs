@@ -101,25 +101,29 @@ impl<R: Runtime> Changes<R> {
     }
 }
 
-/// Checks that the file on disk, if present, is a JSON object (an empty file
-/// counts as nothing to lose). Returns whether it holds any entries.
+/// Reads `settings.json` from disk: `None` when it is absent or empty, the
+/// top-level object otherwise. Never goes through the store plugin or its
+/// in-memory cache, so it works before the plugin is registered and shows
+/// only what is on disk.
 ///
 /// The store plugin writes by truncating and rewriting the file (also from a
 /// debounced auto-save), so a read can catch a half-written file. A failed
 /// parse is therefore retried a few times before the file counts as broken.
-pub(crate) fn check_file_loadable(path: &std::path::Path) -> CommandResult<bool> {
+pub(crate) fn read_file_entries(
+    path: &std::path::Path,
+) -> CommandResult<Option<serde_json::Map<String, Value>>> {
     const ATTEMPTS: u32 = 5;
     for attempt in 1..=ATTEMPTS {
         let bytes = match std::fs::read(path) {
             Ok(bytes) => bytes,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(err) => return Err(err.into()),
         };
         if bytes.iter().all(u8::is_ascii_whitespace) {
-            return Ok(false);
+            return Ok(None);
         }
         if let Ok(map) = serde_json::from_slice::<serde_json::Map<String, Value>>(&bytes) {
-            return Ok(!map.is_empty());
+            return Ok(Some(map));
         }
         if attempt < ATTEMPTS {
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -132,6 +136,12 @@ pub(crate) fn check_file_loadable(path: &std::path::Path) -> CommandResult<bool>
         ),
         "SETTINGS_STORE_UNREADABLE",
     ))
+}
+
+/// Checks that the file on disk, if present, is a JSON object (an empty file
+/// counts as nothing to lose). Returns whether it holds any entries.
+pub(crate) fn check_file_loadable(path: &std::path::Path) -> CommandResult<bool> {
+    Ok(read_file_entries(path)?.is_some_and(|map| !map.is_empty()))
 }
 
 /// Applies `change` to the settings store and saves it. On a failed save the

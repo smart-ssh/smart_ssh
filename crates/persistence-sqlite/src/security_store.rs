@@ -58,6 +58,28 @@ pub(crate) async fn checkpoint_truncate(pool: &SqlitePool) -> PersistenceResult<
     Ok(())
 }
 
+/// The security setting that holds the program per file type for "Open
+/// locally" (Spec 0054, part 5).
+pub const FILE_TYPE_PROGRAMS_KEY: &str = "fileTypeDefaultApps";
+
+/// Stores "no program for any file type" in a database that was just
+/// created (`created_new`), unless a value is there. Runs after the migrations (the table
+/// exists then). Without it, the first start would treat the missing value as
+/// a legacy `settings.json` entry to adopt.
+pub(crate) async fn seed_empty_file_type_programs(
+    pool: &SqlitePool,
+    created_new: bool,
+) -> PersistenceResult<()> {
+    if !created_new {
+        return Ok(());
+    }
+    sqlx::query("INSERT OR IGNORE INTO security_settings (key, value) VALUES (?, '{}')")
+        .bind(FILE_TYPE_PROGRAMS_KEY)
+        .execute(pool)
+        .await?;
+    checkpoint_truncate(pool).await
+}
+
 impl SqliteSecurityStore {
     pub fn new(pool: SqlitePool, handle: Handle) -> Self {
         Self { pool, handle }
