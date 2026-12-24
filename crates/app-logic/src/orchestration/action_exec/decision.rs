@@ -306,6 +306,7 @@ impl DecisionEnv<'_> {
                     shown_preview_token,
                     evaluated.confirm_asked,
                     evaluated.shell,
+                    evaluated.sudo_password_decided,
                 )
                 .await
             {
@@ -350,6 +351,7 @@ impl DecisionEnv<'_> {
         shown_preview_token: Option<String>,
         original_confirm_asked: bool,
         decided_shell: Option<ssh_manager_core::ssh::CommandShell>,
+        decided_password: bool,
     ) -> Option<(AiAction, EvaluatedOutgoing)> {
         let session = self.session;
         // Spec 0057, §1.1: the edited text is a proposal of its own, written
@@ -482,6 +484,15 @@ impl DecisionEnv<'_> {
                 preview: preview.map(|p| p.text),
                 // The shell the user's confirmation card was made under.
                 shell: decided_shell,
+                // The edit is evaluated anew (stored now, and this text would
+                // be fed it), but may only keep the card's password, never
+                // gain one the card did not announce.
+                sudo_password_decided: decided_password
+                    && feeds_stored_sudo_password(
+                        session,
+                        &edited_action,
+                        decided_shell.unwrap_or(ssh_manager_core::ssh::CommandShell::Other),
+                    ),
             },
         ))
     }

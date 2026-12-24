@@ -120,7 +120,11 @@ the proposed command or path text as is**, without redaction
   confirmation notice was made under: if the login shell is probed differently
   by the time the command runs (a reconnect), the password is not sent, and no command at all is run: with the command slot and the
   transport lock held, right before the exec request, the decided shell kind is compared with the current one, and a difference (or none decided) ends the
-  command with a note instead (fail closed; the check can only stop a run). On a recognised non-POSIX login shell
+  command with a note instead (fail closed; the check can only stop a run). The AI command path
+  binds the feed to the decision the same way (Spec 0018, section 7): the decision records whether
+  a stored password was handed to the command, and the run feeds it only then, so a password loaded
+  by a reconnect after the confirmation (or the automatic-run check) is not handed to a command
+  that was judged without it; the binding can only withhold the password. On a recognised non-POSIX login shell
   (fish, csh, tcsh, zsh), only a call with none of the characters such a
   shell may read as syntax or expand after `sudo` (`& | ; \ # ( ) $ < > ! ^ %
   = ~`, a backtick, a line break), even inside quotes, gets the password.
