@@ -181,13 +181,16 @@ Konfiguration beschreiben die Specs 0025, 0050, 0065 und 0072.
   Credential-Ablage und danach erst die übrigen Felder. Scheitert das
   Speichern der Felder, wird der gerade abgelegte Key wieder entfernt.
 - **Ändern:** Ein leeres Key-Feld heißt „Key unverändert lassen", nicht „auf
-  leer setzen". Zuerst werden die Felder aktualisiert (unbekannte Kennung
-  scheitert sauber), nur bei nicht leerem Key wird danach der Key
-  überschrieben. Ein Key, der nach dem Trimmen leer ist, zählt als leer
+  leer setzen". Die Felder und – nur bei nicht leerem Key – der neue Key
+  werden in einer Transaktion der App-Datenbank geschrieben: Scheitert eines,
+  bleibt beides unverändert. Eine unbekannte oder zwischenzeitlich gelöschte
+  Kennung scheitert sauber ohne gespeicherten Key; ein leeres Key-Feld lässt
+  den gespeicherten Key unangetastet. Ein Key, der nach dem Trimmen leer ist, zählt als leer
   (Spec 0073).
-- **Löschen:** Konfiguration und Key werden gemeinsam entfernt: Beides
-  geschieht in einer Transaktion der App-Datenbank – scheitert eines, bleibt
-  beides bestehen.
+- **Löschen:** Konfiguration und alle Keys dieses Anbieters werden
+  gemeinsam entfernt (`ai-provider:{Kennung}` und `ai-provider:{Kennung}:…`,
+  also was die Backup-Prüfung dem Anbieter zuordnet): Alles geschieht in einer
+  Transaktion der App-Datenbank – scheitert etwas, bleibt alles bestehen.
 - **Der aktive Anbieter lässt sich nicht löschen.** Der Löschversuch scheitert
   mit klarer Fehlermeldung, ohne dass Konfiguration oder Key verändert werden
   – auch dann, wenn der Anbieter erst während des Löschens aktiv wird; zuerst muss ein

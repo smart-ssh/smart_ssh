@@ -206,15 +206,11 @@ async fn ai_provider_update_notifies_after_commit_only() {
         extension_settings: None,
         updated_at: Utc::now(),
     };
-    let r = CredentialRef::new(format!("ai-provider:{}", p.id.0));
     let key = SecretString::from("k".to_string());
 
     providers.update_fields(&update, None).await.unwrap();
     assert_eq!(got(&rx), kinds(&[DataKind::AiProviders]));
-    providers
-        .update_fields(&update, Some((&r, &key)))
-        .await
-        .unwrap();
+    providers.update_fields(&update, Some(&key)).await.unwrap();
     assert_eq!(got(&rx), kinds(&[DataKind::AiProviders, DataKind::Secrets]));
 
     // A missing row changes nothing and tells nobody.
@@ -222,10 +218,7 @@ async fn ai_provider_update_notifies_after_commit_only() {
         id: ssh_manager_core::ai::ProviderId::new(),
         ..update
     };
-    assert!(providers
-        .update_fields(&missing, Some((&r, &key)))
-        .await
-        .is_err());
+    assert!(providers.update_fields(&missing, Some(&key)).await.is_err());
     silent(&rx);
 }
 
