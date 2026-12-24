@@ -421,7 +421,7 @@ export function ConfirmActionForm({
        * towards the field, so an empty region adds no gap. */}
       {initialCommand !== undefined && (
         <output id={hintId} className="block">
-          {!blocked && (showsHiddenEscapes || hasRawHidden) && (
+          {(showsHiddenEscapes || hasRawHidden) && (
             <p className="-mt-2 text-xs text-warning-fg-soft">{t("confirmDialog.hiddenCharsHint")}</p>
           )}
           {hasRawHidden && (

@@ -36,12 +36,15 @@ describe("ConfirmActionForm with hidden characters", () => {
     expect(onRespond).toHaveBeenCalledWith("a1", { decision: "approve" });
   });
 
-  it("cannot run an edited command that still holds the escape, but Deny works", () => {
+  it("cannot run an edited command that still holds the escape, but Deny works", async () => {
     const onRespond = renderForm();
     const field = screen.getByRole("textbox", { name: "Command — editable" });
     fireEvent.change(field, { target: { value: "find /srv -name a\\recho -print" } });
+    // Once the preview of the edit is settled, only the block keeps Execute off.
+    await waitFor(() => expect(screen.queryByTestId("edited-outgoing-preview-pending")).toBeNull());
     const execute = screen.getByRole("button", { name: "Execute" });
     expect(execute).toBeDisabled();
+    expect(screen.getAllByRole("status")[0]).toHaveTextContent("Contains hidden characters");
     expect(execute).toHaveAccessibleDescription(
       "The edited command contains hidden characters or their escapes: \\r. Remove them to run it.",
     );
@@ -77,6 +80,7 @@ describe("ConfirmActionForm with hidden characters", () => {
     const field = screen.getByRole("textbox", { name: "Command — editable" });
     fireEvent.change(field, { target: { value: "ls a\u200bb" } });
     expect(screen.getByTestId("edited-command-escaped")).toHaveTextContent("ls a\\u200bb");
+    await waitFor(() => expect(screen.queryByTestId("edited-outgoing-preview-pending")).toBeNull());
     const execute = screen.getByRole("button", { name: "Execute" });
     expect(execute).toBeDisabled();
     // The reason sits beside Execute, is linked to it and names the escape.
