@@ -662,12 +662,13 @@ async fn test_task_of_a_session_closed_before_the_call_registered_it_is_not_give
         start_server_set(vec![e], Duration::from_secs(30)).await;
     let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
     let call = tokio::spawn(async move { client.call_tool_once(propose("closed-session")).await });
-    loop {
-        if state.lock().unwrap().answered_calls > 0 {
-            break;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while state.lock().unwrap().answered_calls == 0 {
+            tokio::task::yield_now().await;
         }
-        tokio::task::yield_now().await;
-    }
+    })
+    .await
+    .expect("the extension was never asked");
     gate.notify_one();
     // The approved command runs on without a task until it finishes.
     tokio::time::sleep(Duration::from_millis(200)).await;
