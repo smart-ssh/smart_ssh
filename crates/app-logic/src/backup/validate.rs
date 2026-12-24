@@ -372,12 +372,8 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
             secret_seen.insert(sec.owner_ref.as_str()),
             "a credential occurs twice",
         )?;
-        let (kind, rest) = sec
-            .owner_ref
-            .split_once(':')
+        let (kind, owner) = persistence_sqlite::secret_owner(&sec.owner_ref)
             .ok_or_else(|| bad("a credential has an unknown owner"))?;
-        let owner = rest.split(':').next().unwrap_or("");
-        let owner = Uuid::parse_str(owner).map_err(|_| bad("a credential has an unknown owner"))?;
         let known = match kind {
             "server" => server_ids.contains(&owner),
             "ai-provider" => provider_ids.contains(&owner),

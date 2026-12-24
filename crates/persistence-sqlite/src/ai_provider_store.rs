@@ -24,6 +24,7 @@ use sqlx::sqlite::SqlitePool;
 use sqlx::Row;
 use ssh_manager_core::data_change::{DataChangeNotifier, DataKind};
 
+use crate::backup_store::secret_owner;
 use ssh_manager_core::ai::{ProviderId, ProviderType};
 use ssh_manager_core::profiles::CredentialRef;
 
@@ -324,7 +325,7 @@ impl SqliteAiProviderStore {
         new_key: Option<&SecretString>,
     ) -> Result<(), AiProviderStoreError> {
         let mut tx = self.pool.begin().await.map_err(backend_err)?;
-        // `RETURNING` hands out the reference as stored in this very row.
+        // `RETURNING` hands out the reference as stored in this very row, which the key write checks.
         let row: Option<Option<String>> = sqlx::query_scalar(
             "UPDATE ai_provider_configs SET provider_type = ?, display_name = ?, base_url = ?, \
              model = ?, supports_native_tool_calling = ?, extra_headers = ?, \
@@ -358,6 +359,14 @@ impl SqliteAiProviderStore {
                     "the provider has no credential reference".into(),
                 ));
             };
+            // The key may only go to the provider's own reference; a row
+            // that points elsewhere must not overwrite another owner's
+            // secret. Dropping the transaction rolls the field change back.
+            if stored_ref != format!("ai-provider:{}", update.id.0) {
+                return Err(AiProviderStoreError::Backend(
+                    "the provider's credential reference is not its own".into(),
+                ));
+            }
             // `expose_secret` only here: the value goes straight into a bound
             // parameter, never into a message.
             sqlx::query(
@@ -464,21 +473,26 @@ impl SqliteAiProviderStore {
                 .map_err(backend_err)?
                 .rows_affected();
         if deleted > 0 {
-            // The ownership rule of backup validation: `ai-provider:<id>` and
-            // `ai-provider:<id>:…`. `substr` compares the text exactly (no
-            // LIKE wildcards), and the colon keeps another id from matching.
-            let owner = format!("ai-provider:{id_str}");
-            let owner_colon = format!("{owner}:");
-            let secret_removed =
-                sqlx::query("DELETE FROM secrets WHERE ref = ? OR substr(ref, 1, length(?)) = ?")
-                    .bind(&owner)
-                    .bind(&owner_colon)
-                    .bind(&owner_colon)
-                    .execute(&mut *tx)
+            // The ownership rule of backup validation (`secret_owner`): a
+            // reference `ai-provider:<uuid>[:…]` belongs to this provider
+            // whatever spelling of the UUID it uses. The references are read
+            // and removed inside this transaction.
+            let refs: Vec<String> =
+                sqlx::query_scalar("SELECT ref FROM secrets WHERE ref LIKE 'ai-provider:%'")
+                    .fetch_all(&mut *tx)
                     .await
-                    .map_err(backend_err)?
-                    .rows_affected()
-                    > 0;
+                    .map_err(backend_err)?;
+            let mut secret_removed = false;
+            for reference in refs {
+                if secret_owner(&reference) == Some(("ai-provider", id.0)) {
+                    sqlx::query("DELETE FROM secrets WHERE ref = ?")
+                        .bind(&reference)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(backend_err)?;
+                    secret_removed = true;
+                }
+            }
             tx.commit().await.map_err(backend_err)?;
             self.data_changes.notify(DataKind::AiProviders);
             if secret_removed {
@@ -951,24 +965,63 @@ mod tests {
         assert_eq!(secret_value(&store, &r).await, None);
     }
 
-    // Issue #2264: the key lands under the reference stored in the row.
+    // Issue #2264: a row that stores a foreign reference never has another
+    // owner's secret overwritten; the field change is rolled back too.
     #[tokio::test]
-    async fn test_update_writes_the_key_to_the_stored_reference() {
+    async fn test_update_with_key_on_a_foreign_reference_changes_nothing() {
         let store = in_memory_ai_provider_store().await;
-        let config = make_config("Stored");
+        let config = make_config("Before");
         store.create(&config).await.unwrap();
-        let stored = config.credential_ref.clone().unwrap();
-        let canonical = CredentialRef::new(format!("ai-provider:{}", config.id.0));
-        assert_ne!(stored, canonical);
+        let foreign = config.credential_ref.clone().unwrap();
+        insert_secret(&store, &foreign).await;
 
         let key = SecretString::from("k".to_string());
-        store
+        let result = store
             .update_fields(&update_for(&config, "After"), Some(&key))
-            .await
-            .unwrap();
+            .await;
 
-        assert_eq!(secret_value(&store, &stored).await.as_deref(), Some("k"));
-        assert_eq!(secret_value(&store, &canonical).await, None);
+        assert!(result.is_err());
+        assert_eq!(store.get(&config.id).await.unwrap().display_name, "Before");
+        assert_ne!(secret_value(&store, &foreign).await.as_deref(), Some("k"));
+    }
+
+    // Issue #2264: delete uses the ownership rule of backup validation, so
+    // every spelling of the UUID that validation assigns to the provider goes.
+    #[tokio::test]
+    async fn test_delete_removes_every_spelling_validation_assigns_to_the_provider() {
+        let store = in_memory_ai_provider_store().await;
+        let config = make_owned_config("Mine");
+        let other = make_owned_config("Other");
+        store.create(&config).await.unwrap();
+        store.create(&other).await.unwrap();
+        let id = config.id.0;
+        let spellings = [
+            format!("ai-provider:{}", id.hyphenated().to_string().to_uppercase()),
+            format!("ai-provider:{}", id.simple()),
+            format!("ai-provider:{{{id}}}"),
+            format!("ai-provider:{}:extra", id.simple()),
+        ];
+        for spelling in &spellings {
+            assert_eq!(
+                secret_owner(spelling),
+                Some(("ai-provider", id)),
+                "validation assigns {spelling} to the provider"
+            );
+            insert_secret(&store, &CredentialRef::new(spelling.clone())).await;
+        }
+        let other_simple = CredentialRef::new(format!("ai-provider:{}", other.id.0.simple()));
+        insert_secret(&store, &other_simple).await;
+
+        store.delete(&config.id).await.unwrap();
+
+        for spelling in &spellings {
+            assert_eq!(
+                secret_count(&store, &CredentialRef::new(spelling.clone())).await,
+                0,
+                "{spelling} is removed"
+            );
+        }
+        assert_eq!(secret_count(&store, &other_simple).await, 1);
     }
 
     // Issue #2264: a provider without a stored reference cannot take a key,

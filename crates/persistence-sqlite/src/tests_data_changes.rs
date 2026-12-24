@@ -77,14 +77,15 @@ fn rule(id: &str, priority: i32) -> StoredRule {
 
 fn provider() -> AiProviderConfig {
     let now = Utc::now();
+    let id = ProviderId::new();
     AiProviderConfig {
-        id: ProviderId::new(),
+        id,
         provider_type: ProviderType::Anthropic,
         display_name: "p".into(),
         base_url: None,
         model: "m".into(),
         supports_native_tool_calling: true,
-        credential_ref: Some(CredentialRef::new("ai-provider:p".to_string())),
+        credential_ref: Some(CredentialRef::new(format!("ai-provider:{}", id.0))),
         is_active: false,
         extra_headers: Vec::new(),
         attestation_url: None,

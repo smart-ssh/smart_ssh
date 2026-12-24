@@ -25,6 +25,17 @@ pub fn is_content_secret_ref(owner_ref: &str) -> bool {
     owner_ref.starts_with("server:") || owner_ref.starts_with("ai-provider:")
 }
 
+/// The owner a `secrets` reference names: the kind before the first colon and
+/// the UUID in the segment after it, parsed the way a backup is validated.
+/// Backup validation, the import and the deletion of an AI provider all use
+/// this one rule, so a credential that validation assigns to an owner is also
+/// removed with that owner (every spelling `Uuid::parse_str` accepts).
+pub fn secret_owner(owner_ref: &str) -> Option<(&str, Uuid)> {
+    let (kind, rest) = owner_ref.split_once(':')?;
+    let owner = Uuid::parse_str(rest.split(':').next().unwrap_or("")).ok()?;
+    Some((kind, owner))
+}
+
 /// The reserved `secrets` entry that holds the backup key (K4).
 pub const BACKUP_KEY_REF: &str = "app:backup_key";
 
