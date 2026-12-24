@@ -739,6 +739,8 @@
     "LEFTOVER_ON_SERVER_other": "{{error}}. Tillfälliga kopior kunde inte tas bort och ligger kanske kvar på servern: {{paths}}. Kontrollera dem och ta sedan bort dem själv.",
     "SSH_SFTP_BACKUP_CHANGED": "Filen ändrades under säkerhetskopieringen, så kopieringen avbröts och filen skrevs inte",
     "OUTGOING_PREVIEW_CHANGED": "Texten som skulle skickas ändrades efter att förhandsvisningen visades, så ingenting kördes. Kontrollera den nya förhandsvisningen och kör kommandot igen.",
+    "EDIT_RULES_UNAVAILABLE": "Filterreglerna kunde inte läsas för det redigerade kommandot, så ingenting kördes. Kommandot kan föreslås igen.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Serverns aktuella data kunde inte läsas eller ändrades medan det redigerade kommandot kontrollerades, så ingenting kördes. Kommandot kan föreslås igen.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nyckelfilen hittades inte på den här enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritm är gemensam med servern. Dess SSH-programvara är för gammal eller för sträng. Uppdatera den eller aktivera moderna algoritmer.",
     "EDIT_COPY_PROGRAM_REFUSED": "Det här programmet kan inte användas för en filtyp: det är ett skal, en tolk, en terminal, en schemaläggare eller en startare, ett skript som körs av en tolk eller inte en programfil, ligger i appens egna mappar eller nedladdningsmappen eller hittades inte. Välj ett annat program under Inställningar → Filer.",

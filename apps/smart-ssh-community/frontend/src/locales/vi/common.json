@@ -736,6 +736,8 @@
     "LEFTOVER_ON_SERVER_other": "{{error}}. Không xóa được bản sao tạm thời nên có thể vẫn còn trên máy chủ: {{paths}}. Hãy kiểm tra rồi tự xóa.",
     "SSH_SFTP_BACKUP_CHANGED": "Tệp đã thay đổi trong lúc sao lưu nên quá trình sao lưu bị hủy và tệp không được ghi",
     "OUTGOING_PREVIEW_CHANGED": "Văn bản sẽ được gửi đã thay đổi sau khi bản xem trước được hiển thị, nên không có gì được chạy. Hãy kiểm tra bản xem trước mới và chạy lại lệnh.",
+    "EDIT_RULES_UNAVAILABLE": "Không đọc được quy tắc bộ lọc cho lệnh đã chỉnh sửa, nên không có gì được chạy. Có thể đề xuất lại lệnh.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Không đọc được dữ liệu hiện tại của máy chủ, hoặc dữ liệu đã thay đổi khi lệnh đã chỉnh sửa được kiểm tra, nên không có gì được chạy. Có thể đề xuất lại lệnh.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Không tìm thấy tệp khóa trên thiết bị này",
     "SSH_NO_COMMON_ALGORITHM": "Không có thuật toán SSH chung với máy chủ. Phần mềm SSH của nó quá cũ hoặc quá hạn chế. Hãy cập nhật hoặc bật các thuật toán hiện đại.",
     "EDIT_COPY_PROGRAM_REFUSED": "Không thể dùng chương trình này cho một loại tệp: đó là shell, trình thông dịch, terminal, trình lập lịch hoặc trình khởi chạy, là tập lệnh do trình thông dịch chạy hoặc không phải tệp chương trình, nằm trong thư mục riêng của ứng dụng hoặc thư mục tải xuống, hoặc không tìm thấy. Hãy chọn ứng dụng khác trong Cài đặt → Tệp.",
