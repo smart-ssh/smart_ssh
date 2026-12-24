@@ -1141,3 +1141,5 @@ pub(crate) mod windows_dacl {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_rules;

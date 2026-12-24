@@ -8,7 +8,8 @@ use std::path::{Component, Path, PathBuf};
 /// anything is created, and returns `path` re-rooted at that folder's
 /// resolved path, so the missing folders are created in the folder that was
 /// checked. The leaf is not judged here; the caller checks it after creating
-/// it. A `..` after a missing folder is refused: its target is not known yet.
+/// it. `std::path::absolute` folds a `..` away first; one that still follows a
+/// missing folder is refused, as its target is not known yet.
 pub(super) fn check_existing_part(path: &Path) -> Result<PathBuf, String> {
     let absolute = std::path::absolute(path).map_err(|e| format!("cannot create it: {e}"))?;
     let existing = absolute
