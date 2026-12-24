@@ -290,7 +290,8 @@ fn sorted_entries(known: &KnownHostKeys) -> Vec<(String, u16, Vec<u8>)> {
 /// the user, a database failure cannot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostKeyMoveError {
-    /// The old `host_keys.json` exists but cannot be read or parsed.
+    /// The old `host_keys.json` exists but cannot be read or parsed, or whether it
+    /// exists cannot be determined (an access error other than "not found").
     LegacyFile(String),
     /// The database could not be read or written.
     Database(String),
@@ -311,7 +312,9 @@ impl std::fmt::Display for HostKeyMoveError {
 /// Marke „erledigt" setzen, erst dann die Datei entfernen. Scheitert etwas vor
 /// der Marke, bleibt die Datei unverändert und der nächste Start versucht es
 /// erneut. Ist die Marke gesetzt, wird die Datei **nie** gelesen; eine
-/// vorhandene wird einmal mit `warn` gemeldet (ohne Inhalt) und entfernt.
+/// vorhandene wird einmal mit `warn` gemeldet (ohne Inhalt) und entfernt; ist
+/// sie unzugänglich, wird sie ignoriert. Ohne Marke zählt nur ein echtes „nicht
+/// gefunden" als abwesend, jeder andere Zugriffsfehler ergibt `LegacyFile`.
 ///
 /// Muss vor [`DatabaseHostKeyStore::load`] laufen.
 pub async fn migrate_legacy_host_keys(
@@ -1040,7 +1043,9 @@ mod database_tests {
     }
 
     /// Issue #2157, also as root: a parent that is a file makes the metadata
-    /// lookup fail with a non-"not found" error.
+    /// lookup fail with a non-"not found" error. Unix only: Windows may report
+    /// "path not found" there.
+    #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn test_2157_unresolvable_legacy_path_leaves_move_pending() {
         let dir = tempfile::tempdir().unwrap();
