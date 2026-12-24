@@ -13,18 +13,35 @@ use crate::orchestration::outgoing::EvaluatedOutgoing;
 
 const SUDO: &str = "sudo ls";
 
+/// Swaps the stored password the moment the proposal is announced, i.e. after
+/// the decision was made and before the command is prepared (what a reconnect
+/// that loads the password again does).
+struct SwapOnProposal<'a> {
+    inner: &'a TestEmitter,
+    session: &'a Session,
+    value: bool,
+}
+
+impl crate::events::EventEmitter for SwapOnProposal<'_> {
+    fn emit_event(&self, event: &str, payload: serde_json::Value) {
+        if event == "chat-action-proposed" {
+            self.session
+                .swap_sudo_password_for_tests(self.value.then(pw));
+        }
+        self.inner.emit_event(event, payload);
+    }
+}
+
 fn pw() -> secrecy::SecretString {
     secrecy::SecretString::from("pw".to_string())
 }
 
 /// What a run of `SUDO` did: stdin hand-overs, commands that reached the
-/// transport, the notice of the proposal (`None`: no proposal was shown),
-/// and the sudo note a failing run got.
+/// transport and the notice of the proposal.
 struct Run {
     stdin_calls: usize,
     ran: usize,
     notice: Option<bool>,
-    password_not_decided_note: bool,
 }
 
 /// One chat turn proposing `SUDO`. `at_decision`/`at_run` say whether a
@@ -58,38 +75,34 @@ async fn run(at_decision: bool, at_run: bool, auto: bool, decision: ActionUserDe
     let emitter = TestEmitter::default();
     let store = InMemoryProfileStore::default();
     let confirmations = ConfirmationRegistry::new();
-    let slot = if auto {
-        session.transport.begin_command(Uuid::new_v4()).await
-    } else {
-        None
+    let swapping = SwapOnProposal {
+        inner: &emitter,
+        session,
+        value: at_run,
     };
     let turn = crate::orchestration::run_chat_turn(
         session,
         Uuid::new_v4(),
-        &emitter,
+        &swapping,
         &store,
         &confirmations,
     );
-    let changer = async {
-        while !emitter
-            .events
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|(name, _)| name == "chat-action-proposed")
-        {
-            tokio::task::yield_now().await;
-        }
-        // Like a reconnect that loads the password again (or finds none).
-        session.swap_sudo_password_for_tests(at_run.then(pw));
-        if auto {
-            drop(slot);
-        } else {
+    let answer = async {
+        if !auto {
+            while !emitter
+                .events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(name, _)| name == "chat-action-proposed")
+            {
+                tokio::task::yield_now().await;
+            }
             respond_to_first_proposed_action(&emitter, &confirmations, decision).await;
         }
     };
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        tokio::join!(turn, changer)
+        tokio::join!(turn, answer)
     })
     .await
     .expect("turn finishes");
@@ -106,7 +119,6 @@ async fn run(at_decision: bool, at_run: bool, auto: bool, decision: ActionUserDe
         stdin_calls,
         ran,
         notice,
-        password_not_decided_note: false,
     }
 }
 
@@ -133,6 +145,9 @@ async fn test_a_password_stored_after_the_decision_is_not_fed_in_an_automatic_ru
     assert_eq!(r.notice, Some(false));
     assert_eq!(r.ran, 1);
     assert_eq!(r.stdin_calls, 0);
+    // Control: no password at either point; the same run, nothing fed.
+    let r = Box::pin(run(false, false, true, ActionUserDecision::Approve)).await;
+    assert_eq!((r.notice, r.ran, r.stdin_calls), (Some(false), 1, 0));
 }
 
 #[tokio::test]
@@ -158,7 +173,6 @@ async fn test_a_password_removed_before_the_run_is_not_fed() {
 async fn test_no_password_at_decision_and_none_at_run_feeds_nothing() {
     let r = Box::pin(run(false, false, false, ActionUserDecision::Approve)).await;
     assert_eq!((r.notice, r.ran, r.stdin_calls), (Some(false), 1, 0));
-    assert!(!r.password_not_decided_note);
 }
 
 /// The binding of the send step, and the note a failing command gets.

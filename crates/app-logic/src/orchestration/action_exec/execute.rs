@@ -462,7 +462,7 @@ pub(super) struct PreparedCommand {
 
 impl PreparedCommand {
     /// Pure part of the preparation: derive the sudo-rewritten variants. The
-    /// password is used only when both the shown and the sent command are one
+    /// password is used only when it was present at the decision (below) and both the shown and the sent command are one
     /// simple `sudo` call, and only on the shell the decision (and with it the
     /// confirmation notice) was made under: `decided` is that shell, `current`
     /// the one the session reports now. If they differ, or no decision shell

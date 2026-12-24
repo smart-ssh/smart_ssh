@@ -154,8 +154,8 @@ pub(crate) struct EvaluatedOutgoing {
     /// `None` (a binding built without a decision), the command is not run
     /// (and so no password is fed).
     pub(crate) shell: Option<ssh_manager_core::ssh::CommandShell>,
-    /// Whether the stored sudo password was handed over to a command at the
-    /// decision (its confirmation notice said so; Spec 0018, section 7). The
+    /// Whether a stored sudo password was present at the decision (Spec 0018,
+    /// section 7; for a proposal it is the value of the confirmation notice). The
     /// send is bound to it: a password stored only after the decision is not
     /// fed, see [`PreparedCommand::new`]. It can only keep the password back,
     /// never add one; the default `false` feeds nothing.
