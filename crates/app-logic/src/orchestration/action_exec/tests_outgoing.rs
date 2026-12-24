@@ -1896,6 +1896,7 @@ async fn test_edit_keeps_the_confirmation_when_only_the_edited_preview_is_marked
         || {},
         ActionUserDecision::EditThenApprove {
             command: "cat X2".to_string(),
+            shown_preview: Some("cat /etc/shadow2".to_string()),
         },
     )
     .await;

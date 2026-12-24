@@ -174,7 +174,7 @@ pub(super) fn merge_preview_facts(
         session,
         transform_scope,
         facts.transform_marks_text,
-        Some(&preview.text),
+        Some(preview_text),
     );
     facts.red_risk_reason = facts.red_risk_reason.take().or(red_risk_reason);
 }

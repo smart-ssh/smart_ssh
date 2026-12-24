@@ -31,13 +31,6 @@ pub(super) struct OutgoingPreview {
 }
 
 impl OutgoingPreview {
-    /// The action the escalation facts are read from.
-    pub(super) fn action(&self) -> AiAction {
-        AiAction::SuggestCommand {
-            command: self.text.clone(),
-        }
-    }
-
     /// The preview with secret values masked, for the UI.
     pub(super) fn redacted_text(&self, session: &Session) -> String {
         session.redactor.redact_text(&self.text)
