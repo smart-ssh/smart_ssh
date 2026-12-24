@@ -404,6 +404,8 @@
     "expiredUnknown": "Yêu cầu này không còn chờ xử lý. Không có gì được chạy.",
     "outgoingPreview": "Sẽ chạy dưới dạng",
     "outgoingPreviewPending": "Đang kiểm tra những gì sẽ chạy…",
+    "outgoingPreviewEmpty": "(văn bản trống)",
+    "outgoingPreviewFailed": "Không kiểm tra được lệnh sẽ chạy gì. Hãy sửa lại lệnh để thử lại, hoặc từ chối.",
     "usesStoredSudoPassword": "Chạy bằng mật khẩu sudo đã lưu.",
     "writeMayUseStoredSudoPassword": "Nếu thiếu quyền ghi, ứng dụng sẽ ghi bằng mật khẩu sudo đã lưu (sudo).",
     "takeIntoNote": "Đưa vào ghi chú",

@@ -43,10 +43,11 @@ pub enum ActionUserDecision {
     Deny,
     EditThenApprove {
         command: String,
-        /// Issue #2123: the preview (masked, as shown) the card displayed for
+        /// Issue #2123: the token (`ConfirmationExplanationDto::
+        /// outgoing_preview_token`) of the preview the card displayed for
         /// `command`, `None` if it showed none. The edit only runs when the
-        /// preview computed now is the same text.
-        shown_preview: Option<String>,
+        /// preview computed now has the same token.
+        shown_preview_token: Option<String>,
     },
     /// Issue #1019: internal deny after a reconnect; never sent by the frontend.
     #[serde(skip_deserializing)]

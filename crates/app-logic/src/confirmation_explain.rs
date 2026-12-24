@@ -266,6 +266,7 @@ pub async fn explain(
         segments,
         suggestions,
         outgoing_preview: None,
+        outgoing_preview_token: None,
     }
 }
 
@@ -570,7 +571,10 @@ pub async fn explain_confirmation(
     .await;
     // Issue #2123: the card shows the preview of the text as it stands now
     // (an edited command), masked like the proposal's.
-    explanation.outgoing_preview = preview.map(|p| session.redactor.redact_text(&p));
+    explanation.outgoing_preview = preview.as_deref().map(|p| session.redactor.redact_text(p));
+    explanation.outgoing_preview_token = preview
+        .as_deref()
+        .map(crate::orchestration::outgoing_preview_token);
     explanation
 }
 

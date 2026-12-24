@@ -407,6 +407,8 @@
     "expiredUnknown": "To żądanie nie oczekuje już na decyzję. Nic nie uruchomiono.",
     "outgoingPreview": "Zostanie uruchomione jako",
     "outgoingPreviewPending": "Sprawdzanie, co zostanie uruchomione…",
+    "outgoingPreviewEmpty": "(pusty tekst)",
+    "outgoingPreviewFailed": "Nie udało się sprawdzić, co zostanie uruchomione. Edytuj polecenie ponownie, aby spróbować jeszcze raz, albo je odrzuć.",
     "usesStoredSudoPassword": "Uruchamiane z zapisanym hasłem sudo.",
     "writeMayUseStoredSudoPassword": "Jeśli brakuje uprawnień do zapisu, aplikacja zapisuje z użyciem zapisanego hasła sudo (sudo).",
     "takeIntoNote": "Dodaj do notatki",

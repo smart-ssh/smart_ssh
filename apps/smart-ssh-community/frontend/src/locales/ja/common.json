@@ -404,6 +404,8 @@
     "expiredUnknown": "このリクエストは保留中ではありません。何も実行されていません。",
     "outgoingPreview": "実行される内容",
     "outgoingPreviewPending": "実行される内容を確認しています…",
+    "outgoingPreviewEmpty": "(空のテキスト)",
+    "outgoingPreviewFailed": "実行される内容を確認できませんでした。コマンドをもう一度編集して再試行するか、拒否してください。",
     "usesStoredSudoPassword": "保存済みのsudoパスワードを使用して実行されます。",
     "writeMayUseStoredSudoPassword": "書き込み権限がない場合、アプリは保存済みのsudoパスワード（sudo）を使用して書き込みます。",
     "takeIntoNote": "メモに取り込む",

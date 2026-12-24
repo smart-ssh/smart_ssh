@@ -406,6 +406,8 @@
     "expiredUnknown": "Cette demande n’est plus en attente. Rien n’a été exécuté.",
     "outgoingPreview": "S’exécutera comme",
     "outgoingPreviewPending": "Vérification de ce qui sera exécuté…",
+    "outgoingPreviewEmpty": "(texte vide)",
+    "outgoingPreviewFailed": "Impossible de vérifier ce qui sera exécuté. Modifiez à nouveau la commande pour réessayer, ou refusez-la.",
     "usesStoredSudoPassword": "S’exécute avec le mot de passe sudo enregistré.",
     "writeMayUseStoredSudoPassword": "Si la permission d’écriture manque, l’application écrit avec le mot de passe sudo enregistré (sudo).",
     "takeIntoNote": "Reprendre dans la note",

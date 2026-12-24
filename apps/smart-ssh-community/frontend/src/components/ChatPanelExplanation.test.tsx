@@ -62,7 +62,7 @@ const EXPLANATION: ConfirmationExplanationDto = {
     { index: 2, text: "wc -l", state: "needsRule", rule: null, reasons: [] },
     { index: 3, text: "ls -la", state: "needsRule", rule: null, reasons: [] },
   ],
-  suggestions: [], outgoingPreview: null,
+  suggestions: [], outgoingPreview: null, outgoingPreviewToken: null,
 };
 
 const WC_RULE = [{ patternType: "glob", patternValue: "wc *" }] as const;
@@ -152,7 +152,7 @@ describe("confirmation card explanation (issue #596)", () => {
 
   it("shows the translated text for FILTER_RULES_UNAVAILABLE (issue #836)", async () => {
     await renderCard(
-      { segments: [], suggestions: [], outgoingPreview: null },
+      { segments: [], suggestions: [], outgoingPreview: null, outgoingPreviewToken: null },
       false,
       "FILTER_RULES_UNAVAILABLE",
     );
@@ -162,7 +162,7 @@ describe("confirmation card explanation (issue #596)", () => {
   });
 
   it("shows nothing extra when the backend returns no segments", async () => {
-    await renderCard({ segments: [], suggestions: [], outgoingPreview: null });
+    await renderCard({ segments: [], suggestions: [], outgoingPreview: null, outgoingPreviewToken: null });
     // The card renders nothing while loading and when the answer is empty, so the
     // DOM cannot signal "done": let the component's own `.then` run first.
     await waitFor(() => expect(explainConfirmation).toHaveBeenCalled());
@@ -175,7 +175,7 @@ describe("confirmation card explanation (issue #596)", () => {
   it("a single command shows one row with a toggle and no 'Accept + Rule'", async () => {
     await renderCard({
       segments: [{ index: 0, text: "ls -la", state: "needsRule", rule: null, reasons: [] }],
-      suggestions: [], outgoingPreview: null,
+      suggestions: [], outgoingPreview: null, outgoingPreviewToken: null,
     });
     const toggle = await screen.findByRole("button", { name: "Rule suggestions for ls -la" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -304,7 +304,7 @@ describe("confirmation card explanation (issue #596)", () => {
           reasons: ["FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM"],
         },
       ],
-      suggestions: [], outgoingPreview: null,
+      suggestions: [], outgoingPreview: null, outgoingPreviewToken: null,
     });
     expect(await screen.findByText("cat /etc//shadow")).toBeInTheDocument();
     expect(

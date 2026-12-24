@@ -30,6 +30,19 @@ pub(super) struct OutgoingPreview {
     pub(super) assessment: Option<RiskAssessment>,
 }
 
+/// Issue #2123: an opaque token for the raw text of a preview. The card sends
+/// it back with an edit so the edit is bound to the preview as it was, not to
+/// the masked text the user saw: a value inside a masked span that changed
+/// since still changes the token. Keyed with a per-process random key, so the
+/// token tells the frontend nothing about the text.
+pub(crate) fn preview_token(raw_preview: &str) -> String {
+    use std::hash::BuildHasher;
+    static KEY: std::sync::OnceLock<std::collections::hash_map::RandomState> =
+        std::sync::OnceLock::new();
+    let key = KEY.get_or_init(std::collections::hash_map::RandomState::new);
+    format!("{:016x}", key.hash_one(raw_preview))
+}
+
 impl OutgoingPreview {
     /// The preview with secret values masked, for the UI.
     pub(super) fn redacted_text(&self, session: &Session) -> String {

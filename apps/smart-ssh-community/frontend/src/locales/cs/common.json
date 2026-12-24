@@ -407,6 +407,8 @@
     "expiredUnknown": "Tento požadavek už nečeká na rozhodnutí. Nic se nespustilo.",
     "outgoingPreview": "Spustí se jako",
     "outgoingPreviewPending": "Kontroluje se, co se spustí…",
+    "outgoingPreviewEmpty": "(prázdný text)",
+    "outgoingPreviewFailed": "Nepodařilo se ověřit, co se spustí. Upravte příkaz znovu a zkuste to znovu, nebo jej zamítněte.",
     "usesStoredSudoPassword": "Běží s použitím uloženého hesla sudo.",
     "writeMayUseStoredSudoPassword": "Chybí-li oprávnění k zápisu, aplikace zapíše s použitím uloženého hesla sudo (sudo).",
     "takeIntoNote": "Převzít do poznámky",

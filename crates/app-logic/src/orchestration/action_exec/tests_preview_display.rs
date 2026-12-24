@@ -311,18 +311,38 @@ async fn test_explanation_and_suggestions_read_a_red_risk_preview() {
 // --- Issue #2123: the edit is bound to the preview the card showed ---
 
 /// Issue #2123: the user edits a pending command to `edited` and approves it,
-/// the card having shown `shown_preview` for it. Returns what reached the
+/// the card having shown `shown_preview_token` for it. Returns what reached the
 /// server and every proposal payload.
 async fn run_edit_with_shown_preview(
     transform: Arc<PathPreview>,
     edited: &str,
-    shown_preview: Option<&str>,
+    shown_preview_token: Option<&str>,
+) -> (Vec<String>, Vec<serde_json::Value>) {
+    run_edit_masking(transform, edited, shown_preview_token, &[]).await
+}
+
+/// [`run_edit_with_shown_preview`] with `secrets` registered in the session
+/// redactor, so the card's masked preview hides them.
+async fn run_edit_masking(
+    transform: Arc<PathPreview>,
+    edited: &str,
+    shown_preview_token: Option<&str>,
+    secrets: &[&str],
 ) -> (Vec<String>, Vec<serde_json::Value>) {
     let transport = MockSshTransport::default().with_response(edited, output("ok"));
     let executed = transport.executed_handle();
     let mut session = test_session(vec![AiEvent::Done], transport);
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
     session.set_outgoing_transform_for_tests(Some(transform));
+    if !secrets.is_empty() {
+        let secrets: Vec<_> = secrets
+            .iter()
+            .map(|s| secrecy::SecretString::from(s.to_string()))
+            .collect();
+        session.swap_redactor(
+            crate::session_extension::redactor_with_secrets_checked(None, &secrets).0,
+        );
+    }
     let emitter = TestEmitter::default();
     let profile_store = InMemoryProfileStore::default();
     let confirmations = ConfirmationRegistry::new();
@@ -345,7 +365,7 @@ async fn run_edit_with_shown_preview(
         &confirmations,
         ActionUserDecision::EditThenApprove {
             command: edited.to_string(),
-            shown_preview: shown_preview.map(str::to_string),
+            shown_preview_token: shown_preview_token.map(preview_token),
         },
     );
     tokio::join!(action, responder);
@@ -411,4 +431,89 @@ async fn test_blocked_edit_card_shows_the_preview_and_its_rating() {
     );
     let shown: RiskAssessment = serde_json::from_value(card["riskAssessment"].clone()).unwrap();
     assert_eq!(shown.server_risk, RiskLevel::Red, "{card}");
+}
+
+/// Issue #2123: the binding is to the raw preview. A value inside a masked
+/// span that changed since the card was shown looks the same on the card but
+/// is a different text to send.
+#[tokio::test]
+async fn test_edit_is_refused_when_only_a_masked_value_changed() {
+    const OLD: &str = "s3cr3t-old-2123";
+    const NEW: &str = "s3cr3t-new-2123";
+    let edit = "echo PLACEHOLDER";
+    let masked_alike = {
+        let redactor = crate::session_extension::redactor_with_secrets_checked(
+            None,
+            &[
+                secrecy::SecretString::from(OLD.to_string()),
+                secrecy::SecretString::from(NEW.to_string()),
+            ],
+        )
+        .0;
+        redactor.redact_text(&format!("echo {OLD}")) == redactor.redact_text(&format!("echo {NEW}"))
+    };
+    assert!(masked_alike, "test premise: both values mask the same");
+    // The card was shown the preview with OLD; now the preview holds NEW.
+    let (ran, proposals) = run_edit_masking(
+        PathPreview::new(Some(NEW)),
+        edit,
+        Some(&format!("echo {OLD}")),
+        &[OLD, NEW],
+    )
+    .await;
+    assert!(ran.is_empty(), "{ran:?}");
+    assert_eq!(
+        proposals.last().unwrap()["decision"]["Deny"]["code"],
+        "OUTGOING_PREVIEW_CHANGED"
+    );
+    // The same value still runs.
+    let (ran, _) = run_edit_masking(
+        PathPreview::new(Some(NEW)),
+        edit,
+        Some(&format!("echo {NEW}")),
+        &[OLD, NEW],
+    )
+    .await;
+    assert_eq!(ran.len(), 1, "{ran:?}");
+}
+
+/// Issue #2123: the segment-level lookup judges the preview too. A harmless
+/// original whose preview is denied gets neither a covered segment nor a
+/// suggestion that would run automatically; without the preview it gets both.
+#[tokio::test]
+async fn test_segment_lookup_reads_a_denied_preview() {
+    let store = InMemoryProfileStore::default();
+    let lookup = |preview: Option<&'static str>| {
+        let store = &store;
+        async move {
+            let (session, _) = preview_session("echo PLACEHOLDER", preview);
+            crate::confirmation_explain::explain_segment_rules_for_session(
+                &session,
+                store,
+                "echo PLACEHOLDER",
+                0,
+                Scope::Global,
+                &[],
+            )
+            .await
+            .unwrap()
+        }
+    };
+    let plain = lookup(None).await;
+    assert!(!plain.suggestions.is_empty(), "test premise: {plain:?}");
+    assert!(
+        plain
+            .suggestions
+            .iter()
+            .any(|s| s.command_verdict.auto_exec && s.segment_verdict.covered),
+        "test premise: {plain:?}"
+    );
+    let denied = lookup(Some("DENIED")).await;
+    assert!(
+        denied
+            .suggestions
+            .iter()
+            .all(|s| !s.command_verdict.auto_exec && !s.segment_verdict.covered),
+        "{denied:?}"
+    );
 }

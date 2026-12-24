@@ -405,6 +405,8 @@
     "expiredUnknown": "Pyyntö ei ole enää odottamassa. Mitään ei suoritettu.",
     "outgoingPreview": "Suoritetaan muodossa",
     "outgoingPreviewPending": "Tarkistetaan, mitä suoritetaan…",
+    "outgoingPreviewEmpty": "(tyhjä teksti)",
+    "outgoingPreviewFailed": "Suoritettavaa ei voitu tarkistaa. Muokkaa komentoa uudelleen yrittääksesi uudestaan tai hylkää se.",
     "usesStoredSudoPassword": "Suoritetaan tallennetulla sudo-salasanalla.",
     "writeMayUseStoredSudoPassword": "Jos kirjoitusoikeus puuttuu, sovellus kirjoittaa tallennetulla sudo-salasanalla (sudo).",
     "takeIntoNote": "Lisää muistiinpanoon",

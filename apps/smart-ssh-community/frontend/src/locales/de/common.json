@@ -405,6 +405,8 @@
     "expiredUnknown": "Diese Anfrage ist nicht mehr offen. Es wurde nichts ausgeführt.",
     "outgoingPreview": "Wird ausgeführt als",
     "outgoingPreviewPending": "Prüft, was ausgeführt wird…",
+    "outgoingPreviewEmpty": "(leerer Text)",
+    "outgoingPreviewFailed": "Was ausgeführt wird, konnte nicht geprüft werden. Bearbeite den Befehl erneut, um es noch einmal zu versuchen, oder lehne ihn ab.",
     "usesStoredSudoPassword": "Wird mit hinterlegtem Sudo-Passwort ausgeführt.",
     "writeMayUseStoredSudoPassword": "Fehlen die Rechte zum Schreiben, schreibt die App mit dem hinterlegten Sudo-Passwort (sudo).",
     "takeIntoNote": "In Notiz übernehmen",

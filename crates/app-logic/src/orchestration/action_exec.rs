@@ -21,6 +21,7 @@ pub(crate) use execute::{
 pub(crate) use injection::{
     announce_session_setup_notices, check_for_injected_instructions, INJECTION_REASON_MARKER,
 };
+pub(crate) use outgoing_preview::preview_token;
 pub(crate) use propose::handle_action_proposed;
 pub use propose::{handle_mcp_action_proposed, ApprovalObserver, NoApprovalObserver};
 pub(crate) use risk::state_independent_escalation_code;

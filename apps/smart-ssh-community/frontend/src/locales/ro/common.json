@@ -406,6 +406,8 @@
     "expiredUnknown": "Cererea nu mai este în așteptare. Nu s-a executat nimic.",
     "outgoingPreview": "Se va rula ca",
     "outgoingPreviewPending": "Se verifică ce va rula…",
+    "outgoingPreviewEmpty": "(text gol)",
+    "outgoingPreviewFailed": "Nu s-a putut verifica ce va fi executat. Editați din nou comanda pentru a reîncerca sau respingeți-o.",
     "usesStoredSudoPassword": "Rulează cu parola sudo stocată.",
     "writeMayUseStoredSudoPassword": "Dacă lipsește permisiunea de scriere, aplicația scrie cu parola sudo stocată (sudo).",
     "takeIntoNote": "Preia în notiță",

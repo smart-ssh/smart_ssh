@@ -987,7 +987,7 @@ async fn approvals_after_edit(edited: &str) -> usize {
         Fixture::with_session(session),
         ActionUserDecision::EditThenApprove {
             command: edited.to_string(),
-            shown_preview: None,
+            shown_preview_token: None,
         },
     )
     .await

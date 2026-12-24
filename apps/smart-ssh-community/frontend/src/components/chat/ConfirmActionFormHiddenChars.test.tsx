@@ -45,7 +45,7 @@ describe("ConfirmActionForm with hidden characters", () => {
     expect(onRespond).toHaveBeenCalledWith("a1", {
       decision: "editThenApprove",
       command: "find /srv -name a\\recho",
-      shownPreview: null,
+      shownPreviewToken: null,
     });
   });
 

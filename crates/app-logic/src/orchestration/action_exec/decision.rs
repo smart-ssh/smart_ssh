@@ -104,9 +104,9 @@ pub(super) async fn handle_user_decision(
         ActionUserDecision::Approve => env.approve(&record, action, evaluated).await,
         ActionUserDecision::EditThenApprove {
             command: edited,
-            shown_preview,
+            shown_preview_token,
         } => {
-            env.edit_then_approve(action, edited, shown_preview, evaluated)
+            env.edit_then_approve(action, edited, shown_preview_token, evaluated)
                 .await
         }
     }
@@ -277,7 +277,7 @@ impl DecisionEnv<'_> {
         &self,
         action: AiAction,
         edited: String,
-        shown_preview: Option<String>,
+        shown_preview_token: Option<String>,
         original: EvaluatedOutgoing,
     ) -> bool {
         // An edited command is bound to its own scope and preview (the
@@ -288,7 +288,7 @@ impl DecisionEnv<'_> {
             AiAction::SuggestCommand { .. } => match self
                 .reevaluate_edited(
                     edited,
-                    shown_preview,
+                    shown_preview_token,
                     evaluated.confirm_asked,
                     evaluated.shell,
                 )
@@ -330,7 +330,7 @@ impl DecisionEnv<'_> {
     async fn reevaluate_edited(
         &self,
         edited: String,
-        shown_preview: Option<String>,
+        shown_preview_token: Option<String>,
         original_confirm_asked: bool,
         decided_shell: Option<ssh_manager_core::ssh::CommandShell>,
     ) -> Option<(AiAction, EvaluatedOutgoing)> {
@@ -392,8 +392,10 @@ impl DecisionEnv<'_> {
         }
         // Issue #2123: the confirmation is for the preview the card showed. A
         // different one now (a substitution value changed while the card was
-        // open) is not covered by it: refuse and let the user look again.
-        if preview.as_ref().map(|p| p.redacted_text(session)) != shown_preview {
+        // open) is not covered by it: refuse and let the user look again. The
+        // comparison is on the raw text (through its token), so a change
+        // inside a masked span counts too.
+        if preview.as_ref().map(|p| preview_token(&p.text)) != shown_preview_token {
             self.earlier_rejection
                 .store(true, std::sync::atomic::Ordering::SeqCst);
             let reason = "The text that would be sent changed since the preview was shown; \

@@ -406,6 +406,8 @@
     "expiredUnknown": "Esta solicitação não está mais pendente. Nada foi executado.",
     "outgoingPreview": "Será executado como",
     "outgoingPreviewPending": "Verificando o que será executado…",
+    "outgoingPreviewEmpty": "(texto vazio)",
+    "outgoingPreviewFailed": "Não foi possível verificar o que será executado. Edite o comando novamente para tentar de novo ou recuse-o.",
     "usesStoredSudoPassword": "Executado com a senha de sudo armazenada.",
     "writeMayUseStoredSudoPassword": "Se faltar permissão de gravação, o app grava com a senha de sudo armazenada (sudo).",
     "takeIntoNote": "Incluir na anotação",

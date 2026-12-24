@@ -300,7 +300,7 @@ async fn test_edited_text_is_what_gets_transformed() {
         &confirmations,
         ActionUserDecision::EditThenApprove {
             command: "echo XX".to_string(),
-            shown_preview: None,
+            shown_preview_token: None,
         },
     );
     tokio::join!(action, responder);
@@ -1195,7 +1195,7 @@ async fn test_edited_command_with_a_denied_preview_is_blocked() {
         &confirmations,
         ActionUserDecision::EditThenApprove {
             command: "echo PLACEHOLDER".to_string(),
-            shown_preview: None,
+            shown_preview_token: None,
         },
     );
     tokio::join!(action, responder);
@@ -1808,7 +1808,7 @@ async fn test_secret_saved_while_the_card_is_open_is_not_sent_on_edit_either() {
         ActionUserDecision::EditThenApprove {
             command: "cat X2".to_string(),
             // What the card showed for the edit.
-            shown_preview: Some("cat /etc/shadow2".to_string()),
+            shown_preview_token: Some(preview_token("cat /etc/shadow2")),
         },
     )
     .await;
@@ -1896,7 +1896,7 @@ async fn test_edit_keeps_the_confirmation_when_only_the_edited_preview_is_marked
         || {},
         ActionUserDecision::EditThenApprove {
             command: "cat X2".to_string(),
-            shown_preview: Some("cat /etc/shadow2".to_string()),
+            shown_preview_token: Some(preview_token("cat /etc/shadow2")),
         },
     )
     .await;
@@ -1969,7 +1969,7 @@ async fn test_edited_file_write_keeps_the_original_binding_and_is_sent() {
         },
         ActionUserDecision::EditThenApprove {
             command: "ignored".to_string(),
-            shown_preview: None,
+            shown_preview_token: None,
         },
         RejectionReason::User,
         &TestEmitter::default(),

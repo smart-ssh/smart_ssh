@@ -405,6 +405,8 @@
     "expiredUnknown": "Το αίτημα δεν εκκρεμεί πια. Δεν εκτελέστηκε τίποτα.",
     "outgoingPreview": "Θα εκτελεστεί ως",
     "outgoingPreviewPending": "Έλεγχος του τι θα εκτελεστεί…",
+    "outgoingPreviewEmpty": "(κενό κείμενο)",
+    "outgoingPreviewFailed": "Δεν ήταν δυνατός ο έλεγχος του τι θα εκτελεστεί. Επεξεργαστείτε ξανά την εντολή για να δοκιμάσετε πάλι ή απορρίψτε την.",
     "usesStoredSudoPassword": "Εκτελείται με τον αποθηκευμένο κωδικό sudo.",
     "writeMayUseStoredSudoPassword": "Αν λείπει το δικαίωμα εγγραφής, η εφαρμογή γράφει με τον αποθηκευμένο κωδικό sudo (sudo).",
     "takeIntoNote": "Προσθήκη στη σημείωση",

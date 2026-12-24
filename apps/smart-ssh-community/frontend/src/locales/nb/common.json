@@ -405,6 +405,8 @@
     "expiredUnknown": "Forespørselen venter ikke lenger. Ingenting ble kjørt.",
     "outgoingPreview": "Kjøres som",
     "outgoingPreviewPending": "Sjekker hva som kjøres…",
+    "outgoingPreviewEmpty": "(tom tekst)",
+    "outgoingPreviewFailed": "Det kunne ikke kontrolleres hva som blir kjørt. Rediger kommandoen på nytt for å prøve igjen, eller avvis den.",
     "usesStoredSudoPassword": "Kjøres med det lagrede sudo-passordet.",
     "writeMayUseStoredSudoPassword": "Hvis skrivetillatelse mangler, skriver appen med det lagrede sudo-passordet (sudo).",
     "takeIntoNote": "Ta inn i notat",

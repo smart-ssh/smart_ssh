@@ -126,6 +126,7 @@ pub(crate) use chat_turn::{
 };
 
 // Nur `confirmation_explain` ruft dies auf.
+pub(crate) use action_exec::preview_token as outgoing_preview_token;
 pub(crate) use action_exec::state_independent_escalation_code;
 #[cfg(any(test, feature = "test-support"))]
 pub use action_exec::{decide_proposed_command, ProposedCommandDecision};

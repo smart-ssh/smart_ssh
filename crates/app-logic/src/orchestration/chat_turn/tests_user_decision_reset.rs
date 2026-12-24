@@ -227,7 +227,7 @@ async fn test_deny_resets_the_counter() {
 async fn test_edit_then_approve_resets_the_counter() {
     assert_decision_resets(ActionUserDecision::EditThenApprove {
         command: "echo edited".to_string(),
-        shown_preview: None,
+        shown_preview_token: None,
     })
     .await;
 }

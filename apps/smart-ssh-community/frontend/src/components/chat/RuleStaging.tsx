@@ -70,6 +70,8 @@ export function useRuleStaging(sessionId: string, command: string, enabled = tru
       });
     return () => {
       stale = true;
+      // The next lookup starts without the failure of this one.
+      setFailed(false);
     };
   }, [sessionId, command, enabled]);
 

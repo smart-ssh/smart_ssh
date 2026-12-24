@@ -73,7 +73,7 @@ async fn edit_then_approve_observed(edited: &str) -> (Vec<String>, bool, Vec<usi
         },
         ActionUserDecision::EditThenApprove {
             command: edited.to_string(),
-            shown_preview: None,
+            shown_preview_token: None,
         },
         RejectionReason::User,
         &emitter,

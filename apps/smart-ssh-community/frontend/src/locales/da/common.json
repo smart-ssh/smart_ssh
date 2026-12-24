@@ -405,6 +405,8 @@
     "expiredUnknown": "Anmodningen venter ikke længere. Intet blev kørt.",
     "outgoingPreview": "Køres som",
     "outgoingPreviewPending": "Kontrollerer, hvad der køres…",
+    "outgoingPreviewEmpty": "(tom tekst)",
+    "outgoingPreviewFailed": "Det kunne ikke kontrolleres, hvad der bliver kørt. Rediger kommandoen igen for at prøve igen, eller afvis den.",
     "usesStoredSudoPassword": "Kører med den gemte sudo-adgangskode.",
     "writeMayUseStoredSudoPassword": "Mangler der skrivetilladelse, skriver appen med den gemte sudo-adgangskode (sudo).",
     "takeIntoNote": "Tag med i noten",

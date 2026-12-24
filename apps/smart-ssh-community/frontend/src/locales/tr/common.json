@@ -405,6 +405,8 @@
     "expiredUnknown": "Bu istek artık beklemede değil. Hiçbir şey çalıştırılmadı.",
     "outgoingPreview": "Şu şekilde çalışacak",
     "outgoingPreviewPending": "Neyin çalışacağı denetleniyor…",
+    "outgoingPreviewEmpty": "(boş metin)",
+    "outgoingPreviewFailed": "Çalıştırılacak şey denetlenemedi. Yeniden denemek için komutu tekrar düzenleyin veya reddedin.",
     "usesStoredSudoPassword": "Kayıtlı sudo parolasıyla çalışır.",
     "writeMayUseStoredSudoPassword": "Yazma izni yoksa uygulama kayıtlı sudo parolasıyla (sudo) yazar.",
     "takeIntoNote": "Nota ekle",

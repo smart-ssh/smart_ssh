@@ -406,6 +406,8 @@
     "expiredUnknown": "Questa richiesta non è più in sospeso. Non è stato eseguito nulla.",
     "outgoingPreview": "Verrà eseguito come",
     "outgoingPreviewPending": "Verifica di ciò che verrà eseguito…",
+    "outgoingPreviewEmpty": "(testo vuoto)",
+    "outgoingPreviewFailed": "Impossibile verificare cosa verrà eseguito. Modifica di nuovo il comando per riprovare, oppure rifiutalo.",
     "usesStoredSudoPassword": "Eseguito con la password sudo memorizzata.",
     "writeMayUseStoredSudoPassword": "Se manca il permesso di scrittura, l'app scrive con la password sudo memorizzata (sudo).",
     "takeIntoNote": "Inserisci nella nota",

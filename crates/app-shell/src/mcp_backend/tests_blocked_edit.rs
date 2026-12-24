@@ -85,7 +85,7 @@ async fn test_issue_2333_blocked_edit_of_an_mcp_command_is_rejected_not_approved
                 &id,
                 ActionUserDecision::EditThenApprove {
                     command: "shutdown now".to_string(),
-                    shown_preview: None,
+                    shown_preview_token: None,
                 },
             )
             .unwrap();

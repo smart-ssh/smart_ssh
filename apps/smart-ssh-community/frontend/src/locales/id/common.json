@@ -404,6 +404,8 @@
     "expiredUnknown": "Permintaan ini tidak lagi tertunda. Tidak ada yang dijalankan.",
     "outgoingPreview": "Akan dijalankan sebagai",
     "outgoingPreviewPending": "Memeriksa apa yang akan dijalankan…",
+    "outgoingPreviewEmpty": "(teks kosong)",
+    "outgoingPreviewFailed": "Tidak dapat memeriksa apa yang akan dijalankan. Ubah perintah lagi untuk mencoba ulang, atau tolak.",
     "usesStoredSudoPassword": "Dijalankan dengan kata sandi sudo yang tersimpan.",
     "writeMayUseStoredSudoPassword": "Jika izin tulis tidak ada, aplikasi menulis menggunakan kata sandi sudo yang tersimpan (sudo).",
     "takeIntoNote": "Masukkan ke catatan",

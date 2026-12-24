@@ -133,7 +133,7 @@ export function ActionCard({
           struck={Boolean(settled || rejectedByUser || blockedByFilter)}
         />
       )}
-      {item.outgoingPreview && !commandEdited && !settled && (needsConfirmation || item.decision === "AutoExec") && (
+      {item.outgoingPreview != null && !commandEdited && !settled && (needsConfirmation || item.decision === "AutoExec") && (
         // Issue #1855: the text the user confirms is the one with the
         // substitutions applied; both are evaluated by the filter. While the
         // card waits for the answer and on an automatic run (issue #2123);
@@ -141,7 +141,7 @@ export function ActionCard({
         // field holds an edit: the form then shows the edit's own preview.
         <div className="mt-2" data-testid="outgoing-preview">
           <p className="text-label text-fg-subtle">{t("actionCard.outgoingPreview")}</p>
-          <CommandBlock command={item.outgoingPreview} struck={false} />
+          <PreviewText text={item.outgoingPreview} />
         </div>
       )}
       {item.usesStoredSudoPassword && (
@@ -312,6 +312,16 @@ export function RunningCommandIndicator({
 }
 
 /** Confirmation form of a pending action: editable command (with staged filter rules) and Deny/Execute; calls `onRespond` with `deny`, `approve` or `editThenApprove`. */
+/** The text a transform would send. An empty one is shown as such: hiding it
+ * would leave the card looking as if it had no preview. */
+function PreviewText({ text }: { text: string }) {
+  const { t } = useTranslation();
+  if (text === "") {
+    return <p className="text-xs text-fg-subtle italic">{t("actionCard.outgoingPreviewEmpty")}</p>;
+  }
+  return <CommandBlock command={text} struck={false} />;
+}
+
 export function ConfirmActionForm({
   actionId,
   initialCommand,
@@ -346,15 +356,19 @@ export function ConfirmActionForm({
     onEditedChange?.(isEdited);
   }, [isEdited, onEditedChange]);
   // Issue #2123: the preview of the edited text, once it has been explained.
-  const editedPreview =
-    isEdited && staging.explainedCommand === command ? staging.explanation?.outgoingPreview : null;
+  const editedExplanation = isEdited && staging.explainedCommand === command ? staging.explanation : null;
+  const editedPreview = editedExplanation?.outgoingPreview ?? null;
   // The edit is confirmed against the preview shown for it: until it has been
   // computed (or when that failed) there is nothing to confirm yet.
   const previewUnsettled = isEdited && staging.explainedCommand !== command;
 
   const handleApprove = () => {
     if (initialCommand !== undefined && command !== initialCommand) {
-      onRespond(actionId, { decision: "editThenApprove", command, shownPreview: editedPreview ?? null });
+      onRespond(actionId, {
+        decision: "editThenApprove",
+        command,
+        shownPreviewToken: editedExplanation?.outgoingPreviewToken ?? null,
+      });
     } else {
       onRespond(actionId, { decision: "approve" });
     }
@@ -388,11 +402,18 @@ export function ConfirmActionForm({
           {t("confirmDialog.hiddenCharsHint")}
         </p>
       )}
-      {editedPreview && (
+      {editedPreview !== null && (
         <div data-testid="edited-outgoing-preview">
           <p className="text-label text-fg-subtle">{t("actionCard.outgoingPreview")}</p>
-          <CommandBlock command={editedPreview} struck={false} />
+          <PreviewText text={editedPreview} />
         </div>
+      )}
+      {previewUnsettled && staging.failed && (
+        // The lookup of the edit's preview failed: Execute stays disabled, so
+        // the card says what to do instead of leaving the user guessing.
+        <p role="alert" data-testid="edited-outgoing-preview-failed" className="text-xs text-warning-fg-soft">
+          {t("actionCard.outgoingPreviewFailed")}
+        </p>
       )}
       {previewUnsettled && !staging.failed && (
         <output data-testid="edited-outgoing-preview-pending" className="block text-xs text-fg-subtle">

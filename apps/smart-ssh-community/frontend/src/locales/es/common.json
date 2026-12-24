@@ -406,6 +406,8 @@
     "expiredUnknown": "Esta solicitud ya no está pendiente. No se ejecutó nada.",
     "outgoingPreview": "Se ejecutará como",
     "outgoingPreviewPending": "Comprobando qué se ejecutará…",
+    "outgoingPreviewEmpty": "(texto vacío)",
+    "outgoingPreviewFailed": "No se pudo comprobar lo que se ejecutará. Edita de nuevo el comando para reintentarlo o recházalo.",
     "usesStoredSudoPassword": "Se ejecuta con la contraseña de sudo guardada.",
     "writeMayUseStoredSudoPassword": "Si falta el permiso de escritura, la aplicación escribe con la contraseña de sudo guardada (sudo).",
     "takeIntoNote": "Añadir a la nota",

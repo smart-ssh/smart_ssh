@@ -405,6 +405,8 @@
     "expiredUnknown": "Dit verzoek staat niet meer open. Er is niets uitgevoerd.",
     "outgoingPreview": "Wordt uitgevoerd als",
     "outgoingPreviewPending": "Controleert wat er wordt uitgevoerd…",
+    "outgoingPreviewEmpty": "(lege tekst)",
+    "outgoingPreviewFailed": "Wat er wordt uitgevoerd kon niet worden gecontroleerd. Bewerk de opdracht opnieuw om het nogmaals te proberen, of weiger hem.",
     "usesStoredSudoPassword": "Wordt uitgevoerd met het opgeslagen sudo-wachtwoord.",
     "writeMayUseStoredSudoPassword": "Ontbreekt de schrijfrechten, dan schrijft de app met het opgeslagen sudo-wachtwoord (sudo).",
     "takeIntoNote": "In notitie opnemen",

@@ -407,6 +407,8 @@
     "expiredUnknown": "Этот запрос больше не ожидает ответа. Ничего не выполнено.",
     "outgoingPreview": "Будет выполнено как",
     "outgoingPreviewPending": "Проверка того, что будет выполнено…",
+    "outgoingPreviewEmpty": "(пустой текст)",
+    "outgoingPreviewFailed": "Не удалось проверить, что будет выполнено. Измените команду ещё раз, чтобы повторить попытку, или отклоните её.",
     "usesStoredSudoPassword": "Выполняется с сохранённым паролем sudo.",
     "writeMayUseStoredSudoPassword": "Если нет прав на запись, приложение записывает с сохранённым паролем sudo (sudo).",
     "takeIntoNote": "Добавить в заметку",

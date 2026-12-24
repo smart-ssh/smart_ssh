@@ -405,6 +405,8 @@
     "expiredUnknown": "This request is no longer pending. Nothing was run.",
     "outgoingPreview": "Will run as",
     "outgoingPreviewPending": "Checking what will run…",
+    "outgoingPreviewEmpty": "(empty text)",
+    "outgoingPreviewFailed": "Could not check what will run. Edit the command again to retry, or deny it.",
     "usesStoredSudoPassword": "Runs using the stored sudo password.",
     "writeMayUseStoredSudoPassword": "If write permission is missing, the app writes using the stored sudo password (sudo).",
     "takeIntoNote": "Take into note",

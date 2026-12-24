@@ -101,6 +101,7 @@ describe("outgoing preview of an automatic run and of an edit (issue #2123)", ()
         segments: [],
         suggestions: [],
         outgoingPreview: command === "cat PLACEHOLDER" ? "cat /etc/shadow" : `edited:${command}`,
+        outgoingPreviewToken: "tok",
       }),
     );
     renderItem(item("cat /etc/shadow"));
@@ -129,6 +130,7 @@ describe("outgoing preview of an automatic run and of an edit (issue #2123)", ()
       segments: [],
       suggestions: [],
       outgoingPreview: null,
+      outgoingPreviewToken: null,
     });
     renderItem(item("cat /etc/shadow"));
     fireEvent.change(screen.getByRole("textbox", { name: /editierbar/ }), {
@@ -158,14 +160,14 @@ describe("outgoing preview of an automatic run and of an edit (issue #2123)", ()
     clickDisabled(executeButton());
     expect(onRespond).not.toHaveBeenCalled();
 
-    resolve({ segments: [], suggestions: [], outgoingPreview: "cat /etc/shadow2" });
+    resolve({ segments: [], suggestions: [], outgoingPreview: "cat /etc/shadow2", outgoingPreviewToken: "tok-2" });
     await waitFor(() => expect(executeButton()).toBeEnabled());
     expect(screen.queryByTestId("edited-outgoing-preview-pending")).toBeNull();
     fireEvent.click(executeButton());
     expect(onRespond).toHaveBeenCalledWith("action-1", {
       decision: "editThenApprove",
       command: "cat NEW",
-      shownPreview: "cat /etc/shadow2",
+      shownPreviewToken: "tok-2",
     });
   });
 
@@ -185,11 +187,49 @@ describe("outgoing preview of an automatic run and of an edit (issue #2123)", ()
       segments: [],
       suggestions: [],
       outgoingPreview: "cat /etc/shadow2",
+      outgoingPreviewToken: "tok-2",
     });
     renderItem({ ...item(null), action: { SuggestCommand: { command: "cat a\rb" } } });
     fireEvent.change(editField(), { target: { value: "cat a\\rb NEW" } });
     const preview = await screen.findByTestId("edited-outgoing-preview");
     const hint = screen.getByText(/Enthält versteckte Zeichen/);
     expect(hint.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+  it("shows an empty preview visibly instead of hiding it", async () => {
+    renderItem(item(""));
+    const preview = screen.getByTestId("outgoing-preview");
+    expect(preview.textContent).toContain(testI18n.t("actionCard.outgoingPreviewEmpty"));
+    // The same for the edit: an empty preview is a preview (and has a token).
+    vi.mocked(explainConfirmation).mockResolvedValue({
+      segments: [],
+      suggestions: [],
+      outgoingPreview: "",
+      outgoingPreviewToken: "tok-empty",
+    });
+    const onRespond = vi.fn();
+    renderItem(item(null), onRespond);
+    fireEvent.change(screen.getAllByRole("textbox", { name: /editierbar/ })[0], {
+      target: { value: "cat NEW" },
+    });
+    const edited = await screen.findByTestId("edited-outgoing-preview");
+    expect(edited.textContent).toContain(testI18n.t("actionCard.outgoingPreviewEmpty"));
+  });
+
+  it("names the next step when the edit's preview lookup fails and clears it when a new one starts", async () => {
+    vi.mocked(explainConfirmation).mockRejectedValue(new Error("boom"));
+    renderItem(item(null));
+    fireEvent.change(editField(), { target: { value: "cat NEW" } });
+    const failed = await screen.findByTestId("edited-outgoing-preview-failed");
+    expect(failed.textContent).toBe(testI18n.t("actionCard.outgoingPreviewFailed"));
+    expect(executeButton()).toBeDisabled();
+
+    // A new lookup starts: the failure line gives way to "checking" at once.
+    let resolve: (v: Awaited<ReturnType<typeof explainConfirmation>>) => void = () => {};
+    vi.mocked(explainConfirmation).mockImplementation(() => new Promise((r) => { resolve = r; }));
+    fireEvent.change(editField(), { target: { value: "cat NEWER" } });
+    expect(await screen.findByTestId("edited-outgoing-preview-pending")).toBeTruthy();
+    expect(screen.queryByTestId("edited-outgoing-preview-failed")).toBeNull();
+    resolve({ segments: [], suggestions: [], outgoingPreview: "x", outgoingPreviewToken: "t" });
+    await waitFor(() => expect(executeButton()).toBeEnabled());
   });
 });

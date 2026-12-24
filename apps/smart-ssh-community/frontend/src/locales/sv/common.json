@@ -405,6 +405,8 @@
     "expiredUnknown": "Begäran väntar inte längre. Inget kördes.",
     "outgoingPreview": "Körs som",
     "outgoingPreviewPending": "Kontrollerar vad som körs…",
+    "outgoingPreviewEmpty": "(tom text)",
+    "outgoingPreviewFailed": "Det gick inte att kontrollera vad som körs. Redigera kommandot igen för att försöka på nytt, eller avvisa det.",
     "usesStoredSudoPassword": "Körs med det sparade sudo-lösenordet.",
     "writeMayUseStoredSudoPassword": "Om skrivbehörighet saknas skriver appen med det sparade sudo-lösenordet (sudo).",
     "takeIntoNote": "Ta med i anteckning",

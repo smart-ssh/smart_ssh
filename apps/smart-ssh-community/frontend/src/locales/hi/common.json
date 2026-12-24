@@ -405,6 +405,8 @@
     "expiredUnknown": "यह अनुरोध अब लंबित नहीं है। कुछ भी नहीं चलाया गया।",
     "outgoingPreview": "इस रूप में चलेगा",
     "outgoingPreviewPending": "जाँच हो रही है कि क्या चलेगा…",
+    "outgoingPreviewEmpty": "(खाली पाठ)",
+    "outgoingPreviewFailed": "यह जाँचा नहीं जा सका कि क्या चलेगा। दोबारा प्रयास करने के लिए कमांड को फिर से संपादित करें, या उसे अस्वीकार करें।",
     "usesStoredSudoPassword": "संग्रहीत sudo पासवर्ड से चलता है।",
     "writeMayUseStoredSudoPassword": "लिखने की अनुमति न होने पर ऐप संग्रहीत sudo पासवर्ड (sudo) से लिखता है।",
     "takeIntoNote": "नोट में लें",

@@ -22,7 +22,7 @@ test.describe("outgoing preview on the confirmation card", () => {
       ...populated(),
       commands: {
         explain_confirmation: {
-          result: { segments: [], suggestions: [], outgoingPreview: "cat /etc/shadow2" },
+          result: { segments: [], suggestions: [], outgoingPreview: "cat /etc/shadow2", outgoingPreviewToken: "tok" },
         },
       },
     });

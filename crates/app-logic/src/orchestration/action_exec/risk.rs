@@ -181,7 +181,8 @@ pub(super) fn merge_preview_facts(
 
 /// Issue #2123: the stricter of two rule-based assessments, per axis (the
 /// higher level with its own reason; the original's on a tie). Escalation
-/// only: the result is never milder than either input.
+/// only: the result is never milder than the original. Without an original
+/// rating there is nothing to escalate and none is made up from the preview.
 pub(super) fn stricter_assessment(
     original: Option<RiskAssessment>,
     preview: Option<&OutgoingPreview>,
