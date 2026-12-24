@@ -7,7 +7,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { countSizedLines, isTestFile, limitFor, main } from "../../../../scripts/check-file-size.mjs";
+import { isTestFile } from "../../../../scripts/test-files.mjs";
+import { countSizedLines, limitFor, main } from "../../../../scripts/check-file-size.mjs";
 
 const REPO_ROOT = path.resolve(__dirname, "../../../..");
 const tmpDirs: string[] = [];
