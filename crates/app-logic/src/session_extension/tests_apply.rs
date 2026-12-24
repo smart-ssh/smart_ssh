@@ -17,6 +17,7 @@ fn apply(session: &crate::session::Session, incomplete: bool, between: impl FnOn
         session,
         redactor,
         &secrets,
+        &[],
         !incomplete,
         incomplete,
         between,

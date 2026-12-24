@@ -175,7 +175,8 @@ async fn test_rebuild_server_redactors_masks_new_secret_for_that_server_only() {
     }
 
     let manager = SessionManager::new();
-    let server_id = ServerId::new();
+    // The local pseudo-server has no stored row by design.
+    let server_id = crate::dto::LOCAL_SERVER_ID;
     let other_server = ServerId::new();
     let id = Uuid::new_v4();
     let other_id = Uuid::new_v4();
@@ -267,7 +268,7 @@ async fn test_rebuild_replaces_literals_but_reconnect_swap_keeps_them() {
     }
 
     let manager = SessionManager::new();
-    let server_id = ServerId::new();
+    let server_id = crate::dto::LOCAL_SERVER_ID;
     let id = Uuid::new_v4();
     manager.insert(id, Arc::new(dummy_session(server_id)));
     let session = manager.get(id).unwrap();
@@ -938,228 +939,8 @@ async fn test_ext_rebuild_redactors_for_open_sessions_touches_open_servers_only(
 
 // --- Issue #843: lookup failures never weaken masking ------------------
 
-mod lookup_failures {
-    use super::*;
-    use crate::session_extension::{
-        rebuild_redactors_for_sessions, redactor_with_secrets_checked, scope_lookup, ServerScope,
-        SessionExtension,
-    };
-    use crate::test_support::{log_capture, InMemoryCredentialStore, InMemoryProfileStore};
-    use chrono::Utc;
-    use secrecy::SecretString;
-    use ssh_manager_core::profiles::{Group, GroupId};
-    use std::sync::atomic::Ordering::SeqCst;
-
-    /// Server secret for everyone, group secret only when the scope has the
-    /// group.
-    struct Ext {
-        group: GroupId,
-    }
-    impl SessionExtension for Ext {
-        fn known_secrets(&self, scope: &ServerScope) -> Vec<SecretString> {
-            let mut out = vec![SecretString::from("server-secret-111".to_string())];
-            if scope.group_chain.contains(&self.group) {
-                out.push(SecretString::from("group-secret-222".to_string()));
-            }
-            out
-        }
-    }
-
-    fn group() -> Group {
-        let now = Utc::now();
-        Group {
-            id: GroupId::new(),
-            name: "g".to_string(),
-            parent_id: None,
-            notes: String::new(),
-            created_at: now,
-            updated_at: now,
-        }
-    }
-
-    const TEXT: &str = "s=server-secret-111 g=group-secret-222";
-
-    #[tokio::test]
-    async fn test_get_server_failure_keeps_server_secret_masked_and_flags_incomplete() {
-        let g = group();
-        let srv = ServerBuilder::new()
-            .name("web")
-            .group_id(Some(g.id))
-            .build();
-        let store = InMemoryProfileStore::new()
-            .with_group(g.clone())
-            .with_server(srv.clone());
-        store.fail_get_server.store(true, SeqCst);
-        let ext = Ext { group: g.id };
-
-        let lookup = scope_lookup(&store, srv.id, None).await;
-        assert!(lookup.incomplete);
-        let scope = lookup.scope.expect("a scope with the server id");
-        assert_eq!(scope.server_id, srv.id);
-        let secrets = ext.known_secrets(&scope);
-        let (redactor, compiled) = redactor_with_secrets_checked(None, &secrets);
-        assert!(compiled);
-        let masked = redactor.redact_text(TEXT);
-        assert!(!masked.contains("server-secret-111"), "{masked}");
-    }
-
-    #[tokio::test]
-    async fn test_server_not_found_is_complete_without_scope() {
-        let store = InMemoryProfileStore::new();
-        let lookup = scope_lookup(&store, ServerId::new(), None).await;
-        assert!(lookup.scope.is_none());
-        assert!(!lookup.incomplete);
-    }
-
-    /// Issue #1719: unreadable local tags are an incomplete lookup with only
-    /// the server id, not "no tags".
-    #[tokio::test]
-    async fn test_unreadable_local_tags_flag_incomplete() {
-        let store = InMemoryProfileStore::new();
-        let id = crate::dto::LOCAL_SERVER_ID;
-        let lookup =
-            scope_lookup(&store, id, crate::session_extension::LocalTags::Unreadable).await;
-        assert!(lookup.incomplete);
-        let scope = lookup.scope.expect("scope with the server id");
-        assert_eq!(scope.server_id, id);
-        assert!(scope.tags.is_empty());
-
-        let readable = scope_lookup(&store, id, Some(vec!["dev".to_string()])).await;
-        assert!(!readable.incomplete);
-        assert_eq!(readable.scope.unwrap().tags, vec!["dev".to_string()]);
-    }
-
-    #[tokio::test]
-    async fn test_group_chain_failure_flags_incomplete_and_keeps_server_secret() {
-        let g = group();
-        let srv = ServerBuilder::new()
-            .name("web")
-            .group_id(Some(g.id))
-            .build();
-        let store = InMemoryProfileStore::new()
-            .with_group(g.clone())
-            .with_server(srv.clone());
-        store.fail_get_group.store(true, SeqCst);
-        let ext = Ext { group: g.id };
-
-        let lookup = scope_lookup(&store, srv.id, None).await;
-        assert!(lookup.incomplete);
-        let secrets = ext.known_secrets(&lookup.scope.unwrap());
-        let (redactor, _) = redactor_with_secrets_checked(None, &secrets);
-        assert!(!redactor.redact_text(TEXT).contains("server-secret-111"));
-    }
-
-    /// Counter-check: healthy store, complete scope.
-    #[tokio::test]
-    async fn test_healthy_lookup_is_complete() {
-        let g = group();
-        let srv = ServerBuilder::new()
-            .name("web")
-            .group_id(Some(g.id))
-            .build();
-        let store = InMemoryProfileStore::new()
-            .with_group(g.clone())
-            .with_server(srv.clone());
-        let lookup = scope_lookup(&store, srv.id, None).await;
-        assert!(!lookup.incomplete);
-        assert_eq!(lookup.scope.unwrap().group_chain, vec![g.id]);
-    }
-
-    #[tokio::test]
-    async fn test_rebuild_with_failing_get_server_keeps_group_secret_and_flags_session() {
-        let g = group();
-        let srv = ServerBuilder::new()
-            .name("web")
-            .group_id(Some(g.id))
-            .build();
-        let store = InMemoryProfileStore::new()
-            .with_group(g.clone())
-            .with_server(srv.clone());
-        let credentials = Arc::new(InMemoryCredentialStore::new());
-        let ext = Ext { group: g.id };
-        let manager = SessionManager::new();
-        let id = Uuid::new_v4();
-        manager.insert(id, Arc::new(dummy_session(srv.id)));
-        let session = manager.get(id).unwrap();
-
-        // Healthy rebuild: both masked, no notice.
-        rebuild_redactors_for_sessions(&manager, &store, credentials.clone(), Some(&ext), srv.id)
-            .await;
-        assert!(!session
-            .safety
-            .redaction_incomplete_notice_pending
-            .load(SeqCst));
-        assert_eq!(
-            session.redactor.redact_text(TEXT),
-            "s=[REDACTED] g=[REDACTED]"
-        );
-
-        // Failing store: the group secret stays masked, the session is flagged.
-        store.fail_get_server.store(true, SeqCst);
-        rebuild_redactors_for_sessions(&manager, &store, credentials.clone(), Some(&ext), srv.id)
-            .await;
-        assert_eq!(
-            session.redactor.redact_text(TEXT),
-            "s=[REDACTED] g=[REDACTED]"
-        );
-        assert!(session
-            .safety
-            .redaction_incomplete_notice_pending
-            .load(SeqCst));
-    }
-
-    /// Issue #1533: an incomplete reconnect raises the live flag; a complete
-    /// one never lowers it (the literal set is kept).
-    #[test]
-    fn test_reconnect_redactor_sets_live_flag_and_complete_does_not_clear() {
-        let session = dummy_session(ServerId::new());
-        let incomplete = |inc| crate::session_extension::ScopeLookup {
-            scope: None,
-            incomplete: inc,
-        };
-        let sudo = (None, true);
-        let reconnect = |inc| {
-            let (r, flag) = crate::session_extension::redactor_for_reconnect(
-                &session,
-                &sudo,
-                &incomplete(inc),
-                &[],
-                false,
-            );
-            crate::session::apply_reconnect_redactor(&session, r, flag, || {});
-        };
-        reconnect(false);
-        assert!(!session.safety.redaction_incomplete.load(SeqCst));
-        reconnect(true);
-        assert!(session.safety.redaction_incomplete.load(SeqCst));
-        assert!(session
-            .safety
-            .redaction_incomplete_notice_pending
-            .load(SeqCst));
-        reconnect(false);
-        assert!(session.safety.redaction_incomplete.load(SeqCst));
-    }
-
-    /// A literal the regex size limit rejects flags the session and is not
-    /// logged; the session's byte-wise literal set still masks it.
-    #[test]
-    fn test_oversized_literal_is_flagged_masked_bytewise_and_not_logged() {
-        log_capture::start_recording();
-        let value = format!("{}-oversized-marker", "x".repeat(1_100_000));
-        let secret = SecretString::from(value.clone());
-        let (_redactor, compiled) =
-            redactor_with_secrets_checked(None, std::slice::from_ref(&secret));
-        assert!(!compiled, "the default regex limit rejects this literal");
-        let log = log_capture::recorded_text();
-        assert!(log.contains("could not be compiled"), "{log}");
-        assert!(!log.contains("oversized-marker"), "value logged");
-
-        let swappable = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()));
-        swappable.add_secret_values(&[secret]);
-        let masked = swappable.redact_text(&format!("a {value} b"));
-        assert!(!masked.contains("oversized-marker"), "not masked bytewise");
-    }
-}
+#[path = "tests_lookup_failures.rs"]
+mod lookup_failures;
 
 /// A live session scope for the spawn helpers under test.
 fn test_scope() -> crate::tasks::TaskScope {

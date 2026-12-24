@@ -300,7 +300,9 @@ New patterns were added in
 
 If the profile store fails while the app determines which extension secrets
 apply to a server (server or group lookup), or the stored sudo password
-cannot be read, or a secret cannot be compiled into a pattern, the session
+cannot be read, the session's server row is gone (non-local server deleted
+during the session; the sudo password the session knows stays masked), or a
+secret cannot be compiled into a pattern, the session
 keeps masking what it already knew (a rebuild extends the set instead of
 replacing it), masks at least the server-level secrets, and shows one chat
 notice `REDACTION_INCOMPLETE`. The sessionless note summary uses the same
