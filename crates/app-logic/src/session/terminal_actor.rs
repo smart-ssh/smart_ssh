@@ -181,9 +181,9 @@ fn ended_at_once(session: &Session, opened_at: tokio::time::Instant) -> bool {
     opened_at.elapsed() < SHELL_ENDS_AT_ONCE && !session.capabilities.input_seen()
 }
 
-/// The connection a shell was opened on (issue #2130). Take it with
-/// [`OpenedOn::capture`] *before* opening the shell and hand it to
-/// [`spawn_terminal_actor`] (issue #2219).
+/// The connection a shell was opened on (issue #2130). Get it from
+/// [`Session::open_shell_on`] (captured under the transport lock the open
+/// holds) and hand it to [`spawn_terminal_actor`] (issue #2219).
 pub struct OpenedOn {
     /// Loss signal of that connection's transport; `None` for a transport
     /// that cannot tell.
@@ -211,7 +211,7 @@ impl OpenedOn {
     /// `true` once that connection was replaced by a reconnect or the
     /// session's transport was closed on purpose; the signals of such a
     /// connection are not the current one's (issue #565).
-    fn replaced(&self, session: &Session) -> bool {
+    pub(crate) fn replaced(&self, session: &Session) -> bool {
         session.transport.replaced_since(self.epoch)
     }
 

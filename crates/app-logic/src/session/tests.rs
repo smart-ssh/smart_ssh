@@ -1513,7 +1513,7 @@ mod shell_ends_at_once {
         .await;
         let size = ssh_manager_core::ssh::PtySize { cols: 80, rows: 24 };
         assert!(matches!(
-            rig.session.open_shell(size).await,
+            rig.session.open_shell_on(size).await,
             Err(SshError::ShellUnavailable(_))
         ));
 
@@ -1535,7 +1535,7 @@ mod shell_ends_at_once {
             .await;
 
         assert_eq!(rig.session.capabilities().shell, ShellCapability::Unknown);
-        assert!(rig.session.open_shell(size).await.is_ok());
+        assert!(rig.session.open_shell_on(size).await.is_ok());
         assert!(opened.load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!(rig.session.capabilities().shell, ShellCapability::Available);
     }
@@ -1572,7 +1572,7 @@ mod shell_ends_at_once {
         assert_eq!(status_events(&rig.emitter), 0);
         assert_eq!(rig.session.capabilities().shell, ShellCapability::Unknown);
         let size = ssh_manager_core::ssh::PtySize { cols: 80, rows: 24 };
-        assert!(rig.session.open_shell(size).await.is_ok());
+        assert!(rig.session.open_shell_on(size).await.is_ok());
         assert!(opened.load(std::sync::atomic::Ordering::SeqCst));
     }
 
@@ -1623,6 +1623,42 @@ mod shell_ends_at_once {
             ConnectionStatus::Connected
         );
         assert_eq!(status_events(&rig.emitter), 0);
+    }
+
+    /// Issue #2219: a reconnect queued on the transport lock ahead of the shell
+    /// open is complete before the open captures its connection, so the shell
+    /// of the new connection is not counted as replaced.
+    #[tokio::test(start_paused = true)]
+    async fn test_shell_opened_behind_a_queued_reconnect_is_on_the_new_connection() {
+        let session = Arc::new(dummy_session(ServerId::new()));
+        *session.conn.status.lock().unwrap() = ConnectionStatus::Disconnected;
+        let guard = session.transport.lock().await;
+        let (out, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let (_shell_out, shell_rx) = tokio::sync::mpsc::unbounded_channel();
+        let claim = session.begin_reconnect().expect("claim");
+        let reconnect = claim.succeed(
+            Box::new(ShellTransport {
+                opened: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                _out: out,
+                rx: Some(shell_rx),
+            }),
+            Box::new(DefaultOutputRedactor::new()),
+            false,
+            None,
+        );
+        let open = async {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            session
+                .open_shell_on(ssh_manager_core::ssh::PtySize { cols: 80, rows: 24 })
+                .await
+        };
+        let release = async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            drop(guard);
+        };
+        let ((), opened, ()) = tokio::join!(reconnect, open, release);
+        let (_shell, opened_on) = opened.expect("shell on the new connection");
+        assert!(!opened_on.replaced(&session));
     }
 
     /// Issue #2219: a reconnect landing between the connection snapshot (taken
