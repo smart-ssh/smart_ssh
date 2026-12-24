@@ -1227,9 +1227,15 @@ mod windows {
         for name in ["nul", "COM1.txt", "x::$INDEX_ALLOCATION"] {
             let err = check_data_dir(&tmp.path().join(name)).unwrap_err();
             // `std::path::absolute` maps a last segment that is a device name
-            // to the `\\.\` namespace, which is refused as a device.
+            // to the `\\.\` namespace, which is refused as a device. It also
+            // reads `x::$INDEX_ALLOCATION` as the drive `X:` plus a relative
+            // part, so the walk refuses it as a drive that is no local volume
+            // (or does not exist); every spelling is a refusal.
             assert!(
-                err.contains("reserved device name") || err.contains("names a device"),
+                err.contains("reserved device name")
+                    || err.contains("names a device")
+                    || err.contains("cannot tell what the device")
+                    || err.contains("is not a local volume"),
                 "{name}: {err}"
             );
         }
