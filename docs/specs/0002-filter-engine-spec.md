@@ -114,8 +114,8 @@ ausgewertet wie ein neuer Vorschlag (Abschnitt 5). Sind die Regeln nicht
 ladbar, lässt sich der Server nicht lesen oder nicht mehr finden, oder ändern
 sich seine Tags während der Auswertung, läuft das bearbeitete Kommando nicht:
 Der Klick auf „Ausführen“ ersetzt diese Prüfung nicht. Nutzer und KI erhalten
-einen Hinweis mit dem Grund (`FILTER_RULES_UNAVAILABLE` bzw.
-`FILTER_SERVER_TAGS_UNAVAILABLE`), dass das Kommando erneut vorgeschlagen
+einen Hinweis mit dem Grund (`EDIT_RULES_UNAVAILABLE` bzw.
+`EDIT_SERVER_DATA_UNAVAILABLE`, jeweils mit eigenem Text auf der Karte), dass das Kommando erneut vorgeschlagen
 werden kann; er wird wie eine blockierte Bearbeitung festgehalten. Das gilt
 auch für die Vorschau des Textes nach einer Umwandlung. Ein `Deny` blockiert
 weiter, jedes andere `Confirm` gilt durch den Klick als bestätigt. Der lokale

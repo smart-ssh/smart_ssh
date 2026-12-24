@@ -84,6 +84,21 @@ describe("outgoing preview on the confirmation card (issue #1855)", () => {
   });
 });
 
+describe("refused edit on the card (issue #2262)", () => {
+  it.each([
+    ["EDIT_RULES_UNAVAILABLE", /Filterregeln konnten.*nicht gelesen/],
+    ["EDIT_SERVER_DATA_UNAVAILABLE", /Serverdaten konnten nicht gelesen/],
+  ])("%s shows its own text, not the confirmation text", (code, text) => {
+    renderItem({
+      ...item(null),
+      decision: { Deny: { reason: "backend text", code } },
+    });
+    const shown = screen.getByText(text);
+    expect(shown.textContent).toMatch(/erneut vorgeschlagen/);
+    expect(screen.queryByText("backend text")).toBeNull();
+  });
+});
+
 describe("outgoing preview of an automatic run and of an edit (issue #2123)", () => {
   const autoRun: ActionItem = { ...item("cat /etc/shadow"), decision: "AutoExec" };
 

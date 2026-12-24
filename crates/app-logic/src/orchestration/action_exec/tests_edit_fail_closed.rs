@@ -47,13 +47,33 @@ async fn edit(
     store: &dyn ProfileStore,
     transform: Option<std::sync::Arc<dyn ssh_manager_core::outgoing::OutgoingTransform>>,
 ) -> EditResult {
+    edit_with_limit(
+        server_id,
+        policy,
+        store,
+        transform,
+        ssh_manager_core::filter::DEFAULT_MAX_COMMAND_LENGTH,
+    )
+    .await
+}
+
+async fn edit_with_limit(
+    server_id: Option<ServerId>,
+    policy: impl PolicyStore + Send + Sync + 'static,
+    store: &dyn ProfileStore,
+    transform: Option<std::sync::Arc<dyn ssh_manager_core::outgoing::OutgoingTransform>>,
+    max_command_length: usize,
+) -> EditResult {
     let transport = MockSshTransport::default().with_response(EDITED, output("ok"));
     let executed = transport.executed_handle();
     let mut session = test_session(vec![AiEvent::Done], transport);
     if let Some(id) = server_id {
         session.set_server_id_for_tests(id);
     }
-    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(policy)));
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::with_max_command_length(
+        policy,
+        max_command_length,
+    )));
     if transform.is_some() {
         session.set_outgoing_transform_for_tests(transform);
     }
@@ -155,7 +175,22 @@ async fn test_edit_is_refused_when_the_rules_cannot_be_read() {
         None,
     )
     .await;
-    assert_refused(&r, "FILTER_RULES_UNAVAILABLE");
+    assert_refused(&r, "EDIT_RULES_UNAVAILABLE");
+}
+
+/// The engine's over-length path returns early; an unreadable rule set must
+/// still refuse the edit there.
+#[tokio::test]
+async fn test_overlong_edit_is_refused_when_the_rules_cannot_be_read() {
+    let r = edit_with_limit(
+        None,
+        UnreadableRules,
+        &InMemoryProfileStore::default(),
+        None,
+        3,
+    )
+    .await;
+    assert_refused(&r, "EDIT_RULES_UNAVAILABLE");
 }
 
 #[tokio::test]
@@ -167,7 +202,7 @@ async fn test_edit_is_refused_when_the_server_cannot_be_read() {
         .fail_get_server
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let r = edit(Some(id), AllowEverythingPolicyStore, &store, None).await;
-    assert_refused(&r, "FILTER_SERVER_TAGS_UNAVAILABLE");
+    assert_refused(&r, "EDIT_SERVER_DATA_UNAVAILABLE");
 }
 
 #[tokio::test]
@@ -180,7 +215,7 @@ async fn test_edit_is_refused_when_the_server_was_deleted() {
         None,
     )
     .await;
-    assert_refused(&r, "FILTER_SERVER_TAGS_UNAVAILABLE");
+    assert_refused(&r, "EDIT_SERVER_DATA_UNAVAILABLE");
 }
 
 #[tokio::test]
@@ -198,7 +233,7 @@ async fn test_edit_is_refused_when_the_tags_change_during_the_evaluation() {
         None,
     )
     .await;
-    assert_refused(&r, "FILTER_SERVER_TAGS_UNAVAILABLE");
+    assert_refused(&r, "EDIT_SERVER_DATA_UNAVAILABLE");
 }
 
 /// Readable rules and server: a `Confirm` does not stop the edit.
@@ -243,7 +278,7 @@ async fn test_edit_deny_wins_over_unavailable_server_data() {
     assert!(r.rejected);
     let code = r.blocked_code().unwrap_or_default();
     assert!(
-        code != "FILTER_SERVER_TAGS_UNAVAILABLE" && code.starts_with("FILTER_"),
+        code != "EDIT_SERVER_DATA_UNAVAILABLE" && code.starts_with("FILTER_"),
         "{code}"
     );
     assert!(
@@ -320,7 +355,7 @@ async fn test_edit_is_refused_when_the_server_is_deleted_during_the_preview() {
         Some(std::sync::Arc::new(ArmingPreview(armed))),
     )
     .await;
-    assert_refused(&r, "FILTER_SERVER_TAGS_UNAVAILABLE");
+    assert_refused(&r, "EDIT_SERVER_DATA_UNAVAILABLE");
 }
 
 /// Only the preview's rule read fails.
@@ -346,7 +381,7 @@ async fn test_edit_is_refused_when_the_rules_of_the_preview_cannot_be_read() {
         Some(std::sync::Arc::new(ArmingPreview(armed))),
     )
     .await;
-    assert_refused(&r, "FILTER_RULES_UNAVAILABLE");
+    assert_refused(&r, "EDIT_RULES_UNAVAILABLE");
 }
 
 struct NoRulesPolicyStore;

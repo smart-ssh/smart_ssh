@@ -742,6 +742,8 @@
     "LEFTOVER_ON_SERVER_other": "{{error}}. No se pudieron eliminar copias temporales y puede que sigan en el servidor: {{paths}}. Compruébalas y elimínalas tú mismo.",
     "SSH_SFTP_BACKUP_CHANGED": "El archivo cambió durante la copia de seguridad, por lo que se canceló y el archivo no se escribió",
     "OUTGOING_PREVIEW_CHANGED": "El texto que se enviaría cambió después de mostrar la vista previa, así que no se ejecutó nada. Revisa la nueva vista previa y vuelve a ejecutar el comando.",
+    "EDIT_RULES_UNAVAILABLE": "No se pudieron leer las reglas de filtrado para el comando editado, así que no se ejecutó nada. El comando se puede proponer de nuevo.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "No se pudieron leer los datos actuales del servidor o cambiaron mientras se comprobaba el comando editado, así que no se ejecutó nada. El comando se puede proponer de nuevo.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Archivo de clave no encontrado en este dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "No hay ningún algoritmo SSH en común con el servidor. Su software SSH es demasiado antiguo o restrictivo. Actualízalo o activa algoritmos modernos.",
     "EDIT_COPY_PROGRAM_REFUSED": "Este programa no se puede usar para un tipo de archivo: es un shell, intérprete, terminal, programador de tareas o lanzador, es un script ejecutado por un intérprete o no es un archivo de programa, está en las carpetas propias de la app o en la de descargas, o no se encontró. Elige otra aplicación en Ajustes → Archivos.",

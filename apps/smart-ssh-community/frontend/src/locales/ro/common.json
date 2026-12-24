@@ -742,6 +742,8 @@
     "LEFTOVER_ON_SERVER_other": "{{error}}. Niște copii temporare nu au putut fi șterse și pot fi încă pe server: {{paths}}. Verifică-le, apoi șterge-le tu însuți.",
     "SSH_SFTP_BACKUP_CHANGED": "Fișierul s-a modificat în timpul copierii de rezervă, deci copierea a fost oprită și fișierul nu a fost scris",
     "OUTGOING_PREVIEW_CHANGED": "Textul care ar fi fost trimis s-a schimbat după afișarea previzualizării, așa că nu s-a rulat nimic. Verifică noua previzualizare și rulează din nou comanda.",
+    "EDIT_RULES_UNAVAILABLE": "Regulile de filtrare nu au putut fi citite pentru comanda editată, așa că nu s-a rulat nimic. Comanda poate fi propusă din nou.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Datele curente ale serverului nu au putut fi citite sau s-au schimbat în timpul verificării comenzii editate, așa că nu s-a rulat nimic. Comanda poate fi propusă din nou.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Fișierul cheie nu a fost găsit pe acest dispozitiv",
     "SSH_NO_COMMON_ALGORITHM": "Niciun algoritm SSH în comun cu serverul. Software-ul lui SSH este prea vechi sau prea restrictiv. Actualizează-l sau activează algoritmi moderni.",
     "EDIT_COPY_PROGRAM_REFUSED": "Acest program nu poate fi folosit pentru un tip de fișier: este un shell, interpretor, terminal, planificator sau lansator, este un script rulat de un interpretor sau nu este un fișier de program, se află în folderele proprii ale aplicației sau în folderul de descărcări, sau nu a fost găsit. Alege altă aplicație în Setări → Fișiere.",

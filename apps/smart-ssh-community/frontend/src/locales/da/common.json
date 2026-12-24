@@ -739,6 +739,8 @@
     "LEFTOVER_ON_SERVER_other": "{{error}}. Midlertidige kopier kunne ikke fjernes og ligger måske stadig på serveren: {{paths}}. Kontrollér dem, og slet dem derefter selv.",
     "SSH_SFTP_BACKUP_CHANGED": "Filen blev ændret under sikkerhedskopieringen, så kopieringen blev afbrudt, og filen blev ikke skrevet",
     "OUTGOING_PREVIEW_CHANGED": "Teksten, der ville blive sendt, ændrede sig, efter at forhåndsvisningen blev vist, så intet blev kørt. Tjek den nye forhåndsvisning, og kør kommandoen igen.",
+    "EDIT_RULES_UNAVAILABLE": "Filterreglerne kunne ikke læses for den redigerede kommando, så intet blev kørt. Kommandoen kan foreslås igen.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Serverens aktuelle data kunne ikke læses eller ændrede sig, mens den redigerede kommando blev kontrolleret, så intet blev kørt. Kommandoen kan foreslås igen.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøglefilen blev ikke fundet på denne enhed",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er fælles med serveren. Dens SSH-software er for gammel eller for streng. Opdater den, eller aktiver moderne algoritmer.",
     "EDIT_COPY_PROGRAM_REFUSED": "Dette program kan ikke bruges til en filtype: det er en shell, fortolker, terminal, planlægger eller starter, et script kørt af en fortolker eller ikke en programfil, ligger i appens egne mapper eller i downloadmappen eller blev ikke fundet. Vælg et andet program under Indstillinger → Filer.",

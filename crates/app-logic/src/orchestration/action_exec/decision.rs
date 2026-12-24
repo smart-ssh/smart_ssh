@@ -14,7 +14,6 @@ use crate::state::{ActionId, SessionId};
 
 use super::super::approval::ApprovedAction;
 use super::super::chat_turn::{emit_activity_event, ledger_source_for_origin, push_history_scoped};
-use super::super::escalation::SERVER_TAGS_UNAVAILABLE_CODE;
 
 /// The approval report for an action, handed to the decision step instead of
 /// being sent when the user clicks: only this step knows whether the action
@@ -116,6 +115,10 @@ pub(super) async fn handle_user_decision(
 /// Code of the engine's `Confirm` and check for a rule set that could not be
 /// read (Spec 0002, section 3.4); `core` keeps its own constant private.
 const RULES_UNAVAILABLE_CODE: &str = "FILTER_RULES_UNAVAILABLE";
+/// Deny codes of an edit refused because the rules or the server data were
+/// not readable; each has its own text on the card.
+pub(crate) const EDIT_RULES_UNAVAILABLE_CODE: &str = "EDIT_RULES_UNAVAILABLE";
+pub(crate) const EDIT_SERVER_DATA_UNAVAILABLE_CODE: &str = "EDIT_SERVER_DATA_UNAVAILABLE";
 const EDIT_SERVER_DATA_UNAVAILABLE_REASON: &str =
     "The server's current data could not be read or changed while the edited command was \
      checked; nothing was run. The command can be proposed again.";
@@ -408,10 +411,10 @@ impl DecisionEnv<'_> {
         let unavailable = if server_data_lost {
             Some((
                 EDIT_SERVER_DATA_UNAVAILABLE_REASON,
-                SERVER_TAGS_UNAVAILABLE_CODE,
+                EDIT_SERVER_DATA_UNAVAILABLE_CODE,
             ))
         } else if rules_unavailable {
-            Some((EDIT_RULES_UNAVAILABLE_REASON, RULES_UNAVAILABLE_CODE))
+            Some((EDIT_RULES_UNAVAILABLE_REASON, EDIT_RULES_UNAVAILABLE_CODE))
         } else {
             None
         };
