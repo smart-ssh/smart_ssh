@@ -15,7 +15,7 @@ use async_trait::async_trait;
 use rmcp::model::{CallToolResult, ContentBlock, DetailedTask, Task, Tool};
 use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::sync::lock_tolerating_poison;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use crate::backend::{ActionOutcome, LookupError};
@@ -190,14 +190,16 @@ pub enum Approval {
 pub struct ApprovalSignal {
     tx: oneshot::Sender<Approval>,
     live: LiveOutputSink,
-    instance: watch::Sender<Option<McpSessionInstance>>,
+    instance: watch::Sender<Option<AcquiredSession>>,
+    /// Where the acquired session is registered while this call lives.
+    sessions: Option<Arc<OpenSessions>>,
 }
 
 impl ApprovalSignal {
     /// A signal and the receiver of its approval (for the caller of
     /// `propose_action`, and for tests of backends).
     pub fn channel() -> (Self, oneshot::Receiver<Approval>) {
-        let (signal, rx, _, _) = approval_channel();
+        let (signal, rx, _, _) = approval_channel(None);
         (signal, rx)
     }
 
@@ -208,7 +210,16 @@ impl ApprovalSignal {
     /// while its confirmation timeout runs; without it the call goes on as
     /// without tasks.
     pub fn session_acquired(&self, instance: McpSessionInstance) {
-        self.instance.send_replace(Some(instance));
+        // Registered here, before the backend can close the session, so a
+        // close never falls between acquiring and registering.
+        let registration = self
+            .sessions
+            .as_ref()
+            .map(|sessions| Arc::new(OpenSessions::register(sessions, instance)));
+        self.instance.send_replace(Some(AcquiredSession {
+            instance,
+            _registration: registration,
+        }));
     }
 
     /// The sink for the live output of this call's command.
@@ -223,7 +234,9 @@ impl ApprovalSignal {
 }
 
 /// Creates the channel pair for one tool call.
-pub(crate) fn approval_channel() -> (
+pub(crate) fn approval_channel(
+    sessions: Option<Arc<OpenSessions>>,
+) -> (
     ApprovalSignal,
     oneshot::Receiver<Approval>,
     LiveOutputSink,
@@ -238,6 +251,7 @@ pub(crate) fn approval_channel() -> (
             tx,
             live: sink.clone(),
             instance,
+            sessions,
         },
         rx,
         sink,
@@ -247,23 +261,31 @@ pub(crate) fn approval_channel() -> (
 
 /// The tool call's end of [`ApprovalSignal::session_acquired`].
 #[derive(Clone)]
-pub(crate) struct InstanceReceiver(watch::Receiver<Option<McpSessionInstance>>);
+pub(crate) struct InstanceReceiver(watch::Receiver<Option<AcquiredSession>>);
+
+/// The session a call acquired. The registration lives as long as a
+/// receiver (the call) or the signal does, then the set forgets the session.
+#[derive(Clone)]
+struct AcquiredSession {
+    instance: McpSessionInstance,
+    _registration: Option<Arc<SessionRegistration>>,
+}
 
 impl InstanceReceiver {
     /// The value as far as it is known now.
     pub(crate) fn current(&self) -> Option<McpSessionInstance> {
-        *self.0.borrow()
+        self.0.borrow().as_ref().map(|acquired| acquired.instance)
     }
 
     /// Waits until the backend reported the session; `None` if the signal
     /// was dropped without one (no session was acquired).
     pub(crate) async fn acquired(mut self) -> Option<McpSessionInstance> {
         loop {
-            if let Some(instance) = *self.0.borrow_and_update() {
-                return Some(instance);
+            if let Some(acquired) = &*self.0.borrow_and_update() {
+                return Some(acquired.instance);
             }
             if self.0.changed().await.is_err() {
-                return *self.0.borrow();
+                return self.0.borrow().as_ref().map(|acquired| acquired.instance);
             }
         }
     }
@@ -563,14 +585,73 @@ pub struct ExtensionSet {
     /// elapsed (issue #1660; checked lazily on lookup and on registration,
     /// no timer).
     tasks: Mutex<HashMap<String, TaskOwner>>,
-    /// The latest closed session instances (at most [`CLOSED_INSTANCES_KEPT`]),
-    /// so a task answered after its session closed is dropped at once.
-    /// Always locked after `tasks`.
-    closed: Mutex<VecDeque<McpSessionInstance>>,
+    /// The sessions of the calls in progress, so a task answered after its
+    /// session closed is dropped at once (issue #2281). Always locked after
+    /// `tasks`.
+    sessions: Arc<OpenSessions>,
 }
 
-/// How many closed session instances an [`ExtensionSet`] remembers.
-const CLOSED_INSTANCES_KEPT: usize = 256;
+/// The session instances that calls in progress hold, each with a closed
+/// flag. An entry exists only while a call holds its session: what is
+/// remembered is bounded by the calls in progress, never by the number of
+/// closed sessions. The key is the instance's id (the type itself is not
+/// hashable on purpose).
+#[derive(Default)]
+pub(crate) struct OpenSessions(Mutex<HashMap<u128, SessionState>>);
+
+struct SessionState {
+    /// Calls in progress that hold the session.
+    calls: usize,
+    closed: bool,
+}
+
+impl OpenSessions {
+    fn register(this: &Arc<Self>, instance: McpSessionInstance) -> SessionRegistration {
+        lock_tolerating_poison(&this.0)
+            .entry(instance.0)
+            .or_insert(SessionState {
+                calls: 0,
+                closed: false,
+            })
+            .calls += 1;
+        SessionRegistration {
+            sessions: this.clone(),
+            id: instance.0,
+        }
+    }
+
+    /// Marks the session closed if a call still holds it; otherwise nothing
+    /// is remembered.
+    fn mark_closed(&self, instance: McpSessionInstance) {
+        if let Some(state) = lock_tolerating_poison(&self.0).get_mut(&instance.0) {
+            state.closed = true;
+        }
+    }
+
+    fn is_closed(&self, instance: McpSessionInstance) -> bool {
+        lock_tolerating_poison(&self.0)
+            .get(&instance.0)
+            .is_some_and(|state| state.closed)
+    }
+}
+
+/// A call's hold on its session; dropped with the call.
+pub(crate) struct SessionRegistration {
+    sessions: Arc<OpenSessions>,
+    id: u128,
+}
+
+impl Drop for SessionRegistration {
+    fn drop(&mut self) {
+        let mut map = lock_tolerating_poison(&self.sessions.0);
+        if let Some(state) = map.get_mut(&self.id) {
+            state.calls -= 1;
+            if state.calls == 0 {
+                map.remove(&self.id);
+            }
+        }
+    }
+}
 
 struct TaskOwner {
     /// The id the extension chose; only the extension hooks see it.
@@ -616,13 +697,18 @@ impl ExtensionSet {
             extensions,
             tools,
             tasks: Mutex::default(),
-            closed: Mutex::default(),
+            sessions: Arc::default(),
         }
     }
 
     /// `true` if no extension is registered.
     pub fn is_empty(&self) -> bool {
         self.extensions.is_empty()
+    }
+
+    /// The registry that `approval_channel` registers acquired sessions in.
+    pub(crate) fn open_sessions(&self) -> Arc<OpenSessions> {
+        self.sessions.clone()
     }
 
     pub(crate) fn tools(&self) -> &[(Tool, Arc<dyn McpExtension>)] {
@@ -678,10 +764,13 @@ impl ExtensionSet {
                     let now = tokio::time::Instant::now();
                     tasks.retain(|_, owner| !owner.expired(now));
                     // The session closed while the extension answered: no
-                    // task of a closed session is kept.
-                    if ctx.instance.is_some_and(|instance| {
-                        lock_tolerating_poison(&self.closed).contains(&instance)
-                    }) {
+                    // task of a closed session is kept. Checked under the
+                    // `tasks` lock that the insert below holds, so a close
+                    // (which takes it too) cannot fall in between.
+                    if ctx
+                        .instance
+                        .is_some_and(|instance| self.sessions.is_closed(instance))
+                    {
                         return None;
                     }
                     if tasks.values().any(|owner| owner.ext_task_id == ext_id) {
@@ -819,11 +908,7 @@ impl ExtensionSet {
                 (None, Some(_)) => owner.session != ctx.session,
             });
             if let Some(instance) = ctx.instance {
-                let mut closed = lock_tolerating_poison(&self.closed);
-                if closed.len() >= CLOSED_INSTANCES_KEPT {
-                    closed.pop_front();
-                }
-                closed.push_back(instance);
+                self.sessions.mark_closed(instance);
             }
         }
         for ext in &self.extensions {
