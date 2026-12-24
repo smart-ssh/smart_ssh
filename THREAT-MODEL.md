@@ -408,9 +408,8 @@ the start stops with the data directory error dialog. An instance with such an o
 | Secrets: SSH passwords, private keys, passphrases, certificates, sudo passwords, AI API keys, MCP token | Database `smart-ssh.db`, table `secrets` | Whole file encrypted with SQLCipher |
 | Database key (root key) | OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) — **or**, if you set a master password, a key file `smart-ssh.db.master-key` next to the database | Keychain: protected by the OS. Key file: root key wrapped with ChaCha20-Poly1305 under a key derived from your master password with Argon2id |
 | Known host keys | Database `smart-ssh.db`, table `known_host_keys` | Whole file encrypted with SQLCipher (a former `host_keys.json` is moved in once and removed) |
-| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server) | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token) as an optional, strictly validated section; an import replaces them wholesale, so it first lists every changed setting (weakening ones marked) and always asks for confirmation when one changes or the local settings cannot be read to compare, even into empty local data; when the local section cannot be read, every key the import changes or removes is listed as possibly weaker; a second opinion that stays on without a usable provider (none selected, or an id with no provider in the file) is marked weaker; the provider name in the confirmation comes from the file and is untrusted (control, invisible, quotation and combining characters removed, capped, shown as labelled data in its own element); the import transaction refuses when the local data differs from what the safety backup holds, so settings and data saved while the backup is written are never replaced unsaved (host keys are written after the transaction, so a host key trusted during the import may be replaced and has to be confirmed again, see #2036) ([Spec 0109](docs/specs/0109-verschluesseltes-backup.md), I3a) |
+| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server, program per file type for "Open locally") | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token and without the program per file type, which is a path on this device: an import leaves it as it is and refuses a file that carries it) as an optional, strictly validated section; an import replaces them wholesale, so it first lists every changed setting (weakening ones marked) and always asks for confirmation when one changes or the local settings cannot be read to compare, even into empty local data; when the local section cannot be read, every key the import changes or removes is listed as possibly weaker; a second opinion that stays on without a usable provider (none selected, or an id with no provider in the file) is marked weaker; the provider name in the confirmation comes from the file and is untrusted (control, invisible, quotation and combining characters removed, capped, shown as labelled data in its own element); the import transaction refuses when the local data differs from what the safety backup holds, so settings and data saved while the backup is written are never replaced unsaved (host keys are written after the transaction, so a host key trusted during the import may be replaced and has to be confirmed again, see #2036) ([Spec 0109](docs/specs/0109-verschluesseltes-backup.md), I3a) |
 | Other app settings (language, layout, …) | `settings.json` | Plaintext, no secrets and nothing that changes a confirmation; the MCP token is not stored here, only a marker bound to it that cannot be made without a key from the encrypted store |
-| Program per file type for "Open locally" | `file_type_programs.json` next to `settings.json` | Plaintext program paths, owner-only permissions on Unix; read and written only by the backend, never reachable by the webview (not a store plugin file) |
 | Logs | Log directory | Plaintext; no content at the default level (see below) |
 | Edit copies of remote files you open in a local editor | User cache directory, one folder per data directory and session | Plaintext; owner-only permissions on Unix; removed when editing ends, the session disconnects, and at startup |
 | Exports you save (e.g. diagnostics) | Wherever you save them | Plaintext, as you chose |
@@ -830,15 +829,19 @@ Risks we know about and accept, with the reason.
   again from the name on disk and reads the application set for it from the
   settings. The webview names only the copy to this command and has no
   permission to open paths. It cannot write the stored program either
-  (issue #2111): the programs live in a file next to the settings that only
-  the backend reads and writes, not in the settings store (the store plugin
-  would let the webview replace the in-memory store, with a program in it),
+  (issue #2111): the programs live in the security settings of the encrypted
+  database, not in `settings.json` (the store plugin lets the webview write
+  that file, and it writes every store it has loaded when the app exits),
   `set_ui_preference` refuses `fileTypeDefaultApps`, and the
   program is set only by the backend command `pick_file_type_program`, which
   opens the native file dialog itself (the webview passes an extension and a
   title, never a path), applies the check below to the choice and stores only
   an accepted, resolved path. A program entered by hand before that change
-  is still read from the settings file on disk until the user re-chooses or removes it, so the backend judges the program on every use too: a bare name is resolved through the search
+  is moved from `settings.json` into the database once, at start-up before
+  the webview loads, and the file is never read for it again (a party that
+  can write the file before that first start can still plant one, which the
+  checks below judge like any other); the backend
+  judges the program on every use too: a bare name is resolved through the search
   path, a symlink is followed, and the file it leads to is judged as well as
   the name that was set. The program is refused when it is a shell, script
   interpreter, scheduler, terminal, loader or launcher (including versioned
@@ -1027,7 +1030,7 @@ Risks we know about and accept, with the reason.
   use it; mitigation: do not run recursive actions on folders that other
   users can write to without elevated rights.
 - **Plaintext outside the database.** `settings.json` (UI preferences only),
-  `file_type_programs.json` (backend-only), edit copies and exports are not encrypted (section 3). Trusted host keys
+  edit copies and exports are not encrypted (section 3). Trusted host keys
   and the security settings are inside the database, so writing the files
   next to it without the database key neither pre-trusts a host key nor
   weakens a confirmation. A new database starts with the one-time move

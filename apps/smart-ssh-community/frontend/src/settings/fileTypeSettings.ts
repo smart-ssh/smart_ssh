@@ -6,13 +6,13 @@ import { invoke } from "@tauri-apps/api/core";
  * Einstellung nicht im Store von `settings.json`; das Backend liest sie
  * selbst und schreibt sie allein: das Programm
  * kommt nur aus dem Dateidialog des Backends (`pick_file_type_program`) und
- * liegt in einer Datei, die nur das Backend liest und schreibt; die Webview
+ * liegt bei den Sicherheitseinstellungen der Datenbank; die Webview
  * bekommt die Liste über `list_file_type_programs` (Issue #2111).
  * `open_edit_copy` nimmt das Programm von dort und lehnt Shells, Interpreter, Terminals, Starter, nicht
  * auffindbare Programme und solche in den App-Ordnern ab; ein Dateityp, den
  * das System ausführen würde, öffnet nur mit einem hier gesetzten Programm.
  *
- * Schlüssel im Store sind bereits normalisierte Endungen (klein
+ * Schlüssel in der Liste sind bereits normalisierte Endungen (klein
  * geschrieben, mit führendem Punkt, z. B. `".conf"`) auf einen lokalen
  * Programmpfad. Global (nicht pro Server/Session) — eine reine
  * Nutzerpräferenz für "wie öffne ICH diesen Dateityp lokal", unabhängig
@@ -71,7 +71,7 @@ export async function pickFileTypeProgram(
   return invoke<string | null>("pick_file_type_program", { extension, title });
 }
 
-/** Removes the program of `extension` (the backend writes the store). */
+/** Removes the program of `extension` (the backend writes it). */
 export async function removeFileTypeProgram(extension: string): Promise<void> {
   await invoke("remove_file_type_program", { extension });
 }

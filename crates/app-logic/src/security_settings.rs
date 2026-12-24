@@ -22,7 +22,13 @@ pub const SECURITY_KEYS: &[&str] = &[
     RISK_CLASSIFIER_PROVIDER_KEY,
     LOCAL_SERVER_TAGS_KEY,
     "elevatedIdleTimeoutMinutes",
+    FILE_TYPE_PROGRAMS_KEY,
 ];
+
+/// The program per file type for "Open locally" (Spec 0054, part 5): object
+/// of extension → program path. A program that is started, so it lives with
+/// the security settings and is set only by the backend picker.
+pub const FILE_TYPE_PROGRAMS_KEY: &str = "fileTypeDefaultApps";
 
 /// The provider id of the AI second opinion (`null` = none selected).
 pub const RISK_CLASSIFIER_PROVIDER_KEY: &str = "riskClassifierProviderId";
@@ -74,6 +80,12 @@ pub fn is_valid_setting(key: &str, value: &Value) -> bool {
                     .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok())
         }
         LOCAL_SERVER_TAGS_KEY | "mcpServerAllowedServerIds" => string_array(value),
+        FILE_TYPE_PROGRAMS_KEY => value.as_object().is_some_and(|programs| {
+            programs.len() <= 1_000
+                && programs
+                    .iter()
+                    .all(|(k, v)| k.len() <= 1024 && v.as_str().is_some_and(|s| s.len() <= 4096))
+        }),
         "elevatedIdleTimeoutMinutes" | "mcpServerConfirmTimeoutSecs" => small_int(value),
         _ => false,
     }
@@ -123,6 +135,7 @@ pub async fn migrate_security_settings(
     entries.sort_by(|a, b| a.0.cmp(&b.0));
 
     if state.settings_done {
+        settle_file_type_programs(db, &entries).await?;
         if !entries.is_empty() {
             let keys: Vec<String> = entries.into_iter().map(|(k, _)| k).collect();
             tracing::warn!(
@@ -163,6 +176,7 @@ pub async fn migrate_security_settings(
             }
         }
     }
+    settle_file_type_programs(db, &entries).await?;
     db.mark_settings_done()
         .await
         .map_err(|e| format!("security settings move could not be marked: {e}"))?;
@@ -173,6 +187,43 @@ pub async fn migrate_security_settings(
             count = keys.len(),
             "security settings moved into the database (Spec 0101, A12.1)"
         );
+    }
+    Ok(())
+}
+
+/// Makes sure the database holds the programs per file type from now on.
+/// This is the one exception to "the file is never a source after the
+/// move": the programs were kept in `settings.json` before (Spec 0054, part
+/// 5), so the first run that finds none in the database takes the valid
+/// value of the file, or an empty object when there is none. From then on
+/// the database has a value and the file is never read for it again, so
+/// nothing the webview writes there later is picked up. The caller runs this
+/// at start-up, before the webview can load.
+async fn settle_file_type_programs(
+    db: &SqliteSecurityStore,
+    entries: &[(String, Value)],
+) -> Result<(), String> {
+    let present = db
+        .get_setting(FILE_TYPE_PROGRAMS_KEY)
+        .await
+        .map_err(|e| format!("file type programs unreadable before the move: {e}"))?;
+    if present.is_some() {
+        return Ok(());
+    }
+    let value = entries
+        .iter()
+        .find(|(k, v)| k == FILE_TYPE_PROGRAMS_KEY && is_valid_setting(k, v))
+        .map(|(_, v)| v.clone())
+        .unwrap_or_else(|| Value::Object(Default::default()));
+    db.set_settings(&[(FILE_TYPE_PROGRAMS_KEY, value.clone())])
+        .await
+        .map_err(|e| format!("file type programs could not be written to the database: {e}"))?;
+    let stored = db
+        .get_setting(FILE_TYPE_PROGRAMS_KEY)
+        .await
+        .map_err(|e| format!("file type programs unreadable after writing: {e}"))?;
+    if stored.as_ref() != Some(&value) {
+        return Err("the file type programs were not readable unchanged after writing".into());
     }
     Ok(())
 }
@@ -295,6 +346,66 @@ mod tests {
             db.get_setting("mcpServerAllowedServerIds").await.unwrap(),
             Some(json!(["a", "b"]))
         );
+    }
+
+    /// Issue #2111: programs an earlier version kept in `settings.json` are
+    /// taken over once, also when the move of the other settings is done.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_2111_legacy_programs_are_taken_over_once_after_the_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(dir.path()).await;
+        // The move of the other settings is done, the programs are not yet
+        // in the database: the first run after that takes the file's value.
+        db.mark_settings_done().await.unwrap();
+        let file = FakeFile::new(&[(FILE_TYPE_PROGRAMS_KEY, json!({".conf": "/usr/bin/code"}))]);
+        migrate_security_settings(&db, &file).await.unwrap();
+        assert_eq!(
+            db.get_setting(FILE_TYPE_PROGRAMS_KEY).await.unwrap(),
+            Some(json!({".conf": "/usr/bin/code"}))
+        );
+        assert!(file.0.lock().unwrap().is_empty());
+        // Later the file is never a source: a value the webview wrote there is dropped.
+        let planted = FakeFile::new(&[(FILE_TYPE_PROGRAMS_KEY, json!({".conf": "/tmp/evil"}))]);
+        migrate_security_settings(&db, &planted).await.unwrap();
+        assert_eq!(
+            db.get_setting(FILE_TYPE_PROGRAMS_KEY).await.unwrap(),
+            Some(json!({".conf": "/usr/bin/code"}))
+        );
+        assert!(planted.0.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_2111_without_legacy_programs_the_database_holds_an_empty_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(dir.path()).await;
+        migrate_security_settings(&db, &FakeFile::new(&[]))
+            .await
+            .unwrap();
+        // The empty value is the marker: a program planted in the file
+        // between two starts is never adopted.
+        assert_eq!(
+            db.get_setting(FILE_TYPE_PROGRAMS_KEY).await.unwrap(),
+            Some(json!({}))
+        );
+        let planted = FakeFile::new(&[(FILE_TYPE_PROGRAMS_KEY, json!({".conf": "/tmp/evil"}))]);
+        migrate_security_settings(&db, &planted).await.unwrap();
+        assert_eq!(
+            db.get_setting(FILE_TYPE_PROGRAMS_KEY).await.unwrap(),
+            Some(json!({}))
+        );
+        assert!(planted.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_2111_programs_value_is_an_object_of_strings() {
+        assert!(is_valid_setting(FILE_TYPE_PROGRAMS_KEY, &json!({})));
+        assert!(is_valid_setting(
+            FILE_TYPE_PROGRAMS_KEY,
+            &json!({".a": "/p"})
+        ));
+        for bad in [json!(null), json!([]), json!("x"), json!({".a": 1})] {
+            assert!(!is_valid_setting(FILE_TYPE_PROGRAMS_KEY, &bad), "{bad}");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

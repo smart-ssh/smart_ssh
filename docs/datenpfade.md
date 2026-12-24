@@ -39,9 +39,6 @@ Hinweise:
   App-Einstellungen (z. B. Sprache, Layout, die Notiz von Localhost). Das
   MCP-Token und die Sicherheitseinstellungen (u. a. die Tags von Localhost)
   liegen nicht dort, sondern in der Datenbank.
-- `file_type_programs.json` liegt im selben Ordner wie `settings.json` (auch
-  bei einem Datenordner-Override) und hält das Programm je Dateiendung für
-  „Lokal öffnen“; nur die App selbst liest und schreibt sie.
 
 ## Entwicklungs-Build
 

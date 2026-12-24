@@ -98,6 +98,7 @@ describe("FileTypeSettings (Spec 0054, Teil 5; issue #2111)", () => {
 
     await addDraftRow("tar.gz");
     const hint = await screen.findByText(/Gib genau eine Endung/);
+    expect(hint).toHaveAttribute("role", "alert");
     expect(screen.getByPlaceholderText(".conf")).toHaveAttribute("aria-describedby", hint.id);
     expect(screen.getByText("Programm wählen…").closest("button")).toBeDisabled();
     expect(pickFileTypeProgram).not.toHaveBeenCalled();

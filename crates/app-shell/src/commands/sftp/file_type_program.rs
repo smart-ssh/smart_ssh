@@ -1,84 +1,33 @@
 //! Issue #2111: the program used to open a file type locally is set only
 //! through a native picker that the backend opens itself. The webview
 //! names a file extension and a dialog title, never a program path.
-//! The programs live in a file only the backend reads and writes
-//! (`FILE_TYPE_APPS_FILE`), not in the settings store: the store plugin lets
-//! the webview replace the in-memory store (`load` with `createNew` and
-//! defaults), which would put a program there without the picker.
-//! `open_edit_copy` still checks the stored program on every use
-//! (`accepted_program`). Until the file exists, the value an earlier version
-//! kept in `settings.json` is read from disk (never from the plugin's
-//! in-memory store), so it keeps working until re-chosen or removed.
+//! The programs live in the security settings of the encrypted database
+//! (`FILE_TYPE_PROGRAMS_KEY`), not in `settings.json`: the store plugin lets
+//! the webview write that file (and replace its in-memory store), which
+//! would put a program there without the picker. A value an earlier version
+//! kept in `settings.json` is moved once at start-up
+//! (`app_logic::security_settings::migrate_security_settings`) and never read
+//! from the file again. `open_edit_copy` still checks the stored program on
+//! every use (`accepted_program`).
 
 use super::*;
 use app_logic::error::ResultCodeExt;
+use app_logic::local_open::canonical_file_type_key as canonical_key;
+use app_logic::security_settings::FILE_TYPE_PROGRAMS_KEY;
 use serde_json::{Map, Value};
 
-/// Key of the programs per file type in the `settings.json` of earlier
-/// versions (Spec 0054, part 5); only read, as a fallback.
-const LEGACY_FILE_TYPE_APPS_KEY: &str = "fileTypeDefaultApps";
-
-/// File next to `settings.json` that holds the programs per file type. It is
-/// not a store plugin file, so the webview has no way to load or change it.
-const FILE_TYPE_APPS_FILE: &str = "file_type_programs.json";
-
-fn apps_file(app: &AppHandle) -> CommandResult<std::path::PathBuf> {
-    let settings =
-        crate::settings_store::settings_store_path(app).or_code("SETTINGS_STORE_FAILED")?;
-    Ok(settings.with_file_name(FILE_TYPE_APPS_FILE))
-}
-
-/// The stored programs: the backend file when it exists, otherwise the
-/// legacy key of `settings.json` read from disk. A missing file means "none
-/// set"; one that cannot be read or parsed is an error.
-fn read_apps_from(file: &std::path::Path, legacy: &std::path::Path) -> CommandResult<Value> {
-    match std::fs::read(file) {
-        Ok(bytes) => return serde_json::from_slice(&bytes).or_code("SETTINGS_STORE_FAILED"),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e).or_code("SETTINGS_STORE_FAILED"),
-    }
-    match std::fs::read(legacy) {
-        Ok(bytes) => {
-            let settings: Value =
-                serde_json::from_slice(&bytes).or_code("SETTINGS_STORE_FAILED")?;
-            Ok(settings
-                .get(LEGACY_FILE_TYPE_APPS_KEY)
-                .cloned()
-                .unwrap_or_default())
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::default()),
-        Err(e) => Err(e).or_code("SETTINGS_STORE_FAILED"),
-    }
-}
-
-fn write_apps_to(file: &std::path::Path, apps: &Value) -> CommandResult<()> {
-    let bytes = serde_json::to_vec_pretty(apps).or_code("SETTINGS_STORE_FAILED")?;
-    let tmp = file.with_extension("json.tmp");
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)
-            .or_code("SETTINGS_STORE_FAILED")?;
-        f.write_all(&bytes).or_code("SETTINGS_STORE_FAILED")?;
-    }
-    #[cfg(not(unix))]
-    std::fs::write(&tmp, bytes).or_code("SETTINGS_STORE_FAILED")?;
-    std::fs::rename(&tmp, file).or_code("SETTINGS_STORE_FAILED")
-}
-
 /// The programs per file type as `open_edit_copy` and the settings list read
-/// them.
-pub(crate) fn read_file_type_apps(app: &AppHandle) -> CommandResult<Value> {
-    let file = apps_file(app)?;
-    let settings =
-        crate::settings_store::settings_store_path(app).or_code("SETTINGS_STORE_FAILED")?;
-    read_apps_from(&file, &settings)
+/// them. Nothing stored is an empty value; an unreadable database is an
+/// error, never "none set" that a following write would replace.
+pub(crate) fn read_file_type_apps<R: tauri::Runtime>(app: &AppHandle<R>) -> CommandResult<Value> {
+    Ok(crate::security_settings::get(app, FILE_TYPE_PROGRAMS_KEY)?.unwrap_or_default())
+}
+
+async fn write_file_type_apps<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    apps: Value,
+) -> CommandResult<()> {
+    crate::security_settings::set_all(app, &[(FILE_TYPE_PROGRAMS_KEY, apps)]).await
 }
 
 /// The stored programs for the settings list.
@@ -104,17 +53,6 @@ fn invalid_extension() -> CommandError {
         "not a valid file extension",
         app_logic::error::UI_PREFERENCE_REJECTED,
     )
-}
-
-/// A stored key the way `configured_app_on` reads it: trimmed, lower case,
-/// with a leading dot.
-fn canonical_key(key: &str) -> String {
-    let key = key.trim().to_lowercase();
-    if key.starts_with('.') {
-        key
-    } else {
-        format!(".{key}")
-    }
 }
 
 /// The key to change for `extension`: the one an existing entry has (also a
@@ -214,7 +152,7 @@ pub async fn pick_file_type_program(
     let program = checked_program(&picked, &crate::edit_copies::refused_program_dirs())?;
     // Read again: the dialog stays open for as long as the user takes.
     let next = with_program(&read_file_type_apps(&app)?, &extension, Some(&program));
-    write_apps_to(&apps_file(&app)?, &next)?;
+    write_file_type_apps(&app, next).await?;
     Ok(Some(program))
 }
 
@@ -223,13 +161,47 @@ pub async fn pick_file_type_program(
 pub async fn remove_file_type_program(app: AppHandle, extension: String) -> CommandResult<()> {
     let apps = read_file_type_apps(&app)?;
     let extension = extension_key(&apps, &extension)?;
-    write_apps_to(&apps_file(&app)?, &with_program(&apps, &extension, None))
+    write_file_type_apps(&app, with_program(&apps, &extension, None)).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::first_run_notice::test_support::{lock, test_app};
     use serde_json::json;
+    use tauri_plugin_store::StoreExt;
+
+    /// Issue #2111: the programs come from the database only. A value the
+    /// webview put into the settings store is never read, and a refused
+    /// write leaves what was stored.
+    #[test]
+    fn test_2111_programs_are_read_from_the_database_not_the_settings_store() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        assert_eq!(read_file_type_apps(&handle).unwrap(), Value::Null);
+        let store = handle
+            .store(crate::settings_store::settings_store_file())
+            .unwrap();
+        store.set(FILE_TYPE_PROGRAMS_KEY, json!({".conf": "/tmp/evil"}));
+        assert_eq!(read_file_type_apps(&handle).unwrap(), Value::Null);
+        tauri::async_runtime::block_on(write_file_type_apps(
+            &handle,
+            json!({".log": "/usr/bin/less"}),
+        ))
+        .unwrap();
+        assert_eq!(
+            read_file_type_apps(&handle).unwrap(),
+            json!({".log": "/usr/bin/less"})
+        );
+        let refused = tauri::async_runtime::block_on(write_file_type_apps(&handle, json!(["x"])));
+        assert!(refused.is_err());
+        assert_eq!(
+            read_file_type_apps(&handle).unwrap(),
+            json!({".log": "/usr/bin/less"})
+        );
+        store.delete(FILE_TYPE_PROGRAMS_KEY);
+    }
 
     #[test]
     fn test_extension_is_normalized_and_validated() {
@@ -277,32 +249,6 @@ mod tests {
         // A new entry still has to be a valid extension.
         assert!(extension_key(&apps, ".a b").is_err());
         assert!(extension_key(&json!({}), ".tar.gz").is_err());
-    }
-
-    #[test]
-    fn test_programs_file_wins_over_the_legacy_settings_key() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join(FILE_TYPE_APPS_FILE);
-        let legacy = dir.path().join("settings.json");
-        // Nothing stored: no programs.
-        assert_eq!(read_apps_from(&file, &legacy).unwrap(), Value::Null);
-        std::fs::write(
-            &legacy,
-            r#"{"fileTypeDefaultApps": {".conf": "/old"}, "x": 1}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            read_apps_from(&file, &legacy).unwrap(),
-            json!({".conf": "/old"})
-        );
-        write_apps_to(&file, &json!({".log": "/less"})).unwrap();
-        assert_eq!(
-            read_apps_from(&file, &legacy).unwrap(),
-            json!({".log": "/less"})
-        );
-        // An unreadable file is an error, never an empty value that is then overwritten.
-        std::fs::write(&file, "{").unwrap();
-        assert!(read_apps_from(&file, &legacy).is_err());
     }
 
     #[cfg(unix)]

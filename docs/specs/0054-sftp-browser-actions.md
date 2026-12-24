@@ -544,8 +544,8 @@ Die Bearbeitungskopie behält den Originalnamen.
   und die Anzeige des gewählten Programms. Den Dialog öffnet die App selbst;
   die Oberfläche übergibt weder einen Pfad noch kann sie die Einstellung
   schreiben, auch nicht über die Ablage der übrigen Einstellungen: die
-  Programme liegen in einer Datei, die nur die App selbst liest und
-  schreibt. Ein Pfad, der nicht aus dem Dialog stammt, wird nie gespeichert.
+  Programme liegen bei den Sicherheitseinstellungen in der verschlüsselten
+  Datenbank, die nur die App selbst liest und schreibt. Ein Pfad, der nicht aus dem Dialog stammt, wird nie gespeichert.
   Die App prüft die Wahl wie beim Öffnen (Teil 4, Schritt 2) und speichert
   sie nur, wenn sie angenommen wird; sie speichert den aufgelösten Pfad. Eine
   abgelehnte Wahl erscheint als Fehlermeldung in der Sprache der App, und die
@@ -559,7 +559,8 @@ Die Bearbeitungskopie behält den Originalnamen.
   Android gibt es keinen Programmdialog; dort bleibt es bei der bisherigen
   Einstellung.
 - **Bestehende Einstellungen:** Ein früher von Hand eingetragenes Programm
-  bleibt erhalten und wird angezeigt; es lässt sich auch dann entfernen oder
+  wird beim ersten Start einmalig in die Datenbank übernommen (danach wird
+  die frühere Datei dafür nie wieder gelesen), bleibt erhalten und wird angezeigt; es lässt sich auch dann entfernen oder
   neu wählen, wenn seine Endung (z. B. `.tar.gz`) so nicht mehr eingegeben
   werden könnte. Es wird bei jedem Öffnen wie ein frisch
   gewähltes geprüft (Teil 4, Schritt 2); besteht es die Prüfung nicht, öffnet

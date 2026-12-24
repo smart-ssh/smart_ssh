@@ -137,10 +137,6 @@
     {
       "token": "settings.json",
       "reason": "File inside the per-user app data directory at run time, not in the repository."
-    },
-    {
-      "token": "file_type_programs.json",
-      "reason": "File inside the per-user app data directory at run time, not in the repository."
     }
   ],
   "docs/dev-environment.md": [

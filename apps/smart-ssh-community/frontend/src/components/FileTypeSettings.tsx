@@ -213,6 +213,7 @@ export function FileTypeSettings() {
             {showsHint(row) && (
               <p
                 id={`${row.id}-hint`}
+                role="alert"
                 className="mt-1 text-xs text-danger-fg-soft"
               >
                 {t("fileTypes.invalidExtension")}

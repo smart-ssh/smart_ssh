@@ -244,8 +244,11 @@ Nicht-Ziele:
 - **A12.1** Die Sicherheitseinstellungen (rote Befehle immer bestätigen,
   Risiko-Zweitmeinung, MCP-Schalter, freigegebene Server und
   Bestätigungs-Timeout, Leerlauf-Timeout der erhöhten Dateiübertragung, Tags
-  des lokalen Pseudo-Servers) und die vertrauten Host-Keys liegen in der
-  Datenbank. Einmalig beim Upgrade werden sie aus `settings.json` bzw.
+  des lokalen Pseudo-Servers, Programm je Dateiendung für „Lokal öffnen“,
+  Spec 0054 Teil 5) und die vertrauten Host-Keys liegen in der Datenbank. Das
+  Programm je Dateiendung wird auch dann noch einmalig aus `settings.json`
+  übernommen, wenn der Umzug der übrigen Einstellungen schon vermerkt ist;
+  danach wird die Datei dafür nie wieder gelesen. Einmalig beim Upgrade werden sie aus `settings.json` bzw.
   `host_keys.json` geschrieben, zurückgelesen und verglichen, dann erst in
   der Datei entfernt und als „umgezogen" in der Datenbank vermerkt; scheitert
   ein Schritt davor, bleibt die Datei unverändert und es wird beim nächsten

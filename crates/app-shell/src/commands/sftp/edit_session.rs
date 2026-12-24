@@ -351,13 +351,13 @@ pub async fn write_edit_copy_text(
 
 /// Spec 0054, part 4: opens this session's edit copy at `local_path` with
 /// the program the user set for its type in the settings (read here from
-/// the settings store) or, without one, the system's default application
+/// the security settings of the database) or, without one, the system's default application
 /// and, if that fails, a plain text editor (`open_or_fall_back`).
 /// The webview names only the copy as an argument of this command; the
-/// program comes from the backend-only file of programs per file type. The
-/// webview cannot write it (only `pick_file_type_program` does; a program
-/// set before that command existed is still read), so the program is
-/// checked here too (`accepted_program`): a shell, interpreter, terminal,
+/// program comes from the programs per file type in the security settings
+/// of the database. The webview cannot write them (only
+/// `pick_file_type_program` does), but the stored value is still checked
+/// here too (`accepted_program`): a shell, interpreter, terminal,
 /// scheduler, launcher, a script run by one of these, a program that cannot
 /// be found or one in the app's own folders or the download folder is
 /// refused. Any other program is started by its resolved path. The type is
