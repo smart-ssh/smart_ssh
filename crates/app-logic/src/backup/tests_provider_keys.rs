@@ -69,6 +69,13 @@ async fn export_and_import_work_with_a_stray_entry_in_the_data() {
         let (f, snap, owner) = seeded_with_stray(kind).await;
         assert!(stored_refs(&f).await.contains(&owner));
         let code = BackupKey::create_with_code(&f.backup).await.unwrap();
+        // The content read for the export no longer carries the stray entry.
+        let read = f.backup.read_snapshot().await.unwrap();
+        let exported = Snapshot::from_parts(read, Vec::new()).unwrap();
+        assert!(
+            exported.secrets.iter().all(|s| s.owner_ref != owner),
+            "{owner}"
+        );
         let file = export_to(&f, "a.sshbackup").await;
         let b = empty_fixture().await;
         let safety = b.dir.path().join("safety");
