@@ -407,6 +407,13 @@ impl SessionTransport {
         self.epoch.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// `true` once the connection of `epoch` is gone: the transport was
+    /// closed on purpose or a reconnect replaced it (issue #565). The signals
+    /// of such a connection are not the current one's.
+    pub(crate) fn replaced_since(&self, epoch: u64) -> bool {
+        self.is_closed() || self.epoch() != epoch
+    }
+
     pub fn is_closed(&self) -> bool {
         self.closed.load(std::sync::atomic::Ordering::SeqCst)
     }
@@ -1103,7 +1110,7 @@ pub(crate) use capabilities::SessionCapabilitiesChangedPayload;
 pub use capabilities::{
     spawn_capabilities_watch, CapabilityState, SessionCapabilities, ShellCapability,
 };
-pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle};
+pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle, OpenedOn};
 
 /// Issue #353: the one status transition for every way a connection can end
 /// unexpectedly (terminal EOF, keepalive timeout, any other loss the
@@ -1175,7 +1182,7 @@ pub fn spawn_connection_watch(
             return;
         };
         // Issue #565: a replaced transport's signal is not this connection's.
-        if session.transport.is_closed() || session.transport.epoch() != epoch {
+        if session.transport.replaced_since(epoch) {
             return;
         }
         report_connection_lost(session_id, &session, emitter.as_ref(), loss.reason).await;

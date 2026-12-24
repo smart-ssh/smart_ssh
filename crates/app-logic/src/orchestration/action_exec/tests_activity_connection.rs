@@ -365,6 +365,7 @@ async fn test_no_input_marker_reaches_any_event() {
     crate::session::spawn_terminal_actor(
         Uuid::new_v4(),
         Arc::clone(&session),
+        crate::session::OpenedOn::capture(&session),
         Box::new(SilentShell),
         rx,
         Arc::new(TestEmitter::default()),

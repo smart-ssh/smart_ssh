@@ -1260,7 +1260,8 @@ mod terminal_wake_lock {
         let scope = test_scope();
         spawn_terminal_actor_with_idle(
             Uuid::new_v4(),
-            session,
+            Arc::clone(&session),
+            OpenedOn::capture(&session),
             Box::new(ChannelShell { rx: out_rx }),
             cmd_rx,
             Arc::new(crate::events::TestEmitter::default()),
@@ -1403,6 +1404,7 @@ mod shell_ends_at_once {
         spawn_terminal_actor(
             Uuid::new_v4(),
             Arc::clone(&session),
+            OpenedOn::capture(&session),
             Box::new(ChannelShell(rx, Some(ended_tx))),
             cmd_rx,
             emitter.clone(),
@@ -1604,6 +1606,69 @@ mod shell_ends_at_once {
         let _ = rig.ended.await;
         assert_eq!(rig.session.capabilities().shell, ShellCapability::Unknown);
         assert_eq!(status_events(&rig.emitter), 0);
+    }
+
+    /// Issue #2219: EOF while `retire_connection` closed the transport (same
+    /// epoch, silent watch) ends the actor silently: no verdict, no status.
+    #[tokio::test(start_paused = true)]
+    async fn test_shell_eof_during_retire_connection_ends_silently() {
+        let (_loss_tx, loss_rx) = tokio::sync::watch::channel(None);
+        let rig = rig(Some(loss_rx));
+        rig.session.transport.mark_closed();
+        drop(rig.out);
+        let _ = rig.ended.await;
+        assert_eq!(rig.session.capabilities().shell, ShellCapability::Unknown);
+        assert_eq!(
+            *rig.session.conn.status.lock().unwrap(),
+            ConnectionStatus::Connected
+        );
+        assert_eq!(status_events(&rig.emitter), 0);
+    }
+
+    /// Issue #2219: a reconnect landing between the connection snapshot (taken
+    /// before the shell opens) and the actor spawn must not make the old
+    /// shell count against the new connection.
+    #[tokio::test(start_paused = true)]
+    async fn test_reconnect_between_shell_open_and_actor_spawn_is_not_adopted() {
+        let session = Arc::new(dummy_session(ServerId::new()));
+        let opened_on = OpenedOn::capture(&session);
+        let (out, _rx) = tokio::sync::mpsc::unbounded_channel();
+        *session.conn.status.lock().unwrap() = ConnectionStatus::Disconnected;
+        let claim = session.begin_reconnect().expect("claim");
+        claim
+            .succeed(
+                Box::new(ShellTransport {
+                    opened: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                    _out: out,
+                    rx: None,
+                }),
+                Box::new(DefaultOutputRedactor::new()),
+                false,
+                None,
+            )
+            .await;
+        let (shell_out, shell_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (_input, cmd_rx) = mpsc::channel(8);
+        let emitter = Arc::new(crate::events::TestEmitter::default());
+        let (ended_tx, ended) = tokio::sync::oneshot::channel();
+        spawn_terminal_actor(
+            Uuid::new_v4(),
+            Arc::clone(&session),
+            opened_on,
+            Box::new(ChannelShell(shell_rx, Some(ended_tx))),
+            cmd_rx,
+            emitter.clone(),
+            &test_scope(),
+        );
+        // The old shell hits EOF at once.
+        drop(shell_out);
+        let _ = ended.await;
+        assert_eq!(session.capabilities().shell, ShellCapability::Unknown);
+        assert_eq!(status_events(&emitter), 0);
+        assert_eq!(
+            *session.conn.status.lock().unwrap(),
+            ConnectionStatus::Connected
+        );
     }
 
     #[tokio::test(start_paused = true)]

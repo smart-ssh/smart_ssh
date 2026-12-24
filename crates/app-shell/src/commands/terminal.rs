@@ -13,7 +13,7 @@ use ssh_manager_core::ssh::PtySize;
 use crate::event_emitter::TauriEventEmitter;
 use app_logic::error::{CommandError, CommandResult};
 use app_logic::events::EventEmitter;
-use app_logic::session::{spawn_terminal_actor, Session, TerminalCommand};
+use app_logic::session::{spawn_terminal_actor, OpenedOn, Session, TerminalCommand};
 use app_logic::start_directory::{open_shell_in_start_directory, TerminalStartDto};
 use app_logic::state::{AppState, SessionId};
 
@@ -34,6 +34,9 @@ pub async fn open_terminal(
     // Standardgröße, bis das Frontend die tatsächliche Terminal-Größe
     // per `terminal_resize` meldet (Spec 0007 Abschnitt 4 sieht für
     // `open_terminal` selbst keinen Größen-Parameter vor).
+    // Issue #2219: the connection is judged as of before the shell opens, so
+    // a reconnect landing during the open cannot adopt the old shell.
+    let opened_on = OpenedOn::capture(&session);
     let (shell, start) =
         open_shell_in_start_directory(&session, PtySize { cols: 80, rows: 24 }).await?;
 
@@ -42,6 +45,7 @@ pub async fn open_terminal(
     spawn_terminal_actor(
         session_id,
         Arc::clone(&session),
+        opened_on,
         shell,
         rx,
         Arc::new(TauriEventEmitter(app.clone())) as Arc<dyn EventEmitter>,
