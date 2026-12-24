@@ -635,6 +635,7 @@
     "SSH_SESSION_CLOSED": "与服务器的连接已断开。请重新连接以继续。",
     "SSH_HOST_KEY_NOT_TRUSTED": "由于主机密钥未被确认，连接已取消。如果您信任该服务器，请重新连接并核对指纹。",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "主机密钥提示未在规定时间内回应；该密钥未被信任。请重新连接。",
+    "HOST_KEYS_RESTART_REQUIRED": "导入后无法重新加载受信任的主机密钥。请重启 Smart SSH，然后重试。",
     "SSH_CONNECTION_ABANDONED": "连接尝试已取消（例如主机密钥提示打开期间应用重新加载了）。请重新连接。",
     "SSH_CONNECT_CANCELLED": "连接已取消。",
     "AI_AUTH_FAILED": "与 AI 提供商的验证失败——请检查 API 密钥",
@@ -877,6 +878,10 @@
     "unsafeStartTitle": "仍要启动提权模式吗？",
     "unsafeStartBody": "sftp-server 的路径不属于 root、可被组或其他用户写入，或无法检查。能够替换它（或路径上的文件夹或链接）的人，会在提权模式启动时成为此服务器上的 root。",
     "unsafeStartConfirm": "仍然启动",
+    "unsafeStartModeNopasswd": "无密码（sudo 已允许该命令）",
+    "unsafeStartModePassword": "使用已保存的 sudo 密码",
+    "unsafeStartAuth": "sudo 模式：{{mode}}。",
+    "unsafeStartAuthChanged": "已变更：本会话上一次提问针对的是“{{mode}}”。",
     "failureTitle": "无法提权",
     "sudoersIntro": "提权模式需要服务器上有针对 sftp-server 的免密码 sudo 规则。下面这一行适用于此服务器和此登录：",
     "sudoersHowTo": "请在服务器上添加它，例如使用“sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”。",
@@ -1681,7 +1686,7 @@
       "counts": "已恢复：{{servers}} 台服务器、{{groups}} 个文件夹、{{rules}} 条规则、{{notes}} 条备注、{{aiProviders}} 个 AI 提供商。",
       "safety": "原有数据的安全备份：{{path}}",
       "folder": "你原有的服务器在文件夹“{{name}}”中。",
-      "hostKeysPending": "受信任的主机密钥将在下次启动时补全。",
+      "hostKeysRestart": "请重启 Smart SSH，使恢复的受信任主机密钥生效。在此之前，与服务器的连接会被拒绝。",
       "done": "完成"
     },
     "errors": {

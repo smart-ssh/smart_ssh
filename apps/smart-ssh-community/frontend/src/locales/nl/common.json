@@ -637,6 +637,7 @@
     "SSH_SESSION_CLOSED": "De verbinding met de server is verbroken. Verbind opnieuw om door te gaan.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Verbinding geannuleerd omdat de hostsleutel niet is bevestigd. Als u de server vertrouwt, verbind dan opnieuw en controleer de vingerafdruk.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "De vraag over de hostsleutel is niet op tijd beantwoord; de sleutel is niet vertrouwd. Verbind opnieuw.",
+    "HOST_KEYS_RESTART_REQUIRED": "De vertrouwde hostsleutels konden na een import niet opnieuw worden geladen. Herstart Smart SSH en probeer het daarna opnieuw.",
     "SSH_CONNECTION_ABANDONED": "Verbindingspoging geannuleerd (bijv. omdat de app opnieuw werd geladen terwijl de hostsleutelvraag openstond). Verbind opnieuw.",
     "SSH_CONNECT_CANCELLED": "Verbinding geannuleerd.",
     "AI_AUTH_FAILED": "Authenticatie bij de AI-provider mislukt – controleer de API-sleutel",
@@ -885,6 +886,10 @@
     "unsafeStartTitle": "Verhoogde modus toch starten?",
     "unsafeStartBody": "Het sftp-server-pad is niet van root, is schrijfbaar voor groep of anderen, of kon niet worden gecontroleerd. Wie het (of een map of link in het pad) kan vervangen, wordt root op deze server zodra de verhoogde modus start.",
     "unsafeStartConfirm": "Toch starten",
+    "unsafeStartModeNopasswd": "zonder wachtwoord (sudo staat de opdracht al toe)",
+    "unsafeStartModePassword": "met het opgeslagen sudo-wachtwoord",
+    "unsafeStartAuth": "Sudo-modus: {{mode}}.",
+    "unsafeStartAuthChanged": "Gewijzigd: de vorige vraag in deze sessie ging over “{{mode}}”.",
     "failureTitle": "Verhoogde rechten niet mogelijk",
     "sudoersIntro": "De verhoogde modus vereist op de server een sudo-regel zonder wachtwoord voor sftp-server. Deze regel past bij deze server en aanmelding:",
     "sudoersHowTo": "Voeg die op de server toe, bijv. met “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1695,7 +1700,7 @@
       "counts": "Hersteld: {{servers}} servers, {{groups}} mappen, {{rules}} regels, {{notes}} notities, {{aiProviders}} AI-providers.",
       "safety": "Veiligheidsback-up van je vorige gegevens: {{path}}",
       "folder": "Je vorige servers staan in de map “{{name}}”.",
-      "hostKeysPending": "De vertrouwde hostsleutels worden bij de volgende start aangevuld.",
+      "hostKeysRestart": "Start Smart SSH opnieuw op, zodat de herstelde vertrouwde hostsleutels gelden. Tot die tijd worden verbindingen met servers geweigerd.",
       "done": "Klaar"
     },
     "errors": {

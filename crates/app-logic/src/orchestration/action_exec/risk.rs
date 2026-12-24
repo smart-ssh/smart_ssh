@@ -7,6 +7,7 @@ use ssh_manager_core::profiles::{AiAction, PostIngestPolicy};
 use ssh_manager_core::risk::{RiskAssessment, RiskLevel, RuleBasedRiskClassifier};
 use ssh_manager_core::ssh::CommandShell;
 
+use crate::orchestration::outgoing::marks_text;
 use crate::session::Session;
 use crate::state::SessionId;
 
@@ -151,7 +152,7 @@ pub(super) fn merge_preview_facts(
         red_risk_reason,
         post_ingest_escalates,
         uses_stored_sudo_password,
-        transform_marks_text,
+        transform_marks_text: _,
         // Session state or origin: not derived from the preview's text.
         injection_suspected: _,
         injection_reason: _,
@@ -173,7 +174,12 @@ pub(super) fn merge_preview_facts(
     facts.uses_stored_sudo_password |= uses_stored_sudo_password;
     // The transform is asked about the preview too: with chained transforms a
     // later one may mark (insert a secret into) only its predecessor's output.
-    facts.transform_marks_text |= transform_marks_text;
+    facts.transform_marks_text = crate::orchestration::outgoing::or_preview_mark(
+        session,
+        transform_scope,
+        facts.transform_marks_text,
+        Some(&preview.text),
+    );
     facts.red_risk_reason = facts.red_risk_reason.take().or(red_risk_reason);
 }
 
@@ -211,15 +217,12 @@ pub(super) fn transform_requires_confirmation(
     action: &AiAction,
 ) -> bool {
     use ssh_manager_core::outgoing::OutgoingKind;
-    let (Some(transform), Some(scope)) = (session.safety.outgoing_transform.as_ref(), scope) else {
-        return false;
-    };
     match action {
         AiAction::SuggestCommand { command } => {
-            transform.requires_confirmation(scope, OutgoingKind::Command, command)
+            marks_text(session, scope, OutgoingKind::Command, command)
         }
         AiAction::WriteRemoteFile { content, .. } => {
-            transform.requires_confirmation(scope, OutgoingKind::FileContent, content)
+            marks_text(session, scope, OutgoingKind::FileContent, content)
         }
         _ => false,
     }

@@ -28,12 +28,9 @@ use super::proposal_base::ProposalBase;
 /// let _ = ApprovedCommand { command: String::from("ls") };
 /// ```
 ///
-/// Neither does calling the constructor from outside the crate:
-///
-/// ```compile_fail
-/// use app_logic::orchestration::ApprovedCommand;
-/// let _ = ApprovedCommand::new(String::from("ls"));
-/// ```
+/// (The constructors are `pub(super)` and are not covered by a doctest: one of
+/// them is also `#[cfg(test)]`, so a doctest would fail to compile whatever its
+/// visibility.)
 #[derive(Debug, Clone)]
 pub struct ApprovedCommand {
     command: String,

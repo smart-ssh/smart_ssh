@@ -74,7 +74,7 @@ pub use swappable::{SwappableRedactor, SwappableSudoPassword};
 pub use terminal_output::{
     TERMINAL_COALESCE_INTERVAL, TERMINAL_COALESCE_MAX_BYTES, TERMINAL_COMMAND_CAPACITY,
 };
-pub use transport_state::TransportState;
+pub use transport_state::{ConfirmationOrigin, TransportState};
 
 /// Objektsicherer Wrapper um `FilterEngine<S>::evaluate` (Aufgabenstellung
 /// Teil 1, Punkt 4). `FilterEngine<S>` selbst ist über den `PolicyStore`-Typ
@@ -855,8 +855,9 @@ impl Session {
     /// summary and system context parts stay untouched. The normal SFTP
     /// channel is emptied (it belonged to the old transport) and reopened
     /// from the new one at once, with the exec fallback of the connect
-    /// (issue #1666). Elevated state lives outside the session
-    /// and is dropped by the caller.
+    /// (issue #1666), and the command shell is probed again under a fresh
+    /// deadline. Elevated state lives outside the session and is dropped by
+    /// the caller.
     async fn replace_connection(
         &self,
         mut transport: Box<dyn SshTransport>,
@@ -865,7 +866,9 @@ impl Session {
         sudo_password: Option<secrecy::SecretString>,
     ) {
         *self.sftp.inner.lock().await = None;
-        self.safety.reprobe_command_shell(transport.as_mut()).await;
+        self.safety
+            .reprobe_command_shell(transport.as_mut(), self.capabilities().exec)
+            .await;
         self.transport.replace(transport).await;
         // One read feeds both: the password sent to `sudo -S` and the
         // redactor always agree.
@@ -1016,35 +1019,35 @@ impl Session {
         self.conn.auto_continue_stop_notify.notify_waiters();
     }
 
-    /// Spec 0017, Abschnitt 5 / Spec 0104, Abschnitt 5 (Issue #66): Lehnt
-    /// eine noch wartende Bestätigung dieser Sitzung ab (fail closed). Gilt
-    /// für **jede** Sitzung, ohne Unterscheidung nach Herkunft — die Aktion
-    /// wird über denselben Kanal abgelehnt wie per Klick auf "Ablehnen", die
+    /// Spec 0017, Abschnitt 5 / Spec 0104, Abschnitt 5 (Issue #66, #2502):
+    /// Lehnt **jede** noch wartende Bestätigung dieser Sitzung ab (fail
+    /// closed), nicht nur die, auf die der Tab-Indikator zeigt. Gilt für
+    /// jede Sitzung, ohne Unterscheidung nach Herkunft — die Aktion wird
+    /// über denselben Kanal abgelehnt wie per Klick auf "Ablehnen", die
     /// wartende Ausführungskette verbucht sie also genau wie eine
     /// Nutzer-Ablehnung. Kann nie genehmigen.
     ///
-    /// Ist nichts mehr offen (keine Aktion, oder schon per Klick, Timeout
-    /// oder Frontend-Ablehnung aufgelöst), ist der Aufruf ein No-op ohne
-    /// Fehler. Gibt zurück, ob dieser Aufruf die Bestätigung abgelehnt hat.
+    /// Ist nichts mehr offen (oder schon per Klick, Timeout oder
+    /// Frontend-Ablehnung aufgelöst), ist der Aufruf ein No-op ohne Fehler;
+    /// eine bereits aufgelöste Id hält die übrigen nicht auf. Gibt zurück,
+    /// ob dieser Aufruf mindestens eine Bestätigung abgelehnt hat.
     pub fn reject_pending_confirmation(
         &self,
         confirmations: &ConfirmationRegistry<ActionId, crate::dto::ActionUserDecision>,
     ) -> bool {
-        let Some(action_id) =
-            *ssh_manager_core::sync::lock_tolerating_poison(&self.conn.pending_action)
-        else {
-            return false;
-        };
-        // Kann nur scheitern, wenn die Bestätigung im selben Moment
-        // anderweitig aufgelöst wurde (Klick, Timeout, Frontend-Ablehnung)
-        // — dann gibt es nichts mehr abzulehnen.
-        match confirmations.resolve(&action_id, crate::dto::ActionUserDecision::Deny) {
-            Ok(()) => true,
-            Err(err) => {
-                tracing::debug!(error = %err, "pending confirmation already settled on close");
-                false
-            }
-        }
+        self.settle_open_confirmations(confirmations, None, || crate::dto::ActionUserDecision::Deny)
+    }
+
+    /// Like [`Self::reject_pending_confirmation`], but only the
+    /// confirmations proposed through an MCP tool call (issue #2502): the
+    /// chat's confirmation on the same session stays open.
+    pub(crate) fn reject_mcp_confirmations(
+        &self,
+        confirmations: &ConfirmationRegistry<ActionId, crate::dto::ActionUserDecision>,
+    ) -> bool {
+        self.settle_open_confirmations(confirmations, Some(ConfirmationOrigin::Mcp), || {
+            crate::dto::ActionUserDecision::Deny
+        })
     }
 
     /// Wird fertig, sobald `auto_continue_stop` gesetzt ist.
@@ -1078,8 +1081,9 @@ impl Session {
 /// sitzungsunabhängige Ablehnen. So ist eine MCP-Sitzung bereits
 /// ausgetragen, wenn ihre wartende Aktion aufwacht, und der MCP-Client
 /// bekommt weiter "Sitzung geschlossen" statt "vom Nutzer abgelehnt"
-/// (Spec 0104, Abschnitt 5). Für eine MCP-Sitzung ist der zweite Schritt
-/// dann ein No-op; für eine Nutzer-Sitzung ist er der einzige.
+/// (Spec 0104, Abschnitt 5). Der zweite Schritt lehnt alles ab, was nach dem
+/// ersten noch offen ist: bei einer Nutzer-Sitzung alle Bestätigungen, bei
+/// einer MCP-Sitzung die des Chats.
 pub fn reject_pending_confirmation_on_close(
     session_id: SessionId,
     session: Option<&Session>,
@@ -1184,6 +1188,9 @@ mod test_setters;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_reconnect_shell;
 
 #[cfg(test)]
 mod tests_retry_sftp;

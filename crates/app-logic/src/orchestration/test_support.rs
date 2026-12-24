@@ -545,6 +545,7 @@ pub(crate) fn session_with_ai_provider(
             terminal: StdMutex::new(None),
             status: StdMutex::new(crate::events::ConnectionStatus::Connected),
             pending_action: StdMutex::new(None),
+            open_actions: StdMutex::new(Default::default()),
             auto_continue_stop: std::sync::atomic::AtomicBool::new(false),
             auto_continue_stop_notify: tokio::sync::Notify::new(),
             user_decided_in_turn: std::sync::atomic::AtomicBool::new(false),
@@ -841,12 +842,9 @@ pub(crate) async fn session_with_real_chat_persistence(
     Uuid,
     tempfile::TempDir,
 ) {
-    // Nur die öffentliche `connect(db_path)`-API steht app-shell zur
-    // Verfügung (`connect_with`/`:memory:` sind `pub(crate)` in
-    // `persistence-sqlite`, s. dortiger Doc-Kommentar) — eine echte,
-    // temporäre Datei statt `:memory:`. Das `TempDir` wird an den
-    // Aufrufer zurückgegeben, damit es nicht vor Testende gedroppt (und
-    // damit die Datei gelöscht) wird.
+    // Eine echte, temporäre Datei über `connect_plaintext` statt
+    // `:memory:`. Das `TempDir` wird an den Aufrufer zurückgegeben, damit
+    // es nicht vor Testende gedroppt (und damit die Datei gelöscht) wird.
     let tmp_dir = tempfile::tempdir().expect("TempDir konnte nicht angelegt werden");
     let db_path = tmp_dir.path().join("test.sqlite3");
     let profile_store = persistence_sqlite::SqliteProfileStore::connect_plaintext(&db_path)

@@ -102,6 +102,7 @@ export const KNOWN_ERROR_CODES = new Set<string>([
   // Spec 0069, Teil A4:
   "SSH_HOST_KEY_NOT_TRUSTED",
   "SSH_HOST_KEY_CONFIRM_TIMEOUT",
+  "HOST_KEYS_RESTART_REQUIRED",
   // Spec 0069, Teil A5: dritter Ausgang der Host-Key-Wartestelle
   // (Frontend-Reload während offener Abfrage).
   "SSH_CONNECTION_ABANDONED",

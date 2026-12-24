@@ -4,12 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import { testI18n } from "../../testI18n";
 import { UnsafeSftpServerDialog } from "./UnsafeSftpServerDialog";
 
-function setup() {
+function setup(sudoAuth = "nopasswd", previousSudoAuth: string | null = null) {
   const onCancel = vi.fn();
   const onConfirm = vi.fn();
   render(
     <I18nextProvider i18n={testI18n}>
-      <UnsafeSftpServerDialog path="/usr/lib/openssh/sftp-server" onCancel={onCancel} onConfirm={onConfirm} />
+      <UnsafeSftpServerDialog path="/usr/lib/openssh/sftp-server" sudoAuth={sudoAuth} previousSudoAuth={previousSudoAuth} onCancel={onCancel} onConfirm={onConfirm} />
     </I18nextProvider>,
   );
   return { onCancel, onConfirm };
@@ -35,5 +35,17 @@ describe("UnsafeSftpServerDialog (Spec 0067, A3)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Trotzdem starten" }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it("names the sudo mode; marks it only when it differs from the previous dialog", async () => {
+    setup("password", "nopasswd");
+    expect(await screen.findByTestId("unsafe-sftp-server-auth")).toHaveTextContent(/gespeicherten sudo-Passwort/);
+    expect(screen.getByTestId("unsafe-sftp-server-auth-changed")).toHaveTextContent(/ohne Passwort/);
+  });
+
+  it("shows no marker for the first dialog or an unchanged mode", async () => {
+    setup("password", "password");
+    expect(await screen.findByTestId("unsafe-sftp-server-auth")).toBeInTheDocument();
+    expect(screen.queryByTestId("unsafe-sftp-server-auth-changed")).not.toBeInTheDocument();
   });
 });

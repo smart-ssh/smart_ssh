@@ -136,10 +136,19 @@ liefert nichts Verwertbares (im Zweifel unsicher):
 
 **Rückfrage.** In den beiden Fällen, die starten könnten, öffnet sich ein
 Dialog „Erhöhten Modus trotzdem starten?“. Er nennt den Pfad von
-`sftp-server` und sagt, dass er nicht root gehört, für Gruppe oder andere
+`sftp-server`, die Anmeldeart bei sudo (ohne Passwort bzw. mit dem
+gespeicherten Passwort) und sagt, dass er nicht root gehört, für Gruppe oder andere
 beschreibbar ist oder nicht geprüft werden konnte, und dass jeder, der ihn
 ersetzen kann, beim Start des erhöhten Modus root wird. Die Schaltflächen sind
-„Abbrechen“ (vorausgewählt, auch Escape) und „Trotzdem starten“. „Abbrechen“
+„Abbrechen“ (vorausgewählt, auch Escape) und „Trotzdem starten“. Fragt die
+App in derselben Sitzung ein weiteres Mal und die Anmeldeart ist eine andere
+als im vorigen Dialog, steht das im Dialog (mit der vorigen Anmeldeart).
+Laufen beim Wechsel des Zielnutzers noch erhöhte Vorgänge, kommt diese
+Rückfrage vor der Rückfrage zum Stoppen: Die Prüfungen von `sftp-server` und
+sudo stoppen nichts. „Abbrechen“ lässt die laufenden Vorgänge unberührt; erst
+nach „Trotzdem starten“ folgt die Rückfrage zum Stoppen, und die Zustimmung
+gilt dann für genau diesen Start. Scheitert eine Prüfung, kommt statt der
+Rückfrage zum Stoppen die Fehlermeldung. „Abbrechen“
 startet nichts und führt keinen sudo-Befehl aus. „Trotzdem starten“ wiederholt
 den Start einmal mit dieser Zustimmung; die App prüft dabei erneut und startet
 nur, wenn sie genau denselben unsicheren Pfad, dieselbe Anmeldeart bei
@@ -197,6 +206,16 @@ Prüfungen aus A1–A3 bleiben unverändert.
 - **Expliziter Umschalter** je Dateibrowser-Ansicht („Mit erhöhten
   Rechten“), **nie** standardmäßig an und **nicht gespeichert**: Nach
   Verbindungstrennung oder App-Neustart ist er wieder aus.
+- **Fokus** (Issue #2059): Der Umschalter bleibt während der Prüfung
+  fokussierbar (nur als nicht verfügbar markiert). Schließt der Fehler-
+  oder der unsichere-sftp-server-Dialog, geht der Fokus zurück auf ihn.
+  Bricht der Nutzer den Beenden-Dialog ab, geht der Fokus dorthin zurück,
+  wo der Dialog geöffnet wurde: auf den Umschalter, wenn er über ihn kam,
+  auf „Erhöhte Rechte beenden“, wenn er über das Banner kam; bestätigt er
+  ihn, endet der Modus und der Fokus wird nicht gesetzt. Beginnt der Modus, wandert der Fokus auf „Erhöhte Rechte
+  beenden“ im Banner, aber nur, wenn er sonst verloren wäre; hat der Nutzer
+  ihn währenddessen selbst gesetzt, bleibt er dort. Eine dabei gehaltene Enter- oder
+  Leertaste (Wiederholung) beendet den Modus nicht sofort wieder.
 - **Unübersehbare Kennzeichnung**, solange aktiv: farbiger Rahmen um den
   Browser und ein Banner „Erhöhte Rechte: root“ (bzw. Zielnutzer). Die
   Kennzeichnung bleibt auch bei verborgener Dateien-Ansicht sichtbar.
