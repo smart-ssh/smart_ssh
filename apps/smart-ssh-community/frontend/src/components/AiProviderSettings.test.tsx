@@ -1615,6 +1615,25 @@ describe("AiProviderSettings provider grid and risk switches (issue #1377)", () 
       expect(within(note).getByText("notice for e1")).toBeTruthy();
     });
 
+    it("keeps the select usable and saving working when a component notice throws", async () => {
+      const { saveRiskClassifierSettings } = await import("../settings/riskSettings");
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      register(() => {
+        throw new Error("boom");
+      });
+      const select = await mountWith("e1", [extProvider("e1", "ext"), ollamaProvider()]);
+      await waitFor(() => expect(errSpy).toHaveBeenCalled());
+      expect(select.isConnected).toBe(true);
+      fireEvent.change(select, { target: { value: "existing-ollama" } });
+      await waitFor(() =>
+        expect(saveRiskClassifierSettings).toHaveBeenLastCalledWith({
+          enabled: true,
+          providerId: "existing-ollama",
+        }),
+      );
+      errSpy.mockRestore();
+    });
+
     it("shows no notice without a roleNotice", async () => {
       register();
       await mountWith("e1", [extProvider("e1", "ext")]);

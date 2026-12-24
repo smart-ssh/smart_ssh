@@ -11,7 +11,7 @@ import {
   setActiveAiProvider,
   updateAiProvider,
 } from "../api/api";
-import { Badge, Button, Field, FIELD_CONTROL_CLASS, Icon } from "./ui";
+import { Badge, Button, ErrorBoundary, Field, FIELD_CONTROL_CLASS, Icon } from "./ui";
 import { SettingsActionSlotContext, SettingsSectionAction } from "./SettingsSectionAction";
 import { AddAiProviderDialog, type AddAiProviderResult } from "./AddAiProviderDialog";
 import { CARD_CLASS } from "./aiProviderFormStyles";
@@ -425,11 +425,16 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
   /** Informational only (supplied by the kind); nothing here feeds a decision. */
   const riskClassifierNotice =
     RoleNotice && riskClassifierProviderId ? (
-      <div role="note" className="mt-2 pl-11 text-xs text-fg-subtle">
+      <div role="note" className="mt-2 break-words pl-11 text-xs text-fg-subtle">
         {typeof RoleNotice === "string" ? (
           <p>{RoleNotice}</p>
         ) : (
-          <RoleNotice providerId={riskClassifierProviderId} />
+          <ErrorBoundary
+            id={`ai-provider-role-notice:${noticeKind?.id}`}
+            resetKeys={[riskClassifierProviderId]}
+          >
+            <RoleNotice providerId={riskClassifierProviderId} />
+          </ErrorBoundary>
         )}
       </div>
     ) : null;
