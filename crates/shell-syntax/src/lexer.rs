@@ -46,6 +46,8 @@ mod word;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_descriptor;
+#[cfg(test)]
 mod tests_properties;
 
 use crate::dialect::DialectSet;
@@ -570,8 +572,8 @@ impl<'a> Lexer<'a> {
                 return Ok(self.make(TokenKind::Eof, start));
             };
             self.refuse_continued_word_start()?;
+            self.refuse_subscripted_fd_name()?;
             let fd = if matches!(byte, b'0'..=b'9' | b'{') {
-                self.refuse_subscripted_fd_name()?;
                 self.fd_prefix()?
             } else {
                 None
@@ -872,51 +874,52 @@ impl<'a> Lexer<'a> {
     /// redirect the descriptor it names; other shells read a word and then the
     /// redirection. The subscript is not parsed: a bounded flat scan (4096
     /// bytes, up to the end of the input) refuses at any `}` directly followed
-    /// by `<` or `>` (not `<(`/`>(`), and also when the cap is reached
+    /// by `<` or `>` (not `<(`/`>(`), and also when the cap is reached.
+    ///
+    /// The shell removes line continuations before it reads the word, so one
+    /// rule covers every position: a `{name[` whose text up to a `}`, or
+    /// directly after it, holds a continuation is refused whatever follows
     /// (ADR 0184).
-    fn refuse_subscripted_fd_name(&mut self) -> Res<()> {
-        if self.peek() != Some(b'{') {
+    fn refuse_subscripted_fd_name(&self) -> Res<()> {
+        let mut at = self.skip_continuations(0);
+        let mut continued = at > 0;
+        if self.peek_at(at) != Some(b'{') {
             return Ok(());
         }
-        // Line continuations between `{`, the name and `[` are removed by the
-        // shell, so they are skipped here like any other byte of the name.
-        let skip_continuations = |mut at: usize| {
-            while self.peek_at(at) == Some(b'\\') && self.peek_at(at + 1) == Some(b'\n') {
-                at += 2;
-            }
-            at
+        // The offset of the byte after the one at `at`, as the shell sees it.
+        let next = |at: usize, continued: &mut bool| {
+            let after = self.skip_continuations(at + 1);
+            *continued |= after > at + 1;
+            after
         };
-        let mut at = skip_continuations(1);
+        at = next(at, &mut continued);
         let name_start = at;
         while self
             .peek_at(at)
             .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
         {
-            at = skip_continuations(at + 1);
+            at = next(at, &mut continued);
         }
         if at == name_start || self.peek_at(at) != Some(b'[') {
             return Ok(());
         }
         const SCAN_CAP: usize = 4096;
-        let mut i = at + 1;
-        while i < SCAN_CAP {
-            match self.peek_at(i) {
-                None => return Ok(()),
-                Some(b'\\') if self.peek_at(i + 1) == Some(b'\n') => i += 1,
-                Some(b'}') => {
-                    let mut j = i + 1;
-                    while self.peek_at(j) == Some(b'\\') && self.peek_at(j + 1) == Some(b'\n') {
-                        j += 2;
-                    }
-                    if matches!(self.peek_at(j), Some(b'<' | b'>'))
-                        && self.peek_at(j + 1) != Some(b'(')
-                    {
-                        return Err(LexError::AmbiguousConstruct);
-                    }
-                }
-                _ => {}
+        at = next(at, &mut continued);
+        while at < SCAN_CAP {
+            let Some(byte) = self.peek_at(at) else {
+                return Ok(());
+            };
+            let after = next(at, &mut continued);
+            // `<(` with a continuation inside stays refused: the `(` is
+            // looked for in the text as written.
+            if byte == b'}'
+                && (continued
+                    || (matches!(self.peek_at(after), Some(b'<' | b'>'))
+                        && self.peek_at(after + 1) != Some(b'(')))
+            {
+                return Err(LexError::AmbiguousConstruct);
             }
-            i += 1;
+            at = after;
         }
         Err(LexError::AmbiguousConstruct)
     }

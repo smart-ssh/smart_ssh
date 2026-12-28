@@ -3,7 +3,7 @@
 use super::*;
 use crate::token::{FlagKind, ParamOpKind, ParamPrefix, PartKind, RedirectFd, RedirectOp, Word};
 
-fn lex(input: &str) -> Tokenized {
+pub(super) fn lex(input: &str) -> Tokenized {
     Lexer::tokenize(input, DialectSet::BASH)
 }
 
@@ -44,7 +44,7 @@ fn kinds(word: &Word) -> Vec<&PartKind> {
     word.parts.iter().map(|part| &part.kind).collect()
 }
 
-fn error_of(input: &str) -> LexError {
+pub(super) fn error_of(input: &str) -> LexError {
     match lex(input).tokens.last().map(|token| token.kind.clone()) {
         Some(TokenKind::Error(reason)) => reason,
         other => panic!("{input:?}: expected an error, got {other:?}"),
@@ -431,53 +431,6 @@ fn every_redirection() {
             RedirectOp::HereString,
         ]
     );
-}
-
-#[test]
-fn a_subscripted_descriptor_name_is_refused() {
-    // bash 5.2+ evaluates the subscript as arithmetic and redirects the
-    // descriptor; other shells read a word and then the redirection.
-    for input in [
-        "cmd {a[1]}>f",
-        "cmd {a[$(id)]}>f",
-        "cmd {a[`id`]}<f",
-        "cmd {a[x y]}>>f",
-        "cmd {a[1]}>&2",
-        "cmd {a[1]}<<E",
-        "cmd {a[$(}>f",
-        "cmd {a[1}>f x",
-        "cmd {a[b[1]]}>f",
-        "cmd {a[1]}\\\n>f",
-        "cmd {a[$(id)]\\\n}>f",
-        // The subscript may span lines (quotes, substitutions).
-        "cmd {a[\"\n\"]}>f",
-        "cmd {a[$(id\n)]}>f",
-        "cmd {a[1\n]}>f",
-        // Continuations between `{`, the name and `[` are removed by the shell.
-        "cmd {\\\na[1]}>f",
-        "cmd {a\\\n[1]}>f",
-        "cmd {a\\\nb[1]}>f",
-    ] {
-        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
-    }
-    // No operator after it, or no closing bracket: an ordinary word.
-    for input in ["echo {a[1]}", "echo {a[1]}x>f", "echo {a[1]} \n>f"] {
-        assert!(
-            !lex(input)
-                .tokens
-                .iter()
-                .any(|t| matches!(t.kind, TokenKind::Error(_))),
-            "{input:?}"
-        );
-    }
-}
-
-#[test]
-fn a_subscripted_descriptor_scan_is_bounded() {
-    // Repeated and nested unclosed forms stay linear: each word scans at
-    // most a constant number of bytes, and a scan that hits the cap refuses.
-    let long = format!("cmd {{a[{}", "{a[".repeat(20_000));
-    assert_eq!(error_of(&long), LexError::AmbiguousConstruct);
 }
 
 #[test]

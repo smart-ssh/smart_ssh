@@ -499,6 +499,51 @@ fn a_subscripted_descriptor_name_is_refused_by_the_parser() {
 }
 
 #[test]
+fn a_continued_subscripted_descriptor_name_is_refused_in_every_nesting_context() {
+    // `@` stands for the word; it follows a continuation in each context.
+    let contexts = [
+        "cmd @",
+        "@",
+        "a; @",
+        "a && @",
+        "a | @",
+        "a\n@",
+        "( @ )",
+        "( a;@ )",
+        "{ @; }",
+        "if @; then b; fi",
+        "while a; do @; done",
+        "case x in y) @;; esac",
+        "f() { @; }",
+        "echo $(@)",
+        "echo \"$(@)\"",
+        "echo `@`",
+        "cat <(@)",
+        "cat >(@)",
+        "echo ${ @; }",
+        "echo ${v:-$(@)}",
+        "echo $(echo $(@))",
+        "a=($(@))",
+        "cat <<E\n$(@)\nE\n",
+    ];
+    for context in contexts {
+        for word in ["\\\n{a[$(id)]}>f", "{a\\\n[$(id)]}>f", "{a[$(id)]\\\n}>f"] {
+            let input = context.replace('@', word);
+            assert!(
+                format!("{:?}", tree(&input)).contains("AmbiguousConstruct"),
+                "{input:?}"
+            );
+        }
+        // The same context without the form is read.
+        let input = context.replace('@', "\\\ng>f");
+        assert!(
+            !format!("{:?}", tree(&input)).contains("AmbiguousConstruct"),
+            "{input:?}"
+        );
+    }
+}
+
+#[test]
 fn newline_in_a_substitution_while_a_here_document_waits_is_refused() {
     for input in [
         "cat <<E $(a\nb)\nbody\nE\n",
