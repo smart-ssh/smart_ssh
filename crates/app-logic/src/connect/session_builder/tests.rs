@@ -467,7 +467,7 @@ async fn test_new_session_snapshots_the_current_notes_and_records_them_as_announ
     assert!(
         !crate::orchestration::announce_note_changes(
             &session,
-            &parts.note_sections,
+            std::future::ready(parts.note_sections.to_vec()),
             crate::orchestration::HistoryPlacement::Append { persist: true }
         )
         .await
@@ -518,10 +518,24 @@ async fn test_resume_after_a_send_and_a_retry_leaves_no_outdated_note_in_the_con
     };
 
     let send = HistoryPlacement::Append { persist: true };
-    assert!(announce_note_changes(&session, &notes("NOTE-TWO"), send).await);
+    assert!(
+        announce_note_changes(
+            &session,
+            std::future::ready(notes("NOTE-TWO").to_vec()),
+            send
+        )
+        .await
+    );
     push_history(&session, user("first question")).await;
     let retry = HistoryPlacement::BeforeLastUserText;
-    assert!(announce_note_changes(&session, &notes("NOTE-THREE"), retry).await);
+    assert!(
+        announce_note_changes(
+            &session,
+            std::future::ready(notes("NOTE-THREE").to_vec()),
+            retry
+        )
+        .await
+    );
     // An approved note update of that session, stored like the other entries.
     let update = ChatMessage {
         role: Role::ActionResult,
@@ -566,7 +580,14 @@ async fn test_resume_after_a_send_and_a_retry_leaves_no_outdated_note_in_the_con
         .await
         .history
         .truncate(1 + stored.iter().position(is_first_question).unwrap());
-    assert!(announce_note_changes(&resumed, &notes("NOTE-FOUR"), retry).await);
+    assert!(
+        announce_note_changes(
+            &resumed,
+            std::future::ready(notes("NOTE-FOUR").to_vec()),
+            retry
+        )
+        .await
+    );
     let sent = sent_history(&resumed).await;
     assert!(sent.contains("NOTE-FOUR"), "{sent}");
     assert!(!sent.contains("NOTE-TWO"), "{sent}");

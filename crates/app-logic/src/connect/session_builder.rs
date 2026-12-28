@@ -101,6 +101,45 @@ pub fn local_note_sections(server_name: &str, local_notes: &str) -> Vec<(String,
     }
 }
 
+/// The effective note sections of a server as stored now. A failed lookup
+/// yields none and is logged: security-relevant context vanishes from the
+/// prompt then.
+pub async fn current_note_sections(
+    server_id: &ServerId,
+    server_name: &str,
+    local_notes: &str,
+    profile_store: &dyn ProfileStore,
+) -> Vec<(String, String)> {
+    // Spec 0032: the local pseudo-server has no `servers` row, so
+    // `get_server` would always fail for it and silently drop its notes
+    // (docs/adr/0026). Spec 0039, section 3: sections stay separate so each is
+    // fenced on its own.
+    if crate::dto::is_local(*server_id) {
+        return local_note_sections(server_name, local_notes);
+    }
+    match profile_store.get_server(server_id).await {
+        Ok(s) => match effective_notes_sections(&s, profile_store).await {
+            Ok(sections) => sections,
+            Err(err) => {
+                tracing::warn!(
+                    server_id = %server_id.0,
+                    error = %err,
+                    "effective_notes_sections fehlgeschlagen — Session-Kontext enthält keine Notizen",
+                );
+                Vec::new()
+            }
+        },
+        Err(err) => {
+            tracing::warn!(
+                server_id = %server_id.0,
+                error = %err,
+                "get_server fehlgeschlagen — Session-Kontext enthält keine Notizen",
+            );
+            Vec::new()
+        }
+    }
+}
+
 /// Raw parts of the system prompt (Spec 0057, §4.1) and whether notes are
 /// present (Spec 0039, section 5). `local_notes` are the notes of the
 /// synthetic local server and are used instead of a store lookup when
@@ -114,36 +153,8 @@ pub async fn build_session_system_context(
     profile_store: &dyn ProfileStore,
     policy_store: &persistence_sqlite::SqlitePolicyStore,
 ) -> (crate::compaction::SystemContextParts, bool) {
-    // Spec 0032: the local pseudo-server has no `servers` row, so
-    // `get_server` would always fail for it and silently drop its notes
-    // (docs/adr/0026). A failed lookup is logged: it
-    // means security-relevant context vanishes from the prompt. Spec 0039,
-    // section 3: sections stay separate so each is fenced on its own.
-    let note_sections: Vec<(String, String)> = if crate::dto::is_local(*server_id) {
-        local_note_sections(server_name, local_notes)
-    } else {
-        match profile_store.get_server(server_id).await {
-            Ok(s) => match effective_notes_sections(&s, profile_store).await {
-                Ok(sections) => sections,
-                Err(err) => {
-                    tracing::warn!(
-                        server_id = %server_id.0,
-                        error = %err,
-                        "effective_notes_sections fehlgeschlagen — Session-Kontext enthält keine Notizen",
-                    );
-                    Vec::new()
-                }
-            },
-            Err(err) => {
-                tracing::warn!(
-                    server_id = %server_id.0,
-                    error = %err,
-                    "get_server fehlgeschlagen — Session-Kontext enthält keine Notizen",
-                );
-                Vec::new()
-            }
-        }
-    };
+    let note_sections =
+        current_note_sections(server_id, server_name, local_notes, profile_store).await;
 
     let mut context = crate::system_prompt::base_prompt(language, server_name);
 

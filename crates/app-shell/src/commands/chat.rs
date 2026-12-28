@@ -237,13 +237,15 @@ async fn push_accepted_message(
 
 /// Issue #2047 (Spec 0064, Part 8): announces changed notes as a history
 /// entry and swaps the freshly built note sections for the session's snapshot.
+/// `current_notes` reads the stored notes when the announcement compares them,
 /// `placement` says where the entry goes.
 async fn freeze_note_snapshot(
     session: &Session,
     mut parts: app_logic::compaction::SystemContextParts,
+    current_notes: impl std::future::Future<Output = Vec<(String, String)>>,
     placement: app_logic::orchestration::HistoryPlacement,
 ) -> app_logic::compaction::SystemContextParts {
-    app_logic::orchestration::announce_note_changes(session, &parts.note_sections, placement).await;
+    app_logic::orchestration::announce_note_changes(session, current_notes, placement).await;
     parts.note_sections = session
         .ai
         .system_context_parts
@@ -354,15 +356,15 @@ async fn send_turn_impl<R: tauri::Runtime>(
         return Ok(());
     }
     let mut texts = if resend { Vec::new() } else { vec![text] };
-    // Only the first request of a resend repeats the last user text, which has
-    // to stay last; turns queued behind it start from a fresh user message.
-    let mut note_placement = if resend {
-        app_logic::orchestration::HistoryPlacement::BeforeLastUserText
-    } else {
-        app_logic::orchestration::HistoryPlacement::Append { persist: true }
-    };
-
     loop {
+        // A request without a new user text (a resend, or the follow-up for an
+        // injected message that was never sent) repeats the last user text,
+        // which has to stay last.
+        let note_placement = if texts.is_empty() {
+            app_logic::orchestration::HistoryPlacement::BeforeLastUserText
+        } else {
+            app_logic::orchestration::HistoryPlacement::Append { persist: true }
+        };
         // Spec 0032: `profile_store.get_server` findet den lokalen
         // Pseudo-Server nie (keine `servers`-Zeile) — ohne diesen Zweig würde
         // der Servername in JEDER Chat-Nachricht auf das generische "Server"
@@ -445,8 +447,27 @@ async fn send_turn_impl<R: tauri::Runtime>(
         // the snapshot of the session start (or of the last compaction), so
         // the cached history behind them stays valid. A note that changed
         // since is announced as one history entry before this message.
-        let updated_system_context_parts =
-            freeze_note_snapshot(session, updated_system_context_parts, note_placement).await;
+        let current_notes = async {
+            let local_notes = if app_logic::dto::is_local(session.server_id) {
+                crate::local_server::load_notes(app)
+            } else {
+                String::new()
+            };
+            app_logic::connect::session_builder::current_note_sections(
+                &session.server_id,
+                &server_name,
+                &local_notes,
+                profile_store,
+            )
+            .await
+        };
+        let updated_system_context_parts = freeze_note_snapshot(
+            session,
+            updated_system_context_parts,
+            current_notes,
+            note_placement,
+        )
+        .await;
         let updated_system_context = updated_system_context_parts.assemble();
         {
             let mut ctx = session.ai.context.lock().await;
@@ -473,7 +494,6 @@ async fn send_turn_impl<R: tauri::Runtime>(
             action_confirmations,
         )
         .await;
-        note_placement = app_logic::orchestration::HistoryPlacement::Append { persist: true };
 
         // Prüfen und Zurücksetzen unter demselben Lock wie das Einreihen —
         // eine gleichzeitig ankommende Nachricht landet entweder noch in

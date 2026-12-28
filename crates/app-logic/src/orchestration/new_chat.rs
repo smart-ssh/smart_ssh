@@ -151,16 +151,18 @@ pub async fn start_new_chat(
 
     // Issue #2047: the history entries that announced note changes are gone
     // with the old chat, so the model knows the snapshot in the system text
-    // only; the next message announces what changed since.
-    let snapshot = session
-        .ai
-        .system_context_parts
-        .lock()
-        .await
-        .note_sections
-        .clone();
-    *session.ai.announced_notes.lock().await = snapshot;
+    // only; the next message announces what changed since. Record and history
+    // change in one step under the record's lock, so no note entry can be
+    // recorded in between (see `announce_note_changes`).
     {
+        let mut announced = session.ai.announced_notes.lock().await;
+        *announced = session
+            .ai
+            .system_context_parts
+            .lock()
+            .await
+            .note_sections
+            .clone();
         let mut chat_session_id = session.persistence.chat_session_id.lock().await;
         let mut context = session.ai.context.lock().await;
         let mut summary = session.ai.summary.lock().await;
@@ -254,6 +256,23 @@ mod tests {
         (session, store, id, tmp)
     }
 
+    /// Issue #2047 review: the reset of the announced notes and the clearing
+    /// of the history are one step under the record's lock, so no note entry
+    /// is recorded between them.
+    #[tokio::test]
+    async fn test_new_chat_resets_record_and_history_under_one_lock() {
+        // Not persisted: no title is generated first, which reads the parts too.
+        let session = test_session(Vec::new(), MockSshTransport::default());
+        let emitter = TestEmitter::default();
+        // Holds the context, which the new chat locks to clear the history.
+        let context = session.ai.context.lock().await;
+        let mut new_chat = Box::pin(start_new_chat(&session, Uuid::new_v4(), &emitter, None));
+        assert!(futures::poll!(new_chat.as_mut()).is_pending());
+        assert!(session.ai.announced_notes.try_lock().is_err());
+        drop(context);
+        new_chat.await.unwrap();
+    }
+
     /// Issue #2047: the note-change entries leave with the old chat, so the
     /// record of what the model was told goes back to the snapshot in the
     /// system text; the next message announces the difference again.
@@ -276,7 +295,7 @@ mod tests {
         assert!(
             crate::orchestration::announce_note_changes(
                 &session,
-                &newer,
+                std::future::ready(newer.to_vec()),
                 crate::orchestration::HistoryPlacement::Append { persist: true }
             )
             .await

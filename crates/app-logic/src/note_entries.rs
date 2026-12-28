@@ -1,10 +1,16 @@
 //! Issue #2047 (Spec 0064, Part 8): the history entries that carry note text
-//! (`<note_change>`, `<note_update_result>`): the text of a note change and
-//! the neutralising of entries that are out of date.
+//! (`<note_change>`, `<note_update_result>`): their texts and the neutralising
+//! of entries that are out of date.
 
 use ssh_manager_core::ai::{ChatMessage, MessageContent, Role};
+use ssh_manager_core::profiles::NoteTarget;
 
 use crate::system_prompt::PromptLanguage;
+
+/// Tags of the two entries, shared by their builders and
+/// [`neutralize_note_entries`].
+const CHANGE_TAG: &str = "note_change";
+const UPDATE_RESULT_TAG: &str = "note_update_result";
 
 /// Issue #2047 (Spec 0064, Part 8): text of the history entry that tells the
 /// model the effective notes changed during the session. `fenced` is the
@@ -23,7 +29,37 @@ pub(crate) fn note_change_text(fenced: &str, language: PromptLanguage) -> String
         ),
     };
     let body = if fenced.is_empty() { empty } else { fenced };
-    format!("<note_change>\n{intro}\n{body}\n</note_change>")
+    format!("<{CHANGE_TAG}>\n{intro}\n{body}\n</{CHANGE_TAG}>")
+}
+
+/// Issue #1018: tagged result of an approved AI note update for the model
+/// (Spec 0021 §3). `fenced_content` is the new note, redacted and fenced as
+/// untrusted content (Spec 0039, ADR 0034); the fence escapes `<`, so the
+/// note cannot close the wrapping tag.
+pub(crate) fn note_update_result_text(
+    target: NoteTarget,
+    name: &str,
+    fenced_content: &str,
+    language: PromptLanguage,
+) -> String {
+    let (kind, kind_text_en, kind_text_de) = match target {
+        NoteTarget::Server(_) => ("current_server", "server", "Server"),
+        NoteTarget::Group(_) => ("server_group", "server group", "Servergruppe"),
+    };
+    let name = name.replace('"', "'");
+    let message = match language {
+        PromptLanguage::De => format!(
+            "Dein Vorschlag (propose_note_update) wurde vom Nutzer bestätigt und angewendet. \
+             Die Notiz für {kind_text_de} \"{name}\" lautet jetzt:"
+        ),
+        _ => format!(
+            "Your proposal (propose_note_update) was confirmed by the user and applied. \
+             The note for {kind_text_en} \"{name}\" now reads:"
+        ),
+    };
+    format!(
+        "<{UPDATE_RESULT_TAG} target=\"{kind}\" name=\"{name}\">\n{message}\n{fenced_content}\n</{UPDATE_RESULT_TAG}>"
+    )
 }
 
 /// Issue #2047 (Spec 0064, Part 8): replaces the text of every note entry
@@ -50,10 +86,10 @@ pub(crate) fn neutralize_note_entries(history: &mut [ChatMessage], language: Pro
         let MessageContent::Text(text) = &mut message.content else {
             continue;
         };
-        let tag = if text.starts_with("<note_change>") {
-            "note_change"
-        } else if text.starts_with("<note_update_result ") {
-            "note_update_result"
+        let tag = if text.starts_with(&format!("<{CHANGE_TAG}>")) {
+            CHANGE_TAG
+        } else if text.starts_with(&format!("<{UPDATE_RESULT_TAG} ")) {
+            UPDATE_RESULT_TAG
         } else {
             continue;
         };

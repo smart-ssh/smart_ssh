@@ -7,9 +7,8 @@ use ssh_manager_core::profiles::NoteTarget;
 use ssh_manager_core::ai::{ChatMessage, MessageContent, Role};
 
 use super::super::chat_turn::{push_history_at, push_history_scoped, HistoryPlacement};
-use crate::note_entries::note_change_text;
+use crate::note_entries::{note_change_text, note_update_result_text};
 use crate::session::Session;
-use crate::system_prompt::PromptLanguage;
 use ssh_manager_core::profiles::ProfileStore;
 
 async fn note_target_display_name(target: NoteTarget, profile_store: &dyn ProfileStore) -> String {
@@ -34,103 +33,43 @@ fn note_section_label(target: NoteTarget, name: &str) -> String {
     }
 }
 
-/// Issue #1018: tagged result of an approved AI note update for the model
-/// (Spec 0021 §3). `fenced_content` is the new note, redacted and fenced as
-/// untrusted content (Spec 0039, ADR 0034); the fence escapes `<`, so the
-/// note cannot close the wrapping tag.
-pub(super) fn note_update_result_text(
-    target: NoteTarget,
-    name: &str,
-    fenced_content: &str,
-    language: PromptLanguage,
-) -> String {
-    let (kind, kind_text_en, kind_text_de) = match target {
-        NoteTarget::Server(_) => ("current_server", "server", "Server"),
-        NoteTarget::Group(_) => ("server_group", "server group", "Servergruppe"),
-    };
-    let name = name.replace('"', "'");
-    let message = match language {
-        PromptLanguage::De => format!(
-            "Dein Vorschlag (propose_note_update) wurde vom Nutzer bestätigt und angewendet. \
-             Die Notiz für {kind_text_de} \"{name}\" lautet jetzt:"
-        ),
-        _ => format!(
-            "Your proposal (propose_note_update) was confirmed by the user and applied. \
-             The note for {kind_text_en} \"{name}\" now reads:"
-        ),
-    };
-    format!(
-        "<note_update_result target=\"{kind}\" name=\"{name}\">\n{message}\n{fenced_content}\n</note_update_result>"
-    )
-}
-
-/// Issue #2047: after an approved update the model already has the full new
-/// text in `<note_update_result>`, so the system prompt stays as it is (a
-/// change there would invalidate the cached history, Spec 0064 Part 8). Only
-/// the record of what the model knows moves on, and only for the section of
-/// the updated target: a change to another section that the model has not
-/// been told about stays announced with the next user message. Nothing moves
-/// when a lookup fails or when section labels are not unique (a label is a
-/// display name, so two sections can share one and the target cannot be told
-/// apart), so the change is announced once more rather than lost.
-async fn record_announced_notes(
-    session: &Session,
-    profile_store: &dyn ProfileStore,
-    target_label: &str,
-) {
-    let server = match profile_store.get_server(&session.server_id).await {
-        Ok(server) => server,
-        Err(err) => {
-            tracing::warn!(error = %err, "recording announced notes: get_server failed, the change is announced with the next message");
-            return;
-        }
-    };
-    let current = match ssh_manager_core::profiles::effective_notes_sections(&server, profile_store)
-        .await
-    {
-        Ok(sections) => sections,
-        Err(err) => {
-            tracing::warn!(error = %err, "recording announced notes failed, the change is announced with the next message");
-            return;
-        }
-    };
-    let mut announced = session.ai.announced_notes.lock().await;
-    *announced = merge_target_section(&announced, &current, target_label);
-}
-
-/// The notes the model knows after it was told the new text of
-/// `target_label`: the target's section as it is now, every other section as
-/// `announced` has it. Sections the model was told about that no longer exist
-/// are kept (their removal is still to be announced); the target's own
-/// section is gone from the result when it is gone from `current`. Labels are
-/// display names and not necessarily unique; if any label repeats in either
-/// list, `announced` is returned unchanged.
+/// The notes the model knows after it was told `told` as the new text of
+/// `target_label`: that text as the target's section (none if it is blank),
+/// every other section as `announced` has it. It records what the model was
+/// told, not what is stored by now, so a change made meanwhile still differs
+/// and is announced with the next user message, like a change of another
+/// section. `current` (the effective notes as stored) only places a section
+/// the model did not know yet.
+///
+/// Labels are display names and can repeat: every section with the target's
+/// label then gives way to the one told, so the result differs from the
+/// stored notes and they are announced once more.
 pub(super) fn merge_target_section(
     announced: &[(String, String)],
     current: &[(String, String)],
     target_label: &str,
+    told: &str,
 ) -> Vec<(String, String)> {
-    let unique = |sections: &[(String, String)]| {
-        let mut labels: Vec<&str> = sections.iter().map(|(l, _)| l.as_str()).collect();
-        labels.sort_unstable();
-        labels.windows(2).all(|w| w[0] != w[1])
-    };
-    if !unique(announced) || !unique(current) {
-        return announced.to_vec();
+    let mut merged: Vec<(String, String)> = announced
+        .iter()
+        .filter(|(label, _)| label != target_label)
+        .cloned()
+        .collect();
+    if told.trim().is_empty() {
+        return merged;
     }
-    let mut merged: Vec<(String, String)> = Vec::new();
-    for (label, text) in current {
-        if label == target_label {
-            merged.push((label.clone(), text.clone()));
-        } else if let Some(known) = announced.iter().find(|(l, _)| l == label) {
-            merged.push(known.clone());
-        }
-    }
-    for (label, text) in announced {
-        if label != target_label && !current.iter().any(|(l, _)| l == label) {
-            merged.push((label.clone(), text.clone()));
-        }
-    }
+    let rank = |wanted: &str| current.iter().position(|(label, _)| label == wanted);
+    let at = announced
+        .iter()
+        .position(|(label, _)| label == target_label)
+        .or_else(|| {
+            let target = rank(target_label)?;
+            merged
+                .iter()
+                .position(|(label, _)| rank(label).is_some_and(|other| other > target))
+        })
+        .unwrap_or(merged.len());
+    merged.insert(at, (target_label.to_string(), told.to_string()));
     merged
 }
 
@@ -139,6 +78,12 @@ pub(super) fn merge_target_section(
 /// (redacted first, then fenced, like the system prompt notes). Returns
 /// whether an entry was added. The system text is not touched.
 ///
+/// `current` reads the stored notes. It is awaited under the lock of
+/// `announced_notes`, which every change of what the model was told holds
+/// together with its history change (this function, an approved update, the
+/// reload on disconnect, "new chat"). So the notes compared are never older
+/// than an entry already in the history.
+///
 /// `placement` is [`HistoryPlacement::BeforeLastUserText`] when a user text is
 /// being resent: that text then stays last and can be retried again. The entry
 /// is not persisted in that case (stored behind the user text it would make a
@@ -146,16 +91,17 @@ pub(super) fn merge_target_section(
 /// current notes anyway.
 pub async fn announce_note_changes(
     session: &Session,
-    current: &[(String, String)],
+    current: impl std::future::Future<Output = Vec<(String, String)>>,
     placement: HistoryPlacement,
 ) -> bool {
     let mut announced = session.ai.announced_notes.lock().await;
-    if announced.as_slice() == current {
+    let current = current.await;
+    if *announced == current {
         return false;
     }
     let language = session.ai.system_context_parts.lock().await.language;
     let fenced =
-        crate::server_redaction::redact_and_fence_note_sections(current, &session.redactor);
+        crate::server_redaction::redact_and_fence_note_sections(&current, &session.redactor);
     if !current.is_empty() {
         session
             .safety
@@ -167,7 +113,7 @@ pub async fn announce_note_changes(
         content: MessageContent::Text(note_change_text(&fenced, language)),
     };
     push_history_at(session, entry, placement).await;
-    *announced = current.to_vec();
+    *announced = current;
     true
 }
 
@@ -182,6 +128,8 @@ pub(super) async fn reload_session_note_context(
     profile_store: &dyn ProfileStore,
     local_sections: Option<Vec<(String, String)>>,
 ) -> bool {
+    // Held from the read on, see `announce_note_changes`.
+    let mut announced = session.ai.announced_notes.lock().await;
     let sections = if let Some(sections) = local_sections {
         sections
     } else {
@@ -200,7 +148,7 @@ pub(super) async fn reload_session_note_context(
             }
         }
     };
-    *session.ai.announced_notes.lock().await = sections.clone();
+    *announced = sections.clone();
     let assembled = {
         let mut parts = session.ai.system_context_parts.lock().await;
         parts.note_sections = sections;
@@ -221,9 +169,30 @@ pub(super) async fn reload_session_note_context(
     true
 }
 
+/// The stored effective notes of the session's server; empty (and logged) if
+/// they cannot be read.
+async fn stored_note_sections(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+) -> Vec<(String, String)> {
+    let sections = match profile_store.get_server(&session.server_id).await {
+        Ok(server) => {
+            ssh_manager_core::profiles::effective_notes_sections(&server, profile_store).await
+        }
+        Err(err) => Err(err),
+    };
+    sections.unwrap_or_else(|err| {
+        tracing::warn!(error = %err, "reading the note order failed");
+        Vec::new()
+    })
+}
+
 /// Pushes the tagged result as an `ActionResult` history entry (kind and
-/// display name instead of a bare UUID, redacted and fenced text) and then
-/// records the new note as known to the model (Issue #1018, #2047).
+/// display name instead of a bare UUID, redacted and fenced text) and records
+/// that text as known to the model (Issue #1018, #2047). The system prompt
+/// stays as it is: a change there would invalidate the cached history (Spec
+/// 0064 Part 8). Entry and record are one step under the lock of
+/// `announced_notes`, see [`announce_note_changes`].
 pub(super) async fn record_note_update_for_model(
     session: &Session,
     target: NoteTarget,
@@ -243,6 +212,8 @@ pub(super) async fn record_note_update_for_model(
         .untrusted_content_ingested
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let text = note_update_result_text(target, &name, &fenced, language);
+    let order = stored_note_sections(session, profile_store).await;
+    let mut announced = session.ai.announced_notes.lock().await;
     push_history_scoped(
         session,
         ChatMessage {
@@ -252,5 +223,5 @@ pub(super) async fn record_note_update_for_model(
         persist,
     )
     .await;
-    record_announced_notes(session, profile_store, &label).await;
+    *announced = merge_target_section(&announced, &order, &label, new_content);
 }

@@ -76,10 +76,10 @@ async fn test_compaction_summarizer_gets_no_note_text() {
     session.set_model_context_window_tokens_for_tests(2_000);
     crate::orchestration::announce_note_changes(
         &session,
-        &[(
+        std::future::ready(vec![(
             "Server \"web-01\"".to_string(),
             "ZWISCHEN-NOTIZ".to_string(),
-        )],
+        )]),
         crate::orchestration::HistoryPlacement::Append { persist: true },
     )
     .await;

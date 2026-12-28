@@ -9,10 +9,12 @@
 //! rounds or note scopes.
 //!
 //! Only the *copy* of the context handed to
-//! [`ssh_manager_core::ai::AiProvider::send`] is shortened: neither
-//! `session.ai.context` (the full history shown in the frontend), nor the
+//! [`ssh_manager_core::ai::AiProvider::send`] is shortened: neither the
+//! history of `session.ai.context` (shown in full in the frontend), nor the
 //! stored note, nor the ledger is ever changed (Spec 0057, §3.3/§6), see
-//! [`compact_for_send`]. The rolling summary is stored per chat session
+//! [`compact_for_send`]. One exception (Issue #2047): once the trigger is
+//! reached, the note snapshot in the session's `system_context` is
+//! replaced. The rolling summary is stored per chat session
 //! (reloaded on resume, cleared by New Chat; Spec 0057, §2.3), independently
 //! of `session.ai.context` and the ledger, see
 //! [`RollingSummary`].
@@ -101,7 +103,7 @@ fn split_into_rounds(history: Vec<ChatMessage>) -> Vec<Vec<ChatMessage>> {
 /// Runde, nicht rundenweise.
 ///
 /// `mcp_flags` kürzer als `history` (sollte strukturell nie vorkommen,
-/// s. `orchestration::push_history_scoped`, das beide Vektoren atomar im
+/// s. `orchestration::push_history_at`, das beide Vektoren atomar im
 /// selben `context`-Lock pflegt) wird defensiv als "ab hier MCP"
 /// behandelt — die sichere Fehlrichtung für ein Ausschluss-Feature ist
 /// "im Zweifel ausschließen", nicht "im Zweifel durchlassen".
@@ -114,7 +116,7 @@ fn group_mcp_flags_by_round(history: &[ChatMessage], mcp_flags: &[bool]) -> Vec<
         tracing::warn!(
             history_len = history.len(),
             mcp_flags_len = mcp_flags.len(),
-            "mcp_origin_flags kürzer als history — sollte durch push_history_scoped's \
+            "mcp_origin_flags kürzer als history — sollte durch push_history_at's \
              atomares Pflegen beider Vektoren nie vorkommen; behandle fehlende Einträge \
              defensiv als MCP-originiert"
         );
@@ -305,7 +307,7 @@ async fn compact_rounds_with_summary(
 ) {
     let history = std::mem::take(&mut context.history);
     // Snapshot of the MCP flags kept in parallel to the history by
-    // `push_history_scoped` (see `SafetyState::mcp_origin_flags`). Must be read
+    // `push_history_at` (see `SafetyState::mcp_origin_flags`). Must be read
     // BEFORE `split_into_rounds`, which consumes `history`.
     // Spec 0088, A4.1: poison-tolerant. `context` is always the request
     // copy (never `session.ai.context`), so a panic here cannot empty the
@@ -925,9 +927,9 @@ impl ContextUsageTracker {
 /// kompaktiert wird oder nicht (Spec 0057, §3.3: "Kompaktierung betrifft
 /// nur den an die KI gesendeten Kontext, nie den Ledger").
 ///
-/// No-op (gibt `context` unverändert zurück), wenn die geschätzte
-/// Anfragegröße bereits unter [`COMPACTION_TRIGGER_RATIO`] des
-/// Kontextfensters liegt — der Regelfall für die meisten Anfragen.
+/// Below the trigger ([`COMPACTION_TRIGGER_RATIO`] of the context window, the
+/// usual case) no compaction happens; only note entries within
+/// `outdated_note_prefix` are sent without their note text (Issue #2047).
 /// Andernfalls die Kürzungs-Reihenfolge aus Spec 0057 §3.2, jeweils nur so
 /// weit wie nötig:
 /// 1. Alte Runden → Zusammenfassung, mit Fallback auf einen reinen
@@ -1051,8 +1053,8 @@ async fn compact_for_send_inner(
         model_context_window_tokens,
         "estimated request size exceeds the compaction trigger — compacting context for this send"
     );
-    // Issue #2047 (Spec 0064, Part 8): this send rewrites the history anyway,
-    // so the system text takes over the notes the model has been told about
+    // Issue #2047 (Spec 0064, Part 8): the trigger is reached, so this send may
+    // rewrite the history (the cache is lost then anyway): the system text takes over the notes the model has been told about
     // (`announced_notes`, not necessarily the stored ones) here and the
     // snapshot is replaced for the following requests too.
     let refreshed_parts = refresh_note_snapshot(session, &mut context, system_context_parts).await;

@@ -1591,3 +1591,246 @@ async fn test_message_queued_behind_a_retry_appends_its_note_change() {
     );
     assert!(matches!(&added[1].content, MessageContent::Text(t) if t == "zweite"));
 }
+
+/// A store in which the server note is edited right after its second read,
+/// which is the one for the prompt of the message being sent.
+struct EditedAfterPromptReadStore {
+    inner: InMemoryProfileStore,
+    reads: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait]
+impl ProfileStore for EditedAfterPromptReadStore {
+    async fn get_server(&self, id: &ServerId) -> ssh_manager_core::profiles::ProfileResult<Server> {
+        let server = self.inner.get_server(id).await;
+        if self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+            for server in self.inner.servers.lock().unwrap().values_mut() {
+                server.notes = "NOTIZ-NEUER".to_string();
+            }
+        }
+        server
+    }
+    async fn get_group(
+        &self,
+        id: &ssh_manager_core::profiles::GroupId,
+    ) -> ssh_manager_core::profiles::ProfileResult<ssh_manager_core::profiles::Group> {
+        self.inner.get_group(id).await
+    }
+    async fn list_servers(&self) -> ssh_manager_core::profiles::ProfileResult<Vec<Server>> {
+        self.inner.list_servers().await
+    }
+    async fn list_groups(
+        &self,
+    ) -> ssh_manager_core::profiles::ProfileResult<Vec<ssh_manager_core::profiles::Group>> {
+        self.inner.list_groups().await
+    }
+    async fn create_group(
+        &self,
+        group: &ssh_manager_core::profiles::Group,
+    ) -> ssh_manager_core::profiles::ProfileResult<()> {
+        self.inner.create_group(group).await
+    }
+    async fn update_group(
+        &self,
+        group: &ssh_manager_core::profiles::Group,
+    ) -> ssh_manager_core::profiles::ProfileResult<()> {
+        self.inner.update_group(group).await
+    }
+    async fn delete_group(
+        &self,
+        id: &ssh_manager_core::profiles::GroupId,
+    ) -> ssh_manager_core::profiles::ProfileResult<()> {
+        self.inner.delete_group(id).await
+    }
+    async fn create_server(
+        &self,
+        server: &Server,
+    ) -> ssh_manager_core::profiles::ProfileResult<()> {
+        self.inner.create_server(server).await
+    }
+    async fn update_server(
+        &self,
+        server: &Server,
+    ) -> ssh_manager_core::profiles::ProfileResult<()> {
+        self.inner.update_server(server).await
+    }
+    async fn delete_server(&self, id: &ServerId) -> ssh_manager_core::profiles::ProfileResult<()> {
+        self.inner.delete_server(id).await
+    }
+    async fn record_note_revision(
+        &self,
+        revision: &ssh_manager_core::profiles::NoteRevision,
+    ) -> ssh_manager_core::profiles::ProfileResult<()> {
+        self.inner.record_note_revision(revision).await
+    }
+    async fn list_note_revisions(
+        &self,
+        target: ssh_manager_core::profiles::NoteTarget,
+    ) -> ssh_manager_core::profiles::ProfileResult<Vec<ssh_manager_core::profiles::NoteRevision>>
+    {
+        self.inner.list_note_revisions(target).await
+    }
+}
+
+/// Issue #2047 review: the announcement compares the notes as stored then,
+/// not as read earlier for the prompt.
+#[tokio::test]
+async fn test_note_edited_during_the_prompt_build_is_announced_with_this_message() {
+    let _guard = lock_async().await;
+    let app = test_app();
+    let dir = tempfile::tempdir().unwrap();
+    let policy_store =
+        persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
+            .await
+            .unwrap()
+            .policy_store();
+    let server_id = ServerId::new();
+    let session = test_session(server_id);
+    let store = EditedAfterPromptReadStore {
+        inner: InMemoryProfileStore::default().with_server(
+            app_logic::test_support::ServerBuilder::new()
+                .id(server_id)
+                .notes("NOTIZ-ALT")
+                .build(),
+        ),
+        reads: Default::default(),
+    };
+
+    send_chat_message_impl(
+        app.handle(),
+        &TestEmitter::default(),
+        &session,
+        uuid::Uuid::new_v4(),
+        "hallo".to_string(),
+        None,
+        &store,
+        &policy_store,
+        &ConfirmationRegistry::new(),
+    )
+    .await
+    .unwrap();
+
+    let ctx = session.ai.context.lock().await;
+    assert!(format!("{:?}", ctx.history).contains("NOTIZ-NEUER"));
+}
+
+/// Proposes `echo next` once, then only ends the rounds.
+struct ProposeOnceProvider {
+    contexts: Arc<std::sync::Mutex<Vec<SessionContext>>>,
+}
+impl AiProvider for ProposeOnceProvider {
+    fn send(
+        &self,
+        context: RedactedContext,
+    ) -> std::pin::Pin<Box<dyn futures::Stream<Item = AiEvent> + Send>> {
+        let mut contexts = self.contexts.lock().unwrap();
+        let first = contexts.is_empty();
+        contexts.push(context.into_parts());
+        let mut events = vec![AiEvent::Done];
+        if first {
+            events.insert(
+                0,
+                AiEvent::ActionProposed(ssh_manager_core::profiles::AiAction::SuggestCommand {
+                    command: "echo next".to_string(),
+                }),
+            );
+        }
+        Box::pin(futures::stream::iter(events))
+    }
+}
+
+/// Changes the local note and presses Stop when the follow-up round starts,
+/// after the queued message went into the history and before the request.
+struct StopOnContinuation<'a, R: tauri::Runtime> {
+    inner: TestEmitter,
+    session: &'a Session,
+    app: &'a AppHandle<R>,
+}
+impl<R: tauri::Runtime> EventEmitter for StopOnContinuation<'_, R> {
+    fn emit_event(&self, event: &str, payload: serde_json::Value) {
+        if event == app_logic::event_names::CHAT_AUTO_CONTINUATION_STARTED {
+            crate::local_server::save_notes(self.app, "NOTIZ-ZWEI").unwrap();
+            self.session.request_auto_continue_stop();
+        }
+        self.inner.emit_event(event, payload);
+    }
+}
+
+/// Issue #2047 review: a turn that continues only for an injected message that
+/// was never sent has no new text; its note entry goes in front of that
+/// message, which stays last and retryable.
+#[tokio::test]
+async fn test_note_change_before_an_unsent_injected_message_keeps_it_last() {
+    let _guard = lock_async().await;
+    let app = test_app();
+    let dir = tempfile::tempdir().unwrap();
+    let policy_store =
+        persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
+            .await
+            .unwrap()
+            .policy_store();
+    let contexts = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut session = test_session(app_logic::dto::LOCAL_SERVER_ID);
+    session.set_ai_provider_for_tests(Box::new(ProposeOnceProvider {
+        contexts: contexts.clone(),
+    }));
+    let profile_store = InMemoryProfileStore::default();
+    let confirmations = ConfirmationRegistry::new();
+    let emitter = StopOnContinuation {
+        inner: TestEmitter::default(),
+        session: &session,
+        app: app.handle(),
+    };
+    crate::local_server::save_notes(app.handle(), "NOTIZ-EINS").unwrap();
+
+    let send = send_chat_message_impl(
+        app.handle(),
+        &emitter,
+        &session,
+        uuid::Uuid::new_v4(),
+        "hallo".to_string(),
+        None,
+        &profile_store,
+        &policy_store,
+        &confirmations,
+    );
+    let decide = async {
+        let id = loop {
+            let pending = emitter
+                .inner
+                .events
+                .lock()
+                .unwrap()
+                .iter()
+                .find_map(|(n, p)| {
+                    (n == "chat-action-proposed" && p["decision"].get("Confirm").is_some())
+                        .then(|| p["actionId"].as_str().unwrap().to_string())
+                });
+            if let Some(id) = pending {
+                break id;
+            }
+            tokio::task::yield_now().await;
+        };
+        lock_tolerating_poison(&session.conn.chat_turn)
+            .queued
+            .push("zweite".to_string());
+        let _ = confirmations.resolve(&id.parse().unwrap(), ActionUserDecision::Deny);
+    };
+    let (result, ()) = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        Box::pin(async { tokio::join!(send, decide) }),
+    )
+    .await
+    .expect("the turn must end");
+    crate::local_server::save_notes(app.handle(), "").unwrap();
+    result.unwrap();
+
+    let sent = contexts.lock().unwrap();
+    assert_eq!(sent.len(), 2, "the stopped request is not sent");
+    let history = &sent[1].history;
+    assert!(matches!(
+        history.last(),
+        Some(ChatMessage { role: Role::User, content: MessageContent::Text(t) }) if t == "zweite"
+    ));
+    assert!(format!("{:?}", history[history.len() - 2]).contains("NOTIZ-ZWEI"));
+}

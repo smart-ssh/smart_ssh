@@ -50,7 +50,8 @@ pub struct AiConfig {
     /// history behind it stays valid; this field is what the current notes
     /// are compared with at send time. Compaction, connect and the note reload
     /// on disconnect set both equal; "new chat" sets this field back to the
-    /// snapshot.
+    /// snapshot. The lock is held across each change together with its history
+    /// change (`orchestration::announce_note_changes`).
     pub announced_notes: AsyncMutex<Vec<(String, String)>>,
     /// Issue #2047: the first this many history entries are older than the
     /// notes in the system text, so their note entries go to the provider

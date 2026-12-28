@@ -116,8 +116,10 @@ System-Text, ist der gesamte gecachte Verlauf dahinter ungültig. Deshalb:
   nicht als Änderung; unveränderter System-Text ist byte-identisch.
 - Nach einem bestätigten Notiz-Vorschlag kennt die KI den neuen Text aus dem
   Ergebnis-Eintrag im Verlauf; der System-Prompt wird nicht neu gebaut.
-- Hat sich die wirksame Notiz anders geändert, hängt die App vor der nächsten
-  Anfrage genau einen Verlaufseintrag mit dem neuen wirksamen Notiz-Text an
+- Hat sich die wirksame Notiz anders geändert, hängt die App mit der nächsten
+  Nachricht des Nutzers (verglichen wird einmal je Nachricht, nicht vor
+  automatischen Folgerunden und in einen laufenden Turn eingefügten
+  Nachrichten) genau einen Verlaufseintrag mit dem neuen wirksamen Notiz-Text an
   (erst geschwärzt, dann gefenct wie im System-Prompt, Spec 0039); ein Eintrag
   gilt auch für eine entfernte Notiz. Das Flag „nicht vertrauenswürdiger
   Inhalt aufgenommen" wird wie bisher gesetzt.
@@ -144,7 +146,11 @@ System-Text, ist der gesamte gecachte Verlauf dahinter ungültig. Deshalb:
 - Die Ergebnis-Nachricht eines bestätigten Notiz-Vorschlags enthält den neuen
   Text geschwärzt und gefenct. Sie gilt nur für den bestätigten Abschnitt als
   gemeldet; eine unbemerkt geänderte andere Notiz (etwa die Gruppe) wird mit
-  der nächsten Nachricht gemeldet.
+  der nächsten Nachricht gemeldet. Als gemeldet gilt der Text, den die
+  Ergebnis-Nachricht nennt: Wird die Notiz direkt danach erneut geändert oder
+  gelöscht, meldet die nächste Nachricht das. Auch eine währenddessen
+  laufende Meldung oder „Neuer Chat" lässt das Modell nicht mit einem älteren
+  Stand zurück, als sein Verlauf und System-Prompt zeigen.
 - Bei einer wiederholten Anfrage („Erneut versuchen") wird der Notiz-Eintrag
   vor den letzten Nutzertext eingefügt (nur im Speicher), damit dieser der
   letzte Eintrag bleibt und die Wiederholung möglich ist. Nachgereihte
