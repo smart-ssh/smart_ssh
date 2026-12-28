@@ -438,6 +438,110 @@ async fn test_resume_loads_history_and_flags_untrusted_content() {
         .load(Ordering::SeqCst));
 }
 
+/// Issue #2047 (Spec 0064, Part 8): a new or resumed session starts with the
+/// current notes in the system text, and the record of what the model was
+/// told equals that snapshot, so the first message announces nothing.
+#[tokio::test]
+async fn test_new_session_snapshots_the_current_notes_and_records_them_as_announced() {
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let mut server = fx.server.clone();
+    server.notes = "AKTUELLE-NOTIZ".to_string();
+    fx.state.profile_store.update_server(&server).await.unwrap();
+    let run = run(&fx, server.id, server, Err(()), ok("1000"), None).await;
+    let session = run.built.expect("connect must not fail").session;
+
+    let parts = session.ai.system_context_parts.lock().await.clone();
+    assert_eq!(parts.note_sections.len(), 1);
+    assert!(parts.note_sections[0].1.contains("AKTUELLE-NOTIZ"));
+    assert!(session
+        .ai
+        .context
+        .lock()
+        .await
+        .system_context
+        .contains("AKTUELLE-NOTIZ"));
+    assert_eq!(
+        *session.ai.announced_notes.lock().await,
+        parts.note_sections
+    );
+    assert!(
+        !crate::orchestration::announce_note_changes(
+            &session,
+            &parts.note_sections,
+            crate::orchestration::HistoryPlacement::Append { persist: true }
+        )
+        .await
+    );
+}
+
+/// Issue #2047: note entries of an earlier session (stored by a send; the
+/// entry of a retry is in memory only) must not override the current notes,
+/// which a resumed session has in its system text.
+#[tokio::test]
+async fn test_resume_after_a_send_and_a_retry_leaves_no_outdated_note_in_the_context() {
+    use crate::orchestration::{announce_note_changes, push_history, HistoryPlacement};
+
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let mut server = fx.server.clone();
+    server.notes = "NOTE-ONE".to_string();
+    fx.state.profile_store.update_server(&server).await.unwrap();
+    let first = run(&fx, server.id, server.clone(), Err(()), ok("1000"), None)
+        .await
+        .built
+        .unwrap();
+    let chat_id = first.chat_session_id.unwrap();
+    let session = first.session;
+    let notes = |text: &str| vec![("Server \"web-1\"".to_string(), text.to_string())];
+    let user = |text: &str| ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text(text.to_string()),
+    };
+
+    let send = HistoryPlacement::Append { persist: true };
+    assert!(announce_note_changes(&session, &notes("NOTE-TWO"), send).await);
+    push_history(&session, user("first question")).await;
+    let retry = HistoryPlacement::BeforeLastUserText;
+    assert!(announce_note_changes(&session, &notes("NOTE-THREE"), retry).await);
+    // An approved note update of that session, stored like the other entries.
+    let update = ChatMessage {
+        role: Role::ActionResult,
+        content: MessageContent::Text(
+            "<note_update_result target=\"current_server\" name=\"web-1\">\nNOTE-OLD-UPDATE\n\
+             </note_update_result>"
+                .to_string(),
+        ),
+    };
+    push_history(&session, update).await;
+
+    server.notes = "NOTE-THREE".to_string();
+    fx.state.profile_store.update_server(&server).await.unwrap();
+    let stored = fx
+        .state
+        .chat_session_store
+        .load_session(chat_id)
+        .await
+        .unwrap();
+    let stored_text = format!("{stored:?}");
+    assert!(stored_text.contains("NOTE-TWO") && !stored_text.contains("NOTE-THREE"));
+
+    let resumed = run(&fx, server.id, server, Err(()), ok("1000"), Some(chat_id))
+        .await
+        .built
+        .unwrap()
+        .session;
+    let ctx = resumed.ai.context.lock().await;
+    let history = format!("{:?}", ctx.history);
+    assert!(!history.contains("NOTE-TWO"), "{history}");
+    assert!(!history.contains("NOTE-OLD-UPDATE"), "{history}");
+    assert!(history.contains("<note_change>") && history.contains("<note_update_result>"));
+    assert_eq!(ctx.history.len(), stored.len());
+    assert!(ctx.system_context.contains("NOTE-THREE"));
+    assert!(resumed
+        .safety
+        .untrusted_content_ingested
+        .load(Ordering::SeqCst));
+}
+
 #[tokio::test]
 async fn test_resuming_an_unknown_id_returns_chat_session_not_found() {
     let fx = fixture(InMemoryCredentialStore::new(), None).await;

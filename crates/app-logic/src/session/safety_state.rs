@@ -135,15 +135,18 @@ pub struct SafetyState {
     /// MCP-Verkehr ist kein Chat — Audit bleibt vollständig im Ledger,
     /// unabhängig davon). Parallel zu `context.history` geführt
     /// (Index `i` sagt, ob `context.history[i]` MCP-originiert ist,
-    /// `true` ⟺ die Nachricht wurde mit `persist: false` gepusht) —
+    /// `true` ⟺ die Nachricht ist MCP-originiert, also mit
+    /// `HistoryPlacement::Append { persist: false }` gepusht; der nur im
+    /// Speicher gehaltene Notiz-Eintrag vor einem erneut gesendeten Nutzertext
+    /// (`HistoryPlacement::BeforeLastUserText`, Issue #2047) ist `false`) —
     /// `ChatMessage` selbst trägt keine Herkunftsinformation (kein
     /// `core`-Typ soll App-Shell-Konzepte wie MCP kennen), deshalb dieser
-    /// Session-lokale Spiegel. Ausschließlich von `orchestration::
-    /// push_history_scoped` gepflegt, IM SELBEN `context`-Lock wie der
-    /// `history.push` selbst (atomar, keine zwei Nachrichten können sich
-    /// zwischen den beiden Pushes einschieben) — dieselbe Quelle der
-    /// Wahrheit wie der `persist`-Parameter, der auch den
-    /// `chat_messages`-Persistenz-Ausschluss steuert (Spec 0034 §10); der
+    /// Session-lokale Spiegel. Beim Hinzufügen zum Verlauf pflegt ihn nur
+    /// `orchestration::push_history_at` (auch hinter `push_history_scoped`),
+    /// IM SELBEN `context`-Lock wie das Einfügen in den Verlauf selbst (atomar,
+    /// keine zwei Nachrichten können sich dazwischen einschieben) — dieselbe
+    /// Quelle der Wahrheit, die auch den `chat_messages`-Persistenz-Ausschluss
+    /// steuert (Spec 0034 §10); der
     /// Spiegel hier dient der Kompaktierung, ein zweiter Mechanismus
     /// entfällt damit. `StdMutex` statt `AsyncMutex`:
     /// nur kurze, nie über einen `.await`-Punkt gehaltene Push-Operationen,

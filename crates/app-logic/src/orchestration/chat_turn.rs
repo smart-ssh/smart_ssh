@@ -91,6 +91,9 @@ mod tests_redacted_send;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_request_meta;
+// Issue #2047: compaction keeps the note snapshot in step with the system text.
+#[cfg(test)]
+mod tests_note_snapshot;
 
 /// Safety cap against an AI that proposes another action in every follow-up
 /// round, which is then executed/rejected/blocked again; without it
@@ -157,6 +160,29 @@ pub async fn push_history(session: &Session, message: ChatMessage) {
     push_history_scoped(session, message, true).await;
 }
 
+/// Where [`push_history_at`] puts an entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryPlacement {
+    /// At the end; `persist: false` for MCP origin (Spec 0034, section 10).
+    Append { persist: bool },
+    /// In front of the user text that ends the history, so it stays last (at
+    /// the end if the history ends with something else). Kept in memory only
+    /// and not MCP-originated: stored behind the user text it would make a
+    /// restored chat unretryable.
+    BeforeLastUserText,
+}
+
+/// Whether `message` is a text the user sent.
+pub fn is_user_text(message: &ChatMessage) -> bool {
+    matches!(
+        message,
+        ChatMessage {
+            role: Role::User,
+            content: MessageContent::Text(_),
+        }
+    )
+}
+
 /// Wie [`push_history`], mit expliziter Kontrolle darüber, ob die
 /// Nachricht auch persistiert wird (Spec 0040, Abschnitt 4): `persist:
 /// false` für MCP-Herkunft — Spec 0034, Abschnitt 10 verlangt, dass
@@ -168,22 +194,40 @@ pub async fn push_history(session: &Session, message: ChatMessage) {
 /// Schreibzugriff wird unterdrückt, s. Aufrufer in `handle_action_
 /// proposed`/`handle_user_decision`/`execute_*`.
 pub(crate) async fn push_history_scoped(session: &Session, message: ChatMessage, persist: bool) {
+    push_history_at(session, message, HistoryPlacement::Append { persist }).await;
+}
+
+/// The one place that adds to `context.history` and keeps
+/// `mcp_origin_flags` in step (see [`push_history_scoped`]).
+pub(crate) async fn push_history_at(
+    session: &Session,
+    message: ChatMessage,
+    placement: HistoryPlacement,
+) {
+    let persist = placement == HistoryPlacement::Append { persist: true };
+    let mcp_origin = placement == HistoryPlacement::Append { persist: false };
     {
         // MCP exclusion from the rolling summary (Spec 0057 §2.1):
         // `mcp_origin_flags` is maintained under the SAME `context` lock as
-        // the `history.push` itself (atomic: no other `push_history_scoped`
-        // call can slip between the two pushes, see the doc comment of
-        // `SafetyState::mcp_origin_flags`). `!persist` is exactly the condition
-        // that also controls the exclusion from `chat_messages` persistence
-        // (Spec 0034 §10): one source of truth, no second mechanism.
+        // the history insert itself (atomic: no other push can slip between
+        // the two, see the doc comment of `SafetyState::mcp_origin_flags`).
+        // The "is the last entry a user text" check is under that lock too.
         let mut ctx = session.ai.context.lock().await;
-        ctx.history.push(message.clone());
+        let mut at = ctx.history.len();
+        if placement == HistoryPlacement::BeforeLastUserText
+            && ctx.history.last().is_some_and(is_user_text)
+        {
+            at -= 1;
+        }
+        ctx.history.insert(at, message.clone());
         // Spec 0088, A4.1: vergiftungstolerant — ein Panic hier liesse
         // `history` und `mcp_origin_flags` dauerhaft verschieden lang
         // zurück, und die Kompaktierung müsste jede Nachricht defensiv als
         // MCP-originiert behandeln (s. `group_mcp_flags_by_round`).
-        ssh_manager_core::sync::lock_tolerating_poison(&session.safety.mcp_origin_flags)
-            .push(!persist);
+        let mut flags =
+            ssh_manager_core::sync::lock_tolerating_poison(&session.safety.mcp_origin_flags);
+        let flag_at = at.min(flags.len());
+        flags.insert(flag_at, mcp_origin);
     }
     if !persist {
         return;

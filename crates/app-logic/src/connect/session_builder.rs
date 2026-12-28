@@ -410,6 +410,7 @@ pub async fn build_session(
     })
     .await;
     let system_context = system_context_parts.assemble();
+    let announced_notes = system_context_parts.note_sections.clone();
 
     // Spec 0064: the banner is its own fenced history message, built fresh on
     // every connect and put before the (resumed or fresh) history; it is not
@@ -559,6 +560,10 @@ pub async fn build_session(
     // fenced content, start the session with the untrusted-content flag.
     let starts_with_untrusted_content =
         notes_present || history_contains_untrusted_content(&initial_history);
+    // Issue #2047 (Spec 0064, Part 8): the system text of this session holds
+    // the current notes, so a stored note entry of an earlier session must not
+    // override them. After the flag above, which still sees the stored fences.
+    crate::note_entries::neutralize_note_entries(&mut initial_history, prompt_language);
     // Persisted history never holds MCP-originated messages (Spec 0034 §10),
     // so the flags are `false` throughout (addendum to Spec 0057 §2.1).
     let initial_mcp_origin_flags = vec![false; initial_history.len()];
@@ -589,6 +594,7 @@ pub async fn build_session(
             model_context_window_tokens,
             summary: tokio::sync::Mutex::new(initial_summary),
             context_usage: Default::default(),
+            announced_notes: tokio::sync::Mutex::new(announced_notes),
             commands_since_note_update: Default::default(),
             request_paced_at: tokio::sync::Mutex::new(None),
         },
