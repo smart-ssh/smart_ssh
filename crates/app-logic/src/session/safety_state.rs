@@ -137,7 +137,8 @@ pub struct SafetyState {
     /// (Index `i` sagt, ob `context.history[i]` MCP-originiert ist,
     /// `true` ⟺ die Nachricht ist MCP-originiert, also mit
     /// `HistoryPlacement::Append { persist: false }` gepusht; der nur im
-    /// Speicher gehaltene Notiz-Eintrag vor einem erneut gesendeten Nutzertext
+    /// Speicher gehaltene Notiz-Eintrag vor dem letzten Nutzertext bei einer
+    /// Anfrage ohne neuen Text
     /// (`HistoryPlacement::BeforeLastUserText`, Issue #2047) ist `false`) —
     /// `ChatMessage` selbst trägt keine Herkunftsinformation (kein
     /// `core`-Typ soll App-Shell-Konzepte wie MCP kennen), deshalb dieser

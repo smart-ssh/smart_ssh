@@ -151,10 +151,12 @@ System-Text, ist der gesamte gecachte Verlauf dahinter ungültig. Deshalb:
   gelöscht, meldet die nächste Nachricht das. Auch eine währenddessen
   laufende Meldung oder „Neuer Chat" lässt das Modell nicht mit einem älteren
   Stand zurück, als sein Verlauf und System-Prompt zeigen.
-- Bei einer wiederholten Anfrage („Erneut versuchen") wird der Notiz-Eintrag
-  vor den letzten Nutzertext eingefügt (nur im Speicher), damit dieser der
-  letzte Eintrag bleibt und die Wiederholung möglich ist. Nachgereihte
-  Nachrichten hinter der Wiederholung hängen den Eintrag normal an.
+- Bei einer Anfrage ohne neuen Nutzertext („Erneut versuchen" oder die
+  Folgeanfrage für eine eingefügte, noch nicht gesendete Nachricht) wird der
+  Notiz-Eintrag vor den letzten Nutzertext eingefügt (nur im Speicher), damit
+  dieser der letzte Eintrag bleibt und eine Wiederholung möglich ist.
+  Nachgereihte Nachrichten hinter der Wiederholung hängen den Eintrag normal
+  an.
 - Die Notiz-Kürzung der Kompaktierung (Spec 0057, §4.1) arbeitet auf dem
   Snapshot. Andere Anbieter bekommen denselben eingefrorenen System-Text.
 

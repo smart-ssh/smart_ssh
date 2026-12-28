@@ -255,8 +255,8 @@ the text of the note update you confirmed, or the current effective notes after
 a change made elsewhere. Both go through the same redact-then-fence path as the
 notes in the system prompt and set the untrusted-content flag. These entries are
 part of the chat, so the redacted, fenced note text is also stored in the
-encrypted chat history like other action results; only the entry in front of a
-retried message is kept in memory. When a chat is resumed, the note text of
+encrypted chat history like other action results; only an entry inserted in front of the
+last user text (retry, or the follow-up for a message not yet sent) is kept in memory. When a chat is resumed, the note text of
 stored entries is left out of the requests to the provider, so that an older note cannot
 override the current one.
 

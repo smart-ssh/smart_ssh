@@ -84,9 +84,10 @@ pub(super) fn merge_target_section(
 /// reload on disconnect, "new chat"). So the notes compared are never older
 /// than an entry already in the history.
 ///
-/// `placement` is [`HistoryPlacement::BeforeLastUserText`] when a user text is
-/// being resent: that text then stays last and can be retried again. The entry
-/// is not persisted in that case (stored behind the user text it would make a
+/// `placement` is [`HistoryPlacement::BeforeLastUserText`] when the request
+/// brings no new user text (a resend, or the follow-up for an injected message
+/// that was never sent): the trailing user text then stays last and can be
+/// retried. The entry is not persisted in that case (stored behind the user text it would make a
 /// restored chat unretryable); a restored chat builds its system text from the
 /// current notes anyway.
 pub async fn announce_note_changes(

@@ -636,3 +636,26 @@ async fn test_update_result_is_pushed_and_recorded_under_one_lock() {
     drop(context);
     assert!(update.await);
 }
+
+/// Issue #2047 review: the reload on disconnect reads the notes under the
+/// record's lock, so it cannot record a note older than a change made while
+/// it waited.
+#[tokio::test]
+async fn test_note_reload_reads_the_notes_under_the_record_lock() {
+    let session = test_session(vec![AiEvent::Done], MockSshTransport::default());
+    let store = store_with_note(&session, "ALT");
+    let held = session.ai.announced_notes.lock().await;
+    let mut reload = Box::pin(super::note_result::reload_session_note_context(
+        &session, &store, None,
+    ));
+    assert!(futures::poll!(reload.as_mut()).is_pending());
+    for server in store.servers.lock().unwrap().values_mut() {
+        server.notes = "NEU".to_string();
+    }
+    drop(held);
+    assert!(reload.await);
+    assert_eq!(
+        *session.ai.announced_notes.lock().await,
+        sections(&[("Server \"web-1\"", "NEU")])
+    );
+}
