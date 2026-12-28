@@ -4,10 +4,10 @@
 //! library reads a `%` as a format conversion. Dialog text stays plain text.
 //! File dialogs (open, save) are not message dialogs and live elsewhere.
 //! The workspace `clippy.toml` bans the message-dialog constructors and types
-//! of the dialog plugin and `rfd`; only this module (plugin and `rfd`) and
-//! `startup_dialog.rs` (`rfd` only) allow them explicitly
-//! (`tests/dialog_ban.rs` proves both). The webview holds no message permission of the dialog
-//! plugin (`capabilities/*.json`), so it cannot show one itself either.
+//! of the dialog plugin and `rfd`; only this module (plugin only) and
+//! `startup_dialog.rs` (`rfd` only) may use them, and
+//! `tests/dialog_ban.rs` fails on a use anywhere else, `allow` or not. The
+//! webview holds no message permission of the dialog plugin (`capabilities/*.json`), so it cannot show one itself either.
 
 use serde::Deserialize;
 use tauri::{AppHandle, Runtime, Window};

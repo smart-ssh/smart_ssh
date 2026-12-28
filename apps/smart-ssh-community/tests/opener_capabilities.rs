@@ -39,9 +39,12 @@ fn webview_cannot_show_plugin_message_dialogs() {
     let mut seen = 0;
     for entry in std::fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
-            continue;
-        }
+        // Tauri also loads TOML files and sub-directories, which this test
+        // does not read, so neither may appear.
+        assert!(
+            path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("json"),
+            "only top-level JSON capability files: {path:?}"
+        );
         seen += 1;
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let raw = std::fs::read_to_string(&path).unwrap();
@@ -72,4 +75,7 @@ fn webview_cannot_show_plugin_message_dialogs() {
         );
     }
     assert!(seen >= 2, "capabilities not found in {dir:?}");
+    // A capability written into the Tauri config would be loaded as well.
+    let config = capability(include_str!("../tauri.conf.json"));
+    assert!(config["app"]["security"]["capabilities"].is_null());
 }

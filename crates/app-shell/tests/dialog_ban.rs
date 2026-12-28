@@ -1,109 +1,136 @@
 //! Issue #2271: a message dialog is built only in `native_dialog.rs` and
-//! `startup_dialog.rs`. The ban is a clippy rule (`/clippy.toml`); these
-//! tests show that a direct construction really fails clippy and that no
-//! other source file silences the rule.
+//! `startup_dialog.rs`. The ban is a clippy rule (`/clippy.toml`). The gate's
+//! own clippy run can be silenced by an `allow`, a crate's `[lints]` table or
+//! a nearer clippy config, so these tests do not rely on it: they run clippy
+//! again with the two lints forced on, which nothing in the sources or
+//! manifests can lower, and check that the gate's run reads the one root
+//! config and the one workspace lint table.
 
 #![allow(clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const FIXTURE: &str = "dialog_ban_fixture.rs";
-const ALLOWED_IN: [&str; 2] = ["native_dialog.rs", "startup_dialog.rs"];
+/// The only files that may build a message dialog, relative to the workspace
+/// root.
+const ALLOWED: [&str; 2] = [
+    "crates/app-shell/src/native_dialog.rs",
+    "crates/app-shell/src/startup_dialog.rs",
+];
+
+/// Compiled only with the feature `dialog-ban-fixture`. The second one has the
+/// file name of an allowed module, at another path.
+const FIXTURES: [&str; 2] = [
+    "crates/app-shell/src/dialog_ban_fixture.rs",
+    "crates/app-shell/src/dialog_ban_fixture/startup_dialog.rs",
+];
+
+const BANS: [&str; 2] = ["clippy::disallowed_methods", "clippy::disallowed_types"];
 
 fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
 }
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if path.is_dir() {
-            if name != "target" && name != "node_modules" && name != ".git" {
-                rust_files(&path, out);
-            }
-        } else if name.ends_with(".rs") || name == "Cargo.toml" || name == "clippy.toml" {
-            out.push(path);
-        }
+/// File and line of everything either ban reports in the workspace.
+///
+/// The target selection is the gate's (`--workspace --all-targets`), so the
+/// dependencies it has already checked are reused.
+fn forced_clippy_hits() -> Vec<(String, u64)> {
+    let root = workspace_root();
+    let mut command = Command::new(env!("CARGO"));
+    command.args([
+        "clippy",
+        "--locked",
+        "--message-format=json",
+        "--workspace",
+        "--all-targets",
+        "--features",
+        "app-shell/dialog-ban-fixture",
+        "--",
+    ]);
+    for lint in BANS {
+        command.args(["--force-warn", lint]);
     }
-}
-
-/// Every construction in the fixture is reported, and nothing else in the
-/// crate is: clippy runs the way CI runs it, with the fixture compiled in.
-#[test]
-fn test_direct_message_dialog_construction_fails_clippy() {
-    let output = Command::new(env!("CARGO"))
-        .args([
-            "clippy",
-            "--locked",
-            "--message-format=json",
-            "-p",
-            "app-shell",
-            "--lib",
-            "--features",
-            "dialog-ban-fixture",
-            "--",
-            "-D",
-            "warnings",
-        ])
-        .current_dir(workspace_root())
+    let output = command
+        // The root config, whatever lies next to a crate.
+        .env("CLIPPY_CONF_DIR", &root)
+        .current_dir(&root)
         .output()
         .expect("cargo clippy runs");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut hits: Vec<(String, String, u64)> = Vec::new();
-    for line in stdout.lines() {
+    assert!(
+        output.status.success(),
+        "cargo clippy failed, so not every crate was checked:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut hits = Vec::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
-        let Some(code) = v["message"]["code"]["code"].as_str() else {
-            continue;
-        };
-        if !code.starts_with("clippy::disallowed_") {
+        let code = v["message"]["code"]["code"].as_str().unwrap_or("");
+        if !BANS.contains(&code) {
             continue;
         }
         for span in v["message"]["spans"].as_array().into_iter().flatten() {
             if span["is_primary"].as_bool() == Some(true) {
                 hits.push((
-                    code.to_string(),
-                    span["file_name"].as_str().unwrap_or("").to_string(),
-                    span["line_start"].as_u64().unwrap_or(0),
+                    span["file_name"].as_str().unwrap().replace('\\', "/"),
+                    span["line_start"].as_u64().unwrap(),
                 ));
             }
         }
     }
-    let fixture_lines: Vec<(&str, u64)> = hits
+    hits
+}
+
+/// Every construction in the fixtures is reported, although most of them carry
+/// an `allow` or `expect`, and nothing outside the two allowed files is.
+#[test]
+fn test_message_dialogs_are_built_only_in_the_allowed_files() {
+    let hits = forced_clippy_hits();
+    // By the whole path: a file that merely has an allowed name is outside.
+    let outside: Vec<_> = hits
         .iter()
-        .filter(|(_, file, _)| file.ends_with(FIXTURE))
-        .map(|(code, _, line)| (code.as_str(), *line))
+        .filter(|(f, _)| !ALLOWED.contains(&f.as_str()))
         .collect();
-    let source = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("src")
-            .join(FIXTURE),
-    )
-    .unwrap();
-    for (i, text) in source.lines().enumerate() {
-        let line = i as u64 + 1;
-        let constructs = [
-            "app.dialog().message",
-            "MessageDialogBuilder::new",
-            "MessageDialog::new",
-            "MessageDialog::default",
-            "MessageDialog as Default",
-        ]
-        .iter()
-        .any(|p| text.contains(p));
-        if constructs {
-            assert!(
-                fixture_lines.iter().any(|(_, l)| *l == line),
-                "clippy did not report fixture line {line}: {text}\nreported: {hits:?}"
-            );
+    let mut constructions = 0;
+    for fixture in FIXTURES {
+        let source = std::fs::read_to_string(workspace_root().join(fixture)).unwrap();
+        for (i, text) in source.lines().enumerate() {
+            let line = i as u64 + 1;
+            let constructs = [
+                "app.dialog().message",
+                "MessageDialogBuilder::new",
+                "MessageDialog::new",
+                "MessageDialog::default",
+                "MessageDialog as Default",
+            ]
+            .iter()
+            .any(|p| text.contains(p));
+            if constructs {
+                constructions += 1;
+                assert!(
+                    outside.iter().any(|(f, l)| f == fixture && *l == line),
+                    "clippy did not report {fixture}:{line}: {text}\nreported: {hits:?}"
+                );
+            }
         }
     }
-    let others: Vec<_> = hits
+    assert!(constructions >= 10, "fixtures lost cases: {constructions}");
+    // The allowed files are reported too: their `allow` does not apply here,
+    // and the paths above are spelled the way clippy spells them.
+    for allowed in ALLOWED {
+        assert!(
+            hits.iter().any(|(f, _)| f == allowed),
+            "nothing reported in {allowed}: {hits:?}"
+        );
+    }
+    let others: Vec<_> = outside
         .iter()
-        .filter(|(_, f, _)| !f.ends_with(FIXTURE))
+        .filter(|(f, _)| !FIXTURES.contains(&f.as_str()))
         .collect();
     assert!(
         others.is_empty(),
@@ -111,48 +138,56 @@ fn test_direct_message_dialog_construction_fails_clippy() {
     );
 }
 
-/// The rule is silenced only in the two allowed modules, and no source
-/// names the lint or one of the common groups in a single-line `allow`/`expect`
-/// (a multi-line attribute is not detected; the clippy test above is the
-/// backstop for code that is compiled).
+/// The manifests of all workspace members, as cargo sees them.
+fn member_manifests() -> Vec<PathBuf> {
+    let output = Command::new(env!("CARGO"))
+        .args(["metadata", "--locked", "--no-deps", "--format-version=1"])
+        .current_dir(workspace_root())
+        .output()
+        .expect("cargo metadata runs");
+    assert!(output.status.success());
+    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let manifests: Vec<PathBuf> = metadata["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| PathBuf::from(p["manifest_path"].as_str().unwrap()))
+        .collect();
+    assert!(manifests.len() > 5);
+    manifests
+}
+
+/// Clippy takes the first `clippy.toml` or `.clippy.toml` from a crate's
+/// directory upwards, so any but the root one would replace the ban there.
 #[test]
-fn test_no_other_source_allows_the_dialog_ban() {
-    let mut files = Vec::new();
-    rust_files(&workspace_root(), &mut files);
-    assert!(files.len() > 50);
-    for path in files {
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name == "dialog_ban.rs" {
-            continue;
-        }
-        let text = std::fs::read_to_string(&path).unwrap();
-        for (i, line) in text.lines().enumerate() {
-            let t = line.trim_start();
-            if t.starts_with("//") {
-                continue;
-            }
-            let silences = [
-                "disallowed_methods",
-                "disallowed_types",
-                "clippy::style",
-                "clippy::all",
-                "clippy::restriction",
-            ]
-            .iter()
-            .any(|p| line.contains(p));
-            if !silences {
-                continue;
-            }
-            let is_allow =
-                line.contains("allow(") || line.contains("expect(") || name == "Cargo.toml";
-            if name == "Cargo.toml" || is_allow {
-                assert!(
-                    ALLOWED_IN.contains(&name.as_str()),
-                    "{}:{} silences the message dialog ban: {line}",
-                    path.display(),
-                    i + 1
-                );
+fn test_the_root_clippy_toml_is_the_only_one() {
+    let root = workspace_root();
+    assert!(root.join("clippy.toml").is_file());
+    assert!(!root.join(".clippy.toml").exists());
+    for manifest in member_manifests() {
+        let dir = manifest.parent().unwrap().canonicalize().unwrap();
+        for ancestor in dir.ancestors().take_while(|a| *a != root) {
+            for name in ["clippy.toml", ".clippy.toml"] {
+                let config = ancestor.join(name);
+                assert!(!config.exists(), "{} hides the root one", config.display());
             }
         }
+    }
+}
+
+/// A crate with its own `[lints]` table could allow the ban for all of its
+/// code.
+#[test]
+fn test_every_member_inherits_exactly_the_workspace_lints() {
+    let inherited: toml::Table = toml::from_str("workspace = true").unwrap();
+    for manifest in member_manifests() {
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        let parsed: toml::Table = toml::from_str(&text).unwrap();
+        assert_eq!(
+            parsed.get("lints").and_then(toml::Value::as_table),
+            Some(&inherited),
+            "{} must have `[lints] workspace = true` and nothing else",
+            manifest.display()
+        );
     }
 }

@@ -633,12 +633,16 @@ What keeps foreign code out of the webview:
   the text as plain text and keeps a `%` literal, so the address in the
   dialog is the address that opens. A clippy rule bans the message-dialog
   constructors and types of the dialog plugin and `rfd` (so `default()` and
-  `clone()` are caught too) in every crate and target that clippy checks (CI
-  runs it with `-D warnings`), except that module and the start-up dialogs;
-  [`dialog_ban.rs`](crates/app-shell/tests/dialog_ban.rs) runs clippy over a
-  fixture that builds each kind of dialog directly (plugin builder, `rfd` types) and expects every one to
-  fail, and checks that no other source allows the rule; a lint rule bans the plugin's message functions in the
-  frontend, and the webview's capabilities grant the dialog plugin only the
+  `clone()` are caught too) outside that module and the start-up dialogs.
+  [`dialog_ban.rs`](crates/app-shell/tests/dialog_ban.rs) runs clippy over
+  the workspace with that rule forced on, so no `allow`, lint table or
+  crate-level clippy config can switch it off, and fails on any use outside
+  those two files; it also checks that the root `clippy.toml` is the only one
+  and that every crate inherits the workspace lints. The check sees only what
+  is compiled for the system it runs on: code for other systems (CI runs it
+  on Linux, Windows and macOS, not Android) or excluded from clippy runs with
+  `cfg(not(clippy))` is left to review. A lint rule bans the plugin's message
+  functions in the frontend, and the webview's capabilities grant the dialog plugin only the
   file picker (`dialog:allow-open`), so the webview cannot show a message
   dialog on its own (tested in `opener_capabilities.rs`).
   Tested by the unit tests in `navigation_guard.rs` and by

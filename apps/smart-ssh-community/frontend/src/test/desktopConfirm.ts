@@ -13,7 +13,7 @@ import { expect, vi } from "vitest";
  */
 export function answerConfirmDialog(answer: boolean): void {
   vi.mocked(confirmNativeDialog).mockResolvedValue(answer);
-  // oxlint-disable-next-line no-restricted-properties -- the test double for the plugin's replacement
+  // oxlint-disable-next-line no-restricted-properties -- the test double for the desktop `window.confirm`
   window.confirm = ((message?: string) =>
     confirmNativeDialog({ title: "", message: message ?? "", okLabel: "OK", cancelLabel: "Cancel" })) as unknown as typeof window.confirm;
 }

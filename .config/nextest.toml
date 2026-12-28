@@ -19,6 +19,12 @@ path = "junit.xml"
 [test-groups]
 app-shell-settings-store = { max-threads = 1 }
 
+# `dialog_ban` runs a nested clippy over the workspace; without a warm target
+# directory that takes several minutes.
+[[profile.ci.overrides]]
+filter = "package(app-shell) & binary(dialog_ban)"
+slow-timeout = { period = "300s", terminate-after = 3 }
+
 [[profile.ci.overrides]]
 filter = "package(app-shell)"
 test-group = "app-shell-settings-store"
