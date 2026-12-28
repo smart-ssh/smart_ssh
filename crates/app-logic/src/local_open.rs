@@ -107,6 +107,9 @@ const LINUX_PROGRAM_TYPES: &[&str] = &[
     "kdelnk", "udeb", "ddeb", "dll", "cpl", "drv", "ocx", "sys", "efi", "lib",
     // The Flatpak alias type.
     "xdgapp",
+    // Subtypes of the types above in the database: without a handler of their
+    // own the desktop gives them to the parent type's program.
+    "apk", "spm", "theme",
 ];
 
 fn program_types(os: DesktopOs) -> &'static [&'static [&'static str]] {
