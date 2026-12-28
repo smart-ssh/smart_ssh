@@ -204,6 +204,7 @@ fn test_code_with_stdin_carries_both() {
         ("php -a -r 'rm x'", "rm x"),
         ("bash +s -c 'rm x'", "rm x"),
         ("bash --rcfile //dev/stdin -c 'rm x'", "rm x"),
+        ("bash --rcfile $D/rc -c 'rm x'", "rm x"),
     ] {
         assert_eq!(program_source(cmd), both(code), "{cmd}");
     }
@@ -444,6 +445,8 @@ async fn test_here_string_to_stdin_notations_is_denied() {
         // Code in an argument next to a read from stdin.
         "bash +s -c 'ls'",
         "bash --rcfile //dev/stdin -c 'ls'",
+        // The same through an expansion that can become several words.
+        "bash --rcfile $D/rc -c ls",
     ] {
         let cmd = format!("{shell} <<< 'rm -rf /'");
         let decision = engine(vec![allow_all(), deny_rm()])
