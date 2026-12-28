@@ -13,12 +13,16 @@ use std::path::Path;
 /// installed when the chmod runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PermissionFailure {
+    /// File kind as passed to the hardening call (e.g. `"database"`).
     pub kind: &'static str,
+    /// The mode that could not be set.
     pub mode: u32,
+    /// Kind of the I/O error; the error text is not kept (it may carry the path).
     pub error_kind: std::io::ErrorKind,
 }
 
 impl PermissionFailure {
+    /// Emits the warning described in the module documentation.
     pub fn warn(&self) {
         tracing::warn!(
             file_kind = self.kind,
@@ -46,6 +50,7 @@ pub fn try_harden_permissions(
     })
 }
 
+/// No-op on platforms without Unix permission modes.
 #[cfg(not(unix))]
 pub fn try_harden_permissions(
     _path: &Path,
@@ -70,7 +75,7 @@ mod tests {
 
     #[test]
     fn test_failing_chmod_warns_and_does_not_fail() {
-        // Global thread-local capture, never a scoped dispatcher (#1336).
+        // Global thread-local capture, never a scoped dispatcher (see `log_capture`).
         log_capture::start_recording();
         let missing = Path::new("/nonexistent-dir-for-harden-test/secret.db");
         harden_permissions(missing, 0o600, "database");

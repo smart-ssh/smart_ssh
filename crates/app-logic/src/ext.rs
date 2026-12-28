@@ -78,7 +78,7 @@ pub use crate::backup::{
     ImportSummary, NoSessions, OpenSessions, PendingImport, Snapshot, SnapshotCounts,
     SnapshotToken, KNOWN_SECTIONS,
 };
-pub use crate::host_key_store::DatabaseHostKeyStore;
+pub use crate::host_key_store::{algorithm_key, DatabaseHostKeyStore};
 
 // --- Background tasks ----------------------------------------------------
 // Supervised spawning: an extension obtains the app scope through
@@ -197,6 +197,45 @@ mod tests {
         let _ = decide_proposed_command;
         let _ = list_chat_file_backups;
         let _: Option<ChatFileBackup> = None;
+    }
+}
+
+#[cfg(test)]
+mod host_key_identity_tests {
+    use super::algorithm_key;
+
+    /// SSH wire format: length-prefixed algorithm name, then the key material.
+    fn blob(algorithm: &str, rest: &[u8]) -> Vec<u8> {
+        let mut key = (algorithm.len() as u32).to_be_bytes().to_vec();
+        key.extend_from_slice(algorithm.as_bytes());
+        key.extend_from_slice(rest);
+        key
+    }
+
+    #[test]
+    fn well_formed_blobs_yield_their_algorithm_name() {
+        assert_eq!(algorithm_key(&blob("ssh-ed25519", b"a")), "ssh-ed25519");
+        assert_eq!(algorithm_key(&blob("ssh-rsa", b"b")), "ssh-rsa");
+    }
+
+    #[test]
+    fn same_algorithm_same_identity_different_algorithm_differs() {
+        assert_eq!(
+            algorithm_key(&blob("ssh-ed25519", b"one")),
+            algorithm_key(&blob("ssh-ed25519", b"two"))
+        );
+        assert_ne!(
+            algorithm_key(&blob("ssh-ed25519", b"x")),
+            algorithm_key(&blob("ssh-rsa", b"x"))
+        );
+    }
+
+    #[test]
+    fn unparseable_blob_yields_the_sentinel() {
+        let sentinel = algorithm_key(b"");
+        assert_eq!(sentinel, "__unparseable__");
+        assert_eq!(algorithm_key(&[0, 0, 0, 200, 1]), sentinel);
+        assert_ne!(sentinel, algorithm_key(&blob("ssh-rsa", b"")));
     }
 }
 

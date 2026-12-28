@@ -16,6 +16,7 @@ import { AutoExecRulesLine } from "../AutoExecRulesLine";
 import { InjectionCheckStatus } from "../InjectionCheckStatus";
 import { TECHNICAL_INPUT_PROPS } from "../../lib/technicalInputProps";
 import { StatusSquare } from "../ui/StatusSquare";
+import { CommandText } from "./CommandText";
 import { escapeHiddenChars, HIDDEN_CHARS, hiddenCharEscape } from "../../lib/hiddenChars";
 
 /** Card for an AI-proposed or MCP-submitted action: command, risk and decision badges, confirmation form, live and final result. */
@@ -59,6 +60,8 @@ export function ActionCard({
     item.result.kind !== "fileWrite" && !item.result.cancelled
       ? (item.result.exitCode ?? "—")
       : null;
+  // Issue #2123: the proposal's preview describes the proposed text only.
+  const [commandEdited, setCommandEdited] = useState(false);
   const needsConfirmation = !item.responded && typeof item.decision === "object" && "Confirm" in item.decision;
 
   return (
@@ -131,13 +134,15 @@ export function ActionCard({
           struck={Boolean(settled || rejectedByUser || blockedByFilter)}
         />
       )}
-      {item.outgoingPreview && needsConfirmation && !settled && (
+      {item.outgoingPreview != null && !commandEdited && !settled && (needsConfirmation || item.decision === "AutoExec") && (
         // Issue #1855: the text the user confirms is the one with the
-        // substitutions applied; both are evaluated by the filter. Only while the
-        // card waits for the answer; afterwards the original is the record.
+        // substitutions applied; both are evaluated by the filter. While the
+        // card waits for the answer and on an automatic run (issue #2123);
+        // after a confirmation the original is the record. Hidden while the
+        // field holds an edit: the form then shows the edit's own preview.
         <div className="mt-2" data-testid="outgoing-preview">
           <p className="text-label text-fg-subtle">{t("actionCard.outgoingPreview")}</p>
-          <CommandBlock command={item.outgoingPreview} struck={false} />
+          <PreviewText text={item.outgoingPreview} />
         </div>
       )}
       {item.usesStoredSudoPassword && (
@@ -230,6 +235,7 @@ export function ActionCard({
           actionId={item.actionId}
           initialCommand={command}
           onRespond={onRespond}
+          onEditedChange={setCommandEdited}
           serverId={serverId}
           sessionId={sessionId}
         />
@@ -306,37 +312,82 @@ export function RunningCommandIndicator({
   );
 }
 
+/** The text a transform would send. An empty one is shown as such: hiding it
+ * would leave the card looking as if it had no preview. */
+function PreviewText({ text }: { text: string }) {
+  const { t } = useTranslation();
+  if (text === "") {
+    return <p className="text-xs text-fg-subtle italic">{t("actionCard.outgoingPreviewEmpty")}</p>;
+  }
+  return <CommandBlock command={text} struck={false} />;
+}
+
 /** Confirmation form of a pending action: editable command (with staged filter rules) and Deny/Execute; calls `onRespond` with `deny`, `approve` or `editThenApprove`. */
 export function ConfirmActionForm({
   actionId,
   initialCommand,
   onRespond,
+  onEditedChange,
   serverId,
   sessionId,
 }: {
   actionId: string;
   sessionId: string;
   initialCommand?: string;
+  /** Told whether the field differs from the proposed command. */
+  onEditedChange?: (edited: boolean) => void;
   onRespond: (actionId: string, decision: ActionUserDecision) => void;
   serverId: string;
 }) {
   const { t } = useTranslation();
   // The field shows hidden characters as escapes (`\r`), like the card: a
   // textarea would draw a carriage return as a line break. Unchanged, the
-  // original command is approved; an edit sends the text as shown.
+  // original command is approved; an edit sends the text as shown, unless it still
+  // holds a hidden character or a leftover escape (then Execute is blocked).
   const shownCommand = escapeHiddenChars(initialCommand ?? "");
   const [edited, setEdited] = useState(shownCommand);
   const command = initialCommand !== undefined && edited === shownCommand ? initialCommand : edited;
   // The hint stays while the field still holds an escape made from a hidden
-  // character: those are sent as typed text once the command is edited.
+  // character: an edited command that still holds one cannot be run.
   const hiddenEscapes = [...(initialCommand ?? "").matchAll(HIDDEN_CHARS)].map((m) => hiddenCharEscape(m[0]));
   const showsHiddenEscapes = hiddenEscapes.some((escape) => edited.includes(escape));
+  // Text typed or pasted later can hold raw hidden characters too. An edited
+  // command with either is not sent: what runs must be what the user sees.
+  const editedShown = escapeHiddenChars(edited);
+  const hasRawHidden = editedShown !== edited;
+  const isEdited = initialCommand !== undefined && command !== initialCommand;
+  const blocked = isEdited && (hasRawHidden || showsHiddenEscapes);
+  // The escapes still in the field, named in the text beside Execute.
+  const leftoverEscapes = blocked
+    ? [
+        ...new Set([
+          ...hiddenEscapes.filter((escape) => edited.includes(escape)),
+          ...[...edited.matchAll(HIDDEN_CHARS)].map((m) => hiddenCharEscape(m[0])),
+        ]),
+      ]
+    : [];
   const hintId = useId();
+  const blockedId = useId();
   const staging = useRuleStaging(sessionId, command, initialCommand !== undefined);
+  useEffect(() => {
+    onEditedChange?.(isEdited);
+  }, [isEdited, onEditedChange]);
+  // Issue #2123: the preview of the edited text, once it has been explained.
+  const editedExplanation = isEdited && staging.explainedCommand === command ? staging.explanation : null;
+  const editedPreview = editedExplanation?.outgoingPreview ?? null;
+  // The edit is confirmed against the preview shown for it: until it has been
+  // computed (or when that failed) there is nothing to confirm yet.
+  const previewUnsettled = isEdited && staging.explainedCommand !== command;
 
   const handleApprove = () => {
+    if (blocked || previewUnsettled) return;
+
     if (initialCommand !== undefined && command !== initialCommand) {
-      onRespond(actionId, { decision: "editThenApprove", command });
+      onRespond(actionId, {
+        decision: "editThenApprove",
+        command,
+        shownPreviewToken: editedExplanation?.outgoingPreviewToken ?? null,
+      });
     } else {
       onRespond(actionId, { decision: "approve" });
     }
@@ -360,20 +411,58 @@ export function ConfirmActionForm({
             value={edited}
             onChange={(e) => setEdited(e.target.value)}
             rows={2}
-            aria-describedby={showsHiddenEscapes ? hintId : undefined}
+            aria-describedby={showsHiddenEscapes || hasRawHidden ? hintId : undefined}
             className="w-full border border-warning-border-strong/50 bg-surface-sunken px-3 py-2 font-mono text-sm break-all text-fg"
           />
         </label>
       )}
-      {initialCommand !== undefined && showsHiddenEscapes && (
-        <p id={hintId} className="-mt-2 text-xs text-warning-fg-soft">
-          {t("confirmDialog.hiddenCharsHint")}
+      {/* The live region exists before its text does, so a screen reader
+       * announces the text when it appears. Only the shown lines pull up
+       * towards the field, so an empty region adds no gap. */}
+      {initialCommand !== undefined && (
+        <output id={hintId} className="block">
+          {(showsHiddenEscapes || hasRawHidden) && (
+            <div className="-mt-2 space-y-1">
+              <p className="text-xs text-warning-fg-soft">{t("confirmDialog.hiddenCharsHint")}</p>
+              {hasRawHidden && (
+                <p
+                  data-testid="edited-command-escaped"
+                  className="font-mono text-xs break-all text-fg"
+                >
+                  <CommandText text={edited} />
+                </p>
+              )}
+            </div>
+          )}
+        </output>
+      )}
+      {editedPreview !== null && (
+        <div data-testid="edited-outgoing-preview">
+          <p className="text-label text-fg-subtle">{t("actionCard.outgoingPreview")}</p>
+          <PreviewText text={editedPreview} />
+        </div>
+      )}
+      {previewUnsettled && staging.failed && (
+        // The lookup of the edit's preview failed: Execute stays disabled, so
+        // the card says what to do instead of leaving the user guessing.
+        <p role="alert" data-testid="edited-outgoing-preview-failed" className="text-xs text-warning-fg-soft">
+          {t("actionCard.outgoingPreviewFailed")}
         </p>
+      )}
+      {previewUnsettled && !staging.failed && (
+        <output data-testid="edited-outgoing-preview-pending" className="block text-xs text-fg-subtle">
+          {t("actionCard.outgoingPreviewPending")}
+        </output>
       )}
       {initialCommand !== undefined && (
         <SegmentRules staging={staging} sessionId={sessionId} command={command} serverId={serverId} />
       )}
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+        {blocked && (
+          <p id={blockedId} role="alert" className="w-full text-xs text-warning-fg-soft">
+            {t("confirmDialog.hiddenCharsBlocked", { escapes: leftoverEscapes.join(" ") })}
+          </p>
+        )}
         {canSaveRules && (
           <Button
             size="sm"
@@ -407,7 +496,9 @@ export function ConfirmActionForm({
           <Button variant="bare"
             type="button"
             onClick={handleApprove}
-            className="text-label bg-success px-4 py-1.5 narrow:min-h-11 text-success-subtle hover:bg-success-strong focus-ring"
+            disabled={blocked || previewUnsettled}
+            aria-describedby={blocked ? blockedId : undefined}
+            className="text-label bg-success px-4 py-1.5 narrow:min-h-11 text-success-subtle hover:bg-success-strong focus-ring disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Icon name="play" className="mr-1 inline align-text-bottom" />
             {t("confirmDialog.execute")}

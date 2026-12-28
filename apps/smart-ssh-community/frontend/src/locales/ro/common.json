@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Setați o aplicație locală pentru fiecare extensie de fișier, folosită la „Deschide local”. Fără o intrare se folosește aplicația implicită a sistemului de operare.",
     "extensionLabel": "Extensie de fișier",
-    "appPathPlaceholder": "Calea către aplicație",
-    "browse": "Răsfoiește…",
+    "chooseProgram": "Alege programul…",
     "remove": "Elimină rândul",
     "addRow": "+ Asociere",
-    "save": "Salvează",
-    "saved": "Salvat!",
-    "saveFailed": "Salvarea a eșuat.",
     "loadFailed": "Asocierile tipurilor de fișiere nu au putut fi încărcate.",
-    "pickAppTitle": "Selectați aplicația"
+    "pickAppTitle": "Selectați aplicația",
+    "invalidExtension": "Introdu o singură extensie, de exemplu .conf – fără spații, bare oblice sau alte puncte."
   },
   "featureLocked": {
     "title": "Această funcție necesită un abonament plătit",
@@ -405,6 +402,9 @@
     "expiredTimeout": "Fără răspuns la timp, eliminată. Nu s-a executat nimic.",
     "expiredUnknown": "Cererea nu mai este în așteptare. Nu s-a executat nimic.",
     "outgoingPreview": "Se va rula ca",
+    "outgoingPreviewPending": "Se verifică ce va rula…",
+    "outgoingPreviewEmpty": "(text gol)",
+    "outgoingPreviewFailed": "Nu s-a putut verifica ce va fi executat. Editați din nou comanda pentru a reîncerca sau respingeți-o.",
     "usesStoredSudoPassword": "Rulează cu parola sudo stocată.",
     "writeMayUseStoredSudoPassword": "Dacă lipsește permisiunea de scriere, aplicația scrie cu parola sudo stocată (sudo).",
     "takeIntoNote": "Preia în notiță",
@@ -438,7 +438,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Comandă — editabilă",
-    "hiddenCharsHint": "Conține caractere ascunse afișate ca secvențe escape; la editare, sunt trimise așa cum sunt scrise.",
+    "hiddenCharsHint": "Conține caractere ascunse afișate ca secvențe escape. După o modificare, elimină-le pentru a rula comanda.",
+    "hiddenCharsBlocked": "Comanda modificată conține caractere ascunse sau secvențele lor escape: {{escapes}}. Elimină-le pentru a o rula.",
     "execute": "Execută",
     "deny": "Refuză",
     "scopeThisServer": "Acest server",
@@ -637,6 +638,7 @@
     "SSH_SESSION_CLOSED": "Conexiunea cu serverul s-a pierdut. Reconectați-vă pentru a continua.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Conexiune anulată deoarece cheia de host nu a fost confirmată. Dacă aveți încredere în server, conectați-vă din nou și verificați amprenta.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Solicitarea pentru cheia de host nu a primit răspuns la timp; cheia nu a fost acceptată. Conectați-vă din nou.",
+    "HOST_KEYS_RESTART_REQUIRED": "Cheile de gazdă de încredere nu au putut fi reîncărcate după un import. Reporniți Smart SSH, apoi încercați din nou.",
     "SSH_CONNECTION_ABANDONED": "Încercarea de conectare a fost anulată (de ex. aplicația s-a reîncărcat cât timp solicitarea cheii de host era deschisă). Conectați-vă din nou.",
     "SSH_CONNECT_CANCELLED": "Conexiune anulată.",
     "AI_AUTH_FAILED": "Autentificarea la furnizorul de IA a eșuat – verificați cheia API",
@@ -739,6 +741,9 @@
     "LEFTOVER_ON_SERVER_few": "{{error}}. Niște copii temporare nu au putut fi șterse și pot fi încă pe server: {{paths}}. Verifică-le, apoi șterge-le tu însuți.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Niște copii temporare nu au putut fi șterse și pot fi încă pe server: {{paths}}. Verifică-le, apoi șterge-le tu însuți.",
     "SSH_SFTP_BACKUP_CHANGED": "Fișierul s-a modificat în timpul copierii de rezervă, deci copierea a fost oprită și fișierul nu a fost scris",
+    "OUTGOING_PREVIEW_CHANGED": "Textul care ar fi fost trimis s-a schimbat după afișarea previzualizării, așa că nu s-a rulat nimic. Verifică noua previzualizare și rulează din nou comanda.",
+    "EDIT_RULES_UNAVAILABLE": "Regulile de filtrare nu au putut fi citite pentru comanda editată, așa că nu s-a rulat nimic. Comanda poate fi propusă din nou.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Datele curente ale serverului nu au putut fi citite sau s-au schimbat în timpul verificării comenzii editate, așa că nu s-a rulat nimic. Comanda poate fi propusă din nou.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Fișierul cheie nu a fost găsit pe acest dispozitiv",
     "SSH_NO_COMMON_ALGORITHM": "Niciun algoritm SSH în comun cu serverul. Software-ul lui SSH este prea vechi sau prea restrictiv. Actualizează-l sau activează algoritmi moderni.",
     "EDIT_COPY_PROGRAM_REFUSED": "Acest program nu poate fi folosit pentru un tip de fișier: este un shell, interpretor, terminal, planificator sau lansator, este un script rulat de un interpretor sau nu este un fișier de program, se află în folderele proprii ale aplicației sau în folderul de descărcări, sau nu a fost găsit. Alege altă aplicație în Setări → Fișiere.",
@@ -1711,7 +1716,7 @@
       "counts": "Restaurat: {{servers}} servere, {{groups}} foldere, {{rules}} reguli, {{notes}} notițe, {{aiProviders}} furnizori AI.",
       "safety": "Copie de siguranță a datelor anterioare: {{path}}",
       "folder": "Serverele dvs. anterioare sunt în folderul “{{name}}”.",
-      "hostKeysPending": "Cheile de gazdă de încredere se completează la următoarea pornire.",
+      "hostKeysRestart": "Reporniți Smart SSH pentru ca cheile de gazdă de încredere restaurate să fie aplicate. Până atunci, conexiunile la servere sunt refuzate.",
       "done": "Gata"
     },
     "errors": {

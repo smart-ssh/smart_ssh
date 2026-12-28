@@ -279,17 +279,6 @@ pub(crate) async fn open_and_assemble(
     let data_changes = profile_store.data_changes();
     let database_host_keys = Arc::new(host_key_store);
     let backup_store = profile_store.backup_store();
-    // Spec 0109, I5: finish an import whose database transaction committed
-    // before the host keys reached their store — before any connection exists.
-    if let Err(err) =
-        app_logic::backup::complete_pending_host_keys(&backup_store, &database_host_keys).await
-    {
-        tracing::error!(error = %err, "fatal: pending host keys could not be completed");
-        return Err(app_logic::database_startup::StartupAbort::Fatal {
-            kind: persistence_sqlite::ConnectFailureKind::HostKeyDatabaseFailed,
-            detail: err.to_string(),
-        });
-    }
     let app_state = AppState {
         sessions: SessionManager::new(),
         session_extension,
@@ -908,6 +897,9 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::read_edit_copy_text,
             commands::write_edit_copy_text,
             commands::open_edit_copy,
+            commands::list_file_type_programs,
+            commands::pick_file_type_program,
+            commands::remove_file_type_program,
             commands::claim_clipboard_files,
             commands::sftp_delete,
             commands::sftp_cancel_transfer,
@@ -1116,7 +1108,8 @@ pub(crate) fn register_unlocked_plugins(app: &tauri::AppHandle) {
         app.plugin(tauri_plugin_fs::init()),
         app.plugin(tauri_plugin_dialog::init()),
         app.plugin(tauri_plugin_opener::init()),
-        app.plugin(tauri_plugin_store::Builder::new().build()),
+        app.plugin(tauri_plugin_store::Builder::new().build())
+            .inspect(|()| security_settings::mark_store_plugin_registered(app)),
         app.plugin(tauri_plugin_os::init()),
         app.plugin(tauri_plugin_notification::init()),
         app.plugin(microphone_plugin()),

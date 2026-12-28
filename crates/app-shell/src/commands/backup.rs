@@ -40,6 +40,7 @@ fn command_error(err: BackupOpError) -> CommandError {
         BackupOpError::Format(BackupError::NotABackup) => "BACKUP_NOT_A_BACKUP",
         BackupOpError::Format(BackupError::NewerVersion { .. }) => "BACKUP_NEWER_VERSION",
         BackupOpError::VerificationFailed => "BACKUP_VERIFICATION_FAILED",
+        BackupOpError::HostKeysRestart => "HOST_KEYS_RESTART_REQUIRED",
         // A confirmed import found other data than the preview showed.
         BackupOpError::Conflict => "BACKUP_IMPORT_CHANGED",
         _ => "BACKUP_FAILED",
@@ -306,7 +307,10 @@ pub struct BackupImportSummaryDto {
     pub counts: BackupCountsDto,
     pub safety_backup: Option<String>,
     pub previous_data_folder: Option<String>,
-    pub host_keys_pending: bool,
+    /// Data and host keys are committed, but the running store could not be
+    /// reloaded; it refuses every host and every new trust decision until a
+    /// reload succeeds or the app restarts.
+    pub host_keys_reload_failed: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -335,7 +339,7 @@ fn summary_dto(s: ImportSummary) -> BackupImportSummaryDto {
         counts: s.counts.into(),
         safety_backup: s.safety_backup.map(|p| p.to_string_lossy().into_owned()),
         previous_data_folder: s.previous_data_folder,
-        host_keys_pending: s.host_keys_pending,
+        host_keys_reload_failed: s.host_keys_reload_failed,
     }
 }
 
@@ -597,6 +601,14 @@ pub async fn cancel_backup_import(slot: State<'_, BackupImportSlot>) -> CommandR
 mod tests {
     use super::*;
 
+    /// #2036: a backup operation that needs a restart of the host-key store
+    /// reaches the frontend under the code it shows the restart notice for.
+    #[test]
+    fn test_host_keys_restart_maps_to_its_own_code() {
+        let err = command_error(BackupOpError::HostKeysRestart);
+        assert_eq!(err.code, Some("HOST_KEYS_RESTART_REQUIRED"));
+    }
+
     /// #2033: an import into empty data needs no backup key; one that saves
     /// the previous data does.
     #[test]
@@ -662,6 +674,7 @@ mod tests {
             BackupOpError::Format(BackupError::CodeTypo),
             BackupOpError::KeyUnreadable,
             BackupOpError::HostKeys,
+            BackupOpError::HostKeysRestart,
             BackupOpError::Write,
             BackupOpError::Read,
             BackupOpError::Invalid("x"),

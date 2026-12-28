@@ -3,7 +3,7 @@
 //! [`prepare_for_send`] runs the edition's [`OutgoingTransform`] on the final
 //! approved text, bound to what the decision evaluated. It is called only from
 //! the two execution functions of AI and MCP actions
-//! (`execute_suggested_command`, `execute_write_remote_file`),
+//! (`run_suggested_command`, `execute_write_remote_file`),
 //! never on user terminal input. The prepared text is returned to the caller
 //! as a [`SecretString`] and must go to the transport call only: not into an
 //! event, the history, the ledger or a log line.
@@ -49,9 +49,54 @@ pub(crate) const SECRET_NOT_CONFIRMED_MESSAGE: &str =
     "The text was not sent: it would insert a stored secret that the confirmation did not cover. Propose it again.";
 
 /// Shown to the AI when the server's outgoing scope or preview changed after
-/// the decision. Does not quote either text.
+/// the decision. Does not quote either text. Neutral on purpose: it is shown
+/// for a refused command and for a refused file write alike.
 pub(crate) const PREVIEW_CHANGED_MESSAGE: &str =
-    "The command was not sent: the server's settings changed after it was checked, so the text to send no longer matches the checked one. Propose it again.";
+    "The action was not carried out: the server's settings changed after it was checked, so the text to send no longer matches the checked one. Propose it again.";
+
+/// The binding query (issue #1855): asks the registered transform (pure
+/// query) whether it would insert a stored secret into `text`. `false`
+/// without a transform or scope.
+pub(crate) fn marks_text(
+    session: &Session,
+    scope: Option<&ServerScope>,
+    kind: OutgoingKind,
+    text: &str,
+) -> bool {
+    let (Some(transform), Some(scope)) = (session.safety.outgoing_transform.as_ref(), scope) else {
+        return false;
+    };
+    transform.requires_confirmation(scope, kind, text)
+}
+
+/// The mark rule of the decision (issue #1855): a text counts as marked when
+/// the transform marked the text itself (`text_marked`) or, for a command, its
+/// preview. Every place that combines the two goes through here: the
+/// escalation facts, the edit path and the test binding.
+pub(crate) fn or_preview_mark(
+    session: &Session,
+    scope: Option<&ServerScope>,
+    text_marked: bool,
+    preview: Option<&str>,
+) -> bool {
+    text_marked || preview.is_some_and(|p| marks_text(session, scope, OutgoingKind::Command, p))
+}
+
+/// [`or_preview_mark`] for a text that is not yet queried.
+pub(crate) fn marks_text_or_preview(
+    session: &Session,
+    scope: Option<&ServerScope>,
+    kind: OutgoingKind,
+    text: &str,
+    preview: Option<&str>,
+) -> bool {
+    or_preview_mark(
+        session,
+        scope,
+        marks_text(session, scope, kind, text),
+        preview,
+    )
+}
 
 /// The transform's filter preview of `command` under `scope` if it differs
 /// from the original. Pure query; `None` without a transform.
@@ -109,6 +154,12 @@ pub(crate) struct EvaluatedOutgoing {
     /// `None` (a binding built without a decision), the command is not run
     /// (and so no password is fed).
     pub(crate) shell: Option<ssh_manager_core::ssh::CommandShell>,
+    /// Whether a stored sudo password was present at the decision (Spec 0018,
+    /// section 7; for a proposal it is the value of the confirmation notice). The
+    /// send is bound to it: a password stored only after the decision is not
+    /// fed, see [`PreparedCommand::new`]. It can only keep the password back,
+    /// never add one; the default `false` feeds nothing.
+    pub(crate) sudo_password_decided: bool,
 }
 
 /// `Ok(None)`: no transform registered, send the original text unchanged.
@@ -159,21 +210,25 @@ pub(crate) async fn current_binding(
     if session.safety.outgoing_transform.is_none() {
         return EvaluatedOutgoing {
             shell: Some(session.safety.command_shell()),
+            sudo_password_decided: session.safety.sudo_password.is_some(),
             ..EvaluatedOutgoing::default()
         };
     }
     let scope = outgoing_scope(session, profile_store).await;
     let preview = preview_text(session, Some(&scope), command);
-    let confirm_asked = session
-        .safety
-        .outgoing_transform
-        .as_ref()
-        .is_some_and(|t| t.requires_confirmation(&scope, OutgoingKind::Command, command));
+    let confirm_asked = marks_text_or_preview(
+        session,
+        Some(&scope),
+        OutgoingKind::Command,
+        command,
+        preview.as_deref(),
+    );
     EvaluatedOutgoing {
         scope: Some(scope),
         preview,
         confirm_asked,
         shell: Some(session.safety.command_shell()),
+        sudo_password_decided: session.safety.sudo_password.is_some(),
     }
 }
 

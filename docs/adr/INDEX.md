@@ -181,7 +181,7 @@
 | 0175 | Backup before an AI file write: check the content by re-reading the path | Accepted | [0175-backup-content-check-by-reread.md](0175-backup-content-check-by-reread.md) |
 | 0176 | Shell syntax in its own crate | Accepted | [0176-shell-syntax-in-its-own-crate.md](0176-shell-syntax-in-its-own-crate.md) |
 | 0177 | Notifications for waiting requests: decisions the issue left open | Accepted | [0177-pending-request-notification-decisions.md](0177-pending-request-notification-decisions.md) |
-| 0178 | Deleting an AI provider: row and key in one transaction | Accepted | [0178-ai-provider-delete-row-and-key-in-one-transaction.md](0178-ai-provider-delete-row-and-key-in-one-transaction.md) |
+| 0178 | Changing and deleting an AI provider: row and key in one transaction | Accepted | [0178-ai-provider-delete-row-and-key-in-one-transaction.md](0178-ai-provider-delete-row-and-key-in-one-transaction.md) |
 | 0179 | Shell tokenizer: decisions where the issue is narrowed | Accepted | [0179-shell-tokenizer-decisions.md](0179-shell-tokenizer-decisions.md) |
 | 0180 | Redactor: secret key names, multi-word values and block scalars | Accepted | [0180-redactor-key-names-and-multi-word-values.md](0180-redactor-key-names-and-multi-word-values.md) |
 | 0181 | Diff preview: refine to characters only inside short words | Accepted | [0181-diff-preview-refine-only-short-words.md](0181-diff-preview-refine-only-short-words.md) |

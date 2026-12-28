@@ -109,6 +109,18 @@ Regeln nicht geladen werden konnten. Deny-Regeln, die sich laden ließen, und
 die Hard-Blacklist gelten unverändert und gewinnen; der Ausfall senkt nie
 eine Entscheidung.
 
+Ein vom Nutzer bearbeitetes Kommando wird mit denselben Lesezugriffen
+ausgewertet wie ein neuer Vorschlag (Abschnitt 5). Sind die Regeln nicht
+ladbar, lässt sich der Server nicht lesen oder nicht mehr finden, oder ändern
+sich seine Tags während der Auswertung, läuft das bearbeitete Kommando nicht:
+Der Klick auf „Ausführen“ ersetzt diese Prüfung nicht. Nutzer und KI erhalten
+einen Hinweis mit dem Grund (`EDIT_RULES_UNAVAILABLE` bzw.
+`EDIT_SERVER_DATA_UNAVAILABLE`, jeweils mit eigenem Text auf der Karte), dass das Kommando erneut vorgeschlagen
+werden kann; er wird wie eine blockierte Bearbeitung festgehalten. Das gilt
+auch für die Vorschau des Textes nach einer Umwandlung. Ein `Deny` blockiert
+weiter, jedes andere `Confirm` gilt durch den Klick als bestätigt. Der lokale
+Pseudo-Server hat keine gespeicherte Zeile und läuft weiter.
+
 ## 4. Zerlegung und Schutz vor Verkettung
 
 Dies ist der sicherheitskritischste Teil. Ein Vorschlag wie
@@ -200,10 +212,18 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Zeichen, ebenso Leerraum außerhalb von ASCII, unsichtbare
    Formatzeichen und leer dargestellte Zeichen (U+2800, U+FFFC,
    U+1BCA0–U+1BCA3, U+16FE4, U+1D159), als sichtbares Escape (`\r`, `\u200b`), nie als
-   Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis, dass
-   bearbeitet gesendet wird, was im Feld steht; er verschwindet, sobald keine
-   dieser Escapes mehr im Feld stehen. Bleibt das Feld unverändert, läuft das Original; ein
-   bearbeitetes Kommando wird so gesendet, wie es im Feld steht.
+   Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis; er
+   verschwindet, sobald keine dieser Escapes mehr im Feld stehen. Bleibt das
+   Feld unverändert, läuft das Original. Gelangt später ein verstecktes Zeichen
+   ins Feld (etwa durch Einfügen), zeigt die Karte unter dem Feld das bearbeitete
+   Kommando mit sichtbaren Escapes und einem Text, dass es versteckte Zeichen
+   enthält; ein Screenreader bekommt den Text, sobald er erscheint. Solange das
+   bearbeitete Kommando ein solches Zeichen oder einen Escape enthält, der vom
+   vorgeschlagenen Kommando stammt, ist „Ausführen“ gesperrt und der Text sagt,
+   was zu entfernen ist; „Ablehnen“ geht immer. Vom Nutzer getippte Escapes sind
+   gewöhnlicher Text, außer sie sind gleich einem Escape des vorgeschlagenen
+   Kommandos. Das Feld ändert getippten oder eingefügten Text nie selbst; ein
+   bearbeitetes Kommando ohne solche Zeichen wird so gesendet, wie es im Feld steht.
    Den Pfad einer Lese- oder Schreibaktion für eine entfernte Datei zeigt die
    Bestätigungskarte genauso mit sichtbaren Escapes, getrennt vom Titel in Normalschreibung
    (Groß-/Kleinschreibung und Leerzeichen bleiben erhalten, Schreibrichtung
@@ -439,6 +459,20 @@ lesbarer Server: Bestätigung statt automatischer Ausführung; ein `Deny` bleibt
 `Deny`. Nur der lokale Pseudo-Server hat keine Zeile und behält die
 Verbindungs-Tags ohne Bestätigung.
 
+Dieselbe Prüfung läuft noch zweimal vor einer automatischen Ausführung: nach
+einer eventuell wartenden KI-Zweitmeinung und ein letztes Mal unmittelbar vor
+dem Senden, nachdem die Aktion auf den Befehlsplatz und die Verbindung (bzw.
+den SFTP-Kanal) gewartet hat und diese hält. Ist der Server dann nicht mehr
+lesbar (gelöscht) oder haben sich seine Tags gegenüber der Auswertung geändert,
+wird nichts gesendet; die Aktion wird nicht automatisch ausgeführt, sondern wie
+eine Eskalation nach der Zweitmeinung zur Bestätigung
+(`FILTER_SERVER_TAGS_UNAVAILABLE`, vor dem Ereignis registriert, auch für MCP).
+Das gilt für jede Aktion, die automatisch laufen könnte. Die Prüfung verschärft
+nur: `Confirm` und `Deny` bleiben, und ein Stopp der automatischen Ausführung
+hat Vorrang (keine Bestätigung). Hat die Zweitmeinung selbst eskaliert, gilt
+deren Code. Ohne Änderung am Server ändert sich nichts. Eine vom Nutzer
+bestätigte Aktion wird nicht erneut geprüft.
+
 Beim Verbinden bestimmt die App einmal, welche Shell die Kommandos der
 Sitzung ausführt: über ein festes internes Kommando, das nicht durch den
 Filter läuft, oder, beim lokalen Pseudo-Server, über dessen Transport
@@ -458,6 +492,10 @@ unter der darüber entschieden wurde: Ändert sich die Art bis zum Start (etwa
 nach einer Wiederverbindung), oder ist keine bekannt, läuft das Kommando nicht,
 und das Ergebnis nennt den Grund und bittet darum, es erneut anzufordern. Das
 gilt für automatische Läufe, bestätigte und bearbeitete Kommandos (Spec 0018).
+
+Auch ein bearbeitetes Kommando wird mit den aktuellen Tags des Servers
+ausgewertet, die vor und nach der Auswertung gelesen werden; Abschnitt 3.4
+beschreibt, wann es deshalb nicht läuft.
 
 Die Regeln kommen aus einer austauschbaren Quelle. Tests und die laufende
 App nutzen dieselbe Auswertung, nur mit anderer Quelle; die Logik hängt
@@ -500,13 +538,14 @@ gegriffen hat (Spec 0009, Abschnitt 4).
   Regeln, demselben Kontext und derselben Eskalationskette aus; es gilt die
   strengere Entscheidung. Ein Treffer der Vorschau auf eine Deny-Regel lehnt
   ab, ein Fund der Vorschau (Geheimnis-Pfad, `sftp-server`, rotes Risiko)
-  verlangt Bestätigung mit dem üblichen Code. Die Vorschau senkt nie die
+  verlangt Bestätigung mit dem üblichen Code (ebenso im Regelvorschlag-Hinweis und in der Erklärung der Bestätigung; das Risiko-Badge zeigt je Achse die höhere Stufe, Spec 0038). Die Vorschau senkt nie die
   Entscheidung des Originals. Beim Senden wird die Vorschau mit dem dann
   aktuellen Server-Bezug (Gruppe, Tags) erneut ermittelt; weicht sie von
   der ausgewerteten ab (etwa weil der Server nach der Entscheidung in eine
   andere Gruppe verschoben oder gelöscht wurde), wird nichts gesendet und
   die KI erhält eine Meldung ohne den Text. Ein umgewandelter Befehl wird
   danach nur noch gegen die Hard-Blacklist geprüft; ein Treffer lehnt ab.
+  Die vollständige Regel steht in Spec 0038, „Bindung des Sendens“.
 
 ## 8. Grenzen
 

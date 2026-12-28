@@ -23,7 +23,7 @@ impl PatternError {
 impl Pattern {
     /// Prüft, ob sich das Muster übersetzen lässt (Spec 0077, 3.1.1).
     ///
-    /// Die engere Form einer Allow-Regel (Issue #1726) gehört nicht dazu: Sie
+    /// Die engere Form einer Allow-Regel gehört nicht dazu: Sie
     /// wird aus einem gültigen Muster abgeleitet und macht, wo sie nicht
     /// kompiliert, nur die Allow-Regel wirkungslos, nie ein Muster ungültig.
     ///
@@ -99,33 +99,20 @@ impl Pattern {
     /// Prüft, ob `cmd` (bereits whitespace-normalisiert) auf dieses Muster
     /// passt.
     ///
-    /// `pub(crate)` statt `pub(super)` (Spec 0026, Abschnitt 2): `crate::risk`
-    /// nutzt denselben `Pattern`-Typ für seine eigenen, containerinternen
-    /// Musterlisten und braucht dieselbe Matching-Semantik — weiterhin keine
-    /// Garantie für Code außerhalb dieser Crate.
-    ///
     /// Ein syntaktisch ungültiges Glob-/Regex-Muster matcht nie (statt zu
     /// panicken) — eine kaputt konfigurierte Allow-Regel darf niemals
     /// versehentlich zu AutoExec führen, sondern soll folgenlos durchfallen
     /// (fail-safe defaults, Spec Abschnitt 1).
     ///
-    /// **Unverändert seit Spec 0060** — bewusst NICHT die dort eingeführte
-    /// striktere Pfad-Semantik (s. [`Pattern::matches_for_user_rule`]
-    /// stattdessen): `crate::risk` nutzt diese Methode für hart codierte,
-    /// als GANZE Kommandozeile gedachte Muster wie `"*dd*if=**of=/dev/*"`
-    /// (kein „Kommando + Pfad-Argument"-Muster im Sinne von Spec 0060,
-    /// sondern ein lose über die komplette Zeile gestreutes Muster, das
-    /// `*`/`**` bewusst NICHT pfadsegment-weise verwendet). Ein Versuch,
-    /// diese Methode hier direkt zu verschärfen, brach empirisch
-    /// `test_server_risk_red_dd_to_device` (das `**` zwischen `if=` und
-    /// `of=` ist in `globset` nur dann grenzüberschreitend, wenn es eine
-    /// eigenständige Pfad-Komponente ist — hier ist es das nicht) und hätte
-    /// eine Red-Risiko-Einstufung für einen Geräte-Überschreibbefehl
-    /// stillschweigend zu „kein Risiko" herabgestuft — exakt die von
-    /// CLAUDE.md verbotene Richtung („Escalation only goes one direction").
-    /// Spec 0060 selbst ist außerdem explizit nur für die Filter-Engine-
-    /// Regelauswertung (`crate::filter::engine`) gedacht, nicht für den
-    /// Risiko-Klassifizierer.
+    /// Das ist die **lose** Semantik: `*`/`**` überqueren `/`. Bewusst NICHT
+    /// die strengere Pfad-Semantik von Spec 0060 (dafür
+    /// [`Pattern::matches_for_user_rule`]): `crate::risk` verwendet (über [`CompiledPattern`]) die lose
+    /// Semantik für hart codierte, als GANZE Kommandozeile gedachte Muster
+    /// wie `"*dd*if=**of=/dev/*"`, die `*`/`**` nicht pfadsegment-weise
+    /// meinen. Eine Verschärfung hier würde `test_server_risk_red_dd_to_device`
+    /// brechen und eine Red-Einstufung stillschweigend herabstufen —
+    /// Eskalation geht nur in eine Richtung. Spec 0060 gilt nur für die
+    /// Regelauswertung der Filter-Engine (`crate::filter::engine`).
     ///
     /// Outside tests these semantics come compiled from [`CompiledPattern`]
     /// (risk patterns, hard blacklist, user rules); this uncompiled form is
@@ -143,16 +130,13 @@ impl Pattern {
         }
     }
 
-    /// Spec 0060 (Filter-Engine-Umgehung, Release-Gate C): wie
+    /// Spec 0060: wie
     /// [`Pattern::matches`], aber NUR für die Filter-Engine-
     /// Regelauswertung (`crate::filter::engine::evaluate_rules_explained`,
     /// Allow **und** Deny — beide werten dieselben drei Text-Varianten
-    /// original/stripped/resolved aus, s. dortigen Kommentar). Bewusst eine
-    /// eigene Methode statt [`Pattern::matches`] direkt zu ändern: Letztere
-    /// wird auch vom Risiko-Klassifizierer für hart codierte, NICHT
-    /// pfadsegment-artige Muster genutzt (s. Doc-Kommentar dort) — eine
-    /// gemeinsame Änderung hätte dort eine Red-Risiko-Einstufung
-    /// stillschweigend abgeschwächt.
+    /// original/stripped/resolved aus, s. dortigen Kommentar). Eine
+    /// eigene Methode, weil [`Pattern::matches`] auch für hart codierte,
+    /// NICHT pfadsegment-artige Risiko-Muster gilt (s. Doc-Kommentar dort).
     ///
     /// Für ein **pfadförmiges** Muster (s. [`is_path_shaped_pattern`]) wird
     /// der Glob mit `literal_separator = true` kompiliert (`*` überquert
@@ -163,22 +147,20 @@ impl Pattern {
     /// `/var/log/..`) den `*` trotz `literal_separator` weiterhin als "ein
     /// Segment" durchrutschen lassen und außerhalb des erlaubten
     /// Verzeichnisses landen. Nicht-pfadförmige Muster (z. B. ein Glob über
-    /// ein URL-artiges Argument) behalten exakt das bisherige Verhalten
+    /// ein URL-artiges Argument) behalten die lose Semantik
     /// (`Glob::new`, `*` überquert `/`) — sonst bräche der Normalfall (s.
     /// Spec 0060, „Die Design-Entscheidung"). Für `Exact` identisch zu
     /// [`Pattern::matches`]; `Regex` ebenso, außer dass eine Allow-Regel ganz
-    /// passen muss (s. unten, Issue #1726). Die Spec 0060 betrifft nur Glob-Muster.
+    /// passen muss (s. unten). Die Spec 0060 betrifft nur Glob-Muster.
     ///
-    /// **spec-reviewer-Fund (ERHÖHT + adversarial, Review dieses Schritts)**:
-    /// die rein lexikalische Segment-Auflösung in
+    /// **Shell-Schreibweisen von `..`:** die rein lexikalische Segment-Auflösung in
     /// [`normalize_path_shaped_tokens`] vergleicht rohe Textsegmente gegen
     /// das Literal `".."` — jede Shell-Schreibweise, die *nach* der
     /// Shell-Expansion `..` ergibt (`\..`, `".."`, `'..'`, `{..,..}`,
     /// `.[.]`, …), übersteht diesen Vergleich unverändert und hebelt die
     /// Normalisierung vollständig aus, während der eigentliche Remote-Shell-
     /// Aufruf sie sehr wohl als `..` interpretiert — ein einziger
-    /// Backslash reichte, um wieder `AutoExec` für einen `../`-Ausbruch zu
-    /// bekommen (empirisch gegen die echte `FilterEngine` verifiziert).
+    /// Backslash würde sonst `AutoExec` für einen `../`-Ausbruch ergeben.
     /// Eine vollständige, rein lexikalische Nachbildung jeder möglichen
     /// Shell-Expansion ist nicht erreichbar (Variablen-Substitution ist
     /// grundsätzlich nicht lexikalisch auflösbar). Deshalb, „im Zweifel
@@ -189,21 +171,19 @@ impl Pattern {
     /// das: kein Match (fällt sicher auf `Confirm`/niedrigere Präzedenz
     /// zurück, nie `AutoExec`). Für `Deny`/`Confirm` gilt zusätzlich (auch
     /// unabhängig von Shell-Metazeichen) `self.matches(cmd)` als
-    /// Fallback/Oder-Verknüpfung — das alte, permissive Matching
-    /// (`*` überquert `/`) erkennt weiterhin JEDEN Fall, den es vor Spec
-    /// 0060 erkannt hätte, sodass eine bestehende Deny-Regel durch diesen
-    /// Fix NIE schwächer wird (nur zusätzlich durch die neue Normalisierung
-    /// verstärkt) — schließt den spec-reviewer-Fund, dass ein bestehendes
-    /// `Deny: rm /home/u/*` nach dem Fix `rm /home/u/sub/file` nicht mehr
-    /// gedeckt hätte.
+    /// Fallback/Oder-Verknüpfung — das lose Matching
+    /// (`*` überquert `/`) erkennt weiterhin JEDEN Fall, den es ohne Spec
+    /// 0060 erkannt hätte, sodass eine Deny-Regel nie schwächer wird (nur
+    /// zusätzlich durch die Normalisierung verstärkt): `Deny: rm /home/u/*`
+    /// deckt weiterhin `rm /home/u/sub/file`.
     ///
-    /// **Allow rules match more precisely (issue #1726):** an allow regex must
+    /// **Allow rules match more precisely:** an allow regex must
     /// match the whole command part (`^(?:…)$`), and in an allow glob a `*`
     /// that does not end the pattern as written, and every `?` and class,
     /// covers only plain characters (no whitespace, no shell expansion or
     /// quoting syntax, see [`ALLOW_WILDCARD_CHARS`]). This is an additional
-    /// condition on top of the matching above, so it only narrows; deny and confirm rules keep
-    /// the permissive matching.
+    /// condition on top of the matching above, so it only narrows; deny and
+    /// confirm rules keep the permissive matching.
     ///
     /// Compiled once per pattern and thread ([`compiled_user_pattern`]),
     /// not on every call.
@@ -301,7 +281,7 @@ pub(super) fn is_path_shaped_pattern(pattern: &str) -> bool {
 /// NUR wenn [`Pattern::matches_for_user_rule`] bereits entschieden hat,
 /// dass das MUSTER pfadförmig ist.
 ///
-/// **spec-reviewer-Fund (Review dieses Schritts)**: anders als bei der
+/// Anders als bei der
 /// Muster-Klassifizierung (`is_path_shaped_pattern`, wo die URL-Ausnahme
 /// nötig ist, damit `curl http://example.com/*` nicht bricht) wird hier
 /// bewusst JEDES Token mit `/` normalisiert, UNABHÄNGIG davon, ob es
@@ -310,8 +290,7 @@ pub(super) fn is_path_shaped_pattern(pattern: &str) -> bool {
 /// (z. B. durch ein zuvor angelegtes Verzeichnis `x:` im erlaubten Baum)
 /// enthält zufällig `://`, ist aber kein echtes URL-Argument — der
 /// `://`-Ausschluss hätte die `..`-Auflösung für genau dieses Token
-/// übersprungen und einen `**`-Ausbruch ermöglicht (empirisch gegen die
-/// echte `FilterEngine` verifiziert). Ein Angreifer-kontrolliertes Token
+/// übersprungen und einen `**`-Ausbruch ermöglicht. Ein Angreifer-kontrolliertes Token
 /// mit `/` wird deshalb immer normalisiert, unabhängig vom Inhalt.
 pub(super) fn normalize_path_shaped_tokens(cmd: &str) -> String {
     cmd.split_whitespace()
@@ -326,8 +305,8 @@ pub(super) fn normalize_path_shaped_tokens(cmd: &str) -> String {
         .join(" ")
 }
 
-/// spec-reviewer-Fund (ERHÖHT + adversarial, Review dieses Schritts): s.
-/// Doc-Kommentar bei [`Pattern::matches_for_user_rule`] — die rein
+/// Ob ein pfadförmiges Token Shell-Metazeichen trägt, nach denen die
+/// Normalisierung nicht mehr vertrauenswürdig ist. Hintergrund: Doc-Kommentar bei [`Pattern::matches_for_user_rule`] — die rein
 /// lexikalische `..`-Erkennung in [`normalize_lexical_path`] vergleicht
 /// nur rohe Textsegmente und kann durch jede Shell-Schreibweise umgangen
 /// werden, die *nach* der Shell-Expansion `..` ergibt (Backslash-Escape,
@@ -567,8 +546,7 @@ mod path_glob_tests {
         assert!(!is_path_shaped_pattern("*"));
     }
 
-    /// Issue #840: expected values are the output of the former
-    /// `app_logic` `normalize_remote_path` (character-identical copy).
+    /// Table of lexical path normalisations (`..`, `.`, repeated `/`).
     #[test]
     fn test_normalize_lexical_path_table() {
         let table = [
@@ -619,8 +597,7 @@ mod path_glob_tests {
         assert_eq!(normalize_path_shaped_tokens("cat foo bar"), "cat foo bar");
     }
 
-    /// spec-reviewer-Fund (ERHÖHT + adversarial, Review dieses Schritts):
-    /// anders als die Muster-Klassifizierung wendet die Kommando-Seiten-
+    /// Anders als die Muster-Klassifizierung wendet die Kommando-Seiten-
     /// Normalisierung KEINE URL-Ausnahme an — ein Token mit zufällig
     /// eingebettetem `://` (z. B. ein Verzeichnis namens `x:` im erlaubten
     /// Baum) wird trotzdem lexikalisch aufgelöst, sonst könnte ein
@@ -638,7 +615,7 @@ mod path_glob_tests {
 mod compile_failure_parity_tests {
     use super::*;
 
-    /// Issue #258: `compile_failure_reason` (Log, Spec 0077 3.2.2) wiederholt
+    /// `compile_failure_reason` (Log, Spec 0077 3.2.2) wiederholt
     /// die Zweige von `validate` (Spec 0077 3.1.1). Driften die beiden
     /// auseinander, würde eine kaputte Regel nicht mehr gemeldet (oder eine
     /// gültige fälschlich). Dieser Test hält fest, dass beide für jedes
@@ -681,8 +658,8 @@ mod compile_failure_parity_tests {
     }
 }
 
-/// Anchored form of an allow regex: it must match the whole command part
-/// (issue #1726). `None` if no anchored form compiles, which cannot happen for
+/// Anchored form of an allow regex: it must match the whole command part.
+/// `None` if no anchored form compiles, which cannot happen for
 /// a regex that compiles on its own; an allow rule then never matches.
 ///
 /// The second form handles an extended-mode (`(?x)`) pattern that ends in a
@@ -873,7 +850,7 @@ struct CompiledUserPattern {
     /// Only for a path-shaped glob: the strict matcher, `None` if it does
     /// not compile (then it never matches).
     strict: Option<Option<globset::GlobMatcher>>,
-    /// Extra condition for allow rules only (issue #1726): the anchored
+    /// Extra condition for allow rules only: the anchored
     /// regex, or the glob narrowed so a non-final `*`/`?` stays within one
     /// plain argument. Deny and confirm rules never consult it. `None` for an
     /// exact pattern; `Some(None)` if it does not compile (then an allow

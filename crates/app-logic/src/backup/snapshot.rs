@@ -127,18 +127,25 @@ pub(super) fn stored_settings(
     Ok(entries)
 }
 
-/// The trusted host keys in the form the backup stores them.
-pub(super) fn host_key_rows(host_keys: &DatabaseHostKeyStore) -> Vec<HostKeyRow> {
+/// The trusted host keys in the form the backup stores them. While the store
+/// cannot show what is stored, its map is empty although keys exist: a backup
+/// built from it would silently lack them, so this refuses
+/// (`entries_unless_restart_required` checks under the same lock as the read).
+pub(super) fn host_key_rows(
+    host_keys: &DatabaseHostKeyStore,
+) -> Result<Vec<HostKeyRow>, BackupOpError> {
     let b64 = base64::engine::general_purpose::STANDARD;
-    host_keys
-        .entries()
+    let entries = host_keys
+        .entries_unless_restart_required()
+        .ok_or(BackupOpError::HostKeysRestart)?;
+    Ok(entries
         .into_iter()
         .map(|(host, port, raw)| HostKeyRow {
             host,
             port,
             raw_key: b64.encode(raw),
         })
-        .collect()
+        .collect())
 }
 
 impl Snapshot {
@@ -213,7 +220,7 @@ impl Snapshot {
         store: &SqliteBackupStore,
         host_keys: &DatabaseHostKeyStore,
     ) -> Result<(Snapshot, Vec<SecuritySettingEntry>), BackupOpError> {
-        let host_keys = host_key_rows(host_keys);
+        let host_keys = host_key_rows(host_keys)?;
         let db = store.read_snapshot().await?;
         let stored = stored_settings(&db)?;
         Ok((Snapshot::from_parts(db, host_keys)?, stored))
@@ -254,7 +261,7 @@ impl Snapshot {
                 }
             }
         };
-        Ok(Snapshot {
+        let mut snapshot = Snapshot {
             servers: std::mem::take(&mut db.servers),
             groups: std::mem::take(&mut db.groups),
             tags: std::mem::take(&mut db.tags),
@@ -264,7 +271,41 @@ impl Snapshot {
             secrets: std::mem::take(&mut db.secrets),
             host_keys,
             security_settings,
-        })
+        };
+        snapshot.leave_out_unowned_provider_keys();
+        Ok(snapshot)
+    }
+
+    /// Runs the credential limits on the content as read, then leaves out the
+    /// entries of [`Self::leave_out_unowned_provider_keys`].
+    pub(super) fn limit_then_leave_out_unowned(&mut self) -> Result<(), BackupOpError> {
+        super::validate::validate_secret_limits(self)?;
+        self.leave_out_unowned_provider_keys();
+        Ok(())
+    }
+
+    /// Leaves out every `ai-provider:` entry that is not exactly
+    /// `ai-provider:<id>` of a provider in this snapshot (Spec 0109, C5).
+    /// Nothing uses such an entry, and it must neither fail an export nor a
+    /// change set. Never an error; returns the number left out and logs it
+    /// (no reference, no value). Entries of servers are not touched.
+    pub(super) fn leave_out_unowned_provider_keys(&mut self) -> usize {
+        let keys: std::collections::HashSet<String> = self
+            .ai_providers
+            .iter()
+            .map(|a| format!("ai-provider:{}", a.id))
+            .collect();
+        let before = self.secrets.len();
+        self.secrets
+            .retain(|s| !s.owner_ref.starts_with("ai-provider:") || keys.contains(&s.owner_ref));
+        let left_out = before - self.secrets.len();
+        if left_out > 0 {
+            tracing::info!(
+                left_out,
+                "entries that belong to no AI provider are left out of the backup content"
+            );
+        }
+        left_out
     }
 
     /// Row counts per section, safe to log.
