@@ -29,7 +29,7 @@ const FIXTURES: [&str; 2] = [
 const BANS: [&str; 2] = ["clippy::disallowed_methods", "clippy::disallowed_types"];
 
 /// Not canonicalized: it is the working directory of the nested cargo runs,
-/// and canonicalizing changes its spelling on Windows (`\\\\?\\`).
+/// and canonicalizing changes its spelling on Windows (`\\?\`).
 fn workspace_root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
