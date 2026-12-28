@@ -1,5 +1,9 @@
 # 0187 – Recognising names of standard input in a word
 
+## Status
+
+Accepted
+
 ## Context
 
 The filter has to decide, from the text of one word, whether a shell or

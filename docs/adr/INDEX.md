@@ -188,3 +188,4 @@
 | 0182 | Tool selection of the elevated recursive command | Accepted | [0182-elevated-recursive-command-tool-selection.md](0182-elevated-recursive-command-tool-selection.md) |
 | 0183 | Elevated recursive operations: pinning the folders above the selected entry | Accepted | [0183-elevated-parent-pin-decisions.md](0183-elevated-parent-pin-decisions.md) |
 | 0186 | Native notifications for waiting requests on Linux and Windows: decisions the issue left open | Accepted | [0186-native-pending-request-notifications-decisions.md](0186-native-pending-request-notifications-decisions.md) |
+| 0187 | Recognising names of standard input in a word | Accepted | [0187-stdin-path-matching.md](0187-stdin-path-matching.md) |
