@@ -454,19 +454,16 @@ Wie „Edit with…“ in Transfer-Clients:
    umbenannt werden muss, und nennt bei einem Ordner-Download die betroffene
    Datei (Steuerzeichen ausgeschrieben). Unter Linux und WSL liest die App bei einem
    Namen, der kein Programmtyp ist, zusätzlich die ersten Bytes der
-   Kopie, außer der Name endet auf eine Endung, die die gemeinsame
-   MIME-Datenbank nach dem Namen einem Typ ohne Programm zuordnet (z. B.
-   `.txt`, `.csv`, `.md`, `.pdf`, `.zip`, `.png`). Der Name zählt so, wie ihn
-   der Linux-Desktop liest: Ein Punkt, ein Leerzeichen oder ein Doppelpunkt-
-   Anhang am Ende (`a.csv.`, `a.csv:b`) macht ihn nicht zu `.csv`, und eine
-   Endung ohne Regel in der Datenbank (`.ini`, `.conf`, `.env`) gilt nicht
-   als gewöhnlich. Ist der Inhalt ein Programm (ELF, Windows-, Mach-O- oder
-   Java-Klassendatei, verschlüsseltes Windows-Skript), ein Paket (Debian, RPM, Flatpak), eine Verknüpfung
+   Kopie, unabhängig von der Endung: Der Desktop kann auch bei Namen wie
+   `.txt` oder `.csv` in den Inhalt sehen. Ist der Inhalt ein Programm (ELF, AppImage, Windows-,
+   Mach-O-, Java-Klassen-, a.out- oder COFF-Datei, verschlüsseltes Windows-Skript), ein Paket (Debian, RPM, Flatpak), eine Verknüpfung
    oder ein Eintrag, den der Desktop folgt oder startet (Desktop-Eintrag,
    Internet-Verknüpfung, Java-Web-Start-Datei, Registry-Datei, Flatpak-
    Verweis), gilt die Datei als Programmtyp, mit derselben Meldung und
    derselben Regel für ein festgelegtes Programm; die Erkennung folgt den
-   Signaturen der gemeinsamen MIME-Datenbank. Eine Datei ganz ohne Endung
+   Signaturen der gemeinsamen MIME-Datenbank. Auch eine gewöhnliche Datei, die
+   zufällig so beginnt, wird abgelehnt; ein für ihre Endung festgelegtes
+   Programm öffnet sie. Eine Datei ganz ohne Endung
    und ohne führenden Punkt kann kein festgelegtes Programm bekommen und
    öffnet daher bei solchem Inhalt nie; bei einem Namen wie `.bashrc` gilt der
    ganze Name als Endung, dafür lässt sich ein Programm festlegen. Lässt sich der Inhalt nicht zuordnen (auch eine leere Datei,

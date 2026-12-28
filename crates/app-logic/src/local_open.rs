@@ -4,8 +4,7 @@
 //! desktop would run, install or follow (scripts, executables, shortcuts)
 //! only open with an application the user set for that type. A name that is
 //! no program type is also judged by the first bytes of the copy on Linux and
-//! WSL, unless its name ends in an extension the MIME database maps to a
-//! non-program type.
+//! WSL.
 
 use std::path::Path;
 

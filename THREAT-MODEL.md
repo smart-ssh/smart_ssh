@@ -890,18 +890,19 @@ Risks we know about and accept, with the reason.
   too. On Linux, `.js`, `.py` and `.sh` stay ordinary text on purpose.
   A server-supplied file name with a control character is refused on every
   system. On Linux and WSL a name that is no program type is also judged by
-  the first bytes of the copy, unless it ends (as the Linux desktop reads the
-  raw name) in an extension the MIME database maps by name to a type that is
-  no program (`.txt`, `.csv`, `.md`, `.pdf`, `.zip` and the like; an extension
-  without a rule there, such as `.ini` or `.env`, does not count), with the signatures of the shared MIME database
-  for the Linux program types (ELF, PE, Mach-O and Java class files, Debian,
-  RPM and Flatpak packages, encoded Windows scripts, Windows shortcuts, desktop entries, internet
-  shortcuts, Java Web Start and registry files). Only the signatures listed are
-  recognised, so a program format outside them still opens with the default
-  application; a read error refuses the open; a file without any extension
-  or leading dot cannot get a set program, so such content never opens (a
-  dotfile such as `.bashrc` can: its whole name is the extension). Windows and macOS
-  decide by the name only.
+  the first bytes of the copy, whatever its extension (the desktop reads the
+  content too, also for everyday names), with the signatures of the shared
+  MIME database for executables and the Linux program types (ELF, AppImage,
+  PE, Mach-O, Java class, a.out and COFF files, Debian, RPM and Flatpak
+  packages, encoded Windows scripts, Windows shortcuts, desktop entries,
+  internet shortcuts, Java Web Start and registry files). An ordinary file
+  that happens to start like one of these is refused too; a program the user
+  set for its type still opens it. Only the signatures listed are recognised,
+  so a program format outside them still opens with the default application;
+  a read error refuses the open; a file without any extension or leading dot
+  cannot get a set program, so such content never opens (a dotfile such as
+  `.bashrc` can: its whole name is the extension). Windows and macOS decide by
+  the name only.
   The local copy is marked as downloaded (Windows
   `Zone.Identifier`, macOS quarantine), so the system treats it with the
   caution it applies to downloads. The list cannot cover every handler a user

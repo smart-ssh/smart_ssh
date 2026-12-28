@@ -1084,10 +1084,17 @@ async fn open_edit_copy_judges_names_without_a_program_extension_by_content() {
     ] {
         assert!(open(&write(name, bytes), none.clone()).is_ok(), "{name}");
     }
-    // Ordinary names are not judged by content.
+    // An everyday extension does not skip the content check.
     for (name, bytes) in [
         ("table.csv", &b"MZ,1,2\n"[..]),
         ("notes.md", b"[Desktop Entry]\n"),
+    ] {
+        let err = open(&write(name, bytes), none.clone()).unwrap_err();
+        assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_TYPE"), "{name}");
+    }
+    for (name, bytes) in [
+        ("plain.csv", &b"a,b\n1,2\n"[..]),
+        ("setup.cfg", b"[DEFAULT]\nverbose = 1\n"),
     ] {
         assert!(open(&write(name, bytes), none.clone()).is_ok(), "{name}");
     }
@@ -1103,11 +1110,14 @@ async fn open_edit_copy_judges_names_without_a_program_extension_by_content() {
             eprintln!("skipped: the file stays readable for this user");
         }
     }
-    // A program the user set for the (unknown) type still opens the file.
+    // A program the user set for the type still opens the file.
     let editor_dir = tempfile::tempdir().unwrap();
     let editor = fake_editor_program(editor_dir.path());
     let elf = write("data.unknownext", b"\x7fELF\x02\x01");
     let (_, program) = open(&elf, serde_json::json!({ ".unknownext": editor })).unwrap();
+    assert!(program.is_some());
+    let csv = write("table.csv", b"MZ,1,2\n");
+    let (_, program) = open(&csv, serde_json::json!({ ".csv": editor })).unwrap();
     assert!(program.is_some());
 }
 

@@ -1,8 +1,9 @@
-//! Type of an edit copy from its first bytes, for names whose extension does
-//! not say that the desktop would run, install or follow the file. The
-//! signatures are the ones the shared MIME database uses (offset, range and
-//! bytes) for the types of the Linux program list, so the content check
-//! recognises what the desktop recognises, and a few more program formats.
+//! Type of an edit copy from its first bytes, for names that are no program
+//! type. The desktop reads the content as well as the name, also for names
+//! with an everyday extension, so every such copy is checked. The signatures
+//! are the ones the shared MIME database uses (offset, range and bytes) for
+//! executables and the types of the Linux program list, some of them looser,
+//! and a few more program formats.
 
 use std::io::Read;
 use std::path::Path;
@@ -35,12 +36,13 @@ const fn at(start: usize, range: usize, bytes: &'static [u8], kind: &'static str
 }
 
 const fn at_and(
+    start: usize,
     bytes: &'static [u8],
     also: (usize, &'static [u8]),
     kind: &'static str,
 ) -> Signature {
     Signature {
-        start: 0,
+        start,
         range: 0,
         bytes,
         also: Some(also),
@@ -49,19 +51,29 @@ const fn at_and(
 }
 
 const SIGNATURES: &[Signature] = &[
-    // Programs: ELF (an AppImage is an ELF file whose bytes 8 to 10 are
-    // `AI` and the type; the ELF signature covers both), DOS/Windows/PE, Mach-O, Java class.
+    // Programs: ELF, AppImage (types 1 and 2; any first byte), DOS/Windows/PE,
+    // Mach-O, Java class.
     at(0, 0, b"\x7fELF", "ELF program"),
+    at_and(1, b"ELF", (8, b"AI\x01"), "AppImage"),
+    at_and(1, b"ELF", (8, b"AI\x02"), "AppImage"),
     at(0, 0, b"MZ", "Windows program"),
     at(0, 0, b"\xfe\xed\xfa\xce", "Mach-O program"),
     at(0, 0, b"\xfe\xed\xfa\xcf", "Mach-O program"),
     at(0, 0, b"\xce\xfa\xed\xfe", "Mach-O program"),
     at(0, 0, b"\xcf\xfa\xed\xfe", "Mach-O program"),
     at(0, 0, b"\xca\xfe\xba\xbe", "Mach-O or Java program"),
+    // Old a.out and COFF executables. The database gives two of them in host
+    // byte order, so both orders are listed.
+    at(0, 0, b"\x1c\x52", "executable program"),
+    at(0, 0, b"\x83\x01", "executable program"),
+    at(0, 0, b"\x01\x10", "executable program"),
+    at(0, 0, b"\x10\x01", "executable program"),
+    at(0, 0, b"\x01\x11", "executable program"),
+    at(0, 0, b"\x11\x01", "executable program"),
     // Encoded Windows scripts (`.jse`, `.vbe`).
     at(0, 0, b"#@~^", "Windows script"),
     // Packages and installers: Debian, RPM, Flatpak bundle.
-    at_and(b"!<arch>", (8, b"debian"), "Debian package"),
+    at_and(0, b"!<arch>", (8, b"debian"), "Debian package"),
     at(0, 0, b"\xed\xab\xee\xdb", "RPM package"),
     at(0, 0, b"xdg-app\0\x01\0\x89\xe5", "Flatpak bundle"),
     at(0, 0, b"flatpak\0\x01\0\x89\xe5", "Flatpak bundle"),
@@ -80,8 +92,7 @@ const SIGNATURES: &[Signature] = &[
     at(0, 0, b"# Config File", "desktop entry"),
     at(0, 0, b"# KDE Config File", "desktop entry"),
     at(1, 0, b"InternetShortcut", "internet shortcut"),
-    at(1, 0, b"DEFAULT", "internet shortcut"),
-    at(11, 0, b"BASEURL=", "internet shortcut"),
+    at_and(1, b"DEFAULT", (11, b"BASEURL="), "internet shortcut"),
     at(0, 256, b"<jnlp", "Java Web Start file"),
     // Registry files.
     at(0, 0, b"REGEDIT", "registry file"),
@@ -99,22 +110,6 @@ const SIGNATURES: &[Signature] = &[
     ),
 ];
 
-/// Extensions the shared MIME database maps by name to a type that is no
-/// program (checked against its glob rules, one entry per extension; an
-/// extension it has no rule for is not listed). A name ending in one of them
-/// is read as that type by the desktop, so its content is not looked at.
-#[rustfmt::skip]
-const ORDINARY_EXTENSIONS: &[&str] = &[
-    "txt", "md", "markdown", "rst", "csv", "tsv", "json", "xml", "html",
-    "htm", "xhtml", "css", "scss", "yaml", "yml", "toml", "log", "sql",
-    "tex", "rtf", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp",
-    "png", "jpg", "jpeg", "gif", "bmp", "svg", "webp", "ico", "tif", "tiff", "mp3", "mp4",
-    "mkv", "avi", "mov", "wav", "ogg", "flac", "webm", "zip", "tar", "gz", "tgz", "bz2", "xz",
-    "zst", "7z", "rar", "c", "h", "cc", "cpp", "hpp", "rs", "go", "java", "kt", "ts",
-    "tsx", "js", "mjs", "py", "rb", "php", "pl", "lua", "sh", "diff",
-    "patch", "gradle", "pem", "key", "pub",
-];
-
 /// Description of the program type `head` (the first bytes of a file) has, or
 /// `None` for anything else, including an empty head. A byte order mark in
 /// front of a text signature is skipped as well.
@@ -127,12 +122,12 @@ fn program_type_by_content(head: &[u8]) -> Option<String> {
             SIGNATURES
                 .iter()
                 .find(|s| {
-                    let found = |at: usize, bytes: &[u8]| {
-                        head.get(at..at + bytes.len())
+                    let found = |offset: usize, bytes: &[u8]| {
+                        head.get(offset..offset + bytes.len())
                             .is_some_and(|window| window == bytes)
                     };
-                    (s.start..=s.start + s.range).any(|at| found(at, s.bytes))
-                        && s.also.is_none_or(|(at, bytes)| found(at, bytes))
+                    (s.start..=s.start + s.range).any(|offset| found(offset, s.bytes))
+                        && s.also.is_none_or(|(offset, bytes)| found(offset, bytes))
                 })
                 .map(|s| s.kind.to_string())
         })
@@ -146,27 +141,9 @@ fn program_type_of_reader(reader: impl Read) -> std::io::Result<Option<String>> 
     Ok(program_type_by_content(&head))
 }
 
-/// Whether the content check applies to `file_name` on `os`: Linux and WSL
-/// only (the other systems decide by the name), and unless the name, as the
-/// desktop reads it, ends in an extension of [`ORDINARY_EXTENSIONS`]. The
-/// Linux desktop matches the raw name (a trailing dot or space, or a stream
-/// colon, leaves the glob rules unmatched), not the Windows-style
-/// normalisation of `super::extension`.
-fn content_decides(os: DesktopOs, file_name: &str) -> bool {
-    if !matches!(os, DesktopOs::Linux | DesktopOs::Wsl) {
-        return false;
-    }
-    let lower = file_name.to_ascii_lowercase();
-    !ORDINARY_EXTENSIONS.iter().any(|ext| {
-        lower
-            .strip_suffix(ext)
-            .is_some_and(|rest| rest.ends_with('.'))
-    })
-}
-
 /// Description of the program type of the edit copy `file_name` at `path` on
-/// `os`: the name decides first; on Linux and WSL a name that does not end in an ordinary extension is
-/// judged by the first bytes of the copy as well.
+/// `os`: the name decides first; on Linux and WSL every other copy is judged
+/// by its first bytes as well, whatever its extension.
 /// `None` for an ordinary file, also when the content type cannot be told. A
 /// read error is returned: the caller refuses.
 pub fn program_type_of_copy_on(
@@ -177,7 +154,7 @@ pub fn program_type_of_copy_on(
     if let Some(by_name) = super::program_type_on(os, file_name) {
         return Ok(Some(by_name));
     }
-    if !content_decides(os, file_name) {
+    if !matches!(os, DesktopOs::Linux | DesktopOs::Wsl) {
         return Ok(None);
     }
     program_type_of_reader(std::fs::File::open(path)?)
@@ -215,6 +192,14 @@ mod tests {
             b"\xcf\xfa\xed\xfe\x07",
             b"\xca\xfe\xba\xbe\0\0",
             b"!<arch>\ndebian-binary   ",
+            b"\0ELF\x02\x01\x01\0AI\x01",
+            b"\0ELF\x02\x01\x01\0AI\x02",
+            b"\x1c\x52\0\0",
+            b"\x83\x01\0\0",
+            b"\x01\x10\0\0",
+            b"\x10\x01\0\0",
+            b"\x01\x11\0\0",
+            b"\x11\x01\0\0",
             b"\xed\xab\xee\xdb\x03",
             b"[Desktop Entry]\nName=x\nExec=sh\n",
             b"!<arch>xdebian",
@@ -225,7 +210,7 @@ mod tests {
             b"# Config File\n",
             b"# KDE Config File\n",
             b"[InternetShortcut]\nURL=file:///x",
-            b"[DEFAULT]\nBASEURL=x",
+            b"[DEFAULT]\r\nBASEURL=x",
             b"[Flatpak Ref]\nName=x",
             b"\n\n[Flatpak Repo]\nUrl=x",
             b"xdg-app\0\x01\0\x89\xe5rest",
@@ -255,6 +240,11 @@ mod tests {
             b"!<arch>\ndebia",
             b"!<arch>\nother",
             b"[section]\nkey=1\n",
+            // Each half of a nested signature on its own.
+            b"[DEFAULT]\nkey = 1\n",
+            b"0123456789\nBASEURL=x",
+            b"\0ELF\x02\x01\x01\0AI\x03",
+            b"\0ELF\x02\x01\x01\0\0\0\0",
             &too_late,
         ] {
             assert_eq!(program_type_by_content(head), None, "{head:?}");
@@ -279,36 +269,6 @@ mod tests {
     }
 
     #[test]
-    fn the_content_decides_on_linux_and_wsl_for_names_without_an_ordinary_extension() {
-        for os in [DesktopOs::Linux, DesktopOs::Wsl] {
-            for name in [
-                "tool",
-                "tool.",
-                ".bashrc",
-                "data.unknownext",
-                "a.b.unknownext",
-                // No glob rule in the MIME database.
-                "a.ini",
-                "x.conf",
-                "a.jsx",
-                "a.env",
-                // Raw name: trailing dot, space or stream colon.
-                "a.csv.",
-                "a.csv ",
-                "a.csv:b",
-            ] {
-                assert!(content_decides(os, name), "{os:?} {name}");
-            }
-            for name in ["a.csv", "NOTES.MD", "x.tar.gz", "a.txt"] {
-                assert!(!content_decides(os, name), "{os:?} {name}");
-            }
-        }
-        for os in [DesktopOs::Windows, DesktopOs::MacOs] {
-            assert!(!content_decides(os, "tool"), "{os:?}");
-        }
-    }
-
-    #[test]
     fn program_type_of_copy_follows_the_name_then_the_content() {
         let dir = tempfile::tempdir().unwrap();
         let write = |name: &str, bytes: &[u8]| {
@@ -320,7 +280,6 @@ mod tests {
             program_type_of_copy_on(os, name, &write(name, bytes)).unwrap()
         };
         let elf = &b"\x7fELF\x02"[..];
-        let mz = &b"MZ\x90"[..];
         assert!(of(DesktopOs::Linux, "tool", elf).is_some());
         assert!(of(DesktopOs::Wsl, "x.unknownext", elf).is_some());
         // The name alone is enough, whatever the content.
@@ -328,9 +287,24 @@ mod tests {
             of(DesktopOs::Linux, "x.exe", b"text").as_deref(),
             Some(".exe")
         );
-        // Ordinary names are not judged by content.
-        assert_eq!(of(DesktopOs::Linux, "data.csv", mz), None);
-        assert_eq!(of(DesktopOs::Linux, "notes.md", b"[Desktop Entry]\n"), None);
+        // An everyday extension does not skip the content check.
+        for name in [
+            "data.csv",
+            "notes.md",
+            "a.txt",
+            "main.ts",
+            "script.pl",
+            "x.tar.gz",
+            "id.key",
+        ] {
+            assert!(of(DesktopOs::Linux, name, elf).is_some(), "{name}");
+            assert!(of(DesktopOs::Wsl, name, elf).is_some(), "{name}");
+            assert_eq!(of(DesktopOs::Linux, name, b"text\n"), None, "{name}");
+        }
+        assert_eq!(
+            of(DesktopOs::Linux, "setup.cfg", b"[DEFAULT]\nverbose = 1\n"),
+            None
+        );
         // Other systems decide by the name only.
         assert_eq!(of(DesktopOs::Windows, "tool", elf), None);
         assert_eq!(of(DesktopOs::MacOs, "tool", elf), None);
@@ -343,10 +317,11 @@ mod tests {
         assert!(
             program_type_of_copy_on(DesktopOs::Linux, "tool", &dir.path().join("none")).is_err()
         );
-        // A name that is decided by its extension is not read at all.
-        assert_eq!(
-            program_type_of_copy_on(DesktopOs::Linux, "a.csv", &dir.path().join("none")).unwrap(),
-            None
+        // A name that is a program type is not read at all.
+        assert!(
+            program_type_of_copy_on(DesktopOs::Linux, "a.exe", &dir.path().join("none"))
+                .unwrap()
+                .is_some()
         );
     }
 }
