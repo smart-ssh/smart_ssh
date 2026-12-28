@@ -515,6 +515,10 @@ impl SftpSession for LocalFileSession {
         Ok(Box::new(LocalExclusiveWriter {
             file,
             path: path.to_string(),
+            #[cfg(test)]
+            sync_error: None,
+            #[cfg(test)]
+            close_error: None,
         }))
     }
 
