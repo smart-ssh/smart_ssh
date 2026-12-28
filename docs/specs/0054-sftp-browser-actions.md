@@ -504,7 +504,28 @@ Wie „Edit with…“ in Transfer-Clients:
    über die Windows-Shell, daher gelten dort die Linux- und die
    Windows-Liste. Unter Windows und WSL zählt auch eine Klassenkennung als
    Endung (`name.{…}`), weil die Windows-Shell dafür jedes registrierte
-   Programm wählt. Das Öffnen selbst übernimmt die App: Sie öffnet nur eine
+   Programm wählt. Ein Dateiname mit einem Steuerzeichen (Zeilenumbruch,
+   Escape, NUL, DEL oder ein Zeichen des C1-Blocks) wird auf jedem System
+   abgelehnt, für „Lokal öffnen“ wie für Downloads, mit einer eigenen
+   Meldung. Sie nennt den Grund, sagt, dass die Datei auf dem Server
+   umbenannt werden muss, und nennt bei einem Ordner-Download die betroffene
+   Datei (Steuerzeichen ausgeschrieben). Unter Linux und WSL liest die App bei einem
+   Namen, der kein Programmtyp ist, zusätzlich die ersten Bytes der
+   Kopie, unabhängig von der Endung: Der Desktop kann auch bei Namen wie
+   `.txt` oder `.csv` in den Inhalt sehen. Ist der Inhalt ein Programm (ELF, AppImage, Windows-,
+   Mach-O-, Java-Klassen-, a.out- oder COFF-Datei, verschlüsseltes Windows-Skript), ein Paket (Debian, RPM, Flatpak), eine Verknüpfung
+   oder ein Eintrag, den der Desktop folgt oder startet (Desktop-Eintrag,
+   Internet-Verknüpfung, Java-Web-Start-Datei, Registry-Datei, Flatpak-
+   Verweis), gilt die Datei als Programmtyp, mit derselben Meldung und
+   derselben Regel für ein festgelegtes Programm; die Erkennung folgt den
+   Signaturen der gemeinsamen MIME-Datenbank. Auch eine gewöhnliche Datei, die
+   zufällig so beginnt, wird abgelehnt; ein für ihre Endung festgelegtes
+   Programm öffnet sie. Eine Datei ganz ohne Endung
+   und ohne führenden Punkt kann kein festgelegtes Programm bekommen und
+   öffnet daher bei solchem Inhalt nie; bei einem Namen wie `.bashrc` gilt der
+   ganze Name als Endung, dafür lässt sich ein Programm festlegen. Lässt sich der Inhalt nicht zuordnen (auch eine leere Datei,
+   `README`, `Makefile`), öffnet die Datei wie bisher; ein Lesefehler lehnt
+   das Öffnen ab. Unter Windows und macOS entscheidet nur der Name. Das Öffnen selbst übernimmt die App: Sie öffnet nur eine
    Kopie aus dem Bearbeitungsordner dieser Sitzung, leitet den Typ aus dem
    Namen auf der Platte erneut ab, liest das für die Endung festgelegte
    Programm selbst aus den Einstellungen und gibt einen Programmtyp nie an
@@ -543,7 +564,8 @@ Wie „Edit with…“ in Transfer-Clients:
    einer Endung mit Zeichen außerhalb von ASCII lässt sich kein Programm
    festlegen; dort nennt die Meldung nur den Grund, ohne diesen Hinweis.
    Die Gründe der Ablehnung erscheinen in der Sprache der App. Gewöhnliche Text- und Konfigurationsdateien
-   öffnen unverändert.
+   öffnen unverändert, außer ihr Anfang gleicht unter Linux oder WSL einer der
+   oben genannten Signaturen.
    Die Kopie trägt die Download-Markierung des Systems (Windows
    `Zone.Identifier` mit Internetzone, macOS `com.apple.quarantine`), damit
    das System sie wie einen Download behandelt. Lässt sich die Markierung

@@ -23,6 +23,7 @@ const TRANSLATED_CODES = new Set<string | null | undefined>([
   "EDIT_COPY_PROGRAM_REFUSED",
   "EDIT_COPY_PROGRAM_TYPE",
   "EDIT_COPY_NO_PROGRAM",
+  "SFTP_FILE_NAME_CONTROL_CHAR",
 ]);
 
 /**
@@ -47,8 +48,9 @@ export function useFileNotify(
   const notifyFailed: NotifyFailed = (key, name, err) => {
     // A stopped operation is not an error — its row shows the state.
     if (commandErrorCode(err) === "FILE_OPERATION_STOPPED") return;
-    // Spec 0054: the codes of a stopped tree, a refused upload and a refused program are
-    // shown in the user's language; other errors by the backend's message.
+    // Spec 0054: the codes in TRANSLATED_CODES (stopped tree, refused upload,
+    // refused program, file name with a control character) are shown in the
+    // user's language; other errors by the backend's message.
     const code = commandErrorCode(err);
     const reason = TRANSLATED_CODES.has(code)
       ? translateErrorCode(t, code, commandErrorMessage(err))
