@@ -29,4 +29,15 @@ describe("useFileNotify", () => {
     result.current.notifyFailed("fileToasts.deleteFailed", "x", { code: "SSH_CHANNEL_ERROR", message: "boom" });
     expect(vi.mocked(showToast).mock.calls[1][0].message).toContain("boom");
   });
+
+  it("shows the translated text of a refused control character in a file name, with the name", () => {
+    const { result } = renderHook(() => useFileNotify("s1", false, null, () => {}), { wrapper });
+    const raw = "raw backend text: 'a\\x07b'";
+
+    result.current.notifyFailed("fileToasts.copyFailed", "x", { code: "SFTP_FILE_NAME_CONTROL_CHAR", message: raw });
+    const toast = vi.mocked(showToast).mock.calls[0][0].message;
+    expect(toast).toContain(testI18n.t("errors.SFTP_FILE_NAME_CONTROL_CHAR"));
+    expect(toast).toContain("a\\x07b");
+    expect(toast).not.toContain("raw backend text");
+  });
 });
