@@ -1,7 +1,8 @@
 use crate::filter::{
-    ambiguous_text_fragments, exceeds_command_length_limit, extract_shell_c_style_codes,
-    overlong_parts, program_source, resolve_effective_command, resolved_forms, runner_commands,
-    segment_command, strip_substitutions, DEFAULT_MAX_COMMAND_LENGTH, MAX_SUBSTITUTION_DEPTH,
+    ambiguous_text_fragments, command_budget, exceeds_command_length_limit,
+    extract_shell_c_style_codes, overlong_parts, program_source, resolve_effective_command,
+    resolved_forms, runner_commands, segment_command, strip_substitutions,
+    DEFAULT_MAX_COMMAND_LENGTH, MAX_SUBSTITUTION_DEPTH,
 };
 
 use super::glob_pattern::{glob_has_secret_hint, glob_to_regex, split_at_redirects};
@@ -38,6 +39,7 @@ impl RuleBasedRiskClassifier {
         // decision for too-long commands is the filter engine's
         // (`FILTER_COMMAND_TOO_LONG`); here an over-long command is still
         // rated, without being parsed as a whole.
+        let _budget = command_budget();
         //
         // Over the limit the same parts are rated as the filter engine checks
         // against its Deny rules (`overlong_parts`): the text without

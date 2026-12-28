@@ -18,6 +18,12 @@ length limit.
   all later steps cost the same whatever its length.
 - Brace expansion is the only step that grows the input. It is capped at 2048
   produced characters per word; above that the word counts as stdin.
+- All words of one command (evaluation or risk rating) share one work limit of
+  512 Ki units. A word, and every word brace expansion builds, costs 32 units
+  plus its length; a repeated word costs nothing. Above the limit a word
+  counts as stdin. A command at the length limit made of distinct plain words
+  stays below it. The limit is held per thread by a guard that cannot cross an
+  `await`, so the many places that analyse a segment need no extra parameter.
 - Extended groups (`@(…)`) are read as `*`. A component with an unfinished
   bracket expression matches any name.
 - Wildcards are only expanded for the script word and option values, not for
@@ -25,10 +31,14 @@ length limit.
 - A home directory is any directory: the rest of the word also counts when it
   is the end of a name of stdin, provided it ends in `stdin` or a descriptor
   number. Without that condition every `~/script` would ask.
+- The same condition applies behind a leading expansion or `**`
+  (`"$APP_DIR/deploy.sh"`). A component with an expansion stands for any
+  name, so `bash "$SCRIPT"` asks.
 - `+s` counts like `-s`, although not every shell documents it.
 
 ## Consequences
 
-Some unusual words ask for confirmation although no shell would read stdin for
+Some unusual words ask for confirmation although a shell usually would not read
+stdin for
 them (a very large brace list, a file called `[`, `~/fd/0`). Relative names that
 reach stdin only from a particular working directory are not recognised.

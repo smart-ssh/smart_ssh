@@ -344,6 +344,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             // candidates) decide while the rule set is incomplete.
             rules.retain(|r| r.action != RuleAction::Allow);
         }
+        let _budget = parser::command_budget();
         if exceeds_command_length_limit(command, self.max_command_length) {
             // Testfall 11: bewusst VOR jedem Parsing geprüft, damit extrem
             // lange Payloads gar nicht erst vollständig analysiert werden

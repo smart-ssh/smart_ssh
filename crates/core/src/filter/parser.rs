@@ -17,6 +17,9 @@ pub(super) use builtin_code::DeferredCode;
 pub(super) use builtin_code::{deferred_code, eval_code, eval_codes, DeferredCodeKind};
 use program_options::is_shell_program;
 pub(crate) use program_options::{program_source, program_source_in_forms, ProgramSource};
+pub(crate) use stdin_path::command_budget;
+#[cfg(test)]
+pub(crate) use stdin_path::take_last_budget_exhausted;
 
 /// Maximale Verschachtelungstiefe für `$(...)`/`<(...)`/`>(...)`/Backtick-
 /// Command-Substitution (Spec 0043, Fund B) — Filter-Engine

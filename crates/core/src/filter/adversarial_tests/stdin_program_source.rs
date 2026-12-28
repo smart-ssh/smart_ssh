@@ -58,6 +58,13 @@ const STDIN_PATHS: &[&str] = &[
     "/proc/*/task/*/fd/0",
     "/proc/**/fd/0",
     "$x/dev/std*",
+    // Behind an expansion: the rest ends in `stdin` or a descriptor number,
+    // or is itself unknown.
+    "$SCRIPT",
+    "$D/stdin",
+    "$D/0",
+    "$D/fd/*",
+    "$D/$F",
     "/dev/$x*",
     // A home directory can be any directory on the way to stdin.
     "~/stdin",
@@ -229,6 +236,69 @@ async fn test_costly_words_are_decided_quickly() {
     );
 }
 
+/// All words of one command share one work limit. A command of many short
+/// brace words uses it up: the words after it count as stdin, so the call
+/// needs a confirmation, although none of them names stdin. The risk rating
+/// works under the same limit.
+#[tokio::test]
+async fn test_many_short_brace_words_share_one_limit() {
+    let mut command = String::new();
+    for i in 0.. {
+        let segment = format!("bash x{i}{}; ", "{,}".repeat(8));
+        if command.len() + segment.len() > DEFAULT_MAX_COMMAND_LENGTH {
+            break;
+        }
+        command.push_str(&segment);
+    }
+    crate::filter::take_last_budget_exhausted();
+    let decision = engine(vec![allow_all()]).evaluate(&command, &ctx()).await;
+    assert!(matches!(decision, Decision::Confirm { .. }), "{decision:?}");
+    assert_eq!(crate::filter::take_last_budget_exhausted(), Some(true));
+    crate::risk::RuleBasedRiskClassifier.classify(&command);
+    assert_eq!(crate::filter::take_last_budget_exhausted(), Some(true));
+    // The limit is per command: the next one starts afresh.
+    let decision = engine(vec![allow_all()])
+        .evaluate("bash x0{,}", &ctx())
+        .await;
+    assert!(matches!(decision, Decision::AutoExec), "{decision:?}");
+}
+
+/// Plain words up to the length limit, all different, stay within it.
+#[tokio::test]
+async fn test_many_plain_operands_stay_within_the_limit() {
+    let mut command = String::from("python3 deploy.py");
+    for i in 0.. {
+        let word = format!(" {i:x}");
+        if command.len() + word.len() > DEFAULT_MAX_COMMAND_LENGTH {
+            break;
+        }
+        command.push_str(&word);
+    }
+    crate::filter::take_last_budget_exhausted();
+    let decision = engine(vec![allow_all()]).evaluate(&command, &ctx()).await;
+    assert!(matches!(decision, Decision::AutoExec), "{decision:?}");
+    assert_eq!(crate::filter::take_last_budget_exhausted(), Some(false));
+}
+
+/// Code that only shows in a further resolved form of the call is checked
+/// also when the call as written reads stdin.
+#[tokio::test]
+async fn test_code_from_a_resolved_form_is_kept_next_to_stdin() {
+    for cmd in [
+        "bash --rcfile $(x) -c 'rm -rf \"$x\"'",
+        "bash --rcfile $(x) -c '~/x; rm -rf /tmp/0'",
+        "bash --rcfile `x` -c 'rm -rf \"$x\"'",
+    ] {
+        let decision = engine(vec![allow_all(), deny_rm()])
+            .evaluate(cmd, &ctx())
+            .await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: expected Deny, got {decision:?}"
+        );
+    }
+}
+
 fn repeat_to_limit(segment: &str) -> String {
     segment.repeat((DEFAULT_MAX_COMMAND_LENGTH / segment.len()).max(1))
 }
@@ -290,6 +360,12 @@ fn test_ordinary_calls_keep_their_source() {
         "source ./env.sh",
         ". /etc/profile",
         "source ~/.profile",
+        "bash \"$APP_DIR/deploy.sh\"",
+        ". \"$NVM_DIR/nvm.sh\"",
+        "source \"${APP_DIR}/env.sh\"",
+        "python3 \"$DIR/main.py\"",
+        "bash \"$HOME/$APP/run.sh\"",
+        "bash **/deploy.sh",
     ] {
         assert_eq!(program_source(cmd), Some(ProgramSource::Operand), "{cmd}");
     }
@@ -398,6 +474,11 @@ async fn test_ordinary_script_calls_keep_their_decision() {
         "bash -e deploy.sh",
         "python3 deploy.py",
         "python3 -u deploy.py -i",
+        "bash \"$APP_DIR/deploy.sh\"",
+        ". \"$NVM_DIR/nvm.sh\"",
+        "source \"${APP_DIR}/env.sh\"",
+        "python3 \"$DIR/main.py\"",
+        "bash \"$HOME/$APP/run.sh\"",
     ] {
         let decision = engine(vec![allow_all()]).evaluate(cmd, &ctx()).await;
         assert!(

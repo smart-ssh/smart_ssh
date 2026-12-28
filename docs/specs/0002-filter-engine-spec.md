@@ -374,7 +374,7 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    und im Bündel: `python3 -i`, `python3 -iu`), Node (`-i`,
    `--interactive`) und PHP (`-a`); `csh -t` und `csh -i`; den Debugger von Perl
    (`perl -d`) und Python-Module, die Befehle von der Standardeingabe lesen
-   (`python3 -m pdb`, `-m code`, `-m asyncio`, `-m sqlite3`, auch als
+   (z. B. `python3 -m pdb`, `-m code`, `-m asyncio`, `-m sqlite3`, auch als
    Untermodul wie `-m asyncio.__main__`); und einen Pfad, der die Standardeingabe
    benennt (`-`, `/dev/stdin`, `/dev/fd/N`, `/proc/…/fd/N`), auch bei
    `source` und `.`. Ein Pfad wird allein als Text normalisiert, ohne
@@ -389,7 +389,11 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    als Ende eines dieser Namen die Standardeingabe benennt (`~/dev/stdin`,
    `~/stdin`, `~name/fd/0`, `$HOME/0`), als Ende nur mit `stdin` oder einer
    Deskriptornummer am Schluss. Auch ein `root` oder `cwd` dahinter führt
-   zur Wurzel (`~/self/root/dev/stdin`). Ein führendes `--` bei
+   zur Wurzel (`~/self/root/dev/stdin`). Dieselbe Bedingung am Ende gilt
+   hinter einer führenden Expansion oder `**`: `bash "$APP_DIR/deploy.sh"`
+   behält seine Entscheidung, `"$DIR/stdin"` und `"$DIR/0"` zählen. Ein
+   Skriptwort, dessen letzte Komponente selbst eine Expansion enthält
+   (`bash "$SCRIPT"`), kann für jeden Namen stehen und zählt. Ein führendes `--` bei
    `source` und `.` beendet deren Optionen. Ein
    Skriptpfad mit Platzhaltern (`*`, `?`, `[…]`, `{a,b}`, erweiterte Muster
    wie `@(a|b)`), der für einen dieser Namen stehen kann (`/dev/std*`,
@@ -397,8 +401,10 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    wie `$x` im Muster), zählt ebenfalls als Standardeingabe; ein Muster, dessen
    Klammer-Expansion zu groß wäre, und ein überlanges Wort zählen ebenfalls,
    und eine Komponente mit unvollständiger `[…]`-Klammer kann für jeden Namen
-   stehen. Kein Kommando unterhalb des Längenlimits kann die Auswertung so
-   aufhalten. Nicht erkannt wird ein relativer Name, der erst aus einem
+   stehen. Der Aufwand dieser Prüfung ist außerdem je Kommando insgesamt
+   begrenzt; ist die Grenze erreicht, zählen die weiteren Wörter als
+   Standardeingabe. So hält kein Kommando unterhalb des Längenlimits die
+   Auswertung damit auf. Nicht erkannt wird ein relativer Name, der erst aus einem
    bestimmten Arbeitsverzeichnis zur Standardeingabe führt (`bash dev/stdin`):
    Das Arbeitsverzeichnis kennt der Filter nicht. Steht zusätzlich
    Code in einem Argument (`python3 -i -c "…"`), wird dieser Code wie sonst

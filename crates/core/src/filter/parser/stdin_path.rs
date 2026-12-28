@@ -1,14 +1,19 @@
 //! Which words name the process's own stdin, by their text only.
 //!
 //! A word is read as a path of components (see [`Path`]) and compared with
-//! the shapes of the names of stdin (see [`SHAPES`]). Two readings count:
-//! the components as written, and the components with `.` and `..`
-//! resolved by text. Either one is enough, because a `..` behind a symlink
-//! (`/dev/fd/..`) leads somewhere else than the text says.
+//! the shapes of the names of stdin (see [`SHAPES`]). Empty and `.`
+//! components are dropped. Two readings count: with `..` as written, and
+//! with `..` resolved by text. Either one is enough, because a `..` behind a
+//! symlink (`/dev/fd/..`) leads somewhere else than the text says.
 //!
 //! The work for a word is linear in its length, except for brace expansion,
-//! which is capped at [`MAX_EXPANDED`] characters. A word over a limit
-//! counts as stdin.
+//! which is capped at [`MAX_EXPANDED`] characters per word. All words of one
+//! command share [`COMMAND_BUDGET`] (see [`command_budget`]). A word over a
+//! limit counts as stdin.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::marker::PhantomData;
 
 /// Whether `operands` (the words after the options) name the process's own
 /// stdin. The first operand is the script, so a wildcard in it counts (see
@@ -26,7 +31,8 @@ pub(super) fn rest_names_stdin(operands: &[String]) -> bool {
 
 /// An argument that names the process's own stdin, or that is a pattern the
 /// shell could expand to such a name (`/dev/std*`, `/dev/fd/[0-9]`,
-/// `/dev/{stdin,null}`, `/proc/*/fd/0`).
+/// `/dev/{stdin,null}`, `/proc/*/fd/0`). A word over a limit of this module
+/// counts as well.
 pub(super) fn is_stdin_path(word: &str) -> bool {
     matches_stdin(word, true)
 }
@@ -45,6 +51,111 @@ const MAX_WORD: usize = 2048;
 /// words included. A pattern that needs more is taken for stdin.
 const MAX_EXPANDED: usize = 2048;
 
+/// The work all words of one command may cost together: [`WORD_COST`] plus
+/// its length for every word and every word brace expansion builds. A command
+/// at the length limit made of distinct plain words stays well below it.
+const COMMAND_BUDGET: usize = 512 * 1024;
+/// What matching a word costs however short it is.
+const WORD_COST: usize = 32;
+
+/// What is left of [`COMMAND_BUDGET`], and the words already answered, so
+/// that a repeated word costs nothing again.
+struct Budget {
+    left: usize,
+    exhausted: bool,
+    known: HashMap<(String, bool), bool>,
+}
+
+thread_local! {
+    static BUDGET: RefCell<Option<Budget>> = const { RefCell::new(None) };
+}
+
+/// Makes all words matched on this thread share one [`Budget`] until the
+/// guard is dropped. A guard taken while another is alive changes nothing.
+/// Not `Send`, so it cannot be held across an `await`.
+pub(crate) struct CommandBudget {
+    outermost: bool,
+    _this_thread: PhantomData<*const ()>,
+}
+
+/// Call once where the evaluation or rating of a command starts.
+pub(crate) fn command_budget() -> CommandBudget {
+    let outermost = BUDGET.with_borrow_mut(|budget| {
+        let outermost = budget.is_none();
+        budget.get_or_insert_with(Budget::new);
+        outermost
+    });
+    CommandBudget {
+        outermost,
+        _this_thread: PhantomData,
+    }
+}
+
+impl Drop for CommandBudget {
+    fn drop(&mut self) {
+        if self.outermost {
+            let _budget = BUDGET.take();
+            #[cfg(test)]
+            LAST_EXHAUSTED.set(_budget.map(|budget| budget.exhausted));
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static LAST_EXHAUSTED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether the last command budget on this thread ran out; `None` if there
+/// was none since the last call.
+#[cfg(test)]
+pub(crate) fn take_last_budget_exhausted() -> Option<bool> {
+    LAST_EXHAUSTED.take()
+}
+
+impl Budget {
+    fn new() -> Budget {
+        Budget {
+            left: COMMAND_BUDGET,
+            exhausted: false,
+            known: HashMap::new(),
+        }
+    }
+
+    /// Takes the cost of a word of `len` bytes; `false` once nothing is left.
+    fn charge(&mut self, len: usize) -> bool {
+        match self.left.checked_sub(WORD_COST + len) {
+            Some(left) => self.left = left,
+            None => {
+                self.left = 0;
+                self.exhausted = true;
+            }
+        }
+        !self.exhausted
+    }
+
+    fn matches(&mut self, word: &str, patterns: bool, has_glob: bool) -> bool {
+        let key = (word.to_string(), patterns);
+        if let Some(&known) = self.known.get(&key) {
+            return known;
+        }
+        if !self.charge(word.len()) {
+            return true;
+        }
+        let alternatives = if has_glob {
+            brace_alternatives(word, self)
+        } else {
+            vec![word.to_string()]
+        };
+        let found = alternatives.iter().any(|alternative| {
+            let path = Path::parse(&extglob_as_star(alternative), patterns);
+            path.names_stdin() || path.resolved().names_stdin()
+        });
+        self.known.insert(key, found);
+        found
+    }
+}
+
 fn matches_stdin(word: &str, patterns: bool) -> bool {
     if names_stdin_text(word) || word.len() > MAX_WORD {
         return true;
@@ -54,14 +165,9 @@ fn matches_stdin(word: &str, patterns: bool) -> bool {
     if has_glob && !patterns {
         return false;
     }
-    let alternatives = if has_glob {
-        brace_alternatives(word)
-    } else {
-        vec![word.to_string()]
-    };
-    alternatives.iter().any(|alternative| {
-        let path = Path::parse(&extglob_as_star(alternative), patterns);
-        path.names_stdin() || path.resolved().names_stdin()
+    BUDGET.with_borrow_mut(|budget| match budget {
+        Some(budget) => budget.matches(word, patterns, has_glob),
+        None => Budget::new().matches(word, patterns, has_glob),
     })
 }
 
@@ -128,7 +234,8 @@ impl Part {
     }
 }
 
-/// A word as a path. `rooted` is whether it can start at the root.
+/// A word as a path. `rooted` is whether it can start at the root; a leading
+/// home directory can as well, which [`Path::names_stdin`] handles.
 #[derive(Clone, Debug)]
 struct Path {
     rooted: bool,
@@ -160,7 +267,7 @@ impl Path {
         }
     }
 
-    /// The path with `.` and `..` resolved by text. What cannot be resolved
+    /// The path with `..` resolved by text. What cannot be resolved
     /// fails closed: a `..` before the first name of a relative path or
     /// behind a home directory can reach the root, so the path counts as
     /// rooted. `/proc/<pid>/root` leads back to the root; the target of
@@ -214,18 +321,23 @@ impl Path {
         SHAPES.iter().any(|(needs_root, shape)| {
             let anchored = self.rooted || !needs_root || (home && *needs_root);
             let starts = from_root.iter().map(|&i| (i, 0));
-            if anchored && intersects(parts, shape, starts, false) {
-                return true;
+            if !unknown_start {
+                return anchored && intersects(parts, shape, starts, false);
             }
-            // A home directory can be any directory on the way to stdin
-            // (`~/stdin` with `HOME=/dev`), so what follows it may match the
-            // end of a shape. It has to end in `stdin` or a descriptor
-            // number.
+            // Behind an unknown directory (home, expansion, `**`) any file
+            // name would do as a descriptor, so the word has to end in
+            // `stdin` or a descriptor number.
             let Some(end) = shape.iter().rposition(|i| !matches!(i, Item::Star)) else {
                 return false;
             };
-            home && *needs_root
-                && intersects(parts, &shape[..=end], (1..=end).map(|j| (0, j)), true)
+            let shape = &shape[..=end];
+            // A home directory can also be any directory on the way to stdin
+            // (`~/stdin` with `HOME=/dev`), so what follows it may match the
+            // end of a shape.
+            (anchored && intersects(parts, shape, starts, true))
+                || (home
+                    && *needs_root
+                    && intersects(parts, shape, (1..=end).map(|j| (0, j)), true))
         })
     }
 }
@@ -288,7 +400,7 @@ fn intersects(
     starts: impl Iterator<Item = (usize, usize)>,
     numbers: bool,
 ) -> bool {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     let mut todo: Vec<(usize, usize)> = starts.collect();
     while let Some((i, j)) = todo.pop() {
         if !seen.insert((i, j)) {
@@ -318,10 +430,11 @@ fn intersects(
     false
 }
 
-/// The words a brace pattern stands for (`/dev/{stdin,null}`). A numeric
-/// sequence (`{0..3}`) becomes `*`. A pattern that produces more than
-/// [`MAX_EXPANDED`] characters becomes `**`, which matches at least as much.
-fn brace_alternatives(word: &str) -> Vec<String> {
+/// The words a brace pattern stands for (`/dev/{stdin,null}`). A sequence
+/// (`{0..3}`, `{a..c}`) becomes `*`. A pattern that produces more than
+/// [`MAX_EXPANDED`] characters, or more than `budget` pays for, becomes `**`,
+/// which matches at least as much.
+fn brace_alternatives(word: &str, budget: &mut Budget) -> Vec<String> {
     let mut left = MAX_EXPANDED;
     let mut todo = vec![word.to_string()];
     let mut done = Vec::new();
@@ -346,7 +459,8 @@ fn brace_alternatives(word: &str) -> Vec<String> {
         };
         for option in options {
             // Charged before it is built.
-            let Some(rest) = left.checked_sub(head.len() + option.len() + tail.len()) else {
+            let len = head.len() + option.len() + tail.len();
+            let Some(rest) = left.checked_sub(len).filter(|_| budget.charge(len)) else {
                 return vec!["**".to_string()];
             };
             left = rest;

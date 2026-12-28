@@ -522,8 +522,9 @@ pub(super) fn is_shell_program(literal: &str) -> bool {
 /// its further resolved forms (see
 /// [`resolved_segment_forms`](super::resolved_segment_forms)) added (Issue
 /// #1208): code behind an option value that is a substitution (`sudo -p $(x)
-/// bash -c '…'`) only shows in the form that keeps it. A `Stdin`/`Opaque`
-/// result of the literal text is kept as it is.
+/// bash -c '…'`) only shows in the form that keeps it. Such code is added
+/// to a `Stdin` result of the literal text as well; an `Opaque` one is kept
+/// as it is.
 pub(crate) fn program_source_in_forms(literal: &str, resolved: &[String]) -> Option<ProgramSource> {
     let mut extra: Vec<String> = Vec::new();
     for form in resolved.iter().skip(1) {
@@ -545,6 +546,7 @@ pub(crate) fn program_source_in_forms(literal: &str, resolved: &[String]) -> Opt
         None | Some(ProgramSource::Operand) if !extra.is_empty() => {
             Some(ProgramSource::Code(extra))
         }
+        Some(ProgramSource::Stdin) if !extra.is_empty() => Some(ProgramSource::CodeAndStdin(extra)),
         other => other,
     }
 }
