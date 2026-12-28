@@ -877,9 +877,9 @@ impl<'a> Lexer<'a> {
     /// by `<` or `>` (not `<(`/`>(`), and also when the cap is reached.
     ///
     /// The shell removes line continuations before it reads the word, so one
-    /// rule covers every position: a `{name[` whose text up to a `}`, or
-    /// directly after it, holds a continuation is refused whatever follows
-    /// (ADR 0184).
+    /// rule covers every position: a `{name[` word with a continuation before
+    /// it, anywhere up to a `}`, or directly after that `}` is refused
+    /// whatever follows (ADR 0184).
     fn refuse_subscripted_fd_name(&self) -> Res<()> {
         let mut at = self.skip_continuations(0);
         let mut continued = at > 0;

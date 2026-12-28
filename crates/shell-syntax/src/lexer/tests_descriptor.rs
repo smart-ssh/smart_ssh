@@ -67,7 +67,8 @@ fn a_subscripted_descriptor_name_with_a_continuation_is_refused_wherever_it_is()
     ] {
         assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
     }
-    // A continuation next to a word that is not of this form changes nothing.
+    // A continuation next to a word that is not of this form, or with no `}`
+    // at or after it, changes nothing.
     for input in [
         "echo \\\n{a,b}>f",
         "echo \\\n{a}",
