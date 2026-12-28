@@ -13,12 +13,14 @@ pub(crate) enum ProgramSource {
     /// `python3 -c CODE`, `perl -e CODE`, ...), in the order given.
     Code(Vec<String>),
     /// Code passed as an argument and, in addition, the program reads stdin
-    /// (`python3 -i -c CODE`, `node -i -e CODE`): the code is checked like
+    /// (`python3 -i -c CODE`, `node -i -e CODE`, `bash +s -c CODE`,
+    /// `bash --rcfile /dev/stdin -c CODE`): the code is checked like
     /// [`ProgramSource::Code`], and what arrives on stdin is not part of
     /// the command, like [`ProgramSource::Stdin`].
     CodeAndStdin(Vec<String>),
     /// The program is read from stdin (`... | sh`, `bash -s`, `python3 -`,
-    /// `source /dev/stdin`); its text never appears in the command.
+    /// `source /dev/stdin`, `bash /dev/std*`, `python3 -i script.py`,
+    /// `python3 -m pdb script.py`); its text never appears in the command.
     Stdin,
     /// A script or module operand the engine can see (`bash deploy.sh`).
     Operand,
@@ -119,7 +121,7 @@ struct OptionSpec {
     /// from stdin (`perl -d`: the debugger takes commands from stdin).
     attached_stdin: &'static str,
     /// Modules after `-m` that read code from stdin (`python3 -m code`,
-    /// `-m pdb script.py`).
+    /// `-m pdb script.py`), with their submodules (`-m asyncio.__main__`).
     stdin_modules: &'static [&'static str],
     /// Whether `+x`-style options exist (`sh +x`, `bash +o history`).
     plus_options: bool,
@@ -1063,9 +1065,10 @@ fn analyse_options(spec: &OptionSpec, is_shell: bool, args: &[String]) -> Progra
                 let value = take_value(attached, &mut i);
                 stdin |= value.as_deref().is_some_and(is_stdin_path);
                 if c == 'm' {
-                    stdin |= value
-                        .as_deref()
-                        .is_some_and(|module| spec.stdin_modules.contains(&module));
+                    stdin |= value.as_deref().is_some_and(|module| {
+                        let package = module.split('.').next().unwrap_or(module);
+                        spec.stdin_modules.contains(&package)
+                    });
                 }
                 if spec.letter_name_value.contains(c) {
                     match value.as_deref().and_then(|v| letter_option(spec, v, minus)) {

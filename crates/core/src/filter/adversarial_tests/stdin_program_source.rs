@@ -3,6 +3,101 @@
 
 use super::super::parser::{program_source, ProgramSource};
 use super::*;
+use crate::filter::DEFAULT_MAX_COMMAND_LENGTH;
+
+/// Words that can name stdin, each tried as the script of a shell and as the
+/// file of `source` and `.`.
+const STDIN_PATHS: &[&str] = &[
+    // Notations of the path.
+    "//dev/stdin",
+    "/dev//stdin",
+    "/dev/./stdin",
+    "/dev/fd/../stdin",
+    "/dev/../dev/stdin",
+    "/dev/fd/0",
+    "/dev//fd/0",
+    "/proc/self/fd/0",
+    "/proc/self/./fd//0",
+    "/proc/self/fd/../fd/0",
+    "/./dev/stdin",
+    // Wildcards.
+    "/dev/std*",
+    "/dev/stdi?",
+    "/dev/[s]tdin",
+    "/dev/st[a-z]in",
+    "/dev/fd/*",
+    "/dev/fd/[0-9]",
+    "/dev/fd/?",
+    "/dev/{stdin,null}",
+    "/d*/stdin",
+    "/dev/@(stdin|null)",
+    "/proc/*/fd/0",
+    "/proc/self/fd/*",
+    // Relative paths and home prefixes that can lead to the root.
+    "../../../../dev/stdin",
+    "x/../../dev/stdin",
+    "./../dev/fd/0",
+    "~/../../../dev/stdin",
+    "~/dev/stdin",
+    "~/dev/fd/0",
+    "$HOME/proc/self/fd/0",
+    "$HOME/../../dev/stdin",
+    "../dev/stdin",
+    // Prefixes that lead back to the root, and `..` behind a prefix of
+    // stdin (it counts as written).
+    "/proc/self/root/dev/stdin",
+    "/proc/self/cwd/dev/stdin",
+    "/proc/1/task/1/root/dev/stdin",
+    "/proc/self/root/proc/self/root/dev/stdin",
+    "/proc/self/r*t/dev/stdin",
+    "/dev/fd/../null",
+    "/proc/self/fd/../status",
+    // More wildcards.
+    "/dev/fd/[[:digit:]]",
+    "/dev/std[[:alpha:]]n",
+    "/proc/*/task/*/fd/0",
+    "/proc/**/fd/0",
+    "$x/dev/std*",
+    "/dev/$x*",
+    // A home directory can be any directory on the way to stdin.
+    "~/stdin",
+    "~/0",
+    "~/fd/0",
+    "~/self/fd/0",
+    "~root/stdin",
+    "~alice/fd/0",
+    "$HOME/stdin",
+    "${HOME}/std*",
+    "~/?",
+    "~/1/fd/0",
+    "{~,x}/stdin",
+    "{$HOME,/tmp}/0",
+    "~/./stdin",
+    "~/x/../stdin",
+    "~/../0",
+    "~/../stdin",
+    // ... and behind it, `root` or `cwd` can lead back to the root.
+    "~/proc/self/root/dev/stdin",
+    "~/self/cwd/dev/stdin",
+    "~/root/dev/fd/0",
+    "$x/root/dev/stdin",
+    // An unfinished bracket expression can stand for anything.
+    "/dev/[",
+];
+
+/// Programs that run the code of the file they are given.
+const FILE_RUNNERS: &[&str] = &["bash", "source", "."];
+
+fn stdin_calls() -> Vec<String> {
+    let paths = FILE_RUNNERS
+        .iter()
+        .flat_map(|program| STDIN_PATHS.iter().map(move |p| format!("{program} {p}")));
+    STDIN_CALLS
+        .iter()
+        .map(|call| call.to_string())
+        .chain(paths)
+        .collect()
+}
 
 const STDIN_CALLS: &[&str] = &[
     // The stdin option letter in every cluster, also with `+`.
@@ -15,69 +110,14 @@ const STDIN_CALLS: &[&str] = &[
     "zsh -es",
     "csh -s",
     "tcsh -fs",
-    // Notations of the path.
-    "bash //dev/stdin",
-    "bash /dev//stdin",
-    "bash /dev/./stdin",
-    "bash /dev/fd/../stdin",
-    "bash /dev/../dev/stdin",
-    "bash /dev/fd/0",
-    "bash /dev//fd/0",
-    "bash /proc/self/fd/0",
-    "bash /proc/self/./fd//0",
-    "bash /proc/self/fd/../fd/0",
+    // The stdin path in an option value and as an interpreter's script.
     "bash --rcfile /dev//stdin",
     "python3 //dev/stdin",
     "python3 /dev/./stdin",
     "perl /dev/../dev/stdin",
     "node /./dev/stdin",
-    "source //dev/stdin",
-    ". /dev/./stdin",
-    "source /dev/fd/../stdin",
-    ". /proc/self/fd/../fd/0",
-    // Wildcards.
-    "bash /dev/std*",
-    "bash /dev/stdi?",
-    "bash /dev/[s]tdin",
-    "bash /dev/st[a-z]in",
-    "bash /dev/fd/*",
-    "bash /dev/fd/[0-9]",
-    "bash /dev/fd/?",
-    "bash /dev/{stdin,null}",
-    "bash /d*/stdin",
-    "bash /dev/@(stdin|null)",
-    "bash /proc/*/fd/0",
-    "bash /proc/self/fd/*",
     "python3 /dev/std*",
     "ruby /dev/fd/[0-9]",
-    "source /dev/std*",
-    ". /dev/fd/?",
-    // Relative paths and home prefixes that can lead to the root.
-    "bash ../../../../dev/stdin",
-    "bash x/../../dev/stdin",
-    "bash ./../dev/fd/0",
-    "bash ~/../../../dev/stdin",
-    "bash ~/dev/stdin",
-    "bash ~/dev/fd/0",
-    "bash $HOME/proc/self/fd/0",
-    "bash $HOME/../../dev/stdin",
-    "source ../dev/stdin",
-    // Prefixes that lead back to the root, and `..` behind a prefix of
-    // stdin (it counts as written).
-    "bash /proc/self/root/dev/stdin",
-    "bash /proc/self/cwd/dev/stdin",
-    "bash /proc/1/task/1/root/dev/stdin",
-    "bash /proc/self/root/proc/self/root/dev/stdin",
-    "bash /proc/self/r*t/dev/stdin",
-    "bash /dev/fd/../null",
-    "bash /proc/self/fd/../status",
-    // More wildcards.
-    "bash /dev/fd/[[:digit:]]",
-    "bash /dev/std[[:alpha:]]n",
-    "bash /proc/*/task/*/fd/0",
-    "bash /proc/**/fd/0",
-    "bash $x/dev/std*",
-    "bash /dev/$x*",
     "source -- /dev/stdin",
     ". -- /dev/std*",
     // csh reads one line of code from stdin with `-t`; the Perl debugger
@@ -86,6 +126,9 @@ const STDIN_CALLS: &[&str] = &[
     "tcsh -ft script.csh",
     "csh -i script.csh",
     "python3 -m asyncio",
+    "python3 -m asyncio.__main__",
+    "python3 -msqlite3.__main__",
+    "python3 -m IPython.__main__",
     "python3 -m sqlite3",
     "perl -d script.pl",
     "perl -wd script.pl",
@@ -113,7 +156,7 @@ const STDIN_CALLS: &[&str] = &[
 
 #[test]
 fn test_stdin_notations_are_stdin() {
-    for cmd in STDIN_CALLS {
+    for cmd in &stdin_calls() {
         assert_eq!(program_source(cmd), Some(ProgramSource::Stdin), "{cmd}");
     }
 }
@@ -135,32 +178,51 @@ fn test_code_with_stdin_carries_both() {
     }
 }
 
-/// Unclosed bracket expressions repeated across many brace alternatives
-/// end quickly and need a confirmation.
-#[test]
-fn test_unclosed_brackets_in_brace_alternatives_end_quickly() {
-    // One long component of unclosed `[[:` with ten two-way brace groups:
-    // 1024 alternatives that each need the quadratic scan.
-    let word = format!("/dev/{}{}", "[[:".repeat(250), "{a,b}".repeat(10));
+/// Words that are costly to expand or match, up to a command at the length
+/// limit, are decided quickly and need a confirmation.
+#[tokio::test]
+async fn test_costly_words_are_decided_quickly() {
+    let braces = |n: usize| "{a,b}".repeat(n);
+    let words = [
+        format!("/dev/{}{}", "[[:".repeat(250), braces(10)),
+        format!("/dev/{}{}", "@(".repeat(900), braces(9)),
+        format!("/dev/{}{}", "{".repeat(1800), braces(9)),
+        format!("/dev/{}{}", "a/".repeat(900), braces(9)),
+        format!("/proc/self/root/dev/{}stdin", "b/../".repeat(300)),
+        format!("~/{}{}", "root/".repeat(300), braces(9)),
+        format!("/dev/{}x", "*".repeat(5000)),
+        format!("/dev/{}", braces(60)),
+    ];
+    // Each word alone, and repeated up to the length limit.
+    let mut commands: Vec<String> = Vec::new();
+    for word in &words {
+        commands.push(format!("bash {word}"));
+        commands.push(repeat_to_limit(&format!("bash {word}; ")));
+    }
     let start = std::time::Instant::now();
-    assert_eq!(
-        program_source(&format!("bash {word}")),
-        Some(ProgramSource::Stdin)
+    for cmd in &commands {
+        let decision = engine(vec![allow_all()]).evaluate(cmd, &ctx()).await;
+        assert_ne!(decision, Decision::AutoExec, "{:.80}", cmd);
+    }
+    // Words that name something else, long ones and many short ones that
+    // each expand: only the time matters.
+    for cmd in [
+        format!("bash /dev/{}", "*a".repeat(300)),
+        repeat_to_limit(&format!("bash /dev/{}; ", braces(7))),
+    ] {
+        engine(vec![allow_all()]).evaluate(&cmd, &ctx()).await;
+    }
+    // Generous for a loaded debug build: without the limits a single one of
+    // these commands takes longer.
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(60),
+        "{:?}",
+        start.elapsed()
     );
-    assert!(start.elapsed() < std::time::Duration::from_secs(10));
 }
 
-/// Patterns and brace lists that would take exponential time to expand or
-/// match are taken for stdin without being worked through.
-#[test]
-fn test_huge_patterns_end_quickly() {
-    let stars = format!("bash /dev/{}x", "*".repeat(5000));
-    let braces = format!("bash /dev/{}", "{a,b}".repeat(60));
-    let many = format!("bash /dev/{}", "*a".repeat(300));
-    for cmd in [&stars, &braces, &many] {
-        assert!(program_source(cmd).is_some(), "{cmd}");
-    }
-    assert_eq!(program_source(&braces), Some(ProgramSource::Stdin));
+fn repeat_to_limit(segment: &str) -> String {
+    segment.repeat((DEFAULT_MAX_COMMAND_LENGTH / segment.len()).max(1))
 }
 
 /// fish: code in an argument stays code, an operand that names stdin does
@@ -192,6 +254,15 @@ fn test_ordinary_calls_keep_their_source() {
         "bash /dev/null",
         "bash /dev/fd",
         "bash /devs/stdin",
+        "bash ~/deploy.sh",
+        "bash ~/bin/x.sh",
+        "bash $HOME/scripts/*.sh",
+        "bash ~/stdin.sh",
+        "bash ~/0/backup.sh",
+        "bash ~/fd/notes",
+        "source ~/.bashrc",
+        ". $HOME/.cargo/env",
+        "python3 -m http.server.x",
         "bash dev/stdin",
         "bash x/../dev/stdin",
         "bash /proc/self/status",
@@ -224,7 +295,7 @@ fn test_ordinary_calls_keep_their_source() {
 /// calls needs a confirmation.
 #[tokio::test]
 async fn test_stdin_notations_at_the_end_of_a_pipe_need_confirmation() {
-    for cmd in STDIN_CALLS {
+    for cmd in stdin_calls() {
         let cmd = format!("echo x | {cmd}");
         let decision = engine(vec![allow_all()]).evaluate(&cmd, &ctx()).await;
         assert!(
@@ -244,6 +315,8 @@ async fn test_here_string_to_stdin_notations_is_denied() {
         "bash /dev/./stdin",
         "bash /dev/std*",
         "bash /dev/fd/[0-9]",
+        "bash ~/stdin",
+        "source ~root/fd/0",
         "source /dev//stdin",
         ". /proc/self/fd/../fd/0",
         // Code in an argument next to a read from stdin.

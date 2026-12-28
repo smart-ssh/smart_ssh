@@ -374,22 +374,31 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    und im Bündel: `python3 -i`, `python3 -iu`), Node (`-i`,
    `--interactive`) und PHP (`-a`); `csh -t` und `csh -i`; den Debugger von Perl
    (`perl -d`) und Python-Module, die Befehle von der Standardeingabe lesen
-   (`python3 -m pdb`, `-m code`, `-m asyncio`, `-m sqlite3`); und einen Pfad, der die Standardeingabe
+   (`python3 -m pdb`, `-m code`, `-m asyncio`, `-m sqlite3`, auch als
+   Untermodul wie `-m asyncio.__main__`); und einen Pfad, der die Standardeingabe
    benennt (`-`, `/dev/stdin`, `/dev/fd/N`, `/proc/…/fd/N`), auch bei
    `source` und `.`. Ein Pfad wird allein als Text normalisiert, ohne
    Dateisystemzugriff: Mehrfach-Schrägstriche und `.` fallen weg, `..`
    entfernt die Komponente davor (`//dev/./stdin`, `/dev/fd/../stdin`). Es
    zählt auch der Pfad, wie er geschrieben ist (ein `..` hinter
    `/dev/fd/` bleibt Standardeingabe). Ein relatives Wort mit führendem
-   `..`, ein Wort hinter dem Home-Verzeichnis (`~/../..`, `$HOME/..`) und
-   `/proc/<pid>/root` oder `/proc/<pid>/cwd` können zur Wurzel führen; die
-   Auflösung beginnt dort neu an der Wurzel. Ein führendes `--` bei
+   `..` kann zur Wurzel führen, ebenso `/proc/<pid>/root` und
+   `/proc/<pid>/cwd`; die Auflösung beginnt dort neu an der Wurzel.
+   Ein führendes `~`, `~name`, `$HOME` oder `${HOME}` steht für ein
+   beliebiges Verzeichnis: Das Wort zählt, wenn der Rest ab der Wurzel oder
+   als Ende eines dieser Namen die Standardeingabe benennt (`~/dev/stdin`,
+   `~/stdin`, `~name/fd/0`, `$HOME/0`), als Ende nur mit `stdin` oder einer
+   Deskriptornummer am Schluss. Auch ein `root` oder `cwd` dahinter führt
+   zur Wurzel (`~/self/root/dev/stdin`). Ein führendes `--` bei
    `source` und `.` beendet deren Optionen. Ein
    Skriptpfad mit Platzhaltern (`*`, `?`, `[…]`, `{a,b}`, erweiterte Muster
    wie `@(a|b)`), der für einen dieser Namen stehen kann (`/dev/std*`,
    `/dev/fd/[0-9]`, `/proc/*/task/*/fd/0`, `[[:digit:]]`, ein Ausdruck
-   wie `$x` im Muster), zählt ebenfalls als Standardeingabe; ein Muster, das
-   zu aufwendig auszuwerten wäre, und ein überlanges Wort zählen ebenfalls. Steht zusätzlich
+   wie `$x` im Muster), zählt ebenfalls als Standardeingabe; ein Muster, dessen
+   Klammer-Expansion zu groß wäre, und ein überlanges Wort zählen ebenfalls,
+   und eine Komponente mit unvollständiger `[…]`-Klammer kann für jeden Namen
+   stehen. Kein Kommando unterhalb des Längenlimits kann die Auswertung so
+   aufhalten. Steht zusätzlich
    Code in einem Argument (`python3 -i -c "…"`), wird dieser Code wie sonst
    als eigenes Kommando geprüft (ein `Deny` darauf bleibt `Deny`), und der
    Aufruf braucht mindestens `Confirm`. Ein Here-String für einen solchen

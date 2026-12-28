@@ -1,0 +1,30 @@
+# 0187 – Recognising names of standard input in a word
+
+## Context
+
+The filter has to decide, from the text of one word, whether a shell or
+`source` could read its code from standard input (spec 0002 §4). The word can
+use brace lists, wildcards, a home directory and `..`. The decision must only
+err towards asking, and must not take noticeably long for any command below the
+length limit.
+
+## Decision
+
+- Each component is compiled once into the set of known names it can stand for;
+  all later steps cost the same whatever its length.
+- Brace expansion is the only step that grows the input. It is capped at 2048
+  produced characters per word; above that the word counts as stdin.
+- Extended groups (`@(…)`) are read as `*`. A component with an unfinished
+  bracket expression matches any name.
+- Wildcards are only expanded for the script word and option values, not for
+  the arguments of a script.
+- A home directory is any directory: the rest of the word also counts when it
+  is the end of a name of stdin, provided it ends in `stdin` or a descriptor
+  number. Without that condition every `~/script` would ask.
+- `+s` counts like `-s`, although not every shell documents it.
+
+## Consequences
+
+Some unusual words ask for confirmation although no shell would read stdin for
+them (a very large brace list, a file called `[`, `~/fd/0`). Relative names that
+reach stdin only from a particular working directory are not recognised.

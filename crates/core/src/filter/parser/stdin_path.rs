@@ -3,34 +3,31 @@
 //! A word is read as a path of components (see [`Path`]) and compared with
 //! the shapes of the names of stdin (see [`SHAPES`]). Two readings count:
 //! the components as written, and the components with `.` and `..`
-//! resolved by text (a path behind `~` or `$HOME` is also read from the
-//! root, as `HOME=/` would have it). Either one is enough, because a `..` behind a symlink
-//! (`/dev/fd/..`) leads somewhere else than the text says, and only the
-//! reading as written is certain to be stricter than before.
+//! resolved by text. Either one is enough, because a `..` behind a symlink
+//! (`/dev/fd/..`) leads somewhere else than the text says.
+//!
+//! The work for a word is linear in its length, except for brace expansion,
+//! which is capped at [`MAX_EXPANDED`] characters. A word over a limit
+//! counts as stdin.
 
 /// Whether `operands` (the words after the options) name the process's own
 /// stdin. The first operand is the script, so a wildcard in it counts (see
-/// [`is_stdin_path`]); later ones are arguments of the script and only count
-/// when they name stdin literally. Conservative: `bash x.sh /dev/stdin` still
-/// counts, which only costs a confirmation.
+/// [`is_stdin_path`]); later ones are arguments of the script and count only
+/// when they name stdin as a path (wildcards are not expanded, `.` and `..`
+/// are resolved by text). Conservative: `bash x.sh /dev/stdin` still counts,
+/// which only costs a confirmation.
 pub(super) fn rest_names_stdin(operands: &[String]) -> bool {
-    let mut work = Work::new();
-    let found = operands.iter().enumerate().any(|(index, word)| {
-        if index == 0 {
-            matches_stdin(word, true, &mut work)
-        } else {
-            matches_stdin(word, false, &mut work)
-        }
-    });
-    found || work.exhausted
+    operands
+        .iter()
+        .enumerate()
+        .any(|(index, word)| matches_stdin(word, index == 0))
 }
 
 /// An argument that names the process's own stdin, or that is a pattern the
 /// shell could expand to such a name (`/dev/std*`, `/dev/fd/[0-9]`,
 /// `/dev/{stdin,null}`, `/proc/*/fd/0`).
 pub(super) fn is_stdin_path(word: &str) -> bool {
-    let mut work = Work::new();
-    matches_stdin(word, true, &mut work) || work.exhausted
+    matches_stdin(word, true)
 }
 
 /// The names of stdin as a text: `-`, `/dev/stdin`, `/dev/fd/…`,
@@ -41,51 +38,13 @@ fn names_stdin_text(word: &str) -> bool {
         || (word.starts_with("/proc/") && word.contains("/fd/"))
 }
 
-/// A word longer than this, or a pattern that needs more steps, is taken for
-/// stdin.
+/// A longer word is taken for stdin.
 const MAX_WORD: usize = 2048;
-/// The number of brace expansion steps for one word.
-const MAX_STEPS: usize = 4096;
-/// The work one call may spend on matching components (about one unit per
-/// character looked at). A call that needs more is taken for stdin.
-const MAX_WORK: usize = 2_000_000;
+/// The characters the brace expansion of one word may produce, intermediate
+/// words included. A pattern that needs more is taken for stdin.
+const MAX_EXPANDED: usize = 2048;
 
-/// The shared work budget of one call, with what was already computed: the
-/// alternatives of a brace pattern repeat most of their components.
-struct Work {
-    left: usize,
-    exhausted: bool,
-    tokens: std::collections::HashMap<String, std::rc::Rc<Vec<Token>>>,
-    matches: std::collections::HashMap<(String, String), bool>,
-}
-
-impl Work {
-    fn new() -> Work {
-        Work {
-            left: MAX_WORK,
-            exhausted: false,
-            tokens: std::collections::HashMap::new(),
-            matches: std::collections::HashMap::new(),
-        }
-    }
-
-    /// Spends `units`; `false` (and `exhausted`) once the budget is gone.
-    fn spend(&mut self, units: usize) -> bool {
-        match self.left.checked_sub(units) {
-            Some(left) if !self.exhausted => {
-                self.left = left;
-                true
-            }
-            _ => {
-                self.exhausted = true;
-                self.left = 0;
-                false
-            }
-        }
-    }
-}
-
-fn matches_stdin(word: &str, patterns: bool, work: &mut Work) -> bool {
+fn matches_stdin(word: &str, patterns: bool) -> bool {
     if names_stdin_text(word) || word.len() > MAX_WORD {
         return true;
     }
@@ -100,20 +59,71 @@ fn matches_stdin(word: &str, patterns: bool, work: &mut Work) -> bool {
     };
     alternatives.iter().any(|alternative| {
         let path = Path::parse(&extglob_as_star(alternative), patterns);
-        path.names_stdin(work) || path.resolved(work).names_stdin(work)
+        path.names_stdin() || path.resolved().names_stdin()
     })
 }
 
+/// The component names the shapes and prefixes are made of; a [`Component`]
+/// records which of them it can stand for.
+const NAMES: [&str; 8] = ["dev", "stdin", "fd", "proc", "root", "cwd", "task", "-"];
+
+/// What one written component can stand for. It is worked out once, so
+/// comparing it later costs the same whatever its length.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Component {
+    /// One bit for each entry of [`NAMES`] it matches.
+    names: u8,
+    /// Whether it can be the number of a file descriptor.
+    number: bool,
+    wildcard: bool,
+    /// Whether it is `..`.
+    parent: bool,
+}
+
+impl Component {
+    fn new(text: &str) -> Component {
+        let tokens = tokens(text);
+        let names = NAMES.iter().enumerate().fold(0, |bits, (index, name)| {
+            bits | (u8::from(glob_matches(&tokens, name)) << index)
+        });
+        Component {
+            names,
+            number: tokens.iter().all(Token::can_be_digit),
+            wildcard: text.contains(['*', '?', '[']),
+            parent: text == "..",
+        }
+    }
+
+    fn is(self, name: &str) -> bool {
+        NAMES
+            .iter()
+            .position(|&n| n == name)
+            .is_some_and(|index| self.names & (1 << index) != 0)
+    }
+}
+
 /// One component of a path.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Part {
     /// A name, or a pattern for one.
-    Name(String),
-    /// The home directory (`~`, `~user`, `$HOME`): one or more components.
+    Name(Component),
+    /// The home directory (`~`, `~user`, `$HOME`): any directory, so zero or
+    /// more components.
     Home,
     /// Zero or more components of unknown name (an expansion in a pattern,
     /// `**`).
     Any,
+}
+
+impl Part {
+    /// Whether this part can be `name`: `Some(true)` if it is written out,
+    /// `Some(false)` if a wildcard or an unknown part can stand for it.
+    fn can_be(self, name: &str) -> Option<bool> {
+        match self {
+            Part::Name(c) => c.is(name).then_some(!c.wildcard),
+            Part::Home | Part::Any => Some(false),
+        }
+    }
 }
 
 /// A word as a path. `rooted` is whether it can start at the root.
@@ -138,7 +148,7 @@ impl Path {
                 {
                     Part::Any
                 } else {
-                    Part::Name(c.to_string())
+                    Part::Name(Component::new(c))
                 }
             })
             .collect();
@@ -151,16 +161,16 @@ impl Path {
     /// The path with `.` and `..` resolved by text. What cannot be resolved
     /// fails closed: a `..` before the first name of a relative path or
     /// behind a home directory can reach the root, so the path counts as
-    /// rooted; `/proc/<pid>/root` and `/proc/<pid>/cwd` lead back to the
-    /// root or to a directory not known by text, so what follows them is
-    /// matched like a path from the root.
-    fn resolved(&self, work: &mut Work) -> Path {
+    /// rooted. `/proc/<pid>/root` leads back to the root; the target of
+    /// `/proc/<pid>/cwd` is not known by text, so it is treated as the root
+    /// too.
+    fn resolved(&self) -> Path {
         let mut rooted = self.rooted;
         let mut out: Vec<Part> = Vec::new();
-        for part in &self.parts {
-            if *part != Part::Name("..".to_string()) {
-                out.push(part.clone());
-                if let Some(exact) = starts_over(&out, work) {
+        for &part in &self.parts {
+            if !matches!(part, Part::Name(c) if c.parent) {
+                out.push(part);
+                if let Some(exact) = starts_over(&out) {
                     out.clear();
                     if !exact {
                         out.push(Part::Any);
@@ -184,56 +194,55 @@ impl Path {
         Path { rooted, parts: out }
     }
 
-    fn names_stdin(&self, work: &mut Work) -> bool {
-        // The home directory can be the root (`HOME=/`), so what follows it
-        // is also read as a path from the root (`~/dev/stdin`).
-        if self.parts.first() == Some(&Part::Home) {
-            let from_root = Path {
-                rooted: true,
-                parts: self.parts[1..].to_vec(),
-            };
-            if from_root.names_stdin(work) {
+    fn names_stdin(&self) -> bool {
+        let (unknown_start, parts) = match self.parts.split_first() {
+            Some((Part::Home, tail)) => (true, tail),
+            first => (matches!(first, Some((Part::Any, _))), &self.parts[..]),
+        };
+        // Behind an unknown directory, a `root` or `cwd` component can be
+        // the one of `/proc/<pid>`: what follows is read from the root.
+        let mut from_root = vec![0];
+        if unknown_start {
+            from_root.extend(parts.iter().enumerate().filter_map(|(index, part)| {
+                let leads_back = matches!(part, Part::Name(c) if c.is("root") || c.is("cwd"));
+                leads_back.then_some(index + 1)
+            }));
+        }
+        let home = self.parts.first() == Some(&Part::Home);
+        SHAPES.iter().any(|(needs_root, shape)| {
+            let anchored = self.rooted || !needs_root || (home && *needs_root);
+            let starts = from_root.iter().map(|&i| (i, 0));
+            if anchored && intersects(parts, shape, starts, false) {
                 return true;
             }
-        }
-        let mut parts: Vec<Part> = Vec::new();
-        for part in &self.parts {
-            if *part == Part::Home {
-                parts.extend([Part::Name("*".to_string()), Part::Any]);
-            } else {
-                parts.push(part.clone());
-            }
-        }
-        SHAPES.iter().any(|(needs_root, shape)| {
-            (self.rooted || !needs_root) && intersects(&parts, shape, work)
+            // A home directory can be any directory on the way to stdin
+            // (`~/stdin` with `HOME=/dev`), so what follows it may match the
+            // end of a shape. It has to end in `stdin` or a descriptor
+            // number.
+            let Some(end) = shape.iter().rposition(|i| !matches!(i, Item::Star)) else {
+                return false;
+            };
+            home && *needs_root
+                && intersects(parts, &shape[..=end], (1..=end).map(|j| (0, j)), true)
         })
     }
 }
 
 /// Whether `path` is `/proc/<pid>/root`, `/proc/<pid>/cwd` or the same
-/// behind `task/<tid>`: a name that leads back to the root or to a
-/// directory not known by text. `Some(true)` if the names are written out,
-/// `Some(false)` if a wildcard can stand for them.
-fn starts_over(path: &[Part], work: &mut Work) -> Option<bool> {
-    let mut is = |part: &Part, text: &str| match part {
-        Part::Name(n) => Some(n == text).filter(|&exact| exact).or_else(|| {
-            n.contains(['*', '?', '['])
-                .then_some(false)
-                .filter(|_| glob_matches(work, n, text))
-        }),
-        _ => Some(false),
-    };
+/// behind `task/<tid>`. `Some(true)` if the names are written out,
+/// `Some(false)` if a wildcard or an unknown part can stand for them.
+fn starts_over(path: &[Part]) -> Option<bool> {
     let last = match path.len() {
         3 => 2,
-        5 if is(&path[2], "task").is_some() => 4,
+        5 if path[2].can_be("task").is_some() => 4,
         _ => return None,
     };
-    let steps = [
-        is(&path[0], "proc"),
-        is(&path[last], "root").or(is(&path[last], "cwd")),
-    ];
-    let exact = steps.iter().all(|step| *step == Some(true));
-    steps.iter().all(Option::is_some).then_some(exact)
+    let proc = path[0].can_be("proc")?;
+    let target = match path[last].can_be("root") {
+        Some(exact) => exact,
+        None => path[last].can_be("cwd")?,
+    };
+    Some(proc && target)
 }
 
 /// One item of a shape of a name of stdin.
@@ -267,16 +276,21 @@ const SHAPES: &[(bool, &[Item])] = &[
     (false, &[Item::Name("-")]),
 ];
 
-/// Whether some name matches both `parts` and `shape`.
-fn intersects(parts: &[Part], shape: &[Item], work: &mut Work) -> bool {
+/// Whether some name matches both `parts` and `shape`, beginning at one of
+/// the positions in `starts`. With `numbers`, [`Item::One`] only takes a
+/// component that can be a descriptor number. Each pair of positions is
+/// visited once.
+fn intersects(
+    parts: &[Part],
+    shape: &[Item],
+    starts: impl Iterator<Item = (usize, usize)>,
+    numbers: bool,
+) -> bool {
     let mut seen = std::collections::HashSet::new();
-    let mut todo = vec![(0usize, 0usize)];
+    let mut todo: Vec<(usize, usize)> = starts.collect();
     while let Some((i, j)) = todo.pop() {
         if !seen.insert((i, j)) {
             continue;
-        }
-        if !work.spend(1) {
-            return true;
         }
         if i == parts.len() && shape[j..].iter().all(|item| matches!(item, Item::Star)) {
             return true;
@@ -288,12 +302,12 @@ fn intersects(parts: &[Part], shape: &[Item], work: &mut Work) -> bool {
             todo.push((i, j + 1));
         }
         match (parts.get(i), shape.get(j)) {
-            (Some(Part::Name(pattern)), Some(Item::Name(name)))
-                if glob_matches(work, pattern, name) =>
-            {
+            (Some(Part::Name(c)), Some(Item::Name(name))) if c.is(name) => {
                 todo.push((i + 1, j + 1));
             }
-            (Some(Part::Name(_)), Some(Item::One)) => todo.push((i + 1, j + 1)),
+            (Some(Part::Name(c)), Some(Item::One)) if c.number || !numbers => {
+                todo.push((i + 1, j + 1));
+            }
             (Some(Part::Name(_)), Some(Item::Star)) => todo.push((i + 1, j)),
             (Some(Part::Any), Some(Item::Name(_) | Item::One)) => todo.push((i, j + 1)),
             _ => {}
@@ -303,100 +317,107 @@ fn intersects(parts: &[Part], shape: &[Item], work: &mut Work) -> bool {
 }
 
 /// The words a brace pattern stands for (`/dev/{stdin,null}`). A numeric
-/// sequence (`{0..3}`) becomes `*`; a pattern that needs more than
-/// [`MAX_STEPS`] expansion steps becomes `**`, which matches at least as
-/// much.
+/// sequence (`{0..3}`) becomes `*`. A pattern that produces more than
+/// [`MAX_EXPANDED`] characters becomes `**`, which matches at least as much.
 fn brace_alternatives(word: &str) -> Vec<String> {
-    let mut budget = MAX_STEPS;
-    match expand_braces(word, &mut budget) {
-        Some(words) => words
-            .into_iter()
-            .map(|w| w.replace('\u{1}', "{").replace('\u{2}', "}"))
-            .collect(),
-        None => vec!["**".to_string()],
+    let mut left = MAX_EXPANDED;
+    let mut todo = vec![word.to_string()];
+    let mut done = Vec::new();
+    while let Some(word) = todo.pop() {
+        let chars: Vec<char> = word.chars().collect();
+        let Some(group) = first_brace_group(&chars) else {
+            done.push(word);
+            continue;
+        };
+        let head: String = chars[..group.open].iter().collect();
+        let tail: String = chars[group.close + 1..].iter().collect();
+        let options: Vec<String> = if group.commas.is_empty() {
+            vec!["*".to_string()]
+        } else {
+            let mut bounds = vec![group.open];
+            bounds.extend(&group.commas);
+            bounds.push(group.close);
+            bounds
+                .windows(2)
+                .map(|w| chars[w[0] + 1..w[1]].iter().collect())
+                .collect()
+        };
+        for option in options {
+            // Charged before it is built.
+            let Some(rest) = left.checked_sub(head.len() + option.len() + tail.len()) else {
+                return vec!["**".to_string()];
+            };
+            left = rest;
+            todo.push(format!("{head}{option}{tail}"));
+        }
     }
+    done
 }
 
-/// [`brace_alternatives`] with a brace group that is not a list kept as
-/// `\u{1}…\u{2}` so the recursion does not read it again; `None` when the
-/// budget of steps is used up.
-fn expand_braces(word: &str, budget: &mut usize) -> Option<Vec<String>> {
-    *budget = budget.checked_sub(1)?;
-    let chars: Vec<char> = word.chars().collect();
-    let Some(open) = chars.iter().position(|&c| c == '{') else {
-        return Some(vec![word.to_string()]);
-    };
-    let mut depth = 0usize;
-    let mut close = None;
-    let mut commas: Vec<usize> = Vec::new();
-    for (pos, &c) in chars.iter().enumerate().skip(open) {
+/// A closed brace group with the positions of its own commas.
+struct BraceGroup {
+    open: usize,
+    close: usize,
+    commas: Vec<usize>,
+}
+
+/// The leftmost brace group that expands: a list, or else a sequence. Any
+/// other group stays as it is written. One pass over `chars`.
+fn first_brace_group(chars: &[char]) -> Option<BraceGroup> {
+    let mut open: Vec<(usize, Vec<usize>)> = Vec::new();
+    let mut last_dots = None;
+    let mut first: Option<BraceGroup> = None;
+    for (pos, &c) in chars.iter().enumerate() {
         match c {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    close = Some(pos);
-                    break;
+            '{' => open.push((pos, Vec::new())),
+            ',' => {
+                if let Some((_, commas)) = open.last_mut() {
+                    commas.push(pos);
                 }
             }
-            ',' if depth == 1 => commas.push(pos),
+            '.' if chars.get(pos + 1) == Some(&'.') => last_dots = Some(pos),
+            '}' => {
+                let Some((start, commas)) = open.pop() else {
+                    continue;
+                };
+                let expands = !commas.is_empty() || last_dots.is_some_and(|dots| dots > start);
+                if expands && first.as_ref().is_none_or(|group| start < group.open) {
+                    first = Some(BraceGroup {
+                        open: start,
+                        close: pos,
+                        commas,
+                    });
+                }
+            }
             _ => {}
         }
     }
-    let Some(close) = close else {
-        return Some(vec![word.to_string()]);
-    };
-    let head: String = chars[..open].iter().collect();
-    let tail: String = chars[close + 1..].iter().collect();
-    let inner: String = chars[open + 1..close].iter().collect();
-    let options: Vec<String> = if commas.is_empty() {
-        vec![if inner.contains("..") {
-            "*".to_string()
-        } else {
-            format!("\u{1}{inner}\u{2}")
-        }]
-    } else {
-        let mut bounds = vec![open];
-        bounds.extend(&commas);
-        bounds.push(close);
-        bounds
-            .windows(2)
-            .map(|w| chars[w[0] + 1..w[1]].iter().collect())
-            .collect()
-    };
-    let mut out = Vec::new();
-    for option in options {
-        for rest in expand_braces(&format!("{option}{tail}"), budget)? {
-            out.push(format!("{head}{rest}"));
-        }
-    }
-    Some(out)
+    first
 }
 
 /// `pattern` with every ksh-style extended group (`@(a|b)`, `!(x)`, `+(x)`,
 /// `?(x)`, `*(x)`) replaced by `*`, which matches at least as much.
 fn extglob_as_star(pattern: &str) -> String {
     let chars: Vec<char> = pattern.chars().collect();
+    // For each `(`, the position of its `)`.
+    let mut closes = vec![None; chars.len()];
+    let mut open = Vec::new();
+    for (pos, &c) in chars.iter().enumerate() {
+        match c {
+            '(' => open.push(pos),
+            ')' => {
+                if let Some(start) = open.pop() {
+                    closes[start] = Some(pos);
+                }
+            }
+            _ => {}
+        }
+    }
     let mut out = String::new();
     let mut i = 0;
     while i < chars.len() {
-        if matches!(chars[i], '?' | '*' | '+' | '@' | '!') && chars.get(i + 1) == Some(&'(') {
-            let mut depth = 0usize;
-            let mut end = None;
-            for (pos, &c) in chars.iter().enumerate().skip(i + 1) {
-                match c {
-                    '(' => depth += 1,
-                    ')' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            end = Some(pos);
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            if let Some(end) = end {
+        if matches!(chars[i], '?' | '*' | '+' | '@' | '!') {
+            if let Some(end) = closes.get(i + 1).copied().flatten() {
                 out.push('*');
                 i = end + 1;
                 continue;
@@ -423,11 +444,36 @@ enum Token {
     },
 }
 
-fn tokens(pattern: &str, work: &mut Work) -> Option<Vec<Token>> {
+impl Token {
+    /// Whether the token can match digits only.
+    fn can_be_digit(&self) -> bool {
+        match self {
+            Token::Char(c) => c.is_ascii_digit(),
+            Token::One | Token::Many => true,
+            Token::Set { .. } => ('0'..='9').any(|digit| self.takes(digit)),
+        }
+    }
+
+    /// Whether a token other than [`Token::Many`] matches `c`.
+    fn takes(&self, c: char) -> bool {
+        match self {
+            Token::Char(p) => *p == c,
+            Token::One | Token::Many => true,
+            Token::Set {
+                negated,
+                any,
+                items,
+            } => *any || items.iter().any(|&(low, high)| low <= c && c <= high) != *negated,
+        }
+    }
+}
+
+/// The compiled form of a component pattern. A `[` that does not start a
+/// complete bracket expression makes the whole component match anything
+/// (fail closed); it also keeps this to one pass, as no later `[` is scanned
+/// again.
+fn tokens(pattern: &str) -> Vec<Token> {
     let chars: Vec<char> = pattern.chars().collect();
-    work.spend(chars.len()).then_some(())?;
-    // A `[` behind the last `]` cannot be closed: no scan for it.
-    let last_close = chars.iter().rposition(|&c| c == ']');
     let mut out: Vec<Token> = Vec::new();
     let mut i = 0;
     while i < chars.len() {
@@ -443,31 +489,21 @@ fn tokens(pattern: &str, work: &mut Work) -> Option<Vec<Token>> {
                 out.push(Token::Char(chars[i]));
             }
             '[' => {
-                // A scan that fails has looked at the rest of the pattern.
-                let closable = last_close.is_some_and(|close| close > i);
-                let found = if closable {
-                    work.spend(chars.len() - i).then_some(())?;
-                    set(&chars, i)
-                } else {
-                    None
+                let Some((token, end)) = set(&chars, i) else {
+                    return vec![Token::Many];
                 };
-                match found {
-                    Some((token, end)) => {
-                        out.push(token);
-                        i = end;
-                    }
-                    None => out.push(Token::Char('[')),
-                }
+                out.push(token);
+                i = end;
             }
             c => out.push(Token::Char(c)),
         }
         i += 1;
     }
-    Some(out)
+    out
 }
 
 /// The bracket expression at `chars[start]` and the index of its closing
-/// `]`; `None` if it is not closed (a literal `[`).
+/// `]`; `None` if it is not closed.
 fn set(chars: &[char], start: usize) -> Option<(Token, usize)> {
     let mut i = start + 1;
     let negated = matches!(chars.get(i), Some('!' | '^'));
@@ -513,68 +549,27 @@ fn set(chars: &[char], start: usize) -> Option<(Token, usize)> {
     }
 }
 
-/// Shell pattern matching of the component `text` against `pattern` (`*`,
-/// `?`, `[...]`, backslash escape). It works through the text once per
-/// pattern element, so a long run of `*` costs no more than a short one; a
-/// pattern longer than [`MAX_WORD`] matches, and so does every pattern once
-/// the shared budget `work` is used up. Each pair is computed once.
-fn glob_matches(work: &mut Work, pattern: &str, text: &str) -> bool {
-    if pattern.len() > MAX_WORD {
-        return true;
-    }
-    let key = (pattern.to_string(), text.to_string());
-    if let Some(&hit) = work.matches.get(&key) {
-        return hit;
-    }
-    let compiled = match work.tokens.get(pattern) {
-        Some(tokens) => tokens.clone(),
-        None => match tokens(pattern, work) {
-            Some(tokens) => {
-                let tokens = std::rc::Rc::new(tokens);
-                work.tokens.insert(pattern.to_string(), tokens.clone());
-                tokens
-            }
-            None => return true,
-        },
-    };
-    let text: Vec<char> = text.chars().collect();
-    if !work.spend(compiled.len() * (text.len() + 1)) {
-        return true;
-    }
+/// Shell pattern matching of a short `name` against a compiled component
+/// pattern. It works through the name once per token, so a long run of `*`
+/// costs no more than a short one.
+fn glob_matches(pattern: &[Token], name: &str) -> bool {
+    let name: Vec<char> = name.chars().collect();
     // `reach[n]`: the tokens so far can consume the first `n` characters.
-    let mut reach = vec![false; text.len() + 1];
+    let mut reach = vec![false; name.len() + 1];
     reach[0] = true;
-    for token in compiled.iter() {
-        let mut next = vec![false; text.len() + 1];
-        for n in 0..=text.len() {
+    for token in pattern {
+        let mut next = vec![false; name.len() + 1];
+        for n in 0..=name.len() {
             if !reach[n] {
                 continue;
             }
-            match token {
-                Token::Many => next[n..].iter_mut().for_each(|r| *r = true),
-                _ => {
-                    if let Some(&c) = text.get(n) {
-                        let hit = match token {
-                            Token::Char(p) => *p == c,
-                            Token::One => true,
-                            Token::Set {
-                                negated,
-                                any,
-                                items,
-                            } => {
-                                *any || items.iter().any(|&(low, high)| low <= c && c <= high)
-                                    != *negated
-                            }
-                            Token::Many => unreachable!(),
-                        };
-                        next[n + 1] |= hit;
-                    }
-                }
+            if matches!(token, Token::Many) {
+                next[n..].iter_mut().for_each(|r| *r = true);
+            } else if name.get(n).is_some_and(|&c| token.takes(c)) {
+                next[n + 1] = true;
             }
         }
         reach = next;
     }
-    let hit = reach[text.len()];
-    work.matches.insert(key, hit);
-    hit
+    reach[name.len()]
 }
