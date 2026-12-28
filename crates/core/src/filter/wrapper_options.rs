@@ -1,19 +1,16 @@
-//! The pass-through wrappers, the option arguments of these wrappers (Issue
-//! #1230), of `sudo`/`doas` (Issue #1208) and of `env`, and the assignments
+//! The pass-through wrappers, the option arguments of these wrappers, of
+//! `sudo`/`doas` and of `env`, and the assignments
 //! `env` and `sudo` take from their arguments.
 
-/// Bekannte "durchreichende" Kommandos — sie führen ihr letztes Argument
-/// unverändert als Kommando aus, ändern selbst aber nichts an der
+/// Bekannte "durchreichende" Kommandos — sie führen das Kommando, das nach
+/// ihren Optionen und Argumenten folgt, unverändert aus, ändern selbst aber nichts an der
 /// eigentlichen Aktion. Nicht erschöpfend (kein vollständiger CLI-Parser für
 /// jeden Wrapper), deckt aber die in der Praxis üblichen
 /// Verschleierungsversuche gegen die Hard-Blacklist ab (Spec 0002, Abschnitt
 /// 3.1: "unabhängig von Nutzerregeln" — eine fest verdrahtete Blacklist, die
 /// ein simples `env rm -rf /` nicht erkennt, hält dieses Versprechen nicht).
-/// Erweitert um `timeout`/`xargs`/`setsid`/`stdbuf`/`ionice`/`chroot`/
-/// `flock`/`busybox`/`script` (unabhängiger Review-Pass, Spec 0013) und um
-/// `systemd-run`/`taskset`/`nsenter`/`chrt`/`unshare`/`setpriv`/`pkexec`/
-/// `run0` (Optionen:
-/// [`passthrough_option_table`]).
+/// Optionen der Wrapper: [`wrapper_option_takes_value`] (kurze Tabellen) und
+/// [`passthrough_option_table`] (Wrapper mit eigener Optionstabelle).
 pub(super) const PASSTHROUGH_WRAPPERS: &[&str] = &[
     "env",
     "nice",
@@ -45,20 +42,22 @@ pub(super) const PASSTHROUGH_WRAPPERS: &[&str] = &[
 /// Wrapper, die vor dem eigentlichen Kommando genau EIN positionales (nicht
 /// mit `-` beginnendes) Pflichtargument erwarten — die Zeitdauer bei
 /// `timeout`, das neue Wurzelverzeichnis bei `chroot`, die Lock-Datei bei
-/// `flock`, die CPU-Maske bei `taskset`, die Priorität bei `chrt`. Ohne diese Sonderbehandlung würde
-/// z. B. `timeout 5 rm -rf /` das positionale `5` fälschlich als
+/// `flock`, die CPU-Maske bei `taskset`, die Priorität bei `chrt`. Ohne diese
+/// Sonderbehandlung würde z. B. `timeout 5 rm -rf /` das positionale `5` fälschlich als
 /// Kommandoname auffassen und die Wrapper-Erkennung dort abbrechen.
 pub(super) const WRAPPERS_WITH_ONE_POSITIONAL_ARG: &[&str] =
     &["timeout", "chroot", "flock", "taskset", "chrt"];
 
-/// Shared by the effective-command resolution and the `sftp-server` word
-/// check (Issue #1230), so the two cannot drift apart. `env -S` is left out on
-/// purpose: its argument is a command string that must stay visible.
-///
-/// Whether the (exact, case-sensitive) option `flag` of `program` takes its
-/// argument as the next word. Attached forms (`-oL`, `--signal=KILL`) are
+/// Whether the option `flag` of `program` takes its
+/// argument as the next word. Matching is exact and case-sensitive, except
+/// for `env`, which goes through [`classify_env_option`] (clusters and
+/// abbreviated long options). Attached forms (`-oL`, `--signal=KILL`) are
 /// complete in themselves. Unknown options count as complete: the word after
 /// them stays a candidate for the command, which only escalates more.
+///
+/// Shared by the effective-command resolution and the `sftp-server` word
+/// check, so the two cannot drift apart. `env -S` is left out on
+/// purpose: its argument is a command string that must stay visible.
 pub(crate) fn wrapper_option_takes_value(program: &str, flag: &str) -> bool {
     let flags: &[&str] = match program {
         "timeout" => &["-s", "--signal", "-k", "--kill-after"],
@@ -99,7 +98,7 @@ pub(crate) fn wrapper_option_takes_value(program: &str, flag: &str) -> bool {
     flags.contains(&flag)
 }
 
-/// Issue #1208: how a `sudo`/`doas` word starting with `-` continues.
+/// How a `sudo`/`doas` word starting with `-` continues.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SudoOption {
     /// `--`: end of options.
@@ -295,20 +294,22 @@ pub(super) fn classify_env_option(word: &str) -> EnvOption {
     }
 }
 
-/// One step of the wrapper stripping in `parser`.
+/// One step of the wrapper stripping in `prefix_strip`.
 pub(super) enum Strip {
-    /// What follows the stripped prefix; `cmd` itself if there is none.
+    /// The rewritten command text (`env`, the split value, then the rest of
+    /// the command); the stripping reads it again.
     Rest(String),
-    /// `word` may become other words than it shows (an `env`/`sudo`
-    /// assignment `A=$x`, an `env -S` value with escapes), the command among
-    /// them; `rest` reads past it.
+    /// `word` may become other words than it shows (an `env -S` value with
+    /// a backslash, `#` or `$`), the command among them; `rest` is the text
+    /// that takes its place, as in `Rest`.
     Expanding { word: String, rest: String },
 }
 
 /// The arguments `env -S VALUE REST…` runs with, as text for the wrapper
 /// stripping: `\_` separates arguments like a space, `\c` ends the value and
-/// so does a `#` comment at the start of a word. Other escapes, a comment or
-/// `${…}` leave the command word unknown.
+/// so does a `#` comment at the start of a word. If the value contains any
+/// backslash, `#` or `$`, the command word is unknown (`Strip::Expanding`),
+/// whatever the text above made of it.
 pub(super) fn env_split_string(value: &str, rest: &str) -> Strip {
     let text = value
         .split("\\c")
@@ -448,7 +449,8 @@ pub(super) fn classify_option(table: &OptionTable, word: &str) -> OptionWord {
 
 /// The option table of the pass-through wrappers that run their arguments
 /// as a command and are read by a table (`systemd-run`, `taskset`,
-/// `nsenter`, `chrt`); `None` for the others.
+/// `nsenter`, `chrt`, `unshare`, `setpriv`, `pkexec`, `run0`); `None` for
+/// the others.
 pub(super) fn passthrough_option_table(program: &str) -> Option<&'static OptionTable> {
     match program {
         "systemd-run" => Some(&SYSTEMD_RUN_OPTIONS),

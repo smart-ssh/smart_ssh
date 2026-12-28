@@ -1,14 +1,27 @@
 # CLA check for pull requests (see CLA.md and CONTRIBUTING.md).
 #
 # pull_request_target runs with the base repository's permissions so the bot can
-# comment and set a status on pull requests from forks. This workflow never
-# checks out or runs code from the pull request.
+# comment on pull requests from forks. This workflow never
+# checks out or runs code from the pull request, which is the case GitHub's
+# documentation names as acceptable for this event.
+#
+# Actions event policy: GitHub blocks pull_request_target in public repositories
+# by default (startup_failure, "GitHub restricts `pull_request_target` on public
+# repositories by default"). The organization policy "Allow pull_request_target
+# for the CLA check" lifts that for this repository and this workflow file only,
+# for the events pull_request_target and issue_comment. Without it, no change to
+# this file can make the workflow start.
+#
+# Allowlist: the action compares the commit author login, which GraphQL reports
+# with the "[bot]" suffix for GitHub App accounts, against the patterns below.
+# It escapes them, so `*[bot]` matches those app accounts and no per-app entry
+# is needed. Exact app names must not be listed: they never match a "[bot]"
+# login, and as ordinary logins anyone could register them to skip the CLA.
 #
 # Permissions:
 #   contents: write       store signatures/cla.json on the cla-signatures branch
 #   pull-requests: write  comment on the pull request asking for a signature
 #   actions: write        re-run the check after a signature comment
-#   statuses: write       set the commit status of the CLA check
 name: CLA
 
 on:
@@ -21,7 +34,6 @@ permissions:
   contents: write
   pull-requests: write
   actions: write
-  statuses: write
 
 jobs:
   cla:

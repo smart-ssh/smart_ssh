@@ -434,8 +434,8 @@ pub(crate) async fn reconnect_session_inner<R: tauri::Runtime>(
     // From here every exit that is not a success reports `Disconnected`
     // again (the claim resets the session state when dropped).
     let result = async {
-        // A confirmation waiting at the time of the drop is rejected, never
-        // executed on the new connection (fail closed, as on close).
+        // Every confirmation waiting on this session at the time of the drop is
+        // rejected, never executed on the new connection (fail closed, as on close).
         session.discard_pending_confirmation_for_reconnect(&state.pending_action_confirmations);
         if let Some(action_id) = session.transport.running_action() {
             let _ = state.running_command_cancellations.resolve(&action_id, ());

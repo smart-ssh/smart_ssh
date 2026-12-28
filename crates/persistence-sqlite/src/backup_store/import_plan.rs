@@ -1,6 +1,7 @@
 //! The input and the result of the import transaction.
 
 use super::DatabaseSnapshot;
+use crate::security_store::HostKeyRecord;
 
 /// What an import writes (Spec 0109, I4, I5). The content is already
 /// validated by the caller.
@@ -13,8 +14,9 @@ pub struct ImportPlan {
     pub archive_folder: Option<String>,
     /// Timestamp (RFC 3339) for the rows created for the archive.
     pub now: String,
-    /// JSON of the host keys to write after the commit (I5).
-    pub pending_host_keys: String,
+    /// The trusted host keys that replace the `known_host_keys` rows in the
+    /// same transaction (I5). Unique per host, port and algorithm.
+    pub host_keys: Vec<HostKeyRecord>,
 }
 
 /// Counts of what the archive step moved.

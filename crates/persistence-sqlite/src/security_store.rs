@@ -58,6 +58,25 @@ pub(crate) async fn checkpoint_truncate(pool: &SqlitePool) -> PersistenceResult<
     Ok(())
 }
 
+/// The security setting that holds the program per file type for "Open
+/// locally" (Spec 0054, part 5).
+pub const FILE_TYPE_PROGRAMS_KEY: &str = "fileTypeDefaultApps";
+
+/// Creates `security_programs_settled` with its row inside the transaction
+/// that marks a new database (store.rs). Same definition as migration 0040; a
+/// test compares the two.
+pub(crate) async fn mark_programs_settled(
+    tx: &mut sqlx::SqliteConnection,
+) -> PersistenceResult<()> {
+    sqlx::query("CREATE TABLE IF NOT EXISTS security_programs_settled (id INTEGER PRIMARY KEY CHECK (id = 1))")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT OR IGNORE INTO security_programs_settled (id) VALUES (1)")
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
 impl SqliteSecurityStore {
     pub fn new(pool: SqlitePool, handle: Handle) -> Self {
         Self { pool, handle }
@@ -68,6 +87,25 @@ impl SqliteSecurityStore {
     /// calls fail.
     pub async fn close(&self) {
         self.pool.close().await;
+    }
+
+    /// Test-only: makes `host_keys` fail (the table is renamed away) until
+    /// `restore_host_key_reads_for_tests` runs; the keys stay in the file.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn break_host_key_reads_for_tests(&self) {
+        sqlx::query("ALTER TABLE known_host_keys RENAME TO known_host_keys_away")
+            .execute(&self.pool)
+            .await
+            .expect("test database renames the host key table");
+    }
+
+    /// Test-only: undoes `break_host_key_reads_for_tests`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn restore_host_key_reads_for_tests(&self) {
+        sqlx::query("ALTER TABLE known_host_keys_away RENAME TO known_host_keys")
+            .execute(&self.pool)
+            .await
+            .expect("test database renames the host key table");
     }
 
     pub async fn migration_state(&self) -> PersistenceResult<SecurityMigrationState> {
@@ -81,6 +119,17 @@ impl SqliteSecurityStore {
             host_keys_done: row.get::<i64, _>("host_keys_done") != 0,
             mcp_token_done: row.get::<i64, _>("mcp_token_done") != 0,
         })
+    }
+
+    /// Whether the program per file type is settled without a legacy file: a
+    /// database created empty carries the row from its creation on (written
+    /// with the move markers, in one transaction). Without the row, the
+    /// start-up may take over the entry of `settings.json` once.
+    pub async fn programs_settled(&self) -> PersistenceResult<bool> {
+        let row = sqlx::query("SELECT COUNT(*) AS n FROM security_programs_settled WHERE id = 1")
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(row.get::<i64, _>("n") != 0)
     }
 
     pub async fn mark_settings_done(&self) -> PersistenceResult<()> {
@@ -159,24 +208,8 @@ impl SqliteSecurityStore {
     // ----- trusted host keys -------------------------------------------
 
     pub async fn host_keys(&self) -> PersistenceResult<Vec<HostKeyRecord>> {
-        let rows = sqlx::query(
-            "SELECT host, port, algorithm, raw_key FROM known_host_keys \
-             ORDER BY host, port, algorithm",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        rows.into_iter()
-            .map(|row| {
-                let port: i64 = row.get("port");
-                let port = u16::try_from(port).map_err(decode_error)?;
-                Ok((
-                    row.get("host"),
-                    port,
-                    row.get("algorithm"),
-                    row.get("raw_key"),
-                ))
-            })
-            .collect()
+        let mut conn = self.pool.acquire().await?;
+        host_keys_in(&mut conn).await
     }
 
     /// Stores `raw_key`, replacing the key of the same host, port and algorithm.
@@ -203,21 +236,7 @@ impl SqliteSecurityStore {
     /// Replaces every trusted key with `records` in one transaction.
     pub async fn replace_host_keys(&self, records: &[HostKeyRecord]) -> PersistenceResult<()> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query("DELETE FROM known_host_keys")
-            .execute(&mut *tx)
-            .await?;
-        for (host, port, algorithm, raw_key) in records {
-            sqlx::query(
-                "INSERT INTO known_host_keys (host, port, algorithm, raw_key) VALUES (?, ?, ?, ?) \
-                 ON CONFLICT(host, port, algorithm) DO UPDATE SET raw_key = excluded.raw_key",
-            )
-            .bind(host)
-            .bind(i64::from(*port))
-            .bind(algorithm)
-            .bind(raw_key)
-            .execute(&mut *tx)
-            .await?;
-        }
+        replace_host_keys_in(&mut tx, records).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -230,6 +249,16 @@ impl SqliteSecurityStore {
             .execute(&self.pool)
             .await?;
         sqlx::query("UPDATE security_data_migration SET settings_done = 0 WHERE id = 1")
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Test-only: the state of a database created empty (see
+    /// [`Self::programs_settled`]).
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn mark_programs_settled_for_tests(&self) -> PersistenceResult<()> {
+        sqlx::query("INSERT OR IGNORE INTO security_programs_settled (id) VALUES (1)")
             .execute(&self.pool)
             .await?;
         Ok(())
@@ -275,11 +304,6 @@ impl SqliteSecurityStore {
         )
     }
 
-    /// [`Self::replace_host_keys`] for synchronous callers.
-    pub fn replace_host_keys_blocking(&self, records: &[HostKeyRecord]) -> PersistenceResult<()> {
-        crate::runtime_bridge::block_on_io(&self.handle, self.replace_host_keys(records))
-    }
-
     /// [`Self::migration_state`] for synchronous callers.
     pub fn migration_state_blocking(&self) -> PersistenceResult<SecurityMigrationState> {
         crate::runtime_bridge::block_on_io(&self.handle, self.migration_state())
@@ -295,4 +319,53 @@ impl SqliteSecurityStore {
     pub fn set_settings_blocking(&self, settings: &[(&str, Value)]) -> PersistenceResult<()> {
         crate::runtime_bridge::block_on_io(&self.handle, self.set_settings(settings))
     }
+}
+
+/// Replaces every trusted key with `records` on the caller's connection, so
+/// the caller decides what shares the transaction (a backup import).
+pub(crate) async fn replace_host_keys_in(
+    conn: &mut sqlx::SqliteConnection,
+    records: &[HostKeyRecord],
+) -> PersistenceResult<()> {
+    sqlx::query("DELETE FROM known_host_keys")
+        .execute(&mut *conn)
+        .await?;
+    for (host, port, algorithm, raw_key) in records {
+        sqlx::query(
+            "INSERT INTO known_host_keys (host, port, algorithm, raw_key) VALUES (?, ?, ?, ?) \
+             ON CONFLICT(host, port, algorithm) DO UPDATE SET raw_key = excluded.raw_key",
+        )
+        .bind(host)
+        .bind(i64::from(*port))
+        .bind(algorithm)
+        .bind(raw_key)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Reads every trusted key on the caller's connection, so a backup writer
+/// sees the rows of its own transaction.
+pub(crate) async fn host_keys_in(
+    conn: &mut sqlx::SqliteConnection,
+) -> PersistenceResult<Vec<HostKeyRecord>> {
+    let rows = sqlx::query(
+        "SELECT host, port, algorithm, raw_key FROM known_host_keys \
+         ORDER BY host, port, algorithm",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            let port: i64 = row.get("port");
+            let port = u16::try_from(port).map_err(decode_error)?;
+            Ok((
+                row.get("host"),
+                port,
+                row.get("algorithm"),
+                row.get("raw_key"),
+            ))
+        })
+        .collect()
 }

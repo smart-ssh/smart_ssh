@@ -336,6 +336,15 @@ async fn run_test_connection(
             raw_key,
             decision,
         }) => {
+            // The stored keys could not be reloaded after an import: the check
+            // refused this host without knowing what is stored, so neither an
+            // "unknown host" nor a "changed key" dialog would be true.
+            if known_key_lookup.restart_required() {
+                return Err(CommandError::with_code(
+                    format!("Verbindung zu {host}:{port} nicht möglich (gespeicherte Host-Keys nicht ladbar, Neustart nötig)"),
+                    crate::connect::host_key_flow::HOST_KEYS_RESTART_REQUIRED,
+                ));
+            }
             let key_type = crate::host_key_store::offered_key_type(&raw_key);
             match decision {
                 HostKeyDecision::Unknown { fingerprint } => TestConnectionResult::HostKeyUnknown {

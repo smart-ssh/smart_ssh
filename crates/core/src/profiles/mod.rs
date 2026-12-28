@@ -1,8 +1,7 @@
 //! Server-Profile, Gruppen, Credentials & LLM-Kontextnotizen.
 //!
 //! Setzt `docs/specs/0003-server-profile-datenmodell.md` um. Reine
-//! Datenmodell-Logik, keine konkrete Persistenz (DB/Keychain) in diesem
-//! Schritt — dafür sorgen `CredentialStore`/`ProfileStore` als Traits,
+//! Datenmodell-Logik, keine konkrete Persistenz (DB/Keychain) — dafür sorgen `CredentialStore`/`ProfileStore` als Traits,
 //! analog zu `PolicyStore` in `crate::filter` (Spec 0002).
 
 mod credentials;

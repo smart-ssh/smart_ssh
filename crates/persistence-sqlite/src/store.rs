@@ -314,8 +314,9 @@ impl SqliteProfileStore {
         // never had a `settings.json` or `host_keys.json` that belongs to it:
         // whatever such a file holds was written without this database's key
         // (Spec 0101, A12.1). All move markers are therefore created as
-        // "done" in one transaction before the first migration, so no crash
-        // window leaves a new database that would adopt those files. Only the
+        // "done" in one transaction before the first migration, together with
+        // the "programs settled" row, so no crash window leaves a new database
+        // that would adopt those files. Only the
         // encrypted start-up path does this (`probe_readable`).
         close_on_error(
             &pool,
@@ -350,7 +351,10 @@ impl SqliteProfileStore {
     /// same as in migration 0034
     /// (`tests_encryption::test_1719_the_marker_table_of_a_new_database_matches_migration_0034`
     /// compares the two). The marker is checkpointed into the main file, so
-    /// removing a leftover `-wal` does not bring the move back.
+    /// removing a leftover `-wal` does not bring the move back. The same
+    /// transaction records that the program per file type is settled
+    /// (`security_programs_settled`, migration 0040), so the start-up never
+    /// adopts that entry of a `settings.json` written without this key.
     pub(crate) async fn mark_new_database_moved(
         pool: &SqlitePool,
         encrypted_startup: bool,
@@ -380,6 +384,7 @@ impl SqliteProfileStore {
             )
             .execute(&mut *tx)
             .await?;
+            crate::security_store::mark_programs_settled(&mut tx).await?;
         }
         tx.commit().await?;
         if has_history == 0 {

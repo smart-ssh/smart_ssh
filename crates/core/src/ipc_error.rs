@@ -10,8 +10,11 @@ use serde::Serialize;
 use crate::entitlements::FeatureLocked;
 use crate::ssh::ConnectStepRecord;
 
+/// The error value of a command result; see the module documentation for
+/// the JSON shape.
 #[derive(Debug, Serialize)]
 pub struct CommandError {
+    /// Human-readable text (the frontend prefers the translation of `code`).
     pub message: String,
     /// Spec 0024, section 5: stable, language-independent identifier the
     /// frontend maps to a translation. Every conversion sets it (via
@@ -25,7 +28,7 @@ pub struct CommandError {
     /// `None` für jeden anderen Fehler (die weit überwiegende Mehrheit).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub feature_locked: Option<FeatureLocked>,
-    /// Issue #51: das Schritt-Protokoll eines gescheiterten
+    /// Das Schritt-Protokoll eines gescheiterten
     /// Verbindungsaufbaus (`connect`), damit die Oberfläche es unter der
     /// Fehlermeldung zeigen kann. `None` für jeden anderen Fehler.
     ///
@@ -36,6 +39,7 @@ pub struct CommandError {
 }
 
 impl CommandError {
+    /// An error with the given stable `code` and no structured extras.
     pub fn with_code(message: impl Into<String>, code: &'static str) -> Self {
         Self {
             message: message.into(),
@@ -45,7 +49,7 @@ impl CommandError {
         }
     }
 
-    /// Issue #51: hängt das Schritt-Protokoll eines Verbindungsversuchs an.
+    /// Hängt das Schritt-Protokoll eines Verbindungsversuchs an.
     pub fn with_connect_log(mut self, steps: Vec<ConnectStepRecord>) -> Self {
         self.connect_log = Some(steps);
         self
@@ -87,7 +91,7 @@ impl<E: ErrorCode + std::fmt::Display> From<E> for CommandError {
 
 /// A filesystem error that reaches a command through `?` without a more
 /// specific mapping: one code for the type (Spec 0024, section 5). The
-/// message is the OS error text, as before.
+/// message is the OS error text.
 impl ErrorCode for std::io::Error {
     fn code(&self) -> &'static str {
         IO_FAILED
@@ -103,6 +107,7 @@ impl From<FeatureLocked> for CommandError {
     }
 }
 
+/// Result type of a command.
 pub type CommandResult<T> = Result<T, CommandError>;
 
 #[cfg(test)]

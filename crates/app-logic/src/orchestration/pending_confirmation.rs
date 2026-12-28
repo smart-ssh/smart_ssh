@@ -9,6 +9,10 @@
 //! [`ConfirmationRegistry`] stehen — sichtbar als Tab-Indikator „wartet auf
 //! Bestätigung", zu dem es keine Aktion mehr gibt.
 //!
+//! Issue #2109: `register` trägt die Id zusätzlich in
+//! `TransportState::open_actions` ein, `Drop` entfernt sie wieder; ein
+//! Reconnect lehnt damit alle offenen Bestätigungen der Sitzung ab.
+//!
 //! Auch beim Abwickeln eines Panics läuft `Drop`. Genau deshalb darf er
 //! selbst nie panicken (A2.2) — ein Panic im `Drop` während des Abwickelns
 //! bricht den Prozess ab.
@@ -18,7 +22,7 @@ use tokio::sync::oneshot;
 use crate::confirmation::{ConfirmationRegistry, RegistrationGeneration};
 use crate::dto::ActionUserDecision;
 use crate::pending_request_notifier::PendingRequestGuard;
-use crate::session::Session;
+use crate::session::{ConfirmationOrigin, Session};
 use crate::state::ActionId;
 use ssh_manager_core::sync::lock_tolerating_poison;
 
@@ -84,6 +88,14 @@ impl<'a> PendingConfirmation<'a> {
         }
         let RegisteredConfirmation { registry, receiver } =
             RegisteredConfirmation::register(registry, action_id);
+        lock_tolerating_poison(&session.conn.open_actions).insert(
+            action_id,
+            if exclusive {
+                ConfirmationOrigin::Mcp
+            } else {
+                ConfirmationOrigin::Chat
+            },
+        );
         Ok(Self {
             cleanup: ConfirmationCleanup {
                 session,
@@ -137,7 +149,8 @@ impl<'a> PendingConfirmation<'a> {
 /// app-weite Bestätigungen ohne Tab ([`RegisteredConfirmation`]) dieselbe
 /// und nur diese eine Implementierung nutzen. Hier kommen nur der
 /// Tab-Indikator, der gemerkte Vorschlag des Chat-Turns
-/// (`conn.chat_turn.pending_proposal`) und der exklusive MCP-Platz dazu.
+/// (`conn.chat_turn.pending_proposal`), der exklusive MCP-Platz und der
+/// Eintrag der Aktion in `conn.open_actions` dazu.
 pub(crate) struct ConfirmationCleanup<'a> {
     session: &'a Session,
     /// Fällt (und räumt den Registry-Eintrag ab) erst, nachdem
@@ -156,6 +169,7 @@ impl Drop for ConfirmationCleanup<'_> {
                 .mcp_confirmation_claim
                 .store(false, std::sync::atomic::Ordering::SeqCst);
         }
+        lock_tolerating_poison(&self.session.conn.open_actions).remove(&self.registry.action_id);
         {
             // Spec 0088, §4: nur den EIGENEN Indikator löschen. MCP und Chat
             // teilen sich eine `Session`; steht dort inzwischen die

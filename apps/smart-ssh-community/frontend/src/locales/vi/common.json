@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Đặt một ứng dụng cục bộ cho từng phần mở rộng tệp để dùng với \"Mở cục bộ\". Nếu không có mục nào, ứng dụng mặc định của hệ điều hành sẽ được dùng.",
     "extensionLabel": "Phần mở rộng tệp",
-    "appPathPlaceholder": "Đường dẫn đến ứng dụng",
-    "browse": "Duyệt…",
+    "chooseProgram": "Chọn chương trình…",
     "remove": "Xóa dòng",
     "addRow": "+ Ánh xạ",
-    "save": "Lưu",
-    "saved": "Đã lưu!",
-    "saveFailed": "Lưu thất bại.",
     "loadFailed": "Không thể tải ánh xạ loại tệp.",
-    "pickAppTitle": "Chọn ứng dụng"
+    "pickAppTitle": "Chọn ứng dụng",
+    "invalidExtension": "Nhập một phần mở rộng như .conf, không có dấu cách, dấu gạch chéo hoặc dấu chấm khác."
   },
   "featureLocked": {
     "title": "Tính năng này cần gói trả phí",
@@ -403,6 +400,9 @@
     "expiredTimeout": "Không trả lời kịp thời và đã bị bỏ. Không có gì được chạy.",
     "expiredUnknown": "Yêu cầu này không còn chờ xử lý. Không có gì được chạy.",
     "outgoingPreview": "Sẽ chạy dưới dạng",
+    "outgoingPreviewPending": "Đang kiểm tra những gì sẽ chạy…",
+    "outgoingPreviewEmpty": "(văn bản trống)",
+    "outgoingPreviewFailed": "Không kiểm tra được lệnh sẽ chạy gì. Hãy sửa lại lệnh để thử lại, hoặc từ chối.",
     "usesStoredSudoPassword": "Chạy bằng mật khẩu sudo đã lưu.",
     "writeMayUseStoredSudoPassword": "Nếu thiếu quyền ghi, ứng dụng sẽ ghi bằng mật khẩu sudo đã lưu (sudo).",
     "takeIntoNote": "Đưa vào ghi chú",
@@ -436,7 +436,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Lệnh — có thể chỉnh sửa",
-    "hiddenCharsHint": "Chứa ký tự ẩn được hiển thị dưới dạng chuỗi thoát; khi chỉnh sửa, chúng được gửi đúng như đã viết.",
+    "hiddenCharsHint": "Chứa ký tự ẩn được hiển thị dưới dạng chuỗi escape. Sau khi sửa, hãy xóa chúng để chạy lệnh.",
+    "hiddenCharsBlocked": "Lệnh đã sửa chứa ký tự ẩn hoặc chuỗi escape của chúng: {{escapes}}. Hãy xóa chúng để chạy lệnh.",
     "execute": "Thực thi",
     "deny": "Từ chối",
     "scopeThisServer": "Máy chủ này",
@@ -633,6 +634,7 @@
     "SSH_SESSION_CLOSED": "Đã mất kết nối tới máy chủ. Hãy kết nối lại để tiếp tục.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Kết nối đã bị hủy vì khóa máy chủ chưa được xác nhận. Nếu tin cậy máy chủ, hãy kết nối lại và kiểm tra vân tay khóa.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Yêu cầu khóa máy chủ không được trả lời kịp thời; khóa chưa được tin cậy. Hãy kết nối lại.",
+    "HOST_KEYS_RESTART_REQUIRED": "Không thể tải lại các khóa máy chủ đáng tin cậy sau khi nhập. Hãy khởi động lại Smart SSH rồi thử lại.",
     "SSH_CONNECTION_ABANDONED": "Lần thử kết nối đã bị hủy (ví dụ ứng dụng tải lại khi hộp thoại khóa máy chủ đang mở). Hãy kết nối lại.",
     "SSH_CONNECT_CANCELLED": "Đã hủy kết nối.",
     "AI_AUTH_FAILED": "Xác thực với nhà cung cấp AI thất bại – hãy kiểm tra khóa API",
@@ -733,6 +735,9 @@
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tệp lớn hơn kích thước được báo cáo (ví dụ tệp đặc biệt trong /proc); đã hủy sao lưu và tệp không bị thay đổi",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Không xóa được bản sao tạm thời nên có thể vẫn còn trên máy chủ: {{paths}}. Hãy kiểm tra rồi tự xóa.",
     "SSH_SFTP_BACKUP_CHANGED": "Tệp đã thay đổi trong lúc sao lưu nên quá trình sao lưu bị hủy và tệp không được ghi",
+    "OUTGOING_PREVIEW_CHANGED": "Văn bản sẽ được gửi đã thay đổi sau khi bản xem trước được hiển thị, nên không có gì được chạy. Hãy kiểm tra bản xem trước mới và chạy lại lệnh.",
+    "EDIT_RULES_UNAVAILABLE": "Không đọc được quy tắc bộ lọc cho lệnh đã chỉnh sửa, nên không có gì được chạy. Có thể đề xuất lại lệnh.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Không đọc được dữ liệu hiện tại của máy chủ, hoặc dữ liệu đã thay đổi khi lệnh đã chỉnh sửa được kiểm tra, nên không có gì được chạy. Có thể đề xuất lại lệnh.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Không tìm thấy tệp khóa trên thiết bị này",
     "SSH_NO_COMMON_ALGORITHM": "Không có thuật toán SSH chung với máy chủ. Phần mềm SSH của nó quá cũ hoặc quá hạn chế. Hãy cập nhật hoặc bật các thuật toán hiện đại.",
     "EDIT_COPY_PROGRAM_REFUSED": "Không thể dùng chương trình này cho một loại tệp: đó là shell, trình thông dịch, terminal, trình lập lịch hoặc trình khởi chạy, là tập lệnh do trình thông dịch chạy hoặc không phải tệp chương trình, nằm trong thư mục riêng của ứng dụng hoặc thư mục tải xuống, hoặc không tìm thấy. Hãy chọn ứng dụng khác trong Cài đặt → Tệp.",
@@ -1683,7 +1688,7 @@
       "counts": "Đã khôi phục: {{servers}} máy chủ, {{groups}} thư mục, {{rules}} quy tắc, {{notes}} ghi chú, {{aiProviders}} nhà cung cấp AI.",
       "safety": "Bản sao lưu an toàn của dữ liệu trước đó: {{path}}",
       "folder": "Các máy chủ trước đây của bạn nằm trong thư mục “{{name}}”.",
-      "hostKeysPending": "Khóa máy chủ tin cậy sẽ được bổ sung ở lần khởi động tiếp theo.",
+      "hostKeysRestart": "Hãy khởi động lại Smart SSH để các khóa máy chủ tin cậy đã khôi phục có hiệu lực. Cho đến lúc đó, các kết nối tới máy chủ bị từ chối.",
       "done": "Xong"
     },
     "errors": {
