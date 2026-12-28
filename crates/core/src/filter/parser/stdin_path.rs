@@ -12,10 +12,11 @@
 
 /// Whether `operands` (the words after the options) name the process's own
 /// stdin. The first operand is the script, so a wildcard in it counts (see
-/// [`is_stdin_path`]); later ones are arguments of the script and count only
-/// when they name stdin as a path (wildcards are not expanded, `.` and `..`
-/// are resolved by text). Conservative: `bash x.sh /dev/stdin` still counts,
-/// which only costs a confirmation.
+/// [`is_stdin_path`]). A later one is an argument of the script: it counts if
+/// its text is a name of stdin or it is over-long; otherwise a word with
+/// `* ? [ { (` (apart from a leading `${HOME}`) is not read further, and any
+/// other word is read as a path. Conservative: `bash x.sh /dev/stdin` still
+/// counts, which only costs a confirmation.
 pub(super) fn rest_names_stdin(operands: &[String]) -> bool {
     operands
         .iter()
@@ -48,7 +49,8 @@ fn matches_stdin(word: &str, patterns: bool) -> bool {
     if names_stdin_text(word) || word.len() > MAX_WORD {
         return true;
     }
-    let has_glob = word.contains(['*', '?', '[', '{', '(']);
+    let after_home = word.strip_prefix("${HOME}").unwrap_or(word);
+    let has_glob = after_home.contains(['*', '?', '[', '{', '(']);
     if has_glob && !patterns {
         return false;
     }

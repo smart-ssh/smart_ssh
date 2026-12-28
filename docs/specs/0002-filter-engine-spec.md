@@ -367,7 +367,7 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    bleibt es bei `Confirm`.
 
    Wann eine Shell oder ein Interpreter sein Programm von der
-   Standardeingabe liest, erkennt der Filter in jeder Schreibweise und
+   Standardeingabe liest, erkennt der Filter in den folgenden Schreibweisen und
    verlangt dafür mindestens `Confirm`: den Optionsbuchstaben für die
    Standardeingabe (`-s`) in jedem Optionsbündel der Shell, auch mit `+`
    (`bash +s`, `bash -xs`); den interaktiven Modus von Python (`-i`, allein
@@ -398,7 +398,9 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Klammer-Expansion zu groß wäre, und ein überlanges Wort zählen ebenfalls,
    und eine Komponente mit unvollständiger `[…]`-Klammer kann für jeden Namen
    stehen. Kein Kommando unterhalb des Längenlimits kann die Auswertung so
-   aufhalten. Steht zusätzlich
+   aufhalten. Nicht erkannt wird ein relativer Name, der erst aus einem
+   bestimmten Arbeitsverzeichnis zur Standardeingabe führt (`bash dev/stdin`):
+   Das Arbeitsverzeichnis kennt der Filter nicht. Steht zusätzlich
    Code in einem Argument (`python3 -i -c "…"`), wird dieser Code wie sonst
    als eigenes Kommando geprüft (ein `Deny` darauf bleibt `Deny`), und der
    Aufruf braucht mindestens `Confirm`. Ein Here-String für einen solchen

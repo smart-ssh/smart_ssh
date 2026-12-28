@@ -80,8 +80,9 @@ struct OptionSpec {
     /// shells' `-c`, also inside clusters such as `-xc`).
     code_operand: &'static str,
     /// Short options that make a shell or interpreter read its program from
-    /// stdin (`-s`, csh `-t`, Python/Node `-i`, PHP `-a`). In a shell,
-    /// `+s` counts as well, on purpose: it only costs a confirmation.
+    /// stdin (`-s`, csh `-t`/`-i`, Python/Node `-i`, PHP `-a`). In a shell
+    /// with `+x` options, `+s` counts as well, on purpose: it only costs a
+    /// confirmation.
     stdin_flag: &'static str,
     /// Short options whose value is code (`perl -e CODE`, `fish -c CODE`).
     code_value: &'static str,

@@ -105,6 +105,9 @@ const STDIN_CALLS: &[&str] = &[
     "bash -xs",
     "bash +xs",
     "bash +s x",
+    // A later word that names stdin, in both spellings of the home.
+    "bash x.sh $HOME/dev/stdin",
+    "bash x.sh ${HOME}/dev/stdin",
     "dash +s",
     "ksh +s",
     "zsh -es",
@@ -133,6 +136,11 @@ const STDIN_CALLS: &[&str] = &[
     "perl -d script.pl",
     "perl -wd script.pl",
     "python3 -m code",
+    "python3 -m bpdb script.py",
+    "python3 -m ipdb script.py",
+    "python3 -m idlelib",
+    "python3 -m ptpython",
+    "python3 -m bpython",
     "python3 -mpdb script.py",
     "python3 -u -m pdb script.py",
     // fish reads stdin without a script or code.
@@ -341,6 +349,9 @@ async fn test_code_argument_with_stdin_is_checked_and_confirmed() {
         "python3 -i -c 'rm -rf /'",
         "node -i -e 'rm -rf /'",
         "bash +s -c 'rm -rf /'",
+        // A command the interpreter code starts.
+        "python3 -i -c 'import os; os.system(\"rm -rf /\")'",
+        "node -i -e 'require(\"child_process\").execSync(\"rm -rf /\")'",
     ] {
         let decision = engine(vec![allow_all(), deny_rm()])
             .evaluate(cmd, &ctx())
@@ -361,6 +372,20 @@ async fn test_code_argument_with_stdin_is_checked_and_confirmed() {
             "{cmd:?}: expected Confirm, got {decision:?}"
         );
     }
+}
+
+/// The code of a call that also reads stdin is found in the pieces of an
+/// over-long command and by the risk rating, too.
+#[tokio::test]
+async fn test_code_with_stdin_in_over_long_text_and_risk_rating() {
+    let call = "bash +s -c 'rm -rf /'";
+    let long = format!("{call}; echo {}", "a".repeat(DEFAULT_MAX_COMMAND_LENGTH));
+    let decision = engine(vec![allow_all(), deny_rm()])
+        .evaluate(&long, &ctx())
+        .await;
+    assert!(matches!(decision, Decision::Deny { .. }), "{decision:?}");
+    let risk = crate::risk::RuleBasedRiskClassifier.classify("bash +s -c 'reboot'");
+    assert_eq!(risk.server_risk, crate::risk::RiskLevel::Red);
 }
 
 /// Ordinary script calls keep their decision under an allow rule.
