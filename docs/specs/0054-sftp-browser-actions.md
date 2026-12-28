@@ -507,7 +507,8 @@ Wie „Edit with…“ in Transfer-Clients:
    einer Endung mit Zeichen außerhalb von ASCII lässt sich kein Programm
    festlegen; dort nennt die Meldung nur den Grund, ohne diesen Hinweis.
    Die Gründe der Ablehnung erscheinen in der Sprache der App. Gewöhnliche Text- und Konfigurationsdateien
-   öffnen unverändert.
+   öffnen unverändert, außer ihr Anfang gleicht unter Linux oder WSL einer der
+   oben genannten Signaturen.
    Die Kopie trägt die Download-Markierung des Systems (Windows
    `Zone.Identifier` mit Internetzone, macOS `com.apple.quarantine`), damit
    das System sie wie einen Download behandelt. Lässt sich die Markierung
