@@ -3,8 +3,9 @@
 //! own clippy run can be silenced by an `allow`, a crate's `[lints]` table or
 //! a nearer clippy config, so these tests do not rely on it: they run clippy
 //! again with the two lints forced on, which nothing in the sources or
-//! manifests can lower, and check that the gate's run reads the one root
-//! config and the one workspace lint table.
+//! manifests can lower, both with the fixtures and as the code is otherwise
+//! built, and check that the gate's run reads the one root config and the one
+//! workspace lint table.
 
 #![allow(clippy::unwrap_used)]
 
@@ -27,49 +28,65 @@ const FIXTURES: [&str; 2] = [
 
 const BANS: [&str; 2] = ["clippy::disallowed_methods", "clippy::disallowed_types"];
 
-fn workspace_root() -> PathBuf {
+/// Not canonicalized: it is the working directory of the nested cargo runs,
+/// and canonicalizing changes its spelling on Windows (`\\\\?\\`).
+fn workspace_root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
+        .ancestors()
+        .nth(2)
         .unwrap()
 }
 
-/// File and line of everything either ban reports in the workspace.
+/// Proves that the ban reports what it should: the fixtures are compiled.
+const WITH_FIXTURES: &[&str] = &[
+    "--all-targets",
+    "--features",
+    "app-shell/dialog-ban-fixture",
+];
+
+/// Without the fixture feature code can be compiled that the run above never
+/// sees: the gate's targets, and the build that ships (no test targets, so no
+/// features that only dev-dependencies turn on).
+const WITHOUT_FIXTURES: [&[&str]; 2] = [&["--all-targets"], &[]];
+
+/// File and line of everything either ban reports in the workspace, for one
+/// selection of targets and features.
 ///
-/// The target selection is the gate's (`--workspace --all-targets`), so the
-/// dependencies it has already checked are reused.
-fn forced_clippy_hits() -> Vec<(String, u64)> {
+/// With `--all-targets` the selection is the gate's, so the dependencies it
+/// has already checked are reused.
+fn forced_clippy_hits(selection: &[&str]) -> Vec<(String, u64)> {
     let root = workspace_root();
     let mut command = Command::new(env!("CARGO"));
-    command.args([
-        "clippy",
-        "--locked",
-        "--message-format=json",
-        "--workspace",
-        "--all-targets",
-        "--features",
-        "app-shell/dialog-ban-fixture",
-        "--",
-    ]);
+    command
+        .args(["clippy", "--locked", "--message-format=json", "--workspace"])
+        .args(selection)
+        .arg("--");
     for lint in BANS {
         command.args(["--force-warn", lint]);
     }
     let output = command
         // The root config, whatever lies next to a crate.
-        .env("CLIPPY_CONF_DIR", &root)
-        .current_dir(&root)
+        .env("CLIPPY_CONF_DIR", root)
+        .current_dir(root)
         .output()
         .expect("cargo clippy runs");
+    let messages: Vec<serde_json::Value> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    // With JSON messages the compiler's errors are on stdout, not stderr.
+    let errors: String = messages
+        .iter()
+        .filter(|v| v["message"]["level"] == "error")
+        .filter_map(|v| v["message"]["rendered"].as_str())
+        .collect();
     assert!(
         output.status.success(),
-        "cargo clippy failed, so not every crate was checked:\n{}",
+        "cargo clippy {selection:?} failed, so not every crate was checked:\n{errors}{}",
         String::from_utf8_lossy(&output.stderr)
     );
     let mut hits = Vec::new();
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
-            continue;
-        };
+    for v in messages {
         let code = v["message"]["code"]["code"].as_str().unwrap_or("");
         if !BANS.contains(&code) {
             continue;
@@ -86,16 +103,29 @@ fn forced_clippy_hits() -> Vec<(String, u64)> {
     hits
 }
 
+/// The hits outside the allowed files, by the whole path: a file that merely
+/// has an allowed name is outside. Fails if an allowed file is not reported:
+/// then the run did not check it, or spells paths differently, or its `allow`
+/// applied.
+fn outside_the_allowed_files(hits: &[(String, u64)]) -> Vec<&(String, u64)> {
+    for allowed in ALLOWED {
+        assert!(
+            hits.iter().any(|(f, _)| f == allowed),
+            "nothing reported in {allowed}: {hits:?}"
+        );
+    }
+    hits.iter()
+        .filter(|(f, _)| !ALLOWED.contains(&f.as_str()))
+        .collect()
+}
+
 /// Every construction in the fixtures is reported, although most of them carry
-/// an `allow` or `expect`, and nothing outside the two allowed files is.
+/// an `allow` or `expect`, and nothing outside the two allowed files is, with
+/// or without the fixtures.
 #[test]
 fn test_message_dialogs_are_built_only_in_the_allowed_files() {
-    let hits = forced_clippy_hits();
-    // By the whole path: a file that merely has an allowed name is outside.
-    let outside: Vec<_> = hits
-        .iter()
-        .filter(|(f, _)| !ALLOWED.contains(&f.as_str()))
-        .collect();
+    let hits = forced_clippy_hits(WITH_FIXTURES);
+    let outside = outside_the_allowed_files(&hits);
     let mut constructions = 0;
     for fixture in FIXTURES {
         let source = std::fs::read_to_string(workspace_root().join(fixture)).unwrap();
@@ -120,14 +150,6 @@ fn test_message_dialogs_are_built_only_in_the_allowed_files() {
         }
     }
     assert!(constructions >= 10, "fixtures lost cases: {constructions}");
-    // The allowed files are reported too: their `allow` does not apply here,
-    // and the paths above are spelled the way clippy spells them.
-    for allowed in ALLOWED {
-        assert!(
-            hits.iter().any(|(f, _)| f == allowed),
-            "nothing reported in {allowed}: {hits:?}"
-        );
-    }
     let others: Vec<_> = outside
         .iter()
         .filter(|(f, _)| !FIXTURES.contains(&f.as_str()))
@@ -136,6 +158,15 @@ fn test_message_dialogs_are_built_only_in_the_allowed_files() {
         others.is_empty(),
         "message dialog built outside the allowed modules: {others:?}"
     );
+
+    for selection in WITHOUT_FIXTURES {
+        let hits = forced_clippy_hits(selection);
+        let outside = outside_the_allowed_files(&hits);
+        assert!(
+            outside.is_empty(),
+            "message dialog built outside the allowed modules (clippy {selection:?}): {outside:?}"
+        );
+    }
 }
 
 /// The manifests of all workspace members, as cargo sees them.
@@ -161,7 +192,7 @@ fn member_manifests() -> Vec<PathBuf> {
 /// directory upwards, so any but the root one would replace the ban there.
 #[test]
 fn test_the_root_clippy_toml_is_the_only_one() {
-    let root = workspace_root();
+    let root = workspace_root().canonicalize().unwrap();
     assert!(root.join("clippy.toml").is_file());
     assert!(!root.join(".clippy.toml").exists());
     for manifest in member_manifests() {

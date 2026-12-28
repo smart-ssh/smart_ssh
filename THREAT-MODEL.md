@@ -637,11 +637,15 @@ What keeps foreign code out of the webview:
   [`dialog_ban.rs`](crates/app-shell/tests/dialog_ban.rs) runs clippy over
   the workspace with that rule forced on, so no `allow`, lint table or
   crate-level clippy config can switch it off, and fails on any use outside
-  those two files; it also checks that the root `clippy.toml` is the only one
-  and that every crate inherits the workspace lints. The check sees only what
-  is compiled for the system it runs on: code for other systems (CI runs it
-  on Linux, Windows and macOS, not Android) or excluded from clippy runs with
-  `cfg(not(clippy))` is left to review. A lint rule bans the plugin's message
+  those two files, both with its test fixtures compiled in and without them
+  (the latter also without test targets, as the app is built); it also checks
+  that the root `clippy.toml` is the only one and that every crate inherits
+  the workspace lints. The check sees only what is compiled where it runs, so
+  the rest is left to review: code for other systems (never Android; most
+  pull requests run it on Linux only, Windows and macOS follow after the
+  merge or nightly), release-only code (`cfg(not(debug_assertions))`), code
+  behind a feature these runs do not turn on, and code excluded from clippy
+  runs with `cfg(not(clippy))`. A lint rule bans the plugin's message
   functions in the frontend, and the webview's capabilities grant the dialog plugin only the
   file picker (`dialog:allow-open`), so the webview cannot show a message
   dialog on its own (tested in `opener_capabilities.rs`).
