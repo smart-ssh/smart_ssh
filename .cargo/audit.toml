@@ -72,7 +72,8 @@ ignore = [
     # --- RUSTSEC-2026-0724: temporary risk acceptance (2026-12-28) -------
     #
     # zbus < 6.9.0: a D-Bus message with an unknown header field makes zbus
-    # stop reading its connection. Decided by the maintainer, see issues
+    # stop reading its connection (before 6.0, so also in 5.19.0, a message
+    # with an unknown header flag does too). Decided by the maintainer, see issues
     # #2541 and #2542. Recorded in THREAT-MODEL.md, "Known residual risks".
     #
     # Decided against: `zbus` 5.19.0 (Cargo.lock).
