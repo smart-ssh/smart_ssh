@@ -13,6 +13,7 @@ import {
   sftpReadText,
   sftpRename,
   sftpUpload,
+  sftpUploadFolder,
   sftpUploadFolderPreview,
 } from "../api/api";
 import { loadFileManagerColumnWidths } from "../settings/layoutSettings";
@@ -230,5 +231,38 @@ describe("FileBrowserPanel upload and rename checks (issue #2270)", () => {
         }),
       ),
     );
+  });
+
+  // A folder refused while the upload runs ends up in the summary dialog.
+  it("a refused entry of a folder upload is translated in the summary", async () => {
+    vi.mocked(sftpList).mockResolvedValue([fileEntry]);
+    vi.mocked(loadFileManagerColumnWidths).mockResolvedValue({});
+    vi.mocked(pickUploadFolder).mockResolvedValue("/local/site");
+    vi.mocked(sftpUploadFolderPreview).mockResolvedValue({
+      folderName: "site",
+      fileCount: 1,
+      folderCount: 1,
+      overwrites: [],
+      skipped: [],
+    });
+    vi.mocked(sftpUploadFolder).mockResolvedValue({
+      folderName: "site",
+      filesUploaded: 0,
+      foldersCreated: 1,
+      notAttempted: 0,
+      skipped: [],
+      failed: [
+        { path: "sub/a.txt", error: "raw", errorCode: "SFTP_UPLOAD_FOLDER_NOT_PRIVATE" },
+      ],
+    });
+
+    renderPanel();
+    await screen.findByText(/a\.txt/);
+    fireEvent.click(screen.getByText("Ordner hochladen"));
+
+    expect(
+      await screen.findByText(/Ein anderer Benutzer kann in diesen oder/),
+    ).toBeVisible();
+    expect(screen.queryByText(/raw/)).not.toBeInTheDocument();
   });
 });
