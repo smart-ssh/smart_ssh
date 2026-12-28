@@ -46,6 +46,69 @@ fn names_stdin_text(word: &str) -> bool {
         || (word.starts_with("/proc/") && word.contains("/fd/"))
 }
 
+/// Put in front of an expansion that can become several words.
+const SPLITS: char = '\u{e000}';
+
+/// `command` with [`SPLITS`] in front of every expansion that the shell can
+/// turn into several words: an unquoted one, and `$@`, `${…@…}` or `${!…}` in
+/// double quotes. `$HOME` at the start of a word is the home directory, like
+/// `~`, and is not marked. `None` if there is nothing to mark.
+pub(super) fn mark_splitting_expansions(command: &str) -> Option<String> {
+    let mut out = String::with_capacity(command.len());
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut marked = false;
+    let mut previous = ' ';
+    for (pos, c) in command.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if single {
+            single = c != '\'';
+        } else {
+            match c {
+                '\\' => escaped = true,
+                '\'' if !double => single = true,
+                '"' => double = !double,
+                '$' | '`' => {
+                    let rest = &command[pos..];
+                    let home = ["$HOME", "${HOME}"].iter().any(|home| {
+                        rest.strip_prefix(home)
+                            .is_some_and(|r| r.is_empty() || r.starts_with(['/', ' ', '"']))
+                    }) && matches!(previous, ' ' | '=' | '"');
+                    let several = if double {
+                        rest.starts_with("$@")
+                            || rest.strip_prefix("${").is_some_and(|braced| {
+                                braced.starts_with('!')
+                                    || braced.split('}').next().is_some_and(|b| b.contains('@'))
+                            })
+                    } else {
+                        !home
+                    };
+                    if several {
+                        out.push(SPLITS);
+                        marked = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        out.push(c);
+        previous = c;
+    }
+    marked.then_some(out)
+}
+
+/// Whether `component` ends in a written extension (`$name.sh`), so that it
+/// cannot end in `stdin`, `-` or a descriptor number whatever its expansions
+/// hold.
+fn has_fixed_extension(component: &str) -> bool {
+    component.rsplit_once('.').is_some_and(|(_, extension)| {
+        !extension.is_empty()
+            && extension
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+    })
+}
+
 /// A longer word is taken for stdin.
 const MAX_WORD: usize = 2048;
 /// The characters the brace expansion of one word may produce, intermediate
@@ -53,8 +116,9 @@ const MAX_WORD: usize = 2048;
 const MAX_EXPANDED: usize = 2048;
 
 /// The work all words of one command may cost together: [`WORD_COST`] plus
-/// its length for every word and every word brace expansion builds. A command
-/// at the length limit made of distinct plain words stays well below it.
+/// its length for every distinct word and every word brace expansion builds.
+/// A command at the length limit made of distinct plain words stays well below
+/// it.
 const COMMAND_BUDGET: usize = 512 * 1024;
 /// What matching a word costs however short it is.
 const WORD_COST: usize = 32;
@@ -161,6 +225,20 @@ fn matches_stdin(word: &str, patterns: bool) -> bool {
     if names_stdin_text(word) || word.len() > MAX_WORD {
         return true;
     }
+    if word.contains(SPLITS) {
+        // Behind an unknown beginning a split can leave any name as the
+        // first word. That counts where a wildcard would count.
+        let text = word.replace(SPLITS, "");
+        let unknown_start = matches!(
+            Path::parse(&text, true).parts.first(),
+            Some(Part::Home | Part::Any)
+        );
+        return if unknown_start {
+            patterns
+        } else {
+            matches_stdin(&text, patterns)
+        };
+    }
     let after_home = word.strip_prefix("${HOME}").unwrap_or(word);
     let has_glob = after_home.contains(['*', '?', '[', '{', '(']);
     if has_glob && !patterns {
@@ -190,6 +268,14 @@ struct Component {
 }
 
 impl Component {
+    /// A name that is none of [`NAMES`] and no descriptor number.
+    const OTHER: Component = Component {
+        names: 0,
+        number: false,
+        wildcard: false,
+        parent: false,
+    };
+
     fn new(text: &str) -> Component {
         let tokens = tokens(text);
         let names = NAMES.iter().enumerate().fold(0, |bits, (index, name)| {
@@ -249,18 +335,22 @@ impl Path {
             .split('/')
             .filter(|c| !c.is_empty() && *c != ".")
             .enumerate()
-            .map(|(index, c)| {
+            .flat_map(|(index, c)| {
                 let home = c.starts_with('~') || matches!(c, "$HOME" | "${HOME}");
+                let expansion = patterns && c.contains(['$', '`']);
                 if index == 0 && home {
-                    Part::Home
-                } else if patterns
-                    && (c.contains(['$', '`']) || (c.len() > 1 && c.bytes().all(|b| b == b'*')))
-                {
-                    Part::Any
+                    [Some(Part::Home), None]
+                } else if expansion && has_fixed_extension(c) {
+                    // Unknown directories, then a name that is none of
+                    // `NAMES` and no number.
+                    [Some(Part::Any), Some(Part::Name(Component::OTHER))]
+                } else if expansion || (patterns && c.len() > 1 && c.bytes().all(|b| b == b'*')) {
+                    [Some(Part::Any), None]
                 } else {
-                    Part::Name(Component::new(c))
+                    [Some(Part::Name(Component::new(c))), None]
                 }
             })
+            .flatten()
             .collect();
         Path {
             rooted: word.starts_with('/') || parts.first() == Some(&Part::Any),
@@ -326,8 +416,9 @@ impl Path {
                 return anchored && intersects(parts, shape, starts, false);
             }
             // Behind an unknown directory (home, expansion, `**`) any file
-            // name would do as a descriptor, so the word has to end in
-            // `stdin` or a descriptor number.
+            // name would do as a descriptor, so the last component has to be
+            // able to be `stdin` or a descriptor number: written out, a
+            // wildcard, or an unknown name.
             let Some(end) = shape.iter().rposition(|i| !matches!(i, Item::Star)) else {
                 return false;
             };
@@ -689,4 +780,16 @@ fn glob_matches(pattern: &[Token], name: &str) -> bool {
         reach = next;
     }
     reach[name.len()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_a_word_costs_a_fixed_amount_besides_its_length() {
+        let mut budget = Budget::new();
+        assert!(budget.charge(0));
+        assert_eq!(COMMAND_BUDGET - budget.left, 32);
+    }
 }

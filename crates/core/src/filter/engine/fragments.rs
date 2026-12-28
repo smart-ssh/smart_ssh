@@ -89,11 +89,11 @@ impl<S: PolicyStore> FilterEngine<S> {
         // anything else leaves the ambiguous `Confirm` unchanged.
         //
         // A fragment that is the whole text is matched against the rules,
-        // and only its substitutions are evaluated, not its embedded code:
-        // that code is already in the trace, and evaluating it again would
-        // double the work at every nesting level. Substitutions that occur
-        // in that code are evaluated there and skipped here for the same
-        // reason.
+        // and only what is not in the trace yet is evaluated: its
+        // substitutions, and code that only shows in a further resolved
+        // form of the call (next to a here-string). Code that is in the
+        // trace is skipped, as evaluating it again would double the work at
+        // every nesting level; so are the substitutions inside it.
         let whole = [
             parser::normalize_whitespace(command),
             parser::normalize_whitespace(&naive_split::join_line_continuations(command)),
@@ -109,12 +109,25 @@ impl<S: PolicyStore> FilterEngine<S> {
             .enumerate()
             .map(|(index, fragment)| {
                 if !codes.is_empty() && whole.contains(&fragment) {
-                    let substitutions = parser::strip_substitutions(&fragment).1;
+                    let (literal, substitutions) = parser::strip_substitutions(&fragment);
+                    let literal = parser::normalize_whitespace(&literal);
+                    let forms = parser::resolved_segment_forms(&literal, &fragment);
+                    let source = parser::program_source_in_forms(&literal, &forms);
+                    let code_arguments = source.iter().flat_map(|source| source.codes());
                     let mut fragment_trace = matched_fragment_trace(&fragment, rules, index);
                     for inner in substitutions.iter().filter(|s| !in_codes.contains(*s)) {
                         let inner_trace = as_kind(
                             self.evaluate_parsed_explained(inner, rules, depth + 1),
                             TraceKind::Substitution,
+                        );
+                        take_stricter(&mut fragment_trace, inner_trace);
+                    }
+                    for code in code_arguments
+                        .filter(|code| !code.trim().is_empty() && !codes.contains(code))
+                    {
+                        let inner_trace = as_kind(
+                            self.evaluate_parsed_explained(code, rules, depth + 1),
+                            TraceKind::EmbeddedCode,
                         );
                         take_stricter(&mut fragment_trace, inner_trace);
                     }

@@ -3,7 +3,7 @@
 //! program's own option syntax.
 
 use super::resolve_effective_command;
-use super::stdin_path::{is_stdin_path, rest_names_stdin};
+use super::stdin_path::{is_stdin_path, mark_splitting_expansions, rest_names_stdin};
 
 /// Where a shell, interpreter or `source` call takes the program it runs
 /// from — see [`program_source`].
@@ -58,6 +58,15 @@ impl ProgramSource {
             }
             ProgramSource::Operand => return None,
         })
+    }
+
+    /// This result for a call that may read stdin as well.
+    fn also_reading_stdin(self) -> Self {
+        match self {
+            ProgramSource::Code(codes) => ProgramSource::CodeAndStdin(codes),
+            ProgramSource::Operand => ProgramSource::Stdin,
+            other => other,
+        }
     }
 
     /// The code arguments of the call, whether or not it also reads stdin.
@@ -523,8 +532,8 @@ pub(super) fn is_shell_program(literal: &str) -> bool {
 /// [`resolved_segment_forms`](super::resolved_segment_forms)) added (Issue
 /// #1208): code behind an option value that is a substitution (`sudo -p $(x)
 /// bash -c '…'`) only shows in the form that keeps it. Such code is added
-/// to a `Stdin` result of the literal text as well; an `Opaque` one is kept
-/// as it is.
+/// to a `Stdin` result of the literal text as well, and it replaces an
+/// `Opaque` one: both ask, and the code is checked in addition.
 pub(crate) fn program_source_in_forms(literal: &str, resolved: &[String]) -> Option<ProgramSource> {
     let mut extra: Vec<String> = Vec::new();
     for form in resolved.iter().skip(1) {
@@ -543,7 +552,7 @@ pub(crate) fn program_source_in_forms(literal: &str, resolved: &[String]) -> Opt
             }
             Some(ProgramSource::with_stdin(codes, reads_stdin))
         }
-        None | Some(ProgramSource::Operand) if !extra.is_empty() => {
+        None | Some(ProgramSource::Operand | ProgramSource::Opaque) if !extra.is_empty() => {
             Some(ProgramSource::Code(extra))
         }
         Some(ProgramSource::Stdin) if !extra.is_empty() => Some(ProgramSource::CodeAndStdin(extra)),
@@ -571,7 +580,26 @@ pub(crate) fn program_source(literal: &str) -> Option<ProgramSource> {
         return Some(ProgramSource::Opaque);
     };
     let args = words.get(1..).unwrap_or_default();
-    Some(match kind {
+    let source = analyse_program(&kind, args);
+    // Once more with the expansions that can become several words marked
+    // (see `mark_splitting_expansions`): that reading only adds stdin.
+    let splits_to_stdin = mark_splitting_expansions(&resolved)
+        .and_then(|marked| shell_words::split(&marked).ok())
+        .is_some_and(|words| {
+            matches!(
+                analyse_program(&kind, words.get(1..).unwrap_or_default()),
+                ProgramSource::Stdin | ProgramSource::CodeAndStdin(_)
+            )
+        });
+    Some(if splits_to_stdin {
+        source.also_reading_stdin()
+    } else {
+        source
+    })
+}
+
+fn analyse_program(kind: &ProgramKind, args: &[String]) -> ProgramSource {
+    match *kind {
         ProgramKind::Source => {
             // A leading `--` ends the options of `source` and `.`.
             let operands = match args.split_first() {
@@ -589,7 +617,7 @@ pub(crate) fn program_source(literal: &str) -> Option<ProgramSource> {
             analyse_options(a, true, args),
             analyse_options(b, true, args),
         ),
-    })
+    }
 }
 
 /// Basenames that end in `sh` but are not shells, so the fail-closed
@@ -658,9 +686,11 @@ fn unclassified_shell_source(program: &str, resolved: &str) -> Option<ProgramSou
 
 /// Merges two readings of the same call into one that is at least as
 /// strict as each (fail closed): the code of both readings if either finds
-/// code, and stdin if either reads it (the engine adds a `Confirm` floor for code and evaluates each part,
-/// so a `Deny` behind either reading still applies), the common result if
-/// both agree, and [`ProgramSource::Opaque`] otherwise.
+/// code, and stdin if either reads it (the engine adds a `Confirm` floor for
+/// code and evaluates each part, so a `Deny` behind either reading still
+/// applies). Stdin next to a script operand stays stdin, so a here-string is
+/// still checked. Otherwise the common result if both agree, and
+/// [`ProgramSource::Opaque`] if not.
 fn merge_program_sources(a: ProgramSource, b: ProgramSource) -> ProgramSource {
     let has_code =
         |s: &ProgramSource| matches!(s, ProgramSource::Code(_) | ProgramSource::CodeAndStdin(_));
@@ -676,7 +706,13 @@ fn merge_program_sources(a: ProgramSource, b: ProgramSource) -> ProgramSource {
         }
         return ProgramSource::with_stdin(codes, reads_stdin);
     }
-    if a == b {
+    if matches!(
+        (&a, &b),
+        (ProgramSource::Stdin, ProgramSource::Operand)
+            | (ProgramSource::Operand, ProgramSource::Stdin)
+    ) {
+        ProgramSource::Stdin
+    } else if a == b {
         a
     } else {
         ProgramSource::Opaque

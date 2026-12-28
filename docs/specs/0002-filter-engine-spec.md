@@ -394,7 +394,16 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    behält seine Entscheidung, `"$DIR/stdin"` und `"$DIR/0"` zählen. Ein
    Skriptwort, das nur aus einer Expansion besteht oder hinter einer führenden
    Expansion oder einem Home-Präfix auf eine solche endet (`bash "$SCRIPT"`,
-   `$D/x$V`), zählt; `scripts/$NAME` und `/opt/app/$NAME` zählen nicht. Ein führendes `--` bei
+   `"$D/x$V"`), zählt. Hat das letzte Teilstück eine ausgeschriebene Endung
+   (`"$DIR/$name.sh"`), kann es keiner dieser Namen sein und zählt nicht.
+   Diese Ausnahmen gelten nur, wenn jede Expansion des Worts ein einzelnes
+   Wort bleibt. Kann eine in mehrere Wörter zerfallen (ohne doppelte
+   Anführungszeichen, oder `$@`, `${a[@]}`, `${!name}` auch darin) und
+   beginnt das Wort unbekannt, zählt es (`bash $DIR/deploy.sh`,
+   `. $NVM_DIR/nvm.sh`); ein führendes `$HOME` gilt wie `~`. Eine bekannte
+   Grenze: `scripts/$NAME` und `/opt/app/$NAME` zählen nicht, obwohl der
+   Filter den Wert von `NAME` nicht kennt und er mit `..` aus dem
+   Verzeichnis herausführen kann. Ein führendes `--` bei
    `source` und `.` beendet deren Optionen. Ein
    Skriptpfad mit Platzhaltern (`*`, `?`, `[…]`, `{a,b}`, erweiterte Muster
    wie `@(a|b)`), der für einen dieser Namen stehen kann (`/dev/std*`,

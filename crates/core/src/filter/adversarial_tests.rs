@@ -838,7 +838,7 @@ fn test_adv_program_source_parses_options_per_program() {
     );
     assert_eq!(
         program_source("sh -oerrexit -s ls"),
-        Some(ProgramSource::Opaque)
+        Some(ProgramSource::Stdin)
     );
     assert_eq!(
         program_source("sh -o errexit x.sh"),

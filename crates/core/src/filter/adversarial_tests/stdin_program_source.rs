@@ -61,6 +61,22 @@ const STDIN_PATHS: &[&str] = &[
     // Behind an expansion: the rest ends in `stdin` or a descriptor number,
     // or is itself unknown.
     "$SCRIPT",
+    // Expansions that can become several words, so that any name can be the
+    // first one.
+    "$D/deploy.sh",
+    "${D}/deploy.sh",
+    "$D.sh",
+    "\"$D\"$E/run.sh",
+    "\"$@\"/deploy.sh",
+    "\"$@/deploy.sh\"",
+    "\"${A[@]}/deploy.sh\"",
+    "\"${!D}/deploy.sh\"",
+    "$HOME/$D/run.sh",
+    // A variable file name without a fixed extension.
+    "\"$D/$name\"",
+    "\"$D/${name}_$i\"",
+    "\"$D/st$x\"",
+    "\"$D/$name.sh/../stdin\"",
     "$D/stdin",
     "$D/0",
     "$D/fd/*",
@@ -219,8 +235,8 @@ async fn test_costly_words_are_decided_quickly() {
         let decision = engine(vec![allow_all()]).evaluate(cmd, &ctx()).await;
         assert_ne!(decision, Decision::AutoExec, "{:.80}", cmd);
     }
-    // Words that name something else, long ones and many short ones that
-    // each expand: only the time matters.
+    // Words that name something else, a long one and a repeated one that
+    // expands: only the time matters.
     for cmd in [
         format!("bash /dev/{}", "*a".repeat(300)),
         repeat_to_limit(&format!("bash /dev/{}; ", braces(7))),
@@ -376,6 +392,17 @@ fn test_ordinary_calls_keep_their_source() {
         "source \"${APP_DIR}/env.sh\"",
         "python3 \"$DIR/main.py\"",
         "bash \"$HOME/$APP/run.sh\"",
+        "bash \"$DIR/$name.sh\"",
+        "bash \"$name.sh\"",
+        ". \"${APP_DIR}/${name}.env\"",
+        "python3 \"$DIR/${name}_$i.py\"",
+        "bash $HOME/deploy.sh",
+        "bash ${HOME}/bin/x.sh",
+        "bash '$D/deploy.sh'",
+        "bash \\$D/deploy.sh",
+        "bash scripts/$NAME",
+        "bash x.sh $DIR/file",
+        "bash deploy.sh $@",
         "bash **/deploy.sh",
     ] {
         assert_eq!(program_source(cmd), Some(ProgramSource::Operand), "{cmd}");
@@ -461,6 +488,47 @@ async fn test_code_argument_with_stdin_is_checked_and_confirmed() {
     }
 }
 
+/// A here-string does not hide code that only shows in a further resolved
+/// form of the call.
+#[tokio::test]
+async fn test_resolved_form_code_is_checked_next_to_a_here_string() {
+    for cmd in [
+        "bash -s $(x) -c 'rm -rf \"$x\"' <<< ls",
+        "bash -s $(x) -c 'eval \"rm -rf /tmp/a\"' <<< ls",
+        "bash -s $(x) -c 'bash -c \"rm -rf /tmp/a\"' <<< ls",
+    ] {
+        let decision = engine(vec![allow_all(), deny_rm()])
+            .evaluate(cmd, &ctx())
+            .await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: expected Deny, got {decision:?}"
+        );
+    }
+}
+
+/// A shell that is read in two ways keeps the code of a resolved form when
+/// the two readings disagree, and reads a here-string when one of them reads
+/// stdin and the other a script.
+#[tokio::test]
+async fn test_two_readings_keep_code_and_here_string() {
+    for cmd in [
+        // The call as written gives no code, a resolved form does.
+        "sh +o $(x) -c 'rm -rf \"$x\"'",
+        "sh +o $(x) -c 'eval \"rm -rf /tmp/a\"'",
+        // One reading takes stdin, the other a script.
+        "sh -oerrexit -s ls <<< 'rm -rf /'",
+    ] {
+        let decision = engine(vec![allow_all(), deny_rm()])
+            .evaluate(cmd, &ctx())
+            .await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: expected Deny, got {decision:?}"
+        );
+    }
+}
+
 /// The code of a call that also reads stdin is found in the pieces of an
 /// over-long command and by the risk rating, too.
 #[tokio::test]
@@ -490,6 +558,9 @@ async fn test_ordinary_script_calls_keep_their_decision() {
         "source \"${APP_DIR}/env.sh\"",
         "python3 \"$DIR/main.py\"",
         "bash \"$HOME/$APP/run.sh\"",
+        "bash \"$DIR/$name.sh\"",
+        "bash $HOME/deploy.sh",
+        "bash x.sh $DIR/file",
     ] {
         let decision = engine(vec![allow_all()]).evaluate(cmd, &ctx()).await;
         assert!(

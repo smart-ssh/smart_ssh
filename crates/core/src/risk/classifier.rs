@@ -30,6 +30,7 @@ impl RuleBasedRiskClassifier {
     /// Teilkommando einzeln gegen beide Musterlisten und behält je Achse
     /// das höchste gefundene Level.
     pub fn classify(&self, command: &str) -> RiskAssessment {
+        let _budget = command_budget();
         // Two separate protections: `segment_command` caps `$(...)` nesting
         // at `MAX_SUBSTITUTION_DEPTH`, and the command length is capped here
         // with `DEFAULT_MAX_COMMAND_LENGTH` (as the filter engine does before
@@ -43,7 +44,6 @@ impl RuleBasedRiskClassifier {
         // Over the limit the same parts are rated as the filter engine checks
         // against its Deny rules (`overlong_parts`): the text without
         // trailing blanks and comment if that fits, the pieces unparsed.
-        let _budget = command_budget();
         let mut acc = RiskAccumulator::new();
         if exceeds_command_length_limit(command, DEFAULT_MAX_COMMAND_LENGTH) {
             let parts = overlong_parts(command, DEFAULT_MAX_COMMAND_LENGTH);
