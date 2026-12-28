@@ -252,11 +252,16 @@ fn raw_key() -> Vec<u8> {
 struct RecordingStore {
     trusted: Mutex<Vec<(String, u16, Vec<u8>)>>,
     stored: Vec<ssh_manager_core::ssh::StoredHostKeyInfo>,
+    /// What `restart_required` answers.
+    restart_required: bool,
 }
 
 impl HostKeyStore for RecordingStore {
     fn check(&self, _host: &str, _port: u16, _key: &[u8]) -> HostKeyDecision {
         HostKeyDecision::Trusted
+    }
+    fn restart_required(&self) -> bool {
+        self.restart_required
     }
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError> {
         self.trusted
@@ -557,6 +562,25 @@ async fn test_flow_automatic_reconnect_stops_without_prompting() {
     assert!(!fx.confirmations.contains(&fx.session_id));
 }
 
+/// Issue #2036: while the store cannot show what is stored, neither the
+/// "changed key" dialog nor the trust prompt appears; the connect ends with the
+/// restart notice, interactive or not, and nothing is trusted.
+#[tokio::test]
+async fn test_flow_store_needing_a_restart_refuses_with_its_own_code() {
+    for interactive in [true, false] {
+        let mut fx = Fixture::new();
+        fx.store.restart_required = true;
+        let err = fx
+            .run(interactive, LONG, mismatch(), std::future::pending())
+            .await
+            .expect_err("no prompt while the store is unreadable");
+        assert_eq!(err.code, Some(HOST_KEYS_RESTART_REQUIRED));
+        assert!(fx.trusted().is_empty());
+        assert!(fx.event_names().is_empty(), "no dialog is opened");
+        assert!(!fx.confirmations.contains(&fx.session_id));
+    }
+}
+
 fn chain() -> Vec<(String, u16, String)> {
     vec![
         ("bastion.example".into(), 22, "bastion".into()),
@@ -660,4 +684,66 @@ mod pending_request_reports {
             .expect_err("no prompt");
         assert!(fx.recorder.calls().is_empty());
     }
+}
+
+/// Issue #2364: an answer carries the id of the prompt it was given for.
+#[tokio::test]
+async fn test_issue_2364_answer_with_the_pending_prompt_id_trusts_it() {
+    let registry: ConfirmationRegistry<SessionId, HostKeyUserDecision> =
+        ConfirmationRegistry::new();
+    let session_id = Uuid::new_v4();
+    let (generation, rx) = registry.register_tracked(session_id);
+
+    answer_host_key_prompt(
+        &registry,
+        session_id,
+        generation.as_u64(),
+        HostKeyUserDecision::Trust,
+    )
+    .unwrap();
+
+    assert_eq!(rx.await.unwrap(), HostKeyUserDecision::Trust);
+}
+
+/// Issue #2364: an answer to a replaced prompt trusts nothing and leaves
+/// the newer prompt pending; that one can still be answered afterwards.
+#[tokio::test]
+async fn test_issue_2364_answer_to_a_replaced_prompt_is_refused_and_current_stays_answerable() {
+    let registry: ConfirmationRegistry<SessionId, HostKeyUserDecision> =
+        ConfirmationRegistry::new();
+    let session_id = Uuid::new_v4();
+    let (old, old_rx) = registry.register_tracked(session_id);
+    let (current, current_rx) = registry.register_tracked(session_id);
+    assert_ne!(old, current);
+    // The replaced waiter ends without an answer.
+    assert!(old_rx.await.is_err());
+
+    let err = answer_host_key_prompt(
+        &registry,
+        session_id,
+        old.as_u64(),
+        HostKeyUserDecision::Trust,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, Some(HOST_KEY_PROMPT_SUPERSEDED));
+    assert!(registry.contains(&session_id), "current prompt stays");
+
+    answer_host_key_prompt(
+        &registry,
+        session_id,
+        current.as_u64(),
+        HostKeyUserDecision::Trust,
+    )
+    .unwrap();
+    assert_eq!(current_rx.await.unwrap(), HostKeyUserDecision::Trust);
+}
+
+/// Issue #2364: with nothing pending the code stays `CONFIRMATION_NOT_PENDING`.
+#[test]
+fn test_issue_2364_answer_without_a_pending_prompt_keeps_its_code() {
+    let registry: ConfirmationRegistry<SessionId, HostKeyUserDecision> =
+        ConfirmationRegistry::new();
+    let err = answer_host_key_prompt(&registry, Uuid::new_v4(), 0, HostKeyUserDecision::Trust)
+        .unwrap_err();
+    assert_eq!(err.code, Some("CONFIRMATION_NOT_PENDING"));
 }

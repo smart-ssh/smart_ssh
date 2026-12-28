@@ -103,7 +103,6 @@
       "hint": "Mihin tämä asennus tallentaa tietonsa. Vain näyttö – tiedostojen sisältöä ei näytetä.",
       "database": "Tietokanta",
       "logs": "Lokit",
-      "hostKeys": "Isäntäavaimet",
       "wrappingFile": "Pääsalasanan avaintiedosto",
       "mcpSettings": "MCP-asetukset",
       "speechModels": "Puhemallit",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "Määritä paikallinen sovellus tiedostopäätettä kohti käytettäväksi toiminnolle \"Avaa paikallisesti\". Ilman merkintää käytetään käyttöjärjestelmän oletussovellusta.",
     "extensionLabel": "Tiedostopääte",
-    "appPathPlaceholder": "Sovelluksen polku",
-    "browse": "Selaa…",
+    "chooseProgram": "Valitse ohjelma…",
     "remove": "Poista rivi",
     "addRow": "+ Yhdistäminen",
-    "save": "Tallenna",
-    "saved": "Tallennettu!",
-    "saveFailed": "Tallennus epäonnistui.",
     "loadFailed": "Tiedostotyyppien yhdistämisiä ei voitu ladata.",
-    "pickAppTitle": "Valitse sovellus"
+    "pickAppTitle": "Valitse sovellus",
+    "invalidExtension": "Anna yksi tiedostopääte, kuten .conf – ilman välilyöntejä, vinoviivoja tai muita pisteitä."
   },
   "featureLocked": {
     "title": "Ominaisuus vaatii maksullisen tilauksen",
@@ -405,6 +401,9 @@
     "expiredTimeout": "Ei vastattu ajoissa, hylätty. Mitään ei suoritettu.",
     "expiredUnknown": "Pyyntö ei ole enää odottamassa. Mitään ei suoritettu.",
     "outgoingPreview": "Suoritetaan muodossa",
+    "outgoingPreviewPending": "Tarkistetaan, mitä suoritetaan…",
+    "outgoingPreviewEmpty": "(tyhjä teksti)",
+    "outgoingPreviewFailed": "Suoritettavaa ei voitu tarkistaa. Muokkaa komentoa uudelleen yrittääksesi uudestaan tai hylkää se.",
     "usesStoredSudoPassword": "Suoritetaan tallennetulla sudo-salasanalla.",
     "writeMayUseStoredSudoPassword": "Jos kirjoitusoikeus puuttuu, sovellus kirjoittaa tallennetulla sudo-salasanalla (sudo).",
     "takeIntoNote": "Lisää muistiinpanoon",
@@ -438,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Komento – muokattavissa",
-    "hiddenCharsHint": "Sisältää piilotettuja merkkejä, jotka näytetään koodinvaihtomerkintöinä; muokattaessa ne lähetetään kirjoitetussa muodossa.",
+    "hiddenCharsHint": "Sisältää piilotettuja merkkejä, jotka näytetään escape-merkintöinä. Muokkauksen jälkeen poista ne, jotta komento voidaan suorittaa.",
+    "hiddenCharsBlocked": "Muokattu komento sisältää piilotettuja merkkejä tai niiden escape-merkintöjä: {{escapes}}. Poista ne suorittaaksesi sen.",
     "execute": "Suorita",
     "deny": "Estä",
     "scopeThisServer": "Tämä palvelin",
@@ -455,7 +455,7 @@
       "exact": "Täsmälleen: {{patterns}}",
       "exactPerSegment": "Täsmälleen osittain: {{patterns}}",
       "pathScoped": "Sama hakemisto: {{patterns}}",
-      "lastArgOpen": "Mikä tahansa viimeinen argumentti: {{patterns}}",
+      "lastArgOpen": "Kaikki muut argumentit: {{patterns}}",
       "subcommand": "Kaikki `{{names}}`-kutsut: {{patterns}}",
       "tool": "Kaikki `{{names}}`-kutsut: {{patterns}}"
     },
@@ -636,6 +636,7 @@
     "SSH_SESSION_CLOSED": "Yhteys palvelimeen katkesi. Yhdistä uudelleen jatkaaksesi.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Yhteys peruttiin, koska isäntäavainta ei vahvistettu. Jos luotat palvelimeen, yhdistä uudelleen ja tarkista sormenjälki.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Isäntäavainkyselyyn ei vastattu ajoissa; avaimeen ei luotettu. Yhdistä uudelleen.",
+    "HOST_KEYS_RESTART_REQUIRED": "Luotettuja isäntäavaimia ei voitu ladata uudelleen tuonnin jälkeen. Käynnistä Smart SSH uudelleen ja yritä sitten uudelleen.",
     "SSH_CONNECTION_ABANDONED": "Yhteysyritys peruttiin (esim. sovellus latautui uudelleen isäntäavainkyselyn ollessa auki). Yhdistä uudelleen.",
     "SSH_CONNECT_CANCELLED": "Yhteys peruutettiin.",
     "AI_AUTH_FAILED": "Todennus tekoälyn palveluntarjoajalle epäonnistui – tarkista API-avain",
@@ -734,7 +735,12 @@
     "SSH_SFTP_ALREADY_EXISTS": "Tämänniminen tiedosto tai kansio on jo olemassa",
     "SSH_SFTP_TREE_CHANGED": "Kansio muuttui toiminnon aikana (sen sisällä oleva kansio korvattiin); toiminto pysähtyi siihen. Tarkista kansio ja suorita toiminto sitten uudelleen",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tiedosto on ilmoitettua kokoa suurempi (esim. /proc-hakemiston erikoistiedosto); varmuuskopiointi keskeytettiin eikä tiedostoa muutettu",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. Väliaikaisen kopion poisto epäonnistui, ja se saattaa yhä olla palvelimella: {{paths}}. Tarkista se ja poista se itse.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Väliaikaisten kopioiden poisto epäonnistui, ja ne saattavat yhä olla palvelimella: {{paths}}. Tarkista ne ja poista ne itse.",
     "SSH_SFTP_BACKUP_CHANGED": "Tiedosto muuttui varmuuskopioinnin aikana, joten varmuuskopiointi keskeytettiin eikä tiedostoa kirjoitettu",
+    "OUTGOING_PREVIEW_CHANGED": "Lähetettävä teksti muuttui esikatselun näyttämisen jälkeen, joten mitään ei suoritettu. Tarkista uusi esikatselu ja suorita komento uudelleen.",
+    "EDIT_RULES_UNAVAILABLE": "Suodatussääntöjä ei voitu lukea muokatulle komennolle, joten mitään ei suoritettu. Komennon voi ehdottaa uudelleen.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Palvelimen nykyisiä tietoja ei voitu lukea tai ne muuttuivat muokatun komennon tarkistuksen aikana, joten mitään ei suoritettu. Komennon voi ehdottaa uudelleen.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Avaintiedostoa ei löytynyt tältä laitteelta",
     "SSH_NO_COMMON_ALGORITHM": "Palvelimen kanssa ei ole yhteistä SSH-algoritmia. Sen SSH-ohjelmisto on liian vanha tai liian tiukka. Päivitä se tai ota nykyaikaiset algoritmit käyttöön.",
     "EDIT_COPY_PROGRAM_REFUSED": "Tätä ohjelmaa ei voi käyttää tiedostotyypille: se on komentotulkki, tulkki, pääte, ajastin tai käynnistin, tulkin ajama skripti tai ei ohjelmatiedosto, sijaitsee sovelluksen omissa kansioissa tai latauskansiossa tai sitä ei löytynyt. Valitse toinen sovellus kohdassa Asetukset → Tiedostot.",
@@ -765,7 +771,9 @@
     "startFailed": "MCP-palvelin ei käynnistynyt.",
     "tokenRenewedAfterFailure": "Pääsytunniste uusittiin, ja se uusitaan uudelleen, kun palvelin käynnistyy, joten siepattu kopio on hyödytön. Syötä pääsytunniste MCP-asiakkaisiisi vasta, kun palvelin on käynnissä.",
     "tokenNotRenewedAfterFailure": "Pääsytunnistetta ei voitu uusia, joten palvelin pysyy pois päältä. Yritä uudelleen kytkemällä se pois päältä ja takaisin päälle.",
-    "tokenShownWhileRunning": "Pääsytunniste ja asiakkaan määritys näkyvät, kun palvelin on käynnissä."
+    "tokenShownWhileRunning": "Pääsytunniste ja asiakkaan määritys näkyvät, kun palvelin on käynnissä.",
+    "startFailedMarker": "MCP-palvelin ei käynnistynyt: sovellus ei voinut päivittää turvamerkintäänsä (asetustiedostossa ja salatussa tietokannassa), joten se ei avannut porttia. Tarkista, että molempiin voi kirjoittaa, ja kytke palvelin pois ja takaisin päälle.",
+    "markerNotStored": "MCP-palvelin on käynnissä, mutta sovellus ei voinut tallentaa turvamerkintäänsä (asetustiedostoon ja salattuun tietokantaan). Tunniste uusitaan kerran seuraavassa käynnistyksessä; MCP-asiakkaasi tarvitsevat silloin uuden tunnisteen. Tarkista, että molempiin voi kirjoittaa."
   },
   "firstRunNotice": {
     "title": "Ennen aloitusta",
@@ -880,6 +888,10 @@
     "unsafeStartTitle": "Käynnistetäänkö korotettu tila silti?",
     "unsafeStartBody": "sftp-serverin polku ei ole rootin omistama, ryhmä tai muut voivat kirjoittaa siihen, tai sitä ei voitu tarkistaa. Kuka tahansa, joka voi korvata sen (tai kansion tai linkin polulla), tulee rootiksi tällä palvelimella, kun korotettu tila käynnistyy.",
     "unsafeStartConfirm": "Käynnistä silti",
+    "unsafeStartModeNopasswd": "ilman salasanaa (sudo sallii komennon jo)",
+    "unsafeStartModePassword": "tallennetulla sudo-salasanalla",
+    "unsafeStartAuth": "Sudo-tila: {{mode}}.",
+    "unsafeStartAuthChanged": "Muuttunut: tämän istunnon edellinen kysymys koski tilaa ”{{mode}}”.",
     "failureTitle": "Korotetut oikeudet eivät ole mahdollisia",
     "sudoersIntro": "Korotettu tila tarvitsee palvelimella salasanattoman sudo-säännön sftp-serverille. Tämä rivi sopii tähän palvelimeen ja kirjautumiseen:",
     "sudoersHowTo": "Lisää se palvelimelle, esim. komennolla “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1537,6 +1549,11 @@
     "attention": "Pomputa/vilkuta sovelluskuvaketta odottavista pyynnöistä",
     "attentionHint": "Dock-kuvake pomppii, tehtäväpalkin painike vilkkuu tai ikkuna saa kiireellisyysmerkinnän, kunnes palaat."
   },
+  "noteSuggestionSetting": {
+    "label": "Muistiinpanoehdotukset",
+    "onDisconnect": "Ehdota muistiinpanomuutoksia, kun välilehti suljetaan",
+    "onDisconnectHint": "Jos välilehdellä on suoritettu komentoja, sulkeminen kysyy tekoälyltä, pitääkö palvelimen muistiinpanoa päivittää. Tulee voimaan seuraavasta sulkemisesta."
+  },
   "voice": {
     "start": "Aloita puhesyöte",
     "stop": "Lopeta nauhoitus ja muunna tekstiksi ({{time}})",
@@ -1651,6 +1668,21 @@
       "what": "Tiedot",
       "local": "Nyt",
       "file": "Varmuuskopio",
+      "security": {
+        "heading": "Tämä varmuuskopio muuttaa näitä suojausasetuksia:",
+        "weaker": "heikompi",
+        "on": "päällä",
+        "off": "pois",
+        "unset": "oletus",
+        "unknownProvider": "tuntematon palveluntarjoaja",
+        "providerNameInFile": "varmuuskopion antama nimi",
+        "unreadable": "Nykyisiä suojausasetuksiasi ei voitu lukea, joten niitä ei voitu verrata. Jokainen asetus, jonka tämä varmuuskopio muuttaa tai poistaa, on listattu mahdollisesti heikompana.",
+        "entries_one": "{{count}} merkintä",
+        "entries_other": "{{count}} merkintää",
+        "keys": {
+          "localServerTags": "Paikallisen palvelimen tunnisteet"
+        }
+      },
       "sessions": "Suljettavat avoimet istunnot: {{count}}",
       "safety": "Nykyiset tiedot tallennetaan ensin kohteeseen {{dir}}. Palvelimesi siirtyvät uuteen kansioon “Previous data” tämän päivän päiväyksellä.",
       "pickDirTitle": "Valitse kansio turvavarmuuskopiolle",
@@ -1670,7 +1702,7 @@
       "counts": "Palautettu: {{servers}} palvelinta, {{groups}} kansiota, {{rules}} sääntöä, {{notes}} muistiinpanoa, {{aiProviders}} tekoälypalvelua.",
       "safety": "Aiempien tietojen turvakopio: {{path}}",
       "folder": "Aiemmat palvelimesi ovat kansiossa “{{name}}”.",
-      "hostKeysPending": "Luotetut isäntäavaimet täydennetään seuraavassa käynnistyksessä.",
+      "hostKeysRestart": "Käynnistä Smart SSH uudelleen, jotta palautetut luotetut isäntäavaimet tulevat voimaan. Siihen asti yhteydet palvelimiin hylätään.",
       "done": "Valmis"
     },
     "errors": {
@@ -1678,6 +1710,7 @@
       "typo": "Koodissa on kirjoitusvirhe.",
       "notBackup": "Tämä ei ole Smart SSH -varmuuskopiotiedosto. ssh_config-muotoiset palvelinluettelot tuodaan palvelinluettelosta.",
       "newerVersion": "Tämän varmuuskopion on tehnyt uudempi Smart SSH -versio. Päivitä sovellus ja yritä uudelleen.",
+      "importChanged": "Tietosi tai suojausasetuksesi muuttuivat valintaikkunan ollessa auki, joten mitään ei tuotu. Valitse tiedosto uudelleen ja aloita tuonti alusta.",
       "failed": "Toiminto epäonnistui. Mitään ei muutettu."
     }
   },

@@ -103,7 +103,6 @@
       "hint": "Bu örneğin verilerini nerede sakladığı. Yalnızca görüntüleme — dosya içerikleri gösterilmez.",
       "database": "Veritabanı",
       "logs": "Günlükler",
-      "hostKeys": "Ana makine anahtarları",
       "wrappingFile": "Ana parola anahtar dosyası",
       "mcpSettings": "MCP ayarları",
       "speechModels": "Konuşma modelleri",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "\"Yerel olarak aç\" için her dosya uzantısına bir yerel uygulama atayın. Girdi yoksa işletim sisteminin varsayılan uygulaması kullanılır.",
     "extensionLabel": "Dosya uzantısı",
-    "appPathPlaceholder": "Uygulama yolu",
-    "browse": "Gözat…",
+    "chooseProgram": "Program seç…",
     "remove": "Satırı kaldır",
     "addRow": "+ Eşleme",
-    "save": "Kaydet",
-    "saved": "Kaydedildi!",
-    "saveFailed": "Kaydedilemedi.",
     "loadFailed": "Dosya türü eşlemeleri yüklenemedi.",
-    "pickAppTitle": "Uygulama seç"
+    "pickAppTitle": "Uygulama seç",
+    "invalidExtension": "Tek bir uzantı girin, örneğin .conf – boşluk, eğik çizgi veya başka nokta olmadan."
   },
   "featureLocked": {
     "title": "Bu özellik ücretli plan gerektirir",
@@ -405,6 +401,9 @@
     "expiredTimeout": "Zamanında yanıtlanmadı ve atıldı. Hiçbir şey çalıştırılmadı.",
     "expiredUnknown": "Bu istek artık beklemede değil. Hiçbir şey çalıştırılmadı.",
     "outgoingPreview": "Şu şekilde çalışacak",
+    "outgoingPreviewPending": "Neyin çalışacağı denetleniyor…",
+    "outgoingPreviewEmpty": "(boş metin)",
+    "outgoingPreviewFailed": "Çalıştırılacak şey denetlenemedi. Yeniden denemek için komutu tekrar düzenleyin veya reddedin.",
     "usesStoredSudoPassword": "Kayıtlı sudo parolasıyla çalışır.",
     "writeMayUseStoredSudoPassword": "Yazma izni yoksa uygulama kayıtlı sudo parolasıyla (sudo) yazar.",
     "takeIntoNote": "Nota ekle",
@@ -438,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Komut — düzenlenebilir",
-    "hiddenCharsHint": "Kaçış dizisi olarak gösterilen gizli karakterler içeriyor; düzenlerseniz yazıldıkları gibi gönderilir.",
+    "hiddenCharsHint": "Kaçış dizileri olarak gösterilen gizli karakterler içeriyor. Düzenledikten sonra komutu çalıştırmak için bunları kaldırın.",
+    "hiddenCharsBlocked": "Düzenlenen komut gizli karakterler veya kaçış dizilerini içeriyor: {{escapes}}. Çalıştırmak için bunları kaldırın.",
     "execute": "Çalıştır",
     "deny": "Reddet",
     "scopeThisServer": "Bu sunucu",
@@ -455,7 +455,7 @@
       "exact": "Tam: {{patterns}}",
       "exactPerSegment": "Parça başına tam: {{patterns}}",
       "pathScoped": "Aynı dizin: {{patterns}}",
-      "lastArgOpen": "Herhangi bir son argüman: {{patterns}}",
+      "lastArgOpen": "Sonraki tüm argümanlar: {{patterns}}",
       "subcommand": "Tüm `{{names}}` çağrıları: {{patterns}}",
       "tool": "Tüm `{{names}}` çağrıları: {{patterns}}"
     },
@@ -636,6 +636,7 @@
     "SSH_SESSION_CLOSED": "Sunucuyla bağlantı koptu. Devam etmek için yeniden bağlanın.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Ana makine anahtarı onaylanmadığı için bağlantı iptal edildi. Sunucuya güveniyorsanız yeniden bağlanın ve parmak izini doğrulayın.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Ana makine anahtarı istemi zamanında yanıtlanmadı; anahtara güvenilmedi. Yeniden bağlanın.",
+    "HOST_KEYS_RESTART_REQUIRED": "Güvenilen ana makine anahtarları içe aktarmadan sonra yeniden yüklenemedi. Smart SSH'yi yeniden başlatın ve tekrar deneyin.",
     "SSH_CONNECTION_ABANDONED": "Bağlantı denemesi iptal edildi (örn. ana makine anahtarı istemi açıkken uygulama yeniden yüklendi). Yeniden bağlanın.",
     "SSH_CONNECT_CANCELLED": "Bağlantı iptal edildi.",
     "AI_AUTH_FAILED": "Yapay zeka sağlayıcısıyla kimlik doğrulama başarısız – API anahtarını denetleyin",
@@ -734,7 +735,12 @@
     "SSH_SFTP_ALREADY_EXISTS": "Bu adda bir dosya veya klasör zaten var",
     "SSH_SFTP_TREE_CHANGED": "İşlem sürerken klasör değişti (içindeki bir klasör değiştirildi); işlem orada durdu. Klasörü kontrol edin, ardından işlemi yeniden çalıştırın",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Dosya bildirilen boyutundan büyük (ör. /proc altındaki özel bir dosya); yedekleme durduruldu ve dosya değiştirilmedi",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. Geçici bir kopya silinemedi ve hâlâ sunucuda olabilir: {{paths}}. Kontrol edin, ardından kendiniz silin.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Geçici kopyalar silinemedi ve hâlâ sunucuda olabilir: {{paths}}. Kontrol edin, ardından kendiniz silin.",
     "SSH_SFTP_BACKUP_CHANGED": "Dosya yedeklenirken değişti, bu yüzden yedekleme iptal edildi ve dosya yazılmadı",
+    "OUTGOING_PREVIEW_CHANGED": "Gönderilecek metin önizleme gösterildikten sonra değişti, bu yüzden hiçbir şey çalıştırılmadı. Yeni önizlemeyi kontrol edin ve komutu yeniden çalıştırın.",
+    "EDIT_RULES_UNAVAILABLE": "Düzenlenen komut için filtre kuralları okunamadı, bu yüzden hiçbir şey çalıştırılmadı. Komut yeniden önerilebilir.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Sunucunun güncel verileri okunamadı veya düzenlenen komut denetlenirken değişti, bu yüzden hiçbir şey çalıştırılmadı. Komut yeniden önerilebilir.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Anahtar dosyası bu cihazda bulunamadı",
     "SSH_NO_COMMON_ALGORITHM": "Sunucuyla ortak bir SSH algoritması yok. SSH yazılımı çok eski veya çok kısıtlayıcı. Güncelleyin ya da modern algoritmaları etkinleştirin.",
     "EDIT_COPY_PROGRAM_REFUSED": "Bu program bir dosya türü için kullanılamaz: bir kabuk, yorumlayıcı, terminal, zamanlayıcı veya başlatıcıdır, bir yorumlayıcının çalıştırdığı betiktir ya da program dosyası değildir, uygulamanın kendi klasörlerinde veya indirme klasöründe bulunur ya da bulunamadı. Ayarlar → Dosyalar bölümünde başka bir uygulama seçin.",
@@ -765,7 +771,9 @@
     "startFailed": "MCP sunucusu başlatılamadı.",
     "tokenRenewedAfterFailure": "Belirteç yenilendi ve sunucu başladığında yeniden yenilenecek; ele geçirilen bir kopya işe yaramaz. Belirteci MCP istemcilerinize ancak sunucu çalışırken girin.",
     "tokenNotRenewedAfterFailure": "Belirteç yenilenemedi, bu yüzden sunucu kapalı kalıyor. Yeniden denemek için sunucuyu kapatıp yeniden açın.",
-    "tokenShownWhileRunning": "Belirteç ve istemci yapılandırması sunucu çalıştığında görünür."
+    "tokenShownWhileRunning": "Belirteç ve istemci yapılandırması sunucu çalıştığında görünür.",
+    "startFailedMarker": "MCP sunucusu başlatılamadı: Uygulama güvenlik işaretini (ayar dosyasında ve şifreli veritabanında) güncelleyemedi, bu yüzden bağlantı noktasını açmadı. İkisine de yazılabildiğini kontrol edin, sonra sunucuyu kapatıp yeniden açın.",
+    "markerNotStored": "MCP sunucusu çalışıyor, ancak uygulama güvenlik işaretini (ayar dosyasına ve şifreli veritabanına) kaydedemedi. Jeton bir sonraki başlatmada bir kez yenilenir; MCP istemcilerinizin o zaman yeni jetona ihtiyacı olur. İkisine de yazılabildiğini kontrol edin."
   },
   "firstRunNotice": {
     "title": "Başlamadan önce",
@@ -880,6 +888,10 @@
     "unsafeStartTitle": "Yükseltilmiş mod yine de başlatılsın mı?",
     "unsafeStartBody": "sftp-server yolu root'a ait değil, grup veya diğerleri tarafından yazılabilir ya da denetlenemedi. Onu (veya yolundaki bir klasörü ya da bağlantıyı) değiştirebilen herkes, yükseltilmiş mod başladığında bu sunucuda root olur.",
     "unsafeStartConfirm": "Yine de başlat",
+    "unsafeStartModeNopasswd": "parolasız (sudo komuta zaten izin veriyor)",
+    "unsafeStartModePassword": "kayıtlı sudo parolasıyla",
+    "unsafeStartAuth": "Sudo modu: {{mode}}.",
+    "unsafeStartAuthChanged": "Değişti: bu oturumdaki önceki soru “{{mode}}” içindi.",
     "failureTitle": "Yükseltilmiş haklar mümkün değil",
     "sudoersIntro": "Yükseltilmiş mod, sunucuda sftp-server için parolasız bir sudo kuralı gerektirir. Bu satır bu sunucu ve oturum açma bilgisiyle eşleşir:",
     "sudoersHowTo": "Sunucuya ekleyin, örn. “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp” ile.",
@@ -1537,6 +1549,11 @@
     "attention": "Bekleyen isteklerde uygulama simgesini zıplat/yanıp söndür",
     "attentionHint": "Siz dönene kadar Dock simgesi zıplar, görev çubuğu düğmesi yanıp söner veya pencere bir aciliyet işareti alır."
   },
+  "noteSuggestionSetting": {
+    "label": "Not önerileri",
+    "onDisconnect": "Sekme kapatılırken not değişikliği öner",
+    "onDisconnectHint": "Bir sekmede komut çalıştırıldıysa, kapatma yapay zekâya sunucu notunun güncellenip güncellenmeyeceğini sorar. Bir sonraki kapatmadan itibaren geçerlidir."
+  },
   "voice": {
     "start": "Sesli girişi başlat",
     "stop": "Kaydı durdur ve metne dönüştür ({{time}})",
@@ -1651,6 +1668,21 @@
       "what": "Veri",
       "local": "Şimdi",
       "file": "Yedek",
+      "security": {
+        "heading": "Bu yedek şu güvenlik ayarlarını değiştirir:",
+        "weaker": "daha zayıf",
+        "on": "açık",
+        "off": "kapalı",
+        "unset": "varsayılan",
+        "unknownProvider": "bilinmeyen bir sağlayıcı",
+        "providerNameInFile": "yedekte verilen ad",
+        "unreadable": "Mevcut güvenlik ayarlarınız okunamadığı için karşılaştırılamadı. Bu yedeğin değiştirdiği veya kaldırdığı her ayar, olası şekilde daha zayıf olarak listelenir.",
+        "entries_one": "{{count}} giriş",
+        "entries_other": "{{count}} giriş",
+        "keys": {
+          "localServerTags": "Yerel sunucunun etiketleri"
+        }
+      },
       "sessions": "Kapatılacak açık oturumlar: {{count}}",
       "safety": "Mevcut verileriniz önce {{dir}} konumuna kaydedilir. Sunucularınız bugünün tarihli yeni bir “Previous data” klasörüne taşınır.",
       "pickDirTitle": "Güvenlik yedeği için klasör seçin",
@@ -1670,7 +1702,7 @@
       "counts": "Geri yüklendi: {{servers}} sunucu, {{groups}} klasör, {{rules}} kural, {{notes}} not, {{aiProviders}} yapay zekâ sağlayıcısı.",
       "safety": "Önceki verilerinizin güvenlik yedeği: {{path}}",
       "folder": "Önceki sunucularınız “{{name}}” klasöründe.",
-      "hostKeysPending": "Güvenilen ana makine anahtarları bir sonraki başlatmada tamamlanır.",
+      "hostKeysRestart": "Geri yüklenen güvenilir ana makine anahtarlarının geçerli olması için Smart SSH’yi yeniden başlatın. O zamana kadar sunucu bağlantıları reddedilir.",
       "done": "Bitti"
     },
     "errors": {
@@ -1678,6 +1710,7 @@
       "typo": "Kodda yazım hatası var.",
       "notBackup": "Bu bir Smart SSH yedek dosyası değil. ssh_config biçimindeki sunucu listeleri sunucu listesinden içe aktarılır.",
       "newerVersion": "Bu yedek Smart SSH’nin daha yeni bir sürümüyle oluşturuldu. Uygulamayı güncelleyip tekrar deneyin.",
+      "importChanged": "İletişim kutusu açıkken verileriniz veya güvenlik ayarlarınız değişti, bu yüzden hiçbir şey içe aktarılmadı. Dosyayı yeniden seçin ve içe aktarmayı baştan başlatın.",
       "failed": "İşlem başarısız oldu. Hiçbir şey değişmedi."
     }
   },

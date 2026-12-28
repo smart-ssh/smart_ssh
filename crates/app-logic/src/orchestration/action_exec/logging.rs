@@ -64,15 +64,13 @@ pub(super) fn log_command_execution(
     // die fällt nur an, wenn `debug` überhaupt aufgezeichnet wird.
     //
     // **Reihenfolge**: redigieren, dann kürzen — nie umgekehrt.
-    // spec-reviewer-Fund (Runde 1): hier stand `redact_text(&truncate_for_
-    // log(...))`. Genau die Reihenfolge, die die Spec unter
-    // „Angriffsrichtungen" als Fehler benennt: die Kürzung bei Zeichen 4096
-    // kann ein Secret-Muster entzweischneiden, sodass danach kein Muster
+    // `redact_text(&truncate_for_log(...))` wäre genau die Reihenfolge, die
+    // die Spec unter „Angriffsrichtungen" als Fehler benennt: die
+    // Kürzung bei Zeichen 4096 kann ein Secret-Muster entzweischneiden, sodass danach kein Muster
     // mehr greift und der Anfang des Geheimnisses im Klartext stehen bleibt.
-    // Am heutigen Aufrufer folgenlos (der redigiert den vollen Text schon
-    // vorher) — aber der zweite Durchlauf hier existiert gerade für den
-    // Fall, dass ein künftiger Aufrufer das nicht tut, und für den war die
-    // alte Reihenfolge falsch.
+    // Beim heutigen Aufrufer folgenlos (der redigiert den vollen Text schon
+    // vorher) — der zweite Durchlauf hier gilt einem künftigen Aufrufer,
+    // der das nicht tut; für ihn ist nur diese Reihenfolge sicher.
     tracing::debug!(
         session_id = %session_id,
         exit_code = ?redacted_output.exit_code,
@@ -87,8 +85,9 @@ pub(super) fn log_command_execution(
     );
 }
 
-/// Spec 0094, A1.4/A1.7: `command` war hier schon redigiert, `error = %err`
-/// nicht — und `SshError`s `Display` gibt bei `ConnectionFailed`/
+/// Spec 0094, A1.4/A1.7: `command` kommt bereits redigiert an, der
+/// Fehlertext (`err.to_string()`) wird hier redigiert — `SshError`s
+/// `Display` gibt bei `ConnectionFailed`/
 /// `ChannelError`/`CredentialResolutionFailed` freien Text der darunter
 /// liegenden Bibliothek wieder, der das Kommando enthalten kann. Ab `warn`
 /// bleiben Kommandolänge (in Bytes, Issue #143) und `code()`.
@@ -99,10 +98,9 @@ pub(super) fn log_command_execution_failed(session_id: SessionId, command: &str,
         code = err.code(),
         "ssh command execution failed",
     );
-    // `default_log_redactor()` im Feldausdruck, nicht davor: so wird der
+    // Der Aufruf von `default_log_redactor()` steht im Feldausdruck, nicht davor: so wird der
     // `OnceLock` (und damit das Übersetzen aller eingebauten Muster) im
     // Standardbetrieb ohne `debug` gar nicht erst angefasst
-    // (spec-reviewer-Fund, Runde 1).
     tracing::debug!(
         session_id = %session_id,
         code = err.code(),

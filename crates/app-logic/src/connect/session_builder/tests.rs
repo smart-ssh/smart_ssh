@@ -573,7 +573,7 @@ async fn test_failing_scope_lookup_sets_redaction_incomplete_flag_and_one_notice
         .load(Ordering::SeqCst));
     let emitter = crate::events::TestEmitter::default();
     for _ in 0..2 {
-        crate::orchestration::action_exec::announce_second_opinion_setup_failure(
+        crate::orchestration::action_exec::announce_session_setup_notices(
             &session,
             uuid::Uuid::new_v4(),
             &emitter,
@@ -594,7 +594,7 @@ async fn test_healthy_stores_leave_redaction_incomplete_flag_clear() {
         .redaction_incomplete_notice_pending
         .load(Ordering::SeqCst));
     let emitter = crate::events::TestEmitter::default();
-    crate::orchestration::action_exec::announce_second_opinion_setup_failure(
+    crate::orchestration::action_exec::announce_session_setup_notices(
         &session,
         uuid::Uuid::new_v4(),
         &emitter,

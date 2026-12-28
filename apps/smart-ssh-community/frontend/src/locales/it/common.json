@@ -103,7 +103,6 @@
       "hint": "Dove questa istanza memorizza i propri dati. Solo visualizzazione: il contenuto dei file non viene mostrato.",
       "database": "Database",
       "logs": "Log",
-      "hostKeys": "Chiavi host",
       "wrappingFile": "File della chiave della password principale",
       "mcpSettings": "Impostazioni MCP",
       "speechModels": "Modelli vocali",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "Imposti un'applicazione locale per ciascuna estensione di file da usare con \"Apri localmente\". Senza una voce viene usata l'applicazione predefinita del sistema operativo.",
     "extensionLabel": "Estensione del file",
-    "appPathPlaceholder": "Percorso dell'applicazione",
-    "browse": "Sfoglia…",
+    "chooseProgram": "Scegli programma…",
     "remove": "Rimuovi riga",
     "addRow": "+ Associazione",
-    "save": "Salva",
-    "saved": "Salvato!",
-    "saveFailed": "Salvataggio non riuscito.",
     "loadFailed": "Impossibile caricare le associazioni dei tipi di file.",
-    "pickAppTitle": "Seleziona applicazione"
+    "pickAppTitle": "Seleziona applicazione",
+    "invalidExtension": "Inserisci una sola estensione come .conf, senza spazi, barre o altri punti."
   },
   "featureLocked": {
     "title": "Questa funzione richiede un piano a pagamento",
@@ -406,6 +402,9 @@
     "expiredTimeout": "Nessuna risposta in tempo, scartata. Non è stato eseguito nulla.",
     "expiredUnknown": "Questa richiesta non è più in sospeso. Non è stato eseguito nulla.",
     "outgoingPreview": "Verrà eseguito come",
+    "outgoingPreviewPending": "Verifica di ciò che verrà eseguito…",
+    "outgoingPreviewEmpty": "(testo vuoto)",
+    "outgoingPreviewFailed": "Impossibile verificare cosa verrà eseguito. Modifica di nuovo il comando per riprovare, oppure rifiutalo.",
     "usesStoredSudoPassword": "Eseguito con la password sudo memorizzata.",
     "writeMayUseStoredSudoPassword": "Se manca il permesso di scrittura, l'app scrive con la password sudo memorizzata (sudo).",
     "takeIntoNote": "Inserisci nella nota",
@@ -439,7 +438,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Comando — modificabile",
-    "hiddenCharsHint": "Contiene caratteri nascosti mostrati come sequenze di escape; modificando, vengono inviati così come sono scritti.",
+    "hiddenCharsHint": "Contiene caratteri nascosti mostrati come sequenze di escape. Dopo una modifica, rimuovili per eseguire il comando.",
+    "hiddenCharsBlocked": "Il comando modificato contiene caratteri nascosti o le loro sequenze di escape: {{escapes}}. Rimuovili per eseguirlo.",
     "execute": "Esegui",
     "deny": "Nega",
     "scopeThisServer": "Questo server",
@@ -456,7 +456,7 @@
       "exact": "Esatto: {{patterns}}",
       "exactPerSegment": "Esatto per parte: {{patterns}}",
       "pathScoped": "Stessa directory: {{patterns}}",
-      "lastArgOpen": "Qualsiasi ultimo argomento: {{patterns}}",
+      "lastArgOpen": "Qualsiasi altro argomento: {{patterns}}",
       "subcommand": "Tutte le chiamate a `{{names}}`: {{patterns}}",
       "tool": "Tutte le chiamate a `{{names}}`: {{patterns}}"
     },
@@ -638,6 +638,7 @@
     "SSH_SESSION_CLOSED": "La connessione al server è stata persa. Si riconnetta per continuare.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Connessione annullata perché la chiave host non è stata confermata. Se si fida del server, si connetta di nuovo e verifichi l'impronta digitale.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "La richiesta della chiave host non ha ricevuto risposta in tempo; la chiave non è stata considerata attendibile. Si connetta di nuovo.",
+    "HOST_KEYS_RESTART_REQUIRED": "Non è stato possibile ricaricare le chiavi host attendibili dopo un'importazione. Riavvia Smart SSH e riprova.",
     "SSH_CONNECTION_ABANDONED": "Tentativo di connessione annullato (ad es. l'app è stata ricaricata mentre la richiesta della chiave host era aperta). Si connetta di nuovo.",
     "SSH_CONNECT_CANCELLED": "Connessione annullata.",
     "AI_AUTH_FAILED": "Autenticazione con il provider IA non riuscita: verifichi la chiave API",
@@ -736,7 +737,13 @@
     "SSH_SFTP_ALREADY_EXISTS": "Esiste già un file o una cartella con questo nome",
     "SSH_SFTP_TREE_CHANGED": "La cartella è cambiata durante l’azione (una cartella al suo interno è stata sostituita); l’azione si è fermata lì. Controlla la cartella, poi esegui di nuovo l’azione",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Il file è più grande della dimensione dichiarata (ad es. un file speciale in /proc); il backup è stato interrotto e il file non è stato modificato",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. Una copia temporanea non è stata rimossa e potrebbe essere ancora sul server: {{paths}}. Controllala, poi eliminala tu stesso.",
+    "LEFTOVER_ON_SERVER_many": "{{error}}. Alcune copie temporanee non sono state rimosse e potrebbero essere ancora sul server: {{paths}}. Controllale, poi eliminale tu stesso.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Alcune copie temporanee non sono state rimosse e potrebbero essere ancora sul server: {{paths}}. Controllale, poi eliminale tu stesso.",
     "SSH_SFTP_BACKUP_CHANGED": "Il file è cambiato durante il backup, quindi il backup è stato interrotto e il file non è stato scritto",
+    "OUTGOING_PREVIEW_CHANGED": "Il testo che verrebbe inviato è cambiato dopo la comparsa dell'anteprima, quindi non è stato eseguito nulla. Controlla la nuova anteprima ed esegui di nuovo il comando.",
+    "EDIT_RULES_UNAVAILABLE": "Non è stato possibile leggere le regole di filtro per il comando modificato, quindi non è stato eseguito nulla. Il comando può essere proposto di nuovo.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "I dati attuali del server non sono leggibili o sono cambiati durante il controllo del comando modificato, quindi non è stato eseguito nulla. Il comando può essere proposto di nuovo.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "File della chiave non trovato su questo dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni.",
     "EDIT_COPY_PROGRAM_REFUSED": "Questo programma non può essere usato per un tipo di file: è una shell, un interprete, un terminale, un pianificatore o un launcher, è uno script eseguito da un interprete o non è un file di programma, si trova nelle cartelle dell'app o nella cartella dei download, oppure non è stato trovato. Scegli un'altra applicazione in Impostazioni → File.",
@@ -767,7 +774,9 @@
     "startFailed": "Impossibile avviare il server MCP.",
     "tokenRenewedAfterFailure": "Il token è stato rinnovato e verrà rinnovato di nuovo all'avvio del server, quindi una copia intercettata è inutile. Inserisci il token nei tuoi client MCP solo quando il server è in esecuzione.",
     "tokenNotRenewedAfterFailure": "Impossibile rinnovare il token, quindi il server resta spento. Disattivalo e riattivalo per riprovare.",
-    "tokenShownWhileRunning": "Il token e la configurazione del client compaiono quando il server è in esecuzione."
+    "tokenShownWhileRunning": "Il token e la configurazione del client compaiono quando il server è in esecuzione.",
+    "startFailedMarker": "Il server MCP non si è avviato: l’app non ha potuto aggiornare il suo indicatore di sicurezza (nel file delle impostazioni e nel database cifrato) e non ha quindi aperto la porta. Controlla che si possa scrivere in entrambi, poi spegni e riaccendi il server.",
+    "markerNotStored": "Il server MCP è in esecuzione, ma l’app non ha potuto salvare il suo indicatore di sicurezza (nel file delle impostazioni e nel database cifrato). Il token viene rinnovato una volta al prossimo avvio; i tuoi client MCP avranno allora bisogno del nuovo token. Controlla che si possa scrivere in entrambi."
   },
   "firstRunNotice": {
     "title": "Prima di iniziare",
@@ -887,6 +896,10 @@
     "unsafeStartTitle": "Avviare comunque la modalità elevata?",
     "unsafeStartBody": "Il percorso di sftp-server non appartiene a root, è scrivibile da gruppo o altri oppure non è stato possibile verificarlo. Chi può sostituirlo (o una cartella o un link nel suo percorso) diventa root su questo server all’avvio della modalità elevata.",
     "unsafeStartConfirm": "Avvia comunque",
+    "unsafeStartModeNopasswd": "senza password (sudo consente già il comando)",
+    "unsafeStartModePassword": "con la password sudo salvata",
+    "unsafeStartAuth": "Modalità sudo: {{mode}}.",
+    "unsafeStartAuthChanged": "Modificato: la domanda precedente in questa sessione riguardava «{{mode}}».",
     "failureTitle": "Diritti elevati non possibili",
     "sudoersIntro": "La modalità elevata richiede sul server una regola sudo senza password per sftp-server. Questa riga corrisponde a questo server e accesso:",
     "sudoersHowTo": "La aggiunga sul server, ad es. con “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1549,6 +1562,11 @@
     "attention": "Fai rimbalzare/lampeggiare l’icona dell’app per le richieste in attesa",
     "attentionHint": "L’icona del Dock rimbalza, il pulsante nella barra delle applicazioni lampeggia o la finestra riceve un avviso di urgenza finché non torni."
   },
+  "noteSuggestionSetting": {
+    "label": "Suggerimenti per le note",
+    "onDisconnect": "Suggerisci modifiche alla nota alla chiusura di una scheda",
+    "onDisconnectHint": "Se in una scheda sono stati eseguiti comandi, chiuderla chiede all’IA se la nota del server vada aggiornata. Vale dalla prossima chiusura."
+  },
   "voice": {
     "start": "Avvia input vocale",
     "stop": "Ferma la registrazione e trascrivi ({{time}})",
@@ -1663,6 +1681,22 @@
       "what": "Dati",
       "local": "Ora",
       "file": "Copia",
+      "security": {
+        "heading": "Questo backup modifica queste impostazioni di sicurezza:",
+        "weaker": "più debole",
+        "on": "attivo",
+        "off": "disattivo",
+        "unset": "predefinito",
+        "unknownProvider": "un provider sconosciuto",
+        "providerNameInFile": "nome indicato nel backup",
+        "unreadable": "Le impostazioni di sicurezza attuali non hanno potuto essere lette e quindi non sono state confrontate. Ogni impostazione che questo backup modifica o rimuove è elencata come possibilmente più debole.",
+        "entries_one": "{{count}} voce",
+        "entries_many": "{{count}} di voci",
+        "entries_other": "{{count}} voci",
+        "keys": {
+          "localServerTags": "Tag del server locale"
+        }
+      },
       "sessions": "Sessioni aperte che verranno chiuse: {{count}}",
       "safety": "I tuoi dati attuali vengono prima salvati in {{dir}}. I tuoi server vanno in una nuova cartella “Previous data” con la data di oggi.",
       "pickDirTitle": "Scegli una cartella per il backup di sicurezza",
@@ -1682,7 +1716,7 @@
       "counts": "Ripristinati: {{servers}} server, {{groups}} cartelle, {{rules}} regole, {{notes}} note, {{aiProviders}} provider AI.",
       "safety": "Backup di sicurezza dei dati precedenti: {{path}}",
       "folder": "I tuoi server precedenti sono nella cartella “{{name}}”.",
-      "hostKeysPending": "Le chiavi host attendibili vengono completate al prossimo avvio.",
+      "hostKeysRestart": "Riavvia Smart SSH affinché le chiavi host attendibili ripristinate abbiano effetto. Fino ad allora le connessioni ai server vengono rifiutate.",
       "done": "Fatto"
     },
     "errors": {
@@ -1690,6 +1724,7 @@
       "typo": "Il codice contiene un errore di battitura.",
       "notBackup": "Questo non è un file di backup di Smart SSH. Gli elenchi di server in formato ssh_config si importano dall’elenco dei server.",
       "newerVersion": "Questo backup è stato creato da una versione più recente di Smart SSH. Aggiorna l’app e riprova.",
+      "importChanged": "I tuoi dati o le impostazioni di sicurezza sono cambiati mentre la finestra era aperta, quindi non è stato importato nulla. Scegli di nuovo il file e avvia di nuovo l'importazione.",
       "failed": "Operazione non riuscita. Non è stato modificato nulla."
     }
   },

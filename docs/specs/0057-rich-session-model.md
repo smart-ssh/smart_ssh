@@ -293,6 +293,7 @@ Server ist sehr groß und kann bei langen Sitzungen gekürzt werden müssen.
 Soll ich sie zusammenfassen?" mit **„Ja, zusammenfassen"**, **„Mache ich
 selbst"** (öffnet die Notiz-Bearbeitung) und **„Später"**.
 
+- Beim Schließen eines MCP-Tabs (Spec 0104) erscheint der Dialog nie.
 - Pro Verbindungsende erscheint höchstens ein Notiz-Dialog: macht die
   Anwendung am Verbindungsende ohnehin einen Notiz-Aktualisierungs-
   Vorschlag, hat dieser Vorrang; der Kürzungs-Vorschlag kommt dann beim

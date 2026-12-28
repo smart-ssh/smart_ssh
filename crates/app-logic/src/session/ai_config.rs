@@ -60,6 +60,13 @@ pub struct AiConfig {
     /// Issue #601: real input sizes reported by the provider, used to
     /// correct the compaction estimate (in memory, per session).
     pub context_usage: StdMutex<crate::compaction::ContextUsageTracker>,
+    /// Issue #2120: `true` once a command ran in this session (or chat) after
+    /// the last applied note update; the note suggestion on disconnect is
+    /// only requested then. Set when a command result is recorded after the
+    /// command was started, cleared when a note update is applied and by
+    /// "new chat". A flag instead of the history: compaction rewrites the
+    /// history and `cancelled` does not tell a denied command from a stopped one.
+    pub commands_since_note_update: std::sync::atomic::AtomicBool,
     /// Spec 0051, Teil 2: Zeitpunkt des letzten `AiProvider::send()`-
     /// Aufrufs dieser Sitzung — über alle KI-Anfrage-Arten hinweg
     /// (Haupt-Chat, Risiko-Zweitmeinung, Einschleusungs-Check, Auto-Titel,

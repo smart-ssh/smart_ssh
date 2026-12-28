@@ -97,6 +97,9 @@ struct Inner {
     /// stored files (for names the test cannot predict, e.g. a link made by a
     /// privileged `ln`).
     lstat_rules: Vec<LstatRule>,
+    /// Runs at the start of every `stat` (something else changing between the
+    /// size check and the read of a file).
+    on_stat: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// Answer of an `lstat` rule for a path, or `None` if the rule does not apply.
@@ -118,6 +121,7 @@ pub fn lstat_entry(path: &str, is_dir: bool, is_symlink: bool) -> RemoteEntry {
         group: None,
         is_symlink,
         is_regular_file: Some(!is_dir && !is_symlink),
+        size_reported: true,
     }
 }
 
@@ -360,6 +364,13 @@ impl MockSftpSession {
         self
     }
 
+    /// Runs `hook` at the start of every `stat` call, outside the mock's own
+    /// lock.
+    pub fn with_on_stat(self, hook: impl Fn() + Send + Sync + 'static) -> Self {
+        lock_tolerating_poison(&self.inner).on_stat = Some(Arc::new(hook));
+        self
+    }
+
     /// After `n` successful `stat` calls on `path`, further ones fail.
     pub fn with_stat_failure_after(self, path: impl Into<String>, n: usize) -> Self {
         lock_tolerating_poison(&self.inner).stat_budget.insert(
@@ -579,6 +590,7 @@ impl SftpSession for MockSftpSession {
                     group: None,
                     is_symlink: false,
                     is_regular_file: Some(true),
+                    size_reported: true,
                 })
             })
             .collect())
@@ -837,6 +849,10 @@ impl SftpSession for MockSftpSession {
     }
 
     async fn stat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
+        let on_stat = lock_tolerating_poison(&self.inner).on_stat.clone();
+        if let Some(hook) = on_stat {
+            hook();
+        }
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("stat {path}"));
         if let Some(budget) = inner.stat_budget.get_mut(path) {
@@ -863,6 +879,7 @@ impl SftpSession for MockSftpSession {
                 group: None,
                 is_symlink: false,
                 is_regular_file: Some(false),
+                size_reported: true,
             });
         }
         let reported = inner
@@ -885,6 +902,7 @@ impl SftpSession for MockSftpSession {
                 group: None,
                 is_symlink: false,
                 is_regular_file: Some(true),
+                size_reported: true,
             })
             .ok_or_else(|| Self::not_found(path))
     }
@@ -923,6 +941,7 @@ impl SftpSession for MockSftpSession {
                 group: None,
                 is_symlink: false,
                 is_regular_file: Some(true),
+                size_reported: true,
             })
             .or_else(|| {
                 holds_entries.then(|| RemoteEntry {
@@ -938,6 +957,7 @@ impl SftpSession for MockSftpSession {
                     group: None,
                     is_symlink: false,
                     is_regular_file: Some(false),
+                    size_reported: true,
                 })
             })
             .ok_or_else(|| Self::not_found(path))
@@ -1147,6 +1167,7 @@ impl SftpReadHandle for MockReadHandle {
             group: None,
             is_symlink: false,
             is_regular_file: Some(true),
+            size_reported: true,
         })
     }
 }

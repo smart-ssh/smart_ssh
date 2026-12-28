@@ -68,7 +68,8 @@ Spec/ADR lesen. Neue Invarianten aus neuen Specs hier ergänzen.
     Felder, kein `Deserialize`/`Default`). Er entsteht nur über
     `RedactedContext::seal` (versiegelt Extension-Teile, dann
     `reapply_redaction_for_send` über die ganze Historie; als letzter Schritt
-    vor `send`) oder über die eine benannte Ausnahme
+    vor `send`; `seal_with_text_boundary` ist dieselbe Kette, nur mit einer
+    Trennstelle in einem Text) oder über die eine benannte Ausnahme
     `unredacted_command_for_second_opinion` (Risiko-Zweitmeinung, nur
     `crates/app-logic/src/second_opinion.rs`, THREAT-MODEL.md §1). `for_tests` nur hinter
     `test-support`, nie in `[dependencies]`. Kommando-Ausgaben werden beim Erzeugen redigiert.

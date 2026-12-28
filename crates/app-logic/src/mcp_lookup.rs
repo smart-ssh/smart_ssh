@@ -6,9 +6,9 @@
 //! Schutzschichten hängen — Allow-Liste (Spec 0028, Abschnitt 6) sowie
 //! Redaction → Fencing der Notizen (Spec 0039, ADR 0034, ADR 0103) —
 //! liegen deshalb hier und sind gegen die In-Memory-Stores aus
-//! `test_support` testbar. `AppMcpBackend` reicht nur noch die Teile aus
-//! `AppState` durch. The one input that does not come from `AppState` is the
-//! synthetic Localhost server (Spec 0032): see `McpLookup::with_local_server`.
+//! `test_support` testbar. `AppMcpBackend` reicht die Teile aus
+//! `AppState` durch. Die einzige Eingabe, die nicht aus `AppState` stammt,
+//! ist der synthetische Localhost-Server (Spec 0032): s. `McpLookup::with_local_server`.
 //!
 //! `propose_action`/`ensure_session` bleiben bewusst in `app-shell`: sie
 //! brauchen die Sitzungs- und Event-Maschinerie. Die Entscheidung in

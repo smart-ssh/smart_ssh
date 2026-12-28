@@ -125,17 +125,13 @@ impl UiPreferenceRegistry {
             // Issue #1709: read by the pending-request notifier.
             ("notifyPendingRequests", Bool),
             ("attentionOnPendingRequests", Bool),
+            // Issue #2120: read at every tab close (`note_suggestion_setting`).
+            ("noteSuggestionOnDisconnect", Bool),
             (
                 "autoReconnectSeconds",
                 Integer {
                     min: 0,
                     max: 86_400,
-                },
-            ),
-            (
-                "fileTypeDefaultApps",
-                Json {
-                    max_bytes: 64 * 1024,
                 },
             ),
             ("fileManagerColumnWidths", Json { max_bytes: 1024 }),
@@ -304,7 +300,13 @@ mod tests {
     #[test]
     fn test_rejects_unknown_and_every_security_key() {
         let registry = UiPreferenceRegistry::builtin();
-        let mut keys = vec!["nope", "chatSessionRetentionDays", "mcpServerToken"];
+        // Issue #2111: the program per file type is set only by the backend picker.
+        let mut keys = vec![
+            "nope",
+            "chatSessionRetentionDays",
+            "mcpServerToken",
+            "fileTypeDefaultApps",
+        ];
         keys.extend(SECURITY_KEYS);
         keys.extend([
             "mcpServerEnabled",

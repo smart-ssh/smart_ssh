@@ -26,16 +26,16 @@ pub enum ProfileError {
     /// konkrete Store-Implementierung wandelt ihre eigenen Fehler über
     /// `.to_string()` in diese Variante um.
     Backend(String),
-    /// A database failure whose machine-readable kind survived (issue #885):
+    /// A database failure whose machine-readable kind survived:
     /// the command layer maps `kind` to a stable error code. `message` is the
-    /// library text as before — never bound values.
+    /// library text — never bound values.
     Store {
         kind: StoreErrorKind,
         message: String,
     },
 }
 
-/// Coarse, machine-readable class of a persistence failure (issue #885).
+/// Coarse, machine-readable class of a persistence failure.
 /// Defined here because [`ProfileError`] carries it; `persistence-sqlite`
 /// re-exports it and owns the classifier for `sqlx` errors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -48,15 +48,15 @@ pub enum StoreErrorKind {
     Other,
 }
 
-/// Issue #885: a SQLite store failed because the database was busy/locked.
+/// A SQLite store failed because the database was busy/locked.
 pub const STORE_BUSY: &str = "STORE_BUSY";
-/// Issue #885: a store write violated a database constraint.
+/// A store write violated a database constraint.
 pub const STORE_CONSTRAINT: &str = "STORE_CONSTRAINT";
-/// Issue #885: the database is corrupt or not a database.
+/// The database is corrupt or not a database.
 pub const STORE_CORRUPT: &str = "STORE_CORRUPT";
-/// Issue #885: the database file could not be read or written.
+/// The database file could not be read or written.
 pub const STORE_IO: &str = "STORE_IO";
-/// Issue #885: any other store failure (including "not found" of a row).
+/// Any other store failure (including "not found" of a row).
 pub const STORE_FAILED: &str = "STORE_FAILED";
 
 impl StoreErrorKind {
@@ -69,7 +69,7 @@ impl StoreErrorKind {
         STORE_FAILED,
     ];
 
-    /// The stable error code for a store failure kind (issue #885).
+    /// The stable error code for a store failure kind.
     pub fn code(self) -> &'static str {
         match self {
             StoreErrorKind::Busy => STORE_BUSY,
@@ -87,8 +87,8 @@ impl ProfileError {
     pub const CODES: &'static [&'static str] =
         &["SERVER_NOT_FOUND", "GROUP_NOT_FOUND", "GROUP_CHAIN_CYCLE"];
 
-    /// The kind of a database failure; `None` for the domain variants and the
-    /// domain variants (`ServerNotFound`, ...); a plain-string `Backend` is `Other`.
+    /// The kind of a database failure; `None` for the domain variants
+    /// (`ServerNotFound`, ...); a plain-string `Backend` is `Other`.
     pub fn kind(&self) -> Option<StoreErrorKind> {
         match self {
             ProfileError::Store { kind, .. } => Some(*kind),
@@ -133,7 +133,7 @@ pub type ProfileResult<T> = Result<T, ProfileError>;
 /// Quelle für Server- und Gruppen-Daten (Spec 0003, Abschnitt 5.1), analog
 /// zum `PolicyStore`-Muster aus Spec 0002: als Trait modelliert, damit Tests
 /// (und die reine `effective_notes`-Logik) eine In-Memory-Implementierung
-/// nutzen können, ohne von der späteren DB-Anbindung abzuhängen.
+/// nutzen können, ohne von einer konkreten DB-Anbindung abzuhängen.
 ///
 /// `async fn` über die `async-trait`-Crate, damit eine echte DB-Anbindung
 /// (SQLite über `sqlx`, siehe Spec 0004) Netz-/Datei-I/O nicht blockierend
@@ -147,19 +147,16 @@ pub trait ProfileStore: Send + Sync {
     async fn get_group(&self, id: &GroupId) -> ProfileResult<Group>;
 
     /// Alle gespeicherten Server, für die einfache Serverliste (Spec 0007,
-    /// Abschnitt 7 — "keine Anlege-/Bearbeiten-UI", nur Anzeige). War in
-    /// Spec 0003/0004 nicht vorgesehen (dort nur gezielte
-    /// `get_server(id)`-Lookups), wird aber von Spec 0007s
-    /// `list_servers`-Tauri-Befehl vorausgesetzt — daher hier als
-    /// zusätzliche Trait-Methode ergänzt statt in `app-shell` mit
-    /// Store-internen Interna zu umgehen.
+    /// Abschnitt 7), vom `list_servers`-Tauri-Befehl
+    /// vorausgesetzt — daher Trait-Methode statt Zugriff auf Store-Interna
+    /// in `app-shell`.
     ///
-    /// Issue #100: nur **nutzbare** Server. Ein Store, der eine Zeile mit
+    /// Nur **nutzbare** Server. Ein Store, der eine Zeile mit
     /// unlesbarer Anmeldeart findet, lässt sie hier aus, statt zu
     /// scheitern — sie steht in [`ProfileStore::list_server_entries`].
     async fn list_servers(&self) -> ProfileResult<Vec<Server>>;
 
-    /// Issue #100: alle gespeicherten Server, getrennt nach nutzbaren und
+    /// Alle gespeicherten Server, getrennt nach nutzbaren und
     /// nicht nutzbaren (Anmeldeart unlesbar, z. B. von einer neueren
     /// Version gespeichert). Eine unlesbare Zeile lässt den Aufruf **nicht**
     /// scheitern.
@@ -201,9 +198,9 @@ pub trait ProfileStore: Send + Sync {
     }
 
     /// Alle gespeicherten Gruppen, flach (Spec 0008, Abschnitt 3 —
-    /// "parent_id im DTO, Baum wird im Frontend gebaut"). Analog zu
-    /// [`ProfileStore::list_servers`] nicht in Spec 0003/0004 vorgesehen,
-    /// aber von der Server-/Gruppen-Verwaltungs-UI vorausgesetzt.
+    /// "parent_id im DTO, Baum wird im Frontend gebaut"). Wie
+    /// [`ProfileStore::list_servers`] von der Server-/Gruppen-Verwaltungs-UI
+    /// vorausgesetzt.
     async fn list_groups(&self) -> ProfileResult<Vec<Group>>;
 
     /// Gruppenkette von der Wurzel bis **einschließlich** `id`, root-first
@@ -235,16 +232,10 @@ pub trait ProfileStore: Send + Sync {
 
     // --- Schreibende Operationen ------------------------------------------
     //
-    // Ursprünglich (Spec 0003, Abschnitt 5) hatte `ProfileStore` nur
-    // Lese-Methoden (`get_server`/`get_group`/`group_chain`) — die
-    // SQLite-Anbindung (Spec 0004) braucht aber zwingend auch schreibende
-    // Operationen, um Server/Gruppen anzulegen und Notiz-Änderungen zu
-    // persistieren. Bewusst hier am Trait ergänzt statt nur als Inherent-
-    // Methoden auf `SqliteProfileStore`: sonst könnte `InMemoryProfileStore`
-    // in Tests nicht auf demselben Weg befüllt werden wie eine echte
-    // DB-Implementierung, und ein künftiger zweiter Store (z. B. für Sync)
-    // müsste dieselben Methoden separat neu erfinden statt sie über den
-    // Trait erzwungen zu bekommen.
+    // Die schreibenden Operationen (Spec 0004) stehen am Trait statt nur als
+    // Inherent-Methoden auf `SqliteProfileStore`: So lässt sich
+    // `InMemoryProfileStore` in Tests auf demselben Weg befüllen wie eine
+    // echte DB-Implementierung, und jeder weitere Store muss sie liefern.
 
     async fn create_group(&self, group: &Group) -> ProfileResult<()>;
     async fn update_group(&self, group: &Group) -> ProfileResult<()>;
@@ -265,9 +256,6 @@ pub trait ProfileStore: Send + Sync {
 
     /// Chronologische Änderungshistorie eines Ziels (Spec 0008, Abschnitt
     /// 5: `list_note_revisions`) — älteste zuerst, passend für eine
-    /// Zeitleisten-Darstellung im UI. War in Spec 0003/0004 (die nur das
-    /// *Schreiben* einer Revision beschreiben) nicht vorgesehen, analog zu
-    /// [`ProfileStore::list_servers`]/[`ProfileStore::list_groups`] hier
-    /// ergänzt.
+    /// Zeitleisten-Darstellung im UI.
     async fn list_note_revisions(&self, target: NoteTarget) -> ProfileResult<Vec<NoteRevision>>;
 }

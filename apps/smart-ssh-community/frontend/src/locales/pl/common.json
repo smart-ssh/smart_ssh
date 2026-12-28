@@ -103,7 +103,6 @@
       "hint": "Gdzie ta instancja przechowuje swoje dane. Tylko podgląd — zawartość plików nie jest pokazywana.",
       "database": "Baza danych",
       "logs": "Dzienniki",
-      "hostKeys": "Klucze hostów",
       "wrappingFile": "Plik klucza hasła głównego",
       "mcpSettings": "Ustawienia MCP",
       "speechModels": "Modele mowy",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "Ustaw lokalną aplikację dla każdego rozszerzenia pliku, używaną przy „Otwórz lokalnie”. Bez wpisu używana jest domyślna aplikacja systemu.",
     "extensionLabel": "Rozszerzenie pliku",
-    "appPathPlaceholder": "Ścieżka do aplikacji",
-    "browse": "Przeglądaj…",
+    "chooseProgram": "Wybierz program…",
     "remove": "Usuń wiersz",
     "addRow": "+ Przypisanie",
-    "save": "Zapisz",
-    "saved": "Zapisano!",
-    "saveFailed": "Nie udało się zapisać.",
     "loadFailed": "Nie udało się wczytać przypisań typów plików.",
-    "pickAppTitle": "Wybierz aplikację"
+    "pickAppTitle": "Wybierz aplikację",
+    "invalidExtension": "Wpisz jedno rozszerzenie, np. .conf – bez spacji, ukośników ani dodatkowych kropek."
   },
   "featureLocked": {
     "title": "Ta funkcja wymaga płatnego planu",
@@ -407,6 +403,9 @@
     "expiredTimeout": "Brak odpowiedzi w czasie, odrzucono. Nic nie uruchomiono.",
     "expiredUnknown": "To żądanie nie oczekuje już na decyzję. Nic nie uruchomiono.",
     "outgoingPreview": "Zostanie uruchomione jako",
+    "outgoingPreviewPending": "Sprawdzanie, co zostanie uruchomione…",
+    "outgoingPreviewEmpty": "(pusty tekst)",
+    "outgoingPreviewFailed": "Nie udało się sprawdzić, co zostanie uruchomione. Edytuj polecenie ponownie, aby spróbować jeszcze raz, albo je odrzuć.",
     "usesStoredSudoPassword": "Uruchamiane z zapisanym hasłem sudo.",
     "writeMayUseStoredSudoPassword": "Jeśli brakuje uprawnień do zapisu, aplikacja zapisuje z użyciem zapisanego hasła sudo (sudo).",
     "takeIntoNote": "Dodaj do notatki",
@@ -440,7 +439,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Polecenie — do edycji",
-    "hiddenCharsHint": "Zawiera ukryte znaki pokazane jako sekwencje escape; po edycji zostaną wysłane tak, jak są zapisane.",
+    "hiddenCharsHint": "Zawiera ukryte znaki pokazane jako sekwencje ucieczki. Po edycji usuń je, aby uruchomić polecenie.",
+    "hiddenCharsBlocked": "Edytowane polecenie zawiera ukryte znaki lub ich sekwencje ucieczki: {{escapes}}. Usuń je, aby je uruchomić.",
     "execute": "Wykonaj",
     "deny": "Odmów",
     "scopeThisServer": "Ten serwer",
@@ -457,7 +457,7 @@
       "exact": "Dokładnie: {{patterns}}",
       "exactPerSegment": "Dokładnie dla każdej części: {{patterns}}",
       "pathScoped": "Ten sam katalog: {{patterns}}",
-      "lastArgOpen": "Dowolny ostatni argument: {{patterns}}",
+      "lastArgOpen": "Dowolne dalsze argumenty: {{patterns}}",
       "subcommand": "Wszystkie wywołania `{{names}}`: {{patterns}}",
       "tool": "Wszystkie wywołania `{{names}}`: {{patterns}}"
     },
@@ -640,6 +640,7 @@
     "SSH_SESSION_CLOSED": "Utracono połączenie z serwerem. Połącz się ponownie, aby kontynuować.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Połączenie anulowane, ponieważ klucz hosta nie został potwierdzony. Jeśli ufasz serwerowi, połącz się ponownie i zweryfikuj odcisk klucza.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Na pytanie o klucz hosta nie odpowiedziano na czas; klucz nie został uznany za zaufany. Połącz się ponownie.",
+    "HOST_KEYS_RESTART_REQUIRED": "Nie udało się ponownie wczytać zaufanych kluczy hosta po imporcie. Uruchom Smart SSH ponownie i spróbuj jeszcze raz.",
     "SSH_CONNECTION_ABANDONED": "Próba połączenia anulowana (np. aplikacja przeładowała się przy otwartym pytaniu o klucz hosta). Połącz się ponownie.",
     "SSH_CONNECT_CANCELLED": "Połączenie anulowane.",
     "AI_AUTH_FAILED": "Uwierzytelnianie u dostawcy AI nie powiodło się – sprawdź klucz API",
@@ -738,7 +739,14 @@
     "SSH_SFTP_ALREADY_EXISTS": "Plik lub folder o tej nazwie już istnieje",
     "SSH_SFTP_TREE_CHANGED": "Folder zmienił się w trakcie działania (folder w nim został zastąpiony); działanie zatrzymało się w tym miejscu. Sprawdź folder, a potem uruchom działanie ponownie",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Plik jest większy niż zgłoszony rozmiar (np. plik specjalny w /proc); kopia zapasowa została przerwana, a plik nie został zmieniony",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. Nie udało się usunąć tymczasowej kopii i może nadal znajdować się na serwerze: {{paths}}. Sprawdź ją, a potem usuń samodzielnie.",
+    "LEFTOVER_ON_SERVER_few": "{{error}}. Nie udało się usunąć tymczasowych kopii i mogą nadal znajdować się na serwerze: {{paths}}. Sprawdź je, a potem usuń samodzielnie.",
+    "LEFTOVER_ON_SERVER_many": "{{error}}. Nie udało się usunąć tymczasowych kopii i mogą nadal znajdować się na serwerze: {{paths}}. Sprawdź je, a potem usuń samodzielnie.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Nie udało się usunąć tymczasowych kopii i mogą nadal znajdować się na serwerze: {{paths}}. Sprawdź je, a potem usuń samodzielnie.",
     "SSH_SFTP_BACKUP_CHANGED": "Plik zmienił się podczas tworzenia kopii zapasowej; kopię przerwano, a plik nie został zapisany",
+    "OUTGOING_PREVIEW_CHANGED": "Tekst, który zostałby wysłany, zmienił się po wyświetleniu podglądu, więc nic nie zostało uruchomione. Sprawdź nowy podgląd i uruchom polecenie ponownie.",
+    "EDIT_RULES_UNAVAILABLE": "Nie udało się odczytać reguł filtra dla edytowanego polecenia, więc nic nie zostało uruchomione. Polecenie można zaproponować ponownie.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Nie udało się odczytać bieżących danych serwera lub zmieniły się podczas sprawdzania edytowanego polecenia, więc nic nie zostało uruchomione. Polecenie można zaproponować ponownie.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nie znaleziono pliku klucza na tym urządzeniu",
     "SSH_NO_COMMON_ALGORITHM": "Brak wspólnego algorytmu SSH z serwerem. Jego oprogramowanie SSH jest zbyt stare lub zbyt restrykcyjne. Zaktualizuj je lub włącz nowoczesne algorytmy.",
     "EDIT_COPY_PROGRAM_REFUSED": "Tego programu nie można użyć dla typu pliku: to powłoka, interpreter, terminal, harmonogram zadań lub program uruchamiający, skrypt uruchamiany przez interpreter lub plik niebędący programem, leży w folderach aplikacji lub w folderze pobierania albo nie został znaleziony. Wybierz inną aplikację w Ustawienia → Pliki.",
@@ -769,7 +777,9 @@
     "startFailed": "Nie udało się uruchomić serwera MCP.",
     "tokenRenewedAfterFailure": "Token został odnowiony i zostanie odnowiony ponownie przy starcie serwera, więc przechwycona kopia jest bezużyteczna. Wpisz token w swoich klientach MCP dopiero wtedy, gdy serwer działa.",
     "tokenNotRenewedAfterFailure": "Nie udało się odnowić tokenu, więc serwer pozostaje wyłączony. Aby spróbować ponownie, wyłącz go i włącz jeszcze raz.",
-    "tokenShownWhileRunning": "Token i konfiguracja klienta pojawią się, gdy serwer będzie działał."
+    "tokenShownWhileRunning": "Token i konfiguracja klienta pojawią się, gdy serwer będzie działał.",
+    "startFailedMarker": "Serwer MCP nie uruchomił się: aplikacja nie mogła zaktualizować swojego znacznika bezpieczeństwa (w pliku ustawień i zaszyfrowanej bazie danych), więc nie otworzyła portu. Sprawdź, czy do obu można zapisywać, a potem wyłącz i włącz serwer ponownie.",
+    "markerNotStored": "Serwer MCP działa, ale aplikacja nie mogła zapisać swojego znacznika bezpieczeństwa (w pliku ustawień i zaszyfrowanej bazie danych). Token zostanie raz odnowiony przy następnym uruchomieniu; klienci MCP będą wtedy potrzebować nowego tokenu. Sprawdź, czy do obu można zapisywać."
   },
   "firstRunNotice": {
     "title": "Zanim zaczniesz",
@@ -894,6 +904,10 @@
     "unsafeStartTitle": "Uruchomić tryb podwyższony mimo to?",
     "unsafeStartBody": "Ścieżka sftp-server nie należy do roota, jest zapisywalna dla grupy lub innych albo nie dało się jej sprawdzić. Kto może ją (lub folder albo link na tej ścieżce) podmienić, zostaje rootem na tym serwerze, gdy tryb podwyższony się uruchomi.",
     "unsafeStartConfirm": "Uruchom mimo to",
+    "unsafeStartModeNopasswd": "bez hasła (sudo już zezwala na polecenie)",
+    "unsafeStartModePassword": "z zapisanym hasłem sudo",
+    "unsafeStartAuth": "Tryb sudo: {{mode}}.",
+    "unsafeStartAuthChanged": "Zmieniono: poprzednie pytanie w tej sesji dotyczyło trybu „{{mode}}”.",
     "failureTitle": "Podwyższone uprawnienia niemożliwe",
     "sudoersIntro": "Tryb podwyższony wymaga na serwerze reguły sudo bez hasła dla sftp-server. Ta linia pasuje do tego serwera i loginu:",
     "sudoersHowTo": "Dodaj ją na serwerze, np. przez „sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1561,6 +1575,11 @@
     "attention": "Podskakująca/migająca ikona aplikacji przy oczekujących prośbach",
     "attentionHint": "Ikona w Docku podskakuje, przycisk na pasku zadań miga lub okno dostaje oznaczenie pilności, dopóki nie wrócisz."
   },
+  "noteSuggestionSetting": {
+    "label": "Sugestie notatek",
+    "onDisconnect": "Proponuj zmiany notatki po zamknięciu karty",
+    "onDisconnectHint": "Jeśli w karcie wykonano polecenia, jej zamknięcie pyta AI, czy notatkę serwera zaktualizować. Działa od następnego zamknięcia."
+  },
   "voice": {
     "start": "Rozpocznij wprowadzanie głosowe",
     "stop": "Zatrzymaj nagrywanie i zamień na tekst ({{time}})",
@@ -1675,6 +1694,23 @@
       "what": "Dane",
       "local": "Teraz",
       "file": "Kopia",
+      "security": {
+        "heading": "Ta kopia zapasowa zmienia te ustawienia bezpieczeństwa:",
+        "weaker": "słabsze",
+        "on": "włączone",
+        "off": "wyłączone",
+        "unset": "domyślne",
+        "unknownProvider": "nieznany dostawca",
+        "providerNameInFile": "nazwa podana w kopii zapasowej",
+        "unreadable": "Nie udało się odczytać Twoich bieżących ustawień bezpieczeństwa, więc nie można ich było porównać. Każde ustawienie, które ta kopia zmienia lub usuwa, jest wymienione jako potencjalnie słabsze.",
+        "entries_one": "{{count}} wpis",
+        "entries_few": "{{count}} wpisy",
+        "entries_many": "{{count}} wpisów",
+        "entries_other": "{{count}} wpisu",
+        "keys": {
+          "localServerTags": "Tagi serwera lokalnego"
+        }
+      },
       "sessions": "Otwarte sesje do zamknięcia: {{count}}",
       "safety": "Bieżące dane są najpierw zapisywane w {{dir}}. Serwery trafiają do nowego folderu “Previous data” z dzisiejszą datą.",
       "pickDirTitle": "Wybierz folder na kopię zapasową",
@@ -1694,7 +1730,7 @@
       "counts": "Przywrócono: serwery {{servers}}, foldery {{groups}}, reguły {{rules}}, notatki {{notes}}, dostawcy AI {{aiProviders}}.",
       "safety": "Kopia bezpieczeństwa poprzednich danych: {{path}}",
       "folder": "Poprzednie serwery są w folderze “{{name}}”.",
-      "hostKeysPending": "Zaufane klucze hostów zostaną uzupełnione przy następnym uruchomieniu.",
+      "hostKeysRestart": "Uruchom Smart SSH ponownie, aby przywrócone zaufane klucze hostów zaczęły obowiązywać. Do tego czasu połączenia z serwerami są odrzucane.",
       "done": "Gotowe"
     },
     "errors": {
@@ -1702,6 +1738,7 @@
       "typo": "Kod zawiera literówkę.",
       "notBackup": "To nie jest plik kopii Smart SSH. Listy serwerów w formacie ssh_config importuje się z listy serwerów.",
       "newerVersion": "Tę kopię utworzyła nowsza wersja Smart SSH. Zaktualizuj aplikację i spróbuj ponownie.",
+      "importChanged": "Twoje dane lub ustawienia bezpieczeństwa zmieniły się, gdy okno było otwarte, więc nic nie zostało zaimportowane. Wybierz plik ponownie i rozpocznij import od nowa.",
       "failed": "Operacja nie powiodła się. Nic nie zmieniono."
     }
   },
