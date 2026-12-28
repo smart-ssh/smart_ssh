@@ -926,9 +926,10 @@ Risks we know about and accept, with the reason.
   ([ADR 0028](docs/adr/0028-rsa-marvin-attack-risk-acceptance.md),
   [`.cargo/audit.toml`](.cargo/audit.toml)).
 - **D-Bus denial of service (RUSTSEC-2026-0724, Linux).** The `zbus` library
-  stops reading from its connection when a message carries a header field it
-  does not know, if the bus passes such a field on. A single message from a
-  program that may send to the app can cut it off from D-Bus: calls over that
+  stops reading from its connection when a message header carries a field or
+  a flag it does not know, if the bus passes it on; current `dbus-daemon`
+  versions pass unknown flags on. A single message from a program that may
+  send to the app can cut it off from D-Bus: calls over that
   connection then fail, which can affect the system keyring (saved
   credentials), desktop notifications and the single-instance check. The
   advisory is about availability only, not disclosure or change of data.
