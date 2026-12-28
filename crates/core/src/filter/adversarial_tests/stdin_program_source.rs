@@ -263,6 +263,17 @@ async fn test_many_short_brace_words_share_one_limit() {
     assert!(matches!(decision, Decision::AutoExec), "{decision:?}");
 }
 
+/// A repeated word is matched once and then costs nothing: the same brace
+/// word up to the length limit stays within it.
+#[tokio::test]
+async fn test_a_repeated_word_is_charged_once() {
+    let command = repeat_to_limit(&format!("bash x{}; ", "{,}".repeat(8)));
+    crate::filter::take_last_budget_exhausted();
+    let decision = engine(vec![allow_all()]).evaluate(&command, &ctx()).await;
+    assert!(matches!(decision, Decision::AutoExec), "{decision:?}");
+    assert_eq!(crate::filter::take_last_budget_exhausted(), Some(false));
+}
+
 /// Plain words up to the length limit, all different, stay within it.
 #[tokio::test]
 async fn test_many_plain_operands_stay_within_the_limit() {

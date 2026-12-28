@@ -33,7 +33,8 @@ length limit.
   number. Without that condition every `~/script` would ask.
 - The same condition applies behind a leading expansion or `**`
   (`"$APP_DIR/deploy.sh"`). A component with an expansion stands for any
-  name, so `bash "$SCRIPT"` asks.
+  name, so `bash "$SCRIPT"` asks. Behind a fixed beginning that rules stdin
+  out (`scripts/$NAME`, `/opt/app/$NAME`) it does not.
 - `+s` counts like `-s`, although not every shell documents it.
 
 ## Consequences

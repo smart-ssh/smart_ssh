@@ -392,8 +392,9 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    zur Wurzel (`~/self/root/dev/stdin`). Dieselbe Bedingung am Ende gilt
    hinter einer führenden Expansion oder `**`: `bash "$APP_DIR/deploy.sh"`
    behält seine Entscheidung, `"$DIR/stdin"` und `"$DIR/0"` zählen. Ein
-   Skriptwort, dessen letzte Komponente selbst eine Expansion enthält
-   (`bash "$SCRIPT"`), kann für jeden Namen stehen und zählt. Ein führendes `--` bei
+   Skriptwort, das nur aus einer Expansion besteht oder hinter einer führenden
+   Expansion oder einem Home-Präfix auf eine solche endet (`bash "$SCRIPT"`,
+   `$D/x$V`), zählt; `scripts/$NAME` und `/opt/app/$NAME` zählen nicht. Ein führendes `--` bei
    `source` und `.` beendet deren Optionen. Ein
    Skriptpfad mit Platzhaltern (`*`, `?`, `[…]`, `{a,b}`, erweiterte Muster
    wie `@(a|b)`), der für einen dieser Namen stehen kann (`/dev/std*`,

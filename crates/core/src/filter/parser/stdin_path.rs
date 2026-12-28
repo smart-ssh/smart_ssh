@@ -20,8 +20,9 @@ use std::marker::PhantomData;
 /// [`is_stdin_path`]). A later one is an argument of the script: it counts if
 /// its text is a name of stdin or it is over-long; otherwise a word with
 /// `* ? [ { (` (apart from a leading `${HOME}`) is not read further, and any
-/// other word is read as a path. Conservative: `bash x.sh /dev/stdin` still
-/// counts, which only costs a confirmation.
+/// other word is read as a path, so it also counts once a limit of this
+/// module is reached. Conservative: `bash x.sh /dev/stdin` still counts,
+/// which only costs a confirmation.
 pub(super) fn rest_names_stdin(operands: &[String]) -> bool {
     operands
         .iter()

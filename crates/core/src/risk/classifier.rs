@@ -39,11 +39,11 @@ impl RuleBasedRiskClassifier {
         // decision for too-long commands is the filter engine's
         // (`FILTER_COMMAND_TOO_LONG`); here an over-long command is still
         // rated, without being parsed as a whole.
-        let _budget = command_budget();
         //
         // Over the limit the same parts are rated as the filter engine checks
         // against its Deny rules (`overlong_parts`): the text without
         // trailing blanks and comment if that fits, the pieces unparsed.
+        let _budget = command_budget();
         let mut acc = RiskAccumulator::new();
         if exceeds_command_length_limit(command, DEFAULT_MAX_COMMAND_LENGTH) {
             let parts = overlong_parts(command, DEFAULT_MAX_COMMAND_LENGTH);
