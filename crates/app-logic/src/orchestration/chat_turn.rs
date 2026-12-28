@@ -165,10 +165,9 @@ pub async fn push_history(session: &Session, message: ChatMessage) {
 pub enum HistoryPlacement {
     /// At the end; `persist: false` for MCP origin (Spec 0034, section 10).
     Append { persist: bool },
-    /// In front of the user text that ends the history, so it stays last (at
-    /// the end if the history ends with something else). Kept in memory only
-    /// and not MCP-originated: stored behind the user text it would make a
-    /// restored chat unretryable.
+    /// In front of the user text ending the history (else at the end); in
+    /// memory only and not MCP-originated, as stored behind that text it would
+    /// make a restored chat unretryable.
     BeforeLastUserText,
 }
 
@@ -207,11 +206,9 @@ pub(crate) async fn push_history_at(
     let persist = placement == HistoryPlacement::Append { persist: true };
     let mcp_origin = placement == HistoryPlacement::Append { persist: false };
     {
-        // MCP exclusion from the rolling summary (Spec 0057 §2.1):
-        // `mcp_origin_flags` is maintained under the SAME `context` lock as
-        // the history insert itself (atomic: no other push can slip between
-        // the two, see the doc comment of `SafetyState::mcp_origin_flags`).
-        // The "is the last entry a user text" check is under that lock too.
+        // `mcp_origin_flags` (Spec 0057 §2.1) and the "last entry is a user
+        // text" check are under the SAME `context` lock as the insert, see the
+        // doc comment of `SafetyState::mcp_origin_flags`.
         let mut ctx = session.ai.context.lock().await;
         let mut at = ctx.history.len();
         if placement == HistoryPlacement::BeforeLastUserText
@@ -220,6 +217,10 @@ pub(crate) async fn push_history_at(
             at -= 1;
         }
         ctx.history.insert(at, message.clone());
+        session // Issue #2047: an entry inserted into the outdated prefix is new.
+            .ai
+            .outdated_note_prefix
+            .fetch_min(at, std::sync::atomic::Ordering::SeqCst);
         // Spec 0088, A4.1: vergiftungstolerant — ein Panic hier liesse
         // `history` und `mcp_origin_flags` dauerhaft verschieden lang
         // zurück, und die Kompaktierung müsste jede Nachricht defensiv als

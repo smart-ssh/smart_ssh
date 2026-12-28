@@ -28,8 +28,8 @@ pub(crate) fn note_change_text(fenced: &str, language: PromptLanguage) -> String
 
 /// Issue #2047 (Spec 0064, Part 8): replaces the text of every note entry
 /// (`<note_change>`, `<note_update_result>`) in `history` by a notice without
-/// note text. Used where the system text gets the current notes although
-/// older entries stay or are read again: such an entry says it replaces the
+/// note text. Used on the outgoing copy where the system text gets the
+/// current notes although older entries are read again: such an entry says it replaces the
 /// system prompt and would override the newer note. Entries are kept, so the
 /// model still sees that something happened and the order does not change.
 pub(crate) fn neutralize_note_entries(history: &mut [ChatMessage], language: PromptLanguage) {

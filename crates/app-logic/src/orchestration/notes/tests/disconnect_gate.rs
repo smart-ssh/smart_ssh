@@ -151,12 +151,18 @@ async fn test_disconnect_request_has_no_outdated_note_entry() {
         &CLOSE_WITH_SWITCH_ON,
     )
     .await;
-    let recorded = contexts.lock().unwrap();
+    let recorded = contexts.lock().unwrap().clone();
     assert_eq!(recorded.len(), 1);
     assert!(recorded[0].system_context.contains("NEWER-NOTE-LINE"));
     let history = format!("{:?}", recorded[0].history);
     assert!(history.contains("<note_change>"), "{history}");
     assert!(!history.contains("OUTDATED-LINE"), "{history}");
+    // The transcript keeps it, and the record follows the system text.
+    let kept = format!("{:?}", session.ai.context.lock().await.history);
+    assert!(kept.contains("OUTDATED-LINE"), "{kept}");
+    assert!(session.ai.announced_notes.lock().await[0]
+        .1
+        .contains("NEWER-NOTE-LINE"));
 }
 
 #[tokio::test]

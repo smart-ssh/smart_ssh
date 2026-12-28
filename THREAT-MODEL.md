@@ -257,7 +257,7 @@ notes in the system prompt and set the untrusted-content flag. These entries are
 part of the chat, so the redacted, fenced note text is also stored in the
 encrypted chat history like other action results; only the entry in front of a
 retried message is kept in memory. When a chat is resumed, the note text of
-stored entries is left out of the AI context, so that an older note cannot
+stored entries is left out of the requests to the provider, so that an older note cannot
 override the current one.
 
 ---

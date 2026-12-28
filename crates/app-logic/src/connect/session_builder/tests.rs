@@ -474,6 +474,26 @@ async fn test_new_session_snapshots_the_current_notes_and_records_them_as_announ
     );
 }
 
+fn is_first_question(message: &ChatMessage) -> bool {
+    matches!(&message.content, MessageContent::Text(t) if t == "first question")
+}
+
+/// The history as the next request would carry it.
+async fn sent_history(session: &crate::session::Session) -> String {
+    let context = session.ai.context.lock().await.clone();
+    let parts = session.ai.system_context_parts.lock().await.clone();
+    let sent = crate::compaction::compact_for_send(
+        session,
+        uuid::Uuid::new_v4(),
+        &crate::events::TestEmitter::default(),
+        context,
+        &parts,
+        usize::MAX / 1_000,
+    )
+    .await;
+    format!("{:?}", sent.history)
+}
+
 /// Issue #2047: note entries of an earlier session (stored by a send; the
 /// entry of a retry is in memory only) must not override the current notes,
 /// which a resumed session has in its system text.
@@ -529,13 +549,27 @@ async fn test_resume_after_a_send_and_a_retry_leaves_no_outdated_note_in_the_con
         .built
         .unwrap()
         .session;
-    let ctx = resumed.ai.context.lock().await;
-    let history = format!("{:?}", ctx.history);
-    assert!(!history.contains("NOTE-TWO"), "{history}");
-    assert!(!history.contains("NOTE-OLD-UPDATE"), "{history}");
-    assert!(history.contains("<note_change>") && history.contains("<note_update_result>"));
-    assert_eq!(ctx.history.len(), stored.len());
+    // The transcript keeps the stored text.
+    let ctx = resumed.ai.context.lock().await.clone();
+    assert_eq!(ctx.history, stored);
     assert!(ctx.system_context.contains("NOTE-THREE"));
+    let sent = sent_history(&resumed).await;
+    assert!(!sent.contains("NOTE-TWO"), "{sent}");
+    assert!(!sent.contains("NOTE-OLD-UPDATE"), "{sent}");
+    assert!(sent.contains("<note_change>") && sent.contains("<note_update_result>"));
+    // A retry right after the resume inserts in front of the stored user
+    // text; that new entry keeps its text.
+    resumed
+        .ai
+        .context
+        .lock()
+        .await
+        .history
+        .truncate(1 + stored.iter().position(is_first_question).unwrap());
+    assert!(announce_note_changes(&resumed, &notes("NOTE-FOUR"), retry).await);
+    let sent = sent_history(&resumed).await;
+    assert!(sent.contains("NOTE-FOUR"), "{sent}");
+    assert!(!sent.contains("NOTE-TWO"), "{sent}");
     assert!(resumed
         .safety
         .untrusted_content_ingested

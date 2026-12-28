@@ -498,6 +498,7 @@ pub(crate) fn session_with_ai_provider(
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
             announced_notes: Default::default(),
+            outdated_note_prefix: Default::default(),
             // Issue #2120: armed, so a test of the note suggestion on disconnect
             // starts from "a command ran"; tests of the gate set it themselves.
             commands_since_note_update: std::sync::atomic::AtomicBool::new(true),

@@ -131,9 +131,10 @@ System-Text, ist der gesamte gecachte Verlauf dahinter ungültig. Deshalb:
   Notizen kommen wie sonst mit der nächsten Nachricht als Verlaufseintrag.
 - Ein Eintrag mit Notiz-Text (Notiz-Änderung oder Ergebnis eines bestätigten
   Vorschlags) darf eine neuere Notiz im System-Prompt nicht überstimmen. Beim
-  Fortsetzen eines gespeicherten Chats ersetzt die App deshalb im KI-Kontext
-  den Text aller solchen Einträge durch einen Hinweis ohne Notiz-Text; die
-  Einträge selbst und der gespeicherte Chat bleiben. Dasselbe gilt für die
+  Fortsetzen eines gespeicherten Chats ersetzt die App deshalb in jeder Anfrage
+  an die KI den Text der gespeicherten Einträge durch einen Hinweis ohne
+  Notiz-Text; der angezeigte Verlauf und der gespeicherte Chat bleiben
+  unverändert. Dasselbe gilt für die
   Anfrage zum Notiz-Vorschlag beim Schließen eines Tabs, die die gespeicherte
   Notiz im System-Prompt zeigt, und für die Eingabe der rollierenden
   Zusammenfassung bei der Kompaktierung. So hat das Modell immer die aktuelle
@@ -179,5 +180,6 @@ Entscheidungen zu Teil 8: ADR 0185.
   Notiz-Änderung senden identischen System-Text.
 - Nach der Kompaktierung enthält der System-Prompt die dem Modell gemeldeten
   Notizen, bei einer neuen oder fortgesetzten Sitzung die aktuellen.
-- Nach dem Fortsetzen eines Chats enthält kein Verlaufseintrag im KI-Kontext
-  einen früheren Notiz-Text, auch nicht nach einer wiederholten Anfrage.
+- Nach dem Fortsetzen eines Chats enthält kein Verlaufseintrag in einer
+  Anfrage an die KI einen früheren Notiz-Text, auch nicht nach einer
+  wiederholten Anfrage; der angezeigte Verlauf bleibt.

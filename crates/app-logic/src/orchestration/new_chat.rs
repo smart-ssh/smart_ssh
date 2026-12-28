@@ -168,6 +168,10 @@ pub async fn start_new_chat(
             ssh_manager_core::sync::lock_tolerating_poison(&session.safety.mcp_origin_flags);
         // Kontext-Lock nur für diese reinen Speicheroperationen.
         context.history.retain(is_os_banner);
+        session
+            .ai
+            .outdated_note_prefix
+            .store(0, std::sync::atomic::Ordering::SeqCst);
         flags.clear();
         flags.resize(context.history.len(), false);
         *summary = None;
@@ -260,12 +264,15 @@ mod tests {
         let newer = vec![("Server \"web-1\"".to_string(), "NEU".to_string())];
         session.ai.system_context_parts.lock().await.note_sections = snapshot.clone();
         *session.ai.announced_notes.lock().await = newer.clone();
+        // As after a resume: nothing of the new chat is outdated.
+        session.ai.outdated_note_prefix.store(9, Ordering::SeqCst);
 
         start_new_chat(&session, Uuid::new_v4(), &TestEmitter::default(), None)
             .await
             .unwrap();
 
         assert_eq!(*session.ai.announced_notes.lock().await, snapshot);
+        assert_eq!(session.ai.outdated_note_prefix.load(Ordering::SeqCst), 0);
         assert!(
             crate::orchestration::announce_note_changes(
                 &session,

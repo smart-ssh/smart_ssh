@@ -945,10 +945,21 @@ pub(crate) async fn compact_for_send(
     session: &Session,
     session_id: SessionId,
     emitter: &dyn EventEmitter,
-    context: SessionContext,
+    mut context: SessionContext,
     system_context_parts: &SystemContextParts,
     model_context_window_tokens: usize,
 ) -> SessionContext {
+    // Issue #2047: note entries older than the system text's notes, before
+    // anything (the summary call included) reads them.
+    let outdated = session
+        .ai
+        .outdated_note_prefix
+        .load(std::sync::atomic::Ordering::SeqCst)
+        .min(context.history.len());
+    crate::note_entries::neutralize_note_entries(
+        &mut context.history[..outdated],
+        system_context_parts.language,
+    );
     let (context, compacted) = compact_for_send_inner(
         session,
         session_id,

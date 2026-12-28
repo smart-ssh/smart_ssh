@@ -76,6 +76,7 @@ fn test_session(server_id: ServerId) -> Session {
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
             announced_notes: Default::default(),
+            outdated_note_prefix: Default::default(),
             commands_since_note_update: Default::default(),
             request_paced_at: AsyncMutex::new(None),
         },

@@ -7,7 +7,7 @@ use ssh_manager_core::profiles::NoteTarget;
 use ssh_manager_core::ai::{ChatMessage, MessageContent, Role};
 
 use super::super::chat_turn::{push_history_at, push_history_scoped, HistoryPlacement};
-use crate::note_entries::{neutralize_note_entries, note_change_text};
+use crate::note_entries::note_change_text;
 use crate::session::Session;
 use crate::system_prompt::PromptLanguage;
 use ssh_manager_core::profiles::ProfileStore;
@@ -173,8 +173,8 @@ pub async fn announce_note_changes(
 
 /// Reloads the stored note sections into the session prompt. `false` if they
 /// could not be loaded (logged once here); the prompt then keeps the old note.
-/// Older note entries in the history are neutralised, so none of them
-/// overrides the reloaded text.
+/// Older note entries are then sent without their note text, so none of them
+/// overrides the reloaded one.
 /// `local_sections` are the sections of the local pseudo-server, which has no
 /// `servers` row to look up; with `None` the store is asked.
 pub(super) async fn reload_session_note_context(
@@ -201,7 +201,7 @@ pub(super) async fn reload_session_note_context(
         }
     };
     *session.ai.announced_notes.lock().await = sections.clone();
-    let (assembled, language) = {
+    let assembled = {
         let mut parts = session.ai.system_context_parts.lock().await;
         parts.note_sections = sections;
         if parts.has_notes() {
@@ -210,11 +210,14 @@ pub(super) async fn reload_session_note_context(
                 .untrusted_content_ingested
                 .store(true, std::sync::atomic::Ordering::SeqCst);
         }
-        (parts.assemble(), parts.language)
+        parts.assemble()
     };
     let mut ctx = session.ai.context.lock().await;
     ctx.system_context = assembled;
-    neutralize_note_entries(&mut ctx.history, language);
+    session
+        .ai
+        .outdated_note_prefix
+        .store(ctx.history.len(), std::sync::atomic::Ordering::SeqCst);
     true
 }
 

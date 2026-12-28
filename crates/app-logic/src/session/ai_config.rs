@@ -52,6 +52,13 @@ pub struct AiConfig {
     /// on disconnect set both equal; "new chat" sets this field back to the
     /// snapshot.
     pub announced_notes: AsyncMutex<Vec<(String, String)>>,
+    /// Issue #2047: the first this many history entries are older than the
+    /// notes in the system text, so their note entries go to the provider
+    /// without note text ([`crate::compaction::compact_for_send`]). The
+    /// history itself keeps it for the transcript. Set on resume and by the
+    /// note reload on disconnect, `0` otherwise; an insert in front of the
+    /// last user text lowers it to the insert position.
+    pub outdated_note_prefix: std::sync::atomic::AtomicUsize,
     /// Spec 0057, §3.1: geschätztes Kontextfenster (Token) des bei
     /// `connect()` aktiven KI-Providers/-Modells — einmalig aufgelöst über
     /// `crate::compaction::model_context_window_tokens`, analog zu

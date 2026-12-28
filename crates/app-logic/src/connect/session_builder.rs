@@ -560,13 +560,17 @@ pub async fn build_session(
     // fenced content, start the session with the untrusted-content flag.
     let starts_with_untrusted_content =
         notes_present || history_contains_untrusted_content(&initial_history);
-    // Issue #2047 (Spec 0064, Part 8): the system text of this session holds
-    // the current notes, so a stored note entry of an earlier session must not
-    // override them. After the flag above, which still sees the stored fences.
-    crate::note_entries::neutralize_note_entries(&mut initial_history, prompt_language);
     // Persisted history never holds MCP-originated messages (Spec 0034 §10),
     // so the flags are `false` throughout (addendum to Spec 0057 §2.1).
     let initial_mcp_origin_flags = vec![false; initial_history.len()];
+
+    // Issue #2047 (Spec 0064, Part 8): the system text of this session holds
+    // the current notes, which stored note entries must not override.
+    let outdated_note_prefix = if resume.is_some() {
+        initial_history.len()
+    } else {
+        0
+    };
 
     let loss_watch = transport.connection_loss_watch();
     let pending_request_reporting = crate::pending_request_notifier::PendingRequestReporting::new(
@@ -595,6 +599,7 @@ pub async fn build_session(
             summary: tokio::sync::Mutex::new(initial_summary),
             context_usage: Default::default(),
             announced_notes: tokio::sync::Mutex::new(announced_notes),
+            outdated_note_prefix: outdated_note_prefix.into(),
             commands_since_note_update: Default::default(),
             request_paced_at: tokio::sync::Mutex::new(None),
         },
