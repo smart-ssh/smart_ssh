@@ -1229,6 +1229,7 @@
       "folderBody": "đã tồn tại dưới dạng thư mục và không thể thay thế."
     },
     "folderUpload": {
+      "notPrivateEntry": "chưa tải lên: người dùng khác có thể ghi vào thư mục này hoặc thư mục phía trên",
       "conflictTitle": "Ghi đè các tệp trong thư mục?",
       "conflictBody": "Việc tải “{{name}}” lên sẽ ghi đè {{count}} tệp này trên máy chủ. Không có gì bị ghi đè nếu bạn chưa xác nhận.",
       "summaryTitle": "Tải thư mục lên: “{{name}}”",

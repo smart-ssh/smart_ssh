@@ -1251,6 +1251,7 @@
       "folderBody": "existe déjà en tant que dossier et ne peut pas être remplacé."
     },
     "folderUpload": {
+      "notPrivateEntry": "non téléversé : un autre utilisateur peut écrire dans ce dossier ou un dossier parent",
       "conflictTitle": "Écraser les fichiers du dossier ?",
       "conflictBody": "Le téléversement de « {{name}} » écraserait ces {{count}} fichiers sur le serveur. Rien n’est écrasé sans votre confirmation.",
       "summaryTitle": "Téléversement du dossier : « {{name}} »",

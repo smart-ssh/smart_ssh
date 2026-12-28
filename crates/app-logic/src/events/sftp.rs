@@ -68,8 +68,8 @@ pub fn emit_sftp_transfer_started(
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub enum SftpTransferEnd {
     Finished,
-    /// `incomplete_remote_path`: a cancelled upload whose partial file could
-    /// not be removed on the server (issue #622).
+    /// `incomplete_remote_path`: a cancelled upload whose partial file is
+    /// still on the server (issues #622, #2270).
     #[serde(rename_all = "camelCase")]
     Cancelled {
         #[serde(skip_serializing_if = "Option::is_none")]

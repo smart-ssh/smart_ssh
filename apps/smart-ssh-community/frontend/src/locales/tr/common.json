@@ -1240,6 +1240,7 @@
       "folderBody": "zaten klasör olarak var ve değiştirilemez."
     },
     "folderUpload": {
+      "notPrivateEntry": "yüklenmedi: başka bir kullanıcı bu klasöre veya üstündekine yazabiliyor",
       "conflictTitle": "Klasördeki dosyaların üzerine yazılsın mı?",
       "conflictBody": "“{{name}}” yüklemesi sunucudaki bu {{count}} dosyanın üzerine yazar. Siz onaylamadıkça hiçbir şeyin üzerine yazılmaz.",
       "summaryTitle": "Klasör yükleme: “{{name}}”",

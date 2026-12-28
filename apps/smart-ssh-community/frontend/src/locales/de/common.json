@@ -1240,6 +1240,7 @@
       "folderBody": "gibt es schon als Ordner und kann nicht ersetzt werden."
     },
     "folderUpload": {
+      "notPrivateEntry": "nicht hochgeladen: Ein anderer Benutzer kann in diesen oder einen übergeordneten Ordner schreiben",
       "conflictTitle": "Dateien im Ordner überschreiben?",
       "conflictBody": "Beim Hochladen von „{{name}}“ würden diese {{count}} Dateien auf dem Server überschrieben. Ohne deine Bestätigung wird nichts überschrieben.",
       "summaryTitle": "Ordner-Upload: „{{name}}“",

@@ -1240,6 +1240,7 @@
       "folderBody": "already exists as a folder and cannot be replaced."
     },
     "folderUpload": {
+      "notPrivateEntry": "not uploaded: another user can write to this folder or one above it",
       "conflictTitle": "Overwrite files in the folder?",
       "conflictBody": "Uploading “{{name}}” would overwrite these {{count}} files on the server. Nothing is overwritten unless you confirm.",
       "summaryTitle": "Folder upload: “{{name}}”",

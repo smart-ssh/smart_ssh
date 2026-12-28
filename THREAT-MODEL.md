@@ -691,7 +691,8 @@ is created in it. ACLs that do not show in the mode bits are not seen.
 Single-file uploads are not restricted this way.
 
 Without elevated rights the upload writes with the user's own rights. Before
-every create the folder must still have the canonical path derived from the
+every create inside the uploaded folder, that folder must still have the
+canonical path derived from the
 folder chosen as destination (or, where the server does not resolve links, be
 reached without a link). The create is a separate request, so a folder that is
 replaced between the check and the create is not covered.

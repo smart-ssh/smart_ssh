@@ -1251,6 +1251,7 @@
       "folderBody": "ya existe como carpeta y no se puede reemplazar."
     },
     "folderUpload": {
+      "notPrivateEntry": "no subido: otro usuario puede escribir en esta carpeta o en una superior",
       "conflictTitle": "¿Sobrescribir archivos de la carpeta?",
       "conflictBody": "Subir “{{name}}” sobrescribiría estos {{count}} archivos en el servidor. No se sobrescribe nada si no lo confirma.",
       "summaryTitle": "Subida de carpeta: “{{name}}”",

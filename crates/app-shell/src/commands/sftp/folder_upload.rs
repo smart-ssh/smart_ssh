@@ -2,7 +2,7 @@
 //!
 //! The walk and its grant checks live in `app_logic::folder_upload`; this
 //! file drives the transfer: it creates the remote folders, uploads each
-//! file through [`upload_impl`] (one `sftp-transfer-*` event pair per file,
+//! file through [`upload_file`] (one `sftp-transfer-*` event pair per file,
 //! like the recursive download) and builds the summary.
 //!
 //! Nothing existing is overwritten without confirmation: the user confirms
@@ -421,6 +421,7 @@ pub(super) async fn upload_folder_impl(
                 summary.failed.push(FailedEntry {
                     path: dir.clone(),
                     error: channel.transfer_error_message(&err),
+                    error_code: err.code.map(str::to_owned),
                 });
                 failed_dirs.push(dir.clone());
             }
@@ -445,6 +446,7 @@ pub(super) async fn upload_folder_impl(
                 summary.failed.push(FailedEntry {
                     path: file.relative.clone(),
                     error: channel.transfer_error_message(&err),
+                    error_code: err.code.map(str::to_owned),
                 });
                 continue;
             }
@@ -452,6 +454,7 @@ pub(super) async fn upload_folder_impl(
                 summary.failed.push(FailedEntry {
                     path: file.relative.clone(),
                     error: "Am Zielpfad existiert bereits ein Ordner.".to_string(),
+                    error_code: None,
                 });
                 continue;
             }
@@ -503,6 +506,7 @@ pub(super) async fn upload_folder_impl(
             Err(err) => summary.failed.push(FailedEntry {
                 path: file.relative.clone(),
                 error: channel.transfer_error_message(&err),
+                error_code: err.code.map(str::to_owned),
             }),
         }
     }

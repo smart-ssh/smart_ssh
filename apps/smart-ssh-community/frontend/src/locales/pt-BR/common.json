@@ -1251,6 +1251,7 @@
       "folderBody": "já existe como pasta e não pode ser substituído."
     },
     "folderUpload": {
+      "notPrivateEntry": "não enviado: outro usuário pode gravar nesta pasta ou em uma acima",
       "conflictTitle": "Sobrescrever arquivos na pasta?",
       "conflictBody": "Enviar “{{name}}” sobrescreveria estes {{count}} arquivos no servidor. Nada é sobrescrito sem a sua confirmação.",
       "summaryTitle": "Envio de pasta: “{{name}}”",

@@ -237,8 +237,9 @@ async fn test_2270_elevated_folder_upload_checks_each_folder_again_before_writin
     let summary = run.upload("root").await.unwrap();
     assert_eq!(summary.files_uploaded, 0, "{summary:?}");
     assert_eq!(summary.failed.len(), 1, "{summary:?}");
-    assert!(
-        summary.failed[0].error.contains("no other user can write"),
+    assert_eq!(
+        summary.failed[0].error_code.as_deref(),
+        Some(UPLOAD_FOLDER_NOT_PRIVATE),
         "{summary:?}"
     );
     assert!(run.remote.calls().iter().all(|c| !c.contains("write")));

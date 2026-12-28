@@ -1229,6 +1229,7 @@
       "folderBody": "sudah ada sebagai folder dan tidak dapat diganti."
     },
     "folderUpload": {
+      "notPrivateEntry": "tidak diunggah: pengguna lain dapat menulis ke folder ini atau folder di atasnya",
       "conflictTitle": "Timpa berkas di folder?",
       "conflictBody": "Mengunggah “{{name}}” akan menimpa {{count}} berkas ini di server. Tidak ada yang ditimpa kecuali Anda mengonfirmasi.",
       "summaryTitle": "Unggah folder: “{{name}}”",

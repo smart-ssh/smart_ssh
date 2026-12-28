@@ -441,7 +441,8 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     sein, auch nicht mit Sticky-Bit (z. B. `/tmp`). Jeder Ordner darüber bis
     `/` muss dieselbe Bedingung erfüllen; dort genügt auch ein Sticky-Bit,
     weil andere dann nichts umbenennen können, was ihnen nicht gehört. Auf dem
-    ganzen Weg darf kein Link liegen. Meldet der Server Besitzer oder Rechte
+    Weg bis zum Zielordner darf kein Link liegen (ein Link an einem
+    Ordnerpfad darin gilt als Konflikt, s. o.). Meldet der Server Besitzer oder Rechte
     nicht, oder steht der Zielnutzer (außer root) nicht in `/etc/passwd` des
     Servers, gilt die Bedingung als nicht erfüllt. Die App lehnt dann schon vor
     der Überschreib-Bestätigung ab, lädt keine Datei hoch und nennt Grund und

@@ -1251,6 +1251,7 @@
       "folderBody": "există deja ca dosar și nu poate fi înlocuit."
     },
     "folderUpload": {
+      "notPrivateEntry": "neîncărcat: un alt utilizator poate scrie în acest dosar sau într-unul superior",
       "conflictTitle": "Suprascrieți fișierele din folder?",
       "conflictBody": "Încărcarea „{{name}}” ar suprascrie aceste {{count}} fișiere de pe server. Nimic nu este suprascris fără confirmarea dvs.",
       "summaryTitle": "Încărcare folder: „{{name}}”",

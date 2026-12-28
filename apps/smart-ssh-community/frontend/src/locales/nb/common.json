@@ -1240,6 +1240,7 @@
       "folderBody": "finnes allerede som mappe og kan ikke erstattes."
     },
     "folderUpload": {
+      "notPrivateEntry": "ikke lastet opp: en annen bruker kan skrive i denne mappen eller en mappe over",
       "conflictTitle": "Overskrive filer i mappen?",
       "conflictBody": "Opplasting av “{{name}}” ville overskrive disse {{count}} filene på serveren. Ingenting overskrives med mindre du bekrefter.",
       "summaryTitle": "Mappeopplasting: “{{name}}”",

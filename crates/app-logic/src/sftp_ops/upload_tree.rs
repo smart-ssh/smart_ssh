@@ -13,7 +13,6 @@ pub const UPLOAD_FOLDER_NOT_PRIVATE: &str = "SFTP_UPLOAD_FOLDER_NOT_PRIVATE";
 /// The folder tree of one folder upload: the target folder
 /// `<destination>/<name>` and the folders below it.
 pub struct UploadTree {
-    destination: String,
     root: String,
     guard: Guard,
 }
@@ -56,7 +55,6 @@ impl UploadTree {
                 .ok()
                 .map(|canonical| InsideRoot::join(&canonical, name));
             return Ok(Self {
-                destination: destination.to_string(),
                 root,
                 guard: Guard::NoLink { canonical_root },
             });
@@ -64,7 +62,6 @@ impl UploadTree {
         let uid = target_uid(sftp, elevated_user).await?;
         let absolute = absolute_path(sftp, destination).await?;
         let tree = Self {
-            destination: destination.to_string(),
             root,
             guard: Guard::Private {
                 uid,
@@ -155,7 +152,7 @@ impl UploadTree {
         })
         .await
         .map_err(|err| match err {
-            SshError::SftpTreeChanged(_) => not_private(&self.destination),
+            SshError::SftpTreeChanged(_) => not_private(folder),
             other => other.into(),
         })
     }

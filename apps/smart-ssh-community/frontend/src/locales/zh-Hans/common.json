@@ -1229,6 +1229,7 @@
       "folderBody": "已作为文件夹存在，无法替换。"
     },
     "folderUpload": {
+      "notPrivateEntry": "未上传：其他用户可以写入此文件夹或其上层文件夹",
       "conflictTitle": "覆盖文件夹中的文件？",
       "conflictBody": "上传“{{name}}”会覆盖服务器上的这 {{count}} 个文件。除非您确认，否则不会覆盖任何内容。",
       "summaryTitle": "文件夹上传：“{{name}}”",
