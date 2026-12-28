@@ -679,20 +679,30 @@ overwrite; the existence check uses `lstat`, so a link counts as taken and only
 "no such file" counts as free. One writer handle serves the whole upload, and
 the elevated channel re-checks its revocation before every write. A folder
 the folder upload creates or reuses is checked with `lstat` and a link there is
-a conflict; before every file is created in a folder and every subfolder is
-created, that folder is checked again (same canonical path as when it was
-created or checked, or, where the server does not resolve links, an `lstat`
-chain without a link), so a folder that became a link afterwards is not written
-through. The create itself is a separate request: a folder that another user
-swaps in exactly that moment is not covered. After a stop or failure the
-partial file is removed only if the upload created it and nobody else can swap
-what the name leads to between the checks and the removal (a separate
-request): every folder from `/` down is no link, is owned by root or the owner
-of the file, and is not writable by group or others (a sticky folder aside),
-and the name itself is still a regular file. Otherwise, also when the server
-reports no owner or mode, the file stays and the transfer row names it. An
-elevated upload and its removal are audited under the
-user the file was opened with.
+a conflict.
+
+With elevated rights, a folder is only uploaded where no user but root and the
+target user can swap anything: the destination, the uploaded folder and every
+existing subfolder must be owned by one of them and not be writable by group or
+others, the folders above must be the same or sticky, and no link may lie on the
+way. An owner or mode the server does not report, or a target user that cannot
+be resolved, refuses the upload. Each folder is checked again before something
+is created in it. ACLs that do not show in the mode bits are not seen.
+Single-file uploads are not restricted this way.
+
+Without elevated rights the upload writes with the user's own rights. Before
+every create the folder must still have the canonical path derived from the
+folder chosen as destination (or, where the server does not resolve links, be
+reached without a link). The create is a separate request, so a folder that is
+replaced between the check and the create is not covered.
+
+After a stop or failure an elevated upload never removes the partial file; the
+transfer row names it. Without elevated rights it is removed only if the upload
+created it, the name is still a regular file of the owner it had right after the
+create, and every folder from `/` down is no link, is owned by root or that
+owner, and is not writable by group or others (a sticky folder aside); otherwise
+it stays and is named. An elevated upload is audited under the user the file was
+opened with.
 
 An extension of an embedding application has one more server-mutating path
 outside the filter, of the same class as a manual file-browser action: it can

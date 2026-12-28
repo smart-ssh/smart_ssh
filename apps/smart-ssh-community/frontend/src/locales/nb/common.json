@@ -734,6 +734,7 @@
     "SESSION_NOT_FOUND": "Denne økten er ikke lenger åpen. Åpne den på nytt fra serverlisten.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navnet finnes allerede",
     "SSH_SFTP_TREE_CHANGED": "Mappen endret seg mens handlingen pågikk (en mappe i den ble erstattet); den stoppet der. Sjekk mappen, og kjør deretter handlingen på nytt",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Med utvidede rettigheter lastes en mappe bare opp dit ingen annen bruker kan skrive. En annen bruker kan skrive i målet, i en mappe i det eller over det, stien går via en lenke, eller målbrukeren kunne ikke fastslås. Ingen fil ble lastet opp. Velg et annet mål eller last opp uten utvidede rettigheter",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større enn den rapporterte størrelsen (f.eks. en spesialfil under /proc); sikkerhetskopien ble avbrutt, og filen er ikke endret",
     "LEFTOVER_ON_SERVER_one": "{{error}}. En midlertidig kopi kunne ikke fjernes og ligger kanskje fortsatt på serveren: {{paths}}. Kontroller den, og slett den selv.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Midlertidige kopier kunne ikke fjernes og ligger kanskje fortsatt på serveren: {{paths}}. Kontroller dem, og slett dem selv.",

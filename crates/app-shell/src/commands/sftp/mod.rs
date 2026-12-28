@@ -123,5 +123,9 @@ mod tests_mutation;
 #[cfg(test)]
 mod tests_upload_create;
 
+/// Issue #2270: where an elevated folder upload is allowed to write.
+#[cfg(test)]
+mod tests_upload_private;
+
 #[cfg(test)]
 mod tests_edit_session;

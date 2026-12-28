@@ -734,6 +734,7 @@
     "SESSION_NOT_FOUND": "Bu oturum artık açık değil. Sunucu listesinden yeniden açın.",
     "SSH_SFTP_ALREADY_EXISTS": "Bu adda bir dosya veya klasör zaten var",
     "SSH_SFTP_TREE_CHANGED": "İşlem sürerken klasör değişti (içindeki bir klasör değiştirildi); işlem orada durdu. Klasörü kontrol edin, ardından işlemi yeniden çalıştırın",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Yükseltilmiş haklarla bir klasör yalnızca başka hiçbir kullanıcının yazamadığı yere yüklenir. Başka bir kullanıcı hedefe, içindeki veya üstündeki bir klasöre yazabiliyor, yol bir bağlantıdan geçiyor veya hedef kullanıcı belirlenemedi. Hiçbir dosya yüklenmedi. Başka bir hedef seçin veya yükseltilmiş haklar olmadan yükleyin",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Dosya bildirilen boyutundan büyük (ör. /proc altındaki özel bir dosya); yedekleme durduruldu ve dosya değiştirilmedi",
     "LEFTOVER_ON_SERVER_one": "{{error}}. Geçici bir kopya silinemedi ve hâlâ sunucuda olabilir: {{paths}}. Kontrol edin, ardından kendiniz silin.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Geçici kopyalar silinemedi ve hâlâ sunucuda olabilir: {{paths}}. Kontrol edin, ardından kendiniz silin.",

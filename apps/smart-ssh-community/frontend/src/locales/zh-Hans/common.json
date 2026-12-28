@@ -732,6 +732,7 @@
     "SESSION_NOT_FOUND": "此会话已不再打开。请从服务器列表重新打开。",
     "SSH_SFTP_ALREADY_EXISTS": "已存在同名的文件或文件夹",
     "SSH_SFTP_TREE_CHANGED": "操作进行时文件夹发生了变化（其中的一个文件夹被替换）；操作已在该处停止。请检查该文件夹，然后重新执行操作",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "使用提升权限时，文件夹只会上传到其他用户无法写入的位置。其他用户可以写入目标位置、其中或其上层的某个文件夹，路径经过链接，或无法确定目标用户。未上传任何文件。请选择其他目标位置，或不使用提升权限上传",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "文件大于其报告的大小（例如 /proc 下的特殊文件），备份已中止，文件未被修改",
     "LEFTOVER_ON_SERVER_other": "{{error}}。临时副本删除失败，可能仍留在服务器上：{{paths}}。请检查后自行删除。",
     "SSH_SFTP_BACKUP_CHANGED": "备份期间文件发生了变化，因此备份已中止，文件未被写入",

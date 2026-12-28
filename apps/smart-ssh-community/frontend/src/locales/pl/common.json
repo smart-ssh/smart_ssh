@@ -738,6 +738,7 @@
     "SESSION_NOT_FOUND": "Ta sesja nie jest już otwarta. Otwórz ją ponownie z listy serwerów.",
     "SSH_SFTP_ALREADY_EXISTS": "Plik lub folder o tej nazwie już istnieje",
     "SSH_SFTP_TREE_CHANGED": "Folder zmienił się w trakcie działania (folder w nim został zastąpiony); działanie zatrzymało się w tym miejscu. Sprawdź folder, a potem uruchom działanie ponownie",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Z podwyższonymi uprawnieniami folder jest przesyłany tylko tam, gdzie żaden inny użytkownik nie może zapisywać. Inny użytkownik może zapisywać w miejscu docelowym, w folderze w nim lub nad nim, ścieżka prowadzi przez dowiązanie albo nie udało się ustalić użytkownika docelowego. Nie przesłano żadnego pliku. Wybierz inne miejsce docelowe lub prześlij bez podwyższonych uprawnień",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Plik jest większy niż zgłoszony rozmiar (np. plik specjalny w /proc); kopia zapasowa została przerwana, a plik nie został zmieniony",
     "LEFTOVER_ON_SERVER_one": "{{error}}. Nie udało się usunąć tymczasowej kopii i może nadal znajdować się na serwerze: {{paths}}. Sprawdź ją, a potem usuń samodzielnie.",
     "LEFTOVER_ON_SERVER_few": "{{error}}. Nie udało się usunąć tymczasowych kopii i mogą nadal znajdować się na serwerze: {{paths}}. Sprawdź je, a potem usuń samodzielnie.",

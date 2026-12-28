@@ -43,6 +43,19 @@ test("folder confirm dialog is captured", async ({ app }) => {
   await captureScreen(app.page, "file-dialog-folder-confirm");
 });
 
+test("refused elevated folder upload is captured", async ({ app }) => {
+  await openFiles(app, {
+    pick_upload_folder: { result: "/home/me/site" },
+    sftp_upload_folder_preview: {
+      error: { code: "SFTP_UPLOAD_FOLDER_NOT_PRIVATE", message: "raw backend text" },
+    },
+  });
+  await app.page.getByRole("button", { name: "Upload folder", exact: true }).click();
+  const toast = app.page.getByText(/only uploaded where no other user can write/);
+  await expectFullyInViewport(toast);
+  await captureScreen(app.page, "file-toast-folder-upload-refused");
+});
+
 test("folder summary dialog is captured", async ({ app }) => {
   await openFiles(app, {
     pick_upload_folder: { result: "/home/me/site" },

@@ -736,6 +736,7 @@
     "SESSION_NOT_FOUND": "Cette session n’est plus ouverte. Rouvrez-la depuis la liste des serveurs.",
     "SSH_SFTP_ALREADY_EXISTS": "Un fichier ou un dossier portant ce nom existe déjà",
     "SSH_SFTP_TREE_CHANGED": "Le dossier a changé pendant l’action (un dossier à l’intérieur a été remplacé) ; elle s’est arrêtée là. Vérifiez le dossier, puis relancez l’action",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Avec des droits élevés, un dossier n'est téléversé que là où aucun autre utilisateur ne peut écrire. Un autre utilisateur peut écrire dans la destination, dans un dossier qu'elle contient ou au-dessus d'elle, le chemin passe par un lien ou l'utilisateur cible n'a pas pu être déterminé. Aucun fichier n'a été téléversé. Choisissez une autre destination ou téléversez sans droits élevés",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Le fichier est plus grand que sa taille déclarée (par ex. un fichier spécial sous /proc) ; la sauvegarde a été interrompue, le fichier n'a pas été modifié",
     "LEFTOVER_ON_SERVER_one": "{{error}}. Une copie temporaire n'a pas pu être supprimée et se trouve peut-être encore sur le serveur : {{paths}}. Vérifiez-la, puis supprimez-la vous-même.",
     "LEFTOVER_ON_SERVER_many": "{{error}}. Des copies temporaires n'ont pas pu être supprimées et se trouvent peut-être encore sur le serveur : {{paths}}. Vérifiez-les, puis supprimez-les vous-même.",

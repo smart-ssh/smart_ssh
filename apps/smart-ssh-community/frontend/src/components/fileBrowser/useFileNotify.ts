@@ -19,6 +19,7 @@ export type NotifyFailed = (key: TranslationKey, name: string, err: unknown) => 
 
 const TRANSLATED_CODES = new Set<string | null | undefined>([
   "SSH_SFTP_TREE_CHANGED",
+  "SFTP_UPLOAD_FOLDER_NOT_PRIVATE",
   "EDIT_COPY_PROGRAM_REFUSED",
   "EDIT_COPY_PROGRAM_TYPE",
   "EDIT_COPY_NO_PROGRAM",
@@ -46,7 +47,7 @@ export function useFileNotify(
   const notifyFailed: NotifyFailed = (key, name, err) => {
     // A stopped operation is not an error — its row shows the state.
     if (commandErrorCode(err) === "FILE_OPERATION_STOPPED") return;
-    // Spec 0054: the codes of a stopped tree and of a refused program are
+    // Spec 0054: the codes of a stopped tree, a refused upload and a refused program are
     // shown in the user's language; other errors by the backend's message.
     const code = commandErrorCode(err);
     const reason = TRANSLATED_CODES.has(code)

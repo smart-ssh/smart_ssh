@@ -738,6 +738,7 @@
     "SESSION_NOT_FOUND": "Tato relace už není otevřená. Otevřete ji znovu ze seznamu serverů.",
     "SSH_SFTP_ALREADY_EXISTS": "Soubor nebo složka s tímto názvem již existuje",
     "SSH_SFTP_TREE_CHANGED": "Složka se během akce změnila (složka uvnitř byla nahrazena); akce se tam zastavila. Zkontrolujte složku a pak akci spusťte znovu",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Se zvýšenými právy se složka nahraje jen tam, kde nemůže zapisovat žádný jiný uživatel. Jiný uživatel může zapisovat do cíle, do složky v něm nebo nad ním, cesta vede přes odkaz nebo se nepodařilo zjistit cílového uživatele. Nebyl nahrán žádný soubor. Zvolte jiný cíl nebo nahrajte bez zvýšených práv",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Soubor je větší než jeho hlášená velikost (např. speciální soubor v /proc); záloha byla přerušena a soubor nebyl změněn",
     "LEFTOVER_ON_SERVER_one": "{{error}}. Dočasnou kopii se nepodařilo odstranit a možná zůstala na serveru: {{paths}}. Zkontrolujte ji a poté ji sami smažte.",
     "LEFTOVER_ON_SERVER_few": "{{error}}. Dočasné kopie se nepodařilo odstranit a možná zůstaly na serveru: {{paths}}. Zkontrolujte je a poté je sami smažte.",

@@ -56,12 +56,22 @@ fn spawn_upload(
     local: std::path::PathBuf,
     remote: &'static str,
 ) -> tokio::task::JoinHandle<CommandResult<()>> {
+    spawn_upload_on(s, s.elevated_channel(), emitter, local, remote)
+}
+
+fn spawn_upload_on(
+    s: &Setup,
+    channel: BrowserChannel,
+    emitter: &Arc<app_logic::events::TestEmitter>,
+    local: std::path::PathBuf,
+    remote: &'static str,
+) -> tokio::task::JoinHandle<CommandResult<()>> {
     let em = emitter.clone();
     let session_id = s.session_id;
     let granted = app_logic::local_path_grants::GrantedLocalPath::unchecked_for_tests(local);
     spawn_command(
         s.session.clone(),
-        s.elevated_channel(),
+        channel,
         move |session, channel| async move {
             upload_impl(
                 em.as_ref(),
@@ -464,32 +474,34 @@ async fn test_622_cancel_stops_a_download_and_removes_the_partial_file() {
     assert!(!slot.is_revoked());
 }
 
-/// Upload-Abbruch entfernt die Teildatei auf dem Server.
+/// Upload-Abbruch im normalen Kanal entfernt die Teildatei auf dem Server.
 #[tokio::test]
 async fn test_622_cancel_removes_the_partial_remote_upload() {
-    let elevated = GatedSftp::small_tree(0);
-    elevated.pause_after_chunk(1);
-    let s = setup(Box::new(elevated.clone())).await;
+    let gated = GatedSftp::small_tree(0);
+    gated.pause_after_chunk(1);
+    let s = setup(Box::new(GatedSftp::small_tree(0))).await;
+    s.session.set_sftp_for_tests(Box::new(gated.clone())).await;
     let emitter = Arc::new(app_logic::events::TestEmitter::default());
     let dir = tempfile::tempdir().unwrap();
     let local = dir.path().join("up.bin");
     std::fs::write(&local, three_chunk_content()).unwrap();
-    let upload = spawn_upload(&s, &emitter, local, "/t/up.bin");
-    elevated.wait_until_chunk_paused().await;
+    let upload = spawn_upload_on(&s, s.normal_channel(), &emitter, local, "/t/up.bin");
+    gated.wait_until_chunk_paused().await;
 
-    let id: uuid::Uuid = s.registry.ops().running_elevated(s.session_id)[0]
-        .id
+    let id: uuid::Uuid = events_named(&emitter, "sftp-transfer-started")[0]["transferId"]
+        .as_str()
+        .unwrap()
         .parse()
         .unwrap();
     assert!(s.registry.ops().cancel(s.session_id, id));
-    elevated.release_chunk();
+    gated.release_chunk();
 
-    let err = join(upload, &elevated).await.expect_err("abgebrochen");
+    let err = join(upload, &gated).await.expect_err("abgebrochen");
     assert_eq!(
         err.code,
         Some(super::super::transfer::FILE_OPERATION_STOPPED)
     );
-    assert!(!elevated.exists("/t/up.bin"), "Teildatei entfernt");
+    assert!(!gated.exists("/t/up.bin"), "Teildatei entfernt");
     let finished = events_named(&emitter, "sftp-transfer-finished");
     assert_eq!(finished[0]["end"]["state"], "cancelled");
     assert!(finished[0]["end"]["incompleteRemotePath"].is_null());
@@ -498,25 +510,27 @@ async fn test_622_cancel_removes_the_partial_remote_upload() {
 /// Lässt sich die Teildatei nicht entfernen, nennt die Zeile ihren Pfad.
 #[tokio::test]
 async fn test_622_cancel_names_the_incomplete_remote_file_when_removal_fails() {
-    let elevated = GatedSftp::small_tree(0);
-    elevated.pause_after_chunk(1);
-    elevated.fail_remove();
-    let s = setup(Box::new(elevated.clone())).await;
+    let gated = GatedSftp::small_tree(0);
+    gated.pause_after_chunk(1);
+    gated.fail_remove();
+    let s = setup(Box::new(GatedSftp::small_tree(0))).await;
+    s.session.set_sftp_for_tests(Box::new(gated.clone())).await;
     let emitter = Arc::new(app_logic::events::TestEmitter::default());
     let dir = tempfile::tempdir().unwrap();
     let local = dir.path().join("up.bin");
     std::fs::write(&local, three_chunk_content()).unwrap();
-    let upload = spawn_upload(&s, &emitter, local, "/t/up.bin");
-    elevated.wait_until_chunk_paused().await;
+    let upload = spawn_upload_on(&s, s.normal_channel(), &emitter, local, "/t/up.bin");
+    gated.wait_until_chunk_paused().await;
 
-    let id: uuid::Uuid = s.registry.ops().running_elevated(s.session_id)[0]
-        .id
+    let id: uuid::Uuid = events_named(&emitter, "sftp-transfer-started")[0]["transferId"]
+        .as_str()
+        .unwrap()
         .parse()
         .unwrap();
     s.registry.ops().cancel(s.session_id, id);
-    elevated.release_chunk();
+    gated.release_chunk();
 
-    join(upload, &elevated).await.expect_err("abgebrochen");
+    join(upload, &gated).await.expect_err("abgebrochen");
     let finished = events_named(&emitter, "sftp-transfer-finished");
     assert_eq!(finished[0]["end"]["state"], "cancelled");
     assert_eq!(finished[0]["end"]["incompleteRemotePath"], "/t/up.bin");
@@ -1195,11 +1209,11 @@ async fn test_elevated_recursive_operations_stop_when_a_folder_becomes_a_link() 
     }
 }
 
-/// Issue #2270: an elevated upload that is cancelled writes one audit line for
-/// the upload and one for the removal of its partial file, each with the
+/// Issue #2270: in elevated mode a partial file is never removed. A cancelled
+/// upload leaves it, names it in the row and writes one audit line with the
 /// target user.
 #[tokio::test]
-async fn test_2270_a_cancelled_elevated_upload_audits_the_upload_and_the_removal() {
+async fn test_2270_a_cancelled_elevated_upload_keeps_the_partial_file_and_names_it() {
     let elevated = GatedSftp::small_tree(0);
     elevated.pause_after_chunk(1);
     let s = setup(Box::new(elevated.clone())).await;
@@ -1218,23 +1232,35 @@ async fn test_2270_a_cancelled_elevated_upload_audits_the_upload_and_the_removal
     elevated.release_chunk();
     join(upload, &elevated).await.expect_err("cancelled");
 
-    for (action, ok) in [("upload", "false"), ("remove partial upload", "true")] {
-        let lines = logs.audit_lines(action, "/t/up.bin");
-        assert_eq!(lines.len(), 1, "{action}: {lines:?}");
-        assert_eq!(lines[0].get("ok").map(String::as_str), Some(ok), "{action}");
-        assert_eq!(
-            lines[0].get("target_user").map(String::as_str),
-            Some("root"),
-            "{action}"
-        );
-    }
+    assert!(elevated.exists("/t/up.bin"), "the partial file stays");
+    let ops = elevated.ops();
+    assert!(!ops.iter().any(|o| o.starts_with("remove ")), "{ops:?}");
+    let ended = emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(name, _)| name == "sftp-transfer-finished")
+        .map(|(_, payload)| payload["end"].clone())
+        .expect("the row ends");
+    assert_eq!(ended["incompleteRemotePath"], "/t/up.bin", "{ended}");
+    let lines = logs.audit_lines("upload", "/t/up.bin");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0].get("ok").map(String::as_str), Some("false"));
+    assert_eq!(
+        lines[0].get("target_user").map(String::as_str),
+        Some("root")
+    );
+    assert!(logs
+        .audit_lines("remove partial upload", "/t/up.bin")
+        .is_empty());
 }
 
 /// Issue #2270: a revocation of the channel between two parts of an elevated
 /// upload still leaves the upload's audit line with the target user the
-/// upload was opened under. Only the channel is revoked (the session and its
-/// operation stay), so the second part fails on the revoked channel and the
-/// line cannot come from anything looked up per part.
+/// upload was opened under: looking the user up when the line is written would
+/// find none. Only the channel is revoked (the session and its operation
+/// stay).
 #[tokio::test]
 async fn test_2270_a_revoked_elevated_upload_keeps_its_audit_line_with_the_opening_user() {
     let elevated = GatedSftp::small_tree(0);

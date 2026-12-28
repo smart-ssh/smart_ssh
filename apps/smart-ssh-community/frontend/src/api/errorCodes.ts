@@ -85,6 +85,8 @@ export const KNOWN_ERROR_CODES = new Set<string>([
   "SSH_SFTP_ALREADY_EXISTS",
   // Spec 0054, part 3: a recursive action stopped because the tree changed.
   "SSH_SFTP_TREE_CHANGED",
+  // Issue #2270: elevated folder upload refused.
+  "SFTP_UPLOAD_FOLDER_NOT_PRIVATE",
   // Issue #1738: backup before a write aborted, file larger than reported.
   "SSH_SFTP_BACKUP_SIZE_MISMATCH",
   // Issue #1790: backup before a write aborted, the file changed meanwhile.

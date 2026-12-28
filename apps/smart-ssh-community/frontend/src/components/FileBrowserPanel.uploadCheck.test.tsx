@@ -6,12 +6,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   pickUploadFiles,
+  pickUploadFolder,
   readLocalTextPreview,
   sftpExists,
   sftpList,
   sftpReadText,
   sftpRename,
   sftpUpload,
+  sftpUploadFolderPreview,
 } from "../api/api";
 import { loadFileManagerColumnWidths } from "../settings/layoutSettings";
 import { showToast } from "../buses/toastBus";
@@ -203,5 +205,30 @@ describe("FileBrowserPanel upload and rename checks (issue #2270)", () => {
     expect(
       screen.queryByText("Ziel existiert bereits"),
     ).not.toBeInTheDocument();
+  });
+
+  // Issue #2270: the refusal of an elevated folder upload is shown in the
+  // user's language, not as the backend's English message.
+  it("a refused elevated folder upload names the reason in the user's language", async () => {
+    vi.mocked(sftpList).mockResolvedValue([fileEntry]);
+    vi.mocked(loadFileManagerColumnWidths).mockResolvedValue({});
+    vi.mocked(pickUploadFolder).mockResolvedValue("/local/site");
+    vi.mocked(sftpUploadFolderPreview).mockRejectedValue({
+      message: "roh",
+      code: "SFTP_UPLOAD_FOLDER_NOT_PRIVATE",
+    });
+
+    renderPanel();
+    await screen.findByText(/a\.txt/);
+    fireEvent.click(screen.getByText("Ordner hochladen"));
+
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "error",
+          message: expect.stringContaining("wo kein anderer Benutzer schreiben kann"),
+        }),
+      ),
+    );
   });
 });

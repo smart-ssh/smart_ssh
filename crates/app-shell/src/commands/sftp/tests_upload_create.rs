@@ -276,10 +276,10 @@ async fn test_2270_a_failed_confirmed_overwrite_names_the_incomplete_file() {
 }
 
 /// A stop (cancel, revocation) ends in `discard_partial_upload`: it removes the
-/// partial file only when this upload created it.
+/// partial file only with the owner of the file this upload created.
 #[tokio::test]
 async fn test_2270_a_stopped_upload_removes_only_a_file_it_created() {
-    for (overwrite, removed) in [(false, true), (true, false)] {
+    for (created_uid, removed) in [(Some(0), true), (None, false)] {
         let s = setup().await;
         let remote = s.remote.clone();
         put(&remote, "/t/part.txt", b"teil".to_vec());
@@ -294,10 +294,13 @@ async fn test_2270_a_stopped_upload_removes_only_a_file_it_created() {
             op: &op,
             folder: false,
         };
-        let incomplete =
-            transfer::discard_partial_upload(&run, "/t/part.txt", overwrite, None).await;
+        let incomplete = transfer::discard_partial_upload(&run, "/t/part.txt", created_uid).await;
         assert_eq!(remote.file_content("/t/part.txt").is_none(), removed);
-        assert_eq!(incomplete.is_some(), !removed, "overwrite={overwrite}");
+        assert_eq!(
+            incomplete.is_some(),
+            !removed,
+            "created_uid={created_uid:?}"
+        );
     }
 }
 
@@ -436,9 +439,13 @@ async fn test_2270_folder_upload_reports_a_failed_check_and_uploads_nothing_ther
     )
     .unwrap();
     let snapshot = s.grants.snapshot(s.session_id, None);
-    let remote = MockSftpSession::new().with_dir("/t").with_lstat_rule(|p| {
-        (p == "/t/proj/a.txt").then(|| Err(SshError::SftpPermissionDenied("denied".into())))
-    });
+    // `keep` makes the target folder one that exists.
+    let remote = MockSftpSession::new()
+        .with_dir("/t")
+        .with_file("/t/proj/keep", b"x".to_vec())
+        .with_lstat_rule(|p| {
+            (p == "/t/proj/a.txt").then(|| Err(SshError::SftpPermissionDenied("denied".into())))
+        });
     s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
     let channel = BrowserChannel::for_tests(&s.registry, s.session_id, None);
 
@@ -577,6 +584,7 @@ async fn test_2270_folder_upload_does_not_write_into_a_folder_that_became_a_link
     let remote = MockSftpSession::new()
         .with_dir("/t")
         .with_file("/t/proj/keep", b"x".to_vec())
+        .with_real_path("/t", "/t")
         .with_real_path("/t/proj", "/t/proj")
         .with_real_path("/t/proj/sub", "/elsewhere/sub");
     let summary = upload_proj_with_sub(&s, &remote).await.unwrap();
@@ -592,6 +600,7 @@ async fn test_2270_folder_upload_does_not_write_into_a_folder_that_became_a_link
     let remote = MockSftpSession::new()
         .with_dir("/t")
         .with_file("/t/proj/keep", b"x".to_vec())
+        .with_real_path("/t", "/t")
         .with_real_path("/t/proj", "/t/proj")
         .with_real_path("/t/proj/sub", "/t/proj/sub");
     let summary = upload_proj_with_sub(&s, &remote).await.unwrap();
@@ -610,7 +619,8 @@ async fn test_2270_folder_upload_does_not_create_a_subfolder_in_a_linked_folder(
         .with_file("/t/proj/keep", b"x".to_vec())
         .with_lstat_rule(move |p| {
             (p == "/t/proj").then(|| {
-                if counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                // A folder when it is looked up and checked, a link later.
+                if counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 2 {
                     Ok(lstat_entry(p, true, false))
                 } else {
                     Ok(lstat_entry(p, false, true))
@@ -686,5 +696,73 @@ async fn test_2270_cleanup_removes_only_below_folders_nobody_else_can_change() {
             removed,
             "{label}"
         );
+    }
+}
+
+/// The target folder is replaced between its `MKDIR` and the first request for
+/// its canonical path: the expected path comes from the folder above, so the
+/// replacement does not match and nothing is written.
+#[tokio::test]
+async fn test_2270_folder_upload_does_not_accept_a_replaced_target_folder() {
+    let s = setup().await;
+    let remote = MockSftpSession::new()
+        .with_dir("/t")
+        .with_real_path("/t", "/t")
+        .with_real_path("/t/proj", "/elsewhere/proj")
+        .with_real_path("/t/proj/sub", "/elsewhere/proj/sub");
+
+    let err = upload_proj_with_sub(&s, &remote)
+        .await
+        .expect_err("the target folder leads elsewhere");
+
+    assert_eq!(err.code, Some("SSH_SFTP_TREE_CHANGED"));
+    let calls = remote.calls();
+    assert!(calls.iter().any(|c| c == "create_dir /t/proj"), "{calls:?}");
+    assert!(
+        calls
+            .iter()
+            .all(|c| !c.contains("exclusive_write") && c != "create_dir /t/proj/sub"),
+        "{calls:?}"
+    );
+}
+
+/// The reference for the cleanup is the owner the file had right after it was
+/// created: another user who puts an entry of their own at the name, below a
+/// folder of their own, cannot make the app remove it.
+#[tokio::test]
+async fn test_2270_cleanup_compares_with_the_owner_at_the_create() {
+    // (owner of the folder, owner of the name at the cleanup)
+    for (folder_uid, later_uid) in [(2000, 2000), (0, 2000), (2000, 1000)] {
+        let s = setup().await;
+        let looked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let remote = s
+            .remote
+            .clone()
+            .with_write_failure_containing("fail")
+            .with_lstat_rule(move |p| {
+                let owned = |uid, is_dir| {
+                    Some(Ok(RemoteEntry {
+                        uid: Some(uid),
+                        permissions: 0o755,
+                        ..lstat_entry(p, is_dir, false)
+                    }))
+                };
+                match p {
+                    "/t" => owned(folder_uid, true),
+                    "/t/fail.txt" => {
+                        let first = looked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+                        owned(if first { 1000 } else { later_uid }, false)
+                    }
+                    _ => None,
+                }
+            });
+        s.session.set_sftp_for_tests(Box::new(remote.clone())).await;
+        let local = granted_file(&s, "fail.txt", b"neu");
+        upload_with(&s, &local, "/t/fail.txt", false)
+            .await
+            .expect_err("write fails");
+        let label = format!("folder {folder_uid}, name {later_uid}");
+        assert!(remote.file_content("/t/fail.txt").is_some(), "{label}");
+        assert_eq!(finished_ends(&s)[0]["incompleteRemotePath"], "/t/fail.txt");
     }
 }
