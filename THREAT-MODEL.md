@@ -1027,18 +1027,6 @@ Risks we know about and accept, with the reason.
   risk. Re-evaluated whenever `russh` or `rsa` update
   ([ADR 0028](docs/adr/0028-rsa-marvin-attack-risk-acceptance.md),
   [`.cargo/audit.toml`](.cargo/audit.toml)).
-- **D-Bus denial of service (RUSTSEC-2026-0724, Linux).** The `zbus` library
-  stops reading from its connection when a message header carries a field or
-  a flag it does not know, if the bus passes it on; current `dbus-daemon`
-  versions pass unknown flags on. A single message from a program that may
-  send to the app can cut it off from D-Bus: calls over that
-  connection then fail, which can affect the system keyring (saved
-  credentials), desktop notifications and the single-instance check. The
-  advisory is about availability only, not disclosure or change of data.
-  Accepted for now because there is no compatible upgrade while the Tauri
-  plugins require `zbus` 5; the exemption is removed once the dependencies
-  move to `zbus` 6.9.0 or later
-  ([`.cargo/audit.toml`](.cargo/audit.toml)).
 - **The risk classifier is pattern-based.** Its pattern lists are starting
   points without a claim to completeness. A dangerous command that matches
   no pattern is not rated red and, with an allow rule, runs automatically.
