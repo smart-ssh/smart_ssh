@@ -1263,7 +1263,7 @@
       "folderBody": "już istnieje jako folder i nie można go zastąpić."
     },
     "folderUpload": {
-      "notPrivateEntry": "nie przesłano: inny użytkownik może zapisywać w tym folderze lub nadrzędnym",
+      "notPrivateEntry": "nie przesłano: inny użytkownik może zapisywać w jego folderze lub w folderze nadrzędnym albo ścieżka prowadzi przez dowiązanie",
       "conflictTitle": "Nadpisać pliki w folderze?",
       "conflictBody": "Wysłanie „{{name}}” nadpisałoby na serwerze te pliki ({{count}}). Nic nie zostanie nadpisane bez Twojego potwierdzenia.",
       "summaryTitle": "Wysyłanie folderu: „{{name}}”",

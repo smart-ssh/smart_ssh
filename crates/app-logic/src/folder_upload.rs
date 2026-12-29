@@ -52,7 +52,7 @@ pub struct SkippedEntry {
 pub struct FailedEntry {
     pub path: String,
     pub error: String,
-    /// Code of `error`, when the frontend translates it (issue #2270).
+    /// Stable code of `error`, if it has one (issue #2270).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
 }

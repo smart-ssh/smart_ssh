@@ -497,6 +497,9 @@ pub trait SftpSession: Send {
     /// that replaces the name afterwards (a symlink) can redirect them
     /// (issue #1785). A failing create (existing name of any kind) returns
     /// the same errors as `create_file_exclusive` and creates nothing.
+    /// Here and in [`create_file_writer`](Self::create_file_writer), a refusal
+    /// the server answered with is one of the errors of
+    /// [`SshError::is_refused_open`].
     async fn create_file_exclusive_writer(
         &mut self,
         path: &str,

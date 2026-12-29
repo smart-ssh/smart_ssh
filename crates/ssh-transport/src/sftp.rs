@@ -67,7 +67,7 @@ impl RusshSftpSession {
                 {
                     return Err(SshError::SftpAlreadyExists(path.to_string()));
                 }
-                Err(self.map_error(path, e))
+                Err(map_open_error(path, e, self.session.is_closed()))
             }
         }
     }
@@ -247,6 +247,22 @@ fn map_sftp_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshErr
             SshError::SftpNoSuchFile(format!("SFTP-Fehler bei '{path}': {e}"))
         }
         _ => SshError::ChannelError(format!("SFTP-Fehler bei '{path}': {e}")),
+    }
+}
+
+/// [`map_sftp_error`] for an open for writing: a status the server sent that
+/// would be a `ChannelError` is [`SshError::SftpRefused`] (issue #2270).
+fn map_open_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshError {
+    let answered = matches!(
+        &e,
+        RusshSftpError::Status(s) if !matches!(
+            s.status_code,
+            StatusCode::NoConnection | StatusCode::ConnectionLost
+        )
+    );
+    match map_sftp_error(path, e, session_closed) {
+        SshError::ChannelError(message) if answered => SshError::SftpRefused(message),
+        other => other,
     }
 }
 
@@ -733,7 +749,7 @@ impl SftpSession for RusshSftpSession {
             .inner
             .create(path)
             .await
-            .map_err(|e| self.map_error(path, e))?;
+            .map_err(|e| map_open_error(path, e, self.session.is_closed()))?;
         Ok(Box::new(RusshExclusiveWriter {
             file,
             session: self.session.clone(),

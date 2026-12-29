@@ -109,6 +109,8 @@ function TransferRow({
       <Block
         tone="warning"
         titleClass="text-fg-muted"
+        // The path of a kept partial file comes last and must stay readable.
+        wrap={transfer.incompleteRemotePath !== undefined}
         title={
           <>
             {t(

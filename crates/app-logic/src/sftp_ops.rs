@@ -1,6 +1,7 @@
 //! Issue #849: the pure SFTP logic of the file browser — recursive walk,
 //! delete, chmod/chown, mode-bit calculation, owner-name resolution and
-//! overwrite-rename. Everything here works on a `&mut dyn SftpSession` and
+//! overwrite-rename; also the folder checks of a folder upload and the
+//! removal of an upload's partial file (issue #2270). Everything here works on a `&mut dyn SftpSession` and
 //! a small progress/stop trait ([`OpProgress`]); the elevated channel and
 //! its types stay in `app-shell` and are never visible here (the compiler
 //! and a source-scan test in `app-shell` enforce that).
@@ -109,20 +110,22 @@ impl InsideRoot {
         folder: &str,
         path: &str,
     ) -> Result<(), SshError> {
-        Self::walk_chain(sftp, folder, path, |_, _| true).await
+        Self::walk_chain(sftp, "/", folder, path, |_, _| true).await
     }
 
-    /// [`InsideRoot::lstat_chain`] with a condition per folder: `accept` gets
-    /// the number of names walked so far (0 for `/`) and the entry; a refusal
-    /// is the same tree-changed error.
+    /// Checks the folder `start` and every folder below it along the names of
+    /// `below`: each must be a folder and no link, and `accept` gets the
+    /// number of names walked so far (0 for `start`) and the entry. A refusal
+    /// is the tree-changed error naming `path`.
     async fn walk_chain(
         sftp: &mut dyn SftpSession,
-        folder: &str,
+        start: &str,
+        below: &str,
         path: &str,
         mut accept: impl FnMut(usize, &RemoteEntry) -> bool + Send,
     ) -> Result<(), SshError> {
-        let mut current = String::from("/");
-        let mut names = folder.split('/').filter(|n| !n.is_empty());
+        let mut current = start.to_string();
+        let mut names = below.split('/').filter(|n| !n.is_empty());
         let mut depth = 0;
         loop {
             let entry = sftp.lstat(&current).await?;
@@ -238,6 +241,20 @@ pub async fn absolute_selected(sftp: &mut dyn SftpSession, path: &str) -> Result
 
 /// [`absolute_selected`]'s rules on either channel.
 async fn absolute_path(sftp: &mut dyn SftpSession, path: &str) -> Result<String, SshError> {
+    // A selection made only of current-folder parts names the home folder
+    // itself, which no elevated delete, chmod or chown takes as its target.
+    if !path.is_empty()
+        && !path.starts_with('/')
+        && path.split('/').all(|part| part.is_empty() || part == ".")
+    {
+        return Err(InsideRoot::changed(path));
+    }
+    absolute_folder(sftp, path).await
+}
+
+/// [`absolute_path`] that also takes the home folder itself (`.`), as the
+/// destination of an upload may be.
+async fn absolute_folder(sftp: &mut dyn SftpSession, path: &str) -> Result<String, SshError> {
     // `..` (and an empty path) is refused
     // before any pin: a server without the canonical request would accept
     // the `lstat` chain of a path that walks out of the selection. A `.`
@@ -264,11 +281,6 @@ async fn absolute_path(sftp: &mut dyn SftpSession, path: &str) -> Result<String,
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
         .collect();
-    // A selection made only of current-folder parts names the home folder
-    // itself, which no elevated action takes as its target.
-    if rel.is_empty() {
-        return Err(InsideRoot::changed(path));
-    }
     Ok(InsideRoot::join(&base, &rel.join("/")))
 }
 
@@ -322,12 +334,13 @@ pub async fn remove_created_file(
         Some(("", _)) | None => "/".to_string(),
         Some((parent, _)) => parent.to_string(),
     };
-    match sftp.real_path(&parent).await {
-        Ok(canonical) if normalized(&canonical) == parent => {}
+    // Where the server does not answer, the walk below decides alone.
+    if let Ok(canonical) = sftp.real_path(&parent).await {
         // A different canonical path means a link above (or a home folder
         // reached over a link): not removed.
-        Ok(_) => return Err(InsideRoot::changed(path)),
-        Err(_) => {}
+        if normalized(&canonical) != parent {
+            return Err(InsideRoot::changed(path));
+        }
     }
     let entry = sftp.lstat(&absolute).await?;
     if entry.is_symlink
@@ -337,7 +350,7 @@ pub async fn remove_created_file(
     {
         return Err(InsideRoot::changed(path));
     }
-    InsideRoot::walk_chain(sftp, &parent, path, |_, folder| {
+    InsideRoot::walk_chain(sftp, "/", &parent, path, |_, folder| {
         only_root_or_owner_can_change(folder, created_uid, true)
     })
     .await?;

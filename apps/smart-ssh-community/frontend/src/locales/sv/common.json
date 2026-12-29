@@ -1241,7 +1241,7 @@
       "folderBody": "finns redan som mapp och kan inte ersättas."
     },
     "folderUpload": {
-      "notPrivateEntry": "inte uppladdad: en annan användare kan skriva i den här mappen eller en ovanför",
+      "notPrivateEntry": "inte uppladdad: en annan användare kan skriva i dess mapp eller en överordnad mapp, eller så går sökvägen via en länk",
       "conflictTitle": "Skriva över filer i mappen?",
       "conflictBody": "Uppladdningen av “{{name}}” skulle skriva över dessa {{count}} filer på servern. Inget skrivs över om du inte bekräftar.",
       "summaryTitle": "Mappuppladdning: “{{name}}”",

@@ -1241,7 +1241,7 @@
       "folderBody": "on jo olemassa kansiona, eikä sitä voi korvata."
     },
     "folderUpload": {
-      "notPrivateEntry": "ei ladattu: toinen käyttäjä voi kirjoittaa tähän tai ylempään kansioon",
+      "notPrivateEntry": "ei lähetetty: toinen käyttäjä voi kirjoittaa sen kansioon tai johonkin ylempään, tai polku kulkee linkin kautta",
       "conflictTitle": "Korvataanko kansion tiedostot?",
       "conflictBody": "Kohteen “{{name}}” lähetys korvaisi nämä {{count}} tiedostoa palvelimella. Mitään ei korvata, ellet vahvista.",
       "summaryTitle": "Kansion lähetys: “{{name}}”",

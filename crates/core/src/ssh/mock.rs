@@ -72,6 +72,8 @@ struct Inner {
     read_range_error_budget: HashMap<String, usize>,
     write_fails_containing: Option<String>,
     finish_fails_containing: Option<String>,
+    /// Issue #2270: what the two writer opens fail with.
+    writer_open_error: Option<fn() -> SshError>,
     /// Path -> (number of `read_range` calls served first, new content, kind
     /// of change): simulates the file being replaced or rewritten during a
     /// chunked read. Handle reads count like by-path reads.
@@ -283,6 +285,25 @@ impl MockSftpSession {
     pub fn with_finish_failure_containing(self, needle: impl Into<String>) -> Self {
         lock_tolerating_poison(&self.inner).finish_fails_containing = Some(needle.into());
         self
+    }
+
+    /// Issue #2270: `create_file_writer` and `create_file_exclusive_writer`
+    /// log their call and fail with `error`, changing nothing.
+    pub fn with_writer_open_error(self, error: fn() -> SshError) -> Self {
+        lock_tolerating_poison(&self.inner).writer_open_error = Some(error);
+        self
+    }
+
+    /// The configured failure of a writer open, logged as `call`.
+    fn writer_open_failure(&self, call: String) -> Result<(), SshError> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        match inner.writer_open_error {
+            Some(error) => {
+                inner.calls.push(call);
+                Err(error())
+            }
+            None => Ok(()),
+        }
     }
 
     /// Issue #1714: after `n` successful `read_range` calls on `path`, the
@@ -1048,6 +1069,7 @@ impl SftpSession for MockSftpSession {
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        self.writer_open_failure(format!("create_file_exclusive {path}"))?;
         self.create_file_exclusive(path).await?;
         Ok(Box::new(MockExclusiveWriter {
             inner: Arc::clone(&self.inner),
@@ -1061,6 +1083,7 @@ impl SftpSession for MockSftpSession {
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        self.writer_open_failure(format!("create_file_writer {path}"))?;
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("create_file_writer {path}"));
         if inner.permission_denied_paths.contains(path) {

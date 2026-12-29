@@ -81,6 +81,10 @@ impl Run {
     }
 
     async fn upload(&self, user: &str) -> CommandResult<FolderUploadSummary> {
+        self.upload_to(user, "/home/dest").await
+    }
+
+    async fn upload_to(&self, user: &str, destination: &str) -> CommandResult<FolderUploadSummary> {
         let snapshot = self.s.grants.snapshot(self.s.session_id, None);
         folder_upload::upload_folder_impl(
             &self.s.emitter,
@@ -89,20 +93,24 @@ impl Run {
             self.s.session_id,
             &snapshot,
             &self.root,
-            "/home/dest",
+            destination,
             &HashSet::new(),
         )
         .await
     }
 
     async fn preview(&self, user: &str) -> CommandResult<()> {
+        self.preview_of(user, "/home/dest").await
+    }
+
+    async fn preview_of(&self, user: &str, destination: &str) -> CommandResult<()> {
         let snapshot = self.s.grants.snapshot(self.s.session_id, None);
         folder_upload::preview_impl(
             &self.s.session,
             &self.channel(user),
             &snapshot,
             &self.root,
-            "/home/dest",
+            destination,
         )
         .await
         .map(|_| ())
@@ -270,4 +278,49 @@ async fn test_2270_the_ownership_rule_does_not_apply_without_elevation() {
     .await
     .unwrap();
     assert_eq!(summary.files_uploaded, 1, "{summary:?}");
+}
+
+/// The file browser starts at `.` without a configured start folder: an
+/// elevated upload there, or into a folder below it, follows the same
+/// ownership rule as one into the absolute path.
+#[tokio::test]
+async fn test_2270_elevated_folder_upload_into_the_home_view_follows_the_ownership_rule() {
+    let home = || {
+        server()
+            .with_real_path(".", "/home/dest")
+            .with_file("/home/dest/inner/proj/sub/keep", b"x".to_vec())
+    };
+    for (destination, checked) in [
+        (".", "/home/dest"),
+        ("./", "/home/dest"),
+        ("./inner", "/home/dest/inner"),
+    ] {
+        let run = Run::new(with_folder(home(), checked, 0, 0o755), "root").await;
+        run.preview_of("root", destination)
+            .await
+            .expect(destination);
+        let summary = run.upload_to("root", destination).await.expect(destination);
+        assert_eq!(summary.files_uploaded, 1, "{destination}: {summary:?}");
+
+        let run = Run::new(with_folder(home(), checked, 0, 0o775), "root").await;
+        let preview = run
+            .preview_of("root", destination)
+            .await
+            .expect_err(destination);
+        assert_eq!(
+            preview.code,
+            Some(UPLOAD_FOLDER_NOT_PRIVATE),
+            "{destination}"
+        );
+        let upload = run
+            .upload_to("root", destination)
+            .await
+            .expect_err(destination);
+        assert_eq!(
+            upload.code,
+            Some(UPLOAD_FOLDER_NOT_PRIVATE),
+            "{destination}"
+        );
+        assert!(!run.wrote_anything(), "{:?}", run.remote.calls());
+    }
 }

@@ -10,7 +10,7 @@ use russh_sftp::protocol::{Status, StatusCode};
 use ssh_manager_core::ssh::SshError;
 
 use super::{
-    is_channel_gone, is_channel_gone_io, map_io_error_with_state, map_sftp_error,
+    is_channel_gone, is_channel_gone_io, map_io_error_with_state, map_open_error, map_sftp_error,
     map_sftp_init_error, map_sftp_subsystem_init_error, SessionProbe,
 };
 
@@ -366,4 +366,31 @@ async fn test_real_client_errors_after_stream_end_are_channel_gone() {
     );
     assert!(is_channel_gone(&next));
     assert_session_closed(&map_sftp_error(PATH, next, true), "next request");
+}
+
+/// Issue #2270: only an open the server answered counts as refused.
+#[test]
+fn test_2270_only_an_answered_open_counts_as_refused() {
+    for code in [
+        StatusCode::Failure,
+        StatusCode::PermissionDenied,
+        StatusCode::NoSuchFile,
+        StatusCode::OpUnsupported,
+    ] {
+        let err = map_open_error("/t/a", status(code), false);
+        assert!(err.is_refused_open(), "{code}: {err:?}");
+    }
+    for e in [
+        status(StatusCode::NoConnection),
+        status(StatusCode::ConnectionLost),
+        RusshSftpError::Timeout,
+        RusshSftpError::IO("broken".into()),
+        RusshSftpError::UnexpectedBehavior("session closed".into()),
+    ] {
+        for session_closed in [false, true] {
+            let label = format!("{e}, closed {session_closed}");
+            let err = map_open_error("/t/a", e.clone(), session_closed);
+            assert!(!err.is_refused_open(), "{label}: {err:?}");
+        }
+    }
 }

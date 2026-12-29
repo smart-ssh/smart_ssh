@@ -118,6 +118,11 @@ pub enum SshError {
     /// other failure (a plain I/O error is `SSH_FX_FAILURE`) without reading
     /// the text.
     SftpNoSuchFile(String),
+    /// Issue #2270: the server answered the open of a file for writing with a
+    /// refusal, so the open created and emptied nothing. Same code and text as
+    /// [`SshError::ChannelError`]; own variant so a caller can tell it from a
+    /// request that got no answer.
+    SftpRefused(String),
     Timeout,
     JumpHostCycle,
     CredentialResolutionFailed(String),
@@ -248,7 +253,8 @@ impl fmt::Display for SshError {
             SshError::ChannelError(msg)
             | SshError::SftpUnavailable(msg)
             | SshError::ExecChannelRefused(msg)
-            | SshError::SftpNoSuchFile(msg) => {
+            | SshError::SftpNoSuchFile(msg)
+            | SshError::SftpRefused(msg) => {
                 write!(f, "Channel-Fehler: {msg}")
             }
             SshError::ShellUnavailable(msg) => write!(f, "Shell nicht verfügbar: {msg}"),
@@ -371,6 +377,19 @@ impl SshError {
         }
     }
 
+    /// Whether this error of an open for writing says that the server refused
+    /// it (issue #2270). Any other error may come after the server created or
+    /// emptied the file.
+    pub fn is_refused_open(&self) -> bool {
+        matches!(
+            self,
+            SshError::SftpRefused(_)
+                | SshError::SftpPermissionDenied(_)
+                | SshError::SftpNoSuchFile(_)
+                | SshError::SftpAlreadyExists(_)
+        )
+    }
+
     /// Stabiler, sprachunabhängiger Bezeichner je Fehlerart (Spec 0024,
     /// Abschnitt 5) — fürs Frontend-Mapping auf Übersetzungs-Keys. Bleibt
     /// über Code-Änderungen hinweg stabil, anders als der `Display`-Text
@@ -386,7 +405,8 @@ impl SshError {
             SshError::ChannelError(_)
             | SshError::SftpUnavailable(_)
             | SshError::ExecChannelRefused(_)
-            | SshError::SftpNoSuchFile(_) => "SSH_CHANNEL_ERROR",
+            | SshError::SftpNoSuchFile(_)
+            | SshError::SftpRefused(_) => "SSH_CHANNEL_ERROR",
             SshError::ShellUnavailable(_) => "SSH_SHELL_UNAVAILABLE",
             SshError::ExecUnavailable(_) => "SSH_EXEC_UNAVAILABLE",
             SshError::Timeout => "SSH_TIMEOUT",

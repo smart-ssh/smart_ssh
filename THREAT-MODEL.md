@@ -684,8 +684,8 @@ a conflict.
 With elevated rights, a folder is only uploaded where no user but root and the
 target user can swap anything: the destination, the uploaded folder and every
 existing subfolder must be owned by one of them and not be writable by group or
-others, the folders above must be the same or sticky, and no link may lie on the
-way. An owner or mode the server does not report, or a target user that cannot
+others; the folders above must be owned by one of them too and be either not
+writable by group or others or sticky; and no link may lie on the way. An owner or mode the server does not report, or a target user that cannot
 be resolved, refuses the upload. Each folder is checked again before something
 is created in it. ACLs that do not show in the mode bits are not seen.
 Single-file uploads are not restricted this way.
@@ -694,7 +694,7 @@ Without elevated rights the upload writes with the user's own rights. Before
 every create inside the uploaded folder, that folder must still have the
 canonical path derived from the
 folder chosen as destination (or, where the server does not resolve links, be
-reached without a link). The create is a separate request, so a folder that is
+reached without a link from the uploaded folder down). The create is a separate request, so a folder that is
 replaced between the check and the create is not covered.
 
 After a stop or failure an elevated upload never removes the partial file; the
@@ -702,8 +702,10 @@ transfer row names it. Without elevated rights it is removed only if the upload
 created it, the name is still a regular file of the owner it had right after the
 create, and every folder from `/` down is no link, is owned by root or that
 owner, and is not writable by group or others (a sticky folder aside); otherwise
-it stays and is named. An elevated upload is audited under the user the file was
-opened with.
+it stays and is named. A file whose open the server did not answer may have been
+created or emptied and is named too; a refused open names none. An elevated
+upload whose open was sent is audited under the user it was sent for, whatever
+the outcome.
 
 An extension of an embedding application has one more server-mutating path
 outside the filter, of the same class as a manual file-browser action: it can

@@ -400,8 +400,13 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     bestätigt überschriebene Datei bleibt. In jedem Fall, in dem die
     unvollständige Datei bleibt (auch bei einem Fehler, nicht nur beim
     Abbruch), nennt die Zeile ihren Pfad.
-  - Im erhöhten Modus wird der Upload protokolliert, unter dem Nutzer, mit dem
-    die Datei geöffnet wurde.
+  - Antwortet der Server auf das Öffnen der Datei nicht (Zeitüberschreitung,
+    Verbindung weg), kann sie angelegt oder geleert worden sein: Sie gilt als
+    unvollständig, und die Zeile nennt ihren Pfad. Lehnt der Server das Öffnen
+    ab, wird keine Datei genannt.
+  - Im erhöhten Modus wird jeder Upload protokolliert, dessen Anfrage zum
+    Öffnen der Datei abgeschickt wurde, auch wenn sie scheitert, unter dem
+    Nutzer, mit dem sie abgeschickt wurde.
   - Wird das Anlegen abgelehnt, weil der Name inzwischen vergeben ist, entsteht
     keine Übertragungszeile; die App zeigt nur die Überschreib-Vorschau.
 - **Ordner hochladen:** ein lokaler Ordner samt Unterordnern in den aktuellen
@@ -439,8 +444,9 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     jeder schon vorhandene Unterordner, den der Upload nutzt, müssen root oder
     dem Zielnutzer gehören und dürfen für Gruppe und Andere nicht beschreibbar
     sein, auch nicht mit Sticky-Bit (z. B. `/tmp`). Jeder Ordner darüber bis
-    `/` muss dieselbe Bedingung erfüllen; dort genügt auch ein Sticky-Bit,
-    weil andere dann nichts umbenennen können, was ihnen nicht gehört. Auf dem
+    `/` muss ebenfalls root oder dem Zielnutzer gehören; dort darf er für
+    Gruppe und Andere beschreibbar sein, wenn er das Sticky-Bit trägt, weil
+    andere dann nichts umbenennen können, was ihnen nicht gehört. Auf dem
     Weg bis zum Zielordner darf kein Link liegen (ein Link an einem
     Ordnerpfad darin gilt als Konflikt, s. o.). Meldet der Server Besitzer oder Rechte
     nicht, oder steht der Zielnutzer (außer root) nicht in `/etc/passwd` des
@@ -451,7 +457,9 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     Ordner erneut geprüft, auch ein vom Upload selbst angelegter; erfüllt er
     die Bedingung nicht mehr, wird nichts darin angelegt. Zugriffslisten (ACLs),
     die sich nicht in den Rechtebits zeigen, sieht die App nicht. Für den
-    Upload einzelner Dateien gilt diese Einschränkung nicht.
+    Upload einzelner Dateien gilt diese Einschränkung nicht. Auch der
+    Home-Ordner, den der Browser ohne Startordner zeigt, ist ein zulässiges
+    Ziel; für ihn gilt dieselbe Bedingung.
   - **Symbolische Links** unterhalb des Ordners werden nie verfolgt: Sie
     werden übersprungen und in der Zusammenfassung genannt. Dasselbe gilt für
     Einträge, die keine normale Datei und kein Ordner sind, für Einträge

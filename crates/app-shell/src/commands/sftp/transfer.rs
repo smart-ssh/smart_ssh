@@ -353,6 +353,10 @@ pub(super) async fn upload_file(
 
     let mut sent = 0u64;
     let mut started = false;
+    // The open request went out: the upload has an audit line from then on.
+    let mut open_sent = false;
+    // The open succeeded, or nobody answered it: the remote file may have
+    // been created or emptied.
     let mut partial_may_exist = false;
     // Owner of the file this upload created on the normal channel: the only
     // case in which a partial file is removed again (issue #2270). Stays
@@ -389,18 +393,20 @@ pub(super) async fn upload_file(
             }
             {
                 let mut guard = lock_browser_sftp(run.session, run.channel).await;
-                let _ = elevated_user.get_or_insert_with(|| guard.elevated_user());
+                if first {
+                    elevated_user = guard.elevated_user();
+                }
                 let mut sftp = guard.sftp().await?;
                 if first {
+                    open_sent = true;
                     let opened = if overwrite {
-                        sftp.create_file_writer(remote_path).await?
+                        sftp.create_file_writer(remote_path).await
                     } else {
-                        sftp.create_file_exclusive_writer(remote_path).await?
+                        sftp.create_file_exclusive_writer(remote_path).await
                     };
-                    // Only after a successful open: a refused exclusive open
-                    // created and changed nothing.
-                    partial_may_exist = true;
-                    writer = Some(opened);
+                    // A refused open created and changed nothing.
+                    partial_may_exist = !opened.as_ref().is_err_and(|err| err.is_refused_open());
+                    writer = Some(opened?);
                     if !overwrite && !run.channel.is_elevated() {
                         // A failed lookup keeps the file: nothing is removed
                         // without knowing whose it was.
@@ -442,8 +448,7 @@ pub(super) async fn upload_file(
     }
     .await;
     drop(writer);
-    let elevated_user = elevated_user.flatten();
-    if partial_may_exist {
+    if open_sent {
         audit_elevated_change(
             elevated_user.as_ref(),
             "upload",
@@ -509,7 +514,8 @@ pub(super) async fn upload_file(
 
 /// Ends an upload that failed (or was stopped while the error surfaced): the
 /// partial file is cleaned up, the row shows how it ended. `partial` is
-/// `(remote path, owner of the created file)` once the file was opened.
+/// `(remote path, owner of the created file)` if the file may have been
+/// created or emptied.
 async fn end_failed_upload(
     run: &FileRun<'_>,
     transfer_id: Uuid,

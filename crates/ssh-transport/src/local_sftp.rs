@@ -30,6 +30,15 @@ fn io_err(path: &str, err: std::io::Error) -> SshError {
     }
 }
 
+/// [`io_err`] for an open for writing: the local file system always answers,
+/// so its other errors are refusals (issue #2270).
+fn open_err(path: &str, err: std::io::Error) -> SshError {
+    match io_err(path, err) {
+        SshError::ChannelError(message) => SshError::SftpRefused(message),
+        other => other,
+    }
+}
+
 fn modified_time(metadata: &std::fs::Metadata) -> Option<DateTime<Utc>> {
     metadata.modified().ok().map(DateTime::<Utc>::from)
 }
@@ -143,7 +152,7 @@ impl LocalFileSession {
             {
                 Err(SshError::SftpAlreadyExists(path.to_string()))
             }
-            Err(e) => Err(io_err(path, e)),
+            Err(e) => Err(open_err(path, e)),
         }
     }
 }
@@ -511,7 +520,7 @@ impl SftpSession for LocalFileSession {
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
         let file = tokio::fs::File::create(self.resolve(path))
             .await
-            .map_err(|e| io_err(path, e))?;
+            .map_err(|e| open_err(path, e))?;
         Ok(Box::new(LocalExclusiveWriter {
             file,
             path: path.to_string(),
@@ -818,6 +827,18 @@ mod tests {
             b"payload"
         );
         assert!(!home.path().join("missing").exists());
+    }
+
+    /// Issue #2270: a failed open of either writer is a refusal.
+    #[tokio::test]
+    async fn test_2270_a_failed_local_writer_open_is_a_refusal() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("dir")).unwrap();
+        let mut session = LocalFileSession::with_home(Some(home.path().to_path_buf()));
+        let rewrite = session.create_file_writer("dir").await.map(drop);
+        assert!(rewrite.unwrap_err().is_refused_open());
+        let create = session.create_file_exclusive_writer("dir").await.map(drop);
+        assert!(create.unwrap_err().is_refused_open());
     }
 
     /// Issue #2270: `create_file_writer` empties an existing file and keeps

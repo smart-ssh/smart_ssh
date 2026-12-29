@@ -57,7 +57,10 @@ export function useFileNotify(
       : commandErrorMessage(err);
     showToast({
       kind: "error",
-      message: t(key, { name, reason }) + modeSuffix,
+      // The refused upload advises uploading without elevated rights, so the
+      // "(as root)" suffix would contradict it.
+      message:
+        t(key, { name, reason }) + (code === "SFTP_UPLOAD_FOLDER_NOT_PRIVATE" ? "" : modeSuffix),
     });
     // Spec 0067, A5: ist der erhöhte Kanal inzwischen weg (z. B. nach einem
     // Verbindungsabbruch), wird der Modus sichtbar beendet statt weiter

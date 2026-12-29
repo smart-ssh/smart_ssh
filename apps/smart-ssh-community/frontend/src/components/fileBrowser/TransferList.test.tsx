@@ -66,6 +66,17 @@ describe("TransferList rows", () => {
     expect(screen.getByText(L("fileBrowser.transferIncomplete", { path: "/tmp/a.txt" }), { exact: false })).toBeInTheDocument();
   });
 
+  it("lets the path of a kept partial file wrap in a stopped row (issue #2270)", () => {
+    renderList([
+      transfer({ stopped: "cancelled", incompleteRemotePath: "/srv/a/long/path/a.txt" }),
+      transfer({ id: "n", fileName: "b.txt", stopped: "cancelled" }),
+    ]);
+    const kept = screen.getByText(/\/srv\/a\/long\/path\/a\.txt/).parentElement;
+    expect(kept).toHaveClass("break-words");
+    expect(kept).not.toHaveClass("truncate");
+    expect(screen.getByText(L("fileBrowser.transferCancelled", { name: "b.txt" }), { exact: false })).toHaveClass("truncate");
+  });
+
   it("shows progress of a running transfer and cancels it", () => {
     renderList([transfer({ bytesDone: 50 })]);
     expect(screen.getByText(L("fileBrowser.transferUpload", { name: "a.txt" }), { exact: false })).toBeInTheDocument();

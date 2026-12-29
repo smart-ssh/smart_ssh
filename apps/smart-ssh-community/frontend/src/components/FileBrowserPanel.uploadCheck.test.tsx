@@ -8,6 +8,7 @@ import {
   pickUploadFiles,
   pickUploadFolder,
   readLocalTextPreview,
+  sftpElevationEnable,
   sftpExists,
   sftpList,
   sftpReadText,
@@ -233,6 +234,41 @@ describe("FileBrowserPanel upload and rename checks (issue #2270)", () => {
     );
   });
 
+  // The refusal advises uploading without elevated rights: no "(as root)".
+  it("the refusal in elevated mode carries no elevated-mode suffix", async () => {
+    vi.mocked(sftpElevationEnable).mockResolvedValue({
+      active: true,
+      targetUser: "root",
+      sftpServerPath: null,
+      warning: null,
+      runningOperations: [],
+      serverLogging: false,
+      sudoAuth: "nopasswd",
+      failure: null,
+      unsafeSftpServerConfirmation: null,
+      unsafeSftpServerAuth: null,
+      unsafeSftpServerKind: null,
+    });
+    vi.mocked(sftpList).mockResolvedValue([fileEntry]);
+    vi.mocked(loadFileManagerColumnWidths).mockResolvedValue({});
+    vi.mocked(pickUploadFolder).mockResolvedValue("/local/site");
+    vi.mocked(sftpUploadFolderPreview).mockRejectedValue({
+      message: "roh",
+      code: "SFTP_UPLOAD_FOLDER_NOT_PRIVATE",
+    });
+
+    renderPanel();
+    await screen.findByText(/a\.txt/);
+    fireEvent.click(screen.getByRole("button", { name: /Erhöhte Rechte/ }));
+    await screen.findByText(/als root/i);
+    fireEvent.click(screen.getByText("Ordner hochladen"));
+
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    const [{ message }] = vi.mocked(showToast).mock.calls[0];
+    expect(message).toContain("wo kein anderer Benutzer schreiben kann");
+    expect(message).not.toContain(testI18n.t("fileToasts.asElevated", { user: "root" }));
+  });
+
   // A folder refused while the upload runs ends up in the summary dialog.
   it("a refused entry of a folder upload is translated in the summary", async () => {
     vi.mocked(sftpList).mockResolvedValue([fileEntry]);
@@ -261,7 +297,7 @@ describe("FileBrowserPanel upload and rename checks (issue #2270)", () => {
     fireEvent.click(screen.getByText("Ordner hochladen"));
 
     expect(
-      await screen.findByText(/Ein anderer Benutzer kann in diesen oder/),
+      await screen.findByText(/Ein anderer Benutzer kann in seinen oder/),
     ).toBeVisible();
     expect(screen.queryByText(/raw/)).not.toBeInTheDocument();
   });

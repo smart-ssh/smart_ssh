@@ -1252,7 +1252,7 @@
       "folderBody": "esiste già come cartella e non può essere sostituito."
     },
     "folderUpload": {
-      "notPrivateEntry": "non caricato: un altro utente può scrivere in questa cartella o in una superiore",
+      "notPrivateEntry": "non caricato: un altro utente può scrivere nella sua cartella o in una superiore, oppure il percorso passa per un collegamento",
       "conflictTitle": "Sovrascrivere i file nella cartella?",
       "conflictBody": "Il caricamento di “{{name}}” sovrascriverebbe questi {{count}} file sul server. Nulla viene sovrascritto senza la sua conferma.",
       "summaryTitle": "Caricamento cartella: “{{name}}”",

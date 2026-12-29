@@ -1241,7 +1241,7 @@
       "folderBody": "bestaat al als map en kan niet worden vervangen."
     },
     "folderUpload": {
-      "notPrivateEntry": "niet geüpload: een andere gebruiker kan in deze map of een bovenliggende map schrijven",
+      "notPrivateEntry": "niet geüpload: een andere gebruiker kan in de map ervan of een bovenliggende map schrijven, of het pad loopt via een koppeling",
       "conflictTitle": "Bestanden in de map overschrijven?",
       "conflictBody": "Uploaden van “{{name}}” zou deze {{count}} bestanden op de server overschrijven. Er wordt niets overschreven zonder uw bevestiging.",
       "summaryTitle": "Map uploaden: “{{name}}”",

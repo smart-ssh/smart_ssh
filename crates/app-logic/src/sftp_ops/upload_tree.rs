@@ -3,7 +3,9 @@
 
 use ssh_manager_core::ssh::{SftpSession, SshError};
 
-use super::{absolute_path, normalized, only_root_or_owner_can_change, InsideRoot};
+use super::{
+    absolute_folder, absolute_path, normalized, only_root_or_owner_can_change, InsideRoot,
+};
 use crate::error::{CommandError, CommandResult};
 
 /// Error code: an elevated folder upload would write where another user can
@@ -60,7 +62,7 @@ impl UploadTree {
             });
         }
         let uid = target_uid(sftp, elevated_user).await?;
-        let absolute = absolute_path(sftp, destination).await?;
+        let absolute = absolute_folder(sftp, destination).await?;
         let tree = Self {
             root,
             guard: Guard::Private {
@@ -69,8 +71,9 @@ impl UploadTree {
             },
         };
         tree.check_private(sftp, &absolute).await?;
-        // A parent comes before its folders, so each one is looked up below a
-        // folder that passed.
+        // A parent comes before its folders. A link or file at a parent's path
+        // does not stop the lookup of its children here (the upload reports
+        // it as that entry's conflict).
         let root_rel = std::iter::once("");
         for rel in root_rel.chain(folders.iter().map(String::as_str)) {
             let path = absolute_path(sftp, &InsideRoot::join(&tree.root, rel)).await?;
@@ -118,18 +121,8 @@ impl UploadTree {
                         };
                     }
                 }
-                let mut current = self.root.clone();
-                let mut names = rel.split('/').filter(|n| !n.is_empty());
-                loop {
-                    let entry = sftp.lstat(&current).await?;
-                    if entry.is_symlink || !entry.is_dir {
-                        return Err(SshError::SftpTreeChanged(path).into());
-                    }
-                    let Some(name) = names.next() else {
-                        return Ok(());
-                    };
-                    current = InsideRoot::join(&current, name);
-                }
+                InsideRoot::walk_chain(sftp, &self.root, rel, &path, |_, _| true).await?;
+                Ok(())
             }
         }
     }
@@ -147,7 +140,7 @@ impl UploadTree {
         else {
             return Ok(());
         };
-        InsideRoot::walk_chain(sftp, folder, folder, |depth, entry| {
+        InsideRoot::walk_chain(sftp, "/", folder, folder, |depth, entry| {
             only_root_or_owner_can_change(entry, uid, depth < destination_depth)
         })
         .await

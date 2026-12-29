@@ -11,7 +11,9 @@ use ssh_transport::LocalFileSession;
 use super::local_path_tests::{setup, Setup};
 use super::*;
 use crate::commands::elevation::BrowserChannel;
+use crate::elevated_sftp::ElevatedSftp;
 use crate::file_ops::TRANSFER_CHUNK_BYTES;
+use crate::test_support::log_capture::capture_logs;
 
 /// The mock keeps its state behind a shared handle, so a builder call on a
 /// clone changes this one too.
@@ -764,5 +766,99 @@ async fn test_2270_cleanup_compares_with_the_owner_at_the_create() {
         let label = format!("folder {folder_uid}, name {later_uid}");
         assert!(remote.file_content("/t/fail.txt").is_some(), "{label}");
         assert_eq!(finished_ends(&s)[0]["incompleteRemotePath"], "/t/fail.txt");
+    }
+}
+
+/// Uploads one file with elevated rights against a server whose open fails
+/// with `error`: the audit lines and the finished event's `end`.
+async fn elevated_open_failure(
+    error: fn() -> SshError,
+    overwrite: bool,
+) -> (Vec<String>, serde_json::Value) {
+    let s = setup().await;
+    let remote = MockSftpSession::new().with_writer_open_error(error);
+    s.registry.insert_for_tests(
+        s.session_id,
+        ElevatedSftp::new("root".to_string(), Box::new(remote)),
+    );
+    let local = granted_file(&s, "up.bin", b"new");
+    let channel = BrowserChannel::for_tests(&s.registry, s.session_id, Some("root".to_string()));
+    let granted = authorize_local_path(
+        &s.sessions,
+        &s.grants,
+        s.edit_root(),
+        s.session_id,
+        local.to_str().unwrap(),
+    )
+    .unwrap();
+    let (logs, _capture) = capture_logs();
+    upload_impl(
+        &s.emitter,
+        &s.session,
+        &channel,
+        s.session_id,
+        &granted,
+        "/t/up.bin",
+        overwrite,
+    )
+    .await
+    .expect_err("the open fails");
+    let lines = logs
+        .audit_lines("upload", "/t/up.bin")
+        .iter()
+        .map(|line| format!("ok={}", line.get("ok").cloned().unwrap_or_default()))
+        .collect();
+    let end = s
+        .emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(name, _)| name == "sftp-transfer-finished")
+        .map(|(_, payload)| payload["end"].clone())
+        .unwrap_or_default();
+    (lines, end)
+}
+
+/// An open the server refuses still has its audit line, and no file is named.
+#[tokio::test]
+async fn test_2270_a_refused_elevated_open_is_audited_and_names_no_file() {
+    let refusals: [fn() -> SshError; 3] = [
+        || SshError::SftpRefused("failure".into()),
+        || SshError::SftpPermissionDenied("denied".into()),
+        || SshError::SftpNoSuchFile("no parent".into()),
+    ];
+    for error in refusals {
+        for overwrite in [false, true] {
+            let (lines, end) = elevated_open_failure(error, overwrite).await;
+            let label = format!("{} overwrite {overwrite}", error());
+            assert_eq!(lines, ["ok=false"], "{label}");
+            assert_eq!(end["state"], "failed", "{label}: {end}");
+            assert!(end["incompleteRemotePath"].is_null(), "{label}: {end}");
+        }
+    }
+    // A taken name: no row (the overwrite preview answers it), but audited.
+    let (lines, end) =
+        elevated_open_failure(|| SshError::SftpAlreadyExists("/t/up.bin".into()), false).await;
+    assert_eq!(lines, ["ok=false"]);
+    assert!(end.is_null(), "{end}");
+}
+
+/// An open that got no answer may have created or emptied the file: audit
+/// line, and the row names the file.
+#[tokio::test]
+async fn test_2270_an_unanswered_elevated_open_is_audited_and_names_the_file() {
+    let unanswered: [fn() -> SshError; 3] = [
+        || SshError::Timeout,
+        || SshError::ChannelError("request timed out".into()),
+        || SshError::SessionClosed("connection lost".into()),
+    ];
+    for error in unanswered {
+        for overwrite in [false, true] {
+            let (lines, end) = elevated_open_failure(error, overwrite).await;
+            let label = format!("{} overwrite {overwrite}", error());
+            assert_eq!(lines, ["ok=false"], "{label}");
+            assert_eq!(end["incompleteRemotePath"], "/t/up.bin", "{label}: {end}");
+        }
     }
 }

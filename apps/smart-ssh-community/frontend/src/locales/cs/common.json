@@ -1263,7 +1263,7 @@
       "folderBody": "již existuje jako složka a nelze jej nahradit."
     },
     "folderUpload": {
-      "notPrivateEntry": "nenahráno: jiný uživatel může zapisovat do této nebo nadřazené složky",
+      "notPrivateEntry": "nenahráno: do jeho složky nebo do některé nadřazené může zapisovat jiný uživatel, nebo cesta vede přes odkaz",
       "conflictTitle": "Přepsat soubory ve složce?",
       "conflictBody": "Nahráním „{{name}}“ by se na serveru přepsaly tyto soubory (počet: {{count}}). Nic se nepřepíše, dokud to nepotvrdíte.",
       "summaryTitle": "Nahrání složky: „{{name}}“",
