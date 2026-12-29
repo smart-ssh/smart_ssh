@@ -5,6 +5,7 @@ use super::*;
 use crate::orchestration::test_support::test_session;
 use crate::orchestration::test_support::MockSshTransport;
 use crate::session::ReconnectRedaction;
+use crate::test_support::FailingCredentials;
 use std::sync::atomic::Ordering;
 
 fn flag(session: &crate::session::Session) -> bool {
@@ -371,32 +372,6 @@ async fn test_extend_after_reconnect_with_failed_sudo_read_keeps_the_masked_pass
     assert!(!out.contains("sudo-before-3434"), "{out}");
     assert!(!out.contains("late-secret-3333"), "{out}");
     assert_pattern_masks(&session, &["sudo-before-3434", "late-secret-3333"]);
-}
-
-/// A credential store whose reads fail, like a locked keychain.
-struct FailingCredentials;
-impl ssh_manager_core::profiles::CredentialStore for FailingCredentials {
-    fn get(
-        &self,
-        _: &ssh_manager_core::profiles::CredentialRef,
-    ) -> ssh_manager_core::profiles::CredentialResult<SecretString> {
-        Err(ssh_manager_core::profiles::CredentialError::Backend(
-            "locked".into(),
-        ))
-    }
-    fn set(
-        &self,
-        _: &ssh_manager_core::profiles::CredentialRef,
-        _: SecretString,
-    ) -> ssh_manager_core::profiles::CredentialResult<()> {
-        Ok(())
-    }
-    fn delete(
-        &self,
-        _: &ssh_manager_core::profiles::CredentialRef,
-    ) -> ssh_manager_core::profiles::CredentialResult<()> {
-        Ok(())
-    }
 }
 
 /// Session whose installed pattern was built from `installed` while the

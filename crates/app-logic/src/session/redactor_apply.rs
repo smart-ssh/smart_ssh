@@ -110,9 +110,9 @@ impl ReconnectRedaction {
 /// Redactor for a reconnected session (issue #843), built from what the
 /// reconnect read. A failed sudo read is resolved as in a rebuild (see
 /// [`sudo_after_read`]). If anything could not be determined (sudo read, scope
-/// lookup, literal compile), the secrets of the new pattern are added to the
-/// session's kept literal set and the session is flagged "redaction
-/// incomplete".
+/// lookup, literal compile), the secrets that go into the pattern beside the
+/// sudo password are added to the session's kept literal set and the session
+/// is flagged "redaction incomplete".
 ///
 /// Returns the redactor, the sudo password its patterns were built from and
 /// whether the lookup was incomplete. Needs the apply lock (`_guard`); call it

@@ -742,6 +742,44 @@ async fn test_redaction_for_reconnect_follows_extension_incomplete() {
     }
 }
 
+/// Issue #2334: a failed sudo read on reconnect is reported as such, so the
+/// password of the installed pattern stays in it and the flag is raised.
+#[tokio::test]
+async fn test_redaction_for_reconnect_with_failed_sudo_read_keeps_the_masked_password() {
+    let mut fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let session = run(
+        &fx,
+        fx.server.id,
+        fx.server.clone(),
+        ok("Linux x 6.1"),
+        ok("1000"),
+        None,
+    )
+    .await
+    .built
+    .unwrap()
+    .session;
+    let installed = secrecy::SecretString::from("sudo-installed-8181".to_string());
+    session.swap_redactor(
+        crate::session_extension::redactor_with_secrets_checked(Some(&installed), &[]).0,
+        Some(installed),
+    );
+    fx.state.credential_store = Arc::new(crate::test_support::FailingCredentials);
+    let lookup = ScopeLookup {
+        scope: None,
+        incomplete: false,
+    };
+    let redaction = redaction_for_reconnect(&fx.state, fx.server.id, &lookup).await;
+    crate::session::apply_reconnect_redactor(&session, redaction, || {});
+    // Split by an escape sequence: only the pattern can mask it.
+    let out = session.redactor.redact_text("x sudo-insta\x1b[0mlled-8181");
+    assert!(!out.contains("lled-8181"), "{out:?}");
+    assert!(session
+        .safety
+        .redaction_incomplete
+        .load(std::sync::atomic::Ordering::SeqCst));
+}
+
 // --- Issue #1666: what the server offers ---------------------------------
 
 #[derive(Clone, Copy, PartialEq, Debug)]

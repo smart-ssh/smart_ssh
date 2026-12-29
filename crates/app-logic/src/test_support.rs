@@ -509,3 +509,31 @@ pub async fn security_store(dir: &std::path::Path) -> persistence_sqlite::Sqlite
         .expect("test database")
         .security_store(tokio::runtime::Handle::current())
 }
+
+/// A credential store whose reads fail, like a locked keychain.
+#[cfg(test)]
+pub(crate) struct FailingCredentials;
+#[cfg(test)]
+impl ssh_manager_core::profiles::CredentialStore for FailingCredentials {
+    fn get(
+        &self,
+        _: &ssh_manager_core::profiles::CredentialRef,
+    ) -> ssh_manager_core::profiles::CredentialResult<secrecy::SecretString> {
+        Err(ssh_manager_core::profiles::CredentialError::Backend(
+            "locked".into(),
+        ))
+    }
+    fn set(
+        &self,
+        _: &ssh_manager_core::profiles::CredentialRef,
+        _: secrecy::SecretString,
+    ) -> ssh_manager_core::profiles::CredentialResult<()> {
+        Ok(())
+    }
+    fn delete(
+        &self,
+        _: &ssh_manager_core::profiles::CredentialRef,
+    ) -> ssh_manager_core::profiles::CredentialResult<()> {
+        Ok(())
+    }
+}

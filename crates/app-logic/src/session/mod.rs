@@ -861,8 +861,8 @@ impl Session {
     /// patterns were built from. History is re-redacted on the next send.
     ///
     /// Literal secret values (issue #464, added by placeholder substitution)
-    /// are **kept**: used on reconnect and by an extension rebuild whose scope
-    /// lookup is incomplete. The extension paths that pass a complete literal
+    /// are **kept**: used on reconnect and by an extension rebuild whose sudo
+    /// read or scope lookup is incomplete. The extension paths that pass a complete literal
     /// set use [`Self::swap_redactor_with_literals`].
     pub fn swap_redactor(
         &self,
