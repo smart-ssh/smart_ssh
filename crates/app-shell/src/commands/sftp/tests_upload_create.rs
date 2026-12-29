@@ -6,6 +6,7 @@ use std::collections::HashSet;
 
 use ssh_manager_core::ssh::mock::{lstat_entry, MockSftpSession};
 use ssh_manager_core::ssh::{RemoteEntry, SshError};
+#[cfg(unix)]
 use ssh_transport::LocalFileSession;
 
 use super::local_path_tests::{setup, Setup};
