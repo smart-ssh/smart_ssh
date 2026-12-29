@@ -92,6 +92,11 @@ Regeln dafür:
   Anfang eines Geheimnisses im Text ständig wiederholt. Die Live-Ausgabe
   zeigt Zeilen erst, wenn keine Fundstelle eines Sitzungs-Geheimnisses über
   ihr Ende hinausreicht.
+- **Anzeigetexte eines Anbieters** (Aktivitäten, Rückfragen) lesen, wenn
+  der Text Formatzeichen enthält, jede ihrer Sichten auch ohne diese; was dort
+  getroffen wird, ist zusätzlich maskiert. Ein Sitzungs-Geheimnis mit
+  Formatzeichen wird dort auch ohne sie gesucht, sofern dabei mindestens vier
+  Bytes und die Hälfte übrig bleiben.
 - **Nie weniger maskiert als ohne Escape-Behandlung.** Enthält die Ausgabe
   eine Escape-Einleitung oder ein Formatzeichen, gilt die Vereinigung der
   Sichten: die Muster auf dem Rohtext (wie ohne Escape-Behandlung), auf dem

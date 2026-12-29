@@ -847,7 +847,10 @@ sequence stays visible. What the redaction finds on the text as received and wit
 recognised escape sequences read as absent or as a space is masked on top of these
 two passes, so such a sequence inside a secret does not hide it, unless several sequences in
 it need different readings. These further
-views only add masking. A secret split by something that is not recognised as an
+views only add masking. If the text holds Unicode format characters, each view
+is also read without them, so a secret that one splits is found; a known secret
+that holds some itself is then searched without them too, if at least four
+bytes and half of it remain. A secret split by something that is not recognised as an
 escape sequence, or by a sequence whose printable rest no view removes, can stay
 visible. Lengths are capped last, so the text
 is redacted before it is shown or stored, and it is only rendered as plain text.

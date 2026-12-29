@@ -31,6 +31,7 @@ mod redactor_netrc;
 mod redactor_property;
 #[cfg(test)]
 mod redactor_reference;
+mod redactor_trait;
 mod rejection;
 mod request_meta;
 mod second_opinion;
