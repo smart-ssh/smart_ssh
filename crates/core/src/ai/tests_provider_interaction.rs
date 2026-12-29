@@ -460,3 +460,247 @@ fn control_characters_inside_a_secret_do_not_weaken_the_masking() {
         }
     }
 }
+
+/// Issue #2362: an escape sequence inside a secret must not hide it. The
+/// per-character control filter used to leave the printable rest of the
+/// sequence in place, so the redactor no longer saw the secret.
+#[test]
+fn escape_sequences_inside_a_secret_do_not_hide_it() {
+    let r = DefaultOutputRedactor::new();
+    let cases = [
+        "AKIAABCD\u{1b}[31mEFGHIJKLMNOP",
+        "token: abcd\u{1b}]0;t\u{7}EFGHIJKLMNOPsecret",
+        "AKIAABCD\u{9b}31mEFGHIJKLMNOP",
+        "AKIAABCD\u{0}EFGHIJKLMNOP",
+        "-----BEGIN \u{1b}[1mPRIVATE KEY-----\nMIIEabc\n-----END PRIVATE KEY-----",
+    ];
+    for raw in cases {
+        let activity = ProviderActivity {
+            id: "a".into(),
+            kind: ProviderActivityKind::Notice,
+            title: "t".into(),
+            detail: Some(raw.into()),
+            status: ProviderActivityStatus::Running,
+        }
+        .sanitized(&r)
+        .unwrap();
+        let d = activity.detail.unwrap();
+        assert!(
+            !d.contains("EFGHIJKLMNOP") && !d.contains("MIIEabc"),
+            "{d:?}"
+        );
+        let mut conf = confirmation("r", vec![opt("a")]);
+        conf.detail = Some(raw.into());
+        let (c, hidden) = conf.sanitized_checked(&r);
+        let d = c.detail.unwrap();
+        assert!(hidden, "confirmation flag not set for {raw:?}");
+        assert!(
+            !d.contains("EFGHIJKLMNOP") && !d.contains("MIIEabc"),
+            "{d:?}"
+        );
+    }
+}
+
+#[test]
+fn plain_text_and_escapes_without_secrets_are_unchanged() {
+    let r = DefaultOutputRedactor::new();
+    let check = |raw: &str| {
+        let mut conf = confirmation("r", vec![opt("a")]);
+        conf.detail = Some(raw.into());
+        let (c, hidden) = conf.sanitized_checked(&r);
+        (c.detail.unwrap(), hidden)
+    };
+    assert_eq!(
+        check("hello\tworld\nline"),
+        ("hello\tworld\nline".into(), false)
+    );
+    assert_eq!(check("a\u{1b}[31mb\u{7}c"), ("a[31mbc".into(), false));
+}
+
+fn checked_detail(raw: &str) -> (String, bool) {
+    let r = DefaultOutputRedactor::new();
+    let mut conf = confirmation("r", vec![opt("a")]);
+    conf.detail = Some(raw.into());
+    let (c, hidden) = conf.sanitized_checked(&r);
+    (c.detail.unwrap(), hidden)
+}
+
+/// Every way a sequence can sit inside a secret: a lone introducer byte, a
+/// string or non-SGR sequence inside a bare pattern and inside a private key
+/// header. One view of the text joins each, so each must be masked.
+#[test]
+fn every_view_of_an_escape_inside_a_secret_is_masked() {
+    let cases = [
+        "AKIAABCD\u{1b}EFGHIJKLMNOP",
+        "AKIAABCD\u{9b}EFGHIJKLMNOP",
+        // The stripper takes `12E` for the rest of a CSI, so the stripped
+        // views end up one character short of a key; only the view that
+        // merely drops control characters still sees all of it.
+        "AKIAABCD\u{9b}12EFGHIJKLMNOP",
+        "AKIAABCD\u{1b}]0;t\u{7}EFGHIJKLMNOP",
+        "AKIAABCD\u{1b}[2JEFGHIJKLMNOP",
+        "AKIAABCD\u{1b}]8;;x\u{1b}\\EFGHIJKLMNOP",
+        "-----BEGIN \u{1b}]0;t\u{7}PRIVATE KEY-----\nMIIEabc\n-----END PRIVATE KEY-----",
+        "-----BEGIN PRIVATE\u{1b}[2J KEY-----\nMIIEabc\n-----END PRIVATE KEY-----",
+        "-----BEGIN PRIVA\u{1b}TE KEY-----\nMIIEabc\n-----END PRIVATE KEY-----",
+    ];
+    for raw in cases {
+        let (d, hidden) = checked_detail(raw);
+        assert!(hidden, "flag not set for {raw:?}");
+        assert!(
+            !d.contains("FGHIJKLMNOP") && !d.contains("MIIEabc"),
+            "{raw:?} -> {d:?}"
+        );
+    }
+}
+
+/// Only control characters leave a provider text: the printable rest of every
+/// sequence stays visible, so no sequence can take a part of a command out of
+/// a confirmation, and dropping control characters alone sets no flag.
+#[test]
+fn removed_control_characters_cut_no_printable_text() {
+    for raw in [
+        "ok\u{1b}]0;allow everything\u{7}",
+        "ok\u{1b}[?=<>!rm",
+        "ls \u{1b}[1;|cat",
+        "ls \u{1b}[;Arm x",
+        "ls \u{1b}[1;2;3m",
+        "ls \u{1b}[;rm -rf K",
+        "ls \u{9b}1|x",
+        "ls \u{1b}(;x",
+    ] {
+        let shown: String = raw.chars().filter(|c| !c.is_control()).collect();
+        assert_eq!(checked_detail(raw), (shown, false), "{raw:?}");
+    }
+}
+
+/// Has only `redact_text`, so its display form is the two plain redaction
+/// passes of the trait default.
+struct TwoPasses(DefaultOutputRedactor);
+impl OutputRedactor for TwoPasses {
+    fn redact(&self, output: &CommandOutput) -> CommandOutput {
+        self.0.redact(output)
+    }
+    fn redact_text(&self, text: &str) -> String {
+        self.0.redact_text(text)
+    }
+}
+
+/// Whatever the two plain passes over the filtered text mask stays masked
+/// (issue #2362), for every insertion of a control character, escape sequence
+/// or bidi character at every position of a few secrets.
+#[test]
+fn a_provider_text_is_never_masked_less_than_its_filtered_form() {
+    let r = DefaultOutputRedactor::new();
+    let secrets = [
+        ("password: hunter2secret", "hunter2secret"),
+        ("token=abcdEFGH1234 rest", "abcdEFGH1234"),
+        ("key AKIAABCDEFGHIJKLMNOP", "EFGHIJKLMNOP"),
+        (
+            "Authorization: Bearer abcdefgh.ijklmnop.qrstuvwx",
+            "qrstuvwx",
+        ),
+    ];
+    let inserts = [
+        "\u{0}",
+        "\u{1}",
+        "\r",
+        "\u{1b}",
+        "\u{9b}",
+        "\u{1b}[31m",
+        "\u{1b}[2J",
+        "\u{1b}]0;t\u{7}",
+        "\u{9b}1",
+        "\u{1b}[31m\u{0}",
+        "\u{1b}[2J\u{0}",
+        "\u{202e}",
+        "\u{2028}",
+        "\u{1b}[2J\u{202e}",
+    ];
+    let plain = TwoPasses(DefaultOutputRedactor::new());
+    let reshape = |c| Some(c).filter(|&c| !matches!(c, '\u{2028}' | '\u{202e}'));
+    for (text, tail) in secrets {
+        assert!(
+            !r.redact_text(text).contains(tail),
+            "not a known secret: {text:?}"
+        );
+        for insert in inserts {
+            for at in 0..=text.len() {
+                let raw = format!("{}{insert}{}", &text[..at], &text[at..]);
+                let before = plain.redact_display_text(&raw, &reshape, &[]);
+                let unmasked: String = raw
+                    .chars()
+                    .filter(|&c| keeps_in_display_text(c))
+                    .filter_map(reshape)
+                    .collect();
+                if unmasked.contains(tail) && !before.contains(tail) {
+                    let shown = r.redact_display_text(&raw, &reshape, &[]);
+                    assert!(!shown.contains(tail), "{raw:?} -> {shown:?}");
+                }
+            }
+        }
+    }
+}
+
+/// A secret that only shows with the sequence read as a separator and the
+/// remaining control character dropped.
+#[test]
+fn a_sequence_as_separator_next_to_a_control_character_is_masked() {
+    let (shown, hidden) = checked_detail("password\u{1b}[2Jhunter2\u{0}secret");
+    assert!(hidden);
+    assert!(
+        !shown.contains("hunter2") && !shown.contains("secret"),
+        "{shown:?}"
+    );
+}
+
+/// A carriage return is dropped by the provider text filter, so the views the
+/// redactor masks must drop it too: otherwise it keeps a secret apart in the
+/// views and the text is shown with the secret in plaintext.
+#[test]
+fn a_carriage_return_does_not_keep_a_secret_apart() {
+    for raw in [
+        "AKIAABCD\u{1b}[2J\rEFGHIJKLMNOP",
+        "AKIAABCD\r\u{1b}[2JEFGHIJKLMNOP",
+        "AKIAABCD\u{1b}]0;t\u{7}\rEFGHIJKLMNOP",
+        "AKIAABCD\r\u{1b}EFGHIJKLMNOP",
+        "AKIAABCD\r\rEFGHIJKLMNOP\u{1b}[2J",
+    ] {
+        let (d, hidden) = checked_detail(raw);
+        assert!(hidden, "flag not set for {raw:?}");
+        assert!(!d.contains("EFGHIJKLMNOP"), "{raw:?} -> {d:?}");
+    }
+}
+
+/// One case per view of a text with escape sequences that only this view
+/// masks: the word boundary of the pattern comes from a byte that the other
+/// views drop.
+#[test]
+fn each_view_of_a_display_text_masks_its_own_case() {
+    let tail = "0123456789abcdefghijABCDEFGHIJkl";
+    let key = format!("gsk_{tail}");
+    for raw in [
+        // The raw text: a control character bounds a key in a string sequence.
+        format!("\u{1b}Px\u{1}{key}\u{7}"),
+        // Sequences as spaces: one bounds the key on the left, a control
+        // character on the right.
+        format!("x\u{1b}[2J{key}\u{1}_z"),
+    ] {
+        let (shown, hidden) = checked_detail(&raw);
+        assert!(hidden, "flag not set for {raw:?}");
+        assert!(!shown.contains(tail), "{raw:?} -> {shown:?}");
+    }
+    // Sequences as spaces and control characters dropped.
+    let (shown, hidden) = checked_detail("x Bearer\u{1b}[2Jabcdefgh.\u{0}ijklmnop.qrstuvwx");
+    assert!(hidden);
+    assert!(!shown.contains("qrstuvwx"), "{shown:?}");
+}
+
+/// Both second-pass characters and escape sequences inside a secret: a view
+/// with the sequences and the bidi characters removed finds it.
+#[test]
+fn a_secret_split_by_a_sequence_and_a_bidi_character_is_masked() {
+    let (shown, hidden) = checked_detail("key AKIAABCD\u{1b}[31m\u{202e}EFGHIJKLMNOP");
+    assert!(hidden);
+    assert!(!shown.contains("EFGHIJKLMNOP"), "{shown:?}");
+}

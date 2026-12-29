@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::redactor::OutputRedactor;
+use super::terminal_escapes::keeps_in_display_text;
 
 /// Maximum length (characters) of an activity or confirmation title.
 pub const PROVIDER_TITLE_MAX_CHARS: usize = 200;
@@ -116,11 +117,11 @@ fn is_bidi_format(c: char) -> bool {
 /// character or separator as its boundary. The second one catches a secret that
 /// such a character had split, unless the first one already matched a part of
 /// it. The second only ever sees the already redacted text, so it can add masks
-/// but not take one away. Nothing runs before the control
-/// characters are removed: redacting the text as received decodes escape
-/// sequences and matches parts of a secret, which can leave the rest unmasked.
-/// Truncating before redaction would leave half a secret that no pattern
-/// matches.
+/// but not take one away. [`OutputRedactor::redact_display_text`] runs both and
+/// may mask more, from what it finds on the text as received; redacting only
+/// that would decode escape sequences and could leave a part of a secret
+/// unmasked. Truncating before redaction would leave half a secret that no
+/// pattern matches.
 ///
 /// The flag is `true` when redaction or the length limit changed the text;
 /// stripping characters alone does not hide content and does not set it.
@@ -130,24 +131,21 @@ fn redact_limit_checked(
     kind: TextKind,
     redactor: &dyn OutputRedactor,
 ) -> (String, bool) {
-    let no_controls: String = text
+    let reshape = |c| match c {
+        '\u{2028}' | '\u{2029}' => Some(match kind {
+            TextKind::Detail => '\n',
+            TextKind::SingleLine => ' ',
+        }),
+        c if is_bidi_format(c) => None,
+        c => Some(c),
+    };
+    let unredacted: String = text
         .chars()
-        .filter(|&c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .filter(|&c| keeps_in_display_text(c))
+        .filter_map(reshape)
         .collect();
-    let first_pass = redactor.redact_text(&no_controls);
-    let stripped: String = first_pass
-        .chars()
-        .filter_map(|c| match c {
-            '\u{2028}' | '\u{2029}' => Some(match kind {
-                TextKind::Detail => '\n',
-                TextKind::SingleLine => ' ',
-            }),
-            c if is_bidi_format(c) => None,
-            c => Some(c),
-        })
-        .collect();
-    let redacted = redactor.redact_text(&stripped);
-    let redaction_changed = first_pass != no_controls || redacted != stripped;
+    let redacted = redactor.redact_display_text(text, &reshape, &[]);
+    let redaction_changed = redacted != unredacted;
     if redacted.chars().count() <= max {
         (redacted, redaction_changed)
     } else {

@@ -50,13 +50,19 @@ pub(super) fn redact_rules_only(text: &str, patterns: &[PatternRule]) -> String 
 /// `GITHUB_TOKEN=`/`DB_PASSWORD=` lesbar; ein Rest vor dem Treffer ist der
 /// Anfang des Werts, nicht sein Geheimnis-Kern.
 fn absorb_fragments_next_to_placeholders(text: &str) -> String {
-    static ABSORB: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    let absorb = ABSORB.get_or_init(|| {
-        Regex::new(r"[A-Za-z0-9+/.~-]*\[REDACTED\][A-Za-z0-9+/=._~-]*")
-            .expect("eingebautes Platzhalter-Muster ist gültig")
-    });
     if !text.contains(REDACTED_PLACEHOLDER) {
         return text.to_string();
     }
-    absorb.replace_all(text, REDACTED_PLACEHOLDER).into_owned()
+    absorb_regex()
+        .replace_all(text, REDACTED_PLACEHOLDER)
+        .into_owned()
+}
+
+/// The placeholder together with the token characters around it.
+pub(super) fn absorb_regex() -> &'static Regex {
+    static ABSORB: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    ABSORB.get_or_init(|| {
+        Regex::new(r"[A-Za-z0-9+/.~-]*\[REDACTED\][A-Za-z0-9+/=._~-]*")
+            .expect("eingebautes Platzhalter-Muster ist gültig")
+    })
 }

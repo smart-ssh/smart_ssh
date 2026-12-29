@@ -150,10 +150,60 @@ impl OutputRedactor for SwappableRedactor {
         let masked = String::from_utf8_lossy(&self.mask_literals(text.as_bytes())).into_owned();
         self.current().redact_text(&masked)
     }
+
+    fn redact_display_text(
+        &self,
+        text: &str,
+        reshape: &dyn Fn(char) -> Option<char>,
+        known: &[&str],
+    ) -> String {
+        let literals = read_tolerating_poison(&self.literal_secrets).clone();
+        let mut all: Vec<&str> = literals
+            .iter()
+            .filter_map(|secret| std::str::from_utf8(secret).ok())
+            .collect();
+        all.extend_from_slice(known);
+        self.current().redact_display_text(text, reshape, &all)
+    }
 }
 
 impl AsRef<dyn OutputRedactor> for SwappableRedactor {
     fn as_ref(&self) -> &(dyn OutputRedactor + 'static) {
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use secrecy::SecretString;
+    use ssh_manager_core::ai::DefaultOutputRedactor;
+
+    use super::*;
+
+    /// Issue #2362: the session's redactor keeps the escape-aware redaction of
+    /// provider texts and masks an added literal that only shows once the control
+    /// characters are dropped, or that holds one itself.
+    #[test]
+    fn test_display_text_redaction_masks_split_and_multiline_secrets() {
+        let redactor = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()));
+        redactor.add_secret_values(&[
+            SecretString::from("plain-secret-42".to_string()),
+            SecretString::from("first-line\r\nsecond-line".to_string()),
+        ]);
+        let display = |text: &str| redactor.redact_display_text(text, &Some, &[]);
+        assert_eq!(
+            display("a AKIAABCD\u{1b}[31mEFGHIJKLMNOP b"),
+            "a [REDACTED] b"
+        );
+        assert_eq!(display("a plain-\u{0}secret\r-42\u{7} b"), "a [REDACTED] b");
+        assert_eq!(display("a first-line\r\nsecond-line b"), "a [REDACTED] b");
+        assert_eq!(
+            redactor.redact_display_text(
+                "a plain-\u{202e}secret-42 b",
+                &|c| Some(c).filter(|&c| c != '\u{202e}'),
+                &[]
+            ),
+            "a [REDACTED] b"
+        );
     }
 }

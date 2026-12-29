@@ -22,6 +22,7 @@ mod provider;
 mod redacted_context;
 mod redactor;
 mod redactor_apply;
+mod redactor_display;
 #[cfg(test)]
 mod redactor_generators;
 mod redactor_key_names;
@@ -34,6 +35,7 @@ mod rejection;
 mod request_meta;
 mod second_opinion;
 mod terminal_escapes;
+pub use terminal_escapes::keeps_in_display_text;
 mod types;
 
 #[cfg(test)]

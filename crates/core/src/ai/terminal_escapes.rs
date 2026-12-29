@@ -14,6 +14,9 @@
 //! line break: it ends in front of `\n` or `\r`, so lines stay line-based for
 //! the live redactor. An unterminated sequence is removed up to the end of
 //! the text.
+//!
+//! Texts for display are redacted differently (issue #2362, the
+//! `redactor_display` module): they lose only their control characters.
 
 /// Decodes `data` as UTF-8 (invalid bytes become U+FFFD, except a raw `0x9B`,
 /// which is kept as the 8-bit CSI introducer) and
@@ -91,7 +94,7 @@ pub(crate) fn redact_decoded<'a>(
 
 /// One flag per byte: covered by one of `spans` (a guarded span only if
 /// `readable` holds for its guard).
-fn byte_mask(len: usize, spans: &[Span], readable: impl Fn(usize) -> bool) -> Vec<bool> {
+pub(super) fn byte_mask(len: usize, spans: &[Span], readable: impl Fn(usize) -> bool) -> Vec<bool> {
     let mut mask = vec![false; len];
     for s in spans {
         if s.guard.is_none_or(&readable) {
@@ -113,25 +116,45 @@ fn union_text(
     masked: &[bool],
     placeholder: &str,
 ) -> String {
+    union_tracked(pass, masked_copied, masked, placeholder).0
+}
+
+/// A byte of the input of a pass that survived it, and whether a rule copied
+/// it back from a capture group.
+pub(super) type Origin = (usize, bool);
+
+/// [`union_text`] with the [`Origin`] of every byte of the result (`None` for
+/// a placeholder or other text that a rule wrote).
+pub(super) fn union_tracked(
+    pass: &Tracked,
+    masked_copied: &[bool],
+    masked: &[bool],
+    placeholder: &str,
+) -> (String, Vec<Option<Origin>>) {
     let mut out = String::with_capacity(pass.text.len());
+    let mut origin = Vec::with_capacity(pass.text.len());
     let mut in_run = false;
     for (b, c) in pass.text.char_indices() {
         let o = pass.own[b];
         if !pass.replaced[b] && (masked_copied[o] || (!pass.copied[b] && masked[o])) {
             if !in_run && !out.ends_with(placeholder) {
                 out.push_str(placeholder);
+                origin.resize(out.len(), None);
             }
             in_run = true;
         } else {
             out.push(c);
+            for i in 0..c.len_utf8() {
+                origin.push((!pass.replaced[b]).then(|| (pass.own[b + i], pass.copied[b + i])));
+            }
             in_run = false;
         }
     }
-    out
+    (out, origin)
 }
 
 /// Text after the rules ran, with the origin of every byte.
-struct Tracked {
+pub(super) struct Tracked {
     text: String,
     /// Per byte of `text`: the byte range of the input it stems from (the
     /// range of the whole match for everything a rule produced).
@@ -147,7 +170,7 @@ struct Tracked {
 
 impl Tracked {
     /// Per byte of the input (`len` bytes): still in the text, unreplaced.
-    fn kept(&self, len: usize) -> Vec<bool> {
+    pub(super) fn kept(&self, len: usize) -> Vec<bool> {
         let mut kept = vec![false; len];
         for (own, replaced) in self.own.iter().zip(&self.replaced) {
             if !replaced {
@@ -240,7 +263,7 @@ fn template_pieces(template: &str) -> Vec<Piece> {
 
 /// Applies the rules in order, exactly like repeated `replace_all`, and
 /// records where every output byte comes from.
-fn track(input: &str, rules: &Rules<'_>) -> Tracked {
+pub(super) fn track(input: &str, rules: &Rules<'_>) -> Tracked {
     let mut t = Tracked::untouched(input);
     for (re, replacement) in rules {
         if !re.is_match(&t.text) {
@@ -302,23 +325,7 @@ pub(crate) fn redact_escaped(
     extra: &SpanFinder<'_>,
     placeholder: &str,
 ) -> String {
-    let raw_pass = track(raw, rules);
-    let rule_spans: Vec<(usize, usize)> = raw_pass
-        .prov
-        .iter()
-        .zip(&raw_pass.replaced)
-        .filter(|(_, r)| **r)
-        .map(|(p, _)| *p)
-        .filter(|(lo, hi)| lo < hi)
-        .collect();
-    let raw_kept = raw_pass.kept(raw.len());
-    let extra_spans: Vec<(usize, usize)> = extra(raw)
-        .into_iter()
-        .filter(|s| s.lo < s.hi && s.guard.is_none_or(|a| raw_kept[a]))
-        .map(|s| (s.lo, s.hi))
-        .collect();
-    let rule_ranges = merge_ranges(rule_spans.iter().chain(&extra_spans));
-    let extra_ranges = merge_ranges(extra_spans.iter());
+    let (rule_ranges, extra_ranges) = view_ranges(&[identity_view(raw)], rules, extra);
 
     let stripped = strip_tracked(raw);
     let pass = track(&stripped.text, rules);
@@ -338,6 +345,56 @@ pub(crate) fn redact_escaped(
     union_text(&pass, &masked_copied, &masked, placeholder)
 }
 
+/// What a text shown to the user (and stored) keeps of its characters: no
+/// control character but the line break and the tab.
+pub fn keeps_in_display_text(c: char) -> bool {
+    !c.is_control() || matches!(c, '\n' | '\t')
+}
+
+/// Sorted byte ranges without overlaps.
+pub(super) type Ranges = Vec<(usize, usize)>;
+
+/// The ranges of the raw text that the patterns find on `views`: everything a
+/// match of a rule or of `extra` covers, and the part found by `extra` alone.
+pub(super) fn view_ranges(
+    views: &[Stripped],
+    rules: &Rules<'_>,
+    extra: &SpanFinder<'_>,
+) -> (Ranges, Ranges) {
+    let mut rule_spans: Vec<(usize, usize)> = Vec::new();
+    let mut extra_spans: Vec<(usize, usize)> = Vec::new();
+    for view in views {
+        let pass = track(&view.text, rules);
+        let kept = pass.kept(view.text.len());
+        let to_raw = |lo: usize, hi: usize| (view.raw[lo].0, view.raw[hi - 1].1);
+        rule_spans.extend(
+            pass.prov
+                .iter()
+                .zip(&pass.replaced)
+                .filter(|(&(lo, hi), r)| **r && lo < hi)
+                .map(|(&(lo, hi), _)| to_raw(lo, hi)),
+        );
+        extra_spans.extend(
+            extra(&view.text)
+                .into_iter()
+                .filter(|s| s.lo < s.hi && s.guard.is_none_or(|a| kept[a]))
+                .map(|s| to_raw(s.lo, s.hi)),
+        );
+    }
+    (
+        merge_ranges(rule_spans.iter().chain(&extra_spans)),
+        merge_ranges(extra_spans.iter()),
+    )
+}
+
+/// The raw text as a view: every byte maps to itself.
+pub(super) fn identity_view(raw: &str) -> Stripped {
+    Stripped {
+        text: raw.to_string(),
+        raw: (0..raw.len()).map(|i| (i, i + 1)).collect(),
+    }
+}
+
 /// The union of byte ranges, sorted and without overlaps.
 fn merge_ranges<'a>(ranges: impl Iterator<Item = &'a (usize, usize)>) -> Vec<(usize, usize)> {
     let mut sorted: Vec<(usize, usize)> = ranges.copied().collect();
@@ -353,20 +410,25 @@ fn merge_ranges<'a>(ranges: impl Iterator<Item = &'a (usize, usize)>) -> Vec<(us
 }
 
 /// `true` if `(lo, hi)` overlaps one of the merged `ranges`.
-fn touches(ranges: &[(usize, usize)], (lo, hi): (usize, usize)) -> bool {
+pub(super) fn touches(ranges: &[(usize, usize)], (lo, hi): (usize, usize)) -> bool {
     let i = ranges.partition_point(|s| s.1 <= lo);
     ranges.get(i).is_some_and(|s| s.0 < hi)
 }
 
 /// Stripped text with the raw byte range of every output byte.
-struct Stripped {
-    text: String,
-    raw: Vec<(usize, usize)>,
+pub(super) struct Stripped {
+    pub(super) text: String,
+    pub(super) raw: Vec<(usize, usize)>,
 }
 
 type Cs = [(usize, char)];
 
 fn strip_tracked(text: &str) -> Stripped {
+    strip_view(text, true)
+}
+
+/// [`strip_tracked`]; with `trace: false` a removed sequence leaves no space.
+pub(super) fn strip_view(text: &str, trace: bool) -> Stripped {
     let cs: Vec<(usize, char)> = text.char_indices().collect();
     let end_of = |k: usize| cs.get(k).map_or(text.len(), |x| x.0);
     let mut out = Stripped {
@@ -375,8 +437,10 @@ fn strip_tracked(text: &str) -> Stripped {
     };
     // A removed sequence becomes one space carrying its whole raw range.
     let sep = |out: &mut Stripped, start: usize, end: usize| {
-        out.text.push(' ');
-        out.raw.push((start, end));
+        if trace {
+            out.text.push(' ');
+            out.raw.push((start, end));
+        }
     };
     let mut i = 0;
     while i < cs.len() {

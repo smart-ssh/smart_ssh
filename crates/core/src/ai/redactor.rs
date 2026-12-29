@@ -16,6 +16,33 @@ pub trait OutputRedactor: Send + Sync {
     /// Textzeichenkette an — für Stellen, die kein `CommandOutput` haben
     /// (z. B. das ausgeführte Kommando selbst).
     fn redact_text(&self, text: &str) -> String;
+
+    /// The redacted form of an untrusted text for display and storage: its
+    /// control characters but line break and tab are dropped (see
+    /// [`keeps_in_display_text`](super::keeps_in_display_text)), it is
+    /// redacted, reshaped as `reshape` says (`None` drops a character) and
+    /// redacted again. `known` are literal secret values, masked in front of
+    /// each of the two redactions. An implementation may mask more, never
+    /// less; a wrapper has to forward this method.
+    fn redact_display_text(
+        &self,
+        text: &str,
+        reshape: &dyn Fn(char) -> Option<char>,
+        known: &[&str],
+    ) -> String {
+        let redact = |text: String| {
+            let masked = known
+                .iter()
+                .filter(|k| !k.is_empty())
+                .fold(text, |t, k| t.replace(k, REDACTED_PLACEHOLDER));
+            self.redact_text(&masked)
+        };
+        let shown: String = text
+            .chars()
+            .filter(|&c| super::keeps_in_display_text(c))
+            .collect();
+        redact(redact(shown).chars().filter_map(reshape).collect())
+    }
 }
 
 /// Platzhalter, der einen erkannten Treffer ersetzt.
@@ -1364,5 +1391,20 @@ impl OutputRedactor for DefaultOutputRedactor {
             &self.literals,
         ))
         .into_owned()
+    }
+
+    fn redact_display_text(
+        &self,
+        text: &str,
+        reshape: &dyn Fn(char) -> Option<char>,
+        known: &[&str],
+    ) -> String {
+        super::redactor_display::redact_display(
+            text,
+            &self.patterns,
+            &self.literals,
+            reshape,
+            known,
+        )
     }
 }
