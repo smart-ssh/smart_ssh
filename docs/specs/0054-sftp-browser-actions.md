@@ -185,8 +185,17 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   anhand des Pfads von `.` in einen absoluten umgesetzt, bevor der Befehl auf
   dem Server und die Prüfungen laufen (bei einem Server ohne die Erweiterung
   zum Auflösen von Links genügt die einfache SFTP-Abfrage von `.`; die Ordner
-  darüber prüft dann die `lstat`-Kette ab `/`); antwortet der Server darauf
-  gar nicht, endet die Aktion mit `SSH_SFTP_TREE_CHANGED`. Ebenso endet chmod und
+  darüber prüft dann die `lstat`-Kette ab `/`). Das gilt auch in der
+  Standardansicht (Home-Ordner), deren Einträge relative Pfade haben: rekursives
+  Löschen, chmod und chown können dort ebenso als Befehl auf dem Server laufen
+  (Bedingungen unten).
+  Angezeigt bleibt der gewählte Pfad. Antwortet der Server darauf gar nicht
+  oder nicht mit einem absoluten Pfad, endet die Aktion mit
+  `SSH_SFTP_TREE_CHANGED`, ohne etwas zu ändern, auch nicht über die
+  Einzelschritte. Liegt im Pfad des Home-Ordners ein Link, gilt die Antwort
+  des Servers: Nennt sie das Ziel des Links, läuft die Aktion auf dem Pfad im
+  Ziel; enthält sie noch den Link, endet die Aktion mit
+  `SSH_SFTP_TREE_CHANGED`, ohne etwas zu ändern. Ebenso endet chmod und
   chown auf einen einzelnen Eintrag, der inzwischen ein Link ist (die
   Änderung träfe das Ziel); Löschen eines einzelnen Eintrags entfernt nur
   diesen und folgt nichts. Im normalen Modus bleibt es bei den Prüfungen

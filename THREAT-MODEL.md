@@ -1097,7 +1097,14 @@ Risks we know about and accept, with the reason.
   command and the checks, by the canonical path of `.` (plain SFTP
   `REALPATH` of `.` on a server without the link-resolving extension; the
   folders above are then verified by the `lstat` chain from `/`); without
-  any answer: tree-changed. A
+  any answer, or with one that is not absolute: tree-changed, with no server
+  command and no per-step fallback on the unresolved path (this covers the
+  default home view, whose entries have relative paths). With a link in the
+  home path the server's answer decides: if it names the link's target, the
+  action runs on the path below that target (the app still shows the selected
+  path); if it still contains the link, the check of the folders above the
+  selection (in the app, or the physical-path comparison of the server
+  command) ends it as tree-changed. A
   chmod or chown on a single entry stops when the entry is a link now (the
   change would land on its target); a delete of a single entry only unlinks
   and follows nothing. The normal channel keeps its checks (the root's own
