@@ -348,6 +348,24 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Aufrufs, solange keine Deny- oder Confirm-Regel, die Hard-Blacklist oder
    eine andere Prüfung darin anschlägt (`Allow "watch *"` lässt
    `watch df -h` laufen, `watch "rm -rf /srv"` aber nicht).
+
+   Für `git` gilt das nicht: Ein Programm, das `git` wegen einer Option
+   (`--upload-pack`, `--receive-pack`, `rebase --exec`, `grep -O…`, …),
+   einer Einstellung (`-c core.sshCommand=…`, `-c alias.x=…`,
+   `clone -c …`, `config core.pager …`), einer Umgebungsvariablen
+   (`GIT_SSH_COMMAND=…`) oder eines Remote-Helfers (`ext::…`) startet,
+   braucht eine eigene Allow-Regel. Eine Regel wie `git pull *` nennt nur
+   `git`; passt keine Regel auf das gestartete Programm, bleibt es bei
+   mindestens `Confirm`. Das gilt auch für `git submodule foreach …` und
+   `git bisect run …`, und auch, wenn ein anderes Programm dieses `git`
+   ausführt (`ssh host git …`). Mit `Allow "git rebase *"` und
+   `Allow "make *"` läuft `git rebase -x 'make test' main` automatisch.
+   Ein Alias ohne `!` zählt als `git`-Kommando mit diesen Argumenten.
+   Kann eine Expansion den Namen einer solchen Option oder Einstellung noch
+   ändern (`git pull --up$X=…`), oder nimmt `git` seine eigenen Programme
+   aus einem angegebenen Verzeichnis (`--exec-path=…`), ist der Aufruf
+   ebenfalls mindestens `Confirm`.
+
    Mindestens `Confirm` gilt, wo das ausgeführte Kommando nicht sicher
    bestimmbar ist: unbekannte Optionen oder Expansionen in Optionswörtern,
    Kommandos von der Standardeingabe oder aus einer Datei (`… | ssh host`,

@@ -48,6 +48,13 @@ list of such programs, apart from the filter's.
    cannot be analysed. So `Allow "watch *"` still lets `watch df -h` run, while
    `watch "rm -rf /srv"` is denied by `Deny "rm *"` and needs confirmation by
    the hard blacklist and the red risk rating.
+   `git` is the exception: it normally does something else, and a rule such
+   as `git pull *` does not tell that an option or a setting makes it start
+   a program. So a program that git starts needs its own Allow rule;
+   without one the call needs `Confirm` (`FILTER_PARSE_AMBIGUOUS`, which
+   also holds when another program runs that git call). `submodule foreach`
+   and `bisect run` are treated the same, since a rule for the subcommand
+   (`git submodule *`) does not name the command either.
 4. A plainly readable command line gets no `Confirm` floor of its own, so
    `watch df -h` and `ssh host uptime` stay `AutoExec` under `Allow "*"`. At
    least `Confirm` is required where the command cannot be read for sure: an

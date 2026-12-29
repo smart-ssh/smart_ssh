@@ -1668,6 +1668,7 @@ mod non_writing_redirection_adversarial {
 mod arithmetic;
 mod carriage_return;
 mod env_assignments;
+mod git_started_programs;
 mod shell_lexing;
 mod sudo_options;
 mod target_shells;

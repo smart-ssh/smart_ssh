@@ -790,6 +790,20 @@ mod tests {
         assert!(tool.verdict.auto_exec);
     }
 
+    /// Spec 0002, §4.6: no suggestion covers a program git starts because
+    /// of an option, so none of them promises an automatic run.
+    #[tokio::test]
+    async fn program_started_by_a_git_option_is_not_covered_by_a_suggestion() {
+        let command = "git pull --upload-pack=prog origin";
+        let r = run(vec![], command, Scope::Global, &none).await;
+        assert!(!r.suggestions.is_empty());
+        for s in &r.suggestions {
+            assert!(!s.verdict.auto_exec, "{:?}", s.suggestion.patterns);
+        }
+        let r = run(vec![], "git pull origin", Scope::Global, &none).await;
+        assert!(r.suggestions.iter().all(|s| s.verdict.auto_exec));
+    }
+
     #[tokio::test]
     async fn escalation_makes_verdict_still_ask() {
         let esc = |_: &str| Some("FILTER_RED_RISK_REQUIRES_CONFIRM");

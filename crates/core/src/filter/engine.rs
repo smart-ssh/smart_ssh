@@ -578,7 +578,6 @@ impl<S: PolicyStore> FilterEngine<S> {
         // literal keeps assignments in front (`GIT_SSH_COMMAND=… git`).
         let runner_forms = [std::slice::from_ref(&original_literal), &resolved_forms].concat();
         let runner = command_runners::runner_commands(&runner_forms);
-        opaque_reasons.extend(runner.unsure);
         opaque_reasons.extend(arithmetic::opaque_reason(raw_segment, &runner_forms));
         let runner_traces: Vec<EvaluationTrace> = runner
             .codes
@@ -590,6 +589,7 @@ impl<S: PolicyStore> FilterEngine<S> {
                 )
             })
             .collect();
+        opaque_reasons.extend(runner.confirm_reasons(&runner_traces));
         // Issue #1208: `eval`/`trap`/`alias` code and the commands of a group
         // are read from the segment with its substitutions, so an option
         // value that is one (`eval 'sudo -p $(x) rm -rf /'`) does not let the

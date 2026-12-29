@@ -76,6 +76,8 @@ const SENDS_KEYS: &str = "tmux/screen schickt Tastatureingaben an eine Sitzung; 
                           ausgeführt wird, ist nicht sicher prüfbar";
 const FOREIGN_SYNTAX: &str =
     "cmd/PowerShell-Kommandozeile folgt eigenen Regeln und ist nicht sicher zerlegbar";
+const NEEDS_OWN_RULE: &str = "git startet wegen einer Option, einer Einstellung oder eines \
+                              Remote-Helfers ein Programm, für das keine Regel gilt";
 const ENCODED: &str = "PowerShell-Code ist kodiert übergeben (-EncodedCommand) und nicht \
                        sicher prüfbar";
 
@@ -86,6 +88,32 @@ pub(crate) struct RunnerCommands {
     pub(crate) codes: Vec<String>,
     /// Why the call needs at least `Confirm`, if it does.
     pub(crate) unsure: Vec<&'static str>,
+    /// The keys ([`code_key`]) of the codes that need a rule of their own.
+    own_rule: Vec<String>,
+}
+
+impl RunnerCommands {
+    /// Why the call needs at least `Confirm`, once its codes were evaluated
+    /// (`traces`, one per code): the reasons in `unsure`, and a code without
+    /// the rule of its own it needs. A program git starts because of an option,
+    /// a setting or a remote helper is not what a rule for `git pull *`
+    /// names, so no rule matching that program stays a `Confirm` here. A
+    /// code left out as reachable has no trace and counts as unmatched.
+    pub(super) fn confirm_reasons(&self, traces: &[EvaluationTrace]) -> Vec<&'static str> {
+        let evaluated = self.codes.iter().zip(traces);
+        let matched: Vec<String> = evaluated
+            .filter(|(_, trace)| {
+                !matches!(&trace.decision, Decision::Confirm { code, .. }
+                    if code == FILTER_NO_RULE_MATCHED)
+            })
+            .map(|(code, _)| code_key(code))
+            .collect();
+        let covered = |key: &String| matched.contains(key);
+        let missing = !self.own_rule.iter().all(covered);
+        let mut reasons = self.unsure.clone();
+        reasons.extend(missing.then_some(NEEDS_OWN_RULE));
+        reasons
+    }
 }
 
 /// The commands the runners among `forms` (a segment's resolved forms, see
@@ -112,6 +140,9 @@ pub(crate) fn runner_commands(forms: &[String]) -> RunnerCommands {
             // The form without substitutions gives the same code without
             // them; the one with them is kept, its evaluation reads both.
             let key = code_key(&code);
+            if found.own_rule && !result.own_rule.contains(&key) {
+                result.own_rule.push(key.clone());
+            }
             match keys.iter().position(|known| *known == key) {
                 Some(at) if code.len() > result.codes[at].len() => result.codes[at] = code,
                 Some(_) => {}
@@ -173,7 +204,8 @@ fn without_reachable(codes: Vec<String>) -> Vec<String> {
 /// command behind `env` or `timeout`: the rule that matches the call
 /// decides what no rule of the command does. Everything else counts as it
 /// is, a Deny or Confirm rule, the hard blacklist, a redirection or a part
-/// that cannot be analysed.
+/// that cannot be analysed. What git starts needs a rule of its own, see
+/// [`RunnerCommands::confirm_reasons`].
 pub(super) fn covered_by_call(trace: &EvaluationTrace) -> Decision {
     match &trace.decision {
         Decision::Confirm { code, .. } if code == FILTER_NO_RULE_MATCHED => Decision::AutoExec,
@@ -199,6 +231,8 @@ pub(crate) fn runs_given_commands(program: &str) -> bool {
 struct Found {
     codes: Vec<String>,
     unsure: Vec<&'static str>,
+    /// Whether the rule of the call does not cover the codes.
+    own_rule: bool,
 }
 
 impl Found {
@@ -425,7 +459,9 @@ fn runner_commands_of(form: &str) -> Option<Found> {
     if name != "git" {
         if let Some(git) = (1..words.len()).find(|&i| program_name(words.text(i)) == "git") {
             git::variables(&words, git, &mut found);
-            if !found.codes.is_empty() || !found.unsure.is_empty() {
+            // `ssh host GIT_SSH_COMMAND=… git …`: read as an `ssh` call as well.
+            let read = !found.codes.is_empty() || !found.unsure.is_empty();
+            if read && !COMMAND_RUNNERS.contains(&name.as_str()) {
                 return Some(found);
             }
         }
@@ -458,7 +494,8 @@ fn runner_commands_of(form: &str) -> Option<Found> {
         "lua" | "luajit" | "rscript" | "osascript" => {
             languages::other_language(&words, &name, &mut found);
         }
-        _ => return None,
+        _ if found.codes.is_empty() && found.unsure.is_empty() => return None,
+        _ => {}
     }
     Some(found)
 }
