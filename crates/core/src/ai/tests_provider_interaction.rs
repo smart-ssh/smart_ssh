@@ -742,3 +742,30 @@ fn a_split_secret_in_a_copied_part_is_masked() {
     );
     assert!(!shown.contains("value42"), "{shown:?}");
 }
+
+/// A token fragment next to a placeholder is absorbed in a provider text too.
+#[test]
+fn a_provider_text_absorbs_the_fragments_next_to_a_placeholder() {
+    assert_eq!(
+        checked_detail("x Zm9vYmFyAKIAABCDEFGHIJKLMNOPcXV4cXV1 y"),
+        ("x [REDACTED] y".into(), true)
+    );
+}
+
+/// A control character directly after a token of fixed length, followed by
+/// another word character: dropping it must not hide the token's end from its
+/// pattern.
+#[test]
+fn a_control_character_after_a_fixed_length_token_does_not_hide_it() {
+    let tail = "0123456789abcdefghijABCDEFGHIJkl";
+    let raw = format!("x gsk_{tail}\u{1}_z");
+    let (shown, hidden) = checked_detail(&raw);
+    assert!(hidden);
+    assert!(!shown.contains(tail), "{shown:?}");
+    let activity = activity_with("a", &raw)
+        .sanitized(&DefaultOutputRedactor::new())
+        .unwrap();
+    for text in [&activity.title, activity.detail.as_ref().unwrap()] {
+        assert!(!text.contains(tail), "{text:?}");
+    }
+}

@@ -5,7 +5,7 @@
 //! the caller (characters dropped or replaced) and redacted again. Each of the
 //! two passes is the plain redaction: the known literal values, then
 //! `redactor_apply::redact_plain`, the same functions that redact any other
-//! text, here keeping track of where every byte comes from. Only control
+//! text without an escape introducer, here keeping track of where every byte comes from. Only control
 //! characters are cut before the first pass, so the printable rest of an escape
 //! sequence stays visible. On top of the two passes, what the patterns and
 //! literals find on further views of the raw text is masked: as received, with

@@ -1,5 +1,6 @@
-//! Applying the redactor's rules to command output: the ordered rule list and
-//! the second pass (issue #1951), then the absorbing of token fragments.
+//! Applying the redactor's rules to command output and display texts: the
+//! ordered rule list and the second pass (issue #1951), then the absorbing of
+//! token fragments. Also the masking of literal secret values.
 
 use std::ops::Range;
 
