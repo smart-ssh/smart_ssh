@@ -114,8 +114,9 @@ fn is_bidi_format(c: char) -> bool {
 /// characters and separators kept: stripping after it would join a secret that
 /// a control character split, and a boundary-anchored pattern may need a bidi
 /// character or separator as its boundary. The second one catches a secret that
-/// such a character had split. It only ever sees the already redacted text, so
-/// it can add masks but not take one away. Nothing runs before the control
+/// such a character had split, unless the first one already matched a part of
+/// it. The second only ever sees the already redacted text, so it can add masks
+/// but not take one away. Nothing runs before the control
 /// characters are removed: redacting the text as received decodes escape
 /// sequences and matches parts of a secret, which can leave the rest unmasked.
 /// Truncating before redaction would leave half a secret that no pattern

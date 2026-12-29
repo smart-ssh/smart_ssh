@@ -336,9 +336,15 @@ fn secret_split_by_a_bidi_character_is_still_redacted() {
         for t in [&a.title, a.detail.as_ref().unwrap()] {
             assert!(!t.contains("EFGHIJKLMNOP"), "{c:?}: {t}");
         }
-        let (conf, hidden) = checked_input("t", Some(&text), &text).sanitized_checked(&redactor);
+        let (conf, hidden) = checked_input(&text, Some(&text), &text).sanitized_checked(&redactor);
         assert!(hidden, "{c:?}");
-        assert!(!conf.options[0].label.contains("EFGHIJKLMNOP"));
+        for t in [
+            &conf.title,
+            conf.detail.as_ref().unwrap(),
+            &conf.options[0].label,
+        ] {
+            assert!(!t.contains("EFGHIJKLMNOP"), "{c:?}: {t}");
+        }
     }
 }
 
@@ -379,7 +385,7 @@ fn a_match_anchored_on_a_bidi_character_or_separator_is_masked() {
         for t in [&a.title, a.detail.as_ref().unwrap()] {
             assert!(!t.contains("hunter2"), "{c:?}: {t}");
         }
-        let (conf, hidden) = checked_input("t", Some(&text), &text).sanitized_checked(&redactor);
+        let (conf, hidden) = checked_input(&text, Some(&text), &text).sanitized_checked(&redactor);
         assert!(hidden, "{c:?}");
         for t in [
             &conf.title,
@@ -410,7 +416,7 @@ fn boundary_anchored_token_stays_masked_with_bidi_and_control_characters() {
                 assert!(!t.contains(half), "{c:?}: {t}");
             }
             let (conf, hidden) =
-                checked_input("t", Some(&text), &text).sanitized_checked(&redactor);
+                checked_input(&text, Some(&text), &text).sanitized_checked(&redactor);
             assert!(hidden, "{c:?}");
             for t in [
                 &conf.title,
@@ -440,7 +446,7 @@ fn control_characters_inside_a_secret_do_not_weaken_the_masking() {
         ] {
             let a = activity_with("a", &text).sanitized(&redactor).unwrap();
             let (conf, hidden) =
-                checked_input("t", Some(&text), &text).sanitized_checked(&redactor);
+                checked_input(&text, Some(&text), &text).sanitized_checked(&redactor);
             assert!(hidden, "{c:?}: {text:?}");
             for t in [
                 &a.title,
