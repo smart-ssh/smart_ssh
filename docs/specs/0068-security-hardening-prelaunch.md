@@ -107,6 +107,11 @@ dass es **immer** eine Bestätigung verlangt.
   verschachtelt für eine Prüfung – erfordert immer Bestätigung", nicht
   „Liest eine Datei mit Zugangsdaten" bzw. „Startet sftp-server". Ein Verdacht
   auf eingeschleuste Anweisungen hat weiterhin Vorrang.
+  Eine nicht zu Ende geführte `sftp-server`-Prüfung zählt außerdem in der
+  Risiko-Einstufung als Server-Risiko rot, damit sie nicht milder ausfällt als
+  ein Treffer. Nicht zu Ende geführt wird sie auch, wenn das Kommando mehr
+  verschiedene Wörter enthält, die nur manche Shells als Teil einer Umleitung
+  lesen, oder mehr Prüfaufwand braucht, als die Prüfung zulässt.
 - **Ehrlich begrenzt.** Die Prüfung ist lexikalisch und über Variablen oder
   Symlinks umgehbar. Redaction (Teil 1) und Bestätigung bleiben die weiteren
   Schichten.

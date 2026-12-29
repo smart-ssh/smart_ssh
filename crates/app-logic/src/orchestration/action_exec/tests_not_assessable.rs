@@ -82,8 +82,16 @@ async fn test_examples_reach_the_links_with_autoexec() {
             "{command} muss mit Allow-Regel auf AutoExec landen, sonst prüft der Test nichts"
         );
         let assessment = RuleBasedRiskClassifier.classify(&command);
-        assert_ne!(assessment.server_risk, RiskLevel::Red, "{command}");
         assert_ne!(assessment.data_risk, RiskLevel::Red, "{command}");
+    }
+    // An unfinished `sftp-server` check is rated red (it must not be milder
+    // than a hit); the secret-path check does not raise the rating.
+    for (command, expected) in [
+        (too_nested_harmless(), false),
+        (too_nested_sftp_server_mention(), true),
+    ] {
+        let server_risk = RuleBasedRiskClassifier.classify(&command).server_risk;
+        assert_eq!(server_risk == RiskLevel::Red, expected, "{command}");
     }
     assert!(matches!(
         ssh_manager_core::risk::secret_path_read_reason(&too_nested_harmless()),
