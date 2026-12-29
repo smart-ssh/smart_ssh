@@ -42,12 +42,51 @@ fn find_runs_its_exec_commands_with_the_starting_points() {
     assert!(codes("find . -name '*.c' -print").is_empty());
 }
 
+/// Which words can become an action that runs a command.
+#[test]
+fn find_words_the_shell_may_change() {
+    for form in [
+        "find . -$X id ';'",
+        "find . ${X}-exec id ';'",
+        "find . -name -size -$X id ';'",
+        "find . -o{k,} id ';'",
+        "find . -exec id {';',-print}",
+        "find $_ -print",
+        "find .${IFS}-print",
+    ] {
+        assert_eq!(unsure(form), [UNSURE_OPTIONS], "{form}");
+    }
+    for form in [
+        "find $DIR ${OTHER}-x -name $X -size -$N",
+        "find . -name '{a,-exec}' -path '$_'",
+        "find $_dir $IFSX -print",
+        "find . -exec cp {} {a,b} ';'",
+    ] {
+        assert!(unsure(form).is_empty(), "{form}");
+    }
+}
+
+#[test]
+fn ssh_settings_are_read_as_ssh_reads_them() {
+    for (form, code) in [
+        ("ssh -N -o 'ProxyCommand=\"a b\" c' h", "\"a b\" c"),
+        ("ssh -N -o 'ProxyCommand==nc %h %p ' h", "nc %h %p"),
+        ("ssh -N -o 'P\"roxyCommand\" nc' h", "nc"),
+        ("ssh -N -o 'ProxyCommand=\"none\"' h", "\"none\""),
+    ] {
+        assert_eq!(codes(form), [code], "{form}");
+        assert!(unsure(form).is_empty(), "{form}");
+    }
+    assert!(codes("ssh -N -o 'proxycommand=None ' h").is_empty());
+    assert_eq!(unsure("ssh -N -F ~/.ssh/other h"), [UNSURE_OPTIONS]);
+}
+
 #[test]
 fn find_does_not_grow_braces_without_bound() {
-    assert_eq!(with_paths("rm {}", "{}{}"), "rm {}");
+    assert_eq!(find::with_paths("rm {}", "{}{}"), "rm {}");
     let many = "{} ".repeat(5000);
-    assert_eq!(with_paths(&many, &"/x".repeat(5000)), many);
-    assert_eq!(with_paths("rm {} {}", "/a"), "rm /a /a");
+    assert_eq!(find::with_paths(&many, &"/x".repeat(5000)), many);
+    assert_eq!(find::with_paths("rm {} {}", "/a"), "rm /a /a");
 }
 
 #[test]
