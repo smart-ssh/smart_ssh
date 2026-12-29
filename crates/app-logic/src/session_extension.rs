@@ -16,12 +16,15 @@
 pub(crate) use crate::session::REDACTOR_APPLY_LOCK;
 use secrecy::{ExposeSecret, SecretString};
 
-use ssh_manager_core::ai::{fence_untrusted, DefaultOutputRedactor, OutputRedactor, UntrustedKind};
+use ssh_manager_core::ai::{fence_untrusted, OutputRedactor, UntrustedKind};
 use ssh_manager_core::profiles::{GroupId, ProfileStore, Server};
 use ssh_manager_core::shared::ServerId;
 
 use crate::compaction::SystemContextParts;
 use crate::state::AppState;
+
+pub use crate::session::redactor_with_secrets_checked;
+use crate::session::sudo_after_read;
 
 pub use ssh_manager_core::outgoing::ServerScope;
 
@@ -343,49 +346,6 @@ pub fn redactor_with_secrets(
     redactor_with_secrets_checked(sudo_password, extra_secrets).0
 }
 
-/// [`redactor_with_secrets`] plus whether every literal was compiled
-/// (`false` = "redaction incomplete", issue #843). A literal the default
-/// regex size limit rejects (in practice only a value of about a megabyte)
-/// is not retried with a larger limit: matching such a regex is far too slow
-/// to run on every redaction (measured: minutes for 1 MB). The count and
-/// byte length (never the value) are logged; the session's literal secret
-/// set (`SwappableRedactor::add_secret_values`) still masks the value
-/// byte-wise.
-pub fn redactor_with_secrets_checked(
-    sudo_password: Option<&SecretString>,
-    extra_secrets: &[SecretString],
-) -> (Box<dyn OutputRedactor>, bool) {
-    let mut failed = 0usize;
-    let mut failed_bytes = 0usize;
-    let patterns: Vec<regex::Regex> = sudo_password
-        .into_iter()
-        .chain(extra_secrets.iter())
-        .map(|s| s.expose_secret())
-        .filter(|s| !s.is_empty())
-        .filter_map(|s| match regex::Regex::new(&regex::escape(s)) {
-            Ok(re) => Some(re),
-            Err(_) => {
-                failed += 1;
-                failed_bytes += s.len();
-                None
-            }
-        })
-        .collect();
-    if failed > 0 {
-        tracing::warn!(
-            literals = failed,
-            bytes = failed_bytes,
-            "secret literals could not be compiled for the redactor"
-        );
-    }
-    let redactor: Box<dyn OutputRedactor> = if patterns.is_empty() {
-        Box::new(DefaultOutputRedactor::new())
-    } else {
-        Box::new(DefaultOutputRedactor::with_extra_patterns(patterns))
-    };
-    (redactor, failed == 0)
-}
-
 /// Whether the extension reports its known secrets for `scope` as
 /// incomplete; `false` without an extension or a scope.
 pub fn known_secrets_incomplete(
@@ -507,32 +467,6 @@ pub async fn rebuild_redactors_for_sessions(
             || {},
         );
     }
-}
-
-/// The sudo password a rebuilt pattern is built from, and the secrets that go
-/// into the pattern beside it. A complete read is used as is, with `secrets`.
-/// After a failed read the pattern keeps the password the installed pattern
-/// was built from (which may differ from the one stored at connect), falling
-/// back to the session's own, and `secrets` are joined by the session's
-/// literal set and its own stored password: what an earlier rebuild or a
-/// failed read kept only there stays in the pattern. Needs the apply lock
-/// (`_guard`), so no other swap lands between this and the caller's swap.
-fn sudo_after_read(
-    session: &crate::session::Session,
-    _guard: &std::sync::MutexGuard<'_, ()>,
-    read: Option<SecretString>,
-    complete: bool,
-    secrets: &[SecretString],
-) -> (Option<SecretString>, Vec<SecretString>) {
-    let mut secrets = secrets.to_vec();
-    if complete {
-        return (read, secrets);
-    }
-    let own = session.safety.sudo_password.get().map(|p| (*p).clone());
-    secrets.extend(session.redactor.literal_secret_values());
-    secrets.extend(own.clone());
-    let pattern = read.or_else(|| session.redactor.pattern_sudo()).or(own);
-    (pattern, secrets)
 }
 
 /// Group chain of a stored server for the extension scope of a rebuild, and
@@ -734,36 +668,6 @@ pub fn notify_note_request_redaction_incomplete(
     }
 }
 
-/// Redactor for a reconnected session (issue #843), built from what the
-/// reconnect read. A failed sudo read is resolved as in a rebuild (see
-/// [`sudo_after_read`]). If anything could not be determined (sudo read, scope
-/// lookup, literal compile), the secrets of the new pattern are added to the
-/// session's kept literal set and the session is flagged "redaction
-/// incomplete".
-///
-/// Returns the redactor, the sudo password its patterns were built from and
-/// whether the lookup was incomplete. Needs the apply lock (`_guard`); call it
-/// before the session's stored sudo password is replaced.
-pub(crate) fn redactor_for_reconnect(
-    session: &crate::session::Session,
-    guard: &std::sync::MutexGuard<'_, ()>,
-    read: &crate::connect::session_builder::ReconnectRedaction,
-) -> (Box<dyn OutputRedactor>, Option<SecretString>, bool) {
-    let (sudo, secrets) = sudo_after_read(
-        session,
-        guard,
-        read.sudo_password.clone(),
-        read.sudo_complete,
-        &read.extension_secrets,
-    );
-    let (redactor, compiled) = redactor_with_secrets_checked(sudo.as_ref(), &secrets);
-    let incomplete = !(read.sudo_complete && compiled) || read.scope_incomplete;
-    if incomplete {
-        session.redactor.add_secret_values(&secrets);
-    }
-    (redactor, sudo, incomplete)
-}
-
 /// Test double recording the removal callbacks.
 #[cfg(test)]
 #[derive(Default)]
@@ -799,7 +703,7 @@ mod tests {
     use super::*;
 
     use crate::system_prompt::PromptLanguage;
-    use ssh_manager_core::ai::REDACTED_PLACEHOLDER;
+    use ssh_manager_core::ai::{DefaultOutputRedactor, REDACTED_PLACEHOLDER};
 
     const SECRET: &str = "a.b*c(d)[e]+?^$|{1}\\x-secret";
 

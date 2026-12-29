@@ -506,7 +506,7 @@ async fn test_injection_check_gets_the_redacted_server_text_of_a_refused_write()
     session.set_injection_check_provider_for_tests(Some(Box::new(RecordingProvider {
         received: received.clone(),
     })));
-    session.swap_redactor(Box::new(RecordingRedactor { seen: seen.clone() }));
+    session.swap_redactor(Box::new(RecordingRedactor { seen: seen.clone() }), None);
     session
         .set_sftp_for_tests(Box::new(
             MockSftpSession::new()

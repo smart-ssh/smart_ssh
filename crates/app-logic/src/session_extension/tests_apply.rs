@@ -2,9 +2,9 @@
 //! step with respect to other rebuilds.
 
 use super::*;
-use crate::connect::session_builder::ReconnectRedaction;
 use crate::orchestration::test_support::test_session;
 use crate::orchestration::test_support::MockSshTransport;
+use crate::session::ReconnectRedaction;
 use std::sync::atomic::Ordering;
 
 fn flag(session: &crate::session::Session) -> bool {

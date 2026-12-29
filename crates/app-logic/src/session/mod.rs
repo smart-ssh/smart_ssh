@@ -61,11 +61,11 @@ mod manager;
 mod redactor_apply;
 mod require;
 mod safety_state;
-pub(crate) use redactor_apply::{apply_reconnect_redactor, REDACTOR_APPLY_LOCK};
+pub(crate) use redactor_apply::{apply_reconnect_redactor, sudo_after_read, REDACTOR_APPLY_LOCK};
+pub use redactor_apply::{redactor_with_secrets_checked, ReconnectRedaction};
 mod swappable;
 mod transport_state;
 
-use crate::connect::session_builder::ReconnectRedaction;
 pub use ai_config::AiConfig;
 mod terminal_output;
 pub use chat_persistence::{ChatPersistence, TitleAttempts};
@@ -1174,6 +1174,9 @@ mod test_setters;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_rebuild;
 
 #[cfg(test)]
 mod tests_reconnect_shell;

@@ -28,6 +28,7 @@ use persistence_sqlite::AiProviderConfig;
 use crate::ai_usage::{AiUsageReporting, AiUsageSource};
 use crate::capability_probes;
 use crate::error::CommandError;
+use crate::session::ReconnectRedaction;
 use crate::session::{
     history_contains_untrusted_content, AiConfig, ChatPersistence, SafetyState, Session,
     SessionCapabilities, SessionParts, ShellCapability, TransportState,
@@ -658,31 +659,6 @@ pub async fn build_session(
         chat_session_id,
         loss_watch,
     })
-}
-
-/// What a reconnect read for the session's redactor (Spec 0105). The redactor
-/// is built from it when the new connection is installed.
-pub struct ReconnectRedaction {
-    /// The freshly read sudo password the session stores.
-    pub(crate) sudo_password: Option<secrecy::SecretString>,
-    /// The sudo password read did not fail.
-    pub(crate) sudo_complete: bool,
-    pub(crate) extension_secrets: Vec<secrecy::SecretString>,
-    /// The scope lookup or the extension's secrets were incomplete.
-    pub(crate) scope_incomplete: bool,
-}
-
-#[cfg(test)]
-impl ReconnectRedaction {
-    /// A complete read that found no secret at all.
-    pub(crate) fn empty_for_tests() -> Self {
-        Self {
-            sudo_password: None,
-            sudo_complete: true,
-            extension_secrets: Vec::new(),
-            scope_incomplete: false,
-        }
-    }
 }
 
 /// Reconnect (Spec 0105): the sudo password is read again so the redactor
