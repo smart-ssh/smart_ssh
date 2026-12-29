@@ -57,11 +57,13 @@ export const MASTER_PASSWORD_ERROR_CODES = [
  * `errors.<CODE>` — die Menge hier definiert, welche Codes das Frontend
  * kennt; alles andere (unbekannter/zukünftiger Code, oder gar keiner) fällt
  * auf den mitgegebenen `fallback`-Text zurück, nie eine leere Anzeige. */
-const KNOWN_ERROR_CODES = new Set<string>([
+export const KNOWN_ERROR_CODES = new Set<string>([
   // Opening an edit copy locally (Spec 0054, part 4)
   "EDIT_COPY_PROGRAM_REFUSED",
   "EDIT_COPY_PROGRAM_TYPE",
   "EDIT_COPY_NO_PROGRAM",
+  // Refused local file name (Spec 0054, part 4)
+  "SFTP_FILE_NAME_CONTROL_CHAR",
   // SshError (crates/core/src/ssh/error.rs)
   "SSH_CONNECTION_FAILED",
   "SSH_AUTH_FAILED",
@@ -85,6 +87,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   "SSH_SFTP_ALREADY_EXISTS",
   // Spec 0054, part 3: a recursive action stopped because the tree changed.
   "SSH_SFTP_TREE_CHANGED",
+  // Issue #2270: elevated folder upload refused.
+  "SFTP_UPLOAD_FOLDER_NOT_PRIVATE",
   // Issue #1738: backup before a write aborted, file larger than reported.
   "SSH_SFTP_BACKUP_SIZE_MISMATCH",
   // Issue #1790: backup before a write aborted, the file changed meanwhile.
@@ -99,6 +103,7 @@ const KNOWN_ERROR_CODES = new Set<string>([
   // Spec 0069, Teil A4:
   "SSH_HOST_KEY_NOT_TRUSTED",
   "SSH_HOST_KEY_CONFIRM_TIMEOUT",
+  "HOST_KEYS_RESTART_REQUIRED",
   // Spec 0069, Teil A5: dritter Ausgang der Host-Key-Wartestelle
   // (Frontend-Reload während offener Abfrage).
   "SSH_CONNECTION_ABANDONED",
@@ -146,6 +151,9 @@ const KNOWN_ERROR_CODES = new Set<string>([
   "FILTER_COMMAND_SUBSTITUTION",
   "FILTER_SUBSTITUTION_TOO_DEEP",
   "FILTER_RULE_DENY",
+  "OUTGOING_PREVIEW_CHANGED",
+  "EDIT_RULES_UNAVAILABLE",
+  "EDIT_SERVER_DATA_UNAVAILABLE",
   "FILTER_RULE_CONFIRM",
   "FILTER_NO_RULE_MATCHED",
   "FILTER_POST_INGEST_REQUIRES_CONFIRM",
@@ -180,6 +188,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   "AI_INJECTION_CHECK_INACTIVE",
   "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM",
   "FILTER_FILE_WRITE_REQUIRES_CONFIRM",
+  "FILTER_FILE_PATH_REQUIRES_CONFIRM",
+  "FILTER_FILE_PATH_NUL",
   // CommandError (crates/app-shell/src/error.rs) — Server-/Gruppen-Formulare
   "GROUP_SELF_PARENT",
   "GROUP_CYCLE_DETECTED",
@@ -316,6 +326,11 @@ export function isRetryableAiError(code: string | null | undefined): boolean {
   return !!code && RETRYABLE_AI_CODES.has(code);
 }
 
+/** An error text that already ends in its own sentence mark: question or
+ * exclamation mark, also the Greek question mark (`;`, U+037E) and the
+ * Arabic and full-width forms. */
+const SENTENCE_MARK_END = /[?!;\u037E\u061F？！]$/u;
+
 /** Übersetzt `code` über den `errors`-Namespace, fällt bei `null`/
  * `undefined`/unbekanntem Code auf `fallback` zurück (den bestehenden
  * `Display`-Text des Backend-Fehlers) — nie eine leere Anzeige (Spec 0024,
@@ -336,8 +351,31 @@ export function translateErrorCode(
   if (code === "SSH_NO_COMMON_ALGORITHM" && fallback) {
     return `${t(dynamicKey(`errors.${code}`), params)} (${fallback})`;
   }
+  // The backend message ends with the file name, control characters spelled
+  // out; a folder download needs it to say which file is meant.
+  if (code === "SFTP_FILE_NAME_CONTROL_CHAR") {
+    const name = fallback.slice(fallback.indexOf(": '") + 3, -1);
+    const text = t(dynamicKey(`errors.${code}`), params);
+    return name && fallback.includes(": '") ? `${text} (${name})` : text;
+  }
   // `code` is in KNOWN_ERROR_CODES, so `errors.<code>` exists in every locale.
-  return t(dynamicKey(`errors.${code}`), params);
+  const text = t(dynamicKey(`errors.${code}`), params);
+  // Issue #2365: a cleanup that failed left entries on the server; the text
+  // names them and what to do, whichever error came first. The locale text
+  // owns the join (`{{error}}` plus its own stop). An error text that ends in
+  // a full stop gives it up; one that ends in a question or exclamation mark
+  // (any script) keeps it, and the locale's stop after it is dropped.
+  if (typeof params?.paths === "string" && params.paths) {
+    const error = text.replace(/[.。।]+\s*$/u, "");
+    // `count` picks the singular or plural text (the caller counts the entries).
+    const count = typeof params.count === "number" ? params.count : 1;
+    const joined = t(dynamicKey("errors.LEFTOVER_ON_SERVER"), { ...params, error, count });
+    // Every locale text starts with `{{error}}` and then its own stop.
+    return SENTENCE_MARK_END.test(error) && joined.startsWith(error)
+      ? error + joined.slice(error.length).replace(/^[.。।]+/u, "")
+      : joined;
+  }
+  return text;
 }
 
 /** The display text for a rejected command: the translated error code, else

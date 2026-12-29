@@ -45,6 +45,8 @@ nicht sicher zerlegen, gibt es nur den Exakt-Vorschlag.
   `systemctl restart *`; `docker logs -f web` → `docker logs -f *`. Kein
   Vorschlag bei Pfaden (der pfad-begrenzte deckt sie ab) und wenn zwischen
   Programm und letztem Wort nichts steht (das wäre der Programm-Vorschlag).
+  Das `*` steht am Ende des Musters und deckt daher alle weiteren Argumente
+  (Spec 0002, Abschnitt 2); die Beschriftung lautet „Any further arguments“.
 
 Beide entstehen je Teilkommando (Teilkommandos ohne eigenes Muster bleiben
 exakt) und stehen zwischen „Exakt" und „Unterkommando".

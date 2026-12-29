@@ -10,7 +10,7 @@ publish.workspace = true
 name = "shell_syntax"
 path = "src/lib.rs"
 
-# Boundary (ADR 0176): no normal dependency, enforced by `scripts/gate.sh boundary`.
+# Boundary (ADR 0176): no normal or build dependency, enforced by `scripts/gate.sh boundary`.
 [dependencies]
 
 [features]

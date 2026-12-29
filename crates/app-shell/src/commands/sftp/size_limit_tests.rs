@@ -189,6 +189,7 @@ impl SftpSession for MismatchSftp {
                 group: None,
                 is_symlink: false,
                 is_regular_file: Some(true),
+                size_reported: true,
             }),
             StatResult::Fails => Err(SshError::ChannelError("stat nicht möglich".to_string())),
         }
@@ -218,6 +219,13 @@ impl SftpSession for MismatchSftp {
     }
 
     async fn create_file_exclusive_writer(
+        &mut self,
+        _: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
+    {
+        unreachable!()
+    }
+    async fn create_file_writer(
         &mut self,
         _: &str,
     ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>

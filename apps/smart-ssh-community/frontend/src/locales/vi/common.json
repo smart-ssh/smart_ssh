@@ -103,7 +103,6 @@
       "hint": "Nơi phiên bản này lưu dữ liệu. Chỉ để hiển thị — nội dung tệp không được hiện ra.",
       "database": "Cơ sở dữ liệu",
       "logs": "Nhật ký",
-      "hostKeys": "Khóa máy chủ",
       "wrappingFile": "Tệp khóa của mật khẩu chính",
       "mcpSettings": "Cài đặt MCP",
       "speechModels": "Mô hình giọng nói",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "Đặt một ứng dụng cục bộ cho từng phần mở rộng tệp để dùng với \"Mở cục bộ\". Nếu không có mục nào, ứng dụng mặc định của hệ điều hành sẽ được dùng.",
     "extensionLabel": "Phần mở rộng tệp",
-    "appPathPlaceholder": "Đường dẫn đến ứng dụng",
-    "browse": "Duyệt…",
+    "chooseProgram": "Chọn chương trình…",
     "remove": "Xóa dòng",
     "addRow": "+ Ánh xạ",
-    "save": "Lưu",
-    "saved": "Đã lưu!",
-    "saveFailed": "Lưu thất bại.",
     "loadFailed": "Không thể tải ánh xạ loại tệp.",
-    "pickAppTitle": "Chọn ứng dụng"
+    "pickAppTitle": "Chọn ứng dụng",
+    "invalidExtension": "Nhập một phần mở rộng như .conf, không có dấu cách, dấu gạch chéo hoặc dấu chấm khác."
   },
   "featureLocked": {
     "title": "Tính năng này cần gói trả phí",
@@ -404,6 +400,9 @@
     "expiredTimeout": "Không trả lời kịp thời và đã bị bỏ. Không có gì được chạy.",
     "expiredUnknown": "Yêu cầu này không còn chờ xử lý. Không có gì được chạy.",
     "outgoingPreview": "Sẽ chạy dưới dạng",
+    "outgoingPreviewPending": "Đang kiểm tra những gì sẽ chạy…",
+    "outgoingPreviewEmpty": "(văn bản trống)",
+    "outgoingPreviewFailed": "Không kiểm tra được lệnh sẽ chạy gì. Hãy sửa lại lệnh để thử lại, hoặc từ chối.",
     "usesStoredSudoPassword": "Chạy bằng mật khẩu sudo đã lưu.",
     "writeMayUseStoredSudoPassword": "Nếu thiếu quyền ghi, ứng dụng sẽ ghi bằng mật khẩu sudo đã lưu (sudo).",
     "takeIntoNote": "Đưa vào ghi chú",
@@ -437,7 +436,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Lệnh — có thể chỉnh sửa",
-    "hiddenCharsHint": "Chứa ký tự ẩn được hiển thị dưới dạng chuỗi thoát; khi chỉnh sửa, chúng được gửi đúng như đã viết.",
+    "hiddenCharsHint": "Chứa ký tự ẩn được hiển thị dưới dạng chuỗi escape. Sau khi sửa, hãy xóa chúng để chạy lệnh.",
+    "hiddenCharsBlocked": "Lệnh đã sửa chứa ký tự ẩn hoặc chuỗi escape của chúng: {{escapes}}. Hãy xóa chúng để chạy lệnh.",
     "execute": "Thực thi",
     "deny": "Từ chối",
     "scopeThisServer": "Máy chủ này",
@@ -454,7 +454,7 @@
       "exact": "Chính xác: {{patterns}}",
       "exactPerSegment": "Chính xác theo từng phần: {{patterns}}",
       "pathScoped": "Cùng thư mục: {{patterns}}",
-      "lastArgOpen": "Bất kỳ đối số cuối nào: {{patterns}}",
+      "lastArgOpen": "Mọi đối số tiếp theo: {{patterns}}",
       "subcommand": "Mọi lệnh gọi `{{names}}`: {{patterns}}",
       "tool": "Mọi lệnh gọi `{{names}}`: {{patterns}}"
     },
@@ -634,6 +634,7 @@
     "SSH_SESSION_CLOSED": "Đã mất kết nối tới máy chủ. Hãy kết nối lại để tiếp tục.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Kết nối đã bị hủy vì khóa máy chủ chưa được xác nhận. Nếu tin cậy máy chủ, hãy kết nối lại và kiểm tra vân tay khóa.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Yêu cầu khóa máy chủ không được trả lời kịp thời; khóa chưa được tin cậy. Hãy kết nối lại.",
+    "HOST_KEYS_RESTART_REQUIRED": "Không thể tải lại các khóa máy chủ đáng tin cậy sau khi nhập. Hãy khởi động lại Smart SSH rồi thử lại.",
     "SSH_CONNECTION_ABANDONED": "Lần thử kết nối đã bị hủy (ví dụ ứng dụng tải lại khi hộp thoại khóa máy chủ đang mở). Hãy kết nối lại.",
     "SSH_CONNECT_CANCELLED": "Đã hủy kết nối.",
     "AI_AUTH_FAILED": "Xác thực với nhà cung cấp AI thất bại – hãy kiểm tra khóa API",
@@ -691,6 +692,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Rủi ro được đánh giá là đỏ, hoặc không thể đánh giá đáng tin cậy (ví dụ quá dài) – luôn cần xác nhận",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Cập nhật ghi chú luôn cần xác nhận",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Ghi tệp luôn cần xác nhận",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Đường dẫn tệp không phải là đường dẫn tuyệt đối thông thường nên luôn cần xác nhận",
+    "FILTER_FILE_PATH_NUL": "Đường dẫn tệp chứa ký tự NUL nên thao tác bị từ chối",
     "GROUP_SELF_PARENT": "Một nhóm không thể là nhóm cha của chính nó",
     "GROUP_CYCLE_DETECTED": "Vòng lặp: nhóm cha đã chọn là nhóm con của nhóm này",
     "SERVER_PASSWORD_REQUIRED": "Cần có mật khẩu",
@@ -731,12 +734,18 @@
     "SESSION_NOT_FOUND": "Phiên này không còn mở nữa. Hãy mở lại từ danh sách máy chủ.",
     "SSH_SFTP_ALREADY_EXISTS": "Đã có tệp hoặc thư mục với tên này",
     "SSH_SFTP_TREE_CHANGED": "Thư mục đã thay đổi trong khi thao tác chạy (một thư mục bên trong bị thay thế); thao tác đã dừng tại đó. Hãy kiểm tra thư mục, rồi chạy lại thao tác",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Với quyền nâng cao, thư mục chỉ được tải lên nơi không người dùng nào khác ghi được. Người dùng khác có thể ghi vào đích, vào một thư mục bên trong hoặc phía trên, đường dẫn đi qua một liên kết, hoặc không xác định được người dùng đích. Không có tệp nào được tải lên. Hãy chọn đích khác hoặc tải lên không dùng quyền nâng cao",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tệp lớn hơn kích thước được báo cáo (ví dụ tệp đặc biệt trong /proc); đã hủy sao lưu và tệp không bị thay đổi",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Không xóa được bản sao tạm thời nên có thể vẫn còn trên máy chủ: {{paths}}. Hãy kiểm tra rồi tự xóa.",
     "SSH_SFTP_BACKUP_CHANGED": "Tệp đã thay đổi trong lúc sao lưu nên quá trình sao lưu bị hủy và tệp không được ghi",
+    "OUTGOING_PREVIEW_CHANGED": "Văn bản sẽ được gửi đã thay đổi sau khi bản xem trước được hiển thị, nên không có gì được chạy. Hãy kiểm tra bản xem trước mới và chạy lại lệnh.",
+    "EDIT_RULES_UNAVAILABLE": "Không đọc được quy tắc bộ lọc cho lệnh đã chỉnh sửa, nên không có gì được chạy. Có thể đề xuất lại lệnh.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Không đọc được dữ liệu hiện tại của máy chủ, hoặc dữ liệu đã thay đổi khi lệnh đã chỉnh sửa được kiểm tra, nên không có gì được chạy. Có thể đề xuất lại lệnh.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Không tìm thấy tệp khóa trên thiết bị này",
     "SSH_NO_COMMON_ALGORITHM": "Không có thuật toán SSH chung với máy chủ. Phần mềm SSH của nó quá cũ hoặc quá hạn chế. Hãy cập nhật hoặc bật các thuật toán hiện đại.",
     "EDIT_COPY_PROGRAM_REFUSED": "Không thể dùng chương trình này cho một loại tệp: đó là shell, trình thông dịch, terminal, trình lập lịch hoặc trình khởi chạy, là tập lệnh do trình thông dịch chạy hoặc không phải tệp chương trình, nằm trong thư mục riêng của ứng dụng hoặc thư mục tải xuống, hoặc không tìm thấy. Hãy chọn ứng dụng khác trong Cài đặt → Tệp.",
     "EDIT_COPY_PROGRAM_TYPE": "Loại tệp này có thể chạy như một chương trình nên không được mở bằng ứng dụng mặc định. Hãy đặt ứng dụng cho loại này trong Cài đặt → Tệp.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Tên tệp này chứa ký tự điều khiển (ví dụ ngắt dòng) nên tệp không được mở, sao chép hoặc tải xuống. Hãy đổi tên tệp trên máy chủ rồi thử lại.",
     "EDIT_COPY_NO_PROGRAM": "Không có chương trình nào trên máy tính này mở loại tệp này. Hãy đặt ứng dụng cho loại này trong Cài đặt → Tệp."
   },
   "mcpServer": {
@@ -763,7 +772,9 @@
     "startFailed": "Không thể khởi động máy chủ MCP.",
     "tokenRenewedAfterFailure": "Token đã được làm mới và sẽ được làm mới lần nữa khi máy chủ khởi động, nên bản sao bị đánh cắp là vô dụng. Chỉ nhập token vào các ứng dụng MCP của bạn khi máy chủ đang chạy.",
     "tokenNotRenewedAfterFailure": "Không thể làm mới token nên máy chủ vẫn tắt. Hãy tắt rồi bật lại để thử lại.",
-    "tokenShownWhileRunning": "Token và cấu hình ứng dụng sẽ hiển thị khi máy chủ đang chạy."
+    "tokenShownWhileRunning": "Token và cấu hình ứng dụng sẽ hiển thị khi máy chủ đang chạy.",
+    "startFailedMarker": "Máy chủ MCP không khởi động được: ứng dụng không cập nhật được dấu an toàn (trong tệp cài đặt và cơ sở dữ liệu được mã hóa) nên đã không mở cổng. Hãy kiểm tra xem cả hai có ghi được không, rồi tắt và bật lại máy chủ.",
+    "markerNotStored": "Máy chủ MCP đang chạy, nhưng ứng dụng không lưu được dấu an toàn (vào tệp cài đặt và cơ sở dữ liệu được mã hóa). Token sẽ được làm mới một lần ở lần khởi động tiếp theo; khi đó các máy khách MCP cần token mới. Hãy kiểm tra xem cả hai có ghi được không."
   },
   "firstRunNotice": {
     "title": "Trước khi bắt đầu",
@@ -873,6 +884,10 @@
     "unsafeStartTitle": "Vẫn bắt đầu chế độ nâng quyền?",
     "unsafeStartBody": "Đường dẫn sftp-server không thuộc sở hữu của root, cho phép nhóm hoặc người khác ghi, hoặc không thể kiểm tra. Ai có thể thay thế nó (hoặc một thư mục hay liên kết trên đường dẫn) sẽ trở thành root trên máy chủ này khi chế độ nâng quyền bắt đầu.",
     "unsafeStartConfirm": "Vẫn bắt đầu",
+    "unsafeStartModeNopasswd": "không có mật khẩu (sudo đã cho phép lệnh)",
+    "unsafeStartModePassword": "với mật khẩu sudo đã lưu",
+    "unsafeStartAuth": "Chế độ sudo: {{mode}}.",
+    "unsafeStartAuthChanged": "Đã thay đổi: câu hỏi trước trong phiên này dành cho “{{mode}}”.",
     "failureTitle": "Không thể dùng quyền nâng cao",
     "sudoersIntro": "Chế độ nâng cao cần một quy tắc sudo không mật khẩu cho sftp-server trên máy chủ. Dòng này phù hợp với máy chủ và tài khoản đăng nhập này:",
     "sudoersHowTo": "Thêm nó trên máy chủ, ví dụ bằng “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1217,6 +1232,7 @@
       "folderBody": "đã tồn tại dưới dạng thư mục và không thể thay thế."
     },
     "folderUpload": {
+      "notPrivateEntry": "chưa tải lên: người dùng khác có thể ghi vào thư mục chứa nó hoặc thư mục phía trên, hoặc đường dẫn đi qua một liên kết",
       "conflictTitle": "Ghi đè các tệp trong thư mục?",
       "conflictBody": "Việc tải “{{name}}” lên sẽ ghi đè {{count}} tệp này trên máy chủ. Không có gì bị ghi đè nếu bạn chưa xác nhận.",
       "summaryTitle": "Tải thư mục lên: “{{name}}”",
@@ -1644,6 +1660,20 @@
       "what": "Dữ liệu",
       "local": "Hiện tại",
       "file": "Sao lưu",
+      "security": {
+        "heading": "Bản sao lưu này thay đổi các cài đặt bảo mật sau:",
+        "weaker": "yếu hơn",
+        "on": "bật",
+        "off": "tắt",
+        "unset": "mặc định",
+        "unknownProvider": "một nhà cung cấp không xác định",
+        "providerNameInFile": "tên ghi trong bản sao lưu",
+        "unreadable": "Không thể đọc cài đặt bảo mật hiện tại của bạn nên không thể so sánh. Mọi cài đặt mà bản sao lưu này thay đổi hoặc xóa đều được liệt kê là có thể yếu hơn.",
+        "entries_other": "{{count}} mục",
+        "keys": {
+          "localServerTags": "Thẻ của máy chủ cục bộ"
+        }
+      },
       "sessions": "Phiên đang mở sẽ bị đóng: {{count}}",
       "safety": "Dữ liệu hiện tại được lưu trước vào {{dir}}. Máy chủ của bạn chuyển vào thư mục mới “Previous data” kèm ngày hôm nay.",
       "pickDirTitle": "Chọn thư mục cho bản sao lưu an toàn",
@@ -1663,7 +1693,7 @@
       "counts": "Đã khôi phục: {{servers}} máy chủ, {{groups}} thư mục, {{rules}} quy tắc, {{notes}} ghi chú, {{aiProviders}} nhà cung cấp AI.",
       "safety": "Bản sao lưu an toàn của dữ liệu trước đó: {{path}}",
       "folder": "Các máy chủ trước đây của bạn nằm trong thư mục “{{name}}”.",
-      "hostKeysPending": "Khóa máy chủ tin cậy sẽ được bổ sung ở lần khởi động tiếp theo.",
+      "hostKeysRestart": "Hãy khởi động lại Smart SSH để các khóa máy chủ tin cậy đã khôi phục có hiệu lực. Cho đến lúc đó, các kết nối tới máy chủ bị từ chối.",
       "done": "Xong"
     },
     "errors": {
@@ -1671,6 +1701,7 @@
       "typo": "Mã có lỗi chính tả.",
       "notBackup": "Đây không phải tệp sao lưu Smart SSH. Danh sách máy chủ định dạng ssh_config được nhập từ danh sách máy chủ.",
       "newerVersion": "Bản sao lưu này do phiên bản Smart SSH mới hơn tạo ra. Hãy cập nhật ứng dụng rồi thử lại.",
+      "importChanged": "Dữ liệu hoặc cài đặt bảo mật của bạn đã thay đổi khi hộp thoại đang mở nên không có gì được nhập. Hãy chọn lại tệp và bắt đầu nhập lại.",
       "failed": "Thao tác thất bại. Không có gì thay đổi."
     }
   },

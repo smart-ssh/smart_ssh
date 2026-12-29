@@ -126,11 +126,12 @@ pub(crate) use chat_turn::{
 };
 
 // Nur `confirmation_explain` ruft dies auf.
+pub(crate) use action_exec::preview_token as outgoing_preview_token;
 pub(crate) use action_exec::state_independent_escalation_code;
 #[cfg(any(test, feature = "test-support"))]
 pub use action_exec::{decide_proposed_command, ProposedCommandDecision};
 pub use action_exec::{handle_mcp_action_proposed, ApprovalObserver, NoApprovalObserver};
-pub(crate) use outgoing::outgoing_scope;
+pub(crate) use outgoing::{outgoing_scope, preview_text as outgoing_preview_text};
 
 pub use notes::{
     backfill_missing_chat_titles, execute_note_shrink_request, fallback_title_from_message,

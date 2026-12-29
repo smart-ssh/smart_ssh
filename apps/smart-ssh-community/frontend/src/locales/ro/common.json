@@ -103,7 +103,6 @@
       "hint": "Unde își stochează această instanță datele. Doar afișare — conținutul fișierelor nu este arătat.",
       "database": "Bază de date",
       "logs": "Jurnale",
-      "hostKeys": "Chei de host",
       "wrappingFile": "Fișierul cheii parolei principale",
       "mcpSettings": "Setări MCP",
       "speechModels": "Modele vocale",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "Setați o aplicație locală pentru fiecare extensie de fișier, folosită la „Deschide local”. Fără o intrare se folosește aplicația implicită a sistemului de operare.",
     "extensionLabel": "Extensie de fișier",
-    "appPathPlaceholder": "Calea către aplicație",
-    "browse": "Răsfoiește…",
+    "chooseProgram": "Alege programul…",
     "remove": "Elimină rândul",
     "addRow": "+ Asociere",
-    "save": "Salvează",
-    "saved": "Salvat!",
-    "saveFailed": "Salvarea a eșuat.",
     "loadFailed": "Asocierile tipurilor de fișiere nu au putut fi încărcate.",
-    "pickAppTitle": "Selectați aplicația"
+    "pickAppTitle": "Selectați aplicația",
+    "invalidExtension": "Introdu o singură extensie, de exemplu .conf – fără spații, bare oblice sau alte puncte."
   },
   "featureLocked": {
     "title": "Această funcție necesită un abonament plătit",
@@ -406,6 +402,9 @@
     "expiredTimeout": "Fără răspuns la timp, eliminată. Nu s-a executat nimic.",
     "expiredUnknown": "Cererea nu mai este în așteptare. Nu s-a executat nimic.",
     "outgoingPreview": "Se va rula ca",
+    "outgoingPreviewPending": "Se verifică ce va rula…",
+    "outgoingPreviewEmpty": "(text gol)",
+    "outgoingPreviewFailed": "Nu s-a putut verifica ce va fi executat. Editați din nou comanda pentru a reîncerca sau respingeți-o.",
     "usesStoredSudoPassword": "Rulează cu parola sudo stocată.",
     "writeMayUseStoredSudoPassword": "Dacă lipsește permisiunea de scriere, aplicația scrie cu parola sudo stocată (sudo).",
     "takeIntoNote": "Preia în notiță",
@@ -439,7 +438,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Comandă — editabilă",
-    "hiddenCharsHint": "Conține caractere ascunse afișate ca secvențe escape; la editare, sunt trimise așa cum sunt scrise.",
+    "hiddenCharsHint": "Conține caractere ascunse afișate ca secvențe escape. După o modificare, elimină-le pentru a rula comanda.",
+    "hiddenCharsBlocked": "Comanda modificată conține caractere ascunse sau secvențele lor escape: {{escapes}}. Elimină-le pentru a o rula.",
     "execute": "Execută",
     "deny": "Refuză",
     "scopeThisServer": "Acest server",
@@ -456,7 +456,7 @@
       "exact": "Identic: {{patterns}}",
       "exactPerSegment": "Identic pe părți: {{patterns}}",
       "pathScoped": "Același director: {{patterns}}",
-      "lastArgOpen": "Orice ultim argument: {{patterns}}",
+      "lastArgOpen": "Orice alte argumente: {{patterns}}",
       "subcommand": "Toate apelurile `{{names}}`: {{patterns}}",
       "tool": "Toate apelurile `{{names}}`: {{patterns}}"
     },
@@ -638,6 +638,7 @@
     "SSH_SESSION_CLOSED": "Conexiunea cu serverul s-a pierdut. Reconectați-vă pentru a continua.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Conexiune anulată deoarece cheia de host nu a fost confirmată. Dacă aveți încredere în server, conectați-vă din nou și verificați amprenta.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Solicitarea pentru cheia de host nu a primit răspuns la timp; cheia nu a fost acceptată. Conectați-vă din nou.",
+    "HOST_KEYS_RESTART_REQUIRED": "Cheile de gazdă de încredere nu au putut fi reîncărcate după un import. Reporniți Smart SSH, apoi încercați din nou.",
     "SSH_CONNECTION_ABANDONED": "Încercarea de conectare a fost anulată (de ex. aplicația s-a reîncărcat cât timp solicitarea cheii de host era deschisă). Conectați-vă din nou.",
     "SSH_CONNECT_CANCELLED": "Conexiune anulată.",
     "AI_AUTH_FAILED": "Autentificarea la furnizorul de IA a eșuat – verificați cheia API",
@@ -695,6 +696,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risc evaluat ca roșu sau care nu a putut fi evaluat fiabil (de ex. prea lung) – necesită întotdeauna confirmare",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Actualizările notițelor necesită întotdeauna confirmare",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Scrierile de fișiere necesită întotdeauna confirmare",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Calea fișierului nu este o cale absolută simplă și necesită întotdeauna confirmare",
+    "FILTER_FILE_PATH_NUL": "Calea fișierului conține un caracter NUL, așa că acțiunea este refuzată",
     "GROUP_SELF_PARENT": "Un grup nu poate fi propriul grup părinte",
     "GROUP_CYCLE_DETECTED": "Ciclu: grupul părinte selectat este un subgrup al acestui grup",
     "SERVER_PASSWORD_REQUIRED": "Parola este obligatorie",
@@ -735,12 +738,20 @@
     "SESSION_NOT_FOUND": "Această sesiune nu mai este deschisă. Deschide-o din nou din lista de servere.",
     "SSH_SFTP_ALREADY_EXISTS": "Există deja un fișier sau un dosar cu acest nume",
     "SSH_SFTP_TREE_CHANGED": "Folderul s-a schimbat în timpul acțiunii (un folder din el a fost înlocuit); acțiunea s-a oprit acolo. Verificați folderul, apoi rulați din nou acțiunea",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Cu drepturi ridicate, un dosar este încărcat numai acolo unde niciun alt utilizator nu poate scrie. Un alt utilizator poate scrie în destinație, într-un dosar din ea sau de deasupra ei, calea trece printr-un link sau utilizatorul țintă nu a putut fi determinat. Niciun fișier nu a fost încărcat. Alegeți altă destinație sau încărcați fără drepturi ridicate",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Fișierul este mai mare decât dimensiunea raportată (de ex. un fișier special din /proc); copia de rezervă a fost oprită, iar fișierul nu a fost modificat",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. O copie temporară nu a putut fi ștearsă și poate fi încă pe server: {{paths}}. Verifică-o, apoi șterge-o tu însuți.",
+    "LEFTOVER_ON_SERVER_few": "{{error}}. Niște copii temporare nu au putut fi șterse și pot fi încă pe server: {{paths}}. Verifică-le, apoi șterge-le tu însuți.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Niște copii temporare nu au putut fi șterse și pot fi încă pe server: {{paths}}. Verifică-le, apoi șterge-le tu însuți.",
     "SSH_SFTP_BACKUP_CHANGED": "Fișierul s-a modificat în timpul copierii de rezervă, deci copierea a fost oprită și fișierul nu a fost scris",
+    "OUTGOING_PREVIEW_CHANGED": "Textul care ar fi fost trimis s-a schimbat după afișarea previzualizării, așa că nu s-a rulat nimic. Verifică noua previzualizare și rulează din nou comanda.",
+    "EDIT_RULES_UNAVAILABLE": "Regulile de filtrare nu au putut fi citite pentru comanda editată, așa că nu s-a rulat nimic. Comanda poate fi propusă din nou.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Datele curente ale serverului nu au putut fi citite sau s-au schimbat în timpul verificării comenzii editate, așa că nu s-a rulat nimic. Comanda poate fi propusă din nou.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Fișierul cheie nu a fost găsit pe acest dispozitiv",
     "SSH_NO_COMMON_ALGORITHM": "Niciun algoritm SSH în comun cu serverul. Software-ul lui SSH este prea vechi sau prea restrictiv. Actualizează-l sau activează algoritmi moderni.",
     "EDIT_COPY_PROGRAM_REFUSED": "Acest program nu poate fi folosit pentru un tip de fișier: este un shell, interpretor, terminal, planificator sau lansator, este un script rulat de un interpretor sau nu este un fișier de program, se află în folderele proprii ale aplicației sau în folderul de descărcări, sau nu a fost găsit. Alege altă aplicație în Setări → Fișiere.",
     "EDIT_COPY_PROGRAM_TYPE": "Acest tip de fișier poate rula ca program, de aceea nu se deschide cu aplicația implicită. Setați o aplicație pentru acest tip în Setări → Fișiere.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Numele acestui fișier conține un caracter de control (de exemplu o trecere la rând nou), deci fișierul nu este deschis, copiat sau descărcat. Redenumiți fișierul pe server și încercați din nou.",
     "EDIT_COPY_NO_PROGRAM": "Niciun program de pe acest computer nu deschide acest tip de fișier. Setați o aplicație pentru acest tip în Setări → Fișiere."
   },
   "mcpServer": {
@@ -767,7 +778,9 @@
     "startFailed": "Serverul MCP nu a putut porni.",
     "tokenRenewedAfterFailure": "Tokenul a fost reînnoit și va fi reînnoit din nou la pornirea serverului, deci o copie interceptată nu mai folosește la nimic. Introdu tokenul în clienții tăi MCP abia după ce serverul rulează.",
     "tokenNotRenewedAfterFailure": "Tokenul nu a putut fi reînnoit, așa că serverul rămâne oprit. Oprește-l și pornește-l din nou pentru a reîncerca.",
-    "tokenShownWhileRunning": "Tokenul și configurația clientului apar după ce serverul rulează."
+    "tokenShownWhileRunning": "Tokenul și configurația clientului apar după ce serverul rulează.",
+    "startFailedMarker": "Serverul MCP nu a putut porni: aplicația nu a putut actualiza marcajul de siguranță (din fișierul de setări și din baza de date criptată) și de aceea nu a deschis portul. Verifică dacă se poate scrie în amândouă, apoi oprește și repornește serverul.",
+    "markerNotStored": "Serverul MCP rulează, dar aplicația nu a putut salva marcajul de siguranță (în fișierul de setări și în baza de date criptată). Tokenul este reînnoit o dată la următoarea pornire; clienții MCP vor avea atunci nevoie de noul token. Verifică dacă se poate scrie în amândouă."
   },
   "firstRunNotice": {
     "title": "Înainte de a începe",
@@ -887,6 +900,10 @@
     "unsafeStartTitle": "Porniți totuși modul elevat?",
     "unsafeStartBody": "Calea sftp-server nu aparține lui root, poate fi scrisă de grup sau de alții ori nu a putut fi verificată. Cine o poate înlocui (sau un dosar ori o legătură de pe cale) devine root pe acest server când pornește modul elevat.",
     "unsafeStartConfirm": "Pornește totuși",
+    "unsafeStartModeNopasswd": "fără parolă (sudo permite deja comanda)",
+    "unsafeStartModePassword": "cu parola sudo salvată",
+    "unsafeStartAuth": "Mod sudo: {{mode}}.",
+    "unsafeStartAuthChanged": "Modificat: întrebarea anterioară din această sesiune era pentru „{{mode}}”.",
     "failureTitle": "Drepturile ridicate nu sunt posibile",
     "sudoersIntro": "Modul cu drepturi ridicate necesită pe server o regulă sudo fără parolă pentru sftp-server. Această linie corespunde acestui server și acestei autentificări:",
     "sudoersHowTo": "Adăugați-o pe server, de ex. cu „sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1237,6 +1254,7 @@
       "folderBody": "există deja ca dosar și nu poate fi înlocuit."
     },
     "folderUpload": {
+      "notPrivateEntry": "neîncărcat: alt utilizator poate scrie în dosarul acestui element sau într-unul superior, sau calea trece printr-un link",
       "conflictTitle": "Suprascrieți fișierele din folder?",
       "conflictBody": "Încărcarea „{{name}}” ar suprascrie aceste {{count}} fișiere de pe server. Nimic nu este suprascris fără confirmarea dvs.",
       "summaryTitle": "Încărcare folder: „{{name}}”",
@@ -1668,6 +1686,22 @@
       "what": "Date",
       "local": "Acum",
       "file": "Copie",
+      "security": {
+        "heading": "Această copie de rezervă modifică aceste setări de securitate:",
+        "weaker": "mai slab",
+        "on": "activat",
+        "off": "dezactivat",
+        "unset": "implicit",
+        "unknownProvider": "un furnizor necunoscut",
+        "providerNameInFile": "numele din copia de rezervă",
+        "unreadable": "Setările tale de securitate actuale nu au putut fi citite, deci nu au putut fi comparate. Fiecare setare pe care această copie de rezervă o modifică sau o elimină este listată ca posibil mai slabă.",
+        "entries_one": "{{count}} intrare",
+        "entries_few": "{{count}} intrări",
+        "entries_other": "{{count}} de intrări",
+        "keys": {
+          "localServerTags": "Etichetele serverului local"
+        }
+      },
       "sessions": "Sesiuni deschise care vor fi închise: {{count}}",
       "safety": "Datele curente se salvează mai întâi în {{dir}}. Serverele dvs. se mută într-un folder nou numit “Previous data”, cu data de azi.",
       "pickDirTitle": "Alege un folder pentru copia de siguranță",
@@ -1687,7 +1721,7 @@
       "counts": "Restaurat: {{servers}} servere, {{groups}} foldere, {{rules}} reguli, {{notes}} notițe, {{aiProviders}} furnizori AI.",
       "safety": "Copie de siguranță a datelor anterioare: {{path}}",
       "folder": "Serverele dvs. anterioare sunt în folderul “{{name}}”.",
-      "hostKeysPending": "Cheile de gazdă de încredere se completează la următoarea pornire.",
+      "hostKeysRestart": "Reporniți Smart SSH pentru ca cheile de gazdă de încredere restaurate să fie aplicate. Până atunci, conexiunile la servere sunt refuzate.",
       "done": "Gata"
     },
     "errors": {
@@ -1695,6 +1729,7 @@
       "typo": "Codul conține o greșeală de scriere.",
       "notBackup": "Acesta nu este un fișier de copie Smart SSH. Listele de servere în format ssh_config se importă din lista de servere.",
       "newerVersion": "Această copie a fost creată de o versiune mai nouă a Smart SSH. Actualizați aplicația și încercați din nou.",
+      "importChanged": "Datele sau setările tale de securitate s-au schimbat cât timp dialogul era deschis, deci nu s-a importat nimic. Alege din nou fișierul și pornește din nou importul.",
       "failed": "Operația a eșuat. Nu s-a schimbat nimic."
     }
   },

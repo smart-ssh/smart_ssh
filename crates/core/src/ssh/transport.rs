@@ -9,9 +9,10 @@ use super::types::{CommandOutput, ExecOutcome, ExecOutputSink, PtySize, RemoteEn
 /// carries the password.
 #[derive(Debug)]
 pub enum SudoPromptError {
-    /// The prompt marker did not appear in time (sudo did not ask).
+    /// The prompt marker did not arrive as the whole last line of stderr in
+    /// time (sudo did not ask).
     NoPrompt,
-    /// The marker appeared a second time: sudo rejected the password.
+    /// The marker arrived a second time: sudo rejected the password.
     WrongPassword,
     /// sudo reported that the command is not allowed (first stderr line).
     NotAllowed(String),
@@ -62,6 +63,7 @@ pub trait SshTransport: Send + Sync {
         Ok(ExecOutcome {
             output: self.execute(command).await?,
             cancelled: false,
+            sudo_password_written: None,
         })
     }
     /// Wie [`execute_with_stdin`](Self::execute_with_stdin), aber abbrechbar
@@ -76,6 +78,7 @@ pub trait SshTransport: Send + Sync {
         Ok(ExecOutcome {
             output: self.execute_with_stdin(command, stdin).await?,
             cancelled: false,
+            sudo_password_written: None,
         })
     }
     /// Like [`execute_cancellable`](Self::execute_cancellable) /
@@ -122,10 +125,12 @@ pub trait SshTransport: Send + Sync {
     /// Spec 0018, Abschnitt 5: like [`start_exec`](Self::start_exec) for a
     /// command of the form `sudo -S -p '<marker>' -v && printf '%s\n'
     /// '<done>' && sudo -n …`. While the command runs, the transport writes
-    /// `password` plus `\n` exactly once, and only when `marker` appears on
-    /// stderr before anything came on stdout (the done marker is the first
+    /// `password` plus `\n` exactly once, and only when `marker` is the whole
+    /// last line of stderr (it starts the output or a line and nothing follows
+    /// it; a shell echoing or tracing the command line prints it after other
+    /// text) before anything came on stdout (the done marker is the first
     /// stdout); stdin is closed right after it. If stdout comes first, the
-    /// command ends, or the marker does not appear in time, stdin is closed
+    /// command ends, or such a marker does not arrive in time, stdin is closed
     /// with nothing written. `Ok(None)` (default): not supported; the caller
     /// then runs the command with stdin closed at once and never hands the
     /// password over.
@@ -226,8 +231,9 @@ pub trait SshTransport: Send + Sync {
     }
     /// Issue #1191: like [`open_sftp_via_exec`](Self::open_sftp_via_exec) for
     /// `sudo -S -k -p '<marker>' …`. The transport reads stderr until
-    /// `marker` appears and only then writes `password` plus `\n` to the
-    /// channel, exactly once; if the marker does not appear in time the
+    /// `marker` is its whole last line (never after other text on a line, as
+    /// in an echoed or traced command line) and only then writes `password`
+    /// plus `\n` to the channel, exactly once; if that does not happen in time the
     /// channel is closed without a single password byte written. Default:
     /// not supported.
     async fn open_sftp_via_exec_with_sudo_password(
@@ -407,9 +413,12 @@ pub trait SftpSession: Send {
         offset: u64,
         len: usize,
     ) -> Result<Vec<u8>, SshError>;
-    /// Issue #921: writes `data` to `path` at `offset`. With `truncate` the
-    /// file is created or emptied first (first chunk of an upload, also for
-    /// an empty file); without it the existing file is opened as is.
+    /// Issue #921: writes `data` to `path` at `offset`, opening the file by
+    /// name for this one call. With `truncate` the file is created or emptied
+    /// first; without it the existing file is opened as is. Nothing keeps two
+    /// calls on the same file: the upload does not use it but writes every
+    /// part through one handle ([`Self::create_file_exclusive_writer`],
+    /// [`Self::create_file_writer`], issue #2270).
     async fn write_range(
         &mut self,
         path: &str,
@@ -488,7 +497,22 @@ pub trait SftpSession: Send {
     /// that replaces the name afterwards (a symlink) can redirect them
     /// (issue #1785). A failing create (existing name of any kind) returns
     /// the same errors as `create_file_exclusive` and creates nothing.
+    /// Here and in [`create_file_writer`](Self::create_file_writer), a refusal
+    /// the server answered with is one of the errors of
+    /// [`SshError::is_refused_open`], and a failure before the request was sent
+    /// is one of [`SshError::is_unsent_open`].
     async fn create_file_exclusive_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError>;
+    /// Opens `path` for a full rewrite and keeps the handle open: SFTP `OPEN`
+    /// with CREATE|TRUNC|WRITE, so an existing file is emptied and a missing
+    /// one created. Like the exclusive writer, writes go through the handle,
+    /// never through a second open by name. Used by an upload whose overwrite
+    /// the user confirmed (issue #2270); without that confirmation callers use
+    /// [`create_file_exclusive_writer`](Self::create_file_exclusive_writer).
+    /// There is no fallback to another open mode when a server refuses this one.
+    async fn create_file_writer(
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError>;
@@ -511,8 +535,8 @@ pub trait SftpSession: Send {
     async fn set_owner(&mut self, path: &str, uid: u32, gid: u32) -> Result<(), SshError>;
 }
 
-/// Handle of a file created by
-/// [`SftpSession::create_file_exclusive_writer`] (issue #1785).
+/// Handle of a file opened by [`SftpSession::create_file_exclusive_writer`]
+/// (issue #1785) or [`SftpSession::create_file_writer`] (issue #2270).
 #[async_trait]
 pub trait ExclusiveFileWriter: Send {
     /// Writes `data` at `offset` through the open handle.

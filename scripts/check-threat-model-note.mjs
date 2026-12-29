@@ -28,20 +28,10 @@ export function parseSecurityPaths(text) {
     .filter((l) => l !== "" && !l.startsWith("#"));
 }
 
-export function isTestFile(file) {
-  const base = file.split("/").pop() ?? "";
-  return (
-    file.split("/").slice(0, -1).includes("tests") ||
-    base === "tests.rs" ||
-    /^tests_.*\.rs$/.test(base) ||
-    /_tests\.rs$/.test(base) ||
-    /\.test\.tsx?$/.test(base)
-  );
-}
-
 /**
- * Test code inside a security-critical prefix (stricter than `isTestFile`,
- * which other scripts use for non-security purposes): only a crate's top-level
+ * Test code inside a security-critical prefix (stricter than the shared `isTestFile` in test-files.mjs,
+ * which other scripts use for non-security purposes; this script imports no
+ * sibling module because CI runs a copy of it from the base branch): only a crate's top-level
  * `tests/` folder (`crates/<name>/tests/…`) and `*.test.ts(x)` files. Files
  * named `tests.rs`, `tests_*.rs` or `*_tests.rs` under `src/` are production
  * modules here.

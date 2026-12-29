@@ -39,7 +39,8 @@ Zielserver abgelegt.
   automatisch eingespeist.
 - Das gespeicherte Sudo-Passwort dient zusätzlich dem Dateibrowser mit
   erhöhten Rechten (Spec 0067, A1): nur wenn sudo für `sftp-server` ein
-  Passwort verlangt, nur nach einem Prompt-Marker und ohne Passwort-Dialog.
+  Passwort verlangt, nur wenn der Prompt-Marker die ganze letzte Zeile von
+  stderr ist, und ohne Passwort-Dialog.
   Ebenso dient es dem rekursiven Löschen, chmod und chown dieses Browsers,
   die als ein sudo-Befehl auf dem Server laufen (Spec 0054, Teil 3): in der
   Form aus Abschnitt 5 (`sudo -v` mit Prompt-Marker, dann der Befehl mit
@@ -133,7 +134,14 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    hinterlegt ist, hängt die App an die Fehlerausgabe einen Hinweis an, warum
    das Passwort nicht half: Das Kommando war kein einzelner einfacher
    `sudo`-Aufruf, oder `sudo` hat nicht mit seiner üblichen Passwortabfrage
-   gefragt (nicht rechtzeitig mit ihrer üblichen Passwortabfrage). Der
+   gefragt (nicht rechtzeitig mit ihrer üblichen Passwortabfrage). Ob die
+   Abfrage angenommen und das Passwort gesendet wurde, meldet der Transport
+   selbst; wurde es nicht gesendet, erscheint der Hinweis auch dann, wenn der
+   Prompt-Marker irgendwo in der Ausgabe steht (etwa nach Text ohne
+   Zeilenumbruch unmittelbar vor der Abfrage, dann ist er nicht die ganze
+   letzte Zeile). Hat `sudo` seine Prüfung ohne Passwort bestanden
+   (zwischengespeicherte Anmeldedaten, NOPASSWD), bleibt der Hinweis aus.
+   Meldet ein Transport nichts, entscheidet wie bisher die Ausgabe. Der
    Hinweis nennt für Umleitungen oder mehrere Schritte als root einen
    einzelnen Aufruf wie `sudo sh -c '…'` oder das Werkzeug zum Schreiben
    von Dateien. Der System-Prompt nennt der KI dieselbe Regel (nur ein
@@ -170,6 +178,18 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   weiterhin für jedes Kommando, das mit `sudo` oder `doas` beginnt, solange
   ein Sudo-Passwort hinterlegt ist, auch wenn es das Passwort nach Abschnitt 5
   nicht erhält.
+- Das hinterlegte Passwort wird nur verwendet, wenn es bereits hinterlegt war,
+  als über das Kommando entschieden wurde (Hinweis im Bestätigungsdialog und
+  automatische Ausführung). Wird es erst danach hinterlegt (etwa weil eine
+  neue Verbindung es neu lädt), läuft das Kommando ohne Passwort, auch nach
+  der Bestätigung durch den Nutzer; das Ergebnis nennt den Grund. Wurde es
+  seither entfernt, läuft das Kommando ebenfalls ohne. Ein vom Nutzer
+  bearbeitetes Kommando erhält das Passwort nur, wenn schon der Dialog es
+  angekündigt hat und es noch hinterlegt ist. Hinweis und tatsächliche
+  Verwendung stimmen so immer überein; die Bindung kann das Passwort nur
+  zurückhalten, nie hinzufügen. Nur das Vorhandensein zählt, nicht
+  der Wert: Ein geändertes Passwort ändert daran nichts. Der Nutzer fordert das Kommando danach neu
+  an.
 
 ## 8. Sicherheitszusagen
 
@@ -184,9 +204,9 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
     Senden endet mit dem ersten Byte auf der Standardausgabe, und der
     Fertig-Marker ist dieses Byte. Ein Prompt-Marker, den das gestartete
     Programm selbst ausgibt, kommt deshalb immer zu spät. Direkt nach dem
-    Senden wird die Standardeingabe geschlossen; erscheint der Prompt-Marker
-    nicht, wird nichts gesendet. Andere Teile einer Kommandozeile und das
-    Programm, das `sudo` startet, erhalten es nie.
+    Senden wird die Standardeingabe geschlossen; ist der Prompt-Marker nicht
+    die ganze letzte Zeile von stderr, wird nichts gesendet. Andere Teile einer
+    Kommandozeile und das Programm, das `sudo` startet, erhalten es nie.
   - **Start des erhöhten `sftp-server`** (Spec 0067): ein eigener Ablauf
     ohne `sudo -v` und ohne Fertig-Marker. Das Passwort wird einmal
     geschrieben, und nur, wenn der Prompt-Marker die ganze letzte Zeile der

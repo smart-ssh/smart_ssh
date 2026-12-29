@@ -33,10 +33,14 @@ fn io_err(context: &str, err: std::io::Error) -> SshError {
     SshError::ChannelError(format!("{context}: {err}"))
 }
 
-/// `sh -c <command>` (Unix) / `cmd /C <command>` (Windows) — dieselbe
+/// `sh -c <command>` (Unix) / `cmd /S /C "<command>"` (Windows) — dieselbe
 /// Semantik wie ein SSH-`exec`-Channel, der ebenfalls das Kommando
 /// unverändert an die Login-Shell des Zielsystems übergibt (Spec 0032,
-/// Abschnitt 2).
+/// Abschnitt 2). Unter Windows geht die Kommandozeile per `raw_arg` an
+/// `cmd.exe`: `Command::arg` würde ein `"` im Kommando nach den Regeln der
+/// MS-C-Runtime als `\"` kodieren, die `cmd.exe` nicht kennt. Mit `/S` entfernt
+/// `cmd.exe` genau das äußere Anführungszeichenpaar und lässt den Rest
+/// unverändert.
 fn shell_command(command: &str) -> Command {
     #[cfg(unix)]
     {
@@ -46,8 +50,11 @@ fn shell_command(command: &str) -> Command {
     }
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
         let mut cmd = Command::new("cmd");
-        cmd.arg("/C").arg(command);
+        cmd.as_std_mut()
+            .raw_arg("/S /C")
+            .raw_arg(format!("\"{command}\""));
         cmd
     }
 }
@@ -234,7 +241,7 @@ async fn kill_tree_now(child: &mut Child, pid: Option<u32>) {
 /// Abschnitt 2): `$SHELL` unter Unix (Fallback `/bin/sh`, falls die
 /// Umgebungsvariable fehlt — z. B. in einer minimalen Prozessumgebung),
 /// `powershell.exe` unter Windows (moderner Standard, im Gegensatz zu
-/// `cmd.exe` für `execute()` oben — dort bewusst `cmd /C` als kleinster
+/// `cmd.exe` für `execute()` oben — dort bewusst `cmd /S /C` als kleinster
 /// gemeinsamer Nenner für ein einzelnes Kommando, hier PowerShell als
 /// interaktive Shell, näher an dem, was ein Windows-Nutzer heute meist tatsächlich nutzt).
 fn default_shell_command() -> CommandBuilder {
@@ -402,6 +409,7 @@ impl LocalTransport {
                     truncated,
                 },
                 cancelled: true,
+                sudo_password_written: None,
             });
         }
 
@@ -440,6 +448,7 @@ impl LocalTransport {
         Ok(ExecOutcome {
             output,
             cancelled: false,
+            sudo_password_written: None,
         })
     }
 }

@@ -9,16 +9,19 @@
 //! konfigurierten `AiProvider` bleiben in `app_shell::risk_second_opinion`
 //! (Tauri-gebunden, in `app-shell`) — dieses Modul bekommt den fertigen
 //! `&dyn AiProvider` als Wert übergeben (Spec 0084, §4) und ist selbst
-//! Tauri-frei, damit `orchestration` (die einzigen Aufrufer,
-//! `action_exec::{escalate_data_risk, check_for_injected_instructions}`) es ohne
-//! Rückgriff auf `app-shell` benutzen kann.
+//! Tauri-frei, damit `orchestration` (Aufrufer in `action_exec`:
+//! `propose` und `injection`) es ohne Rückgriff auf `app-shell` benutzen
+//! kann.
+//!
+//! Die Text-Sammler für KI-Nebenanfragen (auch von Zusammenfassung, Titel und
+//! Notiz-Verkürzung genutzt) liegen in [`crate::side_call`].
 
-use futures::StreamExt;
+use crate::side_call::{collect_side_call_text, SideCallEnd};
 use unicode_normalization::UnicodeNormalization;
 
 use ssh_manager_core::ai::{
-    truncate_for_second_opinion, truncate_streams_for_second_opinion, AiError, AiEvent, AiProvider,
-    AiUsage, ChatMessage, MessageContent, NoExtensionSealer, OutputRedactor, RedactedContext, Role,
+    truncate_for_second_opinion, truncate_streams_for_second_opinion, AiProvider, AiUsage,
+    ChatMessage, MessageContent, NoExtensionSealer, OutputRedactor, RedactedContext, Role,
     SessionContext, DEFAULT_SECOND_OPINION_MAX_LEN,
 };
 use ssh_manager_core::risk::RiskLevel;
@@ -120,9 +123,8 @@ fn build_second_opinion_context(system_prompt: &str, input: SecondOpinionInput) 
 }
 
 /// Issue #102: Ergebnis eines Nebenaufrufs (Zweitmeinung, Injection-Check).
-/// Trennt "Urteil", "kein erkennbares Urteil" und "Provider-Fehler" — vorher
-/// fielen alle drei in `None` zusammen, und ein ausgefallener Provider war
-/// vom Ergebnis "geprüft, unauffällig" nicht zu unterscheiden.
+/// Trennt "Urteil", "kein erkennbares Urteil" und "Provider-Fehler", damit ein
+/// ausgefallener Provider nie wie "geprüft, unauffällig" aussieht.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SideCallOutcome<V> {
     /// Die Antwort enthielt ein erkennbares Urteil samt Begründung.
@@ -148,116 +150,6 @@ fn outcome_from_parsed<V>(parsed: Option<(V, String)>) -> SideCallOutcome<V> {
         Some((verdict, reason)) => SideCallOutcome::Verdict(verdict, reason),
         None => SideCallOutcome::NoVerdict,
     }
-}
-
-/// How a side-call stream ended (Issue #1006); each caller maps it itself.
-pub(crate) enum SideCallEnd {
-    Done,
-    Truncated,
-    Refused,
-    Error(AiError),
-    /// No terminal event.
-    StreamEnded,
-}
-
-/// Shared collector for text-only AI side calls: sends `context` to
-/// `provider`, appends `TextDelta`s,
-/// ignores events a side call never expects (no tool schemas, no web tools)
-/// and hands each `RequestUsage` to `on_usage` **as it arrives**, so callers
-/// running under a timeout keep the usage when the timeout fires. A
-/// `ConfirmationRequested` is not ignored: it is resolved as cancelled on
-/// `provider`, because nobody can answer in a side call; see
-/// [`collect_session_side_call_text`] for ids open in a chat turn.
-pub(crate) async fn collect_side_call_text<F, Fut>(
-    provider: &dyn AiProvider,
-    context: ssh_manager_core::ai::RedactedContext,
-    on_usage: F,
-) -> (String, SideCallEnd)
-where
-    F: FnMut(AiUsage) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
-    collect_side_call(
-        provider,
-        context,
-        |request| {
-            provider.resolve_confirmation(
-                &request.request_id,
-                ssh_manager_core::ai::ConfirmationOutcome::Cancelled,
-            )
-        },
-        on_usage,
-    )
-    .await
-}
-
-/// [`collect_side_call_text`] on the session's own provider: a question whose
-/// id is open in the session's chat turn gets no outcome (the user's answer is
-/// the one outcome for that id), any other is cancelled.
-pub(crate) async fn collect_session_side_call_text<F, Fut>(
-    session: &crate::session::Session,
-    context: ssh_manager_core::ai::RedactedContext,
-    on_usage: F,
-) -> (String, SideCallEnd)
-where
-    F: FnMut(AiUsage) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
-    collect_side_call(
-        &*session.ai.provider,
-        context,
-        |request| session.refuse_provider_confirmation(request),
-        on_usage,
-    )
-    .await
-}
-
-/// `refuse` answers a `ConfirmationRequested` (nobody can answer in a side
-/// call; the caller decides how it is resolved).
-async fn collect_side_call<F, Fut>(
-    provider: &dyn AiProvider,
-    context: ssh_manager_core::ai::RedactedContext,
-    refuse: impl Fn(&ssh_manager_core::ai::ProviderConfirmation),
-    mut on_usage: F,
-) -> (String, SideCallEnd)
-where
-    F: FnMut(AiUsage) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
-    let mut stream = provider.send(context);
-    let mut text = String::new();
-    while let Some(event) = stream.next().await {
-        let end = match event {
-            AiEvent::TextDelta(delta) => {
-                text.push_str(&delta);
-                continue;
-            }
-            AiEvent::RequestUsage(usage) => {
-                on_usage(usage).await;
-                continue;
-            }
-            AiEvent::Done => SideCallEnd::Done,
-            AiEvent::TextTruncated => SideCallEnd::Truncated,
-            AiEvent::Refused => SideCallEnd::Refused,
-            AiEvent::Error(err) => SideCallEnd::Error(err),
-            // Issue #1639: unanswered means rejected, except an id that the
-            // session's chat turn holds open (`collect_session_side_call_text`).
-            AiEvent::ConfirmationRequested(request) => {
-                refuse(&request);
-                continue;
-            }
-            // Side calls offer no tools; stray events are ignored.
-            AiEvent::ActionProposed(_)
-            | AiEvent::WebActivity(_)
-            | AiEvent::ProviderActivity(_)
-            | AiEvent::WebContentIngested
-            | AiEvent::Usage { .. }
-            | AiEvent::Retrying { .. }
-            | AiEvent::InvalidToolCall { .. } => continue,
-        };
-        return (text, end);
-    }
-    (text, SideCallEnd::StreamEnded)
 }
 
 /// Fragt `provider` nach einer Zweitmeinung zur Daten-Risiko-Achse für
@@ -325,23 +217,21 @@ pub async fn fetch_second_opinion_with_usage(
 ///
 /// Grund (Spec 0074, §4.1): Beide Parser tragen eine Sicherheits-
 /// entscheidung, und dafür gilt im Projekt durchgehend „verschärfen, nie
-/// lockern" (ADR 0024, Spec 0026 Abschnitt 3). „Erste gewinnt" machte das
-/// Urteil von der **Wortstellung** abhängig — und die bestimmt bei einer
-/// Antwort, die den geprüften, nicht vertrauenswürdigen Inhalt zitiert,
-/// teilweise der Angreifer mit. Ein früh zitiertes „no" verdeckte so ein
-/// später ausgesprochenes „ja". Die Umstellung ist per Konstruktion
-/// monoton: Das Ergebnis ist nie niedriger als das des alten Parsers.
+/// lockern" (ADR 0024, Spec 0026 Abschnitt 3). „Erste gewinnt" würde das
+/// Urteil von der **Wortstellung** abhängig machen — und die bestimmt bei
+/// einer Antwort, die den geprüften, nicht vertrauenswürdigen Inhalt
+/// zitiert, teilweise der Angreifer mit. Ein früh zitiertes „no" könnte so
+/// ein später ausgesprochenes „ja" verdecken.
 ///
-/// Der Preis ist benannt und bewusst getragen (Spec 0074, §4.2): Umgekehrt
-/// kann zitierter Inhalt jetzt eine **falsche Eskalation** auslösen. Eine
+/// Der Preis ist benannt und bewusst getragen (Spec 0074, §4.2): Zitierter
+/// Inhalt kann eine **falsche Eskalation** auslösen. Eine
 /// falsche Eskalation ist sichtbar und korrigierbar, eine verschluckte
 /// nicht. Zeigt sich daraus Confirm-Fatigue, ist die Antwort ein
 /// strukturiertes Ausgabeformat — nicht ein Zurück zu „erste gewinnt".
 ///
 /// Die Begründung ist der Text nach dem Wort, das **gewonnen** hat; bei
-/// mehreren gleich hohen Urteilswörtern nach dem **ersten** davon, damit
-/// das bisherige Verhalten unverändert bleibt, solange nur ein
-/// Urteilswort vorkommt (Spec 0074, A4). Bleibt danach nichts Sinnvolles
+/// mehreren gleich hohen Urteilswörtern nach dem **ersten** davon (Spec
+/// 0074, A4). Bleibt danach nichts Sinnvolles
 /// übrig, wird stattdessen die volle Antwort als Begründung verwendet
 /// (besser eine unbeschnittene Antwort zeigen als eine leere Begründung).
 ///
@@ -605,10 +495,10 @@ fn sealed_text(context: &RedactedContext) -> Option<&str> {
 /// Kommt irgendwo in der Antwort ein `ja`/`yes` vor, ist das Ergebnis
 /// `true` — auch wenn davor ein `nein`/`no` steht (Spec 0074, A1).
 /// `false` nur, wenn ein `nein`/`no` vorkommt und **kein** `ja`/`yes`.
-/// Das ist genau die Lücke aus BL-0121: Dieser Parser bekommt die
+/// Dieser Parser bekommt die
 /// Begründung zu einem **vom Angreifer gestalteten** Text zu lesen; ein in
-/// der Begründung zitiertes „no" verschluckte bisher das eigentliche
-/// Urteil. `true > false` in Rusts `Ord` macht `true` hier zum
+/// der Begründung zitiertes „no" darf das eigentliche Urteil nicht
+/// verschlucken. `true > false` in Rusts `Ord` macht `true` hier zum
 /// eskalierenden Urteil, s. [`parse_escalating_verdict`].
 fn parse_injection_check(text: &str) -> Option<(bool, String)> {
     parse_verdict(text, |cleaned| match cleaned {

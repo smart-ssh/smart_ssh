@@ -5,16 +5,17 @@
 //! double quotes. A real shell also reads unquoted backslash escapes, `#`
 //! comments and backslash-newline line continuations, so an escaped quote
 //! (`echo \' ; rm -rf / ; echo \'`), a quote inside a comment or a
-//! continuation inside a program name (`r\<LF>m`) used to make the scanner
-//! see other commands than the shell runs.
+//! continuation inside a program name (`r\<LF>m`) would make a scanner of
+//! quotes alone see other commands than the shell runs.
 //!
 //! [`lex`] therefore rewrites a command into a canonical text the shell
 //! reads the same way, but which holds none of these constructs: an
 //! unquoted `\x` becomes `'x'` (`\'` becomes `"'"`), a line continuation is
 //! removed, and a comment is removed up to (not including) its newline. Every
 //! later step works on that text. Whether any such construct was present is
-//! reported; continuations, comments and backslashes inside backticks need a
-//! confirmation (fail closed, see [`opaque_syntax_reason`]), plain escapes
+//! reported; continuations, comments, backslashes inside backticks, a bad
+//! substitution and an evaluating expansion need a confirmation (fail
+//! closed, see [`opaque_syntax_reason`]), plain escapes
 //! are evaluated against the rules like quoted text.
 //!
 //! The lexer also follows the nesting the shell reads: a command list inside
@@ -63,9 +64,9 @@ pub(super) struct Lexed {
     /// A parameter expansion other than `${name}`, `${digits}` or a special
     /// parameter (subscript, offset, indirection, transformation, ...), an
     /// arithmetic expansion `$[...]`, or an unquoted `$` before `,` or `}`,
-    /// which brace expansion can turn into one of them. bash may evaluate the content of a
-    /// variable in it as an arithmetic expression or a prompt string, which
-    /// can run commands the text does not show.
+    /// which brace expansion can turn into one of them. bash may evaluate
+    /// the content of a variable in it as an arithmetic expression or a
+    /// prompt string, which can run commands the text does not show.
     pub(super) evaluating_expansion: bool,
     /// Per char: in the top-level command list, outside any quote,
     /// expansion or substitution. Only there do operators split segments.
@@ -136,8 +137,10 @@ struct List {
     case: Case,
     /// A new word begins here; only there does `#` start a comment.
     word_start: bool,
-    /// A command begins here; only there are `case`, `esac`, `{` and `}`
-    /// reserved words.
+    /// A command begins here; only there are reserved words (`case`, `esac`,
+    /// `{`, `}` and `COMMAND_PREFIX_WORDS`) recognised. Inside a `case`, `in`
+    /// is recognised after the subject and `esac` at the start of a pattern
+    /// list (see `in_case`).
     command_start: bool,
 }
 
@@ -864,8 +867,10 @@ fn find_char(chars: &[char], from: usize, target: char) -> Option<usize> {
 
 /// Fail closed (Spec 0002, Abschnitt 4.4): a line continuation, a comment
 /// or a backslash inside backticks makes the text differ from what the
-/// engine evaluates (or, in backticks, leaves a nesting unresolved), so such
-/// a command needs at least a confirmation. A plain unquoted backslash
+/// engine evaluates (or, in backticks, leaves a nesting unresolved); a bad
+/// substitution or an evaluating expansion ([`Lexed::bad_substitution`],
+/// [`Lexed::evaluating_expansion`]) runs or means something the text does
+/// not show. Such a command needs at least a confirmation. A plain unquoted backslash
 /// escape does not: [`lex`] resolves it exactly into quotes, and the
 /// canonical text is evaluated against the rules like any quoted input. The
 /// regular evaluation always runs, so a `Deny` behind any of these keeps

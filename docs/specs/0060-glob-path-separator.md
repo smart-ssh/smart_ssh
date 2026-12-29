@@ -77,6 +77,11 @@ ab. Für Deny- und Confirm-Regeln ist `**` der Ausweg (z. B. `/etc/**`); für
 Allow-Regeln ist `**` kein pauschaler Rat (ADR 0053, Abschnitt 5). Das ist als
 Verhaltensänderung im Changelog vermerkt.
 
+Seit Issue #1726 gilt für Allow-Globs zusätzlich: ein `*`, das nicht am Ende
+des Musters steht, und `?` überqueren auch keinen Leerraum (Spec 0002,
+Abschnitt 2). `cat /var/log/*` deckt weiterhin `cat /var/log/syslog`;
+`tar -C /srv/* -x` trifft nicht `tar -C /srv/app --to-command=sh -x`.
+
 ## 4. Adversariale Fälle (Pflicht bei Änderungen)
 
 Folgende Umgehungsversuche gegen eine Allow-Regel `cat /var/log/*` dürfen

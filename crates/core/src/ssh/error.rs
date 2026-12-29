@@ -118,6 +118,15 @@ pub enum SshError {
     /// other failure (a plain I/O error is `SSH_FX_FAILURE`) without reading
     /// the text.
     SftpNoSuchFile(String),
+    /// Issue #2270: the server answered the open of a file for writing with a
+    /// refusal, so the open created and emptied nothing. Same code and text as
+    /// [`SshError::ChannelError`]; own variant so a caller can tell it from a
+    /// request that got no answer.
+    SftpRefused(String),
+    /// Issue #2270: an open of a file for writing whose request never left
+    /// the app, so nothing on the server changed. Code and text are those of
+    /// `cause`.
+    SftpNotSent(Box<SshError>),
     Timeout,
     JumpHostCycle,
     CredentialResolutionFailed(String),
@@ -169,6 +178,14 @@ pub enum SshError {
     /// own code so that the chat card can say so (only `SftpPermissionDenied`
     /// starts the sudo fallback); the file was not changed.
     SftpBackupSizeMismatch(String),
+    /// Issue #2365: `cause` happened and removing a privileged temporary
+    /// copy failed too, so the entries in `paths` may still be on the server.
+    /// The code is that of `cause`; the paths travel as a structured value so
+    /// that the UI names them in its translated text.
+    LeftoverOnServer {
+        cause: Box<SshError>,
+        paths: Vec<String>,
+    },
     /// Issue #1790: the backup before a file write was aborted because the
     /// file changed while it was being copied (its content differs when read
     /// again, or its size or modification time differ afterwards; mode and
@@ -240,7 +257,8 @@ impl fmt::Display for SshError {
             SshError::ChannelError(msg)
             | SshError::SftpUnavailable(msg)
             | SshError::ExecChannelRefused(msg)
-            | SshError::SftpNoSuchFile(msg) => {
+            | SshError::SftpNoSuchFile(msg)
+            | SshError::SftpRefused(msg) => {
                 write!(f, "Channel-Fehler: {msg}")
             }
             SshError::ShellUnavailable(msg) => write!(f, "Shell nicht verfügbar: {msg}"),
@@ -260,6 +278,10 @@ impl fmt::Display for SshError {
             ),
             SshError::SftpBackupSizeMismatch(msg) => {
                 write!(f, "Sicherung abgebrochen, Datei unverändert: {msg}")
+            }
+            SshError::SftpNotSent(cause) => cause.fmt(f),
+            SshError::LeftoverOnServer { cause, paths } => {
+                write!(f, "{cause} (nicht entfernt: {})", paths.join(", "))
             }
             SshError::SftpBackupChanged(msg) => {
                 write!(f, "Sicherung abgebrochen, Datei nicht geschrieben: {msg}")
@@ -351,6 +373,41 @@ impl SshError {
         SECRET_STORE_FAILED,
     ];
 
+    /// Issue #2365: entries a failed cleanup left on the server (empty for
+    /// every other error).
+    pub fn leftover_paths(&self) -> &[String] {
+        match self {
+            SshError::LeftoverOnServer { paths, .. } => paths,
+            _ => &[],
+        }
+    }
+
+    /// Marks this failure of an open for writing as one that happened before
+    /// the request was sent (issue #2270).
+    pub fn into_unsent_open(self) -> SshError {
+        SshError::SftpNotSent(Box::new(self))
+    }
+
+    /// Whether the request of this open for writing never left the app
+    /// (issue #2270).
+    pub fn is_unsent_open(&self) -> bool {
+        matches!(self, SshError::SftpNotSent(_))
+    }
+
+    /// Whether this error of an open for writing says that the server refused
+    /// it (issue #2270). Any other error of a sent open (see
+    /// [`SshError::is_unsent_open`]) may come after the server created or
+    /// emptied the file.
+    pub fn is_refused_open(&self) -> bool {
+        matches!(
+            self,
+            SshError::SftpRefused(_)
+                | SshError::SftpPermissionDenied(_)
+                | SshError::SftpNoSuchFile(_)
+                | SshError::SftpAlreadyExists(_)
+        )
+    }
+
     /// Stabiler, sprachunabhängiger Bezeichner je Fehlerart (Spec 0024,
     /// Abschnitt 5) — fürs Frontend-Mapping auf Übersetzungs-Keys. Bleibt
     /// über Code-Änderungen hinweg stabil, anders als der `Display`-Text
@@ -366,7 +423,8 @@ impl SshError {
             SshError::ChannelError(_)
             | SshError::SftpUnavailable(_)
             | SshError::ExecChannelRefused(_)
-            | SshError::SftpNoSuchFile(_) => "SSH_CHANNEL_ERROR",
+            | SshError::SftpNoSuchFile(_)
+            | SshError::SftpRefused(_) => "SSH_CHANNEL_ERROR",
             SshError::ShellUnavailable(_) => "SSH_SHELL_UNAVAILABLE",
             SshError::ExecUnavailable(_) => "SSH_EXEC_UNAVAILABLE",
             SshError::Timeout => "SSH_TIMEOUT",
@@ -376,6 +434,7 @@ impl SshError {
             SshError::SftpAlreadyExists(_) => "SSH_SFTP_ALREADY_EXISTS",
             SshError::SftpTreeChanged(_) => "SSH_SFTP_TREE_CHANGED",
             SshError::SftpBackupSizeMismatch(_) => "SSH_SFTP_BACKUP_SIZE_MISMATCH",
+            SshError::SftpNotSent(cause) | SshError::LeftoverOnServer { cause, .. } => cause.code(),
             SshError::SftpBackupChanged(_) => "SSH_SFTP_BACKUP_CHANGED",
             SshError::ConnectionRefused(_) => "SSH_CONNECTION_REFUSED",
             SshError::HostNotFound(_) => "SSH_HOST_NOT_FOUND",
@@ -461,6 +520,20 @@ impl std::error::Error for SshError {}
 #[cfg(test)]
 mod code_tests {
     use super::*;
+
+    /// Issue #2365: a leftover wrapper keeps the code of the error it wraps
+    /// and hands out the paths; every other error has none.
+    #[test]
+    fn test_leftover_wrapper_keeps_the_code_and_names_the_paths() {
+        let err = SshError::LeftoverOnServer {
+            cause: Box::new(SshError::SftpBackupSizeMismatch("x".to_string())),
+            paths: vec!["/etc/a.tmp".to_string(), "/etc/b".to_string()],
+        };
+        assert_eq!(err.code(), "SSH_SFTP_BACKUP_SIZE_MISMATCH");
+        assert_eq!(err.leftover_paths(), ["/etc/a.tmp", "/etc/b"]);
+        assert!(err.to_string().contains("/etc/a.tmp, /etc/b"), "{err}");
+        assert!(SshError::HostKeyRejected.leftover_paths().is_empty());
+    }
 
     /// Spec 0024, Abschnitt 5: Codes müssen stabil und eindeutig sein — kein
     /// Code darf für zwei unterschiedliche Fehlerarten doppelt vergeben sein.

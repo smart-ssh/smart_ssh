@@ -1,5 +1,5 @@
 use globset::{Glob, GlobBuilder};
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
 
 use super::types::{Pattern, RuleAction};
 
@@ -22,6 +22,10 @@ impl PatternError {
 
 impl Pattern {
     /// Prüft, ob sich das Muster übersetzen lässt (Spec 0077, 3.1.1).
+    ///
+    /// Die engere Form einer Allow-Regel gehört nicht dazu: Sie
+    /// wird aus einem gültigen Muster abgeleitet und macht, wo sie nicht
+    /// kompiliert, nur die Allow-Regel wirkungslos, nie ein Muster ungültig.
     ///
     /// Übersetzt **genau die Varianten, die die Auswertung übersetzt** —
     /// [`Pattern::matches`] (`Glob::new` bzw. `Regex::new`) und für ein
@@ -95,33 +99,20 @@ impl Pattern {
     /// Prüft, ob `cmd` (bereits whitespace-normalisiert) auf dieses Muster
     /// passt.
     ///
-    /// `pub(crate)` statt `pub(super)` (Spec 0026, Abschnitt 2): `crate::risk`
-    /// nutzt denselben `Pattern`-Typ für seine eigenen, containerinternen
-    /// Musterlisten und braucht dieselbe Matching-Semantik — weiterhin keine
-    /// Garantie für Code außerhalb dieser Crate.
-    ///
     /// Ein syntaktisch ungültiges Glob-/Regex-Muster matcht nie (statt zu
     /// panicken) — eine kaputt konfigurierte Allow-Regel darf niemals
     /// versehentlich zu AutoExec führen, sondern soll folgenlos durchfallen
     /// (fail-safe defaults, Spec Abschnitt 1).
     ///
-    /// **Unverändert seit Spec 0060** — bewusst NICHT die dort eingeführte
-    /// striktere Pfad-Semantik (s. [`Pattern::matches_for_user_rule`]
-    /// stattdessen): `crate::risk` nutzt diese Methode für hart codierte,
-    /// als GANZE Kommandozeile gedachte Muster wie `"*dd*if=**of=/dev/*"`
-    /// (kein „Kommando + Pfad-Argument"-Muster im Sinne von Spec 0060,
-    /// sondern ein lose über die komplette Zeile gestreutes Muster, das
-    /// `*`/`**` bewusst NICHT pfadsegment-weise verwendet). Ein Versuch,
-    /// diese Methode hier direkt zu verschärfen, brach empirisch
-    /// `test_server_risk_red_dd_to_device` (das `**` zwischen `if=` und
-    /// `of=` ist in `globset` nur dann grenzüberschreitend, wenn es eine
-    /// eigenständige Pfad-Komponente ist — hier ist es das nicht) und hätte
-    /// eine Red-Risiko-Einstufung für einen Geräte-Überschreibbefehl
-    /// stillschweigend zu „kein Risiko" herabgestuft — exakt die von
-    /// CLAUDE.md verbotene Richtung („Escalation only goes one direction").
-    /// Spec 0060 selbst ist außerdem explizit nur für die Filter-Engine-
-    /// Regelauswertung (`crate::filter::engine`) gedacht, nicht für den
-    /// Risiko-Klassifizierer.
+    /// Das ist die **lose** Semantik: `*`/`**` überqueren `/`. Bewusst NICHT
+    /// die strengere Pfad-Semantik von Spec 0060 (dafür
+    /// [`Pattern::matches_for_user_rule`]): `crate::risk` verwendet (über [`CompiledPattern`]) die lose
+    /// Semantik für hart codierte, als GANZE Kommandozeile gedachte Muster
+    /// wie `"*dd*if=**of=/dev/*"`, die `*`/`**` nicht pfadsegment-weise
+    /// meinen. Eine Verschärfung hier würde `test_server_risk_red_dd_to_device`
+    /// brechen und eine Red-Einstufung stillschweigend herabstufen —
+    /// Eskalation geht nur in eine Richtung. Spec 0060 gilt nur für die
+    /// Regelauswertung der Filter-Engine (`crate::filter::engine`).
     ///
     /// Outside tests these semantics come compiled from [`CompiledPattern`]
     /// (risk patterns, hard blacklist, user rules); this uncompiled form is
@@ -139,16 +130,13 @@ impl Pattern {
         }
     }
 
-    /// Spec 0060 (Filter-Engine-Umgehung, Release-Gate C): wie
+    /// Spec 0060: wie
     /// [`Pattern::matches`], aber NUR für die Filter-Engine-
     /// Regelauswertung (`crate::filter::engine::evaluate_rules_explained`,
     /// Allow **und** Deny — beide werten dieselben drei Text-Varianten
-    /// original/stripped/resolved aus, s. dortigen Kommentar). Bewusst eine
-    /// eigene Methode statt [`Pattern::matches`] direkt zu ändern: Letztere
-    /// wird auch vom Risiko-Klassifizierer für hart codierte, NICHT
-    /// pfadsegment-artige Muster genutzt (s. Doc-Kommentar dort) — eine
-    /// gemeinsame Änderung hätte dort eine Red-Risiko-Einstufung
-    /// stillschweigend abgeschwächt.
+    /// original/stripped/resolved aus, s. dortigen Kommentar). Eine
+    /// eigene Methode, weil [`Pattern::matches`] auch für hart codierte,
+    /// NICHT pfadsegment-artige Risiko-Muster gilt (s. Doc-Kommentar dort).
     ///
     /// Für ein **pfadförmiges** Muster (s. [`is_path_shaped_pattern`]) wird
     /// der Glob mit `literal_separator = true` kompiliert (`*` überquert
@@ -159,21 +147,20 @@ impl Pattern {
     /// `/var/log/..`) den `*` trotz `literal_separator` weiterhin als "ein
     /// Segment" durchrutschen lassen und außerhalb des erlaubten
     /// Verzeichnisses landen. Nicht-pfadförmige Muster (z. B. ein Glob über
-    /// ein URL-artiges Argument) behalten exakt das bisherige Verhalten
+    /// ein URL-artiges Argument) behalten die lose Semantik
     /// (`Glob::new`, `*` überquert `/`) — sonst bräche der Normalfall (s.
-    /// Spec 0060, „Die Design-Entscheidung"). Für `Exact`/`Regex` identisch
-    /// zu [`Pattern::matches`] (die Spec betrifft nur Glob-Muster).
+    /// Spec 0060, „Die Design-Entscheidung"). Für `Exact` identisch zu
+    /// [`Pattern::matches`]; `Regex` ebenso, außer dass eine Allow-Regel ganz
+    /// passen muss (s. unten). Die Spec 0060 betrifft nur Glob-Muster.
     ///
-    /// **spec-reviewer-Fund (ERHÖHT + adversarial, Review dieses Schritts)**:
-    /// die rein lexikalische Segment-Auflösung in
+    /// **Shell-Schreibweisen von `..`:** die rein lexikalische Segment-Auflösung in
     /// [`normalize_path_shaped_tokens`] vergleicht rohe Textsegmente gegen
     /// das Literal `".."` — jede Shell-Schreibweise, die *nach* der
     /// Shell-Expansion `..` ergibt (`\..`, `".."`, `'..'`, `{..,..}`,
     /// `.[.]`, …), übersteht diesen Vergleich unverändert und hebelt die
     /// Normalisierung vollständig aus, während der eigentliche Remote-Shell-
     /// Aufruf sie sehr wohl als `..` interpretiert — ein einziger
-    /// Backslash reichte, um wieder `AutoExec` für einen `../`-Ausbruch zu
-    /// bekommen (empirisch gegen die echte `FilterEngine` verifiziert).
+    /// Backslash würde sonst `AutoExec` für einen `../`-Ausbruch ergeben.
     /// Eine vollständige, rein lexikalische Nachbildung jeder möglichen
     /// Shell-Expansion ist nicht erreichbar (Variablen-Substitution ist
     /// grundsätzlich nicht lexikalisch auflösbar). Deshalb, „im Zweifel
@@ -184,18 +171,31 @@ impl Pattern {
     /// das: kein Match (fällt sicher auf `Confirm`/niedrigere Präzedenz
     /// zurück, nie `AutoExec`). Für `Deny`/`Confirm` gilt zusätzlich (auch
     /// unabhängig von Shell-Metazeichen) `self.matches(cmd)` als
-    /// Fallback/Oder-Verknüpfung — das alte, permissive Matching
-    /// (`*` überquert `/`) erkennt weiterhin JEDEN Fall, den es vor Spec
-    /// 0060 erkannt hätte, sodass eine bestehende Deny-Regel durch diesen
-    /// Fix NIE schwächer wird (nur zusätzlich durch die neue Normalisierung
-    /// verstärkt) — schließt den spec-reviewer-Fund, dass ein bestehendes
-    /// `Deny: rm /home/u/*` nach dem Fix `rm /home/u/sub/file` nicht mehr
-    /// gedeckt hätte.
+    /// Fallback/Oder-Verknüpfung — das lose Matching
+    /// (`*` überquert `/`) erkennt weiterhin JEDEN Fall, den es ohne Spec
+    /// 0060 erkannt hätte, sodass eine Deny-Regel nie schwächer wird (nur
+    /// zusätzlich durch die Normalisierung verstärkt): `Deny: rm /home/u/*`
+    /// deckt weiterhin `rm /home/u/sub/file`.
+    ///
+    /// **Allow rules match more precisely:** an allow regex must
+    /// match the whole command part (`^(?:…)$`), and in an allow glob a `*`
+    /// that does not end the pattern as written, and every `?` and class,
+    /// covers only plain characters (no whitespace, no shell expansion or
+    /// quoting syntax, see [`ALLOW_WILDCARD_CHARS`]). This is an additional
+    /// condition on top of the matching above, so it only narrows; deny and
+    /// confirm rules keep the permissive matching.
     ///
     /// Compiled once per pattern and thread ([`compiled_user_pattern`]),
     /// not on every call.
     pub(crate) fn matches_for_user_rule(&self, cmd: &str, action: &RuleAction) -> bool {
         compiled_user_pattern(self).matches(cmd, action)
+    }
+
+    /// Whether a `Deny` or `Confirm` rule with this pattern matches `text`
+    /// taken as one string: no word splitting and no per-word normalisation,
+    /// unlike [`Pattern::matches_for_user_rule`]. Never use it for `Allow`.
+    pub(super) fn matches_unsplit(&self, text: &str) -> bool {
+        compiled_user_pattern(self).matches_unsplit(text)
     }
 
     /// Rohes Musterliteral, unabhängig von der Variante — für Anzeigezwecke
@@ -288,7 +288,7 @@ pub(super) fn is_path_shaped_pattern(pattern: &str) -> bool {
 /// NUR wenn [`Pattern::matches_for_user_rule`] bereits entschieden hat,
 /// dass das MUSTER pfadförmig ist.
 ///
-/// **spec-reviewer-Fund (Review dieses Schritts)**: anders als bei der
+/// Anders als bei der
 /// Muster-Klassifizierung (`is_path_shaped_pattern`, wo die URL-Ausnahme
 /// nötig ist, damit `curl http://example.com/*` nicht bricht) wird hier
 /// bewusst JEDES Token mit `/` normalisiert, UNABHÄNGIG davon, ob es
@@ -297,8 +297,7 @@ pub(super) fn is_path_shaped_pattern(pattern: &str) -> bool {
 /// (z. B. durch ein zuvor angelegtes Verzeichnis `x:` im erlaubten Baum)
 /// enthält zufällig `://`, ist aber kein echtes URL-Argument — der
 /// `://`-Ausschluss hätte die `..`-Auflösung für genau dieses Token
-/// übersprungen und einen `**`-Ausbruch ermöglicht (empirisch gegen die
-/// echte `FilterEngine` verifiziert). Ein Angreifer-kontrolliertes Token
+/// übersprungen und einen `**`-Ausbruch ermöglicht. Ein Angreifer-kontrolliertes Token
 /// mit `/` wird deshalb immer normalisiert, unabhängig vom Inhalt.
 pub(super) fn normalize_path_shaped_tokens(cmd: &str) -> String {
     cmd.split_whitespace()
@@ -313,8 +312,8 @@ pub(super) fn normalize_path_shaped_tokens(cmd: &str) -> String {
         .join(" ")
 }
 
-/// spec-reviewer-Fund (ERHÖHT + adversarial, Review dieses Schritts): s.
-/// Doc-Kommentar bei [`Pattern::matches_for_user_rule`] — die rein
+/// Ob ein pfadförmiges Token Shell-Metazeichen trägt, nach denen die
+/// Normalisierung nicht mehr vertrauenswürdig ist. Hintergrund: Doc-Kommentar bei [`Pattern::matches_for_user_rule`] — die rein
 /// lexikalische `..`-Erkennung in [`normalize_lexical_path`] vergleicht
 /// nur rohe Textsegmente und kann durch jede Shell-Schreibweise umgangen
 /// werden, die *nach* der Shell-Expansion `..` ergibt (Backslash-Escape,
@@ -328,6 +327,42 @@ pub(super) fn path_shaped_tokens_contain_shell_metacharacters(cmd: &str) -> bool
     const SHELL_METACHARACTERS: [char; 9] = ['\\', '\'', '"', '{', '}', '[', ']', '$', '`'];
     cmd.split_whitespace()
         .any(|token| token.contains('/') && token.contains(SHELL_METACHARACTERS.as_slice()))
+}
+
+/// Whether the lexical `..` resolution of a path-shaped token of `cmd` drops
+/// a segment that is not plain (see [`is_plain_allow_char`]) or the first
+/// part of a relative token (which may be an option prefix, not a directory). The narrowed
+/// allow regex only sees the normalised command, so a segment such as `*` or
+/// `;x` in `/ok/*/../f` would vanish before it is checked, while the remote
+/// shell expands it first. For allow rules such a command never matches.
+pub(super) fn path_shaped_tokens_drop_non_plain_segment(cmd: &str) -> bool {
+    cmd.split_whitespace()
+        .filter(|token| token.contains('/'))
+        .any(|token| {
+            let mut stack: Vec<&str> = Vec::new();
+            for segment in token.split('/') {
+                match segment {
+                    "" | "." => {}
+                    ".." => {
+                        if matches!(stack.last(), Some(&last) if last != "..") {
+                            // The first part of a relative token is not
+                            // necessarily a directory: in `--file=/../x` the
+                            // shell sees one word and `--file=` is an option
+                            // prefix, so removing it changes the meaning.
+                            let first_of_relative = stack.len() == 1 && !token.starts_with('/');
+                            let dropped = stack.pop().unwrap_or_default();
+                            if first_of_relative || !dropped.chars().all(is_plain_allow_char) {
+                                return true;
+                            }
+                        } else if !token.starts_with('/') {
+                            stack.push("..");
+                        }
+                    }
+                    other => stack.push(other),
+                }
+            }
+            false
+        })
 }
 
 /// The one lexical path normalisation of the filter and execution path
@@ -518,8 +553,7 @@ mod path_glob_tests {
         assert!(!is_path_shaped_pattern("*"));
     }
 
-    /// Issue #840: expected values are the output of the former
-    /// `app_logic` `normalize_remote_path` (character-identical copy).
+    /// Table of lexical path normalisations (`..`, `.`, repeated `/`).
     #[test]
     fn test_normalize_lexical_path_table() {
         let table = [
@@ -570,8 +604,7 @@ mod path_glob_tests {
         assert_eq!(normalize_path_shaped_tokens("cat foo bar"), "cat foo bar");
     }
 
-    /// spec-reviewer-Fund (ERHÖHT + adversarial, Review dieses Schritts):
-    /// anders als die Muster-Klassifizierung wendet die Kommando-Seiten-
+    /// Anders als die Muster-Klassifizierung wendet die Kommando-Seiten-
     /// Normalisierung KEINE URL-Ausnahme an — ein Token mit zufällig
     /// eingebettetem `://` (z. B. ein Verzeichnis namens `x:` im erlaubten
     /// Baum) wird trotzdem lexikalisch aufgelöst, sonst könnte ein
@@ -589,7 +622,7 @@ mod path_glob_tests {
 mod compile_failure_parity_tests {
     use super::*;
 
-    /// Issue #258: `compile_failure_reason` (Log, Spec 0077 3.2.2) wiederholt
+    /// `compile_failure_reason` (Log, Spec 0077 3.2.2) wiederholt
     /// die Zweige von `validate` (Spec 0077 3.1.1). Driften die beiden
     /// auseinander, würde eine kaputte Regel nicht mehr gemeldet (oder eine
     /// gültige fälschlich). Dieser Test hält fest, dass beide für jedes
@@ -632,6 +665,155 @@ mod compile_failure_parity_tests {
     }
 }
 
+/// Anchored form of an allow regex: it must match the whole command part.
+/// `None` if no anchored form compiles, which cannot happen for
+/// a regex that compiles on its own; an allow rule then never matches.
+///
+/// The second form handles an extended-mode (`(?x)`) pattern that ends in a
+/// `#` comment, which would swallow the closing `)$` of the first.
+pub(super) fn anchored_allow_regex(pattern: &str) -> Option<regex::bytes::Regex> {
+    [format!("^(?:{pattern})$"), format!("^(?:{pattern}\n)$")]
+        .iter()
+        .find_map(|source| regex::bytes::Regex::new(source).ok())
+}
+
+/// Characters a wildcard of an allow glob may cover when it is not the final
+/// `*`: no whitespace (one argument) and no character the remote shell
+/// expands or interprets (quotes, `$`, backtick, braces, globs, separators,
+/// redirections, `~`, `#`, backslash, and `^`, a glob operator or redirection
+/// in other login shells), because such a word stands for several or
+/// different words after expansion.
+const ALLOW_WILDCARD_CHARS: &str = r"[^\s$`'\x22\\;&|<>(){}\[\]*?!~#^]";
+
+/// As [`ALLOW_WILDCARD_CHARS`], for the first character of a word, which also
+/// excludes `=` and `%`: at the start of a word they expand (`=cmd` in zsh,
+/// a process expansion in fish), further in they are plain.
+const ALLOW_WORD_START_CHARS: &str = r"[^\s$`'\x22\\;&|<>(){}\[\]*?!~#^=%]";
+
+/// The same set as [`ALLOW_WILDCARD_CHARS`], as a predicate (for the path
+/// segments of a command, which are not matched by the regex).
+fn is_plain_allow_char(c: char) -> bool {
+    !c.is_whitespace()
+        && !matches!(
+            c,
+            '$' | '`'
+                | '\''
+                | '"'
+                | '\\'
+                | ';'
+                | '&'
+                | '|'
+                | '<'
+                | '>'
+                | '('
+                | ')'
+                | '{'
+                | '}'
+                | '['
+                | ']'
+                | '*'
+                | '?'
+                | '!'
+                | '~'
+                | '#'
+                | '^'
+        )
+}
+
+/// Whether the regex built so far leaves the next character at the start of
+/// a word: after `^`, a space, or an alternation boundary (conservative: the
+/// alternative may begin a word).
+fn at_word_start(out: &str) -> bool {
+    ["^", " ", "|", "(?:"].iter().any(|p| out.ends_with(p))
+}
+
+/// Whether a glob as written ends in an unescaped `*`.
+fn glob_ends_in_star(glob: &str) -> bool {
+    let Some(head) = glob.strip_suffix('*') else {
+        return false;
+    };
+    // Same default as globset: backslash escapes, except on Windows.
+    cfg!(windows) || (head.len() - head.trim_end_matches('\\').len()) % 2 == 0
+}
+
+/// The regex of an allow glob: globset's own translation of the glob (so
+/// classes, braces and escapes are read exactly as for the matcher), with
+/// every `*`, `?` and class narrowed to [`ALLOW_WILDCARD_CHARS`]. Only a `*`
+/// that ends the glob **as written** keeps covering everything, so the
+/// remaining arguments (also if path normalisation moved a `*` to the end).
+/// Used as an additional condition next to the glob matcher, so it only
+/// narrows; `None` if the glob does not compile (an allow rule then never
+/// matches).
+pub(super) fn allow_glob_regex(written: &str) -> Option<regex::bytes::Regex> {
+    // A path-shaped glob is matched on the normalised command, so its own
+    // paths are normalised the same way (as for the strict matcher).
+    let normalized;
+    let glob = if is_path_shaped_pattern(written) {
+        normalized = normalize_path_shaped_tokens(written);
+        normalized.as_str()
+    } else {
+        written
+    };
+    let source = Glob::new(glob).ok()?.regex().to_string();
+    let final_star_covers_rest = glob_ends_in_star(written);
+    let mut out = String::with_capacity(source.len() * 2);
+    let mut rest = source.as_str();
+    while let Some(c) = rest.chars().next() {
+        let len = c.len_utf8();
+        match c {
+            // An escape sequence (`\.`, `\xc3`, `\-`): copy as is.
+            '\\' => {
+                let n = rest.chars().nth(1).map_or(1, |n| 1 + n.len_utf8());
+                out.push_str(&rest[..n]);
+                rest = &rest[n..];
+            }
+            // A class: `[…]` up to the first unescaped `]`.
+            '[' => {
+                let bytes = rest.as_bytes();
+                let mut end = 1;
+                while end < bytes.len() && bytes[end] != b']' {
+                    end += if bytes[end] == b'\\' { 2 } else { 1 };
+                }
+                let end = (end + 1).min(rest.len());
+                let allowed = if at_word_start(&out) {
+                    ALLOW_WORD_START_CHARS
+                } else {
+                    ALLOW_WILDCARD_CHARS
+                };
+                out.push_str(&format!("[{}&&{allowed}]", &rest[..end]));
+                rest = &rest[end..];
+            }
+            '.' if rest.starts_with(".*") => {
+                let is_final = rest == ".*$" && final_star_covers_rest;
+                if is_final {
+                    out.push_str(".*");
+                } else if at_word_start(&out) {
+                    out.push_str(&format!(
+                        "(?:{ALLOW_WORD_START_CHARS}{ALLOW_WILDCARD_CHARS}*)?"
+                    ));
+                } else {
+                    out.push_str(ALLOW_WILDCARD_CHARS);
+                    out.push('*');
+                }
+                rest = &rest[2..];
+            }
+            '.' => {
+                out.push_str(if at_word_start(&out) {
+                    ALLOW_WORD_START_CHARS
+                } else {
+                    ALLOW_WILDCARD_CHARS
+                });
+                rest = &rest[1..];
+            }
+            _ => {
+                out.push(c);
+                rest = &rest[len..];
+            }
+        }
+    }
+    regex::bytes::Regex::new(&out).ok()
+}
+
 /// A [`Pattern`] compiled once, with exactly the semantics of
 /// [`Pattern::matches`]: an invalid glob/regex never matches (no panic).
 /// Used for the fixed built-in risk patterns and the hard blacklist, which
@@ -668,12 +850,21 @@ impl CompiledPattern {
 
 /// A user rule's pattern compiled once, with exactly the semantics of
 /// [`Pattern::matches_for_user_rule`]: the plain matcher, and for a
-/// path-shaped glob also the strict one (Spec 0060).
+/// path-shaped glob also the strict one (Spec 0060); for an allow rule also
+/// the narrowing of `allow_only`.
 struct CompiledUserPattern {
     plain: CompiledPattern,
     /// Only for a path-shaped glob: the strict matcher, `None` if it does
     /// not compile (then it never matches).
     strict: Option<Option<globset::GlobMatcher>>,
+    /// Extra condition for allow rules only: the anchored
+    /// regex, or the glob narrowed so a non-final `*`/`?` stays within one
+    /// plain argument. Deny and confirm rules never consult it. `None` for an
+    /// exact pattern; `Some(None)` if it does not compile (then an allow
+    /// rule never matches).
+    allow_only: Option<Option<regex::bytes::Regex>>,
+    /// Extra matcher for [`Self::matches_unsplit`] only, see [`unsplit_extra`].
+    unsplit_extra: Option<CompiledPattern>,
 }
 
 impl CompiledUserPattern {
@@ -688,23 +879,93 @@ impl CompiledUserPattern {
             ),
             _ => None,
         };
+        let allow_only = match pattern {
+            Pattern::Exact(_) => None,
+            Pattern::Regex(p) => Some(anchored_allow_regex(p)),
+            Pattern::Glob(p) => Some(allow_glob_regex(p)),
+        };
         Self {
             plain: CompiledPattern::new(pattern),
             strict,
+            allow_only,
+            unsplit_extra: unsplit_extra(pattern),
         }
     }
 
-    fn matches(&self, cmd: &str, action: &RuleAction) -> bool {
-        let Some(strict) = &self.strict else {
-            return self.plain.matches(cmd);
-        };
-        let strict_match = !path_shaped_tokens_contain_shell_metacharacters(cmd)
-            && strict
+    /// The plain matcher, the strict one on the text as it is (its pattern is
+    /// normalised word by word) or the extra one.
+    fn matches_unsplit(&self, text: &str) -> bool {
+        self.plain.matches(text)
+            || matches!(&self.strict, Some(Some(glob)) if glob.is_match(text))
+            || self
+                .unsplit_extra
                 .as_ref()
-                .is_some_and(|glob| glob.is_match(normalize_path_shaped_tokens(cmd)));
+                .is_some_and(|extra| extra.matches(text))
+    }
+
+    fn matches(&self, cmd: &str, action: &RuleAction) -> bool {
+        // A path-shaped glob is matched on the normalised tokens (its strict
+        // matcher and, for allow rules, the narrowed regex).
+        let normalized = self
+            .strict
+            .as_ref()
+            .map(|_| normalize_path_shaped_tokens(cmd));
+        let strict_match = || match (&self.strict, &normalized) {
+            (Some(strict), Some(normalized)) => {
+                !path_shaped_tokens_contain_shell_metacharacters(cmd)
+                    && strict
+                        .as_ref()
+                        .is_some_and(|glob| glob.is_match(normalized))
+            }
+            _ => false,
+        };
         match action {
-            RuleAction::Allow => strict_match,
-            RuleAction::Deny | RuleAction::Confirm => strict_match || self.plain.matches(cmd),
+            RuleAction::Allow => {
+                // A segment that `..` removes is not seen by the regex, and a removed
+                // first part of a relative token may be an option prefix.
+                let narrowed = !(self.strict.is_some()
+                    && path_shaped_tokens_drop_non_plain_segment(cmd))
+                    && self.allow_only.as_ref().is_none_or(|re| {
+                        re.as_ref().is_some_and(|re| {
+                            re.is_match(normalized.as_deref().unwrap_or(cmd).as_bytes())
+                        })
+                    });
+                narrowed
+                    && if self.strict.is_some() {
+                        strict_match()
+                    } else {
+                        self.plain.matches(cmd)
+                    }
+            }
+            RuleAction::Deny | RuleAction::Confirm => {
+                (self.strict.is_some() && strict_match()) || self.plain.matches(cmd)
+            }
+        }
+    }
+}
+
+/// What a deny or confirm rule additionally matches on unsplit text: for a
+/// regex, `.` also covers line breaks; for a glob written as `<word> /<path>`,
+/// the path is normalised as one string, so that `//`, `.` and `..` in it also
+/// resolve across whitespace. Regex and exact rules are not normalised.
+fn unsplit_extra(pattern: &Pattern) -> Option<CompiledPattern> {
+    match pattern {
+        Pattern::Exact(_) => None,
+        Pattern::Regex(p) => RegexBuilder::new(p)
+            .dot_matches_new_line(true)
+            .build()
+            .ok()
+            .map(CompiledPattern::Regex),
+        Pattern::Glob(p) => {
+            let (word, path) = p.split_once(' ')?;
+            if !path.starts_with('/') {
+                return None;
+            }
+            GlobBuilder::new(&format!("{word} {}", normalize_lexical_path(path)))
+                .literal_separator(true)
+                .build()
+                .ok()
+                .map(|glob| CompiledPattern::Glob(glob.compile_matcher()))
         }
     }
 }

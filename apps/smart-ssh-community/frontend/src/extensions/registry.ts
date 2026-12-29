@@ -116,6 +116,12 @@ export interface AiProviderKindContribution {
    * kind is always usable. Only applies to adding; existing configs stay
    * editable. */
   gate?: (entitlements: Entitlements) => AiProviderKindGateResult;
+  /** Informational note the settings show directly below the risk-classifier
+   * provider select while a provider of this kind is selected, e.g. to disclose
+   * a data-flow property of the kind. A string is rendered as text, a component
+   * gets the selected provider's id. Purely informational: it never changes
+   * what can be selected or saved and is not used to decide anything. */
+  roleNotice?: string | ComponentType<{ providerId: string }>;
 }
 
 /** Handler, den eine Erststart-Hinweis-Erweiterung über `onContinue`

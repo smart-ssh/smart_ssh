@@ -1,5 +1,10 @@
 use super::*;
 
+/// Issue #2270: without `overwrite` the upload only ever creates a new file:
+/// a name that is taken (also one that appeared after the frontend's
+/// `sftp_exists`) ends with `SSH_SFTP_ALREADY_EXISTS` and changes nothing.
+/// `overwrite` is sent once the user confirmed the overwrite preview.
+///
 /// Issue #89: `local_path` comes from the webview and proves nothing on its
 /// own — the webview also renders AI-generated content. It is read only if
 /// it lies inside a grant of this session (native open dialog via
@@ -19,8 +24,10 @@ pub async fn sftp_upload(
     session_id: SessionId,
     local_path: String,
     remote_path: String,
+    overwrite: Option<bool>,
     elevated_user: Option<String>,
 ) -> CommandResult<()> {
+    let overwrite = overwrite.unwrap_or(false);
     let edit_root = crate::edit_copies::instance_root();
     let local_path = authorize_local_path(
         &state.sessions,
@@ -43,6 +50,7 @@ pub async fn sftp_upload(
                 session_id,
                 &local_path,
                 &remote_path,
+                overwrite,
             )
             .await
         },
@@ -236,6 +244,23 @@ pub(super) fn paste_dialog_message(
     message
 }
 
+/// The paste confirmation as handed to the shared dialog function, which is
+/// what protects a `%` in a file name or the target folder.
+pub(super) fn paste_confirm_request(
+    texts: &ClipboardPasteDialogTexts,
+    files: &[std::path::PathBuf],
+    target_dir: &str,
+) -> crate::native_dialog::ConfirmRequest {
+    crate::native_dialog::ConfirmRequest {
+        title: texts.title.clone(),
+        message: paste_dialog_message(texts, files, target_dir),
+        ok_label: texts.confirm_label.clone(),
+        cancel_label: texts.cancel_label.clone(),
+        // The paste dialog has always used the library's default icon.
+        kind: crate::native_dialog::ConfirmKind::Info,
+    }
+}
+
 /// Core of [`claim_clipboard_files`]: nothing is granted unless `confirm`
 /// returns `true` (the user clicked the native dialog's confirm button) and
 /// the session still exists. `None` = nothing on the clipboard; `Some(empty)`
@@ -280,8 +305,6 @@ pub async fn claim_clipboard_files(
     target_dir: String,
     texts: ClipboardPasteDialogTexts,
 ) -> CommandResult<Option<Vec<String>>> {
-    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-
     app_logic::session::require_session(&state.sessions, session_id)?;
     let files = clipboard.get_files().map_err(|err| {
         tracing::debug!(error = %err, "clipboard could not be read for paste");
@@ -293,20 +316,12 @@ pub async fn claim_clipboard_files(
         session_id,
         files,
         |files| async move {
-            let message = paste_dialog_message(&texts, &files, &target_dir);
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            app.dialog()
-                .message(message)
-                .title(&texts.title)
-                .buttons(MessageDialogButtons::OkCancelCustom(
-                    texts.confirm_label.clone(),
-                    texts.cancel_label.clone(),
-                ))
-                .show(move |confirmed| {
-                    let _ = tx.send(confirmed);
-                });
-            // A dialog that vanishes without an answer counts as cancel.
-            rx.await.unwrap_or(false)
+            crate::native_dialog::show_confirm_dialog(
+                &app,
+                paste_confirm_request(&texts, &files, &target_dir),
+                None,
+            )
+            .await
         },
     )
     .await
@@ -342,6 +357,7 @@ pub(super) async fn upload_impl(
     session_id: SessionId,
     local_path: &GrantedLocalPath,
     remote_path: &str,
+    overwrite: bool,
 ) -> CommandResult<()> {
     // Issue #622: in Stücken, mit Fortschritt und Abbruch — s. `transfer`.
     let transfer_id = Uuid::new_v4();
@@ -354,6 +370,14 @@ pub(super) async fn upload_impl(
         op: guard.handle(),
         folder: false,
     };
-    upload_file(&run, transfer_id, local_path.as_path(), remote_path, 0).await?;
+    upload_file(
+        &run,
+        transfer_id,
+        local_path.as_path(),
+        remote_path,
+        0,
+        overwrite,
+    )
+    .await?;
     Ok(())
 }
