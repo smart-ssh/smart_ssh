@@ -679,7 +679,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "認証情報を含むファイル（例: SSH鍵、.env、/etc/shadow）を読み取ります – 常に確認が必要です",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "この応答内の以前の操作が拒否されました – 確認が必要です",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "sftp-serverを起動します（sudoの場合: root権限でのファイルアクセス）– 常に確認が必要です",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "コマンドが長すぎる、またはネストが深すぎてチェックできません – 常に確認が必要です",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "コマンドが長すぎる、または複雑すぎてチェックできません – 常に確認が必要です",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "AIのセカンドオピニオンを取得できませんでした – 確認が必要です",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "インジェクションされた指示のチェックを実行できませんでした – 確認が必要です",
     "AI_INJECTION_CHECK_UNAVAILABLE": "インジェクションされた指示のチェックを実行できませんでした（AIプロバイダーの問題）。次に提案される操作には確認が必要です。",

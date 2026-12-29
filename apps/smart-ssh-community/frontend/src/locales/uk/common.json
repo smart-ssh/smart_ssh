@@ -685,7 +685,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Читає файл з обліковими даними (напр. ключ SSH, .env, /etc/shadow) – завжди потрібне підтвердження",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "Попередню дію в цій відповіді відхилено – потрібне підтвердження",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "Запускає sftp-server (із sudo: доступ до файлів із правами root) – завжди потрібне підтвердження",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Команда надто довга або надто глибоко вкладена для перевірки – завжди потрібне підтвердження",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Команда надто довга або надто складна для перевірки – завжди потрібне підтвердження",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "Не вдалося отримати другу думку ШІ – потрібне підтвердження",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "Не вдалося виконати перевірку на підсунуті інструкції – потрібне підтвердження",
     "AI_INJECTION_CHECK_UNAVAILABLE": "Не вдалося виконати перевірку на підсунуті інструкції (проблема ШІ-провайдера). Наступна запропонована дія потребує підтвердження.",

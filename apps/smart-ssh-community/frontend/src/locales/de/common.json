@@ -681,7 +681,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Liest eine Datei mit Zugangsdaten (z. B. SSH-Schlüssel, .env, /etc/shadow) – erfordert immer Bestätigung",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "Eine vorherige Aktion dieser Antwort wurde abgelehnt – erfordert Bestätigung",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "Startet sftp-server (mit sudo: Dateizugriff mit Root-Rechten) – erfordert immer Bestätigung",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Kommando ist zu lang oder zu tief verschachtelt für eine Prüfung – erfordert immer Bestätigung",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Kommando ist zu lang oder zu komplex für eine Prüfung – erfordert immer Bestätigung",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "Die KI-Zweitmeinung konnte nicht eingeholt werden – erfordert Bestätigung",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "Die Prüfung auf eingeschleuste Anweisungen konnte nicht ausgeführt werden – erfordert Bestätigung",
     "AI_INJECTION_CHECK_UNAVAILABLE": "Die Prüfung auf eingeschleuste Anweisungen konnte nicht ausgeführt werden (Problem beim KI-Anbieter). Die nächste vorgeschlagene Aktion erfordert eine Bestätigung.",

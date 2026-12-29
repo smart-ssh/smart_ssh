@@ -681,7 +681,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Läser en fil med inloggningsuppgifter (t.ex. SSH-nyckel, .env, /etc/shadow) – kräver alltid bekräftelse",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "En tidigare åtgärd i det här svaret avvisades – kräver bekräftelse",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "Startar sftp-server (med sudo: filåtkomst med root-rättigheter) – kräver alltid bekräftelse",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Kommandot är för långt eller för djupt nästlat för att kontrolleras – kräver alltid bekräftelse",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Kommandot är för långt eller för komplext för att kontrolleras – kräver alltid bekräftelse",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "AI:s andra åsikt kunde inte hämtas – kräver bekräftelse",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "Kontrollen av injicerade instruktioner kunde inte köras – kräver bekräftelse",
     "AI_INJECTION_CHECK_UNAVAILABLE": "Kontrollen av injicerade instruktioner kunde inte köras (problem med AI-leverantören). Nästa föreslagna åtgärd kräver bekräftelse.",

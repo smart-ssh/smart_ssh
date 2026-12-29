@@ -685,7 +685,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Odczytuje plik z danymi uwierzytelniającymi (np. klucz SSH, .env, /etc/shadow) – zawsze wymaga potwierdzenia",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "Wcześniejsze działanie w tej odpowiedzi zostało odrzucone – wymaga potwierdzenia",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "Uruchamia sftp-server (z sudo: dostęp do plików z uprawnieniami roota) – zawsze wymaga potwierdzenia",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Polecenie jest zbyt długie lub zbyt głęboko zagnieżdżone, by je sprawdzić – zawsze wymaga potwierdzenia",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Polecenie jest zbyt długie lub zbyt złożone, by je sprawdzić – zawsze wymaga potwierdzenia",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "Nie udało się uzyskać drugiej opinii AI – wymaga potwierdzenia",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "Nie udało się wykonać kontroli wstrzykniętych instrukcji – wymaga potwierdzenia",
     "AI_INJECTION_CHECK_UNAVAILABLE": "Nie udało się wykonać kontroli wstrzykniętych instrukcji (problem z dostawcą AI). Następne proponowane działanie wymaga potwierdzenia.",

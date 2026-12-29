@@ -681,7 +681,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Leest een bestand met inloggegevens (bijv. SSH-sleutel, .env, /etc/shadow) – vereist altijd bevestiging",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "Een eerdere actie in dit antwoord is geweigerd – vereist bevestiging",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "Start sftp-server (met sudo: bestandstoegang met rootrechten) – vereist altijd bevestiging",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Opdracht is te lang of te diep genest om te controleren – vereist altijd bevestiging",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Opdracht is te lang of te complex om te controleren – vereist altijd bevestiging",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "De AI second opinion kon niet worden verkregen – vereist bevestiging",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "De controle op ingevoegde instructies kon niet worden uitgevoerd – vereist bevestiging",
     "AI_INJECTION_CHECK_UNAVAILABLE": "De controle op ingevoegde instructies kon niet worden uitgevoerd (probleem met de AI-provider). De volgende voorgestelde actie vereist bevestiging.",

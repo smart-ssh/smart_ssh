@@ -681,7 +681,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Kimlik bilgileri içeren bir dosyayı okur (örn. SSH anahtarı, .env, /etc/shadow) – her zaman onay gerektirir",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "Bu yanıttaki önceki bir eylem reddedildi – onay gerektirir",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "sftp-server'ı başlatır (sudo ile: root yetkisiyle dosya erişimi) – her zaman onay gerektirir",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Komut denetlenemeyecek kadar uzun veya derin iç içe – her zaman onay gerektirir",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Komut denetlenemeyecek kadar uzun veya karmaşık – her zaman onay gerektirir",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "Yapay zeka ikinci görüşü alınamadı – onay gerektirir",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "Enjekte edilmiş talimat denetimi çalıştırılamadı – onay gerektirir",
     "AI_INJECTION_CHECK_UNAVAILABLE": "Enjekte edilmiş talimat denetimi çalıştırılamadı (yapay zeka sağlayıcısı sorunu). Önerilen sonraki eylem onay gerektirir.",

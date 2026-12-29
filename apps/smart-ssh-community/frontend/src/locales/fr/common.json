@@ -683,7 +683,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Lit un fichier contenant des identifiants (p. ex. clé SSH, .env, /etc/shadow) – exige toujours une confirmation",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "Une action précédente de cette réponse a été rejetée – confirmation requise",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "Démarre sftp-server (avec sudo : accès aux fichiers avec les privilèges root) – exige toujours une confirmation",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "La commande est trop longue ou trop imbriquée pour être vérifiée – exige toujours une confirmation",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "La commande est trop longue ou trop complexe pour être vérifiée – exige toujours une confirmation",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "Le second avis IA n’a pas pu être obtenu – confirmation requise",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "La vérification des instructions injectées n’a pas pu être exécutée – confirmation requise",
     "AI_INJECTION_CHECK_UNAVAILABLE": "La vérification des instructions injectées n’a pas pu être exécutée (problème du fournisseur d’IA). La prochaine action proposée exige une confirmation.",

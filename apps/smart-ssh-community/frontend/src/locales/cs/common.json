@@ -685,7 +685,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Čte soubor s přihlašovacími údaji (např. klíč SSH, .env, /etc/shadow) – vždy vyžaduje potvrzení",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "Dřívější akce v této odpovědi byla zamítnuta – vyžaduje potvrzení",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "Spouští sftp-server (se sudo: přístup k souborům s právy roota) – vždy vyžaduje potvrzení",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Příkaz je příliš dlouhý nebo příliš hluboce vnořený pro kontrolu – vždy vyžaduje potvrzení",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Příkaz je příliš dlouhý nebo příliš složitý pro kontrolu – vždy vyžaduje potvrzení",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "Druhý názor AI se nepodařilo získat – vyžaduje potvrzení",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "Kontrolu vložených pokynů se nepodařilo provést – vyžaduje potvrzení",
     "AI_INJECTION_CHECK_UNAVAILABLE": "Kontrolu vložených pokynů se nepodařilo provést (problém poskytovatele AI). Další navržená akce vyžaduje potvrzení.",

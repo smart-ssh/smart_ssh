@@ -679,7 +679,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Membaca berkas berisi kredensial (mis. kunci SSH, .env, /etc/shadow) – selalu memerlukan konfirmasi",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "Tindakan sebelumnya dalam respons ini ditolak – memerlukan konfirmasi",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "Memulai sftp-server (dengan sudo: akses berkas dengan hak root) – selalu memerlukan konfirmasi",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Perintah terlalu panjang atau terlalu dalam bersarang untuk diperiksa – selalu memerlukan konfirmasi",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Perintah terlalu panjang atau terlalu rumit untuk diperiksa – selalu memerlukan konfirmasi",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "Opini kedua AI tidak dapat diperoleh – memerlukan konfirmasi",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "Pemeriksaan instruksi yang disisipkan tidak dapat dijalankan – memerlukan konfirmasi",
     "AI_INJECTION_CHECK_UNAVAILABLE": "Pemeriksaan instruksi yang disisipkan tidak dapat dijalankan (masalah penyedia AI). Tindakan berikutnya yang diusulkan memerlukan konfirmasi.",

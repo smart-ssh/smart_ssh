@@ -681,7 +681,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "Lukee tunnistetietoja sisältävän tiedoston (esim. SSH-avain, .env, /etc/shadow) – vaatii aina vahvistuksen",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "Aiempi toiminto tässä vastauksessa hylättiin – vaatii vahvistuksen",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "Käynnistää sftp-serverin (sudolla: tiedostokäyttö root-oikeuksin) – vaatii aina vahvistuksen",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Komento on liian pitkä tai liian syvään sisäkkäistetty tarkistettavaksi – vaatii aina vahvistuksen",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "Komento on liian pitkä tai liian monimutkainen tarkistettavaksi – vaatii aina vahvistuksen",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "Tekoälyn toista mielipidettä ei saatu – vaatii vahvistuksen",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "Syötettyjen ohjeiden tarkistusta ei voitu suorittaa – vaatii vahvistuksen",
     "AI_INJECTION_CHECK_UNAVAILABLE": "Syötettyjen ohjeiden tarkistusta ei voitu suorittaa (tekoälyn palveluntarjoajan ongelma). Seuraava ehdotettu toiminto vaatii vahvistuksen.",

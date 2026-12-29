@@ -523,7 +523,7 @@ describe("FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM (Issue #109)", () => {
         "fallback",
       ),
     ).toBe(
-      "Kommando ist zu lang oder zu tief verschachtelt für eine Prüfung – erfordert immer Bestätigung",
+      "Kommando ist zu lang oder zu komplex für eine Prüfung – erfordert immer Bestätigung",
     );
   });
 
@@ -535,7 +535,7 @@ describe("FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM (Issue #109)", () => {
         "fallback",
       ),
     ).toBe(
-      "Command is too long or too deeply nested to be checked – always requires confirmation",
+      "Command is too long or too complex to be checked – always requires confirmation",
     );
   });
 });

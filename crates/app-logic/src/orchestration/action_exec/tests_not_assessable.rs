@@ -5,8 +5,9 @@
 //! nicht behaupten, es lese eine Datei mit Zugangsdaten oder starte
 //! `sftp-server`.
 //!
-//! Die End-zu-End-Fälle laufen mit Allow-für-alles: Ohne die beiden Glieder
-//! landete das Kommando auf `AutoExec`.
+//! Die End-zu-End-Fälle laufen mit Allow-für-alles: Die Filter-Engine
+//! entscheidet `AutoExec`. Die bloße `sftp-server`-Erwähnung finge ohne das
+//! Glied noch die Rot-Stufe ab (Spec 0092).
 
 use ssh_manager_core::ai::AiEvent;
 use ssh_manager_core::filter::PolicyRules;
@@ -67,8 +68,9 @@ async fn decide(session: &Session, command: &str) -> (Decision, serde_json::Valu
     .expect("Dialog muss enden")
 }
 
-/// Vorbedingungen: die Beispiele landen ohne die beiden Glieder auf
-/// `AutoExec`, sind nicht rot, und die Prüfungen melden „nicht prüfbar".
+/// Vorbedingungen: die Filter-Engine entscheidet für die Beispiele
+/// `AutoExec`, keines ist daten-rot, nur die `sftp-server`-Erwähnung ist
+/// server-rot, und die Prüfungen melden „nicht prüfbar".
 #[tokio::test]
 async fn test_examples_reach_the_links_with_autoexec() {
     let engine = FilterEngine::new(AllowEverythingPolicyStore);

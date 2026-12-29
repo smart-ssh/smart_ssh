@@ -679,7 +679,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "读取含有凭据的文件（例如 SSH 密钥、.env、/etc/shadow）——始终需要确认",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "本次回复中较早的操作已被拒绝——需要确认",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "启动 sftp-server（使用 sudo 时：以 root 权限访问文件）——始终需要确认",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "命令过长或嵌套过深，无法检查——始终需要确认",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "命令过长或过于复杂，无法检查——始终需要确认",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "无法获取 AI 二次意见——需要确认",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "无法执行注入指令检查——需要确认",
     "AI_INJECTION_CHECK_UNAVAILABLE": "无法执行注入指令检查（AI 提供商出现问题）。下一个建议的操作需要确认。",

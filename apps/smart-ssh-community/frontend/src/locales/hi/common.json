@@ -681,7 +681,7 @@
     "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM": "क्रेडेंशियल वाली फ़ाइल पढ़ता है (जैसे SSH कुंजी, .env, /etc/shadow) – हमेशा पुष्टि आवश्यक",
     "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM": "इस उत्तर की एक पिछली कार्रवाई अस्वीकृत हुई थी – पुष्टि आवश्यक",
     "FILTER_SFTP_SERVER_REQUIRES_CONFIRM": "sftp-server शुरू करता है (sudo के साथ: root अधिकारों से फ़ाइल एक्सेस) – हमेशा पुष्टि आवश्यक",
-    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "कमांड जाँचने के लिए बहुत लंबा या बहुत गहरा नेस्टेड है – हमेशा पुष्टि आवश्यक",
+    "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM": "कमांड जाँचने के लिए बहुत लंबा या बहुत जटिल है – हमेशा पुष्टि आवश्यक",
     "FILTER_SECOND_OPINION_UNAVAILABLE_REQUIRES_CONFIRM": "AI की दूसरी राय प्राप्त नहीं हो सकी – पुष्टि आवश्यक",
     "FILTER_INJECTION_CHECK_UNAVAILABLE_REQUIRES_CONFIRM": "इंजेक्ट किए गए निर्देशों की जाँच नहीं चल सकी – पुष्टि आवश्यक",
     "AI_INJECTION_CHECK_UNAVAILABLE": "इंजेक्ट किए गए निर्देशों की जाँच नहीं चल सकी (AI प्रदाता की समस्या)। अगली प्रस्तावित कार्रवाई के लिए पुष्टि आवश्यक है।",
