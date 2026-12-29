@@ -144,8 +144,10 @@ pub struct ChatActionProposedPayload {
     pub auto_exec_rules: Vec<AutoExecRuleDto>,
     /// Issue #1855: only set for a command when an outgoing transform returned
     /// a preview that differs from the original text — what will be sent with
-    /// the non-secret substitutions applied ("Will run as:"). Passed through
-    /// the session redactor; never sent to the AI.
+    /// the non-secret substitutions applied ("Will run as:"), on a confirmation
+    /// card and on an automatic run (issue #2123). Passed through the session
+    /// redactor; never sent to the AI. The preview of an edited command comes
+    /// from `ConfirmationExplanationDto::outgoing_preview`.
     pub outgoing_preview: Option<String>,
 }
 
@@ -502,8 +504,14 @@ pub struct ChatErrorDetails {
     /// Issue #631: when access returns after a provider usage limit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub access_returns: Option<String>,
-    /// Spec 0039, §3: the error as the AI gets it, with the server's text
-    /// fenced. MCP passes this form on to its client instead of `message`.
+    /// Issue #2365: entries a failed cleanup left on the server (not
+    /// redacted: the UI shows the local user's own paths); the translated text
+    /// names them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leftover_paths: Option<Vec<String>>,
+    /// Spec 0039, §3: the error as the AI gets it: the server's text, when
+    /// there is one, fenced, and no name the server or the AI chose outside
+    /// the fence. MCP passes this form on to its client instead of `message`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ai_text: Option<String>,
 }

@@ -438,8 +438,8 @@ pub(crate) async fn reconnect_session_inner<R: tauri::Runtime>(
     // From here every exit that is not a success reports `Disconnected`
     // again (the claim resets the session state when dropped).
     let result = async {
-        // A confirmation waiting at the time of the drop is rejected, never
-        // executed on the new connection (fail closed, as on close).
+        // Every confirmation waiting on this session at the time of the drop is
+        // rejected, never executed on the new connection (fail closed, as on close).
         session.discard_pending_confirmation_for_reconnect(&state.pending_action_confirmations);
         if let Some(action_id) = session.transport.running_action() {
             let _ = state.running_command_cancellations.resolve(&action_id, ());
@@ -709,17 +709,22 @@ fn ensure_first_run_notice_acknowledged<R: tauri::Runtime>(
 
 /// Spec 0007, Abschnitt 4: the user's decision on a pending host key
 /// (see `connect`); fails with `CONFIRMATION_NOT_PENDING` when none waits.
+/// `prompt_id` is the id of the dialog's prompt; an answer to a prompt that
+/// a newer connect replaced fails with `HOST_KEY_PROMPT_SUPERSEDED` and
+/// trusts nothing.
 #[tauri::command]
 pub async fn confirm_host_key(
     state: State<'_, AppState>,
     session_id: SessionId,
+    prompt_id: u64,
     decision: HostKeyUserDecision,
 ) -> CommandResult<()> {
-    state
-        .pending_host_key_confirmations
-        .resolve(&session_id, decision)
-        .or_code("CONFIRMATION_NOT_PENDING")?;
-    Ok(())
+    app_logic::connect::host_key_flow::answer_host_key_prompt(
+        &state.pending_host_key_confirmations,
+        session_id,
+        prompt_id,
+        decision,
+    )
 }
 
 /// Issue #1185: the user's answers to a login prompt. The answers are

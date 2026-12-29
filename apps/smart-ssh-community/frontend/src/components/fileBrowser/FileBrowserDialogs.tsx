@@ -138,6 +138,8 @@ export function FileBrowserDialogs({
       {unsafePrompt && (
         <UnsafeSftpServerDialog
           path={unsafePrompt.path}
+          sudoAuth={unsafePrompt.sudoAuth}
+          previousSudoAuth={unsafePrompt.previousSudoAuth}
           onCancel={() => elevationState.setUnsafePrompt(null)}
           onConfirm={elevationState.confirmUnsafePrompt}
         />

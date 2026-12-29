@@ -103,7 +103,6 @@
       "hint": "Where this instance stores its data. Display only — file contents are not shown.",
       "database": "Database",
       "logs": "Logs",
-      "hostKeys": "Host keys",
       "wrappingFile": "Master password key file",
       "mcpSettings": "MCP settings",
       "speechModels": "Speech models",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "Set a local application per file extension to use for \"Open locally\". Without an entry, the operating system default application is used.",
     "extensionLabel": "File extension",
-    "appPathPlaceholder": "Path to application",
-    "browse": "Browse…",
+    "chooseProgram": "Choose program…",
     "remove": "Remove row",
     "addRow": "+ Mapping",
-    "save": "Save",
-    "saved": "Saved!",
-    "saveFailed": "Failed to save.",
     "loadFailed": "Could not load file type mappings.",
-    "pickAppTitle": "Select application"
+    "pickAppTitle": "Select application",
+    "invalidExtension": "Enter a single extension such as .conf – no spaces, slashes or further dots."
   },
   "featureLocked": {
     "title": "This feature requires a paid plan",
@@ -405,6 +401,9 @@
     "expiredTimeout": "Not answered in time and discarded. Nothing was run.",
     "expiredUnknown": "This request is no longer pending. Nothing was run.",
     "outgoingPreview": "Will run as",
+    "outgoingPreviewPending": "Checking what will run…",
+    "outgoingPreviewEmpty": "(empty text)",
+    "outgoingPreviewFailed": "Could not check what will run. Edit the command again to retry, or deny it.",
     "usesStoredSudoPassword": "Runs using the stored sudo password.",
     "writeMayUseStoredSudoPassword": "If write permission is missing, the app writes using the stored sudo password (sudo).",
     "takeIntoNote": "Take into note",
@@ -438,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Command — editable",
-    "hiddenCharsHint": "Contains hidden characters shown as escapes; editing sends them as typed text.",
+    "hiddenCharsHint": "Contains hidden characters shown as escapes. After an edit, remove them to run the command.",
+    "hiddenCharsBlocked": "The edited command contains hidden characters or their escapes: {{escapes}}. Remove them to run it.",
     "execute": "Execute",
     "deny": "Deny",
     "scopeThisServer": "This Server",
@@ -455,7 +455,7 @@
       "exact": "Exact: {{patterns}}",
       "exactPerSegment": "Exact per part: {{patterns}}",
       "pathScoped": "Same directory: {{patterns}}",
-      "lastArgOpen": "Any last argument: {{patterns}}",
+      "lastArgOpen": "Any further arguments: {{patterns}}",
       "subcommand": "All `{{names}}` calls: {{patterns}}",
       "tool": "All `{{names}}` calls: {{patterns}}"
     },
@@ -636,6 +636,7 @@
     "SSH_SESSION_CLOSED": "The connection to the server was lost. Reconnect to continue.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Connection cancelled because the host key wasn't confirmed. If you trust the server, connect again and verify the fingerprint.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "The host key prompt wasn't answered in time; the key was not trusted. Connect again.",
+    "HOST_KEYS_RESTART_REQUIRED": "The trusted host keys could not be reloaded after an import. Restart Smart SSH, then try again.",
     "SSH_CONNECTION_ABANDONED": "Connection attempt cancelled (e.g. the app reloaded while the host key prompt was open). Connect again.",
     "SSH_CONNECT_CANCELLED": "Connection cancelled.",
     "AI_AUTH_FAILED": "Authentication with the AI provider failed – check the API key",
@@ -734,11 +735,17 @@
     "SSH_SFTP_ALREADY_EXISTS": "A file or folder with this name already exists",
     "SSH_SFTP_TREE_CHANGED": "The folder changed while the action ran (a folder inside was replaced); it stopped there. Check the folder, then run the action again",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "The file is larger than its reported size (for example a special file under /proc), so the backup was aborted and the file was not changed",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. Removing a temporary copy failed, so it may still be on the server: {{paths}}. Check it, then delete it yourself.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Removing temporary copies failed, so they may still be on the server: {{paths}}. Check them, then delete them yourself.",
     "SSH_SFTP_BACKUP_CHANGED": "The file changed while it was being backed up, so the backup was aborted and the file was not written",
+    "OUTGOING_PREVIEW_CHANGED": "The text that would be sent changed after the preview was shown, so nothing was run. Check the new preview and run the command again.",
+    "EDIT_RULES_UNAVAILABLE": "The filter rules could not be read for the edited command, so nothing was run. The command can be proposed again.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "The server's current data could not be read, or changed while the edited command was checked, so nothing was run. The command can be proposed again.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Key file not found on this device",
     "SSH_NO_COMMON_ALGORITHM": "No SSH algorithm in common with the server. Its SSH software is too old or too restrictive. Update it or enable modern algorithms.",
     "EDIT_COPY_PROGRAM_REFUSED": "This program cannot be used for a file type: it is a shell, interpreter, terminal, scheduler or launcher, is a script run by an interpreter or not a program file, is in the app's own folders or the download folder, or was not found. Choose another application under Settings → Files.",
     "EDIT_COPY_PROGRAM_TYPE": "This file type can run as a program, so it is not opened with the system default. Set an application for this type under Settings → Files.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "This file name contains a control character (such as a line break), so the file is not opened, copied or downloaded. Rename the file on the server and try again.",
     "EDIT_COPY_NO_PROGRAM": "No program on this computer opens this file type. Set an application for this type under Settings → Files."
   },
   "mcpServer": {
@@ -765,7 +772,9 @@
     "startFailed": "The MCP server could not start.",
     "tokenRenewedAfterFailure": "The token was renewed and is renewed again when the server starts, so a captured copy is useless. Enter the token in your MCP clients only once the server runs.",
     "tokenNotRenewedAfterFailure": "The token could not be renewed, so the server stays off. Switch it off and on again to try again.",
-    "tokenShownWhileRunning": "The token and the client configuration appear once the server runs."
+    "tokenShownWhileRunning": "The token and the client configuration appear once the server runs.",
+    "startFailedMarker": "The MCP server could not start: the app could not update its safety marker (in the settings file and the encrypted database), so it did not open the port. Check that both can be written, then switch the server off and on again.",
+    "markerNotStored": "The MCP server runs, but the app could not save its safety marker (in the settings file and the encrypted database). The token is renewed once at the next start; your MCP clients then need the new token. Check that both can be written."
   },
   "firstRunNotice": {
     "title": "Before you start",
@@ -880,6 +889,10 @@
     "unsafeStartTitle": "Start the elevated mode anyway?",
     "unsafeStartBody": "The sftp-server path is not owned by root, is writable by group or others, or could not be checked. Anyone who can replace it, or a folder or link on its path, becomes root on this server when the elevated mode starts.",
     "unsafeStartConfirm": "Start anyway",
+    "unsafeStartModeNopasswd": "without a password (sudo already allows the command)",
+    "unsafeStartModePassword": "with the stored sudo password",
+    "unsafeStartAuth": "Sudo mode: {{mode}}.",
+    "unsafeStartAuthChanged": "Changed: the previous question in this session was for “{{mode}}”.",
     "failureTitle": "Elevated rights not possible",
     "sudoersIntro": "Elevated mode needs a sudo rule without password for sftp-server on the server. This line matches this server and login:",
     "sudoersHowTo": "Add it on the server, e.g. with “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1656,6 +1669,21 @@
       "what": "Data",
       "local": "Now",
       "file": "Backup",
+      "security": {
+        "heading": "This backup changes these security settings:",
+        "weaker": "weaker",
+        "on": "on",
+        "off": "off",
+        "unset": "default",
+        "unknownProvider": "an unknown provider",
+        "providerNameInFile": "name given in the backup",
+        "unreadable": "Your current security settings could not be read, so they could not be compared. Every setting this backup changes or removes is listed as possibly weaker.",
+        "entries_one": "{{count}} entry",
+        "entries_other": "{{count}} entries",
+        "keys": {
+          "localServerTags": "Tags of the local server"
+        }
+      },
       "sessions": "Open sessions that will be closed: {{count}}",
       "safety": "Your current data is saved first to {{dir}}. Your current servers move to a new folder named “Previous data” with today’s date.",
       "pickDirTitle": "Choose a folder for the safety backup",
@@ -1675,7 +1703,7 @@
       "counts": "Restored: {{servers}} servers, {{groups}} folders, {{rules}} rules, {{notes}} notes, {{aiProviders}} AI providers.",
       "safety": "Safety backup of your previous data: {{path}}",
       "folder": "Your previous servers are in the folder “{{name}}”.",
-      "hostKeysPending": "The trusted host keys are completed at the next start.",
+      "hostKeysRestart": "Restart Smart SSH so that the restored trusted host keys take effect. Until then, connections to servers are refused.",
       "done": "Done"
     },
     "errors": {
@@ -1683,6 +1711,7 @@
       "typo": "The code contains a typo.",
       "notBackup": "This is not a Smart SSH backup file. Server lists in ssh_config format are imported from the server list.",
       "newerVersion": "This backup was made by a newer version of Smart SSH. Update the app and try again.",
+      "importChanged": "Your data or security settings changed while the dialog was open, so nothing was imported. Choose the file and start the import again.",
       "failed": "The operation failed. Nothing was changed."
     }
   },

@@ -58,6 +58,7 @@ impl RunningExec for WaitingExec {
                 truncated: false,
             },
             cancelled: true,
+            sudo_password_written: None,
         })
     }
 }
@@ -313,4 +314,59 @@ async fn a_reconnected_transport_stays_behind_the_latch() {
     assert!(after.is_err());
     // The SFTP subsystem is file transfer and is reopened.
     assert_eq!(entries(&log), ["execute", "open_sftp"]);
+}
+
+/// Refuses input, as the latched shell does; never produces output.
+struct RefusingShell;
+
+#[async_trait]
+impl InteractiveShell for RefusingShell {
+    async fn write(&mut self, _: &[u8]) -> Result<(), SshError> {
+        Err(shell_off())
+    }
+    async fn read(&mut self) -> Result<Vec<u8>, SshError> {
+        std::future::pending().await
+    }
+    async fn resize(&mut self, _: PtySize) -> Result<(), SshError> {
+        Ok(())
+    }
+}
+
+/// Keyboard input that the latch refuses (the save is about to drop the
+/// terminal) ends the terminal, not the connection.
+#[tokio::test]
+async fn input_refused_by_the_latch_is_not_a_connection_loss() {
+    let (recording, _log) = Recording::new();
+    let session = Arc::new(crate::test_support::session_with_transport(Box::new(
+        recording,
+    )));
+    let emitter = Arc::new(crate::events::TestEmitter::default());
+    let (input, commands) = tokio::sync::mpsc::channel(8);
+    session.transport.exec_latch().close();
+    let scope = crate::tasks::TaskSupervisor::new().session_scope(uuid::Uuid::new_v4());
+    crate::session::spawn_terminal_actor(
+        uuid::Uuid::new_v4(),
+        Arc::clone(&session),
+        crate::session::OpenedOn::capture(&session),
+        Box::new(RefusingShell),
+        commands,
+        emitter.clone(),
+        &scope,
+    );
+    input
+        .send(crate::session::TerminalCommand::Write(b"x".to_vec()))
+        .await
+        .unwrap();
+    within(input.closed()).await;
+
+    assert_eq!(
+        *session.conn.status.lock().unwrap(),
+        crate::events::ConnectionStatus::Connected
+    );
+    assert!(!emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(name, _)| name == "connection-status-changed"));
 }

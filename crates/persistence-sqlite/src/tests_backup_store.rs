@@ -144,3 +144,37 @@ async fn backup_key_round_trips() {
         .unwrap();
     assert_eq!(loaded.expose_secret(), "KEYBLOB-marker");
 }
+
+/// Issue #2036, migration 0039: a pending-host-keys marker left by an earlier
+/// version is removed; the other `secrets` rows and the trusted keys stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn migration_0039_drops_only_the_pending_host_keys_marker() {
+    use crate::test_support::{migrate_up_to, open_raw, seed_database_at_version};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("smart-ssh.db");
+    seed_database_at_version(
+        &path,
+        38,
+        &[
+            "INSERT INTO secrets (ref, value, updated_at) VALUES ('app:pending_host_keys', '[]', 't')".into(),
+            format!("INSERT INTO secrets (ref, value, updated_at) VALUES ('{BACKUP_KEY_REF}', 'k', 't')"),
+            "INSERT INTO secrets (ref, value, updated_at) VALUES ('server:x:password', 'p', 't')".into(),
+            "INSERT INTO known_host_keys (host, port, algorithm, raw_key) VALUES ('h', 22, 'ssh-ed25519', x'0102')".into(),
+        ],
+    )
+    .await;
+    migrate_up_to(&path, None, 39).await;
+    let mut conn = open_raw(&path, None).await;
+    let refs: Vec<String> = sqlx::query_scalar("SELECT ref FROM secrets ORDER BY ref")
+        .fetch_all(&mut conn)
+        .await
+        .unwrap();
+    let mut expected = vec![BACKUP_KEY_REF.to_string(), "server:x:password".to_string()];
+    expected.sort();
+    assert_eq!(refs, expected);
+    let keys: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM known_host_keys")
+        .fetch_one(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(keys, 1);
+}

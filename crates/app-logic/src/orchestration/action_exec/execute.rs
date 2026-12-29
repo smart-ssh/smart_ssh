@@ -9,13 +9,14 @@ use crate::events::{emit_chat_action_result, emit_chat_error, ActionResultPayloa
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
-use super::super::approval::{ApprovedAction, ApprovedCommand};
+use super::super::approval::{ActionRun, ApprovedAction, ApprovedCommand, AutoScope};
 use super::super::chat_turn::{emit_activity_event, push_history_scoped};
 use super::super::notes::execute_note_update;
 use super::super::remote_files::under_posix_sh;
 use super::super::remote_files::{execute_read_remote_file, execute_write_remote_file};
 
-/// Gibt zurück, ob der KI ein Ergebnis im Kontext hinterlegt wurde. Das gilt
+/// Gibt `ActionRun::Finished(true)` zurück, wenn der KI ein Ergebnis im
+/// Kontext hinterlegt wurde (`ScopeLost`: nichts gesendet, nichts gemeldet). Das gilt
 /// auch für einen Fehlschlag (`SshError`/`ProfileError`): er wird als
 /// `ActionError` aufgezeichnet (`emit_action_error`), damit die KI in der
 /// automatischen Folgerunde (s. Moduldoc) etwas Neues erfährt statt
@@ -40,10 +41,10 @@ pub(super) async fn execute_action(
     // Issue #1561: the action's `ActionOrigin` is MCP. Not derivable from
     // `ledger_source`: a confirmed/edited MCP command runs as `User`.
     from_mcp: bool,
-) -> bool {
-    let action = match action {
+) -> ActionRun {
+    let (action, scope) = match action {
         ApprovedAction::Command(command) => {
-            return execute_suggested_command(
+            return run_suggested_command(
                 session,
                 session_id,
                 action_id,
@@ -57,26 +58,28 @@ pub(super) async fn execute_action(
             .await;
         }
         ApprovedAction::FileWrite(approved) => {
-            return execute_write_remote_file(
-                session,
-                session_id,
-                action_id,
-                approved,
-                emitter,
-                profile_store,
-                persist,
-                sudo_fallback_announced,
-                ledger_source,
-            )
-            .await;
+            return ActionRun::Finished(
+                execute_write_remote_file(
+                    session,
+                    session_id,
+                    action_id,
+                    approved,
+                    emitter,
+                    profile_store,
+                    persist,
+                    sudo_fallback_announced,
+                    ledger_source,
+                )
+                .await,
+            );
         }
-        ApprovedAction::Other(action) => action,
+        ApprovedAction::Other(action, scope) => (action, scope),
     };
     match action {
         AiAction::ProposeNoteUpdate {
             target,
             new_content,
-        } => {
+        } => ActionRun::Finished(
             execute_note_update(
                 session,
                 session_id,
@@ -87,8 +90,8 @@ pub(super) async fn execute_action(
                 profile_store,
                 persist,
             )
-            .await
-        }
+            .await,
+        ),
         AiAction::GenerateDocument { .. } => {
             unreachable!("GenerateDocument braucht nie eine Bestätigung, s. evaluate_action")
         }
@@ -104,6 +107,8 @@ pub(super) async fn execute_action(
                 emitter,
                 persist,
                 ledger_source,
+                scope.as_ref(),
+                profile_store,
             )
             .await
         }
@@ -317,52 +322,12 @@ pub(crate) async fn emit_action_error(
     persist: bool,
 ) -> bool {
     emit_chat_error(emitter, session_id, message.clone(), code);
-    push_history_scoped(
-        session,
-        ChatMessage {
-            role: Role::ActionResult,
-            content: MessageContent::ActionError(message),
-        },
-        persist,
-    )
-    .await;
-    true
+    record_action_error(session, message, persist).await
 }
 
-/// Spec 0039, Abschnitte 1, 3 und 5: like [`emit_action_error`] for an error
-/// whose text the server controls (an SFTP status message, sudo's stderr, a
-/// transport error). `message` is the app's own part: the UI form names the
-/// path or command, the AI form does not, because a name the server or the
-/// AI chose must not stand outside the fence; `source` names it inside.
-/// `server_text` is redacted and fenced as `<stderr>` with `source`. The session then counts as having read untrusted content, and
-/// the injection check runs as for command output.
-#[expect(clippy::too_many_arguments, reason = "one argument per input")]
-pub(crate) async fn emit_action_error_with_server_text(
-    session: &Session,
-    emitter: &dyn EventEmitter,
-    session_id: SessionId,
-    action_id: ActionId,
-    (message, ai_message): (&str, &str),
-    (source, server_text): (&str, &str),
-    code: Option<&'static str>,
-    persist: bool,
-) -> bool {
-    use ssh_manager_core::ai::{fence_untrusted, UntrustedKind};
-    let server_text = session.redactor.redact_text(server_text);
-    let ai_text = format!(
-        "{ai_message}:\n{}",
-        fence_untrusted(UntrustedKind::CommandStderr, source, &server_text)
-    );
-    crate::events::emit_chat_error_with_details(
-        emitter,
-        session_id,
-        format!("{message}: {server_text}"),
-        code,
-        crate::events::ChatErrorDetails {
-            ai_text: Some(ai_text.clone()),
-            ..Default::default()
-        },
-    );
+/// The history half shared by every action-error emitter: the AI sees
+/// `ai_text` as an `ActionError` result. Always returns `true`.
+async fn record_action_error(session: &Session, ai_text: String, persist: bool) -> bool {
     push_history_scoped(
         session,
         ChatMessage {
@@ -372,6 +337,94 @@ pub(crate) async fn emit_action_error_with_server_text(
         persist,
     )
     .await;
+    true
+}
+
+/// The shared redaction contract of the two emit helpers below: `name` (a
+/// path or command the server or the AI chose) is passed raw; the redacted
+/// form is returned and replaces `name` in the app's `message`, which names
+/// it for the UI.
+fn redact_name(session: &Session, message: &str, name: &str) -> (String, String) {
+    let redacted = session.redactor.redact_text(name);
+    let message = if name.is_empty() {
+        message.to_string()
+    } else {
+        message.replace(name, &redacted)
+    };
+    (message, redacted)
+}
+
+/// Like [`emit_action_error`] for an error that names a path (or another name
+/// the server or the AI chose) in the UI text. `message` names the raw `name`
+/// (redacted here); the AI gets `ai_message`, which names nothing: a name
+/// reaches the AI only as the `source` of a fence (Spec 0039, section 3).
+pub(crate) async fn emit_action_error_with_ai_text(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    (message, ai_message, name): (&str, &str, &str),
+    code: Option<&'static str>,
+    persist: bool,
+) -> bool {
+    let (message, _) = redact_name(session, message, name);
+    crate::events::emit_chat_error_with_details(
+        emitter,
+        session_id,
+        message,
+        code,
+        crate::events::ChatErrorDetails {
+            ai_text: Some(ai_message.to_string()),
+            ..Default::default()
+        },
+    );
+    record_action_error(session, ai_message.to_string(), persist).await
+}
+
+/// Spec 0039, Abschnitte 1, 3 und 5: like [`emit_action_error`] for an error
+/// whose text the server controls (an SFTP status message, sudo's stderr, a
+/// transport error). `message` is the app's own part: the UI form names the
+/// path or command, the AI form does not, because a name the server or the
+/// AI chose must not stand outside the fence; `source` names it inside.
+/// `server_text` is redacted and fenced as `<stderr>` with `source`. `source`
+/// is passed raw and redacted here, as are its occurrences in `message`. The
+/// session then counts as having read untrusted content, and the injection
+/// check runs as for command output.
+///
+/// `leftover_paths` (Issue #2365) are entries a failed cleanup may have left on
+/// the server; they travel in a structured field, and the UI names them from
+/// that field in its translated text, not from the redacted server text.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
+pub(crate) async fn emit_action_error_with_server_text(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    action_id: ActionId,
+    (message, ai_message): (&str, &str),
+    (source, server_text): (&str, &str),
+    code: Option<&'static str>,
+    leftover_paths: &[String],
+    persist: bool,
+) -> bool {
+    use ssh_manager_core::ai::{fence_untrusted, UntrustedKind};
+    let server_text = session.redactor.redact_text(server_text);
+    // The UI text names the source as well; it must not show a secret in it.
+    let (message, source) = redact_name(session, message, source);
+    let ai_text = format!(
+        "{ai_message}:\n{}",
+        fence_untrusted(UntrustedKind::CommandStderr, &source, &server_text)
+    );
+    crate::events::emit_chat_error_with_details(
+        emitter,
+        session_id,
+        format!("{message}: {server_text}"),
+        code,
+        crate::events::ChatErrorDetails {
+            ai_text: Some(ai_text.clone()),
+            leftover_paths: (!leftover_paths.is_empty()).then(|| leftover_paths.to_vec()),
+            ..Default::default()
+        },
+    );
+    record_action_error(session, ai_text, persist).await;
     session
         .safety
         .untrusted_content_ingested
@@ -402,30 +455,41 @@ pub(super) struct PreparedCommand {
     sudo_password: Option<std::sync::Arc<secrecy::SecretString>>,
     /// The markers in `effective_command`/`wire_effective_command`.
     markers: SudoMarkers,
-    /// Why a plain `sudo` call was not rewritten when the shell is the reason
-    /// (Abschnitt 9); decided once in [`Self::new`].
-    shell_refusal: Option<ShellRefusal>,
+    /// Why a plain `sudo` call was not rewritten although a password is
+    /// stored: the shell, or the decision (Abschnitt 9); decided once in
+    /// [`Self::new`].
+    feed_refusal: Option<FeedRefusal>,
 }
 
 impl PreparedCommand {
     /// Pure part of the preparation: derive the sudo-rewritten variants. The
-    /// password is used only when both the shown and the sent command are one
-    /// simple `sudo` call, and only on the shell the decision (and with it the
+    /// password is used only when the decision handed it over (see
+    /// `password_decided` below) and both the shown and the sent command are
+    /// one simple `sudo` call, and only on the shell the decision (and with it the
     /// confirmation notice) was made under: `decided` is that shell, `current`
     /// the one the session reports now. If they differ, or no decision shell
     /// is known, nothing is rewritten and the refusal is reported as a
     /// non-POSIX shell (fail closed; this only ever removes feeding). A real
     /// run is stopped earlier by `run_prepared_command` (#2328).
+    ///
+    /// `password_decided` is whether the decision handed the stored password
+    /// to a command (issue #2259, Spec 0018, section 7): without it the
+    /// password stored now is dropped, so a password that arrived after the
+    /// confirmation (a reconnect that loaded it) is never fed. Like the
+    /// shell binding, this only ever removes feeding.
     pub(super) fn new(
         command: String,
         wire_command: Option<secrecy::SecretString>,
         sudo_password: Option<std::sync::Arc<secrecy::SecretString>>,
+        password_decided: bool,
         markers: SudoMarkers,
         decided: Option<CommandShell>,
         current: CommandShell,
     ) -> Self {
         use secrecy::ExposeSecret;
         let bound = decided.filter(|decided| *decided == current);
+        let password_arrived = sudo_password.is_some() && !password_decided;
+        let sudo_password = sudo_password.filter(|_| password_decided);
         let effective_command = bound
             .zip(sudo_password.as_ref())
             .and_then(|(shell, _)| command_with_stdin_password_flag(&command, &markers, shell));
@@ -437,12 +501,14 @@ impl PreparedCommand {
             (None, _) => effective_command.clone(),
         };
         let effective_command = effective_command.filter(|_| wire_effective_command.is_some());
-        let shell_refusal = ssh_manager_core::filter::is_plain_sudo_invocation(&command)
+        let feed_refusal = ssh_manager_core::filter::is_plain_sudo_invocation(&command)
             .then(|| match bound {
-                Some(shell) if feeds_on_shell(&command, shell) => None,
-                Some(CommandShell::Other) => Some(ShellRefusal::UnknownShell),
-                Some(_) if has_dollar_quoting(&command) => Some(ShellRefusal::DollarQuoting),
-                _ => Some(ShellRefusal::ShellSyntax),
+                Some(shell) if feeds_on_shell(&command, shell) => {
+                    password_arrived.then_some(FeedRefusal::PasswordNotDecided)
+                }
+                Some(CommandShell::Other) => Some(FeedRefusal::UnknownShell),
+                Some(_) if has_dollar_quoting(&command) => Some(FeedRefusal::DollarQuoting),
+                _ => Some(FeedRefusal::ShellSyntax),
             })
             .flatten();
         Self {
@@ -452,7 +518,7 @@ impl PreparedCommand {
             wire_effective_command,
             sudo_password,
             markers,
-            shell_refusal,
+            feed_refusal,
         }
     }
 
@@ -473,7 +539,8 @@ impl PreparedCommand {
     }
 
     /// The markers and the stored password, when the command was rewritten
-    /// to read it. The transport writes it only after the prompt marker.
+    /// to read it. The transport writes it only once the prompt marker is the
+    /// whole last line of stderr.
     pub(super) fn sudo_feed(&self) -> Option<(&SudoMarkers, &secrecy::SecretString)> {
         self.wire_effective_command.as_ref()?;
         let password = self.sudo_password.as_deref()?;
@@ -486,16 +553,17 @@ impl PreparedCommand {
 /// consumed.
 pub(super) struct SudoFeedFacts {
     starts_with_sudo: bool,
-    /// Why a plain `sudo` call was not fed, when the shell is the reason:
-    /// the shell itself, or one probed differently since the decision.
-    shell_refusal: Option<ShellRefusal>,
+    /// Why a plain `sudo` call was not fed although a password is stored:
+    /// the shell (or one probed differently since the decision), or the
+    /// decision that did not hand the password over.
+    feed_refusal: Option<FeedRefusal>,
     /// The markers, when the password was offered to the command.
     fed: Option<(String, String)>,
 }
 
-/// Why the shell kept a stored sudo password from a plain `sudo` call.
+/// Why a stored sudo password was kept from a plain `sudo` call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ShellRefusal {
+enum FeedRefusal {
     /// The shell is [`CommandShell::Other`]: not recognised, so nothing is
     /// rewritten for it.
     UnknownShell,
@@ -506,13 +574,18 @@ enum ShellRefusal {
     /// A POSIX shell, but the call has `$'…'` / `$"…"` quoting, which bash
     /// and dash read differently.
     DollarQuoting,
+    /// The decision did not hand the stored password over (issue #2259): it
+    /// was stored only afterwards, or the confirmed card (or an edit of it)
+    /// did not announce it. The note names no single cause because the
+    /// decision does not record which one it was.
+    PasswordNotDecided,
 }
 
 impl SudoFeedFacts {
     pub(super) fn of(prepared: &PreparedCommand) -> Self {
         Self {
             starts_with_sudo: detect_elevation_prefix(&prepared.command) == Some("sudo"),
-            shell_refusal: prepared.shell_refusal,
+            feed_refusal: prepared.feed_refusal,
             fed: prepared
                 .sudo_feed()
                 .map(|(markers, _)| (markers.prompt.clone(), markers.done.clone())),
@@ -525,15 +598,22 @@ impl SudoFeedFacts {
 /// password did not help: the command was not one simple `sudo` call, or
 /// sudo did not ask with its usual prompt (e.g. a PAM module with its own
 /// prompt). When the password was not fed, the note names the shell refusal
-/// (unknown shell, non-POSIX shell syntax, `$'...'` quoting) or else the
-/// "not one simple call" reason. `None` when the command was cancelled or
+/// (unknown shell, non-POSIX shell syntax, `$'...'` quoting), the password the
+/// decision did not hand over, or else the "not one simple call" reason. `None` when the command was cancelled or
 /// succeeded, did not start with `sudo`, no password is stored, the login is
-/// root, or sudo did ask.
+/// root, sudo did ask, or sudo passed its check without asking. `written` is
+/// the transport's own report (issue #2023) whether it wrote the password:
+/// `Some(true)` never gives the note; `Some(false)` gives the "no prompt" note
+/// unless the done marker line (the marker ending a stdout line, whatever
+/// precedes it) is in stdout (sudo passed its check). `None`
+/// (a transport that does not report it) falls back to looking for the markers
+/// in the output.
 pub(super) fn sudo_password_note(
     session: &Session,
     facts: &SudoFeedFacts,
     output: &CommandOutput,
     cancelled: bool,
+    written: Option<bool>,
 ) -> Option<&'static str> {
     if cancelled
         || output.exit_code == Some(0)
@@ -544,16 +624,25 @@ pub(super) fn sudo_password_note(
         return None;
     }
     match &facts.fed {
-        None => match facts.shell_refusal {
-            Some(ShellRefusal::UnknownShell) => Some(SUDO_NOTE_UNKNOWN_SHELL),
-            Some(ShellRefusal::ShellSyntax) => Some(SUDO_NOTE_OTHER_SHELL),
-            Some(ShellRefusal::DollarQuoting) => Some(SUDO_NOTE_DOLLAR_QUOTING),
+        None => match facts.feed_refusal {
+            Some(FeedRefusal::UnknownShell) => Some(SUDO_NOTE_UNKNOWN_SHELL),
+            Some(FeedRefusal::ShellSyntax) => Some(SUDO_NOTE_OTHER_SHELL),
+            Some(FeedRefusal::DollarQuoting) => Some(SUDO_NOTE_DOLLAR_QUOTING),
+            Some(FeedRefusal::PasswordNotDecided) => Some(SUDO_NOTE_PASSWORD_NOT_DECIDED),
             None => Some(SUDO_NOTE_NOT_PLAIN),
         },
         Some((prompt, done)) => {
-            let asked = String::from_utf8_lossy(&output.stderr).contains(prompt.as_str());
-            let checked = String::from_utf8_lossy(&output.stdout).contains(done.as_str());
-            (!asked && !checked).then_some(SUDO_NOTE_NO_PROMPT)
+            let checked = done_marker_line(&output.stdout, done).is_some();
+            match written {
+                // sudo got past its check without a password (cached
+                // credentials, NOPASSWD): the failure is the command's own.
+                Some(false) => (!checked).then_some(SUDO_NOTE_NO_PROMPT),
+                Some(true) => None,
+                None => {
+                    let asked = String::from_utf8_lossy(&output.stderr).contains(prompt.as_str());
+                    (!asked && !checked).then_some(SUDO_NOTE_NO_PROMPT)
+                }
+            }
         }
     }
 }
@@ -562,6 +651,7 @@ pub(super) const SUDO_NOTE_NOT_PLAIN: &str = "smart-ssh: the stored sudo passwor
 pub(super) const SUDO_NOTE_OTHER_SHELL: &str = "smart-ssh: the login shell of this server is not a POSIX shell, so the stored sudo password is only handed to a `sudo ...` call without any of & | ; \\ # ( ) $ < > ! ^ % = ~, a backtick or a line break after `sudo`, also inside quotes. This command ran without it.";
 pub(super) const SUDO_NOTE_DOLLAR_QUOTING: &str = "smart-ssh: the command uses `$'...'` or `$\"...\"` quoting, which bash and dash read differently, so the stored sudo password is not sent. Use plain single or double quotes. This command ran without it.";
 pub(super) const SUDO_NOTE_UNKNOWN_SHELL: &str = "smart-ssh: smart-ssh could not recognise the login shell of this server (it is not sh, bash, dash, ksh, ash, mksh, posh, fish, csh, tcsh or zsh), so the stored sudo password is not sent there. This command ran without it.";
+pub(super) const SUDO_NOTE_PASSWORD_NOT_DECIDED: &str = "smart-ssh: when this command was checked, the stored sudo password was not part of it (it was stored only afterwards, or it was not part of the command as checked, for instance when the command was edited), so the password is not sent. This command ran without it. Request the command again to use it.";
 pub(super) const SUDO_NOTE_NO_PROMPT: &str = "smart-ssh: sudo did not show its usual password prompt in time, so the stored sudo password was not sent. For a redirection or several steps as root, use one plain call such as `sudo sh -c '...'`, or the file-write tool.";
 
 impl SudoFeedFacts {
@@ -571,14 +661,21 @@ impl SudoFeedFacts {
         let Some((_, done)) = &self.fed else {
             return;
         };
-        let line = format!("{done}\n");
-        if let Some(at) = stdout
-            .windows(line.len())
-            .position(|window| window == line.as_bytes())
-        {
-            stdout.drain(at..at + line.len());
+        if let Some(range) = done_marker_line(stdout, done) {
+            stdout.drain(range);
         }
     }
+}
+
+/// Byte range of the done marker plus its newline, wherever the marker starts
+/// in the line: a login shell may have written text without a newline just
+/// before the command, so the marker does not always start a line. The marker
+/// is unguessable per run (issue #2023).
+fn done_marker_line(stdout: &[u8], done: &str) -> Option<std::ops::Range<usize>> {
+    let line = format!("{done}\n");
+    let line = line.as_bytes();
+    let start = stdout.windows(line.len()).position(|w| w == line)?;
+    Some(start..start + line.len())
 }
 
 fn append_note(stderr: &mut Vec<u8>, note: &str) {
@@ -620,6 +717,7 @@ pub(super) async fn prepare_command(
         command,
         wire_command,
         sudo_password,
+        evaluated.sudo_password_decided,
         SudoMarkers::new(),
         evaluated.shell,
         session.safety.command_shell(),
@@ -642,6 +740,10 @@ pub(super) enum RunFailure {
     /// "File transfer only" was saved after the command was confirmed;
     /// nothing was sent to the server (issue #2337).
     ExecOff,
+    /// An automatic run whose server scope (tags) is not the evaluated one
+    /// any more (issue #2258); nothing was sent. The caller asks the user instead,
+    /// or skips the action after a Stop.
+    ScopeLost,
     Transport(ssh_manager_core::ssh::SshError),
 }
 
@@ -655,8 +757,11 @@ impl From<ssh_manager_core::ssh::SshError> for RunFailure {
 /// Also returns the "waiting for input" flag set by the live forwarder.
 /// `decided` is the shell kind of the decision: with the command slot and the
 /// transport lock held, right before the exec request, it is compared with the
-/// current one; any difference (or none decided) stops the run. The check can
+/// current one; any difference (or none decided) stops the run. For an
+/// automatic run (`scope` set) the server's tags are re-read at the same place
+/// and compared with those of the evaluation (issue #2258). The checks can
 /// only stop a run.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
 async fn run_prepared_command(
     session: &Session,
     session_id: SessionId,
@@ -665,6 +770,7 @@ async fn run_prepared_command(
     prepared: &PreparedCommand,
     decided: Option<CommandShell>,
     from_mcp: bool,
+    scope: Option<(&AutoScope, &dyn ProfileStore)>,
 ) -> (
     Result<ExecOutcome, RunFailure>,
     std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -713,6 +819,14 @@ async fn run_prepared_command(
         }
         if decided != Some(session.safety.command_shell()) {
             return Err(RunFailure::ShellChanged);
+        }
+        if let Some((scope, profile_store)) = scope {
+            if !scope
+                .check_and_record_approval(session, profile_store)
+                .await
+            {
+                return Err(RunFailure::ScopeLost);
+            }
         }
         // Spec 0018, Abschnitt 5: the password goes only to sudo's own
         // prompt. A transport that cannot wait for it never gets it; stdin
@@ -891,7 +1005,6 @@ impl CommandReport<'_> {
             &err,
         );
         let code = err.code();
-        let source = session.redactor.redact_text(&command);
         // Boxed like the SFTP errors: keeps the command future small.
         Box::pin(emit_action_error_with_server_text(
             session,
@@ -902,8 +1015,9 @@ impl CommandReport<'_> {
                 &format!("Kommando '{command}' konnte nicht ausgeführt werden"),
                 "Kommando konnte nicht ausgeführt werden",
             ),
-            (&source, &err.to_string()),
+            (&command, &err.to_string()),
             Some(code),
+            &[],
             self.persist,
         ))
         .await
@@ -911,7 +1025,7 @@ impl CommandReport<'_> {
 }
 
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
-pub(super) async fn execute_suggested_command(
+pub(super) async fn run_suggested_command(
     session: &Session,
     session_id: SessionId,
     action_id: ActionId,
@@ -921,7 +1035,7 @@ pub(super) async fn execute_suggested_command(
     persist: bool,
     ledger_source: LedgerSource,
     from_mcp: bool,
-) -> bool {
+) -> ActionRun {
     let prepared = match prepare_command(
         session,
         profile_store,
@@ -932,7 +1046,9 @@ pub(super) async fn execute_suggested_command(
     {
         Ok(prepared) => prepared,
         Err(message) => {
-            return emit_action_error(session, emitter, session_id, message, None, persist).await;
+            return ActionRun::Finished(
+                emit_action_error(session, emitter, session_id, message, None, persist).await,
+            );
         }
     };
     let (raw_outcome, waiting_for_input) = run_prepared_command(
@@ -943,6 +1059,7 @@ pub(super) async fn execute_suggested_command(
         &prepared,
         approved.evaluated().shell,
         from_mcp,
+        approved.scope().map(|scope| (scope, profile_store)),
     )
     .await;
     let prepared_facts = SudoFeedFacts::of(&prepared);
@@ -957,12 +1074,19 @@ pub(super) async fn execute_suggested_command(
         persist,
         ledger_source,
     };
-    match raw_outcome {
+    ActionRun::Finished(match raw_outcome {
         Ok(ExecOutcome {
             mut output,
             cancelled,
+            sudo_password_written,
         }) => {
-            if let Some(note) = sudo_password_note(session, &prepared_facts, &output, cancelled) {
+            if let Some(note) = sudo_password_note(
+                session,
+                &prepared_facts,
+                &output,
+                cancelled,
+                sudo_password_written,
+            ) {
                 append_note(&mut output.stderr, note);
             }
             prepared_facts.strip_done_marker(&mut output.stdout);
@@ -971,6 +1095,9 @@ pub(super) async fn execute_suggested_command(
             true
         }
         Err(RunFailure::Transport(err)) => report.failure(command, err).await,
+        // Nothing was sent and nothing is reported: the caller asks the
+        // user instead, or skips the action after a Stop (issue #2258).
+        Err(RunFailure::ScopeLost) => return ActionRun::ScopeLost,
         // Nothing reached the server: no ledger entry for an execution.
         Err(RunFailure::ExecOff) => {
             emit_action_error(
@@ -994,5 +1121,34 @@ pub(super) async fn execute_suggested_command(
             )
             .await
         }
-    }
+    })
+}
+
+/// [`run_suggested_command`] for tests that do not bind a scope.
+#[cfg(test)]
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
+pub(super) async fn execute_suggested_command(
+    session: &Session,
+    session_id: SessionId,
+    action_id: ActionId,
+    approved: ApprovedCommand,
+    emitter: &dyn EventEmitter,
+    profile_store: &dyn ProfileStore,
+    persist: bool,
+    ledger_source: LedgerSource,
+    from_mcp: bool,
+) -> bool {
+    run_suggested_command(
+        session,
+        session_id,
+        action_id,
+        approved,
+        emitter,
+        profile_store,
+        persist,
+        ledger_source,
+        from_mcp,
+    )
+    .await
+    .finished()
 }

@@ -103,7 +103,6 @@
       "hint": "Hvor denne instans gemmer sine data. Kun visning – filindhold vises ikke.",
       "database": "Database",
       "logs": "Logfiler",
-      "hostKeys": "Værtsnøgler",
       "wrappingFile": "Nøglefil til hovedadgangskode",
       "mcpSettings": "MCP-indstillinger",
       "speechModels": "Talemodeller",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "Angiv et lokalt program pr. filendelse, der bruges til \"Åbn lokalt\". Uden en post bruges operativsystemets standardprogram.",
     "extensionLabel": "Filtypenavn",
-    "appPathPlaceholder": "Sti til program",
-    "browse": "Gennemse…",
+    "chooseProgram": "Vælg program…",
     "remove": "Fjern række",
     "addRow": "+ Tilknytning",
-    "save": "Gem",
-    "saved": "Gemt!",
-    "saveFailed": "Kunne ikke gemme.",
     "loadFailed": "Filtypetilknytninger kunne ikke indlæses.",
-    "pickAppTitle": "Vælg program"
+    "pickAppTitle": "Vælg program",
+    "invalidExtension": "Angiv én filendelse som .conf – uden mellemrum, skråstreger eller flere punktummer."
   },
   "featureLocked": {
     "title": "Denne funktion kræver et betalt abonnement",
@@ -405,6 +401,9 @@
     "expiredTimeout": "Ikke besvaret i tide og kasseret. Intet blev kørt.",
     "expiredUnknown": "Anmodningen venter ikke længere. Intet blev kørt.",
     "outgoingPreview": "Køres som",
+    "outgoingPreviewPending": "Kontrollerer, hvad der køres…",
+    "outgoingPreviewEmpty": "(tom tekst)",
+    "outgoingPreviewFailed": "Det kunne ikke kontrolleres, hvad der bliver kørt. Rediger kommandoen igen for at prøve igen, eller afvis den.",
     "usesStoredSudoPassword": "Kører med den gemte sudo-adgangskode.",
     "writeMayUseStoredSudoPassword": "Mangler der skrivetilladelse, skriver appen med den gemte sudo-adgangskode (sudo).",
     "takeIntoNote": "Tag med i noten",
@@ -438,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",
-    "hiddenCharsHint": "Indeholder skjulte tegn, der vises som escape-sekvenser; ved redigering sendes de som skrevet.",
+    "hiddenCharsHint": "Indeholder skjulte tegn vist som escape-sekvenser. Fjern dem efter en ændring for at køre kommandoen.",
+    "hiddenCharsBlocked": "Den redigerede kommando indeholder skjulte tegn eller deres escape-sekvenser: {{escapes}}. Fjern dem for at køre den.",
     "execute": "Udfør",
     "deny": "Forbyd",
     "scopeThisServer": "Denne server",
@@ -455,7 +455,7 @@
       "exact": "Nøjagtig: {{patterns}}",
       "exactPerSegment": "Nøjagtig pr. del: {{patterns}}",
       "pathScoped": "Samme mappe: {{patterns}}",
-      "lastArgOpen": "Vilkårligt sidste argument: {{patterns}}",
+      "lastArgOpen": "Alle yderligere argumenter: {{patterns}}",
       "subcommand": "Alle `{{names}}`-kald: {{patterns}}",
       "tool": "Alle `{{names}}`-kald: {{patterns}}"
     },
@@ -636,6 +636,7 @@
     "SSH_SESSION_CLOSED": "Forbindelsen til serveren gik tabt. Opret forbindelse igen for at fortsætte.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Forbindelsen blev annulleret, fordi værtsnøglen ikke blev bekræftet. Stoler du på serveren, så opret forbindelse igen og kontrollér fingeraftrykket.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Forespørgslen om værtsnøglen blev ikke besvaret i tide; nøglen blev ikke betroet. Opret forbindelse igen.",
+    "HOST_KEYS_RESTART_REQUIRED": "De betroede værtsnøgler kunne ikke genindlæses efter en import. Genstart Smart SSH, og prøv igen.",
     "SSH_CONNECTION_ABANDONED": "Forbindelsesforsøget blev annulleret (f.eks. fordi appen blev genindlæst, mens forespørgslen om værtsnøglen var åben). Opret forbindelse igen.",
     "SSH_CONNECT_CANCELLED": "Forbindelsen blev annulleret.",
     "AI_AUTH_FAILED": "Godkendelse hos AI-udbyderen mislykkedes – kontrollér API-nøglen",
@@ -734,11 +735,17 @@
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navn findes allerede",
     "SSH_SFTP_TREE_CHANGED": "Mappen ændrede sig, mens handlingen kørte (en mappe i den blev erstattet); den stoppede der. Tjek mappen, og kør derefter handlingen igen",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større end den rapporterede størrelse (f.eks. en specialfil under /proc); sikkerhedskopien blev afbrudt, og filen er ikke ændret",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. En midlertidig kopi kunne ikke fjernes og ligger måske stadig på serveren: {{paths}}. Kontrollér den, og slet den derefter selv.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Midlertidige kopier kunne ikke fjernes og ligger måske stadig på serveren: {{paths}}. Kontrollér dem, og slet dem derefter selv.",
     "SSH_SFTP_BACKUP_CHANGED": "Filen blev ændret under sikkerhedskopieringen, så kopieringen blev afbrudt, og filen blev ikke skrevet",
+    "OUTGOING_PREVIEW_CHANGED": "Teksten, der ville blive sendt, ændrede sig, efter at forhåndsvisningen blev vist, så intet blev kørt. Tjek den nye forhåndsvisning, og kør kommandoen igen.",
+    "EDIT_RULES_UNAVAILABLE": "Filterreglerne kunne ikke læses for den redigerede kommando, så intet blev kørt. Kommandoen kan foreslås igen.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Serverens aktuelle data kunne ikke læses eller ændrede sig, mens den redigerede kommando blev kontrolleret, så intet blev kørt. Kommandoen kan foreslås igen.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøglefilen blev ikke fundet på denne enhed",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er fælles med serveren. Dens SSH-software er for gammel eller for streng. Opdater den, eller aktiver moderne algoritmer.",
     "EDIT_COPY_PROGRAM_REFUSED": "Dette program kan ikke bruges til en filtype: det er en shell, fortolker, terminal, planlægger eller starter, et script kørt af en fortolker eller ikke en programfil, ligger i appens egne mapper eller i downloadmappen eller blev ikke fundet. Vælg et andet program under Indstillinger → Filer.",
     "EDIT_COPY_PROGRAM_TYPE": "Denne filtype kan køre som et program og åbnes derfor ikke med standardprogrammet. Vælg et program til denne filtype under Indstillinger → Filer.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Filnavnet indeholder et kontroltegn (for eksempel et linjeskift), så filen åbnes, kopieres eller downloades ikke. Omdøb filen på serveren, og prøv igen.",
     "EDIT_COPY_NO_PROGRAM": "Intet program på denne computer åbner denne filtype. Vælg et program til denne filtype under Indstillinger → Filer."
   },
   "mcpServer": {
@@ -765,7 +772,9 @@
     "startFailed": "MCP-serveren kunne ikke starte.",
     "tokenRenewedAfterFailure": "Tokenet blev fornyet og fornyes igen, når serveren starter, så en opfanget kopi er værdiløs. Indtast først tokenet i dine MCP-klienter, når serveren kører.",
     "tokenNotRenewedAfterFailure": "Tokenet kunne ikke fornyes, så serveren forbliver slået fra. Slå den fra og til igen for at prøve igen.",
-    "tokenShownWhileRunning": "Tokenet og klientkonfigurationen vises, når serveren kører."
+    "tokenShownWhileRunning": "Tokenet og klientkonfigurationen vises, når serveren kører.",
+    "startFailedMarker": "MCP-serveren kunne ikke starte: Appen kunne ikke opdatere sin sikkerhedsmarkering (i indstillingsfilen og den krypterede database) og åbnede derfor ikke porten. Kontrollér, at begge kan skrives til, og sluk og tænd serveren igen.",
+    "markerNotStored": "MCP-serveren kører, men appen kunne ikke gemme sin sikkerhedsmarkering (i indstillingsfilen og den krypterede database). Tokenet fornyes én gang ved næste start; dine MCP-klienter skal så bruge det nye token. Kontrollér, at begge kan skrives til."
   },
   "firstRunNotice": {
     "title": "Før du starter",
@@ -880,6 +889,10 @@
     "unsafeStartTitle": "Start forhøjet tilstand alligevel?",
     "unsafeStartBody": "Stien til sftp-server ejes ikke af root, kan skrives af gruppe eller andre, eller kunne ikke kontrolleres. Den, der kan erstatte den (eller en mappe eller et link på stien), bliver root på serveren, når den forhøjede tilstand starter.",
     "unsafeStartConfirm": "Start alligevel",
+    "unsafeStartModeNopasswd": "uden adgangskode (sudo tillader allerede kommandoen)",
+    "unsafeStartModePassword": "med den gemte sudo-adgangskode",
+    "unsafeStartAuth": "Sudo-tilstand: {{mode}}.",
+    "unsafeStartAuthChanged": "Ændret: det forrige spørgsmål i denne session gjaldt “{{mode}}”.",
     "failureTitle": "Forhøjede rettigheder er ikke mulige",
     "sudoersIntro": "Forhøjet tilstand kræver en sudo-regel uden adgangskode for sftp-server på serveren. Denne linje passer til denne server og dette login:",
     "sudoersHowTo": "Tilføj den på serveren, f.eks. med “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1656,6 +1669,21 @@
       "what": "Indhold",
       "local": "Nu",
       "file": "Sikkerhedskopi",
+      "security": {
+        "heading": "Denne sikkerhedskopi ændrer disse sikkerhedsindstillinger:",
+        "weaker": "svagere",
+        "on": "til",
+        "off": "fra",
+        "unset": "standard",
+        "unknownProvider": "en ukendt udbyder",
+        "providerNameInFile": "navn fra sikkerhedskopien",
+        "unreadable": "Dine nuværende sikkerhedsindstillinger kunne ikke læses og blev derfor ikke sammenlignet. Hver indstilling, som denne sikkerhedskopi ændrer eller fjerner, vises som muligvis svagere.",
+        "entries_one": "{{count}} post",
+        "entries_other": "{{count}} poster",
+        "keys": {
+          "localServerTags": "Mærker på den lokale server"
+        }
+      },
       "sessions": "Åbne sessioner, der lukkes: {{count}}",
       "safety": "Dine nuværende data gemmes først i {{dir}}. Dine servere flyttes til en ny mappe med navnet “Previous data” med dagens dato.",
       "pickDirTitle": "Vælg mappe til sikkerhedskopien",
@@ -1675,7 +1703,7 @@
       "counts": "Gendannet: {{servers}} servere, {{groups}} mapper, {{rules}} regler, {{notes}} noter, {{aiProviders}} AI-udbydere.",
       "safety": "Sikkerhedskopi af dine tidligere data: {{path}}",
       "folder": "Dine tidligere servere ligger i mappen “{{name}}”.",
-      "hostKeysPending": "De betroede værtsnøgler fuldføres ved næste start.",
+      "hostKeysRestart": "Genstart Smart SSH, så de gendannede betroede værtsnøgler træder i kraft. Indtil da afvises forbindelser til servere.",
       "done": "Færdig"
     },
     "errors": {
@@ -1683,6 +1711,7 @@
       "typo": "Koden indeholder en tastefejl.",
       "notBackup": "Dette er ikke en Smart SSH-sikkerhedskopi. Serverlister i ssh_config-format importeres fra serverlisten.",
       "newerVersion": "Denne sikkerhedskopi er lavet af en nyere version af Smart SSH. Opdater appen, og prøv igen.",
+      "importChanged": "Dine data eller sikkerhedsindstillinger blev ændret, mens dialogen var åben, så intet blev importeret. Vælg filen igen, og start importen forfra.",
       "failed": "Handlingen mislykkedes. Intet blev ændret."
     }
   },

@@ -103,6 +103,8 @@ pub(crate) mod elevation {
         /// Antwort auf die Eigentümer-/Rechte-Prüfung von `sftp-server`
         /// (Spec 0067, A3); Standard: `SAFE`.
         pub(crate) safety: CommandOutput,
+        /// The safety check itself fails at the transport (no output at all).
+        pub(crate) safety_transport_error: bool,
         pub(crate) start_fails: bool,
         log: Arc<StdMutex<Vec<String>>>,
         /// Spec 0084, T8/T8b: meldet, dass das Öffnen des erhöhten Kanals
@@ -165,6 +167,9 @@ pub(crate) mod elevation {
         async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
             self.log_entry(format!("exec:{command}")).await;
             if command.contains("-prune") {
+                if self.safety_transport_error {
+                    return Err(SshError::ChannelError("safety probe lost".to_string()));
+                }
                 Ok(self.safety.clone())
             } else if ["rm -rf --", "chmod -R --", "chown -R -P"]
                 .iter()
@@ -252,6 +257,7 @@ pub(crate) mod elevation {
                 probe,
                 sudo_check,
                 safety: output(0, "SAFE\n", ""),
+                safety_transport_error: false,
                 start_fails: false,
                 log: log.clone(),
                 open_reached: None,

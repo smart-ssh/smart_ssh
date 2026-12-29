@@ -77,7 +77,7 @@ pub use swappable::{SwappableRedactor, SwappableSudoPassword};
 pub use terminal_output::{
     TERMINAL_COALESCE_INTERVAL, TERMINAL_COALESCE_MAX_BYTES, TERMINAL_COMMAND_CAPACITY,
 };
-pub use transport_state::TransportState;
+pub use transport_state::{ConfirmationOrigin, TransportState};
 
 /// Objektsicherer Wrapper um `FilterEngine<S>::evaluate` (Aufgabenstellung
 /// Teil 1, Punkt 4). `FilterEngine<S>` selbst ist über den `PolicyStore`-Typ
@@ -402,8 +402,11 @@ impl SessionTransport {
     async fn replace(&self, transport: Box<dyn SshTransport>) {
         let transport: Box<dyn SshTransport> =
             Box::new(Latched::new(transport, self.exec_latch.clone()));
+        // Swap everything under the transport lock, which `open_shell_on`
+        // also holds when it captures its connection (issue #2219).
+        let mut inner = self.inner.lock().await;
         *lock_tolerating_poison(&self.loss_watch) = transport.connection_loss_watch();
-        *self.inner.lock().await = transport;
+        *inner = transport;
         self.epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.closed
             .store(false, std::sync::atomic::Ordering::SeqCst);
@@ -842,8 +845,9 @@ impl Session {
     /// channel is emptied (it belonged to the old transport) and reopened
     /// from the new one at once, with the exec fallback of the connect
     /// (#1666) unless the session is file transfer only (#2337, see
-    /// `probe_shell_on_reconnect`). Elevated state lives outside the session
-    /// and is dropped by the caller.
+    /// `probe_shell_on_reconnect`). The command shell is probed again under a
+    /// fresh deadline. Elevated state lives outside the session and is dropped
+    /// by the caller.
     async fn replace_connection(
         &self,
         mut transport: Box<dyn SshTransport>,
@@ -1010,35 +1014,35 @@ impl Session {
         self.conn.auto_continue_stop_notify.notify_waiters();
     }
 
-    /// Spec 0017, Abschnitt 5 / Spec 0104, Abschnitt 5 (Issue #66): Lehnt
-    /// eine noch wartende Bestätigung dieser Sitzung ab (fail closed). Gilt
-    /// für **jede** Sitzung, ohne Unterscheidung nach Herkunft — die Aktion
-    /// wird über denselben Kanal abgelehnt wie per Klick auf "Ablehnen", die
+    /// Spec 0017, Abschnitt 5 / Spec 0104, Abschnitt 5 (Issue #66, #2502):
+    /// Lehnt **jede** noch wartende Bestätigung dieser Sitzung ab (fail
+    /// closed), nicht nur die, auf die der Tab-Indikator zeigt. Gilt für
+    /// jede Sitzung, ohne Unterscheidung nach Herkunft — die Aktion wird
+    /// über denselben Kanal abgelehnt wie per Klick auf "Ablehnen", die
     /// wartende Ausführungskette verbucht sie also genau wie eine
     /// Nutzer-Ablehnung. Kann nie genehmigen.
     ///
-    /// Ist nichts mehr offen (keine Aktion, oder schon per Klick, Timeout
-    /// oder Frontend-Ablehnung aufgelöst), ist der Aufruf ein No-op ohne
-    /// Fehler. Gibt zurück, ob dieser Aufruf die Bestätigung abgelehnt hat.
+    /// Ist nichts mehr offen (oder schon per Klick, Timeout oder
+    /// Frontend-Ablehnung aufgelöst), ist der Aufruf ein No-op ohne Fehler;
+    /// eine bereits aufgelöste Id hält die übrigen nicht auf. Gibt zurück,
+    /// ob dieser Aufruf mindestens eine Bestätigung abgelehnt hat.
     pub fn reject_pending_confirmation(
         &self,
         confirmations: &ConfirmationRegistry<ActionId, crate::dto::ActionUserDecision>,
     ) -> bool {
-        let Some(action_id) =
-            *ssh_manager_core::sync::lock_tolerating_poison(&self.conn.pending_action)
-        else {
-            return false;
-        };
-        // Kann nur scheitern, wenn die Bestätigung im selben Moment
-        // anderweitig aufgelöst wurde (Klick, Timeout, Frontend-Ablehnung)
-        // — dann gibt es nichts mehr abzulehnen.
-        match confirmations.resolve(&action_id, crate::dto::ActionUserDecision::Deny) {
-            Ok(()) => true,
-            Err(err) => {
-                tracing::debug!(error = %err, "pending confirmation already settled on close");
-                false
-            }
-        }
+        self.settle_open_confirmations(confirmations, None, || crate::dto::ActionUserDecision::Deny)
+    }
+
+    /// Like [`Self::reject_pending_confirmation`], but only the
+    /// confirmations proposed through an MCP tool call (issue #2502): the
+    /// chat's confirmation on the same session stays open.
+    pub(crate) fn reject_mcp_confirmations(
+        &self,
+        confirmations: &ConfirmationRegistry<ActionId, crate::dto::ActionUserDecision>,
+    ) -> bool {
+        self.settle_open_confirmations(confirmations, Some(ConfirmationOrigin::Mcp), || {
+            crate::dto::ActionUserDecision::Deny
+        })
     }
 
     /// Wird fertig, sobald `auto_continue_stop` gesetzt ist.
@@ -1072,8 +1076,9 @@ impl Session {
 /// sitzungsunabhängige Ablehnen. So ist eine MCP-Sitzung bereits
 /// ausgetragen, wenn ihre wartende Aktion aufwacht, und der MCP-Client
 /// bekommt weiter "Sitzung geschlossen" statt "vom Nutzer abgelehnt"
-/// (Spec 0104, Abschnitt 5). Für eine MCP-Sitzung ist der zweite Schritt
-/// dann ein No-op; für eine Nutzer-Sitzung ist er der einzige.
+/// (Spec 0104, Abschnitt 5). Der zweite Schritt lehnt alles ab, was nach dem
+/// ersten noch offen ist: bei einer Nutzer-Sitzung alle Bestätigungen, bei
+/// einer MCP-Sitzung die des Chats.
 pub fn reject_pending_confirmation_on_close(
     session_id: SessionId,
     session: Option<&Session>,
@@ -1096,7 +1101,7 @@ pub use capabilities::{
 };
 pub use exec_latch::ExecLatch;
 pub(crate) use exec_latch::Latched;
-pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle};
+pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle, OpenedOn};
 
 /// Issue #353: the one status transition for every way a connection can end
 /// unexpectedly (terminal EOF, keepalive timeout, any other loss the
@@ -1168,7 +1173,7 @@ pub fn spawn_connection_watch(
             return;
         };
         // Issue #565: a replaced transport's signal is not this connection's.
-        if session.transport.is_closed() || session.transport.epoch() != epoch {
+        if session.transport.replaced_since(epoch) {
             return;
         }
         report_connection_lost(session_id, &session, emitter.as_ref(), loss.reason).await;
@@ -1180,6 +1185,9 @@ mod test_setters;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_reconnect_shell;
 
 #[cfg(test)]
 mod tests_retry_sftp;

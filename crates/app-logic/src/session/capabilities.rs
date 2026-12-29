@@ -370,10 +370,14 @@ impl super::Session {
     /// Issue #1666: opens an interactive shell on the transport and records
     /// the outcome in the capabilities. A shell known to be unavailable is not
     /// tried; the answer is the same error the server would give.
-    pub(crate) async fn open_shell(
+    ///
+    /// Also returns the connection the shell was opened on, captured under
+    /// the transport lock the open holds, so a reconnect cannot land between
+    /// the capture and the open (issue #2219).
+    pub(crate) async fn open_shell_on(
         &self,
         size: PtySize,
-    ) -> Result<Box<dyn InteractiveShell>, SshError> {
+    ) -> Result<(Box<dyn InteractiveShell>, super::OpenedOn), SshError> {
         let caps = self.capabilities();
         if caps.shell == ShellCapability::Unavailable || caps.file_transfer_only {
             return Err(SshError::ShellUnavailable(
@@ -382,9 +386,11 @@ impl super::Session {
         }
         // Issue #2337: the transport's latch refuses the request if the
         // setting is saved while this waits for the lock or for the server.
-        let mut transport = self.transport.lock().await;
-        let opened = transport.open_shell(size).await;
-        drop(transport);
+        let opened = {
+            let mut transport = self.transport.lock().await;
+            let on = super::OpenedOn::capture(self);
+            transport.open_shell(size).await.map(|shell| (shell, on))
+        };
         match &opened {
             Ok(_) => {
                 self.record_shell_verdict(ShellCapability::Available);
@@ -465,7 +471,9 @@ impl super::Session {
         if file_transfer_only {
             self.apply_file_transfer_only();
         } else if !self.capabilities().file_transfer_only {
-            self.safety.reprobe_command_shell(transport).await;
+            self.safety
+                .reprobe_command_shell(transport, self.capabilities().exec)
+                .await;
         }
     }
 

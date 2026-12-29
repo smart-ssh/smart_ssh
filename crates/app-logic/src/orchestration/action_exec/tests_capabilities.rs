@@ -585,7 +585,7 @@ async fn test_applying_file_transfer_only_stops_ai_commands_and_terminal() {
     assert_eq!(caps.shell, ShellCapability::Unavailable);
 
     let err = session
-        .open_shell(ssh_manager_core::ssh::PtySize { cols: 80, rows: 24 })
+        .open_shell_on(ssh_manager_core::ssh::PtySize { cols: 80, rows: 24 })
         .await
         .err()
         .expect("the terminal is off");

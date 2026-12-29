@@ -25,6 +25,31 @@ und einer Priorität.
 
 - **Muster:** *Glob* (z. B. `ls *`, `cat /var/log/*`), *Regex* oder *Exakt*
   (das ganze Kommando, unverändert).
+- **Allow-Regeln gleichen genauer ab als Deny- und Confirm-Regeln:**
+  - Ein *Allow-Regex* muss den **ganzen** Kommando-Teil treffen (als stünde
+    `^(?:…)$` darum). `ls` trifft nur `ls`, nicht `ls -la` und nicht
+    `rm -r /srv/tools`; `ls( .*)?` trifft beides.
+  - In einem *Allow-Glob* steht ein `*`, das nicht das letzte Zeichen des
+    Musters ist, für genau **ein** Argument, und `?` sowie jede Zeichenklasse für ein Zeichen, nie für
+    Leerraum und nie für Zeichen, die die Shell auslegt (Anführungszeichen,
+    `$`, Backtick, `\`, Klammern, Klammer-/Glob-Zeichen, `;`, `&`, `|`, `<`,
+    `>`, `~`, `#`, `!`, `^`, und am Wortanfang `=` und `%`): Ein solches Wort
+    würde nach der Expansion für mehrere oder andere Wörter stehen und führt
+    zur Bestätigung. Das gilt auch für ein Pfadsegment, das ein `..` wieder
+    entfernt (`/var/log/*/../x`). Entfernt ein `..` den ersten Teil eines relativen
+    Worts (auch `ok/../ok/f`; bei `--file=/../x`: `--file=` ist ein Optionspräfix, kein Verzeichnis), führt das
+    ebenfalls zur Bestätigung. `systemctl * nginx` trifft `systemctl restart nginx`, aber nicht
+    `systemctl restart foo nginx`; `find . -name * -print` trifft nicht
+    `find . -name x -delete -print`. Ein `*` am Ende des Musters deckt alle
+    restlichen Argumente (`git log *` trifft `git log --oneline -5`). Für
+    pfadförmige Globs gilt das zusätzlich zur `/`-Regel (Spec 0060).
+  - *Deny-* und *Confirm-Regeln* treffen unverändert alles, was sie bisher
+    trafen (unverankerter Regex, `*` überquert Leerraum). Hard-Blacklist und
+    Risikoeinstufung sind unverändert.
+  - Gespeicherte Regeln werden nicht umgeschrieben: Ein Kommando, das eine
+    Allow-Regel nicht mehr trifft, wird zur Bestätigung vorgelegt (nie
+    verweigert oder automatisch ausgeführt). Wer mehr abdecken will, setzt ein
+    `*` ans Ende bzw. `.*` in den Regex.
 - **Aktion:**
   - *Allow* macht ein Kommando automatisch ausführbar.
   - *Confirm* erzwingt die Bestätigung, auch wenn eine Allow-Regel passt.
@@ -83,6 +108,18 @@ Bestätigung, mit dem Code `FILTER_RULES_UNAVAILABLE` und dem Hinweis, dass die
 Regeln nicht geladen werden konnten. Deny-Regeln, die sich laden ließen, und
 die Hard-Blacklist gelten unverändert und gewinnen; der Ausfall senkt nie
 eine Entscheidung.
+
+Ein vom Nutzer bearbeitetes Kommando wird mit denselben Lesezugriffen
+ausgewertet wie ein neuer Vorschlag (Abschnitt 5). Sind die Regeln nicht
+ladbar, lässt sich der Server nicht lesen oder nicht mehr finden, oder ändern
+sich seine Tags während der Auswertung, läuft das bearbeitete Kommando nicht:
+Der Klick auf „Ausführen“ ersetzt diese Prüfung nicht. Nutzer und KI erhalten
+einen Hinweis mit dem Grund (`EDIT_RULES_UNAVAILABLE` bzw.
+`EDIT_SERVER_DATA_UNAVAILABLE`, jeweils mit eigenem Text auf der Karte), dass das Kommando erneut vorgeschlagen
+werden kann; er wird wie eine blockierte Bearbeitung festgehalten. Das gilt
+auch für die Vorschau des Textes nach einer Umwandlung. Ein `Deny` blockiert
+weiter, jedes andere `Confirm` gilt durch den Klick als bestätigt. Der lokale
+Pseudo-Server hat keine gespeicherte Zeile und läuft weiter.
 
 ## 4. Zerlegung und Schutz vor Verkettung
 
@@ -175,10 +212,18 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Zeichen, ebenso Leerraum außerhalb von ASCII, unsichtbare
    Formatzeichen und leer dargestellte Zeichen (U+2800, U+FFFC,
    U+1BCA0–U+1BCA3, U+16FE4, U+1D159), als sichtbares Escape (`\r`, `\u200b`), nie als
-   Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis, dass
-   bearbeitet gesendet wird, was im Feld steht; er verschwindet, sobald keine
-   dieser Escapes mehr im Feld stehen. Bleibt das Feld unverändert, läuft das Original; ein
-   bearbeitetes Kommando wird so gesendet, wie es im Feld steht.
+   Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis; er
+   verschwindet, sobald keine dieser Escapes mehr im Feld stehen. Bleibt das
+   Feld unverändert, läuft das Original. Gelangt später ein verstecktes Zeichen
+   ins Feld (etwa durch Einfügen), zeigt die Karte unter dem Feld das bearbeitete
+   Kommando mit sichtbaren Escapes und einem Text, dass es versteckte Zeichen
+   enthält; ein Screenreader bekommt den Text, sobald er erscheint. Solange das
+   bearbeitete Kommando ein solches Zeichen oder einen Escape enthält, der vom
+   vorgeschlagenen Kommando stammt, ist „Ausführen“ gesperrt und der Text sagt,
+   was zu entfernen ist; „Ablehnen“ geht immer. Vom Nutzer getippte Escapes sind
+   gewöhnlicher Text, außer sie sind gleich einem Escape des vorgeschlagenen
+   Kommandos. Das Feld ändert getippten oder eingefügten Text nie selbst; ein
+   bearbeitetes Kommando ohne solche Zeichen wird so gesendet, wie es im Feld steht.
    Den Pfad einer Lese- oder Schreibaktion für eine entfernte Datei zeigt die
    Bestätigungskarte genauso mit sichtbaren Escapes, getrennt vom Titel in Normalschreibung
    (Groß-/Kleinschreibung und Leerzeichen bleiben erhalten, Schreibrichtung
@@ -414,10 +459,24 @@ lesbarer Server: Bestätigung statt automatischer Ausführung; ein `Deny` bleibt
 `Deny`. Nur der lokale Pseudo-Server hat keine Zeile und behält die
 Verbindungs-Tags ohne Bestätigung.
 
+Dieselbe Prüfung läuft noch zweimal vor einer automatischen Ausführung: nach
+einer eventuell wartenden KI-Zweitmeinung und ein letztes Mal unmittelbar vor
+dem Senden, nachdem die Aktion auf den Befehlsplatz und die Verbindung (bzw.
+den SFTP-Kanal) gewartet hat und diese hält. Ist der Server dann nicht mehr
+lesbar (gelöscht) oder haben sich seine Tags gegenüber der Auswertung geändert,
+wird nichts gesendet; die Aktion wird nicht automatisch ausgeführt, sondern wie
+eine Eskalation nach der Zweitmeinung zur Bestätigung
+(`FILTER_SERVER_TAGS_UNAVAILABLE`, vor dem Ereignis registriert, auch für MCP).
+Das gilt für jede Aktion, die automatisch laufen könnte. Die Prüfung verschärft
+nur: `Confirm` und `Deny` bleiben, und ein Stopp der automatischen Ausführung
+hat Vorrang (keine Bestätigung). Hat die Zweitmeinung selbst eskaliert, gilt
+deren Code. Ohne Änderung am Server ändert sich nichts. Eine vom Nutzer
+bestätigte Aktion wird nicht erneut geprüft.
+
 Beim Verbinden bestimmt die App einmal, welche Shell die Kommandos der
 Sitzung ausführt: über ein festes internes Kommando, das nicht durch den
 Filter läuft, oder, beim lokalen Pseudo-Server, über dessen Transport
-(`sh -c` unter Unix, `cmd /C` unter Windows). Nur unter `sh`, `bash`, `dash`,
+(`sh -c` unter Unix, `cmd /S /C` unter Windows). Nur unter `sh`, `bash`, `dash`,
 `ksh`, `ash` (auch BusyBox), `mksh` und `posh` darf ein Kommando automatisch
 laufen. Unter jeder anderen Shell
 (zsh, fish, csh, `cmd.exe`, PowerShell, …), und wenn sich die Shell nicht
@@ -433,6 +492,10 @@ unter der darüber entschieden wurde: Ändert sich die Art bis zum Start (etwa
 nach einer Wiederverbindung), oder ist keine bekannt, läuft das Kommando nicht,
 und das Ergebnis nennt den Grund und bittet darum, es erneut anzufordern. Das
 gilt für automatische Läufe, bestätigte und bearbeitete Kommandos (Spec 0018).
+
+Auch ein bearbeitetes Kommando wird mit den aktuellen Tags des Servers
+ausgewertet, die vor und nach der Auswertung gelesen werden; Abschnitt 3.4
+beschreibt, wann es deshalb nicht läuft.
 
 Die Regeln kommen aus einer austauschbaren Quelle. Tests und die laufende
 App nutzen dieselbe Auswertung, nur mit anderer Quelle; die Logik hängt
@@ -475,13 +538,14 @@ gegriffen hat (Spec 0009, Abschnitt 4).
   Regeln, demselben Kontext und derselben Eskalationskette aus; es gilt die
   strengere Entscheidung. Ein Treffer der Vorschau auf eine Deny-Regel lehnt
   ab, ein Fund der Vorschau (Geheimnis-Pfad, `sftp-server`, rotes Risiko)
-  verlangt Bestätigung mit dem üblichen Code. Die Vorschau senkt nie die
+  verlangt Bestätigung mit dem üblichen Code (ebenso im Regelvorschlag-Hinweis und in der Erklärung der Bestätigung; das Risiko-Badge zeigt je Achse die höhere Stufe, Spec 0038). Die Vorschau senkt nie die
   Entscheidung des Originals. Beim Senden wird die Vorschau mit dem dann
   aktuellen Server-Bezug (Gruppe, Tags) erneut ermittelt; weicht sie von
   der ausgewerteten ab (etwa weil der Server nach der Entscheidung in eine
   andere Gruppe verschoben oder gelöscht wurde), wird nichts gesendet und
   die KI erhält eine Meldung ohne den Text. Ein umgewandelter Befehl wird
   danach nur noch gegen die Hard-Blacklist geprüft; ein Treffer lehnt ab.
+  Die vollständige Regel steht in Spec 0038, „Bindung des Sendens“.
 
 ## 8. Grenzen
 

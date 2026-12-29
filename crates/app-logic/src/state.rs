@@ -160,11 +160,11 @@ pub struct AppState {
     /// and on platforms without one it does nothing.
     pub pending_request_hub: Arc<crate::pending_request_notifier::DeferredPendingRequestNotifier>,
     /// Spec 0027: ein Eintrag pro aktuell laufendem, abbrechbarem
-    /// `SuggestCommand`-Aufruf (`execute_suggested_command` registriert vor
+    /// `SuggestCommand`-Aufruf (`run_suggested_command` registriert vor
     /// `execute_cancellable`, `commands::cancel_running_command` löst auf).
     /// Denselben generischen Typ wiederverwendet wie die beiden Registries
     /// oben — hier trägt der Wert keine Nutzdaten (`()`), nur "jetzt
-    /// abbrechen". `Arc`, weil `Session` (die `execute_suggested_command`
+    /// abbrechen". `Arc`, weil `Session` (die `run_suggested_command`
     /// tatsächlich aufruft) sich bei `connect()` einen eigenen, billigen
     /// Klon hält, statt dass jede Aufrufkette bis dorthin extra
     /// `AppState` durchreichen müsste (dieselbe Begründung wie bei
@@ -247,8 +247,14 @@ pub struct McpStartFailure {
     /// The port was taken by another program.
     pub port_in_use: bool,
     /// The token was renewed; `false` when renewal failed or no renewal was
-    /// needed (then the server stays off, see `start_server`).
+    /// needed (then the server stays off, see `start_server`), and `false`
+    /// when `marker_failed` is set.
     pub token_renewed: bool,
+    /// The clean marker could not be rotated or removed, so the server did
+    /// not bind (fail closed). `port_in_use` and `token_renewed` do not apply
+    /// then and are `false`; a start renews the token before the marker step,
+    /// so the token itself may still have been renewed.
+    pub marker_failed: bool,
 }
 
 /// Live state of the local MCP server (Spec 0028), kept apart from the

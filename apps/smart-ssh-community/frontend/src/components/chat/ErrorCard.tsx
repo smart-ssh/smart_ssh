@@ -24,7 +24,11 @@ export function errorCardText(
       });
     }
   }
-  return translateErrorCode(t, item.code, item.message, { date: d?.accessReturns });
+  return translateErrorCode(t, item.code, item.message, {
+    date: d?.accessReturns,
+    paths: d?.leftoverPaths?.map((p) => `'${p}'`).join(", "),
+    count: d?.leftoverPaths?.length,
+  });
 }
 
 /** Below the error text: collapsed, copyable "Details" (code, type, status,

@@ -50,6 +50,12 @@ impl Session {
         self.parts.safety.sudo_password = SwappableSudoPassword::new(value);
     }
 
+    /// Swaps the stored sudo password of a shared session, as a reconnect does
+    /// (`None` clears it).
+    pub fn swap_sudo_password_for_tests(&self, value: Option<secrecy::SecretString>) {
+        self.parts.safety.sudo_password.replace(value);
+    }
+
     pub fn set_injection_check_provider_for_tests(&mut self, value: Option<Box<dyn AiProvider>>) {
         self.parts.safety.injection_check_provider = value;
     }

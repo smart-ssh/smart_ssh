@@ -13,7 +13,9 @@ use ssh_manager_core::ai::OutputRedactor;
 use ssh_manager_core::filter::{EvalContext, EvaluationTrace};
 use ssh_manager_core::outgoing::ServerScope;
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
+use ssh_manager_core::risk::RiskAssessment;
 
+use super::risk::risk_assessment_for_action;
 use crate::session::Session;
 
 /// The preview of a command and its evaluation.
@@ -23,16 +25,25 @@ pub(super) struct OutgoingPreview {
     pub(super) text: String,
     /// Result of the filter engine for `text`.
     pub(super) evaluation: EvaluationTrace,
+    /// The rule-based risk rating of `text`, made once here and reused by the
+    /// escalation facts and the card badge (issue #2123).
+    pub(super) assessment: Option<RiskAssessment>,
+}
+
+/// Issue #2123: an opaque token for the raw text of a preview. The card sends
+/// it back with an edit so the edit is bound to the preview as it was, not to
+/// the masked text the user saw: a value inside a masked span that changed
+/// since still changes the token. Keyed with a per-process random key, so the
+/// token tells the frontend nothing about the text.
+pub(crate) fn preview_token(raw_preview: &str) -> String {
+    use std::hash::BuildHasher;
+    static KEY: std::sync::OnceLock<std::collections::hash_map::RandomState> =
+        std::sync::OnceLock::new();
+    let key = KEY.get_or_init(std::collections::hash_map::RandomState::new);
+    format!("{:016x}", key.hash_one(raw_preview))
 }
 
 impl OutgoingPreview {
-    /// The action the escalation facts are read from.
-    pub(super) fn action(&self) -> AiAction {
-        AiAction::SuggestCommand {
-            command: self.text.clone(),
-        }
-    }
-
     /// The preview with secret values masked, for the UI.
     pub(super) fn redacted_text(&self, session: &Session) -> String {
         session.redactor.redact_text(&self.text)
@@ -65,7 +76,14 @@ pub(super) async fn evaluate_outgoing_preview(
                         .filter_engine
                         .evaluate_explained(&text, ctx)
                         .await;
-                    Some(OutgoingPreview { text, evaluation })
+                    let assessment = risk_assessment_for_action(&AiAction::SuggestCommand {
+                        command: text.clone(),
+                    });
+                    Some(OutgoingPreview {
+                        text,
+                        evaluation,
+                        assessment,
+                    })
                 }
                 None => None,
             }
@@ -84,15 +102,7 @@ pub(super) fn deciding_evaluation(
     preview: Option<&OutgoingPreview>,
 ) -> EvaluationTrace {
     match preview {
-        Some(p)
-            if original
-                .decision
-                .clone()
-                .stricter(p.evaluation.decision.clone())
-                != original.decision =>
-        {
-            p.evaluation.clone()
-        }
-        _ => original,
+        Some(p) => crate::confirmation_explain::stricter_trace(original, p.evaluation.clone()),
+        None => original,
     }
 }

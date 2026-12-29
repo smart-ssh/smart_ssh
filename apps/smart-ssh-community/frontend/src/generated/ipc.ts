@@ -10,7 +10,7 @@ export type ActionOrigin = { "kind": "internal" } | { "kind": "mcp", clientName:
 
 export type ActionResultPayload = { "kind": "command", command: string, stdout: string, stderr: string, exitCode: number | null, cancelled: boolean, truncated: boolean, } | { "kind": "noteUpdate", summary: string, } | { "kind": "fileRead", path: string, content: string, } | { "kind": "fileWrite", path: string, backupPath: string | null, usedSudoPassword: boolean, };
 
-export type ActionUserDecision = { "decision": "approve" } | { "decision": "deny" } | { "decision": "editThenApprove", command: string, };
+export type ActionUserDecision = { "decision": "approve" } | { "decision": "deny" } | { "decision": "editThenApprove", command: string, shownPreviewToken: string | null, };
 
 export type Activity = { id: string, kind: string, key: string, titleKey: string, titleParams: { [key in string]: string }, state: ActivityState, done: number, total: number | null, statusKey: string | null, errorCode: string | null, errorMessage: string | null, cancellable: boolean, resumable: boolean, startedAt: number, dismissed: boolean, };
 
@@ -76,9 +76,9 @@ export type ChatContextUsagePayload = { sessionId: string, inputTokens: number, 
 
 export type ChatDocumentGeneratedPayload = { sessionId: string, actionId: string, title: string, contentMarkdown: string, };
 
-export type ChatErrorDetails = { providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, aiText: string | null, };
+export type ChatErrorDetails = { providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, leftoverPaths: Array<string> | null, aiText: string | null, };
 
-export type ChatErrorPayload = { sessionId: string, message: string, code: string | null, providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, aiText: string | null, };
+export type ChatErrorPayload = { sessionId: string, message: string, code: string | null, providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, leftoverPaths: Array<string> | null, aiText: string | null, };
 
 export type ChatHistoryEntryDto = { "type": "text", role: ChatHistoryRoleDto, text: string, } | { "type": "commandResult", role: ChatHistoryRoleDto, command: string, stdout: string, stderr: string, exitCode: number | null, cancelled: boolean, truncated: boolean, } | { "type": "actionRejected", role: ChatHistoryRoleDto, command: string, reason: string, } | { "type": "webActivity", role: ChatHistoryRoleDto, activity: WebActivityDto, } | { "type": "providerActivity", role: ChatHistoryRoleDto, activity: ProviderActivityDto, } | { "type": "extensionParts", role: ChatHistoryRoleDto, items: Array<ChatHistoryExtensionPartDto>, } | { "type": "question", role: ChatHistoryRoleDto, questionId: string, question: string, options: Array<QuestionOptionDto>, multiSelect: boolean, };
 
@@ -104,7 +104,7 @@ export type ChatTextDeltaPayload = { sessionId: string, delta: string, };
 
 export type ChatWebActivityPayload = { sessionId: string, activityId: string, activity: WebActivityDto, };
 
-export type ConfirmationExplanationDto = { segments: Array<SegmentCoverageDto>, suggestions: Array<ExplainedSuggestionDto>, };
+export type ConfirmationExplanationDto = { segments: Array<SegmentCoverageDto>, suggestions: Array<ExplainedSuggestionDto>, outgoingPreview: string | null, outgoingPreviewToken: string | null, };
 
 export type ConfirmationSettledReason = "reconnect" | "timeout";
 
@@ -158,7 +158,7 @@ export type ElevationFailureDto = { kind: ElevationFailureKind, sudoersLine: str
 
 export type ElevationFailureKind = "unsupported" | "invalidUser" | "invalidPath" | "sftpServerNotFound" | "sftpServerUnsafe" | "passwordRequired" | "wrongSudoPassword" | "notAllowed" | "requireTty" | "sudoMissing" | "checkFailed" | "startFailed" | "disabledForServer";
 
-export type ElevationResultDto = { active: boolean, targetUser: string, sftpServerPath: string | null, failure: ElevationFailureDto | null, warning: ElevationWarningDto | null, runningOperations: Array<RunningOperationDto>, serverLogging: boolean, sudoAuth: string | null, unsafeSftpServerConfirmation: string | null, unsafeSftpServerAuth: string | null, };
+export type ElevationResultDto = { active: boolean, targetUser: string, sftpServerPath: string | null, failure: ElevationFailureDto | null, warning: ElevationWarningDto | null, runningOperations: Array<RunningOperationDto>, serverLogging: boolean, sudoAuth: string | null, unsafeSftpServerConfirmation: string | null, unsafeSftpServerAuth: string | null, unsafeSftpServerKind: string | null, };
 
 export type ElevationWarningDto = { kind: ElevationWarningKind, path: string, };
 
@@ -347,6 +347,8 @@ export type TestConnectionResult = { "kind": "success" } | { "kind": "authentica
 export type TierId = string;
 
 export type TraceKind = "Segment" | "Substitution" | "EmbeddedCode";
+
+export type UnsafeSftpServerConsentDto = { path: string | null, sudoAuth: string | null, kind: string | null, };
 
 export type UnusableReasonDto = "unknown_auth_method" | "unreadable_auth_method";
 

@@ -2116,7 +2116,6 @@ async fn test_t17_the_startup_decisions_keep_the_key_out_of_the_log_and_the_bund
             os_version: Some("15.1".to_string()),
             db_path: fresh_db.display().to_string(),
             log_dir: fresh.path().display().to_string(),
-            host_key_path: fresh.path().join("host_keys.json").display().to_string(),
             provider_types: Some(vec!["anthropic".to_string()]),
             server_count: Some(1),
         },

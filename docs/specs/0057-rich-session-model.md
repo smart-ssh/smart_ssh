@@ -432,8 +432,13 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
   wechseln diese sofort in diesen Zustand (Spec 0053): ein offenes Terminal
   endet, ein laufender KI-Befehl wird abgebrochen, ein schon bestätigter, aber
   noch nicht gestarteter Befehl (auch ein erhöhtes Schreiben über `sudo`) wird
-  nicht mehr ausgeführt, ein erhöhter Dateikanal wird widerrufen. Verbindungen,
-  die beim Speichern noch im Aufbau sind, werden danach nachgezogen.
+  nicht mehr ausgeführt, ein erhöhter Dateikanal wird widerrufen. Ist das
+  Speichern abgeschlossen, geht keine Befehls-, Terminal- oder Shell-Anfrage,
+  kein SFTP-Start über Exec und kein sudo-Passwort mehr an den Server, auch
+  nicht von Verbindungen, die noch im Aufbau sind; eine Anfrage, die noch auf
+  den Server wartet, wird aufgegeben. Ein Befehl, der da schon unterwegs war,
+  kann trotzdem gelaufen sein. Ein über Exec bereits offener Dateikanal bleibt
+  offen.
   Ausgeschaltet ändert der Schalter eine offene Sitzung nicht.
 - Die Fähigkeiten stehen in der Sitzungsübersicht und ändern sich per Ereignis.
   Eine Wiederverbindung behält sie (außer der Schalter „Nur Dateiübertragung“
