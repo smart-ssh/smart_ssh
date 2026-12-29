@@ -152,6 +152,18 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `<>/dev/null`, `>&3`, `3>&1`, `>&file`, `>&-` sowie ein Kommando, das
    neben einer erlaubten Form eine weitere Umleitung enthält.
 
+   `&>` ist nur für einen Teil der erlaubten Shells ein einziger Operator.
+   Andere (z. B. `dash`, `posh`) lesen ein `&`, das das Kommando in den
+   Hintergrund schickt, und danach ein neues Kommando mit einer Umleitung.
+   Folgen auf `&>ziel` (auch `&>>ziel`) weitere Wörter, gelten deshalb beide
+   Lesarten: Das Kommando ist mindestens `Confirm`, und die Wörter hinter dem
+   Ziel werden zusätzlich als eigenes Teilkommando geprüft und angezeigt;
+   Deny-Regeln, Hard-Blacklist und Risikoeinstufung gelten auch dafür, das
+   strengere Ergebnis gewinnt (`ls &>/dev/null rm x` trifft eine Deny-Regel
+   für `rm *`). Folgt nur ein Trenner, das Ende oder eine weitere Umleitung
+   (`ls &>/dev/null; pwd`, `ls &>/dev/null 2>&1`), führt keine der Lesarten
+   mehr aus, und es bleibt beim Ergebnis nach den Regeln oben.
+
    Eingabe-Umleitung (`<`) wird bewusst nicht gesondert behandelt. Ein
    Lesezugriff wie `cat < /etc/shadow` bekommt dieselbe Entscheidung wie
    `cat /etc/shadow`, weil das Kommando selbst schon auf die Datei zugreift.
@@ -449,7 +461,9 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      komplexes `bash -c`, Steuerzeichen, unausgeglichene Quotes/Klammern),
      wenn der Befehl unsichtbare Unicode-Zeichen (auch U+2800, U+FFFC, U+1BCA0–U+1BCA3, U+16FE4 und U+1D159), Unicode-Leerraum, Bidi-Steuerzeichen oder ANSI-C-Quoting mit Escapes enthält, wenn der Lexer Escapes, Zeilenfortsetzungen, Kommentare oder eine
      ungültige `${…}`-Substitution meldet, wenn der kanonische Text vom
-     Original abweicht, wenn ein leeres Teilkommando entstünde (`;;`) oder
+     Original abweicht, wenn die erlaubten Shells
+     ein Teilkommando verschieden lesen (Wörter hinter `&>ziel`, Punkt 1; eine
+     ungequotete Klammer in einem Argument), wenn ein leeres Teilkommando entstünde (`;;`) oder
      wenn nur eine Zeile herauskäme. Die Zeilen decken sich mit der Zerlegung
      der Engine: wird jede Zeile weiter zerlegt, entstehen genau deren
      Teilkommandos. Das Layout ist reine Anzeige: es fließt in keine

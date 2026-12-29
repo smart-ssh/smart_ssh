@@ -1666,6 +1666,7 @@ mod non_writing_redirection_adversarial {
     }
 }
 mod arithmetic;
+mod background_redirection;
 mod carriage_return;
 mod env_assignments;
 mod git_started_programs;

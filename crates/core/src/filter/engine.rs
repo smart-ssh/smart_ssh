@@ -535,7 +535,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         let mut opaque_reasons: Vec<&'static str> = Vec::new();
         let mut eval_traces: Vec<EvaluationTrace> = Vec::new();
         opaque_reasons.extend(parser::opaque_command_word_reason(&original_literal));
-        opaque_reasons.extend(super::shell_lexer::argument_parenthesis_reason(raw_segment));
+        opaque_reasons.extend(super::shell_lexer::shell_dependent_reason(raw_segment));
         if parser::prefix_option_expands(raw_segment) {
             opaque_reasons.push(
                 "Option von sudo/doas oder einem Wrapper enthält eine Expansion; \
