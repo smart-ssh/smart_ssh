@@ -514,3 +514,117 @@ fn test_failed_read_fallback_uses_the_pattern_installed_at_apply_time() {
         assert!(flag(&session));
     }
 }
+
+/// Issue #2334: a dropped rebuild whose sudo read failed still keeps the
+/// session's own stored password masked, beside the installed pattern's one.
+#[tokio::test]
+async fn test_stale_rebuild_with_failed_sudo_read_keeps_the_own_password() {
+    let session =
+        session_with_installed_sudo(ServerId::new(), "sudo-installed-8181", "sudo-own-9292");
+    let manager = crate::session::SessionManager::new();
+    let older = manager.begin_rebuild();
+    let newer = manager.begin_rebuild();
+    let installed = secret("sudo-installed-8181");
+    assert!(apply_rebuilt_redactor(
+        &session,
+        newer,
+        read(&[], Some(&installed), false),
+        || {},
+    ));
+    let mut failed_read = read(&[], None, false);
+    failed_read.sudo_complete = false;
+    assert!(!apply_rebuilt_redactor(&session, older, failed_read, || {}));
+    assert_pattern_masks(&session, &["sudo-installed-8181", "sudo-own-9292"]);
+    assert!(!flag(&session));
+}
+
+/// The whole installed password is replaced, not only the shorter literal
+/// that lies inside it.
+fn assert_masked_whole(session: &crate::session::Session, value: &str) {
+    let out = session.redactor.redact_text(&format!("a {value} b"));
+    assert_eq!(out, "a [REDACTED] b", "{value}");
+    let raw = session
+        .redactor
+        .redact(&ssh_manager_core::ssh::CommandOutput {
+            stdout: value.as_bytes().to_vec(),
+            stderr: value.as_bytes().to_vec(),
+            exit_code: Some(0),
+            truncated: false,
+        });
+    assert_eq!(raw.stdout, b"[REDACTED]", "{value}");
+    assert_eq!(raw.stderr, b"[REDACTED]", "{value}");
+}
+
+/// Issue #2334: the session's own password lies inside the installed one and
+/// joins the literals after a failed sudo read, by a rebuild, a reconnect or
+/// a dropped rebuild.
+#[test]
+fn test_failed_read_literal_does_not_cut_the_installed_password_apart() {
+    for path in ["rebuild", "reconnect", "stale rebuild"] {
+        let session =
+            session_with_installed_sudo(ServerId::new(), "hunter2 battery staple", "hunter2");
+        let manager = crate::session::SessionManager::new();
+        let older = manager.begin_rebuild();
+        let newer = manager.begin_rebuild();
+        let mut failed_read = read(&[], None, false);
+        failed_read.sudo_complete = false;
+        match path {
+            "rebuild" => {
+                assert!(apply_rebuilt_redactor(&session, newer, failed_read, || {}))
+            }
+            "reconnect" => {
+                crate::session::apply_reconnect_redactor(&session, failed_reconnect_read(), || {})
+            }
+            _ => {
+                let installed = secret("hunter2 battery staple");
+                assert!(apply_rebuilt_redactor(
+                    &session,
+                    newer,
+                    read(&[], Some(&installed), false),
+                    || {},
+                ));
+                assert!(!apply_rebuilt_redactor(&session, older, failed_read, || {}));
+            }
+        }
+        assert_masked_whole(&session, "hunter2 battery staple");
+        assert_masked_whole(&session, "hunter2");
+    }
+}
+
+/// Issue #2334: the same for the password a dropped rebuild read itself.
+#[test]
+fn test_stale_read_password_does_not_cut_the_installed_password_apart() {
+    let session =
+        session_with_installed_sudo(ServerId::new(), "hunter2 battery staple", "own-0000");
+    let manager = crate::session::SessionManager::new();
+    let older = manager.begin_rebuild();
+    let newer = manager.begin_rebuild();
+    let installed = secret("hunter2 battery staple");
+    assert!(apply_rebuilt_redactor(
+        &session,
+        newer,
+        read(&[], Some(&installed), false),
+        || {},
+    ));
+    let stale = secret("hunter2");
+    assert!(!apply_rebuilt_redactor(
+        &session,
+        older,
+        read(&[], Some(&stale), false),
+        || {},
+    ));
+    assert_masked_whole(&session, "hunter2 battery staple");
+    assert_masked_whole(&session, "hunter2");
+}
+
+/// Issue #2334: a password that joined the literals earlier lies inside the
+/// one a later reconnect reads.
+#[test]
+fn test_later_reconnect_password_is_not_cut_apart_by_an_older_literal() {
+    let session = session_with_installed_sudo(ServerId::new(), "hunter2", "hunter2");
+    crate::session::apply_reconnect_redactor(&session, failed_reconnect_read(), || {});
+    let mut rotated = ReconnectRedaction::empty_for_tests();
+    rotated.sudo_password = Some(secret("hunter2 battery staple"));
+    crate::session::apply_reconnect_redactor(&session, rotated, || {});
+    assert_masked_whole(&session, "hunter2 battery staple");
+}

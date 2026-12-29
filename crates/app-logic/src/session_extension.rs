@@ -513,8 +513,9 @@ pub(crate) struct RebuildRead<'a> {
 /// resolved against the pattern installed at that moment. `ticket` was taken
 /// before the secret read. A rebuild older than one already applied for the
 /// server (issue #2334) is stale: nothing it read replaces anything and the
-/// flag stays, but its `secrets` and `sudo` still extend the session's masking
-/// (see [`extend_redactor_under_lock`]), so it never masks less than it did
+/// flag stays, but its `secrets` and `sudo` (after a failed sudo read: the
+/// session's stored password) still extend the session's masking (see
+/// [`extend_redactor_under_lock`]), so it never masks less than it did
 /// before the ordering existed; `false` is returned. An applied rebuild
 /// installs its pattern together with the sudo password it was built from; if
 /// its read was complete, its `secrets` replace the literal set, otherwise the
@@ -529,9 +530,13 @@ pub(crate) fn apply_rebuilt_redactor(
     let guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
     if !ticket.claim(&guard, session.server_id) {
         // The stale read's sudo password joins the literals: it may be newer
-        // than the one the installed pattern was built from.
+        // than the one the installed pattern was built from. After a failed
+        // read the session's own stored password joins them instead.
         let mut extend: Vec<SecretString> = read.secrets.to_vec();
         extend.extend(read.sudo.cloned());
+        if !read.sudo_complete {
+            extend.extend(session.safety.sudo_password.get().map(|p| (*p).clone()));
+        }
         extend_redactor_under_lock(session, &guard, &extend);
         return false;
     }

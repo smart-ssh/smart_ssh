@@ -328,6 +328,12 @@ async fn test_sudo_password_is_masked_by_the_built_redactor() {
         session.safety.sudo_password.get().unwrap().expose_secret(),
         SUDO_SECRET
     );
+    // Issue #2334: the redactor also records the password its pattern was
+    // built from, which a later extend rebuilds it with.
+    assert_eq!(
+        session.redactor.pattern_sudo().unwrap().expose_secret(),
+        SUDO_SECRET
+    );
 }
 
 #[tokio::test]

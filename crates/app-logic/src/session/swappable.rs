@@ -151,8 +151,26 @@ impl SwappableRedactor {
     }
 
     /// Replaces every literal secret in `bytes` with the redaction placeholder.
+    /// If a literal lies inside the sudo password of the installed pattern,
+    /// that password is replaced here too (issue #2334): otherwise the shorter
+    /// literal would cut it apart and the pattern would no longer match the
+    /// rest. Decided per call, so it holds whichever of the two came later.
     fn mask_literals(&self, bytes: &[u8]) -> Vec<u8> {
+        use secrecy::ExposeSecret;
+        let sudo = self.pattern_sudo();
         let known = read_tolerating_poison(&self.literal_secrets);
+        let mut known: Vec<&[u8]> = known.iter().map(Vec::as_slice).collect();
+        if let Some(sudo) = &sudo {
+            let sudo = sudo.expose_secret().as_bytes();
+            let cuts_into_sudo = |k: &&[u8]| {
+                k.len() < sudo.len() && sudo.windows(k.len()).any(|window| window == *k)
+            };
+            if known.iter().any(cuts_into_sudo) {
+                // Keeps the longest-first order.
+                let at = known.partition_point(|k| k.len() >= sudo.len());
+                known.insert(at, sudo);
+            }
+        }
         let placeholder = ssh_manager_core::ai::REDACTED_PLACEHOLDER.as_bytes();
         let mut out = bytes.to_vec();
         for secret in known.iter() {

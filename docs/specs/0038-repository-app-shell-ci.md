@@ -513,15 +513,18 @@ Nach Themen:
   Host-Key-Entscheidung wartet, einmal, sortiert) und
   `rebuild_redactors_for_open_sessions` (baut den Redactor jedes dieser
   Server neu, keines anderen; bekannte Geheimnisse erweitern den
-  Redactor nur). **Reihenfolge:** Überlappen sich zwei Neuaufbauten
-  desselben Servers, setzt sich der später gestartete durch: ein Neuaufbau,
-  der seine Geheimnisse vor dem eines schon angewendeten gelesen hat, wird
-  verworfen, auch wenn er zuletzt fertig wird. Ein verworfener Neuaufbau
-  übernimmt sein Ergebnis nicht und lässt „Redaction unvollständig“
-  unverändert; seine Geheimnisse und das Sudo-Passwort, das er selbst gelesen
-  hat, erweitern die bekannte Menge aber trotzdem: der Redactor wird aus dem
-  Sudo-Passwort, aus dem das bisherige Muster gebaut war, und der Vereinigung
-  der bisherigen und dieser Geheimnisse neu gebaut, es wird also nie weniger
+  Redactor nur). **Reihenfolge:** Überlappen sich zwei Neuaufbauten desselben
+  Servers, setzt sich der später gestartete durch: ein Neuaufbau, der seine
+  Geheimnisse vor dem eines schon angewendeten gelesen hat, wird verworfen,
+  auch wenn er zuletzt fertig wird. Ein verworfener Neuaufbau übernimmt sein
+  Ergebnis nicht und lässt „Redaction unvollständig“ unverändert; seine
+  Geheimnisse und das Sudo-Passwort, das er selbst gelesen hat, erweitern die
+  bekannte Menge aber trotzdem: der Redactor wird aus dem Sudo-Passwort, aus
+  dem das bisherige Muster gebaut war, und der Vereinigung der bisherigen und
+  dieser Geheimnisse neu gebaut, es wird also nie weniger maskiert. War dieses
+  Lesen gescheitert, kommt stattdessen das gespeicherte Passwort der Sitzung
+  hinzu. Liegt ein anderes bekanntes Geheimnis innerhalb des Sudo-Passworts,
+  aus dem das Muster gebaut ist, wird dieses Passwort trotzdem als Ganzes
   maskiert. Das Muster und das Sudo-Passwort, aus dem es gebaut wurde, werden
   immer gemeinsam ausgetauscht. Scheitert bei einem Wiederverbinden oder
   Neuaufbau das Lesen des Sudo-Passworts, behält das Muster das, aus dem das
@@ -529,12 +532,13 @@ Nach Themen:
   Neuaufbau es erst während des Lesens installiert hat), und enthält
   zusätzlich die bisher bekannten Geheimnisse und das gespeicherte Passwort
   der Sitzung, auch nach mehreren gescheiterten Versuchen nacheinander. Eine
-  Sitzung, die gerade erst registriert wurde, liest die bekannten Geheimnisse der Erweiterung direkt
-  danach noch einmal (Bereich wie bei einem Neuaufbau) und baut ihren Redactor
-  auf dieselbe Weise neu, nie mit weniger als vorher; bei unvollständigem
-  Lesen oder einem Geheimnis, das sich nicht übersetzen lässt, wird „Redaction
-  unvollständig“ gesetzt. Ein Geheimnis, das zwischen dem Lesen beim
-  Verbinden und der Registrierung dazukam, wird also maskiert.
+  Sitzung, die gerade erst registriert wurde, liest die bekannten Geheimnisse
+  der Erweiterung direkt danach noch einmal (Bereich wie bei einem Neuaufbau)
+  und baut ihren Redactor wie ein verworfener Neuaufbau neu, nie mit weniger
+  als vorher; bei unvollständigem Lesen oder einem Geheimnis, das sich nicht
+  übersetzen lässt, wird „Redaction unvollständig“ gesetzt. Ein Geheimnis, das
+  zwischen dem Lesen beim Verbinden und der Registrierung dazukam, wird also
+  maskiert.
 - **Testhilfen:** `ext::test_support` (nur mit `test-support`); sie nennt auch
   `SessionManager` und `Session`, damit Tests einer Erweiterung die Menge
   offener Sitzungen aufbauen können. Außerdem enthält sie einen Einstieg, der
