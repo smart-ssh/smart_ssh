@@ -376,6 +376,41 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   oder Drag-and-Drop. Überschreibt der Upload eine bestehende Datei, zeigt
   die App eine **Diff-Vorschau** (Spec 0020, Abschnitt 4.2); ist eine Seite
   zu groß oder keine Textdatei, zeigt sie stattdessen einen Größenvergleich.
+  - **Neue Dateien entstehen exklusiv:** Der Upload legt das Ziel nur an, wenn
+    der Name frei ist. Hat jemand den Namen seit der Prüfung belegt, wird
+    nichts überschrieben; die App zeigt dann die Überschreib-Vorschau. Nur
+    nach „Überschreiben“ ersetzt der Upload die Datei. Als belegt gilt jeder
+    Eintrag unter dem Namen, auch ein Link (er wird nicht verfolgt); frei ist
+    der Name nur, wenn der Server „nicht vorhanden“ meldet. Jeder andere
+    Fehler der Prüfung wird gemeldet, nicht als „frei“ gewertet.
+  - Eine Datei wird über **einen** Dateizugriff geschrieben, auch wenn sie in
+    mehreren Teilen übertragen wird. Im erhöhten Modus wird vor jedem Teil
+    und vor dem Schließen erneut geprüft, ob die erhöhten Rechte noch gelten.
+  - Bricht der Nutzer ab oder scheitert der Upload, wird die unvollständige
+    Datei **im erhöhten Modus nie** entfernt: Sie bleibt, und die Zeile nennt
+    ihren Pfad.
+  - Ohne erhöhte Rechte wird sie entfernt, aber nur, wenn dieser Upload sie
+    angelegt hat **und** der Pfad noch zu einer normalen Datei desselben
+    Besitzers führt, den sie direkt nach dem Anlegen hatte. Ist ein Ordner
+    darüber durch einen Link ersetzt worden oder der Name selbst ein Link oder
+    Ordner geworden, wird nichts entfernt. Jeder Ordner von `/` an muss root
+    oder diesem Besitzer gehören und darf für Gruppe und Andere nicht
+    beschreibbar sein (ein Ordner mit Sticky-Bit ausgenommen); meldet der
+    Server Besitzer oder Rechte nicht, gilt das als nicht erfüllt. Eine
+    bestätigt überschriebene Datei bleibt. In jedem Fall, in dem die
+    unvollständige Datei bleibt (auch bei einem Fehler, nicht nur beim
+    Abbruch), nennt die Zeile ihren Pfad.
+  - Antwortet der Server auf das Öffnen der Datei nicht (Zeitüberschreitung,
+    Verbindung weg), kann sie angelegt oder geleert worden sein: Sie gilt als
+    unvollständig, und die Zeile nennt ihren Pfad. Lehnt der Server das Öffnen
+    ab oder verlässt die Anfrage die App gar nicht (der erhöhte Modus endet
+    unmittelbar davor, die Verbindung ist schon geschlossen oder ein Limit
+    des Servers ist erreicht), wird keine Datei genannt.
+  - Im erhöhten Modus wird jeder Upload protokolliert, dessen Anfrage zum
+    Öffnen der Datei abgeschickt wurde, auch wenn sie scheitert, unter dem
+    Nutzer, mit dem sie abgeschickt wurde.
+  - Wird das Anlegen abgelehnt, weil der Name inzwischen vergeben ist, entsteht
+    keine Übertragungszeile; die App zeigt nur die Überschreib-Vorschau.
 - **Ordner hochladen:** ein lokaler Ordner samt Unterordnern in den aktuellen
   Remote-Ordner, über den Eintrag „Ordner hochladen“ neben „Hochladen“ oder
   per Drag-and-Drop. Der Inhalt landet in
@@ -395,6 +430,38 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
     werden wiederverwendet. Liegt an einem Zielpfad eine Datei statt eines
     Ordners (oder umgekehrt), schlägt dieser Eintrag fehl. Dateien, die es auf
     dem Server noch nicht gibt, brauchen keine Bestätigung.
+    Ein Link an einem Ordnerpfad (auch am Zielordner) wird nicht verfolgt,
+    sondern gilt als Konflikt mit einer Datei; darunter wird nichts
+    geschrieben. Wird ein Ordner während des Uploads durch einen Link ersetzt, wird
+    nichts mehr darin angelegt: Die Datei bzw. der Unterordner gilt als
+    fehlgeschlagen. Ohne erhöhte Rechte ist diese Prüfung eine eigene Anfrage
+    vor dem Anlegen; ein Ersetzen genau dazwischen erkennt sie nicht. Jede Datei wird wie beim Einzel-Upload exklusiv angelegt; überschrieben
+    werden nur Dateien aus der bestätigten Liste. Hat jemand eine Datei nach
+    der Bestätigung angelegt, wird sie nicht überschrieben, sondern als
+    übersprungen bzw. fehlgeschlagen gemeldet. Scheitert die Prüfung auf
+    Vorhandensein, wird diese Datei nicht hochgeladen und der Fehler genannt.
+  - **Im erhöhten Modus nur in geschützte Ordner:** Ein Ordner wird mit
+    erhöhten Rechten nur hochgeladen, wenn kein anderer Nutzer als root und der
+    Zielnutzer dort schreiben kann. Der Zielordner, der hochgeladene Ordner und
+    jeder schon vorhandene Unterordner, den der Upload nutzt, müssen root oder
+    dem Zielnutzer gehören und dürfen für Gruppe und Andere nicht beschreibbar
+    sein, auch nicht mit Sticky-Bit (z. B. `/tmp`). Jeder Ordner darüber bis
+    `/` muss ebenfalls root oder dem Zielnutzer gehören; dort darf er für
+    Gruppe und Andere beschreibbar sein, wenn er das Sticky-Bit trägt, weil
+    andere dann nichts umbenennen können, was ihnen nicht gehört. Auf dem
+    Weg bis zum Zielordner darf kein Link liegen (ein Link an einem
+    Ordnerpfad darin gilt als Konflikt, s. o.). Meldet der Server Besitzer oder Rechte
+    nicht, oder steht der Zielnutzer (außer root) nicht in `/etc/passwd` des
+    Servers, gilt die Bedingung als nicht erfüllt. Die App lehnt dann schon vor
+    der Überschreib-Bestätigung ab, lädt keine Datei hoch und nennt Grund und
+    nächsten Schritt (anderes Ziel oder ohne erhöhte Rechte; Fehlercode
+    `SFTP_UPLOAD_FOLDER_NOT_PRIVATE`). Vor jedem Anlegen wird der betroffene
+    Ordner erneut geprüft, auch ein vom Upload selbst angelegter; erfüllt er
+    die Bedingung nicht mehr, wird nichts darin angelegt. Zugriffslisten (ACLs),
+    die sich nicht in den Rechtebits zeigen, sieht die App nicht. Für den
+    Upload einzelner Dateien gilt diese Einschränkung nicht. Auch der
+    Home-Ordner, den der Browser ohne Startordner zeigt, ist ein zulässiges
+    Ziel; für ihn gilt dieselbe Bedingung.
   - **Symbolische Links** unterhalb des Ordners werden nie verfolgt: Sie
     werden übersprungen und in der Zusammenfassung genannt. Dasselbe gilt für
     Einträge, die keine normale Datei und kein Ordner sind, für Einträge

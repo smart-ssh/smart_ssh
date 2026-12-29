@@ -296,6 +296,7 @@ describe("useLocalEditSession", () => {
       "/tmp/edit/nginx.conf",
       "/etc/nginx.conf",
       null,
+      true,
     );
     expect(localFileMtime).toHaveBeenLastCalledWith("session-1", "/tmp/edit/nginx.conf");
     expect(result.current.session?.status).toBe("editing");

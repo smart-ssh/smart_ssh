@@ -35,20 +35,20 @@ impl SshTransport for NoTransport {
     }
 }
 
-struct Setup {
-    sessions: SessionManager,
-    registry: ElevatedSftpRegistry,
-    grants: LocalPathGrants,
-    session_id: SessionId,
-    session: Arc<Session>,
-    remote: MockSftpSession,
-    emitter: TestEmitter,
+pub(super) struct Setup {
+    pub(super) sessions: SessionManager,
+    pub(super) registry: ElevatedSftpRegistry,
+    pub(super) grants: LocalPathGrants,
+    pub(super) session_id: SessionId,
+    pub(super) session: Arc<Session>,
+    pub(super) remote: MockSftpSession,
+    pub(super) emitter: TestEmitter,
     /// Issue #134: this test's edit-copy root, never the real user cache.
     /// The guard removes it even when the test panics.
-    edit_root: tempfile::TempDir,
+    pub(super) edit_root: tempfile::TempDir,
 }
 
-async fn setup() -> Setup {
+pub(super) async fn setup() -> Setup {
     let session = Arc::new(app_logic::test_support::session_with_transport(Box::new(
         NoTransport,
     )));
@@ -70,7 +70,7 @@ async fn setup() -> Setup {
 }
 
 impl Setup {
-    fn edit_root(&self) -> Option<&std::path::Path> {
+    pub(super) fn edit_root(&self) -> Option<&std::path::Path> {
         Some(self.edit_root.path())
     }
 
@@ -79,7 +79,11 @@ impl Setup {
         edit_session_dir_in(self.edit_root(), session_id).unwrap()
     }
 
-    async fn upload(&self, local_path: &std::path::Path, remote_path: &str) -> CommandResult<()> {
+    pub(super) async fn upload(
+        &self,
+        local_path: &std::path::Path,
+        remote_path: &str,
+    ) -> CommandResult<()> {
         let channel = BrowserChannel::for_tests(&self.registry, self.session_id, None);
         // The same two steps as `sftp_upload`: grant check first, then the
         // transfer on the browser channel.
@@ -97,11 +101,12 @@ impl Setup {
             self.session_id,
             &local_path,
             remote_path,
+            false,
         )
         .await
     }
 
-    fn transfer_events(&self) -> usize {
+    pub(super) fn transfer_events(&self) -> usize {
         self.emitter
             .events
             .lock()

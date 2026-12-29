@@ -76,7 +76,7 @@ title, note suggestion, note shortening, and — if you enable them — a risk
 second opinion and an injection check. The full list with triggers is in
 [docs/netzwerkverbindungen.md](docs/netzwerkverbindungen.md). Compaction,
 title, note suggestion and note shortening send redacted history; the
-injection check receives redacted output (head and tail of long output, stdout and stderr each with their own share; the two streams are redacted separately, so no pattern spans the boundary, and a text that changes under the second redaction pass counts as suspected injection). The rolling conversation summary is fenced as untrusted content when it re-enters the context. The **risk second opinion receives
+injection check receives redacted output (head and tail of long output, stdout and stderr each with their own share; the two streams are redacted separately, so no pattern spans the boundary, and a text that changes under the second redaction pass counts as suspected injection). The rolling conversation summary is fenced as untrusted content when it re-enters the context; the send-time re-redaction of the history also redacts an entity-decoded view (`&amp;`, `&lt;`, `&gt;`, up to three levels) of every message text, action error and question (command output, web research and extension labels are redacted as stored), read from the unredacted text and whatever other markup it holds, so a secret learned later that contains `&`, `<` or `>` is still masked in a stored summary or an entry fenced at ingest, also when a built-in rule masks only part of its escaped form; where the view shows more than the plain pass, everything either of the two masks is masked and the rest keeps its stored form. Not covered: deeper escaping, and other spellings of these characters (upper-case, numeric or hex entities). The system context is not re-redacted at send. It is built at connect and again with each user message: extension sections are redacted then, and file-backup entries the redactor would change are left out. Server and group notes are sent as written, fenced but not redacted. The **risk second opinion receives
 the proposed command or path text as is**, without redaction
 ([`crates/app-logic/src/second_opinion.rs`](crates/app-logic/src/second_opinion.rs)).
 
@@ -702,6 +702,61 @@ Commands you type yourself in the terminal, and actions you trigger by hand
 in the file browser, are yours and do not pass the filter
 ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).
 
+File-browser uploads create a new remote file exclusively (SFTP create with
+exclusive flag) and only replace an existing one after the user confirmed the
+overwrite; the existence check uses `lstat`, so a link counts as taken and only
+"no such file" counts as free. One writer handle serves the whole upload, and
+the elevated channel re-checks its revocation before every write. A folder
+the folder upload creates or reuses is checked with `lstat` and a link there is
+a conflict.
+
+With elevated rights, a folder is only uploaded where no user but root and the
+target user can swap anything: the destination, the uploaded folder and every
+existing subfolder must be owned by one of them and not be writable by group or
+others; the folders above must be owned by one of them too and be either not
+writable by group or others or sticky; and no link may lie on the way. An owner or mode the server does not report, or a target user that cannot
+be resolved, refuses the upload. Each folder is checked again before something
+is created in it. ACLs that do not show in the mode bits are not seen.
+Single-file uploads are not restricted this way.
+
+Without elevated rights the upload writes with the user's own rights. Before
+every create inside the uploaded folder, that folder must still have the
+canonical path derived from the
+folder chosen as destination (or, where the server does not resolve links, be
+reached without a link from the uploaded folder down). The create is a separate request, so a folder that is
+replaced between the check and the create is not covered.
+
+After a stop or failure an elevated upload never removes the partial file; the
+transfer row names it. Without elevated rights it is removed only if the upload
+created it, the name is still a regular file of the owner it had right after the
+create, and every folder from `/` down is no link, is owned by root or that
+owner, and is not writable by group or others (a sticky folder aside); otherwise
+it stays and is named. A file whose open the server did not answer may have been
+created or emptied and is named too; a refused open names none, and neither
+does one whose request never left the app (elevated mode ended right before it,
+or the client refused to send it). An elevated
+upload whose open was sent is audited under the user it was sent for, whatever
+the outcome.
+
+An AI file read or write runs without confirmation only for a plain absolute
+path: one starting with `/` and made only of ASCII letters, digits and
+`/ . _ - + , : @`. The filter reads the `sftp-read`/`sftp-write` pseudo command
+word by word (it collapses whitespace runs, normalises each word on its own and
+splits at shell operator characters) while SFTP opens the path as one string, so
+any other path (relative, with whitespace, control or format characters, quotes,
+operators or expansion characters) is raised to `Confirm` even under a matching
+allow rule or allow-all (the card then names this reason). `Deny` and `Confirm`
+rules are additionally matched against the pseudo command as one unsplit string,
+so a rule that covers the path as SFTP opens it applies (the `.` of a regex rule
+covers line breaks there, and the path written in a glob rule is also normalised
+as one string); `Allow` rules are not. A file-action path with a NUL character is
+refused, because a server may read it only up to that character.
+A relative path is not resolved against the login directory, so a rule written
+for an absolute path does not match it and it is only confirmed
+([`risk.rs`](crates/app-logic/src/orchestration/action_exec/risk.rs),
+[`file_action.rs`](crates/core/src/filter/engine/file_action.rs),
+[Spec 0020](docs/specs/0020-sftp-file-transfer.md) section 4).
+
 An extension of an embedding application has one more server-mutating path
 outside the filter, of the same class as a manual file-browser action: it can
 remove one backup file the chat made before an AI overwrite
@@ -744,6 +799,10 @@ into `Confirm`, never `Confirm` into `AutoExec`, and never lift a `Deny`
 | **Commands too long, too nested or too opaque to check**, including line continuations, shell comments, backslashes inside backticks and control characters other than tab and newline, such as a carriage return (plain backslash escapes are resolved and checked against the rules; the confirmation card and its edit field show control and invisible characters as visible escapes like `\r`) | Always | [ADR 0107](docs/adr/0107-filter-fail-closed-on-opaque-input.md), [ADR 0162](docs/adr/0162-filter-shell-lexing-escapes-comments.md) |
 | **Commands in which the shell may evaluate a variable's content as code**: any parameter expansion other than `$name`, `${name}` and special parameters, `$[...]` (also when brace expansion assembles them), builtins that run an argument as shell code (`compgen`/`complete -W/-C/-F`, `mapfile -C`), and builtins that evaluate an argument arithmetically or as a variable name with a subscript (`let`, `declare -i`/`-n`, `printf -v`, `read`, `test -v`, …, also when an option word only appears at run time), assignments to such names or to bash's integer variables, and turning on tracing (`set -x`). Variables a login profile on the server makes integer are not visible to the filter | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.5 |
 | **Commands another program runs whose command line cannot be read for sure**: read from stdin or a file (`… \| ssh host`, `… \| sudo -i`, `at`), keys sent to a session (`tmux send-keys`), `cmd`/PowerShell command lines, encoded PowerShell, code of another language that starts commands. Where it can be read (`watch`, `su -c`, `find -exec`, `ssh host …`, …), deny rules, the hard blacklist and the risk rating apply to it as to the bare command | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6; [ADR 0165](docs/adr/0165-filter-commands-run-by-other-programs.md) |
+| **Programs that git starts** because of an option (`--upload-pack`, `rebase --exec`), a setting (`-c core.sshCommand=…`), an environment variable or a remote helper (`ext::…`), and the commands of `git submodule foreach` and `git bisect run`: an allow rule such as `git pull *` does not cover them | Unless an allow rule matches the started program itself | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6; [ADR 0165](docs/adr/0165-filter-commands-run-by-other-programs.md) |
+| **Programs that `find -exec`** (`-execdir`, `-ok`, `-okdir`) **and options of `ssh`** (`ProxyCommand`, `LocalCommand`, `KnownHostsCommand`, `XAuthLocation`) **and `mosh`** (`--ssh`, `--client`) start: an allow rule such as `find /srv *` or `ssh host *` does not cover them. The command `ssh` or `mosh` runs on the remote host stays covered by the rule for the call | Unless an allow rule matches the started program itself | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6; [ADR 0165](docs/adr/0165-filter-commands-run-by-other-programs.md) |
+| **`ssh` with settings or code from a file the filter cannot check**: another configuration file (`-F`), a library (`-I`, `PKCS11Provider`, `SecurityKeyProvider`) | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6 |
+| **Commands with further words behind `&>target`**, which some POSIX shells read as a command of their own: deny rules, the hard blacklist and the risk rating apply to both readings | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.1 |
 | **Commands on a server whose shell is not `sh`, `bash`, `dash`, `ksh`, `ash` (also BusyBox), `mksh` or `posh`** (zsh, fish, csh, Windows `cmd.exe` or PowerShell, also the local pseudo-server on Windows), or whose shell could not be determined at connect: the filter reads commands as a POSIX shell does, another shell may read them differently | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §5 and §8 |
 | **Filter rules that cannot be loaded** (unreadable rule store or failing rule source): all allow rules are ignored | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §3.4 |
 | **Hard-blacklisted commands** (e.g. `rm -rf /`) | Always | [`engine.rs`](crates/core/src/filter/engine.rs) |
@@ -981,18 +1040,6 @@ Risks we know about and accept, with the reason.
   risk. Re-evaluated whenever `russh` or `rsa` update
   ([ADR 0028](docs/adr/0028-rsa-marvin-attack-risk-acceptance.md),
   [`.cargo/audit.toml`](.cargo/audit.toml)).
-- **D-Bus denial of service (RUSTSEC-2026-0724, Linux).** The `zbus` library
-  stops reading from its connection when a message header carries a field or
-  a flag it does not know, if the bus passes it on; current `dbus-daemon`
-  versions pass unknown flags on. A single message from a program that may
-  send to the app can cut it off from D-Bus: calls over that
-  connection then fail, which can affect the system keyring (saved
-  credentials), desktop notifications and the single-instance check. The
-  advisory is about availability only, not disclosure or change of data.
-  Accepted for now because there is no compatible upgrade while the Tauri
-  plugins require `zbus` 5; the exemption is removed once the dependencies
-  move to `zbus` 6.9.0 or later
-  ([`.cargo/audit.toml`](.cargo/audit.toml)).
 - **The risk classifier is pattern-based.** Its pattern lists are starting
   points without a claim to completeness. A dangerous command that matches
   no pattern is not rated red and, with an allow rule, runs automatically.
