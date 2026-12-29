@@ -523,12 +523,13 @@ Nach Themen:
   Sudo-Passwort, aus dem das bisherige Muster gebaut war, und der Vereinigung
   der bisherigen und dieser Geheimnisse neu gebaut, es wird also nie weniger
   maskiert. Das Muster und das Sudo-Passwort, aus dem es gebaut wurde, werden
-  immer gemeinsam ausgetauscht; auch nach einem Wiederverbinden oder
-  Neuaufbau, dessen Lesen des Sudo-Passworts scheiterte (das Muster behält
-  dann das, aus dem das bisherige gebaut war, und das beim Verbinden
-  gespeicherte Passwort der Sitzung bleibt zusätzlich maskiert), bleibt das
-  maskiert, was das Muster maskiert. Eine Sitzung, die gerade erst
-  registriert wurde, liest die bekannten Geheimnisse der Erweiterung direkt
+  immer gemeinsam ausgetauscht. Scheitert bei einem Wiederverbinden oder
+  Neuaufbau das Lesen des Sudo-Passworts, behält das Muster das, aus dem das
+  zum Zeitpunkt des Austauschs installierte gebaut war (auch wenn ein anderer
+  Neuaufbau es erst während des Lesens installiert hat), und enthält
+  zusätzlich die bisher bekannten Geheimnisse und das gespeicherte Passwort
+  der Sitzung, auch nach mehreren gescheiterten Versuchen nacheinander. Eine
+  Sitzung, die gerade erst registriert wurde, liest die bekannten Geheimnisse der Erweiterung direkt
   danach noch einmal (Bereich wie bei einem Neuaufbau) und baut ihren Redactor
   auf dieselbe Weise neu, nie mit weniger als vorher; bei unvollständigem
   Lesen oder einem Geheimnis, das sich nicht übersetzen lässt, wird „Redaction

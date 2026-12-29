@@ -732,13 +732,11 @@ async fn test_redaction_for_reconnect_follows_extension_incomplete() {
             }),
             incomplete: false,
         };
-        let ReconnectRedaction {
-            redactor,
-            incomplete,
-            ..
-        } = redaction_for_reconnect(&fx.state, &session, fx.server.id, &lookup).await;
-        assert_eq!(incomplete, expected);
-        assert!(!redactor
+        let redaction = redaction_for_reconnect(&fx.state, fx.server.id, &lookup).await;
+        assert_eq!(redaction.scope_incomplete, expected);
+        crate::session::apply_reconnect_redactor(&session, redaction, || {});
+        assert!(!session
+            .redactor
             .redact_text(&format!("t {EXT_SECRET}"))
             .contains(EXT_SECRET));
     }

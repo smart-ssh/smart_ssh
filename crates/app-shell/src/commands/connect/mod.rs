@@ -487,7 +487,7 @@ pub(crate) async fn reconnect_session_inner<R: tauri::Runtime>(
         .await?;
         step = app_logic::activity::ConnectFailureStep::SessionSetup;
         transport.set_task_spawner(crate::background_tasks::session_spawner(app, session_id));
-        let redaction = redaction_for_reconnect(state, &session, server_id, &lookup).await;
+        let redaction = redaction_for_reconnect(state, server_id, &lookup).await;
         Ok::<_, CommandError>((transport, redaction))
     }
     .await;
@@ -495,15 +495,7 @@ pub(crate) async fn reconnect_session_inner<R: tauri::Runtime>(
     match result {
         Ok((transport, redaction)) => {
             let loss_watch = transport.connection_loss_watch();
-            claim
-                .succeed(
-                    transport,
-                    redaction.redactor,
-                    redaction.pattern_sudo,
-                    redaction.incomplete,
-                    redaction.sudo_password,
-                )
-                .await;
+            claim.succeed(transport, redaction).await;
             // Issue #565: the new connection gets its own loss watch; the
             // one of the replaced transport no longer reports.
             if let Some(watch) = loss_watch {

@@ -2,6 +2,7 @@
 //! step with respect to other rebuilds.
 
 use super::*;
+use crate::connect::session_builder::ReconnectRedaction;
 use crate::orchestration::test_support::test_session;
 use crate::orchestration::test_support::MockSshTransport;
 use std::sync::atomic::Ordering;
@@ -10,20 +11,37 @@ fn flag(session: &crate::session::Session) -> bool {
     session.safety.redaction_incomplete.load(Ordering::SeqCst)
 }
 
+/// Asserts that the **pattern** redactor knows every value: each is split by
+/// a terminal escape sequence, so the byte-exact literal set cannot match it.
+fn assert_pattern_masks(session: &crate::session::Session, values: &[&str]) {
+    for value in values {
+        let (head, tail) = value.split_at(value.len() / 2);
+        let out = session
+            .redactor
+            .redact_text(&format!("x {head}\x1b[0m{tail}"));
+        assert!(!out.contains(tail), "{value} not in the pattern: {out:?}");
+    }
+}
+
+fn read<'a>(
+    secrets: &'a [SecretString],
+    sudo: Option<&'a SecretString>,
+    incomplete: bool,
+) -> RebuildRead<'a> {
+    RebuildRead {
+        secrets,
+        sudo,
+        sudo_complete: true,
+        scope_complete: !incomplete,
+    }
+}
+
 fn apply(session: &crate::session::Session, incomplete: bool, between: impl FnOnce()) {
     let manager = crate::session::SessionManager::new();
-    let secrets: Vec<SecretString> = vec![];
-    let (redactor, _) = redactor_with_secrets_checked(None, &secrets);
     assert!(apply_rebuilt_redactor(
         session,
         manager.begin_rebuild(),
-        RebuiltRedactor {
-            redactor,
-            secrets: &secrets,
-            sudo: None,
-            lookup_complete: !incomplete,
-            incomplete,
-        },
+        read(&[], None, incomplete),
         between,
     ));
 }
@@ -51,15 +69,24 @@ fn test_complete_after_incomplete_lowers_and_incomplete_after_complete_raises() 
     assert!(flag(&session));
 }
 
-fn reconnect_redactor() -> Box<dyn OutputRedactor> {
-    redactor_with_secrets_checked(None, &[]).0
+fn reconnect_read(incomplete: bool) -> ReconnectRedaction {
+    let mut read = ReconnectRedaction::empty_for_tests();
+    read.scope_incomplete = incomplete;
+    read
+}
+
+/// A reconnect whose sudo read failed and that found no other secret.
+fn failed_reconnect_read() -> ReconnectRedaction {
+    let mut read = ReconnectRedaction::empty_for_tests();
+    read.sudo_complete = false;
+    read
 }
 
 /// Issue #1543: the reconnect swap holds the lock between swap and flag.
 #[test]
 fn test_reconnect_apply_lock_is_held_between_swap_and_store() {
     let session = test_session(vec![], MockSshTransport::default());
-    crate::session::apply_reconnect_redactor(&session, reconnect_redactor(), None, true, || {
+    crate::session::apply_reconnect_redactor(&session, reconnect_read(true), || {
         assert!(REDACTOR_APPLY_LOCK.try_lock().is_err());
     });
     assert!(flag(&session));
@@ -74,7 +101,7 @@ fn test_incomplete_reconnect_swap_after_complete_rebuild_leaves_flag_raised() {
     // then lowers the flag; the reconnect swap comes last.
     apply(&session, false, || {});
     assert!(!flag(&session));
-    crate::session::apply_reconnect_redactor(&session, reconnect_redactor(), None, true, || {});
+    crate::session::apply_reconnect_redactor(&session, reconnect_read(true), || {});
     assert!(flag(&session));
 }
 
@@ -83,10 +110,10 @@ fn test_incomplete_reconnect_swap_after_complete_rebuild_leaves_flag_raised() {
 fn test_complete_reconnect_keeps_flag_as_rebuild_left_it() {
     let session = test_session(vec![], MockSshTransport::default());
     apply(&session, true, || {});
-    crate::session::apply_reconnect_redactor(&session, reconnect_redactor(), None, false, || {});
+    crate::session::apply_reconnect_redactor(&session, reconnect_read(false), || {});
     assert!(flag(&session));
     apply(&session, false, || {});
-    crate::session::apply_reconnect_redactor(&session, reconnect_redactor(), None, false, || {});
+    crate::session::apply_reconnect_redactor(&session, reconnect_read(false), || {});
     assert!(!flag(&session));
 }
 
@@ -120,19 +147,7 @@ fn test_older_rebuild_applied_last_does_not_replace_the_newer_secret_set() {
     let installed_sudo = secret("cur-sudo-7777");
     let stale_sudo = secret("stale-sudo-8888");
     let apply_ticket = |ticket, set: &[SecretString], sudo: &SecretString, incomplete: bool| {
-        let (redactor, _) = redactor_with_secrets_checked(Some(sudo), set);
-        apply_rebuilt_redactor(
-            &session,
-            ticket,
-            RebuiltRedactor {
-                redactor,
-                secrets: set,
-                sudo: Some(sudo),
-                lookup_complete: !incomplete,
-                incomplete,
-            },
-            || {},
-        )
+        apply_rebuilt_redactor(&session, ticket, read(set, Some(sudo), incomplete), || {})
     };
     // The newer rebuild is incomplete (raises the flag); the older one is
     // complete and dropped: no swap, flag unchanged.
@@ -156,6 +171,15 @@ fn test_older_rebuild_applied_last_does_not_replace_the_newer_secret_set() {
     // Dropping the older rebuild must not mask less than applying it would
     // have: its secrets extend the literal set.
     assert!(!out.contains("old-secret-1111"), "{out}");
+    assert_pattern_masks(
+        &session,
+        &[
+            "new-secret-2222",
+            "old-secret-1111",
+            "cur-sudo-7777",
+            "stale-sudo-8888",
+        ],
+    );
     assert_eq!(
         secrecy::ExposeSecret::expose_secret(&session.redactor.pattern_sudo().unwrap()),
         "cur-sudo-7777"
@@ -182,6 +206,17 @@ fn test_older_rebuild_applied_last_does_not_replace_the_newer_secret_set() {
     ] {
         assert!(!out.contains(leaked), "{leaked} leaked: {out}");
     }
+    assert_pattern_masks(
+        &session,
+        &[
+            "new-secret-2222",
+            "old-secret-1111",
+            "cur-sudo-7777",
+            "stale-sudo-8888",
+            "second-secret-9999",
+            "second-sudo-1212",
+        ],
+    );
     assert_eq!(
         secrecy::ExposeSecret::expose_secret(&session.redactor.pattern_sudo().unwrap()),
         "cur-sudo-7777"
@@ -206,32 +241,14 @@ fn test_rebuild_ledger_belongs_to_the_manager() {
     let _skipped = a.begin_rebuild();
     let newer_in_a = a.begin_rebuild();
     let in_b = b.begin_rebuild();
-    let (r1, _) = redactor_with_secrets_checked(None, &[]);
-    assert!(apply_rebuilt_redactor(
-        &session,
-        newer_in_a,
-        RebuiltRedactor {
-            redactor: r1,
-            secrets: &[],
-            sudo: None,
-            lookup_complete: true,
-            incomplete: false,
-        },
-        || {}
-    ));
-    let (r2, _) = redactor_with_secrets_checked(None, &[]);
-    assert!(apply_rebuilt_redactor(
-        &session,
-        in_b,
-        RebuiltRedactor {
-            redactor: r2,
-            secrets: &[],
-            sudo: None,
-            lookup_complete: true,
-            incomplete: false,
-        },
-        || {}
-    ));
+    for ticket in [newer_in_a, in_b] {
+        assert!(apply_rebuilt_redactor(
+            &session,
+            ticket,
+            read(&[], None, false),
+            || {}
+        ));
+    }
 }
 
 struct Late(std::sync::Mutex<Vec<SecretString>>);
@@ -274,6 +291,10 @@ async fn test_secret_added_before_registration_is_masked_after_the_re_read() {
     assert!(!out.contains("sudo-pw-6666"), "{out}");
     assert!(!out.contains("late-secret-3333"), "{out}");
     assert!(!out.contains("literal-4444"), "{out}");
+    assert_pattern_masks(
+        &session,
+        &["late-secret-3333", "literal-4444", "sudo-pw-6666"],
+    );
     assert!(!flag(&session));
 }
 
@@ -290,17 +311,10 @@ async fn test_registration_extend_keeps_the_installed_sudo_pattern() {
     session.set_sudo_password_for_tests(Some(secret("sudo-at-connect-1")));
     let current = secret("sudo-current-2222");
     let manager = crate::session::SessionManager::new();
-    let (redactor, _) = redactor_with_secrets_checked(Some(&current), &[]);
     assert!(apply_rebuilt_redactor(
         &session,
         manager.begin_rebuild(),
-        RebuiltRedactor {
-            redactor,
-            secrets: &[],
-            sudo: Some(&current),
-            lookup_complete: true,
-            incomplete: false,
-        },
+        read(&[], Some(&current), false),
         || {}
     ));
     let ext = Late(std::sync::Mutex::new(vec![secret("late-secret-3333")]));
@@ -311,6 +325,7 @@ async fn test_registration_extend_keeps_the_installed_sudo_pattern() {
     assert_eq!(out, "[REDACTED] [REDACTED]", "{out}");
     assert!(!out.contains("sudo-current-2222"), "{out}");
     assert!(!out.contains("late-secret-3333"), "{out}");
+    assert_pattern_masks(&session, &["sudo-current-2222", "late-secret-3333"]);
 }
 
 /// Issue #2334: an incomplete lookup (store failure) raises the flag, like a
@@ -342,18 +357,8 @@ async fn test_extend_after_reconnect_with_failed_sudo_read_keeps_the_masked_pass
     session.set_server_id_for_tests(srv.id);
     session.set_sudo_password_for_tests(Some(secret("sudo-before-3434")));
     // Failed read: nothing read, not complete; the pattern keeps the old one.
-    let (redactor, pattern_sudo, _) = redactor_for_reconnect(
-        &session,
-        &(None, false),
-        &ScopeLookup {
-            scope: None,
-            incomplete: false,
-        },
-        &[],
-        false,
-    );
-    crate::session::apply_reconnect_redactor(&session, redactor, pattern_sudo, true, || {});
-    session.set_sudo_password_for_tests(None);
+    crate::session::apply_reconnect_redactor(&session, failed_reconnect_read(), || {});
+    assert!(session.safety.sudo_password.is_none());
     assert!(!session
         .redactor
         .redact_text("x sudo-before-3434")
@@ -365,6 +370,7 @@ async fn test_extend_after_reconnect_with_failed_sudo_read_keeps_the_masked_pass
         .redact_text("sudo-before-3434 late-secret-3333");
     assert!(!out.contains("sudo-before-3434"), "{out}");
     assert!(!out.contains("late-secret-3333"), "{out}");
+    assert_pattern_masks(&session, &["sudo-before-3434", "late-secret-3333"]);
 }
 
 /// A credential store whose reads fail, like a locked keychain.
@@ -440,6 +446,7 @@ async fn test_rebuild_with_failed_sudo_read_keeps_the_installed_pattern_password
         secrecy::ExposeSecret::expose_secret(&session.redactor.pattern_sudo().unwrap()),
         "sudo-installed-4141"
     );
+    assert_pattern_masks(&session, &["sudo-installed-4141", "sudo-own-5252"]);
     assert!(flag(&session));
 }
 
@@ -448,24 +455,87 @@ async fn test_rebuild_with_failed_sudo_read_keeps_the_installed_pattern_password
 fn test_reconnect_with_failed_sudo_read_keeps_the_installed_pattern_password() {
     let session =
         session_with_installed_sudo(ServerId::new(), "sudo-installed-6363", "sudo-own-7474");
-    let (redactor, pattern_sudo, incomplete) = redactor_for_reconnect(
-        &session,
-        &(None, false),
-        &ScopeLookup {
-            scope: None,
-            incomplete: false,
-        },
-        &[],
-        false,
-    );
-    assert!(incomplete);
+    crate::session::apply_reconnect_redactor(&session, failed_reconnect_read(), || {});
+    assert!(flag(&session));
     assert_eq!(
-        secrecy::ExposeSecret::expose_secret(&pattern_sudo.clone().unwrap()),
+        secrecy::ExposeSecret::expose_secret(&session.redactor.pattern_sudo().unwrap()),
         "sudo-installed-6363"
     );
-    crate::session::apply_reconnect_redactor(&session, redactor, pattern_sudo, incomplete, || {});
     let out = session
         .redactor
         .redact_text("a sudo-installed-6363 b sudo-own-7474");
     assert_eq!(out, "a [REDACTED] b [REDACTED]", "{out}");
+    assert_pattern_masks(&session, &["sudo-installed-6363", "sudo-own-7474"]);
+}
+
+async fn failed_rebuild(manager: &crate::session::SessionManager, server_id: ServerId) {
+    let srv = ssh_manager_core::testing::ServerBuilder::new()
+        .name("web")
+        .build();
+    let store = crate::test_support::InMemoryProfileStore::new().with_server(srv);
+    rebuild_redactors_for_sessions(
+        manager,
+        &store,
+        std::sync::Arc::new(FailingCredentials),
+        None,
+        server_id,
+    )
+    .await;
+}
+
+/// Issue #2334: two failed sudo reads in a row. The first one (a reconnect)
+/// leaves the session without a stored password; the password it had must
+/// stay in the pattern after the second one, not only in the literal set.
+#[tokio::test]
+async fn test_second_failed_sudo_read_keeps_the_own_password_in_the_pattern() {
+    let server_id = ServerId::new();
+    let session = session_with_installed_sudo(server_id, "sudo-installed-1515", "sudo-own-2626");
+    let manager = crate::session::SessionManager::new();
+    let id = uuid::Uuid::new_v4();
+    manager.insert(id, std::sync::Arc::new(session));
+    let session = manager.get(id).unwrap();
+
+    crate::session::apply_reconnect_redactor(&session, failed_reconnect_read(), || {});
+    assert!(session.safety.sudo_password.is_none());
+    crate::session::apply_reconnect_redactor(&session, failed_reconnect_read(), || {});
+    assert_pattern_masks(&session, &["sudo-installed-1515", "sudo-own-2626"]);
+    failed_rebuild(&manager, server_id).await;
+    assert_pattern_masks(&session, &["sudo-installed-1515", "sudo-own-2626"]);
+}
+
+/// Issue #2334: a complete rebuild lands between a failed sudo read and its
+/// apply, for a rebuild and for a reconnect. The password that rebuild
+/// installed must stay in the pattern.
+#[test]
+fn test_failed_read_fallback_uses_the_pattern_installed_at_apply_time() {
+    for reconnect in [false, true] {
+        let session =
+            session_with_installed_sudo(ServerId::new(), "sudo-before-3737", "sudo-own-4848");
+        let manager = crate::session::SessionManager::new();
+        let complete = manager.begin_rebuild();
+        let failed = manager.begin_rebuild();
+        // The failed read happened here; the other rebuild lands before it is
+        // applied.
+        let newer = secret("sudo-newer-5959");
+        assert!(apply_rebuilt_redactor(
+            &session,
+            complete,
+            read(&[], Some(&newer), false),
+            || {},
+        ));
+        if reconnect {
+            crate::session::apply_reconnect_redactor(&session, failed_reconnect_read(), || {});
+        } else {
+            let mut failed_read = read(&[], None, false);
+            failed_read.sudo_complete = false;
+            assert!(apply_rebuilt_redactor(&session, failed, failed_read, || {}));
+        }
+        assert_pattern_masks(&session, &["sudo-newer-5959", "sudo-own-4848"]);
+        assert_eq!(
+            secrecy::ExposeSecret::expose_secret(&session.redactor.pattern_sudo().unwrap()),
+            "sudo-newer-5959",
+            "reconnect: {reconnect}"
+        );
+        assert!(flag(&session));
+    }
 }

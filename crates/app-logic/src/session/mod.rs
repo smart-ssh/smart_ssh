@@ -65,6 +65,7 @@ pub(crate) use redactor_apply::{apply_reconnect_redactor, REDACTOR_APPLY_LOCK};
 mod swappable;
 mod transport_state;
 
+use crate::connect::session_builder::ReconnectRedaction;
 pub use ai_config::AiConfig;
 mod terminal_output;
 pub use chat_persistence::{ChatPersistence, TitleAttempts};
@@ -237,20 +238,9 @@ impl ReconnectClaim<'_> {
     pub async fn succeed(
         mut self,
         transport: Box<dyn SshTransport>,
-        redactor: Box<dyn OutputRedactor>,
-        pattern_sudo: Option<secrecy::SecretString>,
-        redaction_incomplete: bool,
-        sudo_password: Option<secrecy::SecretString>,
+        redaction: ReconnectRedaction,
     ) {
-        self.session
-            .replace_connection(
-                transport,
-                redactor,
-                pattern_sudo,
-                redaction_incomplete,
-                sudo_password,
-            )
-            .await;
+        self.session.replace_connection(transport, redaction).await;
         *ssh_manager_core::sync::lock_tolerating_poison(&self.session.conn.status) =
             ConnectionStatus::Connected;
         self.settled = true;
@@ -841,21 +831,15 @@ impl Session {
     async fn replace_connection(
         &self,
         mut transport: Box<dyn SshTransport>,
-        redactor: Box<dyn OutputRedactor>,
-        pattern_sudo: Option<secrecy::SecretString>,
-        redaction_incomplete: bool,
-        sudo_password: Option<secrecy::SecretString>,
+        redaction: ReconnectRedaction,
     ) {
         *self.sftp.inner.lock().await = None;
         self.safety
             .reprobe_command_shell(transport.as_mut(), self.capabilities().exec)
             .await;
         self.transport.replace(transport).await;
-        // One read feeds both: the password sent to `sudo -S` and the
-        // redactor always agree.
-        self.safety.sudo_password.replace(sudo_password);
         // Issue #1543: swap and flag under one lock, after the awaits above.
-        apply_reconnect_redactor(self, redactor, pattern_sudo, redaction_incomplete, || {});
+        apply_reconnect_redactor(self, redaction, || {});
         self.reopen_sftp_after_reconnect().await;
         self.forget_early_end_shell_verdict();
     }

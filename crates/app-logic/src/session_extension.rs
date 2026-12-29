@@ -485,7 +485,6 @@ pub async fn rebuild_redactors_for_sessions(
         crate::server_redaction::read_sudo_password_checked_async(credential_store, server_id)
             .await;
     let (group_chain, scope_complete) = rebuild_group_chain(profile_store, server_id).await;
-    let lookup_complete = sudo_complete && scope_complete;
     for session in sessions {
         let scope = ServerScope {
             server_id,
@@ -495,46 +494,45 @@ pub async fn rebuild_redactors_for_sessions(
         let secrets = known_secrets(extension, Some(&scope));
         // An extension that could not determine its secrets only adds to
         // the "incomplete" state (extend-only swap, flag raised).
-        let lookup_complete = lookup_complete && !known_secrets_incomplete(extension, Some(&scope));
-        // A failed sudo read must not drop a password that is masked now.
-        let (sudo_now, kept_own) = sudo_after_read(&session, sudo.clone(), sudo_complete);
-        let mut secrets = secrets;
-        secrets.extend(kept_own);
-        let (redactor, compiled) = redactor_with_secrets_checked(sudo_now.as_ref(), &secrets);
+        let scope_complete = scope_complete && !known_secrets_incomplete(extension, Some(&scope));
         apply_rebuilt_redactor(
             &session,
             ticket,
-            RebuiltRedactor {
-                redactor,
+            RebuildRead {
                 secrets: &secrets,
-                sudo: sudo_now.as_ref(),
-                lookup_complete,
-                incomplete: !(lookup_complete && compiled),
+                sudo: sudo.as_ref(),
+                sudo_complete,
+                scope_complete,
             },
             || {},
         );
     }
 }
 
-/// The sudo password a rebuilt pattern is built from, and the session's own
-/// stored password to keep as a literal. A complete read is used as is. After
-/// a failed read the pattern keeps the password the installed pattern was
-/// built from (which may differ from the one stored at connect), falling back
-/// to the session's own; the session's own password stays masked as a literal
-/// in any case.
+/// The sudo password a rebuilt pattern is built from, and the secrets that go
+/// into the pattern beside it. A complete read is used as is, with `secrets`.
+/// After a failed read the pattern keeps the password the installed pattern
+/// was built from (which may differ from the one stored at connect), falling
+/// back to the session's own, and `secrets` are joined by the session's
+/// literal set and its own stored password: what an earlier rebuild or a
+/// failed read kept only there stays in the pattern. Needs the apply lock
+/// (`_guard`), so no other swap lands between this and the caller's swap.
 fn sudo_after_read(
     session: &crate::session::Session,
+    _guard: &std::sync::MutexGuard<'_, ()>,
     read: Option<SecretString>,
     complete: bool,
-) -> (Option<SecretString>, Option<SecretString>) {
+    secrets: &[SecretString],
+) -> (Option<SecretString>, Vec<SecretString>) {
+    let mut secrets = secrets.to_vec();
     if complete {
-        return (read, None);
+        return (read, secrets);
     }
     let own = session.safety.sudo_password.get().map(|p| (*p).clone());
-    let pattern = read
-        .or_else(|| session.redactor.pattern_sudo())
-        .or_else(|| own.clone());
-    (pattern, own)
+    secrets.extend(session.redactor.literal_secret_values());
+    secrets.extend(own.clone());
+    let pattern = read.or_else(|| session.redactor.pattern_sudo()).or(own);
+    (pattern, secrets)
 }
 
 /// Group chain of a stored server for the extension scope of a rebuild, and
@@ -563,65 +561,67 @@ async fn rebuild_group_chain(
     }
 }
 
-/// What one rebuild read and built for one session.
-pub(crate) struct RebuiltRedactor<'a> {
-    /// Pattern redactor built from `sudo` and `secrets`.
-    pub(crate) redactor: Box<dyn OutputRedactor>,
-    /// The extension's literal secrets the rebuild read.
+/// What one rebuild read for one session.
+pub(crate) struct RebuildRead<'a> {
+    /// The extension's literal secrets.
     pub(crate) secrets: &'a [SecretString],
-    /// The sudo password the pattern was built from.
+    /// The stored sudo password.
     pub(crate) sudo: Option<&'a SecretString>,
-    /// The scope was fully known, so `secrets` replace the literal set.
-    pub(crate) lookup_complete: bool,
-    /// The stored "redaction incomplete" flag.
-    pub(crate) incomplete: bool,
+    /// The sudo password read did not fail.
+    pub(crate) sudo_complete: bool,
+    /// The group chain and the extension's secrets were fully determined.
+    pub(crate) scope_complete: bool,
 }
 
-/// Swaps in a rebuilt redactor and stores the matching "redaction incomplete"
-/// flag as one step with respect to other rebuilds. `ticket` was taken before
-/// the secret read. A rebuild older than one already applied for the server
-/// (issue #2334) is stale: it installs none of `rebuilt` as is and leaves the
-/// flag alone, but its secrets still extend the session's masking: the
-/// redactor is rebuilt from the sudo password the installed pattern was built
-/// from plus the union of the current literal set, the stale rebuild's
-/// `secrets` and its own `sudo` read (see [`extend_redactor_under_lock`]), so
-/// it never masks less than it did before the ordering existed; `false` is
-/// returned. An applied rebuild installs its pattern together with the `sudo`
-/// it was built from. `between` runs after the swap, before the store (a test
-/// hook).
+/// Builds the redactor from what a rebuild read, swaps it in and stores the
+/// matching "redaction incomplete" flag, all as one step with respect to other
+/// swaps: the fallback for a failed sudo read (see [`sudo_after_read`]) is
+/// resolved against the pattern installed at that moment. `ticket` was taken
+/// before the secret read. A rebuild older than one already applied for the
+/// server (issue #2334) is stale: nothing it read replaces anything and the
+/// flag stays, but its `secrets` and `sudo` still extend the session's masking
+/// (see [`extend_redactor_under_lock`]), so it never masks less than it did
+/// before the ordering existed; `false` is returned. An applied rebuild
+/// installs its pattern together with the sudo password it was built from; if
+/// its read was complete, its `secrets` replace the literal set, otherwise the
+/// set is only extended. `between` runs after the swap, before the store (a
+/// test hook).
 pub(crate) fn apply_rebuilt_redactor(
     session: &crate::session::Session,
     ticket: crate::session::RebuildTicket<'_>,
-    rebuilt: RebuiltRedactor<'_>,
+    read: RebuildRead<'_>,
     between: impl FnOnce(),
 ) -> bool {
-    let RebuiltRedactor {
-        redactor,
-        secrets,
-        sudo,
-        lookup_complete,
-        incomplete,
-    } = rebuilt;
     let guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
     if !ticket.claim(&guard, session.server_id) {
         // The stale read's sudo password joins the literals: it may be newer
         // than the one the installed pattern was built from.
-        let mut extend: Vec<SecretString> = secrets.to_vec();
-        extend.extend(sudo.cloned());
+        let mut extend: Vec<SecretString> = read.secrets.to_vec();
+        extend.extend(read.sudo.cloned());
         extend_redactor_under_lock(session, &guard, &extend);
         return false;
     }
-    if lookup_complete {
+    let (sudo, secrets) = sudo_after_read(
+        session,
+        &guard,
+        read.sudo.cloned(),
+        read.sudo_complete,
+        read.secrets,
+    );
+    let (redactor, compiled) = redactor_with_secrets_checked(sudo.as_ref(), &secrets);
+    let complete = read.sudo_complete && read.scope_complete;
+    if complete {
         // Replaces (does not extend) the literal secret set: the only way a
         // withdrawn value stops being masked.
-        session.swap_redactor_with_literals(redactor, sudo.cloned(), secrets);
+        session.swap_redactor_with_literals(redactor, sudo, &secrets);
     } else {
-        // The scope is not fully known: extend, never shrink (issue #843).
-        session.swap_redactor(redactor, sudo.cloned());
-        session.redactor.add_secret_values(secrets);
+        // Not everything is known: extend, never shrink (issue #843).
+        session.swap_redactor(redactor, sudo);
+        session.redactor.add_secret_values(&secrets);
     }
     between();
     // Issue #1533: the flag on activity events mirrors this rebuild.
+    let incomplete = !(complete && compiled);
     session
         .safety
         .redaction_incomplete
@@ -734,35 +734,34 @@ pub fn notify_note_request_redaction_incomplete(
     }
 }
 
-/// Redactor for a reconnected session (issue #843). A failed sudo read keeps
-/// the password the installed pattern was built from in the patterns (the
-/// session's own one if there is none), and the session's own stays masked; if anything could not be
-/// determined (sudo read, scope lookup, literal compile), the secrets known
-/// now are added to the session's kept literal set and the session is flagged
-/// "redaction incomplete".
+/// Redactor for a reconnected session (issue #843), built from what the
+/// reconnect read. A failed sudo read is resolved as in a rebuild (see
+/// [`sudo_after_read`]). If anything could not be determined (sudo read, scope
+/// lookup, literal compile), the secrets of the new pattern are added to the
+/// session's kept literal set and the session is flagged "redaction
+/// incomplete".
 ///
-/// Returns the redactor, the sudo password its patterns were built from (the
-/// installed pattern's one after a failed read) and whether the lookup was
-/// incomplete. The flag is raised by [`apply_reconnect_redactor`] at swap
-/// time, under `REDACTOR_APPLY_LOCK` (issue #1543).
-pub fn redactor_for_reconnect(
+/// Returns the redactor, the sudo password its patterns were built from and
+/// whether the lookup was incomplete. Needs the apply lock (`_guard`); call it
+/// before the session's stored sudo password is replaced.
+pub(crate) fn redactor_for_reconnect(
     session: &crate::session::Session,
-    sudo: &(Option<SecretString>, bool),
-    lookup: &ScopeLookup,
-    extension_secrets: &[SecretString],
-    extension_incomplete: bool,
+    guard: &std::sync::MutexGuard<'_, ()>,
+    read: &crate::connect::session_builder::ReconnectRedaction,
 ) -> (Box<dyn OutputRedactor>, Option<SecretString>, bool) {
-    let (sudo_password, sudo_complete) = sudo;
-    let (sudo_for_redactor, kept_own) =
-        sudo_after_read(session, sudo_password.clone(), *sudo_complete);
-    let mut secrets = extension_secrets.to_vec();
-    secrets.extend(kept_own);
-    let (redactor, compiled) = redactor_with_secrets_checked(sudo_for_redactor.as_ref(), &secrets);
-    let incomplete = !(*sudo_complete && !lookup.incomplete && compiled) || extension_incomplete;
+    let (sudo, secrets) = sudo_after_read(
+        session,
+        guard,
+        read.sudo_password.clone(),
+        read.sudo_complete,
+        &read.extension_secrets,
+    );
+    let (redactor, compiled) = redactor_with_secrets_checked(sudo.as_ref(), &secrets);
+    let incomplete = !(read.sudo_complete && compiled) || read.scope_incomplete;
     if incomplete {
         session.redactor.add_secret_values(&secrets);
     }
-    (redactor, sudo_for_redactor, incomplete)
+    (redactor, sudo, incomplete)
 }
 
 /// Test double recording the removal callbacks.

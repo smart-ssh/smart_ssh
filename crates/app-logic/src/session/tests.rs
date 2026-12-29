@@ -566,10 +566,7 @@ async fn test_connection_watch_after_reconnect_covers_new_transport_only() {
     claim
         .succeed(
             Box::new(UnusedTransport),
-            Box::new(DefaultOutputRedactor::new()),
-            None,
-            false,
-            None,
+            crate::connect::session_builder::ReconnectRedaction::empty_for_tests(),
         )
         .await;
     let (new_tx, new_rx) = tokio::sync::watch::channel(None);
@@ -1116,20 +1113,10 @@ mod lookup_failures {
     #[test]
     fn test_reconnect_redactor_sets_live_flag_and_complete_does_not_clear() {
         let session = dummy_session(ServerId::new());
-        let incomplete = |inc| crate::session_extension::ScopeLookup {
-            scope: None,
-            incomplete: inc,
-        };
-        let sudo = (None, true);
-        let reconnect = |inc| {
-            let (r, pattern_sudo, flag) = crate::session_extension::redactor_for_reconnect(
-                &session,
-                &sudo,
-                &incomplete(inc),
-                &[],
-                false,
-            );
-            crate::session::apply_reconnect_redactor(&session, r, pattern_sudo, flag, || {});
+        let reconnect = |inc: bool| {
+            let mut read = crate::connect::session_builder::ReconnectRedaction::empty_for_tests();
+            read.scope_incomplete = inc;
+            crate::session::apply_reconnect_redactor(&session, read, || {});
         };
         reconnect(false);
         assert!(!session.safety.redaction_incomplete.load(SeqCst));
@@ -1531,10 +1518,7 @@ mod shell_ends_at_once {
                     _out: out,
                     rx: Some(rx),
                 }),
-                Box::new(DefaultOutputRedactor::new()),
-                None,
-                false,
-                None,
+                crate::connect::session_builder::ReconnectRedaction::empty_for_tests(),
             )
             .await;
 
@@ -1560,10 +1544,7 @@ mod shell_ends_at_once {
                     _out: out,
                     rx: Some(rx),
                 }),
-                Box::new(DefaultOutputRedactor::new()),
-                None,
-                false,
-                None,
+                crate::connect::session_builder::ReconnectRedaction::empty_for_tests(),
             )
             .await;
         // The old shell is dropped by the reconnect and hits EOF.
@@ -1603,10 +1584,7 @@ mod shell_ends_at_once {
                     _out: out,
                     rx: Some(rx),
                 }),
-                Box::new(DefaultOutputRedactor::new()),
-                None,
-                false,
-                None,
+                crate::connect::session_builder::ReconnectRedaction::empty_for_tests(),
             )
             .await;
         let _ = rig.ended.await;
@@ -1867,10 +1845,7 @@ mod reconnect_reopens_sftp {
         claim
             .succeed(
                 transport,
-                Box::new(DefaultOutputRedactor::new()),
-                None,
-                false,
-                None,
+                crate::connect::session_builder::ReconnectRedaction::empty_for_tests(),
             )
             .await;
     }

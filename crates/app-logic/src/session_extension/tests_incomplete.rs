@@ -93,12 +93,17 @@ fn test_connect_flag_set_and_secret_still_masked() {
 fn test_reconnect_flag_set_and_secret_masked() {
     let session = test_session(vec![], MockSshTransport::default());
     let secrets = vec![SecretString::from(SECRET.to_string())];
-    let (redactor, _, flag) =
-        redactor_for_reconnect(&session, &(None, true), &complete_lookup(), &secrets, true);
+    let reconnect = |scope_incomplete| {
+        let mut read = crate::connect::session_builder::ReconnectRedaction::empty_for_tests();
+        read.extension_secrets = secrets.clone();
+        read.scope_incomplete = scope_incomplete;
+        let guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
+        redactor_for_reconnect(&session, &guard, &read)
+    };
+    let (redactor, _, flag) = reconnect(true);
     assert!(flag);
     assert!(!redactor.redact_text(SECRET).contains(SECRET));
-    let (_, _, flag) =
-        redactor_for_reconnect(&session, &(None, true), &complete_lookup(), &secrets, false);
+    let (_, _, flag) = reconnect(false);
     assert!(!flag);
 }
 
