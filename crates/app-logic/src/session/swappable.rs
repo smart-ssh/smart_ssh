@@ -4,7 +4,7 @@ use ssh_manager_core::sync::{read_tolerating_poison, write_tolerating_poison};
 use std::ops::Range;
 use std::sync::Arc;
 
-use super::literal_secrets::{mask_literals, Literal};
+use super::literal_secrets::{cut_is_settled, mask_literals, Literal};
 
 use ssh_manager_core::ai::OutputRedactor;
 
@@ -47,7 +47,8 @@ pub struct SwappableRedactor {
     /// They survive a reconnect (the swap only replaces `inner`) and are
     /// masked before the pattern-based redactor runs; what is found beyond
     /// that (issue #1956) is handed to it to mask on top, see
-    /// [`mask_literals`]. Longest first.
+    /// [`mask_literals`]; for the live view see [`cut_is_settled`]. Longest
+    /// first.
     literal_secrets: std::sync::RwLock<Vec<Literal>>,
 }
 
@@ -142,6 +143,13 @@ impl OutputRedactor for SwappableRedactor {
             stderr: inner.redact_marked(&masked.stderr, &stderr_marked),
             ..masked
         }
+    }
+
+    fn cut_is_settled(&self, text: &str, cut: usize) -> bool {
+        let inner = self.current();
+        let known = read_tolerating_poison(&self.literal_secrets);
+        cut_is_settled(text.as_bytes(), cut, &known, inner.as_ref())
+            && inner.cut_is_settled(text, cut)
     }
 
     fn redact_text(&self, text: &str) -> String {

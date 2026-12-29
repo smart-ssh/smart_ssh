@@ -43,6 +43,15 @@ pub trait OutputRedactor: Send + Sync {
         redact(redact(shown).chars().filter_map(reshape).collect())
     }
 
+    /// Live view (issue #1956): `false` holds back the lines of `text` up to
+    /// the line end `cut`, although their redaction is a prefix of that of
+    /// `text`. An implementation that masks overlapping matches as one span
+    /// needs this: equal redacted text does not show that no match of `text`
+    /// reaches across `cut`.
+    fn cut_is_settled(&self, _text: &str, _cut: usize) -> bool {
+        true
+    }
+
     /// [`Self::redact`] for one stream, with the byte ranges `marked` of
     /// `data` (sorted, without overlaps) masked on top of what the patterns
     /// find (issue #1956). The patterns see all of `data`, so a marked range

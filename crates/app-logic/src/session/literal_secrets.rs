@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+use ssh_manager_core::ai::OutputRedactor;
+
 /// A session secret as the masking sees it.
 ///
 /// The byte-exact match of `raw` in [`mask_in_turn`] is what masking did
@@ -206,6 +208,30 @@ pub(super) fn mask_literals(text: &[u8], known: &[Literal]) -> (Vec<u8>, Vec<Ran
         }
     }
     (in_turn.text, marked)
+}
+
+/// Whether the live view may show `text[..cut]` while the rest of `text`
+/// follows it. Not if a match ([`literal_ranges`]) reaches across `cut`: as one
+/// span with an overlapping match it can leave the redacted text of both the
+/// same. And not where the check of before issue #1956, `rules` on the result
+/// of [`mask_in_turn`], holds the cut back.
+pub(super) fn cut_is_settled(
+    text: &[u8],
+    cut: usize,
+    known: &[Literal],
+    rules: &dyn OutputRedactor,
+) -> bool {
+    let runs = literal_ranges(text, known);
+    if runs.is_empty() {
+        return true;
+    }
+    if runs.iter().any(|run| run.start < cut && cut < run.end) {
+        return false;
+    }
+    let shown =
+        |part: &[u8]| rules.redact_text(&String::from_utf8_lossy(&mask_in_turn(part, known).text));
+    let before = shown(&text[..cut]);
+    before.ends_with(['\n', '\r']) && shown(text).starts_with(&before)
 }
 
 /// True if `bytes` contains a Unicode format character.

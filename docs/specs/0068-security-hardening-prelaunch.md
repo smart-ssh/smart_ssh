@@ -72,8 +72,8 @@ Regeln dafür:
   und für Sitzungs-Geheimnisse. Zeichen innerhalb oder unmittelbar neben einer
   maskierten Spanne entfallen; außerhalb bleiben sie erhalten. Text ohne
   Geheimnis bleibt unverändert (z. B. arabischer Text mit Bidi-Marken).
-  Ein Sitzungs-Geheimnis, das nach Abzug seiner Formatzeichen weniger als vier
-  Bytes (UTF-8) übrig behält oder überwiegend unsichtbar ist oder mit einem solchen Zeichen
+  Ein Sitzungs-Geheimnis mit Formatzeichen, das nach deren Abzug weniger als
+  vier Bytes (UTF-8) übrig behält oder überwiegend unsichtbar ist oder mit einem solchen Zeichen
   beginnt oder endet, wird wie bisher nur byte-genau gefunden, damit es nicht
   überall maskiert, wo seine wenigen sichtbaren Zeichen stehen. Ein Sitzungs-
   Geheimnis, das selbst ein Formatzeichen enthält, wird nur gefunden, wenn
@@ -89,7 +89,9 @@ Regeln dafür:
   Muster-Regel einen Anker (etwa ein Schlüsselwort) weg, und eine
   Muster-Regel macht es nicht unauffindbar. Die Suche nach den
   Sitzungs-Geheimnissen wächst linear mit der Textlänge, auch wenn sich der
-  Anfang eines Geheimnisses im Text ständig wiederholt.
+  Anfang eines Geheimnisses im Text ständig wiederholt. Die Live-Ausgabe
+  zeigt Zeilen erst, wenn keine Fundstelle eines Sitzungs-Geheimnisses über
+  ihr Ende hinausreicht.
 - **Nie weniger maskiert als ohne Escape-Behandlung.** Enthält die Ausgabe
   eine Escape-Einleitung oder ein Formatzeichen, gilt die Vereinigung der
   Sichten: die Muster auf dem Rohtext (wie ohne Escape-Behandlung), auf dem

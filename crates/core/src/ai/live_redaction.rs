@@ -16,6 +16,9 @@
 //!   arrived, and the redaction of the released lines must be a prefix of
 //!   the redaction of everything received so far — a match that would reach
 //!   into the next line keeps the lines back.
+//! - **No match across the cut:** the redactor must call the cut settled
+//!   ([`OutputRedactor::cut_is_settled`]); equal redacted text alone does not
+//!   show that.
 //! - **Line end kept:** the released text must end with a line break. A
 //!   match that swallows the line end (an unterminated private key block is
 //!   masked up to the end of the text) keeps everything from its start back
@@ -92,12 +95,15 @@ impl LiveOutputRedactor {
         let n = ends.len();
         if n >= 2 {
             let context_red = redact(redactor, &self.context, &[]);
-            let full = redact(redactor, &self.context, &self.pending[..ends[n - 1]]);
+            let text = decode(&self.context, &self.pending[..ends[n - 1]]);
+            let full = redactor.redact_text(&text);
             for k in (1..n).rev().take(MAX_CANDIDATES) {
                 let cut = ends[k - 1];
                 let candidate = redact(redactor, &self.context, &self.pending[..cut]);
                 if !(candidate.ends_with('\n') || candidate.ends_with('\r'))
                     || !full.starts_with(&candidate)
+                    || !redactor
+                        .cut_is_settled(&text, decode(&self.context, &self.pending[..cut]).len())
                 {
                     continue;
                 }
@@ -134,12 +140,17 @@ impl LiveOutputRedactor {
 }
 
 fn redact(redactor: &dyn OutputRedactor, context: &[u8], lines: &[u8]) -> String {
+    redactor.redact_text(&decode(context, lines))
+}
+
+/// `context` and `lines` as the redactor gets them.
+fn decode(context: &[u8], lines: &[u8]) -> String {
     let mut text = Vec::with_capacity(context.len() + lines.len());
     text.extend_from_slice(context);
     text.extend_from_slice(lines);
     // Lines are cut only at `\n`/`\r`, which never occur inside a UTF-8
     // sequence — lossy decoding therefore sees complete sequences only.
-    redactor.redact_text(&String::from_utf8_lossy(&text))
+    String::from_utf8_lossy(&text).into_owned()
 }
 
 /// End positions (exclusive) of all complete lines. A line ends with `\n`,

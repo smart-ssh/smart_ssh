@@ -1,7 +1,7 @@
 use super::*;
 use crate::session::SwappableRedactor;
 use secrecy::SecretString;
-use ssh_manager_core::ai::{DefaultOutputRedactor, OutputRedactor};
+use ssh_manager_core::ai::{DefaultOutputRedactor, LiveOutputRedactor, OutputRedactor};
 
 /// Has no patterns: what is masked came from the session secrets.
 struct PassThrough;
@@ -250,8 +250,8 @@ fn test_search_is_linear_in_the_text() {
         let before = COMPARISONS.with(|n| n.get());
         assert_eq!(r.mask_literals(text.as_bytes()).0, text.as_bytes());
         let spent = COMPARISONS.with(|n| n.get()) - before;
-        // At most 2 comparisons per byte of text or needle, twice (the
-        // table and the scan), for the exact and the stripped search.
+        // At most 3 comparisons per byte (of the needle for the table, of the
+        // text for the scan), for each of the exact and the stripped search.
         assert!(spent < 6 * (text.len() + secret.len()), "{spent}");
     }
 }
@@ -374,6 +374,125 @@ fn test_short_or_mostly_invisible_secret_stays_byte_exact() {
             "k [REDACTED] k",
             "{secret:?}"
         );
+    }
+}
+
+/// What the live view shows of `raw`, arriving in chunks of `chunk` bytes.
+fn live_view(redactor: &SwappableRedactor, raw: &str, chunk: usize) -> String {
+    let mut live = LiveOutputRedactor::new();
+    let mut shown = String::new();
+    for part in raw.as_bytes().chunks(chunk) {
+        live.push(part);
+        shown.push_str(&live.release(redactor));
+    }
+    shown
+}
+
+fn with_secrets(secrets: &[&str]) -> SwappableRedactor {
+    let r = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()));
+    for secret in secrets {
+        r.add_secret_values(&[SecretString::from(secret.to_string())]);
+    }
+    r
+}
+
+/// Two overlapping secrets are one placeholder, so the lines up to a cut inside
+/// the second one can look the same as the start of the whole redaction. The
+/// live view must hold them back, at every chunk size. What follows repeats the
+/// shown part and turns out to be a third secret later.
+#[test]
+fn test_live_view_holds_lines_inside_an_overlapping_secret() {
+    // No pattern rules: they would mask a word that stands directly behind a
+    // placeholder.
+    let r = SwappableRedactor::new(Box::new(PassThrough));
+    r.add_secret_values(
+        &[
+            "k-one\nk-two\n",
+            "k-two\nPARTTWO\nPARTTHREE\n",
+            "PARTTWO\nPARTFOUR",
+        ]
+        .map(|s| SecretString::from(s.to_string())),
+    );
+    for split in ["PARTTWO", "PART\u{200B}TWO"] {
+        let raw = format!("k-one\nk-two\n{split}\nPARTTHREE\n{split}\nPARTFOUR\nend\nlast\n");
+        assert!(!r.redact_text(&raw).contains(split), "precondition");
+        for chunk in 1..=raw.len() {
+            let shown = live_view(&r, &raw, chunk);
+            assert!(!shown.contains(split), "chunk {chunk}: {shown:?}");
+        }
+        assert!(live_view(&r, &raw, raw.len()).starts_with("[REDACTED]"));
+    }
+}
+
+/// The check of before issue #1956 stays: a pattern rule match across the cut
+/// holds the lines back, although the marked redaction looks the same.
+#[test]
+fn test_cut_held_back_by_the_rules_on_the_byte_exact_masking() {
+    struct TwoLines;
+    impl OutputRedactor for TwoLines {
+        fn redact(
+            &self,
+            output: &ssh_manager_core::ssh::CommandOutput,
+        ) -> ssh_manager_core::ssh::CommandOutput {
+            output.clone()
+        }
+        fn redact_text(&self, text: &str) -> String {
+            text.replace("open\nclose", "*")
+        }
+    }
+    let r = SwappableRedactor::new(Box::new(TwoLines));
+    let text = "zq-secret open\nclose\n";
+    let cut = "zq-secret open\n".len();
+    assert!(r.cut_is_settled(text, cut), "no session secret");
+    r.add_secret_values(&[SecretString::from("zq-secret")]);
+    assert!(!r.cut_is_settled(text, cut));
+    assert!(r.cut_is_settled(text, text.len()));
+}
+
+/// A secret that is the start of a longer one does not shorten its match where
+/// a format character splits both. No pattern rules: they would mask the rest
+/// behind the placeholder anyway.
+#[test]
+fn test_prefix_secret_does_not_shorten_the_longer_one() {
+    let r = SwappableRedactor::new(Box::new(PassThrough));
+    r.add_secret_values(
+        &["zq-head-and-tail", "zq-head"].map(|s| SecretString::from(s.to_string())),
+    );
+    assert_eq!(
+        r.redact_text("a=zq-\u{200B}head-and-tail b"),
+        "a=[REDACTED] b"
+    );
+}
+
+/// The start of the secret repeated in front of it, and a secret that overlaps
+/// itself.
+#[test]
+fn test_repeated_starts_and_self_overlaps_are_masked() {
+    let shown = |secret: &str, text: &str| {
+        let r = SwappableRedactor::new(Box::new(PassThrough));
+        r.add_secret_values(&[SecretString::from(secret.to_string())]);
+        r.redact_text(text)
+    };
+    assert_eq!(shown("aabc-value", "x aaabc-value y"), "x a[REDACTED] y");
+    assert_eq!(shown("zqzq", "a=zqzqzq b"), "a=[REDACTED] b");
+}
+
+/// Longest first decides what the pattern rules see: the shorter secret, put in
+/// first, would cut the key name that the longer one leaves. Both ways of
+/// setting the secrets.
+#[test]
+fn test_longest_secret_is_replaced_first() {
+    let secrets = ["ab-pass", "zq-long-head-ab"];
+    let text = "zq-long-head-ab-password = hunter2value";
+    let added = with_secrets(&secrets);
+    let rebuilt = with_secrets(&[]);
+    rebuilt.replace_with_literals(
+        Box::new(DefaultOutputRedactor::new()),
+        &secrets.map(SecretString::from),
+    );
+    for r in [added, rebuilt] {
+        let shown = r.redact_text(text);
+        assert!(!shown.contains("hunter2value"), "{shown:?}");
     }
 }
 

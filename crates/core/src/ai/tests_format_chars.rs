@@ -403,6 +403,11 @@ fn test_marked_ranges_join_the_pattern_matches() {
         assert!(!out.contains("password"), "{head:?}: {out:?}");
         assert!(!out.contains("hunter2value"), "{head:?}: {out:?}");
         assert!(out.ends_with("\nend"), "{head:?}: {out:?}");
+        // Exactly the marked word, not a neighbour of it.
+        let data = [head, b"(end) tail"].concat();
+        let unmarked = String::from_utf8_lossy(&redactor.redact_marked(&data, &[])).into_owned();
+        let expected = unmarked.replace("end", "[REDACTED]");
+        assert_eq!(mark(&data, b"end"), expected, "{head:?}");
     }
 }
 
