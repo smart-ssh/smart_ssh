@@ -6,14 +6,14 @@
 //! Fenster prüfbar ist — die Dialoge kommen über [`StartupPrompt`], genau
 //! wie bei A3/A5.
 //!
-//! **Die drei Zustände und warum es sie braucht** (A10):
+//! **Die vier Zustände und warum es sie braucht** (A10, A11.1):
 //!
 //! | Zustand | Bedeutung | Was ein Start damit tut |
 //! |---|---|---|
 //! | `open` | nichts umgezogen | lesen, schreiben, zurücklesen, vergleichen |
 //! | `moved` | alles umgezogen und gleich | die festgehaltene Liste im Schlüsselbund löschen |
 //! | `done` | Einträge weg | nichts |
-//! | `skipped` | A11.1 (Etappe 3) | nichts, und **nie** löschen |
+//! | `skipped` | A11.1 | nichts, und **nie** löschen |
 //!
 //! Der Übergang nach `moved` passiert **erst, wenn jede** Referenz
 //! zurückgelesen und gleich war. Vorher wird kein einziger
@@ -80,8 +80,7 @@ async fn refs_in_database(store: &SqliteProfileStore) -> Result<Vec<CredentialRe
         .list_server_entries()
         .await
         .map_err(|err| StartupAbort::Fatal {
-            // **`Other`, nicht `SecretMigrationFailed`** (spec-reviewer
-            // Runde 3): Die realistische Ursache ist hier eine nicht
+            // **`Other`, nicht `SecretMigrationFailed`**: Die realistische Ursache ist hier eine nicht
             // dekodierbare Zeile (`auth_method`-JSON, Spaltentyp), also
             // beschädigter Inhalt. Der Umzugstext sagt „es ist keine Datei
             // beschädigt" und „starte erneut" — das führte endlos in
@@ -132,8 +131,8 @@ async fn refs_in_database(store: &SqliteProfileStore) -> Result<Vec<CredentialRe
 }
 
 /// **Die Liste wird gegen das erwartete Schema geprüft, bevor irgendetwas
-/// gelesen oder gelöscht wird** (spec-reviewer, Runde 1 — Angriffsrichtung
-/// „Abgebrochener Moduswechsel löscht die einzige Kopie von K").
+/// gelesen oder gelöscht wird** (Angriffsrichtung „Abgebrochener
+/// Moduswechsel löscht die einzige Kopie von K").
 ///
 /// Die Referenzen kommen **aus der Datenbank**, wörtlich wie sie dort
 /// stehen (`ai_provider_configs.credential_ref`, das `auth_method`-JSON der
@@ -172,6 +171,7 @@ pub(crate) fn is_migratable(reference: &CredentialRef) -> bool {
 /// Löschen bei jedem Start erneut). Ein **Lesefehler** dagegen hält den
 /// Start an und zeigt D1 ohne Einrichten, bis der Nutzer „Erneut versuchen"
 /// wählt und es gelingt, oder „Beenden".
+///
 /// `offers_skip` ist A11.1: Nur im Passwort-Modus bietet der Dialog „Ohne
 /// Übernahme fortfahren“ an. Im Schlüsselbund-Modus wäre die Wahl sinnlos —
 /// K kommt von dort, der Schlüsselbund ist also erreichbar, und die Secrets
@@ -214,7 +214,7 @@ pub async fn migrate_secrets_into_database(
                     // `Other`: Ein Zustand, den dieser Code nicht kennt,
                     // steht so in der Datenbank — das ist beschädigter
                     // Inhalt, nicht ein gescheiterter Umzug. „Starte
-                    // erneut" hilft hier nicht (spec-reviewer Runde 3).
+                    // erneut" hilft hier nicht.
                     kind: ConnectFailureKind::Other,
                     detail: format!("unbekannter Umzugszustand: {other}"),
                 });
@@ -279,7 +279,7 @@ pub async fn migrate_secrets_into_database(
                 // bei D1 in A3. Der Zustand ist noch *offen*, also beginnt
                 // der nächste Durchlauf von vorn.
                 StartupChoice::Retry => continue,
-                // **Erschöpfend, kein `_`-Zweig** (spec-reviewer Runde 1).
+                // **Erschöpfend, kein `_`-Zweig.**
                 StartupChoice::Quit => return Err(StartupAbort::UserQuit),
                 // A11.1: „Ohne Übernahme fortfahren“ → Zustand
                 // *übersprungen*. **Die Prüfung auf `offers_skip` steht hier
@@ -347,9 +347,8 @@ async fn delete_moved_entries(
     let mut still_pending: Vec<String> = Vec::new();
     for raw in pending {
         let reference = CredentialRef::new(raw.clone());
-        // Zweite Schranke, an der Stelle, die tatsächlich löscht
-        // (spec-reviewer Runde 1): Die Liste in der Datenbank ist selbst
-        // eine Datenquelle — eine Zeile, die jemand dort verändert, darf
+        // Zweite Schranke, an der Stelle, die tatsächlich löscht: Die Liste
+        // in der Datenbank ist selbst eine Datenquelle — eine Zeile, die jemand dort verändert, darf
         // kein `delete` auf einen fremden Schlüsselbund-Eintrag auslösen.
         // Dieselbe Prüfung wie beim Aufsammeln, damit sie nicht an einer
         // einzigen Stelle hängt.

@@ -377,5 +377,6 @@ Docker-Container oder ein externer Server ist dafür nicht nötig.
   mehrere Tabs zum selben Server oder ein Pool werden nicht angeboten.
 - **Abbruch ohne Garantie.** Das Schließen eines Kommando-Kanals beendet nur
   das lokale Warten, nicht den Prozess auf dem Server (Spec 0027).
-- **Host-Key-Datei ohne Austauschformat.** Die Ablage ist keine
+- **Host-Key-Ablage ohne Austauschformat.** Die vertrauten Schlüssel liegen
+  in der verschlüsselten Datenbank (Spec 0101), nicht in einer
   `known_hosts`-Datei; es gibt keinen Import oder Export der Schlüssel.

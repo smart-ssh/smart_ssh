@@ -252,6 +252,7 @@ fn local_entry(name: String, path: String, metadata: &std::fs::Metadata) -> Remo
         group: None,
         is_symlink: metadata.file_type().is_symlink(),
         is_regular_file: Some(metadata.is_file()),
+        size_reported: true,
     }
 }
 

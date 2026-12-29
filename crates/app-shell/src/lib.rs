@@ -41,11 +41,14 @@ pub use local_file::{platform_opener, Access, LocalFileHandle, NoUriOpener, UriO
 pub mod activities;
 /// Issue #1953: the extension API to remove a backup a chat remembers.
 pub mod chat_backups;
+#[cfg(feature = "dialog-ban-fixture")]
+mod dialog_ban_fixture;
 mod local_server;
 mod mcp_backend;
 /// Issue #1632: the MCP extension API (Spec 0028, §11), registered in `Wiring::mcp_extensions`.
 pub mod mcp_extension;
 mod mcp_settings;
+mod native_dialog;
 mod navigation_guard;
 mod pending_request_notifications;
 mod required_plugins;
@@ -260,7 +263,12 @@ pub(crate) async fn open_and_assemble(
                     ),
                 ),
             };
-            tracing::error!(error = %err, "fatal: host-key store failed to load");
+            // The allowlisted line (diagnostics export) carries only the fixed
+            // kind: the error text names the legacy file path. The detail goes
+            // on a line that is not on the allowlist and so stays out of the
+            // diagnostics bundle.
+            tracing::error!(kind = ?kind, "fatal: host-key store failed to load");
+            tracing::error!(error = %err, "host-key store failure detail");
             // Der Text steht schon fest, deshalb reist er als `detail` mit
             // (s. Kommentar beim Öffnen der Datenbank).
             return Err(app_logic::database_startup::StartupAbort::Fatal {
@@ -274,17 +282,6 @@ pub(crate) async fn open_and_assemble(
     let data_changes = profile_store.data_changes();
     let database_host_keys = Arc::new(host_key_store);
     let backup_store = profile_store.backup_store();
-    // Spec 0109, I5: finish an import whose database transaction committed
-    // before the host keys reached their store — before any connection exists.
-    if let Err(err) =
-        app_logic::backup::complete_pending_host_keys(&backup_store, &database_host_keys).await
-    {
-        tracing::error!(error = %err, "fatal: pending host keys could not be completed");
-        return Err(app_logic::database_startup::StartupAbort::Fatal {
-            kind: persistence_sqlite::ConnectFailureKind::HostKeyDatabaseFailed,
-            detail: err.to_string(),
-        });
-    }
     let app_state = AppState {
         sessions: SessionManager::new(),
         session_extension,
@@ -903,7 +900,11 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::read_edit_copy_text,
             commands::write_edit_copy_text,
             commands::open_edit_copy,
+            commands::list_file_type_programs,
+            commands::pick_file_type_program,
+            commands::remove_file_type_program,
             commands::claim_clipboard_files,
+            native_dialog::confirm_native_dialog,
             commands::sftp_delete,
             commands::sftp_cancel_transfer,
             commands::sftp_delete_preview,
@@ -1111,7 +1112,8 @@ pub(crate) fn register_unlocked_plugins(app: &tauri::AppHandle) {
         app.plugin(tauri_plugin_fs::init()),
         app.plugin(tauri_plugin_dialog::init()),
         app.plugin(tauri_plugin_opener::init()),
-        app.plugin(tauri_plugin_store::Builder::new().build()),
+        app.plugin(tauri_plugin_store::Builder::new().build())
+            .inspect(|()| security_settings::mark_store_plugin_registered(app)),
         app.plugin(tauri_plugin_os::init()),
         app.plugin(tauri_plugin_notification::init()),
         app.plugin(microphone_plugin()),

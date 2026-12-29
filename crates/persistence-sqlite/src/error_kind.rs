@@ -182,7 +182,7 @@ impl ErrorCode for crate::backup_store::BackupStoreError {
     fn code(&self) -> &'static str {
         use crate::backup_store::BackupStoreError as E;
         match self {
-            E::Database(_) => StoreErrorKind::Io.code(),
+            E::Database(_) | E::Changed => StoreErrorKind::Io.code(),
             E::Data(_) => StoreErrorKind::Corrupt.code(),
         }
     }

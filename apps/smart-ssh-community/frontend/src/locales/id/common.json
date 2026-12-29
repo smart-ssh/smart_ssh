@@ -103,7 +103,6 @@
       "hint": "Tempat instans ini menyimpan datanya. Hanya tampilan — isi berkas tidak ditampilkan.",
       "database": "Basis data",
       "logs": "Log",
-      "hostKeys": "Kunci host",
       "wrappingFile": "Berkas kunci kata sandi utama",
       "mcpSettings": "Pengaturan MCP",
       "speechModels": "Model suara",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "Tetapkan aplikasi lokal untuk setiap ekstensi berkas yang digunakan pada \"Buka secara lokal\". Tanpa entri, aplikasi bawaan sistem operasi akan digunakan.",
     "extensionLabel": "Ekstensi berkas",
-    "appPathPlaceholder": "Jalur ke aplikasi",
-    "browse": "Telusuri…",
+    "chooseProgram": "Pilih program…",
     "remove": "Hapus baris",
     "addRow": "+ Pemetaan",
-    "save": "Simpan",
-    "saved": "Tersimpan!",
-    "saveFailed": "Gagal menyimpan.",
     "loadFailed": "Tidak dapat memuat pemetaan jenis berkas.",
-    "pickAppTitle": "Pilih aplikasi"
+    "pickAppTitle": "Pilih aplikasi",
+    "invalidExtension": "Masukkan satu ekstensi seperti .conf, tanpa spasi, garis miring, atau titik lain."
   },
   "featureLocked": {
     "title": "Fitur ini memerlukan paket berbayar",
@@ -404,6 +400,9 @@
     "expiredTimeout": "Tidak dijawab tepat waktu dan dibuang. Tidak ada yang dijalankan.",
     "expiredUnknown": "Permintaan ini tidak lagi tertunda. Tidak ada yang dijalankan.",
     "outgoingPreview": "Akan dijalankan sebagai",
+    "outgoingPreviewPending": "Memeriksa apa yang akan dijalankan…",
+    "outgoingPreviewEmpty": "(teks kosong)",
+    "outgoingPreviewFailed": "Tidak dapat memeriksa apa yang akan dijalankan. Ubah perintah lagi untuk mencoba ulang, atau tolak.",
     "usesStoredSudoPassword": "Dijalankan dengan kata sandi sudo yang tersimpan.",
     "writeMayUseStoredSudoPassword": "Jika izin tulis tidak ada, aplikasi menulis menggunakan kata sandi sudo yang tersimpan (sudo).",
     "takeIntoNote": "Masukkan ke catatan",
@@ -437,7 +436,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Perintah — dapat diubah",
-    "hiddenCharsHint": "Berisi karakter tersembunyi yang ditampilkan sebagai escape; jika diedit, karakter itu dikirim sesuai yang tertulis.",
+    "hiddenCharsHint": "Berisi karakter tersembunyi yang ditampilkan sebagai urutan escape. Setelah mengedit, hapus agar perintah dapat dijalankan.",
+    "hiddenCharsBlocked": "Perintah yang diedit berisi karakter tersembunyi atau urutan escape-nya: {{escapes}}. Hapus agar dapat dijalankan.",
     "execute": "Jalankan",
     "deny": "Tolak",
     "scopeThisServer": "Server Ini",
@@ -454,7 +454,7 @@
       "exact": "Persis: {{patterns}}",
       "exactPerSegment": "Persis per bagian: {{patterns}}",
       "pathScoped": "Direktori yang sama: {{patterns}}",
-      "lastArgOpen": "Argumen terakhir apa pun: {{patterns}}",
+      "lastArgOpen": "Argumen lanjutan apa pun: {{patterns}}",
       "subcommand": "Semua panggilan `{{names}}`: {{patterns}}",
       "tool": "Semua panggilan `{{names}}`: {{patterns}}"
     },
@@ -634,6 +634,7 @@
     "SSH_SESSION_CLOSED": "Koneksi ke server terputus. Hubungkan kembali untuk melanjutkan.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Koneksi dibatalkan karena kunci host tidak dikonfirmasi. Jika Anda memercayai server, hubungkan lagi dan verifikasi sidik jarinya.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Permintaan kunci host tidak dijawab tepat waktu; kunci tidak dipercaya. Hubungkan lagi.",
+    "HOST_KEYS_RESTART_REQUIRED": "Kunci host tepercaya tidak dapat dimuat ulang setelah impor. Mulai ulang Smart SSH, lalu coba lagi.",
     "SSH_CONNECTION_ABANDONED": "Percobaan koneksi dibatalkan (mis. aplikasi dimuat ulang saat permintaan kunci host terbuka). Hubungkan lagi.",
     "SSH_CONNECT_CANCELLED": "Koneksi dibatalkan.",
     "AI_AUTH_FAILED": "Autentikasi dengan penyedia AI gagal – periksa kunci API",
@@ -734,10 +735,14 @@
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Berkas lebih besar dari ukuran yang dilaporkan (misalnya berkas khusus di /proc); pencadangan dibatalkan dan berkas tidak diubah",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Salinan sementara gagal dihapus dan mungkin masih ada di server: {{paths}}. Periksa, lalu hapus sendiri.",
     "SSH_SFTP_BACKUP_CHANGED": "File berubah saat dicadangkan, sehingga pencadangan dibatalkan dan file tidak ditulis",
+    "OUTGOING_PREVIEW_CHANGED": "Teks yang akan dikirim berubah setelah pratinjau ditampilkan, jadi tidak ada yang dijalankan. Periksa pratinjau yang baru dan jalankan perintah lagi.",
+    "EDIT_RULES_UNAVAILABLE": "Aturan filter tidak dapat dibaca untuk perintah yang diedit, jadi tidak ada yang dijalankan. Perintah dapat diusulkan lagi.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Data server saat ini tidak dapat dibaca atau berubah saat perintah yang diedit diperiksa, jadi tidak ada yang dijalankan. Perintah dapat diusulkan lagi.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Berkas kunci tidak ditemukan di perangkat ini",
     "SSH_NO_COMMON_ALGORITHM": "Tidak ada algoritma SSH yang sama dengan server. Perangkat lunak SSH-nya terlalu lama atau terlalu ketat. Perbarui atau aktifkan algoritma modern.",
     "EDIT_COPY_PROGRAM_REFUSED": "Program ini tidak dapat dipakai untuk jenis berkas: ini adalah shell, interpreter, terminal, penjadwal, atau peluncur, skrip yang dijalankan interpreter atau bukan berkas program, berada di folder milik aplikasi atau folder unduhan, atau tidak ditemukan. Pilih aplikasi lain di Pengaturan → Berkas.",
     "EDIT_COPY_PROGRAM_TYPE": "Jenis berkas ini dapat berjalan sebagai program, sehingga tidak dibuka dengan aplikasi bawaan. Atur aplikasi untuk jenis ini di Pengaturan → Berkas.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Nama berkas ini mengandung karakter kontrol (misalnya pemisah baris), sehingga berkas tidak dibuka, disalin, atau diunduh. Ganti nama berkas di server, lalu coba lagi.",
     "EDIT_COPY_NO_PROGRAM": "Tidak ada program di komputer ini yang membuka jenis berkas ini. Atur aplikasi untuk jenis ini di Pengaturan → Berkas."
   },
   "mcpServer": {
@@ -764,7 +769,9 @@
     "startFailed": "Server MCP tidak dapat dimulai.",
     "tokenRenewedAfterFailure": "Token sudah diperbarui dan akan diperbarui lagi saat server dimulai, jadi salinan yang tertangkap tidak berguna. Masukkan token di klien MCP Anda hanya setelah server berjalan.",
     "tokenNotRenewedAfterFailure": "Token tidak dapat diperbarui, jadi server tetap nonaktif. Nonaktifkan lalu aktifkan lagi untuk mencoba ulang.",
-    "tokenShownWhileRunning": "Token dan konfigurasi klien muncul setelah server berjalan."
+    "tokenShownWhileRunning": "Token dan konfigurasi klien muncul setelah server berjalan.",
+    "startFailedMarker": "Server MCP tidak dapat dimulai: aplikasi tidak dapat memperbarui penanda keamanannya (di berkas pengaturan dan basis data terenkripsi), sehingga port tidak dibuka. Periksa apakah keduanya dapat ditulisi, lalu matikan dan nyalakan kembali server.",
+    "markerNotStored": "Server MCP berjalan, tetapi aplikasi tidak dapat menyimpan penanda keamanannya (di berkas pengaturan dan basis data terenkripsi). Token diperbarui sekali saat mulai berikutnya; klien MCP Anda lalu memerlukan token baru. Periksa apakah keduanya dapat ditulisi."
   },
   "firstRunNotice": {
     "title": "Sebelum Anda mulai",
@@ -874,6 +881,10 @@
     "unsafeStartTitle": "Tetap mulai mode tinggi?",
     "unsafeStartBody": "Jalur sftp-server tidak dimiliki root, dapat ditulis oleh grup atau pihak lain, atau tidak dapat diperiksa. Siapa pun yang dapat menggantinya (atau folder atau tautan pada jalurnya) menjadi root di server ini saat mode tinggi dimulai.",
     "unsafeStartConfirm": "Tetap mulai",
+    "unsafeStartModeNopasswd": "tanpa kata sandi (sudo sudah mengizinkan perintah)",
+    "unsafeStartModePassword": "dengan kata sandi sudo tersimpan",
+    "unsafeStartAuth": "Mode sudo: {{mode}}.",
+    "unsafeStartAuthChanged": "Berubah: pertanyaan sebelumnya di sesi ini untuk “{{mode}}”.",
     "failureTitle": "Hak tinggi tidak dimungkinkan",
     "sudoersIntro": "Mode hak tinggi memerlukan aturan sudo tanpa kata sandi untuk sftp-server di server. Baris ini cocok dengan server dan login ini:",
     "sudoersHowTo": "Tambahkan di server, mis. dengan “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1645,6 +1656,20 @@
       "what": "Isi",
       "local": "Sekarang",
       "file": "Cadangan",
+      "security": {
+        "heading": "Cadangan ini mengubah pengaturan keamanan berikut:",
+        "weaker": "lebih lemah",
+        "on": "aktif",
+        "off": "nonaktif",
+        "unset": "bawaan",
+        "unknownProvider": "penyedia yang tidak dikenal",
+        "providerNameInFile": "nama dalam cadangan",
+        "unreadable": "Pengaturan keamanan Anda saat ini tidak dapat dibaca, sehingga tidak dapat dibandingkan. Setiap pengaturan yang diubah atau dihapus oleh cadangan ini tercantum sebagai kemungkinan lebih lemah.",
+        "entries_other": "{{count}} entri",
+        "keys": {
+          "localServerTags": "Tag server lokal"
+        }
+      },
       "sessions": "Sesi terbuka yang akan ditutup: {{count}}",
       "safety": "Data Anda saat ini disimpan dulu ke {{dir}}. Server Anda dipindahkan ke folder baru bernama “Previous data” dengan tanggal hari ini.",
       "pickDirTitle": "Pilih folder untuk cadangan pengaman",
@@ -1664,7 +1689,7 @@
       "counts": "Dipulihkan: {{servers}} server, {{groups}} folder, {{rules}} aturan, {{notes}} catatan, {{aiProviders}} penyedia AI.",
       "safety": "Cadangan pengaman data sebelumnya: {{path}}",
       "folder": "Server Anda sebelumnya ada di folder “{{name}}”.",
-      "hostKeysPending": "Kunci host tepercaya dilengkapi pada awal berikutnya.",
+      "hostKeysRestart": "Mulai ulang Smart SSH agar kunci host tepercaya yang dipulihkan berlaku. Sampai saat itu, koneksi ke server ditolak.",
       "done": "Selesai"
     },
     "errors": {
@@ -1672,6 +1697,7 @@
       "typo": "Kode mengandung salah ketik.",
       "notBackup": "Ini bukan file cadangan Smart SSH. Daftar server berformat ssh_config diimpor dari daftar server.",
       "newerVersion": "Cadangan ini dibuat oleh Smart SSH versi lebih baru. Perbarui aplikasi dan coba lagi.",
+      "importChanged": "Data atau pengaturan keamanan Anda berubah saat dialog terbuka, sehingga tidak ada yang diimpor. Pilih file lagi dan mulai impor sekali lagi.",
       "failed": "Operasi gagal. Tidak ada yang diubah."
     }
   },

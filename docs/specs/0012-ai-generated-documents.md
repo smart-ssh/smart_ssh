@@ -65,6 +65,13 @@ Die Community-Edition speichert Dokumente nur als Markdown. Weitere Formate
 sind nicht Teil dieser Edition (Spec 0037); sie können über den Andockpunkt
 für Dokument-Aktionen hinzukommen (Spec 0045).
 
+Bestätigungsdialoge der App (etwa vor dem Öffnen eines Links) zeigen ihren
+Text genau so, wie er angegeben ist, auf jedem System: Ein `%` in einer
+Adresse oder einem Dateinamen (z. B. `100%.txt`) erscheint unverändert, und
+`<`, `>` und `&` werden nicht als Auszeichnung gelesen. Nur nach „OK" gilt
+die Handlung als bestätigt; Schließen des Dialogs oder ein Fehler beim
+Anzeigen bedeutet Abbruch.
+
 ## 5. Dokumente im Gesprächsverlauf
 
 Der Dokumentinhalt wird wie eine normale Textantwort der KI in den

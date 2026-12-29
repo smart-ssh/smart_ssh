@@ -116,6 +116,7 @@ pub mod session;
 pub mod session_extension;
 pub(crate) mod sftp_open;
 pub mod sftp_ops;
+pub(crate) mod side_call;
 pub mod single_instance;
 pub mod ssh_config_import;
 /// Spec 0102: Startverzeichnis für Terminal und Dateibrowser.

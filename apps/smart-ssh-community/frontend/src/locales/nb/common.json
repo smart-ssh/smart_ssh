@@ -103,7 +103,6 @@
       "hint": "Hvor denne installasjonen lagrer dataene sine. Kun visning – filinnhold vises ikke.",
       "database": "Database",
       "logs": "Logger",
-      "hostKeys": "Vertsnøkler",
       "wrappingFile": "Nøkkelfil for hovedpassord",
       "mcpSettings": "MCP-innstillinger",
       "speechModels": "Talemodeller",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "Angi et lokalt program per filtype som brukes til “Åpne lokalt”. Uten oppføring brukes operativsystemets standardprogram.",
     "extensionLabel": "Filendelse",
-    "appPathPlaceholder": "Sti til program",
-    "browse": "Bla gjennom…",
+    "chooseProgram": "Velg program…",
     "remove": "Fjern rad",
     "addRow": "+ Tilordning",
-    "save": "Lagre",
-    "saved": "Lagret!",
-    "saveFailed": "Lagring mislyktes.",
     "loadFailed": "Kunne ikke laste filtypetilordningene.",
-    "pickAppTitle": "Velg program"
+    "pickAppTitle": "Velg program",
+    "invalidExtension": "Skriv inn én filendelse som .conf – uten mellomrom, skråstreker eller flere punktum."
   },
   "featureLocked": {
     "title": "Denne funksjonen krever en betalt plan",
@@ -405,6 +401,9 @@
     "expiredTimeout": "Ikke besvart i tide og forkastet. Ingenting ble kjørt.",
     "expiredUnknown": "Forespørselen venter ikke lenger. Ingenting ble kjørt.",
     "outgoingPreview": "Kjøres som",
+    "outgoingPreviewPending": "Sjekker hva som kjøres…",
+    "outgoingPreviewEmpty": "(tom tekst)",
+    "outgoingPreviewFailed": "Det kunne ikke kontrolleres hva som blir kjørt. Rediger kommandoen på nytt for å prøve igjen, eller avvis den.",
     "usesStoredSudoPassword": "Kjøres med det lagrede sudo-passordet.",
     "writeMayUseStoredSudoPassword": "Hvis skrivetillatelse mangler, skriver appen med det lagrede sudo-passordet (sudo).",
     "takeIntoNote": "Ta inn i notat",
@@ -438,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",
-    "hiddenCharsHint": "Inneholder skjulte tegn som vises som escape-sekvenser; ved redigering sendes de slik de står.",
+    "hiddenCharsHint": "Inneholder skjulte tegn vist som escape-sekvenser. Fjern dem etter en endring for å kjøre kommandoen.",
+    "hiddenCharsBlocked": "Den redigerte kommandoen inneholder skjulte tegn eller deres escape-sekvenser: {{escapes}}. Fjern dem for å kjøre den.",
     "execute": "Kjør",
     "deny": "Nekt",
     "scopeThisServer": "Denne serveren",
@@ -455,7 +455,7 @@
       "exact": "Nøyaktig: {{patterns}}",
       "exactPerSegment": "Nøyaktig per del: {{patterns}}",
       "pathScoped": "Samme katalog: {{patterns}}",
-      "lastArgOpen": "Vilkårlig siste argument: {{patterns}}",
+      "lastArgOpen": "Alle videre argumenter: {{patterns}}",
       "subcommand": "Alle `{{names}}`-kall: {{patterns}}",
       "tool": "Alle `{{names}}`-kall: {{patterns}}"
     },
@@ -636,6 +636,7 @@
     "SSH_SESSION_CLOSED": "Tilkoblingen til serveren gikk tapt. Koble til på nytt for å fortsette.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Tilkoblingen ble avbrutt fordi vertsnøkkelen ikke ble bekreftet. Stoler du på serveren, koble til igjen og kontroller fingeravtrykket.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Forespørselen om vertsnøkkel ble ikke besvart i tide; nøkkelen ble ikke godkjent. Koble til på nytt.",
+    "HOST_KEYS_RESTART_REQUIRED": "De pålitelige vertsnøklene kunne ikke lastes inn på nytt etter en import. Start Smart SSH på nytt og prøv igjen.",
     "SSH_CONNECTION_ABANDONED": "Tilkoblingsforsøket ble avbrutt (f.eks. fordi appen ble lastet på nytt mens vertsnøkkelforespørselen var åpen). Koble til på nytt.",
     "SSH_CONNECT_CANCELLED": "Tilkoblingen ble avbrutt.",
     "AI_AUTH_FAILED": "Autentisering hos AI-leverandøren mislyktes – sjekk API-nøkkelen",
@@ -737,10 +738,14 @@
     "LEFTOVER_ON_SERVER_one": "{{error}}. En midlertidig kopi kunne ikke fjernes og ligger kanskje fortsatt på serveren: {{paths}}. Kontroller den, og slett den selv.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Midlertidige kopier kunne ikke fjernes og ligger kanskje fortsatt på serveren: {{paths}}. Kontroller dem, og slett dem selv.",
     "SSH_SFTP_BACKUP_CHANGED": "Filen ble endret under sikkerhetskopieringen, så kopieringen ble avbrutt og filen ble ikke skrevet",
+    "OUTGOING_PREVIEW_CHANGED": "Teksten som ville blitt sendt, endret seg etter at forhåndsvisningen ble vist, så ingenting ble kjørt. Sjekk den nye forhåndsvisningen og kjør kommandoen på nytt.",
+    "EDIT_RULES_UNAVAILABLE": "Filterreglene kunne ikke leses for den redigerte kommandoen, så ingenting ble kjørt. Kommandoen kan foreslås på nytt.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Serverens gjeldende data kunne ikke leses eller endret seg mens den redigerte kommandoen ble kontrollert, så ingenting ble kjørt. Kommandoen kan foreslås på nytt.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøkkelfilen ble ikke funnet på denne enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er felles med serveren. Dens SSH-programvare er for gammel eller for streng. Oppdater den, eller aktiver moderne algoritmer.",
     "EDIT_COPY_PROGRAM_REFUSED": "Dette programmet kan ikke brukes for en filtype: det er et skall, en tolk, en terminal, en planlegger eller en starter, et skript kjørt av en tolk eller ikke en programfil, ligger i appens egne mapper eller nedlastingsmappen eller ble ikke funnet. Velg et annet program under Innstillinger → Filer.",
     "EDIT_COPY_PROGRAM_TYPE": "Denne filtypen kan kjøres som et program og åpnes derfor ikke med standardprogrammet. Velg et program for denne filtypen under Innstillinger → Filer.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Filnavnet inneholder et kontrolltegn (for eksempel et linjeskift), så filen åpnes, kopieres eller lastes ikke ned. Gi filen nytt navn på serveren og prøv igjen.",
     "EDIT_COPY_NO_PROGRAM": "Ingen programmer på denne datamaskinen åpner denne filtypen. Velg et program for denne filtypen under Innstillinger → Filer."
   },
   "mcpServer": {
@@ -767,7 +772,9 @@
     "startFailed": "MCP-serveren kunne ikke starte.",
     "tokenRenewedAfterFailure": "Tokenet ble fornyet og fornyes igjen når serveren starter, så en oppfanget kopi er verdiløs. Legg inn tokenet i MCP-klientene dine først når serveren kjører.",
     "tokenNotRenewedAfterFailure": "Tokenet kunne ikke fornyes, så serveren forblir av. Slå den av og på igjen for å prøve på nytt.",
-    "tokenShownWhileRunning": "Tokenet og klientkonfigurasjonen vises når serveren kjører."
+    "tokenShownWhileRunning": "Tokenet og klientkonfigurasjonen vises når serveren kjører.",
+    "startFailedMarker": "MCP-serveren kunne ikke starte: Appen kunne ikke oppdatere sikkerhetsmarkeringen sin (i innstillingsfilen og den krypterte databasen) og åpnet derfor ikke porten. Sjekk at begge kan skrives til, og slå serveren av og på igjen.",
+    "markerNotStored": "MCP-serveren kjører, men appen kunne ikke lagre sikkerhetsmarkeringen sin (i innstillingsfilen og den krypterte databasen). Tokenet fornyes én gang ved neste start; MCP-klientene dine trenger da det nye tokenet. Sjekk at begge kan skrives til."
   },
   "firstRunNotice": {
     "title": "Før du begynner",
@@ -882,6 +889,10 @@
     "unsafeStartTitle": "Starte forhøyet modus likevel?",
     "unsafeStartBody": "Stien til sftp-server eies ikke av root, kan skrives av gruppe eller andre, eller kunne ikke kontrolleres. Den som kan erstatte den (eller en mappe eller lenke på stien), blir root på serveren når forhøyet modus starter.",
     "unsafeStartConfirm": "Start likevel",
+    "unsafeStartModeNopasswd": "uten passord (sudo tillater allerede kommandoen)",
+    "unsafeStartModePassword": "med det lagrede sudo-passordet",
+    "unsafeStartAuth": "Sudo-modus: {{mode}}.",
+    "unsafeStartAuthChanged": "Endret: det forrige spørsmålet i denne økten gjaldt «{{mode}}».",
     "failureTitle": "Utvidede rettigheter er ikke mulig",
     "sudoersIntro": "Utvidet modus trenger en sudo-regel uten passord for sftp-server på serveren. Denne linjen passer til denne serveren og påloggingen:",
     "sudoersHowTo": "Legg den til på serveren, f.eks. med “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1658,6 +1669,21 @@
       "what": "Innhold",
       "local": "Nå",
       "file": "Sikkerhetskopi",
+      "security": {
+        "heading": "Denne sikkerhetskopien endrer disse sikkerhetsinnstillingene:",
+        "weaker": "svakere",
+        "on": "på",
+        "off": "av",
+        "unset": "standard",
+        "unknownProvider": "en ukjent leverandør",
+        "providerNameInFile": "navn oppgitt i sikkerhetskopien",
+        "unreadable": "De gjeldende sikkerhetsinnstillingene dine kunne ikke leses og ble derfor ikke sammenlignet. Hver innstilling som denne sikkerhetskopien endrer eller fjerner, vises som muligens svakere.",
+        "entries_one": "{{count}} oppføring",
+        "entries_other": "{{count}} oppføringer",
+        "keys": {
+          "localServerTags": "Merker på den lokale serveren"
+        }
+      },
       "sessions": "Åpne økter som lukkes: {{count}}",
       "safety": "Dine nåværende data lagres først i {{dir}}. Serverne dine flyttes til en ny mappe kalt “Previous data” med dagens dato.",
       "pickDirTitle": "Velg mappe for sikkerhetskopien",
@@ -1677,7 +1703,7 @@
       "counts": "Gjenopprettet: {{servers}} servere, {{groups}} mapper, {{rules}} regler, {{notes}} notater, {{aiProviders}} AI-leverandører.",
       "safety": "Sikkerhetskopi av tidligere data: {{path}}",
       "folder": "De tidligere serverne dine ligger i mappen “{{name}}”.",
-      "hostKeysPending": "De klarerte vertsnøklene fullføres ved neste oppstart.",
+      "hostKeysRestart": "Start Smart SSH på nytt slik at de gjenopprettede klarerte vertsnøklene trer i kraft. Inntil da avvises tilkoblinger til servere.",
       "done": "Ferdig"
     },
     "errors": {
@@ -1685,6 +1711,7 @@
       "typo": "Koden inneholder en skrivefeil.",
       "notBackup": "Dette er ikke en Smart SSH-sikkerhetskopi. Serverlister i ssh_config-format importeres fra serverlisten.",
       "newerVersion": "Denne sikkerhetskopien er laget av en nyere versjon av Smart SSH. Oppdater appen og prøv igjen.",
+      "importChanged": "Dataene eller sikkerhetsinnstillingene dine ble endret mens dialogen var åpen, så ingenting ble importert. Velg filen på nytt og start importen igjen.",
       "failed": "Handlingen mislyktes. Ingenting ble endret."
     }
   },

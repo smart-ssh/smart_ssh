@@ -113,7 +113,7 @@ describe("FileBrowserPanel unsafe sftp-server confirmation (Spec 0067, A3)", () 
     const unsafeResult = {
       warning: null, runningOperations: [], serverLogging: false, sudoAuth: null,
       active: false, targetUser: "root", sftpServerPath: "/usr/lib/openssh/sftp-server", failure: null,
-      unsafeSftpServerConfirmation: "/usr/lib/openssh", unsafeSftpServerAuth: "password",
+      unsafeSftpServerConfirmation: "/usr/lib/openssh", unsafeSftpServerAuth: "password", unsafeSftpServerKind: "checkFailed",
     };
     const openPrompt = async () => {
       vi.mocked(sftpElevationEnable).mockResolvedValue(unsafeResult);
@@ -122,6 +122,18 @@ describe("FileBrowserPanel unsafe sftp-server confirmation (Spec 0067, A3)", () 
       fireEvent.click(await screen.findByRole("button", { name: /Erhöhte Rechte/ }));
       return screen.findByRole("alertdialog");
     };
+
+    it("names the sudo mode and marks a changed mode on the next dialog", async () => {
+      const dialog = await openPrompt();
+      expect(within(dialog).getByTestId("unsafe-sftp-server-auth")).toHaveTextContent(/gespeicherten sudo-Passwort/);
+      expect(within(dialog).queryByTestId("unsafe-sftp-server-auth-changed")).not.toBeInTheDocument();
+      vi.mocked(sftpElevationEnable).mockResolvedValue({ ...unsafeResult, unsafeSftpServerAuth: "nopasswd" });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Trotzdem starten" }));
+      await waitFor(() => expect(sftpElevationEnable).toHaveBeenCalledTimes(2));
+      const second = await screen.findByTestId("unsafe-sftp-server-auth-changed");
+      expect(second).toHaveTextContent(/gespeicherten sudo-Passwort/);
+      expect(screen.getByTestId("unsafe-sftp-server-auth")).toHaveTextContent(/ohne Passwort/);
+    });
 
     it("Cancel and Escape start nothing", { timeout: 15000 }, async () => {
       const dialog = await openPrompt();
@@ -153,6 +165,10 @@ describe("FileBrowserPanel unsafe sftp-server confirmation (Spec 0067, A3)", () 
       });
       await screen.findByRole("alert");
       expect(sftpElevationEnable).toHaveBeenCalledTimes(2);
-      expect(sftpElevationEnable).toHaveBeenLastCalledWith("session-1", "root", false, "/usr/lib/openssh", "password");
+      expect(sftpElevationEnable).toHaveBeenLastCalledWith("session-1", "root", false, {
+        path: "/usr/lib/openssh",
+        sudoAuth: "password",
+        kind: "checkFailed",
+      });
     });
 });

@@ -32,9 +32,10 @@ Windows, macOS) runs `cargo fmt --check`/clippy/test/build plus, in the
 frontend, `npm run lint`, `npm test`, and `npm run build` (Spec 0090, A5) —
 a lint or test failure there fails the job. The separate `dependency-audit`
 job (`ubuntu-latest` only) runs `cargo deny check licenses sources bans`
-and `cargo audit` as blocking steps (Spec 0090, A2): a license/origin/ban
+and `cargo audit` as blocking steps, also for the `shell-syntax` fuzz
+lockfile (Spec 0090, A2): a license/origin/ban
 violation or a non-exempted vulnerability fails the job; unmaintained/
-unsound advisories and yanked crates stay visible warnings. A third step
+unsound advisories and yanked crates stay visible warnings. A further step
 there checks that every exemption in `.cargo/audit.toml` still matches a
 current finding (Spec 0090, A4) — a stale exemption (e.g. for a withdrawn
 advisory) fails the job too.
@@ -102,7 +103,7 @@ npm run test:e2e:ui   # Playwright UI mode, for local debugging
 `#[tauri::command]` is not in `generate_handler!`, a `generate_handler!`
 entry has no definition, a non-test frontend file `invoke`s an
 unregistered name, or a name in the startup gate's allow list is not
-registered (issue #101). Then `npm run check-events` (`scripts/check-event-names.mjs`, issue #918) fails when the event name constants in `crates/app-logic/src/event_names.rs` and `src/api/eventNames.ts` drift apart or a `listen(`/`once(` call uses a string literal. Then `npm run check-error-codes` (`scripts/check-error-codes.mjs`, issue #1772) fails when an error code in a Rust `CODES` list (or in the `CommandError::with_code` uniqueness test in `crates/app-logic/src/error.rs`, or passed as the code of a non-test `with_code(…)` / `.or_code(…)` call) is missing in `KNOWN_ERROR_CODES` in `src/api/errorCodes.ts`, or a `KNOWN_ERROR_CODES` entry is named by no Rust file; deliberate exceptions are listed with a reason in the script (`RUST_ONLY`, `FRONTEND_ONLY`), a stale exception fails too. A call whose code is computed fails unless it is listed in `COMPUTED_CODE_SITES` with a reason; entries with a `mapping` function must list exactly the codes that function hands out (a new `match` arm fails the check), entries with `callers` exactly the code arguments of that function's calls, and an entry without a matching call fails as stale. Then it runs `npm run check-a11y-rules`
+registered (issue #101). Then `npm run check-events` (`scripts/check-event-names.mjs`, issue #918) fails when the event name constants in `crates/app-logic/src/event_names.rs` and `src/api/eventNames.ts` drift apart or a `listen(`/`once(` call uses a string literal. Then `npm run check-error-codes` (`scripts/check-error-codes.mjs`, issue #1772) fails when an error code in a Rust `CODES` list (or in the `CommandError::with_code` uniqueness test in `crates/app-logic/src/error.rs`, or passed as the code of a non-test `with_code(…)` / `.or_code(…)` call) is missing in `KNOWN_ERROR_CODES` in `src/api/errorCodes.ts`, or a `KNOWN_ERROR_CODES` entry is named by no Rust file; deliberate exceptions are listed with a reason in the script (`RUST_ONLY`, `FRONTEND_ONLY`), a stale exception fails too. A call whose code is computed fails unless it is listed in `COMPUTED_CODE_SITES` with a reason; entries with a `mapping` function must list exactly the codes that function hands out (a new `match` arm fails the check), entries with `callers` exactly the code arguments of that function's calls, an entry with neither must have `codes: []`, a `match` arm of a mapping function that is neither a string literal nor a `&str` constant (a delegating call) fails, two `&str` constants of one name with different values fail once the name is resolved as a code, a `const`/`static` `…CODES` item that is not `const …: &[…] = &[…]` fails, and an entry without a matching call fails as stale. Then it runs `npm run check-a11y-rules`
 (`scripts/check-a11y-lint-rules.mjs`, issue #146): it fails when a
 `jsx-a11y` rule that the installed oxlint enables is not listed with
 `error` in `.oxlintrc.json` (Spec 0100 A6.1, ADR 0116) — after an oxlint
@@ -334,7 +335,10 @@ places Tauri and the build actually read it: `apps/smart-ssh-community/
 tauri.conf.json` (`version`), the workspace `Cargo.toml`
 (`[workspace.package].version`, inherited by every crate via
 `version.workspace = true`), the internal path-dependency version pins in
-the root `Cargo.toml` `[workspace.dependencies]` entries for the internal crates (e.g. `ssh-manager-core = { version = "0.7.0", path = "crates/core" }` — these must match the workspace version or the workspace fails to build, since Cargo's default caret requirement on a 0.x version only matches that patch range), and the frontend
+the root `Cargo.toml` `[workspace.dependencies]` entries for the internal crates (e.g. `ssh-manager-core = { version = "0.7.0", path = "crates/core" }` — these must match the workspace version or the workspace fails to build, since Cargo's default caret requirement on a 0.x version only matches that patch range), the fuzz lockfile
+`crates/shell-syntax/fuzz/Cargo.lock` (records the `shell-syntax` version; refresh it with
+`cargo update -p shell-syntax --manifest-path crates/shell-syntax/fuzz/Cargo.toml`, CI checks it with
+`--locked`), and the frontend
 `package.json`/`package-lock.json` (bump both together via `npm version
 X.Y.Z --no-git-tag-version` from `apps/smart-ssh-community/frontend/`,
 not by hand-editing, so the lockfile stays consistent).

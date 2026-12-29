@@ -27,8 +27,8 @@ use crate::events::EventEmitter;
 use crate::orchestration::{
     seal_for_compaction, wait_for_ai_request_slot, wait_for_rate_limit_budget,
 };
-use crate::second_opinion::{collect_session_side_call_text, SideCallEnd};
 use crate::session::Session;
+use crate::side_call::{collect_session_side_call_text, SideCallEnd};
 use crate::state::SessionId;
 use crate::system_prompt::PromptLanguage;
 
@@ -506,7 +506,7 @@ pub(crate) async fn generate_rolling_summary_for_tests(
 ///
 /// **Redaction (Spec 0057, §2.1):** `new_rounds` sind bereits redigiert
 /// (dieselbe Redaction, die beim ursprünglichen Ausführen/Speichern lief,
-/// s. `orchestration::execute_suggested_command`) — hier zusätzlich
+/// s. `orchestration::run_suggested_command`) — hier zusätzlich
 /// dieselbe additive Re-Redaction wie vor jedem normalen `send()`
 /// (`reapply_redaction_for_send`) angewendet, bevor sie den Provider
 /// erreichen. Die ZURÜCKKOMMENDE Zusammenfassung wird ebenfalls redigiert,

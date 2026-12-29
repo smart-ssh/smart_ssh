@@ -870,6 +870,31 @@ fn test_paste_dialog_lists_files_and_target() {
     assert!(m.contains("and 2 more") && m.contains("Target: /srv/www"));
 }
 
+#[test]
+fn test_paste_confirmation_text_with_percent_goes_through_the_shared_dialog_request() {
+    let texts = ClipboardPasteDialogTexts {
+        title: "t".into(),
+        intro: "Upload?".into(),
+        target_label: "Target".into(),
+        more_label: "and {count} more".into(),
+        confirm_label: "Upload".into(),
+        cancel_label: "Cancel".into(),
+    };
+    let files = vec![std::path::PathBuf::from("/x/100%.txt")];
+    let request = paste_confirm_request(&texts, &files, "/srv/50%/www");
+    assert_eq!(request.ok_label, "Upload");
+    assert_eq!(request.cancel_label, "Cancel");
+    // The paste dialog keeps the library default icon it always had.
+    assert_eq!(request.kind, crate::native_dialog::ConfirmKind::Info);
+    assert!(request.message.contains("100%.txt") && request.message.contains("/srv/50%/www"));
+    // The shared function's dialog text is built from this request.
+    let shown = crate::native_dialog::dialog_parts(&request).description;
+    #[cfg(target_os = "linux")]
+    assert!(shown.contains("100%%.txt") && shown.contains("/srv/50%%/www"));
+    #[cfg(not(target_os = "linux"))]
+    assert_eq!(shown, request.message);
+}
+
 // Issue #679: the in-app editor (Android) reads and writes only a file inside
 // this session's own edit-copy directory.
 
@@ -1042,6 +1067,83 @@ async fn open_edit_copy_refuses_program_types_without_a_set_program() {
         std::os::unix::fs::symlink(&program, &link).unwrap();
         assert!(open(&link, none).is_err());
     }
+}
+
+// The content check applies on Linux and WSL only.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn open_edit_copy_judges_names_without_a_program_extension_by_content() {
+    let s = setup().await;
+    let dir = s.edit_dir(s.session_id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, bytes: &[u8]| {
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    let open = |path: &std::path::Path, apps: serde_json::Value| {
+        edit_copy_to_open(
+            &s.sessions,
+            s.edit_root(),
+            s.session_id,
+            path.to_str().unwrap(),
+            &apps,
+            &[],
+        )
+    };
+    let none = serde_json::json!({});
+    for (name, bytes) in [
+        ("tool", &b"\x7fELF\x02\x01"[..]),
+        ("setup", b"MZ\x90\x00"),
+        ("pkg", b"\xed\xab\xee\xdb\x03"),
+        ("launcher", b"[Desktop Entry]\nExec=x\n"),
+        ("data.unknownext", b"\x7fELF\x02\x01"),
+    ] {
+        let err = open(&write(name, bytes), none.clone()).unwrap_err();
+        assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_TYPE"), "{name}");
+    }
+    for (name, bytes) in [
+        ("README", &b"Read me\n"[..]),
+        ("Makefile", b"all:\n\ttrue\n"),
+        ("empty", b""),
+    ] {
+        assert!(open(&write(name, bytes), none.clone()).is_ok(), "{name}");
+    }
+    // An everyday extension does not skip the content check.
+    for (name, bytes) in [
+        ("table.csv", &b"MZ,1,2\n"[..]),
+        ("notes.md", b"[Desktop Entry]\n"),
+    ] {
+        let err = open(&write(name, bytes), none.clone()).unwrap_err();
+        assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_TYPE"), "{name}");
+    }
+    for (name, bytes) in [
+        ("plain.csv", &b"a,b\n1,2\n"[..]),
+        ("setup.cfg", b"[DEFAULT]\nverbose = 1\n"),
+    ] {
+        assert!(open(&write(name, bytes), none.clone()).is_ok(), "{name}");
+    }
+    // A regular file whose content cannot be read is refused, not opened.
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let unreadable = write("unreadable", b"text");
+        std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Mode 000 does not stop a superuser; nothing to prove there.
+        if std::fs::File::open(&unreadable).is_err() {
+            assert!(open(&unreadable, none.clone()).is_err());
+        } else {
+            eprintln!("skipped: the file stays readable for this user");
+        }
+    }
+    // A program the user set for the type still opens the file.
+    let editor_dir = tempfile::tempdir().unwrap();
+    let editor = fake_editor_program(editor_dir.path());
+    let elf = write("data.unknownext", b"\x7fELF\x02\x01");
+    let (_, program) = open(&elf, serde_json::json!({ ".unknownext": editor })).unwrap();
+    assert!(program.is_some());
+    let csv = write("table.csv", b"MZ,1,2\n");
+    let (_, program) = open(&csv, serde_json::json!({ ".csv": editor })).unwrap();
+    assert!(program.is_some());
 }
 
 #[tokio::test]

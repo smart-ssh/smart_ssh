@@ -85,7 +85,15 @@ mod tests {
         collect(manifest.get("dependencies"), PluginTarget::All);
         if let Some(targets) = manifest.get("target").and_then(|t| t.as_table()) {
             for (key, value) in targets {
-                collect(value.get("dependencies"), target_of_table(key));
+                let deps = value.get("dependencies");
+                // Tables without a plugin crate (platform libraries) need no
+                // mapping.
+                let has_plugin = deps
+                    .and_then(|t| t.as_table())
+                    .is_some_and(|t| t.keys().any(|k| k.starts_with("tauri-plugin-")));
+                if has_plugin {
+                    collect(deps, target_of_table(key));
+                }
             }
         }
         found

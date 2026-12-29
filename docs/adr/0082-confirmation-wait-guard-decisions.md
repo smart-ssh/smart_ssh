@@ -122,7 +122,9 @@ verschlechtert worden.
   gleichzeitig auf derselben Sitzung, überschreibt die zweite Aktion den
   Indikator der ersten, und deren Anzeige ist verloren. Vorbestehend; der
   Guard macht es eher besser (er löscht den fremden Indikator nicht mehr).
-  Ein `HashSet<ActionId>` wäre die saubere Lösung — eigenes Item.
+  Ein `HashSet<ActionId>` wäre die saubere Lösung — eigenes Item. Seit #2109
+  verfolgt `TransportState::open_actions` alle offenen Ids für den Reconnect;
+  der Indikator bleibt bewusst ein Einzel-Slot.
 
 Ebenfalls stehen geblieben, mit derselben Begründung wie in Runde 1: das
 schmale Rennen im `Drop` zwischen „Indikator löschen" und

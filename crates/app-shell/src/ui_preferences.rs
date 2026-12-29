@@ -134,12 +134,6 @@ impl UiPreferenceRegistry {
                     max: 86_400,
                 },
             ),
-            (
-                "fileTypeDefaultApps",
-                Json {
-                    max_bytes: 64 * 1024,
-                },
-            ),
             ("fileManagerColumnWidths", Json { max_bytes: 1024 }),
             (
                 "aiSshSplitWidthPx",
@@ -300,13 +294,19 @@ mod tests {
     fn test_builtin_registry_has_no_security_key() {
         let registry = UiPreferenceRegistry::builtin();
         assert!(registry.entries.keys().all(|k| !is_security_key(k)));
-        assert_eq!(registry.entries.len(), 15);
+        assert_eq!(registry.entries.len(), 14);
     }
 
     #[test]
     fn test_rejects_unknown_and_every_security_key() {
         let registry = UiPreferenceRegistry::builtin();
-        let mut keys = vec!["nope", "chatSessionRetentionDays", "mcpServerToken"];
+        // Issue #2111: the program per file type is set only by the backend picker.
+        let mut keys = vec![
+            "nope",
+            "chatSessionRetentionDays",
+            "mcpServerToken",
+            "fileTypeDefaultApps",
+        ];
         keys.extend(SECURITY_KEYS);
         keys.extend([
             "mcpServerEnabled",

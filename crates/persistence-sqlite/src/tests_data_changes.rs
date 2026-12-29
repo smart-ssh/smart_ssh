@@ -77,14 +77,15 @@ fn rule(id: &str, priority: i32) -> StoredRule {
 
 fn provider() -> AiProviderConfig {
     let now = Utc::now();
+    let id = ProviderId::new();
     AiProviderConfig {
-        id: ProviderId::new(),
+        id,
         provider_type: ProviderType::Anthropic,
         display_name: "p".into(),
         base_url: None,
         model: "m".into(),
         supports_native_tool_calling: true,
-        credential_ref: Some(CredentialRef::new("ai-provider:p".to_string())),
+        credential_ref: Some(CredentialRef::new(format!("ai-provider:{}", id.0))),
         is_active: false,
         extra_headers: Vec::new(),
         attestation_url: None,
@@ -179,8 +180,47 @@ async fn ai_providers_notify_after_create_activate_delete() {
     let other = provider();
     providers.create(&other).await.unwrap();
     got(&rx);
-    providers.delete(&other.id, None).await.unwrap();
+    providers.delete(&other.id).await.unwrap();
     assert_eq!(got(&rx), kinds(&[DataKind::AiProviders]));
+}
+
+#[tokio::test]
+async fn ai_provider_update_notifies_after_commit_only() {
+    use crate::AiProviderConfigUpdate;
+    let (store, rx) = store().await;
+    let providers = store.ai_provider_store();
+    let p = provider();
+    providers.create(&p).await.unwrap();
+    got(&rx);
+    let update = AiProviderConfigUpdate {
+        id: p.id,
+        provider_type: p.provider_type,
+        display_name: "changed".into(),
+        base_url: None,
+        model: p.model.clone(),
+        supports_native_tool_calling: true,
+        extra_headers: Vec::new(),
+        attestation_url: None,
+        max_tokens_override: None,
+        web_research_enabled: true,
+        extension_kind: None,
+        extension_settings: None,
+        updated_at: Utc::now(),
+    };
+    let key = SecretString::from("k".to_string());
+
+    providers.update_fields(&update, None).await.unwrap();
+    assert_eq!(got(&rx), kinds(&[DataKind::AiProviders]));
+    providers.update_fields(&update, Some(&key)).await.unwrap();
+    assert_eq!(got(&rx), kinds(&[DataKind::AiProviders, DataKind::Secrets]));
+
+    // A missing row changes nothing and tells nobody.
+    let missing = AiProviderConfigUpdate {
+        id: ssh_manager_core::ai::ProviderId::new(),
+        ..update
+    };
+    assert!(providers.update_fields(&missing, Some(&key)).await.is_err());
+    silent(&rx);
 }
 
 #[tokio::test(flavor = "multi_thread")]
