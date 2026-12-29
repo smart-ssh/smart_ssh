@@ -90,8 +90,36 @@ mod tests {
 
     #[test]
     fn test_known_value_inside_a_key_name_does_not_weaken_the_patterns() {
+        assert_both_paths_hide(
+            "password = Sup3rS3cretValue99",
+            "password",
+            "Sup3rS3cretValue99",
+        );
+    }
+
+    /// The URL rule matches only once the known value with the space is a
+    /// placeholder.
+    #[test]
+    fn test_patterns_run_again_over_a_masked_known_value() {
+        assert_both_paths_hide("postgres://bob:pa ss!zz9@db/x", "pa ss", "!zz9");
+    }
+
+    fn assert_both_paths_hide(input: &str, known: &str, hidden: &str) {
         let redactor = DefaultOutputRedactor::new();
-        let out = redactor.redact_text_knowing("password=Sup3rS3cretValue99", &["password"]);
-        assert!(!out.contains("Sup3rS3cretValue99"), "{out:?}");
+        let text = redactor.redact_text_knowing(input, &[known]);
+        assert!(!text.contains(hidden), "{text:?}");
+        let output = redactor.redact_knowing(
+            &crate::ssh::CommandOutput {
+                stdout: input.into(),
+                stderr: input.into(),
+                exit_code: Some(0),
+                truncated: false,
+            },
+            &[known],
+        );
+        for stream in [output.stdout, output.stderr] {
+            let stream = String::from_utf8_lossy(&stream);
+            assert!(!stream.contains(hidden), "{stream:?}");
+        }
     }
 }

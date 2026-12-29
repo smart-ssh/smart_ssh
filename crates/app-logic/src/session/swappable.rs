@@ -49,7 +49,8 @@ pub struct SwappableRedactor {
     inner: std::sync::RwLock<InstalledPattern>,
     /// Literal secret values masked beside the pattern redactor: the ones an
     /// outgoing transform inserted (issue #464), the extension's secrets read
-    /// at connect, by a rebuild or by the registration extend, and what an
+    /// at connect, by a rebuild, a reconnect or the registration extend, the
+    /// sudo passwords a dropped rebuild or a failed read keeps, and what an
     /// incomplete reconnect could determine. A reconnect keeps them (its swap
     /// only replaces the pattern); only a complete rebuild removes values.
     literal_secrets: std::sync::RwLock<Vec<String>>,

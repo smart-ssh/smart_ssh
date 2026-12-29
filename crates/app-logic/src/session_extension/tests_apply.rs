@@ -784,6 +784,24 @@ fn test_known_values_neither_cut_each_other_nor_the_patterns() {
         let out = session.redactor.redact_text(input);
         assert_eq!(readable(&out), "x  y", "{input:?}");
     }
-    let out = session.redactor.redact_text("password=Sup3rS3cretValue99");
+    let out = session
+        .redactor
+        .redact_text("password = Sup3rS3cretValue99");
     assert!(!out.contains("Sup3rS3cretValue99"), "{out:?}");
+}
+
+/// Issue #2334: all occurrences of a value that overlaps itself are masked,
+/// for the installed sudo password and for an extension secret that only a
+/// complete reconnect read.
+#[test]
+fn test_self_overlapping_values_are_masked_completely() {
+    let session = session_with_installed_sudo(ServerId::new(), "q: q:", "q: q:");
+    let out = session.redactor.redact_text("x q: q: q: y");
+    assert_eq!(readable(&out), "x  y");
+
+    let mut again = ReconnectRedaction::empty_for_tests();
+    again.extension_secrets = vec![secret("z; z;")];
+    crate::session::apply_reconnect_redactor(&session, again, || {});
+    let out = session.redactor.redact_text("x z; z; z; y");
+    assert_eq!(readable(&out), "x  y");
 }

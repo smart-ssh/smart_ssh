@@ -1131,9 +1131,9 @@ mod lookup_failures {
     }
 
     /// A literal the regex size limit rejects flags the session and is not
-    /// logged; the session's byte-wise literal set still masks it.
+    /// logged; the session's literal set still masks it.
     #[test]
-    fn test_oversized_literal_is_flagged_masked_bytewise_and_not_logged() {
+    fn test_oversized_literal_is_flagged_masked_by_the_literal_set_and_not_logged() {
         log_capture::start_recording();
         let value = format!("{}-oversized-marker", "x".repeat(1_100_000));
         let secret = SecretString::from(value.clone());
@@ -1147,7 +1147,10 @@ mod lookup_failures {
         let swappable = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()), None);
         swappable.add_secret_values(&[secret]);
         let masked = swappable.redact_text(&format!("a {value} b"));
-        assert!(!masked.contains("oversized-marker"), "not masked bytewise");
+        assert!(
+            !masked.contains("oversized-marker"),
+            "not masked by the literal set"
+        );
     }
 }
 
