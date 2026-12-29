@@ -191,6 +191,13 @@ impl Pattern {
         compiled_user_pattern(self).matches(cmd, action)
     }
 
+    /// Whether a `Deny` or `Confirm` rule with this pattern matches `text`
+    /// taken as one string: no word splitting and no per-word normalisation,
+    /// unlike [`Pattern::matches_for_user_rule`]. Never use it for `Allow`.
+    pub(super) fn matches_unsplit(&self, text: &str) -> bool {
+        compiled_user_pattern(self).matches_unsplit(text)
+    }
+
     /// Rohes Musterliteral, unabhängig von der Variante — für Anzeigezwecke
     /// (Hard-Blacklist-Liste, `EvaluationTrace::matched_hard_blacklist_entry`,
     /// Spec 0009 Abschnitt 4/6). Anders als [`Pattern::matches`] absichtlich
@@ -880,6 +887,12 @@ impl CompiledUserPattern {
             strict,
             allow_only,
         }
+    }
+
+    /// The plain matcher, or the strict one on the text as it is (its pattern
+    /// is normalised, so `//` or `..` written in the rule still match).
+    fn matches_unsplit(&self, text: &str) -> bool {
+        self.plain.matches(text) || matches!(&self.strict, Some(Some(glob)) if glob.is_match(text))
     }
 
     fn matches(&self, cmd: &str, action: &RuleAction) -> bool {

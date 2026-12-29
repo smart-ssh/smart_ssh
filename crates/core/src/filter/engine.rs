@@ -14,7 +14,9 @@ use super::types::{
     Scope, TraceKind,
 };
 use super::{arithmetic, blacklist};
+use file_action::log_decision;
 
+mod file_action;
 mod fragments;
 
 /// Ab dieser Länge in **Bytes** (UTF-8) wird ein Kommando nicht mehr
@@ -109,7 +111,9 @@ pub async fn matches_hard_blacklist(command: &str) -> bool {
         server_id: crate::shared::ServerId(uuid::Uuid::nil()),
         tags: Vec::new(),
     };
-    hit(&engine.evaluate_explained_inner(command, &ctx, &[]).await)
+    hit(&engine
+        .evaluate_explained_inner(command, &ctx, &[], false)
+        .await)
 }
 
 /// Wertet Kommandos gegen die Hard-Blacklist und die vom [`PolicyStore`]
@@ -259,48 +263,9 @@ impl<S: PolicyStore> FilterEngine<S> {
         candidates: &[Rule],
     ) -> EvaluationTrace {
         let trace = self
-            .evaluate_explained_inner(command, ctx, candidates)
+            .evaluate_explained_inner(command, ctx, candidates, false)
             .await;
-        // Spec 0094, A1.1: `command` stand hier bis dahin **roh** auf `info`
-        // — die schwerste der von BL-0029 gemeldeten Stellen, denn diese
-        // Zeile entsteht für jedes Kommando, das überhaupt ausgewertet wird
-        // (auch für abgelehnte und für die aus der „Testen"-Ansicht). Statt
-        // des Textes nur noch seine Länge.
-        //
-        // `decision`/`matched_rule`/`matched_hard_blacklist_entry` bleiben:
-        // A1.1 nennt sie ausdrücklich, und keines der drei trägt
-        // Kommandotext. Nachgesehen statt angenommen — jede `reason`, die
-        // `evaluate_explained_inner` erzeugt, ist entweder ein fester Text,
-        // enthält das Längenlimit (`self.max_command_length`) oder eine
-        // `RuleId`; `matched_rule` ist eine `RuleId`, nicht die `Rule` samt
-        // `pattern`; `matched_hard_blacklist_entry` ist der Anzeigetext
-        // eines eingebauten Musters. `sub_command_traces` wird bewusst
-        // weiterhin nicht geloggt.
-        //
-        // Nur die Gesamtlänge in Bytes, nicht je Teilkommando oder je
-        // Wort: eine Längenreihe verrät die Struktur des Kommandos und damit
-        // mittelbar seinen Inhalt. Bytes wie in der Längenprüfung von
-        // `evaluate_explained_inner` (Issue #110), damit beide Zahlen
-        // dieselbe Einheit haben.
-        tracing::info!(
-            command_len = command.len(),
-            decision = ?trace.decision,
-            matched_rule = ?trace.matched_rule,
-            matched_hard_blacklist_entry = ?trace.matched_hard_blacklist_entry,
-            segments = %segment_summary(&trace),
-            "filter engine decision",
-        );
-        // Spec 0094, A2: Inhalt auf `debug` und durch den Redactor. `debug` ist ohne `RUST_LOG` aus (A3).
-        //
-        // Die Redaction läuft nur, wenn diese Zeile tatsächlich
-        // aufgezeichnet wird: `tracing`s Ereignis-Makros werten ihre
-        // Feldausdrücke erst innerhalb des `if enabled`-Zweigs aus, den sie
-        // selbst erzeugen. Der `redact_text`-Aufruf kostet im Standardfall
-        // (kein `debug`) also nichts — genau das verlangt A2.
-        tracing::debug!(
-            command = %default_log_redactor().redact_text(command),
-            "filter engine decision (command text)",
-        );
+        log_decision(command, &trace);
         trace
     }
 
@@ -309,6 +274,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         command: &str,
         ctx: &EvalContext,
         candidates: &[Rule],
+        also_as_one_string: bool,
     ) -> EvaluationTrace {
         if command.trim().is_empty() {
             // Testfall 10: leerer/reiner Whitespace-String -> Deny, nicht nur
@@ -349,7 +315,11 @@ impl<S: PolicyStore> FilterEngine<S> {
             // lange Payloads gar nicht erst vollständig analysiert werden
             // müssen. Deny-Regeln und Hard-Blacklist sehen trotzdem die
             // Teilstücke, s. `fragments::evaluate_overlong_explained`.
-            return self.evaluate_overlong_explained(command, &rules, rules_unavailable);
+            let mut trace = self.evaluate_overlong_explained(command, &rules, rules_unavailable);
+            if also_as_one_string {
+                file_action::apply_unsplit_rules(&mut trace, &rules, command);
+            }
+            return trace;
         }
         let mut trace = self.evaluate_parsed_explained(command, &rules, 0);
         if rules_unavailable {
@@ -378,6 +348,9 @@ impl<S: PolicyStore> FilterEngine<S> {
                 },
             );
             push_check(&mut trace.checks, FILTER_PARSE_AMBIGUOUS);
+        }
+        if also_as_one_string {
+            file_action::apply_unsplit_rules(&mut trace, &rules, command);
         }
         trace
     }
@@ -918,15 +891,7 @@ fn evaluate_rules_explained(
     resolved: &[String],
 ) -> (Decision, Option<RuleId>, Option<RuleOrigin>) {
     for action in [RuleAction::Deny, RuleAction::Confirm, RuleAction::Allow] {
-        let mut bucket: Vec<&Rule> = rules.iter().filter(|r| r.action == action).collect();
-        bucket.sort_by(|a, b| {
-            a.origin
-                .cmp(&b.origin)
-                .then_with(|| scope_rank(&b.scope).cmp(&scope_rank(&a.scope)))
-                .then_with(|| b.priority.cmp(&a.priority))
-        });
-
-        for rule in bucket {
+        for rule in file_action::bucket(rules, &action) {
             // Spec 0002: `resolved` (volle
             // Wrapper-/Elevation-/Variablen-Normalisierung, s.
             // `parser::resolve_effective_command`) darf NUR für Deny/Confirm
@@ -951,17 +916,7 @@ fn evaluate_rules_explained(
                         .iter()
                         .any(|r| rule.pattern.matches_for_user_rule(r, &action)));
             if is_match {
-                let decision = match action {
-                    RuleAction::Deny => Decision::Deny {
-                        reason: format!("Regel '{}' (Deny)", rule.id),
-                        code: FILTER_RULE_DENY.to_string(),
-                    },
-                    RuleAction::Confirm => Decision::Confirm {
-                        reason: format!("Regel '{}' (Confirm)", rule.id),
-                        code: FILTER_RULE_CONFIRM.to_string(),
-                    },
-                    RuleAction::Allow => Decision::AutoExec,
-                };
+                let decision = file_action::rule_decision(rule);
                 return (decision, Some(rule.id.clone()), Some(rule.origin));
             }
         }
