@@ -71,6 +71,21 @@ fn clippy_variables_set_by_build_scripts(messages: &[serde_json::Value]) -> Vec<
     set
 }
 
+/// Cargo's JSON messages from its stdout. Fails if a build script configured
+/// clippy, because then the lints reported may not be the ones asked for.
+fn cargo_messages(stdout: &str) -> Vec<serde_json::Value> {
+    let messages: Vec<serde_json::Value> = stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    let overridden = clippy_variables_set_by_build_scripts(&messages);
+    assert!(
+        overridden.is_empty(),
+        "a build script configures clippy, so the ban may be off for its crate: {overridden:?}"
+    );
+    messages
+}
+
 /// File and line of everything either ban reports in the workspace, for one
 /// selection of targets and features.
 ///
@@ -92,10 +107,7 @@ fn forced_clippy_hits(selection: &[&str]) -> Vec<(String, u64)> {
         .current_dir(root)
         .output()
         .expect("cargo clippy runs");
-    let messages: Vec<serde_json::Value> = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| serde_json::from_str(line).ok())
-        .collect();
+    let messages = cargo_messages(&String::from_utf8_lossy(&output.stdout));
     // With JSON messages the compiler's errors are on stdout, not stderr.
     let errors: String = messages
         .iter()
@@ -106,11 +118,6 @@ fn forced_clippy_hits(selection: &[&str]) -> Vec<(String, u64)> {
         output.status.success(),
         "cargo clippy {selection:?} failed, so not every crate was checked:\n{errors}{}",
         String::from_utf8_lossy(&output.stderr)
-    );
-    let overridden = clippy_variables_set_by_build_scripts(&messages);
-    assert!(
-        overridden.is_empty(),
-        "a build script configures clippy, so the ban may be off for its crate: {overridden:?}"
     );
     let mut hits = Vec::new();
     for v in messages {
@@ -196,9 +203,17 @@ fn test_message_dialogs_are_built_only_in_the_allowed_files() {
     }
 }
 
-/// The messages have the shape of cargo's `build-script-executed`.
+/// The message has the shape of cargo's `build-script-executed`.
 #[test]
-fn test_a_build_script_that_configures_clippy_is_rejected() {
+#[should_panic(expected = "a build script configures clippy")]
+fn test_cargo_output_with_a_build_script_that_configures_clippy_is_rejected() {
+    cargo_messages(
+        r#"{"reason":"build-script-executed","package_id":"a","env":[["CLIPPY_ARGS",""]]}"#,
+    );
+}
+
+#[test]
+fn test_every_clippy_variable_of_a_build_script_is_found() {
     let message = |name: &str| {
         serde_json::json!({
             "reason": "build-script-executed",
