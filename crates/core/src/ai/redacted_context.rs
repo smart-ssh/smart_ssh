@@ -33,6 +33,7 @@ use super::fence_markers;
 use super::fencing;
 use super::redactor::{OutputRedactor, REDACTED_PLACEHOLDER};
 use super::request_meta::{AiRequestPurpose, RequestMeta};
+use super::terminal_escapes;
 use super::types::{
     ActionSchema, ChatMessage, MessageContent, SessionContext, WebActivity, WebSource,
 };
@@ -281,10 +282,16 @@ const FENCE_ESCAPE_DEPTH: usize = 3;
 /// prefixes of a piece, so it skips up to `MAX_RULE_TEXT - 1` characters.
 const MAX_RULE_TEXT: usize = 64;
 
-/// The first place in `text` of `piece`, or of its longest prefix that occurs
-/// close by (see [`MAX_RULE_TEXT`]). Looks in a growing window, so that a
-/// prefix close by does not cost a scan of the whole text for every length.
+/// The first place in `text` of the whole `piece`, however far off. Only if it
+/// occurs nowhere: the first place of its longest shortened prefix (see
+/// [`MAX_RULE_TEXT`]) that occurs close by, looked for in a growing window so
+/// that a prefix close by does not cost a scan of the whole text for every
+/// length. A short prefix such as a line break would otherwise match inside a
+/// long masked block in front of the piece.
 fn find_piece<'p>(text: &str, piece: &'p str) -> Option<(&'p str, usize)> {
+    if let Some(at) = text.find(piece) {
+        return Some((piece, at));
+    }
     let mut window = piece.len() + 1024;
     loop {
         let mut end = window.min(text.len());
@@ -293,9 +300,10 @@ fn find_piece<'p>(text: &str, piece: &'p str) -> Option<(&'p str, usize)> {
         }
         let found = piece
             .char_indices()
-            .map(|(at, c)| &piece[..at + c.len_utf8()])
+            .map(|(at, _)| &piece[..at])
             .rev()
-            .take(MAX_RULE_TEXT)
+            .take(MAX_RULE_TEXT - 1)
+            .filter(|prefix| !prefix.is_empty())
             .find_map(|prefix| Some((prefix, text[..end].find(prefix)?)));
         if found.is_some() || end == text.len() {
             return found;
@@ -311,13 +319,18 @@ fn find_piece<'p>(text: &str, piece: &'p str) -> Option<(&'p str, usize)> {
 /// and, separately, as its entity-decoded view. Both read the unredacted text,
 /// so neither can cut a match of the other short.
 ///
-/// The result is the plain pass's when the view shows nothing else. Otherwise
-/// it is the segment with everything masked that either of the two masks; the
+/// The redactor removes terminal escape sequences (issue #1605), so the view
+/// is decoded from, and the masks are located in, the segment without them.
+///
+/// The result is the plain pass's when the view masks nothing (or, with only
+/// one level, gives the same text). Otherwise it is the segment, without its
+/// escape sequences, with everything masked that either of the two masks; the
 /// rest keeps its stored, escaped form.
 fn redact_segment(segment: &str, redactor: &dyn OutputRedactor) -> String {
     let plain = redactor.redact_text(segment);
-    let (decoded, sources) = fencing::decode_prompt_fence(segment);
-    if decoded == segment {
+    let text = terminal_escapes::strip(segment.as_bytes());
+    let (decoded, sources) = fencing::decode_prompt_fence(&text);
+    if decoded == text {
         return plain;
     }
     // Same result on the only further level: keep the plain pass's text.
@@ -330,12 +343,12 @@ fn redact_segment(segment: &str, redactor: &dyn OutputRedactor) -> String {
     if !view.contains(&true) {
         return plain;
     }
-    let mut masked = masked_bytes(segment, &plain);
+    let mut masked = masked_bytes(&text, &plain);
     project_mask(&view, &sources, &mut masked);
 
-    let mut result = String::with_capacity(segment.len());
+    let mut result = String::with_capacity(text.len());
     let mut in_run = false;
-    for (at, c) in segment.char_indices() {
+    for (at, c) in text.char_indices() {
         if !masked[at] {
             result.push(c);
         } else if !in_run {
@@ -371,7 +384,9 @@ fn project_mask(view: &[bool], sources: &[Range<usize>], masked: &mut [bool]) {
 /// Per byte of `input`: not certainly left over in `redacted`. The redactor
 /// only hands out text, so the text between the placeholders is located in
 /// `input` again; a piece that fits in more than one place counts as masked.
-/// Errs towards masking: a result that cannot be matched masks everything.
+/// Errs towards masking: what cannot be placed counts as masked, and a changed
+/// result without a placeholder masks everything. `input` must be free of
+/// terminal escape sequences, which the redactor removes from its result.
 fn masked_bytes(input: &str, redacted: &str) -> Vec<bool> {
     if input == redacted {
         return vec![false; input.len()];
@@ -764,6 +779,47 @@ mod tests {
         // The middle piece fits twice.
         assert_eq!(text("1 S-S- 2", "1 [REDACTED]-[REDACTED] 2"), "1 #### 2");
         assert_eq!(text("abc", "something else"), "###");
+    }
+
+    /// The harmless text behind a long masked block stays, although a short
+    /// prefix of it (a line break) also occurs inside the block.
+    #[test]
+    fn test_long_masked_block_does_not_swallow_the_text_behind_it() {
+        let redactor =
+            DefaultOutputRedactor::with_extra_patterns(vec![regex::Regex::new("p&q_x9").unwrap()]);
+        let key = format!(
+            "-----BEGIN PRIVATE KEY-----\n{}-----END PRIVATE KEY-----",
+            "QUJDREVGR0hJSktMTU5PUFFSU1RVVldY\n".repeat(60)
+        );
+        let input = format!(
+            "A=1\n{key}\nHOST=example.org\npassword=hunter2geheim\nMODE=fast\n\
+             NOTE=p&amp;q_x9\nEND=1"
+        );
+        assert_eq!(
+            redact_segment(&input, &redactor),
+            "A=1\n[REDACTED]\nHOST=example.org\n[REDACTED]\nMODE=fast\n\
+             NOTE=[REDACTED]\nEND=1"
+        );
+    }
+
+    /// Terminal escape sequences are removed by the redactor; that alone must
+    /// not count as masked text.
+    #[test]
+    fn test_escape_sequences_do_not_mask_the_surrounding_text() {
+        let redactor =
+            DefaultOutputRedactor::with_extra_patterns(vec![regex::Regex::new("p&q_x9").unwrap()]);
+        assert_eq!(
+            redact_segment("\x1b[31mred\x1b[0m a &amp;amp; b", &redactor),
+            "red a &amp;amp; b"
+        );
+        for secret in ["p&amp;q_x9", "p&am\x1b[0mp;q_x9", "p&amp;amp;q\x1b[1m_x9"] {
+            let input = format!("\x1b[31mred\x1b[0m before {secret} after &lt;end&gt;");
+            assert_eq!(
+                redact_segment(&input, &redactor),
+                "red before [REDACTED] after &lt;end&gt;",
+                "{input:?}"
+            );
+        }
     }
 
     #[test]
