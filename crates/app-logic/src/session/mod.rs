@@ -61,6 +61,7 @@ pub use activity_events::{spawn_user_activity_tick, USER_ACTIVITY_INTERVAL};
 pub use untrusted_history::history_contains_untrusted_content;
 mod ai_config;
 mod chat_persistence;
+mod literal_secrets;
 mod locks;
 mod manager;
 mod require;
