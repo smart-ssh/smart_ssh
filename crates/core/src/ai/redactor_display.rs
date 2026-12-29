@@ -11,7 +11,8 @@
 //! literals find on further views of the raw text is masked: as received, with
 //! escape sequences removed (once leaving a space for each one other than a
 //! complete SGR or erase sequence, once leaving nothing), each also without
-//! control characters and reshaped. The further views are applied to the result
+//! control characters and reshaped, and, if the text has format characters
+//! (issue #1956), each of those without them too. The further views are applied to the result
 //! of the two passes, never before them, so they can only add masking.
 
 use regex::Regex;
@@ -22,7 +23,8 @@ use super::redactor_apply::{
 };
 use super::redactor_key_names::secret_spans;
 use super::terminal_escapes::{
-    has_introducer, identity_view, strip_view, touches, view_ranges, Origin, TextView, ViewRanges,
+    has_introducer, identity_view, is_format_char, strip_view, touches, view_ranges, Origin,
+    TextView, ViewRanges,
 };
 
 /// What a text shown to the user (and stored) keeps of its characters: no
@@ -72,6 +74,7 @@ fn reshaped(view: &TextView, reshape: &dyn Fn(char) -> Option<char>) -> TextView
     let mut out = TextView {
         text: String::with_capacity(view.text.len()),
         raw: Vec::with_capacity(view.raw.len()),
+        format_chars: Vec::new(),
     };
     for (b, c) in view.text.char_indices() {
         if let Some(new) = reshape(c) {
@@ -81,6 +84,20 @@ fn reshaped(view: &TextView, reshape: &dyn Fn(char) -> Option<char>) -> TextView
         }
     }
     out
+}
+
+fn without_format(c: char) -> Option<char> {
+    Some(c).filter(|&c| !is_format_char(c))
+}
+
+/// `value` without its format characters, if it has some and what is left is
+/// long enough to stand for it: at least four bytes and half of the value.
+/// A shorter rest would be masked in many places.
+fn visible_form(value: &[u8]) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(value).ok()?;
+    let visible: String = text.chars().filter_map(without_format).collect();
+    (visible.len() < value.len() && visible.len() >= 4 && visible.len() * 2 >= value.len())
+        .then(|| visible.into_bytes())
 }
 
 /// The redacted display form of `raw`, see the module documentation. `known`
@@ -106,7 +123,8 @@ pub(super) fn redact_display(
     redact(&mut state);
     state.reshape(reshape);
     redact(&mut state);
-    if shown == raw && shown.chars().all(|c| reshape(c) == Some(c)) {
+    let has_fmt = raw.chars().any(is_format_char);
+    if !has_fmt && shown == raw && shown.chars().all(|c| reshape(c) == Some(c)) {
         return state.text;
     }
 
@@ -120,6 +138,15 @@ pub(super) fn redact_display(
     views.extend(without_controls);
     let after_reshape: Vec<_> = views.iter().map(|v| reshaped(v, reshape)).collect();
     views.extend(after_reshape);
+    // Issue #1956: a format character cuts a secret apart like a control
+    // character does, so every view is read without them as well. A known
+    // value that holds some itself is searched without them too.
+    let mut visible: Vec<Vec<u8>> = Vec::new();
+    if has_fmt {
+        let format_free: Vec<_> = views.iter().map(|v| reshaped(v, &without_format)).collect();
+        views.extend(format_free);
+        visible.extend(known.iter().filter_map(|value| visible_form(value)));
+    }
     let ViewRanges {
         matched,
         extra,
@@ -127,6 +154,7 @@ pub(super) fn redact_display(
     } = view_ranges(&views, &rules, &|text: &str| {
         let mut spans = secret_spans(text, literals);
         spans.extend(literal_value_spans(text, known));
+        spans.extend(literal_value_spans(text, &visible));
         spans
     });
 

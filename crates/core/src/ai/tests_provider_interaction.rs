@@ -115,6 +115,37 @@ fn control_character_inside_a_secret_does_not_bypass_redaction() {
     }
 }
 
+/// A format character (not a control character) inside a session secret is
+/// masked in activity and confirmation texts too (issue #1956).
+#[test]
+fn format_character_inside_a_secret_does_not_bypass_redaction() {
+    let redactor = DefaultOutputRedactor::with_extra_patterns(vec![regex::Regex::new(
+        &regex::escape("hunter2-session-secret"),
+    )
+    .unwrap()]);
+    for c in ['\u{200B}', '\u{AD}', '\u{202E}', '\u{FEFF}'] {
+        let pattern = format!("key AKIAABCD{c}EFGHIJKLMNOP");
+        let known = format!("pw hunter2-{c}session-secret");
+        let a = activity_with("a", &pattern).sanitized(&redactor).unwrap();
+        for t in [&a.title, a.detail.as_ref().unwrap()] {
+            assert!(!t.contains("EFGHIJKLMNOP"), "{c:?}: {t}");
+        }
+        let a = activity_with("a", &known).sanitized(&redactor).unwrap();
+        for t in [&a.title, a.detail.as_ref().unwrap()] {
+            assert!(!t.contains("session-secret"), "{c:?}: {t}");
+        }
+        let mut o = opt("o");
+        o.label = known.clone();
+        let mut c1 = confirmation("r", vec![o]);
+        c1.title = known.clone();
+        c1.detail = Some(known);
+        let c1 = c1.sanitized(&redactor);
+        for t in [&c1.title, c1.detail.as_ref().unwrap(), &c1.options[0].label] {
+            assert!(!t.contains("session-secret"), "{c:?}: {t}");
+        }
+    }
+}
+
 #[test]
 fn activity_with_an_unusable_id_is_dropped_and_ids_stay_verbatim() {
     let redactor = DefaultOutputRedactor::new();

@@ -9,24 +9,40 @@ use regex::Regex;
 use super::redactor::{PatternRule, REDACTED_PLACEHOLDER};
 use super::redactor_key_names::{secret_spans, Span};
 use super::terminal_escapes::{
-    byte_mask, decode, has_introducer, redact_escaped, track, union_tracked, Origin, Rules,
+    byte_mask, decode, decoded_ranges, needs_strip, redact_escaped, track, union_tracked, Origin,
+    Rules,
 };
 
 /// Applies all `patterns` in order to `data`. Works on a (possibly lossy)
 /// UTF-8 reading of the bytes: command output is practically always text, and
 /// "replaced by a substitute character, but the secret is still found" suits
 /// the fail-safe principle (Spec 0002 section 1) better than skipping the
-/// redaction for non-UTF-8 output. Text with an escape introducer is handled
-/// in `terminal_escapes` (issue #1605), all other text by [`redact_plain`].
-pub(super) fn redact_bytes(data: &[u8], patterns: &[PatternRule], literals: &[Regex]) -> Vec<u8> {
+/// redaction for non-UTF-8 output. Text with an escape introducer or a format
+/// character is handled in `terminal_escapes` (issues #1605 and #1956), all
+/// other text by [`redact_plain`]. The byte ranges `marked` of `data` (issue
+/// #1956, see
+/// [`OutputRedactor::redact_marked`](super::OutputRedactor::redact_marked)) are
+/// masked on top of what the patterns find.
+pub(super) fn redact_bytes(
+    data: &[u8],
+    patterns: &[PatternRule],
+    literals: &[Regex],
+    marked: &[Range<usize>],
+) -> Vec<u8> {
     let rules: Vec<_> = patterns.iter().map(|r| (&r.regex, r.replacement)).collect();
     let spans = |text: &str| secret_spans(text, literals);
     let text = decode(data);
-    if has_introducer(&text) {
-        let text = redact_escaped(&text, &rules, &spans, REDACTED_PLACEHOLDER);
+    let marked = decoded_ranges(data, marked);
+    if needs_strip(&text) {
+        let text = redact_escaped(&text, &rules, &spans, &marked, REDACTED_PLACEHOLDER);
         return absorb_fragments_next_to_placeholders(&text).into_bytes();
     }
-    let found = spans(&text);
+    let mut found = spans(&text);
+    found.extend(marked.iter().map(|&(lo, hi)| Span {
+        lo,
+        hi,
+        guard: None,
+    }));
     redact_plain(text, &rules, &found, false).0.into_bytes()
 }
 
@@ -60,7 +76,7 @@ pub(super) fn redact_plain(
     let pass = track(&text, rules);
     let kept = pass.kept(text.len());
     let mask = byte_mask(text.len(), spans, |guard| kept[guard]);
-    let (joined, origin) = union_tracked(&pass, &mask, &mask, REDACTED_PLACEHOLDER);
+    let (joined, origin) = union_tracked(&pass, &mask, &mask, &[], REDACTED_PLACEHOLDER);
     if !with_origin {
         return (absorb_fragments_next_to_placeholders(&joined), Vec::new());
     }
@@ -230,14 +246,19 @@ pub(super) fn absorb_tracked(text: &str) -> (String, Vec<Option<Origin>>) {
     let absorb = [(absorb_regex(), REDACTED_PLACEHOLDER)];
     let pass = track(text, &absorb);
     let none = vec![false; text.len()];
-    union_tracked(&pass, &none, &none, REDACTED_PLACEHOLDER)
+    union_tracked(&pass, &none, &none, &[], REDACTED_PLACEHOLDER)
 }
 
 /// The placeholder together with the token characters around it.
 fn absorb_regex() -> &'static Regex {
     static ABSORB: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     ABSORB.get_or_init(|| {
-        Regex::new(r"[A-Za-z0-9+/.~-]*\[REDACTED\][A-Za-z0-9+/=._~-]*")
-            .expect("eingebautes Platzhalter-Muster ist gültig")
+        // Format characters (issue #1956) are invisible: a token that one
+        // splits is still one token.
+        let fmt = super::terminal_escapes::FORMAT_CLASS;
+        Regex::new(&format!(
+            r"[A-Za-z0-9+/.~{fmt}-]*\[REDACTED\][A-Za-z0-9+/=._~{fmt}-]*"
+        ))
+        .expect("eingebautes Platzhalter-Muster ist gültig")
     })
 }

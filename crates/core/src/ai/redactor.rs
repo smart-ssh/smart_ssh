@@ -1,5 +1,7 @@
 use regex::Regex;
 
+use std::ops::Range;
+
 use crate::ssh::CommandOutput;
 
 use super::redactor_apply::{mask_literal_values, redact_bytes};
@@ -39,6 +41,25 @@ pub trait OutputRedactor: Send + Sync {
             .filter(|&c| super::keeps_in_display_text(c))
             .collect();
         redact(redact(shown).chars().filter_map(reshape).collect())
+    }
+
+    /// [`Self::redact`] for one stream, with the byte ranges `marked` of
+    /// `data` (sorted, without overlaps) masked on top of what the patterns
+    /// find (issue #1956). The patterns see all of `data`, so a marked range
+    /// takes no anchor away from them. An implementation that cannot combine
+    /// the two keeps this default, which gives nothing of a marked stream
+    /// away.
+    fn redact_marked(&self, data: &[u8], marked: &[Range<usize>]) -> Vec<u8> {
+        if !marked.is_empty() {
+            return REDACTED_PLACEHOLDER.as_bytes().to_vec();
+        }
+        self.redact(&CommandOutput {
+            stdout: data.to_vec(),
+            stderr: Vec::new(),
+            exit_code: None,
+            truncated: false,
+        })
+        .stdout
     }
 }
 
@@ -1374,8 +1395,8 @@ fn htpasswd_patterns(value: &str) -> Vec<PatternRule> {
 impl OutputRedactor for DefaultOutputRedactor {
     fn redact(&self, output: &CommandOutput) -> CommandOutput {
         CommandOutput {
-            stdout: redact_bytes(&output.stdout, &self.patterns, &self.literals),
-            stderr: redact_bytes(&output.stderr, &self.patterns, &self.literals),
+            stdout: redact_bytes(&output.stdout, &self.patterns, &self.literals, &[]),
+            stderr: redact_bytes(&output.stderr, &self.patterns, &self.literals, &[]),
             exit_code: output.exit_code,
             truncated: output.truncated,
         }
@@ -1386,6 +1407,7 @@ impl OutputRedactor for DefaultOutputRedactor {
             text.as_bytes(),
             &self.patterns,
             &self.literals,
+            &[],
         ))
         .into_owned()
     }
@@ -1403,5 +1425,9 @@ impl OutputRedactor for DefaultOutputRedactor {
             reshape,
             known,
         )
+    }
+
+    fn redact_marked(&self, data: &[u8], marked: &[Range<usize>]) -> Vec<u8> {
+        redact_bytes(data, &self.patterns, &self.literals, marked)
     }
 }
