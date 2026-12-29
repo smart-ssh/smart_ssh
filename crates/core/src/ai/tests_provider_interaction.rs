@@ -462,8 +462,8 @@ fn control_characters_inside_a_secret_do_not_weaken_the_masking() {
 }
 
 /// Issue #2362: an escape sequence inside a secret must not hide it. The
-/// per-character control filter used to leave the printable rest of the
-/// sequence in place, so the redactor no longer saw the secret.
+/// control filter leaves the printable rest of a sequence in place, so the two
+/// plain passes do not see the secret; the further views of the raw text must.
 #[test]
 fn escape_sequences_inside_a_secret_do_not_hide_it() {
     let r = DefaultOutputRedactor::new();
@@ -672,9 +672,8 @@ fn a_carriage_return_does_not_keep_a_secret_apart() {
     }
 }
 
-/// One case per view of a text with escape sequences that only this view
-/// masks: the word boundary of the pattern comes from a byte that the other
-/// views drop.
+/// Cases for the raw view, the view with sequences as spaces and its form
+/// without control characters; other tests here cover the remaining views.
 #[test]
 fn each_view_of_a_display_text_masks_its_own_case() {
     let tail = "0123456789abcdefghijABCDEFGHIJkl";
@@ -703,4 +702,25 @@ fn a_secret_split_by_a_sequence_and_a_bidi_character_is_masked() {
     let (shown, hidden) = checked_detail("key AKIAABCD\u{1b}[31m\u{202e}EFGHIJKLMNOP");
     assert!(hidden);
     assert!(!shown.contains("EFGHIJKLMNOP"), "{shown:?}");
+}
+
+/// The trait default, used by a redactor without its own display form: the
+/// second pass finds a secret that a bidi character split, and known literal
+/// values are masked in front of each pass.
+#[test]
+fn the_default_display_redaction_runs_both_passes_and_masks_known_values() {
+    let r = TwoPasses(DefaultOutputRedactor::new());
+    let reshape = |c| Some(c).filter(|&c| c != '\u{202e}');
+    assert_eq!(
+        r.redact_display_text("key AKIAABCD\u{202e}EFGHIJKLMNOP", &reshape, &[]),
+        "key [REDACTED]"
+    );
+    assert_eq!(
+        r.redact_display_text(
+            "a lit\u{1}eral-1 b lit\u{202e}eral-1 c",
+            &reshape,
+            &["literal-1"]
+        ),
+        "a [REDACTED] b [REDACTED] c"
+    );
 }
