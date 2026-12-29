@@ -274,6 +274,16 @@ async fn test_disconnect_request_for_the_local_server_contains_its_notes() {
         &options,
     )
     .await;
+    // Recorded as the local server's section, so the next message does not
+    // announce the unchanged note.
+    assert_eq!(
+        *session.ai.announced_notes.lock().await,
+        [crate::test_support::server_note_section(
+            crate::dto::LOCAL_SERVER_ID,
+            "Localhost",
+            "LOCAL-NOTE-LINE",
+        )]
+    );
     let contexts = contexts.lock().unwrap();
     assert_eq!(contexts.len(), 1, "the request is sent");
     assert!(contexts[0].system_context.contains("LOCAL-NOTE-LINE"));

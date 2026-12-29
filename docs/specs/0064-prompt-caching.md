@@ -129,8 +129,9 @@ System-Text, ist der gesamte gecachte Verlauf dahinter ungültig. Deshalb:
   übernimmt die Notizen nur, wenn der Snapshot ersetzt wird: sobald der
   Auslöser der Kompaktierung (Spec 0057) erreicht ist, die dem Modell bisher
   gemeldeten Notizen (eine noch nicht gemeldete Änderung kommt mit der nächsten
-  Nachricht), bei einer neuen oder fortgesetzten Sitzung die aktuellen. Dafür
-  ist kein
+  Nachricht), bei einer neuen oder fortgesetzten Sitzung die aktuellen und bei
+  der Anfrage zum Notiz-Vorschlag beim Schließen eines Tabs die gespeicherten.
+  Dafür ist kein
   Verlaufseintrag nötig. Das Wiederverbinden einer getrennten Sitzung an Ort
   und Stelle behält Verlauf und Kontext und damit auch den Snapshot; geänderte
   Notizen kommen wie sonst mit der nächsten Nachricht als Verlaufseintrag.
