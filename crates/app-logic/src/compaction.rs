@@ -23,6 +23,7 @@ use ssh_manager_core::ai::{
     fence_untrusted, ChatMessage, MessageContent, OutputRedactor, Role, SessionContext,
     UntrustedKind,
 };
+use ssh_manager_core::profiles::NoteSection;
 use ssh_manager_core::sync::lock_tolerating_poison;
 
 use crate::events::EventEmitter;
@@ -727,7 +728,7 @@ pub struct SystemContextParts {
     /// Einleitung + Werkzeug-Anweisungen + Freigegebene-Befehle-Block + (nur bei
     /// fehlender Fähigkeit, Issue #1667) Server-Fähigkeiten — stabil, nie kompaktiert.
     pub base: String,
-    /// (Label, Notiztext)-Paare, UNGEFENCT, in aufsteigender Scope-
+    /// Notiz-Abschnitte, UNGEFENCT, in aufsteigender Scope-
     /// Reichweite (allgemeinster Gruppen-Scope zuerst, server-spezifisch
     /// zuletzt — dieselbe Reihenfolge wie
     /// `ssh_manager_core::profiles::effective_notes_sections`). Spec 0057
@@ -738,7 +739,7 @@ pub struct SystemContextParts {
     /// Issue #2047: during a chat the sections are a snapshot (session start,
     /// last compaction or the reload on disconnect), not the live notes; later changes reach the model
     /// as history entries, see `announced_notes`.
-    pub note_sections: Vec<(String, String)>,
+    pub note_sections: Vec<NoteSection>,
     /// Issue #1953: the section listing the backups of this chat (already
     /// fenced, empty without entries). Appended after the notes so the stable
     /// `base` stays as it is; the compaction never shortens it.
@@ -770,13 +771,13 @@ impl SystemContextParts {
     /// note_sections` selbst zu verändern (die gespeicherte, vollständige
     /// Fassung bleibt in `SystemContextParts` unangetastet, Spec 0057
     /// §4.1: "gespeicherte Notiz bleibt unangetastet").
-    pub fn assemble_with_notes(&self, note_sections: &[(String, String)]) -> String {
+    pub fn assemble_with_notes(&self, note_sections: &[NoteSection]) -> String {
         let mut context = self.base.clone();
         if !note_sections.is_empty() {
             context.push_str(crate::system_prompt::notes_heading(self.language));
             let fenced_sections: Vec<String> = note_sections
                 .iter()
-                .map(|(label, notes)| fence_untrusted(UntrustedKind::ServerNote, label, notes))
+                .map(|s| fence_untrusted(UntrustedKind::ServerNote, &s.label, &s.text))
                 .collect();
             context.push_str(&fenced_sections.join("\n\n"));
         }
@@ -814,7 +815,7 @@ fn compact_notes_for_budget(
         context.system_context = parts.assemble_with_notes(&sections);
     }
     if sections.len() == 1 && estimate_request_tokens(context) > budget_tokens {
-        let (label, text) = sections[0].clone();
+        let text = sections[0].text.clone();
         // Grobe Ziel-Byte-Zahl aus dem Token-Überschuss zurückgerechnet
         // (dieselbe ~4-Byte-pro-Token-Heuristik wie `estimate_tokens`) —
         // muss nicht exakt sein, die `while`-Schleife oben deckt bereits
@@ -827,7 +828,7 @@ fn compact_notes_for_budget(
             .min(text.len());
         let mut truncated_text = truncate_to_char_boundary(&text, target_bytes).to_string();
         truncated_text.push_str(crate::system_prompt::note_truncated_notice(parts.language));
-        sections[0] = (label, truncated_text);
+        sections[0].text = truncated_text;
         context.system_context = parts.assemble_with_notes(&sections);
     }
 }

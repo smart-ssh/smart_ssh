@@ -327,10 +327,10 @@ fn test_compact_notes_for_budget_drops_general_scope_sections_first() {
     let parts = SystemContextParts {
         file_backups_section: String::new(),
         base: "Basis".to_string(),
-        note_sections: vec![
+        note_sections: crate::test_support::distinct_note_sections(vec![
             ("Gruppe \"Global\"".to_string(), "g".repeat(3000)),
             ("Server \"db1\"".to_string(), "s".repeat(200)),
-        ],
+        ]),
         language: crate::system_prompt::PromptLanguage::De,
     };
     let mut context = context_with(parts.assemble(), Vec::new());
@@ -351,7 +351,7 @@ fn test_compact_notes_for_budget_drops_general_scope_sections_first() {
     );
     // Die ORIGINAL-Sektionen in `parts` selbst dürfen nie verändert
     // werden (Spec 0057 §4.1: gespeicherte Notiz bleibt unangetastet).
-    assert_eq!(parts.note_sections[0].1.len(), 3000);
+    assert_eq!(parts.note_sections[0].text.len(), 3000);
 }
 
 #[test]
@@ -359,7 +359,10 @@ fn test_compact_notes_for_budget_shrinks_last_section_instead_of_dropping_it() {
     let parts = SystemContextParts {
         file_backups_section: String::new(),
         base: "Basis".to_string(),
-        note_sections: vec![("Server \"db1\"".to_string(), "s".repeat(50_000))],
+        note_sections: crate::test_support::distinct_note_sections(vec![(
+            "Server \"db1\"".to_string(),
+            "s".repeat(50_000),
+        )]),
         language: crate::system_prompt::PromptLanguage::De,
     };
     let mut context = context_with(parts.assemble(), Vec::new());
@@ -394,7 +397,10 @@ fn test_compact_notes_for_budget_keeps_the_file_backups_section() {
     let parts = SystemContextParts {
         file_backups_section: section.clone(),
         base: "Basis".to_string(),
-        note_sections: vec![("Server \"db1\"".to_string(), "s".repeat(50_000))],
+        note_sections: crate::test_support::distinct_note_sections(vec![(
+            "Server \"db1\"".to_string(),
+            "s".repeat(50_000),
+        )]),
         language: crate::system_prompt::PromptLanguage::De,
     };
     let mut context = context_with(parts.assemble(), Vec::new());
@@ -421,7 +427,10 @@ fn test_english_parts_use_english_notes_heading_and_truncation_notice() {
     let parts = SystemContextParts {
         file_backups_section: String::new(),
         base: "Base".to_string(),
-        note_sections: vec![("Server \"db1\"".to_string(), "s".repeat(50_000))],
+        note_sections: crate::test_support::distinct_note_sections(vec![(
+            "Server \"db1\"".to_string(),
+            "s".repeat(50_000),
+        )]),
         language: crate::system_prompt::PromptLanguage::En,
     };
     assert!(parts.assemble().contains("\n\n## Notes / context\n"));

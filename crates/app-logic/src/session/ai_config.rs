@@ -52,7 +52,7 @@ pub struct AiConfig {
     /// on disconnect set both equal; "new chat" sets this field back to the
     /// snapshot. The lock is held across each change together with its history
     /// change (`orchestration::announce_note_changes`).
-    pub announced_notes: AsyncMutex<Vec<(String, String)>>,
+    pub announced_notes: AsyncMutex<Vec<ssh_manager_core::profiles::NoteSection>>,
     /// Issue #2047: the first this many history entries are older than the
     /// notes in the system text, so their note entries go to the provider
     /// without note text ([`crate::compaction::compact_for_send`]). The

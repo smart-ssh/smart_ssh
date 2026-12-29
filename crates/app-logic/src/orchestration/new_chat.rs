@@ -217,6 +217,7 @@ mod tests {
     use super::*;
     use crate::events::TestEmitter;
     use crate::orchestration::test_support::*;
+    use crate::test_support::server_note_section;
     use ssh_manager_core::ai::{AiEvent, ChatMessage};
     use std::sync::atomic::Ordering;
 
@@ -279,8 +280,8 @@ mod tests {
     #[tokio::test]
     async fn test_new_chat_resets_the_announced_notes_to_the_system_text_snapshot() {
         let (session, _store, _old_id, _tmp) = persisted_session().await;
-        let snapshot = vec![("Server \"web-1\"".to_string(), "ALT".to_string())];
-        let newer = vec![("Server \"web-1\"".to_string(), "NEU".to_string())];
+        let snapshot = vec![server_note_section(session.server_id, "web-1", "ALT")];
+        let newer = vec![server_note_section(session.server_id, "web-1", "NEU")];
         session.ai.system_context_parts.lock().await.note_sections = snapshot.clone();
         *session.ai.announced_notes.lock().await = newer.clone();
         // As after a resume: nothing of the new chat is outdated.

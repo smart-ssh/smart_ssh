@@ -19,7 +19,9 @@ use ai_providers::ProviderBudgetGuard;
 use ssh_manager_core::ai::{fence_untrusted, UntrustedKind};
 use ssh_manager_core::ai::{AiProvider, ChatMessage, MessageContent, Role, SessionContext};
 use ssh_manager_core::filter::{EffectiveScope, EvalContext, FilterEngine, PolicyStore};
-use ssh_manager_core::profiles::{effective_notes_sections, ProfileStore, Server};
+use ssh_manager_core::profiles::{
+    effective_notes_sections, NoteSection, NoteTarget, ProfileResult, ProfileStore, Server,
+};
 use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::ssh::{CommandShell, ConnectionLossWatch, SshTransport};
 
@@ -93,51 +95,57 @@ pub fn build_os_banner_message(sanitized_os: &str) -> ChatMessage {
 
 /// The note sections of the local pseudo-server (it has no `servers` row):
 /// one section with its own notes, none if they are blank.
-pub fn local_note_sections(server_name: &str, local_notes: &str) -> Vec<(String, String)> {
+pub fn local_note_sections(
+    server_id: ServerId,
+    server_name: &str,
+    local_notes: &str,
+) -> Vec<NoteSection> {
     if local_notes.trim().is_empty() {
         Vec::new()
     } else {
-        vec![(format!("Server \"{server_name}\""), local_notes.to_string())]
+        vec![NoteSection {
+            target: NoteTarget::Server(server_id),
+            label: format!("Server \"{server_name}\""),
+            text: local_notes.to_string(),
+        }]
     }
 }
 
+/// The effective note sections of a server row in the store.
+pub(crate) async fn stored_note_sections(
+    server_id: &ServerId,
+    profile_store: &dyn ProfileStore,
+) -> ProfileResult<Vec<NoteSection>> {
+    let server = profile_store.get_server(server_id).await?;
+    effective_notes_sections(&server, profile_store).await
+}
+
 /// The effective note sections of a server as stored now. A failed lookup
-/// yields none and is logged: security-relevant context vanishes from the
-/// prompt then.
+/// yields none and is logged: the prompt build then lacks the notes, and the
+/// comparison at send time announces them as removed.
 pub async fn current_note_sections(
     server_id: &ServerId,
     server_name: &str,
     local_notes: &str,
     profile_store: &dyn ProfileStore,
-) -> Vec<(String, String)> {
+) -> Vec<NoteSection> {
     // Spec 0032: the local pseudo-server has no `servers` row, so
     // `get_server` would always fail for it and silently drop its notes
     // (docs/adr/0026). Spec 0039, section 3: sections stay separate so each is
     // fenced on its own.
     if crate::dto::is_local(*server_id) {
-        return local_note_sections(server_name, local_notes);
+        return local_note_sections(*server_id, server_name, local_notes);
     }
-    match profile_store.get_server(server_id).await {
-        Ok(s) => match effective_notes_sections(&s, profile_store).await {
-            Ok(sections) => sections,
-            Err(err) => {
-                tracing::warn!(
-                    server_id = %server_id.0,
-                    error = %err,
-                    "effective_notes_sections fehlgeschlagen — Session-Kontext enthält keine Notizen",
-                );
-                Vec::new()
-            }
-        },
-        Err(err) => {
+    stored_note_sections(server_id, profile_store)
+        .await
+        .unwrap_or_else(|err| {
             tracing::warn!(
                 server_id = %server_id.0,
                 error = %err,
-                "get_server fehlgeschlagen — Session-Kontext enthält keine Notizen",
+                "Notizen nicht lesbar — Session-Kontext enthält keine Notizen",
             );
             Vec::new()
-        }
-    }
+        })
 }
 
 /// Raw parts of the system prompt (Spec 0057, §4.1) and whether notes are

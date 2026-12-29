@@ -2,11 +2,12 @@
 //! (issue #2047) the history entry for other note changes and the reload of
 //! the prompt notes.
 
-use ssh_manager_core::profiles::NoteTarget;
+use ssh_manager_core::profiles::{NoteSection, NoteTarget};
 
 use ssh_manager_core::ai::{ChatMessage, MessageContent, Role};
 
 use super::super::chat_turn::{push_history_at, push_history_scoped, HistoryPlacement};
+use crate::connect::session_builder::stored_note_sections;
 use crate::note_entries::{note_change_text, note_update_result_text};
 use crate::session::Session;
 use ssh_manager_core::profiles::ProfileStore;
@@ -24,8 +25,8 @@ async fn note_target_display_name(target: NoteTarget, profile_store: &dyn Profil
     })
 }
 
-/// Label of the target's section in the effective notes
-/// (`effective_notes_sections`): the group name, or `Server "<name>"`.
+/// Label of the target's section, as `effective_notes_sections` writes it: the
+/// group name, or `Server "<name>"`.
 fn note_section_label(target: NoteTarget, name: &str) -> String {
     match target {
         NoteTarget::Server(_) => format!("Server \"{name}\""),
@@ -33,43 +34,37 @@ fn note_section_label(target: NoteTarget, name: &str) -> String {
     }
 }
 
-/// The notes the model knows after it was told `told` as the new text of
-/// `target_label`: that text as the target's section (none if it is blank),
-/// every other section as `announced` has it. It records what the model was
-/// told, not what is stored by now, so a change made meanwhile still differs
-/// and is announced with the next user message, like a change of another
-/// section. `current` (the effective notes as stored) only places a section
-/// the model did not know yet.
+/// The notes the model knows after it was told `told`: that section for its
+/// target (none if its text is blank), every other section as `announced` has
+/// it. It records what the model was told, not what is stored by now, so a
+/// change made meanwhile still differs and is announced with the next user
+/// message, like a change of another section. `current` (the effective notes
+/// as stored) only places a section the model did not know yet.
 ///
-/// Labels are display names and can repeat: every section with the target's
-/// label then gives way to the one told, so the result differs from the
-/// stored notes and they are announced once more.
+/// Sections are matched by target; labels are display names and can repeat.
 pub(super) fn merge_target_section(
-    announced: &[(String, String)],
-    current: &[(String, String)],
-    target_label: &str,
-    told: &str,
-) -> Vec<(String, String)> {
-    let mut merged: Vec<(String, String)> = announced
-        .iter()
-        .filter(|(label, _)| label != target_label)
-        .cloned()
-        .collect();
-    if told.trim().is_empty() {
+    announced: &[NoteSection],
+    current: &[NoteSection],
+    told: NoteSection,
+) -> Vec<NoteSection> {
+    let mut merged = announced.to_vec();
+    let known = merged.iter().position(|s| s.target == told.target);
+    if let Some(at) = known {
+        merged.remove(at);
+    }
+    if told.text.trim().is_empty() {
         return merged;
     }
-    let rank = |wanted: &str| current.iter().position(|(label, _)| label == wanted);
-    let at = announced
-        .iter()
-        .position(|(label, _)| label == target_label)
+    let rank = |wanted: NoteTarget| current.iter().position(|s| s.target == wanted);
+    let at = known
         .or_else(|| {
-            let target = rank(target_label)?;
+            let target = rank(told.target)?;
             merged
                 .iter()
-                .position(|(label, _)| rank(label).is_some_and(|other| other > target))
+                .position(|s| rank(s.target).is_some_and(|other| other > target))
         })
         .unwrap_or(merged.len());
-    merged.insert(at, (target_label.to_string(), told.to_string()));
+    merged.insert(at, told);
     merged
 }
 
@@ -92,7 +87,7 @@ pub(super) fn merge_target_section(
 /// current notes anyway.
 pub async fn announce_note_changes(
     session: &Session,
-    current: impl std::future::Future<Output = Vec<(String, String)>>,
+    current: impl std::future::Future<Output = Vec<NoteSection>>,
     placement: HistoryPlacement,
 ) -> bool {
     let mut announced = session.ai.announced_notes.lock().await;
@@ -127,24 +122,17 @@ pub async fn announce_note_changes(
 pub(super) async fn reload_session_note_context(
     session: &Session,
     profile_store: &dyn ProfileStore,
-    local_sections: Option<Vec<(String, String)>>,
+    local_sections: Option<Vec<NoteSection>>,
 ) -> bool {
     // Held from the read on, see `announce_note_changes`.
     let mut announced = session.ai.announced_notes.lock().await;
     let sections = if let Some(sections) = local_sections {
         sections
     } else {
-        let server = match profile_store.get_server(&session.server_id).await {
-            Ok(server) => server,
-            Err(err) => {
-                tracing::warn!(error = %err, "note reload failed (get_server), prompt keeps the old note");
-                return false;
-            }
-        };
-        match ssh_manager_core::profiles::effective_notes_sections(&server, profile_store).await {
+        match stored_note_sections(&session.server_id, profile_store).await {
             Ok(sections) => sections,
             Err(err) => {
-                tracing::warn!(error = %err, "note reload failed (sections), prompt keeps the old note");
+                tracing::warn!(error = %err, "note reload failed, prompt keeps the old note");
                 return false;
             }
         }
@@ -170,24 +158,6 @@ pub(super) async fn reload_session_note_context(
     true
 }
 
-/// The stored effective notes of the session's server; empty (and logged) if
-/// they cannot be read.
-async fn stored_note_sections(
-    session: &Session,
-    profile_store: &dyn ProfileStore,
-) -> Vec<(String, String)> {
-    let sections = match profile_store.get_server(&session.server_id).await {
-        Ok(server) => {
-            ssh_manager_core::profiles::effective_notes_sections(&server, profile_store).await
-        }
-        Err(err) => Err(err),
-    };
-    sections.unwrap_or_else(|err| {
-        tracing::warn!(error = %err, "reading the note order failed");
-        Vec::new()
-    })
-}
-
 /// Pushes the tagged result as an `ActionResult` history entry (kind and
 /// display name instead of a bare UUID, redacted and fenced text) and records
 /// that text as known to the model (Issue #1018, #2047). The system prompt
@@ -204,8 +174,13 @@ pub(super) async fn record_note_update_for_model(
     let language = session.ai.system_context_parts.lock().await.language;
     let name = note_target_display_name(target, profile_store).await;
     let label = note_section_label(target, &name);
+    let told = NoteSection {
+        target,
+        label,
+        text: new_content.to_string(),
+    };
     let fenced = crate::server_redaction::redact_and_fence_note_sections(
-        &[(label.clone(), new_content.to_string())],
+        std::slice::from_ref(&told),
         &session.redactor,
     );
     session
@@ -213,7 +188,14 @@ pub(super) async fn record_note_update_for_model(
         .untrusted_content_ingested
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let text = note_update_result_text(target, &name, &fenced, language);
-    let order = stored_note_sections(session, profile_store).await;
+    // Only places a section the model did not know yet; the local
+    // pseudo-server has no row and only ever one section.
+    let order = stored_note_sections(&session.server_id, profile_store)
+        .await
+        .unwrap_or_else(|err| {
+            tracing::warn!(error = %err, "reading the note order failed");
+            Vec::new()
+        });
     let mut announced = session.ai.announced_notes.lock().await;
     push_history_scoped(
         session,
@@ -224,5 +206,5 @@ pub(super) async fn record_note_update_for_model(
         persist,
     )
     .await;
-    *announced = merge_target_section(&announced, &order, &label, new_content);
+    *announced = merge_target_section(&announced, &order, told);
 }

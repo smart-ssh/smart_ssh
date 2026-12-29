@@ -11,6 +11,7 @@ use crate::events::TestEmitter;
 use super::super::test_support::*;
 use super::tests_compaction::push_synthetic_rounds;
 use super::*;
+use crate::test_support::server_note_section;
 
 /// Issue #2047: when the chat turn compacts, the system text takes over the
 /// notes the model was told about and the session's snapshot follows.
@@ -26,17 +27,18 @@ async fn test_compacting_chat_turn_replaces_the_note_snapshot_with_the_announced
         vec![AiEvent::Done],
     ])));
     session.set_model_context_window_tokens_for_tests(2_000);
-    let label = "Server \"web-01\"".to_string();
+    let note = |text| server_note_section(session.server_id, "web-01", text);
+    let (old, new) = (note("ALT-NOTIZ"), note("NEUE-NOTIZ"));
     let parts = crate::compaction::SystemContextParts {
         base: "Basis".to_string(),
-        note_sections: vec![(label.clone(), "ALT-NOTIZ".to_string())],
+        note_sections: vec![old],
         language: crate::system_prompt::PromptLanguage::De,
         file_backups_section: String::new(),
     };
     session.ai.context.lock().await.system_context = parts.assemble();
     session.set_system_context_parts_for_tests(AsyncMutex::new(parts));
     push_synthetic_rounds(&session, 6, 5_000).await;
-    *session.ai.announced_notes.lock().await = vec![(label, "NEUE-NOTIZ".to_string())];
+    *session.ai.announced_notes.lock().await = vec![new];
 
     run_chat_turn(
         &session,
@@ -48,7 +50,7 @@ async fn test_compacting_chat_turn_replaces_the_note_snapshot_with_the_announced
     .await;
 
     assert_eq!(
-        session.ai.system_context_parts.lock().await.note_sections[0].1,
+        session.ai.system_context_parts.lock().await.note_sections[0].text,
         "NEUE-NOTIZ"
     );
     let system = session.ai.context.lock().await.system_context.clone();
@@ -76,9 +78,10 @@ async fn test_compaction_summarizer_gets_no_note_text() {
     session.set_model_context_window_tokens_for_tests(2_000);
     crate::orchestration::announce_note_changes(
         &session,
-        std::future::ready(vec![(
-            "Server \"web-01\"".to_string(),
-            "ZWISCHEN-NOTIZ".to_string(),
+        std::future::ready(vec![server_note_section(
+            session.server_id,
+            "web-01",
+            "ZWISCHEN-NOTIZ",
         )]),
         crate::orchestration::HistoryPlacement::Append { persist: true },
     )

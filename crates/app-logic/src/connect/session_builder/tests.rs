@@ -22,6 +22,7 @@ use ssh_manager_core::ssh::{
 use super::*;
 use crate::confirmation::ConfirmationRegistry;
 use crate::session_extension::{ScopeLookup, ServerScope, SessionExtension};
+use crate::test_support::server_note_section;
 use crate::test_support::InMemoryCredentialStore;
 
 const SUDO_SECRET: &str = "hunter2-sudo-pw";
@@ -452,7 +453,7 @@ async fn test_new_session_snapshots_the_current_notes_and_records_them_as_announ
 
     let parts = session.ai.system_context_parts.lock().await.clone();
     assert_eq!(parts.note_sections.len(), 1);
-    assert!(parts.note_sections[0].1.contains("AKTUELLE-NOTIZ"));
+    assert!(parts.note_sections[0].text.contains("AKTUELLE-NOTIZ"));
     assert!(session
         .ai
         .context
@@ -511,7 +512,8 @@ async fn test_resume_after_a_send_and_a_retry_leaves_no_outdated_note_in_the_con
         .unwrap();
     let chat_id = first.chat_session_id.unwrap();
     let session = first.session;
-    let notes = |text: &str| vec![("Server \"web-1\"".to_string(), text.to_string())];
+    let server_id = session.server_id;
+    let notes = |text: &str| vec![server_note_section(server_id, "web-1", text)];
     let user = |text: &str| ChatMessage {
         role: Role::User,
         content: MessageContent::Text(text.to_string()),

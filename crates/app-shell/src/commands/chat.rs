@@ -242,7 +242,7 @@ async fn push_accepted_message(
 async fn freeze_note_snapshot(
     session: &Session,
     mut parts: app_logic::compaction::SystemContextParts,
-    current_notes: impl std::future::Future<Output = Vec<(String, String)>>,
+    current_notes: impl std::future::Future<Output = Vec<ssh_manager_core::profiles::NoteSection>>,
     placement: app_logic::orchestration::HistoryPlacement,
 ) -> app_logic::compaction::SystemContextParts {
     app_logic::orchestration::announce_note_changes(session, current_notes, placement).await;

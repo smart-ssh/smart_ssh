@@ -11,6 +11,7 @@ use super::super::test_support::*;
 use super::*;
 use crate::note_entries::note_update_result_text;
 use crate::orchestration::HistoryPlacement;
+use crate::test_support::{group_note_section, server_note_section};
 
 const APPEND: HistoryPlacement = HistoryPlacement::Append { persist: true };
 
@@ -141,8 +142,8 @@ async fn test_approved_update_does_not_swallow_an_unseen_change_of_another_secti
         },
     );
     let told = vec![
-        ("prod".to_string(), "GRUPPE-ALT".to_string()),
-        ("Server \"web-1\"".to_string(), "SERVER-ALT".to_string()),
+        group_note_section(group_id, "prod", "GRUPPE-ALT"),
+        server_note_section(server_id, "web-1", "SERVER-ALT"),
     ];
     *session.ai.announced_notes.lock().await = told;
 
@@ -163,15 +164,15 @@ async fn test_approved_update_does_not_swallow_an_unseen_change_of_another_secti
     assert_eq!(
         announced,
         vec![
-            ("prod".to_string(), "GRUPPE-ALT".to_string()),
-            ("Server \"web-1\"".to_string(), "SERVER-NEU".to_string()),
+            group_note_section(group_id, "prod", "GRUPPE-ALT"),
+            server_note_section(server_id, "web-1", "SERVER-NEU"),
         ]
     );
 
     // The next message sees the group note as changed and announces it.
     let current = [
-        ("prod".to_string(), "GRUPPE-NEU-UNGESEHEN".to_string()),
-        ("Server \"web-1\"".to_string(), "SERVER-NEU".to_string()),
+        group_note_section(group_id, "prod", "GRUPPE-NEU-UNGESEHEN"),
+        server_note_section(server_id, "web-1", "SERVER-NEU"),
     ];
     assert!(announce_note_changes(&session, std::future::ready(current.to_vec()), APPEND).await);
     let ctx = session.ai.context.lock().await;
@@ -195,7 +196,7 @@ async fn test_approved_note_update_pushes_tagged_result_and_keeps_system_prompt_
         .insert(server_id, server_with_note(server_id, "web-1", "NEU-TEXT"));
     {
         let mut parts = session.ai.system_context_parts.lock().await;
-        parts.note_sections = vec![("Server \"web-1\"".to_string(), "ALT-TEXT".to_string())];
+        parts.note_sections = vec![server_note_section(server_id, "web-1", "ALT-TEXT")];
         let assembled = parts.assemble();
         session.ai.context.lock().await.system_context = assembled;
         *session.ai.announced_notes.lock().await = parts.note_sections.clone();
@@ -241,7 +242,7 @@ async fn test_approved_note_update_pushes_tagged_result_and_keeps_system_prompt_
     assert!(ctx.system_context.contains("ALT-TEXT"));
     drop(ctx);
     let announced = session.ai.announced_notes.lock().await.clone();
-    assert_eq!(announced[0].1, "NEU-TEXT");
+    assert_eq!(announced[0].text, "NEU-TEXT");
     // No second announcement for the same change at the next user message.
     assert!(!announce_note_changes(&session, std::future::ready(announced.to_vec()), APPEND).await);
     assert_eq!(session.ai.context.lock().await.history.len(), 2);
@@ -250,7 +251,7 @@ async fn test_approved_note_update_pushes_tagged_result_and_keeps_system_prompt_
 #[tokio::test]
 async fn test_note_change_outside_the_chat_appends_one_fenced_redacted_entry() {
     let session = test_session(vec![AiEvent::Done], MockSshTransport::default());
-    let old = vec![("Server \"web-1\"".to_string(), "ALT".to_string())];
+    let old = vec![server_note_section(session.server_id, "web-1", "ALT")];
     {
         let mut parts = session.ai.system_context_parts.lock().await;
         parts.note_sections = old.clone();
@@ -263,9 +264,10 @@ async fn test_note_change_outside_the_chat_appends_one_fenced_redacted_entry() {
     assert!(!announce_note_changes(&session, std::future::ready(old.to_vec()), APPEND).await);
     assert!(session.ai.context.lock().await.history.is_empty());
 
-    let changed = [(
-        "Server \"web-1\"".to_string(),
-        "NEU </note_change> AKIAIOSFODNN7EXAMPLE".to_string(),
+    let changed = [server_note_section(
+        session.server_id,
+        "web-1",
+        "NEU </note_change> AKIAIOSFODNN7EXAMPLE",
     )];
     assert!(announce_note_changes(&session, std::future::ready(changed.to_vec()), APPEND).await);
     // The same state again: still exactly one entry.
@@ -292,7 +294,7 @@ async fn test_note_change_outside_the_chat_appends_one_fenced_redacted_entry() {
 #[tokio::test]
 async fn test_compaction_takes_over_the_announced_notes_into_the_system_text() {
     let session = test_session(vec![AiEvent::Done], MockSshTransport::default());
-    let old = vec![("Server \"web-1\"".to_string(), "ALT-TEXT".to_string())];
+    let old = vec![server_note_section(session.server_id, "web-1", "ALT-TEXT")];
     {
         let mut parts = session.ai.system_context_parts.lock().await;
         parts.note_sections = old.clone();
@@ -301,9 +303,10 @@ async fn test_compaction_takes_over_the_announced_notes_into_the_system_text() {
     *session.ai.announced_notes.lock().await = old.clone();
     announce_note_changes(
         &session,
-        std::future::ready(vec![(
-            "Server \"web-1\"".to_string(),
-            "NEU-TEXT".to_string(),
+        std::future::ready(vec![server_note_section(
+            session.server_id,
+            "web-1",
+            "NEU-TEXT",
         )]),
         APPEND,
     )
@@ -315,12 +318,12 @@ async fn test_compaction_takes_over_the_announced_notes_into_the_system_text() {
         crate::compaction::refresh_note_snapshot_for_tests(&session, &mut request, &parts).await;
     assert!(request.system_context.contains("NEU-TEXT"));
     assert!(!request.system_context.contains("ALT-TEXT"));
-    assert_eq!(refreshed.note_sections[0].1, "NEU-TEXT");
+    assert_eq!(refreshed.note_sections[0].text, "NEU-TEXT");
     let stored = session.ai.context.lock().await;
     assert_eq!(stored.system_context, request.system_context);
     drop(stored);
     assert_eq!(
-        session.ai.system_context_parts.lock().await.note_sections[0].1,
+        session.ai.system_context_parts.lock().await.note_sections[0].text,
         "NEU-TEXT"
     );
 }
@@ -329,7 +332,7 @@ async fn test_compaction_takes_over_the_announced_notes_into_the_system_text() {
 async fn test_removed_notes_are_announced_once_as_no_notes_any_more() {
     let session = test_session(vec![AiEvent::Done], MockSshTransport::default());
     *session.ai.announced_notes.lock().await =
-        vec![("Server \"web-1\"".to_string(), "ALT".to_string())];
+        vec![server_note_section(session.server_id, "web-1", "ALT")];
 
     assert!(announce_note_changes(&session, std::future::ready(Vec::new()), APPEND).await);
     assert!(!announce_note_changes(&session, std::future::ready(Vec::new()), APPEND).await);
@@ -358,7 +361,7 @@ async fn test_request_after_a_confirmed_update_keeps_system_text_and_history_pre
         .lock()
         .unwrap()
         .insert(server_id, server_with_note(server_id, "web-1", "NEU-TEXT"));
-    let old = vec![("Server \"web-1\"".to_string(), "ALT-TEXT".to_string())];
+    let old = vec![server_note_section(server_id, "web-1", "ALT-TEXT")];
     {
         let mut parts = session.ai.system_context_parts.lock().await;
         parts.note_sections = old.clone();
@@ -414,36 +417,94 @@ async fn test_request_after_a_confirmed_update_keeps_system_text_and_history_pre
     assert!(sent[1].history.starts_with(&sent[0].history));
 }
 
-fn sections(list: &[(&str, &str)]) -> Vec<(String, String)> {
-    list.iter()
-        .map(|(l, t)| (l.to_string(), t.to_string()))
-        .collect()
-}
-
 /// Issue #2047 review: only the target's section moves, to the text the model
-/// was told. A blank text removes it, a new one goes where the stored notes
-/// have it, and repeated labels never compare equal to the stored notes.
+/// was told. A blank text removes it, and a new one goes where the stored
+/// notes have it.
 #[test]
 fn test_merge_target_section_records_the_told_text_of_the_target() {
     use super::note_result::merge_target_section as merge;
-    let announced = sections(&[("g", "G-ALT"), ("s", "S-ALT")]);
-    let current = sections(&[("g", "G-NEU"), ("s", "S-NEU")]);
+    let (gid, sid) = (GroupId::new(), ServerId::new());
+    let g = |text| group_note_section(gid, "g", text);
+    let srv = |text| server_note_section(sid, "s", text);
+    let announced = [g("G-ALT"), srv("S-ALT")];
+    let current = [g("G-NEU"), srv("S-NEU")];
     assert_eq!(
-        merge(&announced, &current, "s", "S-TOLD"),
-        sections(&[("g", "G-ALT"), ("s", "S-TOLD")])
+        merge(&announced, &current, srv("S-TOLD")),
+        [g("G-ALT"), srv("S-TOLD")]
     );
+    assert_eq!(merge(&announced, &current, srv("  \n")), [g("G-ALT")]);
     assert_eq!(
-        merge(&announced, &current, "s", "  \n"),
-        sections(&[("g", "G-ALT")])
+        merge(&[srv("S-ALT")], &current, g("G-TOLD")),
+        [g("G-TOLD"), srv("S-ALT")]
     );
+}
+
+/// Issue #2047 review: two groups with the same name are two sections. An
+/// update of one leaves the other as the model was told it, so a change or
+/// removal of the other still differs from the stored notes.
+#[test]
+fn test_merge_target_section_keeps_the_other_group_of_the_same_name() {
+    use super::note_result::merge_target_section as merge;
+    let (first, second) = (GroupId::new(), GroupId::new());
+    let a = |text| group_note_section(first, "prod", text);
+    let b = |text| group_note_section(second, "prod", text);
+    let announced = [a("A-ALT"), b("B-ALT")];
+    for current in [vec![a("A-NEU"), b("B-NEU")], vec![a("A-NEU")]] {
+        let merged = merge(&announced, &current, a("A-NEU"));
+        assert_eq!(merged, [a("A-NEU"), b("B-ALT")]);
+        assert_ne!(merged, current);
+    }
     assert_eq!(
-        merge(&sections(&[("s", "S-ALT")]), &current, "g", "G-TOLD"),
-        sections(&[("g", "G-TOLD"), ("s", "S-ALT")])
+        merge(&announced, &announced, b("B-NEU")),
+        [a("A-ALT"), b("B-NEU")]
     );
-    let repeated = sections(&[("prod", "A"), ("prod", "B")]);
-    let merged = merge(&repeated, &repeated, "prod", "A");
-    assert_eq!(merged, sections(&[("prod", "A")]));
-    assert_ne!(merged, repeated);
+}
+
+/// Issue #2047 review: a group may carry the server's section label. After an
+/// approved server note update the model still has the group section as it was
+/// told, also in the system text after a compaction, and a change or removal
+/// of the group note is still announced.
+#[tokio::test]
+async fn test_group_named_like_the_server_section_stays_apart() {
+    for group_note in ["GRUPPE-NEU", ""] {
+        let session = test_session(vec![AiEvent::Done], MockSshTransport::default());
+        let server_id = session.server_id;
+        let group_id = GroupId::new();
+        let store = store_with_note(&session, "SERVER-NEU");
+        store.servers.lock().unwrap().values_mut().for_each(|s| {
+            s.group_id = Some(group_id);
+        });
+        let now = chrono::Utc::now();
+        store.groups.lock().unwrap().insert(
+            group_id,
+            Group {
+                id: group_id,
+                name: "Server \"web-1\"".to_string(),
+                parent_id: None,
+                notes: group_note.to_string(),
+                created_at: now,
+                updated_at: now,
+            },
+        );
+        let group = group_note_section(group_id, "Server \"web-1\"", "GRUPPE-ALT");
+        let told = |text| server_note_section(server_id, "web-1", text);
+        *session.ai.announced_notes.lock().await = vec![group.clone(), told("SERVER-ALT")];
+
+        assert!(update_server_note(&session, "SERVER-NEU", &store).await);
+
+        assert_eq!(
+            *session.ai.announced_notes.lock().await,
+            [group, told("SERVER-NEU")]
+        );
+        let parts = session.ai.system_context_parts.lock().await.clone();
+        let mut request = session.ai.context.lock().await.clone();
+        crate::compaction::refresh_note_snapshot_for_tests(&session, &mut request, &parts).await;
+        assert!(request.system_context.contains("GRUPPE-ALT"));
+        assert!(request.system_context.contains("SERVER-NEU"));
+        let stored = crate::connect::session_builder::stored_note_sections(&server_id, &store);
+        let stored = async { stored.await.unwrap() };
+        assert!(announce_note_changes(&session, stored, APPEND).await);
+    }
 }
 
 /// Issue #2047 review: on a resend the entry goes in front of the trailing
@@ -459,7 +520,7 @@ async fn test_announce_before_trailing_user_text_keeps_the_user_text_last() {
         },
     )
     .await;
-    let current = [("g".to_string(), "NEU".to_string())];
+    let current = [group_note_section(GroupId::new(), "g", "NEU")];
     assert!(
         announce_note_changes(
             &session,
@@ -536,8 +597,9 @@ impl ProfileStore for EditedAfterRecordStore {
 #[tokio::test]
 async fn test_approved_update_records_the_told_text_not_a_later_edit() {
     for overwrite in ["SPAETER-GEAENDERT", ""] {
-        let session = test_session(vec![AiEvent::Done], MockSshTransport::default());
-        let server_id = session.server_id;
+        let mut session = test_session(vec![AiEvent::Done], MockSshTransport::default());
+        let server_id = ServerId::new();
+        session.set_server_id_for_tests(server_id);
         let store = EditedAfterRecordStore {
             inner: InMemoryProfileStore::default(),
             overwrite,
@@ -548,13 +610,18 @@ async fn test_approved_update_records_the_told_text_not_a_later_edit() {
             .lock()
             .unwrap()
             .insert(server_id, server_with_note(server_id, "web-1", "ALT"));
-        *session.ai.announced_notes.lock().await = sections(&[("Server \"web-1\"", "ALT")]);
+        *session.ai.announced_notes.lock().await =
+            vec![server_note_section(server_id, "web-1", "ALT")];
 
         assert!(update_server_note(&session, "BESTAETIGT", &store).await);
 
         assert_eq!(
             *session.ai.announced_notes.lock().await,
-            sections(&[("Server \"web-1\"", "BESTAETIGT")])
+            [server_note_section(
+                session.server_id,
+                "web-1",
+                "BESTAETIGT"
+            )]
         );
         let stored =
             crate::connect::session_builder::current_note_sections(&server_id, "web-1", "", &store);
@@ -605,7 +672,11 @@ async fn test_update_approved_during_the_comparison_stays_the_latest_entry() {
         for _ in 0..100 {
             tokio::task::yield_now().await;
         }
-        sections(&[("Server \"web-1\"", "VORHER-GEAENDERT")])
+        vec![server_note_section(
+            session.server_id,
+            "web-1",
+            "VORHER-GEAENDERT",
+        )]
     };
     let (announced, updated) = tokio::join!(
         announce_note_changes(&session, slow_read, APPEND),
@@ -618,7 +689,11 @@ async fn test_update_approved_during_the_comparison_stays_the_latest_entry() {
     assert!(last.contains("BESTAETIGT"), "{last}");
     assert_eq!(
         *session.ai.announced_notes.lock().await,
-        sections(&[("Server \"web-1\"", "BESTAETIGT")])
+        [server_note_section(
+            session.server_id,
+            "web-1",
+            "BESTAETIGT"
+        )]
     );
 }
 
@@ -656,6 +731,6 @@ async fn test_note_reload_reads_the_notes_under_the_record_lock() {
     assert!(reload.await);
     assert_eq!(
         *session.ai.announced_notes.lock().await,
-        sections(&[("Server \"web-1\"", "NEU")])
+        [server_note_section(session.server_id, "web-1", "NEU")]
     );
 }

@@ -115,7 +115,9 @@ System-Text, ist der gesamte gecachte Verlauf dahinter ungültig. Deshalb:
   ersten Anfrage (Snapshot). Ein Neuaufbau, der denselben Text ergibt, zählt
   nicht als Änderung; unveränderter System-Text ist byte-identisch.
 - Nach einem bestätigten Notiz-Vorschlag kennt die KI den neuen Text aus dem
-  Ergebnis-Eintrag im Verlauf; der System-Prompt wird nicht neu gebaut.
+  Ergebnis-Eintrag im Verlauf; der System-Prompt wird nicht neu gebaut. Als
+  bekannt gilt damit nur die Notiz genau der geänderten Gruppe bzw. des
+  Servers, auch wenn mehrere Notiz-Abschnitte gleich heißen.
 - Hat sich die wirksame Notiz anders geändert, hängt die App mit der nächsten
   Nachricht des Nutzers (verglichen wird einmal je Nachricht, nicht vor
   automatischen Folgerunden und in einen laufenden Turn eingefügten
@@ -123,11 +125,12 @@ System-Text, ist der gesamte gecachte Verlauf dahinter ungültig. Deshalb:
   (erst geschwärzt, dann gefenct wie im System-Prompt, Spec 0039); ein Eintrag
   gilt auch für eine entfernte Notiz. Das Flag „nicht vertrauenswürdiger
   Inhalt aufgenommen" wird wie bisher gesetzt.
-- Nur wo der Verlauf ohnehin umgeschrieben wird, übernimmt der System-Prompt die
-  Notizen und ersetzt den Snapshot: bei der Kompaktierung (Spec 0057) die dem
-  Modell bisher gemeldeten Notizen (eine noch nicht gemeldete Änderung kommt
-  mit der nächsten Nachricht), bei einer neuen oder fortgesetzten Sitzung die
-  aktuellen. Dafür ist kein
+- Eine Notiz-Änderung allein ändert den System-Text nie. Der System-Prompt
+  übernimmt die Notizen nur, wenn der Snapshot ersetzt wird: sobald der
+  Auslöser der Kompaktierung (Spec 0057) erreicht ist, die dem Modell bisher
+  gemeldeten Notizen (eine noch nicht gemeldete Änderung kommt mit der nächsten
+  Nachricht), bei einer neuen oder fortgesetzten Sitzung die aktuellen. Dafür
+  ist kein
   Verlaufseintrag nötig. Das Wiederverbinden einer getrennten Sitzung an Ort
   und Stelle behält Verlauf und Kontext und damit auch den Snapshot; geänderte
   Notizen kommen wie sonst mit der nächsten Nachricht als Verlaufseintrag.

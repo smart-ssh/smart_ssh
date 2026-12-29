@@ -510,3 +510,42 @@ pub async fn security_store(dir: &std::path::Path) -> persistence_sqlite::Sqlite
         .expect("test database")
         .security_store(tokio::runtime::Handle::current())
 }
+
+/// The note section of the server `id`, labeled as
+/// `effective_notes_sections` labels it.
+pub fn server_note_section(
+    id: ServerId,
+    name: &str,
+    text: &str,
+) -> ssh_manager_core::profiles::NoteSection {
+    ssh_manager_core::profiles::NoteSection {
+        target: ssh_manager_core::profiles::NoteTarget::Server(id),
+        label: format!("Server \"{name}\""),
+        text: text.to_string(),
+    }
+}
+
+/// The note section of the group `id`.
+pub fn group_note_section(
+    id: ssh_manager_core::profiles::GroupId,
+    name: &str,
+    text: &str,
+) -> ssh_manager_core::profiles::NoteSection {
+    ssh_manager_core::profiles::NoteSection {
+        target: ssh_manager_core::profiles::NoteTarget::Group(id),
+        label: name.to_string(),
+        text: text.to_string(),
+    }
+}
+
+/// (label, text) pairs as sections of as many different groups, for tests
+/// that do not care whose note a section is.
+pub fn distinct_note_sections(
+    list: Vec<(String, String)>,
+) -> Vec<ssh_manager_core::profiles::NoteSection> {
+    list.into_iter()
+        .map(|(label, text)| {
+            group_note_section(ssh_manager_core::profiles::GroupId::new(), &label, &text)
+        })
+        .collect()
+}

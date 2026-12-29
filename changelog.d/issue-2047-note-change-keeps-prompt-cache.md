@@ -1,2 +1,2 @@
 ### Changed
-- Changing a server or group note during a chat no longer makes the AI provider re-process the whole conversation; the model still learns the new note right away.
+- Changing a server or group note during a chat no longer makes the AI provider re-process the whole conversation; the model learns about an edited note with your next message at the latest.

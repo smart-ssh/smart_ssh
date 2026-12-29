@@ -138,9 +138,10 @@ async fn test_disconnect_request_has_no_outdated_note_entry() {
     );
     crate::orchestration::announce_note_changes(
         &session,
-        std::future::ready(vec![(
-            "Server \"web-1\"".to_string(),
-            "OUTDATED-LINE".to_string(),
+        std::future::ready(vec![crate::test_support::server_note_section(
+            session.server_id,
+            "web-1",
+            "OUTDATED-LINE",
         )]),
         crate::orchestration::HistoryPlacement::Append { persist: true },
     )
@@ -164,7 +165,7 @@ async fn test_disconnect_request_has_no_outdated_note_entry() {
     let kept = format!("{:?}", session.ai.context.lock().await.history);
     assert!(kept.contains("OUTDATED-LINE"), "{kept}");
     assert!(session.ai.announced_notes.lock().await[0]
-        .1
+        .text
         .contains("NEWER-NOTE-LINE"));
 }
 
