@@ -26,7 +26,7 @@ use app_logic::events::{
 use app_logic::session::Session;
 use app_logic::sftp_ops::remove_created_file;
 use app_logic::state::SessionId;
-use ssh_manager_core::ssh::{SftpSession, TransferEnd};
+use ssh_manager_core::ssh::{SftpSession, SshError, TransferEnd};
 
 use crate::commands::elevation::{
     audit_elevated_change, file_name_of, lock_browser_sftp, BrowserChannel,
@@ -314,6 +314,18 @@ async fn read_upload_chunk<F: Read + Send + 'static>(file: F) -> std::io::Result
     .await
 }
 
+/// What a failed (`Some`) or successful open of the upload's writer may have
+/// done: whether the request was sent, and whether the remote file may have
+/// been created or emptied. An open that never left the app changed nothing,
+/// and neither did a refused one.
+fn open_effects(failure: Option<&SshError>) -> (bool, bool) {
+    let sent = !failure.is_some_and(SshError::is_unsent_open);
+    (
+        sent,
+        sent && !failure.is_some_and(SshError::is_refused_open),
+    )
+}
+
 /// Lädt `local_path` in Stücken nach `remote_path` hoch (Quelle ist ein
 /// bereits geprüfter, freigegebener lokaler Pfad).
 ///
@@ -398,14 +410,12 @@ pub(super) async fn upload_file(
                 }
                 let mut sftp = guard.sftp().await?;
                 if first {
-                    open_sent = true;
                     let opened = if overwrite {
                         sftp.create_file_writer(remote_path).await
                     } else {
                         sftp.create_file_exclusive_writer(remote_path).await
                     };
-                    // A refused open created and changed nothing.
-                    partial_may_exist = !opened.as_ref().is_err_and(|err| err.is_refused_open());
+                    (open_sent, partial_may_exist) = open_effects(opened.as_ref().err());
                     writer = Some(opened?);
                     if !overwrite && !run.channel.is_elevated() {
                         // A failed lookup keeps the file: nothing is removed

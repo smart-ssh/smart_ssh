@@ -499,7 +499,8 @@ pub trait SftpSession: Send {
     /// the same errors as `create_file_exclusive` and creates nothing.
     /// Here and in [`create_file_writer`](Self::create_file_writer), a refusal
     /// the server answered with is one of the errors of
-    /// [`SshError::is_refused_open`].
+    /// [`SshError::is_refused_open`], and a failure before the request was sent
+    /// is one of [`SshError::is_unsent_open`].
     async fn create_file_exclusive_writer(
         &mut self,
         path: &str,

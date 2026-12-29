@@ -703,7 +703,9 @@ created it, the name is still a regular file of the owner it had right after the
 create, and every folder from `/` down is no link, is owned by root or that
 owner, and is not writable by group or others (a sticky folder aside); otherwise
 it stays and is named. A file whose open the server did not answer may have been
-created or emptied and is named too; a refused open names none. An elevated
+created or emptied and is named too; a refused open names none, and neither
+does one whose request never left the app (elevated mode ended right before it,
+or the client refused to send it). An elevated
 upload whose open was sent is audited under the user it was sent for, whatever
 the outcome.
 

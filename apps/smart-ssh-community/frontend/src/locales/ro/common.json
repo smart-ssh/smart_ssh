@@ -1252,7 +1252,7 @@
       "folderBody": "există deja ca dosar și nu poate fi înlocuit."
     },
     "folderUpload": {
-      "notPrivateEntry": "neîncărcat: alt utilizator poate scrie în dosarul său sau într-unul superior, sau calea trece printr-un link",
+      "notPrivateEntry": "neîncărcat: alt utilizator poate scrie în dosarul acestui element sau într-unul superior, sau calea trece printr-un link",
       "conflictTitle": "Suprascrieți fișierele din folder?",
       "conflictBody": "Încărcarea „{{name}}” ar suprascrie aceste {{count}} fișiere de pe server. Nimic nu este suprascris fără confirmarea dvs.",
       "summaryTitle": "Încărcare folder: „{{name}}”",

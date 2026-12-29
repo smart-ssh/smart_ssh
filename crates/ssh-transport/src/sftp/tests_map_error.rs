@@ -394,3 +394,36 @@ fn test_2270_only_an_answered_open_counts_as_refused() {
         }
     }
 }
+
+/// Issue #2270: what the client raises before it sends the open is marked as
+/// unsent, keeping code and text; everything else counts as sent.
+#[test]
+fn test_2270_only_an_error_raised_before_sending_counts_as_unsent() {
+    for e in [
+        RusshSftpError::Limited("handle limit reached".into()),
+        RusshSftpError::Limited("packet exceeds server limit".into()),
+        RusshSftpError::UnexpectedBehavior("session closed".into()),
+    ] {
+        for session_closed in [false, true] {
+            let label = format!("{e}, closed {session_closed}");
+            let plain = map_sftp_error("/t/a", e.clone(), session_closed);
+            let err = map_open_error("/t/a", e.clone(), session_closed);
+            assert!(err.is_unsent_open(), "{label}: {err:?}");
+            assert_eq!(err.code(), plain.code(), "{label}");
+            assert_eq!(err.to_string(), plain.to_string(), "{label}");
+        }
+    }
+    for e in [
+        status(StatusCode::Failure),
+        status(StatusCode::ConnectionLost),
+        RusshSftpError::Timeout,
+        RusshSftpError::IO("broken".into()),
+        RusshSftpError::UnexpectedBehavior("sender dropped".into()),
+    ] {
+        for session_closed in [false, true] {
+            let label = format!("{e}, closed {session_closed}");
+            let err = map_open_error("/t/a", e.clone(), session_closed);
+            assert!(!err.is_unsent_open(), "{label}: {err:?}");
+        }
+    }
+}

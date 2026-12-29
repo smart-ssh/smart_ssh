@@ -862,3 +862,72 @@ async fn test_2270_an_unanswered_elevated_open_is_audited_and_names_the_file() {
         }
     }
 }
+
+/// Elevated mode ends after the command got its channel and before the open:
+/// the request never leaves the app, so there is no audit line and no file is
+/// named.
+#[tokio::test]
+async fn test_2270_an_elevated_open_revoked_before_it_is_sent_changes_nothing() {
+    for overwrite in [false, true] {
+        let s = setup().await;
+        let remote = MockSftpSession::new().with_file("/t/up.bin", b"old".to_vec());
+        s.registry.insert_for_tests(
+            s.session_id,
+            ElevatedSftp::new("root".to_string(), Box::new(remote.clone())),
+        );
+        let slot = s
+            .registry
+            .slot(s.session_id, &crate::test_support::elevation::access())
+            .expect("elevated channel");
+        let revoking = slot.clone();
+        slot.set_before_operation_hook(Box::new(move || revoking.mark_revoked()));
+        let local = granted_file(&s, "up.bin", b"new");
+        let channel =
+            BrowserChannel::for_tests(&s.registry, s.session_id, Some("root".to_string()));
+        let granted = authorize_local_path(
+            &s.sessions,
+            &s.grants,
+            s.edit_root(),
+            s.session_id,
+            local.to_str().unwrap(),
+        )
+        .unwrap();
+        let (logs, _capture) = capture_logs();
+
+        upload_impl(
+            &s.emitter,
+            &s.session,
+            &channel,
+            s.session_id,
+            &granted,
+            "/t/up.bin",
+            overwrite,
+        )
+        .await
+        .expect_err("revoked");
+
+        assert!(slot.is_revoked(), "overwrite {overwrite}");
+        assert!(remote.calls().is_empty(), "{:?}", remote.calls());
+        assert!(logs.audit_lines("upload", "/t/up.bin").is_empty());
+        let ends = finished_ends(&s);
+        assert_eq!(ends.len(), 1, "overwrite {overwrite}");
+        assert_eq!(ends[0]["state"], "failed", "{}", ends[0]);
+        assert!(ends[0]["incompleteRemotePath"].is_null(), "{}", ends[0]);
+    }
+}
+
+/// An open the SFTP client refuses to send (a server limit) is handled the
+/// same way.
+#[tokio::test]
+async fn test_2270_an_open_the_client_does_not_send_names_no_file() {
+    for overwrite in [false, true] {
+        let (lines, end) = elevated_open_failure(
+            || SshError::ChannelError("handle limit reached".into()).into_unsent_open(),
+            overwrite,
+        )
+        .await;
+        assert!(lines.is_empty(), "overwrite {overwrite}: {lines:?}");
+        assert_eq!(end["state"], "failed", "{end}");
+        assert!(end["incompleteRemotePath"].is_null(), "{end}");
+    }
+}

@@ -403,7 +403,9 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   - Antwortet der Server auf das Öffnen der Datei nicht (Zeitüberschreitung,
     Verbindung weg), kann sie angelegt oder geleert worden sein: Sie gilt als
     unvollständig, und die Zeile nennt ihren Pfad. Lehnt der Server das Öffnen
-    ab, wird keine Datei genannt.
+    ab oder verlässt die Anfrage die App gar nicht (der erhöhte Modus endet
+    unmittelbar davor, die Verbindung ist schon geschlossen oder ein Limit
+    des Servers ist erreicht), wird keine Datei genannt.
   - Im erhöhten Modus wird jeder Upload protokolliert, dessen Anfrage zum
     Öffnen der Datei abgeschickt wurde, auch wenn sie scheitert, unter dem
     Nutzer, mit dem sie abgeschickt wurde.

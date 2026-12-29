@@ -734,7 +734,7 @@
     "SESSION_NOT_FOUND": "Tämä istunto ei ole enää auki. Avaa se uudelleen palvelinluettelosta.",
     "SSH_SFTP_ALREADY_EXISTS": "Tämänniminen tiedosto tai kansio on jo olemassa",
     "SSH_SFTP_TREE_CHANGED": "Kansio muuttui toiminnon aikana (sen sisällä oleva kansio korvattiin); toiminto pysähtyi siihen. Tarkista kansio ja suorita toiminto sitten uudelleen",
-    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Laajennetuilla oikeuksilla kansio ladataan vain sinne, minne kukaan muu käyttäjä ei voi kirjoittaa. Toinen käyttäjä voi kirjoittaa kohteeseen, sen sisällä tai yläpuolella olevaan kansioon, polku kulkee linkin kautta tai kohdekäyttäjää ei voitu määrittää. Yhtään tiedostoa ei ladattu. Valitse toinen kohde tai lataa ilman laajennettuja oikeuksia",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Laajennetuilla oikeuksilla kansio lähetetään vain sinne, minne kukaan muu käyttäjä ei voi kirjoittaa. Toinen käyttäjä voi kirjoittaa kohteeseen, sen sisällä tai yläpuolella olevaan kansioon, polku kulkee linkin kautta tai kohdekäyttäjää ei voitu määrittää. Yhtään tiedostoa ei lähetetty. Valitse toinen kohde tai lähetä ilman laajennettuja oikeuksia",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tiedosto on ilmoitettua kokoa suurempi (esim. /proc-hakemiston erikoistiedosto); varmuuskopiointi keskeytettiin eikä tiedostoa muutettu",
     "LEFTOVER_ON_SERVER_one": "{{error}}. Väliaikaisen kopion poisto epäonnistui, ja se saattaa yhä olla palvelimella: {{paths}}. Tarkista se ja poista se itse.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Väliaikaisten kopioiden poisto epäonnistui, ja ne saattavat yhä olla palvelimella: {{paths}}. Tarkista ne ja poista ne itse.",

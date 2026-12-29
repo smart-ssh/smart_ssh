@@ -251,8 +251,17 @@ fn map_sftp_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshErr
 }
 
 /// [`map_sftp_error`] for an open for writing: a status the server sent that
-/// would be a `ChannelError` is [`SshError::SftpRefused`] (issue #2270).
+/// would be a `ChannelError` is [`SshError::SftpRefused`], and an error the
+/// client raised before sending the request is marked as such
+/// ([`SshError::into_unsent_open`], issue #2270).
 fn map_open_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshError {
+    // `russh-sftp` 2.4.0 raises these only before the request is queued: the
+    // server's handle and packet limits, and a session already closed.
+    let unsent = match &e {
+        RusshSftpError::Limited(_) => true,
+        RusshSftpError::UnexpectedBehavior(message) => message == "session closed",
+        _ => false,
+    };
     let answered = matches!(
         &e,
         RusshSftpError::Status(s) if !matches!(
@@ -262,6 +271,7 @@ fn map_open_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshErr
     );
     match map_sftp_error(path, e, session_closed) {
         SshError::ChannelError(message) if answered => SshError::SftpRefused(message),
+        other if unsent => other.into_unsent_open(),
         other => other,
     }
 }

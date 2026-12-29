@@ -161,7 +161,8 @@ impl SftpSession for BrowserSftp<'_> {
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
         let writer = self
             .operation()
-            .await?
+            .await
+            .map_err(SshError::into_unsent_open)?
             .sftp()
             .create_file_exclusive_writer(path)
             .await?;
@@ -174,7 +175,8 @@ impl SftpSession for BrowserSftp<'_> {
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
         let writer = self
             .operation()
-            .await?
+            .await
+            .map_err(SshError::into_unsent_open)?
             .sftp()
             .create_file_writer(path)
             .await?;

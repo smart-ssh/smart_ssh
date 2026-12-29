@@ -297,7 +297,7 @@ describe("FileBrowserPanel upload and rename checks (issue #2270)", () => {
     fireEvent.click(screen.getByText("Ordner hochladen"));
 
     expect(
-      await screen.findByText(/Ein anderer Benutzer kann in seinen oder/),
+      await screen.findByText(/Ein anderer Benutzer kann in den Ordner dieses Eintrags oder/),
     ).toBeVisible();
     expect(screen.queryByText(/raw/)).not.toBeInTheDocument();
   });
