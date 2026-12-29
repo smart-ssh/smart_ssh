@@ -840,7 +840,8 @@ impl Session {
 
     /// Issue #635: like [`Self::swap_redactor`], but the session's literal
     /// secret values are **replaced** by `literals` (the extension's
-    /// currently known secrets), so a withdrawn value is no longer masked.
+    /// currently known secrets), so a withdrawn value is no longer masked —
+    /// unless the session retains it for the patterns (issue #2105).
     /// Only the extension rebuild path uses this; reconnect keeps literals.
     /// Already redacted stored text is not re-read.
     pub fn swap_redactor_with_literals(

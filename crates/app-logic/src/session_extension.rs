@@ -542,30 +542,48 @@ pub async fn rebuild_redactors_for_sessions(
         let session_sudo = session.safety.sudo_password.get().map(|p| (*p).clone());
         let mut literals = secrets.clone();
         let mut covered: Vec<SecretString> = Vec::new();
-        let masks = if keep_session_sudo {
+        let (sudo_mask, mut patterns) = if keep_session_sudo {
             // With the row gone, the stored value (if any) and the session's
             // current password may differ, and one may contain the other.
-            // Both go through the pattern redactor (it matches across
-            // terminal control sequences and masks the longer of two
-            // overlapping values whole), together with every carried-over
-            // literal they contain: a byte literal in the raw-byte set would
-            // otherwise cut either value in pieces before the patterns run.
+            // Both go through the pattern redactor, which matches across
+            // terminal control sequences and masks overlapping values as one
+            // union. A byte-wise literal inside either value (carried over or
+            // reported by the extension now) would cut it in pieces before the
+            // patterns run, so it moves to the patterns too.
             let sudo_values: Vec<SecretString> =
                 sudo.clone().into_iter().chain(session_sudo).collect();
             covered = session.redactor.literals_within(&sudo_values);
+            covered.extend(
+                secrets
+                    .iter()
+                    .filter(|s| {
+                        sudo_values
+                            .iter()
+                            .any(|v| v.expose_secret().contains(s.expose_secret()))
+                    })
+                    .cloned(),
+            );
+            // A value that cannot be compiled stays in the byte-wise set.
+            covered.retain(compiles_as_pattern);
+            literals.retain(|s| {
+                !covered
+                    .iter()
+                    .any(|c| c.expose_secret() == s.expose_secret())
+            });
             let mut patterns = sudo_values;
             patterns.extend(covered.iter().cloned());
-            patterns.extend(secrets.iter().cloned());
-            // Only a value that cannot be compiled falls back to the
-            // raw-byte set.
+            patterns.extend(secrets);
             literals.extend(patterns.iter().filter(|v| !compiles_as_pattern(v)).cloned());
             (None, patterns)
         } else if sudo_complete {
             (sudo.clone(), secrets)
         } else {
+            // A failed sudo read must not drop the session's known password.
             (sudo.clone().or(session_sudo), secrets)
         };
-        let (redactor, compiled) = redactor_with_secrets_checked(masks.0.as_ref(), &masks.1);
+        // Issue #2105: what left the byte-wise set stays in the patterns.
+        patterns.extend(session.redactor.retained_secrets());
+        let (redactor, compiled) = redactor_with_secrets_checked(sudo_mask.as_ref(), &patterns);
         apply_rebuilt_redactor(
             &session,
             redactor,
@@ -580,7 +598,8 @@ pub async fn rebuild_redactors_for_sessions(
 
 /// Swaps in a rebuilt redactor and stores the matching "redaction incomplete"
 /// flag as one step with respect to other rebuilds. `between` runs after the
-/// swap, before the store (a test hook).
+/// swap, before the store (a test hook). `pattern_covered` must be empty when
+/// `lookup_complete` is set: that path replaces the literal set and ignores it.
 pub(crate) fn apply_rebuilt_redactor(
     session: &crate::session::Session,
     redactor: Box<dyn OutputRedactor>,
@@ -597,10 +616,11 @@ pub(crate) fn apply_rebuilt_redactor(
     } else {
         // The scope is not fully known: extend, never shrink (issue #843).
         // The literals in `pattern_covered` are already part of the new
-        // pattern redactor (installed first, so they are never unmasked) and
-        // leave the raw-byte set, where they would split a longer value.
+        // pattern redactor (installed first) and leave the raw-byte set, where
+        // they would split a longer value. The session retains them for every
+        // later redactor.
         session.swap_redactor(redactor);
-        session.redactor.remove_secret_values(pattern_covered);
+        session.redactor.retain_as_patterns(pattern_covered);
         session.redactor.add_secret_values(secrets);
     }
     between();
@@ -670,7 +690,8 @@ pub fn notify_note_request_redaction_incomplete(
 /// the session's known password in the patterns; if anything could not be
 /// determined (sudo read, scope lookup, literal compile), the secrets known
 /// now are added to the session's kept literal set and the session is flagged
-/// "redaction incomplete".
+/// "redaction incomplete". The session's retained values are always part of
+/// the patterns.
 ///
 /// Returns the redactor and whether the lookup was incomplete. The flag is
 /// raised by [`apply_reconnect_redactor`] at swap time, under
@@ -690,8 +711,10 @@ pub fn redactor_for_reconnect(
             .clone()
             .or_else(|| session.safety.sudo_password.get().map(|p| (*p).clone()))
     };
-    let (redactor, compiled) =
-        redactor_with_secrets_checked(sudo_for_redactor.as_ref(), extension_secrets);
+    // Issue #2105: what left the byte-wise set stays in the patterns.
+    let mut patterns = extension_secrets.to_vec();
+    patterns.extend(session.redactor.retained_secrets());
+    let (redactor, compiled) = redactor_with_secrets_checked(sudo_for_redactor.as_ref(), &patterns);
     let incomplete = !(*sudo_complete && !lookup.incomplete && compiled) || extension_incomplete;
     if incomplete {
         session.redactor.add_secret_values(extension_secrets);

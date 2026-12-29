@@ -457,3 +457,151 @@ async fn test_rebuild_with_missing_server_row_oversized_secret_does_not_split_su
     assert!(!out.contains("ef tail"), "{out}");
     assert!(!out.contains("oversized-marker"), "{out}");
 }
+
+/// A session whose server row is missing, with a sudo password.
+fn deleted_server_session(sudo: &str) -> (SessionManager, Arc<crate::session::Session>) {
+    let manager = SessionManager::new();
+    let id = Uuid::new_v4();
+    let mut dummy = dummy_session(ServerId::new());
+    dummy.set_sudo_password_for_tests(Some(SecretString::from(sudo.to_string())));
+    manager.insert(id, Arc::new(dummy));
+    let session = manager.get(id).unwrap();
+    (manager, session)
+}
+
+/// Runs a rebuild of `session` with a missing row and `stored` as the stored
+/// sudo password.
+async fn rebuild_without_row(
+    manager: &SessionManager,
+    session: &crate::session::Session,
+    stored: &str,
+    extension: Option<&dyn SessionExtension>,
+) {
+    let credentials = Arc::new(InMemoryCredentialStore::new().with_secret(
+        &crate::server_credentials::sudo_password_credential_ref(session.server_id),
+        stored,
+    ));
+    rebuild_redactors_for_sessions(
+        manager,
+        &InMemoryProfileStore::new(),
+        credentials,
+        extension,
+        session.server_id,
+    )
+    .await;
+}
+
+fn assert_masked(session: &crate::session::Session, value: &str) {
+    let out = session.redactor.redact_text(&format!("v={value} end"));
+    assert_eq!(out, "v=[REDACTED] end");
+}
+
+/// Like [`assert_masked`], for a value that may be covered by more than one
+/// placeholder.
+fn assert_no_part_visible(session: &crate::session::Session, value: &str) {
+    let out = session.redactor.redact_text(&format!("v={value} end"));
+    for part in value.split(' ') {
+        assert!(!out.contains(part), "{out}");
+    }
+}
+
+/// Issue #2105: a known value that moved to the patterns because it lies
+/// inside the stored sudo password stays masked on its own after further
+/// rebuilds.
+#[tokio::test]
+async fn test_second_rebuild_keeps_value_that_left_the_byte_set() {
+    let (manager, session) = deleted_server_session("session-pw");
+    session
+        .redactor
+        .add_secret_values(&[SecretString::from("abc123".to_string())]);
+
+    for _ in 0..2 {
+        rebuild_without_row(&manager, &session, "lead gh abc123 ef tail", None).await;
+        assert_masked(&session, "abc123");
+        assert_masked(&session, "lead gh abc123 ef tail");
+    }
+}
+
+/// Issue #2105: a later sudo password inside a retained value must not cut it
+/// in pieces — a rebuild has the retained value in its patterns.
+#[tokio::test]
+async fn test_second_rebuild_masks_retained_value_containing_new_sudo_whole() {
+    let (manager, session) = deleted_server_session("session-pw");
+    session
+        .redactor
+        .add_secret_values(&[SecretString::from("ab INNER cd".to_string())]);
+
+    rebuild_without_row(&manager, &session, "lead ab INNER cd tail", None).await;
+    rebuild_without_row(&manager, &session, "INNER", None).await;
+    assert_no_part_visible(&session, "ab INNER cd");
+}
+
+/// Issue #2105: the same for a reconnect.
+#[tokio::test]
+async fn test_reconnect_masks_retained_value_containing_new_sudo_whole() {
+    let (manager, session) = deleted_server_session("session-pw");
+    session
+        .redactor
+        .add_secret_values(&[SecretString::from("ab INNER cd".to_string())]);
+    rebuild_without_row(&manager, &session, "lead ab INNER cd tail", None).await;
+
+    let lookup = crate::session_extension::ScopeLookup {
+        scope: None,
+        incomplete: false,
+    };
+    let sudo = (Some(SecretString::from("INNER".to_string())), true);
+    let (redactor, incomplete) =
+        crate::session_extension::redactor_for_reconnect(&session, &sudo, &lookup, &[], false);
+    crate::session::apply_reconnect_redactor(&session, redactor, incomplete, || {});
+    assert_no_part_visible(&session, "ab INNER cd");
+}
+
+/// Issue #2105: a redactor built before a value was retained (a reconnect
+/// overlapping a rebuild) does not unmask it.
+#[tokio::test]
+async fn test_redactor_built_without_retained_value_does_not_unmask_it() {
+    let (manager, session) = deleted_server_session("session-pw");
+    session
+        .redactor
+        .add_secret_values(&[SecretString::from("abc123".to_string())]);
+    rebuild_without_row(&manager, &session, "lead gh abc123 ef tail", None).await;
+
+    session.swap_redactor(Box::new(DefaultOutputRedactor::new()));
+    assert_masked(&session, "abc123");
+    let out = session
+        .redactor
+        .redact(&ssh_manager_core::ssh::CommandOutput {
+            stdout: b"abc123".to_vec(),
+            stderr: b"abc123".to_vec(),
+            exit_code: Some(0),
+            truncated: false,
+        });
+    assert_eq!(out.stdout, b"[REDACTED]");
+    assert_eq!(out.stderr, b"[REDACTED]");
+}
+
+/// Issue #2105: an extension secret inside the stored sudo password does not
+/// split it, and stays masked once the extension no longer reports it.
+#[tokio::test]
+async fn test_rebuild_with_missing_row_extension_secret_does_not_split_sudo() {
+    struct OneSecret;
+    impl SessionExtension for OneSecret {
+        fn known_secrets(&self, _scope: &ServerScope) -> Vec<SecretString> {
+            vec![SecretString::from("abc123".to_string())]
+        }
+    }
+    let (manager, session) = deleted_server_session("session-pw");
+
+    for _ in 0..2 {
+        rebuild_without_row(
+            &manager,
+            &session,
+            "lead gh abc123 ef tail",
+            Some(&OneSecret),
+        )
+        .await;
+        assert_masked(&session, "lead gh abc123 ef tail");
+    }
+    rebuild_without_row(&manager, &session, "other-pw", None).await;
+    assert_masked(&session, "abc123");
+}

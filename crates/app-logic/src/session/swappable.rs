@@ -44,6 +44,11 @@ pub struct SwappableRedactor {
     /// They survive a reconnect (the swap only replaces `inner`) and are
     /// masked before the pattern-based redactor runs.
     literal_secrets: std::sync::RwLock<Vec<Vec<u8>>>,
+    /// Issue #2105: values that left `literal_secrets` for the pattern
+    /// redactor. Never shrinks: every later rebuild and reconnect adds them to
+    /// its patterns, and they are also masked byte-wise *after* the pattern
+    /// redactor, so a redactor built without them cannot unmask them.
+    retained_secrets: std::sync::RwLock<Vec<secrecy::SecretString>>,
 }
 
 impl SwappableRedactor {
@@ -52,6 +57,7 @@ impl SwappableRedactor {
         Self {
             inner: std::sync::RwLock::new(Arc::from(redactor)),
             literal_secrets: std::sync::RwLock::new(Vec::new()),
+            retained_secrets: std::sync::RwLock::new(Vec::new()),
         }
     }
 
@@ -67,7 +73,8 @@ impl SwappableRedactor {
     /// Issue #635: replaces the pattern-based redactor **and** the literal
     /// secret set with exactly `secrets` (empty values ignored). Only the
     /// extension rebuild path calls this; every other swap (reconnect) keeps
-    /// the literal set add-only. Text stored already redacted is not touched.
+    /// the literal set add-only. Retained values are not affected. Text stored
+    /// already redacted is not touched.
     pub(super) fn replace_with_literals(
         &self,
         redactor: Box<dyn OutputRedactor>,
@@ -128,10 +135,21 @@ impl SwappableRedactor {
             .collect()
     }
 
-    /// Removes `secrets` from the literal set (the caller covers them by the
-    /// pattern redactor first).
-    pub fn remove_secret_values(&self, secrets: &[secrecy::SecretString]) {
+    /// Moves `secrets` from the literal set to the retained set (the caller
+    /// covers them by the pattern redactor first).
+    pub fn retain_as_patterns(&self, secrets: &[secrecy::SecretString]) {
         use secrecy::ExposeSecret;
+        let mut retained = write_tolerating_poison(&self.retained_secrets);
+        for secret in secrets {
+            let value = secret.expose_secret();
+            if !value.is_empty() && !retained.iter().any(|r| r.expose_secret() == value) {
+                retained.push(secret.clone());
+            }
+        }
+        // Longest first, like the literal set.
+        retained.sort_by_key(|r| std::cmp::Reverse(r.expose_secret().len()));
+        drop(retained);
+        // Removed only after they are retained: a reader never misses one.
         let mut known = write_tolerating_poison(&self.literal_secrets);
         known.retain(|k| {
             !secrets
@@ -140,9 +158,25 @@ impl SwappableRedactor {
         });
     }
 
+    /// The values every rebuilt redactor must include in its patterns.
+    pub fn retained_secrets(&self) -> Vec<secrecy::SecretString> {
+        read_tolerating_poison(&self.retained_secrets).clone()
+    }
+
     /// Replaces every literal secret in `bytes` with the redaction placeholder.
     fn mask_literals(&self, bytes: &[u8]) -> Vec<u8> {
         mask_literal_values(bytes, &read_tolerating_poison(&self.literal_secrets))
+    }
+
+    /// Like [`Self::mask_literals`], for the retained values.
+    fn mask_retained(&self, bytes: &[u8]) -> Vec<u8> {
+        use secrecy::ExposeSecret;
+        let retained = read_tolerating_poison(&self.retained_secrets);
+        let values: Vec<&[u8]> = retained
+            .iter()
+            .map(|r| r.expose_secret().as_bytes())
+            .collect();
+        mask_literal_values(bytes, &values)
     }
 }
 
@@ -157,12 +191,16 @@ impl OutputRedactor for SwappableRedactor {
             exit_code: output.exit_code,
             truncated: output.truncated,
         };
-        self.current().redact(&masked)
+        let mut redacted = self.current().redact(&masked);
+        redacted.stdout = self.mask_retained(&redacted.stdout);
+        redacted.stderr = self.mask_retained(&redacted.stderr);
+        redacted
     }
 
     fn redact_text(&self, text: &str) -> String {
         let masked = String::from_utf8_lossy(&self.mask_literals(text.as_bytes())).into_owned();
-        self.current().redact_text(&masked)
+        let redacted = self.current().redact_text(&masked);
+        String::from_utf8_lossy(&self.mask_retained(redacted.as_bytes())).into_owned()
     }
 
     fn redact_display_text(

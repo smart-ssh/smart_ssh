@@ -308,7 +308,9 @@ cannot be read, the session's server row is gone (non-local server deleted
 during the session; the sudo password the session knows stays masked), or a
 secret cannot be compiled into a pattern, the session
 keeps masking what it already knew (a rebuild extends the set instead of
-replacing it), masks at least the server-level secrets, and shows one chat
+replacing it; a value that has to move from the byte-wise set to the
+patterns, because it lies inside a sudo password, is kept for every later
+rebuild and reconnect of the session), masks at least the server-level secrets, and shows one chat
 notice `REDACTION_INCOMPLETE`. The sessionless note summary uses the same
 lookup and shows the same notice once (via the note-shrink failure toast). If
 the profile store fails while the server
