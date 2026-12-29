@@ -189,6 +189,7 @@ impl SftpSession for MismatchSftp {
                 group: None,
                 is_symlink: false,
                 is_regular_file: Some(true),
+                size_reported: true,
             }),
             StatResult::Fails => Err(SshError::ChannelError("stat nicht möglich".to_string())),
         }

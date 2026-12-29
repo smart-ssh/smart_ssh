@@ -10,7 +10,7 @@ use crate::ids::SessionId;
 use crate::status::ConnectionStatus;
 
 /// Antwort auf `host-key-verification-needed` (Spec 0007, Abschnitt 4:
-/// `confirm_host_key(session_id, decision: Trust | Reject)`).
+/// `confirm_host_key(session_id, prompt_id, decision: Trust | Reject)`).
 ///
 /// `#[serde(tag = "decision", rename_all = "camelCase")]` statt Serdes
 /// Standard-Außen-Tagging: ergibt `{"decision": "trust"}` statt
@@ -43,6 +43,11 @@ pub enum ActionUserDecision {
     Deny,
     EditThenApprove {
         command: String,
+        /// Issue #2123: the token (`ConfirmationExplanationDto::
+        /// outgoing_preview_token`) of the preview the card displayed for
+        /// `command`, `None` if it showed none. The edit only runs when the
+        /// preview computed now has the same token.
+        shown_preview_token: Option<String>,
     },
     /// Issue #1019: internal deny after a reconnect; never sent by the frontend.
     #[serde(skip_deserializing)]

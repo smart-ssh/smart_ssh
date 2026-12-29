@@ -65,6 +65,8 @@ pub(crate) struct Escalation {
 
 const INJECTION_CODE: &str = "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM";
 pub(crate) const SERVER_TAGS_UNAVAILABLE_CODE: &str = "FILTER_SERVER_TAGS_UNAVAILABLE";
+pub(crate) const SERVER_TAGS_UNAVAILABLE_REASON: &str =
+    "Die aktuellen Server-Tags konnten nicht gelesen werden – erfordert Bestätigung";
 pub(crate) const SHELL_NOT_POSIX_CODE: &str = "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM";
 const NOT_ASSESSABLE_CODE: &str = "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM";
 
@@ -240,13 +242,12 @@ pub(crate) fn escalate(engine: Decision, facts: &EscalationFacts) -> Escalation 
             "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM",
         );
     }
-    // 11. Server tags could not be read (issue #843). Added last: the codes
-    // of the earlier steps win.
+    // 11. Server tags could not be read (issue #843). The codes of the earlier
+    // steps win.
     if auto(&out) && facts.server_tags_unavailable {
         apply(
             &mut out,
-            "Die aktuellen Server-Tags konnten nicht gelesen werden – erfordert Bestätigung"
-                .to_string(),
+            SERVER_TAGS_UNAVAILABLE_REASON.to_string(),
             SERVER_TAGS_UNAVAILABLE_CODE,
         );
     }

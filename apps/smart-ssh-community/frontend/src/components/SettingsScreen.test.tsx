@@ -43,6 +43,7 @@ vi.mock("../api/api", async () =>
         token: "",
         confirmTimeoutSecs: 120,
         startError: null,
+        markerNotStored: false,
         running: false,
         allowedServerIds: [],
       }),

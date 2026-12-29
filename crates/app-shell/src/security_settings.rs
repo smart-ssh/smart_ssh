@@ -12,7 +12,6 @@
 
 use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
-use tauri_plugin_store::StoreExt;
 
 use app_logic::error::{CommandError, CommandResult, ResultCodeExt};
 use app_logic::security_settings::LegacySettingsFile;
@@ -82,42 +81,49 @@ pub(crate) async fn set_all<R: Runtime>(
         .or_code(FAILED)
 }
 
-/// `settings.json` as the old home of the security settings: read and remove
-/// only.
+/// `settings.json` as the old home of the security settings: read from disk
+/// only. The move never writes it; [`remove_from_file`] does, later.
 struct LegacySettingsJson<'a, R: Runtime> {
     app: &'a AppHandle<R>,
 }
 
 impl<R: Runtime> LegacySettingsFile for LegacySettingsJson<'_, R> {
     fn read_security_entries(&self) -> CommandResult<Vec<(String, Value)>> {
-        // The store plugin loads a truncated or unparsable file as an empty
-        // store. That must not look like "nothing to move": the move would be
-        // marked done and the values lost for good.
+        // Read from the file, not from the store plugin's cache: the plugin
+        // may not be registered yet, and its cache can hold a value the
+        // webview set in this process that was never the user's. A truncated
+        // or unparsable file is an error, not "nothing to move": the move
+        // would be marked done and the values lost for good.
         let path = crate::settings_store::settings_store_path(self.app)
             .or_code("SETTINGS_STORE_UNAVAILABLE")?;
-        crate::settings_store::check_file_loadable(&path)?;
-        let store = self
-            .app
-            .store(crate::settings_store::settings_store_file())
-            .or_code("SETTINGS_STORE_FAILED")?;
-        Ok(store
-            .entries()
-            .into_iter()
-            .filter(|(key, _)| is_moved_key(key))
-            .collect())
-    }
-
-    fn remove_keys(&self, keys: &[String]) -> CommandResult<()> {
-        crate::settings_store::update(self.app, |changes| {
-            for key in keys {
-                changes.delete(key);
-            }
-        })
+        Ok(crate::settings_store::read_file_entries(&path)?
+            .map(|map| {
+                map.into_iter()
+                    .filter(|(key, _)| is_moved_key(key))
+                    .collect()
+            })
+            .unwrap_or_default())
     }
 }
 
-/// The one-time move (see `app_logic::security_settings`). Runs once the
-/// database is open and the store plugin exists, before any reader.
+/// Managed once the store plugin is registered. `app.store()` panics without
+/// the plugin, and Tauri offers no way to ask for it, so the removal step
+/// asks for this marker.
+struct StorePluginRegistered;
+
+/// Records that the store plugin is registered. Called where the plugin
+/// registration succeeded: at the start in keychain mode, after the unlock in
+/// master-password mode.
+pub(crate) fn mark_store_plugin_registered<R: Runtime>(app: &impl Manager<R>) {
+    app.manage(StorePluginRegistered);
+}
+
+/// The one-time move (see `app_logic::security_settings`): reads the file
+/// from disk and writes the database; never touches `settings.json` or the
+/// store plugin, so it runs once the database is open and, in master-password
+/// mode, before the store plugin exists. Returns the keys the file still
+/// holds (to be removed by [`remove_from_file`]), or `None` if the move is not
+/// complete.
 ///
 /// A failure is logged and the marker stays unset. Until a later start
 /// completes the move, [`get`] and [`set_all`] fail, so every reader takes
@@ -125,36 +131,78 @@ impl<R: Runtime> LegacySettingsFile for LegacySettingsJson<'_, R> {
 /// opinion, tags and MCP settings report an error) instead of running on
 /// defaults, and no write is overwritten by the retry. The old file is never
 /// used as a source before the marker is set.
-pub(crate) async fn migrate_at_start<R: Runtime>(app: &AppHandle<R>) {
+pub(crate) async fn move_into_database<R: Runtime>(app: &AppHandle<R>) -> Option<Vec<String>> {
     let Ok(db) = store(app) else {
-        return;
+        return None;
     };
-    if let Err(err) =
-        app_logic::security_settings::migrate_security_settings(&db, &LegacySettingsJson { app })
-            .await
+    match app_logic::security_settings::migrate_security_settings(&db, &LegacySettingsJson { app })
+        .await
     {
-        tracing::error!(error = %err, "the security settings could not be moved into the database; retried at the next start");
+        Ok(keys) => Some(keys),
+        Err(err) => {
+            tracing::error!(error = %err, "the security settings could not be moved into the database; retried at the next start");
+            None
+        }
+    }
+}
+
+/// Removes `keys` from `settings.json`. Does nothing while the store plugin
+/// is not registered (see [`StorePluginRegistered`]): the keys are in the
+/// database already, and the next start removes them. A failed removal is
+/// logged and retried at the next start.
+pub(crate) fn remove_from_file<R: Runtime>(app: &AppHandle<R>, keys: &[String]) {
+    if keys.is_empty() || app.try_state::<StorePluginRegistered>().is_none() {
+        return;
+    }
+    let result = crate::settings_store::update(app, |changes| {
+        for key in keys {
+            changes.delete(key);
+        }
+    });
+    if let Err(err) = result {
+        tracing::warn!(
+            code = err.code.unwrap_or("none"),
+            "removing the stale security settings from settings.json failed; retried at the next start"
+        );
     }
 }
 
 /// Setup in keychain mode: the database is open and the store plugin exists.
 /// Before any reader (idle timer, MCP autostart, connect). Locked (master
-/// password): nothing to do here, [`apply_after_unlock`] does it.
+/// password): nothing to do here, [`move_after_unlock`] does it.
 pub(crate) fn migrate_in_setup(app: &AppHandle) {
     if app.try_state::<SecurityStoreHandle>().is_some() {
-        tauri::async_runtime::block_on(migrate_at_start(app));
+        // Keychain mode: the plugin was registered when the app was built.
+        mark_store_plugin_registered(app);
+        if let Some(keys) = tauri::async_runtime::block_on(move_into_database(app)) {
+            remove_from_file(app, &keys);
+        }
     }
 }
 
-/// Master-password mode, after the unlock registered the store plugin and the
-/// state: makes the security store available to the readers, moves the
-/// settings, then applies the stored idle timeout (issue #1193), which
-/// the setup could not read yet.
-pub(crate) async fn apply_after_unlock(app: &AppHandle) {
+/// Master-password mode, after the unlock managed the state and **before**
+/// the store plugin is registered (and before the gate opens): makes the
+/// security store available to the readers and moves the settings. Before
+/// the plugin, so the webview cannot write `settings.json` ahead of the
+/// move. Returns the keys still to be removed from the file, `None` if the
+/// move is not complete.
+pub(crate) async fn move_after_unlock(app: &AppHandle) -> Option<Vec<String>> {
     app.manage(SecurityStoreHandle(
         app.state::<AppState>().security_store.clone(),
     ));
-    migrate_at_start(app).await;
+    move_into_database(app).await
+}
+
+/// Master-password mode, after the plugins are registered: removes what the
+/// move left in `settings.json` (a failed removal is retried at the next
+/// start), then applies the stored idle timeout (issue #1193), which the
+/// setup could not read yet. `moved` is the result of [`move_after_unlock`];
+/// after a failed move nothing is removed, the next start retries the move
+/// before the plugin exists.
+pub(crate) async fn finish_after_unlock(app: &AppHandle, moved: Option<Vec<String>>) {
+    if let Some(keys) = moved {
+        remove_from_file(app, &keys);
+    }
     crate::elevated_sftp::idle::reload_stored(app);
 }
 
@@ -208,11 +256,22 @@ mod tests {
     use super::*;
     use crate::first_run_notice::test_support::{lock, test_app};
     use serde_json::json;
+    use tauri_plugin_store::StoreExt;
 
     fn file_value(app: &AppHandle<tauri::test::MockRuntime>, key: &str) -> Option<Value> {
         app.store(crate::settings_store::settings_store_file())
             .unwrap()
             .get(key)
+    }
+
+    /// The move and the removal as keychain mode runs them (plugin registered).
+    async fn move_and_clean(app: &AppHandle<tauri::test::MockRuntime>) -> bool {
+        mark_store_plugin_registered(app);
+        let moved = move_into_database(app).await;
+        if let Some(keys) = &moved {
+            remove_from_file(app, keys);
+        }
+        moved.is_some()
     }
 
     fn clean_file(app: &AppHandle<tauri::test::MockRuntime>) {
@@ -305,12 +364,14 @@ mod tests {
         file.set("mcpServerEnabled", json!(true));
         file.set("mcpServerToken", json!("legacy-token"));
         file.set("chatSessionRetentionDays", json!(30));
+        // The move reads the file, not the cache: put it on disk first.
+        file.save().unwrap();
         let db = store(&handle).unwrap();
         tauri::async_runtime::block_on(db.reset_settings_move()).unwrap();
         // Before the move the database holds no values: nothing is readable.
         assert!(get(&handle, "redRiskAlwaysConfirm").is_err());
 
-        tauri::async_runtime::block_on(migrate_at_start(&handle));
+        tauri::async_runtime::block_on(move_and_clean(&handle));
 
         assert_eq!(
             get(&handle, "redRiskAlwaysConfirm").unwrap(),
@@ -340,12 +401,13 @@ mod tests {
             .unwrap()
             .set_settings_blocking(&[("redRiskAlwaysConfirm", json!(true))])
             .unwrap();
-        handle
+        let edited = handle
             .store(crate::settings_store::settings_store_file())
-            .unwrap()
-            .set("redRiskAlwaysConfirm", json!(false));
+            .unwrap();
+        edited.set("redRiskAlwaysConfirm", json!(false));
+        edited.save().unwrap(); // the cleanup looks at the file on disk
         assert!(crate::risk_second_opinion::red_risk_always_confirm(&handle));
-        tauri::async_runtime::block_on(migrate_at_start(&handle));
+        tauri::async_runtime::block_on(move_and_clean(&handle));
         assert!(crate::risk_second_opinion::red_risk_always_confirm(&handle));
         assert_eq!(file_value(&handle, "redRiskAlwaysConfirm"), None);
 
@@ -355,6 +417,77 @@ mod tests {
             .store(crate::settings_store::settings_store_file())
             .unwrap()
             .delete("chatSessionRetentionDays");
+    }
+
+    /// Issue #2111: the move reads `settings.json` from disk, not the store
+    /// plugin's cache. The cache is loaded first and stays empty; only the
+    /// file holds the entry, as before the plugin is registered at an unlock.
+    #[test]
+    fn test_2111_the_move_reads_the_file_on_disk_not_the_plugin_cache() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        clean_file(&handle);
+        let cache = handle
+            .store(crate::settings_store::settings_store_file())
+            .unwrap();
+        assert_eq!(cache.get("redRiskAlwaysConfirm"), None);
+        let path = crate::settings_store::settings_store_path(&handle).unwrap();
+        let before = std::fs::read(&path).ok();
+        std::fs::write(&path, br#"{"redRiskAlwaysConfirm": false}"#).unwrap();
+        let db = store(&handle).unwrap();
+        tauri::async_runtime::block_on(db.reset_settings_move()).unwrap();
+
+        let moved = tauri::async_runtime::block_on(move_and_clean(&handle));
+
+        match before {
+            Some(bytes) => std::fs::write(&path, bytes).unwrap(),
+            None => {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+        assert!(moved);
+        assert_eq!(
+            get(&handle, "redRiskAlwaysConfirm").unwrap(),
+            Some(json!(false)),
+            "the value that only the file holds is moved"
+        );
+        clean_file(&handle);
+    }
+
+    /// Review of #2111: in master-password mode the first pass runs before the
+    /// store plugin is registered; `app.store()` panics there. A moved key
+    /// left in the file (the normal upgrade case) must not reach it.
+    #[test]
+    fn test_2111_the_first_pass_without_the_store_plugin_does_not_touch_it() {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        let _guard = lock();
+        let app = mock_builder()
+            .build(mock_context(noop_assets()))
+            .expect("mock app without the store plugin");
+        let handle = app.handle().clone();
+        test_support::manage(&handle);
+        let path = crate::settings_store::settings_store_path(&handle).unwrap();
+        let before = std::fs::read(&path).ok();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, br#"{"redRiskAlwaysConfirm": false}"#).unwrap();
+
+        let moved = tauri::async_runtime::block_on(move_into_database(&handle));
+        // The cleanup pass before the plugin exists must not reach for it.
+        remove_from_file(&handle, moved.as_deref().unwrap_or_default());
+
+        let after = std::fs::read(&path).unwrap();
+        match before {
+            Some(bytes) => std::fs::write(&path, bytes).unwrap(),
+            None => {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+        assert_eq!(moved, Some(vec!["redRiskAlwaysConfirm".to_string()]));
+        assert_eq!(
+            after, br#"{"redRiskAlwaysConfirm": false}"#,
+            "the file is left for the pass after the plugin registration"
+        );
     }
 
     /// A failed write leaves the file untouched and sets no marker; until the
@@ -374,7 +507,7 @@ mod tests {
         tauri::async_runtime::block_on(db.reset_settings_move()).unwrap();
         tauri::async_runtime::block_on(db.fail_inserts_into("security_settings")).unwrap();
 
-        tauri::async_runtime::block_on(migrate_at_start(&handle));
+        tauri::async_runtime::block_on(move_and_clean(&handle));
 
         assert_eq!(
             file_value(&handle, "redRiskAlwaysConfirm"),
@@ -409,7 +542,7 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, damaged).unwrap();
 
-        tauri::async_runtime::block_on(migrate_at_start(&handle));
+        tauri::async_runtime::block_on(move_and_clean(&handle));
 
         assert_eq!(std::fs::read(&path).unwrap(), damaged);
         assert!(

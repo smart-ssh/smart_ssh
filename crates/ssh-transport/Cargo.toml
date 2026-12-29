@@ -46,6 +46,11 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
+# Issue #2336: `CloseHandle` is called directly so that an error reported on
+# close fails a backup instead of vanishing in `Drop`.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation"] }
+
 [dev-dependencies]
 rand = { workspace = true }
 tempfile = { workspace = true }

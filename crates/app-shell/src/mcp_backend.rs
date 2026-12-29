@@ -324,6 +324,7 @@ async fn propose_through_capture(
 /// → vom Nutzer abgelehnt.
 ///
 /// Also the `ApprovalObserver` of the same call: it reports the user's approval
+/// (for an edited command only once the edit passed the filter again)
 /// through the `ApprovalSignal` to the MCP call (ending its timeout, issue
 /// #1630) and triggers the "confirmation pending" notice.
 struct CaptureEmitter<'a> {
@@ -351,13 +352,18 @@ struct CommandFeed {
     /// because the action ended or was cancelled); a later cancel is a no-op
     /// (issue #1652).
     ended: Arc<std::sync::atomic::AtomicBool>,
+    /// The ids a cancel was remembered for (written by the cancel handle,
+    /// drained by `end`). The action may end under another id than the one
+    /// the handle was issued for (an edited command is reported under a new
+    /// id), so `end` cannot rely on the current `action_id`.
+    remembered: Arc<std::sync::Mutex<std::collections::HashSet<uuid::Uuid>>>,
 }
 
 impl CommandFeed {
-    /// Marks the action as over and drops a cancel remembered for it.
+    /// Marks the action as over and drops every cancel remembered for it.
     fn end(&self) {
         self.ended.store(true, std::sync::atomic::Ordering::SeqCst);
-        if let Some(id) = *lock_tolerating_poison(&self.action_id) {
+        for id in lock_tolerating_poison(&self.remembered).drain() {
             self.cancellations.forget(&id);
         }
     }
@@ -382,6 +388,7 @@ impl<'a> CaptureEmitter<'a> {
             cancellations,
             action_id: std::sync::Mutex::new(None),
             ended: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            remembered: Arc::default(),
         });
         Self {
             command,
@@ -485,6 +492,7 @@ impl ApprovalObserver for CaptureEmitter<'_> {
                 let action_id = (*lock_tolerating_poison(&feed.action_id))?;
                 let cancellations = feed.cancellations.clone();
                 let ended = feed.ended.clone();
+                let remembered = feed.remembered.clone();
                 Some(mcp_server::Approval::Command {
                     action_id,
                     // The path of the stop button (Spec 0027).
@@ -495,6 +503,7 @@ impl ApprovalObserver for CaptureEmitter<'_> {
                         if ended.load(SeqCst) {
                             return;
                         }
+                        lock_tolerating_poison(&remembered).insert(action_id);
                         cancellations.resolve_or_remember(action_id, ());
                         // The action ended meanwhile: nothing will pick it up.
                         if ended.load(SeqCst) {
@@ -573,6 +582,9 @@ fn format_action_result(result: &serde_json::Value) -> String {
 
 #[cfg(test)]
 mod tests_approval_wiring;
+
+#[cfg(test)]
+mod tests_blocked_edit;
 
 #[cfg(test)]
 mod tests_fenced_error;
@@ -964,6 +976,28 @@ mod tests {
             serde_json::json!({ "result": { "kind": "command" } }),
         );
         cancel();
+        assert_eq!(cancellations.remembered_len(), 0);
+    }
+
+    /// Issue #2333: a cancel issued for one id leaves nothing behind when the
+    /// action ends under another id (an edited command gets a new one).
+    #[test]
+    fn test_issue_2333_cancel_is_forgotten_when_the_action_ends_under_another_id() {
+        let inner = TestEmitter::default();
+        let cancellations = Arc::new(app_logic::confirmation::ConfirmationRegistry::new());
+        let (tx, mut rx) = mcp_server::ApprovalSignal::channel();
+        let capture = CaptureEmitter::new(&inner, tx, Some(cancellations.clone()));
+        let proposed = |id: uuid::Uuid| serde_json::json!({ "actionId": id.to_string(), "decision": { "Confirm": { "reason": "r", "code": "c" } } });
+        capture.emit_event("chat-action-proposed", proposed(uuid::Uuid::new_v4()));
+        capture.action_approved();
+        let Ok(mcp_server::Approval::Command { cancel, .. }) = rx.try_recv() else {
+            panic!("expected a command approval");
+        };
+        cancel();
+        assert_eq!(cancellations.remembered_len(), 1);
+        // The edited command is reported under a new id and ends there.
+        capture.emit_event("chat-action-proposed", proposed(uuid::Uuid::new_v4()));
+        drop(capture);
         assert_eq!(cancellations.remembered_len(), 0);
     }
 

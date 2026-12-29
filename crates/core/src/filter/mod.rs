@@ -36,6 +36,9 @@ mod property_tests;
 mod shell_syntax_equivalence;
 
 #[cfg(test)]
+mod tests_allow_precision;
+
+#[cfg(test)]
 mod tests_ambiguous_overlong;
 
 pub use combined::CombinedPolicySource;

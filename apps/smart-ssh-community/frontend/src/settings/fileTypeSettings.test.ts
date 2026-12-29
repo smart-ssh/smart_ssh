@@ -1,16 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
-const storeGet = vi.fn();
-const storeSet = vi.fn();
-const storeSave = vi.fn();
+const invokeMock = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
 
-vi.mock("../i18n", () => ({
-  setUiPreference: (key: string, value: unknown) => storeSet(key, value),
-  settingsStore: () => Promise.resolve({ get: storeGet, set: storeSet, save: storeSave }),
-}));
-
-// Import erst NACH dem Mock, damit `settingsStore` bereits ersetzt ist.
-const { appForFileName, loadFileTypeApps, normalizeExtension, saveFileTypeApps } = await import(
+const { appForFileName, isValidExtension, loadFileTypeApps, normalizeExtension,
+  pickFileTypeProgram,
+  removeFileTypeProgram,
+} = await import(
   "./fileTypeSettings"
 );
 
@@ -27,32 +23,62 @@ describe("normalizeExtension", () => {
   });
 });
 
+describe("isValidExtension", () => {
+  it("follows the backend rule", () => {
+    for (const ok of ["conf", ".CONF", " .log "]) expect(isValidExtension(ok)).toBe(true);
+    for (const bad of ["", " ", ".", "a.b", "a/b", "a\\b", "a b", "a\nb", "a\u0007"]) {
+      expect(isValidExtension(bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+});
+
 describe("loadFileTypeApps", () => {
+  it("reads the list from the backend, not from the settings store", async () => {
+    invokeMock.mockResolvedValue({});
+    await loadFileTypeApps();
+    expect(invokeMock).toHaveBeenCalledWith("list_file_type_programs");
+  });
+
   it("returns an empty object when nothing is stored", async () => {
-    storeGet.mockResolvedValue(undefined);
+    invokeMock.mockResolvedValue(undefined);
     expect(await loadFileTypeApps()).toEqual({});
   });
 
   it("normalizes stored keys and keeps only non-empty string values", async () => {
-    storeGet.mockResolvedValue({ CONF: "/usr/bin/code", ".log": "", "  ": "/bin/x" });
+    invokeMock.mockResolvedValue({ CONF: "/usr/bin/code", ".log": "", "  ": "/bin/x" });
     expect(await loadFileTypeApps()).toEqual({ ".conf": "/usr/bin/code" });
   });
 
   it("treats a non-object (e.g. an array) as if nothing were stored", async () => {
-    storeGet.mockResolvedValue([".conf", "/usr/bin/code"]);
+    invokeMock.mockResolvedValue([".conf", "/usr/bin/code"]);
     expect(await loadFileTypeApps()).toEqual({});
   });
 
   it("ignores a non-string value (corrupted settings.json)", async () => {
-    storeGet.mockResolvedValue({ ".conf": 42 });
+    invokeMock.mockResolvedValue({ ".conf": 42 });
     expect(await loadFileTypeApps()).toEqual({});
   });
 });
 
-describe("saveFileTypeApps", () => {
-  it("writes and saves the given map", async () => {
-    await saveFileTypeApps({ ".conf": "/usr/bin/code" });
-    expect(storeSet).toHaveBeenCalledWith("fileTypeDefaultApps", { ".conf": "/usr/bin/code" });
+describe("the program of a file type (issue #2111)", () => {
+  it("is chosen only through the backend picker, which gets no path", async () => {
+    invokeMock.mockResolvedValue("/usr/bin/code");
+    expect(await pickFileTypeProgram(".conf", "Select")).toBe("/usr/bin/code");
+    expect(invokeMock).toHaveBeenCalledWith("pick_file_type_program", {
+      extension: ".conf",
+      title: "Select",
+    });
+  });
+
+  it("returns null when the picker was cancelled", async () => {
+    invokeMock.mockResolvedValue(null);
+    expect(await pickFileTypeProgram(".conf", "Select")).toBeNull();
+  });
+
+  it("is removed through the backend", async () => {
+    invokeMock.mockResolvedValue(null);
+    await removeFileTypeProgram(".conf");
+    expect(invokeMock).toHaveBeenCalledWith("remove_file_type_program", { extension: ".conf" });
   });
 });
 

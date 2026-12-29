@@ -9,7 +9,7 @@ use std::future::Future;
 use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::ssh::{ConnectLog, ConnectStepSnapshot, HostKeyDecision, HostKeyStore};
 
-use crate::confirmation::{ConfirmationRegistry, RegistrationGeneration};
+use crate::confirmation::{ConfirmationRegistry, RegistrationGeneration, ResolveRefusal};
 use crate::dto::HostKeyUserDecision;
 use crate::error::{CommandError, CommandResult};
 use crate::events::{
@@ -41,6 +41,40 @@ pub fn hop_server_name(chain: &[(String, u16, String)], host: &str, port: u16) -
     names.all(|n| n == first).then(|| first.clone())
 }
 
+/// Code of an answer to a host key prompt that was replaced by a newer one.
+pub const HOST_KEY_PROMPT_SUPERSEDED: &str = "HOST_KEY_PROMPT_SUPERSEDED";
+
+/// Applies the user's answer to the prompt `prompt_id` (the id the dialog
+/// was opened with). An answer trusts only the prompt it was given for: if a
+/// newer connect under the same session id registered another key since, the
+/// answer is refused with [`HOST_KEY_PROMPT_SUPERSEDED`], nothing is trusted
+/// and the newer prompt stays pending for its own dialog.
+pub fn answer_host_key_prompt(
+    confirmations: &ConfirmationRegistry<SessionId, HostKeyUserDecision>,
+    session_id: SessionId,
+    prompt_id: u64,
+    decision: HostKeyUserDecision,
+) -> CommandResult<()> {
+    confirmations
+        .resolve_if_current(
+            &session_id,
+            RegistrationGeneration::from_u64(prompt_id),
+            decision,
+        )
+        .map_err(|refusal| match refusal {
+            ResolveRefusal::NotPending(msg) => {
+                CommandError::with_code(msg, "CONFIRMATION_NOT_PENDING")
+            }
+            ResolveRefusal::Superseded => CommandError::with_code(
+                "Die Host-Key-Abfrage wurde durch eine neuere ersetzt; bitte die aktuelle beantworten",
+                HOST_KEY_PROMPT_SUPERSEDED,
+            ),
+        })
+}
+
+/// Error code of a connect refused while the host key store needs a restart.
+pub const HOST_KEYS_RESTART_REQUIRED: &str = "HOST_KEYS_RESTART_REQUIRED";
+
 /// What the flow needs from its surroundings.
 pub struct HostKeyFlowContext<'a> {
     pub session_id: SessionId,
@@ -68,8 +102,10 @@ pub struct HostKeyFlowContext<'a> {
 /// user trusted the key, it is stored, and the caller retries with the same
 /// target. Every other end is an error that already carries the step log:
 /// `SSH_HOST_KEY_NOT_TRUSTED` (automatic reconnect or reject),
-/// `SSH_HOST_KEY_CONFIRM_TIMEOUT`, `SSH_CONNECTION_ABANDONED` and
-/// `SSH_CONNECT_CANCELLED` (`cancel` resolved while waiting).
+/// `SSH_HOST_KEY_CONFIRM_TIMEOUT`, `SSH_CONNECTION_ABANDONED`,
+/// `SSH_CONNECT_CANCELLED` (`cancel` resolved while waiting) and
+/// `HOST_KEYS_RESTART_REQUIRED` (the store could not reload its keys after an
+/// import; no prompt is shown).
 pub async fn resolve_pending_host_key(
     ctx: HostKeyFlowContext<'_>,
     host: String,
@@ -78,6 +114,16 @@ pub async fn resolve_pending_host_key(
     decision: HostKeyDecision,
     cancel: impl Future<Output = ()>,
 ) -> CommandResult<()> {
+    if ctx.host_key_store.restart_required() {
+        // The stored keys could not be reloaded after an import: the check
+        // refused this host without knowing what is stored, so neither a
+        // "changed key" warning nor a trust prompt would be true.
+        return Err(CommandError::with_code(
+            format!("Verbindung zu {host}:{port} nicht möglich (gespeicherte Host-Keys nicht ladbar, Neustart nötig)"),
+            HOST_KEYS_RESTART_REQUIRED,
+        )
+        .with_connect_log(ctx.attempt_log.snapshot()));
+    }
     if !ctx.interactive {
         // Issue #356, Spec 0107 §8: an automatic attempt
         // never opens the host key dialog and never trusts

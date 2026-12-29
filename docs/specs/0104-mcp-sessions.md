@@ -137,6 +137,11 @@ Früher Ist-Stand vor dieser Spec; kein Verhalten.
   Nutzer-Tabs fragt die Oberfläche vor dem Schließen nach (Spec 0017). War
   die Bestätigung schon entschieden, ändert das Schließen nichts daran.
 
+- Beim Schließen eines MCP-Tabs fragt die App die KI nie nach einem
+  Notiz-Vorschlag (Spec 0010) und zeigt auch den Kürzungs-Hinweis für große
+  Notizen (Spec 0057, §4.2) nicht; die Titelvergabe (Spec 0034) bleibt
+  unberührt.
+
 ## 6. Sicherheitszusagen
 
 - Jede MCP-Aktion läuft über denselben Pfad wie bisher: erzwungene
@@ -169,6 +174,8 @@ Früher Ist-Stand vor dieser Spec; kein Verhalten.
   getrennt; zwei gleichzeitige Anfragen desselben Schlüssels bauen genau
   eine Verbindung auf, andere Schlüssel warten nicht.
 - Nutzer-Eingaben werden nur für MCP-Sitzungen abgelehnt.
+- Schließen eines MCP-Tabs mit ausgeführten Befehlen: keine Notiz-Anfrage,
+  weder Notiz- noch Kürzungs-Vorschlag.
 - Ein zu langer Client-Name wird gekürzt, Namen mit gleichem Anfang bis
   zur Grenze ergeben denselben Schlüssel, Multi-Byte-Namen führen nicht zum
   Absturz. Bei erreichter Höchstzahl: Fehler, kein Eintrag, kein Tab;

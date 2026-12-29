@@ -1,10 +1,10 @@
 //! Atomic file replacement (Spec 0109, X3, ADR 0134 decision 11).
 //!
-//! The shared helper for every write of the backup feature: write to a
+//! The helper for writing backup files: write to a
 //! temporary file in the **same directory**, flush it to disk, rename it over
 //! the target, sync the directory. At any failing step the target is either
 //! the complete old file or the complete new one, and the temporary file is
-//! removed. The three older local copies are not migrated by this module.
+//! removed.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -26,6 +26,8 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     write_atomically_with(path, bytes, &mut |_| Ok(()))
 }
 
+/// [`write_atomically`] with a hook that runs before each [`Step`]; an error
+/// from it aborts at that step (tests).
 pub(crate) fn write_atomically_with(
     path: &Path,
     bytes: &[u8],

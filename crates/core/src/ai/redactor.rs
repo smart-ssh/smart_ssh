@@ -14,8 +14,7 @@ pub trait OutputRedactor: Send + Sync {
 
     /// Wendet dieselben Muster wie [`Self::redact`] auf eine reine
     /// Textzeichenkette an — für Stellen, die kein `CommandOutput` haben
-    /// (z. B. das ausgeführte Kommando selbst, das bisher unredigiert
-    /// geloggt wurde, unabhängiger Review-Pass Spec 0016).
+    /// (z. B. das ausgeführte Kommando selbst).
     fn redact_text(&self, text: &str) -> String;
 }
 
@@ -62,14 +61,14 @@ pub struct DefaultOutputRedactor {
 /// Ein Muster plus die Ersetzung, mit der ein Treffer überschrieben wird.
 /// Für die meisten eingebauten Muster ist das schlicht der globale
 /// [`REDACTED_PLACEHOLDER`] (der komplette Treffer verschwindet). Für
-/// DB-Connection-Strings (Diagnose-Folge-Fix, 2026-09) reicht das nicht:
+/// DB-Connection-Strings reicht das nicht:
 /// nur das Passwort-Segment zwischen `:` und `@` soll weg, Schema/
 /// Nutzername/Host/Datenbank sollen lesbar bleiben — dafür nutzt die
 /// `regex`-Crate `$name`-Platzhalter in der Ersetzungszeichenkette, die
 /// auf benannte Capture-Groups im Muster zurückgreifen (s. das
 /// DB-Connection-String-Muster in `built_in_patterns()`). Das erfordert
 /// ein individuelles
-/// `replacement` pro Muster statt des bisherigen einzigen globalen
+/// `replacement` pro Muster statt eines einzigen globalen
 /// `REDACTED_PLACEHOLDER`-Aufrufs in `redact_bytes`.
 pub(super) struct PatternRule {
     pub(super) regex: Regex,
@@ -109,12 +108,12 @@ impl Default for DefaultOutputRedactor {
 /// `ai_providers::request_logging`, `mcp_server::tool_server`).
 ///
 /// **Schwächer als der Redactor einer Sitzung, und das ist zu wissen
-/// wichtig** (spec-reviewer-Fund, Runde 1 zu Spec 0094): Hier laufen nur
+/// wichtig**: Hier laufen nur
 /// die eingebauten Muster ([`DefaultOutputRedactor::new`]). Der
 /// Session-Redactor wird dagegen mit
 /// [`DefaultOutputRedactor::with_extra_patterns`] gebaut und kennt
 /// zusätzlich das **Sudo-Passwort dieses Servers**
-/// (`app_shell::commands::connect`, `app_shell::commands::notes`). Ein
+/// (`app_logic::session_extension`). Ein
 /// Kommando, das genau dieses Passwort enthält, bleibt auf einer
 /// `debug`-Zeile, die über diesen Weg redigiert wird, im Klartext stehen.
 /// Gegenüber dem Stand vor Spec 0094 ist das trotzdem eine Verbesserung —
@@ -177,16 +176,15 @@ fn keep_head_quoted(pattern: &str, replacement: &'static str, expect_msg: &str) 
 /// Programmnamen mit dem Schalter eines anderen Kommandos
 /// (`mysql -e 'select 1' && grep -p x` bleibt unangetastet). Der Satz gilt
 /// für `CMD_ARGS`, **nicht** automatisch für jede Regel: Die `sshpass`-Regel
-/// unten hat eine eigene, engere Schalterkette, und deren erste Fassung
-/// benutzte `\S*` — das enthält `;`/`|`/`&` und reichte deshalb über eine
-/// Kommandogrenze hinweg (`sshpass -e;mysql -p mydb` schwärzte `mydb`,
-/// spec-reviewer-Fund Runde 1, gemessen). Sie benutzt jetzt dieselbe
-/// Zeichenklasse wie hier.
+/// unten hat eine eigene, engere Schalterkette. Sie benutzt dieselbe
+/// Zeichenklasse wie hier und nicht `\S*`, das `;`/`|`/`&` enthielte und über
+/// eine Kommandogrenze hinweg reichte (`sshpass -e;mysql -p mydb` darf `mydb`
+/// nicht schwärzen).
 ///
 /// Der Preis ist Über-Redaktion, wenn ein Programmname irgendwo in einer
 /// Zeile steht — auch als Pfadbestandteil — und auf derselben Kommandostufe
 /// später ein `-p<wort>` folgt: `find /var/lib/mysql -type f -print` verliert
-/// sein `-print` (spec-reviewer-Fund Runde 1, gemessen; Test
+/// sein `-print` (Test
 /// `test_redactor_known_over_redaction_when_a_program_name_appears_in_a_path`).
 ///
 /// Bewusst nicht behoben, weil die naheliegende Verengung („der Programmname
@@ -203,8 +201,7 @@ fn keep_head_quoted(pattern: &str, replacement: &'static str, expect_msg: &str) 
 /// Mit der Zeilenfortsetzung als Trenner (s. [`CMD_SEP`]) reicht dieselbe
 /// Über-Redaktion bis in die Folgezeile, wenn eine Zeile aus anderem Grund
 /// auf `\` endet (Windows-Pfad, umgebrochener String) und dort ein
-/// `-p<wort>` steht — wieder nur die harmlose Richtung
-/// (spec-reviewer-Fund, Runde 2).
+/// `-p<wort>` steht — wieder nur die harmlose Richtung.
 const CMD_ARGS: &str = r"(?:(?:[ \t]|\\\r?\n)+[^\s;|&<>]+){0,12}?";
 
 /// Ein Quote-Abschnitt darf **einen** Zeilenumbruch enthalten (`-p'ab` +
@@ -219,45 +216,32 @@ const CMD_ARGS: &str = r"(?:(?:[ \t]|\\\r?\n)+[^\s;|&<>]+){0,12}?";
 /// ein Passwort, nicht zwei (Spec 0095, T1). Ohne das `+` bliebe der zweite
 /// Abschnitt im Klartext stehen.
 ///
-/// Der Escape-Zweig steht **zuerst** und der freie Zweig schließt `\` aus
-/// (spec-reviewer-Fund 1, Runde 1, gemessen): Vorher endete der Wert am
-/// Backslash, und aus `mysql -pa\;b` wurde `mysql [REDACTED];b` — das
-/// Geheimnis war halb geschwärzt, aber die Zeile behauptete das Gegenteil.
-/// Bei `mysql -p\'SuperSecret` (Passwort `'SuperSecret`) ging der **ganze**
-/// Wert durch, mit einem `[REDACTED]` daneben. Gegenüber dem Stand vor
-/// Spec 0095 war das keine Verschlechterung, aber schlechter als nichts zu
-/// tun: ein irreführender Platzhalter ist gefährlicher als ein sichtbares
-/// Geheimnis.
+/// Der Escape-Zweig steht **zuerst** und der freie Zweig schließt `\` aus:
+/// Sonst endete der Wert am Backslash, aus `mysql -pa\;b` würde
+/// `mysql [REDACTED];b` (halb geschwärzt, aber die Zeile behauptet das
+/// Gegenteil), und bei `mysql -p\'SuperSecret` (Passwort `'SuperSecret`)
+/// bliebe der **ganze** Wert stehen, mit einem `[REDACTED]` daneben: ein
+/// irreführender Platzhalter ist gefährlicher als ein sichtbares Geheimnis.
+///
 /// `\s` steht bewusst **nicht** in der freien Klasse: in der `regex`-Crate ist
 /// das Unicode-`White_Space` und enthält U+00A0 & Co. Für die Shell ist ein
-/// geschütztes Leerzeichen kein Trenner, es gehört zum Wort — der Wert endete
-/// dort trotzdem und `mysql -pSEC<U+00A0>RET` wurde zu
-/// `mysql [REDACTED]<U+00A0>RET` (spec-reviewer-Fund, Runde 2, gemessen).
+/// geschütztes Leerzeichen kein Trenner, es gehört zum Wort — mit `\s` endete
+/// der Wert dort und `mysql -pSEC<U+00A0>RET` würde zu
+/// `mysql [REDACTED]<U+00A0>RET`.
 /// Ausgeschlossen sind deshalb genau die vier Zeichen, die für die Shell
 /// wirklich trennen.
 ///
 /// **Mindestens ein echter Abschnitt** ist Pflicht (die Mitte des Ausdrucks):
 /// Ein Wert, der nur aus einer Zeilenfortsetzung besteht, erzeugte sonst einen
 /// Platzhalter, wo nichts redigiert wurde — `mysql -p\` + Umbruch + `   mydb`
-/// wurde zu `mysql [REDACTED]   mydb`, obwohl `mydb` laut Spec 0095 A1.1 der
-/// Datenbankname ist (Fund des `regression-guard`, gemessen).
+/// würde zu `mysql [REDACTED]   mydb`, obwohl `mydb` laut Spec 0095 A1.1 der
+/// Datenbankname ist.
 const CMD_VALUE: &str = concat!(
     r"(?:\\\r?\n)*",
     r#"(?:\\[^\r\n]|'[^'\r\n]*(?:\r?\n[^'\r\n]*)?'|"[^"\r\n]*(?:\r?\n[^"\r\n]*)?"|[^ \t\r\n;|&<>'"\\]+)"#,
     r#"(?:\\\r?\n|\\[^\r\n]|'[^'\r\n]*(?:\r?\n[^'\r\n]*)?'|"[^"\r\n]*(?:\r?\n[^"\r\n]*)?"|[^ \t\r\n;|&<>'"\\]+)*"#,
 );
 
-/// Trenner zwischen Programmname, Schalter und Wert: Leerraum **oder** die
-/// Shell-Zeilenfortsetzung `\` + Zeilenumbruch. `CMD_SEP` verlangt mindestens
-/// einen, `CMD_GAP` erlaubt auch keinen (angehängte Werte wie `-uadmin:pw`).
-///
-/// Die Zeilenfortsetzung gehört dazu, weil sie für die Shell **kein**
-/// Kommandoende ist, sondern verschwindet: `sshpass -p \` + Zeilenumbruch +
-/// `  S3cret!` ist ein Aufruf mit dem Passwort `S3cret!`. Vorher erfasste die
-/// Regel nur den Backslash als Wert, setzte dort ein `[REDACTED]` und ließ
-/// das Passwort in der Folgezeile im Klartext stehen (spec-reviewer-Fund 2,
-/// Runde 1, gemessen). Ein gewöhnlicher Zeilenumbruch bleibt weiterhin eine
-/// Grenze.
 /// Derselbe Wert wie [`CMD_VALUE`], aber der **erste** Abschnitt darf nicht mit
 /// `[` beginnen — er darf also nicht auf einem schon geschriebenen
 /// `[REDACTED]` aufsetzen.
@@ -275,6 +259,15 @@ const CMD_VALUE_AFTER_PLACEHOLDER: &str = concat!(
     r#"(?:\\\r?\n|\\[^\r\n]|'[^'\r\n]*(?:\r?\n[^'\r\n]*)?'|"[^"\r\n]*(?:\r?\n[^"\r\n]*)?"|[^ \t\r\n;|&<>'"\\]+)*"#,
 );
 
+/// Trenner zwischen Programmname, Schalter und Wert: Leerraum **oder** die
+/// Shell-Zeilenfortsetzung `\` + Zeilenumbruch. `CMD_SEP` verlangt mindestens
+/// einen, `CMD_GAP` erlaubt auch keinen (angehängte Werte wie `-uadmin:pw`).
+///
+/// Die Zeilenfortsetzung gehört dazu, weil sie für die Shell **kein**
+/// Kommandoende ist, sondern verschwindet: `sshpass -p \` + Zeilenumbruch +
+/// `  S3cret!` ist ein Aufruf mit dem Passwort `S3cret!`. Ohne sie bliebe nur
+/// der Backslash der Wert und das Passwort in der Folgezeile im Klartext. Ein
+/// gewöhnlicher Zeilenumbruch bleibt eine Grenze.
 const CMD_SEP: &str = r"(?:[ \t]|\\\r?\n)+";
 const CMD_GAP: &str = r"(?:[ \t]|\\\r?\n)*";
 
@@ -293,8 +286,7 @@ const HT_OPT: &str = r"(?:(?:[ \t]|\\\r?\n)+-[A-Za-z]+(?:(?:[ \t]|\\\r?\n)+\d+)?
 #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
 pub(super) fn built_in_patterns() -> Vec<PatternRule> {
     let mut patterns: Vec<PatternRule> = vec![
-        // Spec 0078 §3 (Q-BL-0248-02, Fund des regression-guard, gemessen):
-        // KOPIEN der vier Schlüsselmuster ganz am Anfang der Liste. Die
+        // Spec 0078 §3: KOPIEN der vier Schlüsselmuster ganz am Anfang der Liste. Die
         // Originale bleiben wörtlich an ihrer Stelle weiter unten; hier
         // steht nur eine zusätzliche, frühere Anwendung.
         //
@@ -304,16 +296,13 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // verbraucht und an Leerraum stoppt, kann ihn genau in der Mitte
         // durchschneiden — danach greift weder das Muster selbst noch sein
         // Fail-safe-Rückfall, und der komplette Schlüsselkörper steht im
-        // Klartext. Das ist im Redactor dreimal passiert: bei der frühen
-        // `api-key`-Kopie (`api-key: -----BEGIN …`, schon vor Spec 0078
-        // offen) und zweimal bei der Query-String-Regel von Spec 0078.
+        // Klartext. Betroffen waren die `api-key`-Kopie
+        // (`api-key: -----BEGIN …`) und die Query-String-Regel von Spec 0078.
         //
-        // Die Query-String-Regel verlangt inzwischen ein `@` im Wert. Das
-        // reicht NICHT: Das `@` darf vor dem Anker stehen
+        // Dass die Query-String-Regel ein `@` im Wert verlangt, reicht
+        // NICHT: Das `@` darf vor dem Anker stehen
         // (`?secret=a@-----BEGIN PRIVATE KEY-----`), der Anker liegt dann
-        // innerhalb des Werts. Nicht der Anker braucht das `@`, sondern
-        // der Wert — ein Unterschied, den die frühere Begründung an jener
-        // Regel übersah.
+        // innerhalb des Werts.
         //
         // Ganz vorn angewendet ist ein Schlüsselblock geschwärzt, bevor
         // irgendeine wertverbrauchende Regel seinen Anker überhaupt sieht.
@@ -338,21 +327,16 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
             r"(?s)-----BEGIN PGP PRIVATE KEY BLOCK-----.*",
             "eingebautes PGP-Private-Key-Rückfallmuster (frühe Kopie) ist gültig",
         ),
-        // Unix-Crypt-/Shadow-Passwort-Hashes (Diagnose-Bericht "unredigierte
-        // /etc/shadow-Hashes über den MCP-Pfad", 2026-09): ein `/etc/shadow`
-        // -bestätigter MCP-Testlauf ("cat /etc/shadow" nach korrekt
-        // ausgelöster Confirm-Bestätigung durch die Filter-Engine) zeigte,
-        // dass Passwort-Hashes wie `root:$6$salt$hash:19000:...` unredigiert
-        // an den KI-Anbieter/MCP-Client gingen — keines der übrigen Muster
-        // greift, da eine Shadow-Zeile keines der Schlüsselwörter
-        // `password`/`token`/`secret`/... enthält. Deckt ab: `$1$` (MD5),
+        // Unix-Crypt-/Shadow-Passwort-Hashes: Zeilen wie
+        // `root:$6$salt$hash:19000:...` (`cat /etc/shadow`) enthalten keines
+        // der Schlüsselwörter `password`/`token`/`secret`/..., die übrigen
+        // Muster greifen also nicht. Deckt ab: `$1$` (MD5),
         // `$5$` (SHA-256), `$6$` (SHA-512), `$y$`/`$gy$` (yescrypt), `$7$`
-        // (scrypt), `$apr1$` (Apache-MD5, `.htpasswd` — vom `spec-reviewer`
-        // ergänzt nachgefordert: genauso alltäglich wie `/etc/shadow`,
-        // identisches Format wie `$1$`) sowie `$2a$`/`$2b$`/`$2x$`/`$2y$`
+        // (scrypt), `$apr1$` (Apache-MD5, `.htpasswd`: genauso alltäglich
+        // wie `/etc/shadow`, identisches Format wie `$1$`) sowie `$2a$`/`$2b$`/`$2x$`/`$2y$`
         // (bcrypt, eigenes Muster unten — andere Struktur, s. dort).
         //
-        // **Bewusst als ERSTE Muster in dieser Liste** (spec-reviewer-Fund):
+        // **Bewusst als ERSTE Muster in dieser Liste**:
         // `redact_bytes` wendet alle Muster sequenziell an. Stünde dieses
         // Muster hinter einem der `password=`/AWS-/GitHub-Muster, könnte
         // ein Zufallstreffer eines früheren Musters MITTEN in einem
@@ -366,8 +350,8 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // Struktur (glibc-/BSD-/Apache-Familie): nach `$<id>$` folgt
         // optional GENAU EIN Parameter-Segment (`rounds=N` bei
         // sha256/sha512), dann Salt, dann der eigentliche Hash — mit einer
-        // MINDESTLÄNGE von 10 Zeichen fürs letzte Segment (spec-reviewer-
-        // Fund: ohne diese Grenze hätte z. B. `$1$2$3` — eine typische
+        // MINDESTLÄNGE von 10 Zeichen fürs letzte Segment (ohne diese
+        // Grenze hätte z. B. `$1$2$3` — eine typische
         // `awk`/`sed`-Positionsparameter-Referenz, kein Hash — ebenfalls
         // gematcht; jeder unterstützte Algorithmus liefert real mindestens
         // 13 Hash-Zeichen, 10 ist also eine sichere, konservative
@@ -376,11 +360,9 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // enthält bewusst KEIN `:` — dadurch matcht dieses Muster in einer
         // `/etc/shadow`-Zeile (`user:$6$salt$hash:lastchg:min:max:...`) von
         // selbst nur den Hash-Teil, nie das Feld-Trennzeichen oder die
-        // Aging-/Username-Felder drumherum (kein Über-Redigieren, s.
-        // Diagnose-Bericht Teil 1 Punkt 2/"Falsch-Positiv-Vorsicht").
+        // Aging-/Username-Felder drumherum (kein Über-Redigieren).
         //
-        // Bewusst KEIN eigenes `/etc/passwd`-spezifisches Muster nötig
-        // (Diagnose-Bericht Teil 1 Punkt 3): eine normale Zeile wie
+        // Bewusst KEIN eigenes `/etc/passwd`-spezifisches Muster nötig: eine normale Zeile wie
         // `user:x:1000:1000:...` enthält gar kein `$id$`-Muster und bleibt
         // unangetastet; taucht dort ausnahmsweise doch ein echter,
         // moderner Crypt-Hash auf (uralte Systeme ohne Shadow-Datei),
@@ -390,8 +372,7 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // identisches `$id$`-Format) ab, ohne dass das extra genannt werden
         // müsste.
         //
-        // Bewusst NICHT abgedeckt (Kosten/Nutzen-Abwägung, spec-reviewer
-        // bestätigt): das noch ältere, nicht-`$`-präfixierte DES-Crypt-
+        // Bewusst NICHT abgedeckt (Kosten/Nutzen-Abwägung): das noch ältere, nicht-`$`-präfixierte DES-Crypt-
         // Format (13 Zeichen, kein erkennbares Trennzeichen) — ein Muster
         // dafür hätte praktisch keinen Anker außer "13 beliebige Zeichen
         // aus einem 64er-Alphabet" und würde reihenweise harmlose kurze
@@ -402,9 +383,8 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // bewusste Scope-Grenze offengelegt statt stillschweigend
         // fallengelassen, nicht sicherheitskritisch verschwiegen.
         //
-        // Argon2 (`$argon2id$…`) und phpass (`$P$`/`$H$`) standen bis
-        // Spec 0095 ebenfalls hier — sie sind jetzt abgedeckt, s. die zwei
-        // Muster direkt unter dem bcrypt-Muster.
+        // Argon2 (`$argon2id$…`) und phpass (`$P$`/`$H$`) deckt Spec 0095
+        // ab, s. die zwei Muster direkt unter dem bcrypt-Muster.
         simple(
             r"\$(?:1|5|6|7|y|gy|apr1)\$(?:[A-Za-z0-9./=]{1,40}\$)?[A-Za-z0-9./=]{1,64}\$[A-Za-z0-9./=]{10,150}",
             "eingebautes Unix-Crypt-Hash-Muster ist gültig",
@@ -446,7 +426,7 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // Drupal-6-Datenbankauszügen. Ab Drupal 7 ist es `$S$` (SHA-512,
         // 52 Zeichen); das deckt dieses Muster NICHT ab und Spec 0095
         // verlangt es nicht — offen wie die `$sha1$`/`$md5$`-Exoten aus
-        // §3 (spec-reviewer-Fund, Runde 2).
+        // §3.
         //
         // `{31,}` statt `{31}`: Ein echter phpass-Hash ist exakt 34 Zeichen
         // lang, aber `{31}` hätte bei einer längeren Zeichenkette nur die
@@ -518,7 +498,7 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
             r"\b(?:hf|api_org)_[A-Za-z0-9]{30,}\b",
             "eingebautes Hugging-Face-Token-Muster ist gültig",
         ),
-        // spec-reviewer-Fund (Spec 0068, ERHÖHT): weitere Präfixe.
+        // Weitere Präfixe (Spec 0068).
         // GitLab Runner-/Deploy-Token (gitleaks: gitlab-runner-
         // authentication-token `glrt-[\w-]{20}` inkl. routbarer Form,
         // gitlab-deploy-token `gldt-[\w-]{20}`); Groq `gsk_` (≈ 48–52
@@ -588,11 +568,10 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
             r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
             "eingebautes JWT-Muster ist gültig",
         ),
-        // Die Header-Muster zusätzlich an ihrer ursprünglichen Stelle (dritte
-        // Review-Runde) — in der ERWEITERTEN Form (vierte Runde): die
-        // wörtliche erste Fassung verbrauchte `x-api-key: Bearer` bzw.
-        // `Basic cred=` ohne Wert und nahm dem Bearer-/Credential-Muster den
-        // Anker. Hier deckt jede Kopie ihren Wert selbst vollständig ab.
+        // Die Header-Muster in der erweiterten Form: Jede Kopie deckt ihren
+        // Wert selbst vollständig ab. Ein Muster, das nur `x-api-key: Bearer`
+        // bzw. `Basic cred=` ohne Wert verbrauchte, nähme dem
+        // Bearer-/Credential-Muster den Anker.
         simple(
             r#"(?i)\b(?:x-(?:goog-)?)?api-key['"]?\s*[:=]\s*(?:bearer\s+)?(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s'"]+)"#,
             "eingebautes x-api-key-Header-Muster ist gültig",
@@ -612,7 +591,7 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // stoppt das DB-Muster ohnehin am `/`.
         //
         // Das DB-Muster bleibt dafür WÖRTLICH unangetastet (Spec 0078 §3):
-        // es ist über vier Review-Runden gegen echte Regressionen verengt
+        // es ist gegen echte Regressionen verengt
         // worden, und `?`/`#` dort nachzutragen hieße, ein geprüftes Muster
         // zu ändern statt zu ergänzen.
         //
@@ -629,31 +608,23 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // parameter_containing_an_at_sign`, Fälle mit Quotes). Die freie
         // Form endet an `&` `#`, Leerraum und an den Feldtrennern `,` `;`
         // `"` `'`, aus demselben Grund wie beim DB-Muster unten.
-        // (Spec 0078 §1 begründet die Quote-Alternativen mit
-        // `?password='top secret 123'`; das trifft nicht zu — dort matcht
-        // diese Regel ohnehin nicht, weil die freie Form am `'` scheitert,
-        // und das Schlüsselwort-Muster redigiert wie bisher. Der Nutzen
-        // ist derselbe, der Grund ein anderer. spec-reviewer-Fund, erste
-        // Review-Runde.)
+        // (Für `?password='top secret 123'` ohne `@` braucht es die
+        // Quote-Alternativen nicht: dort matcht diese Regel ohnehin nicht,
+        // und das Schlüsselwort-Muster redigiert.)
         //
-        // JEDER der drei Zweige verlangt MINDESTENS EIN `@` im Wert
-        // (spec-reviewer-Fund, erste und zweite Review-Runde, beide Male
-        // eine echte Regression): ohne diese Forderung schnitt die Regel
+        // JEDER der drei Zweige verlangt MINDESTENS EIN `@` im Wert: ohne
+        // diese Forderung schnitte die Regel
         // den mehrteiligen Anker der Schlüsselmuster durch —
-        // `?secret=-----BEGIN PRIVATE KEY-----` wurde bis zum Leerzeichen
+        // `?secret=-----BEGIN PRIVATE KEY-----` würde bis zum Leerzeichen
         // ersetzt (freier Zweig), `?secret="-----BEGIN PRIVATE KEY-----"`
         // bis zum schließenden Quote (quotierter Zweig). Der komplette
-        // Schlüsselkörper stand danach im Klartext.
+        // Schlüsselkörper stünde danach im Klartext.
         //
-        // Die `@`-Forderung allein schützt den Anker aber NICHT, und die
-        // frühere Fassung dieses Kommentars behauptete genau das („ein
-        // Anker ohne `@` ist für diese Regel unerreichbar"). Das ist
-        // falsch: Nicht der Anker muss das `@` enthalten, sondern der
-        // WERT — und der beginnt vor dem Anker. Bei
-        // `?secret=a@-----BEGIN PRIVATE KEY-----` liefert das `a@` die
-        // Bedingung, und der Anker liegt mitten im Treffer (Fund des
-        // regression-guard über `ee017af..387a91e`, gemessen, Spec 0078
-        // §3 / Q-BL-0248-02). Geschützt wird der Anker deshalb an einer
+        // Die `@`-Forderung allein schützt den Anker aber NICHT: Nicht der
+        // Anker muss das `@` enthalten, sondern der WERT — und der beginnt
+        // vor dem Anker. Bei `?secret=a@-----BEGIN PRIVATE KEY-----`
+        // liefert das `a@` die Bedingung, und der Anker liegt mitten im
+        // Treffer (Spec 0078 §3). Geschützt wird der Anker deshalb an einer
         // anderen Stelle: durch die KOPIEN der vier Schlüsselmuster ganz
         // am Anfang der Liste (s. dort). Die `@`-Forderung bleibt, weil
         // sie die Regel auf ihren Zweck begrenzt.
@@ -673,27 +644,25 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         //
         // Der Trenner: ein `?`, danach beliebig viele weitere Parameter
         // mit `&`. Ein `&` OHNE vorangehendes `?` im selben Token zählt
-        // NICHT (Spec 0078 §3 / Q-BL-0248-02, gemessene Lockerung): sonst
+        // NICHT (Spec 0078 §3, gemessene Fassung): sonst
         // griff diese Regel mitten in ein Passwort, das ein
         // `&<schlüsselwort>=` enthält, und nahm dem strengen URL-Muster
         // den Anker — `https://u:Geheim&token=b@h/x` wurde zu
-        // `https://u:Geheim&[REDACTED]`, wo vor Spec 0078
-        // `https://u:[REDACTED]@h/x` stand. Test
+        // `https://u:Geheim&[REDACTED]`, statt
+        // `https://u:[REDACTED]@h/x`. Test
         // `…_does_not_treat_an_ampersand_without_a_question_mark_as_a_query_string`.
         //
         // Die Zeichenklasse zwischen `?` und `&` schließt `@` aus. Das
         // schützt NICHTS — der Trenner wird über `${sep}` wörtlich
         // zurückgeschrieben und kann gar nichts zerstören, worüber er
-        // läuft (eine frühere Fassung dieses Kommentars behauptete das
-        // Gegenteil, spec-reviewer-Fund der dritten Runde). Sein einziger
+        // läuft. Sein einziger
         // realer Effekt ist, dass der Trenner nicht über einen schon
         // `@`-haltigen Parameter hinwegkommt — genau deshalb braucht es
         // die zweite Anwendung unten. Der Ausschluss bleibt, weil er Teil
-        // der gemessenen Fassung aus Spec 0078 §3 (Q-BL-0248-02) ist; ihn
-        // zu entfernen bräuchte eine eigene Messrunde.
+        // der gemessenen Fassung aus Spec 0078 §3 ist; ihn zu entfernen
+        // bräuchte eine eigene Messung.
         //
-        // BEKANNTER RESTFALL, bewusst entschieden (2026-09-24,
-        // Q-BL-0248-01; Spec 0078 §5, Test
+        // BEKANNTER RESTFALL, bewusst entschieden (Spec 0078 §5, Test
         // `…_known_remaining_case_password_with_a_query_parameter_prefix`):
         // Enthält das PASSWORT einer Verbindungs-URL wörtlich
         // `?<schlüsselwort>=` mit einem `@` im Wert, greift diese Regel,
@@ -731,8 +700,7 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
             .expect("eingebautes Query-Parameter-Muster ist gültig"),
             replacement: "${sep}${key}=[REDACTED]",
         },
-        // ZWEITE Anwendung derselben Regel, wörtlich gleich
-        // (spec-reviewer-Fund, dritte Runde, gemessene Lockerung).
+        // ZWEITE Anwendung derselben Regel, wörtlich gleich.
         //
         // `replace_all` sucht nur vorwärts, und die Trennergruppe kann
         // wegen des ausgeschlossenen `@` nicht über einen schon
@@ -760,9 +728,7 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // Kopie am Listenanfang ab; netrc und `client-key-data` haben
         // keine `=`-Trennung und sind unerreichbar. Die Unbedenklichkeit
         // stützt sich also auf die Kopien und auf die Messung, nicht auf
-        // die Konstruktion. (Eine frühere Fassung dieses Kommentars
-        // behauptete das Gegenteil — Korrektur des Architekten zu
-        // Q-BL-0248-03, s. Spec 0078 §3.)
+        // die Konstruktion (s. Spec 0078 §3).
         //
         // RESTFALL: Drei und mehr `@`-haltige Schlüsselwort-Parameter im
         // selben Token brauchten je eine weitere Anwendung; ab dem dritten
@@ -780,7 +746,7 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
             .expect("eingebautes Query-Parameter-Muster (zweite Anwendung) ist gültig"),
             replacement: "${sep}${key}=[REDACTED]",
         },
-        // DB-Connection-Strings (Diagnose-Folge-Fix, 2026-09): das Passwort
+        // DB-Connection-Strings: das Passwort
         // steht zwischen `:` und `@`, keines der Schlüsselwort-Muster
         // (`password=`/`token=`/...) greift auf diese Syntax. Deckt die in
         // der DevOps-/Homelab-Zielgruppe (Docker-/CI-Logs, Config-Dumps)
@@ -788,7 +754,7 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // `+srv`), Redis (inkl. TLS-`rediss`) und AMQP/RabbitMQ (inkl.
         // TLS-`amqps`). `(?i)`, weil das Schema in freier Ausgabe auch
         // großgeschrieben vorkommt (z. B. `POSTGRES://` in manchen
-        // Log-Formatierern) — spec-reviewer-Fund, ursprünglich fehlte das.
+        // Log-Formatierern).
         //
         // Ersetzt bewusst NUR das Passwort-Segment, nicht den ganzen
         // Treffer (anders als jedes andere Muster in dieser Liste) —
@@ -799,21 +765,19 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // statt des globalen `REDACTED_PLACEHOLDER` — deshalb das einzige
         // Muster hier, das nicht über `simple()` läuft.
         //
-        // Nutzername optional (`*` statt `+`, spec-reviewer-Fund): die
+        // Nutzername optional (`*` statt `+`): die
         // KANONISCHE Redis-URL-Form vor ACLs ist `redis://:passwort@host`
         // (kein Nutzername) — in unzähligen docker-compose-/Heroku-/
         // Sidekiq-Configs so verwendet. Mit `+` (verlangt mindestens ein
         // Zeichen) matchte dieser extrem häufige Fall gar nicht.
         //
-        // Nutzername-/Passwort-Zeichenklasse schließt bewusst `, ; "` aus
-        // (spec-reviewer-Fund, ERSTE Review-Runde dieses Musters — echte,
-        // nicht nur theoretische Regression): die ursprüngliche
-        // Zeichenklasse `[^@/\s]+` lief bei einer Zeile wie
+        // Nutzername-/Passwort-Zeichenklasse schließt bewusst `, ; "` aus:
+        // eine Klasse `[^@/\s]+` liefe bei einer Zeile wie
         // `redis://cache:6379,password=p@ssw0rd` über das komma-getrennte
         // `password=`-Feld bis zum NÄCHSTEN `@` (dem in `p@ssw0rd`)
         // hinweg — das zerstörte den Anker, auf den das generische
         // `password=`-Muster weiter unten angewiesen ist, und `ssw0rd`
-        // blieb im Klartext stehen (`redis://cache:[REDACTED]@ssw0rd`)
+        // bliebe im Klartext stehen (`redis://cache:[REDACTED]@ssw0rd`)
         // statt vollständig redigiert zu werden. Dieselbe Einschränkung
         // mindert Über-Redaktion, wenn irgendwo später in derselben Zeile
         // ein UNABHÄNGIGES `@` auftaucht (z. B. eine E-Mail-Adresse in
@@ -821,21 +785,14 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // — das schließende `"` bricht das Matching vor dem `admin`-Feld
         // ab).
         //
-        // ZWEITE Review-Runde deckte auf, dass die erste Fassung dieses
-        // Ausschlusses (`, ; " ' =`) zu weit ging: `=` und `'`
-        // auszuschließen trug NICHTS zur Behebung der beiden obigen Funde
-        // bei (die entstehen durch `,`/`;`/`"` als Feldtrenner in
-        // Shell-/JSON-Kontexten, nicht durch `=`/`'`), kostete aber echte
-        // Redaction-Abdeckung: ein Base64-generiertes Passwort mit
-        // `=`-Padding (`openssl rand -base64 24`, Kubernetes-Secrets,
-        // Terraform-generierte DB-Passwörter — alltäglich, nicht exotisch)
-        // wie `postgres://user:c2VjcmV0Cg==@host/db` wurde dadurch
-        // versehentlich WIEDER unredigiert durchgelassen — eine neue
-        // Regression, die die erste Fassung dieses Kommentars nicht
-        // erwähnte. `=` und `'` sind jetzt wieder erlaubt.
+        // `=` und `'` bleiben bewusst erlaubt: Sie sind keine Feldtrenner
+        // (die obigen Fälle entstehen durch `,`/`;`/`"` in Shell-/JSON-
+        // Kontexten), aber ein Base64-Passwort mit `=`-Padding
+        // (`openssl rand -base64 24`, Kubernetes-Secrets, Terraform-
+        // generierte DB-Passwörter) wie `postgres://user:c2VjcmV0Cg==@host/db`
+        // bliebe sonst unredigiert.
         //
-        // Bekannter, bewusst akzeptierter Restfall (spec-reviewer
-        // bestätigt, kein vollständiger Schutz möglich ohne echtes
+        // Bekannter, bewusst akzeptierter Restfall (kein vollständiger Schutz möglich ohne echtes
         // URL-Parsing statt Regex): ein Passwort, das selbst ein
         // UNENCODIERTES `,`/`;`/`"` enthält (z. B. `pw,with,commas`),
         // matcht nicht — dieselben drei Zeichen sind ja genau die, die
@@ -848,8 +805,7 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // aufgetretenen Falsch-Negative erneut öffnen. Ebenso bleibt ein
         // Restrisiko für Über-Redaktion bei anderen, selteneren
         // Feldtrennern (`|`/`#`/`&`) — kein vollständiger Schutz, nur eine
-        // Verengung auf die in beiden Review-Runden tatsächlich
-        // beobachteten Trennzeichen.
+        // Verengung auf die tatsächlich beobachteten Trennzeichen.
         PatternRule {
             regex: Regex::new(
                 r#"(?i)(?P<scheme>postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?)://(?P<user>[^:@/\s,;"]*):[^@/\s,;"]+@"#,
@@ -860,13 +816,13 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // Spec 0068, Teil 1: generische URL-Zugangsdaten für alle übrigen
         // Schemata (http/https/ftp/sftp/…). Bewusst NACH dem DB-Muster und
         // mit EXAKT dessen Zeichenklassen für Nutzer und Passwort
-        // (`[^:@/\s,;"]`) — die DB-String-Runde hatte zwei Regressionen
-        // durch zu gierige Klassen, die hier nicht wiederkommen dürfen. Auf
+        // (`[^:@/\s,;"]`) — zu gierige Klassen zerstören den Anker anderer
+        // Muster (s. dort). Auf
         // einem vom DB-Muster schon redigierten String ist es idempotent
         // (`[REDACTED]` wird zu `[REDACTED]`), das DB-Muster bleibt also
         // unverändert wirksam. Ersetzt wie dort nur das Passwort.
         //
-        // spec-reviewer-Fund (Spec 0068, ERHÖHT): zusätzlich ohne `?`/`#` in
+        // Zusätzlich ohne `?`/`#` in
         // Nutzer und Passwort — beide sind im Userinfo-Teil einer URL nie
         // unkodiert erlaubt. Sonst griff die Regel bei
         // `https://host:8443?password=p@ss…` über den Port in den Query-
@@ -882,8 +838,7 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // Slack-Tokens: `xoxb-`/`xoxp-`/`xoxo-`/`xoxa-`/`xoxs-` (Bot/User/
         // Legacy-Workspace/App-/Legacy-Workspace-Signing-Token) sowie das
         // strukturell andere `xapp-`-Präfix (Socket-Mode-App-Level-Token —
-        // spec-reviewer-Fund: hätte mit erfasst werden sollen, gleiches
-        // Risikoprofil wie die `xox*`-Familie, kein Zusatzaufwand),
+        // gleiches Risikoprofil wie die `xox*`-Familie),
         // gefolgt von mehreren `-`-getrennten alphanumerischen Segmenten.
         // Reale Tokens sind weit über 24 Zeichen lang (klassische
         // Bot-Tokens z. B. ~50+ Zeichen) — die Mindestlänge ist
@@ -932,9 +887,8 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // PKCS8-Format hat schlicht "-----BEGIN PRIVATE KEY-----" ohne
         // jeden Typ-Präfix (z. B. `openssl genpkey`, Let's-Encrypt-
         // `privkey.pem`, Kubernetes-`tls.key`, GCP-Service-Account-JSON) —
-        // die vorherige Fassung verlangte hier zwingend mindestens ein
-        // Zeichen und ließ dadurch genau diesen häufigsten Fall
-        // unerkannt durch (unabhängiger Review-Pass, Spec 0006).
+        // ein Muster mit zwingendem Typ-Präfix ließe genau diesen
+        // häufigsten Fall unerkannt durch.
         simple(
             r"(?s)-----BEGIN (?:[A-Z0-9_\-]+ )?PRIVATE KEY-----.*?-----END (?:[A-Z0-9_\-]+ )?PRIVATE KEY-----",
             "eingebautes Private-Key-Muster ist gültig",
@@ -964,8 +918,7 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
         // JSON-artige Ausgaben ab (`"password": "hunter2"` — der Schlüssel
         // selbst steht dort in Anführungszeichen, direkt gefolgt vom
         // schließenden Quote, nicht vom Trenner; ohne dieses `['"]?` bricht
-        // das Matching genau an dieser Stelle ab, unabhängiger Review-Pass
-        // Spec 0006).
+        // das Matching genau an dieser Stelle ab).
         // Die Schlüsselwörter kommen aus allen UI-Sprachen (`keywords.rs`,
         // Issue #261), nicht nur aus dem Englischen.
         simple(
@@ -1004,14 +957,14 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
             "eingebautes GitHub-Fine-Grained-Token-Muster ist gültig",
         ),
         // --- Spec 0068: Muster, die einen Header-/Schlüsselnamen mit
-        // verbrauchen, stehen bewusst AM ENDE der Liste (spec-reviewer-Fund,
-        // zweite Runde): weiter vorn nahmen sie älteren Mustern (Bearer,
-        // Credential-Zeile) den Anker weg und ließen Klartext stehen, z. B.
+        // verbrauchen, stehen bewusst AM ENDE der Liste: weiter vorn nähmen
+        // sie älteren Mustern (Bearer, Credential-Zeile) den Anker weg und
+        // ließen Klartext stehen, z. B.
         // `Authorization: Token token="…"` oder `api-key: Bearer …`. Hier
         // sehen alle älteren Muster den Originaltext zuerst; diese greifen
         // nur noch, was übrig ist.
         // `x-api-key`-Header (Anthropic-Header, viele Gateways), dazu Azure
-        // `api-key` und Google `x-goog-api-key` (Review-Fund) — auch in
+        // `api-key` und Google `x-goog-api-key` — auch in
         // JSON-/Quote-Form, analog zum Credential-Zeilen-Muster unten, das
         // `x-api-key` (Bindestrich) nicht erfasst.
         simple(
@@ -1046,7 +999,7 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
                 .expect("eingebautes Azure-Connection-String-Muster ist gültig"),
             replacement: "${key}[REDACTED]",
         },
-        // spec-reviewer-Fund (Spec 0068, ERHÖHT): die Formate genau der
+        // Spec 0068: die Formate genau der
         // Dateien, deren Lesen Teil 2 bestätigungspflichtig macht — nach
         // einem bestätigten Lesen sollen sie trotzdem nicht im Klartext an
         // die KI gehen.
@@ -1081,11 +1034,11 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
             r"(?im)^(?:\*|[^:\s#]*[a-z.][^:\s#]*):(?:\d{1,5}|\*):[^:\s]+:[^:\s]+:\S+$",
             "eingebautes pgpass-Muster ist gültig",
         ),
-        // Die breite URL-Regel der ersten Fassung (Passwort darf `?`/`#`
-        // enthalten, unkodiert in `.env`-Dateien real) zusätzlich am Ende:
+        // Eine breitere URL-Regel (Passwort darf `?`/`#` enthalten, unkodiert
+        // in `.env`-Dateien real) zusätzlich am Ende:
         // der Query-String-Fall (`?password=`) ist hier schon vom
         // Credential-Zeilen-Muster redigiert, die strenge Regel weiter oben
-        // bleibt davor unverändert (zweite Review-Runde).
+        // bleibt davor unverändert.
         PatternRule {
             regex: Regex::new(
                 r#"(?i)(?P<scheme>\b[a-z][a-z0-9+.-]*)://(?P<user>[^:@/\s,;"]*):[^@/\s,;"]+@"#,
@@ -1147,8 +1100,8 @@ pub(super) fn built_in_patterns() -> Vec<PatternRule> {
     // `replace_all` sucht nicht überlappend und setzt hinter einem Treffer
     // wieder auf. Verschluckt ein Wert den **Anker des nächsten Treffers**,
     // entfällt dieser — das zweite Geheimnis bleibt im Klartext neben dem
-    // Platzhalter stehen. Gemessen (Fund des `regression-guard`):
-    // `mysql -pA<U+00A0>mysql -pGeheim` wurde zu
+    // Platzhalter stehen. Beispiel:
+    // `mysql -pA<U+00A0>mysql -pGeheim` würde zu
     // `mysql [REDACTED] -pGeheim`, weil das zweite `mysql` Teil des ersten
     // Werts war (U+00A0 ist für die Shell kein Trenner, der Wert reicht also
     // zu Recht darüber hinweg).
@@ -1361,10 +1314,9 @@ fn htpasswd_patterns(value: &str) -> Vec<PatternRule> {
         // Positionsargument. Deshalb zwei Regeln.
         //
         // `n` und `b` dürfen in **einem** Block stehen (`-nbB`) oder auf
-        // getrennte Schalter verteilt sein (`htpasswd -n -b user pw`) — die
-        // erste Fassung verlangte sie im selben Block, und die getrennte,
-        // völlig gültige Form fiel dadurch durch **beide** Regeln: das
-        // Passwort blieb im Klartext (spec-reviewer-Fund, Runde 1, gemessen).
+        // getrennte Schalter verteilt sein (`htpasswd -n -b user pw`) — ein
+        // gemeinsamer Block allein ließe die getrennte, völlig gültige Form
+        // durch **beide** Regeln fallen: das Passwort bliebe im Klartext.
         // Daher die drei Alternativen: gemeinsam, `n` vor `b`, `b` vor `n`.
         //
         // Die `n`-Regel steht zuerst, die Dreipositionsregel danach. Deren

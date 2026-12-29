@@ -651,12 +651,15 @@ async fn assemble_and_open_the_gate(
         // getan.
         tracing::warn!("the application state was already managed; this unlock changed nothing");
     }
+    // Issue #1719 (Spec 0101, A12.1): the security settings move first, before
+    // any reader, before the gate opens and before the store plugin exists:
+    // until then nothing the webview does can write `settings.json`.
+    let moved = crate::security_settings::move_after_unlock(app).await;
     gate.unlock();
     // Klarstellung 9: Erst jetzt dürfen die Plugins da sein, die Dateien,
     // Einstellungen oder das Betriebssystem berühren (A16).
     crate::register_unlocked_plugins(app);
-    // Issue #1719 (Spec 0101, A12.1): the security settings first, before any reader.
-    crate::security_settings::apply_after_unlock(app).await;
+    crate::security_settings::finish_after_unlock(app, moved).await;
     // A16, zweite Hälfte: **nach** der Entsperrung gilt der Normalbetrieb
     // MCP-Autostart (Spec 0028 §9), Aufräumen alter
     // Sitzungen (0034) und Migration der Klartext-Zeilen (0040) liefen sonst

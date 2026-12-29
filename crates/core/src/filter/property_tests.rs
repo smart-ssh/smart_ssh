@@ -1,4 +1,4 @@
-//! Property-based tests for the filter engine (issue #253, Spec 0002).
+//! Property-based tests for the filter engine (Spec 0002).
 //!
 //! Complements the fixed cases in `adversarial_tests.rs` (#13): the same
 //! safety guarantees, checked against generated input. The policies are the

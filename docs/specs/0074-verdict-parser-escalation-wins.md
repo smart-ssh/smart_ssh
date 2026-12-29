@@ -71,6 +71,14 @@ nur ein Urteilswort vor, ist das Verhalten unverändert.
 kleingeschrieben, Vergleich auf Gleichheit, **keine** Teilstring-Suche. Eine
 Teilstring-Suche würde bei „redirect" auf „red" auslösen (ADR 0024).
 
+**A6 (MUSS)** Nennen mehrere Verdict-Felder verschiedene Werte (in jeder
+erkannten Schreibweise und Reihenfolge), gilt der **höchste** Wert (Risiko:
+red vor yellow vor none; Injektions-Check: yes vor no), und nie weniger als
+das Ergebnis der Wortregel A1–A5. Ein unlesbares Feld neben lesbaren senkt das
+Urteil ebenfalls nicht: Es bleibt „kein Urteil“, außer die Wortregel A1–A5
+liefert eines; lesbare Felder dürfen dieses Ergebnis nur erhöhen. Ein einzelnes Feld, oder mehrere mit gleichem Wert,
+bestimmt das Urteil wie bisher allein.
+
 ## 4. Design
 
 ### 4.1 Warum „höchste gewinnt" und nicht „erste gewinnt"
@@ -120,8 +128,9 @@ und danach die Begründung zu schreiben: `VERDICT: none|yellow|red`
   Schriften (kyrillisches `а` in `jа`) werden nicht auf lateinische Buchstaben
   abgebildet und sind kein gültiger Wert.
 - **Rückfall.** Fehlt das Feld, ist sein Wert unbekannt oder ungültig, oder
-  nennen mehrere Felder verschiedene Werte, gilt exakt die Regel aus A1–A5 auf
-  dem ganzen Text. Das Ergebnis ist dann nie niedriger als bei dieser Regel.
+  nennen mehrere Felder verschiedene Werte, gilt das höchste Feld (A6), mindestens
+  aber das Ergebnis der Regel aus A1–A5 auf dem ganzen Text. Ist ein Feld
+  unlesbar und liefert die Wortregel nichts, bleibt es „kein Urteil“.
   „Kein Urteil" bleibt „keine Prüfung verfügbar" (A3/I3).
 - Die Eskalationsrichtung ändert sich nicht: Die Daten-Risiko-Stufe ist weiter
   das Maximum aus Regel und KI (Spec 0026, Abschnitt 3); ein strukturiertes
@@ -186,6 +195,9 @@ Anweisungen.
   `red` zitiert → `no`/`none`.
 - S2 `VERDICT:yes`, vollbreite Zeichen und kompaktes JSON werden erkannt.
 - S3 Homoglyphen-Wert → kein gültiges Feld, Rückfall.
-- S4 Ohne Feld oder mit widersprüchlichen Feldern ist das Ergebnis exakt das
-  der Regel aus A1–A5 (Eigenschaftstest).
+- S4 Ohne Feld ist das Ergebnis exakt das der Regel aus A1–A5
+  (Eigenschaftstest).
+- S6 Widersprüchliche Felder in jeder Schreibweise und Reihenfolge geben den
+  höchsten Wert (A6); ein unlesbares Feld neben einem lesbaren ergibt „kein Urteil“, wenn die
+  Wortregel nichts liefert.
 - S5 Provider-Fehler und leere Antwort → „keine Prüfung verfügbar".
