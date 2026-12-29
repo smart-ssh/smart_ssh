@@ -463,6 +463,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     sftp_local_paths_are_folders: (args) =>
       (args.localPaths as string[]).map(() => false),
     clipboard_has_files: () => false,
+    confirm_native_dialog: () => true,
     clipboard_write_text: () => null,
     sftp_elevation_disable: () => ({ disabled: true, runningOperations: [] }),
     sftp_cancel_transfer: () => true,
