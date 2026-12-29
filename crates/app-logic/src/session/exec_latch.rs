@@ -9,11 +9,11 @@
 //! `close` waits for microseconds, never for the server.
 //!
 //! A command started through `start_exec*` is not dropped but cancelled, so
-//! that its channel is ended: it is polled under the gate until the latch
-//! closes, and after that only with the cancel already sent. A cancel sender
-//! dropped without a cancel ends this: the command is then polled outside the
-//! gate, and what the drop means is up to the transport (SSH cancels). Every
-//! other request is abandoned.
+//! that its channel is ended. It is polled under the gate until the latch
+//! closes or the caller cancels, and after that outside the gate, with the
+//! cancel already sent. A cancel sender dropped without a cancel also ends the
+//! polling under the gate: what the drop means is up to the transport (SSH
+//! cancels). Every other request is abandoned.
 
 use std::future::{poll_fn, Future};
 use std::ops::DerefMut;
@@ -79,7 +79,10 @@ impl ExecLatch {
     }
 
     /// Closes the latch for good. After this returns no guarded request is
-    /// issued on any transport of this latch.
+    /// issued on any transport of this latch. What was handed to a connection
+    /// before may still be sent. One limit is the SSH library's: an abandoned
+    /// channel open that found the connection's queue full is queued
+    /// afterwards; that channel stays empty and is closed.
     pub fn close(&self) {
         *write_tolerating_poison(&self.0.closed) = true;
         self.0.notify.send_replace(true);

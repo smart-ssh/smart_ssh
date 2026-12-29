@@ -1,6 +1,7 @@
 //! Issue #2337: a session channel nobody holds any more is closed on the
-//! server while the connection stays up, and a cancel wins over the sudo
-//! password.
+//! server while the connection stays up, closing it never stalls the
+//! connection, its open is issued by the caller, and a cancel wins over the
+//! sudo password.
 #![expect(clippy::unwrap_used, reason = "integration test")]
 #![allow(
     dead_code,
@@ -18,7 +19,8 @@ use ssh_manager_core::profiles::{
 };
 use ssh_manager_core::ssh::{
     exec_output_channel, ConnectionTarget, Hop, HostKeyDecision, HostKeyStore, KeyFileContent,
-    KeyFileError, KeyFileFacts, KeyFileReader, PtySize, SshError, SshTransport,
+    KeyFileError, KeyFileFacts, KeyFileReader, PtySize, RunningExec, SshError, SshTransport,
+    TaskSpawner,
 };
 use ssh_transport::ConnectOutcome;
 
@@ -179,9 +181,94 @@ async fn test_a_command_abandoned_before_the_channel_confirmation_closes_the_cha
     .await;
 }
 
-async fn start_prompting_command(
-    transport: &mut Box<dyn SshTransport>,
-) -> Box<dyn ssh_manager_core::ssh::RunningExec> {
+/// The server must see the open although no task of the transport ever runs:
+/// the request is issued by the caller's own poll, so a gate on that poll
+/// covers it.
+#[tokio::test]
+async fn test_the_channel_open_is_issued_by_the_callers_poll() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    transport.execute("sftp-mode slow-open 1").await.unwrap();
+    transport.set_task_spawner(TaskSpawner::new(|_, _| false));
+    {
+        let open = transport.open_shell(size(80));
+        tokio::select! {
+            biased;
+            res = open => panic!("{:?}", res.err()),
+            () = std::future::ready(()) => {}
+        }
+    }
+    assert_raised(&server.sftp_open_signals.open_requested, "no open").await;
+}
+
+struct StalledConnection {
+    transport: Box<dyn SshTransport>,
+    unread: Box<dyn RunningExec>,
+}
+
+/// A connection whose task waits on a command channel nobody reads, with
+/// enough other channels that closing them fills the connection's queue.
+async fn stall_on_an_unread_command(server: &RunningTestServer) -> StalledConnection {
+    let mut transport = connect_trusted(server).await;
+    let mut others = Vec::new();
+    for _ in 0..8 {
+        others.push(start(&mut transport, "never-ending").await);
+    }
+    let unread = start(&mut transport, "flood-unread").await;
+    // Stalled once a further request gets no answer any more.
+    tokio::time::timeout(WAIT, async {
+        while tokio::time::timeout(Duration::from_millis(500), transport.execute("probe"))
+            .await
+            .is_ok()
+        {}
+    })
+    .await
+    .expect("the unread channel did not stall the connection");
+    // Their close requests now wait for room in the queue.
+    drop(others);
+    tokio::task::yield_now().await;
+    StalledConnection { transport, unread }
+}
+
+async fn start(transport: &mut Box<dyn SshTransport>, command: &str) -> Box<dyn RunningExec> {
+    transport
+        .start_exec(command, None)
+        .await
+        .expect("start")
+        .expect("a separate run")
+}
+
+async fn assert_usable(transport: &mut Box<dyn SshTransport>) {
+    tokio::time::timeout(WAIT, transport.execute("still-there"))
+        .await
+        .expect("the connection stayed stalled")
+        .expect("connected");
+}
+
+#[tokio::test]
+async fn test_dropping_an_unread_channel_does_not_stall_the_connection() {
+    let server = RunningTestServer::start().await;
+    let mut stalled = stall_on_an_unread_command(&server).await;
+    drop(stalled.unread);
+    assert_usable(&mut stalled.transport).await;
+}
+
+#[tokio::test]
+async fn test_cancelling_an_unread_command_does_not_stall_the_connection() {
+    let server = RunningTestServer::start().await;
+    let mut stalled = stall_on_an_unread_command(&server).await;
+    let (cancel, cancelled) = tokio::sync::oneshot::channel();
+    cancel.send(()).unwrap();
+    let (sink, _rx) = exec_output_channel();
+    let outcome = tokio::time::timeout(WAIT, stalled.unread.run(cancelled, sink))
+        .await
+        .expect("the cancel hung")
+        .expect("cancelled");
+    assert!(outcome.cancelled);
+    assert_usable(&mut stalled.transport).await;
+}
+
+async fn start_prompting_command(transport: &mut Box<dyn SshTransport>) -> Box<dyn RunningExec> {
     let command = format!("sudo -S -k -p '{MARKER}' /promptnow/sftp-server");
     transport
         .start_exec_with_sudo_password(&command, MARKER, &SecretString::from("secret".to_string()))

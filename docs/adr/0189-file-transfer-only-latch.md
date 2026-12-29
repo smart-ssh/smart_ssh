@@ -40,6 +40,11 @@ server that does not answer block saving.
   request, a dropped terminal); a command channel gets an interrupt signal
   first. A command channel already turned into the SFTP stream is only closed.
   Neither russh's channel nor dropping a request future does this by itself.
+  The read side is dropped before the close is sent: russh's connection task
+  waits on a full, unread channel and would take no further request.
+- A channel open is issued by the caller's own polls, under the latch. Only an
+  abandoned open is moved to a task, which waits for the confirmation and
+  closes the channel.
 - The SFTP subsystem and `disconnect` do not pass the latch.
 - A latch never reopens. `SessionManager` hands out a new one for connects that
   start after the save; a connect takes it before it reads the profile, so the
@@ -51,4 +56,8 @@ server that does not answer block saving.
   method of `SshTransport` has to be forwarded through the latch by the wrapper.
 - A request abandoned after it left may still have run; the error text says so.
 - A message already queued for the connection when the latch closes is sent.
+- russh queues a channel open and waits for its confirmation in one future. An
+  open abandoned while the connection's queue had no room is queued afterwards
+  by the task that finishes it. No exec, pty or shell request follows; the
+  empty channel is closed once the server confirms it.
 - A file channel already open over exec is not closed by the latch.

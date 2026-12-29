@@ -1191,11 +1191,7 @@ impl Handler for TestHandler {
             let _ = session.close(channel);
             return Ok(());
         }
-        session.data(channel, format!("echo:{command}\n").into_bytes())?;
-        session.exit_status_request(channel, 0)?;
-        session.eof(channel)?;
-        session.close(channel)?;
-        Ok(())
+        answer_exec(channel, &command, session)
     }
 
     async fn pty_request(
@@ -1788,4 +1784,26 @@ impl russh_sftp::server::Handler for SftpTestHandler {
 /// Assertions), ohne selbst SFTP zu sprechen.
 pub fn sftp_local_path(server: &RunningTestServer, remote_path: &str) -> PathBuf {
     Path::new(server.sftp_root.path()).join(remote_path.trim_start_matches('/'))
+}
+
+/// The reply to a command without a behaviour of its own: its echo.
+fn answer_exec(
+    channel: ChannelId,
+    command: &str,
+    session: &mut Session,
+) -> Result<(), russh::Error> {
+    // Issue #2337: more messages than a russh channel buffers (100), and the
+    // channel stays open: a client that does not read them stalls its
+    // connection.
+    if command == "flood-unread" {
+        for _ in 0..300 {
+            session.data(channel, b"F".to_vec())?;
+        }
+        return Ok(());
+    }
+    session.data(channel, format!("echo:{command}\n").into_bytes())?;
+    session.exit_status_request(channel, 0)?;
+    session.eof(channel)?;
+    session.close(channel)?;
+    Ok(())
 }

@@ -298,7 +298,8 @@ Prüfungen aus A1–A3 bleiben unverändert.
   Wird während eines laufenden Starts gespeichert (auch während die
   sudo-Anmeldung wartet), geht nichts mehr an den Server, und die Meldung
   lautet ebenfalls, dass der erhöhte Zugriff für diesen Server ausgeschaltet
-  ist.
+  ist. Was vor dem Speichern schon an die Verbindung übergeben war, kann noch
+  beim Server ankommen (Einzelheiten in Spec 0057 §10).
 - **„Lokal öffnen“** (Spec 0054): Wird eine Datei im erhöhten Modus
   geöffnet, läuft der spätere Upload **über denselben erhöhten Kanal**; die
   Bearbeitung merkt sich den Modus. Ist der Kanal inzwischen geschlossen,

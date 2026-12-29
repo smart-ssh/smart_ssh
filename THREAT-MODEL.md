@@ -226,7 +226,10 @@ the proposed command or path text as is**, without redaction
   this holds for every dropped SSH session channel, not only for this setting. What was
   handed to the connection before the save may still arrive, and a command
   already started on the server is only asked to stop, not guaranteed to
-  (Spec 0027). The SFTP subsystem stays usable, and a file
+  (Spec 0027). One case the SSH library cannot rule out: a request to open a
+  channel that is abandoned while the connection's queue is full is still sent
+  afterwards; nothing is requested on that channel, and it is closed
+  (ADR 0189). The SFTP subsystem stays usable, and a file
   channel that is already open over exec stays open. It only restricts; it never lifts a check.
   Commands the app itself builds and runs over the exec channel either
   contain only values from a fixed safe character set (the sudo check, the

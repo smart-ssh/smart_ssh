@@ -238,6 +238,11 @@ impl ReplayChannel {
         }
     }
 
+    /// See [`CloseOnDrop::end`].
+    pub(crate) async fn end(self) {
+        self.channel.end().await;
+    }
+
     /// Like `Channel::wait`, but hands out the early messages first.
     pub(crate) async fn wait(&mut self) -> Option<ChannelMsg> {
         match self.early.pop_front() {
@@ -273,10 +278,6 @@ impl ReplayChannel {
         self.channel
             .window_change(col_width, row_height, pix_width, pix_height)
             .await
-    }
-
-    pub(crate) async fn signal(&self, signal: russh::Sig) -> Result<(), russh::Error> {
-        self.channel.signal(signal).await
     }
 
     pub(crate) async fn eof(&self) -> Result<(), russh::Error> {

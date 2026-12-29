@@ -440,7 +440,11 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
   den Server wartet, wird aufgegeben, und ihr Kanal wird geschlossen, ebenso
   der Kanal des beendeten Terminals. Was vor dem Speichern schon an die
   Verbindung übergeben war, kann noch beim Server ankommen; ein Befehl, der da
-  schon unterwegs war, kann trotzdem gelaufen sein oder weiterlaufen. Ein über Exec bereits offener Dateikanal bleibt
+  schon unterwegs war, kann trotzdem gelaufen sein oder weiterlaufen. Nimmt die
+  Verbindung gerade nichts an (ihre Warteschlange ist voll), kann eine
+  aufgegebene Anfrage, einen Kanal zu öffnen, auch nach dem Speichern noch
+  gesendet werden; auf diesem Kanal wird nichts angefordert, und er wird wieder
+  geschlossen. Ein über Exec bereits offener Dateikanal bleibt
   offen.
   Ausgeschaltet ändert der Schalter eine offene Sitzung nicht.
 - Die Fähigkeiten stehen in der Sitzungsübersicht und ändern sich per Ereignis.

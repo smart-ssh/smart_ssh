@@ -143,8 +143,7 @@ async fn drain_channel_ending(
     let mut acc = ExecAccumulator::with_limit_and_sink(max_output_bytes, sink);
     loop {
         if acc.cap_reached() {
-            let _ = channel.eof().await;
-            let _ = channel.close().await;
+            channel.end().await;
             end = DrainEnd::Stopped;
             break;
         }
@@ -153,7 +152,7 @@ async fn drain_channel_ending(
             // Cancel first: after it nothing more is written, also not a sudo
             // password whose prompt is already waiting (issue #2337).
             biased;
-            _ = &mut cancel => return Ok(end_cancelled(&channel, acc, written).await),
+            _ = &mut cancel => return Ok(end_cancelled(channel, acc, written).await),
             // Spec 0018: no prompt in time, so sudo did not ask.
             () = sleep_until_or_never(prompt_deadline), if feed.is_some() => {
                 feed = None;
@@ -175,7 +174,7 @@ async fn drain_channel_ending(
                                 let Some(sent) = sent else {
                                     // Part of the line may be on its way:
                                     // report it as written.
-                                    return Ok(end_cancelled(&channel, acc, Some(true)).await);
+                                    return Ok(end_cancelled(channel, acc, Some(true)).await);
                                 };
                                 written = Some(sent.is_ok());
                             }
@@ -217,13 +216,11 @@ async fn drain_channel_ending(
 /// Ends a cancelled command: signal, EOF, close (see
 /// [`drain_channel_cancellable`]).
 async fn end_cancelled(
-    channel: &ReplayChannel,
+    channel: ReplayChannel,
     acc: ExecAccumulator,
     written: Option<bool>,
 ) -> (ExecOutcome, DrainEnd) {
-    let _ = channel.signal(russh::Sig::INT).await;
-    let _ = channel.eof().await;
-    let _ = channel.close().await;
+    channel.end().await;
     (
         ExecOutcome {
             output: acc.into_output(),
@@ -421,7 +418,7 @@ impl SshTransport for RusshTransport {
 
     async fn open_shell(&mut self, size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
         let mut channel = open_session(&self.handle, self.spawner.as_ref())
-            .await?
+            .await
             .map_err(map_session_russh_error)?;
         channel
             .request_pty(
@@ -593,7 +590,7 @@ impl RusshTransport {
         refusal_after_output_is_error: bool,
     ) -> Result<ReplayChannel, SshError> {
         let mut channel = open_session(&self.handle, self.spawner.as_ref())
-            .await?
+            .await
             .map_err(map_not_started_error)?;
         // From here the command may be running: a dropped channel asks it to
         // stop, like a cancel.
@@ -734,7 +731,7 @@ impl RusshTransport {
     /// succeeds. After that the session owns it.
     async fn open_sftp_inner(&mut self) -> Result<Box<dyn SftpSession>, SshError> {
         let mut channel = open_session(&self.handle, self.spawner.as_ref())
-            .await?
+            .await
             .map_err(map_session_russh_error)?;
         channel
             .request_subsystem(true, "sftp")
