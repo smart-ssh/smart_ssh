@@ -12,8 +12,8 @@
 //!
 //! The parser never fails. Where it cannot read the text it puts an
 //! [`Opaque`] node with the reason and the span, and goes on after it: after a
-//! syntax error at the next token, after a form the tokenizer cannot read
-//! (which ends the input) at the end. A substitution nested too deep, or one
+//! syntax error at the next token, after a form that cannot be read (by the
+//! tokenizer, or a subscript the shells end differently) at the end. A substitution nested too deep, or one
 //! the tokenizer cannot read, ends the input in one opaque node; a compound
 //! command nested too deep recovers. Nothing is dropped silently.
 //!
@@ -344,6 +344,23 @@ impl<'l, 'a> Parser<'l, 'a> {
                 span,
             },
             fatal: false,
+        }
+    }
+
+    /// A failure for a form after which the shells no longer agree where the
+    /// next command starts: the rest of the input, from `start`, is one
+    /// unreadable item.
+    #[inline(never)]
+    fn refuse_rest(&mut self, start: usize) -> Failure {
+        self.buf.clear();
+        self.lex.abandon();
+        self.last_end = self.lex.pos();
+        Failure {
+            opaque: Opaque {
+                reason: OpaqueReason::Unreadable(LexError::AmbiguousConstruct),
+                span: Span::new(start, self.last_end),
+            },
+            fatal: true,
         }
     }
 

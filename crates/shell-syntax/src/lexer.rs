@@ -437,18 +437,24 @@ impl<'a> Lexer<'a> {
         match self.token(mode) {
             Ok(token) => token,
             Err(reason) => {
-                while self.pos < self.limit {
-                    self.bump();
-                }
-                self.pending.clear();
-                self.heredoc_due = false;
-                self.expect_delimiter = None;
+                self.abandon();
                 Token {
                     kind: TokenKind::Error(reason),
                     span: Span::new(start, self.pos),
                 }
             }
         }
+    }
+
+    /// Consumes the rest of the input, after a form that cannot be read:
+    /// nothing behind it is read as commands or here-document bodies.
+    pub(crate) fn abandon(&mut self) {
+        while self.pos < self.limit {
+            self.bump();
+        }
+        self.pending.clear();
+        self.heredoc_due = false;
+        self.expect_delimiter = None;
     }
 
     // ---- cursor primitives -------------------------------------------------
@@ -746,27 +752,21 @@ impl<'a> Lexer<'a> {
             return Err(LexError::LineContinuation);
         }
         let mut continued = continued_start;
-        let mut step = |at: &mut usize| {
-            *at += 1;
-            let next = self.skip_continuations(*at);
-            continued |= next > *at;
-            *at = next;
-        };
         match self.peek_at(at) {
             Some(b'0'..=b'9') => {
                 while self.peek_at(at).is_some_and(|b| b.is_ascii_digit()) {
-                    step(&mut at);
+                    at = self.next_joined(at, &mut continued);
                 }
             }
             Some(b'{') => {
-                step(&mut at);
+                at = self.next_joined(at, &mut continued);
                 while self.peek_at(at).is_some_and(is_name_byte) {
-                    step(&mut at);
+                    at = self.next_joined(at, &mut continued);
                 }
                 if self.peek_at(at) != Some(b'}') {
                     return Ok(());
                 }
-                step(&mut at);
+                at = self.next_joined(at, &mut continued);
             }
             _ => return Ok(()),
         }
@@ -786,6 +786,14 @@ impl<'a> Lexer<'a> {
             at += 2;
         }
         at
+    }
+
+    /// The offset of the byte after the one at `at`, as the shell sees it;
+    /// sets `continued` when a continuation stands in between.
+    fn next_joined(&self, at: usize, continued: &mut bool) -> usize {
+        let after = self.skip_continuations(at + 1);
+        *continued |= after > at + 1;
+        after
     }
 
     fn operator(&mut self) -> Res<Operator> {
@@ -873,7 +881,9 @@ impl<'a> Lexer<'a> {
     /// redirect the descriptor it names; other shells read a word and then the
     /// redirection. The subscript is not parsed: a bounded flat scan (4096
     /// bytes, up to the end of the input) refuses at any `}` directly followed
-    /// by `<` or `>` (not `<(`/`>(`), and also when the cap is reached.
+    /// by `<` or `>` (not `<(`/`>(`), and also when the cap is reached. The
+    /// cap keeps the work linear: without it every such word could scan the
+    /// whole rest of the input.
     ///
     /// The shell removes line continuations before it reads the word, so one
     /// rule covers every position: a `{name[` word with a continuation before
@@ -885,27 +895,21 @@ impl<'a> Lexer<'a> {
         if self.peek_at(at) != Some(b'{') {
             return Ok(());
         }
-        // The offset of the byte after the one at `at`, as the shell sees it.
-        let next = |at: usize, continued: &mut bool| {
-            let after = self.skip_continuations(at + 1);
-            *continued |= after > at + 1;
-            after
-        };
-        at = next(at, &mut continued);
+        at = self.next_joined(at, &mut continued);
         let name_start = at;
         while self.peek_at(at).is_some_and(is_name_byte) {
-            at = next(at, &mut continued);
+            at = self.next_joined(at, &mut continued);
         }
         if at == name_start || self.peek_at(at) != Some(b'[') {
             return Ok(());
         }
         const SCAN_CAP: usize = 4096;
-        at = next(at, &mut continued);
+        at = self.next_joined(at, &mut continued);
         while at < SCAN_CAP {
             let Some(byte) = self.peek_at(at) else {
                 return Ok(());
             };
-            let after = next(at, &mut continued);
+            let after = self.next_joined(at, &mut continued);
             // `<(` with a continuation inside stays refused: the `(` is
             // looked for in the text as written.
             if byte == b'}'

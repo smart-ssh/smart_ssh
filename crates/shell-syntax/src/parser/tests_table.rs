@@ -429,8 +429,120 @@ fn assignment_subscripts_are_scanned_like_the_shell() {
     assert_ambiguous("a[$(echo ])]=1 b", &["b"]);
     // A backslash in the subscript: where it ends depends on the shell.
     assert_ambiguous("a[\\]]=1 b", &["b"]);
-    // No closing bracket: no assignment.
-    assert_eq!(words("a[1=1 b").0, 0);
+}
+
+/// `input` is opaque up to its end from where `refused` starts, and no command
+/// is listed but `before`.
+fn assert_rest_refused(input: &str, before: &[&str]) {
+    let text = format!("{:?}", tree(input));
+    assert!(
+        text.contains("Unreadable(AmbiguousConstruct)"),
+        "{input:?}: {text}"
+    );
+    assert!(
+        text.contains(&format!("end: {}", input.len())),
+        "{input:?}: {text}"
+    );
+    assert_eq!(simple_texts(input), before, "{input:?}");
+}
+
+#[test]
+fn a_subscript_that_its_word_does_not_close_refuses_the_rest() {
+    // bash, ksh93, mksh and posh read a subscript on across blanks and
+    // operators, so the next command starts elsewhere than it seems.
+    for input in [
+        "a[1 + 1]=x; id",
+        "a[1 #]=x; id",
+        "a[1 <<E ]=x\nid\nE\n",
+        "a[1;id]=x",
+        "a[1=1 b",
+        "a[ 1]+=x id",
+        "a[\\] ]=x; id",
+        "a[\\x ]=x; id",
+        "a[\\\n1 ]=x; id",
+        "a\\\n[1 ]=x; id",
+        "é[1 ]=x; id",
+        "1[1 ]=x; id",
+        "v=1 a[1 ]=x id",
+        ">f a[1 ]=x id",
+        "! a[1 ]=x id",
+        "time a[1 ]=x id",
+        "{ a[1 ]=x; }; id",
+        "echo $(a[1 )]=x); id",
+        "echo `a[1 ]=x`; id",
+    ] {
+        assert_rest_refused(input, &[]);
+    }
+    assert_rest_refused("echo ok; a[1 ]=x; id", &["echo ok"]);
+    // Argument position is not an assignment.
+    for input in ["echo a[1 ]=x", "[ -f x ]", "[[ -f x ]]"] {
+        assert!(!has_opaque(input), "{input:?}");
+    }
+}
+
+#[test]
+fn an_element_subscript_that_its_word_does_not_close_refuses_the_rest() {
+    for input in [
+        "a=([1 + 1]=x); id",
+        "a=([ $(b) ]=x)",
+        "a=(x [1 )]=x); id",
+        "a+=([1;]=x); id",
+        "a=(\\\n[1]=x); id",
+        "a=([1\\] ); id",
+    ] {
+        assert_rest_refused(input, &[]);
+    }
+}
+
+#[test]
+fn a_further_subscript_or_member_before_the_operator_refuses_the_rest() {
+    // ksh93 assigns to `a[1][2]` and `a[1].b`; bash runs such a word.
+    for input in [
+        "a[1][2]=x id",
+        "a[1].b=x id",
+        "a[1][ 2]=x; id",
+        "a[1].b[ 2 ]+=x; id",
+        "a[\\x][ 2]=x; id",
+        "é[1][ 2]=x; id",
+        "a=([1][2]=x); id",
+        "a=([1].b=x); id",
+    ] {
+        assert_rest_refused(input, &[]);
+    }
+    // A glob as array element is no subscript.
+    for input in ["a=([a-z][0-9]*)", "a=([0-9].log)"] {
+        assert!(!has_opaque(input), "{input:?}");
+    }
+}
+
+#[test]
+fn a_variable_name_that_only_some_shells_take_is_refused() {
+    // zsh and ksh93 expand `$é` and `$aé`; bash reads text there.
+    for input in [
+        "$é x",
+        "echo $é",
+        "echo \"$é\"",
+        "echo $aé",
+        "echo $a\\\né",
+        "echo a$€",
+        "cat <<E\n$é\nE\n",
+    ] {
+        // `LineContinuation` for the split name, else `AmbiguousConstruct`.
+        assert!(
+            format!("{:?}", tree(input)).contains("Unreadable("),
+            "{input:?}"
+        );
+    }
+    for input in [
+        "echo é$a",
+        "echo ${a}é",
+        "echo '$é'",
+        "echo \\$é",
+        "echo $1é",
+        "echo $ é",
+    ] {
+        assert!(!has_opaque(input), "{input:?}");
+    }
 }
 
 #[test]
@@ -500,7 +612,7 @@ fn a_subscripted_descriptor_name_is_refused_by_the_parser() {
 
 #[test]
 fn a_continued_subscripted_descriptor_name_is_refused_in_every_nesting_context() {
-    // `@` stands for the word; it follows a continuation in each context.
+    // `@` stands for the word, continued before, inside or before its `}`.
     let contexts = [
         "cmd @",
         "@",
@@ -569,6 +681,16 @@ fn a_duplication_target_that_is_expanded_again_is_ambiguous() {
         "echo x >&f*",
         "echo x >&{a,b}",
         "echo x 1>&'$(id)'",
+        // The second expansion performs process substitution as well.
+        "echo x >&'<(id)'",
+        "echo x >&'>(id)'",
+        "echo x >&\"<(id)\"",
+        "echo x >&\\<\\(id\\)",
+        "echo x >&\\>\\(id\\)",
+        "echo x >&$'<(id)'",
+        "echo x >&$\"<(id)\"",
+        "echo x >&'<''(id)'",
+        "echo x >&\"<\"\"(id)\"",
     ] {
         assert_ambiguous(input, &[]);
     }

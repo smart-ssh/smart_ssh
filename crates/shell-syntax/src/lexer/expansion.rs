@@ -74,7 +74,12 @@ impl Lexer<'_> {
                 {
                     self.bump();
                 }
-                self.refuse_continuation_before(|b| b.is_ascii_alphanumeric() || b == b'_')?;
+                self.refuse_continuation_before(|b| {
+                    b.is_ascii_alphanumeric() || b == b'_' || !b.is_ascii()
+                })?;
+                if self.peek().is_some_and(|b| !b.is_ascii()) {
+                    return Err(LexError::AmbiguousConstruct);
+                }
                 self.simple_parameter(start, name)
             }
             Some(b)
@@ -86,6 +91,9 @@ impl Lexer<'_> {
                 self.bump();
                 self.simple_parameter(start, name)
             }
+            // DIALECT: zsh and ksh93 take letters of the locale in a name;
+            // bash reads the `$` and what follows as text.
+            Some(b) if !b.is_ascii() => return Err(LexError::AmbiguousConstruct),
             _ => {
                 self.bump();
                 push_literal(parts, start, self.pos);

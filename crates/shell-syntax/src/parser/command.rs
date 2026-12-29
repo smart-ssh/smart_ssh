@@ -92,7 +92,15 @@ impl Parser<'_, '_> {
             Class::Word(_) | Class::Op(Operator::LBrace | Operator::RBrace) => {
                 if parts.words.is_empty() && self.next_word_has_continuation() {
                     let span = self.bump().token.span;
-                    return Err(Self::ambiguous(span));
+                    // A continuation hides where a subscript starts and ends.
+                    let subscripted = span
+                        .slice(self.input)
+                        .is_some_and(|text| starts_subscript(&text.replace("\\\n", "")));
+                    return Err(if subscripted {
+                        self.refuse_rest(span.start)
+                    } else {
+                        Self::ambiguous(span)
+                    });
                 }
                 let word = self.bump_word();
                 if parts.words.is_empty() {
@@ -165,86 +173,93 @@ impl Parser<'_, '_> {
 
     // ---- assignments -----------------------------------------------------
 
-    /// The offset (in the word) of the `]` that ends the subscript opened by
-    /// the `[` at `open`; `Ok(None)` when there is none. The `]` is searched
-    /// in the unquoted text of the word, expansions and quotes being skipped
-    /// as units; an escape in the subscript makes the word unreadable,
-    /// because its end depends on the shell.
+    /// The `]` that ends the subscript opened by the `[` at `open` (an offset
+    /// in the word); `None` when the word does not close it. The `]` is
+    /// searched in the unquoted text of the word, expansions, quotes and
+    /// escapes being skipped as units.
     #[inline(never)]
-    fn subscript_end(&self, word: &Word, open: usize) -> Parse<Option<usize>> {
-        let Some(text) = word.span.slice(self.input) else {
-            return Ok(None);
-        };
+    fn subscript_end(&self, word: &Word, open: usize) -> Option<SubscriptEnd> {
+        let text = word.span.slice(self.input)?;
         let (base, bytes) = (word.span.start, text.as_bytes());
         let mut at = open;
         let mut depth = 0usize;
-        loop {
-            if at >= bytes.len() {
-                return Ok(None);
+        let mut escaped = false;
+        // The parts are in order, so one pass over them keeps this linear.
+        let mut parts = word.parts.iter();
+        let mut part = parts.next()?;
+        while at < bytes.len() {
+            while part.span.end <= base + at {
+                part = parts.next()?;
             }
-            let part = word
-                .parts
-                .iter()
-                .find(|p| p.span.start <= base + at && base + at < p.span.end);
-            match part {
-                Some(part)
-                    if matches!(part.kind, PartKind::Escape | PartKind::LineContinuation) =>
-                {
-                    return Err(Self::ambiguous(word.span));
-                }
-                Some(part) if !matches!(part.kind, PartKind::Literal | PartKind::Glob) => {
-                    at = part.span.end - base;
-                    continue;
-                }
-                None => return Ok(None),
-                Some(_) => {}
+            if part.span.start > base + at {
+                return None;
+            }
+            if !matches!(part.kind, PartKind::Literal | PartKind::Glob) {
+                escaped |= matches!(part.kind, PartKind::Escape | PartKind::LineContinuation);
+                at = part.span.end - base;
+                continue;
             }
             match bytes[at] {
                 b'[' => depth += 1,
                 b']' => {
                     depth -= 1;
                     if depth == 0 {
-                        return Ok(Some(at));
+                        return Some(SubscriptEnd { close: at, escaped });
                     }
                 }
                 _ => {}
             }
             at += 1;
         }
+        None
     }
 
     /// An element `[subscript]=value` of an array literal: the shell
     /// evaluates the subscript as arithmetic, like that of an assignment.
+    /// bash reads on across blanks and operators until the subscript closes,
+    /// so one that the word does not close makes the rest unreadable.
     #[inline(never)]
-    fn check_element_subscript(&self, word: &Word) -> Parse<()> {
-        let Some(close) = (if word
-            .span
-            .slice(self.input)
-            .is_some_and(|t| t.starts_with('['))
-        {
-            self.subscript_end(word, 0)?
-        } else {
-            None
-        }) else {
+    fn check_element_subscript(&mut self, word: &Word) -> Parse<()> {
+        let Some(text) = word.span.slice(self.input) else {
             return Ok(());
         };
+        if !text.starts_with('[') {
+            // A continuation before the `[` is removed by the shell first.
+            return if text.replace("\\\n", "").starts_with('[') {
+                Err(self.refuse_rest(word.span.start))
+            } else {
+                Ok(())
+            };
+        }
+        let Some(end) = self.subscript_end(word, 0) else {
+            return Err(self.refuse_rest(word.span.start));
+        };
+        // DIALECT: ksh93 reads a further subscript or a member name before
+        // the `=`. Without a `=` the word is a glob like `[a-z][0-9]*`.
+        let rest = &text[end.close + 1..];
+        if rest.starts_with(['[', '.']) && rest.contains('=') {
+            return Err(self.refuse_rest(word.span.start));
+        }
+        if end.escaped {
+            return Err(Self::ambiguous(word.span));
+        }
         let base = word.span.start;
-        match clip_parts(&word.parts, Span::new(base + 1, base + close)) {
+        match clip_parts(&word.parts, Span::new(base + 1, base + end.close)) {
             Some(parts) if !hides_arithmetic_code(&parts, self.input) => Ok(()),
             _ => Err(Self::ambiguous(word.span)),
         }
     }
 
-    /// Splits `name=`, `name+=` or `name[index]=` off the start of a word:
-    /// `(name, index, append, end of the operator)`, offsets in the input.
-    /// `Ok(None)` is no assignment. A name that only some shells take (with a
-    /// `.` or a non-ASCII character, or all digits) followed by `=`, `+=` or
-    /// `[` makes the word ambiguous. The `]` that ends a subscript is searched
-    /// in the unquoted text of the word, expansions and quotes being skipped
-    /// as units; an escape in the subscript makes the word unreadable,
-    /// because its end depends on the shell.
+    /// Splits `name=`, `name+=` or `name[index]=` off the start of a word in
+    /// command position: `(name, index, append, end of the operator)`, offsets
+    /// in the input. `Ok(None)` is no assignment. A name that only some shells
+    /// take (with a `.` or a non-ASCII character, or all digits) followed by
+    /// `=`, `+=` or `[` makes the word ambiguous, as does an escape in the
+    /// subscript. A subscript that the word does not close (the shells read
+    /// on across blanks and operators), or one followed by `[` or `.`
+    /// (ksh93), makes the rest of the input unreadable.
     #[inline(never)]
-    fn split_assignment(&self, word: &Word) -> Parse<Option<Prefix>> {
+    fn split_assignment(&mut self, word: &Word) -> Parse<Option<Prefix>> {
         let Some(text) = word.span.slice(self.input) else {
             return Ok(None);
         };
@@ -254,6 +269,14 @@ impl Parser<'_, '_> {
         }
         let base = word.span.start;
         let bytes = text.as_bytes();
+        let subscript = if bytes.get(name_len) == Some(&b'[') {
+            match self.subscript_end(word, name_len) {
+                Some(end) if !text[end.close + 1..].starts_with(['[', '.']) => Some(end),
+                _ => return Err(self.refuse_rest(base)),
+            }
+        } else {
+            None
+        };
         // DIALECT: zsh assigns to `1=x` (a positional parameter), zsh and
         // ksh93 to `é=x`; bash runs such a word as a command.
         let name = &bytes[..name_len];
@@ -269,12 +292,13 @@ impl Parser<'_, '_> {
         }
         let mut at = name_len;
         let mut index = None;
-        if bytes.get(at) == Some(&b'[') {
-            let Some(close) = self.subscript_end(word, at)? else {
-                return Ok(None);
-            };
-            index = Some(Span::new(base + at + 1, base + close));
-            at = close + 1;
+        if let Some(end) = subscript {
+            // Where a subscript with an escape ends depends on the shell.
+            if end.escaped {
+                return Err(Self::ambiguous(word.span));
+            }
+            index = Some(Span::new(base + at + 1, base + end.close));
+            at = end.close + 1;
         }
         let append = bytes.get(at) == Some(&b'+');
         let equals = at + usize::from(append);
@@ -454,6 +478,20 @@ impl Parser<'_, '_> {
             _ => false,
         }
     }
+}
+
+/// The closing `]` of a subscript.
+struct SubscriptEnd {
+    /// Its offset in the word.
+    close: usize,
+    /// An escape or line continuation stands in the subscript.
+    escaped: bool,
+}
+
+/// Whether `text` is a name followed by `[`.
+fn starts_subscript(text: &str) -> bool {
+    let name_len = text.bytes().take_while(|&b| is_name_byte(b)).count();
+    name_len > 0 && text.as_bytes().get(name_len) == Some(&b'[')
 }
 
 /// `name`, `name+`, `name[index]` before the `=` of an assignment.

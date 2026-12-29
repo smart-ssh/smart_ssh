@@ -292,8 +292,11 @@ pub enum LexError {
     /// `function` and `coproc`), that bash reads depending on options, or an
     /// arithmetic text (`$((…))`, `$[…]`, a substring offset or length or a
     /// subscript of `${…}`) that hides a command in an expansion or a quoted
-    /// value, and a `{name}` descriptor with a `.` or a non-ASCII character,
-    /// which only some shells take (ADR 0184).
+    /// value; a subscripted descriptor name `{name[…]}`; a `{name}`
+    /// descriptor or a `$name` with a `.` (descriptor only) or a non-ASCII
+    /// character, which only some shells take; and, from the parser, a
+    /// subscript that its word does not close or that ksh93 reads on
+    /// (ADR 0184).
     AmbiguousConstruct,
     /// A here-document delimiter whose text the tokenizer cannot compute as
     /// the shell does (`$'\n'` escapes, expansions inside the word).
@@ -383,10 +386,12 @@ fn hides_code(parts: &[WordPart], input: &str, quoted: bool) -> bool {
 
 /// Whether the target of `>&` could run a command when the shell expands it a
 /// second time (bash 3.2 and 5.2 do so for a target that is no descriptor).
-/// `false` only for literal, quoted and escaped text without `$` or backtick
-/// (`$'…'` also without a backslash), `~` and line continuations.
+/// `false` only for literal, quoted and escaped text without `$`, backtick,
+/// `<` or `>` (`$'…'` also without a backslash), `~` and line continuations.
+/// `<` and `>` count alone: the second expansion performs process
+/// substitution, and `<(` can be split over two parts.
 pub(crate) fn expands_again(parts: &[WordPart], input: &str) -> bool {
-    let holds_code = |text: &str| text.contains(['$', '`']);
+    let holds_code = |text: &str| text.contains(['$', '`', '<', '>']);
     parts.iter().any(|part| match &part.kind {
         PartKind::Literal | PartKind::SingleQuoted | PartKind::Escape => {
             part.span.slice(input).is_none_or(holds_code)
