@@ -789,9 +789,9 @@ impl Session {
     /// summary and system context parts stay untouched. The normal SFTP
     /// channel is emptied (it belonged to the old transport) and reopened
     /// from the new one at once, with the exec fallback of the connect
-    /// (#1666) unless the session is file transfer only (#2337, see
-    /// `probe_shell_on_reconnect`). The command shell is probed again under a
-    /// fresh deadline. Elevated state lives outside the session and is dropped
+    /// (#1666). The command shell is probed again under a fresh deadline. A
+    /// session that is file transfer only gets neither the fallback nor the
+    /// probe (#2337, see `probe_shell_on_reconnect`). Elevated state lives outside the session and is dropped
     /// by the caller.
     async fn replace_connection(
         &self,
@@ -1045,7 +1045,7 @@ pub use capabilities::{
     spawn_capabilities_watch, CapabilityState, SessionCapabilities, ShellCapability,
 };
 pub use exec_latch::ExecLatch;
-pub(crate) use exec_latch::Latched;
+pub(crate) use exec_latch::{shell_off, Latched};
 pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle, OpenedOn};
 
 /// Issue #353: the one status transition for every way a connection can end

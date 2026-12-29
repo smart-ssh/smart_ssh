@@ -6,9 +6,12 @@
 //! [`ExecLatch::close`] is one way and returns only when no guarded request is
 //! being issued any more: requests are futures, and each poll of one holds the
 //! gate shared, while `close` takes it exclusively. A poll never blocks, so
-//! `close` waits for microseconds, never for the server. A command that is
-//! already running on the server is not gated: it is polled on so that the
-//! cancel can end its channel.
+//! `close` waits for microseconds, never for the server.
+//!
+//! A command started through `start_exec*` is not dropped but cancelled, so
+//! that its channel is ended: it is polled under the gate until the latch
+//! closes, and after that only with the cancel already sent. Every other
+//! request is abandoned.
 
 use std::future::{poll_fn, Future};
 use std::ops::DerefMut;
@@ -34,7 +37,9 @@ fn exec_off() -> SshError {
     SshError::ChannelError(EXEC_OFF.to_string())
 }
 
-fn shell_off() -> SshError {
+/// The refusal of a terminal, for every place that refuses one because of
+/// "File transfer only".
+pub(crate) fn shell_off() -> SshError {
     SshError::ShellUnavailable(
         "the terminal is switched off for this server (File transfer only)".to_string(),
     )
@@ -104,7 +109,9 @@ impl ExecLatch {
     }
 
     /// Runs a command that is already on the server: closing the latch cancels
-    /// it like a click on "Cancel", so it can end its channel properly.
+    /// it like a click on "Cancel", so it can end its channel properly. Until
+    /// then it is polled like any request, so `close` cannot return while a
+    /// poll that may write (the sudo password) is under way.
     async fn cancel_on_close<T, F: Future<Output = T>>(
         &self,
         cancel: oneshot::Receiver<()>,
@@ -112,13 +119,22 @@ impl ExecLatch {
     ) -> T {
         let (tx, rx) = oneshot::channel();
         let mut run = pin!(run(rx));
-        tokio::select! {
+        let cancelled = tokio::select! {
             biased;
-            () = self.closed() => {}
-            _ = cancel => {}
-            output = &mut run => return output,
+            cancelled = cancel => cancelled,
+            output = self.run(run.as_mut()) => match output {
+                Some(output) => return output,
+                None => Ok(()),
+            },
+        };
+        // A sender dropped without a cancel is passed on as that: what it
+        // means is up to the transport.
+        match cancelled {
+            Ok(()) => {
+                let _ = tx.send(());
+            }
+            Err(_) => drop(tx),
         }
-        let _ = tx.send(());
         run.await
     }
 }

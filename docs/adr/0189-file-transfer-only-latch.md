@@ -31,7 +31,13 @@ server that does not answer block saving.
   future is dropped without another poll.
 - A command already running is not dropped but cancelled, like "Cancel", so its
   channel is ended properly. The drain loop takes the cancel before anything
-  else, so a waiting sudo prompt is no longer answered.
+  else, so a waiting sudo prompt is no longer answered, and a password write
+  that waits for the server's window is dropped. Until the latch closes the
+  command is polled under it like a request, so closing cannot return in the
+  middle of such a write.
+- The SSH transport closes every session channel that is dropped (an abandoned
+  request, a dropped terminal); a command channel gets an interrupt signal
+  first. Neither russh nor dropping a future does this by itself.
 - The SFTP subsystem and `disconnect` do not pass the latch.
 - A latch never reopens. `SessionManager` hands out a new one for connects that
   start after the save; a connect takes it before it reads the profile, so the

@@ -163,8 +163,9 @@ enum TerminalEnd {
     /// The command sender was dropped on purpose (`disconnect` emptied
     /// `session.terminal` and already sent the status event itself), or the
     /// shell's connection was replaced by a reconnect (issue #2130) or closed
-    /// on purpose (issue #2219); no event, as the new connection is healthy
-    /// or the close path reports itself.
+    /// on purpose (issue #2219), or input was refused because "File transfer
+    /// only" switched the terminal off (issue #2337); no event, as the
+    /// connection is healthy or the close path reports itself.
     Dropped,
     /// The shell ended at once on a live connection (issue #1666): taken as
     /// "the server offers no usable shell", but only a guess — the verdict is

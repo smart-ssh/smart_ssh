@@ -5,6 +5,7 @@
 mod algorithms;
 mod auth;
 mod auth_pause;
+mod channel_guard;
 mod connect;
 mod error;
 mod exec;

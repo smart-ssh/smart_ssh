@@ -220,9 +220,12 @@ the proposed command or path text as is**, without redaction
   or reconnect that is still running (ADR 0189): once the save has returned, no
   exec, pty or shell request, no SFTP start over exec, no terminal input and no
   sudo password is issued, and a request still waiting for the server is
-  abandoned. What was handed to the connection before that may still arrive,
-  and a command already started on the server is only asked to stop, not
-  guaranteed to (Spec 0027). The SFTP subsystem stays usable, and a file
+  abandoned. The channel of an abandoned request and of a switched-off
+  terminal is closed, and a command on it is sent an interrupt signal first;
+  this holds for every dropped SSH channel, not only for this setting. What was
+  handed to the connection before the save may still arrive, and a command
+  already started on the server is only asked to stop, not guaranteed to
+  (Spec 0027). The SFTP subsystem stays usable, and a file
   channel that is already open over exec stays open. It only restricts; it never lifts a check.
   Commands the app itself builds and runs over the exec channel either
   contain only values from a fixed safe character set (the sudo check, the

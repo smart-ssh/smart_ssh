@@ -379,7 +379,10 @@ impl super::Session {
         size: PtySize,
     ) -> Result<(Box<dyn InteractiveShell>, super::OpenedOn), SshError> {
         let caps = self.capabilities();
-        if caps.shell == ShellCapability::Unavailable || caps.file_transfer_only {
+        if caps.file_transfer_only {
+            return Err(super::shell_off());
+        }
+        if caps.shell == ShellCapability::Unavailable {
             return Err(SshError::ShellUnavailable(
                 "the server offers no interactive shell for this login".to_string(),
             ));
@@ -411,8 +414,9 @@ impl super::Session {
     /// terminal is dropped and the command shell is reset to `Other`. One way only: turning the setting off never calls
     /// this and never loosens an open session (issue #2292).
     pub fn apply_file_transfer_only(&self) {
-        // First the latch: from here on no request leaves this session's
-        // transport. The capabilities below say why.
+        // First the latch: from here on no request that runs something is
+        // issued on any transport of this server's latch. The capabilities
+        // below say why.
         self.transport.exec_latch().close();
         self.capabilities.apply_file_transfer_only();
         // A command that is running right now is cancelled like a click on
@@ -450,9 +454,7 @@ impl super::Session {
     ) -> Result<(), SshError> {
         let mut slot = ssh_manager_core::sync::lock_tolerating_poison(&self.conn.terminal);
         if self.capabilities().file_transfer_only {
-            return Err(SshError::ShellUnavailable(
-                "the server offers no interactive shell for this login".to_string(),
-            ));
+            return Err(super::shell_off());
         }
         *slot = Some(tx);
         Ok(())

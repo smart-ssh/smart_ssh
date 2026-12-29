@@ -274,6 +274,98 @@ async fn closing_cancels_a_running_command() {
     }
 }
 
+/// A command whose poll is under way until the test lets it go, like a poll
+/// that is about to write the sudo password.
+struct BusyExec {
+    entered: std::sync::mpsc::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
+}
+
+#[async_trait]
+impl RunningExec for BusyExec {
+    async fn run(
+        self: Box<Self>,
+        _cancel: oneshot::Receiver<()>,
+        _sink: ExecOutputSink,
+    ) -> Result<ExecOutcome, SshError> {
+        let Self { entered, release } = *self;
+        entered.send(()).unwrap();
+        // Blocks inside the poll on purpose; bounded so a failure cannot hang.
+        release.recv_timeout(Duration::from_secs(5)).unwrap();
+        Err(SshError::Timeout)
+    }
+}
+
+#[test]
+fn closing_waits_for_a_running_command_that_is_being_polled() {
+    let latch = ExecLatch::new();
+    let (entered_tx, entered) = std::sync::mpsc::channel();
+    let (release, release_rx) = std::sync::mpsc::channel();
+    let running = Box::new(LatchedExec {
+        inner: Box::new(BusyExec {
+            entered: entered_tx,
+            release: release_rx,
+        }),
+        latch: latch.clone(),
+    });
+    let poller = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let (_keep, cancel) = oneshot::channel();
+        let (sink, _rx) = ssh_manager_core::ssh::exec_output_channel();
+        runtime.block_on(running.run(cancel, sink))
+    });
+    entered.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    let (closed_tx, closed) = std::sync::mpsc::channel();
+    let closer = std::thread::spawn({
+        let latch = latch.clone();
+        move || {
+            latch.close();
+            closed_tx.send(()).unwrap();
+        }
+    });
+    assert!(
+        closed.recv_timeout(Duration::from_millis(200)).is_err(),
+        "close returned in the middle of a poll"
+    );
+
+    release.send(()).unwrap();
+    closed.recv_timeout(Duration::from_secs(5)).unwrap();
+    closer.join().unwrap();
+    assert!(poller.join().unwrap().is_err());
+}
+
+/// Reports how its cancel channel ended: `true` for a cancel.
+struct CancelKind(oneshot::Sender<bool>);
+
+#[async_trait]
+impl RunningExec for CancelKind {
+    async fn run(
+        self: Box<Self>,
+        cancel: oneshot::Receiver<()>,
+        _sink: ExecOutputSink,
+    ) -> Result<ExecOutcome, SshError> {
+        let _ = self.0.send(cancel.await.is_ok());
+        Err(SshError::Timeout)
+    }
+}
+
+#[tokio::test]
+async fn a_dropped_cancel_sender_is_not_turned_into_a_cancel() {
+    let (kind_tx, kind) = oneshot::channel();
+    let running = Box::new(LatchedExec {
+        inner: Box::new(CancelKind(kind_tx)),
+        latch: ExecLatch::new(),
+    });
+    let (keep, cancel) = oneshot::channel();
+    drop(keep);
+    let (sink, _rx) = ssh_manager_core::ssh::exec_output_channel();
+    let _ = within(running.run(cancel, sink)).await;
+    assert!(!within(kind).await.unwrap());
+}
+
 #[tokio::test]
 async fn closing_stops_terminal_input_but_not_output() {
     let (recording, log) = Recording::new();

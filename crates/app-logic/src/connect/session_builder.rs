@@ -299,8 +299,9 @@ pub async fn build_session(
     // nothing but the SFTP subsystem: no exec probe, no exec fallback and no
     // shell check.
     //
-    // Issue #2337: every request below passes the server's latch, so a save
-    // that comes while the connect runs stops the rest of them.
+    // Issue #2337: every request below that runs something passes the
+    // server's latch, so a save that comes while the connect runs stops the
+    // rest of them. Opening the SFTP subsystem is not gated.
     let mut probing = Latched::new(transport.as_mut(), exec_latch.clone());
     let file_transfer_only = server.file_transfer_only || exec_latch.is_closed();
     let deadline = crate::check_deadline::CheckDeadline::start();

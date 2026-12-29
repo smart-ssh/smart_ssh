@@ -1,6 +1,7 @@
 //! Waiting for the server's reply to a channel request (shell, exec, SFTP
 //! subsystem) and replaying what arrived before it (issue #1767).
 
+use crate::channel_guard::CloseOnDrop;
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -224,12 +225,13 @@ pub(crate) async fn require_accepted_or(
 /// request reply. Only the methods its callers need are forwarded, so no
 /// caller can reach the inner `wait()` and skip the buffered messages.
 pub(crate) struct ReplayChannel {
-    channel: Channel<Msg>,
+    /// Closed on the server when this is dropped (issue #2337).
+    channel: CloseOnDrop,
     early: VecDeque<ChannelMsg>,
 }
 
 impl ReplayChannel {
-    pub(crate) fn new(channel: Channel<Msg>, early: EarlyOutput) -> Self {
+    pub(crate) fn new(channel: CloseOnDrop, early: EarlyOutput) -> Self {
         Self {
             channel,
             early: early.msgs,
@@ -250,7 +252,8 @@ impl ReplayChannel {
     /// shell or `sftp-server` command printed first would corrupt the packet
     /// framing. (The SFTP subsystem path does not even collect them.)
     pub(crate) fn into_stream(self) -> russh::ChannelStream<Msg> {
-        self.channel.into_stream()
+        // The stream closes the channel on drop by itself.
+        CloseOnDrop::into_inner(self.channel).into_stream()
     }
 
     pub(crate) async fn data_bytes(

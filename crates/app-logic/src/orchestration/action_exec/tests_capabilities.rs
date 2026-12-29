@@ -589,10 +589,15 @@ async fn test_applying_file_transfer_only_stops_ai_commands_and_terminal() {
         .await
         .err()
         .expect("the terminal is off");
-    assert!(matches!(
-        err,
-        ssh_manager_core::ssh::SshError::ShellUnavailable(_)
-    ));
+    // The refusal names the setting, not the server.
+    assert!(
+        matches!(
+            &err,
+            ssh_manager_core::ssh::SshError::ShellUnavailable(text)
+                if text.contains("switched off for this server (File transfer only)")
+        ),
+        "{err:?}"
+    );
 
     let emitter = TestEmitter::default();
     let handled = handle_action_proposed(
@@ -731,7 +736,15 @@ async fn test_file_transfer_only_keeps_the_shell_off_against_late_verdicts() {
     assert_eq!(session.capabilities().shell, ShellCapability::Unavailable);
 
     let (tx, _rx) = tokio::sync::mpsc::channel(1);
-    assert!(session.install_terminal(tx).is_err());
+    let refused = session.install_terminal(tx);
+    assert!(
+        matches!(
+            &refused,
+            Err(ssh_manager_core::ssh::SshError::ShellUnavailable(text))
+                if text.contains("switched off for this server (File transfer only)")
+        ),
+        "{refused:?}"
+    );
     assert!(ssh_manager_core::sync::lock_tolerating_poison(&session.conn.terminal).is_none());
 }
 

@@ -428,7 +428,8 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
   Subsystem, auch beim Wiederverbinden, ohne Rückfall über Exec, und meldet die
   Shell als nicht verfügbar. Lehnt der Server das Subsystem ab, schlägt das
   Verbinden mit `FILE_TRANSFER_ONLY_SFTP_FAILED` fehl; die Meldung nennt die
-  Einstellung. Wird der Schalter eingeschaltet, während Sitzungen offen sind,
+  Einstellung. Wird das Serverprofil mit eingeschaltetem Schalter gespeichert,
+  während Sitzungen offen sind,
   wechseln diese sofort in diesen Zustand (Spec 0053): ein offenes Terminal
   endet, ein laufender KI-Befehl wird abgebrochen, ein schon bestätigter, aber
   noch nicht gestarteter Befehl (auch ein erhöhtes Schreiben über `sudo`) wird
@@ -436,8 +437,10 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
   Speichern abgeschlossen, geht keine Befehls-, Terminal- oder Shell-Anfrage,
   kein SFTP-Start über Exec und kein sudo-Passwort mehr an den Server, auch
   nicht von Verbindungen, die noch im Aufbau sind; eine Anfrage, die noch auf
-  den Server wartet, wird aufgegeben. Ein Befehl, der da schon unterwegs war,
-  kann trotzdem gelaufen sein. Ein über Exec bereits offener Dateikanal bleibt
+  den Server wartet, wird aufgegeben, und ihr Kanal wird geschlossen, ebenso
+  der Kanal des beendeten Terminals. Was vor dem Speichern schon an die
+  Verbindung übergeben war, kann noch beim Server ankommen; ein Befehl, der da
+  schon unterwegs war, kann trotzdem gelaufen sein oder weiterlaufen. Ein über Exec bereits offener Dateikanal bleibt
   offen.
   Ausgeschaltet ändert der Schalter eine offene Sitzung nicht.
 - Die Fähigkeiten stehen in der Sitzungsübersicht und ändern sich per Ereignis.
