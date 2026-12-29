@@ -397,11 +397,11 @@ async fn test_a_link_in_the_home_path_builds_the_server_command_from_the_target(
     use app_logic::sftp_ops::server_side::EXIT_PATH_CHANGED;
     for exit_code in [0, EXIT_PATH_CHANGED] {
         let mut f = fixture(exit_code, SudoAuth::Nopasswd);
-        // `/home/u` is a link to `/data/u`.
+        // Models only the answer for `.` of a home `/home/u` that links to
+        // `/data/u`.
         f.use_elevated(
             MockSftpSession::new()
                 .with_file("/t", "x")
-                .with_link("/home/u", "/data/u")
                 .with_real_path(".", "/data/u"),
         );
         finishing_split(&mut f);
