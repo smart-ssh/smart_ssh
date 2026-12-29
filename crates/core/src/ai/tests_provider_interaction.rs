@@ -368,9 +368,10 @@ impl OutputRedactor for AnchoredSecret {
     }
 }
 
-/// Review of #2335: the result masks at least what the unmodified text masks.
+/// A match that needs the bidi character or separator as its boundary happens
+/// before that character is removed or converted.
 #[test]
-fn stripping_or_converting_never_unmasks_what_the_raw_text_masks() {
+fn a_match_anchored_on_a_bidi_character_or_separator_is_masked() {
     let redactor = AnchoredSecret;
     for c in BIDI.into_iter().chain(['\u{2028}', '\u{2029}']) {
         let text = format!("k hunter2{c}x");
@@ -390,10 +391,10 @@ fn stripping_or_converting_never_unmasks_what_the_raw_text_masks() {
     }
 }
 
-/// Review of #2335, real boundary-anchored token (`\bgsk_…{32}\b`): a bidi
-/// character or separator directly after the token, followed by a word
-/// character, and a control character inside the token. Only the view with
-/// control characters removed and bidi characters kept sees the boundary.
+/// A real boundary-anchored token (`\bgsk_…{32}\b`) with a bidi character or
+/// separator directly after it, followed by a word character, partly with a
+/// control character inside the token: the redaction before stripping sees the
+/// boundary.
 #[test]
 fn boundary_anchored_token_stays_masked_with_bidi_and_control_characters() {
     let redactor = DefaultOutputRedactor::new();
@@ -417,6 +418,38 @@ fn boundary_anchored_token_stays_masked_with_bidi_and_control_characters() {
                 &conf.options[0].label,
             ] {
                 assert!(!t.contains(half), "{c:?}: {t}");
+            }
+        }
+    }
+}
+
+/// A control character inside a secret never makes the result show more than
+/// redacting the text with control characters removed does: escape, 8-bit CSI
+/// and whitespace controls, which a redaction of the text as received would
+/// read as an escape sequence or as the end of a value.
+#[test]
+fn control_characters_inside_a_secret_do_not_weaken_the_masking() {
+    let redactor = DefaultOutputRedactor::new();
+    let half = "A1b2C3d4E5f6G7h8";
+    for c in ['\u{1b}', '\u{9b}', '\r', '\u{b}', '\u{c}', '\u{85}'] {
+        for text in [
+            format!("k gsk_{half}{c}{half}"),
+            format!("Authorization: Bearer {half}{c}{half}"),
+            format!("password={half}{c}{half}"),
+            format!("-----BEGIN PRIVATE{c} KEY-----\n{half}{half}"),
+        ] {
+            let a = activity_with("a", &text).sanitized(&redactor).unwrap();
+            let (conf, hidden) =
+                checked_input("t", Some(&text), &text).sanitized_checked(&redactor);
+            assert!(hidden, "{c:?}: {text:?}");
+            for t in [
+                &a.title,
+                a.detail.as_ref().unwrap(),
+                &conf.title,
+                conf.detail.as_ref().unwrap(),
+                &conf.options[0].label,
+            ] {
+                assert!(!t.contains(&half[1..]), "{c:?}: {text:?} -> {t:?}");
             }
         }
     }

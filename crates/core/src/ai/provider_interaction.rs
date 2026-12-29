@@ -106,15 +106,21 @@ fn is_bidi_format(c: char) -> bool {
     )
 }
 
-/// Redacts in three passes, then truncates: on the text as received; with
-/// control characters removed but bidi characters and separators kept (their
-/// boundaries stay intact, so this pass masks what a boundary-anchored pattern
-/// needs them for); and after bidi stripping and separator conversion (catches
-/// a secret that such a character had split). Each pass works on the previous
-/// result, so the outcome masks at least what any single view masks.
+/// Strips control characters, redacts, removes bidi characters and converts
+/// U+2028/U+2029 to a line break (detail) or a space (one-line fields), redacts
+/// again, then truncates.
+///
+/// The first redaction sees the text with control characters removed but bidi
+/// characters and separators kept: stripping after it would join a secret that
+/// a control character split, and a boundary-anchored pattern may need a bidi
+/// character or separator as its boundary. The second one catches a secret that
+/// such a character had split. It only ever sees the already redacted text, so
+/// it can add masks but not take one away. Nothing runs before the control
+/// characters are removed: redacting the text as received decodes escape
+/// sequences and matches parts of a secret, which can leave the rest unmasked.
 /// Truncating before redaction would leave half a secret that no pattern
 /// matches.
-/// U+2028/U+2029 become a line break (detail) or a space (one-line fields).
+///
 /// The flag is `true` when redaction or the length limit changed the text;
 /// stripping characters alone does not hide content and does not set it.
 fn redact_limit_checked(
@@ -123,15 +129,12 @@ fn redact_limit_checked(
     kind: TextKind,
     redactor: &dyn OutputRedactor,
 ) -> (String, bool) {
-    let first_pass = redactor.redact_text(text);
-    // Control characters removed, bidi characters and separators kept: a
-    // boundary-anchored token can be bounded by one kind but not the other.
-    let no_controls: String = first_pass
+    let no_controls: String = text
         .chars()
         .filter(|&c| !c.is_control() || matches!(c, '\n' | '\t'))
         .collect();
-    let second_pass = redactor.redact_text(&no_controls);
-    let stripped: String = second_pass
+    let first_pass = redactor.redact_text(&no_controls);
+    let stripped: String = first_pass
         .chars()
         .filter_map(|c| match c {
             '\u{2028}' | '\u{2029}' => Some(match kind {
@@ -143,8 +146,7 @@ fn redact_limit_checked(
         })
         .collect();
     let redacted = redactor.redact_text(&stripped);
-    let redaction_changed =
-        first_pass != text || second_pass != no_controls || redacted != stripped;
+    let redaction_changed = first_pass != no_controls || redacted != stripped;
     if redacted.chars().count() <= max {
         (redacted, redaction_changed)
     } else {
