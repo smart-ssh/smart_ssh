@@ -41,8 +41,9 @@ impl SwappableSudoPassword {
 pub struct SwappableRedactor {
     inner: std::sync::RwLock<Arc<dyn OutputRedactor>>,
     /// Issue #464: literal secret values inserted by an outgoing transform.
-    /// They survive a reconnect (the swap only replaces `inner`) and are
-    /// masked before the pattern-based redactor runs.
+    /// They survive a reconnect. They are masked before the pattern-based
+    /// redactor runs, except those lying inside a retained value, which are
+    /// masked after it. A rebuild may move values to `retained_secrets`.
     literal_secrets: std::sync::RwLock<Vec<Vec<u8>>>,
     /// Issue #2105: values handed from the byte-wise set to the pattern
     /// redactor. Never shrinks: every redactor installed by a rebuild or
@@ -74,8 +75,8 @@ impl SwappableRedactor {
 
     /// Issue #635: replaces the pattern-based redactor **and** the literal
     /// secret set with exactly `secrets` (empty values ignored). Only the
-    /// extension rebuild path calls this; every other swap (reconnect) keeps
-    /// the literal set add-only. Retained values are not affected. Text stored
+    /// extension rebuild path calls this; a reconnect keeps the literal set
+    /// add-only, an incomplete rebuild only removes values it retains. Retained values are not affected. Text stored
     /// already redacted is not touched.
     pub(super) fn replace_with_literals(
         &self,
@@ -140,8 +141,6 @@ impl SwappableRedactor {
                 retained.push(secret.clone());
             }
         }
-        // Longest first, like the literal set.
-        retained.sort_by_key(|r| std::cmp::Reverse(r.expose_secret().len()));
         drop(retained);
         // Removed only after they are retained: a reader never misses one.
         let mut known = write_tolerating_poison(&self.literal_secrets);
@@ -162,7 +161,8 @@ impl SwappableRedactor {
     /// literal or retained value overlaps it.
     fn mask_literals(&self, bytes: &[u8]) -> Vec<u8> {
         use secrecy::ExposeSecret;
-        // Literals first: a value leaves that set only once it is retained.
+        // Literals first: a value moved to the retained set is added there
+        // before it is removed here.
         let known = read_tolerating_poison(&self.literal_secrets);
         let retained = read_tolerating_poison(&self.retained_secrets);
         let mut spans = Vec::new();

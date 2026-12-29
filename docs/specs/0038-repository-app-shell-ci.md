@@ -85,8 +85,11 @@ des lokalen Pseudo-Servers, Gruppenkette von der Wurzel her, Tags):
   geladen werden; sie werden in dem, was an die KI geht, möglicherweise nicht
   maskiert.“). Auch ein Server, dessen gespeicherte Zeile während der Sitzung
   verschwunden ist (gelöscht), gilt als unvollständig: Seine Gruppen-Secrets
-  sind unbekannt, die bekannten Secrets und das Sudo-Passwort der Sitzung
-  bleiben maskiert, und der Hinweis erscheint. Nur der lokale Pseudo-Server
+  sind unbekannt, die bekannten Secrets, das Sudo-Passwort der Sitzung und ein
+  noch gespeichertes Sudo-Passwort bleiben maskiert, und der Hinweis
+  erscheint. Ein bekanntes Secret, das Teil eines dieser Sudo-Passwörter ist,
+  bleibt danach für den Rest der Sitzung maskiert, auch wenn die Erweiterung
+  es zurückzieht. Nur der lokale Pseudo-Server
   hat bauartbedingt keine gespeicherte Zeile; das ist kein Fehler und löst den
   Hinweis nicht aus. Dieselbe Regel gilt für die
   Notiz-Zusammenfassung („Jetzt zusammenfassen“), die ohne Sitzung läuft:

@@ -177,10 +177,10 @@ impl NormalSftpGuard<'_> {
 /// an `.await`.
 pub(crate) static REDACTOR_APPLY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Builds and swaps in a reconnect redactor and, if its lookup was incomplete, raises
-/// the "redaction incomplete" flag in the same locked step (issue #1543).
-/// Keeps the session's literal set and never lowers the flag: a reconnect
-/// keeps the literal set, so a complete lookup proves nothing. `between` runs
+/// Builds and swaps in a reconnect redactor and, if its lookup was incomplete
+/// or a literal does not compile, raises the "redaction incomplete" flag in the
+/// same locked step (issue #1543). Keeps the session's literal set and never
+/// lowers the flag: a complete lookup proves nothing then. `between` runs
 /// after the swap, before the flag (a test hook). Never held across `.await`.
 pub(crate) fn apply_reconnect_redactor(
     session: &Session,
