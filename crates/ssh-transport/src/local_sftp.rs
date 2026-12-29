@@ -837,7 +837,12 @@ mod tests {
         let mut session = LocalFileSession::with_home(Some(home.path().to_path_buf()));
         let rewrite = session.create_file_writer("dir").await.map(drop);
         assert!(rewrite.unwrap_err().is_refused_open());
-        let create = session.create_file_exclusive_writer("dir").await.map(drop);
+        // A parent that is a file: not the "name taken" refusal.
+        std::fs::write(home.path().join("file"), b"x").unwrap();
+        let create = session
+            .create_file_exclusive_writer("file/child")
+            .await
+            .map(drop);
         assert!(create.unwrap_err().is_refused_open());
     }
 
