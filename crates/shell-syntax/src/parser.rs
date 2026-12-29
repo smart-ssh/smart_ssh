@@ -354,11 +354,10 @@ impl<'l, 'a> Parser<'l, 'a> {
     fn refuse_rest(&mut self, start: usize) -> Failure {
         self.buf.clear();
         self.lex.abandon();
-        self.last_end = self.lex.pos();
         Failure {
             opaque: Opaque {
                 reason: OpaqueReason::Unreadable(LexError::AmbiguousConstruct),
-                span: Span::new(start, self.last_end),
+                span: Span::new(start, self.lex.pos()),
             },
             fatal: true,
         }

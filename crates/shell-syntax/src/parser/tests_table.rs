@@ -3,7 +3,7 @@
 
 use super::tests::{nodes, simple_texts, tree};
 use super::*;
-use crate::token::TokenKind;
+use crate::token::{LexError, TokenKind};
 use crate::{DialectSet, Lexer};
 
 /// Whether the tree holds an opaque node anywhere.
@@ -431,17 +431,21 @@ fn assignment_subscripts_are_scanned_like_the_shell() {
     assert_ambiguous("a[\\]]=1 b", &["b"]);
 }
 
-/// `input` is opaque up to its end from where `refused` starts, and no command
-/// is listed but `before`.
+/// The last node of `input` is unreadable, starts at the item after `before`
+/// and reaches the end of the input; no command is listed but `before`.
 fn assert_rest_refused(input: &str, before: &[&str]) {
-    let text = format!("{:?}", tree(input));
+    let program = tree(input);
+    let start: usize = before.iter().map(|text| text.len() + "; ".len()).sum();
+    let last = program.lists.last().map(|list| &list.first.commands[0]);
     assert!(
-        text.contains("Unreadable(AmbiguousConstruct)"),
-        "{input:?}: {text}"
-    );
-    assert!(
-        text.contains(&format!("end: {}", input.len())),
-        "{input:?}: {text}"
+        matches!(
+            last,
+            Some(crate::ast::Command::Opaque(node))
+                if node.reason
+                    == OpaqueReason::Unreadable(LexError::AmbiguousConstruct)
+                    && node.span == Span::new(start, input.len())
+        ),
+        "{input:?}: {program:?}"
     );
     assert_eq!(simple_texts(input), before, "{input:?}");
 }

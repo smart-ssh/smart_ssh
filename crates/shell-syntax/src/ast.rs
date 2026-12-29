@@ -163,8 +163,9 @@ pub enum OpaqueReason {
     /// allows. For a compound command the parse resumes after it; for a
     /// substitution it does not: this node then covers the rest of the input.
     TooDeep,
-    /// The tokenizer cannot read the text (an unterminated quote or
-    /// here-document, or a form it refuses, ADR 0179). It swallows the rest
+    /// The text cannot be read (an unterminated quote or here-document, or a
+    /// form the tokenizer refuses, ADR 0179), or a subscript leaves open
+    /// where the next command starts (parser, ADR 0184). It swallows the rest
     /// of the input: nothing after it is read.
     Unreadable(LexError),
     /// A form the shells read differently, or whose meaning depends on values
