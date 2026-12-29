@@ -1243,7 +1243,7 @@
       "folderBody": "már létezik mappaként, és nem cserélhető le."
     },
     "folderUpload": {
-      "notPrivateEntry": "nem töltődött fel: egy másik felhasználó írhat a mappájába vagy egy fölötte lévőbe, vagy az útvonal hivatkozáson át vezet",
+      "notPrivateEntry": "nem töltődött fel: egy másik felhasználó írhat ennek az elemnek a mappájába vagy egy fölötte lévőbe, vagy az útvonal hivatkozáson át vezet",
       "conflictTitle": "Felülírja a mappában lévő fájlokat?",
       "conflictBody": "A(z) „{{name}}” feltöltése felülírná ezt a(z) {{count}} fájlt a szerveren. Megerősítés nélkül semmi nem íródik felül.",
       "summaryTitle": "Mappafeltöltés: „{{name}}”",
