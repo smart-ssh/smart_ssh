@@ -17,6 +17,7 @@ mod extension_content;
 mod extension_part;
 mod fencing;
 pub mod keywords;
+mod known_values;
 mod live_redaction;
 mod provider;
 mod redacted_context;

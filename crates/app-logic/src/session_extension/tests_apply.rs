@@ -12,14 +12,14 @@ fn flag(session: &crate::session::Session) -> bool {
     session.safety.redaction_incomplete.load(Ordering::SeqCst)
 }
 
-/// Asserts that the **pattern** redactor knows every value: each is split by
-/// a terminal escape sequence, so the byte-exact literal set cannot match it.
+/// Asserts that the **pattern** redactor knows every value: it redacts alone,
+/// without the literal set.
 fn assert_pattern_masks(session: &crate::session::Session, values: &[&str]) {
     for value in values {
         let (head, tail) = value.split_at(value.len() / 2);
         let out = session
             .redactor
-            .redact_text(&format!("x {head}\x1b[0m{tail}"));
+            .pattern_redact_text(&format!("x {head}\x1b[0m{tail}"));
         assert!(!out.contains(tail), "{value} not in the pattern: {out:?}");
     }
 }
@@ -627,4 +627,163 @@ fn test_later_reconnect_password_is_not_cut_apart_by_an_older_literal() {
     rotated.sudo_password = Some(secret("hunter2 battery staple"));
     crate::session::apply_reconnect_redactor(&session, rotated, || {});
     assert_masked_whole(&session, "hunter2 battery staple");
+}
+
+const INSTALLED: &str = "hunter2 battery staple";
+
+/// Values that lie inside [`INSTALLED`] or straddle one of its ends.
+const OVERLAPPING: [&str; 4] = ["hunter2", "battery", "pre-hunt", "staple-tail"];
+
+/// What stays readable of a redacted text: everything but the placeholders.
+fn readable(out: &str) -> String {
+    assert!(out.contains("[REDACTED]"), "{out:?}");
+    out.replace("[REDACTED]", "")
+}
+
+/// Every input holds the installed password next to or across other known
+/// values; nothing of any of them may stay readable.
+fn assert_overlaps_masked(session: &crate::session::Session, path: &str) {
+    for input in [
+        INSTALLED.to_string(),
+        format!("pre-{INSTALLED}-tail"),
+        format!("pre-{INSTALLED}"),
+        format!("{INSTALLED}-tail"),
+        // Split by an escape sequence, so a shorter value is the only one
+        // that is still contiguous in the raw bytes.
+        "hunter2 batt\x1b[0mery staple".to_string(),
+        "hunt\x1b[0mer2 battery staple".to_string(),
+        "pre-hunter2 battery sta\x1b[0mple".to_string(),
+    ] {
+        let line = format!("x {input} y");
+        let text = session.redactor.redact_text(&line);
+        assert_eq!(readable(&text), "x  y", "{path}: {input:?}");
+        let output = session
+            .redactor
+            .redact(&ssh_manager_core::ssh::CommandOutput {
+                stdout: line.clone().into_bytes(),
+                stderr: line.into_bytes(),
+                exit_code: Some(0),
+                truncated: false,
+            });
+        for stream in [output.stdout, output.stderr] {
+            let stream = String::from_utf8_lossy(&stream);
+            assert_eq!(readable(&stream), "x  y", "{path}: {input:?}");
+        }
+    }
+}
+
+/// Issue #2334: known values that overlap the installed password are matched
+/// on the same text as it, after every rebuild, reconnect and dropped rebuild.
+#[tokio::test]
+async fn test_overlapping_known_values_never_cut_the_installed_password_apart() {
+    let others = OVERLAPPING.map(secret);
+    let installed = secret(INSTALLED);
+    let failed = |secrets| {
+        let mut failed = read(secrets, None, false);
+        failed.sudo_complete = false;
+        failed
+    };
+    for path in [
+        "complete rebuild",
+        "incomplete rebuild",
+        "failed-read rebuild",
+        "complete reconnect",
+        "failed-read reconnect",
+        "dropped rebuild",
+        "dropped failed-read rebuild",
+        "registration extend",
+    ] {
+        let session = session_with_installed_sudo(ServerId::new(), INSTALLED, INSTALLED);
+        session.redactor.add_secret_values(&others);
+        let manager = crate::session::SessionManager::new();
+        let older = manager.begin_rebuild();
+        let newer = manager.begin_rebuild();
+        let complete = || read(&others, Some(&installed), false);
+        match path {
+            "complete rebuild" => {
+                assert!(apply_rebuilt_redactor(&session, newer, complete(), || {}))
+            }
+            "incomplete rebuild" => assert!(apply_rebuilt_redactor(
+                &session,
+                newer,
+                read(&others, Some(&installed), true),
+                || {}
+            )),
+            "failed-read rebuild" => assert!(apply_rebuilt_redactor(
+                &session,
+                newer,
+                failed(&others),
+                || {}
+            )),
+            "complete reconnect" => {
+                let mut again = ReconnectRedaction::empty_for_tests();
+                again.sudo_password = Some(installed.clone());
+                crate::session::apply_reconnect_redactor(&session, again, || {});
+            }
+            "failed-read reconnect" => {
+                crate::session::apply_reconnect_redactor(&session, failed_reconnect_read(), || {})
+            }
+            "dropped rebuild" | "dropped failed-read rebuild" => {
+                assert!(apply_rebuilt_redactor(&session, newer, complete(), || {}));
+                let stale = if path == "dropped rebuild" {
+                    complete()
+                } else {
+                    failed(&others)
+                };
+                assert!(!apply_rebuilt_redactor(&session, older, stale, || {}));
+            }
+            _ => {
+                let srv = ssh_manager_core::testing::ServerBuilder::new()
+                    .name("web")
+                    .build();
+                let session_server = session_with_installed_sudo(srv.id, INSTALLED, INSTALLED);
+                session_server.redactor.add_secret_values(&others);
+                let store = crate::test_support::InMemoryProfileStore::new().with_server(srv);
+                let ext = Late(std::sync::Mutex::new(others.to_vec()));
+                extend_registered_session_redactor(&session_server, &store, Some(&ext)).await;
+                assert_overlaps_masked(&session_server, path);
+                continue;
+            }
+        }
+        assert_overlaps_masked(&session, path);
+    }
+}
+
+/// Issue #2334: an extension secret that only a complete reconnect read (it is
+/// in the pattern, not in the literal set) is not cut apart by an older value.
+#[test]
+fn test_reconnect_extension_secret_is_not_cut_apart_by_an_older_literal() {
+    let session = session_with_installed_sudo(ServerId::new(), "own-0000", "own-0000");
+    session
+        .redactor
+        .add_secret_values(&[secret("alpha"), secret("zz-ext")]);
+    let mut again = ReconnectRedaction::empty_for_tests();
+    again.extension_secrets = vec![secret("ext alpha omega")];
+    crate::session::apply_reconnect_redactor(&session, again, || {});
+    for input in ["ext alpha omega", "zz-ext alpha omega"] {
+        let out = session.redactor.redact_text(&format!("x {input} y"));
+        assert_eq!(readable(&out), "x  y", "{input:?}");
+    }
+}
+
+/// Issue #2334: known values that overlap each other are masked as one range,
+/// and a value that is part of a key name does not hide that key from the
+/// patterns.
+#[test]
+fn test_known_values_neither_cut_each_other_nor_the_patterns() {
+    let session = session_with_installed_sudo(ServerId::new(), "password", "password");
+    // Spaces and colons, so the absorbing of token fragments next to a
+    // placeholder cannot hide a rest.
+    session.redactor.add_secret_values(&[
+        secret("one two"),
+        secret("two three"),
+        secret("q: q:"),
+        secret("password"),
+    ]);
+    for input in ["x one two three y", "x q: q: q: y"] {
+        let out = session.redactor.redact_text(input);
+        assert_eq!(readable(&out), "x  y", "{input:?}");
+    }
+    let out = session.redactor.redact_text("password=Sup3rS3cretValue99");
+    assert!(!out.contains("Sup3rS3cretValue99"), "{out:?}");
 }

@@ -523,9 +523,11 @@ Nach Themen:
   dem das bisherige Muster gebaut war, und der Vereinigung der bisherigen und
   dieser Geheimnisse neu gebaut, es wird also nie weniger maskiert. War dieses
   Lesen gescheitert, kommt stattdessen das gespeicherte Passwort der Sitzung
-  hinzu. Liegt ein anderes bekanntes Geheimnis innerhalb des Sudo-Passworts,
-  aus dem das Muster gebaut ist, wird dieses Passwort trotzdem als Ganzes
-  maskiert. Das Muster und das Sudo-Passwort, aus dem es gebaut wurde, werden
+  hinzu. Bekannte
+  Geheimnisse, das Sudo-Passwort und die Muster werden auf demselben
+  ursprünglichen Text gesucht (auch ohne Terminal-Steuerfolgen); alle
+  Fundstellen, auch überlappende, werden gemeinsam maskiert, sodass kein
+  Geheimnis ein anderes oder einen Schlüsselnamen zerschneidet. Das Muster und das Sudo-Passwort, aus dem es gebaut wurde, werden
   immer gemeinsam ausgetauscht. Scheitert bei einem Wiederverbinden oder
   Neuaufbau das Lesen des Sudo-Passworts, behält das Muster das, aus dem das
   zum Zeitpunkt des Austauschs installierte gebaut war (auch wenn ein anderer

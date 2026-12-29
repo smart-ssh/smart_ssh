@@ -47,10 +47,12 @@ struct InstalledPattern {
 /// reader sees either the old or the new redactor, never none.
 pub struct SwappableRedactor {
     inner: std::sync::RwLock<InstalledPattern>,
-    /// Issue #464: literal secret values inserted by an outgoing transform.
-    /// They survive a reconnect (the swap only replaces the pattern) and are
-    /// masked before the pattern-based redactor runs.
-    literal_secrets: std::sync::RwLock<Vec<Vec<u8>>>,
+    /// Literal secret values masked beside the pattern redactor: the ones an
+    /// outgoing transform inserted (issue #464), the extension's secrets read
+    /// at connect, by a rebuild or by the registration extend, and what an
+    /// incomplete reconnect could determine. A reconnect keeps them (its swap
+    /// only replaces the pattern); only a complete rebuild removes values.
+    literal_secrets: std::sync::RwLock<Vec<String>>,
 }
 
 impl SwappableRedactor {
@@ -69,6 +71,7 @@ impl SwappableRedactor {
         }
     }
 
+    #[cfg(test)]
     fn current(&self) -> Arc<dyn OutputRedactor> {
         read_tolerating_poison(&self.inner).redactor.clone()
     }
@@ -109,15 +112,13 @@ impl SwappableRedactor {
         // Build the complete new set first, then install it with a single
         // assignment under one write guard: a concurrent reader sees either
         // the old or the new set, never an empty one (no fail-open window).
-        let mut fresh: Vec<Vec<u8>> = Vec::new();
+        let mut fresh: Vec<String> = Vec::new();
         for secret in secrets {
-            let value = secret.expose_secret().as_bytes();
+            let value = secret.expose_secret();
             if !value.is_empty() && !fresh.iter().any(|k| k == value) {
-                fresh.push(value.to_vec());
+                fresh.push(value.to_owned());
             }
         }
-        // Longest first, so a secret that contains another is masked whole.
-        fresh.sort_by_key(|k| std::cmp::Reverse(k.len()));
         let mut known = write_tolerating_poison(&self.literal_secrets);
         *known = fresh;
         drop(known);
@@ -129,7 +130,7 @@ impl SwappableRedactor {
     pub(crate) fn literal_secret_values(&self) -> Vec<secrecy::SecretString> {
         read_tolerating_poison(&self.literal_secrets)
             .iter()
-            .map(|v| secrecy::SecretString::from(String::from_utf8_lossy(v).into_owned()))
+            .map(|v| secrecy::SecretString::from(v.clone()))
             .collect()
     }
 
@@ -141,53 +142,33 @@ impl SwappableRedactor {
         use secrecy::ExposeSecret;
         let mut known = write_tolerating_poison(&self.literal_secrets);
         for secret in secrets {
-            let value = secret.expose_secret().as_bytes();
+            let value = secret.expose_secret();
             if !value.is_empty() && !known.iter().any(|k| k == value) {
-                known.push(value.to_vec());
+                known.push(value.to_owned());
             }
         }
-        // Longest first, so a secret that contains another is masked whole.
-        known.sort_by_key(|k| std::cmp::Reverse(k.len()));
     }
 
-    /// Replaces every literal secret in `bytes` with the redaction placeholder.
-    /// If a literal lies inside the sudo password of the installed pattern,
-    /// that password is replaced here too (issue #2334): otherwise the shorter
-    /// literal would cut it apart and the pattern would no longer match the
-    /// rest. Decided per call, so it holds whichever of the two came later.
-    fn mask_literals(&self, bytes: &[u8]) -> Vec<u8> {
+    /// The installed pattern redactor and the values it masks beside its
+    /// patterns: the literal set and the sudo password it was built from. All
+    /// are matched on the same original text, so none can cut another apart
+    /// (issue #2334).
+    fn current_with_known(&self) -> (Arc<dyn OutputRedactor>, Vec<String>) {
         use secrecy::ExposeSecret;
-        let sudo = self.pattern_sudo();
-        let known = read_tolerating_poison(&self.literal_secrets);
-        let mut known: Vec<&[u8]> = known.iter().map(Vec::as_slice).collect();
-        if let Some(sudo) = &sudo {
-            let sudo = sudo.expose_secret().as_bytes();
-            let cuts_into_sudo = |k: &&[u8]| {
-                k.len() < sudo.len() && sudo.windows(k.len()).any(|window| window == *k)
-            };
-            if known.iter().any(cuts_into_sudo) {
-                // Keeps the longest-first order.
-                let at = known.partition_point(|k| k.len() >= sudo.len());
-                known.insert(at, sudo);
-            }
-        }
-        let placeholder = ssh_manager_core::ai::REDACTED_PLACEHOLDER.as_bytes();
-        let mut out = bytes.to_vec();
-        for secret in known.iter() {
-            let mut next = Vec::with_capacity(out.len());
-            let mut i = 0;
-            while i < out.len() {
-                if out[i..].starts_with(secret) {
-                    next.extend_from_slice(placeholder);
-                    i += secret.len();
-                } else {
-                    next.push(out[i]);
-                    i += 1;
-                }
-            }
-            out = next;
-        }
-        out
+        let (redactor, sudo) = {
+            let installed = read_tolerating_poison(&self.inner);
+            (installed.redactor.clone(), installed.sudo.clone())
+        };
+        let mut known = read_tolerating_poison(&self.literal_secrets).clone();
+        known.extend(sudo.map(|s| s.expose_secret().to_owned()));
+        (redactor, known)
+    }
+
+    /// Redacts with the installed pattern redactor alone, without the literal
+    /// set, so a test can tell what the pattern itself knows.
+    #[cfg(test)]
+    pub(crate) fn pattern_redact_text(&self, text: &str) -> String {
+        self.current().redact_text(text)
     }
 }
 
@@ -196,18 +177,15 @@ impl OutputRedactor for SwappableRedactor {
         &self,
         output: &ssh_manager_core::ssh::CommandOutput,
     ) -> ssh_manager_core::ssh::CommandOutput {
-        let masked = ssh_manager_core::ssh::CommandOutput {
-            stdout: self.mask_literals(&output.stdout),
-            stderr: self.mask_literals(&output.stderr),
-            exit_code: output.exit_code,
-            truncated: output.truncated,
-        };
-        self.current().redact(&masked)
+        let (redactor, known) = self.current_with_known();
+        let known: Vec<&str> = known.iter().map(String::as_str).collect();
+        redactor.redact_knowing(output, &known)
     }
 
     fn redact_text(&self, text: &str) -> String {
-        let masked = String::from_utf8_lossy(&self.mask_literals(text.as_bytes())).into_owned();
-        self.current().redact_text(&masked)
+        let (redactor, known) = self.current_with_known();
+        let known: Vec<&str> = known.iter().map(String::as_str).collect();
+        redactor.redact_text_knowing(text, &known)
     }
 }
 

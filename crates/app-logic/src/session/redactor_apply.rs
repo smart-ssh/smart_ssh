@@ -19,8 +19,8 @@ pub(crate) static REDACTOR_APPLY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::
 /// is not retried with a larger limit: matching such a regex is far too slow
 /// to run on every redaction (measured: minutes for 1 MB). The count and
 /// byte length (never the value) are logged; the session's literal secret
-/// set (`SwappableRedactor::add_secret_values`) still masks the value
-/// byte-wise.
+/// set (`SwappableRedactor::add_secret_values`) still masks the value by
+/// plain text search.
 pub fn redactor_with_secrets_checked(
     sudo_password: Option<&SecretString>,
     extra_secrets: &[SecretString],

@@ -2,7 +2,8 @@ use regex::Regex;
 
 use crate::ssh::CommandOutput;
 
-use super::redactor_apply::redact_bytes;
+use super::known_values;
+use super::redactor_apply::{redact_bytes, redact_bytes_knowing};
 use super::redactor_netrc;
 
 /// Läuft über einen [`CommandOutput`], bevor er als
@@ -16,6 +17,24 @@ pub trait OutputRedactor: Send + Sync {
     /// Textzeichenkette an — für Stellen, die kein `CommandOutput` haben
     /// (z. B. das ausgeführte Kommando selbst).
     fn redact_text(&self, text: &str) -> String;
+
+    /// Like [`Self::redact`], and masks the `known` secret values as well,
+    /// overlapping ones as one range (issue #2334, see `known_values`). The
+    /// default masks them first and then runs [`Self::redact`].
+    fn redact_knowing(&self, output: &CommandOutput, known: &[&str]) -> CommandOutput {
+        self.redact(&CommandOutput {
+            stdout: known_values::mask(&output.stdout, known).into_owned(),
+            stderr: known_values::mask(&output.stderr, known).into_owned(),
+            exit_code: output.exit_code,
+            truncated: output.truncated,
+        })
+    }
+
+    /// [`Self::redact_knowing`] for a plain string.
+    fn redact_text_knowing(&self, text: &str, known: &[&str]) -> String {
+        let masked = known_values::mask(text.as_bytes(), known);
+        self.redact_text(&String::from_utf8_lossy(&masked))
+    }
 }
 
 /// Platzhalter, der einen erkannten Treffer ersetzt.
@@ -1364,5 +1383,23 @@ impl OutputRedactor for DefaultOutputRedactor {
             &self.literals,
         ))
         .into_owned()
+    }
+
+    /// The `known` values are matched on the original text beside the
+    /// patterns, not before them.
+    fn redact_knowing(&self, output: &CommandOutput, known: &[&str]) -> CommandOutput {
+        let redact =
+            |data: &[u8]| redact_bytes_knowing(data, &self.patterns, &self.literals, known);
+        CommandOutput {
+            stdout: redact(&output.stdout),
+            stderr: redact(&output.stderr),
+            exit_code: output.exit_code,
+            truncated: output.truncated,
+        }
+    }
+
+    fn redact_text_knowing(&self, text: &str, known: &[&str]) -> String {
+        let out = redact_bytes_knowing(text.as_bytes(), &self.patterns, &self.literals, known);
+        String::from_utf8_lossy(&out).into_owned()
     }
 }

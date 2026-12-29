@@ -652,7 +652,7 @@ pub async fn build_session(
     if let Some((sftp, _)) = connect_sftp {
         session.install_connect_sftp(sftp).await;
     }
-    // Byte-wise copy: stays masked if a later lookup fails (issue #843).
+    // Literal copy: stays masked if a later lookup fails (issue #843).
     session.redactor.add_secret_values(&extension_secrets);
     Ok(BuiltSession {
         session,
