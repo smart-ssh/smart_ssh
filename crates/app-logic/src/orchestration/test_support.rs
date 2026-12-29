@@ -1,10 +1,10 @@
 //! Gemeinsame Test-Hilfen (Fixtures, Mock-Aufbauten) für die Testmodule von
 //! `orchestration`s Untermodulen `chat_turn`, `action_exec`, `notes` und
-//! `remote_files` — gemeinsame Test-Hilfen liegen in einem
-//! `cfg(test)`-Modul, nicht dupliziert (ADR 0076). Reine
-//! Verschiebung aus dem bisherigen `orchestration::tests`-Modulkopf, keine
-//! Verhaltensänderung.
+//! `remote_files` — sie liegen in einem eigenen Modul, nicht dupliziert (ADR
+//! 0076). Es wird unter `cfg(test)` und, für `turn_harness` (Issue #2248),
+//! unter dem Feature `test-support` kompiliert.
 
+use super::remote_files::under_posix_sh;
 use ssh_manager_core::filter::PolicyRules;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex};
@@ -17,7 +17,10 @@ use ssh_manager_core::ai::{
     SessionContext,
 };
 use ssh_manager_core::filter::{Decision, EffectiveScope, FilterEngine, PolicyStore, Rule};
-use ssh_manager_core::profiles::{AiAction, ProfileStore, Server};
+use ssh_manager_core::profiles::AiAction;
+#[cfg(test)]
+use ssh_manager_core::profiles::{ProfileStore, Server};
+#[cfg(test)]
 use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::ssh::{CommandOutput, InteractiveShell, PtySize, SshError};
 
@@ -30,13 +33,12 @@ use crate::session::{
 };
 use crate::state::ActionId;
 
-use super::action_exec::handle_action_proposed;
+use super::action_exec::{handle_action_proposed, NoApprovalObserver};
 
 use uuid::Uuid;
 
 /// Tests, die `handle_action_proposed` direkt aufrufen: ein frisches,
 /// unabhängiges Ablehnungs-Flag pro Aufruf (Spec 0068, Teil 4).
-#[cfg(test)]
 pub(crate) fn test_fresh_rejection_flag() -> &'static std::sync::atomic::AtomicBool {
     Box::leak(Box::new(std::sync::atomic::AtomicBool::new(false)))
 }
@@ -117,6 +119,8 @@ pub(crate) struct MockSshTransport {
     /// wartet für sie ausschließlich auf `cancel`, statt sofort
     /// zurückzukehren.
     never_completing: std::collections::HashSet<String>,
+    /// Issue #2023: what the password feed reports (`None`: nothing).
+    sudo_written: Option<bool>,
     /// Spec 0102: jedes an `execute` übergebene Kommando, wörtlich — damit
     /// ein Test prüfen kann, dass der KI-Ausführungspfad das Kommando nicht
     /// verändert (z. B. kein vorangestelltes `cd`).
@@ -124,6 +128,9 @@ pub(crate) struct MockSshTransport {
     /// Issue #325: live chunks `execute_streaming` sends (one every 200 ms
     /// of virtual time) before it returns the regular response.
     streamed: HashMap<String, Vec<ssh_manager_core::ssh::ExecOutputChunk>>,
+    /// Issue #2044: virtual time `execute` takes for a command before it
+    /// answers (a long-running command under a paused clock).
+    delays: HashMap<String, std::time::Duration>,
 }
 
 pub(crate) type StdinCalls = Arc<StdMutex<Vec<(String, Vec<u8>)>>>;
@@ -164,6 +171,21 @@ impl MockSshTransport {
         self
     }
 
+    pub(crate) fn with_delay(
+        mut self,
+        command: impl Into<String>,
+        delay: std::time::Duration,
+    ) -> Self {
+        self.delays.insert(command.into(), delay);
+        self
+    }
+
+    /// Makes the password feed report whether the password was written.
+    pub(crate) fn with_sudo_password_written(mut self, written: bool) -> Self {
+        self.sudo_written = Some(written);
+        self
+    }
+
     pub(crate) fn with_never_completing(mut self, command: impl Into<String>) -> Self {
         self.never_completing.insert(command.into());
         self
@@ -174,6 +196,9 @@ impl MockSshTransport {
 impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
     async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
         self.executed.lock().unwrap().push(command.to_string());
+        if let Some(delay) = self.delays.get(command).copied() {
+            tokio::time::sleep(delay).await;
+        }
         if let Some(output) = self.responses.get(command).cloned() {
             return Ok(output);
         }
@@ -219,11 +244,13 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
                     truncated: false,
                 },
                 cancelled: true,
+                sudo_password_written: None,
             });
         }
         Ok(ssh_manager_core::ssh::ExecOutcome {
             output: self.execute(command).await?,
             cancelled: false,
+            sudo_password_written: None,
         })
     }
 
@@ -290,7 +317,10 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
             .unwrap()
             .push((command.clone(), line));
         let output = self.execute(&command).await;
-        Ok(Some(Box::new(FinishedExec(Some(output)))))
+        Ok(Some(Box::new(FinishedExec(
+            Some(output),
+            self.sudo_written,
+        ))))
     }
 
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
@@ -320,13 +350,15 @@ pub(crate) fn without_sudo_marker(text: &str) -> String {
 }
 
 /// `sudo systemctl restart nginx` as the mock records it with the password.
-pub(crate) const SUDO_RESTART: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit $s";
-pub(crate) const SUDO_STATUS: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n systemctl status nginx; s=$?; sudo -k; exit $s";
+pub(crate) const SUDO_RESTART: &str = r#"/bin/sh -c 'set +eu; sudo -S -p '\''<marker>'\'' -v && printf '\''%s'\\'n'\'' '\''<done>'\'' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit "$s"'"#;
+pub(crate) const SUDO_STATUS: &str = r#"/bin/sh -c 'set +eu; sudo -S -p '\''<marker>'\'' -v && printf '\''%s'\\'n'\'' '\''<done>'\'' && sudo -n systemctl status nginx; s=$?; sudo -k; exit "$s"'"#;
 
 /// `command` (`sudo …`) as the mock records it with the password.
 pub(crate) fn sudo_fed(command: &str) -> String {
     let rest = command.strip_prefix("sudo").expect("a sudo command");
-    format!("sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n{rest}; s=$?; sudo -k; exit $s")
+    under_posix_sh(&format!(
+        "set +eu; sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n{rest}; s=$?; sudo -k; exit \"$s\""
+    ))
 }
 
 /// `command` (`sudo …`) as the mock records it with the password on a
@@ -337,7 +369,7 @@ pub(crate) fn sudo_fed_other_shell(command: &str) -> String {
 }
 
 /// A command whose result is already known.
-struct FinishedExec(Option<Result<CommandOutput, SshError>>);
+struct FinishedExec(Option<Result<CommandOutput, SshError>>, Option<bool>);
 
 #[async_trait]
 impl ssh_manager_core::ssh::RunningExec for FinishedExec {
@@ -349,6 +381,7 @@ impl ssh_manager_core::ssh::RunningExec for FinishedExec {
         Ok(ssh_manager_core::ssh::ExecOutcome {
             output: self.0.take().expect("run once")?,
             cancelled: false,
+            sudo_password_written: self.1,
         })
     }
 }
@@ -381,11 +414,30 @@ impl ssh_manager_core::ssh::RunningExec for NeverCompletingExec {
                 truncated: false,
             },
             cancelled: true,
+            sudo_password_written: None,
         })
     }
 }
 
 pub(crate) use ssh_manager_core::testing::InMemoryProfileStore;
+
+/// Issue #2120: a profile store that holds the server row of `session`, as
+/// the note suggestion on disconnect reloads the stored note before asking.
+pub(crate) fn profile_store_with_server(session: &Session) -> InMemoryProfileStore {
+    InMemoryProfileStore::new().with_server(
+        ssh_manager_core::testing::ServerBuilder::new()
+            .id(session.server_id)
+            .build(),
+    )
+}
+
+/// Issue #2120: an ordinary (non-MCP) close with the switch on.
+pub(crate) const CLOSE_WITH_SWITCH_ON: crate::orchestration::DisconnectNoteSuggestion =
+    crate::orchestration::DisconnectNoteSuggestion {
+        mcp_session: false,
+        enabled: true,
+        local_notes: None,
+    };
 
 pub(crate) fn test_session(ai_events: Vec<AiEvent>, transport: MockSshTransport) -> Session {
     session_with_ai_provider(MockAiProvider::new(ai_events), transport)
@@ -399,6 +451,14 @@ pub(crate) fn test_session_allowing_everything(
     transport: MockSshTransport,
 ) -> Session {
     session_with_ai_provider_allowing_everything(MockAiProvider::new(ai_events), transport)
+}
+
+/// Allow-everything rules, and the session runs as the local pseudo-server:
+/// tests that pass an empty profile store would otherwise see a missing row of
+/// a real server, which blocks auto runs (issue #1952).
+pub(crate) fn allow_everything_as_local_server(session: &mut Session) {
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID);
 }
 
 /// Wie [`session_with_ai_provider`], aber mit einer Filter-Engine, die alles
@@ -416,13 +476,14 @@ pub(crate) fn session_with_ai_provider(
     ai_provider: impl AiProvider + 'static,
     transport: MockSshTransport,
 ) -> Session {
-    Session::new(SessionParts {
+    let session = Session::new(SessionParts {
         transport: crate::session::SessionTransport::new(Box::new(transport)),
-        server_id: ServerId::new(),
+        server_id: crate::dto::LOCAL_SERVER_ID,
         tags: Vec::new(),
         redactor: crate::session::SwappableRedactor::new(Box::new(DefaultOutputRedactor::new())),
         ai: AiConfig {
             provider: Box::new(ai_provider),
+            provider_confirmations: Default::default(),
             provider_budget: Arc::new(ai_providers::ProviderBudgetGuard::new()),
             context: AsyncMutex::new(SessionContext {
                 system_context: "Testkontext".to_string(),
@@ -436,6 +497,9 @@ pub(crate) fn session_with_ai_provider(
             model_context_window_tokens: usize::MAX / 1_000,
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
+            // Issue #2120: armed, so a test of the note suggestion on disconnect
+            // starts from "a command ran"; tests of the gate set it themselves.
+            commands_since_note_update: std::sync::atomic::AtomicBool::new(true),
             request_paced_at: AsyncMutex::new(None),
         },
         safety: SafetyState {
@@ -451,7 +515,9 @@ pub(crate) fn session_with_ai_provider(
             // prüfen, setzen es ausdrücklich über
             // `set_red_risk_always_confirm_for_tests(false)`.
             red_risk_always_confirm: true,
-            posix_shell: std::sync::atomic::AtomicBool::new(true),
+            shell: crate::session::CommandShellCell::new(
+                ssh_manager_core::ssh::CommandShell::Posix,
+            ),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),
@@ -479,6 +545,7 @@ pub(crate) fn session_with_ai_provider(
             terminal: StdMutex::new(None),
             status: StdMutex::new(crate::events::ConnectionStatus::Connected),
             pending_action: StdMutex::new(None),
+            open_actions: StdMutex::new(Default::default()),
             auto_continue_stop: std::sync::atomic::AtomicBool::new(false),
             auto_continue_stop_notify: tokio::sync::Notify::new(),
             user_decided_in_turn: std::sync::atomic::AtomicBool::new(false),
@@ -486,7 +553,14 @@ pub(crate) fn session_with_ai_provider(
             running_command_cancellations: Arc::new(ConfirmationRegistry::new()),
             auto_reconnect: Default::default(),
         },
-    })
+    });
+    // Issue #1667: a server that offers both, as the tests of the action path
+    // assume; tests of a missing capability set their own.
+    session.set_capabilities_for_tests(crate::session::SessionCapabilities {
+        sftp: true,
+        ..crate::session::SessionCapabilities::ASSUMED
+    });
+    session
 }
 
 /// Wie [`session_with_ai_provider`], aber mit einem konfigurierten
@@ -505,6 +579,61 @@ pub(crate) fn session_with_second_opinion(
         ai_providers::ProviderBudgetGuard::new(),
     )));
     session
+}
+
+/// The command that `under_posix_sh` wrapped into `line` (`/bin/sh -c` and
+/// one quoted word), so the checks below read the sudo command itself. A line
+/// built by `sh_command_with_data_args` is turned back into the plain form,
+/// with each `"$N"` outside single quotes replaced by the single-quoted
+/// argument it stands for.
+pub(crate) fn under_posix_sh_inner(line: &str) -> String {
+    let word = line
+        .strip_prefix("/bin/sh -c ")
+        .unwrap_or_else(|| panic!("not run under /bin/sh -c: {line}"));
+    let (mut out, mut quoted, mut chars) = (String::new(), false, word.chars());
+    while let Some(c) = chars.next() {
+        match (quoted, c) {
+            (_, '\'') => quoted = !quoted,
+            (false, '\\') => out.extend(chars.next()),
+            _ => out.push(c),
+        }
+    }
+    let Some(script) = out.strip_prefix("smart_ssh_run() { ") else {
+        return out;
+    };
+    let (script, data) = script
+        .split_once(" smart_ssh_run \"$@\" sh")
+        .unwrap_or_else(|| panic!("not a data-argument command: {line}"));
+    let body = script
+        .split_once("; }; LC_ALL=C;")
+        .unwrap_or_else(|| panic!("no decoder: {line}"))
+        .0;
+    let args: Vec<String> = data
+        .split_whitespace()
+        .map(|digits| {
+            let bytes: Vec<u8> = digits
+                .as_bytes()
+                .chunks(3)
+                .map(|c| u8::from_str_radix(std::str::from_utf8(c).unwrap(), 8).unwrap())
+                .collect();
+            String::from_utf8(bytes).unwrap()
+        })
+        .collect();
+    let (mut plain, mut quoted, mut rest) = (String::new(), false, body);
+    while let Some(c) = rest.chars().next() {
+        if !quoted && rest.starts_with("\"$") && rest.len() > 3 && rest.as_bytes()[3] == b'"' {
+            let arg = &args[usize::from(rest.as_bytes()[2] - b'0') - 1];
+            plain.push_str(&ssh_manager_core::ssh::elevated::shell_single_quote(arg));
+            rest = &rest[4..];
+            continue;
+        }
+        if c == '\'' {
+            quoted = !quoted;
+        }
+        plain.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    plain
 }
 
 pub(crate) fn output(stdout: &str) -> CommandOutput {
@@ -601,6 +730,7 @@ pub(crate) async fn proposed_decision_code_with_emitter(
         session_id,
         action,
         emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         origin,
@@ -702,6 +832,7 @@ pub(crate) async fn respond_to_first_proposed_action(
 /// angelegten `chat_sessions`-Zeile — für Tests, die `push_history`s
 /// tatsächliche DB-Anbindung end-to-end prüfen wollen, nicht nur den
 /// In-Memory-`SessionContext`.
+#[cfg(test)]
 pub(crate) async fn session_with_real_chat_persistence(
     ai_events: Vec<AiEvent>,
     transport: MockSshTransport,
@@ -711,12 +842,9 @@ pub(crate) async fn session_with_real_chat_persistence(
     Uuid,
     tempfile::TempDir,
 ) {
-    // Nur die öffentliche `connect(db_path)`-API steht app-shell zur
-    // Verfügung (`connect_with`/`:memory:` sind `pub(crate)` in
-    // `persistence-sqlite`, s. dortiger Doc-Kommentar) — eine echte,
-    // temporäre Datei statt `:memory:`. Das `TempDir` wird an den
-    // Aufrufer zurückgegeben, damit es nicht vor Testende gedroppt (und
-    // damit die Datei gelöscht) wird.
+    // Eine echte, temporäre Datei über `connect_plaintext` statt
+    // `:memory:`. Das `TempDir` wird an den Aufrufer zurückgegeben, damit
+    // es nicht vor Testende gedroppt (und damit die Datei gelöscht) wird.
     let tmp_dir = tempfile::tempdir().expect("TempDir konnte nicht angelegt werden");
     let db_path = tmp_dir.path().join("test.sqlite3");
     let profile_store = persistence_sqlite::SqliteProfileStore::connect_plaintext(&db_path)
@@ -740,6 +868,7 @@ pub(crate) async fn session_with_real_chat_persistence(
             ai_injection_check_enabled: false,
             sftp_server_path: None,
             elevation_allowed: true,
+            file_transfer_only: false,
             start_directory: None,
             created_at: now,
             updated_at: now,

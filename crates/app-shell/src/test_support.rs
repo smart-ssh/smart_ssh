@@ -15,7 +15,10 @@
 
 /// Spec 0050, Fund 3: fest verdrahteter Event-Stream, unabhängig vom
 /// übergebenen `SessionContext` — reicht für
-/// `commands::classify_credential_test_result`, das nur das **erste**
+/// `commands::classify_credential_test_result`, das führende
+/// Bestätigungsanfragen abbricht und `Retrying`, `ProviderActivity`,
+/// `RequestUsage`, `Usage`, `WebActivity` und `WebContentIngested`
+/// überspringt (zusammen höchstens 8) und dann das erste andere
 /// Event auswertet (s. dortiger Doc-Kommentar). `ssh_manager_core::ai`
 /// hat mit `MockAiProvider` (`crates/core/src/ai/tests.rs`) bereits ein
 /// Äquivalent, das aber modul-privat ist (nur für Cores eigene Tests
@@ -24,11 +27,20 @@
 /// einer anderen Crate.
 pub struct MockAiProvider {
     events: Vec<ssh_manager_core::ai::AiEvent>,
+    resolved: std::sync::Mutex<Vec<(String, ssh_manager_core::ai::ConfirmationOutcome)>>,
 }
 
 impl MockAiProvider {
     pub fn new(events: Vec<ssh_manager_core::ai::AiEvent>) -> Self {
-        Self { events }
+        Self {
+            events,
+            resolved: Default::default(),
+        }
+    }
+
+    /// Confirmation answers the code under test gave, in order.
+    pub fn resolved(&self) -> Vec<(String, ssh_manager_core::ai::ConfirmationOutcome)> {
+        self.resolved.lock().unwrap().clone()
     }
 }
 
@@ -38,6 +50,17 @@ impl ssh_manager_core::ai::AiProvider for MockAiProvider {
         _context: ssh_manager_core::ai::RedactedContext,
     ) -> std::pin::Pin<Box<dyn futures::Stream<Item = ssh_manager_core::ai::AiEvent> + Send>> {
         Box::pin(futures::stream::iter(self.events.clone()))
+    }
+
+    fn resolve_confirmation(
+        &self,
+        request_id: &str,
+        outcome: ssh_manager_core::ai::ConfirmationOutcome,
+    ) {
+        self.resolved
+            .lock()
+            .unwrap()
+            .push((request_id.to_string(), outcome));
     }
 }
 
@@ -80,6 +103,8 @@ pub(crate) mod elevation {
         /// Antwort auf die Eigentümer-/Rechte-Prüfung von `sftp-server`
         /// (Spec 0067, A3); Standard: `SAFE`.
         pub(crate) safety: CommandOutput,
+        /// The safety check itself fails at the transport (no output at all).
+        pub(crate) safety_transport_error: bool,
         pub(crate) start_fails: bool,
         log: Arc<StdMutex<Vec<String>>>,
         /// Spec 0084, T8/T8b: meldet, dass das Öffnen des erhöhten Kanals
@@ -122,13 +147,18 @@ pub(crate) mod elevation {
         async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
             self.log.lock().unwrap().push(format!("exec:{command}"));
             if command.contains("-prune") {
+                if self.safety_transport_error {
+                    return Err(SshError::ChannelError("safety probe lost".to_string()));
+                }
                 Ok(self.safety.clone())
             } else if ["rm -rf --", "chmod -R --", "chown -R -P"]
                 .iter()
                 .any(|tool| command.contains(tool))
             {
                 // Spec 0054, part 3: the server-side recursive change is not
-                // allowed here, so the browser tests run the checked steps.
+                // allowed here (sudo refuses: exit 1 without the start marker, so
+                // nothing ran), so the browser
+                // tests run the checked steps.
                 Ok(CommandOutput {
                     stdout: Vec::new(),
                     stderr: b"not allowed".to_vec(),
@@ -213,6 +243,7 @@ pub(crate) mod elevation {
                 probe,
                 sudo_check,
                 safety: output(0, "SAFE\n", ""),
+                safety_transport_error: false,
                 start_fails: false,
                 log: log.clone(),
                 open_reached: None,

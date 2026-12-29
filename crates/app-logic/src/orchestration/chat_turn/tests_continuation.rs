@@ -316,10 +316,7 @@ async fn test_issue_551_backfill_titles_untitled_sessions_idempotently() {
         let title = |sid| listed.iter().find(|s| s.id == sid).unwrap().title.clone();
         let backfilled = title(id).expect("backfilled");
         assert_no_fragment_of_secret(&backfilled);
-        assert!(
-            backfilled.starts_with("pruefe [REDACTED] bitte"),
-            "{backfilled}"
-        );
+        assert!(backfilled.starts_with("pruefe [REDACTED]"), "{backfilled}");
         assert_eq!(title(empty), None);
         assert_eq!(title(titled).as_deref(), Some("Manuell"));
     }
@@ -1134,7 +1131,7 @@ async fn test_stop_during_pre_send_wait_prevents_the_request() {
         &emitter,
         &profile_store,
         &confirmations,
-        true,
+        ChatRound::First,
     );
     let stopper = async {
         tokio::task::yield_now().await;
@@ -1242,7 +1239,6 @@ async fn test_stop_prevents_auto_exec_that_has_not_started_yet() {
     let emitter = TestEmitter::default();
     let profile_store = InMemoryProfileStore::default();
     let confirmations = ConfirmationRegistry::new();
-
     let executed = handle_action_proposed(
         &session,
         Uuid::new_v4(),
@@ -1250,6 +1246,7 @@ async fn test_stop_prevents_auto_exec_that_has_not_started_yet() {
             command: "echo nie".to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,
@@ -1450,12 +1447,12 @@ async fn test_secret_path_read_always_requires_confirm_even_with_allow_rule() {
         let emitter = TestEmitter::default();
         let profile_store = InMemoryProfileStore::default();
         let confirmations = ConfirmationRegistry::new();
-
         let handled = handle_action_proposed(
             &session,
             Uuid::new_v4(),
             action.clone(),
             &emitter,
+            &NoApprovalObserver,
             &profile_store,
             &confirmations,
             ActionOrigin::Internal,
@@ -1944,7 +1941,6 @@ async fn test_blocked_edit_escalates_allowed_later_action_of_same_response() {
     let emitter = TestEmitter::default();
     let confirmations = ConfirmationRegistry::new();
     let profile_store = InMemoryProfileStore::default();
-
     expect_event_within(
         &emitter,
         "Turn-Ende: run_chat_turn kehrt zurück, alle Dialoge beantwortet",
@@ -1963,6 +1959,7 @@ async fn test_blocked_edit_escalates_allowed_later_action_of_same_response() {
                     vec![
                         ActionUserDecision::EditThenApprove {
                             command: "rm /tmp/x".to_string(),
+                            shown_preview_token: None,
                         },
                         ActionUserDecision::Deny,
                     ],

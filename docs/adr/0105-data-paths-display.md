@@ -35,7 +35,7 @@ den eine Edition weitere Pfade ergänzt. Drei Punkte ließ das Issue offen.
    editionsspezifische Einträge nicht kennt. Community liefert keine.
 
 Außerdem nutzt der Diagnose-Export für den Host-Key-Pfad jetzt
-`startup_error_messages::host_key_store_path` statt einer eigenen
+`startup_error_messages::legacy_host_keys_path` statt einer eigenen
 Ableitung, damit Export, Einstellungen und Speicher denselben Pfad nennen.
 
 ## Konsequenzen

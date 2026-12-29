@@ -32,12 +32,26 @@ Windows, macOS) runs `cargo fmt --check`/clippy/test/build plus, in the
 frontend, `npm run lint`, `npm test`, and `npm run build` (Spec 0090, A5) —
 a lint or test failure there fails the job. The separate `dependency-audit`
 job (`ubuntu-latest` only) runs `cargo deny check licenses sources bans`
-and `cargo audit` as blocking steps (Spec 0090, A2): a license/origin/ban
+and `cargo audit` as blocking steps, also for the `shell-syntax` fuzz
+lockfile (Spec 0090, A2): a license/origin/ban
 violation or a non-exempted vulnerability fails the job; unmaintained/
-unsound advisories and yanked crates stay visible warnings. A third step
+unsound advisories and yanked crates stay visible warnings. A further step
 there checks that every exemption in `.cargo/audit.toml` still matches a
 current finding (Spec 0090, A4) — a stale exemption (e.g. for a withdrawn
 advisory) fails the job too.
+
+**What CI runs where (issue #1642).** A pull request against `develop` runs
+the Ubuntu `test` job, the two Playwright shards, `Dependency Audit`, the
+Android jobs and (path-dependent) the real-app job. The Windows and macOS
+`test` jobs run there only when `Cargo.lock`, the root `Cargo.toml`,
+`rust-toolchain.toml`, `.cargo/**`, a `build` script, the community workflow or
+`.github/actions/**` changed; otherwise they run on every push to `develop`,
+`main`, `release/**` and `hotfix/**`, on the nightly schedule, on
+`workflow_dispatch` and on pull requests against `release/**`. So a
+platform-specific failure may first show up in the push run on `develop` or in
+the nightly run. A documentation-only pull request against `develop` (`*.md`, `docs/**`, issue
+templates) skips all test, audit and build jobs. The decision is made by
+`scripts/ci-scope.mjs`.
 
 ```bash
 scripts/gate.sh                  # all stages, in order
@@ -74,9 +88,9 @@ screen or command needs a handler in `e2e/harness/fakeBackend.ts` or a
 per-test override. Layout checks (inside the viewport, not covered, reachable
 by Tab, only the content scrolls) live in `e2e/support/layout.ts`; known axe
 findings are listed with a reason in `e2e/support/axe.ts`. CI runs the
-suite in the separate `browser-tests` job (`ubuntu-24.04` only, pinned for Playwright's WebKit); on
-failure it uploads traces and the HTML report as the `playwright-traces`
-artifact.
+suite in the separate `browser-tests` job (`ubuntu-24.04` only, pinned for Playwright's WebKit, two shards); on
+failure each shard uploads traces and the HTML report as the
+`playwright-traces-<shard>` artifact.
 
 ```bash
 cd apps/smart-ssh-community/frontend
@@ -89,14 +103,14 @@ npm run test:e2e:ui   # Playwright UI mode, for local debugging
 `#[tauri::command]` is not in `generate_handler!`, a `generate_handler!`
 entry has no definition, a non-test frontend file `invoke`s an
 unregistered name, or a name in the startup gate's allow list is not
-registered (issue #101). Then `npm run check-events` (`scripts/check-event-names.mjs`, issue #918) fails when the event name constants in `crates/app-logic/src/event_names.rs` and `src/api/eventNames.ts` drift apart or a `listen(`/`once(` call uses a string literal. Then it runs `npm run check-a11y-rules`
+registered (issue #101). Then `npm run check-events` (`scripts/check-event-names.mjs`, issue #918) fails when the event name constants in `crates/app-logic/src/event_names.rs` and `src/api/eventNames.ts` drift apart or a `listen(`/`once(` call uses a string literal. Then `npm run check-error-codes` (`scripts/check-error-codes.mjs`, issue #1772) fails when an error code in a Rust `CODES` list (or in the `CommandError::with_code` uniqueness test in `crates/app-logic/src/error.rs`, or passed as the code of a non-test `with_code(…)` / `.or_code(…)` call) is missing in `KNOWN_ERROR_CODES` in `src/api/errorCodes.ts`, or a `KNOWN_ERROR_CODES` entry is named by no Rust file; deliberate exceptions are listed with a reason in the script (`RUST_ONLY`, `FRONTEND_ONLY`), a stale exception fails too. A call whose code is computed fails unless it is listed in `COMPUTED_CODE_SITES` with a reason; entries with a `mapping` function must list exactly the codes that function hands out (a new `match` arm fails the check), entries with `callers` exactly the code arguments of that function's calls, an entry with neither must have `codes: []`, a `match` arm of a mapping function that is neither a string literal nor a `&str` constant (a delegating call) fails, two `&str` constants of one name with different values fail once the name is resolved as a code, a `const`/`static` `…CODES` item that is not `const …: &[…] = &[…]` fails, and an entry without a matching call fails as stale. Then it runs `npm run check-a11y-rules`
 (`scripts/check-a11y-lint-rules.mjs`, issue #146): it fails when a
 `jsx-a11y` rule that the installed oxlint enables is not listed with
 `error` in `.oxlintrc.json` (Spec 0100 A6.1, ADR 0116) — after an oxlint
 upgrade that adds a rule, add it there. Finally `npm run check-conventions`
 (`scripts/check-conventions.mjs`, issue #858) fails on a new `*_tests.rs` file
 (see "Testing conventions"), on a stale entry in its list of the existing
-ones, and on `LOCAL_SERVER_ID` / `local_server` anywhere under
+ones, on any package other than `crates/shell-syntax` that provides or is linked as the `shell_syntax` library, or when `crates/shell-syntax` is not a workspace member (read from `cargo metadata`, issue #2064), and on `LOCAL_SERVER_ID` / `local_server` anywhere under
 `crates/core/src/filter/` or `crates/core/src/risk/` (see "No special-casing
 the local pseudo-server"). `npm run check-doc-paths` (`scripts/check-doc-paths.mjs`,
 issue #874) fails on a backticked path or a quoted section reference in these
@@ -156,6 +170,8 @@ crates/
 │   ├── ai/                  # AI provider abstraction + output redaction
 │   ├── profiles/              # server/group/credential domain types
 │   └── entitlements.rs         # `Feature` enum and `EntitlementProvider` trait
+├── shell-syntax/        # shell tokenizer, parser, syntax tree with byte spans;
+│                        # no workspace dependency, no async/UI/SSH dependency (ADR 0176)
 ├── ssh-transport/       # concrete SshTransport impl (russh + local pseudo-server)
 ├── persistence-sqlite/  # concrete ProfileStore/PolicyStore impl
 ├── credentials-keyring/ # concrete CredentialStore impl (OS keychain)
@@ -229,7 +245,8 @@ inside the security logic itself.
 
 ## Security-critical modules — extra care
 
-`crates/core/src/filter/` (policy engine), `crates/core/src/risk/` (risk
+`crates/core/src/filter/` (policy engine), `crates/shell-syntax/` (shell
+parser the filter will build on), `crates/core/src/risk/` (risk
 classifier), `crates/core/src/ai/` output redaction, and credential
 handling (`credentials-keyring`, `crates/core/src/profiles/credentials.rs`)
 are the modules standing between an AI suggestion and something
@@ -262,7 +279,8 @@ irreversible happening on a real server. For changes here:
   (new outgoing connection, listener, MCP), an IPC command with side
   effects, a stored secret, an external process, or a trust boundary
   updates `THREAT-MODEL.md` in the same pull request. This applies to
-  `crates/core/src/filter/`, `crates/core/src/risk/`, `crates/core/src/ai/`,
+  `crates/core/src/filter/`, `crates/shell-syntax/`,
+  `crates/core/src/risk/`, `crates/core/src/ai/`,
   `crates/core/src/profiles/credentials.rs`, `crates/credentials-keyring/`,
   `crates/app-logic/src/orchestration/`, `crates/mcp-server/`,
   `crates/ssh-transport/` and `crates/app-shell/src/elevated_sftp.rs`. If it
@@ -270,7 +288,7 @@ irreversible happening on a real server. For changes here:
   `Threat model: no change – <reason>`. CI enforces this (job
   `threat-model-note`, `scripts/check-threat-model-note.mjs`); the
   authoritative list of security-critical path prefixes is
-  `.github/security-paths.txt` (test-only changes do not count).
+  `.github/security-paths.txt` (only files under `crates/<name>/tests/` and `*.test.ts(x)` are exempt; test modules named `tests*.rs` or `*_tests.rs` under `src/` count as production code).
 
 ## Spec workflow
 
@@ -317,7 +335,10 @@ places Tauri and the build actually read it: `apps/smart-ssh-community/
 tauri.conf.json` (`version`), the workspace `Cargo.toml`
 (`[workspace.package].version`, inherited by every crate via
 `version.workspace = true`), the internal path-dependency version pins in
-the root `Cargo.toml` `[workspace.dependencies]` entries for the internal crates (e.g. `ssh-manager-core = { version = "0.7.0", path = "crates/core" }` — these must match the workspace version or the workspace fails to build, since Cargo's default caret requirement on a 0.x version only matches that patch range), and the frontend
+the root `Cargo.toml` `[workspace.dependencies]` entries for the internal crates (e.g. `ssh-manager-core = { version = "0.7.0", path = "crates/core" }` — these must match the workspace version or the workspace fails to build, since Cargo's default caret requirement on a 0.x version only matches that patch range), the fuzz lockfile
+`crates/shell-syntax/fuzz/Cargo.lock` (records the `shell-syntax` version; refresh it with
+`cargo update -p shell-syntax --manifest-path crates/shell-syntax/fuzz/Cargo.toml`, CI checks it with
+`--locked`), and the frontend
 `package.json`/`package-lock.json` (bump both together via `npm version
 X.Y.Z --no-git-tag-version` from `apps/smart-ssh-community/frontend/`,
 not by hand-editing, so the lockfile stays consistent).

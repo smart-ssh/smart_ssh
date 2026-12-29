@@ -103,7 +103,6 @@
       "hint": "Tempat instans ini menyimpan datanya. Hanya tampilan — isi berkas tidak ditampilkan.",
       "database": "Basis data",
       "logs": "Log",
-      "hostKeys": "Kunci host",
       "wrappingFile": "Berkas kunci kata sandi utama",
       "mcpSettings": "Pengaturan MCP",
       "speechModels": "Model suara",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "Tetapkan aplikasi lokal untuk setiap ekstensi berkas yang digunakan pada \"Buka secara lokal\". Tanpa entri, aplikasi bawaan sistem operasi akan digunakan.",
     "extensionLabel": "Ekstensi berkas",
-    "appPathPlaceholder": "Jalur ke aplikasi",
-    "browse": "Telusuri…",
+    "chooseProgram": "Pilih program…",
     "remove": "Hapus baris",
     "addRow": "+ Pemetaan",
-    "save": "Simpan",
-    "saved": "Tersimpan!",
-    "saveFailed": "Gagal menyimpan.",
     "loadFailed": "Tidak dapat memuat pemetaan jenis berkas.",
-    "pickAppTitle": "Pilih aplikasi"
+    "pickAppTitle": "Pilih aplikasi",
+    "invalidExtension": "Masukkan satu ekstensi seperti .conf, tanpa spasi, garis miring, atau titik lain."
   },
   "featureLocked": {
     "title": "Fitur ini memerlukan paket berbayar",
@@ -137,8 +133,10 @@
     "close": "Tutup"
   },
   "sidebar": {
-    "addGroup": "+ Grup",
-    "addServer": "+ Server",
+    "addGroup": "Grup baru",
+    "addServer": "Server baru",
+    "addTo": "Tambahkan ke {{name}}",
+    "addTopLevel": "Tambahkan di tingkat teratas",
     "empty": "Belum ada yang dibuat.",
     "importSshConfig": "Impor …",
     "importSshConfigHint": "Impor server dari berkas ssh_config OpenSSH",
@@ -154,7 +152,9 @@
     "current": "saat ini",
     "hintGroup": "→ pindahkan ke grup ini",
     "hintCycle": "Grup tidak dapat dipindahkan ke subgrupnya sendiri",
-    "moveTo": "Pindahkan “{{name}}” ke…"
+    "moveTo": "Pindahkan “{{name}}” ke…",
+    "actionsFor": "Tindakan untuk “{{name}}”",
+    "moveToEntry": "Pindahkan ke…"
   },
   "copyMarker": {
     "badge": "Salinan",
@@ -163,7 +163,7 @@
     "groupConfirmBody": "Menghapus tanda salinan dari grup ini dan semua isinya (grup: {{groups}}, server: {{servers}})."
   },
   "management": {
-    "emptyState": "Pilih grup atau server di sebelah kiri, atau buat yang baru melalui \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Pilih grup atau server di sebelah kiri, atau buat yang baru dengan tombol \"+\".",
     "back": "Kembali"
   },
   "groupForm": {
@@ -182,6 +182,10 @@
   "serverForm": {
     "connect": "Hubungkan",
     "connectSaveFirst": "Simpan perubahan Anda terlebih dahulu",
+    "duplicate": "Duplikat",
+    "duplicateSaveFirst": "Simpan dulu",
+    "copyName": "{{name}} (salinan)",
+    "copyNameN": "{{name}} (salinan {{n}})",
     "hostKeys": {
       "title": "Kunci host",
       "none": "Belum ada kunci host yang tersimpan. Kunci disimpan pada koneksi pertama."
@@ -285,7 +289,7 @@
     "secretMayBeDeleted": "Tidak dapat diperiksa (basis data tidak dapat dibaca), akan dihapus jika memungkinkan: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Jika frasa sandi tersimpan untuk berkas kunci ini, frasa sandi itu juga akan dihapus. Berkas kunci itu sendiri tidak disentuh di disk — berkas itu tidak pernah ada di basis data.",
     "serverWillLoseJumpHost": "Kehilangan referensi jump host ke server ini: {{name}}",
-    "deleteAlwaysRemovesHistory": "Ini juga menghapus permanen riwayat obrolan, catatan, dan tag server ini.",
+    "deleteAlwaysRemovesHistory": "Ini juga menghapus permanen riwayat obrolan, catatan, tag, dan aturan filter server ini.",
     "confirmDeleteServer": "Hapus permanen",
     "testResult": {
       "success": "Koneksi berhasil",
@@ -305,6 +309,9 @@
     "sftpServerPathHint": "Hanya diperlukan jika deteksi otomatis gagal untuk penjelajah berkas dengan hak tinggi, mis. /usr/lib/openssh/sftp-server. Kosong = otomatis.",
     "elevationAllowedLabel": "Izinkan hak akses tinggi di penjelajah berkas",
     "elevationAllowedHint": "Jika nonaktif, penjelajah berkas tidak menawarkan hak akses tinggi untuk server ini.",
+    "fileTransferOnlyLabel": "Hanya transfer file (tanpa terminal)",
+    "fileTransferOnlyHint": "Melewati terminal dan pemeriksaan perintah. Untuk server yang hanya mengizinkan SFTP.",
+    "elevationUnavailableFileTransferOnly": "Tidak tersedia: dengan “Hanya transfer file”, sesi tidak pernah menawarkan hak istimewa tinggi.",
     "startDirectoryLabel": "Direktori awal (terminal dan penjelajah berkas)",
     "startDirectoryPlaceholder": "Direktori home",
     "startDirectoryHint": "Jalur absolut (/…) atau jalur yang diawali ~/. Terminal berpindah ke sana dengan cd yang terlihat, penjelajah berkas terbuka di sana. Perintah AI selalu berjalan di direktori home. Kosong = direktori home.",
@@ -378,8 +385,8 @@
     "aiBudgetWaiting": "Menunggu anggaran AI — percobaan berikutnya dalam {{seconds}} dtk…",
     "suggestCommand": "Sarankan perintah",
     "generateDocument": "Buat dokumen: {{title}}",
-    "readFile": "Baca berkas: {{path}}",
-    "writeFile": "Tulis berkas: {{path}}",
+    "readFile": "Baca berkas:",
+    "writeFile": "Tulis berkas:",
     "updateNoteServer": "Perbarui catatan: server \"{{name}}\"",
     "updateNoteGroup": "Perbarui catatan grup: \"{{name}}\"",
     "unknownTarget": "target tidak dikenal",
@@ -392,6 +399,10 @@
     "discardedAfterReconnect": "Dibuang setelah koneksi dibuat ulang. Tidak ada yang dijalankan.",
     "expiredTimeout": "Tidak dijawab tepat waktu dan dibuang. Tidak ada yang dijalankan.",
     "expiredUnknown": "Permintaan ini tidak lagi tertunda. Tidak ada yang dijalankan.",
+    "outgoingPreview": "Akan dijalankan sebagai",
+    "outgoingPreviewPending": "Memeriksa apa yang akan dijalankan…",
+    "outgoingPreviewEmpty": "(teks kosong)",
+    "outgoingPreviewFailed": "Tidak dapat memeriksa apa yang akan dijalankan. Ubah perintah lagi untuk mencoba ulang, atau tolak.",
     "usesStoredSudoPassword": "Dijalankan dengan kata sandi sudo yang tersimpan.",
     "writeMayUseStoredSudoPassword": "Jika izin tulis tidak ada, aplikasi menulis menggunakan kata sandi sudo yang tersimpan (sudo).",
     "takeIntoNote": "Masukkan ke catatan",
@@ -419,11 +430,14 @@
     "autoRanOpenRule": "Buka aturan ini di aturan filter",
     "mcpOrigin": "Alat eksternal (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "alat eksternal (MCP)",
-    "mcpOriginHint": "Tindakan ini tidak diminta oleh obrolan internal, melainkan oleh alat eksternal melalui server MCP lokal."
+    "mcpOriginHint": "Tindakan ini tidak diminta oleh obrolan internal, melainkan oleh alat eksternal melalui server MCP lokal.",
+    "showOriginal": "Tampilkan asli",
+    "showFormatted": "Tampilkan terformat"
   },
   "confirmDialog": {
     "editableCommand": "Perintah — dapat diubah",
-    "hiddenCharsHint": "Berisi karakter tersembunyi yang ditampilkan sebagai escape; jika diedit, karakter itu dikirim sesuai yang tertulis.",
+    "hiddenCharsHint": "Berisi karakter tersembunyi yang ditampilkan sebagai urutan escape. Setelah mengedit, hapus agar perintah dapat dijalankan.",
+    "hiddenCharsBlocked": "Perintah yang diedit berisi karakter tersembunyi atau urutan escape-nya: {{escapes}}. Hapus agar dapat dijalankan.",
     "execute": "Jalankan",
     "deny": "Tolak",
     "scopeThisServer": "Server Ini",
@@ -440,7 +454,7 @@
       "exact": "Persis: {{patterns}}",
       "exactPerSegment": "Persis per bagian: {{patterns}}",
       "pathScoped": "Direktori yang sama: {{patterns}}",
-      "lastArgOpen": "Argumen terakhir apa pun: {{patterns}}",
+      "lastArgOpen": "Argumen lanjutan apa pun: {{patterns}}",
       "subcommand": "Semua panggilan `{{names}}`: {{patterns}}",
       "tool": "Semua panggilan `{{names}}`: {{patterns}}"
     },
@@ -512,7 +526,8 @@
     },
     "confirmClosePending": "Konfirmasi untuk \"{{name}}\" masih tertunda. Tetap tutup tab? Tindakan yang tertunda akan dianggap ditolak.",
     "pendingBadge": "Tertunda",
-    "newConnection": "Koneksi baru"
+    "newConnection": "Koneksi baru",
+    "allTabs": "Semua tab"
   },
   "aiProvider": {
     "openLogs": "Buka log diagnostik di pengelola berkas",
@@ -520,6 +535,7 @@
     "configuredProvidersTitle": "Penyedia yang dikonfigurasi",
     "active": "aktif",
     "setActive": "Jadikan Aktif",
+    "unavailableNote": "Tidak tersedia – jenis penyedia ini bukan bagian dari instalasi ini. Anda hanya dapat menghapusnya.",
     "addProvider": "Tambah Penyedia",
     "editProvider": "Edit penyedia",
     "apiKeyUnchangedPlaceholder": "Tidak diubah – masukkan kunci baru untuk menggantinya",
@@ -601,6 +617,12 @@
     "SSH_AUTH_FAILED": "Login ditolak. Periksa nama pengguna dan kata sandi atau kunci di pengaturan server.",
     "SSH_HOST_KEY_REJECTED": "Kunci host ditolak",
     "SSH_CHANNEL_ERROR": "Kesalahan kanal",
+    "SSH_SHELL_UNAVAILABLE": "Server tidak menyediakan shell interaktif untuk login ini.",
+    "SSH_EXEC_UNAVAILABLE": "Server tidak mengizinkan menjalankan perintah untuk login ini.",
+    "SERVER_NO_USABLE_CHANNEL": "Server tidak menyediakan shell, eksekusi perintah, maupun transfer file untuk login ini.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP tidak tersedia di server ini, yang diatur ke “Hanya transfer file”. Matikan pengaturan itu di pengaturan server untuk memakai terminal.",
+    "ACTION_EXEC_MISSING": "Server ini tidak mengizinkan menjalankan perintah. Perintah dari AI tidak dijalankan.",
+    "ACTION_SFTP_MISSING": "Server ini tidak menyediakan akses file (SFTP). Tindakan file dari AI tidak dijalankan.",
     "SSH_TIMEOUT": "Server tidak merespons. Periksa alamat, port, dan firewall, lalu hubungkan lagi.",
     "SSH_JUMP_HOST_CYCLE": "Rantai jump host siklik terdeteksi",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Gagal menyelesaikan kredensial",
@@ -612,6 +634,7 @@
     "SSH_SESSION_CLOSED": "Koneksi ke server terputus. Hubungkan kembali untuk melanjutkan.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Koneksi dibatalkan karena kunci host tidak dikonfirmasi. Jika Anda memercayai server, hubungkan lagi dan verifikasi sidik jarinya.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Permintaan kunci host tidak dijawab tepat waktu; kunci tidak dipercaya. Hubungkan lagi.",
+    "HOST_KEYS_RESTART_REQUIRED": "Kunci host tepercaya tidak dapat dimuat ulang setelah impor. Mulai ulang Smart SSH, lalu coba lagi.",
     "SSH_CONNECTION_ABANDONED": "Percobaan koneksi dibatalkan (mis. aplikasi dimuat ulang saat permintaan kunci host terbuka). Hubungkan lagi.",
     "SSH_CONNECT_CANCELLED": "Koneksi dibatalkan.",
     "AI_AUTH_FAILED": "Autentikasi dengan penyedia AI gagal – periksa kunci API",
@@ -647,6 +670,7 @@
     "FILTER_RULE_CONFIRM": "Aturan memerlukan konfirmasi",
     "FILTER_NO_RULE_MATCHED": "Tidak ada aturan yang cocok",
     "FILTER_RULE_PATTERN_INVALID": "Pola tidak valid pada aturan filter. Mohon perbaiki polanya.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Server ini sudah tidak ada. Pilih server lain atau cakupan lain untuk aturan ini.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Konten server sudah dibaca selama sesi ini – memerlukan konfirmasi",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Kemungkinan upaya menyisipkan instruksi melalui konten server terdeteksi – memerlukan konfirmasi",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Diminta melalui MCP – selalu memerlukan konfirmasi",
@@ -668,6 +692,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risiko dinilai merah, atau tidak dapat dinilai dengan andal (mis. terlalu panjang) – selalu memerlukan konfirmasi",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Pembaruan catatan selalu memerlukan konfirmasi",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Penulisan berkas selalu memerlukan konfirmasi",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Jalur berkas bukan jalur absolut biasa, sehingga selalu memerlukan konfirmasi",
+    "FILTER_FILE_PATH_NUL": "Jalur file berisi karakter NUL, jadi tindakan ditolak",
     "GROUP_SELF_PARENT": "Grup tidak dapat menjadi grup induknya sendiri",
     "GROUP_CYCLE_DETECTED": "Siklus: grup induk yang dipilih adalah subgrup dari grup ini",
     "SERVER_PASSWORD_REQUIRED": "Kata sandi wajib diisi",
@@ -708,8 +734,19 @@
     "SESSION_NOT_FOUND": "Sesi ini tidak lagi terbuka. Buka lagi dari daftar server.",
     "SSH_SFTP_ALREADY_EXISTS": "File atau folder dengan nama ini sudah ada",
     "SSH_SFTP_TREE_CHANGED": "Folder berubah saat tindakan berjalan (folder di dalamnya diganti); tindakan berhenti di sana. Periksa folder, lalu jalankan tindakan lagi",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Dengan hak tinggi, folder hanya diunggah ke tempat yang tidak dapat ditulisi pengguna lain. Pengguna lain dapat menulis ke tujuan, ke folder di dalam atau di atasnya, jalurnya melewati tautan, atau pengguna target tidak dapat ditentukan. Tidak ada berkas yang diunggah. Pilih tujuan lain atau unggah tanpa hak tinggi",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Berkas lebih besar dari ukuran yang dilaporkan (misalnya berkas khusus di /proc); pencadangan dibatalkan dan berkas tidak diubah",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Salinan sementara gagal dihapus dan mungkin masih ada di server: {{paths}}. Periksa, lalu hapus sendiri.",
+    "SSH_SFTP_BACKUP_CHANGED": "File berubah saat dicadangkan, sehingga pencadangan dibatalkan dan file tidak ditulis",
+    "OUTGOING_PREVIEW_CHANGED": "Teks yang akan dikirim berubah setelah pratinjau ditampilkan, jadi tidak ada yang dijalankan. Periksa pratinjau yang baru dan jalankan perintah lagi.",
+    "EDIT_RULES_UNAVAILABLE": "Aturan filter tidak dapat dibaca untuk perintah yang diedit, jadi tidak ada yang dijalankan. Perintah dapat diusulkan lagi.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Data server saat ini tidak dapat dibaca atau berubah saat perintah yang diedit diperiksa, jadi tidak ada yang dijalankan. Perintah dapat diusulkan lagi.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Berkas kunci tidak ditemukan di perangkat ini",
-    "SSH_NO_COMMON_ALGORITHM": "Tidak ada algoritma SSH yang sama dengan server. Perangkat lunak SSH-nya terlalu lama atau terlalu ketat. Perbarui atau aktifkan algoritma modern."
+    "SSH_NO_COMMON_ALGORITHM": "Tidak ada algoritma SSH yang sama dengan server. Perangkat lunak SSH-nya terlalu lama atau terlalu ketat. Perbarui atau aktifkan algoritma modern.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Program ini tidak dapat dipakai untuk jenis berkas: ini adalah shell, interpreter, terminal, penjadwal, atau peluncur, skrip yang dijalankan interpreter atau bukan berkas program, berada di folder milik aplikasi atau folder unduhan, atau tidak ditemukan. Pilih aplikasi lain di Pengaturan → Berkas.",
+    "EDIT_COPY_PROGRAM_TYPE": "Jenis berkas ini dapat berjalan sebagai program, sehingga tidak dibuka dengan aplikasi bawaan. Atur aplikasi untuk jenis ini di Pengaturan → Berkas.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Nama berkas ini mengandung karakter kontrol (misalnya pemisah baris), sehingga berkas tidak dibuka, disalin, atau diunduh. Ganti nama berkas di server, lalu coba lagi.",
+    "EDIT_COPY_NO_PROGRAM": "Tidak ada program di komputer ini yang membuka jenis berkas ini. Atur aplikasi untuk jenis ini di Pengaturan → Berkas."
   },
   "mcpServer": {
     "hint": "Klien MCP eksternal dapat menggunakan ini untuk mengusulkan perintah, pembacaan/penulisan berkas, dan pembaruan catatan pada server yang masuk daftar izin — setiap permintaan selalu memerlukan konfirmasi di aplikasi, terlepas dari aturan izin yang ada.",
@@ -723,6 +760,7 @@
     "confirmTimeoutHint": "Berapa lama panggilan alat eksternal yang menunggu mendapat respons sebelum aplikasi memutuskan — permintaan konfirmasi itu sendiri tetap terbuka di aplikasi dalam kedua kasus. Berlaku saat server dimulai (ulang) berikutnya; server yang berjalan dimulai ulang segera saat Anda mengubahnya.",
     "allowListLabel": "Daftar izin server (dapat dijangkau melalui MCP)",
     "noServers": "Belum ada server yang disiapkan.",
+    "localhostHint": "Menjalankan perintah di komputer ini dengan akun pengguna Anda. Setiap perintah tetap memerlukan konfirmasi Anda.",
     "exampleConfigHint": "Contoh konfigurasi untuk Claude Code (.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "Salin konfigurasi",
     "copyConfigCopied": "Konfigurasi disalin.",
@@ -734,7 +772,9 @@
     "startFailed": "Server MCP tidak dapat dimulai.",
     "tokenRenewedAfterFailure": "Token sudah diperbarui dan akan diperbarui lagi saat server dimulai, jadi salinan yang tertangkap tidak berguna. Masukkan token di klien MCP Anda hanya setelah server berjalan.",
     "tokenNotRenewedAfterFailure": "Token tidak dapat diperbarui, jadi server tetap nonaktif. Nonaktifkan lalu aktifkan lagi untuk mencoba ulang.",
-    "tokenShownWhileRunning": "Token dan konfigurasi klien muncul setelah server berjalan."
+    "tokenShownWhileRunning": "Token dan konfigurasi klien muncul setelah server berjalan.",
+    "startFailedMarker": "Server MCP tidak dapat dimulai: aplikasi tidak dapat memperbarui penanda keamanannya (di berkas pengaturan dan basis data terenkripsi), sehingga port tidak dibuka. Periksa apakah keduanya dapat ditulisi, lalu matikan dan nyalakan kembali server.",
+    "markerNotStored": "Server MCP berjalan, tetapi aplikasi tidak dapat menyimpan penanda keamanannya (di berkas pengaturan dan basis data terenkripsi). Token diperbarui sekali saat mulai berikutnya; klien MCP Anda lalu memerlukan token baru. Periksa apakah keduanya dapat ditulisi."
   },
   "firstRunNotice": {
     "title": "Sebelum Anda mulai",
@@ -791,6 +831,8 @@
     "copyFailed": "Gagal menyalin ke papan klip: {{reason}}",
     "openedLocally": "“{{name}}” dibuka secara lokal — perubahan akan ditawarkan untuk diunggah",
     "openLocallyFailed": "“{{name}}” tidak dapat dibuka secara lokal: {{reason}}",
+    "programTypeNotOpened": "jenis berkas ini dapat berjalan sebagai program, sehingga tidak dibuka dengan aplikasi bawaan sistem. Atur aplikasi untuk “{{extension}}” di Pengaturan → Berkas.",
+    "programTypeNotOpenedNoApp": "jenis berkas ini dapat berjalan sebagai program, sehingga tidak dibuka dengan aplikasi bawaan.",
     "editUploaded": "Perubahan pada “{{name}}” diunggah",
     "uploadedFolder": "Folder “{{name}}” diunggah — {{count}} berkas",
     "uploadFolderFailed": "Gagal mengunggah folder “{{name}}”: {{reason}}",
@@ -839,6 +881,13 @@
     "editIdentityElevatedOff": "Dibuka sebagai {{from}}, mode tinggi kini nonaktif.",
     "editIdentityElevatedOn": "Dibuka tanpa mode tinggi, kini berjalan sebagai {{user}}.",
     "editOpenedAs": "(dibuka sebagai {{user}})",
+    "unsafeStartTitle": "Tetap mulai mode tinggi?",
+    "unsafeStartBody": "Jalur sftp-server tidak dimiliki root, dapat ditulis oleh grup atau pihak lain, atau tidak dapat diperiksa. Siapa pun yang dapat menggantinya (atau folder atau tautan pada jalurnya) menjadi root di server ini saat mode tinggi dimulai.",
+    "unsafeStartConfirm": "Tetap mulai",
+    "unsafeStartModeNopasswd": "tanpa kata sandi (sudo sudah mengizinkan perintah)",
+    "unsafeStartModePassword": "dengan kata sandi sudo tersimpan",
+    "unsafeStartAuth": "Mode sudo: {{mode}}.",
+    "unsafeStartAuthChanged": "Berubah: pertanyaan sebelumnya di sesi ini untuk “{{mode}}”.",
     "failureTitle": "Hak tinggi tidak dimungkinkan",
     "sudoersIntro": "Mode hak tinggi memerlukan aturan sudo tanpa kata sandi untuk sftp-server di server. Baris ini cocok dengan server dan login ini:",
     "sudoersHowTo": "Tambahkan di server, mis. dengan “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1135,6 +1184,7 @@
     "transferCancelled": "{{name}}: dibatalkan",
     "transferStopped": "{{name}}: dihentikan",
     "transferIncomplete": "File tidak lengkap tertinggal di server: {{path}}",
+    "transferFailed": "Transfer gagal.",
     "transferFiles": "{{done}} dari {{total}} file",
     "transferDelete": "Menghapus {{name}}",
     "transferChmod": "Mengubah izin {{name}}",
@@ -1182,6 +1232,7 @@
       "folderBody": "sudah ada sebagai folder dan tidak dapat diganti."
     },
     "folderUpload": {
+      "notPrivateEntry": "tidak diunggah: pengguna lain dapat menulis ke folder item ini atau folder di atasnya, atau jalurnya melewati tautan",
       "conflictTitle": "Timpa berkas di folder?",
       "conflictBody": "Mengunggah “{{name}}” akan menimpa {{count}} berkas ini di server. Tidak ada yang ditimpa kecuali Anda mengonfirmasi.",
       "summaryTitle": "Unggah folder: “{{name}}”",
@@ -1373,7 +1424,33 @@
     "injectionConfirmReason": "Alasan: {{reason}}",
     "openLinkTitle": "Buka tautan di browser?",
     "openLinkMessage": "Tautan ini akan dibuka di browser web Anda:\n\n{{url}}",
-    "openLinkOpen": "Buka"
+    "openLinkOpen": "Buka",
+    "providerText": {
+      "showMore": "Tampilkan lebih banyak",
+      "showLess": "Tampilkan lebih sedikit"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Alat",
+        "plan": "Rencana",
+        "thought": "Pemikiran",
+        "notice": "Pemberitahuan"
+      },
+      "status": {
+        "pending": "Menunggu",
+        "running": "Berjalan",
+        "completed": "Selesai",
+        "failed": "Gagal"
+      },
+      "showDetail": "Tampilkan detail",
+      "hideDetail": "Sembunyikan detail"
+    },
+    "providerConfirmation": {
+      "heading": "Pertanyaan dari penyedia AI",
+      "notRun": "Jawaban ini tidak menjalankan apa pun di server.",
+      "chosen": "Anda memilih: {{label}}",
+      "cancelled": "Dibatalkan"
+    }
   },
   "notes": {
     "largeNoteHint": "Catatan ini sangat besar dan dapat dipersingkat untuk konteks AI dalam sesi panjang. Catatan yang tersimpan tetap lengkap.",
@@ -1409,6 +1486,18 @@
     "splitHandle": "Pembagi panel",
     "terminalTab": "Terminal",
     "filesTab": "Berkas",
+    "noShell": {
+      "title": "Shell tidak tersedia",
+      "text": "Server ini hanya mengizinkan transfer file. Kelola file di penjelajah file."
+    },
+    "noShellByChoice": {
+      "title": "Terminal dimatikan",
+      "text": "Server ini diatur ke “{{setting}}”. Matikan pengaturan itu di pengaturan server untuk menggunakan terminal. Kelola file di penjelajah file."
+    },
+    "noSftp": {
+      "title": "Transfer file tidak tersedia",
+      "text": "Server ini tidak menyediakan akses SFTP. Gunakan terminal untuk mengerjakan file."
+    },
     "aiTab": "AI",
     "paneTabs": "Panel sesi",
     "moreActions": "Tindakan lainnya",
@@ -1444,6 +1533,18 @@
     "seconds30": "30 detik",
     "seconds60": "60 detik",
     "minutes5": "5 menit"
+  },
+  "pendingRequests": {
+    "label": "Permintaan yang menunggu",
+    "notify": "Beri tahu saat ada permintaan yang menunggu",
+    "notifyHint": "Saat jendela berada di latar belakang dan ada yang menunggu Anda (persetujuan, kata sandi, kunci host, pertanyaan), notifikasi sistem muncul.",
+    "attention": "Lompatkan/kedipkan ikon aplikasi saat ada permintaan yang menunggu",
+    "attentionHint": "Ikon Dock melompat, tombol bilah tugas berkedip, atau jendela mendapat tanda mendesak sampai Anda kembali."
+  },
+  "noteSuggestionSetting": {
+    "label": "Saran catatan",
+    "onDisconnect": "Sarankan perubahan catatan saat tab ditutup",
+    "onDisconnectHint": "Jika perintah dijalankan di sebuah tab, menutupnya akan menanyakan AI apakah catatan server perlu diperbarui. Berlaku mulai penutupan berikutnya."
   },
   "voice": {
     "start": "Mulai input suara",
@@ -1507,8 +1608,8 @@
   "backup": {
     "title": "Cadangan terenkripsi",
     "intro": "Menyimpan semua data Smart SSH Anda dalam satu file terenkripsi dan memulihkannya nanti, misalnya di komputer baru.",
-    "included": "Termasuk: server, folder, tag, aturan filter, catatan server, penyedia AI, kredensial tersimpan (terenkripsi), dan kunci host tepercaya.",
-    "excluded": "Tidak termasuk: riwayat obrolan, catatan penggunaan, pengaturan perangkat, dan file kunci di disk.",
+    "included": "Termasuk: server, folder, tag, aturan filter, catatan server, penyedia AI, kredensial tersimpan (terenkripsi), kunci host tepercaya, dan pengaturan keamanan.",
+    "excluded": "Tidak termasuk: riwayat obrolan, catatan penggunaan, pengaturan perangkat lainnya, token MCP, dan file kunci di disk.",
     "restoreInfo": "Pemulihan mengganti semua data di perangkat ini. Data Anda saat ini disimpan dulu, dan server Anda dipindahkan ke folder bertanggal.",
     "export": "Ekspor cadangan…",
     "restore": "Pulihkan dari cadangan…",
@@ -1559,6 +1660,20 @@
       "what": "Isi",
       "local": "Sekarang",
       "file": "Cadangan",
+      "security": {
+        "heading": "Cadangan ini mengubah pengaturan keamanan berikut:",
+        "weaker": "lebih lemah",
+        "on": "aktif",
+        "off": "nonaktif",
+        "unset": "bawaan",
+        "unknownProvider": "penyedia yang tidak dikenal",
+        "providerNameInFile": "nama dalam cadangan",
+        "unreadable": "Pengaturan keamanan Anda saat ini tidak dapat dibaca, sehingga tidak dapat dibandingkan. Setiap pengaturan yang diubah atau dihapus oleh cadangan ini tercantum sebagai kemungkinan lebih lemah.",
+        "entries_other": "{{count}} entri",
+        "keys": {
+          "localServerTags": "Tag server lokal"
+        }
+      },
       "sessions": "Sesi terbuka yang akan ditutup: {{count}}",
       "safety": "Data Anda saat ini disimpan dulu ke {{dir}}. Server Anda dipindahkan ke folder baru bernama “Previous data” dengan tanggal hari ini.",
       "pickDirTitle": "Pilih folder untuk cadangan pengaman",
@@ -1578,7 +1693,7 @@
       "counts": "Dipulihkan: {{servers}} server, {{groups}} folder, {{rules}} aturan, {{notes}} catatan, {{aiProviders}} penyedia AI.",
       "safety": "Cadangan pengaman data sebelumnya: {{path}}",
       "folder": "Server Anda sebelumnya ada di folder “{{name}}”.",
-      "hostKeysPending": "Kunci host tepercaya dilengkapi pada awal berikutnya.",
+      "hostKeysRestart": "Mulai ulang Smart SSH agar kunci host tepercaya yang dipulihkan berlaku. Sampai saat itu, koneksi ke server ditolak.",
       "done": "Selesai"
     },
     "errors": {
@@ -1586,6 +1701,7 @@
       "typo": "Kode mengandung salah ketik.",
       "notBackup": "Ini bukan file cadangan Smart SSH. Daftar server berformat ssh_config diimpor dari daftar server.",
       "newerVersion": "Cadangan ini dibuat oleh Smart SSH versi lebih baru. Perbarui aplikasi dan coba lagi.",
+      "importChanged": "Data atau pengaturan keamanan Anda berubah saat dialog terbuka, sehingga tidak ada yang diimpor. Pilih file lagi dan mulai impor sekali lagi.",
       "failed": "Operasi gagal. Tidak ada yang diubah."
     }
   },
@@ -1639,5 +1755,18 @@
     "summaryFailed_other": "{{count}} gagal",
     "remaining": "sisa {{time}}",
     "mcpServerTitle": "Server MCP"
+  },
+  "noteDiff": {
+    "added": "Baris ditambahkan",
+    "removed": "Baris dihapus",
+    "changed": "Baris diubah",
+    "moved": "dipindahkan",
+    "movedFromTo": "Dipindahkan dari baris {{from}} ke baris {{to}}",
+    "removedPart": "Dihapus",
+    "addedPart": "Ditambahkan",
+    "invisibleChar": "Karakter tak terlihat {{label}}",
+    "invisibleCharRun": "Karakter tak terlihat {{label}}, {{times}} kali",
+    "invisibleMore": "{{times}} karakter tak terlihat lainnya",
+    "invisibleCount": "Karakter tak terlihat: {{n}}"
   }
 }

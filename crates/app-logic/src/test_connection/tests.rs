@@ -55,6 +55,23 @@ impl HostKeyStore for NoOpHostKeyStore {
     }
 }
 
+/// A store that needs a restart: its check refuses every host.
+struct RestartRequiredHostKeyStore;
+impl HostKeyStore for RestartRequiredHostKeyStore {
+    fn check(&self, _host: &str, _port: u16, _key: &[u8]) -> HostKeyDecision {
+        HostKeyDecision::Mismatch {
+            expected_fingerprint: String::new(),
+            actual_fingerprint: String::new(),
+        }
+    }
+    fn restart_required(&self) -> bool {
+        true
+    }
+    fn trust(&self, _host: &str, _port: u16, _key: &[u8]) -> Result<(), SshError> {
+        Err(SshError::ChannelError("restart required".into()))
+    }
+}
+
 struct StubSshTransport;
 #[async_trait]
 impl ssh_manager_core::ssh::SshTransport for StubSshTransport {
@@ -155,6 +172,7 @@ fn password_input() -> ServerInput {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
     }
 }
@@ -225,6 +243,7 @@ fn stored_server(
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -722,14 +741,35 @@ async fn test_host_key_mismatch() {
     }
 }
 
+/// Issue #2036: while the host-key store needs a restart, the test reports
+/// that instead of a changed-key (or unknown-host) dialog with nothing known.
+#[tokio::test]
+async fn test_2036_restart_required_store_is_reported_not_a_host_key_dialog() {
+    for outcome in [MockOutcome::MismatchHostKey, MockOutcome::UnknownHostKey] {
+        let err = test_connection_result(
+            &InMemoryProfileStore::new(),
+            &InMemoryCredentialStore::new(),
+            &MockKeyFileReader::new(),
+            Arc::new(RestartRequiredHostKeyStore),
+            &MockConnector(outcome),
+            password_input(),
+            None,
+            Duration::from_millis(200),
+        )
+        .await
+        .expect_err("no host-key dialog while a restart is required");
+        assert_eq!(err.code, Some("HOST_KEYS_RESTART_REQUIRED"));
+    }
+}
+
 /// A changed-key result for a host whose stored keys all have another
 /// algorithm lists those keys, so the prompt can name them.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn test_host_key_mismatch_lists_stored_keys_of_other_types() {
     let profile_store = InMemoryProfileStore::new();
     let credential_store = InMemoryCredentialStore::new();
     let dir = tempfile::tempdir().unwrap();
-    let store = crate::host_key_store::FileHostKeyStore::load(dir.path().join("k.json")).unwrap();
+    let store = crate::test_support::database_host_keys(dir.path()).await;
     let rsa_key = [&[0, 0, 0, 7][..], b"ssh-rsa", b"data"].concat();
     store.trust("example.invalid", 22, &rsa_key).unwrap();
     let expected = store.stored_keys("example.invalid", 22);
@@ -989,6 +1029,7 @@ async fn test_empty_secret_with_existing_server_falls_back_to_stored_credential(
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -1056,6 +1097,7 @@ async fn test_spec_0098_t2_failed_read_of_a_stored_secret_reports_the_access_cod
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -1170,6 +1212,7 @@ async fn test_t8_jump_host_credentials_resolved_from_real_store() {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -1195,6 +1238,7 @@ async fn test_t8_jump_host_credentials_resolved_from_real_store() {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
     };
 

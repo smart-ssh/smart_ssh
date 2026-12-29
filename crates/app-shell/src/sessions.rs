@@ -51,6 +51,8 @@ pub(crate) struct CloseContext<'a> {
     pub(crate) emitter: &'a dyn EventEmitter,
     /// Issue #881: owner of the session scope that is cancelled on close.
     pub(crate) tasks: &'a TaskSupervisor,
+    /// Issue #1632: told when an MCP session closes (Spec 0028, §11).
+    pub(crate) mcp_extensions: Option<&'a mcp_server::ExtensionSet>,
 }
 
 impl<'a> CloseContext<'a> {
@@ -70,7 +72,33 @@ impl<'a> CloseContext<'a> {
             cancellations: &state.running_command_cancellations,
             emitter,
             tasks,
+            mcp_extensions: None,
         }
+    }
+
+    pub(crate) fn with_mcp_extensions(mut self, ext: &'a mcp_server::ExtensionSet) -> Self {
+        self.mcp_extensions = Some(ext);
+        self
+    }
+
+    /// Issue #1632: after the session's actions were cancelled and its tasks
+    /// ended, the MCP extensions learn that the MCP session is gone.
+    async fn notify_mcp_session_closed(
+        &self,
+        session_id: SessionId,
+        info: Option<app_logic::mcp_sessions::McpSessionInfo>,
+    ) {
+        let (Some(ext), Some(info)) = (self.mcp_extensions, info) else {
+            return;
+        };
+        let client = info.client_name;
+        let key = mcp_server::McpSessionKey::new(Some(info.server_id), client.as_deref());
+        ext.notify_session_closed(
+            &mcp_server::McpCallContext::new(key, client).with_session_instance(Some(
+                mcp_server::McpSessionInstance::new(session_id.as_u128()),
+            )),
+        )
+        .await;
     }
 
     async fn close_task_scope(&self, session_id: SessionId) {
@@ -85,6 +113,7 @@ impl<'a> CloseContext<'a> {
     pub(crate) async fn close(&self, session_id: SessionId) -> Option<Arc<Session>> {
         // Spec 0084, A2.1: session AND elevated channel go in this one
         // call; nothing else calls `SessionManager::remove`.
+        let mcp_info = self.mcp_sessions.info(session_id);
         let session = self.elevated.remove_session(self.sessions, session_id);
         // Issue #356: closing ends automatic reconnect attempts.
         if let Some(session) = &session {
@@ -105,6 +134,7 @@ impl<'a> CloseContext<'a> {
             // No `Session` (closed during the host-key dialog): nothing is
             // known to run, but the scope is closed all the same.
             self.close_task_scope(session_id).await;
+            self.notify_mcp_session_closed(session_id, mcp_info).await;
             return None;
         };
 
@@ -122,6 +152,7 @@ impl<'a> CloseContext<'a> {
         // actor, connection watch, SFTP pumps, auto-reconnect, MCP action
         // task) are cancelled and awaited.
         self.close_task_scope(session_id).await;
+        self.notify_mcp_session_closed(session_id, mcp_info).await;
         // Issue #1505: after the scope closed, so events of the cancelled action task
         // reach the observers before the end.
         // Issue #1507: a connection that was already lost reported that.
@@ -174,9 +205,12 @@ pub(crate) async fn close_session_returning<R: Runtime>(
     let grants = app.state::<LocalPathGrants>();
     let emitter = TauriEventEmitter(app.clone());
     let tasks = app.state::<Arc<TaskSupervisor>>();
-    CloseContext::new(&state, &elevated, &grants, &emitter, &tasks)
-        .close(session_id)
-        .await
+    let mcp_extensions = app.try_state::<Arc<mcp_server::ExtensionSet>>();
+    let mut ctx = CloseContext::new(&state, &elevated, &grants, &emitter, &tasks);
+    if let Some(ext) = &mcp_extensions {
+        ctx = ctx.with_mcp_extensions(ext);
+    }
+    ctx.close(session_id).await
 }
 
 /// The only supported way for an embedding app crate or extension to close
@@ -214,10 +248,12 @@ impl<R: Runtime> app_logic::backup::OpenSessions for AppOpenSessions<R> {
         let grants = self.app.state::<LocalPathGrants>();
         let emitter = TauriEventEmitter(self.app.clone());
         let tasks = self.app.state::<Arc<TaskSupervisor>>();
-        close_all_remote(&CloseContext::new(
-            &state, &elevated, &grants, &emitter, &tasks,
-        ))
-        .await;
+        let mcp_extensions = self.app.try_state::<Arc<mcp_server::ExtensionSet>>();
+        let mut ctx = CloseContext::new(&state, &elevated, &grants, &emitter, &tasks);
+        if let Some(ext) = &mcp_extensions {
+            ctx = ctx.with_mcp_extensions(ext);
+        }
+        close_all_remote(&ctx).await;
     }
 }
 
@@ -289,6 +325,7 @@ mod tests {
                 cancellations: &self.cancellations,
                 emitter: &self.emitter,
                 tasks: &self.tasks,
+                mcp_extensions: None,
             }
         }
     }
@@ -303,7 +340,7 @@ mod tests {
         tokio::sync::oneshot::Receiver<ActionUserDecision>,
     ) {
         let rig = Rig::new(Box::new(working_transport()));
-        enable(&rig.f.ctx(), "deploy", None, None, false, &access())
+        enable(&rig.f.ctx(), "deploy", None, None, false, None, &access())
             .await
             .expect("precondition: enabling succeeds");
         let slot = rig
@@ -327,6 +364,15 @@ mod tests {
         let action_id = uuid::Uuid::new_v4();
         let rx = rig.confirmations.register(action_id);
         *rig.f.session.conn.pending_action.lock().unwrap() = Some(action_id);
+        // Close rejects every open confirmation (issue #2502), so the
+        // waiter must be registered where the real guard registers it.
+        rig.f
+            .session
+            .conn
+            .open_actions
+            .lock()
+            .unwrap()
+            .insert(action_id, app_logic::session::ConfirmationOrigin::Chat);
         (rig, slot, op, rx)
     }
 
@@ -512,6 +558,47 @@ mod tests {
         assert!(rig.f.sessions.get(rig.f.session_id).is_some());
     }
 
+    /// Issue #1632: closing an MCP session tells the MCP extensions, with
+    /// the key the session's calls carry; a user session tells nobody.
+    #[tokio::test]
+    async fn test_close_of_mcp_session_notifies_mcp_extensions() {
+        struct Closed(std::sync::Mutex<Vec<mcp_server::McpCallContext>>);
+        #[async_trait]
+        impl mcp_server::McpExtension for Closed {
+            async fn on_session_closed(&self, ctx: mcp_server::McpCallContext) {
+                self.0.lock().unwrap().push(ctx);
+            }
+        }
+        let ext = Arc::new(Closed(Default::default()));
+        let set = mcp_server::ExtensionSet::new(vec![ext.clone()]);
+        let rig = Rig::new(Box::new(working_transport()));
+        let server_id = ssh_manager_core::shared::ServerId::new();
+        let key = app_logic::mcp_sessions::McpSessionKey::new(server_id, Some("agent"));
+        let mcp_session = uuid::Uuid::new_v4();
+        rig.mcp.register(&key, mcp_session).unwrap();
+
+        // A user session: nobody is told.
+        let mut ctx = rig.ctx();
+        ctx.mcp_extensions = Some(&set);
+        ctx.close(rig.f.session_id).await;
+        assert!(ext.0.lock().unwrap().is_empty());
+
+        // The MCP session (no `Session` object found): told once.
+        ctx.close(mcp_session).await;
+        let got = ext.0.lock().unwrap().clone();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].client_name(), Some("agent"));
+        assert_eq!(
+            got[0].session_key(),
+            &mcp_server::McpSessionKey::new(Some(server_id), Some("agent"))
+        );
+        // Issue #2224: the instance is the one the session's calls carry.
+        assert_eq!(
+            got[0].session_instance(),
+            Some(mcp_server::McpSessionInstance::new(mcp_session.as_u128()))
+        );
+    }
+
     struct OrderTransport {
         idle: Arc<AtomicBool>,
         disconnected_while_busy: Arc<AtomicBool>,
@@ -620,6 +707,7 @@ mod tests {
                     truncated: false,
                 },
                 cancelled: true,
+                sudo_password_written: None,
             })
         }
         async fn start_exec(
@@ -838,6 +926,7 @@ mod tests {
         app_logic::session::spawn_terminal_actor(
             id,
             rig.f.session.clone(),
+            app_logic::session::OpenedOn::capture(&rig.f.session),
             Box::new(ChannelShell(chunk_rx)),
             cmd_rx,
             actor_events.clone(),
@@ -884,6 +973,7 @@ mod tests {
         app_logic::session::spawn_terminal_actor(
             id,
             rig.f.session.clone(),
+            app_logic::session::OpenedOn::capture(&rig.f.session),
             Box::new(ChannelShell(chunk_rx)),
             cmd_rx,
             events.clone(),

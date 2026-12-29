@@ -38,9 +38,8 @@ export function redCommandProposal(
     previousNoteContent: null,
     usesStoredSudoPassword: false,
     autoExecRules: [],
-    previousFileContent: null,
-    previousFileSize: null,
-    previousFileTooLarge: false,
+    outgoingPreview: null,
+    previousFile: null,
     targetName: null,
     riskAssessment: {
       serverRisk: "red",

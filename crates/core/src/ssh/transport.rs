@@ -9,9 +9,10 @@ use super::types::{CommandOutput, ExecOutcome, ExecOutputSink, PtySize, RemoteEn
 /// carries the password.
 #[derive(Debug)]
 pub enum SudoPromptError {
-    /// The prompt marker did not appear in time (sudo did not ask).
+    /// The prompt marker did not arrive as the whole last line of stderr in
+    /// time (sudo did not ask).
     NoPrompt,
-    /// The marker appeared a second time: sudo rejected the password.
+    /// The marker arrived a second time: sudo rejected the password.
     WrongPassword,
     /// sudo reported that the command is not allowed (first stderr line).
     NotAllowed(String),
@@ -29,6 +30,7 @@ pub enum SudoPromptError {
 /// (Spec 0003/0004).
 #[async_trait]
 pub trait SshTransport: Send + Sync {
+    /// Runs `command` in an exec channel and returns its collected output.
     async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError>;
     /// Wie [`execute`](Self::execute), schreibt aber `stdin` in den
     /// Exec-Channel, bevor auf die Antwort gewartet wird (Spec 0018:
@@ -51,7 +53,8 @@ pub trait SshTransport: Send + Sync {
     /// `cancelled: true` zurück, statt weiter zu warten. Default-
     /// Implementierung ignoriert `cancel` und delegiert unverändert an
     /// `execute` — bestehende Implementierungen/Mocks (Tests) bleiben ohne
-    /// Anpassung lauffähig; nur `RusshTransport` überschreibt sie echt.
+    /// Anpassung lauffähig; `RusshTransport` und `LocalTransport` überschreiben
+    /// sie (ebenso `execute_with_stdin_cancellable`).
     async fn execute_cancellable(
         &mut self,
         command: &str,
@@ -60,6 +63,7 @@ pub trait SshTransport: Send + Sync {
         Ok(ExecOutcome {
             output: self.execute(command).await?,
             cancelled: false,
+            sudo_password_written: None,
         })
     }
     /// Wie [`execute_with_stdin`](Self::execute_with_stdin), aber abbrechbar
@@ -74,6 +78,7 @@ pub trait SshTransport: Send + Sync {
         Ok(ExecOutcome {
             output: self.execute_with_stdin(command, stdin).await?,
             cancelled: false,
+            sudo_password_written: None,
         })
     }
     /// Like [`execute_cancellable`](Self::execute_cancellable) /
@@ -120,10 +125,12 @@ pub trait SshTransport: Send + Sync {
     /// Spec 0018, Abschnitt 5: like [`start_exec`](Self::start_exec) for a
     /// command of the form `sudo -S -p '<marker>' -v && printf '%s\n'
     /// '<done>' && sudo -n …`. While the command runs, the transport writes
-    /// `password` plus `\n` exactly once, and only when `marker` appears on
-    /// stderr before anything came on stdout (the done marker is the first
+    /// `password` plus `\n` exactly once, and only when `marker` is the whole
+    /// last line of stderr (it starts the output or a line and nothing follows
+    /// it; a shell echoing or tracing the command line prints it after other
+    /// text) before anything came on stdout (the done marker is the first
     /// stdout); stdin is closed right after it. If stdout comes first, the
-    /// command ends, or the marker does not appear in time, stdin is closed
+    /// command ends, or such a marker does not arrive in time, stdin is closed
     /// with nothing written. `Ok(None)` (default): not supported; the caller
     /// then runs the command with stdin closed at once and never hands the
     /// password over.
@@ -136,6 +143,28 @@ pub trait SshTransport: Send + Sync {
         let _ = (command, marker, password);
         Ok(None)
     }
+    /// Issue #2329: [`start_exec`](Self::start_exec) /
+    /// [`start_exec_with_sudo_password`](Self::start_exec_with_sudo_password)
+    /// (`sudo` = marker and password) for a command whose caller must tell
+    /// "did not run" from "may have run". A transport that can tell makes two
+    /// cases an error instead of the quiet result: a refusal of the exec
+    /// request after output, and a run whose message stream ends without the
+    /// server closing the channel. The default is the plain start, so every
+    /// other caller keeps its behaviour.
+    async fn start_exec_elevated(
+        &mut self,
+        command: &str,
+        sudo: Option<(&str, &secrecy::SecretString)>,
+    ) -> Result<Option<Box<dyn RunningExec>>, SshError> {
+        match sudo {
+            Some((marker, password)) => {
+                self.start_exec_with_sudo_password(command, marker, password)
+                    .await
+            }
+            None => self.start_exec(command, None).await,
+        }
+    }
+    /// Opens an interactive shell with a PTY of the given size.
     async fn open_shell(&mut self, size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError>;
     /// The shell this transport runs commands with, if the transport fixes
     /// it (the local pseudo-server). `None` (default): the account's shell
@@ -144,18 +173,30 @@ pub trait SshTransport: Send + Sync {
     fn command_shell(&self) -> Option<super::CommandShell> {
         None
     }
-    /// The shell this transport runs commands with: [`command_shell`]
-    /// (Self::command_shell), else the result of the fixed
-    /// [`SHELL_PROBE`](super::SHELL_PROBE), which does not pass the filter. A
-    /// failed probe counts as a shell the filter does not follow.
+    /// The shell this transport runs commands with: [`Self::command_shell`],
+    /// else the result of the fixed [`SHELL_PROBE`](super::SHELL_PROBE), which
+    /// does not pass the filter, and when that printed an empty name,
+    /// [`FISH_PROBE`](super::FISH_PROBE) (fish has no `$0`). A failed probe counts
+    /// as a shell the filter does not follow.
     async fn probe_command_shell(&mut self) -> super::CommandShell {
         if let Some(shell) = self.command_shell() {
             return shell;
         }
-        match self.execute(super::SHELL_PROBE).await {
-            Ok(output) => super::CommandShell::from_probe(&output),
+        let output = match self.execute(super::SHELL_PROBE).await {
+            Ok(output) => output,
             Err(err) => {
                 tracing::debug!(error = %err, "shell probe failed");
+                return super::CommandShell::Other;
+            }
+        };
+        let first = super::CommandShell::from_probe(&output);
+        if first != super::CommandShell::Other || !super::CommandShell::needs_fish_probe(&output) {
+            return first;
+        }
+        match self.execute(super::FISH_PROBE).await {
+            Ok(output) => super::CommandShell::from_fish_probe(&output),
+            Err(err) => {
+                tracing::debug!(error = %err, "fish probe failed");
                 super::CommandShell::Other
             }
         }
@@ -190,8 +231,9 @@ pub trait SshTransport: Send + Sync {
     }
     /// Issue #1191: like [`open_sftp_via_exec`](Self::open_sftp_via_exec) for
     /// `sudo -S -k -p '<marker>' …`. The transport reads stderr until
-    /// `marker` appears and only then writes `password` plus `\n` to the
-    /// channel, exactly once; if the marker does not appear in time the
+    /// `marker` is its whole last line (never after other text on a line, as
+    /// in an echoed or traced command line) and only then writes `password`
+    /// plus `\n` to the channel, exactly once; if that does not happen in time the
     /// channel is closed without a single password byte written. Default:
     /// not supported.
     async fn open_sftp_via_exec_with_sudo_password(
@@ -205,6 +247,7 @@ pub trait SshTransport: Send + Sync {
             "Erhöhter Dateizugriff wird von diesem Transport nicht unterstützt".to_string(),
         )))
     }
+    /// Closes the connection.
     async fn disconnect(&mut self) -> Result<(), SshError>;
 
     /// Testhook (Spec 0043, Fund A; Spec 0044 für den lokalen Pseudo-
@@ -296,9 +339,9 @@ pub enum TransferEnd {
 /// (das als `Arc<Mutex<..>>` zwischen Kommando-Ausführung und Terminal-Aktor
 /// geteilt wird).
 ///
-/// **Keine Default-Rümpfe in diesem Trait** (Spec 0085, A1.1, spec-reviewer
-/// Runde 1/2): Der erhöhte Dateibrowser-Kanal wird über einen Wrapper benutzt,
-/// der vor **jeder einzelnen** Operation prüft, ob der erhöhte Modus noch gilt
+/// **Keine Default-Rümpfe in diesem Trait** (Spec 0085, A1.1): Der erhöhte
+/// Dateibrowser-Kanal wird über einen Wrapper benutzt, der vor **jeder
+/// einzelnen** Operation prüft, ob der erhöhte Modus noch gilt
 /// (`app_shell::commands::elevation::BrowserSftp`). Dass jede Operation dort
 /// einzeln auftaucht und einzeln geprüft wird, erzwingt der Compiler — aber
 /// nur, solange jede Methode hier **ohne** Rumpf deklariert ist. Eine Methode
@@ -308,9 +351,19 @@ pub enum TransferEnd {
 /// den inneren Kanal nicht, er kann nur andere — geprüfte — Trait-Methoden
 /// aufrufen), aber das Geländer wäre weg. Wer hier eine Methode ergänzt,
 /// deklariert sie also ohne Rumpf und trägt sie beim Wrapper nach.
+///
+/// Ausnahmen mit Default-Rumpf, alle bewusst: [`SftpSession::read_link`] und
+/// [`SftpSession::real_path`] (melden „nicht unterstützt“ als `Err`),
+/// [`SftpSession::home_path`] (fragt `real_path`), [`SftpSession::runs_elevated`]
+/// (`false`) und [`SftpSession::open_read`] (`Ok(None)`, Issue #1790). Keiner
+/// dieser Rümpfe erreicht den inneren Kanal. Der Wrapper delegiert `read_link`
+/// und `real_path` und behält `open_read` bewusst auf dem Standard, sodass
+/// Aufrufer auf geprüfte Lesezugriffe per Pfad zurückfallen (ADR 0175).
 #[async_trait]
 pub trait SftpSession: Send {
+    /// Lists the entries of the directory `path`.
     async fn list_dir(&mut self, path: &str) -> Result<Vec<RemoteEntry>, SshError>;
+    /// Reads the whole file at `path`.
     async fn read_file(&mut self, path: &str) -> Result<Vec<u8>, SshError>;
     /// Wie `read_file`, liest aber **höchstens** `max_bytes` Bytes und hört
     /// dann auf (Issue #357): der Speicher hält nie mehr als `max_bytes`,
@@ -325,6 +378,7 @@ pub trait SftpSession: Send {
         max_bytes: u64,
         progress: &mut (dyn FnMut(u64) + Send),
     ) -> Result<Vec<u8>, SshError>;
+    /// Writes `content` to the file at `path`.
     async fn write_file(&mut self, path: &str, content: &[u8]) -> Result<(), SshError>;
     /// Issue #622: liest `path` in Stücken von höchstens `chunk_size` Bytes
     /// und übergibt jedes an `on_chunk`; der Speicher hält nie mehr als ein
@@ -359,9 +413,12 @@ pub trait SftpSession: Send {
         offset: u64,
         len: usize,
     ) -> Result<Vec<u8>, SshError>;
-    /// Issue #921: writes `data` to `path` at `offset`. With `truncate` the
-    /// file is created or emptied first (first chunk of an upload, also for
-    /// an empty file); without it the existing file is opened as is.
+    /// Issue #921: writes `data` to `path` at `offset`, opening the file by
+    /// name for this one call. With `truncate` the file is created or emptied
+    /// first; without it the existing file is opened as is. Nothing keeps two
+    /// calls on the same file: the upload does not use it but writes every
+    /// part through one handle ([`Self::create_file_exclusive_writer`],
+    /// [`Self::create_file_writer`], issue #2270).
     async fn write_range(
         &mut self,
         path: &str,
@@ -369,13 +426,25 @@ pub trait SftpSession: Send {
         data: &[u8],
         truncate: bool,
     ) -> Result<(), SshError>;
+    /// Issue #1790: opens `path` for reading and keeps it open, so every
+    /// range read through the returned handle comes from one and the same
+    /// file even when the path is replaced meanwhile. `Ok(None)` (the
+    /// default) means the session cannot do that; callers then fall back to
+    /// per-path [`Self::read_range`] and their own checks.
+    async fn open_read(
+        &mut self,
+        _path: &str,
+    ) -> Result<Option<Box<dyn SftpReadHandle>>, SshError> {
+        Ok(None)
+    }
+    /// Returns the metadata of `path`, following a symlink at the target.
     async fn stat(&mut self, path: &str) -> Result<RemoteEntry, SshError>;
     /// Wie `stat`, folgt aber KEINEM Symlink am Zielpfad selbst (SFTP
     /// `LSTAT`) — meldet für einen Symlink dessen eigenen Typ (`is_dir ==
     /// false`, unabhängig davon, worauf er zeigt). Spec 0054, Teil 3: die
     /// Grundlage dafür, dass rekursives Löschen/chmod nie versehentlich in
     /// ein Symlink-Ziel außerhalb des sichtbaren Baums hinein traversiert
-    /// (s. `commands::delete_recursive`/`chmod_recursive`, die den
+    /// (s. `app_logic::sftp_ops`, `delete_recursive`/`chmod_recursive`, die den
     /// Wurzelpfad damit statt mit `stat` prüfen).
     async fn lstat(&mut self, path: &str) -> Result<RemoteEntry, SshError>;
     /// Issue #1291: target string of the symbolic link at `path` (SFTP
@@ -391,7 +460,24 @@ pub trait SftpSession: Send {
     async fn real_path(&mut self, _path: &str) -> Result<String, SshError> {
         Err(SshError::ChannelError("real_path is not supported".into()))
     }
+    /// Absolute path of the folder a relative path starts in (the home
+    /// folder). The default asks [`SftpSession::real_path`]; an implementation
+    /// may fall back to plain SFTP `REALPATH` of `.`, which a server without
+    /// the link-resolving extension answers too and which is enough here: the
+    /// caller verifies the folders above the result itself.
+    async fn home_path(&mut self) -> Result<String, SshError> {
+        self.real_path(".").await
+    }
+    /// `true` for the session of the elevated channel. Recursive operations
+    /// pin the folders above their root there (Spec 0054, part 3); the
+    /// default is the normal channel.
+    fn runs_elevated(&self) -> bool {
+        false
+    }
+    /// Removes the file (or symlink) at `path`; directories go through
+    /// [`remove_dir`](Self::remove_dir).
     async fn remove(&mut self, path: &str) -> Result<(), SshError>;
+    /// Renames `from` to `to`.
     async fn rename(&mut self, from: &str, to: &str) -> Result<(), SshError>;
     /// Issue #625: benennt `from` atomar nach `to` um und **ersetzt** dabei
     /// ein vorhandenes Ziel (`posix-rename@openssh.com`). `Ok(true)`: der
@@ -399,11 +485,37 @@ pub trait SftpSession: Send {
     /// Erweiterung nicht an — es wurde **nichts** gesendet, der Aufrufer
     /// weicht auf „Ziel entfernen, dann `rename`" aus.
     async fn posix_rename(&mut self, from: &str, to: &str) -> Result<bool, SshError>;
+    /// Creates the directory `path`.
     async fn create_dir(&mut self, path: &str) -> Result<(), SshError>;
     /// Legt eine **leere** Datei an und überschreibt nie etwas (Issue #570):
     /// SFTP `OPEN` mit CREATE|EXCL, ein vorhandener Name (Datei, Ordner,
     /// Symlink) scheitert atomar mit [`SshError::SftpAlreadyExists`].
     async fn create_file_exclusive(&mut self, path: &str) -> Result<(), SshError>;
+    /// Like [`create_file_exclusive`](Self::create_file_exclusive), but keeps
+    /// the handle of the new file open and returns it as a writer. Writes go
+    /// through that handle, never through a second open by name, so nothing
+    /// that replaces the name afterwards (a symlink) can redirect them
+    /// (issue #1785). A failing create (existing name of any kind) returns
+    /// the same errors as `create_file_exclusive` and creates nothing.
+    /// Here and in [`create_file_writer`](Self::create_file_writer), a refusal
+    /// the server answered with is one of the errors of
+    /// [`SshError::is_refused_open`], and a failure before the request was sent
+    /// is one of [`SshError::is_unsent_open`].
+    async fn create_file_exclusive_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError>;
+    /// Opens `path` for a full rewrite and keeps the handle open: SFTP `OPEN`
+    /// with CREATE|TRUNC|WRITE, so an existing file is emptied and a missing
+    /// one created. Like the exclusive writer, writes go through the handle,
+    /// never through a second open by name. Used by an upload whose overwrite
+    /// the user confirmed (issue #2270); without that confirmation callers use
+    /// [`create_file_exclusive_writer`](Self::create_file_exclusive_writer).
+    /// There is no fallback to another open mode when a server refuses this one.
+    async fn create_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError>;
     /// Löscht ein **leeres** Verzeichnis (SFTP `RMDIR`) — Gegenstück zu
     /// `remove()`, das nur auf Dateien wirkt (Spec 0054, Teil 3: rekursives
     /// Ordner-Löschen im Aufrufer baut darauf auf, indem zuerst alle
@@ -423,13 +535,40 @@ pub trait SftpSession: Send {
     async fn set_owner(&mut self, path: &str, uid: u32, gid: u32) -> Result<(), SshError>;
 }
 
+/// Handle of a file opened by [`SftpSession::create_file_exclusive_writer`]
+/// (issue #1785) or [`SftpSession::create_file_writer`] (issue #2270).
+#[async_trait]
+pub trait ExclusiveFileWriter: Send {
+    /// Writes `data` at `offset` through the open handle.
+    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError>;
+    /// Flushes and closes the handle. Dropping the writer without `finish`
+    /// leaves the file as written so far.
+    async fn finish(self: Box<Self>) -> Result<(), SshError>;
+}
+
+/// Issue #1790: a file opened for reading that stays open across calls (see
+/// [`SftpSession::open_read`]). Owns its server-side handle, so the session
+/// stays usable for other calls while it is held; dropping it closes the
+/// file.
+#[async_trait]
+pub trait SftpReadHandle: Send {
+    /// Reads up to `len` bytes at `offset` from the open file. An empty
+    /// result means end of file.
+    async fn read_range(&mut self, offset: u64, len: usize) -> Result<Vec<u8>, SshError>;
+    /// Attributes of the open file itself (SFTP `FSTAT`), not of whatever
+    /// the path names now.
+    async fn fstat(&mut self) -> Result<RemoteEntry, SshError>;
+}
+
 /// Offene PTY-Shell für den interaktiven Modus (Terminal-Tab, xterm.js im
 /// Frontend), Spec 0005 Abschnitt 1/4 — läuft bewusst **nicht** durch die
 /// Filter-Engine (Spec 0002), da hier der Nutzer direkt selbst tippt.
 #[async_trait]
 pub trait InteractiveShell: Send {
+    /// Sends `data` to the shell's input.
     async fn write(&mut self, data: &[u8]) -> Result<(), SshError>;
     /// Blockiert, bis Daten verfügbar sind oder EOF erreicht wird.
     async fn read(&mut self) -> Result<Vec<u8>, SshError>;
+    /// Changes the PTY size to `size`.
     async fn resize(&mut self, size: PtySize) -> Result<(), SshError>;
 }

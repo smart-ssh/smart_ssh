@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { checkConventions } from "../../../../scripts/check-conventions.mjs";
+import { checkConventions, checkShellSyntaxMetadata } from "../../../../scripts/check-conventions.mjs";
 
 const tmp: string[] = [];
 afterEach(() => {
@@ -28,7 +28,7 @@ function tree(files: Record<string, string>): string {
 describe("check-conventions", () => {
   it("passes for the real repository", () => {
     expect(checkConventions()).toEqual([]);
-  });
+  }, 60_000);
 
   it("fails for a new *_tests.rs file", () => {
     const root = tree({ "crates/a/src/foo_tests.rs": "" });
@@ -66,5 +66,72 @@ describe("check-conventions", () => {
   it("allows the identifier outside filter/risk", () => {
     const root = tree({ "crates/app-shell/src/local_server.rs": "LOCAL_SERVER_ID" });
     expect(checkConventions(root, [])).toEqual([]);
+  });
+
+  describe("shell-syntax dependency wiring (issue #2064)", () => {
+    const R = "/repo";
+    type Pkg = { id: string; name: string; manifest_path: string; targets: { name: string; kind: string[] }[] };
+    const pkg = (name: string, dir: string, lib = name.replace(/-/g, "_")): Pkg => ({
+      id: name,
+      name,
+      manifest_path: `${R}/${dir}/Cargo.toml`,
+      targets: [{ name: lib, kind: ["lib"] }],
+    });
+    const meta = (extra: Pkg[], deps: [string, string, string][]) => {
+      const packages = [pkg("shell-syntax", "crates/shell-syntax"), pkg("core", "crates/core"), ...extra];
+      return {
+        packages,
+        workspace_members: ["shell-syntax", "core"],
+        resolve: {
+          nodes: packages.map((p) => ({
+            id: p.id,
+            deps: deps.filter(([from]) => from === p.id).map(([, name, to]) => ({ name, pkg: to })),
+          })),
+        },
+      };
+    };
+    const good: [string, string, string][] = [["core", "shell_syntax", "shell-syntax"]];
+
+    it("passes when the in-repo crate is linked", () => {
+      expect(checkShellSyntaxMetadata(meta([], good), R)).toEqual([]);
+    });
+    it("fails when the name resolves to another package (path, registry, patch, other key)", () => {
+      const evil = pkg("evil", "crates/evil");
+      expect(checkShellSyntaxMetadata(meta([evil], [["core", "shell_syntax", "evil"]]), R).length).toBeGreaterThan(0);
+    });
+    it("fails when another package provides the shell_syntax lib, whatever its name or link", () => {
+      const evil = pkg("parser", "crates/parser", "shell_syntax");
+      const problems = checkShellSyntaxMetadata(meta([evil], good), R);
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain("parser");
+    });
+    it("fails when a dependency is renamed to shell_syntax but resolves elsewhere", () => {
+      const other = pkg("other", "crates/other");
+      expect(checkShellSyntaxMetadata(meta([other], [["core", "shell_syntax", "other"]]), R)).toHaveLength(1);
+    });
+    it("fails when a feature-gated dependency is renamed to shell_syntax and points elsewhere", () => {
+      const m = meta([], good);
+      (m.packages[1] as Pkg & { dependencies?: unknown[] }).dependencies = [
+        { name: "evil", rename: "shell_syntax", path: `${R}/crates/evil`, optional: true },
+      ];
+      expect(checkShellSyntaxMetadata(m, R)).toHaveLength(1);
+    });
+    it("passes a declared dependency that points at the in-repo crate", () => {
+      const m = meta([], good);
+      (m.packages[1] as Pkg & { dependencies?: unknown[] }).dependencies = [
+        { name: "shell-syntax", path: `${R}/crates/shell-syntax` },
+      ];
+      expect(checkShellSyntaxMetadata(m, R)).toEqual([]);
+    });
+    it("fails when a proc-macro target provides the shell_syntax name", () => {
+      const evil = pkg("pm", "crates/pm", "shell_syntax");
+      evil.targets[0].kind = ["proc-macro"];
+      expect(checkShellSyntaxMetadata(meta([evil], good), R)).toHaveLength(1);
+    });
+    it("fails when the in-repo crate is not a workspace member", () => {
+      const m = meta([], good);
+      m.workspace_members = ["core"];
+      expect(checkShellSyntaxMetadata(m, R)).toHaveLength(1);
+    });
   });
 });

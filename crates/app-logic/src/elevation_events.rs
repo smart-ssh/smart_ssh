@@ -4,7 +4,7 @@
 use serde::Serialize;
 
 use crate::event_names as names;
-use crate::events::EventEmitter;
+use crate::events::{emit, EventEmitter, SessionOnlyPayload};
 use crate::state::SessionId;
 
 #[derive(Debug, Clone, Serialize)]
@@ -18,17 +18,11 @@ pub(crate) struct ElevationAutoDisabledPayload {
 /// Issue #1194: the channel was revoked because the server profile no longer
 /// allows elevated rights.
 pub fn emit_elevation_revoked_by_profile(emitter: &dyn EventEmitter, session_id: SessionId) {
-    // Same wire shape as `SessionOnlyPayload`: `{ "sessionId": ... }`.
-    match serde_json::to_value(session_id) {
-        Ok(id) => emitter.emit_event(
-            names::ELEVATION_REVOKED_BY_PROFILE,
-            serde_json::json!({ "sessionId": id }),
-        ),
-        Err(err) => eprintln!(
-            "Event '{}' nicht serialisierbar: {err}",
-            names::ELEVATION_REVOKED_BY_PROFILE
-        ),
-    }
+    emit(
+        emitter,
+        names::ELEVATION_REVOKED_BY_PROFILE,
+        &SessionOnlyPayload::new(session_id),
+    );
 }
 
 /// The channel was switched off after `minutes` without elevated activity.
@@ -41,11 +35,5 @@ pub fn emit_elevation_auto_disabled(
         session_id,
         minutes,
     };
-    match serde_json::to_value(&payload) {
-        Ok(value) => emitter.emit_event(names::ELEVATION_AUTO_DISABLED, value),
-        Err(err) => eprintln!(
-            "Event '{}' nicht serialisierbar: {err}",
-            names::ELEVATION_AUTO_DISABLED
-        ),
-    }
+    emit(emitter, names::ELEVATION_AUTO_DISABLED, &payload);
 }

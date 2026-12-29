@@ -185,6 +185,19 @@ async fn test_adv_unicode_invisible_and_bidi_characters_never_autoexec() {
         "r\u{00AD}m -rf /",
         "r\u{2060}m -rf /",
         "echo \u{200E}",
+        // Issue #2331: blank-looking and default-ignorable code points.
+        "echo a\u{2800}b",
+        "echo a\u{FFFC}b",
+        "echo a\u{1BCA0}b",
+        "echo a\u{1BCA1}b",
+        "echo a\u{1BCA2}b",
+        "echo a\u{1BCA3}b",
+        "r\u{2800}m -rf /",
+        "echo a\u{16FE4}b",
+        "r\u{16FE4}m -rf /",
+        "echo a\u{1D159}b",
+        "echo a\u{13430}b",
+        "echo a\u{0600}b",
     ] {
         assert_never_autoexec(cmd).await;
     }
@@ -539,14 +552,14 @@ async fn test_adv_shell_c_other_shells_and_positions_hit_deny_rule() {
         "ls && ksh -c 'rm -rf /'",
         "ls | sudo bash -e -c 'rm -rf /'",
         // `-o`/`-O` inside a cluster take the next word; the shell keeps
-        // reading the cluster, so `c` still applies (review of PR #46).
+        // reading the cluster, so `c` still applies.
         "bash -oc errexit 'rm -rf /'",
         "ls; bash -oc errexit 'rm -rf /'",
         "ls; bash -Oc extglob 'rm -rf /'",
         "ls && dash -oc errexit 'rm -rf /'",
         "ls; bash -eoc errexit 'rm -rf /'",
         // zsh and the ksh family take an attached `-o` value instead, so
-        // `-c` after `-oerrexit` is still the code flag (review of PR #46).
+        // `-c` after `-oerrexit` is still the code flag.
         "ls; zsh -oerrexit -c 'rm -rf /'",
         "ls; ksh -oerrexit -c 'rm -rf /'",
         "ls; mksh -oerrexit -c 'rm -rf /'",
@@ -557,7 +570,7 @@ async fn test_adv_shell_c_other_shells_and_positions_hit_deny_rule() {
         "ls; sh -oc errexit 'rm -rf /'",
         "ls; yash -oerrexit -c 'rm -rf /'",
         // ksh93 reads a one-letter `-o` value as that short option, so
-        // `-oc` / `-o c` mean `-c` (review of PR #46).
+        // `-oc` / `-o c` mean `-c`.
         "ksh -oc 'rm -rf /'",
         "ls; ksh -oc 'rm -rf /'",
         "ls; ksh -o c 'rm -rf /'",
@@ -567,7 +580,7 @@ async fn test_adv_shell_c_other_shells_and_positions_hit_deny_rule() {
         "ls; sh -o c 'rm -rf /'",
         "ls; sh -oc 'rm -rf /'",
         // ksh93 ignores `-`/`_` in option names, so `c_` / `c-` still mean
-        // `-c` (review of PR #46).
+        // `-c`.
         "ksh -o c_ 'rm -rf /'",
         "ls; ksh -o c- 'rm -rf /'",
         "ls; ksh -o c__ 'rm -rf /'",
@@ -581,7 +594,7 @@ async fn test_adv_shell_c_other_shells_and_positions_hit_deny_rule() {
 /// `-o` values that zsh or the ksh family may read differently than the
 /// parser: negated letters behind separators (ksh93 runs `-o no-c` like
 /// `-c`), unknown or empty names, and the long names for "read from stdin".
-/// They fail closed (review of PR #46).
+/// They fail closed.
 #[tokio::test]
 async fn test_adv_shell_option_names_fail_closed() {
     for cmd in [
@@ -619,7 +632,7 @@ async fn test_adv_interpreter_code_flags_after_options_never_autoexec() {
         "ls; node --eval \"require('child_process').execSync('rm -rf /')\"",
         "ls; php -d x=1 -r 'system(\"rm -rf /\");'",
         // Options with a digits-only or open-ended attached value inside a
-        // cluster must not hide a later code flag (review of PR #46).
+        // cluster must not hide a later code flag.
         "perl -le 'system \"rm -rf /\"'",
         "ls; perl -le 'system \"rm -rf /\"'",
         "ls; perl -lne 'system \"rm -rf /\"'",
@@ -638,7 +651,7 @@ async fn test_adv_interpreter_code_flags_after_options_never_autoexec() {
 }
 
 /// Option values and `+` options must not pass for a script operand, and
-/// `source`/`.` of stdin runs piped code too (review of PR #46).
+/// `source`/`.` of stdin runs piped code too.
 #[tokio::test]
 async fn test_adv_piping_into_a_shell_with_options_never_autoexec() {
     for cmd in [
@@ -663,8 +676,7 @@ async fn test_adv_piping_into_a_shell_with_options_never_autoexec() {
         "echo cm0gLXJmIC8= | base64 -d | source /dev/fd/0",
         "echo cm0gLXJmIC8= | base64 -d | source /proc/self/fd/0",
         "echo cm0gLXJmIC8= | base64 -d | bash x.sh /dev/stdin",
-        // An option value naming stdin is a program read from stdin too
-        // (review of PR #46).
+        // An option value naming stdin is a program read from stdin too.
         "echo PD9waHAgc3lzdGVtKCJybSAtcmYgLyIpOw== | base64 -d | php -f /dev/stdin",
         "echo x | php -f/dev/stdin",
         "echo x | php -F /dev/stdin",
@@ -678,7 +690,7 @@ async fn test_adv_piping_into_a_shell_with_options_never_autoexec() {
         "echo x | bash --rcfile /dev/stdin x.sh",
         "echo x | bash --init-file=/proc/self/fd/0 x.sh",
         // Attached `-o` values in zsh/ksh (and possibly `sh`) do not
-        // swallow a following `-s` (review of PR #46).
+        // swallow a following `-s`.
         "echo cm0gLXJmIC8= | base64 -d | zsh -oerrexit -s ls",
         "echo cm0gLXJmIC8= | base64 -d | ksh -oerrexit -s ls",
         "echo cm0gLXJmIC8= | base64 -d | zsh +oerrexit -s ls",
@@ -760,7 +772,7 @@ fn test_adv_program_source_parses_options_per_program() {
     );
     assert_eq!(program_source("bash -c"), Some(ProgramSource::Opaque));
     assert_eq!(program_source("ls -la"), None);
-    // Value options inside a cluster (review of PR #46).
+    // Value options inside a cluster.
     assert_eq!(
         program_source("bash -oc errexit 'rm -rf /'"),
         code("rm -rf /")
@@ -794,7 +806,7 @@ fn test_adv_program_source_parses_options_per_program() {
         Some(ProgramSource::Stdin)
     );
     // `-o` value: next word in bash/dash, attached in zsh/ksh; `sh` is
-    // read both ways and merged (review of PR #46).
+    // read both ways and merged.
     assert_eq!(
         program_source("zsh -oerrexit -c 'rm -rf /'"),
         code("rm -rf /")
@@ -836,8 +848,8 @@ fn test_adv_program_source_parses_options_per_program() {
         program_source("zsh -o errexit x.sh"),
         Some(ProgramSource::Operand)
     );
-    // ksh93: a one-letter `-o` value is that short option (review of
-    // PR #46); negated, case-folded or value-taking letters fail closed.
+    // ksh93: a one-letter `-o` value is that short option;
+    // negated, case-folded or value-taking letters fail closed.
     assert_eq!(program_source("ksh -oc 'rm -rf /'"), code("rm -rf /"));
     assert_eq!(program_source("ksh -o c 'rm -rf /'"), code("rm -rf /"));
     assert_eq!(program_source("sh -o c 'rm -rf /'"), code("rm -rf /"));
@@ -856,8 +868,7 @@ fn test_adv_program_source_parses_options_per_program() {
         Some(ProgramSource::Operand)
     );
     // ksh93 drops `-`/`_` from option names; zsh also ignores case. A
-    // name is normalised before it is read; unknown names fail closed
-    // (review of PR #46).
+    // name is normalised before it is read; unknown names fail closed.
     assert_eq!(program_source("ksh -o c_ 'rm -rf /'"), code("rm -rf /"));
     assert_eq!(program_source("ksh -o c- 'rm -rf /'"), code("rm -rf /"));
     assert_eq!(program_source("ksh -oc__ 'rm -rf /'"), code("rm -rf /"));
@@ -1655,8 +1666,11 @@ mod non_writing_redirection_adversarial {
     }
 }
 mod arithmetic;
+mod background_redirection;
 mod carriage_return;
 mod env_assignments;
+mod find_and_ssh_started_programs;
+mod git_started_programs;
 mod shell_lexing;
 mod sudo_options;
 mod target_shells;

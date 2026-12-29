@@ -103,7 +103,6 @@
       "hint": "Onde esta instância armazena os seus dados. Apenas exibição — o conteúdo dos arquivos não é mostrado.",
       "database": "Banco de dados",
       "logs": "Logs",
-      "hostKeys": "Chaves de host",
       "wrappingFile": "Arquivo de chave da senha mestra",
       "mcpSettings": "Configurações do MCP",
       "speechModels": "Modelos de fala",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "Defina um aplicativo local por extensão de arquivo para usar em \"Abrir localmente\". Sem uma entrada, é usado o aplicativo padrão do sistema operacional.",
     "extensionLabel": "Extensão do arquivo",
-    "appPathPlaceholder": "Caminho do aplicativo",
-    "browse": "Procurar…",
+    "chooseProgram": "Escolher programa…",
     "remove": "Remover linha",
     "addRow": "+ Associação",
-    "save": "Salvar",
-    "saved": "Salvo!",
-    "saveFailed": "Falha ao salvar.",
     "loadFailed": "Não foi possível carregar as associações de tipos de arquivo.",
-    "pickAppTitle": "Selecionar aplicativo"
+    "pickAppTitle": "Selecionar aplicativo",
+    "invalidExtension": "Informe uma única extensão como .conf, sem espaços, barras ou outros pontos."
   },
   "featureLocked": {
     "title": "Este recurso requer um plano pago",
@@ -137,8 +133,10 @@
     "close": "Fechar"
   },
   "sidebar": {
-    "addGroup": "+ Grupo",
-    "addServer": "+ Servidor",
+    "addGroup": "Novo grupo",
+    "addServer": "Novo servidor",
+    "addTo": "Adicionar a {{name}}",
+    "addTopLevel": "Adicionar no nível superior",
     "empty": "Nada criado ainda.",
     "importSshConfig": "Importar …",
     "importSshConfigHint": "Importar servidores de um arquivo ssh_config do OpenSSH",
@@ -154,7 +152,9 @@
     "current": "atual",
     "hintGroup": "→ mover para este grupo",
     "hintCycle": "Um grupo não pode ser movido para o seu próprio subgrupo",
-    "moveTo": "Mover “{{name}}” para…"
+    "moveTo": "Mover “{{name}}” para…",
+    "actionsFor": "Ações para “{{name}}”",
+    "moveToEntry": "Mover para…"
   },
   "copyMarker": {
     "badge": "Cópia",
@@ -163,7 +163,7 @@
     "groupConfirmBody": "Remove a marca de cópia deste grupo e de tudo dentro dele (grupos: {{groups}}, servidores: {{servers}})."
   },
   "management": {
-    "emptyState": "Selecione um grupo ou servidor à esquerda, ou crie algo novo com \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Selecione um grupo ou servidor à esquerda, ou crie algo novo com os botões \"+\".",
     "back": "Voltar"
   },
   "groupForm": {
@@ -182,6 +182,10 @@
   "serverForm": {
     "connect": "Conectar",
     "connectSaveFirst": "Salve suas alterações primeiro",
+    "duplicate": "Duplicar",
+    "duplicateSaveFirst": "Salve primeiro",
+    "copyName": "{{name}} (cópia)",
+    "copyNameN": "{{name}} (cópia {{n}})",
     "hostKeys": {
       "title": "Chaves de host",
       "none": "Nenhuma chave de host armazenada ainda. Ela é armazenada na primeira conexão."
@@ -285,7 +289,7 @@
     "secretMayBeDeleted": "Não foi possível verificar (banco de dados ilegível); será removido, se possível: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Se houver uma frase secreta armazenada para este arquivo de chave, ela também será removida. O arquivo de chave em si permanece intacto no disco — ele nunca está no banco de dados.",
     "serverWillLoseJumpHost": "Perde a referência de host de salto a este servidor: {{name}}",
-    "deleteAlwaysRemovesHistory": "Isso também exclui permanentemente o histórico de chat, as anotações e as tags deste servidor.",
+    "deleteAlwaysRemovesHistory": "Isso também exclui permanentemente o histórico de chat, as anotações, as tags e as regras de filtro deste servidor.",
     "confirmDeleteServer": "Excluir permanentemente",
     "testResult": {
       "success": "Conexão bem-sucedida",
@@ -305,6 +309,9 @@
     "sftpServerPathHint": "Necessário apenas se a detecção automática falhar para o navegador de arquivos com direitos elevados, por exemplo /usr/lib/openssh/sftp-server. Vazio = automático.",
     "elevationAllowedLabel": "Permitir direitos elevados no navegador de arquivos",
     "elevationAllowedHint": "Se desativado, o navegador de arquivos não oferece direitos elevados para este servidor.",
+    "fileTransferOnlyLabel": "Somente transferência de arquivos (sem terminal)",
+    "fileTransferOnlyHint": "Ignora o terminal e as verificações de comandos. Para servidores que só permitem SFTP.",
+    "elevationUnavailableFileTransferOnly": "Indisponível: com “Somente transferência de arquivos”, uma sessão nunca oferece direitos elevados.",
     "startDirectoryLabel": "Diretório inicial (terminal e navegador de arquivos)",
     "startDirectoryPlaceholder": "Diretório pessoal",
     "startDirectoryHint": "Caminho absoluto (/…) ou um caminho iniciado por ~/. O terminal muda para lá com um cd visível, e o navegador de arquivos abre lá. Comandos da IA sempre são executados no diretório pessoal. Vazio = diretório pessoal.",
@@ -380,8 +387,8 @@
     "aiBudgetWaiting": "Aguardando o orçamento de IA — próxima tentativa em {{seconds}}s…",
     "suggestCommand": "Sugerir comando",
     "generateDocument": "Gerar documento: {{title}}",
-    "readFile": "Ler arquivo: {{path}}",
-    "writeFile": "Gravar arquivo: {{path}}",
+    "readFile": "Ler arquivo:",
+    "writeFile": "Gravar arquivo:",
     "updateNoteServer": "Atualizar anotação: servidor \"{{name}}\"",
     "updateNoteGroup": "Atualizar anotação do grupo: \"{{name}}\"",
     "unknownTarget": "destino desconhecido",
@@ -394,6 +401,10 @@
     "discardedAfterReconnect": "Descartada após o restabelecimento da conexão. Nada foi executado.",
     "expiredTimeout": "Sem resposta a tempo e descartada. Nada foi executado.",
     "expiredUnknown": "Esta solicitação não está mais pendente. Nada foi executado.",
+    "outgoingPreview": "Será executado como",
+    "outgoingPreviewPending": "Verificando o que será executado…",
+    "outgoingPreviewEmpty": "(texto vazio)",
+    "outgoingPreviewFailed": "Não foi possível verificar o que será executado. Edite o comando novamente para tentar de novo ou recuse-o.",
     "usesStoredSudoPassword": "Executado com a senha de sudo armazenada.",
     "writeMayUseStoredSudoPassword": "Se faltar permissão de gravação, o app grava com a senha de sudo armazenada (sudo).",
     "takeIntoNote": "Incluir na anotação",
@@ -421,11 +432,14 @@
     "autoRanOpenRule": "Abrir esta regra nas regras de filtro",
     "mcpOrigin": "Ferramenta externa (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "ferramenta externa (MCP)",
-    "mcpOriginHint": "Esta ação não foi solicitada pelo chat interno, mas por uma ferramenta externa por meio do servidor MCP local."
+    "mcpOriginHint": "Esta ação não foi solicitada pelo chat interno, mas por uma ferramenta externa por meio do servidor MCP local.",
+    "showOriginal": "Mostrar original",
+    "showFormatted": "Mostrar formatado"
   },
   "confirmDialog": {
     "editableCommand": "Comando — editável",
-    "hiddenCharsHint": "Contém caracteres ocultos exibidos como sequências de escape; ao editar, eles são enviados como estão escritos.",
+    "hiddenCharsHint": "Contém caracteres ocultos mostrados como sequências de escape. Após editar, remova-os para executar o comando.",
+    "hiddenCharsBlocked": "O comando editado contém caracteres ocultos ou suas sequências de escape: {{escapes}}. Remova-os para executá-lo.",
     "execute": "Executar",
     "deny": "Negar",
     "scopeThisServer": "Este servidor",
@@ -442,7 +456,7 @@
       "exact": "Exato: {{patterns}}",
       "exactPerSegment": "Exato por parte: {{patterns}}",
       "pathScoped": "Mesmo diretório: {{patterns}}",
-      "lastArgOpen": "Qualquer último argumento: {{patterns}}",
+      "lastArgOpen": "Quaisquer outros argumentos: {{patterns}}",
       "subcommand": "Todas as chamadas de `{{names}}`: {{patterns}}",
       "tool": "Todas as chamadas de `{{names}}`: {{patterns}}"
     },
@@ -516,7 +530,8 @@
     },
     "confirmClosePending": "Ainda há uma confirmação pendente para \"{{name}}\". Fechar a aba mesmo assim? A ação pendente será considerada rejeitada.",
     "pendingBadge": "Pendente",
-    "newConnection": "Nova conexão"
+    "newConnection": "Nova conexão",
+    "allTabs": "Todas as abas"
   },
   "aiProvider": {
     "openLogs": "Abrir logs de diagnóstico no gerenciador de arquivos",
@@ -524,6 +539,7 @@
     "configuredProvidersTitle": "Provedores configurados",
     "active": "ativo",
     "setActive": "Definir como ativo",
+    "unavailableNote": "Indisponível – este tipo de provedor não faz parte desta instalação. Você só pode excluí-lo.",
     "addProvider": "Adicionar provedor",
     "editProvider": "Editar provedor",
     "apiKeyUnchangedPlaceholder": "Inalterada – insira uma nova chave para substituí-la",
@@ -605,6 +621,12 @@
     "SSH_AUTH_FAILED": "Login recusado. Verifique o nome de usuário e a senha ou chave nas configurações do servidor.",
     "SSH_HOST_KEY_REJECTED": "Chave de host rejeitada",
     "SSH_CHANNEL_ERROR": "Erro de canal",
+    "SSH_SHELL_UNAVAILABLE": "O servidor não oferece um shell interativo para este login.",
+    "SSH_EXEC_UNAVAILABLE": "O servidor não permite executar comandos com este login.",
+    "SERVER_NO_USABLE_CHANNEL": "O servidor não oferece shell, execução de comandos nem transferência de arquivos para este login.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "O SFTP não está disponível neste servidor, configurado como “Somente transferência de arquivos”. Desative essa opção nas configurações do servidor para usar o terminal.",
+    "ACTION_EXEC_MISSING": "Este servidor não permite executar comandos. O comando da IA não foi executado.",
+    "ACTION_SFTP_MISSING": "Este servidor não oferece acesso a arquivos (SFTP). A ação de arquivo da IA não foi executada.",
     "SSH_TIMEOUT": "O servidor não está respondendo. Verifique o endereço, a porta e o firewall e conecte novamente.",
     "SSH_JUMP_HOST_CYCLE": "Cadeia cíclica de hosts de salto detectada",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Falha ao resolver as credenciais",
@@ -616,6 +638,7 @@
     "SSH_SESSION_CLOSED": "A conexão com o servidor foi perdida. Reconecte para continuar.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Conexão cancelada porque a chave de host não foi confirmada. Se o senhor confia no servidor, conecte novamente e verifique a impressão digital.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "A solicitação de chave de host não foi respondida a tempo; a chave não foi considerada confiável. Conecte novamente.",
+    "HOST_KEYS_RESTART_REQUIRED": "Não foi possível recarregar as chaves de host confiáveis após uma importação. Reinicie o Smart SSH e tente novamente.",
     "SSH_CONNECTION_ABANDONED": "Tentativa de conexão cancelada (p. ex., o app foi recarregado com a solicitação de chave de host aberta). Conecte novamente.",
     "SSH_CONNECT_CANCELLED": "Conexão cancelada.",
     "AI_AUTH_FAILED": "Falha na autenticação com o provedor de IA – verifique a chave de API",
@@ -651,6 +674,7 @@
     "FILTER_RULE_CONFIRM": "A regra exige confirmação",
     "FILTER_NO_RULE_MATCHED": "Nenhuma regra correspondente encontrada",
     "FILTER_RULE_PATTERN_INVALID": "Padrão inválido em uma regra de filtro. Corrija o padrão.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Este servidor não existe mais. Escolha outro servidor ou outro escopo para a regra.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Conteúdo do servidor já foi lido nesta sessão – exige confirmação",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Possível tentativa de injetar instruções por meio de conteúdo do servidor detectada – exige confirmação",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Solicitado via MCP – sempre exige confirmação",
@@ -672,6 +696,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risco avaliado como vermelho, ou não pôde ser avaliado com segurança (p. ex., longo demais) – sempre exige confirmação",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Atualizações de anotações sempre exigem confirmação",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Gravações de arquivos sempre exigem confirmação",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "O caminho do arquivo não é um caminho absoluto simples e sempre exige confirmação",
+    "FILTER_FILE_PATH_NUL": "O caminho do arquivo contém um caractere NUL, por isso a ação é recusada",
     "GROUP_SELF_PARENT": "Um grupo não pode ser o seu próprio grupo pai",
     "GROUP_CYCLE_DETECTED": "Ciclo: o grupo pai selecionado é um subgrupo deste grupo",
     "SERVER_PASSWORD_REQUIRED": "A senha é obrigatória",
@@ -712,8 +738,21 @@
     "SESSION_NOT_FOUND": "Esta sessão não está mais aberta. Abra-a novamente na lista de servidores.",
     "SSH_SFTP_ALREADY_EXISTS": "Já existe um arquivo ou pasta com este nome",
     "SSH_SFTP_TREE_CHANGED": "A pasta mudou durante a ação (uma pasta dentro dela foi substituída); a ação parou ali. Verifique a pasta e execute a ação novamente",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Com direitos elevados, uma pasta só é enviada para onde nenhum outro usuário possa gravar. Outro usuário pode gravar no destino, em uma pasta dentro dele ou acima dele, o caminho passa por um link ou não foi possível determinar o usuário de destino. Nenhum arquivo foi enviado. Escolha outro destino ou envie sem direitos elevados",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "O arquivo é maior que o tamanho informado (por exemplo, um arquivo especial em /proc); o backup foi cancelado e o arquivo não foi alterado",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. Não foi possível remover uma cópia temporária, e ela pode continuar no servidor: {{paths}}. Confira-a e depois exclua-a você mesmo.",
+    "LEFTOVER_ON_SERVER_many": "{{error}}. Não foi possível remover cópias temporárias, e elas podem continuar no servidor: {{paths}}. Confira-as e depois exclua-as você mesmo.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Não foi possível remover cópias temporárias, e elas podem continuar no servidor: {{paths}}. Confira-as e depois exclua-as você mesmo.",
+    "SSH_SFTP_BACKUP_CHANGED": "O arquivo mudou durante o backup; o backup foi cancelado e o arquivo não foi gravado",
+    "OUTGOING_PREVIEW_CHANGED": "O texto que seria enviado mudou depois de a pré-visualização ser exibida, então nada foi executado. Confira a nova pré-visualização e execute o comando de novo.",
+    "EDIT_RULES_UNAVAILABLE": "Não foi possível ler as regras de filtro para o comando editado, então nada foi executado. O comando pode ser proposto novamente.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Não foi possível ler os dados atuais do servidor, ou eles mudaram durante a verificação do comando editado, então nada foi executado. O comando pode ser proposto novamente.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Arquivo de chave não encontrado neste dispositivo",
-    "SSH_NO_COMMON_ALGORITHM": "Nenhum algoritmo SSH em comum com o servidor. O software SSH dele é antigo ou restritivo demais. Atualize-o ou ative algoritmos modernos."
+    "SSH_NO_COMMON_ALGORITHM": "Nenhum algoritmo SSH em comum com o servidor. O software SSH dele é antigo ou restritivo demais. Atualize-o ou ative algoritmos modernos.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Este programa não pode ser usado para um tipo de arquivo: é um shell, interpretador, terminal, agendador ou inicializador, é um script executado por um interpretador ou não é um arquivo de programa, está nas pastas do próprio app ou na pasta de downloads, ou não foi encontrado. Escolha outro aplicativo em Configurações → Arquivos.",
+    "EDIT_COPY_PROGRAM_TYPE": "Este tipo de arquivo pode ser executado como programa, por isso não é aberto com o aplicativo padrão. Defina um aplicativo para este tipo em Configurações → Arquivos.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "O nome deste arquivo contém um caractere de controle (por exemplo, uma quebra de linha), então o arquivo não é aberto, copiado nem baixado. Renomeie o arquivo no servidor e tente novamente.",
+    "EDIT_COPY_NO_PROGRAM": "Nenhum programa neste computador abre este tipo de arquivo. Defina um aplicativo para este tipo em Configurações → Arquivos."
   },
   "mcpServer": {
     "hint": "Clientes MCP externos podem usá-lo para propor comandos, leituras/gravações de arquivos e atualizações de anotações em servidores da lista de permitidos — toda solicitação sempre exige confirmação no app, independentemente das regras de permissão existentes.",
@@ -727,6 +766,7 @@
     "confirmTimeoutHint": "Por quanto tempo uma chamada pendente de ferramenta externa aguarda resposta antes de o app decidir — a solicitação de confirmação em si permanece aberta no app de qualquer forma. Vale na próxima (re)inicialização do servidor; um servidor em execução é reiniciado imediatamente quando o senhor altera isto.",
     "allowListLabel": "Lista de servidores permitidos (acessíveis via MCP)",
     "noServers": "Nenhum servidor configurado ainda.",
+    "localhostHint": "Executa comandos neste computador com sua conta de usuário. Cada comando ainda precisa da sua confirmação.",
     "exampleConfigHint": "Configuração de exemplo para o Claude Code (.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "Copiar configuração",
     "copyConfigCopied": "Configuração copiada.",
@@ -738,7 +778,9 @@
     "startFailed": "Não foi possível iniciar o servidor MCP.",
     "tokenRenewedAfterFailure": "O token foi renovado e será renovado de novo quando o servidor iniciar, então uma cópia capturada não serve para nada. Informe o token nos seus clientes MCP só quando o servidor estiver em execução.",
     "tokenNotRenewedAfterFailure": "Não foi possível renovar o token, então o servidor continua desativado. Desative e ative de novo para tentar outra vez.",
-    "tokenShownWhileRunning": "O token e a configuração do cliente aparecem quando o servidor estiver em execução."
+    "tokenShownWhileRunning": "O token e a configuração do cliente aparecem quando o servidor estiver em execução.",
+    "startFailedMarker": "O servidor MCP não pôde iniciar: o app não conseguiu atualizar sua marca de segurança (no arquivo de configurações e no banco de dados criptografado) e, por isso, não abriu a porta. Verifique se os dois aceitam gravação e desligue e ligue o servidor novamente.",
+    "markerNotStored": "O servidor MCP está em execução, mas o app não conseguiu salvar sua marca de segurança (no arquivo de configurações e no banco de dados criptografado). O token é renovado uma vez na próxima inicialização; seus clientes MCP precisarão então do novo token. Verifique se os dois aceitam gravação."
   },
   "firstRunNotice": {
     "title": "Antes de começar",
@@ -805,6 +847,8 @@
     "copyFailed": "Falha ao copiar para a área de transferência: {{reason}}",
     "openedLocally": "“{{name}}” aberto localmente — as alterações serão oferecidas para envio",
     "openLocallyFailed": "Não foi possível abrir “{{name}}” localmente: {{reason}}",
+    "programTypeNotOpened": "este tipo de arquivo pode ser executado como programa e não é aberto com o aplicativo padrão. Defina um aplicativo para “{{extension}}” em Configurações → Arquivos.",
+    "programTypeNotOpenedNoApp": "este tipo de arquivo pode ser executado como programa, por isso não é aberto com o aplicativo padrão.",
     "editUploaded": "Alteração em “{{name}}” enviada",
     "uploadedFolder": "Pasta “{{name}}” enviada — {{count}} arquivos",
     "uploadFolderFailed": "Falha ao enviar a pasta “{{name}}”: {{reason}}",
@@ -853,6 +897,13 @@
     "editIdentityElevatedOff": "Aberto como {{from}}, o modo elevado agora está desligado.",
     "editIdentityElevatedOn": "Aberto sem modo elevado, agora ele é executado como {{user}}.",
     "editOpenedAs": "(aberto como {{user}})",
+    "unsafeStartTitle": "Iniciar o modo elevado mesmo assim?",
+    "unsafeStartBody": "O caminho do sftp-server não pertence ao root, é gravável pelo grupo ou por outros, ou não pôde ser verificado. Quem puder substituí-lo (ou uma pasta ou link do caminho) se torna root neste servidor quando o modo elevado é iniciado.",
+    "unsafeStartConfirm": "Iniciar mesmo assim",
+    "unsafeStartModeNopasswd": "sem senha (o sudo já permite o comando)",
+    "unsafeStartModePassword": "com a senha do sudo salva",
+    "unsafeStartAuth": "Modo sudo: {{mode}}.",
+    "unsafeStartAuthChanged": "Alterado: a pergunta anterior nesta sessão era para “{{mode}}”.",
     "failureTitle": "Direitos elevados não são possíveis",
     "sudoersIntro": "O modo elevado precisa de uma regra de sudo sem senha para o sftp-server no servidor. Esta linha corresponde a este servidor e login:",
     "sudoersHowTo": "Adicione-a no servidor, p. ex., com “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1151,6 +1202,7 @@
     "transferCancelled": "{{name}}: cancelado",
     "transferStopped": "{{name}}: interrompido",
     "transferIncomplete": "Arquivo incompleto deixado no servidor: {{path}}",
+    "transferFailed": "A transferência falhou.",
     "transferFiles": "{{done}} de {{total}} arquivos",
     "transferDelete": "Excluindo {{name}}",
     "transferChmod": "Alterando permissões de {{name}}",
@@ -1202,6 +1254,7 @@
       "folderBody": "já existe como pasta e não pode ser substituído."
     },
     "folderUpload": {
+      "notPrivateEntry": "não enviado: outro usuário pode gravar na pasta deste item ou em uma pasta acima, ou o caminho passa por um link",
       "conflictTitle": "Sobrescrever arquivos na pasta?",
       "conflictBody": "Enviar “{{name}}” sobrescreveria estes {{count}} arquivos no servidor. Nada é sobrescrito sem a sua confirmação.",
       "summaryTitle": "Envio de pasta: “{{name}}”",
@@ -1397,7 +1450,33 @@
     "injectionConfirmReason": "Motivo: {{reason}}",
     "openLinkTitle": "Abrir link no navegador?",
     "openLinkMessage": "Este link será aberto no seu navegador:\n\n{{url}}",
-    "openLinkOpen": "Abrir"
+    "openLinkOpen": "Abrir",
+    "providerText": {
+      "showMore": "Mostrar mais",
+      "showLess": "Mostrar menos"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Ferramenta",
+        "plan": "Plano",
+        "thought": "Pensamento",
+        "notice": "Aviso"
+      },
+      "status": {
+        "pending": "Aguardando",
+        "running": "Em execução",
+        "completed": "Concluído",
+        "failed": "Falhou"
+      },
+      "showDetail": "Mostrar detalhes",
+      "hideDetail": "Ocultar detalhes"
+    },
+    "providerConfirmation": {
+      "heading": "Pergunta do provedor de IA",
+      "notRun": "Esta resposta não executa nada no servidor.",
+      "chosen": "Você escolheu: {{label}}",
+      "cancelled": "Cancelado"
+    }
   },
   "notes": {
     "largeNoteHint": "Esta anotação é muito grande e pode ser encurtada para o contexto da IA em sessões longas. A anotação salva permanece completa.",
@@ -1433,6 +1512,18 @@
     "splitHandle": "Divisor de painel",
     "terminalTab": "Terminal",
     "filesTab": "Arquivos",
+    "noShell": {
+      "title": "Nenhum shell disponível",
+      "text": "Este servidor só permite transferência de arquivos. Gerencie os arquivos no navegador de arquivos."
+    },
+    "noShellByChoice": {
+      "title": "Terminal desativado",
+      "text": "Este servidor está definido como “{{setting}}”. Desative essa opção nas configurações do servidor para usar o terminal. Gerencie os arquivos no navegador de arquivos."
+    },
+    "noSftp": {
+      "title": "Transferência de arquivos indisponível",
+      "text": "Este servidor não oferece acesso SFTP. Use o terminal para trabalhar com arquivos."
+    },
     "aiTab": "IA",
     "paneTabs": "Painéis da sessão",
     "moreActions": "Mais ações",
@@ -1468,6 +1559,18 @@
     "seconds30": "30 segundos",
     "seconds60": "60 segundos",
     "minutes5": "5 minutos"
+  },
+  "pendingRequests": {
+    "label": "Solicitações pendentes",
+    "notify": "Notificar sobre solicitações pendentes",
+    "notifyHint": "Quando a janela está em segundo plano e algo aguarda você (aprovação, senha, chave do host, pergunta), uma notificação do sistema aparece.",
+    "attention": "Saltar/piscar o ícone do app em solicitações pendentes",
+    "attentionHint": "O ícone do Dock pula, o botão da barra de tarefas pisca ou a janela recebe um aviso de urgência até você voltar."
+  },
+  "noteSuggestionSetting": {
+    "label": "Sugestões de nota",
+    "onDisconnect": "Sugerir alterações na nota ao fechar uma aba",
+    "onDisconnectHint": "Se comandos foram executados em uma aba, fechá-la pergunta à IA se a nota do servidor deve ser atualizada. Vale a partir do próximo fechamento."
   },
   "voice": {
     "start": "Iniciar entrada de voz",
@@ -1531,8 +1634,8 @@
   "backup": {
     "title": "Backup criptografado",
     "intro": "Salva todos os seus dados do Smart SSH em um arquivo criptografado e os restaura depois, por exemplo em um computador novo.",
-    "included": "Inclui: servidores, pastas, tags, regras de filtro, anotações de servidores, provedores de IA, credenciais salvas (criptografadas) e chaves de host confiáveis.",
-    "excluded": "Não inclui: histórico de chat, registros de uso, configurações do dispositivo e arquivos de chave no disco.",
+    "included": "Inclui: servidores, pastas, tags, regras de filtro, anotações de servidores, provedores de IA, credenciais salvas (criptografadas), chaves de host confiáveis e configurações de segurança.",
+    "excluded": "Não inclui: histórico de chat, registros de uso, outras configurações do dispositivo, o token MCP e arquivos de chave no disco.",
     "restoreInfo": "A restauração substitui todos os dados deste dispositivo. Seus dados atuais são salvos antes e seus servidores vão para uma pasta com data.",
     "export": "Exportar backup…",
     "restore": "Restaurar de um backup…",
@@ -1583,6 +1686,22 @@
       "what": "Dados",
       "local": "Agora",
       "file": "Cópia",
+      "security": {
+        "heading": "Este backup altera estas configurações de segurança:",
+        "weaker": "mais fraco",
+        "on": "ativado",
+        "off": "desativado",
+        "unset": "padrão",
+        "unknownProvider": "um provedor desconhecido",
+        "providerNameInFile": "nome informado no backup",
+        "unreadable": "Não foi possível ler suas configurações de segurança atuais, então elas não puderam ser comparadas. Cada configuração que este backup altera ou remove aparece como possivelmente mais fraca.",
+        "entries_one": "{{count}} entrada",
+        "entries_many": "{{count}} de entradas",
+        "entries_other": "{{count}} entradas",
+        "keys": {
+          "localServerTags": "Tags do servidor local"
+        }
+      },
       "sessions": "Sessões abertas que serão fechadas: {{count}}",
       "safety": "Seus dados atuais são salvos antes em {{dir}}. Seus servidores vão para uma nova pasta “Previous data” com a data de hoje.",
       "pickDirTitle": "Escolher uma pasta para o backup de segurança",
@@ -1602,7 +1721,7 @@
       "counts": "Restaurado: {{servers}} servidores, {{groups}} pastas, {{rules}} regras, {{notes}} anotações, {{aiProviders}} provedores de IA.",
       "safety": "Backup de segurança dos dados anteriores: {{path}}",
       "folder": "Seus servidores anteriores estão na pasta “{{name}}”.",
-      "hostKeysPending": "As chaves de host confiáveis são completadas na próxima inicialização.",
+      "hostKeysRestart": "Reinicie o Smart SSH para que as chaves de host confiáveis restauradas passem a valer. Até lá, as conexões com servidores são recusadas.",
       "done": "Concluído"
     },
     "errors": {
@@ -1610,6 +1729,7 @@
       "typo": "O código contém um erro de digitação.",
       "notBackup": "Este não é um arquivo de backup do Smart SSH. Listas de servidores no formato ssh_config são importadas pela lista de servidores.",
       "newerVersion": "Este backup foi criado por uma versão mais recente do Smart SSH. Atualize o app e tente novamente.",
+      "importChanged": "Seus dados ou configurações de segurança mudaram enquanto a caixa de diálogo estava aberta, então nada foi importado. Escolha o arquivo novamente e inicie a importação de novo.",
       "failed": "A operação falhou. Nada foi alterado."
     }
   },
@@ -1669,5 +1789,18 @@
     "summaryFailed_other": "{{count}} com falha",
     "remaining": "restam {{time}}",
     "mcpServerTitle": "Servidor MCP"
+  },
+  "noteDiff": {
+    "added": "Linha adicionada",
+    "removed": "Linha removida",
+    "changed": "Linha alterada",
+    "moved": "movida",
+    "movedFromTo": "Movida da linha {{from}} para a linha {{to}}",
+    "removedPart": "Removido",
+    "addedPart": "Adicionado",
+    "invisibleChar": "Caractere invisível {{label}}",
+    "invisibleCharRun": "Caractere invisível {{label}}, {{times}} vezes",
+    "invisibleMore": "Mais {{times}} caracteres invisíveis",
+    "invisibleCount": "Caracteres invisíveis: {{n}}"
   }
 }

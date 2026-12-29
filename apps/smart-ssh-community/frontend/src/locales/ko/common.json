@@ -103,7 +103,6 @@
       "hint": "이 인스턴스가 데이터를 저장하는 위치입니다. 표시 전용이며 파일 내용은 표시되지 않습니다.",
       "database": "데이터베이스",
       "logs": "로그",
-      "hostKeys": "호스트 키",
       "wrappingFile": "마스터 비밀번호 키 파일",
       "mcpSettings": "MCP 설정",
       "speechModels": "음성 모델",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "\"로컬에서 열기\"에 사용할 로컬 애플리케이션을 파일 확장자별로 지정합니다. 항목이 없으면 운영 체제의 기본 애플리케이션을 사용합니다.",
     "extensionLabel": "파일 확장자",
-    "appPathPlaceholder": "애플리케이션 경로",
-    "browse": "찾아보기…",
+    "chooseProgram": "프로그램 선택…",
     "remove": "행 제거",
     "addRow": "+ 매핑",
-    "save": "저장",
-    "saved": "저장했습니다!",
-    "saveFailed": "저장하지 못했습니다.",
     "loadFailed": "파일 형식 매핑을 불러오지 못했습니다.",
-    "pickAppTitle": "애플리케이션 선택"
+    "pickAppTitle": "애플리케이션 선택",
+    "invalidExtension": ".conf 같은 확장자를 하나만 입력하세요(공백, 슬래시, 추가 점 불가)."
   },
   "featureLocked": {
     "title": "이 기능은 유료 플랜이 필요합니다",
@@ -137,8 +133,10 @@
     "close": "닫기"
   },
   "sidebar": {
-    "addGroup": "+ 그룹",
-    "addServer": "+ 서버",
+    "addGroup": "새 그룹",
+    "addServer": "새 서버",
+    "addTo": "{{name}}에 추가",
+    "addTopLevel": "최상위에 추가",
     "empty": "아직 만든 항목이 없습니다.",
     "importSshConfig": "가져오기 …",
     "importSshConfigHint": "OpenSSH ssh_config 파일에서 서버 가져오기",
@@ -154,7 +152,9 @@
     "current": "현재",
     "hintGroup": "→ 이 그룹으로 이동",
     "hintCycle": "그룹을 자신의 하위 그룹으로 이동할 수 없습니다",
-    "moveTo": "“{{name}}” 이동 위치…"
+    "moveTo": "“{{name}}” 이동 위치…",
+    "actionsFor": "“{{name}}” 작업",
+    "moveToEntry": "이동…"
   },
   "copyMarker": {
     "badge": "사본",
@@ -163,7 +163,7 @@
     "groupConfirmBody": "이 그룹과 그 안의 모든 항목에서 사본 표시를 제거합니다(그룹: {{groups}}, 서버: {{servers}})."
   },
   "management": {
-    "emptyState": "왼쪽에서 그룹이나 서버를 선택하거나 \"{{addGroup}}\"/\"{{addServer}}\"로 새로 만드십시오.",
+    "emptyState": "왼쪽에서 그룹이나 서버를 선택하거나 \"+\" 버튼으로 새로 만드십시오.",
     "back": "뒤로"
   },
   "groupForm": {
@@ -182,6 +182,10 @@
   "serverForm": {
     "connect": "연결",
     "connectSaveFirst": "먼저 변경 사항을 저장하세요",
+    "duplicate": "복제",
+    "duplicateSaveFirst": "먼저 저장하세요",
+    "copyName": "{{name}} (복사본)",
+    "copyNameN": "{{name}} (복사본 {{n}})",
     "hostKeys": {
       "title": "호스트 키",
       "none": "저장된 호스트 키가 아직 없습니다. 처음 연결할 때 저장됩니다."
@@ -285,7 +289,7 @@
     "secretMayBeDeleted": "확인할 수 없었으며(데이터베이스를 읽을 수 없음) 가능하면 제거됩니다: {{label}}",
     "identityFilePassphraseMayBeDeleted": "이 키 파일에 대해 저장된 암호문이 있으면 함께 제거됩니다. 키 파일 자체는 디스크에서 그대로 유지되며 데이터베이스에는 절대 들어 있지 않습니다.",
     "serverWillLoseJumpHost": "이 서버에 대한 점프 호스트 참조를 잃습니다: {{name}}",
-    "deleteAlwaysRemovesHistory": "이 서버의 채팅 기록, 메모, 태그도 영구적으로 삭제됩니다.",
+    "deleteAlwaysRemovesHistory": "이 서버의 채팅 기록, 메모, 태그, 필터 규칙도 영구적으로 삭제됩니다.",
     "confirmDeleteServer": "영구 삭제",
     "testResult": {
       "success": "연결 성공",
@@ -305,6 +309,9 @@
     "sftpServerPathHint": "상승된 권한의 파일 브라우저에서 자동 감지가 실패할 때만 필요합니다. 예: /usr/lib/openssh/sftp-server. 비워 두면 자동입니다.",
     "elevationAllowedLabel": "파일 브라우저에서 상승된 권한 허용",
     "elevationAllowedHint": "끄면 파일 브라우저가 이 서버에 대해 상승된 권한을 제공하지 않습니다.",
+    "fileTransferOnlyLabel": "파일 전송 전용(터미널 없음)",
+    "fileTransferOnlyHint": "터미널과 명령 확인을 건너뜁니다. SFTP만 허용하는 서버용입니다.",
+    "elevationUnavailableFileTransferOnly": "사용할 수 없음: “파일 전송 전용”이 켜져 있으면 세션에서 상승된 권한을 제공하지 않습니다.",
     "startDirectoryLabel": "시작 디렉터리(터미널 및 파일 브라우저)",
     "startDirectoryPlaceholder": "홈 디렉터리",
     "startDirectoryHint": "절대 경로(/…) 또는 ~/로 시작하는 경로입니다. 터미널은 눈에 보이는 cd로 해당 위치로 이동하고, 파일 브라우저는 해당 위치에서 열립니다. AI 명령은 항상 홈 디렉터리에서 실행됩니다. 비워 두면 홈 디렉터리입니다.",
@@ -378,8 +385,8 @@
     "aiBudgetWaiting": "AI 사용 한도를 기다리는 중 — {{seconds}}초 후 다시 시도합니다…",
     "suggestCommand": "명령 제안",
     "generateDocument": "문서 생성: {{title}}",
-    "readFile": "파일 읽기: {{path}}",
-    "writeFile": "파일 쓰기: {{path}}",
+    "readFile": "파일 읽기:",
+    "writeFile": "파일 쓰기:",
     "updateNoteServer": "메모 업데이트: 서버 \"{{name}}\"",
     "updateNoteGroup": "그룹 메모 업데이트: \"{{name}}\"",
     "unknownTarget": "알 수 없는 대상",
@@ -392,6 +399,10 @@
     "discardedAfterReconnect": "연결이 다시 설정되어 폐기되었습니다. 아무것도 실행되지 않았습니다.",
     "expiredTimeout": "시간 내에 응답이 없어 폐기되었습니다. 아무것도 실행되지 않았습니다.",
     "expiredUnknown": "이 요청은 더 이상 대기 중이 아닙니다. 아무것도 실행되지 않았습니다.",
+    "outgoingPreview": "다음으로 실행됩니다",
+    "outgoingPreviewPending": "실행될 내용을 확인하는 중…",
+    "outgoingPreviewEmpty": "(빈 텍스트)",
+    "outgoingPreviewFailed": "실행될 내용을 확인하지 못했습니다. 명령을 다시 편집해 재시도하거나 거부하세요.",
     "usesStoredSudoPassword": "저장된 sudo 비밀번호를 사용하여 실행됩니다.",
     "writeMayUseStoredSudoPassword": "쓰기 권한이 없으면 앱이 저장된 sudo 비밀번호(sudo)를 사용하여 씁니다.",
     "takeIntoNote": "메모에 반영",
@@ -419,11 +430,14 @@
     "autoRanOpenRule": "필터 규칙에서 이 규칙 열기",
     "mcpOrigin": "외부 도구(MCP): \"{{name}}\"",
     "mcpOriginGeneric": "외부 도구(MCP)",
-    "mcpOriginHint": "이 동작은 내부 채팅이 아니라 로컬 MCP 서버를 통해 외부 도구가 요청한 것입니다."
+    "mcpOriginHint": "이 동작은 내부 채팅이 아니라 로컬 MCP 서버를 통해 외부 도구가 요청한 것입니다.",
+    "showOriginal": "원본 표시",
+    "showFormatted": "서식 적용하여 표시"
   },
   "confirmDialog": {
     "editableCommand": "명령 — 편집 가능",
-    "hiddenCharsHint": "숨겨진 문자가 이스케이프로 표시되어 있습니다. 편집하면 표시된 그대로 전송됩니다.",
+    "hiddenCharsHint": "숨겨진 문자가 이스케이프로 표시됩니다. 편집한 뒤에는 명령을 실행하려면 이를 제거하세요.",
+    "hiddenCharsBlocked": "편집한 명령에 숨겨진 문자 또는 그 이스케이프가 있습니다: {{escapes}}. 실행하려면 제거하세요.",
     "execute": "실행",
     "deny": "거부",
     "scopeThisServer": "이 서버",
@@ -440,7 +454,7 @@
       "exact": "정확히: {{patterns}}",
       "exactPerSegment": "부분별 정확히: {{patterns}}",
       "pathScoped": "같은 디렉터리: {{patterns}}",
-      "lastArgOpen": "마지막 인수는 무엇이든: {{patterns}}",
+      "lastArgOpen": "이후 인수는 무엇이든: {{patterns}}",
       "subcommand": "`{{names}}` 호출 전체: {{patterns}}",
       "tool": "`{{names}}` 호출 전체: {{patterns}}"
     },
@@ -512,7 +526,8 @@
     },
     "confirmClosePending": "\"{{name}}\"에 대한 확인이 아직 대기 중입니다. 그래도 탭을 닫으시겠습니까? 대기 중인 동작은 거부된 것으로 처리됩니다.",
     "pendingBadge": "대기 중",
-    "newConnection": "새 연결"
+    "newConnection": "새 연결",
+    "allTabs": "모든 탭"
   },
   "aiProvider": {
     "openLogs": "파일 관리자에서 진단 로그 열기",
@@ -520,6 +535,7 @@
     "configuredProvidersTitle": "설정된 제공자",
     "active": "활성",
     "setActive": "활성으로 설정",
+    "unavailableNote": "사용할 수 없음 – 이 공급자 유형은 이 설치에 포함되어 있지 않습니다. 삭제만 가능합니다.",
     "addProvider": "제공자 추가",
     "editProvider": "제공자 편집",
     "apiKeyUnchangedPlaceholder": "변경 없음 – 교체하려면 새 키를 입력하세요",
@@ -601,6 +617,12 @@
     "SSH_AUTH_FAILED": "로그인이 거부되었습니다. 서버 설정에서 사용자 이름과 비밀번호 또는 키를 확인하십시오.",
     "SSH_HOST_KEY_REJECTED": "호스트 키가 거부되었습니다",
     "SSH_CHANNEL_ERROR": "채널 오류",
+    "SSH_SHELL_UNAVAILABLE": "서버가 이 로그인에 대해 대화형 셸을 제공하지 않습니다.",
+    "SSH_EXEC_UNAVAILABLE": "서버가 이 로그인에 대해 명령 실행을 허용하지 않습니다.",
+    "SERVER_NO_USABLE_CHANNEL": "서버가 이 로그인에 대해 셸, 명령 실행, 파일 전송을 모두 제공하지 않습니다.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "이 서버는 '파일 전송 전용'으로 설정되어 있지만 SFTP를 사용할 수 없습니다. 터미널을 사용하려면 서버 설정에서 이 옵션을 끄세요.",
+    "ACTION_EXEC_MISSING": "이 서버는 명령 실행을 허용하지 않습니다. AI의 명령은 실행되지 않았습니다.",
+    "ACTION_SFTP_MISSING": "이 서버는 파일 접근(SFTP)을 제공하지 않습니다. AI의 파일 작업은 실행되지 않았습니다.",
     "SSH_TIMEOUT": "서버가 응답하지 않습니다. 주소, 포트, 방화벽을 확인한 후 다시 연결하십시오.",
     "SSH_JUMP_HOST_CYCLE": "점프 호스트 체인이 순환합니다",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "자격 증명을 확인하지 못했습니다",
@@ -612,6 +634,7 @@
     "SSH_SESSION_CLOSED": "서버와의 연결이 끊어졌습니다. 계속하려면 다시 연결하십시오.",
     "SSH_HOST_KEY_NOT_TRUSTED": "호스트 키가 확인되지 않아 연결이 취소되었습니다. 서버를 신뢰한다면 다시 연결하여 지문을 확인하십시오.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "호스트 키 확인 요청에 제때 응답하지 않아 키가 신뢰되지 않았습니다. 다시 연결하십시오.",
+    "HOST_KEYS_RESTART_REQUIRED": "가져오기 후 신뢰된 호스트 키를 다시 불러오지 못했습니다. Smart SSH를 다시 시작한 후 다시 시도하십시오.",
     "SSH_CONNECTION_ABANDONED": "연결 시도가 취소되었습니다(예: 호스트 키 확인 창이 열려 있는 동안 앱이 다시 로드됨). 다시 연결하십시오.",
     "SSH_CONNECT_CANCELLED": "연결이 취소되었습니다.",
     "AI_AUTH_FAILED": "AI 제공자 인증에 실패했습니다 – API 키를 확인하십시오",
@@ -647,6 +670,7 @@
     "FILTER_RULE_CONFIRM": "규칙에 따라 확인이 필요합니다",
     "FILTER_NO_RULE_MATCHED": "일치하는 규칙이 없습니다",
     "FILTER_RULE_PATTERN_INVALID": "필터 규칙의 패턴이 올바르지 않습니다. 패턴을 수정하십시오.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "이 서버는 더 이상 존재하지 않습니다. 규칙에 다른 서버나 다른 적용 범위를 선택하세요.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "이 세션에서 서버 콘텐츠를 이미 읽었습니다 – 확인이 필요합니다",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "서버 콘텐츠를 통해 지시를 삽입하려는 시도가 의심됩니다 – 확인이 필요합니다",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "MCP를 통해 요청됨 – 항상 확인이 필요합니다",
@@ -668,6 +692,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "위험도가 빨간색으로 평가되었거나 신뢰할 수 있게 평가할 수 없습니다(예: 너무 김) – 항상 확인이 필요합니다",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "메모 업데이트에는 항상 확인이 필요합니다",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "파일 쓰기에는 항상 확인이 필요합니다",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "파일 경로가 일반적인 절대 경로가 아니므로 항상 확인이 필요합니다",
+    "FILTER_FILE_PATH_NUL": "파일 경로에 NUL 문자가 있어 작업이 거부됩니다",
     "GROUP_SELF_PARENT": "그룹은 자기 자신의 상위 그룹이 될 수 없습니다",
     "GROUP_CYCLE_DETECTED": "순환: 선택한 상위 그룹이 이 그룹의 하위 그룹입니다",
     "SERVER_PASSWORD_REQUIRED": "비밀번호가 필요합니다",
@@ -708,8 +734,19 @@
     "SESSION_NOT_FOUND": "이 세션은 더 이상 열려 있지 않습니다. 서버 목록에서 다시 여세요.",
     "SSH_SFTP_ALREADY_EXISTS": "이 이름의 파일 또는 폴더가 이미 있습니다",
     "SSH_SFTP_TREE_CHANGED": "작업 중에 폴더가 변경되었습니다(안의 폴더가 교체됨). 작업이 그 지점에서 중지되었습니다. 폴더를 확인한 다음 작업을 다시 실행하세요",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "상승된 권한으로는 다른 사용자가 쓸 수 없는 위치에만 폴더를 업로드합니다. 다른 사용자가 대상, 그 안이나 상위 폴더에 쓸 수 있거나, 경로가 링크를 거치거나, 대상 사용자를 확인할 수 없습니다. 업로드된 파일은 없습니다. 다른 대상을 선택하거나 상승된 권한 없이 업로드하세요",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "파일이 보고된 크기보다 큽니다(예: /proc 아래의 특수 파일). 백업을 중단했으며 파일은 변경되지 않았습니다",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. 임시 사본을 삭제하지 못해 서버에 남아 있을 수 있습니다: {{paths}}. 확인한 뒤 직접 삭제하세요.",
+    "SSH_SFTP_BACKUP_CHANGED": "백업하는 동안 파일이 변경되어 백업을 중단했으며 파일은 쓰이지 않았습니다",
+    "OUTGOING_PREVIEW_CHANGED": "미리보기가 표시된 뒤 전송될 텍스트가 바뀌어 아무것도 실행되지 않았습니다. 새 미리보기를 확인한 다음 명령을 다시 실행하세요.",
+    "EDIT_RULES_UNAVAILABLE": "수정한 명령의 필터 규칙을 읽을 수 없어 아무것도 실행되지 않았습니다. 명령을 다시 제안할 수 있습니다.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "서버의 현재 데이터를 읽을 수 없거나 수정한 명령을 확인하는 동안 바뀌어 아무것도 실행되지 않았습니다. 명령을 다시 제안할 수 있습니다.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "이 기기에서 키 파일을 찾을 수 없습니다",
-    "SSH_NO_COMMON_ALGORITHM": "서버와 공통된 SSH 알고리즘이 없습니다. 서버의 SSH 소프트웨어가 너무 오래되었거나 제한이 너무 엄격합니다. 업데이트하거나 최신 알고리즘을 활성화하세요."
+    "SSH_NO_COMMON_ALGORITHM": "서버와 공통된 SSH 알고리즘이 없습니다. 서버의 SSH 소프트웨어가 너무 오래되었거나 제한이 너무 엄격합니다. 업데이트하거나 최신 알고리즘을 활성화하세요.",
+    "EDIT_COPY_PROGRAM_REFUSED": "이 프로그램은 파일 형식에 사용할 수 없습니다. 셸, 인터프리터, 터미널, 스케줄러 또는 런처이거나, 인터프리터가 실행하는 스크립트이거나 프로그램 파일이 아니거나, 앱 자체 폴더 또는 다운로드 폴더에 있거나, 찾을 수 없습니다. 설정 → 파일에서 다른 앱을 선택하세요.",
+    "EDIT_COPY_PROGRAM_TYPE": "이 파일 형식은 프로그램으로 실행될 수 있어 기본 앱으로 열지 않습니다. 설정 → 파일에서 이 형식용 앱을 지정하세요.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "이 파일 이름에 제어 문자(예: 줄바꿈)가 있어 파일을 열거나 복사하거나 다운로드하지 않습니다. 서버에서 파일 이름을 바꾼 뒤 다시 시도하세요.",
+    "EDIT_COPY_NO_PROGRAM": "이 컴퓨터에는 이 파일 형식을 여는 프로그램이 없습니다. 설정 → 파일에서 이 형식용 앱을 지정하세요."
   },
   "mcpServer": {
     "hint": "외부 MCP 클라이언트는 이를 통해 허용 목록에 있는 서버에 명령, 파일 읽기/쓰기, 메모 업데이트를 제안할 수 있습니다. 기존 허용 규칙과 관계없이 모든 요청은 항상 앱에서 확인이 필요합니다.",
@@ -723,6 +760,7 @@
     "confirmTimeoutHint": "대기 중인 외부 도구 호출이 앱의 결정 전까지 응답을 받을 수 있는 시간입니다. 확인 요청 자체는 어느 쪽이든 앱에서 계속 열려 있습니다. 서버가 다음에 (재)시작될 때 적용되며, 실행 중인 서버는 이 값을 변경하면 즉시 다시 시작됩니다.",
     "allowListLabel": "서버 허용 목록(MCP로 접근 가능)",
     "noServers": "아직 설정된 서버가 없습니다.",
+    "localhostHint": "사용자 계정으로 이 컴퓨터에서 명령을 실행합니다. 각 명령은 여전히 사용자의 확인이 필요합니다.",
     "exampleConfigHint": "Claude Code용 예시 설정(.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "설정 복사",
     "copyConfigCopied": "설정을 복사했습니다.",
@@ -734,7 +772,9 @@
     "startFailed": "MCP 서버를 시작할 수 없습니다.",
     "tokenRenewedAfterFailure": "토큰이 갱신되었고 서버가 시작될 때 다시 갱신되므로 가로챈 사본은 쓸모가 없습니다. 토큰은 서버가 실행된 뒤에 MCP 클라이언트에 입력하세요.",
     "tokenNotRenewedAfterFailure": "토큰을 갱신할 수 없어 서버가 꺼진 상태로 유지됩니다. 다시 시도하려면 서버를 껐다가 다시 켜세요.",
-    "tokenShownWhileRunning": "토큰과 클라이언트 구성은 서버가 실행되면 표시됩니다."
+    "tokenShownWhileRunning": "토큰과 클라이언트 구성은 서버가 실행되면 표시됩니다.",
+    "startFailedMarker": "MCP 서버를 시작하지 못했습니다. 앱이 (설정 파일과 암호화된 데이터베이스의) 안전 표식을 업데이트하지 못해 포트를 열지 않았습니다. 둘 다 쓸 수 있는지 확인한 다음 서버를 껐다가 다시 켜세요.",
+    "markerNotStored": "MCP 서버는 실행 중이지만 앱이 안전 표식을 (설정 파일과 암호화된 데이터베이스에) 저장하지 못했습니다. 토큰은 다음 시작 때 한 번 갱신되며, MCP 클라이언트에는 그때 새 토큰이 필요합니다. 둘 다 쓸 수 있는지 확인하세요."
   },
   "firstRunNotice": {
     "title": "시작하기 전에",
@@ -791,6 +831,8 @@
     "copyFailed": "클립보드에 복사하지 못했습니다: {{reason}}",
     "openedLocally": "“{{name}}”을(를) 로컬에서 열었습니다 — 변경 사항은 업로드하도록 안내됩니다",
     "openLocallyFailed": "“{{name}}”을(를) 로컬에서 열 수 없습니다: {{reason}}",
+    "programTypeNotOpened": "이 파일 형식은 프로그램으로 실행될 수 있어 시스템 기본 앱으로 열지 않습니다. 설정 → 파일에서 “{{extension}}”용 앱을 지정하세요.",
+    "programTypeNotOpenedNoApp": "이 파일 형식은 프로그램으로 실행될 수 있어 기본 앱으로 열지 않습니다.",
     "editUploaded": "“{{name}}”의 변경 사항을 업로드했습니다",
     "uploadedFolder": "폴더 “{{name}}”을(를) 업로드했습니다 — 파일 {{count}}개",
     "uploadFolderFailed": "폴더 “{{name}}” 업로드에 실패했습니다: {{reason}}",
@@ -839,6 +881,13 @@
     "editIdentityElevatedOff": "{{from}}(으)로 열었으며, 상승 모드는 이제 꺼져 있습니다.",
     "editIdentityElevatedOn": "상승 모드 없이 열었으며, 이제 {{user}}(으)로 실행 중입니다.",
     "editOpenedAs": "({{user}} 권한으로 열림)",
+    "unsafeStartTitle": "그래도 권한 상승 모드를 시작할까요?",
+    "unsafeStartBody": "sftp-server 경로가 root 소유가 아니거나, 그룹 또는 다른 사용자가 쓸 수 있거나, 확인할 수 없었습니다. 이를(또는 경로상의 폴더나 링크를) 교체할 수 있는 사람은 권한 상승 모드가 시작될 때 이 서버에서 root가 됩니다.",
+    "unsafeStartConfirm": "그래도 시작",
+    "unsafeStartModeNopasswd": "비밀번호 없이(sudo가 이미 명령을 허용함)",
+    "unsafeStartModePassword": "저장된 sudo 비밀번호 사용",
+    "unsafeStartAuth": "sudo 모드: {{mode}}.",
+    "unsafeStartAuthChanged": "변경됨: 이 세션의 이전 질문은 “{{mode}}”였습니다.",
     "failureTitle": "상승된 권한을 사용할 수 없습니다",
     "sudoersIntro": "상승 모드에는 서버에서 sftp-server에 대한 비밀번호 없는 sudo 규칙이 필요합니다. 다음 줄은 이 서버와 로그인에 해당합니다:",
     "sudoersHowTo": "서버에서 추가하십시오. 예: “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1135,6 +1184,7 @@
     "transferCancelled": "{{name}}: 취소됨",
     "transferStopped": "{{name}}: 중지됨",
     "transferIncomplete": "서버에 불완전한 파일이 남아 있습니다: {{path}}",
+    "transferFailed": "전송에 실패했습니다.",
     "transferFiles": "파일 {{total}}개 중 {{done}}개",
     "transferDelete": "{{name}} 삭제 중",
     "transferChmod": "{{name}} 권한 변경 중",
@@ -1182,6 +1232,7 @@
       "folderBody": "은(는) 이미 폴더로 존재하며 대체할 수 없습니다."
     },
     "folderUpload": {
+      "notPrivateEntry": "업로드되지 않음: 다른 사용자가 해당 폴더나 상위 폴더에 쓸 수 있거나, 경로가 링크를 거칩니다",
       "conflictTitle": "폴더의 파일을 덮어쓰시겠습니까?",
       "conflictBody": "“{{name}}”을(를) 업로드하면 서버의 파일 {{count}}개를 덮어씁니다. 확인하지 않으면 아무것도 덮어쓰지 않습니다.",
       "summaryTitle": "폴더 업로드: “{{name}}”",
@@ -1373,7 +1424,33 @@
     "injectionConfirmReason": "이유: {{reason}}",
     "openLinkTitle": "브라우저에서 링크를 열까요?",
     "openLinkMessage": "이 링크는 웹 브라우저에서 열립니다:\n\n{{url}}",
-    "openLinkOpen": "열기"
+    "openLinkOpen": "열기",
+    "providerText": {
+      "showMore": "더 보기",
+      "showLess": "간단히 보기"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "도구",
+        "plan": "계획",
+        "thought": "생각",
+        "notice": "알림"
+      },
+      "status": {
+        "pending": "대기 중",
+        "running": "실행 중",
+        "completed": "완료",
+        "failed": "실패"
+      },
+      "showDetail": "세부 정보 보기",
+      "hideDetail": "세부 정보 숨기기"
+    },
+    "providerConfirmation": {
+      "heading": "AI 제공자의 질문",
+      "notRun": "이 답변으로 서버에서 아무것도 실행되지 않습니다.",
+      "chosen": "선택: {{label}}",
+      "cancelled": "취소됨"
+    }
   },
   "notes": {
     "largeNoteHint": "이 메모는 매우 커서 긴 세션에서는 AI 컨텍스트용으로 줄어들 수 있습니다. 저장된 메모는 그대로 유지됩니다.",
@@ -1409,6 +1486,18 @@
     "splitHandle": "패널 구분선",
     "terminalTab": "터미널",
     "filesTab": "파일",
+    "noShell": {
+      "title": "사용 가능한 셸 없음",
+      "text": "이 서버는 파일 전송만 허용합니다. 파일 브라우저에서 파일을 관리하세요."
+    },
+    "noShellByChoice": {
+      "title": "터미널이 꺼져 있음",
+      "text": "이 서버는 “{{setting}}”(으)로 설정되어 있습니다. 터미널을 사용하려면 서버 설정에서 이 설정을 끄세요. 파일은 파일 브라우저에서 관리하세요."
+    },
+    "noSftp": {
+      "title": "파일 전송을 사용할 수 없음",
+      "text": "이 서버는 SFTP 접근을 제공하지 않습니다. 터미널에서 파일을 다루세요."
+    },
     "aiTab": "AI",
     "paneTabs": "세션 패널",
     "moreActions": "더 많은 작업",
@@ -1444,6 +1533,18 @@
     "seconds30": "30초",
     "seconds60": "60초",
     "minutes5": "5분"
+  },
+  "pendingRequests": {
+    "label": "대기 중인 요청",
+    "notify": "대기 중인 요청 알림",
+    "notifyHint": "창이 백그라운드에 있고 승인, 비밀번호, 호스트 키, 질문 등 사용자를 기다리는 항목이 있으면 시스템 알림이 표시됩니다.",
+    "attention": "대기 중인 요청이 있으면 앱 아이콘을 튀게/깜박이게 하기",
+    "attentionHint": "돌아올 때까지 Dock 아이콘이 튀어 오르거나, 작업 표시줄 버튼이 깜박이거나, 창에 긴급 표시가 붙습니다."
+  },
+  "noteSuggestionSetting": {
+    "label": "메모 제안",
+    "onDisconnect": "탭을 닫을 때 메모 변경 제안",
+    "onDisconnectHint": "탭에서 명령이 실행된 경우 탭을 닫을 때 서버 메모를 업데이트할지 AI에 묻습니다. 다음에 닫을 때부터 적용됩니다."
   },
   "voice": {
     "start": "음성 입력 시작",
@@ -1507,8 +1608,8 @@
   "backup": {
     "title": "암호화 백업",
     "intro": "모든 Smart SSH 데이터를 암호화된 파일 하나에 저장하고, 나중에 새 컴퓨터 등에서 복원합니다.",
-    "included": "포함: 서버, 폴더, 태그, 필터 규칙, 서버 메모, AI 제공자, 저장된 자격 증명(암호화), 신뢰하는 호스트 키.",
-    "excluded": "미포함: 채팅 기록, 사용 기록, 기기 설정, 디스크의 키 파일.",
+    "included": "포함: 서버, 폴더, 태그, 필터 규칙, 서버 메모, AI 제공자, 저장된 자격 증명(암호화), 신뢰하는 호스트 키, 보안 설정.",
+    "excluded": "미포함: 채팅 기록, 사용 기록, 기타 기기 설정, MCP 토큰, 디스크의 키 파일.",
     "restoreInfo": "복원하면 이 기기의 모든 데이터가 교체됩니다. 현재 데이터는 먼저 저장되고, 현재 서버는 날짜가 붙은 폴더로 이동합니다.",
     "export": "백업 내보내기…",
     "restore": "백업에서 복원…",
@@ -1559,6 +1660,20 @@
       "what": "데이터",
       "local": "현재",
       "file": "백업",
+      "security": {
+        "heading": "이 백업은 다음 보안 설정을 변경합니다:",
+        "weaker": "약해짐",
+        "on": "켜짐",
+        "off": "꺼짐",
+        "unset": "기본값",
+        "unknownProvider": "알 수 없는 제공업체",
+        "providerNameInFile": "백업에 적힌 이름",
+        "unreadable": "현재 보안 설정을 읽을 수 없어 비교하지 못했습니다. 이 백업이 변경하거나 제거하는 모든 설정은 더 약해질 수 있는 것으로 표시됩니다.",
+        "entries_other": "{{count}}개 항목",
+        "keys": {
+          "localServerTags": "로컬 서버의 태그"
+        }
+      },
       "sessions": "닫히는 열린 세션: {{count}}",
       "safety": "현재 데이터는 먼저 {{dir}}에 저장됩니다. 현재 서버는 오늘 날짜가 붙은 새 폴더 “Previous data”로 이동합니다.",
       "pickDirTitle": "안전 백업 폴더 선택",
@@ -1578,7 +1693,7 @@
       "counts": "복원됨: 서버 {{servers}}개, 폴더 {{groups}}개, 규칙 {{rules}}개, 메모 {{notes}}개, AI 제공자 {{aiProviders}}개.",
       "safety": "이전 데이터의 안전 백업: {{path}}",
       "folder": "이전 서버는 “{{name}}” 폴더에 있습니다.",
-      "hostKeysPending": "신뢰하는 호스트 키는 다음 시작 때 보완됩니다.",
+      "hostKeysRestart": "복원된 신뢰할 수 있는 호스트 키가 적용되도록 Smart SSH를 다시 시작하세요. 그때까지는 서버 연결이 거부됩니다.",
       "done": "완료"
     },
     "errors": {
@@ -1586,6 +1701,7 @@
       "typo": "코드에 오타가 있습니다.",
       "notBackup": "Smart SSH 백업 파일이 아닙니다. ssh_config 형식의 서버 목록은 서버 목록에서 가져옵니다.",
       "newerVersion": "이 백업은 더 최신 버전의 Smart SSH에서 만들어졌습니다. 앱을 업데이트한 후 다시 시도하세요.",
+      "importChanged": "대화 상자가 열려 있는 동안 데이터 또는 보안 설정이 변경되어 아무것도 가져오지 않았습니다. 파일을 다시 선택하고 가져오기를 다시 시작하세요.",
       "failed": "작업에 실패했습니다. 아무것도 변경되지 않았습니다."
     }
   },
@@ -1639,5 +1755,18 @@
     "summaryFailed_other": "실패 {{count}}",
     "remaining": "{{time}} 남음",
     "mcpServerTitle": "MCP 서버"
+  },
+  "noteDiff": {
+    "added": "추가된 줄",
+    "removed": "삭제된 줄",
+    "changed": "변경된 줄",
+    "moved": "이동됨",
+    "movedFromTo": "{{from}}번째 줄에서 {{to}}번째 줄로 이동됨",
+    "removedPart": "삭제됨",
+    "addedPart": "추가됨",
+    "invisibleChar": "보이지 않는 문자 {{label}}",
+    "invisibleCharRun": "보이지 않는 문자 {{label}}, {{times}}회",
+    "invisibleMore": "보이지 않는 문자 {{times}}개 더",
+    "invisibleCount": "보이지 않는 문자: {{n}}"
   }
 }

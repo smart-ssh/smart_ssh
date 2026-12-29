@@ -1,7 +1,9 @@
 use super::*;
 
 use app_logic::sftp_ops::server_side::ServerSideOp;
-pub(super) use app_logic::sftp_ops::{delete_recursive, walk_dirs_and_count_files};
+pub(super) use app_logic::sftp_ops::{
+    absolute_selected, delete_recursive, walk_dirs_and_count_files,
+};
 
 use super::server_side::{run_on_server, ServerRun};
 
@@ -52,16 +54,7 @@ impl<'a> EntryRows<'a> {
                 None,
             );
         }
-        emit_sftp_entries_progress(
-            emitter,
-            session_id,
-            self.op.id(),
-            SftpEntriesProgress {
-                done,
-                total,
-                on_server: false,
-            },
-        );
+        emit_sftp_entries_progress(emitter, session_id, self.op.id(), done, total, false);
     }
 
     /// Spec 0054, part 3: runs `work`, one command on the server that
@@ -69,7 +62,7 @@ impl<'a> EntryRows<'a> {
     /// progress interval (a quick command never gets a row), the row shows
     /// that it runs, without counts and without a cancel button (a confirmed
     /// stop or a revocation still closes the command's channel). When it
-    /// did not do the job (fallback or stop), the row stops saying so at
+    /// did not do the job (fallback, failure or stop), the row stops saying so at
     /// once, not only with the first count.
     pub(super) async fn on_server(
         &mut self,
@@ -109,16 +102,7 @@ impl<'a> EntryRows<'a> {
                 None,
             );
         }
-        emit_sftp_entries_progress(
-            emitter,
-            session_id,
-            self.op.id(),
-            SftpEntriesProgress {
-                done: 0,
-                total: None,
-                on_server,
-            },
-        );
+        emit_sftp_entries_progress(emitter, session_id, self.op.id(), 0, None, on_server);
     }
 
     pub(super) async fn run<T>(&mut self, work: impl std::future::Future<Output = T>) -> T {
@@ -144,18 +128,16 @@ impl<'a> EntryRows<'a> {
             return;
         };
         let done = self.op.entries().map_or(0, |(d, _)| d);
-        let (error, stopped) = match outcome {
-            Ok(true) => (None, None),
-            Ok(false) => (
-                None,
-                Some(match self.op.stop_reason() {
-                    Some(StopReason::Cancelled) => "cancelled",
-                    _ => "stopped",
-                }),
-            ),
-            Err(e) => (Some(e), None),
+        let end = match outcome {
+            Ok(true) => SftpTransferEnd::Finished,
+            Ok(false) => stop_end(self.op.stop_reason(), None),
+            Err((code, error)) => SftpTransferEnd::Failed {
+                error,
+                error_code: Some(code),
+                incomplete_remote_path: None,
+            },
         };
-        emit_sftp_entries_finished(emitter, session_id, self.op.id(), error, stopped, done);
+        emit_sftp_entries_finished(emitter, session_id, self.op.id(), end, done);
     }
 }
 
@@ -210,10 +192,13 @@ pub(super) async fn delete_preview_impl(
     })
 }
 
-/// Löschen einer Datei ODER eines Ordners (Spec 0054, Teil 3 hebt die
-/// bisherige Datei-Beschränkung auf, s. Moduldoc-Kommentar oben) — die
+/// Löschen einer Datei ODER eines Ordners (Spec 0054, Teil 3) — die
 /// Bestätigungsrückfrage selbst läuft im Frontend (Spec 0020, Abschnitt 5),
 /// dieser Befehl führt sie nur noch aus.
+///
+/// Im erhöhten Modus wird der Eintrag zuerst mit einem einzelnen Befehl
+/// serverseitig gelöscht; nur wenn das nicht möglich ist, folgen die
+/// geprüften SFTP-Schritte.
 ///
 /// Ordner werden bottom-up gelöscht: erst alle Dateien im gesamten Baum
 /// (Reihenfolge egal), dann alle Verzeichnisse in umgekehrter
@@ -268,6 +253,18 @@ pub(super) async fn delete_impl_reporting(
     // Issue #622: als laufende Operation eingetragen (Bestätigungsdialog).
     let op = channel.register_op(Uuid::new_v4(), OpKind::Delete, path);
     let mut rows = EntryRows::new(progress, SftpTransferKind::Delete, op.handle(), path);
+    // Elevated, a relative selection (`./name`, `name`) is made
+    // absolute once: the server command and the checked steps then work on
+    // the same path (Spec 0054, part 3).
+    let target = match absolute_selected(&mut sftp, path).await {
+        Ok(target) => target,
+        Err(err) => {
+            rows.finish(Err((err.code(), err.to_string())));
+            audit_elevated_change(elevated_user.as_ref(), "delete", path, false);
+            return Err(err.into());
+        }
+    };
+    let target = target.as_str();
     // Spec 0054, part 3: elevated, the entry is deleted on the server in one
     // command; the checked steps below only run when that is not possible.
     if let Some(audit) = &elevated_user {
@@ -277,7 +274,7 @@ pub(super) async fn delete_impl_reporting(
             audit,
             op.handle(),
             ServerSideOp::Delete,
-            path,
+            target,
         );
         match rows.on_server(on_server).await {
             ServerRun::Done => {
@@ -290,11 +287,17 @@ pub(super) async fn delete_impl_reporting(
                 audit_elevated_change(Some(audit), "delete", path, false);
                 return Err(ServerRun::stop_error(channel));
             }
+            ServerRun::Failed => {
+                let err = ServerRun::failed_error(path);
+                rows.finish(Err(("SSH_SFTP_TREE_CHANGED", err.message.clone())));
+                audit_elevated_change(Some(audit), "delete", path, false);
+                return Err(err);
+            }
             ServerRun::Fallback => {}
         }
     }
     let result = rows
-        .run(delete_recursive(&mut sftp, path, op.handle()))
+        .run(delete_recursive(&mut sftp, target, op.handle()))
         .await;
     rows.finish(
         result

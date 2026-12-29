@@ -28,10 +28,10 @@ export function useServerFormModel({ serverId, defaultGroupId, onBeforeLoad, onL
   const isCreate = serverId === null;
   const [state, dispatch] = useReducer(serverFormReducer, defaultGroupId, initialServerFormState);
   const [storedHostKeys, setStoredHostKeys] = useState<StoredHostKeyDto[] | null>(null);
-  // Spec 0039, Abschnitt 5.2: die Checkbox ist nur bedienbar, wenn ein
-  // Zweitmeinungs-Provider konfiguriert ist (dieselbe Voraussetzung wie
-  // beim Backend-`Session::injection_check_provider`) — sonst bliebe die
-  // Einstellung wirkungslos, ohne dass das sichtbar wäre.
+  // Spec 0039, section 5.2: the checkbox is only operable when a second-opinion
+  // provider is configured (the same precondition as the backend's
+  // `injection_check_provider`) — otherwise the setting would be ineffective
+  // without that being visible.
   const [secondOpinionAvailable, setSecondOpinionAvailable] = useState(false);
   const [clearingSudoPassword, setClearingSudoPassword] = useState(false);
   useEffect(() => {
@@ -42,6 +42,8 @@ export function useServerFormModel({ serverId, defaultGroupId, onBeforeLoad, onL
   const callbacks = useRef({ onBeforeLoad, onLoadError });
   callbacks.current = { onBeforeLoad, onLoadError };
 
+  /** (Re)loads the form: resets to empty defaults in create mode, otherwise
+   * loads the server and its stored host keys. */
   const loadServer = useCallback(() => {
     callbacks.current.onBeforeLoad();
     setStoredHostKeys(null);
@@ -68,6 +70,7 @@ export function useServerFormModel({ serverId, defaultGroupId, onBeforeLoad, onL
   const isLocal = state.loaded?.isLocal ?? false;
   const startDirectoryCheck = checkStartDirectory(state.startDirectory);
 
+  /** The save/test input from the current draft values. */
   const buildInput = (): ServerInput => ({
     name: state.name,
     host: state.host,
@@ -79,18 +82,17 @@ export function useServerFormModel({ serverId, defaultGroupId, onBeforeLoad, onL
     jumpHost: state.jumpHost,
     sudoPassword: state.sudoPassword === "" ? null : state.sudoPassword,
     postIngestPolicy: state.postIngestPolicy,
-    // Unabhängiger Review-Pass (Spec 0039): NICHT zusätzlich mit
-    // `secondOpinionAvailable` verknüpfen — sonst würde das Speichern eines
-    // Servers aus einem völlig anderen Grund (z. B. Umbenennen), während
-    // gerade kein Zweitmeinungs-Provider konfiguriert ist, eine zuvor
-    // gesetzte Einstellung still auf `false` zurücksetzen und beim späteren
-    // erneuten Konfigurieren des Providers nicht automatisch wiederkommen.
-    // Die Wirksamkeitsprüfung (Provider konfiguriert?) macht ohnehin das
-    // Backend (`Session::injection_check_provider`); die Checkbox hier ist
-    // nur bedienbar, nicht das gespeicherte Feld selbst gegated.
+    // Spec 0039: deliberately NOT combined with `secondOpinionAvailable` —
+    // otherwise saving a server for an unrelated reason (e.g. renaming) while
+    // no second-opinion provider is configured would silently reset a
+    // previously set value to `false`, and it would not come back when the
+    // provider is configured again. The backend checks effectiveness
+    // (`injection_check_provider`); only the checkbox is gated, not the
+    // stored field.
     aiInjectionCheckEnabled: state.aiInjectionCheckEnabled,
     sftpServerPath: state.sftpServerPath.trim() === "" ? null : state.sftpServerPath.trim(),
     elevationAllowed: state.elevationAllowed,
+    fileTransferOnly: state.fileTransferOnly,
     // Spec 0102: der lokale Pseudo-Server bietet das Feld nicht an.
     startDirectory: isLocal || !startDirectoryCheck.ok ? null : startDirectoryCheck.value,
   });
@@ -114,6 +116,7 @@ export function useServerFormModel({ serverId, defaultGroupId, onBeforeLoad, onL
     setPostIngestPolicy: (v: PostIngestPolicy) => setField("postIngestPolicy", v),
     setAiInjectionCheckEnabled: (v: boolean) => setField("aiInjectionCheckEnabled", v),
     setElevationAllowed: (v: boolean) => setField("elevationAllowed", v),
+    setFileTransferOnly: (v: boolean) => setField("fileTransferOnly", v),
     setSftpServerPath: (v: string) => setField("sftpServerPath", v),
     setStartDirectory: (v: string) => setField("startDirectory", v),
     setLocalNotes: (v: string) => setField("localNotes", v),

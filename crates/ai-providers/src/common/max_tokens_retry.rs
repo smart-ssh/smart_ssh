@@ -141,7 +141,7 @@ pub(crate) fn retry_stream(params: RetryParams) -> Pin<Box<dyn Stream<Item = AiE
                     // `max_tokens_override` is deliberately not capped at
                     // the model maximum for the first request; without the
                     // `.max(..)` an override above the maximum would be
-                    // silently halved here (Spec 0080, 0087 A2.1). The
+                    // silently lowered to the model maximum here (Spec 0080, 0087 A2.1). The
                     // retry then repeats the same value instead.
                     let doubled_and_capped = state
                         .max_tokens

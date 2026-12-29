@@ -1,6 +1,6 @@
 //! Server-Sent-Events-Framing, geteilt zwischen allen Providern
-//! (Aufgabenstellung Teil 2, Punkt 6 — die genaue SSE-Interpretation ist in
-//! der Spec nicht bis auf Byte-Ebene festgelegt).
+//! (die genaue SSE-Interpretation ist in der Spec nicht bis auf Byte-Ebene
+//! festgelegt).
 //!
 //! Nur das Zerlegen des Byte-Stroms in Frames (`event:`/`data:`-Zeilen,
 //! getrennt durch eine Leerzeile, siehe <https://html.spec.whatwg.org/multipage/server-sent-events.html>)
@@ -15,18 +15,19 @@ use std::time::Duration;
 use futures::{Stream, StreamExt};
 use ssh_manager_core::ai::AiError;
 
-/// Maximale Wartezeit auf den *nächsten* SSE-Frame, bevor ein Stream als
+/// Maximale Wartezeit auf den *nächsten Inhalts-Frame* (Keep-alives zählen
+/// nicht, siehe [`frame_is_content`]), bevor ein Stream als
 /// hängengeblieben gilt und mit einem Fehler statt endlos weiterzuwarten
-/// abgebrochen wird. `reqwest::Client::new()` (beide Provider) setzt
+/// abgebrochen wird. Ein `reqwest::Client` (siehe [`build_http_client`]) setzt
 /// standardmäßig **keinen** Timeout für einen laufenden Request — bricht
 /// die zugrunde liegende TCP-Verbindung nicht sauber ab (z. B. Netzwerk-
 /// Aussetzer, Server hält die Verbindung offen ohne weitere Daten zu
 /// senden), würde `AiProvider::send()` sonst nie ein `Done`/`Error`
-/// liefern und `run_chat_turn` (`crates/app-shell/src/orchestration.rs`)
+/// liefern und `run_chat_turn` (`crates/app-logic/src/orchestration/chat_turn.rs`)
 /// bliebe für immer auf `stream.next().await` hängen — für den Nutzer
 /// sichtbar als Chat, der ohne jede Fehlermeldung einfach nicht mehr
-/// antwortet. Bewusst als Inaktivitäts- statt Gesamt-Timeout (pro
-/// empfangenem Frame neu gestartet), damit eine legitime, aber lange
+/// antwortet. Bewusst als Inaktivitäts- statt Gesamt-Timeout (nur durch Inhalts-Frames
+/// neu gestartet, siehe [`CONTENT_TIMEOUT`]), damit eine legitime, aber lange
 /// laufende Antwort (viele Tool-Calls, große Ausgabe) nicht fälschlich
 /// abgebrochen wird, solange der Provider weiterhin Daten schickt.
 pub(crate) const SSE_INACTIVITY_TIMEOUT: Duration = Duration::from_secs(120);
@@ -46,24 +47,17 @@ pub(crate) fn frame_is_content(frame: &SseFrame) -> bool {
     !frame.data.trim().is_empty() && frame.event.as_deref() != Some("ping")
 }
 
-/// Bug-Diagnose "KI antwortet nicht" (2026-09, Nutzerbericht): ein
-/// Live-Repro zeigte einen Fall, in dem [`SSE_INACTIVITY_TIMEOUT`] (oben)
-/// NICHT griff — ein 90s-`tokio::time::timeout` ist rein anwendungsseitig
-/// und unabhängig von TCP, sollte also unabhängig vom Verbindungszustand
-/// zuverlässig nach 90s auslösen; trotzdem blieb eine Anfrage nach einem
-/// kurzen, vom Nutzer selbst bemerkten Netzwerk-Aussetzer über mehrere
-/// Minuten ohne jede Log-Zeile hängen (nicht mal die für `SSE_INACTIVITY_
-/// TIMEOUT` selbst). Naheliegendste Erklärung: eine im Verbindungs-Pool
-/// wiederverwendete Verbindung, die während des Aussetzers "leise" starb —
-/// ohne aktives TCP-Keepalive kann das Betriebssystem eine solche tote,
-/// aber nie per FIN/RST geschlossene Verbindung u. U. sehr lange (deutlich
-/// über 90s) nicht erkennen, was das Lesen der Antwort blockiert, bevor der
-/// eigentliche Anfrage-Code (der die 90s-Zeitschranke setzt) überhaupt
-/// wieder zum Zug kommt. `tcp_keepalive` lässt das Betriebssystem tote
-/// Verbindungen stattdessen selbst aktiv erkennen (Sonden alle 15s), als
-/// zusätzliche, von der eigenen Zeitschranke unabhängige Verteidigungslinie
-/// — behebt nicht zwingend die volle Ursache, verkleinert aber das
-/// Zeitfenster für dieses Verhalten erheblich.
+/// HTTP-Client mit TCP-Keepalive (Sonden alle 15s).
+///
+/// [`SSE_INACTIVITY_TIMEOUT`] ist eine rein anwendungsseitige Zeitschranke,
+/// kommt aber nur zum Zug, wenn der Anfrage-Code läuft. Eine im
+/// Verbindungs-Pool wiederverwendete Verbindung, die nach einem
+/// Netzwerk-Aussetzer "leise" starb (nie per FIN/RST geschlossen), kann das
+/// Betriebssystem ohne Keepalive sehr lange (deutlich über 120s) nicht
+/// erkennen; das Lesen der Antwort blockiert dann. `tcp_keepalive` lässt
+/// das Betriebssystem tote Verbindungen selbst erkennen — eine von der
+/// eigenen Zeitschranke unabhängige zusätzliche Verteidigungslinie, die das
+/// Zeitfenster verkleinert.
 pub(crate) fn build_http_client() -> Result<reqwest::Client, AiError> {
     finish_client(new_client_builder().tcp_keepalive(Duration::from_secs(15)))
 }
@@ -141,7 +135,7 @@ fn parse_frame(text: &str) -> Option<SseFrame> {
             data_lines.push(rest.strip_prefix(' ').unwrap_or(rest));
         }
         // Andere Felder (id:, retry:, Kommentarzeilen ab ":") sind für
-        // beide APIs irrelevant und werden bewusst ignoriert.
+        // alle Provider irrelevant und werden bewusst ignoriert.
     }
     if event.is_none() && data_lines.is_empty() {
         return None;
@@ -156,45 +150,32 @@ fn parse_frame(text: &str) -> Option<SseFrame> {
 /// sind also schon da) begrenzt durch [`SSE_INACTIVITY_TIMEOUT`], statt mit
 /// `response.text().await` unbegrenzt zu warten.
 ///
-/// Bug-Diagnose ("AI-Provider-Aufruf kann unbegrenzt hängen (kein Log, kein
-/// Fehler)", 2026-09): `AiProvider::send()` schützt den *Verbindungsaufbau*
-/// (`tokio::time::timeout(SSE_INACTIVITY_TIMEOUT, send)`, s. oben) und das
-/// *Frame-Lesen* (`process_frame_stream`) bereits gegen ein hängendes
-/// Gegenüber — aber an vier Stellen (429-Retry- und allgemeiner Fehler-Zweig
-/// in `anthropic.rs`/`openai_compatible.rs`) wurde der Fehler-Body direkt
-/// mit `response.text().await.unwrap_or_default()` gelesen, VOR dem
-/// jeweiligen Log-Aufruf. Ein Server/Proxy, der die Header eines
-/// Fehlerstatus sofort schickt, den Body danach aber hängen lässt (anders
-/// als ein Verbindungsaufbau, der schlicht nie antwortet — hier antwortet
-/// der Server ja bereits, nur unvollständig), lief an diesen vier Stellen
-/// nie in einen der beiden bestehenden Timeouts: der Request selbst war ja
-/// bereits erfolgreich `send()`-et (Header liegen vor), und
-/// `sse_frame_stream`/`process_frame_stream` werden für einen
-/// Fehler-Response nie erreicht (`if !response.status().is_success()`
-/// kommt VOR `event_stream_from_response`). Ergebnis: `.await` ohne
-/// jede obere Schranke — exakt das gemeldete Symptom (Chat antwortet nicht,
-/// kein Log-Eintrag, weil der Log-Aufruf erst NACH diesem `.await` steht).
+/// Warum das nötig ist: `AiProvider::send()` schützt den *Verbindungsaufbau*
+/// (`tokio::time::timeout(SSE_INACTIVITY_TIMEOUT, send)` in
+/// `common::http_retry::send_with_retry`) und das
+/// *Frame-Lesen* (`common::frame_loop::process_frame_stream`) gegen ein
+/// hängendes Gegenüber. Ein Fehler-Response liegt dazwischen: seine Header
+/// sind da, `sse_frame_stream` wird für ihn nie erreicht, und ein
+/// Server/Proxy, der den Body danach hängen lässt, würde `response.text()`
+/// ohne jede obere Schranke blockieren — der Chat antwortet nicht, und der
+/// Log-Aufruf, der erst nach dem Lesen steht, schreibt nichts.
 ///
-/// Fix bewusst minimal: denselben, bereits etablierten
-/// [`SSE_INACTIVITY_TIMEOUT`]-Wert auch aufs Body-Lesen anwenden, kein
-/// neuer Timeout-Wert, kein neuer Mechanismus. Ein Timeout wird wie ein
-/// gewöhnlicher Lesefehler behandelt (leerer String) — dieselbe Semantik,
-/// die `.unwrap_or_default()` an diesen Stellen ohnehin schon für einen
-/// echten `reqwest::Error` beim Body-Lesen hatte, keine neue `AiError`-
-/// Variante nötig. Konsequenzen bewusst in Kauf genommen: der
-/// allgemeine Fehler-Zweig verliert im Timeout-Fall etwas Body-Detail in
-/// `map_http_status(status, "")`, terminiert aber diesen EINEN Lesevorgang
-/// nach ≤90s statt nie, und der Log-Aufruf (das eigentliche Ziel — Spec
+/// Deshalb gilt hier derselbe [`SSE_INACTIVITY_TIMEOUT`]-Wert wie beim
+/// Frame-Lesen, kein eigener Timeout-Wert. Ein Timeout wird wie ein
+/// gewöhnlicher Lesefehler behandelt (leerer String, wie bei einem
+/// `reqwest::Error` beim Body-Lesen), es gibt keine eigene `AiError`-
+/// Variante dafür. Folge: der allgemeine Fehler-Zweig verliert im
+/// Timeout-Fall Body-Detail in `map_http_status(status, "")`, das Lesen
+/// endet aber nach ≤120s statt nie, und der Log-Aufruf (das eigentliche Ziel — Spec
 /// 0049, Fund 2: "kein Fehler ohne Log-Spur") wird garantiert erreicht.
 /// (Für den 429-Retry-Zweig gilt eine engere Schranke, s.
-/// [`read_error_body_with_timeout_capped`] unten — spec-reviewer-Fund,
-/// Review dieses Schritts.)
+/// [`read_error_body_with_timeout_capped`] unten.)
 ///
 /// Nimmt bewusst das `Future` von `response.text()` entgegen statt der
 /// `reqwest::Response` selbst — dadurch lässt sich das Timeout-Verhalten
 /// direkt mit einer synthetischen, nie auflösenden Future testen (s.
 /// Testmodul unten), exakt dasselbe Muster wie
-/// `anthropic::process_frame_stream`s `#[tokio::test(start_paused = true)]`
+/// `common::frame_loop::process_frame_stream`s `#[tokio::test(start_paused = true)]`
 /// -Test für den bereits bestehenden Frame-Lese-Timeout — ganz ohne echten
 /// HTTP-Request/Mock-Server oder eine für Tests künstlich verkürzte
 /// Timeout-Konstante.
@@ -209,15 +190,13 @@ pub(crate) async fn read_error_body_with_timeout(
 /// dessen `cap` das noch verbleibende Spec-0051-Gesamtretry-Zeitbudget
 /// (`crate::retry::MAX_TOTAL_RETRY_TIME`, 20s) ist.
 ///
-/// Spec-reviewer-Fund (Review dieses Schritts): ohne diese engere Schranke
-/// könnte ein hängender Body in JEDEM 429-Retry-Versuch bis zu volle 90s
-/// kosten, bevor der Fall in den allgemeinen Fehler-Zweig durchfällt und
-/// dort NOCH EINMAL bis zu 90s liest — Worst Case ~180s statt der im
-/// Doc-Kommentar oben behaupteten "≤90s", und das untergräbt genau die
-/// 20s-Gesamtretry-Deckelung aus Spec 0051 ("kein minutenlanger,
-/// unsichtbarer Stillstand mitten im Chat-Turn"). Mit `cap = remaining`
-/// kann ein hängender Body den 429-Zweig nur noch innerhalb des ohnehin
-/// vorgesehenen Retry-Zeitbudgets aufhalten, nicht darüber hinaus.
+/// Ohne diese engere Schranke könnte ein hängender Body in JEDEM
+/// 429-Retry-Versuch bis zu volle 120s kosten, bevor der Fall in den
+/// allgemeinen Fehler-Zweig durchfällt und dort noch einmal bis zu 120s
+/// liest (Worst Case ~240s) — das untergräbt die 20s-Gesamtretry-Deckelung
+/// aus Spec 0051 ("kein minutenlanger, unsichtbarer Stillstand mitten im
+/// Chat-Turn"). Mit `cap = remaining` hält ein hängender Body den
+/// 429-Zweig nur innerhalb des vorgesehenen Retry-Zeitbudgets auf.
 pub(crate) async fn read_error_body_with_timeout_capped(
     body_future: impl std::future::Future<Output = reqwest::Result<String>>,
     cap: Duration,
@@ -281,13 +260,12 @@ pub(crate) fn periodic_frames(
 mod tests {
     use super::*;
 
-    // --- read_error_body_with_timeout (Bug-Diagnose "AI-Provider-Aufruf
-    // kann unbegrenzt hängen", 2026-09) -------------------------------
+    // --- read_error_body_with_timeout ------------------------------------
     //
     // `#[tokio::test(start_paused = true)]`: dasselbe Muster wie
     // `anthropic::tests::test_inactivity_timeout_yields_network_error_
     // instead_of_hanging_forever` — Tokios virtuelle Uhr startet
-    // angehalten, `tokio::time::timeout` wartet dadurch nicht real 90
+    // angehalten, `tokio::time::timeout` wartet dadurch nicht real 120
     // Sekunden, sondern die Uhr springt automatisch vor, sobald nichts
     // anderes mehr lauffähig ist. Testet damit den echten
     // `SSE_INACTIVITY_TIMEOUT`-Wert (keine für den Test verkürzte
@@ -321,11 +299,10 @@ mod tests {
         assert_eq!(result, "Bad Request");
     }
 
-    /// Regressionstest, spec-reviewer-Fund (Review dieses Schritts): ohne
-    /// [`read_error_body_with_timeout_capped`] konnte ein hängender Body im
-    /// 429-Retry-Zweig bis zu den vollen 90s von `SSE_INACTIVITY_TIMEOUT`
-    /// kosten — und danach im allgemeinen Fehler-Zweig NOCHMAL bis zu 90s,
-    /// macht ~180s statt der beabsichtigten Deckelung durch das
+    /// Ohne [`read_error_body_with_timeout_capped`] könnte ein hängender Body im
+    /// 429-Retry-Zweig bis zu den vollen 120s von `SSE_INACTIVITY_TIMEOUT`
+    /// kosten — und danach im allgemeinen Fehler-Zweig NOCHMAL bis zu 120s,
+    /// macht ~240s statt der beabsichtigten Deckelung durch das
     /// verbleibende Spec-0051-Retry-Zeitbudget (`remaining`, hier
     /// stellvertretend 5s). Prüft per virtueller Uhr, dass tatsächlich die
     /// KÜRZERE Schranke (`cap`, nicht `SSE_INACTIVITY_TIMEOUT`) greift —
@@ -347,7 +324,7 @@ mod tests {
         assert_eq!(
             elapsed, cap,
             "sollte nach der kürzeren `cap` (5s) abbrechen, nicht erst nach \
-             der vollen SSE_INACTIVITY_TIMEOUT (90s)"
+             der vollen SSE_INACTIVITY_TIMEOUT (120s)"
         );
     }
 

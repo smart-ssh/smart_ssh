@@ -29,12 +29,12 @@ use ssh_manager_core::ai::{
     WebSource,
 };
 
-use crate::action::parameters_json_schema;
+use crate::action::tool_parameters_json_schema;
 use crate::common::frame_loop::{self, FrameHandler};
 use crate::common::max_tokens_retry::{
     retry_stream_with_overload, ConnectFn, RawEvent, RetryParams,
 };
-use crate::common::prompt_format::{message_content_text, role_str};
+use crate::common::prompt_format::{history_entry_text, role_label};
 use crate::error::{classify_provider_error, ProviderErrorInfo};
 use crate::fallback::fallback_system_prompt_addition;
 use crate::openai_common::{
@@ -50,6 +50,19 @@ const MAX_TOKENS_FIELD: &str = "max_output_tokens";
 /// searches) per request, sent as `max_tool_calls`. Function tools are not
 /// counted by the provider, so this is the search limit.
 const WEB_TOOL_MAX_CALLS: u32 = 5;
+
+/// Responses-API function tool for one action.
+pub(crate) fn responses_tool_definition(action: &ssh_manager_core::ai::ActionSchema) -> Value {
+    json!({
+        "type": "function",
+        "name": action.name,
+        "description": action.description,
+        "parameters": tool_parameters_json_schema(action),
+        // Responses defaults to strict schemas; the
+        // Chat Completions path never used them.
+        "strict": false,
+    })
+}
 
 /// The provider-side web search tool. Position: always first in the tool
 /// list, so the tool set depends only on the provider and the setting.
@@ -111,12 +124,12 @@ impl OpenAiResponsesProvider {
             .history
             .iter()
             .map(|message| {
-                let parts = crate::content::message_parts(&message.content, message_content_text);
+                let parts = crate::content::message_parts(&message.content, history_entry_text);
                 // Issue #470: text-only keeps the plain string form;
                 // image/PDF attachments become `input_*` content parts.
                 let content =
                     crate::content::text_or_blocks(&parts, crate::content::responses_block);
-                json!({"role": role_str(message.role), "content": content})
+                json!({"role": role_label(message.role), "content": content})
             })
             .collect();
         let max_tokens = context
@@ -143,17 +156,12 @@ impl OpenAiResponsesProvider {
                 tools.push(web_tool_definition());
                 body["max_tool_calls"] = json!(WEB_TOOL_MAX_CALLS);
             }
-            tools.extend(context.available_actions.iter().map(|action| {
-                json!({
-                    "type": "function",
-                    "name": action.name,
-                    "description": action.description,
-                    "parameters": parameters_json_schema(action),
-                    // Responses defaults to strict schemas; the
-                    // Chat Completions path never used them.
-                    "strict": false,
-                })
-            }));
+            tools.extend(
+                context
+                    .available_actions
+                    .iter()
+                    .map(responses_tool_definition),
+            );
             body["tools"] = Value::Array(tools);
         }
         body
@@ -619,6 +627,7 @@ impl ResponsesHandler {
     ) -> Self {
         Self {
             state: OpenAiStreamState::new(
+                "openai_responses",
                 native_tool_calling,
                 request_id,
                 api_key,
@@ -903,6 +912,76 @@ mod attachment_tests {
         assert!(!events
             .iter()
             .any(|e| matches!(e, RawEvent::Public(AiEvent::Error(_)))));
+    }
+}
+
+#[cfg(test)]
+mod issue_2048_tests {
+    use super::*;
+    use futures::StreamExt;
+
+    async fn run(frames: &[&str], id: Uuid) {
+        let frames: Vec<Result<SseFrame, reqwest::Error>> = frames
+            .iter()
+            .map(|d| {
+                Ok(SseFrame {
+                    event: None,
+                    data: (*d).to_string(),
+                })
+            })
+            .collect();
+        let frames: Pin<Box<dyn Stream<Item = Result<SseFrame, reqwest::Error>> + Send>> =
+            Box::pin(futures::stream::iter(frames));
+        let _: Vec<RawEvent> = frame_stream(frames, true, id, String::new(), Vec::new(), None)
+            .collect()
+            .await;
+    }
+
+    /// A Responses stream with usage logs one line with the final numbers; a
+    /// stream without usage, or one that ends before `response.completed`,
+    /// logs none.
+    #[tokio::test]
+    async fn test_responses_usage_is_logged_once_and_only_when_reported() {
+        crate::test_support::install_test_subscriber_once();
+        crate::test_support::clear_log_buffer();
+        let request_id = Uuid::new_v4();
+        run(
+            &[
+                r#"{"type":"response.output_text.delta","delta":"SECRET-ANSWER-TEXT"}"#,
+                r#"{"type":"response.completed","response":{"model":"m-2","service_tier":"default","usage":{"input_tokens":10,"output_tokens":4,"input_tokens_details":{"cached_tokens":3},"output_tokens_details":{"reasoning_tokens":2}}}}"#,
+            ],
+            request_id,
+        )
+        .await;
+        let lines = crate::test_support::usage_log_fields();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let f = &lines[0];
+        assert_eq!(f["request_id"], request_id.to_string());
+        assert_eq!(f["provider"], "openai_responses");
+        assert_eq!(f["input_tokens"], 10);
+        assert_eq!(f["output_tokens"], 4);
+        assert_eq!(f["cache_read_tokens"], 3);
+        assert_eq!(f["reasoning_tokens"], 2);
+        assert_eq!(f["response_model"], "m-2");
+        assert_eq!(f["service_tier"], "default");
+        assert!(!f.contains_key("web_search_requests"));
+        for key in f.keys() {
+            assert!(crate::test_support::USAGE_LOG_FIELD_NAMES.contains(&key.as_str()));
+        }
+        assert!(!format!("{f:?}").contains("SECRET-ANSWER-TEXT"));
+
+        crate::test_support::clear_log_buffer();
+        run(
+            &[r#"{"type":"response.completed","response":{}}"#],
+            Uuid::new_v4(),
+        )
+        .await;
+        run(
+            &[r#"{"type":"response.output_text.delta","delta":"x"}"#],
+            Uuid::new_v4(),
+        )
+        .await;
+        assert!(crate::test_support::usage_log_fields().is_empty());
     }
 }
 

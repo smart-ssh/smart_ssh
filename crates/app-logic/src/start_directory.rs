@@ -5,7 +5,7 @@
 //! start_directory`]) wird **einmal pro Sitzung** per SFTP `stat` geprüft;
 //! Terminal und Dateibrowser teilen dieses eine Ergebnis und genau einen
 //! Hinweis, falls das Verzeichnis fehlt. Fehlt es (oder ist es nicht
-//! erreichbar), starten beide wie bisher im Home — die Sitzung selbst
+//! erreichbar), starten beide im Home — die Sitzung selbst
 //! scheitert daran nie.
 //!
 //! **Kein Teil des KI-Ausführungspfads.** `orchestration`/`action_exec`,
@@ -21,12 +21,12 @@ use tokio::sync::OnceCell;
 use ssh_manager_core::profiles::{start_directory_cd_command, start_directory_sftp_path};
 use ssh_manager_core::ssh::{InteractiveShell, PtySize, SshError};
 
-use crate::session::Session;
+use crate::session::{OpenedOn, Session};
 
 /// Ergebnis der einmaligen Prüfung des Startverzeichnisses einer Sitzung.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartDirectoryResolution {
-    /// Kein Startverzeichnis konfiguriert — alles wie bisher.
+    /// Kein Startverzeichnis konfiguriert — Terminal und Dateibrowser starten im Home.
     NotSet,
     /// Konfiguriert und als Verzeichnis erreichbar.
     Found { configured: String },
@@ -90,6 +90,8 @@ pub async fn resolve(session: &Session) -> &StartDirectoryResolution {
         .await
 }
 
+/// Ob `sftp_path` per SFTP `stat` als Verzeichnis erreichbar ist; `false` auch,
+/// wenn sich der SFTP-Kanal nicht öffnen lässt.
 async fn directory_exists(session: &Session, sftp_path: &str) -> bool {
     if crate::orchestration::ensure_sftp_open(session)
         .await
@@ -119,8 +121,9 @@ fn take_missing_notice(session: &Session, resolution: &StartDirectoryResolution)
 }
 
 /// Für `open_terminal`: die Zeile, die nach dem Shell-Start sichtbar ins PTY
-/// geschrieben wird (`None`, wenn nichts konfiguriert oder das Verzeichnis
-/// fehlt), und ggf. der einmalige Hinweis.
+/// geschrieben wird (`None`, wenn nichts konfiguriert ist, das Verzeichnis
+/// fehlt oder der gespeicherte Wert ein Steuerzeichen enthält), und ggf. der
+/// einmalige Hinweis.
 pub(crate) async fn terminal_start(session: &Session) -> (Option<String>, Option<String>) {
     let resolution = resolve(session).await;
     let command = match resolution {
@@ -146,21 +149,21 @@ pub struct TerminalStartDto {
 
 /// Öffnet die interaktive Shell dieser Sitzung und wechselt — falls ein
 /// vorhandenes Startverzeichnis konfiguriert ist — sichtbar dorthin, indem
-/// nach dem Start der Login-Shell die `cd`-Zeile ins PTY geschrieben wird
-/// (Issue-Entscheidung 1). Die Shell-Anfrage selbst bleibt unverändert.
+/// nach dem Start der Login-Shell die `cd`-Zeile ins PTY geschrieben wird;
+/// die Shell-Anfrage selbst ist dieselbe wie ohne Startverzeichnis.
 ///
-/// Scheitert nur, wenn die Shell sich nicht öffnen lässt — wie bisher. Ein
-/// fehlendes Startverzeichnis ist kein Fehler, sondern ein Hinweis im
-/// Ergebnis; scheitert das Schreiben der `cd`-Zeile, bleibt die Shell im
-/// Home und es wird nur protokolliert.
+/// Scheitert nur, wenn die Shell sich nicht öffnen lässt (oder schon als
+/// nicht verfügbar bekannt ist: dann ohne Versuch, issue #1666); der Ausgang
+/// wird in den Capabilities der Sitzung vermerkt. Ein fehlendes
+/// Startverzeichnis ist kein Fehler, sondern ein Hinweis im Ergebnis;
+/// scheitert das Schreiben der `cd`-Zeile, bleibt die Shell im Home und es
+/// wird nur protokolliert. Das Ergebnis trägt auch die Verbindung, auf der
+/// die Shell geöffnet wurde (issue #2219).
 pub async fn open_shell_in_start_directory(
     session: &Session,
     size: PtySize,
-) -> Result<(Box<dyn InteractiveShell>, TerminalStartDto), SshError> {
-    let mut shell = {
-        let mut transport = session.transport.lock().await;
-        transport.open_shell(size).await?
-    };
+) -> Result<(Box<dyn InteractiveShell>, TerminalStartDto, OpenedOn), SshError> {
+    let (mut shell, opened_on) = session.open_shell_on(size).await?;
     // Sperrreihenfolge: docs/architecture.md, "Lock hierarchy of a session".
     // Erst nach dem Öffnen: die Prüfung braucht den Transport-Lock für den
     // SFTP-Kanal selbst, und der Hinweis soll nur verbraucht werden, wenn es
@@ -175,7 +178,7 @@ pub async fn open_shell_in_start_directory(
             );
         }
     }
-    Ok((shell, TerminalStartDto { missing_directory }))
+    Ok((shell, TerminalStartDto { missing_directory }, opened_on))
 }
 
 /// Für den Dateibrowser: Startpfad und ggf. der einmalige Hinweis.
@@ -284,6 +287,8 @@ pub(crate) mod test_stubs {
                 owner: None,
                 group: None,
                 is_symlink: false,
+                is_regular_file: Some(!is_dir),
+                size_reported: true,
             })
         }
         async fn lstat(&mut self, _: &str) -> Result<RemoteEntry, SshError> {
@@ -302,6 +307,24 @@ pub(crate) mod test_stubs {
             unreachable!()
         }
         async fn create_file_exclusive(&mut self, _: &str) -> Result<(), SshError> {
+            unreachable!()
+        }
+        async fn create_file_exclusive_writer(
+            &mut self,
+            _: &str,
+        ) -> Result<
+            Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>,
+            ssh_manager_core::ssh::SshError,
+        > {
+            unreachable!()
+        }
+        async fn create_file_writer(
+            &mut self,
+            _: &str,
+        ) -> Result<
+            Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>,
+            ssh_manager_core::ssh::SshError,
+        > {
             unreachable!()
         }
         async fn remove_dir(&mut self, _: &str) -> Result<(), SshError> {
@@ -326,6 +349,7 @@ pub(crate) mod test_stubs {
 
 #[cfg(test)]
 mod tests {
+    use crate::session::ShellCapability;
     use std::sync::{Arc, Mutex as StdMutex};
 
     use async_trait::async_trait;
@@ -386,6 +410,12 @@ mod tests {
             written: written.clone(),
         }))
         .with_start_directory(configured.map(str::to_string));
+        // The transport runs no command (an SFTP-only server): no exec
+        // fallback is tried when the SFTP channel is not there.
+        session.set_capabilities_for_tests(crate::session::SessionCapabilities {
+            exec: false,
+            ..crate::session::SessionCapabilities::ASSUMED
+        });
         if let Some(sftp) = sftp {
             session.set_sftp_for_tests(Box::new(sftp)).await;
         }
@@ -402,6 +432,32 @@ mod tests {
 
     const SIZE: PtySize = PtySize { cols: 80, rows: 24 };
 
+    /// Issue #1666: with the shell known to be unavailable no channel is
+    /// opened (`ShellOnlyTransport::open_shell` would succeed).
+    #[tokio::test]
+    async fn unavailable_shell_is_not_opened() {
+        let (session, written) = session_recording(None, None).await;
+        session.set_capabilities_for_tests(crate::session::SessionCapabilities {
+            shell: ShellCapability::Unavailable,
+            exec: false,
+            ..crate::session::SessionCapabilities::ASSUMED
+        });
+        let err = open_shell_in_start_directory(&session, SIZE)
+            .await
+            .err()
+            .expect("must fail");
+        assert_eq!(err.code(), "SSH_SHELL_UNAVAILABLE");
+        assert!(written.lock().unwrap().is_empty());
+    }
+
+    /// Issue #1666: an opened shell is recorded as available.
+    #[tokio::test]
+    async fn opened_shell_is_recorded_as_available() {
+        let (session, _written) = session_recording(None, None).await;
+        open_shell_in_start_directory(&session, SIZE).await.unwrap();
+        assert_eq!(session.capabilities().shell, ShellCapability::Available);
+    }
+
     #[tokio::test]
     async fn terminal_writes_visible_cd_line_into_the_shell() {
         let (session, written) = session_recording(
@@ -409,7 +465,7 @@ mod tests {
             Some(stub(&["/srv/it's my app"], &[])),
         )
         .await;
-        let (_shell, dto) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
+        let (_shell, dto, _) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
         assert_eq!(written_text(&written), "cd -- '/srv/it'\\''s my app'\r");
         assert_eq!(dto.missing_directory, None);
     }
@@ -417,7 +473,7 @@ mod tests {
     #[tokio::test]
     async fn terminal_without_start_directory_writes_nothing() {
         let (session, written) = session_recording(None, Some(stub(&[], &[]))).await;
-        let (_shell, dto) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
+        let (_shell, dto, _) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
         assert_eq!(written_text(&written), "");
         assert_eq!(dto.missing_directory, None);
     }
@@ -425,11 +481,11 @@ mod tests {
     #[tokio::test]
     async fn terminal_with_missing_start_directory_stays_home_and_reports_it_once() {
         let (session, written) = session_recording(Some("/gone"), Some(stub(&[], &[]))).await;
-        let (_shell, dto) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
+        let (_shell, dto, _) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
         assert_eq!(written_text(&written), "");
         assert_eq!(dto.missing_directory.as_deref(), Some("/gone"));
         // Ein zweites Terminal (z. B. nach Neuladen) zeigt keinen zweiten Hinweis.
-        let (_shell, dto) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
+        let (_shell, dto, _) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
         assert_eq!(dto.missing_directory, None);
     }
 
@@ -460,7 +516,7 @@ mod tests {
             session_recording(Some("/srv/X"), Some(stub(&["/srv/X"], &[]))).await;
         let transform = Arc::new(Counting(StdMutex::new(0)));
         session.set_outgoing_transform_for_tests(Some(transform.clone()));
-        let (_shell, _dto) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
+        let (_shell, _dto, _) = open_shell_in_start_directory(&session, SIZE).await.unwrap();
         assert_eq!(written_text(&written), "cd -- '/srv/X'\r");
         assert_eq!(*transform.0.lock().unwrap(), 0);
     }

@@ -72,5 +72,5 @@ export const onSpeechPartialText = (
 export const speechModelSizeMib = (info: SpeechModelInfo): number =>
   Math.ceil(info.total_size / (1024 * 1024));
 
-/** Display name of a model; Whisper models keep their plain id. */
+/** Id of the Parakeet model; the Whisper models use plain ids (`base`, `small`, …). */
 export const SPEECH_MODEL_PARAKEET = "parakeet_v3";

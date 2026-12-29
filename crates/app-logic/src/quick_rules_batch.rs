@@ -60,13 +60,25 @@ mod tests {
     use ssh_manager_core::filter::Scope;
 
     async fn new_store() -> (tempfile::TempDir, SqlitePolicyStore) {
+        let (dir, store, _) = new_store_with_server().await;
+        (dir, store)
+    }
+
+    /// Also holds one server row, for server-scoped rules (issue #2081).
+    async fn new_store_with_server() -> (
+        tempfile::TempDir,
+        SqlitePolicyStore,
+        ssh_manager_core::shared::ServerId,
+    ) {
+        use ssh_manager_core::profiles::ProfileStore;
         let dir = tempfile::tempdir().unwrap();
-        let store =
+        let profiles =
             persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
                 .await
-                .unwrap()
-                .policy_store();
-        (dir, store)
+                .unwrap();
+        let server = ssh_manager_core::testing::ServerBuilder::new().build();
+        profiles.create_server(&server).await.unwrap();
+        (dir, profiles.policy_store(), server.id)
     }
 
     fn staged(value: &str, scope: Scope) -> crate::dto::StagedRuleDto {
@@ -81,8 +93,8 @@ mod tests {
 
     #[tokio::test]
     async fn batch_stores_rules_with_different_scopes() {
-        let (_dir, store) = new_store().await;
-        let server = Scope::Server(ssh_manager_core::shared::ServerId::new());
+        let (_dir, store, server_id) = new_store_with_server().await;
+        let server = Scope::Server(server_id);
         let ids = create_quick_rules_batch(
             &store,
             vec![
@@ -98,6 +110,24 @@ mod tests {
         assert_eq!(all.len(), 3);
         assert!(all.iter().any(|r| r.scope == server));
         assert!(all.iter().any(|r| r.scope == Scope::Tag("prod".into())));
+    }
+
+    /// Issue #2081: one rule for a missing server refuses the whole batch.
+    #[tokio::test]
+    async fn test_issue_2081_batch_with_a_missing_server_stores_nothing() {
+        let (_dir, store, _) = new_store_with_server().await;
+        let gone = Scope::Server(ssh_manager_core::shared::ServerId::new());
+        let err = create_quick_rules_batch(
+            &store,
+            vec![staged("ls *", Scope::Global), staged("git *", gone)],
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            crate::error::CommandError::from(err).code,
+            Some("FILTER_RULE_SERVER_NOT_FOUND")
+        );
+        assert!(store.list_all().await.unwrap().is_empty());
     }
 
     #[tokio::test]

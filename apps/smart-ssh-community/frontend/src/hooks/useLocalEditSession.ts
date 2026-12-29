@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import i18next from "i18next";
-import { openPath } from "@tauri-apps/plugin-opener";
 import { detectFallbackPlatform, platformCapabilities } from "../lib/platform";
 import {
   closeEditSession,
   commandErrorCode,
   commandErrorMessage,
   localFileMtime,
+  openEditCopy,
   readLocalTextPreview,
   sftpOpenForEditing,
   sftpReadText,
@@ -14,7 +14,10 @@ import {
   sftpUpload,
 } from "../api/api";
 import { translateErrorCode } from "../api/errorCodes";
-import { appForFileName, loadFileTypeApps } from "../settings/fileTypeSettings";
+import {
+  type FileTypeAppSettings,
+  loadFileTypeApps,
+} from "../settings/fileTypeSettings";
 import { classifyPreviewReadFailure, type PreviewReadFailure } from "../lib/previewReadFailure";
 import type { RemoteEntryDto } from "../api/types";
 
@@ -54,6 +57,13 @@ export interface UploadOffer {
   remoteChangedSinceDownload: boolean;
 }
 
+/** Whether `text` has only ASCII characters (an extension outside ASCII is
+ * folded differently by the system and the backend). */
+function isAscii(text: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return /^[\x00-\x7f]*$/.test(text);
+}
+
 /**
  * Spec 0054, Teil 4: "Lokal öffnen → bearbeiten → Upload anbieten". Hält
  * genau EINE aktive Bearbeitung gleichzeitig (bewusste Vereinfachung — der
@@ -74,12 +84,9 @@ export function useLocalEditSession(sessionId: string) {
     }
   }, []);
 
-  // Sauberes Ende beim Unmount (Spec 0054, Teil 4, Punkt 6) — falls der
-  // Nutzer den Dateibrowser-Tab schließt, statt den Flow selbst zu
-  // beenden. Zusätzliches Netz: `disconnect()` im Backend räumt beim
-  // Trennen der Verbindung ohnehin den ganzen Editier-Temp-Ordner dieser
-  // Session auf (s. dortiger Kommentar) — dieser Aufräumvorgang hier ist
-  // der schnellere, gezielte Weg für genau diese eine Datei.
+  // On unmount (the user closes the file browser tab without ending the flow)
+  // only the polling stops. The edit copy itself is removed when the backend's
+  // `disconnect()` cleans up this session's whole edit temp folder.
   useEffect(() => stopPolling, [stopPolling]);
 
   const poll = useCallback(
@@ -96,6 +103,9 @@ export function useLocalEditSession(sessionId: string) {
   );
 
   const startEditing = useCallback(
+    // Downloads the edit copy (as `elevatedUser` if set), opens it in the
+    // external program where the platform has one, and starts polling it.
+    // Rejects when download or open fails.
     async (entry: RemoteEntryDto, elevatedUser: string | null = null) => {
       // Ein bereits laufender Flow wird zuerst sauber beendet (s.
       // Moduldoc-Kommentar — nur eine aktive Bearbeitung gleichzeitig).
@@ -104,26 +114,39 @@ export function useLocalEditSession(sessionId: string) {
         closeEditSession(sessionId, session.localPath).catch(() => {});
       }
 
-      // Der Fehler selbst wird weitergereicht (Sache des Aufrufers,
-      // `FileBrowserPanel`s bestehende `setError`-Anzeige — dieser Hook
-      // bleibt UI-frei, s. Moduldoc-Kommentar zu `buildUploadOffer`), aber
-      // NACH einem erfolgreichen Download muss ein späterer Fehlschlag
-      // (z. B. `openPath`: "Programm nicht gefunden") die bereits
-      // heruntergeladene Temp-Kopie wieder aufräumen — sonst bliebe sie
-      // für immer liegen, weil ohne gesetzten Session-State kein Weg mehr
-      // existiert, `close_edit_session` später dafür auszulösen
-      // (Spec-Reviewer-Fund, Spec 0054, Review des Gesamtpakets: "Temp-
-      // Datei-Leichen im Fehlerpfad").
+      // Errors are rethrown for the caller to show (this hook stays UI-free,
+      // see `buildUploadOffer`). But once the download succeeded, a later
+      // failure (e.g. `openPath`: program not found) must remove the already
+      // downloaded temp copy: without session state nothing could trigger
+      // `close_edit_session` for it afterwards.
       const editSession = await sftpOpenForEditing(sessionId, entry.path, elevatedUser);
       try {
         remoteModifiedAtDownloadRef.current = editSession.remoteModified;
 
-        const apps = await loadFileTypeApps().catch(() => ({}));
-        const appPath = appForFileName(apps, entry.name) ?? undefined;
         // Issue #679: no external program on Android — the panel shows the
         // app's own editor on the edit copy instead.
         if (platformCapabilities(detectFallbackPlatform()).externalEditor) {
-          await openPath(editSession.localPath, appPath);
+          // Spec 0054, Teil 4: a type the system would run, install or follow
+          // never goes to its default application — only to one the user set
+          // for that type. The backend decides and picks the program from the
+          // settings itself; this check only words the message. A program
+          // type is looked up under the extension the backend reported
+          // (trailing dots or spaces already dropped).
+          if (editSession.programType) {
+            const apps: FileTypeAppSettings = await loadFileTypeApps().catch(() => ({}));
+            // An extension outside ASCII is folded differently by the system
+            // and the backend, so no program can be set for it: refuse
+            // without pointing to a setting that cannot help.
+            if (!isAscii(editSession.programType)) {
+              throw new Error(i18next.t("fileToasts.programTypeNotOpenedNoApp"));
+            }
+            if (!apps[editSession.programType]?.trim()) {
+              throw new Error(
+                i18next.t("fileToasts.programTypeNotOpened", { extension: editSession.programType }),
+              );
+            }
+          }
+          await openEditCopy(sessionId, editSession.localPath);
         }
 
         lastSeenMtimeRef.current = await localFileMtime(sessionId, editSession.localPath);
@@ -148,7 +171,7 @@ export function useLocalEditSession(sessionId: string) {
   /** Spec 0054, Teil 4, Punkt 5: baut die Upload-Angebot-Daten (lokaler +
    * Remote-Inhalt für die Diff-Vorschau, plus die
    * Remote-Änderungs-Konflikt-Prüfung) — zeigt selbst keinen Dialog, das
-   * übernimmt der Aufrufer (`FileBrowserPanel`), damit dieser Hook UI-frei
+   * übernimmt der Aufrufer (`useLocalEditFlow`), damit dieser Hook UI-frei
    * bleibt. */
   const buildUploadOffer = useCallback(
     async (asUser?: string | null): Promise<UploadOffer | null> => {
@@ -167,15 +190,10 @@ export function useLocalEditSession(sessionId: string) {
     const remoteText = remoteRead.text;
     const remoteModifiedNow = remoteEntry?.modified ?? null;
     const baseline = remoteModifiedAtDownloadRef.current;
-    // Spec-Reviewer-Fund (Spec 0054, Review des Gesamtpakets): die
-    // Doc-Kommentar-Zusage an `UploadOffer.remoteChangedSinceDownload`
-    // ("konservativ true, wenn einer der beiden Zeitstempel fehlt") war
-    // hier nicht umgesetzt — ein simples `!==` liefert `false`, wenn BEIDE
-    // Seiten `null` sind (Server ohne `modified`-Unterstützung, oder
-    // `sftpStat` ist oben fehlgeschlagen und landete im `.catch(() =>
-    // null)`) — genau der Fall, in dem gar nichts geprüft werden konnte,
-    // nie stillschweigend als "unverändert" gelten darf (Spec 0054, Teil
-    // 4, Punkt 5: Datenverlust durch stilles Überschreiben vermeiden).
+    // Explicit null checks instead of a plain `!==`: that yields `false` when
+    // BOTH sides are `null` (server without `modified`, or `sftpStat` failed
+    // above) - exactly the case where nothing could be checked and the file
+    // must never count as unchanged (Spec 0054, part 4, point 5).
     const remoteChangedSinceDownload =
       baseline === null || remoteModifiedNow === null || remoteModifiedNow !== baseline;
     return {
@@ -201,7 +219,8 @@ export function useLocalEditSession(sessionId: string) {
     // Issue #655: a retry replaces the previous error, it never stacks.
     setSession((prev) => (prev ? { ...prev, status: "uploading", error: null } : prev));
     try {
-      await sftpUpload(sessionId, session.localPath, session.entry.path, user);
+      // The user saw the preview of this overwrite (Issue #2270).
+      await sftpUpload(sessionId, session.localPath, session.entry.path, user, true);
       const uploadedMtime = await localFileMtime(sessionId, session.localPath);
       lastSeenMtimeRef.current = uploadedMtime;
       remoteModifiedAtDownloadRef.current = await sftpStat(sessionId, session.entry.path, user)
@@ -235,6 +254,7 @@ export function useLocalEditSession(sessionId: string) {
     setSession((prev) => (prev ? { ...prev, status: "editing", error: null } : prev));
   }, [session, sessionId]);
 
+  /** Stops polling, removes the edit copy and clears the session. */
   const endSession = useCallback(() => {
     if (!session) return;
     stopPolling();

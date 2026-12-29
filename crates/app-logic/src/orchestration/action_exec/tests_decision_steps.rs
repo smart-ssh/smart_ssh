@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::confirmation::{resolve_action_confirmation, ACTION_CONFIRMATION_UNKNOWN};
 use crate::events::TestEmitter;
 
+use super::super::remote_files::under_posix_sh;
 use super::super::test_support::*;
 use super::execute::{CommandReport, PreparedCommand, SudoFeedFacts, SudoMarkers};
 use super::*;
@@ -30,7 +31,28 @@ impl PolicyStore for DenyRm {
     }
 }
 
+/// Records `action_approved` calls and how many commands had already run
+/// by then (issue #2333).
+struct OrderObserver {
+    executed: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    /// Number of executed commands at each `action_approved` call.
+    approvals: std::sync::Mutex<Vec<usize>>,
+}
+
+impl ApprovalObserver for OrderObserver {
+    fn action_approved(&self) {
+        let ran = self.executed.lock().unwrap().len();
+        self.approvals.lock().unwrap().push(ran);
+    }
+}
+
 async fn edit_then_approve(edited: &str) -> (Vec<String>, bool) {
+    let (ran, rejected, _) = edit_then_approve_observed(edited).await;
+    (ran, rejected)
+}
+
+/// Also returns the executed-command counts seen by `action_approved`.
+async fn edit_then_approve_observed(edited: &str) -> (Vec<String>, bool, Vec<usize>) {
     let transport = MockSshTransport::default().with_response("echo ok", output("ok"));
     let executed = transport.executed_handle();
     let mut session = test_session(vec![AiEvent::Done], transport);
@@ -38,6 +60,10 @@ async fn edit_then_approve(edited: &str) -> (Vec<String>, bool) {
     let emitter = TestEmitter::default();
     let profile_store = InMemoryProfileStore::default();
     let rejection = std::sync::atomic::AtomicBool::new(false);
+    let observer = OrderObserver {
+        executed: executed.clone(),
+        approvals: Default::default(),
+    };
     handle_user_decision(
         &session,
         Uuid::new_v4(),
@@ -47,6 +73,7 @@ async fn edit_then_approve(edited: &str) -> (Vec<String>, bool) {
         },
         ActionUserDecision::EditThenApprove {
             command: edited.to_string(),
+            shown_preview_token: None,
         },
         RejectionReason::User,
         &emitter,
@@ -57,11 +84,24 @@ async fn edit_then_approve(edited: &str) -> (Vec<String>, bool) {
         String::new(),
         String::new(),
         false,
+        crate::orchestration::outgoing::EvaluatedOutgoing {
+            shell: Some(ssh_manager_core::ssh::CommandShell::Posix),
+            ..Default::default()
+        },
         &rejection,
+        ApprovalNotice {
+            observer: &observer,
+            waited: std::time::Duration::ZERO,
+        },
     )
     .await;
     let ran = executed.lock().unwrap().clone();
-    (ran, rejection.load(std::sync::atomic::Ordering::SeqCst))
+    let approvals = observer.approvals.lock().unwrap().clone();
+    (
+        ran,
+        rejection.load(std::sync::atomic::Ordering::SeqCst),
+        approvals,
+    )
 }
 
 /// An edited command is evaluated again: a hard `Deny` stops it before the
@@ -71,6 +111,24 @@ async fn test_edited_command_is_reevaluated_and_denied_before_it_runs() {
     let (ran, rejected) = edit_then_approve("rm -rf /tmp/x").await;
     assert!(ran.is_empty(), "{ran:?}");
     assert!(rejected);
+}
+
+/// Issue #2333: an edit that a `Deny` rule blocks is never reported as
+/// approved.
+#[tokio::test]
+async fn test_issue_2333_blocked_edit_is_not_reported_as_approved() {
+    let (ran, _, approvals) = edit_then_approve_observed("rm -rf /tmp/x").await;
+    assert!(ran.is_empty(), "{ran:?}");
+    assert!(approvals.is_empty(), "{approvals:?}");
+}
+
+/// Issue #2333: an edit that passes the re-check is reported once, before it
+/// runs.
+#[tokio::test]
+async fn test_issue_2333_passing_edit_is_reported_once_before_it_runs() {
+    let (ran, _, approvals) = edit_then_approve_observed("echo ok").await;
+    assert_eq!(ran, vec!["echo ok".to_string()]);
+    assert_eq!(approvals, vec![0]);
 }
 
 /// An edit the filter does not deny runs (the edit click is the confirmation).
@@ -148,18 +206,28 @@ fn markers() -> SudoMarkers {
 }
 
 fn prepared(command: &str, password: Option<std::sync::Arc<SecretString>>) -> PreparedCommand {
-    PreparedCommand::new(command.to_string(), None, password, markers(), true)
+    PreparedCommand::new(
+        command.to_string(),
+        None,
+        password,
+        true,
+        markers(),
+        Some(CommandShell::Posix),
+        CommandShell::Posix,
+    )
 }
 
 /// Spec 0018, Abschnitt 5: the stored sudo password is handed to the
-/// transport (which writes it after the prompt marker) only for a command
-/// that was rewritten to read it.
+/// transport (which writes it once the prompt marker is the whole last line)
+/// only for a command that was rewritten to read it.
 #[test]
 fn test_sudo_password_is_handed_over_only_with_the_stdin_flag() {
     let with_sudo = prepared("sudo ls", secret("pw"));
     assert_eq!(
         with_sudo.wire_text(),
-        format!("sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' && sudo -n ls; s=$?; sudo -k; exit $s")
+        under_posix_sh(&format!(
+            "set +eu; sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' && sudo -n ls; s=$?; sudo -k; exit \"$s\""
+        ))
     );
     let (feed_markers, password) = with_sudo.sudo_feed().expect("password handed over");
     assert_eq!(feed_markers.prompt, MARKER);
@@ -212,8 +280,10 @@ fn test_sudo_password_needs_the_shown_and_the_sent_command_to_qualify() {
         "sudo ls".to_string(),
         wire("sudo ls; cat"),
         secret("pw"),
-        markers(),
         true,
+        markers(),
+        Some(CommandShell::Posix),
+        CommandShell::Posix,
     );
     assert_eq!(chained_wire.wire_text(), "sudo ls; cat");
     assert!(chained_wire.sudo_feed().is_none());
@@ -223,8 +293,10 @@ fn test_sudo_password_needs_the_shown_and_the_sent_command_to_qualify() {
         "ls; cat".to_string(),
         wire("sudo ls"),
         secret("pw"),
-        markers(),
         true,
+        markers(),
+        Some(CommandShell::Posix),
+        CommandShell::Posix,
     );
     assert_eq!(plain_shown.wire_text(), "sudo ls");
     assert!(plain_shown.sudo_feed().is_none());
@@ -408,30 +480,94 @@ fn test_sudo_that_asked_or_passed_the_check_gets_no_note() {
     let mut checked = failed("ls: cannot access 'x'\n");
     checked.stdout = format!("{DONE}\n").into_bytes();
     for output in [asked, checked] {
-        assert_eq!(sudo_password_note(&session, &facts, &output, false), None);
+        assert_eq!(
+            sudo_password_note(&session, &facts, &output, false, None),
+            None
+        );
     }
     assert_eq!(
-        sudo_password_note(&session, &facts, &failed("pam: code:"), false),
+        sudo_password_note(&session, &facts, &failed("pam: code:"), false, None),
         Some(SUDO_NOTE_NO_PROMPT)
     );
     // Cancelled or succeeded: no note.
     assert_eq!(
-        sudo_password_note(&session, &facts, &failed("x"), true),
+        sudo_password_note(&session, &facts, &failed("x"), true, None),
         None
     );
     assert_eq!(
-        sudo_password_note(&session, &facts, &output(""), false),
+        sudo_password_note(&session, &facts, &output(""), false, None),
+        None
+    );
+}
+
+/// Issue #2023, whole path: the transport's report reaches the note in the
+/// result. A password that was written gets no note although the output has
+/// no prompt marker (which the old guess would have blamed on sudo).
+#[tokio::test]
+async fn test_sudo_written_report_suppresses_the_note_in_the_result() {
+    let transport = MockSshTransport::default()
+        .with_sudo_password_written(true)
+        .with_response(sudo_fed("sudo ls"), failed("Sorry, try again."));
+    let (events, _) = run_with_stored_password("sudo ls", transport, Some(false)).await;
+
+    let stderr = result_stderr(&events);
+    assert!(!stderr.contains(SUDO_NOTE_NO_PROMPT), "{stderr}");
+}
+
+/// Issue #2023: the transport's own report decides. The marker inside other
+/// output (not the whole last stderr line, so the password was not written)
+/// no longer hides the note; a written password never gets it.
+#[test]
+fn test_sudo_note_follows_the_transport_report_not_the_output() {
+    let mut session = test_session_allowing_everything(vec![], MockSshTransport::default());
+    session.set_sudo_password_for_tests(Some(SecretString::from("pw".to_string())));
+    let facts = SudoFeedFacts::of(&prepared("sudo ls", secret("pw")));
+    let echoed = failed(&format!("warning: no newline{MARKER}"));
+    assert_eq!(
+        sudo_password_note(&session, &facts, &echoed, false, Some(false)),
+        Some(SUDO_NOTE_NO_PROMPT)
+    );
+    // Unreported: the old guess from the output.
+    assert_eq!(
+        sudo_password_note(&session, &facts, &echoed, false, None),
+        None
+    );
+    // sudo passed its check without asking: the failure is the command's own.
+    let mut checked = failed("ls: cannot access 'x'\n");
+    checked.stdout = format!("{DONE}\n").into_bytes();
+    assert_eq!(
+        sudo_password_note(&session, &facts, &checked, false, Some(false)),
+        None
+    );
+    // The done marker followed by more text is not sudo's marker line.
+    let mut inside = failed("ls: cannot access 'x'\n");
+    inside.stdout = format!("{DONE} tail\n").into_bytes();
+    assert_eq!(
+        sudo_password_note(&session, &facts, &inside, false, Some(false)),
+        Some(SUDO_NOTE_NO_PROMPT)
+    );
+    // Text without a newline from the login shell before the marker: the
+    // marker still ends its line, sudo passed its check.
+    let mut after_text = failed("ls: cannot access 'x'\n");
+    after_text.stdout = format!("motd{DONE}\n").into_bytes();
+    assert_eq!(
+        sudo_password_note(&session, &facts, &after_text, false, Some(false)),
+        None
+    );
+    let normal = failed(&format!("{MARKER}\nSorry, try again.\n"));
+    assert_eq!(
+        sudo_password_note(&session, &facts, &normal, false, Some(true)),
         None
     );
 }
 
 /// Spec 0018, Abschnitt 5: the done marker goes to stdout without any
 /// redirection (a `>&2` reads differently in csh), and the only shell
-/// operators are the two `&&` and the trailing `; s=$?; sudo -k; exit $s`.
+/// operators are the two `&&` and the trailing `; s=$?; sudo -k; exit "$s"`.
 #[test]
 fn test_the_done_marker_is_printed_without_redirection() {
     let p = prepared("sudo -u www-data ls -la /var/www", secret("pw"));
-    let wire = p.wire_text();
+    let wire = under_posix_sh_inner(p.wire_text());
     assert!(
         wire.contains(&format!(
             "-v && printf '%s\\n' '{DONE}' && sudo -n -u www-data"
@@ -443,7 +579,7 @@ fn test_the_done_marker_is_printed_without_redirection() {
         "{wire}"
     );
     assert_eq!(wire.matches("&&").count(), 2, "{wire}");
-    assert!(wire.ends_with("; s=$?; sudo -k; exit $s"), "{wire}");
+    assert!(wire.ends_with("; s=$?; sudo -k; exit \"$s\""), "{wire}");
 }
 
 /// Spec 0018, Abschnitt 5: the done marker line is taken out of stdout
@@ -462,6 +598,16 @@ fn test_the_done_marker_is_stripped_from_the_output() {
     assert_eq!(stdout, format!("{DONE}\n").into_bytes());
 }
 
+/// A login shell can print text without a newline before the command: the
+/// marker then ends that line and is still removed, the text stays.
+#[test]
+fn test_the_done_marker_after_text_on_the_same_line_is_stripped() {
+    let facts = SudoFeedFacts::of(&prepared("sudo ls", secret("pw")));
+    let mut stdout = format!("motd{DONE}\nfile-a\n").into_bytes();
+    facts.strip_done_marker(&mut stdout);
+    assert_eq!(stdout, b"motdfile-a\n");
+}
+
 /// Spec 0018, Abschnitt 9, with the shell check of the filter: on a session
 /// whose shell is not read as POSIX (zsh, tcsh, fish, unknown), a sudo
 /// command with a stored password still needs confirmation. A call without
@@ -474,7 +620,7 @@ async fn test_sudo_on_a_non_posix_shell_needs_confirmation_and_keeps_the_form() 
     ran.stdout = format!("{DONE}\nran\n").into_bytes();
     let transport = MockSshTransport::default().with_response(sudo_fed_other_shell("sudo ls"), ran);
     let (events, calls) =
-        run_with_stored_password_on("sudo ls", transport, Some(false), CommandShell::Other).await;
+        run_with_stored_password_on("sudo ls", transport, Some(false), CommandShell::Status).await;
 
     let proposed = events
         .iter()
@@ -490,6 +636,31 @@ async fn test_sudo_on_a_non_posix_shell_needs_confirmation_and_keeps_the_form() 
     assert!(calls[0].0.ends_with("; exit $status"), "{calls:?}");
 }
 
+/// Spec 0018, Abschnitt 5/9 (issue #2024): a shell that is not known to have
+/// `$status` may be POSIX with `set -u` or an inherited `status` variable,
+/// where `exit $status` fails or reports a wrong code. A plain call runs
+/// unchanged without the password and the result says why.
+#[tokio::test]
+async fn test_sudo_on_an_unknown_shell_gets_no_password() {
+    let transport = MockSshTransport::default()
+        .with_response("sudo ls", failed("sudo: a password is required"));
+    let (events, calls) =
+        run_with_stored_password_on("sudo ls", transport, Some(false), CommandShell::Other).await;
+
+    assert!(calls.is_empty(), "{calls:?}");
+    let proposed = events
+        .iter()
+        .find(|(name, _)| name == "chat-action-proposed")
+        .map(|(_, payload)| payload.clone())
+        .expect("a proposal");
+    assert_eq!(proposed["usesStoredSudoPassword"], false, "{proposed}");
+    let stderr = result_stderr(&events);
+    assert!(
+        stderr.ends_with(&format!("{SUDO_NOTE_UNKNOWN_SHELL}\n")),
+        "{stderr}"
+    );
+}
+
 /// Spec 0018, Abschnitt 9: csh reads a backslash inside double quotes
 /// literally, so a call that is one simple command for a POSIX shell can be
 /// a background chain there whose other part reads stdin. On a session whose
@@ -502,7 +673,7 @@ async fn test_sudo_with_shell_syntax_on_a_non_posix_shell_gets_no_password() {
     let transport =
         MockSshTransport::default().with_response(command, failed("sudo: a password is required"));
     let (events, calls) =
-        run_with_stored_password_on(command, transport, Some(false), CommandShell::Other).await;
+        run_with_stored_password_on(command, transport, Some(false), CommandShell::Status).await;
 
     assert!(calls.is_empty(), "{calls:?}");
     let proposed = events
@@ -516,4 +687,64 @@ async fn test_sudo_with_shell_syntax_on_a_non_posix_shell_gets_no_password() {
         stderr.ends_with(&format!("{SUDO_NOTE_OTHER_SHELL}\n")),
         "{stderr}"
     );
+}
+
+/// Spec 0018, Abschnitt 9: zsh expands a word starting with `=` to a path, so
+/// `sudo =id` is a different command there; on a recognised non-POSIX shell
+/// it runs unchanged without the password.
+#[tokio::test]
+async fn test_sudo_with_a_zsh_expansion_word_gets_no_password() {
+    let command = "sudo =id";
+    assert!(ssh_manager_core::filter::is_plain_sudo_invocation(command));
+    let transport =
+        MockSshTransport::default().with_response(command, failed("sudo: a password is required"));
+    let (events, calls) =
+        run_with_stored_password_on(command, transport, Some(false), CommandShell::Status).await;
+
+    assert!(calls.is_empty(), "{calls:?}");
+    let stderr = result_stderr(&events);
+    assert!(
+        stderr.ends_with(&format!("{SUDO_NOTE_OTHER_SHELL}\n")),
+        "{stderr}"
+    );
+}
+
+/// Issue #2194: a POSIX session refused only for `$'…'` quoting is told so,
+/// not that its shell is not POSIX.
+#[tokio::test]
+async fn test_sudo_with_dollar_quoting_on_a_posix_shell_says_why() {
+    let command = "sudo echo $'a'";
+    assert!(ssh_manager_core::filter::is_plain_sudo_invocation(command));
+    let transport =
+        MockSshTransport::default().with_response(command, failed("sudo: a password is required"));
+    let (events, calls) =
+        run_with_stored_password_on(command, transport, Some(false), CommandShell::Posix).await;
+
+    assert!(calls.is_empty(), "{calls:?}");
+    let stderr = result_stderr(&events);
+    assert!(
+        stderr.ends_with(&format!("{SUDO_NOTE_DOLLAR_QUOTING}\n")),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("not a POSIX shell"), "{stderr}");
+}
+
+/// Issue #2194: a `$` that only ends a single-quoted word is no `$'…'`
+/// opener, so the dollar-quoting note is not claimed for it.
+#[tokio::test]
+async fn test_sudo_with_a_dollar_ending_a_quoted_word_gets_no_dollar_note() {
+    let command = "sudo grep 'error$' f";
+    assert!(ssh_manager_core::filter::is_plain_sudo_invocation(command));
+    assert!(super::execute::command_with_stdin_password_flag(
+        command,
+        &markers(),
+        CommandShell::Posix
+    )
+    .is_some());
+    for plain in ["sudo grep \"a$\" f", "sudo grep \\$'x' f"] {
+        assert!(!super::execute::has_dollar_quoting(plain), "{plain}");
+    }
+    for real in ["sudo echo $'a'", "sudo echo x$\"a\"", "sudo echo 'a'$'b'"] {
+        assert!(super::execute::has_dollar_quoting(real), "{real}");
+    }
 }

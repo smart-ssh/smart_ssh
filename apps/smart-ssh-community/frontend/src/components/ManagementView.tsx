@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   commandErrorMessage,
+  duplicateServer,
   listGroups,
   listServers,
   listUnusableServers,
@@ -18,17 +19,17 @@ import { Sidebar, type Selection } from "./Sidebar";
 import { SshConfigExportDialog } from "./SshConfigExportDialog";
 import { SshConfigImportDialog } from "./SshConfigImportDialog";
 import { UnusableServerPanel } from "./UnusableServerPanel";
+import { copyName } from "../lib/copyName";
 
 interface ManagementViewProps {
-  /** Spec 0057, §4.2 (Etappe 4): "Mache ich selbst" im Kürzungs-Vorschlags-
+  /** Spec 0057, §4.2: "Mache ich selbst" im Kürzungs-Vorschlags-
    * Dialog (`NoteShrinkSuggestionToast`, gemountet außerhalb dieser
    * Komponente) springt direkt zur Server-Bearbeitung eines bestimmten
    * Servers — übergeben von `App.tsx` über den `navigationBus`. `null`/
    * `undefined` im Normalfall (regulärer Aufruf über die Navigation). */
   initialSelection?: Selection | null;
-  /** spec-reviewer-Fund (Review dieses Schritts): ohne diesen Rückkanal
-   * bliebe `initialSelection` in `App.tsx` dauerhaft gesetzt — ein SPÄTERER
-   * manueller Wechsel auf "Verwalten" (nach Verlassen und Zurückkommen,
+  /** Ohne diesen Rückkanal bliebe `initialSelection` in `App.tsx`
+   * dauerhaft gesetzt — ein SPÄTERER manueller Wechsel auf "Verwalten" (nach Verlassen und Zurückkommen,
    * `ManagementView` wird dabei unmounted) würde denselben Server erneut
    * aufspringen lassen, obwohl der Nutzer längst etwas anderes wollte.
    * Einmalig aufgerufen, sobald `initialSelection` tatsächlich übernommen
@@ -91,7 +92,7 @@ export function ManagementView({
   }, [initialSelection]);
 
   // Issue #49: erhöht bei jeder Auswahl (auch einem erneuten Klick auf
-  // „+ Server"/„+ Gruppe" mit derselben Vorgabe) — Teil des `key` der
+  // „+"-Menü mit derselben Vorgabe) — Teil des `key` der
   // Neu-Formulare. So beginnt jedes „+" ein frisches Formular, während ein
   // offenes Formular sonst (z. B. beim Neuladen der Listen nach einem
   // Verschieben) seine Eingaben behält.
@@ -119,7 +120,7 @@ export function ManagementView({
   // Issue #63: neuer Ort des gerade geöffneten Elements nach einem
   // erfolgreichen Verschieben per Drag-and-drop. `ServerForm`/`GroupForm`
   // übernehmen daraus nur das Gruppen- bzw. Übergruppen-Feld, alle übrigen
-  // ungespeicherten Eingaben bleiben stehen (kein Remount mehr, s. Issue
+  // ungespeicherten Eingaben bleiben stehen (kein Remount, s. Issue
   // #48). Ohne diese Übernahme stünde im Formular noch die alte Gruppe,
   // und ein späteres Speichern würde das Verschieben still rückgängig
   // machen. Jedes Verschieben erzeugt ein neues Objekt, damit das Formular
@@ -141,6 +142,27 @@ export function ManagementView({
       setError(commandErrorText(t, err));
     }
     reload();
+  };
+
+  /** Issue #1620: copy a saved server into its group right away, select the
+   * copy and open its form. On failure only the message appears. */
+  const duplicating = useRef(false);
+  const handleDuplicate = async (sourceId: string) => {
+    // A second request while one is pending would pick the same "(copy)" name.
+    if (duplicating.current) return;
+    const source = servers.find((s) => s.id === sourceId);
+    if (!source || source.isLocal) return;
+    duplicating.current = true;
+    setError(null);
+    try {
+      const copy = await duplicateServer(sourceId, copyName(t, source, servers));
+      reload();
+      selectManually({ kind: "server", id: copy.id });
+    } catch (err) {
+      setError(commandErrorText(t, err));
+    } finally {
+      duplicating.current = false;
+    }
   };
 
   const handleDeleted = () => {
@@ -200,9 +222,10 @@ export function ManagementView({
       {showList && (
       <div
         ref={listRef}
-        className="flex min-h-0 min-w-0 shrink-0 narrow:flex-1"
+        className="flex min-h-0 min-w-0 shrink-0 narrow:flex-1 narrow:flex-col"
         onClickCapture={narrow ? rememberListScroll : undefined}
       >
+      {narrow && !selection && error && <p className="p-4 text-sm text-danger-fg">{error}</p>}
       <Sidebar
         groups={groups}
         servers={servers}
@@ -213,6 +236,7 @@ export function ManagementView({
         onExportSshConfig={() => setExportOpen(true)}
         onMove={(item, target) => void handleMove(item, target)}
         onKeptAsRegular={reload}
+        onDuplicate={(id) => void handleDuplicate(id)}
         collapsedGroupIds={collapsedGroupIds}
         onToggleGroup={onToggleGroup}
       />
@@ -290,6 +314,7 @@ export function ManagementView({
             onSaved={reload}
             onDeleted={handleDeleted}
             onConnect={onConnect}
+            onDuplicate={(id) => void handleDuplicate(id)}
             autoFocusNotes={focusNotesOnOpen}
           />
         )}
@@ -321,16 +346,10 @@ export function ManagementView({
             ) : null;
           })()}
         {!selection && !narrow && (
-          // Spec 0072, Teil 3 (BL-0202): dieser Platzhaltertext stand fest
-          // deutsch da und erschien so auch in der englischen Oberfläche —
-          // lag außerhalb des Dateisatzes von Spec 0069. Interpoliert die
-          // Button-Beschriftungen aus `sidebar.addGroup`/`sidebar.addServer`
-          // statt sie hier ein zweites Mal wörtlich zu führen.
+          // Translated like all other texts, so the empty state follows the
+          // UI language (Spec 0072).
           <p className="p-4 text-sm text-fg-subtle">
-            {t("management.emptyState", {
-              addGroup: t("sidebar.addGroup"),
-              addServer: t("sidebar.addServer"),
-            })}
+            {t("management.emptyState")}
           </p>
         )}
       </div>

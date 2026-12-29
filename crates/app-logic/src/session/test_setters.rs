@@ -50,6 +50,12 @@ impl Session {
         self.parts.safety.sudo_password = SwappableSudoPassword::new(value);
     }
 
+    /// Swaps the stored sudo password of a shared session, as a reconnect does
+    /// (`None` clears it).
+    pub fn swap_sudo_password_for_tests(&self, value: Option<secrecy::SecretString>) {
+        self.parts.safety.sudo_password.replace(value);
+    }
+
     pub fn set_injection_check_provider_for_tests(&mut self, value: Option<Box<dyn AiProvider>>) {
         self.parts.safety.injection_check_provider = value;
     }
@@ -70,10 +76,7 @@ impl Session {
     }
 
     pub fn set_command_shell_for_tests(&mut self, value: ssh_manager_core::ssh::CommandShell) {
-        self.parts.safety.posix_shell.store(
-            value == ssh_manager_core::ssh::CommandShell::Posix,
-            std::sync::atomic::Ordering::SeqCst,
-        );
+        self.parts.safety.store_command_shell(value);
     }
 
     pub fn set_chat_session_id_for_tests(&mut self, value: AsyncMutex<Option<uuid::Uuid>>) {
@@ -125,5 +128,18 @@ impl Session {
     /// aktivieren das Feature nicht.
     pub async fn set_sftp_for_tests(&self, sftp: Box<dyn SftpSession>) {
         *self.sftp.inner.lock().await = Some(sftp);
+    }
+
+    /// Issue #1666: sets the capabilities of a session built by a test.
+    pub fn set_capabilities_for_tests(&self, capabilities: super::SessionCapabilities) {
+        self.capabilities.update(|c| *c = capabilities);
+    }
+
+    /// Issue #1666: sets the loss signal of a session built by a test.
+    pub fn set_loss_watch_for_tests(
+        &self,
+        watch: Option<ssh_manager_core::ssh::ConnectionLossWatch>,
+    ) {
+        *lock_tolerating_poison(&self.transport.loss_watch) = watch;
     }
 }

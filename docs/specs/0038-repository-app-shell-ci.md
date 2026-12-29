@@ -75,7 +75,11 @@ des lokalen Pseudo-Servers, Gruppenkette von der Wurzel her, Tags):
   fehl), maskiert die Sitzung mindestens die Secrets auf Server-Ebene; beim
   Neuaufbau bleiben die bereits bekannten Secrets zusätzlich maskiert, statt
   ersetzt zu werden. Dasselbe gilt, wenn das gespeicherte Sudo-Passwort nicht
-  gelesen oder ein Wert nicht als Muster übersetzt werden kann. In allen
+  gelesen oder ein Wert nicht als Muster übersetzt werden kann. Ebenso, wenn
+  die Erweiterung selbst meldet, dass ihre bekannten Secrets für diesen Server
+  unvollständig sind (beim Verbinden, beim Wiederverbinden, beim Neuaufbau und
+  bei der Notiz-Zusammenfassung ohne Sitzung): Die gelieferten Secrets bleiben
+  maskiert, der Neuaufbau erweitert nur, und die Sitzung zeigt den Hinweis. In allen
   diesen Fällen zeigt die Sitzung einmalig den Chat-Hinweis
   `REDACTION_INCOMPLETE` („Einige geheime Werte dieses Servers konnten nicht
   geladen werden; sie werden in dem, was an die KI geht, möglicherweise nicht
@@ -145,6 +149,55 @@ Sudo-Passwort (Spec 0018), auch bei MCP-Herkunft. Der Schritt eskaliert nur: ein
 unmittelbar nach dem Sudo-Passwort-Schritt; die Erklärung zur Bestätigung
 (Regelvorschlag) nennt denselben Code. Ohne registrierte Umwandlung ändert sich
 nichts.
+
+**Vorschau für den Filter.** Die Umwandlung kann zu einem Befehl zusätzlich eine
+**Vorschau** nennen: den Text, den sie senden wird, mit allen Ersetzungen, deren
+Wert angezeigt werden darf (z. B. ein Pfad). Geheimnisse bleiben in der Vorschau
+unersetzt; sie enthält nie einen geheimen Wert (reine Abfrage ohne
+Nebenwirkung, Standardantwort: keine Vorschau). Bei mehreren Umwandlungen wirken
+die Vorschauen in der Reihenfolge der Registrierung hintereinander. Weicht die
+Vorschau vom Original ab, wertet der Kern beide mit Filter und Eskalationskette
+aus (Spec 0002, Abschnitt 7); die strengere Entscheidung gilt, auch für einen
+bearbeiteten Befehl (dort blockiert ein Deny von Original oder Vorschau). Die
+Bestätigungskarte und die Karte eines automatisch ausgeführten Befehls zeigen
+die Vorschau zusätzlich zum Original („Wird ausgeführt als:“), damit der Nutzer
+den ersetzten Pfad sieht. Überall, wo ein Befehl bewertet oder erklärt wird,
+gilt das Strengere aus Original und Vorschau, nie das Mildere: das Risiko-Badge
+der Karte (je Achse die höhere Stufe), der Regelvorschlag-Hinweis und die
+Erklärung der Bestätigung (Eskalationsgründe wie Geheimnis-Pfad oder rotes
+Risiko, auch wenn nur die Vorschau sie auslöst). Ändert der Nutzer den Befehl im
+Bearbeitungsfeld, verschwindet die Zeile des vorgeschlagenen Textes, solange das
+Feld davon abweicht; stattdessen zeigt die Karte die Vorschau des bearbeiteten
+Textes (nichts, wenn es keine abweichende gibt). „Ausführen“ ist für einen
+bearbeiteten Befehl gesperrt, bis diese Vorschau berechnet ist (bei einem
+Fehler der Berechnung bleibt es gesperrt, und die Karte nennt den nächsten
+Schritt: den Befehl erneut bearbeiten oder ablehnen); eine leere Vorschau wird
+ausdrücklich als „(leerer Text)“ gezeigt; die Bestätigung gilt genau für die
+gezeigte Vorschau, auch hinter maskierten Werten: Weicht die beim Ausführen neu berechnete Vorschau davon ab,
+wird der Befehl abgelehnt und nicht ausgeführt. Die Karte eines wegen der
+Vorschau blockierten bearbeiteten Befehls zeigt die Vorschau und die strengere
+Bewertung. Die Vorschau geht nie an den KI-Anbieter oder in einen Prompt und läuft vor Anzeige durch den
+Redactor der Sitzung. Für `WriteRemoteFile`-Inhalt gibt es keine Vorschau. Ohne
+Umwandlung oder ohne Vorschau gibt es keine zweite Auswertung; Entscheidungen und
+Karte bleiben unverändert.
+
+**Bindung des Sendens.** Das Senden eines Befehls oder Dateiinhalts ist an das
+gebunden, was die Entscheidung ausgewertet hat: den Geltungsbereich des Servers
+(Gruppenkette, Tags) und bei einem Befehl die Vorschau. Ist der Server seitdem in
+eine andere Gruppe verschoben, gelöscht oder in seinen Tags geändert worden,
+sendet die App nichts und meldet das der KI und dem Nutzer; der Vorschlag muss
+neu gestellt werden. Das gilt für eine offene Bestätigungskarte ebenso wie für
+einen automatischen Lauf.
+Ebenso sendet die App nichts, wenn die Umwandlung beim Senden ein gespeichertes
+Geheimnis einfügt, die Entscheidung aber keine Bestätigung für ein eingefügtes
+Geheimnis verlangt hat (etwa weil der Nutzer das Geheimnis erst bei offener Karte
+oder während der Wartezeit vor einem automatischen Lauf gespeichert hat); die
+Meldung nennt keinen Text. Der Vorschlag muss neu gestellt werden.
+Eine Änderung des Befehls im Bestätigungsdialog gilt nie als Bestätigung für ein
+eingefügtes Geheimnis: nur eine Bestätigung, die schon die ursprüngliche
+Entscheidung verlangt hat, gilt auch für den geänderten Text, und nur wenn dieser
+(oder seine Vorschau) ebenfalls ein Geheimnis einfügt. Die Meldung bei einer
+abgelehnten Aktion ist für Befehl und Dateischreibung dieselbe.
 
 **Struktur-Prüfung.** Ein umgewandeltes Kommando muss, wenn es vom
 freigegebenen abweicht, in dieselbe Anzahl Top-Level-Teilkommandos zerfallen
@@ -349,6 +402,40 @@ registrieren. Regeln:
   unverändert die Filter-Engine. Community registriert keinen Umhüller; dann
   ändert sich nichts.
 
+### Anbieter-Arten für die KI
+
+Eine Edition kann über die Verdrahtung beliebig viele KI-Anbieter-Arten
+registrieren (Spec 0006, Abschnitt 8). Regeln:
+
+- Jede Art hat eine Kennung (`[a-z][a-z0-9_]{0,63}`), prüft ihre Einstellungen
+  und baut daraus den Anbieter; sie sagt, ob sie Zugangsdaten braucht. Eine
+  ungültige oder doppelte Kennung bricht den Start ab.
+- Die Konfiguration einer Art trägt keine Basis-URL, keine Attestierungs-URL
+  und keine zusätzlichen Header. Eine Modell-Abfrage gibt es für sie nicht.
+- Der Anbieter einer Art läuft wie jeder andere durch die Umhüller und die
+  Budget-Verwaltung; die Budget-Identität bildet sich aus der Kennung und
+  einem Hash von Zugangsdaten und Einstellungen.
+- Eine Art sieht nur den geschwärzten Kontext, führt nichts aus und ändert
+  keine Filter-Entscheidung. Community registriert keine Art; dann ändert
+  sich nichts.
+
+### Erweiterungen des MCP-Servers
+
+Eine Edition kann über die Verdrahtung beliebig viele Erweiterungen des
+lokalen MCP-Servers registrieren (Spec 0028, Abschnitt 10a). Regeln:
+
+- Eine Erweiterung kann zusätzliche Tools anbieten, die Antwort auf ein
+  genehmigtes `propose_command` übernehmen (mit Zugriff auf geschwärzte
+  Live-Ausgabe, Endergebnis und Abbrechen) und erfährt, wenn eine MCP-Sitzung
+  schließt. Alle Methoden haben eine leere Standardimplementierung.
+- Eine Erweiterung führt nichts auf einem Server aus, überspringt keine
+  Bestätigung und ändert keine Filter-Entscheidung; sie sieht nur
+  geschwärzten Inhalt und keine Zugangsdaten.
+- Der Tool-Name einer Erweiterung, der einem eingebauten oder einem früher
+  registrierten Tool gleicht, wird nicht angeboten (Warnung im Protokoll).
+- Die Typen stehen über die Erweiterungs-Schnittstelle der Hülle zur
+  Verfügung. Community registriert keine Erweiterung; dann ändert sich nichts.
+
 ### Erweiterungs-API (`app_logic::ext`)
 
 Erweiterungs-Crates, die über `Wiring` einhängen, nutzen genau ein Modul von
@@ -367,17 +454,52 @@ Nach Themen:
 - **Chat-Inhalte:** `ChatContentExtension`, `PendingContent`, `ResolvedBlock`,
   `RedactedBlock`, `ChatContentError`, `ChatContentRegistry`,
   `seal_extension_parts`, `accept_extension_content`.
+- **KI-Anbieterarten:** `AiProviderKind`, `AiProviderBuildInput`,
+  `AiProviderBuildPurpose`, `AiProviderKindTestOutcome`,
+  `AiProviderKindTestFuture`, `AiProviderKindRegistry`.
+- **Geheimnisse:** `SecretString`, `ExposeSecret` (Re-Export von `secrecy`; der
+  Typ von `AiProviderBuildInput::credential`).
 - **KI-Nutzung:** `AiUsageObserver`, `AiUsagePurpose`, `AiUsageRecord`.
 - **Aktivität:** `ActivityObserver`, `ActivityEvent`, `ActivityEventKind`,
   `ActivityDecisionOutcome`, `ActivitySessionKind`, `ActivitySource`,
   `ConnectionChange`, `DisconnectReason`, `ConnectFailureStep`,
   `RuleSnapshot`, `ServerSnapshot`, `SessionEndReason`, `SessionRef`,
   `dropped_activity_events`.
+- **Regelpakete (Spec 0117 §9, mit dessen Umsetzungsschritt 4):** Vorschau,
+  Anwenden und die lesende Abfrage `stored_pack_version(pack_id)` (gespeicherter
+  Name, Version und Importzeitpunkt eines importierten Pakets, sonst `None`;
+  ohne Seiteneffekt, ohne Regeln, außerhalb der Regelauswertung).
 - **Sicherung:** `Snapshot`, `ChangeSet`, `Change`, `HostKeyRow`,
   `KNOWN_SECTIONS`, `apply_changes`, `start_import_snapshot`,
   `BackupOpError`, `OpenSessions`, `NoSessions`, `BackupKey`, `ImportContext`,
   `ImportPreview`, `ImportStart`, `ImportSummary`, `PendingImport`,
   `SnapshotCounts`, `open_backup`, `FileHostKeyStore`.
+- **Identität eines Host-Keys:** `algorithm_key(raw_key)` liefert den
+  SSH-Algorithmusnamen vom Anfang des Key-Blobs, bei einem nicht lesbaren Blob
+  einen festen Platzhalter. Er ist die Identität eines vertrauten Keys („ein
+  Key je Host, Port und Algorithmus“), wie sie der Kern beim Speichern und beim
+  Zusammenführen einer Sicherung nutzt; kein Anzeigetext und keine
+  Vertrauensentscheidung (die bleibt im Host-Key-Speicher).
+- **Backups eines Chats (Issue #1953, Spec 0020 §4.2):** Auflisten und Entfernen
+  der Backups, die ein Chat auf dem Server angelegt hat. `ext::list_chat_file_backups(state,
+  chat_session_id)` liefert die Einträge (`ChatFileBackup`: Id, Original-Pfad,
+  Backup-Pfad, Zeitpunkt, Sudo-Kennzeichen), neueste zuerst; eine unbekannte
+  Chat-Sitzung ergibt eine leere Liste. `app_shell::chat_backups::remove_file_backup(app,
+  session_id, entry_id, elevated)` entfernt einen Eintrag über eine offene
+  Sitzung: nur Einträge des aktuellen gespeicherten Chats dieser Sitzung
+  (sonst Fehlercode `CHAT_BACKUP_NOT_FOUND`, auf dem Server wird nichts
+  angefasst), der Pfad stammt aus dem Eintrag, nie vom Aufrufer. Die Funktion prüft den Eintrag mit
+  `lstat` (ohne Symlinks zu folgen) und entfernt ihn mit genau einem
+  SFTP-`REMOVE`, nie rekursiv und nie ein Verzeichnis. Ergebnis: `Removed`,
+  `AlreadyGone`, `NotARegularFile` (Symlink, Verzeichnis oder anderer Typ,
+  nichts entfernt), `PermissionDenied` oder `ElevationNotActive`
+  (`elevated = true` ohne aktiven erhöhten Kanal, Spec 0067; er wird nie
+  eingeschaltet, das Sudo-Passwort nie verwendet). Bei `Removed`, `AlreadyGone` und `NotARegularFile` wird der
+  Eintrag gelöscht, sonst bleibt er. Mit `elevated = true` läuft das Entfernen
+  über den erhöhten Dateibrowser-Kanal samt Audit-Zeile. Es ist kein Tauri-Befehl, keine KI-Aktion und nicht über MCP
+  erreichbar; die Bestätigung liegt wie beim manuellen Löschen (Spec 0054) beim
+  Aufrufer. Jede Änderung der Liste meldet das Ereignis `chat-backups-changed` (Sitzungs-Id,
+  Chat-Sitzungs-Id, Anzahl; keine Pfade).
 - **Hintergrundaufgaben:** `TaskSupervisor`, `TaskScope`, `ScopeKey`,
   `ShutdownReport`. Eine Erweiterung holt den App-Scope mit
   `app_shell::app_scope(&AppHandle)` und startet ihre Aufgaben dort; sie
@@ -387,13 +509,23 @@ Nach Themen:
 - **Fehler und Helfer:** `CommandError`, `is_local`, `DocumentFormat`. Der Command-Fehlertyp `CommandError` (`{ message, code, feature_locked, connect_log }`) liegt in `ssh_manager_core::ipc_error` und ist der Typ, den Erweiterungs-Plugins zurückgeben; seine JSON-Form ist durch eine gemeinsame Fixture für Rust und Frontend festgelegt.
 - **Zugriffsfunktionen** (statt Feldzugriff auf `AppState`): `profile_store`,
   `backup_store`, `file_host_keys`, `open_session_server_ids` (jeder Server
-  mit offener Sitzung einmal, sortiert) und
-  `rebuild_redactors_for_open_sessions` (baut den Redactor jedes Servers mit
-  offener Sitzung neu, keines anderen; bekannte Geheimnisse erweitern den
+  mit offener Sitzung oder mit einer Verbindung, die auf eine
+  Host-Key-Entscheidung wartet, einmal, sortiert) und
+  `rebuild_redactors_for_open_sessions` (baut den Redactor jedes dieser
+  Server neu, keines anderen; bekannte Geheimnisse erweitern den
   Redactor nur).
 - **Testhilfen:** `ext::test_support` (nur mit `test-support`); sie nennt auch
   `SessionManager` und `Session`, damit Tests einer Erweiterung die Menge
-  offener Sitzungen aufbauen können.
+  offener Sitzungen aufbauen können. Außerdem enthält sie einen Einstieg, der
+  einen vollständigen Chat-Turn ausführt (`run_chat_turn_with`): mit dem
+  `AiProvider` der Erweiterung, einer Nutzernachricht, den Antworten des
+  Test-Transports je Kommando, Filterregeln und der Entscheidung des Nutzers
+  je Bestätigung (genehmigen, ablehnen, Chat stoppen). Er ruft den echten
+  Chat-Turn auf; Filter, Risikoprüfung, Bestätigung und Schwärzung werden weder
+  ersetzt noch umgangen. Zurück kommen Verlauf, gesendete Ereignisse und die
+  Kommandos, die den Transport erreicht haben. Die Entscheidung „Chat stoppen“ des
+  Harness fordert den Stopp an und lehnt die offene Bestätigung ab; der Turn
+  endet ohne weitere Runde.
 
 Sitzungen schließt eine Erweiterung ausschließlich über den öffentlichen
 Schließweg von `app-shell` (Issue #816), nicht über `ext`.
@@ -459,7 +591,11 @@ registrieren kann. Jeder Typ hat einen tatsächlichen Renderer:
   Baumzeilen per Tastatur erreichbar.
 
 Ob ein Beitrag gesperrt ist, entscheidet der Registrierende anhand der
-Berechtigungen; die Registry kennt sie nicht. Ohne Registrierungen sehen
+Berechtigungen; die Registry kennt sie nicht. Eine einzige Anmeldung
+(`subscribeRegistry`) deckt Server-Formular-Abschnitte, Server-Einstellungs-
+Reiter, Gruppen-Formular-Abschnitte, Sitzungs-Kopf-Einträge, Verwalten-Ansichten
+und KI-Anbieter-Arten ab und wird bei jedem Registrieren, Ersetzen und Entfernen
+aufgerufen; die übrigen Typen haben eigene Anmeldungen. Ohne Registrierungen sehen
 Formulare, Seitenleiste und Chat-Eingabefeld aus und verhalten sich wie
 zuvor.
 
@@ -502,9 +638,9 @@ Aufruf-Wrapper `invokeCommand` (meldet `FeatureLocked` an den Hinweis-Dialog),
 die Fehler-Helfer, `listServers`, `listGroups`, `listAiProviders`,
 `listChatSessions`, `getStartupState`, einige Hilfen
 (`TECHNICAL_INPUT_PROPS`, `useIsNarrow`, `resolveSectionLabel`,
-`pickAndReadTextFile`, `SUPPORTED_LANGUAGES`, `settingsStore`, `initI18n`, `setUiPreference`), `showToast` (zeigt die regulären Erfolgs-, Fehler- und Info-Hinweise) und
+`pickAndReadTextFile`, `confirmAction` (native Bestätigungsdialog mit eigenen, bereits übersetzten Texten; liefert nur bei „OK“ `true`), `SUPPORTED_LANGUAGES`, `settingsStore`, `initI18n`, `setUiPreference`), `showToast` (zeigt die regulären Erfolgs-, Fehler- und Info-Hinweise) und
 DTO-Typen (u. a. `GroupDto`) sowie die Typen `ComposerContext` und
-`ComposerAction` sowie `ToastInput`. `smart-ssh/test-support` bietet die Medienabfrage-Hilfen
+`ComposerAction` sowie `ToastInput` und `ConfirmTexts`. `smart-ssh/test-support` bietet die Medienabfrage-Hilfen
 (`installMatchMediaMock`, `setWide`, `setNarrow`) und die Hilfen der
 Composer-Registrierung (`listComposerActions`, `listComposerDropHandlers`,
 `resetComposerRegistryForTests`), `resetTiersForTests` und `ToastHost` (nur für Tests, um erzeugte Hinweise zu prüfen). Relative Importe interner Dateien sind nicht unterstützt und

@@ -9,6 +9,7 @@ import type { BadgeTone } from "../ui";
 
 type Decision = EvaluationTraceDto["decision"];
 
+/** Badge text, tone and tint of a decision, plus reason/code for Confirm/Deny. */
 function decisionInfo(decision: Decision): {
   text: string;
   tone: BadgeTone;
@@ -52,6 +53,7 @@ interface TraceProps {
   scopeText: (rule: RuleDto) => string;
 }
 
+/** Reason, matched rule, checks and hard-blacklist hit of one trace entry. */
 function TraceDetails({ trace, rules, scopeText }: TraceProps) {
   const { t } = useTranslation();
   const { reason, code } = decisionInfo(trace.decision);
@@ -137,8 +139,8 @@ export const RuleTester = forwardRef<HTMLElement, RuleTesterProps>(function Rule
     [servers, serverId],
   );
 
-  // Spec 0077, 3.2.3: a rule with an invalid pattern never matches fully;
-  // mark it as in the rule list.
+  // Spec 0077, 3.2.3: a rule with an invalid pattern cannot take effect, so
+  // a test result lists it, as the rule list does.
   const invalidRules = useMemo(() => rules.filter((r) => !!r.patternError), [rules]);
 
   const handleTest = async () => {

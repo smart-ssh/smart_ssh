@@ -13,7 +13,8 @@ use ssh_manager_core::ai::{
 };
 
 use app_logic::ai_provider_factory::{build_ai_provider, decorate_provider};
-use app_logic::dto::{credential_ref_for, AiProviderConfigDto, AiProviderConfigInput};
+use app_logic::ai_provider_management;
+use app_logic::dto::{AiProviderConfigDto, AiProviderConfigInput};
 use app_logic::error::{secret_store_error, CommandError, CommandResult, StoreResultExt};
 use app_logic::state::AppState;
 
@@ -21,116 +22,55 @@ use app_logic::state::AppState;
 pub async fn list_ai_providers(
     state: State<'_, AppState>,
 ) -> CommandResult<Vec<AiProviderConfigDto>> {
-    let configs = state.ai_provider_store.list().await.store_err()?;
-    Ok(configs.iter().map(AiProviderConfigDto::from).collect())
+    ai_provider_management::list(&state.ai_provider_store, &state.ai_provider_kinds).await
 }
 
 /// Spec 0007, Abschnitt 8.2: Backend generiert eine neue `ProviderId`,
-/// speichert `api_key` zuerst über den `CredentialStore`, danach erst die
-/// restlichen Felder in `ai_provider_configs`.
+/// legt zuerst die Felder in `ai_provider_configs` an und speichert danach
+/// `api_key` über den `CredentialStore`. The logic (trimming, the
+/// `max_tokens` validation, the extension kind checks of issue #1637 and the
+/// removal of the row when the key cannot be stored) lives in
+/// `app_logic::ai_provider_management`, where it is tested.
 #[tauri::command]
 pub async fn add_ai_provider(
     state: State<'_, AppState>,
     config: AiProviderConfigInput,
 ) -> CommandResult<ProviderId> {
-    // Spec 0049, Fund 1: als Erstes, bevor `api_key`/`base_url` irgendwo
-    // gelesen werden.
-    //
-    // Spec-Reviewer-Fund (Spec 0049, Review dieses Schritts): dieser
-    // Aufruf selbst ist NICHT unit-getestet — `add_ai_provider` nimmt
-    // `tauri::State<'_, AppState>` direkt entgegen (anders als z. B.
-    // `servers::create_server`, das für Spec 0047 extrahiert wurde) und
-    // lässt sich ohne eine echte, laufende Tauri-App nicht konstruieren.
-    // `AiProviderConfigInput::trimmed()` selbst ist vollständig getestet
-    // (`dto.rs`); dass sie hier tatsächlich aufgerufen wird, ist bewusst
-    // nur durch diesen Kommentar und nicht durch einen automatisierten
-    // Test abgesichert — eine Extraktion analog zu `servers::create_server`
-    // wäre der richtige, aber über Fund 1 hinausgehende nächste Schritt.
-    let config = config.trimmed();
-    // Spec 0065, Teil 4: vor jedem Persistieren, wie `trimmed()` oben.
-    config
-        .validate_max_tokens_override()
-        .or_code("AI_MAX_TOKENS_OVERRIDE_INVALID")?;
-    let id = ProviderId::new();
-    let credential_ref = credential_ref_for(id);
-    state
-        .credential_store
-        .set(&credential_ref, SecretString::from(config.api_key.clone()))
-        .map_err(secret_store_error)?;
-
-    let new_config = config.into_new_config(id);
-    if let Err(err) = state.ai_provider_store.create(&new_config).await {
-        // Best-effort-Aufräumen: ohne diesen Rückbau bliebe bei einem
-        // DB-Fehler ein verwaister Credential-Eintrag im Keychain zurück,
-        // auf den keine `ai_provider_configs`-Zeile mehr verweist. Ein
-        // Fehler beim Aufräumen selbst wird bewusst verschluckt (nicht per
-        // `?` weitergereicht) — der eigentliche Fehler (`err`) ist die
-        // relevante Information für den Aufrufer, ein sekundärer
-        // Keychain-Fehler beim Aufräumversuch soll ihn nicht überdecken.
-        let _ = state.credential_store.delete(&credential_ref);
-        return Err(app_logic::error::CommandError::from(err));
-    }
-    Ok(id)
+    ai_provider_management::add(
+        &state.ai_provider_store,
+        state.credential_store.as_ref(),
+        &state.ai_provider_kinds,
+        config,
+    )
+    .await
 }
 
 /// Spec 0007, Abschnitt 8.2: leeres `api_key`-Feld heißt "Credential
-/// unverändert lassen", nicht "löschen". Reihenfolge bewusst umgekehrt zu
-/// `add_ai_provider`/`delete_ai_provider`: erst die DB-Metadaten
-/// aktualisieren (schlägt sauber mit `NotFound` fehl, falls `id` nicht
-/// existiert), erst danach — nur bei nicht-leerem `api_key` — den
-/// Credential überschreiben. So wird nie ein Secret für eine `id`
-/// geschrieben, die sich als ungültig herausstellt.
+/// unverändert lassen", nicht "löschen"; DB-Metadaten und (nur bei
+/// nicht-leerem `api_key`) das Credential — beides in einer Transaktion
+/// (ADR 0178).
 #[tauri::command]
 pub async fn update_ai_provider(
     state: State<'_, AppState>,
     id: ProviderId,
     config: AiProviderConfigInput,
 ) -> CommandResult<()> {
-    // Spec 0049, Fund 1: siehe `add_ai_provider` — muss vor dem
-    // `api_key.is_empty()`-Check unten laufen, sonst besteht ein rein aus
-    // Whitespace bestehender Paste die Prüfung fälschlich und überschreibt
-    // das bestehende Credential mit einem leeren Wert.
-    let config = config.trimmed();
-    config
-        .validate_max_tokens_override()
-        .or_code("AI_MAX_TOKENS_OVERRIDE_INVALID")?;
-    let api_key = config.api_key.clone();
-    state
-        .ai_provider_store
-        .update_fields(&config.into_update(id))
-        .await
-        .store_err()?;
-
-    if !api_key.is_empty() {
-        state
-            .credential_store
-            .set(&credential_ref_for(id), SecretString::from(api_key))
-            .map_err(secret_store_error)?;
-    }
-    Ok(())
+    ai_provider_management::update(
+        &state.ai_provider_store,
+        &state.ai_provider_kinds,
+        id,
+        config,
+    )
+    .await
 }
 
-/// Spec 0007, Abschnitt 8.2: erst `CredentialStore::delete()`, dann die
-/// DB-Zeile — aber erst, nachdem geprüft wurde, dass der Provider nicht
-/// aktiv ist (Abschnitt 8.2: Löschen eines aktiven Providers ist verboten).
-/// Würde man `is_active` nicht **vor** dem Credential-Löschen prüfen, könnte
-/// ein verbotener Löschversuch trotzdem den Credential eines weiterhin
-/// aktiven, in der DB unverändert bleibenden Providers entfernen.
+/// Spec 0007, Abschnitt 8.2: ein aktiver Provider wird nicht gelöscht; Zeile
+/// und Schlüssel verschwinden in einer Transaktion (ADR 0178).
+///
+/// Works for a config whose extension kind is not registered (issue #1637).
 #[tauri::command]
 pub async fn delete_ai_provider(state: State<'_, AppState>, id: ProviderId) -> CommandResult<()> {
-    let existing = state.ai_provider_store.get(&id).await.store_err()?;
-    if existing.is_active {
-        return Err(
-            persistence_sqlite::AiProviderStoreError::ActiveProviderDeletionForbidden(id).into(),
-        );
-    }
-
-    state
-        .credential_store
-        .delete(&existing.credential_ref)
-        .map_err(secret_store_error)?;
-    state.ai_provider_store.delete(&id).await.store_err()?;
-    Ok(())
+    ai_provider_management::delete(&state.ai_provider_store, id).await
 }
 
 #[tauri::command]
@@ -154,9 +94,8 @@ pub async fn set_active_ai_provider(
 /// Providers, "leer = unverändert"), wird stattdessen dessen bereits
 /// hinterlegtes Credential herangezogen.
 ///
-/// Seit Spec 0072 auch für `anthropic` unterstützt — die frühere Annahme,
-/// Anthropic habe "kein äquivalentes `/models`-Endpoint-Verhalten", traf
-/// nicht zu (Spec 0072 §1: `GET /v1/models` existiert, ohne Beta-Header).
+/// Auch für `anthropic` unterstützt (Spec 0072 §1: `GET /v1/models`
+/// existiert, ohne Beta-Header).
 #[tauri::command]
 pub async fn discover_models(
     state: State<'_, AppState>,
@@ -168,28 +107,19 @@ pub async fn discover_models(
     // weil ein ungetrimmter `api_key` sonst direkt an den echten Provider
     // ginge und dort mit einem Auth-Fehler abgelehnt würde.
     let config = config.trimmed();
-    // Spec-Reviewer-Fund (Review dieses Schritts): seit Spec 0072 listet
-    // dieser `matches!` alle vier heute existierenden `ProviderType`-
-    // Varianten — für den aktuellen Typ also unerreichbar, nicht mehr "die
-    // OpenAI-Familie plus jetzt Anthropic gegen den Rest abgrenzen". Bewusst
-    // trotzdem stehen gelassen (nicht entfernt) als Verteidigung-in-der-
-    // Tiefe für eine **künftige** fünfte `ProviderType`-Variante: die käme
-    // ohne Anpassung hier automatisch auf diesen klaren Fehler statt
-    // stillschweigend auf einen wahrscheinlich falsch geformten Request.
-    if !matches!(
-        config.provider_type,
-        ssh_manager_core::ai::ProviderType::OpenAi
-            | ssh_manager_core::ai::ProviderType::Anthropic
-            | ssh_manager_core::ai::ProviderType::GenericOpenAiCompatible
-            | ssh_manager_core::ai::ProviderType::Ollama
-    ) {
+    // Issue #1637: an extension config has no models endpoint here — the
+    // `model_discovery_supported` below answers "not supported" for it, before any request.
+    // This check is what refuses `extension` today; the match behind
+    // `model_discovery_supported` is exhaustive, so a new provider type
+    // must decide there whether it supports discovery.
+    if !model_discovery_supported(config.provider_type) {
         return Err(CommandError::with_code(
             "Modell-Discovery wird für diesen Provider-Typ nicht unterstützt",
             "AI_MODEL_DISCOVERY_UNSUPPORTED",
         ));
     }
 
-    // Unabhängiger Review-Pass (Spec 0024/0025): ohne diese Prüfung fällt
+    // Spec 0024/0025: ohne diese Prüfung fällt
     // ein fehlendes `base_url` unten stillschweigend auf
     // `DEFAULT_OPENAI_BASE_URL` zurück — bei `GenericOpenAiCompatible`/
     // `Ollama` ist das aber IMMER falsch (der ganze Sinn dieser Typen ist
@@ -269,33 +199,12 @@ pub enum TestAiProviderCredentialsResult {
     },
 }
 
-/// Spec 0050, Teil 3: analog zu `test_connection` (Spec 0008, Abschnitt 7)
-/// für Server — testet die **gerade eingegebenen, noch nicht
-/// gespeicherten** Formulardaten mit einem echten, minimalen Request an den
-/// Provider, bevor überhaupt gespeichert wird. `existing_provider_id` deckt
-/// denselben "leer = unverändert"-Fall wie `discover_models` ab.
-///
-/// Nutzt `build_ai_provider` — denselben Konstruktionsweg wie ein echter
-/// Chat-Request (Spec 0007, Abschnitt 8.3) — statt eines eigenen,
-/// separaten HTTP-Aufbaus: funktioniert dadurch einheitlich für **alle**
-/// vier Provider-Typen, inkl. Anthropic. Seit Spec 0072 gilt das auch für
-/// `discover_models` (davor lehnte dieser Command Anthropic mangels
-/// `/models`-Endpoint-Unterstützung ab — dieser Kommentar hielt den
-/// Unterschied fest, den es inzwischen nicht mehr gibt). Der Request selbst
-/// ist eine
-/// einzelne, minimale Nutzernachricht ("Hi") — geht durch denselben
-/// Redaction-sicheren Fehler-Logging-Pfad wie jeder reguläre Chat-Request
-/// (Spec 0049, Fund 2), kein Sonderfall für den Testen-Button nötig. Nur
-/// das **erste** Stream-Event wird ausgewertet, danach wird der Stream
-/// verworfen (nicht bis zum Ende durchlaufen) — für eine Verbindungs-/
-/// Auth-Prüfung reicht das, eine vollständige generierte Antwort
-/// abzuwarten wäre unnötiger Zeit-/Token-Verbrauch.
-/// Spec-Reviewer-Fund (Spec 0050, Review dieses Schritts): isoliert
-/// gehalten, damit sich dieser Schutz (anders als `test_ai_provider_
-/// credentials` selbst, das `tauri::State` braucht) ohne Weiteres
-/// unit-testen lässt — derselbe Grund/dasselbe Muster wie
-/// `map_connect_result` (Spec 0047) oder `should_create_chat_session`
-/// (Spec 0040) an anderer Stelle in dieser Datei.
+/// `base_url` is mandatory for the types that have no default endpoint
+/// (`GenericOpenAiCompatible`, `Ollama`). Kept apart from
+/// `test_ai_provider_credentials`/`discover_models` (which need a
+/// `tauri::State`) so the check can be unit-tested. `openai`/`anthropic` have
+/// a fixed default endpoint (`ai_provider_factory.rs`), so a missing
+/// `base_url` is no error there.
 fn missing_required_base_url(
     provider_type: ssh_manager_core::ai::ProviderType,
     base_url: Option<&str>,
@@ -340,7 +249,7 @@ mod missing_required_base_url_tests {
         ));
     }
 
-    /// Der eigentliche Spec-Reviewer-Fund: `openai`/`anthropic` haben
+    /// `openai`/`anthropic` haben
     /// einen festen Standard-Endpunkt (s. `ai_provider_factory.rs`) — ein
     /// fehlendes `base_url` ist dort kein Fehler, sonst könnte man diese
     /// beiden Provider gar nicht ohne eine (für sie sinnlose) Base-URL
@@ -358,6 +267,16 @@ mod missing_required_base_url_tests {
     }
 }
 
+/// Whether `discover_models` may call an HTTP endpoint for this type. Never
+/// for `extension` (issue #1637).
+fn model_discovery_supported(provider_type: ssh_manager_core::ai::ProviderType) -> bool {
+    use ssh_manager_core::ai::ProviderType as P;
+    match provider_type {
+        P::OpenAi | P::Anthropic | P::GenericOpenAiCompatible | P::Ollama => true,
+        P::Extension => false,
+    }
+}
+
 /// Form key if filled, else the stored key of `existing_provider_id`, else `missing_message`.
 async fn resolve_api_key(
     state: &AppState,
@@ -372,13 +291,31 @@ async fn resolve_api_key(
         .ok_or(missing_message)
         .or_code("AI_API_KEY_REQUIRED")?;
     let existing = state.ai_provider_store.get(&id).await.store_err()?;
+    let credential_ref = existing
+        .credential_ref
+        .ok_or("API-Key erforderlich")
+        .or_code("AI_API_KEY_REQUIRED")?;
     // Stays a `SecretString` (zeroed on drop) until the HTTP client needs it.
     state
         .credential_store
-        .get(&existing.credential_ref)
+        .get(&credential_ref)
         .map_err(secret_store_error)
 }
 
+/// Spec 0050, Teil 3: analog zu `test_connection` (Spec 0008, Abschnitt 7)
+/// für Server — testet die **gerade eingegebenen, noch nicht
+/// gespeicherten** Formulardaten mit einem echten, minimalen Request an den
+/// Provider, bevor überhaupt gespeichert wird. `existing_provider_id` deckt
+/// denselben "leer = unverändert"-Fall wie `discover_models` ab.
+///
+/// Nutzt `build_ai_provider` — denselben Konstruktionsweg wie ein echter
+/// Chat-Request (Spec 0007, Abschnitt 8.3) — statt eines eigenen,
+/// separaten HTTP-Aufbaus: funktioniert dadurch einheitlich für **alle**
+/// vier Provider-Typen, inkl. Anthropic. Der Request selbst ist eine
+/// einzelne, minimale Nutzernachricht ("Hi") — geht durch denselben
+/// Redaction-sicheren Fehler-Logging-Pfad wie jeder reguläre Chat-Request
+/// (Spec 0049, Fund 2), kein Sonderfall für den Testen-Button nötig.
+/// Die Auswertung des Streams steht in [`classify_credential_test_result`].
 #[tauri::command]
 pub async fn test_ai_provider_credentials(
     state: State<'_, AppState>,
@@ -388,6 +325,20 @@ pub async fn test_ai_provider_credentials(
     // Spec 0049, Fund 1: derselbe Grund wie bei `add_ai_provider`/
     // `discover_models` — vor jeder Verwendung von `api_key`/`base_url`.
     let config = config.trimmed();
+
+    // Issue #1637: an extension config is tested through its kind, never
+    // through an HTTP endpoint of the core.
+    if config.provider_type == ssh_manager_core::ai::ProviderType::Extension {
+        let credential = if config.api_key.is_empty() {
+            match existing_provider_id {
+                Some(id) => stored_credential(&state, id).await?,
+                None => None,
+            }
+        } else {
+            Some(SecretString::from(config.api_key.clone()))
+        };
+        return test_extension_credentials(&state.ai_provider_kinds, &config, credential).await;
+    }
 
     // Same guard as in `discover_models` above (Spec 0050): never send the key
     // to the default endpoint when a custom one is required but missing.
@@ -429,6 +380,90 @@ pub async fn test_ai_provider_credentials(
     Ok(classify_credential_test_result(provider.as_ref()).await)
 }
 
+/// The stored credential of `id`, `None` when the config has none.
+async fn stored_credential(
+    state: &AppState,
+    id: ProviderId,
+) -> CommandResult<Option<SecretString>> {
+    let existing = state.ai_provider_store.get(&id).await.store_err()?;
+    match existing.credential_ref {
+        Some(r) => state
+            .credential_store
+            .get(&r)
+            .map(Some)
+            .map_err(secret_store_error),
+        None => Ok(None),
+    }
+}
+
+/// Issue #1637: the credential test of an extension config. Asks the kind
+/// (`AiProviderKind::test`); a kind without a test answers "not supported".
+/// No HTTP request of the core is made.
+async fn test_extension_credentials(
+    kinds: &app_logic::ai_provider_kind::AiProviderKindRegistry,
+    config: &AiProviderConfigInput,
+    credential: Option<SecretString>,
+) -> CommandResult<TestAiProviderCredentialsResult> {
+    use app_logic::ai_provider_kind::{
+        AiProviderBuildInput, AiProviderBuildPurpose, AiProviderKindTestOutcome,
+    };
+    let needs_credential = app_logic::ai_provider_management::validate_input(kinds, config)?;
+    if needs_credential && credential.is_none() {
+        return Err(CommandError::with_code(
+            "API-Key erforderlich, bevor die Zugangsdaten getestet werden können",
+            "AI_API_KEY_REQUIRED",
+        ));
+    }
+    let kind_id = config.extension_kind.as_deref().unwrap_or("");
+    let kind = kinds.get(kind_id).ok_or_else(|| {
+        CommandError::with_code(
+            format!("Unknown AI provider kind '{kind_id}'"),
+            app_logic::ai_provider_management::AI_PROVIDER_KIND_UNKNOWN,
+        )
+    })?;
+    let settings = config
+        .extension_settings
+        .clone()
+        .unwrap_or(serde_json::Value::Null);
+    let outcome = kind
+        .test(AiProviderBuildInput {
+            settings: &settings,
+            model: &config.model,
+            credential: needs_credential.then_some(credential).flatten(),
+            purpose: AiProviderBuildPurpose::CredentialTest,
+            supports_native_tool_calling: config.supports_native_tool_calling,
+            max_tokens_override: config.max_tokens_override,
+        })
+        .await;
+    match outcome {
+        AiProviderKindTestOutcome::Valid => Ok(TestAiProviderCredentialsResult::Valid),
+        AiProviderKindTestOutcome::AuthenticationFailed => {
+            Ok(TestAiProviderCredentialsResult::AuthenticationFailed)
+        }
+        AiProviderKindTestOutcome::Unreachable(message) => {
+            Ok(TestAiProviderCredentialsResult::Unreachable {
+                message,
+                code: None,
+            })
+        }
+        AiProviderKindTestOutcome::NotSupported => Err(CommandError::with_code(
+            "Testing the connection is not supported for this provider",
+            "AI_PROVIDER_TEST_UNSUPPORTED",
+        )),
+    }
+}
+
+/// Upper bound on events read while skipping confirmation requests and
+/// progress events (see `classify_credential_test_result`).
+const MAX_CREDENTIAL_TEST_EVENTS: usize = 8;
+
+/// Reads the stream of the test request: confirmation requests of the
+/// provider are resolved as cancelled; `Retrying`, `ProviderActivity`,
+/// `RequestUsage`, `Usage`, `WebActivity` and `WebContentIngested` are skipped,
+/// all together bounded by `MAX_CREDENTIAL_TEST_EVENTS`. The first other
+/// stream event decides, then the stream is dropped (not read to the end): a
+/// connection/auth check does not need a full generated answer.
+///
 /// Von `test_ai_provider_credentials` losgelöst, damit sich das
 /// Ergebnis-Mapping (der eigentlich testenswerte Teil, s. Spec 0050,
 /// Abschnitt "Testbarkeit": "gegen einen Mock-Provider") isoliert gegen
@@ -452,16 +487,42 @@ async fn classify_credential_test_result(
     // Issue #833: fixed text, nothing to redact; still the common entry point.
     let Ok(context) = ssh_manager_core::ai::RedactedContext::seal(
         context,
+        ssh_manager_core::ai::RequestMeta::other(),
         ssh_manager_core::ai::default_log_redactor(),
         &ssh_manager_core::ai::NoExtensionSealer,
     )
     .await;
     let mut events = provider.send(context);
-    let first_event = events.next().await;
-    // `events` wird hier fallen gelassen, statt den Stream zu Ende zu
-    // lesen — s. Doc-Kommentar auf `test_ai_provider_credentials`.
+    // Issues #1811, #1919: a provider may open with confirmation requests or
+    // progress events. Nobody can answer here, so each confirmation is
+    // resolved as cancelled; those and `Retrying`, `ProviderActivity`,
+    // `RequestUsage`, `Usage`, `WebActivity` and `WebContentIngested` are
+    // skipped and the next event decides. The bound counts skipped events
+    // too; if it is reached, the result falls through to `Valid`. `events` is
+    // dropped afterwards instead of being read to the end.
+    let mut deciding_event = None;
+    for _ in 0..MAX_CREDENTIAL_TEST_EVENTS {
+        match events.next().await {
+            Some(AiEvent::ConfirmationRequested(request)) => provider.resolve_confirmation(
+                &request.request_id,
+                ssh_manager_core::ai::ConfirmationOutcome::Cancelled,
+            ),
+            Some(
+                AiEvent::Retrying { .. }
+                | AiEvent::ProviderActivity(_)
+                | AiEvent::RequestUsage(_)
+                | AiEvent::Usage { .. }
+                | AiEvent::WebActivity(_)
+                | AiEvent::WebContentIngested,
+            ) => {}
+            other => {
+                deciding_event = other;
+                break;
+            }
+        }
+    }
 
-    match first_event {
+    match deciding_event {
         Some(AiEvent::Error(AiError::AuthenticationFailed)) => {
             TestAiProviderCredentialsResult::AuthenticationFailed
         }
@@ -485,6 +546,203 @@ mod credential_test_tests {
     #[tokio::test]
     async fn test_valid_credentials_yield_valid() {
         let provider = MockAiProvider::new(vec![AiEvent::TextDelta("Hallo!".to_string())]);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        assert!(matches!(result, TestAiProviderCredentialsResult::Valid));
+    }
+
+    fn confirmation(id: &str) -> AiEvent {
+        AiEvent::ConfirmationRequested(ssh_manager_core::ai::ProviderConfirmation {
+            request_id: id.to_string(),
+            title: "t".to_string(),
+            detail: None,
+            options: Vec::new(),
+        })
+    }
+
+    #[tokio::test]
+    async fn test_leading_confirmation_is_cancelled_then_auth_failure_decides() {
+        let provider = MockAiProvider::new(vec![
+            confirmation("r1"),
+            AiEvent::Error(AiError::AuthenticationFailed),
+        ]);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        assert!(matches!(
+            result,
+            TestAiProviderCredentialsResult::AuthenticationFailed
+        ));
+        assert_eq!(
+            provider.resolved(),
+            vec![(
+                "r1".to_string(),
+                ssh_manager_core::ai::ConfirmationOutcome::Cancelled
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn test_leading_confirmation_is_cancelled_then_text_yields_valid() {
+        let provider = MockAiProvider::new(vec![
+            confirmation("r1"),
+            AiEvent::TextDelta("Hi".to_string()),
+        ]);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        assert!(matches!(result, TestAiProviderCredentialsResult::Valid));
+        assert_eq!(
+            provider.resolved(),
+            vec![(
+                "r1".to_string(),
+                ssh_manager_core::ai::ConfirmationOutcome::Cancelled
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn test_confirmation_reads_are_bounded() {
+        let mut events: Vec<AiEvent> = (0..MAX_CREDENTIAL_TEST_EVENTS)
+            .map(|i| confirmation(&format!("r{i}")))
+            .collect();
+        events.push(AiEvent::Error(AiError::AuthenticationFailed));
+        let provider = MockAiProvider::new(events);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        assert!(matches!(result, TestAiProviderCredentialsResult::Valid));
+        assert_eq!(provider.resolved().len(), MAX_CREDENTIAL_TEST_EVENTS);
+    }
+
+    fn retrying() -> AiEvent {
+        AiEvent::Retrying {
+            attempt: 1,
+            max_attempts: 3,
+            delay_secs: 1,
+        }
+    }
+
+    fn activity() -> AiEvent {
+        AiEvent::ProviderActivity(ssh_manager_core::ai::ProviderActivity {
+            id: "a".to_string(),
+            kind: ssh_manager_core::ai::ProviderActivityKind::Notice,
+            title: "t".to_string(),
+            detail: None,
+            status: ssh_manager_core::ai::ProviderActivityStatus::Running,
+        })
+    }
+
+    #[tokio::test]
+    async fn test_leading_retry_then_auth_failure_yields_authentication_failed() {
+        let provider = MockAiProvider::new(vec![
+            retrying(),
+            AiEvent::Error(AiError::AuthenticationFailed),
+        ]);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        assert!(matches!(
+            result,
+            TestAiProviderCredentialsResult::AuthenticationFailed
+        ));
+    }
+
+    #[tokio::test]
+    async fn test_leading_activity_then_network_error_yields_unreachable() {
+        let provider = MockAiProvider::new(vec![
+            activity(),
+            AiEvent::Error(AiError::NetworkError("down".to_string())),
+        ]);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        match result {
+            TestAiProviderCredentialsResult::Unreachable { code, .. } => {
+                assert_eq!(code, Some("AI_NETWORK_ERROR"));
+            }
+            other => panic!("erwartet: Unreachable, war: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_leading_request_usage_then_text_yields_valid() {
+        let provider = MockAiProvider::new(vec![
+            AiEvent::RequestUsage(Default::default()),
+            AiEvent::TextDelta("Hi".to_string()),
+        ]);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        assert!(matches!(result, TestAiProviderCredentialsResult::Valid));
+    }
+
+    #[tokio::test]
+    async fn test_each_skipped_event_kind_lets_auth_failure_decide() {
+        let skipped = vec![
+            retrying(),
+            activity(),
+            AiEvent::RequestUsage(Default::default()),
+            AiEvent::Usage { input_tokens: 1 },
+            AiEvent::WebActivity(ssh_manager_core::ai::WebActivity {
+                kind: ssh_manager_core::ai::WebActivityKind::Search,
+                input: "q".to_string(),
+                results: Vec::new(),
+                cited: Vec::new(),
+                content: None,
+                content_truncated: false,
+                error_code: None,
+            }),
+            AiEvent::WebContentIngested,
+        ];
+        for event in skipped {
+            let label = format!("{event:?}");
+            let provider =
+                MockAiProvider::new(vec![event, AiEvent::Error(AiError::AuthenticationFailed)]);
+
+            let result = classify_credential_test_result(&provider).await;
+
+            assert!(
+                matches!(
+                    result,
+                    TestAiProviderCredentialsResult::AuthenticationFailed
+                ),
+                "{label} must be skipped"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_confirmation_then_retry_then_auth_failure_cancels_once() {
+        let provider = MockAiProvider::new(vec![
+            confirmation("r1"),
+            retrying(),
+            AiEvent::Error(AiError::AuthenticationFailed),
+        ]);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        assert!(matches!(
+            result,
+            TestAiProviderCredentialsResult::AuthenticationFailed
+        ));
+        assert_eq!(
+            provider.resolved(),
+            vec![(
+                "r1".to_string(),
+                ssh_manager_core::ai::ConfirmationOutcome::Cancelled
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn test_skipped_events_count_against_the_bound() {
+        let mut events: Vec<AiEvent> = (0..MAX_CREDENTIAL_TEST_EVENTS)
+            .map(|_| retrying())
+            .collect();
+        events.push(AiEvent::Error(AiError::AuthenticationFailed));
+        let provider = MockAiProvider::new(events);
 
         let result = classify_credential_test_result(&provider).await;
 
@@ -570,14 +828,10 @@ mod credential_test_tests {
 
     #[tokio::test]
     async fn test_empty_event_stream_yields_valid() {
-        // Spec-Reviewer-Fund wäre denkbar: kein Event überhaupt (Stream
-        // endet sofort) sollte nicht als Erfolg fehlinterpretiert werden
-        // wie ein "es kam wenigstens etwas zurück"-Fall — dokumentiert das
-        // aktuelle Verhalten (fällt auf `Valid` zurück, `_`-Arm) explizit,
-        // statt es unbeobachtet zu lassen. In der Praxis unwahrscheinlich
-        // (jeder reale `AiProvider` liefert entweder ein Event oder einen
-        // `Error`), aber MockAiProvider mit leerem Vec macht genau das
-        // reproduzierbar.
+        // An empty stream (no event at all) falls through to `Valid` via the
+        // `_` arm; this pins that behaviour. Real providers always yield an
+        // event or an `Error`, the mock with an empty Vec makes it
+        // reproducible.
         let provider = MockAiProvider::new(vec![]);
 
         let result = classify_credential_test_result(&provider).await;
@@ -602,6 +856,13 @@ pub async fn fetch_attestation_info(
         .get(&provider_id)
         .await
         .store_err()?;
+    // Issue #1637: an extension config has no attestation endpoint.
+    if existing.provider_type == ssh_manager_core::ai::ProviderType::Extension {
+        return Err(CommandError::with_code(
+            "Kein Attestierungs-Endpunkt für diesen Provider konfiguriert",
+            "AI_ATTESTATION_UNAVAILABLE",
+        ));
+    }
     let url = existing
         .attestation_url
         .ok_or("Kein Attestierungs-Endpunkt für diesen Provider konfiguriert")
@@ -626,9 +887,9 @@ pub(super) async fn active_ai_provider_config(state: &AppState) -> CommandResult
 /// eine vollständige `AppState` (u. a. `ProfileStore`, `CredentialStore`,
 /// `HostKeyStore`, ...) testen lässt.
 ///
-/// Spec 0069, Teil A4: Code statt eines rohen, hart-deutschen Strings —
-/// die englische UI zeigte diesen Text vorher unübersetzt an (§1 der Spec,
-/// Zeile "Kein aktiver KI-Provider beim Verbinden").
+/// Spec 0069, Teil A4: ein Code statt eines rohen deutschen Strings, damit
+/// die UI den Text übersetzen kann (§1 der Spec, Zeile "Kein aktiver
+/// KI-Provider beim Verbinden").
 fn pick_active_provider(configs: Vec<AiProviderConfig>) -> CommandResult<AiProviderConfig> {
     configs.into_iter().find(|c| c.is_active).ok_or_else(|| {
         CommandError::with_code(
@@ -682,15 +943,83 @@ mod pick_active_provider_tests {
             provider_type: ssh_manager_core::ai::ProviderType::Anthropic,
             base_url: None,
             model: "claude-test".to_string(),
-            credential_ref: CredentialRef::new("test:ai"),
+            credential_ref: Some(CredentialRef::new("test:ai")),
             is_active,
             supports_native_tool_calling: true,
             extra_headers: Vec::new(),
             max_tokens_override: None,
             web_research_enabled: true,
             attestation_url: None,
+            extension_kind: None,
+            extension_settings: None,
             created_at: now,
             updated_at: now,
         }
+    }
+}
+
+#[cfg(test)]
+mod extension_kind_tests {
+    use super::*;
+    use app_logic::ai_provider_kind::{
+        AiProviderBuildInput, AiProviderKind, AiProviderKindRegistry,
+    };
+    use ssh_manager_core::ai::{AiProvider, ProviderType};
+    use std::sync::Arc;
+
+    struct Kind;
+    impl AiProviderKind for Kind {
+        fn id(&self) -> &str {
+            "acme"
+        }
+        fn needs_credential(&self) -> bool {
+            false
+        }
+        fn validate_settings(&self, _: &serde_json::Value) -> Result<(), String> {
+            Ok(())
+        }
+        fn build(&self, _: AiProviderBuildInput<'_>) -> Result<Box<dyn AiProvider>, String> {
+            Err("unused".into())
+        }
+    }
+
+    fn input() -> AiProviderConfigInput {
+        AiProviderConfigInput {
+            provider_type: ProviderType::Extension,
+            display_name: "A".into(),
+            base_url: None,
+            model: "m".into(),
+            supports_native_tool_calling: true,
+            api_key: String::new(),
+            extra_headers: Vec::new(),
+            attestation_url: None,
+            max_tokens_override: None,
+            web_research_enabled: true,
+            extension_kind: Some("acme".into()),
+            extension_settings: Some(serde_json::json!({})),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_kind_without_test_answers_not_supported() {
+        let kinds = AiProviderKindRegistry::new(vec![Arc::new(Kind)]).unwrap();
+        let err = test_extension_credentials(&kinds, &input(), None)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, Some("AI_PROVIDER_TEST_UNSUPPORTED"));
+    }
+
+    #[tokio::test]
+    async fn test_unregistered_kind_is_rejected() {
+        let err = test_extension_credentials(&AiProviderKindRegistry::default(), &input(), None)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, Some("AI_PROVIDER_KIND_UNKNOWN"));
+    }
+
+    #[test]
+    fn test_model_discovery_is_never_supported_for_extension() {
+        assert!(!model_discovery_supported(ProviderType::Extension));
+        assert!(model_discovery_supported(ProviderType::OpenAi));
     }
 }

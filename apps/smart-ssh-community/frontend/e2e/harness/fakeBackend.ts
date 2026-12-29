@@ -61,6 +61,11 @@ function commandError(message: string, code: string | null = null): { message: s
   return { message, code };
 }
 
+/** The stored form of a file extension (lower case, leading dot). */
+function fileTypeKey(extension: unknown): string {
+  return `.${String(extension).trim().toLowerCase().replace(/^\./, "")}`;
+}
+
 function loadModel(fixture: FakeBackendFixture): Model {
   const saved = sessionStorage.getItem(PERSIST_KEY);
   if (saved) return JSON.parse(saved) as Model;
@@ -113,6 +118,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
       serverName: server.name,
       status: "connected",
       hasPendingAction: false,
+      capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false, fileTransferOnly: false },
       mcp: null,
     });
     persist();
@@ -167,6 +173,27 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
       return null;
     },
 
+    // Issue #2111: the backend opens the program picker and writes the setting.
+    // The fake "picks" a fixed program; a test overrides the command for a
+    // cancelled or a refused pick.
+    list_file_type_programs: () => store.fileTypeDefaultApps ?? {},
+    pick_file_type_program: ({ extension }) => {
+      const program = "/usr/bin/gedit";
+      store.fileTypeDefaultApps = {
+        ...((store.fileTypeDefaultApps as Record<string, string> | undefined) ?? {}),
+        [fileTypeKey(extension)]: program,
+      };
+      persist();
+      return program;
+    },
+    remove_file_type_program: ({ extension }) => {
+      const apps = { ...((store.fileTypeDefaultApps as Record<string, string> | undefined) ?? {}) };
+      delete apps[fileTypeKey(extension)];
+      store.fileTypeDefaultApps = apps;
+      persist();
+      return null;
+    },
+
     // --- Start-up and window chrome --------------------------------------
     get_startup_state: () => ({
       screen: "unlocked",
@@ -207,8 +234,28 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     // unusable one override this command.
     list_unusable_servers: () => [],
     list_known_tags: () => [...new Set(model.servers.flatMap((s) => s.tags))].sort(),
-    explain_confirmation: () => ({ segments: [], suggestions: [] }),
+    // Like the real command for the simple chains tests use: one line per
+    // command, split at `;` / `&&` / `||`; `null` for a single command.
+    command_display_layout: ({ command }) => {
+      const parts = String(command).split(/\s*(;|&&|\|\|)\s*/);
+      if (parts.length < 3) return null;
+      const lines: { text: string; operator: string | null }[] = [];
+      for (let i = 0; i < parts.length; i += 2) {
+        lines.push({ text: parts[i]!, operator: parts[i + 1] ?? null });
+      }
+      return lines;
+    },
+    explain_confirmation: () => ({ segments: [], suggestions: [], outgoingPreview: null, outgoingPreviewToken: null }),
     create_quick_rules_batch: () => [],
+    // Issue #1620: like the real command, a copy with a fresh id in the same group.
+    duplicate_server: ({ sourceId, name }) => {
+      const source = findServer(sourceId);
+      if (source.isLocal) throw commandError("The local pseudo-server cannot be duplicated", "SERVER_LOCAL_NOT_DUPLICABLE");
+      const copy = { ...source, id: freshId("s-copy"), name: String(name).trim(), tags: [...source.tags] };
+      model.servers.push(copy);
+      persist();
+      return copy;
+    },
     move_server_to_group: ({ id, groupId }) => {
       findServer(id).groupId = (groupId as string | null) ?? null;
       persist();
@@ -314,6 +361,8 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
           file: { servers: 15, groups: 2, rules: 42, notes: 11, aiProviders: 1 },
           openSessions: model.sessions.length,
           safetyBackupDir: "/home/e2e/Documents/Smart SSH backups",
+          needsSafetyBackup: true,
+          securityChanges: [],
         },
       };
     },
@@ -329,12 +378,29 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
         counts: { servers: 15, groups: 2, rules: 42, notes: 11, aiProviders: 1 },
         safetyBackup: `${dir}/smart-ssh-before-import.sshbackup`,
         previousDataFolder: "Previous data 2026-01-01",
-        hostKeysPending: false,
+        hostKeysReloadFailed: false,
       };
     },
     cancel_backup_import: () => null,
     get_chat_session_retention_days: () => null,
     set_chat_session_retention_days: () => null,
+    // Issue #1719: the security switches live in the backend database; the
+    // fixture's `settings` seed stands in for it.
+    get_red_risk_always_confirm: () =>
+      typeof store.redRiskAlwaysConfirm === "boolean" ? store.redRiskAlwaysConfirm : true,
+    set_red_risk_always_confirm: ({ value }) => {
+      store.redRiskAlwaysConfirm = value;
+      return null;
+    },
+    get_risk_second_opinion_settings: () => ({
+      enabled: store.riskClassifierEnabled === true,
+      providerId: (store.riskClassifierProviderId as string | undefined) ?? null,
+    }),
+    set_risk_second_opinion_settings: ({ enabled, providerId }) => {
+      store.riskClassifierEnabled = enabled;
+      store.riskClassifierProviderId = providerId;
+      return null;
+    },
     get_elevated_idle_timeout: () => 15,
     set_elevated_idle_timeout: () => null,
     get_mcp_server_settings: () => MCP_SETTINGS,
@@ -343,6 +409,8 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
 
     // --- Sessions --------------------------------------------------------
     list_sessions: () => model.sessions,
+    session_capabilities: ({ sessionId }) =>
+      model.sessions.find((s) => s.sessionId === sessionId)?.capabilities,
     list_chat_sessions: ({ serverId }) => model.chatSessions[serverId as string] ?? [],
     resume_chat_session: ({ serverId }) => openSession(findServer(serverId)),
     connect: async ({ serverId }) => {
@@ -370,6 +438,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
       return openSession(server);
     },
     confirm_host_key: ({ sessionId, decision }) => {
+      // The real command also takes `promptId`; the fake has one prompt per session.
       const waiter = hostKeyWaiters.get(sessionId as string);
       if (!waiter) throw commandError(`no host key prompt pending for ${String(sessionId)}`);
       hostKeyWaiters.delete(sessionId as string);
@@ -381,8 +450,9 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     // An open session: empty history, a terminal that echoes nothing, an
     // empty home directory in the file browser.
     send_chat_message: () => null,
+    answer_provider_confirmation: () => null,
     get_chat_history: () => [],
-    get_chat_resync: () => ({ history: [], pendingProposal: null }),
+    get_chat_resync: () => ({ history: [], pendingProposal: null, openProviderConfirmations: [] }),
     list_prompt_history: () => [],
     open_terminal: () => ({ missingDirectory: null }),
     terminal_resize: () => null,
@@ -393,6 +463,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     sftp_local_paths_are_folders: (args) =>
       (args.localPaths as string[]).map(() => false),
     clipboard_has_files: () => false,
+    confirm_native_dialog: () => true,
     clipboard_write_text: () => null,
     sftp_elevation_disable: () => ({ disabled: true, runningOperations: [] }),
     sftp_cancel_transfer: () => true,

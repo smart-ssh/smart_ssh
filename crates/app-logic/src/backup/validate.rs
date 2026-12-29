@@ -128,19 +128,61 @@ fn own_refs(auth: &AuthMethod, server: Uuid) -> bool {
     }
 }
 
+/// The limits that apply to the credentials as read, before entries that
+/// belong to no AI provider are left out: count, length and uniqueness
+/// (Spec 0109, F12/U3). A file must not get past them by padding with such
+/// entries.
+pub(crate) fn validate_secret_limits(s: &Snapshot) -> Result<(), BackupOpError> {
+    ensure(s.secrets.len() <= MAX_SECRETS, "too many credentials")?;
+    let mut seen = HashSet::new();
+    for sec in &s.secrets {
+        ensure(
+            sec.owner_ref.len() <= MAX_TEXT,
+            "a text exceeds the length limit",
+        )?;
+        long_text(&sec.value)?;
+        ensure(
+            seen.insert(sec.owner_ref.as_str()),
+            "a credential occurs twice",
+        )?;
+    }
+    Ok(())
+}
+
+/// Validates the whole snapshot: size limits, unique ids, references between
+/// entries, per-type value shapes, credential ownership. The first violation
+/// rejects the file.
 #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
 pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
     ensure(s.servers.len() <= MAX_SERVERS, "too many servers")?;
     ensure(s.groups.len() <= MAX_GROUPS, "too many folders")?;
     ensure(s.rules.len() <= MAX_RULES, "too many rules")?;
     ensure(s.notes.len() <= MAX_NOTES, "too many note revisions")?;
-    ensure(s.secrets.len() <= MAX_SECRETS, "too many credentials")?;
+    validate_secret_limits(s)?;
     ensure(
         s.ai_providers.len() <= MAX_AI_PROVIDERS,
         "too many providers",
     )?;
     ensure(s.tags.len() <= MAX_TAGS, "too many tags")?;
     ensure(s.host_keys.len() <= MAX_HOST_KEYS, "too many host keys")?;
+
+    // Security settings: only known keys, each once, each with the value
+    // shape the setting is stored with (Spec 0109, U6).
+    if let Some(settings) = &s.security_settings {
+        let keys: HashSet<&str> = settings.iter().map(|e| e.key.as_str()).collect();
+        ensure(
+            keys.len() == settings.len(),
+            "a security setting occurs twice",
+        )?;
+        ensure(settings.len() <= 64, "too many security settings")?;
+        for e in settings {
+            ensure(
+                crate::security_settings::is_valid_setting(&e.key, &e.value)
+                    && e.key != crate::security_settings::FILE_TYPE_PROGRAMS_KEY,
+                "a security setting is not valid",
+            )?;
+        }
+    }
 
     // Folders: unique ids, existing parents, no cycle, bounded depth.
     let group_ids = unique(s.groups.iter().map(|g| g.id))?;
@@ -282,6 +324,10 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
         for t in [&a.display_name, &a.model, &a.extra_headers].into_iter() {
             text(t)?;
         }
+        // The provider store reads the column as `[name, value]` pairs; any
+        // other value would make the restored row unlistable (all types).
+        let headers = parse_extra_headers(&a.extra_headers);
+        ensure(headers.is_some(), "a provider has unreadable extra headers")?;
         for t in [&a.base_url, &a.attestation_url].into_iter().flatten() {
             text(t)?;
         }
@@ -291,10 +337,45 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
             ProviderType::from_db_str(&a.provider_type).is_some(),
             "a provider has an unknown type",
         )?;
+        // An extension config carries its kind and settings; a
+        // kind that needs no credential has none. The kind id may be unknown
+        // to this installation (the row is kept, marked unavailable).
+        let is_extension = a.provider_type == ProviderType::Extension.as_db_str();
         ensure(
-            a.credential_ref == format!("ai-provider:{}", a.id),
-            "a provider refers to a credential of another owner",
+            is_extension == a.extension_kind.is_some()
+                && is_extension == a.extension_settings.is_some(),
+            "a provider has inconsistent extension fields",
         )?;
+        // Same rule as the management path: an extension config has no
+        // endpoint of its own, hence no headers either.
+        if is_extension {
+            ensure(
+                a.base_url.is_none()
+                    && a.attestation_url.is_none()
+                    && headers.as_ref().is_some_and(|v| v.is_empty()),
+                "a provider has an endpoint or headers that its type does not use",
+            )?;
+        }
+        if let Some(kind) = &a.extension_kind {
+            ensure(
+                crate::ai_provider_kind::is_valid_kind_id(kind),
+                "a provider has an invalid extension kind",
+            )?;
+        }
+        if let Some(settings) = &a.extension_settings {
+            text(settings)?;
+            ensure(
+                serde_json::from_str::<serde_json::Value>(settings).is_ok(),
+                "a provider has invalid extension settings",
+            )?;
+        }
+        match &a.credential_ref {
+            Some(r) => ensure(
+                *r == format!("ai-provider:{}", a.id),
+                "a provider refers to a credential of another owner",
+            )?,
+            None => ensure(is_extension, "a provider has no credential reference")?,
+        }
         ensure(
             a.max_tokens_override.is_none_or(|v| v > 0),
             "a provider has an invalid limit",
@@ -302,27 +383,23 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
     }
 
     // Secrets belong to an existing owner.
-    let mut secret_seen = HashSet::new();
+    let provider_owner_refs: HashSet<String> = provider_ids
+        .iter()
+        .map(|id| format!("ai-provider:{id}"))
+        .collect();
     for sec in &s.secrets {
-        ensure(
-            sec.owner_ref.len() <= MAX_TEXT,
-            "a text exceeds the length limit",
-        )?;
-        long_text(&sec.value)?;
-        ensure(
-            secret_seen.insert(sec.owner_ref.as_str()),
-            "a credential occurs twice",
-        )?;
         let (kind, rest) = sec
             .owner_ref
             .split_once(':')
             .ok_or_else(|| bad("a credential has an unknown owner"))?;
-        let owner = rest.split(':').next().unwrap_or("");
-        let owner = Uuid::parse_str(owner).map_err(|_| bad("a credential has an unknown owner"))?;
-        let known = match kind {
-            "server" => server_ids.contains(&owner),
-            "ai-provider" => provider_ids.contains(&owner),
-            _ => false,
+        let known = if kind == "ai-provider" {
+            // Exact: only `ai-provider:<id>` of a provider in the data.
+            provider_owner_refs.contains(sec.owner_ref.as_str())
+        } else {
+            let owner = rest.split(':').next().unwrap_or("");
+            let owner =
+                Uuid::parse_str(owner).map_err(|_| bad("a credential has an unknown owner"))?;
+            kind == "server" && server_ids.contains(&owner)
         };
         ensure(known, "a credential has an unknown owner")?;
     }
@@ -341,4 +418,12 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
         )?;
     }
     Ok(())
+}
+
+/// Reads the stored `extra_headers` column the way the provider store does: a
+/// JSON array of `[name, value]` pairs. `None` for everything else (empty
+/// text, `{}`, `null`, malformed JSON), so an imported row can always be
+/// listed and edited.
+fn parse_extra_headers(raw: &str) -> Option<Vec<(String, String)>> {
+    serde_json::from_str(raw).ok()
 }

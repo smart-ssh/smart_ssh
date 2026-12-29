@@ -7,9 +7,8 @@
 // NACH dem Vorschlag auf Rot hebt (A3.1) — und "Tab schließen" würde die
 // wartende Bestätigung nicht ablehnen.
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { confirm } from "@tauri-apps/plugin-dialog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { disconnect, listServers, listSessions, respondToAction } from "../api/api";
+import { confirmNativeDialog, connect, disconnect, listServers, listSessions, respondToAction } from "../api/api";
 import {
   onActionDecisionEscalated,
   onChatActionProposed,
@@ -17,6 +16,7 @@ import {
   onChatSessionChanged,
   onConnectionStatusChanged,
   onMcpActionTabRequested,
+  onPendingRequestActivated,
 } from "../api/events";
 // Registriert die Test-i18n-Instanz global für `useTranslation()` im Hook.
 import "../testI18n";
@@ -27,6 +27,7 @@ import { sessionTabLabel, useSessionTabs } from "./useSessionTabs";
 
 vi.mock("../api/api", async () =>
   (await import("../test/apiMock")).createApiMock({
+    connect: vi.fn(),
     disconnect: vi.fn(() => Promise.resolve()),
     getServer: vi.fn(() => Promise.resolve({ id: "server-1", name: "prod-db" } as never)),
     listSessions: vi.fn(() => Promise.resolve([])),
@@ -43,9 +44,9 @@ vi.mock("../api/events", () => ({
   onConnectionStatusChanged: vi.fn(() => Promise.resolve(() => {})),
   onMcpActionTabRequested: vi.fn(() => Promise.resolve(() => {})),
   onChatSessionChanged: vi.fn(() => Promise.resolve(() => {})),
+  onPendingRequestActivated: vi.fn(() => Promise.resolve(() => {})),
 }));
 
-vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn() }));
 
 // `requestCloseTab` fragt bei einer wartenden Aktion nach (Spec 0017,
 // Abschnitt 6).
@@ -58,11 +59,28 @@ beforeEach(() => {
       serverName: "prod-db",
       status: "connected",
       hasPendingAction: false,
+      capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false, fileTransferOnly: false },
       mcp: null,
     },
   ]);
   answerConfirmDialog(true);
 });
+
+/** Opens a connected user tab through the production path (`startConnect`). */
+async function openTab(
+  result: { current: ReturnType<typeof useSessionTabs> },
+  sessionId: string,
+  serverId: string,
+  serverName: string,
+) {
+  vi.mocked(connect).mockResolvedValueOnce(sessionId);
+  await act(async () => {
+    result.current.startConnect({ id: serverId, name: serverName });
+  });
+  await waitFor(() =>
+    expect(result.current.tabs.find((t) => t.sessionId === sessionId)?.phase).toBe("connected"),
+  );
+}
 
 async function renderWithOneTab() {
   const view = renderHook(() => useSessionTabs());
@@ -111,10 +129,13 @@ describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
 
     // Issue #116: Die Rückfrage kommt aus der i18n-Schicht (deutsche
     // Testsprache), mit dem Servernamen eingesetzt.
-    expect(confirm).toHaveBeenCalledWith(
-      'Für "prod-db" wartet noch eine Bestätigung. Tab wirklich schließen? Die wartende Aktion gilt dann als abgelehnt.',
-      { title: "Tab „prod-db“ schließen", kind: "warning", okLabel: "OK", cancelLabel: "Abbrechen" },
-    );
+    expect(confirmNativeDialog).toHaveBeenCalledWith({
+      title: "Tab „prod-db“ schließen",
+      message:
+        'Für "prod-db" wartet noch eine Bestätigung. Tab wirklich schließen? Die wartende Aktion gilt dann als abgelehnt.',
+      okLabel: "OK",
+      cancelLabel: "Abbrechen",
+    });
     expect(respondToAction).toHaveBeenCalledTimes(1);
     expect(respondToAction).toHaveBeenCalledWith("session-1", "action-1", { decision: "deny" });
     expect(disconnect).toHaveBeenCalledWith("session-1");
@@ -138,7 +159,7 @@ describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
       await result.current.requestCloseTab("session-1");
     });
 
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirmNativeDialog).toHaveBeenCalledTimes(1);
     expect(respondToAction).not.toHaveBeenCalled();
     expect(disconnect).not.toHaveBeenCalled();
     expect(result.current.tabs.map((t) => t.sessionId)).toEqual(["session-1"]);
@@ -146,7 +167,7 @@ describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
   });
 
   it("keeps the tab when the confirmation dialog cannot be shown", async () => {
-    vi.mocked(confirm).mockRejectedValue(new Error("dialog unavailable"));
+    vi.mocked(confirmNativeDialog).mockRejectedValue(new Error("dialog unavailable"));
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     let handler: ((event: { sessionId: string; actionId: string; reason: string; code: string }) => void) | null =
       null;
@@ -288,9 +309,7 @@ describe("useSessionTabs / MCP tabs (Spec 0104)", () => {
 
     expect(result.current.findExistingSessionId("server-1")).toBeUndefined();
 
-    act(() => {
-      result.current.openTab("user-1", "server-1", "prod-db");
-    });
+    await openTab(result, "user-1", "server-1", "prod-db");
     expect(result.current.findExistingSessionId("server-1")).toBe("user-1");
   });
 
@@ -303,6 +322,7 @@ describe("useSessionTabs / MCP tabs (Spec 0104)", () => {
         serverName: "prod-db",
         status: "connected",
         hasPendingAction: true,
+        capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false, fileTransferOnly: false },
         mcp: { clientName: "Claude Code" },
       },
       { chatSessionId: null,
@@ -311,6 +331,7 @@ describe("useSessionTabs / MCP tabs (Spec 0104)", () => {
         serverName: "prod-db",
         status: "connected",
         hasPendingAction: false,
+        capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false, fileTransferOnly: false },
         mcp: null,
       },
     ]);
@@ -341,6 +362,7 @@ describe("useSessionTabs / closing the active tab (Spec 0104, §3)", () => {
       serverName: sessionId,
       status: "connected" as const,
       hasPendingAction: false,
+      capabilities: { shell: "unknown" as const, exec: true, sftp: true, sftpViaExec: false, fileTransferOnly: false },
       mcp: null,
       chatSessionId: null,
     };
@@ -447,6 +469,7 @@ describe("useSessionTabs / chat session id (Issue #611)", () => {
         serverName: "prod-db",
         status: "connected",
         hasPendingAction: false,
+        capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false, fileTransferOnly: false },
         chatSessionId: "chat-a",
         mcp: null,
       },
@@ -474,9 +497,7 @@ describe("useSessionTabs / local tab marker (#1409, #1465)", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { result } = await renderWithOneTab();
     // The retry runs on the next tabs update.
-    act(() => {
-      result.current.openTab("session-2", "server-1", "Other");
-    });
+    await openTab(result, "session-2", "server-1", "Other");
     await waitFor(() => expect(result.current.tabs[0].isLocal).toBe(true));
   });
 
@@ -485,9 +506,7 @@ describe("useSessionTabs / local tab marker (#1409, #1465)", () => {
     vi.mocked(listServers).mockResolvedValue([server("server-1", false)]);
     const { result } = await renderWithOneTab();
     vi.mocked(listServers).mockResolvedValue([server("server-1", false), server("local-2", true)]);
-    act(() => {
-      result.current.openTab("session-9", "local-2", "Local");
-    });
+    await openTab(result, "session-9", "local-2", "Local");
     await waitFor(() =>
       expect(result.current.tabs.find((x) => x.sessionId === "session-9")?.isLocal).toBe(true),
     );
@@ -497,14 +516,10 @@ describe("useSessionTabs / local tab marker (#1409, #1465)", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.mocked(listServers).mockRejectedValue(new Error("boom"));
     const { result } = await renderWithOneTab();
-    act(() => {
-      result.current.openTab("session-2", "server-1", "Other");
-    });
+    await openTab(result, "session-2", "server-1", "Other");
     await waitFor(() => expect(vi.mocked(listServers).mock.calls.length).toBeGreaterThanOrEqual(2));
     vi.mocked(listServers).mockResolvedValue([server("server-1", true), server("local-9", true)]);
-    act(() => {
-      result.current.openTab("session-9", "local-9", "Local");
-    });
+    await openTab(result, "session-9", "local-9", "Local");
     await waitFor(() =>
       expect(result.current.tabs.find((x) => x.sessionId === "session-9")?.isLocal).toBe(true),
     );
@@ -515,16 +530,39 @@ describe("useSessionTabs / local tab marker (#1409, #1465)", () => {
     vi.mocked(listServers).mockResolvedValue([server("server-1", false)]);
     const { result } = await renderWithOneTab();
     const before = vi.mocked(listServers).mock.calls.length;
-    act(() => {
-      result.current.openTab("session-9", "removed-srv", "Gone");
-    });
+    await openTab(result, "session-9", "removed-srv", "Gone");
     await waitFor(() => expect(vi.mocked(listServers).mock.calls.length).toBe(before + 1));
     for (let i = 0; i < 4; i++) {
-      act(() => {
-        result.current.openTab(`session-x${i}`, "server-1", "Same");
-      });
+      await openTab(result, `session-x${i}`, "server-1", "Same");
     }
     await waitFor(() => expect(result.current.tabs).toHaveLength(5));
     expect(vi.mocked(listServers).mock.calls.length).toBe(before + 1);
+  });
+});
+
+describe("useSessionTabs / pending-request-activated (issue #1709)", () => {
+  async function renderWithTwoTabsAndHandler() {
+    let handler: ((event: { sessionId: string | null }) => void) | null = null;
+    vi.mocked(onPendingRequestActivated).mockImplementation((h) => {
+      handler = h;
+      return Promise.resolve(() => {});
+    });
+    const { result } = await renderWithOneTab();
+    await openTab(result, "session-2", "server-2", "other");
+    await waitFor(() => expect(result.current.activeSessionId).toBe("session-2"));
+    return { result, fire: (sessionId: string | null) => act(() => handler?.({ sessionId })) };
+  }
+
+  it("switches to the tab of the request", async () => {
+    const { result, fire } = await renderWithTwoTabsAndHandler();
+    fire("session-1");
+    await waitFor(() => expect(result.current.activeSessionId).toBe("session-1"));
+  });
+
+  it("an app-wide request or a tab that is gone leaves the active tab alone", async () => {
+    const { result, fire } = await renderWithTwoTabsAndHandler();
+    fire(null);
+    fire("session-gone");
+    expect(result.current.activeSessionId).toBe("session-2");
   });
 });

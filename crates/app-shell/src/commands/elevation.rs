@@ -13,7 +13,7 @@ use crate::elevated_sftp::{
     ElevatedSftp, ElevatedSftpRegistry, ElevatedSftpSlot, ElevationContext,
 };
 use app_logic::error::{CommandError, CommandResult};
-use app_logic::session::{NormalSftpGuard, Session};
+use app_logic::session::{NormalSftpGuard, Session, SessionManager};
 use app_logic::state::{AppState, SessionId};
 
 // --- Spec 0020, Abschnitt 5: Manueller Dateibrowser -------------------------
@@ -24,13 +24,8 @@ use app_logic::state::{AppState, SessionId};
 // Dateibrowser-Panel, analog zum interaktiven Terminal (Spec 0005, Abschnitt
 // 1: auch dort läuft rohe Tastatureingabe ungefiltert durch).
 //
-// Historische Anmerkung (Spec 0020, Teil 1): `remove()` (SFTP `REMOVE`)
-// wirkt nur auf Dateien, `sftp_download`/`sftp_delete` waren deshalb lange
-// auf Dateien beschränkt. Spec 0054 hebt das auf: `sftp_download_default`/
-// `sftp_download_dir` (Teil 2) laden Ordner rekursiv herunter, `sftp_delete`
-// (Teil 3, unten) löscht sie rekursiv über die neuen Trait-Methoden
-// `remove_dir`/das Zusammenspiel mit `list_dir`. "Umbenennen" (SFTP
-// `RENAME`, für beide Eintragstypen) war davon nie betroffen.
+// Ordner werden rekursiv heruntergeladen und gelöscht (Spec 0054);
+// "Umbenennen" (SFTP `RENAME`) gilt für beide Eintragstypen.
 
 /// Spec 0067, Teil A: Zugangsnachweis für den erhöhten SFTP-Kanal
 /// (`crate::elevated_sftp::ElevatedSftpSlot::lock_owned` und jedes
@@ -55,9 +50,8 @@ impl BrowserAccess {
 /// pro Aufruf (`elevated_user`); ist der erhöhte Kanal inzwischen weg oder
 /// läuft er als ein anderer Nutzer als erwartet, schlägt die Aktion fehl —
 /// nie ein stiller Rückfall auf den normalen Kanal oder einen anderen
-/// Nutzer (Spec 0067, A5: "kein stiller Upload als normaler Nutzer";
-/// spec-reviewer-Fund: Edit-Flow darf nicht unter einem inzwischen
-/// umgeschalteten Nutzer hochladen).
+/// Nutzer (Spec 0067, A5: "kein stiller Upload als normaler Nutzer"; das
+/// gilt auch für den Edit-Flow bei einem inzwischen umgeschalteten Nutzer).
 ///
 /// Spec 0084, A1: Der erhöhte Kanal hängt nicht mehr an der `Session`,
 /// sondern an der [`ElevatedSftpRegistry`]. Er wird deshalb hier — beim
@@ -165,6 +159,18 @@ impl BrowserChannel {
         matches!(self.kind, BrowserChannelKind::Elevated { .. })
     }
 
+    /// The target user of an elevated command (issue #2270); `None` on the
+    /// normal channel and without an active elevated channel.
+    pub(super) fn elevated_target_user(&self) -> Option<&str> {
+        match &self.kind {
+            BrowserChannelKind::Elevated {
+                expected_user,
+                slot: Some(_),
+            } => Some(expected_user),
+            _ => None,
+        }
+    }
+
     /// Spec 0086, A2.1: Der Text, den ein Transfer-Ereignis
     /// (`sftp-transfer-finished`) für ein **gescheitertes** Teilergebnis
     /// tragen muss.
@@ -211,7 +217,7 @@ impl BrowserChannel {
     }
 }
 
-const ELEVATED_CHANNEL_INACTIVE_CODE: &str = "ELEVATED_CHANNEL_INACTIVE";
+pub(super) const ELEVATED_CHANNEL_INACTIVE_CODE: &str = "ELEVATED_CHANNEL_INACTIVE";
 
 fn elevated_inactive() -> CommandError {
     CommandError::with_code(ELEVATED_CHANNEL_INACTIVE, ELEVATED_CHANNEL_INACTIVE_CODE)
@@ -265,8 +271,24 @@ where
     F: FnOnce(Arc<Session>, BrowserChannel) -> Fut,
     Fut: std::future::Future<Output = CommandResult<T>>,
 {
+    run_browser_command_in(&state.sessions, registry, session_id, elevated_user, body).await
+}
+
+/// [`run_browser_command`] on a bare [`SessionManager`], for callers that have
+/// no `AppState` at hand (the extension API, tests).
+pub(super) async fn run_browser_command_in<T, F, Fut>(
+    sessions: &SessionManager,
+    registry: &ElevatedSftpRegistry,
+    session_id: SessionId,
+    elevated_user: Option<String>,
+    body: F,
+) -> CommandResult<T>
+where
+    F: FnOnce(Arc<Session>, BrowserChannel) -> Fut,
+    Fut: std::future::Future<Output = CommandResult<T>>,
+{
     let channel = BrowserChannel::from_request(registry, session_id, elevated_user);
-    let session = browser_session(state, session_id, &channel).await?;
+    let session = browser_session(sessions, session_id, &channel).await?;
     with_browser_channel(session, channel, body).await
 }
 
@@ -339,8 +361,7 @@ impl ElevatedOperation {
 /// dieser Sperre herausgenommen werden.
 ///
 /// Zwei Stellen prüfen **zusätzlich** früher, und keine von beiden ersetzt
-/// diese Prüfung — beide können einen Zugriff nur **ablehnen**, nie zulassen
-/// (spec-reviewer, Runde 1/2):
+/// diese Prüfung — beide können einen Zugriff nur **ablehnen**, nie zulassen:
 /// * der Schnellabbruch in [`elevated_operation`], damit ein schon
 ///   widerrufener Zugriff nicht erst auf die Sperre wartet;
 /// * [`BrowserSftpGuard::sftp`], das zu Befehlsbeginn einmal hier durchgeht
@@ -391,7 +412,7 @@ async fn elevated_operation(
     // (`read_file`/`write_file` überträgt eine ganze Datei in einem Aufruf):
     // ohne sie hinge der Rest einer abgebrochenen Rekursion hinter einem
     // laufenden Transfer, statt sofort mit `ELEVATED_CHANNEL_INACTIVE`
-    // zurückzukommen (spec-reviewer, Runde 2).
+    // zurückzukommen.
     if slot.is_revoked() {
         revoked_mid_command.store(true, Ordering::SeqCst);
         return Err(SshError::ChannelError(
@@ -414,7 +435,7 @@ async fn elevated_operation(
 
 /// Der für diesen Befehl gewählte SFTP-Kanal — normal oder erhöht.
 ///
-/// Spec 0085, A1.3: Der **normale** Kanal wird wie bisher für die Dauer des
+/// Spec 0085, A1.3: Der **normale** Kanal wird für die Dauer des
 /// Befehls gesperrt (A1.5: „über den normalen Kanal ändert sich nichts"). Der
 /// **erhöhte** wird hier nicht gesperrt; das passiert je Operation in
 /// [`elevated_operation`].
@@ -441,9 +462,9 @@ pub(super) enum BrowserSftpGuard<'a> {
 impl BrowserSftpGuard<'_> {
     /// Der Kanal, über den dieser Befehl seine SFTP-Operationen ausführt.
     ///
-    /// Prüft beim **ersten** Zugriff genau das, was schon Spec 0084 §9 hier
-    /// prüfte (Widerruf, herausgenommener Kanalwert, umgeschalteter
-    /// Ziel-Nutzer) und scheitert wie bisher mit der jeweiligen Meldung. Die
+    /// Prüft beim **ersten** Zugriff Widerruf, herausgenommenen Kanalwert und
+    /// umgeschalteten Ziel-Nutzer (Spec 0084 §9) und scheitert mit der
+    /// jeweiligen Meldung. Die
     /// Prüfung bleibt danach nicht stehen: Der zurückgegebene Wert führt sie
     /// vor **jeder** einzelnen Operation erneut aus (Spec 0085, A1.1), auch
     /// in Befehlen, die es noch nicht gibt — ein Befehl kann keine Operation
@@ -461,8 +482,7 @@ impl BrowserSftpGuard<'_> {
                 expected_user,
                 revoked_mid_command,
             } => {
-                // Erstzugang: dieselben Prüfungen wie bisher, dieselben
-                // Meldungen. Die Sperre wird sofort wieder freigegeben —
+                // Erstzugang: Die Sperre wird sofort wieder freigegeben —
                 // gehalten wird sie nur um eine einzelne Operation herum.
                 match elevated_access(slot, expected_user).await {
                     Ok(_) => Ok(BrowserSftp::Elevated {
@@ -524,7 +544,7 @@ pub(super) enum BrowserSftp<'a> {
     Elevated {
         slot: &'a ElevatedSftpSlot,
         expected_user: &'a str,
-        revoked_mid_command: &'a AtomicBool,
+        revoked_mid_command: &'a Arc<AtomicBool>,
     },
 }
 
@@ -564,13 +584,9 @@ mod audit;
 mod sftp_impl;
 pub(super) use audit::{audit_elevated_change, ElevatedAudit};
 
-/// Spec 0067, A5 (baut auf der Audit-Erfassbarkeit aus 0054 auf): jede
-/// server-verändernde Browser-Aktion im erhöhten Modus hinterlässt eine
-/// strukturierte Log-Zeile mit Kennzeichnung "erhöht" + Ziel-Nutzer, Quelle
-/// "manuell". Nur Aktion und Pfade, nie Dateiinhalte.
-/// Auch bei einem Fehlschlag protokolliert (`ok = false`) — ein rekursives
-/// Löschen/chmod kann mittendrin scheitern, nachdem schon Einträge geändert
-/// wurden.
+/// Locks the channel chosen for a command: the normal channel for the whole
+/// command, the elevated one only wrapped (locked per operation later, see
+/// [`BrowserSftpGuard`]). No channel entry means `ElevatedInactive`.
 pub(super) async fn lock_browser_sftp<'a>(
     session: &'a Session,
     channel: &BrowserChannel,
@@ -594,11 +610,11 @@ pub(super) async fn lock_browser_sftp<'a>(
 /// SFTP-Verbindung bei Bedarf (Spec 0020, Abschnitt 3). Erhöht: nur, wenn
 /// der erhöhte Kanal bereits aktiv ist; er wird hier nie implizit geöffnet.
 async fn browser_session(
-    state: &AppState,
+    sessions: &SessionManager,
     session_id: SessionId,
     channel: &BrowserChannel,
 ) -> CommandResult<Arc<Session>> {
-    let session = app_logic::session::require_session(&state.sessions, session_id)?;
+    let session = app_logic::session::require_session(sessions, session_id)?;
     match &channel.kind {
         BrowserChannelKind::Normal => app_logic::orchestration::ensure_sftp_open(&session).await?,
         BrowserChannelKind::Elevated { slot, .. } => {
@@ -610,10 +626,59 @@ async fn browser_session(
     Ok(session)
 }
 
+/// `Unsupported` answer of [`sftp_elevation_enable`] for a session that cannot
+/// elevate at all: no command execution (issue #1862; `sudo` runs over an exec
+/// channel) or the local pseudo-server (no sudo/sftp-server). Decided before
+/// any profile read or channel open. `None` means the session may proceed.
+fn enable_refusal(
+    session: &app_logic::session::Session,
+    target_user: Option<&str>,
+) -> Option<app_logic::dto::ElevationResultDto> {
+    // Transport boundary instead of a special case in the logic: the local
+    // pseudo-server has no sudo/sftp-server (CLAUDE.md, "No special-casing
+    // ... in the core loop").
+    if session_has_exec(session) && !app_logic::dto::is_local(session.server_id) {
+        return None;
+    }
+    Some(app_logic::dto::ElevationResultDto {
+        active: false,
+        target_user: target_user.map_or_else(
+            || ssh_manager_core::ssh::elevated::DEFAULT_ELEVATION_USER.to_string(),
+            str::to_string,
+        ),
+        sftp_server_path: None,
+        failure: Some(app_logic::dto::ElevationFailureDto {
+            kind: app_logic::dto::ElevationFailureKind::Unsupported,
+            sudoers_line: None,
+            detail: None,
+        }),
+        warning: None,
+        running_operations: Vec::new(),
+        server_logging: false,
+        sudo_auth: None,
+        unsafe_sftp_server_confirmation: None,
+        unsafe_sftp_server_auth: None,
+        unsafe_sftp_server_kind: None,
+    })
+}
+
+/// Elevation runs `sudo` over an exec channel (issue #1666); shared by
+/// [`elevation_allowed`] and [`enable_refusal`] so both stay in step.
+fn session_has_exec(session: &app_logic::session::Session) -> bool {
+    session.capabilities().exec
+}
+
 /// Spec 0067, A1–A3: schaltet den erhöhten Dateibrowser-Kanal ein (`sudo
 /// -n <sftp-server>` über einen Exec-Kanal). Nur passwortloses sudo; ein
 /// Fehlschlag kommt als strukturierte `failure` zurück (inkl. sudoers-Zeile),
 /// nicht als `Err`. Nie persistiert — lebt nur in der Session.
+///
+/// Spec 0067, A3: Ist `sftp-server` nicht als sicher geprüft, kommt statt des
+/// Starts ein Ergebnis mit `unsafe_sftp_server_confirmation` (Pfad),
+/// `unsafe_sftp_server_auth` und `unsafe_sftp_server_kind`. Der Aufruf mit
+/// `confirmed_unsafe_sftp_server` — ein Objekt mit genau diesen drei Werten
+/// (`path`, `sudoAuth`, `kind`) — startet nur, wenn die Prüfung wieder
+/// dasselbe meldet; ein fehlender oder abweichender Teil fragt erneut.
 #[tauri::command]
 pub async fn sftp_elevation_enable(
     state: State<'_, AppState>,
@@ -621,40 +686,46 @@ pub async fn sftp_elevation_enable(
     session_id: SessionId,
     target_user: Option<String>,
     confirm_stop: Option<bool>,
+    confirmed_unsafe_sftp_server: Option<app_logic::dto::UnsafeSftpServerConsentDto>,
 ) -> CommandResult<app_logic::dto::ElevationResultDto> {
     let session = app_logic::session::require_session(&state.sessions, session_id)?;
-    // Transport-Grenze statt Sonderfall in der Logik: der lokale
-    // Pseudo-Server hat kein sudo/sftp-server (CLAUDE.md, "No
-    // special-casing ... in the core loop").
-    if app_logic::dto::is_local(session.server_id) {
-        return Ok(app_logic::dto::ElevationResultDto {
-            active: false,
-            target_user: target_user.unwrap_or_else(|| {
-                ssh_manager_core::ssh::elevated::DEFAULT_ELEVATION_USER.to_string()
-            }),
-            sftp_server_path: None,
-            failure: Some(app_logic::dto::ElevationFailureDto {
-                kind: app_logic::dto::ElevationFailureKind::Unsupported,
-                sudoers_line: None,
-                detail: None,
-            }),
-            warning: None,
-            running_operations: Vec::new(),
-            server_logging: false,
-            sudo_auth: None,
-        });
-    }
-    let server = state.profile_store.get_server(&session.server_id).await?;
-    crate::elevated_sftp::enable_for_server(
+    enable_elevation(
         &ElevationContext {
             sessions: &state.sessions,
             registry: elevated.inner(),
             session_id,
             session: &session,
         },
-        &server,
+        state.profile_store.as_ref(),
         target_user.as_deref(),
         confirm_stop.unwrap_or(false),
+        // All three parts are needed; a missing one is no consent.
+        confirmed_unsafe_sftp_server
+            .as_ref()
+            .and_then(crate::elevated_sftp::UnsafeConsent::from_dto),
+    )
+    .await
+}
+
+/// [`sftp_elevation_enable`] without the Tauri state. A session that cannot
+/// elevate is refused before the profile is read or a channel is opened.
+async fn enable_elevation(
+    ctx: &ElevationContext<'_>,
+    profiles: &dyn ssh_manager_core::profiles::ProfileStore,
+    target_user: Option<&str>,
+    confirm_stop: bool,
+    consent: Option<crate::elevated_sftp::UnsafeConsent<'_>>,
+) -> CommandResult<app_logic::dto::ElevationResultDto> {
+    if let Some(refusal) = enable_refusal(ctx.session, target_user) {
+        return Ok(refusal);
+    }
+    let server = profiles.get_server(&ctx.session.server_id).await?;
+    crate::elevated_sftp::enable_for_server(
+        ctx,
+        &server,
+        target_user,
+        confirm_stop,
+        consent,
         &BrowserAccess(()),
     )
     .await
@@ -664,10 +735,10 @@ pub async fn sftp_elevation_enable(
 /// auch beim Öffnen des Browsers auf, damit ein evtl. noch offener Kanal nie
 /// unbemerkt aktiv bleibt.
 ///
-/// Spec 0084, §9 (Klarstellung 2026-09-28): Der Kanal wird nicht nur
+/// Spec 0084, §9: Der Kanal wird nicht nur
 /// ausgehängt, sondern widerrufen — ein Befehl, der ihn gerade festhält,
 /// kann ihn danach nicht mehr benutzen; der Widerruf wartet auf einen
-/// laufenden Vorgang. Eine unbekannte Sitzungskennung liefert wie bisher
+/// laufenden Vorgang. Eine unbekannte Sitzungskennung liefert
 /// `Err("session not found")` (T9).
 #[tauri::command]
 pub async fn sftp_elevation_disable(
@@ -695,13 +766,24 @@ pub async fn sftp_elevation_allowed(
     session_id: SessionId,
 ) -> CommandResult<bool> {
     let session = app_logic::session::require_session(&state.sessions, session_id)?;
+    elevation_allowed(&session, state.profile_store.as_ref()).await
+}
+
+/// [`sftp_elevation_allowed`] without the Tauri state.
+async fn elevation_allowed(
+    session: &app_logic::session::Session,
+    profiles: &dyn ssh_manager_core::profiles::ProfileStore,
+) -> CommandResult<bool> {
+    // Issue #1666: elevation runs `sudo` over exec; without exec it cannot.
+    if !session_has_exec(session) {
+        return Ok(false);
+    }
     // The local pseudo-server has no profile row; it is handled at the
     // transport boundary (`sftp_elevation_enable` answers `Unsupported`).
     if app_logic::dto::is_local(session.server_id) {
         return Ok(true);
     }
-    Ok(state
-        .profile_store
+    Ok(profiles
         .get_server(&session.server_id)
         .await?
         .elevation_allowed)
@@ -722,12 +804,10 @@ pub async fn sftp_elevation_status(
     Ok(guard.as_ref().map(|elevated| elevated.target_user.clone()))
 }
 
+/// The last path segment (`/srv/data/` → `data`); the whole input when there
+/// is no segment (`/`). Trailing slashes are trimmed first, otherwise
+/// `rsplit('/')` yields an empty string and the fallback returns the full path.
 pub(super) fn file_name_of(path: &str) -> String {
-    // Führender Trim gegen einen abschließenden `/` (z. B. `/srv/data/`) —
-    // ohne ihn liefert `rsplit('/').next()` einen leeren String, der
-    // Filter greift, und der `unwrap_or(path)`-Fallback gibt versehentlich
-    // den GESAMTEN Pfad statt nur seines letzten Segments zurück (Spec-
-    // Reviewer-Fund, Spec 0054, Review des Gesamtpakets).
     path.trim_end_matches('/')
         .rsplit('/')
         .next()
@@ -736,31 +816,62 @@ pub(super) fn file_name_of(path: &str) -> String {
         .to_string()
 }
 
-/// Spec-Reviewer-Fund (Spec 0054, Review des Gesamtpakets, ERHÖHTE
-/// Priorität): jeder Punkt, an dem ein vom SFTP-SERVER gelieferter Name
-/// (`RemoteEntry::name`, oder ein daraus über `file_name_of` abgeleiteter
-/// Name) als LOKALES Pfadsegment verwendet wird (rekursiver Ordner-
-/// Download, "Lokal öffnen"), ist ein klassisches Zip-Slip-Risiko: ein
-/// (kompromittierter oder fehlerhaft implementierter) Server könnte statt
-/// eines normalen Dateinamens `"../../.zshrc"` oder einen absoluten Pfad
-/// wie `"/Users/u/.ssh/authorized_keys"` liefern — `PathBuf::join(..)`
-/// verlässt bei `..`-Segmenten das Zielverzeichnis, und bei einem
-/// absoluten Pfad ERSETZT `join()` den kompletten bisherigen Präfix statt
-/// ihn anzuhängen. Lehnt jeden Namen ab, der nicht GENAU EIN normales
-/// Pfadsegment ist (kein `.`/`..`, kein eingebetteter Separator, keine
-/// führende Root/Präfix-Komponente) — funktioniert plattformunabhängig,
-/// da `Path::components()` die jeweils betriebssystemeigene
-/// Separator-/Präfix-Erkennung übernimmt.
+/// Zip-Slip guard (Spec 0054): every place that uses a name delivered by the
+/// SFTP server (`RemoteEntry::name`, or one derived via `file_name_of`) as a
+/// LOCAL path segment (recursive folder download, "open locally") must pass
+/// here. A compromised or faulty server could send `"../../.zshrc"` or an
+/// absolute path: `PathBuf::join(..)` leaves the target folder on `..` and
+/// REPLACES the whole prefix on an absolute path. Rejects every name that is
+/// not EXACTLY ONE normal path segment (no `.`/`..`, no embedded separator, no
+/// root/prefix component); `Path::components()` applies the separator and
+/// prefix rules of the host OS.
+///
+/// Spec 0054, Teil 4: unter Windows zusätzlich kein `:` — dort wäre
+/// `a.txt:b.lnk:$DATA` kein Dateiname, sondern ein Datenstrom einer
+/// anderen Datei, und der Download-Vermerk (`:Zone.Identifier`) hinge an
+/// der falschen Stelle.
+///
+/// A name with a control character (line break, escape, NUL, DEL, C1) is
+/// refused on every system with its own message: it can hide the real name
+/// from the user or end up in the opener's command line, and no
+/// desktop shows it as typed.
 pub(super) fn safe_local_segment(name: &str) -> CommandResult<()> {
-    use std::path::{Component, Path};
-    let mut components = Path::new(name).components();
-    match (components.next(), components.next()) {
-        (Some(Component::Normal(_)), None) => Ok(()),
-        _ => Err(CommandError::with_code(
+    if name.chars().any(char::is_control) {
+        // The name is shown with its control characters spelled out, so the
+        // user can tell which file of a folder is meant.
+        let shown: String = name
+            .chars()
+            .flat_map(|c| {
+                let text = if c.is_control() {
+                    c.escape_default().to_string()
+                } else {
+                    c.to_string()
+                };
+                text.chars().collect::<Vec<_>>()
+            })
+            .collect();
+        return Err(CommandError::with_code(
+            format!("File name with a control character refused: '{shown}'"),
+            "SFTP_FILE_NAME_CONTROL_CHAR",
+        ));
+    }
+    if is_safe_local_segment(name, cfg!(windows)) {
+        Ok(())
+    } else {
+        Err(CommandError::with_code(
             format!("Unsicherer Dateiname vom Server abgelehnt: '{name}'"),
             "SFTP_UNSAFE_FILE_NAME",
-        )),
+        ))
     }
+}
+
+fn is_safe_local_segment(name: &str, windows: bool) -> bool {
+    use std::path::{Component, Path};
+    let mut components = Path::new(name).components();
+    matches!(
+        (components.next(), components.next()),
+        (Some(Component::Normal(_)), None)
+    ) && !(windows && name.contains(':'))
 }
 
 #[cfg(test)]

@@ -36,18 +36,15 @@ use crate::window_prompt::{StartupPromptAnswer, WindowStartupPrompt};
 /// Das Ereignis, mit dem das Fenster erfährt, dass der Zustand jetzt steht.
 pub const UNLOCKED_EVENT: &str = app_logic::event_names::STARTUP_UNLOCKED;
 
-/// Fehlercodes dieser Etappe (A20).
+/// Fehlercodes des Master-Passwort-Modus (A20).
 pub const WRONG_MASTER_PASSWORD_CODE: &str = "WRONG_MASTER_PASSWORD";
 pub const MASTER_PASSWORD_FILE_FAILED_CODE: &str = "MASTER_PASSWORD_FILE_FAILED";
-/// review-09 (Runde 2, Teil A, Fund 2 „Rest"): `refuse_to_start_over` meldete
-/// für `WrappingHealth::Unreachable` **und** `WrappingHealth::Absent`
-/// denselben Code und Text — „gerade nicht zu lesen oder zu schreiben".
-/// Stimmt für `Unreachable` (die Datei liegt da, ein I/O- oder Rechte-Fehler
-/// verhindert den Zugriff), aber nicht für `Absent`: Dort liegt **keine**
+/// `refuse_to_start_over` bei `WrappingHealth::Absent`: Es liegt **keine**
 /// Datei an diesem Ort, der Modus ist längst der Schlüsselbund-Modus
-/// ([`mode_for`]), und „war gerade nicht lesbar" behauptet
-/// einen Zustand, der nicht vorliegt — derselbe Fehlertyp wie bei
-/// `KEYCHAIN_KEY_MISMATCH_CODE` (Klarstellung 9, Punkt 5).
+/// ([`mode_for`]). Ein eigener Code, weil „gerade nicht lesbar"
+/// (`MASTER_PASSWORD_FILE_FAILED`, für `Unreachable`: die Datei liegt da, ein
+/// I/O- oder Rechte-Fehler verhindert den Zugriff) einen Zustand behauptete,
+/// der nicht vorliegt (Klarstellung 9, Punkt 5; vgl. `KEYCHAIN_KEY_MISMATCH_CODE`).
 pub const MASTER_PASSWORD_FILE_ABSENT_CODE: &str = "MASTER_PASSWORD_FILE_ABSENT";
 pub const MASTER_PASSWORD_REJECTED_CODE: &str = "MASTER_PASSWORD_REJECTED";
 pub const STARTUP_FAILED_CODE: &str = "STARTUP_FAILED";
@@ -57,10 +54,11 @@ pub const STARTUP_FAILED_CODE: &str = "STARTUP_FAILED";
 /// **Ein eigener Code, kein Dateifehler:** Die Oberfläche muss diesen Fall
 /// an der Antwort erkennen können, denn nur er hat einen zweiten,
 /// bestätigenden Aufruf als Fortsetzung — alles andere ist „erneut
-/// versuchen". Der Text dazu entsteht mit dem Dialog in Commit 11.
+/// versuchen". Die Einstellungen zeigen dafür eine Rückfrage und rufen
+/// das Kommando mit der Bestätigung erneut auf.
 pub const KEYCHAIN_HOLDS_ANOTHER_KEY_CODE: &str = "KEYCHAIN_HOLDS_ANOTHER_KEY";
 /// Klarstellung 9, Punkt 5 („Fehlertexte stimmen mit dem Zustand überein,
-/// den sie beschreiben"), Review-Fund Runde 1 zu Commit 11: Der Schlüssel im
+/// den sie beschreiben"): Der Schlüssel im
 /// Schlüsselbund ist **nicht** der, mit dem diese Datenbank offen ist.
 ///
 /// **Ein eigener Code, obwohl die Datei-Fehler bewusst einen gemeinsamen
@@ -125,8 +123,7 @@ pub struct PendingStartup {
     /// Der Fragesteller im Fenster. Entsteht beim ersten Entsperrversuch,
     /// weil er den `AppHandle` braucht.
     prompt: std::sync::Mutex<Option<Arc<WindowStartupPrompt>>>,
-    /// Serialisiert jeden Weg, der den Zustand aufbaut (spec-reviewer
-    /// Lauf 4, Fund 6).
+    /// Serialisiert jeden Weg, der den Zustand aufbaut.
     ///
     /// **Ein `tokio::sync::Mutex`, nicht der aus `std`:** Der kritische
     /// Abschnitt enthält `await`-Punkte (Datenbank öffnen, Secret-Umzug,
@@ -237,12 +234,10 @@ impl PendingStartup {
 
 /// Welche Maske der Start zeigt — **ein** Feld, nicht mehrere Flaggen.
 ///
-/// Vorher trug das DTO `unlocked`, `needs_unlock` und `wrapping_unusable`:
-/// drei Wahrheitswerte, aus denen die Oberfläche einen Zustand
-/// zusammensetzen musste — und einer der vier Zustände aus A3 war darin
-/// nicht abbildbar (ADR 0097 §4.2: *nicht erreichbar* führte zu
-/// `needs_unlock = true`, der Nutzer sah also ein Passwortfeld für eine
-/// Datei, die gar nicht gelesen werden konnte). Ein Feld mit vier Werten
+/// Mehrere Wahrheitswerte (`unlocked`, `needs_unlock`, …) müsste die
+/// Oberfläche zu einem Zustand zusammensetzen, und *nicht erreichbar* wäre
+/// darin nicht abbildbar: Der Nutzer sähe ein Passwortfeld für eine Datei, die
+/// gar nicht gelesen werden kann (ADR 0097 §4.2). Ein Feld mit vier Werten
 /// kann sich nicht selbst widersprechen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartupScreen {
@@ -315,8 +310,7 @@ fn decide_startup_screen(
     // Fassung kann damit per Konstruktion nicht weniger ablehnen als die
     // alte; sie kommt nur in der einen, entschiedenen Lage dazu.
     //
-    // Der Aufruf steht hier und nicht bloß in einem Test (Review-Fund Runde
-    // 1 zu Commit 11): Sonst wäre der dokumentierte Riegel Testcode, und
+    // Der Aufruf steht hier und nicht bloß in einem Test: Sonst wäre der dokumentierte Riegel Testcode, und
     // wer ihn verschärft, härtete die falsche Funktion.
     let after_three_failed_attempts =
         health == H::Usable && failed_unlock_attempts >= ATTEMPTS_BEFORE_STARTING_OVER_IS_OFFERED;
@@ -371,7 +365,7 @@ pub struct StartupStateDto {
     /// Entscheidung hängt nicht an diesem Wert, sondern an
     /// `offers_start_over`.
     pub failed_unlock_attempts: u32,
-    /// Die Sprache der Startmasken, `"de"` oder `"en"`.
+    /// Die Sprache der Startmasken, ein UI-Sprachcode (`"de"`, `"fr"`, …).
     ///
     /// **Warum aus dem Backend und nicht aus der Einstellungsdatei:**
     /// Klarstellung 9 verlangt, dass Einstellungsdateien vor der
@@ -437,10 +431,7 @@ fn startup_state(gate: &StartupGate, pending: &PendingStartup) -> StartupStateDt
         mode: mode_name(mode),
         offers_start_over: decision.offers_start_over,
         failed_unlock_attempts: pending.failed_unlock_attempts(),
-        language: match pending.inputs.language {
-            app_logic::startup_error_messages::Language::De => "de",
-            app_logic::startup_error_messages::Language::En => "en",
-        },
+        language: pending.inputs.language.code(),
     }
 }
 
@@ -457,7 +448,7 @@ pub async fn unlock_with_master_password(
     gate: tauri::State<'_, Arc<StartupGate>>,
     pending: tauri::State<'_, PendingStartup>,
 ) -> CommandResult<StartupStateDto> {
-    // **Ein Entsperrvorgang zur Zeit** (spec-reviewer Lauf 4, Fund 6).
+    // **Ein Entsperrvorgang zur Zeit.**
     // Die `is_unlocked()`-Prüfung allein genügt nicht: Zwei gleichzeitige
     // Aufrufe kämen beide daran vorbei und bauten beide einen vollständigen
     // Zustand auf — zwei Verbindungspools, zwei Secret-Umzüge, zwei
@@ -590,9 +581,7 @@ fn refuse_to_start_over(
         "refusing to start over: the wrapping file next to the database may still yield the \
          root key (Spec 0101, A5/A16, Klarstellung 10a/11)"
     );
-    // **Drei Gründe, drei Texte** (review-09, Runde 2 Teil A, Fund 2
-    // „Rest" — vorher zwei Texte, `Unreachable` und `Absent` teilten sich
-    // einen). Eine Datei, die sich gerade nicht *lesen* lässt, ist nicht
+    // **Drei Gründe, drei Texte.** Eine Datei, die sich gerade nicht *lesen* lässt, ist nicht
     // dasselbe wie eine, die an diesem Ort gar nicht (mehr) existiert, und
     // keines von beidem ist dasselbe wie eine, die in Ordnung ist und nur
     // ein anderes Passwort braucht (Klarstellung 10a). Alle drei enden in
@@ -662,16 +651,19 @@ async fn assemble_and_open_the_gate(
         // getan.
         tracing::warn!("the application state was already managed; this unlock changed nothing");
     }
+    // Issue #1719 (Spec 0101, A12.1): the security settings move first, before
+    // any reader, before the gate opens and before the store plugin exists:
+    // until then nothing the webview does can write `settings.json`.
+    let moved = crate::security_settings::move_after_unlock(app).await;
     gate.unlock();
     // Klarstellung 9: Erst jetzt dürfen die Plugins da sein, die Dateien,
     // Einstellungen oder das Betriebssystem berühren (A16).
     crate::register_unlocked_plugins(app);
+    crate::security_settings::finish_after_unlock(app, moved).await;
     // A16, zweite Hälfte: **nach** der Entsperrung gilt der Normalbetrieb
-    // (spec-reviewer Runde 6). Ohne diesen Aufruf liefen MCP-Autostart
-    // (Spec 0028 §9), das Aufräumen alter Sitzungen (0034) und die
-    // Migration der Klartext-Zeilen (0040) im Passwort-Modus für die ganze
-    // Sitzung nicht — der Doc-Kommentar von `spawn_post_startup_tasks`
-    // behauptete diesen Aufruf, und es gab ihn nicht.
+    // MCP-Autostart (Spec 0028 §9), Aufräumen alter
+    // Sitzungen (0034) und Migration der Klartext-Zeilen (0040) liefen sonst
+    // im Passwort-Modus nie.
     crate::spawn_post_startup_tasks(app);
     tracing::info!("unlocked and assembled the application state (Spec 0101, A16)");
     let _ = app.emit(UNLOCKED_EVENT, ());
@@ -720,12 +712,11 @@ pub fn answer_startup_prompt(
 #[tauri::command]
 pub fn quit_application(app: tauri::AppHandle) {
     tracing::info!("the user quit from the unlock screen (Spec 0101, A16)");
-    // **Puffer schreiben, bevor beendet wird** (spec-reviewer Lauf 4,
-    // Fund 8). `app.exit(0)` führt keine Destruktoren aus — die
+    // **Puffer schreiben, bevor beendet wird.** `app.exit(0)` führt keine Destruktoren aus — die
     // Ereignisschleife kommt auf manchen Plattformen nicht zurück. Ohne das
     // hier ginge gerade die Zeile darüber verloren, also die, die erklärt,
     // warum die Sitzung endete. An den beiden `process::exit`-Stellen in
-    // `run()` ist dasselbe ausdrücklich behandelt; hier fehlte es.
+    // `run()` ist dasselbe ausdrücklich behandelt.
     match app.try_state::<app_logic::logging::LogFlushOnDemand>() {
         Some(flush) => {
             flush.flush_now();
@@ -773,7 +764,7 @@ fn loss_warning(confirmed: bool) -> master_password::LossWarning {
 /// 2. **K wird gelesen, nicht erzeugt** (A3/A13): Ist er nicht lesbar,
 ///    entsteht hier auf keinen Fall ein neuer — die Datenbank wäre verloren.
 /// 3. **Es muss der K sein, mit dem die Datenbank gerade offen ist**
-///    (spec-reviewer Lauf 4, Fund 10). Weicht der Eintrag seit dem Start
+///    Weicht der Eintrag seit dem Start
 ///    ab — zweite Installation, manuelle Änderung, ein Rest aus A17 —,
 ///    verpackte die App sonst einen Schlüssel, mit dem die offene Datenbank
 ///    **nicht** zu öffnen ist: beim nächsten Start D2 und Totalverlust.
@@ -892,9 +883,8 @@ pub fn change_master_password(
 /// `replace_another_key` ist die Bestätigung aus Klarstellung 10b. Die
 /// Oberfläche ruft das Kommando zuerst **ohne** sie; kommt
 /// `KEYCHAIN_HOLDS_ANOTHER_KEY` zurück, stellt sie die Frage und ruft
-/// erneut. Der Dialog selbst entsteht in Commit 11 — bis dahin ist der
-/// Rückweg der Fehlercode, und das ist der sichere Ausgang: ohne Antwort
-/// bleibt alles, wie es war.
+/// erneut. Ohne Antwort des Nutzers bleibt alles, wie es war: Der
+/// Fehlercode ist der sichere Ausgang.
 #[tauri::command]
 pub fn switch_to_os_keychain(
     current: String,
@@ -944,7 +934,7 @@ fn to_command_error(err: master_password::MasterPasswordError) -> CommandError {
         | E::WrappingFileUnreachable { .. }
         | E::KeychainFailed { .. } => MASTER_PASSWORD_FILE_FAILED_CODE,
         // Kein Dateifehler, sondern ein Vorgang, der nicht zum aktiven
-        // Modus passt (Review-Fund Runde 1 zu Commit 11).
+        // Modus passt.
         E::NotInPasswordMode | E::AlreadyInPasswordMode => MASTER_PASSWORD_MODE_MISMATCH_CODE,
         // Klarstellung 12: eigener Code, s. dessen Konstante.
         E::LossWarningNotConfirmed => MASTER_PASSWORD_WARNING_NOT_CONFIRMED_CODE,
@@ -1006,10 +996,9 @@ mod tests {
     /// A3/A16, Klarstellung 9 + 11: die **ganze** Entscheidungstabelle der
     /// Startmaske, Zeile für Zeile.
     ///
-    /// Der Fund, gegen den der dritte Zustand steht (ADR 0097 §4.2): *nicht
-    /// erreichbar* war im DTO nicht abbildbar und führte zum Passwortfeld —
-    /// der Nutzer tippte ein Passwort für eine Datei, die gar nicht gelesen
-    /// werden konnte. Die Zeile `Unreachable` unten ist genau das.
+    /// Die Zeile `Unreachable` unten ist der dritte Zustand (ADR 0097 §4.2):
+    /// *nicht erreichbar* darf nie ein Passwortfeld zeigen, denn der Nutzer
+    /// tippte ein Passwort für eine Datei, die gar nicht gelesen werden kann.
     /// Issue #944: on Android the placement puts the keychain-mode startup in
     /// the window, and the state is then missing with no wrapping file. The
     /// screen for that case must continue the startup (no unlock field, no
@@ -1123,9 +1112,8 @@ mod tests {
     }
 
     /// Die drei Texte der Ablehnung sagen die **Wahrheit über den
-    /// Zustand**, den sie beschreiben (Klarstellung 10a; `Absent` seit
-    /// review-09 Runde 2 Teil A, Fund 2 „Rest" mit eigenem Code/Text statt
-    /// unter `MASTER_PASSWORD_FILE_FAILED` mitzulaufen).
+    /// Zustand**, den sie beschreiben (Klarstellung 10a; `Absent` hat
+    /// einen eigenen Code und Text).
     #[test]
     fn test_the_refusal_names_the_right_reason() {
         let unreachable = refuse_to_start_over(H::Unreachable, 99).expect("abgelehnt");
@@ -1173,6 +1161,7 @@ mod tests {
                 ai_usage_observers: Default::default(),
                 activity: Default::default(),
                 ai_provider_decorators: Default::default(),
+                ai_provider_kinds: Default::default(),
             },
             Arc::new(ssh_manager_core::entitlements::FixedEntitlements(
                 ssh_manager_core::entitlements::Entitlements::free(),
@@ -1189,7 +1178,6 @@ mod tests {
         let wrapping = master_password::wrapping_file_path(&db_path);
         let gate = StartupGate::new(false);
         let pending = pending_for(db_path.clone());
-
         // Keine Datei: Schlüsselbund-Modus.
         let state = startup_state(&gate, &pending);
         assert_eq!(state.screen, "setUpMasterPassword");

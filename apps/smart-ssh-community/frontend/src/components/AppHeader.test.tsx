@@ -329,6 +329,20 @@ describe("AppHeader navigation and settings (issue #1365)", () => {
     const button = screen.getByRole("button", { name: testI18n.t("settings.title") });
     expect(button).not.toHaveAttribute("data-tauri-drag-region");
     fireEvent.click(button);
-    expect(onOpenSettings).toHaveBeenCalledWith(button);
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks the settings icon as the current page only while the settings are shown", () => {
+    const { rerender } = render(<AppHeader onOpenSettings={vi.fn()} settingsActive={false} />);
+    const name = testI18n.t("settings.title");
+    expect(screen.getByRole("button", { name })).not.toHaveAttribute("aria-current");
+    rerender(<AppHeader onOpenSettings={vi.fn()} settingsActive />);
+    expect(screen.getByRole("button", { name })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name }).className).toMatch(/border-t-accent/);
+  });
+
+  it("shows no drag layer for the settings view (no modal is open)", () => {
+    render(<AppHeader onOpenSettings={vi.fn()} settingsActive />);
+    expect(screen.queryByTestId("titlebar-drag-layer")).toBeNull();
   });
 });

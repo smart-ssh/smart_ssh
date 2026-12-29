@@ -4,7 +4,7 @@ import { type CSSProperties, type RefObject, useCallback, useLayoutEffect, useRe
 import { type MenuRect, placeMenu } from "../lib/menuPlacement";
 import { useIsNarrow } from "./useIsNarrow";
 
-/** A viewport point, an element, or a function returning either (or null). */
+/** A viewport point or an element to anchor the menu to; `null` leaves the menu where it is. */
 export type MenuAnchor = { x: number; y: number } | Element | null;
 
 function toRect(anchor: MenuAnchor): MenuRect | null {

@@ -6,9 +6,7 @@
 //! `app-shell` aktiviert das Feature nur unter `[dev-dependencies]` (s.
 //! `app-logic/Cargo.toml`); kein Produktivbau aktiviert es.
 //!
-//! Ursprünglich (vor Spec 0084) ein einziges Modul in `app-shell` für die
-//! Spec-0008-Unit-Tests (`groups`, `server_credentials`, `test_connection`)
-//! und seither breit wiederverwendet. **Was hier bewusst NICHT liegt**: die
+//! **Was hier bewusst NICHT liegt**: die
 //! Testhilfen für den erhöhten Dateibrowser-Kanal (`BrowserAccess`,
 //! `interleave_hook`) — die bleiben in `app-shell::test_support::elevation`
 //! (Spec 0084, A1: `BrowserAccess` ist nur in `commands::elevation`
@@ -25,32 +23,31 @@ use ssh_manager_core::shared::ServerId;
 // re-exported so existing call sites keep their import path.
 pub use ssh_manager_core::testing::{InMemoryCredentialStore, InMemoryProfileStore, ServerBuilder};
 
+/// `AiProvider` that answers every request with `Done` only.
+struct NoAi;
+
+impl ssh_manager_core::ai::AiProvider for NoAi {
+    fn send(
+        &self,
+        _context: ssh_manager_core::ai::RedactedContext,
+    ) -> std::pin::Pin<Box<dyn futures::Stream<Item = ssh_manager_core::ai::AiEvent> + Send>> {
+        Box::pin(futures::stream::iter(vec![
+            ssh_manager_core::ai::AiEvent::Done,
+        ]))
+    }
+}
+
 /// Spec 0067: Test-Session mit frei wählbarem Transport und ohne KI — für
-/// Tests des erhöhten Dateibrowser-Kanals. Ruft [`session_with_ai_and_
-/// transport`] mit einem `AiProvider`, der nur `Done` liefert. Liegt hier
+/// Tests des erhöhten Dateibrowser-Kanals. Baut über [`session_with_transport_and_server_id`]
+/// mit einem `AiProvider`, der nur `Done` liefert. Liegt hier
 /// (statt in `app-shell`) als der eine kanonische Bauplan für eine
-/// Test-`Session` — jedes Feld ist zwar `pub` und ließe sich auch von
-/// `app-shell` aus einzeln literal bauen, aber nur an dieser einen Stelle
-/// gepflegt zu werden erspart, ihn bei jedem neuen `Session`-Feld an
-/// mehreren Stellen nachzuziehen. `app-shell::test_support::elevation::
-/// fixture` ruft diese Funktion cross-crate auf.
+/// Test-`Session`: Er wird nur hier gepflegt, statt bei jedem neuen
+/// `Session`-Feld auch in `app-shell` nachgezogen zu werden (dessen
+/// `elevation`-Fixture ruft diese Funktion cross-crate auf).
 pub fn session_with_transport(
     transport: Box<dyn ssh_manager_core::ssh::SshTransport>,
 ) -> crate::session::Session {
-    struct NoAi;
-    impl ssh_manager_core::ai::AiProvider for NoAi {
-        fn send(
-            &self,
-            _context: ssh_manager_core::ai::RedactedContext,
-        ) -> std::pin::Pin<Box<dyn futures::Stream<Item = ssh_manager_core::ai::AiEvent> + Send>>
-        {
-            Box::pin(futures::stream::iter(vec![
-                ssh_manager_core::ai::AiEvent::Done,
-            ]))
-        }
-    }
-
-    session_with_ai_and_transport(NoAi, transport)
+    session_with_transport_and_server_id(transport, ServerId::new())
 }
 
 /// Wie [`session_with_transport`], aber mit frei wählbarem `AiProvider` —
@@ -72,19 +69,50 @@ pub fn session_with_transport_and_server_id(
     transport: Box<dyn ssh_manager_core::ssh::SshTransport>,
     server_id: ServerId,
 ) -> crate::session::Session {
-    struct NoAi;
-    impl ssh_manager_core::ai::AiProvider for NoAi {
-        fn send(
+    session_with_ai_transport_and_server_id(NoAi, transport, server_id)
+}
+
+/// A session of the local pseudo-server (so an empty profile store is
+/// normal, issue #1952) whose policy allows exactly the commands matching one
+/// of `allow_globs` and that has `transform` registered as its outgoing
+/// transform. For [`crate::ext::test_support::decide_proposed_command`].
+pub fn session_with_outgoing_transform_and_allow_rules(
+    transport: Box<dyn ssh_manager_core::ssh::SshTransport>,
+    transform: std::sync::Arc<dyn ssh_manager_core::outgoing::OutgoingTransform>,
+    allow_globs: &[&str],
+) -> crate::session::Session {
+    use ssh_manager_core::filter::{Pattern, Rule, RuleAction, RuleId, RuleOrigin, Scope};
+
+    struct Allow(Vec<Rule>);
+
+    #[async_trait::async_trait]
+    impl ssh_manager_core::filter::PolicyStore for Allow {
+        async fn rules_for(
             &self,
-            _context: ssh_manager_core::ai::RedactedContext,
-        ) -> std::pin::Pin<Box<dyn futures::Stream<Item = ssh_manager_core::ai::AiEvent> + Send>>
-        {
-            Box::pin(futures::stream::iter(vec![
-                ssh_manager_core::ai::AiEvent::Done,
-            ]))
+            _scope: &ssh_manager_core::filter::EffectiveScope,
+        ) -> ssh_manager_core::filter::PolicyRules {
+            ssh_manager_core::filter::PolicyRules::complete(self.0.clone())
         }
     }
-    session_with_ai_transport_and_server_id(NoAi, transport, server_id)
+
+    let rules = allow_globs
+        .iter()
+        .enumerate()
+        .map(|(i, glob)| Rule {
+            id: RuleId(format!("test-allow-{i}")),
+            pattern: Pattern::Glob((*glob).to_string()),
+            action: RuleAction::Allow,
+            scope: Scope::Global,
+            priority: 0,
+            origin: RuleOrigin::User,
+        })
+        .collect();
+    let mut session = session_with_transport_and_server_id(transport, crate::dto::LOCAL_SERVER_ID);
+    session.set_filter_engine_for_tests(Box::new(ssh_manager_core::filter::FilterEngine::new(
+        Allow(rules),
+    )));
+    session.set_outgoing_transform_for_tests(Some(transform));
+    session
 }
 
 fn session_with_ai_transport_and_server_id(
@@ -104,6 +132,7 @@ fn session_with_ai_transport_and_server_id(
         )),
         ai: crate::session::AiConfig {
             provider: Box::new(ai_provider),
+            provider_confirmations: Default::default(),
             provider_budget: Arc::new(ai_providers::ProviderBudgetGuard::new()),
             context: AsyncMutex::new(ssh_manager_core::ai::SessionContext {
                 system_context: String::new(),
@@ -117,6 +146,9 @@ fn session_with_ai_transport_and_server_id(
             model_context_window_tokens: usize::MAX / 1_000,
             summary: AsyncMutex::new(None),
             context_usage: Default::default(),
+            // Issue #2120: armed, so a test of the note suggestion on disconnect
+            // starts from "a command ran"; tests of the gate set it themselves.
+            commands_since_note_update: std::sync::atomic::AtomicBool::new(true),
             request_paced_at: AsyncMutex::new(None),
         },
         safety: crate::session::SafetyState {
@@ -130,7 +162,9 @@ fn session_with_ai_transport_and_server_id(
             risk_second_opinion_budget: None,
             // Spec 0092, A1.2: standardmäßig „an", wie in der App.
             red_risk_always_confirm: true,
-            posix_shell: std::sync::atomic::AtomicBool::new(true),
+            shell: crate::session::CommandShellCell::new(
+                ssh_manager_core::ssh::CommandShell::Posix,
+            ),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),
@@ -154,6 +188,7 @@ fn session_with_ai_transport_and_server_id(
             terminal: std::sync::Mutex::new(None),
             status: std::sync::Mutex::new(crate::events::ConnectionStatus::Connected),
             pending_action: std::sync::Mutex::new(None),
+            open_actions: std::sync::Mutex::new(Default::default()),
             auto_continue_stop: std::sync::atomic::AtomicBool::new(false),
             auto_continue_stop_notify: tokio::sync::Notify::new(),
             user_decided_in_turn: std::sync::atomic::AtomicBool::new(false),
@@ -184,13 +219,12 @@ fn session_with_ai_transport_and_server_id(
 /// Wettrennen nicht zuverlässig zurück (beobachtet in `orchestration`:
 /// etwa jeder dritte Lauf verlor den Eintrag).
 ///
-/// **Aufzeichnung auf `TRACE`, Filter beim Lesen** (Spec 0094, §7): Hier
-/// stand „Kein Level-Filter" — das war falsch. Ohne `with_max_level` gilt der
-/// Standard von `tracing-subscriber`, und der ist `INFO`; `debug`- und
-/// `trace`-Ereignisse landeten also nie im Puffer. Spec 0094 braucht beide
-/// Richtungen: „auf `info` steht der Inhalt nicht" **und** „auf `debug` steht
-/// er". Deshalb jetzt ausdrücklich `TRACE` beim Aufzeichnen und ein Filter
-/// beim Lesen — [`recorded_error_lines`] für Spec 0077,
+/// **Aufzeichnung auf `TRACE`, Filter beim Lesen** (Spec 0094, §7): Ohne
+/// `with_max_level` gälte der Standard von `tracing-subscriber`, und der ist
+/// `INFO`; `debug`- und `trace`-Ereignisse landeten nie im Puffer. Spec 0094
+/// braucht beide Richtungen: „auf `info` steht der Inhalt nicht" **und**
+/// „auf `debug` steht er". Deshalb wird ausdrücklich auf `TRACE`
+/// aufgezeichnet und beim Lesen gefiltert — [`recorded_error_lines`] für Spec 0077,
 /// [`recorded_lines_at_info_or_above`] und [`recorded_debug_lines`] für
 /// Spec 0094.
 pub mod log_capture {
@@ -297,8 +331,7 @@ pub mod log_capture {
         /// Spec 0094, §7: dieselbe Selbstprüfung wie in
         /// `ssh_manager_core::filter::tests` — die Aussagen von T6/T9/T10
         /// sind nur belastbar, wenn der Mitschnitt `debug` und `info`
-        /// wirklich sieht und beim Lesen auseinanderhält. Vor Spec 0094
-        /// hätte dieser Test die `debug`-Hälfte nicht bestanden.
+        /// wirklich sieht und beim Lesen auseinanderhält.
         #[test]
         fn test_log_capture_records_debug_and_info_separately() {
             super::start_recording();
@@ -448,4 +481,30 @@ pub mod key_leak_needles {
             }
         }
     }
+}
+
+/// Issue #1719: a [`crate::host_key_store::DatabaseHostKeyStore`] on its own
+/// throw-away database in `dir`. Must run inside a multi-thread runtime when
+/// the store is used synchronously from async code (`trust` blocks on the
+/// database through the runtime bridge).
+pub async fn database_host_keys(
+    dir: &std::path::Path,
+) -> crate::host_key_store::DatabaseHostKeyStore {
+    let store =
+        persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.join("host-keys.db"))
+            .await
+            .expect("test database");
+    let security = store.security_store(tokio::runtime::Handle::current());
+    crate::host_key_store::DatabaseHostKeyStore::load(security)
+        .await
+        .expect("load host keys")
+}
+
+/// Issue #1719: a [`persistence_sqlite::SqliteSecurityStore`] on its own
+/// throw-away database in `dir`.
+pub async fn security_store(dir: &std::path::Path) -> persistence_sqlite::SqliteSecurityStore {
+    persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.join("security.db"))
+        .await
+        .expect("test database")
+        .security_store(tokio::runtime::Handle::current())
 }

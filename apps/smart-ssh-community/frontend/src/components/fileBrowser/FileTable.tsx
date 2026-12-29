@@ -26,7 +26,9 @@ interface FileTableProps {
   renderEntryMenu: (entry: RemoteEntryDto, className: string) => React.ReactNode;
 }
 
-/** The wide-layout entry table: column group, sortable/resizable header, rows. */
+/** The wide-layout entry table: column group, sortable/resizable header, rows.
+ * Right click on the header opens the columns menu, on a row the entry menu
+ * (at the click point); the ⋮ button toggles the entry menu anchored to it. */
 export function FileTable({
   entries,
   fileSort,
@@ -66,18 +68,12 @@ export function FileTable({
     <table
       className="w-full table-fixed border-separate border-spacing-0 text-left text-xs"
       style={{
-        // Spec-Reviewer-Fund (Spec 0053, Review dieses Schritts):
-        // ohne diese `min-width` konnte die Name-Spalte unter
-        // `table-fixed` auf tatsächlich 0px kollabieren, sobald der
-        // SSH-/SFTP-Bereich (Teil 2, per Divider verstellbar) schmaler
-        // war als die Summe der anderen Spalten — Dateinamen
-        // verschwanden komplett statt nur abgeschnitten zu werden,
-        // und `clampColumnWidth`s `NAME_MIN_WIDTH` griff dabei gar
-        // nicht (das klemmt nur beim Spalten-Drag selbst, nicht beim
-        // Schmaler-Werden des ganzen Panels). Mit dieser Mindestbreite
-        // wächst die Tabelle stattdessen über den Container hinaus,
-        // und der umgebende `overflow-auto`-Container (s. oben)
-        // scrollt horizontal statt die Name-Spalte zu verschlucken.
+        // Without a min width, `table-fixed` could collapse the Name column to
+        // 0px when the SSH/SFTP area (Spec 0053, Teil 2) is narrower than the
+        // other columns: names vanished instead of being truncated, because
+        // `clampColumnWidth` only clamps while dragging a column. This way the
+        // table outgrows its container and the surrounding `overflow-auto`
+        // container (in `FileBrowserPanel`) scrolls horizontally instead.
         minWidth:
           COLUMN_ORDER.filter((c) => !hiddenColumns.includes(c)).reduce(
             (sum, c) => sum + columnWidths[c],
@@ -87,13 +83,9 @@ export function FileTable({
           NAME_MIN_WIDTH,
       }}
     >
-      {/* `table-fixed` + `<colgroup>` statt des vorherigen
-          automatischen Spaltenlayouts — nur so lassen sich
-          Spaltenbreiten gezielt per Drag setzen. Die Name-Spalte hat
-          bewusst keine `width` (kein `<col>`-Attribut dafür) — unter
-          `table-fixed` nimmt eine Spalte ohne explizite Breite den
-          nach den anderen verbleibenden Rest ein, genau das von der
-          Spec verlangte "flexibler Rest"-Verhalten. */}
+      {/* `table-fixed` + `<colgroup>` so column widths can be set by dragging.
+          The Name column deliberately has no `width`: under `table-fixed` it
+          takes the remaining space (the "flexible rest" the spec asks for). */}
       <colgroup>
         <col />
         {COLUMN_ORDER.filter((c) => !hiddenColumns.includes(c)).map((c) => (
@@ -138,11 +130,9 @@ export function FileTable({
             key={entry.path}
             data-active={openMenu?.entry.path === entry.path ? "true" : undefined}
             className="group h-8 hover:bg-surface-hover focus-within:bg-surface-hover data-[active=true]:bg-surface-hover [&>td]:border-b [&>td]:border-border"
-            // Spec 0054, Teil 1: Rechtsklick öffnet dasselbe Menü wie
-            // das Drei-Punkte-Symbol, nur an der Klickposition statt
-            // in der Aktionsspalte verankert (s. `openMenu`-Doc-
-            // Kommentar oben). `preventDefault` unterdrückt das
-            // native Browser-/OS-Kontextmenü.
+            // Spec 0054, Teil 1: right click opens the same menu as the ⋮ button,
+            // anchored at the click point instead of the actions column.
+            // `preventDefault` suppresses the native browser/OS context menu.
             onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -187,27 +177,12 @@ export function FileTable({
               <Button variant="ghost"
                 type="button"
                 onClick={(e) => {
-                  // Bug-Fix (Spec 0054, Teil 0): das "Klick-außerhalb
-                  // schließt das Menü"-Effekt weiter unten hängt einen
-                  // rohen `document.addEventListener("click", ...)`
-                  // ein, der bei JEDEM Klick unbedingt `setMenuFor(null)`
-                  // aufruft. Ohne `stopPropagation` hier lief dieser
-                  // Klick nach dem synthetischen `onClick` (das den
-                  // State auf den NEUEN Eintrag setzt) noch nativ bis
-                  // zu `document` weiter und traf dort den ALTEN,
-                  // noch nicht abgeräumten Listener (Cleanup des
-                  // vorherigen Effekt-Laufs passiert erst nach dem
-                  // Commit, also nach diesem Klick) — dessen
-                  // `setMenuFor(null)` überschrieb den gerade gesetzten
-                  // Wert innerhalb desselben Batches. Effekt: das Menü
-                  // eines anderen Eintrags ließ sich nie öffnen, ein
-                  // bereits offenes Menü verschwand bei jedem weiteren
-                  // Drei-Punkte-Klick sofort wieder, statt zu wechseln.
-                  // `stopPropagation` verhindert, dass dieser Klick den
-                  // dokumentweiten Listener überhaupt erreicht (React
-                  // ruft dabei auch `nativeEvent.stopPropagation()`
-                  // auf) — ein echtes Klicken außerhalb von Button und
-                  // Menü ist davon unberührt und schließt weiterhin.
+                  // The open `Menu` closes on any document click. Without
+                  // `stopPropagation` this click would reach that still-mounted
+                  // listener after `setOpenMenu` below and reset the state, so
+                  // another entry's menu could never be opened and an open menu
+                  // vanished instead of switching. A real click outside button
+                  // and menu is unaffected and still closes it.
                   e.stopPropagation();
                   setOpenMenu(
                     openMenu?.anchor === "row" && openMenu.entry.path === entry.path

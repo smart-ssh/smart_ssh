@@ -48,6 +48,7 @@ async fn test_disconnect_suggestion_skipped_without_executed_command() {
         &emitter,
         &profile_store,
         &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
 
@@ -76,7 +77,7 @@ async fn test_disconnect_suggestion_calls_ai_with_restricted_actions_when_comman
         .history
         .push(command_result_message());
     let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
+    let profile_store = profile_store_with_server(&session);
     let confirmations = ConfirmationRegistry::new();
 
     suggest_note_update_on_disconnect(
@@ -85,6 +86,7 @@ async fn test_disconnect_suggestion_calls_ai_with_restricted_actions_when_comman
         &emitter,
         &profile_store,
         &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
 
@@ -147,7 +149,7 @@ async fn test_disconnect_suggestion_skipped_when_compaction_shortens_the_note() 
     let parts = crate::compaction::SystemContextParts {
         base: "Basis".to_string(),
         note_sections: vec![("Server \"web-01\"".to_string(), "n".repeat(50_000))],
-        language: crate::system_prompt::PromptLanguage::De,
+        ..Default::default()
     };
     {
         let mut ctx = session.ai.context.lock().await;
@@ -156,7 +158,12 @@ async fn test_disconnect_suggestion_skipped_when_compaction_shortens_the_note() 
     session.set_system_context_parts_for_tests(AsyncMutex::new(parts));
 
     let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
+    let big = "n".repeat(50_000); // the reload keeps it: only compaction shortens
+    let server = ServerBuilder::new()
+        .id(session.server_id)
+        .notes(&big)
+        .build();
+    let profile_store = InMemoryProfileStore::new().with_server(server);
     let confirmations = ConfirmationRegistry::new();
 
     let suggested = suggest_note_update_on_disconnect(
@@ -165,6 +172,7 @@ async fn test_disconnect_suggestion_skipped_when_compaction_shortens_the_note() 
         &emitter,
         &profile_store,
         &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
 
@@ -192,7 +200,7 @@ async fn test_disconnect_suggestion_no_event_when_ai_proposes_nothing() {
         .history
         .push(command_result_message());
     let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
+    let profile_store = profile_store_with_server(&session);
     let confirmations = ConfirmationRegistry::new();
 
     let suggested = suggest_note_update_on_disconnect(
@@ -201,6 +209,7 @@ async fn test_disconnect_suggestion_no_event_when_ai_proposes_nothing() {
         &emitter,
         &profile_store,
         &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
 
@@ -234,18 +243,21 @@ async fn test_disconnect_suggestion_ignores_group_target_proposal() {
         .history
         .push(command_result_message());
     let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
+    let profile_store = profile_store_with_server(&session);
     let confirmations = ConfirmationRegistry::new();
-
-    let suggested = suggest_note_update_on_disconnect(
-        &session,
-        Uuid::new_v4(),
-        &emitter,
-        &profile_store,
-        &confirmations,
+    let suggested = tokio::time::timeout(
+        ISSUE_107_TEST_TIMEOUT,
+        suggest_note_update_on_disconnect(
+            &session,
+            Uuid::new_v4(),
+            &emitter,
+            &profile_store,
+            &confirmations,
+            &CLOSE_WITH_SWITCH_ON,
+        ),
     )
-    .await;
-
+    .await
+    .expect("the suggestion must end without a dialog");
     assert!(
         emitter.events.lock().unwrap().is_empty(),
         "Gruppen-Ziel beim Verbindungsende: kein Event, kein Dialog"
@@ -289,6 +301,7 @@ async fn test_disconnect_suggestion_emits_event_and_accept_persists_revision() {
         &emitter,
         &profile_store,
         &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         loop {
@@ -390,6 +403,7 @@ async fn test_disconnect_suggestion_note_update_suggested_includes_target_name()
         &emitter,
         &profile_store,
         &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         loop {
@@ -489,23 +503,6 @@ impl ProfileStore for FailingRecordProfileStore {
     async fn list_note_revisions(&self, target: NoteTarget) -> ProfileResult<Vec<NoteRevision>> {
         self.inner.list_note_revisions(target).await
     }
-}
-
-/// Zusammenspiel-Design (Aufgabenstellung, Abschnitt 4): reine
-/// Prioritäts-Logik, direkt getestet, damit ihre Semantik nicht nur
-/// implizit über die (schwerer aufzusetzende) `commands::disconnect`-
-/// Verdrahtung geprüft wird.
-#[test]
-fn test_should_suggest_note_shrink_reflects_update_suggestion_priority() {
-    assert!(
-        should_suggest_note_shrink(false),
-        "kein Update-Vorschlag lief -> der Kürzungs-Vorschlag darf laufen"
-    );
-    assert!(
-        !should_suggest_note_shrink(true),
-        "der Update-Vorschlag hat bereits einen Dialog gezeigt -> der Kürzungs-Vorschlag \
-         muss für DIESES Verbindungsende ausfallen (nie zwei konkurrierende Notiz-Dialoge)"
-    );
 }
 
 #[test]
@@ -950,6 +947,7 @@ async fn test_execute_note_shrink_request_emits_diff_and_persists_only_after_app
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let responder = async {
@@ -1056,6 +1054,7 @@ async fn test_execute_note_shrink_request_flags_truncated_summary_and_stores_sho
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let responder = async {
@@ -1136,6 +1135,7 @@ async fn test_execute_note_shrink_request_truncated_summary_denied_leaves_note_u
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let responder = async {
@@ -1206,6 +1206,7 @@ async fn test_execute_note_shrink_request_denied_leaves_note_unchanged() {
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let responder = async {
@@ -1267,6 +1268,7 @@ async fn test_execute_note_shrink_request_ai_failure_emits_failed_event_and_leav
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     )
     .await;
@@ -1316,6 +1318,7 @@ async fn test_execute_note_shrink_request_unanswered_confirmation_times_out_as_d
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let advancer = async {
@@ -1364,6 +1367,7 @@ async fn test_execute_note_shrink_request_emits_failed_event_when_server_not_fou
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     )
     .await;
@@ -1446,6 +1450,7 @@ async fn test_execute_note_shrink_request_aborts_when_note_changed_before_approv
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let responder = async {
@@ -1527,6 +1532,7 @@ async fn test_execute_note_shrink_request_persist_failure_emits_failed_event() {
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let responder = async {
@@ -1627,9 +1633,7 @@ async fn test_edit_then_approve_executes_the_edited_command() {
             }),
             AiEvent::Done,
         ],
-        // Bewusst NUR auf das bearbeitete Kommando konfiguriert — liefe
-        // stattdessen das ursprüngliche `rm -rf /var/log/*`, schlägt
-        // der Mock mit einem Fehler statt einer Antwort fehl.
+        // Bewusst NUR auf das bearbeitete Kommando konfiguriert (sonst Mock-Fehler).
         MockSshTransport::default().with_response("ls /var/log", output("access.log")),
     );
     let emitter = TestEmitter::default();
@@ -1660,6 +1664,7 @@ async fn test_edit_then_approve_executes_the_edited_command() {
                         &action_id,
                         ActionUserDecision::EditThenApprove {
                             command: "ls /var/log".to_string(),
+                            shown_preview_token: None,
                         },
                     )
                     .unwrap();
@@ -2053,6 +2058,7 @@ async fn test_t9_spec_0096_note_proposal_on_disconnect_is_redacted_in_event_and_
         &emitter,
         &profile_store,
         &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         loop {
@@ -2111,7 +2117,6 @@ async fn test_t11_spec_0096_note_proposal_via_mcp_is_redacted_in_event_and_revis
     let profile_store =
         InMemoryProfileStore::new().with_server(ServerBuilder::new().id(session.server_id).build());
     let confirmations = ConfirmationRegistry::new();
-
     let flow = crate::orchestration::handle_mcp_action_proposed(
         &session,
         Uuid::new_v4(),
@@ -2120,6 +2125,7 @@ async fn test_t11_spec_0096_note_proposal_via_mcp_is_redacted_in_event_and_revis
             new_content: NOTE_PROPOSAL_WITH_SECRET.to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         Some("externer-agent".to_string()),
@@ -2156,7 +2162,7 @@ async fn test_t11_spec_0096_note_proposal_via_mcp_is_redacted_in_event_and_revis
 /// Der `tokio::time::timeout` ist kein Beiwerk: entsteht (entgegen der
 /// Anforderung) doch eine Aktionskarte, wartet `run_chat_turn` auf eine
 /// Bestaetigung, die dieser Test bewusst nie gibt — ohne den Rahmen haengt
-/// der Gegenbeweis eine Stunde (`PENDING_ACTION_CONFIRM_TIMEOUT`), statt
+/// der Gegenbeweis drei Tage (`PENDING_ACTION_CONFIRM_TIMEOUT`), statt
 /// sauber zu scheitern.
 #[tokio::test]
 async fn test_t10_spec_0096_fully_redacted_note_proposal_produces_no_proposal() {
@@ -2323,7 +2329,7 @@ fn shrink_target(
 async fn test_issue_107_dropping_the_disconnect_suggestion_wait_removes_the_registry_entry() {
     let session = disconnect_session_with_note_proposal();
     let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
+    let profile_store = profile_store_with_server(&session);
     let confirmations = ConfirmationRegistry::new();
 
     let flow = suggest_note_update_on_disconnect(
@@ -2332,6 +2338,7 @@ async fn test_issue_107_dropping_the_disconnect_suggestion_wait_removes_the_regi
         &emitter,
         &profile_store,
         &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
     );
     // `select!` lässt den Ablauf fallen, sobald er wartet — genau der Weg,
     // den ein hand-geschriebenes Abräumen im Timeout-Zweig nicht nimmt.
@@ -2358,50 +2365,5 @@ async fn test_issue_107_dropping_the_disconnect_suggestion_wait_removes_the_regi
     assert!(profile_store.note_revisions.lock().unwrap().is_empty());
 }
 
-#[tokio::test]
-async fn test_issue_107_dropping_the_note_shrink_wait_removes_the_registry_entry() {
-    let provider = shrink_provider();
-    let redactor = DefaultOutputRedactor::new();
-    let server_id = ServerId::new();
-    let profile_store = crate::test_support::InMemoryProfileStore::new()
-        .with_server(server_with_notes(server_id, "Unveränderte Notiz."));
-    let emitter = TestEmitter::default();
-    let confirmations = ConfirmationRegistry::new();
-    let target = shrink_target(&profile_store, server_id);
-    let budget = ai_providers::ProviderBudgetGuard::new();
-
-    let flow = execute_note_shrink_request(
-        Uuid::new_v4(),
-        server_id,
-        &provider,
-        &budget,
-        &redactor,
-        &emitter,
-        &target,
-        &confirmations,
-        PromptLanguage::De,
-    );
-    let action_id = tokio::time::timeout(ISSUE_107_TEST_TIMEOUT, async {
-        tokio::select! {
-            biased;
-            () = flow => panic!("der Ablauf darf ohne Entscheidung nicht enden"),
-            action_id = await_registered_suggestion(&emitter, &confirmations) => action_id,
-        }
-    })
-    .await
-    .expect("der Vorschlag muss innerhalb der Testgrenze registriert werden");
-
-    assert!(
-        !confirmations.contains(&action_id),
-        "nach dem Fallenlassen des wartenden Futures darf kein Registry-Eintrag bleiben"
-    );
-    assert!(confirmations
-        .resolve(&action_id, ActionUserDecision::Approve)
-        .is_err());
-    assert_eq!(
-        profile_store.get_server(&server_id).await.unwrap().notes,
-        "Unveränderte Notiz."
-    );
-}
-
+mod disconnect_gate;
 mod more;

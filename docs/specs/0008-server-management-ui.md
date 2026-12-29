@@ -112,6 +112,28 @@ verbindender), sonst läuft derselbe Ablauf wie beim Klick auf den Server in der
 Serverliste (Erststart-Hinweis, Sitzungsauswahl, Verbindungs-Tab); es gibt keinen
 eigenen Verbindungsweg.
 
+**Duplizieren eines Servers** (Issue #1618, Backend-Befehl; die Bedienung
+folgt in der Oberfläche später): Der Befehl legt eine Kopie eines gespeicherten
+Servers unter einem neuen Namen an (Leerzeichen am Rand fallen weg, ein leerer
+Name wird abgelehnt). Die Kopie hat eine neue Kennung, neue Zeitstempel und
+übernimmt jedes andere Feld des Originals (Gruppe, Host, Port, Benutzer, Tags,
+Anmeldeart, Notizen, Jump-Host, Eskalation nach gelesenem Inhalt, KI-Prüfung,
+SFTP-Server-Pfad, Startverzeichnis, erhöhte Rechte); sie ist keine
+„Kopie"-markierte Sicherungskopie (Spec 0103). Jedes gespeicherte Geheimnis des
+Originals (Passwort, Schlüssel, Passphrase, Zertifikat samt Schlüssel,
+Sudo-Passwort) wird in den entsprechenden Eintrag der Kopie übernommen, sodass
+sie ohne erneute Eingabe verbindet; eine Schlüsseldatei behält ihren Pfad.
+Ändern oder Löschen der Zugangsdaten der Kopie berührt das Original nicht und
+umgekehrt. Alle Filterregeln, die genau für das Original gelten, werden mit
+neuen Kennungen für die Kopie angelegt; globale und Tag-Regeln bleiben
+unverändert. Notiz-Verläufe, Befehls- und Chatverläufe sowie Oberflächen-
+einstellungen des Originals werden nicht kopiert. Der Vorgang gelingt ganz oder
+gar nicht: Scheitert ein Schritt, bleiben weder Server noch Geheimnisse noch
+Regeln der Kopie zurück, und das Original ist unverändert. Abgelehnt werden ein
+unbekannter Server, der lokale Pseudo-Server und ein nicht nutzbarer Server
+(Abschnitt 6a). Die Geheimnisse verlassen das Backend nicht; der Befehl liefert
+nur das Serverprofil.
+
 **Löschen eines Servers** ist zweistufig (Spec 0046): erst eine Vorschau der
 Auswirkungen, dann das bestätigte Löschen.
 
@@ -138,14 +160,45 @@ Auswirkungen, dann das bestätigte Löschen.
   eine Gruppe oder einen Server öffnet das Bearbeiten-Formular im Hauptbereich,
   nicht in einem eigenen Dialog, damit sich beim Einrichten mehrerer Server
   bequem hin- und herwechseln lässt.
-  - **Kopfzeile:** Beschriftung „Server“ mit den Schaltflächen „+ Gruppe“ und
-    „+ Server“. **Fußzeile:** „Import …“ und „Export …“ mit Symbol. Die
+  - **Kopfzeile:** Beschriftung „Server“ mit einer Schaltfläche „+“
+    („Auf oberster Ebene hinzufügen“). **Fußzeile:** „Import …“ und „Export …“ mit Symbol. Die
     Funktionen sind unverändert.
   - **Zeilen:** Gruppen mit Pfeil, Ordnersymbol, fettem Namen und der Anzahl
     ihrer Einträge (Server und Untergruppen); Server mit Symbol und Namen in
     Festbreitenschrift, der lokale Server mit dem Abzeichen „Lokal“. Der
     ausgewählte Eintrag ist flach hervorgehoben (Akzentfläche, 1 px Rahmen);
     Untergruppen und Server hängen mit Verbindungslinien an ihrer Gruppe.
+  - **„+“-Menü:** Das „+“ der Kopfzeile und das „+“ jeder Gruppenzeile öffnen
+    ein Menü mit „Neuer Server“ und „Neue Gruppe“. Das Menü der Kopfzeile legt
+    das neue Element auf oberster Ebene an (keine Gruppe, keine übergeordnete
+    Gruppe); das Menü einer Gruppenzeile (Name „Zu <Gruppe> hinzufügen“) legt es
+    in dieser Gruppe an – das Formular öffnet sich mit dieser Gruppe als
+    Vorgabe, änderbar vor dem Speichern. Das „+“ einer Gruppenzeile ist im
+    breiten Layout auf der überfahrenen, der ausgewählten und der
+    fokussierten Zeile sichtbar, im schmalen Layout immer. Ein Klick darauf
+    wählt die Zeile nicht aus, klappt die Gruppe nicht auf oder zu und startet
+    kein Ziehen. Das Menü ist per Tastatur bedienbar (Pfeiltasten, Eingabe;
+    Escape schließt es und gibt den Fokus an das „+“ zurück); im schmalen
+    Layout erscheint es als Bogen am unteren Rand. Ein Rechtsklick auf eine
+    Gruppenzeile öffnet dasselbe Menü am Zeiger (mit der Kontextmenü-Taste an
+    der Zeile). Ein Rechtsklick auf eine Serverzeile (nicht den lokalen Server)
+    öffnet ein Menü mit „Duplizieren“.
+  - **Server duplizieren:** „Duplizieren“ gibt es (1) im Formular eines
+    gespeicherten Remote-Servers neben „Speichern“ und „Verbinden“, (2) im
+    Rechtsklick-Menü einer Serverzeile und (3) im schmalen Layout im „⋯“-Menü
+    einer Serverzeile (Spec 0113, Abschnitt 5c). Es gibt kein „Duplizieren“
+    für den lokalen Server, für nicht nutzbare Server (Abschnitt 6a) und im
+    Formular „Neuer Server“. Das Duplizieren legt die Kopie sofort und ohne
+    Rückfrage an: in derselben Gruppe, mit allen Einstellungen, Zugangsdaten,
+    Tags, Notizen, dem Sprungserver und den serverbezogenen Filterregeln. Der
+    Name lautet „<Name> (Kopie)“, ist er in der Gruppe schon vergeben,
+    „<Name> (Kopie 2)“, „(Kopie 3)“ usw. Danach ist die Kopie im Baum
+    ausgewählt und ihr Formular geöffnet; die Kopie ist ein regulärer Eintrag
+    (auch wenn die Vorlage als Kopie aus einem Backup markiert war). Hat das
+    Formular ungespeicherte Änderungen, ist „Duplizieren“ deaktiviert und der
+    Tooltip lautet „Zuerst speichern“; nach dem Speichern ist es wieder
+    bedienbar. Schlägt das Duplizieren fehl, erscheint eine Fehlermeldung;
+    Auswahl und Baum bleiben unverändert.
   - **Gruppen auf- und zuklappen:** per Klick auf den Pfeil, mit Pfeiltaste
     rechts (aufklappen; ist sie offen, zum ersten Eintrag) und links (zuklappen;
     ist sie zu, zur übergeordneten Gruppe). Die Zeile trägt `aria-expanded`.

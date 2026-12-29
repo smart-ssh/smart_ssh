@@ -26,6 +26,11 @@ angehängt werden, bekommen immer verschiedene, fortlaufende Nummern. Älteren
 Datenbanken, in denen eine Sitzung doppelte Nummern hatte, nummeriert das
 Update diese Sitzung unter Beibehaltung der Reihenfolge ab 0 neu.
 Löscht man den Server, verschwinden seine Sitzungen und Nachrichten mit.
+Je Chat-Sitzung merkt sich die App außerdem die Backups, die sie auf dem
+Server vor dem Überschreiben angelegt hat (Spec 0020, §4.2 Punkt 4). Diese
+Einträge leben und sterben mit dem Chat: Sie überstehen Trennen, Neustart und
+Fortsetzen und verschwinden beim Löschen des Chats, bei der Bereinigung nach
+der Aufbewahrungsfrist und mit dem Server.
 
 Der Anbieter einer Sitzung ist rein informativ: Beim Fortsetzen ist
 **nicht** derselbe Anbieter nötig, der Textverlauf ist anbieterunabhängig
@@ -47,6 +52,15 @@ pro Arbeitsblock, keine endlose Historie pro Server.
   Spec 0021) wird **sofort** gespeichert, nicht erst am Verbindungsende. Ein
   Absturz verliert höchstens die letzte, noch nicht abgeschlossene
   Nachricht.
+- Eine fehlgeschlagene Aktion (etwa ein SFTP-Fehler, ein nicht schreibbarer
+  Pfad oder eine ausstehende Bestätigung) wird als eigene Art von Nachricht
+  („Aktionsfehler“) gespeichert und beim Laden wiederhergestellt; sie wird
+  im Chat wie bisher als Fehlertext angezeigt. Chats, die vor dieser Art
+  gespeichert wurden, enthalten den Fehlertext als normalen Text und laden
+  unverändert; sie werden nicht migriert. Eine ältere App-Version
+  öffnet eine Datenbank mit dieser Art nicht: Sie kennt die zugehörige
+  Datenbank-Migration nicht und meldet wie bei jeder neueren Datenbank, dass
+  die Datenbank von einer neueren Version stammt.
 - Beim Fortsetzen wird **dieselbe** Sitzung weiterverwendet (Endzeit wird
   geleert, die Reihenfolge läuft weiter) — kein Kopieren. Der Verlauf bleibt
   ein durchgehender Thread über mehrere Verbinden/Trennen-Zyklen.

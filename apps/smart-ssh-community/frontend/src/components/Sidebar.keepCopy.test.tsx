@@ -45,6 +45,7 @@ const srv = (id: string, name: string, isCopy: boolean): ServerDto => ({
   aiInjectionCheckEnabled: false,
   sftpServerPath: null,
   elevationAllowed: true,
+  fileTransferOnly: false,
   isCopy,
   startDirectory: null,
 });
@@ -69,6 +70,12 @@ function renderSidebar(onKept = vi.fn()) {
 const more = (name: string) =>
   screen.getByRole("button", { name: testI18n.t("treeDrag.moveTo", { name }) });
 
+/** A server's ⋯ opens a menu (issue #1620); "Move to…" there opens the dialog. */
+const moreServer = (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name: testI18n.t("treeDrag.actionsFor", { name }) }));
+  fireEvent.click(screen.getByRole("menuitem", { name: testI18n.t("treeDrag.moveToEntry") }));
+};
+
 describe("Sidebar: keep as regular entry (narrow)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -78,7 +85,7 @@ describe("Sidebar: keep as regular entry (narrow)", () => {
 
   it("keeps a copy server from the ⋯ dialog and reloads", async () => {
     const onKept = renderSidebar();
-    fireEvent.click(more("old-srv"));
+    moreServer("old-srv");
     fireEvent.click(await screen.findByRole("button", { name: KEEP }));
     await waitFor(() => expect(keepServerAsRegularEntry).toHaveBeenCalledWith("s1"));
     await waitFor(() => expect(onKept).toHaveBeenCalled());
@@ -104,7 +111,7 @@ describe("Sidebar: keep as regular entry (narrow)", () => {
 
   it("offers no keep action for non-copy rows", async () => {
     renderSidebar();
-    fireEvent.click(more("plain-srv"));
+    moreServer("plain-srv");
     await screen.findByRole("button", { name: new RegExp(testI18n.t("treeDrag.hintRoot").replace(/[()]/g, "\\$&")) });
     expect(screen.queryByRole("button", { name: KEEP })).toBeNull();
   });

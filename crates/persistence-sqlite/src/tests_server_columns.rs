@@ -63,6 +63,7 @@ fn full_server(auth: AuthMethod, group: GroupId, jump: ServerId) -> Server {
         ai_injection_check_enabled: true,
         sftp_server_path: Some("/usr/lib/sftp-server".into()),
         elevation_allowed: true,
+        file_transfer_only: true,
         start_directory: Some("/srv/app".into()),
         created_at: now - chrono::Duration::days(3),
         updated_at: now,
@@ -110,7 +111,7 @@ async fn every_server_field_survives_create_backup_restore() {
                 data: snap.clone(),
                 archive_folder: None,
                 now: now.to_rfc3339(),
-                pending_host_keys: "[]".into(),
+                host_keys: Vec::new(),
             })
             .await
             .unwrap();
@@ -150,6 +151,7 @@ async fn update_server_writes_every_editable_column_and_keeps_the_copy_marker() 
     server.ai_injection_check_enabled = false;
     server.post_ingest_policy = PostIngestPolicy::default();
     server.sftp_server_path = None;
+    server.file_transfer_only = false;
     server.start_directory = None;
     server.group_id = None;
     store.create_server(&server).await.unwrap();
@@ -218,4 +220,117 @@ async fn backup_row_without_elevation_allowed_deserializes_as_true() {
     value.as_object_mut().unwrap().remove("elevation_allowed");
     let row: crate::backup_store::ServerRow = serde_json::from_value(value).unwrap();
     assert!(row.elevation_allowed);
+}
+
+/// Issue #1669: the "file transfer only" flag round-trips through the profile
+/// store and the backup snapshot; a row from before the column reads `false`.
+#[tokio::test]
+async fn file_transfer_only_round_trips_and_defaults_to_false() {
+    let store = memory_store().await;
+    let mut server = full_server(AuthMethod::Agent, GroupId::new(), ServerId::new());
+    server.group_id = None;
+    server.jump_host = None;
+    server.file_transfer_only = true;
+    store.create_server(&server).await.unwrap();
+    assert!(
+        store
+            .get_server(&server.id)
+            .await
+            .unwrap()
+            .file_transfer_only
+    );
+    let snap = store.backup_store().read_snapshot().await.unwrap();
+    let mut value = serde_json::to_value(by_id(&snap, server.id).await).unwrap();
+    assert_eq!(value["file_transfer_only"], true);
+    value.as_object_mut().unwrap().remove("file_transfer_only");
+    let row: crate::backup_store::ServerRow = serde_json::from_value(value).unwrap();
+    assert!(!row.file_transfer_only, "old backups restore as off");
+
+    sqlx::query("ALTER TABLE servers DROP COLUMN file_transfer_only")
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    sqlx::query("ALTER TABLE servers ADD COLUMN file_transfer_only INTEGER NOT NULL DEFAULT 0")
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    assert!(
+        !store
+            .get_server(&server.id)
+            .await
+            .unwrap()
+            .file_transfer_only
+    );
+}
+
+/// Issue #1865: the change-set path (`apply_changes_with`) keeps
+/// `file_transfer_only` when it inserts a new server and when it updates one.
+#[tokio::test]
+async fn change_set_insert_and_update_keep_file_transfer_only() {
+    use crate::backup_store::BackupStoreError;
+
+    let mut server = full_server(AuthMethod::Agent, GroupId::new(), ServerId::new());
+    server.group_id = None;
+    server.jump_host = None;
+    assert!(server.file_transfer_only);
+    let source = memory_store().await;
+    source.create_server(&server).await.unwrap();
+    let source_snap = source.backup_store().read_snapshot().await.unwrap();
+    let row_on = by_id(&source_snap, server.id).await;
+    assert!(row_on.file_transfer_only);
+
+    // Insert: the server is new to the target database.
+    let store = memory_store().await;
+    let now = Utc::now().to_rfc3339();
+    let insert_row = row_on.clone();
+    store
+        .backup_store()
+        .apply_changes_with::<BackupStoreError>(
+            |current, _| {
+                let mut target = current.clone();
+                target.servers.push(insert_row);
+                Ok((target, None))
+            },
+            &now,
+            &mut |_| false,
+        )
+        .await
+        .unwrap();
+    assert!(
+        store
+            .get_server(&server.id)
+            .await
+            .unwrap()
+            .file_transfer_only,
+        "insert through a change set"
+    );
+
+    // Update: the stored row has the flag off, the change set turns it on.
+    let mut off = server.clone();
+    off.file_transfer_only = false;
+    let store = memory_store().await;
+    store.create_server(&off).await.unwrap();
+    assert!(!store.get_server(&off.id).await.unwrap().file_transfer_only);
+    store
+        .backup_store()
+        .apply_changes_with::<BackupStoreError>(
+            |current, _| {
+                let mut target = current.clone();
+                let row = target.servers.iter_mut().find(|s| s.id == row_on.id);
+                *row.unwrap() = row_on.clone();
+                Ok((target, None))
+            },
+            &now,
+            &mut |_| false,
+        )
+        .await
+        .unwrap();
+    assert!(
+        store
+            .get_server(&server.id)
+            .await
+            .unwrap()
+            .file_transfer_only,
+        "update through a change set"
+    );
 }

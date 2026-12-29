@@ -10,8 +10,9 @@ Review-Priorität: erhöht für A3 (Sitzungsaufbau, normaler Kanal), sonst norma
 - „Dateiinhalt kopieren“ funktioniert für Textdateien bis 50 MB und lehnt
   eine größere Datei ab, auch wenn sie erst nach der Größenabfrage so groß
   wurde. Ab 5 MB zeigt die Oberfläche Fortschritt und einen Abbrechen-Knopf. „Lokal öffnen“ lehnt Dateien über
-  50 MB ab, vor dem Lesen, wenn die Größe bekannt ist; sonst oder bei zu klein
-  gemeldeter Größe werden höchstens 50 MB + 1 Byte gelesen.
+  50 MB ab, vor dem Lesen, wenn die Größe bekannt ist. Scheitert die
+  Größenabfrage, bricht der Befehl ab, ohne zu lesen. Meldet sie eine zu kleine
+  Größe, werden höchstens 50 MB + 1 Byte gelesen.
 - Scheitert ein Download oder Upload über den erhöhten Kanal, weil der Modus
   widerrufen wurde, nennt die Übertragungsliste denselben Text wie der
   Befehl.
@@ -94,9 +95,13 @@ Review-Priorität: erhöht für A3 (Sitzungsaufbau, normaler Kanal), sonst norma
 - **A5.4** Jede laufende Übertragung hat einen Abbrechen-Knopf. Abbrechen
   beendet sie nach dem laufenden Stück (bei einem Ordner den ganzen Ordner); die
   Zeile zeigt „abgebrochen“, keine Fehlermeldung, kein Fehler-Toast. Eine
-  Teildatei lokal wird gelöscht; eine Teildatei auf dem Server wird entfernt,
-  gelingt das nicht, nennt die Zeile den unvollständigen Pfad. Dasselbe gilt
-  mit „gestoppt“, wenn der Nutzer das Beenden des erhöhten Modus bestätigt
+  Teildatei lokal wird gelöscht. Eine Teildatei auf dem Server wird im
+  erhöhten Modus nie entfernt; ohne erhöhte Rechte nur, wenn der Upload sie
+  selbst angelegt hat, der Pfad noch zu einer Datei desselben Besitzers führt
+  und nur root oder dieser Besitzer die Ordner darüber ändern können (Spec
+  0054, Teil 3). Sonst und wenn das Entfernen nicht gelingt, nennt die Zeile
+  den unvollständigen Pfad, auch nach einem Fehler. Dasselbe gilt mit
+  „gestoppt“, wenn der Nutzer das Beenden des erhöhten Modus bestätigt
   (Spec 0085 A1.3).
 - **A5.5** Eine laufende Übertragung hält den SFTP-Kanal der Sitzung nur für
   das jeweilige Stück, nicht für die ganze Dauer: Auflisten, Vorschau und

@@ -25,12 +25,39 @@ und einer Priorität.
 
 - **Muster:** *Glob* (z. B. `ls *`, `cat /var/log/*`), *Regex* oder *Exakt*
   (das ganze Kommando, unverändert).
+- **Allow-Regeln gleichen genauer ab als Deny- und Confirm-Regeln:**
+  - Ein *Allow-Regex* muss den **ganzen** Kommando-Teil treffen (als stünde
+    `^(?:…)$` darum). `ls` trifft nur `ls`, nicht `ls -la` und nicht
+    `rm -r /srv/tools`; `ls( .*)?` trifft beides.
+  - In einem *Allow-Glob* steht ein `*`, das nicht das letzte Zeichen des
+    Musters ist, für genau **ein** Argument, und `?` sowie jede Zeichenklasse für ein Zeichen, nie für
+    Leerraum und nie für Zeichen, die die Shell auslegt (Anführungszeichen,
+    `$`, Backtick, `\`, Klammern, Klammer-/Glob-Zeichen, `;`, `&`, `|`, `<`,
+    `>`, `~`, `#`, `!`, `^`, und am Wortanfang `=` und `%`): Ein solches Wort
+    würde nach der Expansion für mehrere oder andere Wörter stehen und führt
+    zur Bestätigung. Das gilt auch für ein Pfadsegment, das ein `..` wieder
+    entfernt (`/var/log/*/../x`). Entfernt ein `..` den ersten Teil eines relativen
+    Worts (auch `ok/../ok/f`; bei `--file=/../x`: `--file=` ist ein Optionspräfix, kein Verzeichnis), führt das
+    ebenfalls zur Bestätigung. `systemctl * nginx` trifft `systemctl restart nginx`, aber nicht
+    `systemctl restart foo nginx`; `find . -name * -print` trifft nicht
+    `find . -name x -delete -print`. Ein `*` am Ende des Musters deckt alle
+    restlichen Argumente (`git log *` trifft `git log --oneline -5`). Für
+    pfadförmige Globs gilt das zusätzlich zur `/`-Regel (Spec 0060).
+  - *Deny-* und *Confirm-Regeln* treffen unverändert alles, was sie bisher
+    trafen (unverankerter Regex, `*` überquert Leerraum). Hard-Blacklist und
+    Risikoeinstufung sind unverändert.
+  - Gespeicherte Regeln werden nicht umgeschrieben: Ein Kommando, das eine
+    Allow-Regel nicht mehr trifft, wird zur Bestätigung vorgelegt (nie
+    verweigert oder automatisch ausgeführt). Wer mehr abdecken will, setzt ein
+    `*` ans Ende bzw. `.*` in den Regex.
 - **Aktion:**
   - *Allow* macht ein Kommando automatisch ausführbar.
   - *Confirm* erzwingt die Bestätigung, auch wenn eine Allow-Regel passt.
   - *Deny* blockiert das Kommando vollständig.
 - **Geltungsbereich:** *Global* (gilt immer), *Server* (ein bestimmter Server)
-  oder *Tag* (alle Server mit diesem Tag, z. B. `production`).
+  oder *Tag* (alle Server mit diesem Tag, z. B. `production`). Eine Regel für
+  einen nicht existierenden Server wird beim Speichern abgelehnt (Spec 0009,
+  Abschnitt 2).
 - **Priorität:** eine Zahl; höher wird zuerst geprüft.
 
 Jede Regel hat zusätzlich eine Herkunft (eingebaut, Organisation, Nutzer;
@@ -82,6 +109,18 @@ Regeln nicht geladen werden konnten. Deny-Regeln, die sich laden ließen, und
 die Hard-Blacklist gelten unverändert und gewinnen; der Ausfall senkt nie
 eine Entscheidung.
 
+Ein vom Nutzer bearbeitetes Kommando wird mit denselben Lesezugriffen
+ausgewertet wie ein neuer Vorschlag (Abschnitt 5). Sind die Regeln nicht
+ladbar, lässt sich der Server nicht lesen oder nicht mehr finden, oder ändern
+sich seine Tags während der Auswertung, läuft das bearbeitete Kommando nicht:
+Der Klick auf „Ausführen“ ersetzt diese Prüfung nicht. Nutzer und KI erhalten
+einen Hinweis mit dem Grund (`EDIT_RULES_UNAVAILABLE` bzw.
+`EDIT_SERVER_DATA_UNAVAILABLE`, jeweils mit eigenem Text auf der Karte), dass das Kommando erneut vorgeschlagen
+werden kann; er wird wie eine blockierte Bearbeitung festgehalten. Das gilt
+auch für die Vorschau des Textes nach einer Umwandlung. Ein `Deny` blockiert
+weiter, jedes andere `Confirm` gilt durch den Klick als bestätigt. Der lokale
+Pseudo-Server hat keine gespeicherte Zeile und läuft weiter.
+
 ## 4. Zerlegung und Schutz vor Verkettung
 
 Dies ist der sicherheitskritischste Teil. Ein Vorschlag wie
@@ -112,6 +151,18 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `>/dev/zero`, `>"/dev/null"`, `>$OUT`, `>>/dev/null`, `>|/dev/null`,
    `<>/dev/null`, `>&3`, `3>&1`, `>&file`, `>&-` sowie ein Kommando, das
    neben einer erlaubten Form eine weitere Umleitung enthält.
+
+   `&>` ist nur für einen Teil der erlaubten Shells ein einziger Operator.
+   Andere (z. B. `dash`, `posh`) lesen ein `&`, das das Kommando in den
+   Hintergrund schickt, und danach ein neues Kommando mit einer Umleitung.
+   Folgen auf `&>ziel` (auch `&>>ziel`) weitere Wörter, gelten deshalb beide
+   Lesarten: Das Kommando ist mindestens `Confirm`, und die Wörter hinter dem
+   Ziel werden zusätzlich als eigenes Teilkommando geprüft und angezeigt;
+   Deny-Regeln, Hard-Blacklist und Risikoeinstufung gelten auch dafür, das
+   strengere Ergebnis gewinnt (`ls &>/dev/null rm x` trifft eine Deny-Regel
+   für `rm *`). Folgt nur ein Trenner, das Ende oder eine weitere Umleitung
+   (`ls &>/dev/null; pwd`, `ls &>/dev/null 2>&1`), führt keine der Lesarten
+   mehr aus, und es bleibt beim Ergebnis nach den Regeln oben.
 
    Eingabe-Umleitung (`<`) wird bewusst nicht gesondert behandelt. Ein
    Lesezugriff wie `cat < /etc/shadow` bekommt dieselbe Entscheidung wie
@@ -170,12 +221,25 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `Confirm`; Deny-Regeln und die Hard-Blacklist gelten für die Lesart der
    Shell und für den am `\r` getrennten Text, das strengere Ergebnis
    gewinnt. Die Bestätigungskarte und ihr Bearbeitungsfeld zeigen solche
-   Zeichen, ebenso Leerraum außerhalb von ASCII und unsichtbare
-   Formatzeichen, als sichtbares Escape (`\r`, `\u200b`), nie als
-   Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis, dass
-   bearbeitet gesendet wird, was im Feld steht; er verschwindet, sobald keine
-   dieser Escapes mehr im Feld stehen. Bleibt das Feld unverändert, läuft das Original; ein
-   bearbeitetes Kommando wird so gesendet, wie es im Feld steht.
+   Zeichen, ebenso Leerraum außerhalb von ASCII, unsichtbare
+   Formatzeichen und leer dargestellte Zeichen (U+2800, U+FFFC,
+   U+1BCA0–U+1BCA3, U+16FE4, U+1D159), als sichtbares Escape (`\r`, `\u200b`), nie als
+   Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis; er
+   verschwindet, sobald keine dieser Escapes mehr im Feld stehen. Bleibt das
+   Feld unverändert, läuft das Original. Gelangt später ein verstecktes Zeichen
+   ins Feld (etwa durch Einfügen), zeigt die Karte unter dem Feld das bearbeitete
+   Kommando mit sichtbaren Escapes und einem Text, dass es versteckte Zeichen
+   enthält; ein Screenreader bekommt den Text, sobald er erscheint. Solange das
+   bearbeitete Kommando ein solches Zeichen oder einen Escape enthält, der vom
+   vorgeschlagenen Kommando stammt, ist „Ausführen“ gesperrt und der Text sagt,
+   was zu entfernen ist; „Ablehnen“ geht immer. Vom Nutzer getippte Escapes sind
+   gewöhnlicher Text, außer sie sind gleich einem Escape des vorgeschlagenen
+   Kommandos. Das Feld ändert getippten oder eingefügten Text nie selbst; ein
+   bearbeitetes Kommando ohne solche Zeichen wird so gesendet, wie es im Feld steht.
+   Den Pfad einer Lese- oder Schreibaktion für eine entfernte Datei zeigt die
+   Bestätigungskarte genauso mit sichtbaren Escapes, getrennt vom Titel in Normalschreibung
+   (Groß-/Kleinschreibung und Leerzeichen bleiben erhalten, Schreibrichtung
+   links nach rechts); ausgeführt wird der ursprüngliche Pfad.
 5. Command-Substitution (`$(...)`, Backticks, `<(...)`/`>(...)` und die
    bash-5.3-Formen `${ ...; }` und `${| ...; }`) ist ein eigener
    Prüfbestandteil und erzwingt mindestens `Confirm`, weil sie zur Laufzeit
@@ -296,6 +360,56 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Aufrufs, solange keine Deny- oder Confirm-Regel, die Hard-Blacklist oder
    eine andere Prüfung darin anschlägt (`Allow "watch *"` lässt
    `watch df -h` laufen, `watch "rm -rf /srv"` aber nicht).
+
+   Für `git` gilt das nicht: Ein Programm, das `git` wegen einer Option
+   (`--upload-pack`, `--receive-pack`, `rebase --exec`, `grep -O…`, …),
+   einer Einstellung (`-c core.sshCommand=…`, `-c alias.x=…`,
+   `clone -c …`, `config core.pager …`), einer Umgebungsvariablen
+   (`GIT_SSH_COMMAND=…`) oder eines Remote-Helfers (`ext::…`) startet,
+   braucht eine eigene Allow-Regel. Eine Regel wie `git pull *` nennt nur
+   `git`; passt keine Regel auf das gestartete Programm, bleibt es bei
+   mindestens `Confirm`. Das gilt auch für `git submodule foreach …` und
+   `git bisect run …`, und auch, wenn ein anderes Programm dieses `git`
+   ausführt (`ssh host git …`). Mit `Allow "git rebase *"` und
+   `Allow "make *"` läuft `git rebase -x 'make test' main` automatisch.
+   Ein Alias ohne `!` zählt als `git`-Kommando mit diesen Argumenten.
+   Kann eine Expansion den Namen einer solchen Option oder Einstellung noch
+   ändern (`git pull --up$X=…`), oder nimmt `git` seine eigenen Programme
+   aus einem angegebenen Verzeichnis (`--exec-path=…`), ist der Aufruf
+   ebenfalls mindestens `Confirm`.
+
+   Dasselbe gilt für drei weitere Fälle, in denen die Regel des Aufrufs das
+   gestartete Programm nicht nennt:
+
+   - Das Kommando von `find … -exec`, `-execdir`, `-ok` und `-okdir`: Mit
+     `Allow "find /srv *"` allein fragt `find /srv -exec ls {} +` nach, mit
+     `Allow "ls *"` dazu läuft es automatisch. `find -delete` startet kein
+     Programm und bleibt wie oben beschrieben.
+   - Ein Programm, das `ssh` wegen einer Option auf dem Rechner startet, auf
+     dem es selbst läuft: `ProxyCommand`, `LocalCommand`,
+     `KnownHostsCommand` und `XAuthLocation` hinter `-o`, in jeder
+     Schreibweise, die `ssh` annimmt. `LocalCommand` zählt auch ohne
+     `PermitLocalCommand`, weil das in der Konfigurationsdatei stehen kann;
+     der Wert `none` startet nichts. Für das entfernte Kommando
+     (`ssh host kommando`, `RemoteCommand`) entscheidet weiter die Regel des
+     `ssh`-Aufrufs.
+   - Ein Programm hinter `--ssh` oder `--client` von `mosh`, auch wenn die
+     Option hinter dem Host steht. Mit `--local` gilt es auch für `--server`
+     und das Kommando, weil dann alles auf demselben Rechner läuft; sonst
+     entscheidet für beide die Regel des `mosh`-Aufrufs.
+
+   Bei `ssh` ist außerdem mindestens `Confirm` nötig, wenn Einstellungen oder
+   Code aus einer Datei kommen, die der Filter nicht kennt: eine andere
+   Konfigurationsdatei (`-F datei`, außer `none`, `/dev/null` und
+   `/etc/ssh/ssh_config`), eine Bibliothek (`-I`, `PKCS11Provider`,
+   `SecurityKeyProvider`), `Match` und `Include` als Option, ebenso bei
+   Shell-Sonderzeichen in `ProxyJump`/`-J` oder, neben einem lokalen Programm,
+   in Host und Benutzer. Kann bei `find`, `git` oder `ssh` erst die Shell aus
+   einer Expansion eine solche Option machen (`find . -ex$X …`,
+   `find . {-exec,…}`, `ssh -o "$X" …`) oder ein Wort in mehrere zerlegen
+   (`$IFS`, `$_`), ist der Aufruf ebenfalls mindestens `Confirm`. Eine
+   Variable als Startpfad oder Wert (`find $DIR -name "$X"`) ändert nichts.
+
    Mindestens `Confirm` gilt, wo das ausgeführte Kommando nicht sicher
    bestimmbar ist: unbekannte Optionen oder Expansionen in Optionswörtern,
    Kommandos von der Standardeingabe oder aus einer Datei (`… | ssh host`,
@@ -363,6 +477,30 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      Regel das Kommando automatisch ausführbar machen würde (im Beispiel
      oben bleibt es mit `Allow: wc *` wegen der Umleitung bei `Confirm`).
 
+   - **Anzeige-Layout (nur Anzeige).** Für die lesbare Darstellung eines
+     Kommandos (eine unabhängige Anweisung pro Zeile, z. B. in der
+     Aktionskarte) bietet die Engine eine reine Lesefunktion. Sie teilt den
+     **Originaltext** an denselben Top-Level-Trennern wie die Zerlegung
+     oben (`;`, `&&`, `||`, Hintergrund-`&`, Zeilenumbruch), nicht an `|`/`|&`
+     und nicht am `&` der nicht schreibenden Formen `&>/dev/null`,
+     `2>&1`, `>&2`. Schreibende `&>`/`&>>`/`>&` (z. B. `&>datei`,
+     `>&datei`) und `<&` (`cat <&3`) sind dagegen ein Fall für `None`. Jede Zeile ist der
+     unveränderte, getrimmte Ausschnitt des Originals, dazu der Trenner, der
+     ihr folgte (kein Trenner bei Zeilenumbruch und letzter Zeile; ein
+     abschließendes `;`/`&` bleibt erhalten). Nie wird in Quotes, `$(…)`,
+     Backticks, `<(…)` oder `${…}` hineingeteilt. Es gibt kein Layout
+     (`None`), wenn die Zerlegung oben kein Ergebnis liefert (leer, Here-Doc,
+     komplexes `bash -c`, Steuerzeichen, unausgeglichene Quotes/Klammern),
+     wenn der Befehl unsichtbare Unicode-Zeichen (auch U+2800, U+FFFC, U+1BCA0–U+1BCA3, U+16FE4 und U+1D159), Unicode-Leerraum, Bidi-Steuerzeichen oder ANSI-C-Quoting mit Escapes enthält, wenn der Lexer Escapes, Zeilenfortsetzungen, Kommentare oder eine
+     ungültige `${…}`-Substitution meldet, wenn der kanonische Text vom
+     Original abweicht, wenn die erlaubten Shells
+     ein Teilkommando verschieden lesen (Wörter hinter `&>ziel`, Punkt 1; eine
+     ungequotete Klammer in einem Argument), wenn ein leeres Teilkommando entstünde (`;;`) oder
+     wenn nur eine Zeile herauskäme. Die Zeilen decken sich mit der Zerlegung
+     der Engine: wird jede Zeile weiter zerlegt, entstehen genau deren
+     Teilkommandos. Das Layout ist reine Anzeige: es fließt in keine
+     Entscheidung ein und ändert weder Regeln noch Auswertung.
+
 ## 5. Auswertungskontext und Auswertung
 
 Eine Auswertung bekommt das Kommando und einen Kontext: den Server, auf dem
@@ -370,15 +508,39 @@ es laufen soll, und dessen Tags. Aus dem Kontext ergibt sich, welche Regeln
 gelten (Global immer, Server und Tag nur bei Übereinstimmung).
 
 Die Tags eines Servers liest die App für jede Aktion neu aus dem Profilspeicher.
-Schlägt das fehl (anders als „Server nicht gespeichert“, etwa beim lokalen
-Pseudo-Server), gelten die beim Verbinden gemerkten Tags, und eine Aktion, die
+Schlägt das fehl, gelten die beim Verbinden gemerkten Tags, und eine Aktion, die
 sonst automatisch liefe, verlangt eine Bestätigung
-(`FILTER_SERVER_TAGS_UNAVAILABLE`); ein `Deny` bleibt `Deny`.
+(`FILTER_SERVER_TAGS_UNAVAILABLE`); ein `Deny` bleibt `Deny`. Dasselbe gilt,
+wenn der Server nicht mehr gespeichert ist (er wurde gelöscht, solange die
+Sitzung offen war: seine Server-Regeln sind mit ihm gelöscht). Die Zeile wird
+vor und nach der Auswertung gelesen; fehlt sie bei einer der beiden Lesungen,
+wird bestätigt. Zeile und Tags kommen bei jeder Lesung aus einer einzigen
+konsistenten Sicht des Speichers: eine gleichzeitige Änderung oder ein Löschen
+kann nicht zwischen beide fallen, sodass nie eine Zeile ohne ihre Tags
+ausgewertet wird. Weichen die Tags der zweiten Lesung von denen der ersten ab
+(Tags und Regeln wurden gleichzeitig geändert), gilt das wie ein nicht
+lesbarer Server: Bestätigung statt automatischer Ausführung; ein `Deny` bleibt
+`Deny`. Nur der lokale Pseudo-Server hat keine Zeile und behält die
+Verbindungs-Tags ohne Bestätigung.
+
+Dieselbe Prüfung läuft noch zweimal vor einer automatischen Ausführung: nach
+einer eventuell wartenden KI-Zweitmeinung und ein letztes Mal unmittelbar vor
+dem Senden, nachdem die Aktion auf den Befehlsplatz und die Verbindung (bzw.
+den SFTP-Kanal) gewartet hat und diese hält. Ist der Server dann nicht mehr
+lesbar (gelöscht) oder haben sich seine Tags gegenüber der Auswertung geändert,
+wird nichts gesendet; die Aktion wird nicht automatisch ausgeführt, sondern wie
+eine Eskalation nach der Zweitmeinung zur Bestätigung
+(`FILTER_SERVER_TAGS_UNAVAILABLE`, vor dem Ereignis registriert, auch für MCP).
+Das gilt für jede Aktion, die automatisch laufen könnte. Die Prüfung verschärft
+nur: `Confirm` und `Deny` bleiben, und ein Stopp der automatischen Ausführung
+hat Vorrang (keine Bestätigung). Hat die Zweitmeinung selbst eskaliert, gilt
+deren Code. Ohne Änderung am Server ändert sich nichts. Eine vom Nutzer
+bestätigte Aktion wird nicht erneut geprüft.
 
 Beim Verbinden bestimmt die App einmal, welche Shell die Kommandos der
 Sitzung ausführt: über ein festes internes Kommando, das nicht durch den
 Filter läuft, oder, beim lokalen Pseudo-Server, über dessen Transport
-(`sh -c` unter Unix, `cmd /C` unter Windows). Nur unter `sh`, `bash`, `dash`,
+(`sh -c` unter Unix, `cmd /S /C` unter Windows). Nur unter `sh`, `bash`, `dash`,
 `ksh`, `ash` (auch BusyBox), `mksh` und `posh` darf ein Kommando automatisch
 laufen. Unter jeder anderen Shell
 (zsh, fish, csh, `cmd.exe`, PowerShell, …), und wenn sich die Shell nicht
@@ -388,6 +550,16 @@ Bestätigung (`FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM`); ein `Deny` bleibt
 nicht betroffen (ein Schreiben über das hinterlegte Sudo-Passwort verlangt
 ohnehin immer eine Bestätigung). Bei einer Wiederverbindung wird die Shell
 der neuen Verbindung erneut bestimmt.
+
+Ein von der KI vorgeschlagenes Kommando läuft nur auf der Art von Login-Shell,
+unter der darüber entschieden wurde: Ändert sich die Art bis zum Start (etwa
+nach einer Wiederverbindung), oder ist keine bekannt, läuft das Kommando nicht,
+und das Ergebnis nennt den Grund und bittet darum, es erneut anzufordern. Das
+gilt für automatische Läufe, bestätigte und bearbeitete Kommandos (Spec 0018).
+
+Auch ein bearbeitetes Kommando wird mit den aktuellen Tags des Servers
+ausgewertet, die vor und nach der Auswertung gelesen werden; Abschnitt 3.4
+beschreibt, wann es deshalb nicht läuft.
 
 Die Regeln kommen aus einer austauschbaren Quelle. Tests und die laufende
 App nutzen dieselbe Auswertung, nur mit anderer Quelle; die Logik hängt
@@ -424,8 +596,20 @@ gegriffen hat (Spec 0009, Abschnitt 4).
   dieselbe Form.
 - Begrenzungen für Länge und Verschachtelung gelten für alle Konsumenten.
 - Der Filter wertet immer den Text vor einer Umwandlung durch eine Edition
-  aus (Spec 0038, „Umwandlung ausgehender Texte“). Ein umgewandelter Befehl
-  wird danach nur noch gegen die Hard-Blacklist geprüft; ein Treffer lehnt ab.
+  aus (Spec 0038, „Umwandlung ausgehender Texte“). Nennt die Umwandlung zu
+  einem Befehl eine **Vorschau** (der Text mit allen anzeigbaren Ersetzungen,
+  z. B. einem Pfad), wertet der Kern Original und Vorschau mit denselben
+  Regeln, demselben Kontext und derselben Eskalationskette aus; es gilt die
+  strengere Entscheidung. Ein Treffer der Vorschau auf eine Deny-Regel lehnt
+  ab, ein Fund der Vorschau (Geheimnis-Pfad, `sftp-server`, rotes Risiko)
+  verlangt Bestätigung mit dem üblichen Code (ebenso im Regelvorschlag-Hinweis und in der Erklärung der Bestätigung; das Risiko-Badge zeigt je Achse die höhere Stufe, Spec 0038). Die Vorschau senkt nie die
+  Entscheidung des Originals. Beim Senden wird die Vorschau mit dem dann
+  aktuellen Server-Bezug (Gruppe, Tags) erneut ermittelt; weicht sie von
+  der ausgewerteten ab (etwa weil der Server nach der Entscheidung in eine
+  andere Gruppe verschoben oder gelöscht wurde), wird nichts gesendet und
+  die KI erhält eine Meldung ohne den Text. Ein umgewandelter Befehl wird
+  danach nur noch gegen die Hard-Blacklist geprüft; ein Treffer lehnt ab.
+  Die vollständige Regel steht in Spec 0038, „Bindung des Sendens“.
 
 ## 8. Grenzen
 

@@ -23,7 +23,7 @@ pub fn unencrypted_private_key() -> String {
         .to_string()
 }
 
-/// Derselbe Schlüssel, aber **passphrase-geschützt**. Für A-5: Ein
+/// Ein frisch erzeugter, **passphrase-geschützter** Schlüssel. Für A-5: Ein
 /// verschlüsselter Schlüssel ist eine Feststellung, kein Fehler.
 pub fn encrypted_private_key(passphrase: &str) -> String {
     generate()

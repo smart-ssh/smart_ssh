@@ -39,6 +39,18 @@ Ein Server hat:
   für die KI-Prüfung auf eingeschleuste Anweisungen (Spec 0039)
 - optional einen Pfad für den erhöhten Dateibrowser-Modus (Spec 0067)
 - einen Schalter „Erhöhte Rechte im Dateibrowser erlauben“ (Standard an, Spec 0067)
+- einen Schalter „Nur Dateiübertragung (kein Terminal)“ (Standard aus): Die
+  Sitzung fragt den Server dann weder nach Befehlsausführung, Betriebssystem
+  oder Shell noch öffnet sie ein Terminal; sie bietet nur den Dateibrowser
+  über das SFTP-Subsystem (ohne Rückfall über einen Exec-Kanal). Lehnt der
+  Server SFTP ab, schlägt der Verbindungsaufbau mit einer Meldung fehl, die
+  die Einstellung nennt. Erhöhte Rechte gibt es in einer solchen Sitzung
+  nicht; deshalb sind im Formular „Erhöhte Rechte im Dateibrowser erlauben“
+  und der Pfad zum sftp-server gesperrt, solange der Schalter an ist, mit
+  einem Hinweis auf den Grund. Ihre gespeicherten Werte bleiben unverändert
+  und gelten wieder, sobald der Schalter ausgeschaltet wird. Der Schalter gehört zu Duplizieren, Backup und Wiederherstellen;
+  der Import aus einer SSH-Konfiguration setzt ihn aus. Ältere Profile und
+  Backups lesen sich als „aus“.
 - optional ein Startverzeichnis (Spec 0102)
 - Erstell- und Änderungszeitpunkt
 

@@ -119,4 +119,5 @@ export function useServerFormTabs({ serverId, isLocal, loaded, autoFocusNotes, f
   };
 }
 
+/** What `useServerFormTabs` returns, handed to the local and remote form. */
 export type ServerFormTabs = ReturnType<typeof useServerFormTabs>;

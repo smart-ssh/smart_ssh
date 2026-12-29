@@ -13,7 +13,7 @@ use ssh_manager_core::shared::ServerId;
 use crate::event_emitter::TauriEventEmitter;
 use app_logic::ai_provider_factory::build_ai_provider_from_config_async;
 use app_logic::dto::NoteRevisionDto;
-use app_logic::error::{secret_store_error, CommandResult, StoreResultExt};
+use app_logic::error::{CommandResult, StoreResultExt};
 use app_logic::orchestration::execute_note_shrink_request;
 use app_logic::state::{AppState, SessionId};
 
@@ -21,6 +21,7 @@ use super::ai_providers::active_ai_provider_config;
 
 // --- Spec 0008: Notizen ----------------------------------------------------
 
+/// Saves the notes of a group as a new revision edited by the user.
 #[tauri::command]
 pub async fn update_group_notes(
     state: State<'_, AppState>,
@@ -36,6 +37,7 @@ pub async fn update_group_notes(
     Ok(())
 }
 
+/// Saves the notes of a server as a new revision edited by the user.
 #[tauri::command]
 pub async fn update_server_notes(
     state: State<'_, AppState>,
@@ -51,14 +53,11 @@ pub async fn update_server_notes(
     Ok(())
 }
 
-/// Spec 0058, Teil 1 (Etappe 5): derselbe Schwellwert wie der
-/// Sitzungsende-Kürzungs-Dialog (`orchestration::LARGE_NOTE_DIALOG_
-/// THRESHOLD_CHARS`, Etappe 4) — eine Quelle der Wahrheit statt einer
-/// zweiten, im Frontend hartkodierten Zahl. Reiner, niemals fehlschlagender
-/// Konstanten-Getter (kein `State`/`AppHandle` nötig), trotzdem als
-/// `async fn` mit `CommandResult`, konsistent mit jedem anderen Befehl in
-/// dieser Datei (das Frontend ruft ohnehin immer über ein `Promise`-
-/// basiertes `invoke()` auf).
+/// Spec 0058, Teil 1: the size above which the note shrink dialog is offered.
+/// The same threshold as the dialog shown at session end
+/// (`orchestration::LARGE_NOTE_DIALOG_THRESHOLD_CHARS`), so the frontend does
+/// not hard-code a second number. Never fails; it is an `async fn` with
+/// `CommandResult` only to match the other commands in this file.
 #[tauri::command]
 pub async fn large_note_dialog_threshold_chars() -> CommandResult<u32> {
     Ok(app_logic::orchestration::LARGE_NOTE_DIALOG_THRESHOLD_CHARS as u32)
@@ -74,20 +73,22 @@ pub(crate) async fn build_note_shrink_provider(
         Box<dyn ssh_manager_core::ai::AiProvider>,
         std::sync::Arc<ai_providers::ProviderBudgetGuard>,
     ),
-    ssh_manager_core::profiles::CredentialError,
+    app_logic::ai_provider_factory::AiProviderBuildError,
 > {
     // Issue #162: note side call, never web tools.
     build_ai_provider_from_config_async(
         &state.rate_limit_registry,
+        &state.ai_provider_kinds,
         state.credential_store.clone(),
         config,
         false,
+        app_logic::ai_provider_kind::AiProviderBuildPurpose::Notes,
         &state.ai_provider_decorators,
     )
     .await
 }
 
-/// Spec 0057, §4.2 (Etappe 4): "Ja, zusammenfassen" — ausgelöst vom
+/// Spec 0057, §4.2: "Ja, zusammenfassen" — ausgelöst vom
 /// Kürzungs-Vorschlags-Dialog (`note-shrink-suggested`), potenziell lange
 /// nach dem `disconnect()`, das ihn ursprünglich zeigte. Baut deshalb einen
 /// FRISCHEN `AiProvider` aus der aktuell aktiven Provider-Konfiguration —
@@ -100,7 +101,7 @@ pub(crate) async fn build_note_shrink_provider(
 /// und danach nur noch als Teil der fertigen `AiProvider`-Instanz in den
 /// Hintergrund-Task verschoben.
 ///
-/// Läuft selbst als eigener `tokio::spawn`-Task (überlebt Navigation weg
+/// Läuft selbst als eigener Task im App-Scope (überlebt Navigation weg
 /// vom auslösenden Dialog — derselbe Grund wie bei `disconnect()`s
 /// Notiz-Vorschlag-Task, Spec 0010 Abschnitt 2 Punkt 6) und mündet bei
 /// Erfolg in EXAKT denselben `note-update-suggested`/`NoteSuggestionToast`/
@@ -116,25 +117,21 @@ pub async fn request_note_shrink(
     server_id: ServerId,
 ) -> CommandResult<()> {
     let active_config = active_ai_provider_config(&state).await?;
-    // Issue #162: Notiz-Nebenaufruf — nie Web-Werkzeuge.
     let (ai_provider, ai_provider_budget) = build_note_shrink_provider(&state, &active_config)
         .await
-        .map_err(secret_store_error)?;
+        .map_err(app_logic::ai_provider_factory::build_error_to_command)?;
     let provider_label = active_config.display_name.clone();
     let model = active_config.model.clone();
-    // spec-reviewer-Fund (Review dieses Schritts): derselbe zusätzliche
-    // Redactor-Musterbau wie in `connect()` (s. dortiger Kommentar) — ein
-    // per "In Notiz übernehmen"/einem angenommenen KI-Notiz-Vorschlag in
-    // die Notiz gelangtes Sudo-Passwort dieses Servers (z. B. aus einem
-    // NOPASSWD-/gültiger-Sudo-Timestamp-Fall, der es unredigiert in eine
-    // Kommandoausgabe hätte durchreichen lassen) wäre sonst hier nicht
-    // erfasst. Kein hinterlegtes Passwort ist kein harter Fehler; ein
-    // Lesefehler des Schlüsselbunds wird protokolliert (Issue #36, s.
-    // `read_sudo_password_for_redaction`).
-    // Issue #1057: same lookup as `connect()`; a failed sudo read or scope
-    // lookup keeps the known secrets and flags the request "incomplete".
-    let local_tags = app_logic::dto::is_local(server_id)
-        .then(|| crate::local_server::synthetic_server(&app).tags);
+    // Same redactor as `connect()`: a sudo password of this server that
+    // reached the note (e.g. via "take over into note" or an accepted AI note
+    // suggestion) must not be sent to the provider. A missing password is not
+    // an error. A failed sudo read or scope lookup keeps the known secrets and
+    // flags the request "incomplete" (issues #36, #1057).
+    let local_tags = if app_logic::dto::is_local(server_id) {
+        Some(crate::local_server::synthetic_server(&app)?.tags)
+    } else {
+        None
+    };
     let sudo = app_logic::server_redaction::read_sudo_password_checked_async(
         state.credential_store.clone(),
         server_id,
@@ -185,6 +182,7 @@ pub async fn request_note_shrink(
             &TauriEventEmitter(app.clone()),
             target.as_ref(),
             &state.pending_action_confirmations,
+            Some(&state.pending_request_notifier()),
             language,
         )
         .await;
@@ -247,7 +245,9 @@ pub async fn update_local_server_notes(app: AppHandle, content: String) -> Comma
 
 #[tauri::command]
 pub async fn update_local_server_tags(app: AppHandle, tags: Vec<String>) -> CommandResult<()> {
-    crate::local_server::save_tags(&app, &tags).or_code("LOCAL_SERVER_TAGS_FAILED")
+    crate::local_server::save_tags(&app, &tags)
+        .await
+        .or_code("LOCAL_SERVER_TAGS_FAILED")
 }
 
 #[tauri::command]

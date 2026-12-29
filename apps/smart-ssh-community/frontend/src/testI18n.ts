@@ -2,8 +2,8 @@
 // selbst lässt sich in Tests nicht importieren, da es beim Import
 // `@tauri-apps/plugin-os`/`@tauri-apps/plugin-store` anspricht (kein
 // `__TAURI_INTERNALS__` außerhalb einer echten Tauri-Webview vorhanden).
-// Nutzt dieselben Ressourcen der Sprach-Registry (`languages.ts`)-Ressourcen wie die echte App, damit
-// Tests reale Übersetzungstexte statt roher Keys sehen.
+// Nutzt dieselben Ressourcen der Sprach-Registry (`lib/languages.ts`) wie die
+// echte App, damit Tests reale Übersetzungstexte statt roher Keys sehen.
 import i18next from "i18next";
 import { initReactI18next } from "react-i18next";
 import { LANGUAGE_REGISTRY } from "./lib/languages";

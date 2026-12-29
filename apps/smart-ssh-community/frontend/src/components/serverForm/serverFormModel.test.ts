@@ -26,6 +26,7 @@ const server: ServerDto = { isCopy: false,
   aiInjectionCheckEnabled: true,
   sftpServerPath: "/usr/lib/sftp-server",
   elevationAllowed: true,
+  fileTransferOnly: false,
   startDirectory: "~/work",
 };
 
@@ -53,6 +54,7 @@ describe("serverFormReducer", () => {
       aiInjectionCheckEnabled: true,
       sftpServerPath: "/usr/lib/sftp-server",
       elevationAllowed: true,
+      fileTransferOnly: false,
       startDirectory: "~/work",
       auth: { kind: "password", value: "", saved: true, remove: false },
     });

@@ -45,7 +45,9 @@ const revisions: NoteRevisionDto[] = [
 // `mock`-Namenspräfix erforderlich: Vitest hoisted `vi.mock`-Factories über
 // alle anderen Top-Level-Deklarationen hinweg, referenzierte Variablen
 // dürfen deshalb nur mit diesem Präfix vorab initialisiert sein.
-const mockLargeNoteDialogThresholdChars = vi.fn(() => Promise.resolve(1_000_000));
+const mockLargeNoteDialogThresholdChars = vi.fn(() =>
+  Promise.resolve(1_000_000),
+);
 const mockRequestNoteShrink = vi.fn((_serverId: string) => Promise.resolve());
 
 vi.mock("../api/api", async () =>
@@ -99,10 +101,14 @@ describe("note history diff (Spec 0030)", () => {
     fireEvent.click(toggles[1]);
 
     // Diff rev-2 (Zeile A\nZeile B geändert) gegen rev-1 (Zeile A\nZeile B):
-    // nur "Zeile B" entfernt und "Zeile B geändert" hinzugefügt — nicht der
-    // Sprung gegen rev-3 (der zusätzlich "Zeile C neu" enthielte).
-    expect(screen.getByText("Zeile B geändert")).toBeInTheDocument();
-    expect(screen.getByText("Zeile B")).toBeInTheDocument();
+    // "Zeile B" wird als eine geänderte Zeile gezeigt (nur " geändert"
+    // hinzugefügt) — nicht der Sprung gegen rev-3 (der zusätzlich
+    // "Zeile C neu" enthielte).
+    // The <ins> starts with a screen-reader-only "Hinzugefügt: " label.
+    expect(
+      screen.getByText((_, el) => el?.tagName === "INS" && /^Hinzugefügt \(.*: 0\):  geändert$/.test(el.textContent ?? "")),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Zeile B", { selector: "del" })).toBeNull();
     expect(screen.queryByText("Zeile C neu")).toBeNull();
     expect(screen.queryByText("Ursprüngliche Version")).toBeNull();
   });
@@ -235,12 +241,18 @@ describe("large note hint (Spec 0058, Teil 1)", () => {
 
     render(
       <I18nextProvider i18n={testI18n}>
-        <NotesPanel target={{ Server: "server-1" }} currentNotes={note} onNotesChanged={() => {}} />
+        <NotesPanel
+          target={{ Server: "server-1" }}
+          currentNotes={note}
+          onNotesChanged={() => {}}
+        />
       </I18nextProvider>,
     );
 
     await waitForThresholdLoaded();
-    expect(screen.queryByText(/sehr groß und kann bei langen Sitzungen/)).toBeNull();
+    expect(
+      screen.queryByText(/sehr groß und kann bei langen Sitzungen/),
+    ).toBeNull();
   });
 
   it("counts Unicode chars, not UTF-16 code units (characters outside the BMP below the threshold)", async () => {
@@ -254,12 +266,18 @@ describe("large note hint (Spec 0058, Teil 1)", () => {
 
     render(
       <I18nextProvider i18n={testI18n}>
-        <NotesPanel target={{ Server: "server-1" }} currentNotes={note} onNotesChanged={() => {}} />
+        <NotesPanel
+          target={{ Server: "server-1" }}
+          currentNotes={note}
+          onNotesChanged={() => {}}
+        />
       </I18nextProvider>,
     );
 
     await waitForThresholdLoaded();
-    expect(screen.queryByText(/sehr groß und kann bei langen Sitzungen/)).toBeNull();
+    expect(
+      screen.queryByText(/sehr groß und kann bei langen Sitzungen/),
+    ).toBeNull();
   });
 
   it("shows the hint once the char count reaches the threshold", async () => {
@@ -269,7 +287,11 @@ describe("large note hint (Spec 0058, Teil 1)", () => {
 
     render(
       <I18nextProvider i18n={testI18n}>
-        <NotesPanel target={{ Server: "server-1" }} currentNotes={note} onNotesChanged={() => {}} />
+        <NotesPanel
+          target={{ Server: "server-1" }}
+          currentNotes={note}
+          onNotesChanged={() => {}}
+        />
       </I18nextProvider>,
     );
 
@@ -281,16 +303,24 @@ describe("large note hint (Spec 0058, Teil 1)", () => {
 
     render(
       <I18nextProvider i18n={testI18n}>
-        <NotesPanel target={{ Server: "server-1" }} currentNotes="Kurze Notiz." onNotesChanged={() => {}} />
+        <NotesPanel
+          target={{ Server: "server-1" }}
+          currentNotes="Kurze Notiz."
+          onNotesChanged={() => {}}
+        />
       </I18nextProvider>,
     );
 
     // Auf den geladenen Schwellwert warten (sonst könnte der Test grün
     // durchlaufen, bevor `largeNoteDialogThresholdChars()` überhaupt
     // aufgelöst hat, und nichts wirklich beweisen).
-    await vi.waitFor(() => expect(mockLargeNoteDialogThresholdChars).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(mockLargeNoteDialogThresholdChars).toHaveBeenCalled(),
+    );
 
-    expect(screen.queryByText(/sehr groß und kann bei langen Sitzungen/)).toBeNull();
+    expect(
+      screen.queryByText(/sehr groß und kann bei langen Sitzungen/),
+    ).toBeNull();
   });
 
   it("does not show the 'jetzt zusammenfassen' link for a group note (no server to summarize)", async () => {
@@ -310,22 +340,61 @@ describe("large note hint (Spec 0058, Teil 1)", () => {
     expect(screen.queryByText("Jetzt zusammenfassen")).toBeNull();
   });
 
+  it("shows the translated error of a failing 'jetzt zusammenfassen' request", async () => {
+    mockLargeNoteDialogThresholdChars.mockResolvedValueOnce(10);
+    mockRequestNoteShrink.mockRejectedValueOnce({
+      code: "AI_TIMEOUT",
+      message: "raw backend text",
+    });
+
+    render(
+      <I18nextProvider i18n={testI18n}>
+        <NotesPanel
+          target={{ Server: "server-1" }}
+          currentNotes="Eine Notiz, die den Schwellwert von 10 Zeichen klar überschreitet."
+          onNotesChanged={() => {}}
+        />
+      </I18nextProvider>,
+    );
+
+    fireEvent.click(await screen.findByText("Jetzt zusammenfassen"));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Der KI-Provider hat zu lange nicht geantwortet. Kurz warten und erneut senden; bei einem lokalen Modell: ist der Rechner ausgelastet oder das Modell zu groß?",
+    );
+    expect(alert).not.toHaveTextContent("raw backend text");
+  });
+
   it("reacts live as the draft grows past the threshold while typing", async () => {
     mockLargeNoteDialogThresholdChars.mockResolvedValueOnce(10);
 
     render(
       <I18nextProvider i18n={testI18n}>
-        <NotesPanel target={{ Server: "server-1" }} currentNotes="Kurz" onNotesChanged={() => {}} />
+        <NotesPanel
+          target={{ Server: "server-1" }}
+          currentNotes="Kurz"
+          onNotesChanged={() => {}}
+        />
       </I18nextProvider>,
     );
 
-    await vi.waitFor(() => expect(mockLargeNoteDialogThresholdChars).toHaveBeenCalled());
-    expect(screen.queryByText(/sehr groß und kann bei langen Sitzungen/)).toBeNull();
+    await vi.waitFor(() =>
+      expect(mockLargeNoteDialogThresholdChars).toHaveBeenCalled(),
+    );
+    expect(
+      screen.queryByText(/sehr groß und kann bei langen Sitzungen/),
+    ).toBeNull();
 
     fireEvent.change(screen.getByRole("textbox"), {
-      target: { value: "Eine deutlich längere Notiz, die jetzt über den Schwellwert wächst." },
+      target: {
+        value:
+          "Eine deutlich längere Notiz, die jetzt über den Schwellwert wächst.",
+      },
     });
 
-    expect(screen.getByText(/sehr groß und kann bei langen Sitzungen/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/sehr groß und kann bei langen Sitzungen/),
+    ).toBeInTheDocument();
   });
 });

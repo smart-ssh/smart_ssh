@@ -10,6 +10,11 @@ publish.workspace = true
 name = "app_shell"
 path = "src/lib.rs"
 
+# Compiles `dialog_ban_fixture.rs`, which constructs message dialogs on
+# purpose; only the clippy test in `tests/dialog_ban.rs` turns it on.
+[features]
+dialog-ban-fixture = []
+
 [dependencies]
 ai-providers = { workspace = true }
 # Spec 0084: die Tauri-freie Anwendungslogik — `app-shell` hängt von ihr ab,
@@ -31,6 +36,7 @@ ssh-manager-core = { workspace = true }
 ssh-transport = { workspace = true }
 tauri = { workspace = true }
 tls-config = { workspace = true }
+unicode-normalization = { workspace = true }
 tauri-plugin-android-host = { workspace = true }
 tauri-plugin-dialog = { workspace = true }
 tauri-plugin-notification = { workspace = true }
@@ -47,6 +53,23 @@ uuid = { workspace = true, features = ["v4", "serde"] }
 # Issue #679: opens `content://` URIs from the system file picker as file
 # descriptors (already in the tree through `tauri-plugin-dialog`).
 tauri-plugin-fs = { workspace = true }
+
+# Issue #1710: native pending-request notifications. Both are already in the
+# tree through `tauri-plugin-notification`.
+[target.'cfg(target_os = "linux")'.dependencies]
+notify-rust = { version = "4.18", default-features = false, features = ["z"] }
+
+# Issue #1711: `UNUserNotificationCenter` for pending-request notifications on
+# macOS (delivered notifications can be removed, clicks are reported). All of
+# them are already in the tree through Tauri and the notification plugin.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { version = "0.6", default-features = false }
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSError", "NSString"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 # Issue #358: file references on the system clipboard (macOS/Windows/X11/Wayland).
@@ -116,8 +139,8 @@ rand = { workspace = true }
 russh = { workspace = true }
 russh-sftp = { workspace = true }
 # Spec 0046, Fund 4: `start_paused`/`tokio::time::advance` fürs Testen des
-# Backend-Timeouts auf eine wartende `Confirm`-Aktion, ohne 3600 echte
-# Sekunden abzuwarten. Nur unter `[dev-dependencies]`, landet nie in einem
+# Backend-Timeouts auf eine wartende `Confirm`-Aktion, ohne 3 Tage echte
+# Zeit abzuwarten. Nur unter `[dev-dependencies]`, landet nie in einem
 # Release-Build.
 tokio = { workspace = true, features = ["test-util"] }
 

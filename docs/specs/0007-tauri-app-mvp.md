@@ -39,7 +39,10 @@ Die Oberfläche kann:
   Host-Key-Abfrage entstehen, die der Nutzer mit „Vertrauen" oder „Ablehnen"
   beantwortet (Spec 0005, Abschnitt 6);
 - für eine Sitzung ein **Terminal** öffnen, Eingaben senden und die Größe
-  ändern;
+  ändern; die Größe wird nur gemeldet, wenn das Terminal sichtbar ist und sich
+  Spalten oder Zeilen gegenüber der zuletzt gemeldeten Größe geändert haben —
+  beim Wechsel des Tabs, Verbergen oder Minimieren des Fensters bleibt der
+  Inhalt unverändert;
 - eine **Chat-Nachricht** senden;
 - auf eine wartende Aktion mit **Ausführen**, **Ablehnen** oder
   **Ausführen nach Bearbeiten** (mit geändertem Kommando) antworten;
@@ -107,8 +110,13 @@ gilt im Verlauf als vom Nutzer verfasst. Für Aktionen ohne Kommando (Notiz,
 Dateizugriff) gibt es kein Bearbeiten; geht trotzdem eine Bearbeitung ein, läuft
 die ursprüngliche Aktion unverändert.
 
-**Ohne Antwort.** Ein Bestätigungsdialog, auf den eine Stunde lang niemand
-antwortet, läuft ab und gilt als abgelehnt (ADR 0038).
+**Ohne Antwort.** Ein Vorschlag (Kommando, Dateizugriff, Notiz-Änderung oder
+-Kürzung, aus dem Chat oder von einem MCP-Client), auf den drei Tage lang
+niemand antwortet, läuft ab und gilt als abgelehnt, nie als genehmigt; eine
+Notiz-Karte zeigt dann „abgelaufen" (ADR 0038). Ein Vorschlag vom Morgen
+kann also abends noch bestätigt werden. Der Host-Key-Dialog beim Verbinden
+läuft weiterhin nach einer Stunde ab und gilt als abgelehnt. Die Wartezeit
+auf eine Entscheidung zählt nicht zur Höchstdauer einer KI-Anfrage.
 
 ## 7. Hauptansicht
 
@@ -169,18 +177,27 @@ Konfiguration beschreiben die Specs 0025, 0050, 0065 und 0072.
 - Die Oberfläche bekommt eine Konfiguration **ohne** API-Key zurück. Der Key
   geht nie zurück an die Oberfläche.
 - **Anlegen:** Das Backend vergibt eine neue Kennung, leitet daraus den
-  Verweis auf den Key ab (`ai-provider:{Kennung}`), speichert den Key in der
-  Credential-Ablage und danach erst die übrigen Felder. Scheitert das
-  Speichern der Felder, wird der gerade abgelegte Key wieder entfernt.
+  Verweis auf den Key ab (`ai-provider:{Kennung}`), legt zuerst die Felder an
+  und speichert danach den Key in der Credential-Ablage. Scheitert das
+  Speichern des Keys, wird der Anbieter wieder entfernt.
 - **Ändern:** Ein leeres Key-Feld heißt „Key unverändert lassen", nicht „auf
-  leer setzen". Zuerst werden die Felder aktualisiert (unbekannte Kennung
-  scheitert sauber), nur bei nicht leerem Key wird danach der Key
-  überschrieben. Ein Key, der nach dem Trimmen leer ist, zählt als leer
+  leer setzen". Die Felder und – nur bei nicht leerem Key – der neue Key
+  werden in einer Transaktion der App-Datenbank geschrieben: Scheitert eines,
+  bleibt beides unverändert. Eine unbekannte oder zwischenzeitlich gelöschte
+  Kennung scheitert sauber ohne gespeicherten Key; ein leeres Key-Feld lässt
+  den gespeicherten Key unangetastet. Ein Anbieter ohne gespeicherten
+  Key-Verweis (Erweiterungs-Art) nimmt keinen Key an, ebenso ein Anbieter,
+  dessen gespeicherter Verweis nicht sein eigener ist; die Änderung scheitert
+  dann ohne Wirkung, und der Key eines anderen Besitzers wird nie überschrieben. Ein Key, der nach dem Trimmen leer ist, zählt als leer
   (Spec 0073).
-- **Löschen:** Der Key wird zuerst aus der Credential-Ablage entfernt, dann
-  die Konfiguration gelöscht.
+- **Löschen:** Konfiguration und alle Keys dieses Anbieters werden
+  gemeinsam entfernt (`ai-provider:{Kennung}` und `ai-provider:{Kennung}:…`,
+  in jeder Schreibweise der Kennung; das umfasst mindestens alles, was die
+  Backup-Prüfung dem Anbieter zuordnet, Spec 0109 C5): Alles geschieht in einer
+  Transaktion der App-Datenbank – scheitert etwas, bleibt alles bestehen.
 - **Der aktive Anbieter lässt sich nicht löschen.** Der Löschversuch scheitert
-  mit klarer Fehlermeldung, bevor am Key etwas verändert wird; zuerst muss ein
+  mit klarer Fehlermeldung, ohne dass Konfiguration oder Key verändert werden
+  – auch dann, wenn der Anbieter erst während des Löschens aktiv wird; zuerst muss ein
   anderer Anbieter aktiv gesetzt werden. So entsteht kein impliziter Zustand
   „kein Anbieter aktiv", der gesondert behandelt werden müsste.
 
@@ -200,6 +217,30 @@ testen" und die Modellsuche verwenden bei leerem Key-Feld den gespeicherten
 Key, sonst den eingegebenen. Speichern ändert den Eintrag (der aktive Status
 bleibt), aktualisiert die Liste und zeigt Prüffehler im Dialog wie beim
 Anlegen; Abbrechen oder Escape schließt ohne Änderung.
+
+Anbieter-Arten, die die einbettende Anwendung beisteuert, erscheinen in der
+Typ-Auswahl nach den eingebauten Arten, jede mit eigenem Einstellungsformular;
+die Community Edition zeigt nur die eingebauten Arten. Für eine solche Art
+zeigt der Dialog Name, Modell und das Formular der Art, ein Key-Feld nur, wenn
+die Art Zugangsdaten braucht, „Zugangsdaten testen“ (das Backend prüft über die
+Art) und weder Basis-URL noch Zusatz-Header,
+Attestierung oder Modellsuche. „Natives Tool-Calling unterstützt“ und die
+maximale Antwortlänge (unter „Erweitert“) gelten auch für eine solche Art: das
+Backend reicht beide Werte unverändert an den Anbieter der Art weiter, daher
+bleiben beide Bedienelemente sichtbar. Meldet das Formular ungültige Einstellungen,
+ist Speichern gesperrt; Prüffehler des Backends erscheinen wie bei den anderen
+Arten im Dialog. Beim Anlegen kann eine Art nach den Rechten ausgeblendet oder gesperrt sein
+(beim Bearbeiten gilt das nicht; der Eintrag behält seine Art);
+wählt man eine gesperrte Art, erscheint der Hinweis zur gesperrten Funktion statt
+des Formulars. Das Bearbeiten öffnet das Formular der Art mit den gespeicherten
+Einstellungen. Ein Eintrag, dessen Art nicht verfügbar ist (vom Backend
+gemeldet oder ohne Registrierung in der Oberfläche), trägt einen
+„Nicht verfügbar“-Hinweis; er lässt sich weder aktivieren noch bearbeiten,
+aber löschen. Solche Einträge werden auch in der Provider-Auswahl der
+KI-Zweitmeinung nicht angeboten; ist einer davon der gespeicherte Anbieter,
+bleibt er sichtbar, aber nicht wählbar, und der gespeicherte Wert bleibt
+unverändert, bis ein anderer gewählt wird. „Zugangsdaten testen“ ist für eine
+beigesteuerte Art gesperrt, solange ihr Formular ungültige Einstellungen meldet.
 
 Ist kein Anbieter aktiv, steht im Chat statt der Eingabezeile ein Hinweis, den
 Anbieter zuerst in den Einstellungen einzurichten, statt eine Eingabe

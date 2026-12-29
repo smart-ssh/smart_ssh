@@ -23,8 +23,11 @@ mod sse;
 mod test_support;
 mod usage;
 
+pub use action::{tool_call_to_event, tool_parameters_json_schema};
 pub use anthropic::AnthropicProvider;
+pub use common::prompt_format::{history_entry_text, role_label};
 pub use discovery::{discover_models, fetch_attestation_info};
+pub use fallback::TextActionFallback;
 pub use openai_common::StreamOptionsRejections;
 pub use openai_compatible::OpenAiCompatibleProvider;
 pub use openai_responses::OpenAiResponsesProvider;

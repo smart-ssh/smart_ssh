@@ -14,6 +14,8 @@ pub const TERMINAL_COALESCE_MAX_BYTES: usize = 64 * 1024;
 /// that would exceed it waits (issue #922).
 pub const TERMINAL_COMMAND_CAPACITY: usize = 64;
 
+/// Emits the collected `pending` bytes as one `terminal-output` event (if
+/// any) and clears them together with the flush deadline.
 pub(super) fn flush_terminal_output(
     emitter: &dyn EventEmitter,
     session_id: SessionId,

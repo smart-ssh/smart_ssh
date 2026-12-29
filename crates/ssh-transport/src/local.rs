@@ -33,10 +33,14 @@ fn io_err(context: &str, err: std::io::Error) -> SshError {
     SshError::ChannelError(format!("{context}: {err}"))
 }
 
-/// `sh -c <command>` (Unix) / `cmd /C <command>` (Windows) — dieselbe
+/// `sh -c <command>` (Unix) / `cmd /S /C "<command>"` (Windows) — dieselbe
 /// Semantik wie ein SSH-`exec`-Channel, der ebenfalls das Kommando
 /// unverändert an die Login-Shell des Zielsystems übergibt (Spec 0032,
-/// Abschnitt 2).
+/// Abschnitt 2). Unter Windows geht die Kommandozeile per `raw_arg` an
+/// `cmd.exe`: `Command::arg` würde ein `"` im Kommando nach den Regeln der
+/// MS-C-Runtime als `\"` kodieren, die `cmd.exe` nicht kennt. Mit `/S` entfernt
+/// `cmd.exe` genau das äußere Anführungszeichenpaar und lässt den Rest
+/// unverändert.
 fn shell_command(command: &str) -> Command {
     #[cfg(unix)]
     {
@@ -46,8 +50,11 @@ fn shell_command(command: &str) -> Command {
     }
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
         let mut cmd = Command::new("cmd");
-        cmd.arg("/C").arg(command);
+        cmd.as_std_mut()
+            .raw_arg("/S /C")
+            .raw_arg(format!("\"{command}\""));
         cmd
     }
 }
@@ -234,7 +241,7 @@ async fn kill_tree_now(child: &mut Child, pid: Option<u32>) {
 /// Abschnitt 2): `$SHELL` unter Unix (Fallback `/bin/sh`, falls die
 /// Umgebungsvariable fehlt — z. B. in einer minimalen Prozessumgebung),
 /// `powershell.exe` unter Windows (moderner Standard, im Gegensatz zu
-/// `cmd.exe` für `execute()` oben — dort bewusst `cmd /C` als kleinster
+/// `cmd.exe` für `execute()` oben — dort bewusst `cmd /S /C` als kleinster
 /// gemeinsamer Nenner für ein einzelnes Kommando, hier PowerShell als
 /// interaktive Shell, näher an dem, was ein Windows-Nutzer heute meist tatsächlich nutzt).
 fn default_shell_command() -> CommandBuilder {
@@ -264,7 +271,7 @@ pub struct LocalTransport {
     /// and base for relative paths of the `LocalFileSession` from
     /// `open_sftp()` — the counterpart of the login home a real SSH server
     /// runs exec channels and SFTP in. `None` if it cannot be determined;
-    /// both then keep the process cwd as before.
+    /// both then use the process cwd.
     home: Option<PathBuf>,
 }
 
@@ -282,8 +289,10 @@ impl LocalTransport {
         }
     }
 
-    /// Gemeinsamer Kern von `execute`/`execute_cancellable` (s. deren
-    /// Doc-Kommentare). `cancel = None`: nicht abbrechbar.
+    /// Gemeinsamer Kern aller Ausführungswege (`execute`, `execute_cancellable`,
+    /// `execute_streaming`, `execute_with_stdin_cancellable`, `RunningLocalExec`).
+    /// `cancel = None`: nicht abbrechbar; `sink`: optionaler Empfänger, der die
+    /// Ausgabe zusätzlich stückweise erhält.
     async fn run(
         &self,
         command: &str,
@@ -295,7 +304,7 @@ impl LocalTransport {
         // does (ADR 0059 assumes a home cwd). Only the working directory
         // changes, the command string is untouched. A home that is not an
         // existing directory would make every spawn fail, so it falls back
-        // to the process cwd (as before) instead of breaking the session.
+        // to the process cwd instead of breaking the session.
         // Issue #23: checked via `tokio::fs` so a slow (e.g. network-mounted)
         // home does not block a runtime worker thread; re-checked on every
         // call, so a home that appears or disappears mid-session is handled.
@@ -305,17 +314,11 @@ impl LocalTransport {
             }
         }
         cmd
-            // spec-reviewer-Fund (Review dieses Schritts): `Command::
-            // output()` (der bisherige Aufruf hier) erbt `stdin` vom
-            // Elternprozess wie `spawn()` auch — ein Kommando, das auf
-            // Eingabe wartet (`cat`, `read x`, `sudo` ohne `-S`), würde
-            // sonst unbegrenzt blockieren, während `execute_cancellable`
-            // (Trait-Default) `cancel` ignoriert und die Session-weite
-            // `transport`-Lock währenddessen gehalten wird — ein echter
-            // Hänger ohne UI-Ausweg, genau das, was diese Spec (§5,
-            // importiert aus Spec 0043 §1) ausdrücklich ausschließt. Ein
-            // Nullstream statt geerbtem stdin lässt solche Kommandos
-            // stattdessen sofort/schnell mit einem Fehler enden.
+            // `Command::spawn()` erbt `stdin` vom Elternprozess — ein Kommando, das auf
+            // Eingabe wartet (`cat`, `read x`), würde
+            // sonst unbegrenzt blockieren (auch ein Abbruch beendet es erst
+            // über `terminate_tree`). Ein Nullstream lässt solche Kommandos
+            // sofort mit einem Fehler bzw. EOF enden.
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -340,11 +343,9 @@ impl LocalTransport {
 
         let mut capped = CappedOutput::with_limit_and_sink(self.max_output_bytes, sink);
         let mut pipes = ChildPipes::new(stdout, stderr);
-        // spec-reviewer-Fund: ein echter Lese-Fehler auf der Pipe ist NICHT
-        // dasselbe wie ein reguläres EOF (`Ok(0)`) — beide vorher gleich zu
-        // behandeln hätte eine unvollständige Ausgabe unmarkiert (weder
-        // `truncated` noch `Err`) als vollständig/erfolgreich erscheinen
-        // lassen, ein "sauberer, sichtbarer Abbruch" (Spec 0043 §1) sähe
+        // Ein echter Lese-Fehler auf der Pipe ist NICHT dasselbe wie ein
+        // reguläres EOF (`Ok(0)`) — beide gleich zu behandeln ließe eine unvollständige Ausgabe unmarkiert (weder
+        // `truncated` noch `Err`) als vollständig/erfolgreich erscheinen, ein sauberer, sichtbarer Abbruch (Spec 0043 §1) sähe
         // dann aus wie ein stiller Erfolg. Der Fehler wird gemerkt und nach
         // der Schleife propagiert, statt den Stream einfach als beendet zu
         // behandeln.
@@ -379,7 +380,7 @@ impl LocalTransport {
             }
         }
 
-        // Issue #324 (review): a command may close or redirect its own
+        // Issue #324: a command may close or redirect its own
         // stdout/stderr and keep running; the cancel must then still be
         // honoured while waiting for the exit.
         let mut early_status = None;
@@ -390,10 +391,11 @@ impl LocalTransport {
             }
         }
 
-        // Spec 0027 / issue #324: Abbruch, solange noch Ausgabe-Pipes offen
-        // waren. Ein Abbruch, der erst danach eintrifft (Kommando bereits
-        // fertig), wird oben nicht mehr abgefragt und hat keine Wirkung —
-        // das reguläre Ergebnis gilt (Spec 0027, §3.5).
+        // Spec 0027 / issue #324: Abbruch, solange das Kommando noch läuft
+        // (Ausgabe-Pipes offen oder Warten auf den Exit). Ein Abbruch, der
+        // erst danach eintrifft (Kommando bereits fertig), wird oben nicht
+        // mehr abgefragt und hat keine Wirkung — das reguläre Ergebnis gilt
+        // (Spec 0027, §3.5).
         if cancelled {
             terminate_tree(&mut child, pid, &mut pipes, &mut capped).await;
             let truncated = capped.truncated();
@@ -407,6 +409,7 @@ impl LocalTransport {
                     truncated,
                 },
                 cancelled: true,
+                sudo_password_written: None,
             });
         }
 
@@ -445,6 +448,7 @@ impl LocalTransport {
         Ok(ExecOutcome {
             output,
             cancelled: false,
+            sudo_password_written: None,
         })
     }
 }
@@ -475,9 +479,8 @@ impl Default for LocalTransport {
 #[async_trait]
 impl SshTransport for LocalTransport {
     /// Streamt `stdout`/`stderr` des lokalen Kindprozesses inkrementell
-    /// (Spec 0044) statt sie über `Command::output()` erst vollständig zu
-    /// puffern — dasselbe Muster wie `RusshTransport::execute` seit Spec
-    /// 0043, Fund A, nur über rohe Pipes statt `ChannelMsg`s, deshalb
+    /// (Spec 0044) — dasselbe Muster wie `RusshTransport::execute`
+    /// (Spec 0043, Fund A), nur über rohe Pipes statt `ChannelMsg`s, deshalb
     /// über den geteilten [`CappedOutput`]-Kern statt [`crate::exec::
     /// ExecAccumulator`] (der an `ChannelMsg` gebunden ist). Sobald der Cap
     /// greift, wird nicht weiter gelesen und der Kindprozess beendet — der
@@ -519,8 +522,7 @@ impl SshTransport for LocalTransport {
     }
 
     fn set_max_output_bytes(&mut self, limit: usize) {
-        // s. `RusshTransport::set_max_output_bytes`-Kommentar (Spec 0043-
-        // Review-Fund): nach oben geklemmt, damit dieser Testhook den Cap
+        // s. `RusshTransport::set_max_output_bytes`-Kommentar: nach oben geklemmt, damit dieser Testhook den Cap
         // nur verschärfen (verkleinern), nie über den sicheren Default
         // hinaus lockern kann.
         self.max_output_bytes = limit.min(MAX_STREAM_OUTPUT_BYTES);
@@ -529,7 +531,8 @@ impl SshTransport for LocalTransport {
     // `execute_with_stdin`: bewusst auf dem Trait-Default (delegiert an
     // `execute`, ignoriert `stdin`) — `sudo -S`-Stdin-Zufuhr ist für den
     // lokalen Pseudo-Server nicht relevant (kein hinterlegtes
-    // Sudo-Passwort möglich, s. `crate::local`-Verwendung in `app-shell`),
+    // Sudo-Passwort möglich, s. die Konstruktion von `LocalTransport` in
+    // `app-shell`, `commands/connect/transport.rs`),
     // `stdin` bleibt immer `Stdio::null()`.
 
     /// Spec 0027 / issue #324: abbrechbar wie der SSH-Pfad. Bei Abbruch wird

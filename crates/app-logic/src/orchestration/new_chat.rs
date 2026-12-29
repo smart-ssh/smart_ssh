@@ -50,14 +50,15 @@ fn busy_error() -> CommandError {
 }
 
 fn is_confirmation_open(session: &Session) -> bool {
-    ssh_manager_core::sync::lock_tolerating_poison(&session.conn.pending_action).is_some()
+    !ssh_manager_core::sync::lock_tolerating_poison(&session.conn.open_actions).is_empty()
         || session
             .safety
             .mcp_confirmation_claim
             .load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// Gibt `chat_turn.running` wieder frei, auch bei vorzeitigem Ende.
+/// Gibt `chat_turn.running` und `chat_turn.swapping` wieder frei, auch bei
+/// vorzeitigem Ende.
 struct TurnClaim<'a>(&'a Session);
 
 impl Drop for TurnClaim<'_> {
@@ -73,10 +74,15 @@ impl Drop for TurnClaim<'_> {
 /// Ablauf: (1) Leerlauf prüfen; (2) bei persistiertem Chat den Titel des
 /// alten Chats aus dem noch vollständigen Kontext erzeugen (derselbe Pfad wie
 /// beim Trennen); (3) den Turn-Slot belegen, damit kein Turn dazwischen
-/// startet; (4) neue Zeile anlegen, alte beenden; (5) Kontext leeren und auf
-/// die neue Zeile umschalten. Schlägt das Anlegen der neuen Zeile fehl, ist
-/// nichts verändert. Der `context`-Lock wird nie über Datenbankzugriffe
-/// gehalten.
+/// startet, und noch einmal auf eine offene Bestätigung prüfen; (4) eine
+/// offene KI-Rückfrage beenden, neue Zeile anlegen, alte beenden; (5) Verlauf
+/// (bis auf das OS-Banner, samt der parallelen MCP-Herkunftsmarkierungen),
+/// Zusammenfassung, Kontextgröße und Stopp-Flag zurücksetzen, bei einer neuen
+/// Zeile auf diese umschalten und den Chat für die Beobachter wieder als noch
+/// nicht angekündigt markieren (`reset_chat_announced`). Schlägt das Anlegen der
+/// neuen Zeile fehl, bleiben Verlauf und Chat-Zeile unverändert (der Titel des
+/// alten Chats und eine beendete KI-Rückfrage bleiben davon unberührt). Der
+/// `context`-Lock wird nie über Datenbankzugriffe gehalten.
 ///
 /// Gibt die neue `chat_sessions.id` zurück (`None` bei einem Tab ohne
 /// persistierten Chat).
@@ -107,7 +113,8 @@ pub async fn start_new_chat(
     }
 
     // Belegt den Turn-Slot atomar mit der Prüfung: eine währenddessen
-    // eintreffende Nutzer-Nachricht wird nur eingereiht, nicht ausgeführt.
+    // eintreffende Nutzer-Nachricht wird abgelehnt (`swapping`), weder
+    // eingereiht noch ausgeführt.
     {
         let mut turn = ssh_manager_core::sync::lock_tolerating_poison(&session.conn.chat_turn);
         if turn.running {
@@ -120,6 +127,8 @@ pub async fn start_new_chat(
     if is_confirmation_open(session) {
         return Err(busy_error());
     }
+    // Issue #1709: an open AI question belongs to the chat that is replaced.
+    session.end_question_request();
 
     let new_id = if let Some((store, old_id)) = &persisted {
         let new_id = store
@@ -151,6 +160,12 @@ pub async fn start_new_chat(
         flags.clear();
         flags.resize(context.history.len(), false);
         *summary = None;
+        // Issue #2120: commands of the old chat no longer justify a note
+        // suggestion.
+        session
+            .ai
+            .commands_since_note_update
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         if new_id.is_some() {
             *chat_session_id = new_id;
             // The new chat is unknown to the observers until its first
@@ -474,6 +489,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_new_chat_resets_the_note_suggestion_gate() {
+        let (session, _store, _old_id, _tmp) = persisted_session().await;
+        session
+            .ai
+            .commands_since_note_update
+            .store(true, Ordering::SeqCst);
+
+        start_new_chat(&session, Uuid::new_v4(), &TestEmitter::default(), None)
+            .await
+            .unwrap();
+
+        assert!(!session.ai.commands_since_note_update.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
     async fn test_new_chat_resets_context_usage_and_emits_zero() {
         let (session, _store, _old_id, _tmp) = persisted_session().await;
         session
@@ -568,7 +598,12 @@ mod tests {
         for pending in [false, true] {
             let (session, store, old_id, _tmp) = persisted_session().await;
             if pending {
-                *session.conn.pending_action.lock().unwrap() = Some(Uuid::new_v4());
+                session
+                    .conn
+                    .open_actions
+                    .lock()
+                    .unwrap()
+                    .insert(Uuid::new_v4(), crate::session::ConfirmationOrigin::Chat);
             } else {
                 session.conn.chat_turn.lock().unwrap().running = true;
             }

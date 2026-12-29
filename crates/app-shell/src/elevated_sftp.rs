@@ -10,11 +10,10 @@
 //! Kanal damit nicht einmal ansprechen — ein Versuch scheitert schon beim
 //! Kompilieren.
 //!
-//! **Spec 0084, A1:** Der Kanal hängt seit diesem Schritt nicht mehr am
-//! `Session`-Wert, sondern an der [`ElevatedSftpRegistry`] — einem eigenen,
-//! von Tauri verwalteten Zustand von `app-shell` (s. `crate::lib::run`).
-//! Damit bleibt er in `app-shell`, wenn die übrige Anwendungslogik (und mit
-//! ihr `Session`) in einen Tauri-freien Crate zieht.
+//! **Spec 0084, A1:** Der Kanal hängt nicht am `Session`-Wert, sondern an der
+//! [`ElevatedSftpRegistry`] — einem eigenen, von Tauri verwalteten Zustand
+//! von `app-shell` (s. `crate::run`). `Session` lebt im Tauri-freien
+//! `app-logic`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex};
@@ -24,7 +23,7 @@ use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 use ssh_manager_core::{ssh::SftpSession, sync::lock_tolerating_poison};
 
 use crate::commands::BrowserAccess;
-use crate::file_ops::{FileOps, StopReason, STOP_WAIT};
+use crate::file_ops::{FileOps, StopReason};
 use app_logic::session::{Session, SessionManager};
 use app_logic::state::SessionId;
 
@@ -85,6 +84,8 @@ pub struct ElevatedSftpSlot {
     channel: Arc<AsyncMutex<Option<ElevatedSftp>>>,
     /// Copy of the channel's `sudo_auth`, readable without the channel lock.
     sudo_auth: SudoAuth,
+    /// Copy of the channel's `target_user`, readable without the channel lock.
+    target_user: String,
     /// Copy of the channel's `server_logging` (Issue #1192).
     server_logging: bool,
     /// Spec 0084, §9 (Klarstellung 2026-09-28): der **sofort** wirksame
@@ -95,7 +96,7 @@ pub struct ElevatedSftpSlot {
     /// wirkt erst, wenn er in der Warteschlange dieser Sperre an der Reihe
     /// ist — `tokio::sync::Mutex` ist fair, ein bereits wartender
     /// Browser-Befehl käme also noch **vor** dem Widerruf dran und liefe
-    /// mit den alten Rechten weiter (spec-reviewer, Runde 2). Der Merker
+    /// mit den alten Rechten weiter. Der Merker
     /// wird gesetzt, bevor irgendjemand die Sperre bekommen kann, und jeder
     /// Zugriff prüft ihn — damit endet die Nutzbarkeit im selben Moment, in
     /// dem der Nutzer ausschaltet, umschaltet oder trennt.
@@ -115,8 +116,7 @@ pub struct ElevatedSftpSlot {
     /// der Warteschlange der Sperre hängt, während widerrufen wird. Zwei Tests
     /// hängen daran — T6c (`sftp_exists` hat nur **eine** Operation, es gibt
     /// also keinen zweiten Zugriff, an dem ein Widerruf von selbst sichtbar
-    /// würde) und der Regressionstest zur maßgeblichen Prüfung
-    /// (spec-reviewer, Runde 1/2).
+    /// würde) und der Regressionstest zur maßgeblichen Prüfung.
     ///
     /// Vorbild und Begründung wie bei
     /// [`ElevatedSftpRegistry::interleave_hook`] (Spec 0084, T8b). Existiert
@@ -133,6 +133,7 @@ impl ElevatedSftpSlot {
     fn with_channel(channel: ElevatedSftp) -> Self {
         Self {
             sudo_auth: channel.sudo_auth,
+            target_user: channel.target_user.clone(),
             server_logging: channel.server_logging,
             channel: Arc::new(AsyncMutex::new(Some(channel))),
             revoked: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -164,6 +165,7 @@ impl ElevatedSftpSlot {
         }
     }
 
+    /// Locks the channel for a browser command (needs [`BrowserAccess`]).
     pub(crate) async fn lock_owned(
         &self,
         _access: &BrowserAccess,
@@ -171,18 +173,24 @@ impl ElevatedSftpSlot {
         self.channel.clone().lock_owned().await
     }
 
-    /// Ist dieser Kanal widerrufen? Jeder Zugriff prüft das (s.
-    /// `commands::elevation::BrowserSftpGuard::sftp`) — auch dann, wenn der
-    /// Kanalwert selbst noch dasteht, weil ein Halter die Sperre gerade
-    /// belegt.
+    /// How sudo authenticated for this channel (audit line of each change).
     pub(crate) fn sudo_auth(&self) -> SudoAuth {
         self.sudo_auth
     }
 
+    pub(crate) fn target_user(&self) -> &str {
+        &self.target_user
+    }
+
+    /// Whether `sftp-server` runs with logging (issue #1192).
     pub(crate) fn server_logging(&self) -> bool {
         self.server_logging
     }
 
+    /// Ist dieser Kanal widerrufen? Jeder Zugriff prüft das (s.
+    /// `commands::elevation::BrowserSftpGuard::sftp`) — auch dann, wenn der
+    /// Kanalwert selbst noch dasteht, weil ein Halter die Sperre gerade
+    /// belegt.
     pub(crate) fn is_revoked(&self) -> bool {
         self.revoked.load(std::sync::atomic::Ordering::SeqCst)
     }
@@ -198,7 +206,7 @@ impl ElevatedSftpSlot {
     /// Bewusst **ohne** `BrowserAccess`: Widerrufen ist kein Zugriff, es
     /// nimmt nur weg. Sonst könnte `remove_session` (A2.1) den Kanal einer
     /// getrennten Sitzung gar nicht widerrufen.
-    fn mark_revoked(&self) {
+    pub(crate) fn mark_revoked(&self) {
         self.revoked
             .store(true, std::sync::atomic::Ordering::SeqCst);
         self.revoked_wake.notify_one();
@@ -230,12 +238,11 @@ impl ElevatedSftpSlot {
     /// fallengelassen wird statt bis zum Ende des Programms zu leben.
     ///
     /// Das Herausnehmen **wartet**, bis ein gerade laufender Vorgang auf
-    /// dem Kanal fertig ist — §9: „Deaktivieren wartet wie bisher". Für die
+    /// dem Kanal fertig ist — §9: „Deaktivieren wartet". Für die
     /// Sicherheit ist das nicht mehr nötig (der Merker wirkt schon), nur
     /// für das saubere Schließen. Deshalb ruft der Trennpfad (A2.1)
     /// bewusst nur [`Self::mark_revoked`] und wartet nicht: ein „Trennen"
-    /// darf nicht hinter einem hängenden Transfer stehenbleiben
-    /// (spec-reviewer, Runde 2).
+    /// darf nicht hinter einem hängenden Transfer stehenbleiben.
     ///
     /// Darf nie unter der Zuordnungs-Sperre und nie unter der
     /// Transport-Sperre einer Sitzung aufgerufen werden — sonst entsteht
@@ -334,6 +341,16 @@ impl ElevatedSftpRegistry {
             .cloned()
     }
 
+    /// The user the session's elevated channel runs as, if one is active and
+    /// not revoked. For extensions that must name the user they expect
+    /// ([`crate::chat_backups::remove_file_backup`]); it never opens a channel.
+    pub(crate) fn active_target_user(&self, session_id: SessionId) -> Option<String> {
+        let slot = lock_tolerating_poison(&self.slots)
+            .get(&session_id)
+            .cloned()?;
+        (!slot.is_revoked()).then(|| slot.target_user().to_string())
+    }
+
     /// Spec 0084, A2.2: trägt `channel` **nur** ein, wenn `session_id` zu
     /// diesem Zeitpunkt noch im `SessionManager` steht. Prüfung und Eintrag
     /// geschehen unter der `slots`-Sperre — derselben, unter der
@@ -363,8 +380,7 @@ impl ElevatedSftpRegistry {
         // Befehl den alten Kanal mehr benutzen — auch keiner, der schon auf
         // dessen Sperre wartet.
         if let Some(previous) = &previous {
-            previous.mark_revoked();
-            self.ops.stop_elevated(session_id, StopReason::Revoked);
+            self.revoke_now(session_id, previous);
         }
         Ok(previous)
     }
@@ -377,10 +393,17 @@ impl ElevatedSftpRegistry {
     fn take(&self, session_id: SessionId, _access: &BrowserAccess) -> Option<ElevatedSftpSlot> {
         let slot = lock_tolerating_poison(&self.slots).remove(&session_id);
         if let Some(slot) = &slot {
-            slot.mark_revoked();
-            self.ops.stop_elevated(session_id, StopReason::Revoked);
+            self.revoke_now(session_id, slot);
         }
         slot
+    }
+
+    /// The immediate part of every revocation: the flag, and a stop of the
+    /// elevated operations of the session (no waiting, see
+    /// [`ElevatedSftpSlot::mark_revoked`]).
+    fn revoke_now(&self, session_id: SessionId, slot: &ElevatedSftpSlot) {
+        slot.mark_revoked();
+        self.ops.stop_elevated(session_id, StopReason::Revoked);
     }
 
     /// Spec 0084, A2.1: **die eine** Funktion, die eine Sitzung samt ihrem
@@ -399,8 +422,8 @@ impl ElevatedSftpRegistry {
     /// Der Widerruf ist hier bewusst nur der sofort wirksame Merker, ohne
     /// auf die Kanal-Sperre zu warten: Diese Funktion steht im
     /// `disconnect`-Pfad, und „Trennen" darf nicht hinter einem hängenden
-    /// Transfer stehenbleiben (spec-reviewer, Runde 2 — sonst schließt sich
-    /// der Tab nach einem Klick auf „Trennen" sichtbar nicht mehr). Der
+    /// Transfer stehenbleiben (sonst schließt sich der Tab nach einem Klick
+    /// auf „Trennen" sichtbar nicht mehr). Der
     /// Kanalwert selbst verschwindet, sobald der letzte Halter ihn
     /// fallenlässt; nutzbar ist er ab sofort nicht mehr.
     pub(crate) fn remove_session(
@@ -418,8 +441,7 @@ impl ElevatedSftpRegistry {
         }
         let slot = lock_tolerating_poison(&self.slots).remove(&session_id);
         if let Some(slot) = slot {
-            slot.mark_revoked();
-            self.ops.stop_elevated(session_id, StopReason::Revoked);
+            self.revoke_now(session_id, &slot);
         }
         session
     }
@@ -432,8 +454,7 @@ impl ElevatedSftpRegistry {
     pub(crate) fn revoke_session(&self, session_id: SessionId) -> bool {
         let slot = lock_tolerating_poison(&self.slots).remove(&session_id);
         if let Some(slot) = slot {
-            slot.mark_revoked();
-            self.ops.stop_elevated(session_id, StopReason::Revoked);
+            self.revoke_now(session_id, &slot);
             true
         } else {
             false
@@ -461,7 +482,12 @@ impl ElevatedSftpRegistry {
 pub(crate) mod idle;
 pub(crate) use idle::install as install_idle_timer;
 pub(crate) use idle::Activity as IdleActivity;
+mod disable;
 mod probe;
+pub(crate) use disable::disable;
+#[cfg(test)]
+pub(crate) use disable::disable_now;
+use disable::stop_running_and_wait;
 pub(crate) use probe::run_probe;
 use ssh_manager_core::ssh::elevated::{
     classify_sudo_check, elevated_sftp_command, elevated_sftp_password_command,
@@ -485,6 +511,15 @@ pub(crate) struct ElevationContext<'a> {
     pub registry: &'a ElevatedSftpRegistry,
     pub session_id: SessionId,
     pub session: &'a Session,
+}
+
+/// The user to elevate to: the trimmed request, `root` ([`DEFAULT_ELEVATION_USER`])
+/// when none or an empty one was given.
+fn resolve_target_user(requested_user: Option<&str>) -> &str {
+    requested_user
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .unwrap_or(DEFAULT_ELEVATION_USER)
 }
 
 /// Liefert bewusst `Ok`: ein gescheiterter Aktivierungsversuch ist ein
@@ -511,6 +546,9 @@ fn failure(
         running_operations: Vec::new(),
         server_logging: false,
         sudo_auth: None,
+        unsafe_sftp_server_confirmation: None,
+        unsafe_sftp_server_auth: None,
+        unsafe_sftp_server_kind: None,
     })
 }
 
@@ -532,21 +570,51 @@ pub(crate) fn revoke_for_server(
         .collect()
 }
 
+/// Spec 0067, A3: what the user consented to when asked about an unsafe
+/// `sftp-server`: this path, started with this sudo auth mode (`"nopasswd"` |
+/// `"password"`), for this kind of check result (`"checkFailed"` | `"unsafeEntry"`,
+/// the `unsafe_sftp_server_*` fields of the confirmation result). Anything
+/// else the probes report asks again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct UnsafeConsent<'a> {
+    pub path: &'a str,
+    pub sudo_auth: &'a str,
+    pub kind: &'a str,
+}
+
+impl<'a> UnsafeConsent<'a> {
+    /// The consent from the wire form; one missing field is no consent.
+    pub(crate) fn from_dto(dto: &'a app_logic::dto::UnsafeSftpServerConsentDto) -> Option<Self> {
+        Some(Self {
+            path: dto.path.as_deref()?,
+            sudo_auth: dto.sudo_auth.as_deref()?,
+            kind: dto.kind.as_deref()?,
+        })
+    }
+}
+
+/// Why the safety check of `sftp-server` did not clear the binary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct UnsafeFinding {
+    path: String,
+    /// `"checkFailed"` | `"unsafeEntry"` (see [`UnsafeConsent`]).
+    kind: &'static str,
+}
+
 /// Issue #1194: [`enable`] for a stored server. Refuses with
 /// `DisabledForServer` — before any probe reaches the transport — when the
-/// profile does not allow elevated rights.
+/// profile does not allow elevated rights. `confirmed_unsafe_sftp_server` is
+/// the consent described at [`enable`].
 pub(crate) async fn enable_for_server(
     ctx: &ElevationContext<'_>,
     server: &ssh_manager_core::profiles::Server,
     requested_user: Option<&str>,
     confirm_stop: bool,
+    confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
     if !server.elevation_allowed {
-        let target_user = requested_user
-            .map(str::trim)
-            .filter(|u| !u.is_empty())
-            .unwrap_or(DEFAULT_ELEVATION_USER);
+        let target_user = resolve_target_user(requested_user);
         return failure(
             target_user,
             None,
@@ -561,6 +629,7 @@ pub(crate) async fn enable_for_server(
         server.sftp_server_path.as_deref(),
         requested_user,
         confirm_stop,
+        confirmed_unsafe_sftp_server,
         access,
     )
     .await
@@ -575,31 +644,60 @@ pub(crate) async fn enable_for_server(
 /// Sitzung noch steht — sonst `Err("session not found")` und der Kanal
 /// wird verworfen.
 ///
+/// Spec 0067, A3, "confirmation needed": Hat die Prüfung von `sftp-server`
+/// den Pfad nicht freigegeben (Eintrag unsicher oder Prüfung gescheitert) und
+/// würde sudo ihn starten, öffnet `enable` nichts und sendet kein Passwort.
+/// Das Ergebnis ist `active: false` ohne `failure`, mit
+/// `unsafe_sftp_server_confirmation` (Pfad), `unsafe_sftp_server_auth`
+/// (`nopasswd` | `password`) und `unsafe_sftp_server_kind` (`checkFailed` |
+/// `unsafeEntry`). Erst ein erneuter Aufruf mit `confirmed_unsafe_sftp_server`
+/// ([`UnsafeConsent`]: genau diese drei Werte) startet den Kanal — nur für
+/// diesen Aufruf und nur, wenn die Proben wieder dasselbe Tripel melden; eine
+/// Abweichung fragt erneut. Ohne sudo-Regel und ohne gespeichertes Passwort
+/// gilt weiterhin die Ablehnung `SftpServerUnsafe`, eine Zustimmung ändert
+/// daran nichts.
+///
+/// **Prüfreihenfolge:** Laufen noch erhöhte Operationen und fehlt
+/// `confirm_stop`, laufen zuerst die Prüfungen (Fehler bzw. die Frage zu
+/// `sftp-server`), erst danach kommt die Liste der Operationen zurück. Bis zur
+/// Bestätigung des Stopps bleibt alles unangetastet.
+///
 /// **Sperr-Reihenfolge** (docs/architecture.md, "Lock hierarchy of a
 /// session"): Der Widerruf des verdrängten Vorgängers steht
 /// bewusst außerhalb des Blocks, der `session.transport` sperrt. Läge er
 /// darin, entstünde mit `commands::disconnect` (das die Kanal-Sperre
-/// freigibt und dann den Transport nimmt) ein Sperrzyklus
-/// (spec-reviewer, Runde 2).
+/// freigibt und dann den Transport nimmt) ein Sperrzyklus.
 pub(crate) async fn enable(
     ctx: &ElevationContext<'_>,
     login: &str,
     override_path: Option<&str>,
     requested_user: Option<&str>,
     confirm_stop: bool,
+    confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
-    let target_user = requested_user
-        .map(str::trim)
-        .filter(|u| !u.is_empty())
-        .unwrap_or(DEFAULT_ELEVATION_USER)
-        .to_string();
+    let target_user = resolve_target_user(requested_user).to_string();
     // Issue #622: Ein Nutzerwechsel widerruft den bisherigen Kanal. Laufen
     // darüber noch Operationen, geschieht das nur nach Bestätigung — ohne sie
-    // kommt die Liste zurück und nichts ändert sich.
+    // kommt die Liste zurück (sofern die Prüfungen den Start erlauben) und
+    // nichts ändert sich.
     let running = ctx.registry.ops().running_elevated(ctx.session_id);
     if !running.is_empty() {
         if !confirm_stop {
+            // The checks stop nothing, so a failure or the unsafe
+            // `sftp-server` question comes before the stop prompt: Cancel on
+            // that question leaves the running operations alone.
+            if let Checked::Done(result) = check_before_start(
+                ctx,
+                login,
+                override_path,
+                requested_user,
+                confirmed_unsafe_sftp_server,
+            )
+            .await?
+            {
+                return Ok(result);
+            }
             return Ok(ElevationResultDto {
                 active: true,
                 target_user,
@@ -609,72 +707,125 @@ pub(crate) async fn enable(
                 running_operations: running,
                 server_logging: false,
                 sudo_auth: None,
+                unsafe_sftp_server_confirmation: None,
+                unsafe_sftp_server_auth: None,
+                unsafe_sftp_server_kind: None,
             });
         }
         stop_running_and_wait(ctx.registry, ctx.session_id).await;
     }
-    enable_after_confirmation(ctx, login, override_path, requested_user, access).await
+    enable_after_confirmation(
+        ctx,
+        login,
+        override_path,
+        requested_user,
+        confirmed_unsafe_sftp_server,
+        access,
+    )
+    .await
 }
 
-/// [`enable`] ohne die Prüfung auf laufende Operationen (Issue #622). Der
+/// [`enable`] ohne die Prüfung auf laufende Operationen (Issue #622); die
+/// Zustimmung `confirmed_unsafe_sftp_server` gilt wie dort. Der
 /// bisherige Kanal wird ohne Rücksicht auf sie widerrufen — die Widerrufs-
 /// Tests (Spec 0084/0085) prüfen damit den Mechanismus selbst.
-#[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
 pub(crate) async fn enable_after_confirmation(
     ctx: &ElevationContext<'_>,
     login: &str,
     override_path: Option<&str>,
     requested_user: Option<&str>,
+    confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
+    match check_before_start(
+        ctx,
+        login,
+        override_path,
+        requested_user,
+        confirmed_unsafe_sftp_server,
+    )
+    .await?
+    {
+        Checked::Done(result) => Ok(result),
+        Checked::Ready(ready) => start_elevated(ctx, login, ready, access).await,
+    }
+}
+
+/// What the `sftp-server` and sudo checks of [`check_before_start`] came to.
+enum Checked {
+    /// The checks end the attempt: a failure, or the question whether to
+    /// start with an unsafe `sftp-server`.
+    Done(ElevationResultDto),
+    /// Everything allows starting; nothing has been opened yet.
+    Ready(ReadyToStart),
+}
+
+/// The result of the checks that [`start_elevated`] opens the channel from.
+struct ReadyToStart {
+    path: String,
+    target_user: String,
+    use_password: bool,
+    nopasswd_logging: bool,
+    unsafe_finding: Option<UnsafeFinding>,
+    stored_password: Option<std::sync::Arc<secrecy::SecretBox<str>>>,
+}
+
+/// The checks of Spec 0067, A1–A3 up to and including the unsafe-`sftp-server`
+/// consent gate. They run as plain commands on the session transport and
+/// neither open nor stop anything, so [`enable`] can run them before it asks
+/// about running operations.
+#[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
+async fn check_before_start(
+    ctx: &ElevationContext<'_>,
+    login: &str,
+    override_path: Option<&str>,
+    requested_user: Option<&str>,
+    confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
+) -> CommandResult<Checked> {
     let session = ctx.session;
-    let target_user = requested_user
-        .map(str::trim)
-        .filter(|u| !u.is_empty())
-        .unwrap_or(DEFAULT_ELEVATION_USER)
-        .to_string();
+    let target_user = resolve_target_user(requested_user).to_string();
     if !is_valid_target_user(&target_user) {
-        return failure(
+        return Ok(Checked::Done(failure(
             &target_user,
             None,
             ElevationFailureKind::InvalidUser,
             None,
             None,
-        );
+        )?));
     }
 
     let path = match override_path {
         Some(path) if is_plausible_sftp_server_path(path) => path.to_string(),
         Some(_) => {
-            return failure(
+            return Ok(Checked::Done(failure(
                 &target_user,
                 None,
                 ElevationFailureKind::InvalidPath,
                 None,
                 None,
-            );
+            )?));
         }
         None => match run_probe(session, &sftp_server_probe_command()).await {
             Ok(output) => match parse_sftp_server_probe(&output) {
                 Some(path) => path,
                 None => {
-                    return failure(
+                    return Ok(Checked::Done(failure(
                         &target_user,
                         None,
                         ElevationFailureKind::SftpServerNotFound,
                         None,
                         None,
-                    );
+                    )?));
                 }
             },
             Err(detail) => {
-                return failure(
+                return Ok(Checked::Done(failure(
                     &target_user,
                     None,
                     ElevationFailureKind::CheckFailed,
                     None,
                     Some(detail),
-                );
+                )?));
             }
         },
     };
@@ -687,11 +838,18 @@ pub(crate) async fn enable_after_confirmation(
     let safety_cmd = sftp_server_safety_probe_command(&path).expect("Pfad wurde oben validiert");
     let safety = match run_probe(session, &safety_cmd).await {
         Ok(output) => parse_sftp_server_safety_probe(&output, &path),
-        Err(_) => SftpServerSafety::Unsafe { path: path.clone() },
+        Err(_) => SftpServerSafety::CheckFailed { path: path.clone() },
     };
-    let unsafe_path = match safety {
+    let unsafe_finding = match safety {
         SftpServerSafety::Safe => None,
-        SftpServerSafety::Unsafe { path } => Some(path),
+        SftpServerSafety::Unsafe { path } => Some(UnsafeFinding {
+            path,
+            kind: "unsafeEntry",
+        }),
+        SftpServerSafety::CheckFailed { path } => Some(UnsafeFinding {
+            path,
+            kind: "checkFailed",
+        }),
     };
 
     // Issue #1192: first the variant with the logging arguments; only when
@@ -723,64 +881,122 @@ pub(crate) async fn enable_after_confirmation(
         SudoCheck::PasswordRequired if stored_password.is_some() => {
             use_password = true;
         }
-        SudoCheck::PasswordRequired | SudoCheck::NotAllowed if unsafe_path.is_some() => {
+        SudoCheck::PasswordRequired | SudoCheck::NotAllowed if unsafe_finding.is_some() => {
             // Keine sudoers-Zeile für ein Binary, das ein anderer Nutzer
             // austauschen könnte.
-            return failure(
+            return Ok(Checked::Done(failure(
                 &target_user,
                 path_for_dto,
                 ElevationFailureKind::SftpServerUnsafe,
                 None,
-                unsafe_path,
-            );
+                unsafe_finding.map(|finding| finding.path),
+            )?));
         }
         SudoCheck::PasswordRequired => {
-            return failure(
+            return Ok(Checked::Done(failure(
                 &target_user,
                 path_for_dto,
                 ElevationFailureKind::PasswordRequired,
                 sudoers(),
                 None,
-            );
+            )?));
         }
         SudoCheck::NotAllowed => {
-            return failure(
+            return Ok(Checked::Done(failure(
                 &target_user,
                 path_for_dto,
                 ElevationFailureKind::NotAllowed,
                 sudoers(),
                 None,
-            );
+            )?));
         }
         SudoCheck::RequireTty => {
-            return failure(
+            return Ok(Checked::Done(failure(
                 &target_user,
                 path_for_dto,
                 ElevationFailureKind::RequireTty,
                 None,
                 None,
-            );
+            )?));
         }
         SudoCheck::SudoMissing => {
-            return failure(
+            return Ok(Checked::Done(failure(
                 &target_user,
                 path_for_dto,
                 ElevationFailureKind::SudoMissing,
                 None,
                 None,
-            );
+            )?));
         }
         SudoCheck::Failed(detail) => {
-            return failure(
+            return Ok(Checked::Done(failure(
                 &target_user,
                 path_for_dto,
                 ElevationFailureKind::CheckFailed,
                 None,
                 Some(detail),
-            );
+            )?));
         }
     }
 
+    // Spec 0067, A3: both ways to start (sudo allows the command, stored
+    // password) end here with an unsafe path. The consent is the triple the user
+    // was shown: the unsafe path, the sudo auth mode and the kind of result
+    // (check failed vs. unsafe entry; both can carry the same path). It covers
+    // this one call and only the same result — another path (the binary was
+    // swapped meanwhile), another auth mode or another kind asks again.
+    let sudo_auth = if use_password { "password" } else { "nopasswd" };
+    if let Some(finding) = unsafe_finding.as_ref().filter(|finding| {
+        confirmed_unsafe_sftp_server
+            != Some(UnsafeConsent {
+                path: finding.path.as_str(),
+                sudo_auth,
+                kind: finding.kind,
+            })
+    }) {
+        return Ok(Checked::Done(ElevationResultDto {
+            active: false,
+            target_user,
+            sftp_server_path: path_for_dto,
+            failure: None,
+            warning: None,
+            running_operations: Vec::new(),
+            server_logging: false,
+            sudo_auth: None,
+            unsafe_sftp_server_confirmation: Some(finding.path.clone()),
+            unsafe_sftp_server_auth: Some(sudo_auth),
+            unsafe_sftp_server_kind: Some(finding.kind),
+        }));
+    }
+    Ok(Checked::Ready(ReadyToStart {
+        path,
+        target_user,
+        use_password,
+        nopasswd_logging,
+        unsafe_finding,
+        stored_password,
+    }))
+}
+
+/// Opens the elevated channel after [`check_before_start`] said it may.
+async fn start_elevated(
+    ctx: &ElevationContext<'_>,
+    login: &str,
+    ready: ReadyToStart,
+    access: &BrowserAccess,
+) -> CommandResult<ElevationResultDto> {
+    let session = ctx.session;
+    let ReadyToStart {
+        path,
+        target_user,
+        use_password,
+        nopasswd_logging,
+        unsafe_finding,
+        stored_password,
+    } = ready;
+    let path_for_dto = Some(path.clone());
+    let sudoers = || sudoers_line(login, &path, &target_user);
+    let sudo_auth = if use_password { "password" } else { "nopasswd" };
     let opened = if use_password {
         open_with_password(session, &path, &target_user, stored_password.as_deref()).await
     } else {
@@ -835,13 +1051,16 @@ pub(crate) async fn enable_after_confirmation(
                 target_user,
                 sftp_server_path: path_for_dto,
                 failure: None,
-                warning: unsafe_path.map(|path| ElevationWarningDto {
+                warning: unsafe_finding.map(|finding| ElevationWarningDto {
                     kind: ElevationWarningKind::SftpServerUnsafe,
-                    path,
+                    path: finding.path,
                 }),
                 running_operations: Vec::new(),
                 server_logging,
-                sudo_auth: Some(if use_password { "password" } else { "nopasswd" }),
+                sudo_auth: Some(sudo_auth),
+                unsafe_sftp_server_confirmation: None,
+                unsafe_sftp_server_auth: None,
+                unsafe_sftp_server_kind: None,
             })
         }
         Err(OpenFailure::WrongPassword) => failure(
@@ -877,7 +1096,9 @@ enum OpenFailure {
 
 /// Issue #1191: opens the channel with `sudo -S -k -p '<marker>'` and the
 /// stored sudo password. The transport writes the password only after the
-/// marker is the whole last line of stderr; the password is not part of any text here.
+/// marker is the whole last line of stderr; the password is not part of any
+/// text here.
+///
 /// Issue #1192: first with the logging arguments; when sudo says that command
 /// is not allowed, one retry without arguments (fresh marker). Returns the
 /// channel and whether it logs on the server.
@@ -915,89 +1136,6 @@ async fn open_with_password(
             Err(SudoPromptError::Failed(err)) => return Err(OpenFailure::Other(err)),
         }
     }
-}
-
-/// Schaltet den erhöhten Kanal einer Sitzung aus und **widerruft** ihn.
-///
-/// Spec 0084, §9 (Klarstellungen 2026-09-28):
-/// * Der Widerruf wartet, bis ein gerade laufender Vorgang auf dem Kanal
-///   fertig ist, und nimmt den Kanal dann heraus — ein Befehl, der ihn noch
-///   festhält, scheitert danach beim Zugriff, statt weiter erhöht zu
-///   arbeiten.
-/// * Eine **unbekannte** Sitzungskennung liefert wie bisher
-///   `Err("session not found")`; „nicht aktiv“ (also `Ok`, ohne dass
-///   etwas passiert) gilt nur für eine bekannte Sitzung ohne Kanal (T9).
-///
-/// Issue #622: Laufen noch erhöhte Operationen, passiert ohne `confirm_stop`
-/// **nichts** — die Liste kommt zurück (`disabled == false`) und der Kanal
-/// bleibt offen, nur für diese Operationen. Mit `confirm_stop` werden sie
-/// zuerst gestoppt (und räumen ihre Teilergebnisse über den noch gültigen
-/// Kanal auf), erst danach wird widerrufen.
-pub(crate) async fn disable(
-    sessions: &SessionManager,
-    registry: &ElevatedSftpRegistry,
-    session_id: SessionId,
-    confirm_stop: bool,
-    access: &BrowserAccess,
-) -> CommandResult<ElevationDisableDto> {
-    app_logic::session::require_session(sessions, session_id)?;
-    let running = registry.ops().running_elevated(session_id);
-    if !running.is_empty() {
-        if !confirm_stop {
-            return Ok(ElevationDisableDto {
-                disabled: false,
-                running_operations: running,
-            });
-        }
-        stop_running_and_wait(registry, session_id).await;
-    }
-    if let Some(slot) = registry.take(session_id, access) {
-        if slot.revoke().await {
-            tracing::info!(
-                source = "manual",
-                reason = "manual",
-                "file browser elevated rights disabled"
-            );
-        }
-    }
-    Ok(ElevationDisableDto {
-        disabled: true,
-        running_operations: Vec::new(),
-    })
-}
-
-/// Nur für Tests: das Ausschalten ohne Bestätigungsdialog und ohne die
-/// laufenden Operationen vorher zu stoppen — der reine Widerruf des Kanals,
-/// wie ihn Trennen und Neu-Aktivieren auslösen. Die Widerrufs-Tests (Spec
-/// 0084/0085) prüfen damit, dass ein Widerruf mitten in einem Befehl sofort
-/// wirkt.
-#[cfg(test)]
-pub(crate) async fn disable_now(
-    sessions: &SessionManager,
-    registry: &ElevatedSftpRegistry,
-    session_id: SessionId,
-    access: &BrowserAccess,
-) -> CommandResult<()> {
-    app_logic::session::require_session(sessions, session_id)?;
-    if let Some(slot) = registry.take(session_id, access) {
-        slot.revoke().await;
-    }
-    Ok(())
-}
-
-/// Issue #622: bestätigtes Stoppen — Transfers enden beim nächsten Stück,
-/// Rekursionen beim nächsten Eintrag; danach bleibt Zeit fürs Aufräumen
-/// (Temp-Datei, Teil-Upload), das noch den Kanal braucht. Bleibt eine
-/// Operation hängen, wird nach [`STOP_WAIT`] trotzdem widerrufen
-/// (Sicherheit vor Aufräumen).
-async fn stop_running_and_wait(registry: &ElevatedSftpRegistry, session_id: SessionId) {
-    registry
-        .ops()
-        .stop_elevated(session_id, StopReason::Stopped);
-    registry
-        .ops()
-        .wait_elevated_idle(session_id, STOP_WAIT)
-        .await;
 }
 
 #[cfg(test)]

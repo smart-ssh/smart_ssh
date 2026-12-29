@@ -15,9 +15,8 @@ use app_logic::server_credentials::clear_sudo_password;
 use app_logic::servers::reject_local_jump_host;
 use app_logic::state::AppState;
 
-/// `group_id` erweitert die Spec-0007-Signatur um den in Spec 0008
-/// Abschnitt 4 vorgesehenen Filter (`None` = alle Server, wie bisher für
-/// die einfache Liste aus Spec 0007 Teil 1 gebraucht).
+/// `group_id` filtert nach Gruppe (Spec 0008, Abschnitt 4); `None` liefert
+/// alle Server.
 #[tauri::command]
 pub async fn list_servers(
     app: AppHandle,
@@ -64,12 +63,14 @@ async fn list_servers_impl<R: tauri::Runtime>(
     // Element, unabhängig von `group_id` — er gehört nie einer Gruppe an,
     // ein Gruppenfilter kann ihn also nie sinnvoll ausschließen.
     // Android (Spec 0114): no local shell; the entry is not offered there.
-    let local = crate::local_server::offered().then(|| {
-        ServerDto::from_server(
-            &crate::local_server::synthetic_server(app),
+    let local = if crate::local_server::offered() {
+        Some(ServerDto::from_server(
+            &crate::local_server::synthetic_server_for_listing(app),
             credential_store,
-        )
-    });
+        ))
+    } else {
+        None
+    };
     let rest = servers
         .iter()
         .filter(|s| group_id.is_none() || s.group_id == group_id)
@@ -77,23 +78,19 @@ async fn list_servers_impl<R: tauri::Runtime>(
     Ok(local.into_iter().chain(rest).collect())
 }
 
-/// Spec 0058, Teil 2 (spec-reviewer-Fund, Review des Politur-Pakets):
-/// derselbe `is_local`-Verzweigungs-Idiom wie `list_servers_impl`/
-/// `build_session_system_context` — `profile_store.get_server` findet für
-/// den lokalen Pseudo-Server per Design nie eine Zeile (keine
-/// `servers`-Tabellenzeile, s. `local_server`-Moduldoc). Eigenständig
-/// extrahiert (statt inline in `disconnect()`s Hintergrund-Task), damit
-/// genau diese Verzweigung — der eigentliche Fix dafür, dass der
-/// Kürzungs-Vorschlag jetzt auch für den lokalen Server läuft — direkt
-/// testbar ist, statt nur implizit über eine (in diesem Fall
-/// tautologische) reine `orchestration`-Funktion.
+/// Spec 0058, Teil 2: lädt den Server für den Notiz-Kürzungs-Vorschlag nach
+/// `disconnect()`. Dieselbe `is_local`-Verzweigung wie `list_servers_impl`/
+/// `build_session_system_context`: `profile_store.get_server` findet für den
+/// lokalen Pseudo-Server per Design nie eine Zeile (keine `servers`-Tabelle,
+/// s. `local_server`-Moduldoc), also kommt er aus `synthetic_server`.
+/// Ein Ladefehler ergibt `None` (kein Vorschlag).
 pub(super) async fn resolve_server_for_note_shrink<R: tauri::Runtime>(
     app: &AppHandle<R>,
     profile_store: &dyn ProfileStore,
     server_id: ServerId,
 ) -> Option<Server> {
     if app_logic::dto::is_local(server_id) {
-        Some(crate::local_server::synthetic_server(app))
+        crate::local_server::synthetic_server(app).ok()
     } else {
         profile_store.get_server(&server_id).await.ok()
     }
@@ -109,7 +106,7 @@ pub async fn get_server(
 ) -> CommandResult<ServerDto> {
     if app_logic::dto::is_local(id) {
         return Ok(ServerDto::from_server(
-            &crate::local_server::synthetic_server(&app),
+            &crate::local_server::synthetic_server(&app)?,
             state.credential_store.as_ref(),
         ));
     }
@@ -122,7 +119,7 @@ pub async fn get_server(
 
 /// Spec 0008, Abschnitt 4: `CredentialStore` zuerst, dann die DB-Zeile —
 /// dieselbe Reihenfolge/Begründung wie `add_ai_provider` (Spec 0007,
-/// Abschnitt 8.2). Spec 0047, Fund A2: die eigentliche Logik samt
+/// Abschnitt 8.2). Die eigentliche Logik samt
 /// vollständigem Keychain-Rollback bei jedem Fehler lebt in
 /// `app_logic::servers::create_server`, testbar ohne `tauri::State`.
 #[tauri::command]
@@ -171,6 +168,26 @@ pub async fn update_server(
     Ok(())
 }
 
+/// Issue #1618: copy a server with its stored secrets and server-scoped
+/// filter rules. Logic and rollback live in
+/// `app_logic::servers::duplicate::duplicate_server`; only the `ServerDto`
+/// leaves the backend.
+#[tauri::command]
+pub async fn duplicate_server(
+    state: State<'_, AppState>,
+    source_id: ServerId,
+    name: String,
+) -> CommandResult<ServerDto> {
+    app_logic::servers::duplicate::duplicate_server(
+        state.profile_store.as_ref(),
+        state.credential_store.as_ref(),
+        &state.policy_store,
+        source_id,
+        name,
+    )
+    .await
+}
+
 /// Issue #48: Drag-and-drop in der Server-Liste — ändert nur `group_id`
 /// (`None` = ohne Gruppe). Bewusst ohne `credential_store`: kein Weg über
 /// den vollständigen `ServerInput` von `update_server`, also auch keiner
@@ -184,12 +201,11 @@ pub async fn move_server_to_group(
     app_logic::servers::move_server_to_group(state.profile_store.as_ref(), id, group_id).await
 }
 
-/// Spec 0046, Fund 1: `confirm: false` liefert nur die Vorschau (nichts
-/// wird gelöscht), `confirm: true` löscht tatsächlich — ein zweiter,
-/// expliziter Aufruf, kein Query-Parameter, der versehentlich beim ersten
-/// Aufruf schon `true` sein könnte (analog zu `delete_group`s
-/// `confirm_cascade`). Lösch-Reihenfolge bleibt wie gehabt: erst Keychain,
-/// dann DB-Zeile — nur eben erst nach Bestätigung.
+/// Spec 0046: `confirm: false` liefert nur die Vorschau (nichts wird
+/// gelöscht), `confirm: true` löscht tatsächlich — ein zweiter, expliziter
+/// Aufruf, damit schon der erste nicht versehentlich löscht (analog zu
+/// `delete_group`s `confirm_cascade`). Lösch-Reihenfolge: erst Keychain, dann
+/// DB-Zeile.
 #[tauri::command]
 pub async fn delete_server(
     app: AppHandle,
@@ -269,9 +285,8 @@ pub async fn clear_server_sudo_password(
     id: ServerId,
 ) -> CommandResult<()> {
     // Spec 0071, A17: schlägt sichtbar fehl, statt Erfolg zu melden,
-    // während das Passwort im Schlüsselbund stehen bleibt — seit Spec 0101
-    // A9.1 mit dem stabilen `SECRET_STORE_FAILED`-Code, unabhängig von
-    // einem Schlüsselbund-Zustand.
+    // während das Passwort im Schlüsselbund stehen bleibt; der Fehler trägt
+    // den stabilen `SECRET_STORE_FAILED`-Code (Spec 0101, A9.1).
     clear_sudo_password(state.credential_store.as_ref(), id)
 }
 
@@ -445,13 +460,37 @@ mod local_server_tests {
         assert_eq!(filtered[1].name, "beta");
     }
 
-    /// Spec 0058, Teil 2 (spec-reviewer-Fund, Review des Politur-Pakets):
-    /// direkt gegen die tatsächliche `is_local`-Verzweigung getestet — der
-    /// vorherige Test dafür saß in `orchestration::suggest_note_shrink_on_
-    /// disconnect`, das nach dem Refactoring aber gar nicht mehr zwischen
-    /// "lokal" und "echt" unterscheiden kann (jede `ServerId` verhält sich
-    /// dort identisch) und den eigentlichen Fix deshalb nicht mehr
-    /// nachweisen konnte.
+    /// Issue #1719 (Spec 0101, A12.1): while the settings move is pending the
+    /// stored tags are unreadable; the list still shows the local entry (without
+    /// tags) and the remote servers instead of failing as a whole.
+    #[test]
+    fn test_list_servers_shows_the_local_entry_without_tags_when_they_are_unreadable() {
+        let _guard = crate::first_run_notice::test_support::lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        let profile_store = InMemoryProfileStore::new().with_server(dummy_server("alpha", None));
+        let credential_store = InMemoryCredentialStore::new();
+        let db = crate::security_settings::store(&handle).unwrap();
+        tauri::async_runtime::block_on(db.reset_settings_move()).unwrap();
+        assert!(crate::local_server::synthetic_server(&handle).is_err());
+
+        let all = tauri::async_runtime::block_on(list_servers_impl(
+            &handle,
+            &profile_store,
+            &credential_store,
+            None,
+        ))
+        .unwrap();
+
+        assert_eq!(all.len(), 2);
+        assert!(all[0].is_local);
+        assert!(all[0].tags.is_empty());
+        assert_eq!(all[1].name, "alpha");
+    }
+
+    /// Spec 0058, Teil 2: prüft die `is_local`-Verzweigung selbst — in
+    /// `orchestration::suggest_note_shrink_on_disconnect` verhält sich jede
+    /// `ServerId` gleich, dort ist sie nicht mehr unterscheidbar.
     #[tokio::test]
     async fn test_resolve_server_for_note_shrink_uses_synthetic_server_for_the_local_pseudo_server()
     {
@@ -490,11 +529,8 @@ mod local_server_tests {
         assert_eq!(server.notes, "Eine echte Server-Notiz.");
     }
 
-    /// Best-effort wie `orchestration::note_target_preview_for_action`s
-    /// identische Begründung: ein inzwischen gelöschter Server ist kein
-    /// Absturzgrund (Coverage-Wiederherstellung — dieser Fall war vor dem
-    /// Extrahieren dieser Funktion über einen inzwischen entfernten Test in
-    /// `orchestration.rs` abgedeckt).
+    /// Best-effort wie `orchestration::note_target_preview_for_action`: ein
+    /// inzwischen gelöschter Server ist kein Absturzgrund.
     #[tokio::test]
     async fn test_resolve_server_for_note_shrink_returns_none_when_server_not_found() {
         let _guard = lock_async().await;
@@ -507,12 +543,11 @@ mod local_server_tests {
         assert!(server.is_none());
     }
 
-    /// Regressionstest für den unabhängigen Review-Pass (docs/adr/0026):
-    /// `build_session_system_context` fiel für den lokalen Pseudo-Server
-    /// bislang immer in den "Server nicht gefunden"-Fallback, weil
-    /// `profile_store.get_server(LOCAL_SERVER_ID)` per Definition nie eine
-    /// Zeile findet — Notizen blieben dadurch dauerhaft leer, obwohl über
-    /// `local_server::save_notes` welche hinterlegt waren.
+    /// Regressionstest (docs/adr/0026): `profile_store.get_server(LOCAL_SERVER_ID)`
+    /// findet per Definition nie eine Zeile; `build_session_system_context`
+    /// muss die Notizen des lokalen Pseudo-Servers deshalb aus
+    /// `local_server::load_notes` lesen, nicht in den
+    /// "Server nicht gefunden"-Fallback fallen.
     #[tokio::test]
     async fn test_build_session_system_context_includes_local_server_notes() {
         let _guard = lock_async().await;
@@ -552,20 +587,14 @@ mod local_server_tests {
     /// Spec 0064, Teil 2 (der schlimmste Cache-Killer): kein Datum, keine
     /// Uhrzeit und kein `uname`-Banner im System-Prompt — jedes davon würde
     /// den Anthropic-Cache-Breakpoint auf dem `system`-Block bei jeder
-    /// Sitzung/jedem Tag ungültig machen. Spec-reviewer-Fund (Follow-up-
-    /// Review): dieser Test ist ein Zukunfts-Wächter (`build_session_
-    /// system_context` nimmt seit diesem Schritt gar keinen `remote_os_
-    /// info`-Parameter mehr entgegen, könnte den Banner also strukturell
-    /// gar nicht mehr enthalten) — er wäre auch VOR dem eigentlichen Fix
-    /// schon grün gewesen, kein echter Regressionstest für den Umzug
-    /// selbst. Der eigentliche Regressionstest für "der Banner landet
-    /// tatsächlich gefenct in der Historie" ist `test_build_os_banner_
-    /// message_fences_the_sanitized_os_string` unten (prüft `build_os_
-    /// banner_message` direkt) plus `session::tests::test_history_
-    /// contains_untrusted_content_true_for_fenced_remote_os_info_text`
-    /// (prüft, dass genau dieses Fence-Format als Untrusted-Content erkannt
-    /// wird — dort nachweislich gegen den alten hartcodierten Tag-Array
-    /// fehlgeschlagen, bevor auf `fence_markers()` umgestellt wurde).
+    /// Sitzung/jedem Tag ungültig machen. Dieser Test ist ein Zukunfts-Wächter:
+    /// `build_session_system_context` nimmt keinen `remote_os_info`-Parameter
+    /// entgegen und kann den Banner strukturell nicht enthalten. Dass der
+    /// Banner gefenct in der Historie landet, prüft
+    /// `diagnostics_export::banner_message_tests::test_build_os_banner_message_fences_the_sanitized_os_string`
+    /// (`build_os_banner_message` direkt) plus
+    /// `app_logic::session::tests::test_history_contains_untrusted_content_true_for_fenced_remote_os_info_text`
+    /// (das Fence-Format wird als Untrusted-Content erkannt).
     #[tokio::test]
     async fn test_build_session_system_context_never_contains_a_date_or_os_banner() {
         let _guard = lock_async().await;
@@ -660,7 +689,7 @@ mod local_server_tests {
     /// Kommando im Fließtext an, ruft `suggest_command` aber nicht auf"
     /// (kein `ActionProposed` → Auto-Fortsetzung aus Spec 0021 hat nichts,
     /// worauf sie reagieren kann, sieht aus wie "KI bleibt mitten im Satz
-    /// stehen") soll der System-Prompt jetzt explizit adressieren, ohne das
+    /// stehen") soll der System-Prompt explizit adressieren, ohne das
     /// kurze Erklären VOR einem Werkzeug-Aufruf zu verbieten.
     #[tokio::test]
     async fn test_build_session_system_context_instructs_acting_via_tool_not_just_announcing() {
@@ -748,8 +777,8 @@ mod local_server_tests {
 
     /// Spec 0039, Abschnitt 7: eine Server-Notiz landet nachweislich
     /// gefenced im System-Prompt, nicht als freier Text im privilegierten
-    /// Kontext — der schwerwiegendste der drei ursprünglich ungefencten
-    /// Wege, weil Notizen über Sitzungen hinweg persistieren. Ein
+    /// Kontext — der schwerwiegendste der drei Wege mit fremdem
+    /// Inhalt, weil Notizen über Sitzungen hinweg persistieren. Ein
     /// wörtlicher `</server_note>`-Marker in der Notiz darf den Fence
     /// nicht vorzeitig schließen können.
     #[tokio::test]
@@ -894,8 +923,7 @@ mod local_server_tests {
         }
     }
 
-    /// Issue #90, AC 2: `language = de` → der bisherige deutsche Prompt,
-    /// Text unverändert.
+    /// Issue #90, AC 2: `language = de` → der deutsche Prompt.
     #[tokio::test]
     async fn test_build_session_system_context_is_german_when_ui_language_is_de() {
         let _guard = lock_async().await;

@@ -12,7 +12,9 @@ use ort::session::Session;
 use ort::value::Tensor;
 use ssh_manager_core::sync::lock_tolerating_poison;
 
-use crate::transcribe::{TranscribeError, TranscribeSession, Transcriber};
+use crate::transcribe::{
+    argmax, load_session, new_environment, ort_err, TranscribeError, TranscribeSession, Transcriber,
+};
 use crate::TARGET_RATE;
 
 const PREPROCESSOR: &str = "nemo128.onnx";
@@ -29,6 +31,7 @@ const MAX_TOKENS_PER_FRAME: usize = 10;
 /// Longest piece of audio given to the model at once; longer recordings are
 /// cut at the quietest point near this length.
 const CHUNK_SAMPLES: usize = 30 * TARGET_RATE as usize;
+/// How far before the end of a piece the quietest point is searched.
 const CUT_SEARCH_SAMPLES: usize = 3 * TARGET_RATE as usize;
 /// Below this length (0.1 s) there is nothing to recognise.
 const MIN_SAMPLES: usize = TARGET_RATE as usize / 10;
@@ -53,20 +56,8 @@ impl Transcriber for ParakeetTranscriber {
         &self,
         model: &Path,
     ) -> Result<Option<Box<dyn TranscribeSession>>, TranscribeError> {
-        let env = ort::environment::init()
-            .with_telemetry(false)
-            .build()
-            .map_err(ort_err)?;
-        let load = |name: &str| -> Result<Session, TranscribeError> {
-            let threads = std::thread::available_parallelism()
-                .map(|n| n.get().min(8))
-                .unwrap_or(4);
-            let build = || -> ort::Result<Session> {
-                let mut builder = Session::builder(&env)?.with_intra_threads(threads)?;
-                builder.commit_from_file(model.join(name))
-            };
-            build().map_err(ort_err)
-        };
+        let env = new_environment()?;
+        let load = |name: &str| load_session(&env, &model.join(name));
         let vocab = std::fs::read_to_string(model.join(VOCAB))
             .map_err(|_| TranscribeError)
             .and_then(|t| Vocab::parse(&t).ok_or(TranscribeError))?;
@@ -87,11 +78,6 @@ struct ParakeetSession {
     vocab: Vocab,
     /// Must outlive the sessions above.
     _env: ort::environment::Environment,
-}
-
-fn ort_err(e: ort::Error) -> TranscribeError {
-    tracing::error!(error = %e, "speech model inference failed");
-    TranscribeError
 }
 
 impl TranscribeSession for ParakeetSession {
@@ -208,20 +194,6 @@ type DecoderState = (Vec<f32>, Vec<f32>);
 fn zero_state() -> DecoderState {
     let n = STATE_LAYERS * STATE_HIDDEN;
     (vec![0.0; n], vec![0.0; n])
-}
-
-fn argmax(values: &[f32]) -> usize {
-    values
-        .iter()
-        .enumerate()
-        .fold((0, f32::NEG_INFINITY), |best, (i, &v)| {
-            if v > best.1 {
-                (i, v)
-            } else {
-                best
-            }
-        })
-        .0
 }
 
 /// Greedy decoding of a token-and-duration transducer. `joint(frame, previous

@@ -1,28 +1,37 @@
 //! Vorschlag → Bewertung → Ausführung einer `AiAction` (Spec 0007,
 //! Abschnitt 6 ff.) — s. Moduldoc in `orchestration.rs` für den
-//! vollständigen Kontext (Spec 0083: reine Verschiebung aus
-//! `orchestration.rs`, keine Verhaltensänderung).
+//! vollständigen Kontext.
 
+#[cfg(any(test, feature = "test-support"))]
+mod decide_proposed;
 mod decision;
 mod execute;
 mod injection;
 mod logging;
+mod outgoing_preview;
 mod propose;
 mod rejected_action;
 mod risk;
 
-pub(crate) use execute::{emit_action_error, emit_action_error_with_server_text};
-pub(crate) use injection::{
-    announce_second_opinion_setup_failure, check_for_injected_instructions, INJECTION_REASON_MARKER,
+#[cfg(any(test, feature = "test-support"))]
+pub use decide_proposed::{decide_proposed_command, ProposedCommandDecision};
+pub(crate) use execute::{
+    emit_action_error, emit_action_error_with_ai_text, emit_action_error_with_server_text,
 };
+pub(crate) use injection::{
+    announce_session_setup_notices, check_for_injected_instructions, INJECTION_REASON_MARKER,
+};
+pub(crate) use outgoing_preview::preview_token;
 pub(crate) use propose::handle_action_proposed;
-pub use propose::handle_mcp_action_proposed;
-pub(crate) use risk::state_independent_escalation_code;
+pub use propose::{handle_mcp_action_proposed, ApprovalObserver, NoApprovalObserver};
+pub(crate) use risk::{server_scope_still_holds, state_independent_escalation_code};
 
 // Sibling items reach each other (and the test modules) through this module.
 use self::{
-    decision::*, execute::*, injection::*, logging::*, propose::*, rejected_action::*, risk::*,
+    decision::*, execute::*, injection::*, logging::*, outgoing_preview::*, rejected_action::*,
+    risk::*,
 };
+use super::outgoing::EvaluatedOutgoing;
 use super::pending_confirmation::PendingConfirmation;
 
 // Imports the test modules below reach through `use super::*`.
@@ -44,7 +53,6 @@ use ssh_manager_core::filter::{
     DEFAULT_MAX_COMMAND_LENGTH,
 };
 #[cfg(test)]
-#[expect(unused_imports, reason = "reached by sibling tests via `use super::*`")]
 use ssh_manager_core::profiles::{AiAction, PostIngestPolicy, ProfileStore};
 #[cfg(test)]
 use ssh_manager_core::risk::{RiskAssessment, RiskLevel, RuleBasedRiskClassifier};
@@ -95,13 +103,18 @@ use super::pending_confirmation::ANOTHER_CONFIRMATION_PENDING_MESSAGE;
 #[cfg(test)]
 #[expect(unused_imports, reason = "reached by sibling tests via `use super::*`")]
 use super::remote_files::{
-    execute_read_remote_file, execute_write_remote_file, previous_file_content_for_action,
+    execute_read_remote_file, execute_write_remote_file, previous_file_for_action,
 };
 
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_core;
+#[cfg(test)]
+mod tests_note_gate;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+mod tests_action_error;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
@@ -110,14 +123,23 @@ mod tests_decision_steps;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_check_unavailable;
+#[cfg(test)]
+mod tests_edit_fail_closed;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+mod tests_chat_file_backups;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_files_and_ledger;
 #[cfg(test)]
-mod tests_sudo_fallback_quoting;
-// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+mod tests_sudo_backup;
 #[cfg(test)]
+mod tests_sudo_backup_leftover;
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_sudo_ending;
+#[cfg(test)]
+mod tests_sudo_fallback_quoting;
 // Test code exception to the `deny` (see `orchestration.rs`, module head).
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
@@ -125,15 +147,26 @@ mod tests_activity;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_activity_connection;
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_backup_reread;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
+mod tests_decide;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 mod tests_outgoing;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
+mod tests_preview_display;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_pending_confirmation;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_pending_requests;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
@@ -170,6 +203,10 @@ mod tests_server_tags;
 mod tests_command_shell;
 
 #[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_sudo_password_decision;
+
+#[cfg(test)]
 mod tests_path_normalisation;
 
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
@@ -179,12 +216,9 @@ mod tests_propose_steps;
 /// Spec 0088, A1.4: Die Entscheidung der Filter-Engine, angereichert um das
 /// bereits registrierte Warten.
 ///
-/// Spiegelt [`Decision`] Variante für Variante, trägt im `Confirm`-Zweig aber
-/// zusätzlich den [`PendingConfirmation`]-Guard. Vorher lag der Empfänger
-/// daneben in einem `Option<oneshot::Receiver<…>>`, das der `Confirm`-Zweig
-/// per `expect("confirm_rx muss registriert sein")` auspackte — eine
-/// Invariante, die nur im Text stand. Jetzt trägt sie der Typ: Ein
-/// `Confirm`-Zweig ohne Empfänger lässt sich nicht konstruieren.
+/// Spiegelt `Decision` Variante für Variante, trägt im `Confirm`-Zweig aber
+/// zusätzlich den [`PendingConfirmation`]-Guard. Die Invariante trägt der
+/// Typ: Ein `Confirm`-Zweig ohne Empfänger lässt sich nicht konstruieren.
 pub(super) enum PreparedDecision<'a> {
     AutoExec,
     Deny {
@@ -195,6 +229,11 @@ pub(super) enum PreparedDecision<'a> {
         reason: String,
         code: String,
         pending: PendingConfirmation<'a>,
+        /// The report that the user is asked (issue #1709), started where the
+        /// confirmation is shown and ended when the wait is cleaned up. Set
+        /// right after the announcement, so a slow second opinion cannot delay
+        /// it (issue #1845); `None` until then or when nobody listens.
+        notice: Option<crate::pending_request_notifier::PendingRequestGuard>,
     },
 }
 
@@ -209,3 +248,9 @@ fn empty_store() -> &'static crate::test_support::InMemoryProfileStore {
 mod tests_error_fencing;
 #[cfg(test)]
 mod tests_injection_reason;
+#[cfg(test)]
+mod tests_injection_streams;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_capabilities;

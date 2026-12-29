@@ -4,7 +4,7 @@
 //! unabhängige Achsen (Server-Risiko/Daten-Risiko), s.
 //! `types::RiskAssessment`.
 //!
-//! **Seit Spec 0092 kein rein informativer Wert mehr auf App-Ebene:**
+//! **Auf App-Ebene (Spec 0092) mehr als ein informativer Wert:**
 //! `app-logic::orchestration::action_exec` liest die hier berechnete
 //! Einschätzung und macht bei `Red` auf einer der beiden Achsen (Einstellung
 //! „Bei rotem Risiko immer nachfragen" vorausgesetzt) aus einer sonst
@@ -13,16 +13,20 @@
 //!
 //! `ReadRemoteFile`/`WriteRemoteFile` (Spec 0020) laufen NICHT durch dieses
 //! Modul in Form eines eigenen Pfad-Parameters — der Aufrufer (Kernschleife
-//! in `app-shell::orchestration`) mappt sie zuerst auf dieselben
+//! in `app-logic::orchestration`) mappt sie zuerst auf dieselben
 //! `sftp-read <pfad>`/`sftp-write <pfad>`-Pseudokommandos, die bereits für
 //! die Filter-Engine-Anbindung existieren (Spec 0020, Abschnitt 4.1), und
 //! ruft dann [`RuleBasedRiskClassifier::classify`] wie für ein normales Kommando auf
 //! — dieselbe Konvention, keine zweite Mapping-Logik in diesem Modul.
 
 mod classifier;
+mod glob_pattern;
 mod patterns;
+mod secret_directory;
 mod sftp_word_check;
+mod sql_statement;
 mod types;
+mod unquoted_forms;
 mod wrapper_state;
 
 #[cfg(test)]
@@ -33,6 +37,8 @@ mod property_tests;
 
 #[cfg(test)]
 mod tests_chaining;
+#[cfg(test)]
+mod tests_destructive_families;
 #[cfg(test)]
 mod tests_sftp_server_args;
 #[cfg(test)]

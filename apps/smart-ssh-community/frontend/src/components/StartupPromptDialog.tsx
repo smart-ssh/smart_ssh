@@ -96,7 +96,7 @@ export function StartupPromptDialog({
   const [acknowledged, setAcknowledged] = useState(false);
 
   const wantsPassword = request.kind === "newMasterPassword";
-  // Die zweite Bestätigung aus A5 gibt den bisherigen Verlauf auf bzw.
+  // Die zweite Bestätigung aus A5 gibt den vorhandenen Verlauf auf bzw.
   // erzeugt einen neuen Schlüssel — sie gehört zu den roten Knöpfen, auch
   // wenn die Antwort nur „confirm" heißt.
   const confirmIsDestructive =

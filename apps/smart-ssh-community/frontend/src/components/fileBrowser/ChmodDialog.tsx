@@ -5,22 +5,20 @@ import { type RemoteEntryDto } from "../../api/types";
 import { Button, DialogFrame, Field, FIELD_CONTROL_CLASS, Icon } from "../ui";
 import { TECHNICAL_INPUT_PROPS } from "../../lib/technicalInputProps";
 
-/** Reihen-Reihenfolge der chmod-Checkbox-Matrix: owner/group/other × je
- * einer Bit-Maske pro Spalte (r/w/x), spiegelt exakt `RemoteEntry::
- * permissions` (Spec 0020: "reine Unix-Rechte-Bits, `0o755`-Stil"). */
+/** Rows of the chmod checkbox matrix: owner/group/other, each with one bit
+ * mask per column (r/w/x). Plain Unix permission bits, `0o755` style (Spec 0020). */
 const CHMOD_ROWS: { key: "owner" | "group" | "other"; read: number; write: number; execute: number }[] = [
   { key: "owner", read: 0o400, write: 0o200, execute: 0o100 },
   { key: "group", read: 0o040, write: 0o020, execute: 0o010 },
   { key: "other", read: 0o004, write: 0o002, execute: 0o001 },
 ];
 
-/** Spec 0054, Teil 3: chmod-Dialog — Checkbox-Matrix (owner/group/other ×
- * r/w/x) UND eine numerische Eingabe, bidirektional synchron über
- * gemeinsamen `mode`-State (jede Checkbox toggelt ein einzelnes Bit per
- * XOR, die numerische Eingabe parst die ganze dreistellige Oktalzahl neu —
- * beide schreiben in denselben State, es gibt keine zwei Quellen der
- * Wahrheit). "Optional rekursiv... mit deutlicher Kennzeichnung, weil
- * mächtig" (Spec) nur bei Ordnern sichtbar, mit auffälliger Warnfarbe. */
+/** Spec 0054, Teil 3: chmod dialog. A checkbox matrix (owner/group/other x
+ * r/w/x), the special bits (setuid/setgid/sticky) and a numeric octal input
+ * edit the same `mode` state, so there is one source of truth: a checkbox
+ * flips one bit (XOR), the numeric input re-parses the whole value. The
+ * "recursive" option is shown for real directories only, in a warning tone.
+ * `onConfirm` also reports whether the special bits differ from the entry's. */
 export function ChmodDialog({
   entry,
   modeNote,
@@ -28,25 +26,18 @@ export function ChmodDialog({
   onConfirm,
 }: {
   entry: RemoteEntryDto;
-  /** Spec 0067, A5: im erhöhten Modus, z. B. „Die Rechte werden als root
-   * gesetzt.“ */
+  /** Spec 0067, A5: note shown in elevated mode (e.g. that the mode is set as
+   * root); `null` outside it. */
   modeNote: string | null;
   onCancel: () => void;
   onConfirm: (mode: number, recursive: boolean, applySpecialBits: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [mode, setMode] = useState(entry.permissionsOctal);
-  // Spec-Reviewer-Fund (Spec 0054, Review des Gesamtpakets): mit nur 3
-  // Ziffern (`maxLength={3}`, `/^[0-7]{1,3}$/`) ließ sich eine Datei mit
-  // gesetztem setuid/setgid/sticky-Bit (`permissionsOctal` trägt `&
-  // 0o7777`, also auch diese "vierte Ziffer") über die numerische Eingabe
-  // nicht mehr KORREKT bearbeiten: eine erneute Eingabe von z. B. "755" auf
-  // eine zuvor `4755` (setuid) gesetzte Datei löschte das setuid-Bit still
-  // — die Checkbox-Matrix (togglet einzelne Bits per XOR) war davon nicht
-  // betroffen, zwei inkonsistente Pfade zum selben `mode`. Durchgehend
-  // 4-stellig (führende Null bei "gewöhnlichen" Rechten, z. B. "0644")
-  // macht die vierte Ziffer immer sichtbar und bearbeitbar, statt sie
-  // implizit wegzulassen.
+  // Always four octal digits (leading zero for plain modes, e.g. "0644"):
+  // `permissionsOctal` carries the special bits (`& 0o7777`), and with only
+  // three digits retyping "755" over a setuid "4755" would silently drop the
+  // setuid bit, unlike the checkbox matrix.
   const [numericInput, setNumericInput] = useState(mode.toString(8).padStart(4, "0"));
   const [recursive, setRecursive] = useState(false);
 
@@ -57,8 +48,8 @@ export function ChmodDialog({
 
   const toggleBit = (bit: number) => applyMode(mode ^ bit);
 
-  // Issue #624: a recursive apply only touches folders' special bits when
-  // the user changed them here.
+  // A recursive apply only touches folders' special bits when the user
+  // changed them here (issue #624).
   const specialChanged = (mode & 0o7000) !== (entry.permissionsOctal & 0o7000);
   const fileBits = mode & 0o777;
   const folderBits = fileBits | ((fileBits & 0o444) >> 2);

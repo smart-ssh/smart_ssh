@@ -7,12 +7,13 @@ use persistence_sqlite::SqliteBackupStore;
 use ssh_manager_core::atomic_write::write_atomically;
 use ssh_manager_core::backup::{open_with_slot, seal, KdfParams, SealInput};
 
-use super::{BackupKey, BackupOpError, Snapshot, SnapshotCounts, KNOWN_SECTIONS};
-use crate::host_key_store::FileHostKeyStore;
+use super::{BackupKey, BackupOpError, Snapshot, SnapshotCounts, SnapshotToken, KNOWN_SECTIONS};
+use crate::host_key_store::DatabaseHostKeyStore;
 
 /// What the export reports on success: counts, never content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExportSummary {
+    /// How many entries of each kind the file holds.
     pub counts: SnapshotCounts,
 }
 
@@ -24,7 +25,7 @@ pub struct ExportSummary {
 /// before success is reported; on a failed check it is removed (X4).
 pub async fn export_backup(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
     target: &Path,
     writer_version: &str,
 ) -> Result<ExportSummary, BackupOpError> {
@@ -35,14 +36,29 @@ pub async fn export_backup(
 /// read-back (tests damage the file there).
 pub async fn export_backup_with(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
     target: &Path,
     writer_version: &str,
     after_write: &mut (dyn FnMut(&Path) + Send),
 ) -> Result<ExportSummary, BackupOpError> {
+    export_with_token(store, host_keys, target, writer_version, after_write)
+        .await
+        .map(|(summary, _)| summary)
+}
+
+/// As [`export_backup_with`], plus the content token of exactly the snapshot
+/// the file holds. The import compares it inside its transaction, so data that
+/// appeared while the file was written (and so is in no backup) stops it.
+pub(super) async fn export_with_token(
+    store: &SqliteBackupStore,
+    host_keys: &DatabaseHostKeyStore,
+    target: &Path,
+    writer_version: &str,
+    after_write: &mut (dyn FnMut(&Path) + Send),
+) -> Result<(ExportSummary, SnapshotToken), BackupOpError> {
     let result = run(store, host_keys, target, writer_version, after_write).await;
     match &result {
-        Ok(summary) => tracing::info!(
+        Ok((summary, _)) => tracing::info!(
             servers = summary.counts.servers,
             groups = summary.counts.groups,
             rules = summary.counts.rules,
@@ -57,13 +73,14 @@ pub async fn export_backup_with(
     result
 }
 
+/// The export itself; [`export_backup_with`] adds the logging.
 async fn run(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
     target: &Path,
     writer_version: &str,
     after_write: &mut (dyn FnMut(&Path) + Send),
-) -> Result<ExportSummary, BackupOpError> {
+) -> Result<(ExportSummary, SnapshotToken), BackupOpError> {
     let slots = BackupKey::active_slots(store).await?;
     let snapshot = Snapshot::read(store, host_keys).await?;
     let sections = snapshot.to_sections()?;
@@ -90,11 +107,16 @@ async fn run(
         }
         return Err(BackupOpError::VerificationFailed);
     }
-    Ok(ExportSummary {
-        counts: snapshot.counts(),
-    })
+    Ok((
+        ExportSummary {
+            counts: snapshot.counts(),
+        },
+        snapshot.token(),
+    ))
 }
 
+/// Whether the file at `target` opens under every slot with exactly the
+/// `expected` sections.
 fn verify(
     target: &Path,
     slots: &[ssh_manager_core::backup::SlotMaterial],

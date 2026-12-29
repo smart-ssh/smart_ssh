@@ -16,19 +16,6 @@ use tauri::{AppHandle, Runtime};
 
 use app_logic::error::{CommandError, CommandResult, UI_PREFERENCE_REJECTED};
 
-/// Keys that control security behaviour. They are written by dedicated
-/// commands and can never be registered as UI preference.
-const SECURITY_KEYS: &[&str] = &[
-    "redRiskAlwaysConfirm",
-    "riskClassifierEnabled",
-    "riskClassifierProviderId",
-    "localServerTags",
-    "elevatedIdleTimeoutMinutes",
-];
-
-/// Every key starting with one of these belongs to a security feature.
-const SECURITY_KEY_PREFIXES: &[&str] = &["mcpServer"];
-
 /// Issue #1195: server ids for which "Don't show again" was chosen in the
 /// file browser's elevated-rights notice.
 pub(crate) const ELEVATION_NOTICE_DISMISSED_KEY: &str = "elevationNoticeDismissedServers";
@@ -77,9 +64,9 @@ impl UiPreference {
     }
 }
 
-fn is_security_key(key: &str) -> bool {
-    SECURITY_KEYS.contains(&key) || SECURITY_KEY_PREFIXES.iter().any(|p| key.starts_with(p))
-}
+pub(crate) use app_logic::security_settings::is_security_key;
+#[cfg(test)]
+use app_logic::security_settings::SECURITY_KEYS;
 
 fn rejected(message: impl Into<String>) -> CommandError {
     CommandError::with_code(message, UI_PREFERENCE_REJECTED)
@@ -134,17 +121,17 @@ impl UiPreferenceRegistry {
             ("theme", String { max_len: 16 }),
             ("first_run_notice_acknowledged", Bool),
             ("voiceInputEnabled", Bool),
+            ("commandFormatted", Bool),
+            // Issue #1709: read by the pending-request notifier.
+            ("notifyPendingRequests", Bool),
+            ("attentionOnPendingRequests", Bool),
+            // Issue #2120: read at every tab close (`note_suggestion_setting`).
+            ("noteSuggestionOnDisconnect", Bool),
             (
                 "autoReconnectSeconds",
                 Integer {
                     min: 0,
                     max: 86_400,
-                },
-            ),
-            (
-                "fileTypeDefaultApps",
-                Json {
-                    max_bytes: 64 * 1024,
                 },
             ),
             ("fileManagerColumnWidths", Json { max_bytes: 1024 }),
@@ -307,13 +294,19 @@ mod tests {
     fn test_builtin_registry_has_no_security_key() {
         let registry = UiPreferenceRegistry::builtin();
         assert!(registry.entries.keys().all(|k| !is_security_key(k)));
-        assert_eq!(registry.entries.len(), 11);
+        assert_eq!(registry.entries.len(), 14);
     }
 
     #[test]
     fn test_rejects_unknown_and_every_security_key() {
         let registry = UiPreferenceRegistry::builtin();
-        let mut keys = vec!["nope", "chatSessionRetentionDays", "mcpServerToken"];
+        // Issue #2111: the program per file type is set only by the backend picker.
+        let mut keys = vec![
+            "nope",
+            "chatSessionRetentionDays",
+            "mcpServerToken",
+            "fileTypeDefaultApps",
+        ];
         keys.extend(SECURITY_KEYS);
         keys.extend([
             "mcpServerEnabled",
@@ -437,6 +430,7 @@ mod tests {
             ("unknownKey", json!(1)),
             ("redRiskAlwaysConfirm", json!(false)),
             ("voiceInputEnabled", json!("no")),
+            ("commandFormatted", json!("no")),
         ];
         for (key, value) in rejected_writes {
             assert!(write_ui_preference(handle, &registry, key, value).is_err());

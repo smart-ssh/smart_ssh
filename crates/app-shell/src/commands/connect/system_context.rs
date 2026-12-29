@@ -1,6 +1,8 @@
-//! Test-side wrapper of the Tauri-free system-context builder, which lives in
-//! `app_logic::connect::session_builder` (issue #839). The production path
-//! resolves the prompt language itself and calls the builder directly.
+//! Test-only wrapper of the Tauri-free system-context builder, which lives in
+//! `app_logic::connect::session_builder` (issue #839). Production (connect and
+//! the chat turn) resolves its inputs itself and calls
+//! `build_session_prompt_context`; this wrapper only serves the prompt tests
+//! in `commands/servers.rs`.
 
 use tauri::AppHandle;
 
@@ -16,7 +18,7 @@ pub(crate) async fn build_session_system_context<R: tauri::Runtime>(
     policy_store: &persistence_sqlite::SqlitePolicyStore,
 ) -> (app_logic::compaction::SystemContextParts, bool) {
     let local_notes = if app_logic::dto::is_local(*server_id) {
-        crate::local_server::synthetic_server(app).notes
+        crate::local_server::load_notes(app)
     } else {
         String::new()
     };

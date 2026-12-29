@@ -5,9 +5,11 @@ import { type RemoteEntryDto } from "../../api/types";
 import { Button, DialogFrame, Field, FIELD_CONTROL_CLASS, Icon } from "../ui";
 import { TECHNICAL_INPUT_PROPS } from "../../lib/technicalInputProps";
 
-/** Issue #654: "Change owner…" dialog. User and group are prefilled with the
- * current name (or number); a field the user leaves as it was is sent as
- * `null` so that side stays untouched. Names or numbers are accepted. */
+/** "Change owner…" dialog. User and group are prefilled with the current
+ * name (or number); a field left unchanged (or emptied) is sent as `null` so
+ * that side stays untouched. Names or numbers are accepted. Confirming is
+ * disabled while nothing changed; `recursive` is only sent for real
+ * directories. `modeNote` is the elevated-mode note, `null` otherwise. */
 export function ChownDialog({
   entry,
   modeNote,

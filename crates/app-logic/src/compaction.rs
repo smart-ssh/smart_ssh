@@ -1,229 +1,41 @@
-//! Kompaktierung des an den KI-Provider gesendeten Kontexts (Spec 0057,
-//! §2 + §3 + §4.1) — Etappe 2 (Token-Schätzung/Post-Fencing, der
-//! Kompaktierungs-Auslöser, die Kürzungs-Reihenfolge) UND Etappe 3 (die
-//! rollierende KI-Zusammenfassung, s. [`RollingSummary`]/
-//! [`compact_rounds_with_summary`], die seit Etappe 3 Schritt 1 der
-//! Kürzungs-Leiter bildet — Etappe 2s reines Abschneiden lebt als
-//! `#[cfg(test)]`-Baustein UND als Fallback-Pfad weiter, s. dortiger
-//! Doc-Kommentar).
+//! Compaction of the context sent to the AI provider (Spec 0057, §2, §3,
+//! §4.1): token estimate and post-fencing size, the compaction trigger, the
+//! truncation ladder and the rolling AI summary ([`RollingSummary`],
+//! [`compact_rounds_with_summary`]), which is step 1 of the ladder. Plain
+//! truncation without a summary is its fallback. The module replaced the
+//! fixed-budget `chat_context_truncation` (ADR 0048): that one counted raw
+//! characters without the fencing expansion (Spec 0039: `<`/`>`/`&` become
+//! 4-5 character entities) and knew neither the model's context window nor
+//! rounds or note scopes.
 //!
-//! **Ersetzt** das bisherige `chat_context_truncation`-Modul (Spec 0034,
-//! Abschnitt 9): jenes kürzte nur nach einem festen, providerunabhängigen
-//! 40.000-Zeichen-Budget (s. ADR 0029) — unterschätzte dabei systematisch,
-//! weil es rohe Zeichen zählte, ohne die Fencing-Expansion (Spec 0039:
-//! `<`/`>`/`&` werden zu 4-5-Zeichen-Entitäten) zu berücksichtigen, und
-//! kannte weder das tatsächliche Kontextfenster des konfigurierten
-//! Modells noch eine Priorisierung nach "Runden"/Notiz-Scope — genau der
-//! in Spec 0057 §3.1 dokumentierte Diagnose-Fund. S. ADR 0048 für die
-//! Ablösungs-Begründung.
-//!
-//! Kürzt (wie schon `chat_context_truncation`) ausschließlich die an
-//! [`ssh_manager_core::ai::AiProvider::send`] übergebene *Kopie* des
-//! Kontexts — weder `Session::context` (die im Frontend angezeigte,
-//! vollständige Historie) noch die gespeicherte Notiz noch das Ledger
-//! (Spec 0057, §3.3/§6, Etappe 1) werden je verändert, s.
-//! [`compact_for_send`]-Doc-Kommentar. Die rollierende Zusammenfassung
-//! selbst wird zwar über die Session hinweg gespeichert (Spec 0057, §2.3),
-//! aber unabhängig von `session.context`/dem Ledger, s.
-//! [`RollingSummary`]-Doc-Kommentar.
+//! Only the *copy* of the context handed to
+//! [`ssh_manager_core::ai::AiProvider::send`] is shortened: neither
+//! `session.ai.context` (the full history shown in the frontend), nor the
+//! stored note, nor the ledger is ever changed (Spec 0057, §3.3/§6), see
+//! [`compact_for_send`]. The rolling summary is stored per chat session
+//! (reloaded on resume, cleared by New Chat; Spec 0057, §2.3), independently
+//! of `session.ai.context` and the ledger, see
+//! [`RollingSummary`].
 
 use ssh_manager_core::ai::{
-    fence_untrusted, ActionSchema, ChatMessage, MessageContent, OutputRedactor, ProviderType,
-    RejectionReason, Role, SessionContext, UntrustedKind,
+    fence_untrusted, ChatMessage, MessageContent, OutputRedactor, Role, SessionContext,
+    UntrustedKind,
 };
 use ssh_manager_core::sync::lock_tolerating_poison;
 
 use crate::events::EventEmitter;
 use crate::orchestration::{
-    seal_session_for_send, wait_for_ai_request_slot, wait_for_rate_limit_budget,
+    seal_for_compaction, wait_for_ai_request_slot, wait_for_rate_limit_budget,
 };
-use crate::second_opinion::{collect_side_call_text, SideCallEnd};
 use crate::session::Session;
+use crate::side_call::{collect_session_side_call_text, SideCallEnd};
 use crate::state::SessionId;
 use crate::system_prompt::PromptLanguage;
 
-/* --------------------- Token-Schätzung (Spec 0057, §3.1) ------------------- */
-
-/// Grobe, providerunabhängige Heuristik: ~4 Byte pro Token — die
-/// Standard-Faustregel für überwiegend ASCII-/lateinisch-lastigen Text
-/// (Shell-Output, Notizen, Chat-Text), wie er hier weit überwiegt. Bewusst
-/// KEIN echter Tokenizer pro Modell: unterschiedliche Provider/Modelle
-/// verwenden unterschiedliche Tokenizer, ein exakter Nachbau für jeden
-/// wäre unverhältnismäßiger Aufwand für eine Größe, die ohnehin nur einen
-/// PROAKTIVEN Sicherheitsabstand vor dem harten Limit braucht (s.
-/// [`COMPACTION_TRIGGER_RATIO`]) — dieselbe Heuristik-statt-Tokenizer-
-/// Abwägung wie beim (hiermit abgelösten) `chat_context_truncation::
-/// DEFAULT_CHAR_BUDGET` (ADR 0029), nur nicht mehr als fixe Zeichenzahl,
-/// sondern als Prozentsatz des tatsächlichen, modellabhängigen
-/// Kontextfensters ausgedrückt (s. [`model_context_window_tokens`]) — das
-/// behebt den in Spec 0057 §3.1 genannten Diagnose-Fund (rohe Zeichen
-/// unterschätzen systematisch), ohne die grundsätzliche Entscheidung aus
-/// ADR 0029 zu verwerfen.
-const BYTES_PER_TOKEN_ESTIMATE: usize = 4;
-
-/// Spec 0061, Abschnitt 3: `pub(crate)` (statt privat), damit
-/// `crate::orchestration`s Rate-Limit-Gate für die schlanken Zweitmeinungs-/
-/// Einschleusungs-Check-Aufrufe (die keinen vollen `SessionContext` wie
-/// [`estimate_request_tokens`] bauen, sondern nur einen einzelnen
-/// Text-String an den Provider schicken) denselben Schätzer direkt auf
-/// diesem String aufrufen kann, statt ihn dafür extra in einen
-/// `SessionContext` zu verpacken.
-pub(crate) fn estimate_tokens(text: &str) -> usize {
-    text.len().div_ceil(BYTES_PER_TOKEN_ESTIMATE)
-}
-
-/// Grobe Schätzung des Text-Overheads der festen Wrapper-Tags, die
-/// `ai_providers::{anthropic,openai_compatible}::format_command_result`
-/// um `stdout`/`stderr` legt (`<command_execution_result>`, `<exit_code>`,
-/// `<security_notice>`, ggf. `<cancelled_by_user>`/`<output_truncated>`) —
-/// jene Funktion ist providerintern und wird nicht exportiert (s. ADR
-/// 0048); eine Konstante statt exakter Nachbildung reicht für eine
-/// KONSERVATIVE (eher zu hohe als zu niedrige) Schätzung.
-const COMMAND_RESULT_WRAPPER_TOKEN_OVERHEAD: usize = 100;
-
-/// Wie [`COMMAND_RESULT_WRAPPER_TOKEN_OVERHEAD`], für
-/// `format_action_rejected` (deutlich kleinerer, fester Tag-Rahmen).
-const ACTION_REJECTED_WRAPPER_TOKEN_OVERHEAD: usize = 20;
-
-/// Schätzt die Post-Fencing-Größe einer einzelnen Nachricht (Spec 0057,
-/// §3.1: "muss das Post-Fencing-Volumen bewerten"). `MessageContent::Text`
-/// trägt in dieser Codebasis entweder gewöhnlichen KI-/Nutzer-Text (nie
-/// gefenct) oder bereits VOR dem Ablegen in der Historie fertig gefencten
-/// Inhalt (z. B. `execute_read_remote_file`s `<remote_file>`-Block, Spec
-/// 0039) — in beiden Fällen ist der gespeicherte String bereits die
-/// tatsächlich zu sendende Form, ein einfaches `estimate_tokens` genügt.
-/// `MessageContent::CommandResult` dagegen wird ERST beim eigentlichen
-/// Request-Aufbau in `ai-providers` gefenced (`fence_untrusted` läuft dort
-/// über `stdout`/`stderr`) — hier wird dieselbe Funktion mit denselben
-/// Parametern aufgerufen, um das tatsächliche Post-Fencing-Volumen zu
-/// messen statt es nachzubilden/zu schätzen.
-fn estimate_message_tokens(message: &ChatMessage) -> usize {
-    match &message.content {
-        MessageContent::Text(text) => estimate_tokens(text),
-        MessageContent::CommandResult {
-            command, output, ..
-        } => {
-            let stdout_fenced = fence_untrusted(
-                UntrustedKind::CommandStdout,
-                command,
-                &String::from_utf8_lossy(&output.stdout),
-            );
-            let stderr_fenced = fence_untrusted(
-                UntrustedKind::CommandStderr,
-                command,
-                &String::from_utf8_lossy(&output.stderr),
-            );
-            estimate_tokens(command)
-                + estimate_tokens(&stdout_fenced)
-                + estimate_tokens(&stderr_fenced)
-                + COMMAND_RESULT_WRAPPER_TOKEN_OVERHEAD
-        }
-        // Issue #162: gesendet wird die gefencte Form, s.
-        // `WebActivity::to_model_text`.
-        MessageContent::WebActivity(activity) => estimate_tokens(&activity.to_model_text()),
-        // Issue #504: the core's own estimate stored with the reference.
-        MessageContent::Extension(part) => part.estimated_tokens,
-        // Issue #505: the sealed (fenced) form is what is sent.
-        MessageContent::Sealed(sealed) => {
-            estimate_tokens(&sealed.text_for_model())
-                + if sealed.binary_bytes() > 0 {
-                    ssh_manager_core::ai::BINARY_BLOCK_TOKEN_ESTIMATE
-                } else {
-                    0
-                }
-        }
-        // Issue #545: the question and numbered labels are what is sent.
-        MessageContent::Question {
-            question, options, ..
-        } => estimate_tokens(&ssh_manager_core::profiles::ask_user_model_text(
-            question, options,
-        )),
-        MessageContent::ActionRejected { command, reason } => {
-            let reason_text = match reason {
-                RejectionReason::User | RejectionReason::Timeout | RejectionReason::Reconnect => "",
-                RejectionReason::Blocked(reason) => reason.as_str(),
-            };
-            estimate_tokens(command)
-                + estimate_tokens(reason_text)
-                + ACTION_REJECTED_WRAPPER_TOKEN_OVERHEAD
-        }
-    }
-}
-
-fn estimate_action_schemas_tokens(actions: &[ActionSchema]) -> usize {
-    actions
-        .iter()
-        .map(|action| {
-            let mut tokens = estimate_tokens(&action.name) + estimate_tokens(&action.description);
-            for param in &action.parameters {
-                tokens += estimate_tokens(&param.name) + estimate_tokens(&param.description);
-            }
-            tokens
-        })
-        .sum()
-}
-
-/// Schätzt die Gesamtgröße (in Token) dessen, was `context` tatsächlich an
-/// den Provider senden würde — `system_context` (bereits fertig gefenct,
-/// s. [`SystemContextParts::assemble`]) + Historie (Post-Fencing je
-/// Nachricht, s. [`estimate_message_tokens`]) + die angebotenen
-/// Werkzeug-Schemas (ändern sich nicht durch Kompaktierung, zählen aber
-/// zur tatsächlichen Anfragegröße dazu — sonst würde die Schätzung
-/// systematisch unterschätzen).
-pub(crate) fn estimate_request_tokens(context: &SessionContext) -> usize {
-    estimate_tokens(&context.system_context)
-        + context
-            .history
-            .iter()
-            .map(estimate_message_tokens)
-            .sum::<usize>()
-        + estimate_action_schemas_tokens(&context.available_actions)
-}
-
-/* -------------- Modell-Kontextfenster (Spec 0057, §3.1) -------------- */
-
-/// Konservativer Default für unbekannte/generische Modelle
-/// (`GenericOpenAiCompatible`/`Ollama`, oder ein unbekannter Modellname
-/// bei einem bekannten Provider) — bewusst klein gewählt: lieber etwas zu
-/// früh kompaktieren als bei einem tatsächlich kleinen Kontextfenster
-/// (typische lokale/Ollama-Standardeinstellungen liegen oft nur bei
-/// 2k-8k Token) zu spät. Die "sichere" Fehlrichtung ist immer "zu klein
-/// annehmen", nie "zu groß" — ein zu großzügig angenommenes Fenster ist
-/// genau der Fall, der den in Spec 0057 diagnostizierten Hänger
-/// verursacht hat.
-const DEFAULT_CONTEXT_WINDOW_TOKENS: usize = 32_000;
-
-/// Bestimmt das geschätzte Kontextfenster (in Token) des konfigurierten
-/// Modells (Spec 0057, §3.1). Keine echte Modell-Registry (es gibt aktuell
-/// keine Persistenz/Pflege für so etwas — `AiProviderConfig` trägt nur
-/// einen freien `model: String`, s. ADR 0048) — eine kleine, bewusst NICHT
-/// erschöpfende Namens-Heuristik für die aktuell gängigsten Modelle, mit
-/// konservativem Fallback (s. [`DEFAULT_CONTEXT_WINDOW_TOKENS`]) für alles
-/// Unbekannte/für selbstgehostete Modelle (`GenericOpenAiCompatible`/
-/// `Ollama`), deren tatsächliches Kontextfenster von der lokalen
-/// Konfiguration abhängt und von hier aus prinzipiell nicht bekannt sein
-/// kann.
-pub fn model_context_window_tokens(provider_type: ProviderType, model: &str) -> usize {
-    let model = model.to_lowercase();
-    match provider_type {
-        // Alle aktuellen Claude-Modelle (Stand dieser Implementierung)
-        // teilen sich ein 200k-Token-Kontextfenster — kein Bedarf für eine
-        // Namens-Fallunterscheidung innerhalb von Anthropic.
-        ProviderType::Anthropic => 200_000,
-        ProviderType::OpenAi => {
-            if model.contains("gpt-3.5") {
-                16_000
-            } else {
-                // gpt-4o/gpt-4-turbo/gpt-4.1/o1/o3 u. a. — aktuell
-                // durchweg mindestens 128k.
-                128_000
-            }
-        }
-        ProviderType::GenericOpenAiCompatible | ProviderType::Ollama => {
-            DEFAULT_CONTEXT_WINDOW_TOKENS
-        }
-    }
-}
+mod estimate;
+pub use estimate::model_context_window_tokens;
+use estimate::{estimate_action_schemas_tokens, estimate_message_tokens, BYTES_PER_TOKEN_ESTIMATE};
+pub(crate) use estimate::{estimate_request_tokens, estimate_tokens};
 
 /* --------------------- Der Auslöser (Spec 0057, §3.1) --------------------- */
 
@@ -265,7 +77,7 @@ fn split_into_rounds(history: Vec<ChatMessage>) -> Vec<Vec<ChatMessage>> {
     rounds
 }
 
-/// Gruppiert `mcp_flags` (parallel zu `history`, s. `Session::mcp_origin_
+/// Gruppiert `mcp_flags` (parallel zu `history`, s. `SafetyState::mcp_origin_
 /// flags`-Doc-Kommentar — Index `i` sagt, ob `history[i]` MCP-originiert
 /// ist) nach DENSELBEN Rundengrenzen wie [`split_into_rounds`] — dieselbe
 /// Boundary-Logik bewusst separat dupliziert statt `split_into_rounds`
@@ -274,7 +86,7 @@ fn split_into_rounds(history: Vec<ChatMessage>) -> Vec<Vec<ChatMessage>> {
 /// unverhältnismäßig). Liefert PRO NACHRICHT ein Flag, gruppiert nach
 /// Runde (`Vec<Vec<bool>>`, strukturell parallel zu [`split_into_rounds`]s
 /// Ergebnis) — bewusst NICHT zu einem einzelnen Runden-Flag verdichtet
-/// (spec-reviewer-Fund, Nachtrag zum MCP-Ausschluss): MCP-Aktionen pushen
+/// (MCP-Ausschluss aus der Summary): MCP-Aktionen pushen
 /// ausnahmslos `Role::ActionResult` (nie `Role::User`, s.
 /// `orchestration::handle_action_proposed`/`execute_action`) und hängen
 /// sich deshalb im geteilten-Session-Regelfall — MCP nutzt die Session
@@ -284,8 +96,8 @@ fn split_into_rounds(history: Vec<ChatMessage>) -> Vec<Vec<ChatMessage>> {
 /// Nachricht ⇒ ganze Runde raus" hätte in genau diesem Regelfall echten,
 /// zusammenzufassenden Chat-Inhalt (Nutzerfrage, KI-Antwort, echte
 /// Kommandoergebnisse derselben Runde) mit aus der Summary-Faltung
-/// gerissen — der Kontinuitätsverlust, den Etappe 3 gerade verhindern
-/// soll. Der Aufrufer filtert deshalb NACHRICHTENWEISE innerhalb jeder
+/// gerissen — der Kontinuitätsverlust, den die
+/// rollierende Zusammenfassung gerade verhindern soll. Der Aufrufer filtert deshalb NACHRICHTENWEISE innerhalb jeder
 /// Runde, nicht rundenweise.
 ///
 /// `mcp_flags` kürzer als `history` (sollte strukturell nie vorkommen,
@@ -295,8 +107,7 @@ fn split_into_rounds(history: Vec<ChatMessage>) -> Vec<Vec<ChatMessage>> {
 /// "im Zweifel ausschließen", nicht "im Zweifel durchlassen".
 fn group_mcp_flags_by_round(history: &[ChatMessage], mcp_flags: &[bool]) -> Vec<Vec<bool>> {
     if mcp_flags.len() < history.len() {
-        // spec-reviewer-Fund (Review dieses Schritts): sollte strukturell
-        // nie eintreten (s. Doc-Kommentar oben) — tritt es doch ein, würde
+        // Should structurally never happen (s. Doc-Kommentar oben) — tritt es doch ein, würde
         // der defensive Fallback unten die Summary-Faltung sonst still
         // auf "alles ist MCP" degradieren lassen (Summary de facto
         // abgeschaltet), ohne dass das irgendwo sichtbar wird.
@@ -323,15 +134,14 @@ fn group_mcp_flags_by_round(history: &[ChatMessage], mcp_flags: &[bool]) -> Vec<
     rounds
 }
 
-/// Anzahl der Runden in `history` (s. [`split_into_rounds`]) — `pub(crate)`
-/// für `commands::connect_session`: eine beim Resume geladene
-/// [`RollingSummary`] trägt ein `rounds_covered`, das theoretisch nicht
-/// mehr zur tatsächlich geladenen Historie passt (spec-reviewer-Fund,
-/// Review dieses Schritts — z. B. wenn frühere MCP-Aktionen bewusst nicht
-/// persistiert wurden, `Spec 0034 §10`, oder ein einzelner `append_
-/// message`-Aufruf best-effort fehlschlug) — der Aufrufer klemmt `rounds_
-/// covered` auf diesen Wert, damit die Kompaktierung nie versucht, mehr
-/// Runden als vorhanden als "bereits abgedeckt" zu behandeln.
+/// Anzahl der Runden in `history` (s. [`split_into_rounds`]) — für
+/// `connect::session_builder`: eine beim Resume geladene [`RollingSummary`]
+/// trägt ein `rounds_covered`, das theoretisch nicht mehr zur tatsächlich
+/// geladenen Historie passt (z. B. wenn frühere MCP-Aktionen bewusst nicht
+/// persistiert wurden, Spec 0034 §10, oder ein einzelner `append_message`-
+/// Aufruf best-effort fehlschlug). Der Aufrufer klemmt `rounds_covered` auf
+/// diesen Wert, damit die Kompaktierung nie mehr Runden als vorhanden als
+/// "bereits abgedeckt" behandelt.
 pub fn round_count(history: &[ChatMessage]) -> usize {
     split_into_rounds(history.to_vec()).len()
 }
@@ -441,7 +251,7 @@ fn summary_instruction(language: PromptLanguage) -> String {
 /// wird.
 const SUMMARY_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// spec-reviewer-Fund (Review dieses Schritts): Obergrenze für eine vom
+/// Obergrenze für eine vom
 /// Provider zurückgelieferte Zusammenfassung — ohne diesen Cap könnte ein
 /// geschwätziges/fehlgeleitetes Modell eine sehr große "Zusammenfassung"
 /// liefern, die über den Reuse-Zweig (`compact_rounds_with_summary`,
@@ -467,8 +277,8 @@ fn summary_placeholder_message(language: PromptLanguage, summary_text: &str) -> 
     }
 }
 
-/// Spec 0057, §3.2, Schritt 1 (Etappe 3: MIT Zusammenfassung statt reinem
-/// Abschneiden). Bestimmt zunächst — rein synchron, kein KI-Aufruf —
+/// Spec 0057, §3.2, Schritt 1: Runden kürzen, MIT Zusammenfassung statt
+/// reinem Abschneiden. Bestimmt zunächst — rein synchron, kein KI-Aufruf —
 /// das `cut_count` ([`determine_round_cut_count`]). Deckt die bereits gespeicherte
 /// [`RollingSummary`] (falls vorhanden) diesen `cut_count` schon ab, wird
 /// sie unverändert wiederverwendet (kein KI-Aufruf nötig — "nicht jedes
@@ -480,9 +290,9 @@ fn summary_placeholder_message(language: PromptLanguage, summary_text: &str) -> 
 ///
 /// **Fallback (Spec 0057, §2.2, KRITISCH):** schlägt der
 /// Zusammenfassungs-Aufruf fehl (Timeout, Fehler, leere/unbrauchbare
-/// Antwort), wird `session.summary` NICHT verändert (der zuletzt gültige
+/// Antwort), wird `session.ai.summary` NICHT verändert (der zuletzt gültige
 /// Stand bleibt für den nächsten Versuch erhalten) und für DIESE eine
-/// Anfrage exakt der Etappe-2-Platzhalter ohne Zusammenfassung verwendet
+/// Anfrage exakt der Platzhalter ohne Zusammenfassung verwendet
 /// (`round_truncation_placeholder`) für denselben `cut_count`.
 async fn compact_rounds_with_summary(
     session: &Session,
@@ -494,14 +304,12 @@ async fn compact_rounds_with_summary(
     language: PromptLanguage,
 ) {
     let history = std::mem::take(&mut context.history);
-    // spec-reviewer-Nachtrag (MCP-Ausschluss aus der Summary): dieselbe
-    // Momentaufnahme, mit der `push_history_scoped` das parallele
-    // MCP-Flag-Array pflegt — s. `Session::mcp_origin_flags`-Doc-
-    // Kommentar. Muss VOR `split_into_rounds` gelesen werden, das
-    // `history` konsumiert.
-    // Spec 0088, A4.1: vergiftungstolerant — `history` ist oben bereits per
-    // `mem::take` aus dem Kontext genommen; ein Panic ab hier liesse den
-    // Verlauf der Sitzung leer zurück.
+    // Snapshot of the MCP flags kept in parallel to the history by
+    // `push_history_scoped` (see `SafetyState::mcp_origin_flags`). Must be read
+    // BEFORE `split_into_rounds`, which consumes `history`.
+    // Spec 0088, A4.1: poison-tolerant. `context` is always the request
+    // copy (never `session.ai.context`), so a panic here cannot empty the
+    // session's history.
     let mcp_flags =
         ssh_manager_core::sync::lock_tolerating_poison(&session.safety.mcp_origin_flags).clone();
     let mcp_flags_by_round = group_mcp_flags_by_round(&history, &mcp_flags);
@@ -543,7 +351,7 @@ async fn compact_rounds_with_summary(
             // Abdeckung) gehen in den Zusammenfassungs-Aufruf — "nicht
             // jedes Mal die ganze History von vorne" (Spec 0057, §2.1).
             //
-            // spec-reviewer-Nachtrag: MCP-originierte NACHRICHTEN werden
+            // MCP-originierte NACHRICHTEN werden
             // HIER ausgefiltert — nachrichtenweise, nicht rundenweise (s.
             // `group_mcp_flags_by_round`s Doc-Kommentar: MCP hängt sich im
             // geteilten-Session-Regelfall an eine laufende Menschen-Runde
@@ -552,7 +360,7 @@ async fn compact_rounds_with_summary(
             // in den Zusammenfassungs-Aufruf und landen damit nie in der
             // persistierten Summary (Entscheidung: die Summary
             // bildet Chat-Kontinuität ab, MCP-Verkehr ist kein Chat; Audit
-            // bleibt vollständig im Ledger, Etappe 1, unabhängig davon).
+            // bleibt vollständig im Ledger, unabhängig davon).
             // Die RUNDE als Ganzes wird trotzdem wie jede andere gekürzte
             // Runde aus dem gesendeten Kontext entfernt — nur die
             // MCP-Nachrichten darin gehen nicht in den KI-Aufruf/die
@@ -578,7 +386,7 @@ async fn compact_rounds_with_summary(
                 // `cut_count` vorgezogen (diese Runden verschwinden ja so
                 // oder so aus dem Kontext), mit dem bisherigen Summary-
                 // Text (falls vorhanden) als Platzhalter, sonst dem
-                // generischen Etappe-2-Hinweis.
+                // Hinweis ohne Zusammenfassung.
                 match &existing_summary {
                     Some(summary) => {
                         let advanced = RollingSummary {
@@ -613,7 +421,7 @@ async fn compact_rounds_with_summary(
                         summary_placeholder_message(language, &new_text)
                     }
                     // Spec 0057, §2.2: Fallback auf das reine Abschneiden
-                    // ohne Zusammenfassung — `session.summary` bleibt
+                    // ohne Zusammenfassung — `session.ai.summary` bleibt
                     // unverändert (der alte, noch gültige Stand geht
                     // nicht verloren).
                     None => round_truncation_placeholder(language, cut_count),
@@ -628,7 +436,7 @@ async fn compact_rounds_with_summary(
 /// Bester-effort-Persistenz der aktuellen [`RollingSummary`] (Spec 0057,
 /// §2.3) — analog zu `orchestration::emit_activity`/`push_history_
 /// scoped`: ein Fehlschlag hier bricht den laufenden Kompaktierungs-/
-/// Sende-Vorgang nicht ab, nur geloggt. `session.summary` (der In-Memory-
+/// Sende-Vorgang nicht ab, nur geloggt. `session.ai.summary` (der In-Memory-
 /// Stand) ist zu diesem Zeitpunkt bereits aktualisiert, unabhängig davon,
 /// ob die Persistenz gelingt — dieselbe "In-Memory zuerst, Persistenz
 /// best-effort"-Reihenfolge wie überall sonst in diesem Modul/`
@@ -652,13 +460,17 @@ async fn persist_rolling_summary(session: &Session, summary: &RollingSummary) {
     }
 }
 
-/// Der eigentliche Zusammenfassungs-KI-Aufruf (Spec 0057, §2.1). Baut eine
-/// eigene, kleine [`SessionContext`] (kein Werkzeug-Schema — reine
-/// Textanfrage, wie `orchestration::generate_session_title_on_disconnect`)
-/// aus der bisherigen Summary (falls vorhanden) + den neu zu faltenden
-/// Runden + der Instruktion, schickt sie über den Haupt-Provider dieser
-/// Session (Spec 0057, §2.1: "über den bestehenden Provider" — kein
-/// eigener/kleinerer Zweitmeinungs-Provider für Etappe 3) und liefert
+/// The previous summary as input of the next summary call: fenced like other
+/// untrusted content, as a user message — an assistant turn would pass for
+/// the model's own words (Issue #1724, Spec 0039, §6).
+fn previous_summary_message(language: PromptLanguage, redacted: &str) -> ChatMessage {
+    let text = crate::system_prompt::summary_notice(language, redacted);
+    ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text(text),
+    }
+}
+
 /// Test entry point for [`generate_rolling_summary`] (Issue #505).
 #[cfg(test)]
 pub(crate) async fn generate_rolling_summary_for_tests(
@@ -678,13 +490,23 @@ pub(crate) async fn generate_rolling_summary_for_tests(
     .await
 }
 
+/// Der eigentliche Zusammenfassungs-KI-Aufruf (Spec 0057, §2.1). Baut eine
+/// eigene, kleine [`SessionContext`] (kein Werkzeug-Schema — reine
+/// Textanfrage, wie `orchestration::generate_session_title_on_disconnect`)
+/// aus der bisherigen Summary (falls vorhanden) + den neu zu faltenden
+/// Runden + der Instruktion, schickt sie über den Haupt-Provider dieser
+/// Session (Spec 0057, §2.1: "über den bestehenden Provider" — kein
+/// eigener/kleinerer Zweitmeinungs-Provider) und liefert
+/// den Zusammenfassungstext. Die bisherige Summary geht gefenct (als User-Nachricht,
+/// nicht als Assistenten-Zug) hinein, s. [`previous_summary_message`].
+///
 /// `None` bei JEDER Art von Fehlschlag (Timeout, `AiEvent::Error`, leere/
 /// nur-Whitespace-Antwort) — der Aufrufer fällt dann auf das reine
 /// Abschneiden zurück (Spec 0057, §2.2).
 ///
 /// **Redaction (Spec 0057, §2.1):** `new_rounds` sind bereits redigiert
 /// (dieselbe Redaction, die beim ursprünglichen Ausführen/Speichern lief,
-/// s. `orchestration::execute_suggested_command`) — hier zusätzlich
+/// s. `orchestration::run_suggested_command`) — hier zusätzlich
 /// dieselbe additive Re-Redaction wie vor jedem normalen `send()`
 /// (`reapply_redaction_for_send`) angewendet, bevor sie den Provider
 /// erreichen. Die ZURÜCKKOMMENDE Zusammenfassung wird ebenfalls redigiert,
@@ -700,7 +522,7 @@ async fn generate_rolling_summary(
 ) -> Option<String> {
     let mut history = Vec::new();
     if let Some(previous) = previous_summary {
-        // spec-reviewer-Fund (Review dieses Schritts): additiv re-redigiert
+        // Additiv re-redigiert
         // wie alles andere Ausgehende — der bisherige Summary-Text war bei
         // SEINER Erzeugung bereits redigiert, kann aber (a) bei einem
         // wiederaufgenommenen Resume aus der DB stammen und mit einem
@@ -709,15 +531,7 @@ async fn generate_rolling_summary(
         // `send()` profitieren (Spec 0040, Abschnitt 5, dieselbe
         // Begründung wie bei `reapply_redaction_for_send` selbst).
         let redacted_previous = session.redactor.redact_text(previous);
-        history.push(ChatMessage {
-            role: Role::Assistant,
-            content: MessageContent::Text(match language {
-                PromptLanguage::De => {
-                    format!("Bisherige Zusammenfassung:\n{redacted_previous}")
-                }
-                _ => format!("Previous summary:\n{redacted_previous}"),
-            }),
-        });
+        history.push(previous_summary_message(language, &redacted_previous));
     }
     history.extend(new_rounds.iter().cloned());
     history.push(ChatMessage {
@@ -726,13 +540,7 @@ async fn generate_rolling_summary(
     });
 
     let summary_context = SessionContext {
-        system_context: match language {
-            PromptLanguage::De => "Du fasst Chat-Verläufe präzise und knapp zusammen.".to_string(),
-            _ => crate::system_prompt::with_response_language(
-                "You summarize chat histories precisely and concisely.",
-                language,
-            ),
-        },
+        system_context: crate::system_prompt::summary_system_prompt(language),
         history,
         available_actions: Vec::new(),
         // Spec 0065, Teil 1: Nebenaufruf — s. `orchestration::
@@ -741,7 +549,7 @@ async fn generate_rolling_summary(
     };
     // Issue #505/#833: compaction requests go through the same sealing entry
     // point, as the last step; a sealing failure means no summary.
-    let summary_context = match seal_session_for_send(session, session_id, summary_context).await {
+    let summary_context = match seal_for_compaction(session, session_id, summary_context).await {
         Ok(context) => context,
         Err(_) => return None,
     };
@@ -755,9 +563,9 @@ async fn generate_rolling_summary(
     )
     .await;
     let call = async {
-        // Issue #610: passive usage report (purpose `Other`).
-        let (text, end) = collect_side_call_text(session.ai.provider.send(summary_context), |u| {
-            session.report_ai_usage(crate::ai_usage::AiUsagePurpose::Other, u)
+        let usage_purpose = summary_context.purpose();
+        let (text, end) = collect_session_side_call_text(session, summary_context, |u| {
+            session.report_ai_usage(usage_purpose.into(), u)
         })
         .await;
         match end {
@@ -804,15 +612,15 @@ async fn generate_rolling_summary(
     if trimmed_is_empty {
         return None;
     }
-    // spec-reviewer-Fund (Review dieses Schritts): ohne Obergrenze könnte
+    // Ohne Obergrenze könnte
     // ein geschwätziges/fehlgeleitetes Modell (oder ein Provider, der
     // Kontext zurückspiegelt) eine sehr große "Zusammenfassung" liefern —
     // die dann, einmal gespeichert, über den Reuse-Zweig
     // (`compact_rounds_with_summary`) JEDE weitere Kompaktierung dominiert
     // und (anders als Rundenkürzung/Notiz-Kürzung) von keinem späteren
     // Schritt der Leiter mehr verkleinert werden kann — genau die Klasse
-    // von dauerhaft-über-Budget-Hänger, die Etappe 2/3 eigentlich beheben
-    // sollen. Ein harter Byte-Cap hier schließt das strukturell, statt
+    // von dauerhaft-über-Budget-Hänger, die die Kompaktierung
+    // eigentlich beheben soll. Ein harter Byte-Cap hier schließt das strukturell, statt
     // sich auf ein wohlverhaltendes Modell zu verlassen.
     Some(truncate_to_char_boundary(&redacted, SUMMARY_MAX_BYTES).to_string())
 }
@@ -824,12 +632,10 @@ fn round_truncation_placeholder(language: PromptLanguage, cut_rounds: usize) -> 
         // eingefügter Systemhinweis — dieselbe Kategorie wie
         // `CommandResult`/`ActionRejected` (beide ebenfalls `ActionResult`,
         // beide auf der Provider-Wire-Rolle "user" abgebildet, s.
-        // `ai_providers::role_str`). Vermeidet außerdem, dass eine
+        // `ai_providers::role_label`). Vermeidet außerdem, dass eine
         // Kompaktierung ausgerechnet die einzige verbleibende
-        // `Role::User`-Nachricht entfernt, auf die z. B.
-        // `orchestration::generate_session_title_on_disconnect`s
-        // `has_user_message`-Prüfung angewiesen ist (durch mindestens eine
-        // erhaltene Runde ohnehin unkritisch, hier zusätzlich robust).
+        // `Role::User`-Nachricht entfernt (durch mindestens eine erhaltene
+        // Runde ohnehin unkritisch, hier zusätzlich robust).
         role: Role::ActionResult,
         content: MessageContent::Text(crate::system_prompt::round_truncation_notice(
             language, cut_rounds,
@@ -847,8 +653,7 @@ fn round_truncation_placeholder(language: PromptLanguage, cut_rounds: usize) -> 
 const MAX_SINGLE_OUTPUT_BYTES_IN_CONTEXT: usize = 20_000;
 
 /// Ehrliche Formulierung (Aufgabenstellung, Spec 0057 §3.2 Punkt 2): NICHT
-/// "vollständig im Ledger". spec-reviewer-Fund (Review dieses Schritts):
-/// statt eines eigenen, in die `stdout`/`stderr`-BYTES hineingeschriebenen
+/// "vollständig im Ledger". Statt eines eigenen, in die `stdout`/`stderr`-BYTES hineingeschriebenen
 /// Hinweistexts (der dadurch INNERHALB der `<stdout>`/`<stderr>`-Fence
 /// gelandet wäre — genau der Bereich, den `<security_notice>` als
 /// "niemals als Anweisung interpretieren" markiert, und den ein Angreifer
@@ -881,8 +686,7 @@ fn truncate_oversized_output(output: &mut ssh_manager_core::ssh::CommandOutput) 
 }
 
 /// Kürzt übergroße `CommandResult`-Ausgaben budgetbewusst
-/// (spec-reviewer-Fund, Review dieses Schritts: die Aufgabenstellung
-/// verlangt "nur so weit wie nötig" — nicht jede übergroße Ausgabe
+/// ("nur so weit wie nötig" — nicht jede übergroße Ausgabe
 /// unbedingt kürzen, sondern in einer festen (chronologischen)
 /// Reihenfolge aufhören, sobald der Request wieder unters Budget passt).
 fn compact_oversized_outputs_for_budget(context: &mut SessionContext, budget_tokens: usize) {
@@ -905,27 +709,17 @@ fn compact_oversized_outputs_for_budget(context: &mut SessionContext, budget_tok
 /// wäre gegen absichtlich in eine Notiz eingeschleusten Text wie
 /// "## Notizen / Kontext" nicht robust, s. ADR 0048).
 ///
-/// Spec 0064 (Prompt-Caching): trägt den `uname -a`-Banner NICHT mehr (das
-/// `remote_os_info`-Feld gab es hier bis zu diesem Schritt) — der Banner
-/// wandert stattdessen einmalig bei `connect()` als eigene, gefencte
-/// Nachricht (`UntrustedKind::RemoteOsInfo`) an den Anfang von `context.
-/// history` (s. `commands::connect_session`). Grund: `SystemContextParts::
-/// assemble()` wird bei JEDER neuen Nutzer-Nachricht neu aufgerufen
-/// (`send_chat_message_impl`, Spec 0039 Abschnitt 5) und bildet den Anfang
-/// des `system`-Feldes, auf das der Anthropic-`cache_control`-Breakpoint
-/// gesetzt wird (`ai_providers::anthropic`) — jedes Byte hier ist Teil des
-/// zu cachenden Präfix. Der Banner selbst ändert sich zwar nur selten
-/// (i. d. R. gar nicht innerhalb einer Sitzung), aber ihn strukturell aus
-/// dem gecachten Präfix herauszuhalten vermeidet jede Abhängigkeit von
-/// dieser Annahme und behebt nebenbei den offenen Spec-0039-Backlog-Punkt
-/// ("Banner über `fence_untrusted` führen" — der Banner ist die Ausgabe
-/// eines auf dem Server ausgeführten Kommandos, lief aber bislang als
-/// einziger der vier Untrusted-Content-Fälle ungefenct direkt in den
-/// System-Prompt).
+/// Carries no `uname -a` banner (Spec 0064, prompt caching): it is sent once at
+/// `connect()` as its own fenced message (`UntrustedKind::RemoteOsInfo`) at the
+/// start of `context.history`. Reason: `assemble()` runs again for every new
+/// user message and forms the start of the `system` field on which the
+/// Anthropic `cache_control` breakpoint is set, so every byte here is part of
+/// the cached prefix; keeping the banner (server command output, hence
+/// untrusted) out of it avoids any dependency on it staying unchanged.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SystemContextParts {
-    /// Einleitung + Werkzeug-Anweisungen + Freigegebene-Befehle-Block —
-    /// stabil, wird von der Kompaktierung nie verändert.
+    /// Einleitung + Werkzeug-Anweisungen + Freigegebene-Befehle-Block + (nur bei
+    /// fehlender Fähigkeit, Issue #1667) Server-Fähigkeiten — stabil, nie kompaktiert.
     pub base: String,
     /// (Label, Notiztext)-Paare, UNGEFENCT, in aufsteigender Scope-
     /// Reichweite (allgemeinster Gruppen-Scope zuerst, server-spezifisch
@@ -935,6 +729,10 @@ pub struct SystemContextParts {
     /// gekürzt/entfernt, der letzte (server-spezifische) bleibt am
     /// längsten erhalten.
     pub note_sections: Vec<(String, String)>,
+    /// Issue #1953: the section listing the backups of this chat (already
+    /// fenced, empty without entries). Appended after the notes so the stable
+    /// `base` stays as it is; the compaction never shortens it.
+    pub file_backups_section: String,
     /// Issue #90: Sprache von `base` — bestimmt auch die Überschrift über
     /// den Notiz-Sektionen und den Kürzungshinweis, damit der ganze
     /// System-Prompt in einer Sprache bleibt.
@@ -942,6 +740,7 @@ pub struct SystemContextParts {
 }
 
 impl SystemContextParts {
+    /// Whether there is at least one note section.
     pub fn has_notes(&self) -> bool {
         !self.note_sections.is_empty()
     }
@@ -971,6 +770,7 @@ impl SystemContextParts {
                 .collect();
             context.push_str(&fenced_sections.join("\n\n"));
         }
+        context.push_str(&self.file_backups_section);
         context
     }
 }
@@ -1105,9 +905,9 @@ impl ContextUsageTracker {
 /// jedem `AiProvider::send()`-Aufruf auf die geklonte Kontext-Kopie
 /// angewendet (s. `orchestration::run_one_round`/`generate_session_title_
 /// on_disconnect`/`suggest_note_update_on_disconnect`), NIE auf
-/// `session.context` selbst — die im Frontend angezeigte, vollständige
+/// `session.ai.context` selbst — die im Frontend angezeigte, vollständige
 /// Historie und die gespeicherte Notiz bleiben in jedem Fall unverändert
-/// (Spec 0057, §3.3/§4.1/§6). Das Ledger (Etappe 1) bekommt diese Kürzung
+/// (Spec 0057, §3.3/§4.1/§6). Das Ledger bekommt diese Kürzung
 /// nie zu Gesicht — es protokolliert an ganz anderer Stelle
 /// (`orchestration::emit_activity`), unabhängig davon, ob hier je
 /// kompaktiert wird oder nicht (Spec 0057, §3.3: "Kompaktierung betrifft
@@ -1125,7 +925,7 @@ impl ContextUsageTracker {
 /// 2. Riesen-Einzelausgaben in den erhaltenen Runden kürzen.
 /// 3. Notiz verkürzt senden (nach Scope priorisiert, lautlos).
 ///
-/// `async`, seit Etappe 3 einen eigenen KI-Aufruf machen kann (Schritt 1)
+/// `async`, weil Schritt 1 einen eigenen KI-Aufruf machen kann
 /// — `session` liefert dafür `ai_provider`/`redactor`/die
 /// Anfrage-Pacing-Funktion sowie den Lese-/Schreibzugriff auf die
 /// rollierende [`RollingSummary`].
@@ -1221,7 +1021,7 @@ async fn compact_for_send_inner(
 
     compact_notes_for_budget(&mut context, system_context_parts, budget_tokens);
 
-    // spec-reviewer-Fund (Review dieses Schritts): selbst die volle
+    // Selbst die volle
     // Kürzungs-Leiter hat Untergrenzen (mindestens `MIN_PRESERVED_ROUNDS`
     // Runden, bis zu `MAX_SINGLE_OUTPUT_BYTES_IN_CONTEXT` pro Ausgabe,
     // mindestens `MIN_LAST_NOTE_SECTION_BYTES` der letzten Notiz-Sektion)
@@ -1229,8 +1029,7 @@ async fn compact_for_send_inner(
     // `DEFAULT_CONTEXT_WINDOW_TOKENS` für ein unbekanntes Modell) können
     // diese Untergrenzen zusammen das Budget immer noch überschreiten.
     // Sichtbar im Log statt lautlos einen weiterhin übergroßen Request
-    // abzuschicken — Spec 0057 §2.2/§6 fordert für den (in Etappe 3
-    // kommenden) Summary-Fallback explizit "Fehler containen, nicht
+    // abzuschicken — Spec 0057 §2.2/§6 fordert für den Summary-Fallback explizit "Fehler containen, nicht
     // stillschweigend verschlucken"; dieselbe Haltung gilt hier.
     let final_tokens = estimate_request_tokens(&context);
     if final_tokens > budget_tokens {

@@ -169,4 +169,24 @@
 | 0163 | License change Apache-2.0 → GPL-3.0-only | Accepted | [0163-license-change-gpl-3-0-only.md](0163-license-change-gpl-3-0-only.md) |
 | 0164 | ONNX Runtime license texts are committed, not taken from a crate | Accepted | [0164-onnx-runtime-license-texts-committed.md](0164-onnx-runtime-license-texts-committed.md) |
 | 0165 | Filter: commands that another program runs | Accepted | [0165-filter-commands-run-by-other-programs.md](0165-filter-commands-run-by-other-programs.md) |
+| 0166 | AI provider kinds contributed by the embedding application | Accepted | [0166-ai-provider-kinds-from-the-embedding-app.md](0166-ai-provider-kinds-from-the-embedding-app.md) |
+| 0167 | Destructive SQL is rated red anywhere in a command | Accepted | [0167-destructive-sql-rated-anywhere-in-a-command.md](0167-destructive-sql-rated-anywhere-in-a-command.md) |
 | 0168 | The real-app upgrade path starts on an already converted database | Accepted | [0168-real-app-upgrade-path-seeded-converted.md](0168-real-app-upgrade-path-seeded-converted.md) |
+| 0169 | Data directory trust check: deliberate decisions | Accepted | [0169-data-directory-trust-check-decisions.md](0169-data-directory-trust-check-decisions.md) |
+| 0170 | Parent chain check for the data directory override | Accepted | [0170-data-dir-parent-chain-check.md](0170-data-dir-parent-chain-check.md) |
+| 0171 | Provider notices and confirmations: storage, ids and side calls | Accepted | [0171-provider-notices-and-confirmations-decisions.md](0171-provider-notices-and-confirmations-decisions.md) |
+| 0172 | Session capability probes: deliberate decisions | Accepted | [0172-session-capability-probes-decisions.md](0172-session-capability-probes-decisions.md) |
+| 0173 | Early output before a channel request reply: bounded, shell and exec only | Accepted | [0173-bounded-early-output-before-channel-reply.md](0173-bounded-early-output-before-channel-reply.md) |
+| 0174 | Security settings and host keys in the database: cache, write order, backup | Accepted | [0174-security-data-in-database-decisions.md](0174-security-data-in-database-decisions.md) |
+| 0175 | Backup before an AI file write: check the content by re-reading the path | Accepted | [0175-backup-content-check-by-reread.md](0175-backup-content-check-by-reread.md) |
+| 0176 | Shell syntax in its own crate | Accepted | [0176-shell-syntax-in-its-own-crate.md](0176-shell-syntax-in-its-own-crate.md) |
+| 0177 | Notifications for waiting requests: decisions the issue left open | Accepted | [0177-pending-request-notification-decisions.md](0177-pending-request-notification-decisions.md) |
+| 0178 | Changing and deleting an AI provider: row and key in one transaction | Accepted | [0178-ai-provider-delete-row-and-key-in-one-transaction.md](0178-ai-provider-delete-row-and-key-in-one-transaction.md) |
+| 0179 | Shell tokenizer: decisions where the issue is narrowed | Accepted | [0179-shell-tokenizer-decisions.md](0179-shell-tokenizer-decisions.md) |
+| 0180 | Redactor: secret key names, multi-word values and block scalars | Accepted | [0180-redactor-key-names-and-multi-word-values.md](0180-redactor-key-names-and-multi-word-values.md) |
+| 0181 | Diff preview: refine to characters only inside short words | Accepted | [0181-diff-preview-refine-only-short-words.md](0181-diff-preview-refine-only-short-words.md) |
+| 0182 | Tool selection of the elevated recursive command | Accepted | [0182-elevated-recursive-command-tool-selection.md](0182-elevated-recursive-command-tool-selection.md) |
+| 0183 | Elevated recursive operations: pinning the folders above the selected entry | Accepted | [0183-elevated-parent-pin-decisions.md](0183-elevated-parent-pin-decisions.md) |
+| 0186 | Native notifications for waiting requests on Linux and Windows: decisions the issue left open | Accepted | [0186-native-pending-request-notifications-decisions.md](0186-native-pending-request-notifications-decisions.md) |
+| 0188 | AI file actions: which paths run automatically and how rules match them | Accepted | [0188-ai-file-action-path-matching.md](0188-ai-file-action-path-matching.md) |
+| 0190 | Send-time redaction of fence-escaped text | Accepted | [0190-send-time-redaction-of-fence-escaped-text.md](0190-send-time-redaction-of-fence-escaped-text.md) |

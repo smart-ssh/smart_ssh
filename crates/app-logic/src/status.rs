@@ -19,7 +19,7 @@ pub enum ConnectionStatus {
     /// `app_shell::commands::connect`), taucht aber über
     /// `SessionManager.pending_connections` trotzdem in der Momentaufnahme
     /// auf. Wird **nie** über `connection-status-changed` gesendet (dieses
-    /// Event kennt nur den Übergang Connected/Disconnected) — nur als
+    /// Event trägt nur Connected, Reconnecting und Disconnected) — nur als
     /// `SessionSummaryDto`-Feld relevant.
     AwaitingHostKey,
 }

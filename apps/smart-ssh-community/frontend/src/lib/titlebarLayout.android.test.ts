@@ -28,6 +28,7 @@ describe("Android (Spec 0114)", () => {
       externalEditor: false,
       downloadWithoutPicker: false,
       keyFilePath: false,
+      windowAttention: false,
     });
   });
 
@@ -43,6 +44,7 @@ describe("Android (Spec 0114)", () => {
         externalEditor: true,
         downloadWithoutPicker: true,
         keyFilePath: true,
+        windowAttention: true,
       });
     }
   });

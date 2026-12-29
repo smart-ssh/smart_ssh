@@ -1,8 +1,8 @@
 //! Backslash escapes, `#` comments, line continuations and substitutions.
-//! The segment scanner used to track quotes only, so an escaped quote, a
-//! quote inside a comment or a backslash-newline made it see different
-//! commands than the shell runs; a substitution was not read as a command
-//! list of its own.
+//! A scanner that tracked quotes only would see different commands than the
+//! shell runs for an escaped quote, a quote inside a comment or a
+//! backslash-newline, and would not read a substitution as a command list of
+//! its own.
 
 use super::*;
 /// The four inputs that hid a command from the scanner. Each one runs
@@ -170,11 +170,12 @@ fn nested_single_quotes(inner: &str, levels: usize) -> String {
 /// `AutoExec` under a matching Allow rule, and a deny rule behind it wins.
 #[tokio::test]
 async fn test_adv_plain_escapes_follow_the_rules() {
+    // `*` also covers the program `find` starts, which `find *` does not.
     let cases = [
         ("echo *", "echo a\\ b".to_string()),
         ("echo *", "echo 'it'\\''s'".to_string()),
-        ("find *", "find . -exec ls {} \\;".to_string()),
-        ("find *", "find /tmp -name x -exec cat {} \\;".to_string()),
+        ("*", "find . -exec ls {} \\;".to_string()),
+        ("*", "find /tmp -name x -exec cat {} \\;".to_string()),
         ("ls *", "ls my\\ dir".to_string()),
         // bash prints "; rm -rf /" here, it runs no rm.
         ("echo *", "echo \\; rm -rf /".to_string()),
@@ -242,7 +243,7 @@ async fn test_adv_comment_after_closing_paren_hides_rm() {
 }
 
 /// Inside `"$(...)"` bash reads a new command list, with its own quotes and
-/// comments. The double quote used to end at the first inner `"`, and the
+/// comments. The double quote must not end at the first inner `"`, nor the
 /// substitution at the first `)`, quoted or not.
 #[tokio::test]
 async fn test_adv_quotes_and_comments_inside_quoted_substitution() {

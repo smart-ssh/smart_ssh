@@ -10,13 +10,17 @@ use std::thread::JoinHandle;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, Sample, SampleFormat};
 
-/// Whisper expects 16 kHz mono.
+/// Both engines (Whisper, Parakeet) expect 16 kHz mono.
 pub const TARGET_RATE: u32 = 16_000;
 
+/// Why opening the input device failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureError {
+    /// No input device, or the audio host is unavailable.
     NoDevice,
+    /// The system denied microphone access.
     PermissionDenied,
+    /// Anything else (unsupported sample format, stream setup failed).
     Failed,
 }
 

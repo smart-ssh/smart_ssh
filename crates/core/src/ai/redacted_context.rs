@@ -3,10 +3,13 @@
 //!
 //! A raw [`SessionContext`] has public fields and can be built anywhere. This
 //! wrapper has private fields and no `Deserialize`/`Default`, so a request can
-//! only come from one of two constructors:
+//! only come from one of two constructors (plus the test-only ones):
 //!
 //! - [`RedactedContext::seal`]: the general entry point. Seals extension
 //!   parts, then re-applies redaction to every part of the history.
+//!   [`RedactedContext::seal_with_text_boundary`] is the same path with one
+//!   extra parameter (a split point inside a text), not a separate one.
+//!   [`RedactedContext::seal_plain`] is the same without an extension sealer.
 //! - [`RedactedContext::unredacted_command_for_second_opinion`]: the single
 //!   named exception (see its doc comment).
 //!
@@ -24,9 +27,13 @@
 //! ```
 
 use std::convert::Infallible;
+use std::ops::Range;
 
 use super::fence_markers;
-use super::redactor::OutputRedactor;
+use super::fencing;
+use super::redactor::{OutputRedactor, REDACTED_PLACEHOLDER};
+use super::request_meta::{AiRequestPurpose, RequestMeta};
+use super::terminal_escapes;
 use super::types::{
     ActionSchema, ChatMessage, MessageContent, SessionContext, WebActivity, WebSource,
 };
@@ -48,8 +55,8 @@ pub trait ExtensionSealer: Sync {
 }
 
 /// Sealer for requests that carry no extension content: history passes
-/// through unchanged (extension parts, if any, still get the placeholder-only
-/// label redaction in [`RedactedContext::seal`]).
+/// through unchanged (extension parts, if any, still get their label redacted
+/// in [`RedactedContext::seal`]).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoExtensionSealer;
 
@@ -71,6 +78,8 @@ impl ExtensionSealer for NoExtensionSealer {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RedactedContext {
     inner: SessionContext,
+    /// Issue #1638: request metadata, never content.
+    meta: RequestMeta,
 }
 
 impl RedactedContext {
@@ -80,8 +89,37 @@ impl RedactedContext {
     /// the history is redacted again (additive only, invariant 11).
     pub async fn seal<S: ExtensionSealer + ?Sized>(
         context: SessionContext,
+        meta: RequestMeta,
         redactor: &dyn OutputRedactor,
         sealer: &S,
+    ) -> Result<Self, S::Error> {
+        Self::seal_inner(context, meta, redactor, sealer, None).await
+    }
+
+    /// [`RedactedContext::seal`] with a hard boundary at byte `boundary` of
+    /// each text message (the `\n` joining stdout and stderr of the injection
+    /// check, Issue #2341): a text with a `\n` at that byte is redacted in
+    /// the two parts on either side, so no pattern matches across the
+    /// boundary, exactly like the AI context redacts the streams one by one.
+    /// The boundary byte is kept. Every other step is that of `seal`; a
+    /// `boundary` that is not a `\n` on a char boundary of a text redacts that
+    /// text as a whole.
+    pub async fn seal_with_text_boundary<S: ExtensionSealer + ?Sized>(
+        context: SessionContext,
+        meta: RequestMeta,
+        redactor: &dyn OutputRedactor,
+        sealer: &S,
+        boundary: usize,
+    ) -> Result<Self, S::Error> {
+        Self::seal_inner(context, meta, redactor, sealer, Some(boundary)).await
+    }
+
+    async fn seal_inner<S: ExtensionSealer + ?Sized>(
+        context: SessionContext,
+        meta: RequestMeta,
+        redactor: &dyn OutputRedactor,
+        sealer: &S,
+        boundary: Option<usize>,
     ) -> Result<Self, S::Error> {
         let SessionContext {
             system_context,
@@ -91,14 +129,26 @@ impl RedactedContext {
         } = context;
         let history = sealer.seal_extensions(history, redactor).await?;
         Ok(Self {
+            meta,
             inner: SessionContext {
                 // Deliberately not redacted (THREAT-MODEL.md §2).
                 system_context,
-                history: reapply_redaction_for_send(history, redactor),
+                history: reapply_redaction(history, redactor, boundary),
                 available_actions,
                 max_tokens_hint,
             },
         })
+    }
+
+    /// [`RedactedContext::seal`] for requests without extension content (no
+    /// session): cannot fail.
+    pub async fn seal_plain(
+        context: SessionContext,
+        meta: RequestMeta,
+        redactor: &dyn OutputRedactor,
+    ) -> Self {
+        let Ok(sealed) = Self::seal(context, meta, redactor, &NoExtensionSealer).await;
+        sealed
     }
 
     /// The single named exception to [`RedactedContext::seal`]: the risk second
@@ -112,6 +162,7 @@ impl RedactedContext {
         max_tokens_hint: Option<u32>,
     ) -> Self {
         Self {
+            meta: RequestMeta::new(AiRequestPurpose::RiskSecondOpinion, None),
             inner: SessionContext {
                 system_context: system_prompt,
                 history: vec![ChatMessage {
@@ -124,10 +175,49 @@ impl RedactedContext {
         }
     }
 
+    /// Appends app-authored instruction text to the system context (issue
+    /// #1637: the text-action fallback wrapper adds its marker format
+    /// description). Like the system context itself this text is not
+    /// redacted; the history is untouched, so nothing unredacted is added.
+    pub fn with_system_text_appended(mut self, text: &str) -> Self {
+        self.inner.system_context.push_str(text);
+        self
+    }
+
+    /// Issue #1637: the same context without the structured action schemas
+    /// (a text-only provider behind the fallback wrapper does not send them).
+    pub fn without_available_actions(mut self) -> Self {
+        self.inner.available_actions.clear();
+        self
+    }
+
     /// Test-only: wraps a context without redaction.
     #[cfg(any(test, feature = "test-support"))]
     pub fn for_tests(context: SessionContext) -> Self {
-        Self { inner: context }
+        Self {
+            inner: context,
+            meta: RequestMeta::other(),
+        }
+    }
+
+    /// Test-only: the same request with other metadata.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_meta_for_tests(mut self, meta: RequestMeta) -> Self {
+        self.meta = meta;
+        self
+    }
+
+    /// Issue #1638: why this request is made and for which saved chat session.
+    pub fn meta(&self) -> RequestMeta {
+        self.meta
+    }
+
+    pub fn purpose(&self) -> AiRequestPurpose {
+        self.meta.purpose
+    }
+
+    pub fn chat_session_id(&self) -> Option<uuid::Uuid> {
+        self.meta.chat_session_id
     }
 
     pub fn system_context(&self) -> &str {
@@ -182,10 +272,196 @@ pub fn redact_web_activity(activity: WebActivity, redactor: &dyn OutputRedactor)
     }
 }
 
+/// How many escaping levels [`redact_segment`] looks through: a summary the
+/// model wrote from fenced text carries the escaped form of a secret and is
+/// escaped once more when it is fenced again.
+const FENCE_ESCAPE_DEPTH: usize = 3;
+
+/// A rule may write a few characters of its own in front of a placeholder
+/// (`key=` for `key: `). [`find_piece`] tries the `MAX_RULE_TEXT` longest
+/// prefixes of a piece, so it skips up to `MAX_RULE_TEXT - 1` characters.
+const MAX_RULE_TEXT: usize = 64;
+
+/// The first place in `text` of the whole `piece`, however far off: a short
+/// prefix such as a line break would otherwise match inside a long masked
+/// block in front of it. Only if the whole piece occurs nowhere: the first
+/// place of its longest shortened prefix (see [`MAX_RULE_TEXT`]) that occurs
+/// close by, looked for in a growing window so that a prefix close by does not
+/// cost a scan of the whole text for every length.
+fn find_piece<'p>(text: &str, piece: &'p str) -> Option<(&'p str, usize)> {
+    if let Some(at) = text.find(piece) {
+        return Some((piece, at));
+    }
+    let mut window = piece.len() + 1024;
+    loop {
+        let mut end = window.min(text.len());
+        while !text.is_char_boundary(end) {
+            end += 1;
+        }
+        let found = piece
+            .char_indices()
+            .map(|(at, _)| &piece[..at])
+            .rev()
+            .take(MAX_RULE_TEXT - 1)
+            .filter(|prefix| !prefix.is_empty())
+            .find_map(|prefix| Some((prefix, text[..end].find(prefix)?)));
+        if found.is_some() || end == text.len() {
+            return found;
+        }
+        window *= 8;
+    }
+}
+
+/// Redacts one segment of text. Content fenced at ingest (summary, remote
+/// file, server text, OS banner) is stored with `&`, `<` and `>` escaped, so
+/// a secret that contains one of them only matches in its decoded form
+/// (Issue #2363). The segment is therefore redacted as it is (the plain pass)
+/// and, separately, as its entity-decoded view. Both read the unredacted text,
+/// so neither can cut a match of the other short.
+///
+/// The redactor removes terminal escape sequences (issue #1605), so the view
+/// is decoded from, and the masks are located in, the segment without them.
+///
+/// The result is the plain pass's when the view masks nothing (or, with only
+/// one level, gives the same text). Otherwise it is the segment, without its
+/// escape sequences, with everything masked that either of the two masks; the
+/// rest keeps its stored, escaped form.
+fn redact_segment(segment: &str, redactor: &dyn OutputRedactor) -> String {
+    let plain = redactor.redact_text(segment);
+    let text = terminal_escapes::strip(segment.as_bytes());
+    let (decoded, sources) = fencing::decode_prompt_fence(&text);
+    if decoded == text {
+        return plain;
+    }
+    // Same result on the only further level: keep the plain pass's text.
+    if fencing::decode_prompt_fence(&decoded).0 == decoded
+        && redactor.redact_text(&decoded) == fencing::decode_prompt_fence(&plain).0
+    {
+        return plain;
+    }
+    let view = masked_in_views(&decoded, redactor, FENCE_ESCAPE_DEPTH - 1);
+    if !view.contains(&true) {
+        return plain;
+    }
+    let mut masked = masked_bytes(&text, &plain);
+    project_mask(&view, &sources, &mut masked);
+
+    let mut result = String::with_capacity(text.len());
+    let mut in_run = false;
+    for (at, c) in text.char_indices() {
+        if !masked[at] {
+            result.push(c);
+        } else if !in_run {
+            result.push_str(REDACTED_PLACEHOLDER);
+        }
+        in_run = masked[at];
+    }
+    result
+}
+
+/// Per byte of `text`: masked in `text` itself or in one of up to `depth`
+/// further entity-decoded views of it.
+fn masked_in_views(text: &str, redactor: &dyn OutputRedactor, depth: usize) -> Vec<bool> {
+    let mut masked = masked_bytes(text, &redactor.redact_text(text));
+    if depth > 0 {
+        let (decoded, sources) = fencing::decode_prompt_fence(text);
+        if decoded != text {
+            let view = masked_in_views(&decoded, redactor, depth - 1);
+            project_mask(&view, &sources, &mut masked);
+        }
+    }
+    masked
+}
+
+/// Marks in `masked` every source byte of a byte marked in `view`; a decoded
+/// character stands for its whole entity.
+fn project_mask(view: &[bool], sources: &[Range<usize>], masked: &mut [bool]) {
+    for (_, source) in view.iter().zip(sources).filter(|(hit, _)| **hit) {
+        masked[source.clone()].fill(true);
+    }
+}
+
+/// Per byte of `input`: not certainly left over in `redacted`. The redactor
+/// only hands out text, so the text between the placeholders is located in
+/// `input` again; a piece that fits in more than one place counts as masked.
+/// Errs towards masking: what cannot be placed counts as masked, and a changed
+/// result without a placeholder masks everything. `input` must be free of
+/// terminal escape sequences, which the redactor removes from its result.
+fn masked_bytes(input: &str, redacted: &str) -> Vec<bool> {
+    if input == redacted {
+        return vec![false; input.len()];
+    }
+    let mut masked = vec![true; input.len()];
+    let mut pieces: Vec<&str> = redacted.split(REDACTED_PLACEHOLDER).collect();
+    let (Some(last), false) = (pieces.pop(), pieces.is_empty()) else {
+        return masked;
+    };
+    let first = pieces.remove(0);
+
+    let head: usize = input
+        .chars()
+        .zip(first.chars())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum();
+    let tail: usize = input[head..]
+        .chars()
+        .rev()
+        .zip(last.chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum();
+    let end = input.len() - tail;
+    masked[..head].fill(false);
+    masked[end..].fill(false);
+
+    // Earliest place of every middle piece, front to back …
+    let mut from = head;
+    let mut earliest = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        if let Some((piece, at)) = find_piece(&input[from..end], piece) {
+            earliest.push((piece, from + at));
+            from += at + piece.len();
+        }
+    }
+    // … and the latest, back to front: certain where both agree.
+    let mut to = end;
+    for (piece, at) in earliest.into_iter().rev() {
+        let Some(latest) = input[..to].rfind(piece) else {
+            break;
+        };
+        if latest == at {
+            masked[at..at + piece.len()].fill(false);
+        }
+        to = latest;
+    }
+    masked
+}
+
+/// Redacts `text` in two parts around a `\n` at byte `boundary`, otherwise as
+/// a whole; both go through [`redact_text_preserving_fence_markers`].
+fn redact_text_at_boundary(
+    text: &str,
+    redactor: &dyn OutputRedactor,
+    boundary: Option<usize>,
+) -> String {
+    match boundary {
+        Some(at) if text.as_bytes().get(at) == Some(&b'\n') => {
+            let (head, tail) = text.split_at(at);
+            format!(
+                "{}\n{}",
+                redact_text_preserving_fence_markers(head, redactor),
+                redact_text_preserving_fence_markers(&tail[1..], redactor),
+            )
+        }
+        _ => redact_text_preserving_fence_markers(text, redactor),
+    }
+}
+
 /// Splits `text` at every known fence marker, redacts only the segments in
 /// between and re-inserts the markers unchanged, so a redaction pattern can
 /// never match across a fence boundary. Without a marker this equals a single
-/// `redactor.redact_text(text)`.
+/// [`redact_segment`] of `text`.
 fn redact_text_preserving_fence_markers(text: &str, redactor: &dyn OutputRedactor) -> String {
     let markers = fence_markers();
     let mut result = String::new();
@@ -200,12 +476,12 @@ fn redact_text_preserving_fence_markers(text: &str, redactor: &dyn OutputRedacto
         match earliest {
             Some((idx, marker)) => {
                 let (before, after) = remaining.split_at(idx);
-                result.push_str(&redactor.redact_text(before));
+                result.push_str(&redact_segment(before, redactor));
                 result.push_str(marker);
                 remaining = &after[marker.len()..];
             }
             None => {
-                result.push_str(&redactor.redact_text(remaining));
+                result.push_str(&redact_segment(remaining, redactor));
                 break;
             }
         }
@@ -218,6 +494,9 @@ fn redact_text_preserving_fence_markers(text: &str, redactor: &dyn OutputRedacto
 /// (Spec 0040, Abschnitt 5; invariant 11). Exhaustive `match` over
 /// `MessageContent`: a new variant forces a decision here.
 ///
+/// Each segment is also redacted as its entity-decoded view, see
+/// [`redact_segment`].
+///
 /// Fencing safety: segments are redacted between fence markers only (see
 /// [`redact_text_preserving_fence_markers`]). Known, deliberately unclosed
 /// residual gap: plain chat text that happens to contain a marker-like
@@ -229,14 +508,33 @@ pub fn reapply_redaction_for_send(
     history: Vec<ChatMessage>,
     redactor: &dyn OutputRedactor,
 ) -> Vec<ChatMessage> {
+    reapply_redaction(history, redactor, None)
+}
+
+/// [`reapply_redaction_for_send`], optionally redacting each `Text` in two
+/// parts at byte `boundary` when a `\n` sits there (Issue #2341).
+fn reapply_redaction(
+    history: Vec<ChatMessage>,
+    redactor: &dyn OutputRedactor,
+    boundary: Option<usize>,
+) -> Vec<ChatMessage> {
     history
         .into_iter()
+        // Issue #1639: provider activity is display only, never model input.
+        .filter(|message| !matches!(message.content, MessageContent::ProviderActivity(_)))
         .map(|message| ChatMessage {
             role: message.role,
             content: match message.content {
+                // Unreachable after the filter above; kept as a pass-through so
+                // a future change of the filter cannot panic here.
+                other @ MessageContent::ProviderActivity(_) => other,
                 MessageContent::Text(text) => {
-                    MessageContent::Text(redact_text_preserving_fence_markers(&text, redactor))
+                    MessageContent::Text(redact_text_at_boundary(&text, redactor, boundary))
                 }
+                // Issue #2247: like `Text`, redacted again on every send.
+                MessageContent::ActionError(text) => MessageContent::ActionError(
+                    redact_text_preserving_fence_markers(&text, redactor),
+                ),
                 MessageContent::CommandResult {
                     command,
                     output,
@@ -308,6 +606,64 @@ mod tests {
         }
     }
 
+    fn sealed_first_text(sealed: RedactedContext) -> String {
+        let MessageContent::Text(t) = &sealed.history()[0].content else {
+            panic!("expected text");
+        };
+        t.clone()
+    }
+
+    fn meta() -> RequestMeta {
+        RequestMeta::new(AiRequestPurpose::InjectionCheck, None)
+    }
+
+    /// Issue #2341: `api-key:` + newline + value matches in one text, but not
+    /// when the text is split at the boundary.
+    #[tokio::test]
+    async fn seal_text_with_boundary_does_not_match_across_the_boundary() {
+        let joined = "log api-key:\nVISIBLE-VALUE";
+        let at = joined.find('\n').unwrap();
+        let split = RedactedContext::seal_with_text_boundary(
+            context(vec![text(joined)]),
+            meta(),
+            &DefaultOutputRedactor::new(),
+            &NoExtensionSealer,
+            at,
+        )
+        .await
+        .unwrap();
+        assert_eq!(sealed_first_text(split), joined);
+        let whole = reapply_redaction_for_send(vec![text(joined)], &DefaultOutputRedactor::new());
+        let MessageContent::Text(whole) = &whole[0].content else {
+            panic!("expected text");
+        };
+        assert!(
+            !whole.contains("VISIBLE-VALUE"),
+            "premise: whole text matches"
+        );
+    }
+
+    /// A boundary that is not a `\n` (or out of range) redacts the whole text.
+    #[tokio::test]
+    async fn seal_text_with_boundary_falls_back_to_whole_text_redaction() {
+        let joined = "log api-key:\nSECRET-VALUE";
+        for at in [0, 3, 1000] {
+            let sealed = RedactedContext::seal_with_text_boundary(
+                context(vec![text(joined)]),
+                meta(),
+                &DefaultOutputRedactor::new(),
+                &NoExtensionSealer,
+                at,
+            )
+            .await
+            .unwrap();
+            assert!(
+                !sealed_first_text(sealed).contains("SECRET-VALUE"),
+                "at {at}"
+            );
+        }
+    }
+
     /// A sealer that misbehaves and hands back raw text: whatever it returns
     /// is redacted afterwards (issue #833, order "seal, then re-redact").
     struct RawTextSealer;
@@ -336,10 +692,183 @@ mod tests {
         }
     }
 
+    #[test]
+    fn test_escaped_secret_next_to_raw_markup_is_masked() {
+        /// Masks one literal secret that contains `&`, `<` and `>`.
+        struct LiteralRedactor;
+        impl OutputRedactor for LiteralRedactor {
+            fn redact(&self, output: &crate::ssh::CommandOutput) -> crate::ssh::CommandOutput {
+                output.clone()
+            }
+            fn redact_text(&self, text: &str) -> String {
+                text.replace("p&<s>ecret_x9", "[REDACTED]")
+            }
+        }
+        let redactor = LiteralRedactor;
+        for input in [
+            "a < b & c: p&amp;&lt;s&gt;ecret_x9 <end>",
+            "p&amp;&lt;s&gt;ecret_x9",
+            "x & y p&amp;amp;&amp;lt;s&amp;gt;ecret_x9",
+        ] {
+            let out = redact_segment(input, &redactor);
+            assert!(!out.contains("ecret_x9"), "{input} -> {out}");
+        }
+        assert_eq!(redact_segment("a < b & c", &redactor), "a < b & c");
+    }
+
+    /// A built-in rule masks only the start of the escaped form: the rest of
+    /// the known secret is masked through the decoded view.
+    #[test]
+    fn test_plain_pass_cannot_cut_the_decoded_match_short() {
+        let redactor = DefaultOutputRedactor::with_extra_patterns(vec![regex::Regex::new(
+            &regex::escape("p&<s>ecret_x9"),
+        )
+        .unwrap()]);
+        for input in [
+            "sshpass -p p&amp;&lt;s&gt;ecret_x9 ssh host",
+            "sshpass -p p&amp;amp;&amp;lt;s&amp;gt;ecret_x9 ssh host",
+            "sshpass -p p&amp;amp;amp;&amp;amp;lt;s&amp;amp;gt;ecret_x9 ssh host",
+        ] {
+            assert!(
+                redactor.redact_text(input).contains("ecret_x9"),
+                "premise: the plain pass alone leaves a rest: {input}"
+            );
+            let out = redact_segment(input, &redactor);
+            assert!(!out.contains("ecret_x9"), "{input} -> {out}");
+            assert!(out.ends_with(" ssh host"), "{input} -> {out}");
+        }
+    }
+
+    /// What only the plain pass masks stays masked when the view adds masks.
+    #[test]
+    fn test_view_masks_are_added_to_the_plain_masks() {
+        /// `AAA` is only visible in the stored form, `<b>` only decoded.
+        struct TwoForms;
+        impl OutputRedactor for TwoForms {
+            fn redact(&self, output: &crate::ssh::CommandOutput) -> crate::ssh::CommandOutput {
+                output.clone()
+            }
+            fn redact_text(&self, text: &str) -> String {
+                text.replace("AAA&amp;", "[REDACTED]")
+                    .replace("<b>", "[REDACTED]")
+            }
+        }
+        assert_eq!(
+            redact_segment("x AAA&amp; y &lt;b&gt; z &amp; w", &TwoForms),
+            "x [REDACTED] y [REDACTED] z &amp; w"
+        );
+    }
+
+    #[test]
+    fn test_masked_bytes_counts_what_it_cannot_place_as_masked() {
+        let text = |input: &str, redacted: &str| -> String {
+            input
+                .char_indices()
+                .zip(masked_bytes(input, redacted))
+                .map(|((_, c), masked)| if masked { '#' } else { c })
+                .collect()
+        };
+        assert_eq!(text("a SEC b", "a [REDACTED] b"), "a ### b");
+        // A rule wrote `=` for `: `.
+        assert_eq!(text("key: SEC.", "key=[REDACTED]."), "key#####.");
+        // … also in a piece between two placeholders.
+        assert_eq!(
+            text("a: SEC, key: SEC.", "a=[REDACTED], key=[REDACTED]."),
+            "a#####, key#####."
+        );
+        // The middle piece fits twice.
+        assert_eq!(text("1 S-S- 2", "1 [REDACTED]-[REDACTED] 2"), "1 #### 2");
+        assert_eq!(text("abc", "something else"), "###");
+    }
+
+    /// The harmless text behind a long masked block stays, although a short
+    /// prefix of it (a line break) also occurs inside the block.
+    #[test]
+    fn test_long_masked_block_does_not_swallow_the_text_behind_it() {
+        let redactor =
+            DefaultOutputRedactor::with_extra_patterns(vec![regex::Regex::new("p&q_x9").unwrap()]);
+        let key = format!(
+            "-----BEGIN PRIVATE KEY-----\n{}-----END PRIVATE KEY-----",
+            "QUJDREVGR0hJSktMTU5PUFFSU1RVVldY\n".repeat(60)
+        );
+        let input = format!(
+            "A=1\n{key}\nHOST=example.org\npassword=hunter2geheim\nMODE=fast\n\
+             NOTE=p&amp;q_x9\nEND=1"
+        );
+        assert_eq!(
+            redact_segment(&input, &redactor),
+            "A=1\n[REDACTED]\nHOST=example.org\n[REDACTED]\nMODE=fast\n\
+             NOTE=[REDACTED]\nEND=1"
+        );
+    }
+
+    /// Terminal escape sequences are removed by the redactor; that alone must
+    /// not count as masked text.
+    #[test]
+    fn test_escape_sequences_do_not_mask_the_surrounding_text() {
+        let redactor =
+            DefaultOutputRedactor::with_extra_patterns(vec![regex::Regex::new("p&q_x9").unwrap()]);
+        assert_eq!(
+            redact_segment("\x1b[31mred\x1b[0m a &amp;amp; b", &redactor),
+            "red a &amp;amp; b"
+        );
+        for secret in ["p&amp;q_x9", "p&am\x1b[0mp;q_x9", "p&amp;amp;q\x1b[1m_x9"] {
+            let input = format!("\x1b[31mred\x1b[0m before {secret} after &lt;end&gt;");
+            assert_eq!(
+                redact_segment(&input, &redactor),
+                "red before [REDACTED] after &lt;end&gt;",
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_question_and_options_are_redacted_in_their_decoded_view() {
+        let redactor = DefaultOutputRedactor::with_extra_patterns(vec![regex::Regex::new(
+            &regex::escape("p&<s>ecret_x9"),
+        )
+        .unwrap()]);
+        let escaped = "p&amp;&lt;s&gt;ecret_x9";
+        let history = vec![ChatMessage {
+            role: Role::Assistant,
+            content: MessageContent::Question {
+                question_id: uuid::Uuid::nil(),
+                question: format!("use {escaped}?"),
+                options: vec![crate::profiles::AskUserOption {
+                    label: format!("yes {escaped}"),
+                    description: Some(format!("with {escaped}")),
+                }],
+                multi_select: false,
+            },
+        }];
+        let out = reapply_redaction_for_send(history, &redactor);
+        let MessageContent::Question {
+            question, options, ..
+        } = &out[0].content
+        else {
+            panic!("expected question");
+        };
+        assert_eq!(question, "use [REDACTED]?");
+        assert_eq!(options[0].label, "yes [REDACTED]");
+        assert_eq!(options[0].description.as_deref(), Some("with [REDACTED]"));
+    }
+
+    #[test]
+    fn test_action_error_is_redacted_again_on_send() {
+        let history = vec![ChatMessage {
+            role: Role::ActionResult,
+            content: MessageContent::ActionError("failed password=hunter2geheim".to_string()),
+        }];
+        let out = reapply_redaction_for_send(history, &DefaultOutputRedactor::new());
+        assert!(matches!(out[0].content, MessageContent::ActionError(_)));
+        assert!(!format!("{:?}", out[0]).contains("hunter2geheim"));
+    }
+
     #[tokio::test]
     async fn test_seal_redacts_the_result_of_the_sealer() {
         let sealed = RedactedContext::seal(
             context(vec![text("x")]),
+            RequestMeta::other(),
             &DefaultOutputRedactor::new(),
             &RawTextSealer,
         )
@@ -354,6 +883,7 @@ mod tests {
     async fn test_seal_keeps_system_context_unredacted_and_propagates_sealer_error() {
         let Ok(sealed) = RedactedContext::seal(
             context(Vec::new()),
+            RequestMeta::other(),
             &DefaultOutputRedactor::new(),
             &NoExtensionSealer,
         )
@@ -361,6 +891,7 @@ mod tests {
         assert!(sealed.system_context().contains("hunter2geheim"));
         let failed = RedactedContext::seal(
             context(Vec::new()),
+            RequestMeta::other(),
             &DefaultOutputRedactor::new(),
             &FailingSealer,
         )

@@ -1,7 +1,7 @@
 # 0012-file-host-key-store-and-event-extensions
 
 ## Status
-Accepted
+Accepted — the file-backed host key store is superseded in part by Spec 0101, A12.1 (issue #1719): trusted host keys now live in the encrypted database (`known_host_keys`); `host_keys.json` is only read once for the move. The decisions on data change events stay valid.
 
 ## Kontext
 

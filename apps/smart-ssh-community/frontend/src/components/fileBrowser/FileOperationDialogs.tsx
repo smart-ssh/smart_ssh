@@ -29,7 +29,7 @@ export function FileOperationDialogs({
     case "rename":
       return (
         <RenamePrompt
-          initialValue={dialog.value}
+          value={dialog.value}
           onChange={(value) => dispatch({ type: "renameChanged", value })}
           onCancel={close}
           onConfirm={ops.handleConfirmRename}
@@ -39,7 +39,7 @@ export function FileOperationDialogs({
       return (
         <RenamePrompt
           title={t("fileBrowser.renamePrompt.newFolderTitle")}
-          initialValue={dialog.value}
+          value={dialog.value}
           error={dialog.error}
           onChange={(value) => dispatch({ type: "nameChanged", value })}
           onCancel={close}
@@ -50,7 +50,7 @@ export function FileOperationDialogs({
       return (
         <RenamePrompt
           title={t("fileBrowser.renamePrompt.newFileTitle")}
-          initialValue={dialog.value}
+          value={dialog.value}
           error={dialog.error}
           onChange={(value) => dispatch({ type: "nameChanged", value })}
           onCancel={close}

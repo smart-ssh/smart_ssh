@@ -16,11 +16,10 @@ use crate::host_key::{evaluate_host_key, public_key_bytes};
 /// Hält `host`/`port` (für die `HostKeyStore`-Prüfung, die selbst keinen
 /// Kontext darüber hat, mit welchem Server gerade gesprochen wird) sowie
 /// einen `Arc<dyn HostKeyStore>` — **nicht** `&dyn HostKeyStore` wie in der
-/// Spec-Signatur von `connect()` (Abschnitt 4/6) vorgeschlagen: der
+/// Signaturskizze von `connect()` (ADR 0007) vorgeschlagen: der
 /// `Handler`-Trait verlangt `Self: 'static` (er wird in einen gespawnten
 /// Tokio-Task verschoben), eine geliehene Referenz mit der Lebensdauer des
-/// `connect()`-Aufrufs kann diese Anforderung nicht erfüllen. Siehe
-/// ADR-Vorschlag in der Abschluss-Nachricht.
+/// `connect()`-Aufrufs kann diese Anforderung nicht erfüllen.
 ///
 /// Issue #51: `steps` zeichnet Handshake und Host-Key-Prüfung dieses Hops
 /// auf. Nur Beobachtung — die Entscheidung in `check_server_key` ist
@@ -175,6 +174,94 @@ impl russh::client::Handler for ClientHandler {
         Ok(())
     }
 
+    // Issue #1721: the client never requests X11, agent or port forwarding,
+    // so a server has no reason to open a channel on its own. Each callback
+    // refuses explicitly; russh would accept them by default and keep an
+    // unbounded number of channels alive. Only the channel type is logged,
+    // never addresses or paths the server sent.
+
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        _channel: russh::Channel<russh::client::Msg>,
+        _connected_address: &str,
+        _connected_port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: russh::client::ChannelOpenHandle,
+        _session: &mut russh::client::Session,
+    ) -> Result<(), Self::Error> {
+        refuse_server_channel("forwarded-tcpip", reply).await;
+        Ok(())
+    }
+
+    async fn server_channel_open_forwarded_streamlocal(
+        &mut self,
+        _channel: russh::Channel<russh::client::Msg>,
+        _socket_path: &str,
+        reply: russh::client::ChannelOpenHandle,
+        _session: &mut russh::client::Session,
+    ) -> Result<(), Self::Error> {
+        refuse_server_channel("forwarded-streamlocal@openssh.com", reply).await;
+        Ok(())
+    }
+
+    async fn server_channel_open_agent_forward(
+        &mut self,
+        _channel: russh::Channel<russh::client::Msg>,
+        reply: russh::client::ChannelOpenHandle,
+        _session: &mut russh::client::Session,
+    ) -> Result<(), Self::Error> {
+        refuse_server_channel("auth-agent@openssh.com", reply).await;
+        Ok(())
+    }
+
+    async fn server_channel_open_session(
+        &mut self,
+        _channel: russh::Channel<russh::client::Msg>,
+        reply: russh::client::ChannelOpenHandle,
+        _session: &mut russh::client::Session,
+    ) -> Result<(), Self::Error> {
+        refuse_server_channel("session", reply).await;
+        Ok(())
+    }
+
+    async fn server_channel_open_direct_tcpip(
+        &mut self,
+        _channel: russh::Channel<russh::client::Msg>,
+        _host_to_connect: &str,
+        _port_to_connect: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: russh::client::ChannelOpenHandle,
+        _session: &mut russh::client::Session,
+    ) -> Result<(), Self::Error> {
+        refuse_server_channel("direct-tcpip", reply).await;
+        Ok(())
+    }
+
+    async fn server_channel_open_direct_streamlocal(
+        &mut self,
+        _channel: russh::Channel<russh::client::Msg>,
+        _socket_path: &str,
+        reply: russh::client::ChannelOpenHandle,
+        _session: &mut russh::client::Session,
+    ) -> Result<(), Self::Error> {
+        refuse_server_channel("direct-streamlocal@openssh.com", reply).await;
+        Ok(())
+    }
+
+    async fn server_channel_open_x11(
+        &mut self,
+        _channel: russh::Channel<russh::client::Msg>,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: russh::client::ChannelOpenHandle,
+        _session: &mut russh::client::Session,
+    ) -> Result<(), Self::Error> {
+        refuse_server_channel("x11", reply).await;
+        Ok(())
+    }
+
     async fn check_server_key(
         &mut self,
         server_public_key: &PublicKeyOrCertificate,
@@ -222,6 +309,15 @@ impl russh::client::Handler for ClientHandler {
 
         decision
     }
+}
+
+/// Issue #1721: refuses a channel the server opened on its own. The
+/// `Channel` handle is dropped by the caller without ever being registered.
+async fn refuse_server_channel(channel_type: &str, reply: russh::client::ChannelOpenHandle) {
+    tracing::debug!(channel_type, "refused a server-initiated channel open");
+    reply
+        .reject(russh::ChannelOpenFailure::AdministrativelyProhibited)
+        .await;
 }
 
 /// Issue #353: user-facing reason for a session end. `None` for a clean

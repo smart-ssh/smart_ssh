@@ -69,22 +69,6 @@ ignore = [
     # separates, bewusst NICHT Teil dieses CI-Schritts entschiedenes Thema.
     "RUSTSEC-2023-0071",
 
-    # --- RUSTSEC-2026-0724: temporary risk acceptance (2026-12-28) -------
-    #
-    # zbus < 6.9.0: a D-Bus message with an unknown header field makes zbus
-    # stop reading its connection (before 6.0, so also in 5.19.0, a message
-    # with an unknown header flag does too). Decided by the maintainer, see issues
-    # #2541 and #2542. Recorded in THREAT-MODEL.md, "Known residual risks".
-    #
-    # Decided against: `zbus` 5.19.0 (Cargo.lock).
-    #
-    # Reason: availability only (denial of service), and no compatible
-    # upgrade while the Tauri plugins require `zbus` 5
-    # (tauri-apps/plugins-workspace#3716).
-    #
-    # Remove when: the dependencies move to `zbus` >= 6.9.0.
-    "RUSTSEC-2026-0724",
-
     # --- GTK3-Kette: ausschließlich Tauris Linux-Webview-Backend --------
     #
     # proc-macro-error ist "unmaintained" — transitiv über glib-macros,

@@ -19,12 +19,14 @@ use ssh_manager_core::profiles::{
     CredentialError, CredentialRef, CredentialResult, CredentialStore,
 };
 
+/// The in-memory store; secrets live only as long as the value itself.
 #[derive(Default)]
 pub struct EphemeralCredentialStore {
     secrets: Mutex<HashMap<String, SecretString>>,
 }
 
 impl EphemeralCredentialStore {
+    /// An empty store.
     pub fn new() -> Self {
         Self::default()
     }
@@ -35,6 +37,7 @@ impl EphemeralCredentialStore {
         lock_tolerating_poison(&self.secrets)
     }
 
+    /// Stores `value` under `r`, replacing an earlier one.
     pub fn insert(&self, r: &CredentialRef, value: SecretString) {
         self.lock().insert(r.as_str().to_string(), value);
     }

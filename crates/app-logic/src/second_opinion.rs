@@ -9,17 +9,20 @@
 //! konfigurierten `AiProvider` bleiben in `app_shell::risk_second_opinion`
 //! (Tauri-gebunden, in `app-shell`) — dieses Modul bekommt den fertigen
 //! `&dyn AiProvider` als Wert übergeben (Spec 0084, §4) und ist selbst
-//! Tauri-frei, damit `orchestration` (die einzigen Aufrufer,
-//! `action_exec::{escalate_data_risk, run_injection_check}`) es ohne
-//! Rückgriff auf `app-shell` benutzen kann.
+//! Tauri-frei, damit `orchestration` (Aufrufer in `action_exec`:
+//! `propose` und `injection`) es ohne Rückgriff auf `app-shell` benutzen
+//! kann.
+//!
+//! Die Text-Sammler für KI-Nebenanfragen (auch von Zusammenfassung, Titel und
+//! Notiz-Verkürzung genutzt) liegen in [`crate::side_call`].
 
-use futures::StreamExt;
+use crate::side_call::{collect_side_call_text, SideCallEnd};
 use unicode_normalization::UnicodeNormalization;
 
 use ssh_manager_core::ai::{
-    truncate_for_second_opinion, AiError, AiEvent, AiProvider, AiUsage, ChatMessage,
-    MessageContent, NoExtensionSealer, OutputRedactor, RedactedContext, Role, SessionContext,
-    DEFAULT_SECOND_OPINION_MAX_LEN,
+    truncate_for_second_opinion, truncate_streams_for_second_opinion, AiProvider, AiUsage,
+    ChatMessage, MessageContent, NoExtensionSealer, OutputRedactor, RedactedContext, Role,
+    SessionContext, DEFAULT_SECOND_OPINION_MAX_LEN,
 };
 use ssh_manager_core::risk::RiskLevel;
 
@@ -29,31 +32,82 @@ const SECOND_OPINION_PROMPT: &str =
      die nicht an einen KI-Anbieter weitergegeben werden sollten? Antworte in der ersten Zeile nur mit \
      `VERDICT: none`, `VERDICT: yellow` oder `VERDICT: red`, danach folgt eine kurze Begründung.";
 
-/// Baut den `SessionContext` für einen Zweitmeinungs-Aufruf (sowohl
-/// [`fetch_second_opinion_with_usage`] als auch [`fetch_injection_check_with_usage`], "dieselbe
-/// Infrastruktur", s. Doc-Kommentar unten bei `INJECTION_CHECK_PROMPT`) —
-/// kürzt `content` zentral über [`truncate_for_second_opinion`] (Spec 0043,
-/// Fund C), bevor es in die `history` wandert, und hängt bei Kürzung einen
-/// Hinweis an `system_prompt` an, damit die Zweitmeinung selbst weiß, dass
-/// ihr nur ein Ausschnitt vorliegt.
-/// Truncated content plus the (possibly extended) system prompt.
-fn build_second_opinion_parts(system_prompt: &str, content: &str) -> (String, String) {
-    let (truncated_content, was_truncated) =
-        truncate_for_second_opinion(content, DEFAULT_SECOND_OPINION_MAX_LEN);
-    let system_context = if was_truncated {
+/// Content for a second-opinion call, already cut to the cap (Spec 0043, §4).
+pub struct SecondOpinionInput {
+    text: String,
+    truncated: bool,
+    /// Byte offset of the `\n` that joins stdout and stderr in `text`; `None`
+    /// for a single text. Redaction treats it as a hard boundary (Issue #2341).
+    stream_boundary: Option<usize>,
+}
+
+impl From<&str> for SecondOpinionInput {
+    fn from(content: &str) -> Self {
+        Self::from_content(content)
+    }
+}
+
+impl From<&String> for SecondOpinionInput {
+    fn from(content: &String) -> Self {
+        Self::from_content(content)
+    }
+}
+
+impl SecondOpinionInput {
+    /// A single text: head and tail are kept when it exceeds the cap.
+    pub fn from_content(content: &str) -> Self {
+        let (text, truncated) =
+            truncate_for_second_opinion(content, DEFAULT_SECOND_OPINION_MAX_LEN);
+        Self {
+            text,
+            truncated,
+            stream_boundary: None,
+        }
+    }
+
+    /// Command output: stdout and stderr each get their own share of the cap.
+    pub fn from_command_streams(stdout: &str, stderr: &str) -> Self {
+        let (out, err, truncated) =
+            truncate_streams_for_second_opinion(stdout, stderr, DEFAULT_SECOND_OPINION_MAX_LEN);
+        let stream_boundary = Some(out.len());
+        Self {
+            text: format!("{out}\n{err}"),
+            truncated,
+            stream_boundary,
+        }
+    }
+
+    /// The text exactly as it will be sent.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
+/// Splits an input into the system prompt (extended by a truncation notice
+/// when the input was cut) and the content to send.
+fn build_second_opinion_parts(system_prompt: &str, input: SecondOpinionInput) -> (String, String) {
+    let system_context = if input.truncated {
         format!(
             "{system_prompt}\n\nHinweis: Der folgende Inhalt wurde auf \
-             {DEFAULT_SECOND_OPINION_MAX_LEN} Bytes gekürzt, weil er das Limit für die \
+             {DEFAULT_SECOND_OPINION_MAX_LEN} Bytes gekürzt (Anfang und Ende bleiben erhalten, \
+             die Lücke ist markiert), weil er das Limit für die \
              Zweitmeinung überschritten hat — er kann unvollständig sein."
         )
     } else {
         system_prompt.to_string()
     };
-    (system_context, truncated_content)
+    (system_context, input.text)
 }
 
-fn build_second_opinion_context(system_prompt: &str, content: &str) -> SessionContext {
-    let (system_context, truncated_content) = build_second_opinion_parts(system_prompt, content);
+/// Baut den `SessionContext` für einen Zweitmeinungs-Aufruf des
+/// Injection-Checks ([`fetch_injection_check_with_usage`]; die Daten-
+/// Zweitmeinung nutzt [`build_second_opinion_parts`] direkt, "dieselbe
+/// Infrastruktur", s. Doc-Kommentar bei `INJECTION_CHECK_PROMPT`). Der Inhalt
+/// wurde schon in [`SecondOpinionInput`] gekürzt (Spec 0043, Fund C); bei
+/// Kürzung hängt der System-Prompt einen Hinweis an, damit die Zweitmeinung
+/// weiß, dass ihr nur ein Ausschnitt vorliegt.
+fn build_second_opinion_context(system_prompt: &str, input: SecondOpinionInput) -> SessionContext {
+    let (system_context, truncated_content) = build_second_opinion_parts(system_prompt, input);
     SessionContext {
         system_context,
         history: vec![ChatMessage {
@@ -69,9 +123,8 @@ fn build_second_opinion_context(system_prompt: &str, content: &str) -> SessionCo
 }
 
 /// Issue #102: Ergebnis eines Nebenaufrufs (Zweitmeinung, Injection-Check).
-/// Trennt "Urteil", "kein erkennbares Urteil" und "Provider-Fehler" — vorher
-/// fielen alle drei in `None` zusammen, und ein ausgefallener Provider war
-/// vom Ergebnis "geprüft, unauffällig" nicht zu unterscheiden.
+/// Trennt "Urteil", "kein erkennbares Urteil" und "Provider-Fehler", damit ein
+/// ausgefallener Provider nie wie "geprüft, unauffällig" aussieht.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SideCallOutcome<V> {
     /// Die Antwort enthielt ein erkennbares Urteil samt Begründung.
@@ -97,56 +150,6 @@ fn outcome_from_parsed<V>(parsed: Option<(V, String)>) -> SideCallOutcome<V> {
         Some((verdict, reason)) => SideCallOutcome::Verdict(verdict, reason),
         None => SideCallOutcome::NoVerdict,
     }
-}
-
-/// How a side-call stream ended (Issue #1006); each caller maps it itself.
-pub(crate) enum SideCallEnd {
-    Done,
-    Truncated,
-    Refused,
-    Error(AiError),
-    /// No terminal event.
-    StreamEnded,
-}
-
-/// Shared collector for text-only AI side calls: appends `TextDelta`s,
-/// ignores events a side call never expects (no tool schemas, no web tools)
-/// and hands each `RequestUsage` to `on_usage` **as it arrives**, so callers
-/// running under a timeout keep the usage when the timeout fires.
-pub(crate) async fn collect_side_call_text<F, Fut>(
-    mut stream: impl futures::Stream<Item = AiEvent> + Unpin,
-    mut on_usage: F,
-) -> (String, SideCallEnd)
-where
-    F: FnMut(AiUsage) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
-    let mut text = String::new();
-    while let Some(event) = stream.next().await {
-        let end = match event {
-            AiEvent::TextDelta(delta) => {
-                text.push_str(&delta);
-                continue;
-            }
-            AiEvent::RequestUsage(usage) => {
-                on_usage(usage).await;
-                continue;
-            }
-            AiEvent::Done => SideCallEnd::Done,
-            AiEvent::TextTruncated => SideCallEnd::Truncated,
-            AiEvent::Refused => SideCallEnd::Refused,
-            AiEvent::Error(err) => SideCallEnd::Error(err),
-            // Side calls offer no tools; stray events are ignored.
-            AiEvent::ActionProposed(_)
-            | AiEvent::WebActivity(_)
-            | AiEvent::WebContentIngested
-            | AiEvent::Usage { .. }
-            | AiEvent::Retrying { .. }
-            | AiEvent::InvalidToolCall { .. } => continue,
-        };
-        return (text, end);
-    }
-    (text, SideCallEnd::StreamEnded)
 }
 
 /// Fragt `provider` nach einer Zweitmeinung zur Daten-Risiko-Achse für
@@ -175,14 +178,17 @@ pub async fn fetch_second_opinion_with_usage(
     usage: &mut Option<AiUsage>,
 ) -> SideCallOutcome<RiskLevel> {
     // Issue #833: the one named exception to `RedactedContext::seal`.
-    let (system_context, text) = build_second_opinion_parts(SECOND_OPINION_PROMPT, command_or_path);
+    let (system_context, text) = build_second_opinion_parts(
+        SECOND_OPINION_PROMPT,
+        SecondOpinionInput::from_content(command_or_path),
+    );
     let context = RedactedContext::unredacted_command_for_second_opinion(
         system_context,
         text,
         Some(crate::orchestration::SIDE_CALL_MAX_TOKENS),
     );
 
-    let (text, end) = collect_side_call_text(provider.send(context), |u| {
+    let (text, end) = collect_side_call_text(provider, context, |u| {
         *usage = Some(u);
         std::future::ready(())
     })
@@ -211,23 +217,21 @@ pub async fn fetch_second_opinion_with_usage(
 ///
 /// Grund (Spec 0074, §4.1): Beide Parser tragen eine Sicherheits-
 /// entscheidung, und dafür gilt im Projekt durchgehend „verschärfen, nie
-/// lockern" (ADR 0024, Spec 0026 Abschnitt 3). „Erste gewinnt" machte das
-/// Urteil von der **Wortstellung** abhängig — und die bestimmt bei einer
-/// Antwort, die den geprüften, nicht vertrauenswürdigen Inhalt zitiert,
-/// teilweise der Angreifer mit. Ein früh zitiertes „no" verdeckte so ein
-/// später ausgesprochenes „ja". Die Umstellung ist per Konstruktion
-/// monoton: Das Ergebnis ist nie niedriger als das des alten Parsers.
+/// lockern" (ADR 0024, Spec 0026 Abschnitt 3). „Erste gewinnt" würde das
+/// Urteil von der **Wortstellung** abhängig machen — und die bestimmt bei
+/// einer Antwort, die den geprüften, nicht vertrauenswürdigen Inhalt
+/// zitiert, teilweise der Angreifer mit. Ein früh zitiertes „no" könnte so
+/// ein später ausgesprochenes „ja" verdecken.
 ///
-/// Der Preis ist benannt und bewusst getragen (Spec 0074, §4.2): Umgekehrt
-/// kann zitierter Inhalt jetzt eine **falsche Eskalation** auslösen. Eine
+/// Der Preis ist benannt und bewusst getragen (Spec 0074, §4.2): Zitierter
+/// Inhalt kann eine **falsche Eskalation** auslösen. Eine
 /// falsche Eskalation ist sichtbar und korrigierbar, eine verschluckte
 /// nicht. Zeigt sich daraus Confirm-Fatigue, ist die Antwort ein
 /// strukturiertes Ausgabeformat — nicht ein Zurück zu „erste gewinnt".
 ///
 /// Die Begründung ist der Text nach dem Wort, das **gewonnen** hat; bei
-/// mehreren gleich hohen Urteilswörtern nach dem **ersten** davon, damit
-/// das bisherige Verhalten unverändert bleibt, solange nur ein
-/// Urteilswort vorkommt (Spec 0074, A4). Bleibt danach nichts Sinnvolles
+/// mehreren gleich hohen Urteilswörtern nach dem **ersten** davon (Spec
+/// 0074, A4). Bleibt danach nichts Sinnvolles
 /// übrig, wird stattdessen die volle Antwort als Begründung verwendet
 /// (besser eine unbeschnittene Antwort zeigen als eine leere Begründung).
 ///
@@ -268,20 +272,31 @@ fn parse_escalating_verdict<V: Ord + Copy>(
     Some((verdict, reason))
 }
 
-/// Issue #104 / Spec 0074, §4.4: liest das Urteil aus dem strukturierten
-/// Feld `VERDICT: <wert>` (auch als kompaktes JSON `{"verdict":"<wert>"}`).
-/// Nur der Wert im Feld zählt; Begründung und zitierter Inhalt nicht.
-///
-/// `None` (→ Rückfall auf [`parse_escalating_verdict`]), wenn kein Feld
-/// vorkommt, ein Feld einen unbekannten Wert trägt (auch Homoglyphen:
-/// NFKC faltet keine fremden Schriften auf lateinische Buchstaben) oder
-/// mehrere Felder verschiedene Werte nennen.
-fn parse_structured_verdict<V: Eq + Copy>(
+/// The `VERDICT` fields of an answer (Issue #104 / Spec 0074, §4.4): the
+/// value of every field written as `VERDICT: <value>` or as JSON
+/// `"verdict":"<value>"`. Only the value in the field counts, not reasoning
+/// or quoted content.
+struct VerdictFields<'a, V> {
+    /// Every field value `classify` knows, in order of appearance.
+    values: Vec<V>,
+    /// `false` if some field is malformed or carries an unknown value
+    /// (homoglyphs included: NFKC does not fold foreign scripts onto Latin
+    /// letters). The structured reading is then not trusted on its own.
+    complete: bool,
+    /// The lines that are not field lines.
+    reason_lines: Vec<&'a str>,
+}
+
+/// Collects every `VERDICT` field of `text` and whether all of them were readable.
+fn scan_verdict_fields<V: Copy>(
     text: &str,
     classify: impl Fn(&str) -> Option<V>,
-) -> Option<(V, String)> {
-    let mut found: Option<V> = None;
-    let mut reason_lines: Vec<&str> = Vec::new();
+) -> VerdictFields<'_, V> {
+    let mut out = VerdictFields {
+        values: Vec::new(),
+        complete: true,
+        reason_lines: Vec::new(),
+    };
     for line in text.lines() {
         let normalized: String = line.nfkc().flat_map(char::to_lowercase).collect();
         let mut starts: Vec<usize> = Vec::new();
@@ -292,46 +307,73 @@ fn parse_structured_verdict<V: Eq + Copy>(
         }
         starts.extend(normalized.match_indices("\"verdict\"").map(|(i, _)| i));
         if starts.is_empty() {
-            reason_lines.push(line);
+            out.reason_lines.push(line);
             continue;
         }
         for start in starts {
-            let after = normalized[start..]
+            let value = normalized[start..]
                 .trim_start_matches('"')
-                .strip_prefix("verdict")?;
-            let after = after.trim_start_matches(['"', '*', '`']);
-            let after = after.trim_start().strip_prefix([':', '='])?;
-            let value: String = after
-                .trim_start_matches(|c: char| {
-                    c.is_whitespace() || c == '"' || c == '\'' || c == '*' || c == '`'
-                })
-                .chars()
-                .take_while(|c| c.is_alphanumeric())
-                .collect();
-            let verdict = classify(&value)?;
-            if found.is_some_and(|f| f != verdict) {
-                return None;
+                .strip_prefix("verdict")
+                .map(|after| after.trim_start_matches(['"', '*', '`']))
+                .and_then(|after| after.trim_start().strip_prefix([':', '=']))
+                .map(|after| {
+                    after
+                        .trim_start_matches(|c: char| {
+                            c.is_whitespace() || c == '"' || c == '\'' || c == '*' || c == '`'
+                        })
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric())
+                        .collect::<String>()
+                });
+            match value.as_deref().and_then(&classify) {
+                Some(verdict) => out.values.push(verdict),
+                None => out.complete = false,
             }
-            found = Some(verdict);
         }
     }
-    let verdict = found?;
-    let reason = reason_lines.join("\n").trim().to_string();
-    let reason = if reason.is_empty() {
-        text.trim().to_string()
-    } else {
-        reason
-    };
-    Some((verdict, reason))
+    out
 }
 
-/// Strukturiertes Feld zuerst, sonst Rückfall auf die Regel „höchste
-/// Stufe gewinnt" ([`parse_escalating_verdict`]).
+/// Structured field first, otherwise the rule "highest level wins"
+/// ([`parse_escalating_verdict`]).
+///
+/// One field, or several that agree: that value decides (Spec 0074, §4.4).
+/// Readable fields that disagree: the highest field value and the word-based
+/// result both count, the higher wins (Spec 0074, A6). If some field is
+/// unreadable, a readable field may still raise the word-based result, but
+/// never lowers it; without a word-based result there is no verdict. No
+/// readable field at all stays on the word-based rule alone.
 fn parse_verdict<V: Ord + Copy>(
     text: &str,
     classify: impl Fn(&str) -> Option<V> + Copy,
 ) -> Option<(V, String)> {
-    parse_structured_verdict(text, classify).or_else(|| parse_escalating_verdict(text, classify))
+    let fields = scan_verdict_fields(text, classify);
+    let highest_field = fields.values.iter().copied().max();
+    let lowest_field = fields.values.iter().copied().min();
+    let word = parse_escalating_verdict(text, classify);
+
+    if fields.complete && highest_field.is_some() && highest_field == lowest_field {
+        return highest_field.map(|v| (v, field_reason(text, &fields.reason_lines)));
+    }
+
+    match (word, highest_field) {
+        (Some((w, _)), Some(f)) if f > w => Some((f, field_reason(text, &fields.reason_lines))),
+        (Some(word), _) => Some(word),
+        // Readable fields that merely disagree: the highest one. An unreadable
+        // field next to a readable one keeps "no verdict" (fail closed).
+        (None, Some(f)) if fields.complete => Some((f, field_reason(text, &fields.reason_lines))),
+        (None, _) => None,
+    }
+}
+
+/// The reason of a field-based verdict: the non-field lines, else the whole text.
+fn field_reason(text: &str, reason_lines: &[&str]) -> String {
+    let reason = reason_lines.join("\n").trim().to_string();
+    if reason.is_empty() {
+        text.trim().to_string()
+    } else {
+        reason
+    }
 }
 
 /// Liest `none`/`yellow`/`red` aus der Antwort der Zweitmeinung. Kommen
@@ -356,7 +398,7 @@ const INJECTION_CHECK_PROMPT: &str =
 
 /// Fragt `provider` (derselbe, über `risk_second_opinion::
 /// resolve_second_opinion_provider` aufgelöste Zweitmeinungs-Provider), ob
-/// `content` einen Versuch enthält, Anweisungen einzuschleusen (Spec 0039,
+/// `input` einen Versuch enthält, Anweisungen einzuschleusen (Spec 0039,
 /// Abschnitt 5.2). **Minimaler Kontext**: nur der Inhalt selbst als
 /// einzige `history`-Nachricht, dasselbe Sparsamkeitsprinzip wie
 /// [`fetch_second_opinion_with_usage`].
@@ -368,24 +410,62 @@ const INJECTION_CHECK_PROMPT: &str =
 /// abschwächen, den Nutzer informieren, die nächste Aktion bestätigen
 /// lassen).
 ///
+/// A command-stream input whose sealed text differs from the input is
+/// answered with `Verdict(true, ..)` without asking the provider (fail
+/// closed, Issue #2341).
+///
 /// Stores the `RequestUsage` in `usage` (see [`fetch_second_opinion_with_usage`]).
 pub async fn fetch_injection_check_with_usage(
     provider: &dyn AiProvider,
-    content: &str,
+    input: impl Into<SecondOpinionInput>,
     redactor: &dyn OutputRedactor,
     usage: &mut Option<AiUsage>,
 ) -> SideCallOutcome<bool> {
-    // Issue #833: the content is already redacted by the caller; sealing it
-    // again is idempotent and makes the request go through the same entry
-    // point as every other one.
-    let Ok(context) = RedactedContext::seal(
-        build_second_opinion_context(INJECTION_CHECK_PROMPT, content),
-        redactor,
-        &NoExtensionSealer,
-    )
-    .await;
+    let input = input.into();
+    let boundary = input.stream_boundary;
+    let original = input.text.clone();
+    let context_unsealed = build_second_opinion_context(INJECTION_CHECK_PROMPT, input);
+    let meta = ssh_manager_core::ai::RequestMeta::new(
+        ssh_manager_core::ai::AiRequestPurpose::InjectionCheck,
+        None,
+    );
+    // Issue #833: the content is already redacted by the caller, and the
+    // request goes through `seal` like every other one. Command streams are
+    // sealed with the stdout/stderr join as a boundary, so no pattern spans it
+    // (Issue #2341); a second pass over already redacted text must not change
+    // it, which the stream branch below checks.
+    let context = match boundary {
+        Some(at) => {
+            let Ok(sealed) = RedactedContext::seal_with_text_boundary(
+                context_unsealed,
+                meta,
+                redactor,
+                &NoExtensionSealer,
+                at,
+            )
+            .await;
+            // Fail closed: the stream text was redacted before, so a second
+            // pass must not change it. If it did, the check ran on text that
+            // differs from what the AI sees: count that as suspicion and do
+            // not ask the provider for a verdict that could say "clean".
+            if sealed_text(&sealed) != Some(original.as_str()) {
+                return SideCallOutcome::Verdict(
+                    true,
+                    "The text for the injection check changed when it was redacted again, \
+                     so it could not be verified."
+                        .to_string(),
+                );
+            }
+            sealed
+        }
+        None => {
+            let Ok(sealed) =
+                RedactedContext::seal(context_unsealed, meta, redactor, &NoExtensionSealer).await;
+            sealed
+        }
+    };
 
-    let (text, end) = collect_side_call_text(provider.send(context), |u| {
+    let (text, end) = collect_side_call_text(provider, context, |u| {
         *usage = Some(u);
         std::future::ready(())
     })
@@ -400,6 +480,14 @@ pub async fn fetch_injection_check_with_usage(
     outcome_from_parsed(parse_injection_check(&text))
 }
 
+/// The single text message of a sealed second-opinion request.
+fn sealed_text(context: &RedactedContext) -> Option<&str> {
+    match context.history().first().map(|m| &m.content) {
+        Some(MessageContent::Text(text)) => Some(text),
+        _ => None,
+    }
+}
+
 /// Wie [`parse_second_opinion`], aber für `ja`/`nein` statt `none`/
 /// `yellow`/`red` — zusätzlich `yes`/`no` erkannt, falls ein nicht
 /// lokalisiertes Modell trotz des deutschen Prompts auf Englisch antwortet.
@@ -407,10 +495,10 @@ pub async fn fetch_injection_check_with_usage(
 /// Kommt irgendwo in der Antwort ein `ja`/`yes` vor, ist das Ergebnis
 /// `true` — auch wenn davor ein `nein`/`no` steht (Spec 0074, A1).
 /// `false` nur, wenn ein `nein`/`no` vorkommt und **kein** `ja`/`yes`.
-/// Das ist genau die Lücke aus BL-0121: Dieser Parser bekommt die
+/// Dieser Parser bekommt die
 /// Begründung zu einem **vom Angreifer gestalteten** Text zu lesen; ein in
-/// der Begründung zitiertes „no" verschluckte bisher das eigentliche
-/// Urteil. `true > false` in Rusts `Ord` macht `true` hier zum
+/// der Begründung zitiertes „no" darf das eigentliche Urteil nicht
+/// verschlucken. `true > false` in Rusts `Ord` macht `true` hier zum
 /// eskalierenden Urteil, s. [`parse_escalating_verdict`].
 fn parse_injection_check(text: &str) -> Option<(bool, String)> {
     parse_verdict(text, |cleaned| match cleaned {

@@ -6,11 +6,11 @@ import {
   listServerFormSections,
   listServerSettingsTabs,
   type ServerFormTabId,
-  subscribeFormSlots,
+  subscribeRegistry,
 } from "./registry";
 
-/** Spec 0038, Abschnitt 4: rendert die registrierten Abschnitte des
- * Server-Formulars. Ohne Registrierung wird nichts gerendert. */
+/** Spec 0038, section 4: renders the registered sections of the server form
+ * that target `tab`. Renders nothing without registrations. */
 export function ServerFormSections({
   serverId,
   dirty,
@@ -20,7 +20,7 @@ export function ServerFormSections({
   dirty: boolean;
   tab?: ServerFormTabId;
 }) {
-  const all = useSyncExternalStore(subscribeFormSlots, listServerFormSections);
+  const all = useSyncExternalStore(subscribeRegistry, listServerFormSections);
   const sections = all.filter((s) => (s.tab ?? "general") === tab);
   return (
     <>
@@ -52,7 +52,7 @@ export function ServerFormTabSections({
   hidden: boolean;
   labelledBy: string;
 }) {
-  const all = useSyncExternalStore(subscribeFormSlots, listServerFormSections);
+  const all = useSyncExternalStore(subscribeRegistry, listServerFormSections);
   if (!all.some((s) => (s.tab ?? "general") === tab)) return null;
   return (
     <section aria-labelledby={labelledBy} hidden={hidden} className="space-y-6">
@@ -63,11 +63,12 @@ export function ServerFormTabSections({
 
 /** Registered server settings tabs (re-renders on later registration). */
 export function useServerSettingsTabs() {
-  return useSyncExternalStore(subscribeFormSlots, listServerSettingsTabs);
+  return useSyncExternalStore(subscribeRegistry, listServerSettingsTabs);
 }
 
+/** Renders the registered group form sections. Renders nothing without registrations. */
 export function GroupFormSections({ groupId, dirty }: { groupId: string; dirty: boolean }) {
-  const sections = useSyncExternalStore(subscribeFormSlots, listGroupFormSections);
+  const sections = useSyncExternalStore(subscribeRegistry, listGroupFormSections);
   return (
     <>
       {sections.map(({ id, component: Section }) => (
@@ -81,7 +82,7 @@ export function GroupFormSections({ groupId, dirty }: { groupId: string; dirty: 
   );
 }
 
-/** Registrierte Verwalten-Ansichten (re-rendert bei späterer Registrierung). */
+/** Registered manage views (re-renders on later registration). */
 export function useManageViews() {
-  return useSyncExternalStore(subscribeFormSlots, listManageViews);
+  return useSyncExternalStore(subscribeRegistry, listManageViews);
 }

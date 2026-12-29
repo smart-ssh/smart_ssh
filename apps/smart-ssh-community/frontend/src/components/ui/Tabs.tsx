@@ -4,7 +4,7 @@ import { useId, type KeyboardEvent, type ReactNode } from "react";
 export interface TabItem {
   id: string;
   label: ReactNode;
-  /** Marks the tab as containing an error (shown as a red square + hidden text). */
+  /** Marks the tab as containing an error (red square, plus `invalidLabel` for screen readers). */
   invalid?: boolean;
   /** Screen-reader text appended to an invalid tab. */
   invalidLabel?: string;
@@ -91,6 +91,7 @@ export function Tabs({
   );
 }
 
+/** Panel of the tab with the same `id`; stays mounted and is hidden while inactive. */
 export function TabPanel({
   idBase,
   id,
@@ -122,5 +123,6 @@ export function useTabsIdBase(): string {
   return useId();
 }
 
+/** DOM ids shared by `Tabs` and `TabPanel` for ARIA wiring. */
 export const tabId = (base: string, id: string) => `${base}-tab-${id}`;
 export const panelId = (base: string, id: string) => `${base}-panel-${id}`;

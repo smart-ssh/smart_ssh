@@ -1,6 +1,6 @@
 //! Implementiert `mcp_server::McpBackend` (Spec 0028, Abschnitt 3) — die
 //! einzige Stelle, an der MCP-Tool-Calls auf echte App-Logik treffen.
-//! Übersetzt nichts selbst aus, sondern ruft für jede aktionsauslösende
+//! Entscheidet nichts selbst, sondern ruft für jede aktionsauslösende
 //! Anfrage direkt `orchestration::handle_mcp_action_proposed` auf, denselben
 //! Code-Pfad wie der interne Chat-Flow — s. `mcp_server::backend`-Moduldoc
 //! zur Begründung, warum diese Implementierung hier (statt in der
@@ -18,15 +18,61 @@ use ssh_manager_core::shared::ServerId;
 
 use crate::commands::connect_session;
 use crate::event_emitter::TauriEventEmitter;
+use app_logic::confirmation::ConfirmationRegistry;
+use app_logic::dto::ActionUserDecision;
 use app_logic::events::EventEmitter;
 use app_logic::mcp_lookup::McpLookup;
 use app_logic::mcp_sessions::{
     ensure_mcp_session, normalize_client_name, EnsureMcpSessionError, McpSessionKey,
     MCP_SESSION_CLOSED_MESSAGE, MCP_SESSION_LIMIT_MESSAGE,
 };
-use app_logic::orchestration::handle_mcp_action_proposed;
+use app_logic::orchestration::{handle_mcp_action_proposed, ApprovalObserver};
 use app_logic::session::Session;
-use app_logic::state::{AppState, SessionId};
+use app_logic::state::{ActionId, AppState, SessionId};
+use ssh_manager_core::profiles::{ProfileStore, Server};
+
+/// `list_servers` with Localhost where it is offered (Spec 0032).
+async fn list_servers_with_local<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    state: &AppState,
+) -> Vec<ServerSummary> {
+    McpLookup::from_state(state)
+        .with_local_server(local_for_listing(app))
+        .list_servers()
+        .await
+}
+
+/// `get_server_notes` with Localhost for its own id. Localhost has no
+/// profile-store row (Spec 0032); an unreadable tag value fails closed to
+/// `UnknownServer`.
+async fn server_notes_with_local<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    state: &AppState,
+    server_id: ServerId,
+) -> Result<String, LookupError> {
+    McpLookup::from_state(state)
+        .with_local_server(local_for_notes(app, server_id))
+        .server_notes(server_id)
+        .await
+}
+
+/// Localhost for `list_servers` (Spec 0032): `None` where it is not offered.
+fn local_for_listing<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Server> {
+    crate::local_server::offered().then(|| crate::local_server::synthetic_server_for_listing(app))
+}
+
+/// Localhost for `get_server_notes` of `server_id`: `None` for any other id,
+/// where it is not offered, or when its tags are unreadable (fail closed).
+fn local_for_notes<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    server_id: ServerId,
+) -> Option<Server> {
+    if crate::local_server::offered() && app_logic::dto::is_local(server_id) {
+        crate::local_server::synthetic_server(app).ok()
+    } else {
+        None
+    }
+}
 
 pub struct AppMcpBackend {
     app: AppHandle,
@@ -111,39 +157,13 @@ impl AppMcpBackend {
         )
         .await
     }
-
-    /// Spec 0028, Abschnitt 9a: native OS-Benachrichtigung für eine
-    /// wartende MCP-Bestätigung — aufdringlicher als der stille
-    /// Hintergrund-Tab-Indikator aus Spec 0017, absichtlich, da eine
-    /// externe Anfrage einen anderen Dringlichkeitsgrad hat als ein
-    /// Ergebnis aus dem eigenen, ohnehin aktiv verfolgten Chat. Rein
-    /// informativ/best-effort: schlägt das Zeigen fehl (z. B. Berechtigung
-    /// verweigert), wird das nur geloggt, nie ein Fehler an den MCP-Client
-    /// zurückgegeben — die eigentliche Aktion läuft unabhängig davon
-    /// normal weiter.
-    fn notify_pending_confirmation(&self, server_name: &str, client_name: Option<&str>) {
-        use tauri_plugin_notification::NotificationExt;
-
-        let requester = client_name.unwrap_or("Ein externes Tool (MCP)");
-        let body = format!("{requester} möchte eine Aktion auf '{server_name}' ausführen.");
-        if let Err(err) = self
-            .app
-            .notification()
-            .builder()
-            .title("Smart SSH: Bestätigung erforderlich")
-            .body(body)
-            .show()
-        {
-            tracing::warn!(error = %err, "mcp notification could not be shown");
-        }
-    }
 }
 
 #[async_trait::async_trait]
 impl McpBackend for AppMcpBackend {
     async fn list_servers(&self) -> Vec<ServerSummary> {
         let state = self.state();
-        McpLookup::from_state(&state).list_servers().await
+        list_servers_with_local(&self.app, &state).await
     }
 
     /// Allow-Liste, Lookup und Redaction → Fencing liegen Tauri-frei in
@@ -151,7 +171,11 @@ impl McpBackend for AppMcpBackend {
     /// getestet sind.
     async fn server_notes(&self, server_id: ServerId) -> Result<String, LookupError> {
         let state = self.state();
-        McpLookup::from_state(&state).server_notes(server_id).await
+        server_notes_with_local(&self.app, &state, server_id).await
+    }
+
+    fn normalize_client_name(&self, raw: Option<&str>) -> Option<String> {
+        normalize_client_name(raw)
     }
 
     fn spawn_tool_call(&self, task: ssh_manager_core::ssh::BoxedTask) -> bool {
@@ -163,21 +187,14 @@ impl McpBackend for AppMcpBackend {
         server_id: ServerId,
         action: AiAction,
         client_name: Option<String>,
+        approved: mcp_server::ApprovalSignal,
     ) -> Result<ActionOutcome, LookupError> {
         if !self.is_allowed(&server_id) {
             return Err(LookupError::UnknownServer);
         }
 
-        let state = self.state();
-        let server_name = state
-            .profile_store
-            .get_server(&server_id)
-            .await
-            .map(|s| s.name)
-            .unwrap_or_else(|_| server_id.0.to_string());
-
-        // Issue #68: gekürzter Name auch für Benachrichtigung und
-        // Bestätigungsdialog, nicht nur für Schlüssel und Tab.
+        // Issue #68: gekürzter Name auch für den Bestätigungsdialog und die
+        // Benachrichtigung, nicht nur für Schlüssel und Tab.
         let client_name = normalize_client_name(client_name.as_deref());
 
         let (session_id, session) =
@@ -199,7 +216,9 @@ impl McpBackend for AppMcpBackend {
                 }
             };
 
-        self.notify_pending_confirmation(&server_name, client_name.as_deref());
+        // Issue #2224: tell the tool call which opened session this is, so
+        // the extension hooks of this call all carry the same instance.
+        approved.session_acquired(mcp_server::McpSessionInstance::new(session_id.as_u128()));
 
         // Issue #881: the action runs as a task of the *session* scope, so
         // closing the session cancels it. Cancellation drops the future and
@@ -209,14 +228,19 @@ impl McpBackend for AppMcpBackend {
         // (Spec 0028, §7) until it is decided or the session closes.
         let (outcome_tx, outcome_rx) = tokio::sync::oneshot::channel();
         let app = self.app.clone();
+        let is_command = matches!(action, AiAction::SuggestCommand { .. });
         let spawned = crate::background_tasks::session_scope(&self.app, session_id).spawn(
             "mcp-propose-action",
             async move {
                 let state = app.state::<AppState>();
                 let app_emitter = TauriEventEmitter(app.clone());
-                let capture = CaptureEmitter::new(&app_emitter);
+                let capture = CaptureEmitter::new(
+                    &app_emitter,
+                    approved,
+                    is_command.then(|| state.running_command_cancellations.clone()),
+                );
 
-                handle_mcp_action_proposed(
+                propose_through_capture(
                     &session,
                     session_id,
                     action,
@@ -253,8 +277,34 @@ impl McpBackend for AppMcpBackend {
     }
 }
 
-/// Fängt genau die Events ein, die während **eines** `handle_action_proposed`
-/// -Aufrufs entstehen können, um daraus das `ActionOutcome` für die
+/// Runs one MCP action through the propose path. The capture is passed as the
+/// event emitter *and* as the `ApprovalObserver`, so the two cannot differ:
+/// the observer is what ends the MCP tool-call timeout at the user's approval
+/// (Spec 0028, §7, issue #1630).
+async fn propose_through_capture(
+    session: &Session,
+    session_id: SessionId,
+    action: AiAction,
+    capture: &CaptureEmitter<'_>,
+    profile_store: &dyn ProfileStore,
+    action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
+    client_name: Option<String>,
+) -> bool {
+    handle_mcp_action_proposed(
+        session,
+        session_id,
+        action,
+        capture,
+        capture,
+        profile_store,
+        action_confirmations,
+        client_name,
+    )
+    .await
+}
+
+/// Fängt genau die Events ein, die während **eines**
+/// `handle_mcp_action_proposed`-Aufrufs entstehen können, um daraus das `ActionOutcome` für die
 /// MCP-Antwort abzuleiten — und reicht dabei jedes Event unverändert an den
 /// echten `AppHandle` weiter, damit die UI wie gewohnt reagiert (derselbe
 /// Bestätigungsdialog-Mechanismus, Spec 0028, Abschnitt 3). Eine eigene
@@ -263,7 +313,7 @@ impl McpBackend for AppMcpBackend {
 /// `AppHandle` direkt, nicht durch diesen Wrapper).
 ///
 /// Warum event-basiert statt den Rückgabewert von
-/// `handle_action_proposed`/`handle_user_decision` (`bool`) zu nutzen: der
+/// `handle_mcp_action_proposed` (`bool`) zu nutzen: der
 /// gibt nur "Folgerunde nötig" zurück (Spec 0021), nicht das tatsächliche
 /// Ergebnis — und eine Ablehnung durch den Nutzer (`Confirm` → "Ablehnen")
 /// erzeugt überhaupt kein Event, nur einen Kontext-Eintrag. Die
@@ -272,6 +322,11 @@ impl McpBackend for AppMcpBackend {
 /// `chat-action-proposed`-Event → von der Filter-Engine blockiert, sonst
 /// (Entscheidung war `Confirm`, aber weder Ergebnis- noch Fehler-Event kam)
 /// → vom Nutzer abgelehnt.
+///
+/// Also the `ApprovalObserver` of the same call: it reports the user's approval
+/// (for an edited command only once the edit passed the filter again)
+/// through the `ApprovalSignal` to the MCP call (ending its timeout, issue
+/// #1630) and triggers the "confirmation pending" notice.
 struct CaptureEmitter<'a> {
     // `&dyn EventEmitter` statt konkret `&AppHandle` — lässt sich damit in
     // Tests gegen `TestEmitter` prüfen, ohne eine echte Tauri-`AppHandle`
@@ -281,15 +336,67 @@ struct CaptureEmitter<'a> {
     result: std::sync::Mutex<Option<serde_json::Value>>,
     /// The error for the client and whether it is the fenced form.
     error: std::sync::Mutex<Option<(String, bool)>>,
+    /// Fired once on approval (issue #1630), see `ApprovalObserver::action_approved`.
+    approved: std::sync::Mutex<Option<mcp_server::ApprovalSignal>>,
+    /// Issue #1632: set for a shell command only — feeds the handle of the
+    /// approved command (live output, cancel through the app's stop path).
+    command: Option<CommandFeed>,
+}
+
+struct CommandFeed {
+    live: mcp_server::LiveOutputSink,
+    cancellations:
+        Arc<app_logic::confirmation::ConfirmationRegistry<app_logic::state::ActionId, ()>>,
+    action_id: std::sync::Mutex<Option<uuid::Uuid>>,
+    /// Set once the action is over (final result, or the capture is dropped
+    /// because the action ended or was cancelled); a later cancel is a no-op
+    /// (issue #1652).
+    ended: Arc<std::sync::atomic::AtomicBool>,
+    /// The ids a cancel was remembered for (written by the cancel handle,
+    /// drained by `end`). The action may end under another id than the one
+    /// the handle was issued for (an edited command is reported under a new
+    /// id), so `end` cannot rely on the current `action_id`.
+    remembered: Arc<std::sync::Mutex<std::collections::HashSet<uuid::Uuid>>>,
+}
+
+impl CommandFeed {
+    /// Marks the action as over and drops every cancel remembered for it.
+    fn end(&self) {
+        self.ended.store(true, std::sync::atomic::Ordering::SeqCst);
+        for id in lock_tolerating_poison(&self.remembered).drain() {
+            self.cancellations.forget(&id);
+        }
+    }
+}
+
+impl Drop for CommandFeed {
+    fn drop(&mut self) {
+        self.end();
+    }
 }
 
 impl<'a> CaptureEmitter<'a> {
-    fn new(inner: &'a dyn EventEmitter) -> Self {
+    fn new(
+        inner: &'a dyn EventEmitter,
+        approved: mcp_server::ApprovalSignal,
+        command_cancellations: Option<
+            Arc<app_logic::confirmation::ConfirmationRegistry<app_logic::state::ActionId, ()>>,
+        >,
+    ) -> Self {
+        let command = command_cancellations.map(|cancellations| CommandFeed {
+            live: approved.live_sink(),
+            cancellations,
+            action_id: std::sync::Mutex::new(None),
+            ended: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            remembered: Arc::default(),
+        });
         Self {
+            command,
             inner,
             decision: std::sync::Mutex::new(None),
             result: std::sync::Mutex::new(None),
             error: std::sync::Mutex::new(None),
+            approved: std::sync::Mutex::new(Some(approved)),
         }
     }
 
@@ -307,7 +414,7 @@ impl<'a> CaptureEmitter<'a> {
         let decision = self.decision.into_inner().expect("Mutex vergiftet");
         if let Some(deny_reason) = decision.as_ref().and_then(|d| d.get("Deny")?.get("reason")) {
             let reason = deny_reason.as_str().unwrap_or("blockiert").to_string();
-            return ActionOutcome::Rejected {
+            return ActionOutcome::Denied {
                 reason: format!("von der Filter-Engine blockiert: {reason}"),
             };
         }
@@ -326,17 +433,40 @@ impl EventEmitter for CaptureEmitter<'_> {
     fn emit_event(&self, event: &str, payload: serde_json::Value) {
         match event {
             "chat-action-proposed" => {
+                if let Some(feed) = &self.command {
+                    *lock_tolerating_poison(&feed.action_id) = payload["actionId"]
+                        .as_str()
+                        .and_then(|id| uuid::Uuid::parse_str(id).ok());
+                }
                 *lock_tolerating_poison(&self.decision) = Some(payload["decision"].clone());
+            }
+            // Issue #1632: already redacted by the live-output redactor.
+            "chat-action-output" => {
+                if let Some(feed) = self.command.as_ref().filter(|f| {
+                    payload["actionId"]
+                        .as_str()
+                        .and_then(|id| uuid::Uuid::parse_str(id).ok())
+                        == *lock_tolerating_poison(&f.action_id)
+                }) {
+                    feed.live.send(mcp_server::LiveOutputChunk {
+                        stdout: payload["stdout"].as_str().unwrap_or_default().to_string(),
+                        stderr: payload["stderr"].as_str().unwrap_or_default().to_string(),
+                        truncated: payload["truncated"].as_bool().unwrap_or(false),
+                    });
+                }
             }
             "chat-action-result" => {
                 *lock_tolerating_poison(&self.result) = Some(payload["result"].clone());
+                if let Some(feed) = &self.command {
+                    feed.end();
+                }
             }
             "chat-error" => {
                 // Spec 0039: `aiText` carries the server's text fenced; only
                 // the action's own error has it. It wins over every error
                 // without it, earlier (a once-per-session notice) or later
                 // (the injection check that could not run). Otherwise the
-                // last error counts, as before.
+                // last error counts.
                 let fenced = payload["aiText"].as_str();
                 let mut error = lock_tolerating_poison(&self.error);
                 let holds_fenced = error.as_ref().is_some_and(|(_, f)| *f);
@@ -351,6 +481,39 @@ impl EventEmitter for CaptureEmitter<'_> {
             _ => {}
         }
         self.inner.emit_event(event, payload);
+    }
+}
+
+impl ApprovalObserver for CaptureEmitter<'_> {
+    fn action_approved(&self) {
+        if let Some(signal) = lock_tolerating_poison(&self.approved).take() {
+            // The receiver is gone after the tool call ended; nothing to do.
+            let command = self.command.as_ref().and_then(|feed| {
+                let action_id = (*lock_tolerating_poison(&feed.action_id))?;
+                let cancellations = feed.cancellations.clone();
+                let ended = feed.ended.clone();
+                let remembered = feed.remembered.clone();
+                Some(mcp_server::Approval::Command {
+                    action_id,
+                    // The path of the stop button (Spec 0027).
+                    cancel: Arc::new(move || {
+                        // Sticky: a cancel before the command is registered
+                        // (sudo prompt, preparation) is kept for it.
+                        use std::sync::atomic::Ordering::SeqCst;
+                        if ended.load(SeqCst) {
+                            return;
+                        }
+                        lock_tolerating_poison(&remembered).insert(action_id);
+                        cancellations.resolve_or_remember(action_id, ());
+                        // The action ended meanwhile: nothing will pick it up.
+                        if ended.load(SeqCst) {
+                            cancellations.forget(&action_id);
+                        }
+                    }),
+                })
+            });
+            signal.approve(command.unwrap_or(mcp_server::Approval::Other));
+        }
     }
 }
 
@@ -418,12 +581,52 @@ fn format_action_result(result: &serde_json::Value) -> String {
 }
 
 #[cfg(test)]
+mod tests_approval_wiring;
+
+#[cfg(test)]
+mod tests_blocked_edit;
+
+#[cfg(test)]
 mod tests_fenced_error;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use app_logic::events::TestEmitter;
+
+    /// Issue #1723: the real backend functions list Localhost and serve its
+    /// notes when it is on the allow list; dropping the Localhost argument
+    /// makes this fail. Not offered on Android.
+    #[test]
+    fn test_backend_lists_localhost_and_serves_its_notes_when_allowed() {
+        use crate::first_run_notice::test_support::{lock, test_app};
+        use app_logic::dto::LOCAL_SERVER_ID;
+        let _guard = lock();
+        tauri::async_runtime::block_on(async {
+            let app = test_app();
+            let handle = app.handle().clone();
+            let (state, _dir, remote_id) =
+                crate::commands::connect::tests_flow::app_state_for_tests().await;
+            let offered = crate::local_server::offered();
+            state
+                .mcp
+                .allowed_servers
+                .lock()
+                .unwrap()
+                .extend([LOCAL_SERVER_ID, remote_id]);
+
+            let listed = list_servers_with_local(&handle, &state).await;
+            assert_eq!(listed.iter().any(|s| s.id == LOCAL_SERVER_ID), offered);
+            assert!(listed.iter().any(|s| s.id == remote_id));
+
+            let notes = server_notes_with_local(&handle, &state, LOCAL_SERVER_ID).await;
+            assert_eq!(notes.is_ok(), offered, "{notes:?}");
+            assert!(matches!(
+                server_notes_with_local(&handle, &state, ServerId::new()).await,
+                Err(LookupError::UnknownServer)
+            ));
+        });
+    }
 
     #[test]
     fn test_format_action_result_command_success() {
@@ -654,7 +857,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_approved_on_result_event() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-action-proposed",
             serde_json::json!({ "decision": "AutoExec" }),
@@ -669,10 +872,139 @@ mod tests {
         }
     }
 
+    /// Issue #1630: the approval fires the signal once.
+    #[test]
+    fn test_capture_emitter_fires_the_approval_signal_once() {
+        let inner = TestEmitter::default();
+        let (tx, mut rx) = mcp_server::ApprovalSignal::channel();
+        let capture = CaptureEmitter::new(&inner, tx, None);
+        assert!(rx.try_recv().is_err(), "no signal before the approval");
+        capture.action_approved();
+        capture.action_approved();
+        assert!(matches!(rx.try_recv(), Ok(mcp_server::Approval::Other)));
+    }
+
+    /// Issue #1632: a command's approval carries its action id and a cancel
+    /// that resolves the running-command registry (the stop button's path);
+    /// live output of this action reaches the handle's sink, another
+    /// action's does not.
+    #[test]
+    fn test_capture_emitter_command_feed_cancel_and_live_output() {
+        let inner = TestEmitter::default();
+        let (tx, mut rx) = mcp_server::ApprovalSignal::channel();
+        let cancellations = Arc::new(app_logic::confirmation::ConfirmationRegistry::new());
+        let capture = CaptureEmitter::new(&inner, tx, Some(cancellations.clone()));
+        let id = uuid::Uuid::new_v4();
+        capture.emit_event(
+            "chat-action-proposed",
+            serde_json::json!({ "actionId": id.to_string(), "decision": { "Confirm": { "reason": "r", "code": "c" } } }),
+        );
+        let mut live = capture.command.as_ref().unwrap().live.subscribe();
+        capture.emit_event(
+            "chat-action-output",
+            serde_json::json!({ "actionId": uuid::Uuid::new_v4().to_string(), "stdout": "other", "stderr": "", "truncated": false }),
+        );
+        capture.emit_event(
+            "chat-action-output",
+            serde_json::json!({ "actionId": id.to_string(), "stdout": "out", "stderr": "err", "truncated": true }),
+        );
+        let chunk = live.try_recv().expect("the chunk of this action");
+        assert_eq!(
+            (
+                chunk.stdout.as_str(),
+                chunk.stderr.as_str(),
+                chunk.truncated
+            ),
+            ("out", "err", true)
+        );
+        assert!(
+            live.try_recv().is_err(),
+            "the other action's chunk is not forwarded"
+        );
+        capture.action_approved();
+        let Ok(mcp_server::Approval::Command { action_id, cancel }) = rx.try_recv() else {
+            panic!("expected a command approval");
+        };
+        assert_eq!(action_id, id);
+        // Cancel before the command registered itself: kept (sticky).
+        cancel();
+        let mut cancelled = cancellations.register(id);
+        assert!(
+            cancelled.try_recv().is_ok(),
+            "cancel before the start is kept for the command"
+        );
+        // Cancel while the command is registered resolves it directly.
+        let mut running = cancellations.register(id);
+        cancel();
+        assert!(running.try_recv().is_ok(), "cancel resolved the registry");
+    }
+
+    /// Issue #1652: a remembered cancel is dropped when the action ends
+    /// without registering, and a cancel after the result remembers nothing.
+    #[test]
+    fn test_remembered_cancel_dropped_when_action_ends() {
+        let inner = TestEmitter::default();
+        let approve = |cancellations: &Arc<
+            app_logic::confirmation::ConfirmationRegistry<app_logic::state::ActionId, ()>,
+        >| {
+            let (tx, mut rx) = mcp_server::ApprovalSignal::channel();
+            let capture = CaptureEmitter::new(&inner, tx, Some(cancellations.clone()));
+            let id = uuid::Uuid::new_v4();
+            capture.emit_event(
+                "chat-action-proposed",
+                serde_json::json!({ "actionId": id.to_string(), "decision": { "Confirm": { "reason": "r", "code": "c" } } }),
+            );
+            capture.action_approved();
+            let Ok(mcp_server::Approval::Command { cancel, .. }) = rx.try_recv() else {
+                panic!("expected a command approval");
+            };
+            (capture, cancel)
+        };
+        // Ends without ever registering (rejected / failed / session closed).
+        let cancellations = Arc::new(app_logic::confirmation::ConfirmationRegistry::new());
+        let (capture, cancel) = approve(&cancellations);
+        cancel();
+        assert_eq!(cancellations.remembered_len(), 1);
+        drop(capture);
+        assert_eq!(cancellations.remembered_len(), 0);
+        cancel();
+        assert_eq!(cancellations.remembered_len(), 0, "cancel after the end");
+        // Cancel after the final result remembers nothing.
+        let (capture, cancel) = approve(&cancellations);
+        capture.emit_event(
+            "chat-action-result",
+            serde_json::json!({ "result": { "kind": "command" } }),
+        );
+        cancel();
+        assert_eq!(cancellations.remembered_len(), 0);
+    }
+
+    /// Issue #2333: a cancel issued for one id leaves nothing behind when the
+    /// action ends under another id (an edited command gets a new one).
+    #[test]
+    fn test_issue_2333_cancel_is_forgotten_when_the_action_ends_under_another_id() {
+        let inner = TestEmitter::default();
+        let cancellations = Arc::new(app_logic::confirmation::ConfirmationRegistry::new());
+        let (tx, mut rx) = mcp_server::ApprovalSignal::channel();
+        let capture = CaptureEmitter::new(&inner, tx, Some(cancellations.clone()));
+        let proposed = |id: uuid::Uuid| serde_json::json!({ "actionId": id.to_string(), "decision": { "Confirm": { "reason": "r", "code": "c" } } });
+        capture.emit_event("chat-action-proposed", proposed(uuid::Uuid::new_v4()));
+        capture.action_approved();
+        let Ok(mcp_server::Approval::Command { cancel, .. }) = rx.try_recv() else {
+            panic!("expected a command approval");
+        };
+        cancel();
+        assert_eq!(cancellations.remembered_len(), 1);
+        // The edited command is reported under a new id and ends there.
+        capture.emit_event("chat-action-proposed", proposed(uuid::Uuid::new_v4()));
+        drop(capture);
+        assert_eq!(cancellations.remembered_len(), 0);
+    }
+
     #[test]
     fn test_capture_emitter_failed_on_error_event() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-error",
             serde_json::json!({ "sessionId": "x", "message": "SFTP-Fehler: No such file" }),
@@ -689,7 +1021,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_keeps_the_fenced_error() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-error",
             serde_json::json!({
@@ -723,7 +1055,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_prefers_the_action_error_over_an_earlier_notice() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-error",
             serde_json::json!({
@@ -745,13 +1077,13 @@ mod tests {
     #[test]
     fn test_capture_emitter_rejected_when_filter_engine_denies() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-action-proposed",
             serde_json::json!({ "decision": { "Deny": { "reason": "auf der Blacklist", "code": "X" } } }),
         );
         match capture.into_outcome(false) {
-            ActionOutcome::Rejected { reason } => assert!(reason.contains("auf der Blacklist")),
+            ActionOutcome::Denied { reason } => assert!(reason.contains("auf der Blacklist")),
             other => panic!("erwartete Rejected, war: {other:?}"),
         }
     }
@@ -764,7 +1096,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_rejected_when_user_denies_no_event_fires() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-action-proposed",
             serde_json::json!({ "decision": { "Confirm": { "reason": "r", "code": "c" } } }),
@@ -781,7 +1113,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_reports_closed_mcp_session_as_failure() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-action-proposed",
             serde_json::json!({ "decision": { "Confirm": { "reason": "r", "code": "c" } } }),
@@ -799,7 +1131,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_keeps_result_and_filter_deny_when_session_closed() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-action-result",
             serde_json::json!({ "result": { "kind": "noteUpdate", "summary": "erledigt" } }),
@@ -809,13 +1141,13 @@ mod tests {
             ActionOutcome::Approved { .. }
         ));
 
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-action-proposed",
             serde_json::json!({ "decision": { "Deny": { "reason": "auf der Blacklist", "code": "X" } } }),
         );
         match capture.into_outcome(true) {
-            ActionOutcome::Rejected { reason } => assert!(reason.contains("auf der Blacklist")),
+            ActionOutcome::Denied { reason } => assert!(reason.contains("auf der Blacklist")),
             other => panic!("erwartete Rejected, war: {other:?}"),
         }
     }
@@ -824,7 +1156,8 @@ mod tests {
     fn test_capture_emitter_forwards_every_event_to_wrapped_emitter() {
         let inner = TestEmitter::default();
         {
-            let capture = CaptureEmitter::new(&inner);
+            let capture =
+                CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
             capture.emit_event(
                 "chat-action-proposed",
                 serde_json::json!({ "decision": "AutoExec" }),

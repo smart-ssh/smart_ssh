@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
 import { ErrorBoundary } from "../components/ui";
 import { useChatSessionId } from "../lib/chatSessionIds";
-import { listSessionHeaderItems, subscribeFormSlots } from "./registry";
+import { listSessionHeaderItems, subscribeRegistry } from "./registry";
 
-/** Issue #611 (Spec 0038, Abschnitt 4): renders the registered session
+/** Spec 0038, section 4: renders the registered session
  * header items. Renders nothing without registrations. */
 export function SessionHeaderItems({
   runtimeSessionId,
@@ -12,7 +12,7 @@ export function SessionHeaderItems({
   runtimeSessionId: string;
   serverId: string;
 }) {
-  const items = useSyncExternalStore(subscribeFormSlots, listSessionHeaderItems);
+  const items = useSyncExternalStore(subscribeRegistry, listSessionHeaderItems);
   const chatSessionId = useChatSessionId(runtimeSessionId);
   if (items.length === 0) return null;
   return (

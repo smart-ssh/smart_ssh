@@ -79,6 +79,22 @@ fn test_stored_value_parsing_is_fail_safe() {
     assert!(is_allowed(30) && !is_allowed(7));
 }
 
+/// Issue #1719: a read error (settings move still pending) must not relax the
+/// setting to the 15-minute default; the shortest timeout applies.
+#[test]
+fn test_unreadable_setting_gives_the_shortest_timeout() {
+    use crate::first_run_notice::test_support::{lock, test_app};
+    let _guard = lock();
+    let app = test_app();
+    let handle = app.handle().clone();
+    let db = crate::security_settings::store(&handle).unwrap();
+    tauri::async_runtime::block_on(db.reset_settings_move()).unwrap();
+    assert_eq!(read_stored(&handle), SHORTEST_IDLE_MINUTES);
+
+    tauri::async_runtime::block_on(db.mark_settings_done()).unwrap();
+    assert_eq!(read_stored(&handle), DEFAULT_IDLE_MINUTES);
+}
+
 #[tokio::test(start_paused = true)]
 async fn test_default_timeout_revokes_idle_channel_after_15_minutes() {
     let mut s = setup(DEFAULT_IDLE_MINUTES);

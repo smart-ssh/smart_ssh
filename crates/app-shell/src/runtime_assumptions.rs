@@ -4,21 +4,25 @@
 //!
 //! `persistence_sqlite::SqliteCredentialStore` überbrückt den synchronen
 //! `CredentialStore`-Trait zur asynchronen `sqlx`-API mit
-//! `tokio::task::block_in_place` + `Handle::block_on`. `block_in_place`
-//! **panickt** auf einer `current_thread`-Runtime („can call blocking only
-//! when running on the multi-threaded runtime", gemessen).
+//! `persistence_sqlite::runtime_bridge::block_on_io`. Die Brücke kennt drei
+//! Fälle: ohne Runtime auf dem aufrufenden Thread blockiert sie direkt, auf
+//! einer Multi-Thread-Runtime mit `block_in_place` + `Handle::block_on`, und
+//! auf einer `current_thread`-Runtime weicht sie auf einen Hilfsthread aus.
+//! Sie panickt in keinem der Fälle (`block_in_place` allein würde auf
+//! `current_thread` panicken).
 //!
-//! Der Store fängt das ab und gibt einen sichtbaren Fehler zurück, statt
-//! vor dem ersten Fenster abzustürzen — aber dann funktionierte kein
-//! einziges gespeichertes Passwort mehr. Dieser Test sorgt dafür, dass ein
-//! Wechsel der Runtime-Konfiguration **hier** auffällt und nicht erst beim
-//! Nutzer.
+//! Die Multi-Thread-Runtime ist trotzdem der vorgesehene Weg: Nur dort
+//! blockiert ein Aufruf einen Arbeitsthread, ohne einen weiteren Thread zu
+//! brauchen. Dieser Test sorgt dafür, dass ein Wechsel der Runtime-Konfiguration
+//! **hier** auffällt
+//! und nicht erst beim Nutzer. (`open_and_assemble` ist `async` und holt
+//! `Handle::current()` innerhalb der Laufzeit; der Griff geht in den Store.)
 
 /// Tauris Async-Runtime ist eine Multi-Thread-Runtime. Ändert sich das,
-/// scheitert dieser Test — und der Secret-Speicher braucht einen anderen
-/// Weg aus dem synchronen Trait heraus (zweiter Pool, eigener Arbeitsthread
-/// oder ein asynchroner Trait; alle drei sind Entscheidungen, die nicht
-/// nebenbei fallen dürfen).
+/// scheitert dieser Test — und die Annahme hinter dem Secret-Speicher
+/// (Arbeitsthread blockieren) muss neu entschieden werden (zweiter Pool,
+/// eigener Arbeitsthread oder ein asynchroner Trait; alles Entscheidungen,
+/// die nicht nebenbei fallen dürfen).
 #[test]
 fn test_spec_0101_the_tauri_async_runtime_is_multi_threaded() {
     let flavor = tauri::async_runtime::block_on(async {
@@ -28,21 +32,8 @@ fn test_spec_0101_the_tauri_async_runtime_is_multi_threaded() {
     assert_eq!(
         flavor,
         tokio::runtime::RuntimeFlavor::MultiThread,
-        "der synchrone CredentialStore (Spec 0101, A9) blockiert mit \
-         `block_in_place` einen Arbeitsthread — das geht nur auf einer \
-         Multi-Thread-Runtime"
-    );
-}
-
-/// Und die Gegenprobe zur zweiten Hälfte der Annahme: Beim Aufbau des
-/// `AppState` läuft **keine** Runtime, `Handle::current()` wäre dort ein
-/// Panic. Genau deshalb holt `build_app_state` den Griff innerhalb eines
-/// `block_on` und reicht ihn dem Store hinein, statt ihn dort zu suchen.
-#[test]
-fn test_spec_0101_app_state_is_built_outside_the_runtime() {
-    assert!(
-        tokio::runtime::Handle::try_current().is_err(),
-        "ein Test läuft wie `build_app_state` außerhalb der Runtime — \
-         wäre hier eine Runtime aktiv, prüfte der Test nichts"
+        "der synchrone CredentialStore (Spec 0101, A9) setzt auf einer \
+         Multi-Thread-Runtime auf (`block_in_place`, ohne Hilfsthread); \
+         auf `current_thread` würde die Brücke einen Hilfsthread nutzen"
     );
 }

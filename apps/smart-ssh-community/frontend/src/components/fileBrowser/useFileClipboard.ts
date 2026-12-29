@@ -15,7 +15,7 @@ import { showToast } from "../../buses/toastBus";
 import type { RemoteEntryDto } from "../../api/types";
 import type { NotifyFailed, NotifyOk } from "./useFileNotify";
 
-/** Issue #357: ab dieser Größe zeigt "Dateiinhalt kopieren" Fortschritt. */
+/** Ab dieser Größe zeigt "Dateiinhalt kopieren" Fortschritt. */
 export const COPY_PROGRESS_FROM_BYTES = 5 * 1024 * 1024;
 
 export interface CopyJob {
@@ -37,17 +37,17 @@ interface UseFileClipboardOptions {
 
 /**
  * Clipboard actions of the file browser: copy path / content / file to the OS
- * clipboard (Spec 0054, Teil 2; Issues #357, #358) and paste local files from
- * the OS clipboard as an upload (Issue #571).
+ * clipboard (Spec 0054, Teil 2) and paste local files from
+ * the OS clipboard as an upload.
  */
 export function useFileClipboard(
   sessionId: string,
   { channelUser, path, notifyOk, notifyFailed, modeSuffix, closeMenu, uploadMany }: UseFileClipboardOptions,
 ) {
   const { t } = useTranslation();
-  /** Laufendes "Dateiinhalt kopieren" (Issue #357). */
+  /** Laufendes "Dateiinhalt kopieren" / "Datei kopieren". */
   const [copyJob, setCopyJob] = useState<CopyJob | null>(null);
-  // Issue #571: whether the OS clipboard holds local files, checked each time
+  // Whether the OS clipboard holds local files, checked each time
   // the empty-space menu opens (no paths, only a flag).
   const [clipboardFiles, setClipboardFiles] = useState(false);
 
@@ -96,7 +96,7 @@ export function useFileClipboard(
     }
   };
 
-  /** Spec 0054, Teil 2 / Issue #357 (Spec 0086 A1.1, A1.5): "Dateiinhalt
+  /** Spec 0054, Teil 2 (Spec 0086 A1.1, A1.5): "Dateiinhalt
    * kopieren" — liest den Inhalt begrenzt bis 50 MB (das Backend lehnt zu
    * große und nicht-Text-Dateien ab, s. `sftp_copy_content`) und kopiert ihn
    * in die Zwischenablage. Ab 5 MB zeigt das Panel Fortschritt und einen
@@ -112,7 +112,7 @@ export function useFileClipboard(
       "fileToasts.contentCopied",
     );
 
-  /** Issue #358: "Datei kopieren" — legt die Datei (bis 50 MB) als
+  /** "Datei kopieren" — legt die Datei (bis 50 MB) als
    * Dateiverweis in die Zwischenablage; Fortschritt und Abbrechen wie bei
    * "Dateiinhalt kopieren". Bei Abbruch bleibt die Zwischenablage unverändert. */
   const handleCopyFile = (entry: RemoteEntryDto) =>
@@ -125,7 +125,7 @@ export function useFileClipboard(
       "fileToasts.fileCopied",
     );
 
-  /** Issue #571: whether the OS clipboard holds files; asked when the
+  /** Whether the OS clipboard holds files; asked when the
    * empty-space menu opens. */
   const refreshClipboardFiles = (ask: boolean) => {
     setClipboardFiles(false);
@@ -136,7 +136,7 @@ export function useFileClipboard(
     }
   };
 
-  /** Issue #571: "Paste" of local files from the OS clipboard. The backend
+  /** "Paste" of local files from the OS clipboard. The backend
    * reads the clipboard and asks in a native dialog; the paths arrive here
    * only after the user confirmed and go through the normal upload flow. */
   const handlePasteClipboardFiles = async () => {

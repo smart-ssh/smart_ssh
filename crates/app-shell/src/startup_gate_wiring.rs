@@ -284,6 +284,25 @@ fn body_range(source: &str, signature: &str) -> std::ops::Range<usize> {
     start..end
 }
 
+/// Issue #2111: the move of the security settings runs before the gate opens
+/// and before the store plugin is registered, so the webview cannot write
+/// `settings.json` ahead of it. The order is the property, not a call;
+/// checked on the source with the same known price as the test above.
+#[test]
+fn test_2111_the_security_settings_move_precedes_the_gate_and_the_store_plugin() {
+    let source = include_str!("commands/master_password.rs");
+    let range = body_range(source, "async fn assemble_and_open_the_gate(");
+    let body = &source[range];
+    let position = |needle: &str| {
+        body.find(needle)
+            .unwrap_or_else(|| panic!("`{needle}` fehlt in assemble_and_open_the_gate"))
+    };
+    let moved = position("security_settings::move_after_unlock(");
+    assert!(moved < position("gate.unlock()"));
+    assert!(moved < position("register_unlocked_plugins(app)"));
+    assert!(position("register_unlocked_plugins(app)") < position("finish_after_unlock("));
+}
+
 /// Klarstellung 10c: **Die Aufschiebung der Plugins hat einen eigenen
 /// Test** — nach demselben Maßstab wie
 /// [`test_t18_the_gate_is_wired_in_front_of_the_generated_dispatcher`].
@@ -414,13 +433,13 @@ fn test_the_plugins_are_deferred_exactly_when_the_app_starts_locked() {
 /// nicht. Das hängt an zwei Stellen, und beide sind eine Bedingung auf einen
 /// verwalteten `AppState` — die zweite ist die, auf die es ankommt:
 /// [`crate::mcp_settings::autostart_if_enabled`] kehrt ohne ihn zurück,
-/// **bevor** `start_server_if_not_running` erreichbar ist. Auch ein
+/// **bevor** `apply_stored_settings` (das den Server startet) erreichbar ist. Auch ein
 /// verlorener Wächter an der Aufrufstelle in `run()` könnte den Server damit
 /// nicht starten.
 ///
 /// **Warum dieser Test die Quelle liest, statt die Funktion zu rufen:** Der
 /// ganze Startpfad ist auf `tauri::Wry` festgelegt (`autostart_if_enabled`
-/// → `start_server_if_not_running` → `AppMcpBackend`, das die Kommandos
+/// → `apply_stored_settings` → `start_server_if_not_running` → `AppMcpBackend`, das die Kommandos
 /// aufruft). Mit Tauris Test-Laufzeit ist er nicht aufrufbar, und ein echter
 /// `Wry`-Start braucht ein Fenstersystem. Die Alternativen wären gewesen,
 /// die Kette für den Test über `R` zu abstrahieren (ein Umbau des
@@ -460,7 +479,7 @@ fn test_t18_the_mcp_autostart_gives_up_before_it_can_start_a_server() {
          ohne diese Prüfung könnte der MCP-Server vor der Entsperrung starten",
     );
     let starts_the_server = body
-        .find("start_server_if_not_running")
+        .find("apply_stored_settings(")
         .expect("der Server wird hier nicht mehr gestartet — s. Doc-Kommentar");
 
     assert!(

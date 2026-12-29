@@ -60,8 +60,8 @@ fn ai_provider_statements_match_the_former_text() {
         ),
         "INSERT INTO ai_provider_configs (id, provider_type, display_name, base_url, model, \
          supports_native_tool_calling, credential_ref, is_active, created_at, updated_at, \
-         extra_headers, attestation_url, max_tokens_override, web_research_enabled) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+         extra_headers, attestation_url, max_tokens_override, web_research_enabled, extension_kind, extension_settings) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
     assert_eq!(
         sql(
@@ -71,8 +71,8 @@ fn ai_provider_statements_match_the_former_text() {
         ),
         "INSERT INTO ai_provider_configs (id, provider_type, display_name, base_url, model, \
          supports_native_tool_calling, credential_ref, is_active, created_at, updated_at, \
-         extra_headers, attestation_url, max_tokens_override, web_research_enabled) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+         extra_headers, attestation_url, max_tokens_override, web_research_enabled, extension_kind, extension_settings) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
          ON CONFLICT(id) DO UPDATE SET provider_type = excluded.provider_type, \
          display_name = excluded.display_name, base_url = excluded.base_url, \
          model = excluded.model, \
@@ -81,7 +81,9 @@ fn ai_provider_statements_match_the_former_text() {
          created_at = excluded.created_at, updated_at = excluded.updated_at, \
          extra_headers = excluded.extra_headers, attestation_url = excluded.attestation_url, \
          max_tokens_override = excluded.max_tokens_override, \
-         web_research_enabled = excluded.web_research_enabled"
+         web_research_enabled = excluded.web_research_enabled, \
+         extension_kind = excluded.extension_kind, \
+         extension_settings = excluded.extension_settings"
     );
 }
 

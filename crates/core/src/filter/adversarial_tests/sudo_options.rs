@@ -80,6 +80,12 @@ const OPAQUE_VALUES: [(&str, &str); 15] = [
 
 /// Compares decision (under three policies) and risk of each pair.
 pub(super) async fn mismatches(pairs: &[(&str, &str)]) -> Vec<String> {
+    risk_mismatches(pairs, filter_mismatches(pairs).await)
+}
+
+/// Like `mismatches`, but compares only the filter decisions, not the risk
+/// rating (for pairs the risk classifier deliberately rates differently).
+pub(super) async fn filter_mismatches(pairs: &[(&str, &str)]) -> Vec<String> {
     let policies: [(&str, Vec<Rule>); 3] = [
         ("allow-all + deny-rm", vec![allow_all(), deny_rm()]),
         ("allow-all", vec![allow_all()]),
@@ -97,6 +103,12 @@ pub(super) async fn mismatches(pairs: &[(&str, &str)]) -> Vec<String> {
                 ));
             }
         }
+    }
+    mismatches
+}
+
+fn risk_mismatches(pairs: &[(&str, &str)], mut mismatches: Vec<String>) -> Vec<String> {
+    for &(with_option, without_option) in pairs {
         let expected = RuleBasedRiskClassifier.classify(without_option);
         let actual = RuleBasedRiskClassifier.classify(with_option);
         let expected = (expected.server_risk, expected.data_risk);

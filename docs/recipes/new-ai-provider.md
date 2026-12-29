@@ -34,7 +34,7 @@ checklist, test-only files under "Required tests").
       per type (two `match` sites).
 - [ ] `crates/app-logic/src/ai_provider_factory.rs` – the `match` that builds
       the provider and its budget guard.
-- [ ] `crates/app-logic/src/compaction.rs` – `model_context_window_tokens`
+- [ ] `crates/app-logic/src/compaction/estimate.rs` – `model_context_window_tokens`
       needs a default window for the type.
 - [ ] `crates/app-logic/src/backup/validate.rs` – a backup file with the new
       value must pass validation (uses `from_db_str`, so usually nothing to
@@ -87,7 +87,7 @@ items 8 and 11). The new provider must go through the same path:
   request body unredacted/unescaped.
 - Discovery tests in `crates/ai-providers/src/discovery.rs`, factory tests in
   `crates/app-logic/src/ai_provider_factory.rs`, context window test in
-  `crates/app-logic/src/compaction.rs`.
+  `crates/app-logic/src/compaction/tests.rs`.
 - Store round trip in `crates/persistence-sqlite/src/ai_provider_store.rs`
   and the migration test from `new-migration.md`.
 - Test-only users of `ProviderType::` that need the new variant in any

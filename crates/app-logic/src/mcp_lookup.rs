@@ -6,8 +6,9 @@
 //! Schutzschichten hängen — Allow-Liste (Spec 0028, Abschnitt 6) sowie
 //! Redaction → Fencing der Notizen (Spec 0039, ADR 0034, ADR 0103) —
 //! liegen deshalb hier und sind gegen die In-Memory-Stores aus
-//! `test_support` testbar. `AppMcpBackend` reicht nur noch die Teile aus
-//! `AppState` durch.
+//! `test_support` testbar. `AppMcpBackend` reicht die Teile aus
+//! `AppState` durch. Die einzige Eingabe, die nicht aus `AppState` stammt,
+//! ist der synthetische Localhost-Server (Spec 0032): s. `McpLookup::with_local_server`.
 //!
 //! `propose_action`/`ensure_session` bleiben bewusst in `app-shell`: sie
 //! brauchen die Sitzungs- und Event-Maschinerie. Die Entscheidung in
@@ -20,9 +21,10 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use mcp_server::{LookupError, ServerSummary};
-use ssh_manager_core::profiles::{CredentialStore, ProfileStore};
+use ssh_manager_core::profiles::{CredentialStore, ProfileStore, Server};
 use ssh_manager_core::shared::ServerId;
 
+use crate::dto::is_local;
 use crate::server_redaction::{redacted_fenced_effective_notes, server_redactor};
 use crate::session_extension::{known_secrets, server_scope, SessionExtension};
 use crate::state::AppState;
@@ -30,24 +32,48 @@ use crate::state::AppState;
 /// Die Abhängigkeiten der lesenden MCP-Tools, einzeln statt als ganzer
 /// `AppState`, damit Tests nur die nötigen Doubles bauen müssen. Die Felder
 /// sind privat: `from_state` ist der einzige Produktiv-Einstieg, eine
-/// Allow-Liste lässt sich von außen nicht unterschieben. Die Tests unten
+/// Allow-Liste lässt sich von außen nicht unterschieben. Everything but the
+/// synthetic Localhost server comes from `AppState`; Localhost has no store row
+/// and is added by the caller through `with_local_server`. Die Tests unten
 /// bauen die Struktur als Kindmodul direkt.
 pub struct McpLookup<'a> {
     allowed_servers: &'a Mutex<HashSet<ServerId>>,
     profile_store: &'a dyn ProfileStore,
     credential_store: &'a (dyn CredentialStore + Send + Sync),
     session_extension: Option<&'a dyn SessionExtension>,
+    /// The synthetic Localhost server (Spec 0032), which has no profile-store
+    /// row. `None` where it does not exist (Android) or, for the notes, when its
+    /// tags cannot be read.
+    local_server: Option<Server>,
 }
 
 impl<'a> McpLookup<'a> {
-    /// Die Sicht des MCP-Backends auf den App-Zustand.
+    /// Die Sicht des MCP-Backends auf den App-Zustand. Without
+    /// [`Self::with_local_server`] the lookup knows only the profile store.
     pub fn from_state(state: &'a AppState) -> Self {
         Self {
+            local_server: None,
             allowed_servers: &state.mcp.allowed_servers,
             profile_store: state.profile_store.as_ref(),
             credential_store: state.credential_store.as_ref(),
             session_extension: state.session_extension.as_deref(),
         }
+    }
+
+    /// Adds the synthetic Localhost server (Spec 0032). It is the one input
+    /// that does not come from `AppState`: the profile store has no row for
+    /// it, so the caller builds it and only the listing and notes paths hand
+    /// it in.
+    pub fn with_local_server(mut self, local_server: Option<Server>) -> Self {
+        self.local_server = local_server;
+        self
+    }
+
+    /// The Localhost server when `server_id` is its id and it exists here.
+    fn local_for(&self, server_id: &ServerId) -> Option<&Server> {
+        self.local_server
+            .as_ref()
+            .filter(|s| is_local(*server_id) && s.id == *server_id)
     }
 
     /// Ob `server_id` auf der MCP-Allow-Liste steht.
@@ -56,8 +82,10 @@ impl<'a> McpLookup<'a> {
     }
 
     /// Nur Server auf der Allow-Liste, die im Profil-Store (noch)
-    /// existieren. Die Liste wird vor dem ersten `await` kopiert, damit der
-    /// Mutex nicht über einen Await-Punkt gehalten wird.
+    /// existieren; Localhost (keine Store-Zeile) steht drin, wenn er
+    /// freigegeben ist und es ihn auf dieser Plattform gibt. Die Liste wird
+    /// vor dem ersten `await` kopiert, damit der Mutex nicht über einen
+    /// Await-Punkt gehalten wird.
     pub async fn list_servers(&self) -> Vec<ServerSummary> {
         let allowed: Vec<ServerId> = lock_tolerating_poison(self.allowed_servers)
             .iter()
@@ -66,7 +94,12 @@ impl<'a> McpLookup<'a> {
 
         let mut summaries = Vec::with_capacity(allowed.len());
         for id in allowed {
-            if let Ok(server) = self.profile_store.get_server(&id).await {
+            if let Some(local) = self.local_for(&id) {
+                summaries.push(ServerSummary {
+                    id,
+                    name: local.name.clone(),
+                });
+            } else if let Ok(server) = self.profile_store.get_server(&id).await {
                 summaries.push(ServerSummary {
                     id,
                     name: server.name,
@@ -88,11 +121,14 @@ impl<'a> McpLookup<'a> {
         if !self.is_allowed(&server_id) {
             return Err(LookupError::UnknownServer);
         }
-        let server = self
-            .profile_store
-            .get_server(&server_id)
-            .await
-            .map_err(|_| LookupError::UnknownServer)?;
+        let server = match self.local_for(&server_id) {
+            Some(local) => local.clone(),
+            None => self
+                .profile_store
+                .get_server(&server_id)
+                .await
+                .map_err(|_| LookupError::UnknownServer)?,
+        };
         let scope = server_scope(self.profile_store, &server).await;
         let extension_secrets = known_secrets(self.session_extension, Some(&scope));
         let redactor = server_redactor(self.credential_store, server_id, &extension_secrets);
@@ -168,6 +204,7 @@ mod tests {
             profile_store: &profiles,
             credential_store: &credentials,
             session_extension: None,
+            local_server: None,
         };
 
         assert_eq!(
@@ -189,6 +226,7 @@ mod tests {
             profile_store: &profiles,
             credential_store: &credentials,
             session_extension: None,
+            local_server: None,
         };
 
         assert_eq!(
@@ -216,6 +254,7 @@ mod tests {
             profile_store: &profiles,
             credential_store: &credentials,
             session_extension: None,
+            local_server: None,
         };
 
         let out = lookup.server_notes(srv.id).await.expect("Notizen");
@@ -272,6 +311,7 @@ mod tests {
             profile_store: &profiles,
             credential_store: &credentials,
             session_extension: Some(&ext),
+            local_server: None,
         };
 
         let out_a = lookup.server_notes(a.id).await.expect("Notizen");
@@ -301,6 +341,7 @@ mod tests {
             profile_store: &profiles,
             credential_store: &credentials,
             session_extension: None,
+            local_server: None,
         };
 
         let out = lookup.server_notes(srv.id).await.expect("Notizen");
@@ -348,6 +389,7 @@ mod tests {
             profile_store: &profiles,
             credential_store: &credentials,
             session_extension: None,
+            local_server: None,
         };
 
         let mut listed = lookup.list_servers().await;
@@ -385,8 +427,115 @@ mod tests {
             profile_store: &profiles,
             credential_store: &credentials,
             session_extension: None,
+            local_server: None,
         };
 
         assert!(lookup.list_servers().await.is_empty());
+    }
+
+    fn local_server(notes: &str) -> Server {
+        let mut s = ServerBuilder::new()
+            .name("Localhost")
+            .notes(notes)
+            .group_id(None)
+            .build();
+        s.id = crate::dto::LOCAL_SERVER_ID;
+        s
+    }
+
+    /// Issue #1723: an allowed Localhost is listed with its display name; a
+    /// not-allowed one is not; where it does not exist (Android) nothing
+    /// changes even if the nil id is on the list.
+    #[tokio::test]
+    async fn test_list_servers_includes_local_server_only_when_allowed() {
+        let srv = ServerBuilder::new().name("web").group_id(None).build();
+        let profiles = InMemoryProfileStore::new().with_server(srv.clone());
+        let credentials = InMemoryCredentialStore::new();
+        let local_id = crate::dto::LOCAL_SERVER_ID;
+
+        let allowed = allow(&[srv.id, local_id]);
+        let lookup = McpLookup {
+            allowed_servers: &allowed,
+            profile_store: &profiles,
+            credential_store: &credentials,
+            session_extension: None,
+            local_server: Some(local_server("")),
+        };
+        let list = lookup.list_servers().await;
+        assert_eq!(list.len(), 2);
+        assert!(list
+            .iter()
+            .any(|s| s.id == local_id && s.name == "Localhost"));
+
+        let allowed = allow(&[srv.id]);
+        let lookup = McpLookup {
+            allowed_servers: &allowed,
+            profile_store: &profiles,
+            credential_store: &credentials,
+            session_extension: None,
+            local_server: Some(local_server("")),
+        };
+        let list = lookup.list_servers().await;
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, srv.id);
+
+        let allowed = allow(&[srv.id, local_id]);
+        let lookup = McpLookup {
+            allowed_servers: &allowed,
+            profile_store: &profiles,
+            credential_store: &credentials,
+            session_extension: None,
+            local_server: None,
+        };
+        assert_eq!(lookup.list_servers().await.len(), 1);
+    }
+
+    /// Issue #1723: notes of an allowed Localhost are redacted and fenced;
+    /// not allowed (or not existing here) is `UnknownServer`.
+    #[tokio::test]
+    async fn test_server_notes_for_local_server_redacted_and_allowlisted() {
+        let profiles = InMemoryProfileStore::new();
+        let credentials = InMemoryCredentialStore::new();
+        let local_id = crate::dto::LOCAL_SERVER_ID;
+        let notes = format!("Deploy-Token: {TOKEN}\nBackup nightly");
+
+        let allowed = allow(&[local_id]);
+        let lookup = McpLookup {
+            allowed_servers: &allowed,
+            profile_store: &profiles,
+            credential_store: &credentials,
+            session_extension: None,
+            local_server: Some(local_server(&notes)),
+        };
+        let out = lookup.server_notes(local_id).await.expect("Notizen");
+        assert!(!out.contains(TOKEN), "{out}");
+        assert!(out.contains(REDACTED_PLACEHOLDER), "{out}");
+        assert!(out.contains("Backup nightly"), "{out}");
+        assert!(out.contains("Localhost"), "{out}");
+
+        let none = allow(&[]);
+        let lookup = McpLookup {
+            allowed_servers: &none,
+            profile_store: &profiles,
+            credential_store: &credentials,
+            session_extension: None,
+            local_server: Some(local_server(&notes)),
+        };
+        assert_eq!(
+            lookup.server_notes(local_id).await,
+            Err(LookupError::UnknownServer)
+        );
+
+        let lookup = McpLookup {
+            allowed_servers: &allowed,
+            profile_store: &profiles,
+            credential_store: &credentials,
+            session_extension: None,
+            local_server: None,
+        };
+        assert_eq!(
+            lookup.server_notes(local_id).await,
+            Err(LookupError::UnknownServer)
+        );
     }
 }

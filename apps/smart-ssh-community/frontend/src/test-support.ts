@@ -1,7 +1,6 @@
 /** Test helpers for extensions and embedding apps (`smart-ssh/test-support`).
  * Not used by production code. */
-export { installMatchMediaMock, setWide } from "./test/matchMedia";
-export { setNarrow } from "./test/matchMedia";
+export { installMatchMediaMock, setNarrow, setWide } from "./test/matchMedia";
 export {
   listComposerActions,
   listComposerDropHandlers,

@@ -9,14 +9,13 @@ use ssh_manager_core::profiles::ProfileStore;
 
 use crate::event_emitter::TauriEventEmitter;
 use app_logic::confirmation::ConfirmationRegistry;
-use app_logic::dto::{ActionUserDecision, SessionSummaryDto};
+use app_logic::dto::{ActionUserDecision, SessionCapabilitiesDto, SessionSummaryDto};
 use app_logic::error::{CommandError, CommandResult};
 use app_logic::events::{emit_chat_queued_messages_sent, EventEmitter};
 use app_logic::orchestration::run_chat_turn;
-use app_logic::session::Session;
+use app_logic::session::{Session, SessionCapabilities};
 use app_logic::state::{ActionId, AppState, SessionId};
 
-use super::connect::build_session_system_context;
 use super::servers::resolve_server_for_note_shrink;
 
 #[tauri::command]
@@ -26,7 +25,7 @@ pub async fn send_chat_message(
     session_id: SessionId,
     text: String,
     // Issue #469: opake Anhang-IDs einer Edition (nie Pfade aus dem
-    // Webview). `None`/leer verhält sich exakt wie bisher.
+    // Webview). `None`/leer: keine Anhänge.
     attachment_ids: Option<Vec<String>>,
 ) -> CommandResult<()> {
     // Spec 0104, §4: Der Nutzer-Chat kommt nie in eine MCP-Sitzung.
@@ -276,9 +275,9 @@ async fn send_turn_impl<R: tauri::Runtime>(
     // mit (s. `run_chat_turn`) bzw. nach Turn-Ende als neuer Turn (unten).
     //
     // Der Stopp-Reset passiert hier unter demselben Lock wie `running =
-    // true` und VOR jedem `.await` (spec-reviewer-Fund, Spec 0066): ein
-    // früh gedrückter Stopp für diesen Turn kann dadurch nicht mehr von
-    // einem späteren Reset verschluckt werden.
+    // true` und VOR jedem `.await` (Spec 0066): ein
+    // früh gedrückter Stopp für diesen Turn kann so nicht von einem späteren
+    // Reset verschluckt werden.
     let queued_only = {
         let mut turn = lock_tolerating_poison(&session.conn.chat_turn);
         // Issue #315: während „Neuer Chat" den Chat austauscht, nichts
@@ -345,9 +344,9 @@ async fn send_turn_impl<R: tauri::Runtime>(
         // Spec 0032: `profile_store.get_server` findet den lokalen
         // Pseudo-Server nie (keine `servers`-Zeile) — ohne diesen Zweig würde
         // der Servername in JEDER Chat-Nachricht auf das generische "Server"
-        // degradieren (unabhängiger Review-Pass, s. docs/adr/0026).
+        // degradieren (s. docs/adr/0026).
         let (server_name, current_tags) = if app_logic::dto::is_local(session.server_id) {
-            let local = crate::local_server::synthetic_server(app);
+            let local = crate::local_server::synthetic_server(app)?;
             (local.name, local.tags)
         } else {
             match profile_store.get_server(&session.server_id).await {
@@ -360,33 +359,52 @@ async fn send_turn_impl<R: tauri::Runtime>(
         // einmalig bei `connect()` eingefügte Verlaufs-Nachricht (s.
         // `os_banner_message`-Kommentar in `connect_session`), nicht mehr in
         // `SystemContextParts` — hier also nichts mehr zu übernehmen.
-        let (mut updated_system_context_parts, notes_present) = build_session_system_context(
-            app,
-            &server_name,
-            &session.server_id,
-            &current_tags,
-            profile_store,
-            policy_store,
-        )
-        .await;
         // Spec 0038, section 2a: a registered session extension adds its own
         // fenced section; it counts as untrusted content like notes.
         let session_extension = app
             .try_state::<AppState>()
             .and_then(|state| state.session_extension.clone());
-        let notes_present = if let Some(extension) = session_extension.as_deref() {
-            let scope = super::scope::extension_scope(app, profile_store, session.server_id).await;
-            let present = app_logic::session_extension::append_extension_section(
-                &mut updated_system_context_parts,
-                Some(extension),
-                scope.as_ref(),
-                &session.redactor,
-            )
-            .await;
-            notes_present || present
+        let extension_scope = if session_extension.is_some() {
+            super::scope::extension_scope(app, profile_store, session.server_id).await
         } else {
-            notes_present
+            None
         };
+        let local_notes = if app_logic::dto::is_local(session.server_id) {
+            crate::local_server::load_notes(app)
+        } else {
+            String::new()
+        };
+        // Issue #1846: a transient SFTP failure at connect must not hide the
+        // file tools for the whole session; one bounded retry (subsystem
+        // only, never an exec channel) unless the server already gave a
+        // definitive "no", which the session remembers.
+        session.retry_sftp_open_for_tools().await;
+        // Issue #1953: the backups of the current chat, read fresh with every
+        // message like the capabilities.
+        let file_backups = app_logic::chat_file_backups::current_file_backups(session).await;
+        // Issue #1847: shared with connect; the capabilities are the live ones.
+        let capabilities = session.capabilities();
+        let app_logic::connect::session_builder::SessionPromptContext {
+            parts: updated_system_context_parts,
+            notes_present,
+            available_actions,
+        } = app_logic::connect::session_builder::build_session_prompt_context(
+            app_logic::connect::session_builder::SessionPromptInput {
+                language: crate::ui_language::session_prompt_language(app),
+                server_name: &server_name,
+                server_id: &session.server_id,
+                tags: &current_tags,
+                local_notes: &local_notes,
+                capabilities,
+                extension: session_extension.as_deref(),
+                extension_scope: extension_scope.as_ref(),
+                redactor: &session.redactor,
+                profile_store,
+                policy_store,
+                file_backups: &file_backups,
+            },
+        )
+        .await;
         // Spec 0039, Abschnitt 5: der System-Prompt wird bei JEDER
         // Nutzer-Nachricht neu gebaut — enthält er gefencte Notizen (auch
         // wenn er das schon in einer früheren Nachricht tat), muss das Flag
@@ -406,9 +424,7 @@ async fn send_turn_impl<R: tauri::Runtime>(
             // Issue #323: ein Wechsel der UI-Sprache gilt ab der nächsten
             // Nachricht auch für die `suggest_command`-Beschreibung — sonst
             // stünde der englische Prompt neben der deutschen Beschreibung.
-            ctx.available_actions = app_logic::system_prompt::session_action_schemas(
-                updated_system_context_parts.language,
-            );
+            ctx.available_actions = available_actions;
         }
         *session.ai.system_context_parts.lock().await = updated_system_context_parts;
         // Spec 0040, Abschnitt 2: über `push_history` statt eines direkten
@@ -531,17 +547,13 @@ pub async fn respond_to_action(
         session.note_user_input();
     }
 
-    // Spec 0010: dieser Command wird jetzt auch für die Bestätigung eines
-    // Notiz-Vorschlags nach `disconnect()` verwendet (s.
-    // `app_logic::orchestration::suggest_note_update_on_disconnect`) — zu
-    // diesem Zeitpunkt ist die Session per Design bereits aus
-    // `state.sessions` entfernt. Der frühere `state.sessions.get(session_id)`-
-    // Check hätte diesen (gültigen) Aufruf fälschlich mit "Session nicht
-    // gefunden" abgelehnt. `pending_action_confirmations.resolve()` prüft
-    // die Gültigkeit von `action_id` bereits selbst (liefert einen eigenen
-    // Fehler für eine unbekannte/bereits aufgelöste ID) — der zusätzliche
-    // Session-Check war ohnehin redundant dazu, nicht die einzige
-    // Absicherung.
+    // Spec 0010: this command also confirms a note suggestion after
+    // `disconnect()` (see
+    // `app_logic::orchestration::suggest_note_update_on_disconnect`), when the
+    // session is by design already removed from `state.sessions`, so the
+    // confirmation does not depend on the session.
+    // `pending_action_confirmations.resolve()` checks `action_id` itself and
+    // fails for an unknown or already resolved id.
     app_logic::confirmation::resolve_action_confirmation(
         &state.pending_action_confirmations,
         &action_id,
@@ -552,7 +564,7 @@ pub async fn respond_to_action(
 
 /// Spec 0027, Abschnitt 3: bricht ein aktuell laufendes, abbrechbares
 /// `SuggestCommand` ab (schließt nur dessen Exec-Kanal, nicht die
-/// SSH-Verbindung/Session — s. `orchestration::execute_suggested_command`).
+/// SSH-Verbindung/Session — s. `orchestration::run_suggested_command`).
 /// Kein Fehler, falls für `action_id` gerade nichts (mehr) wartet: das
 /// Kommando ist dann entweder bereits regulär beendet (Race zwischen Klick
 /// und Fertigstellung) oder war nie als abbrechbar registriert — in beiden
@@ -579,6 +591,33 @@ pub async fn stop_auto_continuation(
 ) -> CommandResult<()> {
     let session = app_logic::session::require_session(&state.sessions, session_id)?;
     session.request_auto_continue_stop();
+    Ok(())
+}
+
+/// Issue #1639: the user's answer to a question the AI provider asked during
+/// its answer (`chat-provider-confirmation`). The chosen option goes back to
+/// the provider; nothing is executed by it. An unknown request or option is
+/// ignored (already settled, stale view) and is no error. `key` is the
+/// registry key from the event, not the provider's request id.
+#[tauri::command]
+pub async fn answer_provider_confirmation(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_id: SessionId,
+    key: String,
+    option_id: String,
+) -> CommandResult<()> {
+    let session = app_logic::session::require_session(&state.sessions, session_id)?;
+    if session.answer_provider_confirmation(&key, &option_id)
+        == app_logic::provider_confirmation::ProviderAnswerResult::Resolved
+    {
+        app_logic::provider_events::emit_chat_provider_confirmation_settled(
+            &TauriEventEmitter(app),
+            session_id,
+            &key,
+            Some(option_id),
+        );
+    }
     Ok(())
 }
 
@@ -648,6 +687,12 @@ pub async fn start_new_chat(
 
 #[tauri::command]
 pub async fn disconnect(app: AppHandle, session_id: SessionId) -> CommandResult<()> {
+    // Issue #2120: closing unregisters an MCP session, so ask before.
+    let mcp_session = app
+        .state::<AppState>()
+        .mcp
+        .sessions
+        .is_mcp_session(session_id);
     // Issue #816: the one complete close path (elevated channel, grants,
     // pending confirmation, running command, transport, status event, edit
     // copies) lives in `crate::sessions`; only disconnect-specific work
@@ -695,20 +740,38 @@ pub async fn disconnect(app: AppHandle, session_id: SessionId) -> CommandResult<
             &TauriEventEmitter(app_for_suggestion.clone()),
         )
         .await;
+        // Issue #2120: read at the close, inside the task, so the close is
+        // not delayed and a changed switch applies from the next close on.
+        // The local pseudo-server has no `servers` row; its notes come from
+        // the app settings, like in the chat turn.
+        let local_notes = app_logic::dto::is_local(session.server_id).then(|| {
+            app_logic::orchestration::LocalNotes {
+                server_name: crate::local_server::LOCAL_SERVER_NAME.to_string(),
+                notes: crate::local_server::try_load_notes(&app_for_suggestion),
+            }
+        });
+        let options = app_logic::orchestration::DisconnectNoteSuggestion {
+            mcp_session,
+            local_notes,
+            enabled: crate::note_suggestion_setting::note_suggestion_on_disconnect_enabled(
+                &app_for_suggestion,
+            ),
+        };
         let note_update_suggested = app_logic::orchestration::suggest_note_update_on_disconnect(
             &session,
             session_id,
             &TauriEventEmitter(app_for_suggestion.clone()),
             state.profile_store.as_ref(),
             &state.pending_action_confirmations,
+            &options,
         )
         .await;
-        // Spec 0057, §4.2 (Etappe 4): läuft nur, wenn der Update-Vorschlag
+        // Spec 0057, §4.2: läuft nur, wenn der Update-Vorschlag
         // oben KEINEN eigenen Vorschlag gemacht hat — s. `orchestration::
         // should_suggest_note_shrink`-Doc-Kommentar für das
         // Zusammenspiel-Design (nie zwei konkurrierende Notiz-Dialoge am
         // selben Verbindungsende).
-        if app_logic::orchestration::should_suggest_note_shrink(note_update_suggested) {
+        if app_logic::orchestration::should_suggest_note_shrink(note_update_suggested, &options) {
             let server = resolve_server_for_note_shrink(
                 &app_for_suggestion,
                 state.profile_store.as_ref(),
@@ -731,6 +794,17 @@ pub async fn disconnect(app: AppHandle, session_id: SessionId) -> CommandResult<
 
 // --- Spec 0017: Multi-Tab-Sessions -----------------------------------------
 
+/// Issue #1666: what the server of this session offers (shell, command
+/// execution, SFTP); changes arrive as `session-capabilities-changed`.
+#[tauri::command]
+pub async fn session_capabilities(
+    state: State<'_, AppState>,
+    session_id: SessionId,
+) -> CommandResult<SessionCapabilitiesDto> {
+    let session = app_logic::session::require_session(&state.sessions, session_id)?;
+    Ok(session.capabilities().into())
+}
+
 /// Spec 0017, Abschnitt 2: maßgebliche Quelle dafür, welche Sessions
 /// tatsächlich offen sind — dient dem Wiederherstellen der Tab-Leiste beim
 /// Frontend-Neuladen (Dev-Modus/Hot-Reload), statt von einem leeren
@@ -751,14 +825,17 @@ pub async fn list_sessions(state: State<'_, AppState>) -> CommandResult<Vec<Sess
             .await
             .map(|s| s.name)
             .unwrap_or_else(|_| "Unbekannter Server".to_string());
-        let chat_session_id = match state.sessions.get(entry.session_id) {
-            Some(session) => session
-                .persistence
-                .chat_session_id
-                .lock()
-                .await
-                .map(|id| id.to_string()),
-            None => None,
+        let (chat_session_id, capabilities) = match state.sessions.get(entry.session_id) {
+            Some(session) => (
+                session
+                    .persistence
+                    .chat_session_id
+                    .lock()
+                    .await
+                    .map(|id| id.to_string()),
+                session.capabilities(),
+            ),
+            None => (None, SessionCapabilities::ASSUMED),
         };
         result.push(SessionSummaryDto {
             chat_session_id,
@@ -767,6 +844,7 @@ pub async fn list_sessions(state: State<'_, AppState>) -> CommandResult<Vec<Sess
             server_name,
             status: entry.status,
             has_pending_action: entry.has_pending_action,
+            capabilities: capabilities.into(),
             mcp: state.mcp.sessions.info(entry.session_id).map(|info| {
                 app_logic::dto::McpSessionDto {
                     client_name: info.client_name,

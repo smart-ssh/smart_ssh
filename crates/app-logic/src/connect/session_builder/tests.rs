@@ -91,6 +91,17 @@ impl AiProvider for NoopAi {
     }
 }
 
+struct IncompleteSecretExtension;
+#[async_trait]
+impl SessionExtension for IncompleteSecretExtension {
+    fn known_secrets(&self, _scope: &ServerScope) -> Vec<SecretString> {
+        vec![SecretString::from(EXT_SECRET.to_string())]
+    }
+    fn known_secrets_incomplete(&self, _scope: &ServerScope) -> bool {
+        true
+    }
+}
+
 struct SecretExtension;
 #[async_trait]
 impl SessionExtension for SecretExtension {
@@ -107,12 +118,14 @@ fn provider_config() -> AiProviderConfig {
         provider_type: ProviderType::Anthropic,
         base_url: None,
         model: "claude-test".to_string(),
-        credential_ref: CredentialRef::new("test:ai"),
+        credential_ref: Some(CredentialRef::new("test:ai")),
         is_active: true,
         supports_native_tool_calling: true,
         extra_headers: Vec::new(),
         max_tokens_override: None,
         web_research_enabled: false,
+        extension_kind: None,
+        extension_settings: None,
         attestation_url: None,
         created_at: now,
         updated_at: now,
@@ -156,9 +169,8 @@ async fn fixture(
         credential_store: Arc::new(credentials),
         key_file_reader: Arc::new(ssh_manager_core::ssh::mock::MockKeyFileReader::new()),
         keychain: credentials_keyring::KeychainAvailability::Available,
-        file_host_keys: Arc::new(
-            crate::ext::FileHostKeyStore::load(dir.path().join("hk.json")).unwrap(),
-        ),
+        database_host_keys: Arc::new(crate::test_support::database_host_keys(dir.path()).await),
+        security_store: crate::test_support::security_store(dir.path()).await,
         host_key_store: Arc::new(NoHostKeys),
         data_changes,
         connector: Arc::new(crate::test_connection::RealConnector),
@@ -169,6 +181,7 @@ async fn fixture(
         pending_auth_prompts: Default::default(),
         connect_attempts: Default::default(),
         pending_action_confirmations: ConfirmationRegistry::new(),
+        pending_request_hub: Default::default(),
         running_command_cancellations: Arc::new(ConfirmationRegistry::new()),
         mcp: crate::state::McpState::default(),
         rate_limit_registry: ai_providers::RateLimitRegistry::new(),
@@ -179,6 +192,7 @@ async fn fixture(
         ai_usage_observers: Default::default(),
         activity: Default::default(),
         ai_provider_decorators: Default::default(),
+        ai_provider_kinds: Default::default(),
     };
     Fixture {
         state,
@@ -502,10 +516,12 @@ async fn test_local_pseudo_server_gets_no_sudo_password_and_no_root_probe() {
     assert!(built.session.safety.sudo_password.get().is_none());
     assert_eq!(built.session.is_root(), None);
     assert_eq!(built.chat_session_id, None);
-    assert_eq!(
-        run.commands.lock().unwrap().as_slice(),
-        ["uname -a", SHELL_PROBE]
-    );
+    // No `id -u`; after the shell probe the only other command is the fixed
+    // sftp-server probe of the SFTP fallback (the scripted transport has no
+    // SFTP subsystem).
+    let commands = run.commands.lock().unwrap();
+    assert_eq!(commands[..2], ["uname -a", SHELL_PROBE]);
+    assert!(commands[2..].iter().all(|c| c.contains("sftp-server")));
 }
 
 fn redaction_notices(emitter: &crate::events::TestEmitter) -> usize {
@@ -557,7 +573,7 @@ async fn test_failing_scope_lookup_sets_redaction_incomplete_flag_and_one_notice
         .load(Ordering::SeqCst));
     let emitter = crate::events::TestEmitter::default();
     for _ in 0..2 {
-        crate::orchestration::action_exec::announce_second_opinion_setup_failure(
+        crate::orchestration::action_exec::announce_session_setup_notices(
             &session,
             uuid::Uuid::new_v4(),
             &emitter,
@@ -578,7 +594,7 @@ async fn test_healthy_stores_leave_redaction_incomplete_flag_clear() {
         .redaction_incomplete_notice_pending
         .load(Ordering::SeqCst));
     let emitter = crate::events::TestEmitter::default();
-    crate::orchestration::action_exec::announce_second_opinion_setup_failure(
+    crate::orchestration::action_exec::announce_session_setup_notices(
         &session,
         uuid::Uuid::new_v4(),
         &emitter,
@@ -592,8 +608,8 @@ async fn test_shell_probe_sets_the_command_shell() {
     let fx = fixture(InMemoryCredentialStore::new(), None).await;
     for (answer, expected) in [
         (ok("shell:bash"), CommandShell::Posix),
-        (ok("shell:-zsh"), CommandShell::Other),
-        (ok("shell:fish"), CommandShell::Other),
+        (ok("shell:-zsh"), CommandShell::Status),
+        (ok("shell:fish"), CommandShell::Status),
         (Err(()), CommandShell::Other),
     ] {
         let transport = ScriptedTransport {
@@ -615,7 +631,7 @@ async fn test_shell_probe_sets_the_command_shell() {
         .await;
         let built = run.built.expect("connect must not fail");
         assert_eq!(
-            built.session.safety.posix_shell.load(Ordering::SeqCst),
+            (built.session.safety.command_shell() == CommandShell::Posix),
             expected == CommandShell::Posix,
             "{answer:?}"
         );
@@ -648,6 +664,1004 @@ async fn test_transport_shell_is_used_without_probe() {
     )
     .await;
     let built = run.built.expect("connect must not fail");
-    assert!(!built.session.safety.posix_shell.load(Ordering::SeqCst));
-    assert_eq!(run.commands.lock().unwrap().as_slice(), ["uname -a"]);
+    assert!(!(built.session.safety.command_shell() == CommandShell::Posix));
+    let commands = run.commands.lock().unwrap();
+    assert_eq!(commands[0], "uname -a");
+    assert!(commands[1..].iter().all(|c| c.contains("sftp-server")));
+}
+
+/// Issue #1647: an extension reporting its known secrets as incomplete
+/// raises the flag and the one-time notice at connect; the secret stays masked.
+#[tokio::test]
+async fn test_extension_incomplete_sets_flag_notice_and_keeps_masking() {
+    let fx = fixture(
+        InMemoryCredentialStore::new(),
+        Some(Arc::new(IncompleteSecretExtension)),
+    )
+    .await;
+    let run = run(
+        &fx,
+        fx.server.id,
+        fx.server.clone(),
+        ok("Linux x 6.1"),
+        ok("1000"),
+        None,
+    )
+    .await;
+    let session = run.built.unwrap().session;
+    assert!(session.safety.redaction_incomplete.load(Ordering::SeqCst));
+    assert!(session
+        .safety
+        .redaction_incomplete_notice_pending
+        .load(Ordering::SeqCst));
+    let out = session.redactor.redact_text(&format!("t {EXT_SECRET}"));
+    assert!(!out.contains(EXT_SECRET), "extension secret leaked: {out}");
+}
+
+/// Issue #1647: the reconnect path takes the extension's signal as well.
+#[tokio::test]
+async fn test_redaction_for_reconnect_follows_extension_incomplete() {
+    for (ext, expected) in [
+        (
+            Arc::new(IncompleteSecretExtension) as Arc<dyn SessionExtension>,
+            true,
+        ),
+        (
+            Arc::new(SecretExtension) as Arc<dyn SessionExtension>,
+            false,
+        ),
+    ] {
+        let fx = fixture(InMemoryCredentialStore::new(), Some(ext)).await;
+        let session = run(
+            &fx,
+            fx.server.id,
+            fx.server.clone(),
+            ok("Linux x 6.1"),
+            ok("1000"),
+            None,
+        )
+        .await
+        .built
+        .unwrap()
+        .session;
+        let lookup = ScopeLookup {
+            scope: Some(ServerScope {
+                server_id: fx.server.id,
+                group_chain: Vec::new(),
+                tags: Vec::new(),
+            }),
+            incomplete: false,
+        };
+        let (redactor, incomplete, _) =
+            redaction_for_reconnect(&fx.state, &session, fx.server.id, &lookup).await;
+        assert_eq!(incomplete, expected);
+        assert!(!redactor
+            .redact_text(&format!("t {EXT_SECRET}"))
+            .contains(EXT_SECRET));
+    }
+}
+
+// --- Issue #1666: what the server offers ---------------------------------
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Exec {
+    Works,
+    Refused,
+    Hangs,
+    /// Any exec request (probe or SFTP fallback) fails the test.
+    Forbidden,
+}
+
+/// A server whose exec, SFTP subsystem, SFTP-over-exec and shell are set
+/// up per test.
+struct CapabilityTransport {
+    exec: Exec,
+    subsystem: bool,
+    sftp_over_exec: bool,
+    shell: bool,
+    /// Every request (exec, SFTP, shell) hangs (issue #1833).
+    never_answers: bool,
+}
+
+const SFTP_SERVER: &str = "/usr/lib/openssh/sftp-server";
+
+struct EndedShell;
+
+#[async_trait]
+impl InteractiveShell for EndedShell {
+    async fn write(&mut self, _data: &[u8]) -> Result<(), SshError> {
+        Ok(())
+    }
+    async fn read(&mut self) -> Result<Vec<u8>, SshError> {
+        Ok(Vec::new())
+    }
+    async fn resize(&mut self, _size: PtySize) -> Result<(), SshError> {
+        Ok(())
+    }
+}
+
+fn sftp_with_file() -> Box<dyn ssh_manager_core::ssh::SftpSession> {
+    Box::new(ssh_manager_core::ssh::mock::MockSftpSession::new().with_file("/home/a.txt", "x"))
+}
+
+#[async_trait]
+impl SshTransport for CapabilityTransport {
+    async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
+        if self.never_answers {
+            std::future::pending::<()>().await;
+        }
+        match self.exec {
+            Exec::Refused => return Err(SshError::ExecUnavailable("refused".into())),
+            Exec::Hangs => std::future::pending::<()>().await,
+            Exec::Forbidden => panic!("no exec call expected: {command}"),
+            Exec::Works => {}
+        }
+        let stdout = if command.contains("sftp-server") {
+            format!("{SFTP_SERVER}\n")
+        } else {
+            "Linux x 6.1".to_string()
+        };
+        Ok(CommandOutput {
+            stdout: stdout.into_bytes(),
+            stderr: Vec::new(),
+            exit_code: Some(0),
+            truncated: false,
+        })
+    }
+    async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+        if self.never_answers {
+            std::future::pending::<()>().await;
+        }
+        if self.shell {
+            Ok(Box::new(EndedShell))
+        } else {
+            Err(SshError::ShellUnavailable("refused".into()))
+        }
+    }
+    async fn open_sftp(&mut self) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        if self.never_answers {
+            std::future::pending::<()>().await;
+        }
+        if self.subsystem {
+            Ok(sftp_with_file())
+        } else {
+            Err(SshError::SftpUnavailable("subsystem refused".into()))
+        }
+    }
+    async fn open_sftp_via_exec(
+        &mut self,
+        command: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        assert_ne!(self.exec, Exec::Forbidden, "no exec call expected");
+        assert_eq!(command, SFTP_SERVER, "no sudo, only the probed path");
+        if self.sftp_over_exec {
+            Ok(sftp_with_file())
+        } else {
+            Err(SshError::ExecUnavailable("refused".into()))
+        }
+    }
+    async fn disconnect(&mut self) -> Result<(), SshError> {
+        Ok(())
+    }
+}
+
+async fn connect_capabilities(
+    transport: CapabilityTransport,
+) -> Result<BuiltSession, CommandError> {
+    connect_capabilities_for(transport, false).await
+}
+
+async fn connect_capabilities_for(
+    transport: CapabilityTransport,
+    file_transfer_only: bool,
+) -> Result<BuiltSession, CommandError> {
+    let pause = transport.exec == Exec::Hangs || transport.never_answers;
+    connect_with_transport(Box::new(transport), file_transfer_only, pause).await
+}
+
+async fn connect_with_transport(
+    transport: Box<dyn SshTransport>,
+    file_transfer_only: bool,
+    pause_time: bool,
+) -> Result<BuiltSession, CommandError> {
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let mut server = fx.server.clone();
+    server.file_transfer_only = file_transfer_only;
+    if pause_time {
+        // After the fixture: the SQLite pool needs real time to start.
+        tokio::time::pause();
+    }
+    build_session(
+        &fx.state,
+        transport,
+        SessionBuildInput {
+            server_id: server.id,
+            session_id: uuid::Uuid::new_v4(),
+            server,
+            resume: None,
+            persist_chat_session: false,
+            active_config: fx.config.clone(),
+            ai_provider: Box::new(NoopAi),
+            ai_provider_budget: Arc::new(ProviderBudgetGuard::new()),
+            scope_lookup: ScopeLookup {
+                scope: None,
+                incomplete: false,
+            },
+            prompt_language: PromptLanguage::En,
+            second_opinion: None,
+            second_opinion_setup_failed: false,
+            injection_check: None,
+            red_risk_always_confirm: true,
+        },
+    )
+    .await
+}
+
+fn caps(shell: ShellCapability, exec: bool, sftp: bool, via_exec: bool) -> SessionCapabilities {
+    SessionCapabilities {
+        shell,
+        exec,
+        sftp,
+        sftp_via_exec: via_exec,
+        file_transfer_only: false,
+    }
+}
+
+#[tokio::test]
+async fn test_exec_refused_means_no_shell_but_sftp_works() {
+    let built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Refused,
+        subsystem: true,
+        sftp_over_exec: false,
+        shell: true,
+        never_answers: false,
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        built.session.capabilities(),
+        caps(ShellCapability::Unavailable, false, true, false)
+    );
+}
+
+/// Issue #1667: the tools and the prompt of a session follow what the
+/// server offers; with everything available nothing is added.
+#[tokio::test]
+async fn test_session_tools_and_prompt_follow_the_capabilities() {
+    let no_exec = connect_capabilities(CapabilityTransport {
+        exec: Exec::Refused,
+        subsystem: true,
+        sftp_over_exec: false,
+        shell: true,
+        never_answers: false,
+    })
+    .await
+    .unwrap();
+    let ctx = no_exec.session.ai.context.lock().await;
+    let names: Vec<&str> = ctx
+        .available_actions
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect();
+    assert!(!names.contains(&"suggest_command"), "{names:?}");
+    assert!(names.contains(&"read_remote_file"));
+    assert!(ctx
+        .system_context
+        .contains("does not allow running commands"));
+    drop(ctx);
+
+    let no_sftp = connect_capabilities(CapabilityTransport {
+        exec: Exec::Works,
+        subsystem: false,
+        sftp_over_exec: false,
+        shell: true,
+        never_answers: false,
+    })
+    .await
+    .unwrap();
+    let ctx = no_sftp.session.ai.context.lock().await;
+    let names: Vec<&str> = ctx
+        .available_actions
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect();
+    assert!(names.contains(&"suggest_command"));
+    assert!(!names.contains(&"read_remote_file") && !names.contains(&"write_remote_file"));
+    assert!(ctx.system_context.contains("offers no file access (SFTP)"));
+    drop(ctx);
+
+    let full = connect_capabilities(CapabilityTransport {
+        exec: Exec::Works,
+        subsystem: true,
+        sftp_over_exec: false,
+        shell: true,
+        never_answers: false,
+    })
+    .await
+    .unwrap();
+    let ctx = full.session.ai.context.lock().await;
+    assert_eq!(
+        ctx.available_actions,
+        crate::system_prompt::session_action_schemas(crate::system_prompt::PromptLanguage::En)
+    );
+    assert!(!ctx
+        .system_context
+        .contains("does not allow running commands"));
+    assert!(!ctx.system_context.contains("offers no file access"));
+}
+
+/// Issue #1847: connect and a chat message build the prompt and the action
+/// list through the same function, so for the same server and capabilities
+/// the result is the same.
+#[tokio::test]
+async fn test_connect_and_send_turn_get_the_same_prompt_and_actions() {
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let server = fx.server.clone();
+    let built = build_session(
+        &fx.state,
+        Box::new(CapabilityTransport {
+            exec: Exec::Works,
+            subsystem: false,
+            sftp_over_exec: false,
+            shell: true,
+            never_answers: false,
+        }),
+        SessionBuildInput {
+            server_id: server.id,
+            session_id: uuid::Uuid::new_v4(),
+            server: server.clone(),
+            resume: None,
+            persist_chat_session: false,
+            active_config: fx.config.clone(),
+            ai_provider: Box::new(NoopAi),
+            ai_provider_budget: Arc::new(ProviderBudgetGuard::new()),
+            scope_lookup: ScopeLookup {
+                scope: None,
+                incomplete: false,
+            },
+            prompt_language: PromptLanguage::En,
+            second_opinion: None,
+            second_opinion_setup_failed: false,
+            injection_check: None,
+            red_risk_always_confirm: true,
+        },
+    )
+    .await
+    .unwrap();
+    let session = built.session;
+
+    // What the chat turn does: same inputs, the live capabilities.
+    let turn = build_session_prompt_context(SessionPromptInput {
+        language: PromptLanguage::En,
+        server_name: &server.name,
+        server_id: &server.id,
+        tags: &server.tags,
+        local_notes: "",
+        capabilities: session.capabilities(),
+        extension: None,
+        extension_scope: None,
+        redactor: &session.redactor,
+        profile_store: fx.state.profile_store.as_ref(),
+        policy_store: &fx.state.policy_store,
+        file_backups: &[],
+    })
+    .await;
+
+    let ctx = session.ai.context.lock().await;
+    assert_eq!(ctx.system_context, turn.parts.assemble());
+    assert_eq!(ctx.available_actions, turn.available_actions);
+    // The capability section is in there, i.e. the comparison is not vacuous.
+    assert!(ctx.system_context.contains("offers no file access (SFTP)"));
+}
+
+/// A built session on a transport with a shell, for the prompt tests.
+async fn plain_built_session(fx: &Fixture) -> BuiltSession {
+    build_session(
+        &fx.state,
+        Box::new(CapabilityTransport {
+            exec: Exec::Works,
+            subsystem: false,
+            sftp_over_exec: false,
+            shell: true,
+            never_answers: false,
+        }),
+        SessionBuildInput {
+            server_id: fx.server.id,
+            session_id: uuid::Uuid::new_v4(),
+            server: fx.server.clone(),
+            resume: None,
+            persist_chat_session: false,
+            active_config: fx.config.clone(),
+            ai_provider: Box::new(NoopAi),
+            ai_provider_budget: Arc::new(ProviderBudgetGuard::new()),
+            scope_lookup: ScopeLookup {
+                scope: None,
+                incomplete: false,
+            },
+            prompt_language: PromptLanguage::En,
+            second_opinion: None,
+            second_opinion_setup_failed: false,
+            injection_check: None,
+            red_risk_always_confirm: true,
+        },
+    )
+    .await
+    .unwrap()
+}
+
+/// Issue #1953: with entries the prompt of a chat message gets the fenced
+/// backups section after everything else; without entries the assembled
+/// prompt is exactly what it was before (the stable base is untouched).
+#[tokio::test]
+async fn test_backups_section_is_appended_only_with_entries() {
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let server = fx.server.clone();
+    let built = plain_built_session(&fx).await;
+    let session = built.session;
+    let entry = |backup: &str, via_sudo: bool| persistence_sqlite::ChatFileBackup {
+        id: uuid::Uuid::new_v4(),
+        chat_session_id: uuid::Uuid::new_v4(),
+        original_path: "/etc/app.conf".to_string(),
+        backup_path: backup.to_string(),
+        created_at: chrono::Utc::now(),
+        via_sudo,
+    };
+    let entries = [
+        entry("/etc/app.conf.smartssh-backup-2", true),
+        entry("/etc/app.conf.smartssh-backup-1", false),
+    ];
+    let (server_name, server_id, tags) = (&server.name, &server.id, &server.tags);
+    let (session, fx) = (&session, &fx);
+    let build = |file_backups: Vec<persistence_sqlite::ChatFileBackup>| async move {
+        build_session_prompt_context(SessionPromptInput {
+            language: PromptLanguage::En,
+            server_name,
+            server_id,
+            tags,
+            local_notes: "",
+            capabilities: session.capabilities(),
+            extension: None,
+            extension_scope: None,
+            redactor: &session.redactor,
+            profile_store: fx.state.profile_store.as_ref(),
+            policy_store: &fx.state.policy_store,
+            file_backups: &file_backups,
+        })
+        .await
+    };
+    let without = build(Vec::new()).await;
+    let with = build(entries.to_vec()).await;
+
+    assert_eq!(with.parts.base, without.parts.base);
+    let without_prompt = without.parts.assemble();
+    assert!(!without_prompt.contains("smartssh-backup"));
+    let with_prompt = with.parts.assemble();
+    assert!(with_prompt.starts_with(&without_prompt));
+    let added = &with_prompt[without_prompt.len()..];
+    assert!(added.contains("<file_backups"), "{added}");
+    let newest = added.find("backup-2").expect("newest entry listed");
+    assert!(newest < added.find("backup-1").expect("older entry listed"));
+    assert!(added.contains("created with sudo"));
+}
+
+/// A redactor that masks one marker word, to plant a "secret" in a path.
+struct MaskWord(&'static str);
+
+impl ssh_manager_core::ai::OutputRedactor for MaskWord {
+    fn redact(&self, output: &CommandOutput) -> CommandOutput {
+        output.clone()
+    }
+    fn redact_text(&self, text: &str) -> String {
+        text.replace(self.0, "[REDACTED]")
+    }
+}
+
+fn backup_entry(original: &str, backup: &str) -> persistence_sqlite::ChatFileBackup {
+    persistence_sqlite::ChatFileBackup {
+        id: uuid::Uuid::new_v4(),
+        chat_session_id: uuid::Uuid::new_v4(),
+        original_path: original.to_string(),
+        backup_path: backup.to_string(),
+        created_at: chrono::Utc::now(),
+        via_sudo: false,
+    }
+}
+
+/// Issue #1953: the backups section holds paths the AI chose and the server
+/// derived, so a non-empty section is untrusted content (Spec 0039, section
+/// 5) and an entry the redactor would change is not listed.
+#[tokio::test]
+async fn test_backups_section_is_untrusted_and_leaves_out_redacted_paths() {
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let built = plain_built_session(&fx).await;
+    let session = &built.session;
+    let server = &fx.server;
+    let masking = MaskWord("hunter2");
+    let build = |file_backups: Vec<persistence_sqlite::ChatFileBackup>| {
+        let (fx, masking) = (&fx, &masking);
+        async move {
+            build_session_prompt_context(SessionPromptInput {
+                language: PromptLanguage::En,
+                server_name: &server.name,
+                server_id: &server.id,
+                tags: &server.tags,
+                local_notes: "",
+                capabilities: session.capabilities(),
+                extension: None,
+                extension_scope: None,
+                redactor: masking,
+                profile_store: fx.state.profile_store.as_ref(),
+                policy_store: &fx.state.policy_store,
+                file_backups: &file_backups,
+            })
+            .await
+        }
+    };
+
+    assert!(!build(Vec::new()).await.notes_present);
+
+    let kept = backup_entry("/etc/app.conf", "/etc/app.conf.smartssh-backup-1");
+    let secret_original = backup_entry("/srv/hunter2/app.conf", "/srv/x.smartssh-backup-2");
+    let secret_backup = backup_entry("/srv/y.conf", "/srv/hunter2.smartssh-backup-3");
+    let with = build(vec![secret_original, secret_backup, kept]).await;
+    assert!(with.notes_present, "the section escalates");
+    let prompt = with.parts.assemble();
+    assert!(prompt.contains("app.conf.smartssh-backup-1"));
+    assert!(!prompt.contains("hunter2") && !prompt.contains("smartssh-backup-2"));
+
+    // Only entries the redactor changes: no section, nothing to escalate.
+    let only_secret = build(vec![backup_entry("/hunter2", "/hunter2.bak")]).await;
+    assert!(!only_secret.notes_present);
+    assert!(!only_secret.parts.assemble().contains("hunter2"));
+}
+
+/// Issue #1953: the extension list returns the entries of a chat newest
+/// first; an unknown chat has none.
+#[tokio::test]
+async fn test_extension_lists_chat_file_backups_newest_first() {
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let store = &fx.state.chat_session_store;
+    let chat = store.create_session(&fx.server.id, None).await.unwrap();
+    store
+        .add_file_backup(chat, "/a", "/a.smartssh-backup-1", false)
+        .await
+        .unwrap();
+    store
+        .add_file_backup(chat, "/b", "/b.smartssh-backup-2", true)
+        .await
+        .unwrap();
+
+    let listed = crate::ext::list_chat_file_backups(&fx.state, chat)
+        .await
+        .unwrap();
+    let paths: Vec<_> = listed.iter().map(|e| e.backup_path.as_str()).collect();
+    assert_eq!(paths, ["/b.smartssh-backup-2", "/a.smartssh-backup-1"]);
+    assert!(listed[0].via_sudo);
+
+    let unknown = crate::ext::list_chat_file_backups(&fx.state, uuid::Uuid::new_v4())
+        .await
+        .unwrap();
+    assert!(unknown.is_empty());
+}
+
+#[tokio::test]
+async fn test_exec_that_hangs_means_no_exec_and_no_shell() {
+    let built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Hangs,
+        subsystem: true,
+        sftp_over_exec: false,
+        shell: true,
+        never_answers: false,
+    })
+    .await
+    .unwrap();
+    let caps = built.session.capabilities();
+    assert!(!caps.exec);
+    assert_eq!(caps.shell, ShellCapability::Unavailable);
+}
+
+#[tokio::test]
+async fn test_subsystem_refused_opens_sftp_over_exec_and_lists_files() {
+    let built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Works,
+        subsystem: false,
+        sftp_over_exec: true,
+        shell: true,
+        never_answers: false,
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        built.session.capabilities(),
+        caps(ShellCapability::Unknown, true, true, true)
+    );
+    let mut guard = built.session.lock_sftp().await;
+    let entries = guard
+        .sftp_or_err()
+        .unwrap()
+        .list_dir("/home")
+        .await
+        .unwrap();
+    assert_eq!(entries.len(), 1);
+}
+
+#[tokio::test]
+async fn test_subsystem_and_exec_refused_without_shell_check_keeps_connect_when_shell_possible() {
+    let built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Refused,
+        subsystem: false,
+        sftp_over_exec: false,
+        shell: true,
+        never_answers: false,
+    })
+    .await
+    .unwrap();
+    let caps = built.session.capabilities();
+    assert!(!caps.sftp && !caps.exec);
+    assert_ne!(caps.shell, ShellCapability::Unavailable);
+}
+
+#[tokio::test]
+async fn test_subsystem_refused_and_sftp_over_exec_refused_means_no_sftp() {
+    let built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Works,
+        subsystem: false,
+        sftp_over_exec: false,
+        shell: true,
+        never_answers: false,
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        built.session.capabilities(),
+        caps(ShellCapability::Unknown, true, false, false)
+    );
+}
+
+#[tokio::test]
+async fn test_nothing_usable_fails_the_connect_with_a_clear_code() {
+    let err = connect_capabilities(CapabilityTransport {
+        exec: Exec::Refused,
+        subsystem: false,
+        sftp_over_exec: false,
+        shell: false,
+        never_answers: false,
+    })
+    .await
+    .err()
+    .expect("connect must fail");
+    assert_eq!(err.code, Some("SERVER_NO_USABLE_CHANNEL"));
+}
+
+#[tokio::test]
+async fn test_file_transfer_only_skips_exec_and_shell_and_keeps_sftp() {
+    let built = connect_capabilities_for(
+        CapabilityTransport {
+            exec: Exec::Forbidden,
+            subsystem: true,
+            sftp_over_exec: true,
+            shell: true,
+            never_answers: false,
+        },
+        true,
+    )
+    .await
+    .expect("connect");
+    assert_eq!(
+        built.session.capabilities(),
+        SessionCapabilities {
+            file_transfer_only: true,
+            ..caps(ShellCapability::Unavailable, false, true, false)
+        }
+    );
+}
+
+#[tokio::test]
+async fn test_file_transfer_only_fails_naming_the_setting_when_sftp_is_refused() {
+    let err = connect_capabilities_for(
+        CapabilityTransport {
+            exec: Exec::Forbidden,
+            subsystem: false,
+            sftp_over_exec: true,
+            shell: true,
+            never_answers: false,
+        },
+        true,
+    )
+    .await
+    .err()
+    .expect("connect must fail");
+    assert_eq!(err.code, Some("FILE_TRANSFER_ONLY_SFTP_FAILED"));
+    assert!(
+        err.message.contains("File transfer only"),
+        "{}",
+        err.message
+    );
+}
+
+#[tokio::test]
+async fn test_normal_server_has_everything() {
+    let built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Works,
+        subsystem: true,
+        sftp_over_exec: false,
+        shell: true,
+        never_answers: false,
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        built.session.capabilities(),
+        caps(ShellCapability::Unknown, true, true, false)
+    );
+}
+
+/// Issue #1833: a server that answers no request still connects, and the
+/// checks that hang or are skipped by the deadline leave the shell unknown
+/// (the time bound is tested in
+/// `test_hanging_checks_of_one_connect_share_one_deadline`).
+#[tokio::test]
+async fn test_server_that_answers_nothing_ends_within_the_deadline() {
+    let built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Works,
+        subsystem: true,
+        sftp_over_exec: true,
+        shell: true,
+        never_answers: true,
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        built.session.capabilities(),
+        caps(ShellCapability::Unknown, false, false, false)
+    );
+}
+
+/// Wraps a [`CapabilityTransport`] and records when each request starts and
+/// when it is dropped (answered or cut off by a timeout).
+struct Recording {
+    inner: CapabilityTransport,
+    spans: Arc<std::sync::Mutex<Vec<(tokio::time::Instant, tokio::time::Instant)>>>,
+}
+
+struct SpanGuard {
+    start: tokio::time::Instant,
+    spans: Arc<std::sync::Mutex<Vec<(tokio::time::Instant, tokio::time::Instant)>>>,
+}
+
+impl Drop for SpanGuard {
+    fn drop(&mut self) {
+        self.spans
+            .lock()
+            .unwrap()
+            .push((self.start, tokio::time::Instant::now()));
+    }
+}
+
+impl Recording {
+    fn span(&self) -> SpanGuard {
+        SpanGuard {
+            start: tokio::time::Instant::now(),
+            spans: self.spans.clone(),
+        }
+    }
+}
+
+#[async_trait]
+impl SshTransport for Recording {
+    async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
+        let _span = self.span();
+        self.inner.execute(command).await
+    }
+    async fn open_shell(&mut self, size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+        let _span = self.span();
+        self.inner.open_shell(size).await
+    }
+    async fn open_sftp(&mut self) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        let _span = self.span();
+        self.inner.open_sftp().await
+    }
+    async fn open_sftp_via_exec(
+        &mut self,
+        command: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        let _span = self.span();
+        self.inner.open_sftp_via_exec(command).await
+    }
+    async fn disconnect(&mut self) -> Result<(), SshError> {
+        self.inner.disconnect().await
+    }
+}
+
+/// Issue #1833: when every request hangs, the last check of a connect ends
+/// within the shared 25 s (plus scheduling slack) of the first one (not one fresh limit per check).
+#[tokio::test]
+async fn test_hanging_checks_of_one_connect_share_one_deadline() {
+    let spans = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let transport = Recording {
+        inner: CapabilityTransport {
+            exec: Exec::Works,
+            subsystem: true,
+            sftp_over_exec: true,
+            shell: true,
+            never_answers: true,
+        },
+        spans: spans.clone(),
+    };
+    connect_with_transport(Box::new(transport), false, true)
+        .await
+        .unwrap();
+    let spans = spans.lock().unwrap();
+    assert!(spans.len() >= 3, "the checks ran: {}", spans.len());
+    let first_start = spans.iter().map(|(start, _)| *start).min().unwrap();
+    let last_end = spans.iter().map(|(_, end)| *end).max().unwrap();
+    assert!(
+        last_end - first_start < std::time::Duration::from_secs(26),
+        "checks took {:?}",
+        last_end - first_start
+    );
+}
+
+/// Answers every request like a working server, except that the exec probes
+/// (`uname`, `id`) answer only after 9 s each and the command-shell check
+/// answers (POSIX) only after an hour. The slow probes use up most of the
+/// connect's shared deadline, so a command-shell check that started its own
+/// 10 s limit would end past 25 s.
+struct ShellProbeHangs(
+    CapabilityTransport,
+    Arc<std::sync::Mutex<Vec<(tokio::time::Instant, tokio::time::Instant)>>>,
+);
+
+#[async_trait]
+impl SshTransport for ShellProbeHangs {
+    async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
+        let _span = SpanGuard {
+            start: tokio::time::Instant::now(),
+            spans: self.1.clone(),
+        };
+        if command != ssh_manager_core::ssh::SHELL_PROBE {
+            tokio::time::sleep(std::time::Duration::from_secs(9)).await;
+        } else {
+            // Not `pending()`: a long sleep lets the paused clock run out
+            // the hang, so a missing bound fails the assertion below
+            // instead of hanging the test.
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            // Late POSIX answer: only the bound keeps it from being used.
+            return Ok(CommandOutput {
+                stdout: b"shell:/bin/bash\n".to_vec(),
+                stderr: Vec::new(),
+                exit_code: Some(0),
+                truncated: false,
+            });
+        }
+        self.0.execute(command).await
+    }
+    async fn open_shell(&mut self, size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+        self.0.open_shell(size).await
+    }
+    async fn open_sftp(&mut self) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        self.0.open_sftp().await
+    }
+    async fn open_sftp_via_exec(
+        &mut self,
+        command: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        self.0.open_sftp_via_exec(command).await
+    }
+    async fn disconnect(&mut self) -> Result<(), SshError> {
+        self.0.disconnect().await
+    }
+}
+
+/// Issue #1833: the command-shell check runs under the connect's deadline: a
+/// server that answers everything but it still connects within 25 s, and the
+/// shell counts as one the filter does not follow.
+#[tokio::test]
+async fn test_hanging_command_shell_check_ends_within_the_deadline() {
+    let spans = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let transport = ShellProbeHangs(
+        CapabilityTransport {
+            exec: Exec::Works,
+            subsystem: true,
+            sftp_over_exec: true,
+            shell: true,
+            never_answers: false,
+        },
+        spans.clone(),
+    );
+    let built = connect_with_transport(Box::new(transport), false, true)
+        .await
+        .unwrap();
+    let spans = spans.lock().unwrap();
+    let first_start = spans.iter().map(|(start, _)| *start).min().unwrap();
+    let last_end = spans.iter().map(|(_, end)| *end).max().unwrap();
+    assert!(
+        last_end - first_start < std::time::Duration::from_secs(26),
+        "checks took {:?}",
+        last_end - first_start
+    );
+    // The slow probes and the bounded shell check used up the whole budget,
+    // so the file channel is not tried.
+    assert_eq!(
+        built.session.capabilities(),
+        caps(ShellCapability::Unknown, true, false, false)
+    );
+    assert!(!(built.session.safety.command_shell() == CommandShell::Posix));
+}
+
+/// Issue #1846: a refusal of the SFTP subsystem seen at connect is handed to
+/// the session; the per-message retry does not ask again (even if the server
+/// would now open it), while a session without that refusal does retry.
+#[tokio::test]
+async fn test_refusal_at_connect_is_remembered_by_the_session() {
+    struct OpensSftp;
+    #[async_trait]
+    impl SshTransport for OpensSftp {
+        async fn execute(&mut self, _: &str) -> Result<CommandOutput, SshError> {
+            unreachable!()
+        }
+        async fn open_shell(&mut self, _: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+            unreachable!()
+        }
+        async fn open_sftp(
+            &mut self,
+        ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+            Ok(sftp_with_file())
+        }
+        async fn disconnect(&mut self) -> Result<(), SshError> {
+            Ok(())
+        }
+    }
+    let mut built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Refused,
+        subsystem: false,
+        sftp_over_exec: false,
+        shell: true,
+        never_answers: false,
+    })
+    .await
+    .unwrap();
+    assert!(!built.session.capabilities().sftp);
+    built
+        .session
+        .set_transport_for_tests(crate::session::SessionTransport::new(Box::new(OpensSftp)));
+    built.session.retry_sftp_open_for_tools().await;
+    assert!(!built.session.capabilities().sftp);
+}
+
+/// The builder wires the pending-request reporting of the session to the
+/// notifier installed in the app state (issue #2174): a request started on the
+/// built session reaches that notifier, once, with the server's name.
+#[tokio::test]
+async fn test_built_session_reports_pending_requests_to_the_installed_notifier() {
+    use crate::pending_request_notifier::{
+        PendingRequestKind, RecordingPendingRequestNotifier, RequestSource,
+    };
+
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let recorder = Arc::new(RecordingPendingRequestNotifier::default());
+    fx.state.pending_request_hub.install(recorder.clone());
+    let run = run(
+        &fx,
+        fx.server.id,
+        fx.server.clone(),
+        ok("Linux x 6.1"),
+        ok("1000"),
+        None,
+    )
+    .await;
+    let session = run.built.unwrap().session;
+    assert!(recorder.pending().is_empty(), "nothing is pending yet");
+
+    let guard = session
+        .begin_pending_request(PendingRequestKind::Question, RequestSource::AiChat, None)
+        .expect("the built session reports pending requests");
+    let pending = recorder.pending();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].kind, PendingRequestKind::Question);
+    assert_eq!(pending[0].server_name, fx.server.name);
+    assert!(recorder.ended().is_empty());
+    let id = guard.id();
+    drop(guard);
+    assert_eq!(recorder.ended(), vec![id]);
 }

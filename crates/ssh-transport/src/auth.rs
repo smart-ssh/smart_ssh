@@ -34,8 +34,7 @@ enum Next {
     Password,
 }
 
-/// Authentifiziert `handle` für den gegebenen `hop` (Spec 0005, Teil 2 Punkt
-/// 3 der Aufgabenstellung): löst `hop.auth` über `credentials` auf (reine
+/// Authentifiziert `handle` für den gegebenen `hop` (Spec 0005): löst `hop.auth` über `credentials` auf (reine
 /// `core`-Logik, s. `ssh_manager_core::ssh::resolve_auth`) und übersetzt das
 /// Ergebnis in den passenden `russh`-Auth-Aufruf.
 ///
@@ -43,7 +42,7 @@ enum Next {
 ///
 /// Issue #51: `steps` zeichnet jeden Versuch als Schritt auf.
 ///
-/// Issue #1184: Die konfigurierte Methode wird wie bisher zuerst versucht.
+/// Die konfigurierte Methode wird zuerst versucht (Issue #1184).
 /// Weitere Schritte gibt es nur nach Teilerfolg des Servers
 /// (`partial_success`, höchstens [`MAX_PARTIAL_STEPS`]) und, für ein
 /// `Password`-Profil, wenn der Server nur `keyboard-interactive` anbietet.
@@ -98,7 +97,7 @@ pub(crate) async fn authenticate(
                 steps.log.warn_outdated(
                     steps.hop_index,
                     steps.hop,
-                    vec![crate::algorithms::LEGACY_HOST_KEY.to_string()],
+                    vec![crate::algorithms::LEGACY_SSH_RSA.to_string()],
                 );
             }
             let key_with_hash = PrivateKeyWithHashAlg::new(Arc::new(private_key), hash_alg);
@@ -485,7 +484,7 @@ impl<'a> AuthSteps<'a> {
 ///
 /// Die Benennung selbst steht in [`SshError::named_for_hop`] (`core`), damit
 /// der Verbindungstest für Hops ab dem zweiten **dieselbe** Funktion
-/// aufruft statt eines Nachbaus (Spec 0098 §7 Ebene V1; spec-reviewer Runde 1). Hier bleibt nur
+/// aufruft statt eines Nachbaus (Spec 0098 §7 Ebene V1). Hier bleibt nur
 /// die Übersetzung von [`Hop`] auf deren Argumente.
 fn name_hop(error: SshError, hop: &Hop) -> SshError {
     error.named_for_hop(&hop.username, &hop.host, hop.port)
@@ -511,13 +510,13 @@ pub enum KeyClassification {
 /// Prüft rohe Bytes auf einen gültigen OpenSSH-Privatschlüssel und meldet,
 /// ob er verschlüsselt ist (Spec 0076, §4.2).
 ///
-/// Liegt hier und nicht in `app-shell`, obwohl die `KeyFileReader`-
-/// Umsetzung dort wohnt: Das Parsen von Schlüsseln ist bereits Sache dieser
-/// Crate (s. [`load_private_key`] direkt darunter, dieselbe
-/// `PrivateKey::from_openssh`-Zeile), und `app-shell` hat keine eigene
-/// Schlüssel-Bibliothek — sie dafür aufzunehmen wäre eine neue
+/// Liegt hier und nicht in `app-logic`, obwohl die `KeyFileReader`-
+/// Umsetzung (`OsKeyFileReader`) dort wohnt: Das Parsen von Schlüsseln ist
+/// bereits Sache dieser Crate (s. [`load_private_key`] direkt darunter,
+/// dieselbe `PrivateKey::from_openssh`-Zeile), und `app-logic` hat keine
+/// eigene Schlüssel-Bibliothek — sie dafür aufzunehmen wäre eine neue
 /// Abhängigkeit für eine Zeile, die es hier schon gibt. `core` scheidet
-/// ohnehin aus (keine I/O- und keine `russh`-Abhängigkeit, Spec 0076 4.2).
+/// ohnehin aus (keine I/O- und keine `russh`-Abhängigkeit, s. AGENTS.md).
 pub fn classify_openssh_key(bytes: &[u8]) -> KeyClassification {
     match PrivateKey::from_openssh(bytes) {
         Ok(parsed) => KeyClassification::Valid {
@@ -636,25 +635,19 @@ async fn authenticate_via_agent(
     // `russh::keys::agent::client::AgentClient::connect_env()` ist
     // `#[cfg(unix)]` (Unix-Domain-Socket über `SSH_AUTH_SOCK`) — ein
     // Windows-Pendant existiert in `russh` zwar (`connect_pageant()`,
-    // `connect_named_pipe()`), wird hier aber bewusst noch nicht angebunden.
-    // Kein Panic/TODO, sondern ein ehrlicher, klar benannter Fehler. Siehe
-    // ADR-Vorschlag in der Abschluss-Nachricht.
+    // `connect_named_pipe()`), wird hier aber bewusst nicht angebunden.
+    // Statt eines Panics gibt es einen ehrlichen, klar benannten Fehler.
     Err(SshError::CredentialResolutionFailed(
         "SSH-Agent-Authentifizierung ist auf dieser Plattform noch nicht unterstützt".to_string(),
     ))
 }
 
-/// Dünner Wrapper, der `russh::keys::agent::client::AgentClient` als
-/// `auth::Signer` nutzbar macht.
-///
-/// `russh` 0.63.1 implementiert `Signer` für `AgentClient` entgegen seiner
-/// eigenen Doc-Kommentare ("this crate only provides an implementation for
-/// an SSH agent") tatsächlich **nicht** — im Zuge dieser Implementierung im
-/// Quellcode verifiziert (`grep` nach `impl.*Signer.*for AgentClient` liefert
-/// keinen Treffer). Dieser Wrapper schließt die Lücke selbst: `auth_sign`
-/// leitet direkt an `AgentClient::sign_request` weiter, dessen Signatur
-/// bereits nahezu exakt zu `Signer::auth_sign` passt. Siehe ADR-Vorschlag in
-/// der Abschluss-Nachricht.
+/// `auth::Signer` over an agent connection, bound to one fixed `identity`
+/// chosen by the caller's loop in `authenticate_via_agent`: `auth_sign`
+/// forwards to `AgentClient::sign_request` with that identity and ignores the
+/// `key` russh passes in. Errors are reported as
+/// [`crate::error::TransportError`], so `map_transport_error` converts them to an
+/// [`SshError`] (key errors become `ConnectionFailed`).
 #[cfg(unix)]
 struct AgentSigner<'a> {
     client: &'a mut russh::keys::agent::client::AgentClient<tokio::net::UnixStream>,

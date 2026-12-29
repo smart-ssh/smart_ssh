@@ -20,6 +20,7 @@ vi.mock("./FileBrowserPanel", () => ({ FileBrowserPanel: () => <div>file-browser
 vi.mock("../api/events", () => ({
   onConnectionStatusChanged: vi.fn(() => Promise.resolve(() => {})),
   onAutoReconnectChanged: vi.fn(() => Promise.resolve(() => {})),
+  onSessionCapabilitiesChanged: vi.fn(() => Promise.resolve(() => {})),
   onElevationAutoDisabled: vi.fn(() => Promise.resolve(() => {})),
   onElevationRevokedByProfile: vi.fn(() => Promise.resolve(() => {})),
 }));
@@ -195,6 +196,8 @@ describe("SessionView header (Issue #1366)", () => {
 describe("SessionView AI/SSH split (Spec 0053, Teil 2)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    apiMocks.getServer.mockResolvedValue(SERVER);
+    apiMocks.listGroups.mockResolvedValue([{ id: "g1", name: "Production" }]);
   });
 
   it("uses the default width when nothing is persisted", async () => {
@@ -207,6 +210,9 @@ describe("SessionView AI/SSH split (Spec 0053, Teil 2)", () => {
     renderSessionView();
 
     await waitFor(() => expect(loadAiSshSplitWidthPx).toHaveBeenCalled());
+    // The terminal stub is gated on the session capabilities (useSessionCapabilities),
+    // which arrive asynchronously, so wait for it instead of reading it synchronously.
+    expect((await screen.findByText("terminal-stub")).isConnected).toBe(true);
     expect(getRightPanel().style.width).toBe("420px");
   });
 
@@ -309,7 +315,7 @@ describe("SessionView AI/SSH split (Spec 0053, Teil 2)", () => {
     vi.mocked(loadAiSshSplitWidthPx).mockResolvedValue(null);
     renderSessionView();
 
-    expect(screen.getByText("terminal-stub")).toBeVisible();
+    expect(await screen.findByText("terminal-stub")).toBeVisible();
     fireEvent.click(screen.getByText("Dateien"));
 
     expect(await screen.findByText("file-browser-stub")).toBeVisible();
@@ -344,6 +350,8 @@ describe("SessionView AI/SSH split (Spec 0053, Teil 2)", () => {
 describe("SessionView MCP session (Spec 0104)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    apiMocks.getServer.mockResolvedValue(SERVER);
+    apiMocks.listGroups.mockResolvedValue([{ id: "g1", name: "Production" }]);
   });
 
   function renderMcpView(clientName: string | null) {
@@ -373,15 +381,21 @@ describe("SessionView MCP session (Spec 0104)", () => {
     expect(screen.queryByText("file-browser-stub")).toBeNull();
   });
 
-  it("keeps the full layout with chat input for a user session", () => {
+  it("keeps the full layout with chat input for a user session", async () => {
     renderSessionView();
 
     expect(screen.getByTestId("chat-panel-stub")).toHaveTextContent("chat-panel-stub");
-    expect(screen.getByText("terminal-stub")).toBeInTheDocument();
+    expect(await screen.findByText("terminal-stub")).toBeInTheDocument();
   });
 });
 
 describe("SessionView header items (Issue #611)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiMocks.getServer.mockResolvedValue(SERVER);
+    apiMocks.listGroups.mockResolvedValue([{ id: "g1", name: "Production" }]);
+  });
+
   it("renders a registered item in a normal session but not in an MCP session", () => {
     registerSessionHeaderItem({
       id: "probe",

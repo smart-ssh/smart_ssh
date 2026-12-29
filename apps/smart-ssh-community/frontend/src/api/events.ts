@@ -5,10 +5,10 @@ import { listenTyped } from "./listenTyped";
 
 export { listenTyped };
 
-// Dünne, typisierte Wrapper um `@tauri-apps/api/event`'s `listen()` — ein
-// Name pro Event aus Spec 0007 Abschnitt 5, damit Aufrufer nie den
-// String-Namen von Hand tippen (Tippfehlerquelle) und die Payload-Form aus
-// `types.ts` automatisch mitbekommen.
+// Dünne, typisierte Wrapper um `@tauri-apps/api/event`'s `listen()` — einer
+// pro Event (Spec 0007 Abschnitt 5), damit Aufrufer nie den String-Namen
+// von Hand tippen (Tippfehlerquelle) und die Payload-Form aus
+// `EventPayloads` automatisch mitbekommen.
 
 /** `listenTyped` for one event name, as a reusable `on…` subscription. */
 const typedListener =
@@ -22,12 +22,22 @@ export const onConnectionStatusChanged =
 export const onChatSessionChanged =
   typedListener(EVENT.CHAT_SESSION_CHANGED);
 
+/** Issue #1666: what a session offers changed. */
+export const onSessionCapabilitiesChanged = typedListener(
+  EVENT.SESSION_CAPABILITIES_CHANGED,
+);
+
 export const onAutoReconnectChanged =
   typedListener(EVENT.AUTO_RECONNECT_CHANGED);
 
 /** Issue #1325: one activity changed (also the final event with `dismissed`). */
 export const onActivityChanged = typedListener(EVENT.ACTIVITY_CHANGED);
 export const onQuitRequested = typedListener(EVENT.QUIT_REQUESTED);
+
+/** Issue #1709: a notification of a pending request was activated. */
+export const onPendingRequestActivated = typedListener(
+  EVENT.PENDING_REQUEST_ACTIVATED,
+);
 
 /** Issue #1292: committed backend changes (coalesced), `kinds` only. */
 export const onDataChanged = typedListener(EVENT.DATA_CHANGED);
@@ -100,6 +110,17 @@ export const onChatContextCompacted =
 /** Spec 0105 — eine serverseitige Web-Recherche des Providers. */
 export const onChatWebActivity = typedListener(EVENT.CHAT_WEB_ACTIVITY);
 
+/** Issue #1641 — an activity notice of the AI provider (same id = update). */
+export const onChatProviderActivity = typedListener(EVENT.CHAT_PROVIDER_ACTIVITY);
+
+/** Issue #1641 — a question the AI provider asks the user. */
+export const onChatProviderConfirmation = typedListener(EVENT.CHAT_PROVIDER_CONFIRMATION);
+
+/** Issue #1641 — that question was answered or cancelled. */
+export const onChatProviderConfirmationSettled = typedListener(
+  EVENT.CHAT_PROVIDER_CONFIRMATION_SETTLED,
+);
+
 /** Issue #693 — progress/verdict of the injection check. */
 export const onChatInjectionCheck =
   typedListener(EVENT.CHAT_INJECTION_CHECK);
@@ -139,13 +160,13 @@ export const onChatAutoContinuationStarted =
 /** Spec 0061, Abschnitt 4 — s. `AiBudgetWaitingEvent`-Doc-Kommentar. */
 export const onAiBudgetWaiting = typedListener(EVENT.AI_BUDGET_WAITING);
 
-/** Spec 0010 — bewusst app-weit abonniert (z. B. in `App.tsx`), nicht nur
+/** Spec 0010 — bewusst app-weit abonniert (`NoteSuggestionToast`), nicht nur
  * innerhalb einer offenen `ChatPanel`-Instanz: der Vorschlag kann eintreffen,
  * nachdem der Nutzer den Session-Screen bereits verlassen hat. */
 export const onNoteUpdateSuggested =
   typedListener(EVENT.NOTE_UPDATE_SUGGESTED);
 
-/** Spec 0057, §4.2 (Etappe 4) — der ERSTE Dialog, bevor überhaupt ein
+/** Spec 0057, §4.2 — der ERSTE Dialog, bevor überhaupt ein
  * KI-Aufruf stattgefunden hat. App-weit, aus demselben Grund wie
  * `onNoteUpdateSuggested`. */
 export const onNoteShrinkSuggested =
@@ -165,7 +186,7 @@ export const onNoteShrinkSucceeded =
 export const onChatDocumentGenerated =
   typedListener(EVENT.CHAT_DOCUMENT_GENERATED);
 
-/** Issue #545: the AI asked a question with answer options (no UI yet). */
+/** Issue #545: the AI asked a question with answer options (shown as a question card in the chat). */
 export const onChatQuestionAsked =
   typedListener(EVENT.CHAT_QUESTION_ASKED);
 
@@ -206,7 +227,7 @@ export const onMcpActionTabRequested =
  * **Der Zuhörer muss stehen, bevor das erste Entsperr-Kommando läuft.**
  * `emit` im Backend liefert `Ok`, auch wenn niemand zuhört: Geht das
  * Ereignis verloren, läuft die Frage dort in die Zeitgrenze von fünf
- * Minuten (s. `crate::window_prompt::PROMPT_TIMEOUT`) und der Start bricht
+ * Minuten (s. `PROMPT_TIMEOUT` in `crates/app-shell/src/window_prompt.rs`) und der Start bricht
  * mit „keine Antwort erhalten" ab. */
 export const onStartupPrompt = typedListener(EVENT.STARTUP_PROMPT);
 
@@ -214,7 +235,7 @@ export const onStartupPrompt = typedListener(EVENT.STARTUP_PROMPT);
 export const onStartupUnlocked = (handler: () => void): Promise<UnlistenFn> =>
   listenTyped(EVENT.STARTUP_UNLOCKED, () => handler());
 
-/** Base64 → `Uint8Array`, für `TerminalOutputEvent.data` (s. `crate::events`). */
+/** Base64 → `Uint8Array`, für `TerminalOutputEvent.data` (s. `crates/app-logic/src/events.rs`). */
 export function base64ToBytes(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);

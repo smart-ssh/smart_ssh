@@ -103,6 +103,7 @@ async fn test_t10_second_opinion_raising_to_red_turns_autoexec_into_confirmation
     .await;
     let (mut session, probe) = with_activity_probe(session);
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID); // empty profile store below: not a deleted server (#1952)
     attach_second_opinion(
         &mut session,
         VerdictProvider("red: gibt Zugangsdaten des Dienstes aus"),
@@ -119,6 +120,7 @@ async fn test_t10_second_opinion_raising_to_red_turns_autoexec_into_confirmation
             command: YELLOW_ONLY.to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,
@@ -221,6 +223,7 @@ async fn test_second_opinion_wording_never_reaches_the_activity_events() {
     .await;
     let (mut session, probe) = with_activity_probe(session);
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID); // empty profile store below: not a deleted server (#1952)
     attach_second_opinion(
         &mut session,
         VerdictProvider("red: das Kommando enthält das Passwort S3cretPassw0rd"),
@@ -237,6 +240,7 @@ async fn test_second_opinion_wording_never_reaches_the_activity_events() {
             command: command.clone(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,
@@ -279,6 +283,7 @@ async fn test_t11_rejecting_the_escalated_action_blocks_it_and_marks_the_rejecti
     .await;
     let (mut session, probe) = with_activity_probe(session);
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID); // empty profile store below: not a deleted server (#1952)
     attach_second_opinion(&mut session, VerdictProvider("red: heikel"));
 
     let emitter = TestEmitter::default();
@@ -293,6 +298,7 @@ async fn test_t11_rejecting_the_escalated_action_blocks_it_and_marks_the_rejecti
             command: YELLOW_ONLY.to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,
@@ -354,6 +360,7 @@ async fn test_t12_setting_off_lets_the_action_run_as_before() {
                 command: YELLOW_ONLY.to_string(),
             },
             &emitter,
+            &NoApprovalObserver,
             &profile_store,
             &confirmations,
             ActionOrigin::Internal,
@@ -396,6 +403,7 @@ async fn test_t13_second_opinion_raising_only_to_yellow_does_not_escalate() {
                 command: PLAIN.to_string(),
             },
             &emitter,
+            &NoApprovalObserver,
             &profile_store,
             &confirmations,
             ActionOrigin::Internal,
@@ -473,6 +481,7 @@ async fn test_t14_a_stop_during_the_second_opinion_wins_over_the_escalation() {
             command: YELLOW_ONLY.to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,
@@ -539,6 +548,7 @@ async fn test_t14_a_stop_during_the_second_opinion_wins_over_the_escalation() {
             command: YELLOW_ONLY.to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,
@@ -585,6 +595,7 @@ async fn test_t15_an_escalated_confirmation_still_times_out_without_executing() 
             command: YELLOW_ONLY.to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,
@@ -626,4 +637,70 @@ async fn test_t15_an_escalated_confirmation_still_times_out_without_executing() 
         session.conn.pending_action.lock().unwrap().is_none(),
         "der Tab-Indikator muss nach der Zeitgrenze wieder fallen"
     );
+}
+
+// --- Issue #1709: Eskalation meldet genau eine wartende Anfrage --------
+
+/// Eine Anhebung auf Bestätigen wird als `Escalation` gemeldet (nicht als
+/// normale Bestätigung) und nach der Entscheidung genau einmal beendet.
+#[tokio::test]
+async fn test_escalation_reports_pending_then_ended_once() {
+    use crate::pending_request_notifier::{
+        ActionCategory, PendingRequestKind, PendingRequestNotifier, PendingRequestReporting,
+        RecordingPendingRequestNotifier,
+    };
+    let recorder: Arc<RecordingPendingRequestNotifier> = Arc::new(Default::default());
+    let notifier: Arc<dyn PendingRequestNotifier> = recorder.clone();
+    let mut session = test_session_allowing_everything(
+        vec![AiEvent::Done],
+        MockSshTransport::default().with_response(YELLOW_ONLY, output("ok")),
+    )
+    .with_pending_request_reporting(Some(PendingRequestReporting::new(
+        notifier,
+        "web-01".to_string(),
+    )));
+    attach_second_opinion(&mut session, VerdictProvider("red: heikel"));
+
+    let emitter = TestEmitter::default();
+    let profile_store = InMemoryProfileStore::default();
+    let confirmations = ConfirmationRegistry::new();
+    let handled = handle_action_proposed(
+        &session,
+        Uuid::new_v4(),
+        AiAction::SuggestCommand {
+            command: YELLOW_ONLY.to_string(),
+        },
+        &emitter,
+        &NoApprovalObserver,
+        &profile_store,
+        &confirmations,
+        ActionOrigin::Internal,
+        test_fresh_rejection_flag(),
+    );
+    let responder = async {
+        while escalated_event(&emitter.events.lock().unwrap().clone()).is_none() {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(recorder.pending().len(), 1, "reported while it waits");
+        assert!(recorder.ended().is_empty(), "nothing ended while it waits");
+        resolve_first_escalated_action(&emitter, &confirmations, ActionUserDecision::Deny).await;
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(handled, responder)
+    })
+    .await
+    .expect("must finish");
+
+    let pending = recorder.pending();
+    assert_eq!(
+        pending.len(),
+        1,
+        "one request_pending: {:?}",
+        recorder.calls()
+    );
+    assert_eq!(
+        pending[0].kind,
+        PendingRequestKind::Escalation(ActionCategory::Command)
+    );
+    assert_eq!(recorder.ended(), vec![pending[0].id]);
 }

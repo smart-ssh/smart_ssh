@@ -3,8 +3,8 @@
 //! An edition can register any number of [`SessionExtension`]s (combined by
 //! [`CompositeSessionExtension`]). It contributes
 //! (1) a text section for the AI session context of a server, (2) literal
-//! secret values the per-server redactor must mask and (3) gets told when a
-//! server or group was deleted. The core only calls the trait; it does not
+//! secret values the per-server redactor must mask, (3) a veto over a
+//! connect and (4) gets told when a server or group was deleted. The core only calls the trait; it does not
 //! know what the extension stores. Without an extension nothing changes:
 //! no section in the prompt, the redactor holds the built-in patterns and
 //! the sudo password only.
@@ -32,10 +32,12 @@ pub const CONNECT_REFUSED_CODE: &str = "CONNECT_REFUSED";
 /// user as is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectRefusal {
+    /// Shown to the user as is.
     pub message: String,
 }
 
 impl ConnectRefusal {
+    /// A refusal with the user-facing `message`.
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
@@ -97,6 +99,16 @@ pub trait SessionExtension: Send + Sync {
         Vec::new()
     }
 
+    /// `true` when the secrets returned by [`Self::known_secrets`] for this
+    /// scope could not be fully determined (e.g. the extension's data could
+    /// not be read). The core then treats the redaction of the session as
+    /// incomplete, like a failed scope or sudo lookup. The signal can only
+    /// raise the flag: it never removes a secret and never changes what is
+    /// masked. The default is `false`.
+    fn known_secrets_incomplete(&self, _scope: &ServerScope) -> bool {
+        false
+    }
+
     /// Asked once per connection attempt, after the server is loaded and
     /// before any transport, host-key prompt or credential read. `Err`
     /// refuses the connect with the refusal's user-facing message. It can
@@ -123,6 +135,7 @@ pub struct CompositeSessionExtension {
 }
 
 impl CompositeSessionExtension {
+    /// Combines `extensions`, asked in this order.
     pub fn new(extensions: Vec<std::sync::Arc<dyn SessionExtension>>) -> Self {
         Self { extensions }
     }
@@ -157,6 +170,12 @@ impl SessionExtension for CompositeSessionExtension {
             }
         }
         out
+    }
+
+    fn known_secrets_incomplete(&self, scope: &ServerScope) -> bool {
+        self.extensions
+            .iter()
+            .any(|e| e.known_secrets_incomplete(scope))
     }
 
     async fn check_connect(&self, scope: &ServerScope) -> Result<(), ConnectRefusal> {
@@ -220,7 +239,8 @@ pub async fn server_scope_lookup(store: &dyn ProfileStore, server: &Server) -> (
 pub struct ScopeLookup {
     /// `None` only when the server is not stored (and not local).
     pub scope: Option<ServerScope>,
-    /// The profile store failed: the scope may lack groups or tags, so
+    /// The profile store failed or the tags of the local pseudo-server could
+    /// not be read: the scope may lack groups or tags, so
     /// secrets may be unknown to the redactor (issue #843).
     pub incomplete: bool,
 }
@@ -238,20 +258,27 @@ pub async fn scope_for_id(
 /// [`scope_for_id`] that tells "server not stored" (`ServerNotFound`: no
 /// scope, complete) from a store failure (scope with at least the server id,
 /// flagged incomplete, so server-level secrets stay masked; issue #843).
+/// [`LocalTags`] tells the local pseudo-server (no stored row) from a stored
+/// server; unreadable local tags give the same incomplete lookup as a store
+/// failure.
 pub async fn scope_lookup(
     store: &dyn ProfileStore,
     server_id: ServerId,
-    local_tags: Option<Vec<String>>,
+    local_tags: impl Into<LocalTags>,
 ) -> ScopeLookup {
-    if let Some(tags) = local_tags {
-        return ScopeLookup {
-            scope: Some(ServerScope {
-                server_id,
-                group_chain: Vec::new(),
-                tags,
-            }),
-            incomplete: false,
-        };
+    match local_tags.into() {
+        LocalTags::Tags(tags) => {
+            return ScopeLookup {
+                scope: Some(ServerScope {
+                    server_id,
+                    group_chain: Vec::new(),
+                    tags,
+                }),
+                incomplete: false,
+            }
+        }
+        LocalTags::Unreadable => return incomplete_lookup(server_id, "local_tags_unreadable"),
+        LocalTags::NotLocal => {}
     }
     match store.get_server(&server_id).await {
         Ok(server) => {
@@ -265,22 +292,44 @@ pub async fn scope_lookup(
             scope: None,
             incomplete: false,
         },
-        Err(_) => {
-            // Error kind only, never the message (ADR 0086).
-            tracing::warn!(
-                server_id = %server_id.0,
-                error_kind = "store_error",
-                "get_server failed — the extension scope has only the server id"
-            );
-            ScopeLookup {
-                scope: Some(ServerScope {
-                    server_id,
-                    group_chain: Vec::new(),
-                    tags: Vec::new(),
-                }),
-                incomplete: true,
-            }
-        }
+        Err(_) => incomplete_lookup(server_id, "store_error"),
+    }
+}
+
+/// The local pseudo-server's tags for [`scope_lookup`]: the local server has
+/// no stored row, so its tags come from the caller.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LocalTags {
+    /// A stored server: the scope comes from the profile store.
+    NotLocal,
+    /// The local pseudo-server with its tags.
+    Tags(Vec<String>),
+    /// The local pseudo-server, but its tags cannot be read.
+    Unreadable,
+}
+
+impl From<Option<Vec<String>>> for LocalTags {
+    fn from(tags: Option<Vec<String>>) -> Self {
+        tags.map_or(Self::NotLocal, Self::Tags)
+    }
+}
+
+/// A lookup with only the server id, flagged incomplete (issue #843): the
+/// scope may lack groups or tags, so server-level secrets stay masked. Logs
+/// the kind of failure only, never the message (ADR 0086).
+fn incomplete_lookup(server_id: ServerId, error_kind: &str) -> ScopeLookup {
+    tracing::warn!(
+        server_id = %server_id.0,
+        error_kind,
+        "scope lookup failed — the extension scope has only the server id"
+    );
+    ScopeLookup {
+        scope: Some(ServerScope {
+            server_id,
+            group_chain: Vec::new(),
+            tags: Vec::new(),
+        }),
+        incomplete: true,
     }
 }
 
@@ -335,6 +384,18 @@ pub fn redactor_with_secrets_checked(
         Box::new(DefaultOutputRedactor::with_extra_patterns(patterns))
     };
     (redactor, failed == 0)
+}
+
+/// Whether the extension reports its known secrets for `scope` as
+/// incomplete; `false` without an extension or a scope.
+pub fn known_secrets_incomplete(
+    extension: Option<&dyn SessionExtension>,
+    scope: Option<&ServerScope>,
+) -> bool {
+    match (extension, scope) {
+        (Some(ext), Some(scope)) => ext.known_secrets_incomplete(scope),
+        _ => false,
+    }
 }
 
 /// Known secrets of the extension for `scope`; empty without an extension.
@@ -428,7 +489,7 @@ pub async fn rebuild_redactors_for_sessions(
             scope_complete = !incomplete;
             scope.group_chain
         }
-        // Not stored (e.g. the local pseudo-server): no groups, as before.
+        // Not stored (e.g. the local pseudo-server): no groups.
         Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => Vec::new(),
         Err(_) => {
             // Error kind only, never the message (ADR 0086).
@@ -449,6 +510,9 @@ pub async fn rebuild_redactors_for_sessions(
             tags: session.tags.clone(),
         };
         let secrets = known_secrets(extension, Some(&scope));
+        // An extension that could not determine its secrets only adds to
+        // the "incomplete" state (extend-only swap, flag raised).
+        let lookup_complete = lookup_complete && !known_secrets_incomplete(extension, Some(&scope));
         // A failed sudo read must not drop the session's known password.
         let sudo_now = if sudo_complete {
             sudo.clone()
@@ -508,9 +572,13 @@ pub fn redactor_for_connect(
     sudo: &(Option<SecretString>, bool),
     lookup: &ScopeLookup,
     extension_secrets: &[SecretString],
+    extension_incomplete: bool,
 ) -> (Box<dyn OutputRedactor>, bool) {
     let (redactor, compiled) = redactor_with_secrets_checked(sudo.0.as_ref(), extension_secrets);
-    (redactor, !(sudo.1 && !lookup.incomplete && compiled))
+    (
+        redactor,
+        !(sudo.1 && !lookup.incomplete && compiled) || extension_incomplete,
+    )
 }
 
 /// Redactor for a request without a session (note summary, issue #1057): the
@@ -525,7 +593,8 @@ pub async fn redactor_for_sessionless_request(
 ) -> (Box<dyn OutputRedactor>, bool) {
     let lookup = scope_lookup(profile_store, server_id, local_tags).await;
     let secrets = known_secrets(extension, lookup.scope.as_ref());
-    redactor_for_connect(&sudo, &lookup, &secrets)
+    let ext_incomplete = known_secrets_incomplete(extension, lookup.scope.as_ref());
+    redactor_for_connect(&sudo, &lookup, &secrets, ext_incomplete)
 }
 
 /// Tells the user once, in the note-shrink toast, that masking may be
@@ -560,6 +629,7 @@ pub fn redactor_for_reconnect(
     sudo: &(Option<SecretString>, bool),
     lookup: &ScopeLookup,
     extension_secrets: &[SecretString],
+    extension_incomplete: bool,
 ) -> (Box<dyn OutputRedactor>, bool) {
     let (sudo_password, sudo_complete) = sudo;
     let sudo_for_redactor = if *sudo_complete {
@@ -571,7 +641,7 @@ pub fn redactor_for_reconnect(
     };
     let (redactor, compiled) =
         redactor_with_secrets_checked(sudo_for_redactor.as_ref(), extension_secrets);
-    let incomplete = !(*sudo_complete && !lookup.incomplete && compiled);
+    let incomplete = !(*sudo_complete && !lookup.incomplete && compiled) || extension_incomplete;
     if incomplete {
         session.redactor.add_secret_values(extension_secrets);
     }
@@ -604,6 +674,9 @@ mod tests_apply;
 
 #[cfg(test)]
 mod tests_sessionless;
+
+#[cfg(test)]
+mod tests_incomplete;
 
 #[cfg(test)]
 mod tests {
@@ -653,6 +726,7 @@ mod tests {
 
     fn parts(language: PromptLanguage) -> SystemContextParts {
         SystemContextParts {
+            file_backups_section: String::new(),
             base: "BASE".to_string(),
             note_sections: Vec::new(),
             language,

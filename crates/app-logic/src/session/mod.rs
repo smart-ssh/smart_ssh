@@ -34,22 +34,31 @@ use std::sync::Arc;
 #[cfg(test)]
 use std::sync::Mutex as StdMutex;
 
-use async_trait::async_trait;
 use tokio::sync::{mpsc, Mutex as AsyncMutex};
 
 #[cfg(any(test, feature = "test-support"))]
 use ssh_manager_core::ai::AiProvider;
-use ssh_manager_core::ai::{ChatMessage, MessageContent, OutputRedactor};
-use ssh_manager_core::filter::{EvalContext, EvaluationTrace, FilterEngine, PolicyStore};
+use ssh_manager_core::ai::OutputRedactor;
+// Imports the test modules below reach through `use super::*`.
+#[cfg(test)]
+use async_trait::async_trait;
+#[cfg(test)]
+use ssh_manager_core::filter::FilterEngine;
 use ssh_manager_core::shared::ServerId;
-use ssh_manager_core::ssh::{PtySize, SftpSession, SshError, SshTransport};
+use ssh_manager_core::ssh::{ConnectionLossWatch, PtySize, SftpSession, SshError, SshTransport};
 
 use crate::confirmation::ConfirmationRegistry;
 use crate::events::{emit_connection_status_changed, ConnectionStatus, EventEmitter};
 use crate::state::{ActionId, SessionId};
 
 mod activity_events;
+mod capabilities;
+mod command_evaluator;
+pub use command_evaluator::CommandEvaluator;
+mod pending_requests;
+mod untrusted_history;
 pub use activity_events::{spawn_user_activity_tick, USER_ACTIVITY_INTERVAL};
+pub use untrusted_history::history_contains_untrusted_content;
 mod ai_config;
 mod chat_persistence;
 mod locks;
@@ -65,76 +74,12 @@ pub use chat_persistence::{ChatPersistence, TitleAttempts};
 pub use locks::SessionLocks;
 pub use manager::*;
 pub use require::{require_session, session_not_found};
-pub use safety_state::SafetyState;
+pub use safety_state::{CommandShellCell, SafetyState};
 pub use swappable::{SwappableRedactor, SwappableSudoPassword};
 pub use terminal_output::{
     TERMINAL_COALESCE_INTERVAL, TERMINAL_COALESCE_MAX_BYTES, TERMINAL_COMMAND_CAPACITY,
 };
-pub use transport_state::TransportState;
-
-/// Objektsicherer Wrapper um `FilterEngine<S>::evaluate` (Aufgabenstellung
-/// Teil 1, Punkt 4). `FilterEngine<S>` selbst ist über den `PolicyStore`-Typ
-/// generisch, `Session` soll dieses Detail aber nicht nach außen tragen
-/// (Tests wollen unterschiedliche `PolicyStore`-Implementierungen
-/// einsetzen können, ohne `Session` selbst generisch machen zu müssen) —
-/// ein kleines, dyn-kompatibles Trait löst das, analog zu `EventEmitter`.
-///
-/// `async fn` seit Spec 0009 (`PolicyStore::rules_for` liest jetzt aus der
-/// SQLite-Datenbank).
-///
-/// Nur `evaluate_explained` (Spec 0057, §1.1: das Ledger braucht die
-/// `matched_rule`/`matched_rule_origin` einer Entscheidung, nicht nur
-/// deren `Decision`) — bisher gab es hier zusätzlich ein reines
-/// `evaluate` ohne Erklärung, das nach der Umstellung aller Aufrufer auf
-/// `evaluate_explained` (für die Ledger-`Decision`-Einträge in
-/// `orchestration::evaluate_action`/`handle_user_decision`) ungenutzt
-/// blieb und deshalb entfernt wurde — `Decision` ist über `.decision` auf
-/// der zurückgegebenen [`EvaluationTrace`] weiterhin trivial erreichbar.
-#[async_trait]
-pub trait CommandEvaluator: Send + Sync {
-    async fn evaluate_explained(&self, command: &str, ctx: &EvalContext) -> EvaluationTrace;
-
-    /// Read-only evaluation as if `candidates` were additional stored rules
-    /// (issue #596: verdict for a rule suggestion). Stores nothing.
-    async fn evaluate_explained_with_candidates(
-        &self,
-        command: &str,
-        ctx: &EvalContext,
-        candidates: &[ssh_manager_core::filter::Rule],
-    ) -> EvaluationTrace;
-
-    /// Resolves rule ids of a trace to the rules currently stored (display
-    /// only, issue #696). Deleted rules are absent from the result.
-    async fn rules_by_ids(
-        &self,
-        ctx: &EvalContext,
-        ids: &[ssh_manager_core::filter::RuleId],
-    ) -> Vec<ssh_manager_core::filter::Rule>;
-}
-
-#[async_trait]
-impl<S: PolicyStore + Send + Sync> CommandEvaluator for FilterEngine<S> {
-    async fn evaluate_explained(&self, command: &str, ctx: &EvalContext) -> EvaluationTrace {
-        FilterEngine::evaluate_explained(self, command, ctx).await
-    }
-
-    async fn evaluate_explained_with_candidates(
-        &self,
-        command: &str,
-        ctx: &EvalContext,
-        candidates: &[ssh_manager_core::filter::Rule],
-    ) -> EvaluationTrace {
-        FilterEngine::evaluate_explained_with_candidates(self, command, ctx, candidates).await
-    }
-
-    async fn rules_by_ids(
-        &self,
-        ctx: &EvalContext,
-        ids: &[ssh_manager_core::filter::RuleId],
-    ) -> Vec<ssh_manager_core::filter::Rule> {
-        FilterEngine::rules_by_ids(self, ctx, ids).await
-    }
-}
+pub use transport_state::{ConfirmationOrigin, TransportState};
 
 /// Kommando an den Terminal-Aktor (s. Modul-Kommentar, Punkt 3).
 pub enum TerminalCommand {
@@ -144,10 +89,11 @@ pub enum TerminalCommand {
 
 /// Spec 0085, A3: der **normale** SFTP-Kanal einer Sitzung.
 ///
-/// Spec 0020, Abschnitt 3: lazy geöffnet (erst beim ersten
-/// `ReadRemoteFile`/`WriteRemoteFile`/Dateibrowser-Zugriff, s.
-/// [`crate::orchestration::ensure_sftp_open`]), danach für die Dauer der
-/// Session offengehalten statt pro Zugriff neu aufgebaut. `AsyncMutex` wie
+/// Spec 0020, Abschnitt 3: beim Verbinden geöffnet (Issue #1666; nach einem
+/// Reconnect sofort wieder) oder sonst lazy beim ersten
+/// `ReadRemoteFile`/`WriteRemoteFile`/Dateibrowser-Zugriff (s.
+/// [`crate::orchestration::ensure_sftp_open`], nur Subsystem), danach für
+/// die Dauer der Session offengehalten statt pro Zugriff neu aufgebaut. `AsyncMutex` wie
 /// `transport`/`context` (über `.await`-Punkte hinweg gehalten).
 ///
 /// **Eigener Typ mit privatem Inneren, und ein privates Feld an [`Session`]**
@@ -156,7 +102,9 @@ pub enum TerminalCommand {
 /// `app-logic` ihn setzen, ließe sich ein **erhöhter** Kanal hineinschieben —
 /// und KI und MCP liefen erhöht, entgegen Spec 0067 A. Befüllt wird er
 /// deshalb nur hier, aus dem Transport der Sitzung selbst
-/// ([`NormalSftpGuard::install`], einziger Aufrufer `ensure_sftp_open`);
+/// ([`NormalSftpGuard::install`]; Aufrufer: `ensure_sftp_open`, der Connect,
+/// der Reconnect und der Wiederholungsversuch vor einem Chat-Turn,
+/// `retry_sftp_open_for_tools`);
 /// nach außen gibt [`Session::lock_sftp`] nur eine Referenz auf das
 /// Trait-Objekt heraus, und die lässt sich nicht ersetzen.
 #[derive(Default)]
@@ -177,7 +125,8 @@ impl NormalSftpGuard<'_> {
     /// am Typ der herausgegebenen Referenz, nicht bloß an der Sichtbarkeit
     /// des Felds.
     ///
-    /// `None`, solange niemand `ensure_sftp_open` aufgerufen hat.
+    /// `None`, solange der Kanal nicht geöffnet ist (Connect, Reconnect oder
+    /// `ensure_sftp_open`).
     pub fn sftp(&mut self) -> Option<&mut (dyn SftpSession + 'static)> {
         self.0.as_deref_mut()
     }
@@ -187,16 +136,14 @@ impl NormalSftpGuard<'_> {
     /// er offen ist (Spec 0088, A3.2).
     ///
     /// Das ist die **eine** Stelle, an der ein leerer Kanal zu einem Fehler
-    /// wird. Vorher stand an jedem der sechs Aufrufer in
-    /// `orchestration::remote_files` ein
-    /// `expect("ensure_sftp_open lief erfolgreich durch")` — sechs Kopien
-    /// derselben Invariante, die keiner der Aufrufer selbst garantieren
-    /// kann. Garantieren kann sie nur dieser Typ: Befüllt wird der Kanal
-    /// ausschließlich über [`Self::install`], und keine Operation leert ihn
-    /// wieder (s. [`NormalSftpChannel`]). Genau deshalb steht der Hinweis
-    /// hier am Typ und nicht am Aufrufer — und genau deshalb endet ein
-    /// künftiger Umbau, der den Kanal doch einmal leert, in einem sichtbaren
-    /// Aktionsfehler im Chat statt in einem Panic mitten im Chat-Turn.
+    /// wird; die Aufrufer in `orchestration::remote_files` haben ihn zuvor
+    /// über `ensure_sftp_open` geöffnet, können die Invariante „offen“ aber
+    /// nicht selbst garantieren. Garantieren kann sie nur dieser Typ: Befüllt
+    /// wird der Kanal ausschließlich über [`Self::install`], und nur der
+    /// Reconnect leert ihn (um ihn gleich neu zu öffnen, s.
+    /// [`NormalSftpChannel`]). Ein künftiger Umbau, der den Kanal doch einmal
+    /// leert, endet deshalb in einem sichtbaren Aktionsfehler im Chat statt in
+    /// einem Panic mitten im Chat-Turn.
     ///
     /// Der `SshError` ist bewusst ein gewöhnlicher Kanalfehler mit Code: Die
     /// Aufrufer reichen ihn über ihren bestehenden Fehlerpfad weiter, ohne
@@ -213,8 +160,8 @@ impl NormalSftpGuard<'_> {
     }
 
     /// Spec 0085, A3.2: Befüllt den Kanal. `pub(crate)` — nur `app-logic`
-    /// darf das, und dort nur `ensure_sftp_open` aus dem Transport **dieser**
-    /// Sitzung.
+    /// darf das, und dort nur `ensure_sftp_open`, der Connect und der
+    /// Reconnect, aus dem Transport **dieser** Sitzung.
     pub(crate) fn install(&mut self, sftp: Box<dyn SftpSession>) {
         *self.0 = Some(sftp);
     }
@@ -292,7 +239,7 @@ impl Drop for ReconnectClaim<'_> {
 /// **Eigener Typ mit privatem Inneren** statt eines nackten
 /// `AsyncMutex<Box<dyn SshTransport>>`: Der normale SFTP-Kanal einer Sitzung
 /// (s. [`NormalSftpChannel`]) wird aus **diesem** Transport geöffnet
-/// (`ensure_sftp_open`) und danach für die Dauer der Sitzung offengehalten.
+/// (Connect, Reconnect oder `ensure_sftp_open`) und danach für die Dauer der Sitzung offengehalten.
 /// Ließe sich der Transport danach von außen ersetzen oder mit dem einer
 /// anderen Sitzung tauschen, gehörte der schon offene Kanal zu einer
 /// anderen Verbindung als die Sitzung — die Paarung „ein Transport, sein
@@ -318,6 +265,10 @@ pub struct SessionTransport {
     /// for the epoch it was started in, so a signal of a replaced transport
     /// never marks the new connection as lost.
     epoch: std::sync::atomic::AtomicU64,
+    /// Loss signal of the current connection (issue #1666); taken from the
+    /// transport at construction and replaced together with it by
+    /// [`SessionTransport::replace`].
+    loss_watch: std::sync::Mutex<Option<ConnectionLossWatch>>,
     /// Issue #328: action currently running as an AI command, so a
     /// disconnect can cancel it (Spec 0027).
     running_action: std::sync::Mutex<Option<(ActionId, bool)>>,
@@ -341,8 +292,10 @@ impl SessionTransport {
     /// bleibt erlaubt — `connect()` in `app-shell` legt den frisch
     /// aufgebauten Transport hier ab, bevor die [`Session`] entsteht.
     pub fn new(transport: Box<dyn SshTransport>) -> Self {
+        let loss_watch = std::sync::Mutex::new(transport.connection_loss_watch());
         Self {
             inner: AsyncMutex::new(transport),
+            loss_watch,
             command_guard: AsyncMutex::new(()),
             closed: std::sync::atomic::AtomicBool::new(false),
             epoch: std::sync::atomic::AtomicU64::new(0),
@@ -389,7 +342,13 @@ impl SessionTransport {
         self.closed.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
-    fn epoch(&self) -> u64 {
+    /// Loss signal of the current connection; `None` for a transport that
+    /// cannot tell.
+    pub(crate) fn loss_watch(&self) -> Option<ConnectionLossWatch> {
+        lock_tolerating_poison(&self.loss_watch).clone()
+    }
+
+    pub(crate) fn epoch(&self) -> u64 {
         self.epoch.load(std::sync::atomic::Ordering::SeqCst)
     }
 
@@ -402,7 +361,11 @@ impl SessionTransport {
     /// [`Session::replace_connection`] calls this, so transport and the
     /// normal SFTP channel are always replaced together.
     async fn replace(&self, transport: Box<dyn SshTransport>) {
-        *self.inner.lock().await = transport;
+        // Swap everything under the transport lock, which `open_shell_on`
+        // also holds when it captures its connection (issue #2219).
+        let mut inner = self.inner.lock().await;
+        *lock_tolerating_poison(&self.loss_watch) = transport.connection_loss_watch();
+        *inner = transport;
         self.epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.closed
             .store(false, std::sync::atomic::Ordering::SeqCst);
@@ -595,6 +558,8 @@ pub struct Session {
     /// Issue #544: result of the connect-time `id -u` probe. `Some(true)` =
     /// uid 0, `None` = unknown (probe failed or not run). UI hint only.
     is_root: Option<bool>,
+    /// Issue #1666: what the server offers (shell, exec, SFTP).
+    capabilities: CapabilityState,
     /// Issue #653: uid/gid → name maps, read once per session on first use.
     id_names: tokio::sync::OnceCell<crate::owner_names::IdNames>,
     /// Issue #610: where completed AI requests are reported (observers an
@@ -615,6 +580,14 @@ pub struct Session {
     /// Issue #1545: set once the app exit began; `SessionStarted` is then
     /// refused. Only written while holding the `activity_ended` lock.
     activity_exiting: std::sync::atomic::AtomicBool,
+    /// Issue #1709: where requests that wait for the user are reported.
+    /// `None` = nobody is told. Private: set at build.
+    pending_requests: Option<crate::pending_request_notifier::PendingRequestReporting>,
+    /// Issue #1709: the open AI question of this chat, if any. It ends with
+    /// the next user message, a new chat, or when the session goes away
+    /// (the guard drops with it).
+    question_request:
+        std::sync::Mutex<Option<crate::pending_request_notifier::PendingRequestGuard>>,
 }
 
 impl std::ops::Deref for Session {
@@ -642,16 +615,15 @@ pub struct SessionParts {
     /// Abschnitt 5) — pro Session eine Instanz statt bei jeder Ausführung
     /// neu aufgebaut (baut intern eine feste Regex-Liste auf).
     pub redactor: SwappableRedactor,
-    // Spec 0085, A3: Der normale SFTP-Kanal war bis hierhin ein `pub`-Feld
-    // dieser Struktur. Er liegt jetzt als privates Feld an `Session` selbst
-    // (s. `NormalSftpChannel`): so kann Code außerhalb von `app-logic` ihn
-    // weder setzen noch ersetzen noch herausnehmen, sondern nur benutzen.
-    // Spec 0067, Teil A: Der erhöhte SFTP-Kanal (`sudo -n <sftp-server>`)
-    // war bis Spec 0084 ein Feld dieser Struktur. Er liegt jetzt in
-    // `app_shell::elevated_sftp::ElevatedSftpRegistry`, einem eigenen, von Tauri
-    // verwalteten Zustand von `app-shell` (Spec 0084, A1): so führt von
-    // einer `Session` aus kein Weg mehr zu ihm, auch nicht für Code, der
-    // eine `Session` in der Hand hat.
+    // Spec 0085, A3: Der normale SFTP-Kanal ist ein privates Feld an
+    // `Session` selbst (s. `NormalSftpChannel`): Code außerhalb von
+    // `app-logic` kann ihn weder setzen noch ersetzen noch herausnehmen,
+    // sondern nur benutzen.
+    // Spec 0067, Teil A / Spec 0084, A1: Der erhöhte SFTP-Kanal
+    // (`sudo -n <sftp-server>`) liegt nicht an der `Session`, sondern in
+    // `app_shell::elevated_sftp::ElevatedSftpRegistry`, einem eigenen, von
+    // Tauri verwalteten Zustand von `app-shell`: von einer `Session` aus
+    // führt kein Weg zu ihm.
     /// AI configuration and conversation state.
     pub ai: AiConfig,
     /// Safety-model state.
@@ -684,14 +656,15 @@ impl Session {
     }
 
     /// Spec 0085, A3: der einzige Weg, eine `Session` zu bauen. Der normale
-    /// SFTP-Kanal startet immer leer; er wird beim ersten Zugriff aus dem
-    /// Transport **dieser** Sitzung geöffnet (`ensure_sftp_open`).
+    /// SFTP-Kanal startet immer leer; er wird aus dem Transport **dieser**
+    /// Sitzung gefüllt: durch Connect, Reconnect oder `ensure_sftp_open`.
     pub fn new(parts: SessionParts) -> Self {
         Self {
             parts,
             sftp: NormalSftpChannel::default(),
             start_directory: Default::default(),
             is_root: None,
+            capabilities: CapabilityState::new(SessionCapabilities::ASSUMED),
             id_names: tokio::sync::OnceCell::new(),
             usage_reporting: None,
             activity: None,
@@ -699,6 +672,8 @@ impl Session {
             activity_chat_announced: std::sync::atomic::AtomicBool::new(false),
             activity_ended: std::sync::Mutex::new(false),
             activity_exiting: std::sync::atomic::AtomicBool::new(false),
+            pending_requests: None,
+            question_request: std::sync::Mutex::new(None),
         }
     }
 
@@ -781,7 +756,7 @@ impl Session {
 
     /// Spec 0102: setzt das Startverzeichnis für Terminal und Dateibrowser
     /// dieser Sitzung — nur beim Bau, bevor die Sitzung geteilt wird.
-    /// `None` = Home wie bisher. Der KI-Ausführungspfad liest diesen Wert
+    /// `None` = Home des Login-Users. Der KI-Ausführungspfad liest diesen Wert
     /// nie.
     pub fn with_start_directory(mut self, configured: Option<String>) -> Self {
         self.start_directory = crate::start_directory::SessionStartDirectory::new(configured);
@@ -826,9 +801,11 @@ impl Session {
     /// Issue #355: replaces transport, normal SFTP channel and redactor of
     /// this session in place. Tab, session id, chat history, AI context,
     /// summary and system context parts stay untouched. The normal SFTP
-    /// channel is emptied (it belonged to the old transport) and reopens
-    /// lazily from the new one. Elevated state lives outside the session
-    /// and is dropped by the caller.
+    /// channel is emptied (it belonged to the old transport) and reopened
+    /// from the new one at once, with the exec fallback of the connect
+    /// (issue #1666), and the command shell is probed again under a fresh
+    /// deadline. Elevated state lives outside the session and is dropped by
+    /// the caller.
     async fn replace_connection(
         &self,
         mut transport: Box<dyn SshTransport>,
@@ -837,20 +814,26 @@ impl Session {
         sudo_password: Option<secrecy::SecretString>,
     ) {
         *self.sftp.inner.lock().await = None;
-        self.safety.reprobe_command_shell(transport.as_mut()).await;
+        self.safety
+            .reprobe_command_shell(transport.as_mut(), self.capabilities().exec)
+            .await;
         self.transport.replace(transport).await;
         // One read feeds both: the password sent to `sudo -S` and the
         // redactor always agree.
         self.safety.sudo_password.replace(sudo_password);
         // Issue #1543: swap and flag under one lock, after the awaits above.
         apply_reconnect_redactor(self, redactor, redaction_incomplete, || {});
+        self.reopen_sftp_after_reconnect().await;
+        self.forget_early_end_shell_verdict();
     }
 
     /// Replaces the redactor of the open session (an extension's secret
     /// values changed). History is re-redacted on the next send.
     ///
     /// Literal secret values (issue #464, added by placeholder substitution)
-    /// are **kept**: this is the swap for anything but an extension rebuild.
+    /// are **kept**: used on reconnect and by an extension rebuild whose scope
+    /// lookup is incomplete; only a complete extension rebuild uses
+    /// [`Self::swap_redactor_with_literals`].
     pub fn swap_redactor(&self, redactor: Box<dyn OutputRedactor>) {
         self.redactor.replace(redactor);
     }
@@ -880,18 +863,15 @@ impl Session {
     /// selbst wird von `rustdoc` nicht geprüft, deshalb dieses Zwillingspaar
     /// statt einer Codeangabe.)
     ///
-    /// **Spec 0086, A3.4:** Die verbotenen Fälle sind unverändert
-    /// `compile_fail`. Ihre kompilierenden Zwillinge schrieben bisher ein
-    /// anderes, öffentliches Feld (`session.tags = …`) — das ging nur über
-    /// `DerefMut`, und das ist mit Spec 0086 A3 entfallen. Sie führen die
-    /// jeweilige Mechanik jetzt an einem **lokalen** [`NormalSftpChannel`]
-    /// vor: Der Zwilling belegt damit weiter, dass `Default`, `replace`,
+    /// **Spec 0086, A3.4:** Die verbotenen Fälle sind `compile_fail`. Ihre
+    /// kompilierenden Zwillinge führen die jeweilige Mechanik an einem
+    /// **lokalen** [`NormalSftpChannel`] vor: Der Zwilling belegt damit weiter, dass `Default`, `replace`,
     /// `swap` und `take` für diesen Typ sehr wohl übersetzen, und der
     /// verbotene Fall kann nur noch daran scheitern, dass `Session::sftp` ein
     /// privates Feld ist. Ein Zwilling, der bloß `lock_sftp()` aufruft, hätte
     /// das nicht mehr gezeigt: fiele eines Tages `#[derive(Default)]` an
     /// `NormalSftpChannel` weg, bestünden die Fälle still aus dem falschen
-    /// Grund (spec-reviewer, Runde 1).
+    /// Grund.
     ///
     /// Zuweisung ans Feld — verboten:
     /// ```compile_fail
@@ -987,35 +967,35 @@ impl Session {
         self.conn.auto_continue_stop_notify.notify_waiters();
     }
 
-    /// Spec 0017, Abschnitt 5 / Spec 0104, Abschnitt 5 (Issue #66): Lehnt
-    /// eine noch wartende Bestätigung dieser Sitzung ab (fail closed). Gilt
-    /// für **jede** Sitzung, ohne Unterscheidung nach Herkunft — die Aktion
-    /// wird über denselben Kanal abgelehnt wie per Klick auf "Ablehnen", die
+    /// Spec 0017, Abschnitt 5 / Spec 0104, Abschnitt 5 (Issue #66, #2502):
+    /// Lehnt **jede** noch wartende Bestätigung dieser Sitzung ab (fail
+    /// closed), nicht nur die, auf die der Tab-Indikator zeigt. Gilt für
+    /// jede Sitzung, ohne Unterscheidung nach Herkunft — die Aktion wird
+    /// über denselben Kanal abgelehnt wie per Klick auf "Ablehnen", die
     /// wartende Ausführungskette verbucht sie also genau wie eine
     /// Nutzer-Ablehnung. Kann nie genehmigen.
     ///
-    /// Ist nichts mehr offen (keine Aktion, oder schon per Klick, Timeout
-    /// oder Frontend-Ablehnung aufgelöst), ist der Aufruf ein No-op ohne
-    /// Fehler. Gibt zurück, ob dieser Aufruf die Bestätigung abgelehnt hat.
+    /// Ist nichts mehr offen (oder schon per Klick, Timeout oder
+    /// Frontend-Ablehnung aufgelöst), ist der Aufruf ein No-op ohne Fehler;
+    /// eine bereits aufgelöste Id hält die übrigen nicht auf. Gibt zurück,
+    /// ob dieser Aufruf mindestens eine Bestätigung abgelehnt hat.
     pub fn reject_pending_confirmation(
         &self,
         confirmations: &ConfirmationRegistry<ActionId, crate::dto::ActionUserDecision>,
     ) -> bool {
-        let Some(action_id) =
-            *ssh_manager_core::sync::lock_tolerating_poison(&self.conn.pending_action)
-        else {
-            return false;
-        };
-        // Kann nur scheitern, wenn die Bestätigung im selben Moment
-        // anderweitig aufgelöst wurde (Klick, Timeout, Frontend-Ablehnung)
-        // — dann gibt es nichts mehr abzulehnen.
-        match confirmations.resolve(&action_id, crate::dto::ActionUserDecision::Deny) {
-            Ok(()) => true,
-            Err(err) => {
-                tracing::debug!(error = %err, "pending confirmation already settled on close");
-                false
-            }
-        }
+        self.settle_open_confirmations(confirmations, None, || crate::dto::ActionUserDecision::Deny)
+    }
+
+    /// Like [`Self::reject_pending_confirmation`], but only the
+    /// confirmations proposed through an MCP tool call (issue #2502): the
+    /// chat's confirmation on the same session stays open.
+    pub(crate) fn reject_mcp_confirmations(
+        &self,
+        confirmations: &ConfirmationRegistry<ActionId, crate::dto::ActionUserDecision>,
+    ) -> bool {
+        self.settle_open_confirmations(confirmations, Some(ConfirmationOrigin::Mcp), || {
+            crate::dto::ActionUserDecision::Deny
+        })
     }
 
     /// Wird fertig, sobald `auto_continue_stop` gesetzt ist.
@@ -1049,8 +1029,9 @@ impl Session {
 /// sitzungsunabhängige Ablehnen. So ist eine MCP-Sitzung bereits
 /// ausgetragen, wenn ihre wartende Aktion aufwacht, und der MCP-Client
 /// bekommt weiter "Sitzung geschlossen" statt "vom Nutzer abgelehnt"
-/// (Spec 0104, Abschnitt 5). Für eine MCP-Sitzung ist der zweite Schritt
-/// dann ein No-op; für eine Nutzer-Sitzung ist er der einzige.
+/// (Spec 0104, Abschnitt 5). Der zweite Schritt lehnt alles ab, was nach dem
+/// ersten noch offen ist: bei einer Nutzer-Sitzung alle Bestätigungen, bei
+/// einer MCP-Sitzung die des Chats.
 pub fn reject_pending_confirmation_on_close(
     session_id: SessionId,
     session: Option<&Session>,
@@ -1060,60 +1041,18 @@ pub fn reject_pending_confirmation_on_close(
     mcp_sessions.end_session(session_id, session, confirmations);
     if let Some(session) = session {
         session.reject_pending_confirmation(confirmations);
+        session.cancel_provider_confirmations(); // Issue #1639: unanswered = rejected
+        session.end_question_request(); // Issue #1709
     }
 }
 
-/// Spec 0039, Abschnitt 5: "Bei Session Resume mit vorbelasteter Historie
-/// startet die Sitzung mit `true`." Es gibt aktuell **keinen** Resume-Pfad
-/// (`docs/specs/0034-chat-session-persistence.md` ist noch Entwurf,
-/// `SessionContext.history` startet in `app_shell::commands::connect` immer
-/// mit `Vec::new()`) — diese Funktion ist die dafür vorbereitete Prüfung,
-/// heute aber faktisch immer mit einer leeren Historie aufgerufen.
-///
-/// `MessageContent::CommandResult` zählt IMMER als untrusted-Inhalt: das
-/// darin gehaltene `CommandOutput` wird erst beim tatsächlichen Versand an
-/// den KI-Provider über `ai::fence_untrusted` in `<stdout>`/`<stderr>`-Tags
-/// gepackt (`ai-providers::{anthropic,openai_compatible}::
-/// format_command_result`) — im in-memory `ChatMessage` selbst steht noch
-/// kein Fence-Text, ein reiner String-Scan würde solche Einträge sonst
-/// übersehen. `MessageContent::Text` (SFTP-Dateiinhalt, ggf. künftig
-/// weitere Fälle) wird dagegen bereits VOR dem Push in die Historie
-/// gefenced (s. `orchestration::execute_read_remote_file`), erkennbar am
-/// literalen Tag-Text.
-pub fn history_contains_untrusted_content(history: &[ChatMessage]) -> bool {
-    // Spec 0064 Nachtrag: aus `fence_markers()` abgeleitet statt einer
-    // separat hier gepflegten Tag-Liste — ein hartcodiertes Array hätte
-    // bei der Einführung von `UntrustedKind::RemoteOsInfo` in diesem
-    // Schritt still unvollständig bleiben können (genau die Drift-Gefahr,
-    // vor der `fence_markers()`s eigener Doc-Kommentar warnt). Filtert auf
-    // öffnende Tags (kein `</...>`, kein gemeinsames `<source>`).
-    let open_tags: Vec<String> = ssh_manager_core::ai::fence_markers()
-        .into_iter()
-        .filter(|marker| {
-            marker.starts_with('<') && !marker.starts_with("</") && marker != "<source>"
-        })
-        .collect();
-    history.iter().any(|message| match &message.content {
-        MessageContent::CommandResult { .. } => true,
-        MessageContent::Text(text) => open_tags.iter().any(|tag| text.contains(tag.as_str())),
-        // Kommando/Grund stammen von der KI selbst bzw. der lokalen
-        // Filter-Engine, nie vom Remote-Server (s. `format_action_
-        // rejected`-Doc-Kommentar in `ai-providers`) — keine untrusted
-        // Quelle.
-        MessageContent::ActionRejected { .. } => false,
-        // Issue #162: Inhalt aus dem offenen Web (Spec 0039).
-        MessageContent::WebActivity(_) => true,
-        // Issue #504 (ADR 0141, decision 4): every extension part, also
-        // after resume and whatever its source.
-        MessageContent::Extension(_) => true,
-        MessageContent::Sealed(_) => true,
-        // Issue #545: AI-originated text, like an assistant `Text`.
-        MessageContent::Question { .. } => false,
-    })
-}
-
 mod terminal_actor;
-pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle};
+#[cfg(feature = "ts-export")]
+pub(crate) use capabilities::SessionCapabilitiesChangedPayload;
+pub use capabilities::{
+    spawn_capabilities_watch, CapabilityState, SessionCapabilities, ShellCapability,
+};
+pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle, OpenedOn};
 
 /// Issue #353: the one status transition for every way a connection can end
 /// unexpectedly (terminal EOF, keepalive timeout, any other loss the
@@ -1166,7 +1105,7 @@ pub async fn report_connection_lost(
 pub fn spawn_connection_watch(
     session_id: SessionId,
     session: &Arc<Session>,
-    mut watch: ssh_manager_core::ssh::ConnectionLossWatch,
+    mut watch: ConnectionLossWatch,
     emitter: Arc<dyn EventEmitter>,
     tasks: &crate::tasks::TaskScope,
 ) {
@@ -1185,7 +1124,7 @@ pub fn spawn_connection_watch(
             return;
         };
         // Issue #565: a replaced transport's signal is not this connection's.
-        if session.transport.is_closed() || session.transport.epoch() != epoch {
+        if session.transport.replaced_since(epoch) {
             return;
         }
         report_connection_lost(session_id, &session, emitter.as_ref(), loss.reason).await;
@@ -1197,3 +1136,9 @@ mod test_setters;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_reconnect_shell;
+
+#[cfg(test)]
+mod tests_retry_sftp;

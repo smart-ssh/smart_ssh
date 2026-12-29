@@ -7,11 +7,12 @@
 //! Transaktion ein `UPDATE servers SET notes = ... WHERE id = ?` und schlägt
 //! mit `ServerNotFound` fehl, wenn das null Zeilen trifft — beides für eine
 //! nicht existierende `servers`-Zeile unvermeidbar). Deshalb hier über
-//! denselben `tauri-plugin-store` wie andere reine App-Einstellungen (Spec
-//! 0024-Muster) — bewusster Funktionsverzicht gegenüber einem echten
-//! Server: keine Notiz-**Historie** für den lokalen Pseudo-Server, nur der
-//! aktuelle Stand (Spec 0032 selbst verlangt nur "editierbar", keine
-//! Historie).
+//! den `tauri-plugin-store` wie andere reine App-Einstellungen (Spec
+//! 0024-Muster) für die Notizen; die Tags liegen als Sicherheitseinstellung
+//! in der verschlüsselten Datenbank (Issue #1719) — bewusster
+//! Funktionsverzicht gegenüber einem echten Server: keine Notiz-**Historie**
+//! für den lokalen Pseudo-Server, nur der aktuelle Stand (Spec 0032 selbst
+//! verlangt nur "editierbar", keine Historie).
 
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_store::StoreExt;
@@ -20,10 +21,11 @@ use ssh_manager_core::profiles::AuthMethod;
 use ssh_manager_core::profiles::PostIngestPolicy;
 use ssh_manager_core::profiles::Server;
 
-// Spec 0084, §4: `LOCAL_SERVER_ID`/`is_local` liegen jetzt in `app_logic::dto`
-// (s. dortiger Kommentar) — `dto` ist Tauri-frei und zieht nach `app-logic`,
-// dieses Modul bleibt wegen `AppHandle`/`tauri-plugin-store` in `app-shell`.
+// Spec 0084, §4: `LOCAL_SERVER_ID`/`is_local` liegen in `app_logic::dto`
+// (Tauri-frei); dieses Modul bleibt wegen `AppHandle`/`tauri-plugin-store`
+// in `app-shell`.
 use app_logic::dto::LOCAL_SERVER_ID;
+use app_logic::error::CommandResult;
 
 /// Whether the local pseudo-server is offered on this platform. Not on
 /// Android (Spec 0114: no local shell in the technical test). Decided here
@@ -34,30 +36,50 @@ pub(crate) const fn offered() -> bool {
 
 use crate::settings_store;
 
+pub(crate) const LOCAL_SERVER_NAME: &str = "Localhost";
 const NOTES_KEY: &str = "localServerNotes";
-const TAGS_KEY: &str = "localServerTags";
+const TAGS_KEY: &str = app_logic::security_settings::LOCAL_SERVER_TAGS_KEY;
 
-fn load_notes<R: Runtime>(app: &AppHandle<R>) -> String {
-    app.store(crate::settings_store::settings_store_file())
-        .ok()
-        .and_then(|store| store.get(NOTES_KEY))
-        .and_then(|v| v.as_str().map(str::to_string))
-        .unwrap_or_default()
+/// The stored notes of the local pseudo-server; empty if none are stored or
+/// the settings store is unreadable (see [`try_load_notes`]).
+pub(crate) fn load_notes<R: Runtime>(app: &AppHandle<R>) -> String {
+    try_load_notes(app).unwrap_or_default()
 }
 
-fn load_tags<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
-    app.store(crate::settings_store::settings_store_file())
-        .ok()
-        .and_then(|store| store.get(TAGS_KEY))
+/// Like [`load_notes`], but `None` instead of an empty note whenever the real
+/// note cannot be told: the store cannot be opened, `settings.json` is
+/// corrupt or unreadable (the plugin then caches an empty store), the file has
+/// entries while the cached store is empty, or the stored value is not a
+/// string (issue #2120: an empty note must not stand in for the real one in a
+/// request that may overwrite it).
+pub(crate) fn try_load_notes<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    let path = settings_store::settings_store_path(app).ok()?;
+    let file_has_entries = settings_store::check_file_loadable(&path).ok()?;
+    let store = app.store(settings_store::settings_store_file()).ok()?;
+    if file_has_entries && store.is_empty() {
+        return None;
+    }
+    match store.get(NOTES_KEY) {
+        None => Some(String::new()),
+        Some(v) => v.as_str().map(str::to_string),
+    }
+}
+
+/// The tags decide which tag-scoped rules apply to the local pseudo-server,
+/// so they live in the database with the other security settings (issue
+/// #1719) and an unreadable value is an error, not "no tags".
+fn load_tags<R: Runtime>(app: &AppHandle<R>) -> CommandResult<Vec<String>> {
+    Ok(crate::security_settings::get(app, TAGS_KEY)?
         .and_then(|v| v.as_array().cloned())
         .map(|arr| {
             arr.into_iter()
                 .filter_map(|v| v.as_str().map(str::to_string))
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default())
 }
 
+/// Stores the notes (current state only, no history).
 pub fn save_notes<R: Runtime>(app: &AppHandle<R>, notes: &str) -> Result<(), String> {
     settings_store::update(app, |changes| {
         changes.set(NOTES_KEY, serde_json::json!(notes))
@@ -65,11 +87,18 @@ pub fn save_notes<R: Runtime>(app: &AppHandle<R>, notes: &str) -> Result<(), Str
     .map_err(|e| e.message)
 }
 
-pub fn save_tags<R: Runtime>(app: &AppHandle<R>, tags: &[String]) -> Result<(), String> {
-    settings_store::update(app, |changes| {
-        changes.set(TAGS_KEY, serde_json::json!(tags))
-    })
-    .map_err(|e| e.message)
+/// Stores the tags in the encrypted database after the same validation as
+/// every other path that writes them.
+pub async fn save_tags<R: Runtime>(app: &AppHandle<R>, tags: &[String]) -> Result<(), String> {
+    let value = serde_json::json!(tags);
+    // The same limits as the move out of `settings.json` and the backup
+    // import, so a value the app accepts is never dropped later.
+    if !app_logic::security_settings::is_valid_setting(TAGS_KEY, &value) {
+        return Err("the tags are too many or too long".to_string());
+    }
+    crate::security_settings::set_all(app, &[(TAGS_KEY, value)])
+        .await
+        .map_err(|e| e.message)
 }
 
 /// Baut den synthetischen `Server` für die Kernschleife (Filter-Engine-
@@ -78,26 +107,41 @@ pub fn save_tags<R: Runtime>(app: &AppHandle<R>, tags: &[String]) -> Result<(), 
 /// 3: im Formular ohnehin ausgeblendet), `group_id`/`jump_host` bewusst
 /// `None` (Spec 0032/0033: nie in einer Gruppe, nie als Jump-Host
 /// referenzierbar).
-pub fn synthetic_server<R: Runtime>(app: &AppHandle<R>) -> Server {
+pub fn synthetic_server<R: Runtime>(app: &AppHandle<R>) -> CommandResult<Server> {
+    Ok(build_server(app, load_tags(app)?))
+}
+
+/// [`synthetic_server`] for the server list: unreadable tags (settings move
+/// pending, damaged settings file) leave the entry without tags instead of
+/// failing the whole list. Never use it where the tags decide a rule.
+pub fn synthetic_server_for_listing<R: Runtime>(app: &AppHandle<R>) -> Server {
+    let tags = load_tags(app).unwrap_or_else(|_| {
+        tracing::warn!("local server tags unreadable — listing the entry without tags");
+        Vec::new()
+    });
+    build_server(app, tags)
+}
+
+fn build_server<R: Runtime>(app: &AppHandle<R>, tags: Vec<String>) -> Server {
     let now = chrono::Utc::now();
     Server {
         id: LOCAL_SERVER_ID,
-        name: "Localhost".to_string(),
+        name: LOCAL_SERVER_NAME.to_string(),
         host: "localhost".to_string(),
         port: 0,
         username: whoami_fallback(),
         group_id: None,
-        tags: load_tags(app),
+        tags,
         auth: AuthMethod::Agent,
         notes: load_notes(app),
         jump_host: None,
         // Der lokale Pseudo-Server hat kein Einstellungs-UI für diese Stufe
-        // (keine `servers`-Zeile, s. Moduldoc) — Default wie jeder neue
-        // Server.
+        // (keine `servers`-Zeile, s. Moduldoc) — der Standardwert.
         post_ingest_policy: PostIngestPolicy::default(),
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -107,11 +151,10 @@ pub fn synthetic_server<R: Runtime>(app: &AppHandle<R>) -> Server {
 /// Spec 0058, Teil 2: `orchestration::NoteShrinkTarget`-Implementierung für
 /// den lokalen Pseudo-Server — liest/schreibt über `load_notes`/`save_notes`
 /// (`tauri-plugin-store`) statt `ProfileStore` (keine `servers`-Zeile, s.
-/// Moduldoc oben). Generisch über `R: Runtime` (wie `synthetic_server`
-/// selbst) statt auf die konkrete Produktions-Runtime festgelegt — sonst
-/// wäre dieser Typ nicht gegen `tauri::test::MockRuntime` testbar (s.
-/// `test_local_note_shrink_target_reads_and_writes_through_the_settings_
-/// store` unten). `R: 'static` (statt nur `R: Runtime`), weil eine
+/// Moduldoc oben). Die Tags braucht der Vorschlag nicht: ein unlesbarer
+/// Tag-Wert nimmt ihm die Notizen nicht. Generisch über `R: Runtime` (wie
+/// `synthetic_server` selbst), damit der Typ gegen `tauri::test::MockRuntime`
+/// testbar ist. `R: 'static` (statt nur `R: Runtime`), weil eine
 /// Instanz den `tokio::spawn`-Hintergrund-Task in `commands::request_note_
 /// shrink` überleben muss.
 pub struct LocalNoteShrinkTarget<R: Runtime> {
@@ -121,8 +164,7 @@ pub struct LocalNoteShrinkTarget<R: Runtime> {
 #[async_trait::async_trait]
 impl<R: Runtime + 'static> app_logic::orchestration::NoteShrinkTarget for LocalNoteShrinkTarget<R> {
     async fn read(&self) -> Option<(String, String)> {
-        let server = synthetic_server(&self.app);
-        Some((server.name, server.notes))
+        Some((LOCAL_SERVER_NAME.to_string(), load_notes(&self.app)))
     }
 
     async fn write(&self, new_content: String) -> Result<(), String> {
@@ -130,6 +172,7 @@ impl<R: Runtime + 'static> app_logic::orchestration::NoteShrinkTarget for LocalN
     }
 }
 
+/// The login name of the current OS user, `local` if the environment has none.
 fn whoami_fallback() -> String {
     std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
@@ -153,9 +196,8 @@ mod tests {
     use ssh_manager_core::filter::PolicyRules;
 
     fn reset_local_store<R: Runtime>(app: &AppHandle<R>) {
-        if let Ok(store) = app.store(crate::settings_store::settings_store_file()) {
+        if let Ok(store) = app.store(settings_store::settings_store_file()) {
             store.delete(NOTES_KEY);
-            store.delete(TAGS_KEY);
             let _ = store.save();
         }
     }
@@ -174,15 +216,39 @@ mod tests {
         reset_local_store(&handle);
 
         save_notes(&handle, "Notiz zum lokalen Rechner").expect("save_notes");
-        save_tags(&handle, &["dev".to_string(), "local".to_string()]).expect("save_tags");
+        tauri::async_runtime::block_on(save_tags(
+            &handle,
+            &["dev".to_string(), "local".to_string()],
+        ))
+        .expect("save_tags");
 
-        let server = synthetic_server(&handle);
+        let server = synthetic_server(&handle).unwrap();
 
         assert_eq!(server.id, LOCAL_SERVER_ID);
         assert_eq!(server.notes, "Notiz zum lokalen Rechner");
         assert_eq!(server.tags, vec!["dev".to_string(), "local".to_string()]);
         assert_eq!(server.group_id, None);
         assert_eq!(server.jump_host, None);
+
+        reset_local_store(&handle);
+    }
+
+    /// The writer uses the limit of the move and the backup import: tags it
+    /// accepts always survive both, tags beyond it are refused, not stored.
+    #[test]
+    fn test_save_tags_refuses_tags_the_move_and_backup_would_drop() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        reset_local_store(&handle);
+
+        let too_long = vec!["a".repeat(1025)];
+        assert!(tauri::async_runtime::block_on(save_tags(&handle, &too_long)).is_err());
+        assert!(synthetic_server(&handle).unwrap().tags.is_empty());
+
+        let at_limit = vec!["a".repeat(1024)];
+        tauri::async_runtime::block_on(save_tags(&handle, &at_limit)).expect("at the limit");
+        assert_eq!(synthetic_server(&handle).unwrap().tags, at_limit);
 
         reset_local_store(&handle);
     }
@@ -194,7 +260,7 @@ mod tests {
         let handle = app.handle().clone();
         reset_local_store(&handle);
 
-        let server = synthetic_server(&handle);
+        let server = synthetic_server(&handle).unwrap();
 
         assert_eq!(server.notes, "");
         assert!(server.tags.is_empty());
@@ -210,7 +276,7 @@ mod tests {
         let handle = app.handle().clone();
         reset_local_store(&handle);
 
-        assert_eq!(synthetic_server(&handle).start_directory, None);
+        assert_eq!(synthetic_server(&handle).unwrap().start_directory, None);
     }
 
     /// Spec 0058, Teil 2 (Etappe-4-Review-Fund): der lokale Pseudo-Server
@@ -253,6 +319,58 @@ mod tests {
         let (_, notes_after_write) = target.read().await.unwrap();
         assert_eq!(notes_after_write, "Gekürzte lokale Notiz.");
 
+        reset_local_store(&handle);
+    }
+
+    #[test]
+    fn test_try_load_notes_is_none_for_a_corrupt_settings_file() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        reset_local_store(&handle);
+        save_notes(&handle, "Real note.").unwrap();
+        assert_eq!(try_load_notes(&handle).as_deref(), Some("Real note."));
+
+        let path = settings_store::settings_store_path(&handle).unwrap();
+        let good = std::fs::read(&path).unwrap();
+        std::fs::write(&path, b"{ not json").unwrap();
+        let loaded = try_load_notes(&handle);
+        std::fs::write(&path, good).unwrap();
+
+        assert_eq!(loaded, None);
+        reset_local_store(&handle);
+    }
+
+    #[test]
+    fn test_try_load_notes_is_none_when_file_has_entries_but_cached_store_is_empty() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        reset_local_store(&handle);
+        save_notes(&handle, "Real note.").unwrap();
+        // The store was cached empty while the file was unreadable; the file
+        // is valid again and holds the note.
+        let store = handle.store(settings_store::settings_store_file()).unwrap();
+        store.clear();
+        let loaded = try_load_notes(&handle);
+        store.reload().unwrap();
+
+        assert_eq!(loaded, None);
+        assert_eq!(try_load_notes(&handle).as_deref(), Some("Real note."));
+        reset_local_store(&handle);
+    }
+
+    #[test]
+    fn test_try_load_notes_missing_key_is_empty_and_non_string_is_none() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        reset_local_store(&handle);
+        assert_eq!(try_load_notes(&handle).as_deref(), Some(""));
+
+        let store = handle.store(settings_store::settings_store_file()).unwrap();
+        store.set(NOTES_KEY, serde_json::json!(5));
+        assert_eq!(try_load_notes(&handle), None);
         reset_local_store(&handle);
     }
 

@@ -5,15 +5,9 @@
 use serde::Serialize;
 
 use crate::event_names as names;
-use crate::events::EventEmitter;
+use crate::events::{emit, EventEmitter};
 
-fn emit<T: Serialize>(emitter: &dyn EventEmitter, event: &str, payload: &T) {
-    match serde_json::to_value(payload) {
-        Ok(value) => emitter.emit_event(event, value),
-        Err(err) => eprintln!("Event '{event}' nicht serialisierbar: {err}"),
-    }
-}
-
+/// One question of a login prompt; `echo` says whether the answer may be shown.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -40,6 +34,7 @@ pub(crate) struct AuthPromptNeededPayload {
     prompts: Vec<AuthPromptItemPayload>,
 }
 
+/// Tells the frontend to open the login dialog for `request`.
 pub fn emit_auth_prompt_needed(
     emitter: &dyn EventEmitter,
     prompt_id: &str,
@@ -93,6 +88,7 @@ pub enum AuthPromptEndReason {
     Abandoned,
 }
 
+/// Payload of `auth-prompt-ended`: closes the dialog of `prompt_id`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -101,6 +97,7 @@ pub(crate) struct AuthPromptEndedPayload {
     reason: AuthPromptEndReason,
 }
 
+/// Tells the frontend that the backend no longer waits for `prompt_id`.
 pub fn emit_auth_prompt_ended(
     emitter: &dyn EventEmitter,
     prompt_id: &str,

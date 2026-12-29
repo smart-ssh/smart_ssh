@@ -44,7 +44,8 @@ Eskalation entfällt, auch nicht bei ausgeschalteter Einstellung.
   lässt sich unabhängig davon bedienen, ob die Zweitmeinung an ist. Die Texte
   gibt es auf Deutsch und Englisch.
 - A1.5 Der Wert wird ausschließlich vom Backend geschrieben, nicht von der
-  Oberfläche direkt in die Einstellungsdatei. Das Lesen ändert sich nicht
+  Oberfläche direkt in den Speicher der Einstellungen (die verschlüsselte
+  Datenbank, Spec 0101, A12.1). Das Lesen ändert sich nicht
   (A1.2 gilt unverändert).
 - A1.6 Während der Schalter speichert, behält er den Fokus und ignoriert
   weitere Umschaltungen (er ist als nicht bedienbar gekennzeichnet und

@@ -1,19 +1,21 @@
 import { setUiPreference, settingsStore } from "../i18n";
 import { FILE_SORT_COLUMNS, type FileSort, type FileSortColumn } from "../lib/fileSort";
 
-/** Spec 0053: UI-Layout-Präferenzen (Spaltenbreiten im Dateimanager,
- * KI-/SSH-Bereichsaufteilung) — derselbe `tauri-plugin-store`-Ablageort
+/** Spec 0053: UI-Layout-Präferenzen (Spaltenbreiten, ausgeblendete Spalten
+ * und Sortierung im Dateimanager, KI-/SSH-Bereichsaufteilung) — derselbe `tauri-plugin-store`-Ablageort
  * wie Sprache (`i18n.ts`) und Risiko-Zweitmeinung (`riskSettings.ts`):
  * reine, nicht sicherheitsrelevante UI-Einstellungen ohne eigenen
  * SQLite-Bedarf. Anders als die Sprache/Risiko-Einstellungen hat keiner
- * dieser Werte einen Rust-seitigen Leser — reines Frontend-Layout, das
- * Backend kennt diese Schlüssel nicht.
+ * dieser Werte einen Rust-seitigen Leser — reines Frontend-Layout; das
+ * Backend kennt die Schlüssel nur für die Validierung in `set_ui_preference`.
  *
  * Bewusst global (nicht pro Server/Session) — die App merkt sich, wie der
  * Nutzer sein UI eingerichtet hat, nicht wie jeder einzelne Server
  * aussehen soll. */
 const FILE_MANAGER_COLUMN_WIDTHS_KEY = "fileManagerColumnWidths";
 const AI_SSH_SPLIT_WIDTH_KEY = "aiSshSplitWidthPx";
+const FILE_MANAGER_HIDDEN_COLUMNS_KEY = "fileManagerHiddenColumns";
+const FILE_MANAGER_SORT_KEY = "fileManagerSort";
 
 export interface FileManagerColumnWidths {
   size: number;
@@ -25,7 +27,6 @@ export interface FileManagerColumnWidths {
 /** Issue #653: the file list columns the user can hide (Name never). */
 export const HIDEABLE_FILE_COLUMNS = ["size", "permissions", "owner", "modified"] as const;
 export type HideableFileColumn = (typeof HIDEABLE_FILE_COLUMNS)[number];
-const FILE_MANAGER_HIDDEN_COLUMNS_KEY = "fileManagerHiddenColumns";
 
 /** Hidden columns, app-wide. Unknown/invalid entries are dropped (and so can
  * never hide Name); nothing stored = all visible. */
@@ -96,8 +97,6 @@ export async function loadAiSshSplitWidthPx(): Promise<number | null> {
 export async function saveAiSshSplitWidthPx(widthPx: number): Promise<void> {
   await setUiPreference(AI_SSH_SPLIT_WIDTH_KEY, widthPx);
 }
-
-const FILE_MANAGER_SORT_KEY = "fileManagerSort";
 
 /** Spec 0053, Teil 3: nur gültige Werte gelten, sonst `null` (Default:
  * Name aufsteigend). */

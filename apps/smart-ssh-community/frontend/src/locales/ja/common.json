@@ -103,7 +103,6 @@
       "hint": "このインスタンスがデータを保存する場所です。表示のみで、ファイルの内容は表示されません。",
       "database": "データベース",
       "logs": "ログ",
-      "hostKeys": "ホストキー",
       "wrappingFile": "マスターパスワードの鍵ファイル",
       "mcpSettings": "MCP設定",
       "speechModels": "音声モデル",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "「ローカルで開く」で使用するローカルアプリケーションを、ファイル拡張子ごとに設定します。登録がない場合は、オペレーティングシステムの既定のアプリケーションが使用されます。",
     "extensionLabel": "ファイル拡張子",
-    "appPathPlaceholder": "アプリケーションのパス",
-    "browse": "参照…",
+    "chooseProgram": "プログラムを選択…",
     "remove": "行を削除",
     "addRow": "+ 関連付け",
-    "save": "保存",
-    "saved": "保存しました！",
-    "saveFailed": "保存に失敗しました。",
     "loadFailed": "ファイルタイプの関連付けを読み込めませんでした。",
-    "pickAppTitle": "アプリケーションを選択"
+    "pickAppTitle": "アプリケーションを選択",
+    "invalidExtension": ".conf のような拡張子を 1 つだけ入力してください(空白、スラッシュ、追加のドットは不可)。"
   },
   "featureLocked": {
     "title": "この機能には有料プランが必要です",
@@ -137,8 +133,10 @@
     "close": "閉じる"
   },
   "sidebar": {
-    "addGroup": "+ グループ",
-    "addServer": "+ サーバー",
+    "addGroup": "新しいグループ",
+    "addServer": "新しいサーバー",
+    "addTo": "{{name}} に追加",
+    "addTopLevel": "最上位に追加",
     "empty": "まだ何も作成されていません。",
     "importSshConfig": "インポート…",
     "importSshConfigHint": "OpenSSHのssh_configファイルからサーバーをインポートします",
@@ -154,7 +152,9 @@
     "current": "現在",
     "hintGroup": "→ このグループに移動",
     "hintCycle": "グループを自分自身のサブグループへ移動することはできません",
-    "moveTo": "「{{name}}」の移動先…"
+    "moveTo": "「{{name}}」の移動先…",
+    "actionsFor": "「{{name}}」の操作",
+    "moveToEntry": "移動先…"
   },
   "copyMarker": {
     "badge": "コピー",
@@ -163,7 +163,7 @@
     "groupConfirmBody": "このグループとその中のすべてからコピーの印を外します（グループ: {{groups}}、サーバー: {{servers}}）。"
   },
   "management": {
-    "emptyState": "左側でグループまたはサーバーを選択するか、「{{addGroup}}」／「{{addServer}}」から新規作成してください。",
+    "emptyState": "左側でグループまたはサーバーを選択するか、「+」ボタンから新規作成してください。",
     "back": "戻る"
   },
   "groupForm": {
@@ -182,6 +182,10 @@
   "serverForm": {
     "connect": "接続",
     "connectSaveFirst": "先に変更を保存してください",
+    "duplicate": "複製",
+    "duplicateSaveFirst": "先に保存してください",
+    "copyName": "{{name}}（コピー）",
+    "copyNameN": "{{name}}（コピー {{n}}）",
     "hostKeys": {
       "title": "ホストキー",
       "none": "ホストキーはまだ保存されていません。最初の接続時に保存されます。"
@@ -285,7 +289,7 @@
     "secretMayBeDeleted": "確認できませんでした（データベースを読み取れません）。可能であれば削除されます: {{label}}",
     "identityFilePassphraseMayBeDeleted": "この鍵ファイルのパスフレーズが保存されている場合は、それも削除されます。鍵ファイル自体はディスク上でそのまま残ります。データベースには含まれません。",
     "serverWillLoseJumpHost": "このサーバーへの踏み台ホストの参照が失われます: {{name}}",
-    "deleteAlwaysRemovesHistory": "このサーバーのチャット履歴、メモ、タグも完全に削除されます。",
+    "deleteAlwaysRemovesHistory": "このサーバーのチャット履歴、メモ、タグ、フィルタールールも完全に削除されます。",
     "confirmDeleteServer": "完全に削除",
     "testResult": {
       "success": "接続に成功しました",
@@ -305,6 +309,9 @@
     "sftpServerPathHint": "昇格した権限でのファイルブラウザーで自動検出が失敗する場合にのみ必要です（例: /usr/lib/openssh/sftp-server）。空欄 = 自動。",
     "elevationAllowedLabel": "ファイルブラウザーで昇格した権限を許可する",
     "elevationAllowedHint": "オフの場合、このサーバーではファイルブラウザーが昇格した権限を提供しません。",
+    "fileTransferOnlyLabel": "ファイル転送のみ(ターミナルなし)",
+    "fileTransferOnlyHint": "ターミナルとコマンドの確認を省略します。SFTP のみを許可するサーバー向けです。",
+    "elevationUnavailableFileTransferOnly": "利用できません: 「ファイル転送のみ」がオンの間、セッションで昇格権限は提供されません。",
     "startDirectoryLabel": "開始ディレクトリ（ターミナルとファイルブラウザー）",
     "startDirectoryPlaceholder": "ホームディレクトリ",
     "startDirectoryHint": "絶対パス（/…）または ~/ で始まるパス。ターミナルでは表示される cd で移動し、ファイルブラウザーではそこを開きます。AIのコマンドは常にホームディレクトリで実行されます。空欄 = ホームディレクトリ。",
@@ -378,8 +385,8 @@
     "aiBudgetWaiting": "AIの利用枠を待機中 — {{seconds}}秒後に再試行します…",
     "suggestCommand": "コマンドを提案",
     "generateDocument": "ドキュメントを生成: {{title}}",
-    "readFile": "ファイルを読み取り: {{path}}",
-    "writeFile": "ファイルに書き込み: {{path}}",
+    "readFile": "ファイルを読み取り:",
+    "writeFile": "ファイルに書き込み:",
     "updateNoteServer": "メモを更新: サーバー「{{name}}」",
     "updateNoteGroup": "グループのメモを更新: 「{{name}}」",
     "unknownTarget": "不明な対象",
@@ -392,6 +399,10 @@
     "discardedAfterReconnect": "再接続されたため破棄されました。何も実行されていません。",
     "expiredTimeout": "時間内に応答がなく破棄されました。何も実行されていません。",
     "expiredUnknown": "このリクエストは保留中ではありません。何も実行されていません。",
+    "outgoingPreview": "実行される内容",
+    "outgoingPreviewPending": "実行される内容を確認しています…",
+    "outgoingPreviewEmpty": "(空のテキスト)",
+    "outgoingPreviewFailed": "実行される内容を確認できませんでした。コマンドをもう一度編集して再試行するか、拒否してください。",
     "usesStoredSudoPassword": "保存済みのsudoパスワードを使用して実行されます。",
     "writeMayUseStoredSudoPassword": "書き込み権限がない場合、アプリは保存済みのsudoパスワード（sudo）を使用して書き込みます。",
     "takeIntoNote": "メモに取り込む",
@@ -419,11 +430,14 @@
     "autoRanOpenRule": "このルールをフィルタルールで開く",
     "mcpOrigin": "外部ツール（MCP）: 「{{name}}」",
     "mcpOriginGeneric": "外部ツール（MCP）",
-    "mcpOriginHint": "この操作は内部チャットからではなく、外部ツールがローカルのMCPサーバー経由でリクエストしたものです。"
+    "mcpOriginHint": "この操作は内部チャットからではなく、外部ツールがローカルのMCPサーバー経由でリクエストしたものです。",
+    "showOriginal": "元のコマンドを表示",
+    "showFormatted": "整形して表示"
   },
   "confirmDialog": {
     "editableCommand": "コマンド — 編集可能",
-    "hiddenCharsHint": "非表示の文字がエスケープとして表示されています。編集すると、表示どおりの文字として送信されます。",
+    "hiddenCharsHint": "非表示文字がエスケープとして表示されています。編集後は、コマンドを実行するためにこれらを削除してください。",
+    "hiddenCharsBlocked": "編集したコマンドに非表示文字またはそのエスケープが含まれています: {{escapes}}。実行するには削除してください。",
     "execute": "実行",
     "deny": "拒否",
     "scopeThisServer": "このサーバー",
@@ -440,7 +454,7 @@
       "exact": "完全一致: {{patterns}}",
       "exactPerSegment": "パートごとに完全一致: {{patterns}}",
       "pathScoped": "同じディレクトリ: {{patterns}}",
-      "lastArgOpen": "最後の引数は任意: {{patterns}}",
+      "lastArgOpen": "以降の引数は任意: {{patterns}}",
       "subcommand": "`{{names}}` のすべての呼び出し: {{patterns}}",
       "tool": "`{{names}}` のすべての呼び出し: {{patterns}}"
     },
@@ -512,7 +526,8 @@
     },
     "confirmClosePending": "「{{name}}」の確認がまだ保留中です。それでもタブを閉じますか？ 保留中の操作は拒否されたものとして扱われます。",
     "pendingBadge": "保留中",
-    "newConnection": "新しい接続"
+    "newConnection": "新しい接続",
+    "allTabs": "すべてのタブ"
   },
   "aiProvider": {
     "openLogs": "診断ログをファイルマネージャーで開く",
@@ -520,6 +535,7 @@
     "configuredProvidersTitle": "設定済みのプロバイダー",
     "active": "有効",
     "setActive": "有効にする",
+    "unavailableNote": "利用できません – このプロバイダー種別はこのインストールに含まれていません。削除のみ可能です。",
     "addProvider": "プロバイダーを追加",
     "editProvider": "プロバイダーを編集",
     "apiKeyUnchangedPlaceholder": "変更なし – 置き換えるには新しいキーを入力",
@@ -601,6 +617,12 @@
     "SSH_AUTH_FAILED": "ログインが拒否されました。サーバー設定のユーザー名とパスワードまたは鍵を確認してください。",
     "SSH_HOST_KEY_REJECTED": "ホストキーが拒否されました",
     "SSH_CHANNEL_ERROR": "チャネルエラー",
+    "SSH_SHELL_UNAVAILABLE": "このログインでは、サーバーが対話型シェルを提供していません。",
+    "SSH_EXEC_UNAVAILABLE": "このログインでは、サーバーがコマンドの実行を許可していません。",
+    "SERVER_NO_USABLE_CHANNEL": "このログインでは、サーバーがシェルもコマンド実行もファイル転送も提供していません。",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "このサーバーは「ファイル転送のみ」に設定されていますが、SFTP を利用できません。ターミナルを使うには、サーバー設定でこの項目をオフにしてください。",
+    "ACTION_EXEC_MISSING": "このサーバーはコマンドの実行を許可していません。AI のコマンドは実行されませんでした。",
+    "ACTION_SFTP_MISSING": "このサーバーはファイルアクセス (SFTP) を提供していません。AI のファイル操作は実行されませんでした。",
     "SSH_TIMEOUT": "サーバーが応答しません。アドレス、ポート、ファイアウォールを確認してから、もう一度接続してください。",
     "SSH_JUMP_HOST_CYCLE": "踏み台ホストの連鎖が循環しています",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "認証情報を解決できませんでした",
@@ -612,6 +634,7 @@
     "SSH_SESSION_CLOSED": "サーバーとの接続が失われました。続行するには再接続してください。",
     "SSH_HOST_KEY_NOT_TRUSTED": "ホストキーが確認されなかったため、接続をキャンセルしました。サーバーを信頼できる場合は、もう一度接続してフィンガープリントを確認してください。",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "ホストキーの確認に時間内に応答がなかったため、鍵は信頼されませんでした。もう一度接続してください。",
+    "HOST_KEYS_RESTART_REQUIRED": "インポート後に信頼済みのホストキーを再読み込みできませんでした。Smart SSH を再起動してから、もう一度お試しください。",
     "SSH_CONNECTION_ABANDONED": "接続の試行をキャンセルしました（例: ホストキーの確認を開いている間にアプリが再読み込みされた場合）。もう一度接続してください。",
     "SSH_CONNECT_CANCELLED": "接続をキャンセルしました。",
     "AI_AUTH_FAILED": "AIプロバイダーでの認証に失敗しました – APIキーを確認してください",
@@ -647,6 +670,7 @@
     "FILTER_RULE_CONFIRM": "ルールにより確認が必要です",
     "FILTER_NO_RULE_MATCHED": "一致するルールが見つかりません",
     "FILTER_RULE_PATTERN_INVALID": "フィルタールールのパターンが無効です。パターンを修正してください。",
+    "FILTER_RULE_SERVER_NOT_FOUND": "このサーバーは既に存在しません。ルールの対象に別のサーバーまたは別の適用範囲を選んでください。",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "このセッションですでにサーバーの内容を読み取っています – 確認が必要です",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "サーバーの内容を通じて指示をインジェクションしようとする試みの可能性を検出しました – 確認が必要です",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "MCP経由でリクエストされました – 常に確認が必要です",
@@ -668,6 +692,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "リスクが赤と評価された、または確実に評価できませんでした（例: 長すぎる）– 常に確認が必要です",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "メモの更新には常に確認が必要です",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "ファイルの書き込みには常に確認が必要です",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "ファイルパスが通常の絶対パスではないため、常に確認が必要です",
+    "FILTER_FILE_PATH_NUL": "ファイルパスに NUL 文字が含まれているため、操作は拒否されます",
     "GROUP_SELF_PARENT": "グループを自分自身の親グループにすることはできません",
     "GROUP_CYCLE_DETECTED": "循環: 選択した親グループは、このグループのサブグループです",
     "SERVER_PASSWORD_REQUIRED": "パスワードは必須です",
@@ -708,8 +734,19 @@
     "SESSION_NOT_FOUND": "このセッションは既に閉じられています。サーバー一覧からもう一度開いてください。",
     "SSH_SFTP_ALREADY_EXISTS": "この名前のファイルまたはフォルダーはすでに存在します",
     "SSH_SFTP_TREE_CHANGED": "操作中にフォルダーが変更されました（中のフォルダーが置き換えられました）。そこで停止しました。フォルダーを確認してから、もう一度実行してください",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "昇格権限では、他のユーザーが書き込めない場所にのみフォルダーをアップロードします。他のユーザーが転送先、その中または上位のフォルダーに書き込めるか、パスがリンクを経由しているか、対象ユーザーを特定できませんでした。ファイルはアップロードされていません。別の転送先を選ぶか、昇格権限なしでアップロードしてください",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "ファイルが報告されたサイズより大きいため（例: /proc 配下の特殊ファイル）、バックアップを中止しました。ファイルは変更されていません",
+    "LEFTOVER_ON_SERVER_other": "{{error}}。一時コピーを削除できず、サーバー上に残っている可能性があります: {{paths}}。内容を確認してから、ご自身で削除してください。",
+    "SSH_SFTP_BACKUP_CHANGED": "バックアップ中にファイルが変更されたため、バックアップを中止しました。ファイルは書き込まれていません",
+    "OUTGOING_PREVIEW_CHANGED": "プレビューの表示後に、送信されるテキストが変わったため、何も実行されませんでした。新しいプレビューを確認して、コマンドをもう一度実行してください。",
+    "EDIT_RULES_UNAVAILABLE": "編集したコマンドのフィルタルールを読み取れなかったため、何も実行されませんでした。コマンドは再度提案できます。",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "サーバーの現在のデータを読み取れなかったか、編集したコマンドの確認中に変更されたため、何も実行されませんでした。コマンドは再度提案できます。",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "このデバイスにキーファイルが見つかりません",
-    "SSH_NO_COMMON_ALGORITHM": "サーバーと共通の SSH アルゴリズムがありません。サーバーの SSH ソフトウェアが古すぎるか制限が厳しすぎます。更新するか、新しいアルゴリズムを有効にしてください。"
+    "SSH_NO_COMMON_ALGORITHM": "サーバーと共通の SSH アルゴリズムがありません。サーバーの SSH ソフトウェアが古すぎるか制限が厳しすぎます。更新するか、新しいアルゴリズムを有効にしてください。",
+    "EDIT_COPY_PROGRAM_REFUSED": "このプログラムはファイルの種類に使用できません。シェル、インタープリター、ターミナル、スケジューラー、ランチャーのいずれか、インタープリターが実行するスクリプトまたはプログラムファイルではない、アプリ自身のフォルダーまたはダウンロードフォルダー内にある、または見つかりません。設定 → ファイルで別のアプリを選んでください。",
+    "EDIT_COPY_PROGRAM_TYPE": "このファイルの種類はプログラムとして実行される可能性があるため、既定のアプリでは開きません。設定 → ファイルでこの種類用のアプリを指定してください。",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "このファイル名には制御文字（改行など）が含まれているため、ファイルを開いたり、コピーしたり、ダウンロードしたりしません。サーバー上でファイル名を変更して、もう一度お試しください。",
+    "EDIT_COPY_NO_PROGRAM": "このコンピューターには、この種類のファイルを開くアプリがありません。設定 → ファイルでこの種類用のアプリを指定してください。"
   },
   "mcpServer": {
     "hint": "外部のMCPクライアントは、許可リストに登録されたサーバーに対して、コマンド、ファイルの読み書き、メモの更新を提案できます。既存の許可ルールにかかわらず、すべてのリクエストでアプリ内の確認が常に必要です。",
@@ -723,6 +760,7 @@
     "confirmTimeoutHint": "待機中の外部ツール呼び出しに、アプリが判断する前に応答を返すまでの時間です。いずれの場合も、確認リクエスト自体はアプリ内で開いたままになります。次回サーバーが（再）起動したときに適用されます。実行中のサーバーは、これを変更するとただちに再起動します。",
     "allowListLabel": "サーバーの許可リスト（MCP経由で到達可能）",
     "noServers": "サーバーがまだ設定されていません。",
+    "localhostHint": "お使いのユーザーアカウントでこのコンピューター上のコマンドを実行します。各コマンドには引き続きあなたの確認が必要です。",
     "exampleConfigHint": "Claude Code向けの設定例（.mcp.json／「claude mcp add --transport http」）:",
     "copyConfig": "設定をコピー",
     "copyConfigCopied": "設定をコピーしました。",
@@ -734,7 +772,9 @@
     "startFailed": "MCP サーバーを起動できませんでした。",
     "tokenRenewedAfterFailure": "トークンを更新しました。サーバーの起動時にもう一度更新されるため、盗み取られたコピーは使えません。MCP クライアントへのトークンの入力は、サーバーが動作してから行ってください。",
     "tokenNotRenewedAfterFailure": "トークンを更新できなかったため、サーバーはオフのままです。再試行するには、いったんオフにしてからもう一度オンにしてください。",
-    "tokenShownWhileRunning": "トークンとクライアント設定は、サーバーが動作すると表示されます。"
+    "tokenShownWhileRunning": "トークンとクライアント設定は、サーバーが動作すると表示されます。",
+    "startFailedMarker": "MCPサーバーを起動できませんでした。アプリが（設定ファイルと暗号化データベース内の）安全マーカーを更新できなかったため、ポートを開きませんでした。両方に書き込めることを確認してから、サーバーをオフにして再びオンにしてください。",
+    "markerNotStored": "MCPサーバーは動作していますが、アプリが安全マーカーを（設定ファイルと暗号化データベースに）保存できませんでした。トークンは次回の起動時に一度更新され、MCPクライアントには新しいトークンが必要になります。両方に書き込めることを確認してください。"
   },
   "firstRunNotice": {
     "title": "ご利用の前に",
@@ -791,6 +831,8 @@
     "copyFailed": "クリップボードへのコピーに失敗しました: {{reason}}",
     "openedLocally": "「{{name}}」をローカルで開きました — 変更内容はアップロードの確認が表示されます",
     "openLocallyFailed": "「{{name}}」をローカルで開けませんでした: {{reason}}",
+    "programTypeNotOpened": "この種類のファイルはプログラムとして実行される可能性があるため、システムの既定のアプリでは開きません。設定 → ファイルで「{{extension}}」用のアプリを指定してください。",
+    "programTypeNotOpenedNoApp": "このファイルの種類はプログラムとして実行される可能性があるため、既定のアプリでは開きません。",
     "editUploaded": "「{{name}}」の変更をアップロードしました",
     "uploadedFolder": "フォルダー「{{name}}」をアップロードしました — {{count}}個のファイル",
     "uploadFolderFailed": "フォルダー「{{name}}」のアップロードに失敗しました: {{reason}}",
@@ -839,6 +881,13 @@
     "editIdentityElevatedOff": "{{from}} として開きました。昇格モードは現在オフです。",
     "editIdentityElevatedOn": "昇格モードなしで開きました。現在は {{user}} として動作しています。",
     "editOpenedAs": "（{{user}} として開きました）",
+    "unsafeStartTitle": "安全でない可能性がありますが、昇格モードを開始しますか？",
+    "unsafeStartBody": "sftp-server のパスは、次のいずれかです。root の所有ではない、グループまたは他のユーザーが書き込み可能、確認できなかった。これ（またはパス上のフォルダーやリンク）を置き換えられる人は、昇格モードの開始時にこのサーバーで root になります。",
+    "unsafeStartConfirm": "それでも開始する",
+    "unsafeStartModeNopasswd": "パスワードなし（sudo がすでにコマンドを許可）",
+    "unsafeStartModePassword": "保存済みの sudo パスワードを使用",
+    "unsafeStartAuth": "sudo モード: {{mode}}。",
+    "unsafeStartAuthChanged": "変更あり: このセッションの前回の確認は「{{mode}}」でした。",
     "failureTitle": "昇格した権限を利用できません",
     "sudoersIntro": "昇格モードには、サーバー上でsftp-serverに対するパスワードなしのsudoルールが必要です。次の行は、このサーバーとログインに対応しています:",
     "sudoersHowTo": "サーバー上で追加してください。例: 「sudo visudo -f /etc/sudoers.d/smart-ssh-sftp」",
@@ -1135,6 +1184,7 @@
     "transferCancelled": "{{name}}：キャンセルしました",
     "transferStopped": "{{name}}：停止しました",
     "transferIncomplete": "不完全なファイルがサーバーに残っています：{{path}}",
+    "transferFailed": "転送に失敗しました。",
     "transferFiles": "{{total}} 件中 {{done}} 件",
     "transferDelete": "{{name}} を削除中",
     "transferChmod": "{{name}} の権限を変更中",
@@ -1182,6 +1232,7 @@
       "folderBody": "はすでにフォルダとして存在しており、置き換えられません。"
     },
     "folderUpload": {
+      "notPrivateEntry": "アップロードされませんでした: 別のユーザーがそのフォルダーまたは上位フォルダーに書き込めるか、パスがリンクを経由しています",
       "conflictTitle": "フォルダー内のファイルを上書きしますか？",
       "conflictBody": "「{{name}}」をアップロードすると、サーバー上のこれら{{count}}個のファイルが上書きされます。確認しない限り、何も上書きされません。",
       "summaryTitle": "フォルダーのアップロード: 「{{name}}」",
@@ -1373,7 +1424,33 @@
     "injectionConfirmReason": "理由：{{reason}}",
     "openLinkTitle": "リンクをブラウザで開きますか？",
     "openLinkMessage": "このリンクはウェブブラウザで開きます:\n\n{{url}}",
-    "openLinkOpen": "開く"
+    "openLinkOpen": "開く",
+    "providerText": {
+      "showMore": "もっと見る",
+      "showLess": "表示を減らす"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "ツール",
+        "plan": "計画",
+        "thought": "思考",
+        "notice": "お知らせ"
+      },
+      "status": {
+        "pending": "待機中",
+        "running": "実行中",
+        "completed": "完了",
+        "failed": "失敗"
+      },
+      "showDetail": "詳細を表示",
+      "hideDetail": "詳細を隠す"
+    },
+    "providerConfirmation": {
+      "heading": "AIプロバイダーからの質問",
+      "notRun": "この回答でサーバー上では何も実行されません。",
+      "chosen": "選択: {{label}}",
+      "cancelled": "キャンセル済み"
+    }
   },
   "notes": {
     "largeNoteHint": "このメモは非常に大きいため、長いセッションではAIのコンテキスト用に短縮されることがあります。保存されたメモは完全なまま残ります。",
@@ -1409,6 +1486,18 @@
     "splitHandle": "パネルの区切り",
     "terminalTab": "ターミナル",
     "filesTab": "ファイル",
+    "noShell": {
+      "title": "シェルは利用できません",
+      "text": "このサーバーはファイル転送のみ許可しています。ファイルブラウザーでファイルを管理してください。"
+    },
+    "noShellByChoice": {
+      "title": "ターミナルはオフです",
+      "text": "このサーバーは「{{setting}}」に設定されています。ターミナルを使うには、サーバー設定でこの設定をオフにしてください。ファイルはファイルブラウザーで管理できます。"
+    },
+    "noSftp": {
+      "title": "ファイル転送は利用できません",
+      "text": "このサーバーはSFTPアクセスを提供していません。ファイルの操作にはターミナルを使用してください。"
+    },
     "aiTab": "AI",
     "paneTabs": "セッションのパネル",
     "moreActions": "その他の操作",
@@ -1444,6 +1533,18 @@
     "seconds30": "30 秒",
     "seconds60": "60 秒",
     "minutes5": "5 分"
+  },
+  "pendingRequests": {
+    "label": "待機中のリクエスト",
+    "notify": "待機中のリクエストを通知する",
+    "notifyHint": "ウィンドウがバックグラウンドにあり、承認・パスワード・ホストキー・質問など、あなたの対応を待つものがあると、システム通知が表示されます。",
+    "attention": "待機中のリクエストでアプリのアイコンを跳ねさせる／点滅させる",
+    "attentionHint": "戻るまで、Dockアイコンが跳ねる、タスクバーのボタンが点滅する、またはウィンドウに緊急ヒントが付きます。"
+  },
+  "noteSuggestionSetting": {
+    "label": "メモの提案",
+    "onDisconnect": "タブを閉じるときにメモの変更を提案する",
+    "onDisconnectHint": "タブでコマンドが実行されていた場合、閉じる際にサーバーのメモを更新すべきかAIに尋ねます。次回閉じるときから有効です。"
   },
   "voice": {
     "start": "音声入力を開始",
@@ -1507,8 +1608,8 @@
   "backup": {
     "title": "暗号化バックアップ",
     "intro": "Smart SSH のすべてのデータを暗号化した1つのファイルに保存し、新しいコンピューターなどで後から復元できます。",
-    "included": "含まれるもの：サーバー、フォルダー、タグ、フィルタールール、サーバーのメモ、AIプロバイダー、保存済みの認証情報（暗号化）、信頼済みホストキー。",
-    "excluded": "含まれないもの：チャット履歴、使用状況の記録、デバイス設定、ディスク上のキーファイル。",
+    "included": "含まれるもの：サーバー、フォルダー、タグ、フィルタールール、サーバーのメモ、AIプロバイダー、保存済みの認証情報（暗号化）、信頼済みホストキー、セキュリティ設定。",
+    "excluded": "含まれないもの：チャット履歴、使用状況の記録、その他のデバイス設定、MCPトークン、ディスク上のキーファイル。",
     "restoreInfo": "復元すると、このデバイスのすべてのデータが置き換えられます。現在のデータは先に保存され、現在のサーバーは日付付きフォルダーに移動します。",
     "export": "バックアップをエクスポート…",
     "restore": "バックアップから復元…",
@@ -1559,6 +1660,20 @@
       "what": "データ",
       "local": "現在",
       "file": "バックアップ",
+      "security": {
+        "heading": "このバックアップは次のセキュリティ設定を変更します:",
+        "weaker": "弱くなる",
+        "on": "オン",
+        "off": "オフ",
+        "unset": "既定",
+        "unknownProvider": "不明なプロバイダー",
+        "providerNameInFile": "バックアップ内の名前",
+        "unreadable": "現在のセキュリティ設定を読み取れなかったため、比較できませんでした。このバックアップが変更または削除する設定はすべて、弱くなる可能性があるものとして表示されます。",
+        "entries_other": "{{count}} 件",
+        "keys": {
+          "localServerTags": "ローカルサーバーのタグ"
+        }
+      },
       "sessions": "閉じられる開いているセッション：{{count}}",
       "safety": "現在のデータは先に {{dir}} に保存されます。現在のサーバーは、今日の日付が付いた新しいフォルダー “Previous data” に移動します。",
       "pickDirTitle": "安全バックアップの保存先フォルダーを選択",
@@ -1578,7 +1693,7 @@
       "counts": "復元済み：サーバー {{servers}} 件、フォルダー {{groups}} 件、ルール {{rules}} 件、メモ {{notes}} 件、AIプロバイダー {{aiProviders}} 件。",
       "safety": "以前のデータの安全バックアップ：{{path}}",
       "folder": "以前のサーバーはフォルダー “{{name}}” にあります。",
-      "hostKeysPending": "信頼済みホストキーは次回の起動時に補完されます。",
+      "hostKeysRestart": "復元した信頼済みホストキーを有効にするには、Smart SSH を再起動してください。それまでは、サーバーへの接続は拒否されます。",
       "done": "完了"
     },
     "errors": {
@@ -1586,6 +1701,7 @@
       "typo": "コードに入力ミスがあります。",
       "notBackup": "Smart SSH のバックアップファイルではありません。ssh_config 形式のサーバー一覧は、サーバー一覧からインポートします。",
       "newerVersion": "このバックアップは、より新しいバージョンの Smart SSH で作成されました。アプリを更新して再試行してください。",
+      "importChanged": "ダイアログを開いている間にデータまたはセキュリティ設定が変更されたため、何もインポートされませんでした。ファイルを選び直して、もう一度インポートを開始してください。",
       "failed": "操作に失敗しました。何も変更されていません。"
     }
   },
@@ -1639,5 +1755,18 @@
     "summaryFailed_other": "失敗 {{count}} 件",
     "remaining": "残り {{time}}",
     "mcpServerTitle": "MCP サーバー"
+  },
+  "noteDiff": {
+    "added": "追加された行",
+    "removed": "削除された行",
+    "changed": "変更された行",
+    "moved": "移動",
+    "movedFromTo": "{{from}} 行目から {{to}} 行目へ移動",
+    "removedPart": "削除",
+    "addedPart": "追加",
+    "invisibleChar": "不可視文字 {{label}}",
+    "invisibleCharRun": "不可視文字 {{label}}、{{times}} 回",
+    "invisibleMore": "ほか {{times}} 個の不可視文字",
+    "invisibleCount": "不可視文字: {{n}}"
   }
 }

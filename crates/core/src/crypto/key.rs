@@ -47,11 +47,11 @@ pub enum RootKeyState {
     Invalid,
 }
 
-/// Zeigt **nie** den Schlüssel (spec-reviewer Runde 1, A2/A19). Mit einem
-/// `#[derive(Debug)]` stand K als Byte-Liste in jeder `{:?}`-Ausgabe und
-/// wäre ein einzelnes `?state` in einem `tracing`-Makro vom Logfile
-/// entfernt gewesen — dieselbe Lücke, gegen die `DatabaseKey` eigens
-/// gebaut ist. Der Zustand bleibt sichtbar, der Schlüssel nicht.
+/// Zeigt **nie** den Schlüssel (A2/A19). Ein abgeleitetes `Debug` würde K
+/// als Byte-Liste in jede `{:?}`-Ausgabe schreiben — ein einzelnes `?state`
+/// in einem `tracing`-Makro wäre vom Logfile entfernt — dieselbe Lücke,
+/// gegen die `DatabaseKey` eigens gebaut ist. Der Zustand bleibt sichtbar,
+/// der Schlüssel nicht.
 impl std::fmt::Debug for RootKeyState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -78,12 +78,8 @@ impl std::fmt::Debug for RootKeyState {
 /// Backend-Fehler — jeder dieser Fälle ist eine eigene
 /// [`RootKeyState`]-Variante, die der Aufrufer entscheiden muss.
 ///
-/// **Ersetzt das frühere `resolve_or_generate_key`** (Spec 0036), das bei
-/// `NotFound` still einen neuen Schlüssel erzeugte und speicherte. Seit
-/// Spec 0101 entscheidet der Startablauf nach Tabelle A3, ob ein neuer K
-/// entstehen darf; eine Funktion, die es von sich aus tut, wäre genau der
-/// Weg, den die Spec ausschließt — sie ist deshalb nicht mehr vorhanden,
-/// statt bloß nicht mehr aufgerufen zu werden.
+/// Erzeugt nie von sich aus einen Schlüssel: Ob bei `NotFound` ein neuer K
+/// entstehen darf, entscheidet der Startablauf nach Tabelle A3 (Spec 0101).
 pub fn read_root_key(store: &dyn CredentialStore) -> RootKeyState {
     let credential_ref = CredentialRef::new(CHAT_CONTENT_ENCRYPTION_KEY_REF);
     match store.get(&credential_ref) {
@@ -276,7 +272,7 @@ mod tests {
         );
     }
 
-    /// A19 (Issue #267): `Debug` von `RootKeyState` zeigt K nicht — weder
+    /// A19: `Debug` von `RootKeyState` zeigt K nicht — weder
     /// als Byte-Liste noch als Hex noch als Base64.
     #[test]
     fn test_root_key_state_debug_does_not_contain_the_key() {

@@ -17,6 +17,10 @@ use crate::test_support::InMemoryCredentialStore;
 struct NoLegacyFile;
 
 impl LegacyMcpTokenFile for NoLegacyFile {
+    fn adoption_allowed(&self) -> CommandResult<bool> {
+        Ok(false)
+    }
+
     fn read_token(&self) -> CommandResult<Option<String>> {
         Ok(None)
     }
@@ -96,6 +100,7 @@ impl mcp_server::McpBackend for NoBackend {
         _: ServerId,
         _: ssh_manager_core::profiles::AiAction,
         _: Option<String>,
+        _: mcp_server::ApprovalSignal,
     ) -> Result<mcp_server::ActionOutcome, mcp_server::LookupError> {
         Err(mcp_server::LookupError::UnknownServer)
     }
@@ -217,13 +222,20 @@ async fn test_a_taken_port_renews_the_token_and_the_next_start_renews_it_again()
         marker: &marker,
     };
 
-    let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
-        .await
-        .unwrap_err();
+    let failure = start_server(
+        &mcp,
+        config(addr),
+        Arc::new(NoBackend),
+        Arc::default(),
+        &tokens,
+    )
+    .await
+    .unwrap_err();
 
     let expected = McpStartFailure {
         port_in_use: true,
         token_renewed: true,
+        marker_failed: false,
     };
     assert_eq!(failure, expected);
     assert_eq!(*mcp.start_failure.lock().unwrap(), Some(expected));
@@ -235,10 +247,18 @@ async fn test_a_taken_port_renews_the_token_and_the_next_start_renews_it_again()
     assert_eq!(stored.expose_secret(), "token-1");
     assert_eq!(marker.load(), None, "no marker vouches for a failed start");
 
+    // A fresh port: rebinding the released one can hit TIME_WAIT on Windows.
     drop(squatter);
-    start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
-        .await
-        .unwrap();
+    let addr = free_addr();
+    start_server(
+        &mcp,
+        config(addr),
+        Arc::new(NoBackend),
+        Arc::default(),
+        &tokens,
+    )
+    .await
+    .unwrap();
     assert_eq!(*mcp.start_failure.lock().unwrap(), None);
     assert_eq!(live_token(&mcp), "token-2");
     assert_eq!(status_with_token(addr, "old-token").await, 401);
@@ -248,9 +268,15 @@ async fn test_a_taken_port_renews_the_token_and_the_next_start_renews_it_again()
 
     // The success vouches for the token: a restart keeps it.
     stop(&mcp).await;
-    start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
-        .await
-        .unwrap();
+    start_server(
+        &mcp,
+        config(addr),
+        Arc::new(NoBackend),
+        Arc::default(),
+        &tokens,
+    )
+    .await
+    .unwrap();
     assert_eq!(live_token(&mcp), "token-2");
     stop(&mcp).await;
 }
@@ -274,20 +300,33 @@ async fn test_without_a_renewed_token_the_server_does_not_start() {
         marker: &marker,
     };
 
-    let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
-        .await
-        .unwrap_err();
+    let failure = start_server(
+        &mcp,
+        config(addr),
+        Arc::new(NoBackend),
+        Arc::default(),
+        &tokens,
+    )
+    .await
+    .unwrap_err();
     assert!(failure.port_in_use);
     assert!(!failure.token_renewed);
     assert_eq!(live_token(&mcp), "old-token");
 
     drop(squatter);
-    let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
-        .await
-        .unwrap_err();
+    let failure = start_server(
+        &mcp,
+        config(addr),
+        Arc::new(NoBackend),
+        Arc::default(),
+        &tokens,
+    )
+    .await
+    .unwrap_err();
     let expected = McpStartFailure {
         port_in_use: false,
         token_renewed: false,
+        marker_failed: false,
     };
     assert_eq!(failure, expected);
     assert_eq!(*mcp.start_failure.lock().unwrap(), Some(expected));
@@ -304,9 +343,15 @@ async fn test_without_a_renewed_token_the_server_does_not_start() {
         "the marker was removed before the failed bind"
     );
     let restarted = mcp_with("old-token");
-    start_server(&restarted, config(addr), Arc::new(NoBackend), &tokens)
-        .await
-        .unwrap_err();
+    start_server(
+        &restarted,
+        config(addr),
+        Arc::new(NoBackend),
+        Arc::default(),
+        &tokens,
+    )
+    .await
+    .unwrap_err();
     assert!(restarted.runtime.lock().await.is_none());
     assert!(TcpListener::bind(addr).is_ok(), "still nothing listens");
 }
@@ -328,9 +373,15 @@ async fn start_with_marker(
         generate_key: &keys,
         marker: &marker,
     };
-    start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
-        .await
-        .unwrap();
+    start_server(
+        &mcp,
+        config(addr),
+        Arc::new(NoBackend),
+        Arc::default(),
+        &tokens,
+    )
+    .await
+    .unwrap();
     (mcp, marker, addr)
 }
 
@@ -421,10 +472,17 @@ async fn test_the_server_does_not_bind_when_the_marker_cannot_be_removed() {
         marker: &marker,
     };
     let mcp = mcp_with("old-token");
-    let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
-        .await
-        .unwrap_err();
-    assert!(!failure.port_in_use);
+    let failure = start_server(
+        &mcp,
+        config(addr),
+        Arc::new(NoBackend),
+        Arc::default(),
+        &tokens,
+    )
+    .await
+    .unwrap_err();
+    assert!(failure.marker_failed && !failure.port_in_use);
+    assert_eq!(*mcp.start_failure.lock().unwrap(), Some(failure));
     assert!(mcp.runtime.lock().await.is_none());
     assert!(TcpListener::bind(addr).is_ok(), "nothing listens");
 }
@@ -450,14 +508,31 @@ async fn test_a_marker_that_cannot_be_stored_renews_the_token_at_the_next_start(
         marker: &marker,
     };
     let mcp = mcp_with("old-token");
-    start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
-        .await
-        .unwrap();
+    start_server(
+        &mcp,
+        config(addr),
+        Arc::new(NoBackend),
+        Arc::default(),
+        &tokens,
+    )
+    .await
+    .unwrap();
     assert_eq!(live_token(&mcp), "token-1");
+    assert!(
+        mcp.runtime.lock().await.is_some(),
+        "the server keeps running"
+    );
+    assert!(mcp.token_suspect.load(std::sync::atomic::Ordering::SeqCst));
     stop(&mcp).await;
-    start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
-        .await
-        .unwrap();
+    start_server(
+        &mcp,
+        config(addr),
+        Arc::new(NoBackend),
+        Arc::default(),
+        &tokens,
+    )
+    .await
+    .unwrap();
     assert_eq!(live_token(&mcp), "token-2");
     stop(&mcp).await;
 }
@@ -478,9 +553,15 @@ async fn test_a_missing_marker_with_failing_renewal_does_not_start() {
     };
     for _ in 0..2 {
         let mcp = mcp_with("old-token");
-        let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
-            .await
-            .unwrap_err();
+        let failure = start_server(
+            &mcp,
+            config(addr),
+            Arc::new(NoBackend),
+            Arc::default(),
+            &tokens,
+        )
+        .await
+        .unwrap_err();
         assert!(!failure.token_renewed);
         assert!(mcp.runtime.lock().await.is_none());
         assert!(TcpListener::bind(addr).is_ok(), "nothing listens");
@@ -538,6 +619,12 @@ async fn test_a_marker_valid_before_a_bind_attempt_is_not_accepted_after_it() {
         Some(replay.clone()),
         "the marker is stored under the new key"
     );
+    let replayed = StoredMarker::default();
+    replayed.store(Some(&replay)).unwrap();
+    assert!(
+        !replayed.vouches_for(&credentials, "old-token"),
+        "the previous marker no longer verifies under the rotated key"
+    );
 
     let generate = counting_generator();
     let keys = counting_keys();
@@ -550,16 +637,23 @@ async fn test_a_marker_valid_before_a_bind_attempt_is_not_accepted_after_it() {
         marker: &marker,
     };
     let restarted = mcp_with("old-token");
-    start_server(&restarted, config(addr), Arc::new(NoBackend), &tokens)
-        .await
-        .unwrap();
+    start_server(
+        &restarted,
+        config(addr),
+        Arc::new(NoBackend),
+        Arc::default(),
+        &tokens,
+    )
+    .await
+    .unwrap();
     assert_eq!(live_token(&restarted), "token-1");
     assert_eq!(status_with_token(addr, "old-token").await, 401);
     stop(&restarted).await;
 }
 
-/// Fail closed: when the key cannot be rotated, nothing binds and the old
-/// marker is not left vouching for anything new.
+/// Fail closed: when the key cannot be rotated, nothing binds. The key is
+/// unchanged then, so the old marker still vouches for the old token only,
+/// which no listener has seen.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_the_server_does_not_bind_when_the_key_cannot_be_rotated() {
     let addr = free_addr();
@@ -573,10 +667,121 @@ async fn test_the_server_does_not_bind_when_the_key_cannot_be_rotated() {
         marker: &marker,
     };
     let mcp = mcp_with("old-token");
-    let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
-        .await
-        .unwrap_err();
-    assert!(!failure.port_in_use);
+    let failure = start_server(
+        &mcp,
+        config(addr),
+        Arc::new(NoBackend),
+        Arc::default(),
+        &tokens,
+    )
+    .await
+    .unwrap_err();
+    assert!(failure.marker_failed && !failure.port_in_use);
+    assert_eq!(*mcp.start_failure.lock().unwrap(), Some(failure));
     assert!(mcp.runtime.lock().await.is_none());
     assert!(TcpListener::bind(addr).is_ok(), "nothing listens");
+    assert_eq!(live_token(&mcp), "old-token");
+    assert!(
+        marker.vouches_for(&credentials, "old-token"),
+        "the unchanged key still matches the unchanged marker"
+    );
+    assert!(
+        !marker.vouches_for(&credentials, "token-1"),
+        "the old marker vouches for no other token"
+    );
+}
+
+/// The case the key rotation exists for: the bind fails, the renewal fails,
+/// the rotation succeeded, and the old marker is put back (restored settings
+/// copy). After a restart nothing binds with the old token; once the secret
+/// store works again the token is renewed first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_restored_marker_after_failed_bind_and_renewal_is_not_accepted_after_restart() {
+    let squatter = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = squatter.local_addr().unwrap();
+    let credentials = RefusingStore::new(&[MCP_SERVER_TOKEN_REF]);
+    let marker = StoredMarker::vouching_for(&credentials, "old-token");
+    let old_marker = marker.load().unwrap();
+    let keys = counting_keys();
+    let generate = counting_generator();
+    let tokens = TokenSource {
+        credentials: &credentials,
+        legacy: &NoLegacyFile,
+        generate: &generate,
+        generate_key: &keys,
+        marker: &marker,
+    };
+    let failure = start_server(
+        &mcp_with("old-token"),
+        config(addr),
+        Arc::new(NoBackend),
+        Arc::default(),
+        &tokens,
+    )
+    .await
+    .unwrap_err();
+    assert!(failure.port_in_use);
+    assert!(!failure.token_renewed, "the renewal failed");
+    drop(squatter);
+
+    marker.store(Some(&old_marker)).unwrap();
+    assert!(
+        !marker.vouches_for(&credentials, "old-token"),
+        "the key was rotated, so the restored marker is worthless"
+    );
+
+    // Restart with the secret store still refusing the token: nothing binds.
+    let addr = free_addr();
+    let restarted = mcp_with("old-token");
+    start_server(
+        &restarted,
+        config(addr),
+        Arc::new(NoBackend),
+        Arc::default(),
+        &tokens,
+    )
+    .await
+    .unwrap_err();
+    assert!(restarted.runtime.lock().await.is_none());
+    assert!(TcpListener::bind(addr).is_ok(), "nothing listens");
+
+    // Restart with a working secret store: the token is renewed first.
+    let working = TokenSource {
+        credentials: &credentials.inner,
+        ..tokens
+    };
+    let restarted = mcp_with("old-token");
+    start_server(
+        &restarted,
+        config(addr),
+        Arc::new(NoBackend),
+        Arc::default(),
+        &working,
+    )
+    .await
+    .unwrap();
+    assert_ne!(live_token(&restarted), "old-token");
+    let renewed: &'static str = Box::leak(live_token(&restarted).into_boxed_str());
+    assert_ne!(status_with_token(addr, renewed).await, 401);
+    assert_eq!(status_with_token(addr, "old-token").await, 401);
+    stop(&restarted).await;
+}
+
+/// `decode_hex` is strict: lowercase `[0-9a-f]`, even length; a valid marker
+/// still verifies.
+#[test]
+fn test_decode_hex_is_strict() {
+    assert_eq!(decode_hex("00ff7a"), Some(vec![0x00, 0xff, 0x7a]));
+    assert_eq!(decode_hex(""), Some(vec![]));
+    assert_eq!(decode_hex("+f"), None, "a leading plus");
+    assert_eq!(decode_hex("0+"), None);
+    assert_eq!(decode_hex("-1"), None);
+    assert_eq!(decode_hex("zz"), None);
+    assert_eq!(decode_hex("FF"), None, "uppercase is not what we write");
+    assert_eq!(decode_hex("abc"), None, "odd length");
+    assert_eq!(decode_hex("é1"), None);
+    let key = SecretString::from("k".repeat(40));
+    assert!(marker_matches(&key, "t", &marker_for(&key, "t")));
+    let marker = marker_for(&key, "t");
+    assert!(!marker_matches(&key, "t", &format!("+{}", &marker[1..])));
 }

@@ -31,6 +31,7 @@ rand = { workspace = true, optional = true }
 russh = { workspace = true }
 russh-sftp = { workspace = true }
 secrecy = { workspace = true }
+tracing = { workspace = true }
 zeroize = { workspace = true }
 ssh-manager-core = { workspace = true }
 # `process`/`fs`: Spec 0032 (lokaler Pseudo-Server) — `LocalTransport`
@@ -44,6 +45,11 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-
 # `app-logic` (ADR 0065), keine neue Kiste im Lockfile.
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
+
+# Issue #2336: `CloseHandle` is called directly so that an error reported on
+# close fails a backup instead of vanishing in `Drop`.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation"] }
 
 [dev-dependencies]
 rand = { workspace = true }

@@ -101,25 +101,29 @@ impl<R: Runtime> Changes<R> {
     }
 }
 
-/// Checks that the file on disk, if present, is a JSON object (an empty file
-/// counts as nothing to lose). Returns whether it holds any entries.
+/// Reads `settings.json` from disk: `None` when it is absent or empty, the
+/// top-level object otherwise. Never goes through the store plugin or its
+/// in-memory cache, so it works before the plugin is registered and shows
+/// only what is on disk.
 ///
 /// The store plugin writes by truncating and rewriting the file (also from a
 /// debounced auto-save), so a read can catch a half-written file. A failed
 /// parse is therefore retried a few times before the file counts as broken.
-fn check_file_loadable(path: &std::path::Path) -> CommandResult<bool> {
+pub(crate) fn read_file_entries(
+    path: &std::path::Path,
+) -> CommandResult<Option<serde_json::Map<String, Value>>> {
     const ATTEMPTS: u32 = 5;
     for attempt in 1..=ATTEMPTS {
         let bytes = match std::fs::read(path) {
             Ok(bytes) => bytes,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(err) => return Err(err.into()),
         };
         if bytes.iter().all(u8::is_ascii_whitespace) {
-            return Ok(false);
+            return Ok(None);
         }
         if let Ok(map) = serde_json::from_slice::<serde_json::Map<String, Value>>(&bytes) {
-            return Ok(!map.is_empty());
+            return Ok(Some(map));
         }
         if attempt < ATTEMPTS {
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -132,6 +136,12 @@ fn check_file_loadable(path: &std::path::Path) -> CommandResult<bool> {
         ),
         "SETTINGS_STORE_UNREADABLE",
     ))
+}
+
+/// Checks that the file on disk, if present, is a JSON object (an empty file
+/// counts as nothing to lose). Returns whether it holds any entries.
+pub(crate) fn check_file_loadable(path: &std::path::Path) -> CommandResult<bool> {
+    Ok(read_file_entries(path)?.is_some_and(|map| !map.is_empty()))
 }
 
 /// Applies `change` to the settings store and saves it. On a failed save the
@@ -174,7 +184,7 @@ mod tests {
     use super::*;
     use crate::chat_retention::{read_retention_days, write_retention_days};
     use crate::first_run_notice::test_support::{lock, test_app};
-    use crate::local_server::{save_notes, save_tags};
+    use crate::local_server::save_notes;
 
     /// The tests share the real `settings.json` (see
     /// `first_run_notice::test_support`). Restores its content and mode when
@@ -252,7 +262,6 @@ mod tests {
 
         assert!(write_retention_days(handle, Some(7)).is_err());
         assert!(save_notes(handle, "note").is_err());
-        assert!(save_tags(handle, &["a".to_string()]).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), broken);
     }
 
@@ -311,7 +320,6 @@ mod tests {
 
         write_retention_days(handle, Some(3)).unwrap();
         save_notes(handle, "old note").unwrap();
-        save_tags(handle, &["old".to_string()]).unwrap();
         let path = settings_store_path(handle).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
         if std::fs::OpenOptions::new().write(true).open(&path).is_ok() {
@@ -324,7 +332,6 @@ mod tests {
         assert!(write_retention_days(handle, None).is_err());
         assert_eq!(read_retention_days(handle), Some(3));
         assert!(save_notes(handle, "new note").is_err());
-        assert!(save_tags(handle, &["new".to_string()]).is_err());
 
         let store = handle
             .store(crate::settings_store::settings_store_file())
@@ -332,10 +339,6 @@ mod tests {
         assert_eq!(
             store.get("localServerNotes"),
             Some(serde_json::json!("old note"))
-        );
-        assert_eq!(
-            store.get("localServerTags"),
-            Some(serde_json::json!(["old"]))
         );
     }
 
@@ -362,9 +365,5 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
         save_notes(handle, "n").unwrap();
         assert_eq!(mode(), 0o600, "local_server notes write");
-
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        save_tags(handle, &["t".to_string()]).unwrap();
-        assert_eq!(mode(), 0o600, "local_server tags write");
     }
 }

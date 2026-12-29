@@ -1,5 +1,3 @@
-//! Split out of `action_exec.rs` (issue #859, pure move).
-
 use super::*;
 use uuid::Uuid;
 
@@ -8,34 +6,85 @@ use ssh_manager_core::audit::{LedgerDecisionOutcome, LedgerEntryContent};
 use ssh_manager_core::filter::{Decision, EvalContext, EvaluationTrace};
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
 use ssh_manager_core::risk::{RiskAssessment, RiskLevel};
-use ssh_manager_core::ssh::CommandOutput;
+use ssh_manager_core::ssh::{CommandOutput, CommandShell};
 
 use crate::confirmation::ConfirmationRegistry;
 use crate::confirmation_settled::emit_settled_for_rejection;
 use crate::dto::{ActionOrigin, ActionUserDecision};
 use crate::events::{
     emit_action_decision_escalated, emit_chat_action_proposed, emit_chat_action_result,
-    emit_risk_assessment_updated, ActionResultPayload, EventEmitter,
+    emit_risk_assessment_updated, ActionResultPayload, ChatActionProposedPayload, EventEmitter,
+};
+use crate::pending_request_notifier::{
+    ActionCategory, PendingRequestGuard, PendingRequestKind, RequestSource,
 };
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
-use super::super::approval::ApprovedAction;
+use super::super::approval::{ActionRun, ApprovedAction, AutoScope};
 use super::super::chat_turn::{
     emit_activity_event, ledger_source_for_origin, push_history_scoped, wait_for_ai_request_slot,
     wait_for_rate_limit_budget, PENDING_ACTION_CONFIRM_TIMEOUT,
 };
+use super::super::escalation::{SERVER_TAGS_UNAVAILABLE_CODE, SERVER_TAGS_UNAVAILABLE_REASON};
 use super::super::notes::note_target_preview_for_action;
 use super::super::pending_confirmation::{
     PendingConfirmation, ANOTHER_CONFIRMATION_PENDING_MESSAGE,
 };
-use super::super::remote_files::previous_file_content_for_action;
+use super::super::remote_files::previous_file_for_action;
+use crate::system_prompt::RequiredCapability;
 
-/// Gibt zurück, ob die Aktion tatsächlich ausgeführt wurde.
+/// Issue #1667: the capability `action` needs and this server lacks, or
+/// `None`. Command execution is read from the session; a file action first
+/// tries to open the SFTP channel once more (subsystem only, bounded) because
+/// the capability is also cleared by a failed open, which a later reconnect
+/// can undo.
+async fn missing_capability(session: &Session, action: &AiAction) -> Option<RequiredCapability> {
+    let mut capabilities = session.capabilities();
+    if !capabilities.sftp
+        && RequiredCapability::of_tool(action.kind()) == Some(RequiredCapability::Sftp)
+        && super::super::remote_files::ensure_sftp_open(session)
+            .await
+            .is_ok()
+    {
+        capabilities = session.capabilities();
+        capabilities.sftp = true;
+    }
+    crate::system_prompt::missing_capability(action, capabilities)
+}
+
+/// Issue #1667: reports the refusal and returns `Some(handled)` if `action`
+/// cannot run on this server; `None` lets the normal path continue. Like a
+/// blocked or rejected action it marks `earlier_rejection`, so a later action
+/// of the same reply is not run without a confirmation.
+async fn refuse_missing_capability(ctx: &ProposeCtx<'_>, action: &AiAction) -> Option<bool> {
+    let (code, message) = missing_capability(ctx.session, action).await?.refusal();
+    ctx.earlier_rejection
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    Some(
+        emit_action_error(
+            ctx.session,
+            ctx.emitter,
+            ctx.session_id,
+            message.to_string(),
+            Some(code),
+            ctx.persist,
+        )
+        .await,
+    )
+}
+
+/// Gibt zurück, ob eine automatische Folgerunde sinnvoll ist: `true`, wenn für
+/// die KI ein Ergebnis im Kontext gelandet ist (Ausführung, Fehlerbericht,
+/// Ablehnung oder Blockade). `false`, wenn nichts davon geschah (eine
+/// verworfene Bestätigung) oder wenn die Kette gestoppt wurde: eine wegen
+/// Stopp übersprungene Auto-Ausführung schreibt ein abgebrochenes Ergebnis
+/// in den Verlauf (`skip_auto_exec_after_stop`), liefert aber `false`.
 ///
-/// `earlier_rejection` (Spec 0068, Teil 4, Review-Fund): gemeinsam für alle
+/// `earlier_rejection` (Spec 0068, Teil 4): gemeinsam für alle
 /// Aktionen EINER KI-Antwort. Wird hier gesetzt, sobald eine Aktion
-/// blockiert (`Deny`) oder vom Nutzer abgelehnt wird; ist es gesetzt, wird
+/// blockiert (`Deny`), wegen fehlender Server-Fähigkeit (Capability)
+/// abgewiesen oder vom Nutzer abgelehnt wird; ist es gesetzt, wird
 /// jede weitere Aktion derselben Antwort von `AutoExec` auf `Confirm`
 /// eskaliert — sie kann inhaltlich auf der abgelehnten aufbauen.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
@@ -44,6 +93,7 @@ pub(crate) async fn handle_action_proposed(
     session_id: SessionId,
     mut action: AiAction,
     emitter: &dyn EventEmitter,
+    approvals: &dyn ApprovalObserver,
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
     origin: ActionOrigin,
@@ -57,6 +107,7 @@ pub(crate) async fn handle_action_proposed(
         session,
         session_id,
         emitter,
+        approvals,
         profile_store,
         action_confirmations,
         origin,
@@ -65,16 +116,40 @@ pub(crate) async fn handle_action_proposed(
         persist,
     };
 
+    // Issue #1667: an action the server cannot carry out ends here, before
+    // the filter and any confirmation. This only refuses; it never decides
+    // an action on its own.
+    if let Some(handled) = Box::pin(refuse_missing_capability(&ctx, &action)).await {
+        return handled;
+    }
+
     prepare_action(&ctx, &mut action).await;
-    let (evaluation, server_tags_unavailable) =
+    let (evaluation, server_tags_unavailable, eval_ctx) =
         evaluate_action(session, &action, profile_store).await;
-    let escalated = apply_escalations(&ctx, &action, &evaluation, server_tags_unavailable).await;
+    let escalated = apply_escalations(
+        &ctx,
+        &action,
+        evaluation,
+        server_tags_unavailable,
+        eval_ctx.as_ref(),
+    )
+    .await;
+    let evaluation = escalated.evaluation;
     let risk_assessment = escalated.risk_assessment;
     let uses_password = escalated.uses_password;
+    let preview = escalated.preview;
+    // Issue #1855: what the send step is bound to; the UI gets the redacted text.
+    let evaluated = EvaluatedOutgoing {
+        scope: escalated.transform_scope.clone(),
+        preview: preview.as_ref().map(|p| p.text.clone()),
+        confirm_asked: escalated.transform_marks_text,
+        shell: Some(escalated.shell),
+        sudo_password_decided: uses_password,
+    };
 
     // Spec 0088, A1.2/A1.4: registration stays BEFORE the awaits for preview
     // and second opinion (a click in between must not be lost).
-    let Some(prepared) = prepare_decision(&ctx, escalated.decision.clone()) else {
+    let Some(mut prepared) = prepare_decision(&ctx, escalated.decision.clone()) else {
         return report_confirmation_conflict(&ctx).await;
     };
 
@@ -85,14 +160,38 @@ pub(crate) async fn handle_action_proposed(
         &escalated.decision,
         uses_password,
         risk_assessment.clone(),
+        preview.as_ref(),
     )
     .await;
 
+    // Issues #1709, #1845: report the request as soon as the confirmation is
+    // registered and shown, before the second opinion can take its time.
+    if let PreparedDecision::Confirm { notice, .. } = &mut prepared {
+        *notice = begin_confirmation_request(&ctx, &action, false);
+    }
+
     let second_opinion = run_second_opinion(&ctx, &action, risk_assessment).await;
 
-    let Ok(prepared) =
-        escalate_after_second_opinion(&ctx, prepared, &second_opinion, proposed_payload)
-    else {
+    // Issue #2258: the second opinion can take seconds; right before an
+    // automatic run the server must still be readable with the tags the
+    // evaluation used. Skipped when nothing could start by itself.
+    let server_scope_lost = matches!(prepared, PreparedDecision::AutoExec)
+        && !auto_exec_stopped(&ctx)
+        && !server_scope_still_holds(
+            session,
+            profile_store,
+            eval_ctx.as_ref().map(|c| c.tags.as_slice()),
+        )
+        .await;
+
+    let Ok(prepared) = escalate_after_second_opinion(
+        &ctx,
+        &action,
+        prepared,
+        &second_opinion,
+        server_scope_lost,
+        proposed_payload.clone(),
+    ) else {
         return report_confirmation_conflict(&ctx).await;
     };
 
@@ -117,6 +216,9 @@ pub(crate) async fn handle_action_proposed(
                 matched_rule,
                 matched_rule_origin,
                 uses_password,
+                evaluated,
+                eval_ctx.map(|c| c.tags),
+                proposed_payload,
             )
             .await
         }
@@ -135,18 +237,42 @@ pub(crate) async fn handle_action_proposed(
             reason,
             code,
             pending,
+            notice,
         } => {
             await_confirmation(
                 &ctx,
                 action,
                 pending,
+                notice,
                 (reason, code),
                 (matched_rule, matched_rule_origin),
                 uses_password,
+                evaluated,
             )
             .await
         }
     }
+}
+
+/// Told once when the user has really approved an action, right before it
+/// runs (`action_approved`). Not an event for the UI: the MCP backend uses it
+/// to stop its confirmation timeout (issue #1630). Called only after a user
+/// decision that is not a deny and, for "edit, then run", only after the
+/// edited command passed the filter again; never for a rejection, a filter
+/// block (of the proposal or of the edit) or an auto-execution.
+pub trait ApprovalObserver: Send + Sync {
+    fn action_approved(&self);
+
+    /// How long the confirmation wait itself lasted (without second opinion
+    /// or command run). Called right before `action_approved` (issue #2044).
+    fn confirmation_waited(&self, _waited: std::time::Duration) {}
+}
+
+/// Default observer (chat flow): nobody waits for the approval.
+pub struct NoApprovalObserver;
+
+impl ApprovalObserver for NoApprovalObserver {
+    fn action_approved(&self) {}
 }
 
 /// Inputs shared by all steps of one `handle_action_proposed` run.
@@ -154,18 +280,30 @@ pub(super) struct ProposeCtx<'a> {
     pub(super) session: &'a Session,
     pub(super) session_id: SessionId,
     pub(super) emitter: &'a dyn EventEmitter,
+    pub(super) approvals: &'a dyn ApprovalObserver,
     pub(super) profile_store: &'a dyn ProfileStore,
     pub(super) action_confirmations: &'a ConfirmationRegistry<ActionId, ActionUserDecision>,
     pub(super) origin: ActionOrigin,
     pub(super) earlier_rejection: &'a std::sync::atomic::AtomicBool,
     pub(super) action_id: ActionId,
-    /// `false` for MCP origin: nothing goes into the persisted history.
+    /// `false` for MCP origin: nothing goes into the persisted history; also
+    /// `false` in the `decide_proposed_command` test entry, which persists nothing.
     pub(super) persist: bool,
 }
 
 impl ProposeCtx<'_> {
     fn is_mcp(&self) -> bool {
         matches!(self.origin, ActionOrigin::Mcp { .. })
+    }
+
+    /// Who proposed the action, for the pending-request report.
+    fn request_source(&self) -> RequestSource {
+        match &self.origin {
+            ActionOrigin::Internal => RequestSource::AiChat,
+            ActionOrigin::Mcp { client_name } => RequestSource::Mcp {
+                client_name: client_name.clone(),
+            },
+        }
     }
 }
 
@@ -179,6 +317,19 @@ pub(super) struct Escalated {
     pub(super) decision: Decision,
     risk_assessment: Option<RiskAssessment>,
     uses_password: bool,
+    /// The engine evaluation that decided (the preview's when it is stricter
+    /// than the original's); its rule is the one the ledger and the rules for
+    /// an automatic run name.
+    pub(super) evaluation: EvaluationTrace,
+    /// Issue #1855: the evaluated preview of the outgoing transform, if any.
+    pub(super) preview: Option<OutgoingPreview>,
+    /// Issue #1855: the server scope the transform was asked under.
+    transform_scope: Option<ssh_manager_core::outgoing::ServerScope>,
+    /// Issue #1855: whether the transform marked the original or its preview
+    /// (inserts a stored secret). The very value the escalation chain used.
+    transform_marks_text: bool,
+    /// The shell kind read once for the whole decision (facts, `uses_password`); bound to the send.
+    shell: CommandShell,
 }
 
 /// Outcome of the second-opinion step (Spec 0026, 0092 A3, issue #102).
@@ -197,10 +348,11 @@ pub(super) enum ConfirmationSettlement {
 
 /// Step 1 — prepare. Input: the raw proposal. Output: `action` with its
 /// remote path normalised exactly once; the "command proposed" ledger entry
-/// (Spec 0057) is written. Safety property: every later consumer (filter,
+/// (Spec 0057) is written, and the one-shot session notices
+/// (`announce_session_setup_notices`) are announced. Safety property: every later consumer (filter,
 /// risk, preview, execution) sees the same normalised path (Spec 0020).
 pub(super) async fn prepare_action(ctx: &ProposeCtx<'_>, action: &mut AiAction) {
-    announce_second_opinion_setup_failure(ctx.session, ctx.session_id, ctx.emitter);
+    announce_session_setup_notices(ctx.session, ctx.session_id, ctx.emitter);
     if let AiAction::SuggestCommand { command } = &*action {
         emit_activity_event(
             ctx.session,
@@ -217,38 +369,74 @@ pub(super) async fn prepare_action(ctx: &ProposeCtx<'_>, action: &mut AiAction) 
     }
 }
 
-/// Step 2 — escalate. Input: the engine's trace plus session/origin facts.
-/// Output: the final decision, the rule-based risk assessment and whether a
-/// stored sudo password is used. Safety property: the chain only combines
-/// via `Decision::stricter` (`escalation::escalate`), so the engine decision
-/// is never lowered; the one-shot flags the result names are consumed here.
+/// Step 2 — escalate. Input: the engine's trace plus session/origin facts
+/// (`server_tags_unavailable` covers the original's evaluation; a preview's
+/// evaluation adds its own server-row read).
+/// Output: the final decision, the evaluation that decided (the original's or,
+/// when stricter, the outgoing transform's preview, issue #1855), the preview
+/// for the card, the rule-based risk assessment and whether a stored sudo
+/// password is used. The stricter of the two evaluations starts the chain.
+/// Safety property: the chain only combines via `Decision::stricter`
+/// (`escalation::escalate`), so the engine decision is never lowered; the
+/// one-shot flags the result names are consumed here.
 pub(super) async fn apply_escalations(
     ctx: &ProposeCtx<'_>,
     action: &AiAction,
-    evaluation: &EvaluationTrace,
-    server_tags_unavailable: bool,
+    evaluation: EvaluationTrace,
+    mut server_tags_unavailable: bool,
+    eval_ctx: Option<&EvalContext>,
 ) -> Escalated {
     let session = ctx.session;
+    // Issue #1855: the transform's preview is evaluated like the original
+    // text; the stricter of both is the engine decision of the chain.
+    let (transform_scope, preview) = Box::pin(evaluate_outgoing_preview(
+        session,
+        ctx.profile_store,
+        action,
+        eval_ctx,
+    ))
+    .await;
+    // The row check of `evaluate_for_server` brackets only the original
+    // text's evaluation. The preview's scope lookup and rule read happen
+    // afterwards, so a delete that commits there is caught by a further read
+    // of the row, which also compares the tags the evaluation used (issue
+    // #1855, #1952, #2104).
+    if preview.is_some() {
+        server_tags_unavailable |= !server_scope_still_holds(
+            session,
+            ctx.profile_store,
+            eval_ctx.map(|c| c.tags.as_slice()),
+        )
+        .await;
+    }
+    let evaluation = deciding_evaluation(evaluation, preview.as_ref());
     let engine_decision = evaluation.decision.clone();
-    let decision = evaluation.decision.clone();
+    let decision = engine_decision.clone();
     // `risk_assessment_for_action` is a pure function of `action`.
     let risk_assessment = risk_assessment_for_action(action);
 
     // The post-engine escalation chain lives once in `escalation::escalate`
-    // (issue #826). Here: read the facts, escalate, then consume exactly the
-    // one-shot flags the result names.
-    let uses_password = feeds_stored_sudo_password(session, action);
-    let transform_scope = if session.safety.outgoing_transform.is_some() {
-        Some(super::super::outgoing::outgoing_scope(session, ctx.profile_store).await)
-    } else {
-        None
-    };
+    // (issue #826): read the facts, escalate, consume the one-shot flags named.
+    let shell = session.safety.command_shell();
+    let uses_password = feeds_stored_sudo_password(session, action, shell);
     let mut facts = escalation_facts(
         session,
         action,
         risk_assessment.as_ref(),
         transform_scope.as_ref(),
+        shell,
     );
+    if let Some(preview) = &preview {
+        merge_preview_facts(
+            &mut facts,
+            session,
+            &preview.text,
+            preview.assessment.as_ref(),
+            transform_scope.as_ref(),
+            shell,
+        );
+    }
+    let transform_marks_text = facts.transform_marks_text;
     facts.mcp_origin = ctx.is_mcp();
     facts.server_tags_unavailable = server_tags_unavailable;
     facts.earlier_rejection = ctx
@@ -270,6 +458,7 @@ pub(super) async fn apply_escalations(
             .swap(false, std::sync::atomic::Ordering::SeqCst);
     }
     let decision = escalation.decision;
+    let risk_assessment = stricter_assessment(risk_assessment, preview.as_ref());
 
     // Issue #688: one default-level line when the chain turned the engine's
     // `AutoExec` into something stricter. Logging only.
@@ -278,6 +467,11 @@ pub(super) async fn apply_escalations(
         decision,
         risk_assessment,
         uses_password,
+        shell,
+        evaluation,
+        preview,
+        transform_scope,
+        transform_marks_text,
     }
 }
 
@@ -304,6 +498,7 @@ pub(super) fn prepare_decision<'a>(
                 reason,
                 code,
                 pending,
+                notice: None,
             })
         }
     }
@@ -333,6 +528,7 @@ async fn announce_proposal(
     decision: &Decision,
     uses_password: bool,
     risk_assessment: Option<RiskAssessment>,
+    preview: Option<&OutgoingPreview>,
 ) -> Option<serde_json::Value> {
     let auto_exec_rules = if matches!(decision, Decision::AutoExec) {
         auto_exec_rules_for(ctx.session, ctx.profile_store, action, evaluation).await
@@ -342,27 +538,27 @@ async fn announce_proposal(
     let (previous_note_content, target_name) =
         note_target_preview_for_action(action, ctx.session, ctx.profile_store).await;
     // Issue #1550: a denied action never reads the target file.
-    let (previous_file_content, previous_file_size, previous_file_too_large) =
-        if matches!(decision, Decision::Deny { .. }) {
-            (None, None, false)
-        } else {
-            previous_file_content_for_action(action, ctx.session).await
-        };
+    let previous_file = if matches!(decision, Decision::Deny { .. }) {
+        None
+    } else {
+        previous_file_for_action(action, ctx.session).await
+    };
     let payload = emit_chat_action_proposed(
         ctx.emitter,
-        ctx.session_id,
-        ctx.action_id,
-        action.clone(),
-        decision.clone(),
-        previous_note_content,
-        uses_password,
-        previous_file_content,
-        previous_file_size,
-        previous_file_too_large,
-        target_name,
-        risk_assessment,
-        ctx.origin.clone(),
-        auto_exec_rules,
+        ChatActionProposedPayload {
+            session_id: ctx.session_id,
+            action_id: ctx.action_id,
+            action: action.clone(),
+            decision: decision.clone(),
+            previous_note_content,
+            uses_stored_sudo_password: uses_password,
+            previous_file,
+            target_name,
+            risk_assessment,
+            origin: ctx.origin.clone(),
+            auto_exec_rules,
+            outgoing_preview: preview.map(|p| p.redacted_text(ctx.session)),
+        },
     );
     ctx.session
         .remember_proposal(ctx.action_id, payload.clone());
@@ -370,8 +566,8 @@ async fn announce_proposal(
 }
 
 /// Step 5 — second opinion (Spec 0026, Spec 0092 A3, issue #102). Input:
-/// action and rule-based assessment. Output: the raised data-risk level and
-/// whether the check was unavailable. Safety property: only escalates
+/// action and rule-based assessment. Output: the resulting data-risk level (or
+/// `None` when no check ran) and whether the check was unavailable. Safety property: only escalates
 /// (`escalate_data_risk`); an unavailable check is reported, not ignored.
 /// Runs AFTER the proposal event, so the first display is not delayed.
 async fn run_second_opinion(
@@ -412,7 +608,10 @@ async fn run_second_opinion(
     .await;
     if let Some(usage) = request_usage {
         session
-            .report_ai_usage(crate::ai_usage::AiUsagePurpose::RiskSecondOpinion, usage)
+            .report_ai_usage(
+                ssh_manager_core::ai::AiRequestPurpose::RiskSecondOpinion.into(),
+                usage,
+            )
             .await;
     }
     // Issue #102: "could not be checked" differs from "checked, unremarkable".
@@ -484,24 +683,52 @@ fn auto_exec_stopped(ctx: &ProposeCtx<'_>) -> bool {
 }
 
 /// Step 6 — escalate after the second opinion (Spec 0092, A3). Input: the
-/// prepared decision and the second-opinion outcome. Output: the same
+/// prepared decision, the second-opinion outcome and whether the server
+/// scope was lost while waiting (issue #2258). Output: the same
 /// decision or a `Confirm` (`Err` when another MCP confirmation is pending).
 /// Safety property: only `AutoExec` can change, only to `Confirm`. Order:
 /// `register` BEFORE the escalation event (A3.2).
 fn escalate_after_second_opinion<'a>(
     ctx: &ProposeCtx<'a>,
+    action: &AiAction,
     prepared: PreparedDecision<'a>,
     outcome: &SecondOpinionOutcome,
+    server_scope_lost: bool,
     proposed_payload: Option<serde_json::Value>,
 ) -> Result<PreparedDecision<'a>, ()> {
+    let is_auto_exec = matches!(prepared, PreparedDecision::AutoExec);
+    let stopped = auto_exec_stopped(ctx);
+    // The second opinion's finding keeps its code; the server check (issue
+    // #2258) only applies when the second opinion found nothing.
     let Some((reason, code)) = second_opinion_escalation(
         ctx.session.safety.red_risk_always_confirm,
         outcome,
-        matches!(prepared, PreparedDecision::AutoExec),
-        auto_exec_stopped(ctx),
-    ) else {
+        is_auto_exec,
+        stopped,
+    )
+    .or_else(|| {
+        (server_scope_lost && is_auto_exec && !stopped).then(|| {
+            (
+                SERVER_TAGS_UNAVAILABLE_REASON.to_string(),
+                SERVER_TAGS_UNAVAILABLE_CODE.to_string(),
+            )
+        })
+    }) else {
         return Ok(prepared);
     };
+    escalate_to_confirmation(ctx, action, reason, code, proposed_payload)
+}
+
+/// Turns an automatic run into a confirmation: the confirmation is
+/// registered BEFORE the escalation event (A3.2). `Err` when another MCP
+/// confirmation is pending.
+fn escalate_to_confirmation<'a>(
+    ctx: &ProposeCtx<'a>,
+    action: &AiAction,
+    reason: String,
+    code: String,
+    proposed_payload: Option<serde_json::Value>,
+) -> Result<PreparedDecision<'a>, ()> {
     let pending = PendingConfirmation::register(
         ctx.session,
         ctx.action_confirmations,
@@ -518,50 +745,160 @@ fn escalate_after_second_opinion<'a>(
     );
     ctx.session
         .escalate_proposal(ctx.action_id, proposed_payload, &reason, &code);
+    let notice = begin_confirmation_request(ctx, action, true);
     Ok(PreparedDecision::Confirm {
         reason,
         code,
         pending,
+        notice,
     })
 }
 
+/// Reports a confirmation that waits for the user (issue #1709). `escalated`:
+/// a check after the engine (second opinion) turned an automatic run into it.
+/// The guard travels with the decision into the wait and ends the report with
+/// the cleanup, on every path.
+fn begin_confirmation_request(
+    ctx: &ProposeCtx<'_>,
+    action: &AiAction,
+    escalated: bool,
+) -> Option<PendingRequestGuard> {
+    let category = ActionCategory::of(action);
+    ctx.session.begin_pending_request(
+        if escalated {
+            PendingRequestKind::Escalation(category)
+        } else {
+            PendingRequestKind::ActionConfirmation(category)
+        },
+        ctx.request_source(),
+        Some(ctx.session_id),
+    )
+}
+
 /// Step 7a — run an auto-approved action. Input: the action that survived all
-/// escalations. Output: whether it ran. Safety property: the ledger entry
-/// "auto approved" precedes execution; only `ApprovedAction::from_auto_exec`
-/// reaches `execute_action`.
+/// escalations. Output: whether a result for the AI was recorded (see
+/// `execute_action`). Safety property: for commands and file writes the ledger
+/// entry "auto approved" precedes the send (a command records it under the
+/// run's locks, see `AutoScope`); this path builds its `ApprovedAction` only
+/// through `from_auto_exec` (the user-approval path in `decision.rs` uses
+/// `from_user_approval`). The run re-checks the server scope with the command
+/// slot and the transport lock (or the SFTP lock) held; when it is lost,
+/// nothing was sent and no automatic approval was recorded. A Stop since then
+/// skips the action; otherwise it takes the confirmation path with
+/// `FILTER_SERVER_TAGS_UNAVAILABLE` (issue #2258).
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
 async fn run_approved(
     ctx: &ProposeCtx<'_>,
     action: AiAction,
     matched_rule: Option<ssh_manager_core::filter::RuleId>,
     matched_rule_origin: Option<ssh_manager_core::filter::RuleOrigin>,
     uses_password: bool,
+    evaluated: EvaluatedOutgoing,
+    tags: Option<Vec<String>>,
+    proposed_payload: Option<serde_json::Value>,
 ) -> bool {
-    if records_decision(&action) {
-        emit_activity_event(
-            ctx.session,
+    // The "auto approved" entry precedes the send. For a command it is
+    // recorded by the scope check itself, once the scope holds with the locks
+    // held, so an action turned into a confirmation never carries one; any
+    // other action that records a decision does it up front.
+    let approval = records_decision(&action).then(|| {
+        (
             ledger_source_for_origin(&ctx.origin),
             LedgerEntryContent::Decision {
                 outcome: LedgerDecisionOutcome::AutoApproved,
                 reason: None,
                 code: None,
-                matched_rule,
+                matched_rule: matched_rule.clone(),
                 matched_rule_origin,
             },
-            Some(ctx.action_id),
+            ctx.action_id,
         )
-        .await;
+    });
+    let (scope_approval, up_front) = match &action {
+        AiAction::SuggestCommand { .. } => (approval, None),
+        _ => (None, approval),
+    };
+    if let Some((source, content, action_id)) = up_front {
+        emit_activity_event(ctx.session, source, content, Some(action_id)).await;
     }
-    execute_action(
+    let run = execute_action(
         ctx.session,
         ctx.session_id,
         ctx.action_id,
-        ApprovedAction::from_auto_exec(action),
+        ApprovedAction::from_auto_exec(
+            action.clone(),
+            evaluated.clone(),
+            AutoScope::new(tags, scope_approval),
+        ),
         ctx.emitter,
         ctx.profile_store,
         ctx.persist,
         ledger_source_for_origin(&ctx.origin),
         uses_password,
         ctx.is_mcp(),
+    )
+    .await;
+    let ActionRun::Finished(executed) = run else {
+        // Nothing was sent. A Stop during the lock wait still means "run
+        // nothing more by itself": no confirmation either.
+        if auto_exec_stopped(ctx) {
+            return skip_auto_exec_after_stop(
+                ctx.session,
+                ctx.session_id,
+                ctx.action_id,
+                &action,
+                ctx.emitter,
+                ctx.persist,
+            )
+            .await;
+        }
+        return confirm_after_scope_loss(
+            ctx,
+            action,
+            (matched_rule, matched_rule_origin),
+            uses_password,
+            evaluated,
+            proposed_payload,
+        )
+        .await;
+    };
+    executed
+}
+
+/// The server scope was lost under the run's locks (issue #2258): asks the
+/// user with `FILTER_SERVER_TAGS_UNAVAILABLE` instead.
+async fn confirm_after_scope_loss(
+    ctx: &ProposeCtx<'_>,
+    action: AiAction,
+    matched: MatchedRule,
+    uses_password: bool,
+    evaluated: EvaluatedOutgoing,
+    proposed_payload: Option<serde_json::Value>,
+) -> bool {
+    let Ok(PreparedDecision::Confirm {
+        reason,
+        code,
+        pending,
+        notice,
+    }) = escalate_to_confirmation(
+        ctx,
+        &action,
+        SERVER_TAGS_UNAVAILABLE_REASON.to_string(),
+        SERVER_TAGS_UNAVAILABLE_CODE.to_string(),
+        proposed_payload,
+    )
+    else {
+        return report_confirmation_conflict(ctx).await;
+    };
+    await_confirmation(
+        ctx,
+        action,
+        pending,
+        notice,
+        (reason, code),
+        matched,
+        uses_password,
+        evaluated,
     )
     .await
 }
@@ -638,20 +975,26 @@ pub(super) fn settle_confirmation(
 }
 
 /// Step 7c — wait for the user. Input: the registered confirmation. Output:
-/// whether the action ran (via `handle_user_decision`). Safety property: the
+/// whether a result for the AI was recorded (via `handle_user_decision`;
+/// `false` when the confirmation sender was dropped). Safety property: the
 /// pending indicator and registry entry are cleaned up BEFORE the decision is
 /// executed (Spec 0088, A1.1); every non-approval marks `earlier_rejection`.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
 async fn await_confirmation(
     ctx: &ProposeCtx<'_>,
     action: AiAction,
     pending: PendingConfirmation<'_>,
+    notice: Option<PendingRequestGuard>,
     (confirm_reason, confirm_code): (String, String),
     (matched_rule, matched_rule_origin): MatchedRule,
     uses_password: bool,
+    evaluated: EvaluatedOutgoing,
 ) -> bool {
+    let wait_started = tokio::time::Instant::now();
     let (timeout_result, cleanup) = pending
-        .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT)
+        .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT, notice)
         .await;
+    let waited = wait_started.elapsed();
     let (user_decision, deny_reason) = match settle_confirmation(ctx.action_id, timeout_result) {
         ConfirmationSettlement::Decided(decision, reason) => (decision, reason),
         ConfirmationSettlement::SenderDropped => {
@@ -675,7 +1018,7 @@ async fn await_confirmation(
         ctx.earlier_rejection
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
-    handle_user_decision(
+    Box::pin(handle_user_decision(
         ctx.session,
         ctx.session_id,
         ctx.action_id,
@@ -690,26 +1033,32 @@ async fn await_confirmation(
         confirm_reason,
         confirm_code,
         uses_password,
+        evaluated,
         ctx.earlier_rejection,
-    )
+        ApprovalNotice {
+            observer: ctx.approvals,
+            waited,
+        },
+    ))
     .await
 }
 
-/// Öffentlicher Einstiegspunkt für Spec 0028 (MCP), von
-/// `app_shell::mcp_backend` genutzt — dieselbe Orchestrierungs-Funktion wie der
-/// interne Chat-Flow oben, nur mit `origin` fest auf `ActionOrigin::Mcp`
-/// (erzwingt die Verschärfung aus Abschnitt 5) und `round` fest auf `1`
-/// (kein Auto-Continuation-Konzept für MCP-Aufrufe, s. Spec 0028,
-/// Abschnitt 3 — es gibt keinen Chatverlauf, der automatisch fortgesetzt
-/// werden müsste). Bewusst dieser schmale Wrapper statt
-/// `handle_action_proposed` selbst `pub(crate)` zu machen: die
-/// internen Parameter `round`/`origin` sollen von außerhalb dieses Moduls
-/// nicht frei wählbar sein.
+/// Public entry point for Spec 0028 (MCP), used by `app_shell::mcp_backend`:
+/// the same orchestration as the internal chat flow above, with `origin` fixed
+/// to `ActionOrigin::Mcp` (enforces the tightening of section 5) and no
+/// auto-continuation (an MCP call has no chat history to continue, Spec 0028,
+/// section 3). A narrow wrapper so that `origin` cannot be chosen freely from
+/// outside this crate. `approvals` is told when the user approved (or edited
+/// and approved, with the edit passing the filter) the action, together with
+/// how long the confirmation wait lasted (see [`ApprovalObserver`]); a denial
+/// or timeout does not notify it.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub async fn handle_mcp_action_proposed(
     session: &Session,
     session_id: SessionId,
     action: AiAction,
     emitter: &dyn EventEmitter,
+    approvals: &dyn ApprovalObserver,
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
     client_name: Option<String>,
@@ -738,6 +1087,7 @@ pub async fn handle_mcp_action_proposed(
         session_id,
         action,
         emitter,
+        approvals,
         profile_store,
         action_confirmations,
         ActionOrigin::Mcp { client_name },
@@ -747,116 +1097,12 @@ pub async fn handle_mcp_action_proposed(
     .await
 }
 
-/// Aktuelle Tags des Servers dieser Session, für die Filter-Engine-Auswertung
-/// (`EvalContext::tags`) — bevorzugt frisch aus dem `ProfileStore` gelesen
-/// (Tags können sich seit Sitzungsbeginn geändert haben), fällt auf die bei
-/// `connect()` eingefrorene Kopie zurück, falls der Server inzwischen nicht
-/// mehr auflösbar ist.
-pub(super) async fn tags_for_session(
-    session: &Session,
-    profile_store: &dyn ProfileStore,
-) -> Vec<String> {
-    server_tags_lookup(session, profile_store).await.0
-}
-
-/// [`tags_for_session`] plus whether the profile store failed with anything
-/// but "server not stored" (issue #843). `ServerNotFound` is normal (the
-/// local pseudo-server has no row) and keeps the frozen tags silently; any
-/// other error keeps them too but is reported, so the caller can escalate.
-/// Logs the server id and error kind only.
-pub(super) async fn server_tags_lookup(
-    session: &Session,
-    profile_store: &dyn ProfileStore,
-) -> (Vec<String>, bool) {
-    match profile_store.get_server(&session.server_id).await {
-        Ok(server) => (server.tags, false),
-        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => {
-            (session.tags.clone(), false)
-        }
-        Err(_) => {
-            // Error kind only, never the message (ADR 0086).
-            tracing::warn!(
-                server_id = %session.server_id.0,
-                error_kind = "store_error",
-                "server tags could not be read — rules use the tags from connect time"
-            );
-            (session.tags.clone(), true)
-        }
-    }
-}
-
-/// Issue #696: the rules behind an automatic run, from the trace of the
-/// evaluation that made the decision (see `confirmation_explain::auto_exec_rules`).
-pub(super) async fn auto_exec_rules_for(
-    session: &Session,
-    profile_store: &dyn ProfileStore,
-    action: &AiAction,
-    evaluation: &EvaluationTrace,
-) -> Vec<crate::dto::AutoExecRuleDto> {
-    // Only filter-evaluated actions carry rule matches; notes never auto-run.
-    if !matches!(
-        action,
-        AiAction::SuggestCommand { .. } | AiAction::ReadRemoteFile { .. }
-    ) {
-        return Vec::new();
-    }
-    let tags = tags_for_session(session, profile_store).await;
-    let ctx = EvalContext {
-        server_id: session.server_id,
-        tags,
-    };
-    crate::confirmation_explain::auto_exec_rules(
-        session.safety.filter_engine.as_ref(),
-        &ctx,
-        evaluation,
-    )
-    .await
-}
-
-/// Spec 0020, Abschnitt 4.1/4.2: `ReadRemoteFile`/`WriteRemoteFile` werden
-/// für die Filter-Engine-Auswertung auf Pseudokommandos abgebildet
-/// (`sftp-read <pfad>`/`sftp-write <pfad>`) — dieselbe Präzedenz-Kette wie
-/// für Shell-Kommandos, kein zweites paralleles Regelkonzept.
-pub(super) fn sftp_read_pseudo_command(path: &str) -> String {
-    format!("sftp-read {path}")
-}
-
-pub(super) fn sftp_write_pseudo_command(path: &str) -> String {
-    format!("sftp-write {path}")
-}
-
-/// Spec 0026, Abschnitt 2, Punkt 5: synchron beim Erzeugen des
-/// `chat-action-proposed`-Events berechnet, für exakt dieselben drei
-/// Aktionstypen, die die Filter-Engine kennt (`evaluate_action`) —
-/// `ReadRemoteFile`/`WriteRemoteFile` nutzen dieselbe Pseudokommando-
-/// Abbildung wie dort (Spec 0020, Abschnitt 4.1), keine zweite
-/// Mapping-Logik. `None` für `ProposeNoteUpdate`/`GenerateDocument`, die
-/// Spec 0026 nicht abdeckt (kein ausführbares Kommando/kein Dateipfad).
-pub(super) fn pseudo_command_for_risk_classification(action: &AiAction) -> Option<String> {
-    match action {
-        AiAction::SuggestCommand { command } => Some(command.clone()),
-        AiAction::ReadRemoteFile { path } => Some(sftp_read_pseudo_command(path)),
-        AiAction::WriteRemoteFile { path, .. } => Some(sftp_write_pseudo_command(path)),
-        AiAction::ProposeNoteUpdate { .. }
-        | AiAction::GenerateDocument { .. }
-        | AiAction::AskUser { .. } => None,
-    }
-}
-
-/// Menschen-/KI-lesbare Kurzbeschreibung einer Aktion für
-/// `MessageContent::ActionRejected.command` (Spec 0021, Abschnitt 3) — für
-/// `SuggestCommand` das Kommando selbst, für `ReadRemoteFile`/
-/// `WriteRemoteFile` dieselbe Pseudokommando-Form wie in der
-/// Filter-Engine-Auswertung (Spec 0020). `ProposeNoteUpdate` folgt "demselben
-/// Muster ... aber ohne eigene Sonderbehandlung" (Spec 0021, Abschnitt 3,
-/// letzter Absatz) — bekommt trotzdem eine sinnvolle Kurzbezeichnung statt
-/// eines rohen Debug-Werts. `GenerateDocument` erreicht diese Funktion nie
-/// (durchläuft weder `evaluate_action` noch einen Bestätigungsdialog, s.
-/// dort) — der `unreachable!()`-Arm hält dieselbe Invariante fest.
 /// Spec 0066: eine wegen Stopp nicht gestartete Auto-Ausführung wird wie
 /// ein abgebrochenes Kommando gemeldet (Spec 0027, `cancelled: true`,
 /// leere Ausgabe) — die Aktionskarte zeigt dadurch „abgebrochen" statt
 /// dauerhaft „läuft", und die KI sieht im Verlauf, dass nichts lief.
+/// Gibt immer `false` zurück: Das gespeicherte Ergebnis löst keine
+/// Folgerunde aus (die Kette wurde ja gestoppt).
 pub(super) async fn skip_auto_exec_after_stop(
     session: &Session,
     session_id: SessionId,
@@ -902,94 +1148,4 @@ pub(super) async fn skip_auto_exec_after_stop(
     )
     .await;
     false
-}
-
-/// `AiAction::SuggestCommand` läuft durch die Filter-Engine;
-/// `AiAction::ProposeNoteUpdate` verlangt **immer** eine Bestätigung,
-/// unabhängig von der Filter-Engine (Spec 0003, Abschnitt 5.2 — explizit
-/// wiederholt in Spec 0007, Abschnitt 6, letzter Punkt). `ReadRemoteFile`/
-/// `WriteRemoteFile` laufen ebenfalls durch die Filter-Engine (Spec 0020,
-/// Abschnitt 4.1/4.2, Punkt 1) — `WriteRemoteFile` bekommt dabei aber nie
-/// `AutoExec` (Abschnitt 4.2, Punkt 2: "Auch bei einer Allow-Regel wird nie
-/// ohne Anzeige geschrieben").
-pub(super) async fn evaluate_action(
-    session: &Session,
-    action: &AiAction,
-    profile_store: &dyn ProfileStore,
-) -> (EvaluationTrace, bool) {
-    match action {
-        AiAction::SuggestCommand { command } => {
-            let (tags, tags_unavailable) = server_tags_lookup(session, profile_store).await;
-            let ctx = EvalContext {
-                server_id: session.server_id,
-                tags,
-            };
-            let trace = session
-                .safety
-                .filter_engine
-                .evaluate_explained(command, &ctx)
-                .await;
-            (trace, tags_unavailable)
-        }
-        AiAction::ProposeNoteUpdate { .. } => (
-            EvaluationTrace {
-                decision: Decision::Confirm {
-                    reason: "Notiz-Aktualisierungen erfordern immer eine manuelle Bestätigung"
-                        .to_string(),
-                    code: "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM".to_string(),
-                },
-                matched_rule: None,
-                matched_rule_origin: None,
-                matched_hard_blacklist_entry: None,
-                sub_command_traces: Vec::new(),
-                kind: Default::default(),
-                segment_index: None,
-                checks: Vec::new(),
-            },
-            false,
-        ),
-        AiAction::GenerateDocument { .. } => unreachable!(
-            "GenerateDocument wird bereits in run_one_round abgefangen \
-             (Spec 0012: kein Filter-Engine-/Bestätigungspfad) und erreicht \
-             evaluate_action nie"
-        ),
-        AiAction::AskUser { .. } => unreachable!(
-            "AskUser is intercepted in run_one_round (issue #545: no filter/confirmation path) \
-             and never reaches evaluate_action"
-        ),
-        AiAction::ReadRemoteFile { path } => {
-            let (tags, tags_unavailable) = server_tags_lookup(session, profile_store).await;
-            let ctx = EvalContext {
-                server_id: session.server_id,
-                tags,
-            };
-            let trace = session
-                .safety
-                .filter_engine
-                .evaluate_explained(&sftp_read_pseudo_command(path), &ctx)
-                .await;
-            (trace, tags_unavailable)
-        }
-        AiAction::WriteRemoteFile { path, .. } => {
-            let (tags, tags_unavailable) = server_tags_lookup(session, profile_store).await;
-            let ctx = EvalContext {
-                server_id: session.server_id,
-                tags,
-            };
-            let mut trace = session
-                .safety
-                .filter_engine
-                .evaluate_explained(&sftp_write_pseudo_command(path), &ctx)
-                .await;
-            if matches!(trace.decision, Decision::AutoExec) {
-                trace.decision = Decision::Confirm {
-                    reason: "Dateischreibvorgänge werden immer zur Bestätigung angezeigt \
-                             (Spec 0020, Abschnitt 4.2)"
-                        .to_string(),
-                    code: "FILTER_FILE_WRITE_REQUIRES_CONFIRM".to_string(),
-                };
-            }
-            (trace, tags_unavailable)
-        }
-    }
 }

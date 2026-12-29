@@ -14,17 +14,17 @@ describe("diffLines", () => {
   it("markiert identische Texte vollständig als unverändert", () => {
     const result = diffLines("a\nb\nc", "a\nb\nc");
     expect(result).toEqual([
-      { type: "unchanged", text: "a", lineNumber: 1 },
-      { type: "unchanged", text: "b", lineNumber: 2 },
-      { type: "unchanged", text: "c", lineNumber: 3 },
+      { type: "unchanged", text: "a", lineNumber: 1, oldLineNumber: 1 },
+      { type: "unchanged", text: "b", lineNumber: 2, oldLineNumber: 2 },
+      { type: "unchanged", text: "c", lineNumber: 3, oldLineNumber: 3 },
     ]);
   });
 
   it("erkennt eine reine Ergänzung als added-Zeile", () => {
     const result = diffLines("a\nb", "a\nb\nc");
     expect(result).toEqual([
-      { type: "unchanged", text: "a", lineNumber: 1 },
-      { type: "unchanged", text: "b", lineNumber: 2 },
+      { type: "unchanged", text: "a", lineNumber: 1, oldLineNumber: 1 },
+      { type: "unchanged", text: "b", lineNumber: 2, oldLineNumber: 2 },
       { type: "added", text: "c", lineNumber: 3 },
     ]);
   });
@@ -32,9 +32,9 @@ describe("diffLines", () => {
   it("erkennt eine reine Entfernung als removed-Zeile", () => {
     const result = diffLines("a\nb\nc", "a\nc");
     expect(result).toEqual([
-      { type: "unchanged", text: "a", lineNumber: 1 },
+      { type: "unchanged", text: "a", lineNumber: 1, oldLineNumber: 1 },
       { type: "removed", text: "b", lineNumber: 2 },
-      { type: "unchanged", text: "c", lineNumber: 3 },
+      { type: "unchanged", text: "c", lineNumber: 2, oldLineNumber: 3 },
     ]);
   });
 
@@ -48,10 +48,10 @@ describe("diffLines", () => {
     // beide "Zeile 2", aber aus unterschiedlichen Texten.
     const result = diffLines("a\nb\nc", "a\nx\nc");
     expect(result).toEqual([
-      { type: "unchanged", text: "a", lineNumber: 1 },
+      { type: "unchanged", text: "a", lineNumber: 1, oldLineNumber: 1 },
       { type: "removed", text: "b", lineNumber: 2 },
       { type: "added", text: "x", lineNumber: 2 },
-      { type: "unchanged", text: "c", lineNumber: 3 },
+      { type: "unchanged", text: "c", lineNumber: 3, oldLineNumber: 3 },
     ]);
   });
 });

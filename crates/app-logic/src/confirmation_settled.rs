@@ -8,7 +8,7 @@ use ssh_manager_core::ai::RejectionReason;
 use crate::confirmation::ConfirmationRegistry;
 use crate::dto::ActionUserDecision;
 use crate::events::EventEmitter;
-use crate::session::Session;
+use crate::session::{ConfirmationOrigin, Session};
 use crate::state::{ActionId, SessionId};
 
 /// Why the backend settled a pending confirmation on its own.
@@ -16,10 +16,13 @@ use crate::state::{ActionId, SessionId};
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub enum ConfirmationSettledReason {
+    /// A reconnect attempt started while the confirmation was open.
     Reconnect,
+    /// The confirmation was not answered within the allowed time.
     Timeout,
 }
 
+/// Payload of `action-confirmation-settled`: ids and reason, no content.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -48,10 +51,11 @@ pub fn emit_settled_for_rejection(
         action_id,
         reason,
     };
-    match serde_json::to_value(&payload) {
-        Ok(value) => emitter.emit_event(crate::event_names::ACTION_CONFIRMATION_SETTLED, value),
-        Err(err) => tracing::warn!(error = %err, "action-confirmation-settled not serializable"),
-    }
+    crate::events::emit(
+        emitter,
+        crate::event_names::ACTION_CONFIRMATION_SETTLED,
+        &payload,
+    );
 }
 
 /// History text (chat view) for a rejected action.
@@ -71,24 +75,45 @@ pub fn rejection_reason_text(reason: RejectionReason) -> String {
 
 impl Session {
     /// Like [`Session::reject_pending_confirmation`] (fail closed, same
-    /// channel as a click on "Reject"), but the rejection is booked as
-    /// `RejectionReason::Reconnect`. Never approves. Returns whether this
-    /// call discarded the confirmation.
+    /// channel as a click on "Reject"), but every open confirmation of the
+    /// session is booked as `RejectionReason::Reconnect` (issue #2109), not
+    /// only the one the tab indicator points at. Close walks every open
+    /// confirmation too (issue #2502), with the user's rejection. Never approves. Returns
+    /// whether this call discarded at least one confirmation.
     pub fn discard_pending_confirmation_for_reconnect(
         &self,
         confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
     ) -> bool {
-        let Some(action_id) =
-            *ssh_manager_core::sync::lock_tolerating_poison(&self.conn.pending_action)
-        else {
-            return false;
-        };
-        match confirmations.resolve(&action_id, ActionUserDecision::DenyReconnect) {
-            Ok(()) => true,
-            Err(err) => {
-                tracing::debug!(error = %err, "pending confirmation already settled on reconnect");
-                false
+        self.settle_open_confirmations(confirmations, None, || ActionUserDecision::DenyReconnect)
+    }
+
+    /// The one walk over `conn.open_actions` for close and reconnect (issues
+    /// #2109, #2502); only the decision differs. `only` limits it to one
+    /// origin. Snapshots the set and releases the lock before resolving: a
+    /// resolved waiter's guard takes the same lock when it drops. An id that
+    /// is already settled is skipped and does not stop the others. `decision`
+    /// must never be an approval.
+    pub(crate) fn settle_open_confirmations(
+        &self,
+        confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
+        only: Option<ConfirmationOrigin>,
+        decision: impl Fn() -> ActionUserDecision,
+    ) -> bool {
+        let open: Vec<ActionId> =
+            ssh_manager_core::sync::lock_tolerating_poison(&self.conn.open_actions)
+                .iter()
+                .filter(|(_, origin)| only.is_none_or(|o| o == **origin))
+                .map(|(id, _)| *id)
+                .collect();
+        let mut settled = false;
+        for action_id in open {
+            match confirmations.resolve(&action_id, decision()) {
+                Ok(()) => settled = true,
+                Err(err) => {
+                    tracing::debug!(error = %err, "pending confirmation already settled");
+                }
             }
         }
+        settled
     }
 }

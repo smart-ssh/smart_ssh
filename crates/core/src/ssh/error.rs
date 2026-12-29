@@ -92,6 +92,41 @@ pub enum SshError {
     },
     HostKeyRejected,
     ChannelError(String),
+    /// Issue #1846: the server gave a definitive "no" to the `sftp`
+    /// subsystem — it refused the request, or accepted it and ended the
+    /// channel before the SFTP version reply. Unlike a timeout or a lost
+    /// connection, asking again will not help. Same code and text as
+    /// [`SshError::ChannelError`]; own variant so the app layer can tell
+    /// without reading the text.
+    SftpUnavailable(String),
+    /// Issue #1665: the server refused the shell request (e.g. a
+    /// `ForceCommand`/restricted account that allows no interactive shell).
+    /// Issue #1666: also a refused PTY request (`PermitTTY no`).
+    ShellUnavailable(String),
+    /// Issue #1665: the server refused the exec request.
+    ExecUnavailable(String),
+    /// Issue #2010: the server refused to open the channel for an exec
+    /// request (e.g. its session limit), so no command ran. Same code and
+    /// text as [`SshError::ChannelError`], so every caller reports it as
+    /// before; own variant so the elevated recursive command can tell
+    /// "nothing ran" without reading the text.
+    ExecChannelRefused(String),
+    /// Issue #1953: the server answered an SFTP request with "no such file"
+    /// (`SSH_FX_NO_SUCH_FILE`; also a missing parent folder). Same code and
+    /// text as [`SshError::ChannelError`], so every caller reports it as
+    /// before; own variant so a caller can tell "nothing is there" from any
+    /// other failure (a plain I/O error is `SSH_FX_FAILURE`) without reading
+    /// the text.
+    SftpNoSuchFile(String),
+    /// Issue #2270: the server answered the open of a file for writing with a
+    /// refusal, so the open created and emptied nothing. Same code and text as
+    /// [`SshError::ChannelError`]; own variant so a caller can tell it from a
+    /// request that got no answer.
+    SftpRefused(String),
+    /// Issue #2270: an open of a file for writing whose request never left
+    /// the app, so nothing on the server changed. Code and text are those of
+    /// `cause`.
+    SftpNotSent(Box<SshError>),
     Timeout,
     JumpHostCycle,
     CredentialResolutionFailed(String),
@@ -103,12 +138,12 @@ pub enum SshError {
     SftpPermissionDenied(String),
     /// Spec 0069, Teil A3: der Server hat die TCP-Verbindung aktiv
     /// abgelehnt (`io::ErrorKind::ConnectionRefused`) — Port zu oder kein
-    /// SSH-Dienst dort. Bisher in `ConnectionFailed` verschmolzen.
+    /// SSH-Dienst dort.
     ConnectionRefused(String),
     /// Spec 0069, Teil A3: der Hostname ließ sich nicht auflösen (nur beim
-    /// ersten Hop). Seit Issue #51 (ADR 0110) erkennt das `ssh_transport`
-    /// direkt an seinem eigenen DNS-Schritt; die nachträgliche Diagnose
-    /// bleibt für `ConnectionFailed` danach bestehen.
+    /// ersten Hop). Gemäß Issue #51 (ADR 0110) erkennt das `ssh_transport`
+    /// das direkt an seinem eigenen DNS-Schritt; die nachträgliche Diagnose
+    /// bleibt für `ConnectionFailed` bestehen.
     HostNotFound(String),
     /// Spec 0069, Teil A3: `io::ErrorKind::HostUnreachable`/
     /// `NetworkUnreachable` — keine Route zum Ziel (z. B. fehlendes VPN).
@@ -137,7 +172,29 @@ pub enum SshError {
     /// folder on its way was replaced, e.g. by a link). Own variant so the
     /// file browser can say so instead of showing a generic channel error.
     SftpTreeChanged(String),
-    /// Spec 0098, A4: Das Lesen eines Secrets aus dem [`CredentialStore`]
+    /// Issue #1738: the backup before a file write was aborted because the
+    /// file is larger than its reported size (a special file such as one
+    /// under `/proc`, or one that is still growing). Own variant with its
+    /// own code so that the chat card can say so (only `SftpPermissionDenied`
+    /// starts the sudo fallback); the file was not changed.
+    SftpBackupSizeMismatch(String),
+    /// Issue #2365: `cause` happened and removing a privileged temporary
+    /// copy failed too, so the entries in `paths` may still be on the server.
+    /// The code is that of `cause`; the paths travel as a structured value so
+    /// that the UI names them in its translated text.
+    LeftoverOnServer {
+        cause: Box<SshError>,
+        paths: Vec<String>,
+    },
+    /// Issue #1790: the backup before a file write was aborted because the
+    /// file changed while it was being copied (its content differs when read
+    /// again, or its size or modification time differ afterwards; mode and
+    /// owner are compared only with a held handle), or the attributes could
+    /// not be checked after the copy because of a permission error. Own
+    /// variant with its own code, so that the chat card names the cause and
+    /// the sudo fallback does not start; the file was not written.
+    SftpBackupChanged(String),
+    /// Spec 0098, A4: Das Lesen eines Secrets aus dem `CredentialStore`
     /// ist mit [`crate::profiles::CredentialError::Backend`] gescheitert —
     /// der Secret-Speicher hat nicht geantwortet oder abgelehnt. Eigene
     /// Variante statt in [`Self::CredentialResolutionFailed`] verpackt, aus
@@ -145,9 +202,9 @@ pub enum SshError {
     ///
     /// 1. **Der Aufrufer muss unterscheiden können** (A4), ohne den
     ///    Fehlertext zu lesen — dasselbe Argument wie bei
-    ///    [`Self::SftpPermissionDenied`]. Seit Spec 0101 A9.1 entscheidet
-    ///    `core` den Code allerdings endgültig
-    ///    ([`crate::profiles::SECRET_STORE_FAILED`]): Er hängt nicht mehr
+    ///    [`Self::SftpPermissionDenied`]. Spec 0101 A9.1: `core` entscheidet
+    ///    den Code endgültig
+    ///    ([`crate::profiles::SECRET_STORE_FAILED`]): Er hängt nicht
     ///    am Zustand des Schlüsselbunds, weil der Speicher hinter dieser
     ///    Variante die verschlüsselte Datenbank ist.
     /// 2. **Die Variante trägt keinen freien Text** (A5). Die Nutzlast der
@@ -197,7 +254,17 @@ impl fmt::Display for SshError {
                 methods.join(" or ")
             ),
             SshError::HostKeyRejected => write!(f, "Host-Key abgelehnt"),
-            SshError::ChannelError(msg) => write!(f, "Channel-Fehler: {msg}"),
+            SshError::ChannelError(msg)
+            | SshError::SftpUnavailable(msg)
+            | SshError::ExecChannelRefused(msg)
+            | SshError::SftpNoSuchFile(msg)
+            | SshError::SftpRefused(msg) => {
+                write!(f, "Channel-Fehler: {msg}")
+            }
+            SshError::ShellUnavailable(msg) => write!(f, "Shell nicht verfügbar: {msg}"),
+            SshError::ExecUnavailable(msg) => {
+                write!(f, "Befehlsausführung nicht verfügbar: {msg}")
+            }
             SshError::Timeout => write!(f, "Zeitüberschreitung"),
             SshError::JumpHostCycle => write!(f, "zyklische Jump-Host-Kette erkannt"),
             SshError::CredentialResolutionFailed(msg) => {
@@ -209,6 +276,16 @@ impl fmt::Display for SshError {
                 f,
                 "{path} führt nicht mehr an dieselbe Stelle im gewählten Ordner; die Aktion hat dort angehalten"
             ),
+            SshError::SftpBackupSizeMismatch(msg) => {
+                write!(f, "Sicherung abgebrochen, Datei unverändert: {msg}")
+            }
+            SshError::SftpNotSent(cause) => cause.fmt(f),
+            SshError::LeftoverOnServer { cause, paths } => {
+                write!(f, "{cause} (nicht entfernt: {})", paths.join(", "))
+            }
+            SshError::SftpBackupChanged(msg) => {
+                write!(f, "Sicherung abgebrochen, Datei nicht geschrieben: {msg}")
+            }
             SshError::ConnectionRefused(msg) => write!(f, "Verbindung abgelehnt: {msg}"),
             SshError::HostNotFound(msg) => write!(f, "Host nicht gefunden: {msg}"),
             SshError::HostUnreachable(msg) => write!(f, "Host nicht erreichbar: {msg}"),
@@ -224,10 +301,10 @@ impl fmt::Display for SshError {
             // einer dreigliedrigen Kette als Erstes sichtbar ist, welcher
             // Rechner gemeint war.
             //
-            // **Seit Spec 0101 A9.1 ohne das Wort „Schlüsselbund".** Die
+            // **Ohne das Wort „Schlüsselbund" (Spec 0101 A9.1).** Die
             // Secrets liegen in der verschlüsselten Datenbank; der
-            // Schlüsselbund trägt nur noch K. Der alte Text schickte einen
-            // Nutzer bei einem Datenbankfehler in die Systemeinstellungen.
+            // Schlüsselbund trägt nur noch K. Der Text darf einen Nutzer bei
+            // einem Datenbankfehler nicht in die Systemeinstellungen schicken.
             SshError::CredentialStoreFailed { secret, hop } => {
                 if let Some(hop) = hop {
                     write!(f, "{hop}: ")?;
@@ -276,12 +353,16 @@ impl SshError {
         "SSH_AUTH_FAILED",
         "SSH_HOST_KEY_REJECTED",
         "SSH_CHANNEL_ERROR",
+        "SSH_SHELL_UNAVAILABLE",
+        "SSH_EXEC_UNAVAILABLE",
         "SSH_TIMEOUT",
         "SSH_JUMP_HOST_CYCLE",
         "SSH_CREDENTIAL_RESOLUTION_FAILED",
         "SSH_SFTP_PERMISSION_DENIED",
         "SSH_SFTP_ALREADY_EXISTS",
         "SSH_SFTP_TREE_CHANGED",
+        "SSH_SFTP_BACKUP_SIZE_MISMATCH",
+        "SSH_SFTP_BACKUP_CHANGED",
         "SSH_CONNECTION_REFUSED",
         "SSH_HOST_NOT_FOUND",
         "SSH_HOST_UNREACHABLE",
@@ -291,6 +372,41 @@ impl SshError {
         "SSH_NO_COMMON_ALGORITHM",
         SECRET_STORE_FAILED,
     ];
+
+    /// Issue #2365: entries a failed cleanup left on the server (empty for
+    /// every other error).
+    pub fn leftover_paths(&self) -> &[String] {
+        match self {
+            SshError::LeftoverOnServer { paths, .. } => paths,
+            _ => &[],
+        }
+    }
+
+    /// Marks this failure of an open for writing as one that happened before
+    /// the request was sent (issue #2270).
+    pub fn into_unsent_open(self) -> SshError {
+        SshError::SftpNotSent(Box::new(self))
+    }
+
+    /// Whether the request of this open for writing never left the app
+    /// (issue #2270).
+    pub fn is_unsent_open(&self) -> bool {
+        matches!(self, SshError::SftpNotSent(_))
+    }
+
+    /// Whether this error of an open for writing says that the server refused
+    /// it (issue #2270). Any other error of a sent open (see
+    /// [`SshError::is_unsent_open`]) may come after the server created or
+    /// emptied the file.
+    pub fn is_refused_open(&self) -> bool {
+        matches!(
+            self,
+            SshError::SftpRefused(_)
+                | SshError::SftpPermissionDenied(_)
+                | SshError::SftpNoSuchFile(_)
+                | SshError::SftpAlreadyExists(_)
+        )
+    }
 
     /// Stabiler, sprachunabhängiger Bezeichner je Fehlerart (Spec 0024,
     /// Abschnitt 5) — fürs Frontend-Mapping auf Übersetzungs-Keys. Bleibt
@@ -304,13 +420,22 @@ impl SshError {
                 "SSH_AUTH_FAILED"
             }
             SshError::HostKeyRejected => "SSH_HOST_KEY_REJECTED",
-            SshError::ChannelError(_) => "SSH_CHANNEL_ERROR",
+            SshError::ChannelError(_)
+            | SshError::SftpUnavailable(_)
+            | SshError::ExecChannelRefused(_)
+            | SshError::SftpNoSuchFile(_)
+            | SshError::SftpRefused(_) => "SSH_CHANNEL_ERROR",
+            SshError::ShellUnavailable(_) => "SSH_SHELL_UNAVAILABLE",
+            SshError::ExecUnavailable(_) => "SSH_EXEC_UNAVAILABLE",
             SshError::Timeout => "SSH_TIMEOUT",
             SshError::JumpHostCycle => "SSH_JUMP_HOST_CYCLE",
             SshError::CredentialResolutionFailed(_) => "SSH_CREDENTIAL_RESOLUTION_FAILED",
             SshError::SftpPermissionDenied(_) => "SSH_SFTP_PERMISSION_DENIED",
             SshError::SftpAlreadyExists(_) => "SSH_SFTP_ALREADY_EXISTS",
             SshError::SftpTreeChanged(_) => "SSH_SFTP_TREE_CHANGED",
+            SshError::SftpBackupSizeMismatch(_) => "SSH_SFTP_BACKUP_SIZE_MISMATCH",
+            SshError::SftpNotSent(cause) | SshError::LeftoverOnServer { cause, .. } => cause.code(),
+            SshError::SftpBackupChanged(_) => "SSH_SFTP_BACKUP_CHANGED",
             SshError::ConnectionRefused(_) => "SSH_CONNECTION_REFUSED",
             SshError::HostNotFound(_) => "SSH_HOST_NOT_FOUND",
             SshError::HostUnreachable(_) => "SSH_HOST_UNREACHABLE",
@@ -322,14 +447,12 @@ impl SshError {
             // konnten nicht aufgelöst werden".
             //
             // **Spec 0101, A9.1: `SECRET_STORE_FAILED` statt
-            // `KEYCHAIN_ACCESS_FAILED`.** Seit A9 liegen die Secrets in der
-            // verschlüsselten Datenbank, der Schlüsselbund trägt nur noch K.
-            // Damit entfällt auch die zweite Fassung: Es gibt kein
-            // `KEYCHAIN_UNAVAILABLE` mehr für diesen Fehler, weil der
-            // Zustand des Schlüsselbunds für ihn ohne Bedeutung ist — die
-            // Umdeutung in `app-logic` (Spec 0098, A2) ist ersatzlos
-            // entfallen. `core` vergibt den Code damit endgültig, und keine
-            // Schicht darüber kann ihn noch verändern.
+            // `KEYCHAIN_ACCESS_FAILED`.** Die Secrets liegen in der
+            // verschlüsselten Datenbank, der Schlüsselbund trägt nur K.
+            // Es gibt daher kein `KEYCHAIN_UNAVAILABLE` für diesen Fehler,
+            // weil der Zustand des Schlüsselbunds für ihn ohne Bedeutung ist;
+            // `app-logic` deutet ihn nicht um (Spec 0101, A9.1). `core` vergibt
+            // den Code endgültig, keine Schicht darüber verändert ihn.
             SshError::CredentialStoreFailed { .. } => SECRET_STORE_FAILED,
             SshError::KeyFileNotFound { .. } => "KEY_FILE_NOT_FOUND_ON_DEVICE",
             SshError::NoCommonAlgorithm { .. } => "SSH_NO_COMMON_ALGORITHM",
@@ -342,7 +465,7 @@ impl SshError {
     /// gemeint war.
     ///
     /// Angereichert werden **nur** [`Self::CredentialResolutionFailed`] und
-    /// (seit Spec 0098, A4) [`Self::CredentialStoreFailed`]: Jede andere
+    /// (Spec 0098, A4) [`Self::CredentialStoreFailed`]: Jede andere
     /// Variante entsteht entweder gar nicht je Hop oder trägt keine Stelle,
     /// in die etwas passte. Der stabile [`Self::code`] bleibt unverändert —
     /// das Frontend-Mapping hängt nicht am Text (Spec 0024, Abschnitt 5).
@@ -353,9 +476,8 @@ impl SshError {
     /// **Wohnt in `core`, obwohl nur `ssh-transport` sie produktiv aufruft**
     /// (`auth::name_hop`): Der Verbindungstest braucht dieselbe Benennung für
     /// Hops ab dem zweiten, die gegen einen echten Server nicht erreichbar
-    /// sind (ADR 0008, Spec 0098 §7 Ebene V1). Vorher war das dort
-    /// nachgebaut — und ein Nachbau prüft sich selbst, nicht die Produktion
-    /// (spec-reviewer Runde 1).
+    /// sind (ADR 0008, Spec 0098 §7 Ebene V1). Ein Nachbau im
+    /// Test würde sich selbst prüfen, nicht die Produktion.
     pub fn named_for_hop(self, username: &str, host: &str, port: u16) -> SshError {
         match self {
             SshError::CredentialResolutionFailed(message) => {
@@ -399,6 +521,20 @@ impl std::error::Error for SshError {}
 mod code_tests {
     use super::*;
 
+    /// Issue #2365: a leftover wrapper keeps the code of the error it wraps
+    /// and hands out the paths; every other error has none.
+    #[test]
+    fn test_leftover_wrapper_keeps_the_code_and_names_the_paths() {
+        let err = SshError::LeftoverOnServer {
+            cause: Box::new(SshError::SftpBackupSizeMismatch("x".to_string())),
+            paths: vec!["/etc/a.tmp".to_string(), "/etc/b".to_string()],
+        };
+        assert_eq!(err.code(), "SSH_SFTP_BACKUP_SIZE_MISMATCH");
+        assert_eq!(err.leftover_paths(), ["/etc/a.tmp", "/etc/b"]);
+        assert!(err.to_string().contains("/etc/a.tmp, /etc/b"), "{err}");
+        assert!(SshError::HostKeyRejected.leftover_paths().is_empty());
+    }
+
     /// Spec 0024, Abschnitt 5: Codes müssen stabil und eindeutig sein — kein
     /// Code darf für zwei unterschiedliche Fehlerarten doppelt vergeben sein.
     #[test]
@@ -408,11 +544,18 @@ mod code_tests {
             SshError::AuthenticationFailed,
             SshError::HostKeyRejected,
             SshError::ChannelError("x".to_string()),
+            // Issue #1665.
+            SshError::ShellUnavailable("x".to_string()),
+            SshError::ExecUnavailable("x".to_string()),
             SshError::Timeout,
             SshError::JumpHostCycle,
             SshError::CredentialResolutionFailed("x".to_string()),
             SshError::SftpPermissionDenied("x".to_string()),
             SshError::SftpTreeChanged("x".to_string()),
+            // Issue #1738.
+            SshError::SftpBackupSizeMismatch("x".to_string()),
+            // Issue #1790.
+            SshError::SftpBackupChanged("x".to_string()),
             SshError::ConnectionRefused("x".to_string()),
             SshError::HostNotFound("x".to_string()),
             SshError::HostUnreachable("x".to_string()),
@@ -519,8 +662,8 @@ mod code_tests {
         );
 
         // Spec 0101, A9.1: und das Wort „Schlüsselbund" steht auf diesem
-        // Weg nicht mehr im Text — der Speicher hinter dieser Variante ist
-        // seit A9 die verschlüsselte Datenbank.
+        // Weg nicht im Text — der Speicher hinter dieser Variante ist die
+        // verschlüsselte Datenbank.
         for message in [named.to_string(), unnamed.to_string()] {
             let lower = message.to_lowercase();
             assert!(

@@ -111,7 +111,7 @@ Der beim Abschneiden alter Runden eingefügte Hinweis
 ActionResult` — dieselbe Kategorie wie `CommandResult`/`ActionRejected`
 (beide ebenfalls vom Backend eingefügte, nicht vom Menschen/der KI
 stammende Einträge, beide auf der Provider-Wire-Rolle "user" abgebildet,
-s. `ai_providers::role_str`). Vermeidet außerdem, dass eine Kompaktierung
+s. `ai_providers::role_label`). Vermeidet außerdem, dass eine Kompaktierung
 ausgerechnet die einzige verbleibende `Role::User`-Nachricht entfernt, auf
 die z. B. `generate_session_title_on_disconnect`s `has_user_message`-
 Prüfung angewiesen ist.

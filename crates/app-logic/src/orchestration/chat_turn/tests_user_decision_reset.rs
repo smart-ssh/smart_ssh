@@ -93,13 +93,15 @@ async fn run_script_with(
     let confirmations = ConfirmationRegistry::new();
 
     let turn = async {
-        run_chat_turn(
+        // Boxed: the turn future is large and would otherwise inflate every
+        // caller's future past clippy's size limit.
+        Box::pin(run_chat_turn(
             &session,
             Uuid::new_v4(),
             &emitter,
             &profile_store,
             &confirmations,
-        )
+        ))
         .await;
         true
     };
@@ -128,7 +130,15 @@ async fn run_script_with(
                     Some(d) => confirmations.resolve(&id, d).unwrap(),
                     // Re-registering the key drops the waiting sender.
                     None if drop_sender => drop(confirmations.register(id)),
-                    None => {}
+                    // The 1 ms polling below would walk the paused clock to
+                    // the 3-day limit in millisecond steps; jump over it.
+                    None => {
+                        tokio::time::advance(
+                            crate::orchestration::PENDING_ACTION_CONFIRM_TIMEOUT
+                                + std::time::Duration::from_secs(1),
+                        )
+                        .await;
+                    }
                 }
             }
             // Sleeping (not yielding) lets the paused clock auto-advance
@@ -217,6 +227,7 @@ async fn test_deny_resets_the_counter() {
 async fn test_edit_then_approve_resets_the_counter() {
     assert_decision_resets(ActionUserDecision::EditThenApprove {
         command: "echo edited".to_string(),
+        shown_preview_token: None,
     })
     .await;
 }

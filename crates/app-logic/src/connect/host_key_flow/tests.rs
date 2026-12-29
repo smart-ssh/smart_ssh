@@ -39,6 +39,33 @@ async fn test_host_key_wait_times_out_as_rejection_and_cleans_up() {
     );
 }
 
+/// Issue #2044: the host-key prompt keeps its one-hour limit (the action
+/// confirmation waits three days).
+#[tokio::test(start_paused = true)]
+async fn test_issue_2044_host_key_confirmation_expires_after_one_hour() {
+    use crate::orchestration::SSH_HOST_KEY_CONFIRM_TIMEOUT;
+
+    assert_eq!(
+        SSH_HOST_KEY_CONFIRM_TIMEOUT,
+        std::time::Duration::from_secs(3600)
+    );
+    let registry: ConfirmationRegistry<SessionId, HostKeyUserDecision> =
+        ConfirmationRegistry::new();
+    let session_id = Uuid::new_v4();
+    let (generation, rx) = registry.register_tracked(session_id);
+
+    let wait = wait_for_host_key_decision(
+        &registry,
+        session_id,
+        generation,
+        rx,
+        SSH_HOST_KEY_CONFIRM_TIMEOUT,
+    );
+    let start = tokio::time::Instant::now();
+    assert_eq!(wait.await, HostKeyWait::TimedOut);
+    assert_eq!(start.elapsed(), SSH_HOST_KEY_CONFIRM_TIMEOUT);
+}
+
 #[tokio::test]
 async fn test_host_key_wait_returns_the_user_decision() {
     let registry: ConfirmationRegistry<SessionId, HostKeyUserDecision> =
@@ -225,11 +252,16 @@ fn raw_key() -> Vec<u8> {
 struct RecordingStore {
     trusted: Mutex<Vec<(String, u16, Vec<u8>)>>,
     stored: Vec<ssh_manager_core::ssh::StoredHostKeyInfo>,
+    /// What `restart_required` answers.
+    restart_required: bool,
 }
 
 impl HostKeyStore for RecordingStore {
     fn check(&self, _host: &str, _port: u16, _key: &[u8]) -> HostKeyDecision {
         HostKeyDecision::Trusted
+    }
+    fn restart_required(&self) -> bool {
+        self.restart_required
     }
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError> {
         self.trusted
@@ -255,11 +287,18 @@ struct Fixture {
     log: ConnectLog,
     session_id: SessionId,
     server_name: Option<String>,
+    recorder: std::sync::Arc<crate::pending_request_notifier::RecordingPendingRequestNotifier>,
+    notifier: std::sync::Arc<dyn crate::pending_request_notifier::PendingRequestNotifier>,
 }
 
 impl Fixture {
     fn new() -> Self {
+        let recorder: std::sync::Arc<
+            crate::pending_request_notifier::RecordingPendingRequestNotifier,
+        > = std::sync::Arc::new(Default::default());
         Self {
+            notifier: recorder.clone(),
+            recorder,
             store: RecordingStore::default(),
             confirmations: ConfirmationRegistry::new(),
             sessions: SessionManager::new(),
@@ -268,6 +307,13 @@ impl Fixture {
             session_id: Uuid::new_v4(),
             server_name: None,
         }
+    }
+
+    fn has_pending_connection(&self) -> bool {
+        self.sessions
+            .snapshot()
+            .iter()
+            .any(|entry| entry.session_id == self.session_id)
     }
 
     async fn run(
@@ -290,6 +336,7 @@ impl Fixture {
             progress: &progress,
             interactive,
             timeout,
+            pending_requests: Some(&self.notifier),
         };
         tokio::time::timeout(
             std::time::Duration::from_secs(10),
@@ -304,6 +351,11 @@ impl Fixture {
         while !self.confirmations.contains(&self.session_id) {
             tokio::task::yield_now().await;
         }
+        assert_eq!(self.recorder.pending().len(), 1, "reported while it waits");
+        assert!(
+            self.recorder.ended().is_empty(),
+            "nothing ended while the prompt waits"
+        );
         self.confirmations
             .resolve(&self.session_id, decision)
             .expect("the prompt is open");
@@ -357,6 +409,10 @@ async fn test_flow_unknown_key_trusted_stores_key_and_retries() {
     assert_eq!(events[0].1["fingerprint"], "SHA256:new");
     assert_eq!(events[1].1["reason"], "decided");
     assert!(!fx.confirmations.contains(&fx.session_id));
+    assert!(
+        !fx.has_pending_connection(),
+        "the pending connection entry is cleared"
+    );
 }
 
 #[tokio::test]
@@ -374,6 +430,43 @@ async fn test_flow_mismatch_rejected_does_not_store_key() {
     assert_eq!(events[0].1["expectedFingerprint"], "SHA256:old");
     assert_eq!(events[0].1["knownKeys"], serde_json::json!([]));
     assert_eq!(events[1].1["reason"], "decided");
+    assert!(!fx.confirmations.contains(&fx.session_id));
+    assert!(
+        !fx.has_pending_connection(),
+        "the pending connection entry is cleared"
+    );
+}
+
+#[tokio::test]
+async fn test_flow_abandoned_registration_never_trusts_and_cleans_up() {
+    let fx = Fixture::new();
+    let abandoner = async {
+        while !fx.confirmations.contains(&fx.session_id) {
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            fx.has_pending_connection(),
+            "the flow registers the pending connection while it waits"
+        );
+        // Drops the sender, as an app shutdown or a re-registration does.
+        fx.confirmations.cancel(&fx.session_id);
+    };
+    let (result, ()) = tokio::join!(
+        fx.run(true, LONG, unknown(), std::future::pending()),
+        abandoner
+    );
+    let err = result.expect_err("an abandoned wait never trusts");
+    assert_eq!(err.code, Some("SSH_CONNECTION_ABANDONED"));
+    assert!(fx.trusted().is_empty());
+    assert!(!fx.confirmations.contains(&fx.session_id));
+    assert!(
+        !fx.has_pending_connection(),
+        "the pending connection entry is cleared"
+    );
+    let events = recorded_events(&fx.emitter);
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[1].1["reason"], "abandoned");
+    assert_eq!(events[1].1["promptId"], events[0].1["promptId"]);
 }
 
 /// A changed-key prompt for a host whose stored keys all have another
@@ -419,6 +512,10 @@ async fn test_flow_timeout_is_rejection_and_emits_ended_for_its_generation() {
     assert_eq!(events[1].1["reason"], "timed_out");
     assert_eq!(events[1].1["promptId"], events[0].1["promptId"]);
     assert!(!fx.confirmations.contains(&fx.session_id));
+    assert!(
+        !fx.has_pending_connection(),
+        "the pending connection entry is cleared"
+    );
 }
 
 #[tokio::test]
@@ -432,6 +529,10 @@ async fn test_flow_cancel_while_waiting_releases_registration_and_never_trusts()
         while !fx.confirmations.contains(&fx.session_id) {
             tokio::task::yield_now().await;
         }
+        assert!(
+            fx.has_pending_connection(),
+            "the flow registers the pending connection while it waits"
+        );
         tx.send(()).unwrap();
     };
     let (result, ()) = tokio::join!(fx.run(true, LONG, unknown(), cancel), canceller);
@@ -439,6 +540,10 @@ async fn test_flow_cancel_while_waiting_releases_registration_and_never_trusts()
     assert_eq!(err.code, Some("SSH_CONNECT_CANCELLED"));
     assert!(fx.trusted().is_empty());
     assert!(!fx.confirmations.contains(&fx.session_id));
+    assert!(
+        !fx.has_pending_connection(),
+        "the pending connection entry is cleared"
+    );
     let events = recorded_events(&fx.emitter);
     assert_eq!(events.len(), 2);
     assert_eq!(events[1].0, "host-key-verification-ended");
@@ -455,6 +560,25 @@ async fn test_flow_automatic_reconnect_stops_without_prompting() {
     assert!(fx.trusted().is_empty());
     assert!(fx.event_names().is_empty());
     assert!(!fx.confirmations.contains(&fx.session_id));
+}
+
+/// Issue #2036: while the store cannot show what is stored, neither the
+/// "changed key" dialog nor the trust prompt appears; the connect ends with the
+/// restart notice, interactive or not, and nothing is trusted.
+#[tokio::test]
+async fn test_flow_store_needing_a_restart_refuses_with_its_own_code() {
+    for interactive in [true, false] {
+        let mut fx = Fixture::new();
+        fx.store.restart_required = true;
+        let err = fx
+            .run(interactive, LONG, mismatch(), std::future::pending())
+            .await
+            .expect_err("no prompt while the store is unreadable");
+        assert_eq!(err.code, Some(HOST_KEYS_RESTART_REQUIRED));
+        assert!(fx.trusted().is_empty());
+        assert!(fx.event_names().is_empty(), "no dialog is opened");
+        assert!(!fx.confirmations.contains(&fx.session_id));
+    }
 }
 
 fn chain() -> Vec<(String, u16, String)> {
@@ -497,4 +621,129 @@ async fn test_flow_passes_the_hop_name_to_the_prompt_event() {
     );
     let _ = result;
     assert_eq!(recorded_events(&fx.emitter)[0].1["serverName"], "bastion");
+}
+
+/// Issue #1709: exactly one `request_pending` and one `request_ended` per
+/// prompt, for a decision, a reject, an abandon and a timeout.
+mod pending_request_reports {
+    use super::*;
+    use crate::pending_request_notifier::{PendingRequestKind, RequestSource};
+
+    fn assert_reported_once(fx: &Fixture) {
+        let pending = fx.recorder.pending();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].kind, PendingRequestKind::HostKey);
+        assert_eq!(pending[0].source, RequestSource::App);
+        assert_eq!(pending[0].tab, Some(fx.session_id));
+        assert_eq!(pending[0].server_name, HOST, "falls back to the host");
+        assert_eq!(fx.recorder.ended(), vec![pending[0].id]);
+    }
+
+    #[tokio::test]
+    async fn test_host_key_trusted_reports_pending_and_ended_once() {
+        let fx = Fixture::new();
+        let (result, ()) = tokio::join!(
+            fx.run(true, LONG, unknown(), std::future::pending()),
+            fx.answer(HostKeyUserDecision::Trust),
+        );
+        result.expect("trust");
+        assert_reported_once(&fx);
+    }
+
+    #[tokio::test]
+    async fn test_host_key_rejected_reports_pending_and_ended_once() {
+        let fx = Fixture::new();
+        let (result, ()) = tokio::join!(
+            fx.run(true, LONG, unknown(), std::future::pending()),
+            fx.answer(HostKeyUserDecision::Reject),
+        );
+        result.expect_err("reject");
+        assert_reported_once(&fx);
+    }
+
+    #[tokio::test]
+    async fn test_host_key_timeout_reports_ended() {
+        let fx = Fixture::new();
+        let result = fx
+            .run(
+                true,
+                std::time::Duration::from_millis(20),
+                unknown(),
+                std::future::pending(),
+            )
+            .await;
+        result.expect_err("timeout");
+        assert_reported_once(&fx);
+    }
+
+    #[tokio::test]
+    async fn test_automatic_reconnect_reports_nothing() {
+        let fx = Fixture::new();
+        fx.run(false, LONG, unknown(), std::future::pending())
+            .await
+            .expect_err("no prompt");
+        assert!(fx.recorder.calls().is_empty());
+    }
+}
+
+/// Issue #2364: an answer carries the id of the prompt it was given for.
+#[tokio::test]
+async fn test_issue_2364_answer_with_the_pending_prompt_id_trusts_it() {
+    let registry: ConfirmationRegistry<SessionId, HostKeyUserDecision> =
+        ConfirmationRegistry::new();
+    let session_id = Uuid::new_v4();
+    let (generation, rx) = registry.register_tracked(session_id);
+
+    answer_host_key_prompt(
+        &registry,
+        session_id,
+        generation.as_u64(),
+        HostKeyUserDecision::Trust,
+    )
+    .unwrap();
+
+    assert_eq!(rx.await.unwrap(), HostKeyUserDecision::Trust);
+}
+
+/// Issue #2364: an answer to a replaced prompt trusts nothing and leaves
+/// the newer prompt pending; that one can still be answered afterwards.
+#[tokio::test]
+async fn test_issue_2364_answer_to_a_replaced_prompt_is_refused_and_current_stays_answerable() {
+    let registry: ConfirmationRegistry<SessionId, HostKeyUserDecision> =
+        ConfirmationRegistry::new();
+    let session_id = Uuid::new_v4();
+    let (old, old_rx) = registry.register_tracked(session_id);
+    let (current, current_rx) = registry.register_tracked(session_id);
+    assert_ne!(old, current);
+    // The replaced waiter ends without an answer.
+    assert!(old_rx.await.is_err());
+
+    let err = answer_host_key_prompt(
+        &registry,
+        session_id,
+        old.as_u64(),
+        HostKeyUserDecision::Trust,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, Some(HOST_KEY_PROMPT_SUPERSEDED));
+    assert!(registry.contains(&session_id), "current prompt stays");
+
+    answer_host_key_prompt(
+        &registry,
+        session_id,
+        current.as_u64(),
+        HostKeyUserDecision::Trust,
+    )
+    .unwrap();
+    assert_eq!(current_rx.await.unwrap(), HostKeyUserDecision::Trust);
+}
+
+/// Issue #2364: with nothing pending the code stays `CONFIRMATION_NOT_PENDING`.
+#[test]
+fn test_issue_2364_answer_without_a_pending_prompt_keeps_its_code() {
+    let registry: ConfirmationRegistry<SessionId, HostKeyUserDecision> =
+        ConfirmationRegistry::new();
+    let err = answer_host_key_prompt(&registry, Uuid::new_v4(), 0, HostKeyUserDecision::Trust)
+        .unwrap_err();
+    assert_eq!(err.code, Some("CONFIRMATION_NOT_PENDING"));
 }

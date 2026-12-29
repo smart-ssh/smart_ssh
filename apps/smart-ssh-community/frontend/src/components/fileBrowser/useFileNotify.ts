@@ -12,8 +12,19 @@ function revealLabelKey(): TranslationKey {
   return "fileToasts.revealFileManager";
 }
 
+/** Shows a success toast (`modeSuffix` appended); `action` adds a "reveal in file manager" button. */
 export type NotifyOk = (key: TranslationKey, options: Record<string, unknown>, action?: () => void) => void;
+/** Shows an error toast for a failed action on `name`; ends elevated mode visibly if its channel is gone. */
 export type NotifyFailed = (key: TranslationKey, name: string, err: unknown) => void;
+
+const TRANSLATED_CODES = new Set<string | null | undefined>([
+  "SSH_SFTP_TREE_CHANGED",
+  "SFTP_UPLOAD_FOLDER_NOT_PRIVATE",
+  "EDIT_COPY_PROGRAM_REFUSED",
+  "EDIT_COPY_PROGRAM_TYPE",
+  "EDIT_COPY_NO_PROGRAM",
+  "SFTP_FILE_NAME_CONTROL_CHAR",
+]);
 
 /**
  * Spec 0067, Teil B: every file action reports its result as a toast. Only
@@ -35,17 +46,21 @@ export function useFileNotify(
       action: action ? { label: t(revealLabelKey()), onClick: action } : undefined,
     });
   const notifyFailed: NotifyFailed = (key, name, err) => {
-    // Issue #622: a stopped operation is not an error — its row shows the state.
+    // A stopped operation is not an error — its row shows the state.
     if (commandErrorCode(err) === "FILE_OPERATION_STOPPED") return;
-    // Spec 0054, part 3: "the tree changed" is shown in the user's language.
+    // Spec 0054: the codes in TRANSLATED_CODES (stopped tree, refused upload,
+    // refused program, file name with a control character) are shown in the
+    // user's language; other errors by the backend's message.
     const code = commandErrorCode(err);
-    const reason =
-      code === "SSH_SFTP_TREE_CHANGED"
-        ? translateErrorCode(t, code, commandErrorMessage(err))
-        : commandErrorMessage(err);
+    const reason = TRANSLATED_CODES.has(code)
+      ? translateErrorCode(t, code, commandErrorMessage(err))
+      : commandErrorMessage(err);
     showToast({
       kind: "error",
-      message: t(key, { name, reason }) + modeSuffix,
+      // The refused upload advises uploading without elevated rights, so the
+      // "(as root)" suffix would contradict it.
+      message:
+        t(key, { name, reason }) + (code === "SFTP_UPLOAD_FOLDER_NOT_PRIVATE" ? "" : modeSuffix),
     });
     // Spec 0067, A5: ist der erhöhte Kanal inzwischen weg (z. B. nach einem
     // Verbindungsabbruch), wird der Modus sichtbar beendet statt weiter

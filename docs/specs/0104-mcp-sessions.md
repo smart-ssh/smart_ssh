@@ -19,8 +19,9 @@ Früher Ist-Stand vor dieser Spec; kein Verhalten.
 
 ## 2. MCP-Sitzung
 
-- **Schlüssel:** (Server, MCP-Client). Der Client ist der beim
-  MCP-Verbindungsaufbau übermittelte Name (`clientInfo.name`), ohne
+- **Schlüssel:** (Server, MCP-Client). Der Client ist der vom
+  MCP-Client übermittelte Name (`clientInfo.name`: beim Verbindungsaufbau
+  bzw. bei Revision 2026-07-28 in den Metadaten jeder Anfrage), ohne
   Leerraum am Rand. Clients ohne Namen teilen sich je Server eine Sitzung,
   weil die App sie nicht unterscheiden kann.
 - **Länge des Client-Namens:** höchstens 64 Zeichen. Ein längerer Name wird
@@ -50,6 +51,20 @@ Früher Ist-Stand vor dieser Spec; kein Verhalten.
   Schlüssels, solange sie verbunden ist. Ist die Verbindung abgerissen oder
   die Sitzung weg, legt die nächste Anfrage eine neue an. Ein noch offener
   alter Tab bleibt bis zum Schließen als MCP-Tab gekennzeichnet.
+- **Erweiterungen unterscheiden Sitzungen.** Eine MCP-Erweiterung bekommt
+  mit jedem Aufruf neben dem Schlüssel eine undurchsichtige, vergleichbare
+  Kennung der geöffneten Sitzung. Sie ist für alle Aufrufe derselben
+  Sitzung gleich (auch für einen Befehl, der in ihr bestätigt wurde und erst
+  nach dem Schließen endet, und für die Meldung „Sitzung geschlossen“) und
+  unterscheidet sich nach Schließen und erneutem Öffnen durch denselben
+  Client auf demselben Server, obwohl der Schlüssel gleich ist. Aufrufe ohne geöffnete
+  Sitzung (kein Server genannt oder keine Sitzung zustande gekommen) haben
+  keine Kennung. Ein Aufruf wird erst als
+  Aufgabe beantwortet, wenn seine Sitzung geöffnet ist; die Bestätigungsfrist
+  gilt auch für dieses Warten, und ohne Sitzung läuft der Aufruf wie ohne
+  Aufgaben weiter. Beim Schließen einer Sitzung verfallen ihre Aufgaben, auch
+  eine, die erst danach beantwortet würde; Aufgaben einer neueren Sitzung
+  desselben Schlüssels bleiben. Ohne Erweiterungen ändert sich nichts.
 - **Gleichzeitige Anfragen** desselben Schlüssels bauen genau eine
   Verbindung auf; die spätere wartet auf die erste. Andere Schlüssel
   (anderer Server oder Client) warten nicht, auch nicht auf einen offenen
@@ -122,6 +137,11 @@ Früher Ist-Stand vor dieser Spec; kein Verhalten.
   Nutzer-Tabs fragt die Oberfläche vor dem Schließen nach (Spec 0017). War
   die Bestätigung schon entschieden, ändert das Schließen nichts daran.
 
+- Beim Schließen eines MCP-Tabs fragt die App die KI nie nach einem
+  Notiz-Vorschlag (Spec 0010) und zeigt auch den Kürzungs-Hinweis für große
+  Notizen (Spec 0057, §4.2) nicht; die Titelvergabe (Spec 0034) bleibt
+  unberührt.
+
 ## 6. Sicherheitszusagen
 
 - Jede MCP-Aktion läuft über denselben Pfad wie bisher: erzwungene
@@ -154,6 +174,8 @@ Früher Ist-Stand vor dieser Spec; kein Verhalten.
   getrennt; zwei gleichzeitige Anfragen desselben Schlüssels bauen genau
   eine Verbindung auf, andere Schlüssel warten nicht.
 - Nutzer-Eingaben werden nur für MCP-Sitzungen abgelehnt.
+- Schließen eines MCP-Tabs mit ausgeführten Befehlen: keine Notiz-Anfrage,
+  weder Notiz- noch Kürzungs-Vorschlag.
 - Ein zu langer Client-Name wird gekürzt, Namen mit gleichem Anfang bis
   zur Grenze ergeben denselben Schlüssel, Multi-Byte-Namen führen nicht zum
   Absturz. Bei erreichter Höchstzahl: Fehler, kein Eintrag, kein Tab;

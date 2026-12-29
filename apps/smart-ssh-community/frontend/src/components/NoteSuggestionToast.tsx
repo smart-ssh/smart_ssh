@@ -48,10 +48,8 @@ function noteUpdateOf(event: NoteUpdateSuggestedEvent) {
   return "ProposeNoteUpdate" in event.action ? event.action.ProposeNoteUpdate : null;
 }
 
-/** Spec 0023, Abschnitt 3/4: prominenter Titel statt der früheren
- * "dieser Server"/"dessen Gruppe"-Formulierung, die stillschweigend
- * annahm, der Nutzer habe gerade den betroffenen Server offen — genau die
- * Annahme, die den gemeldeten Bug verursacht hat. Gruppen-Vorschläge
+/** Spec 0023, Abschnitt 3/4: prominenter Titel, der den betroffenen Server bzw.
+ * die Gruppe nennt, statt anzunehmen, der Nutzer habe ihn gerade offen. Gruppen-Vorschläge
  * bekommen bewusst das eigene Wort "Gruppen-Notiz-Vorschlag" (nicht
  * "Server-Notiz-Vorschlag für 'X'"), um die Verwechslungsgefahr auf der
  * Server-vs-Gruppe-Achse zu vermeiden. */

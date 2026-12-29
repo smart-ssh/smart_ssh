@@ -17,15 +17,24 @@ use sqlx::Row;
 use uuid::Uuid;
 use zeroize::Zeroize;
 
-/// The reserved `secrets` entry that holds the host keys of an import whose
-/// database transaction has committed but whose host-key file is not yet
-/// written (Spec 0109, I5). Device state: never part of a snapshot.
-pub const PENDING_HOST_KEYS_REF: &str = "app:pending_host_keys";
+use crate::security_store::{self, HostKeyRecord};
 
 /// Whether a `secrets` reference belongs to the backup content (C1): the
 /// credentials of servers and AI providers.
 pub fn is_content_secret_ref(owner_ref: &str) -> bool {
     owner_ref.starts_with("server:") || owner_ref.starts_with("ai-provider:")
+}
+
+/// The owner a `secrets` reference names: the kind before the first colon and
+/// the UUID in the segment after it, parsed with `Uuid::parse_str`.
+/// The deletion of an AI provider uses this rule to find its keys. It is
+/// deliberately wider than what backup validation keeps for an AI provider
+/// (Spec 0109 C5: exactly `ai-provider:<id>`), so a delete removes at least
+/// everything validation treats as owned, plus any other spelling of the id.
+pub(crate) fn secret_owner(owner_ref: &str) -> Option<(&str, Uuid)> {
+    let (kind, rest) = owner_ref.split_once(':')?;
+    let owner = Uuid::parse_str(rest.split(':').next().unwrap_or("")).ok()?;
+    Some((kind, owner))
 }
 
 /// The reserved `secrets` entry that holds the backup key (K4).
@@ -38,6 +47,10 @@ pub enum BackupStoreError {
     Database(&'static str),
     #[error("the data contains a value the backup format cannot hold ({0})")]
     Data(&'static str),
+    /// The import's precondition did not hold on the data read inside the
+    /// transaction; nothing was written.
+    #[error("the local data changed since the import was prepared")]
+    Changed,
 }
 
 fn kind(err: &sqlx::Error) -> BackupStoreError {
@@ -83,37 +96,6 @@ pub struct GroupRow {
     pub is_copy: bool,
 }
 
-/// Row of `servers`. `auth_method` is the stored JSON text, as is (C3:
-/// a key file is exported as the path the record holds). `is_copy` as for
-/// [`GroupRow`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ServerRow {
-    pub id: Uuid,
-    pub name: String,
-    pub host: String,
-    pub port: u16,
-    pub username: String,
-    pub group_id: Option<Uuid>,
-    pub auth_method: String,
-    pub notes: String,
-    pub jump_host_id: Option<Uuid>,
-    pub created_at: String,
-    pub updated_at: String,
-    pub post_ingest_policy: String,
-    pub ai_injection_check_enabled: bool,
-    pub sftp_server_path: Option<String>,
-    pub start_directory: Option<String>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub is_copy: bool,
-    /// Backups made before issue #1194 lack the field: restore as allowed.
-    #[serde(default = "default_true")]
-    pub elevation_allowed: bool,
-}
-
-fn default_true() -> bool {
-    true
-}
-
 rows! {
     /// Row of `server_tags`.
     TagRow { server_id: Uuid, tag: String }
@@ -129,16 +111,14 @@ rows! {
         editor_type: String, ai_provider: Option<String>,
         ai_model: Option<String>, created_at: String,
     }
-    /// Row of `ai_provider_configs`.
-    AiProviderRow {
-        id: Uuid, provider_type: String, display_name: String,
-        base_url: Option<String>, model: String,
-        supports_native_tool_calling: bool, credential_ref: String,
-        is_active: bool, created_at: String, updated_at: String,
-        extra_headers: String, attestation_url: Option<String>,
-        max_tokens_override: Option<i64>, web_research_enabled: bool,
-    }
 }
+
+mod ai_provider_row;
+mod import_plan;
+pub use ai_provider_row::AiProviderRow;
+pub use import_plan::{ArchiveCounts, ArchiveOutcome, ImportPlan};
+mod server_row;
+pub use server_row::ServerRow;
 
 /// Row of `secrets` (`value` is cleared when dropped).
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -170,6 +150,10 @@ pub struct DatabaseSnapshot {
     pub notes: Vec<NoteRevisionRow>,
     pub ai_providers: Vec<AiProviderRow>,
     pub secrets: Vec<SecretRow>,
+    /// The security settings (`security_settings` table, JSON text values).
+    /// `None` when the source has no such section (an older backup): an
+    /// import then leaves the local settings as they are.
+    pub security_settings: Option<Vec<SecuritySettingRow>>,
 }
 
 /// Pool-backed access for the backup feature. Cheap to clone.
@@ -217,7 +201,8 @@ impl SqliteBackupStore {
         Ok(row.map(SecretString::from))
     }
 
-    /// Writes (or replaces) the backup key blob.
+    /// Writes (or replaces) the backup key blob. Callers hold [`Self::lock_key`]
+    /// around a read-modify-write.
     pub async fn store_backup_key(&self, blob: &SecretString) -> Result<(), BackupStoreError> {
         let mut conn = self.pool.acquire().await.map_err(|e| kind(&e))?;
         upsert_secret(
@@ -309,6 +294,7 @@ where
                 start_directory: r.get("start_directory"),
                 is_copy: r.get("is_copy"),
                 elevation_allowed: r.get("elevation_allowed"),
+                file_transfer_only: r.get("file_transfer_only"),
             });
         }
         between("servers").await;
@@ -395,12 +381,14 @@ where
                 attestation_url: r.get("attestation_url"),
                 max_tokens_override: r.get("max_tokens_override"),
                 web_research_enabled: r.get("web_research_enabled"),
+                extension_kind: r.get("extension_kind"),
+                extension_settings: r.get("extension_settings"),
             });
         }
         between("ai_provider_configs").await;
 
-        // C2: the backup key (and the database root key's reference) are not
-        // content. Of the rest, the local pseudo-server's slots are skipped.
+        // C2: the local pseudo-server's slots are skipped; of the rest only
+        // content references are exported (see below).
         let local_prefix = format!("server:{nil}:");
         let rows = sqlx::query("SELECT ref, value FROM secrets ORDER BY ref")
             .fetch_all(&mut *conn)
@@ -409,7 +397,8 @@ where
         for r in &rows {
             let owner_ref: String = r.get("ref");
             // Positive list: only credentials of servers and AI providers are
-            // content. `app:` and `mcp:` entries are device state (C2, I9).
+            // content. `app:` entries (backup key) and
+            // `mcp:` entries are device state (C2, I9).
             if owner_ref.starts_with(&local_prefix) || !is_content_secret_ref(&owner_ref) {
                 continue;
             }
@@ -420,38 +409,11 @@ where
         }
         between("secrets").await;
 
+        snap.security_settings = security_settings::read_if_moved(&mut *conn).await?;
+        between("security_settings").await;
+
         Ok(snap)
     }
-}
-
-/// What an import writes (Spec 0109, I4, I5). The content is already
-/// validated by the caller.
-pub struct ImportPlan {
-    /// The content to import, with the IDs from the file.
-    pub data: DatabaseSnapshot,
-    /// Base name of the "Previous data" folder (the store appends ` (2)`,
-    /// ` (3)` … when a top-level folder of that name exists); `None` when the local data is empty
-    /// (I2) and nothing has to be kept.
-    pub archive_folder: Option<String>,
-    /// Timestamp (RFC 3339) for the rows created for the archive.
-    pub now: String,
-    /// JSON of the host keys to write after the commit (I5).
-    pub pending_host_keys: String,
-}
-
-/// Counts of what the archive step moved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ArchiveCounts {
-    pub servers: usize,
-    pub groups: usize,
-}
-
-/// What the archive step reports back.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ArchiveOutcome {
-    pub counts: ArchiveCounts,
-    /// The folder name actually used.
-    pub folder_name: Option<String>,
 }
 
 fn new_id() -> Uuid {
@@ -459,40 +421,32 @@ fn new_id() -> Uuid {
 }
 
 impl SqliteBackupStore {
-    /// The host keys of an import that committed but did not reach their
-    /// file yet (I5), if any.
-    pub async fn pending_host_keys(&self) -> Result<Option<String>, BackupStoreError> {
-        sqlx::query_scalar("SELECT value FROM secrets WHERE ref = ?")
-            .bind(PENDING_HOST_KEYS_REF)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(|e| kind(&e))
-    }
-
-    /// Removes the pending marker once the host-key file is written.
-    pub async fn clear_pending_host_keys(&self) -> Result<(), BackupStoreError> {
-        sqlx::query("DELETE FROM secrets WHERE ref = ?")
-            .bind(PENDING_HOST_KEYS_REF)
-            .execute(&self.pool)
-            .await
-            .map_err(|e| kind(&e))?;
-        Ok(())
-    }
-
-    /// Replaces the local data with `plan.data` in **one** transaction (I5).
+    /// Replaces the local data with `plan.data` in **one** transaction (I5):
+    /// the current servers and groups are first copied into the archive folder
+    /// (when `plan.archive_folder` is set), then everything but the local
+    /// pseudo-server's rows and the device state is replaced, and so are the
+    /// trusted host keys.
     pub async fn apply_import(
         &self,
         plan: &ImportPlan,
     ) -> Result<ArchiveOutcome, BackupStoreError> {
-        self.apply_import_with(plan, &mut |_| false).await
+        self.apply_import_with(plan, &|_| true, &mut |_| false)
+            .await
     }
 
     /// As [`Self::apply_import`]; `abort_after` is asked after each step
     /// ("archive", "replace") and aborts the transaction when it returns
     /// `true` (tests inject a failure there).
+    ///
+    /// `precondition` sees the content read inside the transaction, before
+    /// anything is written; when it returns `false` the result is
+    /// [`BackupStoreError::Changed`] and nothing was written. It binds the
+    /// import to the state the user confirmed (what is replaced, which security
+    /// settings change), which a check made before the transaction cannot.
     pub async fn apply_import_with(
         &self,
         plan: &ImportPlan,
+        precondition: &(dyn Fn(&DatabaseSnapshot) -> bool + Sync),
         abort_after: &mut (dyn FnMut(&'static str) -> bool + Send),
     ) -> Result<ArchiveOutcome, BackupStoreError> {
         let mut tx = self.pool.begin().await.map_err(|e| kind(&e))?;
@@ -503,6 +457,9 @@ impl SqliteBackupStore {
             .await
             .map_err(|e| kind(&e))?;
         let current = read_in(&mut *conn, &mut |_| async {}).await?;
+        if !precondition(&current) {
+            return Err(BackupStoreError::Changed);
+        }
         let mut outcome = ArchiveOutcome::default();
         let mut moved = DatabaseSnapshot::default();
 
@@ -550,14 +507,16 @@ impl SqliteBackupStore {
         // The moved copies (new IDs), then the file's content (its IDs).
         insert_owned_rows(&mut *conn, &moved).await?;
         insert_all(&mut *conn, &plan.data).await?;
+        // Security settings are replaced wholesale, and only when the backup
+        // carries them (an older backup leaves the local ones alone).
+        if let Some(settings) = &plan.data.security_settings {
+            security_settings::replace(&mut *conn, settings).await?;
+        }
 
-        upsert_secret(
-            &mut *conn,
-            PENDING_HOST_KEYS_REF,
-            &plan.pending_host_keys,
-            &plan.now,
-        )
-        .await?;
+        // The trusted host keys go in the same transaction: all or nothing.
+        security_store::replace_host_keys_in(&mut *conn, &plan.host_keys)
+            .await
+            .map_err(|_| BackupStoreError::Database("host keys"))?;
         if abort_after("replace") {
             return Err(BackupStoreError::Database("aborted"));
         }
@@ -580,18 +539,22 @@ impl SqliteBackupStore {
     }
 
     /// Applies a change set in **one** transaction (issue #670). Inside the
-    /// transaction the current content is read and handed to `build`, which
-    /// returns the complete target content (and, if host keys change, the
-    /// JSON for the pending marker, I5) or refuses it. Rows are then
-    /// inserted, updated and deleted to make the tables equal the target; the
-    /// pseudo-server's rows and the device state are never touched. Any
-    /// failure, including `build`'s, rolls everything back.
+    /// transaction the current content and the trusted host keys are read
+    /// and handed to `build`, which returns the complete target content, plus
+    /// the complete set of trusted keys when they change (written in the same
+    /// transaction, I5), or refuses it. Rows are then inserted, updated and
+    /// deleted to make the tables equal the target; the pseudo-server's rows
+    /// and the device state are never touched. Any failure, including
+    /// `build`'s, rolls everything back.
     ///
     /// `abort_after` is asked after "upsert" and "delete" and aborts the
     /// transaction when it returns `true` (tests inject a failure there).
     pub async fn apply_changes_with<E>(
         &self,
-        build: impl FnOnce(&DatabaseSnapshot) -> Result<(DatabaseSnapshot, Option<String>), E>,
+        build: impl FnOnce(
+            &DatabaseSnapshot,
+            &[HostKeyRecord],
+        ) -> Result<(DatabaseSnapshot, Option<Vec<HostKeyRecord>>), E>,
         now: &str,
         abort_after: &mut (dyn FnMut(&'static str) -> bool + Send),
     ) -> Result<(), E>
@@ -605,14 +568,19 @@ impl SqliteBackupStore {
             .await
             .map_err(|e| kind(&e))?;
         let current = read_in(&mut *conn, &mut |_| async {}).await?;
-        let (target, pending_host_keys) = build(&current)?;
+        let stored_keys = security_store::host_keys_in(&mut *conn)
+            .await
+            .map_err(|_| BackupStoreError::Database("host keys"))?;
+        let (target, host_keys) = build(&current, &stored_keys)?;
         write_difference(&mut *conn, &current, &target, now).await?;
         if abort_after("upsert") {
             return Err(BackupStoreError::Database("aborted").into());
         }
         delete_difference(&mut *conn, &current, &target).await?;
-        if let Some(json) = pending_host_keys {
-            upsert_secret(&mut *conn, PENDING_HOST_KEYS_REF, &json, now).await?;
+        if let Some(records) = &host_keys {
+            security_store::replace_host_keys_in(&mut *conn, records)
+                .await
+                .map_err(|_| BackupStoreError::Database("host keys"))?;
         }
         if abort_after("delete") {
             return Err(BackupStoreError::Database("aborted").into());
@@ -623,8 +591,8 @@ impl SqliteBackupStore {
     }
 }
 
-/// Inserts new rows and updates changed ones, parents before children is not
-/// needed: references are checked at commit.
+/// Inserts rows that are new in `target` and updates changed ones (upsert).
+/// No parent-before-child order is needed: references are checked at commit.
 async fn write_difference(
     conn: &mut sqlx::SqliteConnection,
     current: &DatabaseSnapshot,
@@ -965,8 +933,8 @@ async fn archive(
                 .and_then(|g| group_map.get(&g).copied())
                 .unwrap_or(folder_id),
         );
-        // The nil (local) server cannot be a jump host target in a snapshot;
-        // an unknown target keeps its value.
+        // A jump host outside the archived set (e.g. the local pseudo-server,
+        // which is never in a snapshot) keeps its id.
         copy.jump_host_id = s
             .jump_host_id
             .map(|j| server_map.get(&j).copied().unwrap_or(j));
@@ -1051,8 +1019,10 @@ async fn archive(
 
 type Conn = sqlx::SqliteConnection;
 type Res = Result<(), BackupStoreError>;
-/// One writer per table: plain `INSERT` (a conflict fails) or, with `upsert`,
-/// `ON CONFLICT(<first col>) DO UPDATE SET c = excluded.c, …` on every other column.
+
+/// Builds the `INSERT` for a table writer: plain (a conflict fails) or, with
+/// `upsert`, `ON CONFLICT(<first col>) DO UPDATE SET c = excluded.c, …` on
+/// every other column. `cols` is a `", "`-separated list, the key column first.
 fn insert_sql(table: &str, cols: &str, upsert: bool) -> sqlx::AssertSqlSafe<String> {
     let cols: Vec<&str> = cols.split(", ").collect();
     let marks = vec!["?"; cols.len()].join(", ");
@@ -1111,7 +1081,10 @@ async fn write_rule(conn: &mut Conn, r: &RuleRow, upsert: bool) -> Res {
         .bind(&r.pattern_value)
         .bind(&r.action)
         .bind(&r.scope_type)
-        .bind(&r.scope_value)
+        .bind(crate::store::canonical_scope_value(
+            &r.scope_type,
+            r.scope_value.as_deref(),
+        ))
         .bind(r.priority)
         .bind(&r.created_at)
         .bind(&r.updated_at)
@@ -1203,5 +1176,7 @@ async fn insert_all(
     }
     Ok(())
 }
+mod security_settings;
+pub use security_settings::SecuritySettingRow;
 #[cfg(test)]
 mod tests_insert_sql;

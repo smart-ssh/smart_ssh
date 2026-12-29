@@ -1,13 +1,11 @@
 //! Kernschleife eines Chat-Turns (Spec 0007, Abschnitt 6) — s. Moduldoc in
-//! `orchestration.rs` für den vollständigen Kontext (Spec 0083: reine
-//! Verschiebung aus `orchestration.rs`, keine Verhaltensänderung).
+//! `orchestration.rs` für den vollständigen Kontext.
 
 use futures::StreamExt;
-use uuid::Uuid;
 
 use ssh_manager_core::ai::{
-    redact_web_activity, AiError, AiEvent, ChatMessage, InvalidToolCallReason, MessageContent,
-    OutputRedactor, RedactedContext, RejectionReason, Role, SessionContext, WebActivity,
+    AiError, AiEvent, ChatMessage, ChatRound, InvalidToolCallReason, MessageContent,
+    OutputRedactor, RedactedContext, RejectionReason, Role, SessionContext,
 };
 use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
@@ -18,16 +16,22 @@ use crate::events::{
     emit_chat_auto_continuation_limit_reached, emit_chat_auto_continuation_started,
     emit_chat_error, emit_chat_queued_messages_sent, emit_chat_response_cancelled,
     emit_chat_response_empty, emit_chat_response_refused, emit_chat_response_truncated,
-    emit_chat_text_delta, emit_chat_web_activity, emit_chat_web_research_unavailable, EventEmitter,
+    emit_chat_text_delta, emit_chat_web_research_unavailable, EventEmitter,
 };
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
 pub(super) use self::activity_funnel::emit_activity_event;
 use super::action_exec::handle_action_proposed;
+// Reached by the test modules through `use super::*`.
+#[cfg(test)]
+use super::action_exec::NoApprovalObserver;
 use super::notes::handle_document_generated;
 
 mod activity_funnel;
+mod request_trace;
+pub(crate) use self::request_trace::TOTAL_REQUEST_DEADLINE;
+use self::request_trace::{RequestTrace, UserApproval};
 mod activity_redaction;
 
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
@@ -41,16 +45,23 @@ mod tests_compaction;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
-mod tests_continuation;
+mod tests_summary_fence;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
-mod tests_user_decision_reset;
+mod tests_summary_reuse_redaction;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_continuation;
+#[cfg(test)]
+mod tests_extension_content;
 #[cfg(test)]
 mod tests_rounds;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
-mod tests_extension_content;
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_user_decision_reset;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
@@ -62,8 +73,11 @@ mod tests_invalid_tool_call;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
-mod tests_web;
+mod tests_provider_notices;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_web;
 #[cfg(test)]
 mod tests_web_research_rejected;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
@@ -77,75 +91,66 @@ mod tests_usage;
 // Issue #833: every request is redacted by `RedactedContext::seal`.
 #[cfg(test)]
 mod tests_redacted_send;
+// Issue #1638: every request carries its purpose and the saved chat id.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_request_meta;
 
-/// Sicherheitsgrenze gegen eine KI, die in jeder Folgerunde erneut eine
-/// Aktion vorschlägt, die wieder ausgeführt/abgelehnt/blockiert wird — ohne
-/// diese Grenze könnte `run_chat_turn` sonst unbegrenzt weiterlaufen (Spec
-/// 0021, Abschnitt 4: "Default-Limit 10"). Pro ursprünglicher
-/// Nutzer-Nachricht: da diese Konstante nur die lokale `for`-Schleife in
-/// [`run_chat_turn`] begrenzt und jeder Aufruf von `send_chat_message` (=
-/// jede neue Nutzer-Nachricht) `run_chat_turn` frisch aufruft, ist kein
-/// zusätzlicher, persistenter Zähler nötig — "Zähler wird bei neuer
-/// Nachricht zurückgesetzt" (Spec 0021, Abschnitt 4) ergibt sich bereits
-/// aus dieser Struktur von selbst.
+/// Safety cap against an AI that proposes another action in every follow-up
+/// round, which is then executed/rejected/blocked again; without it
+/// `run_chat_turn` could run forever (Spec 0021, section 4: fixed at 10, not
+/// configurable). It bounds the rounds since the last user involvement: the counter
+/// lives in the `loop` of [`run_chat_turn`], starts at zero with every call
+/// (= every new user message), and is reset by a confirmation decision of the
+/// user and by queued user messages injected before a round.
 ///
-/// War vor Spec 0021 auf 25 gesetzt (ursprünglich 8, dann erhöht — s.
-/// `docs/adr/0014-automatic-followup-round-after-executed-action.md`), weil
-/// mehrstufige, aber legitime Admin-Aufgaben mit vielen tatsächlich
-/// ausgeführten Schritten sonst zu früh abbrachen. Spec 0021 zählt jetzt
-/// aber **jeden** der vier Ausgänge als Runde, nicht nur ausgeführte
-/// Aktionen (s. Moduldoc) — eine abgelehnte/blockierte Runde beendet sich
-/// selbst quasi sofort (kein Warten auf einen entfernten Prozess), sodass
-/// dieselbe 25er-Großzügigkeit hier nicht mehr nötig ist, um legitime
-/// mehrstufige Aufgaben nicht vorzeitig abzuwürgen. Zusätzlich lässt sich
-/// eine Kette jetzt jederzeit manuell stoppen (Abschnitt 5) statt nur auf
-/// diesen Zähler angewiesen zu sein — das Erreichen des Caps ist ohnehin
-/// kein Fehler, nur ein weicher Stopp mit Fortsetzungsmöglichkeit per neuer
-/// Nachricht.
+/// Every one of the four outcomes counts as a round, not only executed
+/// actions (see the module doc). A rejected or blocked round ends almost
+/// immediately (no remote process to wait for), and a chain can be stopped
+/// manually at any time (section 5), so a small cap suffices. Reaching it is
+/// not an error, only a soft stop: a new message continues the work.
 const MAX_AUTO_FOLLOWUP_ROUNDS: usize = 10;
 
 /// Spec 0065, Teil 1: `max_tokens_hint` für jeden KI-Nebenaufruf, der
-/// `session.ai_provider` wiederverwendet (Zweitmeinung, Injection-Check,
-/// Auto-Titel, Notiz-Vorschlag/-Kürzung, Verlaufs-Zusammenfassung) — ohne
-/// diesen expliziten, kleinen Wert würden diese Aufrufe den NEUEN,
+/// nicht der Haupt-Chat selbst ist (Zweitmeinung, Injection-Check, Auto-Titel,
+/// Notiz-Vorschlag/-Kürzung, Verlaufs-Zusammenfassung; Zweitmeinung und
+/// Injection-Check mit ihrem eigenen Provider) — ohne
+/// diesen expliziten, kleinen Wert würden diese Aufrufe den
 /// modellabhängigen Haupt-Chat-Default erben (bis zu 128k bei aktuellen
 /// Claude-Modellen), obwohl dort Kürze gewollt ist (ein Modell, das statt
 /// "red"/eines kurzen Titels/einer gekürzten Notiz einen Aufsatz schreibt).
-/// Bewusst identisch zum bisherigen, unveränderten `DEFAULT_MAX_TOKENS` aus
-/// `ai_providers::anthropic` — der Status quo für alle fünf Nebenaufrufe
-/// bleibt exakt so, wie er heute schon ist, nur jetzt EXPLIZIT statt als
-/// zufälliger Nebeneffekt des (bisher einzigen) Providerweiten Defaults.
+/// Für alle Nebenaufrufe EXPLIZIT gesetzt statt vom Provider-Default geerbt.
 pub(crate) const SIDE_CALL_MAX_TOKENS: u32 = 4096;
 
 /// Spec 0046, Fund 4: Backend-seitige Grundsicherung gegen eine wartende
-/// `Confirm`-Aktion, die niemals aufgelöst wird — "Tab schließen = wartende
-/// Aktion ablehnen" (Spec 0017, Abschnitt 5) hängt am Frontend-State, den
-/// ein Reload (Dev-Hot-Reload, Frontend-Neustart) verliert; ohne dieses
-/// Timeout würde der `oneshot`-Kanal aus `ConfirmationRegistry` dann nie
-/// aufgelöst und dieser Task ewig auf `rx.await` warten. Bewusst großzügig
-/// (nicht wie das kurze MCP-Timeout aus Spec 0028, das einen *externen
-/// Tool-Aufrufer* betrifft, der typischerweise Sekunden, nicht Stunden
-/// wartet) — ein Mensch soll einen riskanten Vorschlag in Ruhe prüfen
-/// können, dieses Timeout ist ein Sicherheitsnetz gegen "nie", nicht eine
-/// UX-Grenze gegen "lange". Läuft es ab, gilt die Aktion als **abgelehnt**
-/// (fail-safe, s. `handle_action_proposed`/`handle_note_update_suggested`),
-/// nie als genehmigt.
+/// `Confirm`-Aktion, die niemals aufgelöst wird (ein Frontend-Reload verliert
+/// den „Tab schließen = ablehnen"-State, Spec 0017, Abschnitt 5; sonst
+/// wartete dieser Task ewig auf den `oneshot`-Kanal der
+/// `ConfirmationRegistry`). Drei Tage (Issue #2044, ADR 0038): nur „nie
+/// beantwortet" braucht eine Grenze, keine technische Grenze bindet diese
+/// Wartezeit (anders als das MCP-Timeout, Spec 0028). Läuft es ab, gilt die
+/// Aktion als **abgelehnt** (fail-safe, s. `handle_action_proposed`/
+/// `suggest_note_update_on_disconnect`), nie als genehmigt. Die Host-Key-Abfrage
+/// hat eine eigene Grenze (`SSH_HOST_KEY_CONFIRM_TIMEOUT`).
 pub const PENDING_ACTION_CONFIRM_TIMEOUT: std::time::Duration =
-    std::time::Duration::from_secs(3600);
+    std::time::Duration::from_secs(3 * 24 * 3600);
 
-/// Spec 0034, Abschnitt 4: "Jede Nachricht ... wird fortlaufend
-/// geschrieben, sobald sie entsteht — kein Sammeln bis zum
-/// Verbindungsende." Zentrale Stelle statt an jedem der zahlreichen
+/// Host-key confirmation while connecting (Spec 0068, Teil 5b): one hour. A
+/// connection attempt waiting for it holds a half-open session, so unlike an
+/// action proposal ([`PENDING_ACTION_CONFIRM_TIMEOUT`]) it should not linger
+/// for days.
+pub const SSH_HOST_KEY_CONFIRM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// Spec 0034, Abschnitt 4: Jede Nachricht wird sofort gespeichert, nicht erst
+/// am Verbindungsende. Zentrale Stelle statt an jedem der zahlreichen
 /// `history.push(...)`-Aufrufer einzeln zu duplizieren — sonst reicht ein
 /// vergessener Aufrufer, um eine Nachrichtenart lautlos nie zu
 /// persistieren. Persistiert nur, wenn diese Session überhaupt an eine
 /// `chat_sessions`-Zeile gebunden ist (`chat_session_store`/
 /// `chat_session_id` beide `Some`, s. `Session`-Doc-Kommentar) — Tests
 /// bleiben dadurch unverändert reines In-Memory-Verhalten. MCP-Herkunft
-/// wird NICHT hier abgefangen (eine MCP-Aktion kann durchaus dieselbe,
-/// bereits persistierte Session eines offenen Menschen-Tabs mitnutzen, s.
-/// `mcp_backend::AppMcpBackend::ensure_session`) — dafür gibt es
-/// [`push_history_scoped`] mit explizitem `persist: false`.
+/// wird NICHT hier abgefangen, sondern vom Aufrufer entschieden — dafür gibt
+/// es `push_history_scoped` mit explizitem `persist: false`.
 ///
 /// Ein Persistenzfehler beendet den Chat-Turn nicht (nur geloggt) — ein
 /// DB-Schreibfehler mitten in einer laufenden KI-Antwort dem Nutzer als
@@ -159,23 +164,22 @@ pub async fn push_history(session: &Session, message: ChatMessage) {
 /// Wie [`push_history`], mit expliziter Kontrolle darüber, ob die
 /// Nachricht auch persistiert wird (Spec 0040, Abschnitt 4): `persist:
 /// false` für MCP-Herkunft — Spec 0034, Abschnitt 10 verlangt, dass
-/// MCP-Aktionen keine persistierte, wiederaufnehmbare Historie erzeugen,
-/// selbst wenn sie (weil bereits ein Tab für denselben Server offen ist,
-/// s. `mcp_backend::AppMcpBackend::ensure_session`) dieselbe `Session` samt
-/// `chat_session_id` eines Menschen-Tabs mitnutzen. Der In-Memory-
+/// MCP-Aktionen keine persistierte, wiederaufnehmbare Historie erzeugen.
+/// Eine MCP-Sitzung hat ohnehin keine `chat_sessions`-Zeile und nutzt nie
+/// die Sitzung eines Nutzer-Tabs (`mcp_backend::AppMcpBackend::
+/// ensure_session`); das Flag hält die Regel unabhängig davon ein. Der In-Memory-
 /// `SessionContext` wird in JEDEM Fall aktualisiert — nur der DB-
 /// Schreibzugriff wird unterdrückt, s. Aufrufer in `handle_action_
 /// proposed`/`handle_user_decision`/`execute_*`.
 pub(crate) async fn push_history_scoped(session: &Session, message: ChatMessage, persist: bool) {
     {
-        // MCP-Ausschluss aus der rollierenden Summary (Nachtrag zu Spec
-        // 0057 §2.1): `mcp_origin_flags` wird IM SELBEN `context`-Lock wie
-        // der `history.push` selbst gepflegt (atomar — kein anderer
-        // `push_history_scoped`-Aufruf kann sich zwischen beide Pushes
-        // schieben, s. `Session::mcp_origin_flags`-Doc-Kommentar).
-        // `!persist` ist exakt dieselbe Bedingung, die auch den
-        // `chat_messages`-Persistenz-Ausschluss steuert (Spec 0034 §10) —
-        // dieselbe Quelle der Wahrheit, kein zweiter Mechanismus.
+        // MCP exclusion from the rolling summary (Spec 0057 §2.1):
+        // `mcp_origin_flags` is maintained under the SAME `context` lock as
+        // the `history.push` itself (atomic: no other `push_history_scoped`
+        // call can slip between the two pushes, see the doc comment of
+        // `SafetyState::mcp_origin_flags`). `!persist` is exactly the condition
+        // that also controls the exclusion from `chat_messages` persistence
+        // (Spec 0034 §10): one source of truth, no second mechanism.
         let mut ctx = session.ai.context.lock().await;
         ctx.history.push(message.clone());
         // Spec 0088, A4.1: vergiftungstolerant — ein Panic hier liesse
@@ -221,7 +225,7 @@ pub(crate) fn ledger_source_for_origin(origin: &ActionOrigin) -> LedgerSource {
 /// the resumable chat history): MCP activity is announced, source
 /// `mcp-agent`.
 ///
-/// Redacts `content` itself (see [`redact_activity_content`]) — callers pass
+/// Redacts `content` itself (see `activity_redaction::redact_activity_content`) — callers pass
 /// unredacted data.
 pub(crate) async fn emit_activity(
     session: &Session,
@@ -243,14 +247,12 @@ pub(crate) async fn emit_activity_for_action(
 }
 
 /// Spec 0051, Teil 2: Mindestabstand zwischen zwei `AiProvider::send()`-
-/// Aufrufen derselben Sitzung. Alle Aufrufstellen (Haupt-Chat, Risiko-
-/// Zweitmeinung, Einschleusungs-Check, Auto-Titel, Notiz-Vorschlag) sind
-/// bereits strikt seriell — jede einzelne wird vollständig `.await`et,
-/// bevor die nächste beginnt (s. Spec 0051, Teil-0-Diagnosebericht) —, aber
-/// ohne jeden zeitlichen Abstand: eine Anfrage, die unmittelbar nach einem
-/// 429 der vorherigen abgeschickt wird, trifft in der Praxis dasselbe
-/// Rate-Limit-Fenster (im real reproduzierten Fall lagen nur 31ms
-/// dazwischen). 300ms sind bewusst klein genug, um für den Nutzer nicht
+/// Aufrufen derselben Sitzung. Die Aufrufstellen (Haupt-Chat,
+/// Risiko-Zweitmeinung, Einschleusungs-Check, Auto-Titel, Notiz-Vorschlag,
+/// Verlaufs-Zusammenfassung) laufen nacheinander, aber ohne jeden
+/// zeitlichen Abstand: eine Anfrage, die unmittelbar nach einem 429 der
+/// vorherigen abgeschickt wird, trifft in der Praxis dasselbe
+/// Rate-Limit-Fenster. 300ms sind bewusst klein genug, um für den Nutzer nicht
 /// spürbar zu sein (deutlich unter der Reaktionszeit, die ein Streaming-
 /// Antwortbeginn ohnehin braucht), aber groß genug, um zwei App-intern
 /// ausgelöste Anfragen aus demselben Burst zeitlich zu trennen.
@@ -258,8 +260,8 @@ const MIN_AI_REQUEST_SPACING: std::time::Duration = std::time::Duration::from_mi
 
 /// Wartet bei Bedarf, bis [`MIN_AI_REQUEST_SPACING`] seit dem letzten
 /// `AiProvider::send()`-Aufruf dieser Sitzung vergangen ist, und
-/// aktualisiert danach den Zeitstempel — s. `Session::ai_request_paced_at`-
-/// Doc-Kommentar zur Begründung, warum dies unabhängig von der konkreten
+/// aktualisiert danach den Zeitstempel — s. den Doc-Kommentar von
+/// `session.ai.request_paced_at` zur Begründung, warum dies unabhängig von der konkreten
 /// `AiProvider`-Instanz gilt (Haupt-Provider vs. separat konfigurierter
 /// Zweitmeinungs-/Einschleusungs-Check-Provider können dasselbe Rate-
 /// Limit-Kontingent teilen). Aufzurufen unmittelbar vor jedem `send()`
@@ -286,8 +288,8 @@ pub(crate) async fn wait_for_ai_request_slot(session: &Session) {
 /// `None` und wird nie blockiert; ein zu knapp geschätztes/verpasstes
 /// proaktives Warten fängt das reaktive 429-Retry weiterhin ab. Aufrufer
 /// übergibt den zur jeweiligen `AiProvider`-Instanz gehörenden Wächter
-/// (`session.ai_provider_budget`/`risk_second_opinion_budget`/
-/// `injection_check_budget` — s. `Session`-Doc-Kommentare) und eine
+/// (`session.ai.provider_budget`/`session.safety.risk_second_opinion_budget`/
+/// `session.safety.injection_check_budget` — s. die Doc-Kommentare dort) und eine
 /// Schätzung der Input-Tokens dieses konkreten Requests (`crate::
 /// compaction::estimate_request_tokens`, „denselben Schätzer
 /// wiederverwenden" laut Spec 0061 Abschnitt 3).
@@ -299,7 +301,7 @@ pub(crate) async fn wait_for_rate_limit_budget(
 ) {
     if let Some(wait) = budget.wait_duration(estimated_input_tokens as u64) {
         // `as_secs_f64().ceil()`, nicht `as_secs()`: Letzteres würde eine
-        // Wartezeit unter 1s zu "in 0s…" abrunden (spec-reviewer Fund) —
+        // Wartezeit unter 1s zu "in 0s…" abrunden —
         // die UI soll nie "sofort" suggerieren, während die App tatsächlich
         // noch wartet.
         crate::events::emit_ai_budget_waiting(
@@ -341,13 +343,20 @@ async fn wait_before_main_send(
     }
 }
 
-/// Die Nutzer-Nachricht muss bereits vom Aufrufer in
-/// `session.context.history` eingetragen worden sein (s.
-/// `app_shell::commands::send_chat_message`). Läuft so lange in Folgerunden
+/// Die Nutzer-Nachricht muss bereits vom Aufrufer in den Verlauf von
+/// `session.ai.context` eingetragen worden sein (s.
+/// `app_shell::commands::send_turn_impl`). Läuft so lange in Folgerunden
 /// weiter, wie die jeweils letzte Runde zu einem der vier Ausgänge aus Spec
 /// 0021, Abschnitt 3 geführt hat (s. Moduldoc), höchstens aber
-/// [`MAX_AUTO_FOLLOWUP_ROUNDS`] Runden, und bricht sofort ab, sobald
-/// `Session::auto_continue_stop` gesetzt ist (Spec 0021, Abschnitt 5).
+/// `MAX_AUTO_FOLLOWUP_ROUNDS` Runden seit der letzten Nutzerbeteiligung
+/// (Bestätigungsentscheidung oder eingespeiste Nutzer-Nachricht setzen den
+/// Zähler zurück), und bricht sofort ab, sobald
+/// `session.conn.auto_continue_stop` gesetzt ist (Spec 0021, Abschnitt 5).
+///
+/// Rückgabe: `true`, wenn eingereihte Nutzer-Nachrichten in den Verlauf
+/// eingespeist wurden, der Request aber vor dem Versand gestoppt wurde — die
+/// KI hat sie nie gesehen, der Aufrufer startet einen neuen Turn. Sonst
+/// `false`.
 ///
 /// `#[tracing::instrument]` (Spec 0016, Abschnitt 2/4): trägt `session_id`
 /// als Span-Feld auf jede innerhalb dieses Aufrufs geloggte Zeile ein —
@@ -364,12 +373,16 @@ pub async fn run_chat_turn(
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
 ) -> bool {
-    // Issue #102: Sitzungs-Hinweis, falls die Zweitmeinung aktiviert war,
-    // aber beim Verbinden nicht eingerichtet werden konnte.
-    super::action_exec::announce_second_opinion_setup_failure(session, session_id, emitter);
+    // Issue #1709: this turn answers the user's message, so an open AI
+    // question of this chat is over.
+    session.end_question_request();
+    // Issues #102, #231, #843: einmalige Sitzungs-Hinweise, falls beim
+    // Verbinden Zweitmeinung, Injection-Check oder Geheimnis-Schwärzung nicht
+    // wie eingestellt eingerichtet werden konnten.
+    super::action_exec::announce_session_setup_notices(session, session_id, emitter);
     // Das Stopp-Flag wird NICHT hier zurückgesetzt, sondern in
-    // `app_shell::commands::send_chat_message_impl` atomar mit dem Start des
-    // Turns (Spec 0066, spec-reviewer-Fund: ein Reset erst hier, nach
+    // `app_shell::commands::send_turn_impl` atomar mit dem Start des
+    // Turns (Spec 0066: ein Reset erst hier, nach
     // mehreren DB-Zugriffen, verschluckte einen früh gedrückten Stopp).
     // Issue #604: consecutive responses with only invalid tool calls.
     let mut invalid_only_streak = 0u32;
@@ -403,8 +416,8 @@ pub async fn run_chat_turn(
             // Spec 0066, §2: während der vorigen Runde eingereihte
             // Nutzer-Nachrichten gehen mit dieser Anfrage mit — als ganz
             // normale Nutzer-Nachrichten im Verlauf (außerhalb jeder
-            // Fence, selber Pfad wie `send_chat_message_impl`). Nur hier
-            // UND in `send_chat_message_impl` entnommen, nie aus Tool-Output.
+            // Fence, selber Pfad wie `send_turn_impl`). Nur hier
+            // UND in `send_turn_impl` (am Turn-Ende) entnommen, nie aus Tool-Output.
             let queued = session.take_queued_user_messages();
             if !queued.is_empty() {
                 injected_queued_messages = true;
@@ -425,18 +438,23 @@ pub async fn run_chat_turn(
         }
         rounds_since_user += 1;
 
-        // Spec 0080, A2, Klarstellung Q-BL-0259-01 (2026-09-24,
-        // Variante b): "leere Runde" gilt nur für eine Runde, die eine
+        // Spec 0080, A2: "leere Runde" gilt nur für eine Runde, die eine
         // Nutzer-Nachricht beantwortet — Runde 1 dieses Turns (neue
         // Nachricht oder „Weiter") sowie jede spätere Runde, in die
         // gerade eingereihte Nutzer-Nachrichten eingespeist wurden. EINE
-        // automatische Folgerunde nach einer ausgeführten oder geblockten
-        // Aktion (Spec 0021, Abschnitt 3, Fall 4), die ohne Text endet,
+        // automatische Folgerunde nach einem Aktionsergebnis (Spec 0021,
+        // Abschnitt 3, Fälle 1–4), die ohne Text endet,
         // bleibt bewusst still — das Aktions-Ergebnis-Kärtchen ist dort
         // bereits die Antwort, und A1s eigener Retry (im Provider, je
         // Anfrage) deckt eine wegen des Längenlimits leere Folgerunde
         // bereits unabhängig davon ab.
-        let check_for_empty_response = round == 1 || injected_queued_messages;
+        let round_kind = if round == 1 {
+            ChatRound::First
+        } else if injected_queued_messages {
+            ChatRound::FollowUpWithUserMessages
+        } else {
+            ChatRound::FollowUp
+        };
 
         match run_one_round(
             session,
@@ -444,7 +462,7 @@ pub async fn run_chat_turn(
             emitter,
             profile_store,
             action_confirmations,
-            check_for_empty_response,
+            round_kind,
         )
         .await
         {
@@ -479,7 +497,7 @@ pub async fn run_chat_turn(
                 }
                 return false;
             }
-            // spec-reviewer-Fund (Spec 0066): wurde in dieser Runde eine
+            // Spec 0066: wurde in dieser Runde eine
             // eingereihte Nachricht in den Verlauf gelegt, der Request aber
             // vor dem Versand gestoppt, hat die KI sie nie gesehen — der
             // Aufrufer muss sie mit einem Folge-Turn beantworten lassen.
@@ -525,12 +543,21 @@ fn invalid_tool_call_feedback(reason: &InvalidToolCallReason, available: &[Strin
 /// Ausgang von [`run_one_round`].
 #[derive(Debug, PartialEq, Eq)]
 enum RoundOutcome {
-    /// Mindestens eine Aktion wurde ausgeführt — eine Folgerunde folgt.
+    /// Mindestens eine Aktion ergab ein Ergebnis für die KI (ausgeführt,
+    /// Fehler, abgelehnt oder blockiert, Spec 0021, Abschnitt 3) und keine
+    /// Frage wurde gestellt — eine Folgerunde folgt.
     Continue,
     /// Issue #604: the response held only invalid tool calls (feedback is in
     /// the history). One follow-up round lets the model correct itself.
     InvalidOnly,
-    /// Runde regulär beendet (oder während des Streams gestoppt).
+    /// Keine Folgerunde: Keine Aktion ergab ein Ergebnis für die KI (nur
+    /// Text, Fehler, Abschneiden oder Verweigerung ohne Aktionsergebnis,
+    /// eine verworfene Bestätigung oder eine wegen Stopp übersprungene
+    /// Auto-Ausführung), oder es wurde eine Frage gestellt.
+    /// Ein Stopp während des Streams und ein Fehler beim Versiegeln des
+    /// Requests beenden die Runde immer so, auch wenn schon eine Aktion lief.
+    /// Sonst folgt trotz Fehler, Abschneiden oder Verweigerung `Continue`,
+    /// sobald eine Aktion ein Ergebnis hatte.
     Finished,
     /// Stopp, bevor der Request überhaupt rausging (Spec 0066, §1).
     StoppedBeforeSend,
@@ -543,23 +570,48 @@ enum RoundOutcome {
 pub(crate) async fn seal_session_for_send(
     session: &Session,
     session_id: SessionId,
+    purpose: ssh_manager_core::ai::AiRequestPurpose,
     context: SessionContext,
 ) -> Result<RedactedContext, crate::chat_content_extension::SealError> {
     let sealer = crate::chat_content_extension::RegistrySealer {
         registry: &session.persistence.chat_content,
         session_id: session.extension_content_key(session_id).await,
     };
-    RedactedContext::seal(context, session.redactor.as_ref(), &sealer).await
+    // Issue #1638: metadata only; the saved chat id changes with "New Chat".
+    let meta = ssh_manager_core::ai::RequestMeta::new(
+        purpose,
+        *session.persistence.chat_session_id.lock().await,
+    );
+    RedactedContext::seal(context, meta, session.redactor.as_ref(), &sealer).await
 }
+
+/// [`seal_session_for_send`] for the three side calls of a session.
+macro_rules! seal_wrapper {
+    ($name:ident, $purpose:ident) => {
+        pub(crate) async fn $name(
+            session: &Session,
+            session_id: SessionId,
+            context: SessionContext,
+        ) -> Result<RedactedContext, crate::chat_content_extension::SealError> {
+            let purpose = ssh_manager_core::ai::AiRequestPurpose::$purpose;
+            seal_session_for_send(session, session_id, purpose, context).await
+        }
+    };
+}
+seal_wrapper!(seal_for_compaction, Compaction);
+seal_wrapper!(seal_for_title, SessionTitle);
+seal_wrapper!(seal_for_note, NoteSuggestion);
 
 /// Genau eine KI-Antwortrunde, s. [`RoundOutcome`].
 ///
-/// `check_for_empty_response` (Spec 0080, A2, Klarstellung Q-BL-0259-01):
-/// `true` nur für eine Runde, die eine Nutzer-Nachricht beantwortet — der
-/// Aufrufer [`run_chat_turn`] setzt das für Runde 1 eines Turns sowie für
-/// jede Runde, in die gerade eingereihte Nutzer-Nachrichten eingespeist
-/// wurden, `false` für jede automatische Folgerunde nach einer
-/// ausgeführten/geblockten Aktion.
+/// `round_kind` is also the metadata the request carries (issue #2277). The
+/// empty response check (Spec 0080, A2) applies
+/// only to a round that answers a user message: Runde 1 eines Turns
+/// ([`ChatRound::First`]) und jede Runde, in die gerade eingereihte
+/// Nutzer-Nachrichten eingespeist wurden
+/// ([`ChatRound::FollowUpWithUserMessages`]); nicht für jede automatische
+/// Folgerunde nach einem Aktionsergebnis
+/// ([`ChatRound::FollowUp`]).
 #[expect(clippy::cognitive_complexity, reason = "split planned")]
 #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
 async fn run_one_round(
@@ -568,22 +620,23 @@ async fn run_one_round(
     emitter: &dyn EventEmitter,
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
-    check_for_empty_response: bool,
+    round_kind: ChatRound,
 ) -> RoundOutcome {
+    let check_for_empty_response = match round_kind {
+        ChatRound::First | ChatRound::FollowUpWithUserMessages => true,
+        ChatRound::FollowUp => false,
+    };
     let mut request_context = session.ai.context.lock().await.clone();
-    // spec-reviewer-Fund (Review dieses Schritts, Etappe 3): geklont statt
-    // den `MutexGuard` über den (jetzt potenziell lange laufenden,
-    // Zusammenfassungs-KI-Aufruf enthaltenden) `compact_for_send`-Aufruf
-    // hinweg zu halten — ein Rust-Temporary in Argumentposition lebt sonst
-    // bis zum Ende der GESAMTEN Anweisung, würde `system_context_parts`
-    // also für die volle Dauer des `.await` sperren und jeden
-    // gleichzeitigen Lese-/Schreibzugriff (z. B. `send_chat_message_impl`
-    // bei einer neuen Nutzer-Nachricht in einem anderen Tab derselben
-    // Sitzung) bis zu `SUMMARY_CALL_TIMEOUT` blockieren.
+    // Cloned rather than holding the `MutexGuard` across `compact_for_send`,
+    // which may run the summary AI call for a long time: a temporary in
+    // argument position lives until the end of the whole statement, so the
+    // lock would block every concurrent reader/writer (e.g.
+    // `send_turn_impl` for a new message in another tab of the same
+    // session) for up to `SUMMARY_CALL_TIMEOUT`.
     let system_context_parts = session.ai.system_context_parts.lock().await.clone();
-    // Spec 0057, §3: "vor jedem `AiProvider::send()`-Aufruf" — kompaktiert
+    // Spec 0057, §3.1: vor jeder Anfrage an den Provider — kompaktiert
     // nur die an den Provider gesendete Kopie, die gespeicherte Historie in
-    // `session.context`/der DB bleibt unangetastet (s.
+    // `session.ai.context`/der DB bleibt unangetastet (s.
     // `compaction::compact_for_send`-Moduldoc).
     request_context = crate::compaction::compact_for_send(
         session,
@@ -598,13 +651,15 @@ async fn run_one_round(
     // `send()`-Aufruf, s. `reapply_redaction_for_send`-Doc-Kommentar.
     // Issue #505: extension parts are sealed here (limits, redaction,
     // fencing); a failure sends nothing.
-    let request_context = match seal_session_for_send(session, session_id, request_context).await {
-        Ok(context) => context,
-        Err(err) => {
-            emit_chat_error(emitter, session_id, err.message, Some(err.code));
-            return RoundOutcome::Finished;
-        }
-    };
+    let purpose = ssh_manager_core::ai::AiRequestPurpose::ChatTurn(round_kind);
+    let request_context =
+        match seal_session_for_send(session, session_id, purpose, request_context).await {
+            Ok(context) => context,
+            Err(err) => {
+                emit_chat_error(emitter, session_id, err.message, Some(err.code));
+                return RoundOutcome::Finished;
+            }
+        };
     let estimated_tokens =
         crate::compaction::estimate_request_tokens(request_context.as_session_context());
     if wait_before_main_send(session, session_id, emitter, estimated_tokens).await {
@@ -622,12 +677,15 @@ async fn run_one_round(
     let mut web_research_retry_used = false;
 
     let mut text_buffer = String::new();
+    // Set when `handle_action_proposed` recorded a result for the AI (the
+    // action ran, failed, was rejected or blocked, Spec 0021, section 3), not
+    // only when a command actually executed; it decides on a follow-up round.
     let mut executed_action = false;
     // Issue #545: a question ends the turn, even if another action ran.
     let mut question_asked = false;
     // Spec 0080, A2: unabhängig von `text_buffer` (das ein `ActionProposed`
     // schon vorher per `flush_text_buffer` leert) und von `executed_action`
-    // (die nur eine tatsächlich AUSGEFÜHRTE Aktion zählt) — A2 verlangt
+    // (die zählt nur Aktionen, die ein Ergebnis für die KI hinterlassen haben) — A2 verlangt
     // "Text angefallen ODER eine Aktion vorgeschlagen", unabhängig davon,
     // ob die Aktion später abgelehnt/blockiert wurde. Einmal `true`, bleibt
     // es für den Rest dieser Runde `true`. Nur relevant, wenn
@@ -642,20 +700,23 @@ async fn run_one_round(
         .iter()
         .map(|a| a.name.clone())
         .collect();
-    // Spec 0068, Teil 4 (Review-Fund): wurde eine Aktion DIESER Antwort
+    // Spec 0068, Teil 4: wurde eine Aktion DIESER Antwort
     // abgelehnt/blockiert, läuft keine weitere Aktion derselben Antwort mehr
     // ohne Rückfrage (s. `handle_action_proposed`).
     let response_had_rejection = std::sync::atomic::AtomicBool::new(false);
 
-    // Diagnose "KI antwortet nicht" (2026-09, Nutzerbericht): grenzt ein,
-    // ob dieser `run_one_round`-Task hier überhaupt zum ersten Poll des
-    // Streams kommt (ein Live-Repro zeigte: `log_outgoing_context` in
-    // `ai-providers` feuerte, aber laut `lsof` nie eine Verbindung zum
-    // Provider — diese Zeile grenzt ein, ob der Abbruch schon VOR diesem
-    // Punkt liegt, z. B. beim vorherigen `wait_for_ai_request_slot`/
-    // `compact_for_send`, oder erst im Stream selbst).
+    // Marks the moment before the stream is polled for the first time, so a
+    // log of a "the AI does not answer" report shows whether the round got
+    // this far or stopped earlier (e.g. in `wait_for_ai_request_slot` or
+    // `compact_for_send`) rather than inside the stream itself.
     tracing::debug!(session_id = %session_id, "about to poll AI provider stream for the first time");
 
+    // Issue #1639: open provider questions end as cancelled on every exit.
+    let _open_confirmations = super::provider_notices::OpenConfirmationsGuard {
+        session,
+        session_id,
+        emitter,
+    };
     loop {
         // Spec 0066, §1: Stopp gewinnt (`biased`) gegen jedes weitere
         // Stream-Event — nach einem Stopp wird kein Event mehr verarbeitet,
@@ -683,6 +744,8 @@ async fn run_one_round(
             return RoundOutcome::Finished;
         };
         let Some(event) = event else { break };
+        // The flag covers the first event after the wait only.
+        let after_user_wait = std::mem::take(&mut trace.stream_may_have_closed);
         if !matches!(
             event,
             AiEvent::Retrying { .. } | AiEvent::WebContentIngested
@@ -746,9 +809,11 @@ async fn run_one_round(
                 round_had_content = true;
                 question_asked = true;
                 flush_text_buffer(session, &mut text_buffer).await;
-                if let Some(text) =
-                    super::notes::handle_question_asked(session, session_id, action, emitter).await
-                {
+                let wait_started = tokio::time::Instant::now();
+                let question_text =
+                    super::notes::handle_question_asked(session, session_id, action, emitter).await;
+                trace.exclude_user_wait(wait_started);
+                if let Some(text) = question_text {
                     // Invalid call: shown and stored as ordinary text.
                     emit_chat_text_delta(emitter, session_id, text.clone());
                     text_buffer.push_str(&text);
@@ -760,8 +825,8 @@ async fn run_one_round(
                 // Spec 0080, A2: gilt schon bei der Vorschlags-Absicht,
                 // unabhängig vom späteren Ausgang (abgelehnt/blockiert
                 // zählt genauso wie ausgeführt — anders als
-                // `executed_action` unten, das nur die tatsächliche
-                // Ausführung für die Auto-Folgerunden-Logik zählt).
+                // `executed_action` unten, das nur Aktionen mit einem
+                // Ergebnis für die KI für die Auto-Folgerunden-Logik zählt).
                 round_had_content = true;
                 flush_text_buffer(session, &mut text_buffer).await;
                 // Spec 0096, A2: der erste der drei KI-Wege — der
@@ -775,7 +840,7 @@ async fn run_one_round(
                 let Some(action) =
                     super::notes::redact_note_proposal(action, session.redactor.as_ref())
                 else {
-                    // spec-reviewer-Fund (Runde 1, Spec 0096): Dieser
+                    // Spec 0096: Dieser
                     // Frühausstieg umgeht `handle_action_proposed` und damit
                     // auch die Stelle, die sonst `earlier_rejection` setzt
                     // (Spec 0068, Teil 4). Ohne diese Zeile könnte auf einen
@@ -797,18 +862,26 @@ async fn run_one_round(
                     .await;
                     continue;
                 };
-                if handle_action_proposed(
+                let wait_started = tokio::time::Instant::now();
+                let approval = UserApproval::default();
+                let executed = handle_action_proposed(
                     session,
                     session_id,
                     action,
                     emitter,
+                    &approval,
                     profile_store,
                     action_confirmations,
                     ActionOrigin::Internal,
                     &response_had_rejection,
                 )
-                .await
-                {
+                .await;
+                trace.exclude_user_wait(wait_started);
+                // Only a long confirmation wait that ended in an approval
+                // counts: after a denial, an auto-run or a long second
+                // opinion/command run the next event is an ordinary one.
+                trace.stream_may_have_closed = approval.approved_after_long_wait();
+                if executed {
                     executed_action = true;
                 }
             }
@@ -828,9 +901,7 @@ async fn run_one_round(
             // loop's stop conditions are unchanged, a usage event that comes
             // after the loop stopped is not reported.
             AiEvent::RequestUsage(usage) => {
-                session
-                    .report_ai_usage(crate::ai_usage::AiUsagePurpose::ChatTurn, usage)
-                    .await;
+                session.report_ai_usage(purpose.into(), usage).await;
             }
             AiEvent::Retrying {
                 attempt,
@@ -859,18 +930,37 @@ async fn run_one_round(
                 // Bestätigung, KEINE Folgerunde (`executed_action` bleibt
                 // unberührt). Die Antwort ist trotzdem nicht leer.
                 round_had_content = true;
-                handle_web_activity(session, session_id, emitter, activity, &mut text_buffer).await;
+                super::web_activity::handle_web_activity(
+                    session,
+                    session_id,
+                    emitter,
+                    activity,
+                    &mut text_buffer,
+                )
+                .await;
+            }
+            // Issue #1639: display / question only, like `WebActivity`.
+            AiEvent::ProviderActivity(activity) => {
+                round_had_content = true;
+                flush_text_buffer(session, &mut text_buffer).await;
+                super::provider_notices::handle_activity(session, session_id, emitter, activity)
+                    .await;
+            }
+            AiEvent::ConfirmationRequested(request) => {
+                round_had_content = true;
+                flush_text_buffer(session, &mut text_buffer).await;
+                super::provider_notices::handle_confirmation(session, session_id, emitter, request);
             }
             AiEvent::Done => {
                 trace.log_finished(session, "done");
                 flush_text_buffer(session, &mut text_buffer).await;
-                // Spec 0080, A2, Klarstellung Q-BL-0259-01 (Variante b): nur
+                // Spec 0080, A2: nur
                 // bei `Done` (nicht bei `TextTruncated`/`Error`, s.
                 // jeweiliger Zweig), nur wenn diese Runde wirklich nichts
                 // hervorgebracht hat, UND nur, wenn diese Runde überhaupt
                 // eine Nutzer-Nachricht beantwortet (`check_for_empty_
                 // response`, s. Funktions-Doc-Kommentar) — eine automatische
-                // Folgerunde nach einer ausgeführten/geblockten Aktion
+                // Folgerunde nach einem Aktionsergebnis
                 // bleibt bewusst still. Nichts davon geht in
                 // Ledger/Historie (das passiert bereits vorher/gar nicht,
                 // dieses Event ist rein informativ fürs Frontend).
@@ -923,6 +1013,21 @@ async fn run_one_round(
                 crate::events::emit_chat_ai_request_started(emitter, session_id, &session.ai.label);
                 trace = RequestTrace::new();
             }
+            // Issue #2044: the provider closed the stream while the user
+            // decided. What was proposed is already handled; the round ends
+            // like a normal end (a follow-up round starts if an action ran).
+            AiEvent::Error(err @ (AiError::NetworkError(_) | AiError::Timeout { .. }))
+                if after_user_wait =>
+            {
+                tracing::warn!(
+                    session_id = %session_id,
+                    code = err.code(),
+                    "AI stream ended with an error after a long wait for the user",
+                );
+                trace.log_finished(session, "error_after_user_wait");
+                flush_text_buffer(session, &mut text_buffer).await;
+                break;
+            }
             AiEvent::Error(err) => {
                 trace.log_finished(
                     session,
@@ -961,79 +1066,6 @@ async fn run_one_round(
     } else {
         RoundOutcome::Finished
     }
-}
-
-/// Issue #162: eine serverseitige Web-Recherche des Providers. Reihenfolge:
-///
-/// 1. Bis hierher gestreamter Text wird zuerst als eigene Nachricht
-///    gespeichert — die Recherche-Karte erscheint live nach dem Text, also
-///    auch in der Historie dahinter.
-/// 2. Redaction VOR dem Speichern und Anzeigen (Anfrage/URL kann ein von
-///    der KI eingesetztes Geheimnis tragen).
-/// 3. Gespeichert mit `Role::Assistant` — so behält die
-///    URL-Regel des Providers (`web_fetch` nur für URLs, die schon im
-///    Gespräch stehen) in späteren Anfragen ihre volle Strenge: eine URL aus
-///    einer Recherche zählt dann als Teil der KI-Ausgabe, nicht als
-///    Nutzertext.
-/// 4. Spec 0039, Abschnitt 5: Webinhalt ist nicht vertrauenswürdig —
-///    `untrusted_content_ingested` wird gesetzt (monoton), und die optionale
-///    Prüfung auf eingeschleuste Anweisungen läuft über den gelesenen
-///    Seitentext bzw. die Treffertitel (ADR 0117).
-async fn handle_web_activity(
-    session: &Session,
-    session_id: SessionId,
-    emitter: &dyn EventEmitter,
-    activity: WebActivity,
-    text_buffer: &mut String,
-) {
-    flush_text_buffer(session, text_buffer).await;
-    let activity = redact_web_activity(activity, session.redactor.as_ref());
-    let activity_id = Uuid::new_v4();
-    emit_chat_web_activity(
-        emitter,
-        session_id,
-        activity_id,
-        crate::dto::WebActivityDto::from(&activity),
-    );
-    let check_text = injection_check_text(&activity);
-    push_history(
-        session,
-        ChatMessage {
-            role: Role::Assistant,
-            content: MessageContent::WebActivity(activity),
-        },
-    )
-    .await;
-    session
-        .safety
-        .untrusted_content_ingested
-        .store(true, std::sync::atomic::Ordering::SeqCst);
-    if !check_text.trim().is_empty() {
-        super::action_exec::check_for_injected_instructions(
-            session,
-            session_id,
-            emitter,
-            activity_id,
-            &check_text,
-            "web_research",
-        )
-        .await;
-    }
-}
-
-/// Issue #162: der Teil einer Web-Recherche, den die KI tatsächlich als
-/// Inhalt aus dem Web gelesen hat (Treffertitel, Seitentext) — Grundlage
-/// der Prüfung auf eingeschleuste Anweisungen.
-fn injection_check_text(activity: &WebActivity) -> String {
-    let mut text: String = activity
-        .results
-        .iter()
-        .map(|r| format!("{}\n", r.title))
-        .collect();
-    if let Some(content) = &activity.content {
-        text.push_str(content);
-    }
-    text
 }
 
 /// Command error code: "Try again" is not possible (the history does not end
@@ -1091,51 +1123,8 @@ pub(crate) fn ai_error_details(
                 .filter(|d| !d.trim().is_empty()),
             _ => None,
         },
+        leftover_paths: None,
         ai_text: None,
-    }
-}
-
-/// Issue #694: no AI request lasts longer than this, however much content
-/// keeps arriving.
-pub(crate) const TOTAL_REQUEST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(600);
-
-/// Issue #694: timing and log lines of one AI request. Logs carry the request
-/// id, durations and the outcome only, never prompt or answer text.
-struct RequestTrace {
-    started: tokio::time::Instant,
-    deadline: tokio::time::Instant,
-    first_content_logged: bool,
-}
-
-impl RequestTrace {
-    fn new() -> Self {
-        let started = tokio::time::Instant::now();
-        Self {
-            started,
-            deadline: started + TOTAL_REQUEST_DEADLINE,
-            first_content_logged: false,
-        }
-    }
-
-    fn log_first_content(&mut self, session: &Session) {
-        if self.first_content_logged {
-            return;
-        }
-        self.first_content_logged = true;
-        tracing::info!(
-            request_id = ?session.ai.provider.last_request_id(),
-            time_to_first_content_ms = self.started.elapsed().as_millis() as u64,
-            "AI request: first content received",
-        );
-    }
-
-    fn log_finished(&self, session: &Session, outcome: &'static str) {
-        tracing::info!(
-            request_id = ?session.ai.provider.last_request_id(),
-            duration_ms = self.started.elapsed().as_millis() as u64,
-            outcome,
-            "AI request finished",
-        );
     }
 }
 
@@ -1143,12 +1132,12 @@ fn describe_ai_error(err: &AiError) -> String {
     err.to_string()
 }
 
-async fn flush_text_buffer(session: &Session, buffer: &mut String) {
+pub(super) async fn flush_text_buffer(session: &Session, buffer: &mut String) {
     if buffer.is_empty() {
         return;
     }
     let text = std::mem::take(buffer);
-    // Spec 0057, §1.1, vierter Punkt: "KI-Nachricht". Immer
+    // Spec 0057, §1.1, Punkt "KI-Nachricht". Immer
     // `LedgerSource::Ai` — dieser Text ist buchstäblich die vom
     // `AiProvider` gestreamte Antwort, unabhängig davon, ob die auslösende
     // Aktion über den internen Chat oder MCP kam (Letzteres läuft ohnehin

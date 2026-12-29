@@ -6,8 +6,8 @@
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use russh::client::Msg;
-use russh::{Channel, ChannelMsg};
+use crate::request_reply::ReplayChannel;
+use russh::ChannelMsg;
 use ssh_manager_core::ssh::{SshError, SudoPromptError, TaskSpawner};
 use ssh_manager_core::sync::lock_tolerating_poison;
 use tokio::io::{duplex, split, AsyncReadExt, AsyncWriteExt, DuplexStream};
@@ -37,9 +37,10 @@ impl StderrWatch {
     /// (the buffer ends with it, and it starts the buffer or a line). sudo
     /// writes the prompt and then waits for the password, so its prompt is
     /// always the last thing on stderr. A shell echoing or tracing the
-    /// command line carries `-p '<marker>'`: there the marker directly follows a
-    /// quote character, never a line start, so it does not count however the shell
-    /// splits its writes into chunks.
+    /// command line carries `-p '<marker>'` (`-p <marker>` once a tracing
+    /// shell has removed the quotes): the marker comes after other text on
+    /// its line (`-p `, a space or a quote), never at a line start, so it
+    /// does not count however the shell splits its writes into chunks.
     pub(crate) fn push(&mut self, data: &[u8]) -> bool {
         self.buf.push_str(&String::from_utf8_lossy(data));
         if self.buf.len() > MAX_STDERR {
@@ -78,10 +79,11 @@ impl StderrWatch {
     }
 }
 
-/// Reads channel messages until the marker is the whole last line of stderr. sudo exiting first
-/// (or the channel ending, or the timeout) is an error; nothing was written.
+/// Reads channel messages until the marker is the whole last line of stderr.
+/// sudo exiting first (or the channel ending, or the timeout) is an error;
+/// nothing was written.
 pub(crate) async fn wait_for_marker(
-    channel: &mut Channel<Msg>,
+    channel: &mut ReplayChannel,
     watch: &mut StderrWatch,
     timeout: Duration,
 ) -> Result<(), SudoPromptError> {
@@ -135,7 +137,8 @@ pub(crate) struct PasswordFeed {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum FeedStep {
     Wait,
-    /// The marker is on stderr and nothing came on stdout before it.
+    /// The marker is the whole last line of stderr and nothing came on stdout
+    /// before it.
     Write,
     /// sudo did not ask (stdout came first, e.g. the done marker, or the
     /// command ended): close stdin without writing.
@@ -185,7 +188,6 @@ impl PasswordFeed {
 struct BridgeState {
     wrong_password: bool,
     not_allowed: Option<String>,
-    last_line: String,
 }
 
 /// What the bridge saw on stderr after the password was written.
@@ -207,7 +209,7 @@ impl BridgeHandle {
 /// the returned stream (the SFTP protocol) and keeps watching stderr. A
 /// second marker means a wrong password: the channel is closed at once.
 pub(crate) fn bridge(
-    mut channel: Channel<Msg>,
+    mut channel: ReplayChannel,
     mut watch: StderrWatch,
     spawner: Option<&TaskSpawner>,
 ) -> (DuplexStream, BridgeHandle) {
@@ -234,7 +236,6 @@ pub(crate) fn bridge(
                         if let Some(line) = watch.denial() {
                             st.not_allowed = Some(line);
                         }
-                        st.last_line = watch.first_line();
                         drop(st);
                         if again {
                             break;
@@ -299,6 +300,17 @@ mod tests {
         );
     }
 
+    #[test]
+    fn marker_in_the_middle_of_a_line_is_not_the_prompt() {
+        let mut w = StderrWatch::new("smart-ssh-sudo-abc:");
+        assert!(!w.push(b"warning: smart-ssh-sudo-abc:"));
+        w.reset();
+        assert!(!w.push(b"ok\nnote smart-ssh-sudo-abc:"));
+        let mut f = feed();
+        assert_eq!(f.step(&stderr(b"x smart-ssh-sudo-abc:")), FeedStep::Wait);
+        assert_eq!(f.step(&stderr(b"\nsmart-ssh-sudo-abc:")), FeedStep::Write);
+    }
+
     fn stderr_chunk(c: &[u8]) -> ChannelMsg {
         ChannelMsg::ExtendedData {
             data: bytes::Bytes::copy_from_slice(c),
@@ -318,6 +330,41 @@ mod tests {
                 assert_eq!(f.step(&stderr_chunk(c)), FeedStep::Wait);
             }
         }
+    }
+
+    #[test]
+    fn unquoted_trace_line_never_yields_the_prompt_in_any_chunking() {
+        // `sh -x` prints the line after quote removal: the marker follows
+        // `-p `, in the middle or at the very end of the line.
+        for line in [
+            "+ sudo -S -p smart-ssh-sudo-abc: -v && printf x",
+            "+ sudo -S -p smart-ssh-sudo-abc:",
+        ] {
+            let bytes: Vec<&[u8]> = line.as_bytes().chunks(1).collect();
+            let words: Vec<&[u8]> = line.split_inclusive(' ').map(str::as_bytes).collect();
+            for chunks in [bytes, words, vec![line.as_bytes()]] {
+                let mut f = feed();
+                for c in chunks {
+                    assert_eq!(f.step(&stderr_chunk(c)), FeedStep::Wait);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn real_prompt_after_more_than_max_stderr_is_found() {
+        let noise = format!("{}\n", "x".repeat(100));
+        let rounds = MAX_STDERR / noise.len() + 5;
+        let mut w = StderrWatch::new("smart-ssh-sudo-abc:");
+        for _ in 0..rounds {
+            assert!(!w.push(noise.as_bytes()));
+        }
+        assert!(w.push(b"smart-ssh-sudo-abc:"));
+        let mut f = feed();
+        for _ in 0..rounds {
+            assert_eq!(f.step(&stderr_chunk(noise.as_bytes())), FeedStep::Wait);
+        }
+        assert_eq!(f.step(&stderr(b"smart-ssh-sudo-abc:")), FeedStep::Write);
     }
 
     fn feed() -> PasswordFeed {

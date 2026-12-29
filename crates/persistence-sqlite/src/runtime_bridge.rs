@@ -54,7 +54,8 @@ where
 
 /// Runs a blocking closure (typically one that calls a synchronous store) on
 /// the blocking pool so the async worker stays free. Hand `SecretString`s
-/// across as they are; they stay wrapped.
+/// across as they are; they stay wrapped. A panic of the closure is
+/// re-raised on the caller; a task cancelled by runtime shutdown panics.
 pub async fn spawn_blocking_io<T, F>(f: F) -> T
 where
     F: FnOnce() -> T + Send + 'static,

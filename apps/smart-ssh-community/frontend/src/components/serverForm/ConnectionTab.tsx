@@ -23,7 +23,7 @@ interface Props {
   possibleJumpHosts: ServerDto[];
   startDirectoryError: string | null;
   onClearSudoPassword: () => void;
-  /** The key-import prompt of Issue #667 (null while closed). */
+  /** The key-import prompt (`null` while closed). */
   importDialog: ReactNode;
 }
 
@@ -63,6 +63,8 @@ export function ConnectionTab({
     setSftpServerPath,
     elevationAllowed,
     setElevationAllowed,
+    fileTransferOnly,
+    setFileTransferOnly,
   } = model;
   const { testing, testResult, runTest } = test;
   return (
@@ -195,8 +197,7 @@ export function ConnectionTab({
             )}
           </fieldset>
 
-          {/* "Advanced" is always shown open in the redesign (start
-           * directory, elevation, SFTP path). */}
+          {/* "Advanced" is always open: start directory, file transfer only, elevation, SFTP path. */}
           <fieldset className="min-w-0 space-y-3 rounded border border-border p-3">
             <legend className="px-1 text-label">{t("serverForm.advanced")}</legend>
             <Field
@@ -219,7 +220,23 @@ export function ConnectionTab({
               <label className="flex items-start gap-2 text-sm text-fg-muted">
                 <input
                   type="checkbox"
+                  checked={fileTransferOnly}
+                  aria-describedby={`${idBase}-file-transfer-only-hint`}
+                  onChange={(e) => setFileTransferOnly(e.target.checked)}
+                  className="mt-1"
+                />
+                <span>{t("serverForm.fileTransferOnlyLabel")}</span>
+              </label>
+              <p id={`${idBase}-file-transfer-only-hint`} className="mt-1 text-xs text-fg-subtle">
+                {t("serverForm.fileTransferOnlyHint")}
+              </p>
+            </div>
+            <div>
+              <label className="flex items-start gap-2 text-sm text-fg-muted">
+                <input
+                  type="checkbox"
                   checked={elevationAllowed}
+                  disabled={fileTransferOnly}
                   aria-describedby={`${idBase}-elevation-allowed-hint`}
                   onChange={(e) => setElevationAllowed(e.target.checked)}
                   className="mt-1"
@@ -227,19 +244,25 @@ export function ConnectionTab({
                 <span>{t("serverForm.elevationAllowedLabel")}</span>
               </label>
               <p id={`${idBase}-elevation-allowed-hint`} className="mt-1 text-xs text-fg-subtle">
-                {t("serverForm.elevationAllowedHint")}
+                {fileTransferOnly
+                  ? t("serverForm.elevationUnavailableFileTransferOnly")
+                  : t("serverForm.elevationAllowedHint")}
               </p>
             </div>
             <Field
               label={t("serverForm.sftpServerPathLabel")}
-              help={t("serverForm.sftpServerPathHint")}
+              help={
+                fileTransferOnly
+                  ? t("serverForm.elevationUnavailableFileTransferOnly")
+                  : t("serverForm.sftpServerPathHint")
+              }
             >
               {(control) => (
                 <input
                   {...control}
                   {...TECHNICAL_INPUT_PROPS}
                   value={sftpServerPath}
-                  disabled={!elevationAllowed}
+                  disabled={fileTransferOnly || !elevationAllowed}
                   onChange={(e) => setSftpServerPath(e.target.value)}
                   placeholder={t("serverForm.sftpServerPathPlaceholder")}
                   className={`${FIELD_CONTROL_CLASS} ${MONO_INPUT}`}

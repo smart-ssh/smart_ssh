@@ -1,9 +1,9 @@
-import type { TranslationKey } from "../../i18nTypes";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useTranslation } from "react-i18next";
 import {
   claimDroppedPaths,
+  commandErrorCode,
   pickUploadFiles,
   pickUploadFolder,
   readLocalTextPreview,
@@ -33,6 +33,7 @@ import type {
   RemoteEntryDto,
 } from "../../api/types";
 import { currentCaps, type Transfer, type UploadConflict } from "./shared";
+import type { NotifyFailed, NotifyOk } from "./useFileNotify";
 
 interface UseSftpTransfersOptions {
   /** Only a visible panel takes part in OS drag and drop. */
@@ -46,14 +47,14 @@ interface UseSftpTransfersOptions {
   load: (targetPath: string, userOverride?: string | null) => void;
   /** Listed entries, used for the size of a conflicting remote file. */
   entries: RemoteEntryDto[];
-  notifyOk: (key: TranslationKey, options: Record<string, unknown>, action?: () => void) => void;
-  notifyFailed: (key: TranslationKey, name: string, err: unknown) => void;
+  notifyOk: NotifyOk;
+  notifyFailed: NotifyFailed;
   /** Suffix naming the elevated mode, appended to toasts. */
   modeSuffix: string;
 }
 
 /**
- * Uploads and downloads-in-flight of one session's file browser: the transfer
+ * Transfers of one session's file browser: the transfer
  * list fed by the `sftp-transfer-*` events (filtered by session id), upload
  * conflicts, the folder upload flow and OS drag and drop.
  */
@@ -95,6 +96,9 @@ export function useSftpTransfers(
   channelUserRef.current = channelUser;
   const loadRef = useRef(load);
   loadRef.current = load;
+  // Read through a ref so a language change does not re-subscribe the listeners.
+  const tRef = useRef(t);
+  tRef.current = t;
   // Issue #655: file name of the edit upload in flight (matches the transfer
   // events of that upload) and the ids of its hidden transfers.
   const editUploadingNameRef = useRef<string | null>(null);
@@ -125,9 +129,9 @@ export function useSftpTransfers(
       onSftpTransferProgress((event) => {
         if (event.sessionId !== sessionId) return;
         if (editTransferIdsRef.current.has(event.transferId)) return;
-        if (event.entries) {
+        const progress = event.progress;
+        if (progress.kind === "entries") {
           // Issue #658: recursive delete/chmod count entries, monotonically.
-          const entries = event.entries;
           setTransfers((prev) =>
             prev.map((row) =>
               row.id === event.transferId
@@ -136,9 +140,9 @@ export function useSftpTransfers(
                     // Spec 0054, part 3: `onServer` while one server command
                     // runs; the checked steps of a fallback send counts again.
                     entries: {
-                      done: Math.max(row.entries?.done ?? 0, entries.done),
-                      total: entries.total ?? row.entries?.total ?? null,
-                      onServer: entries.onServer,
+                      done: Math.max(row.entries?.done ?? 0, progress.done),
+                      total: progress.total ?? row.entries?.total ?? null,
+                      onServer: progress.onServer,
                     },
                   }
                 : row,
@@ -147,8 +151,9 @@ export function useSftpTransfers(
           return;
         }
         // Issue #623: folder transfers show the aggregate over all files.
-        const done = event.folder ? event.folder.bytesDone : event.bytesDone;
-        const total = event.folder ? event.folder.bytesTotal : event.totalBytes;
+        const folder = progress.folder;
+        const done = folder ? folder.bytesDone : progress.bytesDone;
+        const total = folder ? folder.bytesTotal : progress.totalBytes;
         const now = Date.now();
         setTransfers((prev) =>
           prev.map((row) =>
@@ -158,8 +163,8 @@ export function useSftpTransfers(
                   bytesDone: Math.max(row.bytesDone ?? 0, done),
                   totalBytes: total ?? row.totalBytes,
                   rate: nextRate(row.rate, now, Math.max(row.bytesDone ?? 0, done), total ?? row.totalBytes),
-                  folder: event.folder
-                    ? { filesDone: event.folder.filesDone, filesTotal: event.folder.filesTotal }
+                  folder: folder
+                    ? { filesDone: folder.filesDone, filesTotal: folder.filesTotal }
                     : row.folder,
                 }
               : row,
@@ -173,42 +178,44 @@ export function useSftpTransfers(
           // `handleConfirmEditUpload` reloads the listing.
           return;
         }
-        if (event.stopped) {
+        const end = event.end;
+        if (end.state === "cancelled" || end.state === "stopped") {
           // Issue #622: cancelled / stopped — a final state, not an error.
-          const stopped = event.stopped;
           setTransfers((prev) =>
             prev.map((row) =>
               row.id === event.transferId
                 ? {
                     ...row,
-                    stopped,
-                    incompleteRemotePath: event.incompleteRemotePath ?? undefined,
+                    stopped: end.state,
+                    incompleteRemotePath: end.incompleteRemotePath ?? undefined,
                     entriesDone: event.entriesDone ?? undefined,
                   }
                 : row,
             ),
           );
-        } else if (event.error) {
+        } else if (end.state === "failed") {
           setTransfers((prev) =>
-            prev.map((t) =>
-              t.id === event.transferId
+            prev.map((row) =>
+              row.id === event.transferId
                 ? {
-                    ...t,
-                    error: event.error,
-                    errorCode: event.errorCode ?? undefined,
+                    ...row,
+                    // An empty error text must still show as a failure.
+                    error: end.error.trim() === "" ? tRef.current("fileBrowser.transferFailed") : end.error,
+                    errorCode: end.errorCode ?? undefined,
+                    incompleteRemotePath: end.incompleteRemotePath ?? undefined,
                     entriesDone: event.entriesDone ?? undefined,
                   }
-                : t,
+                : row,
             ),
           );
         } else {
           const elevationEnded = channelUserRef.current === null;
           setTransfers((prev) =>
-            prev.flatMap((t) => {
-              if (t.id !== event.transferId) return [t];
+            prev.flatMap((row) => {
+              if (row.id !== event.transferId) return [row];
               // Issue #621 / Spec 0085: completed although elevated mode was
               // switched off meanwhile — keep the row as done, with a note.
-              return t.startedElevated && elevationEnded ? [{ ...t, doneElevationEnded: true }] : [];
+              return row.startedElevated && elevationEnded ? [{ ...row, doneElevationEnded: true }] : [];
             }),
           );
           // Erfolgreicher Transfer kann den Inhalt des aktuell offenen
@@ -282,8 +289,9 @@ export function useSftpTransfers(
 
   /** Spec 0054, Teil 3: "Hochladen ... Überschreibt bestehende →
    * Diff-Vorschau (0020)". Kein Dialog für den unkritischen Normalfall
-   * (Zielpfad existiert noch nicht — direkter Upload wie bisher), nur bei
-   * einer echten Kollision wird die Diff-Vorschau (`uploadConflict`)
+   * (Zielpfad existiert noch nicht — direkter Upload, der nur neu anlegt; ist der
+   * Name inzwischen vergeben, endet er mit `SSH_SFTP_ALREADY_EXISTS` und führt
+   * ebenfalls hierher), nur bei einer echten Kollision wird die Diff-Vorschau (`uploadConflict`)
    * aufgebaut: lokale Seite über `readLocalTextPreview` (graceful bei
    * Binär/zu groß), Remote-Seite über `sftpReadText` — dessen Fehlerfall
    * (Binär/zu groß) fällt auf die bereits geladene `entries`-Liste zurück,
@@ -297,8 +305,14 @@ export function useSftpTransfers(
     try {
       const exists = await sftpExists(sessionId, remotePath, channelUser);
       if (!exists) {
-        await sftpUpload(sessionId, localPath, remotePath, channelUser);
-        return "uploaded";
+        try {
+          await sftpUpload(sessionId, localPath, remotePath, channelUser);
+          return "uploaded";
+        } catch (err) {
+          // Issue #2270: the name was taken after the check. The upload
+          // changed nothing, so the user gets the usual overwrite preview.
+          if (commandErrorCode(err) !== "SSH_SFTP_ALREADY_EXISTS") throw err;
+        }
       }
       const [localPreview, remoteRead] = await Promise.all([
         readLocalTextPreview(sessionId, localPath),
@@ -324,9 +338,10 @@ export function useSftpTransfers(
     }
   };
 
-  /** Spec 0067, Teil B: mehrere Dateien → eine Sammelmeldung statt einer
-   * pro Datei. Fehler kommen einzeln (mit Grund), Konflikte melden sich
-   * nach ihrer Bestätigung selbst. */
+  /** Spec 0067, Teil B: several files → one summary toast instead of one per
+   * file; failures are summarised too (a single one with its reason), and
+   * conflicts report themselves after their confirmation. Folders take the
+   * folder flow (`startFolderUpload`). */
   const uploadMany = async (allPaths: string[]) => {
     // Issue #128: folders go the folder way (preview, one confirmation,
     // summary); everything else keeps the per-file flow unchanged.
@@ -350,8 +365,8 @@ export function useSftpTransfers(
     } else if (uploaded.length > 1) {
       notifyOk("fileToasts.uploadedMany", { count: uploaded.length });
     }
-    // Fehler ebenfalls zusammengefasst — keine Flut stehender Fehler-Toasts
-    // (spec-reviewer-Fund, Spec 0067, B2).
+    // Failures are summarised as well — no flood of lingering error toasts
+    // (Spec 0067, B2).
     const failures = localPaths.flatMap((localPath, i) => {
       const outcome = outcomes[i];
       return typeof outcome === "object" ? [{ localPath, error: outcome.failed }] : [];
@@ -428,7 +443,8 @@ export function useSftpTransfers(
     if (!uploadConflict) return;
     const { localPath, remotePath } = uploadConflict;
     setUploadConflict(null);
-    sftpUpload(sessionId, localPath, remotePath, channelUser)
+    // The user saw the preview of this overwrite (Issue #2270).
+    sftpUpload(sessionId, localPath, remotePath, channelUser, true)
       .then(() => {
         notifyOk("fileToasts.uploadedFile", { name: localBaseName(localPath) });
         load(path);

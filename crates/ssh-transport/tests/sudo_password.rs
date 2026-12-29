@@ -106,10 +106,10 @@ fn pw_command(dir: &str) -> String {
     format!("sudo -S -k -p '{MARKER}' /{dir}/sftp-server")
 }
 
-/// Issue #1191: the password is written after the marker, exactly once, and
-/// SFTP then runs on the same channel.
+/// Issue #1191: the password is written once the marker is the whole last
+/// line, exactly once, and SFTP then runs on the same channel.
 #[tokio::test]
-async fn test_sudo_password_path_writes_password_once_after_marker() {
+async fn test_sudo_password_path_writes_password_once_marker_is_last_line() {
     let server = RunningTestServer::start().await;
     std::fs::create_dir(sftp_local_path(&server, "/elevated")).unwrap();
     std::fs::write(
@@ -232,6 +232,21 @@ async fn test_ai_command_gets_the_password_only_at_the_prompt_then_eof() {
     assert_eq!(outcome.output.stdout, format!("{DONE}\nran\n").into_bytes());
     assert_eq!(outcome.output.exit_code, Some(0));
     assert_eq!(server.sudo_stdin.lock().unwrap().as_slice(), b"secret\n");
+    assert_eq!(outcome.sudo_password_written, Some(true));
+}
+
+/// Issue #2023: stderr text without a newline right before the prompt: the
+/// marker is not the whole last line, so nothing is written and the result
+/// says so (the marker is in the output all the same).
+#[tokio::test]
+async fn test_ai_command_with_text_glued_to_the_prompt_reports_not_written() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+
+    let outcome = run_ai_command(transport.as_mut(), "glued").await;
+    assert!(server.sudo_stdin.lock().unwrap().is_empty());
+    assert_eq!(outcome.sudo_password_written, Some(false));
+    assert!(String::from_utf8_lossy(&outcome.output.stderr).contains(MARKER));
 }
 
 /// Spec 0018: when sudo does not ask (cached credentials, NOPASSWD), not one
@@ -244,6 +259,7 @@ async fn test_ai_command_without_prompt_gets_no_password() {
     let outcome = run_ai_command(transport.as_mut(), "noprompt").await;
     assert_eq!(outcome.output.stdout, format!("{DONE}\nran\n").into_bytes());
     assert!(server.sudo_stdin.lock().unwrap().is_empty());
+    assert_eq!(outcome.sudo_password_written, Some(false));
 }
 
 /// Spec 0018: the started command prints the prompt marker itself (sudo did
@@ -282,4 +298,241 @@ async fn test_ai_command_without_prompt_or_output_gets_eof_after_the_timeout() {
     let outcome = run_ai_command(transport.as_mut(), "silent").await;
     assert_eq!(outcome.output.exit_code, Some(0));
     assert!(server.sudo_stdin.lock().unwrap().is_empty());
+}
+
+/// Issue #1665: a refused exec request fails with `SSH_EXEC_UNAVAILABLE`
+/// right away instead of waiting for the channel to end.
+#[tokio::test]
+async fn test_refused_exec_request_is_exec_unavailable() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.execute("refused-exec"),
+    )
+    .await
+    .expect("a refused exec must not hang");
+    let err = res.expect_err("refused exec must fail");
+    assert_eq!(err.code(), "SSH_EXEC_UNAVAILABLE", "{err:?}");
+}
+
+/// Issue #2329: for the elevated recursive command, output before a refusal
+/// means the command may have run, so the start fails with something other
+/// than `SSH_EXEC_UNAVAILABLE`, which a caller reads as "nothing ran".
+#[tokio::test]
+async fn test_elevated_exec_refused_after_output_is_not_exec_unavailable() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.start_exec_elevated("output-then-refused", None),
+    )
+    .await
+    .expect("a refused exec must not hang");
+    let err = res.err().expect("refused exec must fail");
+    assert_eq!(err.code(), "SSH_CHANNEL_ERROR", "{err:?}");
+}
+
+/// Issue #2329: every other caller keeps `SSH_EXEC_UNAVAILABLE` for the same
+/// refusal.
+#[tokio::test]
+async fn test_plain_exec_refused_after_output_stays_exec_unavailable() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.start_exec("output-then-refused", None),
+    )
+    .await
+    .expect("a refused exec must not hang");
+    let err = res.err().expect("refused exec must fail");
+    assert_eq!(err.code(), "SSH_EXEC_UNAVAILABLE", "{err:?}");
+}
+
+async fn run_status_then_disconnect(elevated: bool) -> Result<ExecOutcome, SshError> {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let started = if elevated {
+        transport
+            .start_exec_elevated("status-then-disconnect", None)
+            .await
+    } else {
+        transport.start_exec("status-then-disconnect", None).await
+    };
+    let running = started
+        .unwrap()
+        .expect("the SSH transport supports the split start");
+    let (_cancel_tx, cancel) = tokio::sync::oneshot::channel();
+    let (sink, _chunks) = exec_output_channel();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        running.run(cancel, sink),
+    )
+    .await
+    .expect("the ended session ends the run")
+}
+
+/// Issue #2329: for the elevated recursive command, a result whose channel
+/// the server never closed (the session ended after the exit status) is an
+/// error of the running command, not a complete result.
+#[tokio::test]
+async fn test_elevated_exec_without_channel_close_is_an_error() {
+    let res = run_status_then_disconnect(true).await;
+    assert!(res.is_err(), "{res:?}");
+}
+
+/// Issue #2329: every other caller keeps what arrived before the session
+/// went away.
+#[tokio::test]
+async fn test_plain_exec_without_channel_close_keeps_its_output() {
+    let res = run_status_then_disconnect(false).await;
+    assert!(res.is_ok(), "{res:?}");
+}
+
+/// Issue #1665: a refused shell request fails `open_shell` with
+/// `SSH_SHELL_UNAVAILABLE` right away.
+#[tokio::test]
+async fn test_refused_shell_request_is_shell_unavailable() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.open_shell(ssh_manager_core::ssh::PtySize {
+            cols: fixtures::test_server::REFUSE_SHELL_COLS as u16,
+            rows: 24,
+        }),
+    )
+    .await
+    .expect("a refused shell must not hang");
+    let err = res.err().expect("refused shell must fail");
+    assert_eq!(err.code(), "SSH_SHELL_UNAVAILABLE", "{err:?}");
+}
+
+/// A refused PTY request fails `open_shell` with `SSH_SHELL_UNAVAILABLE` and
+/// closes the channel (seen by the server), instead of leaving it open.
+#[tokio::test]
+async fn test_refused_pty_request_closes_channel() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.open_shell(ssh_manager_core::ssh::PtySize {
+            cols: fixtures::test_server::REFUSE_PTY_COLS as u16,
+            rows: 24,
+        }),
+    )
+    .await
+    .expect("a refused PTY must not hang");
+    let err = res.err().expect("refused PTY must fail");
+    assert_eq!(err.code(), "SSH_SHELL_UNAVAILABLE", "{err:?}");
+    assert!(
+        server
+            .refused_pty_channel
+            .closed_within(std::time::Duration::from_secs(5))
+            .await,
+        "the channel of the refused PTY request must be closed"
+    );
+}
+
+/// Issue #1767: a server that never answers the exec, shell or SFTP
+/// subsystem request makes the call fail with a timeout instead of hanging.
+/// Time is paused after the connection stands, so the limit passes at once.
+#[tokio::test]
+async fn test_unanswered_requests_time_out_instead_of_hanging() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    // Arms the server so that the SFTP subsystem request stays unanswered.
+    transport
+        .execute("silent-sftp")
+        .await
+        .expect("the arming exec is answered");
+    tokio::time::pause();
+
+    let err = transport
+        .execute("silent-exec")
+        .await
+        .expect_err("an unanswered exec must fail");
+    assert_eq!(err.code(), "SSH_TIMEOUT", "{err:?}");
+
+    let err = transport
+        .open_shell(ssh_manager_core::ssh::PtySize {
+            cols: fixtures::test_server::SILENT_SHELL_COLS as u16,
+            rows: 24,
+        })
+        .await
+        .err()
+        .expect("an unanswered shell must fail");
+    assert_eq!(err.code(), "SSH_TIMEOUT", "{err:?}");
+
+    let err = transport
+        .open_sftp()
+        .await
+        .err()
+        .expect("an unanswered sftp must fail");
+    assert_eq!(err.code(), "SSH_TIMEOUT", "{err:?}");
+}
+
+/// Issue #1843: output, exit status and `Eof` that the server sends before
+/// it answers the exec request reach the exec drain, in order.
+#[tokio::test]
+async fn test_exec_output_before_the_reply_is_delivered() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let outcome = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.execute("early-exec"),
+    )
+    .await
+    .expect("the early output must not hang the exec")
+    .expect("an exec with early output succeeds");
+    assert_eq!(outcome.stdout, b"early\n");
+    assert_eq!(outcome.exit_code, Some(7));
+}
+
+/// Issue #1843: output and `Eof` that the server sends before it answers
+/// the shell request are delivered by `read`, in order, then the end.
+#[tokio::test]
+async fn test_shell_output_and_eof_before_the_reply_are_delivered() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let mut shell = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.open_shell(ssh_manager_core::ssh::PtySize {
+            cols: fixtures::test_server::EARLY_SHELL_COLS as u16,
+            rows: 24,
+        }),
+    )
+    .await
+    .expect("early output must not hang the shell")
+    .expect("a shell with early output opens");
+    async fn read(shell: &mut Box<dyn ssh_manager_core::ssh::InteractiveShell>) -> Vec<u8> {
+        tokio::time::timeout(std::time::Duration::from_secs(5), shell.read())
+            .await
+            .expect("the early output is replayed, not awaited")
+            .unwrap()
+    }
+    assert_eq!(read(&mut shell).await, b"one");
+    assert_eq!(read(&mut shell).await, b"two");
+    assert!(read(&mut shell).await.is_empty());
+}
+
+/// Issue #1843: the PTY request and the shell request share one early-output
+/// cap: each request alone stays below it, together they overflow.
+#[tokio::test]
+async fn test_early_output_over_pty_and_shell_requests_shares_one_cap() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        transport.open_shell(ssh_manager_core::ssh::PtySize {
+            cols: fixtures::test_server::CAP_SHELL_COLS as u16,
+            rows: 24,
+        }),
+    )
+    .await
+    .expect("an overflowing shell must not hang");
+    let err = res
+        .err()
+        .expect("output over the shared cap fails the open");
+    assert_eq!(err.code(), "SSH_CHANNEL_ERROR", "{err:?}");
 }

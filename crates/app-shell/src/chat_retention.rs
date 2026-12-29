@@ -15,6 +15,7 @@ use crate::settings_store;
 
 const RETENTION_DAYS_KEY: &str = "chatSessionRetentionDays";
 
+/// The stored retention in days; `None` when unset or unreadable.
 pub(crate) fn read_retention_days<R: Runtime>(app: &AppHandle<R>) -> Option<u32> {
     app.store(crate::settings_store::settings_store_file())
         .ok()?
@@ -32,8 +33,8 @@ pub fn get_chat_session_retention_days(app: AppHandle) -> CommandResult<Option<u
 /// Abschnitt 5: Default, "niemals automatisch löschen"). Generisch über
 /// `R: Runtime` (statt direkt im `#[tauri::command]`), damit Tests sie mit
 /// `tauri::test::MockRuntime` statt der echten `Wry`-Runtime aufrufen
-/// können — derselbe Grund wie bei `commands::ensure_first_run_notice_
-/// acknowledged`.
+/// können — derselbe Grund wie bei `ensure_first_run_notice_acknowledged`
+/// in `commands::connect`.
 pub(crate) fn write_retention_days<R: Runtime>(
     app: &AppHandle<R>,
     days: Option<u32>,

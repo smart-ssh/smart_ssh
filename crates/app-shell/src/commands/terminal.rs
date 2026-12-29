@@ -34,7 +34,9 @@ pub async fn open_terminal(
     // Standardgröße, bis das Frontend die tatsächliche Terminal-Größe
     // per `terminal_resize` meldet (Spec 0007 Abschnitt 4 sieht für
     // `open_terminal` selbst keinen Größen-Parameter vor).
-    let (shell, start) =
+    // Issue #2219: the connection is captured under the lock the shell open
+    // holds, so a reconnect landing during the open cannot adopt the old shell.
+    let (shell, start, opened_on) =
         open_shell_in_start_directory(&session, PtySize { cols: 80, rows: 24 }).await?;
 
     let (tx, rx) = mpsc::channel(app_logic::session::TERMINAL_COMMAND_CAPACITY);
@@ -42,6 +44,7 @@ pub async fn open_terminal(
     spawn_terminal_actor(
         session_id,
         Arc::clone(&session),
+        opened_on,
         shell,
         rx,
         Arc::new(TauriEventEmitter(app.clone())) as Arc<dyn EventEmitter>,
@@ -50,6 +53,7 @@ pub async fn open_terminal(
     Ok(start)
 }
 
+/// The command channel of the session's terminal actor, once `open_terminal` ran.
 fn terminal_sender(session: &Session) -> CommandResult<mpsc::Sender<TerminalCommand>> {
     lock_tolerating_poison(&session.conn.terminal)
         .clone()
@@ -61,6 +65,7 @@ fn terminal_sender(session: &Session) -> CommandResult<mpsc::Sender<TerminalComm
         })
 }
 
+/// Forwards raw keyboard input to the terminal (Spec 0005).
 #[tauri::command]
 pub async fn terminal_input(
     state: State<'_, AppState>,
@@ -76,6 +81,7 @@ pub async fn terminal_input(
     Ok(())
 }
 
+/// Resizes the PTY to the size the frontend reports (Spec 0005).
 #[tauri::command]
 pub async fn terminal_resize(
     state: State<'_, AppState>,

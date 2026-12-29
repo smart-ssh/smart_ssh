@@ -87,6 +87,7 @@ export interface IconProps {
   label?: string;
 }
 
+/** One icon of `ICON_PATHS`; decorative unless `label` is set. Stroke width is 1.5 up to 16 px, 2 above. */
 export function Icon({ name, size = 16, className, style, label }: IconProps) {
   const a11y = label
     ? ({ role: "img", "aria-label": label } as const)

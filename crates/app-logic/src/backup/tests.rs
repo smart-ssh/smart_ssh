@@ -15,16 +15,16 @@ use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::ssh::HostKeyStore;
 
 use super::*;
-use crate::host_key_store::FileHostKeyStore;
+use crate::host_key_store::DatabaseHostKeyStore;
 
 const SERVER_NAME: &str = "prod-db-marker";
 const PASSWORD: &str = "pw-marker-0664";
 
-struct Fixture {
-    dir: tempfile::TempDir,
-    db: SqliteProfileStore,
-    backup: SqliteBackupStore,
-    host_keys: FileHostKeyStore,
+pub(super) struct Fixture {
+    pub(super) dir: tempfile::TempDir,
+    pub(super) db: SqliteProfileStore,
+    pub(super) backup: SqliteBackupStore,
+    pub(super) host_keys: DatabaseHostKeyStore,
 }
 
 fn ed25519_blob(fill: u8) -> Vec<u8> {
@@ -36,11 +36,21 @@ fn ed25519_blob(fill: u8) -> Vec<u8> {
     b
 }
 
+/// The settings move is done on every database the backup tests start from;
+/// before that the export leaves the settings section out.
+async fn mark_settings_moved(db: &SqliteProfileStore) {
+    db.security_store(tokio::runtime::Handle::current())
+        .mark_settings_done()
+        .await
+        .unwrap();
+}
+
 async fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let db = SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
         .await
         .unwrap();
+    mark_settings_moved(&db).await;
     let now = Utc::now();
     let group = Group {
         id: GroupId::new(),
@@ -69,6 +79,7 @@ async fn fixture() -> Fixture {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -87,7 +98,7 @@ async fn fixture() -> Fixture {
     })
     .await
     .unwrap();
-    let host_keys = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+    let host_keys = host_keys_of(&db).await;
     host_keys
         .trust("example.invalid", 22, &ed25519_blob(1))
         .unwrap();
@@ -100,7 +111,7 @@ async fn fixture() -> Fixture {
     }
 }
 
-fn code_secret(code: &RecoveryCode) -> BackupSecret {
+pub(super) fn code_secret(code: &RecoveryCode) -> BackupSecret {
     BackupSecret::Code(RecoveryCode::parse(&code.display_string()).unwrap())
 }
 
@@ -114,7 +125,7 @@ fn open_file(path: &Path, secret: &BackupSecret) -> Result<Snapshot, BackupError
     Ok(Snapshot::from_sections(&opened.sections).unwrap())
 }
 
-async fn export_to(f: &Fixture, name: &str) -> std::path::PathBuf {
+pub(super) async fn export_to(f: &Fixture, name: &str) -> std::path::PathBuf {
     let path = f.dir.path().join(name);
     export_backup(&f.backup, &f.host_keys, &path, "0.0.0-test")
         .await
@@ -328,12 +339,21 @@ use uuid::Uuid;
 
 const LABEL: &str = "Previous data";
 
-async fn empty_fixture() -> Fixture {
+/// The host-key store over the fixture's own database, as in the app (the keys
+/// and the rest of the data share one transaction scope).
+pub(super) async fn host_keys_of(db: &SqliteProfileStore) -> DatabaseHostKeyStore {
+    DatabaseHostKeyStore::load(db.security_store(tokio::runtime::Handle::current()))
+        .await
+        .unwrap()
+}
+
+pub(super) async fn empty_fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let db = SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
         .await
         .unwrap();
-    let host_keys = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+    mark_settings_moved(&db).await;
+    let host_keys = host_keys_of(&db).await;
     let backup = db.backup_store();
     Fixture {
         dir,
@@ -350,7 +370,7 @@ fn now() -> String {
 /// A consistent data set: two folders (child), `servers` servers (the second
 /// uses the first as jump host), `rules` rules (the first bound to the first
 /// server), `notes` notes, one AI provider, one host key. Names carry `tag`.
-fn build(tag: &str, servers: usize, rules: usize, notes: usize) -> Snapshot {
+pub(super) fn build(tag: &str, servers: usize, rules: usize, notes: usize) -> Snapshot {
     let t = now();
     let g1 = Uuid::new_v4();
     let g2 = Uuid::new_v4();
@@ -364,6 +384,7 @@ fn build(tag: &str, servers: usize, rules: usize, notes: usize) -> Snapshot {
         is_copy: false,
     };
     let mut snap = Snapshot {
+        security_settings: Some(Vec::new()),
         groups: vec![group(g1, "g1", None), group(g2, "g2", Some(g1))],
         ..Default::default()
     };
@@ -388,6 +409,7 @@ fn build(tag: &str, servers: usize, rules: usize, notes: usize) -> Snapshot {
             ai_injection_check_enabled: false,
             sftp_server_path: None,
             elevation_allowed: true,
+            file_transfer_only: false,
             start_directory: None,
             is_copy: false,
         });
@@ -434,14 +456,16 @@ fn build(tag: &str, servers: usize, rules: usize, notes: usize) -> Snapshot {
         base_url: None,
         model: "m".into(),
         supports_native_tool_calling: true,
-        credential_ref: format!("ai-provider:{ai}"),
+        credential_ref: Some(format!("ai-provider:{ai}")),
         is_active: true,
         created_at: t.clone(),
         updated_at: t,
-        extra_headers: "{}".into(),
+        extra_headers: "[]".into(),
         attestation_url: None,
         max_tokens_override: None,
         web_research_enabled: false,
+        extension_kind: None,
+        extension_settings: None,
     });
     snap.secrets.push(SecretRow {
         owner_ref: format!("ai-provider:{ai}"),
@@ -460,17 +484,15 @@ fn build(tag: &str, servers: usize, rules: usize, notes: usize) -> Snapshot {
 
 /// Puts exactly `snap` into the fixture (what the app does through the
 /// import; here without the safety backup).
-async fn seed(f: &Fixture, snap: &Snapshot) {
+pub(super) async fn seed(f: &Fixture, snap: &Snapshot) {
     let plan = ImportPlan {
         data: snap.to_database(),
         archive_folder: None,
         now: now(),
-        pending_host_keys: serde_json::to_string(&snap.host_keys).unwrap(),
+        host_keys: super::import::host_key_records(&snap.host_keys).unwrap(),
     };
     f.backup.apply_import(&plan).await.unwrap();
-    complete_pending_host_keys(&f.backup, &f.host_keys)
-        .await
-        .unwrap();
+    f.host_keys.reload().await.unwrap();
 }
 
 /// The rows in a fixed order, to compare a built set with a read one.
@@ -488,12 +510,12 @@ fn sorted(mut s: Snapshot) -> Snapshot {
     s
 }
 
-async fn state(f: &Fixture) -> Snapshot {
+pub(super) async fn state(f: &Fixture) -> Snapshot {
     Snapshot::read(&f.backup, &f.host_keys).await.unwrap()
 }
 
 /// Writes `snap` as a backup file under the fixture's own key.
-async fn write_file(f: &Fixture, snap: &Snapshot, name: &str) -> std::path::PathBuf {
+pub(super) async fn write_file(f: &Fixture, snap: &Snapshot, name: &str) -> std::path::PathBuf {
     let slots = BackupKey::active_slots(&f.backup).await.unwrap();
     let bytes = ssh_manager_core::backup::seal(&ssh_manager_core::backup::SealInput {
         sections: &snap.to_sections().unwrap(),
@@ -509,7 +531,7 @@ async fn write_file(f: &Fixture, snap: &Snapshot, name: &str) -> std::path::Path
     path
 }
 
-fn ctx<'a>(f: &'a Fixture, safety: &'a Path) -> ImportContext<'a> {
+pub(super) fn ctx<'a>(f: &'a Fixture, safety: &'a Path) -> ImportContext<'a> {
     ImportContext {
         store: &f.backup,
         host_keys: &f.host_keys,
@@ -520,7 +542,7 @@ fn ctx<'a>(f: &'a Fixture, safety: &'a Path) -> ImportContext<'a> {
     }
 }
 
-fn pending(start: ImportStart) -> PendingImport {
+pub(super) fn pending(start: ImportStart) -> PendingImport {
     match start {
         ImportStart::NeedsConfirmation(p) => *p,
         ImportStart::Imported(_) => panic!("expected a confirmation request"),
@@ -553,9 +575,61 @@ async fn import_into_empty_installation_keeps_ids_and_creates_nothing_else() {
         .groups
         .iter()
         .any(|g| g.name.contains(LABEL)));
-    // The marker is gone and the host keys were written.
-    assert_eq!(b.backup.pending_host_keys().await.unwrap(), None);
-    assert_eq!(b.host_keys.entries().unwrap().len(), 1);
+    // The host keys were written, in the store and in the database.
+    assert_eq!(b.host_keys.entries().len(), 1);
+}
+
+/// Issue #1637: extension configs (settings kept, unknown kind kept, no
+/// credential) survive export and import.
+#[tokio::test(flavor = "multi_thread")]
+async fn extension_providers_round_trip_through_a_backup() {
+    let a = empty_fixture().await;
+    let mut snap = build("A", 1, 1, 1);
+    for (kind, settings) in [("acme", r#"{"region":"eu"}"#), ("unknown_kind", "{}")] {
+        snap.ai_providers.push(AiProviderRow {
+            id: Uuid::new_v4(),
+            provider_type: "extension".into(),
+            display_name: kind.into(),
+            base_url: None,
+            model: "m".into(),
+            supports_native_tool_calling: true,
+            credential_ref: None,
+            is_active: false,
+            created_at: now(),
+            updated_at: now(),
+            extra_headers: "[]".into(),
+            attestation_url: None,
+            max_tokens_override: None,
+            web_research_enabled: true,
+            extension_kind: Some(kind.into()),
+            extension_settings: Some(settings.into()),
+        });
+    }
+    seed(&a, &snap).await;
+    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+    let file = export_to(&a, "ext.sshbackup").await;
+
+    let b = empty_fixture().await;
+    let safety = b.dir.path().join("safety");
+    let start = start_import(&ctx(&b, &safety), &file, code_secret(&code))
+        .await
+        .unwrap();
+    assert!(matches!(start, ImportStart::Imported(_)));
+    let after = state(&b).await;
+    assert_eq!(after.ai_providers, state(&a).await.ai_providers);
+    let ext: Vec<_> = after
+        .ai_providers
+        .iter()
+        .filter(|p| p.provider_type == "extension")
+        .collect();
+    assert_eq!(ext.len(), 2);
+    assert!(ext.iter().all(|p| p.credential_ref.is_none()));
+    assert!(ext
+        .iter()
+        .any(|p| p.extension_kind.as_deref() == Some("unknown_kind")));
+    assert!(ext
+        .iter()
+        .any(|p| p.extension_settings.as_deref() == Some(r#"{"region":"eu"}"#)));
 }
 
 /// I3: without the confirm call nothing changes; the numbers are those of
@@ -722,7 +796,7 @@ async fn failures_leave_the_database_unchanged() {
     seed(&local, &build("L", 4, 4, 4)).await;
     BackupKey::create_with_code(&local.backup).await.unwrap();
     let before = state(&local).await;
-    let hk_before = local.host_keys.entries().unwrap();
+    let hk_before = local.host_keys.entries();
     let safety = local.dir.path().join("safety");
     let c = ctx(&local, &safety);
 
@@ -731,8 +805,15 @@ async fn failures_leave_the_database_unchanged() {
         let err = p.confirm_with(&c, &mut |s| s == step).await.unwrap_err();
         assert!(matches!(err, BackupOpError::Store(_)), "{err:?}");
         assert_eq!(state(&local).await, before, "after failing at {step}");
-        assert_eq!(local.host_keys.entries().unwrap(), hk_before);
-        assert_eq!(local.backup.pending_host_keys().await.unwrap(), None);
+        assert_eq!(local.host_keys.entries(), hk_before);
+        // The database, not just the running store, kept the old keys: the
+        // host-key rows are written before the "replace" step fails.
+        let stored = host_keys_of(&local.db).await;
+        assert_eq!(
+            stored.entries(),
+            hk_before,
+            "database after failing at {step}"
+        );
     }
 
     // The safety backup cannot be written: abort before step 2.
@@ -755,10 +836,40 @@ async fn failures_leave_the_database_unchanged() {
     assert_eq!(state(&nokey).await, nokey_before);
 }
 
-/// Test 16: a crash between commit and the host-key write is completed at the
-/// next start.
+/// A built-in provider row with `[]` or a header pair list is imported and the
+/// restored row can be listed through the provider store, which parses the
+/// column on read.
 #[tokio::test(flavor = "multi_thread")]
-async fn pending_host_keys_are_completed_at_start() {
+async fn built_in_provider_extra_headers_import_and_list() {
+    for headers in ["[]", r#"[["X-A","b"]]"#] {
+        let a = empty_fixture().await;
+        let mut snap = build("F", 1, 1, 1);
+        snap.ai_providers[0].extra_headers = headers.into();
+        seed(&a, &snap).await;
+        let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+        let file = export_to(&a, "a.sshbackup").await;
+
+        let local = empty_fixture().await;
+        let safety = local.dir.path().join("safety");
+        let start = start_import(&ctx(&local, &safety), &file, code_secret(&code))
+            .await
+            .unwrap();
+        assert!(matches!(start, ImportStart::Imported(_)), "{headers}");
+        let after = state(&local).await;
+        assert_eq!(after.ai_providers.len(), 1, "{headers}");
+        assert_eq!(after.ai_providers[0].extra_headers, headers);
+        let listed = local.db.ai_provider_store().list().await.unwrap();
+        assert_eq!(listed.len(), 1, "{headers}");
+        let expected: Vec<(String, String)> = serde_json::from_str(headers).unwrap();
+        assert_eq!(listed[0].extra_headers, expected, "{headers}");
+    }
+}
+
+/// Test 16 (issue #2036): an import replaces the host keys in its own
+/// transaction; the running store and a fresh load from the database both see
+/// them, and nothing is left over to complete at the next start.
+#[tokio::test(flavor = "multi_thread")]
+async fn import_replaces_host_keys_in_the_transaction() {
     let f = empty_fixture().await;
     seed(&f, &build("O", 1, 1, 1)).await;
     let new = build("N", 1, 1, 1);
@@ -766,29 +877,23 @@ async fn pending_host_keys_are_completed_at_start() {
         data: new.to_database(),
         archive_folder: None,
         now: now(),
-        pending_host_keys: serde_json::to_string(&new.host_keys).unwrap(),
+        host_keys: super::import::host_key_records(&new.host_keys).unwrap(),
     };
     f.backup.apply_import(&plan).await.unwrap();
-    // "Crash": the file still holds the old keys, the marker is set, and the
-    // marker is not content.
-    assert_eq!(f.host_keys.entries().unwrap().len(), 1);
-    assert_eq!(f.host_keys.entries().unwrap()[0].0, "O.example.invalid");
-    assert!(f.backup.pending_host_keys().await.unwrap().is_some());
+    // The database holds the new keys at once; the running store still holds
+    // the old ones until it reloads (what the import does after the commit).
+    let fresh = host_keys_of(&f.db).await;
+    assert_eq!(fresh.entries().len(), 1);
+    assert_eq!(fresh.entries()[0].0, "N.example.invalid");
+    assert_eq!(f.host_keys.entries()[0].0, "O.example.invalid");
+    f.host_keys.reload().await.unwrap();
+    assert_eq!(f.host_keys.entries(), fresh.entries());
+    // No marker is stored as a secret.
     assert!(state(&f)
         .await
         .secrets
         .iter()
         .all(|s| s.owner_ref.starts_with("server:") || s.owner_ref.starts_with("ai-provider:")));
-    // The next start: a fresh store over the same file.
-    let reloaded = FileHostKeyStore::load(f.dir.path().join("host_keys.json")).unwrap();
-    assert!(complete_pending_host_keys(&f.backup, &reloaded)
-        .await
-        .unwrap());
-    assert_eq!(reloaded.entries().unwrap()[0].0, "N.example.invalid");
-    assert_eq!(f.backup.pending_host_keys().await.unwrap(), None);
-    assert!(!complete_pending_host_keys(&f.backup, &reloaded)
-        .await
-        .unwrap());
 }
 
 /// Tests 12 and U5/U6/S-3: every kind of bad content rejects the whole file
@@ -801,6 +906,16 @@ async fn invalid_content_is_rejected_as_a_whole() {
     let before = state(&local).await;
     let safety = local.dir.path().join("safety");
 
+    fn ext_row(s: &mut Snapshot) {
+        let p = &mut s.ai_providers[0];
+        p.provider_type = "extension".into();
+        p.extension_kind = Some("acme".into());
+        p.extension_settings = Some("{}".into());
+        p.credential_ref = None;
+        p.base_url = None;
+        p.attestation_url = None;
+        p.extra_headers = "[]".into();
+    }
     type Mutate = fn(&mut Snapshot);
     let cases: Vec<(&str, Mutate)> = vec![
         ("invalid regex deny rule", |s| {
@@ -808,6 +923,56 @@ async fn invalid_content_is_rejected_as_a_whole() {
             s.rules[1].pattern_value = "(".into();
         }),
         ("unknown action", |s| s.rules[1].action = "maybe".into()),
+        ("extension kind on a built-in provider", |s| {
+            s.ai_providers[0].extension_kind = Some("acme".into())
+        }),
+        ("extension provider without settings", |s| {
+            s.ai_providers[0].provider_type = "extension".into();
+            s.ai_providers[0].extension_kind = Some("acme".into());
+        }),
+        ("invalid extension kind id", |s| {
+            s.ai_providers[0].provider_type = "extension".into();
+            s.ai_providers[0].extension_kind = Some("Bad-Id".into());
+            s.ai_providers[0].extension_settings = Some("{}".into());
+        }),
+        ("extension provider with a base url", |s| {
+            ext_row(s);
+            s.ai_providers[0].base_url = Some("https://x.example".into());
+        }),
+        ("extension provider with an attestation url", |s| {
+            ext_row(s);
+            s.ai_providers[0].attestation_url = Some("https://x.example/a".into());
+        }),
+        ("extension provider with extra headers", |s| {
+            ext_row(s);
+            s.ai_providers[0].extra_headers = r#"[["X-A","b"]]"#.into();
+        }),
+        ("extension provider with object-shaped extra headers", |s| {
+            ext_row(s);
+            s.ai_providers[0].extra_headers = "{}".into();
+        }),
+        ("extension provider with empty extra headers text", |s| {
+            ext_row(s);
+            s.ai_providers[0].extra_headers = "".into();
+        }),
+        ("built-in provider with empty extra headers text", |s| {
+            s.ai_providers[0].extra_headers = "".into()
+        }),
+        ("built-in provider with object-shaped extra headers", |s| {
+            s.ai_providers[0].extra_headers = "{}".into()
+        }),
+        ("built-in provider with null extra headers", |s| {
+            s.ai_providers[0].extra_headers = "null".into()
+        }),
+        ("built-in provider with an empty header pair", |s| {
+            s.ai_providers[0].extra_headers = "[[]]".into()
+        }),
+        ("built-in provider with malformed extra headers", |s| {
+            s.ai_providers[0].extra_headers = "[[\"X-A\"".into()
+        }),
+        ("built-in provider without credential", |s| {
+            s.ai_providers[0].credential_ref = None
+        }),
         ("unknown scope", |s| s.rules[1].scope_type = "planet".into()),
         ("overlong pattern", |s| {
             s.rules[1].pattern_value = "a".repeat(70_000)
@@ -864,7 +1029,8 @@ async fn invalid_content_is_rejected_as_a_whole() {
         let file = write_file(&local, &bad, "bad.sshbackup").await;
         let err = start_import(&ctx(&local, &safety), &file, code_secret(&code))
             .await
-            .unwrap_err();
+            .err()
+            .unwrap_or_else(|| panic!("{name}: import was accepted"));
         assert!(matches!(err, BackupOpError::Invalid(_)), "{name}: {err:?}");
         assert_eq!(state(&local).await, before, "{name}");
         assert!(!safety.exists(), "{name}");
@@ -1223,7 +1389,7 @@ async fn apply_changes_inserts_updates_and_deletes_across_all_types() {
     let ai2_id = Uuid::new_v4();
     let mut ai2 = ai.clone();
     ai2.id = ai2_id;
-    ai2.credential_ref = format!("ai-provider:{ai2_id}");
+    ai2.credential_ref = Some(format!("ai-provider:{ai2_id}"));
     ai2.is_active = false;
     let sec_ai2 = SecretRow {
         owner_ref: format!("ai-provider:{ai2_id}"),
@@ -1259,12 +1425,10 @@ async fn apply_changes_inserts_updates_and_deletes_across_all_types() {
     cs.host_keys = vec![Change::Upsert(hk_new.clone()), Change::Delete(hk_old)];
     expected.host_keys = vec![hk_new];
 
-    let summary = apply_changes(&f.backup, &f.host_keys, &cs).await.unwrap();
-    assert!(!summary.host_keys_pending);
+    apply_changes(&f.backup, &f.host_keys, &cs).await.unwrap();
     let after = state(&f).await;
     assert_eq!(sorted(after), sorted(expected));
-    assert_eq!(f.backup.pending_host_keys().await.unwrap(), None);
-    assert_eq!(f.host_keys.entries().unwrap().len(), 1);
+    assert_eq!(f.host_keys.entries().len(), 1);
     let kinds = rx
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("views are told to reload");
@@ -1390,8 +1554,7 @@ async fn invalid_change_sets_change_nothing() {
             .expect_err(name);
         assert!(matches!(err, BackupOpError::Invalid(_)), "{name}: {err:?}");
         assert_eq!(state(&f).await, before, "{name}");
-        assert_eq!(f.host_keys.entries().unwrap().len(), 1, "{name}");
-        assert_eq!(f.backup.pending_host_keys().await.unwrap(), None, "{name}");
+        assert_eq!(f.host_keys.entries().len(), 1, "{name}");
     }
 }
 
@@ -1416,7 +1579,13 @@ async fn failure_inside_the_transaction_changes_nothing() {
             .unwrap_err();
         assert!(matches!(err, BackupOpError::Store(_)), "{err:?}");
         assert_eq!(state(&f).await, before, "after failing at {step}");
-        assert_eq!(f.backup.pending_host_keys().await.unwrap(), None);
+        // The database rows, not just the running store (the host-key write
+        // precedes the "delete" step).
+        assert_eq!(
+            host_keys_of(&f.db).await.entries(),
+            f.host_keys.entries(),
+            "database host keys after failing at {step}"
+        );
     }
     apply_changes(&f.backup, &f.host_keys, &cs).await.unwrap();
     assert_ne!(state(&f).await, before);
@@ -1564,7 +1733,8 @@ async fn snapshot_entry_rejects_invalid_content_and_changes_nothing() {
     assert!(!safety.exists());
 }
 
-/// `start_import_snapshot`: empty local data imports at once.
+/// `start_import_snapshot`: empty local data without a changed security setting
+/// imports at once.
 #[tokio::test(flavor = "multi_thread")]
 async fn snapshot_entry_imports_directly_into_empty_data() {
     let snap = build("F", 3, 4, 5);
@@ -1712,4 +1882,11 @@ async fn host_key_edit_before_apply_conflicts() {
     .await
     .unwrap_err();
     assert_eq!(err, BackupOpError::Conflict);
+}
+
+#[test]
+fn host_keys_message_does_not_claim_a_read_failure() {
+    let text = BackupOpError::HostKeys.to_string();
+    assert!(!text.contains("could not be read"), "{text}");
+    assert!(text.contains("prepared or written"), "{text}");
 }

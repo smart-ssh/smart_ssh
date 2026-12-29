@@ -1,5 +1,5 @@
 // Spec 0020, Abschnitt 5: reine Pfad-Hilfsfunktionen für den manuellen
-// Dateibrowser. `SftpSession::list_dir`/`stat` (s. `crate::ssh::sftp`)
+// Dateibrowser. `SftpSession::list_dir`/`stat` (s. `ssh/transport.rs` im Kern)
 // liefern Pfade unverändert wie vom `russh-sftp`-Client zusammengesetzt —
 // bei einem relativen Startpfad (".") bleiben auch alle Kindpfade relativ
 // ("./unterordner", ohne Kanonisierung; der Trait bietet kein `realpath`).

@@ -6,7 +6,7 @@ use crate::shared::ServerId;
 use super::error::SshError;
 use super::types::{ConnectionTarget, Hop};
 
-/// Löst die `jump_host`-Kette eines [`Server`]-Profils rekursiv über einen
+/// Löst die `jump_host`-Kette eines [`Server`]-Profils schrittweise über einen
 /// [`ProfileStore`] zu einem [`ConnectionTarget`] auf (Spec 0005, Abschnitt
 /// 5): erster Hop = äußerster Jump-Host, letzter Hop = `server` selbst.
 ///

@@ -2,8 +2,8 @@
 //!
 //! Every background task the app starts belongs to a *scope* of the
 //! [`TaskSupervisor`]. A scope can cancel its tasks and wait for them with a
-//! deadline. This issue only uses the **app scope** (ends at app exit); the
-//! scope key leaves room for per-session scopes.
+//! deadline. There is one **app scope** (ends at app exit) and one scope per
+//! open session (ends when the session is closed, or at app exit).
 //!
 //! A task spawned with [`TaskScope::spawn`] is raced against the scope's
 //! cancellation token, so cancelling drops the future at its next `.await`.
@@ -28,10 +28,10 @@ use uuid::Uuid;
 
 use ssh_manager_core::sync::lock_tolerating_poison;
 
-/// Identifies a scope. The app scope is one key; session scopes follow.
+/// Identifies a scope: the app scope or the scope of one session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ScopeKey {
-    /// Lives until the app exits (or, later, until it is locked again).
+    /// Lives until the app exits.
     App,
     /// Tasks of one open session; ends when the session is closed
     /// ([`TaskSupervisor::close_session_scope`]).
@@ -339,13 +339,20 @@ impl TaskSupervisor {
         reports
     }
 
+    /// Shuts down the session scopes (`sessions == true`) or all other scopes
+    /// within one shared deadline.
     async fn shutdown_matching(&self, timeout: Duration, sessions: bool) -> Vec<ShutdownReport> {
-        let deadline = Instant::now() + timeout;
         let scopes: Vec<TaskScope> = lock_tolerating_poison(&self.scopes)
             .iter()
             .filter(|(key, _)| matches!(key, ScopeKey::Session(_)) == sessions)
             .map(|(_, scope)| scope.clone())
             .collect();
+        Self::shutdown_scopes(scopes, timeout).await
+    }
+
+    /// Shuts the scopes down one after the other; they share one deadline.
+    async fn shutdown_scopes(scopes: Vec<TaskScope>, timeout: Duration) -> Vec<ShutdownReport> {
+        let deadline = Instant::now() + timeout;
         let mut reports = Vec::new();
         for scope in scopes {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -354,18 +361,14 @@ impl TaskSupervisor {
         reports
     }
 
-    /// Shuts down every scope within one shared deadline.
+    /// Shuts down every scope within one shared deadline, then cancels the
+    /// root.
     pub async fn shutdown(&self, timeout: Duration) -> Vec<ShutdownReport> {
-        let deadline = Instant::now() + timeout;
         let scopes: Vec<TaskScope> = lock_tolerating_poison(&self.scopes)
             .values()
             .cloned()
             .collect();
-        let mut reports = Vec::new();
-        for scope in scopes {
-            let left = deadline.saturating_duration_since(Instant::now());
-            reports.push(scope.shutdown(left).await);
-        }
+        let reports = Self::shutdown_scopes(scopes, timeout).await;
         self.root.cancel();
         reports
     }
@@ -459,6 +462,43 @@ mod tests {
         assert!(report.timed_out);
         assert_eq!(report.still_running, vec!["stubborn"]);
         release_tx.send(()).expect("release");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_shutdown_shares_one_deadline_across_scopes() {
+        let sup = TaskSupervisor::new();
+        let mut releases = Vec::new();
+        for scope in [sup.app_scope(), sup.session_scope(Uuid::new_v4())] {
+            let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+            let (started_tx, started_rx) = oneshot::channel::<()>();
+            scope.spawn_blocking("stubborn", move || {
+                let _ = started_tx.send(());
+                let _ = release_rx.recv();
+            });
+            started_rx.await.expect("blocking task started");
+            releases.push(release_tx);
+        }
+        // Two lagging scopes, 3 s budget: with one shared deadline both
+        // reports are in once 4 s have passed; a full timeout per scope
+        // would still be waiting on the second one.
+        let reports = tokio::select! {
+            biased;
+            reports = sup.shutdown(Duration::from_secs(3)) => Some(reports),
+            () = async {
+                // Let the shutdown register its timer before the clock moves.
+                tokio::task::yield_now().await;
+                tokio::time::advance(Duration::from_secs(4)).await;
+                for _ in 0..20 {
+                    tokio::task::yield_now().await;
+                }
+            } => None,
+        };
+        for release in releases {
+            release.send(()).expect("release");
+        }
+        let reports = reports.expect("shutdown finished within the shared deadline");
+        assert_eq!(reports.len(), 2);
+        assert!(reports.iter().all(|r| r.timed_out));
     }
 
     #[tokio::test(start_paused = true)]

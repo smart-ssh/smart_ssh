@@ -57,7 +57,7 @@ Kleinigkeit — nenn es nur, wenn es auffällt.
 
 ## Wo zuerst
 
-Filter-Engine (`crates/core/src/filter/`), Risiko (`crates/core/src/risk/`),
+Filter-Engine (`crates/core/src/filter/`, `crates/shell-syntax/`), Risiko (`crates/core/src/risk/`),
 Redaction (`crates/core/src/ai/`), Credentials
 (`crates/core/src/profiles/credentials.rs`, `crates/credentials-keyring/`,
 `crates/app-logic/src/server_credentials.rs`), Zweitmeinung

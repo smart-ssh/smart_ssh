@@ -81,7 +81,7 @@ for (const [language, settingsName, categoryName] of [
       const page = app.page;
       await page.setViewportSize({ width, height: 800 });
       await page.getByRole("button", { name: settingsName, exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: settingsName });
+      const dialog = page.getByRole("region", { name: settingsName });
       await dialog.getByRole("button", { name: categoryName, exact: true }).click();
       const m1 = dialog.getByText("claude-sonnet-4-5", { exact: true });
       const m2 = dialog.getByText("claude-opus-4-1", { exact: true });
@@ -122,7 +122,7 @@ for (const [language, settingsName, categoryName] of [
     const page = app.page;
     await page.setViewportSize({ width: 1024, height: 800 });
     await page.getByRole("button", { name: settingsName, exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: settingsName });
+    const dialog = page.getByRole("region", { name: settingsName });
     await dialog.getByRole("button", { name: categoryName, exact: true }).click();
     await expect(dialog.getByText("claude-sonnet-4-5", { exact: true })).toBeVisible();
     await captureCurrent(page, `provider-rows-1024-${language}`);

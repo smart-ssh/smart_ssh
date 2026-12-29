@@ -5,7 +5,9 @@
 //! Display and cancel-note only: nothing here ever writes to the remote
 //! stdin. A wrong guess costs a visible hint, never an action.
 
-/// Only this many trailing bytes of the output are looked at.
+/// How many trailing output bytes a caller keeps and passes to
+/// [`looks_like_input_prompt`]; a prompt is always on the last line, so older
+/// output is irrelevant.
 pub const PROMPT_TAIL_BYTES: usize = 512;
 
 const PROMPT_END_CHARS: [char; 5] = ['?', ':', ']', ')', '>'];

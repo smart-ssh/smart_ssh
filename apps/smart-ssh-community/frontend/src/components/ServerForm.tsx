@@ -23,9 +23,11 @@ interface ServerFormProps {
   onDeleted: () => void;
   /** Issue #692: shows "Connect" next to Save for a saved server. */
   onConnect?: (serverId: string) => void;
+  /** Issue #1620: "Duplicate" of a saved remote server. */
+  onDuplicate?: (serverId: string) => void;
   /** Spec 0058, Teil 2 — s. `NotesPanel.autoFocus`-Doc-Kommentar. Gilt für
-   * BEIDE Notiz-Editoren dieses Formulars (den lokalen Pseudo-Server-Zweig
-   * unten und den regulären `NotesPanel`-Zweig) — "Mache ich selbst" kann
+   * BEIDE Notiz-Editoren dieses Formulars (`LocalServerForm` für den lokalen
+   * Pseudo-Server und den `NotesPanel` in `RemoteServerForm`) — "Mache ich selbst" kann
    * sich auf jeden Server beziehen, den lokalen eingeschlossen. */
   autoFocusNotes?: boolean;
   /** Issue #63: s. `MovedTo` in `GroupForm.tsx`. `null`/fehlend = nicht
@@ -45,6 +47,7 @@ export function ServerForm({
   onSaved,
   onDeleted,
   onConnect,
+  onDuplicate,
   autoFocusNotes = false,
   movedTo = null,
 }: ServerFormProps) {
@@ -141,8 +144,8 @@ export function ServerForm({
       preview={preview}
       setPreview={setPreview}
       onSaved={onSaved}
-      onDeleted={onDeleted}
       onConnect={onConnect}
+      onDuplicate={onDuplicate}
       autoFocusNotes={autoFocusNotes}
     />
   );

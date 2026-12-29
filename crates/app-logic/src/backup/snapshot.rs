@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 use ssh_manager_core::backup::Section;
 
 use super::BackupOpError;
-use crate::host_key_store::FileHostKeyStore;
+use crate::host_key_store::DatabaseHostKeyStore;
 
-/// Section types of format version 1 (F10); all are required and version 1.
+/// Section types of format version 1 (F10); all but the security settings
+/// (below) are required and version 1.
 const SECTION_SERVERS: u16 = 1;
 const SECTION_GROUPS: u16 = 2;
 const SECTION_TAGS: u16 = 3;
@@ -20,6 +21,8 @@ const SECTION_NOTES: u16 = 5;
 const SECTION_AI_PROVIDERS: u16 = 6;
 const SECTION_SECRETS: u16 = 7;
 const SECTION_HOST_KEYS: u16 = 8;
+/// Optional (F7): older backups do not have it and an older program may skip it.
+const SECTION_SECURITY_SETTINGS: u16 = 9;
 const SECTION_VERSION: u16 = 1;
 
 /// The section types this program understands (for `open`).
@@ -32,6 +35,7 @@ pub const KNOWN_SECTIONS: &[u16] = &[
     SECTION_AI_PROVIDERS,
     SECTION_SECRETS,
     SECTION_HOST_KEYS,
+    SECTION_SECURITY_SETTINGS,
 ];
 
 /// A trusted host key. The key blob is base64 (JSON has no byte strings).
@@ -41,6 +45,14 @@ pub struct HostKeyRow {
     pub host: String,
     pub port: u16,
     pub raw_key: String,
+}
+
+/// One security setting (Spec 0101, A12.1). The MCP token is never part of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecuritySettingEntry {
+    pub key: String,
+    pub value: serde_json::Value,
 }
 
 /// Row counts only; safe to log.
@@ -69,13 +81,17 @@ pub struct Snapshot {
     pub ai_providers: Vec<AiProviderRow>,
     pub secrets: Vec<SecretRow>,
     pub host_keys: Vec<HostKeyRow>,
+    /// `None` when the section is absent: an older backup, an export while the
+    /// move is pending, or an export with an invalid stored value. An import
+    /// leaves the local security settings alone.
+    pub security_settings: Option<Vec<SecuritySettingEntry>>,
 }
 
 /// Opaque digest of a [`Snapshot`]'s content (SHA-256 over a canonical,
 /// order-independent encoding of every entry, including host keys). Secrets
 /// enter only as a per-entry digest. Nothing is stored; it is recomputed from
-/// the content. Its `Debug` output is the hex digest, which reveals nothing
-/// about the content.
+/// the content. Its `Debug` output shows only the first six bytes of the digest,
+/// which reveals nothing about the content.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SnapshotToken([u8; 32]);
 
@@ -87,6 +103,49 @@ impl std::fmt::Debug for SnapshotToken {
         }
         f.write_str("…)")
     }
+}
+
+/// The security settings of `db` as stored, in key order, whatever their
+/// shape; a value that is not JSON is damage.
+pub(super) fn stored_settings(
+    db: &DatabaseSnapshot,
+) -> Result<Vec<SecuritySettingEntry>, BackupOpError> {
+    let mut entries = db
+        .security_settings
+        .iter()
+        .flatten()
+        .map(|r| {
+            serde_json::from_str(&r.value)
+                .map(|value| SecuritySettingEntry {
+                    key: r.key.clone(),
+                    value,
+                })
+                .map_err(|_| BackupOpError::Invalid("a security setting is damaged"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    entries.sort_by(|a, b| a.key.cmp(&b.key));
+    Ok(entries)
+}
+
+/// The trusted host keys in the form the backup stores them. While the store
+/// cannot show what is stored, its map is empty although keys exist: a backup
+/// built from it would silently lack them, so this refuses
+/// (`entries_unless_restart_required` checks under the same lock as the read).
+pub(super) fn host_key_rows(
+    host_keys: &DatabaseHostKeyStore,
+) -> Result<Vec<HostKeyRow>, BackupOpError> {
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let entries = host_keys
+        .entries_unless_restart_required()
+        .ok_or(BackupOpError::HostKeysRestart)?;
+    Ok(entries
+        .into_iter()
+        .map(|(host, port, raw)| HostKeyRow {
+            host,
+            port,
+            raw_key: b64.encode(raw),
+        })
+        .collect())
 }
 
 impl Snapshot {
@@ -134,6 +193,12 @@ impl Snapshot {
             d.finalize().to_vec()
         });
         section(&mut h, "host_keys", &self.host_keys, json);
+        section(
+            &mut h,
+            "security_settings",
+            self.security_settings.as_deref().unwrap_or(&[]),
+            json,
+        );
         SnapshotToken(h.finalize().into())
     }
 
@@ -142,26 +207,61 @@ impl Snapshot {
     /// part of this single call and nothing else happens in between.
     pub async fn read(
         store: &SqliteBackupStore,
-        host_keys: &FileHostKeyStore,
+        host_keys: &DatabaseHostKeyStore,
     ) -> Result<Snapshot, BackupOpError> {
-        let b64 = base64::engine::general_purpose::STANDARD;
-        let host_keys: Vec<HostKeyRow> = host_keys
-            .entries()
-            .map_err(|_| BackupOpError::HostKeys)?
-            .into_iter()
-            .map(|(host, port, raw)| HostKeyRow {
-                host,
-                port,
-                raw_key: b64.encode(raw),
-            })
-            .collect();
-        let db = store.read_snapshot().await?;
-        Ok(Snapshot::from_parts(db, host_keys))
+        Ok(Self::read_with_stored_settings(store, host_keys).await?.0)
     }
 
-    pub fn from_parts(db: DatabaseSnapshot, host_keys: Vec<HostKeyRow>) -> Snapshot {
+    /// As [`Self::read`], plus the security settings exactly as stored (the
+    /// same read): the snapshot leaves the section out when a stored value has
+    /// the wrong shape, and the import preview still has to name what it would
+    /// replace.
+    pub async fn read_with_stored_settings(
+        store: &SqliteBackupStore,
+        host_keys: &DatabaseHostKeyStore,
+    ) -> Result<(Snapshot, Vec<SecuritySettingEntry>), BackupOpError> {
+        let host_keys = host_key_rows(host_keys)?;
+        let db = store.read_snapshot().await?;
+        let stored = stored_settings(&db)?;
+        Ok((Snapshot::from_parts(db, host_keys)?, stored))
+    }
+
+    /// Builds a snapshot from the database rows and the host keys. A damaged
+    /// security setting is an error; one of the wrong shape leaves the whole
+    /// security-settings section out (`None`).
+    pub fn from_parts(
+        db: DatabaseSnapshot,
+        host_keys: Vec<HostKeyRow>,
+    ) -> Result<Snapshot, BackupOpError> {
         let mut db = db;
-        Snapshot {
+        let security_settings = match db.security_settings.take() {
+            None => None,
+            Some(rows) => {
+                let mut entries = Vec::with_capacity(rows.len());
+                let mut all_valid = true;
+                for r in rows {
+                    // A stored value that is not JSON is damage, not "no setting".
+                    let value = serde_json::from_str(&r.value)
+                        .map_err(|_| BackupOpError::Invalid("a security setting is damaged"))?;
+                    all_valid &= crate::security_settings::is_valid_setting(&r.key, &value);
+                    entries.push(SecuritySettingEntry { key: r.key, value });
+                }
+                if all_valid {
+                    Some(entries)
+                } else {
+                    // The import refuses a value of the wrong shape and replaces
+                    // the section wholesale. Leaving out just that entry would
+                    // delete a value that may still apply locally (e.g. tags), so
+                    // the whole section stays out and the importing device keeps
+                    // its own settings.
+                    tracing::warn!(
+                        "a stored security setting has an invalid shape; the security settings are left out of the backup"
+                    );
+                    None
+                }
+            }
+        };
+        let mut snapshot = Snapshot {
             servers: std::mem::take(&mut db.servers),
             groups: std::mem::take(&mut db.groups),
             tags: std::mem::take(&mut db.tags),
@@ -170,9 +270,45 @@ impl Snapshot {
             ai_providers: std::mem::take(&mut db.ai_providers),
             secrets: std::mem::take(&mut db.secrets),
             host_keys,
-        }
+            security_settings,
+        };
+        snapshot.leave_out_unowned_provider_keys();
+        Ok(snapshot)
     }
 
+    /// Runs the credential limits on the content as read, then leaves out the
+    /// entries of [`Self::leave_out_unowned_provider_keys`].
+    pub(super) fn limit_then_leave_out_unowned(&mut self) -> Result<(), BackupOpError> {
+        super::validate::validate_secret_limits(self)?;
+        self.leave_out_unowned_provider_keys();
+        Ok(())
+    }
+
+    /// Leaves out every `ai-provider:` entry that is not exactly
+    /// `ai-provider:<id>` of a provider in this snapshot (Spec 0109, C5).
+    /// Nothing uses such an entry, and it must neither fail an export nor a
+    /// change set. Never an error; returns the number left out and logs it
+    /// (no reference, no value). Entries of servers are not touched.
+    pub(super) fn leave_out_unowned_provider_keys(&mut self) -> usize {
+        let keys: std::collections::HashSet<String> = self
+            .ai_providers
+            .iter()
+            .map(|a| format!("ai-provider:{}", a.id))
+            .collect();
+        let before = self.secrets.len();
+        self.secrets
+            .retain(|s| !s.owner_ref.starts_with("ai-provider:") || keys.contains(&s.owner_ref));
+        let left_out = before - self.secrets.len();
+        if left_out > 0 {
+            tracing::info!(
+                left_out,
+                "entries that belong to no AI provider are left out of the backup content"
+            );
+        }
+        left_out
+    }
+
+    /// Row counts per section, safe to log.
     pub fn counts(&self) -> SnapshotCounts {
         SnapshotCounts {
             servers: self.servers.len(),
@@ -196,7 +332,7 @@ impl Snapshot {
             })?;
             Ok(Section::new(kind, SECTION_VERSION, true, payload))
         }
-        Ok(vec![
+        let mut sections = vec![
             section(SECTION_SERVERS, &self.servers)?,
             section(SECTION_GROUPS, &self.groups)?,
             section(SECTION_TAGS, &self.tags)?,
@@ -205,7 +341,13 @@ impl Snapshot {
             section(SECTION_AI_PROVIDERS, &self.ai_providers)?,
             section(SECTION_SECRETS, &self.secrets)?,
             section(SECTION_HOST_KEYS, &self.host_keys)?,
-        ])
+        ];
+        if let Some(settings) = &self.security_settings {
+            let mut s = section(SECTION_SECURITY_SETTINGS, settings)?;
+            s.required = false;
+            sections.push(s);
+        }
+        Ok(sections)
     }
 
     /// Strict inverse of [`Self::to_sections`]: every section exactly once,
@@ -223,6 +365,11 @@ impl Snapshot {
             }
             serde_json::from_slice(&section.payload).map_err(|_| bad())
         }
+        let security_settings = if sections.iter().any(|s| s.kind == SECTION_SECURITY_SETTINGS) {
+            Some(parse(sections, SECTION_SECURITY_SETTINGS)?)
+        } else {
+            None
+        };
         Ok(Snapshot {
             servers: parse(sections, SECTION_SERVERS)?,
             groups: parse(sections, SECTION_GROUPS)?,
@@ -232,6 +379,7 @@ impl Snapshot {
             ai_providers: parse(sections, SECTION_AI_PROVIDERS)?,
             secrets: parse(sections, SECTION_SECRETS)?,
             host_keys: parse(sections, SECTION_HOST_KEYS)?,
+            security_settings,
         })
     }
 }

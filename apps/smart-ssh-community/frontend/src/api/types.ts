@@ -29,6 +29,7 @@ export type {
   ConnectAuthMethodKind,
   ConnectStep,
   ConnectStepRecord,
+  DisplayLineDto,
   ConnectionStatus,
   CoveringRuleDto,
   Decision,
@@ -84,7 +85,9 @@ export type {
   ServerDto,
   ServerId,
   ServerInput,
+  SessionCapabilitiesDto,
   SessionSummaryDto,
+  ShellCapabilityDto,
   StepStatus,
   StoredHostKeyDto,
   SuggestionKind,
@@ -98,9 +101,16 @@ export type {
   TestConnectionResult,
   TierId,
   TraceKind,
+  UnsafeSftpServerConsentDto,
   UnusableReasonDto,
   UnusableServerDto,
   VerdictReasonDto,
+  ProviderActivityDto,
+  ProviderActivityKindDto,
+  ProviderActivityStatusDto,
+  OpenProviderConfirmationDto,
+  ProviderConfirmationOptionDto,
+  ProviderConfirmationOptionKindDto,
   WebActivityDto,
   WebActivityKindDto,
   WebSourceDto,
@@ -125,13 +135,23 @@ export function needsBaseUrl(type: ProviderType): boolean {
   return type === "generic_openai_compatible" || type === "ollama";
 }
 
+// Extra headers and attestation belong to the HTTP-based built-in kinds; a
+// kind contributed by the embedding application talks to its own backend.
+export function supportsExtraHeaders(type: ProviderType): boolean {
+  return type !== "extension";
+}
+
+export function supportsAttestation(type: ProviderType): boolean {
+  return type !== "extension";
+}
+
 // Spec 0072, B2/B3: `discover_models` funktioniert gegen alle vier
 // Provider-Typen — `anthropic` hat, anders als in Spec 0025 Abschnitt 2
 // angenommen, ein äquivalentes Endpoint-Verhalten (Spec 0072 §1), nur unter
 // `GET {base_url}/v1/models` mit `x-api-key`/`anthropic-version` statt
 // `Authorization: Bearer` gegen `GET {base_url}/models` bei der
 // OpenAI-Familie (Pfad und Header vom Backend gewählt, s.
-// `crates/ai-providers/src/discovery.rs`, Spec-Reviewer-Fund: Anthropics
+// `crates/ai-providers/src/discovery.rs`; Anthropics
 // `base_url` trägt anders als bei der OpenAI-Familie kein `/v1`-Präfix).
 // Weiterhin als Funktion (statt schlicht `true` überall zu verwenden) für
 // den Fall eines künftigen `ProviderType`, der das nicht unterstützt.
@@ -166,7 +186,11 @@ export type {
   ChatInjectionCheckPayload,
   ChatQuestionAskedPayload,
   ChatSessionChangedPayload,
+  SessionCapabilitiesChangedPayload,
   ChatTextDeltaPayload,
+  ChatProviderActivityPayload,
+  ChatProviderConfirmationPayload,
+  ChatProviderConfirmationSettledPayload,
   ChatWebActivityPayload,
   AuthPromptEndReason,
   AuthPromptEndedPayload,
@@ -189,8 +213,11 @@ export type {
   NoteUpdateSuggestedPayload,
   RiskAssessment,
   RiskAssessmentUpdatedPayload,
+  PreviousFile,
   RiskLevel,
   SessionOnlyPayload,
+  SftpProgress,
+  SftpTransferEnd,
   SftpTransferFinishedPayload,
   SftpTransferKind,
   SftpTransferProgressPayload,
@@ -216,7 +243,11 @@ import type {
   ChatErrorPayload,
   ChatInjectionCheckPayload,
   ChatQuestionAskedPayload,
+  ChatProviderActivityPayload,
+  ChatProviderConfirmationPayload,
+  ChatProviderConfirmationSettledPayload,
   ChatSessionChangedPayload,
+  SessionCapabilitiesChangedPayload,
   ChatTextDeltaPayload,
   ChatWebActivityPayload,
   AuthPromptEndedPayload,
@@ -241,6 +272,8 @@ import type {
   TerminalOutputPayload,
 } from "../generated/ipc";
 export type ChatSessionChangedEvent = ChatSessionChangedPayload;
+export type SessionCapabilitiesChangedEvent =
+  SessionCapabilitiesChangedPayload;
 export type ConnectionStatusChangedEvent = ConnectionStatusChangedPayload;
 export type AutoReconnectChangedEvent = AutoReconnectChangedPayload;
 export type AuthPromptNeededEvent = AuthPromptNeededPayload;
@@ -271,6 +304,9 @@ export type ChatResponseTruncatedEvent = SessionOnlyPayload;
 export type ChatContextUsageEvent = ChatContextUsagePayload;
 export type ChatContextCompactedEvent = SessionOnlyPayload;
 export type ChatWebActivityEvent = ChatWebActivityPayload;
+export type ChatProviderActivityEvent = ChatProviderActivityPayload;
+export type ChatProviderConfirmationEvent = ChatProviderConfirmationPayload;
+export type ChatProviderConfirmationSettledEvent = ChatProviderConfirmationSettledPayload;
 export type ChatResponseEmptyEvent = SessionOnlyPayload;
 export type ChatResponseRefusedEvent = SessionOnlyPayload;
 export type ChatWebResearchUnavailableEvent = SessionOnlyPayload;
@@ -342,13 +378,6 @@ export interface AutoExecRule {
  * beschädigt. */
 export type UnusableReason = "unknown_auth_method" | "unreadable_auth_method";
 
-export type ConnectStepStatus =
-  | { state: "running" }
-  | { state: "ok" }
-  | { state: "skipped" }
-  | { state: "warning"; code: string }
-  | { state: "failed"; code: string };
-
 /** Spec 0050, Teil 3 — s. `crate::commands::TestAiProviderCredentialsResult`
  * Doc-Kommentar für die Mapping-Entscheidung (`RateLimited`/
  * `ProviderUnavailable`/etc. fallen alle unter `unreachable`, nicht nur
@@ -364,19 +393,6 @@ export type TestAiProviderCredentialsResult =
       code?: string | null;
     };
 
-// --- Spec 0009: Filter-Regel-Verwaltung ---------------------------------
-//
-// `Scope`/`RuleAction` (core::filter) tragen wie `Decision` oben kein
-// `serde(rename_all)` — Standard-Außen-Tagging, s. Modul-Kommentar am
-// Dateianfang. `PatternType` (app-shell-DTO) hat dagegen
-// `#[serde(rename_all = "snake_case")]`, also lowercase-Strings.
-
-// --- Spec 0011: Regel-Schnellvorschlag im Bestätigungsdialog -----------
-
-// --- Issue #596: explanation of a pending confirmation -------------------
-
-// --- Spec 0012: KI-generierte Dokumente ---------------------------------
-
 // --- Issue #545: KI-Rückfragen mit Antwortoptionen ------------------------
 
 /** One answer option of an AI question. */
@@ -385,19 +401,12 @@ export interface QuestionOption {
   description: string | null;
 }
 
-// --- Spec 0017: Multi-Tab-Sessions --------------------------------------
-
 /** Spec 0104: Kennzeichnung einer MCP-Sitzung (eigener Tab je Server und
  * MCP-Client). */
 export interface McpSessionInfo {
   /** `clientInfo.name` aus dem MCP-Handshake, `null` ohne Namen. */
   clientName: string | null;
 }
-
-/** Spec 0034, Abschnitt 6/8: bereits geladene Historie eines Tabs (leer bei
- * `connect()`, befüllt nach `resume_chat_session()`), s.
- * `get_chat_history`. */
-export type ChatHistoryRole = "user" | "assistant" | "action_result";
 
 // --- Spec 0020, Abschnitt 5: Manueller Dateibrowser ---------------------
 
@@ -417,6 +426,7 @@ export interface FolderSkippedEntryDto {
 export interface FolderFailedEntryDto {
   path: string;
   error: string;
+  errorCode?: string;
 }
 
 export interface FolderUploadPreviewDto {
@@ -450,6 +460,9 @@ export interface McpServerSettingsDto {
   /** Spec 0028, §8a: why the last start failed; `null` while the server runs
    * or MCP is off. */
   startError: McpStartFailure | null;
+  /** Spec 0028, §8a: the server runs, but its clean marker could not be
+   * stored; the next start renews the token once. */
+  markerNotStored: boolean;
   /** Whether the server runs; `enabled` is the stored switch. The token and
    * the client configuration show only while it runs (Spec 0028, §8a). */
   running: boolean;
@@ -458,27 +471,18 @@ export interface McpServerSettingsDto {
 export interface McpStartFailure {
   /** The port was taken by another program. */
   portInUse: boolean;
-  /** The token was renewed; `false` keeps the server off. */
+  /** The token was renewed; `false` keeps the server off (unless
+   * `markerFailed` is set: the renewal happens before the marker step, so
+   * the token may be new, but this flag is `false` then). */
   tokenRenewed: boolean;
+  /** The clean marker could not be updated, so the server did not bind. */
+  markerFailed: boolean;
 }
-
-// --- Spec 0052: Versions- & Build-Anzeige ---------------------------------
-
-// --- Spec 0071: Systemschlüsselbund-Zustand -------------------------------
-
-/** Warum der Systemschlüsselbund nicht verfügbar ist — von
- * `crate::dto::KeychainUnavailableReasonDto` (Spec 0071, A1). */
-export type KeychainUnavailableReason =
-  | "no_session_bus"
-  | "no_secret_service_provider"
-  | "locked"
-  | "no_keystore"
-  | "unknown";
 
 /** Von `app_logic::data_paths::DataPathEntryDto` (Issue #16): ein
  * wirksamer Datenpfad der laufenden Instanz. Nur der Pfad, nie Inhalt. */
 export interface DataPathEntryDto {
-  /** Stabiler Bezeichner (`database`, `logs`, `hostKeys`, `wrappingFile`,
+  /** Stabiler Bezeichner (`database`, `logs`, `wrappingFile`,
    * `mcpSettings` oder ein Eintrag einer Edition). */
   id: string;
   /** `null` für eingebaute Einträge (Beschriftung aus dem
@@ -487,8 +491,6 @@ export interface DataPathEntryDto {
   path: string;
   isDirectory: boolean;
 }
-
-// --- Spec 0076: Anmeldung mit einer Schlüsseldatei -----------------------
 
 // --- Spec 0075: Import/Export von OpenSSH-`ssh_config` -------------------
 
@@ -721,7 +723,7 @@ export interface StartupStateDto {
    * Spec 0024 nicht lesbar (das `store`-Plugin ist noch nicht
    * registriert). Die Startmasken nehmen deshalb die Sprache, die das
    * Backend einmal aus der Umgebung bestimmt hat (Spec 0071, A11a/A11b). */
-  language: "de" | "en";
+  language: string;
 }
 
 /** Welche Knöpfe eine Startfrage anbietet (`crate::window_prompt::

@@ -4,7 +4,9 @@
 
 pub const DATA_CHANGED: &str = "data-changed";
 pub const CONNECTION_STATUS_CHANGED: &str = "connection-status-changed";
+pub const SESSION_CAPABILITIES_CHANGED: &str = "session-capabilities-changed";
 pub const CHAT_SESSION_CHANGED: &str = "chat-session-changed";
+pub const CHAT_BACKUPS_CHANGED: &str = "chat-backups-changed";
 pub const HOST_KEY_VERIFICATION_NEEDED: &str = "host-key-verification-needed";
 pub const HOST_KEY_VERIFICATION_ENDED: &str = "host-key-verification-ended";
 pub const AUTH_PROMPT_NEEDED: &str = "auth-prompt-needed";
@@ -33,6 +35,9 @@ pub const CHAT_RESPONSE_TRUNCATED: &str = "chat-response-truncated";
 pub const CHAT_AI_REQUEST_STARTED: &str = "chat-ai-request-started";
 pub const CHAT_AI_RETRYING: &str = "chat-ai-retrying";
 pub const CHAT_WEB_ACTIVITY: &str = "chat-web-activity";
+pub const CHAT_PROVIDER_ACTIVITY: &str = "chat-provider-activity";
+pub const CHAT_PROVIDER_CONFIRMATION: &str = "chat-provider-confirmation";
+pub const CHAT_PROVIDER_CONFIRMATION_SETTLED: &str = "chat-provider-confirmation-settled";
 pub const CHAT_INJECTION_CHECK: &str = "chat-injection-check";
 pub const CHAT_WEB_RESEARCH_UNAVAILABLE: &str = "chat-web-research-unavailable";
 pub const CHAT_RESPONSE_EMPTY: &str = "chat-response-empty";
@@ -58,3 +63,4 @@ pub const STARTUP_PROMPT: &str = "startup:prompt";
 pub const STARTUP_UNLOCKED: &str = "startup:unlocked";
 pub const ACTIVITY_CHANGED: &str = "activity-changed";
 pub const QUIT_REQUESTED: &str = "quit-requested";
+pub const PENDING_REQUEST_ACTIVATED: &str = "pending-request-activated";

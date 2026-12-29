@@ -16,6 +16,7 @@ import type {
   DownloadResultDto,
   ElevationDisableDto,
   ElevationResultDto,
+  UnsafeSftpServerConsentDto,
   DeleteServerResult,
   DeleteUnusableServerResult,
   DocumentFormat,
@@ -34,6 +35,7 @@ import type {
   NoteTarget,
   PatternDto,
   ConfirmationExplanationDto,
+  DisplayLineDto,
   SegmentRuleSuggestionsDto,
   StagedRuleDto,
   RemoteEntryDto,
@@ -42,6 +44,7 @@ import type {
   Scope,
   ServerDto,
   ServerInput,
+  SessionCapabilitiesDto,
   SessionSummaryDto,
   SshConfigApplyOutcomeDto,
   SshConfigEntryChoice,
@@ -229,14 +232,29 @@ export const setRiskSecondOpinionSettings = (enabled: boolean, providerId: strin
 export const setRedRiskAlwaysConfirm = (value: boolean) =>
   invoke<void>("set_red_risk_always_confirm", { value });
 
+/** Issue #1719: the security switches live in the encrypted database, so the
+ * webview reads them through the backend (which also applies the fail-safe
+ * for a missing or malformed value) instead of the settings file. */
+export const getRedRiskAlwaysConfirm = () => invoke<boolean>("get_red_risk_always_confirm");
+
+export interface RiskSecondOpinionSettingsDto {
+  enabled: boolean;
+  providerId: string | null;
+}
+
+export const getRiskSecondOpinionSettings = () =>
+  invoke<RiskSecondOpinionSettingsDto>("get_risk_second_opinion_settings");
+
 export const getChatResync = (sessionId: string) =>
   invoke<ChatResyncDto>("get_chat_resync", { sessionId });
 
 export const getChatHistory = (sessionId: string) =>
   invoke<ChatHistoryEntryDto[]>("get_chat_history", { sessionId });
 
-export const confirmHostKey = (sessionId: string, decision: HostKeyUserDecision) =>
-  invoke<void>("confirm_host_key", { sessionId, decision });
+/** Issue #2364: `promptId` is the id of the answered dialog; the backend
+ * refuses (`HOST_KEY_PROMPT_SUPERSEDED`) an answer to a replaced prompt. */
+export const confirmHostKey = (sessionId: string, promptId: number, decision: HostKeyUserDecision) =>
+  invoke<void>("confirm_host_key", { sessionId, promptId, decision });
 
 /** Issue #1185: the answers to a login prompt. They are secrets and go
  * only through this call; the caller keeps no copy. */
@@ -307,6 +325,15 @@ export const stopAutoReconnect = (sessionId: string) =>
 export const stopAutoContinuation = (sessionId: string) =>
   invoke<void>("stop_auto_continuation", { sessionId });
 
+/** Issue #1639: the answer to a question the AI provider asked
+ * (`chat-provider-confirmation`), by the key of that event. Nothing is
+ * executed by it; an unknown key or option is ignored. */
+export const answerProviderConfirmation = (
+  sessionId: string,
+  key: string,
+  optionId: string,
+) => invoke<void>("answer_provider_confirmation", { sessionId, key, optionId });
+
 /** Issue #1372: the provider name and model this session was pinned to at
  * connect time (shown in the chat header). */
 export const getSessionAiProvider = (sessionId: string) =>
@@ -332,6 +359,10 @@ export const cancelRunningCommand = (actionId: string) =>
  * dem Wiederherstellen der Tab-Leiste bei einem Frontend-Neuladen (s.
  * `crate::commands::list_sessions`). */
 export const listSessions = () => invoke<SessionSummaryDto[]>("list_sessions");
+
+/** Issue #1666: what a session offers (shell, exec, SFTP) plus the profile choice "File transfer only". */
+export const sessionCapabilities = (sessionId: string) =>
+  invoke<SessionCapabilitiesDto>("session_capabilities", { sessionId });
 
 // --- Spec 0008: Server-/Gruppen-Verwaltung ------------------------------
 
@@ -365,6 +396,11 @@ export const getServer = (id: string) => invoke<ServerDto>("get_server", { id })
 
 export const createServer = (input: ServerInput) =>
   invoke<string>("create_server", { input });
+
+/** Issue #1618: copies a server with its stored secrets and server-scoped
+ * filter rules; only the new `ServerDto` is returned. */
+export const duplicateServer = (sourceId: string, name: string) =>
+  invoke<ServerDto>("duplicate_server", { sourceId, name });
 
 export const updateServer = (id: string, input: ServerInput) =>
   invoke<void>("update_server", { id, input });
@@ -481,6 +517,11 @@ export const evaluateExplained = (command: string, ctx: EvalContextInput) =>
 
 // --- Spec 0011: Regel-Schnellvorschlag im Bestätigungsdialog ------------
 
+/** Issue #1662: the command shown one independent command per line, split by
+ * the filter engine's lexer; `null` when it cannot be laid out. Display only. */
+export const commandDisplayLayout = (command: string) =>
+  invoke<DisplayLineDto[] | null>("command_display_layout", { command });
+
 /** Issue #596: coverage per segment, suggestions for uncovered segments and a
  * verdict per suggestion, evaluated by the backend for the session's server. */
 export const explainConfirmation = (sessionId: string, command: string, scope: Scope) =>
@@ -591,9 +632,17 @@ export const sftpDownloadDir = (
 /** Issue #89: `localPath` must be a path the backend granted to this
  * session — returned by `pickUploadFiles` or `claimDroppedPaths`, or the
  * session's own edit copy. Any other path is refused before it is read
- * (s. `crate::commands::sftp_upload`). */
-export const sftpUpload = (sessionId: string, localPath: string, remotePath: string, elevatedUser: string | null = null) =>
-  invoke<void>("sftp_upload", { sessionId, localPath, remotePath, elevatedUser });
+ * (s. `crate::commands::sftp_upload`). Issue #2270: without `overwrite` the
+ * upload only creates a new file; a taken name ends with
+ * `SSH_SFTP_ALREADY_EXISTS` and changes nothing. Pass `overwrite` only after
+ * the user confirmed the overwrite preview. */
+export const sftpUpload = (
+  sessionId: string,
+  localPath: string,
+  remotePath: string,
+  elevatedUser: string | null = null,
+  overwrite = false,
+) => invoke<void>("sftp_upload", { sessionId, localPath, remotePath, overwrite, elevatedUser });
 
 /** Issue #89: the upload button's native open dialog, run in the backend.
  * Only a title goes in; the picked paths come back already granted to this
@@ -656,6 +705,19 @@ export const claimDroppedPaths = (sessionId: string) =>
 export const clipboardWriteText = (text: string) =>
   invoke<void>("clipboard_write_text", { text });
 export const clipboardHasFiles = () => invoke<boolean>("clipboard_has_files");
+
+/** Texts of the native confirmation dialog (plain text, already translated). */
+export interface ConfirmDialogRequest {
+  title: string;
+  message: string;
+  okLabel: string;
+  cancelLabel: string;
+}
+
+/** Shows the native confirmation; `true` only after OK. Use `confirmAction`
+ * from `confirmDialog.ts` instead of calling this directly. */
+export const confirmNativeDialog = (request: ConfirmDialogRequest) =>
+  invoke<boolean>("confirm_native_dialog", { request });
 
 /** Wording of the native paste confirmation (the backend adds the file list
  * and the target directory; `{count}` in `moreLabel` is replaced). */
@@ -766,7 +828,9 @@ export const sftpCancelCopyContent = (requestId: string) =>
   invoke<void>("sftp_cancel_copy_content", { requestId });
 
 /** Spec 0054, Teil 3: existiert `path` bereits? Grundlage für die
- * Kollisionsprüfung bei Umbenennen/Verschieben/Hochladen. */
+ * Kollisionsprüfung bei Umbenennen/Verschieben/Hochladen. Ein Link zählt als
+ * vorhanden; nur „nicht gefunden" ist `false`, jeder andere Fehler wird
+ * abgelehnt (Issue #2270). */
 export const sftpExists = (sessionId: string, path: string, elevatedUser: string | null = null) =>
   invoke<boolean>("sftp_exists", { sessionId, path, elevatedUser });
 
@@ -817,10 +881,17 @@ export const readEditCopyText = (sessionId: string, localPath: string) =>
 export const writeEditCopyText = (sessionId: string, localPath: string, content: string) =>
   invoke<void>("write_edit_copy_text", { sessionId, localPath, content });
 
+/** Spec 0054, Teil 4: opens this session's edit copy with the program set
+ * for its type in the settings or the system's default application. The
+ * backend reads the setting, derives the type again and never hands a
+ * program type to the default application. */
+export const openEditCopy = (sessionId: string, localPath: string) =>
+  invoke<void>("open_edit_copy", { sessionId, localPath });
+
 /** Spec 0054, Teil 4, Punkt 6: Watcher beenden + Temp-Datei aufräumen.
  * `sessionId` schränkt den Befehl auf den Editier-Temp-Ordner GENAU dieser
- * Session ein (Spec-Reviewer-Fund: sonst könnte der Befehl jeden
- * beliebigen lokalen Pfad löschen). */
+ * Session ein, damit der Befehl keinen beliebigen lokalen Pfad löschen
+ * kann. */
 export const closeEditSession = (sessionId: string, localPath: string) =>
   invoke<void>("close_edit_session", { sessionId, localPath });
 
@@ -845,13 +916,29 @@ export const setMcpServerConfirmTimeoutSecs = (secs: number) =>
 
 export const getAppInfo = () => invoke<AppInfoDto>("get_app_info");
 
+// --- Spec 0067: Erhöhter Dateibrowser-Kanal ----------------------------
+
 /** Spec 0067, A1–A3: erhöhten Dateibrowser-Kanal einschalten (`sudo -n
- * <sftp-server>`). Ein Fehlschlag kommt als `failure`, nicht als Exception. */
+ * <sftp-server>`). Ein Fehlschlag kommt als `failure`, nicht als Exception.
+ * Hat die Prüfung von `sftp-server` den Pfad nicht freigegeben, startet nichts
+ * (`unsafeSftpServerConfirmation`), bis der Aufruf mit `confirmedUnsafeSftpServer`
+ * wiederholt wird: genau die gemeldeten Werte `unsafeSftpServerConfirmation`
+ * (`path`), `unsafeSftpServerAuth` (`sudoAuth`) und `unsafeSftpServerKind`
+ * (`kind`). Die Zustimmung gilt nur für diesen einen Aufruf und nur, wenn die
+ * Prüfung wieder denselben Pfad, sudo-Anmeldemodus und dieselbe Art des
+ * Ergebnisses meldet; ein fehlender Teil ist keine Zustimmung. */
 export const sftpElevationEnable = (
   sessionId: string,
   targetUser: string | null,
   confirmStop = false,
-) => invoke<ElevationResultDto>("sftp_elevation_enable", { sessionId, targetUser, confirmStop });
+  confirmedUnsafeSftpServer: UnsafeSftpServerConsentDto | null = null,
+) =>
+  invoke<ElevationResultDto>("sftp_elevation_enable", {
+    sessionId,
+    targetUser,
+    confirmStop,
+    confirmedUnsafeSftpServer,
+  });
 
 /** Issue #622: without `confirmStop`, running elevated operations are listed
  * in `runningOperations` and nothing changes (`disabled: false`). */
@@ -862,11 +949,11 @@ export const sftpElevationDisable = (sessionId: string, confirmStop = false) =>
 export const sftpCancelTransfer = (sessionId: string, transferId: string) =>
   invoke<boolean>("sftp_cancel_transfer", { sessionId, transferId });
 
-/** Ziel-Nutzer des aktiven erhöhten Kanals, `null` = aus. */
 /** Issue #1194: does the server profile allow elevated rights? */
 export const sftpElevationAllowed = (sessionId: string) =>
   invoke<boolean>("sftp_elevation_allowed", { sessionId });
 
+/** Ziel-Nutzer des aktiven erhöhten Kanals, `null` = aus. */
 export const sftpElevationStatus = (sessionId: string) =>
   invoke<string | null>("sftp_elevation_status", { sessionId });
 
@@ -1000,12 +1087,25 @@ export interface BackupImportPreviewDto {
   file: BackupCountsDto;
   openSessions: number;
   safetyBackupDir: string;
+  /** False when local data is empty: nothing to save, no backup key needed. */
+  needsSafetyBackup: boolean;
+  /** Security settings the backup changes (#2033); empty without the section. */
+  securityChanges: BackupSecurityChangeDto[];
+  /** The local settings could not be read: every key the backup changes or removes is listed as weaker. */
+  securityLocalUnreadable: boolean;
+}
+export interface BackupSecurityChangeDto {
+  key: string;
+  /** The change lowers a protection. */
+  relaxing: boolean;
+  valueKind: "bool" | "number" | "count" | "text" | "unknownProvider" | "none";
+  value: string | null;
 }
 export interface BackupImportSummaryDto {
   counts: BackupCountsDto;
   safetyBackup: string | null;
   previousDataFolder: string | null;
-  hostKeysPending: boolean;
+  hostKeysReloadFailed: boolean;
 }
 export interface BackupImportStartDto {
   imported: BackupImportSummaryDto | null;

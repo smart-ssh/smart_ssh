@@ -36,7 +36,7 @@ const LANGUAGE_CODES = [
 /** Kind of the activity of a speech model download; its key is the model id. */
 const SPEECH_MODEL_ACTIVITY_KIND = "speech-model";
 
-/** Spec 0108 §2, §5.3, §5.4: on/off, model, recognition language. */
+/** Spec 0108 §2, §5.3, §5.4: settings section for voice input (on/off, speech model download and selection, recognition language). */
 export function VoiceInputSettings() {
   const { t, i18n } = useTranslation();
   const [enabled, setEnabled] = useState(true);
@@ -46,8 +46,8 @@ export function VoiceInputSettings() {
   const [language, setLanguage] = useState("auto");
   const [errorKey, setErrorKey] = useState<TranslationKey | null>(null);
 
-  // Issue #1326: a running download is also an activity; a reopened dialog
-  // shows it (even before the status call answers) and never starts a second.
+  // A running download is also an activity: a reopened dialog shows it (even
+  // before the status call answers) and offers no second download.
   const runningDownloads = useActivities().filter(
     (a) => a.kind === SPEECH_MODEL_ACTIVITY_KIND && a.state === "running",
   );

@@ -24,12 +24,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 
 use async_trait::async_trait;
-use tokio::sync::Notify;
-
 use ssh_manager_core::ssh::mock::MockSftpSession;
 use ssh_manager_core::ssh::{
     CommandOutput, InteractiveShell, PtySize, RemoteEntry, SftpSession, SshError, SshTransport,
 };
+use tokio::sync::Notify;
 
 use app_logic::session::{Session, SessionManager};
 use app_logic::state::SessionId;
@@ -37,12 +36,13 @@ use app_logic::state::SessionId;
 use super::*;
 use crate::commands::elevation::{with_browser_channel, BrowserChannel};
 use crate::elevated_sftp::{ElevatedSftp, ElevatedSftpRegistry, ElevatedSftpSlot};
+use tests_counting::CountingSftp;
 
 // Jedes Warten hier wartet auf ein Ereignis (Haltepunkt erreicht, Widerruf
 // gesetzt, Task beendet). Ein Test, der hängen bliebe, scheitert sichtbar an
 // der gemeinsamen Obergrenze `waiting::HANG_GUARD` statt den Testlauf
 // anzuhalten, und nennt dabei das erwartete Ereignis und die bis dahin
-// gelaufenen Operationen (Issue #114: vorher feste 5 s).
+// gelaufenen Operationen (Issue #114).
 use crate::test_support::waiting::expect_within;
 
 // --- Test-Double für den erhöhten Kanal --------------------------------------
@@ -66,6 +66,32 @@ struct Entry {
 /// Stelle im Ablauf.
 #[derive(Clone)]
 struct GatedSftp(Arc<Gate>);
+
+/// Writer of [`GatedSftp`]: the first write is recorded like the former
+/// creating `write_range`, later ones as `write_range`, so the op lists and
+/// pause points of the upload tests keep their shape.
+struct GatedWriter {
+    sftp: GatedSftp,
+    path: String,
+    first: bool,
+}
+
+#[async_trait::async_trait]
+impl ssh_manager_core::ssh::ExclusiveFileWriter for GatedWriter {
+    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {
+        let op = if std::mem::take(&mut self.first) {
+            "write_file_chunked"
+        } else {
+            "write_range"
+        };
+        self.sftp.record(format!("{op} {}", self.path)).await;
+        self.sftp.write_at(&self.path, offset, data, false).await
+    }
+
+    async fn finish(self: Box<Self>) -> Result<(), SshError> {
+        Ok(())
+    }
+}
 
 struct Gate {
     entries: StdMutex<BTreeMap<String, Entry>>,
@@ -354,6 +380,12 @@ impl Gate {
 }
 
 impl GatedSftp {
+    fn known(&self, path: &str) -> bool {
+        let prefix = format!("{}/", path.trim_end_matches('/'));
+        let entries = self.0.entries.lock().unwrap();
+        entries.contains_key(path) || entries.keys().any(|k| k.starts_with(&prefix))
+    }
+
     /// Protokolliert die Operation und bedient Haltepunkt bzw. Dauerhalt.
     async fn record(&self, op: String) {
         let index = {
@@ -370,11 +402,46 @@ impl GatedSftp {
         }
     }
 
+    /// The effect of one write on the stored file (and the chunk gate).
+    async fn write_at(
+        &self,
+        path: &str,
+        offset: u64,
+        data: &[u8],
+        truncate: bool,
+    ) -> Result<(), SshError> {
+        {
+            let mut entries = self.0.entries.lock().unwrap();
+            if truncate {
+                entries.insert(
+                    path.to_string(),
+                    Entry {
+                        is_dir: false,
+                        permissions: 0o644,
+                        content: Vec::new(),
+                        symlink: false,
+                    },
+                );
+            }
+            let entry = entries
+                .get_mut(path)
+                .ok_or_else(|| SshError::ChannelError(format!("Datei nicht gefunden: {path}")))?;
+            let start = offset as usize;
+            entry.content.resize(start.max(entry.content.len()), 0);
+            entry.content.truncate(start);
+            entry.content.extend_from_slice(data);
+        }
+        if !data.is_empty() {
+            self.after_chunk(data.len()).await;
+        }
+        Ok(())
+    }
+
     fn entry(&self, path: &str) -> Result<RemoteEntry, SshError> {
         let entries = self.0.entries.lock().unwrap();
         let entry = entries
             .get(path)
-            .ok_or_else(|| SshError::ChannelError(format!("Datei nicht gefunden: {path}")))?;
+            .ok_or_else(|| SshError::SftpNoSuchFile(format!("Datei nicht gefunden: {path}")))?;
         Ok(remote_entry(path, entry))
     }
 }
@@ -387,11 +454,13 @@ fn remote_entry(path: &str, entry: &Entry) -> RemoteEntry {
         size: entry.content.len() as u64,
         permissions: entry.permissions,
         modified: None,
-        uid: None,
+        uid: Some(0),
         gid: None,
         owner: None,
         group: None,
         is_symlink: entry.symlink,
+        is_regular_file: Some(!entry.is_dir && !entry.symlink),
+        size_reported: true,
     }
 }
 
@@ -566,31 +635,7 @@ impl SftpSession for GatedSftp {
         } else {
             self.record(format!("write_range {path}")).await;
         }
-        {
-            let mut entries = self.0.entries.lock().unwrap();
-            if truncate {
-                entries.insert(
-                    path.to_string(),
-                    Entry {
-                        is_dir: false,
-                        permissions: 0o644,
-                        content: Vec::new(),
-                        symlink: false,
-                    },
-                );
-            }
-            let entry = entries
-                .get_mut(path)
-                .ok_or_else(|| SshError::ChannelError(format!("Datei nicht gefunden: {path}")))?;
-            let start = offset as usize;
-            entry.content.resize(start.max(entry.content.len()), 0);
-            entry.content.truncate(start);
-            entry.content.extend_from_slice(data);
-        }
-        if !data.is_empty() {
-            self.after_chunk(data.len()).await;
-        }
-        Ok(())
+        self.write_at(path, offset, data, truncate).await
     }
 
     async fn stat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
@@ -598,9 +643,42 @@ impl SftpSession for GatedSftp {
         self.entry(path)
     }
 
+    /// A known path is its own canonical path, one through a link marked by a
+    /// test is not. Not recorded, so pause points stay where they are.
+    async fn real_path(&mut self, path: &str) -> Result<String, SshError> {
+        if !self.known(path) {
+            return Err(SshError::ChannelError(format!(
+                "Datei nicht gefunden: {path}"
+            )));
+        }
+        let entries = self.0.entries.lock().unwrap();
+        let mut prefix = String::new();
+        let through_link = path.split('/').filter(|n| !n.is_empty()).any(|name| {
+            prefix = format!("{prefix}/{name}");
+            entries.get(&prefix).is_some_and(|e| e.symlink)
+        });
+        Ok(if through_link {
+            format!("/link-target{path}")
+        } else {
+            path.to_string()
+        })
+    }
+
     async fn lstat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
         self.record(format!("lstat {path}")).await;
-        self.entry(path)
+        // A folder that holds an entry exists, as on a real server.
+        match self.entry(path) {
+            Err(_) if self.known(path) => Ok(remote_entry(
+                path,
+                &Entry {
+                    is_dir: true,
+                    permissions: 0o755,
+                    content: Vec::new(),
+                    symlink: false,
+                },
+            )),
+            answer => answer,
+        }
     }
 
     async fn remove(&mut self, path: &str) -> Result<(), SshError> {
@@ -671,6 +749,31 @@ impl SftpSession for GatedSftp {
         Ok(())
     }
 
+    async fn create_file_exclusive_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
+    {
+        self.create_file_exclusive(path).await?;
+        Ok(Box::new(GatedWriter {
+            sftp: self.clone(),
+            path: path.to_string(),
+            first: true,
+        }))
+    }
+    async fn create_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
+    {
+        self.record(format!("create_file_writer {path}")).await;
+        self.write_at(path, 0, &[], true).await?;
+        Ok(Box::new(GatedWriter {
+            sftp: self.clone(),
+            path: path.to_string(),
+            first: true,
+        }))
+    }
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
         self.record(format!("remove_dir {path}")).await;
         let mut entries = self.0.entries.lock().unwrap();
@@ -713,141 +816,20 @@ impl SftpSession for GatedSftp {
     }
 }
 
-/// Meldet sein eigenes Verworfenwerden — für T15 (Spec 0085, A2.2) und, hier,
-/// als *neuer* Kanal in T4: er darf nie berührt werden.
-#[derive(Clone)]
-struct CountingSftp(Arc<StdMutex<Vec<String>>>);
-
-#[async_trait]
-impl SftpSession for CountingSftp {
-    async fn list_dir(&mut self, path: &str) -> Result<Vec<RemoteEntry>, SshError> {
-        self.0.lock().unwrap().push(format!("list_dir {path}"));
-        Ok(Vec::new())
-    }
-    async fn read_file(&mut self, path: &str) -> Result<Vec<u8>, SshError> {
-        self.0.lock().unwrap().push(format!("read_file {path}"));
-        Ok(Vec::new())
-    }
-    async fn read_file_capped(
-        &mut self,
-        path: &str,
-        _max_bytes: u64,
-        _progress: &mut (dyn FnMut(u64) + Send),
-    ) -> Result<Vec<u8>, SshError> {
-        self.0
-            .lock()
-            .unwrap()
-            .push(format!("read_file_capped {path}"));
-        Ok(Vec::new())
-    }
-    async fn write_file(&mut self, path: &str, _content: &[u8]) -> Result<(), SshError> {
-        self.0.lock().unwrap().push(format!("write_file {path}"));
-        Ok(())
-    }
-    async fn read_file_chunked(
-        &mut self,
-        _path: &str,
-        _chunk_size: usize,
-        _on_chunk: &mut (dyn for<'a> FnMut(&'a [u8]) -> ssh_manager_core::ssh::ChunkControl + Send),
-    ) -> Result<ssh_manager_core::ssh::TransferEnd, SshError> {
-        self.0
-            .lock()
-            .unwrap()
-            .push(format!("read_file_chunked {_path}"));
-        Ok(ssh_manager_core::ssh::TransferEnd::Completed)
-    }
-
-    async fn write_file_chunked(
-        &mut self,
-        _path: &str,
-        _chunk_size: usize,
-        _next_chunk: &mut (dyn for<'a> FnMut(&'a mut [u8]) -> ssh_manager_core::ssh::ChunkSource
-                  + Send),
-    ) -> Result<ssh_manager_core::ssh::TransferEnd, SshError> {
-        self.0
-            .lock()
-            .unwrap()
-            .push(format!("write_file_chunked {_path}"));
-        Ok(ssh_manager_core::ssh::TransferEnd::Completed)
-    }
-
-    async fn read_range(
-        &mut self,
-        path: &str,
-        _offset: u64,
-        _len: usize,
-    ) -> Result<Vec<u8>, SshError> {
-        self.0.lock().unwrap().push(format!("read_range {path}"));
-        Ok(Vec::new())
-    }
-
-    async fn write_range(
-        &mut self,
-        path: &str,
-        _offset: u64,
-        _data: &[u8],
-        _truncate: bool,
-    ) -> Result<(), SshError> {
-        self.0.lock().unwrap().push(format!("write_range {path}"));
-        Ok(())
-    }
-
-    async fn stat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
-        self.0.lock().unwrap().push(format!("stat {path}"));
-        Err(SshError::ChannelError("kein Eintrag".to_string()))
-    }
-    async fn lstat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
-        self.0.lock().unwrap().push(format!("lstat {path}"));
-        Err(SshError::ChannelError("kein Eintrag".to_string()))
-    }
-    async fn remove(&mut self, path: &str) -> Result<(), SshError> {
-        self.0.lock().unwrap().push(format!("remove {path}"));
-        Ok(())
-    }
-    async fn rename(&mut self, from: &str, to: &str) -> Result<(), SshError> {
-        self.0.lock().unwrap().push(format!("rename {from} {to}"));
-        Ok(())
-    }
-    async fn posix_rename(&mut self, from: &str, to: &str) -> Result<bool, SshError> {
-        self.rename(from, to).await?;
-        Ok(true)
-    }
-    async fn create_dir(&mut self, path: &str) -> Result<(), SshError> {
-        self.0.lock().unwrap().push(format!("create_dir {path}"));
-        Ok(())
-    }
-    async fn create_file_exclusive(&mut self, path: &str) -> Result<(), SshError> {
-        self.0
-            .lock()
-            .unwrap()
-            .push(format!("create_file_exclusive {path}"));
-        Ok(())
-    }
-    async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
-        self.0.lock().unwrap().push(format!("remove_dir {path}"));
-        Ok(())
-    }
-    async fn set_owner(&mut self, path: &str, uid: u32, gid: u32) -> Result<(), SshError> {
-        self.0
-            .lock()
-            .unwrap()
-            .push(format!("set_owner {path} {uid} {gid}"));
-        Ok(())
-    }
-    async fn set_permissions(&mut self, path: &str, mode: u32) -> Result<(), SshError> {
-        self.0
-            .lock()
-            .unwrap()
-            .push(format!("set_permissions {path} {mode:o}"));
-        Ok(())
-    }
-}
-
 struct NoTransport; // Spec 0054, part 3: exec fails, elevated delete/chown use SFTP.
 #[async_trait]
 impl SshTransport for NoTransport {
     async fn execute(&mut self, _command: &str) -> Result<CommandOutput, SshError> {
         Err(SshError::ChannelError("no exec in these tests".into()))
+    }
+    /// The server refuses the exec request (nothing ran), so the checked steps
+    /// take over.
+    async fn start_exec(
+        &mut self,
+        _command: &str,
+        _stdin: Option<&[u8]>,
+    ) -> Result<Option<Box<dyn ssh_manager_core::ssh::RunningExec>>, SshError> {
+        Err(SshError::ExecUnavailable("no exec in these tests".into()))
     }
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
         unreachable!()
@@ -1020,7 +1002,7 @@ fn test_capture_sees_a_line_whose_callsite_another_thread_reached_first() {
 // --- T1–T5: Widerruf mitten in einer Rekursion ------------------------------
 
 /// Spec 0085, T1: Rekursives Löschen über den erhöhten Kanal, der Mock hält
-/// nach der 10. Operation an (die erste Datei ist da schon gelöscht). Genau
+/// nach der 5. Operation an (die erste Datei ist da schon gelöscht). Genau
 /// dort schaltet der Nutzer die erhöhten Rechte aus.
 ///
 /// Scheitert gegen den Stand vor diesem Schritt (Widerruf nur bei
@@ -1028,7 +1010,7 @@ fn test_capture_sees_a_line_whose_callsite_another_thread_reached_first() {
 /// über den widerrufenen Kanal weiter und der Befehl endet mit `Ok`.
 #[tokio::test]
 async fn test_t1_disabling_during_a_recursive_delete_stops_it_immediately() {
-    let elevated = GatedSftp::small_tree(10);
+    let elevated = GatedSftp::small_tree(5);
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
 
@@ -1086,11 +1068,11 @@ async fn test_t1_disabling_during_a_recursive_delete_stops_it_immediately() {
     );
 }
 
-/// Spec 0085, T2: dasselbe für rekursives chmod. Der Mock hält nach der 13.
+/// Spec 0085, T2: dasselbe für rekursives chmod. Der Mock hält nach der 5.
 /// Operation an — da hat der erste Eintrag die neuen Rechte schon.
 #[tokio::test]
 async fn test_t2_disabling_during_a_recursive_chmod_stops_it_immediately() {
-    let elevated = GatedSftp::small_tree(13);
+    let elevated = GatedSftp::small_tree(5);
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
 
@@ -1201,6 +1183,7 @@ async fn test_t4_reactivating_for_another_user_during_a_recursive_delete_stops_i
         None,
         None,
         false,
+        None,
         &crate::test_support::elevation::access(),
     )
     .await
@@ -1225,6 +1208,7 @@ async fn test_t4_reactivating_for_another_user_during_a_recursive_delete_stops_i
             "deploy",
             None,
             Some("www-data"),
+            None,
             &crate::test_support::elevation::access(),
         )
         .await
@@ -1272,7 +1256,7 @@ async fn test_t4_reactivating_for_another_user_during_a_recursive_delete_stops_i
 /// Der Mock hält nach der 5. Operation an und lässt danach **jede** weitere
 /// Operation für immer hängen. Im behobenen Stand kommt keine weitere mehr
 /// an: der Befehl bricht ab, die Sperre wird frei, das Ausschalten kehrt
-/// zurück. Gegen den Stand von vorher (Merker nur bei Befehlsbeginn, Sperre
+/// zurück. Ohne den Fix (Merker nur bei Befehlsbeginn, Sperre
 /// bis zum Ende gehalten) läuft der Befehl in den Dauerhalt und das
 /// Ausschalten scheitert mit Frist.
 #[tokio::test]
@@ -1469,7 +1453,7 @@ async fn test_t6c_exists_reports_the_revocation_instead_of_a_plain_false() {
     );
 }
 
-/// spec-reviewer-Fund (Runde 1/2): Erreicht **die maßgebliche** Prüfung — die
+/// Erreicht **die maßgebliche** Prüfung — die
 /// unter der Kanal-Sperre in `elevated_access`.
 ///
 /// Vor ihr sitzt ein Schnellabbruch, der einen schon widerrufenen Zugriff gar
@@ -1681,12 +1665,12 @@ async fn test_t9_the_normal_channel_is_unaffected_by_the_revocation_machinery() 
     assert_eq!(text, "USER-INHALT");
 }
 
-/// Spec 0085, T9 (Ergänzung nach dem spec-reviewer-Fund aus Runde 1):
+/// Spec 0085, T9:
 /// **rekursives** Löschen und chmod über den normalen Kanal, und zwar durch
 /// denselben neuen Wrapper-Pfad (`BrowserSftp::Normal`), den die Befehle zur
 /// Laufzeit nehmen.
 ///
-/// Die bestehenden `sftp_mutation_tests` rufen `delete_recursive`/
+/// Die Tests in `tests_mutation` rufen `delete_recursive`/
 /// `chmod_recursive` direkt mit einem `&mut dyn SftpSession` auf und gehen am
 /// Wrapper vorbei — für den normalen Kanal war er damit nirgends von Befehl
 /// bis Kanal abgedeckt.
@@ -1744,11 +1728,10 @@ async fn test_t9_recursive_delete_and_chmod_over_the_normal_channel_behave_as_be
 // danach den ohne Präfix (zentral in `with_browser_channel` übersetzt) — die
 // Transferliste zeigte also etwas anderes als der Befehl.
 //
-// Beide Transfer-Kerne bekommen den Emitter seit Spec 0086 als Parameter
-// (T8); vorher bauten sie ihn aus einem `AppHandle` selbst und kein Test
-// erreichte sie.
+// Beide Transfer-Kerne bekommen den Emitter seit Spec 0086 (T8) als
+// Parameter und sind so ohne `AppHandle` testbar.
 
-/// Die `error`-Felder aller mitgeschnittenen `sftp-transfer-finished`-
+/// Die Fehlertexte (`end.error`, nur bei `failed`) aller mitgeschnittenen `sftp-transfer-finished`-
 /// Ereignisse, in Reihenfolge.
 fn transfer_finished_errors(emitter: &app_logic::events::TestEmitter) -> Vec<Option<String>> {
     emitter
@@ -1758,7 +1741,7 @@ fn transfer_finished_errors(emitter: &app_logic::events::TestEmitter) -> Vec<Opt
         .iter()
         .filter(|(name, _)| name == "sftp-transfer-finished")
         .map(|(_, payload)| {
-            payload
+            payload["end"]
                 .get("error")
                 .and_then(|value| value.as_str())
                 .map(|text| text.to_string())
@@ -1866,6 +1849,7 @@ async fn test_t8_a_revoked_upload_reports_the_same_text_in_its_event_as_in_its_r
                 session_id,
                 &local_path,
                 "/t/a.txt",
+                false,
             )
             .await
         },
@@ -2006,66 +1990,7 @@ async fn test_t9_a_transfer_finished_before_the_revocation_still_reports_success
     );
 }
 
-// --- Issue #570: „Neue Datei" / „Neuer Ordner" im Dateibrowser -------------
-
-/// Erhöhter Modus: „Neue Datei" läuft auf dem erhöhten Kanal (nie auf dem
-/// normalen), schreibt genau eine Audit-Zeile mit dem Ziel-Nutzer und legt
-/// eine leere Datei an.
-#[tokio::test]
-async fn test_create_file_runs_elevated_and_is_audited() {
-    let elevated = GatedSftp::small_tree(0);
-    let s = setup(Box::new(elevated.clone())).await;
-    let (logs, _capture) = capture_logs();
-
-    create_file_impl(&s.session, &s.elevated_channel(), "/t/new.txt")
-        .await
-        .expect("anlegen gelingt");
-
-    assert!(elevated.exists("/t/new.txt"));
-    assert_eq!(
-        elevated.0.entries.lock().unwrap()["/t/new.txt"].content,
-        Vec::<u8>::new()
-    );
-    assert!(
-        s.normal.calls().is_empty(),
-        "kein Rückfall auf den normalen Kanal"
-    );
-    let lines = logs.audit_lines("create_file", "/t/new.txt");
-    assert_eq!(lines.len(), 1, "genau eine Audit-Zeile, war: {lines:?}");
-    assert_eq!(lines[0].get("ok").map(String::as_str), Some("true"));
-    assert_eq!(
-        lines[0].get("target_user").map(String::as_str),
-        Some("root")
-    );
-}
-
-/// Ein vorhandener Name wird nie überschrieben — weder bei „Neue Datei" noch
-/// bei „Neuer Ordner" (Datei oder Ordner als Ziel).
-#[tokio::test]
-async fn test_create_file_and_mkdir_never_overwrite_an_existing_name() {
-    let elevated = GatedSftp::small_tree(0);
-    let s = setup(Box::new(elevated.clone())).await;
-
-    for path in ["/t/a.txt", "/t/sub"] {
-        let err = create_file_impl(&s.session, &s.elevated_channel(), path)
-            .await
-            .expect_err("vorhandener Name");
-        assert_eq!(err.code, Some("SSH_SFTP_ALREADY_EXISTS"), "{path}");
-        let err = mkdir_impl(&s.session, &s.elevated_channel(), path)
-            .await
-            .expect_err("vorhandener Name");
-        assert_eq!(err.code, Some("SSH_SFTP_ALREADY_EXISTS"), "{path}");
-    }
-    assert_eq!(
-        elevated.0.entries.lock().unwrap()["/t/a.txt"].content,
-        b"ROOT-INHALT".to_vec(),
-        "der Inhalt der vorhandenen Datei bleibt unverändert"
-    );
-    assert!(
-        !elevated.ops().iter().any(|o| o.starts_with("create_dir")),
-        "mkdir auf vorhandenem Namen ruft create_dir nicht auf"
-    );
-}
-
+mod tests_counting;
+mod tests_create;
 mod tests_sudo_auth;
 mod tests_transfers;

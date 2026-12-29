@@ -60,13 +60,15 @@ function setup(channelUser: string | null = null) {
   return renderHook(() => useTransfers(channelUser), { wrapper });
 }
 
+const stablePathRef = { current: "/home/u" };
+
 function useTransfers(channelUser: string | null) {
   return useSftpTransfers("s1", {
     isVisible: false,
     panelRef: { current: null },
     channelUser,
     path: "/home/u",
-    pathRef: { current: "/home/u" },
+    pathRef: stablePathRef,
     load,
     entries: [],
     notifyOk,
@@ -101,7 +103,7 @@ describe("useSftpTransfers", () => {
     const { result } = setup();
     start("s1", "a");
     start("s1", "b");
-    act(() => progress({ sessionId: "s1", transferId: "b", bytesDone: 40, totalBytes: 100, folder: null, entries: null }));
+    act(() => progress({ sessionId: "s1", transferId: "b", progress: { kind: "bytes", bytesDone: 40, totalBytes: 100, folder: null } }));
     const [a, b] = result.current.transfers;
     expect(a.bytesDone).toBeUndefined();
     expect(b.bytesDone).toBe(40);
@@ -111,7 +113,7 @@ describe("useSftpTransfers", () => {
     const { result } = setup();
     start("other", "x");
     start("s1", "a");
-    act(() => progress({ sessionId: "other", transferId: "a", bytesDone: 9, totalBytes: 100, folder: null, entries: null }));
+    act(() => progress({ sessionId: "other", transferId: "a", progress: { kind: "bytes", bytesDone: 9, totalBytes: 100, folder: null } }));
     expect(result.current.transfers.map((t) => t.id)).toEqual(["a"]);
     expect(result.current.transfers[0].bytesDone).toBeUndefined();
   });
@@ -119,16 +121,24 @@ describe("useSftpTransfers", () => {
   it("marks a cancelled transfer as stopped and keeps its row", () => {
     const { result } = setup();
     start("s1", "a");
-    act(() => finished({ sessionId: "s1", transferId: "a", error: null, errorCode: null, stopped: "cancelled", incompleteRemotePath: null, entriesDone: null }));
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "cancelled", incompleteRemotePath: null }, entriesDone: null }));
     expect(result.current.transfers[0].stopped).toBe("cancelled");
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it("marks a stopped transfer as stopped and keeps its incomplete remote path", () => {
+    const { result } = setup();
+    start("s1", "a");
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "stopped", incompleteRemotePath: "/t/x" }, entriesDone: null }));
+    expect(result.current.transfers[0].stopped).toBe("stopped");
+    expect(result.current.transfers[0].incompleteRemotePath).toBe("/t/x");
   });
 
   it("removes a finished transfer, reloads, and dismisses rows on request", () => {
     const { result } = setup();
     start("s1", "a");
     start("s1", "b");
-    act(() => finished({ sessionId: "s1", transferId: "a", error: null, errorCode: null, stopped: null, incompleteRemotePath: null, entriesDone: null }));
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "finished" }, entriesDone: null }));
     expect(result.current.transfers.map((t) => t.id)).toEqual(["b"]);
     expect(load).toHaveBeenCalledWith("/home/u");
     act(() => result.current.dismissTransfer("b"));
@@ -138,8 +148,48 @@ describe("useSftpTransfers", () => {
   it("keeps a failed transfer with its error", () => {
     const { result } = setup();
     start("s1", "a");
-    act(() => finished({ sessionId: "s1", transferId: "a", error: "boom", errorCode: null, stopped: null, incompleteRemotePath: null, entriesDone: null }));
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "failed", error: "boom", errorCode: null, incompleteRemotePath: null }, entriesDone: null }));
     expect(result.current.transfers[0].error).toBe("boom");
+  });
+
+  it("keeps the incomplete remote path of a failed upload (issue #2270)", () => {
+    const { result } = setup();
+    start("s1", "a");
+    act(() =>
+      finished({
+        sessionId: "s1",
+        transferId: "a",
+        end: { state: "failed", error: "boom", errorCode: null, incompleteRemotePath: "/t/a.txt" },
+        entriesDone: null,
+      }),
+    );
+    expect(result.current.transfers[0].incompleteRemotePath).toBe("/t/a.txt");
+  });
+
+  it.each(["", "   "])("shows a generic error for a failed transfer with the empty error text %j", (error) => {
+    const { result } = setup();
+    start("s1", "a");
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "failed", error, errorCode: null, incompleteRemotePath: null }, entriesDone: null }));
+    expect(result.current.transfers[0].error).toBe(testI18n.t("fileBrowser.transferFailed"));
+  });
+
+  it("keeps the event listeners across a language change (Issue #621)", async () => {
+    setup();
+    await waitFor(() => expect(onSftpTransferFinished).toHaveBeenCalledTimes(1));
+    await act(() => testI18n.changeLanguage("en"));
+    await act(() => testI18n.changeLanguage("de"));
+    expect(onSftpTransferStarted).toHaveBeenCalledTimes(1);
+    expect(onSftpTransferProgress).toHaveBeenCalledTimes(1);
+    expect(onSftpTransferFinished).toHaveBeenCalledTimes(1);
+    expect(unlisten).not.toHaveBeenCalled();
+  });
+
+  it("keeps the incomplete remote path of a cancelled transfer", () => {
+    const { result } = setup();
+    start("s1", "a");
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "cancelled", incompleteRemotePath: "/t/x" }, entriesDone: null }));
+    expect(result.current.transfers[0].stopped).toBe("cancelled");
+    expect(result.current.transfers[0].incompleteRemotePath).toBe("/t/x");
   });
 
   it("unsubscribes the three events on unmount", async () => {
@@ -161,7 +211,7 @@ describe("useSftpTransfers", () => {
     expect(sftpUpload).not.toHaveBeenCalled();
     await act(async () => result.current.handleConfirmUpload());
     expect(result.current.uploadConflict).toBeNull();
-    expect(sftpUpload).toHaveBeenCalledWith("s1", "/tmp/f.txt", "/home/u/f.txt", null);
+    expect(sftpUpload).toHaveBeenCalledWith("s1", "/tmp/f.txt", "/home/u/f.txt", null, true);
   });
 
   it("cancelling the conflict does not upload", async () => {
@@ -186,16 +236,13 @@ describe("useSftpTransfers", () => {
     const begin = (id: string) =>
       act(() => started({ sessionId: "s1", transferId: id, kind: "delete", fileName: `/srv/${id}`, totalBytes: null }));
     const emit = (id: string, entries: { done: number; total: number | null; onServer: boolean }) =>
-      act(() => progress({ sessionId: "s1", transferId: id, bytesDone: 0, totalBytes: null, folder: null, entries }));
+      act(() => progress({ sessionId: "s1", transferId: id, progress: { kind: "entries", ...entries } }));
     const end = (id: string, error: string | null) =>
       act(() =>
         finished({
           sessionId: "s1",
           transferId: id,
-          error,
-          errorCode: null,
-          stopped: null,
-          incompleteRemotePath: null,
+          end: error === null ? { state: "finished" } : { state: "failed", error, errorCode: null, incompleteRemotePath: null },
           entriesDone: null,
         }),
       );
@@ -240,10 +287,7 @@ describe("useSftpTransfers", () => {
         progress({
           sessionId: "s1",
           transferId: "a",
-          bytesDone: 0,
-          totalBytes: null,
-          folder: null,
-          entries: { done: 0, total: null, onServer },
+          progress: { kind: "entries", done: 0, total: null, onServer },
         }),
       );
     entries(true);
@@ -264,10 +308,12 @@ describe("useSftpTransfers", () => {
       finished({
         sessionId: "s1",
         transferId: "t",
-        error: "/srv/t/x führt nicht mehr an dieselbe Stelle",
-        errorCode: "SSH_SFTP_TREE_CHANGED",
-        stopped: null,
-        incompleteRemotePath: null,
+        end: {
+          state: "failed",
+          error: "/srv/t/x führt nicht mehr an dieselbe Stelle",
+          errorCode: "SSH_SFTP_TREE_CHANGED",
+          incompleteRemotePath: null,
+        },
         entriesDone: 4,
       }),
     );

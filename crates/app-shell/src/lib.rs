@@ -15,10 +15,11 @@ mod android_debug_switch;
 mod android_service;
 mod auto_reconnect;
 mod background_tasks;
-/// Issue #462: extension-owned database tables.
+/// Issue #504: chat content extensions from `Wiring`.
 mod chat_content;
 mod chat_retention;
 mod commands;
+/// Issue #462: extension-owned database tables.
 mod db_extensions;
 /// Issue #93: Ort der „Lokal öffnen"-Kopien je Datenverzeichnis und das
 /// Aufräumen von Überbleibseln beim Start.
@@ -33,17 +34,26 @@ mod file_ops;
 mod first_run_notice;
 mod keychain;
 mod local_file;
+mod note_suggestion_setting;
+mod security_settings;
 pub use local_file::{platform_opener, Access, LocalFileHandle, NoUriOpener, UriOpener};
 /// Issue #1325: the activity center (Spec 0116).
 pub mod activities;
+/// Issue #1953: the extension API to remove a backup a chat remembers.
+pub mod chat_backups;
+#[cfg(feature = "dialog-ban-fixture")]
+mod dialog_ban_fixture;
 mod local_server;
 mod mcp_backend;
+/// Issue #1632: the MCP extension API (Spec 0028, §11), registered in `Wiring::mcp_extensions`.
+pub mod mcp_extension;
 mod mcp_settings;
+mod native_dialog;
 mod navigation_guard;
+mod pending_request_notifications;
 mod required_plugins;
 mod risk_second_opinion;
-/// Spec 0101, §2 Frage 2: die gemessene Annahme über Tauris
-/// Async-Runtime, auf der der synchrone Secret-Speicher steht.
+/// Spec 0101, §2 Frage 2: gemessene Annahme über Tauris Async-Runtime (Secret-Speicher).
 #[cfg(test)]
 mod runtime_assumptions;
 mod services;
@@ -69,6 +79,8 @@ use startup_gate::gated;
 /// sitzt und der MCP-Server vor der Entsperrung nicht startet.
 #[cfg(test)]
 mod startup_gate_wiring;
+/// Spec 0071 A3, Spec 0101: what the startup reads from the environment once per run.
+mod startup_inputs;
 /// Spec 0101, A3/A5: die nativen Startdialoge zu den Fällen D1–D5 —
 /// Zuordnung von Fall zu Text und Knöpfen, ohne eigene Logik.
 mod startup_prompt;
@@ -92,101 +104,17 @@ pub use wiring::{Edition, UnlockedPlugin, Wiring};
 use persistence_sqlite::default_db_path;
 
 use app_logic::confirmation::ConfirmationRegistry;
-use app_logic::host_key_store::FileHostKeyStore;
+use app_logic::host_key_store::DatabaseHostKeyStore;
 use app_logic::session::SessionManager;
 use app_logic::state::AppState;
 
-/// Die Angaben, die der Startablauf einmal pro Programmlauf aus der
-/// Umgebung liest (Spec 0071 A11a/A3) — vor jeder Entscheidung darüber, wie
-/// K beschafft wird.
-///
-/// **Eigener Typ seit Spec 0101 Etappe 3:** Im Passwort-Modus wird der
-/// Startablauf in zwei Hälften geteilt (§2 Frage 3). Die erste läuft in
-/// [`run`] vor dem Fenster, die zweite im Entsperr-Kommando. Beide brauchen
-/// dieselben Angaben, und sie dürfen sich nicht unterscheiden — die
-/// Umgebung wird deshalb genau einmal gelesen.
-pub(crate) struct StartupInputs {
-    pub(crate) db_path: std::path::PathBuf,
-    /// Issue #19: die Sperre auf das Datenverzeichnis von `db_path`,
-    /// genommen vor jedem Zugriff auf die Datenbank. Lebt in diesem Wert
-    /// und damit bis zum Prozessende — im Passwort-Modus über
-    /// `PendingStartup`, das die Angaben bis zur Entsperrung hält.
-    pub(crate) data_dir_lock: persistence_sqlite::DataDirLock,
-    pub(crate) language: app_logic::startup_error_messages::Language,
-    pub(crate) keychain: credentials_keyring::KeychainAvailability,
-    /// Issue #464: from `Wiring`, handed to the `AppState`.
-    pub(crate) outgoing_transform: Option<Arc<dyn ssh_manager_core::outgoing::OutgoingTransform>>,
-    /// Issue #610: from `Wiring`, handed to the `AppState`.
-    pub(crate) ai_usage_observers: Arc<Vec<Arc<dyn app_logic::ai_usage::AiUsageObserver>>>,
-    /// Issue #1505: from `Wiring`, handed to the `AppState`.
-    pub(crate) activity: Arc<app_logic::activity::ActivityHub>,
-    /// Issue #1246: from `Wiring`, handed to the `AppState`.
-    pub(crate) ai_provider_decorators:
-        Arc<Vec<Arc<dyn app_logic::ai_provider_decorator::AiProviderDecorator>>>,
-}
-
-fn startup_inputs(
-    db_path: std::path::PathBuf,
-    data_dir_lock: persistence_sqlite::DataDirLock,
-    language: app_logic::startup_error_messages::Language,
-    outgoing_transform: Option<Arc<dyn ssh_manager_core::outgoing::OutgoingTransform>>,
-    ai_usage_observers: Arc<Vec<Arc<dyn app_logic::ai_usage::AiUsageObserver>>>,
-    activity: Arc<app_logic::activity::ActivityHub>,
-    ai_provider_decorators: Arc<
-        Vec<Arc<dyn app_logic::ai_provider_decorator::AiProviderDecorator>>,
-    >,
-) -> StartupInputs {
-    // Spec 0071, A3/A16: Das Session-Bus-Indiz und der Schlüsselbund-Zustand
-    // werden hier EINMAL pro Programmlauf ermittelt und danach im `AppState`
-    // weitergereicht — kein Kommando probiert den Schlüsselbund zusätzlich
-    // ab, um den Zustand zu erfahren (insbesondere nicht `list_servers`, das
-    // `ServerDto::from_server` pro Server aufruft).
-    //
-    // Nur diese Stelle liest die Umgebung; die Regel selbst ist rein und
-    // liegt in `credentials_keyring::session_bus_present` (A3). Der Wert von
-    // `DBUS_SESSION_BUS_ADDRESS` wird dabei zu einem `bool` verdichtet und
-    // nirgends weitergereicht — ein Steuerzeichen darin kann deshalb keinen
-    // Dialogtext fortsetzen (X1).
-    //
-    // **Seit Spec 0101 vor dem Öffnen der Datenbank** (A3): Der
-    // Schlüsselbund-Zustand ist eine Eingabe der Entscheidungstabelle, nicht
-    // mehr eine Nachbemerkung zu einer schon offenen Datenbank.
-    let dbus_address = std::env::var("DBUS_SESSION_BUS_ADDRESS").ok();
-    let xdg_runtime_bus_exists = std::env::var("XDG_RUNTIME_DIR")
-        .ok()
-        .is_some_and(|dir| std::path::Path::new(&dir).join("bus").exists());
-    let keychain = credentials_keyring::probe_keychain_availability(
-        std::env::consts::OS,
-        credentials_keyring::session_bus_present(dbus_address.as_deref(), xdg_runtime_bus_exists),
-    );
-    // spec-reviewer-Fund zur Klarstellung Q-BL-0031-01: §6.4 M1 verlangt
-    // "Log enthält den vollen Grund". Der klassifizierte Zustand oben ist
-    // dafür zu grob — die eigentliche `store_status()`-Fehlerkette existiert
-    // nur hier. Sie geht ausschließlich ins Log, nie in einen Dialog, ein
-    // DTO oder das Diagnosepaket (I1/X2; die Zeile steht bewusst NICHT in
-    // `diagnostics::SAFE_LOG_MESSAGES` und fliegt damit aus dem exportierten
-    // Paket).
-    if let Some(chain) = credentials_keyring::store_status_cause_chain_for_log() {
-        tracing::warn!(cause_chain = %chain, "OS keychain store initialisation failed");
-    }
-    tracing::info!(?keychain, "probed OS keychain availability");
-
-    StartupInputs {
-        db_path,
-        data_dir_lock,
-        language,
-        keychain,
-        outgoing_transform,
-        ai_usage_observers,
-        activity,
-        ai_provider_decorators,
-    }
-}
+use startup_inputs::startup_inputs;
+pub(crate) use startup_inputs::StartupInputs;
 
 /// Spec 0101, §5 Schritte 4–9: ab dem Öffnen der Datenbank bis zum fertigen
 /// `AppState`.
 ///
-/// `async`, nicht synchron mit `block_on` (wie bis Etappe 2): Im
+/// `async`, nicht synchron mit `block_on`: Im
 /// Passwort-Modus läuft diese Hälfte **innerhalb** von Tauris Laufzeit, aus
 /// dem Entsperr-Kommando heraus — ein `tauri::async_runtime::block_on`
 /// würde dort panicken („cannot start a runtime from within a runtime“).
@@ -208,8 +136,8 @@ pub(crate) async fn open_and_assemble(
     let db_path = inputs.db_path.clone();
     let keychain = inputs.keychain;
 
-    // **Nur noch für K** (Spec 0101, E2/A9): Der Schlüsselbund des
-    // Betriebssystems trägt ab Etappe 2 ausschließlich den Wurzelschlüssel.
+    // **Nur für K** (Spec 0101, E2/A9): Der Schlüsselbund des
+    // Betriebssystems trägt ausschließlich den Wurzelschlüssel.
     // Die Secrets selbst liegen in der verschlüsselten Datenbank, hinter
     // `AppState.credential_store` (s. unten).
     let keyring_store = crate::keychain::process_keyring_store();
@@ -219,15 +147,11 @@ pub(crate) async fn open_and_assemble(
     // Dialogfall etwas an, solange der Nutzer nicht gewählt hat. Die
     // Entscheidung selbst liegt Tauri-frei in `app_logic::database_startup`
     // (dort auch die Begründung, warum); hier wird nur der native Dialog
-    // beigesteuert.
-    //
-    // **Ersetzt den vorherigen `connect` + `resolve_or_generate_key`.** Die
-    // alte Reihenfolge öffnete und migrierte die Datenbank zuerst und holte
-    // den Schlüssel danach — mit SQLCipher geht das nicht mehr, denn ohne
-    // Schlüssel ist schon das Öffnen nicht möglich (A4: nie „out of memory"
+    // beigesteuert. Der Schlüssel kommt vor dem Öffnen: Mit SQLCipher ist
+    // ohne Schlüssel schon das Öffnen nicht möglich (A4: nie „out of memory"
     // aus dem Migrationslauf für einen Schlüssel-Fall).
     tracing::info!(data_path = %db_path.display(), "opening the encrypted SQLite database");
-    // **Die Fehlerbehandlung liegt jetzt beim Aufrufer**, nicht hier: Im
+    // **Die Fehlerbehandlung liegt beim Aufrufer**, nicht hier: Im
     // Schlüsselbund-Modus endet ein fataler Startfehler in einem nativen
     // Dialog und `process::exit` (`run`), im Passwort-Modus als Meldung in
     // der Entsperrmaske (A16: „sichtbare Meldung"). Ein `process::exit` aus
@@ -242,7 +166,7 @@ pub(crate) async fn open_and_assemble(
     )
     .await?;
     tracing::info!("SQLite database connected");
-    // Issue #113: die früher feldweise verschlüsselten Spalten einmal auf
+    // Issue #113: die feldweise verschlüsselten Spalten einmal auf
     // Klartext in der verschlüsselten Datei umstellen — direkt nach dem
     // Öffnen und vor allem, was einen der betroffenen Stores benutzt. Ein
     // Fehler endet wie jeder andere Startfehler sichtbar (die Umstellung
@@ -264,12 +188,11 @@ pub(crate) async fn open_and_assemble(
     //
     // **Der Griff auf die Runtime** (Teil 0, Frage 2): Diese Funktion ist
     // `async`, läuft also immer **innerhalb** der Laufzeit — `Handle::
-    // current()` ist hier gültig (bis Etappe 2 stand hier ein eigenes
-    // `block_on`, weil der Aufbau synchron außerhalb der Laufzeit lief).
+    // current()` ist hier gültig.
     // Welchen Weg der Store mit dem Griff nimmt und warum, steht im
     // Modul-Kommentar von `persistence_sqlite::credential_store`.
     let runtime_handle = tokio::runtime::Handle::current();
-    let credential_store = profile_store.credential_store(runtime_handle);
+    let credential_store = profile_store.credential_store(runtime_handle.clone());
 
     // Spec 0101, A10/A11 (§5, Schritt 7): der einmalige Umzug der Secrets
     // aus dem Schlüsselbund in die Datenbank — **vor** dem übrigen Zustand
@@ -289,9 +212,6 @@ pub(crate) async fn open_and_assemble(
     )
     .await?;
 
-    // Issue #113: Chat, Historie und Ledger liegen als Klartext in der
-    // verschlüsselten Datei (Spec 0101) — kein eigener Schlüssel, kein
-    // `Option` mehr. Ohne K wäre die Datenbank gar nicht offen.
     // Issue #462 (Spec 0038, 2a): extension migrations — after the core
     // migrations and the secret move, and only here, i.e. only once the
     // database is open (after the unlock in master-password mode). A failing
@@ -306,37 +226,53 @@ pub(crate) async fn open_and_assemble(
         profile_store.chat_session_store(),
     );
 
-    // Host-Keys leben bewusst neben (nicht in) der SQLite-Datenbank — s.
-    // `app_logic::host_key_store`-Modul-Kommentar zur Begründung (der
-    // `HostKeyStore`-Trait ist absichtlich synchron, `sqlx` ist es nicht).
-    // Eine Stelle für die Regel „`host_keys.json` neben der Datenbank",
-    // damit der Fehlertext denselben Pfad nennt, den diese Zeile lädt
-    // (spec-reviewer Lauf 4, Fund 9).
-    let host_key_path = app_logic::startup_error_messages::host_key_store_path(db_path);
-    tracing::info!(path = %host_key_path.display(), "loading host-key store");
-    // Spec 0059: kein eigener, benannter Fall, aber auf demselben
-    // Datenverzeichnis wie Fall 4 und derselben Fehlerklasse (Zugriffs-/
-    // Korruptionsproblem) — mit demselben Mechanismus geschlossen, statt
-    // eines bekannten `.expect(...)` direkt neben den vier behobenen
-    // Fällen unangetastet zu lassen (s. `startup_error_messages::
-    // host_key_store_failure_text`-Doc-Kommentar).
-    let host_key_store = match FileHostKeyStore::load(host_key_path.clone()) {
+    // Issue #1719 (Spec 0101, A12.1): die vertrauten Host-Keys liegen in der
+    // verschlüsselten Datenbank. Eine noch vorhandene `host_keys.json` wird
+    // einmalig übernommen (oder, nach dem Umzug, ungelesen entfernt).
+    let security_store = profile_store.security_store(runtime_handle.clone());
+    let host_key_path = app_logic::startup_error_messages::legacy_host_keys_path(&db_path);
+    tracing::info!("loading host-key store");
+    let host_key_store =
+        match app_logic::host_key_store::migrate_legacy_host_keys(&security_store, &host_key_path)
+            .await
+        {
+            Ok(()) => DatabaseHostKeyStore::load(security_store.clone())
+                .await
+                .map_err(app_logic::host_key_store::HostKeyMoveError::Database),
+            Err(err) => Err(err),
+        };
+    let host_key_store = match host_key_store {
         Ok(store) => store.with_data_changes(profile_store.data_changes()),
         Err(err) => {
-            let text = app_logic::startup_error_messages::host_key_store_failure_text(
-                &host_key_path,
-                inputs.language,
-            );
-            tracing::error!(error = %err, "fatal: host-key store failed to load");
-            // Seit Etappe 3 ein regulärer Abbruch statt `process::exit`
-            // hier: Der Aufrufer entscheidet, ob daraus ein nativer Dialog
-            // oder eine Meldung im Fenster wird (s. Kommentar beim Öffnen
-            // der Datenbank). Der Text steht schon fest, deshalb reist er
-            // als `detail` mit — `kind` bleibt `Other`, weil
-            // `host_key_store_failure_text` seinen eigenen Text hat und der
-            // Aufrufer ihn über `host_key_store_failure` erneut bildet.
+            use app_logic::host_key_store::HostKeyMoveError;
+            // An unreadable old file can be checked by the user; a database
+            // failure has no file to point to.
+            let (kind, text) = match &err {
+                HostKeyMoveError::LegacyFile(_) => (
+                    persistence_sqlite::ConnectFailureKind::LegacyHostKeyFileUnreadable,
+                    app_logic::startup_error_messages::legacy_host_key_file_failure_text(
+                        &host_key_path,
+                        inputs.language,
+                    ),
+                ),
+                HostKeyMoveError::Database(_) => (
+                    persistence_sqlite::ConnectFailureKind::HostKeyDatabaseFailed,
+                    app_logic::startup_error_messages::host_key_database_failure_text(
+                        &db_path,
+                        inputs.language,
+                    ),
+                ),
+            };
+            // The allowlisted line (diagnostics export) carries only the fixed
+            // kind: the error text names the legacy file path. The detail goes
+            // on a line that is not on the allowlist and so stays out of the
+            // diagnostics bundle.
+            tracing::error!(kind = ?kind, "fatal: host-key store failed to load");
+            tracing::error!(error = %err, "host-key store failure detail");
+            // Der Text steht schon fest, deshalb reist er als `detail` mit
+            // (s. Kommentar beim Öffnen der Datenbank).
             return Err(app_logic::database_startup::StartupAbort::Fatal {
-                kind: persistence_sqlite::ConnectFailureKind::HostKeyStoreFailed,
+                kind,
                 detail: format!("{}: {err}", text.title),
             });
         }
@@ -344,19 +280,8 @@ pub(crate) async fn open_and_assemble(
     tracing::info!("host-key store loaded");
 
     let data_changes = profile_store.data_changes();
-    let file_host_keys = Arc::new(host_key_store);
+    let database_host_keys = Arc::new(host_key_store);
     let backup_store = profile_store.backup_store();
-    // Spec 0109, I5: finish an import whose database transaction committed
-    // before the host-key file was written — before any connection exists.
-    if let Err(err) =
-        app_logic::backup::complete_pending_host_keys(&backup_store, &file_host_keys).await
-    {
-        tracing::error!(error = %err, "fatal: pending host keys could not be completed");
-        return Err(app_logic::database_startup::StartupAbort::Fatal {
-            kind: persistence_sqlite::ConnectFailureKind::HostKeyStoreFailed,
-            detail: err.to_string(),
-        });
-    }
     let app_state = AppState {
         sessions: SessionManager::new(),
         session_extension,
@@ -372,8 +297,9 @@ pub(crate) async fn open_and_assemble(
         ai_provider_store: Arc::new(ai_provider_store),
         data_changes,
         backup_store,
-        host_key_store: file_host_keys.clone(),
-        file_host_keys,
+        host_key_store: database_host_keys.clone(),
+        database_host_keys,
+        security_store: security_store.clone(),
         // Issue #259: Produktion baut die Verbindung real auf.
         connector: Arc::new(app_logic::test_connection::RealConnector),
         policy_store,
@@ -385,6 +311,7 @@ pub(crate) async fn open_and_assemble(
         pending_auth_prompts: Default::default(),
         connect_attempts: Default::default(),
         pending_action_confirmations: ConfirmationRegistry::new(),
+        pending_request_hub: Default::default(),
         running_command_cancellations: Arc::new(ConfirmationRegistry::new()),
         mcp: app_logic::state::McpState {
             plaintext_conversion_confirmed,
@@ -396,6 +323,7 @@ pub(crate) async fn open_and_assemble(
         ai_usage_observers: inputs.ai_usage_observers.clone(),
         activity: inputs.activity.clone(),
         ai_provider_decorators: inputs.ai_provider_decorators.clone(),
+        ai_provider_kinds: inputs.ai_provider_kinds.clone(),
         chat_content: chat_content.clone(),
         title_attempts: Default::default(),
     };
@@ -416,7 +344,7 @@ pub(crate) async fn open_and_assemble(
 #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
 pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
     // Spec 0016, Abschnitt 2/3: so früh wie möglich, damit auch Fehler beim
-    // App-Setup selbst (z. B. `build_app_state()`s DB-Verbindungsaufbau)
+    // App-Setup selbst (z. B. `open_and_assemble`s DB-Verbindungsaufbau)
     // bereits strukturiert geloggt würden. `_log_guard` muss über die
     // gesamte App-Laufzeit am Leben bleiben (s. `app_logic::logging::
     // init_logging`-Doc-Kommentar) — `run()` unten blockiert bis zum
@@ -433,13 +361,10 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
     // construct their own rustls config find a process-level provider.
     init_crypto_provider();
 
-    // Spec-Reviewer-Fund (Spec 0047, Review dieses Schritts): muss VOR dem
-    // ersten Aufruf installiert sein, der selbst panicken kann —
-    // `default_db_path()` unten hat ein `.expect(...)` (kein Home-/
-    // XDG-Verzeichnis auflösbar). Vorher stand der Hook erst nach diesem
-    // Aufruf, sodass genau dieser frühe Panic wieder spurlos nur nach
-    // stderr gegangen wäre — derselbe "spurlos verschwunden"-Fall, den
-    // dieser Hook eigentlich schließen soll. (Noch früher, vor
+    // Spec 0047: muss VOR dem ersten Aufruf installiert sein, der selbst
+    // panicken kann — `default_db_path()` unten hat ein `.expect(...)` (kein
+    // Home-/XDG-Verzeichnis auflösbar); sonst ginge dieser frühe Panic
+    // spurlos nur nach stderr. (Noch früher, vor
     // `init_logging()` selbst, brächte nichts: ohne registrierten
     // `tracing`-Subscriber ist `tracing::error!` ein stiller No-op — ein
     // Panic in der Log-Verzeichnis-Auflösung selbst lässt sich prinzipiell
@@ -493,11 +418,9 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
     let edition_data_paths =
         commands::EditionDataPaths(std::mem::take(&mut wiring.extra_data_paths));
     let ui_preference_registry = ui_preferences::startup_registry(&mut wiring);
-    // Issue #469: ebenso — `send_chat_message` liest die Resolver als `State`.
-    // Spec 0101, Etappe 3 (§2 Frage 3): Der Startablauf hat seit dem
-    // Master-Passwort zwei Formen.
+    // Spec 0101 (§2 Frage 3): Der Startablauf hat zwei Formen.
     //
-    // **Schlüsselbund-Modus** (Standard, E8): unverändert — der `AppState`
+    // **Schlüsselbund-Modus** (Standard, E8): der `AppState`
     // entsteht hier, vor dem Fenster, mit den nativen Dialogen.
     //
     // **Passwort-Modus** (Verpackungsdatei vorhanden, §5): Hier gibt es vor
@@ -508,9 +431,9 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
     // [`StartupGate`](crate::startup_gate::StartupGate) jedes Kommando auf
     // (A16).
     //
-    // `_log_guard` bleibt hier und wandert **nicht** mehr in den Aufbau:
-    // Der Aufbau meldet Fehler jetzt als Rückgabewert, und nur die beiden
-    // `process::exit`-Stellen unten brauchen den Guard zum Flushen.
+    // `_log_guard` bleibt in `run` und wandert nicht in den Aufbau: Der
+    // Aufbau meldet Fehler als Rückgabewert, und nur die `process::exit`-
+    // Stellen brauchen den Guard zum Flushen.
     // Issue #19: **Erster Schritt vor jedem Zugriff auf die Datenbank**
     // (Öffnen, Migrieren, Umwandeln) und vor der Verpackungsdatei: das
     // Datenverzeichnis exklusiv sperren. Gehalten wird die Sperre in
@@ -562,6 +485,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
         Arc::new(std::mem::take(&mut wiring.ai_usage_observers)),
         activity.clone(),
         Arc::new(std::mem::take(&mut wiring.ai_provider_decorators)),
+        Arc::new(wiring::startup_ai_provider_kinds(&mut wiring)),
     );
     let mode = app_logic::master_password::key_mode(&inputs.db_path);
     tracing::info!(?mode, "determined how the root key is kept (Spec 0101, §5)");
@@ -570,6 +494,10 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
     let chat_content = Arc::new(app_logic::chat_content_extension::ChatContentRegistry::new(
         std::mem::take(&mut wiring.chat_content_extensions),
     ));
+    // Issue #1632: read as `State` by the MCP server start and the session close.
+    let mcp_extensions = Arc::new(mcp_server::ExtensionSet::new(std::mem::take(
+        &mut wiring.mcp_extensions,
+    )));
     let app_state = match mode {
         app_logic::master_password::KeyMode::Password => None,
         // Issue #944: where no native dialog exists (Android), the keychain-mode
@@ -702,7 +630,11 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
     // Passwort-Modus (`None`) übergibt `unlock_with_master_password` ihn nach
     // der Entsperrung (`AppHandle::manage`).
     let builder = match app_state {
-        Some(state) => builder.manage(state),
+        Some(state) => builder
+            .manage(security_settings::SecurityStoreHandle(
+                state.security_store.clone(),
+            ))
+            .manage(state),
         None => builder,
     };
 
@@ -733,6 +665,8 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
                 "app setup complete, creating main window"
             );
 
+            security_settings::migrate_in_setup(app.handle());
+            pending_request_notifications::install(app.handle());
             crate::elevated_sftp::install_idle_timer(app.handle());
 
             // Spec 0108: old whisper.cpp model files are obsolete.
@@ -771,7 +705,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
         // wenn die Plugins aufgeschoben wurden — `register_unlocked_plugins`
         // hängt daran, ob es etwas nachzuholen gibt.
         .manage(extension_plugins::UnlockedPluginsPendingSlot(defer_plugins))
-        .manage(extension_plugins::pending(deferred_extension_plugins))
+        .manage(extension_plugins::PendingExtensionPlugins::new(deferred_extension_plugins))
         // Spec 0101, Klarstellung 9 (Fund 8): Ab hier gehört der
         // Flush-Wächter dem verwalteten Zustand, damit `quit_application`
         // den Puffer schreiben kann — `AppHandle::exit` führt keine
@@ -780,8 +714,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
         .manage(app_logic::logging::LogFlushOnDemand::new(_log_guard))
         // Spec 0084, A1: die Zuordnung Sitzung → erhöhter SFTP-Kanal ist
         // eigener, von Tauri verwalteter Zustand von `app-shell` — bewusst
-        // kein Feld von `AppState`, damit der Kanal auch dann hier bleibt,
-        // wenn die übrige Anwendungslogik in einen Tauri-freien Crate zieht.
+        // kein Feld von `AppState` (`app-logic`, Tauri-frei).
         .manage(crate::elevated_sftp::ElevatedSftpRegistry::default())
         .manage(crate::commands::CopyContentJobs::default())
         .manage(crate::commands::BackupImportSlot::default())
@@ -790,10 +723,15 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
         // dialog, native drop, own edit copy). The drop paths come from the
         // window's native drag-and-drop event below, never from the webview.
         .manage(app_logic::local_path_grants::LocalPathGrants::new())
-        .on_window_event(commands::sftp::record_drag_drop)
+        .on_window_event(|window, event| {
+            commands::sftp::record_drag_drop(window, event);
+            #[cfg(not(target_os = "android"))]
+            pending_request_notifications::desktop::on_window_event(window, event);
+        })
         .manage(crate::speech_models::SpeechModels::default())
         .manage(crate::activities::Activities::default())
         .manage(crate::voice_input::VoiceRecorder::default())
+        .manage(mcp_extensions)
         .manage(edition)
         .manage(entitlement_catalogue)
         .manage(edition_data_paths)
@@ -827,6 +765,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::respond_to_action,
             commands::cancel_running_command,
             commands::stop_auto_continuation,
+            commands::answer_provider_confirmation,
             commands::stop_auto_reconnect,
             commands::start_new_chat,
             commands::get_session_ai_provider,
@@ -840,6 +779,8 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             chat_retention::set_chat_session_retention_days,
             risk_second_opinion::set_risk_second_opinion_settings,
             risk_second_opinion::set_red_risk_always_confirm,
+            risk_second_opinion::get_red_risk_always_confirm,
+            risk_second_opinion::get_risk_second_opinion_settings,
             ui_preferences::set_ui_preference,
             elevated_sftp::idle::get_elevated_idle_timeout,
             elevated_sftp::idle::set_elevated_idle_timeout,
@@ -879,6 +820,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::update_server,
             commands::move_server_to_group,
             commands::delete_server,
+            commands::duplicate_server,
             commands::delete_unusable_server,
             commands::clear_server_sudo_password,
             // Spec 0076 (BL-0221/BL-0222): Schlüsseldatei-Befund und
@@ -906,6 +848,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::list_known_tags,
             commands::evaluate_explained,
             commands::explain_confirmation,
+            commands::command_display_layout,
             commands::explain_segment_rules,
             commands::create_quick_rules_batch,
             commands::export_document,
@@ -956,7 +899,12 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::clipboard_write_text,
             commands::read_edit_copy_text,
             commands::write_edit_copy_text,
+            commands::open_edit_copy,
+            commands::list_file_type_programs,
+            commands::pick_file_type_program,
+            commands::remove_file_type_program,
             commands::claim_clipboard_files,
+            native_dialog::confirm_native_dialog,
             commands::sftp_delete,
             commands::sftp_cancel_transfer,
             commands::sftp_delete_preview,
@@ -975,6 +923,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::sftp_elevation_disable,
             commands::sftp_elevation_status,
             commands::sftp_elevation_allowed,
+            commands::session_capabilities,
             commands::read_local_text_preview,
             commands::sftp_open_for_editing,
             commands::local_file_mtime,
@@ -1012,7 +961,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
 /// Spec 0101, A16: die Hintergrundaufgaben, die einen fertigen `AppState`
 /// brauchen.
 ///
-/// **Eigene Funktion und nicht mehr im `setup`-Block:** Im Passwort-Modus
+/// **Eigene Funktion, nicht im `setup`-Block:** Im Passwort-Modus
 /// gibt es den Zustand dort noch nicht. Jede dieser Aufgaben holte ihn mit
 /// `state::<AppState>()`, was ohne `manage` panickt — und der MCP-Server
 /// darf vor der Entsperrung ausdrücklich nicht laufen (A16). Nach der
@@ -1111,13 +1060,11 @@ fn register_unlocked_plugins_on(builder: tauri::Builder<tauri::Wry>) -> tauri::B
     builder
         // Für die Key-/Zertifikat-Datei-Auswahl im Server-Formular (Spec
         // 0008, Abschnitt 6): der native Dialog läuft im Backend
-        // (`commands::read_credential_file`, Spec 0013 SEC-06 — unabhängiger
-        // Review-Pass ersetzte hier den vorherigen `plugin-fs`-basierten
-        // Ansatz, bei dem das Webview die Datei clientseitig gelesen hätte),
-        // der Pfad selbst wird nie gespeichert (Spec 0008 Abschnitt 8). Kein
-        // `tauri_plugin_fs` mehr registriert — nichts nutzt es noch, und die
-        // `capabilities/default.json` gewährt ohnehin keine `fs:*`-Rechte;
-        // ein ungenutztes, geladenes Plugin ist unnötige Angriffsfläche.
+        // (`commands::read_credential_file`), das Webview liest die Datei nie
+        // selbst; der Pfad wird nie gespeichert (Spec 0008 Abschnitt 8). Auf
+        // Desktop ist `tauri_plugin_fs` nicht registriert — nichts nutzt es,
+        // und `capabilities/default.json` gewährt keine `fs:*`-Rechte; ein
+        // ungenutztes, geladenes Plugin ist unnötige Angriffsfläche.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         // Spec 0024, Abschnitt 4: Speicherort für die gewählte UI-Sprache
@@ -1134,7 +1081,7 @@ fn register_unlocked_plugins_on(builder: tauri::Builder<tauri::Wry>) -> tauri::B
         // Sprachermittlung beim ersten Start (`frontend/src/i18n.ts`).
         .plugin(tauri_plugin_os::init())
         // Spec 0028, Abschnitt 9a: native Toast-Benachrichtigung bei einer
-        // wartenden MCP-Bestätigung (s. `crate::mcp_backend`). Vor der
+        // wartenden Bestätigung (s. `crate::pending_request_notifications`). Vor der
         // Entsperrung gibt es nichts zu melden — der MCP-Server läuft dort
         // ohnehin nicht (A16).
         .plugin(tauri_plugin_notification::init())
@@ -1165,7 +1112,8 @@ pub(crate) fn register_unlocked_plugins(app: &tauri::AppHandle) {
         app.plugin(tauri_plugin_fs::init()),
         app.plugin(tauri_plugin_dialog::init()),
         app.plugin(tauri_plugin_opener::init()),
-        app.plugin(tauri_plugin_store::Builder::new().build()),
+        app.plugin(tauri_plugin_store::Builder::new().build())
+            .inspect(|()| security_settings::mark_store_plugin_registered(app)),
         app.plugin(tauri_plugin_os::init()),
         app.plugin(tauri_plugin_notification::init()),
         app.plugin(microphone_plugin()),
@@ -1179,8 +1127,10 @@ pub(crate) fn register_unlocked_plugins(app: &tauri::AppHandle) {
             );
         }
     }
-    extension_plugins::register_pending(app); // Issue #894: after the core's own
-    elevated_sftp::idle::reload_stored(app); // Issue #1193: the store exists now
+    // Issue #894: after the core's own.
+    extension_plugins::register_pending(app);
+    // Issue #1709: the state is managed and the notification plugin is there.
+    pending_request_notifications::install(app);
     tracing::info!(
         "registered the plugins that touch files, settings or the operating system after \
          unlocking (Spec 0101, A16)"

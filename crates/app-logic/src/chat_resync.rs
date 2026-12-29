@@ -1,6 +1,7 @@
 //! Issue #1020, Spec 0114 §4: what a chat needs to be rebuilt after the
 //! webview missed events (Android background): the history plus the
-//! confirmation that still waits. The proposal kept here is display data
+//! confirmation that still waits, plus the provider requests
+//! that are still open. The proposal kept here is display data
 //! for the card only; a decision always goes through the confirmation
 //! registry.
 
@@ -10,13 +11,18 @@ use crate::dto::ChatHistoryEntryDto;
 use crate::session::Session;
 use crate::state::ActionId;
 
-/// History plus the still-waiting confirmation. `pending_proposal` has the
+/// History plus the still-waiting confirmation and open provider requests. `pending_proposal` has the
 /// shape of the `chat-action-proposed` event payload.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatResyncDto {
     pub history: Vec<ChatHistoryEntryDto>,
     pub pending_proposal: Option<serde_json::Value>,
+    /// The provider confirmations that are still open, by key. A card the
+    /// webview shows as open but that is missing here was settled while
+    /// events were missed; one listed here that the webview has no card for
+    /// was asked while events were missed.
+    pub open_provider_confirmations: Vec<crate::dto::OpenProviderConfirmationDto>,
 }
 
 impl Session {

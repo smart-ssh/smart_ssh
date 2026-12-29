@@ -15,11 +15,12 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 interface UseDialogFocusTrapOptions {
   /** Das Element, das den Fokus-Fang trägt (Rolle `dialog`/`alertdialog`). */
   containerRef: RefObject<HTMLElement | null>;
-  /** Die Schaltfläche, die beim Öffnen und bei jedem `resetKey`-Wechsel den
-   * Fokus bekommt — bei Host-Key-Dialogen die ablehnende Schaltfläche. */
+  /** Das Element, das beim Öffnen, bei jedem `resetKey`-Wechsel und bei
+   * Fokusverlust den Fokus bekommt (z. B. die sichere Schaltfläche des Dialogs). */
   initialFocusRef: RefObject<HTMLElement | null>;
-  /** Wird bei Escape gerufen; der Aufrufer entscheidet, was das bedeutet
-   * (hier: ablehnen) und schützt selbst vor Mehrfachaufruf. */
+  /** Wird bei Escape gerufen (außer bei `yieldToNested`, wenn der Fokus
+   * außerhalb des Containers liegt); der Aufrufer entscheidet, was das
+   * bedeutet, und schützt selbst vor Mehrfachaufruf. */
   onEscape: () => void;
   /** Ändert sich dieser Wert (z. B. ein neues Ereignis oder ein Zweigwechsel
    * unbekannt → geändert), wird der Anfangsfokus erneut gesetzt — ein
@@ -58,39 +59,26 @@ export function useDialogFocusTrap({
   returnFocusTo,
 }: UseDialogFocusTrapOptions) {
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
-  // Review-Fund Runde 2: Der `document`-Escape-Listener unten entsteht nur
-  // einmal (Effekt mit `[]`). Ohne diesen Ref schlösse er über das
-  // `onEscape` des ersten Renders — bleibt der Dialog gemountet und
-  // bekommt per `resetKey` ein neues Ereignis (zwei sich überlappende
-  // Host-Key-Abfragen), riefe Escape die Entscheidung für das alte statt
-  // das aktuell angezeigte Ereignis. Immer aktuell halten, pro Render.
-  // Die Zuweisung selbst steht in einem eigenen Effekt ohne
-  // Dependency-Array (Review-Fund Runde 3, Spec 0100): React 19 untersagt
-  // das Schreiben eines Refs während des Renders, und ein Effekt ohne
-  // Deps läuft nach jedem Commit, also genauso oft wie die vorherige
-  // Zuweisung im Render-Körper — nur synchron zu dem, was tatsächlich auf
-  // dem Schirm steht, statt dem Render voraus.
+  // The `document` Escape listener below is created once (mount-only effect).
+  // Reading `onEscape` through a ref keeps it calling the current handler when
+  // `resetKey` swaps the event shown (two overlapping host-key prompts). The
+  // ref is written in an effect without deps, not during render: React 19
+  // forbids ref writes in render, and such an effect runs after every commit.
   const onEscapeRef = useRef(onEscape);
   useEffect(() => {
     onEscapeRef.current = onEscape;
   });
 
-  // A3/A4/A7, alle in einem Effekt mit `[]`-Abhängigkeiten, bewusst nicht
-  // getrennt (Review-Fund, Spec 0100): Getrennte Effekte hätten keine
-  // erzwungene Reihenfolge zwischen „Fang abmelden" und „Fokus zurückgeben"
-  // — und der Fang (`onFocusIn` unten) würde einen Fokus, der durch A7s
-  // Rückgabe auf ein Element außerhalb des Containers wandert, grundsätzlich
-  // als Fokusverlust werten und sofort zurückholen. In einem Effekt ist die
-  // Reihenfolge erzwungen: zuerst die Listener abmelden, erst danach den
-  // Fokus zurückgeben, sodass der Fang die Rückgabe nicht mehr sehen kann.
+  // A3/A4/A7 live in one mount-only effect, deliberately not split: separate
+  // effects would have no enforced order between "remove the trap" and "return
+  // focus", and the trap (`onFocusIn` below) would treat A7's focus return to an
+  // element outside the container as focus loss and pull it back. Here the
+  // listeners are removed first, then focus is returned.
   //
-  // Muss außerdem **vor** dem A2-Effekt (Anfangsfokus, unten) deklariert
-  // sein: Effekte laufen beim Mount in Deklarationsreihenfolge, und die
-  // Erfassung von `previouslyFocusedRef` hier liest `document.activeElement`
-  // — liefe A2 schon vorher, wäre das bereits die eigene `reject`-
-  // Schaltfläche statt des Elements, das vor dem Öffnen den Fokus trug, und
-  // A7 gäbe am Ende den Fokus nicht an den richtigen Ort zurück (gemessen:
-  // mit vertauschter Reihenfolge scheitert T10 zuverlässig).
+  // It must also be declared BEFORE the A2 effect (initial focus, below):
+  // effects run in declaration order on mount, and `previouslyFocusedRef` reads
+  // `document.activeElement`. If A2 ran first, that would already be the
+  // dialog's own `initialFocusRef` element and A7 would return focus to the wrong place.
   useEffect(() => {
     previouslyFocusedRef.current =
       returnFocusTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
@@ -127,14 +115,12 @@ export function useDialogFocusTrap({
         initialFocusRef.current?.focus();
       }
     }
-    // A4: Escape auf `document` statt nur im Container-`onKeyDown` unten,
-    // damit es auch dann ablehnt und nicht durchgereicht wird, wenn der
-    // Fokus gerade *nicht* im Dialog liegt — etwa weil das fokussierte
-    // Element entfernt wurde und der Fokus (ohne eigenes Ereignis, je nach
-    // Engine) auf `document.body` zurückgefallen ist (Review-Fund, Spec
-    // 0100). Auf `document` registriert läuft dieser Handler vor jedem
-    // Listener auf `window` (z. B. die Kürzel in `App.tsx`), `document`
-    // liegt in der Bubble-Kette näher am Ursprung.
+    // A4: Escape on `document` rather than only the container `onKeyDown`
+    // below, so `onEscape` also runs when focus is not inside the dialog (e.g.
+    // focus fell back to `document.body`), except with `yieldToNested`, where
+    // Escape outside the container is left to the dialog above.
+    // `document` is closer to the origin than `window`, so this runs before
+    // window listeners such as the shortcuts in `App.tsx`.
     function onDocumentKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       if (yieldToNested) {

@@ -8,7 +8,9 @@ use super::wrapper_options::{classify_sudo_option, sudo_long_option_may_be, Sudo
 /// Whether `command` is exactly one simple `sudo` invocation that leaves the
 /// password prompt to the caller: one segment for the filter parser (no `;`,
 /// `&&`, `||`, `|`, `&` or line break), no command substitution, no
-/// redirection, subshell or group, no comment or line continuation, the first
+/// redirection, subshell or group, no comment or line continuation, no parameter expansion beyond a plain
+/// `$name`, `${name}` or special parameter (bash and dash read `${a:-b}`,
+/// `${a[1]}`, `$[…]` differently), the first
 /// word the plain word `sudo`, and none of sudo's own options that read the
 /// password elsewhere, set the prompt or forbid it (`-S`, `-A`, `-p`, `-n`
 /// and their long forms). Anything the parser cannot read for sure is
@@ -31,6 +33,7 @@ pub fn is_plain_sudo_invocation(command: &str) -> bool {
         || lexed.comment
         || lexed.escape_in_backticks
         || lexed.bad_substitution
+        || lexed.evaluating_expansion
         || !lexed.substitutions.is_empty()
         || lexed.top_level != lexed.top_level_in_parameters
     {
@@ -102,19 +105,26 @@ fn short_cluster_reads_password(word: &str) -> bool {
     false
 }
 
-/// Characters after `sudo` that another login shell (csh, tcsh, fish) may
-/// read differently from a POSIX shell, also inside quotes: a backslash
-/// does not escape inside csh double quotes, so a quote can end earlier
-/// there and an operator behind it splits the command; `$<` reads a line
-/// from stdin in csh.
+/// Characters after `sudo` that another login shell (csh, tcsh, fish, zsh)
+/// may read differently from a POSIX shell, also inside quotes (so no quote
+/// reading is needed, which differs between these shells):
+/// - a backslash does not escape inside csh double quotes, so a quote can
+///   end earlier there and an operator behind it splits the command;
+/// - `$<` reads a line from stdin in csh;
+/// - `=` and `~` expand at the start of a word (`=cmd` in zsh, the home
+///   directory in csh, tcsh, fish and zsh); where a word starts depends on
+///   the shell's quote reading, so they are refused anywhere;
+/// - `^` is a glob operator in tcsh (and zsh with `extendedglob`) and a
+///   redirection in fish 3.0 to 3.2;
+/// - `%` starts a process expansion in fish.
 const OTHER_SHELL_SPECIAL: &[char] = &[
-    '&', '|', ';', '\\', '#', '(', ')', '`', '$', '<', '>', '!', '\n', '\r',
+    '&', '|', ';', '\\', '#', '(', ')', '`', '$', '<', '>', '!', '\n', '\r', '=', '~', '^', '%',
 ];
 
 /// Spec 0018, Abschnitt 5 and 9: whether `command`, a plain `sudo` call by
 /// [`is_plain_sudo_invocation`], is also one simple call for a login shell
 /// that is not read as POSIX: no character after `sudo` that such a shell
-/// may treat as syntax ([`OTHER_SHELL_SPECIAL`]), quoted or not.
+/// may treat as syntax or expand ([`OTHER_SHELL_SPECIAL`]), quoted or not.
 pub fn is_plain_sudo_for_other_shells(command: &str) -> bool {
     command
         .trim_start()
@@ -144,6 +154,16 @@ mod tests {
             "sudo echo \"(x)\"",
             "sudo echo '`id`'",
             "sudo echo 'a\nb'",
+            "sudo --user=root id",
+            "sudo ls a=b a~b",
+            "sudo =id",
+            "sudo \"\"=id",
+            "sudo ''~root/x",
+            "sudo rm ^keep",
+            "sudo ls %self",
+            "sudo ls =ls",
+            "sudo -u root ~root/x",
+            "sudo ls ~",
             "ls",
         ] {
             assert!(!is_plain_sudo_for_other_shells(command), "{command}");
@@ -153,7 +173,8 @@ mod tests {
     #[test]
     fn other_shells_refuse_every_special_character_individually() {
         for c in [
-            '&', '|', ';', '\\', '#', '(', ')', '$', '<', '>', '!', '`', '\n', '\r',
+            '&', '|', ';', '\\', '#', '(', ')', '$', '<', '>', '!', '`', '\n', '\r', '=', '~', '^',
+            '%',
         ] {
             let command = format!("sudo echo a{c}b");
             assert!(!is_plain_sudo_for_other_shells(&command), "{c:?}");
@@ -171,8 +192,28 @@ mod tests {
             "sudo grep 'a|b; c' /etc/hosts",
             "sudo sh -c 'echo hi'",
             "sudo cat \"$HOME/x\"",
+            "sudo echo $1 $? $@ $HOME",
         ] {
             assert!(is_plain_sudo_invocation(command), "{command}");
+        }
+    }
+
+    /// Issue #2194: bash and dash read these parameter expansions differently
+    /// (or bash evaluates their content), so the gate refuses them.
+    #[test]
+    fn expansions_beyond_a_plain_name_are_not_plain() {
+        for command in [
+            "sudo echo ${a:-b}",
+            "sudo echo ${a[1]}",
+            "sudo echo ${!a}",
+            "sudo echo ${a@P}",
+            "sudo echo ${a:1}",
+            "sudo echo ${#a}",
+            "sudo echo \"${a/x/y}\"",
+            "sudo echo $[1+1]",
+            "sudo echo {$,}{a}",
+        ] {
+            assert!(!is_plain_sudo_invocation(command), "{command}");
         }
     }
 

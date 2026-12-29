@@ -39,12 +39,15 @@ interface Props {
   preview: { text: string | null; loading: boolean };
   setPreview: Dispatch<SetStateAction<{ text: string | null; loading: boolean }>>;
   onSaved: () => void;
-  onDeleted: () => void;
   onConnect?: (serverId: string) => void;
+  /** Copies the saved server; the Duplicate button is not offered without it. */
+  onDuplicate?: (serverId: string) => void;
   autoFocusNotes: boolean;
 }
 
-/** A remote server (new or saved): all tabs plus the extension tabs. */
+/** A remote server (new or saved): all tabs plus the extension tabs. Owns
+ * submit/save, including the key-import prompt flow, and the dialogs for the
+ * connection test and host-key trust. */
 export function RemoteServerForm({
   serverId,
   allGroups,
@@ -60,8 +63,8 @@ export function RemoteServerForm({
   preview,
   setPreview,
   onSaved,
-  onDeleted,
   onConnect,
+  onDuplicate,
   autoFocusNotes,
 }: Props) {
   const { t } = useTranslation();
@@ -78,6 +81,8 @@ export function RemoteServerForm({
     ? null
     : t(`serverForm.startDirectoryInvalid.${startDirectoryCheck.reason}`);
 
+  /** Validates all tabs (jumping to the first invalid one), asks the key-import
+   * question when needed, otherwise saves. */
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const invalid = collectInvalidTabs();
@@ -90,8 +95,8 @@ export function RemoteServerForm({
       tabs.requestReportValidity();
       return;
     }
-    // Issue #667: a key-file server that is new or whose path changed asks
-    // once whether to import the key or keep using the file path.
+    // A key-file server that is new or whose path changed asks once whether
+    // to import the key or keep using the file path.
     if (
       auth.kind === "identityFile" &&
       auth.path.trim() !== "" &&
@@ -158,12 +163,10 @@ export function RemoteServerForm({
     if (!serverId) return;
     setError(null);
     await clearSudoPassword((err) => {
-      // Spec 0071, A17 (spec-reviewer-Fund): Der generische
-      // KEYCHAIN_UNAVAILABLE-Text spricht von „speichern oder lesen" — das
-      // Entscheidende auf diesem Pfad sagt er nicht. Der Nutzer muss
-      // wissen, dass das Passwort weiter im Schlüsselbund liegt und beim
-      // nächsten `sudo` erneut eingespeist wird; genau das ist die
-      // Begründung, aus der A17 diesen Fall überhaupt scheitern lässt.
+      // Spec 0071, A17: the generic KEYCHAIN_UNAVAILABLE text talks about
+      // "saving or reading" and omits what matters here: the password stays
+      // in the keychain and is injected again at the next `sudo`. Hence the
+      // dedicated prefix.
       setError(t("serverForm.removeSudoPasswordFailed") + " " + commandErrorText(t, err));
     });
   };
@@ -180,8 +183,6 @@ export function RemoteServerForm({
       setPreview((prev) => ({ ...prev, loading: false }));
     }
   };
-
-  // Spec 0032, Abschnitt 3/5: host/port/username/auth/jump-host sind für
 
   const narrow = useIsNarrow();
   const showConnect = !isCreate && !!serverId && !!loaded && !!onConnect;
@@ -266,6 +267,19 @@ export function RemoteServerForm({
                 {saving ? t("common.saving") : isCreate ? t("common.create") : t("common.save")}
               </Button>
               {showConnect && narrow && connectButton}
+              {!isCreate && serverId && loaded && onDuplicate && (
+                <Button
+                  variant="secondary"
+                  type="button"
+                  data-testid="server-duplicate"
+                  disabled={dirty || saving}
+                  title={dirty ? t("serverForm.duplicateSaveFirst") : undefined}
+                  onClick={() => onDuplicate(serverId)}
+                  className="narrow:min-h-11 narrow:flex-1"
+                >
+                  {t("serverForm.duplicate")}
+                </Button>
+              )}
               {!isCreate && dirty && onConnect && (
                 <span className="text-xs text-fg-subtle narrow:basis-full narrow:order-last" data-testid="connect-save-first-hint">
                   {t("serverForm.connectSaveFirst")}
@@ -294,7 +308,7 @@ export function RemoteServerForm({
           />
           <div hidden={activeTab !== "general"} className="space-y-6">
             <ServerFormSections serverId={serverId} dirty={dirty} tab="general" />
-            <DeleteServerSection del={del} onDeleted={onDeleted} />
+            <DeleteServerSection del={del} />
           </div>
           <NotesTab idBase={tabsIdBase} active={activeTab === "notes"} serverId={serverId} dirty={dirty}>
             <NotesPanel

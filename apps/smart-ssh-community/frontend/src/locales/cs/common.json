@@ -103,7 +103,6 @@
       "hint": "Kde tato instance ukládá svá data. Pouze zobrazení — obsah souborů se nezobrazuje.",
       "database": "Databáze",
       "logs": "Logy",
-      "hostKeys": "Klíče hostitelů",
       "wrappingFile": "Soubor klíče hlavního hesla",
       "mcpSettings": "Nastavení MCP",
       "speechModels": "Řečové modely",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "Nastavte místní aplikaci pro každou příponu souboru, která se použije u „Otevřít lokálně“. Bez záznamu se použije výchozí aplikace operačního systému.",
     "extensionLabel": "Přípona souboru",
-    "appPathPlaceholder": "Cesta k aplikaci",
-    "browse": "Procházet…",
+    "chooseProgram": "Vybrat program…",
     "remove": "Odebrat řádek",
     "addRow": "+ Přiřazení",
-    "save": "Uložit",
-    "saved": "Uloženo!",
-    "saveFailed": "Uložení selhalo.",
     "loadFailed": "Přiřazení typů souborů se nepodařilo načíst.",
-    "pickAppTitle": "Vybrat aplikaci"
+    "pickAppTitle": "Vybrat aplikaci",
+    "invalidExtension": "Zadejte jednu příponu, např. .conf – bez mezer, lomítek a dalších teček."
   },
   "featureLocked": {
     "title": "Tato funkce vyžaduje placený tarif",
@@ -137,8 +133,10 @@
     "close": "Zavřít"
   },
   "sidebar": {
-    "addGroup": "+ Skupina",
-    "addServer": "+ Server",
+    "addGroup": "Nová skupina",
+    "addServer": "Nový server",
+    "addTo": "Přidat do {{name}}",
+    "addTopLevel": "Přidat na nejvyšší úroveň",
     "empty": "Zatím nic nevytvořeno.",
     "importSshConfig": "Importovat …",
     "importSshConfigHint": "Importovat servery ze souboru ssh_config OpenSSH",
@@ -154,7 +152,9 @@
     "current": "aktuální",
     "hintGroup": "→ přesunout do této skupiny",
     "hintCycle": "Skupinu nelze přesunout do její vlastní podskupiny",
-    "moveTo": "Přesunout „{{name}}“ do…"
+    "moveTo": "Přesunout „{{name}}“ do…",
+    "actionsFor": "Akce pro „{{name}}“",
+    "moveToEntry": "Přesunout do…"
   },
   "copyMarker": {
     "badge": "Kopie",
@@ -163,7 +163,7 @@
     "groupConfirmBody": "Odstraní označení kopie z této skupiny a ze všeho v ní (skupiny: {{groups}}, servery: {{servers}})."
   },
   "management": {
-    "emptyState": "Vyberte vlevo skupinu nebo server, nebo vytvořte něco nového pomocí „{{addGroup}}“/„{{addServer}}“.",
+    "emptyState": "Vyberte vlevo skupinu nebo server, nebo vytvořte něco nového tlačítky „+“.",
     "back": "Zpět"
   },
   "groupForm": {
@@ -182,6 +182,10 @@
   "serverForm": {
     "connect": "Připojit",
     "connectSaveFirst": "Nejprve uložte změny",
+    "duplicate": "Duplikovat",
+    "duplicateSaveFirst": "Nejprve uložte",
+    "copyName": "{{name}} (kopie)",
+    "copyNameN": "{{name}} (kopie {{n}})",
     "hostKeys": {
       "title": "Klíče hostitelů",
       "none": "Zatím není uložen žádný klíč hostitele. Uloží se při prvním připojení."
@@ -285,7 +289,7 @@
     "secretMayBeDeleted": "Nelze zkontrolovat (databáze není čitelná), bude odebráno, pokud to půjde: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Pokud je pro tento soubor klíče uložena přístupová fráze, bude také odebrána. Samotný soubor klíče na disku zůstane nedotčen — v databázi nikdy není.",
     "serverWillLoseJumpHost": "Ztratí odkaz na jump host na tento server: {{name}}",
-    "deleteAlwaysRemovesHistory": "Tím se také trvale smaže historie chatu, poznámky a štítky tohoto serveru.",
+    "deleteAlwaysRemovesHistory": "Tím se také trvale smaže historie chatu, poznámky, štítky a pravidla filtru tohoto serveru.",
     "confirmDeleteServer": "Smazat trvale",
     "testResult": {
       "success": "Připojení úspěšné",
@@ -305,6 +309,9 @@
     "sftpServerPathHint": "Potřeba pouze tehdy, když automatické zjištění pro prohlížeč souborů se zvýšenými právy selže, např. /usr/lib/openssh/sftp-server. Prázdné = automaticky.",
     "elevationAllowedLabel": "Povolit zvýšená oprávnění v prohlížeči souborů",
     "elevationAllowedHint": "Když je vypnuto, prohlížeč souborů pro tento server nenabízí zvýšená oprávnění.",
+    "fileTransferOnlyLabel": "Pouze přenos souborů (bez terminálu)",
+    "fileTransferOnlyHint": "Přeskočí terminál a kontroly příkazů. Pro servery, které povolují jen SFTP.",
+    "elevationUnavailableFileTransferOnly": "Nedostupné: při „Pouze přenos souborů“ relace nikdy nenabízí zvýšená oprávnění.",
     "startDirectoryLabel": "Úvodní adresář (terminál a prohlížeč souborů)",
     "startDirectoryPlaceholder": "Domovský adresář",
     "startDirectoryHint": "Absolutní cesta (/…) nebo cesta začínající ~/. Terminál se tam přepne viditelným cd, prohlížeč souborů se tam otevře. Příkazy AI se vždy spouštějí v domovském adresáři. Prázdné = domovský adresář.",
@@ -381,8 +388,8 @@
     "aiBudgetWaiting": "Čekání na rozpočet AI — další pokus za {{seconds}} s…",
     "suggestCommand": "Navrhnout příkaz",
     "generateDocument": "Vytvořit dokument: {{title}}",
-    "readFile": "Číst soubor: {{path}}",
-    "writeFile": "Zapsat soubor: {{path}}",
+    "readFile": "Číst soubor:",
+    "writeFile": "Zapsat soubor:",
     "updateNoteServer": "Aktualizovat poznámku: server „{{name}}“",
     "updateNoteGroup": "Aktualizovat poznámku skupiny: „{{name}}“",
     "unknownTarget": "neznámý cíl",
@@ -395,6 +402,10 @@
     "discardedAfterReconnect": "Zahozeno po obnovení spojení. Nic se nespustilo.",
     "expiredTimeout": "Včas nepotvrzeno a zahozeno. Nic se nespustilo.",
     "expiredUnknown": "Tento požadavek už nečeká na rozhodnutí. Nic se nespustilo.",
+    "outgoingPreview": "Spustí se jako",
+    "outgoingPreviewPending": "Kontroluje se, co se spustí…",
+    "outgoingPreviewEmpty": "(prázdný text)",
+    "outgoingPreviewFailed": "Nepodařilo se ověřit, co se spustí. Upravte příkaz znovu a zkuste to znovu, nebo jej zamítněte.",
     "usesStoredSudoPassword": "Běží s použitím uloženého hesla sudo.",
     "writeMayUseStoredSudoPassword": "Chybí-li oprávnění k zápisu, aplikace zapíše s použitím uloženého hesla sudo (sudo).",
     "takeIntoNote": "Převzít do poznámky",
@@ -422,11 +433,14 @@
     "autoRanOpenRule": "Otevřít toto pravidlo v pravidlech filtru",
     "mcpOrigin": "Externí nástroj (MCP): „{{name}}“",
     "mcpOriginGeneric": "externí nástroj (MCP)",
-    "mcpOriginHint": "Tuto akci nevyžádal interní chat, ale externí nástroj přes místní server MCP."
+    "mcpOriginHint": "Tuto akci nevyžádal interní chat, ale externí nástroj přes místní server MCP.",
+    "showOriginal": "Zobrazit originál",
+    "showFormatted": "Zobrazit formátovaně"
   },
   "confirmDialog": {
     "editableCommand": "Příkaz — lze upravit",
-    "hiddenCharsHint": "Obsahuje skryté znaky zobrazené jako escape sekvence; při úpravě se odešlou tak, jak jsou napsané.",
+    "hiddenCharsHint": "Obsahuje skryté znaky zobrazené jako escape sekvence. Po úpravě je odstraňte, aby šel příkaz spustit.",
+    "hiddenCharsBlocked": "Upravený příkaz obsahuje skryté znaky nebo jejich escape sekvence: {{escapes}}. Odstraňte je, aby šel spustit.",
     "execute": "Provést",
     "deny": "Zamítnout",
     "scopeThisServer": "Tento server",
@@ -443,7 +457,7 @@
       "exact": "Přesně: {{patterns}}",
       "exactPerSegment": "Přesně po částech: {{patterns}}",
       "pathScoped": "Stejný adresář: {{patterns}}",
-      "lastArgOpen": "Libovolný poslední argument: {{patterns}}",
+      "lastArgOpen": "Libovolné další argumenty: {{patterns}}",
       "subcommand": "Všechna volání `{{names}}`: {{patterns}}",
       "tool": "Všechna volání `{{names}}`: {{patterns}}"
     },
@@ -518,7 +532,8 @@
     },
     "confirmClosePending": "Pro „{{name}}“ stále čeká potvrzení. Zavřít kartu přesto? Čekající akce se pak bude považovat za zamítnutou.",
     "pendingBadge": "Čeká",
-    "newConnection": "Nové připojení"
+    "newConnection": "Nové připojení",
+    "allTabs": "Všechny karty"
   },
   "aiProvider": {
     "openLogs": "Otevřít diagnostické logy ve správci souborů",
@@ -526,6 +541,7 @@
     "configuredProvidersTitle": "Nastavení poskytovatelé",
     "active": "aktivní",
     "setActive": "Nastavit jako aktivní",
+    "unavailableNote": "Nedostupné – tento typ poskytovatele není součástí této instalace. Lze jej pouze smazat.",
     "addProvider": "Přidat poskytovatele",
     "editProvider": "Upravit poskytovatele",
     "apiKeyUnchangedPlaceholder": "Beze změny – zadejte nový klíč pro nahrazení",
@@ -607,6 +623,12 @@
     "SSH_AUTH_FAILED": "Přihlášení odmítnuto. Zkontrolujte uživatelské jméno a heslo nebo klíč v nastavení serveru.",
     "SSH_HOST_KEY_REJECTED": "Klíč hostitele odmítnut",
     "SSH_CHANNEL_ERROR": "Chyba kanálu",
+    "SSH_SHELL_UNAVAILABLE": "Server pro toto přihlášení nenabízí interaktivní shell.",
+    "SSH_EXEC_UNAVAILABLE": "Server pro toto přihlášení nepovoluje spouštění příkazů.",
+    "SERVER_NO_USABLE_CHANNEL": "Server pro toto přihlášení nenabízí ani shell, ani spouštění příkazů, ani přenos souborů.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP na tomto serveru není dostupné a server je nastaven na „Pouze přenos souborů“. Chcete-li používat terminál, vypněte toto nastavení v nastavení serveru.",
+    "ACTION_EXEC_MISSING": "Tento server nepovoluje spouštění příkazů. Příkaz od AI nebyl spuštěn.",
+    "ACTION_SFTP_MISSING": "Tento server nenabízí přístup k souborům (SFTP). Akce AI se souborem nebyla provedena.",
     "SSH_TIMEOUT": "Server neodpovídá. Zkontrolujte adresu, port a firewall a připojte se znovu.",
     "SSH_JUMP_HOST_CYCLE": "Zjištěn cyklický řetězec jump hostů",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Přihlašovací údaje se nepodařilo zjistit",
@@ -618,6 +640,7 @@
     "SSH_SESSION_CLOSED": "Spojení se serverem bylo ztraceno. Pro pokračování se připojte znovu.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Připojení zrušeno, protože klíč hostitele nebyl potvrzen. Pokud serveru důvěřujete, připojte se znovu a ověřte otisk.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Na výzvu k klíči hostitele nebylo včas odpovězeno; klíči nebylo důvěřováno. Připojte se znovu.",
+    "HOST_KEYS_RESTART_REQUIRED": "Důvěryhodné klíče hostitelů se po importu nepodařilo znovu načíst. Restartujte Smart SSH a zkuste to znovu.",
     "SSH_CONNECTION_ABANDONED": "Pokus o připojení zrušen (např. aplikace se znovu načetla, když byla otevřena výzva k klíči hostitele). Připojte se znovu.",
     "SSH_CONNECT_CANCELLED": "Připojení zrušeno.",
     "AI_AUTH_FAILED": "Ověření u poskytovatele AI selhalo – zkontrolujte klíč API",
@@ -653,6 +676,7 @@
     "FILTER_RULE_CONFIRM": "Pravidlo vyžaduje potvrzení",
     "FILTER_NO_RULE_MATCHED": "Nenalezeno žádné odpovídající pravidlo",
     "FILTER_RULE_PATTERN_INVALID": "Neplatný vzor v pravidlu filtru. Opravte prosím vzor.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Tento server již neexistuje. Zvolte jiný server nebo jiný rozsah pravidla.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Obsah serveru byl během této relace již přečten – vyžaduje potvrzení",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Zjištěn možný pokus o vložení pokynů přes obsah serveru – vyžaduje potvrzení",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Vyžádáno přes MCP – vždy vyžaduje potvrzení",
@@ -674,6 +698,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Riziko vyhodnoceno jako červené, nebo je nelze spolehlivě posoudit (např. příliš dlouhé) – vždy vyžaduje potvrzení",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Aktualizace poznámek vždy vyžadují potvrzení",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Zápisy souborů vždy vyžadují potvrzení",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Cesta k souboru není běžná absolutní cesta a vždy vyžaduje potvrzení",
+    "FILTER_FILE_PATH_NUL": "Cesta k souboru obsahuje znak NUL, proto je akce zamítnuta",
     "GROUP_SELF_PARENT": "Skupina nemůže být sama sobě nadřazenou skupinou",
     "GROUP_CYCLE_DETECTED": "Cyklus: vybraná nadřazená skupina je podskupinou této skupiny",
     "SERVER_PASSWORD_REQUIRED": "Heslo je povinné",
@@ -714,8 +740,22 @@
     "SESSION_NOT_FOUND": "Tato relace už není otevřená. Otevřete ji znovu ze seznamu serverů.",
     "SSH_SFTP_ALREADY_EXISTS": "Soubor nebo složka s tímto názvem již existuje",
     "SSH_SFTP_TREE_CHANGED": "Složka se během akce změnila (složka uvnitř byla nahrazena); akce se tam zastavila. Zkontrolujte složku a pak akci spusťte znovu",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Se zvýšenými právy se složka nahraje jen tam, kde nemůže zapisovat žádný jiný uživatel. Jiný uživatel může zapisovat do cíle, do složky v něm nebo nad ním, cesta vede přes odkaz nebo se nepodařilo zjistit cílového uživatele. Nebyl nahrán žádný soubor. Zvolte jiný cíl nebo nahrajte bez zvýšených práv",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Soubor je větší než jeho hlášená velikost (např. speciální soubor v /proc); záloha byla přerušena a soubor nebyl změněn",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. Dočasnou kopii se nepodařilo odstranit a možná zůstala na serveru: {{paths}}. Zkontrolujte ji a poté ji sami smažte.",
+    "LEFTOVER_ON_SERVER_few": "{{error}}. Dočasné kopie se nepodařilo odstranit a možná zůstaly na serveru: {{paths}}. Zkontrolujte je a poté je sami smažte.",
+    "LEFTOVER_ON_SERVER_many": "{{error}}. Dočasné kopie se nepodařilo odstranit a možná zůstaly na serveru: {{paths}}. Zkontrolujte je a poté je sami smažte.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Dočasné kopie se nepodařilo odstranit a možná zůstaly na serveru: {{paths}}. Zkontrolujte je a poté je sami smažte.",
+    "SSH_SFTP_BACKUP_CHANGED": "Soubor se během zálohování změnil, proto bylo zálohování přerušeno a soubor nebyl zapsán",
+    "OUTGOING_PREVIEW_CHANGED": "Text, který by se odeslal, se po zobrazení náhledu změnil, proto se nic nespustilo. Zkontrolujte nový náhled a spusťte příkaz znovu.",
+    "EDIT_RULES_UNAVAILABLE": "Pravidla filtru se pro upravený příkaz nepodařilo přečíst, proto se nic nespustilo. Příkaz lze navrhnout znovu.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Aktuální data serveru se nepodařilo přečíst nebo se změnila během kontroly upraveného příkazu, proto se nic nespustilo. Příkaz lze navrhnout znovu.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Soubor s klíčem nebyl na tomto zařízení nalezen",
-    "SSH_NO_COMMON_ALGORITHM": "Se serverem nemáte žádný společný algoritmus SSH. Jeho software SSH je příliš starý nebo příliš přísný. Aktualizujte jej nebo povolte moderní algoritmy."
+    "SSH_NO_COMMON_ALGORITHM": "Se serverem nemáte žádný společný algoritmus SSH. Jeho software SSH je příliš starý nebo příliš přísný. Aktualizujte jej nebo povolte moderní algoritmy.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Tento program nelze použít pro typ souboru: je to shell, interpret, terminál, plánovač nebo spouštěč, skript spouštěný interpretem nebo není programový soubor, leží ve vlastních složkách aplikace nebo ve složce stažených souborů, nebo nebyl nalezen. Vyberte jinou aplikaci v části Nastavení → Soubory.",
+    "EDIT_COPY_PROGRAM_TYPE": "Tento typ souboru může běžet jako program, proto se neotevře ve výchozí aplikaci. Nastavte pro tento typ aplikaci v části Nastavení → Soubory.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Název tohoto souboru obsahuje řídicí znak (například zalomení řádku), proto se soubor neotevře, nezkopíruje ani nestáhne. Přejmenujte soubor na serveru a zkuste to znovu.",
+    "EDIT_COPY_NO_PROGRAM": "Žádný program v tomto počítači tento typ souboru neotevře. Nastavte pro tento typ aplikaci v části Nastavení → Soubory."
   },
   "mcpServer": {
     "hint": "Externí klienti MCP mohou prostřednictvím toho navrhovat příkazy, čtení/zápisy souborů a aktualizace poznámek na povolených serverech — každý požadavek vždy vyžaduje potvrzení v aplikaci, bez ohledu na stávající pravidla povolení.",
@@ -729,6 +769,7 @@
     "confirmTimeoutHint": "Jak dlouho čekající volání externího nástroje dostane odpověď, než aplikace rozhodne — samotný požadavek na potvrzení v aplikaci zůstává otevřený tak či tak. Platí při příštím (re)startu serveru; běžící server se při změně restartuje okamžitě.",
     "allowListLabel": "Seznam povolených serverů (dostupné přes MCP)",
     "noServers": "Zatím nejsou nastaveny žádné servery.",
+    "localhostHint": "Spouští příkazy na tomto počítači s vaším uživatelským účtem. Každý příkaz stále vyžaduje vaše potvrzení.",
     "exampleConfigHint": "Ukázková konfigurace pro Claude Code (.mcp.json / „claude mcp add --transport http“):",
     "copyConfig": "Kopírovat konfiguraci",
     "copyConfigCopied": "Konfigurace zkopírována.",
@@ -740,7 +781,9 @@
     "startFailed": "MCP server se nepodařilo spustit.",
     "tokenRenewedAfterFailure": "Token byl obnoven a při spuštění serveru se obnoví znovu, takže zachycená kopie je k ničemu. Do MCP klientů zadejte token až ve chvíli, kdy server běží.",
     "tokenNotRenewedAfterFailure": "Token se nepodařilo obnovit, proto server zůstane vypnutý. Pro nový pokus ho vypněte a znovu zapněte.",
-    "tokenShownWhileRunning": "Token a konfigurace klienta se zobrazí, jakmile server poběží."
+    "tokenShownWhileRunning": "Token a konfigurace klienta se zobrazí, jakmile server poběží.",
+    "startFailedMarker": "MCP server se nespustil: aplikace nemohla aktualizovat svou bezpečnostní značku (v souboru nastavení a šifrované databázi), a proto neotevřela port. Zkontrolujte, zda lze zapisovat do obou, a pak server vypněte a znovu zapněte.",
+    "markerNotStored": "MCP server běží, ale aplikace nemohla uložit svou bezpečnostní značku (do souboru nastavení a šifrované databáze). Token se při příštím spuštění jednou obnoví; vaši klienti MCP pak budou potřebovat nový token. Zkontrolujte, zda lze zapisovat do obou."
   },
   "firstRunNotice": {
     "title": "Než začnete",
@@ -812,6 +855,8 @@
     "copyFailed": "Kopírování do schránky selhalo: {{reason}}",
     "openedLocally": "„{{name}}“ otevřeno lokálně — změny budou nabídnuty k nahrání",
     "openLocallyFailed": "„{{name}}“ se nepodařilo otevřít lokálně: {{reason}}",
+    "programTypeNotOpened": "tento typ souboru lze spustit jako program, proto se neotevře výchozí aplikací systému. Nastavte aplikaci pro „{{extension}}“ v Nastavení → Soubory.",
+    "programTypeNotOpenedNoApp": "tento typ souboru může běžet jako program, proto se neotevře ve výchozí aplikaci.",
     "editUploaded": "Změna v „{{name}}“ nahrána",
     "uploadedFolder": "Složka „{{name}}“ nahrána — souborů: {{count}}",
     "uploadFolderFailed": "Nahrání složky „{{name}}“ selhalo: {{reason}}",
@@ -860,6 +905,13 @@
     "editIdentityElevatedOff": "Otevřeno jako {{from}}, zvýšený režim je nyní vypnutý.",
     "editIdentityElevatedOn": "Otevřeno bez zvýšeného režimu, nyní běží jako {{user}}.",
     "editOpenedAs": "(otevřeno jako {{user}})",
+    "unsafeStartTitle": "Přesto spustit zvýšený režim?",
+    "unsafeStartBody": "Cesta k sftp-server nepatří uživateli root, je zapisovatelná pro skupinu nebo ostatní, nebo ji nebylo možné zkontrolovat. Kdo ji (nebo složku či odkaz na její cestě) dokáže nahradit, stane se na tomto serveru rootem, jakmile se zvýšený režim spustí.",
+    "unsafeStartConfirm": "Přesto spustit",
+    "unsafeStartModeNopasswd": "bez hesla (sudo příkaz již povoluje)",
+    "unsafeStartModePassword": "s uloženým heslem sudo",
+    "unsafeStartAuth": "Režim sudo: {{mode}}.",
+    "unsafeStartAuthChanged": "Změněno: předchozí dotaz v této relaci se týkal režimu „{{mode}}“.",
     "failureTitle": "Zvýšená práva nejsou možná",
     "sudoersIntro": "Zvýšený režim potřebuje na serveru pravidlo sudo bez hesla pro sftp-server. Tento řádek odpovídá tomuto serveru a přihlášení:",
     "sudoersHowTo": "Přidejte jej na serveru, např. pomocí „sudo visudo -f /etc/sudoers.d/smart-ssh-sftp“.",
@@ -1159,6 +1211,7 @@
     "transferCancelled": "{{name}}: zrušeno",
     "transferStopped": "{{name}}: zastaveno",
     "transferIncomplete": "Neúplný soubor zůstal na serveru: {{path}}",
+    "transferFailed": "Přenos selhal.",
     "transferFiles": "{{done}} z {{total}} souborů",
     "transferDelete": "Mazání {{name}}",
     "transferChmod": "Změna oprávnění {{name}}",
@@ -1212,6 +1265,7 @@
       "folderBody": "již existuje jako složka a nelze jej nahradit."
     },
     "folderUpload": {
+      "notPrivateEntry": "nenahráno: do jeho složky nebo do některé nadřazené může zapisovat jiný uživatel, nebo cesta vede přes odkaz",
       "conflictTitle": "Přepsat soubory ve složce?",
       "conflictBody": "Nahráním „{{name}}“ by se na serveru přepsaly tyto soubory (počet: {{count}}). Nic se nepřepíše, dokud to nepotvrdíte.",
       "summaryTitle": "Nahrání složky: „{{name}}“",
@@ -1409,7 +1463,33 @@
     "injectionConfirmReason": "Důvod: {{reason}}",
     "openLinkTitle": "Otevřít odkaz v prohlížeči?",
     "openLinkMessage": "Tento odkaz se otevře ve vašem webovém prohlížeči:\n\n{{url}}",
-    "openLinkOpen": "Otevřít"
+    "openLinkOpen": "Otevřít",
+    "providerText": {
+      "showMore": "Zobrazit více",
+      "showLess": "Zobrazit méně"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Nástroj",
+        "plan": "Plán",
+        "thought": "Úvaha",
+        "notice": "Oznámení"
+      },
+      "status": {
+        "pending": "Čeká",
+        "running": "Běží",
+        "completed": "Hotovo",
+        "failed": "Selhalo"
+      },
+      "showDetail": "Zobrazit podrobnosti",
+      "hideDetail": "Skrýt podrobnosti"
+    },
+    "providerConfirmation": {
+      "heading": "Dotaz poskytovatele AI",
+      "notRun": "Touto odpovědí se na serveru nic nespustí.",
+      "chosen": "Zvolili jste: {{label}}",
+      "cancelled": "Zrušeno"
+    }
   },
   "notes": {
     "largeNoteHint": "Tato poznámka je velmi rozsáhlá a může být při dlouhých relacích zkrácena v kontextu AI. Uložená poznámka zůstane úplná.",
@@ -1445,6 +1525,18 @@
     "splitHandle": "Dělicí lišta panelů",
     "terminalTab": "Terminál",
     "filesTab": "Soubory",
+    "noShell": {
+      "title": "Shell není k dispozici",
+      "text": "Tento server umožňuje pouze přenos souborů. Spravujte soubory v prohlížeči souborů."
+    },
+    "noShellByChoice": {
+      "title": "Terminál je vypnutý",
+      "text": "Tento server je nastaven na „{{setting}}“. Chcete-li terminál používat, vypněte toto nastavení v nastavení serveru. Spravujte soubory v prohlížeči souborů."
+    },
+    "noSftp": {
+      "title": "Přenos souborů není k dispozici",
+      "text": "Tento server nenabízí přístup přes SFTP. Se soubory pracujte v terminálu."
+    },
     "aiTab": "AI",
     "paneTabs": "Části relace",
     "moreActions": "Další akce",
@@ -1480,6 +1572,18 @@
     "seconds30": "30 sekund",
     "seconds60": "60 sekund",
     "minutes5": "5 minut"
+  },
+  "pendingRequests": {
+    "label": "Čekající požadavky",
+    "notify": "Upozornit na čekající požadavky",
+    "notifyHint": "Když je okno na pozadí a něco čeká na vás (schválení, heslo, klíč hostitele, otázka), zobrazí se systémové oznámení.",
+    "attention": "Při čekajících požadavcích rozskákat/rozblikat ikonu aplikace",
+    "attentionHint": "Ikona v Docku poskakuje, tlačítko na hlavním panelu bliká nebo okno dostane příznak naléhavosti, dokud se nevrátíte."
+  },
+  "noteSuggestionSetting": {
+    "label": "Návrhy poznámek",
+    "onDisconnect": "Navrhovat změny poznámky při zavření karty",
+    "onDisconnectHint": "Pokud byly v kartě spuštěny příkazy, zavření se zeptá AI, zda aktualizovat poznámku serveru. Platí od příštího zavření."
   },
   "voice": {
     "start": "Spustit hlasový vstup",
@@ -1543,8 +1647,8 @@
   "backup": {
     "title": "Šifrovaná záloha",
     "intro": "Uloží všechna vaše data Smart SSH do jednoho šifrovaného souboru a později je obnoví, např. na novém počítači.",
-    "included": "Obsahuje: servery, složky, štítky, pravidla filtru, poznámky k serverům, poskytovatele AI, uložené přihlašovací údaje (šifrované) a důvěryhodné klíče hostitelů.",
-    "excluded": "Neobsahuje: historii chatu, záznamy o využití, nastavení zařízení a soubory klíčů na disku.",
+    "included": "Obsahuje: servery, složky, štítky, pravidla filtru, poznámky k serverům, poskytovatele AI, uložené přihlašovací údaje (šifrované), důvěryhodné klíče hostitelů a nastavení zabezpečení.",
+    "excluded": "Neobsahuje: historii chatu, záznamy o využití, ostatní nastavení zařízení, token MCP a soubory klíčů na disku.",
     "restoreInfo": "Obnovení nahradí všechna data v tomto zařízení. Aktuální data se nejprve uloží a vaše servery se přesunou do složky s datem.",
     "export": "Exportovat zálohu…",
     "restore": "Obnovit ze zálohy…",
@@ -1595,6 +1699,23 @@
       "what": "Údaje",
       "local": "Nyní",
       "file": "Záloha",
+      "security": {
+        "heading": "Tato záloha mění tato bezpečnostní nastavení:",
+        "weaker": "slabší",
+        "on": "zapnuto",
+        "off": "vypnuto",
+        "unset": "výchozí",
+        "unknownProvider": "neznámý poskytovatel",
+        "providerNameInFile": "název z zálohy",
+        "unreadable": "Vaše aktuální bezpečnostní nastavení se nepodařilo přečíst, a proto je nebylo možné porovnat. Každé nastavení, které tato záloha mění nebo odstraňuje, je uvedeno jako možná slabší.",
+        "entries_one": "{{count}} položka",
+        "entries_few": "{{count}} položky",
+        "entries_many": "{{count}} položky",
+        "entries_other": "{{count}} položek",
+        "keys": {
+          "localServerTags": "Štítky místního serveru"
+        }
+      },
       "sessions": "Otevřené relace, které budou zavřeny: {{count}}",
       "safety": "Aktuální data se nejprve uloží do {{dir}}. Vaše servery se přesunou do nové složky “Previous data” s dnešním datem.",
       "pickDirTitle": "Vyberte složku pro záložní kopii",
@@ -1614,7 +1735,7 @@
       "counts": "Obnoveno: serverů {{servers}}, složek {{groups}}, pravidel {{rules}}, poznámek {{notes}}, poskytovatelů AI {{aiProviders}}.",
       "safety": "Záloha předchozích dat: {{path}}",
       "folder": "Vaše předchozí servery jsou ve složce “{{name}}”.",
-      "hostKeysPending": "Důvěryhodné klíče hostitelů se doplní při příštím spuštění.",
+      "hostKeysRestart": "Restartujte Smart SSH, aby se obnovené důvěryhodné klíče hostitelů začaly používat. Do té doby jsou připojení k serverům odmítána.",
       "done": "Hotovo"
     },
     "errors": {
@@ -1622,6 +1743,7 @@
       "typo": "Kód obsahuje překlep.",
       "notBackup": "Toto není záložní soubor Smart SSH. Seznamy serverů ve formátu ssh_config se importují ze seznamu serverů.",
       "newerVersion": "Tuto zálohu vytvořila novější verze Smart SSH. Aktualizujte aplikaci a zkuste to znovu.",
+      "importChanged": "Vaše data nebo bezpečnostní nastavení se změnily, když byl dialog otevřený, proto se nic neimportovalo. Vyberte soubor znovu a spusťte import znovu.",
       "failed": "Operace selhala. Nic se nezměnilo."
     }
   },
@@ -1684,5 +1806,18 @@
     "summaryFailed_other": "selhalo: {{count}}",
     "remaining": "zbývá {{time}}",
     "mcpServerTitle": "MCP server"
+  },
+  "noteDiff": {
+    "added": "Přidaný řádek",
+    "removed": "Odebraný řádek",
+    "changed": "Změněný řádek",
+    "moved": "přesunuto",
+    "movedFromTo": "Přesunuto z řádku {{from}} na řádek {{to}}",
+    "removedPart": "Odebráno",
+    "addedPart": "Přidáno",
+    "invisibleChar": "Neviditelný znak {{label}}",
+    "invisibleCharRun": "Neviditelný znak {{label}}, {{times}}×",
+    "invisibleMore": "Další neviditelné znaky: {{times}}",
+    "invisibleCount": "Neviditelné znaky: {{n}}"
   }
 }

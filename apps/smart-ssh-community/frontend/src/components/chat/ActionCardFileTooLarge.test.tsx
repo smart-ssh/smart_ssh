@@ -20,9 +20,7 @@ function renderCard(overrides: Partial<ActionItem>) {
     responded: false,
     previousNoteContent: null,
     usesStoredSudoPassword: false,
-    previousFileContent: null,
-    previousFileSize: null,
-    previousFileTooLarge: false,
+    previousFile: null,
     targetName: null,
     riskAssessment: null,
     riskSecondOpinionPending: false,
@@ -40,14 +38,29 @@ function renderCard(overrides: Partial<ActionItem>) {
 
 describe("ActionCard write preview of an over-cap file (issue #1559)", () => {
   it("shows the too-large hint and not the binary hint", () => {
-    renderCard({ previousFileTooLarge: true });
+    renderCard({ previousFile: { kind: "tooLarge" } });
     expect(screen.getByText(/Datei ist größer als 1 MiB, kein Textvergleich\. Neue Größe: 3 B\./)).toBeTruthy();
     expect(screen.queryByText(/Binärdatei/)).toBeNull();
   });
 
   it("keeps the binary hint with the real size for a binary file", () => {
-    renderCard({ previousFileSize: 2048 });
+    renderCard({ previousFile: { kind: "binary", size: 2048 } });
     expect(screen.getByText(/Binärdatei — kein Textvergleich möglich\. Bisherige Größe: 2\.0 KB/)).toBeTruthy();
+    expect(screen.queryByText(/größer als 1 MiB/)).toBeNull();
+  });
+
+  it("shows a text diff against the old content for a text file", () => {
+    renderCard({ previousFile: { kind: "text", content: "old line" } });
+    expect(screen.getByText("old line")).toBeTruthy();
+    expect(screen.getByText("new")).toBeTruthy();
+    expect(screen.queryByText(/Binärdatei/)).toBeNull();
+    expect(screen.queryByText(/größer als 1 MiB/)).toBeNull();
+  });
+
+  it("shows only added lines for a new file", () => {
+    renderCard({ previousFile: null });
+    expect(screen.getByText("new")).toBeTruthy();
+    expect(screen.queryByText(/Binärdatei/)).toBeNull();
     expect(screen.queryByText(/größer als 1 MiB/)).toBeNull();
   });
 });

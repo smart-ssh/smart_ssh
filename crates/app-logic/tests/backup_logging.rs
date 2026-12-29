@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use app_logic::backup::{
     export_backup, start_import, BackupKey, ImportContext, ImportStart, NoSessions,
 };
-use app_logic::host_key_store::FileHostKeyStore;
+use app_logic::host_key_store::DatabaseHostKeyStore;
 use chrono::Utc;
 use persistence_sqlite::SqliteProfileStore;
 use secrecy::SecretString;
@@ -24,14 +24,14 @@ fn pass(s: &str) -> SecretString {
     SecretString::from(s.to_string())
 }
 
-async fn fixture() -> (tempfile::TempDir, SqliteProfileStore, FileHostKeyStore) {
+async fn fixture() -> (tempfile::TempDir, SqliteProfileStore, DatabaseHostKeyStore) {
     fixture_named(SERVER_NAME, PASSWORD).await
 }
 
 async fn fixture_named(
     name: &str,
     password: &str,
-) -> (tempfile::TempDir, SqliteProfileStore, FileHostKeyStore) {
+) -> (tempfile::TempDir, SqliteProfileStore, DatabaseHostKeyStore) {
     let dir = tempfile::tempdir().unwrap();
     let db = SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
         .await
@@ -56,6 +56,7 @@ async fn fixture_named(
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -67,7 +68,10 @@ async fn fixture_named(
     tokio::task::spawn_blocking(move || credentials.set(&r, pass(&password)).unwrap())
         .await
         .unwrap();
-    let host_keys = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+    let host_keys =
+        DatabaseHostKeyStore::load(db.security_store(tokio::runtime::Handle::current()))
+            .await
+            .unwrap();
     (dir, db, host_keys)
 }
 

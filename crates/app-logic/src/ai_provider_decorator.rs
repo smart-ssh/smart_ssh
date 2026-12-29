@@ -16,7 +16,8 @@ use ssh_manager_core::ai::{AiProvider, ProviderType};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiProviderInfo {
     pub provider_type: ProviderType,
-    /// The effective endpoint (the per-type default when none is configured).
+    /// The effective endpoint (the per-type default when none is configured;
+    /// `extension:<kind>` for an extension provider, which has no URL).
     pub base_url: String,
     pub model: String,
 }
@@ -25,9 +26,11 @@ pub struct AiProviderInfo {
 ///
 /// A wrapper only ever sees the `RedactedContext` that `send` receives; it
 /// cannot add unredacted content to the path. **A wrapper must forward
-/// `disable_web_research` and `last_request_id` to the wrapped provider**:
-/// the trait defaults do nothing, so a wrapper that omits them silently
-/// breaks web-research disabling after a rejection and request-id logging.
+/// `disable_web_research`, `last_request_id` and `resolve_confirmation` to
+/// the wrapped provider**: the trait defaults do nothing, so a wrapper that
+/// omits them silently breaks web-research disabling after a rejection,
+/// request-id logging and the answers to the provider's questions (it would
+/// wait for them forever).
 pub trait AiProviderDecorator: Send + Sync {
     fn decorate(&self, info: &AiProviderInfo, provider: Box<dyn AiProvider>)
         -> Box<dyn AiProvider>;

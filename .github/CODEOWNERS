@@ -1,2 +1,4 @@
 # Changes to CI workflows and actions need the maintainer's review.
 /.github/ @brokoskokoli
+# The threat-model-note check judges PRs; edits to it need the maintainer too.
+/scripts/check-threat-model-note.mjs @brokoskokoli

@@ -4,7 +4,7 @@ use super::*;
 async fn test_issue_107_disconnect_suggestion_timeout_leaves_no_entry_and_rejects_late_resolve() {
     let session = disconnect_session_with_note_proposal();
     let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
+    let profile_store = profile_store_with_server(&session);
     let confirmations = ConfirmationRegistry::new();
 
     let flow = suggest_note_update_on_disconnect(
@@ -13,6 +13,7 @@ async fn test_issue_107_disconnect_suggestion_timeout_leaves_no_entry_and_reject
         &emitter,
         &profile_store,
         &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let advancer = async {
         let action_id = await_registered_suggestion(&emitter, &confirmations).await;
@@ -69,6 +70,7 @@ async fn test_issue_107_note_shrink_timeout_leaves_no_entry_and_rejects_late_res
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let advancer = async {
@@ -102,7 +104,7 @@ async fn test_issue_107_note_shrink_timeout_leaves_no_entry_and_rejects_late_res
 async fn test_issue_107_disconnect_suggestion_never_sets_the_pending_action_indicator() {
     let session = disconnect_session_with_note_proposal();
     let emitter = TestEmitter::default();
-    let profile_store = InMemoryProfileStore::default();
+    let profile_store = profile_store_with_server(&session);
     let confirmations = ConfirmationRegistry::new();
 
     let flow = suggest_note_update_on_disconnect(
@@ -111,6 +113,7 @@ async fn test_issue_107_disconnect_suggestion_never_sets_the_pending_action_indi
         &emitter,
         &profile_store,
         &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
     );
     let responder = async {
         let action_id = await_registered_suggestion(&emitter, &confirmations).await;
@@ -183,7 +186,6 @@ fn test_disconnect_and_shrink_instructions_carry_the_note_format_in_both_languag
     for text in [&d_en, &s_en] {
         assert!(text.contains(NOTE_FORMAT_EN));
         assert!(text.contains("7,500 characters"));
-        assert!(text.contains("rewrite it into this format"));
         assert!(!text.contains("decisions made"));
     }
     assert!(s_en.starts_with("Rewrite the following"));
@@ -295,8 +297,9 @@ async fn test_issue_564_disconnect_suggestion_not_sent_when_sealing_fails() {
             &session,
             Uuid::new_v4(),
             &emitter,
-            &InMemoryProfileStore::default(),
+            &profile_store_with_server(&session),
             &ConfirmationRegistry::new(),
+            &CLOSE_WITH_SWITCH_ON,
         ),
     )
     .await
@@ -325,8 +328,9 @@ async fn test_issue_564_disconnect_request_plain_session_and_secret_absent() {
         &session,
         Uuid::new_v4(),
         &TestEmitter::default(),
-        &InMemoryProfileStore::default(),
+        &profile_store_with_server(&session),
         &ConfirmationRegistry::new(),
+        &CLOSE_WITH_SWITCH_ON,
     )
     .await;
     let sent = contexts.lock().unwrap().clone();
@@ -342,4 +346,312 @@ async fn test_issue_564_disconnect_request_plain_session_and_secret_absent() {
     };
     assert!(first.starts_with("prüfe"));
     assert!(!format!("{history:?}").contains(SECRET_0096));
+}
+
+/// Issue #1709: a note-shrink suggestion is reported once while it waits
+/// and ended once, whether approved, denied or left unanswered; the report
+/// names the server, never the note.
+async fn run_shrink_with_recorder(
+    decision: Option<ActionUserDecision>,
+) -> std::sync::Arc<crate::pending_request_notifier::RecordingPendingRequestNotifier> {
+    use crate::pending_request_notifier::{
+        PendingRequestNotifier, RecordingPendingRequestNotifier,
+    };
+    let provider =
+        MockAiProvider::new(vec![AiEvent::TextDelta("Kurz.".to_string()), AiEvent::Done]);
+    let redactor = DefaultOutputRedactor::new();
+    let server_id = ServerId::new();
+    let profile_store = crate::test_support::InMemoryProfileStore::new()
+        .with_server(server_with_notes(server_id, "Geheime lange Notiz."));
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let recorder = std::sync::Arc::new(RecordingPendingRequestNotifier::default());
+    let notifier: std::sync::Arc<dyn PendingRequestNotifier> = recorder.clone();
+    let target = crate::orchestration::ProfileStoreNoteShrinkTarget {
+        profile_store: &profile_store,
+        server_id,
+        provider_label: "Test-Provider".to_string(),
+        model: "test-model".to_string(),
+    };
+    let budget = ai_providers::ProviderBudgetGuard::new();
+    let flow = execute_note_shrink_request(
+        Uuid::new_v4(),
+        server_id,
+        &provider,
+        &budget,
+        &redactor,
+        &emitter,
+        &target,
+        &confirmations,
+        Some(&notifier),
+        PromptLanguage::En,
+    );
+    let responder = async {
+        loop {
+            let action_id = {
+                let events = emitter.events.lock().unwrap();
+                events.iter().find_map(|(name, payload)| {
+                    (name == "note-update-suggested")
+                        .then(|| payload["actionId"].as_str().unwrap().to_string())
+                })
+            };
+            if let Some(action_id) = action_id {
+                assert_eq!(recorder.pending().len(), 1, "reported while waiting");
+                assert!(recorder.ended().is_empty());
+                match decision {
+                    Some(decision) => {
+                        let action_id: ActionId = action_id.parse().unwrap();
+                        confirmations.resolve(&action_id, decision).unwrap();
+                    }
+                    None => {
+                        tokio::time::advance(
+                            PENDING_ACTION_CONFIRM_TIMEOUT + std::time::Duration::from_secs(1),
+                        )
+                        .await;
+                    }
+                }
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::join!(flow, responder);
+    recorder
+}
+
+#[tokio::test(start_paused = true)]
+async fn test_note_shrink_reports_pending_then_ended_once() {
+    use crate::pending_request_notifier::PendingRequestKind;
+    for decision in [
+        Some(ActionUserDecision::Approve),
+        Some(ActionUserDecision::Deny),
+        None,
+    ] {
+        let recorder = run_shrink_with_recorder(decision.clone()).await;
+        let pending = recorder.pending();
+        assert_eq!(pending.len(), 1, "{decision:?}");
+        assert_eq!(pending[0].kind, PendingRequestKind::NoteSuggestion);
+        assert_eq!(recorder.ended(), vec![pending[0].id], "{decision:?}");
+    }
+}
+
+/// Issue #1709: the note-update suggestion at the end of a session is
+/// reported once and ended once.
+#[tokio::test]
+async fn test_note_update_suggestion_reports_pending_then_ended_once() {
+    use crate::pending_request_notifier::{
+        PendingRequestKind, PendingRequestNotifier, PendingRequestReporting,
+        RecordingPendingRequestNotifier,
+    };
+    let recorder = std::sync::Arc::new(RecordingPendingRequestNotifier::default());
+    let notifier: std::sync::Arc<dyn PendingRequestNotifier> = recorder.clone();
+    let session = session_with_ai_provider(
+        MockAiProvider::new(vec![
+            AiEvent::ActionProposed(AiAction::ProposeNoteUpdate {
+                target: NoteTargetSelector::CurrentServer,
+                new_content: "Neuer Kontext".to_string(),
+            }),
+            AiEvent::Done,
+        ]),
+        MockSshTransport::default(),
+    )
+    .with_pending_request_reporting(Some(PendingRequestReporting::new(
+        notifier,
+        "web-01".to_string(),
+    )));
+    session
+        .ai
+        .context
+        .lock()
+        .await
+        .history
+        .push(command_result_message());
+    let server = ServerBuilder::new()
+        .id(session.server_id)
+        .name("web-01")
+        .host("web.example.invalid")
+        .build();
+    let profile_store = crate::test_support::InMemoryProfileStore::new().with_server(server);
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+
+    let flow = suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
+    );
+    let responder = async {
+        loop {
+            let action_id = {
+                let events = emitter.events.lock().unwrap();
+                events.iter().find_map(|(name, payload)| {
+                    (name == "note-update-suggested")
+                        .then(|| payload["actionId"].as_str().unwrap().to_string())
+                })
+            };
+            if let Some(action_id) = action_id {
+                assert_eq!(recorder.pending().len(), 1);
+                assert!(recorder.ended().is_empty());
+                let action_id: ActionId = action_id.parse().unwrap();
+                confirmations
+                    .resolve(&action_id, ActionUserDecision::Approve)
+                    .unwrap();
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::join!(flow, responder);
+
+    let pending = recorder.pending();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].kind, PendingRequestKind::NoteSuggestion);
+    assert_eq!(recorder.ended(), vec![pending[0].id]);
+}
+
+#[tokio::test]
+async fn test_issue_107_dropping_the_note_shrink_wait_removes_the_registry_entry() {
+    let provider = shrink_provider();
+    let redactor = DefaultOutputRedactor::new();
+    let server_id = ServerId::new();
+    let profile_store = crate::test_support::InMemoryProfileStore::new()
+        .with_server(server_with_notes(server_id, "Unveränderte Notiz."));
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let target = shrink_target(&profile_store, server_id);
+    let budget = ai_providers::ProviderBudgetGuard::new();
+
+    let flow = execute_note_shrink_request(
+        Uuid::new_v4(),
+        server_id,
+        &provider,
+        &budget,
+        &redactor,
+        &emitter,
+        &target,
+        &confirmations,
+        None,
+        PromptLanguage::De,
+    );
+    let action_id = tokio::time::timeout(ISSUE_107_TEST_TIMEOUT, async {
+        tokio::select! {
+            biased;
+            () = flow => panic!("der Ablauf darf ohne Entscheidung nicht enden"),
+            action_id = await_registered_suggestion(&emitter, &confirmations) => action_id,
+        }
+    })
+    .await
+    .expect("der Vorschlag muss innerhalb der Testgrenze registriert werden");
+
+    assert!(
+        !confirmations.contains(&action_id),
+        "nach dem Fallenlassen des wartenden Futures darf kein Registry-Eintrag bleiben"
+    );
+    assert!(confirmations
+        .resolve(&action_id, ActionUserDecision::Approve)
+        .is_err());
+    assert_eq!(
+        profile_store.get_server(&server_id).await.unwrap().notes,
+        "Unveränderte Notiz."
+    );
+}
+
+/// Issue #2044: a note-update suggestion approved after two days is applied.
+#[tokio::test(start_paused = true)]
+async fn test_issue_2044_note_update_approved_after_two_days_is_applied() {
+    let session = disconnect_session_with_note_proposal();
+    let emitter = TestEmitter::default();
+    let profile_store =
+        InMemoryProfileStore::new().with_server(ServerBuilder::new().id(session.server_id).build());
+    let confirmations = ConfirmationRegistry::new();
+
+    let flow = suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
+    );
+    let responder = async {
+        let action_id = await_registered_suggestion(&emitter, &confirmations).await;
+        tokio::time::advance(std::time::Duration::from_secs(2 * 24 * 3600)).await;
+        tokio::task::yield_now().await;
+        assert!(
+            confirmations.contains(&action_id),
+            "still pending after two days (the old 1 h limit would have expired it)"
+        );
+        confirmations
+            .resolve(&action_id, ActionUserDecision::Approve)
+            .expect("the suggestion is still open after two days");
+    };
+    tokio::join!(flow, responder);
+
+    assert_eq!(profile_store.note_revisions.lock().unwrap().len(), 1);
+    assert!(emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|(name, _)| name != "note-update-expired"));
+}
+
+/// Issue #2044: left for three days, the suggestion expires.
+#[tokio::test(start_paused = true)]
+async fn test_issue_2044_note_update_left_for_three_days_expires() {
+    let session = disconnect_session_with_note_proposal();
+    let emitter = TestEmitter::default();
+    let profile_store = profile_store_with_server(&session);
+    let confirmations = ConfirmationRegistry::new();
+
+    let flow = suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+        &CLOSE_WITH_SWITCH_ON,
+    );
+    let advancer = async {
+        let action_id = await_registered_suggestion(&emitter, &confirmations).await;
+        tokio::time::advance(std::time::Duration::from_secs(3 * 24 * 3600 - 1)).await;
+        tokio::task::yield_now().await;
+        assert!(
+            confirmations.contains(&action_id),
+            "open just before 3 days"
+        );
+        tokio::time::advance(std::time::Duration::from_secs(2)).await;
+        action_id
+    };
+    let (_, action_id) = tokio::join!(flow, advancer);
+
+    assert!(profile_store.note_revisions.lock().unwrap().is_empty());
+    assert_expired_event_emitted(&emitter, action_id);
+}
+
+/// Issue #2121: Abschluss-Instruktion trägt die Änderungsregeln, die
+/// Kürzen-Instruktion (soll umschreiben) nur das Format, in beiden Sprachen.
+#[test]
+fn test_update_rules_in_disconnect_but_not_in_shrink_instruction() {
+    use crate::system_prompt::{note_update_rules, NOTE_FORMAT_DE, NOTE_FORMAT_EN};
+    for (lang, format, gone) in [
+        (PromptLanguage::De, NOTE_FORMAT_DE, "in dieses Format um"),
+        (
+            PromptLanguage::En,
+            NOTE_FORMAT_EN,
+            "rewrite it into this format",
+        ),
+    ] {
+        let rules = note_update_rules(lang);
+        let disconnect = super::disconnect_completion_instruction(lang);
+        let shrink = super::note_shrink_instruction(lang);
+        assert!(disconnect.contains(rules));
+        assert!(!disconnect.contains(gone));
+        assert!(shrink.contains(format));
+        assert!(!shrink.contains(rules));
+        assert!(!shrink.contains(gone));
+    }
 }

@@ -77,7 +77,10 @@ dass es **immer** eine Bestätigung verlangt.
   Werte), `/etc/shadow`, `/etc/gshadow`, `~/.aws/credentials`,
   `~/.docker/config.json`, `~/.kube/config`, `~/.netrc`, `~/.pgpass`,
   `~/.git-credentials`, `.npmrc`, `.pypirc`, `.my.cnf`, Vault-Token, GnuPG-
-  Schlüsselbund, private TLS-Schlüssel, Shell-Historien, Prozess-Umgebungen.
+  Schlüsselbund, Terraform-State (`*.tfstate`, `*.tfstate.backup`),
+  KeePass-Datenbanken (`*.kdbx`), `~/.s3cfg`, `~/.azure/`, gcloud
+  (`application_default_credentials.json`, `legacy_credentials/`),
+  `credentials.tfrc.json`, private TLS-Schlüssel, Shell-Historien, Prozess-Umgebungen.
 - **Befehle**, die Inhalt in die Ausgabe oder vom Server weg bringen: unter
   anderem `cat`, `less`, `head`, `tail`, `grep`, `sed`, `awk`, `xxd`, `od`,
   `strings`, `base64`, `openssl`, Editoren, Interpreter sowie `curl`, `wget`,
@@ -155,8 +158,8 @@ einem hängenden Dialog.
 
 **5b — Host-Key-Bestätigung.**
 
-- Die Abfrage wartet höchstens so lange wie eine Aktions-Bestätigung (eine
-  Stunde). Geht das Frontend verloren, hängt der Verbindungsaufbau nicht ewig.
+- Die Abfrage wartet höchstens eine Stunde (kürzer als eine
+  Aktions-Bestätigung, die drei Tage gilt). Geht das Frontend verloren, hängt der Verbindungsaufbau nicht ewig.
 - **Zeitablauf ist Ablehnung.** Ein Host-Key wird durch Zeitablauf nie
   akzeptiert und nie als bekannt gespeichert. Die Verbindung endet mit der
   Meldung, dass die Host-Key-Bestätigung nicht rechtzeitig beantwortet wurde

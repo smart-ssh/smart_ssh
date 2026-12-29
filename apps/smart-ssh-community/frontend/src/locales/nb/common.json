@@ -103,7 +103,6 @@
       "hint": "Hvor denne installasjonen lagrer dataene sine. Kun visning – filinnhold vises ikke.",
       "database": "Database",
       "logs": "Logger",
-      "hostKeys": "Vertsnøkler",
       "wrappingFile": "Nøkkelfil for hovedpassord",
       "mcpSettings": "MCP-innstillinger",
       "speechModels": "Talemodeller",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "Angi et lokalt program per filtype som brukes til “Åpne lokalt”. Uten oppføring brukes operativsystemets standardprogram.",
     "extensionLabel": "Filendelse",
-    "appPathPlaceholder": "Sti til program",
-    "browse": "Bla gjennom…",
+    "chooseProgram": "Velg program…",
     "remove": "Fjern rad",
     "addRow": "+ Tilordning",
-    "save": "Lagre",
-    "saved": "Lagret!",
-    "saveFailed": "Lagring mislyktes.",
     "loadFailed": "Kunne ikke laste filtypetilordningene.",
-    "pickAppTitle": "Velg program"
+    "pickAppTitle": "Velg program",
+    "invalidExtension": "Skriv inn én filendelse som .conf – uten mellomrom, skråstreker eller flere punktum."
   },
   "featureLocked": {
     "title": "Denne funksjonen krever en betalt plan",
@@ -137,8 +133,10 @@
     "close": "Lukk"
   },
   "sidebar": {
-    "addGroup": "+ Gruppe",
-    "addServer": "+ Server",
+    "addGroup": "Ny gruppe",
+    "addServer": "Ny server",
+    "addTo": "Legg til i {{name}}",
+    "addTopLevel": "Legg til på øverste nivå",
     "empty": "Ingenting opprettet ennå.",
     "importSshConfig": "Importer …",
     "importSshConfigHint": "Importer servere fra en OpenSSH ssh_config-fil",
@@ -154,7 +152,9 @@
     "current": "gjeldende",
     "hintGroup": "→ flytt inn i denne gruppen",
     "hintCycle": "En gruppe kan ikke flyttes inn i sin egen undergruppe",
-    "moveTo": "Flytt «{{name}}» til…"
+    "moveTo": "Flytt «{{name}}» til…",
+    "actionsFor": "Handlinger for «{{name}}»",
+    "moveToEntry": "Flytt til…"
   },
   "copyMarker": {
     "badge": "Kopi",
@@ -163,7 +163,7 @@
     "groupConfirmBody": "Fjerner kopimerkingen fra denne gruppen og alt i den (grupper: {{groups}}, servere: {{servers}})."
   },
   "management": {
-    "emptyState": "Velg en gruppe eller server til venstre, eller opprett noe nytt via “{{addGroup}}”/“{{addServer}}”.",
+    "emptyState": "Velg en gruppe eller server til venstre, eller opprett noe nytt med «+»-knappene.",
     "back": "Tilbake"
   },
   "groupForm": {
@@ -182,6 +182,10 @@
   "serverForm": {
     "connect": "Koble til",
     "connectSaveFirst": "Lagre endringene først",
+    "duplicate": "Dupliser",
+    "duplicateSaveFirst": "Lagre først",
+    "copyName": "{{name}} (kopi)",
+    "copyNameN": "{{name}} (kopi {{n}})",
     "hostKeys": {
       "title": "Vertsnøkler",
       "none": "Ingen vertsnøkkel er lagret ennå. Den lagres ved første tilkobling."
@@ -285,7 +289,7 @@
     "secretMayBeDeleted": "Kunne ikke sjekkes (databasen er ikke lesbar), fjernes om mulig: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Hvis en passfrase er lagret for denne nøkkelfilen, fjernes den også. Selve nøkkelfilen blir urørt på disken – den ligger aldri i databasen.",
     "serverWillLoseJumpHost": "Mister hoppvert-referansen til denne serveren: {{name}}",
-    "deleteAlwaysRemovesHistory": "Dette sletter også serverens chatthistorikk, notater og merkelapper permanent.",
+    "deleteAlwaysRemovesHistory": "Dette sletter også serverens chatthistorikk, notater, merkelapper og filterregler permanent.",
     "confirmDeleteServer": "Slett permanent",
     "testResult": {
       "success": "Tilkobling vellykket",
@@ -305,6 +309,9 @@
     "sftpServerPathHint": "Trengs bare hvis automatisk gjenkjenning mislykkes for filutforskeren med utvidede rettigheter, f.eks. /usr/lib/openssh/sftp-server. Tomt = automatisk.",
     "elevationAllowedLabel": "Tillat forhøyede rettigheter i filleseren",
     "elevationAllowedHint": "Når dette er av, tilbyr filleseren ikke forhøyede rettigheter for denne serveren.",
+    "fileTransferOnlyLabel": "Bare filoverføring (ingen terminal)",
+    "fileTransferOnlyHint": "Hopper over terminalen og kommandokontrollene. For servere som bare tillater SFTP.",
+    "elevationUnavailableFileTransferOnly": "Ikke tilgjengelig: med «Bare filoverføring» tilbyr en økt aldri utvidede rettigheter.",
     "startDirectoryLabel": "Startkatalog (terminal og filutforsker)",
     "startDirectoryPlaceholder": "Hjemmekatalog",
     "startDirectoryHint": "Absolutt sti (/…) eller en sti som starter med ~/. Terminalen bytter dit med en synlig cd, filutforskeren åpnes der. AI-kommandoer kjøres alltid i hjemmekatalogen. Tomt = hjemmekatalog.",
@@ -379,8 +386,8 @@
     "aiBudgetWaiting": "Venter på AI-budsjett – neste forsøk om {{seconds}} s…",
     "suggestCommand": "Foreslå kommando",
     "generateDocument": "Lag dokument: {{title}}",
-    "readFile": "Les fil: {{path}}",
-    "writeFile": "Skriv fil: {{path}}",
+    "readFile": "Les fil:",
+    "writeFile": "Skriv fil:",
     "updateNoteServer": "Oppdater notat: server “{{name}}”",
     "updateNoteGroup": "Oppdater gruppenotat: “{{name}}”",
     "unknownTarget": "ukjent mål",
@@ -393,6 +400,10 @@
     "discardedAfterReconnect": "Forkastet etter at forbindelsen ble gjenopprettet. Ingenting ble kjørt.",
     "expiredTimeout": "Ikke besvart i tide og forkastet. Ingenting ble kjørt.",
     "expiredUnknown": "Forespørselen venter ikke lenger. Ingenting ble kjørt.",
+    "outgoingPreview": "Kjøres som",
+    "outgoingPreviewPending": "Sjekker hva som kjøres…",
+    "outgoingPreviewEmpty": "(tom tekst)",
+    "outgoingPreviewFailed": "Det kunne ikke kontrolleres hva som blir kjørt. Rediger kommandoen på nytt for å prøve igjen, eller avvis den.",
     "usesStoredSudoPassword": "Kjøres med det lagrede sudo-passordet.",
     "writeMayUseStoredSudoPassword": "Hvis skrivetillatelse mangler, skriver appen med det lagrede sudo-passordet (sudo).",
     "takeIntoNote": "Ta inn i notat",
@@ -420,11 +431,14 @@
     "autoRanOpenRule": "Åpne denne regelen i filterreglene",
     "mcpOrigin": "Eksternt verktøy (MCP): “{{name}}”",
     "mcpOriginGeneric": "eksternt verktøy (MCP)",
-    "mcpOriginHint": "Denne handlingen ble ikke forespurt av den interne chatten, men av et eksternt verktøy via den lokale MCP-serveren."
+    "mcpOriginHint": "Denne handlingen ble ikke forespurt av den interne chatten, men av et eksternt verktøy via den lokale MCP-serveren.",
+    "showOriginal": "Vis original",
+    "showFormatted": "Vis formatert"
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",
-    "hiddenCharsHint": "Inneholder skjulte tegn som vises som escape-sekvenser; ved redigering sendes de slik de står.",
+    "hiddenCharsHint": "Inneholder skjulte tegn vist som escape-sekvenser. Fjern dem etter en endring for å kjøre kommandoen.",
+    "hiddenCharsBlocked": "Den redigerte kommandoen inneholder skjulte tegn eller deres escape-sekvenser: {{escapes}}. Fjern dem for å kjøre den.",
     "execute": "Kjør",
     "deny": "Nekt",
     "scopeThisServer": "Denne serveren",
@@ -441,7 +455,7 @@
       "exact": "Nøyaktig: {{patterns}}",
       "exactPerSegment": "Nøyaktig per del: {{patterns}}",
       "pathScoped": "Samme katalog: {{patterns}}",
-      "lastArgOpen": "Vilkårlig siste argument: {{patterns}}",
+      "lastArgOpen": "Alle videre argumenter: {{patterns}}",
       "subcommand": "Alle `{{names}}`-kall: {{patterns}}",
       "tool": "Alle `{{names}}`-kall: {{patterns}}"
     },
@@ -514,7 +528,8 @@
     },
     "confirmClosePending": "En bekreftelse venter fortsatt for “{{name}}”. Lukke fanen likevel? Den ventende handlingen regnes da som avvist.",
     "pendingBadge": "Venter",
-    "newConnection": "Ny tilkobling"
+    "newConnection": "Ny tilkobling",
+    "allTabs": "Alle faner"
   },
   "aiProvider": {
     "openLogs": "Åpne diagnoselogger i filbehandleren",
@@ -522,6 +537,7 @@
     "configuredProvidersTitle": "Oppsatte leverandører",
     "active": "aktiv",
     "setActive": "Gjør aktiv",
+    "unavailableNote": "Ikke tilgjengelig – denne leverandørtypen er ikke en del av denne installasjonen. Du kan bare slette den.",
     "addProvider": "Legg til leverandør",
     "editProvider": "Rediger leverandør",
     "apiKeyUnchangedPlaceholder": "Uendret – skriv inn en ny nøkkel for å erstatte den",
@@ -603,6 +619,12 @@
     "SSH_AUTH_FAILED": "Pålogging avvist. Sjekk brukernavn og passord eller nøkkel i serverinnstillingene.",
     "SSH_HOST_KEY_REJECTED": "Vertsnøkkel avvist",
     "SSH_CHANNEL_ERROR": "Kanalfeil",
+    "SSH_SHELL_UNAVAILABLE": "Serveren tilbyr ikke et interaktivt skall for denne innloggingen.",
+    "SSH_EXEC_UNAVAILABLE": "Serveren tillater ikke å kjøre kommandoer for denne innloggingen.",
+    "SERVER_NO_USABLE_CHANNEL": "Serveren tilbyr verken skall, kommandokjøring eller filoverføring for denne innloggingen.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP er ikke tilgjengelig på denne serveren, som er satt til «Bare filoverføring». Slå av innstillingen i serverinnstillingene for å bruke terminalen.",
+    "ACTION_EXEC_MISSING": "Denne serveren tillater ikke kjøring av kommandoer. AI-ens kommando ble ikke kjørt.",
+    "ACTION_SFTP_MISSING": "Denne serveren tilbyr ikke filtilgang (SFTP). AI-ens filhandling ble ikke utført.",
     "SSH_TIMEOUT": "Serveren svarer ikke. Sjekk adresse, port og brannmur, og koble til på nytt.",
     "SSH_JUMP_HOST_CYCLE": "Syklisk kjede av hoppverter oppdaget",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Kunne ikke finne legitimasjonen",
@@ -614,6 +636,7 @@
     "SSH_SESSION_CLOSED": "Tilkoblingen til serveren gikk tapt. Koble til på nytt for å fortsette.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Tilkoblingen ble avbrutt fordi vertsnøkkelen ikke ble bekreftet. Stoler du på serveren, koble til igjen og kontroller fingeravtrykket.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Forespørselen om vertsnøkkel ble ikke besvart i tide; nøkkelen ble ikke godkjent. Koble til på nytt.",
+    "HOST_KEYS_RESTART_REQUIRED": "De pålitelige vertsnøklene kunne ikke lastes inn på nytt etter en import. Start Smart SSH på nytt og prøv igjen.",
     "SSH_CONNECTION_ABANDONED": "Tilkoblingsforsøket ble avbrutt (f.eks. fordi appen ble lastet på nytt mens vertsnøkkelforespørselen var åpen). Koble til på nytt.",
     "SSH_CONNECT_CANCELLED": "Tilkoblingen ble avbrutt.",
     "AI_AUTH_FAILED": "Autentisering hos AI-leverandøren mislyktes – sjekk API-nøkkelen",
@@ -649,6 +672,7 @@
     "FILTER_RULE_CONFIRM": "Regelen krever bekreftelse",
     "FILTER_NO_RULE_MATCHED": "Ingen samsvarende regel funnet",
     "FILTER_RULE_PATTERN_INVALID": "Ugyldig mønster i en filterregel. Rett opp mønsteret.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Serveren finnes ikke lenger. Velg en annen server eller et annet omfang for regelen.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Serverinnhold ble allerede lest i denne økten – krever bekreftelse",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Mulig forsøk på å injisere instruksjoner via serverinnhold oppdaget – krever bekreftelse",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Forespurt via MCP – krever alltid bekreftelse",
@@ -670,6 +694,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risikoen er vurdert som rød, eller kunne ikke vurderes pålitelig (f.eks. for lang) – krever alltid bekreftelse",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Notatoppdateringer krever alltid bekreftelse",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Filskriving krever alltid bekreftelse",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Filstien er ikke en vanlig absolutt sti og krever alltid bekreftelse",
+    "FILTER_FILE_PATH_NUL": "Filbanen inneholder et NUL-tegn, så handlingen avvises",
     "GROUP_SELF_PARENT": "En gruppe kan ikke være sin egen overordnede gruppe",
     "GROUP_CYCLE_DETECTED": "Syklus: den valgte overordnede gruppen er en undergruppe av denne gruppen",
     "SERVER_PASSWORD_REQUIRED": "Passord er påkrevd",
@@ -710,8 +736,20 @@
     "SESSION_NOT_FOUND": "Denne økten er ikke lenger åpen. Åpne den på nytt fra serverlisten.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navnet finnes allerede",
     "SSH_SFTP_TREE_CHANGED": "Mappen endret seg mens handlingen pågikk (en mappe i den ble erstattet); den stoppet der. Sjekk mappen, og kjør deretter handlingen på nytt",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Med utvidede rettigheter lastes en mappe bare opp dit ingen annen bruker kan skrive. En annen bruker kan skrive i målet, i en mappe i det eller over det, stien går via en lenke, eller målbrukeren kunne ikke fastslås. Ingen fil ble lastet opp. Velg et annet mål eller last opp uten utvidede rettigheter",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større enn den rapporterte størrelsen (f.eks. en spesialfil under /proc); sikkerhetskopien ble avbrutt, og filen er ikke endret",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. En midlertidig kopi kunne ikke fjernes og ligger kanskje fortsatt på serveren: {{paths}}. Kontroller den, og slett den selv.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Midlertidige kopier kunne ikke fjernes og ligger kanskje fortsatt på serveren: {{paths}}. Kontroller dem, og slett dem selv.",
+    "SSH_SFTP_BACKUP_CHANGED": "Filen ble endret under sikkerhetskopieringen, så kopieringen ble avbrutt og filen ble ikke skrevet",
+    "OUTGOING_PREVIEW_CHANGED": "Teksten som ville blitt sendt, endret seg etter at forhåndsvisningen ble vist, så ingenting ble kjørt. Sjekk den nye forhåndsvisningen og kjør kommandoen på nytt.",
+    "EDIT_RULES_UNAVAILABLE": "Filterreglene kunne ikke leses for den redigerte kommandoen, så ingenting ble kjørt. Kommandoen kan foreslås på nytt.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Serverens gjeldende data kunne ikke leses eller endret seg mens den redigerte kommandoen ble kontrollert, så ingenting ble kjørt. Kommandoen kan foreslås på nytt.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøkkelfilen ble ikke funnet på denne enheten",
-    "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er felles med serveren. Dens SSH-programvare er for gammel eller for streng. Oppdater den, eller aktiver moderne algoritmer."
+    "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er felles med serveren. Dens SSH-programvare er for gammel eller for streng. Oppdater den, eller aktiver moderne algoritmer.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Dette programmet kan ikke brukes for en filtype: det er et skall, en tolk, en terminal, en planlegger eller en starter, et skript kjørt av en tolk eller ikke en programfil, ligger i appens egne mapper eller nedlastingsmappen eller ble ikke funnet. Velg et annet program under Innstillinger → Filer.",
+    "EDIT_COPY_PROGRAM_TYPE": "Denne filtypen kan kjøres som et program og åpnes derfor ikke med standardprogrammet. Velg et program for denne filtypen under Innstillinger → Filer.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Filnavnet inneholder et kontrolltegn (for eksempel et linjeskift), så filen åpnes, kopieres eller lastes ikke ned. Gi filen nytt navn på serveren og prøv igjen.",
+    "EDIT_COPY_NO_PROGRAM": "Ingen programmer på denne datamaskinen åpner denne filtypen. Velg et program for denne filtypen under Innstillinger → Filer."
   },
   "mcpServer": {
     "hint": "Eksterne MCP-klienter kan bruke dette til å foreslå kommandoer, fillesing/-skriving og notatoppdateringer på tillatte servere – hver forespørsel krever alltid bekreftelse i appen, uavhengig av eksisterende tillat-regler.",
@@ -725,6 +763,7 @@
     "confirmTimeoutHint": "Hvor lenge et ventende eksternt verktøykall får svar før appen bestemmer – selve bekreftelsesforespørselen forblir åpen i appen uansett. Gjelder neste gang serveren (re)startes; en server som kjører, starter på nytt umiddelbart når du endrer dette.",
     "allowListLabel": "Tillatliste for servere (nåbare via MCP)",
     "noServers": "Ingen servere er satt opp ennå.",
+    "localhostHint": "Kjører kommandoer på denne datamaskinen med brukerkontoen din. Hver kommando krever fortsatt bekreftelsen din.",
     "exampleConfigHint": "Eksempelkonfigurasjon for Claude Code (.mcp.json / “claude mcp add --transport http”):",
     "copyConfig": "Kopier konfigurasjon",
     "copyConfigCopied": "Konfigurasjon kopiert.",
@@ -736,7 +775,9 @@
     "startFailed": "MCP-serveren kunne ikke starte.",
     "tokenRenewedAfterFailure": "Tokenet ble fornyet og fornyes igjen når serveren starter, så en oppfanget kopi er verdiløs. Legg inn tokenet i MCP-klientene dine først når serveren kjører.",
     "tokenNotRenewedAfterFailure": "Tokenet kunne ikke fornyes, så serveren forblir av. Slå den av og på igjen for å prøve på nytt.",
-    "tokenShownWhileRunning": "Tokenet og klientkonfigurasjonen vises når serveren kjører."
+    "tokenShownWhileRunning": "Tokenet og klientkonfigurasjonen vises når serveren kjører.",
+    "startFailedMarker": "MCP-serveren kunne ikke starte: Appen kunne ikke oppdatere sikkerhetsmarkeringen sin (i innstillingsfilen og den krypterte databasen) og åpnet derfor ikke porten. Sjekk at begge kan skrives til, og slå serveren av og på igjen.",
+    "markerNotStored": "MCP-serveren kjører, men appen kunne ikke lagre sikkerhetsmarkeringen sin (i innstillingsfilen og den krypterte databasen). Tokenet fornyes én gang ved neste start; MCP-klientene dine trenger da det nye tokenet. Sjekk at begge kan skrives til."
   },
   "firstRunNotice": {
     "title": "Før du begynner",
@@ -798,6 +839,8 @@
     "copyFailed": "Kopiering til utklippstavlen mislyktes: {{reason}}",
     "openedLocally": "“{{name}}” åpnet lokalt – endringer tilbys for opplasting",
     "openLocallyFailed": "“{{name}}” kunne ikke åpnes lokalt: {{reason}}",
+    "programTypeNotOpened": "denne filtypen kan kjøre som et program og åpnes derfor ikke med systemets standardprogram. Velg et program for «{{extension}}» under Innstillinger → Filer.",
+    "programTypeNotOpenedNoApp": "denne filtypen kan kjøres som et program og åpnes derfor ikke med standardprogrammet.",
     "editUploaded": "Endringen i “{{name}}” lastet opp",
     "uploadedFolder": "Mappen “{{name}}” lastet opp – {{count}} filer",
     "uploadFolderFailed": "Opplasting av mappen “{{name}}” mislyktes: {{reason}}",
@@ -846,6 +889,13 @@
     "editIdentityElevatedOff": "Åpnet som {{from}}, utvidet modus er nå av.",
     "editIdentityElevatedOn": "Åpnet uten utvidet modus, den kjører nå som {{user}}.",
     "editOpenedAs": "(åpnet som {{user}})",
+    "unsafeStartTitle": "Starte forhøyet modus likevel?",
+    "unsafeStartBody": "Stien til sftp-server eies ikke av root, kan skrives av gruppe eller andre, eller kunne ikke kontrolleres. Den som kan erstatte den (eller en mappe eller lenke på stien), blir root på serveren når forhøyet modus starter.",
+    "unsafeStartConfirm": "Start likevel",
+    "unsafeStartModeNopasswd": "uten passord (sudo tillater allerede kommandoen)",
+    "unsafeStartModePassword": "med det lagrede sudo-passordet",
+    "unsafeStartAuth": "Sudo-modus: {{mode}}.",
+    "unsafeStartAuthChanged": "Endret: det forrige spørsmålet i denne økten gjaldt «{{mode}}».",
     "failureTitle": "Utvidede rettigheter er ikke mulig",
     "sudoersIntro": "Utvidet modus trenger en sudo-regel uten passord for sftp-server på serveren. Denne linjen passer til denne serveren og påloggingen:",
     "sudoersHowTo": "Legg den til på serveren, f.eks. med “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1143,6 +1193,7 @@
     "transferCancelled": "{{name}}: avbrutt",
     "transferStopped": "{{name}}: stoppet",
     "transferIncomplete": "Ufullstendig fil igjen på serveren: {{path}}",
+    "transferFailed": "Overføringen mislyktes.",
     "transferFiles": "{{done}} av {{total}} filer",
     "transferDelete": "Sletter {{name}}",
     "transferChmod": "Endrer rettigheter for {{name}}",
@@ -1192,6 +1243,7 @@
       "folderBody": "finnes allerede som mappe og kan ikke erstattes."
     },
     "folderUpload": {
+      "notPrivateEntry": "ikke lastet opp: en annen bruker kan skrive til mappen eller en overordnet mappe, eller stien går via en lenke",
       "conflictTitle": "Overskrive filer i mappen?",
       "conflictBody": "Opplasting av “{{name}}” ville overskrive disse {{count}} filene på serveren. Ingenting overskrives med mindre du bekrefter.",
       "summaryTitle": "Mappeopplasting: “{{name}}”",
@@ -1385,7 +1437,33 @@
     "injectionConfirmReason": "Begrunnelse: {{reason}}",
     "openLinkTitle": "Åpne lenken i nettleseren?",
     "openLinkMessage": "Denne lenken åpnes i nettleseren din:\n\n{{url}}",
-    "openLinkOpen": "Åpne"
+    "openLinkOpen": "Åpne",
+    "providerText": {
+      "showMore": "Vis mer",
+      "showLess": "Vis mindre"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Verktøy",
+        "plan": "Plan",
+        "thought": "Tanke",
+        "notice": "Varsel"
+      },
+      "status": {
+        "pending": "Venter",
+        "running": "Kjører",
+        "completed": "Ferdig",
+        "failed": "Mislyktes"
+      },
+      "showDetail": "Vis detaljer",
+      "hideDetail": "Skjul detaljer"
+    },
+    "providerConfirmation": {
+      "heading": "Spørsmål fra KI-leverandøren",
+      "notRun": "Dette svaret kjører ingenting på serveren.",
+      "chosen": "Du valgte: {{label}}",
+      "cancelled": "Avbrutt"
+    }
   },
   "notes": {
     "largeNoteHint": "Dette notatet er svært stort og kan bli forkortet for AI-konteksten i lange økter. Det lagrede notatet forblir komplett.",
@@ -1421,6 +1499,18 @@
     "splitHandle": "Panelskille",
     "terminalTab": "Terminal",
     "filesTab": "Filer",
+    "noShell": {
+      "title": "Ingen shell tilgjengelig",
+      "text": "Denne serveren tillater bare filoverføring. Administrer filer i filleseren."
+    },
+    "noShellByChoice": {
+      "title": "Terminalen er slått av",
+      "text": "Denne serveren er satt til «{{setting}}». Slå av den innstillingen i serverinnstillingene for å bruke terminalen. Administrer filer i filleseren."
+    },
+    "noSftp": {
+      "title": "Filoverføring er ikke tilgjengelig",
+      "text": "Denne serveren tilbyr ingen SFTP-tilgang. Bruk terminalen til å jobbe med filer."
+    },
     "aiTab": "KI",
     "paneTabs": "Øktdeler",
     "moreActions": "Flere handlinger",
@@ -1456,6 +1546,18 @@
     "seconds30": "30 sekunder",
     "seconds60": "60 sekunder",
     "minutes5": "5 minutter"
+  },
+  "pendingRequests": {
+    "label": "Ventende forespørsler",
+    "notify": "Varsle om ventende forespørsler",
+    "notifyHint": "Når vinduet er i bakgrunnen og noe venter på deg (godkjenning, passord, vertsnøkkel, spørsmål), vises et systemvarsel.",
+    "attention": "La app-ikonet sprette/blinke ved ventende forespørsler",
+    "attentionHint": "Dock-ikonet spretter, oppgavelinjeknappen blinker, eller vinduet får et hastemerke til du kommer tilbake."
+  },
+  "noteSuggestionSetting": {
+    "label": "Notatforslag",
+    "onDisconnect": "Foreslå notatendringer når en fane lukkes",
+    "onDisconnectHint": "Hvis kommandoer er kjørt i en fane, spør lukkingen AI-en om servernotatet bør oppdateres. Gjelder fra neste lukking."
   },
   "voice": {
     "start": "Start taleinndata",
@@ -1519,8 +1621,8 @@
   "backup": {
     "title": "Kryptert sikkerhetskopi",
     "intro": "Lagrer alle Smart SSH-dataene dine i én kryptert fil og gjenoppretter dem senere, for eksempel på en ny datamaskin.",
-    "included": "Inkludert: servere, mapper, merkelapper, filterregler, servernotater, AI-leverandører, lagret legitimasjon (kryptert) og klarerte vertsnøkler.",
-    "excluded": "Ikke inkludert: chathistorikk, bruksdata, enhetsinnstillinger og nøkkelfiler på disken.",
+    "included": "Inkludert: servere, mapper, merkelapper, filterregler, servernotater, AI-leverandører, lagret legitimasjon (kryptert), klarerte vertsnøkler og sikkerhetsinnstillinger.",
+    "excluded": "Ikke inkludert: chathistorikk, bruksdata, øvrige enhetsinnstillinger, MCP-tokenet og nøkkelfiler på disken.",
     "restoreInfo": "Gjenoppretting erstatter alle data på denne enheten. Dine nåværende data lagres først, og serverne dine flyttes til en mappe med dato.",
     "export": "Eksporter sikkerhetskopi…",
     "restore": "Gjenopprett fra sikkerhetskopi…",
@@ -1571,6 +1673,21 @@
       "what": "Innhold",
       "local": "Nå",
       "file": "Sikkerhetskopi",
+      "security": {
+        "heading": "Denne sikkerhetskopien endrer disse sikkerhetsinnstillingene:",
+        "weaker": "svakere",
+        "on": "på",
+        "off": "av",
+        "unset": "standard",
+        "unknownProvider": "en ukjent leverandør",
+        "providerNameInFile": "navn oppgitt i sikkerhetskopien",
+        "unreadable": "De gjeldende sikkerhetsinnstillingene dine kunne ikke leses og ble derfor ikke sammenlignet. Hver innstilling som denne sikkerhetskopien endrer eller fjerner, vises som muligens svakere.",
+        "entries_one": "{{count}} oppføring",
+        "entries_other": "{{count}} oppføringer",
+        "keys": {
+          "localServerTags": "Merker på den lokale serveren"
+        }
+      },
       "sessions": "Åpne økter som lukkes: {{count}}",
       "safety": "Dine nåværende data lagres først i {{dir}}. Serverne dine flyttes til en ny mappe kalt “Previous data” med dagens dato.",
       "pickDirTitle": "Velg mappe for sikkerhetskopien",
@@ -1590,7 +1707,7 @@
       "counts": "Gjenopprettet: {{servers}} servere, {{groups}} mapper, {{rules}} regler, {{notes}} notater, {{aiProviders}} AI-leverandører.",
       "safety": "Sikkerhetskopi av tidligere data: {{path}}",
       "folder": "De tidligere serverne dine ligger i mappen “{{name}}”.",
-      "hostKeysPending": "De klarerte vertsnøklene fullføres ved neste oppstart.",
+      "hostKeysRestart": "Start Smart SSH på nytt slik at de gjenopprettede klarerte vertsnøklene trer i kraft. Inntil da avvises tilkoblinger til servere.",
       "done": "Ferdig"
     },
     "errors": {
@@ -1598,6 +1715,7 @@
       "typo": "Koden inneholder en skrivefeil.",
       "notBackup": "Dette er ikke en Smart SSH-sikkerhetskopi. Serverlister i ssh_config-format importeres fra serverlisten.",
       "newerVersion": "Denne sikkerhetskopien er laget av en nyere versjon av Smart SSH. Oppdater appen og prøv igjen.",
+      "importChanged": "Dataene eller sikkerhetsinnstillingene dine ble endret mens dialogen var åpen, så ingenting ble importert. Velg filen på nytt og start importen igjen.",
       "failed": "Handlingen mislyktes. Ingenting ble endret."
     }
   },
@@ -1654,5 +1772,18 @@
     "summaryFailed_other": "{{count}} mislyktes",
     "remaining": "{{time}} igjen",
     "mcpServerTitle": "MCP-server"
+  },
+  "noteDiff": {
+    "added": "Lagt til linje",
+    "removed": "Fjernet linje",
+    "changed": "Endret linje",
+    "moved": "flyttet",
+    "movedFromTo": "Flyttet fra linje {{from}} til linje {{to}}",
+    "removedPart": "Fjernet",
+    "addedPart": "Lagt til",
+    "invisibleChar": "Usynlig tegn {{label}}",
+    "invisibleCharRun": "Usynlig tegn {{label}}, {{times}} ganger",
+    "invisibleMore": "{{times}} flere usynlige tegn",
+    "invisibleCount": "Usynlige tegn: {{n}}"
   }
 }

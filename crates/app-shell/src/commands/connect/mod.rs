@@ -3,9 +3,11 @@
 //! von `commands.rs`.
 
 mod progress;
+#[cfg(test)]
 mod system_context;
 mod transport;
 
+#[cfg(test)]
 pub(super) use system_context::build_session_system_context;
 
 use app_logic::error::ResultCodeExt;
@@ -27,9 +29,7 @@ use app_logic::connect::session_builder::{
     build_session, redaction_for_reconnect, BuiltSession, SessionBuildInput,
 };
 use app_logic::dto::HostKeyUserDecision;
-use app_logic::error::{
-    secret_store_error, ssh_command_error, CommandError, CommandResult, StoreResultExt,
-};
+use app_logic::error::{ssh_command_error, CommandError, CommandResult, StoreResultExt};
 use app_logic::events::{emit_connection_status_changed, ConnectionStatus};
 use app_logic::state::{AppState, SessionId};
 // Spec 0084, §4: die Konstante liegt in `app_logic::test_connection` (s.
@@ -101,19 +101,12 @@ use app_logic::connect::session_builder::should_create_chat_session;
 #[cfg(test)]
 use app_logic::session::Session;
 
-/// Spec 0047, Fund D2: `SshError` trägt seit Spec 0024 einen stabilen
-/// `code()` fürs Frontend-Mapping — das frühere pauschale `?` auf
-/// `ssh_transport::connect(...)` (über die damalige Pauschal-Umwandlung)
-/// verwarf ihn bislang und lieferte
-/// `code: None`. Ein Tester mit nicht erreichbarem Server sah dadurch nur
-/// den rohen, hart-deutschen `Display`-Text inkl. OS-Fehlertext, auch im
-/// englischen UI. Eigene, kleine Funktion statt eines Inline-`.map_err`
-/// in `connect_session`, damit dieser eine Mapping-Schritt (anders als
-/// `connect_session` als Ganzes) isoliert testbar ist.
-/// Spec 0101, A9.1: Der Code kommt vollständig aus [`SshError::code`] —
-/// der Zustand des Schlüsselbunds spielt für ihn keine Rolle mehr (seit A9
-/// liegen die Secrets in der Datenbank, s.
-/// `app_logic::error::ssh_command_error`).
+/// Maps a transport error to a [`CommandError`] that keeps the stable
+/// [`SshError::code`] for the frontend (Spec 0024, Spec 0047 D2): without the
+/// code the UI would show the raw `Display` text, including the OS error, in
+/// every language. The code comes entirely from `SshError::code`, never from
+/// the keychain state (Spec 0101, A9.1; see `app_logic::error::ssh_command_error`).
+/// A function of its own so this one step can be tested in isolation.
 fn map_connect_result(
     result: Result<ssh_transport::ConnectOutcome, SshError>,
 ) -> CommandResult<ssh_transport::ConnectOutcome> {
@@ -143,9 +136,8 @@ fn map_connect_result(
 /// `persist_chat_session` (Spec 0040, Abschnitt 4, erster Fix-Punkt):
 /// `false` für MCP-ausgelöste Verbindungsaufbauten
 /// (`mcp_backend::AppMcpBackend::ensure_session`) — eine rein MCP-
-/// ausgelöste Sitzung erzeugt dann gar keine `chat_sessions`-Zeile, statt
-/// (wie vorher) eine inhaltsleere, aber existierende Zeile anzulegen, die
-/// dennoch im "Sitzungen fortsetzen"-Screen aufgetaucht wäre. Bewusst
+/// ausgelöste Sitzung erzeugt dann gar keine `chat_sessions`-Zeile, die
+/// sonst leer im "Sitzungen fortsetzen"-Screen auftauchen würde. Bewusst
 /// unabhängig von `resume` geprüft: `resume: Some(..)` lädt ohnehin nur
 /// eine bereits bestehende Zeile (legt nie eine neue an), MCP ruft
 /// `connect_session` aber nie mit `resume: Some(..)` auf (kein MCP-Tool
@@ -170,6 +162,10 @@ pub(crate) async fn connect_session<R: tauri::Runtime>(
     .await
 }
 
+/// [`connect_session`] with an optional progress/cancel handle (`None` for
+/// callers without a connect dialog). A failed attempt is reported to the
+/// activity observers, tagged with the step it failed in; a cancelled attempt
+/// and the local pseudo-server are not reported.
 pub(crate) async fn connect_session_with_progress<R: tauri::Runtime>(
     app: &AppHandle<R>,
     state: &AppState,
@@ -250,7 +246,7 @@ async fn connect_session_steps<R: tauri::Runtime>(
 
     let is_local = app_logic::dto::is_local(server_id);
     let server = if is_local {
-        crate::local_server::synthetic_server(app)
+        crate::local_server::synthetic_server(app)?
     } else {
         state
             .profile_store
@@ -259,16 +255,18 @@ async fn connect_session_steps<R: tauri::Runtime>(
             .store_err()?
     };
     let active_config = active_ai_provider_config(state).await?;
-    // Issue #162: Einstellung des Providers (Default an).
+    // The provider's web-research setting (issue #162, default on).
     let (ai_provider, ai_provider_budget) = build_ai_provider_from_config_async(
         &state.rate_limit_registry,
+        &state.ai_provider_kinds,
         state.credential_store.clone(),
         &active_config,
         active_config.web_research_enabled,
+        app_logic::ai_provider_kind::AiProviderBuildPurpose::Chat,
         &state.ai_provider_decorators,
     )
     .await
-    .map_err(secret_store_error)?;
+    .map_err(app_logic::ai_provider_factory::build_error_to_command)?;
 
     // Spec 0038, section 2a: a registered session extension may refuse the
     // connect before anything is opened (no transport, host-key prompt or
@@ -338,6 +336,12 @@ async fn connect_session_steps<R: tauri::Runtime>(
     let session = Arc::new(session);
     state.sessions.insert(session_id, Arc::clone(&session));
     crate::auto_reconnect::install_hook(app, &session);
+    app_logic::session::spawn_capabilities_watch(
+        session_id,
+        &session,
+        Arc::new(crate::event_emitter::TauriEventEmitter(app.clone())),
+        &crate::background_tasks::session_scope(app, session_id),
+    );
     if let Some(watch) = loss_watch {
         app_logic::session::spawn_connection_watch(
             session_id,
@@ -384,10 +388,6 @@ async fn connect_session_steps<R: tauri::Runtime>(
     Ok(session_id)
 }
 
-// --- Spec 0034, Abschnitt 8: persistente Chat-Sitzungen ------------------
-
-/// Spec 0034, Abschnitt 6/8: Liste vergangener Sitzungen für den
-/// Auswahl-Screen beim Verbinden, neueste zuerst.
 /// Issue #355, Spec 0105: reconnects a lost session in place. Tab, session
 /// id, chat history and AI context stay; the transport is replaced by a
 /// fresh connection that went through the same path as a first connect
@@ -434,8 +434,8 @@ pub(crate) async fn reconnect_session_inner<R: tauri::Runtime>(
     // From here every exit that is not a success reports `Disconnected`
     // again (the claim resets the session state when dropped).
     let result = async {
-        // A confirmation waiting at the time of the drop is rejected, never
-        // executed on the new connection (fail closed, as on close).
+        // Every confirmation waiting on this session at the time of the drop is
+        // rejected, never executed on the new connection (fail closed, as on close).
         session.discard_pending_confirmation_for_reconnect(&state.pending_action_confirmations);
         if let Some(action_id) = session.transport.running_action() {
             let _ = state.running_command_cancellations.resolve(&action_id, ());
@@ -448,7 +448,7 @@ pub(crate) async fn reconnect_session_inner<R: tauri::Runtime>(
 
         let server_id = session.server_id;
         let server = if app_logic::dto::is_local(server_id) {
-            crate::local_server::synthetic_server(app)
+            crate::local_server::synthetic_server(app)?
         } else {
             state
                 .profile_store
@@ -535,6 +535,8 @@ pub(crate) async fn reconnect_session_inner<R: tauri::Runtime>(
     }
 }
 
+/// Spec 0034, Abschnitt 6/8: past chat sessions of a server for the picker
+/// shown when connecting, newest first.
 #[tauri::command]
 pub async fn list_chat_sessions(
     state: State<'_, AppState>,
@@ -689,31 +691,24 @@ fn ensure_first_run_notice_acknowledged<R: tauri::Runtime>(
     }
 }
 
-#[cfg(test)]
-mod tests_auth_prompt;
-
-#[cfg(test)]
-mod tests_session_gate;
-
-#[cfg(test)]
-mod tests_chat_session;
-
-#[cfg(test)]
-mod tests_map_result;
-
-#[cfg(test)]
-mod tests_flow;
+/// Spec 0007, Abschnitt 4: the user's decision on a pending host key
+/// (see `connect`); fails with `CONFIRMATION_NOT_PENDING` when none waits.
+/// `prompt_id` is the id of the dialog's prompt; an answer to a prompt that
+/// a newer connect replaced fails with `HOST_KEY_PROMPT_SUPERSEDED` and
+/// trusts nothing.
 #[tauri::command]
 pub async fn confirm_host_key(
     state: State<'_, AppState>,
     session_id: SessionId,
+    prompt_id: u64,
     decision: HostKeyUserDecision,
 ) -> CommandResult<()> {
-    state
-        .pending_host_key_confirmations
-        .resolve(&session_id, decision)
-        .or_code("CONFIRMATION_NOT_PENDING")?;
-    Ok(())
+    app_logic::connect::host_key_flow::answer_host_key_prompt(
+        &state.pending_host_key_confirmations,
+        session_id,
+        prompt_id,
+        decision,
+    )
 }
 
 /// Issue #1185: the user's answers to a login prompt. The answers are
@@ -745,3 +740,18 @@ pub async fn cancel_auth_prompt(state: State<'_, AppState>, id: String) -> Comma
     .or_code(app_logic::auth_prompter::AUTH_PROMPT_NOT_PENDING)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests_auth_prompt;
+
+#[cfg(test)]
+mod tests_session_gate;
+
+#[cfg(test)]
+mod tests_chat_session;
+
+#[cfg(test)]
+mod tests_map_result;
+
+#[cfg(test)]
+pub(crate) mod tests_flow;

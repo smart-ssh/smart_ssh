@@ -1,4 +1,4 @@
-//! SSH algorithm policy (Issue #1173, Spec 0005 "Outdated algorithms").
+//! SSH algorithm policy (Issue #1173, Spec 0005 §7b "Veraltete Algorithmen").
 //!
 //! The client offers the algorithms of russh's defaults first, so a modern
 //! server always negotiates a modern one, and appends a fixed list of legacy
@@ -27,7 +27,7 @@ pub(crate) const LEGACY_CIPHERS: &[cipher::Name] = &[
 pub(crate) const LEGACY_MACS: &[mac::Name] = &[mac::HMAC_SHA1, mac::HMAC_SHA1_ETM];
 
 /// Host key and user key signature algorithm `ssh-rsa` (RSA with SHA-1).
-pub(crate) const LEGACY_HOST_KEY: &str = "ssh-rsa";
+pub(crate) const LEGACY_SSH_RSA: &str = "ssh-rsa";
 
 /// The preference lists of every connection and jump hop: russh's defaults
 /// followed by the legacy algorithms. `ssh-rsa` is already the last entry of
@@ -59,7 +59,7 @@ pub(crate) fn preferred() -> Preferred {
 /// (`known`, key type names like `ssh-ed25519` or `ssh-rsa`) move to the
 /// front, keeping their order; the rest keep theirs. A server that still has
 /// a known key therefore presents it instead of one of another type. The
-/// legacy `ssh-rsa` stays last (Spec 0005, "Outdated algorithms").
+/// legacy `ssh-rsa` stays last (Spec 0005 §7b "Veraltete Algorithmen").
 pub(crate) fn known_host_key_algorithms_first(
     key: &[Algorithm],
     known: &[String],
@@ -70,7 +70,7 @@ pub(crate) fn known_host_key_algorithms_first(
         } else {
             a.as_str()
         };
-        a.as_str() != LEGACY_HOST_KEY && known.iter().any(|k| k == key_type)
+        a.as_str() != LEGACY_SSH_RSA && known.iter().any(|k| k == key_type)
     };
     let (mut first, rest): (Vec<Algorithm>, Vec<Algorithm>) =
         key.iter().cloned().partition(|a| is_known(a));
@@ -98,7 +98,7 @@ pub(crate) fn outdated(
     if LEGACY_KEX.iter().any(|k| k.as_ref() == kex_name) {
         push(kex_name);
     }
-    if host_key == LEGACY_HOST_KEY {
+    if host_key == LEGACY_SSH_RSA {
         push(host_key);
     }
     if LEGACY_CIPHERS.iter().any(|c| c.as_ref() == cipher_name) {

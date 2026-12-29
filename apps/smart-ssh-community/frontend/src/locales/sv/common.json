@@ -103,7 +103,6 @@
       "hint": "Var den här instansen lagrar sina data. Endast visning — filinnehåll visas inte.",
       "database": "Databas",
       "logs": "Loggar",
-      "hostKeys": "Värdnycklar",
       "wrappingFile": "Nyckelfil för huvudlösenord",
       "mcpSettings": "MCP-inställningar",
       "speechModels": "Talmodeller",
@@ -121,15 +120,12 @@
   "fileTypes": {
     "description": "Ange ett lokalt program per filändelse som ska användas för \"Öppna lokalt\". Utan post används operativsystemets standardprogram.",
     "extensionLabel": "Filändelse",
-    "appPathPlaceholder": "Sökväg till program",
-    "browse": "Bläddra…",
+    "chooseProgram": "Välj program…",
     "remove": "Ta bort rad",
     "addRow": "+ Koppling",
-    "save": "Spara",
-    "saved": "Sparat!",
-    "saveFailed": "Det gick inte att spara.",
     "loadFailed": "Det gick inte att läsa in filtypskopplingarna.",
-    "pickAppTitle": "Välj program"
+    "pickAppTitle": "Välj program",
+    "invalidExtension": "Ange en enda filändelse som .conf – utan blanksteg, snedstreck eller fler punkter."
   },
   "featureLocked": {
     "title": "Den här funktionen kräver en betald plan",
@@ -137,8 +133,10 @@
     "close": "Stäng"
   },
   "sidebar": {
-    "addGroup": "+ Grupp",
-    "addServer": "+ Server",
+    "addGroup": "Ny grupp",
+    "addServer": "Ny server",
+    "addTo": "Lägg till i {{name}}",
+    "addTopLevel": "Lägg till på översta nivån",
     "empty": "Inget skapat ännu.",
     "importSshConfig": "Importera …",
     "importSshConfigHint": "Importera servrar från en OpenSSH-ssh_config-fil",
@@ -154,7 +152,9 @@
     "current": "nuvarande",
     "hintGroup": "→ flytta in i den här gruppen",
     "hintCycle": "En grupp kan inte flyttas in i sin egen undergrupp",
-    "moveTo": "Flytta ”{{name}}” till…"
+    "moveTo": "Flytta ”{{name}}” till…",
+    "actionsFor": "Åtgärder för ”{{name}}”",
+    "moveToEntry": "Flytta till…"
   },
   "copyMarker": {
     "badge": "Kopia",
@@ -163,7 +163,7 @@
     "groupConfirmBody": "Tar bort kopiamarkeringen från den här gruppen och allt i den (grupper: {{groups}}, servrar: {{servers}})."
   },
   "management": {
-    "emptyState": "Välj en grupp eller server till vänster, eller skapa något nytt via \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Välj en grupp eller server till vänster, eller skapa något nytt med \"+\"-knapparna.",
     "back": "Tillbaka"
   },
   "groupForm": {
@@ -182,6 +182,10 @@
   "serverForm": {
     "connect": "Anslut",
     "connectSaveFirst": "Spara dina ändringar först",
+    "duplicate": "Duplicera",
+    "duplicateSaveFirst": "Spara först",
+    "copyName": "{{name}} (kopia)",
+    "copyNameN": "{{name}} (kopia {{n}})",
     "hostKeys": {
       "title": "Värdnycklar",
       "none": "Ingen värdnyckel har sparats ännu. Den sparas vid första anslutningen."
@@ -285,7 +289,7 @@
     "secretMayBeDeleted": "Kunde inte kontrolleras (databasen oläsbar), tas bort om möjligt: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Om en lösenfras är sparad för den här nyckelfilen tas även den bort. Själva nyckelfilen lämnas orörd på disken — den finns aldrig i databasen.",
     "serverWillLoseJumpHost": "Förlorar hoppvärdsreferensen till den här servern: {{name}}",
-    "deleteAlwaysRemovesHistory": "Detta raderar även serverns chatthistorik, anteckningar och taggar permanent.",
+    "deleteAlwaysRemovesHistory": "Detta raderar även serverns chatthistorik, anteckningar, taggar och filterregler permanent.",
     "confirmDeleteServer": "Ta bort permanent",
     "testResult": {
       "success": "Anslutningen lyckades",
@@ -305,6 +309,9 @@
     "sftpServerPathHint": "Behövs bara om den automatiska identifieringen misslyckas för filbläddraren med förhöjda rättigheter, t.ex. /usr/lib/openssh/sftp-server. Tomt = automatiskt.",
     "elevationAllowedLabel": "Tillåt förhöjda rättigheter i filläsaren",
     "elevationAllowedHint": "När detta är av erbjuder filläsaren inga förhöjda rättigheter för den här servern.",
+    "fileTransferOnlyLabel": "Endast filöverföring (ingen terminal)",
+    "fileTransferOnlyHint": "Hoppar över terminalen och kommandokontrollerna. För servrar som bara tillåter SFTP.",
+    "elevationUnavailableFileTransferOnly": "Inte tillgängligt: med ”Endast filöverföring” erbjuder en session aldrig förhöjda rättigheter.",
     "startDirectoryLabel": "Startkatalog (terminal och filbläddrare)",
     "startDirectoryPlaceholder": "Hemkatalog",
     "startDirectoryHint": "Absolut sökväg (/…) eller en sökväg som börjar med ~/. Terminalen byter dit med ett synligt cd, filbläddraren öppnas där. AI-kommandon körs alltid i hemkatalogen. Tomt = hemkatalog.",
@@ -379,8 +386,8 @@
     "aiBudgetWaiting": "Väntar på AI-budget — nästa försök om {{seconds}} s…",
     "suggestCommand": "Föreslå kommando",
     "generateDocument": "Skapa dokument: {{title}}",
-    "readFile": "Läs fil: {{path}}",
-    "writeFile": "Skriv fil: {{path}}",
+    "readFile": "Läs fil:",
+    "writeFile": "Skriv fil:",
     "updateNoteServer": "Uppdatera anteckning: server \"{{name}}\"",
     "updateNoteGroup": "Uppdatera gruppanteckning: \"{{name}}\"",
     "unknownTarget": "okänt mål",
@@ -393,6 +400,10 @@
     "discardedAfterReconnect": "Kasserad efter att anslutningen återupprättats. Inget kördes.",
     "expiredTimeout": "Inte besvarad i tid och kasserad. Inget kördes.",
     "expiredUnknown": "Begäran väntar inte längre. Inget kördes.",
+    "outgoingPreview": "Körs som",
+    "outgoingPreviewPending": "Kontrollerar vad som körs…",
+    "outgoingPreviewEmpty": "(tom text)",
+    "outgoingPreviewFailed": "Det gick inte att kontrollera vad som körs. Redigera kommandot igen för att försöka på nytt, eller avvisa det.",
     "usesStoredSudoPassword": "Körs med det sparade sudo-lösenordet.",
     "writeMayUseStoredSudoPassword": "Om skrivbehörighet saknas skriver appen med det sparade sudo-lösenordet (sudo).",
     "takeIntoNote": "Ta med i anteckning",
@@ -420,11 +431,14 @@
     "autoRanOpenRule": "Öppna regeln i filterreglerna",
     "mcpOrigin": "Externt verktyg (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "externt verktyg (MCP)",
-    "mcpOriginHint": "Åtgärden begärdes inte av den interna chatten utan av ett externt verktyg via den lokala MCP-servern."
+    "mcpOriginHint": "Åtgärden begärdes inte av den interna chatten utan av ett externt verktyg via den lokala MCP-servern.",
+    "showOriginal": "Visa original",
+    "showFormatted": "Visa formaterat"
   },
   "confirmDialog": {
     "editableCommand": "Kommando — redigerbart",
-    "hiddenCharsHint": "Innehåller dolda tecken som visas som escape-sekvenser; vid redigering skickas de som de står.",
+    "hiddenCharsHint": "Innehåller dolda tecken som visas som escape-sekvenser. Ta bort dem efter en ändring för att köra kommandot.",
+    "hiddenCharsBlocked": "Det ändrade kommandot innehåller dolda tecken eller deras escape-sekvenser: {{escapes}}. Ta bort dem för att köra det.",
     "execute": "Kör",
     "deny": "Neka",
     "scopeThisServer": "Den här servern",
@@ -441,7 +455,7 @@
       "exact": "Exakt: {{patterns}}",
       "exactPerSegment": "Exakt per del: {{patterns}}",
       "pathScoped": "Samma katalog: {{patterns}}",
-      "lastArgOpen": "Valfritt sista argument: {{patterns}}",
+      "lastArgOpen": "Alla ytterligare argument: {{patterns}}",
       "subcommand": "Alla `{{names}}`-anrop: {{patterns}}",
       "tool": "Alla `{{names}}`-anrop: {{patterns}}"
     },
@@ -514,7 +528,8 @@
     },
     "confirmClosePending": "En bekräftelse väntar fortfarande för \"{{name}}\". Stänga fliken ändå? Den väntande åtgärden räknas då som avvisad.",
     "pendingBadge": "Väntar",
-    "newConnection": "Ny anslutning"
+    "newConnection": "Ny anslutning",
+    "allTabs": "Alla flikar"
   },
   "aiProvider": {
     "openLogs": "Öppna diagnostikloggar i filhanteraren",
@@ -522,6 +537,7 @@
     "configuredProvidersTitle": "Inställda leverantörer",
     "active": "aktiv",
     "setActive": "Gör aktiv",
+    "unavailableNote": "Inte tillgänglig – den här leverantörstypen ingår inte i den här installationen. Du kan bara ta bort den.",
     "addProvider": "Lägg till leverantör",
     "editProvider": "Redigera leverantör",
     "apiKeyUnchangedPlaceholder": "Oförändrad – ange en ny nyckel för att ersätta den",
@@ -603,6 +619,12 @@
     "SSH_AUTH_FAILED": "Inloggningen avvisades. Kontrollera användarnamn och lösenord eller nyckel i serverinställningarna.",
     "SSH_HOST_KEY_REJECTED": "Värdnyckeln avvisades",
     "SSH_CHANNEL_ERROR": "Kanalfel",
+    "SSH_SHELL_UNAVAILABLE": "Servern erbjuder inget interaktivt skal för den här inloggningen.",
+    "SSH_EXEC_UNAVAILABLE": "Servern tillåter inte att köra kommandon för den här inloggningen.",
+    "SERVER_NO_USABLE_CHANNEL": "Servern erbjuder varken skal, kommandokörning eller filöverföring för den här inloggningen.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP är inte tillgängligt på den här servern, som är inställd på ”Endast filöverföring”. Stäng av inställningen i serverinställningarna för att använda terminalen.",
+    "ACTION_EXEC_MISSING": "Den här servern tillåter inte körning av kommandon. AI:ns kommando kördes inte.",
+    "ACTION_SFTP_MISSING": "Den här servern erbjuder ingen filåtkomst (SFTP). AI:ns filåtgärd utfördes inte.",
     "SSH_TIMEOUT": "Servern svarar inte. Kontrollera adress, port och brandvägg och anslut sedan igen.",
     "SSH_JUMP_HOST_CYCLE": "Cirkulär hoppvärdskedja upptäcktes",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Det gick inte att lösa upp inloggningsuppgifterna",
@@ -614,6 +636,7 @@
     "SSH_SESSION_CLOSED": "Anslutningen till servern bröts. Anslut igen för att fortsätta.",
     "SSH_HOST_KEY_NOT_TRUSTED": "Anslutningen avbröts eftersom värdnyckeln inte bekräftades. Om du litar på servern, anslut igen och kontrollera fingeravtrycket.",
     "SSH_HOST_KEY_CONFIRM_TIMEOUT": "Värdnyckelfrågan besvarades inte i tid; nyckeln godkändes inte. Anslut igen.",
+    "HOST_KEYS_RESTART_REQUIRED": "De betrodda värdnycklarna kunde inte läsas in igen efter en import. Starta om Smart SSH och försök igen.",
     "SSH_CONNECTION_ABANDONED": "Anslutningsförsöket avbröts (t.ex. appen lästes in på nytt medan värdnyckelfrågan var öppen). Anslut igen.",
     "SSH_CONNECT_CANCELLED": "Anslutningen avbröts.",
     "AI_AUTH_FAILED": "Autentiseringen hos AI-leverantören misslyckades – kontrollera API-nyckeln",
@@ -649,6 +672,7 @@
     "FILTER_RULE_CONFIRM": "Regeln kräver bekräftelse",
     "FILTER_NO_RULE_MATCHED": "Ingen matchande regel hittades",
     "FILTER_RULE_PATTERN_INVALID": "Ogiltigt mönster i en filterregel. Rätta mönstret.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Servern finns inte längre. Välj en annan server eller ett annan omfattning för regeln.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Serverinnehåll har redan lästs under den här sessionen – kräver bekräftelse",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Möjligt försök att injicera instruktioner via serverinnehåll upptäcktes – kräver bekräftelse",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Begärt via MCP – kräver alltid bekräftelse",
@@ -670,6 +694,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risken bedömdes som röd, eller kunde inte bedömas tillförlitligt (t.ex. för långt) – kräver alltid bekräftelse",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Anteckningsuppdateringar kräver alltid bekräftelse",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Filskrivningar kräver alltid bekräftelse",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Filsökvägen är inte en vanlig absolut sökväg och kräver alltid bekräftelse",
+    "FILTER_FILE_PATH_NUL": "Filsökvägen innehåller ett NUL-tecken, så åtgärden nekas",
     "GROUP_SELF_PARENT": "En grupp kan inte vara sin egen överordnade grupp",
     "GROUP_CYCLE_DETECTED": "Cykel: den valda överordnade gruppen är en undergrupp till den här gruppen",
     "SERVER_PASSWORD_REQUIRED": "Lösenord krävs",
@@ -710,8 +736,20 @@
     "SESSION_NOT_FOUND": "Den här sessionen är inte längre öppen. Öppna den igen från serverlistan.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mapp med det här namnet finns redan",
     "SSH_SFTP_TREE_CHANGED": "Mappen ändrades medan åtgärden pågick (en mapp i den ersattes); den stoppade där. Kontrollera mappen och kör sedan åtgärden igen",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Med förhöjda rättigheter laddas en mapp bara upp dit ingen annan användare kan skriva. En annan användare kan skriva i målet, i en mapp i det eller ovanför det, sökvägen går via en länk, eller målanvändaren kunde inte fastställas. Ingen fil laddades upp. Välj ett annat mål eller ladda upp utan förhöjda rättigheter",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen är större än den rapporterade storleken (t.ex. en specialfil under /proc); säkerhetskopian avbröts och filen ändrades inte",
+    "LEFTOVER_ON_SERVER_one": "{{error}}. En tillfällig kopia kunde inte tas bort och ligger kanske kvar på servern: {{paths}}. Kontrollera den och ta sedan bort den själv.",
+    "LEFTOVER_ON_SERVER_other": "{{error}}. Tillfälliga kopior kunde inte tas bort och ligger kanske kvar på servern: {{paths}}. Kontrollera dem och ta sedan bort dem själv.",
+    "SSH_SFTP_BACKUP_CHANGED": "Filen ändrades under säkerhetskopieringen, så kopieringen avbröts och filen skrevs inte",
+    "OUTGOING_PREVIEW_CHANGED": "Texten som skulle skickas ändrades efter att förhandsvisningen visades, så ingenting kördes. Kontrollera den nya förhandsvisningen och kör kommandot igen.",
+    "EDIT_RULES_UNAVAILABLE": "Filterreglerna kunde inte läsas för det redigerade kommandot, så ingenting kördes. Kommandot kan föreslås igen.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Serverns aktuella data kunde inte läsas eller ändrades medan det redigerade kommandot kontrollerades, så ingenting kördes. Kommandot kan föreslås igen.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nyckelfilen hittades inte på den här enheten",
-    "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritm är gemensam med servern. Dess SSH-programvara är för gammal eller för sträng. Uppdatera den eller aktivera moderna algoritmer."
+    "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritm är gemensam med servern. Dess SSH-programvara är för gammal eller för sträng. Uppdatera den eller aktivera moderna algoritmer.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Det här programmet kan inte användas för en filtyp: det är ett skal, en tolk, en terminal, en schemaläggare eller en startare, ett skript som körs av en tolk eller inte en programfil, ligger i appens egna mappar eller nedladdningsmappen eller hittades inte. Välj ett annat program under Inställningar → Filer.",
+    "EDIT_COPY_PROGRAM_TYPE": "Den här filtypen kan köras som program och öppnas därför inte med standardprogrammet. Välj ett program för den här filtypen under Inställningar → Filer.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Filnamnet innehåller ett styrtecken (till exempel ett radbrytningstecken), så filen öppnas, kopieras eller laddas inte ned. Byt namn på filen på servern och försök igen.",
+    "EDIT_COPY_NO_PROGRAM": "Inget program på den här datorn öppnar den här filtypen. Välj ett program för den här filtypen under Inställningar → Filer."
   },
   "mcpServer": {
     "hint": "Externa MCP-klienter kan använda detta för att föreslå kommandon, filläsningar/filskrivningar och anteckningsuppdateringar på tillåtlistade servrar — varje begäran kräver alltid bekräftelse i appen, oavsett befintliga tillåtregler.",
@@ -725,6 +763,7 @@
     "confirmTimeoutHint": "Hur länge ett väntande externt verktygsanrop får svar innan appen avgör — själva bekräftelsebegäran förblir öppen i appen i båda fallen. Gäller nästa gång servern (om)startas; en körande server startar om direkt när du ändrar detta.",
     "allowListLabel": "Tillåtlista för servrar (nåbara via MCP)",
     "noServers": "Inga servrar har ställts in ännu.",
+    "localhostHint": "Kör kommandon på den här datorn med ditt användarkonto. Varje kommando kräver fortfarande din bekräftelse.",
     "exampleConfigHint": "Exempelkonfiguration för Claude Code (.mcp.json / \"claude mcp add --transport http\"):",
     "copyConfig": "Kopiera konfiguration",
     "copyConfigCopied": "Konfigurationen kopierad.",
@@ -736,7 +775,9 @@
     "startFailed": "MCP-servern kunde inte starta.",
     "tokenRenewedAfterFailure": "Token har förnyats och förnyas igen när servern startar, så en uppfångad kopia är värdelös. Ange token i dina MCP-klienter först när servern körs.",
     "tokenNotRenewedAfterFailure": "Token kunde inte förnyas, så servern förblir avstängd. Slå av och på den igen för att försöka på nytt.",
-    "tokenShownWhileRunning": "Token och klientkonfigurationen visas när servern körs."
+    "tokenShownWhileRunning": "Token och klientkonfigurationen visas när servern körs.",
+    "startFailedMarker": "MCP-servern kunde inte starta: appen kunde inte uppdatera sin säkerhetsmarkering (i inställningsfilen och den krypterade databasen) och öppnade därför inte porten. Kontrollera att båda går att skriva till och stäng sedan av och slå på servern igen.",
+    "markerNotStored": "MCP-servern körs, men appen kunde inte spara sin säkerhetsmarkering (i inställningsfilen och den krypterade databasen). Token förnyas en gång vid nästa start; dina MCP-klienter behöver då den nya token. Kontrollera att båda går att skriva till."
   },
   "firstRunNotice": {
     "title": "Innan du börjar",
@@ -798,6 +839,8 @@
     "copyFailed": "Kopieringen till urklipp misslyckades: {{reason}}",
     "openedLocally": "“{{name}}” öppnad lokalt — ändringar erbjuds för uppladdning",
     "openLocallyFailed": "“{{name}}” kunde inte öppnas lokalt: {{reason}}",
+    "programTypeNotOpened": "den här filtypen kan köras som ett program och öppnas därför inte med systemets standardprogram. Välj ett program för ”{{extension}}” under Inställningar → Filer.",
+    "programTypeNotOpenedNoApp": "den här filtypen kan köras som program och öppnas därför inte med standardprogrammet.",
     "editUploaded": "Ändringen i “{{name}}” uppladdad",
     "uploadedFolder": "Mappen “{{name}}” uppladdad — {{count}} filer",
     "uploadFolderFailed": "Uppladdningen av mappen “{{name}}” misslyckades: {{reason}}",
@@ -846,6 +889,13 @@
     "editIdentityElevatedOff": "Öppnad som {{from}}, förhöjt läge är nu av.",
     "editIdentityElevatedOn": "Öppnad utan förhöjt läge, det körs nu som {{user}}.",
     "editOpenedAs": "(öppnad som {{user}})",
+    "unsafeStartTitle": "Starta förhöjt läge ändå?",
+    "unsafeStartBody": "Sökvägen till sftp-server ägs inte av root, är skrivbar för grupp eller andra eller kunde inte kontrolleras. Den som kan ersätta den (eller en mapp eller länk i sökvägen) blir root på servern när det förhöjda läget startar.",
+    "unsafeStartConfirm": "Starta ändå",
+    "unsafeStartModeNopasswd": "utan lösenord (sudo tillåter redan kommandot)",
+    "unsafeStartModePassword": "med det sparade sudo-lösenordet",
+    "unsafeStartAuth": "Sudo-läge: {{mode}}.",
+    "unsafeStartAuthChanged": "Ändrat: den förra frågan i den här sessionen gällde ”{{mode}}”.",
     "failureTitle": "Förhöjda rättigheter är inte möjliga",
     "sudoersIntro": "Förhöjt läge kräver en lösenordsfri sudo-regel för sftp-server på servern. Den här raden passar den här servern och inloggningen:",
     "sudoersHowTo": "Lägg till den på servern, t.ex. med “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1143,6 +1193,7 @@
     "transferCancelled": "{{name}}: avbruten",
     "transferStopped": "{{name}}: stoppad",
     "transferIncomplete": "Ofullständig fil kvar på servern: {{path}}",
+    "transferFailed": "Överföringen misslyckades.",
     "transferFiles": "{{done}} av {{total}} filer",
     "transferDelete": "Tar bort {{name}}",
     "transferChmod": "Ändrar behörigheter för {{name}}",
@@ -1192,6 +1243,7 @@
       "folderBody": "finns redan som mapp och kan inte ersättas."
     },
     "folderUpload": {
+      "notPrivateEntry": "inte uppladdad: en annan användare kan skriva i dess mapp eller en överordnad mapp, eller så går sökvägen via en länk",
       "conflictTitle": "Skriva över filer i mappen?",
       "conflictBody": "Uppladdningen av “{{name}}” skulle skriva över dessa {{count}} filer på servern. Inget skrivs över om du inte bekräftar.",
       "summaryTitle": "Mappuppladdning: “{{name}}”",
@@ -1385,7 +1437,33 @@
     "injectionConfirmReason": "Skäl: {{reason}}",
     "openLinkTitle": "Öppna länken i webbläsaren?",
     "openLinkMessage": "Den här länken öppnas i din webbläsare:\n\n{{url}}",
-    "openLinkOpen": "Öppna"
+    "openLinkOpen": "Öppna",
+    "providerText": {
+      "showMore": "Visa mer",
+      "showLess": "Visa mindre"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Verktyg",
+        "plan": "Plan",
+        "thought": "Tanke",
+        "notice": "Meddelande"
+      },
+      "status": {
+        "pending": "Väntar",
+        "running": "Pågår",
+        "completed": "Klart",
+        "failed": "Misslyckades"
+      },
+      "showDetail": "Visa detaljer",
+      "hideDetail": "Dölj detaljer"
+    },
+    "providerConfirmation": {
+      "heading": "Fråga från AI-leverantören",
+      "notRun": "Det här svaret kör inget på servern.",
+      "chosen": "Du valde: {{label}}",
+      "cancelled": "Avbruten"
+    }
   },
   "notes": {
     "largeNoteHint": "Anteckningen är mycket stor och kan förkortas i AI-kontexten under långa sessioner. Den sparade anteckningen förblir komplett.",
@@ -1421,6 +1499,18 @@
     "splitHandle": "Panelavdelare",
     "terminalTab": "Terminal",
     "filesTab": "Filer",
+    "noShell": {
+      "title": "Inget skal tillgängligt",
+      "text": "Den här servern tillåter bara filöverföring. Hantera filer i filläsaren."
+    },
+    "noShellByChoice": {
+      "title": "Terminalen är avstängd",
+      "text": "Den här servern är inställd på ”{{setting}}”. Stäng av den inställningen i serverinställningarna för att använda terminalen. Hantera filer i filläsaren."
+    },
+    "noSftp": {
+      "title": "Filöverföring är inte tillgänglig",
+      "text": "Den här servern erbjuder ingen SFTP-åtkomst. Använd terminalen för att arbeta med filer."
+    },
     "aiTab": "AI",
     "paneTabs": "Sessionsdelar",
     "moreActions": "Fler åtgärder",
@@ -1456,6 +1546,18 @@
     "seconds30": "30 sekunder",
     "seconds60": "60 sekunder",
     "minutes5": "5 minuter"
+  },
+  "pendingRequests": {
+    "label": "Väntande förfrågningar",
+    "notify": "Avisera om väntande förfrågningar",
+    "notifyHint": "När fönstret är i bakgrunden och något väntar på dig (godkännande, lösenord, värdnyckel, fråga) visas en systemavisering.",
+    "attention": "Låt appikonen studsa/blinka vid väntande förfrågningar",
+    "attentionHint": "Dock-ikonen studsar, aktivitetsfältets knapp blinkar eller fönstret får en brådskande markering tills du kommer tillbaka."
+  },
+  "noteSuggestionSetting": {
+    "label": "Anteckningsförslag",
+    "onDisconnect": "Föreslå anteckningsändringar när en flik stängs",
+    "onDisconnectHint": "Om kommandon har körts i en flik frågar stängningen AI:n om serveranteckningen ska uppdateras. Gäller från nästa stängning."
   },
   "voice": {
     "start": "Starta röstinmatning",
@@ -1519,8 +1621,8 @@
   "backup": {
     "title": "Krypterad säkerhetskopia",
     "intro": "Sparar alla dina Smart SSH-data i en krypterad fil och återställer dem senare, till exempel på en ny dator.",
-    "included": "Ingår: servrar, mappar, taggar, filterregler, serveranteckningar, AI-leverantörer, sparade inloggningsuppgifter (krypterade) och betrodda värdnycklar.",
-    "excluded": "Ingår inte: chatthistorik, användningsposter, enhetsinställningar och nyckelfiler på disken.",
+    "included": "Ingår: servrar, mappar, taggar, filterregler, serveranteckningar, AI-leverantörer, sparade inloggningsuppgifter (krypterade), betrodda värdnycklar och säkerhetsinställningar.",
+    "excluded": "Ingår inte: chatthistorik, användningsposter, övriga enhetsinställningar, MCP-token och nyckelfiler på disken.",
     "restoreInfo": "Återställning ersätter all data på den här enheten. Dina nuvarande data sparas först, och dina servrar flyttas till en daterad mapp.",
     "export": "Exportera säkerhetskopia…",
     "restore": "Återställ från säkerhetskopia…",
@@ -1571,6 +1673,21 @@
       "what": "Innehåll",
       "local": "Nu",
       "file": "Säkerhetskopia",
+      "security": {
+        "heading": "Den här säkerhetskopian ändrar dessa säkerhetsinställningar:",
+        "weaker": "svagare",
+        "on": "på",
+        "off": "av",
+        "unset": "standard",
+        "unknownProvider": "en okänd leverantör",
+        "providerNameInFile": "namn som anges i säkerhetskopian",
+        "unreadable": "Dina nuvarande säkerhetsinställningar kunde inte läsas och jämfördes därför inte. Varje inställning som den här säkerhetskopian ändrar eller tar bort visas som möjligen svagare.",
+        "entries_one": "{{count}} post",
+        "entries_other": "{{count}} poster",
+        "keys": {
+          "localServerTags": "Taggar för den lokala servern"
+        }
+      },
       "sessions": "Öppna sessioner som stängs: {{count}}",
       "safety": "Dina nuvarande data sparas först i {{dir}}. Dina servrar flyttas till en ny mapp med namnet “Previous data” med dagens datum.",
       "pickDirTitle": "Välj mapp för säkerhetskopian",
@@ -1590,7 +1707,7 @@
       "counts": "Återställt: {{servers}} servrar, {{groups}} mappar, {{rules}} regler, {{notes}} anteckningar, {{aiProviders}} AI-leverantörer.",
       "safety": "Säkerhetskopia av dina tidigare data: {{path}}",
       "folder": "Dina tidigare servrar finns i mappen “{{name}}”.",
-      "hostKeysPending": "De betrodda värdnycklarna kompletteras vid nästa start.",
+      "hostKeysRestart": "Starta om Smart SSH så att de återställda betrodda värdnycklarna börjar gälla. Tills dess nekas anslutningar till servrar.",
       "done": "Klart"
     },
     "errors": {
@@ -1598,6 +1715,7 @@
       "typo": "Koden innehåller ett skrivfel.",
       "notBackup": "Det här är inte en Smart SSH-säkerhetskopia. Serverlistor i ssh_config-format importeras från serverlistan.",
       "newerVersion": "Den här säkerhetskopian skapades av en nyare version av Smart SSH. Uppdatera appen och försök igen.",
+      "importChanged": "Dina data eller säkerhetsinställningar ändrades medan dialogrutan var öppen, så ingenting importerades. Välj filen igen och starta importen på nytt.",
       "failed": "Åtgärden misslyckades. Inget ändrades."
     }
   },
@@ -1654,5 +1772,18 @@
     "summaryFailed_other": "{{count}} misslyckade",
     "remaining": "{{time}} kvar",
     "mcpServerTitle": "MCP-server"
+  },
+  "noteDiff": {
+    "added": "Tillagd rad",
+    "removed": "Borttagen rad",
+    "changed": "Ändrad rad",
+    "moved": "flyttad",
+    "movedFromTo": "Flyttad från rad {{from}} till rad {{to}}",
+    "removedPart": "Borttaget",
+    "addedPart": "Tillagt",
+    "invisibleChar": "Osynligt tecken {{label}}",
+    "invisibleCharRun": "Osynligt tecken {{label}}, {{times}} gånger",
+    "invisibleMore": "{{times}} fler osynliga tecken",
+    "invisibleCount": "Osynliga tecken: {{n}}"
   }
 }

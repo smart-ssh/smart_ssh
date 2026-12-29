@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { THIRD_PARTY_NOTICES_MARKER } from "../../src/lib/thirdPartyNoticesMarker";
 import { expect, openSettings, test } from "../support/app";
 import { populated, server } from "../support/data";
-import { expectNoClippedText, expectTabOrderFollowsVisualOrder, expectUsable } from "../support/layout";
+import { expectNoClippedText, expectTabOrderFollowsVisualOrder } from "../support/layout";
 import { NOTE_COMMANDS, openNotes } from "../support/notes";
 
 const LONG_PATH = `/home/someone-with-a-long-name/.local/share/smart-ssh/${"nested-directory/".repeat(8)}smart-ssh.db`;
@@ -31,19 +31,16 @@ const longContent = () => ({
   },
 });
 
-test("settings: focus starts on the active category, Escape closes and focus returns to the trigger", async ({ app }) => {
+test("settings: focus starts on the active category, Escape does not leave the view", async ({ app }) => {
   await app.launch(populated());
   const page = app.page;
-  const trigger = page.getByRole("button", { name: "Settings", exact: true });
-  await trigger.focus();
-  const dialog = await openSettings(page);
-  await expect(dialog.locator("nav button[aria-current=page]")).toBeFocused();
+  const view = await openSettings(page);
+  await expect(view.locator("nav button[aria-current=page]")).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-  await expect(trigger).toBeFocused();
+  await expect(view).toBeVisible();
 });
 
-test("settings: arrow keys move through the category list, Enter opens, Escape closes", async ({ app }) => {
+test("settings: arrow keys move through the category list, Enter opens", async ({ app }) => {
   await app.launch(populated());
   const page = app.page;
   const dialog = await openSettings(page);
@@ -56,24 +53,19 @@ test("settings: arrow keys move through the category list, Enter opens, Escape c
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(rows.nth(1)).toHaveAttribute("aria-current", "page");
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
 });
 
-test("settings: Tab stays inside the dialog", async ({ app }) => {
+test("settings: no modal is mounted and the drag layer is absent; a dialog from inside brings it back", async ({ app }) => {
+  await page404(app);
   await app.launch(populated());
   const page = app.page;
-  const dialog = await openSettings(page, "Display & Language");
-  const inside = () => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'));
-  for (let i = 0; i < 25; i++) {
-    await page.keyboard.press("Tab");
-    expect(await inside()).toBe(true);
-  }
-  for (let i = 0; i < 25; i++) {
-    await page.keyboard.press("Shift+Tab");
-    expect(await inside()).toBe(true);
-  }
-  await expect(dialog).toBeVisible();
+  const view = await openSettings(page, "About");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByTestId("titlebar-drag-layer")).toHaveCount(0);
+  await expect(view.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
+  await view.getByRole("button", { name: "Third-party licenses", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Third-party licenses" })).toBeVisible();
+  await expect(page.getByTestId("titlebar-drag-layer")).toHaveCount(1);
 });
 
 test("settings: the licenses dialog closes with Escape alone and returns focus to its button", async ({ app }) => {
@@ -146,7 +138,6 @@ test("settings: long values neither stick out nor get cut off, in every category
     await categories.nth(i).click();
     await expectNoClippedText(dialog.locator("nav ~ div"));
   }
-  await expectUsable(dialog.getByRole("button", { name: "Close", exact: true }));
 });
 
 test("notes: Tab order, long note and history at both sizes", async ({ app }) => {

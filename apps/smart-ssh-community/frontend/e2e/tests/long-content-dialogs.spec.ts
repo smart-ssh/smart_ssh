@@ -61,7 +61,8 @@ test("note diff preview: the diff scrolls, title and decision buttons stay usabl
   const card = page.locator("div.bg-surface-raised", { has: title });
   const reject = card.getByRole("button", { name: "Reject", exact: true });
   const apply = card.getByRole("button", { name: "Apply", exact: true });
-  const diffLine = card.getByText("line 119: changed");
+  // A changed line is rendered as segments (only the differing part is marked).
+  const diffLine = card.getByText("line 119: ");
 
   await expectUsable(title);
   await expectUsable(reject);

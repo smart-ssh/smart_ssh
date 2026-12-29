@@ -29,10 +29,18 @@
 //! Teil 1): beide Funktionen hier loggen strukturiert, BEVOR der Dialog
 //! erscheint — der 0047-B1-Logger läuft bereits als Allererstes in
 //! `crate::run`, dieser Dialog ist die zusätzliche, sichtbare Ergänzung,
-//! nicht der Ersatz.
+//! nicht der Ersatz. Ausnahme: die Prüfung des Datenverzeichnisses
+//! (`resolve_data_dir_or_exit`) läuft vor dem Logger (er schreibt unter das
+//! Datenverzeichnis) und schreibt stattdessen nach stderr (Spec 0059 §1,
+//! #1794).
+
+#![allow(clippy::disallowed_methods, clippy::disallowed_types)] // start-up dialogs run before the Tauri runtime
 
 #[cfg(not(target_os = "android"))]
 use rfd::{MessageButtons, MessageDialog, MessageLevel};
+
+#[cfg(not(target_os = "android"))]
+use crate::native_dialog::native_description;
 
 // Android (Spec 0114): `rfd` has no Android backend. Fatal errors are logged
 // (the log names the cause) and the process exits; warnings and notices are
@@ -104,7 +112,7 @@ pub fn show_fatal_error_and_exit(title: &str, message: &str) -> ! {
     tracing::error!(title, message, "showing fatal startup error dialog");
     MessageDialog::new()
         .set_title(title)
-        .set_description(message)
+        .set_description(native_description(message))
         .set_level(MessageLevel::Error)
         .set_buttons(MessageButtons::Ok)
         .show();
@@ -151,7 +159,7 @@ pub fn show_warning(title: &str, message: &str) {
     tracing::warn!(title, message, "showing non-fatal startup warning dialog");
     MessageDialog::new()
         .set_title(title)
-        .set_description(message)
+        .set_description(native_description(message))
         .set_level(MessageLevel::Warning)
         .set_buttons(MessageButtons::Ok)
         .show();
@@ -201,7 +209,7 @@ pub fn ask(
     };
     let result = MessageDialog::new()
         .set_title(title)
-        .set_description(message)
+        .set_description(native_description(message))
         .set_level(MessageLevel::Warning)
         .set_buttons(buttons)
         .show();
@@ -224,7 +232,7 @@ pub fn show_info(title: &str, message: &str) {
     tracing::info!(title, message, "showing startup info dialog");
     MessageDialog::new()
         .set_title(title)
-        .set_description(message)
+        .set_description(native_description(message))
         .set_level(MessageLevel::Info)
         .set_buttons(MessageButtons::Ok)
         .show();
@@ -232,7 +240,7 @@ pub fn show_info(title: &str, message: &str) {
 
 /// Spec 0071, A11a/A11b: EINE Sprachwahl für ALLE Startdialoge dieses
 /// Programmlaufs — hier, an der einzigen Stelle, die tatsächlich die
-/// Umgebung liest. Die Entscheidungslogik selbst ist rein und liegt in
+/// Umgebung und die Anzeigesprache des Betriebssystems liest. Die Entscheidungslogik selbst ist rein und liegt in
 /// `startup_error_messages` (A11c). Würde jeder Dialog seine Sprache
 /// selbst bestimmen, zeigte ein englischsprachiges System bei einem
 /// DB-Fehler Deutsch und bei einem Schlüsselbund-Fehler Englisch.
@@ -249,13 +257,15 @@ pub(crate) fn startup_language() -> app_logic::startup_error_messages::Language 
             lc_messages.as_deref(),
             lang.as_deref(),
         ),
+        tauri_plugin_os::locale().as_deref(),
     )
 }
 
 /// Issue #1313: decides the data directory from the command line, the
 /// environment or the pointer file. An unusable choice shows the startup
 /// error window and ends the process; the default directory is never used
-/// as a fallback.
+/// as a fallback. The refusal is written to stderr (sanitised) before the
+/// window appears, since no logger exists yet.
 pub(crate) fn resolve_data_dir_or_exit(
     language: app_logic::startup_error_messages::Language,
 ) -> &'static persistence_sqlite::ResolvedDataDir {
@@ -264,6 +274,16 @@ pub(crate) fn resolve_data_dir_or_exit(
     ) {
         Ok(resolved) => resolved,
         Err(err) => {
+            // No subscriber exists yet (the logger writes below the data
+            // directory), so the failure goes to stderr instead (issue #1794).
+            // Best effort: a closed stderr (EPIPE) must not panic and
+            // suppress the dialog.
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr(),
+                "{}",
+                app_logic::data_dir_error_messages::data_dir_refusal_log_line(&err)
+            );
             let text = app_logic::data_dir_error_messages::data_dir_failure_text(&err, language);
             show_fatal_error_and_exit(&text.title, &text.message)
         }

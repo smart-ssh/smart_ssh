@@ -2,13 +2,15 @@
 //!
 //! A provider only implements [`FrameHandler`]: how a frame is parsed and how
 //! the stream is finalised. The loop owns everything else: the content
-//! deadline (issue #694), transport errors, the inactivity timeout and the
-//! abrupt end of stream.
+//! deadline (issue #694, [`SSE_INACTIVITY_TIMEOUT`] without a content frame
+//! ends the stream with a timeout error), transport errors and the abrupt end
+//! of stream.
 //!
 //! The withheld-tool-call rule (Spec 0065 / ADR 0056, security invariant 5)
-//! lives in the handlers' `finalize`: the loop always calls it with
-//! `abrupt = true` when the connection ends without the handler having
-//! reported a terminal frame.
+//! lives in the handlers' `finalize`: the loop calls it with `abrupt = true`
+//! when the connection ends without the handler having reported a terminal
+//! frame. A transport or timeout error ends the stream with an error event
+//! and never calls `finalize`, so no pending tool call is released.
 
 use std::collections::VecDeque;
 use std::pin::Pin;
@@ -29,8 +31,9 @@ pub(crate) trait FrameHandler {
     type Event: From<AiEvent> + Send + 'static;
 
     /// Feeds one frame; returns the events it produced. If the frame was
-    /// terminal, the handler has finalised itself (for the non-abrupt case)
-    /// and [`FrameHandler::is_finished`] returns `true` afterwards.
+    /// terminal, the handler has finalised itself (for a terminal frame) or,
+    /// for a terminal in-stream error, never releases its pending tool calls;
+    /// [`FrameHandler::is_finished`] returns `true` afterwards.
     fn on_frame(&mut self, frame: &SseFrame) -> Vec<Self::Event>;
 
     /// `true` once a terminal frame (or a terminal in-stream error) was seen.

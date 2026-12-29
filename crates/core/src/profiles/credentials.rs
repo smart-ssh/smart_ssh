@@ -25,11 +25,11 @@ pub const INVISIBLE_CREDENTIAL_EDGE_CHARS: &[char] = &[
 /// Spec 0073: die **eine** Trim-Semantik für Zugangsdaten-Werte.
 ///
 /// Entfernt am Anfang und am Ende alles, was `char::is_whitespace()`
-/// erfüllt (das ist wörtlich das bisherige Verhalten von `str::trim`),
+/// erfüllt (genau das tut `str::trim`),
 /// **und** zusätzlich die unsichtbaren Zeichen aus
 /// [`INVISIBLE_CREDENTIAL_EDGE_CHARS`]. Die beiden Bedingungen sind
-/// ODER-verknüpft, damit diese Fassung per Konstruktion nicht *weniger*
-/// bereinigen kann als der bisherige `.trim()` (Spec 0073, I3).
+/// ODER-verknüpft, damit dieser Helfer per Konstruktion nicht *weniger*
+/// bereinigen kann als `.trim()` (Spec 0073, I3).
 ///
 /// **Nur die Ränder** (A2, I1): Innerhalb des verbleibenden Wertes wird
 /// kein Zeichen angefasst und nichts normalisiert — ein Secret ist eine
@@ -58,13 +58,10 @@ pub fn trim_credential_value(value: &str) -> String {
 /// übersetzt ihn über `errorCodes.ts`, statt den englischen `Display`-Text
 /// der `keyring`-Crate durchzureichen.
 ///
-/// **Hier und nicht in `app-logic`**, obwohl die übrigen Frontend-Codes dort
-/// als Konstanten liegen: Diesen Code vergeben **zwei** Schichten —
-/// `app-logic` für die Wege über `keychain_aware_credential_error` (A1) und
-/// `ssh::SshError::code` für die Verbindungskette (A4). Ein zweites
-/// Zeichenketten-Literal in `core` könnte vom ersten abdriften, ohne dass
-/// irgendwo etwas scheitert; der Code ist aber genau dann wertlos, wenn er
-/// sich unterscheidet. `app-logic` re-exportiert ihn.
+/// Seit Spec 0101, A9.1 vergeben weder `secret_store_error` noch
+/// `ssh::SshError::code` diesen Code noch; beide liefern
+/// [`SECRET_STORE_FAILED`]. Die Konstante bleibt, weil das Frontend den Code
+/// weiter kennt (`errorCodes.ts`) und `app-logic` ihn re-exportiert.
 ///
 /// **Nicht [`CredentialError::Backend`]s Nutzlast anhängen** (Spec 0098 A5):
 /// Der Code *ersetzt* den Bibliothekstext, er ergänzt ihn nicht.
@@ -81,10 +78,9 @@ pub const KEYCHAIN_ACCESS_FAILED: &str = "KEYCHAIN_ACCESS_FAILED";
 /// stellungen, wo es nichts zu reparieren gibt, während die eigentliche
 /// Ursache (Datenbank nicht schreibbar, Platte voll) ungenannt bliebe.
 ///
-/// **Hier und nicht in `app-logic`**, aus demselben Grund wie bei
-/// [`KEYCHAIN_ACCESS_FAILED`]: Zwei Schichten vergeben ihn — `app-logic`
-/// für die Kommandowege und [`crate::ssh::SshError::code`] für die
-/// Verbindungskette (§1, „Zweiter Weg zum Frontend"). Ein zweites Literal
+/// **Hier und nicht in `app-logic`**, weil zwei Schichten ihn vergeben —
+/// `app-logic` für die Kommandowege und [`crate::ssh::SshError::code`] für
+/// die Verbindungskette (§1, „Zweiter Weg zum Frontend"). Ein zweites Literal
 /// könnte abdriften, ohne dass irgendwo etwas scheitert.
 ///
 /// Der Code **hängt nicht am Zustand des Schlüsselbunds** (A9.1): Es gibt
@@ -118,6 +114,7 @@ pub const MCP_TOKEN_MARKER_KEY_REF: &str = "mcp:token-marker-key";
 /// Fehler eines [`CredentialStore`]-Zugriffs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CredentialError {
+    /// No secret is stored for the reference.
     NotFound(CredentialRef),
     /// Backend-spezifischer Fehler (z. B. OS-Keychain verweigert Zugriff).
     /// Nur die Fehlermeldung, nie ein Secret-Wert.
@@ -137,19 +134,24 @@ impl fmt::Display for CredentialError {
 
 impl std::error::Error for CredentialError {}
 
+/// Result type of a [`CredentialStore`] access.
 pub type CredentialResult<T> = Result<T, CredentialError>;
 
 /// Zugriff auf die eigentlichen Secret-Werte hinter einer [`CredentialRef`]
 /// (Spec 0003, Abschnitt 4). Die lokale DB kennt nur die opaken
 /// `CredentialRef`-Strings; das eigentliche Secret kommt ausschließlich über
-/// diesen Trait aus dem OS-Keychain (`keyring`-Crate, s. Spec 0001).
+/// diesen Trait aus dem Secret-Speicher (Spec 0101; die Implementierungen
+/// liegen in `persistence-sqlite` und `credentials-keyring`).
 ///
 /// Als Trait modelliert (analog zu `PolicyStore` in Spec 0002), damit Tests
 /// eine In-Memory-Implementierung nutzen können, ohne einen echten
-/// OS-Keychain zu brauchen.
+/// OS-Keychain bzw. Datenbank zu brauchen.
 pub trait CredentialStore {
+    /// Reads the secret behind `r`; [`CredentialError::NotFound`] if none is stored.
     fn get(&self, r: &CredentialRef) -> CredentialResult<SecretString>;
+    /// Stores (or overwrites) the secret behind `r`.
     fn set(&self, r: &CredentialRef, value: SecretString) -> CredentialResult<()>;
+    /// Removes the secret behind `r`.
     fn delete(&self, r: &CredentialRef) -> CredentialResult<()>;
 }
 
@@ -163,7 +165,7 @@ mod tests {
         assert_eq!(trim_credential_value("sk-ant-secret"), "sk-ant-secret");
     }
 
-    // Spec 0073, T2: das bisherige `str::trim`-Verhalten bleibt erhalten —
+    // Spec 0073, T2: das `str::trim`-Verhalten bleibt erhalten —
     // Leerzeichen, Tabs, `\r` und `\n` am Rand fallen weg (I3).
     #[test]
     fn test_t2_whitespace_is_still_trimmed() {

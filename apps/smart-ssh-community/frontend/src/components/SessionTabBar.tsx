@@ -17,14 +17,16 @@ interface SessionTabBarProps {
   onRequestClose: (sessionId: string) => void;
   /** Issue #657: opens an additional session to the tab's server. */
   onNewSession?: (server: { id: string; name: string }) => void;
+  /** Issue #1628: bumped on every session choice in the tab overview menu, so the tab is scrolled into view even when it is already active. */
+  revealRequest?: number;
 }
 
 /**
  * Spec 0017, Abschnitt 3: ein Tab pro offener Session (Servername,
  * bei MCP-Tabs "<Client> @ <Server>" samt MCP-Abzeichen, Spec 0104,
  * Statuspunkt, Schließen-Button), plus ein "+"-Button am Ende, der die
- * Verbinden-Ansicht öffnet. Die frühere "Übersicht"-Kachel gibt es nicht
- * mehr: "Verbinden" in der Titelleiste (`AppHeader`) führt zur Übersicht.
+ * Verbinden-Ansicht öffnet. Zur Übersicht führt "Verbinden" in der
+ * Titelleiste (`AppHeader`).
  *
  * **Kein `data-tauri-drag-region`** auf den Tabs/Buttons selbst (Spec 0014,
  * Abschnitt 5 / Spec 0017, Abschnitt 3) — die bleiben klickbar statt das
@@ -36,7 +38,7 @@ interface SessionTabBarProps {
  * "Loch" machen, sobald mindestens ein Tab existiert — nicht nur die
  * Buttons selbst.
  */
-export function SessionTabBar({ tabs, activeSessionId, onSwitch, onRequestClose, onOpenConnect, onNewSession }: SessionTabBarProps) {
+export function SessionTabBar({ tabs, activeSessionId, onSwitch, onRequestClose, onOpenConnect, onNewSession, revealRequest = 0 }: SessionTabBarProps) {
   const { t } = useTranslation();
   // Roving Tab stop (docs/ui-guidelines.md, "Keyboard"): the strip is one Tab
   // stop; arrow keys, Home and End move between the tabs. `focused` follows the
@@ -78,6 +80,12 @@ export function SessionTabBar({ tabs, activeSessionId, onSwitch, onRequestClose,
       ro?.disconnect();
     };
   }, [hasTabs, tabs.length]);
+  // Issue #1628: a session chosen elsewhere (tab overview dropdown) is scrolled into view.
+  useEffect(() => {
+    if (!activeSessionId) return;
+    const el = stripRef.current?.querySelector<HTMLElement>(`[data-session-tab="${CSS.escape(activeSessionId)}"]`);
+    el?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+  }, [activeSessionId, revealRequest]);
   const fade = `${overflow.start ? "transparent, currentColor 1.5rem" : "currentColor, currentColor"}, ${overflow.end ? "currentColor calc(100% - 1.5rem), transparent" : "currentColor, currentColor"}`;
   const mask = overflow.start || overflow.end ? `linear-gradient(to right, ${fade})` : undefined;
   if (tabs.length === 0) return null;
@@ -142,6 +150,7 @@ export function SessionTabBar({ tabs, activeSessionId, onSwitch, onRequestClose,
         return (
           <div
             key={tab.sessionId}
+            data-session-tab={tab.sessionId}
             data-tauri-drag-region
             onContextMenu={
               onNewSession && !tab.mcp

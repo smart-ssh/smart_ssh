@@ -17,7 +17,10 @@ use serde::Deserialize;
 use ssh_manager_core::sync::lock_tolerating_poison;
 
 use crate::parakeet::split_chunks;
-use crate::transcribe::{strip_non_speech, TranscribeError, TranscribeSession, Transcriber};
+use crate::transcribe::{
+    argmax, load_session, new_environment, ort_err, strip_non_speech, TranscribeError,
+    TranscribeSession, Transcriber,
+};
 use mel::{MelFrontEnd, N_FRAMES};
 
 pub(crate) const ENCODER: &str = "encoder_model_int8.onnx";
@@ -30,9 +33,10 @@ pub(crate) const CONFIG: &str = "config.json";
 const MIN_SAMPLES: usize = crate::TARGET_RATE as usize / 10;
 /// Whisper's own hard limit on decoder positions.
 const MAX_TARGET_POSITIONS: usize = 448;
-/// Segments Whisper itself considers non-speech when the no-speech
-/// probability is above this and the text is improbable.
+/// A chunk is dropped as non-speech when the no-speech probability is above
+/// this and the text is improbable ([`LOW_AVG_LOGPROB`]), as Whisper does.
 const NO_SPEECH_THRESHOLD: f32 = 0.6;
+/// Average log-probability below which the text counts as improbable.
 const LOW_AVG_LOGPROB: f32 = -1.0;
 
 /// Languages Whisper knows: ISO code and English name (both are accepted as
@@ -250,11 +254,6 @@ impl Specials {
     }
 }
 
-fn ort_err(e: ort::Error) -> TranscribeError {
-    tracing::error!(error = %e, "speech model inference failed");
-    TranscribeError
-}
-
 /// Recognition on the Whisper files in a model directory.
 #[derive(Default)]
 pub struct WhisperTranscriber;
@@ -280,20 +279,8 @@ impl Transcriber for WhisperTranscriber {
         let tokens = Tokens::parse(&read(VOCAB)?).ok_or(TranscribeError)?;
         let specials =
             Specials::parse(&read(ADDED_TOKENS)?, config.eos_token_id).ok_or(TranscribeError)?;
-        let env = ort::environment::init()
-            .with_telemetry(false)
-            .build()
-            .map_err(ort_err)?;
-        let load = |name: &str| -> Result<Session, TranscribeError> {
-            let threads = std::thread::available_parallelism()
-                .map(|n| n.get().min(8))
-                .unwrap_or(4);
-            let build = || -> ort::Result<Session> {
-                let mut builder = Session::builder(&env)?.with_intra_threads(threads)?;
-                builder.commit_from_file(model.join(name))
-            };
-            build().map_err(ort_err)
-        };
+        let env = new_environment()?;
+        let load = |name: &str| load_session(&env, &model.join(name));
         Ok(Some(Box::new(WhisperSession {
             mel: MelFrontEnd::new(config.num_mel_bins),
             encoder: Mutex::new(load(ENCODER)?),
@@ -337,20 +324,6 @@ fn trim_repetition(out: &mut Vec<i64>) -> bool {
         }
     }
     false
-}
-
-fn argmax(values: &[f32]) -> usize {
-    values
-        .iter()
-        .enumerate()
-        .fold((0, f32::NEG_INFINITY), |best, (i, &v)| {
-            if v > best.1 {
-                (i, v)
-            } else {
-                best
-            }
-        })
-        .0
 }
 
 /// `ln(softmax(logits)[i])`.
@@ -463,9 +436,10 @@ impl WhisperSession {
         Ok(self.tokens.decode(&out).trim().to_owned())
     }
 
-    /// Masks tokens that must not be produced: everything from the end-of-text
-    /// token up (specials and timestamps, except end-of-text itself, which
-    /// stays allowed after the first token), the model's own suppress lists.
+    /// Masks tokens that must not be produced: everything above the
+    /// end-of-text token (specials and timestamps; end-of-text itself stays
+    /// allowed) and the model's own suppress lists, the begin list only for
+    /// the first token (`first`).
     fn suppress(&self, logits: &mut [f32], first: bool) {
         let eot = self.specials.eot as usize;
         for (i, l) in logits.iter_mut().enumerate() {

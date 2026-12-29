@@ -25,6 +25,9 @@ export type ApiModule = typeof import("../api/api");
 /** Success-path defaults for calls that screens make on mount or on a click. */
 function defaultImplementations(): Partial<Record<keyof ApiModule, unknown>> {
   return {
+    sessionCapabilities: vi.fn(() =>
+      Promise.resolve({ shell: "unknown", exec: true, sftp: true, sftpViaExec: false, fileTransferOnly: false }),
+    ),
     getChatHistory: vi.fn(() => Promise.resolve([])),
     listServers: vi.fn(() => Promise.resolve([])),
     getKeychainService: vi.fn(() => Promise.resolve("Smart SSH")),
@@ -34,10 +37,11 @@ function defaultImplementations(): Partial<Record<keyof ApiModule, unknown>> {
     listPromptHistory: vi.fn(() => Promise.resolve([])),
     startNewChat: vi.fn(() => Promise.resolve("new-chat-id")),
     explainConfirmation: vi.fn(() =>
-      Promise.resolve({ segments: [], suggestions: [] }),
+      Promise.resolve({ segments: [], suggestions: [], outgoingPreview: null, outgoingPreviewToken: null }),
     ),
     continueTruncatedResponse: vi.fn(() => Promise.resolve()),
     respondToAction: vi.fn(() => Promise.resolve()),
+    commandDisplayLayout: vi.fn(() => Promise.resolve(null)),
     sendChatMessage: vi.fn(() => Promise.resolve()),
     stopAutoContinuation: vi.fn(() => Promise.resolve()),
   };

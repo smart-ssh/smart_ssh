@@ -4,19 +4,17 @@
 //!
 //! `impl EventEmitter for tauri::AppHandle` wäre dort verboten (Orphan-Rule:
 //! weder der Trait noch `AppHandle` sind in `app-shell` definiert) — dieser
-//! Newtype IST in `app-shell` definiert, das genügt der Regel. Inhaltlich
-//! unverändert gegenüber der vorherigen Impl (nur verschoben, s. Spec 0084
-//! A7).
+//! Newtype IST in `app-shell` definiert, das genügt der Regel.
 
 use app_logic::events::EventEmitter;
 
+/// [`EventEmitter`] that forwards events to the frontend through the app handle.
 pub struct TauriEventEmitter<R: tauri::Runtime = tauri::Wry>(pub tauri::AppHandle<R>);
 
 impl<R: tauri::Runtime> EventEmitter for TauriEventEmitter<R> {
     fn emit_event(&self, event: &str, payload: serde_json::Value) {
-        // s. vorherige `impl EventEmitter for tauri::AppHandle` in
-        // `events.rs` — dieselbe Begründung (kein harter Fehler bei
-        // herunterfahrender App), nur der Ort hat sich geändert.
+        // A failed emit (e.g. while the app shuts down) is logged, not
+        // propagated: the emitter trait has no error channel.
         if let Err(err) = tauri::Emitter::emit(&self.0, event, payload) {
             eprintln!("Event '{event}' konnte nicht gesendet werden: {err}");
         }

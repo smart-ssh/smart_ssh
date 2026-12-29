@@ -1,0 +1,140 @@
+# ADR 0167 — Destructive SQL is rated red anywhere in a command
+
+## Status
+
+Accepted
+
+Betrifft: Spec 0026, Issue #1725
+
+## Problem
+
+`drop database`, `drop schema`, `drop table` and `truncate table` destroy
+data, but the classifier only sees the command text, not which program runs
+the SQL. A first version required one of 14 SQL client words in the same
+command. That missed `mysqlsh`, `cockroach sql`, `trino`, `beeline` and every
+client nobody listed, and it rated `grep -i 'drop table' mysql.log` red.
+
+## Decision
+
+1. The statement is matched anywhere in a command, without regard to a
+   client (comments may replace whitespace: `DROP/**/DATABASE`).
+2. The statement is matched once on the unsplit text, so quoting, `;` inside
+   a statement or SQL comments (`/* */`, `-- …`, `# …` up to the newline)
+   cannot hide it.
+3. The only exemption is a command made purely of read pieces. The text is
+   split naively on `;`, `&`, `|` and newline (also inside quotes, in `|&`
+   and `2>&1`); every non-empty piece must start (after sudo/wrapper
+   resolution) with a search or read tool: `grep`, `egrep`, `fgrep`, `zgrep`,
+   `rg`, `ag`, `ack`, `less`, `more`, `cat`, `zcat`, `head`, `tail`, `bat`,
+   `awk`, `gawk`, `sed -n`. The naive split can only turn an exemption into a
+   rating, never the reverse.
+4. Process substitution (`>(`, `<(`, `=(`) anywhere in the text removes the
+   exemption, because it can feed the statement to a client from inside a
+   read piece (`cat <<< "drop table t" > >(psql)`). The check is a plain
+   substring match on those three sequences, so it also rates harmless reads
+   red: `grep 'drop table' <(zcat dump.gz)`, or any read command whose
+   argument (e.g. an awk program) contains such a sequence (accepted false
+   positives).
+5. `dd of=` is red for any path with a `dev/` component (`of=/../dev/sdb`,
+   `of=//dev/sdb`); a text check cannot resolve `..`, so it errs towards asking.
+   The server-axis patterns are also matched on the quote- and backslash-free form of the
+   command, so quotes and backslashes inside a word (`fi"nd"`, `zfs
+   des\troy`, `drop\ table t`) do not hide it. A redirection operator written
+   directly after an option or sub-command (`<`, `>`, `&>`) ends the word like a
+   blank does. A relative `of=` target of `dd` is red when a `cd`/`pushd` of the
+   command, or of an enclosing command whose `-c` or runner code contains the
+   `dd`, leads into a path with a component named `dev` (also behind `builtin`,
+   an assignment or a bare `cd` after `HOME=` was set); `~/dev/project` is an
+   accepted false positive. The archive/transfer check also resolves its
+   arguments against the `cd` targets and the `-C`/`--directory` option, and
+   knows the secret directories `.azure`, `.terraform.d`, `.config/gcloud`. It
+   reads the directory option in its glued, cluster and long-prefix spellings,
+   resolves repeated relative `-C` options against each other, matches relative
+   glob words (`.s*`) component by component and ignores trailing `/.`.
+
+- Accepted false positives of the every-piece rule: `grep -i 'drop table'
+  a.sql; ls`, `grep -E 'drop table|truncate table' x.sql`, `grep … | wc -l`,
+  `grep … 2>&1` are rated red.
+- Out of scope, still false negatives: `sed` command `e`, `LESSOPEN`,
+  writing the statement to a file and then `psql -f`. `awk`
+  with `system()` or `print | "psql"` is red only when the statement is in the
+  same argument (covered by
+  `awk_system_and_pipe_to_client_with_statement_are_red`); a client started by
+  a read tool that inherits the statement on stdin is not detected.
+
+## Accepted consequences
+
+Mentioning a statement is rated like running it: `echo "drop table t" > f`,
+`git commit -m "drop table x"`, editor calls with the text, and
+`bash -c "grep 'drop table' f"`-style wrappers ask for confirmation. Not
+rated: `$(printf …)`-built statements, `truncate <table>`, `mysqladmin drop`
+and `dropdb` (no `drop table` text).
+
+## Known gaps (follow-up)
+
+Text forms that still evade the statement match and are tracked in a
+follow-up issue: nested and MySQL-versioned SQL comments (`DROP /* a /* b */ c
+*/ TABLE t`, `/*!50000DROP*/ TABLE t`), `$'…'` ANSI-C quoting (`psql -c
+$'DROP\tTABLE t'`), `\r` line ends, and shell expansions (parameter, command, brace, glob) inside any word the patterns look at.
+Three further classes were found in review and are not matched either: a
+pager option or environment of a tool in the read-tool exemption, an option
+cluster of `sgdisk` after the zap letter, and `g`-prefixed GNU tool names. The
+filter engine still applies to all of them.
+
+## `find -delete`
+
+Its pattern is anchored to the command word `find` (optionally
+path-qualified) and looks for `-delete` as a later whole argument, so
+`grep -- -delete notes.txt` and `find . -name '*.log'` stay unrated.
+
+Working-directory classes before a relative `dd` target that are not followed
+(the `dd` is then not rated red): a `cd` whose target cannot be determined
+followed by further `cd` steps, a `cd` variable set indirectly (in an outer
+shell, through a two-argument `cd` or `eval`), and the working-directory
+options of `env` and `sudo`; also tilde and `/proc` spellings of the current
+directory as the `of=` target. Redirection forms handled by the shared filter
+lexer/resolver (a combined output redirection between a command and its
+sub-command in a later chain segment, a redirection glued to the command word
+behind a wrapper) are tracked in their own follow-up issue. The filter engine
+still applies to all of them.
+
+The secret-directory archive check reads its directory words without removing
+shell redirections, except in the window of a dash-less `tar` bundle. A
+redirection placed before the directory value of a dashed `-C` / `--directory`
+option, or between `cd` and its operand, can hide that value from the check;
+the same holds for a redirection between `tar` and its dash-less bundle. These
+spellings are tracked in the same follow-up. The filter engine still applies
+to them.
+
+Archive/transfer commands that pack a whole credential directory are followed
+through `cd` steps and `tar` directory options (`-C`, `--directory`, option
+clusters, old-style bundles without a dash). The check is deliberately broad
+and asks rather than emulating the shell:
+
+- Any word with a bracket expression (class, negation, range) asks when it is
+  relative to a `cd`/`-C` base; an absolute word with a bracket segment matches
+  every secret directory name of that depth.
+- Only `tar` takes a bundle without a dash; it reads as many following words
+  as a possible argument as the bundle has letters (`tar czf x.tgz f1 … f10`
+  stays unrated; `scp`, `rsync`, `zip` have no such bundle). The window is
+  counted only while every word is a plain literal (letters and digits, Unicode ones included, and
+  `_ - . / , + : @ % =`, not part of a redirection, no expansion, no unusual
+  blank, not the start of a new stage). From the first word that is not,
+  every following word is read as a possible directory: parenthesised glob
+  groups and qualifiers, redirection forms (`>|`, `>&|`), zsh extended-glob
+  characters and the like are not emulated one by one. This costs a few extra
+  credential notices for `tar` with globs or redirections; plain `tar` with
+  many literal file names stays free of them. A dashed cluster
+  reads only the next word; GNU `tar` rejects a dashed cluster with several
+  argument letters before `C`, so there is nothing further to follow.
+- The check follows at most 512 candidate base directories (repeated relative
+  `-C`) and has one work budget for the whole command (path normalisation is
+  charged at its real cost); either limit exhausted makes the command ask.
+
+Not followed: working-directory changes through `cd -`/`OLDPWD`, `CDPATH`, and
+a `HOME` set at run time (also for the relative `dd` target, and beyond the
+`cd`-step limit); `tar` options from the environment (`TAR_OPTIONS`);
+`bsdtar`'s own option spellings; brace expansion; and shell-option globbing
+(`dotglob`, `extglob`) for archives; zsh glob qualifiers (`*(D)`, `.ssh(/)`)
+and zsh-specific glob syntax for archives. The filter engine still applies to all of
+them.

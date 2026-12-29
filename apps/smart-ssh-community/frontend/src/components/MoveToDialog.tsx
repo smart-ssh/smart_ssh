@@ -3,7 +3,7 @@
 // goes through the same `onMove` (→ `performMove`) as a drop.
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { buildGroupTree, type GroupTreeNode } from "../lib/groupTree";
+import { flattenGroupOptions } from "../lib/groupTree";
 import { classifyDrop, type DragItem, type DropTarget } from "../lib/treeDrag";
 import type { GroupDto, ServerDto } from "../api/types";
 import { Button, DialogFrame, Icon } from "./ui";
@@ -18,20 +18,10 @@ interface Props {
   onClose: () => void;
 }
 
-function flatten(nodes: GroupTreeNode[], depth: number, out: { group: GroupDto; depth: number }[]) {
-  for (const n of nodes) {
-    out.push({ group: n.group, depth });
-    flatten(n.children, depth + 1, out);
-  }
-  return out;
-}
-
 export function MoveToDialog({ item, groups, servers, onMove, onKeepAsRegular, onClose }: Props) {
   const { t } = useTranslation();
-  const entries = useMemo(
-    () => flatten(buildGroupTree(groups, servers, []).roots, 0, []),
-    [groups, servers],
-  );
+  // Groups with a missing parent are listed at depth 0, like in the other group pickers.
+  const entries = useMemo(() => flattenGroupOptions(groups), [groups]);
   const choose = (target: DropTarget) => {
     onClose();
     onMove(item, target);
@@ -39,11 +29,13 @@ export function MoveToDialog({ item, groups, servers, onMove, onKeepAsRegular, o
   const optionClass =
     "flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg hover:bg-surface-raised focus-ring-flush disabled:opacity-40 disabled:hover:bg-transparent";
   const disabledFor = (target: DropTarget) => classifyDrop(item, target, groups, servers) !== "valid";
-  // The item's present location: its server's group, or a group's parent.
-  const currentParentId =
+  // The item's present location: its server's group, or a group's parent. A
+  // parent that is not a known group counts as the top level (as in the list).
+  const rawParentId =
     item.kind === "server"
       ? (servers.find((s) => s.id === item.id)?.groupId ?? null)
       : (groups.find((g) => g.id === item.id)?.parentId ?? null);
+  const currentParentId = rawParentId !== null && groups.some((g) => g.id === rawParentId) ? rawParentId : null;
   const currentMarker = (groupId: string | null) =>
     groupId === currentParentId ? (
       <span className="ml-auto shrink-0 font-mono text-xs text-fg-subtle">{t("treeDrag.current")}</span>

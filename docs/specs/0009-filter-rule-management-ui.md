@@ -23,6 +23,16 @@ alle).
 Muster werden beim Speichern geprüft (Spec 0077): Eine Regel mit einem Muster,
 das sich nicht übersetzen lässt, wird nicht gespeichert.
 
+Auch der Geltungsbereich wird beim Speichern geprüft: Eine Regel für einen
+Server, den es nicht (mehr) gibt, wird beim Anlegen und beim Ändern abgelehnt
+und nicht gespeichert; die Oberfläche nennt den Grund und rät, einen anderen
+Server oder Geltungsbereich zu wählen. Die Prüfung gilt für jeden Weg, eine
+Regel zu speichern (Formular, Regelvorschläge, Sammel-Speichern), und läuft in
+derselben Transaktion wie das Schreiben, sodass auch ein gleichzeitig
+gelöschter Server keine verwaiste Regel hinterlässt. Die lokale Pseudo-Server-
+Kennung (alle Nullen) bleibt zulässig. Schon vorhandene Regeln ohne Server
+werden dadurch nicht verändert.
+
 ## 3. Hard-Blacklist und bekannte Tags
 
 - Die Hard-Blacklist (Spec 0002, Abschnitt 3.1) ist nur lesbar abrufbar.

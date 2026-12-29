@@ -126,10 +126,12 @@ impl ChatContentRegistry {
         Self { extensions }
     }
 
+    /// `true` when no extension is registered.
     pub fn is_empty(&self) -> bool {
         self.extensions.is_empty()
     }
 
+    /// The registered extensions, in registration order.
     pub fn extensions(&self) -> &[Arc<dyn ChatContentExtension>] {
         &self.extensions
     }
@@ -246,7 +248,7 @@ pub async fn seal_extension_parts(
     Ok(out)
 }
 
-/// [`ExtensionSealer`] backed by the registry of one session: the app-layer
+/// [`ssh_manager_core::ai::ExtensionSealer`] backed by the registry of one session: the app-layer
 /// half of `RedactedContext::seal` (issue #833).
 pub struct RegistrySealer<'a> {
     pub registry: &'a ChatContentRegistry,

@@ -3,11 +3,9 @@
 //!
 //! **Warum das überhaupt ein Thema ist:** Das Bearer-Token schaltet die
 //! gesamte MCP-Angriffsfläche frei — wer es hat, ist ein vollwertiger
-//! MCP-Client. Bisher lag es im Klartext in `settings.json`; die Datei
-//! wurde best-effort auf 0600 gehärtet, aber Klartext auf der Platte blieb
-//! Klartext (s. `app_shell::mcp_settings::harden_settings_store_permissions`
-//! und der dort genannte Review-Befund, der genau diesen Schritt
-//! vorschlug).
+//! MCP-Client. Altbestand liegt im Klartext in `settings.json` (best-effort auf 0600
+//! gehärtet, aber Klartext auf der Platte; s.
+//! `app_shell::settings_store::harden_settings_store_permissions`).
 //!
 //! **Der Umzug (A12):** Ein Token aus `settings.json` wird nur im bestätigten
 //! Start (Umwandlung einer Klartext-Datenbank bestätigt, Issue #1718)
@@ -39,6 +37,12 @@ use crate::error::{secret_store_error, CommandResult};
 pub trait LegacyMcpTokenFile {
     /// Das Token aus `settings.json`, falls dort noch eines steht.
     fn read_token(&self) -> CommandResult<Option<String>>;
+
+    /// Whether a token from `settings.json` may still be adopted. `false` for
+    /// a database that was created empty (the file was written without its
+    /// key, Spec 0101, A12.1) and once the move has happened; a token in the
+    /// file is then only removed, never read as the token.
+    fn adoption_allowed(&self) -> CommandResult<bool>;
 
     /// Entfernt den Schlüssel aus `settings.json` und schreibt die Datei.
     fn remove_token(&self) -> CommandResult<()>;
@@ -125,6 +129,9 @@ fn remove_legacy_token_best_effort(legacy: &dyn LegacyMcpTokenFile) {
 ///    Token aus der Datei nicht benutzt, sondern nur entfernt, und es
 ///    entsteht wie in Fall 3 ein neues: Sonst bestimmte, wer `settings.json`
 ///    schreiben kann, das Token einer frisch angelegten Datenbank.
+///    Auch dann nur, solange [`LegacyMcpTokenFile::adoption_allowed`] es
+///    erlaubt: Für eine neu angelegte Datenbank (A12.1) wird ein Token aus
+///    der Datei nie übernommen, sondern wie ein Rest entfernt.
 /// 3. **Nirgends eines** → erzeugen und nur in die Datenbank schreiben.
 ///
 /// Ein [`CredentialError::Backend`] des Speichers wird **nicht** als „kein
@@ -159,19 +166,19 @@ pub fn load_or_init_token(
             Ok(token)
         }
         Err(CredentialError::NotFound(_)) => {
-            // **Ein leeres Token ist kein Token** (spec-reviewer Runde 3):
+            // **Ein leeres Token ist kein Token.**
             // In `settings.json` kann `"mcpServerToken": ""` stehen. „Mit
             // gleichem Wert übernehmen" würde den Leerstring dauerhaft in
             // die Datenbank schreiben — und ein leeres erwartetes Token
             // heißt MCP ohne Geheimnis. Also nicht übernehmen, sondern ein
             // richtiges erzeugen; der leere Alt-Eintrag wird unten
             // mitentfernt.
-            let legacy_token = if conversion_confirmed {
+            let adoptable = if conversion_confirmed && legacy.adoption_allowed()? {
                 legacy.read_token()?.filter(|t| !t.trim().is_empty())
             } else {
                 None
             };
-            if let Some(token) = legacy_token {
+            if let Some(token) = adoptable {
                 write_and_verify(credentials, &token)?;
                 // Erst jetzt — der neue Ort hat den Wert nachweislich
                 // hergegeben.

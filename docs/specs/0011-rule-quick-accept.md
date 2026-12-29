@@ -45,6 +45,8 @@ nicht sicher zerlegen, gibt es nur den Exakt-Vorschlag.
   `systemctl restart *`; `docker logs -f web` → `docker logs -f *`. Kein
   Vorschlag bei Pfaden (der pfad-begrenzte deckt sie ab) und wenn zwischen
   Programm und letztem Wort nichts steht (das wäre der Programm-Vorschlag).
+  Das `*` steht am Ende des Musters und deckt daher alle weiteren Argumente
+  (Spec 0002, Abschnitt 2); die Beschriftung lautet „Any further arguments“.
 
 Beide entstehen je Teilkommando (Teilkommandos ohne eigenes Muster bleiben
 exakt) und stehen zwischen „Exakt" und „Unterkommando".
@@ -74,7 +76,13 @@ Teilkommando so ab, wie die Engine eine Allow-Regel abgleicht. Ein Vorschlag,
 bei dem das nicht zutrifft, oder dessen Muster sich nicht übersetzen lässt
 (Spec 0077), wird weggelassen. Regelunabhängige Prüfungen (Hard-Blacklist,
 Umleitung, Substitution, undurchsichtige Eingabe, Risiko Rot) gelten weiter
-und werden durch eine Regel nie aufgehoben.
+und werden durch eine Regel nie aufgehoben. Ein Vorschlag wie `git pull *`
+deckt auch kein Programm ab, das `git` wegen einer Option, einer Einstellung
+oder eines Remote-Helfers startet, `find /srv *` nicht das Kommando von
+`-exec` und `ssh host *` nicht ein lokal gestartetes Programm wie das von
+`ProxyCommand`: Dafür braucht es eine eigene Regel
+(Spec 0002, Abschnitt 4.6). Ein solches Teilkommando fragt mit dem Grund
+„nicht analysierbare Eingabe“ nach, solange diese Regel fehlt.
 
 Die Beschriftung ist übersetzt: Das Backend liefert nur die Art des Vorschlags
 und Parameter (Programme bzw. Unterkommandos); die Oberfläche baut den Text
@@ -85,7 +93,9 @@ in der gewählten Sprache und zeigt die Muster dahinter.
 Das Speichern vorgemerkter Regeln (Abschnitt 4, Abschnitt 8) legt für **jedes**
 Muster jeder vorgemerkten Regel eine Regel mit der Aktion **Allow** an, je
 vorgemerkter Regel mit deren Geltungsbereich, **atomar**: Ist ein Muster
-ungültig oder scheitert das Speichern, wird keine der Regeln gespeichert. Die
+ungültig oder scheitert das Speichern, wird keine der Regeln gespeichert. Das gilt auch
+für eine Regel, deren Server nicht (mehr) existiert (Spec 0009, Abschnitt 2).
+Die
 Aktion ist fest, weil eine Confirm-Regel gegenüber dem Standardfall nichts
 bringt. Die Priorität ist 0. Die Anlage läuft über dieselbe Prüfung wie das
 Regel-Formular (Spec 0009, Spec 0077).

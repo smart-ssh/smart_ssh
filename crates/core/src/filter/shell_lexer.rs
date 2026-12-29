@@ -5,16 +5,17 @@
 //! double quotes. A real shell also reads unquoted backslash escapes, `#`
 //! comments and backslash-newline line continuations, so an escaped quote
 //! (`echo \' ; rm -rf / ; echo \'`), a quote inside a comment or a
-//! continuation inside a program name (`r\<LF>m`) used to make the scanner
-//! see other commands than the shell runs.
+//! continuation inside a program name (`r\<LF>m`) would make a scanner of
+//! quotes alone see other commands than the shell runs.
 //!
 //! [`lex`] therefore rewrites a command into a canonical text the shell
 //! reads the same way, but which holds none of these constructs: an
 //! unquoted `\x` becomes `'x'` (`\'` becomes `"'"`), a line continuation is
 //! removed, and a comment is removed up to (not including) its newline. Every
 //! later step works on that text. Whether any such construct was present is
-//! reported; continuations, comments and backslashes inside backticks need a
-//! confirmation (fail closed, see [`opaque_syntax_reason`]), plain escapes
+//! reported; continuations, comments, backslashes inside backticks, a bad
+//! substitution and an evaluating expansion need a confirmation (fail
+//! closed, see [`opaque_syntax_reason`]), plain escapes
 //! are evaluated against the rules like quoted text.
 //!
 //! The lexer also follows the nesting the shell reads: a command list inside
@@ -63,9 +64,9 @@ pub(super) struct Lexed {
     /// A parameter expansion other than `${name}`, `${digits}` or a special
     /// parameter (subscript, offset, indirection, transformation, ...), an
     /// arithmetic expansion `$[...]`, or an unquoted `$` before `,` or `}`,
-    /// which brace expansion can turn into one of them. bash may evaluate the content of a
-    /// variable in it as an arithmetic expression or a prompt string, which
-    /// can run commands the text does not show.
+    /// which brace expansion can turn into one of them. bash may evaluate
+    /// the content of a variable in it as an arithmetic expression or a
+    /// prompt string, which can run commands the text does not show.
     pub(super) evaluating_expansion: bool,
     /// Per char: in the top-level command list, outside any quote,
     /// expansion or substitution. Only there do operators split segments.
@@ -136,8 +137,10 @@ struct List {
     case: Case,
     /// A new word begins here; only there does `#` start a comment.
     word_start: bool,
-    /// A command begins here; only there are `case`, `esac`, `{` and `}`
-    /// reserved words.
+    /// A command begins here; only there are reserved words (`case`, `esac`,
+    /// `{`, `}` and `COMMAND_PREFIX_WORDS`) recognised. Inside a `case`, `in`
+    /// is recognised after the subject and `esac` at the start of a pattern
+    /// list (see `in_case`).
     command_start: bool,
 }
 
@@ -864,8 +867,10 @@ fn find_char(chars: &[char], from: usize, target: char) -> Option<usize> {
 
 /// Fail closed (Spec 0002, Abschnitt 4.4): a line continuation, a comment
 /// or a backslash inside backticks makes the text differ from what the
-/// engine evaluates (or, in backticks, leaves a nesting unresolved), so such
-/// a command needs at least a confirmation. A plain unquoted backslash
+/// engine evaluates (or, in backticks, leaves a nesting unresolved); a bad
+/// substitution or an evaluating expansion ([`Lexed::bad_substitution`],
+/// [`Lexed::evaluating_expansion`]) runs or means something the text does
+/// not show. Such a command needs at least a confirmation. A plain unquoted backslash
 /// escape does not: [`lex`] resolves it exactly into quotes, and the
 /// canonical text is evaluated against the rules like any quoted input. The
 /// regular evaluation always runs, so a `Deny` behind any of these keeps
@@ -909,19 +914,28 @@ pub(super) const EVALUATING_EXPANSION: &str =
      Standardwert, Umwandlung, ...) oder eine arithmetische Expansion ($[...]), deren \
      Ergebnis vom Inhalt von Variablen abhängt und nicht sicher prüfbar ist";
 
-/// Reason of [`argument_parenthesis_reason`].
+/// Reason of [`shell_dependent_reason`] for a parenthesis.
 pub(super) const ARGUMENT_PARENTHESIS: &str =
     "Argument enthält eine Klammer ohne Anführungszeichen, die nicht jede Shell gleich \
      liest, und konnte nicht sicher analysiert werden";
 
-/// Reason for one segment with an unquoted parenthesis in an argument (see
-/// [`Lexed::argument_parenthesis`]): the filter reads the text as a POSIX
+/// Reason for a segment with words behind `&>TARGET` (see
+/// [`background_segments`]).
+const BACKGROUND_REDIRECTION: &str =
+    "Auf eine Umleitung mit `&>` folgen weitere Wörter, die manche Shells als eigenes \
+     Kommando lesen; das Kommando konnte nicht sicher analysiert werden";
+
+/// Reason for one segment that not every shell reads alike: words behind
+/// `&>TARGET`, or an unquoted parenthesis in an argument (see
+/// [`Lexed::argument_parenthesis`]). The filter reads the latter as a POSIX
 /// shell does, where such a word is a syntax error, while other shells give
 /// it a meaning. `None` if there is none or the text does not lex.
-pub(super) fn argument_parenthesis_reason(segment: &str) -> Option<&'static str> {
-    lex(segment, CommentMode::Strip)?
-        .argument_parenthesis
-        .then_some(ARGUMENT_PARENTHESIS)
+pub(super) fn shell_dependent_reason(segment: &str) -> Option<&'static str> {
+    let lexed = lex(segment, CommentMode::Strip)?;
+    if lexed.argument_parenthesis {
+        return Some(ARGUMENT_PARENTHESIS);
+    }
+    (!background_segments(&lexed, &lexed.top_level).is_empty()).then_some(BACKGROUND_REDIRECTION)
 }
 
 /// Lexes `cmd` and splits the canonical text into its top-level segments.
@@ -931,30 +945,112 @@ pub(super) fn argument_parenthesis_reason(segment: &str) -> Option<&'static str>
 /// parameter expansion is also split as code
 /// ([`Lexed::top_level_in_parameters`]): bash runs nothing in
 /// `${x:-a;rm -rf /}` or in the bad substitution `${a;rm -rf /;}`, but a
-/// `${` the lexer misreads must not hide a command either. `None` if the
-/// text cannot be lexed.
+/// `${` the lexer misreads must not hide a command either. The words behind
+/// `&>TARGET` are added as well ([`background_segments`]). `None` if the text
+/// cannot be lexed.
 pub(super) fn lexed_segments(cmd: &str) -> Option<Vec<String>> {
     let lexed = lex(cmd, CommentMode::Strip)?;
-    let mut segments = scan_top_level_segments(&lexed, &lexed.top_level);
+    let mut segments = segments_of_view(&lexed, &lexed.top_level);
     add_parameter_view(&lexed, &mut segments);
     if lexed.comment {
         if let Some(view) = lex(cmd, CommentMode::AsCode) {
-            add_new(
-                scan_top_level_segments(&view, &view.top_level),
-                &mut segments,
-            );
+            add_new(segments_of_view(&view, &view.top_level), &mut segments);
             add_parameter_view(&view, &mut segments);
         }
     }
     Some(segments)
 }
 
+/// Whether `cmd` has a comment whose text, read as code ([`CommentMode::AsCode`]),
+/// does not lex (`a;#;rm ;${`). [`lexed_segments`] then has no second view,
+/// so the comment may hide a command that nothing else rates.
+pub(super) fn comment_hides_unlexable_code(cmd: &str) -> bool {
+    lex(cmd, CommentMode::Strip).is_some_and(|lexed| lexed.comment)
+        && lex(cmd, CommentMode::AsCode).is_none()
+}
+
 /// Adds the segments of the view of `lexed` with parameter expansions read
 /// as code, if it differs.
 fn add_parameter_view(lexed: &Lexed, segments: &mut Vec<String>) {
     if lexed.top_level_in_parameters != lexed.top_level {
-        let extra = scan_top_level_segments(lexed, &lexed.top_level_in_parameters);
+        let extra = segments_of_view(lexed, &lexed.top_level_in_parameters);
         add_new(extra, segments);
+    }
+}
+
+fn segments_of_view(lexed: &Lexed, top_level: &[bool]) -> Vec<String> {
+    let mut segments = scan_top_level_segments(lexed, top_level);
+    add_new(background_segments(lexed, top_level), &mut segments);
+    segments
+}
+
+/// The two commands dash, posh and some ksh versions read in `a &>TARGET b`:
+/// `a` in the background and `b` with its output redirected, while bash
+/// reads one command with `b` as an argument. Empty if no word follows the
+/// target (`a &>/dev/null; b`, `a &>/dev/null 2>&1`): the rest is only a
+/// redirection then and runs nothing.
+fn background_segments(lexed: &Lexed, top_level: &[bool]) -> Vec<String> {
+    let chars: Vec<char> = lexed.canonical.chars().collect();
+    let at = |i: usize| chars.get(i).copied().filter(|_| top_level[i]);
+    let mut segments = Vec::new();
+    let mut start = 0usize;
+    // Where the words behind a `&>TARGET` start, until their command ends.
+    let mut behind = None;
+    let mut i = 0usize;
+    while i < chars.len() {
+        let len = match (at(i), at(i + 1)) {
+            (Some('>' | '<'), Some('&' | '|')) | (Some('&'), Some('&')) => 2,
+            _ => 1,
+        };
+        let separates = matches!(at(i), Some('&' | '|' | ';' | '\n'));
+        if separates {
+            if let Some(from) = behind.take() {
+                push_segment(&chars, from, i, &mut segments);
+            }
+            if len == 1 && at(i) == Some('&') && at(i + 1) == Some('>') {
+                let words = skip_redirections(&chars, top_level, i + 1);
+                let end = matches!(at(words), Some('&' | '|' | ';' | '\n' | ')'));
+                if words < chars.len() && !end {
+                    push_segment(&chars, start, i, &mut segments);
+                    behind = Some(words);
+                }
+                i = words;
+                start = words;
+                continue;
+            }
+            start = i + len;
+        }
+        i += len;
+    }
+    if let Some(from) = behind {
+        push_segment(&chars, from, chars.len(), &mut segments);
+    }
+    segments
+}
+
+/// The index behind the redirections (operator and target word) and blanks
+/// that start at `i`.
+fn skip_redirections(chars: &[char], top_level: &[bool], mut i: usize) -> usize {
+    let skip = |mut i: usize, matching: &dyn Fn(char) -> bool| {
+        while i < chars.len() && top_level[i] && matching(chars[i]) {
+            i += 1;
+        }
+        i
+    };
+    let is_blank = |c: char| c == ' ' || c == '\t';
+    loop {
+        i = skip(i, &is_blank);
+        let operator = skip(i, &|c| c.is_ascii_digit());
+        let target = skip(operator, &|c| matches!(c, '>' | '<' | '&' | '|'));
+        if !matches!(chars.get(operator), Some('>' | '<')) || target == operator {
+            return i;
+        }
+        i = skip(target, &is_blank);
+        while i < chars.len()
+            && !(top_level[i] && (chars[i].is_whitespace() || "|&;<>()".contains(chars[i])))
+        {
+            i += 1;
+        }
     }
 }
 

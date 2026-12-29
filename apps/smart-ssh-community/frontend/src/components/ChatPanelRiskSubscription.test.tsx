@@ -78,9 +78,7 @@ function proposed(): ChatActionProposedEvent {
     },
     previousNoteContent: null,
     usesStoredSudoPassword: false,
-    previousFileContent: null,
-    previousFileSize: null,
-    previousFileTooLarge: false,
+    previousFile: null,
     targetName: null,
     riskAssessment: {
       serverRisk: "none",

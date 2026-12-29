@@ -2,6 +2,7 @@
 //! Risiko/Injection-Eskalation, Ausführung) — Spec 0083: reine Verschiebung
 //! aus `orchestration::tests`, keine Verhaltensänderung.
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -12,8 +13,10 @@ use crate::events::TestEmitter;
 use crate::orchestration::run_chat_turn;
 use crate::session::SessionManager;
 
+use super::super::remote_files::under_posix_sh;
 use super::super::test_support::*;
 use super::*;
+use ssh_manager_core::ssh::CommandShell;
 
 #[tokio::test]
 async fn test_autoexec_path_runs_command_and_records_result() {
@@ -29,6 +32,11 @@ async fn test_autoexec_path_runs_command_and_records_result() {
     let emitter = TestEmitter::default();
     let profile_store = InMemoryProfileStore::default();
     let confirmations = ConfirmationRegistry::new();
+    // Issue #2120: a command that ran arms the note suggestion on disconnect.
+    session
+        .ai
+        .commands_since_note_update
+        .store(false, Ordering::SeqCst);
 
     run_chat_turn(
         &session,
@@ -38,6 +46,7 @@ async fn test_autoexec_path_runs_command_and_records_result() {
         &confirmations,
     )
     .await;
+    assert!(session.ai.commands_since_note_update.load(Ordering::SeqCst));
 
     let events = emitter.events.lock().unwrap().clone();
     let event_names = event_names_excluding_auto_continuation(&events);
@@ -432,6 +441,7 @@ async fn test_mcp_origin_downgrades_autoexec_to_confirm_despite_allow_rule() {
             command: "ls -la".to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Mcp {
@@ -489,6 +499,10 @@ async fn test_execute_suggested_command_cancellation_returns_partial_output() {
     let emitter = TestEmitter::default();
     let action_id = Uuid::new_v4();
     let session_id = Uuid::new_v4();
+    session
+        .ai
+        .commands_since_note_update
+        .store(false, Ordering::SeqCst);
 
     let exec_future = execute_suggested_command(
         &session,
@@ -520,6 +534,8 @@ async fn test_execute_suggested_command_cancellation_returns_partial_output() {
         executed,
         "ein abgebrochenes Kommando zählt als \"ausgeführt\" (Ergebnis liegt vor)"
     );
+    // Issue #2120: a command the user stopped still counts as run.
+    assert!(session.ai.commands_since_note_update.load(Ordering::SeqCst));
 
     let events = emitter.events.lock().unwrap().clone();
     let (_, result_payload) = events
@@ -945,21 +961,77 @@ fn markers() -> SudoMarkers {
     }
 }
 
+/// Runs the rewritten form of `sudo ls` in a real `shell` with a stand-in
+/// `sudo` that succeeds for `-v` and exits with 3 for the command itself.
+/// `None` when the shell is not installed.
+#[cfg(unix)]
+fn exit_code_of_rewritten_sudo(
+    shell: &str,
+    shell_kind: CommandShell,
+    prelude: &str,
+) -> Option<Option<i32>> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let fake = dir.path().join("sudo");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\n[ \"$3\" = -v ] || [ \"$1\" = -S ] && exit 0\nexit 3\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let rewritten = command_with_stdin_password_flag("sudo ls", &markers(), shell_kind)
+        .expect("the form is built");
+    let path = format!(
+        "{}:{}",
+        dir.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let status = std::process::Command::new(shell)
+        .arg("-c")
+        .arg(format!("{prelude}{rewritten}"))
+        .env("PATH", path)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .ok()?;
+    Some(status.code())
+}
+
+/// Issue #2024: on fish, csh/tcsh and zsh the ending `exit $status` reports
+/// the command's own exit code.
+#[cfg(unix)]
+#[test]
+fn test_non_posix_ending_reports_the_exit_code_in_real_shells() {
+    for shell in ["zsh", "tcsh", "fish"] {
+        if let Some(code) = exit_code_of_rewritten_sudo(shell, CommandShell::Status, "") {
+            assert_eq!(code, Some(3), "{shell}");
+        }
+    }
+}
+
+/// Issue #2024: the POSIX ending does not depend on `status` or `set -u`.
+#[cfg(unix)]
+#[test]
+fn test_posix_ending_ignores_nounset_and_an_inherited_status_variable() {
+    for prelude in ["set -u; ", "status=7; ", "set -u; status=7; "] {
+        let code = exit_code_of_rewritten_sudo("sh", CommandShell::Posix, prelude);
+        assert_eq!(code, Some(Some(3)), "{prelude}");
+    }
+}
+
 #[test]
 fn test_command_with_stdin_password_flag_inserts_prompt_options() {
     assert_eq!(
-        command_with_stdin_password_flag("sudo systemctl restart nginx", &markers(), true),
-        Some(
-            "sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit $s"
-                .to_string()
-        )
+        command_with_stdin_password_flag("sudo systemctl restart nginx", &markers(), CommandShell::Posix),
+        Some(under_posix_sh(
+            "set +eu; sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit \"$s\""
+        ))
     );
 }
 
 #[test]
 fn test_command_with_stdin_password_flag_none_for_non_elevated_command() {
     assert_eq!(
-        command_with_stdin_password_flag("ls -la", &markers(), true),
+        command_with_stdin_password_flag("ls -la", &markers(), CommandShell::Posix),
         None
     );
 }
@@ -969,19 +1041,18 @@ fn test_command_with_stdin_password_flag_leaves_existing_dash_s_untouched() {
     // KI/Nutzer hat die Passworteingabe bereits selbst vorgesehen —
     // nicht gegensteuern (s. Doc-Kommentar). Only sudo's own options count.
     assert_eq!(
-        command_with_stdin_password_flag("sudo -S apt update", &markers(), true),
+        command_with_stdin_password_flag("sudo -S apt update", &markers(), CommandShell::Posix),
         None
     );
     assert_eq!(
-        command_with_stdin_password_flag("sudo -A apt update", &markers(), true),
+        command_with_stdin_password_flag("sudo -A apt update", &markers(), CommandShell::Posix),
         None
     );
     assert_eq!(
-        command_with_stdin_password_flag("sudo sort -S 1M f", &markers(), true),
-        Some(
-            "sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n sort -S 1M f; s=$?; sudo -k; exit $s"
-                .to_string()
-        )
+        command_with_stdin_password_flag("sudo sort -S 1M f", &markers(), CommandShell::Posix),
+        Some(under_posix_sh(
+            "set +eu; sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n sort -S 1M f; s=$?; sudo -k; exit \"$s\""
+        ))
     );
 }
 
@@ -1155,6 +1226,7 @@ async fn test_uses_stored_sudo_password_downgrades_autoexec_to_confirm() {
             command: "sudo ls -la".to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,
@@ -1787,6 +1859,7 @@ async fn test_confirm_path_waits_for_respond_to_action_before_executing() {
                         &action_id,
                         ActionUserDecision::EditThenApprove {
                             command: "rm -rf /tmp/build-edited".to_string(),
+                            shown_preview_token: None,
                         },
                     )
                     .unwrap();
@@ -1871,6 +1944,7 @@ async fn test_edited_command_that_hits_deny_rule_is_blocked_not_executed() {
                         &action_id,
                         ActionUserDecision::EditThenApprove {
                             command: "echo hi-edited".to_string(),
+                            shown_preview_token: None,
                         },
                     )
                     .unwrap();

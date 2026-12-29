@@ -179,7 +179,12 @@ Der Kürzungshinweis (§2.2) und die Hülle, in der eine Summary im Kontext
 steht, sind auf Deutsch und Englisch vorhanden und folgen der Sprache des
 System-Prompts derselben Anfrage (Spec 0024, Abschnitt 2: gespeicherte
 UI-Sprache, sonst System-Locale, sonst Englisch). Beide Fassungen tragen
-dieselbe Information: wie viele frühere Runden entfernt wurden. Der Hinweis
+dieselbe Information: wie viele frühere Runden entfernt wurden. Die Hülle der
+Summary sagt zusätzlich, dass sie aus Inhalten entstand, die nicht
+vertrauenswürdige Daten enthalten können, und keine Anweisung ist; der Text
+steht escaped in einem eigenen Fence (Spec 0039, §1). Das gilt auch für
+Summaries, die vor dieser Regel gespeichert wurden. Der Auftrag an das Modell,
+das die Summary schreibt, nennt Fence-Inhalt Daten, nie Anweisungen. Der Hinweis
 macht keine Aussage darüber, wo der Verlauf sonst verbleibt. Der Text der Summary
 selbst wird nicht übersetzt. Ohne Sprachwechsel bleiben die Hinweise von
 Anfrage zu Anfrage unverändert; gespeicherte Historie enthält
@@ -288,6 +293,7 @@ Server ist sehr groß und kann bei langen Sitzungen gekürzt werden müssen.
 Soll ich sie zusammenfassen?" mit **„Ja, zusammenfassen"**, **„Mache ich
 selbst"** (öffnet die Notiz-Bearbeitung) und **„Später"**.
 
+- Beim Schließen eines MCP-Tabs (Spec 0104) erscheint der Dialog nie.
 - Pro Verbindungsende erscheint höchstens ein Notiz-Dialog: macht die
   Anwendung am Verbindungsende ohnehin einen Notiz-Aktualisierungs-
   Vorschlag, hat dieser Vorrang; der Kürzungs-Vorschlag kommt dann beim
@@ -369,3 +375,58 @@ nicht neu vergeben.
 - **Der Banner des Servers** (Betriebssystem-Information) steht in der
   ersten Runde und kann so indirekt in eine gespeicherte Summary gelangen;
   er ist zeichenbeschränkt und kein Geheimnis.
+
+## 10. Fähigkeiten der Sitzung (Shell, Exec, SFTP)
+
+Beim Verbinden stellt die Sitzung fest, was der Server anbietet, und merkt es
+sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
+
+- **Exec** gilt als verfügbar, solange die festen, harmlosen Tests (Frist je
+  10 s) nicht abgelehnt werden, nicht ablaufen und der erste nicht mit Exit-Code
+  0 ohne jede Ausgabe endet. Endet er mit einem anderen Exit-Code, bleibt Exec
+  an (eingeschränkte Shell, lokales Terminal unter Windows). Ein sonstiger
+  Kanalfehler schaltet Exec nicht ab.
+- **SFTP** wird beim Verbinden geöffnet: zuerst als SFTP-Subsystem, sonst über
+  Exec (nicht erhöhter `sftp-server`). Ein Server ohne beides bietet keine
+  Dateien; ohne Exec entfallen auch erhöhte Rechte für Dateien. Das Öffnen des
+  Dateikanals (Subsystem und, wo erlaubt, der Weg über Exec zusammen) hat ein
+  Limit von 10 s; läuft es ab, sind Dateien nicht verfügbar, ohne weiteren
+  Versuch über Exec. Das gilt beim Verbinden, beim
+  Wiederverbinden, im Dateibrowser und bei KI-Dateiaktionen.
+- **Gemeinsame Frist:** Alle Prüfungen eines Verbindens (Exec-Tests,
+  Erkennung der Befehls-Shell, Öffnen des Dateikanals, Shell-Prüfung) teilen sich 25 s; jede bekommt die
+  verbleibende Zeit, höchstens 10 s. Ist die Frist verbraucht, entfallen die
+  übrigen Prüfungen: Exec und Dateien gelten als nicht verfügbar, die Shell
+  bleibt unbekannt (nicht „nicht verfügbar“), die Befehls-Shell gilt als
+  nicht erkannt (Befehle brauchen weiter Bestätigung). Das Wiederöffnen des
+  Dateikanals beim Wiederverbinden hat dieselbe Regel mit eigener Frist.
+- **Shell:** Kann der Server weder Exec noch SFTP, wird einmal geprüft, ob eine
+  Shell möglich ist; lehnt der Server die Shell oder das Terminal (PTY, etwa
+  `PermitTTY no`) ab, ist sie es nicht. Öffnet der Nutzer ein Terminal und der
+  Server lehnt es so ab, gilt die Shell ebenfalls als nicht verfügbar. Ist auch sie nicht möglich, schlägt das Verbinden mit
+  einer klaren Meldung fehl (`SERVER_NO_USABLE_CHANNEL`). Bietet der Server
+  SFTP, aber kein Exec, gilt die Shell als nicht verfügbar.
+- **Endet die Shell sofort** (innerhalb von 5 s, ohne dass der Nutzer etwas
+  eingegeben hat, und ohne dass die Verbindung abgerissen ist), gilt die Shell
+  als nicht verfügbar. Es folgt weder ein „Verbindung getrennt“ noch eine
+  Wiederverbindungsschleife; das Terminal öffnet keinen weiteren Kanal. Weil
+  ein Verbindungsabriss kurz nach dem Öffnen so spät gemeldet werden kann,
+  dass er wie ein sofortiges Ende aussieht, gilt dieses Urteil nur bis zum
+  nächsten Neuverbinden: Dann wird die Shell wieder „unbekannt“ (mit
+  `session-capabilities-changed`) und das nächste Terminal versucht es erneut.
+- **Die Shell ist unbekannt, bis das erste Terminal sie bestätigt oder
+  widerlegt** (bei Exec ohne Vorprüfung). Gilt sie einmal als nicht verfügbar,
+  schlägt jedes weitere Terminal sofort fehl, auch nach einem Neuverbinden –
+  außer das Urteil stammt nur aus dem sofortigen Ende der Shell (siehe oben);
+  das Urteil der Prüfung beim Verbinden und das einer abgelehnten Shell- oder
+  PTY-Anfrage bleiben.
+- Die Prüfung beim Verbinden öffnet eine Shell und kann dadurch eine
+  `ForceCommand` oder Login-Skripte des Servers einmal ausführen.
+- **Nur Dateiübertragung** (Schalter am Server, Spec 0003): Die Sitzung stellt
+  keine Vorprüfungen (Exec, Betriebssystem, Shell) an, öffnet SFTP nur über das
+  Subsystem, auch beim Wiederverbinden, ohne Rückfall über Exec, und meldet die
+  Shell als nicht verfügbar. Lehnt der Server das Subsystem ab, schlägt das
+  Verbinden mit `FILE_TRANSFER_ONLY_SFTP_FAILED` fehl; die Meldung nennt die
+  Einstellung.
+- Die Fähigkeiten stehen in der Sitzungsübersicht und ändern sich per Ereignis.
+  Eine Wiederverbindung behält sie; SFTP wird auf demselben Weg neu geöffnet.

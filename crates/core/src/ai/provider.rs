@@ -2,6 +2,7 @@ use std::pin::Pin;
 
 use futures::Stream;
 
+use super::provider_interaction::ConfirmationOutcome;
 use super::redacted_context::RedactedContext;
 use super::types::AiEvent;
 
@@ -22,6 +23,8 @@ use super::types::AiEvent;
 /// Streams, nicht beim Aufruf von `send()` selbst. `async_trait` hätte hier
 /// nichts zu transformieren.
 pub trait AiProvider: Send + Sync {
+    /// Starts one request for the redacted `context`; the events arrive on
+    /// the returned stream.
     fn send(&self, context: RedactedContext) -> Pin<Box<dyn Stream<Item = AiEvent> + Send>>;
 
     /// Issue #169 (Spec 0105 §7): bietet ab jetzt für den Rest der Lebenszeit
@@ -38,4 +41,20 @@ pub trait AiProvider: Send + Sync {
     fn last_request_id(&self) -> Option<uuid::Uuid> {
         None
     }
+
+    /// Issue #1639 (Spec 0006): the answer to an
+    /// [`AiEvent::ConfirmationRequested`] of this provider. `Cancelled` when
+    /// the turn was stopped, the session closed, the stream ended or the
+    /// request id is unknown — unanswered means rejected. Use a fresh
+    /// request id for every request on one instance (never reuse one, not after
+    /// settlement, not across concurrent streams) and treat the first outcome
+    /// per id as final. A request refused before it was registered can get a
+    /// second outcome later (the user's answer, or a later cancel: turn
+    /// stopped or ended, session closed or dropped); ignore it.
+    ///
+    /// When the session resolves through its registry it calls this while the
+    /// registry lock is held, so an implementation must not block and must not
+    /// call back into the session (answer, cancel, register): that would
+    /// deadlock. Default: nothing (built-in providers never ask).
+    fn resolve_confirmation(&self, _request_id: &str, _outcome: ConfirmationOutcome) {}
 }
