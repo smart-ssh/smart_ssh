@@ -1924,4 +1924,4 @@ mod tests_reconnect_refusal;
 
 /// Issue #2337: reconnect, profile save and terminal open.
 #[cfg(test)]
-mod file_transfer_only;
+mod tests_file_transfer_only;
