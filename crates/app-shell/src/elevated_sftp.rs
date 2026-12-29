@@ -573,9 +573,12 @@ pub(crate) fn apply_file_transfer_only_for_server(
     registry: &ElevatedSftpRegistry,
     server_id: ssh_manager_core::shared::ServerId,
 ) -> Vec<SessionId> {
-    // Capability first, then revoke: an elevation that is in flight checks
-    // the capability before it opens and after it registers its channel, so a
+    // First the latch of the server: from here on no request that runs
+    // something leaves any of its transports, also not for a connect that is
+    // still running. Then the capabilities, then the revoke: an elevation in
+    // flight checks the capability after it registers its channel, so a
     // channel is either revoked here or refused there.
+    sessions.close_exec_latch(server_id);
     for entry in sessions.snapshot() {
         if entry.server_id == server_id {
             if let Some(session) = sessions.get(entry.session_id) {
@@ -729,8 +732,41 @@ pub(crate) async fn enable(
 /// [`enable`] ohne die Prüfung auf laufende Operationen (Issue #622). Der
 /// bisherige Kanal wird ohne Rücksicht auf sie widerrufen — die Widerrufs-
 /// Tests (Spec 0084/0085) prüfen damit den Mechanismus selbst.
-#[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
 pub(crate) async fn enable_after_confirmation(
+    ctx: &ElevationContext<'_>,
+    login: &str,
+    override_path: Option<&str>,
+    requested_user: Option<&str>,
+    confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
+    access: &BrowserAccess,
+) -> CommandResult<ElevationResultDto> {
+    let result = probe_and_open(
+        ctx,
+        login,
+        override_path,
+        requested_user,
+        confirmed_unsafe_sftp_server,
+        access,
+    )
+    .await?;
+    // Issue #2337: whichever step the latch refused (probe, check, open or
+    // retry), and also instead of a consent question, the answer is that the
+    // server has this switched off.
+    if !result.active && ctx.session.transport.exec_latch().is_closed() {
+        return failure(
+            &result.target_user,
+            None,
+            ElevationFailureKind::DisabledForServer,
+            None,
+            None,
+        );
+    }
+    Ok(result)
+}
+
+/// The steps of [`enable_after_confirmation`].
+#[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
+async fn probe_and_open(
     ctx: &ElevationContext<'_>,
     login: &str,
     override_path: Option<&str>,
@@ -915,32 +951,12 @@ pub(crate) async fn enable_after_confirmation(
         });
     }
 
-    // Issue #2337: the last exec-free point before the channel is opened over
-    // exec; probes check again under the transport lock.
-    if session.capabilities().file_transfer_only {
-        return failure(
-            &target_user,
-            None,
-            ElevationFailureKind::DisabledForServer,
-            None,
-            None,
-        );
-    }
     let opened = if use_password {
         open_with_password(session, &path, &target_user, stored_password.as_deref()).await
     } else {
         let command = elevated_sftp_command(&path, &target_user, nopasswd_logging)
             .expect("Pfad und Nutzer wurden oben validiert");
         let mut transport = session.transport.lock().await;
-        if session.capabilities().file_transfer_only {
-            return failure(
-                &target_user,
-                None,
-                ElevationFailureKind::DisabledForServer,
-                None,
-                None,
-            );
-        }
         transport
             .open_sftp_via_exec(&command)
             .await
@@ -1065,13 +1081,6 @@ async fn open_with_password(
         )));
     };
     let mut transport = session.transport.lock().await;
-    // Issue #2337: re-checked under the transport lock; no exec request
-    // after "File transfer only" was saved.
-    if session.capabilities().file_transfer_only {
-        return Err(OpenFailure::Other(SshError::ChannelError(
-            "command execution is switched off for this server (File transfer only)".to_string(),
-        )));
-    }
     let mut logging = true;
     loop {
         let marker = new_sudo_prompt_marker();

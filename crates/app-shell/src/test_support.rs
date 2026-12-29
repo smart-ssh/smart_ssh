@@ -129,6 +129,26 @@ pub(crate) mod elevation {
         pub(crate) logging_check: Option<CommandOutput>,
         /// Issue #1191: every password the password path received.
         pub(crate) received_passwords: Arc<StdMutex<Vec<String>>>,
+        /// Issue #2337: a request whose log entry starts with this is never
+        /// answered; the `Notify` reports that it reached the transport.
+        pub(crate) stall_on: Option<(&'static str, Arc<tokio::sync::Notify>)>,
+    }
+
+    impl ProbeTransport {
+        fn log_entry(&self, entry: String) -> impl std::future::Future<Output = ()> {
+            let stall = self
+                .stall_on
+                .as_ref()
+                .filter(|(prefix, _)| entry.starts_with(prefix))
+                .map(|(_, reached)| reached.clone());
+            self.log.lock().unwrap().push(entry);
+            async move {
+                if let Some(reached) = stall {
+                    reached.notify_one();
+                    std::future::pending::<()>().await;
+                }
+            }
+        }
     }
 
     pub(crate) fn output(exit: i32, stdout: &str, stderr: &str) -> CommandOutput {
@@ -143,7 +163,7 @@ pub(crate) mod elevation {
     #[async_trait]
     impl SshTransport for ProbeTransport {
         async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
-            self.log.lock().unwrap().push(format!("exec:{command}"));
+            self.log_entry(format!("exec:{command}")).await;
             if command.contains("-prune") {
                 Ok(self.safety.clone())
             } else if ["rm -rf --", "chmod -R --", "chown -R -P"]
@@ -181,10 +201,7 @@ pub(crate) mod elevation {
             &mut self,
             command: &str,
         ) -> Result<Box<dyn SftpSession>, SshError> {
-            self.log
-                .lock()
-                .unwrap()
-                .push(format!("sftp-exec:{command}"));
+            self.log_entry(format!("sftp-exec:{command}")).await;
             if let Some(reached) = &self.open_reached {
                 reached.notify_one();
             }
@@ -208,14 +225,11 @@ pub(crate) mod elevation {
             _marker: &str,
             password: &secrecy::SecretString,
         ) -> Result<Box<dyn SftpSession>, ssh_manager_core::ssh::SudoPromptError> {
-            self.log
-                .lock()
-                .unwrap()
-                .push(format!("sftp-exec-pw:{command}"));
             self.received_passwords
                 .lock()
                 .unwrap()
                 .push(secrecy::ExposeSecret::expose_secret(password).to_string());
+            self.log_entry(format!("sftp-exec-pw:{command}")).await;
             let applies =
                 !self.password_failure_only_logging || command.ends_with("-l INFO -f AUTHPRIV");
             match self.password_failure.filter(|_| applies) {
@@ -247,6 +261,7 @@ pub(crate) mod elevation {
                 password_failure_only_logging: false,
                 logging_check: None,
                 received_passwords: Arc::new(StdMutex::new(Vec::new())),
+                stall_on: None,
             },
             log,
         )

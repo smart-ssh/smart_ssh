@@ -1456,6 +1456,54 @@ mod shell_ends_at_once {
         assert!(rig.session.conn.terminal.lock().unwrap().is_none());
     }
 
+    /// Issue #2337: keyboard input that the latch refuses (the save is about
+    /// to drop the terminal) ends the terminal, not the connection.
+    #[tokio::test]
+    async fn test_input_refused_by_the_latch_is_not_a_connection_loss() {
+        let rig = rig(None);
+        let mut ended = rig.ended;
+        let shell: Box<dyn InteractiveShell> = Box::new(RefusingShell);
+        let (input, commands) = mpsc::channel(8);
+        rig.session.transport.exec_latch().close();
+        spawn_terminal_actor(
+            Uuid::new_v4(),
+            Arc::clone(&rig.session),
+            shell,
+            commands,
+            rig.emitter.clone(),
+            &test_scope(),
+        );
+        input
+            .send(TerminalCommand::Write(b"x".to_vec()))
+            .await
+            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), input.closed())
+            .await
+            .expect("the actor ends");
+
+        assert_eq!(
+            *rig.session.conn.status.lock().unwrap(),
+            ConnectionStatus::Connected
+        );
+        assert_eq!(status_events(&rig.emitter), 0);
+        assert!(ended.try_recv().is_err(), "the rig's own shell still runs");
+    }
+
+    /// Refuses input, as the latched shell does; never produces output.
+    struct RefusingShell;
+    #[async_trait::async_trait]
+    impl InteractiveShell for RefusingShell {
+        async fn write(&mut self, _: &[u8]) -> Result<(), SshError> {
+            Err(SshError::ShellUnavailable("switched off".into()))
+        }
+        async fn read(&mut self) -> Result<Vec<u8>, SshError> {
+            std::future::pending().await
+        }
+        async fn resize(&mut self, _: ssh_manager_core::ssh::PtySize) -> Result<(), SshError> {
+            Ok(())
+        }
+    }
+
     /// A transport of a reconnect whose shell opens; records that it was asked.
     struct ShellTransport {
         opened: Arc<std::sync::atomic::AtomicBool>,

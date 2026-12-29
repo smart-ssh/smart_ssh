@@ -380,14 +380,9 @@ impl super::Session {
                 "the server offers no interactive shell for this login".to_string(),
             ));
         }
+        // Issue #2337: the transport's latch refuses the request if the
+        // setting is saved while this waits for the lock or for the server.
         let mut transport = self.transport.lock().await;
-        // Issue #2337: checked again under the transport lock, so a save
-        // that came while this waited sends no shell request.
-        if self.capabilities().file_transfer_only {
-            return Err(SshError::ShellUnavailable(
-                "the server offers no interactive shell for this login".to_string(),
-            ));
-        }
         let opened = transport.open_shell(size).await;
         drop(transport);
         match &opened {
@@ -410,6 +405,9 @@ impl super::Session {
     /// terminal is dropped and the command shell is reset to `Other`. One way only: turning the setting off never calls
     /// this and never loosens an open session (issue #2292).
     pub fn apply_file_transfer_only(&self) {
+        // First the latch: from here on no request leaves this session's
+        // transport. The capabilities below say why.
+        self.transport.exec_latch().close();
         self.capabilities.apply_file_transfer_only();
         // A command that is running right now is cancelled like a click on
         // "Cancel"; `running_action` is read after the capability was set, so
@@ -424,6 +422,15 @@ impl super::Session {
         *ssh_manager_core::sync::lock_tolerating_poison(&self.conn.terminal) = None;
         self.safety
             .store_command_shell(ssh_manager_core::ssh::CommandShell::Other);
+    }
+
+    /// Issue #2337: a save that closed the server's latch while this session
+    /// was still connecting did not see it;
+    /// [`super::SessionManager::insert`] calls this.
+    pub fn apply_pending_file_transfer_only(&self) {
+        if self.transport.exec_latch().is_closed() {
+            self.apply_file_transfer_only();
+        }
     }
 
     /// Issue #2337: registers the command channel of a freshly opened

@@ -105,6 +105,12 @@ pub fn spawn_terminal_actor_with_idle(
                             // at, and the keystroke path is not touched.
                             session.note_user_input();
                             if let Err(err) = shell.write(&data).await {
+                                // Issue #2337: input refused by the latch is
+                                // the terminal being switched off, not a lost
+                                // connection.
+                                if session.transport.exec_latch().is_closed() {
+                                    break TerminalEnd::Dropped;
+                                }
                                 break TerminalEnd::ConnectionLost(Some(err.to_string()));
                             }
                         }

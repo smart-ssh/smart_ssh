@@ -147,6 +147,9 @@ async fn drain_channel_ending(
         }
         let prompt_deadline = feed.as_ref().map(|f| f.deadline);
         tokio::select! {
+            // Cancel first: after it nothing more is written, also not a sudo
+            // password whose prompt is already waiting (issue #2337).
+            biased;
             _ = &mut cancel => {
                 let _ = channel.signal(russh::Sig::INT).await;
                 let _ = channel.eof().await;

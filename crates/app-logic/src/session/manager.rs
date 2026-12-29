@@ -41,6 +41,8 @@ pub struct SessionManager {
     /// während eines offenen Host-Key-Dialogs den Tab nicht einfach
     /// verschwinden lässt.
     pending_connections: StdMutex<HashMap<SessionId, ServerId>>,
+    /// Issue #2337: one open latch per server, see [`Self::exec_latch`].
+    exec_latches: StdMutex<HashMap<ServerId, ExecLatch>>,
     /// Issue #242: Chat-Sitzungen, die gerade fortgesetzt (Resume) oder
     /// gelöscht werden. Schließt die Lücke zwischen "Resume gestartet" und
     /// `insert` der registrierten `Session`, in der `is_chat_session_active`
@@ -150,6 +152,26 @@ impl SessionManager {
         Self::default()
     }
 
+    /// Issue #2337: the "File transfer only" latch for a new session of this
+    /// server. Take it **before** reading the profile: a save either shows in
+    /// that read or closes this latch.
+    pub fn exec_latch(&self, server_id: ServerId) -> ExecLatch {
+        let mut latches = lock_tolerating_poison(&self.exec_latches);
+        let latch = latches.entry(server_id).or_default();
+        if latch.is_closed() {
+            *latch = ExecLatch::new();
+        }
+        latch.clone()
+    }
+
+    /// Issue #2337: closes the latch of every session and every running
+    /// connect to this server. Call after the profile is saved.
+    pub fn close_exec_latch(&self, server_id: ServerId) {
+        if let Some(latch) = lock_tolerating_poison(&self.exec_latches).remove(&server_id) {
+            latch.close();
+        }
+    }
+
     /// Registers an open session; refuses its `SessionStarted` activity event
     /// once the exit began (issue #1545).
     pub fn insert(&self, id: SessionId, session: Arc<Session>) {
@@ -157,8 +179,12 @@ impl SessionManager {
         if self.exiting.load(std::sync::atomic::Ordering::SeqCst) {
             session.refuse_activity_start();
         }
-        sessions.insert(id, session);
+        sessions.insert(id, session.clone());
         self.count_tx.send_replace(sessions.len());
+        drop(sessions);
+        // Issue #2337: a save that closed the latch while this session was
+        // still connecting did not find it here.
+        session.apply_pending_file_transfer_only();
     }
 
     /// Watches the number of open sessions (Spec 0114 §4).

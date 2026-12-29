@@ -202,50 +202,6 @@ pub(crate) async fn connect_session_with_progress<R: tauri::Runtime>(
     result
 }
 
-/// Issue #2337: a profile save that came between the profile read and the
-/// session insert did not see this session. Reads the profile again now that
-/// the session is registered; the capability watch announces the change.
-async fn apply_profile_saved_while_connecting(
-    state: &AppState,
-    session: &app_logic::session::Session,
-    server_id: ServerId,
-    is_local: bool,
-) {
-    if is_local || session.capabilities().file_transfer_only {
-        return;
-    }
-    match state.profile_store.get_server(&server_id).await {
-        Ok(fresh) if fresh.file_transfer_only => session.apply_file_transfer_only(),
-        Ok(_) => {}
-        // Fail closed: a profile that cannot be read counts as "File transfer only".
-        Err(err) => {
-            tracing::warn!(error = %err, "profile re-read after the session insert failed");
-            session.apply_file_transfer_only();
-        }
-    }
-}
-
-/// Issue #2337: a save since the first profile read is honoured before the
-/// exec probes run; an unreadable profile counts as "File transfer only".
-async fn reread_file_transfer_only(
-    state: &AppState,
-    server_id: ServerId,
-    mut server: ssh_manager_core::profiles::Server,
-    is_local: bool,
-) -> ssh_manager_core::profiles::Server {
-    if is_local {
-        return server;
-    }
-    match state.profile_store.get_server(&server_id).await {
-        Ok(fresh) => server.file_transfer_only |= fresh.file_transfer_only,
-        Err(err) => {
-            tracing::warn!(error = %err, "profile re-read before the probes failed");
-            server.file_transfer_only = true;
-        }
-    }
-    server
-}
-
 #[allow(clippy::too_many_arguments)]
 async fn connect_session_steps<R: tauri::Runtime>(
     app: &AppHandle<R>,
@@ -289,6 +245,9 @@ async fn connect_session_steps<R: tauri::Runtime>(
     };
 
     let is_local = app_logic::dto::is_local(server_id);
+    // Issue #2337: taken before the profile is read, so a "File transfer only"
+    // save either shows in that read or closes this latch.
+    let exec_latch = state.sessions.exec_latch(server_id);
     let server = if is_local {
         crate::local_server::synthetic_server(app)?
     } else {
@@ -351,8 +310,6 @@ async fn connect_session_steps<R: tauri::Runtime>(
         None
     };
 
-    let server = reread_file_transfer_only(state, server_id, server, is_local).await;
-
     let built = build_session(
         state,
         transport,
@@ -371,6 +328,7 @@ async fn connect_session_steps<R: tauri::Runtime>(
             second_opinion_setup_failed,
             injection_check,
             red_risk_always_confirm,
+            exec_latch,
         },
     )
     .await?;
@@ -388,7 +346,6 @@ async fn connect_session_steps<R: tauri::Runtime>(
         Arc::new(crate::event_emitter::TauriEventEmitter(app.clone())),
         &crate::background_tasks::session_scope(app, session_id),
     );
-    apply_profile_saved_while_connecting(state, &session, server_id, is_local).await;
     if let Some(watch) = loss_watch {
         app_logic::session::spawn_connection_watch(
             session_id,

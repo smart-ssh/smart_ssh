@@ -278,6 +278,7 @@ async fn build_with_transport(
             second_opinion_setup_failed: false,
             injection_check: None,
             red_risk_always_confirm: true,
+            exec_latch: crate::session::ExecLatch::new(),
         },
     )
     .await;
@@ -892,6 +893,7 @@ async fn connect_with_transport(
             second_opinion_setup_failed: false,
             injection_check: None,
             red_risk_always_confirm: true,
+            exec_latch: crate::session::ExecLatch::new(),
         },
     )
     .await
@@ -1024,6 +1026,7 @@ async fn test_connect_and_send_turn_get_the_same_prompt_and_actions() {
             second_opinion_setup_failed: false,
             injection_check: None,
             red_risk_always_confirm: true,
+            exec_latch: crate::session::ExecLatch::new(),
         },
     )
     .await
@@ -1083,6 +1086,7 @@ async fn plain_built_session(fx: &Fixture) -> BuiltSession {
             second_opinion_setup_failed: false,
             injection_check: None,
             red_risk_always_confirm: true,
+            exec_latch: crate::session::ExecLatch::new(),
         },
     )
     .await
@@ -1664,4 +1668,85 @@ async fn test_built_session_reports_pending_requests_to_the_installed_notifier()
     let id = guard.id();
     drop(guard);
     assert_eq!(recorder.ended(), vec![id]);
+}
+
+/// The first probe is never answered; records every request that runs
+/// something.
+struct StalledProbe {
+    requests: Arc<Mutex<Vec<String>>>,
+    reached: Arc<tokio::sync::Notify>,
+}
+
+#[async_trait]
+impl SshTransport for StalledProbe {
+    async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
+        self.requests.lock().unwrap().push(command.to_string());
+        self.reached.notify_one();
+        std::future::pending().await
+    }
+    async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+        self.requests.lock().unwrap().push("shell".to_string());
+        Err(SshError::ShellUnavailable("refused".into()))
+    }
+    async fn open_sftp(&mut self) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        Ok(sftp_with_file())
+    }
+    async fn disconnect(&mut self) -> Result<(), SshError> {
+        Ok(())
+    }
+}
+
+/// Issue #2337: "File transfer only" saved while the connect probes run: no
+/// further probe goes out and the session starts as file transfer only.
+/// Counter-proof: with a latch of its own instead of the given one, the first
+/// probe is not abandoned and the test times out.
+#[tokio::test]
+async fn test_file_transfer_only_saved_during_the_probes_stops_them() {
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let latch = crate::session::ExecLatch::new();
+    let built = build_session(
+        &fx.state,
+        Box::new(StalledProbe {
+            requests: requests.clone(),
+            reached: reached.clone(),
+        }),
+        SessionBuildInput {
+            server_id: fx.server.id,
+            session_id: uuid::Uuid::new_v4(),
+            server: fx.server.clone(),
+            resume: None,
+            persist_chat_session: false,
+            active_config: fx.config.clone(),
+            ai_provider: Box::new(NoopAi),
+            ai_provider_budget: Arc::new(ProviderBudgetGuard::new()),
+            scope_lookup: plain_lookup(fx.server.id),
+            prompt_language: PromptLanguage::En,
+            second_opinion: None,
+            second_opinion_setup_failed: false,
+            injection_check: None,
+            red_risk_always_confirm: true,
+            exec_latch: latch.clone(),
+        },
+    );
+    let save = async {
+        reached.notified().await;
+        latch.close();
+    };
+    let (built, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(built, save)
+    })
+    .await
+    .expect("the stalled probe is abandoned");
+    let session = built.expect("connect").session;
+
+    assert_eq!(
+        session.capabilities(),
+        SessionCapabilities {
+            file_transfer_only: true,
+            ..caps(ShellCapability::Unavailable, false, true, false)
+        }
+    );
+    assert_eq!(requests.lock().unwrap().as_slice(), ["uname -a"]);
 }

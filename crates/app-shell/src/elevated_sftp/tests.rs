@@ -1281,6 +1281,76 @@ async fn test_enable_after_file_transfer_only_applied_sends_no_exec_request() {
     assert!(!f.is_active().await);
 }
 
+/// Issue #2337: the setting is saved while a request of the elevation is at
+/// the server. The request is abandoned, nothing follows it (no retry) and the
+/// answer says the server has it switched off, in every branch.
+#[tokio::test]
+async fn test_file_transfer_only_saved_during_elevation_stops_at_that_request() {
+    for (stall_on, sudo_needs_password) in [
+        ("exec:", false),
+        ("sftp-exec:", false),
+        ("sftp-exec-pw:", true),
+    ] {
+        let (mut t, log) = if sudo_needs_password {
+            password_required_transport()
+        } else {
+            let (probe, check) = working_probes();
+            transport(probe, check)
+        };
+        let reached = Arc::new(tokio::sync::Notify::new());
+        t.stall_on = Some((stall_on, reached.clone()));
+        let f = fixture_with_sudo_password(Box::new(t), Some(STORED));
+        let server_id = f.session.server_id;
+
+        let ctx = f.ctx();
+        let access = access();
+        let activation = enable(&ctx, "deploy", None, None, false, None, &access);
+        let save = async {
+            reached.notified().await;
+            apply_file_transfer_only_for_server(&f.sessions, &f.registry, server_id);
+        };
+        let (result, ()) = expect_within(
+            "the elevation ends after the save",
+            || format!("still waiting on the request {stall_on}"),
+            async { tokio::join!(activation, save) },
+        )
+        .await;
+
+        let result = result.expect("a refusal is a result");
+        assert!(!result.active, "{stall_on}: {result:?}");
+        assert_eq!(
+            result.failure.map(|failure| failure.kind),
+            Some(ElevationFailureKind::DisabledForServer),
+            "{stall_on}"
+        );
+        let log = log.lock().unwrap().clone();
+        assert!(
+            log.last().unwrap().starts_with(stall_on),
+            "{stall_on}: {log:?}"
+        );
+        assert_eq!(
+            log.iter().filter(|c| c.starts_with(stall_on)).count(),
+            1,
+            "{stall_on}: {log:?}"
+        );
+        assert!(!f.is_active().await);
+    }
+}
+
+/// Issue #2337: the save also closes the latch a session that is still
+/// connecting has taken; a later connect gets an open one.
+#[test]
+fn test_saving_file_transfer_only_closes_the_latch_of_a_running_connect() {
+    let f = fixture(Box::new(crate::test_support::elevation::working_transport()));
+    let server_id = f.session.server_id;
+    let connecting = f.sessions.exec_latch(server_id);
+
+    apply_saved_profile(&f.sessions, &f.registry, server_id, true, true);
+
+    assert!(connecting.is_closed());
+    assert!(!f.sessions.exec_latch(server_id).is_closed());
+}
+
 fn idle_channel() -> ElevatedSftp {
     ElevatedSftp {
         target_user: "root".to_string(),

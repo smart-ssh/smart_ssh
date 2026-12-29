@@ -50,7 +50,9 @@ use crate::state::{ActionId, SessionId};
 
 mod activity_events;
 mod capabilities;
+mod exec_latch;
 mod pending_requests;
+mod reconnect_claim;
 mod untrusted_history;
 pub use activity_events::{spawn_user_activity_tick, USER_ACTIVITY_INTERVAL};
 pub use untrusted_history::history_contains_untrusted_content;
@@ -68,6 +70,7 @@ mod terminal_output;
 pub use chat_persistence::{ChatPersistence, TitleAttempts};
 pub use locks::SessionLocks;
 pub use manager::*;
+pub use reconnect_claim::ReconnectClaim;
 pub use require::{require_session, session_not_found};
 pub use safety_state::{CommandShellCell, SafetyState};
 pub use swappable::{SwappableRedactor, SwappableSudoPassword};
@@ -254,48 +257,6 @@ pub(crate) fn apply_reconnect_redactor(
     }
 }
 
-/// Issue #355: proof that this caller owns the running reconnect of a
-/// session. Dropped without [`ReconnectClaim::succeed`], the session goes
-/// back to `Disconnected`, so the button stays usable after a failure.
-pub struct ReconnectClaim<'a> {
-    session: &'a Session,
-    settled: bool,
-}
-
-impl ReconnectClaim<'_> {
-    /// Installs the new connection and marks the session `Connected`.
-    pub async fn succeed(
-        mut self,
-        transport: Box<dyn SshTransport>,
-        redactor: Box<dyn OutputRedactor>,
-        redaction_incomplete: bool,
-        sudo_password: Option<secrecy::SecretString>,
-        file_transfer_only: bool,
-    ) {
-        self.session
-            .replace_connection(
-                transport,
-                redactor,
-                redaction_incomplete,
-                sudo_password,
-                file_transfer_only,
-            )
-            .await;
-        *ssh_manager_core::sync::lock_tolerating_poison(&self.session.conn.status) =
-            ConnectionStatus::Connected;
-        self.settled = true;
-    }
-}
-
-impl Drop for ReconnectClaim<'_> {
-    fn drop(&mut self) {
-        if !self.settled {
-            *ssh_manager_core::sync::lock_tolerating_poison(&self.session.conn.status) =
-                ConnectionStatus::Disconnected;
-        }
-    }
-}
-
 /// Spec 0086, A3: der Transport einer Sitzung — ihre eine SSH-Verbindung.
 ///
 /// **Eigener Typ mit privatem Inneren** statt eines nackten
@@ -334,6 +295,8 @@ pub struct SessionTransport {
     /// Issue #328: action currently running as an AI command, so a
     /// disconnect can cancel it (Spec 0027).
     running_action: std::sync::Mutex<Option<(ActionId, bool)>>,
+    /// Issue #2337: see [`exec_latch`].
+    exec_latch: ExecLatch,
 }
 
 /// Issue #328: proof that this AI command is the only one running in its
@@ -354,6 +317,14 @@ impl SessionTransport {
     /// bleibt erlaubt — `connect()` in `app-shell` legt den frisch
     /// aufgebauten Transport hier ab, bevor die [`Session`] entsteht.
     pub fn new(transport: Box<dyn SshTransport>) -> Self {
+        Self::latched(transport, ExecLatch::new())
+    }
+
+    /// Like [`Self::new`], behind the latch of the server (issue #2337,
+    /// `SessionManager::exec_latch`). Every transport of the session, also
+    /// one installed by a reconnect, passes it.
+    pub fn latched(transport: Box<dyn SshTransport>, latch: ExecLatch) -> Self {
+        let transport: Box<dyn SshTransport> = Box::new(Latched::new(transport, latch.clone()));
         let loss_watch = std::sync::Mutex::new(transport.connection_loss_watch());
         Self {
             inner: AsyncMutex::new(transport),
@@ -362,7 +333,13 @@ impl SessionTransport {
             closed: std::sync::atomic::AtomicBool::new(false),
             epoch: std::sync::atomic::AtomicU64::new(0),
             running_action: std::sync::Mutex::new(None),
+            exec_latch: latch,
         }
+    }
+
+    /// The "File transfer only" latch of this session's transports.
+    pub fn exec_latch(&self) -> &ExecLatch {
+        &self.exec_latch
     }
 
     /// Issue #328: waits until no other AI command of this session runs and
@@ -423,6 +400,8 @@ impl SessionTransport {
     /// [`Session::replace_connection`] calls this, so transport and the
     /// normal SFTP channel are always replaced together.
     async fn replace(&self, transport: Box<dyn SshTransport>) {
+        let transport: Box<dyn SshTransport> =
+            Box::new(Latched::new(transport, self.exec_latch.clone()));
         *lock_tolerating_poison(&self.loss_watch) = transport.connection_loss_watch();
         *self.inner.lock().await = transport;
         self.epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -874,8 +853,13 @@ impl Session {
         file_transfer_only: bool,
     ) {
         *self.sftp.inner.lock().await = None;
-        self.probe_shell_on_reconnect(transport.as_mut(), file_transfer_only)
-            .await;
+        let latch = self.transport.exec_latch().clone();
+        let file_transfer_only = file_transfer_only || latch.is_closed();
+        self.probe_shell_on_reconnect(
+            &mut Latched::new(transport.as_mut(), latch),
+            file_transfer_only,
+        )
+        .await;
         self.transport.replace(transport).await;
         // One read feeds both: the password sent to `sudo -S` and the
         // redactor always agree.
@@ -1110,6 +1094,8 @@ pub(crate) use capabilities::SessionCapabilitiesChangedPayload;
 pub use capabilities::{
     spawn_capabilities_watch, CapabilityState, SessionCapabilities, ShellCapability,
 };
+pub use exec_latch::ExecLatch;
+pub(crate) use exec_latch::Latched;
 pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle};
 
 /// Issue #353: the one status transition for every way a connection can end

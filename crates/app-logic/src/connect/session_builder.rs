@@ -28,6 +28,8 @@ use persistence_sqlite::AiProviderConfig;
 use crate::ai_usage::{AiUsageReporting, AiUsageSource};
 use crate::capability_probes;
 use crate::error::CommandError;
+use crate::session::ExecLatch;
+use crate::session::Latched;
 use crate::session::{
     history_contains_untrusted_content, AiConfig, ChatPersistence, SafetyState, Session,
     SessionCapabilities, SessionParts, ShellCapability, TransportState,
@@ -63,6 +65,9 @@ pub struct SessionBuildInput {
     /// off for the server or no provider is available.
     pub injection_check: ResolvedSideProvider,
     pub red_risk_always_confirm: bool,
+    /// Issue #2337: the "File transfer only" latch of the server, taken
+    /// (`SessionManager::exec_latch`) before `server` was read.
+    pub exec_latch: ExecLatch,
 }
 
 /// The assembled session and what the caller needs to register it.
@@ -282,6 +287,7 @@ pub async fn build_session(
         second_opinion_setup_failed,
         injection_check,
         red_risk_always_confirm,
+        exec_latch,
     } = input;
     let is_local = crate::dto::is_local(server_id);
 
@@ -292,18 +298,22 @@ pub async fn build_session(
     // Issue #1669: a profile marked "file transfer only" asks the server
     // nothing but the SFTP subsystem: no exec probe, no exec fallback and no
     // shell check.
-    let file_transfer_only = server.file_transfer_only;
+    //
+    // Issue #2337: every request below passes the server's latch, so a save
+    // that comes while the connect runs stops the rest of them.
+    let mut probing = Latched::new(transport.as_mut(), exec_latch.clone());
+    let file_transfer_only = server.file_transfer_only || exec_latch.is_closed();
     let deadline = crate::check_deadline::CheckDeadline::start();
     let exec_probes = if file_transfer_only {
         capability_probes::ExecProbes::none()
     } else {
-        capability_probes::run_exec_probes(transport.as_mut(), is_local, deadline).await
+        capability_probes::run_exec_probes(&mut probing, is_local, deadline).await
     };
     // Which shell runs the commands (`shell` below). Without command
     // execution (none offered, or "file transfer only") nothing is asked:
     // the shell stays unknown, so commands keep needing confirmation.
     let command_shell = if exec_probes.exec {
-        capability_probes::command_shell(transport.as_mut(), deadline).await
+        capability_probes::command_shell(&mut probing, deadline).await
     } else {
         CommandShell::Other
     };
@@ -314,16 +324,24 @@ pub async fn build_session(
     // Issue #1846: a definitive "no" is handed to the session, so the
     // per-message retry of the open does not ask again.
     let mut sftp_subsystem_refused = false;
-    let connect_sftp =
-        match crate::sftp_open::open_sftp(transport.as_mut(), fallback, deadline).await {
-            Ok(opened) => Some(opened),
-            Err(err) => {
-                tracing::info!(code = err.code(), "SFTP is not available on this server");
-                sftp_subsystem_refused =
-                    matches!(err, ssh_manager_core::ssh::SshError::SftpUnavailable(_));
-                None
-            }
-        };
+    let connect_sftp = match crate::sftp_open::open_sftp(&mut probing, fallback, deadline).await {
+        Ok(opened) => Some(opened),
+        Err(err) => {
+            tracing::info!(code = err.code(), "SFTP is not available on this server");
+            sftp_subsystem_refused =
+                matches!(err, ssh_manager_core::ssh::SshError::SftpUnavailable(_));
+            None
+        }
+    };
+    // A save while the probes ran: what they found about running commands no
+    // longer counts.
+    let file_transfer_only = file_transfer_only || exec_latch.is_closed();
+    let exec = exec && !file_transfer_only;
+    let command_shell = if file_transfer_only {
+        CommandShell::Other
+    } else {
+        command_shell
+    };
     if file_transfer_only && connect_sftp.is_none() {
         transport.disconnect().await.ok();
         return Err(CommandError::with_code(
@@ -337,7 +355,7 @@ pub async fn build_session(
     } else if file_transfer_only {
         ShellCapability::Unavailable
     } else if connect_sftp.is_some()
-        || !capability_probes::shell_possible(transport.as_mut(), deadline).await
+        || !capability_probes::shell_possible(&mut probing, deadline).await
     {
         // Without command execution there is no shell either; only a server
         // that offers nothing else is asked once.
@@ -569,7 +587,7 @@ pub async fn build_session(
         server.name.clone(),
     );
     let session = Session::new(SessionParts {
-        transport: crate::session::SessionTransport::new(transport),
+        transport: crate::session::SessionTransport::latched(transport, exec_latch),
         server_id,
         tags: server.tags,
         redactor: crate::session::SwappableRedactor::new(redactor),
