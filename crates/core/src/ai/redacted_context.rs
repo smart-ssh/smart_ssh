@@ -277,7 +277,8 @@ pub fn redact_web_activity(activity: WebActivity, redactor: &dyn OutputRedactor)
 const FENCE_ESCAPE_DEPTH: usize = 3;
 
 /// A rule may write a few characters of its own in front of a placeholder
-/// (`key=` for `key: `); [`masked_bytes`] skips up to this many.
+/// (`key=` for `key: `). [`find_piece`] tries the `MAX_RULE_TEXT` longest
+/// prefixes of a piece, so it skips up to `MAX_RULE_TEXT - 1` characters.
 const MAX_RULE_TEXT: usize = 64;
 
 /// The first place in `text` of `piece`, or of its longest prefix that occurs
@@ -711,6 +712,7 @@ mod tests {
         for input in [
             "sshpass -p p&amp;&lt;s&gt;ecret_x9 ssh host",
             "sshpass -p p&amp;amp;&amp;lt;s&amp;gt;ecret_x9 ssh host",
+            "sshpass -p p&amp;amp;amp;&amp;amp;lt;s&amp;amp;gt;ecret_x9 ssh host",
         ] {
             assert!(
                 redactor.redact_text(input).contains("ecret_x9"),
@@ -754,6 +756,11 @@ mod tests {
         assert_eq!(text("a SEC b", "a [REDACTED] b"), "a ### b");
         // A rule wrote `=` for `: `.
         assert_eq!(text("key: SEC.", "key=[REDACTED]."), "key#####.");
+        // … also in a piece between two placeholders.
+        assert_eq!(
+            text("a: SEC, key: SEC.", "a=[REDACTED], key=[REDACTED]."),
+            "a#####, key#####."
+        );
         // The middle piece fits twice.
         assert_eq!(text("1 S-S- 2", "1 [REDACTED]-[REDACTED] 2"), "1 #### 2");
         assert_eq!(text("abc", "something else"), "###");
