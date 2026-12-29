@@ -96,6 +96,7 @@ fn test_reconnect_flag_set_and_secret_masked() {
     let (redactor, flag) =
         redactor_for_reconnect(&session, &(None, true), &complete_lookup(), &secrets, true);
     assert!(flag);
+    let (redactor, _) = redactor.build(&session);
     assert!(!redactor.redact_text(SECRET).contains(SECRET));
     let (_, flag) =
         redactor_for_reconnect(&session, &(None, true), &complete_lookup(), &secrets, false);

@@ -351,7 +351,7 @@ fn test_reconnect_redactor_sets_live_flag_and_complete_does_not_clear() {
             &[],
             false,
         );
-        crate::session::apply_reconnect_redactor(&session, r, flag, || {});
+        crate::session::apply_reconnect_redactor(&session, &r, flag, || {});
     };
     reconnect(false);
     assert!(!session.safety.redaction_incomplete.load(SeqCst));
@@ -552,7 +552,7 @@ async fn test_reconnect_masks_retained_value_containing_new_sudo_whole() {
     let sudo = (Some(SecretString::from("INNER".to_string())), true);
     let (redactor, incomplete) =
         crate::session_extension::redactor_for_reconnect(&session, &sudo, &lookup, &[], false);
-    crate::session::apply_reconnect_redactor(&session, redactor, incomplete, || {});
+    crate::session::apply_reconnect_redactor(&session, &redactor, incomplete, || {});
     assert_no_part_visible(&session, "ab INNER cd");
 }
 
@@ -608,4 +608,88 @@ async fn test_rebuild_with_missing_row_extension_secret_does_not_split_sudo() {
     }
     rebuild_without_row(&manager, &session, "other-pw", None).await;
     assert_masked(&session, "abc123");
+}
+
+/// Issue #2105: a shorter value that enters the byte-wise set after a longer
+/// value containing it was retained does not cut the longer one — whether a
+/// later rebuild reports it or it is added directly.
+#[tokio::test]
+async fn test_later_shorter_literal_does_not_split_retained_value() {
+    struct Shorter;
+    impl SessionExtension for Shorter {
+        fn known_secrets(&self, _scope: &ServerScope) -> Vec<SecretString> {
+            vec![SecretString::from("INNER".to_string())]
+        }
+    }
+    for reported_by_extension in [true, false] {
+        let (manager, session) = deleted_server_session("session-pw");
+        session
+            .redactor
+            .add_secret_values(&[SecretString::from("ab INNER cd".to_string())]);
+        rebuild_without_row(&manager, &session, "lead ab INNER cd tail", None).await;
+        if reported_by_extension {
+            rebuild_without_row(&manager, &session, "other-pw", Some(&Shorter)).await;
+        } else {
+            session
+                .redactor
+                .add_secret_values(&[SecretString::from("INNER".to_string())]);
+        }
+        // Split by control sequences only the patterns match the longer
+        // value, so the byte-wise pass must not cut it first.
+        assert_no_part_visible(&session, "ab INNER\x1b[0m cd");
+        // Without the pattern that knows the longer value: the byte-wise
+        // passes alone must not split it.
+        session.swap_redactor(Box::new(DefaultOutputRedactor::new()));
+        assert_masked(&session, "ab INNER cd");
+        assert_masked(&session, "INNER");
+    }
+}
+
+/// Issue #2105: literals that only partly overlap a retained value, or a
+/// literal inside one, leave no part of either visible.
+#[test]
+fn test_partly_overlapping_literals_leave_nothing_visible() {
+    let session = dummy_session(ServerId::new());
+    let secret = |v: &str| SecretString::from(v.to_string());
+    session
+        .redactor
+        .retain_as_patterns(&[secret("ab cd INNER ef")]);
+    session
+        .redactor
+        .add_secret_values(&[secret("ef tail"), secret("cd INNER"), secret("NER xy")]);
+    // Not behind "v=": a built-in rule would mask what is left of a value.
+    for value in ["ab cd INNER ef tail", "cd INNER xy"] {
+        let out = session.redactor.redact_text(&format!("saw {value} end"));
+        assert_eq!(out, "saw [REDACTED] end");
+    }
+}
+
+/// Issue #2105: the pass after the patterns leaves placeholders whole.
+#[test]
+fn test_retained_value_does_not_rewrite_placeholders() {
+    let session = dummy_session(ServerId::new());
+    let secret = |v: &str| SecretString::from(v.to_string());
+    session.redactor.retain_as_patterns(&[secret("ACT")]);
+    session.redactor.add_secret_values(&[secret("other")]);
+    assert_masked(&session, "other");
+}
+
+/// Issue #2105: a value retained between the reconnect lookup and the install
+/// of its redactor is part of the installed patterns.
+#[tokio::test]
+async fn test_reconnect_install_has_values_retained_after_the_lookup() {
+    let (manager, session) = deleted_server_session("session-pw");
+    session
+        .redactor
+        .add_secret_values(&[SecretString::from("ab INNER cd".to_string())]);
+    let lookup = crate::session_extension::ScopeLookup {
+        scope: None,
+        incomplete: false,
+    };
+    let sudo = (Some(SecretString::from("INNER".to_string())), true);
+    let (parts, incomplete) =
+        crate::session_extension::redactor_for_reconnect(&session, &sudo, &lookup, &[], false);
+    rebuild_without_row(&manager, &session, "lead ab INNER cd tail", None).await;
+    crate::session::apply_reconnect_redactor(&session, &parts, incomplete, || {});
+    assert_no_part_visible(&session, "ab INNER cd");
 }

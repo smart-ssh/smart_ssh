@@ -14,9 +14,13 @@
 //! ADR 0034 order). Known secrets only ever extend the redactor.
 
 pub(crate) use crate::session::REDACTOR_APPLY_LOCK;
+use crate::session::{compiles_as_pattern, lies_within_any};
+pub use crate::session::{redactor_with_secrets_checked, RedactorParts};
 use secrecy::{ExposeSecret, SecretString};
 
-use ssh_manager_core::ai::{fence_untrusted, DefaultOutputRedactor, OutputRedactor, UntrustedKind};
+#[cfg(test)]
+use ssh_manager_core::ai::DefaultOutputRedactor;
+use ssh_manager_core::ai::{fence_untrusted, OutputRedactor, UntrustedKind};
 use ssh_manager_core::profiles::{GroupId, ProfileStore, Server};
 use ssh_manager_core::shared::ServerId;
 
@@ -343,55 +347,6 @@ pub fn redactor_with_secrets(
     redactor_with_secrets_checked(sudo_password, extra_secrets).0
 }
 
-/// [`redactor_with_secrets`] plus whether every literal was compiled
-/// (`false` = "redaction incomplete", issue #843). A literal the default
-/// regex size limit rejects (in practice only a value of about a megabyte)
-/// is not retried with a larger limit: matching such a regex is far too slow
-/// to run on every redaction (measured: minutes for 1 MB). The count and
-/// byte length (never the value) are logged; the session's literal secret
-/// set (`SwappableRedactor::add_secret_values`) still masks the value
-/// byte-wise.
-pub fn redactor_with_secrets_checked(
-    sudo_password: Option<&SecretString>,
-    extra_secrets: &[SecretString],
-) -> (Box<dyn OutputRedactor>, bool) {
-    let mut failed = 0usize;
-    let mut failed_bytes = 0usize;
-    let patterns: Vec<regex::Regex> = sudo_password
-        .into_iter()
-        .chain(extra_secrets.iter())
-        .map(|s| s.expose_secret())
-        .filter(|s| !s.is_empty())
-        .filter_map(|s| match regex::Regex::new(&regex::escape(s)) {
-            Ok(re) => Some(re),
-            Err(_) => {
-                failed += 1;
-                failed_bytes += s.len();
-                None
-            }
-        })
-        .collect();
-    if failed > 0 {
-        tracing::warn!(
-            literals = failed,
-            bytes = failed_bytes,
-            "secret literals could not be compiled for the redactor"
-        );
-    }
-    let redactor: Box<dyn OutputRedactor> = if patterns.is_empty() {
-        Box::new(DefaultOutputRedactor::new())
-    } else {
-        Box::new(DefaultOutputRedactor::with_extra_patterns(patterns))
-    };
-    (redactor, failed == 0)
-}
-
-/// Whether `value` compiles as a literal pattern (see
-/// [`redactor_with_secrets_checked`]).
-fn compiles_as_pattern(value: &SecretString) -> bool {
-    regex::Regex::new(&regex::escape(value.expose_secret())).is_ok()
-}
-
 /// Whether the extension reports its known secrets for `scope` as
 /// incomplete; `false` without an extension or a scope.
 pub fn known_secrets_incomplete(
@@ -542,7 +497,7 @@ pub async fn rebuild_redactors_for_sessions(
         let session_sudo = session.safety.sudo_password.get().map(|p| (*p).clone());
         let mut literals = secrets.clone();
         let mut covered: Vec<SecretString> = Vec::new();
-        let (sudo_mask, mut patterns) = if keep_session_sudo {
+        let (sudo_mask, patterns) = if keep_session_sudo {
             // With the row gone, the stored value (if any) and the session's
             // current password may differ, and one may contain the other.
             // Both go through the pattern redactor, which matches across
@@ -556,11 +511,7 @@ pub async fn rebuild_redactors_for_sessions(
             covered.extend(
                 secrets
                     .iter()
-                    .filter(|s| {
-                        sudo_values
-                            .iter()
-                            .any(|v| v.expose_secret().contains(s.expose_secret()))
-                    })
+                    .filter(|s| lies_within_any(s.expose_secret().as_bytes(), &sudo_values))
                     .cloned(),
             );
             // A value that cannot be compiled stays in the byte-wise set.
@@ -581,35 +532,37 @@ pub async fn rebuild_redactors_for_sessions(
             // A failed sudo read must not drop the session's known password.
             (sudo.clone().or(session_sudo), secrets)
         };
-        // Issue #2105: what left the byte-wise set stays in the patterns.
-        patterns.extend(session.redactor.retained_secrets());
-        let (redactor, compiled) = redactor_with_secrets_checked(sudo_mask.as_ref(), &patterns);
+        let parts = RedactorParts {
+            sudo: sudo_mask,
+            secrets: patterns,
+        };
         apply_rebuilt_redactor(
             &session,
-            redactor,
+            &parts,
             &literals,
             &covered,
             lookup_complete,
-            !(lookup_complete && compiled),
             || {},
         );
     }
 }
 
-/// Swaps in a rebuilt redactor and stores the matching "redaction incomplete"
-/// flag as one step with respect to other rebuilds. `between` runs after the
+/// Builds and swaps in a rebuilt redactor and stores the matching "redaction
+/// incomplete" flag (incomplete lookup or a literal that does not compile) as
+/// one step with respect to other rebuilds. `between` runs after the
 /// swap, before the store (a test hook). `pattern_covered` must be empty when
 /// `lookup_complete` is set: that path replaces the literal set and ignores it.
 pub(crate) fn apply_rebuilt_redactor(
     session: &crate::session::Session,
-    redactor: Box<dyn OutputRedactor>,
+    parts: &RedactorParts,
     secrets: &[SecretString],
     pattern_covered: &[SecretString],
     lookup_complete: bool,
-    incomplete: bool,
     between: impl FnOnce(),
 ) {
     let _guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
+    let (redactor, compiled) = parts.build(session);
+    let incomplete = !(lookup_complete && compiled);
     if lookup_complete {
         // The only path that replaces (not extends) the literal secret set.
         session.swap_redactor_with_literals(redactor, secrets);
@@ -690,10 +643,9 @@ pub fn notify_note_request_redaction_incomplete(
 /// the session's known password in the patterns; if anything could not be
 /// determined (sudo read, scope lookup, literal compile), the secrets known
 /// now are added to the session's kept literal set and the session is flagged
-/// "redaction incomplete". The session's retained values are always part of
-/// the patterns.
+/// "redaction incomplete".
 ///
-/// Returns the redactor and whether the lookup was incomplete. The flag is
+/// Returns what the redactor is built from and whether the lookup was incomplete. The flag is
 /// raised by [`apply_reconnect_redactor`] at swap time, under
 /// `REDACTOR_APPLY_LOCK` (issue #1543).
 pub fn redactor_for_reconnect(
@@ -702,7 +654,7 @@ pub fn redactor_for_reconnect(
     lookup: &ScopeLookup,
     extension_secrets: &[SecretString],
     extension_incomplete: bool,
-) -> (Box<dyn OutputRedactor>, bool) {
+) -> (RedactorParts, bool) {
     let (sudo_password, sudo_complete) = sudo;
     let sudo_for_redactor = if *sudo_complete {
         sudo_password.clone()
@@ -711,15 +663,19 @@ pub fn redactor_for_reconnect(
             .clone()
             .or_else(|| session.safety.sudo_password.get().map(|p| (*p).clone()))
     };
-    // Issue #2105: what left the byte-wise set stays in the patterns.
-    let mut patterns = extension_secrets.to_vec();
-    patterns.extend(session.redactor.retained_secrets());
-    let (redactor, compiled) = redactor_with_secrets_checked(sudo_for_redactor.as_ref(), &patterns);
+    let compiled = sudo_for_redactor
+        .iter()
+        .chain(extension_secrets)
+        .all(compiles_as_pattern);
     let incomplete = !(*sudo_complete && !lookup.incomplete && compiled) || extension_incomplete;
     if incomplete {
         session.redactor.add_secret_values(extension_secrets);
     }
-    (redactor, incomplete)
+    let parts = RedactorParts {
+        sudo: sudo_for_redactor,
+        secrets: extension_secrets.to_vec(),
+    };
+    (parts, incomplete)
 }
 
 /// Test double recording the removal callbacks.

@@ -63,6 +63,7 @@ mod ai_config;
 mod chat_persistence;
 mod locks;
 mod manager;
+mod redactor_parts;
 mod require;
 mod safety_state;
 mod swappable;
@@ -73,8 +74,11 @@ mod terminal_output;
 pub use chat_persistence::{ChatPersistence, TitleAttempts};
 pub use locks::SessionLocks;
 pub use manager::*;
+pub(crate) use redactor_parts::compiles_as_pattern;
+pub use redactor_parts::{redactor_with_secrets_checked, RedactorParts};
 pub use require::{require_session, session_not_found};
 pub use safety_state::{CommandShellCell, SafetyState};
+pub(crate) use swappable::lies_within_any;
 pub use swappable::{SwappableRedactor, SwappableSudoPassword};
 pub use terminal_output::{
     TERMINAL_COALESCE_INTERVAL, TERMINAL_COALESCE_MAX_BYTES, TERMINAL_COMMAND_CAPACITY,
@@ -173,21 +177,22 @@ impl NormalSftpGuard<'_> {
 /// an `.await`.
 pub(crate) static REDACTOR_APPLY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Swaps in a reconnect redactor and, if its lookup was incomplete, raises
+/// Builds and swaps in a reconnect redactor and, if its lookup was incomplete, raises
 /// the "redaction incomplete" flag in the same locked step (issue #1543).
 /// Keeps the session's literal set and never lowers the flag: a reconnect
 /// keeps the literal set, so a complete lookup proves nothing. `between` runs
 /// after the swap, before the flag (a test hook). Never held across `.await`.
 pub(crate) fn apply_reconnect_redactor(
     session: &Session,
-    redactor: Box<dyn OutputRedactor>,
+    parts: &RedactorParts,
     incomplete: bool,
     between: impl FnOnce(),
 ) {
     let _guard = ssh_manager_core::sync::lock_tolerating_poison(&REDACTOR_APPLY_LOCK);
+    let (redactor, compiled) = parts.build(session);
     session.swap_redactor(redactor);
     between();
-    if incomplete {
+    if incomplete || !compiled {
         session
             .safety
             .redaction_incomplete
@@ -212,7 +217,7 @@ impl ReconnectClaim<'_> {
     pub async fn succeed(
         mut self,
         transport: Box<dyn SshTransport>,
-        redactor: Box<dyn OutputRedactor>,
+        redactor: RedactorParts,
         redaction_incomplete: bool,
         sudo_password: Option<secrecy::SecretString>,
     ) {
@@ -809,7 +814,7 @@ impl Session {
     async fn replace_connection(
         &self,
         mut transport: Box<dyn SshTransport>,
-        redactor: Box<dyn OutputRedactor>,
+        redactor: RedactorParts,
         redaction_incomplete: bool,
         sudo_password: Option<secrecy::SecretString>,
     ) {
@@ -822,7 +827,7 @@ impl Session {
         // redactor always agree.
         self.safety.sudo_password.replace(sudo_password);
         // Issue #1543: swap and flag under one lock, after the awaits above.
-        apply_reconnect_redactor(self, redactor, redaction_incomplete, || {});
+        apply_reconnect_redactor(self, &redactor, redaction_incomplete, || {});
         self.reopen_sftp_after_reconnect().await;
         self.forget_early_end_shell_verdict();
     }

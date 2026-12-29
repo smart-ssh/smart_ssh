@@ -3,7 +3,7 @@
 use ssh_manager_core::sync::{read_tolerating_poison, write_tolerating_poison};
 use std::sync::Arc;
 
-use ssh_manager_core::ai::{mask_literal_values, OutputRedactor};
+use ssh_manager_core::ai::OutputRedactor;
 
 /// Issue #355: the stored sudo password of a session. Behind a lock so a
 /// reconnect can replace it together with the redactor.
@@ -44,10 +44,12 @@ pub struct SwappableRedactor {
     /// They survive a reconnect (the swap only replaces `inner`) and are
     /// masked before the pattern-based redactor runs.
     literal_secrets: std::sync::RwLock<Vec<Vec<u8>>>,
-    /// Issue #2105: values kept out of `literal_secrets` in favour of the
-    /// pattern redactor (removed from it, or never added). Never shrinks: every later rebuild and reconnect adds them to
-    /// its patterns, and they are also masked byte-wise *after* the pattern
-    /// redactor, so a redactor built without them cannot unmask them.
+    /// Issue #2105: values handed from the byte-wise set to the pattern
+    /// redactor. Never shrinks: every redactor installed by a rebuild or
+    /// reconnect has them in its patterns, and they are masked byte-wise
+    /// *after* the pattern redactor too, so one without them cannot unmask
+    /// them. A literal lying inside one of them (also an equal one, added
+    /// again) is masked with them, so that it does not cut them in pieces.
     retained_secrets: std::sync::RwLock<Vec<secrecy::SecretString>>,
 }
 
@@ -118,18 +120,10 @@ impl SwappableRedactor {
 
     /// The literal secrets that are part of (or equal to) one of `values`.
     pub fn literals_within(&self, values: &[secrecy::SecretString]) -> Vec<secrecy::SecretString> {
-        use secrecy::ExposeSecret;
         let known = read_tolerating_poison(&self.literal_secrets);
         known
             .iter()
-            .filter(|k| {
-                values.iter().any(|v| {
-                    v.expose_secret()
-                        .as_bytes()
-                        .windows(k.len())
-                        .any(|w| w == k.as_slice())
-                })
-            })
+            .filter(|k| lies_within_any(k, values))
             .filter_map(|k| String::from_utf8(k.clone()).ok())
             .map(secrecy::SecretString::from)
             .collect()
@@ -163,21 +157,92 @@ impl SwappableRedactor {
         read_tolerating_poison(&self.retained_secrets).clone()
     }
 
-    /// Replaces every literal secret in `bytes` with the redaction placeholder.
+    /// The byte-wise pass before the pattern redactor. Masks every literal
+    /// that does not lie inside a retained value, together with whatever
+    /// literal or retained value overlaps it.
     fn mask_literals(&self, bytes: &[u8]) -> Vec<u8> {
-        mask_literal_values(bytes, &read_tolerating_poison(&self.literal_secrets))
+        use secrecy::ExposeSecret;
+        // Literals first: a value leaves that set only once it is retained.
+        let known = read_tolerating_poison(&self.literal_secrets);
+        let retained = read_tolerating_poison(&self.retained_secrets);
+        let mut spans = Vec::new();
+        for value in known.iter() {
+            let selected = !lies_within_any(value, &retained);
+            spans.extend(occurrences(bytes, value).map(|(start, end)| (start, end, selected)));
+        }
+        for value in retained.iter() {
+            let value = value.expose_secret().as_bytes();
+            spans.extend(occurrences(bytes, value).map(|(start, end)| (start, end, false)));
+        }
+        mask_spans(bytes, spans)
     }
 
-    /// Like [`Self::mask_literals`], for the retained values.
+    /// The byte-wise pass after the pattern redactor: the retained values and
+    /// the literals lying inside them. Existing placeholders stay whole.
     fn mask_retained(&self, bytes: &[u8]) -> Vec<u8> {
         use secrecy::ExposeSecret;
+        let known = read_tolerating_poison(&self.literal_secrets);
         let retained = read_tolerating_poison(&self.retained_secrets);
-        let values: Vec<&[u8]> = retained
+        let placeholder = ssh_manager_core::ai::REDACTED_PLACEHOLDER.as_bytes();
+        let placeholders: Vec<_> = occurrences(bytes, placeholder).collect();
+        let spans = retained
             .iter()
             .map(|r| r.expose_secret().as_bytes())
+            .chain(
+                known
+                    .iter()
+                    .map(Vec::as_slice)
+                    .filter(|k| lies_within_any(k, &retained)),
+            )
+            .flat_map(|value| occurrences(bytes, value))
+            .filter(|(start, end)| !placeholders.iter().any(|(s, e)| s <= start && end <= e))
+            .map(|(start, end)| (start, end, true))
             .collect();
-        mask_literal_values(bytes, &values)
+        mask_spans(bytes, spans)
     }
+}
+
+/// Whether the non-empty `part` is contained in (or equals) one of `wholes`.
+pub(crate) fn lies_within_any(part: &[u8], wholes: &[secrecy::SecretString]) -> bool {
+    use secrecy::ExposeSecret;
+    !part.is_empty()
+        && wholes.iter().any(|w| {
+            occurrences(w.expose_secret().as_bytes(), part)
+                .next()
+                .is_some()
+        })
+}
+
+/// Every range of `bytes` equal to `value`, overlapping ones included.
+fn occurrences<'a>(bytes: &'a [u8], value: &'a [u8]) -> impl Iterator<Item = (usize, usize)> + 'a {
+    (0..bytes.len())
+        .filter(move |&i| !value.is_empty() && bytes[i..].starts_with(value))
+        .map(move |i| (i, i + value.len()))
+}
+
+/// Merges overlapping spans and replaces each merged range that holds at least
+/// one selected span (the third field) with one placeholder.
+fn mask_spans(bytes: &[u8], mut spans: Vec<(usize, usize, bool)>) -> Vec<u8> {
+    spans.sort_unstable_by_key(|span| span.0);
+    spans.dedup_by(|next, merged| {
+        let overlaps = next.0 < merged.1;
+        if overlaps {
+            merged.1 = merged.1.max(next.1);
+            merged.2 |= next.2;
+        }
+        overlaps
+    });
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut done = 0;
+    for (start, end, selected) in spans {
+        if selected {
+            out.extend_from_slice(&bytes[done..start]);
+            out.extend_from_slice(ssh_manager_core::ai::REDACTED_PLACEHOLDER.as_bytes());
+            done = end;
+        }
+    }
+    out.extend_from_slice(&bytes[done..]);
+    out
 }
 
 impl OutputRedactor for SwappableRedactor {

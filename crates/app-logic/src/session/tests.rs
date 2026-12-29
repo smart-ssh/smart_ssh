@@ -563,12 +563,7 @@ async fn test_connection_watch_after_reconnect_covers_new_transport_only() {
     *session.conn.status.lock().unwrap() = ConnectionStatus::Disconnected;
     let claim = session.begin_reconnect().expect("claim");
     claim
-        .succeed(
-            Box::new(UnusedTransport),
-            Box::new(DefaultOutputRedactor::new()),
-            false,
-            None,
-        )
+        .succeed(Box::new(UnusedTransport), Default::default(), false, None)
         .await;
     let (new_tx, new_rx) = tokio::sync::watch::channel(None);
     spawn_connection_watch(id, &session, new_rx, emitter.clone(), &test_scope());
@@ -1309,7 +1304,7 @@ mod shell_ends_at_once {
                     _out: out,
                     rx: Some(rx),
                 }),
-                Box::new(DefaultOutputRedactor::new()),
+                Default::default(),
                 false,
                 None,
             )
@@ -1337,7 +1332,7 @@ mod shell_ends_at_once {
                     _out: out,
                     rx: Some(rx),
                 }),
-                Box::new(DefaultOutputRedactor::new()),
+                Default::default(),
                 false,
                 None,
             )
@@ -1379,7 +1374,7 @@ mod shell_ends_at_once {
                     _out: out,
                     rx: Some(rx),
                 }),
-                Box::new(DefaultOutputRedactor::new()),
+                Default::default(),
                 false,
                 None,
             )
@@ -1640,12 +1635,7 @@ mod reconnect_reopens_sftp {
         *session.conn.status.lock().unwrap() = ConnectionStatus::Disconnected;
         let claim = session.begin_reconnect().expect("claim");
         claim
-            .succeed(
-                transport,
-                Box::new(DefaultOutputRedactor::new()),
-                false,
-                None,
-            )
+            .succeed(transport, Default::default(), false, None)
             .await;
     }
 
