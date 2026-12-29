@@ -658,7 +658,36 @@ What keeps foreign code out of the webview:
   ([Spec 0012](docs/specs/0012-ai-generated-documents.md),
   [`MarkdownLink.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.tsx)).
   A link the AI writes can still lead to a foreign site in the browser if
-  you confirm it; the address carries whatever the AI put into it.
+  you confirm it; the address carries whatever the AI put into it. Every
+  message dialog is built in one place
+  ([`native_dialog.rs`](crates/app-shell/src/native_dialog.rs)), which shows
+  the text as plain text and keeps a `%` literal, so the address in the
+  dialog is the address that opens. A clippy rule bans the message-dialog
+  constructors and types of the dialog plugin and `rfd` (so `default()` and
+  `clone()` are caught too) outside that module and the start-up dialogs.
+  [`dialog_ban.rs`](crates/app-shell/tests/dialog_ban.rs) runs clippy over
+  the workspace with that rule forced on, so no `allow`, lint table or
+  crate-level clippy config can switch it off, and fails on any use outside
+  those two files, both with its test fixtures compiled in and without them
+  (the latter also for the library and binary targets alone). A build script
+  could change clippy's settings for its own crate through the environment,
+  so the test also fails when one sets a variable that configures clippy. It
+  also checks that the root `clippy.toml` is the only one and that every
+  workspace member inherits the workspace lints. The check sees only the
+  workspace members, and of them only what is compiled where it runs, so the
+  rest is left to review: crates in the repository that are not workspace
+  members (none builds a dialog today), code for other systems (never Android; most
+  pull requests run it on Linux only, Windows and macOS follow after the
+  merge or nightly), release-only code (`cfg(not(debug_assertions))`), code
+  behind a feature these runs do not turn on, and code excluded from clippy
+  runs with `cfg(not(clippy))` or with a `cfg` that a build script sets only
+  for them. A lint rule bans the plugin's message
+  functions in the frontend, and the webview's capabilities grant the dialog plugin only the
+  file picker (`dialog:allow-open`), so the webview cannot show a message
+  dialog on its own (tested in `opener_capabilities.rs`, which reads the
+  capability files and rejects the list form, a capability in the Tauri config
+  and further config files; capabilities added at run time or through a config
+  passed to the build are left to review).
   Tested by the unit tests in `navigation_guard.rs` and by
   [`MarkdownLink.test.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.test.tsx).
 
@@ -708,6 +737,25 @@ does one whose request never left the app (elevated mode ended right before it,
 or the client refused to send it). An elevated
 upload whose open was sent is audited under the user it was sent for, whatever
 the outcome.
+
+An AI file read or write runs without confirmation only for a plain absolute
+path: one starting with `/` and made only of ASCII letters, digits and
+`/ . _ - + , : @`. The filter reads the `sftp-read`/`sftp-write` pseudo command
+word by word (it collapses whitespace runs, normalises each word on its own and
+splits at shell operator characters) while SFTP opens the path as one string, so
+any other path (relative, with whitespace, control or format characters, quotes,
+operators or expansion characters) is raised to `Confirm` even under a matching
+allow rule or allow-all (the card then names this reason). `Deny` and `Confirm`
+rules are additionally matched against the pseudo command as one unsplit string,
+so a rule that covers the path as SFTP opens it applies (the `.` of a regex rule
+covers line breaks there, and the path written in a glob rule is also normalised
+as one string); `Allow` rules are not. A file-action path with a NUL character is
+refused, because a server may read it only up to that character.
+A relative path is not resolved against the login directory, so a rule written
+for an absolute path does not match it and it is only confirmed
+([`risk.rs`](crates/app-logic/src/orchestration/action_exec/risk.rs),
+[`file_action.rs`](crates/core/src/filter/engine/file_action.rs),
+[Spec 0020](docs/specs/0020-sftp-file-transfer.md) section 4).
 
 An extension of an embedding application has one more server-mutating path
 outside the filter, of the same class as a manual file-browser action: it can
@@ -773,8 +821,11 @@ again, but not the red-risk check
 
 An AI provider contributed by the embedding application can show activity
 notices in the chat and ask the user a question while its answer streams.
-Both are untrusted display text: control characters are stripped, lengths are
-capped and the text is redacted before it is shown or stored, and it is only
+Both are untrusted display text: control characters are stripped and the text is
+redacted; then bidirectional formatting characters are removed, the line and
+paragraph separators U+2028/U+2029 become a line break (details) or a space
+(titles and option labels), and the result is redacted again. Lengths are capped
+last, so the text is redacted before it is shown or stored, and it is only
 rendered as plain text. Stored notices are never sent back to a model. A
 provider confirmation is not an action proposal: it never reaches the filter
 engine and cannot run anything on a server. Its answer (`answer_provider_confirmation`)

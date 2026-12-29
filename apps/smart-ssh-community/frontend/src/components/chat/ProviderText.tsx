@@ -7,7 +7,9 @@ export const PROVIDER_TEXT_COLLAPSED_CHARS = 240;
 
 /** Issue #1641: untrusted text of an AI provider. Rendered only as a React
  * text node inside `<bdi>` (so bidi controls cannot reorder the app's own
- * text; no characters are stripped; no markdown, no HTML, no links) and collapsed when long. */
+ * text; no markdown, no HTML, no links) and collapsed when long. The backend already
+ * removed bidi formatting characters and turned U+2028/U+2029 into line breaks
+ * (Spec 0006 §5b); `<bdi>` is the second layer. */
 export function ProviderText({ text, className = "" }: { text: string; className?: string }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
