@@ -106,6 +106,10 @@ fn a_descriptor_name_that_only_some_shells_take_is_refused() {
         "cmd {é}>&2",
         "{é[1]}>f touch x",
         "{a.b[1]}>f touch x",
+        // In argument position only the subscript scan sees the name.
+        "cmd {é[1]}>f",
+        "cmd {a.b[1]}>f",
+        "cmd {é[1]}\\\n x",
     ] {
         assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
     }

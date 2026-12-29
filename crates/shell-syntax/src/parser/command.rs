@@ -237,8 +237,9 @@ impl Parser<'_, '_> {
 
     /// Splits `name=`, `name+=` or `name[index]=` off the start of a word:
     /// `(name, index, append, end of the operator)`, offsets in the input.
-    /// `Ok(None)` is no assignment; a name that only some shells take (with a
-    /// `.` or a non-ASCII character, or all digits) makes the word ambiguous. The `]` that ends a subscript is searched
+    /// `Ok(None)` is no assignment. A name that only some shells take (with a
+    /// `.` or a non-ASCII character, or all digits) followed by `=`, `+=` or
+    /// `[` makes the word ambiguous. The `]` that ends a subscript is searched
     /// in the unquoted text of the word, expansions and quotes being skipped
     /// as units; an escape in the subscript makes the word unreadable,
     /// because its end depends on the shell.
