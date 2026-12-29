@@ -141,8 +141,9 @@ async fn test_relative_path_file_action_is_confirm_under_allow_rules() {
         }
     }
     for rule in ["sftp-write **", "*", "**"] {
-        let (decision, _) = file_action_decision(write("out/notes.txt"), rule).await;
+        let (decision, code) = file_action_decision(write("out/notes.txt"), rule).await;
         assert_eq!(decision, "Confirm", "write under {rule:?}");
+        assert_eq!(code, "FILTER_FILE_PATH_REQUIRES_CONFIRM", "{rule:?}");
     }
 }
 
@@ -388,4 +389,38 @@ async fn test_confirm_rule_matches_split_path_as_one_string() {
         trace.decision
     );
     assert_eq!(trace.matched_rule.map(|id| id.0).as_deref(), Some(rule));
+}
+
+/// Issue #2330: without an allow rule, a confirm rule on the unsplit path
+/// replaces the "no rule matched" verdict.
+#[tokio::test]
+async fn test_confirm_rule_on_split_path_replaces_no_rule_verdict() {
+    struct OnlyConfirm;
+    #[async_trait]
+    impl PolicyStore for OnlyConfirm {
+        async fn rules_for(&self, _scope: &EffectiveScope) -> PolicyRules {
+            PolicyRules::complete(vec![Rule {
+                id: ssh_manager_core::filter::RuleId("ask".to_string()),
+                pattern: ssh_manager_core::filter::Pattern::Glob(
+                    "sftp-read /srv/app/*.pem".to_string(),
+                ),
+                action: RuleAction::Confirm,
+                scope: ssh_manager_core::filter::Scope::Global,
+                priority: 0,
+                origin: ssh_manager_core::filter::RuleOrigin::User,
+            }])
+        }
+    }
+    let mut session = test_session(vec![AiEvent::Done], MockSshTransport::default());
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(OnlyConfirm)));
+    let action = read("/srv/app/a;b.pem");
+    let (trace, _, _) = evaluate_action(&session, &action, &InMemoryProfileStore::default()).await;
+    assert_eq!(
+        trace.decision,
+        Decision::Confirm {
+            reason: "Regel 'ask' (Confirm)".to_string(),
+            code: "FILTER_RULE_CONFIRM".to_string(),
+        }
+    );
+    assert_eq!(trace.matched_rule.map(|id| id.0).as_deref(), Some("ask"));
 }

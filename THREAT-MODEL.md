@@ -680,7 +680,7 @@ word by word (it collapses whitespace runs, normalises each word on its own and
 splits at shell operator characters) while SFTP opens the path as one string, so
 any other path (relative, with whitespace, control or format characters, quotes,
 operators or expansion characters) is raised to `Confirm` even under a matching
-allow rule or allow-all, and the card names this reason. `Deny` and `Confirm`
+allow rule or allow-all (the card then names this reason). `Deny` and `Confirm`
 rules are additionally matched against the pseudo command as one unsplit string,
 so a rule that covers the path as SFTP opens it applies; `Allow` rules are not.
 A relative path is not resolved against the login directory, so a rule written

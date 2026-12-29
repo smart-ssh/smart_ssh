@@ -202,4 +202,28 @@ mod tests {
         let decision = evaluate(PolicyRules::complete(vec![allow]), "sftp-read /srv/a;b/key").await;
         assert!(matches!(decision, Decision::Confirm { .. }), "{decision:?}");
     }
+
+    /// Issue #2330: next to another reason to confirm, the confirm rule on the
+    /// unsplit text is added and named.
+    #[tokio::test]
+    async fn test_confirm_on_unsplit_text_joins_another_confirm_reason() {
+        let confirm = rule(
+            Pattern::Glob("sftp-read /srv/a;b/**".to_string()),
+            RuleAction::Confirm,
+        );
+        let ctx = EvalContext {
+            server_id: ServerId(uuid::Uuid::nil()),
+            tags: Vec::new(),
+        };
+        let trace = FilterEngine::new(Stored(PolicyRules::unavailable(vec![confirm])))
+            .evaluate_file_action_explained("sftp-read /srv/a;b/key", &ctx)
+            .await;
+        let Decision::Confirm { reason, code } = &trace.decision else {
+            panic!("{:?}", trace.decision);
+        };
+        assert!(reason.contains("could not be loaded"), "{reason}");
+        assert!(reason.contains("Regel 'r' (Confirm)"), "{reason}");
+        assert_eq!(code, FILTER_RULE_CONFIRM);
+        assert_eq!(trace.matched_rule, Some(RuleId("r".to_string())));
+    }
 }

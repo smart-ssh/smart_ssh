@@ -72,7 +72,9 @@ besteht nur aus ASCII-Buchstaben, Ziffern und den Zeichen `/ . _ - + , : @`. Ein
 relativer Pfad (er würde relativ zum Login-Verzeichnis geöffnet) sowie jeder
 Pfad mit Leerzeichen, Steuer- oder Formatzeichen, Anführungszeichen,
 Shell-Operatoren oder Expansionszeichen ist nicht schlicht. Die
-Bestätigungskarte nennt dafür einen eigenen Grund.
+Bestätigungskarte nennt dafür einen eigenen Grund, wenn die Regeln die Aktion
+sonst automatisch erlauben würden; fragt schon die Regelprüfung nach oder lehnt
+sie ab, bleibt deren Grund stehen.
 
 Deny- und Confirm-Regeln werden bei
 Dateiaktionen zusätzlich gegen den Pfad als eine Zeichenkette geprüft
@@ -113,9 +115,10 @@ Datei nie vollständig geladen wird, sondern abgelehnt wird.
 Die sicherheitskritischste Aktion dieser Spec. Ablauf:
 
 1. **Filter-Engine.** Die Aktion wird auf `sftp-write <pfad>` abgebildet und
-   wie in 4.1 ausgewertet. Eine Deny-Regel blockiert wie gewohnt. Ist der
-   Pfad nicht schlicht absolut (Einleitung von Abschnitt 4), nennt die
-   Bestätigung diesen Grund statt „Schreiben immer bestätigen“.
+   wie in 4.1 ausgewertet. Eine Deny-Regel blockiert wie gewohnt. Erlaubt
+   eine Allow-Regel einen Pfad, der nicht schlicht absolut ist (Einleitung von
+   Abschnitt 4), nennt die Bestätigung diesen Grund statt „Schreiben immer
+   bestätigen“.
 2. **Nie ohne Anzeige.** Auch bei einer Allow-Regel wird nie ohne
    Bestätigung geschrieben; es gibt hier kein automatisches Ausführen. Ein
    Dateischreibvorgang ist schwerer rückgängig zu machen und zu überblicken
