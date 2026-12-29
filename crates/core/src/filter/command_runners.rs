@@ -78,7 +78,7 @@ const SENDS_KEYS: &str = "tmux/screen schickt Tastatureingaben an eine Sitzung; 
 const FOREIGN_SYNTAX: &str =
     "cmd/PowerShell-Kommandozeile folgt eigenen Regeln und ist nicht sicher zerlegbar";
 const NEEDS_OWN_RULE: &str =
-    "git, find oder ssh startet wegen einer Option, einer Einstellung oder eines \
+    "git, find, ssh oder mosh startet wegen einer Option, einer Einstellung oder eines \
      Remote-Helfers ein Programm, für das keine Regel gilt";
 const ENCODED: &str = "PowerShell-Code ist kodiert übergeben (-EncodedCommand) und nicht \
                        sicher prüfbar";
@@ -508,7 +508,7 @@ fn runner_commands_of(form: &str) -> Option<Found> {
     if !COMMAND_RUNNERS.contains(&name.as_str()) {
         return None;
     }
-    if ["find", "git", "ssh"].contains(&name.as_str()) {
+    if ["find", "git", "ssh", "mosh"].contains(&name.as_str()) {
         found.unsure_if(words.words.iter().any(splits_into_words));
     }
     match name.as_str() {

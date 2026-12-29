@@ -378,7 +378,7 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    aus einem angegebenen Verzeichnis (`--exec-path=…`), ist der Aufruf
    ebenfalls mindestens `Confirm`.
 
-   Dasselbe gilt für zwei weitere Fälle, in denen die Regel des Aufrufs das
+   Dasselbe gilt für drei weitere Fälle, in denen die Regel des Aufrufs das
    gestartete Programm nicht nennt:
 
    - Das Kommando von `find … -exec`, `-execdir`, `-ok` und `-okdir`: Mit
@@ -393,6 +393,10 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      der Wert `none` startet nichts. Für das entfernte Kommando
      (`ssh host kommando`, `RemoteCommand`) entscheidet weiter die Regel des
      `ssh`-Aufrufs.
+   - Ein Programm hinter `--ssh` oder `--client` von `mosh`, auch wenn die
+     Option hinter dem Host steht. Mit `--local` gilt es auch für `--server`
+     und das Kommando, weil dann alles auf demselben Rechner läuft; sonst
+     entscheidet für beide die Regel des `mosh`-Aufrufs.
 
    Bei `ssh` ist außerdem mindestens `Confirm` nötig, wenn Einstellungen oder
    Code aus einer Datei kommen, die der Filter nicht kennt: eine andere

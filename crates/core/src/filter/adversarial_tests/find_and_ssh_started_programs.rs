@@ -1,4 +1,4 @@
-//! Programs `find -exec` and the options of `ssh` start on the machine the
+//! Programs `find -exec` and the options of `ssh` and `mosh` start on the machine the
 //! command runs on: a rule that names only `find` or `ssh` does not cover
 //! them, each needs a rule of its own (Spec 0002, Abschnitt 4.6).
 
@@ -218,5 +218,74 @@ async fn test_adv_ordinary_find_and_ssh_calls_stay_autoexec() {
         "ssh -N -L 8080:localhost:80 host",
     ] {
         assert_eq!(eng.evaluate(cmd, &ctx()).await, Decision::AutoExec, "{cmd}");
+    }
+}
+
+/// `mosh` reads its options also behind the host and lets them be shortened;
+/// with `--local` nothing runs on another host.
+#[tokio::test]
+async fn test_adv_program_started_by_mosh_needs_its_own_rule() {
+    let starts_prog = [
+        "mosh --ssh=prog host",
+        "mosh --ssh prog host",
+        "mosh --ss=prog host",
+        "mosh --client=prog host",
+        "mosh host --ssh=prog",
+        "mosh host --client prog -- uptime",
+        "mosh --local --server=prog host",
+        "mosh --server=prog host --local",
+        "mosh --local host prog",
+        "mosh --local host -- prog",
+    ];
+    let mosh = rule("mosh", "mosh *", RuleAction::Allow, 0);
+    let without = engine(vec![mosh.clone()]);
+    let with = engine(vec![
+        mosh.clone(),
+        rule("inner", "prog", RuleAction::Allow, 0),
+    ]);
+    let denied = engine(vec![
+        allow_all(),
+        rule("deny", "prog*", RuleAction::Deny, 0),
+    ]);
+    for cmd in starts_prog {
+        let decision = without.evaluate(cmd, &ctx()).await;
+        assert!(
+            matches!(decision, Decision::Confirm { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+        let decision = denied.evaluate(cmd, &ctx()).await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+    // Behind the host the option is also read as the start of the command
+    // there, so those ask under every rule.
+    for cmd in &starts_prog[..4] {
+        let decision = with.evaluate(cmd, &ctx()).await;
+        assert_eq!(decision, Decision::AutoExec, "{cmd:?}");
+    }
+    // Spellings the filter does not resolve ask under every rule.
+    for cmd in [
+        "mosh -ssh=prog host",
+        "mosh --SSH=prog host",
+        "mosh {--ssh=prog,host}",
+    ] {
+        let decision = engine(vec![allow_all()]).evaluate(cmd, &ctx()).await;
+        assert!(
+            matches!(decision, Decision::Confirm { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+    // What runs on the host stays covered by the rule of the call.
+    for cmd in [
+        "mosh host",
+        "mosh host -- top -b",
+        "mosh -p 60001 user@host uptime",
+        "mosh --server=/opt/bin/mosh-server host",
+        "mosh --predict=always host -- uptime --ssh=prog",
+    ] {
+        let decision = without.evaluate(cmd, &ctx()).await;
+        assert_eq!(decision, Decision::AutoExec, "{cmd:?}");
     }
 }

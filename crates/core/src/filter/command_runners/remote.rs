@@ -164,20 +164,35 @@ const MOSH_OPTIONS: OptionTable = OptionTable {
     ],
 };
 
-/// `mosh [options] host [--] [command…]`: the command runs on the host;
-/// `--ssh`, `--server` and `--client` are command lines as well.
+/// `mosh [options] host [--] [command…]`: the command runs on the host.
+/// `--ssh` and `--client` name programs `mosh` starts on its own side, so
+/// each needs a rule of its own; `--server` names one on the host. With
+/// `--local` the server and the command run on this side as well. Options are
+/// also read behind the host, up to `--`.
 pub(super) fn mosh(words: &Words, found: &mut Found) {
-    let walked = walk(words, 1, usize::MAX, &MOSH_OPTIONS, false);
-    found.unsure_if(walked.unknown);
-    for code in walked.values(&["ssh", "server", "client"]) {
-        found.code(code);
+    let options = walk(words, 1, usize::MAX, &MOSH_OPTIONS, true);
+    found.unsure_if(options.unknown);
+    found.unsure_if(words.words.iter().any(braces_may_hold_option));
+    for code in options.values(&["ssh", "client"]) {
+        found.own_code(code);
     }
-    let mut command = walked.end + 1;
+    let local = options.opts.iter().any(|opt| opt.name == "local");
+    let mut on_host = |code: String| {
+        if local {
+            found.own_code(code);
+        } else {
+            found.code(code);
+        }
+    };
+    for code in options.values(&["server"]) {
+        on_host(code.to_string());
+    }
+    let mut command = walk(words, 1, usize::MAX, &MOSH_OPTIONS, false).end + 1;
     if words.text(command) == "--" {
         command += 1;
     }
     if command < words.len() {
-        found.code(words.joined(command, words.len()));
+        on_host(words.joined(command, words.len()));
     }
 }
 

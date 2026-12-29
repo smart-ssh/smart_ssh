@@ -61,6 +61,8 @@ list of such programs, apart from the filter's.
    `XAuthLocation`): `find /srv *` reads as a search and `ssh host *` as
    access to that host. The command `ssh` runs on the remote host stays
    covered by the rule of the call, since running it is what `ssh` is for.
+   `mosh` is read the same way: `--ssh` and `--client` start a program on the
+   local side, and with `--local` everything runs there.
    A command that is both needs its own rule. `find -delete` starts no
    program and is unchanged. For `ssh`, another configuration file (`-F`) and
    a library (`-I`, `PKCS11Provider`, `SecurityKeyProvider`) cannot be
