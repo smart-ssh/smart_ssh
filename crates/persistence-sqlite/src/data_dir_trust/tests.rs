@@ -888,35 +888,26 @@ mod unix {
         let calls = RefCell::new(Vec::new());
         let run = |posix: i32, nfs4: Result<Vec<u8>, i32>| {
             calls.borrow_mut().clear();
-            crate::data_dir_trust::acl::check_acl_with(
-                "the data directory /d",
-                c"system.posix_acl_access",
-                true,
-                |name, buf, len| {
-                    calls.borrow_mut().push(name.to_str().unwrap().to_owned());
-                    let result = if name == c"system.posix_acl_access" {
-                        Err(posix)
-                    } else {
-                        nfs4.clone()
-                    };
-                    match result {
-                        Err(errno) => Err(std::io::Error::from_raw_os_error(errno)),
-                        Ok(v) => {
-                            assert!(len >= v.len());
-                            // SAFETY: `buf` has `len >= v.len()` writable bytes.
-                            #[allow(unsafe_code)]
-                            unsafe {
-                                std::ptr::copy_nonoverlapping(
-                                    v.as_ptr(),
-                                    buf.cast::<u8>(),
-                                    v.len(),
-                                );
-                            }
-                            Ok(v.len())
+            crate::data_dir_trust::acl::check_acl_with("the data directory /d", |name, buf, len| {
+                calls.borrow_mut().push(name.to_str().unwrap().to_owned());
+                let result = if name == c"system.posix_acl_access" {
+                    Err(posix)
+                } else {
+                    nfs4.clone()
+                };
+                match result {
+                    Err(errno) => Err(std::io::Error::from_raw_os_error(errno)),
+                    Ok(v) => {
+                        assert!(len >= v.len());
+                        // SAFETY: `buf` has `len >= v.len()` writable bytes.
+                        #[allow(unsafe_code)]
+                        unsafe {
+                            std::ptr::copy_nonoverlapping(v.as_ptr(), buf.cast::<u8>(), v.len());
                         }
+                        Ok(v.len())
                     }
-                },
-            )
+                }
+            })
         };
         let writer = nfs4_value(&[(0, 0x2, "alice@x")]);
         // No POSIX ACL: the NFSv4 attribute is not consulted.
@@ -1010,23 +1001,6 @@ mod unix {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn test_default_acl_does_not_fall_back_to_nfs4() {
-        let calls = std::cell::RefCell::new(Vec::new());
-        let r = crate::data_dir_trust::acl::check_acl_with(
-            "the data directory /d (default ACL)",
-            c"system.posix_acl_default",
-            false,
-            |name, _buf, _len| {
-                calls.borrow_mut().push(name.to_str().unwrap().to_owned());
-                Err(std::io::Error::from_raw_os_error(libc::ENOTSUP))
-            },
-        );
-        assert!(r.is_ok());
-        assert_eq!(*calls.borrow(), ["system.posix_acl_default"]);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
     fn test_acl_verdict_refuses_malformed_value() {
         use crate::data_dir_trust::acl::acl_verdict;
         assert!(acl_verdict(&[]).is_err());
@@ -1097,7 +1071,7 @@ mod unix {
 
     /// Data directory carrying `entries` as its default ACL (`None`: skipped).
     #[cfg(target_os = "linux")]
-    fn resolve_with_default_acl(entries: &[(u16, u16, u32)]) -> Option<Result<(), String>> {
+    fn resolve_with_default_acl(entries: &[(u16, u16, u32)]) -> Option<Result<bool, String>> {
         let tmp = tempfile::tempdir_in("/dev/shm")
             .or_else(|_| tempfile::tempdir())
             .unwrap();
@@ -1108,7 +1082,7 @@ mod unix {
             return None;
         }
         let r = resolve_with(Some(dir.to_str().unwrap()), None, None, None);
-        Some(r.map(|_| ()).map_err(|e| {
+        Some(r.map(|d| d.group_writable).map_err(|e| {
             let canonical = std::fs::canonicalize(&dir).unwrap();
             assert!(
                 e.reason.contains(canonical.to_str().unwrap()),
@@ -1136,13 +1110,76 @@ mod unix {
         let mut ro = BASE_ACL.to_vec();
         ro.extend_from_slice(&[(0x02, 5, 12345), (0x10, 7, u32::MAX)]);
         if let Some(r) = resolve_with_default_acl(&ro) {
-            assert!(r.is_ok(), "{r:?}");
+            assert_eq!(r, Ok(false));
         }
         let mut masked = BASE_ACL.to_vec();
         masked.extend_from_slice(&[(0x02, 7, 12345), (0x10, 5, u32::MAX)]);
         if let Some(r) = resolve_with_default_acl(&masked) {
-            assert!(r.is_ok(), "{r:?}");
+            assert_eq!(r, Ok(false));
         }
+    }
+
+    /// Base-only default ACL (no named entries) with the given group, mask
+    /// (`None`: absent) and other permissions.
+    #[cfg(target_os = "linux")]
+    fn base_default_acl(group: u16, mask: Option<u16>, other: u16) -> Vec<(u16, u16, u32)> {
+        let mut e = vec![
+            (0x01, 7, u32::MAX),
+            (0x04, group, u32::MAX),
+            (0x20, other, u32::MAX),
+        ];
+        e.extend(mask.map(|m| (0x10, m, u32::MAX)));
+        e
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_default_acl_other_write_is_refused() {
+        for other in [2, 3, 7] {
+            for mask in [None, Some(7), Some(5)] {
+                if let Some(r) = resolve_with_default_acl(&base_default_acl(0, mask, other)) {
+                    let reason = r.unwrap_err();
+                    assert!(
+                        reason.contains("default ACL") && reason.contains("other users"),
+                        "{reason}"
+                    );
+                }
+            }
+        }
+        // Read-only or empty `other::` is fine.
+        for other in [0, 4, 5] {
+            if let Some(r) = resolve_with_default_acl(&base_default_acl(0, None, other)) {
+                assert_eq!(r, Ok(false));
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_default_acl_group_write_is_reported_unless_masked() {
+        for mask in [None, Some(7), Some(3)] {
+            if let Some(r) = resolve_with_default_acl(&base_default_acl(7, mask, 0)) {
+                assert_eq!(r, Ok(true), "mask {mask:?}");
+            }
+        }
+        for mask in [Some(5), Some(0)] {
+            if let Some(r) = resolve_with_default_acl(&base_default_acl(7, mask, 0)) {
+                assert_eq!(r, Ok(false), "mask {mask:?}");
+            }
+        }
+        if let Some(r) = resolve_with_default_acl(&base_default_acl(5, None, 0)) {
+            assert_eq!(r, Ok(false));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_default_acl_verdict_rejects_malformed_values() {
+        use crate::data_dir_trust::acl::default_acl_verdict;
+        assert!(default_acl_verdict(&[1, 2]).is_err());
+        let mut v = acl_value(&base_default_acl(0, None, 0));
+        v.push(0);
+        assert!(default_acl_verdict(&v).is_err());
     }
 
     #[cfg(target_os = "linux")]
@@ -1167,119 +1204,10 @@ mod unix {
     }
 }
 
-/// The Windows ACE rule is pure, so it is tested on every host.
-mod dacl_rule {
-    use crate::data_dir_trust::{broad_allow_ace_refuses, DaclRule};
-
-    const FILE_WRITE_DATA: u32 = 0x0002;
-    const FILE_APPEND_DATA: u32 = 0x0004;
-    const FILE_DELETE_CHILD: u32 = 0x0040;
-    const DELETE: u32 = 0x0001_0000;
-    const WRITE_DAC: u32 = 0x0004_0000;
-    const WRITE_OWNER: u32 = 0x0008_0000;
-    const GENERIC_WRITE: u32 = 0x4000_0000;
-    const GENERIC_ALL: u32 = 0x1000_0000;
-    const READ_AND_EXECUTE: u32 = 0x0012_00A9;
-    const INHERIT_ONLY: u8 = 0x08;
-    const OBJECT_AND_CONTAINER_INHERIT: u8 = 0x03;
-
-    #[test]
-    fn test_leaf_rule_counts_every_write_right() {
-        for right in [
-            FILE_WRITE_DATA,
-            FILE_APPEND_DATA,
-            FILE_DELETE_CHILD,
-            DELETE,
-            WRITE_DAC,
-            WRITE_OWNER,
-            GENERIC_WRITE,
-            GENERIC_ALL,
-        ] {
-            assert!(
-                broad_allow_ace_refuses(DaclRule::Leaf, 0, right),
-                "{right:#x}"
-            );
-        }
-        assert!(!broad_allow_ace_refuses(
-            DaclRule::Leaf,
-            0,
-            READ_AND_EXECUTE
-        ));
-        // Unchanged: the leaf rule does not look at the inherit-only flag.
-        assert!(broad_allow_ace_refuses(
-            DaclRule::Leaf,
-            INHERIT_ONLY,
-            FILE_WRITE_DATA
-        ));
-    }
-
-    #[test]
-    fn test_ancestor_rule_refuses_rights_that_replace_or_take_over() {
-        for right in [
-            FILE_DELETE_CHILD,
-            DELETE,
-            WRITE_DAC,
-            WRITE_OWNER,
-            GENERIC_WRITE,
-            GENERIC_ALL,
-            // "Modify" and "full control" as stored on disk.
-            0x0013_01BF,
-            0x001F_01FF,
-        ] {
-            assert!(
-                broad_allow_ace_refuses(DaclRule::Ancestor, 0, right),
-                "{right:#x}"
-            );
-            assert!(broad_allow_ace_refuses(
-                DaclRule::Ancestor,
-                OBJECT_AND_CONTAINER_INHERIT,
-                right
-            ));
-        }
-    }
-
-    #[test]
-    fn test_ancestor_rule_allows_creating_entries_and_reading() {
-        // `C:\`: Users may create files and folders but not change existing ones.
-        assert!(!broad_allow_ace_refuses(
-            DaclRule::Ancestor,
-            0,
-            FILE_WRITE_DATA
-        ));
-        assert!(!broad_allow_ace_refuses(
-            DaclRule::Ancestor,
-            0,
-            FILE_APPEND_DATA
-        ));
-        assert!(!broad_allow_ace_refuses(
-            DaclRule::Ancestor,
-            0,
-            FILE_WRITE_DATA | FILE_APPEND_DATA | READ_AND_EXECUTE
-        ));
-        assert!(!broad_allow_ace_refuses(
-            DaclRule::Ancestor,
-            0,
-            READ_AND_EXECUTE
-        ));
-    }
-
-    #[test]
-    fn test_ancestor_rule_ignores_inherit_only_entries() {
-        // `C:\` carries `Authenticated Users (OI)(CI)(IO) Modify`: it applies to
-        // children only, whose own DACL is checked in turn.
-        assert!(!broad_allow_ace_refuses(
-            DaclRule::Ancestor,
-            INHERIT_ONLY | OBJECT_AND_CONTAINER_INHERIT,
-            0x0013_01BF
-        ));
-    }
-}
-
 #[cfg(windows)]
 mod windows {
     use crate::data_dir_trust::windows_dacl::{
-        allow_ace_sid_offset, check_trusted_ancestor, check_trusted_dir, owner_verdict,
-        sid_fits_in_ace, BROAD_SID_KINDS,
+        check_trusted_ancestor, check_trusted_dir, owner_verdict, sid_fits_in_ace, BROAD_SID_KINDS,
     };
     use crate::data_dir_trust::{check_data_dir, read_pointer_file};
     use crate::paths::resolve_with;
@@ -1294,18 +1222,50 @@ mod windows {
     }
 
     #[test]
-    fn test_allow_ace_sid_offset() {
-        // Plain and callback allow ACEs: SID right after the mask.
-        assert_eq!(allow_ace_sid_offset(0, 0), Some(8));
-        assert_eq!(allow_ace_sid_offset(9, 0), Some(8));
-        // Object ACEs: flags, then up to two GUIDs.
-        assert_eq!(allow_ace_sid_offset(5, 0), Some(12));
-        assert_eq!(allow_ace_sid_offset(5, 1), Some(28));
-        assert_eq!(allow_ace_sid_offset(11, 2), Some(28));
-        assert_eq!(allow_ace_sid_offset(11, 3), Some(44));
-        // Deny, audit and other types grant nothing.
-        assert_eq!(allow_ace_sid_offset(1, 0), None);
-        assert_eq!(allow_ace_sid_offset(2, 0), None);
+    fn test_reserved_device_name_in_path_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        for name in ["nul", "COM1.txt", "dir::$INDEX_ALLOCATION"] {
+            let err = check_data_dir(&tmp.path().join(name)).unwrap_err();
+            // `std::path::absolute` maps a last segment that is a device name
+            // to the `\\.\` namespace, which is refused as a device; the
+            // other names reach the component rule.
+            if name == "nul" {
+                assert!(
+                    err.contains("reserved device name") || err.contains("names a device"),
+                    "{name}: {err}"
+                );
+            } else {
+                assert!(err.contains("reserved device name"), "{name}: {err}");
+            }
+        }
+        // The same names through the device namespace are refused as devices.
+        let err = check_data_dir(std::path::Path::new("\\\\.\\nul")).unwrap_err();
+        assert!(err.contains("names a device"), "{err}");
+    }
+
+    #[test]
+    fn test_substituted_drive_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let letter = "Q:";
+        let ok = std::process::Command::new("subst")
+            .arg(letter)
+            .arg(tmp.path())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            // Only a CI run must not pass without checking anything.
+            assert!(
+                std::env::var_os("GITHUB_ACTIONS").is_none(),
+                "subst Q: failed on CI"
+            );
+            return;
+        }
+        let result = check_data_dir(std::path::Path::new("Q:\\"));
+        let _ = std::process::Command::new("subst")
+            .args([letter, "/d"])
+            .status();
+        let err = result.unwrap_err();
+        assert!(err.contains("not a local volume"), "{err}");
     }
 
     #[test]
@@ -1610,6 +1570,72 @@ mod windows {
             let err = check_data_dir(&link.join("data")).unwrap_err();
             assert!(err.contains("ends in a space or a dot"), "{err}");
         }
+    }
+
+    #[test]
+    fn test_link_target_through_an_unknown_dos_device_is_refused() {
+        // A verbatim prefix that is not a drive letter is looked up as a DOS
+        // device too; a name that is no local volume device is refused.
+        let tmp = tempfile::tempdir().unwrap();
+        let link = tmp.path().join("link");
+        if let Err(e) = std::os::windows::fs::symlink_dir(r"\\?\NoSuchAlias27\data", &link) {
+            skip_or_fail(&format!("cannot create the symlink: {e}"));
+            return;
+        }
+        let err = check_data_dir(&link.join("data")).unwrap_err();
+        assert!(
+            err.contains("cannot tell what the device NoSuchAlias27 is")
+                || err.contains("NoSuchAlias27 is not a local volume"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn test_missing_dir_under_a_parent_others_can_modify_is_refused_before_creating() {
+        use crate::data_dir_trust::win_create::check_existing_part;
+        // Users (broad) and a named principal (LOCAL SERVICE): both make the
+        // existing part untrusted, and nothing is created.
+        for sid in ["S-1-5-32-545", "S-1-5-19"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let parent = tmp.path().join("parent");
+            std::fs::create_dir(&parent).unwrap();
+            icacls(&[
+                parent.to_str().unwrap(),
+                "/grant",
+                &format!("*{sid}:(OI)(CI)(M)"),
+            ]);
+            let missing = parent.join("a").join("data");
+            let err = check_existing_part(&missing).unwrap_err();
+            assert!(
+                err.contains(&format!("the parent directory {}", parent.display())),
+                "{sid}: {err}"
+            );
+            assert!(!parent.join("a").exists(), "{sid}: a folder was created");
+        }
+    }
+
+    #[test]
+    fn test_missing_dir_under_a_trusted_parent_is_rooted_at_the_resolved_path() {
+        use crate::data_dir_trust::win_create::check_existing_part;
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = tmp.path().join("link");
+        junction(&link, &real);
+        let rooted = check_existing_part(&link.join("a").join("data")).expect("trusted parent");
+        assert_eq!(
+            std::fs::canonicalize(rooted.parent().unwrap().parent().unwrap()).unwrap(),
+            std::fs::canonicalize(&real).unwrap()
+        );
+        assert!(rooted.ends_with(std::path::Path::new("a").join("data")));
+        assert!(
+            !real.join("a").exists(),
+            "check_existing_part creates nothing"
+        );
+        // `std::path::absolute` folds a `..` after a missing folder away
+        // lexically, so the path is judged and created in its folded form.
+        let folded = check_existing_part(&real.join("a").join("..").join("data")).unwrap();
+        assert!(folded.ends_with("data") && !folded.to_string_lossy().contains(".."));
     }
 
     #[test]

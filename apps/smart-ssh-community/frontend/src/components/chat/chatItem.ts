@@ -107,6 +107,7 @@ export type ChatItem =
         providerName?: string | null;
         timeoutSecs?: number | null;
         accessReturns?: string | null;
+        leftoverPaths?: string[] | null;
       };
       retryable?: boolean;
     }

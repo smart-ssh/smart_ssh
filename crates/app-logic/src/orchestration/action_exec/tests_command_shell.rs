@@ -213,6 +213,7 @@ mod shell_bound_feed {
         let notice = feeds_stored_sudo_password(&session, &action, session.safety.command_shell());
         let evaluated = EvaluatedOutgoing {
             shell: Some(decided),
+            sudo_password_decided: notice,
             ..EvaluatedOutgoing::default()
         };
         session.set_command_shell_for_tests(now);
@@ -228,7 +229,7 @@ mod shell_bound_feed {
             exit_code: Some(1),
             truncated: false,
         };
-        let note = sudo_password_note(&session, &facts, &failed, false);
+        let note = sudo_password_note(&session, &facts, &failed, false, None);
         (notice, fed, note)
     }
 
@@ -364,6 +365,7 @@ mod shell_bound_feed {
     async fn test_an_edited_proposal_is_not_fed_after_the_shell_changed() {
         let edit = || ActionUserDecision::EditThenApprove {
             command: "sudo ls -l".to_string(),
+            shown_preview_token: None,
         };
         let (calls, ran, noted) = Box::pin(run_with_shell_change(
             CommandShell::Posix,

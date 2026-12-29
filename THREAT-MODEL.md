@@ -46,14 +46,17 @@ When you chat in a session, the active AI provider receives:
   status message, sudo's error output, a connection error) is redacted and
   fenced like command output, marks the session as having read untrusted
   content and goes through the optional injection check. External MCP
-  tools receive the error in the same fenced form.
+  tools receive the error in the same fenced form. The error texts of
+  file actions without server text (file too large, no sudo password stored)
+  name no path for the AI; the app's message shows the path redacted.
 - **The commands themselves** that the AI proposed or that you approved.
 
 Structurally, a provider only accepts a `RedactedContext`
 ([`crates/core/src/ai/redacted_context.rs`](crates/core/src/ai/redacted_context.rs)):
 it has private fields and can only be built by `RedactedContext::seal` (seals
 extension content, then redacts the whole history again, as the last step
-before sending) or by one named exception, the risk second opinion, which
+before sending; its variant `seal_with_text_boundary` runs the same steps and
+only redacts a text in two parts at a given split point) or by one named exception, the risk second opinion, which
 sends the command or path text as is (see above). A new request path cannot
 skip redaction without failing to compile.
 
@@ -73,7 +76,7 @@ title, note suggestion, note shortening, and — if you enable them — a risk
 second opinion and an injection check. The full list with triggers is in
 [docs/netzwerkverbindungen.md](docs/netzwerkverbindungen.md). Compaction,
 title, note suggestion and note shortening send redacted history; the
-injection check receives redacted output (head and tail of long output, stdout and stderr each with their own share). The rolling conversation summary is fenced as untrusted content when it re-enters the context. The **risk second opinion receives
+injection check receives redacted output (head and tail of long output, stdout and stderr each with their own share; the two streams are redacted separately, so no pattern spans the boundary, and a text that changes under the second redaction pass counts as suspected injection). The rolling conversation summary is fenced as untrusted content when it re-enters the context. The **risk second opinion receives
 the proposed command or path text as is**, without redaction
 ([`crates/app-logic/src/second_opinion.rs`](crates/app-logic/src/second_opinion.rs)).
 
@@ -106,25 +109,31 @@ the proposed command or path text as is**, without redaction
   random prompt marker, a second random marker follows on stdout without
   any redirection, and only then the command runs with `sudo -n`;
   a command containing `$'…'` or `$"…"` quoting, or a parameter expansion beyond a plain `$name` or special parameter (`${a:-b}`, `${a[1]}`, `$[…]`; bash and dash read or evaluate these differently), is never fed the password;
-  afterwards `sudo -k` drops the cached credentials, but only on a login
-  shell that reads the ending as POSIX, where the whole form runs under
-  `/bin/sh -c` and starts with `set +eu` (status quoted as `"$s"`), so rc-file state of the login shell (a read-only variable,
-  `set -e`, an inherited `errexit` or `IFS`) cannot skip `sudo -k` or change the exit code; on a login shell recognised as fish,
+  afterwards `sudo -k` drops the cached credentials, but only on a login shell that the app classes
+  as POSIX (sh, bash, dash, ksh, ash, mksh, posh), where the whole form runs under `/bin/sh -c` and
+  starts with `set +eu` (status quoted as `"$s"`), so rc-file state of the login shell (a read-only
+  variable, `set -e`, an inherited `errexit` or `IFS`) cannot skip `sudo -k` or change the exit
+  code; on a login shell recognised as fish,
   csh, tcsh or zsh the command has no `sudo -k` and the credentials stay cached until
   sudo's own timeout. On any other
   shell the password is not sent. The decision is bound to the shell kind the
   confirmation notice was made under: if the login shell is probed differently
   by the time the command runs (a reconnect), the password is not sent, and no command at all is run: with the command slot and the
   transport lock held, right before the exec request, the decided shell kind is compared with the current one, and a difference (or none decided) ends the
-  command with a note instead (fail closed; the check can only stop a run). On a recognised non-POSIX login shell
+  command with a note instead (fail closed; the check can only stop a run). The AI command path
+  binds the feed to the decision the same way (Spec 0018, section 7): the decision records whether
+  a stored password was handed to the command, and the run feeds it only then, so a password loaded
+  by a reconnect after the confirmation (or the automatic-run check) is not handed to a command
+  that was judged without it; the binding can only withhold the password. On a recognised non-POSIX login shell
   (fish, csh, tcsh, zsh), only a call with none of the characters such a
   shell may read as syntax or expand after `sudo` (`& | ; \ # ( ) $ < > ! ^ %
   = ~`, a backtick, a line break), even inside quotes, gets the password.
-  fish is recognised only from an empty shell name plus a version number
-  reported by the server, never from a shell that names itself. The transport writes the password once, only if the prompt marker is the whole
-  last line of stderr (a shell echoing the command line carries it directly after a
-  quote character rather than at a line start, so that never counts, however it chunks its writes) before anything on stdout, and closes stdin right after it; after
-  the first stdout byte nothing is written in that run. So within a run the
+  fish is recognised only from an empty shell name plus a version number reported by the server,
+  never from a shell that names itself. The transport writes the password once, only if the prompt
+  marker is the whole last line of stderr (a shell echoing or tracing the command line prints it
+  after other text on the same line, after `-p `, a space or a quote, never at a line start, so that
+  never counts, however it chunks its writes) before anything on stdout, and closes stdin right
+  after it; after the first stdout byte nothing is written in that run. So within a run the
   password reaches only sudo's own prompt, never the started program or
   another part of the command line. The second marker is removed from the
   output before it is logged or given to the AI. Residual: these guarantees
@@ -151,7 +160,7 @@ the proposed command or path text as is**, without redaction
   (the copy is then linked to the backup name with `sudo -S ln -n`, without `-f`
   and without `-T`; an SFTP `lstat` must show the name free before and, after,
   a regular file matching the copy in size, mode, owner, group and mtime; a
-  missing type, owner, group or mtime fails the check, and then the write
+  missing size, type, owner, group or mtime fails the check, and then the write
   aborts and the copy and any link left inside a directory are removed on a
   best-effort basis; since `ln` runs without `-T`, it can create the link as an
   entry inside a directory at the backup name if that directory appears after
@@ -162,9 +171,9 @@ the proposed command or path text as is**, without redaction
   The elevated file browser ([Spec 0067](docs/specs/0067-sftp-elevated-and-toasts.md))
   uses it too, but only when `sudo -n -l` says a password is required: the
   channel runs `sudo -S -k -p '<random marker>' …`, and the password is
-  written once, and only when the marker is the whole last line of stderr. If the
-  marker does not appear, the channel is closed with nothing written, so the
-  password cannot reach `sftp-server`. The password is not in the command,
+  written once, and only when the marker is the whole last line of stderr. If the marker does not
+  arrive as the whole last line of stderr in time, the channel is closed with nothing written, so
+  the password cannot reach `sftp-server`. The password is not in the command,
   log, audit line or any error; the audit line records only `sudo_auth` and
   `server_logging`. The elevated `sftp-server` runs with the fixed arguments
   `-l INFO -f AUTHPRIV` (the suggested sudoers rule allows exactly these, or
@@ -180,11 +189,17 @@ the proposed command or path text as is**, without redaction
   "confirmation needed" with the unsafe path, no `sudo` start command is sent
   and the stored password is not used. Only an explicit "Start anyway" repeats
   the call, and the consent is that very path started with that very sudo
-  authentication (passwordless or stored password): the checks run again, and
-  the channel starts only if they report the same unsafe path and the same
-  authentication (or a safe result); any other unsafe path, or a switch
-  between passwordless and password start (e.g. the sudo rule changed in
-  between), asks again before the stored password is sent. The consent is not stored anywhere and a
+  authentication (passwordless or stored password) for that very kind of
+  result (the check failed or was unreadable vs. it found an unsafe entry; a
+  consent for one never covers the other, though both can name the same
+  path): the checks run again, and the channel starts only if they report the
+  same path, authentication and kind (or a safe result); any other unsafe
+  path (a reported path that fails validation counts as an unsafe entry and is bound in escaped form), a switch between passwordless and password start (e.g. the sudo rule
+  changed in between), another kind, or a consent missing one of the three
+  parts, asks again before the stored password is sent. When elevated
+  operations are still running, these read-only checks and the consent question
+  come before the question about stopping them, so cancelling the unsafe
+  question stops nothing. The consent is not stored anywhere and a
   pending dialog is dropped on a connection or mode change. Without a usable
   sudo rule or stored password an unsafe path still refuses with no sudoers
   line, and a started unsafe channel keeps its warning in the file browser.
@@ -201,12 +216,14 @@ the proposed command or path text as is**, without redaction
   revokes a running channel at once. It only restricts; it never lifts a check.
   Commands the app itself builds and runs over the exec channel either
   contain only values from a fixed safe character set (the sudo check, the
-  start of `sftp-server`) or run under `/bin/sh -c` (the sudo write fallback,
-  the probes of the elevated file browser), with every value quoted so that
-  sh, bash, zsh, csh/tcsh and fish read it the same way; the login shell of
-  the account then only passes one quoted word on. A file path with control characters is refused before the
-  write fallback runs ([Spec 0020](docs/specs/0020-sftp-file-transfer.md),
-  §4.3).
+  start of `sftp-server`) or run under `/bin/sh -c`. The probes of the elevated file
+  browser quote every value so that sh, bash, zsh, csh/tcsh and fish read it
+  the same way. The sudo write fallback passes its file paths as octal digits
+  after a fixed script, which `/bin/sh` decodes into positional arguments, so
+  no path text reaches the login shell at all (newlines and `!` stay data
+  for csh/tcsh/fish) and a path starting with `-` follows `--`. Only a path
+  with a NUL byte is refused before the fallback runs
+  ([Spec 0020](docs/specs/0020-sftp-file-transfer.md), §4.3).
 
 - **Connect-time capability probes (issue #1666).** Without an SFTP
   subsystem the connect and the reconnect start a non-elevated `sftp-server`
@@ -298,7 +315,11 @@ time and an action that would run automatically asks for confirmation
 (`FILTER_SERVER_TAGS_UNAVAILABLE`) — never the other way. The same holds when
 the session's server row is gone (the server was deleted during the session and
 took its server-scoped rules with it); only the local pseudo-server has no row
-by design
+by design. The same check runs twice more before an automatic run: after a waiting
+second opinion, and right before sending, with the command slot and transport
+lock (or the SFTP lock for a file read) held, after the last wait: a server
+that was deleted or whose tags changed in the meantime sends nothing and turns
+the run into a confirmation (it only escalates)
 ([`crates/app-logic/src/session_extension.rs`](crates/app-logic/src/session_extension.rs),
 [`crates/app-logic/src/orchestration/escalation.rs`](crates/app-logic/src/orchestration/escalation.rs)).
 
@@ -352,7 +373,10 @@ provider (e.g. Ollama on `127.0.0.1`): then nothing leaves your machine
 - **Filter decisions** in activity events contain only text generated by the
   filter engine. The free-text reason of the AI second opinion is never
   stored for that reason
-  ([ADR 0084](docs/adr/0084-red-risk-requires-confirm.md), §3).
+  ([ADR 0084](docs/adr/0084-red-risk-requires-confirm.md), §3). When an
+  answer of the second opinion or the injection check names several verdict
+  fields with different values, the highest one wins; the parser can only
+  raise the verdict ([Spec 0074](docs/specs/0074-verdict-parser-escalation-wins.md), A6).
 - **File reads and writes by the AI** appear in activity events as path, size, SHA-256
   and (for writes) backup path only — never the file content or a diff. Paths
   are redacted like command text. A SHA-256 of very short or low-entropy
@@ -383,7 +407,7 @@ grant no write rights to Everyone, Authenticated Users, BUILTIN\\Users, Guests,
 Anonymous or INTERACTIVE, including conditional and object ACEs), and an existing data
 directory (any override source) must be owned by the current user and not
 world-writable (Windows: see above; group-writable is accepted with a
-logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); on Windows the chain is checked the same way (reparse points resolved, the folder holding one checked too, the resolved path used afterwards): every folder must be owned by the current user, Administrators, SYSTEM or TrustedInstaller and must not give Everyone, Authenticated Users, BUILTIN\Users, Guests, Anonymous or INTERACTIVE a delete, change-permissions, take-ownership or generic write right (creating entries, as Users may on `C:\`, and inherit-only entries do not count); an unreadable ACL is a refusal (ADR 0170). On Linux the access ACL (`system.posix_acl_access`) of the pointer file, the data directory and the checked ancestors other than sticky ones is read as well, and any named user or group entry with effective write permission is refused (an unreadable ACL is refused too); where the filesystem has no POSIX ACLs (`ENOTSUP`, e.g. NFS) the NFSv4 ACL (`system.nfs4_acl`) is read instead and an ALLOW entry granting write, append, delete-child, delete, write-ACL or write-owner to any principal other than `OWNER@` is refused (an unreadable or unparsable value is refused too); the data directory's default ACL (`system.posix_acl_default`, inherited by files created inside it) is judged by the POSIX rule, while default ACLs of ancestors and of the pointer file are not read (nothing is inherited from them into the app's data); on macOS extended ACLs are not evaluated, so only owner and mode bits count there. A directory the app creates is owner-only (`0700`) on Linux and macOS (missing parents too, each created with mode `0700` and only after the existing part of the chain passed the ancestor check, so the umask cannot leave group-writable folders that the app would then refuse), is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
+logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); on Windows the chain is checked the same way (reparse points resolved, the folder holding one checked too, the resolved path used afterwards): every folder must be owned by the current user, Administrators, SYSTEM or TrustedInstaller and must not give Everyone, Authenticated Users, BUILTIN\Users, Guests, Anonymous or INTERACTIVE a delete, change-permissions, take-ownership or generic write right (creating entries, as Users may on `C:\`, and inherit-only entries do not count); an access entry of an unknown type, or one granting those rights to any named principal other than the current user, Administrators, SYSTEM or TrustedInstaller, is a refusal, as are reserved device names, NTFS stream names, drive-relative link targets and `subst`/network drives in the path, and a write-attributes grant to a broad principal on the data directory itself; the existing part of the chain of a missing data directory is checked before the app creates anything; an unreadable ACL is a refusal (ADR 0170). On Linux the access ACL (`system.posix_acl_access`) of the pointer file, the data directory and the checked ancestors other than sticky ones is read as well, and any named user or group entry with effective write permission is refused (an unreadable ACL is refused too); where the filesystem has no POSIX ACLs (`ENOTSUP`, e.g. NFS) the NFSv4 ACL (`system.nfs4_acl`) is read instead and an ALLOW entry granting write, append, delete-child, delete, write-ACL or write-owner to any principal other than `OWNER@` is refused (an unreadable or unparsable value is refused too); the data directory's default ACL (`system.posix_acl_default`, inherited by files created inside it) is judged by the POSIX rule for named entries and, because its base entries replace the umask for everything created inside, also for those (an `other::` entry with write is refused, a `group::` entry with write that the mask does not cut back counts as group-writable); ACL entries on content already inside the directory are not judged (`setfacl -R -b <dir>` removes them), while default ACLs of ancestors and of the pointer file are not read (nothing is inherited from them into the app's data); on macOS extended ACLs are not evaluated, so only owner and mode bits count there. A directory the app creates is owner-only (`0700`) on Linux and macOS (missing parents too, each created with mode `0700` and only after the existing part of the chain passed the ancestor check, so the umask cannot leave group-writable folders that the app would then refuse), is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
 the start stops with the data directory error dialog. An instance with such an override keeps its keychain entries under its own service `Smart SSH (<id>)` (id = first 12 hex characters of the SHA-256 of the canonical data-directory path, Spec 0101 A25), so it cannot read, replace or delete the secrets of the default instance.
 
 | Data | Location | Protection |
@@ -392,7 +416,7 @@ the start stops with the data directory error dialog. An instance with such an o
 | Secrets: SSH passwords, private keys, passphrases, certificates, sudo passwords, AI API keys, MCP token | Database `smart-ssh.db`, table `secrets` | Whole file encrypted with SQLCipher |
 | Database key (root key) | OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) — **or**, if you set a master password, a key file `smart-ssh.db.master-key` next to the database | Keychain: protected by the OS. Key file: root key wrapped with ChaCha20-Poly1305 under a key derived from your master password with Argon2id |
 | Known host keys | Database `smart-ssh.db`, table `known_host_keys` | Whole file encrypted with SQLCipher (a former `host_keys.json` is moved in once and removed) |
-| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server) | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token) as an optional, strictly validated section |
+| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server, program per file type for "Open locally") | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token and without the program per file type, which is a path on this device: an import leaves it as it is and refuses a file that carries it) as an optional, strictly validated section; an import replaces them wholesale, so it first lists every changed setting (weakening ones marked) and always asks for confirmation when one changes or the local settings cannot be read to compare, even into empty local data; when the local section cannot be read, every key the import changes or removes is listed as possibly weaker; a second opinion that stays on without a usable provider (none selected, or an id with no provider in the file) is marked weaker; the provider name in the confirmation comes from the file and is untrusted (control, invisible, quotation and combining characters removed, capped, shown as labelled data in its own element); the import transaction refuses when the local data differs from what the safety backup holds, so settings and data saved while the backup is written are never replaced unsaved (the host keys are replaced inside the same transaction; a store that cannot show its keys counts as changed, so the import is refused, and starting an import is refused while the host-key store needs a restart, see #2036) ([Spec 0109](docs/specs/0109-verschluesseltes-backup.md), I3a) |
 | Other app settings (language, layout, …) | `settings.json` | Plaintext, no secrets and nothing that changes a confirmation; the MCP token is not stored here, only a marker bound to it that cannot be made without a key from the encrypted store |
 | Logs | Log directory | Plaintext; no content at the default level (see below) |
 | Edit copies of remote files you open in a local editor | User cache directory, one folder per data directory and session | Plaintext; owner-only permissions on Unix; removed when editing ends, the session disconnects, and at startup |
@@ -544,11 +568,13 @@ In short:
   constant time. A successful start writes it; every bind attempt first
   replaces the key and removes the marker, and the server stays off when
   either fails. A missing, forged, replayed or foreign marker, e.g. after
-  the file was lost or restored, renews the token. It warns in the settings and,
-  at app start, in the activity center: a program on that port could
-  capture the token clients send
-  ([Spec 0028, §8a](docs/specs/0028-mcp-server-integration.md)). This is a
-  partial fix, see the accepted risks.
+  the file was lost or restored, renews the token. A failed bind warns in the
+  settings and, at app start, in the activity center: a program on that port
+  could capture the token clients send
+  ([Spec 0028, §8a](docs/specs/0028-mcp-server-integration.md)). Restoring the
+  whole data directory (database and settings together) brings back the old
+  key, marker and token as one consistent set; the marker does not detect
+  that. The marker is a partial fix, see the accepted risks.
 
 This is enforced by tests: the webview's Content Security Policy allows only
 `connect-src 'self' ipc:`, and only an allowlisted crate may depend on an
@@ -559,8 +585,11 @@ HTTP client
 connection pauses and shows the fingerprint until you confirm it. A changed
 host key is a hard stop with a strong warning; for a host with stored keys,
 a key of another type counts as changed, never as unknown, and the warning
-names the stored keys. Algorithms of stored keys are offered first
-([Spec 0005](docs/specs/0005-ssh-module.md),
+names the stored keys. If the stored keys cannot be reloaded after a backup
+import, every host is refused (never shown as unknown) and exports, safety
+backups and the start of an import (preview, also into empty data) are refused,
+until the app restarts. Algorithms of stored keys are
+offered first ([Spec 0005](docs/specs/0005-ssh-module.md),
 [Spec 0100](docs/specs/0100-host-key-dialog-keyboard.md)).
 
 ---
@@ -629,7 +658,36 @@ What keeps foreign code out of the webview:
   ([Spec 0012](docs/specs/0012-ai-generated-documents.md),
   [`MarkdownLink.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.tsx)).
   A link the AI writes can still lead to a foreign site in the browser if
-  you confirm it; the address carries whatever the AI put into it.
+  you confirm it; the address carries whatever the AI put into it. Every
+  message dialog is built in one place
+  ([`native_dialog.rs`](crates/app-shell/src/native_dialog.rs)), which shows
+  the text as plain text and keeps a `%` literal, so the address in the
+  dialog is the address that opens. A clippy rule bans the message-dialog
+  constructors and types of the dialog plugin and `rfd` (so `default()` and
+  `clone()` are caught too) outside that module and the start-up dialogs.
+  [`dialog_ban.rs`](crates/app-shell/tests/dialog_ban.rs) runs clippy over
+  the workspace with that rule forced on, so no `allow`, lint table or
+  crate-level clippy config can switch it off, and fails on any use outside
+  those two files, both with its test fixtures compiled in and without them
+  (the latter also for the library and binary targets alone). A build script
+  could change clippy's settings for its own crate through the environment,
+  so the test also fails when one sets a variable that configures clippy. It
+  also checks that the root `clippy.toml` is the only one and that every
+  workspace member inherits the workspace lints. The check sees only the
+  workspace members, and of them only what is compiled where it runs, so the
+  rest is left to review: crates in the repository that are not workspace
+  members (none builds a dialog today), code for other systems (never Android; most
+  pull requests run it on Linux only, Windows and macOS follow after the
+  merge or nightly), release-only code (`cfg(not(debug_assertions))`), code
+  behind a feature these runs do not turn on, and code excluded from clippy
+  runs with `cfg(not(clippy))` or with a `cfg` that a build script sets only
+  for them. A lint rule bans the plugin's message
+  functions in the frontend, and the webview's capabilities grant the dialog plugin only the
+  file picker (`dialog:allow-open`), so the webview cannot show a message
+  dialog on its own (tested in `opener_capabilities.rs`, which reads the
+  capability files and rejects the list form, a capability in the Tauri config
+  and further config files; capabilities added at run time or through a config
+  passed to the build are left to review).
   Tested by the unit tests in `navigation_guard.rs` and by
   [`MarkdownLink.test.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.test.tsx).
 
@@ -680,7 +738,7 @@ into `Confirm`, never `Confirm` into `AutoExec`, and never lift a `Deny`
 | **Starting `sftp-server`** (elevated file browser) from an AI proposal | Always | [ADR 0058](docs/adr/0058-sftp-elevated-and-toasts-decisions.md), §8 |
 | **Commands that use a stored sudo password** | Always | [`action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs) |
 | **Commands into which stored secret values are inserted** right before sending (by an outgoing transform of the edition) | Always | [Spec 0038](docs/specs/0038-repository-app-shell-ci.md) |
-| **Commands whose outgoing-transform preview** (the text with non-secret substitutions such as a path applied) matches a secret path, an `sftp-server` call, a red-risk command or a deny rule: the original and the preview are both evaluated, the stricter decision wins, and the card shows the preview ("Will run as:", redacted); the preview never goes to the AI provider; at send time the preview is computed again with the current server scope and the command is not sent if it differs from the evaluated one, and nothing is sent when the preparation inserts a stored secret that the decision did not ask to confirm | Always | [Spec 0038](docs/specs/0038-repository-app-shell-ci.md), [Spec 0002](docs/specs/0002-filter-engine-spec.md), §7 |
+| **Commands whose outgoing-transform preview** (the text with non-secret substitutions such as a path applied) matches a secret path, an `sftp-server` call, a red-risk command or a deny rule: the original and the preview are both evaluated, the stricter decision wins, and the card shows the preview (also for an automatic run and for an edited command; the risk badge, the rule-suggestion hint and the explanation use the stricter of both texts) ("Will run as:", redacted); the preview never goes to the AI provider; an edited command is approved only for the preview the card showed for it (a differing recomputed preview refuses the edit, `OUTGOING_PREVIEW_CHANGED`), and the explanation judges the stricter of both texts; at send time the preview is computed again with the current server scope and the command is not sent if it differs from the evaluated one, and nothing is sent when the preparation inserts a stored secret that the decision did not ask to confirm. File writes are bound the same way (server scope and the inserted-secret confirmation; they have no preview). An edited command is also evaluated with the same two server reads as a new proposal: if the rules or the server data cannot be read, or the server's tags change during the evaluation, the edit is refused (`EDIT_RULES_UNAVAILABLE` / `EDIT_SERVER_DATA_UNAVAILABLE`, each with its own text on the card; the engine reports an unreadable rule set as a check on every path, including the over-length one), recorded like a blocked edit, and the command can be proposed again. Editing a command in the card never counts as the confirmation for an inserted secret: only a confirmation the original decision asked for carries over to the edited text | Always | [Spec 0038](docs/specs/0038-repository-app-shell-ci.md), [Spec 0002](docs/specs/0002-filter-engine-spec.md), §7 |
 | **Suspected prompt injection** in content just read (if the injection check is enabled) | Always for the next action | [Spec 0039](docs/specs/0039-untrusted-content-fencing.md), §5 |
 | **Any action after you rejected an earlier one in the same answer** | Always | [`action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs) |
 | **Commands too long, too nested or too opaque to check**, including line continuations, shell comments, backslashes inside backticks and control characters other than tab and newline, such as a carriage return (plain backslash escapes are resolved and checked against the rules; the confirmation card and its edit field show control and invisible characters as visible escapes like `\r`) | Always | [ADR 0107](docs/adr/0107-filter-fail-closed-on-opaque-input.md), [ADR 0162](docs/adr/0162-filter-shell-lexing-escapes-comments.md) |
@@ -750,15 +808,31 @@ or bracket can still pass, so the client name is always the last thing of the
 text (no closing quote or app text after it) and cannot imitate the end of its
 own quote (ADR 0177); the length is capped, and on Linux, where the notification service renders markup,
 `&`, `<` and `>` are escaped. A notification has no actions: it cannot approve,
-deny or answer anything. Today it is only shown: a delivered notification stays
-in the notification centre after the request is over, and a click is not yet
-routed to the app (when it is, it can only focus the window and show the
-request's tab). The text is never logged (Spec 0094). A notification that
+deny or answer anything. On Linux, macOS and Windows the app removes a delivered
+notification when its request ends or the window comes to the front, and a
+click is routed to the app; it can only focus the window and show the
+request's tab (the notification offers no other action). The Linux backend
+talks to the freedesktop notification service on the user's session bus and
+the Windows backend to the WinRT toast API and the macOS backend to the system
+notification center (`UNUserNotificationCenter`, identifier derived from the
+request id, a click is parsed as such an identifier and anything else is
+ignored); all are local, add no network
+connection and send only the cleaned text above. Without a usable service (or, on macOS, without an app bundle) the
+plugin shows the notification as before (no removal, no click routing). On
+Android a tap opens the app with the request id as
+an extra of the launch intent (a `PendingIntent` that is immutable and
+belongs to this app only); the id is parsed as a UUID and can only focus the
+app and show the tab of a request that is still pending, an unknown id does
+nothing. The notification is cancelled when its request ends and when the
+activity resumes; it is marked private with a public version that carries only the
+channel name: with the stock setting the lock screen shows the full text, with
+"hide sensitive content" only the channel name. The text is never logged (Spec 0094). A notification that
 cannot be shown changes nothing about the request it observes: the reports are
 made by observers that run without registry locks and behind `catch_unwind`.
-Android shows no notification for waiting requests. Residual exposure: the
+Residual exposure: the
 existence of a request, its kind and the server name are visible (also in the
-notification history) on a locked screen; the user can switch notifications
+notification history) on a locked screen on desktop (on Android also, with the stock
+lock-screen setting; with "hide sensitive content" only the channel name shows); the user can switch notifications
 off in the settings. Also accepted: an MCP client name (cleaned, runs of
 spaces collapsed, always last) can still read like a short sentence of its
 own, since `.`, `,` and `:` stay; it cannot continue or close text of the app,
@@ -797,8 +871,32 @@ Risks we know about and accept, with the reason.
   settings opens it. The backend opens the copy itself, derives the type
   again from the name on disk and reads the application set for it from the
   settings. The webview names only the copy to this command and has no
-  permission to open paths, but it can change the stored settings; the backend
-  therefore judges the program: a bare name is resolved through the search
+  permission to open paths. It cannot write the stored program either
+  (issue #2111): the programs live in the security settings of the encrypted
+  database, not in `settings.json` (the store plugin lets the webview write
+  that file, and it writes every store it has loaded when the app exits),
+  `set_ui_preference` refuses `fileTypeDefaultApps`, and the
+  program is set only by the backend command `pick_file_type_program`, which
+  opens the native file dialog itself (the webview passes an extension and a
+  title, never a path), applies the check below to the choice and stores only
+  an accepted, resolved path. A program entered by hand before that change
+  is moved from `settings.json` into the database once, at start-up, and the
+  file is never read for it again. The move reads the file from disk, not the
+  store plugin's cache. It runs in the setup before any backend reader
+  (keychain mode; the webview may already be loading, so a write by the page
+  in that window is judged like any other value) or, with a master password,
+  before the gate opens and before the store plugin is registered (the file
+  is then only read; the entries it still holds are removed once the plugin
+  exists). If the move fails for an existing database, the marker stays unset and the
+  move is retried at every start; until it succeeds the settings are unavailable (every reader
+  takes its fail-safe direction) and `settings.json` stays the only source, so a value written
+  there in that window is judged by the move like any other. A database created empty records, in the transaction that sets its
+  move markers, that the programs are settled, so an interrupted first open
+  cannot make the next start take anything from a file written without its
+  key (a party that can write the
+  file on disk before the first start of an existing database can still
+  plant one, which the checks below judge like any other); the backend
+  judges the program on every use too: a bare name is resolved through the search
   path, a symlink is followed, and the file it leads to is judged as well as
   the name that was set. The program is refused when it is a shell, script
   interpreter, scheduler, terminal, loader or launcher (including versioned
@@ -816,12 +914,27 @@ Risks we know about and accept, with the reason.
   setting. The name check is a deny list and cannot be complete: a program
   that is not listed and that runs, installs or forwards what it is given
   (for example a plugin host or a custom wrapper binary) is accepted if the
-  user or the webview sets it; the list names programs by file name only, so
+  user chooses it in the picker; the list names programs by file name only, so
   a copy of a listed program under another name passes the name check.
   A class id as extension counts as a program type on Windows and
   WSL. An extension with characters outside ASCII
   counts as such a type on every system; under WSL the Windows list applies
   too. On Linux, `.js`, `.py` and `.sh` stay ordinary text on purpose.
+  A server-supplied file name with a control character is refused on every
+  system. On Linux and WSL a name that is no program type is also judged by
+  the first bytes of the copy, whatever its extension (the desktop reads the
+  content too, also for everyday names), with the signatures of the shared
+  MIME database for executables and the Linux program types (ELF, AppImage,
+  PE, Mach-O, Java class, a.out and COFF files, Debian, RPM and Flatpak
+  packages, encoded Windows scripts, Windows shortcuts, desktop entries,
+  internet shortcuts, Java Web Start and registry files). An ordinary file
+  that happens to start like one of these is refused too; a program the user
+  set for its type still opens it. Only the signatures listed are recognised,
+  so a program format outside them still opens with the default application;
+  a read error refuses the open; a file without any extension or leading dot
+  cannot get a set program, so such content never opens (a dotfile such as
+  `.bashrc` can: its whole name is the extension). Windows and macOS decide by
+  the name only.
   The local copy is marked as downloaded (Windows
   `Zone.Identifier`, macOS quarantine), so the system treats it with the
   caution it applies to downloads. The list cannot cover every handler a user
@@ -859,6 +972,18 @@ Risks we know about and accept, with the reason.
   risk. Re-evaluated whenever `russh` or `rsa` update
   ([ADR 0028](docs/adr/0028-rsa-marvin-attack-risk-acceptance.md),
   [`.cargo/audit.toml`](.cargo/audit.toml)).
+- **D-Bus denial of service (RUSTSEC-2026-0724, Linux).** The `zbus` library
+  stops reading from its connection when a message header carries a field or
+  a flag it does not know, if the bus passes it on; current `dbus-daemon`
+  versions pass unknown flags on. A single message from a program that may
+  send to the app can cut it off from D-Bus: calls over that
+  connection then fail, which can affect the system keyring (saved
+  credentials), desktop notifications and the single-instance check. The
+  advisory is about availability only, not disclosure or change of data.
+  Accepted for now because there is no compatible upgrade while the Tauri
+  plugins require `zbus` 5; the exemption is removed once the dependencies
+  move to `zbus` 6.9.0 or later
+  ([`.cargo/audit.toml`](.cargo/audit.toml)).
 - **The risk classifier is pattern-based.** Its pattern lists are starting
   points without a claim to completeness. A dangerous command that matches
   no pattern is not rated red and, with an allow rule, runs automatically.

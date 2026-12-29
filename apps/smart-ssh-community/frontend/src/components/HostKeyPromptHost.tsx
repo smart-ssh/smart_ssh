@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { confirmHostKey } from "../api/api";
+import { commandErrorCode, confirmHostKey } from "../api/api";
 import { commandErrorText } from "../api/errorCodes";
 import { onHostKeyVerificationEnded, onHostKeyVerificationNeeded } from "../api/events";
 import { subscribeHostKeyPromptClear } from "../buses/hostKeyPromptBus";
 import { showToast } from "../buses/toastBus";
-import type { HostKeyVerificationNeededEvent } from "../api/types";
+import type { HostKeyUserDecision, HostKeyVerificationNeededEvent } from "../api/types";
 import { HostKeyDialog } from "./HostKeyDialog";
 
 /**
@@ -20,7 +20,8 @@ import { HostKeyDialog } from "./HostKeyDialog";
  * Eine Abfrage zur Zeit: ein neueres Event ersetzt das angezeigte; das
  * ersetzte läuft im Backend in den Timeout und gilt dort als Ablehnung
  * (`HostKeyWait::TimedOut`). Schlägt `confirmHostKey` fehl, erscheint ein
- * Fehler-Toast.
+ * Fehler-Toast — außer bei `HOST_KEY_PROMPT_SUPERSEDED` (die Antwort galt
+ * einer bereits ersetzten Abfrage; die neuere bleibt sichtbar).
  *
  * Issue #37 / ADR 0108: `host-key-verification-ended` schließt die Abfrage,
  * sobald das Backend nicht mehr auf sie wartet — aber nur, wenn
@@ -28,6 +29,9 @@ import { HostKeyDialog } from "./HostKeyDialog";
  * Ende-Ereignis (andere Session oder ältere Abfrage derselben Session)
  * schließt nie eine neuere Abfrage. Bei Timeout erscheint ein Hinweis
  * (kein Fehler); `confirmHostKey` wird dabei nicht aufgerufen.
+ *
+ * Issue #2364: die Antwort trägt die `promptId` des beantworteten Dialogs;
+ * das Backend vertraut nur dem Schlüssel genau dieser Abfrage.
  */
 export function HostKeyPromptHost() {
   const { t } = useTranslation();
@@ -73,13 +77,21 @@ export function HostKeyPromptHost() {
 
   useEffect(() => subscribeHostKeyPromptClear(() => setPending(null)), [setPending]);
 
-  const handleDecision = async (decision: Parameters<typeof confirmHostKey>[1]) => {
+  const handleDecision = async (decision: HostKeyUserDecision) => {
     if (!pending) return;
-    const sessionId = pending.sessionId;
-    setPending(null);
+    const { sessionId, promptId } = pending;
+    // Clear only the prompt that was answered: a newer prompt may have
+    // replaced it in the meantime and must stay visible.
+    const shown = pendingRef.current;
+    if (shown && shown.sessionId === sessionId && shown.promptId === promptId) {
+      setPending(null);
+    }
     try {
-      await confirmHostKey(sessionId, decision);
+      await confirmHostKey(sessionId, promptId, decision);
     } catch (err) {
+      // Issue #2364: a newer prompt replaced this one; its own dialog is
+      // already shown (or follows), so there is nothing to report.
+      if (commandErrorCode(err) === "HOST_KEY_PROMPT_SUPERSEDED") return;
       showToast({
         kind: "error",
         message: commandErrorText(t, err),

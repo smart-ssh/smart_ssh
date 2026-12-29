@@ -55,6 +55,23 @@ impl HostKeyStore for NoOpHostKeyStore {
     }
 }
 
+/// A store that needs a restart: its check refuses every host.
+struct RestartRequiredHostKeyStore;
+impl HostKeyStore for RestartRequiredHostKeyStore {
+    fn check(&self, _host: &str, _port: u16, _key: &[u8]) -> HostKeyDecision {
+        HostKeyDecision::Mismatch {
+            expected_fingerprint: String::new(),
+            actual_fingerprint: String::new(),
+        }
+    }
+    fn restart_required(&self) -> bool {
+        true
+    }
+    fn trust(&self, _host: &str, _port: u16, _key: &[u8]) -> Result<(), SshError> {
+        Err(SshError::ChannelError("restart required".into()))
+    }
+}
+
 struct StubSshTransport;
 #[async_trait]
 impl ssh_manager_core::ssh::SshTransport for StubSshTransport {
@@ -721,6 +738,27 @@ async fn test_host_key_mismatch() {
             assert!(known_keys.is_empty());
         }
         other => panic!("expected HostKeyMismatch, got {other:?}"),
+    }
+}
+
+/// Issue #2036: while the host-key store needs a restart, the test reports
+/// that instead of a changed-key (or unknown-host) dialog with nothing known.
+#[tokio::test]
+async fn test_2036_restart_required_store_is_reported_not_a_host_key_dialog() {
+    for outcome in [MockOutcome::MismatchHostKey, MockOutcome::UnknownHostKey] {
+        let err = test_connection_result(
+            &InMemoryProfileStore::new(),
+            &InMemoryCredentialStore::new(),
+            &MockKeyFileReader::new(),
+            Arc::new(RestartRequiredHostKeyStore),
+            &MockConnector(outcome),
+            password_input(),
+            None,
+            Duration::from_millis(200),
+        )
+        .await
+        .expect_err("no host-key dialog while a restart is required");
+        assert_eq!(err.code, Some("HOST_KEYS_RESTART_REQUIRED"));
     }
 }
 

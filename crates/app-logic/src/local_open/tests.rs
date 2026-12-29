@@ -897,3 +897,12 @@ fn extensions_the_mime_database_maps_to_listed_linux_types_are_program_types() {
         assert!(program_type_on(DesktopOs::Linux, name).is_some(), "{name}");
     }
 }
+
+#[test]
+fn extensions_of_mime_subtypes_of_listed_linux_types_are_program_types() {
+    for os in [DesktopOs::Linux, DesktopOs::Wsl] {
+        for name in ["a.apk", "a.spm", "a.src.rpm", "a.theme"] {
+            assert!(program_type_on(os, name).is_some(), "{os:?} {name}");
+        }
+    }
+}

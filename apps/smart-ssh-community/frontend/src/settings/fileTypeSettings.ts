@@ -1,27 +1,28 @@
-import { setUiPreference, settingsStore } from "../i18n";
+import { invoke } from "@tauri-apps/api/core";
 
 /** Spec 0054, Teil 5: pro Dateiendung ein lokales Standardprogramm — kein
- * Server-Bezug. Reiht sich in denselben `tauri-plugin-store`-Ablageort wie
- * Sprache (`i18n.ts`), Risiko-Zweitmeinung (`riskSettings.ts`) und
- * Layout-Präferenzen (`layoutSettings.ts`) ein. Anders als diese liest das
- * Backend die Einstellung selbst: `open_edit_copy` nimmt das Programm aus
- * dem Store und lehnt Shells, Interpreter, Terminals, Starter, nicht
+ * Server-Bezug. Anders als Sprache (`i18n.ts`), Risiko-Zweitmeinung
+ * (`riskSettings.ts`) und Layout (`layoutSettings.ts`) liegt die
+ * Einstellung nicht im Store von `settings.json`; das Backend liest sie
+ * selbst und schreibt sie allein: das Programm
+ * kommt nur aus dem Dateidialog des Backends (`pick_file_type_program`) und
+ * liegt bei den Sicherheitseinstellungen der Datenbank; die Webview
+ * bekommt die Liste über `list_file_type_programs` (Issue #2111).
+ * `open_edit_copy` nimmt das Programm von dort und lehnt Shells, Interpreter, Terminals, Starter, nicht
  * auffindbare Programme und solche in den App-Ordnern ab; ein Dateityp, den
  * das System ausführen würde, öffnet nur mit einem hier gesetzten Programm.
  *
- * Schlüssel im Store sind bereits normalisierte Endungen (klein
+ * Schlüssel in der Liste sind bereits normalisierte Endungen (klein
  * geschrieben, mit führendem Punkt, z. B. `".conf"`) auf einen lokalen
  * Programmpfad. Global (nicht pro Server/Session) — eine reine
  * Nutzerpräferenz für "wie öffne ICH diesen Dateityp lokal", unabhängig
  * davon, von welchem Server die Datei kam. */
-const FILE_TYPE_DEFAULT_APPS_KEY = "fileTypeDefaultApps";
-
 export interface FileTypeAppSettings {
   [extension: string]: string;
 }
 
-/** Normalisiert eine vom Nutzer eingegebene Endung auf das im Store
- * verwendete Format (klein geschrieben, mit führendem Punkt) — sowohl
+/** Normalisiert eine vom Nutzer eingegebene Endung auf das gespeicherte
+ * Format (klein geschrieben, mit führendem Punkt) — sowohl
  * `"conf"` als auch `".CONF"` sollen auf denselben Schlüssel treffen. */
 export function normalizeExtension(extension: string): string {
   const trimmed = extension.trim().toLowerCase();
@@ -29,13 +30,22 @@ export function normalizeExtension(extension: string): string {
   return trimmed.startsWith(".") ? trimmed : `.${trimmed}`;
 }
 
+/** Kann `extension` (nach `normalizeExtension`) die Endung eines Dateinamens
+ * sein? Dieselbe Regel wie `normalized_extension` im Backend: nichts außer
+ * dem führenden Punkt, kein weiterer Punkt, kein Pfadtrenner, kein
+ * Leerraum, kein Steuerzeichen. */
+export function isValidExtension(extension: string): boolean {
+  const normalized = normalizeExtension(extension);
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what is refused
+  return normalized.length > 1 && !/[./\\\s\u0000-\u001f\u007f-\u009f]/u.test(normalized.slice(1));
+}
+
 /** Nur String-Werte mit einer gültigen, nicht-leeren Endung als Schlüssel
- * gelten — ein von Hand editiertes oder durch eine künftige Formatänderung
- * unpassend gewordenes `settings.json` darf nie zu kaputten Einträgen
+ * gelten — eine von Hand editierte oder durch eine künftige Formatänderung
+ * unpassend gewordene Datei darf nie zu kaputten Einträgen
  * (leere Endung, `null`/Objekt als "Programmpfad") führen. */
 export async function loadFileTypeApps(): Promise<FileTypeAppSettings> {
-  const store = await settingsStore();
-  const stored = await store.get<unknown>(FILE_TYPE_DEFAULT_APPS_KEY);
+  const stored = await invoke<unknown>("list_file_type_programs");
   // `typeof [] === "object"` in JS — ohne den expliziten `Array.isArray`-
   // Ausschluss würde ein gespeichertes Array über `Object.entries` seine
   // numerischen Indizes ("0", "1", …) als vermeintliche Endungen liefern.
@@ -50,8 +60,20 @@ export async function loadFileTypeApps(): Promise<FileTypeAppSettings> {
   return result;
 }
 
-export async function saveFileTypeApps(apps: FileTypeAppSettings): Promise<void> {
-  await setUiPreference(FILE_TYPE_DEFAULT_APPS_KEY, apps);
+/** Issue #2111: the backend opens its own file dialog (only `title` goes to
+ * it), checks the chosen program like `open_edit_copy` does and stores it for
+ * `extension`. Resolves with the stored path, `null` when the dialog was
+ * cancelled (nothing changes), rejects when the program is refused. */
+export async function pickFileTypeProgram(
+  extension: string,
+  title: string,
+): Promise<string | null> {
+  return invoke<string | null>("pick_file_type_program", { extension, title });
+}
+
+/** Removes the program of `extension` (the backend writes it). */
+export async function removeFileTypeProgram(extension: string): Promise<void> {
+  await invoke("remove_file_type_program", { extension });
 }
 
 /** Spec 0054, Teil 4: welches lokale Programm (falls eines festgelegt ist)

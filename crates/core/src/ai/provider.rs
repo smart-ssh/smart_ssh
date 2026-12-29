@@ -23,6 +23,8 @@ use super::types::AiEvent;
 /// Streams, nicht beim Aufruf von `send()` selbst. `async_trait` hätte hier
 /// nichts zu transformieren.
 pub trait AiProvider: Send + Sync {
+    /// Starts one request for the redacted `context`; the events arrive on
+    /// the returned stream.
     fn send(&self, context: RedactedContext) -> Pin<Box<dyn Stream<Item = AiEvent> + Send>>;
 
     /// Issue #169 (Spec 0105 §7): bietet ab jetzt für den Rest der Lebenszeit

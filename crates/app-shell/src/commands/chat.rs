@@ -564,7 +564,7 @@ pub async fn respond_to_action(
 
 /// Spec 0027, Abschnitt 3: bricht ein aktuell laufendes, abbrechbares
 /// `SuggestCommand` ab (schließt nur dessen Exec-Kanal, nicht die
-/// SSH-Verbindung/Session — s. `orchestration::execute_suggested_command`).
+/// SSH-Verbindung/Session — s. `orchestration::run_suggested_command`).
 /// Kein Fehler, falls für `action_id` gerade nichts (mehr) wartet: das
 /// Kommando ist dann entweder bereits regulär beendet (Race zwischen Klick
 /// und Fertigstellung) oder war nie als abbrechbar registriert — in beiden

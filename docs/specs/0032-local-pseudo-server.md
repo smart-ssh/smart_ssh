@@ -20,7 +20,7 @@ Localhost spricht **kein** SSH-Protokoll. Kommandos, Terminal und Dateizugriff
 laufen direkt auf dem lokalen Rechner:
 
 - **Einzelkommando.** Das Kommando läuft über die Shell des Systems
-  (`sh -c` unter macOS und Linux, `cmd /C` unter Windows) im
+  (`sh -c` unter macOS und Linux, `cmd /S /C` unter Windows) im
   Home-Verzeichnis des Nutzers; ist dieses nicht verfügbar, im
   Arbeitsverzeichnis der App. Die Standardeingabe ist geschlossen: ein
   Kommando, das auf Eingabe wartet (`cat`, `read`), endet sofort oder
@@ -29,6 +29,13 @@ laufen direkt auf dem lokalen Rechner:
   begrenzt (Spec 0043, Spec 0044); wird die Grenze erreicht, wird der Prozess
   beendet und das Ergebnis als abgeschnitten markiert — der Exit-Code kann
   dann fehlen.
+  Unter Windows lautet die Kommandozeile `cmd /S /C "<Kommando>"`: das
+  Kommando steht unverändert (nicht maskiert, nicht gekürzt) in einem
+  äußeren Anführungszeichenpaar, das `cmd.exe` dank `/S` entfernt. So kommen
+  doppelte Anführungszeichen im Kommando (`echo "a b"`, ein Kommando, das
+  mit einem Teil in Anführungszeichen beginnt und endet) genau so an, wie der
+  Nutzer sie sieht. Grenze: `cmd.exe` liest nur die erste Zeile; ein
+  Zeilenumbruch im Kommando beendet es dort.
 - **Terminal.** Ein lokales Pseudo-Terminal mit der Standard-Shell des Nutzers
   (`$SHELL`, sonst `/bin/sh`; unter Windows `powershell.exe`). Größenänderung
   wird wie bei SSH unterstützt.
@@ -61,7 +68,9 @@ gemeinsame Transport-Schnittstelle arbeitet (Spec 0005, Abschnitt 2).
   gelten auch hier.
 - **Keine Notiz-Historie.** Anders als bei einem Server gibt es für Localhost
   nur den aktuellen Stand der Notiz, keine Versionen und kein Zurücksetzen.
-  Notizen und Tags liegen in den App-Einstellungen (ADR 0026).
+  Die Notiz liegt in den App-Einstellungen (ADR 0026), die Tags liegen in
+  den Sicherheitseinstellungen in der verschlüsselten Datenbank (Spec 0101,
+  A12.1).
 - **Kein gespeicherter Chat-Verlauf.** Eine Localhost-Sitzung legt keine
   gespeicherte Chat-Sitzung an und ist nicht wiederaufnehmbar (ADR 0030).
 - **Feste Eskalationsstufe.** Die Stufe für Folgeaktionen nach gelesenem

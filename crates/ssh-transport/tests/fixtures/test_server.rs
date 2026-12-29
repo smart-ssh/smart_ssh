@@ -701,6 +701,11 @@ impl TestHandler {
                 "ask" => {
                     let _ = err.write_all(marker.as_bytes()).await;
                 }
+                // Text without a newline right before the prompt: the marker
+                // is not the whole last line, so nothing may be written.
+                "glued" => {
+                    let _ = err.write_all(format!("warning{marker}").as_bytes()).await;
+                }
                 "noprompt" => {
                     let _ = chan.data(done.as_bytes()).await;
                     let _ = chan.data(&b"ran\n"[..]).await;

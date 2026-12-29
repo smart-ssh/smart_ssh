@@ -161,6 +161,12 @@ export function McpServerSettings() {
         </div>
       )}
 
+      {settings?.markerNotStored && (
+        <output className="mb-2 block border-l-2 border-warning bg-warning-subtle px-2 py-1 text-xs text-warning-fg-soft">
+          {t("mcpServer.markerNotStored")}
+        </output>
+      )}
+
       {settings && (
         <>
           <label className="mb-2 flex items-center gap-2 text-sm text-fg-muted">

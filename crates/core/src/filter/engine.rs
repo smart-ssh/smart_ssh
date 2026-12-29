@@ -349,7 +349,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             // lange Payloads gar nicht erst vollständig analysiert werden
             // müssen. Deny-Regeln und Hard-Blacklist sehen trotzdem die
             // Teilstücke, s. `fragments::evaluate_overlong_explained`.
-            return self.evaluate_overlong_explained(command, &rules);
+            return self.evaluate_overlong_explained(command, &rules, rules_unavailable);
         }
         let mut trace = self.evaluate_parsed_explained(command, &rules, 0);
         if rules_unavailable {
