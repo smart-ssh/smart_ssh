@@ -2,10 +2,12 @@
 //! `startup_dialog.rs`. The ban is a clippy rule (`/clippy.toml`). The gate's
 //! own clippy run can be silenced by an `allow`, a crate's `[lints]` table or
 //! a nearer clippy config, so these tests do not rely on it: they run clippy
-//! again with the two lints forced on, which nothing in the sources or
-//! manifests can lower, both with the fixtures and as the code is otherwise
-//! built, and check that the gate's run reads the one root config and the one
-//! workspace lint table.
+//! again with the two lints forced on, which no `allow`, lint table or clippy
+//! config file can lower, both with the fixtures and without them, and check
+//! that the gate's run reads the one root config and the one workspace lint
+//! table. A build script could still change clippy's settings for its own
+//! crate through the environment, so the forced runs also fail when one sets a
+//! variable that configures clippy.
 
 #![allow(clippy::unwrap_used)]
 
@@ -45,9 +47,29 @@ const WITH_FIXTURES: &[&str] = &[
 ];
 
 /// Without the fixture feature code can be compiled that the run above never
-/// sees: the gate's targets, and the build that ships (no test targets, so no
-/// features that only dev-dependencies turn on).
+/// sees: the gate's targets, and the library and binary targets alone (no test
+/// targets, so no features that only dev-dependencies turn on).
 const WITHOUT_FIXTURES: [&[&str]; 2] = [&["--all-targets"], &[]];
+
+/// The variables configuring clippy that build scripts set for the compilation
+/// of their crate (`cargo:rustc-env`), from cargo's JSON messages. Such a
+/// variable (`CLIPPY_ARGS`, `CLIPPY_CONF_DIR`, ...) replaces what this file
+/// passes to clippy. Windows ignores the case of variable names.
+fn clippy_variables_set_by_build_scripts(messages: &[serde_json::Value]) -> Vec<String> {
+    let mut set = Vec::new();
+    for v in messages
+        .iter()
+        .filter(|v| v["reason"] == "build-script-executed")
+    {
+        for pair in v["env"].as_array().into_iter().flatten() {
+            let name = pair[0].as_str().unwrap_or("");
+            if name.to_ascii_uppercase().starts_with("CLIPPY_") {
+                set.push(format!("{name} ({})", v["package_id"]));
+            }
+        }
+    }
+    set
+}
 
 /// File and line of everything either ban reports in the workspace, for one
 /// selection of targets and features.
@@ -84,6 +106,11 @@ fn forced_clippy_hits(selection: &[&str]) -> Vec<(String, u64)> {
         output.status.success(),
         "cargo clippy {selection:?} failed, so not every crate was checked:\n{errors}{}",
         String::from_utf8_lossy(&output.stderr)
+    );
+    let overridden = clippy_variables_set_by_build_scripts(&messages);
+    assert!(
+        overridden.is_empty(),
+        "a build script configures clippy, so the ban may be off for its crate: {overridden:?}"
     );
     let mut hits = Vec::new();
     for v in messages {
@@ -167,6 +194,30 @@ fn test_message_dialogs_are_built_only_in_the_allowed_files() {
             "message dialog built outside the allowed modules (clippy {selection:?}): {outside:?}"
         );
     }
+}
+
+/// The messages have the shape of cargo's `build-script-executed`.
+#[test]
+fn test_a_build_script_that_configures_clippy_is_rejected() {
+    let message = |name: &str| {
+        serde_json::json!({
+            "reason": "build-script-executed",
+            "package_id": "some-crate",
+            "env": [["SOME_HASH", "abc"], [name, ""]],
+        })
+    };
+    for name in [
+        "CLIPPY_ARGS",
+        "CLIPPY_CONF_DIR",
+        "clippy_args",
+        "CLIPPY_NEW",
+    ] {
+        assert_eq!(
+            clippy_variables_set_by_build_scripts(&[message(name)]),
+            [format!("{name} (\"some-crate\")")]
+        );
+    }
+    assert!(clippy_variables_set_by_build_scripts(&[message("NOT_CLIPPY_ARGS")]).is_empty());
 }
 
 /// The manifests of all workspace members, as cargo sees them.

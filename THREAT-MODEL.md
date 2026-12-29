@@ -638,17 +638,25 @@ What keeps foreign code out of the webview:
   the workspace with that rule forced on, so no `allow`, lint table or
   crate-level clippy config can switch it off, and fails on any use outside
   those two files, both with its test fixtures compiled in and without them
-  (the latter also without test targets, as the app is built); it also checks
-  that the root `clippy.toml` is the only one and that every crate inherits
-  the workspace lints. The check sees only what is compiled where it runs, so
-  the rest is left to review: code for other systems (never Android; most
+  (the latter also for the library and binary targets alone). A build script
+  could change clippy's settings for its own crate through the environment,
+  so the test also fails when one sets a variable that configures clippy. It
+  also checks that the root `clippy.toml` is the only one and that every
+  workspace member inherits the workspace lints. The check sees only the
+  workspace members, and of them only what is compiled where it runs, so the
+  rest is left to review: crates in the repository that are not workspace
+  members (none builds a dialog today), code for other systems (never Android; most
   pull requests run it on Linux only, Windows and macOS follow after the
   merge or nightly), release-only code (`cfg(not(debug_assertions))`), code
   behind a feature these runs do not turn on, and code excluded from clippy
-  runs with `cfg(not(clippy))`. A lint rule bans the plugin's message
+  runs with `cfg(not(clippy))` or with a `cfg` that a build script sets only
+  for them. A lint rule bans the plugin's message
   functions in the frontend, and the webview's capabilities grant the dialog plugin only the
   file picker (`dialog:allow-open`), so the webview cannot show a message
-  dialog on its own (tested in `opener_capabilities.rs`).
+  dialog on its own (tested in `opener_capabilities.rs`, which reads the
+  capability files and rejects the list form, a capability in the Tauri config
+  and further config files; capabilities added at run time or through a config
+  passed to the build are left to review).
   Tested by the unit tests in `navigation_guard.rs` and by
   [`MarkdownLink.test.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.test.tsx).
 

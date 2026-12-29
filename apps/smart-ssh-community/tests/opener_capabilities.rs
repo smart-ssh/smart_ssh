@@ -50,6 +50,12 @@ fn webview_cannot_show_plugin_message_dialogs() {
         let raw = std::fs::read_to_string(&path).unwrap();
         let raw = raw.as_str();
         let cap = capability(raw);
+        // Tauri also reads a list of capabilities from one file (an array, or
+        // an object with `capabilities`), which the checks below would not see.
+        assert!(
+            cap["identifier"].is_string() && cap.get("capabilities").is_none(),
+            "{name}: one capability per file"
+        );
         let ids: Vec<&str> = cap["permissions"]
             .as_array()
             .unwrap()
@@ -75,7 +81,14 @@ fn webview_cannot_show_plugin_message_dialogs() {
         );
     }
     assert!(seen >= 2, "capabilities not found in {dir:?}");
-    // A capability written into the Tauri config would be loaded as well.
+    // A capability written into the Tauri config would be loaded as well, so
+    // there is one config file: no platform-specific one is merged into it.
+    let configs: Vec<String> = std::fs::read_dir(env!("CARGO_MANIFEST_DIR"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.to_ascii_lowercase().starts_with("tauri."))
+        .collect();
+    assert_eq!(configs, ["tauri.conf.json"]);
     let config = capability(include_str!("../tauri.conf.json"));
     assert!(config["app"]["security"]["capabilities"].is_null());
 }
