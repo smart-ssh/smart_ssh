@@ -550,6 +550,79 @@ fn a_continued_subscripted_descriptor_name_is_refused_in_every_nesting_context()
 }
 
 #[test]
+fn a_duplication_target_that_is_expanded_again_is_ambiguous() {
+    // bash 3.2 and 5.2 expand the word after `>&` a second time when it is
+    // no descriptor, so the quoted command runs.
+    for input in [
+        "echo x >&'$(id)'",
+        "echo x >&'`id`'",
+        "echo x >&\"\\$(id)\"",
+        "echo x >&\\$\\(id\\)",
+        "echo x >&$'\\x24(id)'",
+        "echo x >&$'$(id)'",
+        "echo x >&$\"\\$(id)\"",
+        "echo x >&pre'$(id)'",
+        "echo x >&\"$x\"",
+        "echo x >&${x}",
+        "echo x >&$((a))",
+        "echo x >&$(id)",
+        "echo x >&f*",
+        "echo x >&{a,b}",
+        "echo x 1>&'$(id)'",
+    ] {
+        assert_ambiguous(input, &[]);
+    }
+    // Leading, compound and substitution positions.
+    assert_ambiguous(">&'$(id)' echo x; b", &["echo x", "b"]);
+    assert_ambiguous("{ a; } >&'$(id)'; b", &["b"]);
+    assert_ambiguous("echo $(a >&'$(id)'); b", &["echo $(a >&'$(id)')", "b"]);
+    // Descriptors and plain text are read, as are other redirections.
+    for input in [
+        "a >&2",
+        "a >&-",
+        "a >&2-",
+        "a >&file",
+        "a >&~/log",
+        "a >&'my log'",
+        "a >&\"my log\"",
+        "a >&$'log'",
+        "a >&my\\ log",
+        "a <&'$(id)'",
+        "a >'$(id)'",
+    ] {
+        assert!(!has_opaque(input), "{input:?}");
+    }
+}
+
+#[test]
+fn an_assignment_name_that_only_some_shells_take_is_ambiguous() {
+    // zsh assigns to `1=x`, zsh and ksh93 to `é=x`: the command is the word
+    // after it there, and the assignment word itself in bash.
+    for input in [
+        "é=x id",
+        "aé=x id",
+        "é+=x id",
+        "é[1]=x id",
+        "a.b=x id",
+        "1=x id",
+        "12+=x id",
+        "1[1]=x id",
+        "v=1 é=x id",
+        ">f é=x id",
+        "! é=x id",
+        "time é=x id",
+    ] {
+        // The assignment word is lost; what follows it is still listed.
+        assert_ambiguous(input, &["id"]);
+    }
+    assert_ambiguous("echo $(é=x id); b", &["echo $(é=x id)", "id", "b"]);
+    // Not an assignment, or not in command position.
+    for input in ["é x", "echo é=x", "./é", "1a=x", "\"é\"=x", "_a1=x id"] {
+        assert!(!has_opaque(input), "{input:?}");
+    }
+}
+
+#[test]
 fn newline_in_a_substitution_while_a_here_document_waits_is_refused() {
     for input in [
         "cat <<E $(a\nb)\nbody\nE\n",

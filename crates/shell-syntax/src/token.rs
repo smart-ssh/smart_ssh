@@ -380,6 +380,30 @@ fn hides_code(parts: &[WordPart], input: &str, quoted: bool) -> bool {
     })
 }
 
+/// Whether the target of `>&` could run a command when the shell expands it a
+/// second time (bash 3.2 and 5.2 do so for a target that is no descriptor):
+/// anything but plain literal text, or quoted or escaped text with a `$` or
+/// backtick, or a `$'…'` string with a backslash escape.
+pub(crate) fn expands_again(parts: &[WordPart], input: &str) -> bool {
+    let holds_code = |text: &str| text.contains(['$', '`']);
+    parts.iter().any(|part| match &part.kind {
+        PartKind::Literal | PartKind::SingleQuoted | PartKind::Escape => {
+            part.span.slice(input).is_none_or(holds_code)
+        }
+        PartKind::DoubleQuoted(inner) | PartKind::LocaleQuoted(inner) => {
+            expands_again(inner, input)
+        }
+        PartKind::AnsiCQuoted => part
+            .span
+            .slice(input)
+            // Without the `$'` that opens it.
+            .and_then(|text| text.get(2..))
+            .is_none_or(|text| text.contains('\\') || holds_code(text)),
+        PartKind::Tilde | PartKind::LineContinuation => false,
+        _ => true,
+    })
+}
+
 fn has_code_byte(text: &str) -> bool {
     text.bytes().any(|b| matches!(b, b'[' | b'$' | b'`'))
 }

@@ -7,9 +7,10 @@ use crate::ast::{
     AssignValue, Assignment, Command, Coproc, FunctionDef, HereDoc, Redirect, RedirectTarget,
     SimpleCommand,
 };
+use crate::lexer::{has_foreign_name_byte, is_name_byte};
 use crate::span::Span;
 use crate::token::{
-    hides_arithmetic_code, Operator, PartKind, RedirectOp, TokenKind, Word, WordPart,
+    expands_again, hides_arithmetic_code, Operator, PartKind, RedirectOp, TokenKind, Word, WordPart,
 };
 
 /// What a simple command has read so far.
@@ -127,6 +128,9 @@ impl Parser<'_, '_> {
         }
         let target = self.bump_word();
         let end = target.span.end;
+        if redirect.op == RedirectOp::DupOut && expands_again(&target.parts, self.input) {
+            return Err(Self::ambiguous(Span::new(tok.token.span.start, end)));
+        }
         let target = if matches!(
             redirect.op,
             RedirectOp::HereDoc | RedirectOp::HereDocStripTabs
@@ -233,7 +237,8 @@ impl Parser<'_, '_> {
 
     /// Splits `name=`, `name+=` or `name[index]=` off the start of a word:
     /// `(name, index, append, end of the operator)`, offsets in the input.
-    /// `Ok(None)` is no assignment. The `]` that ends a subscript is searched
+    /// `Ok(None)` is no assignment; a name that only some shells take (with a
+    /// `.` or a non-ASCII character, or all digits) makes the word ambiguous. The `]` that ends a subscript is searched
     /// in the unquoted text of the word, expansions and quotes being skipped
     /// as units; an escape in the subscript makes the word unreadable,
     /// because its end depends on the shell.
@@ -242,15 +247,25 @@ impl Parser<'_, '_> {
         let Some(text) = word.span.slice(self.input) else {
             return Ok(None);
         };
-        let name_len = text
-            .bytes()
-            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
-            .count();
-        if name_len == 0 || text.as_bytes()[0].is_ascii_digit() {
+        let name_len = text.bytes().take_while(|&b| is_name_byte(b)).count();
+        if name_len == 0 {
             return Ok(None);
         }
         let base = word.span.start;
         let bytes = text.as_bytes();
+        // DIALECT: zsh assigns to `1=x` (a positional parameter), zsh and
+        // ksh93 to `é=x`; bash runs such a word as a command.
+        let name = &bytes[..name_len];
+        if has_foreign_name_byte(name) || name.iter().all(u8::is_ascii_digit) {
+            let rest = &text[name_len..];
+            if rest.starts_with(['=', '[']) || rest.starts_with("+=") {
+                return Err(Self::ambiguous(word.span));
+            }
+            return Ok(None);
+        }
+        if bytes[0].is_ascii_digit() {
+            return Ok(None);
+        }
         let mut at = name_len;
         let mut index = None;
         if bytes.get(at) == Some(&b'[') {

@@ -50,6 +50,8 @@ mod tests_descriptor;
 #[cfg(test)]
 mod tests_properties;
 
+pub(crate) use chars::{has_foreign_name_byte, is_name_byte};
+
 use crate::dialect::DialectSet;
 use crate::span::Span;
 use crate::token::{
@@ -758,10 +760,7 @@ impl<'a> Lexer<'a> {
             }
             Some(b'{') => {
                 step(&mut at);
-                while self
-                    .peek_at(at)
-                    .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
-                {
+                while self.peek_at(at).is_some_and(is_name_byte) {
                     step(&mut at);
                 }
                 if self.peek_at(at) != Some(b'}') {
@@ -894,10 +893,7 @@ impl<'a> Lexer<'a> {
         };
         at = next(at, &mut continued);
         let name_start = at;
-        while self
-            .peek_at(at)
-            .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
-        {
+        while self.peek_at(at).is_some_and(is_name_byte) {
             at = next(at, &mut continued);
         }
         if at == name_start || self.peek_at(at) != Some(b'[') {
@@ -927,7 +923,8 @@ impl<'a> Lexer<'a> {
     /// Digits or `{name}` directly before `<` or `>`: the descriptor and the
     /// number of bytes it takes. Only looks ahead over the descriptor itself.
     /// A continuation between the descriptor and the operator is refused: the
-    /// shell removes it and redirects that descriptor.
+    /// shell removes it and redirects that descriptor. So is a `{name}` with a
+    /// `.` or a non-ASCII character, which only some shells take as a name.
     fn fd_prefix(&self) -> Res<Option<(RedirectFd, usize)>> {
         let start = self.pos;
         let operator_at = |mut at: usize| -> Res<bool> {
@@ -946,14 +943,20 @@ impl<'a> Lexer<'a> {
         let mut at = 0usize;
         if self.peek().is_some_and(|b| b == b'{') {
             at = 1;
-            while self
-                .peek_at(at)
-                .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
-            {
+            while self.peek_at(at).is_some_and(is_name_byte) {
                 at += 1;
             }
             if at == 1 || self.peek_at(at) != Some(b'}') || !operator_at(at + 1)? {
                 return Ok(None);
+            }
+            if self
+                .input
+                .as_bytes()
+                .get(start + 1..start + at)
+                .is_some_and(has_foreign_name_byte)
+            {
+                // DIALECT: bash reads a word here, other shells a descriptor.
+                return Err(LexError::AmbiguousConstruct);
             }
             return Ok(Some((
                 RedirectFd::Name(Span::new(start + 1, start + at)),
