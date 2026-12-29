@@ -9,7 +9,10 @@ use super::patterns::{
     best_match, data_risk_patterns, server_risk_patterns, DD_DEVICE_REASON, SFTP_SERVER_INVOCATION,
 };
 use super::secret_read::glob_reads_private_key;
-use super::sftp_word_check::{quoted_sftp_server_invocation, sftp_server_word_check, WordCheck};
+use super::sftp_word_check::{
+    quoted_sftp_server_invocation, quoted_sftp_server_not_ruled_out, sftp_server_word_check,
+    WordCheck,
+};
 use super::sql_statement::{destructive_sql, SQL_DESTRUCTIVE_REASON};
 use super::types::{CommandCheckFinding, RiskAssessment, RiskLevel};
 use super::unquoted_forms::{cd_into_dev, dd_writes_relative_device, unquoted_server_risk};
@@ -157,13 +160,18 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
 
     // Issue #1232: the whitespace-based resolver above cannot see through
     // quoted wrapper arguments; the quote-aware walk can (escalation only).
+    // A walk that cannot be finished rates red as well.
     if depth == 0
         && acc.server_risk < RiskLevel::Red
         && command.to_lowercase().contains("sftp-server")
-        && quoted_sftp_server_invocation(command)
+        && quoted_sftp_server_not_ruled_out(command)
     {
         acc.server_risk = RiskLevel::Red;
-        acc.server_risk_reason = Some(SFTP_SERVER_RED_REASON);
+        acc.server_risk_reason = Some(if quoted_sftp_server_invocation(command) {
+            SFTP_SERVER_RED_REASON
+        } else {
+            SFTP_SERVER_NOT_ASSESSABLE_REASON
+        });
     }
 
     if depth >= MAX_SUBSTITUTION_DEPTH {
@@ -292,6 +300,9 @@ fn rate_segments(
 const SFTP_SERVER_RED_REASON: &str =
     "Startet sftp-server (mit sudo: Dateizugriff mit Root-Rechten)";
 
+const SFTP_SERVER_NOT_ASSESSABLE_REASON: &str =
+    "Shell-Aufrufe zu verschachtelt oder zu mehrdeutig für eine Prüfung auf sftp-server-Aufrufe";
+
 /// ADR 0058 §8 (Entscheidung, 2026-09-21): liefert eine Begründung,
 /// wenn `command` `sftp-server` aufruft. Der Aufrufer
 /// (`app-logic::orchestration::action_exec::handle_action_proposed`) macht aus
@@ -342,10 +353,10 @@ pub fn sftp_server_invocation_reason(command: &str) -> Option<CommandCheckFindin
         return Some(CommandCheckFinding::Match(REASON));
     }
     // (b) Wort-Prüfung.
-    match sftp_server_word_check(command, 0) {
+    match sftp_server_word_check(command) {
         WordCheck::Found => Some(CommandCheckFinding::Match(REASON)),
         WordCheck::TooDeep => Some(CommandCheckFinding::NotAssessable(
-            "Zu tief verschachtelte Shell-Aufrufe für eine Prüfung auf sftp-server-Aufrufe",
+            SFTP_SERVER_NOT_ASSESSABLE_REASON,
         )),
         WordCheck::Clean => None,
     }

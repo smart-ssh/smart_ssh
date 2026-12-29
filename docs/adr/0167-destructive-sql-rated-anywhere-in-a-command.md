@@ -114,14 +114,20 @@ digits and any `{...}` word only in some (the others hand the word to the progra
 different names inside the braces, so the contents are not looked at). These words are read both
 ways (as an argument and as a redirection) by the `sftp-server` walk, the `cd` operand and the
 archive directory check. The `sftp-server` walk reads each distinct doubtful word on its own (every
-combination, a finding ends the walk; more than six distinct words are not assessable, so the
-command asks), while the `cd` operand and the archive check read all of them together or none, and a
-redirection word is still read for a program name and for code it hands to a shell (`sh <<<
-'sftp-server'`); only its effect on the command position is skipped. Every read command of a segment
-gets
-the archive and bulk-read checks, not only the first. The first reading of an
-operand that cannot be assessed (a variable, a glob) still makes the check ask;
-the other reading is still evaluated. Work budget and the limit of candidate
+combination, a finding ends the walk), while the `cd` operand and the archive check read all of them
+together or none. A redirection word is still read for a program name and for code it hands to a
+shell (`sh <<< 'sftp-server'`); only its effect on the command position is skipped.
+
+The `sftp-server` walk is bounded three ways: more than six distinct doubtful words, code strings
+nested too deep, or more work than one budget allows. The budget is shared by all readings and all
+nesting levels, and a code string is checked once per level, not once per reading. A walk that hits a
+bound is not assessable: the command asks and is rated red, so no bound rates a command milder than
+a full walk would. A command in which no word names `sftp-server` has nothing to find and is not
+walked.
+
+Every read command of a segment gets the archive and bulk-read checks, not only the first. The first
+reading of an operand that cannot be assessed (a variable, a glob) still makes the check ask; the
+other reading is still evaluated. The work budget of the secret-path check and its limit of candidate
 directories are unchanged.
 
 Archive/transfer commands that pack a whole credential directory are followed

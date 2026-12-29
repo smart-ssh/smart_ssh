@@ -474,30 +474,132 @@ fn word_walk_reads_each_distinct_braced_word_on_its_own() {
     }
 }
 
-/// More distinct doubtful words than the walk can cover are not assessable
-/// (the command then asks); repeats of one word share a reading and do not
-/// count again, so a clean command with many of them stays clean.
+fn braced_words(count: usize) -> String {
+    (0..count)
+        .map(|i| format!("{{f{i}}}>&-"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn word_check(command: &str) -> &'static str {
+    super::sftp_word_check::sftp_server_word_check_for_tests(command)
+}
+
+fn server_risk(command: &str) -> RiskLevel {
+    RuleBasedRiskClassifier.classify(command).server_risk
+}
+
+/// More distinct doubtful words than the walk can cover are not assessable;
+/// the command asks and is rated red, as a start that several shells run
+/// must not become milder. Repeats of one word share a reading and do not
+/// count again.
 #[test]
 fn word_walk_fails_safe_beyond_the_cap_of_doubtful_words() {
-    let many = (0..7)
-        .map(|i| format!("{{f{i}}}>&-"))
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert_eq!(
-        super::sftp_word_check::sftp_server_word_check_for_tests(&format!("ls {many}")),
-        "too deep"
-    );
+    let above_cap = format!("sudo -u {} sftp-server", braced_words(7));
+    assert_eq!(word_check(&above_cap), "too deep");
+    assert_eq!(server_risk(&above_cap), RiskLevel::Red);
+    assert!(matches!(
+        sftp_server_invocation_reason(&above_cap),
+        Some(CommandCheckFinding::NotAssessable(_))
+    ));
     let repeated = "{fd}>&- ".repeat(40);
-    assert_eq!(
-        super::sftp_word_check::sftp_server_word_check_for_tests(&format!("ls {repeated}")),
-        "clean"
-    );
-    let six = (0..6)
-        .map(|i| format!("{{f{i}}}>&-"))
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert_eq!(
-        super::sftp_word_check::sftp_server_word_check_for_tests(&format!("ls {six}")),
-        "clean"
-    );
+    assert_eq!(word_check(&format!("ls {repeated} sftp-server")), "clean");
+    let six = braced_words(6);
+    assert_eq!(word_check(&format!("ls {six} sftp-server")), "clean");
+}
+
+/// Without a word that names the program there is nothing to walk, however
+/// many doubtful words a command has.
+#[test]
+fn word_walk_ignores_the_cap_without_the_program_name() {
+    let command = format!("ls {}", braced_words(7));
+    assert_eq!(word_check(&command), "clean");
+    assert_eq!(sftp_server_invocation_reason(&command), None);
+}
+
+/// Six doubtful words on each of three levels: a code string is checked once
+/// per level, not once per reading, so the readings do not multiply across
+/// levels (which would use up the work budget).
+#[test]
+fn word_walk_does_not_multiply_the_readings_across_nesting_levels() {
+    let six = braced_words(6);
+    let command = format!("sh -c \"sh -c 'ls {six} sftp-server' {six}\" {six}");
+    assert!(!super::sftp_word_check::quoted_sftp_server_not_ruled_out(
+        &command
+    ));
+    assert_ne!(server_risk(&command), RiskLevel::Red);
+}
+
+/// One work budget covers every level: each level alone stays below it, the
+/// three together do not, and that is not assessable (rated red).
+#[test]
+fn word_walk_shares_one_work_budget_across_nesting_levels() {
+    let six = braced_words(6);
+    let filler = "x ".repeat(6_000);
+    let level = |code: &str, quote: char| format!("sh -c {quote}{code}{quote} {six}");
+    let inner = format!("ls sftp-server {six} {filler}");
+    assert!(!super::sftp_word_check::quoted_sftp_server_not_ruled_out(
+        &inner
+    ));
+    assert!(!super::sftp_word_check::quoted_sftp_server_not_ruled_out(
+        &level(&inner, '\'')
+    ));
+    let command = level(&level(&inner, '\''), '"');
+    assert!(super::sftp_word_check::quoted_sftp_server_not_ruled_out(
+        &command
+    ));
+    assert_eq!(server_risk(&command), RiskLevel::Red);
+    assert!(matches!(
+        sftp_server_invocation_reason(&command),
+        Some(CommandCheckFinding::NotAssessable(_))
+    ));
+}
+
+/// Nesting beyond the depth limit is not assessable and rated red.
+#[test]
+fn a_walk_that_is_nested_too_deep_is_rated_red() {
+    let mut command = "ls /usr/lib/openssh/sftp-server -la".to_string();
+    for _ in 0..4 {
+        let escaped = command.replace('\\', "\\\\").replace('"', "\\\"");
+        command = format!("sh -c \"{escaped}\"");
+    }
+    assert_eq!(server_risk(&command), RiskLevel::Red, "{command}");
+}
+
+/// Every ordered pair of doubtful descriptor words, in front of every target
+/// and behind wrappers whose option takes a value: some shell reads the first
+/// as that value and drops the second, or the other way round.
+#[test]
+fn a_wrapper_value_next_to_two_doubtful_words_stays_red() {
+    const WORDS: &[&str] = &["'2'", "10", "{fd}", "{my_fd}", "{é}", "{1a}", "{a.b}"];
+    for prefix in ["sudo -u", "doas -u", "sudo nice -n", "sudo timeout -s"] {
+        for first in WORDS {
+            for second in WORDS.iter().filter(|second| *second != first) {
+                for target in [">&-", ">log", "</dev/null"] {
+                    let command =
+                        format!("{prefix} {first}{target} {second}{target} 5 sftp-server");
+                    let command = if prefix.ends_with("-s") {
+                        command
+                    } else {
+                        command.replace(" 5 sftp-server", " sftp-server")
+                    };
+                    assert_eq!(word_check(&command), "found", "{command}");
+                    assert_eq!(server_risk(&command), RiskLevel::Red, "{command}");
+                }
+            }
+        }
+    }
+}
+
+/// A quoted number as the value of `timeout -s`.
+#[test]
+fn a_quoted_signal_number_before_a_redirection_stays_red() {
+    for command in [
+        "timeout -s '9'>/dev/null 5 sftp-server",
+        "timeout -s '9'>log 5 sftp-server",
+        "sudo timeout -s \"9\">&- 5 sftp-server",
+    ] {
+        assert_eq!(word_check(command), "found", "{command}");
+        assert_eq!(server_risk(command), RiskLevel::Red, "{command}");
+    }
 }

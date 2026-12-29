@@ -9,7 +9,9 @@ use crate::filter::{classify_sudo_option, SudoOption};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WordCheck {
     Found,
-    /// Tiefer verschachtelt als geprüft wird — fail-safe eskalieren.
+    /// Not assessable: nested deeper than the walk goes, more distinct
+    /// doubtful descriptor words than it reads, or the work budget is used
+    /// up — escalate fail-safe.
     TooDeep,
     Clean,
 }
@@ -26,25 +28,89 @@ const COMMAND_PREFIXES: &[&str] = &[
 /// env assignments and (quoted) option arguments, or inside the code string
 /// of a re-shell (`su root -c "…"`). Bare mentions stay `false`.
 pub(super) fn quoted_sftp_server_invocation(command: &str) -> bool {
-    sftp_server_word_check_mode(command, 0, true) == WordCheck::Found
+    strict_word_check(command) == WordCheck::Found
 }
 
-/// Broad variant: also counts a bare `sftp-server` word anywhere in a
-/// command that also contains a re-shell word. `depth` is the nesting level
-/// of code strings already entered; beyond 3 the result is [`WordCheck::TooDeep`].
-pub(super) fn sftp_server_word_check(command: &str, depth: usize) -> WordCheck {
-    sftp_server_word_check_mode(command, depth, false)
+/// For the risk rating: [`quoted_sftp_server_invocation`], or a walk that
+/// could not be finished, which must not rate milder than a hit.
+pub(super) fn quoted_sftp_server_not_ruled_out(command: &str) -> bool {
+    strict_word_check(command) != WordCheck::Clean
 }
 
 /// `strict`: only a hit the red pattern would also count (command position,
 /// or nested code of a re-shell), not the broad "anywhere in a command that
 /// also contains a re-shell word" hit.
-fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> WordCheck {
-    if depth > 3 {
+fn strict_word_check(command: &str) -> WordCheck {
+    word_check_mode(command, 0, true, &mut WorkBudget::new())
+}
+
+/// Broad variant: also counts a bare `sftp-server` word anywhere in a
+/// command that also contains a re-shell word.
+pub(super) fn sftp_server_word_check(command: &str) -> WordCheck {
+    word_check_mode(command, 0, false, &mut WorkBudget::new())
+}
+
+/// Most distinct doubtful descriptor words read independently (2^n walks).
+const MAX_DOUBTFUL_WORDS: usize = 6;
+
+/// Most work of one word check, in bytes of words read. A command at the
+/// length limit with every doubtful word at one level stays below it.
+const MAX_WALK_WORK: usize = 2_000_000;
+
+/// The work left for one word check, shared by every reading and every
+/// nesting level.
+struct WorkBudget(usize);
+
+impl WorkBudget {
+    fn new() -> Self {
+        Self(MAX_WALK_WORK)
+    }
+
+    /// `false` once the budget does not cover `work`.
+    fn take(&mut self, work: usize) -> bool {
+        match self.0.checked_sub(work) {
+            Some(left) => {
+                self.0 = left;
+                true
+            }
+            None => {
+                self.0 = 0;
+                false
+            }
+        }
+    }
+}
+
+/// The words of one nesting level, with what every reading of them shares.
+struct Level {
+    words: Vec<ShellWord>,
+    lower_texts: Vec<String>,
+    has_reshell: bool,
+    /// Result of the code string in word `i`, once a reading has entered it:
+    /// it does not depend on the reading, so it is computed once.
+    nested: Vec<Option<WordCheck>>,
+}
+
+/// `depth` is the nesting level of code strings already entered; beyond 3 the
+/// result is [`WordCheck::TooDeep`].
+fn word_check_mode(
+    command: &str,
+    depth: usize,
+    strict: bool,
+    budget: &mut WorkBudget,
+) -> WordCheck {
+    if depth > 3 || !budget.take(command.len()) {
         return WordCheck::TooDeep;
     }
     // Original case (sudo options are case-sensitive); comparisons lowercase.
     let words = shell_words(command);
+    let lower_texts: Vec<String> = words.iter().map(|w| w.text.to_lowercase()).collect();
+    // A hit is a word, or a code string inside a word, that names the
+    // program: without one there is nothing to find, however the words are
+    // read.
+    if !lower_texts.iter().any(|text| text.contains("sftp-server")) {
+        return WordCheck::Clean;
+    }
     // A number or `{name}` before a redirection is a descriptor in some
     // shells and an argument in others (`nice -n 10>f sftp-server` hands the
     // program name to `-n` only in the second reading), and each shell
@@ -53,29 +119,45 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
     // doubtful words, a finding ends the walk. More distinct words than the
     // cap cannot be covered, so the command is not assessable.
     let mut distinct: Vec<(&str, bool)> = Vec::new();
-    for word in words.iter().filter(|w| w.doubtful_fd) {
-        let key = (word.text.as_str(), word.quoted);
-        if !distinct.contains(&key) {
-            distinct.push(key);
+    // Per word: the bit of `readings` that decides it, if it is doubtful.
+    let mut bits: Vec<Option<usize>> = Vec::with_capacity(words.len());
+    for word in &words {
+        bits.push(word.doubtful_fd.then(|| {
+            let key = (word.text.as_str(), word.quoted);
+            distinct
+                .iter()
+                .position(|known| *known == key)
+                .unwrap_or_else(|| {
+                    distinct.push(key);
+                    distinct.len() - 1
+                })
+        }));
+        if distinct.len() > MAX_DOUBTFUL_WORDS {
+            return WordCheck::TooDeep;
         }
     }
-    if distinct.len() > MAX_DOUBTFUL_WORDS {
-        return WordCheck::TooDeep;
-    }
-    let mut result = WordCheck::Clean;
-    for readings in 0u32..(1 << distinct.len()) {
-        let skipped: Vec<bool> = words
+    let readings_count = 1u32 << distinct.len();
+    let work_per_reading: usize = words.iter().map(|w| w.text.len() + 1).sum();
+    let mut level = Level {
+        has_reshell: lower_texts
             .iter()
-            .map(|word| {
-                word.redirection
-                    || (word.doubtful_fd
-                        && distinct
-                            .iter()
-                            .position(|key| *key == (word.text.as_str(), word.quoted))
-                            .is_some_and(|bit| readings >> bit & 1 == 1))
-            })
+            .any(|text| RESHELL_COMMANDS.contains(&program_name(text))),
+        nested: vec![None; words.len()],
+        words,
+        lower_texts,
+    };
+    let mut result = WordCheck::Clean;
+    for readings in 0..readings_count {
+        if !budget.take(work_per_reading) {
+            return WordCheck::TooDeep;
+        }
+        let skipped: Vec<bool> = level
+            .words
+            .iter()
+            .zip(&bits)
+            .map(|(word, bit)| word.redirection || bit.is_some_and(|bit| readings >> bit & 1 == 1))
             .collect();
-        match walk_words(&words, &skipped, depth, strict) {
+        match walk_words(&mut level, &skipped, depth, strict, budget) {
             WordCheck::Found => return WordCheck::Found,
             WordCheck::TooDeep => result = WordCheck::TooDeep,
             WordCheck::Clean => {}
@@ -84,22 +166,27 @@ fn sftp_server_word_check_mode(command: &str, depth: usize, strict: bool) -> Wor
     result
 }
 
-/// Most distinct doubtful descriptor words read independently (2^n walks).
-const MAX_DOUBTFUL_WORDS: usize = 6;
+/// The program a word names: the part behind the last `/`.
+fn program_name(text: &str) -> &str {
+    text.rsplit('/').next().unwrap_or("")
+}
 
-/// One reading of the words of a command (see [`sftp_server_word_check_mode`]):
-/// `skipped[i]` says whether word `i` is read as a redirection word.
+/// One reading of the words of a level (see [`word_check_mode`]):
+/// `skipped_words[i]` says whether word `i` is read as a redirection word.
 fn walk_words(
-    words: &[ShellWord],
+    level: &mut Level,
     skipped_words: &[bool],
     depth: usize,
     strict: bool,
+    budget: &mut WorkBudget,
 ) -> WordCheck {
-    let lower_texts: Vec<String> = words.iter().map(|w| w.text.to_lowercase()).collect();
-    let name = |text: &str| text.rsplit('/').next().unwrap_or("").to_string();
-    let has_reshell = lower_texts
-        .iter()
-        .any(|text| RESHELL_COMMANDS.contains(&name(text).as_str()));
+    let Level {
+        words,
+        lower_texts,
+        has_reshell,
+        nested,
+    } = level;
+    let has_reshell = *has_reshell;
     let mut at_command_position = true;
     // `Some(program)` while the options of a `sudo`/`doas` at the command
     // position are being skipped.
@@ -109,7 +196,7 @@ fn walk_words(
     let mut stage_reshell = false;
     // Same for other wrappers (`timeout 5m`, `nice -n 10`, Issue #1230).
     let mut in_wrapper: Option<WrapperState> = None;
-    for (idx, (word, text)) in words.iter().zip(&lower_texts).enumerate() {
+    for (idx, (word, text)) in words.iter().zip(lower_texts.iter()).enumerate() {
         if word.stage_start {
             stage_reshell = false;
             at_command_position = true;
@@ -152,7 +239,7 @@ fn walk_words(
                 in_sudo_options = None;
             }
         }
-        let word_name = name(text);
+        let word_name = program_name(text);
         // Issue #1285: the single word after a re-shell's `-c` is a code
         // string even without whitespace (`su root -c "sftp-server"`).
         let after_reshell_c = strict
@@ -163,7 +250,7 @@ fn walk_words(
         if word_name == "sftp-server" && after_reshell_c {
             return WordCheck::Found;
         }
-        if RESHELL_COMMANDS.contains(&word_name.as_str()) {
+        if RESHELL_COMMANDS.contains(&word_name) {
             stage_reshell = true;
         }
         if word_name == "sftp-server" && (at_command_position || (has_reshell && !strict)) {
@@ -173,23 +260,24 @@ fn walk_words(
             && text.contains("sftp-server")
             && (!strict || has_reshell)
         {
-            let nested = sftp_server_word_check_mode(text, depth + 1, strict);
-            if nested != WordCheck::Clean {
-                return nested;
+            let inner = *nested[idx]
+                .get_or_insert_with(|| word_check_mode(text, depth + 1, strict, budget));
+            if inner != WordCheck::Clean {
+                return inner;
             }
         }
         if at_command_position && !skipped {
             if word_name == "sudo" || word_name == "doas" {
                 in_sudo_options = Some(if word_name == "sudo" { "sudo" } else { "doas" });
             }
-            let is_prefix = COMMAND_PREFIXES.contains(&word_name.as_str())
-                || RESHELL_COMMANDS.contains(&word_name.as_str())
+            let is_prefix = COMMAND_PREFIXES.contains(&word_name)
+                || RESHELL_COMMANDS.contains(&word_name)
                 || text.starts_with('-')
                 || is_env_assignment(text)
                 || text
                     .chars()
                     .all(|c| c.is_ascii_digit() || c == '.' || c == 's');
-            if let Some(state) = WrapperState::new(&word_name) {
+            if let Some(state) = WrapperState::new(word_name) {
                 in_wrapper = Some(state);
             }
             at_command_position = is_prefix;
@@ -208,7 +296,7 @@ fn walk_words(
 /// Test access to the word check alone (Issue #1208).
 #[cfg(test)]
 pub(super) fn sftp_server_word_check_for_tests(command: &str) -> &'static str {
-    match sftp_server_word_check(command, 0) {
+    match sftp_server_word_check(command) {
         WordCheck::Found => "found",
         WordCheck::TooDeep => "too deep",
         WordCheck::Clean => "clean",
