@@ -27,10 +27,11 @@
 //! ```
 
 use std::convert::Infallible;
+use std::ops::Range;
 
 use super::fence_markers;
 use super::fencing;
-use super::redactor::OutputRedactor;
+use super::redactor::{OutputRedactor, REDACTED_PLACEHOLDER};
 use super::request_meta::{AiRequestPurpose, RequestMeta};
 use super::types::{
     ActionSchema, ChatMessage, MessageContent, SessionContext, WebActivity, WebSource,
@@ -275,41 +276,150 @@ pub fn redact_web_activity(activity: WebActivity, redactor: &dyn OutputRedactor)
 /// escaped once more when it is fenced again.
 const FENCE_ESCAPE_DEPTH: usize = 3;
 
+/// A rule may write a few characters of its own in front of a placeholder
+/// (`key=` for `key: `); [`masked_bytes`] skips up to this many.
+const MAX_RULE_TEXT: usize = 64;
+
+/// The first place in `text` of `piece`, or of its longest prefix that occurs
+/// close by (see [`MAX_RULE_TEXT`]). Looks in a growing window, so that a
+/// prefix close by does not cost a scan of the whole text for every length.
+fn find_piece<'p>(text: &str, piece: &'p str) -> Option<(&'p str, usize)> {
+    let mut window = piece.len() + 1024;
+    loop {
+        let mut end = window.min(text.len());
+        while !text.is_char_boundary(end) {
+            end += 1;
+        }
+        let found = piece
+            .char_indices()
+            .map(|(at, c)| &piece[..at + c.len_utf8()])
+            .rev()
+            .take(MAX_RULE_TEXT)
+            .find_map(|prefix| Some((prefix, text[..end].find(prefix)?)));
+        if found.is_some() || end == text.len() {
+            return found;
+        }
+        window *= 8;
+    }
+}
+
 /// Redacts one segment of text. Content fenced at ingest (summary, remote
 /// file, server text, OS banner) is stored with `&`, `<` and `>` escaped, so
 /// a secret that contains one of them only matches in its decoded form
-/// (Issue #2363). Every segment is therefore also redacted as its entity-decoded
-/// view (`&lt;`, `&gt;`, `&amp;`), independent of any other markup in the same
-/// segment. When that view changes, the redacted view is escaped again and
-/// replaces the segment (raw `<`/`>`/`&` next to it come out escaped, which is
-/// the safe direction); otherwise the segment is kept as it is. Additive: the
-/// plain pass always runs first at every level.
+/// (Issue #2363). The segment is therefore redacted as it is (the plain pass)
+/// and, separately, as its entity-decoded view. Both read the unredacted text,
+/// so neither can cut a match of the other short.
+///
+/// The result is the plain pass's when the view shows nothing else. Otherwise
+/// it is the segment with everything masked that either of the two masks; the
+/// rest keeps its stored, escaped form.
 fn redact_segment(segment: &str, redactor: &dyn OutputRedactor) -> String {
-    redact_segment_at(segment, redactor, FENCE_ESCAPE_DEPTH)
-}
-
-fn redact_segment_at(segment: &str, redactor: &dyn OutputRedactor, depth: usize) -> String {
     let plain = redactor.redact_text(segment);
-    if depth == 0 {
+    let (decoded, sources) = fencing::decode_prompt_fence(segment);
+    if decoded == segment {
         return plain;
     }
-    let decoded = decode_fence_escapes(&plain);
-    if decoded == plain {
+    // Same result on the only further level: keep the plain pass's text.
+    if fencing::decode_prompt_fence(&decoded).0 == decoded
+        && redactor.redact_text(&decoded) == fencing::decode_prompt_fence(&plain).0
+    {
         return plain;
     }
-    let redacted_view = redact_segment_at(&decoded, redactor, depth - 1);
-    if redacted_view == decoded {
+    let view = masked_in_views(&decoded, redactor, FENCE_ESCAPE_DEPTH - 1);
+    if !view.contains(&true) {
         return plain;
     }
-    fencing::escape_for_prompt_fence(&redacted_view)
+    let mut masked = masked_bytes(segment, &plain);
+    project_mask(&view, &sources, &mut masked);
+
+    let mut result = String::with_capacity(segment.len());
+    let mut in_run = false;
+    for (at, c) in segment.char_indices() {
+        if !masked[at] {
+            result.push(c);
+        } else if !in_run {
+            result.push_str(REDACTED_PLACEHOLDER);
+        }
+        in_run = masked[at];
+    }
+    result
 }
 
-/// Inverse of the fence escaping (`&amp;`, `&lt;`, `&gt;`); `&amp;` last so
-/// `&amp;lt;` decodes to `&lt;`, not `<`.
-fn decode_fence_escapes(text: &str) -> String {
-    text.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
+/// Per byte of `text`: masked in `text` itself or in one of up to `depth`
+/// further entity-decoded views of it.
+fn masked_in_views(text: &str, redactor: &dyn OutputRedactor, depth: usize) -> Vec<bool> {
+    let mut masked = masked_bytes(text, &redactor.redact_text(text));
+    if depth > 0 {
+        let (decoded, sources) = fencing::decode_prompt_fence(text);
+        if decoded != text {
+            let view = masked_in_views(&decoded, redactor, depth - 1);
+            project_mask(&view, &sources, &mut masked);
+        }
+    }
+    masked
+}
+
+/// Marks in `masked` every source byte of a byte marked in `view`; a decoded
+/// character stands for its whole entity.
+fn project_mask(view: &[bool], sources: &[Range<usize>], masked: &mut [bool]) {
+    for (_, source) in view.iter().zip(sources).filter(|(hit, _)| **hit) {
+        masked[source.clone()].fill(true);
+    }
+}
+
+/// Per byte of `input`: not certainly left over in `redacted`. The redactor
+/// only hands out text, so the text between the placeholders is located in
+/// `input` again; a piece that fits in more than one place counts as masked.
+/// Errs towards masking: a result that cannot be matched masks everything.
+fn masked_bytes(input: &str, redacted: &str) -> Vec<bool> {
+    if input == redacted {
+        return vec![false; input.len()];
+    }
+    let mut masked = vec![true; input.len()];
+    let mut pieces: Vec<&str> = redacted.split(REDACTED_PLACEHOLDER).collect();
+    let (Some(last), false) = (pieces.pop(), pieces.is_empty()) else {
+        return masked;
+    };
+    let first = pieces.remove(0);
+
+    let head: usize = input
+        .chars()
+        .zip(first.chars())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum();
+    let tail: usize = input[head..]
+        .chars()
+        .rev()
+        .zip(last.chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum();
+    let end = input.len() - tail;
+    masked[..head].fill(false);
+    masked[end..].fill(false);
+
+    // Earliest place of every middle piece, front to back …
+    let mut from = head;
+    let mut earliest = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        if let Some((piece, at)) = find_piece(&input[from..end], piece) {
+            earliest.push((piece, from + at));
+            from += at + piece.len();
+        }
+    }
+    // … and the latest, back to front: certain where both agree.
+    let mut to = end;
+    for (piece, at) in earliest.into_iter().rev() {
+        let Some(latest) = input[..to].rfind(piece) else {
+            break;
+        };
+        if latest == at {
+            masked[at..at + piece.len()].fill(false);
+        }
+        to = latest;
+    }
+    masked
 }
 
 /// Redacts `text` in two parts around a `\n` at byte `boundary`, otherwise as
@@ -588,6 +698,65 @@ mod tests {
             assert!(!out.contains("ecret_x9"), "{input} -> {out}");
         }
         assert_eq!(redact_segment("a < b & c", &redactor), "a < b & c");
+    }
+
+    /// A built-in rule masks only the start of the escaped form: the rest of
+    /// the known secret is masked through the decoded view.
+    #[test]
+    fn test_plain_pass_cannot_cut_the_decoded_match_short() {
+        let redactor = DefaultOutputRedactor::with_extra_patterns(vec![regex::Regex::new(
+            &regex::escape("p&<s>ecret_x9"),
+        )
+        .unwrap()]);
+        for input in [
+            "sshpass -p p&amp;&lt;s&gt;ecret_x9 ssh host",
+            "sshpass -p p&amp;amp;&amp;lt;s&amp;gt;ecret_x9 ssh host",
+        ] {
+            assert!(
+                redactor.redact_text(input).contains("ecret_x9"),
+                "premise: the plain pass alone leaves a rest: {input}"
+            );
+            let out = redact_segment(input, &redactor);
+            assert!(!out.contains("ecret_x9"), "{input} -> {out}");
+            assert!(out.ends_with(" ssh host"), "{input} -> {out}");
+        }
+    }
+
+    /// What only the plain pass masks stays masked when the view adds masks.
+    #[test]
+    fn test_view_masks_are_added_to_the_plain_masks() {
+        /// `AAA` is only visible in the stored form, `<b>` only decoded.
+        struct TwoForms;
+        impl OutputRedactor for TwoForms {
+            fn redact(&self, output: &crate::ssh::CommandOutput) -> crate::ssh::CommandOutput {
+                output.clone()
+            }
+            fn redact_text(&self, text: &str) -> String {
+                text.replace("AAA&amp;", "[REDACTED]")
+                    .replace("<b>", "[REDACTED]")
+            }
+        }
+        assert_eq!(
+            redact_segment("x AAA&amp; y &lt;b&gt; z &amp; w", &TwoForms),
+            "x [REDACTED] y [REDACTED] z &amp; w"
+        );
+    }
+
+    #[test]
+    fn test_masked_bytes_counts_what_it_cannot_place_as_masked() {
+        let text = |input: &str, redacted: &str| -> String {
+            input
+                .char_indices()
+                .zip(masked_bytes(input, redacted))
+                .map(|((_, c), masked)| if masked { '#' } else { c })
+                .collect()
+        };
+        assert_eq!(text("a SEC b", "a [REDACTED] b"), "a ### b");
+        // A rule wrote `=` for `: `.
+        assert_eq!(text("key: SEC.", "key=[REDACTED]."), "key#####.");
+        // The middle piece fits twice.
+        assert_eq!(text("1 S-S- 2", "1 [REDACTED]-[REDACTED] 2"), "1 #### 2");
+        assert_eq!(text("abc", "something else"), "###");
     }
 
     #[test]

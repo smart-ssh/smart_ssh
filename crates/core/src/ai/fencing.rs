@@ -11,6 +11,8 @@
 //! abhängen müsste (die Abhängigkeitsrichtung ist
 //! `app-shell -> ai-providers -> ssh-manager-core`, nie umgekehrt).
 
+use std::ops::Range;
+
 /// Welche der in Spec 0039 Abschnitt 1 genannten Quellen der Inhalt
 /// hat — bestimmt den Tag-Namen des Fence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,12 +125,33 @@ pub fn fence_untrusted(kind: UntrustedKind, source: &str, content: &str) -> Stri
 /// etc.) zu betreiben, das hier nicht gebraucht wird (kein Attribut-Kontext
 /// — s. [`fence_untrusted`]-Doc-Kommentar dazu, warum `source` bewusst kein
 /// Attribut ist).
-pub(super) fn escape_for_prompt_fence(text: &str) -> String {
+///
+/// Inverse: [`decode_prompt_fence`].
+fn escape_for_prompt_fence(text: &str) -> String {
     // `&` zuerst, sonst würden die gerade erzeugten `&lt;`/`&gt;` selbst
     // nochmal escaped.
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+/// Inverse of [`escape_for_prompt_fence`] (`&amp;`, `&lt;`, `&gt;`, one level),
+/// with the byte range in `text` that each byte of the result stands for.
+pub(super) fn decode_prompt_fence(text: &str) -> (String, Vec<Range<usize>>) {
+    let mut decoded = String::with_capacity(text.len());
+    let mut sources = Vec::with_capacity(text.len());
+    let mut at = 0;
+    while let Some(c) = text[at..].chars().next() {
+        let rest = &text[at..];
+        let (c, len) = [("&amp;", '&'), ("&lt;", '<'), ("&gt;", '>')]
+            .into_iter()
+            .find(|(entity, _)| rest.starts_with(entity))
+            .map_or((c, c.len_utf8()), |(entity, raw)| (raw, entity.len()));
+        decoded.push(c);
+        sources.resize(decoded.len(), at..at + len);
+        at += len;
+    }
+    (decoded, sources)
 }
 
 #[cfg(test)]

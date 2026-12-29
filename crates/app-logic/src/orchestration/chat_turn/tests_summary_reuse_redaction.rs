@@ -248,3 +248,58 @@ async fn test_model_reply_with_raw_markup_and_escaped_secret_is_redacted() {
         "secret reached the provider: {texts:?}"
     );
 }
+
+// A built-in command-line rule in front of the secret masks only the start of
+// its escaped form; the rest must not reach the provider either.
+
+/// Runs a chat turn after storing `message` and learning the secret.
+async fn sent_after_storing(role: Role, message: String) -> Vec<String> {
+    let provider = MockAiProvider::new(vec![AiEvent::Done]);
+    let contexts = provider.received_contexts_handle();
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    push_history(
+        &session,
+        ChatMessage {
+            role,
+            content: MessageContent::Text(message),
+        },
+    )
+    .await;
+    learn_secret(&session);
+    run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &TestEmitter::default(),
+        &InMemoryProfileStore::default(),
+        &ConfirmationRegistry::new(),
+    )
+    .await;
+    texts_of_last_request(&contexts)
+}
+
+#[tokio::test]
+async fn test_file_with_a_command_line_rule_before_the_secret_is_redacted() {
+    let fenced = fence_untrusted(
+        UntrustedKind::RemoteFile,
+        "/etc/deploy.sh",
+        &format!("sshpass -p {SECRET} ssh host"),
+    );
+    let texts = sent_after_storing(Role::User, fenced).await;
+    assert_no_leak(&texts, "ecret_x9");
+}
+
+#[tokio::test]
+async fn test_summary_with_a_command_line_rule_before_the_secret_is_redacted() {
+    let stored = "Ran sshpass -p p&amp;&lt;s&gt;ecret_x9 ssh host.";
+    for (covered, mcp) in [(100, false), (0, true)] {
+        let texts = sent_texts(stored, covered, mcp, learn_secret).await;
+        assert_no_leak(&texts, "ecret_x9");
+    }
+}
+
+#[tokio::test]
+async fn test_model_reply_with_a_command_line_rule_before_the_secret_is_redacted() {
+    let reply = "Run sshpass -p p&amp;&lt;s&gt;ecret_x9 ssh host".to_string();
+    let texts = sent_after_storing(Role::Assistant, reply).await;
+    assert_no_leak(&texts, "ecret_x9");
+}
