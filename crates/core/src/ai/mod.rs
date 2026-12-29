@@ -35,7 +35,8 @@ mod rejection;
 mod request_meta;
 mod second_opinion;
 mod terminal_escapes;
-pub use terminal_escapes::keeps_in_display_text;
+pub use redactor_apply::mask_literal_values;
+pub use redactor_display::keeps_in_display_text;
 mod types;
 
 #[cfg(test)]

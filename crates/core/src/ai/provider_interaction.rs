@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::redactor::OutputRedactor;
-use super::terminal_escapes::keeps_in_display_text;
+use super::redactor_display::keeps_in_display_text;
 
 /// Maximum length (characters) of an activity or confirmation title.
 pub const PROVIDER_TITLE_MAX_CHARS: usize = 200;

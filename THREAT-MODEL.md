@@ -772,9 +772,11 @@ are removed, the line and paragraph separators U+2028/U+2029 become a line break
 (details) or a space (titles and option labels), and the result is redacted
 again. Only control characters are cut, so the printable rest of an escape
 sequence stays visible. What the redaction finds on the text as received and with
-escape sequences read as absent or as a space is masked on top of these two
-passes, so a sequence inside a secret does not hide it, and these further views
-never mask less than the two passes alone. Lengths are capped last, so the text
+recognised escape sequences read as absent or as a space is masked on top of these
+two passes, so such a sequence inside a secret does not hide it. These further
+views only add masking. A secret split by something that is not recognised as an
+escape sequence, or by a sequence whose printable rest no view removes, can stay
+visible. Lengths are capped last, so the text
 is redacted before it is shown or stored, and it is only rendered as plain text.
 A confirmation counts as not fully visible when redaction or a length limit
 changed what the user sees. Stored notices are never sent back to a model. A

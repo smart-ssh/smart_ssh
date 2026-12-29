@@ -2,24 +2,34 @@
 //! (issue #2362).
 //!
 //! A display text loses its control characters and is redacted, reshaped by
-//! the caller (characters dropped or replaced) and redacted again. Only control
+//! the caller (characters dropped or replaced) and redacted again. Each of the
+//! two passes is the plain redaction: the known literal values, then
+//! `redactor_apply::redact_plain`, the same functions that redact any other
+//! text, here keeping track of where every byte comes from. Only control
 //! characters are cut before the first pass, so the printable rest of an escape
-//! sequence stays visible. On top of these two passes, what the patterns find
-//! on further views of the raw text is masked: as received, with each escape
-//! sequence read as a space and read as absent, each also without control
-//! characters and reshaped. The further views are applied to the result of the
-//! two passes, never before them, so they can only add masking.
+//! sequence stays visible. On top of the two passes, what the patterns and
+//! literals find on further views of the raw text is masked: as received, with
+//! each escape sequence read as a space and read as absent, each also without
+//! control characters and reshaped. The further views are applied to the result
+//! of the two passes, never before them, so they can only add masking.
 
 use regex::Regex;
 
-use super::keeps_in_display_text;
 use super::redactor::{PatternRule, REDACTED_PLACEHOLDER};
-use super::redactor_apply::absorb_regex;
-use super::redactor_key_names::{secret_spans, Span};
-use super::terminal_escapes::{
-    byte_mask, has_introducer, identity_view, strip_view, touches, track, union_tracked,
-    view_ranges, Origin, Rules, Stripped,
+use super::redactor_apply::{
+    absorb_regex, literal_value_spans, mask_literal_values_tracked, redact_plain,
 };
+use super::redactor_key_names::secret_spans;
+use super::terminal_escapes::{
+    has_introducer, identity_view, strip_view, touches, track, union_tracked, view_ranges, Origin,
+    TextView, ViewRanges,
+};
+
+/// What a text shown to the user (and stored) keeps of its characters: no
+/// control character but the line break and the tab.
+pub fn keeps_in_display_text(c: char) -> bool {
+    !c.is_control() || matches!(c, '\n' | '\t')
+}
 
 /// The text after some redaction steps and, per byte, the byte of the filtered
 /// input it still is (`None` for a placeholder or other text a rule wrote).
@@ -36,13 +46,8 @@ impl State {
         }
     }
 
-    /// Applies `rules` and then masks the ranges that `extra` finds on the
-    /// text as it was before them.
-    fn run(&mut self, rules: &Rules<'_>, extra: &[Span]) {
-        let pass = track(&self.text, rules);
-        let kept = pass.kept(self.text.len());
-        let mask = byte_mask(self.text.len(), extra, |guard| kept[guard]);
-        let (text, origin) = union_tracked(&pass, &mask, &mask, REDACTED_PLACEHOLDER);
+    /// Takes over the result of a step on `self.text`.
+    fn apply(&mut self, (text, origin): (String, Vec<Option<Origin>>)) {
         self.origin = origin
             .into_iter()
             .map(|o| o.and_then(|(i, copied)| self.origin[i].map(|(at, c)| (at, c || copied))))
@@ -66,8 +71,8 @@ impl State {
 }
 
 /// Keeps of `view` what `reshape` keeps, replaced as it says.
-fn reshaped(view: &Stripped, reshape: &dyn Fn(char) -> Option<char>) -> Stripped {
-    let mut out = Stripped {
+fn reshaped(view: &TextView, reshape: &dyn Fn(char) -> Option<char>) -> TextView {
+    let mut out = TextView {
         text: String::with_capacity(view.text.len()),
         raw: Vec::with_capacity(view.raw.len()),
     };
@@ -88,25 +93,21 @@ pub(super) fn redact_display(
     patterns: &[PatternRule],
     literals: &[Regex],
     reshape: &dyn Fn(char) -> Option<char>,
-    known: &[&str],
+    known: &[&[u8]],
 ) -> String {
-    let known: Vec<Regex> = known
-        .iter()
-        .filter(|k| !k.is_empty())
-        .filter_map(|k| Regex::new(&regex::escape(k)).ok())
-        .collect();
-    let known_rules: Vec<_> = known.iter().map(|r| (r, REDACTED_PLACEHOLDER)).collect();
     let rules: Vec<_> = patterns.iter().map(|r| (&r.regex, r.replacement)).collect();
-    let absorb = [(absorb_regex(), REDACTED_PLACEHOLDER)];
-    let spans = |text: &str| secret_spans(text, literals);
+    let spans = |text: &str| {
+        let mut spans = secret_spans(text, literals);
+        spans.extend(literal_value_spans(text, known));
+        spans
+    };
 
     let shown: String = raw.chars().filter(|&c| keeps_in_display_text(c)).collect();
     let mut state = State::new(&shown);
     let redact = |state: &mut State| {
-        state.run(&known_rules, &[]);
-        let extra = spans(&state.text);
-        state.run(&rules, &extra);
-        state.run(&absorb, &[]);
+        state.apply(mask_literal_values_tracked(&state.text, known));
+        let found = spans(&state.text);
+        state.apply(redact_plain(state.text.clone(), &rules, &found, true));
     };
     redact(&mut state);
     state.reshape(reshape);
@@ -125,8 +126,11 @@ pub(super) fn redact_display(
     views.extend(without_controls);
     let after_reshape: Vec<_> = views.iter().map(|v| reshaped(v, reshape)).collect();
     views.extend(after_reshape);
-    let view_rules: Vec<_> = known_rules.iter().chain(&rules).copied().collect();
-    let (rule_ranges, extra_ranges) = view_ranges(&views, &view_rules, &spans);
+    let ViewRanges {
+        matched,
+        extra,
+        unreadable,
+    } = view_ranges(&views, &rules, &spans);
 
     // Where each byte of `shown` sits in `raw`.
     let at = reshaped(&identity_view(raw), &filtered).raw;
@@ -134,8 +138,12 @@ pub(super) fn redact_display(
     let mut added = false;
     let mut in_run = false;
     for (b, c) in state.text.char_indices() {
+        // A match also covers what a rule copies back as readable (`copied`);
+        // that stays, unless another rule replaces it on some view.
         let found = state.origin[b].is_some_and(|(i, copied)| {
-            touches(&extra_ranges, at[i]) || (!copied && touches(&rule_ranges, at[i]))
+            touches(&extra, at[i])
+                || touches(&unreadable, at[i])
+                || (!copied && touches(&matched, at[i]))
         });
         if found {
             if !in_run && !text.ends_with(REDACTED_PLACEHOLDER) {
@@ -150,7 +158,8 @@ pub(super) fn redact_display(
     if !added {
         return state.text;
     }
-    let mut masked = State::new(&text);
-    masked.run(&absorb, &[]);
-    masked.text
+    let absorb = [(absorb_regex(), REDACTED_PLACEHOLDER)];
+    let pass = track(&text, &absorb);
+    let none = vec![false; text.len()];
+    union_tracked(&pass, &none, &none, REDACTED_PLACEHOLDER).0
 }

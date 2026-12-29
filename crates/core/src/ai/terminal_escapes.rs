@@ -16,7 +16,8 @@
 //! the text.
 //!
 //! Texts for display are redacted differently (issue #2362, the
-//! `redactor_display` module): they lose only their control characters.
+//! `redactor_display` module): they lose only their control characters. The
+//! views of the raw text built here serve them too.
 
 /// Decodes `data` as UTF-8 (invalid bytes become U+FFFD, except a raw `0x9B`,
 /// which is kept as the 8-bit CSI introducer) and
@@ -61,36 +62,6 @@ use super::redactor_key_names::{Span, SpanFinder};
 
 /// Redaction rules: pattern and replacement (as for `Regex::replace_all`).
 pub(crate) type Rules<'a> = [(&'a regex::Regex, &'a str)];
-
-/// Decodes `data` and applies the rules in order, then masks the ranges that
-/// `extra` finds on the original text as well (the union of both). Without
-/// an escape introducer and without such a range that is exactly the plain
-/// patterns, byte for byte; otherwise see [`redact_escaped`].
-pub(crate) fn redact_decoded<'a>(
-    data: &[u8],
-    rules: impl Iterator<Item = (&'a regex::Regex, &'a str)>,
-    extra: &SpanFinder<'_>,
-    placeholder: &str,
-) -> String {
-    let mut text = decode(data);
-    let rules: Vec<_> = rules.collect();
-    if has_introducer(&text) {
-        return redact_escaped(&text, &rules, extra, placeholder);
-    }
-    let spans = extra(&text);
-    if spans.is_empty() {
-        for (re, replacement) in rules {
-            if re.is_match(&text) {
-                text = re.replace_all(&text, replacement).into_owned();
-            }
-        }
-        return text;
-    }
-    let pass = track(&text, &rules);
-    let kept = pass.kept(text.len());
-    let masked = byte_mask(text.len(), &spans, |guard| kept[guard]);
-    union_text(&pass, &masked, &masked, placeholder)
-}
 
 /// One flag per byte: covered by one of `spans` (a guarded span only if
 /// `readable` holds for its guard).
@@ -325,7 +296,11 @@ pub(crate) fn redact_escaped(
     extra: &SpanFinder<'_>,
     placeholder: &str,
 ) -> String {
-    let (rule_ranges, extra_ranges) = view_ranges(&[identity_view(raw)], rules, extra);
+    let ViewRanges {
+        matched: rule_ranges,
+        extra: extra_ranges,
+        ..
+    } = view_ranges(&[identity_view(raw)], rules, extra);
 
     let stripped = strip_tracked(raw);
     let pass = track(&stripped.text, rules);
@@ -345,28 +320,38 @@ pub(crate) fn redact_escaped(
     union_text(&pass, &masked_copied, &masked, placeholder)
 }
 
-/// What a text shown to the user (and stored) keeps of its characters: no
-/// control character but the line break and the tab.
-pub fn keeps_in_display_text(c: char) -> bool {
-    !c.is_control() || matches!(c, '\n' | '\t')
-}
-
 /// Sorted byte ranges without overlaps.
 pub(super) type Ranges = Vec<(usize, usize)>;
 
-/// The ranges of the raw text that the patterns find on `views`: everything a
-/// match of a rule or of `extra` covers, and the part found by `extra` alone.
+/// What the patterns find on views of a raw text, as ranges of the raw text.
+pub(super) struct ViewRanges {
+    /// Everything a match of a rule or of `extra` covers.
+    pub(super) matched: Ranges,
+    /// The part found by `extra`.
+    pub(super) extra: Ranges,
+    /// The bytes that a view does not leave readable after its rules.
+    pub(super) unreadable: Ranges,
+}
+
 pub(super) fn view_ranges(
-    views: &[Stripped],
+    views: &[TextView],
     rules: &Rules<'_>,
     extra: &SpanFinder<'_>,
-) -> (Ranges, Ranges) {
+) -> ViewRanges {
     let mut rule_spans: Vec<(usize, usize)> = Vec::new();
     let mut extra_spans: Vec<(usize, usize)> = Vec::new();
+    let mut unreadable: Vec<(usize, usize)> = Vec::new();
     for view in views {
         let pass = track(&view.text, rules);
         let kept = pass.kept(view.text.len());
         let to_raw = |lo: usize, hi: usize| (view.raw[lo].0, view.raw[hi - 1].1);
+        unreadable.extend(
+            view.raw
+                .iter()
+                .zip(&kept)
+                .filter(|(_, kept)| !**kept)
+                .map(|(r, _)| *r),
+        );
         rule_spans.extend(
             pass.prov
                 .iter()
@@ -381,15 +366,16 @@ pub(super) fn view_ranges(
                 .map(|s| to_raw(s.lo, s.hi)),
         );
     }
-    (
-        merge_ranges(rule_spans.iter().chain(&extra_spans)),
-        merge_ranges(extra_spans.iter()),
-    )
+    ViewRanges {
+        matched: merge_ranges(rule_spans.iter().chain(&extra_spans)),
+        extra: merge_ranges(extra_spans.iter()),
+        unreadable: merge_ranges(unreadable.iter()),
+    }
 }
 
 /// The raw text as a view: every byte maps to itself.
-pub(super) fn identity_view(raw: &str) -> Stripped {
-    Stripped {
+pub(super) fn identity_view(raw: &str) -> TextView {
+    TextView {
         text: raw.to_string(),
         raw: (0..raw.len()).map(|i| (i, i + 1)).collect(),
     }
@@ -415,28 +401,32 @@ pub(super) fn touches(ranges: &[(usize, usize)], (lo, hi): (usize, usize)) -> bo
     ranges.get(i).is_some_and(|s| s.0 < hi)
 }
 
-/// Stripped text with the raw byte range of every output byte.
-pub(super) struct Stripped {
+/// A form of a raw text (as received, or with characters dropped or
+/// replaced) with the raw byte range of every byte.
+pub(super) struct TextView {
     pub(super) text: String,
     pub(super) raw: Vec<(usize, usize)>,
 }
 
 type Cs = [(usize, char)];
 
-fn strip_tracked(text: &str) -> Stripped {
+fn strip_tracked(text: &str) -> TextView {
     strip_view(text, true)
 }
 
-/// [`strip_tracked`]; with `trace: false` a removed sequence leaves no space.
-pub(super) fn strip_view(text: &str, trace: bool) -> Stripped {
+/// The view of `text` without its escape sequences. With `trace` a removed
+/// sequence becomes one space, except a complete SGR or erase sequence; without
+/// it no removed sequence leaves anything.
+pub(super) fn strip_view(text: &str, trace: bool) -> TextView {
     let cs: Vec<(usize, char)> = text.char_indices().collect();
     let end_of = |k: usize| cs.get(k).map_or(text.len(), |x| x.0);
-    let mut out = Stripped {
+    let mut out = TextView {
         text: String::with_capacity(text.len()),
         raw: Vec::with_capacity(text.len()),
     };
-    // A removed sequence becomes one space carrying its whole raw range.
-    let sep = |out: &mut Stripped, start: usize, end: usize| {
+    // With `trace`, one space that carries the whole raw range of the removed
+    // sequence. Not called for a complete SGR or erase sequence.
+    let sep = |out: &mut TextView, start: usize, end: usize| {
         if trace {
             out.text.push(' ');
             out.raw.push((start, end));

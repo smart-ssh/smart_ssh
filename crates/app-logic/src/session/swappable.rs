@@ -3,7 +3,7 @@
 use ssh_manager_core::sync::{read_tolerating_poison, write_tolerating_poison};
 use std::sync::Arc;
 
-use ssh_manager_core::ai::OutputRedactor;
+use ssh_manager_core::ai::{mask_literal_values, OutputRedactor};
 
 /// Issue #355: the stored sudo password of a session. Behind a lock so a
 /// reconnect can replace it together with the redactor.
@@ -111,24 +111,7 @@ impl SwappableRedactor {
 
     /// Replaces every literal secret in `bytes` with the redaction placeholder.
     fn mask_literals(&self, bytes: &[u8]) -> Vec<u8> {
-        let known = read_tolerating_poison(&self.literal_secrets);
-        let placeholder = ssh_manager_core::ai::REDACTED_PLACEHOLDER.as_bytes();
-        let mut out = bytes.to_vec();
-        for secret in known.iter() {
-            let mut next = Vec::with_capacity(out.len());
-            let mut i = 0;
-            while i < out.len() {
-                if out[i..].starts_with(secret) {
-                    next.extend_from_slice(placeholder);
-                    i += secret.len();
-                } else {
-                    next.push(out[i]);
-                    i += 1;
-                }
-            }
-            out = next;
-        }
-        out
+        mask_literal_values(bytes, &read_tolerating_poison(&self.literal_secrets))
     }
 }
 
@@ -155,13 +138,10 @@ impl OutputRedactor for SwappableRedactor {
         &self,
         text: &str,
         reshape: &dyn Fn(char) -> Option<char>,
-        known: &[&str],
+        known: &[&[u8]],
     ) -> String {
         let literals = read_tolerating_poison(&self.literal_secrets).clone();
-        let mut all: Vec<&str> = literals
-            .iter()
-            .filter_map(|secret| std::str::from_utf8(secret).ok())
-            .collect();
+        let mut all: Vec<&[u8]> = literals.iter().map(Vec::as_slice).collect();
         all.extend_from_slice(known);
         self.current().redact_display_text(text, reshape, &all)
     }
@@ -205,5 +185,38 @@ mod tests {
             ),
             "a [REDACTED] b"
         );
+    }
+
+    /// Issue #2362: an added value is masked whatever its size. Compiled into a
+    /// pattern, this one would exceed the pattern size limit.
+    #[test]
+    fn test_display_text_redaction_masks_a_very_large_secret() {
+        let secret = "q7".repeat(600_000);
+        let redactor = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()));
+        redactor.add_secret_values(&[SecretString::from(secret.clone())]);
+        for text in [
+            format!("a {secret} b"),
+            format!("a {}\u{1b}[31m{} b", &secret[..10], &secret[10..]),
+        ] {
+            let shown = redactor.redact_display_text(&text, &Some, &[]);
+            assert!(
+                !shown.contains("q7q7"),
+                "secret left, {} bytes",
+                shown.len()
+            );
+            assert!(shown.starts_with("a [REDACTED]"), "{}", &shown[..20]);
+        }
+    }
+
+    /// Issue #2362: an added value that an escape sequence splits is masked
+    /// also where a rule copies the text around its own match back as readable.
+    #[test]
+    fn test_display_text_redaction_masks_a_split_secret_in_a_copied_part() {
+        let redactor = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()));
+        redactor.add_secret_values(&[SecretString::from("sessionvalue42".to_string())]);
+        let text = "postgres://session\u{1b}[31mvalue42:pw1234@host/db";
+        let shown = redactor.redact_display_text(text, &Some, &[]);
+        assert!(!shown.contains("value42"), "{shown:?}");
+        assert!(!shown.contains("pw1234"), "{shown:?}");
     }
 }

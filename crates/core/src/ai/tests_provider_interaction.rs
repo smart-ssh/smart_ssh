@@ -719,8 +719,26 @@ fn the_default_display_redaction_runs_both_passes_and_masks_known_values() {
         r.redact_display_text(
             "a lit\u{1}eral-1 b lit\u{202e}eral-1 c",
             &reshape,
-            &["literal-1"]
+            &["literal-1".as_bytes()]
         ),
         "a [REDACTED] b [REDACTED] c"
     );
+}
+
+/// A secret that an escape sequence splits inside text that another rule copies
+/// back as readable (here the user name of a connection string): a view finds
+/// it, so it is masked, for a built-in pattern as for a known literal value.
+#[test]
+fn a_split_secret_in_a_copied_part_is_masked() {
+    let raw = "postgres://AKIAABCD\u{1b}[31mEFGHIJKLMNOP:pw1234@host/db";
+    let (shown, hidden) = checked_detail(raw);
+    assert!(hidden);
+    assert!(!shown.contains("EFGHIJKLMNOP"), "{shown:?}");
+
+    let shown = DefaultOutputRedactor::new().redact_display_text(
+        "postgres://known\u{1b}[31mvalue42:pw1234@host/db",
+        &Some,
+        &[b"knownvalue42"],
+    );
+    assert!(!shown.contains("value42"), "{shown:?}");
 }

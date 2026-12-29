@@ -1,29 +1,190 @@
 //! Applying the redactor's rules to command output: the ordered rule list and
 //! the second pass (issue #1951), then the absorbing of token fragments.
 
+use std::ops::Range;
+
 use regex::Regex;
 
 use super::redactor::{PatternRule, REDACTED_PLACEHOLDER};
+use super::redactor_key_names::{secret_spans, Span};
+use super::terminal_escapes::{
+    byte_mask, decode, has_introducer, redact_escaped, track, union_tracked, Origin, Rules,
+};
 
 /// Applies all `patterns` in order to `data`. Works on a (possibly lossy)
 /// UTF-8 reading of the bytes: command output is practically always text, and
 /// "replaced by a substitute character, but the secret is still found" suits
 /// the fail-safe principle (Spec 0002 section 1) better than skipping the
-/// redaction for non-UTF-8 output.
-///
-/// Two passes (issue #1951, ADR 0180): `patterns` stay the ordered rule list
-/// that applied alone before. Beside it,
-/// [`secret_spans`](super::redactor_key_names::secret_spans) finds on the
-/// **original text** the values of whole secret key names, multi-word
-/// passphrases and block scalars, and the literals; the union of both is
-/// masked. A case that the list masks stays masked whatever the second pass
-/// does.
+/// redaction for non-UTF-8 output. Text with an escape introducer is handled
+/// in `terminal_escapes` (issue #1605), all other text by [`redact_plain`].
 pub(super) fn redact_bytes(data: &[u8], patterns: &[PatternRule], literals: &[Regex]) -> Vec<u8> {
-    let rules = patterns.iter().map(|r| (&r.regex, r.replacement));
-    let spans = |text: &str| super::redactor_key_names::secret_spans(text, literals);
-    // Issue #1605: escape sequences are handled in `terminal_escapes`.
-    let text = super::terminal_escapes::redact_decoded(data, rules, &spans, REDACTED_PLACEHOLDER);
-    absorb_fragments_next_to_placeholders(&text).into_bytes()
+    let rules: Vec<_> = patterns.iter().map(|r| (&r.regex, r.replacement)).collect();
+    let spans = |text: &str| secret_spans(text, literals);
+    let text = decode(data);
+    if has_introducer(&text) {
+        let text = redact_escaped(&text, &rules, &spans, REDACTED_PLACEHOLDER);
+        return absorb_fragments_next_to_placeholders(&text).into_bytes();
+    }
+    let found = spans(&text);
+    redact_plain(text, &rules, &found, false).0.into_bytes()
+}
+
+/// The redaction of a text without an escape introducer, the one pipeline of
+/// plain texts and display texts.
+///
+/// Two passes (issue #1951, ADR 0180): `rules` stay the ordered rule list
+/// that applied alone before. Beside it, `spans` (the values of whole secret
+/// key names, multi-word passphrases, block scalars and literals, found on the
+/// **original text**) are masked; the union of both is masked. A case that the
+/// list masks stays masked whatever the second pass does. Token fragments next
+/// to a placeholder are absorbed at the end.
+///
+/// With `with_origin` the result also says, per byte, which byte of `text` it
+/// is (`None` for text that a rule or the masking wrote); without it that list
+/// is empty. The text is the same either way.
+pub(super) fn redact_plain(
+    mut text: String,
+    rules: &Rules<'_>,
+    spans: &[Span],
+    with_origin: bool,
+) -> (String, Vec<Option<Origin>>) {
+    if spans.is_empty() && !with_origin {
+        for (re, replacement) in rules {
+            if re.is_match(&text) {
+                text = re.replace_all(&text, *replacement).into_owned();
+            }
+        }
+        return (absorb_fragments_next_to_placeholders(&text), Vec::new());
+    }
+    let pass = track(&text, rules);
+    let kept = pass.kept(text.len());
+    let mask = byte_mask(text.len(), spans, |guard| kept[guard]);
+    let (joined, origin) = union_tracked(&pass, &mask, &mask, REDACTED_PLACEHOLDER);
+    if !with_origin {
+        return (absorb_fragments_next_to_placeholders(&joined), Vec::new());
+    }
+    let absorb = [(absorb_regex(), REDACTED_PLACEHOLDER)];
+    let pass = track(&joined, &absorb);
+    let none = vec![false; joined.len()];
+    let (absorbed, at) = union_tracked(&pass, &none, &none, REDACTED_PLACEHOLDER);
+    let origin = compose(&origin, at);
+    (absorbed, origin)
+}
+
+/// The origin after two steps: `second` points into the output of `first`.
+fn compose(first: &[Option<Origin>], second: Vec<Option<Origin>>) -> Vec<Option<Origin>> {
+    second
+        .into_iter()
+        .map(|o| o.and_then(|(i, copied)| first[i].map(|(at, c)| (at, c || copied))))
+        .collect()
+}
+
+/// Replaces every occurrence of each of the literal `values` in `data`, one
+/// value after the other, with [`REDACTED_PLACEHOLDER`]. A plain substring
+/// search: no value is too large or of the wrong encoding to be masked. Empty
+/// values are ignored (they would match everywhere). Callers pass the longest
+/// value first, so a secret that contains another is masked whole.
+pub fn mask_literal_values(data: &[u8], values: &[impl AsRef<[u8]>]) -> Vec<u8> {
+    mask_values(data, values, |_, range| range, |_| {})
+}
+
+/// [`mask_literal_values`] on a text, with the origin of every byte. A match
+/// that cuts a character (only a value that is not UTF-8 can) takes it whole.
+pub(super) fn mask_literal_values_tracked(
+    text: &str,
+    values: &[impl AsRef<[u8]>],
+) -> (String, Vec<Option<Origin>>) {
+    let mut origin: Vec<Option<Origin>> = (0..text.len()).map(|i| Some((i, false))).collect();
+    let out = mask_values(text.as_bytes(), values, whole_chars, |found| {
+        origin = splice(&origin, found, &[None; REDACTED_PLACEHOLDER.len()]);
+    });
+    // Whole characters were replaced by ASCII, so nothing is lossy here.
+    (String::from_utf8_lossy(&out).into_owned(), origin)
+}
+
+/// The masking behind both functions above. `widen` may extend a match,
+/// `replaced` is told the ranges that each value takes out.
+fn mask_values(
+    data: &[u8],
+    values: &[impl AsRef<[u8]>],
+    widen: impl Fn(&[u8], Range<usize>) -> Range<usize>,
+    mut replaced: impl FnMut(&[Range<usize>]),
+) -> Vec<u8> {
+    let mut out = data.to_vec();
+    for value in values {
+        let mut found: Vec<Range<usize>> = Vec::new();
+        for range in occurrences(&out, value.as_ref()) {
+            let range = widen(&out, range);
+            match found.last_mut() {
+                Some(last) if range.start < last.end => last.end = last.end.max(range.end),
+                _ => found.push(range),
+            }
+        }
+        if !found.is_empty() {
+            replaced(&found);
+            out = splice(&out, &found, REDACTED_PLACEHOLDER.as_bytes());
+        }
+    }
+    out
+}
+
+/// Every place where one of `values` stands in `text`, overlapping ones
+/// included, as spans for the second pass.
+pub(super) fn literal_value_spans(text: &str, values: &[impl AsRef<[u8]>]) -> Vec<Span> {
+    let mut spans = Vec::new();
+    for value in values {
+        let value = value.as_ref();
+        if value.is_empty() {
+            continue;
+        }
+        for (start, window) in text.as_bytes().windows(value.len()).enumerate() {
+            if window == value {
+                let range = whole_chars(text.as_bytes(), start..start + value.len());
+                spans.push(Span::new(range.start, range.end));
+            }
+        }
+    }
+    spans
+}
+
+/// The non-overlapping matches of `value` in `data`, from left to right.
+fn occurrences(data: &[u8], value: &[u8]) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    let mut i = 0;
+    while !value.is_empty() && i < data.len() {
+        if data[i..].starts_with(value) {
+            found.push(i..i + value.len());
+            i += value.len();
+        } else {
+            i += 1;
+        }
+    }
+    found
+}
+
+/// `range` widened to the character boundaries of the UTF-8 text `data`.
+fn whole_chars(data: &[u8], mut range: Range<usize>) -> Range<usize> {
+    let inside = |i: usize| data.get(i).is_some_and(|b| b & 0xC0 == 0x80);
+    while inside(range.start) {
+        range.start -= 1;
+    }
+    while inside(range.end) {
+        range.end += 1;
+    }
+    range
+}
+
+/// `data` with each of the sorted, disjoint `ranges` replaced by `with`.
+fn splice<T: Copy>(data: &[T], ranges: &[Range<usize>], with: &[T]) -> Vec<T> {
+    let mut out = Vec::with_capacity(data.len());
+    let mut last = 0;
+    for range in ranges {
+        out.extend_from_slice(&data[last..range.start]);
+        out.extend_from_slice(with);
+        last = range.end;
+    }
+    out.extend_from_slice(&data[last..]);
+    out
 }
 
 /// The rule list alone, without the second pass: what the redactor masked

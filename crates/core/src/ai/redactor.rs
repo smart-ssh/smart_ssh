@@ -2,7 +2,7 @@ use regex::Regex;
 
 use crate::ssh::CommandOutput;
 
-use super::redactor_apply::redact_bytes;
+use super::redactor_apply::{mask_literal_values, redact_bytes};
 use super::redactor_netrc;
 
 /// Läuft über einen [`CommandOutput`], bevor er als
@@ -28,14 +28,11 @@ pub trait OutputRedactor: Send + Sync {
         &self,
         text: &str,
         reshape: &dyn Fn(char) -> Option<char>,
-        known: &[&str],
+        known: &[&[u8]],
     ) -> String {
         let redact = |text: String| {
-            let masked = known
-                .iter()
-                .filter(|k| !k.is_empty())
-                .fold(text, |t, k| t.replace(k, REDACTED_PLACEHOLDER));
-            self.redact_text(&masked)
+            let masked = mask_literal_values(text.as_bytes(), known);
+            self.redact_text(&String::from_utf8_lossy(&masked))
         };
         let shown: String = text
             .chars()
@@ -1397,7 +1394,7 @@ impl OutputRedactor for DefaultOutputRedactor {
         &self,
         text: &str,
         reshape: &dyn Fn(char) -> Option<char>,
-        known: &[&str],
+        known: &[&[u8]],
     ) -> String {
         super::redactor_display::redact_display(
             text,
