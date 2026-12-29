@@ -413,14 +413,22 @@ fn test_live_view_holds_lines_inside_an_overlapping_secret() {
         ]
         .map(|s| SecretString::from(s.to_string())),
     );
-    for split in ["PARTTWO", "PART\u{200B}TWO"] {
-        let raw = format!("k-one\nk-two\n{split}\nPARTTHREE\n{split}\nPARTFOUR\nend\nlast\n");
+    // Also behind lines that are already released, so the cut lies behind a
+    // context.
+    // Empty lines: a position without the context would still be a line end.
+    let earlier = "\n".repeat(100);
+    for (head, split) in ["", earlier.as_str()]
+        .into_iter()
+        .flat_map(|head| [(head, "PARTTWO"), (head, "PART\u{200B}TWO")])
+    {
+        let raw = format!("{head}k-one\nk-two\n{split}\nPARTTHREE\n{split}\nPARTFOUR\nend\nlast\n");
         assert!(!r.redact_text(&raw).contains(split), "precondition");
         for chunk in 1..=raw.len() {
             let shown = live_view(&r, &raw, chunk);
             assert!(!shown.contains(split), "chunk {chunk}: {shown:?}");
         }
-        assert!(live_view(&r, &raw, raw.len()).starts_with("[REDACTED]"));
+        let shown = live_view(&r, &raw, raw.len());
+        assert!(shown.starts_with(&format!("{head}[REDACTED]")), "{shown:?}");
     }
 }
 
@@ -447,6 +455,28 @@ fn test_cut_held_back_by_the_rules_on_the_byte_exact_masking() {
     r.add_secret_values(&[SecretString::from("zq-secret")]);
     assert!(!r.cut_is_settled(text, cut));
     assert!(r.cut_is_settled(text, text.len()));
+}
+
+/// What the pattern redactor holds back stays held back.
+#[test]
+fn test_cut_held_back_by_the_inner_redactor() {
+    struct Holds;
+    impl OutputRedactor for Holds {
+        fn redact(
+            &self,
+            output: &ssh_manager_core::ssh::CommandOutput,
+        ) -> ssh_manager_core::ssh::CommandOutput {
+            output.clone()
+        }
+        fn redact_text(&self, text: &str) -> String {
+            text.to_string()
+        }
+        fn cut_is_settled(&self, _text: &str, _cut: usize) -> bool {
+            false
+        }
+    }
+    let r = SwappableRedactor::new(Box::new(Holds));
+    assert!(!r.cut_is_settled("a\nb\n", 2));
 }
 
 /// A secret that is the start of a longer one does not shorten its match where

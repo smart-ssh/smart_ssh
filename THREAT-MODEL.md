@@ -286,9 +286,9 @@ The redactor recognises a **finite list of known secret formats**:
   covers the whole original span. Secrets of the session (values inserted into
   a command, secrets supplied by an extension) are also matched across format
   characters, but not across escape sequences, in time linear in the length of
-  the text, and masked in union with the pattern matches. A secret that starts
-  or ends with a format character or is mostly invisible is matched byte for
-  byte only. The stored sudo password is one of the redactor's patterns. The
+  the text, and masked in union with the pattern matches. A secret with format
+  characters that keeps fewer than four visible bytes, is mostly invisible, or
+  starts or ends with one is matched byte for byte only. The stored sudo password is one of the redactor's patterns. The
   live view holds lines back while a session secret match reaches past them
   ([Spec 0068](docs/specs/0068-security-hardening-prelaunch.md));
 - password hashes (crypt/shadow formats, Argon2, phpass);
