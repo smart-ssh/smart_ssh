@@ -712,6 +712,25 @@ Commands you type yourself in the terminal, and actions you trigger by hand
 in the file browser, are yours and do not pass the filter
 ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).
 
+An AI file read or write runs without confirmation only for a plain absolute
+path: one starting with `/` and made only of ASCII letters, digits and
+`/ . _ - + , : @`. The filter reads the `sftp-read`/`sftp-write` pseudo command
+word by word (it collapses whitespace runs, normalises each word on its own and
+splits at shell operator characters) while SFTP opens the path as one string, so
+any other path (relative, with whitespace, control or format characters, quotes,
+operators or expansion characters) is raised to `Confirm` even under a matching
+allow rule or allow-all (the card then names this reason). `Deny` and `Confirm`
+rules are additionally matched against the pseudo command as one unsplit string,
+so a rule that covers the path as SFTP opens it applies (the `.` of a regex rule
+covers line breaks there, and the path written in a glob rule is also normalised
+as one string); `Allow` rules are not. A file-action path with a NUL character is
+refused, because a server may read it only up to that character.
+A relative path is not resolved against the login directory, so a rule written
+for an absolute path does not match it and it is only confirmed
+([`risk.rs`](crates/app-logic/src/orchestration/action_exec/risk.rs),
+[`file_action.rs`](crates/core/src/filter/engine/file_action.rs),
+[Spec 0020](docs/specs/0020-sftp-file-transfer.md) section 4).
+
 An extension of an embedding application has one more server-mutating path
 outside the filter, of the same class as a manual file-browser action: it can
 remove one backup file the chat made before an AI overwrite
@@ -776,8 +795,11 @@ again, but not the red-risk check
 
 An AI provider contributed by the embedding application can show activity
 notices in the chat and ask the user a question while its answer streams.
-Both are untrusted display text: control characters are stripped, lengths are
-capped and the text is redacted before it is shown or stored, and it is only
+Both are untrusted display text: control characters are stripped and the text is
+redacted; then bidirectional formatting characters are removed, the line and
+paragraph separators U+2028/U+2029 become a line break (details) or a space
+(titles and option labels), and the result is redacted again. Lengths are capped
+last, so the text is redacted before it is shown or stored, and it is only
 rendered as plain text. Stored notices are never sent back to a model. A
 provider confirmation is not an action proposal: it never reaches the filter
 engine and cannot run anything on a server. Its answer (`answer_provider_confirmation`)
