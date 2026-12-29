@@ -1269,8 +1269,8 @@ async fn test_saving_with_file_transfer_only_off_leaves_the_capabilities_alone()
     assert!(emitter.events.lock().unwrap().is_empty());
 }
 
-/// Issue #2337: an elevation that is in flight when "File transfer only" is
-/// applied sends no exec request (the probe checks under the transport lock).
+/// Issue #2337: an elevation started after "File transfer only" was applied
+/// sends no exec request (the latch refuses the probe).
 #[tokio::test]
 async fn test_enable_after_file_transfer_only_applied_sends_no_exec_request() {
     let (probe, check) = working_probes();
@@ -1340,6 +1340,57 @@ async fn test_file_transfer_only_saved_during_elevation_stops_at_that_request() 
         );
         assert!(!f.is_active().await);
     }
+}
+
+/// Issue #2337: the save lands after the elevated channel was opened and
+/// before it is registered: the channel is refused and not kept. The held
+/// lock of the registry keeps the registration waiting until the setting is
+/// applied.
+#[test]
+fn test_channel_registered_after_file_transfer_only_applied_is_revoked() {
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let mut transport = crate::test_support::elevation::working_transport();
+    transport.open_reached = Some(reached.clone());
+    let f = fixture(Box::new(transport));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    let registration = ssh_manager_core::sync::lock_tolerating_poison(&f.registry.slots);
+    let result = std::thread::scope(|scope| {
+        let activation = scope.spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(enable(
+                    &f.ctx(),
+                    "deploy",
+                    None,
+                    None,
+                    false,
+                    None,
+                    &access(),
+                ))
+        });
+        runtime.block_on(expect_within(
+            "the channel is opened",
+            || "not reached".to_string(),
+            reached.notified(),
+        ));
+        f.session.apply_file_transfer_only();
+        drop(registration);
+        activation.join().expect("no panic")
+    })
+    .expect("a refusal is a result");
+
+    assert!(!result.active, "{result:?}");
+    assert_eq!(
+        result.failure.map(|failure| failure.kind),
+        Some(ElevationFailureKind::DisabledForServer)
+    );
+    assert!(!runtime.block_on(f.is_active()));
 }
 
 /// Issue #2337: the save also closes the latch a session that is still

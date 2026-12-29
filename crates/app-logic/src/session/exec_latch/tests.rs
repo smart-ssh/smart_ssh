@@ -90,6 +90,19 @@ impl SshTransport for Recording {
         }
         Err(SshError::Timeout)
     }
+    /// Sends only once `answer` fires, like a transport that is still opening
+    /// the channel when the save arrives.
+    async fn execute_cancellable(
+        &mut self,
+        _command: &str,
+        _cancel: oneshot::Receiver<()>,
+    ) -> Result<ExecOutcome, SshError> {
+        if let Some(answer) = &self.answer {
+            answer.notified().await;
+        }
+        self.record("sent");
+        Err(SshError::Timeout)
+    }
     async fn start_exec(
         &mut self,
         _command: &str,
@@ -212,6 +225,29 @@ async fn closing_abandons_a_request_in_flight_before_it_sends_more() {
         "{result:?}"
     );
     assert_eq!(entries(&log), ["execute"]);
+}
+
+/// A transport without a separate start: closing the latch abandons the
+/// request, so it is not sent afterwards.
+#[tokio::test]
+async fn closing_abandons_a_cancellable_request_that_was_not_sent_yet() {
+    let (mut recording, log) = Recording::new();
+    let answer = Arc::new(Notify::new());
+    recording.answer = Some(answer.clone());
+    let latch = ExecLatch::new();
+    let mut t = boxed(recording, &latch);
+    let (_keep, cancel) = oneshot::channel();
+
+    let save = async {
+        tokio::task::yield_now().await;
+        latch.close();
+        answer.notify_one();
+    };
+    let (result, ()) =
+        within(async { tokio::join!(t.execute_cancellable("c", cancel), save) }).await;
+
+    assert!(result.is_err());
+    assert_eq!(entries(&log), Vec::<String>::new());
 }
 
 #[tokio::test]

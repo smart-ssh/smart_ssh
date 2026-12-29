@@ -147,6 +147,25 @@ pub async fn update_server(
     id: ServerId,
     input: ServerInput,
 ) -> CommandResult<()> {
+    update_server_inner(
+        &state,
+        elevated.inner(),
+        id,
+        input,
+        &crate::event_emitter::TauriEventEmitter(app),
+    )
+    .await
+}
+
+/// [`update_server`] without the Tauri state: saves the profile, then applies
+/// it to the open sessions of the server.
+pub(crate) async fn update_server_inner(
+    state: &AppState,
+    elevated: &crate::elevated_sftp::ElevatedSftpRegistry,
+    id: ServerId,
+    input: ServerInput,
+    emitter: &dyn app_logic::events::EventEmitter,
+) -> CommandResult<()> {
     let elevation_allowed = input.elevation_allowed;
     let file_transfer_only = input.file_transfer_only;
     app_logic::servers::update_server(
@@ -162,11 +181,11 @@ pub async fn update_server(
     // stops command execution and the terminal of the open sessions.
     crate::elevated_sftp::apply_saved_profile_and_announce(
         &state.sessions,
-        elevated.inner(),
+        elevated,
         id,
         elevation_allowed,
         file_transfer_only,
-        &crate::event_emitter::TauriEventEmitter(app),
+        emitter,
     );
     Ok(())
 }

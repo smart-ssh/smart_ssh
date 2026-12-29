@@ -27,6 +27,15 @@ pub async fn open_terminal(
     state: State<'_, AppState>,
     session_id: SessionId,
 ) -> CommandResult<TerminalStartDto> {
+    open_terminal_inner(&app, &state, session_id).await
+}
+
+/// [`open_terminal`] without the Tauri state.
+pub(crate) async fn open_terminal_inner<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    state: &AppState,
+    session_id: SessionId,
+) -> CommandResult<TerminalStartDto> {
     // Spec 0104, §4: Eine MCP-Sitzung hat kein interaktives Terminal.
     state.mcp.sessions.ensure_user_session(session_id)?;
     let session = app_logic::session::require_session(&state.sessions, session_id)?;
@@ -50,7 +59,7 @@ pub async fn open_terminal(
         shell,
         rx,
         Arc::new(TauriEventEmitter(app.clone())) as Arc<dyn EventEmitter>,
-        &crate::background_tasks::session_scope(&app, session_id),
+        &crate::background_tasks::session_scope(app, session_id),
     );
     Ok(start)
 }

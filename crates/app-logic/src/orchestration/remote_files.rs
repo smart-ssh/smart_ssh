@@ -1070,7 +1070,8 @@ mod file_transfer_only_tests {
 
     /// Issue #2337: a write that was confirmed before "File transfer only"
     /// was saved does not reach the `sudo` fallback's exec channel.
-    /// Counter-proof: without the check in `run_privileged` the command is sent.
+    /// Counter-proof: without the check in `run_privileged` the refusal is
+    /// the latch's, not this one (the latch still sends nothing).
     #[tokio::test]
     async fn test_sudo_write_fallback_after_file_transfer_only_sends_no_exec_request() {
         let transport = MockSshTransport::default();
@@ -1086,7 +1087,11 @@ mod file_transfer_only_tests {
         let err = run_privileged(&approval, &session, "true", &password)
             .await
             .unwrap_err();
-        assert!(err.to_string().contains("File transfer only"), "{err}");
+        assert!(
+            err.to_string()
+                .contains("Command execution is switched off"),
+            "{err}"
+        );
         assert!(executed.lock().unwrap().is_empty(), "no exec request");
     }
 }

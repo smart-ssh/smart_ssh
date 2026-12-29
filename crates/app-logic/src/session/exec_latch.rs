@@ -6,7 +6,9 @@
 //! [`ExecLatch::close`] is one way and returns only when no guarded request is
 //! being issued any more: requests are futures, and each poll of one holds the
 //! gate shared, while `close` takes it exclusively. A poll never blocks, so
-//! `close` waits for microseconds, never for the server.
+//! `close` waits for microseconds, never for the server. A command that is
+//! already running on the server is not gated: it is polled on so that the
+//! cancel can end its channel.
 
 use std::future::{poll_fn, Future};
 use std::ops::DerefMut;
@@ -223,13 +225,10 @@ where
         command: &str,
         cancel: oneshot::Receiver<()>,
     ) -> Result<ExecOutcome, SshError> {
-        if self.latch.is_closed() {
-            return Err(exec_off());
-        }
-        let inner = &mut self.inner;
         self.latch
-            .cancel_on_close(cancel, |cancel| inner.execute_cancellable(command, cancel))
+            .run(self.inner.execute_cancellable(command, cancel))
             .await
+            .unwrap_or_else(|| Err(exec_off()))
     }
 
     async fn execute_with_stdin_cancellable(
@@ -238,19 +237,18 @@ where
         stdin: &[u8],
         cancel: oneshot::Receiver<()>,
     ) -> Result<ExecOutcome, SshError> {
-        if self.latch.is_closed() {
-            return Err(exec_off());
-        }
-        let inner = &mut self.inner;
         self.latch
-            .cancel_on_close(cancel, |cancel| {
-                inner.execute_with_stdin_cancellable(command, stdin, cancel)
-            })
+            .run(
+                self.inner
+                    .execute_with_stdin_cancellable(command, stdin, cancel),
+            )
             .await
+            .unwrap_or_else(|| Err(exec_off()))
     }
 
     /// Start and run apart where the transport can, so that closing the latch
-    /// drops a start and cancels a run.
+    /// drops a start and cancels a run. Where it cannot, the whole request is
+    /// abandoned like any other.
     async fn execute_streaming(
         &mut self,
         command: &str,
@@ -261,15 +259,10 @@ where
         if let Some(running) = self.start_exec(command, stdin).await? {
             return running.run(cancel, sink).await;
         }
-        if self.latch.is_closed() {
-            return Err(exec_off());
-        }
-        let inner = &mut self.inner;
         self.latch
-            .cancel_on_close(cancel, |cancel| {
-                inner.execute_streaming(command, stdin, cancel, sink)
-            })
+            .run(self.inner.execute_streaming(command, stdin, cancel, sink))
             .await
+            .unwrap_or_else(|| Err(exec_off()))
     }
 
     async fn start_exec(

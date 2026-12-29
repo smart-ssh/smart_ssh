@@ -1749,4 +1749,6 @@ async fn test_file_transfer_only_saved_during_the_probes_stops_them() {
         }
     );
     assert_eq!(requests.lock().unwrap().as_slice(), ["uname -a"]);
+    // The session keeps the latch of the connect: a later close reaches it.
+    assert!(session.transport.exec_latch().is_closed());
 }

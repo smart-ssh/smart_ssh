@@ -1921,3 +1921,7 @@ mod decorator_sites;
 mod tests_activity;
 mod tests_host_key_hop_name;
 mod tests_reconnect_refusal;
+
+/// Issue #2337: reconnect, profile save and terminal open.
+#[cfg(test)]
+mod file_transfer_only;

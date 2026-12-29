@@ -169,8 +169,6 @@ pub async fn open_shell_in_start_directory(
     // SFTP-Kanal selbst, und der Hinweis soll nur verbraucht werden, wenn es
     // überhaupt ein Terminal gibt, das ihn auslöst.
     let (command, missing_directory) = terminal_start(session).await;
-    // Issue #2337: nothing is written once "File transfer only" was saved.
-    let command = command.filter(|_| !session.capabilities().file_transfer_only);
     if let Some(command) = command {
         if let Err(err) = shell.write(command.as_bytes()).await {
             tracing::warn!(
@@ -465,8 +463,8 @@ mod tests {
 
     /// Issue #2337: "File transfer only" saved while the shell request waits
     /// for the transport lock: no shell is opened and nothing is written.
-    /// Counter-proof: without the re-check under the lock in `open_shell`
-    /// the shell opens and the `cd` line is written.
+    /// Counter-proof: without the latch on the session transport the shell
+    /// request goes out.
     #[tokio::test]
     async fn file_transfer_only_saved_while_the_shell_waits_for_the_lock_opens_nothing() {
         let (session, written) = session_recording(Some("/srv"), Some(stub(&["/srv"], &[]))).await;
