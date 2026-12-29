@@ -10,8 +10,10 @@
 //!
 //! A command started through `start_exec*` is not dropped but cancelled, so
 //! that its channel is ended: it is polled under the gate until the latch
-//! closes, and after that only with the cancel already sent. Every other
-//! request is abandoned.
+//! closes, and after that only with the cancel already sent. A cancel sender
+//! dropped without a cancel ends this: the command is then polled outside the
+//! gate, and what the drop means is up to the transport (SSH cancels). Every
+//! other request is abandoned.
 
 use std::future::{poll_fn, Future};
 use std::ops::DerefMut;
@@ -128,7 +130,7 @@ impl ExecLatch {
             },
         };
         // A sender dropped without a cancel is passed on as that: what it
-        // means is up to the transport.
+        // means is up to the transport. A later close cannot cancel then.
         match cancelled {
             Ok(()) => {
                 let _ = tx.send(());

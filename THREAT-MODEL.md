@@ -221,8 +221,9 @@ the proposed command or path text as is**, without redaction
   exec, pty or shell request, no SFTP start over exec, no terminal input and no
   sudo password is issued, and a request still waiting for the server is
   abandoned. The channel of an abandoned request and of a switched-off
-  terminal is closed, and a command on it is sent an interrupt signal first;
-  this holds for every dropped SSH channel, not only for this setting. What was
+  terminal is closed, and a command on it is sent an interrupt signal first
+  (an SFTP start over exec that is already in its handshake is only closed);
+  this holds for every dropped SSH session channel, not only for this setting. What was
   handed to the connection before the save may still arrive, and a command
   already started on the server is only asked to stop, not guaranteed to
   (Spec 0027). The SFTP subsystem stays usable, and a file
