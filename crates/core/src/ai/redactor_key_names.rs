@@ -5,7 +5,7 @@
 //! The ordered rule list of the redactor (`built_in_patterns`) is not touched
 //! by this pass. [`secret_spans`] runs on the **original** text, finds the byte
 //! ranges to mask and leaves the replacement to the caller, which masks the
-//! union of the rule list and these ranges (`terminal_escapes::redact_decoded`).
+//! union of the rule list and these ranges (`redactor_apply::redact_plain`).
 //! What the rule list masks therefore stays masked, whatever is found here, and
 //! a rule here can never take the anchor of a rule of the list away.
 //!

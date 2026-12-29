@@ -170,11 +170,12 @@ fn nested_single_quotes(inner: &str, levels: usize) -> String {
 /// `AutoExec` under a matching Allow rule, and a deny rule behind it wins.
 #[tokio::test]
 async fn test_adv_plain_escapes_follow_the_rules() {
+    // `*` also covers the program `find` starts, which `find *` does not.
     let cases = [
         ("echo *", "echo a\\ b".to_string()),
         ("echo *", "echo 'it'\\''s'".to_string()),
-        ("find *", "find . -exec ls {} \\;".to_string()),
-        ("find *", "find /tmp -name x -exec cat {} \\;".to_string()),
+        ("*", "find . -exec ls {} \\;".to_string()),
+        ("*", "find /tmp -name x -exec cat {} \\;".to_string()),
         ("ls *", "ls my\\ dir".to_string()),
         // bash prints "; rm -rf /" here, it runs no rm.
         ("echo *", "echo \\; rm -rf /".to_string()),

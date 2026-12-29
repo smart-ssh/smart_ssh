@@ -791,6 +791,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn program_started_by_git_find_or_ssh_is_not_covered_by_a_suggestion() {
+        for (plain, starts_prog) in [
+            ("git pull x", "git pull --upload-pack=prog x"),
+            ("find /srv -name x", "find /srv -name x -exec prog {} +"),
+            ("ssh host uptime", "ssh host -oProxyCommand=prog uptime"),
+        ] {
+            for (command, auto) in [(plain, true), (starts_prog, false)] {
+                let r = run(vec![], command, Scope::Global, &none).await;
+                assert!(!r.suggestions.is_empty(), "{command}");
+                for s in &r.suggestions {
+                    assert_eq!(s.verdict.auto_exec, auto, "{command}");
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn escalation_makes_verdict_still_ask() {
         let esc = |_: &str| Some("FILTER_RED_RISK_REQUIRES_CONFIRM");
         let r = run(vec![], "ls /tmp", Scope::Global, &esc).await;

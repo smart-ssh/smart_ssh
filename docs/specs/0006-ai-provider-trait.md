@@ -148,7 +148,12 @@ Regeln:
   Antworten entfernt; U+2028/U+2029 werden im Detail zu einem Zeilenumbruch, in
   Titeln und Antworten zu einem Leerzeichen. Redigiert wird zuerst der Text ohne
   Steuerzeichen und danach noch einmal das Ergebnis ohne diese Zeichen, sodass
-  das Entfernen keine Maskierung aufhebt. Ein Text nur aus solchen Zeichen
+  das Entfernen keine Maskierung aufhebt. Aus Steuersequenzen (z. B. Farbcodes)
+  werden nur die Steuerzeichen entfernt, ihr druckbarer Rest bleibt sichtbar;
+  Geheimnisse, die eine erkannte Steuersequenz (CSI, Zeichenketten-Sequenzen
+  wie OSC, sonstige ESC-Folgen) oder ein Steuerzeichen unterbricht, werden
+  zusätzlich maskiert, soweit die Muster oder die bekannten Geheimniswerte sie
+  ohne diese Zeichen erkennen. Für nicht erkannte Folgen gilt das nicht. Ein Text nur aus solchen Zeichen
   bleibt ein gültiger, ggf. leerer Hinweis bzw. eine gültige Rückfrage. Ein
   gekürzter Text wird nach Unicode-Zeichen (Codepoints) gekürzt, nie mitten in
   einem Ersatzpaar; zusammengesetzte Emoji (z. B. mit Hautton oder Flaggen)

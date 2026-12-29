@@ -151,3 +151,28 @@ async fn failed_open_sends_no_remove() {
     assert!(result.is_err());
     assert!(removes.is_empty(), "{removes:?}");
 }
+
+/// Issue #2270: an open of either writer that the server answers with a
+/// failure is a refusal, not a request without an answer.
+#[tokio::test]
+async fn test_2270_an_answered_failure_of_a_writer_open_is_a_refusal() {
+    let (client, server) = tokio::io::duplex(4096);
+    let server = spawn_server(server, false, true);
+    let (stream, tap) = crate::sftp_tap::tap(client, None);
+    let inner = RusshSftpClient::new(stream).await.unwrap();
+    let mut session = RusshSftpSession::new(inner, SessionProbe(Weak::new()), tap);
+    let rewrite = session.create_file_writer("/tmp/backup").await.map(drop);
+    let create = session
+        .create_file_exclusive_writer("/tmp/backup")
+        .await
+        .map(drop);
+    for result in [rewrite, create] {
+        let err = result.unwrap_err();
+        assert!(err.is_refused_open(), "{err:?}");
+    }
+    drop(session);
+    tokio::time::timeout(std::time::Duration::from_secs(10), server)
+        .await
+        .unwrap()
+        .unwrap();
+}

@@ -736,6 +736,7 @@
     "SESSION_NOT_FOUND": "Deze sessie is niet meer geopend. Open haar opnieuw vanuit de serverlijst.",
     "SSH_SFTP_ALREADY_EXISTS": "Er bestaat al een bestand of map met deze naam",
     "SSH_SFTP_TREE_CHANGED": "De map is tijdens de actie gewijzigd (een map erin is vervangen); de actie is daar gestopt. Controleer de map en voer de actie daarna opnieuw uit",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Met verhoogde rechten wordt een map alleen geüpload naar een plek waar geen andere gebruiker kan schrijven. Een andere gebruiker kan schrijven in de bestemming, in een map daarin of daarboven, het pad loopt via een koppeling of de doelgebruiker kon niet worden bepaald. Er is geen bestand geüpload. Kies een andere bestemming of upload zonder verhoogde rechten",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Het bestand is groter dan de opgegeven grootte (bijv. een speciaal bestand onder /proc); de back-up is afgebroken en het bestand is niet gewijzigd",
     "LEFTOVER_ON_SERVER_one": "{{error}}. Een tijdelijke kopie kon niet worden verwijderd en staat mogelijk nog op de server: {{paths}}. Controleer haar en verwijder haar daarna zelf.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Tijdelijke kopieën konden niet worden verwijderd en staan mogelijk nog op de server: {{paths}}. Controleer ze en verwijder ze daarna zelf.",
@@ -1242,6 +1243,7 @@
       "folderBody": "bestaat al als map en kan niet worden vervangen."
     },
     "folderUpload": {
+      "notPrivateEntry": "niet geüpload: een andere gebruiker kan in de map ervan of een bovenliggende map schrijven, of het pad loopt via een koppeling",
       "conflictTitle": "Bestanden in de map overschrijven?",
       "conflictBody": "Uploaden van “{{name}}” zou deze {{count}} bestanden op de server overschrijven. Er wordt niets overschreven zonder uw bevestiging.",
       "summaryTitle": "Map uploaden: “{{name}}”",

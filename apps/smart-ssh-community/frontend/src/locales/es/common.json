@@ -738,6 +738,7 @@
     "SESSION_NOT_FOUND": "Esta sesión ya no está abierta. Ábrela de nuevo desde la lista de servidores.",
     "SSH_SFTP_ALREADY_EXISTS": "Ya existe un archivo o carpeta con este nombre",
     "SSH_SFTP_TREE_CHANGED": "La carpeta cambió mientras se ejecutaba la acción (se sustituyó una carpeta dentro); se detuvo ahí. Revisa la carpeta y vuelve a ejecutar la acción",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Con derechos elevados, una carpeta solo se sube donde ningún otro usuario pueda escribir. Otro usuario puede escribir en el destino, en una carpeta dentro de él o por encima de él, la ruta pasa por un enlace o no se pudo determinar el usuario de destino. No se subió ningún archivo. Elija otro destino o suba sin derechos elevados",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "El archivo es mayor que su tamaño declarado (p. ej. un archivo especial bajo /proc); se canceló la copia de seguridad y el archivo no se modificó",
     "LEFTOVER_ON_SERVER_one": "{{error}}. No se pudo eliminar una copia temporal y puede que siga en el servidor: {{paths}}. Compruébala y elimínala tú mismo.",
     "LEFTOVER_ON_SERVER_many": "{{error}}. No se pudieron eliminar copias temporales y puede que sigan en el servidor: {{paths}}. Compruébalas y elimínalas tú mismo.",
@@ -1253,6 +1254,7 @@
       "folderBody": "ya existe como carpeta y no se puede reemplazar."
     },
     "folderUpload": {
+      "notPrivateEntry": "no se ha subido: otro usuario puede escribir en la carpeta de este elemento o en una superior, o la ruta pasa por un enlace",
       "conflictTitle": "¿Sobrescribir archivos de la carpeta?",
       "conflictBody": "Subir “{{name}}” sobrescribiría estos {{count}} archivos en el servidor. No se sobrescribe nada si no lo confirma.",
       "summaryTitle": "Subida de carpeta: “{{name}}”",
