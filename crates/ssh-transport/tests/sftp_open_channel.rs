@@ -193,13 +193,12 @@ async fn test_cancelled_open_before_the_channel_confirmation_closes_the_channel(
     );
 }
 
-/// The open task has already handed the confirmed channel over, but the
-/// caller is cancelled before it picks it up: the channel must still be
-/// closed. The caller is polled once (so the task starts) and then not at
-/// all until the confirmation has long arrived; the runtime has one thread,
-/// so the task runs in that gap while the caller cannot.
+/// The confirmation has arrived, but the caller drops the open without
+/// polling it again: the drop path finishes the open and closes the channel.
+/// The runtime has one thread, so the connection delivers the confirmation
+/// while the caller does not run the open.
 #[tokio::test(flavor = "current_thread")]
-async fn test_cancel_after_the_hand_over_closes_the_channel() {
+async fn test_abandoned_open_with_a_delivered_confirmation_closes_the_channel() {
     let server = RunningTestServer::start().await;
     let mut transport = connect_trusted(&server).await;
     arm(&mut transport, "slow-open 1").await;
@@ -220,8 +219,7 @@ async fn test_cancel_after_the_hand_over_closes_the_channel() {
             "the server never saw the request"
         );
         // Not polling `open` here: wait until the server has sent the
-        // confirmation, then give the one-thread runtime time to deliver it
-        // to the task, which hands the channel over.
+        // confirmation, then give the one-thread runtime time to deliver it.
         assert!(
             signals
                 .open_confirmed
@@ -230,14 +228,14 @@ async fn test_cancel_after_the_hand_over_closes_the_channel() {
             "the server never confirmed the open"
         );
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        // `open` is dropped without having read the hand-over.
+        // `open` is dropped without having read the confirmation.
     }
     assert!(
         signals
             .channel_closed
             .raised_within(std::time::Duration::from_secs(10))
             .await,
-        "the handed-over channel was left open"
+        "the confirmed channel was left open"
     );
 }
 

@@ -1191,6 +1191,10 @@ impl Handler for TestHandler {
             let _ = session.close(channel);
             return Ok(());
         }
+        // Its close is observable (`channel_closed`).
+        if command == "flood-unread" {
+            self.close_watched.insert(channel);
+        }
         answer_exec(channel, &command, session)
     }
 
@@ -1795,6 +1799,9 @@ fn answer_exec(
     // Issue #2337: more messages than a russh channel buffers (100), and the
     // channel stays open: a client that does not read them stalls its
     // connection.
+    if command == "stay-open" {
+        return Ok(());
+    }
     if command == "flood-unread" {
         for _ in 0..300 {
             session.data(channel, b"F".to_vec())?;

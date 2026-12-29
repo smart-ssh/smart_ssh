@@ -210,9 +210,11 @@ struct StalledConnection {
 /// enough other channels that closing them fills the connection's queue.
 async fn stall_on_an_unread_command(server: &RunningTestServer) -> StalledConnection {
     let mut transport = connect_trusted(server).await;
+    // The unread command stops at its first byte when it is run.
+    transport.set_max_output_bytes(1);
     let mut others = Vec::new();
     for _ in 0..8 {
-        others.push(start(&mut transport, "never-ending").await);
+        others.push(start(&mut transport, "stay-open").await);
     }
     let unread = start(&mut transport, "flood-unread").await;
     // Stalled once a further request gets no answer any more.
@@ -265,6 +267,45 @@ async fn test_cancelling_an_unread_command_does_not_stall_the_connection() {
         .expect("the cancel hung")
         .expect("cancelled");
     assert!(outcome.cancelled);
+    assert_usable(&mut stalled.transport).await;
+}
+
+#[tokio::test]
+async fn test_the_output_cap_on_an_unread_command_does_not_stall_the_connection() {
+    let server = RunningTestServer::start().await;
+    let mut stalled = stall_on_an_unread_command(&server).await;
+    let (_cancel, cancelled) = tokio::sync::oneshot::channel();
+    let (sink, _rx) = exec_output_channel();
+    let outcome = tokio::time::timeout(WAIT, stalled.unread.run(cancelled, sink))
+        .await
+        .expect("the stop at the cap hung")
+        .expect("capped");
+    assert!(outcome.output.truncated);
+    assert_usable(&mut stalled.transport).await;
+}
+
+/// The run is dropped while its close requests still wait for room in the
+/// queue: the channel is closed all the same.
+#[tokio::test]
+async fn test_an_abandoned_cancel_still_closes_the_channel() {
+    let server = RunningTestServer::start().await;
+    let mut stalled = stall_on_an_unread_command(&server).await;
+    let (cancel, cancelled) = tokio::sync::oneshot::channel();
+    cancel.send(()).unwrap();
+    let (sink, _rx) = exec_output_channel();
+    {
+        let run = stalled.unread.run(cancelled, sink);
+        tokio::select! {
+            biased;
+            outcome = run => panic!("the queue had room: {:?}", outcome.map(|o| o.cancelled)),
+            () = std::future::ready(()) => {}
+        }
+    }
+    assert_raised(
+        &server.sftp_open_signals.channel_closed,
+        "the abandoned cancel left the channel open",
+    )
+    .await;
     assert_usable(&mut stalled.transport).await;
 }
 

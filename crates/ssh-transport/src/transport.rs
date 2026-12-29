@@ -725,9 +725,10 @@ impl RusshTransport {
 impl RusshTransport {
     /// Body of `open_sftp`. The caller's deadline (or [`SFTP_OPEN_BACKSTOP`])
     /// cuts this future off at any await point. The server-side channel is
-    /// closed however the open ends: [`CloseOnDrop`] covers it from the open
-    /// task's hand-over until it becomes the tap's stream, and the tap's
-    /// `HandshakeGuard` covers it from there until the SFTP handshake
+    /// closed however the open ends: an abandoned channel open is finished and
+    /// closed by [`open_session`]'s drop path, [`CloseOnDrop`] covers the
+    /// channel from the open's end until it becomes the tap's stream, and the
+    /// tap's `HandshakeGuard` covers it from there until the SFTP handshake
     /// succeeds. After that the session owns it.
     async fn open_sftp_inner(&mut self) -> Result<Box<dyn SftpSession>, SshError> {
         let mut channel = open_session(&self.handle, self.spawner.as_ref())

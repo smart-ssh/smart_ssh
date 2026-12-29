@@ -113,8 +113,8 @@ impl CloseOnDrop {
         }
     }
 
-    /// For a command channel: a drop also sends the interrupt signal, so a
-    /// running command is asked to stop.
+    /// For a command channel: closing it ([`Self::end`] or a drop) sends the
+    /// interrupt signal first, so a running command is asked to stop.
     pub(crate) fn interrupt_on_drop(&mut self) {
         self.interrupt = true;
     }
