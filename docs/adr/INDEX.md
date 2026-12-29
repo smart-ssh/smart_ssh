@@ -189,3 +189,4 @@
 | 0183 | Elevated recursive operations: pinning the folders above the selected entry | Accepted | [0183-elevated-parent-pin-decisions.md](0183-elevated-parent-pin-decisions.md) |
 | 0186 | Native notifications for waiting requests on Linux and Windows: decisions the issue left open | Accepted | [0186-native-pending-request-notifications-decisions.md](0186-native-pending-request-notifications-decisions.md) |
 | 0188 | AI file actions: which paths run automatically and how rules match them | Accepted | [0188-ai-file-action-path-matching.md](0188-ai-file-action-path-matching.md) |
+| 0190 | Send-time redaction of fence-escaped text | Accepted | [0190-send-time-redaction-of-fence-escaped-text.md](0190-send-time-redaction-of-fence-escaped-text.md) |
