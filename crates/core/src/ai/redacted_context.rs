@@ -282,12 +282,12 @@ const FENCE_ESCAPE_DEPTH: usize = 3;
 /// prefixes of a piece, so it skips up to `MAX_RULE_TEXT - 1` characters.
 const MAX_RULE_TEXT: usize = 64;
 
-/// The first place in `text` of the whole `piece`, however far off. Only if it
-/// occurs nowhere: the first place of its longest shortened prefix (see
-/// [`MAX_RULE_TEXT`]) that occurs close by, looked for in a growing window so
-/// that a prefix close by does not cost a scan of the whole text for every
-/// length. A short prefix such as a line break would otherwise match inside a
-/// long masked block in front of the piece.
+/// The first place in `text` of the whole `piece`, however far off: a short
+/// prefix such as a line break would otherwise match inside a long masked
+/// block in front of it. Only if the whole piece occurs nowhere: the first
+/// place of its longest shortened prefix (see [`MAX_RULE_TEXT`]) that occurs
+/// close by, looked for in a growing window so that a prefix close by does not
+/// cost a scan of the whole text for every length.
 fn find_piece<'p>(text: &str, piece: &'p str) -> Option<(&'p str, usize)> {
     if let Some(at) = text.find(piece) {
         return Some((piece, at));
@@ -820,6 +820,37 @@ mod tests {
                 "{input:?}"
             );
         }
+    }
+
+    #[test]
+    fn test_question_and_options_are_redacted_in_their_decoded_view() {
+        let redactor = DefaultOutputRedactor::with_extra_patterns(vec![regex::Regex::new(
+            &regex::escape("p&<s>ecret_x9"),
+        )
+        .unwrap()]);
+        let escaped = "p&amp;&lt;s&gt;ecret_x9";
+        let history = vec![ChatMessage {
+            role: Role::Assistant,
+            content: MessageContent::Question {
+                question_id: uuid::Uuid::nil(),
+                question: format!("use {escaped}?"),
+                options: vec![crate::profiles::AskUserOption {
+                    label: format!("yes {escaped}"),
+                    description: Some(format!("with {escaped}")),
+                }],
+                multi_select: false,
+            },
+        }];
+        let out = reapply_redaction_for_send(history, &redactor);
+        let MessageContent::Question {
+            question, options, ..
+        } = &out[0].content
+        else {
+            panic!("expected question");
+        };
+        assert_eq!(question, "use [REDACTED]?");
+        assert_eq!(options[0].label, "yes [REDACTED]");
+        assert_eq!(options[0].description.as_deref(), Some("with [REDACTED]"));
     }
 
     #[test]

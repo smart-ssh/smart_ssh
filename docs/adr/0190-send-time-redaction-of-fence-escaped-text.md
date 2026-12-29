@@ -1,4 +1,4 @@
-# 0190: Send-time redaction of fence-escaped text
+# ADR 0190 — Send-time redaction of fence-escaped text
 
 ## Status
 
