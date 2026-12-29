@@ -561,10 +561,14 @@ async fn test_reconnect_masks_retained_value_containing_new_sudo_whole() {
 #[tokio::test]
 async fn test_redactor_built_without_retained_value_does_not_unmask_it() {
     let (manager, session) = deleted_server_session("session-pw");
-    session
-        .redactor
-        .add_secret_values(&[SecretString::from("abc123".to_string())]);
-    rebuild_without_row(&manager, &session, "lead gh abc123 ef tail", None).await;
+    // The longer value is retained after the shorter one it contains, and is
+    // still masked first.
+    for value in ["abc", "abc123"] {
+        session
+            .redactor
+            .add_secret_values(&[SecretString::from(value.to_string())]);
+        rebuild_without_row(&manager, &session, "lead gh abc123 ef tail", None).await;
+    }
 
     session.swap_redactor(Box::new(DefaultOutputRedactor::new()));
     assert_masked(&session, "abc123");

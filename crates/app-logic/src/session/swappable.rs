@@ -44,8 +44,8 @@ pub struct SwappableRedactor {
     /// They survive a reconnect (the swap only replaces `inner`) and are
     /// masked before the pattern-based redactor runs.
     literal_secrets: std::sync::RwLock<Vec<Vec<u8>>>,
-    /// Issue #2105: values that left `literal_secrets` for the pattern
-    /// redactor. Never shrinks: every later rebuild and reconnect adds them to
+    /// Issue #2105: values kept out of `literal_secrets` in favour of the
+    /// pattern redactor (removed from it, or never added). Never shrinks: every later rebuild and reconnect adds them to
     /// its patterns, and they are also masked byte-wise *after* the pattern
     /// redactor, so a redactor built without them cannot unmask them.
     retained_secrets: std::sync::RwLock<Vec<secrecy::SecretString>>,
@@ -135,8 +135,8 @@ impl SwappableRedactor {
             .collect()
     }
 
-    /// Moves `secrets` from the literal set to the retained set (the caller
-    /// covers them by the pattern redactor first).
+    /// Adds `secrets` to the retained set and removes any of them from the
+    /// literal set (the caller covers them by the pattern redactor first).
     pub fn retain_as_patterns(&self, secrets: &[secrecy::SecretString]) {
         use secrecy::ExposeSecret;
         let mut retained = write_tolerating_poison(&self.retained_secrets);
