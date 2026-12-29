@@ -9,7 +9,8 @@
 //! characters are cut before the first pass, so the printable rest of an escape
 //! sequence stays visible. On top of the two passes, what the patterns and
 //! literals find on further views of the raw text is masked: as received, with
-//! each escape sequence read as a space and read as absent, each also without
+//! escape sequences removed (once leaving a space for each one other than a
+//! complete SGR or erase sequence, once leaving nothing), each also without
 //! control characters and reshaped. The further views are applied to the result
 //! of the two passes, never before them, so they can only add masking.
 
@@ -17,12 +18,11 @@ use regex::Regex;
 
 use super::redactor::{PatternRule, REDACTED_PLACEHOLDER};
 use super::redactor_apply::{
-    absorb_regex, literal_value_spans, mask_literal_values_tracked, redact_plain,
+    absorb_tracked, compose, literal_value_spans, mask_literal_values_tracked, redact_plain,
 };
 use super::redactor_key_names::secret_spans;
 use super::terminal_escapes::{
-    has_introducer, identity_view, strip_view, touches, track, union_tracked, view_ranges, Origin,
-    TextView, ViewRanges,
+    has_introducer, identity_view, strip_view, touches, view_ranges, Origin, TextView, ViewRanges,
 };
 
 /// What a text shown to the user (and stored) keeps of its characters: no
@@ -48,10 +48,7 @@ impl State {
 
     /// Takes over the result of a step on `self.text`.
     fn apply(&mut self, (text, origin): (String, Vec<Option<Origin>>)) {
-        self.origin = origin
-            .into_iter()
-            .map(|o| o.and_then(|(i, copied)| self.origin[i].map(|(at, c)| (at, c || copied))))
-            .collect();
+        self.origin = compose(&self.origin, origin);
         self.text = text;
     }
 
@@ -96,17 +93,14 @@ pub(super) fn redact_display(
     known: &[&[u8]],
 ) -> String {
     let rules: Vec<_> = patterns.iter().map(|r| (&r.regex, r.replacement)).collect();
-    let spans = |text: &str| {
-        let mut spans = secret_spans(text, literals);
-        spans.extend(literal_value_spans(text, known));
-        spans
-    };
 
     let shown: String = raw.chars().filter(|&c| keeps_in_display_text(c)).collect();
     let mut state = State::new(&shown);
     let redact = |state: &mut State| {
         state.apply(mask_literal_values_tracked(&state.text, known));
-        let found = spans(&state.text);
+        // Not the known values: they are masked already, and a second search
+        // would find them inside placeholders.
+        let found = secret_spans(&state.text, literals);
         state.apply(redact_plain(state.text.clone(), &rules, &found, true));
     };
     redact(&mut state);
@@ -130,7 +124,11 @@ pub(super) fn redact_display(
         matched,
         extra,
         unreadable,
-    } = view_ranges(&views, &rules, &spans);
+    } = view_ranges(&views, &rules, &|text: &str| {
+        let mut spans = secret_spans(text, literals);
+        spans.extend(literal_value_spans(text, known));
+        spans
+    });
 
     // Where each byte of `shown` sits in `raw`.
     let at = reshaped(&identity_view(raw), &filtered).raw;
@@ -158,8 +156,5 @@ pub(super) fn redact_display(
     if !added {
         return state.text;
     }
-    let absorb = [(absorb_regex(), REDACTED_PLACEHOLDER)];
-    let pass = track(&text, &absorb);
-    let none = vec![false; text.len()];
-    union_tracked(&pass, &none, &none, REDACTED_PLACEHOLDER).0
+    absorb_tracked(&text).0
 }

@@ -219,4 +219,21 @@ mod tests {
         assert!(!shown.contains("value42"), "{shown:?}");
         assert!(!shown.contains("pw1234"), "{shown:?}");
     }
+
+    /// Issue #2362: an added value that also stands inside the placeholder is
+    /// not searched a second time in masked text. That would break the
+    /// placeholder up and leave the token characters next to it readable.
+    #[test]
+    fn test_display_text_redaction_does_not_search_known_values_in_placeholders() {
+        let redactor = SwappableRedactor::new(Box::new(DefaultOutputRedactor::new()));
+        redactor.add_secret_values(&[SecretString::from("ACT".to_string())]);
+        let text = "x Zm9vACTcXV4 y";
+        let shown = redactor.redact_display_text(text, &Some, &[]);
+        assert!(
+            !shown.contains("Zm9v") && !shown.contains("cXV4"),
+            "{shown:?}"
+        );
+        // The same as two plain redactions of the text.
+        assert_eq!(shown, redactor.redact_text(&redactor.redact_text(text)));
+    }
 }

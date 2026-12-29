@@ -773,7 +773,8 @@ are removed, the line and paragraph separators U+2028/U+2029 become a line break
 again. Only control characters are cut, so the printable rest of an escape
 sequence stays visible. What the redaction finds on the text as received and with
 recognised escape sequences read as absent or as a space is masked on top of these
-two passes, so such a sequence inside a secret does not hide it. These further
+two passes, so such a sequence inside a secret does not hide it, unless several sequences in
+it need different readings. These further
 views only add masking. A secret split by something that is not recognised as an
 escape sequence, or by a sequence whose printable rest no view removes, can stay
 visible. Lengths are capped last, so the text

@@ -64,16 +64,16 @@ pub(super) fn redact_plain(
     if !with_origin {
         return (absorb_fragments_next_to_placeholders(&joined), Vec::new());
     }
-    let absorb = [(absorb_regex(), REDACTED_PLACEHOLDER)];
-    let pass = track(&joined, &absorb);
-    let none = vec![false; joined.len()];
-    let (absorbed, at) = union_tracked(&pass, &none, &none, REDACTED_PLACEHOLDER);
+    let (absorbed, at) = absorb_tracked(&joined);
     let origin = compose(&origin, at);
     (absorbed, origin)
 }
 
 /// The origin after two steps: `second` points into the output of `first`.
-fn compose(first: &[Option<Origin>], second: Vec<Option<Origin>>) -> Vec<Option<Origin>> {
+pub(super) fn compose(
+    first: &[Option<Origin>],
+    second: Vec<Option<Origin>>,
+) -> Vec<Option<Origin>> {
     second
         .into_iter()
         .map(|o| o.and_then(|(i, copied)| first[i].map(|(at, c)| (at, c || copied))))
@@ -130,18 +130,23 @@ fn mask_values(
 }
 
 /// Every place where one of `values` stands in `text`, overlapping ones
-/// included, as spans for the second pass.
+/// included, as spans for the second pass. Overlapping places of one value are
+/// one span, so a repetitive value does not cost quadratic masking time.
 pub(super) fn literal_value_spans(text: &str, values: &[impl AsRef<[u8]>]) -> Vec<Span> {
-    let mut spans = Vec::new();
+    let mut spans: Vec<Span> = Vec::new();
     for value in values {
         let value = value.as_ref();
         if value.is_empty() {
             continue;
         }
+        let first = spans.len();
         for (start, window) in text.as_bytes().windows(value.len()).enumerate() {
             if window == value {
                 let range = whole_chars(text.as_bytes(), start..start + value.len());
-                spans.push(Span::new(range.start, range.end));
+                match spans[first..].last_mut() {
+                    Some(last) if range.start < last.hi => last.hi = last.hi.max(range.end),
+                    _ => spans.push(Span::new(range.start, range.end)),
+                }
             }
         }
     }
@@ -220,8 +225,16 @@ fn absorb_fragments_next_to_placeholders(text: &str) -> String {
         .into_owned()
 }
 
+/// [`absorb_fragments_next_to_placeholders`] with the origin of every byte.
+pub(super) fn absorb_tracked(text: &str) -> (String, Vec<Option<Origin>>) {
+    let absorb = [(absorb_regex(), REDACTED_PLACEHOLDER)];
+    let pass = track(text, &absorb);
+    let none = vec![false; text.len()];
+    union_tracked(&pass, &none, &none, REDACTED_PLACEHOLDER)
+}
+
 /// The placeholder together with the token characters around it.
-pub(super) fn absorb_regex() -> &'static Regex {
+fn absorb_regex() -> &'static Regex {
     static ABSORB: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     ABSORB.get_or_init(|| {
         Regex::new(r"[A-Za-z0-9+/.~-]*\[REDACTED\][A-Za-z0-9+/=._~-]*")

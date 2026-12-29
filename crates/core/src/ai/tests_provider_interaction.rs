@@ -769,3 +769,18 @@ fn a_control_character_after_a_fixed_length_token_does_not_hide_it() {
         assert!(!text.contains(tail), "{text:?}");
     }
 }
+
+/// The second of the two plain passes masks what only shows after the first
+/// one has written its placeholder; no further view runs on such a plain text.
+#[test]
+fn the_second_pass_over_a_provider_text_masks_more_than_the_first() {
+    let raw = "tokenBearer  : \"postgres://\"postgres://";
+    assert_eq!(
+        DefaultOutputRedactor::new().redact_text(raw),
+        "tokenBearer  : [REDACTED]://"
+    );
+    assert_eq!(
+        checked_detail(raw),
+        ("tokenBearer  : [REDACTED]".into(), true)
+    );
+}
