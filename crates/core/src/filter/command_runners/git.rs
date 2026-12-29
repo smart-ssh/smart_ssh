@@ -93,7 +93,6 @@ const COMMAND_VARIABLES: &[&str] = &[
 /// the subcommand (`--upload-pack`, `rebase --exec`), `submodule foreach`,
 /// `bisect run` and `ext::` URLs.
 pub(super) fn git(words: &Words, found: &mut Found) {
-    found.own_rule = true;
     let len = words.len();
     let mut i = 1;
     while i < len {
@@ -163,13 +162,13 @@ fn setting_commands(setting: &str, found: &mut Found) {
             .iter()
             .any(|section| key.starts_with(section))
         {
-            found.code(command);
+            found.own_code(command);
             return;
         }
     }
     // Any other alias is a git command line, its options included.
     if key.starts_with("alias.") {
-        found.code(format!("git {value}"));
+        found.own_code(format!("git {value}"));
     }
     let named = |section: &str, keys: &[&str]| {
         key.strip_prefix(section)
@@ -181,7 +180,7 @@ fn setting_commands(setting: &str, found: &mut Found) {
         || key.starts_with("pager.")
         || NAMED_COMMAND_KEYS.iter().any(|(s, keys)| named(s, keys))
     {
-        found.code(value);
+        found.own_code(value);
     }
     let unreadable = UNREADABLE_KEYS.contains(&key.as_str())
         || (key.starts_with("protocol.") && key.ends_with(".allow"))
@@ -208,11 +207,11 @@ fn subcommand(words: &Words, at: usize, found: &mut Found) {
             while words.text(from).starts_with('-') {
                 from += 1;
             }
-            found.code(words.joined(from, len));
+            found.own_code(words.joined(from, len));
             return;
         }
         ("bisect", "run") => {
-            found.code(words.raw(next + 1, len));
+            found.own_code(words.raw(next + 1, len));
             return;
         }
         _ => {}
@@ -256,7 +255,7 @@ fn subcommand(words: &Words, at: usize, found: &mut Found) {
             _ => text,
         };
         if let Some(url) = url.strip_prefix("ext::") {
-            found.code(url.replace("% ", " ").replace("%%", "%"));
+            found.own_code(url.replace("% ", " ").replace("%%", "%"));
         }
         if let Some(option) = text.strip_prefix("--") {
             let (option, value) = match option.split_once('=') {
@@ -266,9 +265,9 @@ fn subcommand(words: &Words, at: usize, found: &mut Found) {
             let address = name == "send-email" && ["to", "cc"].contains(&option);
             if !option.is_empty() && !address && long.iter().any(|full| full.starts_with(option)) {
                 match value {
-                    Some(value) => found.code(value),
+                    Some(value) => found.own_code(value),
                     None => {
-                        found.code(words.text(i + 1));
+                        found.own_code(words.text(i + 1));
                         i += 1;
                     }
                 }
@@ -277,10 +276,10 @@ fn subcommand(words: &Words, at: usize, found: &mut Found) {
             if let Some(at) = letters.find(|c| short.contains(c)) {
                 let value = &letters[at + 1..];
                 if value.is_empty() {
-                    found.code(words.text(i + 1));
+                    found.own_code(words.text(i + 1));
                     i += 1;
                 } else {
-                    found.code(value);
+                    found.own_code(value);
                 }
             }
         }
@@ -313,13 +312,13 @@ fn grep_pager(text: &str, found: &mut Found) {
     if let Some(long) = text.strip_prefix("--") {
         if let Some((option, pager)) = long.split_once('=') {
             if option.len() > 1 && "open-files-in-pager".starts_with(option) {
-                found.code(pager);
+                found.own_code(pager);
             }
         }
     } else if let Some((flags, pager)) = text.strip_prefix('-').and_then(|t| t.split_once('O')) {
         // `-eFOO`, `-fO`: the letters after such an option are its value.
         if !flags.contains(['e', 'f', 'm', 'A', 'B', 'C']) {
-            found.code(pager);
+            found.own_code(pager);
         }
     }
 }
@@ -334,8 +333,7 @@ pub(super) fn variables(words: &Words, git: usize, found: &mut Found) {
             continue;
         };
         if COMMAND_VARIABLES.contains(&name) {
-            found.own_rule = true;
-            found.code(value);
+            found.own_code(value);
         }
         found.unsure_if(
             name.starts_with("GIT_CONFIG") || name == "GIT_TEMPLATE_DIR" || name == "GIT_EXEC_PATH",

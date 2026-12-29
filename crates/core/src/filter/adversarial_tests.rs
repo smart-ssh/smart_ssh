@@ -1669,6 +1669,7 @@ mod arithmetic;
 mod background_redirection;
 mod carriage_return;
 mod env_assignments;
+mod find_and_ssh_started_programs;
 mod git_started_programs;
 mod shell_lexing;
 mod sudo_options;

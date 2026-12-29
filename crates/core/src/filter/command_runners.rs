@@ -10,6 +10,7 @@
 //! (`env`, `timeout`, `systemd-run`, …) are stripped as prefixes instead
 //! (`prefix_strip`); this module reads the forms that are left after that.
 
+mod find;
 mod git;
 mod languages;
 mod parallel;
@@ -76,8 +77,9 @@ const SENDS_KEYS: &str = "tmux/screen schickt Tastatureingaben an eine Sitzung; 
                           ausgeführt wird, ist nicht sicher prüfbar";
 const FOREIGN_SYNTAX: &str =
     "cmd/PowerShell-Kommandozeile folgt eigenen Regeln und ist nicht sicher zerlegbar";
-const NEEDS_OWN_RULE: &str = "git startet wegen einer Option, einer Einstellung oder eines \
-                              Remote-Helfers ein Programm, für das keine Regel gilt";
+const NEEDS_OWN_RULE: &str =
+    "git, find oder ssh startet wegen einer Option, einer Einstellung oder eines \
+     Remote-Helfers ein Programm, für das keine Regel gilt";
 const ENCODED: &str = "PowerShell-Code ist kodiert übergeben (-EncodedCommand) und nicht \
                        sicher prüfbar";
 
@@ -95,9 +97,9 @@ pub(crate) struct RunnerCommands {
 impl RunnerCommands {
     /// Why the call needs at least `Confirm`, once its codes were evaluated
     /// (`traces`, one per code): the reasons in `unsure`, and a code without
-    /// the rule of its own it needs. A program git starts because of an option,
-    /// a setting or a remote helper is not what a rule for `git pull *`
-    /// names, so no rule matching that program stays a `Confirm` here. A
+    /// the rule of its own it needs. A program that git, `find -exec` or an
+    /// option of ssh starts is not what a rule for `git pull *` or
+    /// `find /srv *` names, so no rule matching it stays a `Confirm` here. A
     /// code left out as reachable has no trace and counts as unmatched.
     pub(super) fn confirm_reasons(&self, traces: &[EvaluationTrace]) -> Vec<&'static str> {
         let evaluated = self.codes.iter().zip(traces);
@@ -133,6 +135,12 @@ pub(crate) fn runner_commands(forms: &[String]) -> RunnerCommands {
                 result.unsure.push(reason);
             }
         }
+        for code in &found.own_rule {
+            let key = code_key(code);
+            if !code.trim().is_empty() && !result.own_rule.contains(&key) {
+                result.own_rule.push(key);
+            }
+        }
         for code in found.codes {
             if code.trim().is_empty() {
                 continue;
@@ -140,9 +148,6 @@ pub(crate) fn runner_commands(forms: &[String]) -> RunnerCommands {
             // The form without substitutions gives the same code without
             // them; the one with them is kept, its evaluation reads both.
             let key = code_key(&code);
-            if found.own_rule && !result.own_rule.contains(&key) {
-                result.own_rule.push(key.clone());
-            }
             match keys.iter().position(|known| *known == key) {
                 Some(at) if code.len() > result.codes[at].len() => result.codes[at] = code,
                 Some(_) => {}
@@ -204,8 +209,8 @@ fn without_reachable(codes: Vec<String>) -> Vec<String> {
 /// command behind `env` or `timeout`: the rule that matches the call
 /// decides what no rule of the command does. Everything else counts as it
 /// is, a Deny or Confirm rule, the hard blacklist, a redirection or a part
-/// that cannot be analysed. What git starts needs a rule of its own, see
-/// [`RunnerCommands::confirm_reasons`].
+/// that cannot be analysed. What git, `find -exec` or an option of ssh
+/// starts needs a rule of its own, see [`RunnerCommands::confirm_reasons`].
 pub(super) fn covered_by_call(trace: &EvaluationTrace) -> Decision {
     match &trace.decision {
         Decision::Confirm { code, .. } if code == FILTER_NO_RULE_MATCHED => Decision::AutoExec,
@@ -231,13 +236,20 @@ pub(crate) fn runs_given_commands(program: &str) -> bool {
 struct Found {
     codes: Vec<String>,
     unsure: Vec<&'static str>,
-    /// Whether the rule of the call does not cover the codes.
-    own_rule: bool,
+    /// Those of the codes that the rule of the call does not cover.
+    own_rule: Vec<String>,
 }
 
 impl Found {
     fn code(&mut self, code: impl Into<String>) {
         self.codes.push(code.into());
+    }
+
+    /// A command line that needs a rule of its own.
+    fn own_code(&mut self, code: impl Into<String>) {
+        let code = code.into();
+        self.own_rule.push(code.clone());
+        self.code(code);
     }
 
     fn unsure(&mut self, reason: &'static str) {
@@ -290,6 +302,33 @@ impl Words<'_> {
         }
         self.form[self.words[from].start..self.words[to - 1].end].to_string()
     }
+}
+
+/// Whether `word` holds a variable the shell itself sets to blanks or to an
+/// earlier word (`$IFS`, `$_`), so that it adds words the text does not show.
+fn splits_into_words(word: &PrefixWord) -> bool {
+    word.expands
+        && word.text.split('$').skip(1).any(|rest| {
+            let name = rest.strip_prefix('{').unwrap_or(rest);
+            let end = name.find(|c: char| c != '_' && !c.is_ascii_alphanumeric());
+            ["IFS", "_"].contains(&&name[..end.unwrap_or(name.len())])
+        })
+}
+
+/// Whether brace expansion can happen in `word`: a `{` that belongs to no
+/// variable, with a `,` or `..` behind it (`{}` stays as it is).
+fn has_braces(word: &PrefixWord) -> bool {
+    word.expands
+        && word.text.match_indices('{').any(|(at, _)| {
+            !word.text[..at].ends_with('$')
+                && (word.text[at..].contains(',') || word.text[at..].contains(".."))
+        })
+}
+
+/// Whether brace expansion can make an option of its own out of `word`,
+/// also where it is the value of another one (`{22,-oProxyCommand=…}`).
+fn braces_may_hold_option(word: &PrefixWord) -> bool {
+    has_braces(word) && word.text.starts_with(['$', '{', '`']) && word.text.contains('-')
 }
 
 /// One option read by [`walk`]: its letter or (complete) long name, and its
@@ -469,11 +508,14 @@ fn runner_commands_of(form: &str) -> Option<Found> {
     if !COMMAND_RUNNERS.contains(&name.as_str()) {
         return None;
     }
+    if ["find", "git", "ssh"].contains(&name.as_str()) {
+        found.unsure_if(words.words.iter().any(splits_into_words));
+    }
     match name.as_str() {
         "watch" => watch(&words, &mut found),
         "su" | "runuser" => su(&words, &name, &mut found),
         "flock" | "script" => code_option_only(&words, &name, &mut found),
-        "find" => find(&words, &mut found),
+        "find" => find::find(&words, &mut found),
         "at" | "batch" => at(&words, &mut found),
         "parallel" => parallel::parallel(&words, &mut found),
         "cmd" => cmd(&words, &mut found),
@@ -772,72 +814,6 @@ fn sg(words: &Words, found: &mut Found) {
     } else {
         found.unsure(READS_STDIN);
     }
-}
-
-/// Words of a `find` expression that are not a starting point.
-fn is_find_expression(word: &str) -> bool {
-    (word.starts_with('-') && word.len() > 1) || matches!(word, "(" | ")" | "!" | ",")
-}
-
-/// `find`: the command of each `-exec`/`-execdir`/`-ok`/`-okdir` (up to `;`
-/// or `{} +`) runs directly, with `{}` standing for a found path: the
-/// starting points stand in for it. `-delete` removes what it finds, like
-/// `rm -r` on the starting points.
-fn find(words: &Words, found: &mut Found) {
-    let len = words.len();
-    let mut i = 1;
-    while i < len {
-        match words.text(i) {
-            "-H" | "-L" | "-P" => i += 1,
-            "-D" => i += 2,
-            text if text.starts_with("-O") => i += 1,
-            _ => break,
-        }
-    }
-    let first_path = i;
-    while i < len && !is_find_expression(words.text(i)) {
-        i += 1;
-    }
-    let paths = if i > first_path {
-        words.raw(first_path, i)
-    } else {
-        ".".to_string()
-    };
-    while i < len {
-        match words.text(i) {
-            "-exec" | "-execdir" | "-ok" | "-okdir" => {
-                let start = i + 1;
-                let mut end = start;
-                while end < len
-                    && words.text(end) != ";"
-                    && !(words.text(end) == "+" && end > start && words.text(end - 1) == "{}")
-                {
-                    end += 1;
-                }
-                found.code(with_paths(&words.raw(start, end), &paths));
-                i = end + 1;
-            }
-            "-delete" => {
-                found.code(format!("rm -r {paths}"));
-                i += 1;
-            }
-            _ => i += 1,
-        }
-    }
-}
-
-/// `code` with each `{}` replaced by `paths`, as long as that keeps the text
-/// within a bound of its length (and `paths` holds no `{}` itself, which
-/// would grow it at every level of nested calls).
-fn with_paths(code: &str, paths: &str) -> String {
-    let count = code.matches("{}").count();
-    if count == 0
-        || paths.contains('{')
-        || count.saturating_mul(paths.len()) > code.len().saturating_mul(2) + 4096
-    {
-        return code.to_string();
-    }
-    code.replace("{}", paths)
 }
 
 const AT_OPTIONS: OptionTable = OptionTable {

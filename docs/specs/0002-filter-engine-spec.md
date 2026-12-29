@@ -378,6 +378,34 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    aus einem angegebenen Verzeichnis (`--exec-path=…`), ist der Aufruf
    ebenfalls mindestens `Confirm`.
 
+   Dasselbe gilt für zwei weitere Fälle, in denen die Regel des Aufrufs das
+   gestartete Programm nicht nennt:
+
+   - Das Kommando von `find … -exec`, `-execdir`, `-ok` und `-okdir`: Mit
+     `Allow "find /srv *"` allein fragt `find /srv -exec ls {} +` nach, mit
+     `Allow "ls *"` dazu läuft es automatisch. `find -delete` startet kein
+     Programm und bleibt wie oben beschrieben.
+   - Ein Programm, das `ssh` wegen einer Option auf dem Rechner startet, auf
+     dem es selbst läuft: `ProxyCommand`, `LocalCommand`,
+     `KnownHostsCommand` und `XAuthLocation` hinter `-o`, in jeder
+     Schreibweise, die `ssh` annimmt. `LocalCommand` zählt auch ohne
+     `PermitLocalCommand`, weil das in der Konfigurationsdatei stehen kann;
+     der Wert `none` startet nichts. Für das entfernte Kommando
+     (`ssh host kommando`, `RemoteCommand`) entscheidet weiter die Regel des
+     `ssh`-Aufrufs.
+
+   Bei `ssh` ist außerdem mindestens `Confirm` nötig, wenn Einstellungen oder
+   Code aus einer Datei kommen, die der Filter nicht kennt: eine andere
+   Konfigurationsdatei (`-F datei`, außer `none`, `/dev/null` und
+   `/etc/ssh/ssh_config`), eine Bibliothek (`-I`, `PKCS11Provider`,
+   `SecurityKeyProvider`), `Match` und `Include` als Option, ebenso bei
+   Shell-Sonderzeichen in `ProxyJump`/`-J` oder, neben einem lokalen Programm,
+   in Host und Benutzer. Kann bei `find`, `git` oder `ssh` erst die Shell aus
+   einer Expansion eine solche Option machen (`find . -ex$X …`,
+   `find . {-exec,…}`, `ssh -o "$X" …`) oder ein Wort in mehrere zerlegen
+   (`$IFS`, `$_`), ist der Aufruf ebenfalls mindestens `Confirm`. Eine
+   Variable als Startpfad oder Wert (`find $DIR -name "$X"`) ändert nichts.
+
    Mindestens `Confirm` gilt, wo das ausgeführte Kommando nicht sicher
    bestimmbar ist: unbekannte Optionen oder Expansionen in Optionswörtern,
    Kommandos von der Standardeingabe oder aus einer Datei (`… | ssh host`,

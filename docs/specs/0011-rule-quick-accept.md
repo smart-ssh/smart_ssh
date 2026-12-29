@@ -78,7 +78,9 @@ bei dem das nicht zutrifft, oder dessen Muster sich nicht übersetzen lässt
 Umleitung, Substitution, undurchsichtige Eingabe, Risiko Rot) gelten weiter
 und werden durch eine Regel nie aufgehoben. Ein Vorschlag wie `git pull *`
 deckt auch kein Programm ab, das `git` wegen einer Option, einer Einstellung
-oder eines Remote-Helfers startet: Dafür braucht es eine eigene Regel
+oder eines Remote-Helfers startet, `find /srv *` nicht das Kommando von
+`-exec` und `ssh host *` nicht ein lokal gestartetes Programm wie das von
+`ProxyCommand`: Dafür braucht es eine eigene Regel
 (Spec 0002, Abschnitt 4.6). Ein solches Teilkommando fragt mit dem Grund
 „nicht analysierbare Eingabe“ nach, solange diese Regel fehlt.
 

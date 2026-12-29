@@ -2,7 +2,9 @@
 //! machine: `ssh`, `mosh`, `pdsh`, `kubectl`, `docker`/`podman`,
 //! `machinectl`, `ansible`.
 
-use super::{program_name, walk, Found, Walked, Words, FOREIGN_SYNTAX, READS_STDIN};
+use super::{
+    braces_may_hold_option, program_name, walk, Found, Walked, Words, FOREIGN_SYNTAX, READS_STDIN,
+};
 use crate::filter::wrapper_options::OptionTable;
 
 const SSH_OPTIONS: OptionTable = OptionTable {
@@ -12,18 +14,64 @@ const SSH_OPTIONS: OptionTable = OptionTable {
     long: &[],
 };
 
-/// `ssh -o` keys whose value is a command line (run remotely or locally).
-const SSH_COMMAND_KEYS: &[&str] = &[
-    "remotecommand",
+/// `ssh -o` keys (lower case) whose value is a program or command line `ssh`
+/// starts on the machine it runs on. `LocalCommand` counts without
+/// `PermitLocalCommand`, which the configuration file may set.
+const SSH_LOCAL_COMMAND_KEYS: &[&str] = &[
     "proxycommand",
     "localcommand",
     "knownhostscommand",
+    "xauthlocation",
 ];
+
+/// `ssh -o` keys that make `ssh` run code from a file (a library, further
+/// settings). Current versions refuse `Match` and `Include` as an option.
+const SSH_FILE_KEYS: &[&str] = &[
+    "pkcs11provider",
+    "smartcarddevice",
+    "securitykeyprovider",
+    "match",
+    "include",
+];
+
+/// Key (lower case) and value of an `ssh -o` value, as `ssh` reads them: the
+/// key may be quoted in whole or from some letter on, and then ends with the
+/// closing quote; blanks and `=` around it and an empty key (`""`) in front
+/// of it are skipped.
+fn ssh_setting(text: &str) -> (String, &str) {
+    let blank = |c: char| c == '=' || c.is_whitespace();
+    let mut key = String::new();
+    let mut rest = text.trim_start_matches(blank);
+    while key.is_empty() && !rest.is_empty() {
+        let end = rest
+            .find(|c: char| c == '"' || blank(c))
+            .unwrap_or(rest.len());
+        key.push_str(&rest[..end]);
+        rest = &rest[end..];
+        if let Some(quoted) = rest.strip_prefix('"') {
+            let (quoted, after) = quoted.split_once('"').unwrap_or((quoted, ""));
+            key.push_str(quoted);
+            rest = after;
+        }
+        rest = rest.trim_start_matches(blank);
+    }
+    (key.to_ascii_lowercase(), rest.trim_end())
+}
+
+/// Whether `text` holds a character a shell acts on. Older versions of `ssh`
+/// put a host, user or jump host unchecked into the command line of a proxy
+/// or local command.
+fn has_shell_syntax(text: &str) -> bool {
+    text.contains([
+        ';', '|', '&', '`', '(', ')', '<', '>', '\'', '"', '\\', '\n',
+    ])
+}
 
 /// `ssh [options] destination [command [args]]`: the words after the
 /// destination are joined and run by the remote shell; options may also
 /// follow the destination. Without a command (and without `-N`, `-W`, …)
-/// the remote shell reads its commands from stdin.
+/// the remote shell reads its commands from stdin. A program an option
+/// starts on this side needs a rule of its own.
 pub(super) fn ssh(words: &Words, found: &mut Found) {
     let len = words.len();
     let first = walk(words, 1, len, &SSH_OPTIONS, false);
@@ -38,22 +86,50 @@ pub(super) fn ssh(words: &Words, found: &mut Found) {
         opts.extend(again.opts);
     }
     found.unsure_if(unknown);
+    let before_command = words.words.get(1..=command.min(len - 1));
+    let braces = before_command.is_some_and(|words| words.iter().any(braces_may_hold_option));
+    found.unsure_if(braces);
     let mut remote_command = false;
-    for value in opts
-        .iter()
-        .filter(|opt| opt.name == "o")
-        .filter_map(|opt| opt.value.as_deref())
-    {
-        let (key, value) = value
-            .split_once(|c: char| c == '=' || c.is_whitespace())
-            .unwrap_or((value, ""));
-        let key = key.trim().to_ascii_lowercase();
-        let value = value.trim_start_matches(|c: char| c == '=' || c.is_whitespace());
-        if SSH_COMMAND_KEYS.contains(&key.as_str()) && !value.eq_ignore_ascii_case("none") {
-            remote_command |= key == "remotecommand";
+    let mut local_command = false;
+    // Values that a proxy or local command may take in (`%h`, `%r`, …).
+    let mut inserted = vec![destination.map_or("", |at| words.text(at)).to_string()];
+    for opt in &opts {
+        let Some(value) = opt.value.as_deref() else {
+            continue;
+        };
+        let (key, value) = match opt.name.as_str() {
+            "o" => ssh_setting(value),
+            // Another configuration file may hold any setting.
+            "F" => {
+                let known = ["none", "/dev/null", "/etc/ssh/ssh_config"].contains(&value);
+                found.unsure_if(!known);
+                continue;
+            }
+            "I" => ("pkcs11provider".to_string(), value),
+            "J" => ("proxyjump".to_string(), value),
+            "l" => ("user".to_string(), value),
+            _ => continue,
+        };
+        // An expansion leaves open which setting it is.
+        found.unsure_if(key.contains(['$', '`', '{', '*', '?', '[']));
+        if value.eq_ignore_ascii_case("none") {
+            continue;
+        }
+        if key == "remotecommand" {
+            remote_command = true;
             found.code(value);
+        } else if SSH_LOCAL_COMMAND_KEYS.contains(&key.as_str()) {
+            local_command = true;
+            found.own_code(value);
+        } else if SSH_FILE_KEYS.contains(&key.as_str()) {
+            // `internal`: the support for security keys built into `ssh`.
+            found.unsure_if(key != "securitykeyprovider" || value != "internal");
+        } else {
+            found.unsure_if(key == "proxyjump" && has_shell_syntax(value));
+            inserted.push(value.to_string());
         }
     }
+    found.unsure_if(local_command && inserted.iter().any(|value| has_shell_syntax(value)));
     if command < len {
         found.code(words.joined(command, len));
     } else if destination.is_some()
