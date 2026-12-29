@@ -187,6 +187,7 @@ export const KNOWN_ERROR_CODES = new Set<string>([
   "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM",
   "FILTER_FILE_WRITE_REQUIRES_CONFIRM",
   "FILTER_FILE_PATH_REQUIRES_CONFIRM",
+  "FILTER_FILE_PATH_NUL",
   // CommandError (crates/app-shell/src/error.rs) — Server-/Gruppen-Formulare
   "GROUP_SELF_PARENT",
   "GROUP_CYCLE_DETECTED",

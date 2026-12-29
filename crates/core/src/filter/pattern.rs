@@ -1,5 +1,5 @@
 use globset::{Glob, GlobBuilder};
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
 
 use super::types::{Pattern, RuleAction};
 
@@ -863,6 +863,8 @@ struct CompiledUserPattern {
     /// exact pattern; `Some(None)` if it does not compile (then an allow
     /// rule never matches).
     allow_only: Option<Option<regex::bytes::Regex>>,
+    /// Extra matcher for [`Self::matches_unsplit`] only, see [`unsplit_extra`].
+    unsplit_extra: Option<CompiledPattern>,
 }
 
 impl CompiledUserPattern {
@@ -886,13 +888,19 @@ impl CompiledUserPattern {
             plain: CompiledPattern::new(pattern),
             strict,
             allow_only,
+            unsplit_extra: unsplit_extra(pattern),
         }
     }
 
-    /// The plain matcher, or the strict one on the text as it is (its pattern
-    /// is normalised, so `//` or `..` written in the rule still match).
+    /// The plain matcher, the strict one on the text as it is (its pattern is
+    /// normalised word by word) or the extra one.
     fn matches_unsplit(&self, text: &str) -> bool {
-        self.plain.matches(text) || matches!(&self.strict, Some(Some(glob)) if glob.is_match(text))
+        self.plain.matches(text)
+            || matches!(&self.strict, Some(Some(glob)) if glob.is_match(text))
+            || self
+                .unsplit_extra
+                .as_ref()
+                .is_some_and(|extra| extra.matches(text))
     }
 
     fn matches(&self, cmd: &str, action: &RuleAction) -> bool {
@@ -932,6 +940,32 @@ impl CompiledUserPattern {
             RuleAction::Deny | RuleAction::Confirm => {
                 (self.strict.is_some() && strict_match()) || self.plain.matches(cmd)
             }
+        }
+    }
+}
+
+/// What a deny or confirm rule additionally matches on unsplit text: for a
+/// regex, `.` also covers line breaks; for a glob written as `<word> /<path>`,
+/// the path is normalised as one string, so that `//`, `.` and `..` in it also
+/// resolve across whitespace. Regex and exact rules are not normalised.
+fn unsplit_extra(pattern: &Pattern) -> Option<CompiledPattern> {
+    match pattern {
+        Pattern::Exact(_) => None,
+        Pattern::Regex(p) => RegexBuilder::new(p)
+            .dot_matches_new_line(true)
+            .build()
+            .ok()
+            .map(CompiledPattern::Regex),
+        Pattern::Glob(p) => {
+            let (word, path) = p.split_once(' ')?;
+            if !path.starts_with('/') {
+                return None;
+            }
+            GlobBuilder::new(&format!("{word} {}", normalize_lexical_path(path)))
+                .literal_separator(true)
+                .build()
+                .ok()
+                .map(|glob| CompiledPattern::Glob(glob.compile_matcher()))
         }
     }
 }

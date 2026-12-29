@@ -110,7 +110,7 @@ async fn file_action_decision(action: AiAction, rule: &'static str) -> (String, 
         Decision::Confirm { .. } => "Confirm",
         Decision::Deny { .. } => "Deny",
     };
-    let code = payload["decision"]["Confirm"]["code"]
+    let code = payload["decision"][name]["code"]
         .as_str()
         .unwrap_or_default()
         .to_string();
@@ -157,12 +157,24 @@ async fn test_whitespace_and_control_paths_are_confirm_under_allow_rule() {
         "/etc/app.conf ",
         "/etc/app.conf\t",
         "/etc/app.conf\n",
-        "/etc/app\u{0}.conf",
         "/etc/app\u{1b}.conf",
         "/etc/app\u{7f}.conf",
     ] {
         let (decision, _) = file_action_decision(read(path), "sftp-read /etc/**").await;
         assert_eq!(decision, "Confirm", "read {path:?}");
+    }
+}
+
+/// Issue #2330: a path with a NUL character is refused, for read and write,
+/// under an allow-all rule.
+#[tokio::test]
+async fn test_nul_path_file_action_is_refused() {
+    for action in [read("/etc/app\u{0}.conf"), write("/etc/app\u{0}.conf")] {
+        let (decision, code) = file_action_decision(action, "**").await;
+        assert_eq!(
+            (decision.as_str(), code.as_str()),
+            ("Deny", "FILTER_FILE_PATH_NUL")
+        );
     }
 }
 

@@ -695,6 +695,7 @@
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Notiz-Aktualisierungen erfordern immer eine Bestätigung",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Dateischreibvorgänge erfordern immer eine Bestätigung",
     "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Der Dateipfad ist kein schlichter absoluter Pfad und erfordert immer eine Bestätigung",
+    "FILTER_FILE_PATH_NUL": "Der Dateipfad enthält ein NUL-Zeichen, deshalb wird die Aktion abgelehnt",
     "GROUP_SELF_PARENT": "Eine Gruppe kann nicht ihre eigene übergeordnete Gruppe sein",
     "GROUP_CYCLE_DETECTED": "Zyklus: die gewählte übergeordnete Gruppe ist eine Untergruppe dieser Gruppe",
     "SERVER_PASSWORD_REQUIRED": "Passwort ist erforderlich",

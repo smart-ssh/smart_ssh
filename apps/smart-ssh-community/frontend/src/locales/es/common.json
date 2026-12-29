@@ -697,6 +697,7 @@
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Las actualizaciones de notas siempre requieren confirmación",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Las escrituras de archivos siempre requieren confirmación",
     "FILTER_FILE_PATH_REQUIRES_CONFIRM": "La ruta del archivo no es una ruta absoluta simple, por lo que siempre requiere confirmación",
+    "FILTER_FILE_PATH_NUL": "La ruta del archivo contiene un carácter NUL, por lo que la acción se rechaza",
     "GROUP_SELF_PARENT": "Un grupo no puede ser su propio grupo superior",
     "GROUP_CYCLE_DETECTED": "Ciclo: el grupo superior seleccionado es un subgrupo de este grupo",
     "SERVER_PASSWORD_REQUIRED": "La contraseña es obligatoria",

@@ -401,7 +401,7 @@ pub(super) fn require_confirm_for_unplain_path(
     if matches!(trace.decision, Decision::AutoExec) && !is_plain_absolute_path(path) {
         trace.decision = Decision::Confirm {
             reason: "The file path is not a plain absolute path (relative, or with \
-                     other characters than letters, digits and / . _ - + , : @); \
+                     other characters than ASCII letters, digits and / . _ - + , : @); \
                      an allow rule cannot be matched against it reliably (Spec 0020, Abschnitt 4)"
                 .to_string(),
             code: "FILTER_FILE_PATH_REQUIRES_CONFIRM".to_string(),
@@ -488,7 +488,8 @@ pub(crate) async fn server_scope_still_holds(
 ///
 /// Both file actions are evaluated with their path also as one string for
 /// `Deny` and `Confirm` rules, and neither runs automatically unless the path
-/// is a plain absolute one ([`is_plain_absolute_path`]).
+/// is a plain absolute one ([`is_plain_absolute_path`]); the filter denies a
+/// path with a NUL character.
 pub(super) async fn evaluate_action(
     session: &Session,
     action: &AiAction,

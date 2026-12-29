@@ -693,6 +693,7 @@
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Cập nhật ghi chú luôn cần xác nhận",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Ghi tệp luôn cần xác nhận",
     "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Đường dẫn tệp không phải là đường dẫn tuyệt đối thông thường nên luôn cần xác nhận",
+    "FILTER_FILE_PATH_NUL": "Đường dẫn tệp chứa ký tự NUL nên thao tác bị từ chối",
     "GROUP_SELF_PARENT": "Một nhóm không thể là nhóm cha của chính nó",
     "GROUP_CYCLE_DETECTED": "Vòng lặp: nhóm cha đã chọn là nhóm con của nhóm này",
     "SERVER_PASSWORD_REQUIRED": "Cần có mật khẩu",

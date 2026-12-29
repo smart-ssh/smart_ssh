@@ -697,6 +697,7 @@
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Actualizările notițelor necesită întotdeauna confirmare",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Scrierile de fișiere necesită întotdeauna confirmare",
     "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Calea fișierului nu este o cale absolută simplă și necesită întotdeauna confirmare",
+    "FILTER_FILE_PATH_NUL": "Calea fișierului conține un caracter NUL, așa că acțiunea este refuzată",
     "GROUP_SELF_PARENT": "Un grup nu poate fi propriul grup părinte",
     "GROUP_CYCLE_DETECTED": "Ciclu: grupul părinte selectat este un subgrup al acestui grup",
     "SERVER_PASSWORD_REQUIRED": "Parola este obligatorie",

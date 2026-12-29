@@ -63,8 +63,13 @@ async fn sudo_fallback_for(path: &str) -> (Vec<String>, Vec<serde_json::Value>) 
         &profile_store,
         &confirmations,
     );
-    let responder = approve_first_proposed_action(&emitter, &confirmations);
-    tokio::join!(turn, responder);
+    // A path with a NUL byte is denied, so there is nothing to approve.
+    if path.contains('\0') {
+        turn.await;
+    } else {
+        let responder = approve_first_proposed_action(&emitter, &confirmations);
+        tokio::join!(turn, responder);
+    }
 
     let commands = stdin_calls
         .lock()
@@ -181,7 +186,7 @@ async fn test_sudo_fallback_paths_reach_cp_ln_rm_and_install_unchanged_in_every_
 }
 
 /// A path with a NUL byte cannot be passed on and is refused before any
-/// command runs; every other control character is data now.
+/// command runs (by the filter already, issue #2330); every other control character is data now.
 #[tokio::test]
 async fn test_sudo_fallback_refuses_only_a_path_with_a_nul_byte() {
     let (commands, events) = sudo_fallback_for("/etc/a\0b").await;

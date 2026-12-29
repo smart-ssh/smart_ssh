@@ -682,7 +682,10 @@ any other path (relative, with whitespace, control or format characters, quotes,
 operators or expansion characters) is raised to `Confirm` even under a matching
 allow rule or allow-all (the card then names this reason). `Deny` and `Confirm`
 rules are additionally matched against the pseudo command as one unsplit string,
-so a rule that covers the path as SFTP opens it applies; `Allow` rules are not.
+so a rule that covers the path as SFTP opens it applies (the `.` of a regex rule
+covers line breaks there, and the path written in a glob rule is also normalised
+as one string); `Allow` rules are not. A file-action path with a NUL character is
+refused, because a server may read it only up to that character.
 A relative path is not resolved against the login directory, so a rule written
 for an absolute path does not match it and it is only confirmed
 ([`risk.rs`](crates/app-logic/src/orchestration/action_exec/risk.rs),

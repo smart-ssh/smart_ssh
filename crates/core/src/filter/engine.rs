@@ -14,10 +14,11 @@ use super::types::{
     Scope, TraceKind,
 };
 use super::{arithmetic, blacklist};
-use file_action::log_decision;
+use shared::log_decision;
 
 mod file_action;
 mod fragments;
+mod shared;
 
 /// Ab dieser Länge in **Bytes** (UTF-8) wird ein Kommando nicht mehr
 /// geparst, sondern auf `Confirm` gesetzt; nur Deny-Regeln und die
@@ -111,9 +112,8 @@ pub async fn matches_hard_blacklist(command: &str) -> bool {
         server_id: crate::shared::ServerId(uuid::Uuid::nil()),
         tags: Vec::new(),
     };
-    hit(&engine
-        .evaluate_explained_inner(command, &ctx, &[], false)
-        .await)
+    let (trace, _) = engine.evaluate_explained_inner(command, &ctx, &[]).await;
+    hit(&trace)
 }
 
 /// Wertet Kommandos gegen die Hard-Blacklist und die vom [`PolicyStore`]
@@ -262,8 +262,8 @@ impl<S: PolicyStore> FilterEngine<S> {
         ctx: &EvalContext,
         candidates: &[Rule],
     ) -> EvaluationTrace {
-        let trace = self
-            .evaluate_explained_inner(command, ctx, candidates, false)
+        let (trace, _) = self
+            .evaluate_explained_inner(command, ctx, candidates)
             .await;
         log_decision(command, &trace);
         trace
@@ -274,13 +274,12 @@ impl<S: PolicyStore> FilterEngine<S> {
         command: &str,
         ctx: &EvalContext,
         candidates: &[Rule],
-        also_as_one_string: bool,
-    ) -> EvaluationTrace {
+    ) -> (EvaluationTrace, Vec<Rule>) {
         if command.trim().is_empty() {
             // Testfall 10: leerer/reiner Whitespace-String -> Deny, nicht nur
             // Confirm, da es schlicht kein Kommando gibt, das ausgeführt
             // werden könnte.
-            return EvaluationTrace {
+            let trace = EvaluationTrace {
                 decision: Decision::Deny {
                     reason: "kein sinnvolles Kommando (leere Eingabe)".to_string(),
                     code: FILTER_EMPTY_COMMAND.to_string(),
@@ -293,6 +292,7 @@ impl<S: PolicyStore> FilterEngine<S> {
                 segment_index: None,
                 checks: Vec::new(),
             };
+            return (trace, Vec::new());
         }
         let scope = EffectiveScope::from(ctx);
         let policy = self.store.rules_for(&scope).await;
@@ -315,11 +315,8 @@ impl<S: PolicyStore> FilterEngine<S> {
             // lange Payloads gar nicht erst vollständig analysiert werden
             // müssen. Deny-Regeln und Hard-Blacklist sehen trotzdem die
             // Teilstücke, s. `fragments::evaluate_overlong_explained`.
-            let mut trace = self.evaluate_overlong_explained(command, &rules, rules_unavailable);
-            if also_as_one_string {
-                file_action::apply_unsplit_rules(&mut trace, &rules, command);
-            }
-            return trace;
+            let trace = self.evaluate_overlong_explained(command, &rules, rules_unavailable);
+            return (trace, rules);
         }
         let mut trace = self.evaluate_parsed_explained(command, &rules, 0);
         if rules_unavailable {
@@ -349,10 +346,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             );
             push_check(&mut trace.checks, FILTER_PARSE_AMBIGUOUS);
         }
-        if also_as_one_string {
-            file_action::apply_unsplit_rules(&mut trace, &rules, command);
-        }
-        trace
+        (trace, rules)
     }
 
     /// Zerlegt `command` in Teilkommandos und wertet sie aus. Bei genau
@@ -891,7 +885,7 @@ fn evaluate_rules_explained(
     resolved: &[String],
 ) -> (Decision, Option<RuleId>, Option<RuleOrigin>) {
     for action in [RuleAction::Deny, RuleAction::Confirm, RuleAction::Allow] {
-        for rule in file_action::bucket(rules, &action) {
+        for rule in shared::bucket(rules, &action) {
             // Spec 0002: `resolved` (volle
             // Wrapper-/Elevation-/Variablen-Normalisierung, s.
             // `parser::resolve_effective_command`) darf NUR für Deny/Confirm
@@ -916,7 +910,7 @@ fn evaluate_rules_explained(
                         .iter()
                         .any(|r| rule.pattern.matches_for_user_rule(r, &action)));
             if is_match {
-                let decision = file_action::rule_decision(rule);
+                let decision = shared::rule_decision(rule);
                 return (decision, Some(rule.id.clone()), Some(rule.origin));
             }
         }
@@ -1016,6 +1010,7 @@ const FILTER_RULE_DENY: &str = "FILTER_RULE_DENY";
 const FILTER_RULE_CONFIRM: &str = "FILTER_RULE_CONFIRM";
 pub(super) const FILTER_NO_RULE_MATCHED: &str = "FILTER_NO_RULE_MATCHED";
 pub(super) const FILTER_RULES_UNAVAILABLE: &str = "FILTER_RULES_UNAVAILABLE";
+const FILTER_FILE_PATH_NUL: &str = "FILTER_FILE_PATH_NUL";
 
 /// Rangfolge für `merge_codes` — je kleiner, desto vorrangiger. Orientiert
 /// sich an derselben Bucket-Präzedenz wie die Entscheidungsfindung selbst
@@ -1026,7 +1021,7 @@ fn code_priority(code: &str) -> u8 {
         // Spec 0043: `Deny` (s. Kommentar bei `evaluate_parsed_explained`),
         // daher auf der Stufe der anderen Deny-Quellen, vor
         // `FILTER_COMMAND_SUBSTITUTION`.
-        FILTER_HARD_BLACKLIST => 0,
+        FILTER_HARD_BLACKLIST | FILTER_FILE_PATH_NUL => 0,
         FILTER_SUBSTITUTION_TOO_DEEP => 1,
         FILTER_RULE_DENY => 2,
         FILTER_RULE_CONFIRM => 3,
@@ -1091,6 +1086,7 @@ mod code_tests {
             FILTER_RULE_CONFIRM,
             FILTER_NO_RULE_MATCHED,
             FILTER_RULES_UNAVAILABLE,
+            FILTER_FILE_PATH_NUL,
         ];
         let mut unique = codes.to_vec();
         unique.sort_unstable();

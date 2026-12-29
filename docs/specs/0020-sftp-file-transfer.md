@@ -89,6 +89,16 @@ Ein relativer Pfad wird nicht gegen das Anmeldeverzeichnis aufgelöst; eine
 Regel für einen absoluten Pfad erfasst ihn daher nicht, er braucht aber immer
 eine Bestätigung.
 
+In einer Deny- oder Confirm-Regel erfasst bei diesem Vergleich auch der
+Platzhalter `.` eines regulären Ausdrucks Zeilenumbrüche. Bei einer
+Glob-Regel der Form `<wort> /<pfad>` wird der Pfad der Regel zusätzlich als
+eine Zeichenkette normalisiert (`//`, `.`, `..`), auch über Leerzeichen
+hinweg; reguläre Ausdrücke und exakte Regeln gelten wie geschrieben.
+
+**Ein Pfad mit NUL-Zeichen wird abgelehnt** (Lesen wie Schreiben, unabhängig
+von den Regeln): Ein Server könnte ihn nur bis zu diesem Zeichen lesen und
+damit eine andere Datei öffnen als die geprüfte.
+
 ### 4.1 Lesen
 
 Lesen wird wie ein lesendes Kommando behandelt und läuft durch die
