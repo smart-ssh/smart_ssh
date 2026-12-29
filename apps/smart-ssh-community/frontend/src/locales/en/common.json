@@ -736,6 +736,7 @@
     "SESSION_NOT_FOUND": "This session is no longer open. Open it again from the server list.",
     "SSH_SFTP_ALREADY_EXISTS": "A file or folder with this name already exists",
     "SSH_SFTP_TREE_CHANGED": "The folder changed while the action ran (a folder inside was replaced); it stopped there. Check the folder, then run the action again",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "With elevated rights, a folder is only uploaded where no other user can write. Another user can write to the destination, a folder in it or a folder above it, the path leads over a link, or the target user could not be determined. No file was uploaded. Choose another destination or upload without elevated rights",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "The file is larger than its reported size (for example a special file under /proc), so the backup was aborted and the file was not changed",
     "LEFTOVER_ON_SERVER_one": "{{error}}. Removing a temporary copy failed, so it may still be on the server: {{paths}}. Check it, then delete it yourself.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Removing temporary copies failed, so they may still be on the server: {{paths}}. Check them, then delete them yourself.",
@@ -1242,6 +1243,7 @@
       "folderBody": "already exists as a folder and cannot be replaced."
     },
     "folderUpload": {
+      "notPrivateEntry": "not uploaded: another user can write to its folder or one above it, or the path leads over a link",
       "conflictTitle": "Overwrite files in the folder?",
       "conflictBody": "Uploading “{{name}}” would overwrite these {{count}} files on the server. Nothing is overwritten unless you confirm.",
       "summaryTitle": "Folder upload: “{{name}}”",

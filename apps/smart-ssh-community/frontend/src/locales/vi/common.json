@@ -734,6 +734,7 @@
     "SESSION_NOT_FOUND": "Phiên này không còn mở nữa. Hãy mở lại từ danh sách máy chủ.",
     "SSH_SFTP_ALREADY_EXISTS": "Đã có tệp hoặc thư mục với tên này",
     "SSH_SFTP_TREE_CHANGED": "Thư mục đã thay đổi trong khi thao tác chạy (một thư mục bên trong bị thay thế); thao tác đã dừng tại đó. Hãy kiểm tra thư mục, rồi chạy lại thao tác",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Với quyền nâng cao, thư mục chỉ được tải lên nơi không người dùng nào khác ghi được. Người dùng khác có thể ghi vào đích, vào một thư mục bên trong hoặc phía trên, đường dẫn đi qua một liên kết, hoặc không xác định được người dùng đích. Không có tệp nào được tải lên. Hãy chọn đích khác hoặc tải lên không dùng quyền nâng cao",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tệp lớn hơn kích thước được báo cáo (ví dụ tệp đặc biệt trong /proc); đã hủy sao lưu và tệp không bị thay đổi",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Không xóa được bản sao tạm thời nên có thể vẫn còn trên máy chủ: {{paths}}. Hãy kiểm tra rồi tự xóa.",
     "SSH_SFTP_BACKUP_CHANGED": "Tệp đã thay đổi trong lúc sao lưu nên quá trình sao lưu bị hủy và tệp không được ghi",
@@ -1231,6 +1232,7 @@
       "folderBody": "đã tồn tại dưới dạng thư mục và không thể thay thế."
     },
     "folderUpload": {
+      "notPrivateEntry": "chưa tải lên: người dùng khác có thể ghi vào thư mục chứa nó hoặc thư mục phía trên, hoặc đường dẫn đi qua một liên kết",
       "conflictTitle": "Ghi đè các tệp trong thư mục?",
       "conflictBody": "Việc tải “{{name}}” lên sẽ ghi đè {{count}} tệp này trên máy chủ. Không có gì bị ghi đè nếu bạn chưa xác nhận.",
       "summaryTitle": "Tải thư mục lên: “{{name}}”",

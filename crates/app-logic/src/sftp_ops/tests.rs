@@ -393,6 +393,13 @@ impl SftpSession for TreeSftp {
     {
         unreachable!()
     }
+    async fn create_file_writer(
+        &mut self,
+        _: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
+    {
+        unreachable!()
+    }
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
         let path = &self.resolve(path, false);
         self.log.lock().unwrap().push(format!("remove_dir {path}"));
@@ -1698,4 +1705,20 @@ async fn test_without_a_canonical_root_every_check_walks_the_chain_from_the_top(
         .await
         .unwrap_err();
     assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{err}");
+}
+
+/// Issue #2270: the elevated channel never removes a partial upload, also not
+/// a file that would pass every other check.
+#[tokio::test]
+async fn test_2270_remove_created_file_refuses_the_elevated_channel() {
+    for elevated in [true, false] {
+        let mut sftp = TreeSftp::default()
+            .dir("/")
+            .dir("/t")
+            .add("/t/part", false, 0o644);
+        sftp.elevated.store(elevated, Ordering::SeqCst);
+        let removed = remove_created_file(&mut sftp, "/t/part", 1000).await;
+        assert_eq!(removed.is_err(), elevated, "{removed:?}");
+        assert_eq!(sftp.nodes.lock().unwrap().contains_key("/t/part"), elevated);
+    }
 }

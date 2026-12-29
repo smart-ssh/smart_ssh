@@ -702,6 +702,42 @@ Commands you type yourself in the terminal, and actions you trigger by hand
 in the file browser, are yours and do not pass the filter
 ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).
 
+File-browser uploads create a new remote file exclusively (SFTP create with
+exclusive flag) and only replace an existing one after the user confirmed the
+overwrite; the existence check uses `lstat`, so a link counts as taken and only
+"no such file" counts as free. One writer handle serves the whole upload, and
+the elevated channel re-checks its revocation before every write. A folder
+the folder upload creates or reuses is checked with `lstat` and a link there is
+a conflict.
+
+With elevated rights, a folder is only uploaded where no user but root and the
+target user can swap anything: the destination, the uploaded folder and every
+existing subfolder must be owned by one of them and not be writable by group or
+others; the folders above must be owned by one of them too and be either not
+writable by group or others or sticky; and no link may lie on the way. An owner or mode the server does not report, or a target user that cannot
+be resolved, refuses the upload. Each folder is checked again before something
+is created in it. ACLs that do not show in the mode bits are not seen.
+Single-file uploads are not restricted this way.
+
+Without elevated rights the upload writes with the user's own rights. Before
+every create inside the uploaded folder, that folder must still have the
+canonical path derived from the
+folder chosen as destination (or, where the server does not resolve links, be
+reached without a link from the uploaded folder down). The create is a separate request, so a folder that is
+replaced between the check and the create is not covered.
+
+After a stop or failure an elevated upload never removes the partial file; the
+transfer row names it. Without elevated rights it is removed only if the upload
+created it, the name is still a regular file of the owner it had right after the
+create, and every folder from `/` down is no link, is owned by root or that
+owner, and is not writable by group or others (a sticky folder aside); otherwise
+it stays and is named. A file whose open the server did not answer may have been
+created or emptied and is named too; a refused open names none, and neither
+does one whose request never left the app (elevated mode ended right before it,
+or the client refused to send it). An elevated
+upload whose open was sent is audited under the user it was sent for, whatever
+the outcome.
+
 An AI file read or write runs without confirmation only for a plain absolute
 path: one starting with `/` and made only of ASCII letters, digits and
 `/ . _ - + , : @`. The filter reads the `sftp-read`/`sftp-write` pseudo command

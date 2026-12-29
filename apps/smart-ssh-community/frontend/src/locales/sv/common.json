@@ -736,6 +736,7 @@
     "SESSION_NOT_FOUND": "Den här sessionen är inte längre öppen. Öppna den igen från serverlistan.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mapp med det här namnet finns redan",
     "SSH_SFTP_TREE_CHANGED": "Mappen ändrades medan åtgärden pågick (en mapp i den ersattes); den stoppade där. Kontrollera mappen och kör sedan åtgärden igen",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Med förhöjda rättigheter laddas en mapp bara upp dit ingen annan användare kan skriva. En annan användare kan skriva i målet, i en mapp i det eller ovanför det, sökvägen går via en länk, eller målanvändaren kunde inte fastställas. Ingen fil laddades upp. Välj ett annat mål eller ladda upp utan förhöjda rättigheter",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen är större än den rapporterade storleken (t.ex. en specialfil under /proc); säkerhetskopian avbröts och filen ändrades inte",
     "LEFTOVER_ON_SERVER_one": "{{error}}. En tillfällig kopia kunde inte tas bort och ligger kanske kvar på servern: {{paths}}. Kontrollera den och ta sedan bort den själv.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Tillfälliga kopior kunde inte tas bort och ligger kanske kvar på servern: {{paths}}. Kontrollera dem och ta sedan bort dem själv.",
@@ -1242,6 +1243,7 @@
       "folderBody": "finns redan som mapp och kan inte ersättas."
     },
     "folderUpload": {
+      "notPrivateEntry": "inte uppladdad: en annan användare kan skriva i dess mapp eller en överordnad mapp, eller så går sökvägen via en länk",
       "conflictTitle": "Skriva över filer i mappen?",
       "conflictBody": "Uppladdningen av “{{name}}” skulle skriva över dessa {{count}} filer på servern. Inget skrivs över om du inte bekräftar.",
       "summaryTitle": "Mappuppladdning: “{{name}}”",
