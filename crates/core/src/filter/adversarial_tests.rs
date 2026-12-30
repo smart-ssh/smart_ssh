@@ -1666,8 +1666,11 @@ mod non_writing_redirection_adversarial {
     }
 }
 mod arithmetic;
+mod background_redirection;
 mod carriage_return;
 mod env_assignments;
+mod find_and_ssh_started_programs;
+mod git_started_programs;
 mod shell_lexing;
 mod stdin_program_source;
 mod sudo_options;

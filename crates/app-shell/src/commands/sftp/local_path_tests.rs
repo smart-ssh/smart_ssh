@@ -35,20 +35,20 @@ impl SshTransport for NoTransport {
     }
 }
 
-struct Setup {
-    sessions: SessionManager,
-    registry: ElevatedSftpRegistry,
-    grants: LocalPathGrants,
-    session_id: SessionId,
-    session: Arc<Session>,
-    remote: MockSftpSession,
-    emitter: TestEmitter,
+pub(super) struct Setup {
+    pub(super) sessions: SessionManager,
+    pub(super) registry: ElevatedSftpRegistry,
+    pub(super) grants: LocalPathGrants,
+    pub(super) session_id: SessionId,
+    pub(super) session: Arc<Session>,
+    pub(super) remote: MockSftpSession,
+    pub(super) emitter: TestEmitter,
     /// Issue #134: this test's edit-copy root, never the real user cache.
     /// The guard removes it even when the test panics.
-    edit_root: tempfile::TempDir,
+    pub(super) edit_root: tempfile::TempDir,
 }
 
-async fn setup() -> Setup {
+pub(super) async fn setup() -> Setup {
     let session = Arc::new(app_logic::test_support::session_with_transport(Box::new(
         NoTransport,
     )));
@@ -70,7 +70,7 @@ async fn setup() -> Setup {
 }
 
 impl Setup {
-    fn edit_root(&self) -> Option<&std::path::Path> {
+    pub(super) fn edit_root(&self) -> Option<&std::path::Path> {
         Some(self.edit_root.path())
     }
 
@@ -79,7 +79,11 @@ impl Setup {
         edit_session_dir_in(self.edit_root(), session_id).unwrap()
     }
 
-    async fn upload(&self, local_path: &std::path::Path, remote_path: &str) -> CommandResult<()> {
+    pub(super) async fn upload(
+        &self,
+        local_path: &std::path::Path,
+        remote_path: &str,
+    ) -> CommandResult<()> {
         let channel = BrowserChannel::for_tests(&self.registry, self.session_id, None);
         // The same two steps as `sftp_upload`: grant check first, then the
         // transfer on the browser channel.
@@ -97,11 +101,12 @@ impl Setup {
             self.session_id,
             &local_path,
             remote_path,
+            false,
         )
         .await
     }
 
-    fn transfer_events(&self) -> usize {
+    pub(super) fn transfer_events(&self) -> usize {
         self.emitter
             .events
             .lock()
@@ -868,6 +873,31 @@ fn test_paste_dialog_lists_files_and_target() {
     let m = paste_dialog_message(&texts, &files, "/srv/www");
     assert!(m.contains("/x/f0") && m.contains("/x/f11") && !m.contains("/x/f12"));
     assert!(m.contains("and 2 more") && m.contains("Target: /srv/www"));
+}
+
+#[test]
+fn test_paste_confirmation_text_with_percent_goes_through_the_shared_dialog_request() {
+    let texts = ClipboardPasteDialogTexts {
+        title: "t".into(),
+        intro: "Upload?".into(),
+        target_label: "Target".into(),
+        more_label: "and {count} more".into(),
+        confirm_label: "Upload".into(),
+        cancel_label: "Cancel".into(),
+    };
+    let files = vec![std::path::PathBuf::from("/x/100%.txt")];
+    let request = paste_confirm_request(&texts, &files, "/srv/50%/www");
+    assert_eq!(request.ok_label, "Upload");
+    assert_eq!(request.cancel_label, "Cancel");
+    // The paste dialog keeps the library default icon it always had.
+    assert_eq!(request.kind, crate::native_dialog::ConfirmKind::Info);
+    assert!(request.message.contains("100%.txt") && request.message.contains("/srv/50%/www"));
+    // The shared function's dialog text is built from this request.
+    let shown = crate::native_dialog::dialog_parts(&request).description;
+    #[cfg(target_os = "linux")]
+    assert!(shown.contains("100%%.txt") && shown.contains("/srv/50%%/www"));
+    #[cfg(not(target_os = "linux"))]
+    assert_eq!(shown, request.message);
 }
 
 // Issue #679: the in-app editor (Android) reads and writes only a file inside

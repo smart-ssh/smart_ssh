@@ -159,6 +159,18 @@ impl BrowserChannel {
         matches!(self.kind, BrowserChannelKind::Elevated { .. })
     }
 
+    /// The target user of an elevated command (issue #2270); `None` on the
+    /// normal channel and without an active elevated channel.
+    pub(super) fn elevated_target_user(&self) -> Option<&str> {
+        match &self.kind {
+            BrowserChannelKind::Elevated {
+                expected_user,
+                slot: Some(_),
+            } => Some(expected_user),
+            _ => None,
+        }
+    }
+
     /// Spec 0086, A2.1: Der Text, den ein Transfer-Ereignis
     /// (`sftp-transfer-finished`) für ein **gescheitertes** Teilergebnis
     /// tragen muss.
@@ -532,7 +544,7 @@ pub(super) enum BrowserSftp<'a> {
     Elevated {
         slot: &'a ElevatedSftpSlot,
         expected_user: &'a str,
-        revoked_mid_command: &'a AtomicBool,
+        revoked_mid_command: &'a Arc<AtomicBool>,
     },
 }
 

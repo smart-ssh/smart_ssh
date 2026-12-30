@@ -15,8 +15,11 @@ use super::types::{
     Scope, TraceKind,
 };
 use super::{arithmetic, blacklist};
+use shared::log_decision;
 
+mod file_action;
 mod fragments;
+mod shared;
 
 /// Ab dieser Länge in **Bytes** (UTF-8) wird ein Kommando nicht mehr
 /// geparst, sondern auf `Confirm` gesetzt; nur Deny-Regeln und die
@@ -110,7 +113,8 @@ pub async fn matches_hard_blacklist(command: &str) -> bool {
         server_id: crate::shared::ServerId(uuid::Uuid::nil()),
         tags: Vec::new(),
     };
-    hit(&engine.evaluate_explained_inner(command, &ctx, &[]).await)
+    let (trace, _) = engine.evaluate_explained_inner(command, &ctx, &[]).await;
+    hit(&trace)
 }
 
 /// Wertet Kommandos gegen die Hard-Blacklist und die vom [`PolicyStore`]
@@ -259,49 +263,10 @@ impl<S: PolicyStore> FilterEngine<S> {
         ctx: &EvalContext,
         candidates: &[Rule],
     ) -> EvaluationTrace {
-        let trace = self
+        let (trace, _) = self
             .evaluate_explained_inner(command, ctx, candidates)
             .await;
-        // Spec 0094, A1.1: `command` stand hier bis dahin **roh** auf `info`
-        // — die schwerste der von BL-0029 gemeldeten Stellen, denn diese
-        // Zeile entsteht für jedes Kommando, das überhaupt ausgewertet wird
-        // (auch für abgelehnte und für die aus der „Testen"-Ansicht). Statt
-        // des Textes nur noch seine Länge.
-        //
-        // `decision`/`matched_rule`/`matched_hard_blacklist_entry` bleiben:
-        // A1.1 nennt sie ausdrücklich, und keines der drei trägt
-        // Kommandotext. Nachgesehen statt angenommen — jede `reason`, die
-        // `evaluate_explained_inner` erzeugt, ist entweder ein fester Text,
-        // enthält das Längenlimit (`self.max_command_length`) oder eine
-        // `RuleId`; `matched_rule` ist eine `RuleId`, nicht die `Rule` samt
-        // `pattern`; `matched_hard_blacklist_entry` ist der Anzeigetext
-        // eines eingebauten Musters. `sub_command_traces` wird bewusst
-        // weiterhin nicht geloggt.
-        //
-        // Nur die Gesamtlänge in Bytes, nicht je Teilkommando oder je
-        // Wort: eine Längenreihe verrät die Struktur des Kommandos und damit
-        // mittelbar seinen Inhalt. Bytes wie in der Längenprüfung von
-        // `evaluate_explained_inner` (Issue #110), damit beide Zahlen
-        // dieselbe Einheit haben.
-        tracing::info!(
-            command_len = command.len(),
-            decision = ?trace.decision,
-            matched_rule = ?trace.matched_rule,
-            matched_hard_blacklist_entry = ?trace.matched_hard_blacklist_entry,
-            segments = %segment_summary(&trace),
-            "filter engine decision",
-        );
-        // Spec 0094, A2: Inhalt auf `debug` und durch den Redactor. `debug` ist ohne `RUST_LOG` aus (A3).
-        //
-        // Die Redaction läuft nur, wenn diese Zeile tatsächlich
-        // aufgezeichnet wird: `tracing`s Ereignis-Makros werten ihre
-        // Feldausdrücke erst innerhalb des `if enabled`-Zweigs aus, den sie
-        // selbst erzeugen. Der `redact_text`-Aufruf kostet im Standardfall
-        // (kein `debug`) also nichts — genau das verlangt A2.
-        tracing::debug!(
-            command = %default_log_redactor().redact_text(command),
-            "filter engine decision (command text)",
-        );
+        log_decision(command, &trace);
         trace
     }
 
@@ -310,12 +275,12 @@ impl<S: PolicyStore> FilterEngine<S> {
         command: &str,
         ctx: &EvalContext,
         candidates: &[Rule],
-    ) -> EvaluationTrace {
+    ) -> (EvaluationTrace, Vec<Rule>) {
         if command.trim().is_empty() {
             // Testfall 10: leerer/reiner Whitespace-String -> Deny, nicht nur
             // Confirm, da es schlicht kein Kommando gibt, das ausgeführt
             // werden könnte.
-            return EvaluationTrace {
+            let trace = EvaluationTrace {
                 decision: Decision::Deny {
                     reason: "kein sinnvolles Kommando (leere Eingabe)".to_string(),
                     code: FILTER_EMPTY_COMMAND.to_string(),
@@ -328,6 +293,7 @@ impl<S: PolicyStore> FilterEngine<S> {
                 segment_index: None,
                 checks: Vec::new(),
             };
+            return (trace, Vec::new());
         }
         let scope = EffectiveScope::from(ctx);
         let policy = self.store.rules_for(&scope).await;
@@ -351,7 +317,8 @@ impl<S: PolicyStore> FilterEngine<S> {
             // lange Payloads gar nicht erst vollständig analysiert werden
             // müssen. Deny-Regeln und Hard-Blacklist sehen trotzdem die
             // Teilstücke, s. `fragments::evaluate_overlong_explained`.
-            return self.evaluate_overlong_explained(command, &rules, rules_unavailable);
+            let trace = self.evaluate_overlong_explained(command, &rules, rules_unavailable);
+            return (trace, rules);
         }
         let mut trace = self.evaluate_parsed_explained(command, &rules, 0);
         if rules_unavailable {
@@ -381,7 +348,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             );
             push_check(&mut trace.checks, FILTER_PARSE_AMBIGUOUS);
         }
-        trace
+        (trace, rules)
     }
 
     /// Zerlegt `command` in Teilkommandos und wertet sie aus. Bei genau
@@ -575,7 +542,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         let mut opaque_reasons: Vec<&'static str> = Vec::new();
         let mut eval_traces: Vec<EvaluationTrace> = Vec::new();
         opaque_reasons.extend(parser::opaque_command_word_reason(&original_literal));
-        opaque_reasons.extend(super::shell_lexer::argument_parenthesis_reason(raw_segment));
+        opaque_reasons.extend(super::shell_lexer::shell_dependent_reason(raw_segment));
         if parser::prefix_option_expands(raw_segment) {
             opaque_reasons.push(
                 "Option von sudo/doas oder einem Wrapper enthält eine Expansion; \
@@ -605,7 +572,6 @@ impl<S: PolicyStore> FilterEngine<S> {
         // literal keeps assignments in front (`GIT_SSH_COMMAND=… git`).
         let runner_forms = [std::slice::from_ref(&original_literal), &resolved_forms].concat();
         let runner = command_runners::runner_commands(&runner_forms);
-        opaque_reasons.extend(runner.unsure);
         opaque_reasons.extend(arithmetic::opaque_reason(raw_segment, &runner_forms));
         let runner_traces: Vec<EvaluationTrace> = runner
             .codes
@@ -618,6 +584,7 @@ impl<S: PolicyStore> FilterEngine<S> {
                 )
             })
             .collect();
+        opaque_reasons.extend(runner.confirm_reasons(&runner_traces));
         // Issue #1208: `eval`/`trap`/`alias` code and the commands of a group
         // are read from the segment with its substitutions, so an option
         // value that is one (`eval 'sudo -p $(x) rm -rf /'`) does not let the
@@ -915,15 +882,7 @@ fn evaluate_rules_explained(
     resolved: &[String],
 ) -> (Decision, Option<RuleId>, Option<RuleOrigin>) {
     for action in [RuleAction::Deny, RuleAction::Confirm, RuleAction::Allow] {
-        let mut bucket: Vec<&Rule> = rules.iter().filter(|r| r.action == action).collect();
-        bucket.sort_by(|a, b| {
-            a.origin
-                .cmp(&b.origin)
-                .then_with(|| scope_rank(&b.scope).cmp(&scope_rank(&a.scope)))
-                .then_with(|| b.priority.cmp(&a.priority))
-        });
-
-        for rule in bucket {
+        for rule in shared::bucket(rules, &action) {
             // Spec 0002: `resolved` (volle
             // Wrapper-/Elevation-/Variablen-Normalisierung, s.
             // `parser::resolve_effective_command`) darf NUR für Deny/Confirm
@@ -948,17 +907,7 @@ fn evaluate_rules_explained(
                         .iter()
                         .any(|r| rule.pattern.matches_for_user_rule(r, &action)));
             if is_match {
-                let decision = match action {
-                    RuleAction::Deny => Decision::Deny {
-                        reason: format!("Regel '{}' (Deny)", rule.id),
-                        code: FILTER_RULE_DENY.to_string(),
-                    },
-                    RuleAction::Confirm => Decision::Confirm {
-                        reason: format!("Regel '{}' (Confirm)", rule.id),
-                        code: FILTER_RULE_CONFIRM.to_string(),
-                    },
-                    RuleAction::Allow => Decision::AutoExec,
-                };
+                let decision = shared::rule_decision(rule);
                 return (decision, Some(rule.id.clone()), Some(rule.origin));
             }
         }
@@ -1058,6 +1007,7 @@ const FILTER_RULE_DENY: &str = "FILTER_RULE_DENY";
 const FILTER_RULE_CONFIRM: &str = "FILTER_RULE_CONFIRM";
 pub(super) const FILTER_NO_RULE_MATCHED: &str = "FILTER_NO_RULE_MATCHED";
 pub(super) const FILTER_RULES_UNAVAILABLE: &str = "FILTER_RULES_UNAVAILABLE";
+const FILTER_FILE_PATH_NUL: &str = "FILTER_FILE_PATH_NUL";
 
 /// Rangfolge für `merge_codes` — je kleiner, desto vorrangiger. Orientiert
 /// sich an derselben Bucket-Präzedenz wie die Entscheidungsfindung selbst
@@ -1068,7 +1018,7 @@ fn code_priority(code: &str) -> u8 {
         // Spec 0043: `Deny` (s. Kommentar bei `evaluate_parsed_explained`),
         // daher auf der Stufe der anderen Deny-Quellen, vor
         // `FILTER_COMMAND_SUBSTITUTION`.
-        FILTER_HARD_BLACKLIST => 0,
+        FILTER_HARD_BLACKLIST | FILTER_FILE_PATH_NUL => 0,
         FILTER_SUBSTITUTION_TOO_DEEP => 1,
         FILTER_RULE_DENY => 2,
         FILTER_RULE_CONFIRM => 3,
@@ -1133,6 +1083,7 @@ mod code_tests {
             FILTER_RULE_CONFIRM,
             FILTER_NO_RULE_MATCHED,
             FILTER_RULES_UNAVAILABLE,
+            FILTER_FILE_PATH_NUL,
         ];
         let mut unique = codes.to_vec();
         unique.sort_unstable();

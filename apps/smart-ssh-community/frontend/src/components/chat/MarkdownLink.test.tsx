@@ -1,14 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
-import { confirm } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { confirmNativeDialog } from "../../api/api";
 import { testI18n } from "../../testI18n";
 import { afterConfirmDialog, answerConfirmDialog } from "../../test/desktopConfirm";
 import { AssistantMessageView } from "./AssistantMessageView";
 import { DocumentCard } from "./DocumentCard";
 
-vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn() }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("../../api/api", async () => (await import("../../test/apiMock")).createApiMock({}));
 
@@ -63,9 +62,9 @@ describe("links in AI answers and documents (Spec 0012, §3)", () => {
       renderIt();
       fireEvent.click(screen.getByRole("button", { name: "the docs" }));
       await afterConfirmDialog();
-      expect(confirm).toHaveBeenCalledWith(`This link opens in your web browser:\n\n${URL_WITH_DATA}`, {
+      expect(confirmNativeDialog).toHaveBeenCalledWith({
         title: "Open link in browser?",
-        kind: "warning",
+        message: `This link opens in your web browser:\n\n${URL_WITH_DATA}`,
         okLabel: "Open",
         cancelLabel: "Cancel",
       });

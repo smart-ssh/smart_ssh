@@ -3,7 +3,7 @@
 use super::*;
 use crate::token::{FlagKind, ParamOpKind, ParamPrefix, PartKind, RedirectFd, RedirectOp, Word};
 
-fn lex(input: &str) -> Tokenized {
+pub(super) fn lex(input: &str) -> Tokenized {
     Lexer::tokenize(input, DialectSet::BASH)
 }
 
@@ -44,7 +44,7 @@ fn kinds(word: &Word) -> Vec<&PartKind> {
     word.parts.iter().map(|part| &part.kind).collect()
 }
 
-fn error_of(input: &str) -> LexError {
+pub(super) fn error_of(input: &str) -> LexError {
     match lex(input).tokens.last().map(|token| token.kind.clone()) {
         Some(TokenKind::Error(reason)) => reason,
         other => panic!("{input:?}: expected an error, got {other:?}"),
@@ -173,7 +173,7 @@ fn braced_parameter_operators() {
 
 #[test]
 fn parameter_prefix_subscript_and_special_names() {
-    let input = "${#a} ${!a} ${a[1]} ${#} ${!a*} ${a[$((1))]:-x}";
+    let input = "${#a} ${!a} ${a[1]} ${#} ${!a*} ${a[$i]:-x}";
     let w = words(input);
     let param = |i: usize| match &w[i].parts[0].kind {
         PartKind::Parameter(p) => p.clone(),
@@ -189,7 +189,7 @@ fn parameter_prefix_subscript_and_special_names() {
     );
     assert!(matches!(
         param(5).subscript.as_ref().map(|s| &s[0].kind),
-        Some(PartKind::Arithmetic(_))
+        Some(PartKind::Parameter(_))
     ));
 }
 
@@ -295,7 +295,7 @@ fn backticks_with_a_backslash_are_an_error_in_every_context() {
 
 #[test]
 fn arithmetic_expansions() {
-    let input = "echo $((1 + (2*3))) $(( $(echo 1) ))";
+    let input = "echo $((1 + (2*3))) $(( $n + 1 ))";
     let w = words(input);
     assert!(matches!(&w[1].parts[0].kind, PartKind::Arithmetic(_)));
     let PartKind::Arithmetic(inner) = &w[2].parts[0].kind else {
@@ -303,7 +303,16 @@ fn arithmetic_expansions() {
     };
     assert!(inner
         .iter()
-        .any(|p| matches!(p.kind, PartKind::CommandSubstitution(_))));
+        .any(|p| matches!(p.kind, PartKind::Parameter(_))));
+    // The value of a substitution in it is evaluated again, and can hold a
+    // subscript with a command: refused (ADR 0184).
+    for input in [
+        "echo $(( $(echo 1) ))",
+        "echo $[ $(echo 1) ]",
+        "echo $(( ${x:-1} ))",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
 }
 
 #[test]

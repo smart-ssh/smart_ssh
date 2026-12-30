@@ -8,7 +8,12 @@ use ssh_manager_core::ai::AiEvent;
 use ssh_manager_core::ssh::mock::MockSftpSession;
 
 use crate::events::TestEmitter;
+use crate::orchestration::approval::ApprovedFileWrite;
+use crate::orchestration::outgoing::EvaluatedOutgoing;
+use crate::orchestration::remote_files::execute_write_remote_file;
 use crate::orchestration::run_chat_turn;
+use ssh_manager_core::audit::LedgerSource;
+use ssh_manager_core::ssh::CommandShell;
 
 use super::super::test_support::*;
 use super::*;
@@ -181,13 +186,46 @@ async fn test_sudo_fallback_paths_reach_cp_ln_rm_and_install_unchanged_in_every_
 }
 
 /// A path with a NUL byte cannot be passed on and is refused before any
-/// command runs; every other control character is data now.
+/// command runs; every other control character is data now. The filter denies
+/// such a proposal (issue #2330), so the write is called as an approved one to
+/// reach the fallback's own check.
 #[tokio::test]
 async fn test_sudo_fallback_refuses_only_a_path_with_a_nul_byte() {
-    let (commands, events) = sudo_fallback_for("/etc/a\0b").await;
-    assert!(commands.is_empty(), "{commands:?}");
+    let path = "/etc/a\0b";
+    let transport = MockSshTransport::default();
+    let stdin_calls = transport.stdin_calls_handle();
+    let mut session = test_session_allowing_everything(vec![AiEvent::Done], transport);
+    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
+    let sftp = MockSftpSession::new().with_permission_denied(path);
+    session.set_sftp_for_tests(Box::new(sftp)).await;
+    let approved = ApprovedFileWrite::new(
+        path.to_string(),
+        "neu".to_string(),
+        EvaluatedOutgoing {
+            shell: Some(CommandShell::Posix),
+            sudo_password_decided: true,
+            ..Default::default()
+        },
+    );
+
+    let emitter = TestEmitter::default();
+    execute_write_remote_file(
+        &session,
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        approved,
+        &emitter,
+        &InMemoryProfileStore::default(),
+        false,
+        true,
+        LedgerSource::User,
+    )
+    .await;
+
+    assert!(stdin_calls.lock().unwrap().is_empty());
+    let events = emitter.events.lock().unwrap();
     assert!(
-        events.iter().any(|e| e.to_string().contains("NUL")),
+        events.iter().any(|(_, e)| e.to_string().contains("NUL")),
         "{events:?}"
     );
 }

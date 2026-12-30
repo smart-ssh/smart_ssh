@@ -312,7 +312,7 @@ export type SftpFolderProgress = { filesDone: number, filesTotal: number, bytesD
 
 export type SftpProgress = { "kind": "bytes", bytesDone: number, totalBytes: number | null, folder: SftpFolderProgress | null, } | { "kind": "entries", done: number, total: number | null, onServer: boolean, };
 
-export type SftpTransferEnd = { "state": "finished" } | { "state": "cancelled", incompleteRemotePath: string | null, } | { "state": "stopped", incompleteRemotePath: string | null, } | { "state": "failed", error: string, errorCode: string | null, };
+export type SftpTransferEnd = { "state": "finished" } | { "state": "cancelled", incompleteRemotePath: string | null, } | { "state": "stopped", incompleteRemotePath: string | null, } | { "state": "failed", error: string, errorCode: string | null, incompleteRemotePath: string | null, };
 
 export type SftpTransferFinishedPayload = { sessionId: string, transferId: string, end: SftpTransferEnd, entriesDone: number | null, };
 

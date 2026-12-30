@@ -19,6 +19,7 @@ export type NotifyFailed = (key: TranslationKey, name: string, err: unknown) => 
 
 const TRANSLATED_CODES = new Set<string | null | undefined>([
   "SSH_SFTP_TREE_CHANGED",
+  "SFTP_UPLOAD_FOLDER_NOT_PRIVATE",
   "EDIT_COPY_PROGRAM_REFUSED",
   "EDIT_COPY_PROGRAM_TYPE",
   "EDIT_COPY_NO_PROGRAM",
@@ -47,16 +48,19 @@ export function useFileNotify(
   const notifyFailed: NotifyFailed = (key, name, err) => {
     // A stopped operation is not an error — its row shows the state.
     if (commandErrorCode(err) === "FILE_OPERATION_STOPPED") return;
-    // Spec 0054: the codes in TRANSLATED_CODES (stopped tree, refused program,
-    // file name with a control character) are shown in the user's language;
-    // other errors by the backend's message.
+    // Spec 0054: the codes in TRANSLATED_CODES (stopped tree, refused upload,
+    // refused program, file name with a control character) are shown in the
+    // user's language; other errors by the backend's message.
     const code = commandErrorCode(err);
     const reason = TRANSLATED_CODES.has(code)
       ? translateErrorCode(t, code, commandErrorMessage(err))
       : commandErrorMessage(err);
     showToast({
       kind: "error",
-      message: t(key, { name, reason }) + modeSuffix,
+      // The refused upload advises uploading without elevated rights, so the
+      // "(as root)" suffix would contradict it.
+      message:
+        t(key, { name, reason }) + (code === "SFTP_UPLOAD_FOLDER_NOT_PRIVATE" ? "" : modeSuffix),
     });
     // Spec 0067, A5: ist der erhöhte Kanal inzwischen weg (z. B. nach einem
     // Verbindungsabbruch), wird der Modus sichtbar beendet statt weiter

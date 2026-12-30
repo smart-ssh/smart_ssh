@@ -694,6 +694,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Riski arvioitu punaiseksi tai sitä ei voitu arvioida luotettavasti (esim. liian pitkä) – vaatii aina vahvistuksen",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Muistiinpanojen päivitykset vaativat aina vahvistuksen",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Tiedostoon kirjoitukset vaativat aina vahvistuksen",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Tiedostopolku ei ole tavallinen absoluuttinen polku, joten se vaatii aina vahvistuksen",
+    "FILTER_FILE_PATH_NUL": "Tiedostopolku sisältää NUL-merkin, joten toiminto hylätään",
     "GROUP_SELF_PARENT": "Ryhmä ei voi olla oma ylempi ryhmänsä",
     "GROUP_CYCLE_DETECTED": "Silmukka: valittu ylempi ryhmä on tämän ryhmän aliryhmä",
     "SERVER_PASSWORD_REQUIRED": "Salasana vaaditaan",
@@ -734,6 +736,7 @@
     "SESSION_NOT_FOUND": "Tämä istunto ei ole enää auki. Avaa se uudelleen palvelinluettelosta.",
     "SSH_SFTP_ALREADY_EXISTS": "Tämänniminen tiedosto tai kansio on jo olemassa",
     "SSH_SFTP_TREE_CHANGED": "Kansio muuttui toiminnon aikana (sen sisällä oleva kansio korvattiin); toiminto pysähtyi siihen. Tarkista kansio ja suorita toiminto sitten uudelleen",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Korotetuilla oikeuksilla kansio lähetetään vain sinne, minne kukaan muu käyttäjä ei voi kirjoittaa. Toinen käyttäjä voi kirjoittaa kohteeseen, sen sisällä tai yläpuolella olevaan kansioon, polku kulkee linkin kautta tai kohdekäyttäjää ei voitu määrittää. Yhtään tiedostoa ei lähetetty. Valitse toinen kohde tai lähetä ilman korotettuja oikeuksia",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tiedosto on ilmoitettua kokoa suurempi (esim. /proc-hakemiston erikoistiedosto); varmuuskopiointi keskeytettiin eikä tiedostoa muutettu",
     "LEFTOVER_ON_SERVER_one": "{{error}}. Väliaikaisen kopion poisto epäonnistui, ja se saattaa yhä olla palvelimella: {{paths}}. Tarkista se ja poista se itse.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Väliaikaisten kopioiden poisto epäonnistui, ja ne saattavat yhä olla palvelimella: {{paths}}. Tarkista ne ja poista ne itse.",
@@ -1240,6 +1243,7 @@
       "folderBody": "on jo olemassa kansiona, eikä sitä voi korvata."
     },
     "folderUpload": {
+      "notPrivateEntry": "ei lähetetty: toinen käyttäjä voi kirjoittaa sen kansioon tai johonkin ylempään, tai polku kulkee linkin kautta",
       "conflictTitle": "Korvataanko kansion tiedostot?",
       "conflictBody": "Kohteen “{{name}}” lähetys korvaisi nämä {{count}} tiedostoa palvelimella. Mitään ei korvata, ellet vahvista.",
       "summaryTitle": "Kansion lähetys: “{{name}}”",

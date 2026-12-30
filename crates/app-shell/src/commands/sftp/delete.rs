@@ -134,6 +134,7 @@ impl<'a> EntryRows<'a> {
             Err((code, error)) => SftpTransferEnd::Failed {
                 error,
                 error_code: Some(code),
+                incomplete_remote_path: None,
             },
         };
         emit_sftp_entries_finished(emitter, session_id, self.op.id(), end, done);
