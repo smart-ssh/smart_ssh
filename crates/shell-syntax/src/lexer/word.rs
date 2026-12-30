@@ -2,6 +2,7 @@
 
 use super::expansion::Ctx;
 use super::{Lexer, Res};
+use crate::dialect::{Divergence, Reading};
 use crate::span::Span;
 use crate::token::{LexError, PartKind, Word, WordPart};
 
@@ -75,6 +76,9 @@ impl Lexer<'_> {
                     self.push_part(&mut parts, Self::process_substitution)?;
                 }
                 b'(' if parts.is_empty() => break,
+                b'(' if self.extended_glob_here(start, &parts) => {
+                    self.push_part(&mut parts, Self::extended_glob)?;
+                }
                 // The parser reads `name()` and `name=(…)` at a command start.
                 b'(' if self.parse.is_some() && self.position.command_start => break,
                 // Glued to word text: see the refusal list in ADR 0179.
@@ -121,6 +125,48 @@ impl Lexer<'_> {
             span: Span::new(start, self.pos),
             parts,
         })
+    }
+
+    /// Whether the `(` at the cursor opens a group like `@(a|b)`: directly
+    /// behind an unquoted `?`, `*`, `+`, `@` or `!`, with nothing but plain
+    /// pattern text up to the `)`. A lone `!` where a command can start is
+    /// left alone: `!(a)` negates a subshell there. Other groups stay
+    /// refused.
+    fn extended_glob_here(&self, start: usize, parts: &[WordPart]) -> bool {
+        let operator = parts.last().is_some_and(|last| {
+            matches!(last.kind, PartKind::Literal | PartKind::Glob)
+                && last.span.end == self.pos
+                && last
+                    .span
+                    .slice(self.input)
+                    .is_some_and(|text| text.ends_with(['?', '*', '+', '@', '!']))
+        });
+        let negation =
+            self.position.command_start && self.input.as_bytes().get(start..self.pos) == Some(b"!");
+        // `name()` is left to the parser.
+        if !operator || negation || self.parse.is_none() || self.peek_at(1) == Some(b')') {
+            return false;
+        }
+        let mut ahead = 1;
+        while let Some(byte) = self.peek_at(ahead) {
+            if byte == b')' {
+                return true;
+            }
+            if !(byte.is_ascii_alphanumeric() || b"_.,-/|*?".contains(&byte)) {
+                break;
+            }
+            ahead += 1;
+        }
+        false
+    }
+
+    /// The group [`Lexer::extended_glob_here`] found, the cursor on its `(`.
+    fn extended_glob(&mut self) -> Res<WordPart> {
+        let start = self.pos;
+        let refused = self.variant(Divergence::ExtendedGlob)? == Reading::SyntaxError;
+        self.refused |= refused;
+        while self.bump().is_some_and(|byte| byte != b')') {}
+        Ok(part(PartKind::Glob, start, self.pos))
     }
 
     /// `\x` or a line continuation, outside quotes.

@@ -363,9 +363,8 @@ impl Parser<'_, '_> {
                 Class::Word(_) | Class::Op(Operator::LBrace | Operator::RBrace) => {
                     words.push(self.bump_word());
                 }
-                // Grouping, combining and comparison operators: bash reads
-                // them inside the brackets, the POSIX shells read a command
-                // boundary or a redirection (DIALECT, #1988). The text is
+                // Grouping, combining and comparison operators inside the
+                // brackets. Only dialects with `[[` get here; the text is
                 // kept unread.
                 Class::Op(
                     Operator::AndIf | Operator::OrIf | Operator::LParen | Operator::RParen,

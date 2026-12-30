@@ -46,6 +46,8 @@
 //! | `<(…)`, `>(…)` | syntax error | dash, posh, mksh, `sh` | |
 //! | `${ …;}`, `${\| …;}` | function substitution | bash 5.3, ksh93, mksh | bash 5.3 NEWS; mksh(1) "Substitution" |
 //! | `${ …;}`, `${\| …;}` | syntax error | bash before 5.3, dash, posh, ash, `sh` | |
+//! | `x@(…)`: a group behind `?*+@!` in a word | extended glob | bash (`extglob` on), ksh93, mksh | bash manual 3.5.8.1 |
+//! | `x@(…)` | syntax error | dash, posh, ash, `sh` | |
 //!
 //! `$(<file)` reads a file in bash, ksh93 and mksh and is an empty command
 //! with a redirection elsewhere: no dialect runs a command, so the tree is the
@@ -179,6 +181,8 @@ pub enum Divergence {
     ProcessSubstitution,
     /// `${ …;}` and `${| …;}`
     FunctionSubstitution,
+    /// `?(…)`, `*(…)`, `+(…)`, `@(…)` and `!(…)` in a word.
+    ExtendedGlob,
 }
 
 /// How a divergence point is read.
@@ -229,7 +233,7 @@ const fn rest(of: DialectSet) -> DialectSet {
 }
 
 impl Divergence {
-    pub const ALL: [Divergence; 17] = [
+    pub const ALL: [Divergence; 18] = [
         Divergence::AmpGreat,
         Divergence::AmpDoubleGreat,
         Divergence::PipeAmp,
@@ -247,6 +251,7 @@ impl Divergence {
         Divergence::HereString,
         Divergence::ProcessSubstitution,
         Divergence::FunctionSubstitution,
+        Divergence::ExtendedGlob,
     ];
 
     /// The readings of this point; the sets partition
@@ -276,7 +281,9 @@ impl Divergence {
             Divergence::Coproc => &[(NEW_BASH, Extension), (NOT_NEW_BASH, Plain)],
             Divergence::BracketArithmetic => &[(DialectSet::BASH, Extension), (NOT_BASH, Plain)],
             Divergence::NamedDescriptor => &[(NAMED_FD, Extension), (NOT_NAMED_FD, Plain)],
-            Divergence::HereString => &[(KEYWORD, Extension), (NOT_KEYWORD, SyntaxError)],
+            Divergence::HereString | Divergence::ExtendedGlob => {
+                &[(KEYWORD, Extension), (NOT_KEYWORD, SyntaxError)]
+            }
             Divergence::ProcessSubstitution => &[(PROCESS, Extension), (NOT_PROCESS, SyntaxError)],
             Divergence::FunctionSubstitution => &[(FUNSUB, Extension), (NOT_FUNSUB, SyntaxError)],
         }

@@ -22,6 +22,12 @@ dialect would duplicate every command and multiply with nesting.
   on until they stand at the same offset with no here-document pending. The
   result is a `Command::Alt` that is the only command of a list, with one
   program per group. Groups that read the same lists are merged.
+- A difference inside a word (`$'…'`, `$[…]`, `{name}>`, an extended glob)
+  uses the same list-level node. There is no alternative node for a word part
+  or for a single command: one level keeps the forking in one place.
+- A word with a part that a dialect refuses (process or function
+  substitution, extended glob) is read to its end and then fails as a whole,
+  so that the branches can join again.
 - A compound command is not split inside: a divergence in its body splits the
   element around it.
 - A reading the shell refuses is an opaque node; the text after the operator is
@@ -32,7 +38,9 @@ dialect would duplicate every command and multiply with nesting.
 
 ## Consequences
 
-- No text is read more often than there are groups, a constant.
+- No text is read more often than there are groups. Each point has at most
+  three readings; one element that mixes points can be read in as many groups
+  as there are dialects (seven), still a constant.
 - The branch node is coarser than a word or a single command: both branches
   repeat the commands of the element around the divergence.
 - A refused reading makes the whole list element of that branch opaque,

@@ -169,6 +169,14 @@ fn rows() -> Vec<Row> {
                 (set(&[D::POSIX, D::MKSH]), vec!["d", "c"]),
             ],
         ),
+        // Extended glob.
+        (
+            "a x@(b|c) d; c",
+            vec![
+                (set(&[bash, ksh]), vec!["a x@(b|c) d", "c"]),
+                (set(&[D::POSIX, D::ASH]), vec!["d", "c"]),
+            ],
+        ),
         // Function substitution.
         (
             "a ${ b; } d; c",
@@ -218,7 +226,7 @@ fn every_point_of_the_table_is_reached_by_a_row_or_a_case_test() {
         .collect();
     let mut tokens = vec![
         "&>f", "&>>f", "|&", ";&", ";;&", "[[", "((", "function", "select", "coproc", "$'", "$\"",
-        "$[", "{fd}>", "<<<", "<(", "${ ",
+        "$[", "{fd}>", "<<<", "<(", "${ ", "@(",
     ];
     assert_eq!(tokens.len(), crate::dialect::Divergence::ALL.len());
     tokens.retain(|token| !inputs.iter().any(|input| input.contains(token)));
@@ -229,6 +237,24 @@ fn every_point_of_the_table_is_reached_by_a_row_or_a_case_test() {
 fn a_file_read_substitution_is_the_same_for_every_dialect() {
     let program = parse_in("a $(<f); c", ALL);
     assert!(!format!("{program:?}").contains("Alt("));
+}
+
+#[test]
+fn only_a_plain_group_is_an_extended_glob() {
+    for input in [
+        "a x@(b;c)",
+        "a x@($(b))",
+        "a x@(b c)",
+        "a x\\@(b)",
+        "a x'@'(b)",
+        "a x(b)",
+    ] {
+        let program = parse_in(input, DialectSet::BASH5);
+        assert!(format!("{program:?}").contains("Opaque("), "{input:?}");
+    }
+    // In command position `!(…)` stays the negation of a subshell.
+    let program = parse_in("!(a)", ALL);
+    assert_eq!(run_by("!(a)", &program, ALL), ["a"]);
 }
 
 #[test]

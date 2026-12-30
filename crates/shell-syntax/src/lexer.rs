@@ -25,10 +25,11 @@
 //! classes of the tokenizer alone. The parser lifts those for `f()`,
 //! `name=(…)` and `case (a)` and the compound commands in nested lists
 //! (ADR 0184); function substitutions `${ …; }` and `$[…]` are read as
-//! trees, too. A `(` glued to word text or outside a command position, and a
-//! `#` glued to a redirection operator stay refused as whole classes. `&>` is
-//! refused by the tokenizer alone; for the parser it is read per dialect
-//! ([`crate::dialect`]).
+//! trees, too. A `(` glued to word text or outside a command position (except
+//! a plain extended glob group, read by the parser), and a `#` glued to a
+//! redirection operator stay refused. `&>` is refused by the tokenizer alone;
+//! for the parser it and the other points of [`crate::dialect`] are read per
+//! dialect.
 //!
 //! Nested substitutions are tokenized in the same pass: a word part holds the
 //! tokens inside `$(…)`, `<(…)` and `` `…` `` (a `Program` in parser mode); a
@@ -36,8 +37,8 @@
 //! runs alone, compound commands in nested lists are refused (ADR 0179).
 //! The parser reads them (ADR 0184).
 //!
-//! Where the shell dialects diverge the code says `DIALECT` (sub-issue #1988);
-//! the list is not complete (see `dialect.rs`).
+//! Where the shell dialects diverge and the text is kept unread the code says
+//! `DIALECT`; the points read per dialect are listed in `dialect.rs`.
 
 mod chars;
 mod dialects;
