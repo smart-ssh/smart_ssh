@@ -75,10 +75,10 @@ pub enum PartKind {
     DoubleQuoted(Vec<WordPart>),
     /// `$'…'`.
     AnsiCQuoted,
-    /// A stretch of a word that the dialects read differently without ending
-    /// it elsewhere (ADR 0192): one list of parts per reading, each with the
-    /// same span. The sets partition the set of the enclosing program. Only the
-    /// parser returns it.
+    /// A stretch of a word, or a whole here-document body, that the dialects
+    /// read differently without ending it elsewhere (ADR 0192): one list of
+    /// parts per reading, empty where a reading has none. The sets partition
+    /// the set of the enclosing program. Only the parser returns it.
     Alternative(Vec<(DialectSet, Vec<WordPart>)>),
     /// `$"…"` with the parts inside.
     LocaleQuoted(Vec<WordPart>),

@@ -31,9 +31,9 @@ impl Lexer<'_> {
 
     /// The offset behind the `)` or `}` that closes the `(`, or the `{` of a
     /// `${`, at `open` for a shell that does not read the commands inside: it
-    /// pairs them up and skips quotes. One scan also answers for every one
-    /// opened inside, so that the scans of nested constructs add up to one
-    /// pass over the text.
+    /// pairs them up and skips quotes. One scan also answers for every one of
+    /// the same kind opened inside, so that the scans of nested constructs add
+    /// up to at most one pass over the text per kind.
     pub(super) fn unread_end(&mut self, open: usize) -> Option<usize> {
         if let Some(end) = self.unread_ends.get(&open) {
             return *end;

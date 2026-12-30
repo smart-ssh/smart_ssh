@@ -522,7 +522,7 @@ fn divergences_nested_in_substitutions_are_linear() {
     // The divergence before and after the nested substitution: the second
     // order reads the inner list before the outer one splits.
     for (open, close) in [("a &>f $(", ")"), ("a $(", ") &>f"), ("a $(", ") |& b")] {
-        let input = format!("{}x &>f y{}", open.repeat(31), close.repeat(31));
+        let input = format!("{}x &>f y{}", open.repeat(32), close.repeat(32));
         assert_linear(&input);
         let program = parse_in(&input, ALL);
         assert!(
@@ -811,7 +811,13 @@ fn an_escaped_quote_in_backticks_in_a_quoted_expansion_is_refused() {
         );
     }
     // Outside quotes and outside the expansion the shells agree.
-    for input in [r#"echo ${x:-`a \"b\"`}"#, r#"echo "`a \"b\"`""#] {
+    // A substitution inside the expansion is outside its quotes again.
+    for input in [
+        r#"echo ${x:-`a \"b\"`}"#,
+        r#"echo "`a \"b\"`""#,
+        r#"echo "${x:-$(a "`b \"c\"`")}""#,
+        r#"echo "${x:-$(a `b \"c\"`)}""#,
+    ] {
         let program = parse_in(input, ALL);
         assert!(!format!("{program:?}").contains("Opaque("), "{input}");
     }
@@ -877,6 +883,14 @@ fn a_function_substitution_that_ends_elsewhere_refuses_the_rest() {
 fn the_name_space_keyword_of_ksh93_is_kept_unread() {
     let input = "namespace n { a; }; c";
     let program = parse_in(input, ALL);
+    // Both modes of ksh93 against all others.
+    let others = set(&[
+        DialectSet::BASH,
+        DialectSet::POSIX,
+        DialectSet::ASH,
+        DialectSet::MKSH,
+    ]);
+    assert_eq!(alternatives(&program), [DialectSet::KSH93, others]);
     let run = run_by(input, &program, DialectSet::KSH93);
     assert_eq!(run, Vec::<&str>::new());
     let run = run_by(input, &program, DialectSet::MKSH);

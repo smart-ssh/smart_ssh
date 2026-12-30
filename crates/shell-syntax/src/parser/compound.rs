@@ -229,7 +229,6 @@ impl Parser<'_, '_> {
             self.bump();
             // A syntax error for the others.
             self.extension_only(Divergence::DoubleParen)?;
-            self.refuse_continued_paren()?;
             if !self.arithmetic_open() {
                 return Err(self.fail());
             }

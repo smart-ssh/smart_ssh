@@ -26,8 +26,10 @@ dialect would duplicate every command and multiply with nesting.
   ends it elsewhere or leaves a here-document pending there makes the element
   around it be read per group, so that the failure stays in its branch and the
   here-document body reaches it. The
-  result is a `Command::Alt` that is the only command of a list, with one
-  program per group. Groups that read the same lists are merged.
+  result is a `Command::Alt` with one program per group: in place of the one
+  command where the groups differ only there, else as the only command of a
+  list. Groups that read the same lists are merged. Here-document bodies that
+  the groups read differently hold a `PartKind::Alternative`.
 - `$'…'` and `$"…"` end where the shells without them end the word, too. They
   are a `PartKind::Alternative` inside the word, and nothing is read again.
   Exceptions, which use the list-level node: an escaped quote in `$'…'` (the
@@ -37,7 +39,8 @@ dialect would duplicate every command and multiply with nesting.
   the list-level path.
 - A word with a part that a dialect refuses (process or function
   substitution, extended glob) is read to its end and then fails as a whole,
-  so that the branches can join again.
+  so that the branches can join again. The same holds for a here-document body
+  with such a part.
 - A refused operator is an opaque node; the text after it is read on, so that
   the branches can join again. Where what a shell runs after the refused text
   cannot be known (a `[[` condition with operators, up to its `]]` or the end
@@ -46,15 +49,16 @@ dialect would duplicate every command and multiply with nesting.
   (for `${ …;}`) look for the end of the construct without reading its
   commands. A second scan finds that end; where it differs, that branch
   refuses the rest. The result of a scan is cached per offset and the scan of
-  the outermost construct serves those inside, so the scans add one pass.
+  the outermost construct serves those inside of the same kind (`(` or `${`),
+  so the scans add at most one pass per kind.
 - A check on a word can answer differently for the two readings of a quoted
   part (a `>&` target that is expanded again, text hidden in arithmetic). The
   element is then read per group, so that only the branch whose reading fails
   the check is refused.
-- Nested lists are memoized by offset and dialect set, including failures and
-  splits, and function substitution bodies too. The trees are shared, and a
-  tree read for a larger set serves a smaller one. Without this, every level of
-  nesting reads the levels inside it once per group again. Compound bodies are
+- Nested lists and function substitution bodies are memoized by offset and
+  dialect set; without the entries per set, every level of nesting reads the
+  levels inside it once per group again. Failures and splits are kept as well.
+  The trees are shared, and a tree read for a larger set serves a smaller one. Compound bodies are
   not memoized: a failure that passes outward through nested bodies costs more
   per level, bounded by the nesting limit.
 

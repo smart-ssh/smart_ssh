@@ -10,9 +10,10 @@ use crate::dialect::{readings, DialectSet, Divergence, Reading};
 use crate::token::{hides_arithmetic_code, LexError, PartKind, Token, Word, WordPart};
 
 /// What reading a nested list at one offset gave, so that reading the text
-/// around it again does not read it again. Failures and splits are kept too:
-/// without them every level of nesting reads the levels inside it once per
-/// group again. The tree is shared, so keeping and reusing it copies nothing.
+/// around it again does not read it again. Entries are per set of dialects:
+/// without that, every level of nesting reads the levels inside it once per
+/// group again. Failures and splits are kept as well. The tree is shared, so
+/// keeping and reusing it for the same set copies nothing.
 #[derive(Debug)]
 pub(super) struct Memo {
     dialects: DialectSet,
