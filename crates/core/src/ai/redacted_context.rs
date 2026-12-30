@@ -325,10 +325,10 @@ fn find_piece<'p>(text: &str, piece: &'p str) -> Option<(&'p str, usize)> {
 /// hold itself; a segment with some is also viewed without them (issue #1956),
 /// which finds a secret that they cut apart. That view only adds masks.
 ///
-/// The result is the plain pass's when the view masks nothing (or, with only
-/// one level, gives the same text). Otherwise it is the segment, without its
-/// escape sequences, with everything masked that either of the two masks; the
-/// rest keeps its stored, escaped form.
+/// The result is the plain pass's when neither view masks anything (or, with
+/// only one level, gives the same text). Otherwise it is the segment, without
+/// its escape sequences, with everything masked that the plain pass or one of
+/// the views masks; the rest keeps its stored, escaped form.
 fn redact_segment(segment: &str, redactor: &dyn OutputRedactor) -> String {
     let plain = redactor.redact_text(segment);
     let text = terminal_escapes::strip(segment.as_bytes(), true, false);
