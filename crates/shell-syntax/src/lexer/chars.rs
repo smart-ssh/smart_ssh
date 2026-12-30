@@ -7,6 +7,19 @@ pub(super) fn is_flagged_ascii(byte: u8) -> bool {
     (byte < 0x20 && byte != b'\t' && byte != b'\n') || byte == 0x7f
 }
 
+/// A byte that some shell accepts in a variable or descriptor name: ASCII
+/// letters, digits and `_`, plus the `.` of ksh93 compound names and every
+/// byte of a non-ASCII character (zsh and ksh93 take letters of the locale).
+pub(crate) fn is_name_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.') || !byte.is_ascii()
+}
+
+/// Whether a name of [`is_name_byte`] bytes holds one that bash does not take,
+/// so that the shells read the word differently.
+pub(crate) fn has_foreign_name_byte(name: &[u8]) -> bool {
+    name.iter().any(|&b| b == b'.' || !b.is_ascii())
+}
+
 /// The flag of a non-ASCII character, if any.
 pub(super) fn flag_of(c: char) -> Option<FlagKind> {
     if c.is_control() {

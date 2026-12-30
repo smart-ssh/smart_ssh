@@ -1,0 +1,256 @@
+//! Property tests: the parser terminates, never panics, does work linear in
+//! the input and builds nodes whose spans nest.
+
+use super::*;
+use crate::ast::*;
+use crate::token::{PartKind, Word, WordPart};
+use proptest::prelude::*;
+
+/// Characters that matter to the parser, so random inputs hit its rules.
+const ALPHABET: &[&str] = &[
+    "a", "b", " ", "\t", "\n", "\\", "'", "\"", "`", "$", "(", ")", "{", "}", "[", "]", "<", ">",
+    "&", "|", ";", "#", "=", "!", "*", ",", "é", "<<", "$(", "${", "$((", "((", "))", ";;", ";&",
+    "EOF", "case", "in", "esac", "if", "then", "elif", "else", "fi", "while", "until", "for", "do",
+    "done", "select", "function", "coproc", "time", "[[", "]]", "<<EOF\n", "a=(", "f()", "&>",
+    "\\\n", "x=", "1", "-p",
+];
+
+/// The work allowed per input byte: the tokenizer's bound (each byte read
+/// once, backticks and here-document bodies again per nesting level) plus the
+/// unescaped copy of a backtick text.
+const C: usize = 16;
+
+fn within(parent: Span, child: Span, what: &str, input: &str) {
+    assert!(
+        parent.start <= child.start && child.end <= parent.end && child.start <= child.end,
+        "{what} {child:?} is not inside {parent:?} in {input:?}"
+    );
+    assert!(input.is_char_boundary(child.start) && input.is_char_boundary(child.end));
+}
+
+struct Check<'a> {
+    input: &'a str,
+}
+
+impl Check<'_> {
+    fn program(&self, parent: Span, program: &Program) {
+        within(parent, program.span, "program", self.input);
+        for list in &program.lists {
+            within(program.span, list.span, "list", self.input);
+            self.pipeline(list.span, &list.first);
+            for tail in &list.rest {
+                within(list.span, tail.op_span, "operator", self.input);
+                self.pipeline(list.span, &tail.pipeline);
+            }
+            if let Some(terminator) = list.terminator {
+                within(program.span, terminator.span, "terminator", self.input);
+            }
+        }
+    }
+
+    fn pipeline(&self, parent: Span, pipeline: &Pipeline) {
+        within(parent, pipeline.span, "pipeline", self.input);
+        for prefix in &pipeline.prefixes {
+            within(pipeline.span, prefix.span, "prefix", self.input);
+        }
+        for pipe in &pipeline.pipes {
+            within(pipeline.span, pipe.span, "pipe", self.input);
+        }
+        for command in &pipeline.commands {
+            self.command(pipeline.span, command);
+        }
+    }
+
+    fn command(&self, parent: Span, command: &Command) {
+        within(parent, command.span(), "command", self.input);
+        let span = command.span();
+        match command {
+            Command::Simple(simple) => {
+                for assignment in &simple.assignments {
+                    within(span, assignment.span, "assignment", self.input);
+                    within(assignment.span, assignment.name, "name", self.input);
+                    match &assignment.value {
+                        AssignValue::Word(word) => self.word(assignment.span, word),
+                        AssignValue::Array { span, elements } => {
+                            within(assignment.span, *span, "array", self.input);
+                            elements.iter().for_each(|w| self.word(*span, w));
+                        }
+                    }
+                }
+                simple.words.iter().for_each(|w| self.word(span, w));
+                self.redirects(span, &simple.redirects);
+            }
+            Command::Compound(compound) => self.compound(compound),
+            Command::FunctionDef(def) => {
+                self.word(span, &def.name);
+                within(span, def.body.span, "function body", self.input);
+                self.compound(&def.body);
+                self.redirects(span, &def.redirects);
+            }
+            Command::Coproc(coproc) => {
+                if let Some(name) = &coproc.name {
+                    self.word(span, name);
+                }
+                within(span, coproc.command.span(), "coproc command", self.input);
+                self.command(span, &coproc.command);
+            }
+            Command::Opaque(_) => {}
+        }
+    }
+
+    fn compound(&self, compound: &Compound) {
+        let span = compound.span;
+        match &compound.kind {
+            CompoundKind::BraceGroup(body) | CompoundKind::Subshell(body) => {
+                self.program(span, body)
+            }
+            CompoundKind::If {
+                branches,
+                else_body,
+            } => {
+                for branch in branches {
+                    within(span, branch.span, "branch", self.input);
+                    self.program(branch.span, &branch.condition);
+                    self.program(branch.span, &branch.body);
+                }
+                if let Some(body) = else_body {
+                    self.program(span, body);
+                }
+            }
+            CompoundKind::While { condition, body } | CompoundKind::Until { condition, body } => {
+                self.program(span, condition);
+                self.program(span, body);
+            }
+            CompoundKind::For { name, items, body }
+            | CompoundKind::Select { name, items, body } => {
+                within(span, *name, "loop variable", self.input);
+                items.iter().flatten().for_each(|w| self.word(span, w));
+                self.program(span, body);
+            }
+            CompoundKind::ArithFor { header, body } => {
+                self.word(span, header);
+                self.program(span, body);
+            }
+            CompoundKind::Case { subject, clauses } => {
+                self.word(span, subject);
+                for clause in clauses {
+                    within(span, clause.span, "clause", self.input);
+                    clause
+                        .patterns
+                        .iter()
+                        .for_each(|w| self.word(clause.span, w));
+                    self.program(clause.span, &clause.body);
+                    if let Some(terminator) = clause.terminator {
+                        within(clause.span, terminator.span, "case terminator", self.input);
+                    }
+                }
+            }
+            CompoundKind::Test(words) => words.iter().for_each(|w| self.word(span, w)),
+            CompoundKind::Arithmetic(word) => self.word(span, word),
+        }
+        self.redirects(span, &compound.redirects);
+    }
+
+    fn redirects(&self, parent: Span, redirects: &[Redirect]) {
+        for redirect in redirects {
+            within(parent, redirect.span, "redirect", self.input);
+            match &redirect.target {
+                RedirectTarget::Word(word) => self.word(redirect.span, word),
+                // The body lies after the line of the `<<`, outside the
+                // command; its parts lie inside the body.
+                RedirectTarget::HereDoc(doc) => {
+                    if let Some(parts) = &doc.body {
+                        self.parts(doc.body_span, parts);
+                    }
+                }
+            }
+        }
+    }
+
+    fn word(&self, parent: Span, word: &Word) {
+        within(parent, word.span, "word", self.input);
+        self.parts(word.span, &word.parts);
+    }
+
+    fn parts(&self, parent: Span, parts: &[WordPart]) {
+        for part in parts {
+            within(parent, part.span, "word part", self.input);
+            match &part.kind {
+                PartKind::DoubleQuoted(inner)
+                | PartKind::LocaleQuoted(inner)
+                | PartKind::Arithmetic(inner) => self.parts(part.span, inner),
+                PartKind::Parameter(parameter) => {
+                    within(part.span, parameter.name, "parameter name", self.input);
+                    if let Some(subscript) = &parameter.subscript {
+                        self.parts(part.span, subscript);
+                    }
+                    self.parts(part.span, &parameter.arg);
+                }
+                PartKind::CommandSubstitutionTree(program)
+                | PartKind::BackticksTree(program)
+                | PartKind::ProcessSubstitutionTree { program, .. } => {
+                    self.program(part.span, program);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn check(input: &str) {
+    let (program, work) = parse_counting(input, &ParseOptions::default());
+    Check { input }.program(Span::new(0, input.len()), &program);
+    assert!(
+        work <= C * input.len() + 16,
+        "{input:?}: work {work} for {} bytes",
+        input.len()
+    );
+    // The simple commands and the tree of the substitutions can be walked.
+    let _ = program.simple_commands().count();
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    #[test]
+    fn arbitrary_text(input in ".{0,2000}") {
+        check(&input);
+    }
+
+    #[test]
+    fn shell_alphabet(pieces in proptest::collection::vec(proptest::sample::select(ALPHABET), 0..400)) {
+        check(&pieces.concat());
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(8))]
+
+    /// Inputs of up to 64 KB.
+    #[test]
+    fn large_shell_input(pieces in proptest::collection::vec(proptest::sample::select(ALPHABET), 22_000..30_000)) {
+        let input = pieces.concat();
+        prop_assume!(input.len() <= 64 * 1024);
+        check(&input);
+    }
+}
+
+#[test]
+fn work_is_linear_on_nested_and_repeated_shapes() {
+    for unit in [
+        "echo `a` ",
+        "echo \"$(a)\" ",
+        "{ a; } ",
+        "if a; then b; fi\n",
+        "case x in a) b;; esac\n",
+        "cat <<E\n$(a)\nE\n",
+        "echo `echo \\`a\\`` ",
+        "a=(x y) ",
+        "f() { a; }\n",
+    ] {
+        check(&unit.repeat(2_000));
+    }
+    // Deep, within the cap and beyond it.
+    check(&format!("{}a{}", "echo $(".repeat(30), ")".repeat(30)));
+    check(&format!("{}a{}", "{ ".repeat(500), "; }".repeat(500)));
+}
