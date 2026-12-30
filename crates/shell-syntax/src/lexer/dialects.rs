@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::{Lexer, PendingHereDoc, Res};
 use crate::ast::Program;
 use crate::dialect::{readings, DialectSet, Divergence, Reading};
-use crate::token::{LexError, Token, Word};
+use crate::token::{hides_arithmetic_code, LexError, PartKind, Token, Word, WordPart};
 
 /// What reading a nested list at one offset gave, so that reading the text
 /// around it again does not read it again. Failures and splits are kept too:
@@ -71,6 +71,35 @@ impl Lexer<'_> {
             return Ok(Reading::Extension);
         }
         self.reading(point)
+    }
+
+    /// Fails like [`Lexer::reading`] when `check` answers differently for the
+    /// readings of a [`PartKind::Alternative`] in `parts`: the element is then
+    /// read per group, so that what one reading is refused for stays in its
+    /// branch.
+    pub(crate) fn split_where_readings_differ(
+        &mut self,
+        parts: &[WordPart],
+        check: fn(&[WordPart], &str) -> bool,
+    ) -> Res<()> {
+        for part in parts {
+            let PartKind::Alternative(readings) = &part.kind else {
+                continue;
+            };
+            let mut answers = readings.iter().map(|(_, read)| check(read, self.input));
+            let first = answers.next();
+            if answers.any(|answer| Some(answer) != first) {
+                self.split = Some(readings.iter().map(|(set, _)| *set).collect());
+                return Err(LexError::DialectSplit);
+            }
+        }
+        Ok(())
+    }
+
+    /// [`hides_arithmetic_code`], split where the readings of a part disagree.
+    pub(crate) fn hides_code_here(&mut self, parts: &[WordPart]) -> Res<bool> {
+        self.split_where_readings_differ(parts, hides_arithmetic_code)?;
+        Ok(hides_arithmetic_code(parts, self.input))
     }
 
     /// [`Lexer::word`]. A word with a part the dialects being followed refuse

@@ -882,3 +882,22 @@ fn the_name_space_keyword_of_ksh93_is_kept_unread() {
     let run = run_by(input, &program, DialectSet::MKSH);
     assert!(run.contains(&"namespace n { a"), "{run:?}");
 }
+
+#[test]
+fn a_check_one_reading_fails_stays_in_that_branch() {
+    // `$'…'` and `$"…"` are a `$` for the plain shells, which `>&` would
+    // expand a second time.
+    for input in ["a >&$'x' b; c", "a >&$\"x\" b; c", ">&$''"] {
+        assert_read_alike(input);
+        let program = parse_in(input, ALL);
+        let listed = run_by(input, &program, DialectSet::BASH);
+        assert!(!listed.is_empty(), "{input:?}");
+    }
+    // `$'\n'` hides text in arithmetic; the plain shells read it as written.
+    for input in ["a ${x:$'\\n'}; b", "a ${x[$'\\n']}; b", "x[$'\\n']=1 a; b"] {
+        assert_read_alike(input);
+        let program = parse_in(input, ALL);
+        let listed = run_by(input, &program, DialectSet::POSIX);
+        assert_eq!(listed.last(), Some(&"b"), "{input:?}");
+    }
+}

@@ -10,9 +10,7 @@ use crate::ast::{
 use crate::dialect::{Divergence, Reading};
 use crate::lexer::{has_foreign_name_byte, is_name_byte};
 use crate::span::Span;
-use crate::token::{
-    expands_again, hides_arithmetic_code, Operator, PartKind, RedirectOp, TokenKind, Word, WordPart,
-};
+use crate::token::{expands_again, Operator, PartKind, RedirectOp, TokenKind, Word, WordPart};
 
 /// What a simple command has read so far.
 #[derive(Default)]
@@ -171,6 +169,9 @@ impl Parser<'_, '_> {
                 let joined = text.replace("\\\n", "");
                 joined.starts_with('-') && joined.len() > 1
             });
+        if redirect.op == RedirectOp::DupOut {
+            self.split_where_readings_differ(&target.parts, expands_again)?;
+        }
         if closes_and_more
             || redirect.op == RedirectOp::DupOut && expands_again(&target.parts, self.input)
         {
@@ -333,7 +334,7 @@ impl Parser<'_, '_> {
         }
         let base = word.span.start;
         match clip_parts(&word.parts, Span::new(base + 1, base + end.close)) {
-            Some(parts) if !hides_arithmetic_code(&parts, self.input) => Ok(()),
+            Some(parts) if !self.hides_code_here(&parts)? => Ok(()),
             _ => Err(Self::ambiguous(word.span)),
         }
     }
@@ -416,7 +417,7 @@ impl Parser<'_, '_> {
             Some(span) => match clip_parts(&word.parts, span) {
                 // The shell evaluates the subscript of an indexed array as
                 // arithmetic.
-                Some(parts) if hides_arithmetic_code(&parts, self.input) => {
+                Some(parts) if self.hides_code_here(&parts)? => {
                     return Err(Self::ambiguous(word.span));
                 }
                 Some(parts) => Some(parts),

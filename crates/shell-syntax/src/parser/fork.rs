@@ -76,6 +76,24 @@ impl Parser<'_, '_> {
         }
     }
 
+    /// [`crate::lexer::Lexer::split_where_readings_differ`] as the failure of the step.
+    pub(super) fn split_where_readings_differ(
+        &mut self,
+        parts: &[WordPart],
+        check: fn(&[WordPart], &str) -> bool,
+    ) -> Parse<()> {
+        self.lex
+            .split_where_readings_differ(parts, check)
+            .map_err(|_| self.split_failure())
+    }
+
+    /// [`crate::lexer::Lexer::hides_code_here`] as the failure of the step.
+    pub(super) fn hides_code_here(&mut self, parts: &[WordPart]) -> Parse<bool> {
+        self.lex
+            .hides_code_here(parts)
+            .map_err(|_| self.split_failure())
+    }
+
     fn split_failure(&self) -> Failure {
         Failure {
             opaque: Opaque {

@@ -6,10 +6,7 @@ use super::{Lexer, Res};
 use crate::ast::Program;
 use crate::dialect::{readings, Divergence, Reading};
 use crate::span::Span;
-use crate::token::{
-    hides_arithmetic_code, LexError, ParamOp, ParamOpKind, ParamPrefix, Parameter, PartKind,
-    WordPart,
-};
+use crate::token::{LexError, ParamOp, ParamOpKind, ParamPrefix, Parameter, PartKind, WordPart};
 
 /// Where a `$` stands; decides which forms start a quote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -353,9 +350,7 @@ impl Lexer<'_> {
         });
         match parts {
             // The value of an expansion in it is evaluated again.
-            Ok(parts) if hides_arithmetic_code(&parts, self.input) => {
-                Err(LexError::AmbiguousConstruct)
-            }
+            Ok(parts) if self.hides_code_here(&parts)? => Err(LexError::AmbiguousConstruct),
             Ok(parts) => Ok(part(PartKind::Arithmetic(parts), start, self.pos)),
             Err(LexError::UnterminatedArithmetic) => Err(LexError::AmbiguousConstruct),
             Err(other) => Err(other),
@@ -478,7 +473,7 @@ impl Lexer<'_> {
             }
         }
         self.bump();
-        if hides_arithmetic_code(&parts, self.input) {
+        if self.hides_code_here(&parts)? {
             return Err(LexError::AmbiguousConstruct);
         }
         Ok(part(PartKind::Arithmetic(parts), start, self.pos))
@@ -560,7 +555,7 @@ impl Lexer<'_> {
         let subscript = if self.bump_if(b'[') {
             let parts = self.parameter_argument(b']', arg_ctx)?;
             // An indexed array evaluates the subscript as arithmetic.
-            if hides_arithmetic_code(&parts, self.input) {
+            if self.hides_code_here(&parts)? {
                 return Err(LexError::AmbiguousConstruct);
             }
             self.bump();
@@ -580,7 +575,7 @@ impl Lexer<'_> {
         if op
             .as_ref()
             .is_some_and(|op| op.kind == ParamOpKind::Substring)
-            && hides_arithmetic_code(&arg, self.input)
+            && self.hides_code_here(&arg)?
         {
             return Err(LexError::AmbiguousConstruct);
         }
