@@ -835,7 +835,7 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     assert!(
         calls.iter().any(|(cmd, _)| cmd
             .starts_with("/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''ulimit -f ")),
-        "Backup muss über sudo -S cp -p laufen, tatsächliche Aufrufe: {calls:?}"
+        "Backup muss über das Sudo-Kopierskript laufen, tatsächliche Aufrufe: {calls:?}"
     );
     assert!(
         calls
@@ -947,10 +947,10 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
     );
 }
 
-/// Issue #1735: a failing `cp` of the privileged backup skips the link, still
+/// Issue #1735: a failing privileged backup copy skips the link, still
 /// removes the copy, and fails the write before `install`.
 #[tokio::test]
-async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
+async fn test_sudo_fallback_backup_failing_copy_fails_the_write_and_cleans_up() {
     let path = "/etc/nginx/nginx.conf";
     let transport = MockSshTransport::default()
         .with_prefix_response(

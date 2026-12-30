@@ -1771,12 +1771,12 @@ async fn test_backup_fails_when_the_second_stat_fails() {
     assert_failed_backup_left_nothing(&sftp);
 }
 
-/// Runs one confirmed sudo-fallback write whose privileged `cp` ends with
-/// `cp_output`; returns the issued sudo commands and the recorded activity.
-async fn sudo_write_with_cp_output(
+/// Runs one confirmed sudo-fallback write whose privileged copy ends with
+/// `copy_output`; returns the issued sudo commands and the recorded activity.
+async fn sudo_write_with_copy_output(
     sftp: &MockSftpSession,
     path: &str,
-    cp_output: CommandOutput,
+    copy_output: CommandOutput,
 ) -> (Vec<String>, Vec<ActivityEventKind>) {
     // The privileged `ln` made the backup: `lstat` finds a regular file there.
     let _ = sftp
@@ -1785,7 +1785,7 @@ async fn sudo_write_with_cp_output(
     let transport = MockSshTransport::default()
         .with_prefix_response(
             "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''ulimit -f ",
-            cp_output,
+            copy_output,
         )
         .with_prefix_response(
             "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''b=$3; ",
@@ -1880,7 +1880,7 @@ async fn test_sudo_fallback_unreadable_file_exceeding_the_copy_limit_fails() {
         .with_file(path, b"old".to_vec())
         .with_permission_denied(path)
         .with_read_failure(path);
-    let (commands, kinds) = sudo_write_with_cp_output(&sftp, path, limit_hit_output()).await;
+    let (commands, kinds) = sudo_write_with_copy_output(&sftp, path, limit_hit_output()).await;
     assert_limit_abort(&commands, &kinds);
 }
 
@@ -1895,7 +1895,7 @@ async fn test_sudo_fallback_copy_limit_by_exit_code_alone_fails() {
         .with_read_failure(path);
     let mut output = limit_hit_output();
     output.stderr.clear();
-    let (commands, kinds) = sudo_write_with_cp_output(&sftp, path, output).await;
+    let (commands, kinds) = sudo_write_with_copy_output(&sftp, path, output).await;
     assert_limit_abort(&commands, &kinds);
 }
 
@@ -1906,7 +1906,7 @@ async fn test_sudo_fallback_file_growing_after_the_hash_read_fails_the_copy() {
     let sftp = MockSftpSession::new()
         .with_file(path, b"old".to_vec())
         .with_permission_denied(path);
-    let (commands, kinds) = sudo_write_with_cp_output(&sftp, path, limit_hit_output()).await;
+    let (commands, kinds) = sudo_write_with_copy_output(&sftp, path, limit_hit_output()).await;
     assert_limit_abort(&commands, &kinds);
     let cp = commands.iter().find(|c| c.contains("ulimit -f ")).unwrap();
     assert!(cp.contains("ulimit -f 1 ||"), "{cp}");
@@ -1919,7 +1919,7 @@ async fn test_sudo_fallback_file_within_its_size_is_backed_up_and_written() {
     let sftp = MockSftpSession::new()
         .with_file(path, b"old".to_vec())
         .with_permission_denied(path);
-    let (commands, kinds) = sudo_write_with_cp_output(&sftp, path, output("")).await;
+    let (commands, kinds) = sudo_write_with_copy_output(&sftp, path, output("")).await;
     assert!(commands.iter().any(|c| c.contains("cat -- \"$src\" >&3")));
     assert!(commands.iter().any(|c| c.starts_with("sudo -S install")));
     assert!(matches!(&kinds[1], ActivityEventKind::FileWritten { .. }));

@@ -19,7 +19,7 @@ impl StepExit {
 }
 
 /// Issue #2365: runs the sudo fallback of a write whose privileged backup
-/// steps end with the given exit statuses (`cp`: 153 is the file size limit,
+/// steps end with the given exit statuses (copy: 153 is the file size limit,
 /// `ln`, `rm`: 0 is success) and returns the chat error and the executed
 /// commands.
 async fn sudo_backup_error(

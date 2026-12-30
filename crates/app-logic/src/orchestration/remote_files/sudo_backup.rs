@@ -60,16 +60,15 @@ const COPY_IS_REGULAR_FILE: &str = "[ -f \"$2\" ] && [ ! -L \"$2\" ]";
 const COPY_IS_ABSENT_OR_REGULAR_FILE: &str =
     "{ { [ ! -e \"$2\" ] && [ ! -L \"$2\" ]; } || { [ -f \"$2\" ] && [ ! -L \"$2\" ]; }; }";
 
-/// Opens the copy `$2` on file descriptor 3, only as a file that did not exist
-/// before. With `set -C` (noclobber) the redirect creates the file exclusively
-/// and fails on an existing regular file and on a symlink to one or to nothing.
-/// POSIX still lets it open what is not a regular file (a device, a FIFO, also
-/// behind a symlink), so the descriptor itself is then checked before anything
-/// is written; `stat` without a file name is the BSD way where `/dev/fd/3` does
-/// not exist (FreeBSD without `fdescfs`). `umask 077` keeps the content private
-/// until the source's mode is applied.
-const CREATE_COPY: &str = "set -C && umask 077 && exec 3>\"$2\" && \
-     { [ -f /dev/fd/3 ] || [ \"$(stat -f %HT <&3 2>/dev/null)\" = \"Regular File\" ]; }";
+/// Shell test that file descriptor 3, just opened on the copy name, is a
+/// regular file. The redirect that opens it runs under `set -C` (noclobber): it
+/// creates the file exclusively and fails on an existing regular file and on a
+/// symlink to one or to nothing. POSIX still lets it open what is not a regular
+/// file (a device, a FIFO, also behind a symlink), so the descriptor itself is
+/// checked before anything is written; `stat` without a file name is the BSD
+/// way where `/dev/fd/3` does not exist (FreeBSD without `fdescfs`).
+const OPENED_A_REGULAR_FILE: &str =
+    "{ [ -f /dev/fd/3 ] || [ \"$(stat -f %HT <&3 2>/dev/null)\" = \"Regular File\" ]; }";
 
 /// Gives the copy the owner, group, mode and times of the source `$src` (what
 /// `cp -p` would keep, without ACLs and extended attributes). `stat -c` is GNU
@@ -90,11 +89,15 @@ const APPLY_SOURCE_ATTRIBUTES: &str = "a=$(stat -L -c \"%u:%g %a\" -- \"$src\" 2
 /// with mode 711 the SFTP user may look up the known name but not create
 /// anything. The script then enters and checks the directory
 /// ([`ENTER_OWN_DIR`], [`DIR_IS_EMPTY`]), creates the copy exclusively in it
-/// ([`CREATE_COPY`]), fills it with `cat` and applies the attributes
+/// (`set -C`, `umask 077` to keep the content private,
+/// [`OPENED_A_REGULAR_FILE`]), fills it with `cat` and applies the attributes
 /// ([`APPLY_SOURCE_ATTRIBUTES`]). A failed `mkdir` ends the script with
 /// [`EXIT_PRIVATE_DIR_EXISTS`], a failed check of the directory or of the new
-/// file with [`EXIT_PRIVATE_DIR_REPLACED`]. A relative source is made absolute
-/// first.
+/// file with [`EXIT_PRIVATE_DIR_REPLACED`]. The redirect is on a brace group,
+/// not on `exec`: a failed `exec` redirect ends a POSIX shell at once, and the
+/// script has to tell an entry already at the name (status 155) from a file it
+/// could not create (the shell's status, cleaned up like any failure). A
+/// relative source is made absolute first.
 ///
 /// With a known `old_size` the copy runs under `ulimit -f` of `old_size` plus
 /// one probe byte (rounded up to whole blocks), so a file that grew or is
@@ -118,9 +121,11 @@ fn privileged_copy_body(old_size: Option<u64>) -> String {
         "sudo -S sh -c '{limit}src=$3; case \"$src\" in /*) ;; *) src=$PWD/$src;; esac; \
          {{ mkdir -m 711 -- \"$1\" || exit {EXIT_PRIVATE_DIR_EXISTS}; }} && \
          {{ {ENTER_OWN_DIR} && {DIR_IS_EMPTY} || exit {EXIT_PRIVATE_DIR_REPLACED}; }} && \
-         {{ {CREATE_COPY} || exit {EXIT_PRIVATE_DIR_REPLACED}; }} && \
+         set -C && umask 077 && o= && \
+         {{ {OPENED_A_REGULAR_FILE} || exit {EXIT_PRIVATE_DIR_REPLACED}; o=1; \
          {{ cat -- \"$src\" >&3 || {{ s=$?; {too_large}exit $s; }}; }} && \
-         {APPLY_SOURCE_ATTRIBUTES}; exit $?' sh \"$1\" \"$2\" \"$3\""
+         {APPLY_SOURCE_ATTRIBUTES}; }} 3>\"$2\"; s=$?; \
+         [ \"$o\" ] || {{ [ ! -e \"$2\" ] && [ ! -L \"$2\" ]; }} || exit {EXIT_PRIVATE_DIR_REPLACED}; exit $s' sh \"$1\" \"$2\" \"$3\""
     )
 }
 
@@ -165,7 +170,7 @@ fn privileged_copy_command(path: &str, dir: &str, name: &str, old_size: Option<u
 /// removed); the first error wins. An
 /// entry whose removal fails is named in the error
 /// (`SshError::LeftoverOnServer`), which keeps the code of the first error. The
-/// copy is bounded by `old_size` (see [`privileged_copy_command`]); hitting
+/// copy is bounded by `old_size` (see [`privileged_copy_body`]); hitting
 /// that bound fails with `SftpBackupSizeMismatch`. Needs a file system that
 /// allows hard links; otherwise the backup, and with it the write, fails.
 pub(super) async fn copy_to_backup_via_sudo(
@@ -679,10 +684,8 @@ mod tests {
                     _ => symlink("/dev/null", &entry).unwrap(),
                 }
                 let code = scratch.copy_into_existing(&scratch.str("src"), false);
-                assert_ne!(code, Some(0), "{shell:?} {case}");
-                if case == "device" {
-                    assert_eq!(code, Some(EXIT_PRIVATE_DIR_REPLACED), "{shell:?}");
-                }
+                // The status that leaves the directory and its entry alone.
+                assert_eq!(code, Some(EXIT_PRIVATE_DIR_REPLACED), "{shell:?} {case}");
                 assert_eq!(std::fs::read(scratch.path("victim")).unwrap(), b"precious");
                 assert!(!scratch.path("nowhere").exists(), "{shell:?} {case}");
                 if case == "file" {
@@ -690,6 +693,67 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Issue #2029: a copy that cannot be created, with nothing at its name, is
+    /// an ordinary failure, so the directory is still cleaned up.
+    #[cfg(unix)]
+    #[test]
+    fn test_privileged_copy_command_reports_a_failed_create_as_ordinary_failure() {
+        for shell in shells() {
+            let scratch = scratch_for(shell);
+            std::fs::write(scratch.path("src"), b"data").unwrap();
+            let code = scratch.run(&privileged_copy_command(
+                &scratch.str("src"),
+                &scratch.str("d"),
+                "missing/copy",
+                Some(4),
+            ));
+            assert!(matches!(code, Some(1 | 2)), "{shell:?}: {code:?}");
+        }
+    }
+
+    /// Issue #2029: a relative source is read from where the script started,
+    /// not from inside the private directory.
+    #[cfg(unix)]
+    #[test]
+    fn test_privileged_copy_command_reads_a_relative_source() {
+        let scratch = Scratch::new();
+        std::fs::write(scratch.path("src"), b"data").unwrap();
+        assert_eq!(scratch.copy("src", 4), Some(0));
+        assert_eq!(std::fs::read(scratch.path("d/copy")).unwrap(), b"data");
+    }
+
+    /// Issue #2029: without `/proc` the attributes go to the copy name with
+    /// `-h`, so a symlink there is changed itself and not followed. The branch
+    /// is forced, and the stubs record what they are given.
+    #[cfg(unix)]
+    #[test]
+    fn test_privileged_copy_command_without_proc_does_not_follow_the_name() {
+        let scratch = Scratch::new();
+        std::fs::write(scratch.path("src"), b"data").unwrap();
+        scratch.stub("stat", "#!/bin/sh\necho 1234:5678 640\n");
+        for tool in ["chown", "chmod", "touch"] {
+            scratch.stub(
+                tool,
+                &format!(
+                    "#!/bin/sh\necho {tool} \"$@\" >> '{}'\n",
+                    scratch.str("log")
+                ),
+            );
+        }
+        let body = privileged_copy_body(Some(4)).replace("/proc/self/fd", "/nonexistent");
+        assert!(body.contains("-d /nonexistent"), "{body}");
+        let code = scratch.run(&sh_command_with_data_args(
+            &body,
+            &[&scratch.str("d"), "copy", &scratch.str("src")],
+        ));
+        assert_eq!(code, Some(0));
+        let src = scratch.str("src");
+        assert_eq!(
+            std::fs::read_to_string(scratch.path("log")).unwrap(),
+            format!("chown -h 1234:5678 copy\nchmod -h 640 copy\ntouch -h -r {src} copy\n")
+        );
     }
 
     /// Issue #2029: a FIFO at the copy name is opened by `set -C` once somebody

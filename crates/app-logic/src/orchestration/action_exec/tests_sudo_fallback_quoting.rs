@@ -125,7 +125,7 @@ fn arguments_seen_by_sudo(shell: &str, line: &str, bin: &std::path::Path) -> Vec
 
 #[cfg(unix)]
 #[tokio::test]
-async fn test_sudo_fallback_paths_reach_cp_ln_rm_and_install_unchanged_in_every_login_shell() {
+async fn test_sudo_fallback_paths_reach_copy_ln_rm_and_install_unchanged_in_every_login_shell() {
     use std::os::unix::fs::PermissionsExt;
 
     let dir = tempfile::tempdir().unwrap();

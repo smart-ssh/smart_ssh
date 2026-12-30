@@ -101,7 +101,7 @@ the proposed command or path text as is**, without redaction
   the forms described below; the recursive delete, chmod and chown of the
   file browser (Spec 0054, part 3) use the single-prompt form. The
   file-write sudo fallback (Spec 0020) is different: it runs
-  `sudo -S cp` / `sudo -S install` and writes the password to its stdin
+  `sudo -S sh -c` (backup) / `sudo -S install` and writes the password to its stdin
   before the command starts, with no prompt marker, and only after the
   user confirmed it in the dialog (Spec 0020 §4.3). It is not covered by
   the prompt-only guarantees below and has no root exception.
@@ -186,7 +186,7 @@ the proposed command or path text as is**, without redaction
   name the user asked for. The SFTP check after the link reads the copy through
   its path and can only turn a swap into a failure. A failing `find` fails the
   checks. A hit limit aborts the write and removes the partial copy
-  (the copy is then linked to the backup name with `sudo -S ln -n`, without `-f`
+  (the copy is then linked to the backup name with `ln -n` inside `sudo -S sh -c`, without `-f`
   and without `-T`; an SFTP `lstat` must show the name free before and, after,
   a regular file matching the copy in size, mode, owner, group and mtime; a
   missing size, type, owner, group or mtime fails the check, and then the write

@@ -298,26 +298,28 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    sichtbaren Fehler wie oben (Datei größer als ihre gemeldete Größe, Backup
    abgebrochen) und einem Eintrag „Datei-Schreiben fehlgeschlagen“ im Protokoll (Spec 0057).
    Die Sudo-Kopie läuft über eine Shell, also muss sudo das Ausführen von `sh`
-   erlauben. Ist sudo auf bestimmte Befehle beschränkt (etwa `cp`, aber nicht
-   `sh`), scheitert die Sudo-Kopie, damit das Backup und somit der
+   erlauben. Ist sudo auf bestimmte Befehle beschränkt (etwa `install`, aber
+   nicht `sh`), scheitert die Sudo-Kopie, damit das Backup und somit der
    Schreibvorgang; die Aktion endet mit einem sichtbaren Fehler, die Zieldatei
    bleibt unverändert. Es gibt keinen Ersatzweg ohne Größenbegrenzung.
 5. Ist **kein** Sudo-Passwort hinterlegt (oder wurde es nicht angekündigt),
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.
 
-Die Sudo-Kommandos aus Punkt 3 und 4 (`cp`, `ln`, `rm`, `install`) laufen unter
+Die Sudo-Kommandos aus Punkt 3 und 4 (Kopie anlegen, linken, aufräumen,
+`install`) laufen unter
 `/bin/sh -c`, unabhängig von der Login-Shell des Kontos (bash, zsh, csh/tcsh,
 fish …). Die Login-Shell liest nur einen festen Skripttext; die Pfade stehen
 nicht darin, sondern folgen als Ziffernfolgen (je Byte drei Oktalziffern) und
 werden erst von `/bin/sh` zurück in die genauen Bytes verwandelt. So sind
 `'`, `\`, `!`, `$`, Backticks, Leerzeichen, Zeilenumbrüche und andere
-Steuerzeichen im Pfad reine Daten. Die Pfade folgen an `cp`, `ln`, `rm` und
-`install` nach `--`, damit keiner als Option gelesen wird (auch ein relativer
+Steuerzeichen im Pfad reine Daten. Die Pfade folgen an `mkdir`, `cat`,
+`chown`, `chmod`, `touch`, `ln`, `rm`, `rmdir` und `install` nach `--`, damit keiner als Option gelesen wird (auch ein relativer
 Pfad wie `-rf` nicht). Nur ein Pfad mit NUL-Byte wird vor dem ersten
-Sudo-Kommando abgelehnt. Das Passwort bleibt allein auf stdin. Wie bisher
-braucht der Backup-Kopierschritt `sh` in der sudoers-Regel (`sudo sh -c`);
-`ln`, `rm` und `install` laufen direkt unter `sudo`.
+Sudo-Kommando abgelehnt. Das Passwort bleibt allein auf stdin. Kopieren,
+Linken und Entfernen von Kopie und Verzeichnis brauchen `sh` in der
+sudoers-Regel (`sudo sh -c`); `install` und das Entfernen eines versehentlich
+in einem Verzeichnis angelegten Links laufen direkt unter `sudo`.
 
 Der Sudo-Fallback führt Kommandos aus. Erlaubt der Server keine
 Befehlsausführung, wird er weder angekündigt noch versucht und löst keine
