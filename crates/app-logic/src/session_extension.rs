@@ -599,12 +599,15 @@ fn extend_redactor_under_lock(
 /// secrets the extension knows now (issue #2334). A connect reads them in
 /// `build_session`, but the session joins the session map only afterwards; a
 /// rebuild requested in between does not reach it. Call right after the
-/// insert. It masks like a rebuild: the scope is built as a rebuild builds it,
+/// insert. The scope is built as a rebuild builds it,
 /// and under the apply lock the redactor is rebuilt from the sudo password the
 /// installed pattern was built from plus the union of the current literal set
 /// and the re-read secrets. The literal set never shrinks. "Redaction
 /// incomplete" is raised when the lookup was incomplete or a literal does not
 /// compile.
+/// The re-read secrets are only kept masked: unlike those of a rebuild they
+/// are not masked in front of the patterns, so a value that happens to be a
+/// key name cannot take that key away from the masking that was there before.
 pub async fn extend_registered_session_redactor(
     session: &crate::session::Session,
     profile_store: &dyn ProfileStore,

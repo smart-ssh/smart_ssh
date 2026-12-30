@@ -110,7 +110,8 @@ impl ReconnectRedaction {
 /// Redactor for a reconnected session (issue #843), built from what the
 /// reconnect read. A failed sudo read is resolved as in a rebuild (see
 /// [`sudo_after_read`]). The extension's secrets join the session's literal
-/// set. If anything could not be determined (sudo read, scope
+/// set, after an incomplete lookup also the values masked in front of the
+/// patterns. If anything could not be determined (sudo read, scope
 /// lookup, literal compile), the secrets that go into the pattern beside the
 /// sudo password are added to the session's kept literal set and the session
 /// is flagged "redaction incomplete".
@@ -133,10 +134,13 @@ fn redactor_for_reconnect(
     let (redactor, compiled) = redactor_with_secrets_checked(sudo.as_ref(), &secrets);
     let incomplete = !(read.sudo_complete && compiled) || read.scope_incomplete;
     // Always in the literal set, as after a connect: only there are
-    // overlapping occurrences of one value all found.
-    session.redactor.keep_secret_values(&read.extension_secrets);
+    // overlapping occurrences of one value all found. After an incomplete
+    // lookup they are masked in front of the patterns too.
     if incomplete {
+        session.redactor.add_secret_values(&read.extension_secrets);
         session.redactor.keep_secret_values(&secrets);
+    } else {
+        session.redactor.keep_secret_values(&read.extension_secrets);
     }
     (redactor, sudo, incomplete)
 }

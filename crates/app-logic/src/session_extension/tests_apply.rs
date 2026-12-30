@@ -826,15 +826,22 @@ fn test_added_value_is_masked_in_front_and_the_sudo_password_is_not() {
 }
 
 #[test]
-fn test_reconnect_secret_is_not_masked_in_front() {
-    for incomplete in [false, true] {
-        let session = test_session(vec![], MockSshTransport::default());
-        session.redactor.add_secret_values(&[secret("pw ")]);
-        let mut read = reconnect_read(incomplete);
-        read.extension_secrets = vec![secret("secret")];
-        crate::session::apply_reconnect_redactor(&session, read, || {});
-        assert_unknown_masked(&session, &format!("reconnect, incomplete {incomplete}"));
-    }
+fn test_complete_reconnect_secret_is_not_masked_in_front() {
+    let session = test_session(vec![], MockSshTransport::default());
+    session.redactor.add_secret_values(&[secret("pw ")]);
+    let mut read = reconnect_read(false);
+    read.extension_secrets = vec![secret("secret")];
+    crate::session::apply_reconnect_redactor(&session, read, || {});
+    assert_unknown_masked(&session, "complete reconnect");
+}
+
+#[test]
+fn test_incomplete_reconnect_secret_is_masked_in_front() {
+    let session = test_session(vec![], MockSshTransport::default());
+    let mut read = reconnect_read(true);
+    read.extension_secrets = vec![secret("pw ")];
+    crate::session::apply_reconnect_redactor(&session, read, || {});
+    assert_unknown_masked(&session, "incomplete reconnect");
 }
 
 /// A rebuild's extension secrets are masked in front, whether it is applied

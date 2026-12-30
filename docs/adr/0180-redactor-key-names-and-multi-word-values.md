@@ -121,7 +121,10 @@ placeholder), so a second view is redacted: the literal values replaced one
 after the other, longest first, then the patterns. A byte that either view
 removes is removed (`redactor_apply::redact_bytes_knowing`, using the origin of
 every output byte); fragments next to a placeholder are absorbed again at the
-end. Only values added by an outgoing transform, a connect or a rebuild join
-the second view. A sudo password or a value that is only kept (reconnect,
-failed read) does not, so the second view is what masking the literal set first
-gives. A differential test on generated inputs compares the two.
+end. Only values added by an outgoing transform, a connect, a rebuild or an
+incomplete reconnect join the second view. A sudo password or a value that is
+only kept (complete reconnect, registration re-read) does not: it was never
+masked first, and a common word among such values would hide a key name from
+that view. A differential test on generated inputs compares the core functions
+with masking the literal values first; which value joins which view has its own
+tests.
