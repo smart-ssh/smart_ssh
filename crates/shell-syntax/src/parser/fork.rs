@@ -21,7 +21,7 @@ use crate::ast::{Alt, Command, List, Pipeline, Program};
 use crate::dialect::{DialectSet, Divergence, Reading};
 use crate::lexer::{Checkpoint, Resume};
 use crate::span::Span;
-use crate::token::{HereDocBody, LexError, TokenKind};
+use crate::token::{HereDocBody, LexError, PartKind, TokenKind, WordPart};
 
 /// Whose list is read: decides what happens to a failure in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -300,6 +300,7 @@ impl Parser<'_, '_> {
             return Err(LexError::DialectSplit);
         }
         let more = branches.iter().any(|b| !b.done);
+        let bodies = merged_bodies(&branches);
         let mut programs: Vec<(DialectSet, Program)> = Vec::with_capacity(branches.len());
         for mut branch in branches {
             let lists = std::mem::take(&mut branch.lists);
@@ -317,10 +318,43 @@ impl Parser<'_, '_> {
                 None => programs.push((branch.dialects, program)),
             }
         }
+        self.bodies.truncate(mark.bodies);
+        self.bodies.extend(bodies);
         self.lex.set_dialects(outer);
         join(programs, out);
         Ok(more)
     }
+}
+
+/// The here-document bodies the groups read, for the `<<` before the
+/// alternative: where the groups read one differently, it holds every reading.
+fn merged_bodies(branches: &[Branch]) -> Vec<(HereDocBody, Span)> {
+    let count = branches.iter().map(|b| b.bodies.len()).max().unwrap_or(0);
+    (0..count)
+        .filter_map(|index| {
+            let (body, span) = branches.iter().find_map(|b| b.bodies.get(index))?;
+            let mut body = body.clone();
+            let same = branches
+                .iter()
+                .all(|b| b.bodies.get(index).is_some_and(|(read, _)| *read == body));
+            if !same {
+                // A group that stopped before the body reads nothing in it.
+                let readings = branches
+                    .iter()
+                    .map(|b| {
+                        let read = b.bodies.get(index);
+                        let parts = read.map_or_else(Vec::new, |(read, _)| read.parts.clone());
+                        (b.dialects, parts)
+                    })
+                    .collect();
+                body.parts = vec![WordPart {
+                    kind: PartKind::Alternative(readings),
+                    span: body.content,
+                }];
+            }
+            Some((body, *span))
+        })
+        .collect()
 }
 
 /// Whether `parts` are non-empty, disjoint and together `whole`.
@@ -335,13 +369,111 @@ fn partitions(parts: &[DialectSet], whole: DialectSet) -> bool {
     seen == whole
 }
 
+/// The one list all groups read, when they differ in a single command of it:
+/// that command becomes an [`Alt`] and the rest of the list stands once. A
+/// list that holds more trees than that is compared with their dialect sets,
+/// which differ, so it stays an [`Alt`] as a whole.
+fn single_command_alternative(programs: &[(DialectSet, Program)]) -> Option<List> {
+    let lists: Vec<&List> = programs
+        .iter()
+        .map(|(_, program)| match program.lists.as_slice() {
+            [list] => Some(list),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    let (first, others) = lists.split_first()?;
+    let same_shape = |other: &&List| {
+        let pipelines = |list: &List| {
+            std::iter::once(&list.first)
+                .chain(list.rest.iter().map(|tail| &tail.pipeline))
+                .map(|p| {
+                    (
+                        p.span,
+                        p.prefixes.clone(),
+                        p.pipes.clone(),
+                        p.commands.len(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let operators = |list: &List| {
+            list.rest
+                .iter()
+                .map(|tail| (tail.op, tail.op_span))
+                .collect::<Vec<_>>()
+        };
+        first.span == other.span
+            && first.terminator == other.terminator
+            && operators(first) == operators(other)
+            && pipelines(first) == pipelines(other)
+    };
+    if !others.iter().all(same_shape) {
+        return None;
+    }
+    let mut differing = None;
+    for (index, command) in commands(first).enumerate() {
+        if others
+            .iter()
+            .any(|other| commands(other).nth(index) != Some(command))
+        {
+            if differing.is_some() {
+                return None;
+            }
+            differing = Some((index, command.span()));
+        }
+    }
+    let (index, span) = differing?;
+    let mut branches = Vec::with_capacity(programs.len());
+    for (dialects, program) in programs {
+        let command = commands(program.lists.first()?).nth(index)?;
+        if command.span() != span {
+            return None;
+        }
+        let list = List {
+            span,
+            first: Pipeline {
+                span,
+                prefixes: Vec::new(),
+                commands: vec![command.clone()],
+                pipes: Vec::new(),
+            },
+            rest: Vec::new(),
+            terminator: None,
+        };
+        let branch = Program {
+            span,
+            dialects: *dialects,
+            lists: vec![list],
+        };
+        branches.push((*dialects, branch));
+    }
+    let mut joined = (*first).clone();
+    let target = std::iter::once(&mut joined.first)
+        .chain(joined.rest.iter_mut().map(|tail| &mut tail.pipeline))
+        .flat_map(|pipeline| &mut pipeline.commands)
+        .nth(index)?;
+    *target = Command::Alt(Alt { span, branches });
+    Some(joined)
+}
+
+fn commands(list: &List) -> impl Iterator<Item = &Command> {
+    std::iter::once(&list.first)
+        .chain(list.rest.iter().map(|tail| &tail.pipeline))
+        .flat_map(|pipeline| &pipeline.commands)
+}
+
 /// Appends what the groups read: the lists themselves when they agree, else
-/// one list holding an [`Alt`].
+/// the one list with an [`Alt`] for the command they differ in, else one list
+/// holding an [`Alt`].
 fn join(mut programs: Vec<(DialectSet, Program)>, out: &mut Vec<List>) {
     if programs.len() == 1 {
         if let Some((_, program)) = programs.pop() {
             out.extend(program.lists);
         }
+        return;
+    }
+    if let Some(list) = single_command_alternative(&programs) {
+        out.push(list);
         return;
     }
     let start = programs.iter().map(|(_, p)| p.span.start).min();

@@ -3,7 +3,7 @@
 //! command line.
 
 use super::{
-    AssignValue, Assignment, CaseClause, Command, Compound, CompoundKind, Coproc, FunctionDef,
+    Alt, AssignValue, Assignment, CaseClause, Command, Compound, CompoundKind, Coproc, FunctionDef,
     HereDoc, List, Pipeline, Program, Redirect, RedirectTarget, SimpleCommand,
 };
 use crate::dialect::DialectSet;
@@ -11,24 +11,47 @@ use crate::span::Span;
 use crate::token::{HereDocBody, PartKind, RedirectFd, Word, WordPart};
 
 /// Removes the branches outside `keep`; an [`Alt`](super::Alt) with one branch
-/// left becomes its lists.
+/// left becomes what that branch holds: its lists where the `Alt` is a list of
+/// its own, else its command.
 fn splice(lists: &mut Vec<List>, keep: DialectSet) {
     let old = std::mem::take(lists);
     for mut list in old {
+        let alone = list.rest.is_empty()
+            && list.terminator.is_none()
+            && list.first.prefixes.is_empty()
+            && list.first.commands.len() == 1;
         if let [Command::Alt(alt)] = list.first.commands.as_mut_slice() {
-            alt.branches.retain_mut(|(set, _)| {
-                *set = set.intersection(keep);
-                !set.is_empty()
-            });
-            if let [(_, only)] = alt.branches.as_mut_slice() {
+            narrow(alt, keep);
+            if let (true, [(_, only)]) = (alone, alt.branches.as_mut_slice()) {
                 let mut inner = std::mem::take(&mut only.lists);
                 splice(&mut inner, keep);
                 lists.append(&mut inner);
                 continue;
             }
         }
+        let pipelines = std::iter::once(&mut list.first)
+            .chain(list.rest.iter_mut().map(|tail| &mut tail.pipeline));
+        for command in pipelines.flat_map(|pipeline| &mut pipeline.commands) {
+            let Command::Alt(alt) = command else {
+                continue;
+            };
+            narrow(alt, keep);
+            let [(_, only)] = alt.branches.as_mut_slice() else {
+                continue;
+            };
+            if let Some(single) = only.lists.pop().and_then(|mut l| l.first.commands.pop()) {
+                *command = single;
+            }
+        }
         lists.push(list);
     }
+}
+
+fn narrow(alt: &mut Alt, keep: DialectSet) {
+    alt.branches.retain_mut(|(set, _)| {
+        *set = set.intersection(keep);
+        !set.is_empty()
+    });
 }
 
 /// [`splice`] for the alternatives among the parts of a word.

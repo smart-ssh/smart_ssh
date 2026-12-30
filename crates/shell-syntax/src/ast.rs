@@ -135,9 +135,11 @@ pub enum Command {
     Alt(Alt),
 }
 
-/// A stretch of a list that the dialects read differently. It stands as the
-/// only command of a list without a terminator; each branch holds the lists
-/// (with their terminators) as its dialects read them.
+/// What the dialects read differently: a stretch of a list, or one command of a
+/// list. For a stretch it is the only command of a list without a terminator
+/// and each branch holds the lists (with their terminators) as its dialects
+/// read them; for a command it stands in that command's place and each branch
+/// holds one list with the one command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Alt {
     pub span: Span,

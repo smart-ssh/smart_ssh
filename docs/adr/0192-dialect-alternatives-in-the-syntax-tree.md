@@ -32,7 +32,7 @@ dialect would duplicate every command and multiply with nesting.
   word ends elsewhere) and an expansion other than a plain `$name` inside
   `$"…"` (both readings would copy its tree, which doubles with every level).
 - Any other difference inside a word (`$[…]`, `{name}>`, an extended glob) uses
-  the list-level node. There is no alternative node for a single command.
+  the list-level path.
 - A word with a part that a dialect refuses (process or function
   substitution, extended glob) is read to its end and then fails as a whole,
   so that the branches can join again.
@@ -47,10 +47,10 @@ dialect would duplicate every command and multiply with nesting.
 - Each point has at most
   three readings; one element that mixes points can be read in as many groups
   as there are dialects (seven), still a constant.
-- The branch node is coarser than a word or a single command: both branches
-  repeat the commands of the list around the divergence. A difference in a
-  compound command outside its bodies (a condition like `[[`, a loop word)
-  splits the list that holds the whole command.
+- Where the groups differ in exactly one command of one list, only that command
+  is a `Command::Alt`; else both branches repeat the commands of the list around
+  the divergence. A difference in a compound command outside its bodies (a
+  condition like `[[`, a loop word) makes the whole command the alternative.
 - A refused reading makes the whole list element of that branch opaque,
   including the commands before the operator. The shell refuses that text too.
 - The filter does not use the parser yet, so no verdict changes.

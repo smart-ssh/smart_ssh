@@ -307,6 +307,10 @@ impl Lexer<'_> {
         let mut child = self.child(&text);
         let result = child.list_tree(Closer::Backticks);
         self.work += child.work();
+        // A split the list could not hold is the element's around the word.
+        if let Some(groups) = child.take_split() {
+            self.set_split(groups);
+        }
         let mut program = result?;
         crate::ast::walk::map_spans(&mut program, &mut |span| map.map(span));
         Ok(program)

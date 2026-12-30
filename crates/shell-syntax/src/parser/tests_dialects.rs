@@ -649,3 +649,44 @@ fn a_quoting_difference_stays_inside_its_word() {
     assert!(!format!("{program:?}").contains("Alternative("));
     assert_eq!(alternatives(&program).len(), 2);
 }
+
+/// Where the groups differ in one command of a list only, the rest of the list
+/// stands once.
+#[test]
+fn a_difference_in_one_command_stays_in_its_place() {
+    for input in ["a | [[ b ]]; c", "a && [[ b ]] || d; c", "[[ b ]] | a; c"] {
+        let program = parse_in(input, ALL);
+        let list = &program.lists[0];
+        let outer = list.first.commands.len() + list.rest.len();
+        assert!(outer > 1, "{input:?}");
+        assert!(format!("{program:?}").contains("Alt("), "{input:?}");
+        let a_count = program
+            .simple_commands()
+            .filter(|c| at(input, c.command.span) == "a")
+            .count();
+        assert_eq!(a_count, 1, "{input:?}");
+        for dialect in crate::Dialect::ALL {
+            let only = DialectSet::only(dialect);
+            let narrowed = crate::ast::walk::restrict(&program, only);
+            assert_eq!(narrowed.lists, parse_in(input, only).lists, "{input:?}");
+        }
+    }
+}
+/// Backticks with a backslash are read by a tokenizer of their own: a split
+/// that leaves it reaches the element around the word.
+#[test]
+fn a_split_inside_escaped_backticks_keeps_the_other_groups() {
+    for input in ["`a $'\\'`", "`>{ $'\\'`"] {
+        assert_read_alike(input);
+        let program = parse_in(input, ALL);
+        assert!(!run_by(input, &program, DialectSet::POSIX).is_empty());
+    }
+}
+
+/// A body read by the groups on their own holds what each of them runs in it.
+#[test]
+fn a_here_document_body_read_by_the_groups_keeps_every_reading() {
+    for input in ["<<E\n$($[))\nE\nc", "x; <<E\n$($[a))\nE\nc"] {
+        assert_read_alike(input);
+    }
+}
