@@ -350,6 +350,8 @@ async fn test_a_recursive_delete_in_the_home_view_runs_as_one_server_command() {
         let command = &commands[0].0;
         assert!(command.contains("rm -rf --"), "{command}");
         assert!(command.contains("/home/u"), "{command}");
+        // The removed name is the selected one.
+        assert!(command.contains(&quoted_twice("; n='d';")), "{command}");
         assert_eq!(*f.exec.elevated_starts.lock().unwrap(), [false]);
         assert_no_sftp_change(&f);
     }
@@ -418,8 +420,24 @@ async fn test_a_link_in_the_home_path_builds_the_server_command_from_the_target(
         assert_eq!(commands.len(), 1, "{commands:?}");
         assert!(commands[0].0.contains("/data/u"), "{}", commands[0].0);
         assert!(!commands[0].0.contains("/home/u"), "{}", commands[0].0);
+        assert!(
+            commands[0].0.contains(&quoted_twice("; n='d';")),
+            "{}",
+            commands[0].0
+        );
         assert_no_sftp_change(&f);
     }
+}
+
+/// `fragment` of the script as it appears inside the two `sh -c` quotings of a
+/// server command.
+fn quoted_twice(fragment: &str) -> String {
+    use ssh_manager_core::ssh::elevated::shell_single_quote;
+    let inside = |s: &str| {
+        let quoted = shell_single_quote(s);
+        quoted[1..quoted.len() - 1].to_string()
+    };
+    inside(&inside(fragment))
 }
 
 /// A split-start transport that finishes at once.

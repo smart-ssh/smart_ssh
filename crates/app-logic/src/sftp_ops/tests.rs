@@ -1584,10 +1584,13 @@ async fn test_a_link_in_the_home_path_follows_the_lookup_answer() {
     for path in ["./d", "d"] {
         let mut sftp = tree(true);
         delete_recursive(&mut sftp, path, &p).await.unwrap();
-        assert!(
-            sftp.log().iter().any(|c| c.starts_with("remove")),
-            "{:?}",
+        // The log records where a change lands: below the link's target.
+        assert_eq!(
             sftp.log()
+                .into_iter()
+                .filter(|c| c.starts_with("remove"))
+                .collect::<Vec<_>>(),
+            ["remove /keep/u/d/f", "remove_dir /keep/u/d"],
         );
         let mut sftp = tree(false);
         let err = delete_recursive(&mut sftp, path, &p).await.unwrap_err();
