@@ -230,8 +230,18 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück. Hat sich
    die Zieldatei seit der Vorschau geändert (oder ist sie neu entstanden),
    wird nicht geschrieben: Der Nutzer sieht einen Hinweis, die KI bekommt
-   denselben Text und kann einen neuen Vorschlag machen. Verglichen wird, wo
-   lesbar, der Inhalt, sonst Größe und Änderungszeit. War der Inhalt bei der
+   denselben Text und kann einen neuen Vorschlag machen. Verglichen wird
+   zuerst der **Ort**: wohin der Pfad zeigt, nachdem jedem Link auf dem Weg und
+   am Ende gefolgt wurde. Er wird beim Vorschlag festgehalten und vor jedem
+   Schritt, der schreibt (Backup, Ersetzen oder Anlegen; regulär und mit Sudo),
+   erneut bestimmt; zeigt der Pfad inzwischen woandershin, wird nicht
+   geschrieben, auch wenn dort derselbe Inhalt steht. Eine Datei, die es beim
+   Vorschlag nicht gab, wird **exklusiv** am festgehaltenen Ort angelegt: Was
+   dort inzwischen entstanden ist, wird nicht überschrieben. Lässt sich der Ort
+   beim Vorschlag nicht bestimmen (ein Ordner auf dem Weg ist für den
+   Login-Nutzer nicht durchsuchbar, ein Link nicht lesbar, eine Link-Schleife),
+   wird er nicht verglichen und das Schreiben als nicht geprüft vermerkt.
+   Außerdem verglichen wird, wo lesbar, der Inhalt, sonst Größe und Änderungszeit. War der Inhalt bei der
    Vorschau lesbar, bestätigt ihn nur wieder der Inhalt: Ist die Datei beim
    Schreiben nicht mehr lesbar oder prüfbar, wird nicht geschrieben (kein
    Ausweichen auf Größe und Änderungszeit). Beim Schreiben mit Sudo gilt das auch
@@ -239,7 +249,7 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    ihr Inhalt nicht lesbar (etwa weil die Datei nur für root lesbar ist),
    vergleicht der Ablauf deren Größe und Änderungszeit mit der Vorschau; meldet
    die Kopie keine Änderungszeit, obwohl die Vorschau eine hatte, wird nicht
-   geschrieben. Ungeprüft bleibt ein Schreiben in zwei Fällen: War bei der
+   geschrieben. Ungeprüft bleibt ein Schreiben außerdem in zwei Fällen: War bei der
    Vorschau nichts feststellbar, gilt das Verhalten wie bisher; ebenso, wenn
    der Server für die Datei keine Größe meldet und kein Inhalt lesbar ist.
    Die Ablehnung steht im Aktivitätsprotokoll als
@@ -266,7 +276,11 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    <ziel>` an den Zielort gebracht; die temporäre Datei wird danach entfernt.
    `install` setzt Rechte und Eigentümer des Ziels in einem Schritt, statt sie
    von der temporären Datei zu erben. Eine bestehende Datei behält ihren
-   Modus, eine neue bekommt 0644.
+   Modus, eine neue bekommt 0644. War die Zieldatei beim Vorschlag nicht
+   vorhanden (4.2, Punkt 5), wird sie statt mit `install` mit `sudo -S sh -c`
+   exklusiv angelegt (Umleitung unter `set -C`, `umask 022`, also 0644): Liegt
+   dort inzwischen eine Datei, ein Link oder ein Ordner, wird nicht
+   geschrieben. Dafür braucht die sudoers-Regel `sh`.
 4. Das Backup aus 4.2, Punkt 4 entsteht in diesem Fall ebenfalls mit Sudo
    (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre. Auch
    hier wird ein schon vorhandener Name oder Symlink am Backup-Pfad nie
@@ -308,7 +322,8 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.
 
-Die Sudo-Kommandos aus Punkt 3 und 4 (`cp`, `ln`, `rm`, `install`) laufen unter
+Die Sudo-Kommandos aus Punkt 3 und 4 (`cp`, `ln`, `rm`, `install`, das
+exklusive Anlegen) laufen unter
 `/bin/sh -c`, unabhängig von der Login-Shell des Kontos (bash, zsh, csh/tcsh,
 fish …). Die Login-Shell liest nur einen festen Skripttext; die Pfade stehen
 nicht darin, sondern folgen als Ziffernfolgen (je Byte drei Oktalziffern) und
@@ -318,7 +333,8 @@ Steuerzeichen im Pfad reine Daten. Die Pfade folgen an `cp`, `ln`, `rm` und
 `install` nach `--`, damit keiner als Option gelesen wird (auch ein relativer
 Pfad wie `-rf` nicht). Nur ein Pfad mit NUL-Byte wird vor dem ersten
 Sudo-Kommando abgelehnt. Das Passwort bleibt allein auf stdin. Wie bisher
-braucht der Backup-Kopierschritt `sh` in der sudoers-Regel (`sudo sh -c`);
+braucht der Backup-Kopierschritt `sh` in der sudoers-Regel (`sudo sh -c`), ebenso
+das exklusive Anlegen;
 `ln`, `rm` und `install` laufen direkt unter `sudo`.
 
 Der Sudo-Fallback führt Kommandos aus. Erlaubt der Server keine

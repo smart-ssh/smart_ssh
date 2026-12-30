@@ -821,11 +821,18 @@ your click is the confirmation: the edited text passes the filter engine
 again, but not the red-risk check
 ([ADR 0084](docs/adr/0084-red-risk-requires-confirm.md), §7–§8).
 
-An approved file write or note update is bound to the state you reviewed:
-the target's content hash (where the file was readable and within the preview
+An approved file write or note update is bound to the state you reviewed.
+For a file, the location the path resolves to (every link on the way and at
+the end followed, `lstat`/`readlink` per component) is recorded when the write
+is proposed and compared again right before writing and before every step that
+writes (backup copy, replacement or creation, on the SFTP and the sudo path);
+the same content at another location is refused. A file reviewed as absent is
+created exclusively at the reviewed location (SFTP `CREATE|EXCL`, with sudo a
+`set -C` redirection), so whatever appeared there is not overwritten.
+For the content, the target's content hash (where the file was readable and within the preview
 cap), or else its size and modification time, is recorded when the preview is
 built and compared again right before writing. If the target changed or
-appeared in between, the action is refused with a notice; the check can only
+appeared in between (seen by that comparison), the action is refused with a notice; the check can only
 refuse, never allow more. It fails closed: a note, or a file whose base was
 read at the preview, that cannot be read or compared at approval is refused.
 A reviewed content hash is only confirmed by a hash: a file that is no longer
@@ -836,8 +843,16 @@ path it hashes the privileged backup copy right before `install` and compares
 that one, and without a hash on either side it compares the `stat` size and
 modification time of that privileged copy (`cp -p` keeps them; a copy without a
 modification time against a reviewed one is refused) with the reviewed ones,
-so a root-only file changed after the write flow's own `stat` is refused too. Two cases are written
-as before and shown as not verified: a file proposal for which nothing was
+so a root-only file changed after the write flow's own `stat` is refused too.
+
+What this does not cover: the last comparison and the write are separate
+requests, so an entry swapped between them (about one round trip) is not seen
+for an existing file, nor is a folder above an absent target swapped then. A
+location that cannot be resolved at the preview (a component the login user may
+not look at, a link that cannot be read, a link loop) is not compared, and the
+write is shown as not verified; on the sudo path root resolves such a path
+itself. Cases written
+as before and shown as not verified, besides that one: a file proposal for which nothing was
 readable at the preview, and a file for which the server reports no size and
 no hash could be taken.
 

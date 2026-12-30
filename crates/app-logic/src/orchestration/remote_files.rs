@@ -491,7 +491,9 @@ async fn hash_old_content(
 /// Vor dem Schreiben wird der Hash der gesicherten Bytes (Backup-Lesung, sonst
 /// nur `stat` bzw. Nicht-Existenz) gegen die geprüfte Vorschau verglichen
 /// (`differs_from_read`); bei Abweichung wird ein angelegtes Backup wieder
-/// entfernt und nicht geschrieben. Ein
+/// entfernt und nicht geschrieben. Vor dem Backup und vor dem Schreiben wird
+/// außerdem der Ort verglichen, zu dem `path` führt (`location::moved`); eine
+/// als fehlend geprüfte Datei wird exklusiv angelegt. Ein
 /// `SshError::SftpPermissionDenied` an beliebiger Stelle signalisiert dem
 /// Aufrufer, dass Abschnitt 4.3 (Sudo-Rechte-Fallback) greifen sollte.
 async fn write_via_sftp_with_backup(

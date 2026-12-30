@@ -38,8 +38,11 @@ async fn moved(session: &Session, path: &str, reviewed: &ProposalBase) -> bool {
 /// bytes, the whole write aborts with `SftpBackupSizeMismatch` before any
 /// `sudo` command runs, and the file stays unchanged. The reviewed identity is
 /// compared with that read first and again with the backup copy (hash, else
-/// size and modification time) right before `install`; a difference returns
-/// `WriteStep::BaseChanged` and nothing is replaced.
+/// size and modification time) before the write; a difference returns
+/// `WriteStep::BaseChanged`, removes the backup copy and replaces nothing. The
+/// reviewed location is compared before the copy and again right before the
+/// write ([`location::moved`]). A file reviewed as absent is not `install`ed
+/// but created exclusively ([`create_via_sudo`]).
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn write_via_sudo_fallback(
     approval: &ApprovedFileWrite,

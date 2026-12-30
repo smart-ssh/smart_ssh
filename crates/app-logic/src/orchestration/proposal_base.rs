@@ -3,7 +3,7 @@
 //!
 //! A confirmation may wait for days (issue #2044), so the target can change
 //! between the preview the user saw and the approval. The identity of the
-//! target is taken when the proposal is made and travels with the decision
+//! target (for a file also the location its path resolves to) is taken when the proposal is made and travels with the decision
 //! ([`EvaluatedOutgoing`](super::outgoing::EvaluatedOutgoing)); right before
 //! the write it is read again. A difference refuses the write, it never
 //! approves anything: the user (or the AI) has to propose again.
