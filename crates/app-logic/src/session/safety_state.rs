@@ -18,7 +18,7 @@ pub struct SafetyState {
     /// `connect()` aus dem `CredentialStore` gelesen — `None`, wenn für den
     /// Server keines hinterlegt ist (kein Fehler, s. dortiger Kommentar).
     /// Wird ausschließlich über Stdin an genau einen `sudo -S`-Aufruf
-    /// weitergereicht (`crate::orchestration::execute_suggested_command`),
+    /// weitergereicht (`crate::orchestration::run_suggested_command`),
     /// nie auf dem Zielserver abgelegt.
     pub sudo_password: SwappableSudoPassword,
     /// Spec 0026, Abschnitt 3: `Some`, wenn die optionale KI-Zweitmeinung

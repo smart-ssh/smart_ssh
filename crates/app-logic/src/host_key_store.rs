@@ -143,7 +143,12 @@ pub fn trusted_keys_of_other_types(
     stored
 }
 
-pub(crate) fn algorithm_key(raw_key: &[u8]) -> String {
+/// Identity of a trusted key for "one key per host, port and algorithm": the
+/// SSH algorithm name at the start of the key blob, or a fixed sentinel for a
+/// blob that cannot be parsed. It is an identifier, never a display string
+/// (use `offered_key_type` for that), and not a trust decision: whether a key
+/// is trusted stays with the host key store.
+pub fn algorithm_key(raw_key: &[u8]) -> String {
     key_algorithm(raw_key).unwrap_or_else(|| UNPARSEABLE_ALGORITHM_SENTINEL.to_string())
 }
 

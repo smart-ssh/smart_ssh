@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Määritä paikallinen sovellus tiedostopäätettä kohti käytettäväksi toiminnolle \"Avaa paikallisesti\". Ilman merkintää käytetään käyttöjärjestelmän oletussovellusta.",
     "extensionLabel": "Tiedostopääte",
-    "appPathPlaceholder": "Sovelluksen polku",
-    "browse": "Selaa…",
+    "chooseProgram": "Valitse ohjelma…",
     "remove": "Poista rivi",
     "addRow": "+ Yhdistäminen",
-    "save": "Tallenna",
-    "saved": "Tallennettu!",
-    "saveFailed": "Tallennus epäonnistui.",
     "loadFailed": "Tiedostotyyppien yhdistämisiä ei voitu ladata.",
-    "pickAppTitle": "Valitse sovellus"
+    "pickAppTitle": "Valitse sovellus",
+    "invalidExtension": "Anna yksi tiedostopääte, kuten .conf – ilman välilyöntejä, vinoviivoja tai muita pisteitä."
   },
   "featureLocked": {
     "title": "Ominaisuus vaatii maksullisen tilauksen",
@@ -404,6 +401,9 @@
     "expiredTimeout": "Ei vastattu ajoissa, hylätty. Mitään ei suoritettu.",
     "expiredUnknown": "Pyyntö ei ole enää odottamassa. Mitään ei suoritettu.",
     "outgoingPreview": "Suoritetaan muodossa",
+    "outgoingPreviewPending": "Tarkistetaan, mitä suoritetaan…",
+    "outgoingPreviewEmpty": "(tyhjä teksti)",
+    "outgoingPreviewFailed": "Suoritettavaa ei voitu tarkistaa. Muokkaa komentoa uudelleen yrittääksesi uudestaan tai hylkää se.",
     "usesStoredSudoPassword": "Suoritetaan tallennetulla sudo-salasanalla.",
     "writeMayUseStoredSudoPassword": "Jos kirjoitusoikeus puuttuu, sovellus kirjoittaa tallennetulla sudo-salasanalla (sudo).",
     "takeIntoNote": "Lisää muistiinpanoon",
@@ -437,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Komento – muokattavissa",
-    "hiddenCharsHint": "Sisältää piilotettuja merkkejä, jotka näytetään koodinvaihtomerkintöinä; muokattaessa ne lähetetään kirjoitetussa muodossa.",
+    "hiddenCharsHint": "Sisältää piilotettuja merkkejä, jotka näytetään escape-merkintöinä. Muokkauksen jälkeen poista ne, jotta komento voidaan suorittaa.",
+    "hiddenCharsBlocked": "Muokattu komento sisältää piilotettuja merkkejä tai niiden escape-merkintöjä: {{escapes}}. Poista ne suorittaaksesi sen.",
     "execute": "Suorita",
     "deny": "Estä",
     "scopeThisServer": "Tämä palvelin",
@@ -695,6 +696,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Riski arvioitu punaiseksi tai sitä ei voitu arvioida luotettavasti (esim. liian pitkä) – vaatii aina vahvistuksen",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Muistiinpanojen päivitykset vaativat aina vahvistuksen",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Tiedostoon kirjoitukset vaativat aina vahvistuksen",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Tiedostopolku ei ole tavallinen absoluuttinen polku, joten se vaatii aina vahvistuksen",
+    "FILTER_FILE_PATH_NUL": "Tiedostopolku sisältää NUL-merkin, joten toiminto hylätään",
     "GROUP_SELF_PARENT": "Ryhmä ei voi olla oma ylempi ryhmänsä",
     "GROUP_CYCLE_DETECTED": "Silmukka: valittu ylempi ryhmä on tämän ryhmän aliryhmä",
     "SERVER_PASSWORD_REQUIRED": "Salasana vaaditaan",
@@ -735,14 +738,19 @@
     "SESSION_NOT_FOUND": "Tämä istunto ei ole enää auki. Avaa se uudelleen palvelinluettelosta.",
     "SSH_SFTP_ALREADY_EXISTS": "Tämänniminen tiedosto tai kansio on jo olemassa",
     "SSH_SFTP_TREE_CHANGED": "Kansio muuttui toiminnon aikana (sen sisällä oleva kansio korvattiin); toiminto pysähtyi siihen. Tarkista kansio ja suorita toiminto sitten uudelleen",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Korotetuilla oikeuksilla kansio lähetetään vain sinne, minne kukaan muu käyttäjä ei voi kirjoittaa. Toinen käyttäjä voi kirjoittaa kohteeseen, sen sisällä tai yläpuolella olevaan kansioon, polku kulkee linkin kautta tai kohdekäyttäjää ei voitu määrittää. Yhtään tiedostoa ei lähetetty. Valitse toinen kohde tai lähetä ilman korotettuja oikeuksia",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tiedosto on ilmoitettua kokoa suurempi (esim. /proc-hakemiston erikoistiedosto); varmuuskopiointi keskeytettiin eikä tiedostoa muutettu",
     "LEFTOVER_ON_SERVER_one": "{{error}}. Väliaikaisen kopion poisto epäonnistui, ja se saattaa yhä olla palvelimella: {{paths}}. Tarkista se ja poista se itse.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Väliaikaisten kopioiden poisto epäonnistui, ja ne saattavat yhä olla palvelimella: {{paths}}. Tarkista ne ja poista ne itse.",
     "SSH_SFTP_BACKUP_CHANGED": "Tiedosto muuttui varmuuskopioinnin aikana, joten varmuuskopiointi keskeytettiin eikä tiedostoa kirjoitettu",
+    "OUTGOING_PREVIEW_CHANGED": "Lähetettävä teksti muuttui esikatselun näyttämisen jälkeen, joten mitään ei suoritettu. Tarkista uusi esikatselu ja suorita komento uudelleen.",
+    "EDIT_RULES_UNAVAILABLE": "Suodatussääntöjä ei voitu lukea muokatulle komennolle, joten mitään ei suoritettu. Komennon voi ehdottaa uudelleen.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Palvelimen nykyisiä tietoja ei voitu lukea tai ne muuttuivat muokatun komennon tarkistuksen aikana, joten mitään ei suoritettu. Komennon voi ehdottaa uudelleen.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Avaintiedostoa ei löytynyt tältä laitteelta",
     "SSH_NO_COMMON_ALGORITHM": "Palvelimen kanssa ei ole yhteistä SSH-algoritmia. Sen SSH-ohjelmisto on liian vanha tai liian tiukka. Päivitä se tai ota nykyaikaiset algoritmit käyttöön.",
     "EDIT_COPY_PROGRAM_REFUSED": "Tätä ohjelmaa ei voi käyttää tiedostotyypille: se on komentotulkki, tulkki, pääte, ajastin tai käynnistin, tulkin ajama skripti tai ei ohjelmatiedosto, sijaitsee sovelluksen omissa kansioissa tai latauskansiossa tai sitä ei löytynyt. Valitse toinen sovellus kohdassa Asetukset → Tiedostot.",
     "EDIT_COPY_PROGRAM_TYPE": "Tämä tiedostotyyppi voi suorittaa ohjelmana, joten sitä ei avata oletussovelluksella. Määritä tälle tyypille sovellus kohdassa Asetukset → Tiedostot.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Tiedostonimi sisältää ohjausmerkin (esimerkiksi rivinvaihdon), joten tiedostoa ei avata, kopioida eikä ladata. Nimeä tiedosto uudelleen palvelimella ja yritä uudelleen.",
     "EDIT_COPY_NO_PROGRAM": "Mikään tämän tietokoneen ohjelma ei avaa tätä tiedostotyyppiä. Määritä tälle tyypille sovellus kohdassa Asetukset → Tiedostot."
   },
   "mcpServer": {
@@ -1237,6 +1245,7 @@
       "folderBody": "on jo olemassa kansiona, eikä sitä voi korvata."
     },
     "folderUpload": {
+      "notPrivateEntry": "ei lähetetty: toinen käyttäjä voi kirjoittaa sen kansioon tai johonkin ylempään, tai polku kulkee linkin kautta",
       "conflictTitle": "Korvataanko kansion tiedostot?",
       "conflictBody": "Kohteen “{{name}}” lähetys korvaisi nämä {{count}} tiedostoa palvelimella. Mitään ei korvata, ellet vahvista.",
       "summaryTitle": "Kansion lähetys: “{{name}}”",

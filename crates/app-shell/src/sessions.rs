@@ -926,6 +926,7 @@ mod tests {
         app_logic::session::spawn_terminal_actor(
             id,
             rig.f.session.clone(),
+            app_logic::session::OpenedOn::capture(&rig.f.session),
             Box::new(ChannelShell(chunk_rx)),
             cmd_rx,
             actor_events.clone(),
@@ -972,6 +973,7 @@ mod tests {
         app_logic::session::spawn_terminal_actor(
             id,
             rig.f.session.clone(),
+            app_logic::session::OpenedOn::capture(&rig.f.session),
             Box::new(ChannelShell(chunk_rx)),
             cmd_rx,
             events.clone(),

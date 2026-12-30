@@ -76,7 +76,7 @@ title, note suggestion, note shortening, and — if you enable them — a risk
 second opinion and an injection check. The full list with triggers is in
 [docs/netzwerkverbindungen.md](docs/netzwerkverbindungen.md). Compaction,
 title, note suggestion and note shortening send redacted history; the
-injection check receives redacted output (head and tail of long output, stdout and stderr each with their own share; the two streams are redacted separately, so no pattern spans the boundary, and a text that changes under the second redaction pass counts as suspected injection). The rolling conversation summary is fenced as untrusted content when it re-enters the context. The **risk second opinion receives
+injection check receives redacted output (head and tail of long output, stdout and stderr each with their own share; the two streams are redacted separately, so no pattern spans the boundary, and a text that changes under the second redaction pass counts as suspected injection). The rolling conversation summary is fenced as untrusted content when it re-enters the context; the send-time re-redaction of the history also redacts an entity-decoded view (`&amp;`, `&lt;`, `&gt;`, up to three levels) of every message text, action error and question (command output, web research and extension labels are redacted as stored), read from the unredacted text and whatever other markup it holds, so a secret learned later that contains `&`, `<` or `>` is still masked in a stored summary or an entry fenced at ingest, also when a built-in rule masks only part of its escaped form; where the view shows more than the plain pass, everything either of the two masks is masked and the rest keeps its stored form. Not covered: deeper escaping, and other spellings of these characters (upper-case, numeric or hex entities). The system context is not re-redacted at send. It is built at connect and again with each user message: extension sections are redacted then, and file-backup entries the redactor would change are left out. Server and group notes are sent as written, fenced but not redacted. The **risk second opinion receives
 the proposed command or path text as is**, without redaction
 ([`crates/app-logic/src/second_opinion.rs`](crates/app-logic/src/second_opinion.rs)).
 
@@ -120,7 +120,11 @@ the proposed command or path text as is**, without redaction
   confirmation notice was made under: if the login shell is probed differently
   by the time the command runs (a reconnect), the password is not sent, and no command at all is run: with the command slot and the
   transport lock held, right before the exec request, the decided shell kind is compared with the current one, and a difference (or none decided) ends the
-  command with a note instead (fail closed; the check can only stop a run). On a recognised non-POSIX login shell
+  command with a note instead (fail closed; the check can only stop a run). The AI command path
+  binds the feed to the decision the same way (Spec 0018, section 7): the decision records whether
+  a stored password was handed to the command, and the run feeds it only then, so a password loaded
+  by a reconnect after the confirmation (or the automatic-run check) is not handed to a command
+  that was judged without it; the binding can only withhold the password. On a recognised non-POSIX login shell
   (fish, csh, tcsh, zsh), only a call with none of the characters such a
   shell may read as syntax or expand after `sudo` (`& | ; \ # ( ) $ < > ! ^ %
   = ~`, a backtick, a line break), even inside quotes, gets the password.
@@ -311,7 +315,11 @@ time and an action that would run automatically asks for confirmation
 (`FILTER_SERVER_TAGS_UNAVAILABLE`) — never the other way. The same holds when
 the session's server row is gone (the server was deleted during the session and
 took its server-scoped rules with it); only the local pseudo-server has no row
-by design
+by design. The same check runs twice more before an automatic run: after a waiting
+second opinion, and right before sending, with the command slot and transport
+lock (or the SFTP lock for a file read) held, after the last wait: a server
+that was deleted or whose tags changed in the meantime sends nothing and turns
+the run into a confirmation (it only escalates)
 ([`crates/app-logic/src/session_extension.rs`](crates/app-logic/src/session_extension.rs),
 [`crates/app-logic/src/orchestration/escalation.rs`](crates/app-logic/src/orchestration/escalation.rs)).
 
@@ -399,7 +407,7 @@ grant no write rights to Everyone, Authenticated Users, BUILTIN\\Users, Guests,
 Anonymous or INTERACTIVE, including conditional and object ACEs), and an existing data
 directory (any override source) must be owned by the current user and not
 world-writable (Windows: see above; group-writable is accepted with a
-logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); on Windows the chain is checked the same way (reparse points resolved, the folder holding one checked too, the resolved path used afterwards): every folder must be owned by the current user, Administrators, SYSTEM or TrustedInstaller and must not give Everyone, Authenticated Users, BUILTIN\Users, Guests, Anonymous or INTERACTIVE a delete, change-permissions, take-ownership or generic write right (creating entries, as Users may on `C:\`, and inherit-only entries do not count); an unreadable ACL is a refusal (ADR 0170). On Linux the access ACL (`system.posix_acl_access`) of the pointer file, the data directory and the checked ancestors other than sticky ones is read as well, and any named user or group entry with effective write permission is refused (an unreadable ACL is refused too); where the filesystem has no POSIX ACLs (`ENOTSUP`, e.g. NFS) the NFSv4 ACL (`system.nfs4_acl`) is read instead and an ALLOW entry granting write, append, delete-child, delete, write-ACL or write-owner to any principal other than `OWNER@` is refused (an unreadable or unparsable value is refused too); the data directory's default ACL (`system.posix_acl_default`, inherited by files created inside it) is judged by the POSIX rule for named entries and, because its base entries replace the umask for everything created inside, also for those (an `other::` entry with write is refused, a `group::` entry with write that the mask does not cut back counts as group-writable); ACL entries on content already inside the directory are not judged (`setfacl -R -b <dir>` removes them), while default ACLs of ancestors and of the pointer file are not read (nothing is inherited from them into the app's data); on macOS extended ACLs are not evaluated, so only owner and mode bits count there. A directory the app creates is owner-only (`0700`) on Linux and macOS (missing parents too, each created with mode `0700` and only after the existing part of the chain passed the ancestor check, so the umask cannot leave group-writable folders that the app would then refuse), is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
+logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); on Windows the chain is checked the same way (reparse points resolved, the folder holding one checked too, the resolved path used afterwards): every folder must be owned by the current user, Administrators, SYSTEM or TrustedInstaller and must not give Everyone, Authenticated Users, BUILTIN\Users, Guests, Anonymous or INTERACTIVE a delete, change-permissions, take-ownership or generic write right (creating entries, as Users may on `C:\`, and inherit-only entries do not count); an access entry of an unknown type, or one granting those rights to any named principal other than the current user, Administrators, SYSTEM or TrustedInstaller, is a refusal, as are reserved device names, NTFS stream names, drive-relative link targets and `subst`/network drives in the path, and a write-attributes grant to a broad principal on the data directory itself; the existing part of the chain of a missing data directory is checked before the app creates anything; an unreadable ACL is a refusal (ADR 0170). On Linux the access ACL (`system.posix_acl_access`) of the pointer file, the data directory and the checked ancestors other than sticky ones is read as well, and any named user or group entry with effective write permission is refused (an unreadable ACL is refused too); where the filesystem has no POSIX ACLs (`ENOTSUP`, e.g. NFS) the NFSv4 ACL (`system.nfs4_acl`) is read instead and an ALLOW entry granting write, append, delete-child, delete, write-ACL or write-owner to any principal other than `OWNER@` is refused (an unreadable or unparsable value is refused too); the data directory's default ACL (`system.posix_acl_default`, inherited by files created inside it) is judged by the POSIX rule for named entries and, because its base entries replace the umask for everything created inside, also for those (an `other::` entry with write is refused, a `group::` entry with write that the mask does not cut back counts as group-writable); ACL entries on content already inside the directory are not judged (`setfacl -R -b <dir>` removes them), while default ACLs of ancestors and of the pointer file are not read (nothing is inherited from them into the app's data); on macOS extended ACLs are not evaluated, so only owner and mode bits count there. A directory the app creates is owner-only (`0700`) on Linux and macOS (missing parents too, each created with mode `0700` and only after the existing part of the chain passed the ancestor check, so the umask cannot leave group-writable folders that the app would then refuse), is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
 the start stops with the data directory error dialog. An instance with such an override keeps its keychain entries under its own service `Smart SSH (<id>)` (id = first 12 hex characters of the SHA-256 of the canonical data-directory path, Spec 0101 A25), so it cannot read, replace or delete the secrets of the default instance.
 
 | Data | Location | Protection |
@@ -408,7 +416,7 @@ the start stops with the data directory error dialog. An instance with such an o
 | Secrets: SSH passwords, private keys, passphrases, certificates, sudo passwords, AI API keys, MCP token | Database `smart-ssh.db`, table `secrets` | Whole file encrypted with SQLCipher |
 | Database key (root key) | OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) — **or**, if you set a master password, a key file `smart-ssh.db.master-key` next to the database | Keychain: protected by the OS. Key file: root key wrapped with ChaCha20-Poly1305 under a key derived from your master password with Argon2id |
 | Known host keys | Database `smart-ssh.db`, table `known_host_keys` | Whole file encrypted with SQLCipher (a former `host_keys.json` is moved in once and removed) |
-| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server) | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token) as an optional, strictly validated section; an import replaces them wholesale, so it first lists every changed setting (weakening ones marked) and always asks for confirmation when one changes or the local settings cannot be read to compare, even into empty local data; when the local section cannot be read, every key the import changes or removes is listed as possibly weaker; a second opinion that stays on without a usable provider (none selected, or an id with no provider in the file) is marked weaker; the provider name in the confirmation comes from the file and is untrusted (control, invisible, quotation and combining characters removed, capped, shown as labelled data in its own element); the import transaction refuses when the local data differs from what the safety backup holds, so settings and data saved while the backup is written are never replaced unsaved (the host keys are replaced inside the same transaction; a store that cannot show its keys counts as changed, so the import is refused, and starting an import is refused while the host-key store needs a restart, see #2036) ([Spec 0109](docs/specs/0109-verschluesseltes-backup.md), I3a) |
+| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server, program per file type for "Open locally") | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token and without the program per file type, which is a path on this device: an import leaves it as it is and refuses a file that carries it) as an optional, strictly validated section; an import replaces them wholesale, so it first lists every changed setting (weakening ones marked) and always asks for confirmation when one changes or the local settings cannot be read to compare, even into empty local data; when the local section cannot be read, every key the import changes or removes is listed as possibly weaker; a second opinion that stays on without a usable provider (none selected, or an id with no provider in the file) is marked weaker; the provider name in the confirmation comes from the file and is untrusted (control, invisible, quotation and combining characters removed, capped, shown as labelled data in its own element); the import transaction refuses when the local data differs from what the safety backup holds, so settings and data saved while the backup is written are never replaced unsaved (the host keys are replaced inside the same transaction; a store that cannot show its keys counts as changed, so the import is refused, and starting an import is refused while the host-key store needs a restart, see #2036) ([Spec 0109](docs/specs/0109-verschluesseltes-backup.md), I3a) |
 | Other app settings (language, layout, …) | `settings.json` | Plaintext, no secrets and nothing that changes a confirmation; the MCP token is not stored here, only a marker bound to it that cannot be made without a key from the encrypted store |
 | Logs | Log directory | Plaintext; no content at the default level (see below) |
 | Edit copies of remote files you open in a local editor | User cache directory, one folder per data directory and session | Plaintext; owner-only permissions on Unix; removed when editing ends, the session disconnects, and at startup |
@@ -650,7 +658,36 @@ What keeps foreign code out of the webview:
   ([Spec 0012](docs/specs/0012-ai-generated-documents.md),
   [`MarkdownLink.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.tsx)).
   A link the AI writes can still lead to a foreign site in the browser if
-  you confirm it; the address carries whatever the AI put into it.
+  you confirm it; the address carries whatever the AI put into it. Every
+  message dialog is built in one place
+  ([`native_dialog.rs`](crates/app-shell/src/native_dialog.rs)), which shows
+  the text as plain text and keeps a `%` literal, so the address in the
+  dialog is the address that opens. A clippy rule bans the message-dialog
+  constructors and types of the dialog plugin and `rfd` (so `default()` and
+  `clone()` are caught too) outside that module and the start-up dialogs.
+  [`dialog_ban.rs`](crates/app-shell/tests/dialog_ban.rs) runs clippy over
+  the workspace with that rule forced on, so no `allow`, lint table or
+  crate-level clippy config can switch it off, and fails on any use outside
+  those two files, both with its test fixtures compiled in and without them
+  (the latter also for the library and binary targets alone). A build script
+  could change clippy's settings for its own crate through the environment,
+  so the test also fails when one sets a variable that configures clippy. It
+  also checks that the root `clippy.toml` is the only one and that every
+  workspace member inherits the workspace lints. The check sees only the
+  workspace members, and of them only what is compiled where it runs, so the
+  rest is left to review: crates in the repository that are not workspace
+  members (none builds a dialog today), code for other systems (never Android; most
+  pull requests run it on Linux only, Windows and macOS follow after the
+  merge or nightly), release-only code (`cfg(not(debug_assertions))`), code
+  behind a feature these runs do not turn on, and code excluded from clippy
+  runs with `cfg(not(clippy))` or with a `cfg` that a build script sets only
+  for them. A lint rule bans the plugin's message
+  functions in the frontend, and the webview's capabilities grant the dialog plugin only the
+  file picker (`dialog:allow-open`), so the webview cannot show a message
+  dialog on its own (tested in `opener_capabilities.rs`, which reads the
+  capability files and rejects the list form, a capability in the Tauri config
+  and further config files; capabilities added at run time or through a config
+  passed to the build are left to review).
   Tested by the unit tests in `navigation_guard.rs` and by
   [`MarkdownLink.test.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.test.tsx).
 
@@ -664,6 +701,61 @@ created an allow rule for it**
 Commands you type yourself in the terminal, and actions you trigger by hand
 in the file browser, are yours and do not pass the filter
 ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).
+
+File-browser uploads create a new remote file exclusively (SFTP create with
+exclusive flag) and only replace an existing one after the user confirmed the
+overwrite; the existence check uses `lstat`, so a link counts as taken and only
+"no such file" counts as free. One writer handle serves the whole upload, and
+the elevated channel re-checks its revocation before every write. A folder
+the folder upload creates or reuses is checked with `lstat` and a link there is
+a conflict.
+
+With elevated rights, a folder is only uploaded where no user but root and the
+target user can swap anything: the destination, the uploaded folder and every
+existing subfolder must be owned by one of them and not be writable by group or
+others; the folders above must be owned by one of them too and be either not
+writable by group or others or sticky; and no link may lie on the way. An owner or mode the server does not report, or a target user that cannot
+be resolved, refuses the upload. Each folder is checked again before something
+is created in it. ACLs that do not show in the mode bits are not seen.
+Single-file uploads are not restricted this way.
+
+Without elevated rights the upload writes with the user's own rights. Before
+every create inside the uploaded folder, that folder must still have the
+canonical path derived from the
+folder chosen as destination (or, where the server does not resolve links, be
+reached without a link from the uploaded folder down). The create is a separate request, so a folder that is
+replaced between the check and the create is not covered.
+
+After a stop or failure an elevated upload never removes the partial file; the
+transfer row names it. Without elevated rights it is removed only if the upload
+created it, the name is still a regular file of the owner it had right after the
+create, and every folder from `/` down is no link, is owned by root or that
+owner, and is not writable by group or others (a sticky folder aside); otherwise
+it stays and is named. A file whose open the server did not answer may have been
+created or emptied and is named too; a refused open names none, and neither
+does one whose request never left the app (elevated mode ended right before it,
+or the client refused to send it). An elevated
+upload whose open was sent is audited under the user it was sent for, whatever
+the outcome.
+
+An AI file read or write runs without confirmation only for a plain absolute
+path: one starting with `/` and made only of ASCII letters, digits and
+`/ . _ - + , : @`. The filter reads the `sftp-read`/`sftp-write` pseudo command
+word by word (it collapses whitespace runs, normalises each word on its own and
+splits at shell operator characters) while SFTP opens the path as one string, so
+any other path (relative, with whitespace, control or format characters, quotes,
+operators or expansion characters) is raised to `Confirm` even under a matching
+allow rule or allow-all (the card then names this reason). `Deny` and `Confirm`
+rules are additionally matched against the pseudo command as one unsplit string,
+so a rule that covers the path as SFTP opens it applies (the `.` of a regex rule
+covers line breaks there, and the path written in a glob rule is also normalised
+as one string); `Allow` rules are not. A file-action path with a NUL character is
+refused, because a server may read it only up to that character.
+A relative path is not resolved against the login directory, so a rule written
+for an absolute path does not match it and it is only confirmed
+([`risk.rs`](crates/app-logic/src/orchestration/action_exec/risk.rs),
+[`file_action.rs`](crates/core/src/filter/engine/file_action.rs),
+[Spec 0020](docs/specs/0020-sftp-file-transfer.md) section 4).
 
 An extension of an embedding application has one more server-mutating path
 outside the filter, of the same class as a manual file-browser action: it can
@@ -701,12 +793,16 @@ into `Confirm`, never `Confirm` into `AutoExec`, and never lift a `Deny`
 | **Starting `sftp-server`** (elevated file browser) from an AI proposal | Always | [ADR 0058](docs/adr/0058-sftp-elevated-and-toasts-decisions.md), §8 |
 | **Commands that use a stored sudo password** | Always | [`action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs) |
 | **Commands into which stored secret values are inserted** right before sending (by an outgoing transform of the edition) | Always | [Spec 0038](docs/specs/0038-repository-app-shell-ci.md) |
-| **Commands whose outgoing-transform preview** (the text with non-secret substitutions such as a path applied) matches a secret path, an `sftp-server` call, a red-risk command or a deny rule: the original and the preview are both evaluated, the stricter decision wins, and the card shows the preview ("Will run as:", redacted); the preview never goes to the AI provider; at send time the preview is computed again with the current server scope and the command is not sent if it differs from the evaluated one, and nothing is sent when the preparation inserts a stored secret that the decision did not ask to confirm. File writes are bound the same way (server scope and the inserted-secret confirmation; they have no preview). Editing a command in the card never counts as the confirmation for an inserted secret: only a confirmation the original decision asked for carries over to the edited text | Always | [Spec 0038](docs/specs/0038-repository-app-shell-ci.md), [Spec 0002](docs/specs/0002-filter-engine-spec.md), §7 |
+| **Commands whose outgoing-transform preview** (the text with non-secret substitutions such as a path applied) matches a secret path, an `sftp-server` call, a red-risk command or a deny rule: the original and the preview are both evaluated, the stricter decision wins, and the card shows the preview (also for an automatic run and for an edited command; the risk badge, the rule-suggestion hint and the explanation use the stricter of both texts) ("Will run as:", redacted); the preview never goes to the AI provider; an edited command is approved only for the preview the card showed for it (a differing recomputed preview refuses the edit, `OUTGOING_PREVIEW_CHANGED`), and the explanation judges the stricter of both texts; at send time the preview is computed again with the current server scope and the command is not sent if it differs from the evaluated one, and nothing is sent when the preparation inserts a stored secret that the decision did not ask to confirm. File writes are bound the same way (server scope and the inserted-secret confirmation; they have no preview). An edited command is also evaluated with the same two server reads as a new proposal: if the rules or the server data cannot be read, or the server's tags change during the evaluation, the edit is refused (`EDIT_RULES_UNAVAILABLE` / `EDIT_SERVER_DATA_UNAVAILABLE`, each with its own text on the card; the engine reports an unreadable rule set as a check on every path, including the over-length one), recorded like a blocked edit, and the command can be proposed again. Editing a command in the card never counts as the confirmation for an inserted secret: only a confirmation the original decision asked for carries over to the edited text | Always | [Spec 0038](docs/specs/0038-repository-app-shell-ci.md), [Spec 0002](docs/specs/0002-filter-engine-spec.md), §7 |
 | **Suspected prompt injection** in content just read (if the injection check is enabled) | Always for the next action | [Spec 0039](docs/specs/0039-untrusted-content-fencing.md), §5 |
 | **Any action after you rejected an earlier one in the same answer** | Always | [`action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs) |
 | **Commands too long, too nested or too opaque to check**, including line continuations, shell comments, backslashes inside backticks and control characters other than tab and newline, such as a carriage return (plain backslash escapes are resolved and checked against the rules; the confirmation card and its edit field show control and invisible characters as visible escapes like `\r`) | Always | [ADR 0107](docs/adr/0107-filter-fail-closed-on-opaque-input.md), [ADR 0162](docs/adr/0162-filter-shell-lexing-escapes-comments.md) |
 | **Commands in which the shell may evaluate a variable's content as code**: any parameter expansion other than `$name`, `${name}` and special parameters, `$[...]` (also when brace expansion assembles them), builtins that run an argument as shell code (`compgen`/`complete -W/-C/-F`, `mapfile -C`), and builtins that evaluate an argument arithmetically or as a variable name with a subscript (`let`, `declare -i`/`-n`, `printf -v`, `read`, `test -v`, …, also when an option word only appears at run time), assignments to such names or to bash's integer variables, and turning on tracing (`set -x`). Variables a login profile on the server makes integer are not visible to the filter | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.5 |
 | **Commands another program runs whose command line cannot be read for sure**: read from stdin or a file (`… \| ssh host`, `… \| sudo -i`, `at`), keys sent to a session (`tmux send-keys`), `cmd`/PowerShell command lines, encoded PowerShell, code of another language that starts commands. Where it can be read (`watch`, `su -c`, `find -exec`, `ssh host …`, …), deny rules, the hard blacklist and the risk rating apply to it as to the bare command | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6; [ADR 0165](docs/adr/0165-filter-commands-run-by-other-programs.md) |
+| **Programs that git starts** because of an option (`--upload-pack`, `rebase --exec`), a setting (`-c core.sshCommand=…`), an environment variable or a remote helper (`ext::…`), and the commands of `git submodule foreach` and `git bisect run`: an allow rule such as `git pull *` does not cover them | Unless an allow rule matches the started program itself | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6; [ADR 0165](docs/adr/0165-filter-commands-run-by-other-programs.md) |
+| **Programs that `find -exec`** (`-execdir`, `-ok`, `-okdir`) **and options of `ssh`** (`ProxyCommand`, `LocalCommand`, `KnownHostsCommand`, `XAuthLocation`) **and `mosh`** (`--ssh`, `--client`) start: an allow rule such as `find /srv *` or `ssh host *` does not cover them. The command `ssh` or `mosh` runs on the remote host stays covered by the rule for the call | Unless an allow rule matches the started program itself | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6; [ADR 0165](docs/adr/0165-filter-commands-run-by-other-programs.md) |
+| **`ssh` with settings or code from a file the filter cannot check**: another configuration file (`-F`), a library (`-I`, `PKCS11Provider`, `SecurityKeyProvider`) | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6 |
+| **Commands with further words behind `&>target`**, which some POSIX shells read as a command of their own: deny rules, the hard blacklist and the risk rating apply to both readings | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.1 |
 | **Commands on a server whose shell is not `sh`, `bash`, `dash`, `ksh`, `ash` (also BusyBox), `mksh` or `posh`** (zsh, fish, csh, Windows `cmd.exe` or PowerShell, also the local pseudo-server on Windows), or whose shell could not be determined at connect: the filter reads commands as a POSIX shell does, another shell may read them differently | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §5 and §8 |
 | **Filter rules that cannot be loaded** (unreadable rule store or failing rule source): all allow rules are ignored | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §3.4 |
 | **Hard-blacklisted commands** (e.g. `rm -rf /`) | Always | [`engine.rs`](crates/core/src/filter/engine.rs) |
@@ -749,9 +845,21 @@ no hash could be taken.
 
 An AI provider contributed by the embedding application can show activity
 notices in the chat and ask the user a question while its answer streams.
-Both are untrusted display text: control characters are stripped, lengths are
-capped and the text is redacted before it is shown or stored, and it is only
-rendered as plain text. Stored notices are never sent back to a model. A
+Both are untrusted display text: control characters (all but line break and tab)
+are dropped and the text is redacted; then bidirectional formatting characters
+are removed, the line and paragraph separators U+2028/U+2029 become a line break
+(details) or a space (titles and option labels), and the result is redacted
+again. Only control characters are cut, so the printable rest of an escape
+sequence stays visible. What the redaction finds on the text as received and with
+recognised escape sequences read as absent or as a space is masked on top of these
+two passes, so such a sequence inside a secret does not hide it, unless several sequences in
+it need different readings. These further
+views only add masking. A secret split by something that is not recognised as an
+escape sequence, or by a sequence whose printable rest no view removes, can stay
+visible. Lengths are capped last, so the text
+is redacted before it is shown or stored, and it is only rendered as plain text.
+A confirmation counts as not fully visible when redaction or a length limit
+changed what the user sees. Stored notices are never sent back to a model. A
 provider confirmation is not an action proposal: it never reaches the filter
 engine and cannot run anything on a server. Its answer (`answer_provider_confirmation`)
 goes only to the provider that asked; unanswered, malformed, side-call or
@@ -851,8 +959,32 @@ Risks we know about and accept, with the reason.
   settings opens it. The backend opens the copy itself, derives the type
   again from the name on disk and reads the application set for it from the
   settings. The webview names only the copy to this command and has no
-  permission to open paths, but it can change the stored settings; the backend
-  therefore judges the program: a bare name is resolved through the search
+  permission to open paths. It cannot write the stored program either
+  (issue #2111): the programs live in the security settings of the encrypted
+  database, not in `settings.json` (the store plugin lets the webview write
+  that file, and it writes every store it has loaded when the app exits),
+  `set_ui_preference` refuses `fileTypeDefaultApps`, and the
+  program is set only by the backend command `pick_file_type_program`, which
+  opens the native file dialog itself (the webview passes an extension and a
+  title, never a path), applies the check below to the choice and stores only
+  an accepted, resolved path. A program entered by hand before that change
+  is moved from `settings.json` into the database once, at start-up, and the
+  file is never read for it again. The move reads the file from disk, not the
+  store plugin's cache. It runs in the setup before any backend reader
+  (keychain mode; the webview may already be loading, so a write by the page
+  in that window is judged like any other value) or, with a master password,
+  before the gate opens and before the store plugin is registered (the file
+  is then only read; the entries it still holds are removed once the plugin
+  exists). If the move fails for an existing database, the marker stays unset and the
+  move is retried at every start; until it succeeds the settings are unavailable (every reader
+  takes its fail-safe direction) and `settings.json` stays the only source, so a value written
+  there in that window is judged by the move like any other. A database created empty records, in the transaction that sets its
+  move markers, that the programs are settled, so an interrupted first open
+  cannot make the next start take anything from a file written without its
+  key (a party that can write the
+  file on disk before the first start of an existing database can still
+  plant one, which the checks below judge like any other); the backend
+  judges the program on every use too: a bare name is resolved through the search
   path, a symlink is followed, and the file it leads to is judged as well as
   the name that was set. The program is refused when it is a shell, script
   interpreter, scheduler, terminal, loader or launcher (including versioned
@@ -870,12 +1002,27 @@ Risks we know about and accept, with the reason.
   setting. The name check is a deny list and cannot be complete: a program
   that is not listed and that runs, installs or forwards what it is given
   (for example a plugin host or a custom wrapper binary) is accepted if the
-  user or the webview sets it; the list names programs by file name only, so
+  user chooses it in the picker; the list names programs by file name only, so
   a copy of a listed program under another name passes the name check.
   A class id as extension counts as a program type on Windows and
   WSL. An extension with characters outside ASCII
   counts as such a type on every system; under WSL the Windows list applies
   too. On Linux, `.js`, `.py` and `.sh` stay ordinary text on purpose.
+  A server-supplied file name with a control character is refused on every
+  system. On Linux and WSL a name that is no program type is also judged by
+  the first bytes of the copy, whatever its extension (the desktop reads the
+  content too, also for everyday names), with the signatures of the shared
+  MIME database for executables and the Linux program types (ELF, AppImage,
+  PE, Mach-O, Java class, a.out and COFF files, Debian, RPM and Flatpak
+  packages, encoded Windows scripts, Windows shortcuts, desktop entries,
+  internet shortcuts, Java Web Start and registry files). An ordinary file
+  that happens to start like one of these is refused too; a program the user
+  set for its type still opens it. Only the signatures listed are recognised,
+  so a program format outside them still opens with the default application;
+  a read error refuses the open; a file without any extension or leading dot
+  cannot get a set program, so such content never opens (a dotfile such as
+  `.bashrc` can: its whole name is the extension). Windows and macOS decide by
+  the name only.
   The local copy is marked as downloaded (Windows
   `Zone.Identifier`, macOS quarantine), so the system treats it with the
   caution it applies to downloads. The list cannot cover every handler a user

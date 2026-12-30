@@ -34,13 +34,16 @@ use std::sync::Arc;
 #[cfg(test)]
 use std::sync::Mutex as StdMutex;
 
-use async_trait::async_trait;
 use tokio::sync::{mpsc, Mutex as AsyncMutex};
 
 #[cfg(any(test, feature = "test-support"))]
 use ssh_manager_core::ai::AiProvider;
 use ssh_manager_core::ai::OutputRedactor;
-use ssh_manager_core::filter::{EvalContext, EvaluationTrace, FilterEngine, PolicyStore};
+// Imports the test modules below reach through `use super::*`.
+#[cfg(test)]
+use async_trait::async_trait;
+#[cfg(test)]
+use ssh_manager_core::filter::FilterEngine;
 use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::ssh::{ConnectionLossWatch, PtySize, SftpSession, SshError, SshTransport};
 
@@ -50,6 +53,8 @@ use crate::state::{ActionId, SessionId};
 
 mod activity_events;
 mod capabilities;
+mod command_evaluator;
+pub use command_evaluator::CommandEvaluator;
 mod pending_requests;
 mod untrusted_history;
 pub use activity_events::{spawn_user_activity_tick, USER_ACTIVITY_INTERVAL};
@@ -75,66 +80,6 @@ pub use terminal_output::{
     TERMINAL_COALESCE_INTERVAL, TERMINAL_COALESCE_MAX_BYTES, TERMINAL_COMMAND_CAPACITY,
 };
 pub use transport_state::{ConfirmationOrigin, TransportState};
-
-/// Objektsicherer Wrapper um `FilterEngine<S>::evaluate` (Aufgabenstellung
-/// Teil 1, Punkt 4). `FilterEngine<S>` selbst ist über den `PolicyStore`-Typ
-/// generisch, `Session` soll dieses Detail aber nicht nach außen tragen
-/// (Tests wollen unterschiedliche `PolicyStore`-Implementierungen
-/// einsetzen können, ohne `Session` selbst generisch machen zu müssen) —
-/// ein kleines, dyn-kompatibles Trait löst das, analog zu `EventEmitter`.
-///
-/// `async fn`, weil `PolicyStore::rules_for` aus der SQLite-Datenbank liest
-/// (Spec 0009).
-///
-/// Nur `evaluate_explained` (Spec 0057, §1.1): das Ledger braucht die
-/// `matched_rule`/`matched_rule_origin` einer Entscheidung, nicht nur deren
-/// `Decision`. Die `Decision` selbst steht über `.decision` auf der
-/// zurückgegebenen [`EvaluationTrace`] bereit.
-#[async_trait]
-pub trait CommandEvaluator: Send + Sync {
-    async fn evaluate_explained(&self, command: &str, ctx: &EvalContext) -> EvaluationTrace;
-
-    /// Read-only evaluation as if `candidates` were additional stored rules
-    /// (issue #596: verdict for a rule suggestion). Stores nothing.
-    async fn evaluate_explained_with_candidates(
-        &self,
-        command: &str,
-        ctx: &EvalContext,
-        candidates: &[ssh_manager_core::filter::Rule],
-    ) -> EvaluationTrace;
-
-    /// Resolves rule ids of a trace to the rules currently stored (display
-    /// only, issue #696). Deleted rules are absent from the result.
-    async fn rules_by_ids(
-        &self,
-        ctx: &EvalContext,
-        ids: &[ssh_manager_core::filter::RuleId],
-    ) -> Vec<ssh_manager_core::filter::Rule>;
-}
-
-#[async_trait]
-impl<S: PolicyStore + Send + Sync> CommandEvaluator for FilterEngine<S> {
-    async fn evaluate_explained(&self, command: &str, ctx: &EvalContext) -> EvaluationTrace {
-        FilterEngine::evaluate_explained(self, command, ctx).await
-    }
-
-    async fn evaluate_explained_with_candidates(
-        &self,
-        command: &str,
-        ctx: &EvalContext,
-        candidates: &[ssh_manager_core::filter::Rule],
-    ) -> EvaluationTrace {
-        FilterEngine::evaluate_explained_with_candidates(self, command, ctx, candidates).await
-    }
-
-    async fn rules_by_ids(
-        &self,
-        ctx: &EvalContext,
-        ids: &[ssh_manager_core::filter::RuleId],
-    ) -> Vec<ssh_manager_core::filter::Rule> {
-        FilterEngine::rules_by_ids(self, ctx, ids).await
-    }
-}
 
 /// Kommando an den Terminal-Aktor (s. Modul-Kommentar, Punkt 3).
 pub enum TerminalCommand {
@@ -416,8 +361,11 @@ impl SessionTransport {
     /// [`Session::replace_connection`] calls this, so transport and the
     /// normal SFTP channel are always replaced together.
     async fn replace(&self, transport: Box<dyn SshTransport>) {
+        // Swap everything under the transport lock, which `open_shell_on`
+        // also holds when it captures its connection (issue #2219).
+        let mut inner = self.inner.lock().await;
         *lock_tolerating_poison(&self.loss_watch) = transport.connection_loss_watch();
-        *self.inner.lock().await = transport;
+        *inner = transport;
         self.epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.closed
             .store(false, std::sync::atomic::Ordering::SeqCst);
@@ -1104,7 +1052,7 @@ pub(crate) use capabilities::SessionCapabilitiesChangedPayload;
 pub use capabilities::{
     spawn_capabilities_watch, CapabilityState, SessionCapabilities, ShellCapability,
 };
-pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle};
+pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle, OpenedOn};
 
 /// Issue #353: the one status transition for every way a connection can end
 /// unexpectedly (terminal EOF, keepalive timeout, any other loss the
@@ -1176,7 +1124,7 @@ pub fn spawn_connection_watch(
             return;
         };
         // Issue #565: a replaced transport's signal is not this connection's.
-        if session.transport.is_closed() || session.transport.epoch() != epoch {
+        if session.transport.replaced_since(epoch) {
             return;
         }
         report_connection_lost(session_id, &session, emitter.as_ref(), loss.reason).await;

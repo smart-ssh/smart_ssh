@@ -65,6 +65,8 @@ pub(crate) struct Escalation {
 
 const INJECTION_CODE: &str = "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM";
 pub(crate) const SERVER_TAGS_UNAVAILABLE_CODE: &str = "FILTER_SERVER_TAGS_UNAVAILABLE";
+pub(crate) const SERVER_TAGS_UNAVAILABLE_REASON: &str =
+    "Die aktuellen Server-Tags konnten nicht gelesen werden – erfordert Bestätigung";
 pub(crate) const SHELL_NOT_POSIX_CODE: &str = "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM";
 const NOT_ASSESSABLE_CODE: &str = "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM";
 
@@ -245,8 +247,7 @@ pub(crate) fn escalate(engine: Decision, facts: &EscalationFacts) -> Escalation 
     if auto(&out) && facts.server_tags_unavailable {
         apply(
             &mut out,
-            "Die aktuellen Server-Tags konnten nicht gelesen werden – erfordert Bestätigung"
-                .to_string(),
+            SERVER_TAGS_UNAVAILABLE_REASON.to_string(),
             SERVER_TAGS_UNAVAILABLE_CODE,
         );
     }

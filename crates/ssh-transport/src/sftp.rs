@@ -67,13 +67,14 @@ impl RusshSftpSession {
                 {
                     return Err(SshError::SftpAlreadyExists(path.to_string()));
                 }
-                Err(self.map_error(path, e))
+                Err(map_open_error(path, e, self.session.is_closed()))
             }
         }
     }
 }
 
-/// Writer over the handle of an exclusively created file (issue #1785).
+/// Writer over the handle of an exclusively created file (issue #1785) or of
+/// a file opened for a full rewrite (issue #2270).
 struct RusshExclusiveWriter {
     file: RusshFile,
     session: SessionProbe,
@@ -246,6 +247,32 @@ fn map_sftp_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshErr
             SshError::SftpNoSuchFile(format!("SFTP-Fehler bei '{path}': {e}"))
         }
         _ => SshError::ChannelError(format!("SFTP-Fehler bei '{path}': {e}")),
+    }
+}
+
+/// [`map_sftp_error`] for an open for writing: a status the server sent that
+/// would be a `ChannelError` is [`SshError::SftpRefused`], and an error the
+/// client raised before sending the request is marked as such
+/// ([`SshError::into_unsent_open`], issue #2270).
+fn map_open_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshError {
+    // `russh-sftp` 2.4.0 raises these only before the request is queued: the
+    // server's handle and packet limits, and a session already closed.
+    let unsent = match &e {
+        RusshSftpError::Limited(_) => true,
+        RusshSftpError::UnexpectedBehavior(message) => message == "session closed",
+        _ => false,
+    };
+    let answered = matches!(
+        &e,
+        RusshSftpError::Status(s) if !matches!(
+            s.status_code,
+            StatusCode::NoConnection | StatusCode::ConnectionLost
+        )
+    );
+    match map_sftp_error(path, e, session_closed) {
+        SshError::ChannelError(message) if answered => SshError::SftpRefused(message),
+        other if unsent => other.into_unsent_open(),
+        other => other,
     }
 }
 
@@ -716,6 +743,23 @@ impl SftpSession for RusshSftpSession {
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
         let file = self.open_exclusive(path).await?;
+        Ok(Box::new(RusshExclusiveWriter {
+            file,
+            session: self.session.clone(),
+            path: path.to_string(),
+        }))
+    }
+
+    async fn create_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        // `create()` is CREATE|TRUNCATE|WRITE, as in `write_file`.
+        let file = self
+            .inner
+            .create(path)
+            .await
+            .map_err(|e| map_open_error(path, e, self.session.is_closed()))?;
         Ok(Box::new(RusshExclusiveWriter {
             file,
             session: self.session.clone(),

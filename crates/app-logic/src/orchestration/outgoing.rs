@@ -3,7 +3,7 @@
 //! [`prepare_for_send`] runs the edition's [`OutgoingTransform`] on the final
 //! approved text, bound to what the decision evaluated. It is called only from
 //! the two execution functions of AI and MCP actions
-//! (`execute_suggested_command`, `execute_write_remote_file`),
+//! (`run_suggested_command`, `execute_write_remote_file`),
 //! never on user terminal input. The prepared text is returned to the caller
 //! as a [`SecretString`] and must go to the transport call only: not into an
 //! event, the history, the ledger or a log line.
@@ -157,6 +157,12 @@ pub(crate) struct EvaluatedOutgoing {
     /// Issue #2110: the file or note the proposal was made against; the
     /// write is refused when the target differs from it by then.
     pub(crate) base: super::proposal_base::ProposalBase,
+    /// Whether a stored sudo password was present at the decision (Spec 0018,
+    /// section 7; for a proposal it is the value of the confirmation notice). The
+    /// send is bound to it: a password stored only after the decision is not
+    /// fed, see [`PreparedCommand::new`]. It can only keep the password back,
+    /// never add one; the default `false` feeds nothing.
+    pub(crate) sudo_password_decided: bool,
 }
 
 /// `Ok(None)`: no transform registered, send the original text unchanged.
@@ -207,6 +213,7 @@ pub(crate) async fn current_binding(
     if session.safety.outgoing_transform.is_none() {
         return EvaluatedOutgoing {
             shell: Some(session.safety.command_shell()),
+            sudo_password_decided: session.safety.sudo_password.is_some(),
             ..EvaluatedOutgoing::default()
         };
     }
@@ -225,6 +232,7 @@ pub(crate) async fn current_binding(
         confirm_asked,
         shell: Some(session.safety.command_shell()),
         base: Default::default(),
+        sudo_password_decided: session.safety.sudo_password.is_some(),
     }
 }
 

@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Stel per bestandsextensie een lokale toepassing in voor \"Lokaal openen\". Zonder vermelding wordt de standaardtoepassing van het besturingssysteem gebruikt.",
     "extensionLabel": "Bestandsextensie",
-    "appPathPlaceholder": "Pad naar toepassing",
-    "browse": "Bladeren…",
+    "chooseProgram": "Programma kiezen…",
     "remove": "Rij verwijderen",
     "addRow": "+ Koppeling",
-    "save": "Opslaan",
-    "saved": "Opgeslagen!",
-    "saveFailed": "Opslaan mislukt.",
     "loadFailed": "Bestandstypekoppelingen konden niet worden geladen.",
-    "pickAppTitle": "Toepassing kiezen"
+    "pickAppTitle": "Toepassing kiezen",
+    "invalidExtension": "Voer één extensie in zoals .conf, zonder spaties, schuine strepen of extra punten."
   },
   "featureLocked": {
     "title": "Deze functie vereist een betaald abonnement",
@@ -404,6 +401,9 @@
     "expiredTimeout": "Niet op tijd beantwoord en verworpen. Er is niets uitgevoerd.",
     "expiredUnknown": "Dit verzoek staat niet meer open. Er is niets uitgevoerd.",
     "outgoingPreview": "Wordt uitgevoerd als",
+    "outgoingPreviewPending": "Controleert wat er wordt uitgevoerd…",
+    "outgoingPreviewEmpty": "(lege tekst)",
+    "outgoingPreviewFailed": "Wat er wordt uitgevoerd kon niet worden gecontroleerd. Bewerk de opdracht opnieuw om het nogmaals te proberen, of weiger hem.",
     "usesStoredSudoPassword": "Wordt uitgevoerd met het opgeslagen sudo-wachtwoord.",
     "writeMayUseStoredSudoPassword": "Ontbreekt de schrijfrechten, dan schrijft de app met het opgeslagen sudo-wachtwoord (sudo).",
     "takeIntoNote": "In notitie opnemen",
@@ -437,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Opdracht — bewerkbaar",
-    "hiddenCharsHint": "Bevat verborgen tekens die als escape worden getoond; bij bewerken worden ze verzonden zoals ze er staan.",
+    "hiddenCharsHint": "Bevat verborgen tekens die als escape worden getoond. Verwijder ze na een wijziging om het commando uit te voeren.",
+    "hiddenCharsBlocked": "Het bewerkte commando bevat verborgen tekens of hun escapes: {{escapes}}. Verwijder ze om het uit te voeren.",
     "execute": "Uitvoeren",
     "deny": "Weigeren",
     "scopeThisServer": "Deze server",
@@ -695,6 +696,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risico als rood beoordeeld, of niet betrouwbaar te beoordelen (bijv. te lang) – vereist altijd bevestiging",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Notitiewijzigingen vereisen altijd bevestiging",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Bestandsschrijfacties vereisen altijd bevestiging",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Het bestandspad is geen gewoon absoluut pad en vereist altijd bevestiging",
+    "FILTER_FILE_PATH_NUL": "Het bestandspad bevat een NUL-teken, daarom wordt de actie geweigerd",
     "GROUP_SELF_PARENT": "Een groep kan niet zijn eigen bovenliggende groep zijn",
     "GROUP_CYCLE_DETECTED": "Cyclus: de gekozen bovenliggende groep is een subgroep van deze groep",
     "SERVER_PASSWORD_REQUIRED": "Wachtwoord is vereist",
@@ -735,14 +738,19 @@
     "SESSION_NOT_FOUND": "Deze sessie is niet meer geopend. Open haar opnieuw vanuit de serverlijst.",
     "SSH_SFTP_ALREADY_EXISTS": "Er bestaat al een bestand of map met deze naam",
     "SSH_SFTP_TREE_CHANGED": "De map is tijdens de actie gewijzigd (een map erin is vervangen); de actie is daar gestopt. Controleer de map en voer de actie daarna opnieuw uit",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Met verhoogde rechten wordt een map alleen geüpload naar een plek waar geen andere gebruiker kan schrijven. Een andere gebruiker kan schrijven in de bestemming, in een map daarin of daarboven, het pad loopt via een koppeling of de doelgebruiker kon niet worden bepaald. Er is geen bestand geüpload. Kies een andere bestemming of upload zonder verhoogde rechten",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Het bestand is groter dan de opgegeven grootte (bijv. een speciaal bestand onder /proc); de back-up is afgebroken en het bestand is niet gewijzigd",
     "LEFTOVER_ON_SERVER_one": "{{error}}. Een tijdelijke kopie kon niet worden verwijderd en staat mogelijk nog op de server: {{paths}}. Controleer haar en verwijder haar daarna zelf.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Tijdelijke kopieën konden niet worden verwijderd en staan mogelijk nog op de server: {{paths}}. Controleer ze en verwijder ze daarna zelf.",
     "SSH_SFTP_BACKUP_CHANGED": "Het bestand is tijdens de back-up gewijzigd; de back-up is afgebroken en het bestand is niet geschreven",
+    "OUTGOING_PREVIEW_CHANGED": "De tekst die verstuurd zou worden is veranderd nadat het voorbeeld werd getoond, dus er is niets uitgevoerd. Bekijk het nieuwe voorbeeld en voer de opdracht opnieuw uit.",
+    "EDIT_RULES_UNAVAILABLE": "De filterregels konden niet worden gelezen voor de bewerkte opdracht, dus er is niets uitgevoerd. De opdracht kan opnieuw worden voorgesteld.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "De actuele servergegevens konden niet worden gelezen of veranderden tijdens de controle van de bewerkte opdracht, dus er is niets uitgevoerd. De opdracht kan opnieuw worden voorgesteld.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Sleutelbestand niet gevonden op dit apparaat",
     "SSH_NO_COMMON_ALGORITHM": "Geen SSH-algoritme gemeenschappelijk met de server. De SSH-software is te oud of te streng. Werk deze bij of schakel moderne algoritmen in.",
     "EDIT_COPY_PROGRAM_REFUSED": "Dit programma kan niet voor een bestandstype worden gebruikt: het is een shell, interpreter, terminal, planner of starter, een script dat door een interpreter wordt uitgevoerd of geen programmabestand, staat in de eigen mappen van de app of de downloadmap, of is niet gevonden. Kies een andere toepassing onder Instellingen → Bestanden.",
     "EDIT_COPY_PROGRAM_TYPE": "Dit bestandstype kan als programma draaien en wordt daarom niet met de standaardtoepassing geopend. Stel een app in voor dit bestandstype onder Instellingen → Bestanden.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Deze bestandsnaam bevat een besturingsteken (bijvoorbeeld een regeleinde), dus het bestand wordt niet geopend, gekopieerd of gedownload. Hernoem het bestand op de server en probeer het opnieuw.",
     "EDIT_COPY_NO_PROGRAM": "Geen programma op deze computer opent dit bestandstype. Stel een app in voor dit bestandstype onder Instellingen → Bestanden."
   },
   "mcpServer": {
@@ -1237,6 +1245,7 @@
       "folderBody": "bestaat al als map en kan niet worden vervangen."
     },
     "folderUpload": {
+      "notPrivateEntry": "niet geüpload: een andere gebruiker kan in de map ervan of een bovenliggende map schrijven, of het pad loopt via een koppeling",
       "conflictTitle": "Bestanden in de map overschrijven?",
       "conflictBody": "Uploaden van “{{name}}” zou deze {{count}} bestanden op de server overschrijven. Er wordt niets overschreven zonder uw bevestiging.",
       "summaryTitle": "Map uploaden: “{{name}}”",

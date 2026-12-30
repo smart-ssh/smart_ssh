@@ -75,9 +75,10 @@ pub(super) async fn list_impl(
 /// dieselbe `sftp_rename` (`rename_mkdir.rs`) — SFTP `RENAME` versteht keinen Unterschied
 /// zwischen "im selben Ordner umbenennen" und "in einen anderen Ordner
 /// verschieben") und bei "Hochladen" (Überschreib-Erkennung vor der
-/// Diff-Vorschau). `stat()` ist hier bewusst der einzige Signalweg — kein
+/// Diff-Vorschau). `lstat()` ist hier bewusst der einzige Signalweg — kein
 /// gesonderter `exists()`-Trait-Befehl, das SFTP-Protokoll kennt ohnehin
-/// keine schnellere Existenzprüfung als `STAT`.
+/// keine schnellere Existenzprüfung als `LSTAT`; ein Link zählt als vorhanden
+/// (Issue #2270).
 #[tauri::command]
 pub async fn sftp_exists(
     state: State<'_, AppState>,
@@ -96,7 +97,14 @@ pub async fn sftp_exists(
     .await
 }
 
-/// Whether `path` can be `stat`ed; a missing path is `false`, not an error.
+/// Whether anything exists at `path` (issue #2270).
+///
+/// Asks with `lstat`: a link counts as existing, whatever it points to (also
+/// a link without a target). Only "no such file" means free; every other
+/// error — missing permission, a closed connection — is passed on, so
+/// nothing is uploaded or replaced on a guess. A **revocation** of the
+/// elevated mode is reported the same way and, via the command's abort note,
+/// turns the result into `ELEVATED_CHANNEL_INACTIVE` (Spec 0085, A1.2/T6c).
 pub(super) async fn exists_impl(
     session: &Session,
     channel: &BrowserChannel,
@@ -104,12 +112,16 @@ pub(super) async fn exists_impl(
 ) -> CommandResult<bool> {
     let mut guard = lock_browser_sftp(session, channel).await;
     let mut sftp = guard.sftp().await?;
-    // `is_ok()`: „gibt es den Pfad?" ist genau die Frage, ein fehlender Pfad
-    // also kein Fehler. Ein **Widerruf** verschwindet dadurch nicht still —
-    // er steht im Abbruch-Vermerk des Befehls und macht das Ergebnis beim
-    // Abschluss zu `ELEVATED_CHANNEL_INACTIVE` statt zu `Ok(false)` (Spec
-    // 0085, A1.2/T6c).
-    Ok(sftp.stat(path).await.is_ok())
+    Ok(entry_exists(sftp.lstat(path).await)?)
+}
+
+/// `Ok(false)` only for "no such file"; see [`exists_impl`].
+pub(super) fn entry_exists<T>(result: Result<T, SshError>) -> Result<bool, SshError> {
+    match result {
+        Ok(_) => Ok(true),
+        Err(SshError::SftpNoSuchFile(_)) => Ok(false),
+        Err(err) => Err(err),
+    }
 }
 
 /// Spec 0054, Teil 4: einzelnen Eintrag abfragen — Grundlage für die
