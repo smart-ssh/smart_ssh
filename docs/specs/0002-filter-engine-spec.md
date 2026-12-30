@@ -461,7 +461,7 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    sein und zählt nicht.
 
    Unabhängig davon verlangt der Filter `Confirm`, sobald eine Option, ein
-   Optionswert oder das Skriptwort etwas enthält, das die Shell in mehrere
+   Optionswert, das Skriptwort oder das Code-Wort hinter `-c` etwas enthält, das die Shell in mehrere
    Wörter zerlegen kann, gleich an welcher Stelle im Wort: eine Expansion oder
    Substitution ohne doppelte Anführungszeichen (auch `$HOME`), `$@`,
    `${a[@]}` und `${!name}` auch darin, und eine Klammerliste (`{a,b}`). So

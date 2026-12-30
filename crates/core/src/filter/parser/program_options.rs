@@ -595,7 +595,7 @@ pub(crate) fn program_source(literal: &str) -> Option<ProgramSource> {
 
 /// Whether a shell, interpreter or `source` call may read stdin because of
 /// an expansion: one that can turn into several words stands in an option,
-/// an option value or the script word, or a Python module name has one
+/// an option value, the script word or the code word of `-c`, or a Python module name has one
 /// (see [`analyse_options`]). The arguments of a script do not count.
 ///
 /// Command substitutions are read as the expansion `$_`, in the quotes they
@@ -626,7 +626,8 @@ struct Analysis {
     source: ProgramSource,
     /// The words before this index are options and option values.
     options_end: usize,
-    /// The word that is the script or the file to read, if there is one.
+    /// The word that is the script, the file to read or the code behind
+    /// `-c`, if there is one.
     script_word: Option<usize>,
 }
 

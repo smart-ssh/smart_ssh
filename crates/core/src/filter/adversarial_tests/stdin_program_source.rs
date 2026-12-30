@@ -182,6 +182,11 @@ const STDIN_CALLS: &[&str] = &[
     "bash -- $X",
     "source -- $X",
     "bash -$X deploy.sh",
+    // A shell that is read in two ways.
+    "sh $HOME/x.sh",
+    "sh --rcfile=$X deploy.sh",
+    "yash $X",
+    "posh $D/x.sh",
     "bash -e$X deploy.sh",
     "bash --rcfile=$X deploy.sh",
     "bash --rcfile x/$X deploy.sh",
@@ -194,6 +199,7 @@ const STDIN_CALLS: &[&str] = &[
     "bash -e $(x) deploy.sh",
     // A Python module name with an expansion can stand for any module.
     "python3 -m $MOD",
+    "python3 -m 'pd*' script.py",
     "python3 -m \"pkg$X.sh\"",
     "python3 -m pdb$X.py script.py",
     "python3 -mpd$X.py script.py",
@@ -238,6 +244,9 @@ fn test_code_with_stdin_carries_both() {
         ("bash +s -c 'rm x'", "rm x"),
         ("bash --rcfile //dev/stdin -c 'rm x'", "rm x"),
         ("bash --rcfile $D/rc -c 'rm x'", "rm x"),
+        // The code word can split as well.
+        ("bash -c $X", "$X"),
+        ("bash -c x{a,b}", "x{a,b}"),
     ] {
         assert_eq!(program_source(cmd), both(code), "{cmd}");
     }
@@ -648,4 +657,21 @@ async fn test_here_string_keeps_every_check_of_the_whole_text() {
             "{cmd:?}: expected Deny, got {decision:?}"
         );
     }
+}
+
+/// Code that the trace of unsplit text holds already is not evaluated a
+/// second time for the whole text: that would double the work at every
+/// nesting level.
+#[tokio::test]
+async fn test_whole_text_does_not_evaluate_checked_code_again() {
+    let deny_bash = rule("deny-bash", "bash *", RuleAction::Deny, 0);
+    let trace = engine(vec![allow_all(), deny_bash])
+        .evaluate_explained("bash -c 'ls -l'", &ctx())
+        .await;
+    let whole = trace
+        .sub_command_traces
+        .iter()
+        .find(|sub| sub.segment_index == Some(0))
+        .expect("the denied whole text is in the trace");
+    assert!(whole.sub_command_traces.is_empty(), "{whole:#?}");
 }

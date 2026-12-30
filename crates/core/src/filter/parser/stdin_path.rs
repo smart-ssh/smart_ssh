@@ -102,7 +102,8 @@ pub(super) fn unmarked(word: &str) -> String {
 }
 
 /// Whether the shell can turn this word of a marked command into several:
-/// it has an unquoted expansion or a brace list. A wildcard counts only with
+/// it has an unquoted expansion, a quoted one that yields several words (see
+/// [`mark_expansions`]) or a brace list. A wildcard counts only with
 /// `wildcards`: in a script word the first name it stands for has to match
 /// the pattern, which [`is_stdin_path`] checks.
 pub(super) fn can_split(marked: &str, wildcards: bool) -> bool {
