@@ -1090,7 +1090,11 @@ async fn confirmed_write_with_size(
             output(""),
         )
         .with_prefix_response(
-            "/bin/sh -c 'smart_ssh_run() { sudo -S ln -n -- ",
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''b=$3; ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''[ -e ",
             output(""),
         )
         .with_prefix_response(
@@ -1784,7 +1788,11 @@ async fn sudo_write_with_cp_output(
             cp_output,
         )
         .with_prefix_response(
-            "/bin/sh -c 'smart_ssh_run() { sudo -S ln -n -- ",
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''b=$3; ",
+            output(""),
+        )
+        .with_prefix_response(
+            "/bin/sh -c 'smart_ssh_run() { sudo -S sh -c '\\''[ -e ",
             output(""),
         )
         .with_prefix_response(
@@ -1840,11 +1848,11 @@ fn assert_limit_abort(commands: &[String], kinds: &[ActivityEventKind]) {
         .iter()
         .find(|c| c.starts_with("sudo -S sh -c 'ulimit -f "))
         .unwrap_or_else(|| panic!("{commands:?}"));
-    let tmp = cp.rsplit(' ').next().unwrap();
+    let tmp = cp.rsplit(' ').nth(1).unwrap();
     assert!(
         commands
             .iter()
-            .any(|c| c.starts_with("sudo -S rm -f -- ") && c.contains(tmp)),
+            .any(|c| c.contains("rm -f -- \"$2\"") && c.contains(tmp)),
         "partial copy must be removed: {commands:?}"
     );
     assert!(
@@ -1901,7 +1909,7 @@ async fn test_sudo_fallback_file_growing_after_the_hash_read_fails_the_copy() {
     let (commands, kinds) = sudo_write_with_cp_output(&sftp, path, limit_hit_output()).await;
     assert_limit_abort(&commands, &kinds);
     let cp = commands.iter().find(|c| c.contains("ulimit -f ")).unwrap();
-    assert!(cp.contains("ulimit -f 1 &&"), "{cp}");
+    assert!(cp.contains("ulimit -f 1 ||"), "{cp}");
 }
 
 /// Issue #1781: a file within its size is backed up and written as before.
@@ -1912,7 +1920,7 @@ async fn test_sudo_fallback_file_within_its_size_is_backed_up_and_written() {
         .with_file(path, b"old".to_vec())
         .with_permission_denied(path);
     let (commands, kinds) = sudo_write_with_cp_output(&sftp, path, output("")).await;
-    assert!(commands.iter().any(|c| c.contains("cp -p -- \"$1\"")));
+    assert!(commands.iter().any(|c| c.contains("cat -- \"$src\" >&3")));
     assert!(commands.iter().any(|c| c.starts_with("sudo -S install")));
     assert!(matches!(&kinds[1], ActivityEventKind::FileWritten { .. }));
 }

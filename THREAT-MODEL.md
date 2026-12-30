@@ -153,10 +153,39 @@ the proposed command or path text as is**, without redaction
   rewritten form but not the password. The session's redactor additionally
   knows the password as an extra pattern, so if the server echoes it, it is
   masked. The privileged backup copy of the sudo write fallback runs as
-  `sudo -S sh -c 'ulimit -f <blocks> && cp -p "$1" "$2"; exit $?' sh '<path>' '<copy>'`
-  with the limit derived from the file's reported size (paths single-quoted,
-  password on stdin only), so a file that grows or is endless cannot fill the
-  server disk; a hit limit aborts the write and removes the partial copy
+  `sudo -S sh -c '<script>' sh <dir> <copy-name> <path>` under `/bin/sh`, with
+  the three values passed as data (no part of a path reaches the login shell;
+  password on stdin only). The script creates the private directory `<dir>` at a
+  random name with `mkdir -m 711`, which is exclusive: an entry or symlink
+  already at that name fails the backup with nothing written through it and
+  nothing removed. It then enters the directory with `cd -P` and goes on only if
+  the directory entered is owned by root, has no read or write for group and
+  other, and is empty. There it creates the copy exclusively (`set -C` with a
+  redirect, `umask 077`) and, because a shell may still open a device or FIFO
+  that way, checks that the open descriptor is a regular file before anything is
+  written. An existing entry or symlink at the copy name is therefore never
+  written through. The content is copied with `cat` under `ulimit -f`, with the
+  limit derived from the file's reported size, so a file that grows or is
+  endless cannot fill the server disk. Owner, group, mode and times of the
+  source are then applied: to the open descriptor where `/proc` offers it, else
+  to the name with `-h` (no symlink following). ACLs and extended attributes are
+  not copied. Every later step (link, cleanup) enters and checks the directory
+  like the copy step (without the emptiness check) and requires the copy to be a
+  regular file and no symlink (the cleanup also accepts that there is none).
+  Precondition of the directory checks: the mode bits are the whole access
+  control. Where a file system grants access beyond them (for example extended
+  ACLs), another account may be able to add or replace entries in the directory.
+  The copy is still created exclusively there, but the link step is not
+  protected against a replaced copy, and on systems without `/proc` neither is
+  applying the attributes. What else is not covered: another
+  root-owned, empty directory of that mode (or a symlink to one) put in place of
+  the private directory is not detected. The copy is then made there; the backup
+  may fail or succeed, and a directory or an extra copy can remain without being
+  reported. The final `rmdir` and the `ln` target resolve a path again:
+  `rmdir` removes only an empty directory, and the `ln` target is the backup
+  name the user asked for. The SFTP check after the link reads the copy through
+  its path and can only turn a swap into a failure. A failing `find` fails the
+  checks. A hit limit aborts the write and removes the partial copy
   (the copy is then linked to the backup name with `sudo -S ln -n`, without `-f`
   and without `-T`; an SFTP `lstat` must show the name free before and, after,
   a regular file matching the copy in size, mode, owner, group and mtime; a

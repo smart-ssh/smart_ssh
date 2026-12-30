@@ -249,11 +249,25 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    `install` setzt Rechte und Eigentümer des Ziels in einem Schritt, statt sie
    von der temporären Datei zu erben. Eine bestehende Datei behält ihren
    Modus, eine neue bekommt 0644.
-4. Das Backup aus 4.2, Punkt 4 entsteht in diesem Fall ebenfalls mit Sudo
-   (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre. Auch
+4. Das Backup aus 4.2, Punkt 4 entsteht in diesem Fall ebenfalls mit Sudo,
+   weil die Zieldatei sonst nicht kopierbar wäre. Auch
    hier wird ein schon vorhandener Name oder Symlink am Backup-Pfad nie
-   überschrieben oder durchgeschrieben: Die Kopie entsteht zuerst unter einem
-   zufälligen Namen und wird dann ohne Überschreiben auf den Backup-Namen
+   überschrieben oder durchgeschrieben: Die Kopie entsteht zuerst in einem neuen,
+   exklusiv angelegten Verzeichnis unter einem zufälligen Namen (existiert
+   dort schon irgendein Eintrag, bricht das Backup ab und lässt ihn
+   unangetastet). Darin wird auch die Kopie selbst exklusiv angelegt: Liegt
+   unter ihrem Namen schon etwas, auch ein Symlink, wird nichts
+   hineingeschrieben. Die Kopie erhält Rechte, Eigentümer, Gruppe und Zeiten
+   der Originaldatei; ACLs und erweiterte Attribute werden nicht übernommen.
+   Hat jemand das Verzeichnis nach dem Anlegen ausgetauscht, etwa durch einen
+   Symlink auf ein anderes Verzeichnis, bricht das Backup ebenfalls ab, ohne
+   etwas hineinzuschreiben oder zu entfernen: Jeder Sudo-Schritt arbeitet nur
+   in einem Verzeichnis, das root gehört, für Gruppe und Andere weder les- noch
+   schreibbar ist und beim Kopieren leer ist; zum Linken und Entfernen muss die
+   Kopie eine reguläre Datei sein. Diese Prüfung sieht nur die
+   Rechte-Bits, keine darüber hinausgehenden Zugriffsrechte (z. B. erweiterte
+   ACLs).
+   Danach wird die Kopie ohne Überschreiben auf den Backup-Namen
    gelinkt. Die App prüft über SFTP vor dem Linken, dass der Backup-Name
    noch frei ist, und danach, dass er eine reguläre Datei ist, die mit der
    Zwischenkopie in Größe, Rechten, Eigentümer, Gruppe und Änderungszeit
@@ -264,7 +278,8 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    Freiheitsprüfung erscheint oder die Prüfung es nicht sehen kann. Die
    Prüfung erkennt das (kein Backup wird akzeptiert), die Aktion scheitert vor
    dem Schreiben mit einer Meldung, die den Grund nennt; die Zwischenkopie
-   und ein solcher Link werden nach Möglichkeit entfernt. Scheitert das Backup, scheitert der Schreibvorgang. Ein erfolgreiches Schreiben
+   und ein solcher Link werden nach Möglichkeit entfernt; lässt sich Kopie oder
+   Verzeichnis nicht entfernen, nennt die Fehlermeldung den verbliebenen Pfad. Scheitert das Backup, scheitert der Schreibvorgang. Ein erfolgreiches Schreiben
    speichert das Backup im Chat wie in 4.2 Punkt 4, mit dem Vermerk „mit Sudo
    angelegt“.
    Auch hier gilt die Größenbegrenzung: Liefert die Datei beim Lesen mehr
@@ -275,7 +290,8 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    sich die Datei ohne Sudo gar nicht lesen, läuft die Sudo-Kopie weiter; der
    SHA-256-Wert „vorher“ fehlt dann.
    Die Sudo-Kopie prüft nicht, ob sich die Datei währenddessen ändert, ist
-   aber selbst größenbegrenzt: `cp -p` läuft unter einem Dateigrößen-Limit (`ulimit -f`) von der gemeldeten Größe der Datei
+   aber selbst größenbegrenzt: das Kopieren läuft unter einem
+   Dateigrößen-Limit (`ulimit -f`) von der gemeldeten Größe der Datei
    plus einem Byte, aufgerundet auf ganze Blöcke. Wächst die Datei über das
    Limit (auch eine ohne Sudo nicht lesbare Datei), bricht die Kopie ab, die Teilkopie wird mit Sudo entfernt, die
    Zieldatei wird nicht geschrieben, und die Aktion endet mit demselben
