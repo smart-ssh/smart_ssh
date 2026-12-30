@@ -602,7 +602,7 @@ impl Lexer<'_> {
         let start = self.pos;
         let saved_pending = std::mem::take(&mut self.pending);
         let saved_nest = self.nest;
-        // DIALECT (#1988): the shells disagree whether the body of a
+        // DIALECT: the shells disagree whether the body of a
         // here-document that waits on the line starts after a newline inside
         // the substitution; the parser leaves that text unread.
         self.nest.outer_heredocs |= self.parse.is_some() && !saved_pending.is_empty();

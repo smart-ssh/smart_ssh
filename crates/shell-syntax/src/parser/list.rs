@@ -338,7 +338,7 @@ impl Parser<'_, '_> {
                 pipes.push(PipeOp { with_stderr, span });
                 self.skip_newlines(true);
                 // Some shells read a `!` here as the negation, bash reads a
-                // command word (DIALECT, #1988).
+                // command word (DIALECT).
                 if self.look(true) == Class::Word(Some("!")) {
                     let span = self.bump().token.span;
                     return Err(Self::ambiguous(span));

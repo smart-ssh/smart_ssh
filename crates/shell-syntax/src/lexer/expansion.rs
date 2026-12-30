@@ -232,7 +232,7 @@ impl Lexer<'_> {
             return self.reread(from, to, after, |lexer| lexer.list_tree(Closer::Backticks));
         }
         // The shells read the backslashes in a here-document body differently
-        // (DIALECT, #1988): the text is not read at all.
+        // (DIALECT): the text is not read at all.
         if self.heredoc_depth > 0 {
             return Err(LexError::EscapedBackticks);
         }

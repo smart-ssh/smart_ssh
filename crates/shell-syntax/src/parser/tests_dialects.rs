@@ -2,8 +2,8 @@
 //! point and the bounds on the work.
 //!
 //! The readings were checked by hand with bash 5.2.21, dash 0.5.12, posh
-//! 0.14.1, ksh93u+m 1.0.8, mksh R59 and BusyBox ash; bash 3.2 from the
-//! manual's history.
+//! 0.14.1, ksh93u+m 1.0.8, mksh R59 and BusyBox 1.36.1 ash; bash 3.2 from
+//! the manual's history and bash 5.3 from its NEWS.
 
 use super::tests::at;
 use super::*;
@@ -215,6 +215,78 @@ fn every_divergence_point_has_a_branch_per_reading() {
 }
 
 #[test]
+fn a_refused_reading_is_an_opaque_node_in_its_branch() {
+    for (input, refused) in [
+        ("a &>>f b; c", DialectSet::ASH),
+        ("a |& b; c", DialectSet::POSIX),
+        ("a <<<w b; c", DialectSet::POSIX),
+        ("a <(b) d; c", DialectSet::MKSH),
+        ("a ${ b; } d; c", DialectSet::BASH5),
+        ("a x@(b|c) d; c", DialectSet::POSIX),
+    ] {
+        let program = parse_in(input, ALL);
+        let Some(Command::Alt(alt)) = program.lists[0].first.commands.first() else {
+            panic!("{input:?}: no alternative");
+        };
+        for (dialects, branch) in &alt.branches {
+            assert_eq!(
+                format!("{branch:?}").contains("Opaque("),
+                refused.is_subset_of(*dialects),
+                "{input:?} {dialects:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn arithmetic_for_and_a_test_command_as_a_function_body_split() {
+    let input = "for ((;;)); do a; done; c";
+    let program = parse_in(input, ALL);
+    let known = set(&[DialectSet::BASH, DialectSet::KSH93, DialectSet::MKSH]);
+    let others = set(&[DialectSet::POSIX, DialectSet::ASH]);
+    assert_eq!(alternatives(&program), [known, others]);
+    assert_eq!(run_by(input, &program, known), ["a", "c"]);
+    // A syntax error: the rest of the line is not read.
+    assert_eq!(run_by(input, &program, others), Vec::<&str>::new());
+
+    let input = "f() [[ a ]]; c";
+    let program = parse_in(input, ALL);
+    let others = DialectSet::POSIX;
+    let known = set(&[
+        DialectSet::BASH,
+        DialectSet::ASH,
+        DialectSet::KSH93,
+        DialectSet::MKSH,
+    ]);
+    assert_eq!(alternatives(&program), [known, others]);
+    assert_eq!(run_by(input, &program, known), ["c"]);
+    assert_eq!(run_by(input, &program, others), ["a ]]", "c"]);
+}
+
+#[test]
+fn groups_that_end_a_nested_list_apart_split_the_element_around_it() {
+    let input = "x $(case y in y) a ;; esac; [[ b ) ]]) z; c";
+    let program = parse_in(input, ALL);
+    let known = set(&[
+        DialectSet::BASH,
+        DialectSet::ASH,
+        DialectSet::KSH93,
+        DialectSet::MKSH,
+    ]);
+    assert_eq!(alternatives(&program), [known, DialectSet::POSIX]);
+    assert_eq!(
+        run_by(input, &program, known),
+        ["x $(case y in y) a ;; esac; [[ b ) ]]) z", "a", "]]", "c"]
+    );
+    assert_eq!(run_by(input, &program, DialectSet::POSIX), ["z", "c"]);
+}
+
+#[test]
+fn all_posix_like_dialects_are_the_default() {
+    assert_eq!(ParseOptions::default().dialects, ALL);
+}
+
+#[test]
 fn every_point_of_the_table_is_reached_by_a_row_or_a_case_test() {
     let inputs: Vec<&str> = rows()
         .iter()
@@ -344,7 +416,9 @@ fn no_divergence_means_no_alternative_and_the_same_tree() {
     let input = "a | b && c; (d >f) || e $(g); case h in i) j;; esac";
     let all = parse_in(input, ALL);
     let one = parse_in(input, DialectSet::BASH5);
-    assert_eq!(all.lists.len(), one.lists.len());
+    // Only the dialect sets of the programs differ.
+    let narrowed = crate::ast::walk::restrict(&all, DialectSet::BASH5);
+    assert_eq!(narrowed.lists, one.lists);
     assert!(!format!("{all:?}").contains("Alt("));
 }
 

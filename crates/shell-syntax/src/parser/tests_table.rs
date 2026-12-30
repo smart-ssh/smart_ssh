@@ -822,7 +822,7 @@ fn backticks_inside_expansions_are_not_read_as_inside_the_quotes() {
 
 #[test]
 fn escaped_backticks_in_a_here_document_body_are_not_read() {
-    // The shells unescape the body differently (DIALECT, #1988).
+    // The shells unescape the body differently (DIALECT).
     assert!(has_opaque("cat <<E\n`a \\$(b)`\nE\n"));
     // Without a backslash the backticks are read.
     assert!(!has_opaque("cat <<E\n`a $(b)`\nE\n"));

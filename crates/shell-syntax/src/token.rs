@@ -266,8 +266,8 @@ pub enum LexError {
     /// The dialects read the text here differently: the parser reads the
     /// enclosing list element once per reading. It never stays in a tree.
     DialectSplit,
-    /// The dialects being followed refuse the operator. The input after it
-    /// is read on.
+    /// The dialects being followed refuse the operator or a part of a word.
+    /// The input after it is read on.
     DialectSyntax,
     UnterminatedSingleQuote,
     UnterminatedDoubleQuote,

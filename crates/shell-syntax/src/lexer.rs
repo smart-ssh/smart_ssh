@@ -304,7 +304,7 @@ impl<'a> Lexer<'a> {
 
     /// A cursor for the parser: substitutions are read as trees, a `(` glued
     /// to the first word of a command is left to the parser (function names,
-    /// array assignments) and `&>` is a redirection. `depth` of `max_depth`
+    /// array assignments) and `&>` is read per dialect. `depth` of `max_depth`
     /// nested commands and substitutions are allowed.
     pub(crate) fn for_parser(
         input: &'a str,

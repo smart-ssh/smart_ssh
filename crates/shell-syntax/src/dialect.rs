@@ -38,7 +38,7 @@
 //! | `$"…"` | `$`, then double quotes | dash, posh, ash, `sh` | |
 //! | `$[…]` | arithmetic | bash | observed; old form of `$((…))` |
 //! | `$[…]` | ordinary text | dash, posh, ash, ksh93, mksh, `sh` | |
-//! | `{name}>` | descriptor in a variable | bash 4.1+, ksh93 | bash manual 3.6 "Redirections" |
+//! | `{name}>` | descriptor in a variable | bash 4+ (4.0 is read like 4.1), ksh93 | bash manual 3.6 "Redirections" |
 //! | `{name}>` | a word, then a redirection | bash 3.2, dash, posh, ash, mksh, `sh` | |
 //! | `<<<` | here-string | bash, ksh93, mksh | bash manual 3.6.7 |
 //! | `<<<` | syntax error | dash, posh, ash, `sh` | |
