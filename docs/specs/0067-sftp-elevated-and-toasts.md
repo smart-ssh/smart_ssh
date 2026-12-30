@@ -336,7 +336,9 @@ Jede Aktion aus Spec 0054 meldet ihr Ergebnis:
 - **Download:** Der Toast bietet „Im Finder/Explorer zeigen“ (Beschriftung je
   Betriebssystem).
 - **Im erhöhten Modus** trägt die Meldung den Zusatz „(als root)“ (bzw.
-  Zielnutzer).
+  Zielnutzer). Ausnahme: Die Ablehnung eines Ordner-Uploads, weil andere
+  Benutzer in das Ziel schreiben können (Spec 0054, Teil 3), trägt ihn nicht,
+  denn sie rät dazu, ohne erhöhte Rechte hochzuladen.
 - **Sammeloperationen** (Ordner, rekursiv, mehrere Dateien) melden **eine**
   Zusammenfassung statt eines Toasts je Datei.
 - **Lang laufende Aktionen** zeigen weiter ihren Fortschritt; die

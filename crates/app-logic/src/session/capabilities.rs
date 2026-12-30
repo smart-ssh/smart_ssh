@@ -341,16 +341,24 @@ impl super::Session {
     /// Issue #1666: opens an interactive shell on the transport and records
     /// the outcome in the capabilities. A shell known to be unavailable is not
     /// tried; the answer is the same error the server would give.
-    pub(crate) async fn open_shell(
+    ///
+    /// Also returns the connection the shell was opened on, captured under
+    /// the transport lock the open holds, so a reconnect cannot land between
+    /// the capture and the open (issue #2219).
+    pub(crate) async fn open_shell_on(
         &self,
         size: PtySize,
-    ) -> Result<Box<dyn InteractiveShell>, SshError> {
+    ) -> Result<(Box<dyn InteractiveShell>, super::OpenedOn), SshError> {
         if self.capabilities().shell == ShellCapability::Unavailable {
             return Err(SshError::ShellUnavailable(
                 "the server offers no interactive shell for this login".to_string(),
             ));
         }
-        let opened = self.transport.lock().await.open_shell(size).await;
+        let opened = {
+            let mut transport = self.transport.lock().await;
+            let on = super::OpenedOn::capture(self);
+            transport.open_shell(size).await.map(|shell| (shell, on))
+        };
         match &opened {
             Ok(_) => {
                 self.record_shell_verdict(ShellCapability::Available);

@@ -72,6 +72,8 @@ struct Inner {
     read_range_error_budget: HashMap<String, usize>,
     write_fails_containing: Option<String>,
     finish_fails_containing: Option<String>,
+    /// Issue #2270: what the two writer opens fail with.
+    writer_open_error: Option<fn() -> SshError>,
     /// Path -> (number of `read_range` calls served first, new content, kind
     /// of change): simulates the file being replaced or rewritten during a
     /// chunked read. Handle reads count like by-path reads.
@@ -97,6 +99,9 @@ struct Inner {
     /// stored files (for names the test cannot predict, e.g. a link made by a
     /// privileged `ln`).
     lstat_rules: Vec<LstatRule>,
+    /// Runs at the start of every `stat` (something else changing between the
+    /// size check and the read of a file).
+    on_stat: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// Answer of an `lstat` rule for a path, or `None` if the rule does not apply.
@@ -221,7 +226,8 @@ impl MockSftpSession {
     }
 
     /// Makes writes to `path` (`write_file`, `write_file_chunked`, `write_range`,
-    /// `create_file_exclusive`) fail with `SshError::SftpPermissionDenied`.
+    /// `create_file_exclusive`, `create_file_writer`) fail with
+    /// `SshError::SftpPermissionDenied`.
     pub fn with_permission_denied(self, path: impl Into<String>) -> Self {
         lock_tolerating_poison(&self.inner)
             .permission_denied_paths
@@ -279,6 +285,25 @@ impl MockSftpSession {
     pub fn with_finish_failure_containing(self, needle: impl Into<String>) -> Self {
         lock_tolerating_poison(&self.inner).finish_fails_containing = Some(needle.into());
         self
+    }
+
+    /// Issue #2270: `create_file_writer` and `create_file_exclusive_writer`
+    /// log their call and fail with `error`, changing nothing.
+    pub fn with_writer_open_error(self, error: fn() -> SshError) -> Self {
+        lock_tolerating_poison(&self.inner).writer_open_error = Some(error);
+        self
+    }
+
+    /// The configured failure of a writer open, logged as `call`.
+    fn writer_open_failure(&self, call: String) -> Result<(), SshError> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        match inner.writer_open_error {
+            Some(error) => {
+                inner.calls.push(call);
+                Err(error())
+            }
+            None => Ok(()),
+        }
     }
 
     /// Issue #1714: after `n` successful `read_range` calls on `path`, the
@@ -357,6 +382,13 @@ impl MockSftpSession {
         lock_tolerating_poison(&self.inner)
             .replace_after_reads
             .insert(path.into(), (n, content.into(), Change::InPlace));
+        self
+    }
+
+    /// Runs `hook` at the start of every `stat` call, outside the mock's own
+    /// lock.
+    pub fn with_on_stat(self, hook: impl Fn() + Send + Sync + 'static) -> Self {
+        lock_tolerating_poison(&self.inner).on_stat = Some(Arc::new(hook));
         self
     }
 
@@ -493,7 +525,8 @@ impl MockSftpSession {
     }
 }
 
-/// Writer returned by [`MockSftpSession::create_file_exclusive_writer`].
+/// Writer returned by [`MockSftpSession::create_file_exclusive_writer`] and
+/// [`MockSftpSession::create_file_writer`].
 struct MockExclusiveWriter {
     inner: Arc<StdMutex<Inner>>,
     path: String,
@@ -837,6 +870,10 @@ impl SftpSession for MockSftpSession {
     }
 
     async fn stat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
+        let on_stat = lock_tolerating_poison(&self.inner).on_stat.clone();
+        if let Some(hook) = on_stat {
+            hook();
+        }
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("stat {path}"));
         if let Some(budget) = inner.stat_budget.get_mut(path) {
@@ -919,7 +956,7 @@ impl SftpSession for MockSftpSession {
                 size: f.content.len() as u64,
                 permissions: f.permissions,
                 modified: f.modified,
-                uid: None,
+                uid: Some(0),
                 gid: None,
                 owner: None,
                 group: None,
@@ -935,7 +972,7 @@ impl SftpSession for MockSftpSession {
                     size: 0,
                     permissions: 0o755,
                     modified: None,
-                    uid: None,
+                    uid: Some(0),
                     gid: None,
                     owner: None,
                     group: None,
@@ -1032,7 +1069,36 @@ impl SftpSession for MockSftpSession {
         &mut self,
         path: &str,
     ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        self.writer_open_failure(format!("create_file_exclusive {path}"))?;
         self.create_file_exclusive(path).await?;
+        Ok(Box::new(MockExclusiveWriter {
+            inner: Arc::clone(&self.inner),
+            path: path.to_string(),
+        }))
+    }
+
+    /// Like `write_file`'s create-or-empty; the writer logs `exclusive_write
+    /// <path> <offset>` per write, like the exclusive one.
+    async fn create_file_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        self.writer_open_failure(format!("create_file_writer {path}"))?;
+        let mut inner = lock_tolerating_poison(&self.inner);
+        inner.calls.push(format!("create_file_writer {path}"));
+        if inner.permission_denied_paths.contains(path) {
+            return Err(SshError::SftpPermissionDenied(format!(
+                "keine Schreibrechte für {path}"
+            )));
+        }
+        inner.files.insert(
+            path.to_string(),
+            MockFile {
+                content: Vec::new(),
+                permissions: 0o644,
+                modified: Some(Utc::now()),
+            },
+        );
         Ok(Box::new(MockExclusiveWriter {
             inner: Arc::clone(&self.inner),
             path: path.to_string(),

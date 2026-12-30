@@ -25,6 +25,18 @@ pub fn is_content_secret_ref(owner_ref: &str) -> bool {
     owner_ref.starts_with("server:") || owner_ref.starts_with("ai-provider:")
 }
 
+/// The owner a `secrets` reference names: the kind before the first colon and
+/// the UUID in the segment after it, parsed with `Uuid::parse_str`.
+/// The deletion of an AI provider uses this rule to find its keys. It is
+/// deliberately wider than what backup validation keeps for an AI provider
+/// (Spec 0109 C5: exactly `ai-provider:<id>`), so a delete removes at least
+/// everything validation treats as owned, plus any other spelling of the id.
+pub(crate) fn secret_owner(owner_ref: &str) -> Option<(&str, Uuid)> {
+    let (kind, rest) = owner_ref.split_once(':')?;
+    let owner = Uuid::parse_str(rest.split(':').next().unwrap_or("")).ok()?;
+    Some((kind, owner))
+}
+
 /// The reserved `secrets` entry that holds the backup key (K4).
 pub const BACKUP_KEY_REF: &str = "app:backup_key";
 
@@ -448,6 +460,13 @@ impl SqliteBackupStore {
         if !precondition(&current) {
             return Err(BackupStoreError::Changed);
         }
+        // A file with a settings section replaces the list anyway (and may
+        // repair an unreadable one); without it the local list stays.
+        if plan.data.security_settings.is_none()
+            && !(current.servers.is_empty() && plan.data.servers.is_empty())
+        {
+            security_settings::sweep_before_writing_servers(&mut *conn).await?;
+        }
         let mut outcome = ArchiveOutcome::default();
         let mut moved = DatabaseSnapshot::default();
 
@@ -500,12 +519,8 @@ impl SqliteBackupStore {
         if let Some(settings) = &plan.data.security_settings {
             security_settings::replace(&mut *conn, settings).await?;
         }
-        security_settings::forget_missing_servers(
-            &mut *conn,
-            plan.data.security_settings.is_some(),
-            !current.servers.is_empty(),
-        )
-        .await?;
+        // The list names only servers of the imported result.
+        security_settings::forget_missing_servers(&mut *conn).await?;
 
         // The trusted host keys go in the same transaction: all or nothing.
         security_store::replace_host_keys_in(&mut *conn, &plan.host_keys)
@@ -566,6 +581,11 @@ impl SqliteBackupStore {
             .await
             .map_err(|_| BackupStoreError::Database("host keys"))?;
         let (target, host_keys) = build(&current, &stored_keys)?;
+        let adds_servers =
+            (target.servers.iter()).any(|t| !current.servers.iter().any(|s| s.id == t.id));
+        if adds_servers {
+            security_settings::sweep_before_writing_servers(&mut *conn).await?;
+        }
         write_difference(&mut *conn, &current, &target, now).await?;
         if abort_after("upsert") {
             return Err(BackupStoreError::Database("aborted").into());

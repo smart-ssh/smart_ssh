@@ -62,6 +62,8 @@ export const KNOWN_ERROR_CODES = new Set<string>([
   "EDIT_COPY_PROGRAM_REFUSED",
   "EDIT_COPY_PROGRAM_TYPE",
   "EDIT_COPY_NO_PROGRAM",
+  // Refused local file name (Spec 0054, part 4)
+  "SFTP_FILE_NAME_CONTROL_CHAR",
   // SshError (crates/core/src/ssh/error.rs)
   "SSH_CONNECTION_FAILED",
   "SSH_AUTH_FAILED",
@@ -85,6 +87,8 @@ export const KNOWN_ERROR_CODES = new Set<string>([
   "SSH_SFTP_ALREADY_EXISTS",
   // Spec 0054, part 3: a recursive action stopped because the tree changed.
   "SSH_SFTP_TREE_CHANGED",
+  // Issue #2270: elevated folder upload refused.
+  "SFTP_UPLOAD_FOLDER_NOT_PRIVATE",
   // Issue #1738: backup before a write aborted, file larger than reported.
   "SSH_SFTP_BACKUP_SIZE_MISMATCH",
   // Issue #1790: backup before a write aborted, the file changed meanwhile.
@@ -147,6 +151,9 @@ export const KNOWN_ERROR_CODES = new Set<string>([
   "FILTER_COMMAND_SUBSTITUTION",
   "FILTER_SUBSTITUTION_TOO_DEEP",
   "FILTER_RULE_DENY",
+  "OUTGOING_PREVIEW_CHANGED",
+  "EDIT_RULES_UNAVAILABLE",
+  "EDIT_SERVER_DATA_UNAVAILABLE",
   "FILTER_RULE_CONFIRM",
   "FILTER_NO_RULE_MATCHED",
   "FILTER_POST_INGEST_REQUIRES_CONFIRM",
@@ -181,6 +188,8 @@ export const KNOWN_ERROR_CODES = new Set<string>([
   "AI_INJECTION_CHECK_INACTIVE",
   "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM",
   "FILTER_FILE_WRITE_REQUIRES_CONFIRM",
+  "FILTER_FILE_PATH_REQUIRES_CONFIRM",
+  "FILTER_FILE_PATH_NUL",
   // CommandError (crates/app-shell/src/error.rs) — Server-/Gruppen-Formulare
   "GROUP_SELF_PARENT",
   "GROUP_CYCLE_DETECTED",
@@ -341,6 +350,13 @@ export function translateErrorCode(
   // what the server offered; a static translation cannot, so it follows.
   if (code === "SSH_NO_COMMON_ALGORITHM" && fallback) {
     return `${t(dynamicKey(`errors.${code}`), params)} (${fallback})`;
+  }
+  // The backend message ends with the file name, control characters spelled
+  // out; a folder download needs it to say which file is meant.
+  if (code === "SFTP_FILE_NAME_CONTROL_CHAR") {
+    const name = fallback.slice(fallback.indexOf(": '") + 3, -1);
+    const text = t(dynamicKey(`errors.${code}`), params);
+    return name && fallback.includes(": '") ? `${text} (${name})` : text;
   }
   // `code` is in KNOWN_ERROR_CODES, so `errors.<code>` exists in every locale.
   const text = t(dynamicKey(`errors.${code}`), params);

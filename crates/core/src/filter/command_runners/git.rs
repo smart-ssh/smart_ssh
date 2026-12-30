@@ -15,18 +15,26 @@ const COMMAND_KEYS: &[&str] = &[
     "gpg.program",
     "credential.helper",
     "uploadpack.packobjectshook",
+    "interactive.difffilter",
+    "core.alternaterefscommand",
+    "gpg.ssh.defaultkeycommand",
+    "gc.recentobjectshook",
 ];
 
 /// Settings `section.NAME.key` whose value is a command line.
 const NAMED_COMMAND_KEYS: &[(&str, &[&str])] = &[
     ("filter", &["clean", "smudge", "process"]),
     ("diff", &["command", "textconv"]),
-    ("difftool", &["cmd"]),
-    ("mergetool", &["cmd"]),
+    ("difftool", &["cmd", "path"]),
+    ("mergetool", &["cmd", "path"]),
     ("merge", &["driver"]),
     ("gpg", &["program"]),
     ("remote", &["uploadpack", "receivepack", "proxy"]),
     ("credential", &["helper"]),
+    ("trailer", &["cmd", "command"]),
+    ("browser", &["cmd", "path"]),
+    ("man", &["cmd", "path"]),
+    ("tar", &["command"]),
 ];
 
 /// Settings that make git run programs from elsewhere (a hooks directory,
@@ -36,6 +44,21 @@ const UNREADABLE_KEYS: &[&str] = &[
     "include.path",
     "protocol.allow",
     "init.templatedir",
+];
+
+/// `--to` and `--cc` are options of their own, not short for `--to-cmd`.
+const SEND_EMAIL_OPTIONS: &[&str] = &["sendmail-cmd", "to-cmd", "cc-cmd", "header-cmd"];
+
+/// The filters of `filter-branch`, each run by a shell.
+const FILTER_BRANCH_OPTIONS: &[&str] = &[
+    "setup",
+    "env-filter",
+    "tree-filter",
+    "index-filter",
+    "parent-filter",
+    "msg-filter",
+    "commit-filter",
+    "tag-name-filter",
 ];
 
 /// Global options that take the next word as their value.
@@ -59,6 +82,10 @@ const COMMAND_VARIABLES: &[&str] = &[
     "GIT_EXTERNAL_DIFF",
     "GIT_ASKPASS",
     "GIT_PROXY_COMMAND",
+    "PAGER",
+    "EDITOR",
+    "VISUAL",
+    "SSH_ASKPASS",
 ];
 
 /// `git [-c KEY=VALUE]… subcommand …`: command-valued settings
@@ -70,6 +97,8 @@ pub(super) fn git(words: &Words, found: &mut Found) {
     let mut i = 1;
     while i < len {
         let text = words.text(i);
+        // Programs of git itself are taken from that directory.
+        found.unsure_if(text.starts_with("--exec-path=") || option_may_appear(words, i));
         if VALUE_OPTIONS.contains(&text) {
             i += 2;
             continue;
@@ -99,7 +128,26 @@ pub(super) fn git(words: &Words, found: &mut Found) {
         i += 1;
         setting_commands(setting, found);
     }
+    // An expansion in the subcommand name leaves open which one it is.
+    found.unsure_if(words.words.get(i).is_some_and(|word| word.expands));
     subcommand(words, i, found);
+}
+
+/// Whether the shell can still make the word at `i` an option other than
+/// the one written: an expansion in the name of an option, or in front of a
+/// `-` (`--up$X=…`, `{--exec=…,x}`, `$X--exec=…`). The value of an option
+/// and an operand without a `-` stay what they are.
+fn option_may_appear(words: &Words, i: usize) -> bool {
+    const EXPANSION: [char; 6] = ['$', '`', '{', '*', '?', '['];
+    let Some(word) = words.words.get(i).filter(|word| word.expands) else {
+        return false;
+    };
+    let text = word.text.as_str();
+    if text.starts_with('-') {
+        let name = text.split('=').next().unwrap_or_default();
+        return name.contains(EXPANSION);
+    }
+    text.starts_with(EXPANSION) && text.contains('-')
 }
 
 /// The command line a `KEY=VALUE` setting runs, if it is one.
@@ -110,10 +158,17 @@ fn setting_commands(setting: &str, found: &mut Found) {
     let key = key.to_ascii_lowercase();
     let value = value.trim();
     if let Some(command) = value.strip_prefix('!') {
-        if key.starts_with("alias.") || key.starts_with("credential.") {
-            found.code(command);
+        if ["alias.", "credential.", "submodule."]
+            .iter()
+            .any(|section| key.starts_with(section))
+        {
+            found.own_code(command);
             return;
         }
+    }
+    // Any other alias is a git command line, its options included.
+    if key.starts_with("alias.") {
+        found.own_code(format!("git {value}"));
     }
     let named = |section: &str, keys: &[&str]| {
         key.strip_prefix(section)
@@ -125,11 +180,14 @@ fn setting_commands(setting: &str, found: &mut Found) {
         || key.starts_with("pager.")
         || NAMED_COMMAND_KEYS.iter().any(|(s, keys)| named(s, keys))
     {
-        found.code(value);
+        found.own_code(value);
     }
     let unreadable = UNREADABLE_KEYS.contains(&key.as_str())
         || (key.starts_with("protocol.") && key.ends_with(".allow"))
-        || key.starts_with("includeif.");
+        || key.starts_with("includeif.")
+        || key.contains(['$', '`', '{'])
+        || key.contains("ext::")
+        || value.starts_with("ext::");
     found.unsure_if(unreadable);
 }
 
@@ -149,24 +207,30 @@ fn subcommand(words: &Words, at: usize, found: &mut Found) {
             while words.text(from).starts_with('-') {
                 from += 1;
             }
-            found.code(words.joined(from, len));
+            found.own_code(words.joined(from, len));
             return;
         }
         ("bisect", "run") => {
-            found.code(words.raw(next + 1, len));
+            found.own_code(words.raw(next + 1, len));
             return;
         }
         _ => {}
     }
     let (long, short): (&[&str], &str) = match name {
-        "clone" | "ls-remote" => (&["upload-pack"], "u"),
+        "clone" => (&["upload-pack"], "u"),
+        "ls-remote" => (&["upload-pack", "exec"], "u"),
         "fetch" | "pull" => (&["upload-pack"], ""),
+        "fetch-pack" => (&["upload-pack", "exec"], ""),
         "push" | "send-pack" => (&["receive-pack", "exec"], ""),
         "archive" => (&["exec"], ""),
         "rebase" => (&["exec"], "x"),
         "difftool" => (&["extcmd"], "x"),
+        "send-email" => (SEND_EMAIL_OPTIONS, ""),
+        "filter-branch" => (FILTER_BRANCH_OPTIONS, ""),
         _ => (&[], ""),
     };
+    // These run programs that several of their arguments name.
+    found.unsure_if(matches!(name, "remote-ext" | "daemon" | "instaweb"));
     // `--template DIR`: hooks from there run.
     let template = matches!(name, "clone" | "init")
         && (at + 1..len).any(|i| {
@@ -177,19 +241,33 @@ fn subcommand(words: &Words, at: usize, found: &mut Found) {
     let mut i = at + 1;
     while i < len {
         let text = words.text(i);
-        if let Some(url) = text.strip_prefix("ext::") {
-            found.code(url.replace("% ", " ").replace("%%", "%"));
+        found.unsure_if(!(long.is_empty() && short.is_empty()) && option_may_appear(words, i));
+        match name {
+            "clone" => clone_setting(words, i, found),
+            "grep" => grep_pager(text, found),
+            // A stored setting runs its command at a later call.
+            "config" => setting_commands(&format!("{text}={}", words.text(i + 1)), found),
+            _ => {}
+        }
+        // Also as an option value: `--repo=ext::…`, `--remote=ext::…`.
+        let url = match text.split_once('=') {
+            Some((option, value)) if option.starts_with('-') => value,
+            _ => text,
+        };
+        if let Some(url) = url.strip_prefix("ext::") {
+            found.own_code(url.replace("% ", " ").replace("%%", "%"));
         }
         if let Some(option) = text.strip_prefix("--") {
             let (option, value) = match option.split_once('=') {
                 Some((option, value)) => (option, Some(value)),
                 None => (option, None),
             };
-            if !option.is_empty() && long.iter().any(|full| full.starts_with(option)) {
+            let address = name == "send-email" && ["to", "cc"].contains(&option);
+            if !option.is_empty() && !address && long.iter().any(|full| full.starts_with(option)) {
                 match value {
-                    Some(value) => found.code(value),
+                    Some(value) => found.own_code(value),
                     None => {
-                        found.code(words.text(i + 1));
+                        found.own_code(words.text(i + 1));
                         i += 1;
                     }
                 }
@@ -198,14 +276,50 @@ fn subcommand(words: &Words, at: usize, found: &mut Found) {
             if let Some(at) = letters.find(|c| short.contains(c)) {
                 let value = &letters[at + 1..];
                 if value.is_empty() {
-                    found.code(words.text(i + 1));
+                    found.own_code(words.text(i + 1));
                     i += 1;
                 } else {
-                    found.code(value);
+                    found.own_code(value);
                 }
             }
         }
         i += 1;
+    }
+}
+
+/// `clone -c KEY=VALUE`/`--config KEY=VALUE`: a setting like that of `git -c`.
+fn clone_setting(words: &Words, i: usize, found: &mut Found) {
+    let text = words.text(i);
+    let (option, value) = match text.split_once('=') {
+        Some((option, value)) if option.starts_with("--") => (option, value),
+        _ => (text, words.text(i + 1)),
+    };
+    if option.len() > 3 && "--config".starts_with(option) {
+        setting_commands(value, found);
+    } else if let Some((_, attached)) = text
+        .strip_prefix('-')
+        .filter(|letters| !letters.starts_with('-'))
+        .and_then(|letters| letters.split_once('c'))
+    {
+        let next = attached.is_empty().then(|| words.text(i + 1));
+        setting_commands(next.unwrap_or(attached), found);
+    }
+}
+
+/// `grep -O[PAGER]`/`--open-files-in-pager[=PAGER]`: the pager is only taken
+/// from the same word.
+fn grep_pager(text: &str, found: &mut Found) {
+    if let Some(long) = text.strip_prefix("--") {
+        if let Some((option, pager)) = long.split_once('=') {
+            if option.len() > 1 && "open-files-in-pager".starts_with(option) {
+                found.own_code(pager);
+            }
+        }
+    } else if let Some((flags, pager)) = text.strip_prefix('-').and_then(|t| t.split_once('O')) {
+        // `-eFOO`, `-fO`: the letters after such an option are its value.
+        if !flags.contains(['e', 'f', 'm', 'A', 'B', 'C']) {
+            found.own_code(pager);
+        }
     }
 }
 
@@ -219,7 +333,7 @@ pub(super) fn variables(words: &Words, git: usize, found: &mut Found) {
             continue;
         };
         if COMMAND_VARIABLES.contains(&name) {
-            found.code(value);
+            found.own_code(value);
         }
         found.unsure_if(
             name.starts_with("GIT_CONFIG") || name == "GIT_TEMPLATE_DIR" || name == "GIT_EXEC_PATH",

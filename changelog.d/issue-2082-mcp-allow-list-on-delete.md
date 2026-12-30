@@ -1,2 +1,2 @@
 ### Security
-- Removing a server (delete, backup import or change set) now also removes it from the list of servers MCP clients may use, so a server restored later with the same ID needs a new decision.
+- A deleted or replaced server is removed from the list of servers MCP clients may use, including ones deleted by earlier versions, so a server restored later needs a new decision.

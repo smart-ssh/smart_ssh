@@ -632,6 +632,7 @@ pub async fn build_session(
             terminal: std::sync::Mutex::new(None),
             status: std::sync::Mutex::new(crate::events::ConnectionStatus::Connected),
             pending_action: std::sync::Mutex::new(None),
+            open_actions: std::sync::Mutex::new(Default::default()),
             auto_continue_stop: std::sync::atomic::AtomicBool::new(false),
             auto_continue_stop_notify: tokio::sync::Notify::new(),
             user_decided_in_turn: std::sync::atomic::AtomicBool::new(false),

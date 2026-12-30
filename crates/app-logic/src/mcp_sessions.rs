@@ -390,8 +390,10 @@ impl McpSessionRegistry {
     /// war. `session` ist `None`, wenn sie beim Schließen nicht (mehr) im
     /// `SessionManager` stand (z. B. Schließen während des Host-Key-Dialogs).
     ///
-    /// Das Ablehnen selbst ist [`Session::reject_pending_confirmation`] und
-    /// gilt für jede Sitzung; `disconnect` ruft beides über
+    /// Hier werden nur die Bestätigungen abgelehnt, die über MCP vorgeschlagen
+    /// wurden (Issue #2502); die des Chats derselben Sitzung räumt danach
+    /// [`Session::reject_pending_confirmation`] ab, das für jede Sitzung
+    /// gilt. `disconnect` ruft beides über
     /// [`crate::session::reject_pending_confirmation_on_close`] auf
     /// (Issue #66). Hier bleibt es, damit die MCP-Sitzung schon ausgetragen
     /// ist, wenn ihre Aktion aufwacht.
@@ -405,7 +407,7 @@ impl McpSessionRegistry {
             return false;
         }
         if let Some(session) = session {
-            session.reject_pending_confirmation(confirmations);
+            session.reject_mcp_confirmations(confirmations);
         }
         true
     }

@@ -159,6 +159,18 @@ impl BrowserChannel {
         matches!(self.kind, BrowserChannelKind::Elevated { .. })
     }
 
+    /// The target user of an elevated command (issue #2270); `None` on the
+    /// normal channel and without an active elevated channel.
+    pub(super) fn elevated_target_user(&self) -> Option<&str> {
+        match &self.kind {
+            BrowserChannelKind::Elevated {
+                expected_user,
+                slot: Some(_),
+            } => Some(expected_user),
+            _ => None,
+        }
+    }
+
     /// Spec 0086, A2.1: Der Text, den ein Transfer-Ereignis
     /// (`sftp-transfer-finished`) für ein **gescheitertes** Teilergebnis
     /// tragen muss.
@@ -532,7 +544,7 @@ pub(super) enum BrowserSftp<'a> {
     Elevated {
         slot: &'a ElevatedSftpSlot,
         expected_user: &'a str,
-        revoked_mid_command: &'a AtomicBool,
+        revoked_mid_command: &'a Arc<AtomicBool>,
     },
 }
 
@@ -818,7 +830,31 @@ pub(super) fn file_name_of(path: &str) -> String {
 /// `a.txt:b.lnk:$DATA` kein Dateiname, sondern ein Datenstrom einer
 /// anderen Datei, und der Download-Vermerk (`:Zone.Identifier`) hinge an
 /// der falschen Stelle.
+///
+/// A name with a control character (line break, escape, NUL, DEL, C1) is
+/// refused on every system with its own message: it can hide the real name
+/// from the user or end up in the opener's command line, and no
+/// desktop shows it as typed.
 pub(super) fn safe_local_segment(name: &str) -> CommandResult<()> {
+    if name.chars().any(char::is_control) {
+        // The name is shown with its control characters spelled out, so the
+        // user can tell which file of a folder is meant.
+        let shown: String = name
+            .chars()
+            .flat_map(|c| {
+                let text = if c.is_control() {
+                    c.escape_default().to_string()
+                } else {
+                    c.to_string()
+                };
+                text.chars().collect::<Vec<_>>()
+            })
+            .collect();
+        return Err(CommandError::with_code(
+            format!("File name with a control character refused: '{shown}'"),
+            "SFTP_FILE_NAME_CONTROL_CHAR",
+        ));
+    }
     if is_safe_local_segment(name, cfg!(windows)) {
         Ok(())
     } else {

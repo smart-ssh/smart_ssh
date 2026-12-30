@@ -339,7 +339,8 @@ pub async fn list_unusable_servers(
 /// bestimmt. So kann dieser Weg nie zu einem lesbaren Server führen.
 ///
 /// With `confirm`, the id is first removed from the stored MCP allow list; a
-/// failure there aborts the delete.
+/// failure there aborts the delete. The caller removes the id from the live
+/// list afterwards.
 pub async fn delete_unusable_server(
     store: &dyn ProfileStore,
     credential_store: &(dyn CredentialStore + Send + Sync),

@@ -43,6 +43,30 @@ test("folder confirm dialog is captured", async ({ app }) => {
   await captureScreen(app.page, "file-dialog-folder-confirm");
 });
 
+test("refused elevated folder upload is captured", async ({ app }) => {
+  await openFiles(app, {
+    pick_upload_folder: { result: "/home/me/site" },
+    sftp_upload_folder_preview: {
+      error: { code: "SFTP_UPLOAD_FOLDER_NOT_PRIVATE", message: "raw backend text" },
+    },
+    sftp_elevation_enable: {
+      result: {
+        active: true, targetUser: "root", sftpServerPath: null, warning: null, runningOperations: [],
+        serverLogging: false, sudoAuth: "nopasswd", failure: null,
+      },
+    },
+    sftp_elevation_status: { result: "root" },
+  });
+  await app.page.getByRole("button", { name: /Elevated rights/ }).click();
+  await expect(app.page.getByRole("button", { name: "End elevated rights" })).toBeVisible();
+  await app.page.getByRole("button", { name: "Upload folder", exact: true }).click();
+  const toast = app.page.getByText(/only uploaded where no other user can write/);
+  await expectFullyInViewport(toast);
+  // The refusal advises uploading without elevated rights: no "(as root)".
+  await expect(toast).not.toContainText("(as root)");
+  await captureScreen(app.page, "file-toast-folder-upload-refused");
+});
+
 test("folder summary dialog is captured", async ({ app }) => {
   await openFiles(app, {
     pick_upload_folder: { result: "/home/me/site" },

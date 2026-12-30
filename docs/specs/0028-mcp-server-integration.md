@@ -116,11 +116,19 @@ keine Verbindung auf und brauchen keine Bestätigung.
   Server, die er löscht, und ein Backup-Import jede Kennung, zu der es im
   importierten Bestand keinen Server gibt (der lokale Pseudo-Server bleibt),
   in derselben Transaktion; die laufende Liste folgt jeder Änderung der
-  Server und wird geleert, wenn sie sich nicht lesen lässt. Ein später
-  wiederhergestellter Server ist daher nicht freigegeben, auch nicht unter
-  derselben Kennung; er muss neu ausgewählt werden. Lässt sich die Liste nicht
-  aktualisieren (auch solange der Umzug der Sicherheitseinstellungen aussteht),
-  wird nichts gelöscht, importiert oder angewendet und der Fehler angezeigt.
+  Server und wird geleert, wenn sie sich nicht lesen lässt. Bei jedem Start,
+  auch wenn der einmalige Umzug der Sicherheitseinstellungen eine alte Liste
+  übernimmt, und bevor ein Import oder Änderungssatz Server schreibt, fällt
+  außerdem jede Kennung ohne Server weg, etwa die eines Servers, den eine
+  ältere Version gelöscht hat. Ein später wiederhergestellter Server ist daher
+  nicht freigegeben, auch nicht unter derselben Kennung; er muss neu
+  ausgewählt werden (nur ein Import, dessen eigener Abschnitt der
+  Sicherheitseinstellungen ihn nennt, gibt ihn frei, nach Bestätigung der
+  Änderung, Spec 0109, I3a). Lässt sich die Liste nicht aktualisieren (auch
+  solange der Umzug der Sicherheitseinstellungen aussteht), wird nichts
+  gelöscht, importiert oder angewendet und der Fehler angezeigt; scheitert das
+  Aufräumen beim Umzug, bleiben die Sicherheitseinstellungen bis zu einem
+  späteren Start nicht verfügbar.
 - **Herkunft sichtbar.** Eine Aktionskarte aus MCP trägt ein
   Herkunfts-Abzeichen „Externes Tool (MCP)" mit dem Namen des Clients
   (§9a) statt des Namens des KI-Anbieters. Der Nutzer erkennt immer, ob

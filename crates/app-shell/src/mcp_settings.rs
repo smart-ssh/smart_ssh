@@ -29,7 +29,7 @@ use ssh_manager_core::profiles::CredentialStore;
 
 const ENABLED_KEY: &str = "mcpServerEnabled";
 const TOKEN_KEY: &str = "mcpServerToken";
-use app_logic::security_settings::MCP_ALLOWED_SERVERS_KEY as ALLOWED_SERVERS_KEY;
+use app_logic::security_settings::MCP_ALLOWED_SERVERS_KEY;
 /// Spec 0028, §8a: hash of the token a successful start served; absent while
 /// the token is not vouched for.
 const TOKEN_CLEAN_KEY: &str = "mcpServerTokenClean";
@@ -201,7 +201,7 @@ fn mark_token_moved<R: Runtime>(app: &AppHandle<R>) -> CommandResult<()> {
 }
 
 fn load_allowed_servers<R: Runtime>(app: &AppHandle<R>) -> CommandResult<HashSet<ServerId>> {
-    let Some(value) = crate::security_settings::get(app, ALLOWED_SERVERS_KEY)? else {
+    let Some(value) = crate::security_settings::get(app, MCP_ALLOWED_SERVERS_KEY)? else {
         return Ok(HashSet::new());
     };
     let Some(array) = value.as_array() else {
@@ -217,8 +217,11 @@ fn load_allowed_servers<R: Runtime>(app: &AppHandle<R>) -> CommandResult<HashSet
 
 async fn store_allowed_servers(app: &AppHandle, ids: &HashSet<ServerId>) -> CommandResult<()> {
     let ids_json: Vec<String> = ids.iter().map(|id| id.0.to_string()).collect();
-    crate::security_settings::set_all(app, &[(ALLOWED_SERVERS_KEY, serde_json::json!(ids_json))])
-        .await
+    crate::security_settings::set_all(
+        app,
+        &[(MCP_ALLOWED_SERVERS_KEY, serde_json::json!(ids_json))],
+    )
+    .await
 }
 
 /// Drops a deleted server from the live allow list; the stored list was
@@ -769,7 +772,10 @@ mod tests {
         mcp.allowed_servers.lock().unwrap().insert(old);
         let db = crate::security_settings::store(handle).unwrap();
         db.set_settings_blocking(&[
-            (ALLOWED_SERVERS_KEY, serde_json::json!([kept.0.to_string()])),
+            (
+                MCP_ALLOWED_SERVERS_KEY,
+                serde_json::json!([kept.0.to_string()]),
+            ),
             (ENABLED_KEY, serde_json::json!(true)),
         ])
         .unwrap();
@@ -781,7 +787,7 @@ mod tests {
         assert_eq!(*mcp.allowed_servers.lock().unwrap(), HashSet::from([kept]));
 
         db.set_settings_blocking(&[
-            (ALLOWED_SERVERS_KEY, serde_json::json!([])),
+            (MCP_ALLOWED_SERVERS_KEY, serde_json::json!([])),
             (ENABLED_KEY, serde_json::json!(false)),
         ])
         .unwrap();
@@ -803,8 +809,11 @@ mod tests {
         let (gone, kept) = (ServerId::new(), ServerId::new());
         mcp.allowed_servers.lock().unwrap().extend([gone, kept]);
         let db = crate::security_settings::store(handle).unwrap();
-        db.set_settings_blocking(&[(ALLOWED_SERVERS_KEY, serde_json::json!([kept.0.to_string()]))])
-            .unwrap();
+        db.set_settings_blocking(&[(
+            MCP_ALLOWED_SERVERS_KEY,
+            serde_json::json!([kept.0.to_string()]),
+        )])
+        .unwrap();
 
         refresh_live_allowed_servers(handle, &mcp);
         assert_eq!(*mcp.allowed_servers.lock().unwrap(), HashSet::from([kept]));

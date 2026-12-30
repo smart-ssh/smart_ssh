@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Defina um aplicativo local por extensão de arquivo para usar em \"Abrir localmente\". Sem uma entrada, é usado o aplicativo padrão do sistema operacional.",
     "extensionLabel": "Extensão do arquivo",
-    "appPathPlaceholder": "Caminho do aplicativo",
-    "browse": "Procurar…",
+    "chooseProgram": "Escolher programa…",
     "remove": "Remover linha",
     "addRow": "+ Associação",
-    "save": "Salvar",
-    "saved": "Salvo!",
-    "saveFailed": "Falha ao salvar.",
     "loadFailed": "Não foi possível carregar as associações de tipos de arquivo.",
-    "pickAppTitle": "Selecionar aplicativo"
+    "pickAppTitle": "Selecionar aplicativo",
+    "invalidExtension": "Informe uma única extensão como .conf, sem espaços, barras ou outros pontos."
   },
   "featureLocked": {
     "title": "Este recurso requer um plano pago",
@@ -405,6 +402,9 @@
     "expiredTimeout": "Sem resposta a tempo e descartada. Nada foi executado.",
     "expiredUnknown": "Esta solicitação não está mais pendente. Nada foi executado.",
     "outgoingPreview": "Será executado como",
+    "outgoingPreviewPending": "Verificando o que será executado…",
+    "outgoingPreviewEmpty": "(texto vazio)",
+    "outgoingPreviewFailed": "Não foi possível verificar o que será executado. Edite o comando novamente para tentar de novo ou recuse-o.",
     "usesStoredSudoPassword": "Executado com a senha de sudo armazenada.",
     "writeMayUseStoredSudoPassword": "Se faltar permissão de gravação, o app grava com a senha de sudo armazenada (sudo).",
     "takeIntoNote": "Incluir na anotação",
@@ -438,7 +438,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Comando — editável",
-    "hiddenCharsHint": "Contém caracteres ocultos exibidos como sequências de escape; ao editar, eles são enviados como estão escritos.",
+    "hiddenCharsHint": "Contém caracteres ocultos mostrados como sequências de escape. Após editar, remova-os para executar o comando.",
+    "hiddenCharsBlocked": "O comando editado contém caracteres ocultos ou suas sequências de escape: {{escapes}}. Remova-os para executá-lo.",
     "execute": "Executar",
     "deny": "Negar",
     "scopeThisServer": "Este servidor",
@@ -695,6 +696,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risco avaliado como vermelho, ou não pôde ser avaliado com segurança (p. ex., longo demais) – sempre exige confirmação",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Atualizações de anotações sempre exigem confirmação",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Gravações de arquivos sempre exigem confirmação",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "O caminho do arquivo não é um caminho absoluto simples e sempre exige confirmação",
+    "FILTER_FILE_PATH_NUL": "O caminho do arquivo contém um caractere NUL, por isso a ação é recusada",
     "GROUP_SELF_PARENT": "Um grupo não pode ser o seu próprio grupo pai",
     "GROUP_CYCLE_DETECTED": "Ciclo: o grupo pai selecionado é um subgrupo deste grupo",
     "SERVER_PASSWORD_REQUIRED": "A senha é obrigatória",
@@ -735,15 +738,20 @@
     "SESSION_NOT_FOUND": "Esta sessão não está mais aberta. Abra-a novamente na lista de servidores.",
     "SSH_SFTP_ALREADY_EXISTS": "Já existe um arquivo ou pasta com este nome",
     "SSH_SFTP_TREE_CHANGED": "A pasta mudou durante a ação (uma pasta dentro dela foi substituída); a ação parou ali. Verifique a pasta e execute a ação novamente",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Com direitos elevados, uma pasta só é enviada para onde nenhum outro usuário possa gravar. Outro usuário pode gravar no destino, em uma pasta dentro dele ou acima dele, o caminho passa por um link ou não foi possível determinar o usuário de destino. Nenhum arquivo foi enviado. Escolha outro destino ou envie sem direitos elevados",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "O arquivo é maior que o tamanho informado (por exemplo, um arquivo especial em /proc); o backup foi cancelado e o arquivo não foi alterado",
     "LEFTOVER_ON_SERVER_one": "{{error}}. Não foi possível remover uma cópia temporária, e ela pode continuar no servidor: {{paths}}. Confira-a e depois exclua-a você mesmo.",
     "LEFTOVER_ON_SERVER_many": "{{error}}. Não foi possível remover cópias temporárias, e elas podem continuar no servidor: {{paths}}. Confira-as e depois exclua-as você mesmo.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Não foi possível remover cópias temporárias, e elas podem continuar no servidor: {{paths}}. Confira-as e depois exclua-as você mesmo.",
     "SSH_SFTP_BACKUP_CHANGED": "O arquivo mudou durante o backup; o backup foi cancelado e o arquivo não foi gravado",
+    "OUTGOING_PREVIEW_CHANGED": "O texto que seria enviado mudou depois de a pré-visualização ser exibida, então nada foi executado. Confira a nova pré-visualização e execute o comando de novo.",
+    "EDIT_RULES_UNAVAILABLE": "Não foi possível ler as regras de filtro para o comando editado, então nada foi executado. O comando pode ser proposto novamente.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Não foi possível ler os dados atuais do servidor, ou eles mudaram durante a verificação do comando editado, então nada foi executado. O comando pode ser proposto novamente.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Arquivo de chave não encontrado neste dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nenhum algoritmo SSH em comum com o servidor. O software SSH dele é antigo ou restritivo demais. Atualize-o ou ative algoritmos modernos.",
     "EDIT_COPY_PROGRAM_REFUSED": "Este programa não pode ser usado para um tipo de arquivo: é um shell, interpretador, terminal, agendador ou inicializador, é um script executado por um interpretador ou não é um arquivo de programa, está nas pastas do próprio app ou na pasta de downloads, ou não foi encontrado. Escolha outro aplicativo em Configurações → Arquivos.",
     "EDIT_COPY_PROGRAM_TYPE": "Este tipo de arquivo pode ser executado como programa, por isso não é aberto com o aplicativo padrão. Defina um aplicativo para este tipo em Configurações → Arquivos.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "O nome deste arquivo contém um caractere de controle (por exemplo, uma quebra de linha), então o arquivo não é aberto, copiado nem baixado. Renomeie o arquivo no servidor e tente novamente.",
     "EDIT_COPY_NO_PROGRAM": "Nenhum programa neste computador abre este tipo de arquivo. Defina um aplicativo para este tipo em Configurações → Arquivos."
   },
   "mcpServer": {
@@ -1246,6 +1254,7 @@
       "folderBody": "já existe como pasta e não pode ser substituído."
     },
     "folderUpload": {
+      "notPrivateEntry": "não enviado: outro usuário pode gravar na pasta deste item ou em uma pasta acima, ou o caminho passa por um link",
       "conflictTitle": "Sobrescrever arquivos na pasta?",
       "conflictBody": "Enviar “{{name}}” sobrescreveria estes {{count}} arquivos no servidor. Nada é sobrescrito sem a sua confirmação.",
       "summaryTitle": "Envio de pasta: “{{name}}”",

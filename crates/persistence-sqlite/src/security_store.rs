@@ -123,6 +123,25 @@ async fn narrow_allow_list(
     Ok(())
 }
 
+/// The security setting that holds the program per file type for "Open
+/// locally" (Spec 0054, part 5).
+pub const FILE_TYPE_PROGRAMS_KEY: &str = "fileTypeDefaultApps";
+
+/// Creates `security_programs_settled` with its row inside the transaction
+/// that marks a new database (store.rs). Same definition as migration 0040; a
+/// test compares the two.
+pub(crate) async fn mark_programs_settled(
+    tx: &mut sqlx::SqliteConnection,
+) -> PersistenceResult<()> {
+    sqlx::query("CREATE TABLE IF NOT EXISTS security_programs_settled (id INTEGER PRIMARY KEY CHECK (id = 1))")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT OR IGNORE INTO security_programs_settled (id) VALUES (1)")
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
 /// Removes the ids of deleted servers from the MCP allow list, so a server
 /// restored later under the same id is not exposed to MCP clients without a
 /// new decision. Inside the caller's transaction; an empty `removed` does
@@ -139,8 +158,7 @@ pub(crate) async fn forget_servers(
 }
 
 /// Removes every id without a row in `servers` from the MCP allow list (the
-/// local pseudo-server's nil id stays). For an import, after its rows are
-/// written: the list then names only servers of the imported result.
+/// local pseudo-server's nil id stays). Inside the caller's transaction.
 pub(crate) async fn forget_missing_servers(
     conn: &mut sqlx::SqliteConnection,
 ) -> Result<(), sqlx::Error> {
@@ -158,6 +176,16 @@ impl SqliteSecurityStore {
     pub async fn forget_servers(&self, removed: &[Uuid]) -> PersistenceResult<()> {
         let mut tx = self.pool.begin().await?;
         forget_servers(&mut tx, removed).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// [`forget_missing_servers`] in its own transaction. Also allowed while
+    /// the settings move is pending: the move sweeps what it adopted before
+    /// it is marked done.
+    pub async fn forget_missing_servers(&self) -> PersistenceResult<()> {
+        let mut tx = self.pool.begin().await?;
+        forget_missing_servers(&mut tx).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -203,6 +231,17 @@ impl SqliteSecurityStore {
             host_keys_done: row.get::<i64, _>("host_keys_done") != 0,
             mcp_token_done: row.get::<i64, _>("mcp_token_done") != 0,
         })
+    }
+
+    /// Whether the program per file type is settled without a legacy file: a
+    /// database created empty carries the row from its creation on (written
+    /// with the move markers, in one transaction). Without the row, the
+    /// start-up may take over the entry of `settings.json` once.
+    pub async fn programs_settled(&self) -> PersistenceResult<bool> {
+        let row = sqlx::query("SELECT COUNT(*) AS n FROM security_programs_settled WHERE id = 1")
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(row.get::<i64, _>("n") != 0)
     }
 
     pub async fn mark_settings_done(&self) -> PersistenceResult<()> {
@@ -322,6 +361,16 @@ impl SqliteSecurityStore {
             .execute(&self.pool)
             .await?;
         sqlx::query("UPDATE security_data_migration SET settings_done = 0 WHERE id = 1")
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Test-only: the state of a database created empty (see
+    /// [`Self::programs_settled`]).
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn mark_programs_settled_for_tests(&self) -> PersistenceResult<()> {
+        sqlx::query("INSERT OR IGNORE INTO security_programs_settled (id) VALUES (1)")
             .execute(&self.pool)
             .await?;
         Ok(())

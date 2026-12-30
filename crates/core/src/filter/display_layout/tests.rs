@@ -129,6 +129,8 @@ fn not_displayable_cases_return_none() {
         "cat <&3; ls",
         "cat 0<&3; ls",
         "exec 3<&-; ls",
+        // Shells read the words behind the target differently.
+        "ls &>/dev/null rm x; pwd",
     ] {
         assert_eq!(display_layout(cmd), None, "{cmd:?}");
     }

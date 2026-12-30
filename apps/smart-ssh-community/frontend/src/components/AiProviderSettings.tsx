@@ -11,7 +11,7 @@ import {
   setActiveAiProvider,
   updateAiProvider,
 } from "../api/api";
-import { Badge, Button, Field, FIELD_CONTROL_CLASS, Icon } from "./ui";
+import { Badge, Button, ErrorBoundary, Field, FIELD_CONTROL_CLASS, Icon } from "./ui";
 import { SettingsActionSlotContext, SettingsSectionAction } from "./SettingsSectionAction";
 import { AddAiProviderDialog, type AddAiProviderResult } from "./AddAiProviderDialog";
 import { CARD_CLASS } from "./aiProviderFormStyles";
@@ -416,6 +416,29 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
       (ollamaProbe.status === "unreachable" &&
         providers.length === 0));
 
+  const noticeKind = (() => {
+    const selected = providers.find((p) => p.id === riskClassifierProviderId);
+    if (!selected || selected.providerType !== "extension") return undefined;
+    return registeredKinds.find((k) => k.id === selected.extensionKind);
+  })();
+  const RoleNotice = noticeKind?.roleNotice;
+  /** Informational only (supplied by the kind); nothing here feeds a decision. */
+  const riskClassifierNotice =
+    RoleNotice && riskClassifierProviderId ? (
+      <div role="note" className="mt-2 break-words pl-11 text-xs text-fg-subtle">
+        {typeof RoleNotice === "string" ? (
+          <p>{RoleNotice}</p>
+        ) : (
+          <ErrorBoundary
+            id={`ai-provider-role-notice:${noticeKind?.id}`}
+            resetKeys={[riskClassifierProviderId]}
+          >
+            <RoleNotice providerId={riskClassifierProviderId} />
+          </ErrorBoundary>
+        )}
+      </div>
+    ) : null;
+
   return (
     <div>
       <SettingsSectionAction>{addButton}</SettingsSectionAction>
@@ -578,6 +601,7 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
             )}
           </Field>
         )}
+        {riskClassifierEnabled && riskClassifierNotice}
 
         {/* Spec 0092, A1.4: independent of the second opinion above (rule-based
          * red works without it), separated by a 1 px rule inside the card. */}

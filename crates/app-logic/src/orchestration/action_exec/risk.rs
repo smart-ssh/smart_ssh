@@ -1,12 +1,14 @@
 use super::*;
 
 use ssh_manager_core::filter::{
-    exceeds_command_length_limit, Decision, DEFAULT_MAX_COMMAND_LENGTH,
+    exceeds_command_length_limit, Decision, EvalContext, EvaluationTrace,
+    DEFAULT_MAX_COMMAND_LENGTH,
 };
-use ssh_manager_core::profiles::{AiAction, PostIngestPolicy};
+use ssh_manager_core::profiles::{AiAction, PostIngestPolicy, ProfileStore};
 use ssh_manager_core::risk::{RiskAssessment, RiskLevel, RuleBasedRiskClassifier};
 use ssh_manager_core::ssh::CommandShell;
 
+use crate::orchestration::outgoing::marks_text;
 use crate::session::Session;
 use crate::state::SessionId;
 
@@ -130,7 +132,7 @@ pub(super) fn escalation_facts(
     }
 }
 
-/// Issue #1855: the preview of the outgoing transform is a second text the
+/// Issue #1855: the preview text of the outgoing transform is a second text the
 /// text-derived steps (secret path, `sftp-server`, red risk, post-ingest,
 /// stored sudo password, inserted-secret mark) look at. The original's finding
 /// stays; the preview's fills in where the original has none, and the boolean
@@ -139,19 +141,21 @@ pub(super) fn escalation_facts(
 pub(super) fn merge_preview_facts(
     facts: &mut super::super::escalation::EscalationFacts,
     session: &Session,
-    preview: &OutgoingPreview,
+    preview_text: &str,
+    assessment: Option<&RiskAssessment>,
     transform_scope: Option<&ssh_manager_core::outgoing::ServerScope>,
     shell: CommandShell,
 ) {
-    let action = preview.action();
-    let assessment = risk_assessment_for_action(&action);
+    let action = AiAction::SuggestCommand {
+        command: preview_text.to_string(),
+    };
     let super::super::escalation::EscalationFacts {
         secret_path,
         sftp_server,
         red_risk_reason,
         post_ingest_escalates,
         uses_stored_sudo_password,
-        transform_marks_text,
+        transform_marks_text: _,
         // Session state or origin: not derived from the preview's text.
         injection_suspected: _,
         injection_reason: _,
@@ -160,30 +164,63 @@ pub(super) fn merge_preview_facts(
         earlier_rejection: _,
         server_tags_unavailable: _,
         shell_not_posix: _,
-    } = escalation_facts(
-        session,
-        &action,
-        assessment.as_ref(),
-        transform_scope,
-        shell,
-    );
+    } = escalation_facts(session, &action, assessment, transform_scope, shell);
     facts.secret_path = facts.secret_path.take().or(secret_path);
     facts.sftp_server = facts.sftp_server.take().or(sftp_server);
     facts.post_ingest_escalates |= post_ingest_escalates;
     facts.uses_stored_sudo_password |= uses_stored_sudo_password;
     // The transform is asked about the preview too: with chained transforms a
     // later one may mark (insert a secret into) only its predecessor's output.
-    facts.transform_marks_text |= transform_marks_text;
+    facts.transform_marks_text = crate::orchestration::outgoing::or_preview_mark(
+        session,
+        transform_scope,
+        facts.transform_marks_text,
+        Some(preview_text),
+    );
     facts.red_risk_reason = facts.red_risk_reason.take().or(red_risk_reason);
+}
+
+/// Issue #2123: the stricter of two rule-based assessments, per axis (the
+/// higher level with its own reason; the original's on a tie). Escalation
+/// only: the result is never milder than the original. Without an original
+/// rating there is nothing to escalate and none is made up from the preview.
+pub(super) fn stricter_assessment(
+    original: Option<RiskAssessment>,
+    preview: Option<&OutgoingPreview>,
+) -> Option<RiskAssessment> {
+    stricter_of(original, preview.and_then(|p| p.assessment.clone()))
+}
+
+/// [`stricter_assessment`] on two assessments.
+pub(super) fn stricter_of(
+    original: Option<RiskAssessment>,
+    preview: Option<RiskAssessment>,
+) -> Option<RiskAssessment> {
+    let (Some(mut merged), Some(preview)) = (original.clone(), preview) else {
+        return original;
+    };
+    if preview.server_risk > merged.server_risk {
+        merged.server_risk = preview.server_risk;
+        merged.server_risk_reason = preview.server_risk_reason;
+    }
+    if preview.data_risk > merged.data_risk {
+        merged.data_risk = preview.data_risk;
+        merged.data_risk_reason = preview.data_risk_reason;
+    }
+    Some(merged)
 }
 
 /// Issue #596: the escalation code that does not depend on the user's choice,
 /// for the verdict of a rule suggestion: the code of the step that would turn
 /// an `AutoExec` into a `Confirm` for `command` (chat origin, no earlier
-/// rejection), or `None`. Runs the same [`escalate`](super::super::escalation::escalate)
+/// rejection), or `None`.
+/// Runs the same [`escalate`](super::super::escalation::escalate)
 /// as the decision path, so the codes are identical (an injection suspicion
 /// shows the injection code for a secret-path hit, like the main chain). It
 /// never consumes a one-shot flag: the returned `Escalation` is only read.
+///
+/// Issue #2123: the transform's filter preview of `command` is read like the
+/// original text (escalation only).
 pub(crate) fn state_independent_escalation_code(
     session: &Session,
     command: &str,
@@ -193,13 +230,27 @@ pub(crate) fn state_independent_escalation_code(
         command: command.to_string(),
     };
     let risk_assessment = risk_assessment_for_action(&action);
-    let facts = escalation_facts(
+    let shell = session.safety.command_shell();
+    let mut facts = escalation_facts(
         session,
         &action,
         risk_assessment.as_ref(),
         transform_scope,
-        session.safety.command_shell(),
+        shell,
     );
+    if let Some(preview) = super::super::outgoing::preview_text(session, transform_scope, command) {
+        let preview_assessment = risk_assessment_for_action(&AiAction::SuggestCommand {
+            command: preview.clone(),
+        });
+        merge_preview_facts(
+            &mut facts,
+            session,
+            &preview,
+            preview_assessment.as_ref(),
+            transform_scope,
+            shell,
+        );
+    }
     super::super::escalation::escalate(Decision::AutoExec, &facts).code
 }
 
@@ -211,15 +262,12 @@ pub(super) fn transform_requires_confirmation(
     action: &AiAction,
 ) -> bool {
     use ssh_manager_core::outgoing::OutgoingKind;
-    let (Some(transform), Some(scope)) = (session.safety.outgoing_transform.as_ref(), scope) else {
-        return false;
-    };
     match action {
         AiAction::SuggestCommand { command } => {
-            transform.requires_confirmation(scope, OutgoingKind::Command, command)
+            marks_text(session, scope, OutgoingKind::Command, command)
         }
         AiAction::WriteRemoteFile { content, .. } => {
-            transform.requires_confirmation(scope, OutgoingKind::FileContent, content)
+            marks_text(session, scope, OutgoingKind::FileContent, content)
         }
         _ => false,
     }
@@ -327,11 +375,45 @@ pub(super) fn sftp_write_pseudo_command(path: &str) -> String {
     format!("sftp-write {path}")
 }
 
+/// Whether a file action's (already normalised) path is one the filter's word
+/// view reads exactly as SFTP opens it: absolute, and made only of ASCII letters, digits
+/// and `/ . _ - + , : @`. The filter reads the pseudo command as words (it
+/// collapses whitespace runs, normalises every word on its own and splits at
+/// shell operator characters) while SFTP opens the path as one string and
+/// resolves a relative one against the login directory, so for any other path
+/// the `Allow` match and the opened file may differ (Spec 0020, Abschnitt 4).
+/// `Deny` and `Confirm` rules also see the unsplit text
+/// (`evaluate_file_action_explained`).
+pub(super) fn is_plain_absolute_path(path: &str) -> bool {
+    path.starts_with('/')
+        && path.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '+' | ',' | ':' | '@')
+        })
+}
+
+/// Raises an `AutoExec` verdict for a file action with a path that is not a
+/// plain absolute one (see [`is_plain_absolute_path`]) to `Confirm`; every
+/// other verdict, in particular `Deny`, stays as the rules decided it.
+pub(super) fn require_confirm_for_unplain_path(
+    trace: &mut ssh_manager_core::filter::EvaluationTrace,
+    path: &str,
+) {
+    if matches!(trace.decision, Decision::AutoExec) && !is_plain_absolute_path(path) {
+        trace.decision = Decision::Confirm {
+            reason: "The file path is not a plain absolute path (relative, or with \
+                     other characters than ASCII letters, digits and / . _ - + , : @); \
+                     an allow rule cannot be matched against it reliably (Spec 0020, Abschnitt 4)"
+                .to_string(),
+            code: "FILTER_FILE_PATH_REQUIRES_CONFIRM".to_string(),
+        };
+    }
+}
+
 /// Spec 0026, Abschnitt 2, Punkt 5: synchron beim Erzeugen des
 /// `chat-action-proposed`-Events berechnet, für exakt dieselben drei
 /// Aktionstypen, die die Filter-Engine kennt (`evaluate_action`) —
 /// `ReadRemoteFile`/`WriteRemoteFile` nutzen dieselbe Pseudokommando-
-/// Abbildung wie dort (Spec 0020, Abschnitt 4.1), keine zweite
+/// Abbildung wie dort (Spec 0020, Abschnitt 4), keine zweite
 /// Mapping-Logik. `None` für `ProposeNoteUpdate`/`GenerateDocument`, die
 /// Spec 0026 nicht abdeckt (kein ausführbares Kommando/kein Dateipfad), und
 /// für `AskUser` (wird nie als Aktion bestätigt oder ausgeführt).
@@ -344,4 +426,204 @@ pub(super) fn pseudo_command_for_risk_classification(action: &AiAction) -> Optio
         | AiAction::GenerateDocument { .. }
         | AiAction::AskUser { .. } => None,
     }
+}
+
+/// Evaluates `command` against the filter engine with the server's current
+/// tags. The server row is read before the rules (tags) and again after the
+/// evaluation: a delete that commits in between would otherwise let the
+/// decision rest on rules that were already gone (issue #1952). Either read
+/// reporting the row as unavailable, or the second read returning other tags
+/// than the first (issue #2104), makes the result `unavailable`. Also
+/// returns the context the evaluation used.
+pub(super) async fn evaluate_for_server(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    command: EvaluatedText<'_>,
+) -> (EvaluationTrace, bool, EvalContext) {
+    let (tags, before_unavailable) = server_tags_lookup(session, profile_store).await;
+    let ctx = EvalContext {
+        server_id: session.server_id,
+        tags,
+    };
+    let engine = &session.safety.filter_engine;
+    let trace = match command {
+        EvaluatedText::Command(text) => engine.evaluate_explained(text, &ctx).await,
+        EvaluatedText::FileAction(text) => engine.evaluate_file_action_explained(text, &ctx).await,
+    };
+    let still_holds = server_scope_still_holds(session, profile_store, Some(&ctx.tags)).await;
+    (trace, before_unavailable || !still_holds, ctx)
+}
+
+/// What [`evaluate_for_server`] hands to the filter engine.
+pub(super) enum EvaluatedText<'a> {
+    /// A shell command.
+    Command(&'a str),
+    /// The pseudo command of a file action; its path is one string.
+    FileAction(&'a str),
+}
+
+/// Re-reads the server after the rules were read (issues #1952, #2104):
+/// `true` only when the row is still readable and its tags equal `used_tags`,
+/// the tags the evaluation ran with. A different tag list means tags and rules
+/// may have changed together, so the rules saw a scope the tags did not
+/// describe; the caller treats that like unavailable server data (escalates).
+/// `used_tags == None` (no evaluation context) only checks readability.
+pub(crate) async fn server_scope_still_holds(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    used_tags: Option<&[String]>,
+) -> bool {
+    let (tags, unavailable) = server_tags_lookup(session, profile_store).await;
+    !unavailable && used_tags.is_none_or(|used| used == tags.as_slice())
+}
+
+/// `AiAction::SuggestCommand` läuft durch die Filter-Engine;
+/// `AiAction::ProposeNoteUpdate` verlangt **immer** eine Bestätigung,
+/// unabhängig von der Filter-Engine (Spec 0003, Abschnitt 5.2 — explizit
+/// wiederholt in Spec 0007, Abschnitt 6, letzter Punkt). `ReadRemoteFile`/
+/// `WriteRemoteFile` laufen ebenfalls durch die Filter-Engine (Spec 0020,
+/// Abschnitt 4.1/4.2, Punkt 1) — `WriteRemoteFile` bekommt dabei aber nie
+/// `AutoExec` (Abschnitt 4.2, Punkt 2: "Auch bei einer Allow-Regel wird nie
+/// ohne Anzeige geschrieben").
+///
+/// Both file actions are evaluated with their path also as one string for
+/// `Deny` and `Confirm` rules, and neither runs automatically unless the path
+/// is a plain absolute one ([`is_plain_absolute_path`]); the filter denies a
+/// path with a NUL character.
+pub(super) async fn evaluate_action(
+    session: &Session,
+    action: &AiAction,
+    profile_store: &dyn ProfileStore,
+) -> (EvaluationTrace, bool, Option<EvalContext>) {
+    match action {
+        AiAction::SuggestCommand { command } => {
+            let (trace, tags_unavailable, ctx) =
+                evaluate_for_server(session, profile_store, EvaluatedText::Command(command)).await;
+            (trace, tags_unavailable, Some(ctx))
+        }
+        AiAction::ProposeNoteUpdate { .. } => (
+            EvaluationTrace {
+                decision: Decision::Confirm {
+                    reason: "Notiz-Aktualisierungen erfordern immer eine manuelle Bestätigung"
+                        .to_string(),
+                    code: "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM".to_string(),
+                },
+                matched_rule: None,
+                matched_rule_origin: None,
+                matched_hard_blacklist_entry: None,
+                sub_command_traces: Vec::new(),
+                kind: Default::default(),
+                segment_index: None,
+                checks: Vec::new(),
+            },
+            false,
+            None,
+        ),
+        AiAction::GenerateDocument { .. } => unreachable!(
+            "GenerateDocument wird bereits in run_one_round abgefangen \
+             (Spec 0012: kein Filter-Engine-/Bestätigungspfad) und erreicht \
+             evaluate_action nie"
+        ),
+        AiAction::AskUser { .. } => unreachable!(
+            "AskUser is intercepted in run_one_round (issue #545: no filter/confirmation path) \
+             and never reaches evaluate_action"
+        ),
+        AiAction::ReadRemoteFile { path } => {
+            let pseudo = sftp_read_pseudo_command(path);
+            let (mut trace, tags_unavailable, ctx) =
+                evaluate_for_server(session, profile_store, EvaluatedText::FileAction(&pseudo))
+                    .await;
+            require_confirm_for_unplain_path(&mut trace, path);
+            (trace, tags_unavailable, Some(ctx))
+        }
+        AiAction::WriteRemoteFile { path, .. } => {
+            let pseudo = sftp_write_pseudo_command(path);
+            let (mut trace, tags_unavailable, ctx) =
+                evaluate_for_server(session, profile_store, EvaluatedText::FileAction(&pseudo))
+                    .await;
+            require_confirm_for_unplain_path(&mut trace, path);
+            if matches!(trace.decision, Decision::AutoExec) {
+                trace.decision = Decision::Confirm {
+                    reason: "Dateischreibvorgänge werden immer zur Bestätigung angezeigt \
+                             (Spec 0020, Abschnitt 4.2)"
+                        .to_string(),
+                    code: "FILTER_FILE_WRITE_REQUIRES_CONFIRM".to_string(),
+                };
+            }
+            (trace, tags_unavailable, Some(ctx))
+        }
+    }
+}
+
+/// Aktuelle Tags des Servers dieser Session, für die Filter-Engine-Auswertung
+/// (`EvalContext::tags`) — bevorzugt frisch aus dem `ProfileStore` gelesen
+/// (Tags können sich seit Sitzungsbeginn geändert haben), fällt auf die bei
+/// `connect()` eingefrorene Kopie zurück, falls der Server nicht mehr
+/// auflösbar ist oder der Store einen Fehler liefert (s. [`server_tags_lookup`]).
+pub(super) async fn tags_for_session(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+) -> Vec<String> {
+    server_tags_lookup(session, profile_store).await.0
+}
+
+/// [`tags_for_session`] plus whether the server's data could not be read
+/// (issue #843): a store error, or a missing row of a server other than the
+/// local pseudo-server (deleted during the session, issue #1952). Both keep
+/// the frozen tags but are reported, so the caller can escalate. A missing row
+/// of the local pseudo-server is normal and silent.
+/// Logs the server id and error kind only.
+pub(super) async fn server_tags_lookup(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+) -> (Vec<String>, bool) {
+    match profile_store.get_server(&session.server_id).await {
+        Ok(server) => (server.tags, false),
+        // The local pseudo-server has no row. For any other server a missing
+        // row means it was deleted while the session was open: its
+        // server-scoped rules went with it, so an auto run could slip past a
+        // Deny rule that existed at connect time (issue #1952). Fail closed.
+        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => (
+            session.tags.clone(),
+            !crate::dto::is_local(session.server_id),
+        ),
+        Err(_) => {
+            // Error kind only, never the message (ADR 0086).
+            tracing::warn!(
+                server_id = %session.server_id.0,
+                error_kind = "store_error",
+                "server tags could not be read — rules use the tags from connect time"
+            );
+            (session.tags.clone(), true)
+        }
+    }
+}
+
+/// Issue #696: the rules behind an automatic run, from the trace of the
+/// evaluation that made the decision (see `confirmation_explain::auto_exec_rules`).
+pub(super) async fn auto_exec_rules_for(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    action: &AiAction,
+    evaluation: &EvaluationTrace,
+) -> Vec<crate::dto::AutoExecRuleDto> {
+    // Only actions that can auto-run carry rule matches: notes always
+    // confirm and file writes are downgraded to `Confirm` (`evaluate_action`).
+    if !matches!(
+        action,
+        AiAction::SuggestCommand { .. } | AiAction::ReadRemoteFile { .. }
+    ) {
+        return Vec::new();
+    }
+    let tags = tags_for_session(session, profile_store).await;
+    let ctx = EvalContext {
+        server_id: session.server_id,
+        tags,
+    };
+    crate::confirmation_explain::auto_exec_rules(
+        session.safety.filter_engine.as_ref(),
+        &ctx,
+        evaluation,
+    )
+    .await
 }

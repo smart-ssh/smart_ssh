@@ -2,7 +2,7 @@ use regex::Regex;
 
 use crate::ssh::CommandOutput;
 
-use super::redactor_apply::redact_bytes;
+use super::redactor_apply::{mask_literal_values, redact_bytes};
 use super::redactor_netrc;
 
 /// Läuft über einen [`CommandOutput`], bevor er als
@@ -16,6 +16,30 @@ pub trait OutputRedactor: Send + Sync {
     /// Textzeichenkette an — für Stellen, die kein `CommandOutput` haben
     /// (z. B. das ausgeführte Kommando selbst).
     fn redact_text(&self, text: &str) -> String;
+
+    /// The redacted form of an untrusted text for display and storage: its
+    /// control characters but line break and tab are dropped (see
+    /// [`keeps_in_display_text`](super::keeps_in_display_text)), it is
+    /// redacted, reshaped as `reshape` says (`None` drops a character) and
+    /// redacted again. `known` are literal secret values, masked in front of
+    /// each of the two redactions. An implementation may mask more, never
+    /// less; a wrapper has to forward this method.
+    fn redact_display_text(
+        &self,
+        text: &str,
+        reshape: &dyn Fn(char) -> Option<char>,
+        known: &[&[u8]],
+    ) -> String {
+        let redact = |text: String| {
+            let masked = mask_literal_values(text.as_bytes(), known);
+            self.redact_text(&String::from_utf8_lossy(&masked))
+        };
+        let shown: String = text
+            .chars()
+            .filter(|&c| super::keeps_in_display_text(c))
+            .collect();
+        redact(redact(shown).chars().filter_map(reshape).collect())
+    }
 }
 
 /// Platzhalter, der einen erkannten Treffer ersetzt.
@@ -1364,5 +1388,20 @@ impl OutputRedactor for DefaultOutputRedactor {
             &self.literals,
         ))
         .into_owned()
+    }
+
+    fn redact_display_text(
+        &self,
+        text: &str,
+        reshape: &dyn Fn(char) -> Option<char>,
+        known: &[&[u8]],
+    ) -> String {
+        super::redactor_display::redact_display(
+            text,
+            &self.patterns,
+            &self.literals,
+            reshape,
+            known,
+        )
     }
 }

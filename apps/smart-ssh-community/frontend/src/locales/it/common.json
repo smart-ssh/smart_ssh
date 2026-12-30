@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Imposti un'applicazione locale per ciascuna estensione di file da usare con \"Apri localmente\". Senza una voce viene usata l'applicazione predefinita del sistema operativo.",
     "extensionLabel": "Estensione del file",
-    "appPathPlaceholder": "Percorso dell'applicazione",
-    "browse": "Sfoglia…",
+    "chooseProgram": "Scegli programma…",
     "remove": "Rimuovi riga",
     "addRow": "+ Associazione",
-    "save": "Salva",
-    "saved": "Salvato!",
-    "saveFailed": "Salvataggio non riuscito.",
     "loadFailed": "Impossibile caricare le associazioni dei tipi di file.",
-    "pickAppTitle": "Seleziona applicazione"
+    "pickAppTitle": "Seleziona applicazione",
+    "invalidExtension": "Inserisci una sola estensione come .conf, senza spazi, barre o altri punti."
   },
   "featureLocked": {
     "title": "Questa funzione richiede un piano a pagamento",
@@ -405,6 +402,9 @@
     "expiredTimeout": "Nessuna risposta in tempo, scartata. Non è stato eseguito nulla.",
     "expiredUnknown": "Questa richiesta non è più in sospeso. Non è stato eseguito nulla.",
     "outgoingPreview": "Verrà eseguito come",
+    "outgoingPreviewPending": "Verifica di ciò che verrà eseguito…",
+    "outgoingPreviewEmpty": "(testo vuoto)",
+    "outgoingPreviewFailed": "Impossibile verificare cosa verrà eseguito. Modifica di nuovo il comando per riprovare, oppure rifiutalo.",
     "usesStoredSudoPassword": "Eseguito con la password sudo memorizzata.",
     "writeMayUseStoredSudoPassword": "Se manca il permesso di scrittura, l'app scrive con la password sudo memorizzata (sudo).",
     "takeIntoNote": "Inserisci nella nota",
@@ -438,7 +438,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Comando — modificabile",
-    "hiddenCharsHint": "Contiene caratteri nascosti mostrati come sequenze di escape; modificando, vengono inviati così come sono scritti.",
+    "hiddenCharsHint": "Contiene caratteri nascosti mostrati come sequenze di escape. Dopo una modifica, rimuovili per eseguire il comando.",
+    "hiddenCharsBlocked": "Il comando modificato contiene caratteri nascosti o le loro sequenze di escape: {{escapes}}. Rimuovili per eseguirlo.",
     "execute": "Esegui",
     "deny": "Nega",
     "scopeThisServer": "Questo server",
@@ -695,6 +696,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Rischio valutato rosso, o non valutabile in modo affidabile (ad es. troppo lungo): richiede sempre conferma",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Gli aggiornamenti delle note richiedono sempre conferma",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Le scritture di file richiedono sempre conferma",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Il percorso del file non è un percorso assoluto semplice e richiede sempre conferma",
+    "FILTER_FILE_PATH_NUL": "Il percorso del file contiene un carattere NUL, quindi l'azione viene rifiutata",
     "GROUP_SELF_PARENT": "Un gruppo non può essere il proprio gruppo padre",
     "GROUP_CYCLE_DETECTED": "Ciclo: il gruppo padre selezionato è un sottogruppo di questo gruppo",
     "SERVER_PASSWORD_REQUIRED": "La password è obbligatoria",
@@ -735,15 +738,20 @@
     "SESSION_NOT_FOUND": "Questa sessione non è più aperta. Riaprila dall’elenco dei server.",
     "SSH_SFTP_ALREADY_EXISTS": "Esiste già un file o una cartella con questo nome",
     "SSH_SFTP_TREE_CHANGED": "La cartella è cambiata durante l’azione (una cartella al suo interno è stata sostituita); l’azione si è fermata lì. Controlla la cartella, poi esegui di nuovo l’azione",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Con diritti elevati, una cartella viene caricata solo dove nessun altro utente può scrivere. Un altro utente può scrivere nella destinazione, in una cartella al suo interno o sopra di essa, il percorso passa per un collegamento oppure non è stato possibile determinare l'utente di destinazione. Nessun file è stato caricato. Scegli un'altra destinazione o carica senza diritti elevati",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Il file è più grande della dimensione dichiarata (ad es. un file speciale in /proc); il backup è stato interrotto e il file non è stato modificato",
     "LEFTOVER_ON_SERVER_one": "{{error}}. Una copia temporanea non è stata rimossa e potrebbe essere ancora sul server: {{paths}}. Controllala, poi eliminala tu stesso.",
     "LEFTOVER_ON_SERVER_many": "{{error}}. Alcune copie temporanee non sono state rimosse e potrebbero essere ancora sul server: {{paths}}. Controllale, poi eliminale tu stesso.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Alcune copie temporanee non sono state rimosse e potrebbero essere ancora sul server: {{paths}}. Controllale, poi eliminale tu stesso.",
     "SSH_SFTP_BACKUP_CHANGED": "Il file è cambiato durante il backup, quindi il backup è stato interrotto e il file non è stato scritto",
+    "OUTGOING_PREVIEW_CHANGED": "Il testo che verrebbe inviato è cambiato dopo la comparsa dell'anteprima, quindi non è stato eseguito nulla. Controlla la nuova anteprima ed esegui di nuovo il comando.",
+    "EDIT_RULES_UNAVAILABLE": "Non è stato possibile leggere le regole di filtro per il comando modificato, quindi non è stato eseguito nulla. Il comando può essere proposto di nuovo.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "I dati attuali del server non sono leggibili o sono cambiati durante il controllo del comando modificato, quindi non è stato eseguito nulla. Il comando può essere proposto di nuovo.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "File della chiave non trovato su questo dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni.",
     "EDIT_COPY_PROGRAM_REFUSED": "Questo programma non può essere usato per un tipo di file: è una shell, un interprete, un terminale, un pianificatore o un launcher, è uno script eseguito da un interprete o non è un file di programma, si trova nelle cartelle dell'app o nella cartella dei download, oppure non è stato trovato. Scegli un'altra applicazione in Impostazioni → File.",
     "EDIT_COPY_PROGRAM_TYPE": "Questo tipo di file può essere eseguito come programma, quindi non viene aperto con l’applicazione predefinita. Imposta un’app per questo tipo in Impostazioni → File.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Il nome di questo file contiene un carattere di controllo (ad esempio un a capo), quindi il file non viene aperto, copiato né scaricato. Rinomina il file sul server e riprova.",
     "EDIT_COPY_NO_PROGRAM": "Nessun programma su questo computer apre questo tipo di file. Imposta un’app per questo tipo in Impostazioni → File."
   },
   "mcpServer": {
@@ -1246,6 +1254,7 @@
       "folderBody": "esiste già come cartella e non può essere sostituito."
     },
     "folderUpload": {
+      "notPrivateEntry": "non caricato: un altro utente può scrivere nella cartella di questo elemento o in una superiore, oppure il percorso passa per un collegamento",
       "conflictTitle": "Sovrascrivere i file nella cartella?",
       "conflictBody": "Il caricamento di “{{name}}” sovrascriverebbe questi {{count}} file sul server. Nulla viene sovrascritto senza la sua conferma.",
       "summaryTitle": "Caricamento cartella: “{{name}}”",

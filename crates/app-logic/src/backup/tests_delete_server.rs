@@ -272,3 +272,92 @@ async fn change_set_delete_fails_while_the_settings_move_is_pending() {
     let read = read_snapshot(&f.backup, &f.host_keys).await.unwrap();
     assert_eq!(read.servers.len(), 2);
 }
+
+/// An allow list is set and the settings move is pending.
+async fn pending_move_with_allow_list(f: &Fixture, ids: &[String]) {
+    f.db.security_store(tokio::runtime::Handle::current())
+        .reset_settings_move()
+        .await
+        .unwrap();
+    set_allow_list(f, ids).await;
+}
+
+/// A plan that imports `incoming` without a security-settings section.
+fn plan_without_section(mut incoming: Snapshot) -> persistence_sqlite::ImportPlan {
+    incoming.security_settings = None;
+    persistence_sqlite::ImportPlan {
+        data: incoming.to_database(),
+        archive_folder: None,
+        now: chrono::Utc::now().to_rfc3339(),
+        host_keys: super::import::host_key_records(&incoming.host_keys).unwrap(),
+    }
+}
+
+/// While the settings move is pending, an import without a settings section
+/// fails and changes nothing, both when it replaces servers and when it only
+/// adds them. Fails when `apply_import_with` skips the check.
+#[tokio::test(flavor = "multi_thread")]
+async fn import_without_section_fails_while_the_settings_move_is_pending() {
+    for existing in [2, 0] {
+        let f = empty_fixture().await;
+        let snap = without_server_secrets(build("Q", existing, 0, 0));
+        seed(&f, &snap).await;
+        let listed = Uuid::new_v4().to_string();
+        pending_move_with_allow_list(&f, std::slice::from_ref(&listed)).await;
+        let plan = plan_without_section(without_server_secrets(build("R", 1, 0, 0)));
+
+        assert!(f.backup.apply_import(&plan).await.is_err());
+
+        let read = read_snapshot(&f.backup, &f.host_keys).await.unwrap();
+        assert_eq!(read.servers.len(), existing);
+        assert_eq!(allow_list(&f).await, serde_json::json!([listed]));
+    }
+}
+
+/// An entry without a server (the start-up sweep did not reach it) does not
+/// come back to life when an import or a change set stores that id again.
+/// Fails without the sweep before the write.
+#[tokio::test(flavor = "multi_thread")]
+async fn restoring_a_listed_but_missing_server_does_not_share_it() {
+    let incoming = without_server_secrets(build("S", 1, 0, 0));
+    let restored = incoming.servers[0].id;
+
+    let f = empty_fixture().await;
+    set_allow_list(&f, &[restored.to_string()]).await;
+    f.backup
+        .apply_import(&plan_without_section(incoming.clone()))
+        .await
+        .unwrap();
+    assert_eq!(allow_list(&f).await, serde_json::json!([]), "import");
+
+    let f = empty_fixture().await;
+    set_allow_list(&f, &[restored.to_string()]).await;
+    let mut row = incoming.servers[0].clone();
+    row.group_id = None;
+    let cs = ChangeSet {
+        servers: vec![Change::Upsert(row)],
+        ..Default::default()
+    };
+    apply_changes(&f.backup, &f.host_keys, &cs).await.unwrap();
+    assert_eq!(allow_list(&f).await, serde_json::json!([]), "change set");
+}
+
+/// The counterpart for a change set that adds a server while the move is
+/// pending: it fails and writes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn change_set_add_fails_while_the_settings_move_is_pending() {
+    let f = empty_fixture().await;
+    let incoming = without_server_secrets(build("T", 1, 0, 0));
+    pending_move_with_allow_list(&f, &[]).await;
+    let mut row = incoming.servers[0].clone();
+    row.group_id = None;
+    let cs = ChangeSet {
+        servers: vec![Change::Upsert(row)],
+        ..Default::default()
+    };
+
+    assert!(apply_changes(&f.backup, &f.host_keys, &cs).await.is_err());
+
+    let read = read_snapshot(&f.backup, &f.host_keys).await.unwrap();
+    assert!(read.servers.is_empty());
+}

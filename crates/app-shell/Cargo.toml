@@ -10,6 +10,11 @@ publish.workspace = true
 name = "app_shell"
 path = "src/lib.rs"
 
+# Compiles `dialog_ban_fixture.rs`, which constructs message dialogs on
+# purpose; only the clippy test in `tests/dialog_ban.rs` turns it on.
+[features]
+dialog-ban-fixture = []
+
 [dependencies]
 ai-providers = { workspace = true }
 # Spec 0084: die Tauri-freie Anwendungslogik — `app-shell` hängt von ihr ab,
