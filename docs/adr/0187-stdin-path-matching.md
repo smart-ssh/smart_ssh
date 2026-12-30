@@ -35,14 +35,17 @@ length limit.
   (`"$APP_DIR/deploy.sh"`). A component with an expansion stands for any
   name, so `bash "$SCRIPT"` asks. A component with a written extension
   (`"$DIR/$name.sh"`) is none of the names of stdin, so it does not count.
-- That condition holds only while every expansion stays one word. An unquoted
-  expansion (or `$@`, `${a[@]}`, `${!name}` in quotes) can leave any name as
-  the first word, so behind an unknown beginning the script word counts as
-  stdin. A leading `$HOME` is read like `~`. The marked words are analysed a
-  second time, and that reading can only add stdin.
-- Known limit: behind a fixed beginning (`scripts/$NAME`, `/opt/app/$NAME`)
-  the word does not count, although the filter does not know the value and it
-  could lead out of the directory with `..`.
+- What the shell can turn into several words is not read as a path. An option,
+  an option value or the script word with an unquoted expansion or
+  substitution, `"$@"`-like expansion or brace list asks, wherever that stands
+  in the word; in options and option values an unquoted wildcard does too. A
+  Python module name with an expansion or pattern asks. One broad rule instead
+  of exceptions by position (an unknown beginning, `$HOME`): each exception
+  left notations that split after all. The price is a confirmation for
+  ordinary calls such as `bash $HOME/deploy.sh`.
+- Known limit: behind a fixed beginning in quotes (`"scripts/$NAME"`) the word
+  does not count, although the filter does not know the value and it could
+  lead out of the directory with `..`.
 - `+s` counts like `-s`, although not every shell documents it.
 
 ## Consequences
