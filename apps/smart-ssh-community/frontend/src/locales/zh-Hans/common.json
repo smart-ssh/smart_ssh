@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "为每种文件扩展名指定一个本地应用程序，用于“在本地打开”。没有对应条目时，将使用操作系统的默认应用程序。",
     "extensionLabel": "文件扩展名",
-    "appPathPlaceholder": "应用程序路径",
-    "browse": "浏览…",
+    "chooseProgram": "选择程序…",
     "remove": "移除此行",
     "addRow": "+ 映射",
-    "save": "保存",
-    "saved": "已保存！",
-    "saveFailed": "保存失败。",
     "loadFailed": "无法加载文件类型映射。",
-    "pickAppTitle": "选择应用程序"
+    "pickAppTitle": "选择应用程序",
+    "invalidExtension": "请输入单个扩展名,如 .conf,不含空格、斜杠或其他点。"
   },
   "featureLocked": {
     "title": "此功能需要付费套餐",
@@ -439,7 +436,8 @@
   },
   "confirmDialog": {
     "editableCommand": "命令——可编辑",
-    "hiddenCharsHint": "包含以转义形式显示的隐藏字符；编辑后会按显示的文本发送。",
+    "hiddenCharsHint": "包含以转义序列显示的隐藏字符。编辑后，请先删除它们才能运行命令。",
+    "hiddenCharsBlocked": "编辑后的命令包含隐藏字符或其转义序列: {{escapes}}。请删除后再运行。",
     "execute": "执行",
     "deny": "拒绝",
     "scopeThisServer": "此服务器",
@@ -694,6 +692,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "风险被评为红色，或无法可靠评估（例如过长）——始终需要确认",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "更新备注始终需要确认",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "写入文件始终需要确认",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "文件路径不是普通的绝对路径，因此始终需要确认",
+    "FILTER_FILE_PATH_NUL": "文件路径包含 NUL 字符，因此操作被拒绝",
     "GROUP_SELF_PARENT": "分组不能成为它自己的上级分组",
     "GROUP_CYCLE_DETECTED": "存在循环：所选的上级分组是此分组的子分组",
     "SERVER_PASSWORD_REQUIRED": "必须填写密码",
@@ -734,14 +734,18 @@
     "SESSION_NOT_FOUND": "此会话已不再打开。请从服务器列表重新打开。",
     "SSH_SFTP_ALREADY_EXISTS": "已存在同名的文件或文件夹",
     "SSH_SFTP_TREE_CHANGED": "操作进行时文件夹发生了变化（其中的一个文件夹被替换）；操作已在该处停止。请检查该文件夹，然后重新执行操作",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "使用提升权限时，文件夹只会上传到其他用户无法写入的位置。其他用户可以写入目标位置、其中或其上层的某个文件夹，路径经过链接，或无法确定目标用户。未上传任何文件。请选择其他目标位置，或不使用提升权限上传",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "文件大于其报告的大小（例如 /proc 下的特殊文件），备份已中止，文件未被修改",
     "LEFTOVER_ON_SERVER_other": "{{error}}。临时副本删除失败，可能仍留在服务器上：{{paths}}。请检查后自行删除。",
     "SSH_SFTP_BACKUP_CHANGED": "备份期间文件发生了变化，因此备份已中止，文件未被写入",
     "OUTGOING_PREVIEW_CHANGED": "显示预览之后，将要发送的文本发生了变化，因此没有运行任何内容。请查看新的预览，然后再次运行该命令。",
+    "EDIT_RULES_UNAVAILABLE": "无法读取编辑后命令所需的过滤规则，因此没有运行任何内容。该命令可以重新提议。",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "无法读取服务器的当前数据，或其在检查编辑后的命令时发生了变化，因此没有运行任何内容。该命令可以重新提议。",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "此设备上找不到密钥文件",
     "SSH_NO_COMMON_ALGORITHM": "与服务器没有共同的 SSH 算法。其 SSH 软件过旧或限制过严。请更新，或启用现代算法。",
     "EDIT_COPY_PROGRAM_REFUSED": "此程序不能用于文件类型：它是 shell、解释器、终端、计划任务程序或启动器，是由解释器运行的脚本或不是程序文件，位于应用自己的文件夹或下载文件夹中，或未找到。请在设置 → 文件中选择其他应用。",
     "EDIT_COPY_PROGRAM_TYPE": "此文件类型可能作为程序运行，因此不会用系统默认应用打开。请在设置 → 文件中为此类型指定应用。",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "此文件名包含控制字符（例如换行符），因此不会打开、复制或下载该文件。请在服务器上重命名该文件后重试。",
     "EDIT_COPY_NO_PROGRAM": "此电脑上没有可打开此文件类型的程序。请在设置 → 文件中为此类型指定应用。"
   },
   "mcpServer": {
@@ -1228,6 +1232,7 @@
       "folderBody": "已作为文件夹存在，无法替换。"
     },
     "folderUpload": {
+      "notPrivateEntry": "未上传：其他用户可以写入其所在文件夹或某个上级文件夹，或者路径经过链接",
       "conflictTitle": "覆盖文件夹中的文件？",
       "conflictBody": "上传“{{name}}”会覆盖服务器上的这 {{count}} 个文件。除非您确认，否则不会覆盖任何内容。",
       "summaryTitle": "文件夹上传：“{{name}}”",

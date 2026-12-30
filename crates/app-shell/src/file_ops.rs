@@ -32,7 +32,8 @@ pub(crate) const TRANSFER_CHUNK_BYTES: usize = 256 * 1024;
 pub(crate) const PROGRESS_MIN_INTERVAL: Duration = Duration::from_millis(250);
 
 /// Wie lange das bestätigte Ausschalten auf das Ende der gestoppten
-/// Operationen wartet (Aufräumen: Temp-Datei, Teil-Upload), bevor der Kanal
+/// Operationen wartet (Aufräumen: Temp-Datei; eine Teildatei auf dem Server
+/// bleibt und wird in der Zeile genannt), bevor der Kanal
 /// trotzdem widerrufen wird.
 pub(crate) const STOP_WAIT: Duration = Duration::from_secs(10);
 

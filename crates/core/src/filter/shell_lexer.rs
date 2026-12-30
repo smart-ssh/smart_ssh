@@ -914,19 +914,28 @@ pub(super) const EVALUATING_EXPANSION: &str =
      Standardwert, Umwandlung, ...) oder eine arithmetische Expansion ($[...]), deren \
      Ergebnis vom Inhalt von Variablen abhängt und nicht sicher prüfbar ist";
 
-/// Reason of [`argument_parenthesis_reason`].
+/// Reason of [`shell_dependent_reason`] for a parenthesis.
 pub(super) const ARGUMENT_PARENTHESIS: &str =
     "Argument enthält eine Klammer ohne Anführungszeichen, die nicht jede Shell gleich \
      liest, und konnte nicht sicher analysiert werden";
 
-/// Reason for one segment with an unquoted parenthesis in an argument (see
-/// [`Lexed::argument_parenthesis`]): the filter reads the text as a POSIX
+/// Reason for a segment with words behind `&>TARGET` (see
+/// [`background_segments`]).
+const BACKGROUND_REDIRECTION: &str =
+    "Auf eine Umleitung mit `&>` folgen weitere Wörter, die manche Shells als eigenes \
+     Kommando lesen; das Kommando konnte nicht sicher analysiert werden";
+
+/// Reason for one segment that not every shell reads alike: words behind
+/// `&>TARGET`, or an unquoted parenthesis in an argument (see
+/// [`Lexed::argument_parenthesis`]). The filter reads the latter as a POSIX
 /// shell does, where such a word is a syntax error, while other shells give
 /// it a meaning. `None` if there is none or the text does not lex.
-pub(super) fn argument_parenthesis_reason(segment: &str) -> Option<&'static str> {
-    lex(segment, CommentMode::Strip)?
-        .argument_parenthesis
-        .then_some(ARGUMENT_PARENTHESIS)
+pub(super) fn shell_dependent_reason(segment: &str) -> Option<&'static str> {
+    let lexed = lex(segment, CommentMode::Strip)?;
+    if lexed.argument_parenthesis {
+        return Some(ARGUMENT_PARENTHESIS);
+    }
+    (!background_segments(&lexed, &lexed.top_level).is_empty()).then_some(BACKGROUND_REDIRECTION)
 }
 
 /// Lexes `cmd` and splits the canonical text into its top-level segments.
@@ -936,18 +945,16 @@ pub(super) fn argument_parenthesis_reason(segment: &str) -> Option<&'static str>
 /// parameter expansion is also split as code
 /// ([`Lexed::top_level_in_parameters`]): bash runs nothing in
 /// `${x:-a;rm -rf /}` or in the bad substitution `${a;rm -rf /;}`, but a
-/// `${` the lexer misreads must not hide a command either. `None` if the
-/// text cannot be lexed.
+/// `${` the lexer misreads must not hide a command either. The words behind
+/// `&>TARGET` are added as well ([`background_segments`]). `None` if the text
+/// cannot be lexed.
 pub(super) fn lexed_segments(cmd: &str) -> Option<Vec<String>> {
     let lexed = lex(cmd, CommentMode::Strip)?;
-    let mut segments = scan_top_level_segments(&lexed, &lexed.top_level);
+    let mut segments = segments_of_view(&lexed, &lexed.top_level);
     add_parameter_view(&lexed, &mut segments);
     if lexed.comment {
         if let Some(view) = lex(cmd, CommentMode::AsCode) {
-            add_new(
-                scan_top_level_segments(&view, &view.top_level),
-                &mut segments,
-            );
+            add_new(segments_of_view(&view, &view.top_level), &mut segments);
             add_parameter_view(&view, &mut segments);
         }
     }
@@ -966,8 +973,84 @@ pub(super) fn comment_hides_unlexable_code(cmd: &str) -> bool {
 /// as code, if it differs.
 fn add_parameter_view(lexed: &Lexed, segments: &mut Vec<String>) {
     if lexed.top_level_in_parameters != lexed.top_level {
-        let extra = scan_top_level_segments(lexed, &lexed.top_level_in_parameters);
+        let extra = segments_of_view(lexed, &lexed.top_level_in_parameters);
         add_new(extra, segments);
+    }
+}
+
+fn segments_of_view(lexed: &Lexed, top_level: &[bool]) -> Vec<String> {
+    let mut segments = scan_top_level_segments(lexed, top_level);
+    add_new(background_segments(lexed, top_level), &mut segments);
+    segments
+}
+
+/// The two commands dash, posh and some ksh versions read in `a &>TARGET b`:
+/// `a` in the background and `b` with its output redirected, while bash
+/// reads one command with `b` as an argument. Empty if no word follows the
+/// target (`a &>/dev/null; b`, `a &>/dev/null 2>&1`): the rest is only a
+/// redirection then and runs nothing.
+fn background_segments(lexed: &Lexed, top_level: &[bool]) -> Vec<String> {
+    let chars: Vec<char> = lexed.canonical.chars().collect();
+    let at = |i: usize| chars.get(i).copied().filter(|_| top_level[i]);
+    let mut segments = Vec::new();
+    let mut start = 0usize;
+    // Where the words behind a `&>TARGET` start, until their command ends.
+    let mut behind = None;
+    let mut i = 0usize;
+    while i < chars.len() {
+        let len = match (at(i), at(i + 1)) {
+            (Some('>' | '<'), Some('&' | '|')) | (Some('&'), Some('&')) => 2,
+            _ => 1,
+        };
+        let separates = matches!(at(i), Some('&' | '|' | ';' | '\n'));
+        if separates {
+            if let Some(from) = behind.take() {
+                push_segment(&chars, from, i, &mut segments);
+            }
+            if len == 1 && at(i) == Some('&') && at(i + 1) == Some('>') {
+                let words = skip_redirections(&chars, top_level, i + 1);
+                let end = matches!(at(words), Some('&' | '|' | ';' | '\n' | ')'));
+                if words < chars.len() && !end {
+                    push_segment(&chars, start, i, &mut segments);
+                    behind = Some(words);
+                }
+                i = words;
+                start = words;
+                continue;
+            }
+            start = i + len;
+        }
+        i += len;
+    }
+    if let Some(from) = behind {
+        push_segment(&chars, from, chars.len(), &mut segments);
+    }
+    segments
+}
+
+/// The index behind the redirections (operator and target word) and blanks
+/// that start at `i`.
+fn skip_redirections(chars: &[char], top_level: &[bool], mut i: usize) -> usize {
+    let skip = |mut i: usize, matching: &dyn Fn(char) -> bool| {
+        while i < chars.len() && top_level[i] && matching(chars[i]) {
+            i += 1;
+        }
+        i
+    };
+    let is_blank = |c: char| c == ' ' || c == '\t';
+    loop {
+        i = skip(i, &is_blank);
+        let operator = skip(i, &|c| c.is_ascii_digit());
+        let target = skip(operator, &|c| matches!(c, '>' | '<' | '&' | '|'));
+        if !matches!(chars.get(operator), Some('>' | '<')) || target == operator {
+            return i;
+        }
+        i = skip(target, &is_blank);
+        while i < chars.len()
+            && !(top_level[i] && (chars[i].is_whitespace() || "|&;<>()".contains(chars[i])))
+        {
+            i += 1;
+        }
     }
 }
 

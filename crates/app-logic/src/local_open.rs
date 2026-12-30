@@ -2,9 +2,14 @@
 //! default application may open, and the download mark on the copy. A file
 //! from a server is content to edit, never a program to start: types the
 //! desktop would run, install or follow (scripts, executables, shortcuts)
-//! only open with an application the user set for that type.
+//! only open with an application the user set for that type. A name that is
+//! no program type is also judged by the first bytes of the copy on Linux and
+//! WSL.
 
 use std::path::Path;
+
+mod content;
+pub use content::{program_type_of_copy, program_type_of_copy_on};
 
 /// Desktop system whose default-application rules apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +107,9 @@ const LINUX_PROGRAM_TYPES: &[&str] = &[
     "kdelnk", "udeb", "ddeb", "dll", "cpl", "drv", "ocx", "sys", "efi", "lib",
     // The Flatpak alias type.
     "xdgapp",
+    // Subtypes of the types above in the database: without a handler of their
+    // own the desktop gives them to the parent type's program.
+    "apk", "spm", "theme",
 ];
 
 fn program_types(os: DesktopOs) -> &'static [&'static [&'static str]] {
@@ -148,6 +156,18 @@ pub fn program_type_on(os: DesktopOs, file_name: &str) -> Option<String> {
         })
 }
 
+/// A stored `fileTypeDefaultApps` key the way [`configured_app_on`] reads
+/// it: trimmed, lower case, with a leading dot. Whoever changes a stored
+/// entry compares keys through this, so both agree on which entry is meant.
+pub fn canonical_file_type_key(stored: &str) -> String {
+    let stored = stored.trim().to_lowercase();
+    if stored.starts_with('.') {
+        stored
+    } else {
+        format!(".{stored}")
+    }
+}
+
 /// The program the user set (Settings › Files) for the type of
 /// `file_name`, looked up in `apps` (the stored `fileTypeDefaultApps`
 /// object: extension with leading dot → program path). A program type is
@@ -171,14 +191,8 @@ pub fn configured_app_on(
         (key.len() > 1).then(|| key.to_lowercase())
     })?;
     apps.as_object()?.iter().find_map(|(stored, program)| {
-        let stored = stored.trim().to_lowercase();
-        let stored = if stored.starts_with('.') {
-            stored
-        } else {
-            format!(".{stored}")
-        };
         let program = program.as_str()?.trim();
-        (stored == key && !program.is_empty()).then(|| program.to_string())
+        (canonical_file_type_key(stored) == key && !program.is_empty()).then(|| program.to_string())
     })
 }
 

@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Angiv et lokalt program pr. filendelse, der bruges til \"Åbn lokalt\". Uden en post bruges operativsystemets standardprogram.",
     "extensionLabel": "Filtypenavn",
-    "appPathPlaceholder": "Sti til program",
-    "browse": "Gennemse…",
+    "chooseProgram": "Vælg program…",
     "remove": "Fjern række",
     "addRow": "+ Tilknytning",
-    "save": "Gem",
-    "saved": "Gemt!",
-    "saveFailed": "Kunne ikke gemme.",
     "loadFailed": "Filtypetilknytninger kunne ikke indlæses.",
-    "pickAppTitle": "Vælg program"
+    "pickAppTitle": "Vælg program",
+    "invalidExtension": "Angiv én filendelse som .conf – uden mellemrum, skråstreger eller flere punktummer."
   },
   "featureLocked": {
     "title": "Denne funktion kræver et betalt abonnement",
@@ -440,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",
-    "hiddenCharsHint": "Indeholder skjulte tegn, der vises som escape-sekvenser; ved redigering sendes de som skrevet.",
+    "hiddenCharsHint": "Indeholder skjulte tegn vist som escape-sekvenser. Fjern dem efter en ændring for at køre kommandoen.",
+    "hiddenCharsBlocked": "Den redigerede kommando indeholder skjulte tegn eller deres escape-sekvenser: {{escapes}}. Fjern dem for at køre den.",
     "execute": "Udfør",
     "deny": "Forbyd",
     "scopeThisServer": "Denne server",
@@ -696,6 +694,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risiko vurderet rød eller kunne ikke vurderes pålideligt (f.eks. for lang) – kræver altid bekræftelse",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Noteopdateringer kræver altid bekræftelse",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Filskrivninger kræver altid bekræftelse",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Filstien er ikke en almindelig absolut sti og kræver altid bekræftelse",
+    "FILTER_FILE_PATH_NUL": "Filstien indeholder et NUL-tegn, så handlingen afvises",
     "GROUP_SELF_PARENT": "En gruppe kan ikke være sin egen overordnede gruppe",
     "GROUP_CYCLE_DETECTED": "Cyklus: den valgte overordnede gruppe er en undergruppe af denne gruppe",
     "SERVER_PASSWORD_REQUIRED": "Adgangskode er påkrævet",
@@ -736,15 +736,19 @@
     "SESSION_NOT_FOUND": "Denne session er ikke længere åben. Åbn den igen fra serverlisten.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navn findes allerede",
     "SSH_SFTP_TREE_CHANGED": "Mappen ændrede sig, mens handlingen kørte (en mappe i den blev erstattet); den stoppede der. Tjek mappen, og kør derefter handlingen igen",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Med forhøjede rettigheder uploades en mappe kun til steder, hvor ingen anden bruger kan skrive. En anden bruger kan skrive i destinationen, i en mappe i den eller over den, stien går gennem et link, eller målbrugeren kunne ikke bestemmes. Ingen fil blev uploadet. Vælg en anden destination, eller upload uden forhøjede rettigheder",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større end den rapporterede størrelse (f.eks. en specialfil under /proc); sikkerhedskopien blev afbrudt, og filen er ikke ændret",
     "LEFTOVER_ON_SERVER_one": "{{error}}. En midlertidig kopi kunne ikke fjernes og ligger måske stadig på serveren: {{paths}}. Kontrollér den, og slet den derefter selv.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Midlertidige kopier kunne ikke fjernes og ligger måske stadig på serveren: {{paths}}. Kontrollér dem, og slet dem derefter selv.",
     "SSH_SFTP_BACKUP_CHANGED": "Filen blev ændret under sikkerhedskopieringen, så kopieringen blev afbrudt, og filen blev ikke skrevet",
     "OUTGOING_PREVIEW_CHANGED": "Teksten, der ville blive sendt, ændrede sig, efter at forhåndsvisningen blev vist, så intet blev kørt. Tjek den nye forhåndsvisning, og kør kommandoen igen.",
+    "EDIT_RULES_UNAVAILABLE": "Filterreglerne kunne ikke læses for den redigerede kommando, så intet blev kørt. Kommandoen kan foreslås igen.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Serverens aktuelle data kunne ikke læses eller ændrede sig, mens den redigerede kommando blev kontrolleret, så intet blev kørt. Kommandoen kan foreslås igen.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøglefilen blev ikke fundet på denne enhed",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er fælles med serveren. Dens SSH-software er for gammel eller for streng. Opdater den, eller aktiver moderne algoritmer.",
     "EDIT_COPY_PROGRAM_REFUSED": "Dette program kan ikke bruges til en filtype: det er en shell, fortolker, terminal, planlægger eller starter, et script kørt af en fortolker eller ikke en programfil, ligger i appens egne mapper eller i downloadmappen eller blev ikke fundet. Vælg et andet program under Indstillinger → Filer.",
     "EDIT_COPY_PROGRAM_TYPE": "Denne filtype kan køre som et program og åbnes derfor ikke med standardprogrammet. Vælg et program til denne filtype under Indstillinger → Filer.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Filnavnet indeholder et kontroltegn (for eksempel et linjeskift), så filen åbnes, kopieres eller downloades ikke. Omdøb filen på serveren, og prøv igen.",
     "EDIT_COPY_NO_PROGRAM": "Intet program på denne computer åbner denne filtype. Vælg et program til denne filtype under Indstillinger → Filer."
   },
   "mcpServer": {
@@ -1239,6 +1243,7 @@
       "folderBody": "findes allerede som mappe og kan ikke erstattes."
     },
     "folderUpload": {
+      "notPrivateEntry": "ikke uploadet: en anden bruger kan skrive til dens mappe eller en overordnet mappe, eller stien går via et link",
       "conflictTitle": "Overskriv filer i mappen?",
       "conflictBody": "Upload af “{{name}}” ville overskrive disse {{count}} filer på serveren. Intet overskrives, medmindre du bekræfter.",
       "summaryTitle": "Mappeupload: “{{name}}”",

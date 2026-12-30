@@ -120,15 +120,12 @@
   "fileTypes": {
     "description": "Ange ett lokalt program per filändelse som ska användas för \"Öppna lokalt\". Utan post används operativsystemets standardprogram.",
     "extensionLabel": "Filändelse",
-    "appPathPlaceholder": "Sökväg till program",
-    "browse": "Bläddra…",
+    "chooseProgram": "Välj program…",
     "remove": "Ta bort rad",
     "addRow": "+ Koppling",
-    "save": "Spara",
-    "saved": "Sparat!",
-    "saveFailed": "Det gick inte att spara.",
     "loadFailed": "Det gick inte att läsa in filtypskopplingarna.",
-    "pickAppTitle": "Välj program"
+    "pickAppTitle": "Välj program",
+    "invalidExtension": "Ange en enda filändelse som .conf – utan blanksteg, snedstreck eller fler punkter."
   },
   "featureLocked": {
     "title": "Den här funktionen kräver en betald plan",
@@ -440,7 +437,8 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando — redigerbart",
-    "hiddenCharsHint": "Innehåller dolda tecken som visas som escape-sekvenser; vid redigering skickas de som de står.",
+    "hiddenCharsHint": "Innehåller dolda tecken som visas som escape-sekvenser. Ta bort dem efter en ändring för att köra kommandot.",
+    "hiddenCharsBlocked": "Det ändrade kommandot innehåller dolda tecken eller deras escape-sekvenser: {{escapes}}. Ta bort dem för att köra det.",
     "execute": "Kör",
     "deny": "Neka",
     "scopeThisServer": "Den här servern",
@@ -696,6 +694,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risken bedömdes som röd, eller kunde inte bedömas tillförlitligt (t.ex. för långt) – kräver alltid bekräftelse",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Anteckningsuppdateringar kräver alltid bekräftelse",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Filskrivningar kräver alltid bekräftelse",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Filsökvägen är inte en vanlig absolut sökväg och kräver alltid bekräftelse",
+    "FILTER_FILE_PATH_NUL": "Filsökvägen innehåller ett NUL-tecken, så åtgärden nekas",
     "GROUP_SELF_PARENT": "En grupp kan inte vara sin egen överordnade grupp",
     "GROUP_CYCLE_DETECTED": "Cykel: den valda överordnade gruppen är en undergrupp till den här gruppen",
     "SERVER_PASSWORD_REQUIRED": "Lösenord krävs",
@@ -736,15 +736,19 @@
     "SESSION_NOT_FOUND": "Den här sessionen är inte längre öppen. Öppna den igen från serverlistan.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mapp med det här namnet finns redan",
     "SSH_SFTP_TREE_CHANGED": "Mappen ändrades medan åtgärden pågick (en mapp i den ersattes); den stoppade där. Kontrollera mappen och kör sedan åtgärden igen",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Med förhöjda rättigheter laddas en mapp bara upp dit ingen annan användare kan skriva. En annan användare kan skriva i målet, i en mapp i det eller ovanför det, sökvägen går via en länk, eller målanvändaren kunde inte fastställas. Ingen fil laddades upp. Välj ett annat mål eller ladda upp utan förhöjda rättigheter",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen är större än den rapporterade storleken (t.ex. en specialfil under /proc); säkerhetskopian avbröts och filen ändrades inte",
     "LEFTOVER_ON_SERVER_one": "{{error}}. En tillfällig kopia kunde inte tas bort och ligger kanske kvar på servern: {{paths}}. Kontrollera den och ta sedan bort den själv.",
     "LEFTOVER_ON_SERVER_other": "{{error}}. Tillfälliga kopior kunde inte tas bort och ligger kanske kvar på servern: {{paths}}. Kontrollera dem och ta sedan bort dem själv.",
     "SSH_SFTP_BACKUP_CHANGED": "Filen ändrades under säkerhetskopieringen, så kopieringen avbröts och filen skrevs inte",
     "OUTGOING_PREVIEW_CHANGED": "Texten som skulle skickas ändrades efter att förhandsvisningen visades, så ingenting kördes. Kontrollera den nya förhandsvisningen och kör kommandot igen.",
+    "EDIT_RULES_UNAVAILABLE": "Filterreglerna kunde inte läsas för det redigerade kommandot, så ingenting kördes. Kommandot kan föreslås igen.",
+    "EDIT_SERVER_DATA_UNAVAILABLE": "Serverns aktuella data kunde inte läsas eller ändrades medan det redigerade kommandot kontrollerades, så ingenting kördes. Kommandot kan föreslås igen.",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nyckelfilen hittades inte på den här enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritm är gemensam med servern. Dess SSH-programvara är för gammal eller för sträng. Uppdatera den eller aktivera moderna algoritmer.",
     "EDIT_COPY_PROGRAM_REFUSED": "Det här programmet kan inte användas för en filtyp: det är ett skal, en tolk, en terminal, en schemaläggare eller en startare, ett skript som körs av en tolk eller inte en programfil, ligger i appens egna mappar eller nedladdningsmappen eller hittades inte. Välj ett annat program under Inställningar → Filer.",
     "EDIT_COPY_PROGRAM_TYPE": "Den här filtypen kan köras som program och öppnas därför inte med standardprogrammet. Välj ett program för den här filtypen under Inställningar → Filer.",
+    "SFTP_FILE_NAME_CONTROL_CHAR": "Filnamnet innehåller ett styrtecken (till exempel ett radbrytningstecken), så filen öppnas, kopieras eller laddas inte ned. Byt namn på filen på servern och försök igen.",
     "EDIT_COPY_NO_PROGRAM": "Inget program på den här datorn öppnar den här filtypen. Välj ett program för den här filtypen under Inställningar → Filer."
   },
   "mcpServer": {
@@ -1239,6 +1243,7 @@
       "folderBody": "finns redan som mapp och kan inte ersättas."
     },
     "folderUpload": {
+      "notPrivateEntry": "inte uppladdad: en annan användare kan skriva i dess mapp eller en överordnad mapp, eller så går sökvägen via en länk",
       "conflictTitle": "Skriva över filer i mappen?",
       "conflictBody": "Uppladdningen av “{{name}}” skulle skriva över dessa {{count}} filer på servern. Inget skrivs över om du inte bekräftar.",
       "summaryTitle": "Mappuppladdning: “{{name}}”",

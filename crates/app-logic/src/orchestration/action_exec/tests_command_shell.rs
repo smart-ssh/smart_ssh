@@ -213,6 +213,7 @@ mod shell_bound_feed {
         let notice = feeds_stored_sudo_password(&session, &action, session.safety.command_shell());
         let evaluated = EvaluatedOutgoing {
             shell: Some(decided),
+            sudo_password_decided: notice,
             ..EvaluatedOutgoing::default()
         };
         session.set_command_shell_for_tests(now);
