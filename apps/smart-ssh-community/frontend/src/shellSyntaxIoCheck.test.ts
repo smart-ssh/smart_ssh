@@ -1,0 +1,355 @@
+// @vitest-environment node
+// Issue #2055: `scripts/check-shell-syntax-io.mjs` fails on compile-time file or
+// environment access that the clippy lints cannot see. The canaries run the real
+// compiler (dep-info only) on each evading form.
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  findViolations,
+  listCrateFiles,
+  missingTargets,
+  SHIPPED_TARGETS,
+} from "../../../../scripts/check-shell-syntax-io.mjs";
+
+const SCRIPT = path.resolve(__dirname, "../../../../scripts/check-shell-syntax-io.mjs");
+const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "io-canary-")));
+const crate = path.join(work, "crates", "shell-syntax");
+fs.mkdirSync(path.join(crate, "src"), { recursive: true });
+fs.writeFileSync(path.join(crate, "src", "own.rs"), "pub const OWN: u8 = 1;\n");
+fs.writeFileSync(path.join(crate, "src", "data.txt"), "x");
+fs.writeFileSync(path.join(crate, "src", "own.txt"), "pub const T: u8 = 3;\n");
+fs.mkdirSync(path.join(crate, "src", "a"));
+fs.mkdirSync(path.join(work, "outside_dir", "sub"), { recursive: true });
+fs.writeFileSync(path.join(work, "outside_dir", "own.rs"), "pub const O: u8 = 4;\n");
+fs.writeFileSync(path.join(work, "out\u200bside.txt"), "z");
+fs.writeFileSync(path.join(work, "outside.rs"), "pub const OUT: u8 = 2;\n");
+fs.writeFileSync(path.join(work, "outside.txt"), "y");
+fs.writeFileSync(path.join(work, "Cargo.toml"), '[workspace]\nmembers = ["crates/shell-syntax"]\nresolver = "2"\n');
+fs.writeFileSync(
+  path.join(crate, "Cargo.toml"),
+  '[package]\nname = "shell-syntax"\nversion = "0.0.0"\nedition = "2021"\n[lib]\nname = "shell_syntax"\npath = "src/lib.rs"\n[features]\nwork-counter = []\n',
+);
+const rootManifest = fs.readFileSync(path.join(work, "Cargo.toml"), "utf8");
+const TIMEOUT = 300_000;
+const skipOnWindows = process.platform === "win32"; // symlink privileges, file names with \n, \\ and :
+// The end-to-end tests check the shipped targets whose `rust-std` is installed.
+const missing = missingTargets(SHIPPED_TARGETS);
+const installed = SHIPPED_TARGETS.filter((t) => !missing.includes(t));
+const git = (...args: string[]) => execFileSync("git", args, { cwd: work, stdio: "ignore" });
+git("init", "-q");
+git("add", "-A");
+const crateFiles = listCrateFiles(work);
+afterAll(() => fs.rmSync(work, { recursive: true, force: true }));
+
+/** Compiles `source` as crates/shell-syntax/src/lib.rs and returns the violations. */
+function check(source: string): string[] {
+  const lib = path.join(crate, "src", "lib.rs");
+  fs.writeFileSync(lib, source);
+  const dep = path.join(work, "out.d");
+  execFileSync(
+    "rustc",
+    ["--edition", "2021", "--crate-type", "lib", "--emit", `dep-info=${dep}`, "crates/shell-syntax/src/lib.rs"],
+    { cwd: work, env: { ...process.env, CARGO_PKG_NAME: "x" } },
+  );
+  // lib.rs itself is a crate file, whatever its content.
+  const files = new Set(crateFiles.files).add(lib);
+  return findViolations(fs.readFileSync(dep, "utf8"), { files, root: work });
+}
+
+describe("check-shell-syntax-io", () => {
+  it("accepts the crate's own modules", () => {
+    expect(check("mod own;\n")).toEqual([]);
+  });
+  it("accepts a module that is not named like a source file", () => {
+    expect(check('#[path = "own.rs"]\nmod renamed;\n')).toEqual([]);
+  });
+  it("flags env!", () => {
+    expect(check('const A: &str = env!("CARGO_PKG_NAME");')).toEqual([
+      "environment dependency: CARGO_PKG_NAME",
+    ]);
+  });
+  it("flags env! nested in concat!", () => {
+    expect(check('const A: &str = concat!(env!("CARGO_PKG_NAME"), "x");')).toHaveLength(1);
+  });
+  it("flags option_env!", () => {
+    expect(check('const A: Option<&str> = option_env!("SOME_VAR");')).toEqual([
+      "environment dependency: SOME_VAR",
+    ]);
+  });
+  it("flags env! hidden behind a macro_rules! wrapper", () => {
+    const src = 'macro_rules! e { ($n:literal) => { env!($n) }; }\nconst A: &str = e!("CARGO_PKG_NAME");';
+    expect(check(src)).toHaveLength(1);
+  });
+  it("flags include_str! of a foreign file, also nested", () => {
+    expect(check('const A: &str = include_str!("../../../outside.txt");')).toHaveLength(1);
+    expect(check('const A: &str = include_str!(concat!("../../../", "outside.txt"));')).toHaveLength(1);
+  });
+  it("flags include_str! hidden behind a macro_rules! wrapper", () => {
+    const src = 'macro_rules! r { ($p:literal) => { include_str!($p) }; }\nconst A: &str = r!("../../../outside.txt");';
+    expect(check(src)).toHaveLength(1);
+  });
+  it("flags the attribute-based read #[doc = include_str!(..)]", () => {
+    expect(check('#[doc = include_str!("../../../outside.txt")]\npub struct A;\n')).toHaveLength(1);
+    expect(check('#![doc = include_str!("data.txt")]\n')).toHaveLength(1);
+  });
+  it("flags include_str! through a renamed import", () => {
+    expect(check('use std::include_str as i;\nconst A: &str = i!("../../../outside.txt");')).toHaveLength(1);
+  });
+  it("flags include_str! with a comment before the '!'", () => {
+    expect(check('const A: &str = include_str /* c */ ! ("../../../outside.txt");')).toHaveLength(1);
+    expect(check('const A: &str = std::include_str // c\n ! ("../../../outside.txt");')).toHaveLength(1);
+  });
+  it("flags a file whose name has a Unicode format character", () => {
+    expect(check('const A: &str = include_str!("../../../out\u{200b}side.txt");')).toHaveLength(1);
+  });
+  it("flags a #[path] module in a nested inline module, outside the crate, and to a non-Rust file", () => {
+    expect(check('mod a {\n #[path = "../../../../outside.rs"]\n mod b;\n}\n')).toHaveLength(1);
+    expect(check('#[path = "own.txt"]\nmod t;\n')).toHaveLength(1);
+  });
+  it("flags include_bytes! and include! of a foreign file", () => {
+    expect(check('const A: &[u8] = include_bytes!("../../../outside.txt");')).toHaveLength(1);
+    expect(check('include!("../../../outside.rs");')).toHaveLength(1);
+  });
+  it("flags a #[path] module outside the crate", () => {
+    expect(check('#[path = "../../../outside.rs"]\nmod outside;\n')).toHaveLength(1);
+  });
+  it("flags a non-Rust file inside the crate", () => {
+    expect(check('const A: &str = include_str!("data.txt");')).toHaveLength(1);
+  });
+  it("flags an input that is not a file of the crate although it ends in .rs", () => {
+    const ghost = "crates/shell-syntax/src/ghost.rs";
+    expect(findViolations(`x.d: ${ghost}\n\n${ghost}:\n`, { files: crateFiles.files, root: work })).toHaveLength(1);
+  });
+  // rustc writes the rule line(s), one `<input>:` line per input, then `# env-dep:` lines.
+  const depInfo = (...inputs: string[]) =>
+    `x.d: ${inputs.join(" ")}\n\n${inputs.map((i) => `${i}:\n`).join("")}`;
+  const violations = (dep: string) => findViolations(dep, { files: crateFiles.files, root: work });
+  it("reads escaped spaces in dep-info paths", () => {
+    expect(violations(depInfo("crates/shell-syntax/src/own.rs", "/tmp/a\\ b.txt"))).toEqual([
+      "input that is not an existing file: /tmp/a b.txt",
+    ]);
+  });
+  it("flags an input with a space in its real path", () => {
+    fs.writeFileSync(path.join(work, "a b.txt"), "x");
+    expect(check('const A: &str = include_str!("../../../a b.txt");')).toEqual([
+      expect.stringMatching(/^input that is not a Rust source file of the crate: .*a b\.txt$/),
+    ]);
+  });
+  // Rust's `split(/\s/)` would cut these into pieces that each name a crate file.
+  it.each(["\u00a0", "\u2003", "\u2028", "\t", "\r"])("refuses the path character %j instead of splitting on it", (c) => {
+    const own = "crates/shell-syntax/src/own.rs";
+    expect(violations(depInfo(`${own}${c}${own}`))).toEqual([
+      expect.stringContaining("input with an unsupported character in its path"),
+    ]);
+  });
+  it.skipIf(skipOnWindows)("refuses a backslash, also before an escaped space", () => {
+    const own = "crates/shell-syntax/src/own.rs";
+    expect(violations(depInfo(`${own}\\\\ ${own}`))).toEqual([
+      expect.stringContaining("input with an unsupported character in its path"),
+    ]);
+  });
+  it("fails when a line break in a file name splits a path", () => {
+    const own = "crates/shell-syntax/src/own.rs";
+    // One input named `<own>:\n<own>`: every `<input>:` line looks fine, the rule line does not.
+    const name = `${own}:\n${own}`;
+    expect(violations(`x.d: ${name}\n\n${name}:\n`).join()).toContain("unknown dep-info line");
+    expect(violations(`x.d: ${own} ${name}\n\n${own}:\n${name}:\n`).join()).toContain("unknown dep-info line");
+  });
+  it("fails on dep-info without inputs", () => {
+    expect(violations("")).toEqual(["dep-info without a rule or without inputs"]);
+  });
+  it("fails on a dep-info line it does not know", () => {
+    const dep = `${depInfo("crates/shell-syntax/src/own.rs")}# something-new:foo\n`;
+    expect(violations(dep)).toEqual(["unknown dep-info line: # something-new:foo"]);
+  });
+  it("flags compile-time reads in attributes", () => {
+    expect(check('#[cfg_attr(all(), doc = include_str!("../../../outside.txt"))]\npub struct A;\n')).toHaveLength(1);
+    expect(check('#[doc = env!("CARGO_PKG_NAME")]\npub struct A;\n')).toEqual([
+      "environment dependency: CARGO_PKG_NAME",
+    ]);
+  });
+  it.skipIf(skipOnWindows)("resolves '..' after a symlinked directory physically", () => {
+    const link = path.join(crate, "src", "lnk");
+    fs.symlinkSync(path.join(work, "outside_dir", "sub"), link);
+    try {
+      // Lexically crates/shell-syntax/src/own.rs; physically outside_dir/own.rs.
+      expect(
+        findViolations("x.d: crates/shell-syntax/src/lnk/../own.rs\n\ncrates/shell-syntax/src/lnk/../own.rs:\n", { files: crateFiles.files, root: work }),
+      ).toHaveLength(1);
+    } finally {
+      fs.rmSync(link);
+    }
+  });
+  it.skipIf(skipOnWindows)("resolves symlinked inputs instead of comparing the lexical path", () => {
+    const link = path.join(crate, "src", "link.rs");
+    fs.symlinkSync(path.join(work, "outside.rs"), link);
+    try {
+      // The lexical path is in the set; only its realpath (outside the crate) tells the truth.
+      const files = new Set(crateFiles.files).add(link);
+      expect(findViolations("x.d: crates/shell-syntax/src/link.rs\n\ncrates/shell-syntax/src/link.rs:\n", { files, root: work })).toHaveLength(1);
+    } finally {
+      fs.rmSync(link);
+    }
+  });
+});
+
+describe("crate file listing", () => {
+  it.skipIf(skipOnWindows)("fails on a symlink among the crate's files", () => {
+    const link = path.join(crate, "src", "evil.rs");
+    fs.symlinkSync(path.join(work, "outside.rs"), link);
+    try {
+      expect(listCrateFiles(work).problems.join("\n")).toContain("src/evil.rs");
+    } finally {
+      fs.rmSync(link);
+    }
+  });
+  it.skipIf(skipOnWindows).each(["a b#c.rs", "back\\slash.rs", "co:lon.rs", "new\nline.rs"])("fails on the file name %j", (name) => {
+    const file = path.join(crate, "src", name);
+    fs.writeFileSync(file, "");
+    try {
+      expect(listCrateFiles(work).problems).toHaveLength(1);
+    } finally {
+      fs.rmSync(file);
+    }
+  });
+});
+
+describe("command line", () => {
+  const src = (...p: string[]) => path.join(crate, ...p);
+  const read = 'include_str!("../../../outside.txt")';
+  const manifest = fs.readFileSync(src("Cargo.toml"), "utf8");
+  // `main` of the script, restricted to the installed targets.
+  const run = () =>
+    spawnSync(
+      "node",
+      [
+        "-e",
+        "const [root, t, s] = process.argv.slice(1); import(require('node:url').pathToFileURL(s)).then((m) => m.main(['--root', root], { targets: t.split(',') }))",
+        // Not argv[1]: the script would take itself for the started program.
+        work,
+        installed.join(","),
+        SCRIPT,
+      ],
+      { encoding: "utf8" },
+    );
+  const lockfile = () => execFileSync("cargo", ["generate-lockfile", "--offline"], { cwd: work, stdio: "ignore" });
+  const add: string[] = [];
+  const write = (rel: string, content: string) => {
+    fs.mkdirSync(path.dirname(src(rel)), { recursive: true });
+    fs.writeFileSync(src(rel), content);
+    add.push(src(rel));
+  };
+  const expectViolation = (message = "::error::shell-syntax:") => {
+    const r = run();
+    expect(r.stderr).toContain(message);
+    expect(r.status).toBe(1);
+  };
+  beforeAll(() => {
+    fs.writeFileSync(src("src", "lib.rs"), "mod own;\n");
+    lockfile();
+  });
+  afterEach(() => {
+    for (const f of add.splice(0)) fs.rmSync(f, { force: true });
+    fs.writeFileSync(src("Cargo.toml"), manifest);
+    fs.writeFileSync(src("src", "lib.rs"), "mod own;\n");
+    lockfile();
+  });
+
+  it("has rust-std of every shipped target in CI", () => {
+    if (process.env.CI) expect(missing).toEqual([]);
+    expect(installed.length).toBeGreaterThan(0);
+  });
+  it("exits 0 with the success line for a clean crate", () => {
+    const r = run();
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^shell-syntax: \d+ dep-info file\(s\) checked, no environment or file dependency\.$/m);
+  }, TIMEOUT);
+  it.each([
+    ["release build only", `#[cfg(not(debug_assertions))]\npub const A: &str = ${read};\n`],
+    ["dev build only", `#[cfg(debug_assertions)]\npub const A: &str = ${read};\n`],
+    ["build with the feature", `#[cfg(feature = "work-counter")]\npub const A: &str = ${read};\n`],
+    ["build without the feature", `#[cfg(not(feature = "work-counter"))]\npub const A: &str = ${read};\n`],
+    ["test build", `#[cfg(test)]\nconst A: &str = ${read};\n`],
+  ])("exits 1 for a read that exists in the %s", (_name, source) => {
+    fs.writeFileSync(src("src", "lib.rs"), source);
+    expectViolation();
+  }, TIMEOUT);
+  // One case per shipped target; a target without rust-std is skipped (CI has all).
+  it.each(SHIPPED_TARGETS)("exits 1 for a read that only exists for %s", (triple) => {
+    if (!installed.includes(triple)) return;
+    const [arch] = triple.split("-");
+    const os = triple.includes("windows") ? "windows" : triple.includes("android") ? "android" : triple.includes("apple") ? "macos" : "linux";
+    write("src/lib.rs", `#[cfg(all(target_os = "${os}", target_arch = "${arch}"))]\npub const A: &str = ${read};\n`);
+    expectViolation();
+  }, TIMEOUT);
+  it.each([
+    // The override leaves both profiles with the same value; the other one is checked too.
+    ["without debug assertions", "release", true, "not(debug_assertions)"],
+    ["with debug assertions", "dev", false, "debug_assertions"],
+  ])("checks the build %s although a package override removes it", (_name, profile, value, predicate) => {
+    fs.appendFileSync(path.join(work, "Cargo.toml"), `[profile.${profile}.package.shell-syntax]\ndebug-assertions = ${value}\n`);
+    try {
+      write("src/lib.rs", `#[cfg(${predicate})]\npub const A: &str = ${read};\n`);
+      expectViolation();
+    } finally {
+      fs.writeFileSync(path.join(work, "Cargo.toml"), rootManifest);
+    }
+  }, TIMEOUT);
+  it("checks every combination of features", () => {
+    fs.writeFileSync(src("Cargo.toml"), manifest.replace("work-counter = []", "work-counter = []\nother = []"));
+    write("src/lib.rs", `#[cfg(all(feature = "other", not(feature = "work-counter")))]\npub const A: &str = ${read};\n`);
+    lockfile();
+    expectViolation();
+  }, TIMEOUT);
+  it("compiles with the rustflags of .cargo/config, not those of the environment", () => {
+    write("../../.cargo/config.toml", '[build]\nrustflags = ["--cfg", "feature=\\"undeclared\\""]\n');
+    write("src/lib.rs", `#[cfg(feature = "undeclared")]\npub const A: &str = ${read};\n`);
+    const before = process.env.RUSTFLAGS;
+    process.env.RUSTFLAGS = "-C opt-level=0";
+    try {
+      expectViolation();
+    } finally {
+      if (before === undefined) delete process.env.RUSTFLAGS;
+      else process.env.RUSTFLAGS = before;
+    }
+  }, TIMEOUT);
+  it.each([
+    ["integration test", "tests/t.rs"],
+    ["module under tests/", "tests/t/main.rs"],
+    ["bench", "benches/b.rs"],
+    ["example", "examples/e.rs"],
+  ])("exits 1 for a read in an %s", (_name, rel) => {
+    write(rel, `const _A: &str = include_str!("${"../".repeat(rel.split("/").length + 1)}outside.txt");\nfn main() {}\n`);
+    expectViolation();
+  }, TIMEOUT);
+  it("exits 1 for a cargo target rooted outside the crate", () => {
+    fs.writeFileSync(path.join(work, "outside_lib.rs"), "");
+    fs.writeFileSync(src("Cargo.toml"), manifest.replace('path = "src/lib.rs"', 'path = "../../outside_lib.rs"'));
+    expectViolation("is rooted outside the crate");
+  }, TIMEOUT);
+  it.each([
+    ["is never compiled", '[[test]]\nname = "t"\ntest = false\n', "was not compiled for"],
+    ["has required-features", '[[test]]\nname = "t"\nrequired-features = ["work-counter"]\n', "has required-features"],
+  ])("exits 1 for a cargo target that %s", (_name, table, message) => {
+    write("tests/t.rs", "");
+    fs.appendFileSync(src("Cargo.toml"), table);
+    expectViolation(message);
+  }, TIMEOUT);
+  it("exits 1 when the standard library of a target is missing", () => {
+    const r = spawnSync(
+      "node",
+      [
+        "-e",
+        "import(require('node:url').pathToFileURL(process.argv[2])).then((m) => m.main(['--root', process.argv[1]], { targets: ['mips64-unknown-linux-muslabi64'] }))",
+        work,
+        SCRIPT,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("rustup target add mips64-unknown-linux-muslabi64");
+  }, TIMEOUT);
+});

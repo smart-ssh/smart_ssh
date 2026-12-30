@@ -56,7 +56,7 @@ templates) skips all test, audit and build jobs. The decision is made by
 ```bash
 scripts/gate.sh                  # all stages, in order
 scripts/gate.sh rust             # fmt --check, clippy, test, build
-scripts/gate.sh boundary         # app-logic stays free of Tauri (Spec 0084, A3)
+scripts/gate.sh boundary         # app-logic free of Tauri (Spec 0084, A3), shell-syntax without I/O (ADR 0176; needs `rustup target add`, see README_DEV.md)
 scripts/gate.sh frontend         # tsc -b, npm run lint, vitest, npm run build
 scripts/gate.sh --ci rust        # as CI: cargo-nextest (profile ci), clipboard test required, under xvfb-run on Linux
 ```
