@@ -193,7 +193,7 @@ impl Parser<'_, '_> {
     /// A list with one opaque command for what failed, from `start` to where
     /// the parser resumes, or to `body_end` when that is further (the end of
     /// the here-document bodies the item declared; 0 for none).
-    fn opaque_list(&self, start: usize, body_end: usize, failure: Failure) -> List {
+    pub(super) fn opaque_list(&self, start: usize, body_end: usize, failure: Failure) -> List {
         let end = failure
             .opaque
             .span

@@ -500,3 +500,55 @@ fn nested_divergences_hold_on_a_small_stack() {
             .expect("the parser overflowed the stack or panicked");
     }
 }
+
+/// What `dialect` runs is the same whether it is parsed alone or among all.
+fn assert_read_alike(input: &str) {
+    let program = parse_in(input, ALL);
+    for dialect in crate::Dialect::ALL {
+        let only = DialectSet::only(dialect);
+        let single = parse_in(input, only);
+        assert_eq!(
+            run_by(input, &program, only),
+            run_by(input, &single, only),
+            "{dialect:?} {input:?}"
+        );
+    }
+}
+
+/// A group splits further inside a substitution: the other groups stay.
+#[test]
+fn a_split_inside_one_group_of_a_nested_list_keeps_the_other_groups() {
+    assert_read_alike("$(>$[[[ >[[ )");
+}
+
+/// Groups that stand at the same offset with another token read ahead do not
+/// join there.
+#[test]
+fn groups_join_only_where_the_token_read_ahead_agrees() {
+    assert_read_alike("$\"$($\"\"$[))\"");
+}
+
+/// A group that cannot read a substitution fails alone: the others read it.
+#[test]
+fn a_failure_of_one_group_inside_a_substitution_stays_in_its_branch() {
+    let input = "\"$([[ a) $\"";
+    let program = parse_in(input, ALL);
+    assert_eq!(run_by(input, &program, DialectSet::POSIX), [input, "[[ a"]);
+    assert!(run_by(input, &program, DialectSet::BASH5).is_empty());
+}
+
+/// A token read ahead holds a substitution with alternatives when the element
+/// splits: each group keeps its own branch of it, so the tree does not double
+/// with every level.
+#[test]
+fn the_tree_does_not_double_with_the_nesting() {
+    let size = |levels: usize| {
+        let mut input = String::from("a &>f b");
+        for _ in 0..levels {
+            input = format!("fi $( {input} ) &>f");
+        }
+        parse_in(&input, ALL).simple_commands().count()
+    };
+    let (shallow, deep) = (size(6), size(12));
+    assert!(deep <= 3 * shallow, "{shallow} commands, then {deep}");
+}

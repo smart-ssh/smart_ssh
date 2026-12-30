@@ -99,7 +99,7 @@ impl Parser<'_, '_> {
             self.lex.bump_raw();
             let expression = self.arithmetic_expression()?;
             // Only text that cannot be a command is read as arithmetic: bash
-            // reads two subshells when no `))` closes it, and the shell
+            // falls back to two subshells when no `))` closes it, and the shell
             // evaluates a subscript, which can run a command.
             if !is_plain_arithmetic(&expression, self.input)
                 || hides_arithmetic_code(&expression.parts, self.input)

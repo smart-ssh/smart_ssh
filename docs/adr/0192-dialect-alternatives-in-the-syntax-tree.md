@@ -19,7 +19,10 @@ dialect would duplicate every command and multiply with nesting.
   4.0–5.2, 5.3; dash/posh/`sh`; BusyBox ash; ksh93; mksh.
 - When the dialects being followed disagree, the list element (a list in the
   input or in a substitution) is undone and read once per group. The groups go
-  on until they stand at the same offset with no here-document pending. The
+  on until they stand at the same offset with no here-document pending and the
+  same token read ahead. A group that fails inside a substitution makes the
+  element around the substitution be read per group, so that the failure stays
+  in its branch. The
   result is a `Command::Alt` that is the only command of a list, with one
   program per group. Groups that read the same lists are merged.
 - A difference inside a word (`$'…'`, `$[…]`, `{name}>`, an extended glob)
@@ -38,7 +41,7 @@ dialect would duplicate every command and multiply with nesting.
 
 ## Consequences
 
-- No text is read more often than there are groups. Each point has at most
+- Each point has at most
   three readings; one element that mixes points can be read in as many groups
   as there are dialects (seven), still a constant.
 - The branch node is coarser than a word or a single command: both branches

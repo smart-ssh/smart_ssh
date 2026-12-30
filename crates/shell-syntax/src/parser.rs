@@ -149,7 +149,7 @@ fn finish_nested(
 }
 
 /// A token and, for a `<<`, which one of the text it is.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Tok {
     token: Token,
     slot: usize,

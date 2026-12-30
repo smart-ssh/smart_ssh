@@ -4,6 +4,7 @@
 use super::*;
 use crate::ast::*;
 use crate::token::{PartKind, Word, WordPart};
+use crate::DialectSet;
 use proptest::prelude::*;
 
 /// Characters that matter to the parser, so random inputs hit its rules.
@@ -258,4 +259,115 @@ fn work_is_linear_on_nested_and_repeated_shapes() {
     // Deep, within the cap and beyond it.
     check(&format!("{}a{}", "echo $(".repeat(30), ")".repeat(30)));
     check(&format!("{}a{}", "{ ".repeat(500), "; }".repeat(500)));
+}
+
+/// Pieces around the divergence points, so random inputs combine them.
+const DIALECT_ALPHABET: &[&str] = &[
+    "a",
+    " ",
+    " ",
+    "\n",
+    ";",
+    "&",
+    "|",
+    "(",
+    ")",
+    "{ ",
+    "; }",
+    "$(",
+    "`",
+    "\"",
+    "'",
+    ">",
+    "<",
+    "&>",
+    "&>>",
+    "|&",
+    ";&",
+    ";;&",
+    "[[ ",
+    " ]]",
+    "((",
+    "))",
+    "function ",
+    "select ",
+    "coproc ",
+    "$'",
+    "$\"",
+    "$[",
+    "]",
+    "{f}>",
+    "<<<",
+    "<(",
+    "${ ",
+    "@(",
+    "case a in ",
+    "a) ",
+    " esac",
+    "if ",
+    "then ",
+    "fi",
+    "for ",
+    "do ",
+    "done",
+    "<<E\n",
+    "\nE\n",
+    "! ",
+    "time ",
+    "$(",
+    "$(",
+    ")",
+    ")",
+    "\\'",
+    "'",
+    "&>",
+    " x ",
+];
+
+/// The text of the simple commands `dialect` runs.
+fn commands_of(input: &str, program: &Program, dialect: DialectSet) -> Vec<String> {
+    program
+        .simple_commands()
+        .filter(|c| dialect.is_subset_of(c.dialects))
+        .map(|c| input[c.command.span.start..c.command.span.end].to_owned())
+        .collect()
+}
+
+/// Whether the parse of `dialect` alone left something unread. Where it did,
+/// the other dialects may resume elsewhere than it does.
+fn has_opaque(program: &Program) -> bool {
+    format!("{program:?}").contains("Opaque(")
+}
+
+/// The default tree lists for each dialect what a parse with that dialect
+/// alone lists.
+fn check_restriction(input: &str) {
+    let (program, _) = parse_counting(input, &ParseOptions::default());
+    for dialect in crate::Dialect::ALL {
+        let set = DialectSet::only(dialect);
+        let options = ParseOptions {
+            dialects: set,
+            ..ParseOptions::default()
+        };
+        let (single, _) = parse_counting(input, &options);
+        if has_opaque(&single) {
+            continue;
+        }
+        assert_eq!(
+            commands_of(input, &program, set),
+            commands_of(input, &single, set),
+            "{dialect:?} {input:?}"
+        );
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(3000))]
+
+    #[test]
+    fn a_dialect_reads_the_same_alone_and_among_all(
+        pieces in proptest::collection::vec(proptest::sample::select(DIALECT_ALPHABET), 0..30)
+    ) {
+        check_restriction(&pieces.concat());
+    }
 }

@@ -63,8 +63,9 @@ impl Lexer<'_> {
         self.pos == start + 1 && self.input.as_bytes().get(start) == Some(&b'}')
     }
 
-    /// Reads a word at the cursor. The grammar position does not change how a
-    /// word is read; the caller decides what `{` and `}` alone mean.
+    /// Reads a word at the cursor. The grammar position changes only how a
+    /// `(` is read (the start of a command, an extended glob group); the
+    /// caller decides what `{` and `}` alone mean.
     pub(super) fn word(&mut self) -> Res<Word> {
         let start = self.pos;
         let mut parts: Vec<WordPart> = Vec::new();

@@ -9,6 +9,8 @@
 //! - for [`Lexer::unread`] (re-read the last token under another mode),
 //! - to read the inside of `` `…` `` and of an unquoted here-document body a
 //!   second time after their end was found (the shell delimits them first),
+//! - for the parser, to read a list element once per dialect group (nested
+//!   lists are taken from a memo where their dialects allow it),
 //!
 //! so the total work stays below a small multiple of the input length. A `$((`
 //! that does not end in `))` is refused, never read as `$(` + subshell.
@@ -443,7 +445,8 @@ impl<'a> Lexer<'a> {
     }
 
     /// The next token in `mode`. At the end of the input it yields
-    /// [`TokenKind::Eof`] forever. After a [`TokenKind::Error`] the cursor is
+    /// [`TokenKind::Eof`] forever. After a [`TokenKind::Error`] other than a
+    /// dialect split or a dialect syntax error the cursor is
     /// at the end, so the list modes yield `Eof`; the explicit modes
     /// (arithmetic, parameter) report their error again.
     pub fn next_token(&mut self, mode: Mode<'_>) -> Token {

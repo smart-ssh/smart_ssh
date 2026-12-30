@@ -3,20 +3,21 @@
 //!
 //! A step (one list) that meets a divergence point is undone and read by each
 //! group on its own. The groups go on list by list until they all stand at the
-//! same offset between two lists with no here-document pending; what follows is
-//! read once. A group's sets only get smaller, so no text is read more often
-//! than there are dialects, and nested lists are memoized by the tokenizer.
+//! same offset between two lists, with no here-document pending and the same
+//! token read ahead; what follows is read once. A group of a nested list that
+//! fails, splits further or ends the list elsewhere makes the element around
+//! the list be read per group. A group's sets only get smaller.
 
 use std::collections::VecDeque;
 
 use super::list::Stop;
 use super::{Failure, Opaque, OpaqueReason, Parse, Parser, Tok};
-use crate::ast::walk::attach_here_documents;
+use crate::ast::walk::{attach_here_documents, restrict_word};
 use crate::ast::{Alt, Command, List, Pipeline, Program};
 use crate::dialect::{DialectSet, Divergence, Reading};
 use crate::lexer::{Checkpoint, Resume};
 use crate::span::Span;
-use crate::token::{HereDocBody, LexError};
+use crate::token::{HereDocBody, LexError, TokenKind};
 
 /// Where a list element can be read again from.
 struct Mark {
@@ -147,6 +148,46 @@ impl Parser<'_, '_> {
         Ok(())
     }
 
+    /// A nested list that one group cannot finish, because it fails or splits
+    /// further: the element around the list is read once per group instead,
+    /// so that the failure stays in the branch of its group. The partition
+    /// handed up always covers all the dialects followed here.
+    fn hand_up(
+        &mut self,
+        mark: &Mark,
+        groups: &[DialectSet],
+        failed: DialectSet,
+        error: LexError,
+    ) -> LexError {
+        let inner = match error {
+            LexError::DialectSplit => self.lex.take_split(),
+            _ => None,
+        };
+        let mut parts: Vec<DialectSet> = groups.iter().copied().filter(|g| *g != failed).collect();
+        parts.extend(inner.unwrap_or_else(|| vec![failed]));
+        self.rewind(mark);
+        self.lex.set_split(parts);
+        LexError::DialectSplit
+    }
+
+    /// Groups that do not cover the dialects followed, each once, would drop
+    /// commands silently: the rest of the input is opaque instead.
+    fn refuse_element(
+        &mut self,
+        mark: &Mark,
+        nested: bool,
+        out: &mut Vec<List>,
+    ) -> Result<bool, LexError> {
+        self.rewind(mark);
+        if nested {
+            return Err(LexError::AmbiguousConstruct);
+        }
+        let start = self.next_span().start;
+        let failure = self.refuse_rest(start);
+        out.push(self.opaque_list(start, 0, failure));
+        Ok(false)
+    }
+
     fn fork(
         &mut self,
         mark: &Mark,
@@ -156,10 +197,20 @@ impl Parser<'_, '_> {
         out: &mut Vec<List>,
     ) -> Result<bool, LexError> {
         let outer = mark.lexer.dialects;
+        if !partitions(&groups, outer) {
+            return self.refuse_element(mark, nested, out);
+        }
         let mut branches = Vec::with_capacity(groups.len());
-        for dialects in groups {
+        for &dialects in &groups {
             self.rewind(mark);
             self.lex.set_dialects(dialects);
+            // A token read ahead may hold trees with alternatives; each group
+            // keeps its own only, or the trees double with every level.
+            for tok in &mut self.buf {
+                if let TokenKind::Word(word) = &mut tok.token.kind {
+                    restrict_word(word, dialects);
+                }
+            }
             let mut branch = Branch {
                 dialects,
                 lexer: self.lex.save(&mark.lexer),
@@ -172,7 +223,9 @@ impl Parser<'_, '_> {
                 at: 0,
                 clean: false,
             };
-            self.advance(mark, &mut branch, stop, nested)?;
+            if let Err(error) = self.advance(mark, &mut branch, stop, nested) {
+                return Err(self.hand_up(mark, &groups, dialects, error));
+            }
             branches.push(branch);
         }
         loop {
@@ -180,7 +233,10 @@ impl Parser<'_, '_> {
             let declared = branches.iter().map(|b| b.declared).max().unwrap_or(0);
             let joined = branches
                 .iter()
-                .all(|b| b.clean && b.at == far && b.declared == declared);
+                .all(|b| b.clean && b.at == far && b.declared == declared)
+                // A token read ahead was read by the rules of its group. The
+                // parser may only go on with it when all groups read the same.
+                && branches.windows(2).all(|pair| pair[0].buf == pair[1].buf);
             if joined || branches.iter().all(|b| b.done) {
                 break;
             }
@@ -189,15 +245,17 @@ impl Parser<'_, '_> {
                 break;
             };
             self.enter(mark, behind);
-            self.advance(mark, behind, stop, nested)?;
+            let dialects = behind.dialects;
+            if let Err(error) = self.advance(mark, behind, stop, nested) {
+                return Err(self.hand_up(mark, &groups, dialects, error));
+            }
         }
         let far = branches.iter().map(|b| b.at).max().unwrap_or(0);
         if nested && branches.iter().any(|b| b.at != far) {
             // The groups end the list at different places: the element around
             // it has to be read per group.
             self.rewind(mark);
-            self.lex
-                .set_split(branches.iter().map(|b| b.dialects).collect());
+            self.lex.set_split(groups);
             return Err(LexError::DialectSplit);
         }
         let more = branches.iter().any(|b| !b.done);
@@ -219,14 +277,26 @@ impl Parser<'_, '_> {
             }
         }
         self.lex.set_dialects(outer);
-        join(programs, outer, out);
+        join(programs, out);
         Ok(more)
     }
 }
 
+/// Whether `parts` are non-empty, disjoint and together `whole`.
+fn partitions(parts: &[DialectSet], whole: DialectSet) -> bool {
+    let mut seen = DialectSet::EMPTY;
+    for part in parts {
+        if part.is_empty() || !seen.intersection(*part).is_empty() {
+            return false;
+        }
+        seen = seen.union(*part);
+    }
+    seen == whole
+}
+
 /// Appends what the groups read: the lists themselves when they agree, else
 /// one list holding an [`Alt`].
-fn join(mut programs: Vec<(DialectSet, Program)>, outer: DialectSet, out: &mut Vec<List>) {
+fn join(mut programs: Vec<(DialectSet, Program)>, out: &mut Vec<List>) {
     if programs.len() == 1 {
         if let Some((_, program)) = programs.pop() {
             out.extend(program.lists);
@@ -236,12 +306,6 @@ fn join(mut programs: Vec<(DialectSet, Program)>, outer: DialectSet, out: &mut V
     let start = programs.iter().map(|(_, p)| p.span.start).min();
     let end = programs.iter().map(|(_, p)| p.span.end).max();
     let span = Span::new(start.unwrap_or(0), end.unwrap_or(0));
-    debug_assert_eq!(
-        programs
-            .iter()
-            .fold(DialectSet::EMPTY, |all, (set, _)| all.union(*set)),
-        outer
-    );
     out.push(List {
         span,
         first: Pipeline {

@@ -16,8 +16,10 @@ fn splice(lists: &mut Vec<List>, keep: DialectSet) {
     let old = std::mem::take(lists);
     for mut list in old {
         if let [Command::Alt(alt)] = list.first.commands.as_mut_slice() {
-            alt.branches
-                .retain(|(set, _)| !set.intersection(keep).is_empty());
+            alt.branches.retain_mut(|(set, _)| {
+                *set = set.intersection(keep);
+                !set.is_empty()
+            });
             if let [(_, only)] = alt.branches.as_mut_slice() {
                 let mut inner = std::mem::take(&mut only.lists);
                 splice(&mut inner, keep);
@@ -58,6 +60,19 @@ pub(crate) fn restrict(program: &Program, keep: DialectSet) -> Program {
     let mut copy = program.clone();
     restrict_in_place(&mut copy, keep);
     copy
+}
+
+/// Restricts the trees inside `word` to the dialects in `keep`.
+pub(crate) fn restrict_word(word: &mut Word, keep: DialectSet) {
+    let mut span = |_: &mut Span| {};
+    let mut redirect = |_: &mut Redirect| {};
+    Walker {
+        span: &mut span,
+        redirect: &mut redirect,
+        into_words: true,
+        keep: Some(keep),
+    }
+    .word(word);
 }
 
 fn restrict_in_place(program: &mut Program, keep: DialectSet) {
