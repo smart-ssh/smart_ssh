@@ -6,14 +6,13 @@ use crate::orchestration::proposal_base::{ProposalBase, ReadTarget};
 /// `stat` size (where the server reports one) and modification time of a
 /// write target, as the write flow read them.
 type StatRead = (Option<u64>, Option<chrono::DateTime<chrono::Utc>>);
-use uuid::Uuid;
 
 use super::approval::{ActionRun, ApprovedFileWrite, AutoScope};
 
 use ssh_manager_core::ai::{fence_untrusted, ChatMessage, MessageContent, Role, UntrustedKind};
 use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
-use ssh_manager_core::ssh::elevated::{sh_command_with_data_args, shell_single_quote};
+use ssh_manager_core::ssh::elevated::shell_single_quote;
 use ssh_manager_core::ssh::{CommandOutput, SshError};
 
 use crate::events::{emit_chat_action_result, ActionResultPayload, EventEmitter, PreviousFile};
@@ -513,6 +512,10 @@ async fn write_via_sftp_with_backup(
     if let Some(backup) = &backup_path {
         let mut guard = session.lock_sftp().await;
         let sftp = guard.sftp_or_err()?;
+        // Issue #2110: the backup is the first step that writes.
+        if location::moved(sftp, path, reviewed).await {
+            return Ok(WriteStep::BaseChanged);
+        }
         backed_up = Some(copy_to_backup(sftp, path, backup).await?);
     }
     let (bytes_before, sha256_before) = match backed_up {
@@ -527,26 +530,46 @@ async fn write_via_sftp_with_backup(
         size: stat.0,
         modified: stat.1,
     }) {
-        if let Some(backup) = &backup_path {
-            // Nothing is replaced, so the copy that was just made is not
-            // needed; best effort, the refusal is what matters.
-            let mut guard = session.lock_sftp().await;
-            if let Some(sftp) = guard.sftp() {
-                let _ = sftp.remove(backup).await;
-            }
-        }
+        remove_unused_backup(session, backup_path.as_deref()).await;
         return Ok(WriteStep::BaseChanged);
     }
 
     let mut guard = session.lock_sftp().await;
     let sftp = guard.sftp_or_err()?;
-    sftp.write_file(path, content.as_bytes()).await?;
+    if location::moved(sftp, path, reviewed).await {
+        drop(guard);
+        remove_unused_backup(session, backup_path.as_deref()).await;
+        return Ok(WriteStep::BaseChanged);
+    }
+    match reviewed.create_target(path) {
+        // Reviewed as absent: whatever appeared at the name since is kept.
+        Some(target) => match sftp.create_file_exclusive_writer(target).await {
+            Ok(mut writer) => {
+                writer.write(0, content.as_bytes()).await?;
+                writer.finish().await?;
+            }
+            Err(SshError::SftpAlreadyExists(_)) => return Ok(WriteStep::BaseChanged),
+            Err(e) => return Err(e),
+        },
+        None => sftp.write_file(path, content.as_bytes()).await?,
+    }
 
     Ok(WriteStep::Written(WriteDone {
         backup_path,
         sha256_before,
         bytes_before,
     }))
+}
+
+/// Nothing is replaced, so a backup just made is not needed; best effort, the
+/// refusal is what matters.
+async fn remove_unused_backup(session: &Session, backup: Option<&str>) {
+    if let Some(backup) = backup {
+        let mut guard = session.lock_sftp().await;
+        if let Some(sftp) = guard.sftp() {
+            let _ = sftp.remove(backup).await;
+        }
+    }
 }
 
 /// Führt `command` mit dem hinterlegten Sudo-Passwort über Stdin aus (Spec
@@ -609,161 +632,13 @@ fn backup_size_mismatch(path: &str) -> SshError {
     ))
 }
 
+mod location;
 mod sudo_backup;
+mod sudo_create;
+mod sudo_fallback;
 #[cfg(test)]
 mod tests_base;
-use sudo_backup::copy_to_backup_via_sudo;
-
-/// Spec 0020, Abschnitt 4.3: Sudo-Rechte-Fallback, nachdem der reguläre
-/// SFTP-Schreibversuch mit `SftpPermissionDenied` gescheitert ist. Das
-/// Backup (falls die Datei existiert) läuft hier ebenfalls privilegiert
-/// (`copy_to_backup_via_sudo`, Punkt 4) statt per SFTP-Lesen+Schreiben — ein
-/// erneuter SFTP-Leseversuch würde mit derselben Rechte-Einschränkung scheitern wie
-/// der ursprüngliche Schreibversuch, SFTP kennt zudem kein eigenes
-/// "Kopieren".
-///
-/// Before the backup, the fallback reads the old file over SFTP (if readable),
-/// bounded to its `stat` size, to compute the "before" hash; if it yields more
-/// bytes, the whole write aborts with `SftpBackupSizeMismatch` before any
-/// `sudo` command runs, and the file stays unchanged. The reviewed identity is
-/// compared with that read first and again with the backup copy (hash, else
-/// size and modification time) right before `install`; a difference returns
-/// `WriteStep::BaseChanged` and nothing is replaced.
-#[allow(clippy::too_many_arguments)]
-async fn write_via_sudo_fallback(
-    approval: &ApprovedFileWrite,
-    session: &Session,
-    path: &str,
-    content: &str,
-    existed: bool,
-    old_mode: Option<u32>,
-    old_size: Option<u64>,
-    password: &secrecy::SecretString,
-    stat: StatRead,
-    reviewed: &ProposalBase,
-) -> Result<WriteStep, SshError> {
-    // The commands below carry the paths as octal digits (see
-    // `sh_command_with_data_args`), which every login shell reads the same
-    // way; only a NUL byte cannot be passed on.
-    if path.contains('\0') {
-        return Err(SshError::ChannelError(
-            "Der Pfad enthält ein NUL-Zeichen; erhöhtes Schreiben ist dafür nicht möglich".into(),
-        ));
-    }
-    let backup_path = if existed {
-        Some(backup_path_for(path))
-    } else {
-        None
-    };
-
-    // "Before" hash: only when the old content is readable over SFTP (e.g. a
-    // 0644 root file); `None` when the read is denied or fails. A file larger
-    // than its `stat` size aborts before `cp`; the copy itself is bounded by
-    // `old_size` as well, for files that are unreadable here or grow later.
-    let mut sha256_before = None;
-    if existed {
-        let mut guard = session.lock_sftp().await;
-        if let Some(sftp) = guard.sftp() {
-            match hash_old_content(sftp, path, old_size.unwrap_or(0)).await {
-                OldContentHash::Hash(hash) => sha256_before = Some(hash),
-                OldContentHash::Unreadable => {}
-                OldContentHash::Exceeded => {
-                    return Err(backup_size_mismatch(path));
-                }
-            }
-        }
-    }
-
-    // Issue #2110: what could be read so far is compared with the reviewed
-    // content before anything is copied or installed.
-    fn read(existed: bool, sha256: Option<&str>, (size, modified): StatRead) -> ReadTarget<'_> {
-        ReadTarget {
-            existed,
-            sha256,
-            size,
-            modified,
-        }
-    }
-    if reviewed.differs_from_read(&read(existed, sha256_before.as_deref(), stat)) {
-        return Ok(WriteStep::BaseChanged);
-    }
-
-    if let Some(backup) = &backup_path {
-        copy_to_backup_via_sudo(approval, session, path, backup, old_size, password).await?;
-        // The copy is the last look at the old content, taken by root: its
-        // hash (where SFTP can read it) and its `stat` (`cp -p` keeps size and
-        // modification time) are compared with the reviewed identity right
-        // before `install`. A reviewed hash that the copy cannot confirm stops
-        // the write; without one, the copy's size and modification time must
-        // match the reviewed ones, so a root-only file that changed after
-        // the write flow's `stat` is caught too. A copy that reports no
-        // modification time although the reviewed file had one is refused;
-        // when neither side has one, only the sizes are compared.
-        let (copy_hash, copy_stat) = {
-            let mut guard = session.lock_sftp().await;
-            match guard.sftp() {
-                Some(sftp) => {
-                    let hash = match hash_old_content(sftp, backup, old_size.unwrap_or(0)).await {
-                        OldContentHash::Hash(hash) => Some(hash),
-                        OldContentHash::Unreadable | OldContentHash::Exceeded => None,
-                    };
-                    let copy_stat: StatRead = match sftp.stat(backup).await {
-                        Ok(entry) => (entry.size_reported.then_some(entry.size), entry.modified),
-                        Err(_) => (None, None),
-                    };
-                    (hash, copy_stat)
-                }
-                None => (None, (None, None)),
-            }
-        };
-        if reviewed.differs_from_read(&read(existed, copy_hash.as_deref(), copy_stat)) {
-            // Nothing is replaced: best effort to drop the copy just made.
-            let _ = sudo_backup::remove_via_sudo(approval, session, backup, password).await;
-            return Ok(WriteStep::BaseChanged);
-        }
-    }
-
-    // `install -m` statt `mv`, um Rechte/Eigentümer des Ziels in einem
-    // Schritt korrekt zu setzen, statt sie vom Temp-File zu erben (Spec
-    // 0020, Abschnitt 4.3, Punkt 3) — Default 0o644 für eine neue Datei
-    // ohne bekannten alten Modus.
-    let mode = old_mode.unwrap_or(0o644) & 0o7777;
-
-    // Temp-Datei im Home-Verzeichnis des Login-Users über SFTP schreiben —
-    // relativer Pfad (kein führender `/`), SFTP-Server lösen relative
-    // Pfade konventionell relativ zum Home-Verzeichnis auf.
-    let temp_name = format!(".smartssh-tmp-{}", Uuid::new_v4());
-    {
-        let mut guard = session.lock_sftp().await;
-        let sftp = guard.sftp_or_err()?;
-        sftp.write_file(&temp_name, content.as_bytes())
-            .await
-            .map_err(|e| {
-                SshError::ChannelError(format!("Temp-Datei konnte nicht angelegt werden: {e}"))
-            })?;
-    }
-
-    let install_cmd = sh_command_with_data_args(
-        &format!("sudo -S install -m {mode:o} -- \"$1\" \"$2\""),
-        &[&temp_name, path],
-    );
-    let install_result = execute_privileged(approval, session, &install_cmd, password).await;
-
-    // Temp-Datei aufräumen, unabhängig vom Ergebnis des `install`-Aufrufs.
-    {
-        let mut guard = session.lock_sftp().await;
-        if let Some(sftp) = guard.sftp() {
-            let _ = sftp.remove(&temp_name).await;
-        }
-    }
-
-    install_result?;
-    Ok(WriteStep::Written(WriteDone {
-        backup_path,
-        sha256_before,
-        bytes_before: old_size,
-    }))
-}
+use sudo_fallback::write_via_sudo_fallback;
 
 /// Spec 0020, Abschnitt 4.2/4.3: kompletter Schreib-Ablauf — regulärer
 /// SFTP-Versuch zuerst, bei fehlenden Rechten (und **nur** dann) Sudo-

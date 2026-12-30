@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ssh_manager_core::audit::LedgerSource;
 use ssh_manager_core::ssh::SshError;
 
+use super::location::resolve_location;
 use super::{ensure_sftp_open, hash_old_content, OldContentHash, Session, MAX_PREVIEW_FILE_BYTES};
 use crate::events::EventEmitter;
 use crate::orchestration::action_exec::emit_action_error;
@@ -29,9 +30,12 @@ pub(crate) async fn read_file_base(session: &Session, path: &str) -> ProposalBas
     let Some(sftp) = guard.sftp() else {
         return ProposalBase::Unknown;
     };
+    // Before the content: what is read below is then never older than the
+    // recorded location.
+    let location = resolve_location(sftp, path).await;
     let entry = match sftp.stat(path).await {
         Ok(entry) => entry,
-        Err(SshError::SftpNoSuchFile(_)) => return ProposalBase::FileAbsent,
+        Err(SshError::SftpNoSuchFile(_)) => return ProposalBase::FileAbsent { location },
         Err(_) => return ProposalBase::Unknown,
     };
     let size = entry.size_reported.then_some(entry.size);
@@ -48,6 +52,7 @@ pub(crate) async fn read_file_base(session: &Session, path: &str) -> ProposalBas
         size,
         modified: entry.modified,
         sha256,
+        location,
     })
 }
 
@@ -62,15 +67,25 @@ pub(crate) async fn check_file_base(
     if matches!(reviewed, ProposalBase::Unknown) {
         return BaseCheck::NotVerifiable;
     }
-    match (reviewed, read_file_base(session, path).await) {
+    let now = read_file_base(session, path).await;
+    // The same content somewhere else is not the reviewed file.
+    if reviewed.location().is_some() && reviewed.location() != now.location() {
+        return BaseCheck::Changed;
+    }
+    let check = match (reviewed, now) {
         // A base was read when the write was proposed: a target that cannot
         // be read now is not shown to be the same, so the write stops.
         (_, ProposalBase::Unknown) => BaseCheck::Changed,
-        (ProposalBase::FileAbsent, ProposalBase::FileAbsent) => BaseCheck::Unchanged,
+        (ProposalBase::FileAbsent { .. }, ProposalBase::FileAbsent { .. }) => BaseCheck::Unchanged,
         (ProposalBase::File(before), ProposalBase::File(now)) => before.compare(&now),
         // Created, deleted or no longer a file since the review.
         _ => BaseCheck::Changed,
+    };
+    // Without a reviewed location nothing shows it is the same file.
+    if check == BaseCheck::Unchanged && reviewed.location().is_none() {
+        return BaseCheck::NotVerifiable;
     }
+    check
 }
 
 /// The check before an approved write. `Err(handled)` when the file changed

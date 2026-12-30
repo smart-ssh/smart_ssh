@@ -193,6 +193,60 @@ async fn test_unchanged_file_is_written_as_before() {
     assert_eq!(sftp.file_content(PATH), Some(b"new".to_vec()));
 }
 
+/// A file beside the target, so that the folders above it exist.
+fn sftp_with_folders() -> MockSftpSession {
+    MockSftpSession::new().with_file("/home/deploy/other", b"x".to_vec())
+}
+
+/// The same content and size, but the folder now is a link: the write would
+/// land in a file nobody reviewed. Only the location can tell.
+#[tokio::test]
+async fn test_file_behind_a_swapped_link_is_not_written() {
+    let sftp = sftp_with_folders().with_file(PATH, b"old".to_vec());
+    let session = write_session(&sftp);
+    let events = run_with_change(&session, &InMemoryProfileStore::default(), || async {
+        sftp.replace_with_link("/home/deploy", "/srv/elsewhere");
+    })
+    .await;
+    assert_eq!(
+        error_event(&events).unwrap_or_else(|| panic!("a refusal: {events:?}"))["code"],
+        "ACTION_BASE_CHANGED_FILE"
+    );
+    assert_eq!(sftp.file_content(PATH), Some(b"old".to_vec()));
+    assert!(
+        !sftp.calls().iter().any(|c| c.starts_with("write_file")),
+        "{:?}",
+        sftp.calls()
+    );
+}
+
+#[tokio::test]
+async fn test_absent_file_behind_a_new_link_is_not_created() {
+    let sftp = sftp_with_folders();
+    let session = write_session(&sftp);
+    let events = run_with_change(&session, &InMemoryProfileStore::default(), || async {
+        sftp.replace_with_link("/home/deploy", "/srv/elsewhere");
+    })
+    .await;
+    assert_eq!(
+        error_event(&events).unwrap_or_else(|| panic!("a refusal: {events:?}"))["code"],
+        "ACTION_BASE_CHANGED_FILE"
+    );
+    assert_eq!(sftp.paths(), vec!["/home/deploy/other".to_string()]);
+}
+
+/// A link that was there when the write was proposed is no change.
+#[tokio::test]
+async fn test_file_behind_an_unchanged_link_is_written() {
+    let sftp = sftp_with_folders()
+        .with_file(PATH, b"old".to_vec())
+        .with_link("/home", "/data/home");
+    let session = write_session(&sftp);
+    let events = run_with_change(&session, &InMemoryProfileStore::default(), || async {}).await;
+    assert!(error_event(&events).is_none(), "{events:?}");
+    assert_eq!(sftp.file_content(PATH), Some(b"new".to_vec()));
+}
+
 fn note_session() -> (Session, InMemoryProfileStore, ServerId) {
     let session = test_session_allowing_everything(
         vec![

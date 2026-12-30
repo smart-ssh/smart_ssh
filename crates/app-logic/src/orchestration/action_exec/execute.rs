@@ -61,7 +61,8 @@ pub(super) async fn execute_action(
         }
         ApprovedAction::FileWrite(approved) => {
             return ActionRun::Finished(
-                execute_write_remote_file(
+                // Boxed: the write flow is by far the largest branch.
+                Box::pin(execute_write_remote_file(
                     session,
                     session_id,
                     action_id,
@@ -72,7 +73,7 @@ pub(super) async fn execute_action(
                     sudo_fallback_announced,
                     ledger_source,
                     earlier_rejection,
-                )
+                ))
                 .await,
             );
         }

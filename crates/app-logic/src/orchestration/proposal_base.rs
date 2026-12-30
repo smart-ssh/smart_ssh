@@ -25,6 +25,8 @@ pub(crate) struct FileIdentity {
     /// SHA-256 (hex) of the content; `None` where it is not readable (e.g. a
     /// root-only file over SFTP) or larger than the preview cap.
     pub(crate) sha256: Option<String>,
+    /// Where the path resolved to; `None` where that cannot be told.
+    pub(crate) location: Option<String>,
 }
 
 impl FileIdentity {
@@ -74,7 +76,10 @@ pub(crate) enum ProposalBase {
     #[default]
     Unknown,
     /// The file did not exist.
-    FileAbsent,
+    FileAbsent {
+        /// Where the path resolved to, as for [`FileIdentity::location`].
+        location: Option<String>,
+    },
     /// The file as `stat` and, where readable, its content hash reported it.
     File(FileIdentity),
     /// The note the update was proposed for: the resolved target and the
@@ -83,6 +88,24 @@ pub(crate) enum ProposalBase {
 }
 
 impl ProposalBase {
+    /// Where a file write's path resolved to when it was reviewed.
+    pub(crate) fn location(&self) -> Option<&str> {
+        match self {
+            Self::FileAbsent { location } => location.as_deref(),
+            Self::File(file) => file.location.as_deref(),
+            Self::Unknown | Self::Note { .. } => None,
+        }
+    }
+
+    /// The name to create exclusively when the reviewed file did not exist:
+    /// the reviewed location, else `path`.
+    pub(crate) fn create_target<'a>(&'a self, path: &'a str) -> Option<&'a str> {
+        match self {
+            Self::FileAbsent { location } => Some(location.as_deref().unwrap_or(path)),
+            _ => None,
+        }
+    }
+
     /// Whether the file the write path just read differs from what the user
     /// reviewed. A reviewed hash needs a hash of the bytes just read (none is
     /// a difference); without a reviewed hash the `stat` size and modification
@@ -90,7 +113,7 @@ impl ProposalBase {
     /// is not a difference (see [`BaseCheck::NotVerifiable`]).
     pub(crate) fn differs_from_read(&self, read: &ReadTarget<'_>) -> bool {
         match self {
-            Self::FileAbsent => read.existed,
+            Self::FileAbsent { .. } => read.existed,
             Self::File(reviewed) => {
                 if !read.existed {
                     return true;
@@ -173,6 +196,7 @@ mod tests {
             size,
             modified: None,
             sha256: sha.map(str::to_string),
+            location: None,
         }
     }
 
@@ -230,8 +254,11 @@ mod tests {
         assert!(file.differs_from_read(&read(false, None, None)));
         // A reviewed hash is not confirmed by a read without one.
         assert!(file.differs_from_read(&read(true, None, Some(3))));
-        assert!(ProposalBase::FileAbsent.differs_from_read(&read(true, None, None)));
-        assert!(!ProposalBase::FileAbsent.differs_from_read(&read(false, None, None)));
+        assert!(
+            ProposalBase::FileAbsent { location: None }.differs_from_read(&read(true, None, None))
+        );
+        assert!(!ProposalBase::FileAbsent { location: None }
+            .differs_from_read(&read(false, None, None)));
         assert!(!ProposalBase::Unknown.differs_from_read(&read(true, Some("bb"), Some(3))));
     }
 

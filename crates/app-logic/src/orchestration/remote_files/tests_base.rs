@@ -20,6 +20,7 @@ async fn test_write_path_refuses_content_that_differs_from_the_reviewed_one() {
             size: Some(content.len() as u64),
             modified: None,
             sha256: Some(sha256_hex(content)),
+            location: None,
         })
     };
     let step = write_via_sftp_with_backup(
@@ -64,6 +65,7 @@ async fn test_sudo_path_refuses_content_that_differs_from_the_reviewed_one() {
         size: Some(3),
         modified: None,
         sha256: Some(sha256_hex(b"was")),
+        location: None,
     });
     let approval = ApprovedFileWrite::new("/f".into(), "new".into(), EvaluatedOutgoing::default());
     let step = write_via_sudo_fallback(
@@ -127,6 +129,7 @@ async fn test_sudo_path_compares_stat_and_refuses_an_unconfirmed_hash() {
             size: Some(size),
             modified,
             sha256: None,
+            location: None,
         })
     };
     let step = run(size_only(3, None), (Some(4), None)).await;
@@ -138,6 +141,7 @@ async fn test_sudo_path_compares_stat_and_refuses_an_unconfirmed_hash() {
         size: Some(3),
         modified: None,
         sha256: Some(sha256_hex(b"old")),
+        location: None,
     });
     let step = run(hashed, (Some(3), None)).await;
     assert!(
@@ -161,6 +165,7 @@ async fn test_write_path_compares_stat_when_nothing_was_hashed_at_review() {
         size: Some(3),
         modified: None,
         sha256: None,
+        location: None,
     });
     for stat in [
         (Some(4), None),
@@ -213,6 +218,7 @@ async fn test_sudo_path_refuses_when_the_backup_copy_does_not_confirm_the_hash()
         size: Some(3),
         modified: None,
         sha256: Some(sha256_hex(b"old")),
+        location: None,
     });
     let approval = ApprovedFileWrite::new("/f".into(), "new".into(), EvaluatedOutgoing::default());
     let step = write_via_sudo_fallback(
@@ -311,6 +317,7 @@ async fn test_sudo_path_refuses_a_readable_copy_with_different_bytes() {
         size: Some(3),
         modified: None,
         sha256: Some(sha256_hex(b"old")),
+        location: None,
     });
     let (step, sent) =
         sudo_write_with_copy(reviewed, (Some(3), None), Some(b"old"), (b"xyz", None)).await;
@@ -324,6 +331,7 @@ async fn test_sudo_path_refuses_a_readable_copy_with_different_bytes() {
         size: Some(3),
         modified: None,
         sha256: Some(sha256_hex(b"old")),
+        location: None,
     });
     let (step, sent) =
         sudo_write_with_copy(reviewed, (Some(3), None), Some(b"old"), (b"old", None)).await;
@@ -347,6 +355,7 @@ async fn test_sudo_path_compares_the_copys_stat_when_nothing_was_hashed() {
             size: Some(3),
             modified: Some(t0),
             sha256: None,
+            location: None,
         })
     };
     let stat = (Some(3), Some(t0));

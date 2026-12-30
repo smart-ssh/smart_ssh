@@ -480,6 +480,15 @@ impl MockSftpSession {
         self
     }
 
+    /// Issue #2110: the entry at `path` turns into a link to `target`, as when
+    /// somebody swaps it. `stat` and reads of paths through it keep answering
+    /// from the stored files (the mock does not follow links).
+    pub fn replace_with_link(&self, path: &str, target: &str) {
+        lock_tolerating_poison(&self.inner)
+            .links
+            .insert(path.to_string(), target.to_string());
+    }
+
     /// Spec 0054, part 3: `real_path` returns `canonical` for `path`
     /// (otherwise it reports "unsupported" like the trait default).
     pub fn with_real_path(self, path: impl Into<String>, canonical: impl Into<String>) -> Self {
@@ -997,6 +1006,9 @@ impl SftpSession for MockSftpSession {
         }
         if let Some(answer) = inner.lstat_rules.iter().find_map(|rule| rule(path)) {
             return answer;
+        }
+        if inner.links.contains_key(path) {
+            return Ok(lstat_entry(path, false, true));
         }
         // A folder that holds a stored entry exists, as on a real server.
         let prefix = format!("{}/", path.trim_end_matches('/'));

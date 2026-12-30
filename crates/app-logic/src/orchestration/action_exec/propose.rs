@@ -141,7 +141,7 @@ pub(crate) async fn handle_action_proposed(
     // Issue #2110: read the target's identity BEFORE the preview is read, so a
     // change in between can only refuse the write, never slip through.
     if !matches!(escalated.decision, Decision::Deny { .. }) {
-        evaluated.base = base_for_action(ctx.session, ctx.profile_store, &action).await;
+        evaluated.base = Box::pin(base_for_action(ctx.session, ctx.profile_store, &action)).await;
     }
 
     let proposed_payload = announce_proposal(
@@ -812,7 +812,7 @@ async fn run_approved(
     if let Some((source, content, action_id)) = up_front {
         emit_activity_event(ctx.session, source, content, Some(action_id)).await;
     }
-    let run = execute_action(
+    let run = Box::pin(execute_action(
         ctx.session,
         ctx.session_id,
         ctx.action_id,
@@ -828,7 +828,7 @@ async fn run_approved(
         uses_password,
         ctx.is_mcp(),
         ctx.earlier_rejection,
-    )
+    ))
     .await;
     let ActionRun::Finished(executed) = run else {
         // Nothing was sent. A Stop during the lock wait still means "run

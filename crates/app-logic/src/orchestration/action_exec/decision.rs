@@ -219,7 +219,7 @@ impl DecisionEnv<'_> {
         evaluated: EvaluatedOutgoing,
         source: LedgerSource,
     ) -> bool {
-        execute_action(
+        Box::pin(execute_action(
             self.session,
             self.session_id,
             self.action_id,
@@ -231,8 +231,7 @@ impl DecisionEnv<'_> {
             self.sudo_fallback_announced,
             matches!(self.origin, ActionOrigin::Mcp { .. }),
             self.earlier_rejection,
-        )
-        .await
+        )).await
         // A user-approved action carries no scope, so it cannot be lost.
         .finished()
     }
