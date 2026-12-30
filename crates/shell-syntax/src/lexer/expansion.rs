@@ -4,7 +4,7 @@ use super::list::Closer;
 use super::word::{part, push_literal};
 use super::{Lexer, Res};
 use crate::ast::Program;
-use crate::dialect::{Divergence, Reading};
+use crate::dialect::{readings, Divergence, Reading};
 use crate::span::Span;
 use crate::token::{
     hides_arithmetic_code, LexError, ParamOp, ParamOpKind, ParamPrefix, Parameter, PartKind,
@@ -35,6 +35,15 @@ impl Ctx {
     }
 }
 
+/// Whether `part` holds no tree of its own.
+fn is_text(part: &WordPart) -> bool {
+    match &part.kind {
+        PartKind::Literal | PartKind::Escape | PartKind::LineContinuation => true,
+        PartKind::Parameter(parameter) => parameter.subscript.is_none() && parameter.arg.is_empty(),
+        _ => false,
+    }
+}
+
 /// The extension a `$` before `next` starts in `ctx`, when a shell without it
 /// reads the `$` as text.
 fn dollar_extension(next: Option<u8>, ctx: Ctx) -> Option<Divergence> {
@@ -58,6 +67,9 @@ impl Lexer<'_> {
             return Err(LexError::LineContinuation);
         }
         if let Some(point) = dollar_extension(next, ctx) {
+            if self.alternative_quote(point, parts)? {
+                return Ok(());
+            }
             if self.variant(point)? == Reading::Plain {
                 // Only the `$` is text; what follows is read as usual.
                 self.bump();
@@ -121,6 +133,61 @@ impl Lexer<'_> {
         };
         parts.push(read);
         Ok(())
+    }
+
+    /// `$'…'` and `$"…"` end at the same place for the shells with and
+    /// without them (unless `$'…'` holds an escaped quote), so where the
+    /// dialects disagree the word holds both readings and nothing around it is
+    /// read again. `false` when there is nothing to do here: the dialects
+    /// agree, the point is another one, the quote is escaped, or a `$"…"` holds
+    /// an expansion whose
+    /// tree the two readings would each have to copy, which doubles with every
+    /// level of nesting; the element is then read per group.
+    fn alternative_quote(&mut self, point: Divergence, parts: &mut Vec<WordPart>) -> Res<bool> {
+        let locale = point == Divergence::LocaleQuote;
+        if !(locale || point == Divergence::AnsiCQuote) || self.parse.is_none() {
+            return Ok(false);
+        }
+        let groups: Vec<_> = readings(point, self.dialects).collect();
+        if groups.len() < 2 {
+            return Ok(false);
+        }
+        let start = self.pos;
+        let dollar = part(PartKind::Literal, start, start + 1);
+        let (extended, plain) = if locale {
+            let extended = self.nested(|lexer| lexer.double_quoted(true))?;
+            let PartKind::LocaleQuoted(inner) = &extended.kind else {
+                return Err(LexError::AmbiguousConstruct);
+            };
+            if !inner.iter().all(is_text) {
+                self.pos = start;
+                return Ok(false);
+            }
+            let kind = PartKind::DoubleQuoted(inner.clone());
+            let quoted = part(kind, start + 1, self.pos);
+            (extended, quoted)
+        } else {
+            // With an escaped quote only the shells without `$'…'` read on:
+            // that needs a branch of its own.
+            let Ok(extended) = self.ansi_c_quoted() else {
+                self.pos = start;
+                return Ok(false);
+            };
+            let quoted = part(PartKind::SingleQuoted, start + 1, self.pos);
+            (extended, quoted)
+        };
+        let branches = groups
+            .into_iter()
+            .map(|(set, reading)| {
+                let read = match reading {
+                    Reading::Extension => vec![extended.clone()],
+                    _ => vec![dollar.clone(), plain.clone()],
+                };
+                (set, read)
+            })
+            .collect();
+        parts.push(part(PartKind::Alternative(branches), start, self.pos));
+        Ok(true)
     }
 
     fn simple_parameter(&self, start: usize, name: usize) -> WordPart {

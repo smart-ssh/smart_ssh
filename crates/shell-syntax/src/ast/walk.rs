@@ -31,6 +31,24 @@ fn splice(lists: &mut Vec<List>, keep: DialectSet) {
     }
 }
 
+/// [`splice`] for the alternatives among the parts of a word.
+fn narrow_alternatives(parts: &mut Vec<WordPart>, keep: DialectSet) {
+    let old = std::mem::take(parts);
+    for mut part in old {
+        if let PartKind::Alternative(branches) = &mut part.kind {
+            branches.retain_mut(|(set, _)| {
+                *set = set.intersection(keep);
+                !set.is_empty()
+            });
+            if let [(_, only)] = branches.as_mut_slice() {
+                parts.append(only);
+                continue;
+            }
+        }
+        parts.push(part);
+    }
+}
+
 struct Walker<'a> {
     span: &'a mut dyn FnMut(&mut Span),
     redirect: &'a mut dyn FnMut(&mut Redirect),
@@ -300,9 +318,12 @@ impl Walker<'_> {
         self.parts(&mut word.parts);
     }
 
-    fn parts(&mut self, parts: &mut [WordPart]) {
+    fn parts(&mut self, parts: &mut Vec<WordPart>) {
         if !self.into_words {
             return;
+        }
+        if let Some(keep) = self.keep {
+            narrow_alternatives(parts, keep);
         }
         for part in parts {
             (self.span)(&mut part.span);
@@ -310,6 +331,11 @@ impl Walker<'_> {
                 PartKind::DoubleQuoted(inner)
                 | PartKind::LocaleQuoted(inner)
                 | PartKind::Arithmetic(inner) => self.parts(inner),
+                PartKind::Alternative(branches) => {
+                    for (_, read) in branches {
+                        self.parts(read);
+                    }
+                }
                 PartKind::Parameter(parameter) => {
                     (self.span)(&mut parameter.name);
                     if let Some(subscript) = &mut parameter.subscript {

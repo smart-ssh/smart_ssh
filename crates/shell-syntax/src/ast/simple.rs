@@ -230,6 +230,14 @@ impl<'a> Collector<'a> {
                 PartKind::DoubleQuoted(inner)
                 | PartKind::LocaleQuoted(inner)
                 | PartKind::Arithmetic(inner) => self.parts(inner),
+                PartKind::Alternative(branches) => {
+                    let outer = self.dialects;
+                    for (dialects, read) in branches {
+                        self.dialects = outer.intersection(*dialects);
+                        self.parts(read);
+                    }
+                    self.dialects = outer;
+                }
                 PartKind::Parameter(parameter) => {
                     if let Some(subscript) = &parameter.subscript {
                         self.parts(subscript);

@@ -5,6 +5,7 @@
 //! between them cover the input exactly.
 
 use crate::ast::Program;
+use crate::dialect::DialectSet;
 use crate::Span;
 
 /// One token of the command text.
@@ -72,6 +73,11 @@ pub enum PartKind {
     DoubleQuoted(Vec<WordPart>),
     /// `$'…'`.
     AnsiCQuoted,
+    /// A stretch of a word that the dialects read differently without ending
+    /// it elsewhere (ADR 0192): one list of parts per reading, each with the
+    /// same span. The sets partition the set of the enclosing program. Only the
+    /// parser returns it.
+    Alternative(Vec<(DialectSet, Vec<WordPart>)>),
     /// `$"…"` with the parts inside.
     LocaleQuoted(Vec<WordPart>),
     /// A backslash and the character it escapes.
@@ -382,6 +388,9 @@ fn hides_code(parts: &[WordPart], input: &str, quoted: bool) -> bool {
         PartKind::Literal => quoted && part.span.slice(input).is_none_or(has_code_byte),
         // Refused when it was read, unless its text is plain itself.
         PartKind::Arithmetic(_) => false,
+        PartKind::Alternative(branches) => branches
+            .iter()
+            .any(|(_, parts)| hides_code(parts, input, quoted)),
         PartKind::LineContinuation
         | PartKind::Tilde
         | PartKind::Glob
@@ -411,6 +420,9 @@ pub(crate) fn expands_again(parts: &[WordPart], input: &str) -> bool {
             // Without the `$'` that opens it.
             .and_then(|text| text.get(2..))
             .is_none_or(|text| text.contains('\\') || holds_code(text)),
+        PartKind::Alternative(branches) => branches
+            .iter()
+            .any(|(_, parts)| expands_again(parts, input)),
         PartKind::Tilde | PartKind::LineContinuation => false,
         _ => true,
     })

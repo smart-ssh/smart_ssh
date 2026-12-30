@@ -26,9 +26,13 @@ dialect would duplicate every command and multiply with nesting.
   here-document body reaches it. The
   result is a `Command::Alt` that is the only command of a list, with one
   program per group. Groups that read the same lists are merged.
-- A difference inside a word (`$'…'`, `$[…]`, `{name}>`, an extended glob)
-  uses the same list-level node. There is no alternative node for a word part
-  or for a single command: one level keeps the forking in one place.
+- `$'…'` and `$"…"` end where the shells without them end the word, too. They
+  are a `PartKind::Alternative` inside the word, and nothing is read again.
+  Exceptions, which use the list-level node: an escaped quote in `$'…'` (the
+  word ends elsewhere) and an expansion other than a plain `$name` inside
+  `$"…"` (both readings would copy its tree, which doubles with every level).
+- Any other difference inside a word (`$[…]`, `{name}>`, an extended glob) uses
+  the list-level node. There is no alternative node for a single command.
 - A word with a part that a dialect refuses (process or function
   substitution, extended glob) is read to its end and then fails as a whole,
   so that the branches can join again.

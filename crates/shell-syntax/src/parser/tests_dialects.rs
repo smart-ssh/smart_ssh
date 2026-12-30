@@ -8,6 +8,7 @@
 use super::tests::at;
 use super::*;
 use crate::ast::{Command, Program};
+use crate::token::PartKind;
 use crate::DialectSet;
 
 const ALL: DialectSet = DialectSet::ALL_POSIX_LIKE;
@@ -21,15 +22,21 @@ fn parse_in(input: &str, dialects: DialectSet) -> Program {
 }
 
 fn alternatives(program: &Program) -> Vec<DialectSet> {
-    program
-        .lists
-        .iter()
-        .filter_map(|list| match list.first.commands.first() {
-            Some(Command::Alt(alt)) => Some(alt),
-            _ => None,
-        })
-        .flat_map(|alt| alt.branches.iter().map(|(set, _)| *set))
-        .collect()
+    let mut found = Vec::new();
+    for list in &program.lists {
+        match list.first.commands.first() {
+            Some(Command::Alt(alt)) => found.extend(alt.branches.iter().map(|(set, _)| *set)),
+            Some(Command::Simple(simple)) => {
+                for part in simple.words.iter().flat_map(|word| &word.parts) {
+                    if let PartKind::Alternative(branches) = &part.kind {
+                        found.extend(branches.iter().map(|(set, _)| *set));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    found
 }
 
 /// The text of every simple command `dialect` runs.
@@ -619,4 +626,26 @@ fn divergences_in_nested_bodies_are_linear() {
     ] {
         assert_linear(&format!("{}x &>f y{}", open.repeat(31), close.repeat(31)));
     }
+}
+
+/// The shells with and without the quoting end the word at the same place: the
+/// word holds both readings and the command is read once.
+#[test]
+fn a_quoting_difference_stays_inside_its_word() {
+    for input in ["a $'b' c; d", "a $\"b $c\" e; d", "a ${x:-$'b'} c; d"] {
+        let program = parse_in(input, ALL);
+        let text = format!("{program:?}");
+        assert!(text.contains("Alternative("), "{input:?}");
+        assert!(!text.contains("Alt("), "{input:?}");
+        assert_eq!(program.simple_commands().count(), 2, "{input:?}");
+        for dialect in crate::Dialect::ALL {
+            let only = DialectSet::only(dialect);
+            let narrowed = crate::ast::walk::restrict(&program, only);
+            assert_eq!(narrowed.lists, parse_in(input, only).lists, "{input:?}");
+        }
+    }
+    // The inner trees are not copied into both readings.
+    let program = parse_in("a $\"$(b)\"; d", ALL);
+    assert!(!format!("{program:?}").contains("Alternative("));
+    assert_eq!(alternatives(&program).len(), 2);
 }
