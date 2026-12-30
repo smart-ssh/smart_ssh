@@ -102,6 +102,14 @@ impl Lexer<'_> {
         Ok(hides_arithmetic_code(parts, self.input))
     }
 
+    /// Asks whether the dialects followed refuse the part at `point`; if so,
+    /// the word it is in is marked as refused.
+    pub(super) fn refused_part(&mut self, point: Divergence) -> Res<bool> {
+        let refused = self.variant(point)? == Reading::SyntaxError;
+        self.refused |= refused;
+        Ok(refused)
+    }
+
     /// [`Lexer::word`]. A word with a part the dialects being followed refuse
     /// is read to its end and then fails as a whole.
     pub(super) fn dialect_word(&mut self) -> Res<Word> {
@@ -158,14 +166,8 @@ impl Lexer<'_> {
     }
 
     pub(crate) fn restore(&mut self, to: &Checkpoint) {
-        self.pos = to.pos;
         self.pending.restore(to.pending);
-        self.heredoc_due = to.heredoc_due;
-        self.expect_delimiter = to.expect_delimiter;
-        self.redirect_end = to.redirect_end;
-        self.paren_seen = to.paren_seen;
-        self.subshells = to.subshells;
-        self.dialects = to.dialects;
+        self.restore_cursor(to);
         self.before_last = None;
     }
 

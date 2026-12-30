@@ -28,7 +28,7 @@
 //! `name=(…)` and `case (a)` and the compound commands in nested lists
 //! (ADR 0184); function substitutions `${ …; }` and `$[…]` are read as
 //! trees, too. A `(` glued to word text or outside a command position (except
-//! a plain extended glob group, read by the parser), and a `#` glued to a
+//! a plain extended glob group, which only the parser mode reads), and a `#` glued to a
 //! redirection operator stay refused. `&>` is refused by the tokenizer alone;
 //! for the parser it and the other points of [`crate::dialect`] are read per
 //! dialect.

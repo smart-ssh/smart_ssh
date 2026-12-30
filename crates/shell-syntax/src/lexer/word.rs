@@ -2,7 +2,7 @@
 
 use super::expansion::Ctx;
 use super::{Lexer, Res};
-use crate::dialect::{Divergence, Reading};
+use crate::dialect::Divergence;
 use crate::span::Span;
 use crate::token::{LexError, PartKind, Word, WordPart};
 
@@ -164,8 +164,7 @@ impl Lexer<'_> {
     /// The group [`Lexer::extended_glob_here`] found, the cursor on its `(`.
     fn extended_glob(&mut self) -> Res<WordPart> {
         let start = self.pos;
-        let refused = self.variant(Divergence::ExtendedGlob)? == Reading::SyntaxError;
-        self.refused |= refused;
+        self.refused_part(Divergence::ExtendedGlob)?;
         while self.bump().is_some_and(|byte| byte != b')') {}
         Ok(part(PartKind::Glob, start, self.pos))
     }

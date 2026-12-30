@@ -19,45 +19,43 @@
 //! | `\|&` | ends the list, starts a coprocess | ksh93, mksh | ksh93(1) "Coprocesses"; mksh(1) "Co-processes" |
 //! | `\|&` | syntax error | bash 3.2, dash, posh, ash, `sh` | POSIX XCU 2.10 (no such operator) |
 //! | `;&` | falls through | bash 4+, ksh93, mksh | bash manual 3.2.5.2 |
-//! | `;&` | syntax error | bash 3.2, dash, posh, ash, `sh` | |
+//! | `;&` | syntax error | bash 3.2, dash, posh, ash, `sh` | POSIX XCU 2.9.4 (`case`, no such terminator in the shells here); observed |
 //! | `;;&` | tests the next patterns | bash 4+, mksh | bash manual 3.2.5.2 |
-//! | `;;&` | syntax error | bash 3.2, dash, posh, ash, ksh93, `sh` | |
+//! | `;;&` | syntax error | bash 3.2, dash, posh, ash, ksh93, `sh` | observed; not in POSIX XCU 2.9.4 |
 //! | `[[` | test command of the shell | bash, ksh93, mksh | bash manual 3.2.5.2 |
 //! | `[[` | ordinary command name | dash, posh, BusyBox ash, `sh` | POSIX XCU 2.4 (reserved words) |
 //! | `((` | arithmetic command (also `for ((`) | bash, ksh93, mksh | bash manual 3.2.5.2 |
 //! | `((` | two subshells | dash, posh, ash, `sh` | POSIX XCU 2.9.4 "Grouping Commands" |
 //! | `function` | defines a function | bash, BusyBox ash, ksh93, mksh | bash manual 3.3 |
-//! | `function` | ordinary command name | dash, posh, `sh` | |
+//! | `function` | ordinary command name | dash, posh, `sh` | POSIX XCU 2.4 (not a required reserved word) |
 //! | `select` | loop | bash, ksh93, mksh | bash manual 3.2.5.2 |
-//! | `select` | ordinary command name | dash, posh, ash, `sh` | |
+//! | `select` | ordinary command name | dash, posh, ash, `sh` | POSIX XCU 2.4 (not a required reserved word) |
 //! | `coproc` | starts a coprocess | bash 4+ | bash manual 3.2.6 |
-//! | `coproc` | ordinary command name | bash 3.2, dash, posh, ash, ksh93, mksh, `sh` | |
+//! | `coproc` | ordinary command name | bash 3.2, dash, posh, ash, ksh93, mksh, `sh` | not in POSIX XCU 2.4; ksh93(1), mksh(1) use `\|&` |
 //! | `$'…'` | quoting with escapes | bash, BusyBox ash, ksh93, mksh | bash manual 3.1.2.4 |
-//! | `$'…'` | `$`, then single quotes | dash, posh, `sh` | |
+//! | `$'…'` | `$`, then single quotes | dash, posh, `sh` | POSIX XCU 2.2 "Quoting"; observed |
 //! | `$"…"` | translated string | bash, ksh93, mksh | bash manual 3.1.2.5; ksh93(1) "Quoting" |
-//! | `$"…"` | `$`, then double quotes | dash, posh, ash, `sh` | |
-//! | `$[…]` | arithmetic | bash | observed; old form of `$((…))` |
-//! | `$[…]` | ordinary text | dash, posh, ash, ksh93, mksh, `sh` | |
+//! | `$"…"` | `$`, then double quotes | dash, posh, ash, `sh` | POSIX XCU 2.2 "Quoting" |
+//! | `$[…]` | arithmetic | bash | old form of `$((…))`, no longer in the bash manual; observed |
+//! | `$[…]` | ordinary text | dash, posh, ash, ksh93, mksh, `sh` | POSIX XCU 2.6 (`$` before `[` is literal) |
 //! | `{name}>` | descriptor in a variable | bash 4+ (4.0 is read like 4.1), ksh93 | bash manual 3.6 "Redirections" |
-//! | `{name}>` | a word, then a redirection | bash 3.2, dash, posh, ash, mksh, `sh` | |
+//! | `{name}>` | a word, then a redirection | bash 3.2, dash, posh, ash, mksh, `sh` | POSIX XCU 2.7 "Redirection" |
 //! | `<<<` | here-string | bash, ksh93, mksh | bash manual 3.6.7 |
-//! | `<<<` | syntax error | dash, posh, ash, `sh` | |
+//! | `<<<` | syntax error | dash, posh, ash, `sh` | POSIX XCU 2.7 "Redirection" |
 //! | `<(…)`, `>(…)` | process substitution | bash, BusyBox ash, ksh93 | bash manual 3.5.6 |
-//! | `<(…)`, `>(…)` | syntax error | dash, posh, mksh, `sh` | |
+//! | `<(…)`, `>(…)` | syntax error | dash, posh, mksh, `sh` | POSIX XCU 2.6 (no such expansion) |
 //! | `${ …;}`, `${\| …;}` | function substitution | bash 5.3, ksh93, mksh | bash 5.3 NEWS; mksh(1) "Substitution" |
-//! | `${ …;}`, `${\| …;}` | syntax error | bash before 5.3, dash, posh, ash, `sh` | |
+//! | `${ …;}`, `${\| …;}` | syntax error | bash before 5.3, dash, posh, ash, `sh` | POSIX XCU 2.6.2 "Parameter Expansion" |
 //! | `x@(…)`: a group behind `?*+@!` in a word | extended glob | bash (`extglob` on), ksh93, mksh | bash manual 3.5.8.1 |
-//! | `x@(…)` | syntax error | dash, posh, ash, `sh` | |
+//! | `x@(…)` | syntax error | dash, posh, ash, `sh` | POSIX XCU 2.10 "Shell Grammar" |
 //! | `!(…)` where a command can start | a file name pattern as the command name; kept unread | ksh93, mksh | ksh93(1) "File Name Generation"; mksh(1) "File name patterns" |
 //! | `!(…)` where a command can start | negated subshell | bash (`extglob` off), dash, posh, ash, `sh` | POSIX XCU 2.9.2 "Pipelines" |
-//!
 //! | `$(…)`, `<(…)`: a `)` in a comment, here-document or `case` pattern | the substitution ends at the `)` that closes the list | all but bash 3.2 | POSIX XCU 2.6.3 "Command Substitution" |
 //! | the same | kept unread | bash 3.2 (it counts parentheses without reading the commands) | observed; bash NEWS 4.0 |
-//!
 //! | `time` | times the pipeline or compound command after it | bash, ksh93, mksh | bash manual 3.2.3 |
 //! | `time` | ordinary command name (the utility) | dash, posh, ash, `sh` | POSIX XCU `time` |
 //! | `namespace` | opens a name space; kept unread | ksh93 | ksh93(1) "Name Spaces" |
-//! | `namespace` | ordinary command name | bash, dash, posh, ash, mksh, `sh` | |
+//! | `namespace` | ordinary command name | bash, dash, posh, ash, mksh, `sh` | POSIX XCU 2.4 (not a reserved word) |
 //!
 //! `$(<file)` reads a file in bash, ksh93 and mksh and is an empty command
 //! with a redirection elsewhere: no dialect runs a command, so the tree is the
@@ -71,7 +69,8 @@
 //! `DIALECT`.
 
 /// One shell dialect. Versions of a shell are distinct where they read text
-/// differently.
+/// differently, except that bash 4.0 is read like 4.1 and later although it
+/// has no `{name}>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Dialect {
     /// bash 3.2.
@@ -242,7 +241,7 @@ const AMP_GREAT: DialectSet = DialectSet::BASH
     .union(DialectSet::ASH)
     .union(DialectSet::only(Dialect::Ksh93))
     .union(DialectSet::only(Dialect::Mksh));
-const APPEND: DialectSet = NEW_BASH.union(DialectSet::only(Dialect::Mksh));
+const NEW_BASH_MKSH: DialectSet = NEW_BASH.union(DialectSet::only(Dialect::Mksh));
 /// `;;&` is read by these.
 const NEXT_PATTERN: DialectSet = NEW_BASH.union(DialectSet::MKSH);
 const FALL: DialectSet = NEW_BASH.union(KSH);
@@ -250,11 +249,11 @@ const NOT_AMP_GREAT: DialectSet = rest(AMP_GREAT);
 const NOT_NEXT_PATTERN: DialectSet = rest(NEXT_PATTERN);
 const NOT_FALL: DialectSet = rest(FALL);
 const BACKGROUND: DialectSet = DialectSet::POSIX.union(KSH_POSIX);
-const APPEND_REFUSED: DialectSet = rest(APPEND.union(BACKGROUND));
+const APPEND_REFUSED: DialectSet = rest(NEW_BASH_MKSH.union(BACKGROUND));
 const PIPE_REFUSED: DialectSet = rest(NEW_BASH.union(KSH));
 
-const KEYWORD: DialectSet = DialectSet::BASH.union(KSH);
-const BASH_ASH_KSH: DialectSet = KEYWORD.union(DialectSet::ASH);
+const BASH_KSH: DialectSet = DialectSet::BASH.union(KSH);
+const BASH_ASH_KSH: DialectSet = BASH_KSH.union(DialectSet::ASH);
 const NAMED_FD: DialectSet = NEW_BASH.union(DialectSet::KSH93);
 const PROCESS: DialectSet = DialectSet::BASH
     .union(DialectSet::KSH93)
@@ -263,7 +262,7 @@ const FUNSUB: DialectSet = DialectSet::BASH53.union(KSH);
 const NOT_BASH32: DialectSet = rest(DialectSet::BASH32);
 const NOT_KSH93: DialectSet = rest(DialectSet::KSH93);
 const NOT_KSH: DialectSet = rest(KSH);
-const NOT_KEYWORD: DialectSet = rest(KEYWORD);
+const NOT_BASH_KSH: DialectSet = rest(BASH_KSH);
 const NOT_BASH_ASH_KSH: DialectSet = rest(BASH_ASH_KSH);
 const NOT_NEW_BASH: DialectSet = rest(NEW_BASH);
 const NOT_BASH: DialectSet = rest(DialectSet::BASH);
@@ -309,7 +308,7 @@ impl Divergence {
         match self {
             Divergence::AmpGreat => &[(AMP_GREAT, Extension), (NOT_AMP_GREAT, Background)],
             Divergence::AmpDoubleGreat => &[
-                (APPEND, Extension),
+                (NEW_BASH_MKSH, Extension),
                 (BACKGROUND, Background),
                 (APPEND_REFUSED, SyntaxError),
             ],
@@ -326,7 +325,7 @@ impl Divergence {
             | Divergence::DoubleParen
             | Divergence::Select
             | Divergence::LocaleQuote
-            | Divergence::TimeKeyword => &[(KEYWORD, Extension), (NOT_KEYWORD, Plain)],
+            | Divergence::TimeKeyword => &[(BASH_KSH, Extension), (NOT_BASH_KSH, Plain)],
             Divergence::FunctionKeyword | Divergence::AnsiCQuote => {
                 &[(BASH_ASH_KSH, Extension), (NOT_BASH_ASH_KSH, Plain)]
             }
@@ -334,7 +333,7 @@ impl Divergence {
             Divergence::BracketArithmetic => &[(DialectSet::BASH, Extension), (NOT_BASH, Plain)],
             Divergence::NamedDescriptor => &[(NAMED_FD, Extension), (NOT_NAMED_FD, Plain)],
             Divergence::HereString | Divergence::ExtendedGlob => {
-                &[(KEYWORD, Extension), (NOT_KEYWORD, SyntaxError)]
+                &[(BASH_KSH, Extension), (NOT_BASH_KSH, SyntaxError)]
             }
             Divergence::Namespace => &[(DialectSet::KSH93, Extension), (NOT_KSH93, Plain)],
             Divergence::SubstitutionEnd => {

@@ -223,8 +223,7 @@ impl Lexer<'_> {
     /// `<(…)` and `>(…)` (a `Program` in parser mode), the cursor on `<` or `>`.
     pub(super) fn process_substitution(&mut self) -> Res<WordPart> {
         let start = self.pos;
-        let refused = self.variant(Divergence::ProcessSubstitution)? == Reading::SyntaxError;
-        self.refused |= refused;
+        self.refused_part(Divergence::ProcessSubstitution)?;
         let input = self.bump() == Some(b'<');
         self.bump();
         if self.parse.is_some() {
@@ -484,7 +483,7 @@ impl Lexer<'_> {
     /// start of a command ends. A shell that does not know the form reads a
     /// bad substitution, an opaque node in its branch.
     fn function_substitution(&mut self, start: usize) -> Res<WordPart> {
-        let refused = self.variant(Divergence::FunctionSubstitution)? == Reading::SyntaxError;
+        let refused = self.refused_part(Divergence::FunctionSubstitution)?;
         let reply = self.bump_if(b'|');
         // Scanned before the body is read, so that the scan of the outermost
         // one serves those inside.
@@ -496,7 +495,6 @@ impl Lexer<'_> {
         if other_end.is_some_and(|end| end != Some(self.pos)) {
             return Err(LexError::AmbiguousConstruct);
         }
-        self.refused |= refused;
         let kind = PartKind::FunctionSubstitutionTree { reply, program };
         Ok(part(kind, start, self.pos))
     }

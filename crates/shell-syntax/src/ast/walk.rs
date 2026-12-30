@@ -1,6 +1,6 @@
 //! Mutable traversal of the tree: the parser maps spans of a text it changed
-//! (backticks) and attaches the here-document bodies that come after the
-//! command line.
+//! (backticks), attaches the here-document bodies that come after the command
+//! line and restricts a tree to a set of dialects (ADR 0192).
 
 use std::sync::Arc;
 

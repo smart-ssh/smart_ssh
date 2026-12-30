@@ -15,8 +15,10 @@ dialect would duplicate every command and multiply with nesting.
 - `crates/shell-syntax/src/dialect.rs` holds the dialects, the sets and one
   table per divergence point. The tokenizer and the parser ask it; they do not
   branch on dialect names.
-- Versions and shells that read differently are separate dialects: bash 3.2,
-  4.0–5.2, 5.3; dash/posh/`sh`; BusyBox ash; ksh93; mksh.
+- Versions and shells that read differently are separate dialects, nine in
+  all: bash 3.2, 4.0–5.2, 5.3; dash/posh/`sh`; BusyBox ash; ksh93; mksh; and
+  ksh93 and mksh in POSIX mode, which read `&>` and `&>>` as background
+  operators but keep the other extensions. The table has 22 points.
 - When the dialects being followed disagree, the list element (a list in the
   input, in a substitution or in the body of a compound command; the innermost
   one) is undone and read once per group. The groups go on until they stand at the same offset with no here-document pending and the
@@ -36,21 +38,37 @@ dialect would duplicate every command and multiply with nesting.
 - A word with a part that a dialect refuses (process or function
   substitution, extended glob) is read to its end and then fails as a whole,
   so that the branches can join again.
-- A reading the shell refuses is an opaque node; the text after the operator is
-  read on, so that the branches can join again.
-- Nested lists are memoized by offset. Without this, an element that splits
-  after a substitution was read would read the substitution again at every
-  level.
+- A refused operator is an opaque node; the text after it is read on, so that
+  the branches can join again. Where what a shell runs after the refused text
+  cannot be known (a `[[` condition with operators, up to its `]]` or the end
+  of the input; `namespace` of ksh93), the opaque node covers all of it.
+- bash 3.2 (for `$(…)`, `<(…)`) and the shells without function substitution
+  (for `${ …;}`) look for the end of the construct without reading its
+  commands. A second scan finds that end; where it differs, that branch
+  refuses the rest. The result of a scan is cached per offset and the scan of
+  the outermost construct serves those inside, so the scans add one pass.
+- A check on a word can answer differently for the two readings of a quoted
+  part (a `>&` target that is expanded again, text hidden in arithmetic). The
+  element is then read per group, so that only the branch whose reading fails
+  the check is refused.
+- Nested lists are memoized by offset and dialect set, including failures and
+  splits, and function substitution bodies too. The trees are shared, and a
+  tree read for a larger set serves a smaller one. Without this, every level of
+  nesting reads the levels inside it once per group again. Compound bodies are
+  not memoized: a failure that passes outward through nested bodies costs more
+  per level, bounded by the nesting limit.
 
 ## Consequences
 
-- Each point has at most
-  three readings; one element that mixes points can be read in as many groups
-  as there are dialects (seven), still a constant.
+- Each point has at most three readings. One element that mixes points can be
+  read in up to one group per dialect (nine), a constant; a byte is still part
+  of at most three distinct commands (the same command listed for several
+  groups counts once).
 - Where the groups differ in exactly one command of one list, only that command
   is a `Command::Alt`; else both branches repeat the commands of the list around
   the divergence. A difference in a compound command outside its bodies (a
   condition like `[[`, a loop word) makes the whole command the alternative.
-- A refused reading makes the whole list element of that branch opaque,
-  including the commands before the operator. The shell refuses that text too.
+- A reading that fails as a whole (a refused word) makes the whole list element
+  of that branch opaque, including the commands before the part. The shell
+  refuses that text too.
 - The filter does not use the parser yet, so no verdict changes.
