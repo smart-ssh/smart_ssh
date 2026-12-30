@@ -265,6 +265,9 @@ struct Nesting {
     /// `${ …; }` body: a `"` right after the `}` that closes that body ends
     /// the enclosing quotes, not a word.
     brace_in_quotes: bool,
+    /// The text being read is inside a parameter expansion within double
+    /// quotes, not inside a command list in it.
+    quoted_expansion: bool,
 }
 
 /// What the parser lets the cursor know: the nesting budget.
@@ -334,6 +337,7 @@ impl<'a> Lexer<'a> {
             nest: Nesting {
                 outer_heredocs: self.nest.outer_heredocs || !self.pending.is_empty(),
                 brace_in_quotes: false,
+                quoted_expansion: false,
             },
             ..Lexer::new(text, self.dialects)
         }

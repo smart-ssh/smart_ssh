@@ -300,6 +300,11 @@ impl Lexer<'_> {
         if self.heredoc_depth > 0 {
             return Err(LexError::EscapedBackticks);
         }
+        // So do they in a parameter expansion inside double quotes: bash
+        // keeps the backslash before a `"` there, others remove it (DIALECT).
+        if self.nest.quoted_expansion && self.input[from..to].contains("\\\"") {
+            return Err(LexError::EscapedBackticks);
+        }
         let (text, map) = unescape_backticks(&self.input[from..to], from, self.in_double_quotes)?;
         let mut child = self.child(&text);
         let result = child.list_tree(Closer::Backticks);
@@ -508,6 +513,8 @@ impl Lexer<'_> {
             }
             return Err(LexError::AmbiguousConstruct);
         }
+        // `outside_quotes` around this restores the nesting.
+        self.nest.quoted_expansion |= ctx.quoted();
         let mut prefix = ParamPrefix::None;
         if let Some(marker @ (b'#' | b'!')) = self.peek() {
             let indirect = marker == b'!';

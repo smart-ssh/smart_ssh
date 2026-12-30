@@ -609,6 +609,7 @@ impl Lexer<'_> {
         // `brace_in_quotes` is set by `outside_quotes` for a `${ …; }` that
         // began inside `"…"`; only a brace body keeps it.
         self.nest.brace_in_quotes &= closer == Closer::Brace;
+        self.nest.quoted_expansion = false;
         let saved_due = std::mem::replace(&mut self.heredoc_due, false);
         let saved_expect = self.expect_delimiter.take();
         let saved_closer = self.closer.replace(closer);

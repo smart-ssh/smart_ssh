@@ -751,3 +751,22 @@ fn a_refused_word_in_a_test_command_keeps_the_whole_test_unread() {
     let program = parse_in(input, ALL);
     assert_eq!(run_by(input, &program, DialectSet::BASH5), ["c"]);
 }
+
+#[test]
+fn an_escaped_quote_in_backticks_in_a_quoted_expansion_is_refused() {
+    for input in [
+        r#"echo "${x:-`a \"; b; \"`}"; c"#,
+        r#"echo "${x:-"`a \"; b; \"`"}"; c"#,
+    ] {
+        let program = parse_in(input, ALL);
+        assert!(
+            format!("{program:?}").contains("EscapedBackticks"),
+            "{input}"
+        );
+    }
+    // Outside quotes and outside the expansion the shells agree.
+    for input in [r#"echo ${x:-`a \"b\"`}"#, r#"echo "`a \"b\"`""#] {
+        let program = parse_in(input, ALL);
+        assert!(!format!("{program:?}").contains("Opaque("), "{input}");
+    }
+}
