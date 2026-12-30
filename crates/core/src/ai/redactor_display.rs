@@ -13,6 +13,7 @@
 //! complete SGR or erase sequence, once leaving nothing), each also without
 //! control characters and reshaped. The further views are applied to the result
 //! of the two passes, never before them, so they can only add masking.
+//! Values passed as `also_known` are searched on these views only.
 
 use regex::Regex;
 
@@ -84,13 +85,15 @@ fn reshaped(view: &TextView, reshape: &dyn Fn(char) -> Option<char>) -> TextView
 }
 
 /// The redacted display form of `raw`, see the module documentation. `known`
-/// are literal secret values that are masked in front of the patterns.
+/// are literal secret values that are masked in front of the patterns;
+/// `also_known` are only searched on the views of the raw text.
 pub(super) fn redact_display(
     raw: &str,
     patterns: &[PatternRule],
     literals: &[Regex],
     reshape: &dyn Fn(char) -> Option<char>,
     known: &[&[u8]],
+    also_known: &[&[u8]],
 ) -> String {
     let rules: Vec<_> = patterns.iter().map(|r| (&r.regex, r.replacement)).collect();
 
@@ -106,7 +109,10 @@ pub(super) fn redact_display(
     redact(&mut state);
     state.reshape(reshape);
     redact(&mut state);
-    if shown == raw && shown.chars().all(|c| reshape(c) == Some(c)) {
+    let also_occurs = also_known
+        .iter()
+        .any(|v| !literal_value_spans(&shown, &[v]).is_empty());
+    if shown == raw && !also_occurs && shown.chars().all(|c| reshape(c) == Some(c)) {
         return state.text;
     }
 
@@ -127,6 +133,7 @@ pub(super) fn redact_display(
     } = view_ranges(&views, &rules, &|text: &str| {
         let mut spans = secret_spans(text, literals);
         spans.extend(literal_value_spans(text, known));
+        spans.extend(literal_value_spans(text, also_known));
         spans
     });
 

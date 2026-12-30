@@ -142,9 +142,7 @@ async fn test_reconnect_probes_the_new_connection() {
         claim
             .succeed(
                 Box::new(MockSshTransport::default().with_response(SHELL_PROBE, output(answer))),
-                Box::new(ssh_manager_core::ai::DefaultOutputRedactor::new()),
-                false,
-                None,
+                crate::session::ReconnectRedaction::empty_for_tests(),
             )
             .await;
         assert_eq!(

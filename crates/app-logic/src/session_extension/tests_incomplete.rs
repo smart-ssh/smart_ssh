@@ -91,15 +91,20 @@ fn test_connect_flag_set_and_secret_still_masked() {
 
 #[test]
 fn test_reconnect_flag_set_and_secret_masked() {
-    let session = test_session(vec![], MockSshTransport::default());
     let secrets = vec![SecretString::from(SECRET.to_string())];
-    let (redactor, flag) =
-        redactor_for_reconnect(&session, &(None, true), &complete_lookup(), &secrets, true);
-    assert!(flag);
-    assert!(!redactor.redact_text(SECRET).contains(SECRET));
-    let (_, flag) =
-        redactor_for_reconnect(&session, &(None, true), &complete_lookup(), &secrets, false);
-    assert!(!flag);
+    let reconnect = |scope_incomplete| {
+        let mut read = crate::session::ReconnectRedaction::empty_for_tests();
+        read.extension_secrets = secrets.clone();
+        read.scope_incomplete = scope_incomplete;
+        let session = test_session(vec![], MockSshTransport::default());
+        crate::session::apply_reconnect_redactor(&session, read, || {});
+        session
+    };
+    let session = reconnect(true);
+    assert!(session.safety.redaction_incomplete.load(SeqCst));
+    assert!(!session.redactor.redact_text(SECRET).contains(SECRET));
+    let session = reconnect(false);
+    assert!(!session.safety.redaction_incomplete.load(SeqCst));
 }
 
 #[tokio::test]

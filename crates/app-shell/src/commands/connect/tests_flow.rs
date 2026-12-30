@@ -564,6 +564,70 @@ async fn test_default_extension_leaves_connect_unchanged() {
     reset(app.handle());
 }
 
+/// Extension whose secret set grows after `quiet_calls` reads (issue #2334).
+struct SecretAppearsLater {
+    reads: std::sync::atomic::AtomicUsize,
+    quiet_calls: usize,
+}
+
+impl app_logic::session_extension::SessionExtension for SecretAppearsLater {
+    fn known_secrets(
+        &self,
+        _scope: &app_logic::session_extension::ServerScope,
+    ) -> Vec<secrecy::SecretString> {
+        let n = self.reads.fetch_add(1, Ordering::SeqCst);
+        if n >= self.quiet_calls {
+            vec![secrecy::SecretString::from("late-secret-5555".to_string())]
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+/// Issue #2334: the connect re-reads the extension's secrets right after the
+/// session is registered, so a secret added after `build_session`'s read (its
+/// rebuild requested before the insert) is masked. The first connect only
+/// counts the reads (the build's, then the one after the insert); the second
+/// one lets the secret appear at exactly the last read.
+#[tokio::test]
+async fn test_connect_rereads_extension_secrets_after_registration() {
+    let _guard = lock_async().await;
+    let app = acknowledged_app();
+    let connect_once = |ext: Arc<SecretAppearsLater>| {
+        let app = &app;
+        async move {
+            let connector = ScriptedConnector::new(connected(&Arc::new(AtomicBool::new(false))));
+            let mut fx = fixture(connector).await;
+            fx.state.session_extension = Some(ext);
+            let id = uuid::Uuid::new_v4();
+            connect_session(app.handle(), &fx.state, fx.server_id, id, None, true)
+                .await
+                .expect("connect");
+            fx.state
+                .sessions
+                .get(id)
+                .unwrap()
+                .redactor
+                .redact_text("x late-secret-5555")
+        }
+    };
+    let counting = Arc::new(SecretAppearsLater {
+        reads: Default::default(),
+        quiet_calls: usize::MAX,
+    });
+    connect_once(Arc::clone(&counting)).await;
+    let reads = counting.reads.load(Ordering::SeqCst);
+    assert!(reads >= 2, "build and re-read both read, got {reads}");
+    let late = Arc::new(SecretAppearsLater {
+        reads: Default::default(),
+        quiet_calls: reads - 1,
+    });
+    let masked = connect_once(Arc::clone(&late)).await;
+    assert_eq!(late.reads.load(Ordering::SeqCst), reads);
+    assert!(!masked.contains("late-secret-5555"), "{masked}");
+    reset(app.handle());
+}
+
 // --- Issue #355 / Spec 0105: reconnect ---------------------------------
 
 fn registry_pair() -> (

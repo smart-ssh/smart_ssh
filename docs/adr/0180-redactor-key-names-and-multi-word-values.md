@@ -109,3 +109,22 @@ another. The maintainer decided on a structure that rules loosening out.
   Spec 0106 §3.1 holds for block scalars of any length.
 - A name rule that is new only masks a value on the line of its key; a value on
   the next line is not taken, because that line may be a key of its own.
+
+## Amendment: known secret values (issue #2334)
+
+The known values of a session (sudo password, extension secrets, values an
+outgoing transform inserted) are a third source of ranges beside the rule list
+and the second pass, matched on the original text; if one occurs, the rule list
+and the second pass run once more over the result. That order alone loses
+context that masking the values first provides (a rule reading on over the
+placeholder), so a second view is redacted: the literal values replaced one
+after the other, longest first, then the patterns. A byte that either view
+removes is removed (`redactor_apply::redact_bytes_knowing`, using the origin of
+every output byte); fragments next to a placeholder are absorbed again at the
+end. Only values added by an outgoing transform, a connect, a rebuild or an
+incomplete reconnect join the second view. A sudo password or a value that is
+only kept (complete reconnect, registration re-read) does not: it was never
+masked first, and a common word among such values would hide a key name from
+that view. A differential test on generated inputs compares the core functions
+with masking the literal values first; which value joins which view has its own
+tests.

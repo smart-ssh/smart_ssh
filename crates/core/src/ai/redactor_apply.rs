@@ -6,8 +6,9 @@ use std::ops::Range;
 
 use regex::Regex;
 
+use super::known_values;
 use super::redactor::{PatternRule, REDACTED_PLACEHOLDER};
-use super::redactor_key_names::{secret_spans, Span};
+use super::redactor_key_names::{secret_spans, Span, SpanFinder};
 use super::terminal_escapes::{
     byte_mask, decode, has_introducer, redact_escaped, track, union_tracked, Origin, Rules,
 };
@@ -23,7 +24,7 @@ pub(super) fn redact_bytes(data: &[u8], patterns: &[PatternRule], literals: &[Re
     let spans = |text: &str| secret_spans(text, literals);
     let text = decode(data);
     if has_introducer(&text) {
-        let text = redact_escaped(&text, &rules, &spans, REDACTED_PLACEHOLDER);
+        let (text, _) = redact_escaped(&text, &rules, &spans, REDACTED_PLACEHOLDER);
         return absorb_fragments_next_to_placeholders(&text).into_bytes();
     }
     let found = spans(&text);
@@ -78,6 +79,110 @@ pub(super) fn compose(
         .into_iter()
         .map(|o| o.and_then(|(i, copied)| first[i].map(|(at, c)| (at, c || copied))))
         .collect()
+}
+
+/// The known secret values that `redact_bytes_knowing` masks beside the
+/// patterns (issue #2334).
+#[derive(Clone, Copy, Default)]
+pub struct KnownSecrets<'a> {
+    /// Matched on the original text like the second pass, all occurrences,
+    /// overlapping ones too.
+    pub anywhere: &'a [&'a str],
+    /// The literal values that are also masked one after the other, in this
+    /// order (longest first), before the patterns run: a second view of the
+    /// text whose masking is added to the first one.
+    pub in_front: &'a [&'a str],
+}
+
+/// [`redact_bytes`] that also masks the `known` values (issue #2334). The
+/// result is the union of two views of `data`: (a) `anywhere` matched on the
+/// original text beside the rules and the second pass, and the patterns once
+/// more over that result, as a value class may reach further over a
+/// placeholder than over the value; (b) `in_front` masked first and the
+/// patterns run on that text, where a pattern can find its context only once
+/// a value is a placeholder, or only as long as no other value is matched.
+/// Without an occurrence of a value this is [`redact_bytes`].
+pub(super) fn redact_bytes_knowing(
+    data: &[u8],
+    patterns: &[PatternRule],
+    literals: &[Regex],
+    known: KnownSecrets<'_>,
+) -> Vec<u8> {
+    let occurs =
+        known_values::occurs(data, known.anywhere) || known_values::occurs(data, known.in_front);
+    if !occurs {
+        return redact_bytes(data, patterns, literals);
+    }
+    let rules: Vec<_> = patterns.iter().map(|r| (&r.regex, r.replacement)).collect();
+    let text = decode(data);
+
+    let with_known = |text: &str| {
+        let mut spans = secret_spans(text, literals);
+        spans.extend(known_values::spans(text, known.anywhere));
+        spans
+    };
+    let plain = |text: &str| secret_spans(text, literals);
+    let (first, first_origin) = redact_tracked(text.clone(), &rules, &with_known);
+    let (matched, at) = redact_tracked(first, &rules, &plain);
+    let matched_origin = compose(&first_origin, at);
+
+    let (masked, masked_origin) = mask_literal_values_tracked(&text, known.in_front);
+    let (_, at) = redact_tracked(masked, &rules, &plain);
+    let in_front_origin = compose(&masked_origin, at);
+
+    mask_removed(matched, &matched_origin, &in_front_origin, text.len()).into_bytes()
+}
+
+/// [`redact_bytes`] on a decoded text, with the [`Origin`] of every byte of
+/// the result in `text`.
+fn redact_tracked(
+    text: String,
+    rules: &Rules<'_>,
+    spans: &SpanFinder<'_>,
+) -> (String, Vec<Option<Origin>>) {
+    if !has_introducer(&text) {
+        let found = spans(&text);
+        return redact_plain(text, rules, &found, true);
+    }
+    let (joined, origin) = redact_escaped(&text, rules, spans, REDACTED_PLACEHOLDER);
+    let (absorbed, at) = absorb_tracked(&joined);
+    (absorbed, compose(&origin, at))
+}
+
+/// `text` with every byte masked whose input byte (`origin`) is not among
+/// those that `other`, a second redaction of the same input of `len` bytes,
+/// left readable. Token fragments are absorbed again only if this added a
+/// placeholder.
+fn mask_removed(
+    text: String,
+    origin: &[Option<Origin>],
+    other: &[Option<Origin>],
+    len: usize,
+) -> String {
+    let mut readable = vec![false; len];
+    for &(at, _) in other.iter().flatten() {
+        readable[at] = true;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut added = false;
+    let mut in_run = false;
+    for (b, c) in text.char_indices() {
+        let removed = origin[b].is_some_and(|(at, _)| !readable[at]);
+        if removed {
+            if !in_run && !out.ends_with(REDACTED_PLACEHOLDER) {
+                out.push_str(REDACTED_PLACEHOLDER);
+                added = true;
+            }
+        } else {
+            out.push(c);
+        }
+        in_run = removed;
+    }
+    if added {
+        absorb_fragments_next_to_placeholders(&out)
+    } else {
+        out
+    }
 }
 
 /// Replaces every occurrence of each of the literal `values` in `data`, one

@@ -335,6 +335,15 @@ async fn connect_session_steps<R: tauri::Runtime>(
     } = built;
     let session = Arc::new(session);
     state.sessions.insert(session_id, Arc::clone(&session));
+    // Issue #2334: a secret added after `build_session` read the extension's
+    // secrets, with its rebuild requested before this insert, did not reach
+    // the session; read them again now that rebuilds can.
+    app_logic::session_extension::extend_registered_session_redactor(
+        &session,
+        state.profile_store.as_ref(),
+        state.session_extension.as_deref(),
+    )
+    .await;
     crate::auto_reconnect::install_hook(app, &session);
     app_logic::session::spawn_capabilities_watch(
         session_id,
@@ -478,18 +487,15 @@ pub(crate) async fn reconnect_session_inner<R: tauri::Runtime>(
         .await?;
         step = app_logic::activity::ConnectFailureStep::SessionSetup;
         transport.set_task_spawner(crate::background_tasks::session_spawner(app, session_id));
-        let (redactor, incomplete, sudo_password) =
-            redaction_for_reconnect(state, &session, server_id, &lookup).await;
-        Ok::<_, CommandError>((transport, redactor, incomplete, sudo_password))
+        let redaction = redaction_for_reconnect(state, server_id, &lookup).await;
+        Ok::<_, CommandError>((transport, redaction))
     }
     .await;
 
     match result {
-        Ok((transport, redactor, incomplete, sudo_password)) => {
+        Ok((transport, redaction)) => {
             let loss_watch = transport.connection_loss_watch();
-            claim
-                .succeed(transport, redactor, incomplete, sudo_password)
-                .await;
+            claim.succeed(transport, redaction).await;
             // Issue #565: the new connection gets its own loss watch; the
             // one of the replaced transport no longer reports.
             if let Some(watch) = loss_watch {

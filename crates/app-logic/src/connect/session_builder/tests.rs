@@ -328,6 +328,12 @@ async fn test_sudo_password_is_masked_by_the_built_redactor() {
         session.safety.sudo_password.get().unwrap().expose_secret(),
         SUDO_SECRET
     );
+    // Issue #2334: the redactor also records the password its pattern was
+    // built from, which a later extend rebuilds it with.
+    assert_eq!(
+        session.redactor.pattern_sudo().unwrap().expose_secret(),
+        SUDO_SECRET
+    );
 }
 
 #[tokio::test]
@@ -732,13 +738,55 @@ async fn test_redaction_for_reconnect_follows_extension_incomplete() {
             }),
             incomplete: false,
         };
-        let (redactor, incomplete, _) =
-            redaction_for_reconnect(&fx.state, &session, fx.server.id, &lookup).await;
-        assert_eq!(incomplete, expected);
-        assert!(!redactor
+        let redaction = redaction_for_reconnect(&fx.state, fx.server.id, &lookup).await;
+        assert_eq!(redaction.scope_incomplete, expected);
+        crate::session::apply_reconnect_redactor(&session, redaction, || {});
+        assert!(!session
+            .redactor
             .redact_text(&format!("t {EXT_SECRET}"))
             .contains(EXT_SECRET));
     }
+}
+
+/// Issue #2334: a failed sudo read on reconnect is reported as such, so the
+/// password of the installed pattern stays in it and the flag is raised.
+#[tokio::test]
+async fn test_redaction_for_reconnect_with_failed_sudo_read_keeps_the_masked_password() {
+    let mut fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let session = run(
+        &fx,
+        fx.server.id,
+        fx.server.clone(),
+        ok("Linux x 6.1"),
+        ok("1000"),
+        None,
+    )
+    .await
+    .built
+    .unwrap()
+    .session;
+    let installed = secrecy::SecretString::from("sudo-installed-8181".to_string());
+    session.swap_redactor(
+        crate::session_extension::redactor_with_secrets_checked(Some(&installed), &[]).0,
+        Some(installed),
+    );
+    fx.state.credential_store = Arc::new(crate::test_support::FailingCredentials);
+    let lookup = ScopeLookup {
+        scope: None,
+        incomplete: false,
+    };
+    let redaction = redaction_for_reconnect(&fx.state, fx.server.id, &lookup).await;
+    crate::session::apply_reconnect_redactor(&session, redaction, || {});
+    // The pattern alone must still mask it, also when split by an escape
+    // sequence.
+    let out = session
+        .redactor
+        .pattern_redact_text("x sudo-insta\x1b[0mlled-8181");
+    assert!(!out.contains("lled-8181"), "{out:?}");
+    assert!(session
+        .safety
+        .redaction_incomplete
+        .load(std::sync::atomic::Ordering::SeqCst));
 }
 
 // --- Issue #1666: what the server offers ---------------------------------

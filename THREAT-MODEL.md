@@ -257,6 +257,7 @@ into the chat, minus what the redactor recognises (section 2). Examples:
 Before content leaves the app towards an AI provider, it passes through the
 output redactor
 ([`crates/core/src/ai/redactor.rs`](crates/core/src/ai/redactor.rs)).
+The known secret values of a session (the sudo password, extension secrets, values inserted by an outgoing transform) are matched on the same original text as the patterns, with and without terminal escape sequences; all occurrences, overlapping ones too, are masked together, so one value cannot cut apart another or hide a key name from the patterns. In addition, the values that an outgoing transform, a connect, a rebuild or an incomplete reconnect made known are replaced before the patterns run on that text, and the union of both results is masked: a secret next to a known value stays masked where a pattern needs the placeholder as its context (issue #2334).
 Redaction also runs before note suggestions are stored and before an activity event reaches an observer (the core keeps no activity record of its own, [ADR 0161](docs/adr/0161-no-activity-record-in-the-core.md)); MCP-driven actions reach observers with source `mcp-agent` and the same redaction; the MCP client name from the handshake is only a label in the session-start event, shortened to 64 characters, and is never used as an instruction or put into a prompt,
 and before server notes are returned to an MCP client
 ([ADR 0103](docs/adr/0103-mcp-server-notes-redact-and-fence.md)).

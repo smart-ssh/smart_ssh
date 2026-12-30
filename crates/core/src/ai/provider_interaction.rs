@@ -144,7 +144,7 @@ fn redact_limit_checked(
         .filter(|&c| keeps_in_display_text(c))
         .filter_map(reshape)
         .collect();
-    let redacted = redactor.redact_display_text(text, &reshape, &[]);
+    let redacted = redactor.redact_display_text(text, &reshape, &[], &[]);
     let redaction_changed = redacted != unredacted;
     if redacted.chars().count() <= max {
         (redacted, redaction_changed)

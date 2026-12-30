@@ -127,9 +127,10 @@ fn session_with_ai_transport_and_server_id(
         transport: crate::session::SessionTransport::new(transport),
         server_id,
         tags: Vec::new(),
-        redactor: crate::session::SwappableRedactor::new(Box::new(
-            ssh_manager_core::ai::DefaultOutputRedactor::new(),
-        )),
+        redactor: crate::session::SwappableRedactor::new(
+            Box::new(ssh_manager_core::ai::DefaultOutputRedactor::new()),
+            None,
+        ),
         ai: crate::session::AiConfig {
             provider: Box::new(ai_provider),
             provider_confirmations: Default::default(),
@@ -507,4 +508,32 @@ pub async fn security_store(dir: &std::path::Path) -> persistence_sqlite::Sqlite
         .await
         .expect("test database")
         .security_store(tokio::runtime::Handle::current())
+}
+
+/// A credential store whose reads fail, like a locked keychain.
+#[cfg(test)]
+pub(crate) struct FailingCredentials;
+#[cfg(test)]
+impl ssh_manager_core::profiles::CredentialStore for FailingCredentials {
+    fn get(
+        &self,
+        _: &ssh_manager_core::profiles::CredentialRef,
+    ) -> ssh_manager_core::profiles::CredentialResult<secrecy::SecretString> {
+        Err(ssh_manager_core::profiles::CredentialError::Backend(
+            "locked".into(),
+        ))
+    }
+    fn set(
+        &self,
+        _: &ssh_manager_core::profiles::CredentialRef,
+        _: secrecy::SecretString,
+    ) -> ssh_manager_core::profiles::CredentialResult<()> {
+        Ok(())
+    }
+    fn delete(
+        &self,
+        _: &ssh_manager_core::profiles::CredentialRef,
+    ) -> ssh_manager_core::profiles::CredentialResult<()> {
+        Ok(())
+    }
 }

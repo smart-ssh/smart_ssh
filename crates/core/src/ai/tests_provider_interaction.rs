@@ -627,14 +627,14 @@ fn a_provider_text_is_never_masked_less_than_its_filtered_form() {
         for insert in inserts {
             for at in 0..=text.len() {
                 let raw = format!("{}{insert}{}", &text[..at], &text[at..]);
-                let before = plain.redact_display_text(&raw, &reshape, &[]);
+                let before = plain.redact_display_text(&raw, &reshape, &[], &[]);
                 let unmasked: String = raw
                     .chars()
                     .filter(|&c| keeps_in_display_text(c))
                     .filter_map(reshape)
                     .collect();
                 if unmasked.contains(tail) && !before.contains(tail) {
-                    let shown = r.redact_display_text(&raw, &reshape, &[]);
+                    let shown = r.redact_display_text(&raw, &reshape, &[], &[]);
                     assert!(!shown.contains(tail), "{raw:?} -> {shown:?}");
                 }
             }
@@ -712,14 +712,15 @@ fn the_default_display_redaction_runs_both_passes_and_masks_known_values() {
     let r = TwoPasses(DefaultOutputRedactor::new());
     let reshape = |c| Some(c).filter(|&c| c != '\u{202e}');
     assert_eq!(
-        r.redact_display_text("key AKIAABCD\u{202e}EFGHIJKLMNOP", &reshape, &[]),
+        r.redact_display_text("key AKIAABCD\u{202e}EFGHIJKLMNOP", &reshape, &[], &[]),
         "key [REDACTED]"
     );
     assert_eq!(
         r.redact_display_text(
             "a lit\u{1}eral-1 b lit\u{202e}eral-1 c",
             &reshape,
-            &["literal-1".as_bytes()]
+            &["literal-1".as_bytes()],
+            &[]
         ),
         "a [REDACTED] b [REDACTED] c"
     );
@@ -739,6 +740,7 @@ fn a_split_secret_in_a_copied_part_is_masked() {
         "postgres://known\u{1b}[31mvalue42:pw1234@host/db",
         &Some,
         &[b"knownvalue42"],
+        &[],
     );
     assert!(!shown.contains("value42"), "{shown:?}");
 }

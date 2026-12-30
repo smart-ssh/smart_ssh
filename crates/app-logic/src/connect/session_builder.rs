@@ -28,6 +28,7 @@ use persistence_sqlite::AiProviderConfig;
 use crate::ai_usage::{AiUsageReporting, AiUsageSource};
 use crate::capability_probes;
 use crate::error::CommandError;
+use crate::session::ReconnectRedaction;
 use crate::session::{
     history_contains_untrusted_content, AiConfig, ChatPersistence, SafetyState, Session,
     SessionCapabilities, SessionParts, ShellCapability, TransportState,
@@ -572,7 +573,7 @@ pub async fn build_session(
         transport: crate::session::SessionTransport::new(transport),
         server_id,
         tags: server.tags,
-        redactor: crate::session::SwappableRedactor::new(redactor),
+        redactor: crate::session::SwappableRedactor::new(redactor, sudo_password.clone()),
         ai: AiConfig {
             provider: ai_provider,
             provider_confirmations: Default::default(),
@@ -651,7 +652,7 @@ pub async fn build_session(
     if let Some((sftp, _)) = connect_sftp {
         session.install_connect_sftp(sftp).await;
     }
-    // Byte-wise copy: stays masked if a later lookup fails (issue #843).
+    // Literal copy: stays masked if a later lookup fails (issue #843).
     session.redactor.add_secret_values(&extension_secrets);
     Ok(BuiltSession {
         session,
@@ -661,19 +662,13 @@ pub async fn build_session(
 }
 
 /// Reconnect (Spec 0105): the sudo password is read again so the redactor
-/// knows the current value. Returns the new redactor, whether it is "redaction incomplete" and the sudo
-/// password; the flag is raised when the redactor is swapped in.
+/// knows the current value.
 pub async fn redaction_for_reconnect(
     state: &AppState,
-    session: &Session,
     server_id: ServerId,
     scope_lookup: &ScopeLookup,
-) -> (
-    Box<dyn ssh_manager_core::ai::OutputRedactor>,
-    bool,
-    Option<secrecy::SecretString>,
-) {
-    let sudo = crate::server_redaction::read_sudo_password_checked_async(
+) -> ReconnectRedaction {
+    let (sudo_password, sudo_complete) = crate::server_redaction::read_sudo_password_checked_async(
         state.credential_store.clone(),
         server_id,
     )
@@ -686,14 +681,12 @@ pub async fn redaction_for_reconnect(
         state.session_extension.as_deref(),
         scope_lookup.scope.as_ref(),
     );
-    let (redactor, incomplete) = crate::session_extension::redactor_for_reconnect(
-        session,
-        &sudo,
-        scope_lookup,
-        &extension_secrets,
-        extension_incomplete,
-    );
-    (redactor, incomplete, sudo.0)
+    ReconnectRedaction {
+        sudo_password,
+        sudo_complete,
+        extension_secrets,
+        scope_incomplete: scope_lookup.incomplete || extension_incomplete,
+    }
 }
 
 #[cfg(test)]

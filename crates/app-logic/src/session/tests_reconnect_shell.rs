@@ -56,9 +56,7 @@ async fn reconnect(exec: bool, answer: Answer) -> (Session, usize) {
                 probes: probes.clone(),
                 answer,
             }),
-            Box::new(ssh_manager_core::ai::DefaultOutputRedactor::new()),
-            false,
-            None,
+            crate::session::ReconnectRedaction::empty_for_tests(),
         )
         .await;
     let count = probes.load(Ordering::SeqCst);

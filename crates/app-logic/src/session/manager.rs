@@ -47,6 +47,42 @@ pub struct SessionManager {
     /// noch `false` liefert. Reine synchrone Sperre, nie über ein `.await`
     /// hinweg gehalten.
     claimed_chat_sessions: StdMutex<HashMap<uuid::Uuid, ChatSessionClaimState>>,
+    /// Issue #2334: source of redactor rebuild generations. Per manager, so
+    /// the ordering state of one app instance (or one test) is its own.
+    rebuild_generation: std::sync::atomic::AtomicU64,
+    /// Highest rebuild generation applied so far per server; only touched
+    /// while holding [`REDACTOR_APPLY_LOCK`].
+    applied_rebuild_generation: StdMutex<HashMap<ServerId, u64>>,
+}
+
+/// Issue #2334: the place of one redactor rebuild in the order of rebuilds of
+/// a [`SessionManager`]. Taken before the rebuild reads any secret, so a
+/// higher number means a later read start.
+#[derive(Clone, Copy)]
+pub(crate) struct RebuildTicket<'a> {
+    manager: &'a SessionManager,
+    generation: u64,
+}
+
+impl RebuildTicket<'_> {
+    /// Whether this rebuild may still be applied for `server_id`; records it
+    /// as applied if so. A rebuild older than one already applied for the
+    /// server read its secrets before that one started, so applying it would
+    /// replace a newer secret set with an older one. Needs
+    /// [`REDACTOR_APPLY_LOCK`] held (the guard proves it).
+    pub(crate) fn claim(
+        &self,
+        _guard: &std::sync::MutexGuard<'_, ()>,
+        server_id: ServerId,
+    ) -> bool {
+        let mut map = lock_tolerating_poison(&self.manager.applied_rebuild_generation);
+        let applied = map.entry(server_id).or_insert(0);
+        if self.generation < *applied {
+            return false;
+        }
+        *applied = self.generation;
+        true
+    }
 }
 
 #[derive(Default, Clone, Copy)]
@@ -91,6 +127,18 @@ impl Drop for ChatSessionClaim<'_> {
 }
 
 impl SessionManager {
+    /// Issue #2334: takes the place of a new redactor rebuild. Call it
+    /// **before** the secret read of that rebuild.
+    pub(crate) fn begin_rebuild(&self) -> RebuildTicket<'_> {
+        RebuildTicket {
+            manager: self,
+            generation: self
+                .rebuild_generation
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                + 1,
+        }
+    }
+
     /// Issue #242: Anspruch eines Resume. Mehrere gleichzeitige Resumes
     /// derselben Sitzung bleiben möglich; nur ein laufendes
     /// Löschen schließt sie aus. Vor dem Laden der Historie nehmen, bis nach

@@ -188,6 +188,7 @@ async fn test_confirmation_explanation_preview_is_redacted() {
             &[secrecy::SecretString::from(SECRET.to_string())],
         )
         .0,
+        None,
     );
     let explained = crate::confirmation_explain::explain_confirmation(
         &session,
@@ -341,6 +342,7 @@ async fn run_edit_masking(
             .collect();
         session.swap_redactor(
             crate::session_extension::redactor_with_secrets_checked(None, &secrets).0,
+            None,
         );
     }
     let emitter = TestEmitter::default();

@@ -75,27 +75,17 @@ pub(super) fn byte_mask(len: usize, spans: &[Span], readable: impl Fn(usize) -> 
     mask
 }
 
-/// The text of `pass` where every byte that no rule wrote itself and whose
-/// input byte is flagged is masked. Text a rule copied back from a capture
-/// group (`${head}[REDACTED]`, the head stays readable) is masked only where
-/// `masked_copied` is set (what the second pass finds); everything else also
-/// where `masked` is set. A run of masked bytes becomes one placeholder, none
-/// next to a placeholder that a rule wrote.
-fn union_text(
-    pass: &Tracked,
-    masked_copied: &[bool],
-    masked: &[bool],
-    placeholder: &str,
-) -> String {
-    union_tracked(pass, masked_copied, masked, placeholder).0
-}
-
 /// A byte of the input of a pass that survived it, and whether a rule copied
 /// it back from a capture group.
 pub(super) type Origin = (usize, bool);
 
-/// [`union_text`] with the [`Origin`] of every byte of the result (`None` for
-/// a placeholder or other text that a rule wrote).
+/// The text of `pass` where every byte that no rule wrote itself and whose
+/// input byte is flagged is masked, with the [`Origin`] of every byte of the
+/// result (`None` for a placeholder or other text that a rule wrote). Text a
+/// rule copied back from a capture group (`${head}[REDACTED]`, the head stays
+/// readable) is masked only where `masked_copied` is set (what the second pass
+/// finds); everything else also where `masked` is set. A run of masked bytes
+/// becomes one placeholder, none next to a placeholder that a rule wrote.
 pub(super) fn union_tracked(
     pass: &Tracked,
     masked_copied: &[bool],
@@ -295,7 +285,7 @@ pub(crate) fn redact_escaped(
     rules: &Rules<'_>,
     extra: &SpanFinder<'_>,
     placeholder: &str,
-) -> String {
+) -> (String, Vec<Option<Origin>>) {
     let ViewRanges {
         matched: rule_ranges,
         extra: extra_ranges,
@@ -317,7 +307,13 @@ pub(crate) fn redact_escaped(
         .iter()
         .map(|r| touches(&rule_ranges, *r))
         .collect();
-    union_text(&pass, &masked_copied, &masked, placeholder)
+    let (out, origin) = union_tracked(&pass, &masked_copied, &masked, placeholder);
+    // From the stripped text back to `raw`.
+    let origin = origin
+        .into_iter()
+        .map(|o| o.map(|(i, copied)| (stripped.raw[i].0, copied)))
+        .collect();
+    (out, origin)
 }
 
 /// Sorted byte ranges without overlaps.
