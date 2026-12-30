@@ -7,7 +7,7 @@ use super::{Class, Parse, Parser};
 use crate::ast::{
     CaseClause, CaseTerminator, CaseTerminatorKind, Compound, CompoundKind, IfBranch, Program,
 };
-use crate::dialect::Divergence;
+use crate::dialect::{Divergence, Reading};
 use crate::lexer::Mode;
 use crate::span::Span;
 use crate::token::{hides_arithmetic_code, Operator, PartKind, Token, TokenKind, Word};
@@ -34,10 +34,17 @@ impl Parser<'_, '_> {
                 self.opened(|this| this.while_clause(word == "until"))
             }
             Class::Word(Some(word @ ("for" | "select"))) => {
+                if word == "select" {
+                    self.extension_only(Divergence::Select)?;
+                }
                 self.opened(|this| this.for_clause(word == "select"))
             }
             Class::Word(Some("case")) => self.opened(Self::case_clause),
-            Class::Word(Some("[[")) => self.opened(Self::test_clause),
+            Class::Word(Some("[[")) => {
+                // After a function name, too.
+                self.extension_only(Divergence::DoubleBracket)?;
+                self.opened(Self::test_clause)
+            }
             Class::Op(Operator::LBrace) => self.opened(Self::brace_clause),
             Class::Op(Operator::LParen) => self.opened(Self::paren_clause),
             _ => return Err(self.fail()),
@@ -85,11 +92,15 @@ impl Parser<'_, '_> {
 
     /// After a `(`: `((expression))` or a subshell.
     fn paren_clause(&mut self) -> Parse<CompoundKind> {
-        if self.arithmetic_open() {
+        if self.buf.is_empty()
+            && self.lex.peek_raw() == Some(b'(')
+            && self.dialect_reading(Divergence::DoubleParen)? == Reading::Extension
+        {
+            self.lex.bump_raw();
             let expression = self.arithmetic_expression()?;
-            // The POSIX shells read `((` as two subshells (DIALECT, #1988),
-            // so only text that cannot be a command is read as arithmetic,
-            // and the shell evaluates a subscript, which can run a command.
+            // Only text that cannot be a command is read as arithmetic: bash
+            // reads two subshells when no `))` closes it, and the shell
+            // evaluates a subscript, which can run a command.
             if !is_plain_arithmetic(&expression, self.input)
                 || hides_arithmetic_code(&expression.parts, self.input)
             {
@@ -193,6 +204,8 @@ impl Parser<'_, '_> {
     fn for_clause(&mut self, select: bool) -> Parse<CompoundKind> {
         if !select && self.look(true) == Class::Op(Operator::LParen) {
             self.bump();
+            // A syntax error for the others.
+            self.extension_only(Divergence::DoubleParen)?;
             if !self.arithmetic_open() {
                 return Err(self.fail());
             }
@@ -308,11 +321,11 @@ impl Parser<'_, '_> {
             let kind = match self.look(true) {
                 Class::Op(Operator::DoubleSemi) => Some(CaseTerminatorKind::Break),
                 Class::Op(Operator::SemiAmp) => {
-                    self.case_extension(Divergence::SemiAmp)?;
+                    self.extension_only(Divergence::SemiAmp)?;
                     Some(CaseTerminatorKind::FallThrough)
                 }
                 Class::Op(Operator::DoubleSemiAmp) => {
-                    self.case_extension(Divergence::DoubleSemiAmp)?;
+                    self.extension_only(Divergence::DoubleSemiAmp)?;
                     Some(CaseTerminatorKind::Continue)
                 }
                 Class::Word(Some("esac")) => None,

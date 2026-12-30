@@ -22,6 +22,34 @@
 //! | `;&` | syntax error | bash 3.2, dash, posh, ash, `sh` | |
 //! | `;;&` | tests the next patterns | bash 4+, mksh | bash manual 3.2.5.2 |
 //! | `;;&` | syntax error | bash 3.2, dash, posh, ash, ksh93, `sh` | |
+//! | `[[` | test command of the shell | bash, BusyBox ash, ksh93, mksh | bash manual 3.2.5.2 |
+//! | `[[` | ordinary command name | dash, posh, `sh` | POSIX XCU 2.4 (reserved words) |
+//! | `((` | arithmetic command (also `for ((`) | bash, ksh93, mksh | bash manual 3.2.5.2 |
+//! | `((` | two subshells | dash, posh, ash, `sh` | POSIX XCU 2.9.4 "Grouping Commands" |
+//! | `function` | defines a function | bash, BusyBox ash, ksh93, mksh | bash manual 3.3 |
+//! | `function` | ordinary command name | dash, posh, `sh` | |
+//! | `select` | loop | bash, ksh93, mksh | bash manual 3.2.5.2 |
+//! | `select` | ordinary command name | dash, posh, ash, `sh` | |
+//! | `coproc` | starts a coprocess | bash 4+ | bash manual 3.2.6 |
+//! | `coproc` | ordinary command name | bash 3.2, dash, posh, ash, ksh93, mksh, `sh` | |
+//! | `$'…'` | quoting with escapes | bash, BusyBox ash, ksh93, mksh | bash manual 3.1.2.4 |
+//! | `$'…'` | `$`, then single quotes | dash, posh, `sh` | |
+//! | `$"…"` | translated string | bash, ksh93, mksh | bash manual 3.1.2.5; ksh93(1) "Quoting" |
+//! | `$"…"` | `$`, then double quotes | dash, posh, ash, `sh` | |
+//! | `$[…]` | arithmetic | bash | observed; old form of `$((…))` |
+//! | `$[…]` | ordinary text | dash, posh, ash, ksh93, mksh, `sh` | |
+//! | `{name}>` | descriptor in a variable | bash 4.1+, ksh93 | bash manual 3.6 "Redirections" |
+//! | `{name}>` | a word, then a redirection | bash 3.2, dash, posh, ash, mksh, `sh` | |
+//! | `<<<` | here-string | bash, ksh93, mksh | bash manual 3.6.7 |
+//! | `<<<` | syntax error | dash, posh, ash, `sh` | |
+//! | `<(…)`, `>(…)` | process substitution | bash, BusyBox ash, ksh93 | bash manual 3.5.6 |
+//! | `<(…)`, `>(…)` | syntax error | dash, posh, mksh, `sh` | |
+//! | `${ …;}`, `${\| …;}` | function substitution | bash 5.3, ksh93, mksh | bash 5.3 NEWS; mksh(1) "Substitution" |
+//! | `${ …;}`, `${\| …;}` | syntax error | bash before 5.3, dash, posh, ash, `sh` | |
+//!
+//! `$(<file)` reads a file in bash, ksh93 and mksh and is an empty command
+//! with a redirection elsewhere: no dialect runs a command, so the tree is the
+//! same for all of them and there is no table entry.
 //!
 //! Every other place where the dialects differ is still kept unread by the
 //! tokenizer or the parser (ADR 0179, ADR 0184); the code marks those with
@@ -127,6 +155,30 @@ pub enum Divergence {
     SemiAmp,
     /// `;;&`
     DoubleSemiAmp,
+    /// `[[`
+    DoubleBracket,
+    /// `((` at the start of a command, and `for ((`.
+    DoubleParen,
+    /// The `function` keyword.
+    FunctionKeyword,
+    /// The `select` keyword.
+    Select,
+    /// The `coproc` keyword.
+    Coproc,
+    /// `$'…'`
+    AnsiCQuote,
+    /// `$"…"`
+    LocaleQuote,
+    /// `$[…]`
+    BracketArithmetic,
+    /// `{name}` before a redirection operator.
+    NamedDescriptor,
+    /// `<<<`
+    HereString,
+    /// `<(…)` and `>(…)`
+    ProcessSubstitution,
+    /// `${ …;}` and `${| …;}`
+    FunctionSubstitution,
 }
 
 /// How a divergence point is read.
@@ -137,6 +189,8 @@ pub enum Reading {
     Extension,
     /// The `&` of a background list; what follows is read after it.
     Background,
+    /// The text is ordinary words and operators, without the extension.
+    Plain,
     /// `|&` of the Korn shells: the list ends and runs as a coprocess.
     Coprocess,
     /// The shell refuses the text.
@@ -154,24 +208,51 @@ const NOT_FALL: DialectSet = rest(FALL);
 const APPEND_REFUSED: DialectSet = rest(APPEND.union(DialectSet::POSIX));
 const PIPE_REFUSED: DialectSet = rest(NEW_BASH.union(KSH));
 
+const KEYWORD: DialectSet = DialectSet::BASH.union(KSH);
+const BASH_ASH_KSH: DialectSet = KEYWORD.union(DialectSet::ASH);
+const NAMED_FD: DialectSet = NEW_BASH.union(DialectSet::KSH93);
+const PROCESS: DialectSet = DialectSet::BASH
+    .union(DialectSet::KSH93)
+    .union(DialectSet::ASH);
+const FUNSUB: DialectSet = DialectSet::BASH53.union(KSH);
+const NOT_KEYWORD: DialectSet = rest(KEYWORD);
+const NOT_BASH_ASH_KSH: DialectSet = rest(BASH_ASH_KSH);
+const NOT_NEW_BASH: DialectSet = rest(NEW_BASH);
+const NOT_BASH: DialectSet = rest(DialectSet::BASH);
+const NOT_NAMED_FD: DialectSet = rest(NAMED_FD);
+const NOT_PROCESS: DialectSet = rest(PROCESS);
+const NOT_FUNSUB: DialectSet = rest(FUNSUB);
+
 /// Every POSIX-like dialect outside `of`.
 const fn rest(of: DialectSet) -> DialectSet {
     DialectSet(DialectSet::ALL_POSIX_LIKE.0 & !of.0)
 }
 
 impl Divergence {
-    pub const ALL: [Divergence; 5] = [
+    pub const ALL: [Divergence; 17] = [
         Divergence::AmpGreat,
         Divergence::AmpDoubleGreat,
         Divergence::PipeAmp,
         Divergence::SemiAmp,
         Divergence::DoubleSemiAmp,
+        Divergence::DoubleBracket,
+        Divergence::DoubleParen,
+        Divergence::FunctionKeyword,
+        Divergence::Select,
+        Divergence::Coproc,
+        Divergence::AnsiCQuote,
+        Divergence::LocaleQuote,
+        Divergence::BracketArithmetic,
+        Divergence::NamedDescriptor,
+        Divergence::HereString,
+        Divergence::ProcessSubstitution,
+        Divergence::FunctionSubstitution,
     ];
 
     /// The readings of this point; the sets partition
     /// [`DialectSet::ALL_POSIX_LIKE`].
     fn table(self) -> &'static [(DialectSet, Reading)] {
-        use Reading::{Background, Coprocess, Extension, SyntaxError};
+        use Reading::{Background, Coprocess, Extension, Plain, SyntaxError};
         match self {
             Divergence::AmpGreat => &[(AMP_GREAT, Extension), (NOT_AMP_GREAT, Background)],
             Divergence::AmpDoubleGreat => &[
@@ -186,6 +267,18 @@ impl Divergence {
             ],
             Divergence::SemiAmp => &[(FALL, Extension), (NOT_FALL, SyntaxError)],
             Divergence::DoubleSemiAmp => &[(APPEND, Extension), (NOT_APPEND, SyntaxError)],
+            Divergence::DoubleParen | Divergence::Select | Divergence::LocaleQuote => {
+                &[(KEYWORD, Extension), (NOT_KEYWORD, Plain)]
+            }
+            Divergence::DoubleBracket | Divergence::FunctionKeyword | Divergence::AnsiCQuote => {
+                &[(BASH_ASH_KSH, Extension), (NOT_BASH_ASH_KSH, Plain)]
+            }
+            Divergence::Coproc => &[(NEW_BASH, Extension), (NOT_NEW_BASH, Plain)],
+            Divergence::BracketArithmetic => &[(DialectSet::BASH, Extension), (NOT_BASH, Plain)],
+            Divergence::NamedDescriptor => &[(NAMED_FD, Extension), (NOT_NAMED_FD, Plain)],
+            Divergence::HereString => &[(KEYWORD, Extension), (NOT_KEYWORD, SyntaxError)],
+            Divergence::ProcessSubstitution => &[(PROCESS, Extension), (NOT_PROCESS, SyntaxError)],
+            Divergence::FunctionSubstitution => &[(FUNSUB, Extension), (NOT_FUNSUB, SyntaxError)],
         }
     }
 }

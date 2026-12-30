@@ -243,6 +243,9 @@ pub struct Lexer<'a> {
     /// Set when the dialects being followed disagree: the sets to read the
     /// current list element with, one by one.
     split: Option<Vec<DialectSet>>,
+    /// Set while a word is read that holds a part the dialects being
+    /// followed refuse.
+    refused: bool,
     /// Nested lists read so far, by the offset they start at.
     memo: HashMap<usize, Memo>,
 }
@@ -293,6 +296,7 @@ impl<'a> Lexer<'a> {
             in_double_quotes: false,
             subshells: 0,
             split: None,
+            refused: false,
             memo: HashMap::new(),
         }
     }
@@ -674,7 +678,7 @@ impl<'a> Lexer<'a> {
     /// every nested substitution passes through.
     #[inline(never)]
     fn word_token(&mut self, start: usize, mode: Mode<'_>) -> Res<Option<TokenKind>> {
-        let word = self.word()?;
+        let word = self.dialect_word()?;
         if self.pos == start {
             // No byte consumed: refuse instead of looping.
             return Err(LexError::AmbiguousConstruct);
@@ -877,7 +881,7 @@ impl<'a> Lexer<'a> {
                 self.bump();
                 Ok(TokenKind::Operator(Operator::Amp))
             }
-            Reading::Coprocess | Reading::SyntaxError => {
+            Reading::Coprocess | Reading::Plain | Reading::SyntaxError => {
                 self.bump_n(at);
                 Err(LexError::DialectSyntax)
             }
@@ -895,6 +899,9 @@ impl<'a> Lexer<'a> {
                     self.bump();
                     self.refuse_continuation_before(|b| matches!(b, b'<' | b'-'))?;
                     if self.bump_if(b'<') {
+                        if self.variant(Divergence::HereString)? != Reading::Extension {
+                            return Err(LexError::DialectSyntax);
+                        }
                         RedirectOp::HereString
                     } else if self.bump_if(b'-') {
                         RedirectOp::HereDocStripTabs
@@ -985,7 +992,7 @@ impl<'a> Lexer<'a> {
     /// A continuation between the descriptor and the operator is refused: the
     /// shell removes it and redirects that descriptor. So is a `{name}` with a
     /// `.` or a non-ASCII character, which only some shells take as a name.
-    fn fd_prefix(&self) -> Res<Option<(RedirectFd, usize)>> {
+    fn fd_prefix(&mut self) -> Res<Option<(RedirectFd, usize)>> {
         let start = self.pos;
         let operator_at = |mut at: usize| -> Res<bool> {
             let mut continued = false;
@@ -1017,6 +1024,9 @@ impl<'a> Lexer<'a> {
             {
                 // DIALECT: bash reads a word here, other shells a descriptor.
                 return Err(LexError::AmbiguousConstruct);
+            }
+            if self.variant(Divergence::NamedDescriptor)? != Reading::Extension {
+                return Ok(None);
             }
             return Ok(Some((
                 RedirectFd::Name(Span::new(start + 1, start + at)),

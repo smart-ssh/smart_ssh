@@ -327,7 +327,9 @@ impl Parser<'_, '_> {
                             Reading::Extension => true,
                             // It ends the list: `list` takes it as terminator.
                             Reading::Coprocess => break,
-                            Reading::Background | Reading::SyntaxError => return Err(self.fail()),
+                            Reading::Background | Reading::Plain | Reading::SyntaxError => {
+                                return Err(self.fail())
+                            }
                         }
                     }
                     _ => break,

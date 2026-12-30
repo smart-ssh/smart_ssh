@@ -8,7 +8,7 @@ use crate::token::{PartKind, RedirectFd};
 /// places where the dialects differ.
 pub(super) fn tree(input: &str) -> Program {
     let options = ParseOptions {
-        dialects: crate::DialectSet::BASH5,
+        dialects: crate::DialectSet::BASH53,
         ..ParseOptions::default()
     };
     parse(input, &options)

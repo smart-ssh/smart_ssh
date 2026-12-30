@@ -5,7 +5,7 @@
 use super::{Lexer, PendingHereDoc, Res};
 use crate::ast::Program;
 use crate::dialect::{readings, DialectSet, Divergence, Reading};
-use crate::token::LexError;
+use crate::token::{LexError, Word};
 
 /// A nested list that was read, so that reading the text around it again does
 /// not read it again.
@@ -58,6 +58,27 @@ impl Lexer<'_> {
         }
         self.split = Some(readings(point, self.dialects).map(|(set, _)| set).collect());
         Err(LexError::DialectSplit)
+    }
+
+    /// [`Lexer::reading`] for a point inside a word or an operator. The
+    /// tokenizer alone follows no dialect and reads the extension.
+    pub(super) fn variant(&mut self, point: Divergence) -> Res<Reading> {
+        if self.parse.is_none() {
+            return Ok(Reading::Extension);
+        }
+        self.reading(point)
+    }
+
+    /// [`Lexer::word`]. A word with a part the dialects being followed refuse
+    /// is read to its end and then fails as a whole.
+    pub(super) fn dialect_word(&mut self) -> Res<Word> {
+        let outer = std::mem::take(&mut self.refused);
+        let word = self.word();
+        if std::mem::replace(&mut self.refused, outer) {
+            word?;
+            return Err(LexError::DialectSyntax);
+        }
+        word
     }
 
     pub(crate) fn take_split(&mut self) -> Option<Vec<DialectSet>> {

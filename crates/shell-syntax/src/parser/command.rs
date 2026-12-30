@@ -7,6 +7,7 @@ use crate::ast::{
     AssignValue, Assignment, Command, Coproc, FunctionDef, HereDoc, Redirect, RedirectTarget,
     SimpleCommand,
 };
+use crate::dialect::{Divergence, Reading};
 use crate::lexer::{has_foreign_name_byte, is_name_byte};
 use crate::span::Span;
 use crate::token::{
@@ -29,6 +30,9 @@ impl Parser<'_, '_> {
     /// on without a `?`: each of those would add a command-sized temporary to
     /// this frame, which every nesting level of the input pays.
     pub(super) fn command(&mut self) -> Parse<Command> {
+        if self.keyword_is_a_name()? {
+            return self.simple_command();
+        }
         match self.look(true) {
             Class::Word(Some(word)) if COMPOUND_WORDS.contains(&word) => {
                 self.compound().map(Command::Compound)
@@ -42,6 +46,20 @@ impl Parser<'_, '_> {
             }
             _ => Err(self.fail()),
         }
+    }
+
+    /// Whether the next word is a keyword of an extension that the dialects
+    /// being followed read as a command name.
+    #[inline(never)]
+    fn keyword_is_a_name(&mut self) -> Parse<bool> {
+        let point = match self.look(true) {
+            Class::Word(Some("[[")) => Divergence::DoubleBracket,
+            Class::Word(Some("function")) => Divergence::FunctionKeyword,
+            Class::Word(Some("select")) => Divergence::Select,
+            Class::Word(Some("coproc")) => Divergence::Coproc,
+            _ => return Ok(false),
+        };
+        Ok(self.dialect_reading(point)? == Reading::Plain)
     }
 
     /// `[assignments] [words] [redirections]` in any order after the

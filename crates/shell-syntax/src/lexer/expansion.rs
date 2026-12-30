@@ -4,6 +4,7 @@ use super::list::Closer;
 use super::word::{part, push_literal};
 use super::{Lexer, Res};
 use crate::ast::Program;
+use crate::dialect::{Divergence, Reading};
 use crate::span::Span;
 use crate::token::{
     hides_arithmetic_code, LexError, ParamOp, ParamOpKind, ParamPrefix, Parameter, PartKind,
@@ -34,6 +35,18 @@ impl Ctx {
     }
 }
 
+/// The extension a `$` before `next` starts in `ctx`, when a shell without it
+/// reads the `$` as text.
+fn dollar_extension(next: Option<u8>, ctx: Ctx) -> Option<Divergence> {
+    let unquoted = matches!(ctx, Ctx::Unquoted | Ctx::ParamUnquoted);
+    match next {
+        Some(b'\'') if unquoted => Some(Divergence::AnsiCQuote),
+        Some(b'"') if unquoted => Some(Divergence::LocaleQuote),
+        Some(b'[') => Some(Divergence::BracketArithmetic),
+        _ => None,
+    }
+}
+
 impl Lexer<'_> {
     /// Reads the `$` at the cursor and what it starts, appending the part
     /// (a lone `$` is literal text).
@@ -44,14 +57,20 @@ impl Lexer<'_> {
             // The shell removes `\<newline>` first: `$\<newline>(` is `$(`.
             return Err(LexError::LineContinuation);
         }
+        if let Some(point) = dollar_extension(next, ctx) {
+            if self.variant(point)? == Reading::Plain {
+                // Only the `$` is text; what follows is read as usual.
+                self.bump();
+                push_literal(parts, start, self.pos);
+                return Ok(());
+            }
+        }
         let read = match next {
             Some(b'(') if self.peek_at(2) == Some(b'(') => self.arithmetic()?,
             Some(b'(') => self.command_substitution()?,
             Some(b'{') => self.nested(|lexer| lexer.outside_quotes(|l| l.braced_expansion(ctx)))?,
-            // DIALECT: only bash reads `$[…]` as arithmetic; dash, ksh93,
-            // mksh, posh, ash and bash 3.2 in POSIX mode read other words, so
-            // the end of the expansion differs. The parser reads it when no
-            // character in it can end a command for those shells.
+            // Only bash reads `$[…]` as arithmetic; the parser reads it as
+            // such for bash, when no character in it can end a command.
             Some(b'[') if self.parse.is_some() => {
                 self.nested(|lexer| lexer.outside_quotes(Lexer::bracket_arithmetic))?
             }
@@ -138,6 +157,8 @@ impl Lexer<'_> {
     /// `<(…)` and `>(…)` (a `Program` in parser mode), the cursor on `<` or `>`.
     pub(super) fn process_substitution(&mut self) -> Res<WordPart> {
         let start = self.pos;
+        let refused = self.variant(Divergence::ProcessSubstitution)? == Reading::SyntaxError;
+        self.refused |= refused;
         let input = self.bump() == Some(b'<');
         self.bump();
         if self.parse.is_some() {
@@ -389,9 +410,10 @@ impl Lexer<'_> {
     /// `${ …; }` and `${| …; }` (parser mode), the cursor on the blank or
     /// the `|` after the brace. The body is a command list that a `}` at the
     /// start of a command ends. A shell that does not know the form reads a
-    /// bad substitution and runs nothing, so every command read here is one
-    /// that some shell runs.
+    /// bad substitution, which the parser makes an opaque node in its branch.
     fn function_substitution(&mut self, start: usize) -> Res<WordPart> {
+        let refused = self.variant(Divergence::FunctionSubstitution)? == Reading::SyntaxError;
+        self.refused |= refused;
         let reply = self.bump_if(b'|');
         let program = self.list_tree(Closer::Brace)?;
         let kind = PartKind::FunctionSubstitutionTree {

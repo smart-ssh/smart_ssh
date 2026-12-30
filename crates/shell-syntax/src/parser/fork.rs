@@ -51,8 +51,8 @@ impl Parser<'_, '_> {
         self.lex.reading(point).map_err(|_| self.split_failure())
     }
 
-    /// A `case` terminator that only some dialects have.
-    pub(super) fn case_extension(&mut self, point: Divergence) -> Parse<()> {
+    /// A construct that only some dialects have; the others fail at it.
+    pub(super) fn extension_only(&mut self, point: Divergence) -> Parse<()> {
         match self.dialect_reading(point)? {
             Reading::Extension => Ok(()),
             _ => Err(self.fail()),

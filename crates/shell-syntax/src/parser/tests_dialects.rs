@@ -74,6 +74,112 @@ fn rows() -> Vec<Row> {
                 (set(&[D::BASH32, D::ASH, D::KSH93]), vec!["f b", "c"]),
             ],
         ),
+        // Test command: a command name for the plain POSIX shells.
+        (
+            "[[ a ]]; c",
+            vec![
+                (set(&[bash, D::ASH, ksh]), vec!["c"]),
+                (D::POSIX, vec!["[[ a ]]", "c"]),
+            ],
+        ),
+        // Arithmetic command, or two subshells.
+        (
+            "((a)); c",
+            vec![
+                // A name in the arithmetic is kept unread.
+                (set(&[bash, ksh]), vec!["c"]),
+                (set(&[D::POSIX, D::ASH]), vec!["a", "c"]),
+            ],
+        ),
+        // Function definition with the keyword.
+        (
+            "function f { a; }; c",
+            vec![
+                (set(&[bash, D::ASH, ksh]), vec!["a", "c"]),
+                (D::POSIX, vec!["function f { a", "c"]),
+            ],
+        ),
+        // Menu loop.
+        (
+            "select x in a; do b; done; c",
+            vec![
+                (set(&[bash, ksh]), vec!["b", "c"]),
+                (set(&[D::POSIX, D::ASH]), vec!["select x in a", "b", "c"]),
+            ],
+        ),
+        // Coprocess keyword.
+        (
+            "coproc a b; c",
+            vec![
+                (new_bash, vec!["a b", "c"]),
+                (
+                    set(&[D::BASH32, D::POSIX, D::ASH, ksh]),
+                    vec!["coproc a b", "c"],
+                ),
+            ],
+        ),
+        // Quoting with escapes: the command name differs.
+        (
+            "$'a' b; c",
+            vec![
+                (set(&[bash, D::ASH, ksh]), vec!["$'a' b", "c"]),
+                (D::POSIX, vec!["$'a' b", "c"]),
+            ],
+        ),
+        // Translated string.
+        (
+            "a $\"x\"; c",
+            vec![
+                (set(&[bash, ksh]), vec!["a $\"x\"", "c"]),
+                (set(&[D::POSIX, D::ASH]), vec!["a $\"x\"", "c"]),
+            ],
+        ),
+        // Old arithmetic form.
+        (
+            "a $[1]; c",
+            vec![
+                (bash, vec!["a $[1]", "c"]),
+                (set(&[D::POSIX, D::ASH, ksh]), vec!["a $[1]", "c"]),
+            ],
+        ),
+        // Descriptor name in braces.
+        (
+            "a {fd}>f b; c",
+            vec![
+                (set(&[new_bash, D::KSH93]), vec!["a {fd}>f b", "c"]),
+                (
+                    set(&[D::BASH32, D::POSIX, D::ASH, D::MKSH]),
+                    vec!["a {fd}>f b", "c"],
+                ),
+            ],
+        ),
+        // Here-string.
+        (
+            "a <<<w b; c",
+            vec![
+                (set(&[bash, ksh]), vec!["a <<<w b", "c"]),
+                (set(&[D::POSIX, D::ASH]), vec!["w b", "c"]),
+            ],
+        ),
+        // Process substitution.
+        (
+            "a <(b) d; c",
+            vec![
+                (set(&[bash, D::ASH, D::KSH93]), vec!["a <(b) d", "b", "c"]),
+                (set(&[D::POSIX, D::MKSH]), vec!["d", "c"]),
+            ],
+        ),
+        // Function substitution.
+        (
+            "a ${ b; } d; c",
+            vec![
+                (set(&[D::BASH53, ksh]), vec!["a ${ b; } d", "b", "c"]),
+                (
+                    set(&[D::BASH32, D::BASH5, D::POSIX, D::ASH]),
+                    vec!["d", "c"],
+                ),
+            ],
+        ),
         // Pipe of both outputs, coprocess in the Korn shells.
         (
             "a |& b; c",
@@ -98,6 +204,62 @@ fn every_divergence_point_has_a_branch_per_reading() {
         // What follows the point is read once.
         assert_eq!(program.lists.len(), 2, "{input:?}");
     }
+}
+
+#[test]
+fn every_point_of_the_table_is_reached_by_a_row_or_a_case_test() {
+    let inputs: Vec<&str> = rows()
+        .iter()
+        .map(|(input, _)| *input)
+        .chain([
+            "case a in a) b ;& c) d;; esac",
+            "case a in a) b ;;& c) d;; esac",
+        ])
+        .collect();
+    let mut tokens = vec![
+        "&>f", "&>>f", "|&", ";&", ";;&", "[[", "((", "function", "select", "coproc", "$'", "$\"",
+        "$[", "{fd}>", "<<<", "<(", "${ ",
+    ];
+    assert_eq!(tokens.len(), crate::dialect::Divergence::ALL.len());
+    tokens.retain(|token| !inputs.iter().any(|input| input.contains(token)));
+    assert_eq!(tokens, Vec::<&str>::new());
+}
+
+#[test]
+fn a_file_read_substitution_is_the_same_for_every_dialect() {
+    let program = parse_in("a $(<f); c", ALL);
+    assert!(!format!("{program:?}").contains("Alt("));
+}
+
+#[test]
+fn a_refused_part_inside_a_word_refuses_the_whole_word() {
+    for input in ["a \"${ b; }\" d; c", "a ${x:-<(b)} d; c"] {
+        let program = parse_in(input, ALL);
+        assert_eq!(
+            run_by(input, &program, DialectSet::POSIX),
+            ["d", "c"],
+            "{input:?}"
+        );
+        assert_eq!(program.lists.len(), 2, "{input:?}");
+    }
+}
+
+#[test]
+fn several_points_in_one_element_stay_within_the_dialect_count() {
+    let input = "a &>f b |& c <<<d ${ e; } $'x' {f}>g; ".repeat(500);
+    let (program, work) = parse_with_work(&input, &ParseOptions::default());
+    let dialects = crate::Dialect::ALL.len();
+    assert!(work <= 4 * dialects * input.len(), "work {work}");
+    let mut readings = vec![0usize; input.len()];
+    for command in program.simple_commands() {
+        let span = command.command.span;
+        if !at(&input, span).contains("${ ") {
+            readings[span.start..span.end]
+                .iter_mut()
+                .for_each(|n| *n += 1);
+        }
+    }
+    assert!(readings.iter().all(|n| *n <= dialects));
 }
 
 #[test]
@@ -196,6 +358,9 @@ fn assert_linear(input: &str) {
 
 #[test]
 fn many_divergences_in_sequence_are_linear() {
+    for (input, _) in rows() {
+        assert_linear(&format!("{}; ", input.trim_end_matches("; c")).repeat(1000));
+    }
     assert_linear(&"a &>f b; ".repeat(1000));
     assert_linear(&"a |& b; ".repeat(1000));
     assert_linear(&"a &>f ".repeat(1000));
