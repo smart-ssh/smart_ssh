@@ -1,7 +1,11 @@
 //! Quote-aware word check for `sftp-server` invocations (Issues #1208,
 //! #1230, #1232).
 
-use super::secret_read::{shell_words, ShellWord, RESHELL_COMMANDS};
+use std::collections::HashMap;
+
+use super::secret_read::{
+    shell_words, shell_words_split_at_operators, ShellWord, RESHELL_COMMANDS,
+};
 use super::wrapper_state::{WrapperState, WrapperStep};
 use crate::filter::{classify_sudo_option, SudoOption};
 
@@ -12,7 +16,7 @@ pub(super) enum WordCheck {
     /// Not assessable: nested deeper than the walk goes, more distinct
     /// doubtful descriptor words than it reads, or the work budget is used
     /// up — escalate fail-safe.
-    TooDeep,
+    NotAssessable,
     Clean,
 }
 
@@ -31,16 +35,9 @@ pub(super) fn quoted_sftp_server_invocation(command: &str) -> bool {
     strict_word_check(command) == WordCheck::Found
 }
 
-/// For the risk rating: [`quoted_sftp_server_invocation`], or a walk that
-/// could not be finished, which must not rate milder than a hit.
-pub(super) fn quoted_sftp_server_not_ruled_out(command: &str) -> bool {
-    strict_word_check(command) != WordCheck::Clean
-}
-
-/// `strict`: only a hit the red pattern would also count (command position,
-/// or nested code of a re-shell), not the broad "anywhere in a command that
-/// also contains a re-shell word" hit.
-fn strict_word_check(command: &str) -> WordCheck {
+/// The word check that counts only hits the red pattern would also count
+/// (command position, or nested code of a re-shell).
+pub(super) fn strict_word_check(command: &str) -> WordCheck {
     word_check_mode(command, 0, true, &mut WorkBudget::new())
 }
 
@@ -81,18 +78,41 @@ impl WorkBudget {
     }
 }
 
-/// The words of one nesting level, with what every reading of them shares.
+/// The words of one nesting level, split in one way.
 struct Level {
     words: Vec<ShellWord>,
     lower_texts: Vec<String>,
     has_reshell: bool,
-    /// Result of the code string in word `i`, once a reading has entered it:
-    /// it does not depend on the reading, so it is computed once.
-    nested: Vec<Option<WordCheck>>,
 }
 
+impl Level {
+    fn new(words: Vec<ShellWord>) -> Self {
+        let lower_texts: Vec<String> = words.iter().map(|w| w.text.to_lowercase()).collect();
+        Self {
+            has_reshell: lower_texts
+                .iter()
+                .any(|text| RESHELL_COMMANDS.contains(&program_name(text))),
+            words,
+            lower_texts,
+        }
+    }
+
+    /// The work of one reading of these words.
+    fn work(&self) -> usize {
+        self.words.iter().map(|w| w.text.len() + 1).sum()
+    }
+}
+
+/// Results of the code strings of a level that a reading has entered: they do
+/// not depend on the reading, so each is computed once.
+type NestedResults = HashMap<String, WordCheck>;
+
 /// `depth` is the nesting level of code strings already entered; beyond 3 the
-/// result is [`WordCheck::TooDeep`].
+/// result is [`WordCheck::NotAssessable`].
+///
+/// `strict`: only a hit the red pattern would also count (command position,
+/// or nested code of a re-shell), not the broad "anywhere in a command that
+/// also contains a re-shell word" hit.
 fn word_check_mode(
     command: &str,
     depth: usize,
@@ -100,16 +120,42 @@ fn word_check_mode(
     budget: &mut WorkBudget,
 ) -> WordCheck {
     if depth > 3 || !budget.take(command.len()) {
-        return WordCheck::TooDeep;
+        return WordCheck::NotAssessable;
     }
     // Original case (sudo options are case-sensitive); comparisons lowercase.
-    let words = shell_words(command);
-    let lower_texts: Vec<String> = words.iter().map(|w| w.text.to_lowercase()).collect();
+    let mut level = Level::new(shell_words(command));
     // A hit is a word, or a code string inside a word, that names the
     // program: without one there is nothing to find, however the words are
     // read.
-    if !lower_texts.iter().any(|text| text.contains("sftp-server")) {
+    if !level
+        .lower_texts
+        .iter()
+        .any(|text| text.contains("sftp-server"))
+    {
         return WordCheck::Clean;
+    }
+    let mut nested = NestedResults::new();
+    let mut result = WordCheck::Clean;
+    // First reading: split at the `&`, `|` and `;` of redirection operators
+    // too, and take every word as it stands. The word behind such an operator
+    // may then start a command, also behind a keyword or launcher that the
+    // walk does not know. It only adds hits.
+    let mut split = Level::new(shell_words_split_at_operators(command));
+    if !budget.take(split.work()) {
+        return WordCheck::NotAssessable;
+    }
+    let as_they_stand = vec![false; split.words.len()];
+    match walk_words(
+        &mut split,
+        &as_they_stand,
+        &mut nested,
+        depth,
+        strict,
+        budget,
+    ) {
+        WordCheck::Found => return WordCheck::Found,
+        WordCheck::NotAssessable => result = WordCheck::NotAssessable,
+        WordCheck::Clean => {}
     }
     // A number or `{name}` before a redirection is a descriptor in some
     // shells and an argument in others (`nice -n 10>f sftp-server` hands the
@@ -120,8 +166,8 @@ fn word_check_mode(
     // cap cannot be covered, so the command is not assessable.
     let mut distinct: Vec<(&str, bool)> = Vec::new();
     // Per word: the bit of `readings` that decides it, if it is doubtful.
-    let mut bits: Vec<Option<usize>> = Vec::with_capacity(words.len());
-    for word in &words {
+    let mut bits: Vec<Option<usize>> = Vec::with_capacity(level.words.len());
+    for word in &level.words {
         bits.push(word.doubtful_fd.then(|| {
             let key = (word.text.as_str(), word.quoted);
             distinct
@@ -133,23 +179,14 @@ fn word_check_mode(
                 })
         }));
         if distinct.len() > MAX_DOUBTFUL_WORDS {
-            return WordCheck::TooDeep;
+            return WordCheck::NotAssessable;
         }
     }
     let readings_count = 1u32 << distinct.len();
-    let work_per_reading: usize = words.iter().map(|w| w.text.len() + 1).sum();
-    let mut level = Level {
-        has_reshell: lower_texts
-            .iter()
-            .any(|text| RESHELL_COMMANDS.contains(&program_name(text))),
-        nested: vec![None; words.len()],
-        words,
-        lower_texts,
-    };
-    let mut result = WordCheck::Clean;
+    let work_per_reading = level.work();
     for readings in 0..readings_count {
         if !budget.take(work_per_reading) {
-            return WordCheck::TooDeep;
+            return WordCheck::NotAssessable;
         }
         let skipped: Vec<bool> = level
             .words
@@ -157,9 +194,9 @@ fn word_check_mode(
             .zip(&bits)
             .map(|(word, bit)| word.redirection || bit.is_some_and(|bit| readings >> bit & 1 == 1))
             .collect();
-        match walk_words(&mut level, &skipped, depth, strict, budget) {
+        match walk_words(&mut level, &skipped, &mut nested, depth, strict, budget) {
             WordCheck::Found => return WordCheck::Found,
-            WordCheck::TooDeep => result = WordCheck::TooDeep,
+            WordCheck::NotAssessable => result = WordCheck::NotAssessable,
             WordCheck::Clean => {}
         }
     }
@@ -176,6 +213,7 @@ fn program_name(text: &str) -> &str {
 fn walk_words(
     level: &mut Level,
     skipped_words: &[bool],
+    nested: &mut NestedResults,
     depth: usize,
     strict: bool,
     budget: &mut WorkBudget,
@@ -184,7 +222,6 @@ fn walk_words(
         words,
         lower_texts,
         has_reshell,
-        nested,
     } = level;
     let has_reshell = *has_reshell;
     let mut at_command_position = true;
@@ -260,8 +297,9 @@ fn walk_words(
             && text.contains("sftp-server")
             && (!strict || has_reshell)
         {
-            let inner = *nested[idx]
-                .get_or_insert_with(|| word_check_mode(text, depth + 1, strict, budget));
+            let inner = *nested
+                .entry(text.clone())
+                .or_insert_with(|| word_check_mode(text, depth + 1, strict, budget));
             if inner != WordCheck::Clean {
                 return inner;
             }
@@ -298,7 +336,7 @@ fn walk_words(
 pub(super) fn sftp_server_word_check_for_tests(command: &str) -> &'static str {
     match sftp_server_word_check(command) {
         WordCheck::Found => "found",
-        WordCheck::TooDeep => "too deep",
+        WordCheck::NotAssessable => "too deep",
         WordCheck::Clean => "clean",
     }
 }

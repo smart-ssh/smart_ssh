@@ -109,20 +109,27 @@ included) therefore does not hide the directory, and `gtar` is handled like
 `cd`/`pushd` do not cut the `cd` either (a quoted or escaped `cd` word counts too). In the word
 splitter shared with the `sftp-server` check, `&>f` keeps both readings: bash reads one redirection,
 a POSIX shell such as dash `&` followed by `>f`, so the word still starts a new stage. A single
-unquoted digit before `>` is a descriptor in every shell; a quoted number, a number of several
-digits and any `{...}` word only in some (the others hand the word to the program, and shells accept
-different names inside the braces, so the contents are not looked at). These words are read both
+unquoted digit before `>` is a descriptor in POSIX shells, but tcsh hands it to the program. A quoted
+number, a number of several digits and any `{...}` word are descriptors only in some POSIX-like shells
+(the others hand the word to the program, and shells accept different names inside the braces, so the
+contents are not looked at). The latter words are read both
 ways (as an argument and as a redirection) by the `sftp-server` walk, the `cd` operand and the
 archive directory check. The `sftp-server` walk reads each distinct doubtful word on its own (every
 combination, a finding ends the walk), while the `cd` operand and the archive check read all of them
 together or none. A redirection word is still read for a program name and for code it hands to a
 shell (`sh <<< 'sftp-server'`); only its effect on the command position is skipped.
 
+The `sftp-server` walk has one more reading in front of these: the words split at the `&`, `|` and `;`
+of redirection operators too, none of them skipped. The word behind such an operator may then start a
+command, also behind a shell keyword or a launcher the walk does not know, and a single digit is read
+as an argument (tcsh). This reading is how the check split words before redirections were read, so
+the check finds nothing less than it did then; it keeps some false alarms (`ls {fd}>&- sftp-server`).
+
 The `sftp-server` walk is bounded three ways: more than six distinct doubtful words, code strings
 nested too deep, or more work than one budget allows. The budget is shared by all readings and all
 nesting levels, and a code string is checked once per level, not once per reading. A walk that hits a
-bound is not assessable: the command asks and is rated red, so no bound rates a command milder than
-a full walk would. A command in which no word names `sftp-server` has nothing to find and is not
+bound is not assessable: the command asks and, within the command length limit, is rated red, so no
+bound rates a command milder than a full walk would. A command in which no word names `sftp-server` has nothing to find and is not
 walked.
 
 Every read command of a segment gets the archive and bulk-read checks, not only the first. The first

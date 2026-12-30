@@ -58,7 +58,9 @@ pub enum CommandCheckFinding {
     /// Die Prüfung hat einen Treffer gefunden.
     Match(&'static str),
     /// Das Kommando ließ sich nicht prüfen (Längen- oder
-    /// Verschachtelungsgrenze) — fail-safe wie ein Treffer behandelt.
+    /// Verschachtelungsgrenze, zu viele nur shell-abhängig als Umleitung
+    /// gelesene Wörter oder aufgebrauchtes Arbeitsbudget) — fail-safe wie ein
+    /// Treffer behandelt.
     NotAssessable(&'static str),
 }
 

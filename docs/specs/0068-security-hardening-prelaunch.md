@@ -113,8 +113,8 @@ dass es **immer** eine Bestätigung verlangt.
   zulässt. Bei einem Kommando innerhalb des Längenlimits zählt eine wegen
   Verschachtelung, solcher Wörter oder des Aufwands nicht zu Ende geführte
   `sftp-server`-Prüfung außerdem in der Risiko-Einstufung als Server-Risiko
-  rot, damit sie nicht milder ausfällt als ein Treffer. Ein Kommando über dem
-  Längenlimit wird deshalb nicht rot eingestuft; hier gilt Spec 0026.
+  rot, damit sie nicht milder ausfällt als ein Treffer. Für die Einstufung eines
+  Kommandos über dem Längenlimit gilt Spec 0026.
 - **Ehrlich begrenzt.** Die Prüfung ist lexikalisch und über Variablen oder
   Symlinks umgehbar. Redaction (Teil 1) und Bestätigung bleiben die weiteren
   Schichten.

@@ -1,5 +1,5 @@
 //! Issue #109: Ein Kommando, das für die Secret-Pfad- bzw.
-//! `sftp-server`-Prüfung zu lang oder zu tief verschachtelt ist, wird
+//! `sftp-server`-Prüfung zu lang oder zu komplex ist, wird
 //! weiterhin bestätigt, aber mit eigenem Code
 //! (`FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM`) — der Dialog darf
 //! nicht behaupten, es lese eine Datei mit Zugangsdaten oder starte

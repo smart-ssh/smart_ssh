@@ -10,8 +10,7 @@ use super::patterns::{
 };
 use super::secret_read::glob_reads_private_key;
 use super::sftp_word_check::{
-    quoted_sftp_server_invocation, quoted_sftp_server_not_ruled_out, sftp_server_word_check,
-    WordCheck,
+    quoted_sftp_server_invocation, sftp_server_word_check, strict_word_check, WordCheck,
 };
 use super::sql_statement::{destructive_sql, SQL_DESTRUCTIVE_REASON};
 use super::types::{CommandCheckFinding, RiskAssessment, RiskLevel};
@@ -160,18 +159,20 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
 
     // Issue #1232: the whitespace-based resolver above cannot see through
     // quoted wrapper arguments; the quote-aware walk can (escalation only).
-    // A walk that cannot be finished rates red as well.
-    if depth == 0
-        && acc.server_risk < RiskLevel::Red
-        && command.to_lowercase().contains("sftp-server")
-        && quoted_sftp_server_not_ruled_out(command)
-    {
-        acc.server_risk = RiskLevel::Red;
-        acc.server_risk_reason = Some(if quoted_sftp_server_invocation(command) {
-            SFTP_SERVER_RED_REASON
-        } else {
-            SFTP_SERVER_NOT_ASSESSABLE_REASON
-        });
+    // No gate on the raw text: the walk compares unquoted words. A check that
+    // cannot be finished rates red as well, also when only the broad walk
+    // (which enters more code strings) cannot be.
+    if depth == 0 && acc.server_risk < RiskLevel::Red {
+        let reason = match strict_word_check(command) {
+            WordCheck::Found => Some(SFTP_SERVER_RED_REASON),
+            WordCheck::NotAssessable => Some(SFTP_SERVER_NOT_ASSESSABLE_REASON),
+            WordCheck::Clean => (sftp_server_word_check(command) == WordCheck::NotAssessable)
+                .then_some(SFTP_SERVER_NOT_ASSESSABLE_REASON),
+        };
+        if let Some(reason) = reason {
+            acc.server_risk = RiskLevel::Red;
+            acc.server_risk_reason = Some(reason);
+        }
     }
 
     if depth >= MAX_SUBSTITUTION_DEPTH {
@@ -355,7 +356,7 @@ pub fn sftp_server_invocation_reason(command: &str) -> Option<CommandCheckFindin
     // (b) Wort-Prüfung.
     match sftp_server_word_check(command) {
         WordCheck::Found => Some(CommandCheckFinding::Match(REASON)),
-        WordCheck::TooDeep => Some(CommandCheckFinding::NotAssessable(
+        WordCheck::NotAssessable => Some(CommandCheckFinding::NotAssessable(
             SFTP_SERVER_NOT_ASSESSABLE_REASON,
         )),
         WordCheck::Clean => None,

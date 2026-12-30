@@ -382,7 +382,7 @@ fn word_walk_reads_shell_dependent_descriptor_words_both_ways() {
 /// several digits, `{name}`) independently, so one command can read them
 /// differently. Neither "all descriptors" nor "all arguments" finds these.
 #[test]
-fn word_walk_reads_each_kind_of_descriptor_word_on_its_own() {
+fn word_walk_reads_each_distinct_descriptor_word_on_its_own() {
     for command in [
         // several digits are a descriptor, the quoted number is `-n`'s value
         "sudo -u 10>/dev/null '2'>/dev/null sftp-server",
@@ -410,7 +410,7 @@ fn word_walk_reads_each_kind_of_descriptor_word_on_its_own() {
 /// non-ASCII name, leading digit) differently, so each distinct word is
 /// walked independently of the others.
 #[test]
-fn word_walk_reads_each_kind_of_named_descriptor_on_its_own() {
+fn word_walk_reads_each_distinct_named_descriptor_on_its_own() {
     for command in [
         // the ASCII name is a descriptor, the non-ASCII one is `-u`'s value
         "sudo -u {fd}>/dev/null {é}>/dev/null sftp-server",
@@ -460,6 +460,7 @@ fn word_walk_reads_each_distinct_braced_word_on_its_own() {
         "sudo -u {fd}>&- '2'>&- sftp-server",
         "nohup {my_fd}>&- sftp-server",
         "sudo {a.b}>&- sftp-server",
+        "flock /tmp/lock sudo -u {fd}>&- 10>&- sftp-server",
     ] {
         assert_eq!(
             super::sftp_word_check::sftp_server_word_check_for_tests(command),
@@ -474,9 +475,17 @@ fn word_walk_reads_each_distinct_braced_word_on_its_own() {
     }
 }
 
+/// Whether the walk behind the risk rating finds a hit or cannot be finished.
+fn strict_not_ruled_out(command: &str) -> bool {
+    use super::sftp_word_check::{strict_word_check, WordCheck};
+    strict_word_check(command) != WordCheck::Clean
+}
+
+/// `>log`, not `>&-`: the reading that splits at the `&` of an operator would
+/// find the program behind it and end the walk before the doubtful words count.
 fn braced_words(count: usize) -> String {
     (0..count)
-        .map(|i| format!("{{f{i}}}>&-"))
+        .map(|i| format!("{{f{i}}}>log"))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -502,7 +511,7 @@ fn word_walk_fails_safe_beyond_the_cap_of_doubtful_words() {
         sftp_server_invocation_reason(&above_cap),
         Some(CommandCheckFinding::NotAssessable(_))
     ));
-    let repeated = "{fd}>&- ".repeat(40);
+    let repeated = "{fd}>log ".repeat(40);
     assert_eq!(word_check(&format!("ls {repeated} sftp-server")), "clean");
     let six = braced_words(6);
     assert_eq!(word_check(&format!("ls {six} sftp-server")), "clean");
@@ -524,9 +533,7 @@ fn word_walk_ignores_the_cap_without_the_program_name() {
 fn word_walk_does_not_multiply_the_readings_across_nesting_levels() {
     let six = braced_words(6);
     let command = format!("sh -c \"sh -c 'ls {six} sftp-server' {six}\" {six}");
-    assert!(!super::sftp_word_check::quoted_sftp_server_not_ruled_out(
-        &command
-    ));
+    assert!(!strict_not_ruled_out(&command));
     assert_ne!(server_risk(&command), RiskLevel::Red);
 }
 
@@ -538,16 +545,10 @@ fn word_walk_shares_one_work_budget_across_nesting_levels() {
     let filler = "x ".repeat(6_000);
     let level = |code: &str, quote: char| format!("sh -c {quote}{code}{quote} {six}");
     let inner = format!("ls sftp-server {six} {filler}");
-    assert!(!super::sftp_word_check::quoted_sftp_server_not_ruled_out(
-        &inner
-    ));
-    assert!(!super::sftp_word_check::quoted_sftp_server_not_ruled_out(
-        &level(&inner, '\'')
-    ));
+    assert!(!strict_not_ruled_out(&inner));
+    assert!(!strict_not_ruled_out(&level(&inner, '\'')));
     let command = level(&level(&inner, '\''), '"');
-    assert!(super::sftp_word_check::quoted_sftp_server_not_ruled_out(
-        &command
-    ));
+    assert!(strict_not_ruled_out(&command));
     assert_eq!(server_risk(&command), RiskLevel::Red);
     assert!(matches!(
         sftp_server_invocation_reason(&command),
@@ -601,5 +602,74 @@ fn a_quoted_signal_number_before_a_redirection_stays_red() {
     ] {
         assert_eq!(word_check(command), "found", "{command}");
         assert_eq!(server_risk(command), RiskLevel::Red, "{command}");
+    }
+}
+
+/// Red rating and the forced confirmation with a hit.
+fn assert_red_and_found(command: &str) {
+    assert_eq!(server_risk(command), RiskLevel::Red, "not red: {command}");
+    assert!(
+        matches!(
+            sftp_server_invocation_reason(command),
+            Some(CommandCheckFinding::Match(_))
+        ),
+        "no finding: {command}"
+    );
+}
+
+/// The word behind a redirection operator with `&` or `|` may still start a
+/// command: behind a keyword, a launcher the walk does not know and a remote
+/// or `su` prefix.
+#[test]
+fn a_word_behind_a_duplicating_redirection_may_start_the_program() {
+    for command in [
+        "! >&2 sftp-server",
+        "if >&2 sftp-server; then :; fi",
+        "while <&0 sftp-server; do :; done",
+        "unshare >&2 sftp-server",
+        "unshare >& sftp-server",
+        "unshare >| sftp-server",
+        "ssh host >&2 sftp-server",
+        "su - root >&2 sftp-server",
+        "sh -c 'unshare >&2 sftp-server'",
+    ] {
+        assert_red_and_found(command);
+    }
+}
+
+/// tcsh hands a single digit before `>` to the program, so it can be the value
+/// of an option there.
+#[test]
+fn a_single_digit_before_a_redirection_is_also_read_as_an_argument() {
+    for command in [
+        "timeout -s 2>/dev/null 5 sftp-server",
+        "tcsh -c 'timeout -s 2>log 5 sftp-server'",
+        "bash -c \"tcsh -c 'timeout -s 2>log 5 sftp-server'\"",
+    ] {
+        assert_red_and_found(command);
+    }
+}
+
+/// Not assessable rates red also when the raw text does not name the program
+/// (quotes split the name), and when only the broad walk, which enters code
+/// strings without a re-shell, cannot finish.
+#[test]
+fn every_not_assessable_check_is_rated_red() {
+    let split_name = format!("sudo -u {} sftp''-server", braced_words(7));
+    let mut broad_only = "ls sftp-server -la".to_string();
+    for _ in 0..4 {
+        let escaped = broad_only.replace('\\', "\\\\").replace('"', "\\\"");
+        broad_only = format!("echo \"{escaped}\"");
+    }
+    assert!(!strict_not_ruled_out(&broad_only), "{broad_only}");
+    for command in [split_name, broad_only] {
+        assert!(
+            matches!(
+                sftp_server_invocation_reason(&command),
+                Some(CommandCheckFinding::NotAssessable(_))
+            ),
+            "{command}"
+        );
+        assert_eq!(server_risk(&command), RiskLevel::Red, "not red: {command}");
     }
 }

@@ -158,7 +158,7 @@ export const KNOWN_ERROR_CODES = new Set<string>([
   "FILTER_EARLIER_ACTION_REJECTED_REQUIRES_CONFIRM",
   "FILTER_SFTP_SERVER_REQUIRES_CONFIRM",
   // Issue #109: Secret-Pfad-/sftp-server-Prüfung nicht möglich (zu lang
-  // oder zu tief verschachtelt).
+  // oder zu komplex).
   "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM",
   // Spec 0092, A2/A3: Rot auf einer der beiden Risiko-Achsen (oder ein zu
   // langes, nicht einschätzbares Kommando), Einstellung „Bei rotem Risiko

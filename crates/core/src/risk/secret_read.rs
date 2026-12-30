@@ -467,6 +467,18 @@ fn start_word(current: &mut ShellWord, in_word: &mut bool, next_stage: &mut bool
 /// Quotes und Backslashes werden aufgelöst, Trenner sind ungequotete
 /// Leerzeichen und `< > | ; & ( )`.
 pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
+    split_words(segment, true)
+}
+
+/// [`shell_words`] without joined redirection operators: the `&`, `|` or `;`
+/// of `>&`, `<&`, `>|`, `>;` ends the word and starts a new stage. A shell
+/// does not read it so; the `sftp-server` walk keeps this as one more reading,
+/// in which the word behind the operator may start a command.
+pub(super) fn shell_words_split_at_operators(segment: &str) -> Vec<ShellWord> {
+    split_words(segment, false)
+}
+
+fn split_words(segment: &str, join_operators: bool) -> Vec<ShellWord> {
     let mut words = Vec::new();
     let mut current = ShellWord::default();
     let mut in_word = false;
@@ -518,7 +530,8 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                 // belongs to the redirection operator (so does a `!` after
                 // it), it neither ends the stage nor the redirection.
                 '&' | '|' | ';'
-                    if matches!((glued_to_operator, c), (Some('>'), _) | (Some('<'), '&')) =>
+                    if join_operators
+                        && matches!((glued_to_operator, c), (Some('>'), _) | (Some('<'), '&')) =>
                 {
                     after_operator = glued_to_operator;
                 }
@@ -542,10 +555,13 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                         current.split_unsure = true;
                     }
                     if in_word {
-                        // `2>` is a descriptor in every shell. A quoted
-                        // number, a number of several digits and the named
-                        // descriptor `{fd}>` (bash, zsh, ksh93; each accepts other
-                        // names) only in some.
+                        // `2>` is a descriptor in POSIX shells, but tcsh hands
+                        // the `2` to the program; the `sftp-server` walk and the
+                        // directory readers each also read every word as an
+                        // argument. A quoted number, a number of several digits
+                        // and the named descriptor `{fd}>` (bash, zsh, ksh93;
+                        // each accepts other names) are descriptors only in some
+                        // POSIX-like shells.
                         let looks_like_fd = operator
                             && !current.text.is_empty()
                             && (current.text.bytes().all(|b| b.is_ascii_digit())
