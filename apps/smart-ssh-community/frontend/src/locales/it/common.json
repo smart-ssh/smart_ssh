@@ -696,6 +696,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Rischio valutato rosso, o non valutabile in modo affidabile (ad es. troppo lungo): richiede sempre conferma",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Gli aggiornamenti delle note richiedono sempre conferma",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Le scritture di file richiedono sempre conferma",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "Il percorso del file non è un percorso assoluto semplice e richiede sempre conferma",
+    "FILTER_FILE_PATH_NUL": "Il percorso del file contiene un carattere NUL, quindi l'azione viene rifiutata",
     "GROUP_SELF_PARENT": "Un gruppo non può essere il proprio gruppo padre",
     "GROUP_CYCLE_DETECTED": "Ciclo: il gruppo padre selezionato è un sottogruppo di questo gruppo",
     "SERVER_PASSWORD_REQUIRED": "La password è obbligatoria",
@@ -736,6 +738,7 @@
     "SESSION_NOT_FOUND": "Questa sessione non è più aperta. Riaprila dall’elenco dei server.",
     "SSH_SFTP_ALREADY_EXISTS": "Esiste già un file o una cartella con questo nome",
     "SSH_SFTP_TREE_CHANGED": "La cartella è cambiata durante l’azione (una cartella al suo interno è stata sostituita); l’azione si è fermata lì. Controlla la cartella, poi esegui di nuovo l’azione",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Con diritti elevati, una cartella viene caricata solo dove nessun altro utente può scrivere. Un altro utente può scrivere nella destinazione, in una cartella al suo interno o sopra di essa, il percorso passa per un collegamento oppure non è stato possibile determinare l'utente di destinazione. Nessun file è stato caricato. Scegli un'altra destinazione o carica senza diritti elevati",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Il file è più grande della dimensione dichiarata (ad es. un file speciale in /proc); il backup è stato interrotto e il file non è stato modificato",
     "LEFTOVER_ON_SERVER_one": "{{error}}. Una copia temporanea non è stata rimossa e potrebbe essere ancora sul server: {{paths}}. Controllala, poi eliminala tu stesso.",
     "LEFTOVER_ON_SERVER_many": "{{error}}. Alcune copie temporanee non sono state rimosse e potrebbero essere ancora sul server: {{paths}}. Controllale, poi eliminale tu stesso.",
@@ -1251,6 +1254,7 @@
       "folderBody": "esiste già come cartella e non può essere sostituito."
     },
     "folderUpload": {
+      "notPrivateEntry": "non caricato: un altro utente può scrivere nella cartella di questo elemento o in una superiore, oppure il percorso passa per un collegamento",
       "conflictTitle": "Sovrascrivere i file nella cartella?",
       "conflictBody": "Il caricamento di “{{name}}” sovrascriverebbe questi {{count}} file sul server. Nulla viene sovrascritto senza la sua conferma.",
       "summaryTitle": "Caricamento cartella: “{{name}}”",

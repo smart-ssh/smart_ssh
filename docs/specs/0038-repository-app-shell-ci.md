@@ -521,13 +521,19 @@ Nach Themen:
   Geheimnisse und das Sudo-Passwort, das er selbst gelesen hat, erweitern die
   bekannte Menge aber trotzdem: der Redactor wird aus dem Sudo-Passwort, aus
   dem das bisherige Muster gebaut war, und der Vereinigung der bisherigen und
-  dieser Geheimnisse neu gebaut, es wird also nie weniger maskiert. War dieses
-  Lesen gescheitert, kommt stattdessen das gespeicherte Passwort der Sitzung
-  hinzu. Bekannte
-  Geheimnisse, das Sudo-Passwort und die Muster werden auf demselben
-  ursprünglichen Text gesucht (auch ohne Terminal-Steuerfolgen); alle
-  Fundstellen, auch überlappende, werden gemeinsam maskiert, sodass kein
-  Geheimnis ein anderes oder einen Schlüsselnamen zerschneidet. Das Muster und das Sudo-Passwort, aus dem es gebaut wurde, werden
+  dieser Geheimnisse neu gebaut, es wird also nie weniger maskiert. War sein
+  Lesen des Sudo-Passworts gescheitert, kommt stattdessen das gespeicherte
+  Passwort der Sitzung hinzu. Bekannte Geheimnisse, das Sudo-Passwort und die
+  Muster werden auf demselben ursprünglichen Text gesucht (auch ohne
+  Terminal-Steuerfolgen); alle Fundstellen, auch überlappende, werden
+  gemeinsam maskiert. Zusätzlich werden die Geheimnisse, die eine ausgehende
+  Umwandlung, das Verbinden oder ein Neuaufbau bekannt gemacht hat, vor den
+  Mustern ersetzt und die Muster auf diesen Text angewendet; maskiert ist die
+  Vereinigung beider Ergebnisse. So liest ein Muster seinen Zusammenhang auch
+  über den Platzhalter hinweg, und kein bekanntes Geheimnis zerschneidet ein
+  anderes oder verdeckt den Mustern einen Schlüsselnamen. Das Sudo-Passwort
+  und nur aufbewahrte Werte (Wiederverbinden, gescheitertes Lesen) werden nicht
+  vorab ersetzt. Das Muster und das Sudo-Passwort, aus dem es gebaut wurde, werden
   immer gemeinsam ausgetauscht. Scheitert bei einem Wiederverbinden oder
   Neuaufbau das Lesen des Sudo-Passworts, behält das Muster das, aus dem das
   zum Zeitpunkt des Austauschs installierte gebaut war (auch wenn ein anderer

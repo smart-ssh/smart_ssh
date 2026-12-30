@@ -632,9 +632,17 @@ export const sftpDownloadDir = (
 /** Issue #89: `localPath` must be a path the backend granted to this
  * session — returned by `pickUploadFiles` or `claimDroppedPaths`, or the
  * session's own edit copy. Any other path is refused before it is read
- * (s. `crate::commands::sftp_upload`). */
-export const sftpUpload = (sessionId: string, localPath: string, remotePath: string, elevatedUser: string | null = null) =>
-  invoke<void>("sftp_upload", { sessionId, localPath, remotePath, elevatedUser });
+ * (s. `crate::commands::sftp_upload`). Issue #2270: without `overwrite` the
+ * upload only creates a new file; a taken name ends with
+ * `SSH_SFTP_ALREADY_EXISTS` and changes nothing. Pass `overwrite` only after
+ * the user confirmed the overwrite preview. */
+export const sftpUpload = (
+  sessionId: string,
+  localPath: string,
+  remotePath: string,
+  elevatedUser: string | null = null,
+  overwrite = false,
+) => invoke<void>("sftp_upload", { sessionId, localPath, remotePath, overwrite, elevatedUser });
 
 /** Issue #89: the upload button's native open dialog, run in the backend.
  * Only a title goes in; the picked paths come back already granted to this
@@ -697,6 +705,19 @@ export const claimDroppedPaths = (sessionId: string) =>
 export const clipboardWriteText = (text: string) =>
   invoke<void>("clipboard_write_text", { text });
 export const clipboardHasFiles = () => invoke<boolean>("clipboard_has_files");
+
+/** Texts of the native confirmation dialog (plain text, already translated). */
+export interface ConfirmDialogRequest {
+  title: string;
+  message: string;
+  okLabel: string;
+  cancelLabel: string;
+}
+
+/** Shows the native confirmation; `true` only after OK. Use `confirmAction`
+ * from `confirmDialog.ts` instead of calling this directly. */
+export const confirmNativeDialog = (request: ConfirmDialogRequest) =>
+  invoke<boolean>("confirm_native_dialog", { request });
 
 /** Wording of the native paste confirmation (the backend adds the file list
  * and the target directory; `{count}` in `moreLabel` is replaced). */
@@ -807,7 +828,9 @@ export const sftpCancelCopyContent = (requestId: string) =>
   invoke<void>("sftp_cancel_copy_content", { requestId });
 
 /** Spec 0054, Teil 3: existiert `path` bereits? Grundlage für die
- * Kollisionsprüfung bei Umbenennen/Verschieben/Hochladen. */
+ * Kollisionsprüfung bei Umbenennen/Verschieben/Hochladen. Ein Link zählt als
+ * vorhanden; nur „nicht gefunden" ist `false`, jeder andere Fehler wird
+ * abgelehnt (Issue #2270). */
 export const sftpExists = (sessionId: string, path: string, elevatedUser: string | null = null) =>
   invoke<boolean>("sftp_exists", { sessionId, path, elevatedUser });
 

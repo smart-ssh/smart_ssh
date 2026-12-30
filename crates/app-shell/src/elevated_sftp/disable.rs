@@ -77,7 +77,7 @@ pub(crate) async fn disable_now(
 
 /// Issue #622: bestätigtes Stoppen — Transfers enden beim nächsten Stück,
 /// Rekursionen beim nächsten Eintrag; danach bleibt Zeit fürs Aufräumen
-/// (Temp-Datei, Teil-Upload), das noch den Kanal braucht. Bleibt eine
+/// (Temp-Datei), das noch den Kanal braucht. Bleibt eine
 /// Operation hängen, wird nach [`STOP_WAIT`] trotzdem widerrufen
 /// (Sicherheit vor Aufräumen).
 pub(super) async fn stop_running_and_wait(registry: &ElevatedSftpRegistry, session_id: SessionId) {

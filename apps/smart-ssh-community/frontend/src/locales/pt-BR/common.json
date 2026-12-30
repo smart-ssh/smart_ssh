@@ -696,6 +696,8 @@
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risco avaliado como vermelho, ou não pôde ser avaliado com segurança (p. ex., longo demais) – sempre exige confirmação",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Atualizações de anotações sempre exigem confirmação",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Gravações de arquivos sempre exigem confirmação",
+    "FILTER_FILE_PATH_REQUIRES_CONFIRM": "O caminho do arquivo não é um caminho absoluto simples e sempre exige confirmação",
+    "FILTER_FILE_PATH_NUL": "O caminho do arquivo contém um caractere NUL, por isso a ação é recusada",
     "GROUP_SELF_PARENT": "Um grupo não pode ser o seu próprio grupo pai",
     "GROUP_CYCLE_DETECTED": "Ciclo: o grupo pai selecionado é um subgrupo deste grupo",
     "SERVER_PASSWORD_REQUIRED": "A senha é obrigatória",
@@ -736,6 +738,7 @@
     "SESSION_NOT_FOUND": "Esta sessão não está mais aberta. Abra-a novamente na lista de servidores.",
     "SSH_SFTP_ALREADY_EXISTS": "Já existe um arquivo ou pasta com este nome",
     "SSH_SFTP_TREE_CHANGED": "A pasta mudou durante a ação (uma pasta dentro dela foi substituída); a ação parou ali. Verifique a pasta e execute a ação novamente",
+    "SFTP_UPLOAD_FOLDER_NOT_PRIVATE": "Com direitos elevados, uma pasta só é enviada para onde nenhum outro usuário possa gravar. Outro usuário pode gravar no destino, em uma pasta dentro dele ou acima dele, o caminho passa por um link ou não foi possível determinar o usuário de destino. Nenhum arquivo foi enviado. Escolha outro destino ou envie sem direitos elevados",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "O arquivo é maior que o tamanho informado (por exemplo, um arquivo especial em /proc); o backup foi cancelado e o arquivo não foi alterado",
     "LEFTOVER_ON_SERVER_one": "{{error}}. Não foi possível remover uma cópia temporária, e ela pode continuar no servidor: {{paths}}. Confira-a e depois exclua-a você mesmo.",
     "LEFTOVER_ON_SERVER_many": "{{error}}. Não foi possível remover cópias temporárias, e elas podem continuar no servidor: {{paths}}. Confira-as e depois exclua-as você mesmo.",
@@ -1251,6 +1254,7 @@
       "folderBody": "já existe como pasta e não pode ser substituído."
     },
     "folderUpload": {
+      "notPrivateEntry": "não enviado: outro usuário pode gravar na pasta deste item ou em uma pasta acima, ou o caminho passa por um link",
       "conflictTitle": "Sobrescrever arquivos na pasta?",
       "conflictBody": "Enviar “{{name}}” sobrescreveria estes {{count}} arquivos no servidor. Nada é sobrescrito sem a sua confirmação.",
       "summaryTitle": "Envio de pasta: “{{name}}”",

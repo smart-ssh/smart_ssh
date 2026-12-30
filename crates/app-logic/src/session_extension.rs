@@ -537,6 +537,9 @@ pub(crate) fn apply_rebuilt_redactor(
         if !read.sudo_complete {
             extend.extend(session.safety.sudo_password.get().map(|p| (*p).clone()));
         }
+        // The dropped rebuild's extension secrets are added as an applied
+        // one would add them; the sudo passwords are only kept.
+        session.redactor.add_secret_values(read.secrets);
         extend_redactor_under_lock(session, &guard, &extend);
         return false;
     }
@@ -556,7 +559,8 @@ pub(crate) fn apply_rebuilt_redactor(
     } else {
         // Not everything is known: extend, never shrink (issue #843).
         session.swap_redactor(redactor, sudo);
-        session.redactor.add_secret_values(&secrets);
+        session.redactor.add_secret_values(read.secrets);
+        session.redactor.keep_secret_values(&secrets);
     }
     between();
     // Issue #1533: the flag on activity events mirrors this rebuild.
@@ -586,7 +590,8 @@ fn extend_redactor_under_lock(
     let mut union = session.redactor.literal_secret_values();
     union.extend(secrets.iter().cloned());
     let (redactor, compiled) = redactor_with_secrets_checked(sudo.as_ref(), &union);
-    session.swap_redactor_with_literals(redactor, sudo, &union);
+    session.redactor.keep_secret_values(secrets);
+    session.swap_redactor(redactor, sudo);
     compiled
 }
 

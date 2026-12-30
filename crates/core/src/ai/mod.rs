@@ -19,10 +19,12 @@ mod fencing;
 pub mod keywords;
 mod known_values;
 mod live_redaction;
+mod output_redactor;
 mod provider;
 mod redacted_context;
 mod redactor;
 mod redactor_apply;
+mod redactor_display;
 #[cfg(test)]
 mod redactor_generators;
 mod redactor_key_names;
@@ -35,6 +37,8 @@ mod rejection;
 mod request_meta;
 mod second_opinion;
 mod terminal_escapes;
+pub use redactor_apply::{mask_literal_values, KnownSecrets};
+pub use redactor_display::keeps_in_display_text;
 mod types;
 
 #[cfg(test)]
@@ -43,6 +47,8 @@ mod tests;
 mod tests_issue270;
 #[cfg(test)]
 mod tests_key_names;
+#[cfg(test)]
+mod tests_known_secrets;
 #[cfg(test)]
 mod tests_netrc;
 #[cfg(test)]

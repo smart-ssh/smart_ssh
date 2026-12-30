@@ -22,6 +22,18 @@
       { "object": "globalThis", "property": "prompt" },
       { "object": "self", "property": "prompt" }
     ],
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "@tauri-apps/plugin-dialog",
+            "importNames": ["confirm", "ask", "message"],
+            "message": "Message dialogs go through the app (confirmAction from src/api/confirmDialog.ts), which shows a % in the text literally."
+          }
+        ]
+      }
+    ],
     "react/only-export-components": [
       "warn",
       {

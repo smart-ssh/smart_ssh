@@ -19,6 +19,14 @@ path = "junit.xml"
 [test-groups]
 app-shell-settings-store = { max-threads = 1 }
 
+# `dialog_ban` runs three nested clippy passes over the workspace; without a
+# warm target directory that takes many minutes. No retries: a hit is not
+# flaky, and a timed-out run would only repeat.
+[[profile.ci.overrides]]
+filter = "package(app-shell) & binary(dialog_ban)"
+slow-timeout = { period = "300s", terminate-after = 4 }
+retries = 0
+
 [[profile.ci.overrides]]
 filter = "package(app-shell)"
 test-group = "app-shell-settings-store"

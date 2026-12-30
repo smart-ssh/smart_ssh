@@ -25,7 +25,7 @@ another. The maintainer decided on a structure that rules loosening out.
    list (`built_in_patterns`) is unchanged: the keyword-line rule is the old
    single rule, the session literals are appended as before. A second pass
    (`redactor_key_names::secret_spans`) runs on the original text and returns
-   byte ranges; `terminal_escapes::redact_decoded` tracks where every output
+   byte ranges; `redactor_apply::redact_plain` (with escape sequences, `terminal_escapes::redact_escaped`) tracks where every output
    byte of the list comes from and masks a range that the list left readable.
    What the list masks stays masked, whatever the second pass finds, and a
    second-pass rule cannot take an anchor from a list rule. A run of masked
@@ -109,3 +109,19 @@ another. The maintainer decided on a structure that rules loosening out.
   Spec 0106 §3.1 holds for block scalars of any length.
 - A name rule that is new only masks a value on the line of its key; a value on
   the next line is not taken, because that line may be a key of its own.
+
+## Amendment: known secret values (issue #2334)
+
+The known values of a session (sudo password, extension secrets, values an
+outgoing transform inserted) are a third source of ranges beside the rule list
+and the second pass, matched on the original text; if one occurs, the rule list
+and the second pass run once more over the result. That order alone loses
+context that masking the values first provides (a rule reading on over the
+placeholder), so a second view is redacted: the literal values replaced one
+after the other, longest first, then the patterns. A byte that either view
+removes is removed (`redactor_apply::redact_bytes_knowing`, using the origin of
+every output byte); fragments next to a placeholder are absorbed again at the
+end. Only values added by an outgoing transform, a connect or a rebuild join
+the second view. A sudo password or a value that is only kept (reconnect,
+failed read) does not, so the second view is what masking the literal set first
+gives. A differential test on generated inputs compares the two.

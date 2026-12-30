@@ -134,9 +134,9 @@ fn redactor_for_reconnect(
     let incomplete = !(read.sudo_complete && compiled) || read.scope_incomplete;
     // Always in the literal set, as after a connect: only there are
     // overlapping occurrences of one value all found.
-    session.redactor.add_secret_values(&read.extension_secrets);
+    session.redactor.keep_secret_values(&read.extension_secrets);
     if incomplete {
-        session.redactor.add_secret_values(&secrets);
+        session.redactor.keep_secret_values(&secrets);
     }
     (redactor, sudo, incomplete)
 }

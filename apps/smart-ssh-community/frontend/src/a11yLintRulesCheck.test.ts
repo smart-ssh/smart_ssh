@@ -310,11 +310,18 @@ describe("no-alert with the real config and the installed oxlint", () => {
     expect(result.stdout + result.stderr).toMatch(/no-alert|no-restricted-properties/);
   });
 
-  it("accepts the awaited dialog confirmation", () => {
+  it.each(["confirm", "ask", "message"])("fails on importing %s from the dialog plugin", (name) => {
     const result = lint(
-      'import { confirm } from "@tauri-apps/plugin-dialog";\nexport async function f(): Promise<boolean> {\n  return confirm("Delete?");\n}\n',
+      `import { ${name} } from "@tauri-apps/plugin-dialog";\nexport async function f(): Promise<unknown> {\n  return ${name}("Delete?");\n}\n`,
     );
-    expect(result.stdout + result.stderr).not.toContain("no-alert");
+    expect(result.status).not.toBe(0);
+    expect(result.stdout + result.stderr).toContain("no-restricted-imports");
+  });
+
+  it("still accepts the file dialogs of the dialog plugin", () => {
+    const result = lint(
+      'import { open, save } from "@tauri-apps/plugin-dialog";\nexport async function f(): Promise<unknown> {\n  return [await open(), await save()];\n}\n',
+    );
     expect(result.status).toBe(0);
   });
 });

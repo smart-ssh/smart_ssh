@@ -2,40 +2,9 @@ use regex::Regex;
 
 use crate::ssh::CommandOutput;
 
-use super::known_values;
-use super::redactor_apply::{redact_bytes, redact_bytes_knowing};
+pub use super::output_redactor::OutputRedactor;
+use super::redactor_apply::{redact_bytes, redact_bytes_knowing, KnownSecrets};
 use super::redactor_netrc;
-
-/// Läuft über einen [`CommandOutput`], bevor er als
-/// `MessageContent::CommandResult` in den Kontext für die nächste
-/// KI-Anfrage aufgenommen wird (Spec 0006, Abschnitt 5). Redaction passiert
-/// **immer**, unabhängig vom gewählten Provider, auch bei lokalen Modellen.
-pub trait OutputRedactor: Send + Sync {
-    fn redact(&self, output: &CommandOutput) -> CommandOutput;
-
-    /// Wendet dieselben Muster wie [`Self::redact`] auf eine reine
-    /// Textzeichenkette an — für Stellen, die kein `CommandOutput` haben
-    /// (z. B. das ausgeführte Kommando selbst).
-    fn redact_text(&self, text: &str) -> String;
-
-    /// Like [`Self::redact`], and masks the `known` secret values as well,
-    /// overlapping ones as one range (issue #2334, see `known_values`). The
-    /// default masks them first and then runs [`Self::redact`].
-    fn redact_knowing(&self, output: &CommandOutput, known: &[&str]) -> CommandOutput {
-        self.redact(&CommandOutput {
-            stdout: known_values::mask(&output.stdout, known).into_owned(),
-            stderr: known_values::mask(&output.stderr, known).into_owned(),
-            exit_code: output.exit_code,
-            truncated: output.truncated,
-        })
-    }
-
-    /// [`Self::redact_knowing`] for a plain string.
-    fn redact_text_knowing(&self, text: &str, known: &[&str]) -> String {
-        let masked = known_values::mask(text.as_bytes(), known);
-        self.redact_text(&String::from_utf8_lossy(&masked))
-    }
-}
 
 /// Platzhalter, der einen erkannten Treffer ersetzt.
 ///
@@ -1385,9 +1354,9 @@ impl OutputRedactor for DefaultOutputRedactor {
         .into_owned()
     }
 
-    /// The `known` values are matched on the original text beside the
-    /// patterns, not before them.
-    fn redact_knowing(&self, output: &CommandOutput, known: &[&str]) -> CommandOutput {
+    /// The `known` values are matched beside the patterns and in front of
+    /// them, see `redact_bytes_knowing`.
+    fn redact_knowing(&self, output: &CommandOutput, known: KnownSecrets<'_>) -> CommandOutput {
         let redact =
             |data: &[u8]| redact_bytes_knowing(data, &self.patterns, &self.literals, known);
         CommandOutput {
@@ -1398,8 +1367,25 @@ impl OutputRedactor for DefaultOutputRedactor {
         }
     }
 
-    fn redact_text_knowing(&self, text: &str, known: &[&str]) -> String {
+    fn redact_text_knowing(&self, text: &str, known: KnownSecrets<'_>) -> String {
         let out = redact_bytes_knowing(text.as_bytes(), &self.patterns, &self.literals, known);
         String::from_utf8_lossy(&out).into_owned()
+    }
+
+    fn redact_display_text(
+        &self,
+        text: &str,
+        reshape: &dyn Fn(char) -> Option<char>,
+        known: &[&[u8]],
+        also_known: &[&[u8]],
+    ) -> String {
+        super::redactor_display::redact_display(
+            text,
+            &self.patterns,
+            &self.literals,
+            reshape,
+            known,
+            also_known,
+        )
     }
 }

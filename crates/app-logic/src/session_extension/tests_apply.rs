@@ -538,8 +538,8 @@ async fn test_stale_rebuild_with_failed_sudo_read_keeps_the_own_password() {
     assert!(!flag(&session));
 }
 
-/// The whole installed password is replaced, not only the shorter literal
-/// that lies inside it.
+/// `value` is masked as one whole, in text and in command output, although
+/// another known value lies inside it.
 fn assert_masked_whole(session: &crate::session::Session, value: &str) {
     let out = session.redactor.redact_text(&format!("a {value} b"));
     assert_eq!(out, "a [REDACTED] b", "{value}");
@@ -749,8 +749,8 @@ async fn test_overlapping_known_values_never_cut_the_installed_password_apart() 
     }
 }
 
-/// Issue #2334: an extension secret that only a complete reconnect read (it is
-/// in the pattern, not in the literal set) is not cut apart by an older value.
+/// Issue #2334: an extension secret that only a complete reconnect read is not
+/// cut apart by an older value.
 #[test]
 fn test_reconnect_extension_secret_is_not_cut_apart_by_an_older_literal() {
     let session = session_with_installed_sudo(ServerId::new(), "own-0000", "own-0000");
@@ -804,4 +804,92 @@ fn test_self_overlapping_values_are_masked_completely() {
     crate::session::apply_reconnect_redactor(&session, again, || {});
     let out = session.redactor.redact_text("x z; z; z; y");
     assert_eq!(readable(&out), "x  y");
+}
+
+/// A pattern takes the unknown secret into its value only over the placeholder
+/// of `pw `, and only while the word `secret` is not masked in front of it.
+const CONTEXT_OUTPUT: &str = "secret=pw ;Unknown99x";
+
+fn assert_unknown_masked(session: &crate::session::Session, path: &str) {
+    let out = session.redactor.redact_text(CONTEXT_OUTPUT);
+    assert!(!out.contains("Unknown99x"), "{path}: {out:?}");
+}
+
+/// A value an outgoing transform added is masked in front of the patterns; a
+/// sudo password that happens to be a key name is not, so it does not hide
+/// that key from them.
+#[test]
+fn test_added_value_is_masked_in_front_and_the_sudo_password_is_not() {
+    let session = session_with_installed_sudo(ServerId::new(), "secret", "secret");
+    session.redactor.add_secret_values(&[secret("pw ")]);
+    assert_unknown_masked(&session, "added value");
+}
+
+#[test]
+fn test_reconnect_secret_is_not_masked_in_front() {
+    for incomplete in [false, true] {
+        let session = test_session(vec![], MockSshTransport::default());
+        session.redactor.add_secret_values(&[secret("pw ")]);
+        let mut read = reconnect_read(incomplete);
+        read.extension_secrets = vec![secret("secret")];
+        crate::session::apply_reconnect_redactor(&session, read, || {});
+        assert_unknown_masked(&session, &format!("reconnect, incomplete {incomplete}"));
+    }
+}
+
+/// A rebuild's extension secrets are masked in front, whether it is applied
+/// completely, applied incompletely or dropped as stale.
+#[test]
+fn test_rebuild_secrets_are_masked_in_front() {
+    for (dropped, incomplete) in [(false, false), (false, true), (true, false)] {
+        let server_id = ServerId::new();
+        let manager = crate::session::SessionManager::new();
+        let session = session_with_installed_sudo(server_id, "secret", "secret");
+        let older = manager.begin_rebuild();
+        let secrets = [secret("pw ")];
+        if dropped {
+            let newer = manager.begin_rebuild();
+            assert!(apply_rebuilt_redactor(
+                &session,
+                newer,
+                read(&[], None, false),
+                || {}
+            ));
+        }
+        assert_eq!(
+            apply_rebuilt_redactor(&session, older, read(&secrets, None, incomplete), || {}),
+            !dropped
+        );
+        assert_unknown_masked(&session, &format!("dropped {dropped}, {incomplete}"));
+    }
+}
+
+/// The sudo password a failed read keeps does not join the values in front.
+#[test]
+fn test_password_kept_by_a_failed_read_is_not_masked_in_front() {
+    let manager = crate::session::SessionManager::new();
+    let session = session_with_installed_sudo(ServerId::new(), "installed-pw", "secret");
+    session.redactor.add_secret_values(&[secret("pw ")]);
+    let mut failed_read = read(&[], None, false);
+    failed_read.sudo_complete = false;
+    assert!(apply_rebuilt_redactor(
+        &session,
+        manager.begin_rebuild(),
+        failed_read,
+        || {}
+    ));
+    assert_unknown_masked(&session, "failed read");
+}
+
+/// Display texts: a kept value, which the pattern does not know, that overlaps
+/// an added value is masked whole.
+#[test]
+fn test_display_text_masks_a_kept_value_overlapping_an_added_value() {
+    let session = test_session(vec![], MockSshTransport::default());
+    session.redactor.add_secret_values(&[secret("abc:def")]);
+    session.redactor.keep_secret_values(&[secret("def:ghi")]);
+    let shown = session
+        .redactor
+        .redact_display_text("x abc:def:ghi y", &Some, &[], &[]);
+    assert_eq!(shown, "x [REDACTED] y");
 }

@@ -777,7 +777,8 @@ async fn test_redaction_for_reconnect_with_failed_sudo_read_keeps_the_masked_pas
     };
     let redaction = redaction_for_reconnect(&fx.state, fx.server.id, &lookup).await;
     crate::session::apply_reconnect_redactor(&session, redaction, || {});
-    // Split by an escape sequence: only the pattern can mask it.
+    // The pattern alone must still mask it, also when split by an escape
+    // sequence.
     let out = session
         .redactor
         .pattern_redact_text("x sudo-insta\x1b[0mlled-8181");
