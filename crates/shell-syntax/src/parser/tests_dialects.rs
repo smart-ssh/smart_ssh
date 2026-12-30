@@ -202,6 +202,14 @@ fn rows() -> Vec<Row> {
                 ),
             ],
         ),
+        // A group behind a negation, a file name pattern in the Korn shells.
+        (
+            "!(a); c",
+            vec![
+                (ksh, vec!["c"]),
+                (set(&[bash, D::POSIX, D::ASH]), vec!["a", "c"]),
+            ],
+        ),
         // Pipe of both outputs, coprocess in the Korn shells.
         (
             "a |& b; c",
@@ -303,7 +311,7 @@ fn every_point_of_the_table_is_reached_by_a_row_or_a_case_test() {
         .collect();
     let mut tokens = vec![
         "&>f", "&>>f", "|&", ";&", ";;&", "[[", "((", "function", "select", "coproc", "$'", "$\"",
-        "$[", "{fd}>", "<<<", "<(", "${ ", "@(",
+        "$[", "{fd}>", "<<<", "<(", "${ ", "@(", "!(",
     ];
     assert_eq!(tokens.len(), crate::dialect::Divergence::ALL.len());
     tokens.retain(|token| !inputs.iter().any(|input| input.contains(token)));
@@ -329,9 +337,14 @@ fn only_a_plain_group_is_an_extended_glob() {
         let program = parse_in(input, DialectSet::BASH5);
         assert!(format!("{program:?}").contains("Opaque("), "{input:?}");
     }
-    // In command position `!(…)` stays the negation of a subshell.
+    // In command position `!(…)` stays the negation of a subshell, except in
+    // the Korn shells.
     let program = parse_in("!(a)", ALL);
-    assert_eq!(run_by("!(a)", &program, ALL), ["a"]);
+    assert_eq!(run_by("!(a)", &program, DialectSet::BASH), ["a"]);
+    assert_eq!(
+        run_by("!(a)", &program, DialectSet::MKSH),
+        Vec::<&str>::new()
+    );
 }
 
 #[test]

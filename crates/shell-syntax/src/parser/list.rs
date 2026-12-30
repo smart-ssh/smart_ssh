@@ -281,6 +281,19 @@ impl Parser<'_, '_> {
         Ok(())
     }
 
+    /// After a `!` at `start`: the Korn shells read a `(` right behind it as
+    /// the file name pattern `!(…)`, which names a command that the text does
+    /// not tell. Their reading is kept unread up to the closing `)`.
+    fn refuse_negated_pattern(&mut self, start: usize) -> Parse<()> {
+        if !self.paren_follows()
+            || self.dialect_reading(Divergence::NegatedGroup)? == Reading::Plain
+        {
+            return Ok(());
+        }
+        let group = self.compound()?;
+        Err(Self::ambiguous(Span::new(start, group.span.end)))
+    }
+
     /// `[time [-p]] [!] command [(| | |&) command]…`.
     fn pipeline(&mut self) -> Parse<Pipeline> {
         let start = self.next_span().start;
@@ -289,6 +302,7 @@ impl Parser<'_, '_> {
             match self.look(true) {
                 Class::Word(Some("!")) => {
                     let span = self.bump().token.span;
+                    self.refuse_negated_pattern(span.start)?;
                     prefixes.push(PipelinePrefix {
                         kind: PrefixKind::Bang,
                         span,

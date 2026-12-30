@@ -93,7 +93,7 @@ impl Parser<'_, '_> {
     /// After a `(`: `((expression))` or a subshell.
     fn paren_clause(&mut self) -> Parse<CompoundKind> {
         self.refuse_continued_paren()?;
-        if self.second_paren_follows()
+        if self.paren_follows()
             && self.dialect_reading(Divergence::DoubleParen)? == Reading::Extension
         {
             self.lex.bump_raw();
@@ -117,10 +117,10 @@ impl Parser<'_, '_> {
         Ok(CompoundKind::Subshell(body))
     }
 
-    /// Whether the second `(` of `((` follows the consumed one directly. The
-    /// raw cursor stands right behind the first `(` only while no token is
-    /// buffered, so a non-empty buffer is no `((`.
-    fn second_paren_follows(&self) -> bool {
+    /// Whether a `(` follows the consumed token directly (the second one of
+    /// `((`, or the one of `!(`). The raw cursor stands right behind that token
+    /// only while no token is buffered, so a non-empty buffer is no match.
+    pub(super) fn paren_follows(&self) -> bool {
         self.buf.is_empty() && self.lex.peek_raw() == Some(b'(')
     }
 
@@ -144,7 +144,7 @@ impl Parser<'_, '_> {
 
     /// Consumes the second `(` of `((` if it follows.
     fn arithmetic_open(&mut self) -> bool {
-        if self.second_paren_follows() {
+        if self.paren_follows() {
             self.lex.bump_raw();
             return true;
         }

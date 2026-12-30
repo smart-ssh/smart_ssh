@@ -48,6 +48,8 @@
 //! | `${ …;}`, `${\| …;}` | syntax error | bash before 5.3, dash, posh, ash, `sh` | |
 //! | `x@(…)`: a group behind `?*+@!` in a word | extended glob | bash (`extglob` on), ksh93, mksh | bash manual 3.5.8.1 |
 //! | `x@(…)` | syntax error | dash, posh, ash, `sh` | |
+//! | `!(…)` where a command can start | a file name pattern as the command name; kept unread | ksh93, mksh | ksh93(1) "File Name Generation"; mksh(1) "File name patterns" |
+//! | `!(…)` where a command can start | negated subshell | bash (`extglob` off), dash, posh, ash, `sh` | POSIX XCU 2.9.2 "Pipelines" |
 //!
 //! `$(<file)` reads a file in bash, ksh93 and mksh and is an empty command
 //! with a redirection elsewhere: no dialect runs a command, so the tree is the
@@ -198,6 +200,8 @@ pub enum Divergence {
     FunctionSubstitution,
     /// `?(…)`, `*(…)`, `+(…)`, `@(…)` and `!(…)` in a word.
     ExtendedGlob,
+    /// `!(…)` where a command can start.
+    NegatedGroup,
 }
 
 /// How a divergence point is read.
@@ -242,6 +246,7 @@ const PROCESS: DialectSet = DialectSet::BASH
     .union(DialectSet::KSH93)
     .union(DialectSet::ASH);
 const FUNSUB: DialectSet = DialectSet::BASH53.union(KSH);
+const NOT_KSH: DialectSet = rest(KSH);
 const NOT_KEYWORD: DialectSet = rest(KEYWORD);
 const NOT_BASH_ASH_KSH: DialectSet = rest(BASH_ASH_KSH);
 const NOT_NEW_BASH: DialectSet = rest(NEW_BASH);
@@ -256,7 +261,7 @@ const fn rest(of: DialectSet) -> DialectSet {
 }
 
 impl Divergence {
-    pub const ALL: [Divergence; 18] = [
+    pub const ALL: [Divergence; 19] = [
         Divergence::AmpGreat,
         Divergence::AmpDoubleGreat,
         Divergence::PipeAmp,
@@ -275,6 +280,7 @@ impl Divergence {
         Divergence::ProcessSubstitution,
         Divergence::FunctionSubstitution,
         Divergence::ExtendedGlob,
+        Divergence::NegatedGroup,
     ];
 
     /// The readings of this point; the sets partition
@@ -310,6 +316,7 @@ impl Divergence {
             Divergence::HereString | Divergence::ExtendedGlob => {
                 &[(KEYWORD, Extension), (NOT_KEYWORD, SyntaxError)]
             }
+            Divergence::NegatedGroup => &[(KSH, Extension), (NOT_KSH, Plain)],
             Divergence::ProcessSubstitution => &[(PROCESS, Extension), (NOT_PROCESS, SyntaxError)],
             Divergence::FunctionSubstitution => &[(FUNSUB, Extension), (NOT_FUNSUB, SyntaxError)],
         }
