@@ -47,7 +47,7 @@ pub trait OutputRedactor: Send + Sync {
     /// the line end `cut`, although their redaction is a prefix of that of
     /// `text`. An implementation that masks overlapping matches as one span
     /// needs this: equal redacted text does not show that no match of `text`
-    /// reaches across `cut`.
+    /// reaches across `cut`. A wrapper has to forward this method.
     fn cut_is_settled(&self, _text: &str, _cut: usize) -> bool {
         true
     }

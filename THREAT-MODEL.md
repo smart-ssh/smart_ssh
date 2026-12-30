@@ -76,7 +76,7 @@ title, note suggestion, note shortening, and — if you enable them — a risk
 second opinion and an injection check. The full list with triggers is in
 [docs/netzwerkverbindungen.md](docs/netzwerkverbindungen.md). Compaction,
 title, note suggestion and note shortening send redacted history; the
-injection check receives redacted output (head and tail of long output, stdout and stderr each with their own share; the two streams are redacted separately, so no pattern spans the boundary, and a text that changes under the second redaction pass counts as suspected injection). The rolling conversation summary is fenced as untrusted content when it re-enters the context; the send-time re-redaction of the history also redacts an entity-decoded view (`&amp;`, `&lt;`, `&gt;`, up to three levels) of every message text, action error and question (command output, web research and extension labels are redacted as stored), read from the unredacted text and whatever other markup it holds, so a secret learned later that contains `&`, `<` or `>` is still masked in a stored summary or an entry fenced at ingest, also when a built-in rule masks only part of its escaped form; where the view shows more than the plain pass, everything either of the two masks is masked and the rest keeps its stored form. Not covered: deeper escaping, and other spellings of these characters (upper-case, numeric or hex entities). The system context is not re-redacted at send. It is built at connect and again with each user message: extension sections are redacted then, and file-backup entries the redactor would change are left out. Server and group notes are sent as written, fenced but not redacted. The **risk second opinion receives
+injection check receives redacted output (head and tail of long output, stdout and stderr each with their own share; the two streams are redacted separately, so no pattern spans the boundary, and a text that changes under the second redaction pass counts as suspected injection). The rolling conversation summary is fenced as untrusted content when it re-enters the context; the send-time re-redaction of the history also redacts an entity-decoded view (`&amp;`, `&lt;`, `&gt;`, up to three levels) of every message text, action error and question (command output, web research and extension labels are redacted as stored), read from the unredacted text and whatever other markup it holds, so a secret learned later that contains `&`, `<` or `>` is still masked in a stored summary or an entry fenced at ingest, also when a built-in rule masks only part of its escaped form (the decoded view keeps invisible format characters; a text that holds some is also decoded without them, which only adds masks); where the view shows more than the plain pass, everything either of the two masks is masked and the rest keeps its stored form. Not covered: deeper escaping, and other spellings of these characters (upper-case, numeric or hex entities). The system context is not re-redacted at send. It is built at connect and again with each user message: extension sections are redacted then, and file-backup entries the redactor would change are left out. Server and group notes are sent as written, fenced but not redacted. The **risk second opinion receives
 the proposed command or path text as is**, without redaction
 ([`crates/app-logic/src/second_opinion.rs`](crates/app-logic/src/second_opinion.rs)).
 
@@ -283,9 +283,12 @@ The redactor recognises a **finite list of known secret formats**:
   bidi marks, BOM, tag characters) sit inside
   the value or between a key and its value: the redactor masks the union of
   the patterns on the text and on a copy without them, and a placeholder
-  covers the whole original span. Secrets of the session (values inserted into
+  covers the whole original span (of the escape sequences only colour and erase
+  sequences leave no trace inside a value; any other one separates like a
+  space). Secrets of the session (values inserted into
   a command, secrets supplied by an extension) are also matched across format
-  characters, but not across escape sequences, in time linear in the length of
+  characters, but not across escape sequences (provider display texts also
+  search them without the sequences), in time linear in the length of
   the text, and masked in union with the pattern matches. A secret with format
   characters that keeps fewer than four visible bytes, is mostly invisible, or
   starts or ends with one is matched byte for byte only in command output, chat

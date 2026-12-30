@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use ssh_manager_core::ai::OutputRedactor;
+use ssh_manager_core::ai::{visible_form, OutputRedactor};
 
 /// A session secret as the masking sees it.
 ///
@@ -16,26 +16,22 @@ pub(super) struct Literal {
     pub(super) raw: Vec<u8>,
     /// What is matched across format characters in the text. A secret without
     /// format characters is its own visible form. One with format characters
-    /// has one only with at least [`MIN_VISIBLE_BYTES`] visible bytes, at
-    /// least half of it visible and no format character at its start or end:
+    /// has one only if [`visible_form`] gives one (enough of it is visible)
+    /// and it has no format character at its start or end:
     /// otherwise a few visible characters would be masked in many places.
     visible: Option<Vec<u8>>,
 }
 
-/// Fewest visible bytes a secret with format characters must keep to be
-/// matched without them.
-const MIN_VISIBLE_BYTES: usize = 4;
-
 impl Literal {
     pub(super) fn new(value: &[u8]) -> Self {
-        let stripped = strip_format_chars(value).0;
-        let skips = stripped.len() == value.len()
-            || (stripped.len() >= MIN_VISIBLE_BYTES
-                && stripped.len() * 2 >= value.len()
-                && !edge_is_format_char(value));
+        let visible = if has_format_char(value) {
+            visible_form(value).filter(|_| !edge_is_format_char(value))
+        } else {
+            (!value.is_empty()).then(|| value.to_vec())
+        };
         Self {
             raw: value.to_vec(),
-            visible: (skips && !stripped.is_empty()).then_some(stripped),
+            visible,
         }
     }
 }

@@ -198,19 +198,17 @@ fn trim_context(context: &mut Vec<u8>) -> bool {
     true
 }
 
-/// How one view of the redactor sees a line of the context: its indentation
-/// (`None` for a blank line) and whether it ends in a block scalar header.
-type LineView = fn(&[u8]) -> (Option<usize>, bool);
+/// One view of the redactor: whether it removes the escape sequences and
+/// whether it removes the format characters.
+type LineView = (bool, bool);
 
-/// The line decoded as UTF-8, escape sequences kept.
-fn raw_view(line: &[u8]) -> (Option<usize>, bool) {
-    let text = super::terminal_escapes::decode(line);
-    (indent_of(&text), ends_in_block_header(&text))
-}
+/// The views the redactor masks the union of (`terminal_escapes`).
+const LINE_VIEWS: [LineView; 4] = [(false, false), (true, true), (true, false), (false, true)];
 
-/// The line with its escape sequences and format characters removed.
-fn stripped_view(line: &[u8]) -> (Option<usize>, bool) {
-    let text = super::terminal_escapes::strip(line);
+/// How `view` sees a line of the context: its indentation (`None` for a blank
+/// line) and whether it ends in a block scalar header.
+fn seen_as(line: &[u8], (strip_escapes, strip_format): LineView) -> (Option<usize>, bool) {
+    let text = super::terminal_escapes::strip(line, strip_escapes, strip_format);
     (indent_of(&text), ends_in_block_header(&text))
 }
 
@@ -218,15 +216,15 @@ fn stripped_view(line: &[u8]) -> (Option<usize>, bool) {
 /// the start of the outermost block scalar header line that the tail from
 /// `start` on may be the body of (a line that is less indented than the key
 /// line ends the block, so only deeper lines can belong to one). The redactor
-/// masks a block in the raw and in the stripped text and shows the union, so
-/// each of the two views is followed on its own and the earlier start wins.
+/// masks a block in each of its [`LINE_VIEWS`] and shows the union, so each
+/// view is followed on its own and the earliest start wins.
 fn block_scalar_start(context: &[u8], start: usize) -> usize {
     // A tail that begins inside a line is judged by the whole line.
     let from = context[..start]
         .iter()
         .rposition(|b| *b == b'\n' || *b == b'\r')
         .map_or(0, |p| p + 1);
-    [raw_view as LineView, stripped_view as LineView]
+    LINE_VIEWS
         .into_iter()
         .filter_map(|view| header_line(context, from, view))
         .min()
@@ -240,7 +238,7 @@ fn header_line(context: &[u8], from: usize, view: LineView) -> Option<usize> {
     // body of the header in front of it.
     let mut limit = context[from..]
         .split(|b| *b == b'\n' || *b == b'\r')
-        .filter_map(|line| view(line).0)
+        .filter_map(|line| seen_as(line, view).0)
         .min()
         .unwrap_or(usize::MAX);
     if limit == 0 {
@@ -251,7 +249,7 @@ fn header_line(context: &[u8], from: usize, view: LineView) -> Option<usize> {
         .split(|b| *b == b'\n' || *b == b'\r')
         .next()
         .unwrap_or_default();
-    let mut found = view(first).1.then_some(from);
+    let mut found = seen_as(first, view).1.then_some(from);
     // Lines before `from`, newest first.
     let mut end = from;
     while end > 0 {
@@ -259,7 +257,7 @@ fn header_line(context: &[u8], from: usize, view: LineView) -> Option<usize> {
             .iter()
             .rposition(|b| *b == b'\n' || *b == b'\r')
             .map_or(0, |p| p + 1);
-        let (indent, header) = view(&context[begin..end - 1]);
+        let (indent, header) = seen_as(&context[begin..end - 1], view);
         if let Some(indent) = indent.filter(|i| *i < limit) {
             if header {
                 found = Some(begin);
@@ -480,6 +478,36 @@ mod tests {
             raw.push_str("  next: visible\nend\n");
             assert!(!final_redaction(&raw).contains("blockword"), "{header:?}");
             for chunk in [7, 100, 1000, 100_000] {
+                let shown = live_view(&raw, chunk);
+                assert!(
+                    !shown.contains("blockword"),
+                    "{header:?}, chunk size {chunk}: live view showed the block body"
+                );
+            }
+        }
+    }
+
+    /// Issue #1956: headers that combine an escape sequence with a format
+    /// character, with a body longer than the context limit.
+    #[test]
+    fn test_block_scalar_headers_with_escapes_and_format_characters() {
+        for (header, indent) in [
+            ("  \x1b[1mpassword\x1b[0m: |\u{200B}", "    "),
+            // Seen only with the escape sequences removed and the format
+            // characters kept: the latter take the header's indentation.
+            ("\u{200B}  password: \x1b[m|", "  "),
+            // Seen only the other way round: the sequence takes the
+            // indentation, the format character hides the header.
+            ("\x1b[m  password: |\u{200B}", "  "),
+        ] {
+            let mut raw = format!("app:\n{header}\n");
+            for i in 0..200 {
+                raw.push_str(&format!("{indent}blockword{i} filler filler\n"));
+            }
+            raw.push_str("next: visible\nend\n");
+            assert!(raw.len() > CONTEXT_BYTES + 1000);
+            assert!(!final_redaction(&raw).contains("blockword"), "{header:?}");
+            for chunk in [97, 1000] {
                 let shown = live_view(&raw, chunk);
                 assert!(
                     !shown.contains("blockword"),

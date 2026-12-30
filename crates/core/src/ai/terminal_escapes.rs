@@ -28,14 +28,41 @@
 
 /// Decodes `data` as UTF-8 (invalid bytes become U+FFFD, except a raw `0x9B`,
 /// which is kept as the 8-bit CSI introducer) and removes terminal escape
-/// sequences and format characters. Text without an escape introducer or
-/// format character is returned unchanged.
-pub(crate) fn strip(data: &[u8]) -> String {
+/// sequences (`strip_escapes`), format characters (`strip_format`) or both:
+/// the text of one of the views of [`redact_escaped`].
+pub(crate) fn strip(data: &[u8], strip_escapes: bool, strip_format: bool) -> String {
     let text = decode(data);
     if !needs_strip(&text) {
         return text;
     }
-    strip_tracked(&text, true, true).text
+    strip_tracked(&text, strip_escapes, strip_format).text
+}
+
+/// `text` without its format characters and, per byte of the result, the byte
+/// range of `text` it stands for.
+pub(super) fn format_free(text: &str) -> (String, Vec<Range<usize>>) {
+    let view = strip_tracked(text, false, true);
+    let sources = view.raw.iter().map(|&(lo, hi)| lo..hi).collect();
+    (view.text, sources)
+}
+
+/// `value` without its format characters, if it has some and what is left is
+/// long enough to stand for it: at least four bytes and half of the value.
+/// A shorter rest would be masked in many places.
+pub fn visible_form(value: &[u8]) -> Option<Vec<u8>> {
+    let mut visible = Vec::with_capacity(value.len());
+    let mut at = 0;
+    while at < value.len() {
+        match format_char_len(&value[at..]) {
+            0 => {
+                visible.push(value[at]);
+                at += 1;
+            }
+            skipped => at += skipped,
+        }
+    }
+    (visible.len() < value.len() && visible.len() >= 4 && visible.len() * 2 >= value.len())
+        .then_some(visible)
 }
 
 /// Lossy UTF-8 decoding without removing any escape sequence.
@@ -736,7 +763,10 @@ fn skip_string(cs: &Cs, i: &mut usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::strip;
+    /// The view without escape sequences, format characters kept.
+    fn strip(data: &[u8]) -> String {
+        super::strip(data, true, false)
+    }
 
     #[test]
     fn test_sgr_and_erase_are_removed() {

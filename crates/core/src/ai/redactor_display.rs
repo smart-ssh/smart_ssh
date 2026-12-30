@@ -5,7 +5,8 @@
 //! the caller (characters dropped or replaced) and redacted again. Each of the
 //! two passes is the plain redaction: the known literal values, then
 //! `redactor_apply::redact_plain`, the same functions that redact any other
-//! text without an escape introducer, here keeping track of where every byte comes from. Only control
+//! text without an escape introducer or format
+//! character, here keeping track of where every byte comes from. Only control
 //! characters are cut before the first pass, so the printable rest of an escape
 //! sequence stays visible. On top of the two passes, what the patterns and
 //! literals find on further views of the raw text is masked: as received, with
@@ -13,18 +14,21 @@
 //! complete SGR or erase sequence, once leaving nothing), each also without
 //! control characters and reshaped, and, if the text has format characters
 //! (issue #1956), each of those without them too. The further views are applied to the result
-//! of the two passes, never before them, so they can only add masking.
+//! of the two passes, never before them, so they can only add masking. In a
+//! text with format characters, token fragments next to a placeholder are
+//! absorbed across them as the very last step.
 
 use regex::Regex;
 
 use super::redactor::{PatternRule, REDACTED_PLACEHOLDER};
 use super::redactor_apply::{
-    absorb_tracked, compose, literal_value_spans, mask_literal_values_tracked, redact_plain,
+    absorb_across_format, absorb_tracked, compose, literal_value_spans,
+    mask_literal_values_tracked, redact_plain,
 };
 use super::redactor_key_names::secret_spans;
 use super::terminal_escapes::{
-    has_introducer, identity_view, is_format_char, strip_view, touches, view_ranges, Origin,
-    TextView, ViewRanges,
+    has_introducer, identity_view, is_format_char, strip_view, touches, view_ranges, visible_form,
+    Origin, TextView, ViewRanges,
 };
 
 /// What a text shown to the user (and stored) keeps of its characters: no
@@ -88,16 +92,6 @@ fn reshaped(view: &TextView, reshape: &dyn Fn(char) -> Option<char>) -> TextView
 
 fn without_format(c: char) -> Option<char> {
     Some(c).filter(|&c| !is_format_char(c))
-}
-
-/// `value` without its format characters, if it has some and what is left is
-/// long enough to stand for it: at least four bytes and half of the value.
-/// A shorter rest would be masked in many places.
-fn visible_form(value: &[u8]) -> Option<Vec<u8>> {
-    let text = std::str::from_utf8(value).ok()?;
-    let visible: String = text.chars().filter_map(without_format).collect();
-    (visible.len() < value.len() && visible.len() >= 4 && visible.len() * 2 >= value.len())
-        .then(|| visible.into_bytes())
 }
 
 /// The redacted display form of `raw`, see the module documentation. `known`
@@ -181,8 +175,14 @@ pub(super) fn redact_display(
         }
         in_run = found;
     }
-    if !added {
-        return state.text;
+    let text = if added {
+        absorb_tracked(&text).0
+    } else {
+        state.text
+    };
+    if has_fmt {
+        absorb_across_format(&text)
+    } else {
+        text
     }
-    absorb_tracked(&text).0
 }

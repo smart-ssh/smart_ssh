@@ -35,7 +35,10 @@ pub(super) fn redact_bytes(
     let marked = decoded_ranges(data, marked);
     if needs_strip(&text) {
         let text = redact_escaped(&text, &rules, &spans, &marked, REDACTED_PLACEHOLDER);
-        return absorb_fragments_next_to_placeholders(&text).into_bytes();
+        return absorb_regex_across_format()
+            .replace_all(&text, REDACTED_PLACEHOLDER)
+            .into_owned()
+            .into_bytes();
     }
     let mut found = spans(&text);
     found.extend(marked.iter().map(|&(lo, hi)| Span {
@@ -46,8 +49,8 @@ pub(super) fn redact_bytes(
     redact_plain(text, &rules, &found, false).0.into_bytes()
 }
 
-/// The redaction of a text without an escape introducer, the one pipeline of
-/// plain texts and display texts.
+/// The redaction of a text without an escape introducer or format character;
+/// display texts use it for each of their two passes, whatever they contain.
 ///
 /// Two passes (issue #1951, ADR 0180): `rules` stay the ordered rule list
 /// that applied alone before. Beside it, `spans` (the values of whole secret
@@ -101,7 +104,7 @@ pub(super) fn compose(
 /// search: no value is too large or of the wrong encoding to be masked. Empty
 /// values are ignored (they would match everywhere). Callers pass the longest
 /// value first, so a secret that contains another is masked whole.
-pub fn mask_literal_values(data: &[u8], values: &[impl AsRef<[u8]>]) -> Vec<u8> {
+pub(super) fn mask_literal_values(data: &[u8], values: &[impl AsRef<[u8]>]) -> Vec<u8> {
     mask_values(data, values, |_, range| range, |_| {})
 }
 
@@ -243,7 +246,18 @@ fn absorb_fragments_next_to_placeholders(text: &str) -> String {
 
 /// [`absorb_fragments_next_to_placeholders`] with the origin of every byte.
 pub(super) fn absorb_tracked(text: &str) -> (String, Vec<Option<Origin>>) {
-    let absorb = [(absorb_regex(), REDACTED_PLACEHOLDER)];
+    track_absorb(text, absorb_regex())
+}
+
+/// The absorbing step across format characters (issue #1956), for a text that
+/// has some. It is only ever the last step: run earlier, it could take away the
+/// anchor of a rule that runs afterwards.
+pub(super) fn absorb_across_format(text: &str) -> String {
+    track_absorb(text, absorb_regex_across_format()).0
+}
+
+fn track_absorb(text: &str, regex: &Regex) -> (String, Vec<Option<Origin>>) {
+    let absorb = [(regex, REDACTED_PLACEHOLDER)];
     let pass = track(text, &absorb);
     let none = vec![false; text.len()];
     union_tracked(&pass, &none, &none, &[], REDACTED_PLACEHOLDER)
@@ -252,13 +266,19 @@ pub(super) fn absorb_tracked(text: &str) -> (String, Vec<Option<Origin>>) {
 /// The placeholder together with the token characters around it.
 fn absorb_regex() -> &'static Regex {
     static ABSORB: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    ABSORB.get_or_init(|| {
-        // Format characters (issue #1956) are invisible: a token that one
-        // splits is still one token.
-        let fmt = super::terminal_escapes::FORMAT_CLASS;
-        Regex::new(&format!(
-            r"[A-Za-z0-9+/.~{fmt}-]*\[REDACTED\][A-Za-z0-9+/=._~{fmt}-]*"
-        ))
-        .expect("eingebautes Platzhalter-Muster ist gültig")
-    })
+    ABSORB.get_or_init(|| absorb_pattern(""))
+}
+
+/// [`absorb_regex`] where format characters count as token characters: they
+/// are invisible, so a token that one splits is still one token.
+fn absorb_regex_across_format() -> &'static Regex {
+    static ABSORB: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    ABSORB.get_or_init(|| absorb_pattern(super::terminal_escapes::FORMAT_CLASS))
+}
+
+fn absorb_pattern(also: &str) -> Regex {
+    Regex::new(&format!(
+        r"[A-Za-z0-9+/.~{also}-]*\[REDACTED\][A-Za-z0-9+/=._~{also}-]*"
+    ))
+    .expect("eingebautes Platzhalter-Muster ist gültig")
 }

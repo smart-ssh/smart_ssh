@@ -321,6 +321,9 @@ fn find_piece<'p>(text: &str, piece: &'p str) -> Option<(&'p str, usize)> {
 ///
 /// The redactor removes terminal escape sequences (issue #1605), so the view
 /// is decoded from, and the masks are located in, the segment without them.
+/// It keeps its format characters, which a match may need as a boundary or
+/// hold itself; a segment with some is also viewed without them (issue #1956),
+/// which finds a secret that they cut apart. That view only adds masks.
 ///
 /// The result is the plain pass's when the view masks nothing (or, with only
 /// one level, gives the same text). Otherwise it is the segment, without its
@@ -328,23 +331,26 @@ fn find_piece<'p>(text: &str, piece: &'p str) -> Option<(&'p str, usize)> {
 /// rest keeps its stored, escaped form.
 fn redact_segment(segment: &str, redactor: &dyn OutputRedactor) -> String {
     let plain = redactor.redact_text(segment);
-    let text = terminal_escapes::strip(segment.as_bytes());
-    let (decoded, sources) = fencing::decode_prompt_fence(&text);
-    if decoded == text {
-        return plain;
+    let text = terminal_escapes::strip(segment.as_bytes(), true, false);
+    let mut in_views = vec![false; text.len()];
+    if let Some((view, sources)) = decoded_mask(&text, &plain, redactor) {
+        project_mask(&view, &sources, &mut in_views);
     }
-    // Same result on the only further level: keep the plain pass's text.
-    if fencing::decode_prompt_fence(&decoded).0 == decoded
-        && redactor.redact_text(&decoded) == fencing::decode_prompt_fence(&plain).0
-    {
-        return plain;
+    let (visible, at) = terminal_escapes::format_free(&text);
+    if visible != text {
+        if let Some((view, sources)) = decoded_mask(&visible, &plain, redactor) {
+            let mut in_visible = vec![false; visible.len()];
+            project_mask(&view, &sources, &mut in_visible);
+            project_mask_across_gaps(&in_visible, &at, &mut in_views);
+        }
     }
-    let view = masked_in_views(&decoded, redactor, FENCE_ESCAPE_DEPTH - 1);
-    if !view.contains(&true) {
+    if !in_views.contains(&true) {
         return plain;
     }
     let mut masked = masked_bytes(&text, &plain);
-    project_mask(&view, &sources, &mut masked);
+    for (masked, in_view) in masked.iter_mut().zip(in_views) {
+        *masked |= in_view;
+    }
 
     let mut result = String::with_capacity(text.len());
     let mut in_run = false;
@@ -357,6 +363,39 @@ fn redact_segment(segment: &str, redactor: &dyn OutputRedactor) -> String {
         in_run = masked[at];
     }
     result
+}
+
+/// What the entity-decoded view of `text` masks, per byte of the decoded text,
+/// and the bytes of `text` each one stands for. `None` if the view adds
+/// nothing to `plain`.
+fn decoded_mask(
+    text: &str,
+    plain: &str,
+    redactor: &dyn OutputRedactor,
+) -> Option<(Vec<bool>, Vec<Range<usize>>)> {
+    let (decoded, sources) = fencing::decode_prompt_fence(text);
+    if decoded == text {
+        return None;
+    }
+    // Same result on the only further level: keep the plain pass's text.
+    if fencing::decode_prompt_fence(&decoded).0 == decoded
+        && redactor.redact_text(&decoded) == fencing::decode_prompt_fence(plain).0
+    {
+        return None;
+    }
+    let view = masked_in_views(&decoded, redactor, FENCE_ESCAPE_DEPTH - 1);
+    view.contains(&true).then_some((view, sources))
+}
+
+/// [`project_mask`], also marking what lies between two marked neighbours of
+/// the view: the format characters inside a match.
+fn project_mask_across_gaps(view: &[bool], sources: &[Range<usize>], masked: &mut [bool]) {
+    project_mask(view, sources, masked);
+    for (hit, pair) in view.windows(2).zip(sources.windows(2)) {
+        if hit[0] && hit[1] && pair[0].end < pair[1].start {
+            masked[pair[0].end..pair[1].start].fill(true);
+        }
+    }
 }
 
 /// Per byte of `text`: masked in `text` itself or in one of up to `depth`
@@ -820,6 +859,52 @@ mod tests {
                 "{input:?}"
             );
         }
+    }
+
+    /// Issue #1956: the match needs the format character as a boundary, so
+    /// only the decoded view that keeps it has one.
+    #[test]
+    fn test_decoded_view_keeps_the_boundary_a_format_character_makes() {
+        let redactor =
+            DefaultOutputRedactor::with_extra_patterns(vec![
+                regex::Regex::new(r"\bp&q_x9").unwrap()
+            ]);
+        assert_eq!(
+            redact_segment("abc\u{200B}p&amp;q_x9 end", &redactor),
+            "[REDACTED] end"
+        );
+    }
+
+    /// Issue #1956: a session secret that holds a format character and a
+    /// character that fencing escapes, and one that a format character cuts
+    /// apart, inside an entity too.
+    #[test]
+    fn test_escaped_secrets_with_format_characters_are_masked_on_send() {
+        let redactor = DefaultOutputRedactor::with_extra_patterns(vec![
+            regex::Regex::new(&regex::escape("zw\u{200B}p&q_x9")).unwrap(),
+            regex::Regex::new(&regex::escape("p&<s>ecret_x9")).unwrap(),
+        ]);
+        for (input, expected) in [
+            ("a zw\u{200B}p&amp;q_x9 b", "a [REDACTED] b"),
+            ("a p&amp;&lt;s&gt;ec\u{200B}ret_x9 b", "a [REDACTED] b"),
+            ("a p&am\u{200B}p;&lt;s&gt;ecret_x9 b", "a [REDACTED] b"),
+        ] {
+            assert_eq!(redact_segment(input, &redactor), expected, "{input:?}");
+        }
+    }
+
+    /// Issue #1956: format characters outside a secret take nothing else
+    /// with them on this path.
+    #[test]
+    fn test_ordinary_text_with_format_characters_stays_on_send() {
+        let redactor =
+            DefaultOutputRedactor::with_extra_patterns(vec![regex::Regex::new("p&q_x9").unwrap()]);
+        let text = "a\u{200B}b &amp; c\u{200F} words";
+        assert_eq!(redact_segment(text, &redactor), text);
+        assert_eq!(
+            redact_segment(&format!("{text} p&amp;q_x9 more\u{200B}words"), &redactor),
+            format!("{text} [REDACTED] more\u{200B}words")
+        );
     }
 
     #[test]

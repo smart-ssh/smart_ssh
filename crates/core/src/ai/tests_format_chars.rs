@@ -2,6 +2,8 @@
 //! soft hyphen, bidi marks, BOM) inside a secret or between a key and its
 //! value do not hide it (Spec 0068).
 
+use super::redactor::{built_in_patterns, PatternRule};
+use super::redactor_display::redact_display;
 use super::*;
 use crate::ai::live_redaction::LiveOutputRedactor;
 
@@ -464,5 +466,101 @@ fn test_display_text_searches_a_known_value_with_format_characters_without_them(
         ("a zq\u{AD}kn b", "zqkn\u{200B}\u{200B}"),
     ] {
         assert_eq!(display(text, value), text, "{value:?}");
+    }
+}
+
+/// The built-in rules behind one that needs a placeholder and the word next
+/// to it. It runs before every rule that writes a placeholder, so only the
+/// second pass of a display text can match it, and no further view can.
+fn rules_with_an_anchor_behind_a_placeholder() -> &'static [PatternRule] {
+    static RULES: std::sync::LazyLock<Vec<PatternRule>> = std::sync::LazyLock::new(|| {
+        let mut rules = vec![PatternRule {
+            regex: regex::Regex::new(r"(?P<head>\]\x{200B}pin )[0-9]+").unwrap(),
+            replacement: "${head}[REDACTED]",
+        }];
+        rules.extend(built_in_patterns());
+        rules
+    });
+    &RULES
+}
+
+fn display(text: &str) -> String {
+    let reshape = |c| Some(c).filter(|&c| c != '`');
+    redact_display(
+        text,
+        rules_with_an_anchor_behind_a_placeholder(),
+        &[],
+        &reshape,
+        &[],
+    )
+}
+
+/// The absorbing step across format characters comes last: run between the
+/// two passes it took the word that the second pass needs.
+#[test]
+fn test_display_text_keeps_the_anchor_behind_a_placeholder() {
+    for input in [
+        "AKIAABCDEFGHIJKLMNOP\u{200B}pin 4711 end",
+        "AKIAABCDEFGHIJKLMNOP\u{200B}pi`n 4711 end",
+    ] {
+        let shown = display(input);
+        assert!(!shown.contains("4711"), "{input:?} -> {shown:?}");
+        assert!(shown.ends_with(" end"), "{input:?} -> {shown:?}");
+    }
+    // And it still runs at the end.
+    assert_eq!(
+        display("x AKIAABCDEFGHIJKLMNOP\u{200B}tail y"),
+        "x [REDACTED] y"
+    );
+}
+
+/// The two passes of a display text with the absorbing step as it is without
+/// format characters, written out here so that it does not follow a change of
+/// the redactor's: what stays hidden at least.
+fn two_plain_passes(text: &str) -> String {
+    static ABSORB: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"[A-Za-z0-9+/.~-]*\[REDACTED\][A-Za-z0-9+/=._~-]*").unwrap()
+    });
+    let pass = |mut text: String| {
+        for rule in rules_with_an_anchor_behind_a_placeholder() {
+            text = rule.regex.replace_all(&text, rule.replacement).into_owned();
+        }
+        ABSORB.replace_all(&text, "[REDACTED]").into_owned()
+    };
+    let shown = text
+        .chars()
+        .filter(|&c| super::keeps_in_display_text(c))
+        .collect();
+    pass(pass(shown).chars().filter(|&c| c != '`').collect())
+}
+
+fn is_subsequence(part: &str, of: &str) -> bool {
+    let mut rest = of.chars();
+    part.chars().all(|c| rest.any(|d| d == c))
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(600))]
+
+    /// Differential test of the display path: nothing is readable that the
+    /// two passes alone hide.
+    #[test]
+    fn display_text_never_shows_more_than_the_two_plain_passes(
+        parts in proptest::collection::vec(
+            proptest::sample::select(vec![
+                "AKIAABCDEFGHIJKLMNOP", "\u{200B}pin ", "4711", "AKIAABCDEFGHIJKLMNOP\u{200B}pin ", "pass", "word", "=", ": ",
+                "hunter2geheim", " ", "`", "\u{200B}", "\u{AD}", "\n", "Bearer ", "token",
+                "\"", "-", ".", "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+            ]),
+            1..10,
+        ),
+    ) {
+        let input = parts.concat();
+        let visible = |text: &str| without_format_chars(&text.replace("[REDACTED]", ""));
+        let (shown, before) = (display(&input), two_plain_passes(&input));
+        proptest::prop_assert!(
+            is_subsequence(&visible(&shown), &visible(&before)),
+            "{input:?}: {shown:?} shows more than {before:?}"
+        );
     }
 }
